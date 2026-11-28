@@ -1,4 +1,4 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 
 function New-AtaraxiaWpfModelParameterControls {
     param(
@@ -20,7 +20,7 @@ function New-AtaraxiaWpfModelParameterControls {
         $label=[Windows.Controls.TextBlock]::new();$label.Text=[string]$definition.key;$label.VerticalAlignment='Center';$labelHost.Children.Add($label)|Out-Null
         $label.ToolTip=& $GetText $definition.help_key;[Windows.Controls.ToolTipService]::SetPlacement($label,[Windows.Controls.Primitives.PlacementMode]::Mouse);[Windows.Controls.ToolTipService]::SetHorizontalOffset($label,12);[Windows.Controls.ToolTipService]::SetVerticalOffset($label,16);[Windows.Controls.ToolTipService]::SetInitialShowDelay($label,300);[Windows.Controls.ToolTipService]::SetShowDuration($label,30000)
         [Windows.Controls.Grid]::SetColumn($labelHost,0);$row.Children.Add($labelHost)|Out-Null
-        $value=if($null -ne $Values.PSObject.Properties[$definition.key]){$Values.($definition.key)}elseif($definition.kind -eq 'string'){''}elseif($definition.key -eq 'max_tokens'){1024}else{0}
+        $value=if($null -ne $Values.PSObject.Properties[$definition.key]){$Values.($definition.key)}elseif($definition.kind -eq 'string'){''}elseif($definition.key -eq 'context_size'){8192}elseif($definition.key -eq 'max_tokens'){1024}else{0}
         if($definition.kind -eq 'number'){
             $controlHost=[Windows.Controls.Grid]::new();$hasSlider=$null -ne $definition.slider_step;$inputWidth=if($null -ne $definition.PSObject.Properties['input_width']){[double]$definition.input_width}else{74.0};$numericColumnWidth=130.0
             $controlHost.ColumnDefinitions.Add([Windows.Controls.ColumnDefinition]::new());$controlHost.ColumnDefinitions.Add([Windows.Controls.ColumnDefinition]::new());$controlHost.ColumnDefinitions[0].Width=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);$controlHost.ColumnDefinitions[1].Width=[Windows.GridLength]::new($numericColumnWidth)

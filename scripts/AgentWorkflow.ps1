@@ -3,7 +3,9 @@
 . (Join-Path $PSScriptRoot 'StructuredData.ps1')
 
 function Agent-GetWorkflowStage([object]$Workflow, [string]$StageId) {
-    return @($Workflow.stages | Where-Object { [string]$_.id -eq $StageId })[0]
+    $matches=@($Workflow.stages | Where-Object { [string]$_.id -eq $StageId })
+    if($matches.Count -eq 0){return $null}
+    return $matches[0]
 }
 
 function Agent-GetRoutingOptions([object]$Task, [object]$State) {
@@ -13,7 +15,7 @@ function Agent-GetRoutingOptions([object]$Task, [object]$State) {
     $allowedTargets = Get-StructuredProperty $previousStage 'allowed_next_stages'
     if ($null -eq $previousStage -or -not $allowedTargets.exists) { return @() }
     $targets = @($allowedTargets.value | ForEach-Object { [string]$_ })
-    if ([string](Get-StructuredProperty $previousStage 'role_id').value -eq 'reviewer') {
+    if ([string](Get-StructuredProperty $previousStage 'role').value -eq 'reviewer') {
         $approved = Get-StructuredProperty $latest.result 'approved'
         if ($approved.exists -and [bool]$approved.value) { $targets = @($targets | Where-Object { $_ -eq [string]$Task.workflow.terminal_state }) }
         else { $targets = @($targets | Where-Object { $_ -ne [string]$Task.workflow.terminal_state }) }
@@ -25,14 +27,14 @@ function Agent-GetRoutingOptions([object]$Task, [object]$State) {
     $replanLimit=Get-StructuredProperty $Task.workflow 'max_core_replans_per_query'
     if($replanState.exists -and [int]$(if($replanCount.exists){$replanCount.value}else{0}) -lt [int]$(if($replanLimit.exists){$replanLimit.value}else{2})){$targets+=@([string]$replanState.value)}
     $options = foreach ($target in $targets) {
-        if ($target -eq [string]$Task.workflow.terminal_state) { [pscustomobject][ordered]@{ id=$target; role_id=''; purpose='Task terminal state' }; continue }
-        if($waitingState.exists -and $target -eq [string]$waitingState.value){[pscustomobject][ordered]@{id=$target;role_id='';purpose='Wait for additional user input; resume planning when it arrives.'};continue}
-        if($replanState.exists -and $target -eq [string]$replanState.value){[pscustomobject][ordered]@{id=$target;role_id='';purpose='Return to Core to redesign a workflow using accumulated results.'};continue}
+        if ($target -eq [string]$Task.workflow.terminal_state) { [pscustomobject][ordered]@{ id=$target; role=''; purpose='Task terminal state' }; continue }
+        if($waitingState.exists -and $target -eq [string]$waitingState.value){[pscustomobject][ordered]@{id=$target;role='';purpose='Wait for additional user input; resume planning when it arrives.'};continue}
+        if($replanState.exists -and $target -eq [string]$replanState.value){[pscustomobject][ordered]@{id=$target;role='';purpose='Return to Core to redesign a workflow using accumulated results.'};continue}
         $stage = Agent-GetWorkflowStage $Task.workflow $target
         if ($null -eq $stage) { continue }
-        $stageRoleId = [string](Get-StructuredProperty $stage 'role_id').value
+        $stageRoleId = [string](Get-StructuredProperty $stage 'role').value
         $role = @($Task.roles | Where-Object { [string](Get-StructuredProperty $_ 'id').value -eq $stageRoleId })[0]
-        [pscustomobject][ordered]@{ id=$target; role_id=$stageRoleId; purpose=[string](Get-StructuredProperty $role 'purpose').value }
+        [pscustomobject][ordered]@{ id=$target; role=$stageRoleId; purpose=[string](Get-StructuredProperty $role 'purpose').value }
     }
     return @($options)
 }
@@ -66,8 +68,10 @@ function Agent-ResolveTransition([object]$Workflow, [object]$Stage, [object]$Res
 }
 
 function Agent-NextState([object]$State, [object]$Workflow, [object]$Stage, [object]$Result) {
-    $State.results | Add-Member -NotePropertyName ([string]$Stage.result_key) -NotePropertyValue $Result -Force
+    $State.results | Add-Member -NotePropertyName ([string]$Stage.id) -NotePropertyValue $Result -Force
     if ($null -ne $Stage.PSObject.Properties['increment_cycle'] -and [bool]$Stage.increment_cycle) { $State.cycle = [int]$State.cycle + 1 }
-    $State.phase = Agent-ResolveTransition $Workflow $Stage $Result
+    $stageRole=Get-StructuredProperty $Stage 'role'
+    if($stageRole.exists -and [string]$stageRole.value -eq 'reporter'){$State.phase=[string]$Workflow.terminal_state}
+    else{$State.phase = Agent-ResolveTransition $Workflow $Stage $Result}
     return $State
 }

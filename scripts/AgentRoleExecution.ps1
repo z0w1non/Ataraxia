@@ -115,7 +115,7 @@ function Agent-EnsureMessagesFit([object]$Config, [object[]]$Messages, [string]$
     }
 }
 
-function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$ResponseFormat, [object]$Schema, [string]$RoleId = '', [object]$CompressorRoleConfig = $null,[object]$Dependencies=$null) {
+function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$ResponseFormat, [object]$Schema, [string]$RoleId = '', [object]$CompressorRoleConfig = $null,[object]$Dependencies=$null,[scriptblock]$OutputValidator=$null) {
     $limit = if ($null -ne $Config.PSObject.Properties['json_retry_limit']) { [int]$Config.json_retry_limit } else { 0 }
     if ($limit -lt -1) { throw 'json_retry_limit must be -1 or greater.' }
     $attempt = 0
@@ -132,11 +132,14 @@ function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$Respons
             if ([string]::IsNullOrWhiteSpace($text)) { throw (Get-AppText 'empty_agent_response') }
             $result = Agent-ConvertModelJson $text
             Assert-JsonSchema $result $Schema
+            if($null -ne $OutputValidator){& $OutputValidator $result | Out-Null}
             return $result
         } catch {
             if ($limit -ne -1 -and $attempt -ge $limit) { throw }
             $attempt++
-            $retryText = "## Retry Instructions`r`nThe previous response could not be parsed as JSON or did not match the supplied JSON Schema. Return only a JSON object that satisfies the required fields, types, and allowed values."
+            $validationError=$_.Exception.Message
+            $retryText = "## Retry Instructions`r`nYour previous response failed JSON parsing, output schema validation, or role-specific output validation. Validation feedback: $validationError`r`nCorrect the field, JSON path, or reported output issue, then regenerate the complete response. Return only a JSON object that satisfies the required fields, types, and allowed values."
+            if($RoleId -eq 'core'){$retryText+="`r`nFor a workflow validation failure, correct the reported role, stage identifier, ordering, or other workflow issue. For a schema violation, treat the path in the validation feedback as the exact field to fix. Do not omit required workflow fields or add fields that the schema does not allow."}
             if ($Messages[-1].content -is [string]) { $Messages[-1].content += "`r`n`r`n$retryText" }
             else { $Messages[-1].content = @($Messages[-1].content) + @([pscustomobject][ordered]@{ type='text'; text=$retryText }) }
         }
@@ -224,37 +227,52 @@ function Agent-GetRoleSystemPrompt([object]$Config, [object]$RoleConfig, [string
     $root = if ($null -ne $Config.resources_root) { [string]$Config.resources_root } else { '' }
     $user = if ($null -ne $Config.resources_user) { [string]$Config.resources_user } else { 'default-user' }
     $name = [string]$RoleConfig.system_prompt
-    if ([string]::IsNullOrWhiteSpace($name)) { $rolePrompt=$FallbackPurpose; $prompt=Get-StructuredProperty $Config 'agent_common_prompt';if($prompt.exists -and -not [string]::IsNullOrWhiteSpace([string]$prompt.value)){return "$rolePrompt`r`n`r`n$($prompt.value)"};return $rolePrompt }
-    $fileName = if ([System.IO.Path]::GetExtension($name)) { $name } else { "$name.json" }
-    if($fileName.Length -gt 128 -or $fileName -match '[\\/:\x00-\x1F\x7F]' -or $fileName -in @('.','..')){throw 'Role system prompt must be a safe file name.'}
-    $bases = @((Join-Path (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'data') $user) 'sysprompt'))
-    if (-not [string]::IsNullOrWhiteSpace($root)) { $bases += Join-Path (Join-Path $root (Join-Path 'data' $user)) 'sysprompt' }
-    $candidates = $bases | ForEach-Object { Join-Path $_ $fileName }
-    foreach ($path in $candidates) {
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-        if((Get-Item -LiteralPath $path -Force).Length -gt 1048576){throw "System prompt exceeds the 1 MiB safety limit: $path"}
-        $raw = [Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes($path))
-        if ([System.IO.Path]::GetExtension($path) -eq '.json') {
-            $resource = ConvertFrom-AgentJsonText $raw "System prompt '$fileName'" 1048576
-            foreach ($field in @('content','description','prompt','text')) {
-                if ($null -ne $resource.PSObject.Properties[$field] -and -not [string]::IsNullOrWhiteSpace([string]$resource.$field)) { $rolePrompt=[string]$resource.$field;$prompt=Get-StructuredProperty $Config 'agent_common_prompt';if($prompt.exists -and -not [string]::IsNullOrWhiteSpace([string]$prompt.value)){return "$rolePrompt`r`n`r`n$($prompt.value)"};return $rolePrompt }
-            }
+    $rolePrompt=$FallbackPurpose
+    if(-not [string]::IsNullOrWhiteSpace($name)){
+        $fileName = if ([System.IO.Path]::GetExtension($name)) { $name } else { "$name.json" }
+        if($fileName.Length -gt 128 -or $fileName -match '[\\/:\x00-\x1F\x7F]' -or $fileName -in @('.','..')){throw 'Role system prompt must be a safe file name.'}
+        $bases = @((Join-Path (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'data') $user) 'sysprompt'))
+        if (-not [string]::IsNullOrWhiteSpace($root)) { $bases += Join-Path (Join-Path $root (Join-Path 'data' $user)) 'sysprompt' }
+        foreach($path in ($bases|ForEach-Object{Join-Path $_ $fileName})){
+            if(-not(Test-Path -LiteralPath $path -PathType Leaf)){continue}
+            if((Get-Item -LiteralPath $path -Force).Length -gt 1048576){throw "System prompt exceeds the 1 MiB safety limit: $path"}
+            $raw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes($path))
+            if([IO.Path]::GetExtension($path) -eq '.json'){$resource=ConvertFrom-AgentJsonText $raw "System prompt '$fileName'" 1048576;foreach($field in @('content','description','prompt','text')){if($null -ne $resource.PSObject.Properties[$field] -and -not [string]::IsNullOrWhiteSpace([string]$resource.$field)){$rolePrompt=[string]$resource.$field;break}}}
+            else{$rolePrompt=$raw.Trim()}
+            if($rolePrompt -ne $FallbackPurpose){break}
         }
-        $rolePrompt=$raw.Trim();$prompt=Get-StructuredProperty $Config 'agent_common_prompt';if($prompt.exists -and -not [string]::IsNullOrWhiteSpace([string]$prompt.value)){return "$rolePrompt`r`n`r`n$($prompt.value)"};return $rolePrompt
     }
-    $prompt=Get-StructuredProperty $Config 'agent_common_prompt'
-    if($prompt.exists -and -not [string]::IsNullOrWhiteSpace([string]$prompt.value)){return "$FallbackPurpose`r`n`r`n$($prompt.value)"}
-    return $FallbackPurpose
+    $common=Get-StructuredProperty $Config 'agent_common_prompt';if($common.exists -and -not [string]::IsNullOrWhiteSpace([string]$common.value)){$rolePrompt+="`r`n`r`n$($common.value)"}
+    $rolePrompt+="`r`n`r`n# GUI role result`r`nInclude a concise, user-readable `role_text` string describing the work performed or result. Write it in the configured user output language."
+    $roleId=Get-StructuredProperty $RoleConfig 'id'
+    if($roleId.exists -and [string]$roleId.value -eq 'reporter'){$rolePrompt+="`r`nAlso include `response_text` containing the final answer for the user. This is the last role in the workflow."}
+    return $rolePrompt
+}
+
+function Agent-GetConversationMessages([object]$Conversation,[object]$State) {
+    $turns=[System.Collections.Generic.List[object]]::new();$entries=@();if($null -ne $Conversation){$entries=@(Get-StructuredProperty $Conversation 'entries'|ForEach-Object{$_.value})}
+    $latestUserIndex=-1
+    for($index=0;$index -lt $entries.Count;$index++){$kind=Get-StructuredProperty $entries[$index] 'kind';if($kind.exists -and [string]$kind.value -eq 'user_query'){$latestUserIndex=$index}}
+    for($index=0;$index -lt $entries.Count;$index++){
+        $entry=$entries[$index];$kind=Get-StructuredProperty $entry 'kind';$body=Get-StructuredProperty $entry 'body';$timestamp=Get-StructuredProperty $entry 'timestamp'
+        if(-not $kind.exists -or -not $body.exists -or [string]::IsNullOrWhiteSpace([string]$body.value)){continue}
+        if([string]$kind.value -eq 'user_query' -and $index -ne $latestUserIndex){$turns.Add([pscustomobject]@{timestamp=[string]$timestamp.value;sequence=$index;role='user';content=[string]$body.value})}
+        elseif([string]$kind.value -eq 'assistant_report'){$turns.Add([pscustomobject]@{timestamp=[string]$timestamp.value;sequence=$index;role='assistant';content=[string]$body.value})}
+    }
+    if($null -ne $State){foreach($entry in @(Get-StructuredProperty $State 'history'|ForEach-Object{$_.value})){$role=Get-StructuredProperty $entry 'role';$result=Get-StructuredProperty $entry 'result';$timestamp=Get-StructuredProperty $entry 'timestamp';if(-not $role.exists -or [string]$role.value -ne 'reporter' -or -not $result.exists -or $null -eq $result.value){continue};$response=Get-StructuredProperty $result.value 'response_text';if($response.exists -and -not [string]::IsNullOrWhiteSpace([string]$response.value)){$turns.Add([pscustomobject]@{timestamp=[string]$timestamp.value;sequence=$entries.Count+$turns.Count;role='assistant';content=[string]$response.value})}}}
+    return @($turns|Sort-Object timestamp,sequence|ForEach-Object{[pscustomobject][ordered]@{role=$_.role;content=$_.content}})
 }
 
 function Agent-GetPhaseInput([object]$Task, [object]$State, [string]$Phase) {
-    $latest = if (@($State.history).Count -gt 0) { @($State.history)[-1] } else { $null }
+    $completedHistory=@($State.history|Where-Object{$status=Get-StructuredProperty $_ 'status';-not $status.exists -or [string]$status.value -ne 'running'})
+    $latest = if ($completedHistory.Count -gt 0) { $completedHistory[-1] } else { $null }
     $phaseResult = if ($null -ne $latest) { $latest.result } else { $null }
     if ($null -ne $latest -and ($null -ne $latest.PSObject.Properties['commands_run'] -or $null -ne $latest.PSObject.Properties['files_changed'])) {
         $phaseResult = [pscustomobject][ordered]@{ result=$latest.result; commands_run=if ($null -ne $latest.PSObject.Properties['commands_run']) { @($latest.commands_run) } else { @() }; files_changed=if ($null -ne $latest.PSObject.Properties['files_changed']) { @($latest.files_changed) } else { @() } }
     }
     $context = if ($null -ne $Task.PSObject.Properties['context']) { $Task.context } else { '' }
-    $constraints = if ($null -ne $Task.PSObject.Properties['constraints']) { @($Task.constraints) } else { @() }
+    $constraints = @()
+    if ($null -ne $Task.PSObject.Properties['constraints']) { $constraints = @($Task.constraints) }
     $results = $State.results
     if ($null -ne $State.PSObject.Properties['context_summary'] -and $null -ne $State.context_summary) { $results = [pscustomobject][ordered]@{ compressed_context=$State.context_summary.compressed_context; retained_facts=@($State.context_summary.retained_facts); open_items=@($State.context_summary.open_items) } }
     return [pscustomobject][ordered]@{

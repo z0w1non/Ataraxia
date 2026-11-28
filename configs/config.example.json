@@ -11,7 +11,7 @@
     "enabled": true,
     "trigger_tokens": 5000,
     "target_tokens": 512,
-    "role_id": "context_compressor"
+    "role": "context_compressor"
   },
   "llm_input_format": "json",
   "json_pretty": true,

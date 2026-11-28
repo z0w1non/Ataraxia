@@ -9,12 +9,12 @@ function Invoke-AtaraxiaGuiProcessPoll([object]$State,[string]$StdoutPath,[strin
     $update|Add-Member -NotePropertyName next_index -NotePropertyValue $output.next_index -Force
     $nextState=Update-AtaraxiaGuiProcessState $State $update
     $presentation=if(-not [string]::IsNullOrWhiteSpace([string]$update.error_text)){[pscustomobject]@{kind='error';text=[string]$update.error_text;role=''}}elseif($update.role_events.Count -gt 0){[pscustomobject]@{kind='role';text='';role=[string]$nextState.current_role}}else{[pscustomobject]@{kind='none';text='';role=''}}
-    return [pscustomobject][ordered]@{state=$nextState;presentation=$presentation}
+    return [pscustomobject][ordered]@{state=$nextState;presentation=$presentation;conversation_updated=(@($update.result_events).Count -gt 0 -or @($update.role_events).Count -gt 0)}
 }
 
-function Complete-AtaraxiaGuiProcess([object]$State,[int]$ExitCode,[string]$TaskPath='') {
+function Complete-AtaraxiaGuiProcess([object]$State,[int]$ExitCode,[string]$TaskPath='',[string]$ErrorText='') {
     $completed=Complete-AtaraxiaGuiProcessState $State $ExitCode
-    $presentation=if($ExitCode -eq 0){[pscustomobject]@{kind='ready';text='';exit_code=$ExitCode}}else{[pscustomobject]@{kind='failure';text="Agent exited with code $ExitCode.";exit_code=$ExitCode}}
+    $presentation=if(-not [string]::IsNullOrWhiteSpace($ErrorText)){[pscustomobject]@{kind='failure';text=$ErrorText;exit_code=$ExitCode}}elseif($ExitCode -eq 0){[pscustomobject]@{kind='ready';text='';exit_code=$ExitCode}}else{[pscustomobject]@{kind='failure';text="Agent exited with code $ExitCode.";exit_code=$ExitCode}}
     return [pscustomobject][ordered]@{state=$completed;presentation=$presentation;refresh_session=(-not [string]::IsNullOrWhiteSpace($TaskPath))}
 }
 
@@ -24,10 +24,13 @@ function New-AtaraxiaGuiRollbackRequest([string]$TaskPath,[string]$ConfigPath) {
     return [pscustomobject][ordered]@{required=$true;task_path=[IO.Path]::GetFullPath($TaskPath);config_path=[IO.Path]::GetFullPath($ConfigPath)}
 }
 
-function New-AtaraxiaGuiAgentLaunchRequest([string]$Executable,[string]$RunnerPath,[string]$TaskPath,[string]$ConfigPath,[string]$WorkingDirectory,[string]$StdoutPath,[string]$StderrPath) {
+function New-AtaraxiaGuiAgentLaunchRequest([string]$Executable,[string]$RunnerPath,[string]$TaskPath,[string]$ConfigPath,[string]$WorkingDirectory,[string]$StdoutPath,[string]$StderrPath,[string]$WorkflowDebugLogPath='') {
     foreach($path in @($Executable,$RunnerPath,$TaskPath,$ConfigPath,$WorkingDirectory,$StdoutPath,$StderrPath)){if([string]::IsNullOrWhiteSpace($path) -or -not [IO.Path]::IsPathRooted($path)){throw 'GUI agent launch paths must be absolute.'}}
+    if(-not [string]::IsNullOrWhiteSpace($WorkflowDebugLogPath) -and -not [IO.Path]::IsPathRooted($WorkflowDebugLogPath)){throw 'GUI workflow debug log path must be absolute.'}
     $quote={param([string]$Value)'"'+$Value.Replace('"','\"')+'"'}.GetNewClosure()
-    $arguments=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(& $quote $RunnerPath),'-Run',(& $quote $TaskPath),'-Step','-1','-ConfigPath',(& $quote $ConfigPath)) -join ' '
+    $arguments=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(& $quote $RunnerPath),'-Run',(& $quote $TaskPath),'-Step','-1','-ConfigPath',(& $quote $ConfigPath))
+    if(-not [string]::IsNullOrWhiteSpace($WorkflowDebugLogPath)){$arguments+=@('-WorkflowDebugLogPath',(& $quote ([IO.Path]::GetFullPath($WorkflowDebugLogPath))))}
+    $arguments=$arguments -join ' '
     return [pscustomobject][ordered]@{executable=[IO.Path]::GetFullPath($Executable);arguments=$arguments;working_directory=[IO.Path]::GetFullPath($WorkingDirectory);stdout_path=[IO.Path]::GetFullPath($StdoutPath);stderr_path=[IO.Path]::GetFullPath($StderrPath)}
 }
 

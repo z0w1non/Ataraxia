@@ -40,7 +40,7 @@ function Register-AtaraxiaGuiViewAction([object]$Port,[string]$Target,[ValidateS
     $null=& $Port.bind_action $Target $Action $Handler
 }
 
-function Schedule-AtaraxiaGuiViewCallback([object]$Port,[ValidateSet('normal','layout_idle')][string]$Priority,[scriptblock]$Callback) {
+function Schedule-AtaraxiaGuiViewCallback([object]$Port,[ValidateSet('normal','layout_idle','background')][string]$Priority,[scriptblock]$Callback) {
     if($null -eq $Port -or $Port.schedule_callback -isnot [scriptblock]){throw 'GUI view scheduler is not configured.'}
     if($Callback -isnot [scriptblock]){throw 'GUI view callback must be a script block.'}
     $null=& $Port.schedule_callback $Priority $Callback

@@ -36,10 +36,12 @@ function Agent-ValidateState([object]$State, [object]$Task) {
         $entryPhase = Get-StructuredProperty $entry 'phase'
         $entryRole = Get-StructuredProperty $entry 'role'
         $entryResult = Get-StructuredProperty $entry 'result'
-        if (-not $entryCycle.exists -or -not $entryPhase.exists -or -not $entryRole.exists -or -not $entryResult.exists) { throw (Get-AppText 'state_history_entry_invalid') }
+        if (-not $entryCycle.exists -or -not $entryPhase.exists -or -not $entryRole.exists) { throw (Get-AppText 'state_history_entry_invalid') }
         $entryCycleIsInteger = $entryCycle.value -is [byte] -or $entryCycle.value -is [int16] -or $entryCycle.value -is [int] -or $entryCycle.value -is [long]
         if (-not $entryCycleIsInteger -or [long]$entryCycle.value -lt 0 -or [string]::IsNullOrWhiteSpace([string]$entryPhase.value) -or [string]::IsNullOrWhiteSpace([string]$entryRole.value)) { throw (Get-AppText 'state_history_entry_invalid') }
-        if ($entryResult.value -isnot [System.Management.Automation.PSCustomObject] -and $entryResult.value -isnot [System.Collections.IDictionary]) { throw (Get-AppText 'state_history_entry_invalid') }
+        $entryStatus=Get-StructuredProperty $entry 'status'
+        $isPending=$entryStatus.exists -and [string]$entryStatus.value -eq 'running' -and $entryResult.exists -and $null -eq $entryResult.value
+        if(-not $isPending -and (-not $entryResult.exists -or ($entryResult.value -isnot [System.Management.Automation.PSCustomObject] -and $entryResult.value -isnot [System.Collections.IDictionary]))){throw (Get-AppText 'state_history_entry_invalid')}
         foreach ($historyListName in @('files_changed','commands_run')) {
             $historyList = Get-StructuredProperty $entry $historyListName
             if ($historyList.exists -and $historyList.value -isnot [System.Array] -and $historyList.value -isnot [System.Collections.IList]) { throw (Get-AppText 'state_history_entry_invalid') }
@@ -51,9 +53,9 @@ function Agent-ValidateState([object]$State, [object]$Task) {
         if ($validPhases -notcontains [string]$State.phase) { throw (Get-AppText 'state_phase_invalid' @([string]$State.phase)) }
         foreach ($entry in $State.history) {
             $entryStage = Agent-GetWorkflowStage $workflow ([string](Get-StructuredProperty $entry 'phase').value)
-            if ($null -eq $entryStage -or [string](Get-StructuredProperty $entry 'role').value -ne [string]$entryStage.role_id) { throw (Get-AppText 'state_history_entry_invalid') }
-            $entryRole = @($Task.roles | Where-Object { [string]$_.id -eq [string]$entryStage.role_id })[0]
-            Assert-JsonSchema (Get-StructuredProperty $entry 'result').value $entryRole.output_schema
+            if ($null -eq $entryStage -or [string](Get-StructuredProperty $entry 'role').value -ne [string]$entryStage.role) { throw (Get-AppText 'state_history_entry_invalid') }
+            $entryRole = @($Task.roles | Where-Object { [string]$_.id -eq [string]$entryStage.role })[0]
+            if(-not $isPending){Assert-JsonSchema (Get-StructuredProperty $entry 'result').value $entryRole.output_schema}
         }
     }
     if ($State.results -isnot [System.Management.Automation.PSCustomObject] -and $State.results -isnot [System.Collections.IDictionary]) { throw (Get-AppText 'state_results_invalid') }
@@ -61,9 +63,9 @@ function Agent-ValidateState([object]$State, [object]$Task) {
     foreach ($resultEntry in $resultEntries) {
         if ($resultEntry.value -isnot [System.Management.Automation.PSCustomObject] -and $resultEntry.value -isnot [System.Collections.IDictionary]) { throw (Get-AppText 'state_results_invalid') }
         if ($null -ne $workflow) {
-            $resultStage = @($workflow.stages | Where-Object { [string]$_.result_key -eq [string]$resultEntry.key })[0]
+            $resultStage = @($workflow.stages | Where-Object { [string]$_.id -eq [string]$resultEntry.key })[0]
             if ($null -eq $resultStage) { throw (Get-AppText 'state_result_key_invalid' @([string]$resultEntry.key)) }
-            $resultRole = @($Task.roles | Where-Object { [string]$_.id -eq [string]$resultStage.role_id })[0]
+            $resultRole = @($Task.roles | Where-Object { [string]$_.id -eq [string]$resultStage.role })[0]
             Assert-JsonSchema $resultEntry.value $resultRole.output_schema
         }
     }

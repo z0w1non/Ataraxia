@@ -18,15 +18,18 @@ function Move-AtaraxiaStorePath([string]$Source,[string]$Destination,[object]$De
 
 function Read-AtaraxiaJsonStoreFile([string]$Path,[object]$Dependencies=$null,[long]$MaximumBytes=4194304,[scriptblock]$RepairHandler=$null) {
     if($Dependencies -is [scriptblock]){return & $Dependencies $Path $MaximumBytes}
-    if($null -ne $Dependencies -and $Dependencies.read_json -is [scriptblock]){return & $Dependencies.read_json $Path $MaximumBytes}
+    $readJson=Get-StructuredProperty $Dependencies 'read_json'
+    if($readJson.exists -and $readJson.value -is [scriptblock]){return & $readJson.value $Path $MaximumBytes}
     return Read-AgentJsonFile $Path $MaximumBytes $RepairHandler
 }
 
 function Write-AtaraxiaJsonStoreFile([string]$Path,[object]$Value,[object]$Dependencies=$null,[int]$Depth=50) {
-    if($null -ne $Dependencies -and $Dependencies.write_json -is [scriptblock]){& $Dependencies.write_json $Path $Value $Depth|Out-Null;return}
+    $writeJson=Get-StructuredProperty $Dependencies 'write_json'
+    if($writeJson.exists -and $writeJson.value -is [scriptblock]){& $writeJson.value $Path $Value $Depth|Out-Null;return}
     $directory=Split-Path -Parent $Path
     if(-not [string]::IsNullOrWhiteSpace($directory) -and -not(Test-Path -LiteralPath $directory -PathType Container)){
-        if($null -ne $Dependencies -and $Dependencies.ensure_directory -is [scriptblock]){& $Dependencies.ensure_directory $directory|Out-Null}else{New-Item -ItemType Directory -Force -Path $directory|Out-Null}
+        $ensureDirectory=Get-StructuredProperty $Dependencies 'ensure_directory'
+        if($ensureDirectory.exists -and $ensureDirectory.value -is [scriptblock]){& $ensureDirectory.value $directory|Out-Null}else{New-Item -ItemType Directory -Force -Path $directory|Out-Null}
     }
     $temporary=$Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
     $backup=$Path+'.'+[guid]::NewGuid().ToString('N')+'.bak'

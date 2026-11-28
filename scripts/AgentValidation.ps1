@@ -29,7 +29,7 @@ function Agent-ValidateExecutionConfig([object]$Config) {
         if($enabled.exists -and $enabled.value -isnot [bool]){throw 'context_compression.enabled must be a boolean.'}
         if($enabled.exists -and [bool]$enabled.value){
             foreach($name in @('trigger_tokens','target_tokens')){$value=Get-StructuredProperty $compression.value $name;if(-not $value.exists){throw "context_compression.$name is required when compression is enabled."};Assert-AgentPositiveInteger $value.value "context_compression.$name"}
-            $role=Get-StructuredProperty $compression.value 'role_id';if(-not $role.exists -or [string]::IsNullOrWhiteSpace([string]$role.value)){throw 'context_compression.role_id is required when compression is enabled.'}
+            $role=Get-StructuredProperty $compression.value 'role';if(-not $role.exists -or [string]::IsNullOrWhiteSpace([string]$role.value)){throw 'context_compression.role is required when compression is enabled.'}
         }
     }
 }
@@ -57,10 +57,10 @@ function Agent-ValidateTask([object]$Task) {
         $purposeProperty = Get-StructuredProperty $role 'purpose'
         $inputSchemaProperty = Get-StructuredProperty $role 'input_schema'
         $schemaProperty = Get-StructuredProperty $role 'output_schema'
-        if (-not $roleIdProperty.exists -or [string]::IsNullOrWhiteSpace([string]$roleIdProperty.value)) { throw (Get-AppText 'role_id_required') }
+        if (-not $roleIdProperty.exists -or [string]::IsNullOrWhiteSpace([string]$roleIdProperty.value)) { throw (Get-AppText 'role_required') }
         $roleId = [string]$roleIdProperty.value
-        if($roleId -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$'){throw (Get-AppText 'role_id_required')}
-        if ($roleIds -contains $roleId) { throw (Get-AppText 'role_id_duplicate' @($roleId)) }
+        if($roleId -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$'){throw (Get-AppText 'role_required')}
+        if ($roleIds -contains $roleId) { throw (Get-AppText 'role_duplicate' @($roleId)) }
         $roleIds += $roleId
         if (-not $systemPromptProperty.exists -or [string]::IsNullOrWhiteSpace([string]$systemPromptProperty.value)) { throw (Get-AppText 'role_system_prompt_required' @($roleId)) }
         if (-not $purposeProperty.exists -or [string]::IsNullOrWhiteSpace([string]$purposeProperty.value)) { throw (Get-AppText 'role_purpose_required' @($roleId)) }
@@ -83,26 +83,23 @@ function Agent-ValidateTask([object]$Task) {
     $stages = @($stagesProperty.value)
     $stageIds = @($stages | ForEach-Object { [string](Get-StructuredProperty $_ 'id').value })
     if (@($stageIds | Select-Object -Unique).Count -ne $stageIds.Count) { throw (Get-AppText 'stage_id_unique') }
-    $initialStage = Get-StructuredProperty $workflow 'initial_stage'
     $terminalState = Get-StructuredProperty $workflow 'terminal_state'
     $waitingState = Get-StructuredProperty $workflow 'waiting_state'
-    if (-not $initialStage.exists -or [string]::IsNullOrWhiteSpace([string]$initialStage.value) -or $stageIds -notcontains [string]$initialStage.value) { throw (Get-AppText 'initial_stage_invalid') }
     if (-not $terminalState.exists -or [string]::IsNullOrWhiteSpace([string]$terminalState.value)) { throw (Get-AppText 'terminal_state_required') }
     if($waitingState.exists -and ([string]::IsNullOrWhiteSpace([string]$waitingState.value) -or [string]$waitingState.value -eq [string]$terminalState.value -or $stageIds -contains [string]$waitingState.value)){throw 'workflow.waiting_state must be a distinct non-stage state.'}
     $replanState=Get-StructuredProperty $workflow 'replan_state';if($replanState.exists -and ([string]::IsNullOrWhiteSpace([string]$replanState.value) -or [string]$replanState.value -eq [string]$terminalState.value -or ($waitingState.exists -and [string]$replanState.value -eq [string]$waitingState.value) -or $stageIds -contains [string]$replanState.value)){throw 'workflow.replan_state must be distinct from all other workflow states.'}
     foreach ($stage in $stages) {
         $stageId = [string](Get-StructuredProperty $stage 'id').value
         if ([string]::IsNullOrWhiteSpace($stageId)) { throw (Get-AppText 'stage_id_required') }
-        $stageRole = Get-StructuredProperty $stage 'role_id'
-        $resultKey = Get-StructuredProperty $stage 'result_key'
+        $stageRole = Get-StructuredProperty $stage 'role'
         $transitionsProperty = Get-StructuredProperty $stage 'transitions'
         if (-not $stageRole.exists -or $roleIds -notcontains [string]$stageRole.value) { throw (Get-AppText 'stage_role_missing' @($stageId, [string]$stageRole.value)) }
-        if (-not $resultKey.exists -or [string]::IsNullOrWhiteSpace([string]$resultKey.value)) { throw (Get-AppText 'stage_result_key_required' @($stageId)) }
         $roleConfig = @($rolesProperty.value | Where-Object { [string](Get-StructuredProperty $_ 'id').value -eq [string]$stageRole.value })[0]
-        if ($null -eq $roleConfig.PSObject.Properties['output_schema']) { throw (Get-AppText 'stage_schema_required' @([string]$stage.role_id)) }
+        if ($null -eq $roleConfig.PSObject.Properties['output_schema']) { throw (Get-AppText 'stage_schema_required' @([string]$stage.role)) }
         $defaultNextProperty = Get-StructuredProperty $stage 'default_next'
         $defaultNext = if ($defaultNextProperty.exists) { [string]$defaultNextProperty.value } else { '' }
-        $transitions = if ($transitionsProperty.exists) { @($transitionsProperty.value) } else { @() }
+        $transitions = @()
+        if ($transitionsProperty.exists) { $transitions = @($transitionsProperty.value) }
         $dynamicField = Get-StructuredProperty $stage 'dynamic_transition_field'
         if ($dynamicField.exists) {
             if (-not (Get-StructuredProperty $roleConfig.output_schema.properties ([string]$dynamicField.value)).exists) { throw (Get-AppText 'transition_field_invalid' @($stageId, [string]$dynamicField.value)) }

@@ -1,6 +1,7 @@
 ﻿function Get-AtaraxiaModelParameterDefinitions {
     @(
-        [pscustomobject]@{key='max_tokens';help_key='gui_param_help_max_tokens';kind='number';min=1.0;max=8191.0;step=1.0;slider_step=256.0;format='0';group='request'},
+        [pscustomobject]@{key='context_size';help_key='gui_param_help_context_size';kind='number';min=1024.0;max=16384.0;step=256.0;slider_step=256.0;input_width=74;format='0';group='request'},
+        [pscustomobject]@{key='max_tokens';help_key='gui_param_help_max_tokens';kind='number';min=256.0;max=16384.0;step=256.0;slider_step=256.0;input_width=74;format='0';group='request'},
         [pscustomobject]@{key='temperature';help_key='gui_param_help_temperature';kind='number';min=0.0;max=2.0;step=0.01;slider_step=0.1;format='0.00';group='request'},
         [pscustomobject]@{key='top_p';help_key='gui_param_help_top_p';kind='number';min=0.0;max=1.0;step=0.01;slider_step=0.05;format='0.00';group='request'},
         [pscustomobject]@{key='top_k';help_key='gui_param_help_top_k';kind='number';min=0.0;max=200.0;step=1.0;slider_step=10.0;format='0';group='request'},

@@ -59,7 +59,7 @@ function Test-AgentJsonDocumentShape([string]$Path,[object]$Value) {
     if($kind -eq 'task'){
         foreach($name in @('name','goal','working_directory')){$property=Get-StructuredProperty $Value $name;if(-not $property.exists -or $property.value -isnot [string]){return [pscustomobject]@{valid=$false;reason="Task $name must be a string."}}}
         $roles=Get-StructuredProperty $Value 'roles';$workflow=Get-StructuredProperty $Value 'workflow';if(-not $roles.exists -or $roles.value -is [string] -or $roles.value -is [System.Collections.IDictionary] -or $roles.value -isnot [System.Collections.IEnumerable] -or @($roles.value).Count -eq 0 -or -not $workflow.exists -or $workflow.value -isnot [pscustomobject]){return [pscustomobject]@{valid=$false;reason='Task roles and workflow are incomplete.'}}
-        $stages=Get-StructuredProperty $workflow.value 'stages';$initial=Get-StructuredProperty $workflow.value 'initial_stage';if(-not $stages.exists -or $stages.value -is [string] -or @($stages.value).Count -eq 0 -or -not $initial.exists -or $initial.value -isnot [string]){return [pscustomobject]@{valid=$false;reason='Task workflow stages or initial_stage are incomplete.'}}
+        $stages=Get-StructuredProperty $workflow.value 'stages';if(-not $stages.exists -or $stages.value -is [string] -or @($stages.value).Count -eq 0){return [pscustomobject]@{valid=$false;reason='Task workflow stages are incomplete.'}}
     }
     if($kind -eq 'state'){
         if($Value.cycle -isnot [int] -and $Value.cycle -isnot [long]){return [pscustomobject]@{valid=$false;reason='State cycle must be an integer.'}}
@@ -94,7 +94,7 @@ function Get-AgentJsonRepairSeed([string]$Kind,[string]$Path) {
     $root=Split-Path -Parent $PSScriptRoot
     switch($Kind){
         'conversation'{return [pscustomobject][ordered]@{schema_version=1;artifact_type='conversation';entries=@()}}
-        'state'{$phase='Core';$directory=Split-Path -Parent $Path;$task=Get-ChildItem -LiteralPath $directory -Filter '*.task.json' -File -ErrorAction SilentlyContinue|Select-Object -First 1;if($null -ne $task){try{$taskValue=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($task.FullName)) -ErrorAction Stop;if(-not [string]::IsNullOrWhiteSpace([string]$taskValue.workflow.initial_stage)){$phase=[string]$taskValue.workflow.initial_stage}}catch{}};return [pscustomobject][ordered]@{cycle=0;phase=$phase;history=@();results=[pscustomobject]@{}}}
+        'state'{$phase='Core';$directory=Split-Path -Parent $Path;$task=Get-ChildItem -LiteralPath $directory -Filter '*.task.json' -File -ErrorAction SilentlyContinue|Select-Object -First 1;if($null -ne $task){try{$taskValue=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($task.FullName)) -ErrorAction Stop;if(@($taskValue.workflow.stages).Count -gt 0){$phase=[string]$taskValue.workflow.stages[0].id}}catch{}};return [pscustomobject][ordered]@{cycle=0;phase=$phase;history=@();results=[pscustomobject]@{}}}
         'session'{
             $now=[DateTime]::UtcNow.ToString('o');$directory=Split-Path -Parent $Path;$task=Get-ChildItem -LiteralPath $directory -Filter '*.task.json' -File -ErrorAction SilentlyContinue|Select-Object -First 1
             return [pscustomobject][ordered]@{schema_version=1;artifact_type='session';id=(Split-Path -Leaf $directory);title=(Split-Path -Leaf $directory);title_generated=$false;title_source='recovered';created_at=$now;updated_at=$now;task_file=if($null -ne $task){$task.Name}else{''}}
@@ -103,7 +103,7 @@ function Get-AgentJsonRepairSeed([string]$Kind,[string]$Path) {
         'config'{$template=Join-Path (Join-Path $root 'configs') 'config.example.json';if(Test-Path -LiteralPath $template){try{return [IO.File]::ReadAllText($template)|ConvertFrom-Json -ErrorAction Stop}catch{}};return [pscustomobject][ordered]@{api_type='koboldcpp';project_name='Ataraxia';interface_language='Japanese'}}
         'kobold_settings'{$template=Join-Path (Join-Path $root 'configs') 'koboldcpp-settings.json';if(Test-Path -LiteralPath $template){try{return [IO.File]::ReadAllText($template)|ConvertFrom-Json -ErrorAction Stop}catch{}};return [pscustomobject][ordered]@{server=[pscustomobject]@{host='127.0.0.1';port=5001;generate_path='/v1/chat/completions'};paths=[pscustomobject]@{install_directory='runtime/koboldcpp';model_directory='models';model_file='';executable='runtime/koboldcpp/koboldcpp.exe'};request_parameters=[pscustomobject]@{context_size=8192;max_tokens=1024};startup_parameters=@()}}
         'model_parameter_presets'{return [pscustomobject][ordered]@{schema_version=1;active_preset_id='';presets=@();overrides=@()}}
-        'task'{return [pscustomobject][ordered]@{name=[IO.Path]::GetFileNameWithoutExtension([IO.Path]::GetFileNameWithoutExtension($Path));goal='';context='';constraints=@();working_directory=(Join-Path (Split-Path -Parent $Path) 'workspace');roles=@();workflow=[pscustomobject][ordered]@{initial_stage='';terminal_state='Complete';stages=@()}}}
+        'task'{return [pscustomobject][ordered]@{name=[IO.Path]::GetFileNameWithoutExtension([IO.Path]::GetFileNameWithoutExtension($Path));goal='';context='';constraints=@();working_directory=(Join-Path (Split-Path -Parent $Path) 'workspace');roles=@();workflow=[pscustomobject][ordered]@{terminal_state='Complete';stages=@()}}}
         'object'{return [pscustomobject][ordered]@{}}
         default{return $null}
     }

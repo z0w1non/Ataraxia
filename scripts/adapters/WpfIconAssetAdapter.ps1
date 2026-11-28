@@ -1,4 +1,4 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 
 function Get-AtaraxiaSvgGeometryFromFile([string]$SvgPath) {
     if(-not(Test-Path -LiteralPath $SvgPath -PathType Leaf)){return ''}

@@ -70,7 +70,7 @@ function Get-AgentWorkspaceFileEntries([string]$WorkspaceDirectory,[object]$Sett
     $ignored=if($null -ne $workspaceSettings.PSObject.Properties['ignored_directories']){@($workspaceSettings.ignored_directories|ForEach-Object{[string]$_})}else{@('.git','.svn')}
     $directories=[System.Collections.Generic.Stack[string]]::new();$directories.Push($root);$files=[System.Collections.Generic.List[object]]::new()
     while($directories.Count -gt 0){$directory=$directories.Pop();foreach($entry in (Get-AgentWorkspaceDirectoryEntries $Dependencies $directory)){if($entry.is_reparse_point){continue};if($entry.is_directory){if($ignored -notcontains $entry.name){$directories.Push($entry.full_path)};continue};$files.Add($entry)}}
-    return @($files|Sort-Object full_path)
+    return ,@($files|Sort-Object full_path)
 }
 
 function Get-AgentWorkspaceSnapshot([string]$WorkspaceDirectory, [object]$Settings, [object]$Dependencies=(New-AgentWorkspaceFileSystemDependencies),[object[]]$FileEntries=$null) {
@@ -100,7 +100,7 @@ function Get-AgentWorkspaceSnapshot([string]$WorkspaceDirectory, [object]$Settin
             $fileHash = Get-AgentWorkspaceFileHash $Dependencies $item.full_path
             $files.Add([pscustomobject][ordered]@{ path=$relativePath; sha256=$fileHash; byte_length=[long]$item.length; content_available=$available; content=$content })
     }
-    return @($files | Sort-Object path)
+    return ,@($files | Sort-Object path)
 }
 
 function Get-AgentWorkspaceMedia([string]$WorkspaceDirectory, [object]$Settings, [object]$Dependencies=(New-AgentWorkspaceFileSystemDependencies),[object[]]$FileEntries=$null) {
@@ -131,7 +131,7 @@ function Get-AgentWorkspaceMedia([string]$WorkspaceDirectory, [object]$Settings,
         $media.Add([pscustomobject][ordered]@{ path=$relativePath; mime_type=$mimeTypes[$extension]; sha256=(Get-AgentWorkspaceFileHash $Dependencies $item.full_path); byte_length=[long]$bytes.Length; data_base64=[Convert]::ToBase64String($bytes) })
         $totalBytes += [long]$bytes.Length
     }
-    return @($media)
+    return ,@($media)
 }
 
 function Get-AgentWorkspaceContext([string]$WorkspaceDirectory,[object]$Settings,[object]$Dependencies=(New-AgentWorkspaceFileSystemDependencies)) {

@@ -5,12 +5,18 @@ param(
     [Parameter(ParameterSetName='Resume', Mandatory=$true)] [string]$Resume,
     [Parameter(ParameterSetName='Rollback', Mandatory=$true)] [string]$Rollback,
     [string]$ConfigPath = (Join-Path (Join-Path $PSScriptRoot '..\configs') 'config.json'),
-    [int]$Step = 1
+    [int]$Step = 1,
+    [string]$WorkflowDebugLogPath = ''
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'WorkflowDebugLogging.ps1')
+$script:workflowDebugLogPath=$WorkflowDebugLogPath
+function Write-AgentWorkflowDebug([string]$Event,[System.Collections.IDictionary]$Data){$result=Write-AtaraxiaWorkflowDebugEvent $Event $Data $script:workflowDebugLogPath;if(-not $result.written){[Console]::Error.WriteLine("Workflow debug log write failed: $($result.error)")}}
+trap { $failureMessage=[string]$_.Exception.Message;Write-AgentWorkflowDebug 'agent_runner_failed' ([ordered]@{exception_type=$_.Exception.GetType().FullName;exception=$failureMessage;script=[string]$_.InvocationInfo.ScriptName;line=[int]$_.InvocationInfo.ScriptLineNumber});[Console]::Error.WriteLine($failureMessage);$Host.SetShouldExit(1);exit 1 }
+Write-AgentWorkflowDebug 'agent_runner_started' ([ordered]@{parameter_set=$PSCmdlet.ParameterSetName;step=$Step})
 . (Join-Path $PSScriptRoot 'AgentCore.ps1')
 . (Join-Path $PSScriptRoot 'AgentHarness.ps1')
 . (Join-Path $PSScriptRoot 'PowerShellProcessRunner.ps1')
@@ -53,8 +59,11 @@ if ($PSCmdlet.ParameterSetName -eq 'New') {
 $taskLockPath=Join-Path (Split-Path -Parent ([IO.Path]::GetFullPath($taskPath))) '.ataraxia-run.lock'
 $taskLockDependencies=New-AgentTaskExecutionLockDependencies
 $taskLock=Enter-AgentTaskExecutionLock $taskLockPath $taskLockDependencies
+$state=[pscustomobject]@{phase='initializing'}
+$stepCount=0
 try {
 $task = Read-AtaraxiaJsonStoreFile $taskPath $harnessFileStore
+Write-AgentWorkflowDebug 'agent_task_loaded' ([ordered]@{task_path=[IO.Path]::GetFullPath($taskPath);goal_length=([string]$task.goal).Length;roles=@($task.roles|ForEach-Object{[string]$_.id});stage_ids=@($task.workflow.stages|ForEach-Object{[string]$_.id})})
 $coreSupportChanged=$false
 if($PSCmdlet.ParameterSetName -ne 'Rollback'){$coreSupportChanged=Agent-EnsureCoreWorkflow $task $config.role_contracts}
 Agent-ValidateTask $task
@@ -85,7 +94,8 @@ if(Test-AtaraxiaJsonStoreFile $sessionMetadataPath $harnessFileStore){
             $namerMessages=@([pscustomobject]@{role='system';content=$namerSystem},[pscustomobject]@{role='user';content=(Agent-FormatInput $namerInput $config)})
             Write-AppLogEvent (New-AppLogEvent -Kind 'run' -Data ([ordered]@{role='session_namer'}))
             $compressorRole=@($task.roles|Where-Object{$_.id -eq 'context_compressor'}|Select-Object -First 1)
-            $nameResult=Agent-InvokeRole $config $namerMessages (Agent-GetSchema 'session_namer' $namerRole) $namerRole.output_schema 'session_namer' $(if($compressorRole.Count -gt 0){$compressorRole[0]}else{$null})
+            Write-AgentWorkflowDebug 'agent_role_invocation_started' ([ordered]@{role='session_namer';phase='SessionNaming';message_count=$namerMessages.Count;query_length=([string]$task.goal).Length})
+            try{$nameResult=Agent-InvokeRole $config $namerMessages (Agent-GetSchema 'session_namer' $namerRole) $namerRole.output_schema 'session_namer' $(if($compressorRole.Count -gt 0){$compressorRole[0]}else{$null});Write-AgentWorkflowDebug 'agent_role_invocation_completed' ([ordered]@{role='session_namer';phase='SessionNaming';output_fields=@($nameResult.PSObject.Properties|ForEach-Object{$_.Name})})}catch{Write-AgentWorkflowDebug 'agent_role_invocation_failed' ([ordered]@{role='session_namer';phase='SessionNaming';exception_type=$_.Exception.GetType().FullName;exception=$_.Exception.Message});throw}
             Set-AtaraxiaSessionTitle $taskDir ([string]$nameResult.title) 'agent' $harnessFileStore|Out-Null
         }
     }
@@ -93,7 +103,9 @@ if(Test-AtaraxiaJsonStoreFile $sessionMetadataPath $harnessFileStore){
 function Save-AgentTaskState([string]$Path,[object]$State,[string]$Journal) { Agent-SaveState $Path $State $Journal $workspaceFileStore }
 function Apply-AgentTaskWorkspaceChanges([string]$Workspace,[object[]]$Changes,[string]$Journal) { Apply-AgentWorkspaceChanges $Workspace $Changes $Journal $workspaceFileStore }
 $null=New-AgentChangeJournal $journalPath $workspaceDirectory $statePath $workspaceFileStore
-$state = if (Test-AtaraxiaJsonStoreFile $statePath $harnessFileStore) { Read-AtaraxiaJsonStoreFile $statePath $harnessFileStore 2097152 } else { [pscustomobject]@{ cycle=0; phase=[string]$task.workflow.initial_stage; history=@(); results=[pscustomobject]@{} } }
+$state = if (Test-AtaraxiaJsonStoreFile $statePath $harnessFileStore) { Read-AtaraxiaJsonStoreFile $statePath $harnessFileStore 2097152 } else { [pscustomobject]@{ cycle=0; phase=[string]$task.workflow.stages[0].id; history=@(); results=[pscustomobject]@{} } }
+$conversationPath=Join-Path $taskDir 'conversation.json'
+$conversation=if(Test-AtaraxiaJsonStoreFile $conversationPath $harnessFileStore){Read-AtaraxiaJsonStoreFile $conversationPath 4194304}else{$null}
 $state = Agent-ValidateState $state $task
 $hasCoreRole=(@($task.roles|Where-Object{$_.id -eq 'core'}).Count -gt 0 -and $null -ne (Agent-GetWorkflowStage $task.workflow 'Core'))
 $coreConfiguredProperty=Get-StructuredProperty $task.workflow 'core_configured'
@@ -120,6 +132,7 @@ if($hasCoreRole -and [string]$state.phase -eq 'Core'){
 }
 $steps = if ($Step -eq -1) { [int]::MaxValue } else { $Step }
 $stepCount = 0
+$waitingState=Get-StructuredProperty $task.workflow 'waiting_state'
 for ($i = 0; $i -lt $steps; $i++) {
     if ([string]$state.phase -eq [string]$task.workflow.terminal_state) { break }
     $replanState=Get-StructuredProperty $task.workflow 'replan_state'
@@ -132,11 +145,11 @@ for ($i = 0; $i -lt $steps; $i++) {
     $phase = [string]$state.phase
     $stage = Agent-GetWorkflowStage $task.workflow $phase
     if ($null -eq $stage) { throw (Get-AppText 'stage_not_defined' @($phase)) }
-    $role = [string]$stage.role_id
+    $role = [string]$stage.role
     $roleConfig = @($task.roles | Where-Object { $_.id -eq $role })[0]
     if ($null -eq $roleConfig) { throw (Get-AppText 'task_role_not_defined' @($role)) }
     $compressionConfig = if ($null -ne $config.PSObject.Properties['context_compression']) { $config.context_compression } else { $null }
-    $compressorRoleId = if ($null -ne $compressionConfig -and $null -ne $compressionConfig.PSObject.Properties['role_id']) { [string]$compressionConfig.role_id } else { 'context_compressor' }
+    $compressorRoleId = if ($null -ne $compressionConfig -and $null -ne $compressionConfig.PSObject.Properties['role']) { [string]$compressionConfig.role } else { 'context_compressor' }
     $compressorRoleConfig = @($task.roles | Where-Object { $_.id -eq $compressorRoleId })[0]
     if ($null -ne $compressionConfig -and [bool]$compressionConfig.enabled) {
         $threshold = [int]$compressionConfig.trigger_tokens
@@ -160,23 +173,28 @@ for ($i = 0; $i -lt $steps; $i++) {
         $stage | Add-Member -NotePropertyName allowed_next_stages -NotePropertyValue @($routeOptions | ForEach-Object { [string]$_.id }) -Force
     }
     if($phase -eq 'Core'){
-        $supportRoles=@('core','router','reporter','context_compressor','session_namer')
-        $availableRoles=@($task.roles|Where-Object{$_.id -notin $supportRoles}|ForEach-Object{[pscustomobject][ordered]@{id=[string]$_.id;purpose=[string]$_.purpose}})
+        $availableRoles=@(Agent-GetAvailableWorkflowRoles $task)
         $phaseInput|Add-Member -NotePropertyName available_roles -NotePropertyValue $availableRoles -Force
     }
     $phaseInput | Add-Member -NotePropertyName allowed_commands -NotePropertyValue @($harnessSettings.allowed_commands | ForEach-Object { [pscustomobject][ordered]@{ id=[string]$_.id; executable=[string]$_.executable; arguments_regex=[string]$_.arguments_regex } }) -Force
     $input = Agent-SelectRoleInput $phaseInput $roleConfig $config
     $userContent = Agent-FormatInput $input $config
     if ($mediaPayloads.Count -gt 0) { $userContent = ConvertTo-AgentMessageContent $userContent $mediaPayloads }
-    $messages = @([pscustomobject]@{ role='system'; content=$system }, [pscustomobject]@{ role='user'; content=$userContent })
+    $conversationMessages=Agent-GetConversationMessages $conversation $state
+    $messages = @([pscustomobject]@{ role='system'; content=$system }) + @($conversationMessages) + @([pscustomobject]@{ role='user'; content=$userContent })
+    $pendingIndex=-1
+    for($historyIndex=$state.history.Count-1;$historyIndex -ge 0;$historyIndex--){$candidate=$state.history[$historyIndex];$candidateStatus=Get-StructuredProperty $candidate 'status';if([string]$candidate.phase -ceq $phase -and [string]$candidate.role -ceq $role -and $candidateStatus.exists -and [string]$candidateStatus.value -ceq 'running'){$pendingIndex=$historyIndex;break}}
+    $pendingEntry=[pscustomobject][ordered]@{timestamp=[DateTime]::UtcNow.ToString('o');cycle=$state.cycle;phase=$phase;role=$role;status='running';result=$null}
+    if($pendingIndex -ge 0){$state.history[$pendingIndex]=$pendingEntry}else{$state.history=@($state.history)+@($pendingEntry)}
+    Save-AgentTaskState $statePath $state $journalPath
     Write-AppLogEvent (New-AppLogEvent -Kind 'run' -Data ([ordered]@{ role=$role }))
-    $result = Agent-InvokeRole $config $messages (Agent-GetSchema $role $roleConfig) $roleConfig.output_schema $role $compressorRoleConfig
+    Write-AgentWorkflowDebug 'agent_role_invocation_started' ([ordered]@{role=$role;phase=$phase;message_count=$messages.Count;input_fields=@($input.PSObject.Properties|ForEach-Object{$_.Name});query_length=([string]$task.goal).Length})
+    $outputValidator=$null
+    if($phase -eq 'Core'){$outputValidator={param($coreOutput)Agent-ValidateDesignedWorkflow $task $coreOutput $state|Out-Null}.GetNewClosure()}
+    try{$result = Agent-InvokeRole $config $messages (Agent-GetSchema $role $roleConfig) $roleConfig.output_schema $role $compressorRoleConfig $null $outputValidator;Write-AgentWorkflowDebug 'agent_role_invocation_completed' ([ordered]@{role=$role;phase=$phase;output_fields=@($result.PSObject.Properties|ForEach-Object{$_.Name})})}catch{Write-AgentWorkflowDebug 'agent_role_invocation_failed' ([ordered]@{role=$role;phase=$phase;exception_type=$_.Exception.GetType().FullName;exception=$_.Exception.Message});throw}
     if($phase -eq 'Core'){
-        $task=Agent-InstallDesignedWorkflow $task $result $state
-        $taskJson=$task|ConvertTo-Json -Depth 100
-        if([Text.Encoding]::UTF8.GetByteCount($taskJson) -gt 4194304){throw 'Task definition exceeds the 4 MiB safety limit.'}
-        Write-AtaraxiaJsonStoreFile $taskPath $task $harnessFileStore 100
-        $stage=Agent-GetWorkflowStage $task.workflow 'Core'
+        Write-AgentWorkflowDebug 'core_workflow_install_started' ([ordered]@{planned_role_count=@($result.workflow.roles).Count;planned_roles=@($result.workflow.roles|ForEach-Object{[string]$_.role})})
+        try{$task=Agent-InstallDesignedWorkflow $task $result $state;$taskJson=$task|ConvertTo-Json -Depth 100;if([Text.Encoding]::UTF8.GetByteCount($taskJson) -gt 4194304){throw 'Task definition exceeds the 4 MiB safety limit.'};Write-AtaraxiaJsonStoreFile $taskPath $task $harnessFileStore 100;$stage=Agent-GetWorkflowStage $task.workflow 'Core';Write-AgentWorkflowDebug 'core_workflow_installed' ([ordered]@{stage_count=@($task.workflow.stages).Count;stage_ids=@($task.workflow.stages|ForEach-Object{[string]$_.id});next_stage=[string]$stage.default_next;terminal_state=[string]$task.workflow.terminal_state})}catch{Write-AgentWorkflowDebug 'core_workflow_install_failed' ([ordered]@{exception_type=$_.Exception.GetType().FullName;exception=$_.Exception.Message});throw}
     }
     $filesChanged = @()
     $commandsRun = @()
@@ -190,30 +208,20 @@ for ($i = 0; $i -lt $steps; $i++) {
         $commandsRun = @(Invoke-AgentCommandBatch $harnessSettings $workspaceDirectory @($commandsProperty.Value) $commandExecutionDependencies)
         Sync-AgentChangeJournal $journalPath $workspaceDirectory $workspaceFileStore
     }
-    $reportConfig = @($task.roles | Where-Object { $_.id -eq 'reporter' })[0]
-    $roleReport = $null
-    if ($null -ne $reportConfig -and $role -ne 'reporter') {
-        $reportInput = ConvertFrom-AgentJsonText ($phaseInput | ConvertTo-Json -Depth 40) 'Reporter input'
-        $reportInput.phase = 'Report'
-        $reportInput.latest_stage = $role
-        $reportInput.results = [pscustomobject][ordered]@{ role_result=$result; files_changed=$filesChanged; commands_run=$commandsRun }
-        $reportRoleInput=Agent-SelectRoleInput $reportInput $reportConfig $config
-        $reportSystem = Agent-GetRoleSystemPrompt $config $reportConfig 'Report completed work to the user.'
-        $reportMessages = @([pscustomobject]@{ role='system'; content=$reportSystem }, [pscustomobject]@{ role='user'; content=(Agent-FormatInput $reportRoleInput $config) })
-        Write-AppLogEvent (New-AppLogEvent -Kind 'run' -Data ([ordered]@{ role='Reporter' }))
-        $roleReport = Agent-InvokeRole $config $reportMessages (Agent-GetSchema 'reporter' $reportConfig) $reportConfig.output_schema 'reporter' $compressorRoleConfig
-        if ([string]::IsNullOrWhiteSpace([string]$roleReport.heading) -or [string]::IsNullOrWhiteSpace([string]$roleReport.body)) { throw 'Reporter response must contain heading and body.' }
-    }
-    $entry = [pscustomobject][ordered]@{ timestamp=[DateTime]::UtcNow.ToString('o'); cycle=$state.cycle; phase=$phase; role=$role; result=$result; report=$roleReport; files_changed=$filesChanged; commands_run=$commandsRun }
-    $state.history = @($state.history) + @($entry)
+    $entry = [pscustomobject][ordered]@{ timestamp=[DateTime]::UtcNow.ToString('o'); cycle=$state.cycle; phase=$phase; role=$role; status='complete'; result=$result; files_changed=$filesChanged; commands_run=$commandsRun }
+    $pendingIndex=-1
+    for($historyIndex=$state.history.Count-1;$historyIndex -ge 0;$historyIndex--){$candidate=$state.history[$historyIndex];$candidateStatus=Get-StructuredProperty $candidate 'status';if([string]$candidate.phase -ceq $phase -and [string]$candidate.role -ceq $role -and $candidateStatus.exists -and [string]$candidateStatus.value -ceq 'running'){$pendingIndex=$historyIndex;break}}
+    if($pendingIndex -ge 0){$state.history[$pendingIndex]=$entry}else{$state.history=@($state.history)+@($entry)}
     $state = Agent-NextState $state $task.workflow $stage $result
     Save-AgentTaskState $statePath $state $journalPath
     $stepCount++
     Write-AppLogEvent (New-AppLogEvent -Kind 'result' -Data ([ordered]@{ cycle=$state.cycle; phase=$phase; role=$role }))
+    Write-AgentWorkflowDebug 'agent_role_state_advanced' ([ordered]@{role=$role;phase=$phase;next_phase=[string]$state.phase;step_count=$stepCount})
     if ($state.phase -eq $task.workflow.terminal_state) { Write-AppLogEvent (New-AppLogEvent -Kind 'result' -Data ([ordered]@{ task_completed=$true; step_count=$stepCount })); break }
     if($waitingState.exists -and [string]$state.phase -eq [string]$waitingState.value){Write-AppLogEvent (New-AppLogEvent -Kind 'result' -Data ([ordered]@{awaiting_user_query=$true;step_count=$stepCount}));break}
 }
 if(Test-AgentWorkspaceStoreFile $workspaceFileStore $journalPath){Remove-AgentWorkspaceStoreFile $workspaceFileStore $journalPath}
 } finally {
+    Write-AgentWorkflowDebug 'agent_runner_finished' ([ordered]@{final_phase=[string]$state.phase;step_count=$stepCount})
     Exit-AgentTaskExecutionLock $taskLock $taskLockDependencies
 }

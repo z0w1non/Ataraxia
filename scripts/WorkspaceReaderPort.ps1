@@ -1,4 +1,5 @@
 ﻿Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'WorkspaceFileSystem.ps1')
 
 function New-AgentWorkspacePathDependencies([scriptblock]$TestPath,[scriptblock]$ResolvePath,[scriptblock]$GetPathInfo) {
     foreach($adapter in @($TestPath,$ResolvePath,$GetPathInfo)){if($adapter -isnot [scriptblock]){throw 'Workspace path existence, resolution, and metadata adapters are required.'}}
@@ -62,10 +63,9 @@ function Get-AgentWorkspaceFileHash([object]$Dependencies,[string]$Path) {
 }
 
 function New-AgentWorkspaceFileSystemDependencies {
-    . (Join-Path $PSScriptRoot 'WorkspaceFileSystem.ps1')
-    $list={param($Path)Get-AtaraxiaWorkspaceDirectoryEntries $Path}.GetNewClosure()
-    $read={param($Path)Read-AtaraxiaWorkspaceFileBytes $Path}.GetNewClosure()
-    $hash={param($Path)Get-AtaraxiaWorkspaceFileHash $Path}.GetNewClosure()
+    $list={param($Path)Get-AtaraxiaWorkspaceDirectoryEntries $Path}
+    $read={param($Path)Read-AtaraxiaWorkspaceFileBytes $Path}
+    $hash={param($Path)Get-AtaraxiaWorkspaceFileHash $Path}
     $test={param($Path,$Type='Any')(Test-Path -LiteralPath $Path -PathType $Type)}.GetNewClosure()
     $resolve={param($Path)(Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path}.GetNewClosure()
     $info={param($Path)$item=Get-Item -LiteralPath $Path -Force -ErrorAction Stop;[pscustomobject]@{is_directory=[bool]$item.PSIsContainer;is_reparse_point=(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)}}.GetNewClosure()

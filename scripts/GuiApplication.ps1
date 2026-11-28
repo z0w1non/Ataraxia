@@ -139,42 +139,48 @@ function ConvertFrom-AtaraxiaGuiRunOutput([string]$Line) {
 
 function Get-AtaraxiaGuiProcessUpdate([string[]]$Lines,[string]$ErrorText='') {
     $events=[System.Collections.Generic.List[object]]::new()
+    $resultEvents=[System.Collections.Generic.List[string]]::new()
     for($index=0;$index -lt $Lines.Count;$index++){
-        $event=ConvertFrom-AtaraxiaGuiRunOutput ([string]$Lines[$index])
+        $line=[string]$Lines[$index]
+        $event=ConvertFrom-AtaraxiaGuiRunOutput $line
         if($null -ne $event){$events.Add($event)}
+        if($line -match '^\s*Result:\s*'){$resultEvents.Add($line.Trim())}
     }
     $cleanError=[regex]::Replace($ErrorText,'\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))','') -replace '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]',''
-    return [pscustomobject][ordered]@{role_events=@($events);error_text=$cleanError.Trim()}
+    return [pscustomobject][ordered]@{role_events=@($events);result_events=@($resultEvents);error_text=$cleanError.Trim()}
 }
 
-function Resolve-AtaraxiaGuiKoboldStatus([bool]$ApiReachable,[bool]$ManagedProcessRunning,[bool]$SetupProcessRunning) {
+function Resolve-AtaraxiaGuiKoboldStatus([bool]$ApiReachable,[bool]$ManagedProcessRunning,[bool]$SetupProcessRunning,[bool]$StopRequested=$false) {
+    if($StopRequested){if($ManagedProcessRunning){return 'stopping'};if($ApiReachable){return 'stop_unconfirmed'};return 'disconnected'}
     if($SetupProcessRunning){return 'starting'}
     if($ApiReachable){return 'connected'}
     if($ManagedProcessRunning){return 'starting'}
     return 'disconnected'
 }
 
-function Test-AtaraxiaGuiServiceConnection([string]$Endpoint,[scriptblock]$Probe,[int]$TimeoutMilliseconds=250) {
-    if($Probe -isnot [scriptblock]){throw 'A service connection probe adapter is required.'}
-    if($TimeoutMilliseconds -lt 1){throw 'Service connection timeout must be positive.'}
-    try {
-        $uri=$null
-        if(-not [uri]::TryCreate($Endpoint,[UriKind]::Absolute,[ref]$uri) -or [string]::IsNullOrWhiteSpace($uri.Host)){return $false}
-        return [bool](& $Probe $uri.Host $uri.Port $TimeoutMilliseconds)
-    } catch {return $false}
+function Resolve-AtaraxiaGuiKoboldToggleAction([ValidateSet('connected','starting','stopping','stop_unconfirmed','disconnected')][string]$Status) {
+    if($Status -in @('connected','starting','stopping','stop_unconfirmed')){return 'stop'}
+    return 'start'
 }
 
-function Invoke-AtaraxiaGuiKoboldRestart([bool]$ManagedProcessRunning,[scriptblock]$SaveSettings,[scriptblock]$StopManagedProcess,[scriptblock]$ProbeConnection,[scriptblock]$Wait,[scriptblock]$UtcNow,[scriptblock]$StartManagedProcess,[int]$TimeoutSeconds=10,[int]$PollIntervalMilliseconds=250) {
-    foreach($dependency in @($SaveSettings,$StopManagedProcess,$ProbeConnection,$Wait,$UtcNow,$StartManagedProcess)){if($dependency -isnot [scriptblock]){throw 'KoboldCpp restart dependencies must be explicit adapters.'}}
-    if($TimeoutSeconds -lt 0 -or $PollIntervalMilliseconds -lt 1){throw 'KoboldCpp restart timing values are invalid.'}
-    if(-not $ManagedProcessRunning){return [pscustomobject][ordered]@{restarted=$false;reason='managed_process_required'}}
-    & $SaveSettings
-    & $StopManagedProcess
-    $deadline=([datetime](& $UtcNow)).AddSeconds($TimeoutSeconds)
-    while([bool](& $ProbeConnection) -and ([datetime](& $UtcNow) -lt $deadline)){& $Wait $PollIntervalMilliseconds}
-    if([bool](& $ProbeConnection)){return [pscustomobject][ordered]@{restarted=$false;reason='port_busy'}}
-    & $StartManagedProcess
-    return [pscustomobject][ordered]@{restarted=$true;reason=''}
+function Test-AtaraxiaGuiKoboldCppReadiness([string]$Endpoint,[scriptblock]$GetResponse,[int]$TimeoutMilliseconds=250) {
+    if($GetResponse -isnot [scriptblock]){throw 'A KoboldCpp HTTP response adapter is required.'}
+    if($TimeoutMilliseconds -lt 1){throw 'KoboldCpp HTTP timeout must be positive.'}
+    try {
+        $baseUri=$null
+        if(-not [uri]::TryCreate($Endpoint,[UriKind]::Absolute,[ref]$baseUri) -or $baseUri.Scheme -notin @('http','https') -or [string]::IsNullOrWhiteSpace($baseUri.Host)){return $false}
+        $prefix=$baseUri.AbsolutePath.TrimEnd('/');if($prefix -match '/(api|v1)$'){$prefix=$prefix.Substring(0,$prefix.LastIndexOf('/'))}
+        $makeUri={param([string]$Path)$builder=[UriBuilder]::new($baseUri);$builder.Path=($prefix+$Path);$builder.Query='';$builder.Fragment='';return $builder.Uri}.GetNewClosure()
+        $versionUri=& $makeUri '/api/extra/version';$versionResponse=& $GetResponse $versionUri $TimeoutMilliseconds
+        if($null -eq $versionResponse -or [int]$versionResponse.status_code -ne 200){return $false}
+        $versionData=[string]$versionResponse.body|ConvertFrom-Json -ErrorAction Stop
+        if([string]::IsNullOrWhiteSpace([string]$versionData.version)){return $false}
+        $modelUri=& $makeUri '/api/v1/model';$modelResponse=& $GetResponse $modelUri $TimeoutMilliseconds
+        if($null -eq $modelResponse -or [int]$modelResponse.status_code -ne 200){return $false}
+        $modelData=[string]$modelResponse.body|ConvertFrom-Json -ErrorAction Stop
+        $modelName=[string]$modelData.result
+        return (-not [string]::IsNullOrWhiteSpace($modelName) -and $modelName -ne 'koboldcpp/protected-model')
+    } catch {return $false}
 }
 
 function New-AtaraxiaGuiKoboldLaunchPlan([object]$Settings,[string]$ApplicationRoot,[scriptblock]$PathExists,[scriptblock]$ResolveSettings,[scriptblock]$BuildArguments) {
@@ -192,4 +198,12 @@ function New-AtaraxiaGuiKoboldLaunchPlan([object]$Settings,[string]$ApplicationR
     $effective=& $ResolveSettings $Settings
     $arguments=@(& $BuildArguments $effective $modelPath)
     return [pscustomobject][ordered]@{ready=$true;reason='';executable=$executable;working_directory=$installDirectory;model_path=$modelPath;arguments=$arguments}
+}
+
+function Get-AtaraxiaGuiChildProcessFailure([int]$ExitCode,[string]$StandardOutput,[string]$StandardError) {
+    if($ExitCode -eq 0){return $null}
+    $details=@(foreach($value in @($StandardError,$StandardOutput)){if(-not [string]::IsNullOrWhiteSpace($value)){$trimmed=$value.Trim();if($trimmed.Length -gt 4000){$trimmed=$trimmed.Substring($trimmed.Length-4000)};$trimmed}})
+    $message="KoboldCpp exited before startup completed (exit code $ExitCode)."
+    if($details.Count -gt 0){$message+=[Environment]::NewLine+($details -join [Environment]::NewLine)}
+    return $message
 }

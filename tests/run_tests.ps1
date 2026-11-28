@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([switch]$GuiIntegration)
 
 Set-StrictMode -Version Latest
@@ -21,12 +21,12 @@ function Read-Json([string]$Path) {
     return Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
-Test-Case 'Ataraxia is domain independent and project named' {
+Test-Case 'Ataraxia default project is configured without a retired domain assumption' {
     $config=Read-Json (Join-Path $projectRoot 'configs/config.example.json')
     $modelConfig=Read-Json (Join-Path $projectRoot 'configs/koboldcpp-settings.json')
     Assert-True ($config.project_name -eq 'Ataraxia') 'Default project name is not Ataraxia.'
     $spec=Get-Content -LiteralPath (Join-Path $projectRoot 'docs/SPECIFICATION.md') -Raw -Encoding UTF8
-    Assert-True ($spec -match '特定のドメインに限定しない' -and $spec -match 'Ataraxia') 'Domain independence is not a stated requirement.'
+    Assert-True ($spec -match '本書では規定しない' -and $spec -notmatch '特定のドメインに限定しない') 'The retired domain assumption remains in the specification.'
 }
 
 Test-Case 'Model discovery uses an injectable filesystem adapter and skips reparse points' {
@@ -227,7 +227,8 @@ public static class AtaraxiaGuiWindowProbe {
         } while([DateTime]::UtcNow -lt $secondDeadline)
         $secondLauncher.Refresh();$childIds=@([AtaraxiaGuiWindowProbe]::GetChildProcessIds($launcher.Id))
         $mainWindowSeen=@($childIds|Where-Object{[AtaraxiaGuiWindowProbe]::HasMainWindow([int]$_)}).Count -gt 0
-        Assert-True ($secondLauncher.HasExited -and $secondLauncher.ExitCode -eq 0 -and -not $secondMainWindowSeen -and $mainWindowSeen -and $existingWindowRestored) 'Launching the same config created another GUI, failed cleanly, or did not restore the existing window.'
+        $secondLauncher.Refresh();$launcher.Refresh();$secondLauncherWindows=[AtaraxiaGuiWindowProbe]::DescribeWindows($secondLauncher.Id);$existingWindowMinimized=[AtaraxiaGuiWindowProbe]::IsWindowMinimized($mainWindowHandle)
+        Assert-True ($secondLauncher.HasExited -and $secondLauncher.ExitCode -eq 0 -and -not $secondMainWindowSeen -and $mainWindowSeen -and $existingWindowRestored) ("Launching the same config created another GUI, failed cleanly, or did not restore the existing window. SecondExited=$($secondLauncher.HasExited); SecondExitCode=$(if($secondLauncher.HasExited){$secondLauncher.ExitCode}else{'running'}); SecondMainWindowSeen=$secondMainWindowSeen; ExistingWindowRestored=$existingWindowRestored; ExistingWindowMinimized=$existingWindowMinimized; SecondChildren=$($secondChildIds -join ','); SecondLauncherWindows=$secondLauncherWindows")
     } finally {
         foreach($childId in $secondChildIds){Stop-Process -Id $childId -Force -ErrorAction SilentlyContinue}
         if($null -ne $secondLauncher){Stop-Process -Id $secondLauncher.Id -Force -ErrorAction SilentlyContinue}
@@ -328,13 +329,13 @@ Test-Case 'Optional GUI integration: model parameter spinner updates numeric inp
         Assert-True ((& $brushColor $stopInput.Background) -eq $lightPalette.surface -and (& $brushColor $stopInput.Foreground) -eq $lightPalette.primary_text -and (& $brushColor $stopInput.BorderBrush) -eq $lightPalette.border) 'Stop parameter input did not follow a later theme switch.'
         $temperature=$controls.temperature;$temperatureSlider=$temperature.Tag;$temperatureUp=$temperatureSlider.Tag.increase_button;$temperatureDown=$temperatureSlider.Tag.decrease_button
         Assert-True ([Windows.Automation.AutomationProperties]::GetName($temperatureUp) -eq [string]$temperatureUp.ToolTip -and [Windows.Automation.AutomationProperties]::GetName($temperatureDown) -eq [string]$temperatureDown.ToolTip) 'Model parameter spinner icons do not expose their localized tooltip as the UI Automation name.'
-        Assert-True ($panel.Children.Count -eq 9 -and @($panel.Children|Where-Object{$_.Children[0].Children.Count -eq 1 -and $_.Children[0].Children[0] -is [Windows.Controls.TextBlock]}).Count -eq 9) 'Model parameter help buttons should be removed and labels should remain.'
+        Assert-True ($panel.Children.Count -eq 10 -and @($panel.Children|Where-Object{$_.Children[0].Children.Count -eq 1 -and $_.Children[0].Children[0] -is [Windows.Controls.TextBlock]}).Count -eq 10) 'Model parameter help buttons should be removed and labels should remain.'
         foreach($definition in Get-AtaraxiaModelParameterDefinitions){$row=@($panel.Children|Where-Object{$_.Children[0].Children[0].Text -eq $definition.key})[0];$label=$row.Children[0].Children[0];Assert-True ($null -ne $row -and $label.ToolTip -eq $definition.help_key -and [Windows.Controls.ToolTipService]::GetPlacement($label) -eq [Windows.Controls.Primitives.PlacementMode]::Mouse -and [Windows.Controls.ToolTipService]::GetInitialShowDelay($label) -eq 300) "Parameter $($definition.key) does not show its help at the mouse position."}
         Assert-True ($temperatureUp -is [Windows.Controls.Button] -and $temperatureDown -is [Windows.Controls.Button]) 'Numeric parameter input does not expose up and down buttons.'
         Assert-True ($temperatureSlider.SmallChange -eq 0.1 -and $temperatureSlider.LargeChange -eq 0.1 -and $temperatureSlider.IsSnapToTickEnabled) 'Temperature slider is not configured for coarse 0.1 steps.'
-        $contextSlider=$controls.max_tokens.Tag;Assert-True ($contextSlider.SmallChange -eq 256 -and $contextSlider.LargeChange -eq 256 -and $contextSlider.IsSnapToTickEnabled) 'Context-size slider is not configured for 256-token steps.'
+        $contextSlider=$controls.context_size.Tag;Assert-True ($contextSlider.SmallChange -eq 256 -and $contextSlider.LargeChange -eq 256 -and $contextSlider.IsSnapToTickEnabled) 'Context-size slider is not configured for 256-token steps.'
         $seedInput=$controls.seed;Assert-True ($seedInput.Tag.definition.key -eq 'seed' -and $null -eq $seedInput.Tag.increase_button.Tag.slider -and $seedInput.MinWidth -ge 100 -and $seedInput.Width -ge 100) 'Seed should have no slider and its input must fit the full signed 32-bit value.'
-        $inputRightEdges=@(foreach($key in @('max_tokens','temperature','top_p','top_k','presence_penalty','frequency_penalty','repetition_penalty','seed')){$parameterInput=$controls[$key];$position=$parameterInput.TransformToAncestor($panel).Transform([Windows.Point]::new(0,0));$position.X+$parameterInput.ActualWidth});Assert-True ((($inputRightEdges|Measure-Object -Maximum).Maximum-($inputRightEdges|Measure-Object -Minimum).Minimum) -lt 1.0) 'Numeric input right edges are not aligned across parameter rows.'
+        foreach($key in @('max_tokens','temperature','top_p','top_k','presence_penalty','frequency_penalty','repetition_penalty','seed')){$parameterInput=$controls[$key];$numericHost=$parameterInput.Parent;$controlHost=$numericHost.Parent;Assert-True ($numericHost -is [Windows.Controls.Grid] -and $numericHost.HorizontalAlignment -eq [Windows.HorizontalAlignment]::Right -and [Windows.Controls.Grid]::GetColumn($numericHost) -eq 1 -and $controlHost -is [Windows.Controls.Grid] -and $controlHost.ColumnDefinitions[1].Width.IsAbsolute) "Numeric input '$key' is not positioned by the shared right-aligned grid region."}
         $seedInput.Text='2147483647';Assert-True ($seedInput.Text -eq '2147483647') 'Seed input did not retain its maximum value.'
         $seedInput.Tag.increase_button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent));Assert-True ($seedInput.Text -eq '2147483647') 'Seed increment exceeded its maximum.'
         $temperatureUp.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
@@ -366,14 +367,63 @@ Test-Case 'Generic role contracts and new task template' {
     . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
     $contracts=Import-RoleContracts ([pscustomobject]@{})
     $template=Agent-NewTaskTemplate 'test' $contracts | ConvertTo-Json -Depth 40 | ConvertFrom-Json
-    Assert-True ($template.workflow.initial_stage -eq 'Core' -and $template.workflow.stages.Count -eq 2 -and $template.roles.id -contains 'reporter') 'New tasks do not begin with workflow design by the core role.'
+    Assert-True ($template.workflow.stages[0].id -eq 'Core' -and $template.workflow.stages.Count -eq 1 -and $template.roles.id -contains 'reporter') 'New tasks do not begin with workflow design by the core role.'
+    $stageWithoutTransitions=Agent-NewTaskTemplate 'implicit-transition' $contracts;$stageWithoutTransitions.goal='Validate an implicit default transition.';$stageWithoutTransitions.working_directory='.';$stageWithoutTransitions.workflow.stages=@([pscustomobject][ordered]@{id='Core';role='core';allowed_next_stages=@('Core');default_next='Core'});Agent-ValidateTask $stageWithoutTransitions
+    $misordered=Agent-NewTaskTemplate 'core-order' $contracts;$misordered.goal='Keep Core first.';$misordered.working_directory='.';$misordered.workflow.stages=@([pscustomobject]@{id='Plan';role='planner';allowed_next_stages=@('Complete');default_next='Complete';transitions=@(@{next='Complete'})},[pscustomobject]@{id='Core';role='core';allowed_next_stages=@('Plan');default_next='Plan';transitions=@(@{next='Plan'})});$null=Agent-EnsureCoreWorkflow $misordered $contracts
+    Assert-True ($misordered.workflow.stages[0].id -eq 'Core') 'Task stage array order did not make Core the initial stage.'
     Assert-True ($template.roles.id -contains 'core' -and $template.roles.id -contains 'planner' -and $template.roles.id -contains 'executor' -and $template.roles.id -contains 'reviewer' -and $template.roles.id -contains 'router') 'Default workflow is domain-specific or incomplete.'
-    Assert-True ($template.roles.id -contains 'impact_reviewer' -and @($template.workflow.stages|Where-Object{$_.id -eq 'Core' -and $_.role_id -eq 'core'}).Count -eq 1) 'Core workflow design or the impact review role is missing.'
-    $corePrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/agent_core.json');$plannerPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/agent_planner.json')
+    Assert-True ($template.roles.id -contains 'impact_reviewer' -and @($template.workflow.stages|Where-Object{$_.id -eq 'Core' -and $_.role -eq 'core'}).Count -eq 1) 'Core workflow design or the impact review role is missing.'
+    $corePrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/core.json');$plannerPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/planner.json')
     Assert-True ($corePrompt.content -match 'You do not create the task.s action plan' -and $corePrompt.content -match 'planner role owns' -and $plannerPrompt.content -match 'You do not choose or reorder workflow roles' -and $plannerPrompt.content -match 'ordered set of practical actions') 'Core and planner responsibilities are not clearly separated.'
-    $legacy=Agent-NewTaskTemplate 'legacy' $contracts;$legacy.goal='Legacy workflow migration.';$legacy.working_directory='.';$legacy.roles=@($legacy.roles|Where-Object{$_.id -ne 'core'});$legacy.workflow.initial_stage='Plan';$oldRoute=@($legacy.workflow.stages|Where-Object{$_.id -eq 'Route'})[0];$legacy.workflow.stages=@([pscustomobject]@{id='Plan';role_id='planner';result_key='plan';allowed_next_stages=@('Complete');default_next='Route';transitions=@(@{next='Route'})},$oldRoute)
+    Assert-True ($corePrompt.content -match 'workflow\.roles' -and $corePrompt.content -match 'order determines execution order' -and $corePrompt.content -match 'Every response must include a non-empty string field `result`') 'Core prompt does not define ordered roles or the shared result field.'
+    Assert-True ($corePrompt.content -match 'system_prompt' -and $corePrompt.content -match 'Never invent a role' -and $corePrompt.content -match 'Repeating a role is allowed') 'Core prompt does not constrain role selection or describe role catalog entries.'
+    Assert-True ($corePrompt.content -match 'script appends it' -and $corePrompt.content -match 'Each `roles` item must contain only `role` and `display_name`' -and $corePrompt.content -notmatch '"role": "reporter"' -and $contracts.schemas.agent_core_output.properties.workflow.properties.PSObject.Properties.Name -notcontains 'stages') 'Core prompt includes reporter/redundant fields or does not delegate reporter insertion to the script.'
+    $legacy=Agent-NewTaskTemplate 'legacy' $contracts;$legacy.goal='Legacy workflow migration.';$legacy.working_directory='.';$legacy.roles=@($legacy.roles|Where-Object{$_.id -ne 'core'});$legacy.workflow.initial_stage='Plan';$oldRoute=[pscustomobject]@{id='Route';role='router';result_key='routing';dynamic_transition_field='next_stage';route_options_from_previous=$true;transitions=@()};$legacy.workflow.stages=@([pscustomobject]@{id='Plan';role='planner';result_key='plan';allowed_next_stages=@('Complete');default_next='Route';transitions=@(@{next='Route'})},$oldRoute)
     $migrated=Agent-EnsureCoreWorkflow $legacy $contracts;Agent-ValidateTask $legacy
-    Assert-True ($migrated -and $legacy.workflow.initial_stage -eq 'Core' -and $legacy.roles.id -contains 'core') 'An existing task was not updated to invoke core before its next request.'
+    Assert-True ($migrated -and $legacy.workflow.stages[0].id -eq 'Core' -and $legacy.roles.id -contains 'core' -and $null -eq $legacy.workflow.PSObject.Properties['initial_stage']) 'An existing task was not updated to invoke core before its next request.'
+}
+
+Test-Case 'Core schema uses ordered roles without redundant fields and every role output has a common result' {
+    . (Join-Path $projectRoot 'scripts/AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{})
+    $workflowSchema=$contracts.schemas.agent_core_output.properties.workflow
+    $rolesSchema=$workflowSchema.properties.roles.items
+    $roleEnum=Get-StructuredProperty $rolesSchema.properties.role 'enum'
+    Assert-True ($workflowSchema.properties.PSObject.Properties.Name -contains 'roles' -and $workflowSchema.properties.PSObject.Properties.Name -notcontains 'stages' -and $rolesSchema.properties.PSObject.Properties.Name -notcontains 'id' -and $rolesSchema.additionalProperties -eq $false -and @($rolesSchema.required|Where-Object{$_ -in @('role','display_name')}).Count -eq 2 -and -not $roleEnum.exists) 'Core workflow schema includes redundant stage ids or does not use the roles response format.'
+    $corePrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/core.json')
+    Assert-True ($corePrompt.content -match 'workflow.*roles' -and $corePrompt.content -match 'display_name' -and $corePrompt.content -notmatch 'concise unique stage IDs|short user-facing label') 'Core prompt does not describe role-only workflow output and contextual display names.'
+    foreach($role in $contracts.generic_agent.roles){$schema=$contracts.schemas.PSObject.Properties[[string]$role.output_schema_ref].Value;$result=$schema.properties.PSObject.Properties['result'];Assert-True ($null -ne $result -and [string]$result.Value.type -eq 'string' -and $schema.required -contains 'result') "Role '$($role.id)' does not require the common string result field."}
+}
+
+Test-Case 'Core workflow stages execute in array order without explicit transitions or result keys' {
+    . (Join-Path $projectRoot 'scripts/AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{})
+    $task=Agent-NewTaskTemplate 'ordered-stages' $contracts;$task.goal='Run roles in their declared order.';$task.working_directory='.'
+    $availableWorkflowRoles=@(Agent-GetAvailableWorkflowRoles $task)
+    Assert-True ($availableWorkflowRoles.id.Count -eq 8 -and $availableWorkflowRoles.id -contains 'reviewer' -and $availableWorkflowRoles.id -contains 'security_reviewer' -and $availableWorkflowRoles.id -contains 'verifier' -and $availableWorkflowRoles.id -contains 'executor' -and $availableWorkflowRoles.id -contains 'impact_reviewer' -and $availableWorkflowRoles.id -contains 'improver' -and $availableWorkflowRoles.id -contains 'planner' -and $availableWorkflowRoles.id -contains 'researcher' -and @($availableWorkflowRoles|Where-Object{$_.id -in @('core','router','context_compressor','session_namer','reporter')}).Count -eq 0 -and $availableWorkflowRoles[0].system_prompt -and $availableWorkflowRoles[0].purpose) 'Core role catalog did not expose only the eight work roles with their prompts and purposes.'
+    (@($task.roles|Where-Object{$_.id -eq 'reporter'})[0]).display_name='最終回答'
+    $design=[pscustomobject]@{workflow=[pscustomobject]@{roles=@(
+        [pscustomobject]@{role='planner';display_name='計画中'},
+        [pscustomobject]@{role='executor';display_name='作業中'},
+        [pscustomobject]@{role='reviewer';display_name='確認中'}
+    )};result='Plan, Do, Reportの順に実行します。'}
+    $installed=Agent-InstallDesignedWorkflow $task $design ([pscustomobject]@{history=@();results=[pscustomobject]@{}})
+    $workflowStages=@($installed.workflow.stages|Where-Object{$_.id -like 'Q1_*'})
+    Assert-True ($workflowStages.Count -eq 4 -and $workflowStages[0].role -eq 'planner' -and $workflowStages[0].default_next -eq $workflowStages[1].id -and $workflowStages[1].default_next -eq $workflowStages[2].id -and $workflowStages[2].role -eq 'reviewer' -and $workflowStages[2].default_next -eq $workflowStages[3].id -and $workflowStages[3].role -eq 'reporter' -and $workflowStages[3].display_name -eq '最終回答' -and $workflowStages[3].default_next -eq 'Complete' -and $null -eq $workflowStages[0].PSObject.Properties['result_key']) 'Core workflow installer did not append reporter after all designed roles using its role definition display name.'
+    $collisionTask=Agent-NewTaskTemplate 'collision-stages' $contracts;$collisionTask.goal='Avoid stage identifier collisions.';$collisionTask.working_directory='.'
+    $collisionDesign=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='planner';display_name='Planning'},[pscustomobject]@{role='reviewer';display_name='Reviewing'})}}
+    $collisionInstalled=Agent-InstallDesignedWorkflow $collisionTask $collisionDesign ([pscustomobject]@{history=@();results=[pscustomobject]@{}})
+    $reportStages=@($collisionInstalled.workflow.stages|Where-Object{$_.role -eq 'reporter'})
+    Assert-True ($reportStages.Count -eq 1 -and $reportStages[0].id -notin @($collisionInstalled.workflow.stages[1..2].id) -and $collisionInstalled.workflow.stages[-1].id -eq $reportStages[0].id) 'Appended reporter stage id collided with an existing designed stage id.'
+    $freeText="任意の表示テキスト`n$(('長文' * 160))`0"
+    $freeTextTask=Agent-NewTaskTemplate 'free-display-name' $contracts;$freeTextTask.goal='Preserve contextual display names.';$freeTextTask.working_directory='.'
+    $freeTextResult=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='planner';display_name=$freeText})}}
+    $freeTextInstalled=Agent-InstallDesignedWorkflow $freeTextTask $freeTextResult
+    Assert-True ($freeTextInstalled.workflow.stages[1].display_name -ceq $freeText) 'A contextual display_name was rejected, normalized, or truncated.'
+    $repeatTask=Agent-NewTaskTemplate 'repeated-role' $contracts;$repeatTask.goal='Allow repeated roles.';$repeatTask.working_directory='.'
+    $repeatResult=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='planner';display_name='Plan A'},[pscustomobject]@{role='planner';display_name='Plan B'})}}
+    $repeatInstalled=Agent-InstallDesignedWorkflow $repeatTask $repeatResult
+    Assert-True ($repeatInstalled.workflow.stages[1].role -eq 'planner' -and $repeatInstalled.workflow.stages[2].role -eq 'planner' -and $repeatInstalled.workflow.stages[1].id -ne $repeatInstalled.workflow.stages[2].id) 'Repeated roles could not be assigned distinct internal stage identifiers.'
 }
 
 Test-Case 'Role-specific inputs select only their contracted fields' {
@@ -382,7 +432,7 @@ Test-Case 'Role-specific inputs select only their contracted fields' {
     $task=Agent-NewTaskTemplate 'contract-test' $contracts
     $task.goal='Test a workflow design.';$task.working_directory='.'
     $config=[pscustomobject]@{user_output_language='Japanese'}
-    $phaseInput=[pscustomobject][ordered]@{goal='goal';context='context';constraints=@('constraint');cycle=1;phase='Do';phase_data=[pscustomobject]@{result='prior'};latest_stage='Plan';results=[pscustomobject]@{plan='prior'};workspace_root='.';workspace_files=@();workspace_media=@();available_roles=@([pscustomobject]@{id='planner';purpose='Plan'});available_next_stages=@();allowed_commands=@();context_summary=$null}
+    $phaseInput=[pscustomobject][ordered]@{goal='goal';context='context';constraints=@('constraint');cycle=1;phase='Do';phase_data=[pscustomobject]@{result='prior'};latest_stage='Plan';results=[pscustomobject]@{Q1_Plan='prior'};workspace_root='.';workspace_files=@();workspace_media=@();available_roles=@([pscustomobject]@{id='planner';system_prompt='planner.json';purpose='Plan'});available_next_stages=@();allowed_commands=@();context_summary=$null}
     foreach($role in @($task.roles|Where-Object{$_.id -notin @('context_compressor','session_namer','reporter')})){
         $selected=Agent-SelectRoleInput $phaseInput $role $config
         $actual=(@($selected.PSObject.Properties.Name|Sort-Object)-join ',')
@@ -393,9 +443,20 @@ Test-Case 'Role-specific inputs select only their contracted fields' {
     $report=[pscustomobject]@{goal='goal';phase='Report';latest_stage='Do';results=[pscustomobject]@{role_result='done';files_changed=@();commands_run=@()}}
     $selectedReport=Agent-SelectRoleInput $report $reporter $config
     Assert-True ($selectedReport.results.role_result -eq 'done' -and $selectedReport.PSObject.Properties.Name -notcontains 'workspace_files') 'Reporter receives an oversized or malformed input.'
-    $designed=Agent-InstallDesignedWorkflow $task ([pscustomobject]@{workflow=[pscustomobject]@{initial_stage='Plan';stages=@([pscustomobject]@{id='Plan';role_id='planner';result_key='plan';next_stages=@('Do')},[pscustomobject]@{id='Do';role_id='executor';result_key='execution';next_stages=@('Complete')})}})
-    Assert-True ($designed.workflow.core_configured -and $designed.workflow.initial_stage -eq 'Core' -and $designed.workflow.stages.Count -eq 4 -and $designed.workflow.stages[2].changes_field -eq 'file_changes' -and $designed.workflow.stages[1].id -eq 'Q1_Plan') 'Core workflow design was not normalized into a validated executable graph.'
-    $routingState=[pscustomobject]@{history=@([pscustomobject]@{phase='Q1_Plan';result=[pscustomobject]@{}})};$options=Agent-GetRoutingOptions $designed $routingState
+    $reporterDefinition=@($task.roles|Where-Object{$_.id -eq 'reporter'})[0];$reporterDefinition.display_name='レポート作成中'
+    $coreDesign=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='planner';display_name='計画中'},[pscustomobject]@{role='executor';display_name='作業中'},[pscustomobject]@{role='reviewer';display_name='確認中'})};result='Workflow established.'}
+    $beforeValidation=ConvertTo-Json -InputObject $task -Depth 100 -Compress
+    $validDesign=Agent-ValidateDesignedWorkflow $task $coreDesign
+    $afterValidation=ConvertTo-Json -InputObject $task -Depth 100 -Compress
+    Assert-True ($validDesign -and $beforeValidation -ceq $afterValidation) 'Core workflow pre-validation changed the task before the result was accepted.'
+    $invalidCoreDesign=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='unknown_role';display_name='Plan'})};result='Invalid workflow.'}
+    $invalidDesignRejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $invalidCoreDesign}catch{$invalidDesignRejected=$_.Exception.Message -match 'not available for workflow work'}
+    Assert-True ($invalidDesignRejected -and (ConvertTo-Json -InputObject $task -Depth 100 -Compress) -ceq $beforeValidation) 'An unsuitable Core workflow was not rejected without mutating the task.'
+    $designed=Agent-InstallDesignedWorkflow $task $coreDesign
+    Assert-True ($designed.workflow.core_configured -and $designed.workflow.stages[0].id -eq 'Core' -and $designed.workflow.stages.Count -eq 5 -and $designed.workflow.stages[2].changes_field -eq 'file_changes' -and $designed.workflow.stages[1].id -eq 'Q1_Role01' -and $designed.workflow.stages[-1].role -eq 'reporter' -and $designed.workflow.stages[-1].display_name -eq 'レポート作成中' -and $designed.workflow.stages[2].default_next -eq 'Q1_Role03' -and $designed.workflow.stages[3].default_next -eq 'Q1_Report' -and $designed.workflow.stages[-1].default_next -eq 'Complete' -and $null -eq $designed.workflow.PSObject.Properties['initial_stage']) 'Core workflow design was not normalized into a sequential validated workflow ending with the reporter from its role definition.'
+    $pendingState=[pscustomobject]@{cycle=0;phase='Q1_Role01';history=@([pscustomobject]@{cycle=0;phase='Q1_Role01';role='planner';status='running';result=$null});results=[pscustomobject]@{}}
+    Assert-True ((Agent-ValidateState $pendingState $designed).history[0].status -eq 'running') 'A saved in-progress role result is not accepted for immediate GUI display.'
+    $routingState=[pscustomobject]@{history=@([pscustomobject]@{phase='Q1_Role01';result=[pscustomobject]@{}})};$options=Agent-GetRoutingOptions $designed $routingState
     Assert-True (@($options|Where-Object{$_.id -eq 'AwaitUser'}).Count -eq 1) 'Router does not offer a user-query wait checkpoint.'
     Assert-True (@($options|Where-Object{$_.id -eq 'ReplanCore'}).Count -eq 1) 'Router does not offer autonomous workflow replanning.'
     $limitedRoutingState=[pscustomobject]@{history=$routingState.history;core_replans_this_query=2};$limitedOptions=Agent-GetRoutingOptions $designed $limitedRoutingState
@@ -404,10 +465,13 @@ Test-Case 'Role-specific inputs select only their contracted fields' {
     Assert-True ($waitState.phase -eq 'AwaitUser') 'Agent state validation rejects the resumable user-query wait state.'
     $replanState=Agent-ValidateState ([pscustomobject]@{cycle=0;phase='ReplanCore';history=@();results=[pscustomobject]@{};core_replans_this_query=1}) $designed
     Assert-True ($replanState.phase -eq 'ReplanCore') 'Agent state validation rejects an autonomous Core replan.'
-    $historyState=[pscustomobject]@{history=@([pscustomobject]@{phase='Core'},[pscustomobject]@{phase='Q1_Do'});results=[pscustomobject]@{workflow_design=[pscustomobject]@{};q1_execution=[pscustomobject]@{result='prior'}};core_request_id='request-two'}
-    $secondDesigned=Agent-InstallDesignedWorkflow $task ([pscustomobject]@{workflow=[pscustomobject]@{initial_stage='Plan';stages=@([pscustomobject]@{id='Plan';role_id='planner';result_key='plan';next_stages=@('Complete')})}}) $historyState
-    Assert-True ($secondDesigned.workflow.request_count -eq 2 -and @($secondDesigned.workflow.stages|Where-Object{$_.id -eq 'Q1_Do'}).Count -eq 1 -and @($secondDesigned.workflow.stages|Where-Object{$_.id -eq 'Q2_Plan'}).Count -eq 1 -and $secondDesigned.workflow.core_request_id -eq 'request-two') 'A later request did not install a fresh workflow while preserving prior request history.'
-    $rejected=$false;try{$null=Agent-InstallDesignedWorkflow $task ([pscustomobject]@{workflow=[pscustomobject]@{initial_stage='Plan';stages=@([pscustomobject]@{id='Plan';role_id='arbitrary';result_key='plan';next_stages=@('Complete')})}})}catch{$rejected=$true};Assert-True $rejected 'Core workflow accepted a role outside the task role catalog.'
+    $historyState=[pscustomobject]@{history=@([pscustomobject]@{phase='Core'},[pscustomobject]@{phase='Q1_Role02'});results=[pscustomobject]@{workflow_design=[pscustomobject]@{};q1_execution=[pscustomobject]@{result='prior'}};core_request_id='request-two'}
+    $secondDesigned=Agent-InstallDesignedWorkflow $task ([pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='planner';display_name='計画中'},[pscustomobject]@{role='reviewer';display_name='確認中'})};result='Workflow updated.'}) $historyState
+    Assert-True ($secondDesigned.workflow.request_count -eq 2 -and @($secondDesigned.workflow.stages|Where-Object{$_.id -eq 'Q1_Role02'}).Count -eq 1 -and @($secondDesigned.workflow.stages|Where-Object{$_.id -eq 'Q2_Role01'}).Count -eq 1 -and $secondDesigned.workflow.core_request_id -eq 'request-two') 'A later request did not install a fresh workflow while preserving prior request history.'
+    $rejected=$false;try{$null=Agent-InstallDesignedWorkflow $task ([pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='arbitrary';display_name='Plan'})};result='bad'})}catch{$rejected=$true};Assert-True $rejected 'Core workflow accepted a role outside the task role catalog.'
+    $invalidWorkflows=[System.Collections.Generic.List[object]]::new()
+    $invalidWorkflows.Add(@([pscustomobject]@{role='planner';display_name='Plan'},[pscustomobject]@{role='reporter';display_name='Report'},[pscustomobject]@{role='reviewer';display_name='Review'}))
+    foreach($invalidRoles in $invalidWorkflows){$rejected=$false;try{$null=Agent-InstallDesignedWorkflow $task ([pscustomobject]@{workflow=[pscustomobject]@{roles=$invalidRoles};result='invalid'})}catch{$rejected=$true};Assert-True $rejected 'Workflow accepted a reporter role selected by Core.'}
 }
 
 Test-Case 'Phase input projection preserves latest effects and compressed context' {
@@ -419,6 +483,35 @@ Test-Case 'Phase input projection preserves latest effects and compressed contex
     Assert-True ($input.goal -eq $task.goal -and $input.context -eq $task.context -and $input.phase -eq 'Review' -and $input.latest_stage -eq 'Execute') 'Phase input projection lost task or latest-stage fields.'
     Assert-True ($input.phase_data.result.summary -eq 'Done' -and [string]$input.phase_data.commands_run -eq 'build' -and [string]$input.phase_data.files_changed -eq 'readme.md') 'Phase input projection did not preserve prior execution effects.'
     Assert-True ($input.results.compressed_context -eq 'Short summary' -and [string]$input.context_summary.open_items -eq 'Review') 'Phase input projection did not prefer the compressed context summary.'
+    $emptyConstraintTask=[pscustomobject]@{goal='A task without constraints';context='';constraints=@()}
+    $emptyConstraintInput=Agent-GetPhaseInput $emptyConstraintTask ([pscustomobject]@{cycle=0;history=@();results=[pscustomobject]@{}}) 'Core'
+    Assert-True ($emptyConstraintInput.constraints -is [array] -and $emptyConstraintInput.constraints.Count -eq 0) 'Phase input projection did not preserve empty constraints as an array.'
+    $constraintsSchema=[pscustomobject]@{type='object';properties=[pscustomobject]@{constraints=[pscustomobject]@{type='array';items=[pscustomobject]@{type='string'}}};required=@('constraints')}
+    Assert-JsonSchema $emptyConstraintInput $constraintsSchema
+}
+
+Test-Case 'Core workflow installation accepts empty prior results on a fresh request' {
+    . (Join-Path $projectRoot 'scripts/AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{})
+    $task=Agent-NewTaskTemplate 'fresh-request' $contracts;$task.goal='Create a workflow for a fresh request.';$task.working_directory='.'
+    $design=[pscustomobject]@{workflow=[pscustomobject]@{roles=@(
+        [pscustomobject]@{role='planner';display_name='Planning'},
+        [pscustomobject]@{role='executor';display_name='Working'}
+    )};result='The workflow is ready.'}
+    $freshState=[pscustomobject]@{history=@();results=[pscustomobject]@{}}
+    $installed=Agent-InstallDesignedWorkflow $task $design $freshState
+    Assert-True ($installed.workflow.stages[0].id -eq 'Core' -and $installed.workflow.stages[-1].role -eq 'reporter' -and @($installed.workflow.stages|Where-Object{$_.role -eq 'planner'}).Count -eq 1) 'A Core workflow could not be installed when the current request had no prior results.'
+}
+
+Test-Case 'Chat messages contain prior conversation but leave the latest query in structured input' {
+    . (Join-Path $projectRoot 'scripts/AgentRoleExecution.ps1')
+    $conversation=[pscustomobject]@{entries=@(
+        [pscustomobject]@{kind='user_query';body='Earlier question';timestamp='2026-01-01T00:00:00Z'},
+        [pscustomobject]@{kind='user_query';body='Current question';timestamp='2026-01-01T00:00:02Z'}
+    )}
+    $state=[pscustomobject]@{history=@([pscustomobject]@{role='reporter';timestamp='2026-01-01T00:00:01Z';result=[pscustomobject]@{role_text='Prepared response';response_text='Earlier answer'}})}
+    $messages=Agent-GetConversationMessages $conversation $state
+    Assert-True ($messages.Count -eq 2 -and $messages[0].role -eq 'user' -and $messages[0].content -eq 'Earlier question' -and $messages[1].role -eq 'assistant' -and $messages[1].content -eq 'Earlier answer') 'Prior user and assistant turns are missing, out of order, or the current query was duplicated into message history.'
 }
 
 Test-Case 'Agent inputs outputs and workspace paths reject unsafe content' {
@@ -546,14 +639,15 @@ Test-Case 'Workflow transitions cover matched fallback and invalid routes' {
     $coreSource=Get-Content -Raw (Join-Path $projectRoot 'scripts/AgentCore.ps1')
     $workflowPath=Join-Path $projectRoot 'scripts/AgentWorkflow.ps1'
     Assert-True ((Test-Path -LiteralPath $workflowPath -PathType Leaf) -and $coreSource -match 'AgentWorkflow\.ps1' -and $coreSource -notmatch 'function Agent-ResolveTransition') 'Workflow transition rules are still owned by the execution core.'
-    $workflow=[pscustomobject]@{terminal_state='Complete';waiting_state='AwaitUser';replan_state='ReplanCore';stages=@([pscustomobject]@{id='Review';role_id='reviewer';result_key='review';allowed_next_stages=@('Complete','Repair');transitions=@();default_next='Repair'},[pscustomobject]@{id='Repair';role_id='executor';result_key='repair';transitions=@();default_next='Complete'})}
+    $workflow=[pscustomobject]@{terminal_state='Complete';waiting_state='AwaitUser';replan_state='ReplanCore';stages=@([pscustomobject]@{id='Review';role='reviewer';allowed_next_stages=@('Complete','Repair');transitions=@();default_next='Repair'},[pscustomobject]@{id='Repair';role='executor';transitions=@();default_next='Complete'})}
     $review=[pscustomobject]@{id='Review';transitions=@([pscustomobject]@{field='approved';equals=$true;next='Complete'},[pscustomobject]@{next='Repair'});default_next='Repair'}
     Assert-True ((Agent-ResolveTransition $workflow $review ([pscustomobject]@{approved=$true})) -eq 'Complete' -and (Agent-ResolveTransition $workflow $review ([pscustomobject]@{approved=$false})) -eq 'Repair') 'Conditional transitions did not select their matching and fallback routes.'
     $dynamic=[pscustomobject]@{id='Route';dynamic_transition_field='next_stage';allowed_next_stages=@('Repair','Complete')}
     Assert-True ((Agent-ResolveTransition $workflow $dynamic ([pscustomobject]@{next_stage='Repair'})) -eq 'Repair') 'A valid dynamic route was rejected.'
+    $reportState=[pscustomobject]@{cycle=0;phase='Report';results=[pscustomobject]@{}};$reportStage=[pscustomobject]@{id='Report';role='reporter'};$reportState=Agent-NextState $reportState ([pscustomobject]@{terminal_state='Complete'}) $reportStage ([pscustomobject]@{role_text='Report';response_text='Answer';result='Report'});Assert-True ($reportState.phase -eq 'Complete' -and $reportState.results.Report.result -eq 'Report') 'Reporter completion does not directly end the workflow or store its result by stage id.'
     foreach($bad in @('', 'Unknown', 'AwaitUser')){$rejected=$false;try{$null=Agent-ResolveTransition $workflow $dynamic ([pscustomobject]@{next_stage=$bad})}catch{$rejected=$true};Assert-True $rejected "A disallowed dynamic route was accepted: '$bad'"}
     $state=[pscustomobject]@{cycle=0;phase='Review';results=[pscustomobject]@{}}
-    $stage=[pscustomobject]@{id='Review';result_key='review';increment_cycle=$true;transitions=@([pscustomobject]@{next='Complete'})}
+    $stage=[pscustomobject]@{id='Review';increment_cycle=$true;transitions=@([pscustomobject]@{next='Complete'})}
     $next=Agent-NextState $state $workflow $stage ([pscustomobject]@{approved=$true})
     Assert-True ($next.cycle -eq 1 -and $next.phase -eq 'Complete' -and $next.results.review.approved) 'State transition failed to increment cycle and store the result.'
 }
@@ -594,6 +688,15 @@ Test-Case 'Multimodal message conversion maps supported media types' {
     Assert-True ($parts[2].type -eq 'input_audio' -and $parts[2].input_audio.format -eq 'wav' -and $parts[3].input_audio.format -eq 'mp3') 'Audio formats were not normalized for multimodal chat input.'
 }
 
+Test-Case 'KoboldCpp token counting can retry message payloads as prompts' {
+    $api=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/KoboldCppApi.ps1') -Raw
+    Assert-True ($api -match '\[scriptblock\]\$InvokeRequest' -and $api -match 'message.*prompt|prompt.*message') 'KoboldCpp token counting cannot test or fall back from an incompatible messages payload.'
+    . (Join-Path $projectRoot 'scripts/StructuredData.ps1');. (Join-Path $projectRoot 'scripts/KoboldCppApi.ps1')
+    $calls=[System.Collections.Generic.List[object]]::new();$invoke={param($Uri,$Body,$TimeoutSeconds)$payload=ConvertFrom-Json -InputObject $Body;$calls.Add([pscustomobject]@{uri=$Uri;payload=$payload;timeout=$TimeoutSeconds});if($calls.Count -eq 1){throw 'Simulated messages payload disconnect.'};return [pscustomobject]@{value=4}}.GetNewClosure()
+    $messages=@([pscustomobject]@{role='system';content='System instruction'},[pscustomobject]@{role='user';content='Sample query'});$count=Get-KoboldCppTokenCount ([pscustomobject]@{api_server='http://localhost:5001'}) $messages $invoke
+    Assert-True ($count -eq 4 -and $calls.Count -eq 2 -and $calls[0].payload.messages.Count -eq 2 -and $calls[1].payload.prompt -match 'system: System instruction' -and $calls[1].payload.prompt -match 'user: Sample query' -and $calls[0].uri -eq 'http://localhost:5001/api/extra/tokencount') 'Token counter did not retry a text-only message request as a prompt after an API disconnect.'
+}
+
 Test-Case 'Prompt boundaries use token counts instead of character thresholds' {
     . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
     function Get-KoboldCppTokenCount([object]$Config,[object]$Value) { $text=if($Value -is [string]){$Value}else{(@($Value|ForEach-Object{[string]$_.content}) -join ' ')};return [regex]::Matches($text,'\S+').Count }
@@ -625,6 +728,12 @@ Test-Case 'Agent role and token behavior use injectable dependencies' {
     $retryDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $retryCompletion
     $retryResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=2;override=$null}) $messages ([pscustomobject]@{type='json_object'}) $schema -Dependencies $retryDependencies
     Assert-True ($retryResult.answer -eq 'done' -and $retryFake.completion_calls -eq 3) 'json_retry_limit did not allow the configured number of model-output retries.'
+    $semanticFake=[pscustomobject]@{completion_calls=0;validation_calls=0;requests=[System.Collections.Generic.List[object]]::new()}
+    $semanticCompletion={param($Config,$Request)$semanticFake.completion_calls++;$semanticFake.requests.Add($Request);return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content='{"answer":"done"}'}})}}.GetNewClosure()
+    $semanticValidator={param($Output)$semanticFake.validation_calls++;if($semanticFake.validation_calls -eq 1){throw 'Core workflow selected an unavailable role.'}}.GetNewClosure()
+    $semanticDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $semanticCompletion
+    $semanticResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=1;override=$null}) $messages ([pscustomobject]@{type='json_object'}) $schema 'core' $null $semanticDependencies $semanticValidator
+    Assert-True ($semanticResult.answer -eq 'done' -and $semanticFake.completion_calls -eq 2 -and $semanticFake.validation_calls -eq 2 -and $semanticFake.requests[1].messages[-1].content -match 'Core workflow selected an unavailable role') 'A semantically unsuitable Core response was not described and retried within json_retry_limit.'
     $split=Get-AgentTokenBalancedSplit ([pscustomobject]@{override=[pscustomobject]@{context_size=8192}}) 'one two three four' -Dependencies $dependencies
     Assert-True ($split.left_tokens -eq 2 -and $fake.token_calls -gt 0) 'Injected token counter was not used to choose a balanced prompt split.'
 }
@@ -636,7 +745,7 @@ Test-Case 'Context compression stops when a summary does not reduce tokens' {
     $compressor=@($task.roles|Where-Object{$_.id -eq 'context_compressor'})[0]
     $probe=[pscustomobject]@{calls=0}
     $counter={param($Config,$Value)if($Value -is [string]){return [Math]::Max(1,[regex]::Matches($Value,'\S+').Count)};$json=$Value|ConvertTo-Json -Depth 20 -Compress;if($json -match 'oversized-marker' -and $json -notmatch 'Compress the input for role'){return 9000};return 20}.GetNewClosure()
-    $completion={param($Config,$Request)$probe.calls++;return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content='{"compressed_context":"oversized-marker one two","retained_facts":[],"open_items":[]}'}})}}.GetNewClosure()
+    $completion={param($Config,$Request)$probe.calls++;return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content='{"compressed_context":"oversized-marker one two","retained_facts":[],"open_items":[],"role_text":"Compressed context","result":"Compressed context"}'}})}}.GetNewClosure()
     $dependencies=New-AgentDependencies -CountTokens $counter -SendCompletion $completion
     $config=[pscustomobject]@{override=[pscustomobject]@{context_size=8192;max_tokens=256};user_output_language='Japanese';resources_root='';resources_user='default-user';llm_input_format='json';json_pretty=$false;agent_common_prompt=''}
     $messages=@([pscustomobject]@{role='system';content='system'},[pscustomobject]@{role='user';content='oversized-marker one two'})
@@ -658,7 +767,7 @@ Test-Case 'Configurable workflow, context compression, and command harness' {
 
 Test-Case 'Execution configuration rejects invalid values before workflow work' {
     . (Join-Path $projectRoot 'scripts/AgentCore.ps1')
-    $valid=[pscustomobject]@{llm_input_format='json';json_indent=2;json_retry_limit=3;override=[pscustomobject]@{context_size=8192;max_tokens=512};context_compression=[pscustomobject]@{enabled=$true;trigger_tokens=5000;target_tokens=512;role_id='context_compressor'}}
+    $valid=[pscustomobject]@{llm_input_format='json';json_indent=2;json_retry_limit=3;override=[pscustomobject]@{context_size=8192;max_tokens=512};context_compression=[pscustomobject]@{enabled=$true;trigger_tokens=5000;target_tokens=512;role='context_compressor'}}
     Agent-ValidateExecutionConfig $valid
     $badValues=@(
         [pscustomobject]@{llm_input_format='yaml';json_indent=2;json_retry_limit=3;override=$valid.override},
@@ -673,7 +782,8 @@ Test-Case 'Shared JSON, language, KoboldCpp, and report configuration' {
     $config=Read-Json (Join-Path $projectRoot 'configs/config.example.json')
     $contracts=Read-Json (Join-Path $projectRoot 'configs/role-contracts.json')
     Assert-True ($config.llm_input_format -eq 'json' -and $config.user_output_language -eq 'Japanese') 'Structured input or output language defaults are missing.'
-    Assert-True ($contracts.schemas.agent_reporter_output.required -contains 'heading' -and $contracts.schemas.agent_reporter_output.required -contains 'body') 'Reporter contract has no heading/body.'
+    Assert-True ($contracts.schemas.agent_reporter_output.required -contains 'role_text' -and $contracts.schemas.agent_reporter_output.required -contains 'response_text' -and $contracts.schemas.agent_reporter_output.required -notcontains 'heading') 'Reporter contract does not separate shared role text from the final response.'
+    foreach($role in $contracts.generic_agent.roles){$output=$contracts.schemas.($role.output_schema_ref);Assert-True ($output.required -contains 'role_text' -and $output.properties.role_text.type -eq 'string' -and $output.required -contains 'result' -and $output.properties.result.type -eq 'string') "Role '$($role.id)' has no shared result or role_text output field."}
     Assert-True (Test-Path -LiteralPath (Join-Path $projectRoot 'configs/koboldcpp-settings.json')) 'Shared KoboldCpp settings are missing.'
     . (Join-Path $projectRoot 'scripts/KoboldCppSettings.ps1')
     Assert-True ((Resolve-KoboldCppBuild 'auto' @('NVIDIA GeForce RTX')) -eq 'cuda' -and (Resolve-KoboldCppBuild 'auto' @('AMD Radeon')) -eq 'nocuda' -and (Resolve-KoboldCppBuild 'oldpc' @('NVIDIA')) -eq 'oldpc') 'KoboldCpp auto build selection does not detect NVIDIA and preserve explicit overrides.'
@@ -695,6 +805,24 @@ Test-Case 'Shared JSON, language, KoboldCpp, and report configuration' {
     $jaKeys=(@($ja.PSObject.Properties.Name | Sort-Object) -join ','); $enKeys=(@($en.PSObject.Properties.Name | Sort-Object) -join ',')
     Assert-True ($jaKeys -ceq $enKeys) 'Japanese and English locale keys differ.'
     foreach($file in Get-ChildItem -LiteralPath (Join-Path $projectRoot 'scripts') -Filter '*.ps1' -File){$source=Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8;foreach($match in [regex]::Matches($source,'Get-AppText\s+''([^'']+)''')){$key=$match.Groups[1].Value;Assert-True ($null -ne $ja.PSObject.Properties[$key]) "Missing localization key: $key"}}
+}
+
+Test-Case 'Conversation projects role results and reporter response as separate items' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'GuiConversationModel.ps1')
+    $conversation=[pscustomobject]@{entries=@([pscustomobject]@{kind='user_query';body='Request';timestamp='2026-01-01T00:00:00Z'})}
+    $task=[pscustomobject]@{roles=@([pscustomobject]@{id='core';display_name='Core'},[pscustomobject]@{id='reviewer';display_name='Reviewer'},[pscustomobject]@{id='reporter';display_name='Reporter'});workflow=[pscustomobject]@{stages=@([pscustomobject]@{id='Review';role='reviewer';display_name='校正しています'})}}
+    $state=[pscustomobject]@{history=@(
+        [pscustomobject]@{role='core';result=[pscustomobject]@{role_text='計画を作成'};timestamp='2026-01-01T00:00:01Z'},
+        [pscustomobject]@{role='reviewer';phase='Review';result=[pscustomobject]@{role_text='確認しました'};timestamp='2026-01-01T00:00:02Z'},
+        [pscustomobject]@{role='reporter';result=[pscustomobject]@{role_text='報告を作成';response_text='最終回答'};timestamp='2026-01-01T00:00:03Z'}
+    )}
+    $view=ConvertTo-AtaraxiaConversationView $conversation $state @{} $task
+    $roles=@($view|Where-Object{$_.kind -eq 'role_result'});$answer=@($view|Where-Object{$_.kind -eq 'final_answer'})
+    $expectedReporterBody='報告を作成'+[Environment]::NewLine+[Environment]::NewLine+'最終回答'
+    Assert-True ($roles.Count -eq 3 -and $roles[0].heading -eq 'Core' -and $roles[1].heading -eq '校正しています' -and $roles[1].body -eq '確認しました' -and $roles[2].body -eq $expectedReporterBody) 'Reporter expanded role result does not include both role_text and response_text.'
+    Assert-True ($answer.Count -eq 1 -and $answer[0].body -eq '最終回答' -and $answer[0].kind -eq 'final_answer') 'Reporter response_text is not a separate selectable final answer.'
+    $pending=[pscustomobject]@{history=@([pscustomobject]@{role='reviewer';phase='Review';result=$null;timestamp='2026-01-01T00:00:04Z'})};$pendingView=ConvertTo-AtaraxiaConversationView ([pscustomobject]@{entries=@()}) $pending @{} $task
+    Assert-True (@($pendingView|Where-Object{$_.kind -eq 'role_result' -and $_.body -eq ''}).Count -eq 1) 'An in-progress role result must have an empty body.'
 }
 
 Test-Case 'KoboldCpp model sidecars do not override shared parameter settings' {
@@ -916,14 +1044,17 @@ Test-Case 'GUI themes provide modern portable light and dark palettes' {
 Test-Case 'GUI model parameter definitions enforce editable valid ranges' {
     . (Join-Path (Join-Path $projectRoot 'scripts') 'GuiModelParameters.ps1')
     $definitions=Get-AtaraxiaModelParameterDefinitions
+    Assert-True ($definitions[0].key -eq 'context_size' -and @($definitions|Where-Object{$_.key -eq 'context_size'}).Count -eq 1) 'Context size is not the first editable model parameter.'
+    $contextDefinition=@($definitions|Where-Object{$_.key -eq 'context_size'})[0];$responseDefinition=@($definitions|Where-Object{$_.key -eq 'max_tokens'})[0]
+    Assert-True ($contextDefinition.min -eq 1024 -and $contextDefinition.max -eq 16384 -and $contextDefinition.step -eq 256 -and $contextDefinition.slider_step -eq 256 -and $responseDefinition.min -eq 256 -and $responseDefinition.max -eq 16384 -and $responseDefinition.step -eq 256 -and $responseDefinition.slider_step -eq 256 -and $contextDefinition.input_width -eq $responseDefinition.input_width) 'Context size and response token bounds, increments, or aligned input widths are incorrect.'
     Assert-True (@($definitions|Where-Object{$_.key -eq 'max_tokens'}).Count -eq 1) 'Maximum response tokens have no editable definition.'
     Assert-True (@($definitions|Where-Object{$_.key -eq 'temperature'}).Count -eq 1) 'Temperature has no editable definition.'
     foreach($d in $definitions|Where-Object{$_.kind -eq 'number'}){Assert-True ($d.min -lt $d.max -and $d.step -gt 0) "Invalid control range for $($d.key)."}
-    foreach($case in @(@{key='temperature';value=-0.1},@{key='max_tokens';value=0},@{key='top_p';value=1.1})){try{Assert-AtaraxiaModelParameterValue $case.key $case.value;throw "Invalid value accepted for $($case.key)."}catch{if($_.Exception.Message -like 'Invalid value accepted*'){throw}}}
+    foreach($case in @(@{key='temperature';value=-0.1},@{key='context_size';value=0},@{key='max_tokens';value=0},@{key='top_p';value=1.1})){try{Assert-AtaraxiaModelParameterValue $case.key $case.value;throw "Invalid value accepted for $($case.key)."}catch{if($_.Exception.Message -like 'Invalid value accepted*'){throw}}}
     Assert-True ((Assert-AtaraxiaModelParameterValue 'temperature' 0.7) -eq 0.7) 'Valid temperature was rejected.'
     foreach($d in $definitions){Assert-True (-not [string]::IsNullOrWhiteSpace([string]$d.help_key)) "Parameter $($d.key) has no help text key."}
     foreach($d in $definitions){Assert-True ($null -eq $d.PSObject.Properties['label_key']) "GUI label for $($d.key) must use its API key directly."}
-    $expectedSliderSteps=@{max_tokens=256.0;temperature=0.1;top_p=0.05;top_k=10.0;presence_penalty=0.2;frequency_penalty=0.2;repetition_penalty=0.1}
+    $expectedSliderSteps=@{context_size=256.0;max_tokens=256.0;temperature=0.1;top_p=0.05;top_k=10.0;presence_penalty=0.2;frequency_penalty=0.2;repetition_penalty=0.1}
     foreach($d in $definitions|Where-Object{$_.kind -eq 'number' -and $_.key -ne 'seed'}){Assert-True ($d.slider_step -eq $expectedSliderSteps[$d.key] -and $d.slider_step -ge $d.step) "Invalid coarse slider step for $($d.key)."}
     $seedDefinition=@($definitions|Where-Object{$_.key -eq 'seed'})[0];Assert-True ($null -eq $seedDefinition.slider_step -and $seedDefinition.input_width -ge 100) 'Seed must omit its slider and reserve room for all digits.'
     $stepRejected=$false;try{Assert-AtaraxiaModelParameterValue 'temperature' 0.705|Out-Null}catch{$stepRejected=$true};Assert-True $stepRejected 'Temperature step restriction was not enforced.'
@@ -1010,10 +1141,10 @@ Test-Case 'GUI KoboldCpp launch plan resolves paths and delegates sidecar and ar
 Test-Case 'GUI model parameters round-trip values and reject non-finite input' {
     . (Join-Path $projectRoot 'scripts/GuiModelParameters.ps1')
     $settings=Read-Json (Join-Path $projectRoot 'configs/koboldcpp-settings.json')
-    $values=[ordered]@{temperature='1.25';max_tokens='2048';stop=[string[]]@('END','STOP')}
+    $values=[ordered]@{context_size='16384';temperature='1.25';max_tokens='2048';stop=[string[]]@('END','STOP')}
     $null=Set-AtaraxiaModelParameterValues $settings $values
     $actual=Get-AtaraxiaModelParameterValues $settings
-    Assert-True ($actual.temperature -eq 1.25 -and $actual.max_tokens -eq 2048 -and $actual.stop.Count -eq 2 -and $actual.stop[1] -eq 'STOP') 'GUI model parameters did not round-trip normalized numeric and string values.'
+    Assert-True ($actual.context_size -eq 16384 -and $actual.temperature -eq 1.25 -and $actual.max_tokens -eq 2048 -and $actual.stop.Count -eq 2 -and $actual.stop[1] -eq 'STOP') 'GUI model parameters did not round-trip normalized numeric and string values.'
     foreach($bad in @('NaN','Infinity','-Infinity','2.01')){$rejected=$false;try{$null=Assert-AtaraxiaModelParameterValue 'temperature' $bad}catch{$rejected=$true};Assert-True $rejected "Invalid floating parameter was accepted: $bad"}
     $validInput=Get-AtaraxiaModelParameterInputResult 'temperature' '1.25';$invalidInput=Get-AtaraxiaModelParameterInputResult 'temperature' '1.255';Assert-True ($validInput.valid -and $validInput.value -eq 1.25 -and -not $invalidInput.valid -and -not [string]::IsNullOrWhiteSpace($invalidInput.error)) 'GUI model parameter input did not return normalized acceptance and validation feedback.'
     $rejected=$false;try{$null=Assert-AtaraxiaModelParameterValue 'stop' @('valid',4)}catch{$rejected=$true};Assert-True $rejected 'Non-text stop entries were accepted.'
@@ -1091,14 +1222,14 @@ Test-Case 'Generic conversation GUI supports reports and editing the last reques
     Assert-True ($iconHoverStyle -match 'HoverTint.*TemplateBinding Foreground.*Opacity="0"' -and $iconHoverStyle -match 'IsMouseOver" Value="True"><Setter TargetName="HoverTint" Property="Opacity" Value="0.12"' -and $iconHoverStyle -notmatch 'IsMouseOver" Value="True"><Setter TargetName="Chrome"') 'Hover treatment changes the button foreground or fails to tint its background toward that foreground.'
     $svgModel=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/GuiConversationModel.ps1') -Raw -Encoding UTF8
     Assert-True ($svgModel -notmatch 'assets/role-icons' -and $svgModel -notmatch 'Test-Path|ReadAllText|Get-ChildItem' -and $svgModel -match 'ConvertFrom-AtaraxiaSvgGeometry') 'Conversation model performs asset I/O instead of accepting prepared geometry.'
-    foreach($iconName in @('new-project','project-prompt-button','rename-session','session-prompt-button','new-session','settings','browse-config','kobold-restart','browse-task','browse-workspace','refresh-models','scroll-to-latest','create-task','edit-last','send','stop','menu','more','kobold-start','kobold-stop','chevron-right','chevron-down','save','save-as','trash')){Assert-True (Test-Path -LiteralPath (Join-Path $projectRoot ('assets/ui-icons/'+$iconName+'.svg')) -PathType Leaf) "Missing GUI SVG icon: $iconName"}
+    foreach($iconName in @('new-project','project-prompt-button','rename-session','session-prompt-button','new-session','settings','browse-config','browse-task','browse-workspace','refresh-models','refresh','scroll-to-latest','create-task','edit-last','send','stop','menu','more','kobold-start','kobold-stop','chevron-right','chevron-down','save','save-as','trash')){Assert-True (Test-Path -LiteralPath (Join-Path $projectRoot ('assets/ui-icons/'+$iconName+'.svg')) -PathType Leaf) "Missing GUI SVG icon: $iconName"}
     $iconButtons=@($guiXaml.SelectNodes('//*[local-name()="Button"][.//*[local-name()="Path"]]'))
     foreach($button in $iconButtons){Assert-True ($button.HasAttribute('ToolTip') -and $button.HasAttribute('AutomationProperties.Name')) "Icon button '$($button.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml'))' lacks a tooltip or accessibility name."}
     foreach($button in $guiXaml.SelectNodes('//*[local-name()="Button"][@ToolTip]')){Assert-True $button.HasAttribute('AutomationProperties.Name') "Tooltip button '$($button.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml'))' lacks an accessibility name."}
     $iconToggles=@($guiXaml.SelectNodes('//*[local-name()="ToggleButton"][.//*[local-name()="Path"]]'))
     foreach($toggle in $iconToggles){Assert-True ($toggle.HasAttribute('ToolTip') -and $toggle.HasAttribute('AutomationProperties.Name')) 'Icon toggle button lacks a tooltip or accessibility name.'}
-    foreach($buttonName in @('SaveParameterPreset','SaveAsParameterPreset','RenameParameterPreset','DeleteParameterPreset')){$button=$guiXaml.SelectSingleNode("//*[@x:Name='$buttonName']",$guiNamespaces);Assert-True ($null -ne $button -and $null -ne $button.SelectSingleNode("*[local-name()='Path']") -and -not $button.HasAttribute('Content')) "Preset action $buttonName is not an icon-only button."}
-    Assert-True ($gui -match "@\('SaveParameterPreset','save'\)" -and $gui -match "@\('SaveAsParameterPreset','save-as'\)" -and $gui -match "@\('RenameParameterPreset','rename-session'\)" -and $gui -match "@\('DeleteParameterPreset','trash'\)") 'Preset management icons are not wired to the shared SVG icon adapter.'
+    foreach($buttonName in @('SaveParameterPreset','SaveAsParameterPreset','RenameParameterPreset','ReloadParameterPreset','DeleteParameterPreset')){$button=$guiXaml.SelectSingleNode("//*[@x:Name='$buttonName']",$guiNamespaces);Assert-True ($null -ne $button -and $null -ne $button.SelectSingleNode("*[local-name()='Path']") -and -not $button.HasAttribute('Content')) "Preset action $buttonName is not an icon-only button."}
+    Assert-True ($gui -match "@\('SaveParameterPreset','save'\)" -and $gui -match "@\('SaveAsParameterPreset','save-as'\)" -and $gui -match "@\('RenameParameterPreset','rename-session'\)" -and $gui -match "@\('ReloadParameterPreset','refresh'\)" -and $gui -match "@\('DeleteParameterPreset','trash'\)") 'Preset management icons are not wired to the shared SVG icon adapter.'
     $iconAdapter=Get-Content -Raw (Join-Path $projectRoot 'scripts/adapters/WpfIconAssetAdapter.ps1');$wpfDialogSource=Get-Content -Raw (Join-Path $projectRoot 'scripts/adapters/WpfDialogAdapter.ps1')
     $otherSessionButton=$guiXaml.SelectSingleNode("//*[@x:Name='OtherSession']",$guiNamespaces)
     Assert-True ($iconAdapter -match 'function Set-AtaraxiaWpfAutomationName' -and $null -ne $otherSessionButton -and $otherSessionButton.HasAttribute('AutomationProperties.Name')) 'Static icon buttons or the additional-session icon do not receive an accessible name through the shared icon adapter.'
@@ -1115,23 +1246,29 @@ Assert-True ($gui -match 'ProjectDrawer' -and $gui -notmatch 'ProjectSelector|Sw
     $guiApplication=Get-Content -Raw (Join-Path $projectRoot 'scripts/GuiApplication.ps1')
     Assert-True ($guiApplication -match 'Resolve-AtaraxiaGuiSessionTaskPath' -and $guiApplication -match 'Get-AtaraxiaGuiProcessUpdate' -and $guiApplication -notmatch 'Windows\.(Controls|Media|Visibility)') 'GUI application logic is coupled to WPF instead of being independently testable.'
     Assert-True ($gui -match 'ThemeSelector' -and $gui -match 'Apply-AtaraxiaTheme' -and $gui -match 'Get-AtaraxiaWindowsSystemTheme') 'GUI does not provide system, light, and dark theme selection.'
+    $reloadPreset=([regex]::Match($gui,'(?s)function Reload-AtaraxiaCurrentModelParameterPreset\s*\{.*?\n\}')).Value
+    Assert-True ($gui -match 'ReloadParameterPreset' -and $gui -match "'reload_parameter_preset' 'activate'" -and $reloadPreset -match 'Build-AtaraxiaModelParameterControls' -and $reloadPreset -match 'Set-AtaraxiaModelParameterEditorDirty[^\r\n]*\$false' -and $reloadPreset -notmatch 'Save-AtaraxiaModelParameters') 'Preset reload does not discard dirty values and restore the selected preset without saving them.'
     $themeAdapter=Get-Content -Raw (Join-Path $projectRoot 'scripts/adapters/WpfThemeAdapter.ps1');$guiComposition=Get-Content -Raw (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1');Assert-True ($themeAdapter -match 'Set-AtaraxiaWpfThemeResources' -and $themeAdapter -notmatch 'Windows\.(Media|Controls)' -and $guiComposition -match 'Set-AtaraxiaWpfThemeResources \$window\.Resources' -and $guiComposition -match 'Get-AtaraxiaThemePalette \$script:guiThemeDefinitions' -and $guiComposition -match 'configs/gui-themes\.json' -and $guiComposition -notmatch '\$keys=@\{app_background=') 'Theme resource mapping remains in the GUI composition root instead of its adapter.'
-    Assert-True ($gui -match 'KoboldToggle' -and $gui -match 'KoboldStatusDot' -and $gui -match 'Start-KoboldCppFromGui' -and $gui -match 'Stop-KoboldCppFromGui' -and $gui -match 'Get-KoboldCppLaunchArguments' -and $gui -match '#555555' -and $gui -match '#BBBBBB') 'GUI does not launch/stop KoboldCpp and color its API connection state.'
+    Assert-True ($gui -match 'KoboldToggle' -and $gui -match 'KoboldStatusDot' -and $gui -match 'Start-KoboldCppFromGui' -and $gui -match 'Stop-KoboldCppFromGui' -and $gui -match 'Get-KoboldCppLaunchArguments' -and $gui -match '#2E7D32' -and $gui -match '#D99100' -and $gui -match '#C62828') 'GUI does not launch/stop KoboldCpp or use semantic colors for its API connection state.'
     Assert-True ($gui -match 'Start-KoboldCppAcquisitionIfMissing' -and $gui -match 'Test-AtaraxiaStoreFile \$executable \$script:guiJsonFileStore' -and $gui -match 'Initialize-KoboldCpp\.ps1' -and $gui -match 'RedirectStandardOutput' -and $gui -match 'Complete-KoboldCppAcquisitionIfFinished') 'GUI does not acquire a missing KoboldCpp executable asynchronously through the separate initializer.'
     $modelFileAdapter=Get-Content -Raw (Join-Path $projectRoot 'scripts/adapters/ModelFileSystemAdapter.ps1');Assert-True ($gui -match 'ModelFileSelector' -and $gui -match 'Get-AtaraxiaAvailableModels' -and $gui -match 'Save-AtaraxiaSelectedModel' -and $gui -match 'Get-KoboldCppEffectiveSettings' -and $gui -match 'Save-KoboldCppSettings' -and $gui -match 'Get-AtaraxiaModelFiles \$directory \$dependencies' -and $gui -notmatch "-Filter '\*\.gguf' -Recurse" -and $gui -notmatch 'Get-KoboldCppModelSettings|ChangeExtension\(\$ModelPath' -and $gui -match 'Save-AtaraxiaModelParameterPresetAs' -and $gui -match 'Rename-AtaraxiaCurrentModelParameterPreset' -and $gui -match 'Remove-AtaraxiaCurrentModelParameterPreset' -and $modelFileAdapter -match 'function Get-AtaraxiaModelFiles' -and $modelFileAdapter -match 'ReparsePoint' -and $gui -match 'Set-AtaraxiaModelParameterEditorLoading.*\$true;try\{Refresh-AtaraxiaModelSelector\}') 'GUI does not discover local GGUF files through the injectable adapter or manage shared parameter presets without sidecar settings.'
     Assert-True ($gui -match 'Get-AtaraxiaModelParameterPresetCapabilities' -and $gui -match "'save_parameter_preset_enabled'" -and $gui -match "'delete_parameter_preset_enabled'" -and $gui -match 'Test-AtaraxiaModelParameterEditorOverwriteAllowed') 'The GUI does not disable built-in preset overwrite/delete or guard automatic save paths.'
-    Assert-True ($gui -match 'KoboldRestart' -and $gui -match 'Restart-KoboldCppFromGui' -and $gui -match 'gui_kobold_restart_requires_managed' -and $gui -match 'gui_kobold_restart_port_busy') 'GUI cannot safely restart its managed KoboldCpp process.'
+    Assert-True ($gui -match 'Resolve-AtaraxiaGuiKoboldToggleAction' -and $gui -match 'Toggle-KoboldCppFromGui' -and $gui -notmatch 'KoboldRestart|Restart-KoboldCppFromGui') 'GUI does not use one state-dependent KoboldCpp start/stop action.'
     Assert-True ($parameterAdapter -match 'Register-AtaraxiaGuiViewAction \$Port \$sliderTarget ''value_change''' -and $parameterAdapter -match 'Register-AtaraxiaGuiViewAction \$Port \$inputTarget ''text_change''' -and $parameterAdapter -match 'Register-AtaraxiaGuiViewAction \$Port \$inputTarget ''lost_focus''' -and $parameterAdapter -match '\$GetInputResult' -and $parameterAdapter -match '\$GetStepValue' -and $guiScript -match '\$getInputResult=\$\{function:Get-AtaraxiaModelParameterInputResult\}' -and $parameterAdapter -notmatch '\$slider\.Add_ValueChanged|\$input\.Add_TextChanged|\$input\.Add_LostFocus|\$sender\.TagData\.(min|max|step)') 'Dynamic model parameter events or validation rules bypass the view port and model contract.'
     Assert-True ($gui -match 'x:Name="NewSession"[^>]*ToolTip="New session"' -and $gui -match '<Path Data="M4,1 H12 L16,5 V16 H4 Z M12,1 V5 H16 M10,8 V14 M7,11 H13"' -and $gui -match "new_session='gui_new_session'" -and $wpfViewAdapter -match 'new_session=@\(''ToolTip'',''tooltips\.new_session''\)') 'New session action is not an icon button with a localized tooltip.'
     $newSessionButton=[regex]::Match($gui,'(?s)<Button x:Name="NewSession".*?</Button>').Value;$sendButton=[regex]::Match($gui,'(?s)<Button x:Name="RunTask".*?</Button>').Value
     $dialogs=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfDialogAdapter.ps1') -Raw -Encoding UTF8
     $iconAdapter=Get-Content -Raw (Join-Path $projectRoot 'scripts/adapters/WpfIconAssetAdapter.ps1');Assert-True ($iconAdapter -match 'function Set-AtaraxiaWpfPathForeground' -and $drawerAdapter -match '\$SetIcon \$chooseIcon ''''' -and $iconAdapter -match 'SetBinding\(\[Windows\.Shapes\.Shape\]::StrokeProperty,\$binding\)' -and $iconAdapter -match 'RelativeSourceMode\]::FindAncestor' -and $iconAdapter -match '\.AncestorType=\[Windows\.Controls\.Primitives\.ButtonBase\]' -and $newSessionButton -notmatch 'Background="\{DynamicResource AccentBrush\}"|Foreground="\{DynamicResource AccentTextBrush\}"' -and $sendButton -match 'Background="\{DynamicResource IconBrush\}"' -and $sendButton -notmatch 'Background="\{DynamicResource AccentBrush\}"' -and $dialogs -match '\$parts\.close_icon\.SetBinding\(\[Windows\.Shapes\.Shape\]::StrokeProperty,\$closeIconStroke\)') 'Non-send icons do not follow button foreground on transparent backgrounds, or the send action is not monochrome.'
-    foreach($control in @('NewProject','ProjectPromptButton','SettingsToggle','BrowseConfig','BrowseTask','BrowseWorkspace','CreateTask','EditLast','RunTask','KoboldToggle','KoboldRestart','RefreshModels')){Assert-True ($gui -match ('x:Name="'+$control+'"[^>]*ToolTip=') -or $gui -match ('\$'+$control+'\.ToolTip=Get-AppText')) "Icon action $control has no tooltip."}
+    foreach($control in @('NewProject','ProjectPromptButton','SettingsToggle','BrowseConfig','BrowseTask','BrowseWorkspace','CreateTask','EditLast','RunTask','KoboldToggle','RefreshModels')){Assert-True ($gui -match ('x:Name="'+$control+'"[^>]*ToolTip=') -or $gui -match ('\$'+$control+'\.ToolTip=Get-AppText')) "Icon action $control has no tooltip."}
     Assert-True ($gui -match 'function Set-RunTaskIcon' -and $gui -match 'function Set-KoboldToggleIcon' -and $gui -match 'DynamicResource IconBrush') 'Action icons do not reflect state and theme colors.'
     Assert-True ($gui -match 'x:Name="ConversationScrollViewer"' -and $gui -match 'x:Name="ScrollToLatest"[^>]*Visibility="Collapsed"' -and $gui -match 'Update-AtaraxiaScrollToLatestButton' -and $gui -match 'Invoke-AtaraxiaGuiViewOperation \$script:guiViewPort scroll_to_end ''conversation_scroll''') 'The conversation does not provide a conditional jump-to-latest control through the view port.'
     Assert-True ($gui -match 'gui_copy_request' -and $gui -match 'ContextMenu' -and $gui -match 'Wire-AtaraxiaRequestCopyMenus' -and $gui -match 'Set-AtaraxiaGuiClipboardText' -and $gui -match 'Register-AtaraxiaGuiViewAction \$Port \$copyTargetKey ''activate''' -and $gui -notmatch '\$menuItem\.Add_Click') 'Past user request copy menu bypasses the view port or is missing.'
     Assert-True ($gui -match 'Register-AtaraxiaGuiViewAction \$script:guiViewPort ''rename_session_menu'' ''activate''' -and $gui -match 'Register-AtaraxiaGuiViewAction \$script:guiViewPort ''session_prompt_menu'' ''activate''' -and $gui -match 'Register-AtaraxiaGuiViewAction \$script:guiViewPort ''copy_session_id_menu'' ''activate''' -and $gui -notmatch '\$script:(RenameSessionMenuItem|SessionPromptMenuItem|CopySessionIdMenuItem)\.Add_Click') 'Session context menu items bypass the GUI view port.'
     Assert-True ($gui -match 'x:Name="ConversationHeading"[^>]*IsReadOnly="True"' -and $gui -match 'x:Name="ConversationBody"[^>]*IsReadOnly="True"') 'Conversation headings and bodies are not selectable text.'
+    $conversationTemplate=$guiXaml.SelectSingleNode("//*[@x:Name='Conversation']/*[local-name()='ItemsControl.ItemTemplate']/*[local-name()='DataTemplate']",$guiNamespaces)
+    Assert-True ($null -ne $conversationTemplate.SelectSingleNode(".//*[@x:Name='UserConversationBody']",$guiNamespaces) -and $null -eq $conversationTemplate.SelectSingleNode(".//*[@x:Name='UserConversationHeading']",$guiNamespaces) -and $null -ne $conversationTemplate.SelectSingleNode(".//*[@x:Name='ReportExpander']",$guiNamespaces) -and $null -ne $conversationTemplate.SelectSingleNode(".//*[local-name()='DataTrigger'][@Value='user']/*[local-name()='Setter'][@TargetName='UserContent'][@Property='Visibility'][@Value='Visible']",$guiNamespaces) -and $null -ne $conversationTemplate.SelectSingleNode(".//*[local-name()='DataTrigger'][@Value='user']/*[local-name()='Setter'][@TargetName='ReportExpander'][@Property='Visibility'][@Value='Collapsed']",$guiNamespaces)) 'User queries still have a label or foldout, or report foldouts were removed.'
+    $conversationModel=Get-Content -Raw (Join-Path $projectRoot 'scripts/GuiConversationModel.ps1')
+    Assert-True ($conversationModel -match "kind='user'" -and $conversationModel -notmatch "heading='You'") 'Conversation projection still adds a visible user label.'
     Assert-True ($gui -match 'ConversationBubble' -and $gui -match 'HorizontalAlignment" Value="Right"' -and $gui -match 'HorizontalAlignment" Value="Left"' -and $gui -match 'CornerRadius="7" BorderThickness="0"') 'Requests and reports are not shown in a minimal left/right chat layout.'
     Assert-True ($gui -match 'x:Name="SettingsPanel" Grid.Row="1" Visibility="Collapsed"' -and $gui -match 'x:Name="SettingsToggle"' -and $gui -match 'Register-AtaraxiaGuiViewAction \$script:guiViewPort ''settings_toggle'' ''activate''' -and $gui -match 'x:Name="SettingsScrollViewer" VerticalScrollBarVisibility="Auto"' -and $gui -match 'x:Name="SettingsGeneralTitle"' -and $gui -match 'x:Name="SettingsModelTitle"' -and $gui -match 'gui_task_settings' -and $gui -notmatch '<Expander x:Name="(TaskSettingsExpander|ParametersExpander)') 'Settings are not shown together in a scrollable dedicated screen.'
     $settingsScrollNode=$guiXaml.SelectSingleNode("//*[@x:Name='SettingsScrollViewer']",$guiNamespaces);$generalSettingsNode=$guiXaml.SelectSingleNode("//*[@x:Name='SettingsGeneralTitle']",$guiNamespaces);$modelSettingsNode=$guiXaml.SelectSingleNode("//*[@x:Name='SettingsModelTitle']",$guiNamespaces)
@@ -1142,8 +1279,10 @@ Assert-True ($gui -match 'ProjectDrawer' -and $gui -notmatch 'ProjectSelector|Sw
     Assert-True ($gui -match 'ProjectPromptButton' -and $gui -match 'session_prompt_menu' -and $gui -match 'Save-AtaraxiaCommonPrompt') 'GUI cannot edit project and session common prompts from their relevant menus.'
     Assert-True ($gui -notmatch 'lastSystemThemeCheck|TotalSeconds -ge 2' -and $gui -match 'Slider' -and $gui -match 'TextBox' -and $gui -match 'Save-AtaraxiaModelParameters') 'GUI still polls themes or lacks synchronized parameter controls.'
     $ja=Read-Json (Join-Path $projectRoot 'locales/ja.json');$en=Read-Json (Join-Path $projectRoot 'locales/en.json')
-    foreach($key in @('gui_kobold_start','gui_kobold_stop','gui_kobold_restart','gui_kobold_connected','gui_kobold_disconnected','gui_kobold_starting','gui_kobold_downloading','gui_kobold_downloaded','gui_kobold_download_failed','gui_kobold_missing_executable','gui_kobold_model_required','gui_kobold_restart_requires_managed','gui_kobold_restart_port_busy','gui_model_file','gui_refresh_models','gui_json_repair_title','gui_json_repair_question','gui_json_repair_unavailable','gui_json_repair_none','gui_json_repair_done')){Assert-True ($null -ne $ja.PSObject.Properties[$key] -and $null -ne $en.PSObject.Properties[$key]) "KoboldCpp/JSON GUI label is missing localization: $key"}
+    foreach($key in @('gui_kobold_start','gui_kobold_stop','gui_kobold_connected','gui_kobold_disconnected','gui_kobold_starting','gui_kobold_stopping','gui_kobold_stop_unconfirmed','gui_kobold_stop_unconfirmed_help','gui_kobold_downloading','gui_kobold_downloaded','gui_kobold_download_failed','gui_kobold_missing_executable','gui_kobold_model_required','gui_model_file','gui_refresh_models','gui_json_repair_title','gui_json_repair_question','gui_json_repair_unavailable','gui_json_repair_none','gui_json_repair_done')){Assert-True ($null -ne $ja.PSObject.Properties[$key] -and $null -ne $en.PSObject.Properties[$key]) "KoboldCpp/JSON GUI label is missing localization: $key"}
+    Assert-True ($ja.gui_kobold_stop_unconfirmed -eq '停止未確認' -and $ja.gui_kobold_stop_unconfirmed_help.Length -gt $ja.gui_kobold_stop_unconfirmed.Length -and $en.gui_kobold_stop_unconfirmed -eq 'Stop unconfirmed' -and $en.gui_kobold_stop_unconfirmed_help.Length -gt $en.gui_kobold_stop_unconfirmed.Length) 'KoboldCpp stop confirmation status does not separate its short label from the explanatory tooltip.'
     Assert-True ($null -ne $ja.PSObject.Properties['gui_new_session_for_project'] -and $null -ne $en.PSObject.Properties['gui_new_session_for_project']) 'Project-scoped new-session status is not localized.'
+    Assert-True ($guiScript -match 'Get-AppText ''gui_new_session_for_project'' @\(\$ProjectName\)' -and $guiScript -match '\$script:guiScreenState\.pending_session_project=\$ProjectName' -and $guiScript -match 'New-AtaraxiaGuiSession \$script:guiScreenState\.pending_session_project') 'Project-scoped new-session flow does not format its status with the project name or preserve project ownership through session creation.'
     Assert-True ($null -ne $ja.PSObject.Properties['gui_scroll_to_latest'] -and $null -ne $en.PSObject.Properties['gui_scroll_to_latest']) 'Jump-to-latest tooltip is not localized.'
     Assert-True ($null -ne $ja.PSObject.Properties['gui_role_session_namer'] -and $null -ne $en.PSObject.Properties['gui_role_session_namer'] -and $null -ne $ja.PSObject.Properties['gui_running_role'] -and $null -ne $en.PSObject.Properties['gui_running_role']) 'Role status is missing localized labels.'
 }
@@ -1272,6 +1411,7 @@ Test-Case 'GUI request submission uses the transactional persistence application
     Assert-True ($submit -match 'Save-AtaraxiaGuiRequestTransaction' -and $submit -notmatch 'Add-AtaraxiaRequest|Touch-AtaraxiaSession|\$task\.goal\s*=') 'GUI request submission bypasses its transaction coordinator or persists related files independently.'
     $load=[regex]::Match($source,'(?s)function Load-AtaraxiaTask\([^\r\n]*\)\s*\{.*?\r?\n\}').Value
     Assert-True ($load -match 'Resolve-AtaraxiaGuiRequestTransaction[^\r\n]*\r?\n\s*\$task=Read-AtaraxiaGuiJsonFile \$Path') 'GUI session loading does not recover its transaction journal before reading task state.'
+    Assert-True ($submit -match 'pending_session_project.*project_name|project_name.*pending_session_project' -and $submit -match 'Materialize-AtaraxiaPendingSession' -and $submit -match 'Select or create a project') 'Submitting the first query from an active project without a selected session does not create a session before persisting the query.'
 }
 
 Test-Case 'Session creation uses injected filesystem clock and identifier' {
@@ -1353,7 +1493,7 @@ Test-Case 'Task execution lock rejects concurrent writers and releases cleanly' 
     Assert-True ($compositionSource -notmatch 'Test-Path|Get-Item|ReadAllText|ReadAllBytes|WriteAllText|WriteAllBytes|Set-Content|Move-Item|New-Item') 'CLI composition still performs direct filesystem operations instead of using storage ports.'
 }
 
-Test-Case 'Conversation view expands only the latest report' {
+Test-Case 'Conversation view shows queries without labels and expands only the latest report' {
     . (Join-Path (Join-Path $projectRoot 'scripts') 'GuiConversationModel.ps1')
     $conversation=[pscustomobject]@{entries=@([pscustomobject]@{kind='user_query';body='First prompt';timestamp='2026-01-01T00:00:00Z'})}
     $state=[pscustomobject]@{history=@(
@@ -1362,7 +1502,9 @@ Test-Case 'Conversation view expands only the latest report' {
         [pscustomobject]@{role='reviewer';timestamp='2026-01-01T00:00:03Z';report=[pscustomobject]@{heading='Review';body='Review details'}}
     )}
     $view=ConvertTo-AtaraxiaConversationView $conversation $state
-    $reports=@($view|Where-Object{$_.kind -eq 'report'})
+    $reports=@($view|Where-Object{$_.kind -eq 'role_result'})
+    $userQueries=@($view|Where-Object{$_.kind -eq 'user'})
+    Assert-True ($userQueries.Count -eq 1 -and $userQueries[0].body -eq 'First prompt' -and $null -eq $userQueries[0].PSObject.Properties['is_expanded']) 'A user query still carries foldout state instead of being displayed as permanent content.'
     Assert-True ($reports.Count -eq 3 -and @($reports|Where-Object{$_.is_expanded}).Count -eq 1 -and $reports[-1].is_expanded) 'Only the last report should be expanded by default.'
 }
 
@@ -1383,11 +1525,13 @@ Test-Case 'GUI application models resolve session paths and process updates with
     . (Join-Path $projectRoot 'scripts/GuiApplication.ps1')
     . (Join-Path $projectRoot 'scripts/adapters/PowerShellGuiProcessOutputAdapter.ps1')
     . (Join-Path $projectRoot 'scripts/adapters/TcpConnectionAdapter.ps1')
-    $probes=[System.Collections.Generic.List[object]]::new();$probe={param($HostName,$Port,$TimeoutMilliseconds)$probes.Add([pscustomobject]@{host=$HostName;port=$Port;timeout=$TimeoutMilliseconds});return $true}.GetNewClosure()
-    $connected=Test-AtaraxiaGuiServiceConnection -Endpoint 'http://localhost:5001/api' -Probe $probe -TimeoutMilliseconds 125
-    $rejected=Test-AtaraxiaGuiServiceConnection -Endpoint 'not-a-uri' -Probe $probe -TimeoutMilliseconds 125
-    $probeFailure=Test-AtaraxiaGuiServiceConnection -Endpoint 'http://localhost:5001/api' -Probe {throw 'probe failed'}
-    Assert-True ($connected -and -not $rejected -and -not $probeFailure -and $probes.Count -eq 1 -and $probes[0].host -eq 'localhost' -and $probes[0].port -eq 5001 -and $probes[0].timeout -eq 125) 'GUI service connection model did not validate the endpoint or safely handle injected probe failures.'
+    $probes=[System.Collections.Generic.List[object]]::new();$probe={param($Uri,$TimeoutMilliseconds)$probes.Add([pscustomobject]@{uri=$Uri.AbsoluteUri;timeout=$TimeoutMilliseconds});if($Uri.AbsolutePath.EndsWith('/api/extra/version')){return [pscustomobject]@{status_code=200;body='{"version":"1.0","llm":true}'}};return [pscustomobject]@{status_code=200;body='{"result":"test-model.gguf"}'}}.GetNewClosure()
+    $connected=Test-AtaraxiaGuiKoboldCppReadiness -Endpoint 'http://localhost:5001/api' -GetResponse $probe -TimeoutMilliseconds 125
+    $rejected=Test-AtaraxiaGuiKoboldCppReadiness -Endpoint 'not-a-uri' -GetResponse $probe -TimeoutMilliseconds 125
+    $probeFailure=Test-AtaraxiaGuiKoboldCppReadiness -Endpoint 'http://localhost:5001' -GetResponse {throw 'probe failed'}
+    $modelMissing=Test-AtaraxiaGuiKoboldCppReadiness -Endpoint 'http://localhost:5001' -GetResponse {param($Uri,$TimeoutMilliseconds)if($Uri.AbsolutePath.EndsWith('/api/extra/version')){return [pscustomobject]@{status_code=200;body='{"version":"1.0"}'}};return [pscustomobject]@{status_code=200;body='{"result":""}'}}
+    $wrongService=Test-AtaraxiaGuiKoboldCppReadiness -Endpoint 'http://localhost:5001' -GetResponse {param($Uri,$TimeoutMilliseconds)[pscustomobject]@{status_code=200;body='{"version":""}'}}
+    Assert-True ($connected -and -not $rejected -and -not $probeFailure -and -not $modelMissing -and -not $wrongService -and $probes.Count -eq 2 -and $probes[0].uri -eq 'http://localhost:5001/api/extra/version' -and $probes[1].uri -eq 'http://localhost:5001/api/v1/model' -and $probes[0].timeout -eq 125) 'KoboldCpp readiness did not require valid version and loaded-model HTTP responses through the injected adapter.'
     Assert-True (-not (Test-AtaraxiaTcpEndpoint -HostName 'localhost' -Port 0)) 'TCP connection adapter accepted an invalid port.'
     $outputPaths=New-AtaraxiaGuiProcessOutputPaths
     Assert-True ($outputPaths.stdout -ne $outputPaths.stderr -and $outputPaths.stdout -match 'ataraxia-agent-' -and $outputPaths.stderr -eq ($outputPaths.stdout+'.err')) 'Process output adapter did not allocate a unique stdout/stderr path pair.'
@@ -1400,22 +1544,8 @@ Test-Case 'GUI application models resolve session paths and process updates with
         Remove-AtaraxiaGuiProcessOutputFiles $stdoutPath $stderrPath
         Assert-True (-not (Test-Path $stdoutPath) -and -not (Test-Path $stderrPath)) 'Process output adapter did not clean up redirected files.'
     } finally {Remove-Item -LiteralPath $outputDir -Recurse -Force -ErrorAction SilentlyContinue}
-    Assert-True ((Resolve-AtaraxiaGuiKoboldStatus $true $false $false) -eq 'connected' -and (Resolve-AtaraxiaGuiKoboldStatus $false $true $false) -eq 'starting' -and (Resolve-AtaraxiaGuiKoboldStatus $false $false $true) -eq 'starting' -and (Resolve-AtaraxiaGuiKoboldStatus $false $false $false) -eq 'disconnected' -and (Resolve-AtaraxiaGuiKoboldStatus $true $true $false) -eq 'connected') 'KoboldCpp UI status does not resolve API, managed process, and setup states consistently.'
-    $restartEvents=[System.Collections.Generic.List[string]]::new();$restartState=[pscustomobject]@{ticks=0}
-    $restartSave={$restartEvents.Add('save')}.GetNewClosure();$restartStop={$restartEvents.Add('stop')}.GetNewClosure()
-    $restartProbe={return $restartState.ticks -lt 2}.GetNewClosure();$restartWait={param($milliseconds)$restartEvents.Add("wait:$milliseconds");$restartState.ticks++}.GetNewClosure()
-    $restartClock={[datetime]::UtcNow.AddSeconds($restartState.ticks)}.GetNewClosure();$restartStart={$restartEvents.Add('start')}.GetNewClosure()
-    $restart=Invoke-AtaraxiaGuiKoboldRestart $true $restartSave $restartStop $restartProbe $restartWait $restartClock $restartStart 10 250
-    Assert-True ($restart.restarted -and $restart.reason -eq '' -and (@($restartEvents) -join ',') -eq 'save,stop,wait:250,wait:250,start') 'KoboldCpp restart did not save, stop, wait for the port, and restart in order through injected dependencies.'
-    $unmanaged=Invoke-AtaraxiaGuiKoboldRestart $false $restartSave $restartStop $restartProbe $restartWait $restartClock $restartStart
-    Assert-True (-not $unmanaged.restarted -and $unmanaged.reason -eq 'managed_process_required' -and $restartEvents.Count -eq 5) 'KoboldCpp restart did not reject an unmanaged process before invoking effects.'
-    $busyState=[pscustomobject]@{ticks=0};$busyWait={param($milliseconds)$busyState.ticks++}.GetNewClosure();$busyClock={[datetime]::UtcNow.AddSeconds($busyState.ticks)}.GetNewClosure();$alwaysReachable={return $true}
-    $busy=Invoke-AtaraxiaGuiKoboldRestart $true {$null=$null} {$null=$null} $alwaysReachable $busyWait $busyClock {throw 'Must not restart while the port is occupied.'} 1 500
-    Assert-True (-not $busy.restarted -and $busy.reason -eq 'port_busy' -and $busyState.ticks -eq 1) 'KoboldCpp restart did not stop at the injected timeout while the service port remained occupied.'
-    $saveFailureEvents=[System.Collections.Generic.List[string]]::new();$saveFailed=$false
-    $saveFailureSave={$saveFailureEvents.Add('save')|Out-Null;throw 'save failed'}.GetNewClosure();$saveFailureStop={$saveFailureEvents.Add('stop')|Out-Null}.GetNewClosure();$saveFailureProbe={return $false};$saveFailureWait={param($Milliseconds)};$saveFailureClock={[datetime]::UtcNow};$saveFailureStart={$saveFailureEvents.Add('start')|Out-Null}.GetNewClosure()
-    try{$null=Invoke-AtaraxiaGuiKoboldRestart $true $saveFailureSave $saveFailureStop $saveFailureProbe $saveFailureWait $saveFailureClock $saveFailureStart}catch{$saveFailed=$true}
-    Assert-True ($saveFailed -and ($saveFailureEvents -join ',') -eq 'save') 'KoboldCpp restart continued to stop or start the process after saving settings failed.'
+    Assert-True ((Resolve-AtaraxiaGuiKoboldStatus $true $false $false) -eq 'connected' -and (Resolve-AtaraxiaGuiKoboldStatus $false $true $false) -eq 'starting' -and (Resolve-AtaraxiaGuiKoboldStatus $false $false $true) -eq 'starting' -and (Resolve-AtaraxiaGuiKoboldStatus $false $false $false) -eq 'disconnected' -and (Resolve-AtaraxiaGuiKoboldStatus $true $true $false) -eq 'connected' -and (Resolve-AtaraxiaGuiKoboldStatus $true $true $false $true) -eq 'stopping' -and (Resolve-AtaraxiaGuiKoboldStatus $true $false $false $true) -eq 'stop_unconfirmed' -and (Resolve-AtaraxiaGuiKoboldStatus $false $false $false $true) -eq 'disconnected') 'KoboldCpp UI status does not resolve API, managed process, setup, and stop-request states consistently.'
+    Assert-True ((Resolve-AtaraxiaGuiKoboldToggleAction 'starting') -eq 'stop' -and (Resolve-AtaraxiaGuiKoboldToggleAction 'connected') -eq 'stop' -and (Resolve-AtaraxiaGuiKoboldToggleAction 'stopping') -eq 'stop' -and (Resolve-AtaraxiaGuiKoboldToggleAction 'stop_unconfirmed') -eq 'stop' -and (Resolve-AtaraxiaGuiKoboldToggleAction 'disconnected') -eq 'start') 'KoboldCpp toggle did not choose stop while starting/connected/stopping and start while disconnected.'
     $selectionState=New-AtaraxiaGuiSessionSelectionState
     $syncing=Set-AtaraxiaGuiSessionSelectionSynchronization $selectionState $true
     $userSelection=Set-AtaraxiaGuiSessionSelectionSynchronization $syncing.state $false
@@ -1484,8 +1614,8 @@ Test-Case 'GUI application models resolve session paths and process updates with
     $rejected=$false;try{$null=Resolve-AtaraxiaGuiSessionTaskPath -ProjectPath 'C:\work\Research' -SessionPath 'C:\work\Other\session-1' -ReadMetadata $read}catch{$rejected=$true}
     Assert-True $rejected 'GUI application model accepted a session outside its project.'
     foreach($invalidTaskFile in @('', '..\outside.task.json', 'nested\task.json')){$badRead={param($Path)[pscustomobject]@{task_file=$invalidTaskFile}}.GetNewClosure();$badTaskRejected=$false;try{$null=Resolve-AtaraxiaGuiSessionTaskPath 'C:\work\Research' 'C:\work\Research\sessions\session-1' $badRead}catch{$badTaskRejected=$true};Assert-True $badTaskRejected "GUI session path accepted an unsafe or missing task filename: $invalidTaskFile"}
-    $update=Get-AtaraxiaGuiProcessUpdate -Lines @('Run: planner','Run: reviewer') -ErrorText "bad`0 error"
-    Assert-True ($update.role_events.Count -eq 2 -and $update.role_events[0].role -eq 'planner' -and $update.role_events[1].role -eq 'reviewer' -and $update.error_text -eq 'bad error' -and -not $update.PSObject.Properties['next_index']) 'GUI application model did not parse received role events, sanitize errors, and leave I/O cursor state to the adapter.'
+    $update=Get-AtaraxiaGuiProcessUpdate -Lines @('Run: planner','Result: cycle=1; phase=plan; role=planner','Run: reviewer') -ErrorText "bad`0 error"
+    Assert-True ($update.role_events.Count -eq 2 -and $update.role_events[0].role -eq 'planner' -and $update.role_events[1].role -eq 'reviewer' -and $update.result_events.Count -eq 1 -and $update.error_text -eq 'bad error' -and -not $update.PSObject.Properties['next_index']) 'GUI application model did not parse role and completed-result events, sanitize errors, and leave I/O cursor state to the adapter.'
 }
 
 Test-Case 'GUI startup plan handles relaunch arguments and splash policy without WPF' {
@@ -1531,6 +1661,44 @@ Test-Case 'GUI errors are logged with source details without modal dialogs' {
     Assert-True ($logged.written -and $logged.path -eq 'C:\AtaraxiaLogs\gui-error.log' -and $writes.Count -eq 1 -and $writes[0] -match 'simulated GUI failure' -and $writes[0] -match 'test_action' -and $writes[0] -match 'Script stack trace:') 'GUI error logging did not persist the exception, context, and script location through its injected writer.'
     $guiSource=Get-Content -Raw (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1')
     Assert-True ($guiSource -notmatch 'Show-AtaraxiaMessageDialog[^\r\n]*-Kind error' -and $guiSource -match 'Write-AtaraxiaGuiErrorLog') 'GUI errors still open modal dialogs or bypass the error log.'
+}
+
+Test-Case 'Workflow diagnostics append structured process events without query text' {
+    . (Join-Path $projectRoot 'scripts/WorkflowDebugLogging.ps1')
+    $writes=[System.Collections.Generic.List[object]]::new();$append={param($Path,$Contents)$writes.Add([pscustomobject]@{path=$Path;contents=$Contents})}.GetNewClosure();$dependencies=New-AtaraxiaWorkflowDebugLogDependencies $append
+    $result=Write-AtaraxiaWorkflowDebugEvent 'agent_role_started' ([ordered]@{role='core';phase='Core';query_length=5}) 'C:\AtaraxiaLogs\gui-workflow-debug.jsonl' $dependencies
+    $record=ConvertFrom-Json -InputObject $writes[0].contents -ErrorAction Stop
+    Assert-True ($result.written -and $result.path -eq 'C:\AtaraxiaLogs\gui-workflow-debug.jsonl' -and $record.event -eq 'agent_role_started' -and $record.data.role -eq 'core' -and $record.data.query_length -eq 5 -and $writes.Count -eq 1 -and $writes[0].contents -notmatch 'こんにちは') 'Workflow diagnostics did not append query-free structured events through the injected writer.'
+    $runner=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw
+    Assert-True ($runner -match '\[Console\]::Error\.WriteLine\(\$failureMessage\)' -and $runner -match '\$Host\.SetShouldExit\(1\)' -and $runner -match 'agent_runner_failed' -and $runner -match 'planned_roles' -and $runner -match 'next_stage=\[string\]\$stage\.default_next' -and $runner -notmatch 'planned_initial_stage') 'Agent failures are not sent to redirected stderr and the host exit status, or workflow diagnostics retain redundant planned fields.'
+}
+
+Test-Case 'Workflow diagnosis selects the latest run and reports its failure without conversation text' {
+    . (Join-Path $projectRoot 'scripts/Get-AtaraxiaWorkflowDiagnosis.ps1')
+    $log=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-workflow-diagnosis-'+[guid]::NewGuid().ToString('N')+'.jsonl')
+    $records=@(
+        [pscustomobject]@{timestamp_utc='2026-11-28T09:00:00Z';process_id=100;event='gui_request_received';data=@{}},
+        [pscustomobject]@{timestamp_utc='2026-11-28T09:00:01Z';process_id=100;event='gui_agent_process_started';data=@{process_id=101}},
+        [pscustomobject]@{timestamp_utc='2026-11-28T09:00:02Z';process_id=101;event='agent_runner_failed';data=@{exception_type='old';exception='old failure'}},
+        [pscustomobject]@{timestamp_utc='2026-11-28T10:00:00Z';process_id=200;event='gui_request_received';data=@{user_query='PRIVATE_USER_QUERY'}},
+        [pscustomobject]@{timestamp_utc='2026-11-28T10:00:01Z';process_id=200;event='gui_agent_process_started';data=@{process_id=201}},
+        [pscustomobject]@{timestamp_utc='2026-11-28T10:00:02Z';process_id=201;event='agent_role_invocation_completed';data=@{role='session_namer'}},
+        [pscustomobject]@{timestamp_utc='2026-11-28T10:00:03Z';process_id=201;event='agent_runner_failed';data=@{exception_type='SchemaError';exception='expected array';script='scripts/StructuredData.ps1';line=255}}
+    )
+    try {
+        [IO.File]::WriteAllLines($log,@($records|ForEach-Object{ConvertTo-Json -InputObject $_ -Compress -Depth 5})+[string[]]@('{partial'),[Text.UTF8Encoding]::new($false))
+        $diagnosis=Get-AtaraxiaWorkflowDiagnosis $log
+        Assert-True ($diagnosis.agent_process_id -eq 201 -and $diagnosis.failure.exception_type -eq 'SchemaError' -and $diagnosis.failure.script -eq 'scripts/StructuredData.ps1' -and $diagnosis.failure.line -eq 255) 'Diagnosis did not select the latest run or preserve its source location.'
+        Assert-True ($diagnosis.roles_completed.Count -eq 1 -and $diagnosis.roles_completed[0] -eq 'session_namer' -and $diagnosis.invalid_line_count -eq 1 -and $diagnosis.summary -eq 'expected array') 'Diagnosis did not summarize completed roles, failure, or a partial log line.'
+        Assert-True (($diagnosis|ConvertTo-Json -Depth 8) -notmatch 'PRIVATE_USER_QUERY') 'Diagnosis output included conversation text.'
+    } finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
+    $idleLog=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-workflow-idle-'+[guid]::NewGuid().ToString('N')+'.jsonl')
+    try {
+        $idleEvent=[pscustomobject]@{timestamp_utc='2026-11-28T11:00:00Z';process_id=300;event='gui_conversation_refreshed';data=@{history_count=0}}
+        [IO.File]::WriteAllText($idleLog,(ConvertTo-Json -InputObject $idleEvent -Compress -Depth 5)+[Environment]::NewLine,[Text.UTF8Encoding]::new($false))
+        $idleDiagnosis=Get-AtaraxiaWorkflowDiagnosis $idleLog
+        Assert-True ($idleDiagnosis.summary -eq 'エージェント実行イベントが見つかりません。') 'Diagnosis reported a clean run when no agent execution was recorded.'
+    } finally { Remove-Item -LiteralPath $idleLog -Force -ErrorAction SilentlyContinue }
 }
 
 Test-Case 'Theme selection failures are logged without escaping the GUI event' {
@@ -1581,17 +1749,20 @@ Test-Case 'GUI process application coordinates polling completion and rollback i
     . (Join-Path $projectRoot 'scripts/GuiApplication.ps1')
     . (Join-Path $projectRoot 'scripts/GuiProcessApplication.ps1')
     $state=Start-AtaraxiaGuiProcessState (New-AtaraxiaGuiProcessState)
-    $reader={param($Stdout,$Stderr,$StartIndex)[pscustomobject]@{lines=@('Run: planner','Run: reviewer');next_index=4;error_text=''}}
+    $reader={param($Stdout,$Stderr,$StartIndex)[pscustomobject]@{lines=@('Run: planner','Result: cycle=1; phase=plan; role=planner','Run: reviewer');next_index=4;error_text=''}}
     $poll=Invoke-AtaraxiaGuiProcessPoll $state 'out' 'err' $reader
-    Assert-True ($poll.state.current_role -eq 'reviewer' -and $poll.state.output_line_count -eq 4 -and $poll.presentation.kind -eq 'role' -and $poll.presentation.role -eq 'reviewer') 'Process polling did not combine adapter output with application role parsing and state updates.'
+    Assert-True ($poll.state.current_role -eq 'reviewer' -and $poll.state.output_line_count -eq 4 -and $poll.presentation.kind -eq 'role' -and $poll.presentation.role -eq 'reviewer' -and $poll.conversation_updated) 'Process polling did not combine adapter output with role parsing, report refresh signals, and state updates.'
+    $roleStarted=Invoke-AtaraxiaGuiProcessPoll (Start-AtaraxiaGuiProcessState (New-AtaraxiaGuiProcessState)) 'out' 'err' {param($Stdout,$Stderr,$StartIndex)[pscustomobject]@{lines=@('Run: reviewer');next_index=1;error_text=''}}
+    Assert-True $roleStarted.conversation_updated 'GUI polling does not refresh the conversation when an empty role result starts.'
     $success=Complete-AtaraxiaGuiProcess $poll.state 0 'C:\tasks\one.task.json'
     $failure=Complete-AtaraxiaGuiProcess (Start-AtaraxiaGuiProcessState (New-AtaraxiaGuiProcessState)) 7 ''
-    Assert-True ($success.state.phase -eq 'completed' -and $success.presentation.kind -eq 'ready' -and $success.refresh_session -and $failure.presentation.kind -eq 'failure' -and -not $failure.refresh_session) 'Process completion did not resolve status and refresh behavior.'
+    $failureWithOutput=Complete-AtaraxiaGuiProcess (Start-AtaraxiaGuiProcessState (New-AtaraxiaGuiProcessState)) 0 'C:\tasks\one.task.json' 'Token count request failed.'
+    Assert-True ($success.state.phase -eq 'completed' -and $success.presentation.kind -eq 'ready' -and $success.refresh_session -and $failure.presentation.kind -eq 'failure' -and -not $failure.refresh_session -and $failureWithOutput.presentation.kind -eq 'failure' -and $failureWithOutput.presentation.text -eq 'Token count request failed.') 'Process completion did not preserve errors reported by the child when its exit code was zero.'
     $rollback=New-AtaraxiaGuiRollbackRequest 'C:\tasks\one.task.json' 'C:\app\configs\config.json'
     $noRollback=New-AtaraxiaGuiRollbackRequest '' 'C:\app\configs\config.json'
     Assert-True ($rollback.required -and $rollback.task_path -eq [IO.Path]::GetFullPath('C:\tasks\one.task.json') -and $rollback.config_path -eq [IO.Path]::GetFullPath('C:\app\configs\config.json') -and -not $noRollback.required) 'Rollback decision contains invalid task/configuration paths or runs without a loaded task.'
-    $launch=New-AtaraxiaGuiAgentLaunchRequest 'C:\Program Files\PowerShell\pwsh.exe' 'C:\app\scripts\Invoke-Agent.ps1' 'C:\tasks\one.task.json' 'C:\app\configs\config.json' 'C:\app' 'C:\temp\agent.out' 'C:\temp\agent.err'
-    Assert-True ($launch.executable -match 'pwsh\.exe$' -and $launch.working_directory -eq [IO.Path]::GetFullPath('C:\app') -and $launch.arguments -match '-Run' -and $launch.arguments -match '-Step -1' -and $launch.stdout_path -eq 'C:\temp\agent.out' -and $launch.stderr_path -eq 'C:\temp\agent.err') 'GUI application did not create a process launch request with task, config, and output paths.'
+    $launch=New-AtaraxiaGuiAgentLaunchRequest 'C:\Program Files\PowerShell\pwsh.exe' 'C:\app\scripts\Invoke-Agent.ps1' 'C:\tasks\one.task.json' 'C:\app\configs\config.json' 'C:\app' 'C:\temp\agent.out' 'C:\temp\agent.err' 'C:\AtaraxiaLogs\gui-workflow-debug.jsonl'
+    Assert-True ($launch.executable -match 'pwsh\.exe$' -and $launch.working_directory -eq [IO.Path]::GetFullPath('C:\app') -and $launch.arguments -match '-Run' -and $launch.arguments -match '-Step -1' -and $launch.arguments -match '-WorkflowDebugLogPath' -and $launch.arguments -match 'gui-workflow-debug\.jsonl' -and $launch.stdout_path -eq 'C:\temp\agent.out' -and $launch.stderr_path -eq 'C:\temp\agent.err') 'GUI application did not create a process launch request with task, config, output, and workflow diagnostic paths.'
     $serviceRequest=New-AtaraxiaGuiChildProcessRequest 'C:\models\koboldcpp.exe' '--port 5001' 'C:\models'
     $rejected=$false;try{$null=New-AtaraxiaGuiChildProcessRequest 'C:\models\koboldcpp.exe' '--port 5001' 'C:\models' 'C:\temp\only.out' ''}catch{$rejected=$true}
     Assert-True ($serviceRequest.executable -match 'koboldcpp\.exe$' -and $serviceRequest.stdout_path -eq '' -and $rejected) 'Managed service launch request did not support no redirection or reject an incomplete output pair.'
@@ -1604,9 +1775,31 @@ Test-Case 'GUI process adapter validates external process requests before launch
     $rejected=$false;try{$null=Start-AtaraxiaGuiChildProcess ([pscustomobject]@{executable='';arguments='';working_directory='';stdout_path='';stderr_path=''})}catch{$rejected=$true};Assert-True $rejected 'GUI process adapter accepted an invalid executable or working directory.'
     $rejected=$false;try{$null=Get-AtaraxiaGuiChildProcessStatus $null}catch{$rejected=$true};Assert-True $rejected 'GUI process status adapter accepted a missing process handle.'
     $rejected=$false;try{$null=Stop-AtaraxiaGuiChildProcess $null}catch{$rejected=$true};Assert-True $rejected 'GUI process stop adapter accepted a missing process handle.'
+    $shutdownProcess=[pscustomobject]@{HasExited=$false;KillCount=0;Disposed=$false};$shutdownProcess|Add-Member ScriptMethod Refresh {}; $shutdownProcess|Add-Member ScriptMethod Kill {$this.KillCount++;$this.HasExited=$true};$shutdownProcess|Add-Member ScriptMethod WaitForExit {param($WaitMilliseconds)$this.HasExited};$shutdownProcess|Add-Member ScriptMethod Dispose {$this.Disposed=$true}
+    $shutdownResult=Stop-AtaraxiaGuiChildProcess $shutdownProcess 100
+    Assert-True ($shutdownResult.was_running -and $shutdownResult.has_exited -and $shutdownProcess.KillCount -eq 1 -and $shutdownProcess.Disposed) 'Managed child process shutdown did not kill, wait for, and dispose its process handle.'
+    . (Join-Path $projectRoot 'scripts/adapters/KoboldCppApiAdapter.ps1')
+    $fakeProcess=[pscustomobject]@{HasExited=$false;KillCount=0};$fakeProcess|Add-Member ScriptMethod Refresh {}; $fakeProcess|Add-Member ScriptMethod Kill {$this.HasExited=$true;$this.KillCount++}
+    Request-AtaraxiaGuiChildProcessStop $fakeProcess
+    Assert-True ($fakeProcess.KillCount -eq 1 -and $fakeProcess.HasExited) 'KoboldCpp stop request did not issue a non-blocking process termination request.'
+    $koboldApiAdapter=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/KoboldCppApiAdapter.ps1') -Raw -Encoding UTF8
+    Assert-True ($koboldApiAdapter -match '\$Uri\.IsLoopback' -and $koboldApiAdapter -match '\$request\.Proxy\s*=\s*\$null') 'KoboldCpp HTTP readiness checks do not bypass system proxies for loopback endpoints.'
+    $guiComposition=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8
+    Assert-True ($guiComposition -match 'Request-AtaraxiaGuiChildProcessStop' -and $guiComposition -notmatch 'koboldStopRequestedAt|AddSeconds\(10\)' -and $guiComposition -match 'Test-AtaraxiaGuiKoboldCppReadiness') 'KoboldCpp stop status still uses an elapsed-time cutoff or TCP-only readiness.'
+    $shutdownStart=$guiComposition.LastIndexOf('} finally {');$shutdownTail=if($shutdownStart -ge 0){$guiComposition.Substring($shutdownStart)}else{''}
+    Assert-True ($shutdownTail -match 'Stop-KoboldCppOnGuiExit' -and $guiComposition -match 'function Stop-KoboldCppOnGuiExit' -and $guiComposition -match 'Stop-AtaraxiaGuiChildProcess \$process') 'GUI shutdown does not stop its own managed KoboldCpp process through the process adapter.'
     $guiScript=Get-Content -Raw (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1')
     $koboldStart=[regex]::Match($guiScript,'(?s)function Start-KoboldCppFromGui\s*\{.*?\n\}').Value;$koboldSetup=[regex]::Match($guiScript,'(?s)function Start-KoboldCppAcquisitionIfMissing\s*\{.*?\n\}').Value
-    Assert-True ($koboldStart -match 'Start-AtaraxiaGuiChildProcess' -and $koboldStart -notmatch 'Start-Process' -and $koboldSetup -match 'Start-AtaraxiaGuiChildProcess' -and $koboldSetup -notmatch 'Start-Process' -and $guiScript -notmatch '\$script:koboldProcess\.(Kill|WaitForExit|Refresh|Dispose)\(') 'KoboldCpp managed process creation or lifecycle bypasses the shared process adapter.'
+    Assert-True ($koboldStart -match 'Start-AtaraxiaGuiChildProcess' -and $koboldStart -match 'koboldStdoutPath' -and $koboldStart -match 'koboldStderrPath' -and $koboldStart -notmatch 'Start-Process' -and $koboldSetup -match 'Start-AtaraxiaGuiChildProcess' -and $koboldSetup -notmatch 'Start-Process' -and $guiScript -match 'Get-AtaraxiaGuiChildProcessFailure' -and $guiScript -notmatch '\$script:koboldProcess\.(Kill|WaitForExit|Refresh|Dispose)\(') 'KoboldCpp managed process creation, startup diagnostics, or lifecycle bypasses the shared process adapter.'
+    $koboldAcquisitionCompletion=[regex]::Match($guiScript,'(?s)function Complete-KoboldCppAcquisitionIfFinished\s*\{.*?\n\}').Value
+    Assert-True ($koboldSetup -match 'Start-KoboldCppFromGui' -and $koboldAcquisitionCompletion -match 'Start-KoboldCppFromGui' -and $guiScript -match 'Start-KoboldCppAcquisitionIfMissing') 'GUI startup does not start an installed KoboldCpp immediately or launch it after acquisition completes.'
+}
+
+Test-Case 'KoboldCpp startup failures preserve exit code and captured diagnostics' {
+    . (Join-Path $projectRoot 'scripts/GuiApplication.ps1')
+    $failure=Get-AtaraxiaGuiChildProcessFailure 17 'console output' 'model initialization failed'
+    Assert-True ($failure -match '17' -and $failure -match 'model initialization failed' -and $failure -match 'console output') 'KoboldCpp startup failure omitted its exit code or captured output.'
+    Assert-True ($null -eq (Get-AtaraxiaGuiChildProcessFailure 0 '' '')) 'A successful child process was reported as a startup failure.'
 }
 
 Test-Case 'GUI navigation model resolves settings and conversation visibility' {
@@ -1623,12 +1816,16 @@ Test-Case 'GUI navigation model resolves settings and conversation visibility' {
 Test-Case 'WPF localized presentation adapter applies neutral labels and theme choices' {
     . (Join-Path $projectRoot 'scripts/GuiLocalizedPresentation.ps1')
     . (Join-Path $projectRoot 'scripts/adapters/WpfGuiViewAdapter.ps1')
+    $guiComposition=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8
+    $localizedMap=[regex]::Match($guiComposition,'(?s)\$script:localizedControls=@\{(?<map>.*?)\}').Groups['map'].Value
+    $localizedKeys=@([regex]::Matches($localizedMap,'(?:^|;)\s*(?<key>[A-Za-z_][A-Za-z0-9_]*)\s*=')|ForEach-Object{$_.Groups['key'].Value})
     $presentation=New-AtaraxiaGuiLocalizedPresentation {param($Key)"translated:$Key"}
     $controls=@{window=[pscustomobject]@{Title='old';Tag='old';Resources=@{ThemeOptionTemplate='theme-template'}};theme_selector=[pscustomobject]@{ItemsSource=@();ItemTemplate=$null;SelectedValuePath='';SelectedValue=''} }
-    $bindings=@{settings_general_title='labels.settings_general';config_label='labels.runtime_config';theme_label='labels.theme';settings_model_title='labels.settings_model';project_prompt_button='tooltips.project_prompt';session_prompt_button='tooltips.session_prompt';project_group_title='labels.project_group';recent_sessions_title='labels.recent_sessions';new_project='tooltips.new_project';task_name_label='labels.task_name';workspace_label='labels.working_directory';browse_config='tooltips.browse_config';new_session='tooltips.new_session';other_session='tooltips.session_more';browse_task='tooltips.open_task';browse_workspace='tooltips.browse_folder';kobold_restart='tooltips.kobold_restart';model_file_label='labels.model_file';refresh_models='tooltips.refresh_models';conversation_label='labels.conversation';scroll_latest='tooltips.scroll_to_latest';create_task='tooltips.new_task';edit_last='tooltips.edit_last';run_task='tooltips.send_run';save_parameter_preset='labels.parameter_preset_save';save_as_parameter_preset='labels.parameter_preset_save_as';rename_parameter_preset='labels.parameter_preset_rename';delete_parameter_preset='labels.parameter_preset_delete'}
-    foreach($target in $bindings.Keys){$property=if($target -in @('save_parameter_preset','save_as_parameter_preset','rename_parameter_preset','delete_parameter_preset')){'ToolTip'}elseif($bindings[$target].StartsWith('labels.')){'Text'}else{'ToolTip'};$controls[$target]=[pscustomobject]@{};$controls[$target]|Add-Member -NotePropertyName $property -NotePropertyValue ''}
+    $bindings=@{settings_general_title='labels.settings_general';config_label='labels.runtime_config';theme_label='labels.theme';settings_model_title='labels.settings_model';project_prompt_button='tooltips.project_prompt';session_prompt_button='tooltips.session_prompt';project_group_title='labels.project_group';recent_sessions_title='labels.recent_sessions';new_project='tooltips.new_project';task_name_label='labels.task_name';workspace_label='labels.working_directory';browse_config='tooltips.browse_config';new_session='tooltips.new_session';other_session='tooltips.session_more';browse_task='tooltips.open_task';browse_workspace='tooltips.browse_folder';model_file_label='labels.model_file';refresh_models='tooltips.refresh_models';conversation_label='labels.conversation';scroll_latest='tooltips.scroll_to_latest';create_task='tooltips.new_task';edit_last='tooltips.edit_last';run_task='tooltips.send_run';copy_status_button='tooltips.copy_status';reload_parameter_preset='labels.parameter_preset_reload';save_parameter_preset='labels.parameter_preset_save';save_as_parameter_preset='labels.parameter_preset_save_as';rename_parameter_preset='labels.parameter_preset_rename';delete_parameter_preset='labels.parameter_preset_delete'}
+    foreach($target in $bindings.Keys){$property=if($target -in @('reload_parameter_preset','save_parameter_preset','save_as_parameter_preset','rename_parameter_preset','delete_parameter_preset')){'ToolTip'}elseif($bindings[$target].StartsWith('labels.')){'Text'}else{'ToolTip'};$controls[$target]=[pscustomobject]@{};$controls[$target]|Add-Member -NotePropertyName $property -NotePropertyValue ''}
     Set-AtaraxiaWpfLocalizedPresentation $controls $presentation 'dark'
-    Assert-True ($controls.settings_general_title.Text -eq 'translated:gui_task_settings' -and $controls.project_group_title.Text -eq 'translated:gui_projects' -and $controls.new_session.ToolTip -eq 'translated:gui_new_session' -and $controls.save_parameter_preset.ToolTip -eq 'translated:gui_parameter_preset_save' -and $controls.delete_parameter_preset.ToolTip -eq 'translated:gui_parameter_preset_delete' -and $controls.window.Tag -eq 'translated:gui_copy_request' -and $controls.window.Title -eq '' -and $controls.theme_selector.ItemsSource.Count -eq 3 -and $controls.theme_selector.ItemTemplate -eq 'theme-template' -and $controls.theme_selector.SelectedValuePath -eq 'key' -and $controls.theme_selector.SelectedValue -eq 'dark') 'WPF localized presentation adapter failed to map translated display values to controls.'
+    foreach($target in $bindings.Keys){Assert-True ($localizedKeys -contains $target) "GUI composition root does not map localized WPF control: $target"}
+    Assert-True ($controls.settings_general_title.Text -eq 'translated:gui_task_settings' -and $controls.project_group_title.Text -eq 'translated:gui_projects' -and $controls.new_session.ToolTip -eq 'translated:gui_new_session' -and $controls.copy_status_button.ToolTip -eq 'translated:gui_copy_status' -and $controls.reload_parameter_preset.ToolTip -eq 'translated:gui_parameter_preset_reload' -and $controls.save_parameter_preset.ToolTip -eq 'translated:gui_parameter_preset_save' -and $controls.delete_parameter_preset.ToolTip -eq 'translated:gui_parameter_preset_delete' -and $controls.window.Tag -eq 'translated:gui_copy_request' -and $controls.window.Title -eq '' -and $controls.theme_selector.ItemsSource.Count -eq 3 -and $controls.theme_selector.ItemTemplate -eq 'theme-template' -and $controls.theme_selector.SelectedValuePath -eq 'key' -and $controls.theme_selector.SelectedValue -eq 'dark') 'WPF localized presentation adapter failed to map translated display values to controls.'
 }
 
 Test-Case 'GUI input layout model calculates bounded multiline height' {
@@ -1746,12 +1943,22 @@ Test-Case 'GUI window view is valid XAML and retains presentation control contra
     $ns=[Xml.XmlNamespaceManager]::new($view.NameTable);$ns.AddNamespace('x','http://schemas.microsoft.com/winfx/2006/xaml')
     $names=@($view.SelectNodes('//*[@x:Name]',$ns)|ForEach-Object{[string]$_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml')})
     foreach($required in @('ProjectTreePanel','SessionSelector','Conversation','Goal','RunTask','SettingsPanel')){Assert-True ($names -contains $required) "GUI view is missing presentation control '$required'."}
+    $status=$view.SelectSingleNode("//*[@x:Name='Status']",$ns);$statusCopy=$view.SelectSingleNode("//*[@x:Name='CopyStatus']",$ns);$statusGrid=$status.SelectSingleNode('ancestor::*[local-name()="Grid"][1]');$statusColumn=$status.GetAttribute('Grid.Column')
+    Assert-True ($null -ne $statusCopy -and $status.GetAttribute('Width') -eq '' -and $status.GetAttribute('Margin') -eq '0,0,8,0' -and $status.GetAttribute('TextAlignment') -eq 'Right' -and $status.GetAttribute('TextTrimming') -eq 'None' -and $status.GetAttribute('ClipToBounds') -eq 'True' -and $status.GetAttribute('Height') -eq '30' -and $statusCopy.GetAttribute('Width') -eq '30' -and $statusCopy.GetAttribute('Height') -eq '30' -and [int]$statusCopy.GetAttribute('Grid.Column') -gt [int]$statusColumn -and $statusGrid.SelectSingleNode('./*[local-name()="Grid.ColumnDefinitions"]/*[last()]').GetAttribute('Width') -eq '30' -and $statusGrid.SelectSingleNode('./*[local-name()="Grid.ColumnDefinitions"]/*[2]').GetAttribute('Width') -eq '*') 'The status text does not expand in a star-sized column with an explicit gap, right alignment and left clipping, or its adjacent copy button is not a same-height square.'
+    Assert-True ($statusCopy.GetAttribute('ToolTip') -eq 'Copy status text' -and $statusCopy.HasAttribute('AutomationProperties.Name')) 'The status copy button does not expose its localized action accessibly.'
     foreach($name in @('RuntimeConfig','TaskName','Workspace')){$input=$view.SelectSingleNode(('//*[@x:Name="'+$name+'"]'),$ns);Assert-True ($null -ne $input -and [double]$input.GetAttribute('Height') -ge 34 -and $input.GetAttribute('Padding') -eq '6,2' -and $input.GetAttribute('VerticalContentAlignment') -eq 'Center') "Single-line input '$name' does not reserve readable text height and vertical alignment."}
     Assert-True ($view.OuterXml -match 'TargetType="\{x:Type TextBox\}"[^>]*' -and $view.OuterXml -match 'Setter Property="Padding" Value="7,2"') 'Default TextBox style uses excessive vertical padding for compact single-line controls.'
     $modelSelector=$view.SelectSingleNode("//*[@x:Name='ModelFileSelector']",$ns);$modelTemplate=$modelSelector.SelectSingleNode('./*[local-name()="ComboBox.ItemTemplate"]');$modelText=$modelTemplate.SelectSingleNode('.//*[local-name()="TextBlock"]');$modelScript=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8
     Assert-True ($null -ne $modelText -and $modelText.GetAttribute('Text') -eq '{Binding name}' -and $modelScript -notmatch '\$ModelFileSelector\.DisplayMemberPath') 'Model selector does not render the selected model name through an explicit item template.'
+    $modelRow=$modelSelector.SelectSingleNode('ancestor::*[local-name()="Grid"][1]');$configRow=$view.SelectSingleNode("//*[@x:Name='RuntimeConfig']/ancestor::*[local-name()='Grid'][1]",$ns)
+    foreach($controlName in @('KoboldStatusDot','KoboldToggle')){$control=$view.SelectSingleNode("//*[@x:Name='$controlName']",$ns);$controlRow=$control.SelectSingleNode('ancestor::*[local-name()="Grid"][1]');Assert-True ($null -ne $control -and $null -ne $modelRow -and $controlRow -eq $modelRow) "KoboldCpp control '$controlName' is not in the model-file row."}
+    $statusDot=$view.SelectSingleNode("//*[@x:Name='KoboldStatusDot']",$ns);$visibleStatusLabel=$view.SelectSingleNode("//*[@x:Name='KoboldStatusText']",$ns)
+    Assert-True ($null -eq $visibleStatusLabel -and $statusDot.HasAttribute('AutomationProperties.Name') -and $modelScript -match 'Set-AtaraxiaWpfAutomationName \$KoboldStatusDot') 'KoboldCpp state text labels remain visible or the status icon lacks a localized accessible name.'
+    Assert-True ($null -eq $view.SelectSingleNode("//*[@x:Name='KoboldRestart']",$ns)) 'A separate KoboldCpp restart button remains in the GUI.'
+    Assert-True (@($configRow.SelectNodes('.//*[@x:Name]',$ns)|ForEach-Object{$_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml')}) -notcontains 'KoboldToggle') 'KoboldCpp controls remain in the general configuration row.'
     $start=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8
     Assert-True ($start -match "presentation/AtaraxiaWindow\.xaml" -and $start -match 'XamlReader') 'GUI composition root does not load the standalone XAML view.'
+    Assert-True ($start -match 'Register-AtaraxiaGuiViewAction \$script:guiViewPort ''status_copy'' ''activate''' -and $start -match 'Set-AtaraxiaGuiClipboardText \$script:guiViewPort \(\[string\]\$Status\.Text\)') 'Status copy button is not connected to copy the complete status text through the clipboard port.'
     Assert-True ($start -match '\$windowIconPath=Join-Path \$projectRoot ''assets/branding/ataraxia-app-icon\.png''' -and $start -match '\$window\.Icon=\[Windows\.Media\.Imaging\.BitmapFrame\]::Create') 'WPF window and taskbar icon do not use the requested PNG asset.'
     Assert-True ($start -notmatch 'loadingSession' -and $start -match 'sessionSelectionState\.is_synchronizing' -and $start -match 'Set-AtaraxiaGuiSessionSelectionSynchronization') 'Session selector synchronization remains an implicit GUI boolean.'
 }
@@ -1823,8 +2030,36 @@ Test-Case 'Session title validation rejects unsafe values without changing metad
         foreach($badTitle in @('', '   ', $tooLong, "unsafe`0title")){$rejected=$false;try{$null=Set-AtaraxiaSessionTitle $root $badTitle 'user'}catch{$rejected=$true};$current=Read-AgentJsonFile $metadataPath;Assert-True ($rejected -and $current.title -eq 'Original') "Unsafe title changed session metadata: '$badTitle'"}
         $renamed=Set-AtaraxiaSessionTitle $root "  two`n  words  " 'agent'
         Assert-True ($renamed.title -eq 'two words' -and $renamed.title_generated -and $renamed.title_source -eq 'agent' -and ([string]$renamed.updated_at) -match 'Z$') 'Valid session title was not normalized and timestamped in UTC.'
+        $genericDependencies=[pscustomobject]@{unrelated='value'};$renamedWithGenericDependencies=Set-AtaraxiaSessionTitle $root 'Stored with fallback' 'agent' $genericDependencies
+        Assert-True ($renamedWithGenericDependencies.title -eq 'Stored with fallback' -and (Read-AgentJsonFile $metadataPath).title -eq 'Stored with fallback') 'JSON store operations failed instead of using the default adapter when optional dependencies lacked store ports.'
         $rejected=$false;try{$null=Set-AtaraxiaSessionTitle $root 'A title' 'invalid-source'}catch{$rejected=$true};Assert-True $rejected 'Unsupported session title source was accepted.'
     }finally{Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue}
+}
+
+Test-Case 'Default workspace filesystem adapter lists and reads workspace files' {
+    . (Join-Path $projectRoot 'scripts/AgentHarness.ps1')
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-default-workspace-'+[guid]::NewGuid().ToString('N'));$null=New-Item -ItemType Directory -Path $root
+    try{$path=Join-Path $root 'sample.txt';[IO.File]::WriteAllText($path,'adapter content',[Text.UTF8Encoding]::new($false));$dependencies=New-AgentWorkspaceFileSystemDependencies;$entries=Get-AgentWorkspaceDirectoryEntries $dependencies $root;$bytes=Read-AgentWorkspaceBytes $dependencies $path;$hash=Get-AgentWorkspaceFileHash $dependencies $path;Assert-True (@($entries).Count -eq 1 -and $entries[0].name -eq 'sample.txt' -and [Text.Encoding]::UTF8.GetString($bytes) -eq 'adapter content' -and $hash -eq (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()) 'Default workspace filesystem adapters did not enumerate, read, and hash a file.'}finally{Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue}
+}
+
+Test-Case 'Empty workspace collections remain arrays in the Core input schema' {
+    . (Join-Path $projectRoot 'scripts/AgentCore.ps1')
+    . (Join-Path $projectRoot 'scripts/AgentHarness.ps1')
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-empty-core-workspace-'+[guid]::NewGuid().ToString('N'));$null=New-Item -ItemType Directory -Path $root -Force
+    try {
+        $contracts=Import-RoleContracts ([pscustomobject]@{})
+        $task=Agent-NewTaskTemplate 'empty-workspace' $contracts;$task.goal='Check a workspace with no files.';$task.working_directory='.'
+        $state=[pscustomobject]@{cycle=0;history=@();results=[pscustomobject]@{}}
+        $phaseInput=Agent-GetPhaseInput $task $state 'Core'
+        $settings=Import-AgentHarnessSettings ([pscustomobject]@{})
+        $workspace=Get-AgentWorkspaceContext $root $settings
+        $phaseInput|Add-Member -NotePropertyName workspace_files -NotePropertyValue $workspace.files -Force
+        $phaseInput|Add-Member -NotePropertyName workspace_media -NotePropertyValue $workspace.media -Force
+        $phaseInput|Add-Member -NotePropertyName available_roles -NotePropertyValue @(Agent-GetAvailableWorkflowRoles $task) -Force
+        $core=@($task.roles|Where-Object{$_.id -eq 'core'})[0]
+        $selected=Agent-SelectRoleInput $phaseInput $core ([pscustomobject]@{user_output_language='Japanese'})
+        Assert-True ($selected.workspace_files -is [array] -and $selected.workspace_files.Count -eq 0 -and $selected.workspace_media -is [array] -and $selected.workspace_media.Count -eq 0) 'Core input lost empty workspace file or media arrays during workspace projection.'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Test-Case 'Workspace media discovery enforces type size and ignored directory limits' {
@@ -1891,7 +2126,7 @@ Test-Case 'Project sessions retain isolated task context' {
     Assert-True ($renamed.title -eq 'Planning notes' -and $renamed.title_generated -and $renamed.title_source -eq 'user') 'Manual session naming was not persisted.'
     $runner=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
     Assert-True ($runner -match 'title_generated' -and $runner -match 'session_namer' -and $runner -match 'first_prompt') 'Runner does not name new sessions from their first prompt.'
-    Assert-True ($runner -match 'Agent-SelectRoleInput \$reportInput \$reportConfig') 'Reporter input bypasses the configured role contract.'
+    Assert-True ($runner -notmatch '\$reportInput' -and $runner -notmatch 'Agent-InvokeRole.*reporter') 'Reporter is still being invoked after every workflow role instead of as the final workflow stage.'
     Touch-AtaraxiaSession $first.path
     Remove-Item -LiteralPath $tempDirectory -Recurse -Force
 }
@@ -1936,7 +2171,7 @@ Test-Case 'Stopped agent run restores workspace diffs and prior task state' {
     Remove-Item -LiteralPath $existing -Force;Remove-Item -LiteralPath $statePath -Force;Remove-Item -LiteralPath $workspace -Force;Remove-Item -LiteralPath $task -Force;Remove-Item -LiteralPath $root -Force
 }
 
-Test-Case 'Documentation uses Ataraxia and domain independent requirements' {
+Test-Case 'Documentation defines the accepted workflow and role-result model' {
     $readme=Get-Content -LiteralPath (Join-Path $projectRoot 'README.md') -Raw -Encoding UTF8
     $englishReadmePath=Join-Path $projectRoot 'docs/README/en/README.md'
     Assert-True (Test-Path -LiteralPath $englishReadmePath -PathType Leaf) 'English README is not stored in its language folder.'
@@ -1944,25 +2179,34 @@ Test-Case 'Documentation uses Ataraxia and domain independent requirements' {
     $coverPath=Join-Path (Split-Path $englishReadmePath -Parent) '../../../assets/splash/ataraxia-project-cover.png'
     Assert-True (Test-Path -LiteralPath ([IO.Path]::GetFullPath($coverPath)) -PathType Leaf) 'English README cover image link does not resolve relative to its document.'
     $spec=Get-Content -LiteralPath (Join-Path $projectRoot 'docs/SPECIFICATION.md') -Raw -Encoding UTF8
+    $requirements=Get-Content -Raw (Join-Path $projectRoot 'docs/REQUIREMENTS.md')
     $policy=Get-Content -LiteralPath (Join-Path $projectRoot 'AGENTS.md') -Raw -Encoding UTF8
-    Assert-True ($readme -match '(?m)^言語: 日本語 \| \[English\]\(docs/README/en/README\.md\)\r?$' -and $readme -match 'Invoke-Agent\.ps1' -and $englishReadme -match '(?m)^Languages: \[日本語\]\(../../../README\.md\) \| English\r?$') 'Japanese and English README files or their language switch links are missing.'
-    Assert-True ($spec -match '特定のドメインに限定しない' -and $spec -notmatch 'Invoke-NovelWriter') 'Specification retains domain-specific workflow assumptions.'
+    Assert-True ($readme -match '(?m)^言語: 日本語 \| \[English\]\(docs/README/en/README\.md\)\r?$' -and $readme -match 'configs/koboldcpp-settings\.json' -and $englishReadme -match '(?m)^Languages: \[日本語\]\(../../../README\.md\) \| English\r?$') 'Japanese and English README files or their language switch links are missing.'
+    Assert-True ($spec -match '(?m)^## 用語定義\r?$' -and $spec -match '\| ロール結果 \|' -and $spec -match '\| ワークフロー \|' -and $spec -match '廃止した旧タスク保存モデル' -and $spec -notmatch 'エージェントへの入力.*本書では規定しない') 'Specification does not define the accepted terms or still treats the discarded model as unspecified.'
+    Assert-True ($spec -match 'role_text' -and $spec -match 'response_text' -and $spec -match 'messages' -and $spec -match '報告者.*最終ロール' -and $spec -match '報告者のロール結果を開くと' -and $requirements -match '報告者の結果を開くと作業要約と最終回答') 'Specification omits role output fields, message history, expanded reporter content, or the final reporter stage.'
+    Assert-True ($spec -match '(?m)^### 組込みロールの機能\r?$' -and $spec -match '\| `core` \|' -and $spec -match '\| `planner` \|' -and $spec -match '\| `executor` \|' -and $spec -match '\| `researcher` \|' -and $spec -match '\| `reviewer` \|' -and $spec -match '\| `improver` \|' -and $spec -match '\| `verifier` \|' -and $spec -match '\| `security_reviewer` \|' -and $spec -match '\| `impact_reviewer` \|' -and $spec -match '\| `router` \|' -and $spec -match '\| `context_compressor` \|' -and $spec -match '\| `reporter` \|' -and $spec -match '\| `session_namer` \|' -and $spec -match 'available_roles' -and $spec -match '次に実行する段階') 'Functional specification does not document built-in role responsibilities and their selection/control boundaries.'
+    Assert-True ($spec -match 'ステータス欄は、操作ボタンと進捗表示を除いた利用可能な横幅まで伸長' -and $spec -match '幅を超えた場合は左側を見切れさせ' -and $spec -match 'ステータス欄のテキスト全体をクリップボードへコピー' -and $readme -match 'ステータス全文をコピー') 'README and specification omit the expanded right-aligned status and full-text copy behavior.'
+    Assert-True ($spec -match 'Core回答の `workflow\.roles` は1件以上15件以下' -and $spec -match '段階ID、遷移、結果キーなど冗長なフィールドを含めない' -and $spec -match '長さ、文字種、空白などによる追加制約' -and $spec -match '追加段階の表示名は報告者のロール定義から取得' -and $spec -match '`json_retry_limit` の回数まで検証内容を添えて再生成' -and $readme -match '`workflow\.roles`' -and $readme -match '表示名を返します' -and $readme -match '`json_retry_limit` の回数まで再試行' -and $englishReadme -match 'without a reporter stage' -and $englishReadme -match 'display name from its role definition') 'Documentation does not describe the new role-only response and reporter registration behavior.'
     Assert-True ($spec.StartsWith('# Ataraxia 技術仕様書') -and $spec -notmatch '(?m)^## (Purpose|Entry points|Domain-independent workflow|Workspace changes and commands|Context and local resource assumptions|Reports and GUI behavior|Configuration and dependencies|Development requirements)$') 'Technical specification prose and section headings are not Japanese.'
-    Assert-True ($spec -match '(?m)^## 用語定義\r?$' -and $spec -match '\| 用語 \| 定義 \| 対応する識別子・保存先 \| 表記規則 \|' -and $spec -match '\| セッション \|' -and $spec -match '\| 作業対象 \|' -and $spec -match '\| ワークフロー段階 \|') 'Project terminology and canonical usage are not defined in a table after the overview.'
-    foreach($roleId in @('core','planner','researcher','executor','reviewer','improver','router','verifier','security_reviewer','impact_reviewer','context_compressor','reporter','session_namer')){Assert-True ($spec -match [regex]::Escape($roleId) -and $spec -match ([regex]::Escape($roleId)+'.svg')) "Specification role table is missing detail for $roleId."}
     Assert-True ($policy -match 'テスト駆動開発') 'Development policy no longer states TDD.'
     Assert-True ($spec -match '(?m)^### 単体テスト設計方法論\r?$' -and $spec -match '振る舞いを特定する' -and $spec -match '正常系、境界値、異常系' -and $spec -match 'アダプターとして注入する' -and $spec -match '行カバレッジ' -and $spec -match '(?m)^\| 単体テスト \|' -and $spec -match '(?m)^\| 契約テスト \|' -and $spec -match '(?m)^\| 統合テスト \|') 'Specification is missing the test selection, dependency isolation, coverage, or test-layer methodology.'
     Assert-True ($policy -match '単体テストはヘッドレスで実行する' -and $policy -match '正常系、境界値、拒否・不正入力') 'Agent development instructions do not enforce headless GUI unit tests and behavior-based test cases.'
     Assert-True ($policy -match 'UTF-8 BOM' -and $policy -match 'Windows PowerShell 5\.1') 'Agent development instructions do not preserve PowerShell 5.1 script encoding compatibility.'
     Assert-True ($policy -match 'ウィンドウの可視性' -and $policy -match '成功扱いにせず' -and $policy -match '対話可能なWindowsデスクトップで再検証する') 'Agent development instructions do not define how to handle GUI integration failures caused by the host desktop.'
     Assert-True ($spec -match '(?m)^## 設計原則と段階的再設計\r?$' -and $spec -match '高凝集' -and $spec -match '依存性逆転' -and $spec -match 'composition root' -and $spec -match '大規模な一括書き換えを避ける') 'Architecture policy is missing abstraction, cohesion, dependency inversion, composition, or incremental migration rules.'
-    foreach($jsonContract in @('config.example.json','koboldcpp-settings.json','agent-harness.json','role-contracts.json','gui-dialog-contracts.json','gui-themes.json','project.json','session.json','conversation.json','request-transaction.json','state.json','run-changes.json','.task.json','sysprompt/*.json','ja.json','en.json','startup_parameters','request_parameters','response_format','history_entry')){Assert-True ($spec.Contains($jsonContract)) "Technical specification JSON catalog is missing a structure: $jsonContract"}
+    foreach($jsonContract in @('config.example.json','koboldcpp-settings.json','agent-harness.json','gui-dialog-contracts.json','gui-themes.json','sysprompt/*.json','ja.json','en.json','startup_parameters','request_parameters','response_format')){Assert-True ($spec.Contains($jsonContract)) "Technical specification JSON catalog is missing a structure: $jsonContract"}
     Assert-True ($policy -match '高凝集・疎結合' -and $policy -match '依存性逆転' -and $policy -match 'Composition root' -and $policy -match '縦切り') 'Contributor instructions do not enforce the project architecture principles.'
     $architecturePath=Join-Path $projectRoot 'docs/ARCHITECTURE_REDESIGN.md'
     Assert-True (Test-Path -LiteralPath $architecturePath -PathType Leaf) 'Architecture redesign map is missing.'
     $architecture=Get-Content -Raw $architecturePath
-    Assert-True ($architecture -match 'scripts/domain/Workflow\.ps1' -and $architecture -match 'scripts/application/AgentRunner\.ps1' -and $architecture -match 'scripts/ports/' -and $architecture -match 'scripts/adapters/' -and $architecture -match 'scripts/presentation/AtaraxiaGui\.ps1' -and $architecture -match '(?m)^## 移行手順\r?$') 'Architecture map does not define cohesive layers and an incremental migration sequence.'
+    Assert-True ($architecture -match 'scripts/domain/WorkspaceChanges\.ps1' -and $architecture -match 'scripts/application/WorkspaceService\.ps1' -and $architecture -match 'scripts/ports/' -and $architecture -match 'scripts/adapters/' -and $architecture -match 'scripts/presentation/AtaraxiaGui\.ps1' -and $architecture -match '(?m)^## 移行手順\r?$' -and $architecture -match '旧タスクの永続化形式.*廃止した' -and $architecture -match '\| MIG-02 \| 廃止 \|' -and $architecture -match '\| IMP-003 \| 廃止 \|') 'Architecture map still treats the retired task and role model as an active target.'
     $requirements=Get-Content -Raw (Join-Path $projectRoot 'docs/REQUIREMENTS.md')
+    $requirementRows=@($requirements -split "`r?`n"|Where-Object{$_ -match '^\| REQ-01[23] \|'})
+    Assert-True ($requirements -match '製品に求める成果と制約' -and $requirements -match '具体的なロール一覧' -and $requirements -match '機能仕様は要求を実装可能な振る舞いへ具体化' -and $requirementRows.Count -eq 2 -and ($requirementRows -join "`n") -notmatch 'workflow\.roles|response_text|role_text|Chat API|スキーマ') 'Requirements mix product outcomes with implementation-specific role fields instead of delegating details to the functional specification.'
+    Assert-True ($requirements -match '(?m)^\| REQ-001 \| 必須 \| 廃止 \|' -and $requirements -match '(?m)^\| REQ-002 \| 必須 \| 廃止 \|' -and $requirements -match '(?m)^\| REQ-006 \| 必須 \| 廃止 \|' -and $requirements -match '(?m)^\| REQ-007 \| 重要 \| 廃止 \|') 'The discarded task and role assumptions are not marked as retired requirements.'
+    Assert-True ($requirements -match '(?m)^\| REQ-012 \| 必須 \| 受け入れ済み \|' -and $requirements -match '(?m)^\| REQ-013 \| 必須 \| 受け入れ済み \|') 'The accepted workflow and role-result requirements are missing or not marked accepted.'
+    Assert-True ($requirements -match '(?m)^\| REQ-014 \| 重要 \| 受け入れ済み \|' -and $spec -match '(?m)^### GUIコントロールの配置\r?$' -and $spec -match '領域分割と.*位置揃え規則' -and $policy -match '個別座標の直接指定や、座標値の加減算で配置を決めない' -and $policy -match '配置テストも座標差分ではなく領域と揃え規則') 'UI placement policy is not consistently defined in requirements, functional specification, and contributor instructions.'
+    Assert-True ($readme -match 'ロール結果' -and $readme -match 'response_text' -and $englishReadme -match 'role result' -and $englishReadme -match 'response_text') 'Japanese and English README files do not summarize the accepted role-result behavior.'
     $knowledge=Get-Content -Raw (Join-Path $projectRoot 'docs/ENGINEERING_KNOWLEDGE.md')
     $policy=Get-Content -Raw (Join-Path $projectRoot 'AGENTS.md')
     Assert-True ($requirements -match '(?m)^\| REQ-[0-9]{3} \|' -and $knowledge -match '(?m)^\| KNW-[0-9]{3} \|' -and $knowledge -notmatch '(?m)^\| K-[0-9]{3} \|' -and $architecture -match '(?m)^\| MIG-[0-9]{2} \|' -and $architecture -match '(?m)^\| IMP-[0-9]{3} \|' -and $policy -match '資料項目の安定識別子' -and $policy -match 'KNW-NNN') 'Cross-document identifiers do not use stable type prefixes.'
