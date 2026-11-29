@@ -22,6 +22,7 @@ function New-AtaraxiaDialogContract {
         kind=$Kind
         title=$Title
         message=$Message
+        show_message=$true
         value=$Value
         icon=$Icon
         primary_label=$PrimaryLabel

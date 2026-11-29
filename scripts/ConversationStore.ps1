@@ -50,3 +50,17 @@ function Add-AtaraxiaRequest([string]$Path,[string]$Body,[switch]$ReplaceLatest,
     Save-AtaraxiaConversation $Path $updated $Dependencies
     return $updated
 }
+
+function Update-AtaraxiaConversationUserQuery([string]$Path,[int]$EntryIndex,[string]$Body,[object]$Dependencies=$null) {
+    if([string]::IsNullOrWhiteSpace($Path)){throw 'Conversation path is required.'}
+    $validationConversation=[pscustomobject][ordered]@{schema_version=1;artifact_type='conversation';entries=@()}
+    $null=New-AtaraxiaRequestConversation $validationConversation $Body ''
+    $conversation=Get-AtaraxiaConversation $Path $Dependencies
+    $entries=@($conversation.entries)
+    if($EntryIndex -lt 0 -or $EntryIndex -ge $entries.Count){throw 'Conversation query index is outside the conversation.'}
+    if([string]$entries[$EntryIndex].kind -cne 'user_query'){throw 'Selected conversation entry is not a user query.'}
+    $updated=ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $conversation -Depth 60)
+    $updated.entries[$EntryIndex].body=$Body
+    Save-AtaraxiaConversation $Path $updated $Dependencies
+    return $updated
+}

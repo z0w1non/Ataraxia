@@ -1,21 +1,22 @@
 ﻿Set-StrictMode -Version Latest
 
-function New-AtaraxiaWpfSessionContextMenu([Windows.Controls.Button]$Owner,[object]$Presentation) {
-    if($null -eq $Owner -or $null -eq $Presentation -or $null -eq $Presentation.menu_labels){throw 'Session context menu adapter requires a button and localized presentation data.'}
+function New-AtaraxiaWpfProjectSessionContextMenu([Windows.Controls.Button]$Owner,[string]$ProjectName,[object]$Session,[object]$Port,[scriptblock]$OnAction,[scriptblock]$GetText) {
+    if($null -eq $Owner -or [string]::IsNullOrWhiteSpace($ProjectName) -or $null -eq $Session -or $null -eq $Port -or $OnAction -isnot [scriptblock] -or $GetText -isnot [scriptblock]){throw 'Project session context menu requires a session button, session, view port, action handler, and text resolver.'}
     $menu=[Windows.Controls.ContextMenu]::new();$items=[ordered]@{}
-    foreach($entry in @(@('copy_session_id','copy_session_id'),@('rename_session','rename_session'),@('session_prompt','session_prompt'))){$item=[Windows.Controls.MenuItem]::new();$item.Tag=[string]$entry[0];$item.Header=[string]$Presentation.menu_labels.($entry[1]);$menu.Items.Add($item)|Out-Null;$items[[string]$entry[0]]=$item}
+    foreach($entry in @(@('copy_session_id','gui_copy_session_id','copy_session_id'),@('rename_session','gui_rename_session_button','rename_session'),@('delete_session','gui_delete_session','delete_session'),@('edit_prompt','gui_edit_prompt','edit_session_prompt'))){
+        $item=[Windows.Controls.MenuItem]::new();$item.Header=[string](& $GetText ([string]$entry[1]));$item.Tag=[string]$entry[0]
+        $target='project-session-menu:'+ [string]$entry[0]+':'+$ProjectName+':'+[string]$Session.id
+        Register-AtaraxiaGuiViewTarget $Port $target $item
+        $payload=[pscustomobject]@{project_name=$ProjectName;session=$Session};$action=[string]$entry[2]
+        Register-AtaraxiaGuiViewAction $Port $target 'activate' {& $OnAction $action $payload}.GetNewClosure()
+        $menu.Items.Add($item)|Out-Null;$items[[string]$entry[0]]=$item
+    }
     $Owner.ContextMenu=$menu
-    return [pscustomobject][ordered]@{menu=$menu;copy_session_id=$items.copy_session_id;rename_session=$items.rename_session;session_prompt=$items.session_prompt}
+    return [pscustomobject][ordered]@{menu=$menu;copy_session_id=$items.copy_session_id;rename_session=$items.rename_session;delete_session=$items.delete_session;edit_prompt=$items.edit_prompt}
 }
 
-function Set-AtaraxiaWpfSessionContextMenuLanguage([object]$Menu,[object]$Presentation) {
-    if($null -eq $Menu -or $null -eq $Presentation -or $null -eq $Presentation.menu_labels){throw 'Session context menu localization requires menu items and presentation data.'}
-    $labels=$Presentation.menu_labels
-    $Menu.copy_session_id.Header=[string]$labels.copy_session_id;$Menu.rename_session.Header=[string]$labels.rename_session;$Menu.session_prompt.Header=[string]$labels.session_prompt
-}
-
-function Register-AtaraxiaWpfConversationCopyMenus([Windows.Controls.ItemsControl]$Conversation,[object]$Port,[string]$CopyLabel) {
-    if($null -eq $Conversation -or $null -eq $Port -or [string]::IsNullOrWhiteSpace($CopyLabel)){throw 'Conversation copy menu adapter requires a view, view port, and localized copy label.'}
+function Register-AtaraxiaWpfConversationQueryMenus([Windows.Controls.ItemsControl]$Conversation,[object]$Port,[string]$CopyLabel,[string]$EditLabel,[scriptblock]$OnAction) {
+    if($null -eq $Conversation -or $null -eq $Port -or [string]::IsNullOrWhiteSpace($CopyLabel) -or [string]::IsNullOrWhiteSpace($EditLabel) -or $OnAction -isnot [scriptblock]){throw 'Conversation query menu adapter requires a view, view port, localized labels, and action handler.'}
     $registered=0
     foreach($item in $Conversation.Items){
         if($item.kind -ne 'user'){continue}
@@ -23,9 +24,17 @@ function Register-AtaraxiaWpfConversationCopyMenus([Windows.Controls.ItemsContro
         $pending=[System.Collections.Generic.Stack[Windows.DependencyObject]]::new();$pending.Push($container)
         while($pending.Count -gt 0){
             $parent=$pending.Pop()
-            if($parent -is [Windows.Controls.TextBox] -and $null -ne $parent.ContextMenu){
-                $menuItem=$parent.ContextMenu.Items[0];$menuItem.Header=$CopyLabel;$copyTarget=$parent;$copyTargetKey='request-copy:'+ [string][Runtime.CompilerServices.RuntimeHelpers]::GetHashCode($parent)
-                if([string]$menuItem.Tag -cne $copyTargetKey){Register-AtaraxiaGuiViewTarget $Port $copyTargetKey $menuItem;$handler={Set-AtaraxiaGuiClipboardText $Port ([string]$copyTarget.Text)}.GetNewClosure();Register-AtaraxiaGuiViewAction $Port $copyTargetKey 'activate' $handler;$menuItem.Tag=$copyTargetKey;$registered++}
+            if($parent -is [Windows.Controls.TextBox] -and $parent.Name -ceq 'UserConversationBody'){
+                $queryTextBox=$parent;$queryIndex=[int]$item.entry_index;$identity=[string][Runtime.CompilerServices.RuntimeHelpers]::GetHashCode($parent)
+                $menu=[Windows.Controls.ContextMenu]::new()
+                foreach($entry in @(@('copy_query',$CopyLabel),@('edit_query',$EditLabel))){
+                    $action=[string]$entry[0];$menuItem=[Windows.Controls.MenuItem]::new();$menuItem.Header=[string]$entry[1];$target='request-query-menu:'+ $action+':'+$queryIndex+':'+$identity
+                    Register-AtaraxiaGuiViewTarget $Port $target $menuItem
+                    $actionForHandler=$action;$indexForHandler=$queryIndex;$textBoxForHandler=$queryTextBox
+                    Register-AtaraxiaGuiViewAction $Port $target 'activate' {& $OnAction $actionForHandler $indexForHandler ([string]$textBoxForHandler.Text)}.GetNewClosure()
+                    $menu.Items.Add($menuItem)|Out-Null
+                }
+                $queryTextBox.ContextMenu=$menu;$registered++
                 continue
             }
             $childCount=[Windows.Media.VisualTreeHelper]::GetChildrenCount($parent)
@@ -33,4 +42,10 @@ function Register-AtaraxiaWpfConversationCopyMenus([Windows.Controls.ItemsContro
         }
     }
     return $registered
+}
+
+function New-AtaraxiaWpfConversationQueryMenuRegistrationCallback([Windows.Controls.ItemsControl]$Conversation,[object]$Port,[string]$CopyLabel,[string]$EditLabel,[scriptblock]$OnAction,[scriptblock]$OnError) {
+    if($null -eq $Conversation -or $null -eq $Port -or [string]::IsNullOrWhiteSpace($CopyLabel) -or [string]::IsNullOrWhiteSpace($EditLabel) -or $OnAction -isnot [scriptblock] -or $OnError -isnot [scriptblock]){throw 'Conversation query menu callback requires captured view dependencies and action and error handlers.'}
+    $capturedConversation=$Conversation;$capturedPort=$Port;$capturedCopyLabel=$CopyLabel;$capturedEditLabel=$EditLabel;$capturedAction=$OnAction;$capturedError=$OnError
+    return {try{Register-AtaraxiaWpfConversationQueryMenus $capturedConversation $capturedPort $capturedCopyLabel $capturedEditLabel $capturedAction}catch{& $capturedError $_}}.GetNewClosure()
 }

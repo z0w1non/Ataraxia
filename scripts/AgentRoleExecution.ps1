@@ -21,6 +21,15 @@ function Invoke-AgentCompletion([object]$Config,[object]$Request,[object]$Depend
     return Invoke-RestMethod -Uri $uri -Method Post -ContentType 'application/json; charset=utf-8' -Body ($Request|ConvertTo-Json -Depth 20) -TimeoutSec 300 -MaximumRedirection 0
 }
 
+function Get-AgentCompletionMessageParts([object]$Response) {
+    $message=$null
+    if($null -ne $Response.choices -and $Response.choices.Count -gt 0){$message=$Response.choices[0].message}
+    if($null -eq $message){return [pscustomobject][ordered]@{reasoning_content='';content=[string]$Response.text}}
+    $reasoning=if($null -ne $message.PSObject.Properties['reasoning_content']){[string]$message.reasoning_content}else{''}
+    $content=if($null -ne $message.PSObject.Properties['content']){[string]$message.content}else{''}
+    return [pscustomobject][ordered]@{reasoning_content=$reasoning;content=$content}
+}
+
 function Agent-ConvertModelJson([string]$Text) {
     if ([string]::IsNullOrWhiteSpace($Text)) { throw 'Model response is empty.' }
     if ([Text.Encoding]::UTF8.GetByteCount($Text) -gt 1048576) { throw 'Model response exceeds the 1 MiB safety limit.' }
@@ -61,6 +70,14 @@ function Agent-FormatJson([object]$Value, [object]$Config) {
         $json = [regex]::Replace($json, '(?m)^ +', { param($match) ' ' * ([int]($match.Value.Length * $indent / 2)) })
     }
     return $json
+}
+
+function Format-AgentFailureOutput([System.Management.Automation.ErrorRecord]$Failure) {
+    if($null -eq $Failure -or $null -eq $Failure.Exception){throw 'An agent failure is required.'}
+    $message=[string]$Failure.Exception.Message
+    $responseProperty=$Failure.Exception.Data['ataraxia_model_response_json']
+    if($responseProperty -is [string] -and -not [string]::IsNullOrWhiteSpace($responseProperty)){$message+="`r`n`r`n[ATARAXIA_MODEL_RESPONSE_JSON]`r`n"+(Get-AppText 'agent_response_json_heading')+"`r`n"+$responseProperty}
+    return $message
 }
 
 function Agent-FormatInput([object]$Value, [object]$Config) {
@@ -121,13 +138,17 @@ function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$Respons
     $attempt = 0
     while ($true) {
         $Messages = Agent-EnsureMessagesFit $Config $Messages $RoleId $CompressorRoleConfig $Dependencies
-        $bodyObject = @{ messages = $Messages; stream = $false; response_format = $ResponseFormat }
+        $thinkingEnabled=$false;if($null -ne $Config.PSObject.Properties['thinking_enabled']){$thinkingEnabled=[bool]$Config.thinking_enabled}
+        $bodyObject = @{ messages = $Messages; stream = $false; response_format = $ResponseFormat; chat_template_kwargs=@{enable_thinking=$thinkingEnabled} }
         if ($null -ne $Config.override) {
             foreach ($property in $Config.override.PSObject.Properties) { $bodyObject[$property.Name] = $property.Value }
             $bodyObject.response_format = $ResponseFormat
         }
+        $bodyObject.chat_template_kwargs=@{enable_thinking=$thinkingEnabled}
         $response = Invoke-AgentCompletion $Config $bodyObject $Dependencies
-        $text = if ($null -ne $response.choices -and $response.choices.Count -gt 0) { [string]$response.choices[0].message.content } else { [string]$response.text }
+        $messageParts=Get-AgentCompletionMessageParts $response
+        $reasoningText=[string]$messageParts.reasoning_content
+        $text=[string]$messageParts.content
         try {
             if ([string]::IsNullOrWhiteSpace($text)) { throw (Get-AppText 'empty_agent_response') }
             $result = Agent-ConvertModelJson $text
@@ -135,11 +156,11 @@ function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$Respons
             if($null -ne $OutputValidator){& $OutputValidator $result | Out-Null}
             return $result
         } catch {
-            if ($limit -ne -1 -and $attempt -ge $limit) { throw }
+            if ($limit -ne -1 -and $attempt -ge $limit) { if(-not [string]::IsNullOrWhiteSpace($text)){$_.Exception.Data['ataraxia_model_response_json']=$text}; throw }
             $attempt++
             $validationError=$_.Exception.Message
             $retryText = "## Retry Instructions`r`nYour previous response failed JSON parsing, output schema validation, or role-specific output validation. Validation feedback: $validationError`r`nCorrect the field, JSON path, or reported output issue, then regenerate the complete response. Return only a JSON object that satisfies the required fields, types, and allowed values."
-            if($RoleId -eq 'core'){$retryText+="`r`nFor a workflow validation failure, correct the reported role, stage identifier, ordering, or other workflow issue. For a schema violation, treat the path in the validation feedback as the exact field to fix. Do not omit required workflow fields or add fields that the schema does not allow."}
+            if($RoleId -eq 'core'){$retryText+="`r`nFor a workflow validation failure, correct the reported role, stage identifier, ordering, or other workflow issue. For a schema violation, treat the path in the validation feedback as the exact field to fix. Do not omit required workflow fields or add fields that the schema does not allow. Never omit the top-level `workflow` property: every response must contain a `workflow` object with a `roles` array containing at least one available work role, even for a simple request. If no specialist role seems necessary, select the most appropriate available work role."}
             if ($Messages[-1].content -is [string]) { $Messages[-1].content += "`r`n`r`n$retryText" }
             else { $Messages[-1].content = @($Messages[-1].content) + @([pscustomobject][ordered]@{ type='text'; text=$retryText }) }
         }

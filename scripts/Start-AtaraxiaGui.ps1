@@ -59,6 +59,7 @@ $script:queue = [System.Collections.Concurrent.ConcurrentQueue[object]]::new()
 $script:process = $null
 . (Join-Path $PSScriptRoot 'GuiProcessState.ps1')
 $script:guiProcessState=New-AtaraxiaGuiProcessState
+$script:pendingNewProjectDialog=$false
 . (Join-Path $PSScriptRoot 'adapters/PowerShellGuiProcessOutputAdapter.ps1')
 . (Join-Path $PSScriptRoot 'adapters/TcpConnectionAdapter.ps1')
 . (Join-Path $PSScriptRoot 'adapters/KoboldCppApiAdapter.ps1')
@@ -73,13 +74,14 @@ function New-AtaraxiaGuiProjectSessionAdapters {
     $projectExists={param($Path)(Test-AtaraxiaStorePath $Path 'Container' $script:guiJsonFileStore)}.GetNewClosure()
     $createProject={param($Root,$Name)New-AtaraxiaProject $Root $Name $script:guiJsonFileStore}.GetNewClosure()
     $removeProject={param($Root,$Name)$path=Get-AtaraxiaProjectPath $Root $Name;if(-not [IO.Directory]::Exists($path)){return};$item=Get-AtaraxiaStoreItem $path $script:guiJsonFileStore;if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw "Project cleanup refuses to remove a reparse point: $path"};[IO.Directory]::Delete($path,$false)}.GetNewClosure()
+    $removeSession={param($Path)$target=[IO.Path]::GetFullPath($Path);if(-not [IO.Directory]::Exists($target)){throw "Session directory was not found: $target"};$item=Get-Item -LiteralPath $target -Force -ErrorAction Stop;if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw "Session removal refuses to recurse through a reparse point: $target"};foreach($child in Get-ChildItem -LiteralPath $target -Force -Recurse -ErrorAction Stop){if(($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw "Session removal refuses to recurse through a reparse point: $($child.FullName)"}};[IO.Directory]::Delete($target,$true)}.GetNewClosure()
     $renameProject={param($Root,$Old,$New)Rename-AtaraxiaProject $Root $Old $New $script:guiJsonFileStore}.GetNewClosure()
     $roleContracts=Import-RoleContracts (Get-AtaraxiaConfig) $RuntimeConfig.Text
     $createSession={param($Path,$Contracts,$Title)New-AtaraxiaSession $Path $Contracts $Title $script:guiSessionStore}.GetNewClosure()
     $renameSession={param($Path,$Title,$Source)Set-AtaraxiaSessionTitle $Path $Title $Source $script:guiSessionStore}.GetNewClosure()
     $configPath=[IO.Path]::GetFullPath($RuntimeConfig.Text);$projectsRoot=Get-ProjectsRoot
     $activate={param($Name)$null=Set-AtaraxiaActiveProject $configPath $projectsRoot $Name $script:guiSessionStore}.GetNewClosure()
-    $dependencies=New-AtaraxiaGuiProjectSessionDependencies $listProjects $resolvePath $listSessions $listRecent $projectExists $createProject $renameProject $createSession $renameSession $activate $removeProject
+    $dependencies=New-AtaraxiaGuiProjectSessionDependencies $listProjects $resolvePath $listSessions $listRecent $projectExists $createProject $renameProject $createSession $renameSession $activate $removeProject $removeSession
     $dependencies|Add-Member -NotePropertyName json_reader -NotePropertyValue $guiReadJson
     return $dependencies
 }
@@ -92,7 +94,6 @@ $script:koboldStderrPath=''
 $script:koboldSetupProcess=$null
 $script:koboldSetupStdoutPath=''
 $script:koboldSetupStderrPath=''
-$script:sessionSelectionState=New-AtaraxiaGuiSessionSelectionState
 
 $script:themeState=New-AtaraxiaGuiThemeState
 $script:updatingTheme=$false
@@ -102,39 +103,32 @@ $xamlPath=Join-Path $PSScriptRoot 'presentation/AtaraxiaWindow.xaml'
 
 $window = [Windows.Markup.XamlReader]::Load([System.Xml.XmlNodeReader]::new($xaml))
 $windowIconPath=Join-Path $projectRoot 'assets/branding/ataraxia-app-icon.png';if(Test-Path -LiteralPath $windowIconPath -PathType Leaf){$window.Icon=[Windows.Media.Imaging.BitmapFrame]::Create([Uri]::new([IO.Path]::GetFullPath($windowIconPath)))}
-foreach ($name in @('ProjectDrawer','SettingsPanel','ConversationPage','SettingsToggle','CloseSettings','SettingsTitle','ProjectGroupTitle','ProjectTreePanel','RecentSessionsExpander','RecentSessionsTitle','RecentSessionsPanel','NewProject','ProjectPromptButton','SessionPromptButton','SettingsScrollViewer','SettingsGeneralTitle','SettingsModelTitle','ModelSettingsSection','SessionSelector','NewSession','OtherSession','ConfigLabel','RuntimeConfig','BrowseConfig','ThemeLabel','ThemeSelector','KoboldStatusDot','KoboldToggle','TaskNameLabel','TaskName','WorkspaceLabel','Workspace','BrowseTask','BrowseWorkspace','ModelFileLabel','ModelFileSelector','RefreshModels','ParameterPresetBar','ParameterPresetSelector','ReloadParameterPreset','SaveParameterPreset','SaveAsParameterPreset','RenameParameterPreset','DeleteParameterPreset','ParameterPanel','ConversationLabel','ConversationScrollViewer','Conversation','Goal','ScrollToLatest','CreateTask','EditLast','RunTask','Status','CopyStatus','Progress')) { Set-Variable -Name $name -Value $window.FindName($name) -Scope Script }
+foreach ($name in @('ProjectDrawer','SettingsPanel','ConversationPage','SettingsToggle','CloseSettings','SettingsTitle','ProjectGroupTitle','ProjectTreePanel','RecentSessionsExpander','RecentSessionsTitle','RecentSessionsPanel','NewProject','NewProjectIcon','NewProjectLabel','SettingsScrollViewer','SettingsGeneralTitle','SettingsModelTitle','ModelSettingsSection','ConfigLabel','RuntimeConfig','BrowseConfig','ThemeLabel','ThemeSelector','KoboldStatusDot','KoboldToggle','TaskNameLabel','TaskName','WorkspaceLabel','Workspace','BrowseTask','BrowseWorkspace','ModelFileLabel','ModelFileSelector','RefreshModels','ParameterPresetBar','ParameterPresetSelector','ReloadParameterPreset','SaveParameterPreset','SaveAsParameterPreset','RenameParameterPreset','DeleteParameterPreset','ThinkingModeToggle','ParameterPanel','ConversationLabel','ConversationScrollViewer','Conversation','Goal','ScrollToLatest','RunTask','Status','CopyStatus','Progress')) { Set-Variable -Name $name -Value $window.FindName($name) -Scope Script }
 . (Join-Path $PSScriptRoot 'adapters/WpfGuiViewAdapter.ps1')
 . (Join-Path $PSScriptRoot 'adapters/WpfThemeAdapter.ps1')
+. (Join-Path $PSScriptRoot 'adapters/WpfWindowCaptionAdapter.ps1')
 . (Join-Path $PSScriptRoot 'adapters/WpfIconAssetAdapter.ps1')
 . (Join-Path $PSScriptRoot 'adapters/WpfSmoothExpanderAdapter.ps1')
 . (Join-Path $PSScriptRoot 'adapters/WpfProjectDrawerAdapter.ps1')
 . (Join-Path $PSScriptRoot 'adapters/WpfModelParameterAdapter.ps1')
 $script:wpfSmoothExpanderRegistry=New-AtaraxiaWpfSmoothExpanderRegistry
 $script:guiLocalizedPresentation=New-AtaraxiaGuiLocalizedPresentation {param($Key)Get-AppText $Key}
-$script:guiSessionMenu=New-AtaraxiaWpfSessionContextMenu $OtherSession $script:guiLocalizedPresentation
-$script:guiViewPort=New-AtaraxiaWpfGuiViewPort @{conversation=$Conversation;sessions=$SessionSelector;models=$ModelFileSelector;status=$Status;status_copy=$CopyStatus;session_selector=$SessionSelector;theme_selector=$ThemeSelector;model_selector=$ModelFileSelector;refresh_models=$RefreshModels;parameter_presets=$ParameterPresetSelector;reload_parameter_preset=$ReloadParameterPreset;save_parameter_preset=$SaveParameterPreset;save_parameter_preset_enabled=$SaveParameterPreset;save_as_parameter_preset=$SaveAsParameterPreset;rename_parameter_preset=$RenameParameterPreset;delete_parameter_preset=$DeleteParameterPreset;delete_parameter_preset_enabled=$DeleteParameterPreset;new_session=$NewSession;create_task=$CreateTask;edit_last=$EditLast;run_task=$RunTask;goal=$Goal;conversation_scroll=$ConversationScrollViewer;scroll_latest=$ScrollToLatest;main_window=$window;conversation_page=$ConversationPage;project_drawer=$ProjectDrawer;settings_panel=$SettingsPanel;recent_sessions_group=$RecentSessionsExpander;new_project=$NewProject;settings_toggle=$SettingsToggle;close_settings=$CloseSettings;project_prompt=$ProjectPromptButton;session_prompt_button=$SessionPromptButton;other_session=$OtherSession;copy_session_id_menu=$script:guiSessionMenu.copy_session_id;rename_session_menu=$script:guiSessionMenu.rename_session;session_prompt_menu=$script:guiSessionMenu.session_prompt;browse_config=$BrowseConfig;browse_task=$BrowseTask;browse_workspace=$BrowseWorkspace;kobold_toggle=$KoboldToggle;dispatcher=$window.Dispatcher} @{status='Text';conversation_page='Visibility';project_drawer='Visibility';settings_panel='Visibility';rename_session_menu='IsEnabled';save_parameter_preset_enabled='IsEnabled';delete_parameter_preset_enabled='IsEnabled'} -InputHeightCalculator ${function:Get-AtaraxiaGuiInputHeight}
+$script:guiViewPort=New-AtaraxiaWpfGuiViewPort @{conversation=$Conversation;models=$ModelFileSelector;status=$Status;status_copy=$CopyStatus;theme_selector=$ThemeSelector;model_selector=$ModelFileSelector;refresh_models=$RefreshModels;parameter_presets=$ParameterPresetSelector;thinking_mode=$ThinkingModeToggle;reload_parameter_preset=$ReloadParameterPreset;save_parameter_preset=$SaveParameterPreset;save_parameter_preset_enabled=$SaveParameterPreset;save_as_parameter_preset=$SaveAsParameterPreset;rename_parameter_preset=$RenameParameterPreset;delete_parameter_preset=$DeleteParameterPreset;delete_parameter_preset_enabled=$DeleteParameterPreset;run_task=$RunTask;goal=$Goal;conversation_scroll=$ConversationScrollViewer;scroll_latest=$ScrollToLatest;main_window=$window;conversation_page=$ConversationPage;project_drawer=$ProjectDrawer;settings_panel=$SettingsPanel;recent_sessions_group=$RecentSessionsExpander;new_project=$NewProject;settings_toggle=$SettingsToggle;close_settings=$CloseSettings;browse_config=$BrowseConfig;browse_task=$BrowseTask;browse_workspace=$BrowseWorkspace;kobold_toggle=$KoboldToggle;dispatcher=$window.Dispatcher} @{status='Text';conversation_page='Visibility';project_drawer='Visibility';settings_panel='Visibility';save_parameter_preset_enabled='IsEnabled';delete_parameter_preset_enabled='IsEnabled'} -InputHeightCalculator ${function:Get-AtaraxiaGuiInputHeight}
 
 $script:createThemeBrush={param($Hex)$color=[Windows.Media.ColorConverter]::ConvertFromString([string]$Hex);[Windows.Media.SolidColorBrush]::new($color)}.GetNewClosure()
 function Set-AtaraxiaGuiStatusText([object]$Value){Set-AtaraxiaGuiViewValue $script:guiViewPort 'status' $Value}
 function Report-AtaraxiaGuiError([object]$ErrorRecord,[string]$Context){
     $log=Write-AtaraxiaGuiErrorLog $ErrorRecord $Context
-    if($log.written){Set-AtaraxiaGuiStatusText (Get-AppText 'gui_error_logged' @($log.path))}
-    else{Set-AtaraxiaGuiStatusText (Get-AppText 'gui_error_log_failed' @($log.path,$log.error))}
+    Set-AtaraxiaGuiStatusText (Format-AtaraxiaGuiErrorStatusText $ErrorRecord $Context $log)
 }
 function Invoke-AtaraxiaGuiNavigation([ValidateSet('open_settings','close_settings')][string]$Action) {
     $transition=Set-AtaraxiaGuiNavigationState $script:guiNavigationState $Action;$script:guiNavigationState=$transition.state
     foreach($target in $transition.visibility.PSObject.Properties.Name){Set-AtaraxiaGuiViewValue $script:guiViewPort $target ([bool]$transition.visibility.$target)}
 }
-function Update-AtaraxiaGoalInputHeight {
-    if($null -eq $Goal){return}
-    Schedule-AtaraxiaGuiViewCallback $script:guiViewPort 'layout_idle' {Invoke-AtaraxiaGuiViewOperation $script:guiViewPort update_multiline_input_height 'goal'}
-}
-Register-AtaraxiaGuiViewAction $script:guiViewPort 'goal' 'text_change' {Update-AtaraxiaGoalInputHeight};Register-AtaraxiaGuiViewAction $script:guiViewPort 'goal' 'size_change' {Update-AtaraxiaGoalInputHeight}
 Register-AtaraxiaGuiViewAction $script:guiViewPort 'status_copy' 'activate' {try{Set-AtaraxiaGuiClipboardText $script:guiViewPort ([string]$Status.Text)}catch{Report-AtaraxiaGuiError $_ 'copy_status'}}
-$window.Resources['ExpanderChevronRightGeometry']=Get-AtaraxiaWpfUiIconGeometry $projectRoot 'chevron-right';$window.Resources['ExpanderChevronDownGeometry']=Get-AtaraxiaWpfUiIconGeometry $projectRoot 'chevron-down'
-foreach($iconButton in @(@('NewProject','new-project'),@('ProjectPromptButton','project-prompt-button'),@('SessionPromptButton','session-prompt-button'),@('SettingsToggle','settings'),@('NewSession','new-session'),@('BrowseConfig','browse-config'),@('BrowseTask','browse-task'),@('BrowseWorkspace','browse-workspace'),@('RefreshModels','refresh-models'),@('ScrollToLatest','scroll-to-latest'),@('CreateTask','create-task'),@('EditLast','edit-last'),@('RunTask','send'),@('CopyStatus','copy'),@('ReloadParameterPreset','refresh'),@('SaveParameterPreset','save'),@('SaveAsParameterPreset','save-as'),@('RenameParameterPreset','rename-session'),@('DeleteParameterPreset','trash'))){$iconControl=$window.FindName($iconButton[0]);Set-AtaraxiaWpfPathIcon $iconControl.Content $projectRoot $iconButton[1];$iconControl.Padding=[Windows.Thickness]::new(3);if($iconButton[0] -match 'ParameterPreset|CopyStatus') {Set-AtaraxiaWpfPathForeground $iconControl.Content}}
-Set-AtaraxiaWpfPathForeground $NewSession.Content;Set-AtaraxiaWpfPathForeground $CloseSettings.Content
-$OtherSession.Content=[Windows.Shapes.Path]::new();Set-AtaraxiaWpfPathIcon $OtherSession.Content $projectRoot 'more';$OtherSession.Content.Width=18;$OtherSession.Content.Height=18;$OtherSession.Content.Stretch='Uniform';Set-AtaraxiaWpfPathForeground $OtherSession.Content;$OtherSession.Content.StrokeThickness=1.8
+$window.Resources['ExpanderChevronRightGeometry']=Get-AtaraxiaWpfUiIconGeometry $projectRoot 'chevron-right';$window.Resources['ExpanderChevronDownGeometry']=Get-AtaraxiaWpfUiIconGeometry $projectRoot 'chevron-down';$window.Resources['CheckboxUncheckedGeometry']=Get-AtaraxiaWpfUiIconGeometry $projectRoot 'checkbox-unchecked';$window.Resources['CheckboxCheckedGeometry']=Get-AtaraxiaWpfUiIconGeometry $projectRoot 'checkbox-checked'
+foreach($iconButton in @(@('NewProject','new-project'),@('SettingsToggle','settings'),@('BrowseConfig','browse-config'),@('BrowseTask','browse-task'),@('BrowseWorkspace','browse-workspace'),@('RefreshModels','refresh-models'),@('ScrollToLatest','scroll-to-latest'),@('RunTask','send'),@('CopyStatus','copy'),@('ReloadParameterPreset','refresh'),@('SaveParameterPreset','save'),@('SaveAsParameterPreset','save-as'),@('RenameParameterPreset','rename-session'),@('DeleteParameterPreset','trash'))){$iconControl=$window.FindName($iconButton[0]);$iconPath=if($iconButton[0] -eq 'NewProject'){$NewProjectIcon}else{$iconControl.Content};Set-AtaraxiaWpfPathIcon $iconPath $projectRoot $iconButton[1];if($iconButton[0] -ne 'NewProject'){$iconControl.Padding=[Windows.Thickness]::new(3)};if($iconButton[0] -match 'ParameterPreset|CopyStatus') {Set-AtaraxiaWpfPathForeground $iconPath}}
+Set-AtaraxiaWpfPathForeground $CloseSettings.Content
 . (Join-Path $PSScriptRoot 'GuiDialogContracts.ps1')
 $script:guiDialogDefinitions=[IO.File]::ReadAllText((Join-Path $projectRoot 'configs/gui-dialog-contracts.json'))|ConvertFrom-Json
 . (Join-Path $PSScriptRoot 'GuiDialogs.ps1')
@@ -152,7 +146,7 @@ function Invoke-AtaraxiaGuiJsonRepair([object]$Proposal,[object]$FileSystem) {
     $recovered=if(@($Proposal.recovered).Count -gt 0){@($Proposal.recovered) -join ', '}else{Get-AppText 'gui_json_repair_none'}
     $defaulted=if(@($Proposal.defaulted).Count -gt 0){@($Proposal.defaulted) -join ', '}else{Get-AppText 'gui_json_repair_none'}
     $message=Get-AppText 'gui_json_repair_question' @($Proposal.path,$recovered,$defaulted,$Proposal.backup_path)
-    $confirm=Show-AtaraxiaMessageDialog -Message $message -Title (Get-AppText 'gui_json_repair_title') -Kind question -Confirm $true -PrimaryLabel (Get-AppText 'gui_yes') -SecondaryLabel (Get-AppText 'gui_no')
+    $confirm=Show-AtaraxiaMessageDialog -Message $message -Title (Get-AppText 'gui_json_repair_title') -Kind question -Confirm $true -PrimaryLabel (Get-AppText 'gui_json_repair_apply') -SecondaryLabel (Get-AppText 'gui_cancel')
     if(-not $confirm){return [pscustomobject]@{applied=$false;reason='declined';backup_path=''}}
     $approved={param($IgnoredProposal)return $true}
     $result=Invoke-AgentJsonRepairProposal $Proposal $Proposal.path $approved $FileSystem
@@ -165,16 +159,17 @@ $script:guiJsonStore=New-AtaraxiaJsonFileStoreDependencies -ReadJson {param($Pat
 $script:guiJsonFileStore=$script:guiJsonStore
 $requestReadJson={param($Path)Read-AtaraxiaGuiJsonFile $Path}.GetNewClosure()
 $requestWriteJson={param($Path,$Value)Write-AtaraxiaJsonStoreFile $Path $Value $script:guiJsonStore 100}.GetNewClosure()
+$script:guiConversationStore=New-AtaraxiaStoreDependencies -ReadJson $requestReadJson -WriteJson $requestWriteJson
 $requestTestFile={param($Path)Test-AtaraxiaJsonStoreFile $Path $script:guiJsonFileStore}.GetNewClosure()
 $requestRemoveFile={param($Path)if(-not [IO.File]::Exists($Path)){return};$item=Get-Item -LiteralPath $Path -Force;if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw "Request rollback refuses to remove a reparse point: $Path"};[IO.File]::Delete($Path)}.GetNewClosure()
 $requestClock={return [DateTime]::UtcNow}.GetNewClosure()
 $script:guiRequestPersistence=New-AtaraxiaGuiRequestPersistenceDependencies $requestReadJson $requestWriteJson $requestTestFile $requestRemoveFile $requestClock
 function Show-AtaraxiaInputDialog([string]$Title,[string]$InitialValue='',[string]$Message='') { Invoke-AtaraxiaGuiDialogService $script:guiDialogService input @($Title,$InitialValue,$Message) }
 function Show-AtaraxiaMultilineDialog([string]$Title,[string]$InitialValue='',[string]$Message='') { Invoke-AtaraxiaGuiDialogService $script:guiDialogService multiline @($Title,$InitialValue,$Message) }
-function Show-AtaraxiaProjectNameDialog([string]$Title,[string]$InitialValue='') { Invoke-AtaraxiaGuiDialogService $script:guiDialogService project_name @($Title,$InitialValue) }
+function Show-AtaraxiaProjectNameDialog([string]$Title,[string]$InitialValue='',[string]$Hint='') { Invoke-AtaraxiaGuiDialogService $script:guiDialogService project_name @($Title,$InitialValue,$Hint) }
 function Show-AtaraxiaCommonPromptDialog([string]$Title,[string]$InitialValue) { Invoke-AtaraxiaGuiDialogService $script:guiDialogService common_prompt @($Title,$InitialValue) }
 function Show-AtaraxiaPathPicker { param([Parameter(Mandatory)][Windows.Window]$Owner,[ValidateSet('file','folder')][string]$Kind,[string]$Title,[string]$InitialDirectory,[string[]]$Patterns=@('*'));Invoke-AtaraxiaGuiDialogService $script:guiDialogService path_picker @($Kind,$Title,$InitialDirectory,$Patterns) }
-$script:localizedControls=@{window=$window;theme_selector=$ThemeSelector;settings_general_title=$SettingsGeneralTitle;config_label=$ConfigLabel;theme_label=$ThemeLabel;settings_model_title=$SettingsModelTitle;project_prompt_button=$ProjectPromptButton;session_prompt_button=$SessionPromptButton;project_group_title=$ProjectGroupTitle;recent_sessions_title=$RecentSessionsTitle;new_project=$NewProject;task_name_label=$TaskNameLabel;workspace_label=$WorkspaceLabel;browse_config=$BrowseConfig;new_session=$NewSession;other_session=$OtherSession;browse_task=$BrowseTask;browse_workspace=$BrowseWorkspace;model_file_label=$ModelFileLabel;refresh_models=$RefreshModels;conversation_label=$ConversationLabel;scroll_latest=$ScrollToLatest;create_task=$CreateTask;edit_last=$EditLast;run_task=$RunTask;copy_status_button=$CopyStatus;reload_parameter_preset=$ReloadParameterPreset;save_parameter_preset=$SaveParameterPreset;save_as_parameter_preset=$SaveAsParameterPreset;rename_parameter_preset=$RenameParameterPreset;delete_parameter_preset=$DeleteParameterPreset}
+$script:localizedControls=@{window=$window;theme_selector=$ThemeSelector;settings_general_title=$SettingsGeneralTitle;config_label=$ConfigLabel;theme_label=$ThemeLabel;settings_model_title=$SettingsModelTitle;thinking_mode=$ThinkingModeToggle;project_group_title=$ProjectGroupTitle;recent_sessions_title=$RecentSessionsTitle;new_project=$NewProject;new_project_label=$NewProjectLabel;session_name_label=$TaskNameLabel;workspace_label=$WorkspaceLabel;browse_config=$BrowseConfig;browse_task=$BrowseTask;browse_workspace=$BrowseWorkspace;model_file_label=$ModelFileLabel;refresh_models=$RefreshModels;conversation_label=$ConversationLabel;scroll_latest=$ScrollToLatest;run_task=$RunTask;copy_status_button=$CopyStatus;reload_parameter_preset=$ReloadParameterPreset;save_parameter_preset=$SaveParameterPreset;save_as_parameter_preset=$SaveAsParameterPreset;rename_parameter_preset=$RenameParameterPreset;delete_parameter_preset=$DeleteParameterPreset}
 $RuntimeConfig.Text = [IO.Path]::GetFullPath($ConfigPath)
 Register-AgentJsonRepairKind $RuntimeConfig.Text 'config'
 function Set-AtaraxiaLanguage([string]$Language) {
@@ -182,12 +177,13 @@ function Set-AtaraxiaLanguage([string]$Language) {
     $script:guiLocalizedPresentation=New-AtaraxiaGuiLocalizedPresentation {param($Key)Get-AppText $Key}
     $script:updatingTheme=$true
     try { Set-AtaraxiaWpfLocalizedPresentation $script:localizedControls $script:guiLocalizedPresentation $script:themeState.preference } finally { $script:updatingTheme=$false }
-    Set-AtaraxiaWpfSessionContextMenuLanguage $script:guiSessionMenu $script:guiLocalizedPresentation
+    Set-AtaraxiaWpfAutomationName $Goal $script:guiLocalizedPresentation.labels.request_hint;Set-AtaraxiaWpfAutomationName $RuntimeConfig $script:guiLocalizedPresentation.labels.runtime_config;Set-AtaraxiaWpfAutomationName $TaskName $script:guiLocalizedPresentation.labels.session_name;Set-AtaraxiaWpfAutomationName $Workspace $script:guiLocalizedPresentation.labels.working_directory
     Set-AtaraxiaGuiStatusText $script:guiLocalizedPresentation.status_ready
     Set-KoboldToggleIcon;Set-RunTaskIcon $false
 }
 function Apply-AtaraxiaTheme([string]$Mode) {
     $palette=Get-AtaraxiaThemePalette $script:guiThemeDefinitions $Mode;Set-AtaraxiaWpfThemeResources $window.Resources $palette $script:createThemeBrush
+    $null=Set-AtaraxiaWpfWindowCaptionTheme $window $palette.app_background $palette.primary_text
 }
 function Load-AtaraxiaThemePreference {
     try{$settings=Get-AtaraxiaConfig;$mode=[string]$settings.gui_theme;if($mode -notin @('system','light','dark')){$mode='system'}}catch{$mode='system'}
@@ -209,10 +205,10 @@ function Convert-AtaraxiaRunOutput([string]$Line) {
     if(-not $match.Success){return $null}
     return [pscustomobject]@{kind='role';role=$match.Groups['role'].Value.Trim()}
 }
-function Set-KoboldConnectionIndicator([ValidateSet('connected','disconnected','starting','stopping','stop_unconfirmed')][string]$State) {
+function Set-KoboldConnectionIndicator([ValidateSet('connected','disconnected','starting','stopping','stop_unconfirmed')][string]$State,[object]$ConnectionResult=$null) {
     $previousStatus=[string]$script:koboldStatus
     $script:koboldStatus=$State
-    if($previousStatus -cne $State){$diagnostic=[ordered]@{previous_status=$previousStatus;status=$State};if($State -eq 'connected'){try{$config=Get-AtaraxiaConfig;$uri=New-AgentHttpUri ([string]$config.api_server) '/api/extra/version';$response=Invoke-AtaraxiaKoboldCppGet $uri 1000;if($response.status_code -eq 200){$version=([string]$response.body|ConvertFrom-Json -ErrorAction Stop).version;if(-not [string]::IsNullOrWhiteSpace([string]$version)){$diagnostic.koboldcpp_version=[string]$version}}}catch{}};Write-AtaraxiaGuiWorkflowDebug 'gui_kobold_status_changed' $diagnostic}
+    if($previousStatus -cne $State){$diagnostic=[ordered]@{previous_status=$previousStatus;status=$State};if($null -ne $ConnectionResult -and -not [string]::IsNullOrWhiteSpace([string]$ConnectionResult.version)){$diagnostic.koboldcpp_version=[string]$ConnectionResult.version};Write-AtaraxiaGuiWorkflowDebug 'gui_kobold_status_changed' $diagnostic}
     $accessibleName=Get-AppText ('gui_kobold_'+$State)
     switch($State){
         'connected'{$KoboldStatusDot.Fill=[Windows.Media.SolidColorBrush]::new([Windows.Media.ColorConverter]::ConvertFromString('#2E7D32'))}
@@ -240,8 +236,11 @@ function Set-RunTaskIcon([bool]$Stop) {
     $icon=[Windows.Shapes.Path]$RunTask.Content
     Set-AtaraxiaWpfPathIcon $icon $projectRoot $(if($Stop){'stop'}else{'send'})
 }
-function Test-KoboldCppConnection {
-    try{$config=Get-AtaraxiaConfig;$null=Import-KoboldCppSettings $config $RuntimeConfig.Text $script:guiJsonStore;$getResponse={param($Uri,$TimeoutMilliseconds)Invoke-AtaraxiaKoboldCppGet $Uri $TimeoutMilliseconds}.GetNewClosure();return Test-AtaraxiaGuiKoboldCppReadiness ([string]$config.api_server) $getResponse 250}catch{return $false}
+function Get-KoboldCppConnectionResult([string]$Trigger) {
+    try{$config=Get-AtaraxiaConfig;$null=Import-KoboldCppSettings $config $RuntimeConfig.Text $script:guiJsonStore;$getResponse={param($Uri,$TimeoutMilliseconds)Invoke-AtaraxiaKoboldCppGet $Uri $TimeoutMilliseconds}.GetNewClosure();$result=Get-AtaraxiaGuiKoboldCppReadiness ([string]$config.api_server) $getResponse 1000}
+    catch{$result=[pscustomobject][ordered]@{reachable=$false;failure_reason='configuration_or_settings_error';version='';model='';probes=@()}}
+    Write-AtaraxiaGuiWorkflowDebug 'gui_kobold_connection_checked' ([ordered]@{trigger=$Trigger;reachable=[bool]$result.reachable;failure_reason=[string]$result.failure_reason;version=[string]$result.version;probes=@($result.probes|ForEach-Object{[ordered]@{route=[string]$_.route;status_code=[int]$_.status_code;elapsed_ms=[long]$_.elapsed_ms;failure_reason=[string]$_.failure_reason}})})
+    return $result
 }
 function Read-KoboldStartupOutput([string]$Path) {
     if([string]::IsNullOrWhiteSpace($Path) -or -not [IO.File]::Exists($Path)){return ''}
@@ -251,17 +250,17 @@ function Clear-KoboldStartupOutput {
     foreach($path in @($script:koboldStdoutPath,$script:koboldStderrPath)){if(-not [string]::IsNullOrWhiteSpace($path) -and [IO.File]::Exists($path)){Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue}}
     $script:koboldStdoutPath='';$script:koboldStderrPath=''
 }
-function Update-KoboldConnectionIndicator {
-    $apiReachable=Test-KoboldCppConnection
+function Update-KoboldConnectionIndicator([string]$Trigger='explicit_refresh') {
+    $connectionResult=Get-KoboldCppConnectionResult $Trigger;$apiReachable=[bool]$connectionResult.reachable
     if($null -ne $script:koboldProcess -and -not $script:koboldStopRequested){$managedStatus=Get-AtaraxiaGuiChildProcessStatus $script:koboldProcess;if($managedStatus.has_exited){Close-AtaraxiaGuiChildProcess $script:koboldProcess;$script:koboldProcess=$null;if(-not $apiReachable){$failure=Get-AtaraxiaGuiChildProcessFailure ([int]$managedStatus.exit_code) (Read-KoboldStartupOutput $script:koboldStdoutPath) (Read-KoboldStartupOutput $script:koboldStderrPath);if($null -eq $failure){$failure='KoboldCpp exited before its API became available.'};Clear-KoboldStartupOutput;Report-AtaraxiaGuiError ([InvalidOperationException]::new($failure)) 'kobold_startup'}else{Clear-KoboldStartupOutput}}}
     if($null -ne $script:koboldProcess){$managedStatus=Get-AtaraxiaGuiChildProcessStatus $script:koboldProcess;if($managedStatus.has_exited){Close-AtaraxiaGuiChildProcess $script:koboldProcess;$script:koboldProcess=$null;if($script:koboldStopRequested){Clear-KoboldStartupOutput}elseif(-not $apiReachable){$failure=Get-AtaraxiaGuiChildProcessFailure ([int]$managedStatus.exit_code) (Read-KoboldStartupOutput $script:koboldStdoutPath) (Read-KoboldStartupOutput $script:koboldStderrPath);if($null -eq $failure){$failure='KoboldCpp exited before its API became available.'};Clear-KoboldStartupOutput;Report-AtaraxiaGuiError ([InvalidOperationException]::new($failure)) 'kobold_startup'}else{Clear-KoboldStartupOutput}}}
     if($script:koboldStopRequested -and -not $apiReachable -and $null -eq $script:koboldProcess){$script:koboldStopRequested=$false}
     $setupRunning=$false;if($null -ne $script:koboldSetupProcess){$setupRunning=(-not (Get-AtaraxiaGuiChildProcessStatus $script:koboldSetupProcess).has_exited)}
     $state=Resolve-AtaraxiaGuiKoboldStatus $apiReachable ($null -ne $script:koboldProcess) $setupRunning $script:koboldStopRequested
-    Set-KoboldConnectionIndicator $state
+    Set-KoboldConnectionIndicator $state $connectionResult
 }
 function Start-KoboldCppFromGui {
-    if(Test-KoboldCppConnection){Set-KoboldConnectionIndicator 'connected';Set-AtaraxiaGuiStatusText (Get-AppText 'gui_kobold_already_running');return}
+    $connectionResult=Get-KoboldCppConnectionResult 'start_action';if($connectionResult.reachable){Set-KoboldConnectionIndicator 'connected' $connectionResult;Set-AtaraxiaGuiStatusText (Get-AppText 'gui_kobold_already_running');return}
     $config=Get-AtaraxiaConfig;$settings=Import-KoboldCppSettings $config $RuntimeConfig.Text $script:guiJsonStore
     $pathExists={param($Path)(Test-AtaraxiaStoreFile $Path $script:guiJsonFileStore)}.GetNewClosure();$resolveSettings={param($BaseSettings)Get-KoboldCppEffectiveSettings $BaseSettings}.GetNewClosure();$buildArguments={param($EffectiveSettings,$ModelPath)Get-KoboldCppLaunchArguments $EffectiveSettings $ModelPath}.GetNewClosure()
     $plan=New-AtaraxiaGuiKoboldLaunchPlan $settings $projectRoot $pathExists $resolveSettings $buildArguments
@@ -282,7 +281,7 @@ function Complete-KoboldCppStop {
     $process=$script:koboldProcess;$stopError=$null
     try{if($null -ne $process){Request-AtaraxiaGuiChildProcessStop $process}}
     catch{$stopError=$_;$script:koboldStopRequested=$false}
-    Update-KoboldConnectionIndicator
+    Update-KoboldConnectionIndicator 'stop_completed'
     if($null -ne $stopError){Report-AtaraxiaGuiError $stopError 'stop_kobold';return}
     if($script:koboldStatus -eq 'disconnected'){Set-AtaraxiaGuiStatusText (Get-AppText 'gui_kobold_stopped')}elseif($script:koboldStatus -eq 'stop_unconfirmed'){Set-AtaraxiaGuiStatusText (Get-AppText 'gui_kobold_stop_unconfirmed')}else{Set-AtaraxiaGuiStatusText (Get-AppText 'gui_kobold_stopping')}
 }
@@ -294,7 +293,7 @@ function Stop-KoboldCppOnGuiExit {
     finally{$script:koboldStopRequested=$false;Clear-KoboldStartupOutput}
 }
 function Toggle-KoboldCppFromGui {
-    try{if((Resolve-AtaraxiaGuiKoboldToggleAction $script:koboldStatus) -eq 'stop'){Stop-KoboldCppFromGui}else{Start-KoboldCppFromGui}}catch{Report-AtaraxiaGuiError $_ 'toggle_kobold';Update-KoboldConnectionIndicator}
+    try{if((Resolve-AtaraxiaGuiKoboldToggleAction $script:koboldStatus) -eq 'stop'){Stop-KoboldCppFromGui}else{Start-KoboldCppFromGui}}catch{Report-AtaraxiaGuiError $_ 'toggle_kobold';Update-KoboldConnectionIndicator 'toggle_error'}
 }
 function Start-KoboldCppAcquisitionIfMissing {
     $config=Get-AtaraxiaConfig;$settings=Import-KoboldCppSettings $config $RuntimeConfig.Text $script:guiJsonStore
@@ -322,8 +321,8 @@ function Complete-KoboldCppAcquisitionIfFinished {
     Close-AtaraxiaGuiChildProcess $script:koboldSetupProcess;$script:koboldSetupProcess=$null
     foreach($path in @($script:koboldSetupStdoutPath,$script:koboldSetupStderrPath)){if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue}}
     $script:koboldSetupStdoutPath='';$script:koboldSetupStderrPath='';$KoboldToggle.IsEnabled=$true
-    if($exitCode -eq 0){try{Start-KoboldCppFromGui}catch{Report-AtaraxiaGuiError $_ 'kobold_startup';Update-KoboldConnectionIndicator;return}}
-    Update-KoboldConnectionIndicator
+    if($exitCode -eq 0){try{Start-KoboldCppFromGui}catch{Report-AtaraxiaGuiError $_ 'kobold_startup';Update-KoboldConnectionIndicator 'setup_start_error'};return}
+    Update-KoboldConnectionIndicator 'setup_failed'
 }
 function Show-AtaraxiaStartupSplash {
     [xml]$splashXaml=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'presentation/AtaraxiaSplash.xaml'))
@@ -337,14 +336,14 @@ function Show-AtaraxiaStartupSplash {
 try { $languagePath=if(Test-AtaraxiaStoreFile $RuntimeConfig.Text $script:guiJsonFileStore){$RuntimeConfig.Text}else{Join-Path $projectRoot 'configs/config.example.json'}; $languageConfig=Read-AtaraxiaGuiJsonFile $languagePath; Set-AtaraxiaLanguage ([string]$languageConfig.interface_language) } catch { Set-AtaraxiaLanguage 'English' }; Load-AtaraxiaThemePreference
 $script:splashWindow=$null
 if($guiStartupPlan.show_splash){$script:splashWindow=Show-AtaraxiaStartupSplash}
-Update-KoboldConnectionIndicator
+Update-KoboldConnectionIndicator 'startup'
 
 Register-AtaraxiaGuiViewAction $script:guiViewPort 'theme_selector' 'selection_change' {if(-not $script:updatingTheme -and $null -ne $ThemeSelector.SelectedValue){try{Save-AtaraxiaThemePreference ([string]$ThemeSelector.SelectedValue)}catch{Report-AtaraxiaGuiError $_ 'save_theme'}}}
 
 $script:modelParameterEditorState=New-AtaraxiaModelParameterEditorState
 $script:modelParameterControls=@{};
 
-function Initialize-AtaraxiaModelParameterEditor {try{Build-AtaraxiaModelParameterControls}catch{Report-AtaraxiaGuiError $_ 'initialize_model_editor'}}
+function Initialize-AtaraxiaModelParameterEditor {Build-AtaraxiaModelParameterControls}
 function Get-AtaraxiaConfig { Read-AtaraxiaGuiJsonFile $RuntimeConfig.Text }
 function Get-AtaraxiaSelectedModelPath {
     $config=Get-AtaraxiaConfig;$null=Import-KoboldCppSettings $config $RuntimeConfig.Text $script:guiJsonStore;$settings=$config.koboldcpp_base_settings;$modelFile=[string]$settings.paths.model_file
@@ -413,14 +412,17 @@ function Save-AtaraxiaModelParameters {
     $null=Set-AtaraxiaModelParameterEditorDirty $script:modelParameterEditorState $false
 }
 function Build-AtaraxiaModelParameterControls {
-    $config=Get-AtaraxiaConfig;$null=Import-KoboldCppSettings $config $RuntimeConfig.Text $script:guiJsonStore;$settings=$config.koboldcpp_base_settings;$values=Get-AtaraxiaModelParameterValues $settings;Sync-AtaraxiaModelParameterPresetSelector $settings
+    $config=Get-AtaraxiaConfig;$null=Import-KoboldCppSettings $config $RuntimeConfig.Text $script:guiJsonStore;$settings=$config.koboldcpp_base_settings;$ThinkingModeToggle.IsChecked=[bool]$config.thinking_enabled;$values=Get-AtaraxiaModelParameterValues $settings;Sync-AtaraxiaModelParameterPresetSelector $settings
     $getText={param($Key)Get-AppText $Key}.GetNewClosure()
-    $onSaveAction={if(-not(Test-AtaraxiaModelParameterEditorOverwriteAllowed $script:modelParameterEditorState)){return};try{Save-AtaraxiaModelParameters}catch{Report-AtaraxiaGuiError $_ 'save_model_parameters'}}.GetNewClosure()
-    $editorHandlers=New-AtaraxiaModelParameterEditorHandlers $script:modelParameterEditorState $onSaveAction
+    $editorState=$script:modelParameterEditorState
+    $canOverwrite=Test-AtaraxiaModelParameterEditorOverwriteAllowed $editorState
+    $onSaveAction={if(-not $canOverwrite){return};try{Save-AtaraxiaModelParameters}catch{Report-AtaraxiaGuiError $_ 'save_model_parameters'}}.GetNewClosure()
+    $editorHandlers=New-AtaraxiaModelParameterEditorHandlers $editorState $onSaveAction
     $onDirty=$editorHandlers.on_dirty;$onSave=$editorHandlers.on_save
     $getInputResult=${function:Get-AtaraxiaModelParameterInputResult};$getStepValue=${function:Get-AtaraxiaModelParameterStepValue}
     $script:modelParameterControls=New-AtaraxiaWpfModelParameterControls -Panel $ParameterPanel -Definitions @(Get-AtaraxiaModelParameterDefinitions) -Values $values -Port $script:guiViewPort -Owner $window -GetText $getText -OnDirty $onDirty -OnSave $onSave -GetInputResult $getInputResult -GetStepValue $getStepValue
 }
+Register-AtaraxiaGuiViewAction $script:guiViewPort 'thinking_mode' 'activate' {try{$settingsPath=Get-KoboldCppSettingsPath (Get-AtaraxiaConfig) $RuntimeConfig.Text;$config=Get-AtaraxiaConfig;$null=Import-KoboldCppSettings $config $RuntimeConfig.Text $script:guiJsonStore;$settings=$config.koboldcpp_base_settings;$settings.thinking_enabled=[bool]$ThinkingModeToggle.IsChecked;Save-KoboldCppSettings $settingsPath $settings $script:guiJsonStore;$config|Add-Member -NotePropertyName thinking_enabled -NotePropertyValue ([bool]$settings.thinking_enabled) -Force}catch{Report-AtaraxiaGuiError $_ 'save_thinking_mode'}}
 function Reload-AtaraxiaCurrentModelParameterPreset {
     $null=Set-AtaraxiaModelParameterEditorLoading $script:modelParameterEditorState $true
     try{Build-AtaraxiaModelParameterControls;$null=Set-AtaraxiaModelParameterEditorDirty $script:modelParameterEditorState $false}
@@ -444,7 +446,7 @@ function Remove-AtaraxiaCurrentModelParameterPreset {
     if(-not(Test-AtaraxiaModelParameterEditorOverwriteAllowed $script:modelParameterEditorState)){return};if($script:modelParameterEditorState.dirty){Save-AtaraxiaModelParameters}
     $config=Get-AtaraxiaConfig;$null=Import-KoboldCppSettings $config $RuntimeConfig.Text $script:guiJsonStore;$settings=$config.koboldcpp_base_settings;$id=[string]$settings.active_parameter_preset_id;$preset=Get-AtaraxiaModelParameterPreset $settings $id
     if([string]$preset.origin -ne 'builtin' -and @($settings.parameter_presets|Where-Object{[string]$_.origin -eq 'user'}).Count -le 1 -and @($settings.parameter_presets|Where-Object{[string]$_.origin -eq 'builtin'}).Count -eq 0){$null=Show-AtaraxiaMessageDialog (Get-AppText 'gui_parameter_preset_last_error') (Get-AppText 'gui_parameter_preset_delete_title') 'warning';return}
-    $confirm=Show-AtaraxiaMessageDialog (Get-AppText 'gui_parameter_preset_delete_confirm' @([string]$preset.name)) (Get-AppText 'gui_parameter_preset_delete_title') 'question' $true (Get-AppText 'gui_yes') (Get-AppText 'gui_no');if(-not $confirm){return}
+    $confirm=Show-AtaraxiaMessageDialog (Get-AppText 'gui_parameter_preset_delete_confirm' @([string]$preset.name)) (Get-AppText 'gui_parameter_preset_delete_title') 'warning' $true (Get-AppText 'gui_delete_action') (Get-AppText 'gui_cancel');if(-not $confirm){return}
     Remove-AtaraxiaModelParameterPreset $settings $id|Out-Null;Save-AtaraxiaModelParameterPresetSettings $settings;$null=Set-AtaraxiaModelParameterEditorPreset $script:modelParameterEditorState ([string]$settings.active_parameter_preset_id);Build-AtaraxiaModelParameterControls
 }
 Register-AtaraxiaGuiViewAction $script:guiViewPort 'parameter_presets' 'selection_change' {if(-not(Test-AtaraxiaModelParameterEditorChangeAllowed $script:modelParameterEditorState) -or [string]::IsNullOrWhiteSpace([string]$ParameterPresetSelector.SelectedValue) -or [string]$ParameterPresetSelector.SelectedValue -ceq [string]$script:modelParameterEditorState.active_preset_id){return};try{if($script:modelParameterEditorState.dirty -and (Test-AtaraxiaModelParameterEditorOverwriteAllowed $script:modelParameterEditorState)){Save-AtaraxiaModelParameters};$config=Get-AtaraxiaConfig;$null=Import-KoboldCppSettings $config $RuntimeConfig.Text $script:guiJsonStore;$settings=$config.koboldcpp_base_settings;Select-AtaraxiaModelParameterPreset $settings ([string]$ParameterPresetSelector.SelectedValue)|Out-Null;Save-AtaraxiaModelParameterPresetSettings $settings;$null=Set-AtaraxiaModelParameterEditorPreset $script:modelParameterEditorState ([string]$settings.active_parameter_preset_id);Build-AtaraxiaModelParameterControls}catch{Report-AtaraxiaGuiError $_ 'select_parameter_preset';try{$config=Get-AtaraxiaConfig;$null=Import-KoboldCppSettings $config $RuntimeConfig.Text $script:guiJsonStore;Sync-AtaraxiaModelParameterPresetSelector $config.koboldcpp_base_settings}catch{}}}
@@ -463,8 +465,8 @@ function Reset-LoadedTask {
 function Assert-ProjectManagerIdle {
     if($script:guiProcessState.phase -eq 'running' -or $null -ne $script:process){throw (Get-AppText 'gui_project_busy')}
 }
-function Show-ProjectNameDialog([string]$Title,[string]$InitialValue='') {
-    $value=Show-AtaraxiaProjectNameDialog $Title $InitialValue
+function Show-ProjectNameDialog([string]$Title,[string]$InitialValue='',[string]$Hint='') {
+    $value=Show-AtaraxiaProjectNameDialog $Title $InitialValue $Hint
     if($null -eq $value){return ''};return ([string]$value).Trim()
 }
 function Show-CommonPromptDialog([string]$Title,[string]$InitialValue) { return Show-AtaraxiaCommonPromptDialog $Title $InitialValue }
@@ -476,11 +478,8 @@ function Load-AtaraxiaTask([string]$Path) {
     if($null -eq $task.PSObject.Properties['workflow'] -or $null -eq $task.PSObject.Properties['roles']){throw 'The selected file is not an Ataraxia task.'}
     $null=Set-AtaraxiaGuiScreenTask $script:guiScreenState $Path
     $TaskName.Text=[string]$task.name;$Workspace.Text=[string]$task.working_directory;$Goal.Text=[string]$task.goal
-    $SessionSelector.SelectedItem=$null
-    $sessionPath=Split-Path -Parent $script:guiScreenState.task_path;$sessionMeta=Join-Path $sessionPath 'session.json'
-    if(Test-AtaraxiaStoreFile $sessionMeta $script:guiJsonFileStore){$metadata=Read-AtaraxiaGuiJsonFile $sessionMeta;$match=@($SessionSelector.Items|Where-Object{$_.id -ceq [string]$metadata.id}|Select-Object -First 1);if($match.Count -gt 0){$transition=Set-AtaraxiaGuiSessionSelectionSynchronization $script:sessionSelectionState $true;$script:sessionSelectionState=$transition.state;try{$SessionSelector.SelectedItem=$match[0]}finally{$transition=Set-AtaraxiaGuiSessionSelectionSynchronization $script:sessionSelectionState $false;$script:sessionSelectionState=$transition.state}}}
     Refresh-AtaraxiaConversation
-    $RunTask.IsEnabled=$true;$EditLast.IsEnabled=$true;$hasSessionMeta=Test-AtaraxiaStoreFile $sessionMeta $script:guiJsonFileStore;Set-AtaraxiaGuiViewValue $script:guiViewPort 'rename_session_menu' $hasSessionMeta;$SessionPromptButton.IsEnabled=$hasSessionMeta
+    $RunTask.IsEnabled=$true
     Set-AtaraxiaGuiStatusText (Get-AppText 'gui_ready')
 }
 
@@ -494,14 +493,14 @@ function Save-AtaraxiaTask {
 function Refresh-AtaraxiaConversation {
     if([string]::IsNullOrWhiteSpace($script:guiScreenState.task_path)){$Conversation.ItemsSource=@();Update-AtaraxiaScrollToLatestButton;return}
     $taskDirectory=Split-Path -Parent $script:guiScreenState.task_path;$conversationPath=Join-Path $taskDirectory 'conversation.json';$statePath=Join-Path $taskDirectory 'state.json'
-    $conversation=Get-AtaraxiaConversation $conversationPath
+    $conversationData=Get-AtaraxiaConversation $conversationPath
     $state=if(Test-AtaraxiaStoreFile $statePath $script:guiJsonFileStore){Read-AtaraxiaGuiJsonFile $statePath 2097152}else{[pscustomobject]@{history=@()}}
     if($null -eq $state.PSObject.Properties['history']){$state|Add-Member -NotePropertyName history -NotePropertyValue @() -Force}
     $task=Read-AtaraxiaGuiJsonFile $script:guiScreenState.task_path
-    $view=ConvertTo-AtaraxiaConversationView $conversation $state (Get-AtaraxiaRoleIconGeometry (Join-Path $projectRoot 'assets/role-icons')) $task
+    $view=ConvertTo-AtaraxiaConversationView $conversationData $state (Get-AtaraxiaRoleIconGeometry (Join-Path $projectRoot 'assets/role-icons')) $task
     Write-AtaraxiaGuiWorkflowDebug 'gui_conversation_refreshed' ([ordered]@{task_path=[IO.Path]::GetFullPath($script:guiScreenState.task_path);conversation_item_count=@($view).Count;history_count=@($state.history).Count})
-    Wire-AtaraxiaRequestCopyMenus
     Set-AtaraxiaGuiViewItems $script:guiViewPort 'conversation' $view
+    Wire-AtaraxiaRequestCopyMenus
     Schedule-AtaraxiaGuiViewCallback $script:guiViewPort 'normal' { Register-AtaraxiaWpfSmoothExpanders $Conversation $script:guiViewPort $script:wpfSmoothExpanderRegistry; Invoke-AtaraxiaGuiViewOperation $script:guiViewPort scroll_to_end 'conversation_scroll';Update-AtaraxiaScrollToLatestButton }
 }
 
@@ -511,11 +510,32 @@ function Update-AtaraxiaScrollToLatestButton {
 }
 
 function Wire-AtaraxiaRequestCopyMenus {
-    Schedule-AtaraxiaGuiViewCallback $script:guiViewPort 'normal' { Register-AtaraxiaWpfConversationCopyMenus $Conversation $script:guiViewPort $script:guiLocalizedPresentation.menu_labels.copy_request }
+    $onAction={param($Action,$EntryIndex,$Body)Invoke-AtaraxiaConversationQueryAction ([string]$Action) ([int]$EntryIndex) ([string]$Body)}.GetNewClosure()
+    $onError={param($Failure)Report-AtaraxiaGuiError $Failure 'register_conversation_query_menus'}.GetNewClosure()
+    $registration=New-AtaraxiaWpfConversationQueryMenuRegistrationCallback $Conversation $script:guiViewPort $script:guiLocalizedPresentation.menu_labels.copy_request $script:guiLocalizedPresentation.menu_labels.edit_request $onAction $onError
+    Schedule-AtaraxiaGuiViewCallback $script:guiViewPort 'layout_idle' $registration
+}
+
+function Invoke-AtaraxiaConversationQueryAction([string]$Action,[int]$EntryIndex,[string]$Body) {
+    switch($Action){
+        'copy_query' {Set-AtaraxiaGuiClipboardText $script:guiViewPort $Body}
+        'edit_query' {
+            Assert-ProjectManagerIdle
+            $edited=Show-AtaraxiaMultilineDialog (Get-AppText 'gui_edit_request_title') $Body (Get-AppText 'gui_edit_request_message')
+            if($null -eq $edited){return}
+            if([string]::IsNullOrWhiteSpace([string]$edited)){Set-AtaraxiaGuiStatusText (Get-AppText 'gui_request_required');return}
+            $conversationPath=Join-Path (Split-Path -Parent $script:guiScreenState.task_path) 'conversation.json'
+            $null=Update-AtaraxiaConversationUserQuery $conversationPath $EntryIndex ([string]$edited) $script:guiConversationStore
+            Refresh-AtaraxiaConversation
+            Set-AtaraxiaGuiStatusText (Get-AppText 'gui_request_edited')
+        }
+        default {throw "Unsupported conversation query action: $Action"}
+    }
 }
 
 function Refresh-ProjectSessionTree {
     if($null -eq $ProjectTreePanel){return}
+    $drawerViewPort=$script:guiViewPort
     $config=Get-AtaraxiaConfig;$active=[string]$config.project_name;$maximum=5
     $guiProperty=$config.PSObject.Properties['gui']
     if($null -ne $guiProperty -and $null -ne $guiProperty.Value.PSObject.Properties['recent_sessions_max']){$maximum=[int]$guiProperty.Value.recent_sessions_max}
@@ -529,12 +549,18 @@ function Refresh-ProjectSessionTree {
             switch([string]$Action){
                 'new_session'{Begin-AtaraxiaNewSessionScreen ([string]$Value)}
                 'rename_project'{Rename-AtaraxiaProjectFromGui ([string]$Value)}
+                'delete_project'{Remove-AtaraxiaGuiProjectFromDrawer ([string]$Value)}
+                'edit_project_prompt'{Edit-AtaraxiaCommonPrompt 'project' (Get-AtaraxiaProjectPath (Get-ProjectsRoot) ([string]$Value))}
+                'edit_session_prompt'{Edit-AtaraxiaCommonPrompt 'session' ([string]$Value.session.path)}
                 'select_session'{Select-AtaraxiaDrawerSession ([string]$Value.project_name) $Value.session}
+                'rename_session'{Invoke-AtaraxiaGuiSessionRename $Value.session}
+                'copy_session_id'{Set-AtaraxiaGuiClipboardText $drawerViewPort ([string]$Value.session.id)}
+                'delete_session'{Remove-AtaraxiaGuiSessionFromDrawer ([string]$Value.project_name) $Value.session}
                 default{throw "Unknown project drawer action: $Action"}
             }
         } catch {Report-AtaraxiaGuiError $_ 'project_drawer_action'}
     }.GetNewClosure()
-    Set-AtaraxiaWpfProjectDrawer -Owner $window -ViewModel $viewModel -ExpandedState $script:guiScreenState.project_tree_expanded -RecentSessionsExpanded $script:guiScreenState.recent_sessions_expanded -ActiveProjectName $active -SmoothExpanderRegistry $script:wpfSmoothExpanderRegistry -Port $script:guiViewPort -GetText $getText -SetIcon $setIcon -OnAction $onAction -ProjectTreePanel $ProjectTreePanel -RecentSessionsPanel $RecentSessionsPanel -RecentSessionsExpander $RecentSessionsExpander -ProjectGroupTitle $ProjectGroupTitle -RecentSessionsTitle $RecentSessionsTitle
+    Set-AtaraxiaWpfProjectDrawer -Owner $window -ViewModel $viewModel -ExpandedState $script:guiScreenState.project_tree_expanded -RecentSessionsExpanded $script:guiScreenState.recent_sessions_expanded -ActiveProjectName $active -SmoothExpanderRegistry $script:wpfSmoothExpanderRegistry -Port $drawerViewPort -GetText $getText -SetIcon $setIcon -OnAction $onAction -ProjectTreePanel $ProjectTreePanel -RecentSessionsPanel $RecentSessionsPanel -RecentSessionsExpander $RecentSessionsExpander -ProjectGroupTitle $ProjectGroupTitle -RecentSessionsTitle $RecentSessionsTitle
 }
 function New-AtaraxiaGuiSession([string]$ProjectName) {
     $config=Get-AtaraxiaConfig;$contracts=Import-RoleContracts $config $RuntimeConfig.Text;$dependencies=New-AtaraxiaGuiProjectSessionAdapters
@@ -548,33 +574,46 @@ function Materialize-AtaraxiaPendingSession([string]$FirstPrompt) {
     return $session
 }
 
-function Refresh-AtaraxiaSessionSelector {
-    $projectName=[string](Get-AtaraxiaConfig).project_name;$projectPath=Get-AtaraxiaProjectPath (Get-ProjectsRoot) $projectName
-    $sessions=Get-AtaraxiaGuiSessions (New-AtaraxiaGuiProjectSessionAdapters) $projectPath;$transition=Set-AtaraxiaGuiSessionSelectionSynchronization $script:sessionSelectionState $true;$script:sessionSelectionState=$transition.state
-    try{Set-AtaraxiaGuiViewItems $script:guiViewPort 'sessions' $sessions;if(-not [string]::IsNullOrWhiteSpace($script:guiScreenState.task_path)){$taskDirectory=Split-Path -Parent $script:guiScreenState.task_path;$match=@($sessions|Where-Object{$_.path -ieq $taskDirectory}|Select-Object -First 1);if($match.Count -gt 0){$SessionSelector.SelectedItem=$match[0]}else{$SessionSelector.SelectedItem=$null}}else{$SessionSelector.SelectedItem=$null}}finally{$transition=Set-AtaraxiaGuiSessionSelectionSynchronization $script:sessionSelectionState $false;$script:sessionSelectionState=$transition.state}
-}
-
 function Select-AtaraxiaDrawerSession([string]$ProjectName,[object]$Session) {
     Assert-ProjectManagerIdle;$projectPath=Get-AtaraxiaProjectPath (Get-ProjectsRoot) $ProjectName
     $configPath=[IO.Path]::GetFullPath($RuntimeConfig.Text);$projectsRoot=Get-ProjectsRoot
     $readMetadata={param($Path)Read-AtaraxiaGuiJsonFile $Path}.GetNewClosure()
     $activateProject={param($Name)$null=Set-AtaraxiaActiveProject $configPath $projectsRoot $Name $script:guiSessionStore}.GetNewClosure()
     $selection=Open-AtaraxiaGuiProjectSession $projectPath ([string]$Session.path) ([string](Get-AtaraxiaConfig).project_name) $readMetadata $activateProject
-    Load-AtaraxiaTask $selection.task_path;Refresh-AtaraxiaSessionSelector;Refresh-ProjectSessionTree
+    Load-AtaraxiaTask $selection.task_path;Refresh-ProjectSessionTree
 }
 
 function Begin-AtaraxiaNewSessionScreen([string]$ProjectName) {
     Assert-ProjectManagerIdle;$config=Get-AtaraxiaConfig;$null=Prepare-AtaraxiaGuiProject (New-AtaraxiaGuiProjectSessionAdapters) (Get-ProjectsRoot) $ProjectName ([string]$config.project_name)
     Reset-LoadedTask;$script:guiScreenState.pending_session_project=$ProjectName;$TaskName.Text=$ProjectName;Invoke-AtaraxiaGuiViewOperation $script:guiViewPort focus 'goal';$RunTask.IsEnabled=$true
-    Refresh-AtaraxiaSessionSelector;Refresh-ProjectSessionTree;Set-AtaraxiaGuiStatusText (Get-AppText 'gui_new_session_for_project' @($ProjectName))
+    Refresh-ProjectSessionTree;Set-AtaraxiaGuiStatusText (Get-AppText 'gui_new_session_for_project' @($ProjectName))
 }
 
-function New-AtaraxiaSessionFromCurrentProject { Begin-AtaraxiaNewSessionScreen ([string](Get-AtaraxiaConfig).project_name) }
-
-function Invoke-AtaraxiaGuiSessionRename {
-    $session=$SessionSelector.SelectedItem;if($null -eq $session){return}
+function Invoke-AtaraxiaGuiSessionRename([object]$Session) {
+    if($null -eq $Session){return};Assert-ProjectManagerIdle
     $title=Show-ProjectNameDialog (Get-AppText 'gui_rename_session') ([string]$session.title);if([string]::IsNullOrWhiteSpace($title)){return}
-    $null=Rename-AtaraxiaGuiSession (New-AtaraxiaGuiProjectSessionAdapters) ([string]$session.path) $title 'user';Refresh-AtaraxiaSessionSelector;Refresh-ProjectSessionTree
+    $null=Rename-AtaraxiaGuiSession (New-AtaraxiaGuiProjectSessionAdapters) ([string]$session.path) $title 'user';Refresh-ProjectSessionTree
+}
+
+function Remove-AtaraxiaGuiSessionFromDrawer([string]$ProjectName,[object]$Session) {
+    if($null -eq $Session -or [string]::IsNullOrWhiteSpace($ProjectName)){return};Assert-ProjectManagerIdle
+    $confirm=Show-AtaraxiaMessageDialog (Get-AppText 'gui_delete_session_confirm' @([string]$Session.title)) (Get-AppText 'gui_delete_session_title') 'warning' $true (Get-AppText 'gui_delete_action') (Get-AppText 'gui_cancel');if(-not $confirm){return}
+    $projectPath=Get-AtaraxiaProjectPath (Get-ProjectsRoot) $ProjectName;$sessionPath=[IO.Path]::GetFullPath([string]$Session.path);$activeTaskDirectory=if(-not [string]::IsNullOrWhiteSpace($script:guiScreenState.task_path)){[IO.Path]::GetFullPath((Split-Path -Parent $script:guiScreenState.task_path))}else{''}
+    $null=Remove-AtaraxiaGuiSession (New-AtaraxiaGuiProjectSessionAdapters) $projectPath $sessionPath
+    if($activeTaskDirectory -ieq $sessionPath){Reset-LoadedTask}
+    Refresh-ProjectSessionTree
+}
+
+function Remove-AtaraxiaGuiProjectFromDrawer([string]$ProjectName) {
+    if([string]::IsNullOrWhiteSpace($ProjectName)){return};Assert-ProjectManagerIdle
+    $confirm=Show-AtaraxiaMessageDialog (Get-AppText 'gui_delete_project_confirm' @($ProjectName)) (Get-AppText 'gui_delete_project_title') 'warning' $true (Get-AppText 'gui_delete_action') (Get-AppText 'gui_cancel');if(-not $confirm){return}
+    $root=Get-ProjectsRoot;$projectPath=Get-AtaraxiaProjectPath $root $ProjectName
+    $taskPath=[string]$script:guiScreenState.task_path;$activeProject=[string](Get-AtaraxiaConfig).project_name
+    $removeProject={param($ProjectsRoot,$Name)$path=Get-AtaraxiaProjectPath $ProjectsRoot $Name;if(-not [IO.Directory]::Exists($path)){throw "Project directory was not found: $path"};$item=Get-Item -LiteralPath $path -Force -ErrorAction Stop;if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw "Project removal refuses to recurse through a reparse point: $path"};foreach($child in Get-ChildItem -LiteralPath $path -Force -Recurse -ErrorAction Stop){if(($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw "Project removal refuses to recurse through a reparse point: $($child.FullName)"}};[IO.Directory]::Delete($path,$true)}.GetNewClosure()
+    $dependencies=New-AtaraxiaGuiProjectSessionAdapters;$dependencies.remove_project=$removeProject
+    $null=Remove-AtaraxiaGuiProject $dependencies $root $ProjectName
+    if($activeProject -ieq $ProjectName -or (-not [string]::IsNullOrWhiteSpace($taskPath) -and $taskPath.StartsWith($projectPath+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase))){Reset-LoadedTask}
+    Refresh-ProjectSessionTree
 }
 
 function Stop-AtaraxiaRun {
@@ -597,8 +636,10 @@ function Finish-AtaraxiaProcess {
     $exitCode=$processStatus.exit_code;$finalOutput=Read-AtaraxiaGuiProcessOutput $script:processStdout $script:processStderr 0;$processError=[string]$finalOutput.error_text;Write-AtaraxiaGuiWorkflowDebug 'gui_agent_process_exited' ([ordered]@{exit_code=$exitCode;has_error_output=(-not [string]::IsNullOrWhiteSpace($processError));task_path=$script:guiScreenState.task_path;stdout_path=$script:processStdout;stderr_path=$script:processStderr});$completion=Complete-AtaraxiaGuiProcess $script:guiProcessState $exitCode $script:guiScreenState.task_path $processError;$script:guiProcessState=$completion.state;Close-AtaraxiaGuiChildProcess $script:process;$script:process=$null;$Progress.IsIndeterminate=$false;Set-RunTaskIcon $false
     Remove-AtaraxiaGuiProcessOutputFiles $script:processStdout $script:processStderr
     $message=if($completion.presentation.kind -eq 'ready'){Get-AppText 'gui_ready'}else{$completion.presentation.text};Set-AtaraxiaGuiStatusText $message
-    if($completion.refresh_session){try{Refresh-AtaraxiaSessionSelector;Refresh-ProjectSessionTree;Refresh-AtaraxiaConversation}catch{Report-AtaraxiaGuiError $_ 'refresh_session'}}
-    $RunTask.IsEnabled=$true;$EditLast.IsEnabled=$true
+    Update-KoboldConnectionIndicator 'workflow_finished'
+    if($completion.refresh_session){try{Refresh-ProjectSessionTree;Refresh-AtaraxiaConversation}catch{Report-AtaraxiaGuiError $_ 'refresh_session'}}
+    $RunTask.IsEnabled=$true
+    if($script:pendingNewProjectDialog){$script:pendingNewProjectDialog=$false;try{New-AtaraxiaProjectFromGui}catch{Report-AtaraxiaGuiError $_ 'new_project'}}
 }
 
 function Start-AtaraxiaProcess {
@@ -612,13 +653,13 @@ function Start-AtaraxiaProcess {
     $sessionDirectory=Split-Path -Parent $script:guiScreenState.task_path;$conversationPath=Join-Path $sessionDirectory 'conversation.json';$metadataPath=Join-Path $sessionDirectory 'session.json';$journalPath=Join-Path $sessionDirectory 'request-transaction.json'
     $null=Save-AtaraxiaGuiRequestTransaction $script:guiScreenState.task_path $metadataPath $conversationPath $journalPath $cleanRequest $script:guiRequestPersistence -ReplaceLatest:$ReplaceLatest
     Write-AtaraxiaGuiWorkflowDebug 'gui_request_saved' ([ordered]@{task_path=$script:guiScreenState.task_path;request_length=$cleanRequest.Length;replace_latest=[bool]$ReplaceLatest})
-    $script:guiScreenState.editing=$false;$Goal.Clear();Refresh-AtaraxiaConversation;Refresh-AtaraxiaSessionSelector;Refresh-ProjectSessionTree
+    $script:guiScreenState.editing=$false;$Goal.Clear();Refresh-AtaraxiaConversation;Refresh-ProjectSessionTree
     $runner=Join-Path $PSScriptRoot 'Invoke-Agent.ps1';$hostPath=(Get-Process -Id $PID).Path;$outputPaths=New-AtaraxiaGuiProcessOutputPaths;$script:processStdout=$outputPaths.stdout;$script:processStderr=$outputPaths.stderr
     $launchRequest=New-AtaraxiaGuiAgentLaunchRequest $hostPath $runner $script:guiScreenState.task_path ([IO.Path]::GetFullPath($RuntimeConfig.Text)) $projectRoot $script:processStdout $script:processStderr $script:workflowDebugLogPath
     $script:process=Start-AtaraxiaGuiChildProcess $launchRequest
     Write-AtaraxiaGuiWorkflowDebug 'gui_agent_process_started' ([ordered]@{process_id=$script:process.Id;host_executable=$hostPath;task_path=$script:guiScreenState.task_path;stdout_path=$script:processStdout;stderr_path=$script:processStderr;debug_log_path=$script:workflowDebugLogPath})
     $script:guiProcessState=Start-AtaraxiaGuiProcessState $script:guiProcessState
-    Set-AtaraxiaGuiStatusText (Get-AppText 'gui_running_workflow');$Progress.IsIndeterminate=$true;Set-RunTaskIcon $true;$RunTask.IsEnabled=$true;$EditLast.IsEnabled=$false
+    Set-AtaraxiaGuiStatusText (Get-AppText 'gui_running_workflow');$Progress.IsIndeterminate=$true;Set-RunTaskIcon $true;$RunTask.IsEnabled=$true
 }
 
 function Receive-AtaraxiaProcessOutput {
@@ -630,17 +671,12 @@ function Receive-AtaraxiaProcessOutput {
     Finish-AtaraxiaProcess
 }
 
-function Select-AtaraxiaSessionFromSelector {
-    if($script:sessionSelectionState.is_synchronizing -or $null -eq $SessionSelector.SelectedItem){return}
-    Select-AtaraxiaDrawerSession ([string](Get-AtaraxiaConfig).project_name) $SessionSelector.SelectedItem
-}
-
-function Set-AtaraxiaCommonPromptForCurrentScope([ValidateSet('project','session')][string]$Scope) {
-    $initial='';$title=Get-AppText $(if($Scope -eq 'project'){'gui_project_prompt'}else{'gui_session_prompt'})
-    if($Scope -eq 'project'){$path=Get-ActiveProjectPath;$metadata=Join-Path $path 'project.json';if(Test-AtaraxiaStoreFile $metadata $script:guiJsonFileStore){$value=(Read-AtaraxiaGuiJsonFile $metadata).PSObject.Properties['common_prompt'];if($null -ne $value){$initial=[string]$value.Value}}}
-    else{if([string]::IsNullOrWhiteSpace($script:guiScreenState.task_path)){return};$path=Split-Path -Parent $script:guiScreenState.task_path;$metadata=Join-Path $path 'session.json';if(Test-AtaraxiaStoreFile $metadata $script:guiJsonFileStore){$value=(Read-AtaraxiaGuiJsonFile $metadata).PSObject.Properties['common_prompt'];if($null -ne $value){$initial=[string]$value.Value}}}
+function Edit-AtaraxiaCommonPrompt([ValidateSet('project','session')][string]$Scope,[string]$Path) {
+    Assert-ProjectManagerIdle;if([string]::IsNullOrWhiteSpace($Path)){return}
+    $initial='';$title=Get-AppText $(if($Scope -eq 'project'){'gui_project_prompt'}else{'gui_session_prompt'});$metadata=Join-Path $Path $(if($Scope -eq 'project'){'project.json'}else{'session.json'})
+    if(Test-AtaraxiaStoreFile $metadata $script:guiJsonFileStore){$value=(Read-AtaraxiaGuiJsonFile $metadata).PSObject.Properties['common_prompt'];if($null -ne $value){$initial=[string]$value.Value}}
     $text=Show-CommonPromptDialog $title $initial;if($null -eq $text){return}
-    Save-AtaraxiaCommonPrompt $Scope $path $text
+    Save-AtaraxiaCommonPrompt $Scope $Path $text
 }
 
 function Save-AtaraxiaCommonPrompt([ValidateSet('project','session')][string]$Scope,[string]$Path,[string]$Text) {
@@ -648,30 +684,36 @@ function Save-AtaraxiaCommonPrompt([ValidateSet('project','session')][string]$Sc
 }
 
 function New-AtaraxiaProjectFromGui {
-    Assert-ProjectManagerIdle;$name=Show-ProjectNameDialog (Get-AppText 'gui_new_project') '';if([string]::IsNullOrWhiteSpace($name)){return}
-    $null=Prepare-AtaraxiaGuiProject (New-AtaraxiaGuiProjectSessionAdapters) (Get-ProjectsRoot) $name ([string](Get-AtaraxiaConfig).project_name);Reset-LoadedTask;Refresh-AtaraxiaSessionSelector;Refresh-ProjectSessionTree
+    Assert-ProjectManagerIdle;$name=Show-ProjectNameDialog (Get-AppText 'gui_new_project') '' (Get-AppText 'gui_project_name_hint');if([string]::IsNullOrWhiteSpace($name)){return}
+    $null=Prepare-AtaraxiaGuiProject (New-AtaraxiaGuiProjectSessionAdapters) (Get-ProjectsRoot) $name ([string](Get-AtaraxiaConfig).project_name);Reset-LoadedTask;Refresh-ProjectSessionTree
+}
+function Request-AtaraxiaNewProjectDialog {
+    if($script:guiProcessState.phase -eq 'running' -or $null -ne $script:process){$script:pendingNewProjectDialog=$true;Set-AtaraxiaGuiStatusText (Get-AppText 'gui_project_dialog_queued');return}
+    New-AtaraxiaProjectFromGui
 }
 function Rename-AtaraxiaProjectFromGui([string]$ProjectName) {
     Assert-ProjectManagerIdle;$old=$ProjectName;if([string]::IsNullOrWhiteSpace($old)){return};$name=Show-ProjectNameDialog (Get-AppText 'gui_rename_project') $old;if([string]::IsNullOrWhiteSpace($name) -or $name -ceq $old){return}
-    $config=Get-AtaraxiaConfig;$result=Rename-AtaraxiaGuiProject (New-AtaraxiaGuiProjectSessionAdapters) (Get-ProjectsRoot) $old $name ([string]$config.project_name);if($result.active_project_changed){Reset-LoadedTask;Refresh-AtaraxiaSessionSelector};Refresh-ProjectSessionTree
+    $config=Get-AtaraxiaConfig;$result=Rename-AtaraxiaGuiProject (New-AtaraxiaGuiProjectSessionAdapters) (Get-ProjectsRoot) $old $name ([string]$config.project_name);if($result.active_project_changed){Reset-LoadedTask};Refresh-ProjectSessionTree
 }
 
 function Wire-AtaraxiaEvents {
     Register-AtaraxiaGuiViewAction $script:guiViewPort 'recent_sessions_group' 'expanded_change' {param($expanded)$script:guiScreenState.recent_sessions_expanded=[bool]$expanded}
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'new_project' 'activate' {try{New-AtaraxiaProjectFromGui}catch{Report-AtaraxiaGuiError $_ 'new_project'}}
+    Register-AtaraxiaGuiViewAction $script:guiViewPort 'new_project' 'activate' {try{Request-AtaraxiaNewProjectDialog}catch{Report-AtaraxiaGuiError $_ 'new_project'}}
     $SettingsToggle.ToolTip=Get-AppText 'gui_task_settings';$CloseSettings.ToolTip=Get-AppText 'gui_close_settings';$SettingsTitle.Text=Get-AppText 'gui_task_settings'
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'settings_toggle' 'activate' {Invoke-AtaraxiaGuiNavigation 'open_settings';if(-not $script:modelParameterEditorState.initialized){$null=Set-AtaraxiaModelParameterEditorLoading $script:modelParameterEditorState $true;try{Refresh-AtaraxiaModelSelector}finally{$null=Set-AtaraxiaModelParameterEditorLoading $script:modelParameterEditorState $false};Initialize-AtaraxiaModelParameterEditor;$null=Set-AtaraxiaModelParameterEditorInitialized $script:modelParameterEditorState $true}}
+    Register-AtaraxiaGuiViewAction $script:guiViewPort 'settings_toggle' 'activate' {
+        Invoke-AtaraxiaGuiNavigation 'open_settings'
+        if(-not $script:modelParameterEditorState.initialized){
+            $null=Set-AtaraxiaModelParameterEditorLoading $script:modelParameterEditorState $true
+            try {
+                Initialize-AtaraxiaModelParameterEditor
+                $null=Set-AtaraxiaModelParameterEditorInitialized $script:modelParameterEditorState $true
+            } catch { Report-AtaraxiaGuiError $_ 'initialize_model_editor' }
+            finally { $null=Set-AtaraxiaModelParameterEditorLoading $script:modelParameterEditorState $false }
+            try { Refresh-AtaraxiaModelSelector }
+            catch { Report-AtaraxiaGuiError $_ 'refresh_models_on_settings' }
+        }
+    }
     Register-AtaraxiaGuiViewAction $script:guiViewPort 'close_settings' 'activate' {Invoke-AtaraxiaGuiNavigation 'close_settings'}
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'new_session' 'activate' {try{New-AtaraxiaSessionFromCurrentProject}catch{Report-AtaraxiaGuiError $_ 'new_session'}}
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'rename_session_menu' 'activate' {try{Invoke-AtaraxiaGuiSessionRename}catch{Report-AtaraxiaGuiError $_ 'rename_session'}}
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'session_selector' 'selection_change' {try{Select-AtaraxiaSessionFromSelector}catch{Report-AtaraxiaGuiError $_ 'select_session'}}
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'project_prompt' 'activate' {try{Set-AtaraxiaCommonPromptForCurrentScope 'project'}catch{Report-AtaraxiaGuiError $_ 'edit_project_prompt'}}
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'session_prompt_button' 'activate' {try{Set-AtaraxiaCommonPromptForCurrentScope 'session'}catch{Report-AtaraxiaGuiError $_ 'edit_session_prompt'}}
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'other_session' 'activate' {Invoke-AtaraxiaGuiViewOperation $script:guiViewPort open_context_menu 'other_session'}
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'session_prompt_menu' 'activate' {try{Set-AtaraxiaCommonPromptForCurrentScope 'session'}catch{Report-AtaraxiaGuiError $_ 'edit_session_prompt'}}
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'copy_session_id_menu' 'activate' {$session=$SessionSelector.SelectedItem;if($null -ne $session){Set-AtaraxiaGuiClipboardText $script:guiViewPort ([string]$session.id)}}
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'create_task' 'activate' {try{New-AtaraxiaSessionFromCurrentProject;Invoke-AtaraxiaGuiViewOperation $script:guiViewPort focus 'goal'}catch{Report-AtaraxiaGuiError $_ 'create_task'}}
-    Register-AtaraxiaGuiViewAction $script:guiViewPort 'edit_last' 'activate' {$conversation=Get-AtaraxiaConversation (Join-Path (Split-Path -Parent $script:guiScreenState.task_path) 'conversation.json');$last=@($conversation.entries|Where-Object{$_.kind -eq 'user_query'}|Select-Object -Last 1);if($last.Count -gt 0){Invoke-AtaraxiaGuiViewOperation $script:guiViewPort set_text_focus_end 'goal' ([string]$last[0].body);$script:guiScreenState.editing=$true}}
     $runTaskAction={param($Origin)Write-AtaraxiaGuiWorkflowDebug 'gui_run_action_invoked' ([ordered]@{origin=[string]$Origin;process_phase=[string]$script:guiProcessState.phase;request_length=([string]$Goal.Text).Length});try{if($script:guiProcessState.phase -eq 'running'){Stop-AtaraxiaRun}else{$replace=$script:guiScreenState.editing;Start-AtaraxiaProcess ([string]$Goal.Text) -ReplaceLatest:$replace}}catch{Write-AtaraxiaGuiWorkflowDebug 'gui_run_action_failed' ([ordered]@{origin=[string]$Origin;exception_type=$_.Exception.GetType().FullName;exception=$_.Exception.Message});Report-AtaraxiaGuiError $_ 'run_task'}}.GetNewClosure()
     Register-AtaraxiaGuiViewAction $script:guiViewPort 'run_task' 'activate' {& $runTaskAction 'button'}.GetNewClosure()
     Register-AtaraxiaGuiViewAction $script:guiViewPort 'goal' 'submit' {& $runTaskAction 'enter'}.GetNewClosure()
@@ -682,17 +724,27 @@ function Wire-AtaraxiaEvents {
     Register-AtaraxiaGuiViewAction $script:guiViewPort 'browse_workspace' 'activate' {$picked=Show-AtaraxiaPathPicker -Owner $window -Kind folder -Title (Get-AppText 'gui_browse_folder') -InitialDirectory $Workspace.Text;if($picked){$Workspace.Text=$picked}}
     Register-AtaraxiaGuiViewAction $script:guiViewPort 'kobold_toggle' 'activate' {Toggle-KoboldCppFromGui}
     Register-AtaraxiaGuiViewAction $script:guiViewPort 'main_window' 'close' {if($script:modelParameterEditorState.dirty -and (Test-AtaraxiaModelParameterEditorOverwriteAllowed $script:modelParameterEditorState)){try{Save-AtaraxiaModelParameters}catch{Report-AtaraxiaGuiError $_ 'save_settings_on_close'}};if($null -ne $script:process){Stop-AtaraxiaRun}}
-    $pollState=[pscustomobject]@{last_poll=[DateTime]::MinValue};$guiInstanceForPolling=$script:guiInstance;$guiViewPortForPolling=$script:guiViewPort
-    $pollTick={try{if(Test-AtaraxiaGuiActivationRequested $guiInstanceForPolling){Invoke-AtaraxiaGuiViewOperation $guiViewPortForPolling activate_window 'main_window'};Receive-AtaraxiaProcessOutput;Complete-KoboldCppAcquisitionIfFinished;$now=[DateTime]::UtcNow;if(Test-AtaraxiaGuiPollingIntervalElapsed $now $pollState.last_poll 2000){$pollState.last_poll=$now;Update-KoboldConnectionIndicator}}catch{Report-AtaraxiaGuiError $_ 'gui_timer_tick'}}.GetNewClosure()
+    $guiInstanceForPolling=$script:guiInstance;$guiViewPortForPolling=$script:guiViewPort
+    $pollTick={try{if(Test-AtaraxiaGuiActivationRequested $guiInstanceForPolling){Invoke-AtaraxiaGuiViewOperation $guiViewPortForPolling activate_window 'main_window'};Receive-AtaraxiaProcessOutput;Complete-KoboldCppAcquisitionIfFinished}catch{Report-AtaraxiaGuiError $_ 'gui_timer_tick'}}.GetNewClosure()
     $script:uiTimer=Start-AtaraxiaGuiViewTimer $script:guiViewPort 250 $pollTick
 }
 
 $minimumSplashMilliseconds=1100
 if($null -ne $script:splashWindow){$remaining=[Math]::Max(0,$minimumSplashMilliseconds-[int]$script:splashShownAt.ElapsedMilliseconds);Wait-AtaraxiaGuiViewDelay $script:guiViewPort $remaining;$script:splashWindow.Close();$script:splashWindow=$null}
+$unhandledExceptionLogState=[pscustomobject]@{logged=$false}
+$recordUnhandledGuiException={param($Exception,[string]$Context)if($unhandledExceptionLogState.logged){return};$unhandledExceptionLogState.logged=$true;try{$result=Write-AtaraxiaGuiErrorLog $Exception $Context;if(-not $result.written){[Console]::Error.WriteLine('Ataraxia GUI unhandled exception log failed: '+$result.error)}}catch{[Console]::Error.WriteLine('Ataraxia GUI unhandled exception log failed: '+$_.Exception.ToString())}}.GetNewClosure()
+$dispatcherUnhandledException={param($sender,$eventArgs)& $recordUnhandledGuiException $eventArgs.Exception 'dispatcher_unhandled'}.GetNewClosure()
+$domainUnhandledException={param($sender,$eventArgs)if($eventArgs.IsTerminating){& $recordUnhandledGuiException $eventArgs.ExceptionObject 'process_unhandled'}}.GetNewClosure()
+$dispatcherUnhandledExceptionRegistered=$false;$domainUnhandledExceptionRegistered=$false
 try {
+    $window.Dispatcher.Add_UnhandledException($dispatcherUnhandledException);$dispatcherUnhandledExceptionRegistered=$true
+    [AppDomain]::CurrentDomain.Add_UnhandledException($domainUnhandledException);$domainUnhandledExceptionRegistered=$true
     Set-AtaraxiaLanguage ([string](Get-AtaraxiaConfig).interface_language)
     Load-AtaraxiaThemePreference
-    Refresh-AtaraxiaSessionSelector
+    try {
+        Initialize-AtaraxiaModelParameterEditor
+        $null=Set-AtaraxiaModelParameterEditorInitialized $script:modelParameterEditorState $true
+    } catch { Report-AtaraxiaGuiError $_ 'initialize_model_editor' }
     Refresh-ProjectSessionTree
     Wire-AtaraxiaEvents
     if(-not [string]::IsNullOrWhiteSpace([string](Get-AtaraxiaConfig).project_name)){$activeProject=Get-AtaraxiaProjectPath (Get-ProjectsRoot) ([string](Get-AtaraxiaConfig).project_name);if(Test-AtaraxiaStorePath $activeProject 'Container' $script:guiJsonFileStore){$script:guiScreenState.pending_session_project=''}}
@@ -701,10 +753,11 @@ try {
     $null=$window.ShowDialog()
 } catch {
     if($null -ne $script:splashWindow){$script:splashWindow.Close()}
-    $startupError=$_;$startupLog=Write-AtaraxiaGuiErrorLog $startupError 'startup'
-    if($startupLog.written){[Console]::Error.WriteLine('Ataraxia GUI error log: '+$startupLog.path)}else{[Console]::Error.WriteLine('Ataraxia GUI error log could not be written: '+$startupLog.error)}
+    if(-not $unhandledExceptionLogState.logged){$startupError=$_;$startupLog=Write-AtaraxiaGuiErrorLog $startupError 'startup';if($startupLog.written){[Console]::Error.WriteLine('Ataraxia GUI error log: '+$startupLog.path)}else{[Console]::Error.WriteLine('Ataraxia GUI error log could not be written: '+$startupLog.error)}}
     throw
 } finally {
+    if($dispatcherUnhandledExceptionRegistered){$window.Dispatcher.Remove_UnhandledException($dispatcherUnhandledException)}
+    if($domainUnhandledExceptionRegistered){[AppDomain]::CurrentDomain.Remove_UnhandledException($domainUnhandledException)}
     if($null -ne $script:uiTimer){Stop-AtaraxiaGuiViewTimer $script:guiViewPort $script:uiTimer}
     Stop-KoboldCppOnGuiExit
     if($null -ne $script:process){$null=Stop-AtaraxiaGuiChildProcess $script:process 3000}

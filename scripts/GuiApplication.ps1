@@ -9,20 +9,6 @@ function New-AtaraxiaGuiStartupPlan([string]$ScriptPath,[string]$ConfigPath='',[
     return [pscustomobject][ordered]@{show_splash=(-not [bool]$NoSplash);argument_text=($arguments -join ' ');arguments=$arguments}
 }
 
-function Test-AtaraxiaGuiPollingIntervalElapsed([datetime]$Now,[datetime]$LastPoll,[int]$IntervalMilliseconds=2000) {
-    if($IntervalMilliseconds -lt 0){throw 'GUI polling interval cannot be negative.'}
-    return $Now.Subtract($LastPoll).TotalMilliseconds -ge $IntervalMilliseconds
-}
-
-function New-AtaraxiaGuiSessionSelectionState {
-    return [pscustomobject]@{is_synchronizing=$false}
-}
-
-function Set-AtaraxiaGuiSessionSelectionSynchronization([object]$State,[bool]$IsSynchronizing) {
-    if($null -eq $State){throw 'Session selection state is required.'}
-    return [pscustomobject]@{state=[pscustomobject]@{is_synchronizing=$IsSynchronizing};selection_requested=(-not $IsSynchronizing)}
-}
-
 function Resolve-AtaraxiaGuiSessionTaskPath([string]$ProjectPath,[string]$SessionPath,[scriptblock]$ReadMetadata) {
     if($null -eq $ReadMetadata){throw 'A session metadata reader must be provided.'}
     $project=[IO.Path]::GetFullPath($ProjectPath).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
@@ -60,10 +46,11 @@ function Build-AtaraxiaGuiProjectSessionOverview([string]$ProjectsRoot,[string]$
     return [pscustomobject][ordered]@{projects=$projects.ToArray();recent_sessions=$recentItems.ToArray()}
 }
 
-function New-AtaraxiaGuiProjectSessionDependencies([scriptblock]$ListProjects,[scriptblock]$ResolveProjectPath,[scriptblock]$ListSessions,[scriptblock]$ListRecentSessions,[scriptblock]$ProjectExists,[scriptblock]$CreateProject,[scriptblock]$RenameProject,[scriptblock]$CreateSession,[scriptblock]$RenameSession,[scriptblock]$ActivateProject,[scriptblock]$RemoveProject=$null) {
+function New-AtaraxiaGuiProjectSessionDependencies([scriptblock]$ListProjects,[scriptblock]$ResolveProjectPath,[scriptblock]$ListSessions,[scriptblock]$ListRecentSessions,[scriptblock]$ProjectExists,[scriptblock]$CreateProject,[scriptblock]$RenameProject,[scriptblock]$CreateSession,[scriptblock]$RenameSession,[scriptblock]$ActivateProject,[scriptblock]$RemoveProject=$null,[scriptblock]$RemoveSession=$null) {
     foreach($port in @($ListProjects,$ResolveProjectPath,$ListSessions,$ListRecentSessions,$ProjectExists,$CreateProject,$RenameProject,$CreateSession,$RenameSession,$ActivateProject)){if($port -isnot [scriptblock]){throw 'Project/session application dependencies must be explicit adapters.'}}
     if($null -ne $RemoveProject -and $RemoveProject -isnot [scriptblock]){throw 'Project cleanup dependency must be a script adapter.'}
-    return [pscustomobject]@{list_projects=$ListProjects;resolve_project_path=$ResolveProjectPath;list_sessions=$ListSessions;list_recent_sessions=$ListRecentSessions;project_exists=$ProjectExists;create_project=$CreateProject;rename_project=$RenameProject;create_session=$CreateSession;rename_session=$RenameSession;activate_project=$ActivateProject;remove_project=$RemoveProject}
+    if($null -ne $RemoveSession -and $RemoveSession -isnot [scriptblock]){throw 'Session removal dependency must be a script adapter.'}
+    return [pscustomobject]@{list_projects=$ListProjects;resolve_project_path=$ResolveProjectPath;list_sessions=$ListSessions;list_recent_sessions=$ListRecentSessions;project_exists=$ProjectExists;create_project=$CreateProject;rename_project=$RenameProject;create_session=$CreateSession;rename_session=$RenameSession;activate_project=$ActivateProject;remove_project=$RemoveProject;remove_session=$RemoveSession}
 }
 
 function Remove-AtaraxiaGuiCreatedProject([object]$Dependencies,[string]$ProjectsRoot,[string]$ProjectName) {
@@ -131,6 +118,26 @@ function Rename-AtaraxiaGuiSession([object]$Dependencies,[string]$SessionPath,[s
     return & $Dependencies.rename_session $SessionPath $Title $Source
 }
 
+function Remove-AtaraxiaGuiSession([object]$Dependencies,[string]$ProjectPath,[string]$SessionPath) {
+    if($null -eq $Dependencies -or $Dependencies.remove_session -isnot [scriptblock]){throw 'Session removal adapter is not configured.'}
+    $project=[IO.Path]::GetFullPath($ProjectPath).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $sessionsRoot=[IO.Path]::GetFullPath((Join-Path $project 'sessions')).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $session=[IO.Path]::GetFullPath($SessionPath)
+    if(-not $session.StartsWith($sessionsRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetDirectoryName($session) -ine $sessionsRoot){throw 'The session to remove is outside its project sessions directory.'}
+    & $Dependencies.remove_session $session|Out-Null
+    return $true
+}
+
+function Remove-AtaraxiaGuiProject([object]$Dependencies,[string]$ProjectsRoot,[string]$ProjectName) {
+    if($null -eq $Dependencies -or $Dependencies.remove_project -isnot [scriptblock]){throw 'Project removal adapter is not configured.'}
+    if([string]::IsNullOrWhiteSpace($ProjectName) -or [IO.Path]::GetFileName($ProjectName) -cne $ProjectName -or $ProjectName -in @('.','..')){throw 'The project to remove must be a direct child of the projects root.'}
+    $root=[IO.Path]::GetFullPath($ProjectsRoot).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $project=[IO.Path]::GetFullPath((Join-Path $root $ProjectName))
+    if([IO.Path]::GetDirectoryName($project) -ine $root){throw 'The project to remove is outside the projects root.'}
+    & $Dependencies.remove_project $root $ProjectName|Out-Null
+    return $true
+}
+
 function ConvertFrom-AtaraxiaGuiRunOutput([string]$Line) {
     $match=[regex]::Match($Line,'^\s*Run:\s*(?<role>\S.*?)\s*$')
     if(-not $match.Success){return $null}
@@ -146,8 +153,10 @@ function Get-AtaraxiaGuiProcessUpdate([string[]]$Lines,[string]$ErrorText='') {
         if($null -ne $event){$events.Add($event)}
         if($line -match '^\s*Result:\s*'){$resultEvents.Add($line.Trim())}
     }
-    $cleanError=[regex]::Replace($ErrorText,'\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))','') -replace '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]',''
-    return [pscustomobject][ordered]@{role_events=@($events);result_events=@($resultEvents);error_text=$cleanError.Trim()}
+    $responseMarker='[ATARAXIA_MODEL_RESPONSE_JSON]';$markerIndex=$ErrorText.IndexOf($responseMarker,[StringComparison]::Ordinal)
+    if($markerIndex -ge 0){$errorPrefix=$ErrorText.Substring(0,$markerIndex);$rawResponseSuffix=$ErrorText.Substring($markerIndex+$responseMarker.Length);$cleanPrefix=[regex]::Replace($errorPrefix,'\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))','') -replace '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]','';$cleanError=$cleanPrefix.TrimEnd()+$rawResponseSuffix}
+    else{$cleanError=[regex]::Replace($ErrorText,'\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))','') -replace '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]','';$cleanError=$cleanError.Trim()}
+    return [pscustomobject][ordered]@{role_events=@($events);result_events=@($resultEvents);error_text=$cleanError}
 }
 
 function Resolve-AtaraxiaGuiKoboldStatus([bool]$ApiReachable,[bool]$ManagedProcessRunning,[bool]$SetupProcessRunning,[bool]$StopRequested=$false) {
@@ -163,24 +172,40 @@ function Resolve-AtaraxiaGuiKoboldToggleAction([ValidateSet('connected','startin
     return 'start'
 }
 
-function Test-AtaraxiaGuiKoboldCppReadiness([string]$Endpoint,[scriptblock]$GetResponse,[int]$TimeoutMilliseconds=250) {
+function Get-AtaraxiaGuiKoboldCppReadiness([string]$Endpoint,[scriptblock]$GetResponse,[int]$TimeoutMilliseconds=1000) {
     if($GetResponse -isnot [scriptblock]){throw 'A KoboldCpp HTTP response adapter is required.'}
     if($TimeoutMilliseconds -lt 1){throw 'KoboldCpp HTTP timeout must be positive.'}
-    try {
-        $baseUri=$null
-        if(-not [uri]::TryCreate($Endpoint,[UriKind]::Absolute,[ref]$baseUri) -or $baseUri.Scheme -notin @('http','https') -or [string]::IsNullOrWhiteSpace($baseUri.Host)){return $false}
-        $prefix=$baseUri.AbsolutePath.TrimEnd('/');if($prefix -match '/(api|v1)$'){$prefix=$prefix.Substring(0,$prefix.LastIndexOf('/'))}
-        $makeUri={param([string]$Path)$builder=[UriBuilder]::new($baseUri);$builder.Path=($prefix+$Path);$builder.Query='';$builder.Fragment='';return $builder.Uri}.GetNewClosure()
-        $versionUri=& $makeUri '/api/extra/version';$versionResponse=& $GetResponse $versionUri $TimeoutMilliseconds
-        if($null -eq $versionResponse -or [int]$versionResponse.status_code -ne 200){return $false}
-        $versionData=[string]$versionResponse.body|ConvertFrom-Json -ErrorAction Stop
-        if([string]::IsNullOrWhiteSpace([string]$versionData.version)){return $false}
-        $modelUri=& $makeUri '/api/v1/model';$modelResponse=& $GetResponse $modelUri $TimeoutMilliseconds
-        if($null -eq $modelResponse -or [int]$modelResponse.status_code -ne 200){return $false}
-        $modelData=[string]$modelResponse.body|ConvertFrom-Json -ErrorAction Stop
-        $modelName=[string]$modelData.result
-        return (-not [string]::IsNullOrWhiteSpace($modelName) -and $modelName -ne 'koboldcpp/protected-model')
-    } catch {return $false}
+    $baseUri=$null;$probes=[System.Collections.Generic.List[object]]::new()
+    if(-not [uri]::TryCreate($Endpoint,[UriKind]::Absolute,[ref]$baseUri) -or $baseUri.Scheme -notin @('http','https') -or [string]::IsNullOrWhiteSpace($baseUri.Host)){return [pscustomobject][ordered]@{reachable=$false;failure_reason='invalid_endpoint';version='';model='';probes=@()}}
+    $prefix=$baseUri.AbsolutePath.TrimEnd('/');if($prefix -match '/(api|v1)$'){$prefix=$prefix.Substring(0,$prefix.LastIndexOf('/'))}
+    $makeUri={param([string]$Path)$builder=[UriBuilder]::new($baseUri);$builder.Path=($prefix+$Path);$builder.Query='';$builder.Fragment='';return $builder.Uri}.GetNewClosure()
+    $version='';$model=''
+    foreach($probeSpec in @(@{route='/api/extra/version';field='version'},@{route='/api/v1/model';field='model'})){
+        $timer=[Diagnostics.Stopwatch]::StartNew();$statusCode=0;$failureReason='';$response=$null
+        try {
+            $response=& $GetResponse (& $makeUri $probeSpec.route) $TimeoutMilliseconds
+            if($null -eq $response){$failureReason='empty_response'}else{
+                $statusCode=[int]$response.status_code
+                $errorKindProperty=$response.PSObject.Properties['error_kind'];if($null -ne $errorKindProperty -and -not [string]::IsNullOrWhiteSpace([string]$errorKindProperty.Value)){$failureReason=[string]$errorKindProperty.Value}
+                elseif($statusCode -ne 200){$failureReason='http_status'}
+                else {
+                    try{$data=[string]$response.body|ConvertFrom-Json -ErrorAction Stop}catch{$failureReason='invalid_json';$data=$null}
+                    if($failureReason -eq ''){
+                        if($probeSpec.field -eq 'version'){$version=[string]$data.version;if([string]::IsNullOrWhiteSpace($version)){$failureReason='missing_version'}}
+                        else{$model=[string]$data.result;if([string]::IsNullOrWhiteSpace($model)){$failureReason='missing_model'}elseif($model -eq 'koboldcpp/protected-model'){$failureReason='model_not_ready'}}
+                    }
+                }
+            }
+        }catch{$failureReason='request_failed';if($_.Exception -is [Net.WebException]){$statusName=[string]$_.Exception.Status;$failureReason=switch($statusName){'Timeout'{'timeout'}'NameResolutionFailure'{'name_resolution_failed'}'ConnectFailure'{'connection_failed'}'ConnectionClosed'{'connection_closed'}'ReceiveFailure'{'receive_failed'}'SendFailure'{'send_failed'}default{'request_failed'}}}}finally{$timer.Stop()}
+        $probes.Add([pscustomobject][ordered]@{route=[string]$probeSpec.route;status_code=$statusCode;elapsed_ms=[long]$timer.ElapsedMilliseconds;failure_reason=$failureReason})
+        if($failureReason -ne ''){return [pscustomobject][ordered]@{reachable=$false;failure_reason=$failureReason;version=$version;model=$model;probes=@($probes.ToArray())}}
+    }
+    return [pscustomobject][ordered]@{reachable=$true;failure_reason='';version=$version;model=$model;probes=@($probes.ToArray())}
+}
+
+function Test-AtaraxiaGuiKoboldCppReadiness([string]$Endpoint,[scriptblock]$GetResponse,[int]$TimeoutMilliseconds=1000) {
+    $result=Get-AtaraxiaGuiKoboldCppReadiness $Endpoint $GetResponse $TimeoutMilliseconds
+    return [bool]$result.reachable
 }
 
 function New-AtaraxiaGuiKoboldLaunchPlan([object]$Settings,[string]$ApplicationRoot,[scriptblock]$PathExists,[scriptblock]$ResolveSettings,[scriptblock]$BuildArguments) {

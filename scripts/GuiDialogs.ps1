@@ -28,7 +28,7 @@ function Invoke-AtaraxiaGuiDialogService([object]$Service,[ValidateSet('message'
             $Title=[string]$Arguments[0];$Kind=[string]$Arguments[1];$Message=[string]$Arguments[2];$Confirm=[bool]$Arguments[3];$PrimaryLabel=[string]$Arguments[4];$SecondaryLabel=[string]$Arguments[5]
             if([string]::IsNullOrWhiteSpace($Title)){$Title=& $text 'gui_title'}
             $icon=switch($Kind){'warning'{'dialog-warning'}'error'{'dialog-error'}'question'{'dialog-question'}default{'dialog-info'}};$kindName=if($Confirm){'confirm'}else{'message'}
-            if($Confirm){if([string]::IsNullOrWhiteSpace($PrimaryLabel)){$PrimaryLabel=& $text 'gui_yes'};if([string]::IsNullOrWhiteSpace($SecondaryLabel)){$SecondaryLabel=& $text 'gui_no'}}else{if([string]::IsNullOrWhiteSpace($PrimaryLabel)){$PrimaryLabel=& $text 'gui_ok'};if($Kind -eq 'error'){$SecondaryLabel=& $text 'gui_copy_error'}elseif([string]::IsNullOrWhiteSpace($SecondaryLabel)){$SecondaryLabel=& $text 'gui_cancel'}}
+            if($Confirm){if([string]::IsNullOrWhiteSpace($PrimaryLabel)){$PrimaryLabel=& $text 'gui_continue'};if([string]::IsNullOrWhiteSpace($SecondaryLabel)){$SecondaryLabel=& $text 'gui_cancel'}}else{if([string]::IsNullOrWhiteSpace($PrimaryLabel)){$PrimaryLabel=& $text 'gui_ok'};if($Kind -eq 'error'){$SecondaryLabel=& $text 'gui_copy_error'}elseif([string]::IsNullOrWhiteSpace($SecondaryLabel)){$SecondaryLabel=& $text 'gui_cancel'}}
             $contract=& $create $Service.definitions $kindName $Title $Message '' $icon $PrimaryLabel $SecondaryLabel
             $raw=& $Service.renderer $contract
             $normalized=ConvertTo-AtaraxiaDialogContractResult $contract $raw
@@ -37,6 +37,7 @@ function Invoke-AtaraxiaGuiDialogService([object]$Service,[ValidateSet('message'
         {$_ -in @('input','multiline','project_name','common_prompt')} {
             $kind=if($Operation -in @('multiline','common_prompt')){'multiline'}else{'input'};$Title=[string]$Arguments[0];$InitialValue=if($Arguments.Count -gt 1){[string]$Arguments[1]}else{''};$Message=if($Arguments.Count -gt 2){[string]$Arguments[2]}else{''}
             $contract=& $create $Service.definitions $kind $Title $Message $InitialValue $(if($kind -eq 'input'){'dialog-input'}else{'dialog-text'}) (& $text 'gui_confirm') (& $text 'gui_cancel')
+            if($Operation -eq 'project_name'){$contract.show_message=$false}
             $raw=& $Service.renderer $contract
             $normalized=ConvertTo-AtaraxiaDialogContractResult $contract $raw
             return & $resolve $contract $normalized

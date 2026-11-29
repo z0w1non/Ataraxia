@@ -14,8 +14,10 @@ function ConvertFrom-AtaraxiaSvgGeometry([string]$SvgText) {
 
 function ConvertTo-AtaraxiaConversationView([object]$Conversation,[object]$State,[System.Collections.IDictionary]$RoleIconGeometry=@{},[object]$Task=$null) {
     $items=[System.Collections.Generic.List[object]]::new()
-    foreach($entry in @($Conversation.entries)){
-        $items.Add([pscustomobject]@{body=[string]$entry.body;kind='user';role='';icon_geometry='';timestamp=[string]$entry.timestamp})
+    $conversationEntries=@($Conversation.entries)
+    for($entryIndex=0;$entryIndex -lt $conversationEntries.Count;$entryIndex++){
+        $entry=$conversationEntries[$entryIndex]
+        $items.Add([pscustomobject]@{body=[string]$entry.body;kind='user';role='';icon_geometry='';timestamp=[string]$entry.timestamp;entry_index=$entryIndex})
     }
     $lastReport=$null
     $roles=@{}

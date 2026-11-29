@@ -31,6 +31,13 @@ function Format-AtaraxiaGuiErrorLogEntry([object]$ErrorRecord,[string]$Context) 
     $lines.Add('=== End error ===');return ($lines -join [Environment]::NewLine)+[Environment]::NewLine+[Environment]::NewLine
 }
 
+function Format-AtaraxiaGuiErrorStatusText([object]$ErrorRecord,[string]$Context,[object]$LogResult) {
+    if($null -eq $LogResult -or $null -eq $LogResult.PSObject.Properties['written'] -or $null -eq $LogResult.PSObject.Properties['path'] -or $null -eq $LogResult.PSObject.Properties['error']){throw 'GUI error status requires a log result.'}
+    $lines=[System.Collections.Generic.List[string]]::new();$lines.Add((Format-AtaraxiaGuiErrorLogEntry $ErrorRecord $Context).TrimEnd())
+    if($LogResult.written){$lines.Add('Log file: '+[string]$LogResult.path)}else{$lines.Add('Log file write failed: '+[string]$LogResult.error);$lines.Add('Log path: '+[string]$LogResult.path)}
+    return $lines -join [Environment]::NewLine
+}
+
 function Write-AtaraxiaGuiErrorLog([object]$ErrorRecord,[string]$Context='GUI',[string]$Path='',[object]$Dependencies=$null) {
     if($null -eq $ErrorRecord){throw 'GUI error log requires an error record or exception.'}
     if($null -eq $Dependencies){$Dependencies=New-AtaraxiaGuiErrorLogDependencies}

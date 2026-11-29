@@ -15,7 +15,7 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'WorkflowDebugLogging.ps1')
 $script:workflowDebugLogPath=$WorkflowDebugLogPath
 function Write-AgentWorkflowDebug([string]$Event,[System.Collections.IDictionary]$Data){$result=Write-AtaraxiaWorkflowDebugEvent $Event $Data $script:workflowDebugLogPath;if(-not $result.written){[Console]::Error.WriteLine("Workflow debug log write failed: $($result.error)")}}
-trap { $failureMessage=[string]$_.Exception.Message;Write-AgentWorkflowDebug 'agent_runner_failed' ([ordered]@{exception_type=$_.Exception.GetType().FullName;exception=$failureMessage;script=[string]$_.InvocationInfo.ScriptName;line=[int]$_.InvocationInfo.ScriptLineNumber});[Console]::Error.WriteLine($failureMessage);$Host.SetShouldExit(1);exit 1 }
+trap { $failureMessage=[string]$_.Exception.Message;$failureOutput=Format-AgentFailureOutput $_;Write-AgentWorkflowDebug 'agent_runner_failed' ([ordered]@{exception_type=$_.Exception.GetType().FullName;exception=$failureMessage;script=[string]$_.InvocationInfo.ScriptName;line=[int]$_.InvocationInfo.ScriptLineNumber});[Console]::Error.WriteLine($failureOutput);$Host.SetShouldExit(1);exit 1 }
 Write-AgentWorkflowDebug 'agent_runner_started' ([ordered]@{parameter_set=$PSCmdlet.ParameterSetName;step=$Step})
 . (Join-Path $PSScriptRoot 'AgentCore.ps1')
 . (Join-Path $PSScriptRoot 'AgentHarness.ps1')

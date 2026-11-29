@@ -34,6 +34,7 @@ function New-LegacyKoboldCppSettings([object]$Config) {
         server=[pscustomobject][ordered]@{ host=$serverUri.Host; port=$serverUri.Port; generate_path=if ($null -ne $Config.PSObject.Properties['generate_path']) { [string]$Config.generate_path } else { '/v1/chat/completions' } }
         paths=[pscustomobject][ordered]@{ install_directory=if ($null -ne $legacy.PSObject.Properties['install_directory']) { [string]$legacy.install_directory } else { 'runtime/koboldcpp' }; model_directory=if ($null -ne $legacy.PSObject.Properties['model_directory']) { [string]$legacy.model_directory } else { 'models' }; model_file=if ($null -ne $legacy.PSObject.Properties['model_file']) { [string]$legacy.model_file } else { '' }; executable=if ($null -ne $legacy.PSObject.Properties['executable']) { [string]$legacy.executable } else { 'runtime/koboldcpp/koboldcpp.exe' } }
         startup_parameters=@()
+        thinking_enabled=$false
         request_parameters=$requestParameters
         release_tag=if ($null -ne $legacy.PSObject.Properties['release_tag']) { [string]$legacy.release_tag } else { '' }
         sha256=if ($null -ne $legacy.PSObject.Properties['sha256']) { [string]$legacy.sha256 } else { '' }
@@ -48,6 +49,7 @@ function Import-KoboldCppSettings([object]$Config, [string]$ConfigPath,[object]$
         $settings = New-LegacyKoboldCppSettings $Config
     }
     if ($null -eq $settings.server -or $null -eq $settings.paths -or $null -eq $settings.request_parameters -or $null -eq $settings.startup_parameters) { throw "KoboldCpp settings are incomplete: $settingsPath" }
+    $thinkingEnabled=$false;if($null -ne $settings.PSObject.Properties['thinking_enabled']){if($settings.thinking_enabled -isnot [bool]){throw "KoboldCpp setting thinking_enabled must be a boolean: $settingsPath"};$thinkingEnabled=[bool]$settings.thinking_enabled}else{$settings|Add-Member -NotePropertyName thinking_enabled -NotePropertyValue $false}
     $catalogPath=Join-Path (Split-Path -Parent $PSScriptRoot) 'configs/model-parameter-presets.json'
     $catalog=Read-AtaraxiaJsonStoreFile $catalogPath $Dependencies
     $presetPath=Get-AtaraxiaUserModelParameterPresetPath
@@ -71,6 +73,7 @@ function Import-KoboldCppSettings([object]$Config, [string]$ConfigPath,[object]$
     $Config | Add-Member -NotePropertyName api_server -NotePropertyValue "http://${server}:$port" -Force
     $Config | Add-Member -NotePropertyName generate_path -NotePropertyValue ([string]$settings.server.generate_path) -Force
     $Config | Add-Member -NotePropertyName override -NotePropertyValue $effectiveSettings.request_parameters -Force
+    $Config | Add-Member -NotePropertyName thinking_enabled -NotePropertyValue $thinkingEnabled -Force
     $Config | Add-Member -NotePropertyName koboldcpp -NotePropertyValue $settings.paths -Force
     $Config | Add-Member -NotePropertyName koboldcpp_settings_path -NotePropertyValue $settingsPath -Force
     $Config | Add-Member -NotePropertyName koboldcpp_settings -NotePropertyValue $effectiveSettings -Force
@@ -104,6 +107,8 @@ function Get-KoboldCppLaunchArguments([object]$Settings, [string]$ModelPath) {
             $arguments.Add($value)
         }
     }
+    $jinjaConfigured=@($Settings.startup_parameters|Where-Object{[string]$_.name -in @('jinja','jinja_kwargs','jinja-kwargs','jinjathink')}).Count -gt 0
+    if(-not $jinjaConfigured){$arguments.Add('--jinja')}
     return $arguments.ToArray()
 }
 

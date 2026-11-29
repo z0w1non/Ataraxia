@@ -1,15 +1,15 @@
 ﻿function Get-AtaraxiaModelParameterDefinitions {
     @(
-        [pscustomobject]@{key='context_size';help_key='gui_param_help_context_size';kind='number';min=1024.0;max=16384.0;step=256.0;slider_step=256.0;input_width=74;format='0';group='request'},
-        [pscustomobject]@{key='max_tokens';help_key='gui_param_help_max_tokens';kind='number';min=256.0;max=16384.0;step=256.0;slider_step=256.0;input_width=74;format='0';group='request'},
-        [pscustomobject]@{key='temperature';help_key='gui_param_help_temperature';kind='number';min=0.0;max=2.0;step=0.01;slider_step=0.1;format='0.00';group='request'},
-        [pscustomobject]@{key='top_p';help_key='gui_param_help_top_p';kind='number';min=0.0;max=1.0;step=0.01;slider_step=0.05;format='0.00';group='request'},
-        [pscustomobject]@{key='top_k';help_key='gui_param_help_top_k';kind='number';min=0.0;max=200.0;step=1.0;slider_step=10.0;format='0';group='request'},
-        [pscustomobject]@{key='presence_penalty';help_key='gui_param_help_presence_penalty';kind='number';min=-2.0;max=2.0;step=0.01;slider_step=0.2;format='0.00';group='request'},
-        [pscustomobject]@{key='frequency_penalty';help_key='gui_param_help_frequency_penalty';kind='number';min=-2.0;max=2.0;step=0.01;slider_step=0.2;format='0.00';group='request'},
-        [pscustomobject]@{key='repetition_penalty';help_key='gui_param_help_repetition_penalty';kind='number';min=0.0;max=2.0;step=0.01;slider_step=0.1;format='0.00';group='request'},
-        [pscustomobject]@{key='seed';help_key='gui_param_help_seed';kind='number';min=-1.0;max=2147483647.0;step=1.0;slider_step=$null;input_width=104;format='0';group='request'},
-        [pscustomobject]@{key='stop';help_key='gui_param_help_stop';kind='string';group='request';multiline=$true}
+        [pscustomobject]@{key='context_size';label_key='gui_param_context_size';help_key='gui_param_help_context_size';kind='number';min=1024.0;max=16384.0;step=256.0;slider_step=256.0;input_width=74;format='0';group='request'},
+        [pscustomobject]@{key='max_tokens';label_key='gui_param_max_tokens';help_key='gui_param_help_max_tokens';kind='number';min=256.0;max=16384.0;step=256.0;slider_step=256.0;input_width=74;format='0';group='request'},
+        [pscustomobject]@{key='temperature';label_key='gui_param_temperature';help_key='gui_param_help_temperature';kind='number';min=0.0;max=2.0;step=0.01;slider_step=0.1;format='0.00';group='request'},
+        [pscustomobject]@{key='top_p';label_key='gui_param_top_p';help_key='gui_param_help_top_p';kind='number';min=0.0;max=1.0;step=0.01;slider_step=0.05;format='0.00';group='request'},
+        [pscustomobject]@{key='top_k';label_key='gui_param_top_k';help_key='gui_param_help_top_k';kind='number';min=0.0;max=200.0;step=1.0;slider_step=10.0;format='0';group='request'},
+        [pscustomobject]@{key='presence_penalty';label_key='gui_param_presence_penalty';help_key='gui_param_help_presence_penalty';kind='number';min=-2.0;max=2.0;step=0.01;slider_step=0.2;format='0.00';group='request'},
+        [pscustomobject]@{key='frequency_penalty';label_key='gui_param_frequency_penalty';help_key='gui_param_help_frequency_penalty';kind='number';min=-2.0;max=2.0;step=0.01;slider_step=0.2;format='0.00';group='request'},
+        [pscustomobject]@{key='repetition_penalty';label_key='gui_param_repetition_penalty';help_key='gui_param_help_repetition_penalty';kind='number';min=0.0;max=2.0;step=0.01;slider_step=0.1;format='0.00';group='request'},
+        [pscustomobject]@{key='seed';label_key='gui_param_seed';help_key='gui_param_help_seed';kind='number';min=-1.0;max=2147483647.0;step=1.0;slider_step=$null;input_width=104;format='0';group='request'},
+        [pscustomobject]@{key='stop';label_key='gui_param_stop';help_key='gui_param_help_stop';kind='string';group='request';multiline=$true}
     )
 }
 
