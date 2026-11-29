@@ -2,6 +2,7 @@
   "api_type": "koboldcpp",
   "koboldcpp_settings_path": "koboldcpp-settings.json",
   "role_contracts_path": "role-contracts.json",
+  "workflow_settings_path": "workflow-settings.json",
   "agent_harness_path": "agent-harness.json",
   "project_name": "Ataraxia",
   "resources_root": "",

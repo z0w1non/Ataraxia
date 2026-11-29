@@ -1,6 +1,6 @@
 ﻿function Get-AtaraxiaThemePalette {
     param([Parameter(Mandatory)][object]$Definitions,[ValidateSet('light','dark')][string]$Mode)
-    $keys=@('app_background','surface','panel','drawer','primary_text','secondary_text','border','accent','accent_text','icon')
+    $keys=@('app_background','surface','panel','drawer','primary_text','secondary_text','border','accent','accent_text','icon','icon_hover','accent_icon_hover')
     $definitionKeys=@($Definitions.PSObject.Properties|ForEach-Object{$_.Name}|Sort-Object)
     if(($definitionKeys -join ',') -cne 'schema_version,themes'){throw 'GUI theme palette definitions have an unexpected root structure.'}
     if([int]$Definitions.schema_version -ne 1){throw 'Unsupported GUI theme palette schema version.'}

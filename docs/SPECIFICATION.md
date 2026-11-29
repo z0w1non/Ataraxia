@@ -44,7 +44,7 @@ Ataraxia は PowerShell と KoboldCpp を用いてローカルで動作するソ
 
 GUIコントロールの位置関係は、`Grid` の行・列、`DockPanel`、`StackPanel` などの領域分割と、水平・垂直の位置揃え規則で定義する。`Canvas.Left` などの個別座標や、他コントロールとの座標差を加減算して配置を決めない。固定寸法はコントロール自体の大きさや最小サイズを定める場合に限り、位置の代用にしない。配置テストは座標の差分ではなく、所属する領域、行・列、位置揃え規則を確認する。
 
-Coreのロール結果表示名はCoreのロール定義から得る。Core以外の各ロール表示名はワークフローに保持する。全ロールの出力スキーマは共通で `result:string` とGUI用の `role_text:string` を必須とする。報告者出力スキーマはこれらに加えて `response_text:string` を必須とする。表示対象には構造化出力全体や未パースのモデル応答を使わない。
+Coreのロール結果表示名はCoreのロール定義から得る。Core以外の各ロール表示名はワークフローに保持する。全ロールの出力スキーマは共通で `result:string` とGUI用の空でない `role_text:string` を必須とする。`role_text` が欠落、空文字、空白だけ、または文字列以外の場合、スキーマ不一致として `json_retry_limit` の回数まで検証内容を添えてモデルへ再生成を依頼する。上限までに有効な応答を得られない場合はロールを失敗させ、無効な結果を状態へ確定したり後続ロールへ渡したりしない。報告者出力スキーマはこれらに加えて `response_text:string` を必須とする。表示対象には構造化出力全体や未パースのモデル応答を使わない。
 
 ## 入力、ワークフロー、ロール結果
 
@@ -74,7 +74,7 @@ Coreのロール結果表示名はCoreのロール定義から得る。Core以�
 
 Coreの `available_roles` はタスクのロール定義から作業ロールだけを渡す。組込みロールの表は既定セットであり、追加ロールはタスクのロール定義、対応プロンプト、入出力スキーマが用意されるとCoreの候補に含まれる。`core`、`router`、`context_compressor`、`session_namer` はシステム管理ロールとして、`reporter` は自動追加ロールとして候補から除く。ロールIDは役割の選択に用い、段階順序はCoreの `workflow.roles` 配列順で決める。
 
-Core回答の `workflow.roles` は1件以上15件以下の作業ロールとGUI表示名を配列順に含む。各要素は `role` と `display_name` のみで構成し、段階ID、遷移、結果キーなど冗長なフィールドを含めない。`role` は `available_roles` にあるIDと完全一致し、各カタログ項目は `id`、対応する `system_prompt` ファイル、`purpose` を対応付ける。`available_roles` は作業ロールだけを含み、システム管理ロールと報告者はCoreの選択候補から除外する。反復したロール選択を許可する。`display_name` は任意の文字列とし、長さ、文字種、空白などによる追加制約や正規化を行わず、作業内容と文脈に応じてCoreが設定する。報告者ロールをCore回答に含めてはならず、登録処理はロールを検証した後、報告者を1段階だけ末尾に追加する。追加段階の表示名は報告者のロール定義から取得する。内部段階IDはスクリプトが要求番号と配列位置から生成し、ロールIDやCore回答内の段階IDには依存しない。JSON・出力スキーマ・ワークフロー検証に失敗したCore出力は登録せず、`json_retry_limit` の回数まで検証内容を添えて再生成する。上限までに有効な出力を得られない場合は実行を失敗させ、無効なワークフローを保存・実行しない。配列の順序を唯一の実行順序とし、開始段階や段階ごとの次段階を別フィールドで重複指定しない。各ロールの構造化プロンプトにはユーザークエリと、そのロールに必要な作業対象・前段ロール結果などの構造化データを含める。過去の会話履歴はChat APIの `messages` に含める。
+Core回答の `workflow.roles` は `workflow-settings.json` の `max_workflow_roles` 設定値以下の作業ロールとGUI表示名を配列順に含む。各要素は `role` と `display_name` のみで構成し、段階ID、遷移、結果キーなど冗長なフィールドを含めない。`role` は `available_roles` にあるIDと完全一致し、各カタログ項目は `id`、対応する `system_prompt` ファイル、`purpose` を対応付ける。`available_roles` は作業ロールだけを含み、システム管理ロールと報告者はCoreの選択候補から除外する。反復したロール選択を許可する。`display_name` は任意の文字列とし、長さ、文字種、空白などによる追加制約や正規化を行わず、作業内容と文脈に応じてCoreが設定する。報告者ロールをCore回答に含めてはならず、登録処理はロールを検証した後、報告者を1段階だけ末尾に追加する。追加段階の表示名は報告者のロール定義から取得する。内部段階IDはスクリプトが要求番号と配列位置から生成し、ロールIDやCore回答内の段階IDには依存しない。JSON・出力スキーマ・ワークフロー検証に失敗したCore出力は登録せず、`json_retry_limit` の回数まで検証内容を添えて再生成する。上限までに有効な出力を得られない場合は実行を失敗させ、無効なワークフローを保存・実行しない。配列の順序を唯一の実行順序とし、開始段階や段階ごとの次段階を別フィールドで重複指定しない。各ロールの構造化プロンプトにはユーザークエリと、そのロールに必要な作業対象・前段ロール結果などの構造化データを含める。過去の会話履歴はChat APIの `messages` に含める。
 
 ロール呼出しを開始した時点で、スクリプトは空の応答を持つロール結果を状態へ保存し、実行ログを通じてGUIを更新する。GUIは表示名付きの折りたたみ項目として追加し、実行中の本文を空に保つ。応答をパース・検証した後、スクリプトは同じ結果項目を確定し、共通フィールド `role_text` を本文へ反映する。各ロールは共通フィールド `result` に主要な結果を返す。ロール結果は呼出順に上から下へ追加する。
 
@@ -168,6 +168,7 @@ flowchart LR
 | `configs/model-parameter-presets.json` | object | Git管理する内蔵モデル系列プリセット。下記「モデルパラメータプリセット」 |
 | `%LOCALAPPDATA%/Ataraxia/model-parameter-presets.json` | object | 利用者が作成・変更するプリセットと選択状態。Git管理外 |
 | `configs/agent-harness.json` | object | 作業対象読込制限と外部コマンド許可設定。下記「ハーネス設定」 |
+| `configs/workflow-settings.json` | object | Coreが設計する作業ロール数の上限。下記「ワークフロー設定」 |
 | `configs/gui-dialog-contracts.json` | object | ダイアログ入出力契約。下記「GUIダイアログ契約」 |
 | `configs/gui-themes.json` | object | GUIライト／ダークテーマの色パレット。下記「GUIテーマ色」 |
 | `locales/ja.json`、`locales/en.json` | object | ローカライズキーから文字列への辞書 |
@@ -176,7 +177,7 @@ flowchart LR
 
 #### GUIテーマ色
 
-`configs/gui-themes.json` はテーマ色を提供するソース管理対象の静的データであり、利用者設定の `gui_theme` は選択状態だけを保持する。ルートobjectの全構造は次のとおり。`schema_version` は整数 `1` 固定、`themes` は `light` と `dark` の両方を必須とする。各パレットは次の10キーを過不足なく持ち、色は `#RRGGBB` 形式の6桁16進数とする。未知のキー、欠落、形式不正、未対応schema versionは拒否する。
+`configs/gui-themes.json` はテーマ色を提供するソース管理対象の静的データであり、利用者設定の `gui_theme` は選択状態だけを保持する。ルートobjectの全構造は次のとおり。`schema_version` は整数 `1` 固定、`themes` は `light` と `dark` の両方を必須とする。各パレットは次の12キーを過不足なく持ち、色は `#RRGGBB` 形式の6桁16進数とする。未知のキー、欠落、形式不正、未対応schema versionは拒否する。
 
 ```json
 {
@@ -187,20 +188,22 @@ flowchart LR
       "panel": "#RRGGBB", "drawer": "#RRGGBB",
       "primary_text": "#RRGGBB", "secondary_text": "#RRGGBB",
       "border": "#RRGGBB", "accent": "#RRGGBB",
-      "accent_text": "#RRGGBB", "icon": "#RRGGBB"
+      "accent_text": "#RRGGBB", "icon": "#RRGGBB",
+      "icon_hover": "#RRGGBB", "accent_icon_hover": "#RRGGBB"
     },
     "dark": {
       "app_background": "#RRGGBB", "surface": "#RRGGBB",
       "panel": "#RRGGBB", "drawer": "#RRGGBB",
       "primary_text": "#RRGGBB", "secondary_text": "#RRGGBB",
       "border": "#RRGGBB", "accent": "#RRGGBB",
-      "accent_text": "#RRGGBB", "icon": "#RRGGBB"
+      "accent_text": "#RRGGBB", "icon": "#RRGGBB",
+      "icon_hover": "#RRGGBB", "accent_icon_hover": "#RRGGBB"
     }
   }
 }
 ```
 
-GUI Composition rootがこのJSONを一度読み込む。`GuiTheme.ps1` は注入された値を検証して選択中テーマの値モデルを返し、`adapters/WpfThemeAdapter.ps1` はその完成済みパレットをWPFリソースへ適用する。パレットの色設計は無彩色とし、通常文字と背景は輝度比7以上、入力欄の副次文字と背景は4.5以上を満たす。
+GUI Composition rootがこのJSONを一度読み込む。`GuiTheme.ps1` は注入された値を検証して選択中テーマの値モデルを返し、`adapters/WpfThemeAdapter.ps1` はその完成済みパレットをWPFリソースへ適用する。パレットの色設計は無彩色とし、通常文字と背景は輝度比7以上、入力欄の副次文字と背景は4.5以上を満たす。`icon_hover` は `drawer` と `icon` の色から計算した共通アイコンホバー色、`accent_icon_hover` は強調アイコンの背景と前景色から計算したホバー色であり、GUI実行中に混色せずそのまま適用する。
 
 
 #### 実行設定
@@ -216,6 +219,7 @@ GUI Composition rootがこのJSONを一度読み込む。`GuiTheme.ps1` は注�
 | `koboldcpp` | object? | 旧形式のKoboldCppパス設定 |
 | `koboldcpp_settings_path` | string | KoboldCpp設定ファイルへの絶対パス、またはこの設定ファイルのディレクトリからの相対パス |
 | `role_contracts_path` | string | ロール契約ファイルへの絶対パス、または設定ファイルからの相対パス |
+| `workflow_settings_path` | string? | ワークフロー設定ファイルへの絶対パス、または設定ファイルからの相対パス。省略時は `configs/workflow-settings.json` |
 | `agent_harness_path` | string | ハーネス設定ファイルへの絶対パス、または設定ファイルからの相対パス |
 | `project_name` | string | `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` に一致するプロジェクト名 |
 | `resources_root` | string | 追加リソースのルート。空文字列を許可 |
@@ -229,6 +233,10 @@ GUI Composition rootがこのJSONを一度読み込む。`GuiTheme.ps1` は注�
 | `gui_theme` | string | `system`、`light`、`dark` |
 | `gui` | object | `recent_sessions_max:integer`（1以上） |
 | `user_output_language` | string | ユーザー向け出力言語 |
+
+#### ワークフロー設定
+
+`configs/workflow-settings.json` はワークフロー生成の制限を保持する。ルートはobjectで、`max_workflow_roles` を1以上の32-bit整数で必須とする。Coreが返す `workflow.roles` は1件以上この設定値以下の作業ロールを配列順に含める。Core出力の各検証時に設定ファイルを再読込し、設定値を超えた出力は不適格として `json_retry_limit` の範囲で再試行する。設定ファイルが欠落・不正な場合は検証を失敗させ、無制限や既定値への暗黙の切り替えは行わない。
 
 
 #### KoboldCpp設定
@@ -374,7 +382,11 @@ GUIで対象ファイルを開いた際に修復可能な破損を検出した�
 
 ### GUI の抽象化とテスト
 
-左側のプロジェクトドロワーでは、有効なプロジェクトフォルダーの切り替え、新規作成、名前変更を行える。新規作成したプロジェクトは直ちに選択される。切り替えは、選択中の実行設定にある `project_name` だけを更新する。名前変更ではフォルダーを移動し、移動先が使用済みなら拒否する。個別データの読み込み中はプロジェクト操作を無効にする。
+左側のプロジェクトドロワーでは、有効なプロジェクトフォルダーの新規作成と名前変更を行える。名前変更ではフォルダーを移動し、移動先が使用済みなら拒否する。プロジェクト行はWPF `Expander` とし、行の開閉は左端の共通シェブロンで操作する。プロジェクト名には名前変更のコンテキストメニューを持たせ、同じヘッダー行にそのプロジェクトの新規セッションボタンを置く。プロジェクト単位の「使用」ボタンは設けない。既存セッションを使う対象として選ぶ操作は、配下の個別セッションボタンから行い、プロジェクト切替とセッション選択を同時に行う。個別データの読み込み中はプロジェクト操作を無効にする。ドロワー直下の単一のスクロール領域で、プロジェクト一覧と最近のセッションをまとめてスクロールする。
+
+設定画面はドロワー列の内側ではなく、ウィンドウのルート表示領域に置く。開いている間はドロワー列の幅を空白として残さず、ウィンドウ全体を使用する。
+
+プロジェクト一覧は縦方向の `StackPanel` とし、各プロジェクトはWPF `Expander` として縦に積む。最近のセッションとプロジェクト行は同じ `Expander` コントロールテンプレートを使い、テンプレート内の左側 `ToggleButton` と16単位の `Path` アイコンで開閉を明示する。プロジェクト名と最近のセッション見出しの文字列をクリックした場合も、矢印ボタンと同じ開閉状態を切り替える。 Header領域にポインターが入ると、開閉ボタンとHeaderの背景に前景色ブラシを8%の不透明度で重ね、背景色を前景色側へ寄せる。背景レイヤーは入力を受け取らない。矢印の形状と配置はアプリケーション側で明示し、WPF標準の開閉グリフや暗黙の既定外観には依存しない。WPF `Expander` は開閉状態とコンテンツ表示の機構として使い、表示状態は画面非依存の状態・View Portを介して管理する。開閉ボタン領域は28単位とし、プロジェクトヘッダーの新規セッションボタンも16単位のアイコンと6単位の内側余白から28単位の正方形に定め、ヘッダー行の最小高さを同じ28単位にそろえる。 ヘッダーのホバー背景、アイコンボタン、入力欄などの角丸には共通リソース `ControlCornerRadius` を使い、同じ角丸寸法を再利用する。プロジェクト名と新規セッションボタンはこのヘッダー領域に配置し、アイコンの描画領域を欠かさない。Expanderの内容はセッション一覧の `StackPanel` とする。展開・折りたたみは共通のクリップ領域で表示し、後続行は親StackPanelの通常のレイアウト計測に従って再配置する。行の座標や隣接コントロールとの座標差で配置しない。
 
 GUI は表示と入力イベントの結線を担当し、画面に依存しないアプリケーション処理は `scripts/GuiApplication.ps1`、モデル設定の保存順序と失敗伝達は `scripts/GuiModelParameterApplication.ps1`、会話表示モデルは `scripts/GuiConversationModel.ps1` に置く。`GuiApplication.ps1` は WPF を読み込まず、起動引数・スプラッシュ方針、セッションのタスクパス解決、エージェント実行ログの解析を提供する。モデル設定アプリケーションはユーザープリセット保存と共有KoboldCpp設定保存を注入Portで順に実行し、前段失敗時の後続書込み禁止と後段失敗時の部分保存状態をエラーに含める。メタデータ読み込みはスクリプトブロックで注入できるため、通常の単体テストは Fake Adapter と画面非依存のPortを使い、GUIを起動せずに引数の引用、起動オプション、セッション境界、ファイル名検証、役割イベント抽出、エラー出力のサニタイズ、プロジェクト操作の補償を確認する。`tests/run_tests.ps1` の既定実行はWPFアセンブリ・ウィンドウ、GUI実行ファイル、外部プロセスを起動しない。WPFアセンブリ未ロードもテスト末尾で検査する。実際のWPFコントロールを検証する場合は `pwsh -STA -File .\tests\run_wpf_control_tests.ps1` を使う。このテストはSTA上でXAMLとWPF Adapterを実体化し、パラメータ入力、テーマ色の切替、テーマ・モデル・プリセットの選択、会話モデルから `ItemsControl` への項目結線、スクロール状態に応じたジャンプボタンの表示を検証する。Measure/Arrangeと入力・イベント操作を行うが、Windowを表示せず外部プロセスも起動しない。実画面表示やAtaraxia.exeからの起動確認は `-GuiIntegration` スイッチを指定した場合だけ行い、環境変数の継承では有効にならない。画面遷移などの表示状態はframework-neutralなView Portへbooleanで渡し、WPF View Adapterが各コントロールのVisibilityへ変換する。Clipboardへの文字列設定も同Portの注入可能な操作とし、GUIスクリプトにWPF Clipboard APIを露出しない。セッション操作と会話コピー用メニューの生成・文言更新は `adapters/WpfContextMenuAdapter.ps1` が担当する。複数行入力欄の高さは行数、書体サイズ、パディングから画面非依存の `scripts/GuiInputLayout.ps1` が計算し、View AdapterがWPFコントロールへの反映を行う。GUI スクリプトはこのPortとアプリケーションモデルを組み合わせ、WPF固有の操作をPort/Adapterへ段階的に集約する。未移行の表示配線と状態はアーキテクチャ再設計資料に記録する。
 

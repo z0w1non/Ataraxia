@@ -11,7 +11,9 @@
       "border": "#B8B8B8",
       "accent": "#303030",
       "accent_text": "#FFFFFF",
-      "icon": "#505050"
+      "icon": "#505050",
+      "icon_hover": "#DBDBDB",
+      "accent_icon_hover": "#656565"
     },
     "dark": {
       "app_background": "#171717",
@@ -23,7 +25,9 @@
       "border": "#666666",
       "accent": "#D0D0D0",
       "accent_text": "#171717",
-      "icon": "#D0D0D0"
+      "icon": "#D0D0D0",
+      "icon_hover": "#323232",
+      "accent_icon_hover": "#BABABA"
     }
   }
 }

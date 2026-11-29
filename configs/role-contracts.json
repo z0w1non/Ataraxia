@@ -99,7 +99,6 @@
             "roles": {
               "type": "array",
               "minItems": 1,
-              "maxItems": 15,
               "items": {
                 "type": "object",
                 "properties": {
@@ -121,7 +120,9 @@
           "additionalProperties": false
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",
@@ -192,7 +193,9 @@
           }
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",
@@ -331,7 +334,9 @@
           ]
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",
@@ -366,7 +371,9 @@
           }
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",
@@ -395,7 +402,9 @@
           "type": "string"
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",
@@ -420,7 +429,9 @@
           "type": "string"
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",
@@ -457,7 +468,9 @@
           }
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",
@@ -492,7 +505,9 @@
           }
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",
@@ -534,7 +549,9 @@
           }
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",
@@ -569,7 +586,9 @@
           }
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",
@@ -589,7 +608,9 @@
       "type": "object",
       "properties": {
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "response_text": {
           "type": "string"
@@ -635,7 +656,9 @@
           "maxLength": 48
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",
@@ -1617,7 +1640,9 @@
           "type": "boolean"
         },
         "role_text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "result": {
           "type": "string",

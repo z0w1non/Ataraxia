@@ -9,6 +9,8 @@ function Enable-AtaraxiaWpfSmoothExpander([Windows.Controls.Expander]$Expander,[
     if($null -eq $clip -or $null -eq $content){return}
     $id=[Runtime.CompilerServices.RuntimeHelpers]::GetHashCode($Expander)
     if(-not $RegisteredExpanders.Add($id)){return}
+    $headerLabels=@();if($Expander.Header -is [Windows.Controls.TextBlock]){$headerLabels=@($Expander.Header)}elseif($Expander.Header -is [Windows.Controls.Panel]){$headerLabels=@($Expander.Header.Children|Where-Object{$_ -is [Windows.Controls.TextBlock]})}
+    foreach($headerLabel in $headerLabels){$expanderForHeader=$Expander;$headerLabel.Add_MouseUp({param($sender,$eventArgs)if($eventArgs.ChangedButton -eq [Windows.Input.MouseButton]::Left){$expanderForHeader.IsExpanded=-not [bool]$expanderForHeader.IsExpanded;$eventArgs.Handled=$true}}.GetNewClosure())}
     if($Expander.IsExpanded){$clip.Visibility=[Windows.Visibility]::Visible;$clip.Height=[double]::NaN;$clip.Opacity=1}
     $Expander.Add_Expanded({
         $clipPart=$this.Template.FindName('ExpandClip',$this);$contentPart=$this.Template.FindName('ExpandSite',$this)

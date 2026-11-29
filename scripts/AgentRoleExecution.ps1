@@ -243,7 +243,7 @@ function Agent-GetRoleSystemPrompt([object]$Config, [object]$RoleConfig, [string
         }
     }
     $common=Get-StructuredProperty $Config 'agent_common_prompt';if($common.exists -and -not [string]::IsNullOrWhiteSpace([string]$common.value)){$rolePrompt+="`r`n`r`n$($common.value)"}
-    $rolePrompt+="`r`n`r`n# GUI role result`r`nInclude a concise, user-readable `role_text` string describing the work performed or result. Write it in the configured user output language."
+    $rolePrompt+="`r`n`r`n# GUI role result`r`nInclude a non-empty, user-readable `role_text` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language."
     $roleId=Get-StructuredProperty $RoleConfig 'id'
     if($roleId.exists -and [string]$roleId.value -eq 'reporter'){$rolePrompt+="`r`nAlso include `response_text` containing the final answer for the user. This is the last role in the workflow."}
     return $rolePrompt

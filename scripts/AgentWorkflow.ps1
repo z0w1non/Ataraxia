@@ -2,6 +2,17 @@
 . (Join-Path $PSScriptRoot 'Localization.ps1')
 . (Join-Path $PSScriptRoot 'StructuredData.ps1')
 
+function Import-AgentWorkflowSettings([object]$Config = $null,[string]$ConfigPath = '') {
+    $configuredPath=if($null -ne $Config -and $null -ne $Config.PSObject.Properties['workflow_settings_path']){[string]$Config.workflow_settings_path}else{''}
+    $baseDirectory=if(-not [string]::IsNullOrWhiteSpace($ConfigPath)){Split-Path -Parent ([IO.Path]::GetFullPath($ConfigPath))}else{Join-Path (Split-Path -Parent $PSScriptRoot) 'configs'}
+    $path=if([string]::IsNullOrWhiteSpace($configuredPath)){[IO.Path]::GetFullPath((Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'configs') 'workflow-settings.json'))}elseif([IO.Path]::IsPathRooted($configuredPath)){[IO.Path]::GetFullPath($configuredPath)}else{[IO.Path]::GetFullPath((Join-Path $baseDirectory $configuredPath))}
+    if(-not (Test-Path -LiteralPath $path -PathType Leaf)){throw "Workflow settings file does not exist: $path"}
+    try{$settings=Read-AgentJsonFile $path}catch{throw "Workflow settings JSON is invalid: $path. $($_.Exception.Message)"}
+    $maximum=Get-StructuredProperty $settings 'max_workflow_roles'
+    if(-not $maximum.exists -or $maximum.value -is [bool] -or $maximum.value -isnot [ValueType] -or [double]$maximum.value -lt 1 -or [double]$maximum.value -gt [int]::MaxValue -or [double]$maximum.value -ne [Math]::Truncate([double]$maximum.value)){throw "Workflow settings must define max_workflow_roles as a positive 32-bit integer: $path"}
+    return [pscustomobject][ordered]@{max_workflow_roles=[int]$maximum.value;source_path=$path}
+}
+
 function Agent-GetWorkflowStage([object]$Workflow, [string]$StageId) {
     $matches=@($Workflow.stages | Where-Object { [string]$_.id -eq $StageId })
     if($matches.Count -eq 0){return $null}

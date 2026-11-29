@@ -60,13 +60,14 @@ function Agent-EnsureCoreWorkflow([object]$Task,[object]$RoleContracts) {
     return $changed
 }
 
-function Agent-InstallDesignedWorkflow([object]$Task,[object]$CoreResult,[object]$State=$null) {
+function Agent-InstallDesignedWorkflow([object]$Task,[object]$CoreResult,[object]$State=$null,[object]$Config=$null,[string]$ConfigPath='') {
     $design=Get-StructuredProperty $CoreResult 'workflow'
     if(-not $design.exists){throw 'Core role did not provide a workflow design.'}
     $rolesProperty=Get-StructuredProperty $design.value 'roles'
     if(-not $rolesProperty.exists){throw 'Core role did not provide workflow.roles.'}
     $specs=@($rolesProperty.value)
-    if($specs.Count -lt 1 -or $specs.Count -gt 15){throw 'Designed workflow must contain between 1 and 15 stages before the reporter is appended.'}
+    $workflowSettings=Import-AgentWorkflowSettings $Config $ConfigPath
+    if($specs.Count -lt 1 -or $specs.Count -gt $workflowSettings.max_workflow_roles){throw "Designed workflow must contain between 1 and the configured maximum of $($workflowSettings.max_workflow_roles) roles before the reporter is appended."}
     $roleIds=@(Agent-GetAvailableWorkflowRoles $Task|ForEach-Object{[string]$_.id})
     $internalRoles=@('core','router','context_compressor','session_namer')
     $requestNumber=1
@@ -127,9 +128,9 @@ function Agent-InstallDesignedWorkflow([object]$Task,[object]$CoreResult,[object
     return $Task
 }
 
-function Agent-ValidateDesignedWorkflow([object]$Task,[object]$CoreResult,[object]$State=$null) {
+function Agent-ValidateDesignedWorkflow([object]$Task,[object]$CoreResult,[object]$State=$null,[object]$Config=$null,[string]$ConfigPath='') {
     $taskJson=ConvertTo-Json -InputObject $Task -Depth 100
     $validationTask=ConvertFrom-Json -InputObject $taskJson
-    $null=Agent-InstallDesignedWorkflow $validationTask $CoreResult $State
+    $null=Agent-InstallDesignedWorkflow $validationTask $CoreResult $State $Config $ConfigPath
     return $true
 }
