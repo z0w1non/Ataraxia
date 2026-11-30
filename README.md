@@ -2,6 +2,8 @@
 
 # Ataraxia
 
+> **⚠️ 開発中です。現時点では実用に耐える品質・安定性に達していません。日常業務や重要なデータを扱う用途での使用は推奨しません。**
+
 AtaraxiaはPowerShellとKoboldCppを用いてローカルで動作するソフトウェアです。このREADMEでは、導入方法、GUI、設定、開発手順と、ユーザークエリからCoreのワークフロー生成、ロール結果、報告者の最終回答に至る現在の会話実行モデルを案内します。旧タスク保存モデルは廃止し、現在の処理・表示モデルは[技術仕様書](docs/SPECIFICATION.md)に定義しています。
 
 ![Ataraxiaプロジェクトカバー](assets/splash/ataraxia-project-cover.png)
