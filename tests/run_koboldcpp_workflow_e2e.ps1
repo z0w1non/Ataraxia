@@ -1,5 +1,5 @@
 ﻿ [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$RepositoryRoot,[switch]$ThinkingEnabled,[switch]$FileTask)
+param([Parameter(Mandatory=$true)][string]$RepositoryRoot,[switch]$ThinkingEnabled,[switch]$FileTask,[switch]$IntentMatrix,[string]$IntentCase='')
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($RepositoryRoot)
@@ -51,7 +51,38 @@ try {
     while([DateTime]::UtcNow -lt $deadline -and -not $ready){if($process.HasExited){throw "KoboldCpp exited with code $($process.ExitCode). Logs: $stdout ; $stderr"};try{$version=Invoke-RestMethod "$endpoint/api/extra/version" -TimeoutSec 2;$loaded=Invoke-RestMethod "$endpoint/api/v1/model" -TimeoutSec 2;$ready=$true}catch{Start-Sleep -Seconds 2}}
     if(-not $ready){throw "KoboldCpp readiness timeout. Logs: $stdout ; $stderr"}
     Write-Output ("KoboldCpp ready: {0}; model={1}" -f $version.version,$loaded.result)
+    Start-Sleep -Seconds 2
     $runner=Join-Path $root 'scripts/Invoke-Agent.ps1'
+    if($IntentMatrix){
+        $cases=@(
+            [pscustomobject]@{goal='What is the capital of France?';expected=@('researcher')},
+            [pscustomobject]@{goal='How do I create a text file?';expected=@('researcher')},
+            [pscustomobject]@{goal='どうやってテキストファイルを作成しますか？';expected=@('researcher')},
+            [pscustomobject]@{goal='Create a three-day travel plan for Kyoto.';expected=@('planner')},
+            [pscustomobject]@{goal='Summarize the attached report.';expected=@('researcher')},
+            [pscustomobject]@{goal='Review this patch for correctness without changing it.';expected=@('reviewer')},
+            [pscustomobject]@{goal='Audit this code for security vulnerabilities.';expected=@('security_reviewer')},
+            [pscustomobject]@{goal='Verify that answer.txt contains exactly 4.';expected=@('verifier')},
+            [pscustomobject]@{goal='Implement a bug fix in the current application.';expected=@('executor')},
+            [pscustomobject]@{goal='Fix this code and audit it for security vulnerabilities.';expected=@('executor','security_reviewer')},
+            [pscustomobject]@{goal='Plan, implement, then verify this code change.';expected=@('planner','executor','verifier')}
+        )
+        if(-not [string]::IsNullOrWhiteSpace($IntentCase)){$cases=@($cases|Where-Object{$_.goal -ceq $IntentCase});if($cases.Count -ne 1){throw "Unknown intent-matrix case: $IntentCase"}}
+        foreach($case in $cases){
+            $caseDirectory=Join-Path $taskDirectory ('case-'+[guid]::NewGuid().ToString('N'));New-Item -ItemType Directory -Path $caseDirectory|Out-Null
+            $caseTask=Agent-NewTaskTemplate 'core-live-intent' $contracts;$caseTask.goal=$case.goal;$caseTask.context='Isolated live-model workflow selection check.';$caseTask.constraints=@('Choose the minimum sufficient workflow.','Do not perform the task.');$caseTask.working_directory=$workspace
+            $caseTaskPath=Join-Path $caseDirectory 'task.json';[IO.File]::WriteAllText($caseTaskPath,(ConvertTo-Json -InputObject $caseTask -Depth 100),[Text.UTF8Encoding]::new($false))
+            & pwsh -NoProfile -File $runner -Run $caseTaskPath -ConfigPath $configPath -Step 1
+            if($LASTEXITCODE -ne 0){throw "Core intent check failed for '$($case.goal)' (exit $LASTEXITCODE). Logs: $stdout ; $stderr"}
+            $caseState=Get-Content (Join-Path $caseDirectory 'state.json') -Raw -Encoding UTF8|ConvertFrom-Json
+            $coreEntry=@($caseState.history|Where-Object role -eq 'core'|Select-Object -Last 1)[0]
+            $selected=@($coreEntry.result.workflow.roles|ForEach-Object{[string]$_.role})
+            $selectedText=$selected -join ', ';$expectedText=$case.expected -join ', '
+            if(($selected -join ',') -cne ($case.expected -join ',')){throw "Core selected '$selectedText' for '$($case.goal)'; expected '$expectedText'."}
+            Write-Output ("Intent passed: {0} => {1}" -f $case.goal,($selected -join ' -> '))
+        }
+        $completed=$true
+    }else{
     & pwsh -NoProfile -File $runner -Run $taskPath -ConfigPath $configPath -Step -1
     if($LASTEXITCODE -ne 0){throw "Invoke-Agent exited with code $LASTEXITCODE. Logs: $stdout ; $stderr"}
     $savedTask=Get-Content $taskPath -Raw -Encoding UTF8|ConvertFrom-Json
@@ -67,6 +98,7 @@ try {
     if($FileTask){
         $executorIndex=[array]::IndexOf($roles,'executor');$verifierIndex=[array]::IndexOf($roles,'verifier')
         if($executorIndex -lt 0 -or $verifierIndex -lt 0 -or $executorIndex -ge $verifierIndex){throw "Core must execute the requested file change before verifying it; executed roles: $($roles -join ' -> ')."}
+        if([array]::IndexOf($roles,'reviewer') -ge 0){throw 'Core added an unrequested reviewer when independent verification already covers the requested check.'}
     }
     foreach($entry in $entries){if([string]::IsNullOrWhiteSpace([string]$entry.result.result) -or [string]::IsNullOrWhiteSpace([string]$entry.result.role_text)){throw "Role $($entry.role) returned an empty summary."}}
     $reporter=@($entries|Where-Object role -eq 'reporter'|Select-Object -Last 1)[0]
@@ -80,6 +112,7 @@ try {
         if($answer -notmatch 'answer\.txt' -or $answer -notmatch '(?<!\d)4(?!\d)|四'){throw "Reporter did not report the verified file result: $answer"}
     }elseif([string]::IsNullOrWhiteSpace($answer) -or $answer -notmatch '(?<!\d)4(?!\d)|四'){throw "Reporter did not answer 2 + 2 correctly: $answer"}
     $completed=$true
+    }
 }
 finally {
     if($null -ne $originalTemp){$env:TEMP=$originalTemp};if($null -ne $originalTmp){$env:TMP=$originalTmp}

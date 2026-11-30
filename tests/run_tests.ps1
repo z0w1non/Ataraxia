@@ -457,7 +457,7 @@ Test-Case 'Core workflow role limit is loaded from its setting file for each val
     $settingsPath=Join-Path $tempDirectory 'workflow-settings.json'
     try {
         $config=[pscustomobject]@{workflow_settings_path=$settingsPath}
-        $task=Agent-NewTaskTemplate 'workflow-limit' $contracts;$task.goal='Check configured Core role count.';$task.working_directory='.'
+        $task=Agent-NewTaskTemplate 'workflow-limit' $contracts;$task.goal='Coordinate the current task across suitable work roles.';$task.working_directory='.'
         $design=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='planner';display_name='Plan'},[pscustomobject]@{role='reviewer';display_name='Review'})}}
         [IO.File]::WriteAllText($settingsPath,'{"max_workflow_roles":1}',[Text.UTF8Encoding]::new($false))
         $rejected=$false
@@ -477,21 +477,23 @@ Test-Case 'Core rejects multiple work roles for a direct question without a requ
     $oneRole=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='researcher';display_name='Answering the question'})};result='A direct answer is sufficient.'}
     $twoRoles=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='researcher';display_name='Answering the question'},[pscustomobject]@{role='verifier';display_name='Checking the answer'})};result='Two roles selected.'}
     $multipleRejected=$false
-    try{$null=Agent-ValidateDesignedWorkflow $task $twoRoles}catch{$multipleRejected=$_.Exception.Message -match 'direct question.*exactly one work role'}
+    try{$null=Agent-ValidateDesignedWorkflow $task $twoRoles}catch{$multipleRejected=$_.Exception.Message -match 'focused request.*exactly one work role'}
     Assert-True ($multipleRejected -and (Agent-ValidateDesignedWorkflow $task $oneRole)) 'Core accepted redundant roles for a direct question or rejected one sufficient role.'
     $wrongRole=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='executor';display_name='Running a tool'})};result='Wrong specialist.'}
-    $wrongRoleRejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $wrongRole}catch{$wrongRoleRejected=$_.Exception.Message -match 'direct factual question.*researcher'}
+    $wrongRoleRejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $wrongRole}catch{$wrongRoleRejected=$_.Exception.Message -match 'researcher.*purpose best matches'}
     Assert-True $wrongRoleRejected 'Core accepted a non-answering work role for a direct factual question when researcher is available.'
     $task.goal='2 + 2の答えは何ですか？簡潔に直接答えてください。'
-    $japaneseRejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $twoRoles}catch{$japaneseRejected=$_.Exception.Message -match 'direct question.*exactly one work role'}
+    $japaneseRejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $twoRoles}catch{$japaneseRejected=$_.Exception.Message -match 'focused request.*exactly one work role'}
     Assert-True $japaneseRejected 'Core accepted a redundant multi-role workflow for a Japanese direct question.'
     $task.goal='How do I fix a flat tire?'
-    $howToRejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $twoRoles}catch{$howToRejected=$_.Exception.Message -match 'direct question.*exactly one work role'}
+    $howToRejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $twoRoles}catch{$howToRejected=$_.Exception.Message -match 'focused request.*exactly one work role'}
     Assert-True $howToRejected 'Core mistook an informational how-to question for a request to edit the workspace.'
     $task.goal='Can you implement the requested change and verify it?'
-    Assert-True (Agent-ValidateDesignedWorkflow $task $twoRoles) 'Core restricted an explicit multi-step action request to one role.'
+    $implementationRoles=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='executor';display_name='Implement'},[pscustomobject]@{role='verifier';display_name='Verify'})};result='Implemented and verified.'}
+    Assert-True (Agent-ValidateDesignedWorkflow $task $implementationRoles) 'Core rejected the required multi-step implementation and verification workflow.'
     $task.goal='Implement a requested change, then review and verify the result.'
-    Assert-True (Agent-ValidateDesignedWorkflow $task $twoRoles) 'Core incorrectly restricted a multi-step implementation request to one role.'
+    $implementationRoles.workflow.roles=@([pscustomobject]@{role='executor';display_name='Implement'},[pscustomobject]@{role='reviewer';display_name='Review'},[pscustomobject]@{role='verifier';display_name='Verify'})
+    Assert-True (Agent-ValidateDesignedWorkflow $task $implementationRoles) 'Core incorrectly restricted a multi-step implementation request to one role.'
 }
 
 Test-Case 'Core generation schema dynamically caps workflow role count by query and setting' {
@@ -512,8 +514,12 @@ Test-Case 'Core generation schema dynamically caps workflow role count by query 
         $task.goal='Implement a requested change, then review and verify the result.'
         $taskLimit=Get-AgentCoreWorkflowRoleLimit $task $config
         $taskPreferred=Get-AgentCorePreferredWorkflowRole $task
-        $taskSchema=Agent-GetSchema 'core' $role $taskLimit $taskPreferred
-        Assert-True ($directLimit -eq 1 -and $directPreferred -eq 'researcher' -and $directSchema.json_schema.schema.properties.workflow.properties.roles.maxItems -eq 1 -and $directSchema.json_schema.schema.properties.workflow.properties.roles.items.properties.role.enum[0] -eq 'researcher' -and $taskLimit -eq 7 -and [string]::IsNullOrWhiteSpace($taskPreferred) -and $taskSchema.json_schema.schema.properties.workflow.properties.roles.maxItems -eq 7 -and $null -eq $taskSchema.json_schema.schema.properties.workflow.properties.roles.items.properties.role.PSObject.Properties['enum'] -and $null -eq $role.output_schema.properties.workflow.properties.roles.PSObject.Properties['maxItems']) 'Core generation schema did not enforce the query-aware role count and preferred role without mutating the local contract.'
+        $taskSchema=Agent-GetSchema 'core' $role $taskLimit $taskPreferred @() @() @(Get-AgentCoreExpectedWorkflowRoles $task)
+        $task.goal='Plan, implement, then verify this code change.'
+        $compositeRoles=@(Get-AgentCoreExpectedWorkflowRoles $task)
+        $compositeLimit=Get-AgentCoreWorkflowRoleLimit $task $config
+        $compositeSchema=Agent-GetSchema 'core' $role $compositeLimit '' @() @() $compositeRoles
+        Assert-True ($directLimit -eq 1 -and $directPreferred -eq 'researcher' -and $directSchema.json_schema.schema.properties.workflow.properties.roles.maxItems -eq 1 -and $directSchema.json_schema.schema.properties.workflow.properties.roles.items.properties.role.enum[0] -eq 'researcher' -and $taskLimit -eq 3 -and [string]::IsNullOrWhiteSpace($taskPreferred) -and $taskSchema.json_schema.schema.properties.workflow.properties.roles.minItems -eq 3 -and $taskSchema.json_schema.schema.properties.workflow.properties.roles.maxItems -eq 3 -and (@($taskSchema.json_schema.schema.properties.workflow.properties.roles.items.properties.role.enum) -join ',') -ceq 'executor,reviewer,verifier' -and $compositeRoles.Count -eq 3 -and ($compositeRoles -join ',') -ceq 'planner,executor,verifier' -and $compositeLimit -eq 3 -and $compositeSchema.json_schema.schema.properties.workflow.properties.roles.minItems -eq 3 -and $compositeSchema.json_schema.schema.properties.workflow.properties.roles.maxItems -eq 3 -and (@($compositeSchema.json_schema.schema.properties.workflow.properties.roles.items.properties.role.enum) -join ',') -ceq 'planner,executor,verifier' -and $null -eq $role.output_schema.properties.workflow.properties.roles.PSObject.Properties['maxItems']) 'Core generation schema did not enforce exact role choices and counts for clear composite intents without mutating the shared role contract.'
     }finally{Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue}
 }
 
@@ -525,13 +531,68 @@ Test-Case 'Core requires the executor before verification for requested workspac
     $missing=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='verifier';display_name='Verify'},[pscustomobject]@{role='reviewer';display_name='Review'})};result='Done.'}
     $missingVerifier=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='executor';display_name='Create file'})};result='Created.'}
     $valid=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='executor';display_name='Create file'},[pscustomobject]@{role='verifier';display_name='Verify'})};result='Created and verified.'}
-    $rejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $missing}catch{$rejected=$_.Exception.Message -match 'workspace file change.*executor'}
-    $verifierRejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $missingVerifier}catch{$verifierRejected=$_.Exception.Message -match 'requested verification.*verifier'}
+    $overbuilt=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='executor';display_name='Create file'},[pscustomobject]@{role='verifier';display_name='Verify'},[pscustomobject]@{role='reviewer';display_name='Unrequested review'})};result='Overbuilt.'}
+    $rejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $missing}catch{$rejected=$_.Exception.Message -match 'ordered work roles: executor -> verifier'}
+    $verifierRejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $missingVerifier}catch{$verifierRejected=$_.Exception.Message -match 'ordered work roles: executor -> verifier'}
     $actionAccepted=Agent-ValidateDesignedWorkflow $task $valid
+    $overbuiltRejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $overbuilt}catch{$overbuiltRejected=$true}
     $task.goal='How do I create a text file?'
     $question=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='researcher';display_name='Explain'})};result='Instructions.'}
     $questionAccepted=Agent-ValidateDesignedWorkflow $task $question
-    Assert-True ($rejected -and $verifierRejected -and $actionAccepted -and $questionAccepted) 'Core did not require executor and requested verifier roles for a file action or incorrectly treated an informational how-to question as a file action.'
+    Assert-True ($rejected -and $verifierRejected -and $actionAccepted -and $overbuiltRejected -and $questionAccepted) 'Core did not require executor and requested verifier roles, reject an unrequested review role, or incorrectly treated an informational how-to question as a file action.'
+}
+
+Test-Case 'Core workflow intent matrix covers information planning review security verification and implementation' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{})
+    $task=Agent-NewTaskTemplate 'core-query-matrix' $contracts;$task.working_directory='.'
+    $cases=@(
+        [pscustomobject]@{goal='What is the capital of France?';roles=@('researcher')},
+        [pscustomobject]@{goal='How do I create a text file?';roles=@('researcher')},
+        [pscustomobject]@{goal='どうやってテキストファイルを作成しますか？';roles=@('researcher')},
+        [pscustomobject]@{goal='Create a three-day travel plan for Kyoto.';roles=@('planner')},
+        [pscustomobject]@{goal='Summarize the attached report.';roles=@('researcher')},
+        [pscustomobject]@{goal='Review this patch for correctness without changing it.';roles=@('reviewer')},
+        [pscustomobject]@{goal='Audit this code for security vulnerabilities.';roles=@('security_reviewer')},
+        [pscustomobject]@{goal='Verify that answer.txt contains exactly 4.';roles=@('verifier')},
+        [pscustomobject]@{goal='Implement a bug fix in the current application.';roles=@('executor')},
+        [pscustomobject]@{goal='Fix this code and audit it for security vulnerabilities.';roles=@('executor','security_reviewer')},
+        [pscustomobject]@{goal='Plan, implement, then verify this code change.';roles=@('planner','executor','verifier')},
+        [pscustomobject]@{goal='日本の首都はどこですか？';roles=@('researcher')},
+        [pscustomobject]@{goal='京都3日旅行の行程を作成してください。';roles=@('planner')},
+        [pscustomobject]@{goal='添付資料を要約してください。';roles=@('researcher')},
+        [pscustomobject]@{goal='この差分を変更せずにレビューしてください。';roles=@('reviewer')},
+        [pscustomobject]@{goal='このコードの脆弱性を監査してください。';roles=@('security_reviewer')},
+        [pscustomobject]@{goal='answer.txtの内容が4だけか確認してください。';roles=@('verifier')},
+        [pscustomobject]@{goal='既存アプリにログイン機能を実装してください。';roles=@('executor')}
+    )
+    foreach($case in $cases){
+        $task.goal=$case.goal
+        $valid=[pscustomobject]@{workflow=[pscustomobject]@{roles=@($case.roles|ForEach-Object{[pscustomobject]@{role=$_;display_name=$_}})};result='Selected a suitable workflow.'}
+        $accepted=$false;try{$accepted=Agent-ValidateDesignedWorkflow $task $valid}catch{}
+        Assert-True $accepted "Core rejected the expected workflow for query '$($case.goal)': $($case.roles -join ' -> ')."
+        if($case.roles.Count -eq 1 -and $case.roles[0] -ne 'researcher'){
+            $wrong=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='researcher';display_name='Research'})};result='Wrong intent role.'}
+            $rejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $wrong}catch{$rejected=$true}
+            Assert-True $rejected "Core accepted researcher instead of the intent-specific role '$($case.roles[0])' for query '$($case.goal)'."
+        }
+    }
+    $task.goal='Plan, implement, then verify this code change.'
+    $malformed=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='planner';display_name='Plan'},[pscustomobject]@{role=' executor';display_name='Implement'},[pscustomobject]@{role='reviewer';display_name='Extra'},[pscustomobject]@{role='verifier';display_name='Verify'},[pscustomobject]@{role='verifier';display_name='Duplicate'})};role_text='Plan, implement, and verify.';result='Workflow designed.'}
+    $malformedBefore=ConvertTo-Json $malformed -Depth 20 -Compress
+    $repaired=Repair-AgentCoreWorkflowRoles $task $malformed
+    Assert-True (($repaired.workflow.roles|ForEach-Object role)-join ',' -ceq 'planner,executor,verifier' -and (ConvertTo-Json $malformed -Depth 20 -Compress) -ceq $malformedBefore -and ($repaired.workflow.roles[1].display_name -eq 'Implement')) 'Core normalization did not repair a malformed known workflow without mutating the model response.'
+    $task.goal='Create a three-day travel plan for Kyoto.'
+    Assert-True ((Get-AgentCoreWorkflowRoleLimit $task) -eq 1 -and (Get-AgentCorePreferredWorkflowRole $task) -eq 'planner') 'A plan-only request was not constrained to the planner role.'
+    $task.goal='Review this patch for correctness without changing it.'
+    Assert-True ((Get-AgentCoreWorkflowRoleLimit $task) -eq 1 -and (Get-AgentCorePreferredWorkflowRole $task) -eq 'reviewer') 'A review-only request was not constrained to the reviewer role.'
+    $task.goal='このコードの脆弱性を監査してください。'
+    Assert-True ((Get-AgentCoreWorkflowRoleLimit $task) -eq 1 -and (Get-AgentCorePreferredWorkflowRole $task) -eq 'security_reviewer') 'A Japanese security audit request was not constrained to security_reviewer.'
+    $task.goal='Implement a bug fix in the current application.'
+    Assert-True ((Get-AgentCoreWorkflowRoleLimit $task) -eq 1 -and (Get-AgentCorePreferredWorkflowRole $task) -eq 'executor') 'A simple implementation request was not constrained to the executor role.'
+    $overbuilt=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='executor';display_name='Implement'},[pscustomobject]@{role='reviewer';display_name='Review'})};result='Overbuilt workflow.'}
+    $overbuiltRejected=$false;try{$null=Agent-ValidateDesignedWorkflow $task $overbuilt}catch{$overbuiltRejected=$true}
+    Assert-True $overbuiltRejected 'A simple implementation request accepted an unrequested extra reviewer stage.'
 }
 
 Test-Case 'Executor generation schema restricts commands to available command identifiers' {
@@ -552,7 +613,7 @@ Test-Case 'Role-specific inputs select only their contracted fields' {
     . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
     $contracts=Import-RoleContracts ([pscustomobject]@{})
     $task=Agent-NewTaskTemplate 'contract-test' $contracts
-    $task.goal='Test a workflow design.';$task.working_directory='.'
+    $task.goal='Coordinate a workflow design.';$task.working_directory='.'
     $config=[pscustomobject]@{user_output_language='Japanese'}
     $phaseInput=[pscustomobject][ordered]@{goal='goal';context='context';constraints=@('constraint');cycle=1;phase='Do';phase_data=[pscustomobject]@{result='prior'};latest_stage='Plan';results=[pscustomobject]@{Q1_Plan='prior'};workspace_root='.';workspace_files=@();workspace_media=@();available_roles=@([pscustomobject]@{id='planner';system_prompt='planner.json';purpose='Plan'});available_next_stages=@();allowed_commands=@();context_summary=$null}
     foreach($role in @($task.roles|Where-Object{$_.id -notin @('context_compressor','session_namer','reporter')})){
@@ -871,6 +932,14 @@ Test-Case 'Agent role and token behavior use injectable dependencies' {
     $semanticDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $semanticCompletion
     $semanticResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=1;override=$null}) $messages ([pscustomobject]@{type='json_object'}) $schema 'core' $null $semanticDependencies $semanticValidator
     Assert-True ($semanticResult.answer -eq 'done' -and $semanticFake.completion_calls -eq 2 -and $semanticFake.validation_calls -eq 2 -and $semanticFake.requests[1].messages[-1].content -match 'Core workflow selected an unavailable role') 'A semantically unsuitable Core response was not described and retried within json_retry_limit.'
+    $normalizeContracts=Import-RoleContracts ([pscustomobject]@{});$normalizeTask=Agent-NewTaskTemplate 'normalize-core' $normalizeContracts;$normalizeCore=@($normalizeTask.roles|Where-Object id -eq 'core')[0]
+    $normalizeSchema=Agent-GetSchema 'core' $normalizeCore 3 '' @() @() @('planner','executor','verifier')
+    $normalizeFake=[pscustomobject]@{calls=0}
+    $normalizeCompletion={param($Config,$Request)$normalizeFake.calls++;return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content='{"result":"Selected workflow.","role_text":"Plan, implement, and verify.","workflow":{"roles":[{"role":"researcher","display_name":"Extra role"}]}}'}})}}.GetNewClosure()
+    $normalizer={param($Output)$Output.workflow.roles=@([pscustomobject]@{role='planner';display_name='Planning'},[pscustomobject]@{role='executor';display_name='Implementing'},[pscustomobject]@{role='verifier';display_name='Verifying'});return $Output}
+    $normalizeDependencies=New-AgentDependencies -SendCompletion $normalizeCompletion
+    $normalizedResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=0;override=$null}) $messages $normalizeSchema $normalizeCore.output_schema core $null $normalizeDependencies $null $normalizer
+    Assert-True ($normalizeFake.calls -eq 1 -and ($normalizedResult.workflow.roles|ForEach-Object role)-join ',' -ceq 'planner,executor,verifier') 'A known Core intent could not normalize its generated role sequence before schema validation.'
     $coreRetryContracts=Import-RoleContracts ([pscustomobject]@{});$coreRetryFake=[pscustomobject]@{completion_calls=0;requests=[System.Collections.Generic.List[object]]::new()}
     $coreRetryCompletion={param($Config,$Request)$coreRetryFake.completion_calls++;$coreRetryFake.requests.Add($Request);$content=if($coreRetryFake.completion_calls -eq 1){'{"result":"No specialist work is needed.","role_text":"No workflow returned."}'}else{'{"workflow":{"roles":[{"role":"planner","display_name":"Planning"}]},"role_text":"Planning the request.","result":"Selected a work role."}'};return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content=$content}})}}.GetNewClosure()
     $coreRetryDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $coreRetryCompletion
@@ -949,12 +1018,15 @@ Test-Case 'Shared JSON, language, KoboldCpp, and report configuration' {
     $config=Read-Json (Join-Path $projectRoot 'configs/config.example.json')
     $contracts=Read-Json (Join-Path $projectRoot 'configs/role-contracts.json')
     $reporterPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/reporter.json')
+    $corePrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/core.json')
+    $researcherPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/researcher.json')
     Assert-True ($config.llm_input_format -eq 'json' -and $config.user_output_language -eq 'Japanese') 'Structured input or output language defaults are missing.'
     Assert-True ($contracts.schemas.agent_reporter_output.required -contains 'role_text' -and $contracts.schemas.agent_reporter_output.properties.role_text.minLength -eq 1 -and $contracts.schemas.agent_reporter_output.properties.role_text.pattern -eq '\S' -and $contracts.schemas.agent_reporter_output.required -contains 'response_text' -and $contracts.schemas.agent_reporter_output.required -notcontains 'heading') 'Reporter contract does not require non-empty role text separately from the final response.'
     Assert-True ($reporterPrompt.content -match 'exactly three string properties: `result`, `role_text`, and `response_text`' -and $reporterPrompt.content -notmatch 'exactly two string properties') 'Reporter prompt contradicts its output schema by omitting the common result field.'
     Assert-True ($reporterPrompt.content -match 'include the concrete answer or value' -and $reporterPrompt.content -match 'Do not say only that a value is correct') 'Reporter prompt permits an outcome-only message that omits the requested answer or concrete result.'
     Assert-True ($reporterPrompt.content -match 'Treat artifact constraints as applying to the artifact' -and $reporterPrompt.content -match 'Use `user_output_language` for `response_text`') 'Reporter prompt does not distinguish artifact constraints from final-answer language and format.'
     Assert-True ($reporterPrompt.content -match 'answer the user.s actual query directly' -and $reporterPrompt.content -match 'Do not substitute a workflow recap, list of roles' -and $reporterPrompt.content -match 'state what cannot be answered') 'Reporter prompt does not require a direct answer to the query or an explicit limitation when evidence is insufficient.'
+    Assert-True ($corePrompt.content -match 'Classify intent before selecting roles' -and $corePrompt.content -match 'plan-only request uses the planner' -and $corePrompt.content -match 'security audit uses the security_reviewer' -and $corePrompt.content -match 'How do I create a text file' -and $corePrompt.content -match 'planner before executor' -and $corePrompt.content -match 'copy the catalog `id` exactly' -and $corePrompt.content -match 'no leading or trailing spaces' -and $researcherPrompt.content -match 'summarize, translate, compare, or analyze supplied material') 'Core or researcher prompts do not cover practical workflow selection for the anticipated query categories.'
     foreach($role in $contracts.generic_agent.roles){$output=$contracts.schemas.($role.output_schema_ref);Assert-True ($output.required -contains 'role_text' -and $output.properties.role_text.type -eq 'string' -and $output.properties.role_text.minLength -eq 1 -and $output.properties.role_text.pattern -eq '\S' -and $output.required -contains 'result' -and $output.properties.result.type -eq 'string') "Role '$($role.id)' does not require a non-empty shared role_text and result field.";$promptName=([string]$role.system_prompt -replace '^agent_','');$prompt=Read-Json (Join-Path $projectRoot ('data/default-user/sysprompt/'+$promptName+'.json'));Assert-True ($prompt.content -match 'non-empty string field `role_text`') "Role '$($role.id)' prompt does not ask for non-empty role_text."}
     Assert-True ($contracts.schemas.agent_core_output.required -contains 'role_text' -and $contracts.schemas.agent_core_output.properties.role_text.minLength -eq 1 -and $contracts.schemas.agent_core_output.properties.role_text.pattern -eq '\S') 'Core output does not require a non-empty role_text summary.'
     Assert-True (Test-Path -LiteralPath (Join-Path $projectRoot 'configs/koboldcpp-settings.json')) 'Shared KoboldCpp settings are missing.'

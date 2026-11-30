@@ -132,7 +132,7 @@ function Agent-EnsureMessagesFit([object]$Config, [object[]]$Messages, [string]$
     }
 }
 
-function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$ResponseFormat, [object]$Schema, [string]$RoleId = '', [object]$CompressorRoleConfig = $null,[object]$Dependencies=$null,[scriptblock]$OutputValidator=$null) {
+function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$ResponseFormat, [object]$Schema, [string]$RoleId = '', [object]$CompressorRoleConfig = $null,[object]$Dependencies=$null,[scriptblock]$OutputValidator=$null,[scriptblock]$OutputNormalizer=$null) {
     $limit = if ($null -ne $Config.PSObject.Properties['json_retry_limit']) { [int]$Config.json_retry_limit } else { 0 }
     if ($limit -lt -1) { throw 'json_retry_limit must be -1 or greater.' }
     $attempt = 0
@@ -154,6 +154,7 @@ function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$Respons
         try {
             if ([string]::IsNullOrWhiteSpace($text)) { throw (Get-AppText 'empty_agent_response') }
             $result = Agent-ConvertModelJson $text
+            if($null -ne $OutputNormalizer){$result=& $OutputNormalizer $result}
             Assert-JsonSchema $result $Schema
             if($null -ne $OutputValidator){& $OutputValidator $result | Out-Null}
             return $result
@@ -182,11 +183,16 @@ function ConvertTo-AgentKoboldCppResponseSchema([object]$Schema) {
     return $copy
 }
 
-function Agent-GetSchema([string]$Role, [object]$RoleConfig = $null,[int]$MaxWorkflowRoles=0,[string]$PreferredWorkflowRole='',[string[]]$AllowedCommandIds=$null,[object[]]$WorkspaceFiles=$null) {
+function Agent-GetSchema([string]$Role, [object]$RoleConfig = $null,[int]$MaxWorkflowRoles=0,[string]$PreferredWorkflowRole='',[string[]]$AllowedCommandIds=$null,[object[]]$WorkspaceFiles=$null,[string[]]$AllowedWorkflowRoles=$null) {
     if ($null -eq $RoleConfig -or $null -eq $RoleConfig.PSObject.Properties['output_schema']) { throw (Get-AppText 'schema_missing' @($Role)) }
     $schema=ConvertTo-AgentKoboldCppResponseSchema $RoleConfig.output_schema
     if($Role -eq 'core'){
         if($MaxWorkflowRoles -gt 0){$schema.properties.workflow.properties.roles|Add-Member -NotePropertyName maxItems -NotePropertyValue $MaxWorkflowRoles -Force}
+        if($null -ne $AllowedWorkflowRoles -and $AllowedWorkflowRoles.Count -gt 0){
+            $schema.properties.workflow.properties.roles|Add-Member -NotePropertyName minItems -NotePropertyValue $AllowedWorkflowRoles.Count -Force
+            $schema.properties.workflow.properties.roles|Add-Member -NotePropertyName maxItems -NotePropertyValue $AllowedWorkflowRoles.Count -Force
+            $schema.properties.workflow.properties.roles.items.properties.role|Add-Member -NotePropertyName enum -NotePropertyValue @($AllowedWorkflowRoles) -Force
+        }
         if(-not [string]::IsNullOrWhiteSpace($PreferredWorkflowRole)){$schema.properties.workflow.properties.roles.items.properties.role|Add-Member -NotePropertyName enum -NotePropertyValue @($PreferredWorkflowRole) -Force}
     }
     if($Role -eq 'executor' -and $null -ne $AllowedCommandIds){
