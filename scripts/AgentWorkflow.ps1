@@ -13,6 +13,63 @@ function Import-AgentWorkflowSettings([object]$Config = $null,[string]$ConfigPat
     return [pscustomobject][ordered]@{max_workflow_roles=[int]$maximum.value;source_path=$path}
 }
 
+function Test-AgentCoreQueryNeedsSingleRole([object]$Task) {
+    $goal=[string]$Task.goal
+    $question=($goal -match '[?？]') -or ($goal -match '(?i)^\s*(what|who|when|where|why|how|which|is|are|do|does|did|can|could|would|should)\b') -or ($goal -match '(?:とは|何|なに|誰|だれ|なぜ|どうして|どうやって|いつ|どこ|どれ|どちら|ですか|ますか)[。！？?]?$')
+    if(-not $question){return $false}
+    $actionVerbs='(create|write|edit|modify|change|update|fix|implement|build|make|delete|remove|move|rename|refactor|run|execute|install|send|book|schedule|publish|deploy|commit)'
+    $actionRequest=($goal -match ("(?i)^\s*(?:please\s+)?$actionVerbs\b")) -or ($goal -match ("(?i)\b(?:please|can you|could you|would you|will you|help me|i want you to)\s+(?:\S+\s+){0,4}$actionVerbs\b")) -or ($goal -match '(?:作成|修正|変更|実装|編集|更新|削除|移動|実行|起動|送信|公開|デプロイ).{0,16}(?:してください|してくれ|してもらえますか|できますか|して|お願い)')
+    return (-not $actionRequest)
+}
+
+function Test-AgentCoreQueryNeedsExecutor([object]$Task) {
+    if(Test-AgentCoreQueryNeedsSingleRole $Task){return $false}
+    $goal=[string]$Task.goal
+    $fileAction='(?i)\b(?:create|write|edit|modify|change|update|delete|remove|move|rename)\b.{0,100}(?:\b(?:file|document|folder|directory)\b|\.[a-z0-9]{1,8}\b)|(?:\b(?:file|document|folder|directory)\b|\.[a-z0-9]{1,8}\b).{0,100}\b(?:create|write|edit|modify|change|update|delete|remove|move|rename)\b|(?:作成|記述|編集|修正|変更|更新|削除|移動|名前変更).{0,60}(?:ファイル|文書|フォルダー|ディレクトリー)|(?:ファイル|文書|フォルダー|ディレクトリー).{0,60}(?:作成|記述|編集|修正|変更|更新|削除|移動|名前変更)'
+    return ($goal -match $fileAction)
+}
+
+function Test-AgentCoreQueryRequestsFileVerification([object]$Task) {
+    if(-not (Test-AgentCoreQueryNeedsExecutor $Task)){return $false}
+    return ([string]$Task.goal -match '(?i)\b(?:verify|validate|test|confirm|check|review)\b|検証|確認|テスト')
+}
+
+function Get-AgentCoreWorkflowRoleLimit([object]$Task,[object]$Config=$null,[string]$ConfigPath='') {
+    $maximum=(Import-AgentWorkflowSettings $Config $ConfigPath).max_workflow_roles
+    if(Test-AgentCoreQueryNeedsSingleRole $Task){return 1}
+    return [int]$maximum
+}
+
+function Get-AgentCorePreferredWorkflowRole([object]$Task) {
+    if(-not (Test-AgentCoreQueryNeedsSingleRole $Task)){return ''}
+    if(@($Task.roles|Where-Object{$_.id -ceq 'researcher'}).Count -gt 0){return 'researcher'}
+    return ''
+}
+
+function Assert-AgentCoreWorkflowMatchesQuery([object]$Task,[object]$CoreResult) {
+    $workflow=Get-StructuredProperty $CoreResult 'workflow'
+    $roles=if($workflow.exists){Get-StructuredProperty $workflow.value 'roles'}else{$null}
+    $selectedRoles=if($null -ne $roles -and $roles.exists){@($roles.value)}else{@()}
+    if(Test-AgentCoreQueryNeedsSingleRole $Task){
+        if($selectedRoles.Count -ne 1){throw 'A direct question without a requested workspace or external action requires exactly one work role. Select the single most appropriate available role and remove redundant roles.'}
+        $preferredRole=Get-AgentCorePreferredWorkflowRole $Task
+        if(-not [string]::IsNullOrWhiteSpace($preferredRole) -and [string]$selectedRoles[0].role -cne $preferredRole){throw "A direct factual question should use the available '$preferredRole' role because its purpose is to answer from reliable knowledge and task evidence."}
+    }
+    if(Test-AgentCoreQueryNeedsExecutor $Task -and @($Task.roles|Where-Object{$_.id -ceq 'executor'}).Count -gt 0){
+        $executorIndex=-1
+        for($index=0;$index -lt $selectedRoles.Count;$index++){if([string]$selectedRoles[$index].role -ceq 'executor'){$executorIndex=$index;break}}
+        if($executorIndex -lt 0){throw 'A requested workspace file change requires the available executor role to apply a validated file diff.'}
+        for($index=0;$index -lt $selectedRoles.Count;$index++){
+            if([string]$selectedRoles[$index].role -in @('reviewer','verifier') -and $index -lt $executorIndex){throw 'The executor must run before reviewer or verifier roles for a requested workspace file change.'}
+        }
+        if(Test-AgentCoreQueryRequestsFileVerification $Task -and @($Task.roles|Where-Object{$_.id -ceq 'verifier'}).Count -gt 0){
+            $verifierIndex=-1
+            for($index=0;$index -lt $selectedRoles.Count;$index++){if([string]$selectedRoles[$index].role -ceq 'verifier'){$verifierIndex=$index;break}}
+            if($verifierIndex -lt 0){throw 'A requested verification of a workspace file change requires the available verifier role after executor.'}
+        }
+    }
+}
+
 function Agent-GetWorkflowStage([object]$Workflow, [string]$StageId) {
     $matches=@($Workflow.stages | Where-Object { [string]$_.id -eq $StageId })
     if($matches.Count -eq 0){return $null}

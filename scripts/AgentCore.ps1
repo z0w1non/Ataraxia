@@ -129,6 +129,7 @@ function Agent-InstallDesignedWorkflow([object]$Task,[object]$CoreResult,[object
 }
 
 function Agent-ValidateDesignedWorkflow([object]$Task,[object]$CoreResult,[object]$State=$null,[object]$Config=$null,[string]$ConfigPath='') {
+    Assert-AgentCoreWorkflowMatchesQuery $Task $CoreResult
     $taskJson=ConvertTo-Json -InputObject $Task -Depth 100
     $validationTask=ConvertFrom-Json -InputObject $taskJson
     $null=Agent-InstallDesignedWorkflow $validationTask $CoreResult $State $Config $ConfigPath

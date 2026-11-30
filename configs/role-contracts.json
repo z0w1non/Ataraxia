@@ -247,10 +247,12 @@
                           ]
                         },
                         "count": {
-                          "type": "integer"
+                          "type": "integer",
+                          "minimum": 1
                         },
                         "lines": {
                           "type": "array",
+                          "maxItems": 0,
                           "items": {
                             "type": "string"
                           }
@@ -274,10 +276,14 @@
                           ]
                         },
                         "count": {
-                          "type": "integer"
+                          "type": "integer",
+                          "enum": [
+                            0
+                          ]
                         },
                         "lines": {
                           "type": "array",
+                          "minItems": 1,
                           "items": {
                             "type": "string"
                           }
@@ -1900,7 +1906,7 @@
       {
         "id": "researcher",
         "system_prompt": "agent_researcher",
-        "purpose": "Inspect the assigned workspace and gather traceable evidence relevant to the task.",
+        "purpose": "Investigate the user query using reliable general knowledge, task data, and traceable workspace evidence when relevant.",
         "input_schema_ref": "agent_researcher_input",
         "output_schema_ref": "agent_researcher_output",
         "message_structure": {

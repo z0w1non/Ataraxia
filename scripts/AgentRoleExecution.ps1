@@ -138,8 +138,10 @@ function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$Respons
     $attempt = 0
     while ($true) {
         $Messages = Agent-EnsureMessagesFit $Config $Messages $RoleId $CompressorRoleConfig $Dependencies
-        $thinkingEnabled=$false;if($null -ne $Config.PSObject.Properties['thinking_enabled']){$thinkingEnabled=[bool]$Config.thinking_enabled}
+        $formatType=Get-StructuredProperty $ResponseFormat 'type';$isSchemaConstrained=($formatType.exists -and [string]$formatType.value -eq 'json_schema')
+        $thinkingEnabled=$false;if(-not $isSchemaConstrained -and $null -ne $Config.PSObject.Properties['thinking_enabled']){$thinkingEnabled=[bool]$Config.thinking_enabled}
         $bodyObject = @{ messages = $Messages; stream = $false; response_format = $ResponseFormat; chat_template_kwargs=@{enable_thinking=$thinkingEnabled} }
+        if($isSchemaConstrained){$bodyObject.reasoning_effort='none'}
         if ($null -ne $Config.override) {
             foreach ($property in $Config.override.PSObject.Properties) { $bodyObject[$property.Name] = $property.Value }
             $bodyObject.response_format = $ResponseFormat
@@ -167,9 +169,38 @@ function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$Respons
     }
 }
 
-function Agent-GetSchema([string]$Role, [object]$RoleConfig = $null) {
+function Remove-AgentKoboldCppTextConstraints([object]$SchemaNode) {
+    if ($SchemaNode -is [System.Collections.IList]) { foreach ($item in $SchemaNode) { Remove-AgentKoboldCppTextConstraints $item }; return }
+    if ($null -eq $SchemaNode -or $SchemaNode -isnot [pscustomobject]) { return }
+    foreach ($keyword in @('minLength','maxLength','pattern')) { $null = $SchemaNode.PSObject.Properties.Remove($keyword) }
+    foreach ($property in @($SchemaNode.PSObject.Properties)) { Remove-AgentKoboldCppTextConstraints $property.Value }
+}
+
+function ConvertTo-AgentKoboldCppResponseSchema([object]$Schema) {
+    $copy = ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $Schema -Depth 100 -Compress)
+    Remove-AgentKoboldCppTextConstraints $copy
+    return $copy
+}
+
+function Agent-GetSchema([string]$Role, [object]$RoleConfig = $null,[int]$MaxWorkflowRoles=0,[string]$PreferredWorkflowRole='',[string[]]$AllowedCommandIds=$null,[object[]]$WorkspaceFiles=$null) {
     if ($null -eq $RoleConfig -or $null -eq $RoleConfig.PSObject.Properties['output_schema']) { throw (Get-AppText 'schema_missing' @($Role)) }
-    return @{ type='json_schema'; json_schema=@{ name=($Role -replace '[^a-zA-Z0-9_-]','_') + '_response'; schema=$RoleConfig.output_schema } }
+    $schema=ConvertTo-AgentKoboldCppResponseSchema $RoleConfig.output_schema
+    if($Role -eq 'core'){
+        if($MaxWorkflowRoles -gt 0){$schema.properties.workflow.properties.roles|Add-Member -NotePropertyName maxItems -NotePropertyValue $MaxWorkflowRoles -Force}
+        if(-not [string]::IsNullOrWhiteSpace($PreferredWorkflowRole)){$schema.properties.workflow.properties.roles.items.properties.role|Add-Member -NotePropertyName enum -NotePropertyValue @($PreferredWorkflowRole) -Force}
+    }
+    if($Role -eq 'executor' -and $null -ne $AllowedCommandIds){
+        $commands=$schema.properties.commands
+        $commands|Add-Member -NotePropertyName maxItems -NotePropertyValue $AllowedCommandIds.Count -Force
+        if($AllowedCommandIds.Count -gt 0){$commands.items.properties.command_id|Add-Member -NotePropertyName enum -NotePropertyValue @($AllowedCommandIds) -Force}
+    }
+    if($Role -eq 'executor' -and $null -ne $WorkspaceFiles){
+        $baseHashes=[System.Collections.Generic.List[string]]::new()
+        $baseHashes.Add('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
+        foreach($file in $WorkspaceFiles){if($null -ne $file.PSObject.Properties['sha256'] -and -not [string]::IsNullOrWhiteSpace([string]$file.sha256) -and -not $baseHashes.Contains([string]$file.sha256)){$baseHashes.Add([string]$file.sha256)}}
+        $schema.properties.file_changes.items.properties.base_hash|Add-Member -NotePropertyName enum -NotePropertyValue @($baseHashes.ToArray()) -Force
+    }
+    return @{ type='json_schema'; json_schema=@{ name=($Role -replace '[^a-zA-Z0-9_-]','_') + '_response'; strict=$true; schema=$schema } }
 }
 
 function Agent-SelectRoleInput([object]$InputData, [object]$RoleConfig, [object]$Config) {

@@ -1,4 +1,4 @@
-﻿# Ataraxia 技術仕様書
+# Ataraxia 技術仕様書
 
 
 ## 目的
@@ -52,6 +52,8 @@ Coreのロール結果表示名はCoreのロール定義から得る。Core以�
 
 ユーザークエリを受け付けると、Coreを呼び出す。各ロールへのChat API要求には過去の会話履歴を `messages` として渡し、今回のユーザークエリおよび必要な作業情報は構造化プロンプトとして渡す。今回のユーザークエリは会話履歴メッセージへ重複して加えない。Coreは報告者を含まない作業ロールの順序付き段階を構造化出力し、スクリプトは出力スキーマで検証・パースした後、報告者段階を1つ末尾に追加してワークフローを登録する。Core自身のロール結果も同じ実行一覧に表示する。
 
+Coreは依頼の達成条件に必要な最小の十分な作業ロールを選ぶ。作業や外部操作を求めない直接質問では作業ロールを1件にし、候補にある場合は事実回答を担う `researcher` を選ぶ。生成スキーマはこの件数と役割を制限し、ローカル検証も同じ条件を確認する。直接質問に複数ロールまたは不適切な役割を返した場合は設計結果を拒否し、検証理由を付けてモデルへ再生成を依頼する。ユーザーが計画を求めない直接質問では `planner` を選ばない。作業や外部操作を求める依頼では、件数と役割の制約を適用せず、設定されたロール数上限と依頼に必要な役割・依存順を検証する。
+
 ### 組込みロールの機能
 
 以下は `configs/role-contracts.json` に定義される組込みロールの機能である。各ロールの責務の詳細は対応する `data/default-user/sysprompt/<system_prompt>.json` に置く。すべてのロール出力は共通の `result` と `role_text` を持ち、表の「固有出力」はロール固有スキーマで必須となる項目を示す。
@@ -60,14 +62,14 @@ Coreのロール結果表示名はCoreのロール定義から得る。Core以�
 |---|---|---|---|
 | `core` | 各ユーザークエリで実行 | 目標、制約、作業対象、既存結果と候補ロールから、今回の作業ロールと実行順を設計する。タスク作業そのものは行わない。 | `workflow.roles` |
 | `planner` | Coreが選択する作業ロール | 目標、制約、根拠、前段結果を実行可能な行動と測定可能な完了条件へ整理する。ロール選択や順序設計は行わない。 | `plan`、`actions`、`success_criteria` |
-| `researcher` | Coreが選択する作業ロール | 指定された作業対象を調査し、タスクに関係する追跡可能な根拠を集める。 | `findings`、`workspace_sources`、`open_questions` |
-| `executor` | Coreが選択する作業ロール | 承認済みの作業を、検証済みファイル差分と許可リスト内コマンドで実装する。 | `file_changes`、`commands`、`status` |
+| `researcher` | Coreが選択する作業ロール | ユーザークエリを信頼できる一般知識、タスクデータ、必要に応じた追跡可能なワークスペース根拠で調べ、事実質問に回答する。 | `findings`、`workspace_sources`、`open_questions` |
+| `executor` | Coreが選択する作業ロール | 承認済みの作業を、検証済みファイル差分と許可リスト内コマンドで実装する。生成スキーマは現在の作業対象のファイルハッシュと空ファイルの基準ハッシュを制約し、許可コマンドIDの一覧に従ってコマンド出力を制限する。 | `file_changes`、`commands`、`status` |
 | `reviewer` | Coreが選択する作業ロール | 変更ファイルとコマンド結果を完了条件に照らして点検し、承認状態と必要な修正を示す。 | `approved`、`findings`、`next_actions` |
 | `improver` | Coreが選択する作業ロール | レビューで示された問題を修正し、次の実行サイクルに必要な計画を示す。 | `changes`、`next_plan` |
 | `verifier` | Coreが選択する作業ロール | 明示された条件と利用可能な根拠に基づいて、要求された成果を独立に検証する。 | `verified`、`findings`、`evidence` |
 | `security_reviewer` | Coreが選択する作業ロール | パス逸脱、秘密情報、危険なコマンド、信頼できない入力、意図しない情報露出など具体的な安全リスクを評価する。 | `risk_level`、`findings`、`required_actions` |
 | `impact_reviewer` | Coreが選択する作業ロール | 実装前に互換性、データ、依存関係、利用者に見える影響を評価し、釣り合いの取れた対策を提案する。 | `impact_level`、`affected_areas`、`findings`、`mitigations`、`reversible` |
-| `reporter` | スクリプトが末尾へ自動追加 | 完了した作業結果を利用者向けに要約し、最終回答を作る。展開したロール結果に要約と最終回答を表示し、最終回答は独立した選択可能なテキストとしても示す。Coreの選択候補ではない。 | `response_text` |
+| `reporter` | スクリプトが末尾へ自動追加 | 完了した作業結果を利用者向けに要約し、最終回答を作る。確認済みの具体的な値や成果物の内容を含め、完了したという説明だけで回答を済ませない。展開したロール結果に要約と最終回答を表示し、最終回答は独立した選択可能なテキストとしても示す。Coreの選択候補ではない。 | `response_text` |
 | `router` | ワークフロー制御専用 | 現在の根拠と完了条件から、許可された次に実行する段階、完了、ユーザー待ち、Core再計画のいずれへ進むか選ぶ。作業ロールではない。 | `next_stage`、`rationale` |
 | `context_compressor` | コンテキスト管理専用 | 判断、制約、根拠、未完了項目、最新段階の結果を保って蓄積コンテキストを圧縮する。作業ロールではない。 | `compressed_context`、`retained_facts`、`open_items` |
 | `session_namer` | セッション管理専用 | 新規セッションの最初のユーザープロンプトから、設定言語の短いタイトルを作る。作業ロールではない。 | `title` |
@@ -76,9 +78,13 @@ Coreの `available_roles` はタスクのロール定義から作業ロールだ
 
 Core回答は必ずトップレベルの `workflow` オブジェクトと1件以上の `roles` を含む。単純または短い依頼でも省略・空配列にせず、専門ロールが不要に見える場合は最適な作業ロールを1つ選ぶ。`workflow.roles` は `workflow-settings.json` の `max_workflow_roles` 設定値以下の作業ロールとGUI表示名を配列順に含む。各要素は `role` と `display_name` のみで構成し、段階ID、遷移、結果キーなど冗長なフィールドを含めない。`role` は `available_roles` にあるIDと完全一致し、各カタログ項目は `id`、対応する `system_prompt` ファイル、`purpose` を対応付ける。`available_roles` は作業ロールだけを含み、システム管理ロールと報告者はCoreの選択候補から除外する。反復したロール選択を許可する。`display_name` は任意の文字列とし、長さ、文字種、空白などによる追加制約や正規化を行わず、作業内容と文脈に応じてCoreが設定する。報告者ロールをCore回答に含めてはならず、登録処理はロールを検証した後、報告者を1段階だけ末尾に追加する。追加段階の表示名は報告者のロール定義から取得する。内部段階IDはスクリプトが要求番号と配列位置から生成し、ロールIDやCore回答内の段階IDには依存しない。JSON・出力スキーマ・ワークフロー検証に失敗したCore出力は登録せず、`json_retry_limit` の回数まで検証内容を添えて再生成する。上限までに有効な出力を得られない場合は実行を失敗させ、無効なワークフローを保存・実行しない。配列の順序を唯一の実行順序とし、開始段階や段階ごとの次段階を別フィールドで重複指定しない。各ロールの構造化プロンプトにはユーザークエリと、そのロールに必要な作業対象・前段ロール結果などの構造化データを含める。過去の会話履歴はChat APIの `messages` に含める。
 
+作業対象のファイル作成・変更・削除が依頼され、タスクのロール定義に `executor` がある場合、Coreは `executor` を含むワークフローを設計し、`reviewer` または `verifier` より前に実行する。ユーザーがファイル変更の検証を明示的に求め、`verifier` が利用可能なら、`executor` の後に `verifier` を含める。生成スキーマの `executor.file_changes[].base_hash` は空ファイルの基準ハッシュと現在の作業対象で観測したハッシュに制約する。許可コマンドがない場合は `commands` を空配列に制限し、ある場合はIDを現在の許可一覧に限定する。ファイル差分操作も操作別の有効な件数・行数に制約し、ローカル検証を通過した差分だけを適用する。これらの生成時制約は共有ロール契約を変更せず、実行ごとの作業対象とコマンド設定から作成する。報告者は作業の完了説明だけでなく、先行ロールが確認した回答値や成果物の内容を最終回答に含め、成果物自体の形式制約を最終回答へ誤適用せず、`user_output_language` で回答する。
+
 ロール呼出しを開始した時点で、スクリプトは空の応答を持つロール結果を状態へ保存し、実行ログを通じてGUIを更新する。GUIは表示名付きの折りたたみ項目として追加し、実行中の本文を空に保つ。応答をパース・検証した後、スクリプトは同じ結果項目を確定し、共通フィールド `role_text` を本文へ反映する。各ロールは共通フィールド `result` に主要な結果を返す。ロール結果は呼出順に上から下へ追加する。
 
 報告者はワークフローの最終ロールとして実行され、他のロールと同じロール結果を表示する。報告者のロール結果を開くと、`role_text` の後に空行を挟んで `response_text` を表示する。さらに、同じ `response_text` を独立した最終回答として通常の選択可能なテキストでも表示する。最終回答表示には折りたたみコントロールやロール結果の見出しを付けない。
+
+報告者の `response_text` は、今回のユーザークエリに直接答える。前段ロール結果を根拠として使うが、結果が工程の説明だけの場合は工程要約を回答の代わりにせず、簡単な質問には利用可能な知識と推論で答える。作業依頼では具体的な成果と確認状況を示す。根拠不足で完全に答えられない場合は、その制約と未解決点を明示し、未確認の成果を主張しない。
 
 ## 起動方法
 
@@ -267,7 +273,7 @@ GUI Composition rootがこのJSONを一度読み込む。`GuiTheme.ps1` は注�
 
 `request_parameters` はKoboldCppが受け付ける追加のスカラー設定キーも保持できる。Ataraxiaが編集する既知数値キーは画面側の範囲検証を通す。プリセットは「モデルパラメータプリセット」ファイルから合成して使う。モデルファイルと同じstemのJSONは一切読み込まず、起動・生成パラメータを上書きしない。モデルstemのJSONファイルが存在しても変更・削除しない。
 
-`thinking_enabled` は設定画面の「思考モードを有効にする」で切り替え、共有KoboldCpp設定へ原子的に保存する。モデルパラメータプリセットには含めず、プリセットの切替でも変化しない。Coreなど構造化出力を要求する呼び出しは、Chat Completion要求rootの `chat_template_kwargs.enable_thinking` にこの真偽値を渡す。AtaraxiaがKoboldCppを起動するときはJinjaテンプレートを有効にする。外部で起動済みのKoboldCppへ接続する場合は `--jinja` を有効にしておく必要がある。テンプレートが思考モードに対応しないモデルでは、この指定が出力に反映されない場合がある。
+`thinking_enabled` は設定画面の「思考モードを有効にする」で切り替え、共有KoboldCpp設定へ原子的に保存する。モデルパラメータプリセットには含めず、プリセットの切替でも変化しない。構造化JSON Schemaを要求するロール呼出しでは、文法制約と推論出力の競合を避けるため、保存設定にかかわらずその要求だけ `chat_template_kwargs.enable_thinking=false` と `reasoning_effort=none` を送る。設定値自体は変更しない。JSON Schemaの生成用コピーから `minLength`、`maxLength`、`pattern` を除き、KoboldCppの文法生成が扱えるオブジェクト・型・必須キーなどを制約する。応答後はこれらの文字列制約を含む元のロールスキーマ全体をAtaraxia側で検証し、違反時は `json_retry_limit` に従って再生成を依頼する。AtaraxiaがKoboldCppを起動するときはJinjaテンプレートを有効にする。外部で起動済みのKoboldCppへ接続する場合は `--jinja` を有効にしておく必要がある。テンプレートが思考制御に対応しないモデルでは、要求単位の指定が出力に反映されない場合がある。
 
 Chat Completion応答では `choices[0].message.reasoning_content` と `choices[0].message.content` を別フィールドとして扱う。JSON Schema検証とロール結果に渡すのは `content` のみであり、`reasoning_content` はJSON本文へ連結せず、ロール結果やログにも保存しない。`content` が空で `reasoning_content` のみ返った場合は、有効なJSON応答として受け入れない。
 
@@ -366,7 +372,7 @@ GUIがプリセット利用者データと共有KoboldCpp設定を続けて保�
 
 #### ローカルAPIのJSON
 
-Chat Completion要求bodyは `{messages:message[], stream:false, response_format:object, chat_template_kwargs:{enable_thinking:boolean}, ...request_parameters}`。各messageは `{role:string, content:string|content_part[]}`。roleは`system`、`user`、`assistant`、`developer`。テキストcontent partは `{type:"text", text:string}`、画像partは `{type:"image_url", image_url:{url:string}}`、音声partは `{type:"input_audio", input_audio:{data_base64:string, format:string}}`。生成上書きパラメータを要求rootへ展開し、`response_format`には選択ロールのJSON Schemaを包む `{type:"json_schema", json_schema:{name:string, schema:object}}` を設定する。`chat_template_kwargs` はAtaraxiaの設定を正本とし、`request_parameters`内の同名値より優先させる。
+Chat Completion要求bodyは `{messages:message[], stream:false, response_format:object, chat_template_kwargs:{enable_thinking:boolean}, ...request_parameters}`。各messageは `{role:string, content:string|content_part[]}`。roleは`system`、`user`、`assistant`、`developer`。テキストcontent partは `{type:"text", text:string}`、画像partは `{type:"image_url", image_url:{url:string}}`、音声partは `{type:"input_audio", input_audio:{data_base64:string, format:string}}`。生成上書きパラメータを要求rootへ展開し、`response_format`には `{type:"json_schema", json_schema:{name:string, strict:true, schema:object}}` を設定する。要求内の `schema` はKoboldCpp向け生成用コピーであり、文字列長・正規表現キーワードを除く。応答後は元のロールスキーマ全体で検証する。`chat_template_kwargs` はAtaraxiaの設定を正本とし、`request_parameters`内の同名値より優先させる。
 
 Chat Completion応答からは `choices[0].message.content:string` を読む。互換応答としてrootの `text:string` も受け付ける。内容はロールoutput Schemaで検証するJSON objectである。token count要求は、文字列入力なら `{"prompt":string}`、message入力なら `{"messages":message[]}`。応答は `{value:integer}` で、値は0以上。モデル応答JSONは永続JSONとは別の境界で、最大1 MiB、単独JSON本文または単独のJSONコードフェンスだけを受け付ける。
 
