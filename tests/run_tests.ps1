@@ -383,6 +383,17 @@ Test-Case 'Generic role contracts and new task template' {
     Assert-True ($retainingOperation.properties.count.minimum -eq 1 -and $retainingOperation.properties.lines.maxItems -eq 0 -and $editingOperation.properties.count.enum[0] -eq 0 -and $editingOperation.properties.lines.minItems -eq 1) 'Executor diff schema allows invalid retain or insert/delete operation fields.'
     $template=Agent-NewTaskTemplate 'test' $contracts | ConvertTo-Json -Depth 40 | ConvertFrom-Json
     Assert-True ($template.workflow.stages[0].id -eq 'Core' -and $template.workflow.stages.Count -eq 1 -and $template.roles.id -contains 'reporter') 'New tasks do not begin with workflow design by the core role.'
+    $impactRole=@($template.roles|Where-Object{$_.id -ceq 'impact_reviewer'})[0];$impactPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/impact_reviewer.json')
+    Assert-True ($impactRole.purpose -match 'before the executor creates.*file' -and $impactRole.purpose -match 'not the created artifact' -and $impactPrompt.content -match 'Assess the proposed change before the executor creates') 'Impact reviewer catalog and prompt do not define pre-artifact responsibility for Core selection and role execution.'
+    $securityRole=@($template.roles|Where-Object{$_.id -ceq 'security_reviewer'})[0];$securityPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/security_reviewer.json')
+    $securityFindingSchema=$contracts.schemas.agent_security_reviewer_output.properties.findings.items
+    $securityActionSchema=$contracts.schemas.agent_security_reviewer_output.properties.required_actions.items
+    $securityOutputSchema=$contracts.schemas.agent_security_reviewer_output
+    Assert-True ($securityFindingSchema.type -eq 'object' -and $securityFindingSchema.required -contains 'status' -and $securityFindingSchema.required -contains 'statement' -and $securityFindingSchema.required -contains 'evidence_quote' -and $securityFindingSchema.required -contains 'condition' -and $securityFindingSchema.required -contains 'likelihood_quote' -and $securityFindingSchema.properties.status.enum -contains 'observed' -and $securityFindingSchema.properties.status.enum -contains 'conditional' -and $securityFindingSchema.additionalProperties -eq $false) 'Security findings must distinguish observed from conditional claims and carry verbatim evidence, conditions, and likelihood support.'
+    Assert-True ($securityActionSchema.type -eq 'object' -and $securityActionSchema.required -contains 'action_type' -and $securityActionSchema.required -contains 'action' -and $securityActionSchema.properties.action_type.enum -contains 'verify' -and $securityActionSchema.properties.action_type.enum -contains 'mitigate' -and $securityActionSchema.additionalProperties -eq $false) 'Security actions must structurally distinguish verification of uncertain conditions from mitigation of observed findings.'
+    Assert-True ($securityOutputSchema.properties.findings.maxItems -eq 5 -and $securityFindingSchema.properties.statement.maxLength -le 300 -and $securityFindingSchema.properties.evidence_quote.maxLength -le 400 -and $securityFindingSchema.properties.condition.maxLength -le 400 -and $securityFindingSchema.properties.likelihood_quote.maxLength -le 300 -and $securityOutputSchema.properties.required_actions.maxItems -eq 5 -and $securityActionSchema.properties.action.maxLength -le 400 -and $securityOutputSchema.properties.role_text.maxLength -le 500 -and $securityOutputSchema.properties.result.maxLength -le 500) 'Security review outputs must bound findings, actions, and field lengths to limit repetitive generation.'
+    Assert-True ($securityRole.purpose -match 'after `executor`.*audit the applied change' -and $securityRole.purpose -match 'before `executor` only.*proposed change' -and $securityPrompt.content -match 'audit applied changes after Executor unless the user explicitly requests a pre-implementation audit') 'Security review timing does not distinguish auditing an applied change from explicitly auditing a proposal before execution.'
+    Assert-True ($securityRole.purpose -match 'Assess requested security, privacy, or data-protection risks' -and $securityPrompt.content -match 'verbatim from supplied task data' -and $securityPrompt.content -match 'Unknown is not missing' -and $securityPrompt.content -match 'conditional findings alone cannot justify') 'Security role catalog and prompt do not support evidence-bounded analysis of implicit threats and abuse paths.'
     $stageWithoutTransitions=Agent-NewTaskTemplate 'implicit-transition' $contracts;$stageWithoutTransitions.goal='Validate an implicit default transition.';$stageWithoutTransitions.working_directory='.';$stageWithoutTransitions.workflow.stages=@([pscustomobject][ordered]@{id='Core';role='core';allowed_next_stages=@('Core');default_next='Core'});Agent-ValidateTask $stageWithoutTransitions
     $misordered=Agent-NewTaskTemplate 'core-order' $contracts;$misordered.goal='Keep Core first.';$misordered.working_directory='.';$misordered.workflow.stages=@([pscustomobject]@{id='Plan';role='planner';allowed_next_stages=@('Complete');default_next='Complete';transitions=@(@{next='Complete'})},[pscustomobject]@{id='Core';role='core';allowed_next_stages=@('Plan');default_next='Plan';transitions=@(@{next='Plan'})});$null=Agent-EnsureCoreWorkflow $misordered $contracts
     Assert-True ($misordered.workflow.stages[0].id -eq 'Core') 'Task stage array order did not make Core the initial stage.'
@@ -393,8 +404,33 @@ Test-Case 'Generic role contracts and new task template' {
     Assert-True ($coreSchemaRequest.type -eq 'json_schema' -and $coreSchemaRequest.json_schema.strict -eq $true -and $coreSchemaRequest.json_schema.schema.required -contains 'workflow' -and $null -eq $coreSchemaRequest.json_schema.schema.properties.role_text.PSObject.Properties['pattern'] -and $null -eq $coreSchemaRequest.json_schema.schema.properties.role_text.PSObject.Properties['minLength'] -and $template.roles[0].output_schema.properties.role_text.pattern -eq '\S') 'KoboldCpp structured generation schema is not strict, grammar-compatible, and separately protected by full local validation.'
     Assert-True ($corePrompt.content -match 'You do not create the task.s action plan' -and $corePrompt.content -match 'planner role owns' -and $plannerPrompt.content -match 'You do not choose or reorder workflow roles' -and $plannerPrompt.content -match 'ordered set of practical actions') 'Core and planner responsibilities are not clearly separated.'
     Assert-True ($corePrompt.content -match 'workflow\.roles' -and $corePrompt.content -match 'order determines execution order' -and $corePrompt.content -match 'Every response must include a non-empty string field `result`' -and $corePrompt.content -match 'Every response must include the top-level `workflow` object' -and $corePrompt.content -match 'at least one work role') 'Core prompt does not require a workflow with at least one role in every response.'
-    Assert-True ($corePrompt.content -match 'system_prompt' -and $corePrompt.content -match 'Never invent a role' -and $corePrompt.content -match 'Repeating a role is allowed') 'Core prompt does not constrain role selection or describe role catalog entries.'
+    $workflowRunner=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    $workflowHintSchemas=@($contracts.schemas.PSObject.Properties|Where-Object{$null -ne $_.Value.properties.PSObject.Properties['required_workflow_roles']}|ForEach-Object{$_.Name})
+    Assert-True ($contracts.schemas.agent_core_input.required -contains 'required_workflow_roles' -and $contracts.schemas.agent_core_input.properties.required_workflow_roles.type -eq 'array' -and ($workflowHintSchemas -join ',') -ceq 'agent_core_input' -and $corePrompt.content.Contains('When `required_workflow_roles` is non-empty') -and $corePrompt.content.Contains('Use exactly those roles in exactly that order') -and $workflowRunner -match 'NotePropertyName required_workflow_roles -NotePropertyValue \$requiredWorkflowRoles') 'The mechanically inferred role-order hint must be part of the Core input contract only.'
+    Assert-True ($corePrompt.content -match 'system_prompt' -and $corePrompt.content -match 'Never invent a role' -and $corePrompt.content -match 'Repeat a role only when the user explicitly requests separate passes with distinct work') 'Core prompt does not constrain role selection or describe role catalog entries.'
+    Assert-True ($corePrompt.content -match 'repeat a role only when the user explicitly requests separate passes with distinct work' -and $corePrompt.content -match 'explicitly requests a workspace file, plan document, report, or other artifact, include `executor`') 'Core prompt does not prevent duplicate roles for one responsibility or distinguish a requested artifact from a structured role result.'
+    Assert-True ($corePrompt.content -match 'role that changes an artifact is its producer' -and $corePrompt.content -match 'every role asked to review, audit, or verify the resulting changed artifact is a consumer and follows `executor`' -and $corePrompt.content -match 'An `impact_reviewer` assessment evaluates the proposed change before an artifact is written' -and $corePrompt.content -match 'Do not move `impact_reviewer` after `executor` just because the executor creates a plan document') 'Core prompt does not distinguish pre-change impact assessment from downstream review of a produced artifact.'
+    Assert-True ($corePrompt.content -match 'Mandatory dependency order' -and $corePrompt.content -match 'planner -> impact_reviewer -> executor -> security_reviewer -> verifier' -and $corePrompt.content -match 'Do not move `impact_reviewer` after `executor`') 'Core prompt does not prioritize explicit pre-change impact dependencies over artifact-production order.'
+    Assert-True ($corePrompt.content -match 'privacy/data protection audit.*uses the security_reviewer') 'Core prompt does not map privacy and data-protection audits to the security role.'
     Assert-True ($corePrompt.content -match 'minimum sufficient' -and $corePrompt.content -match 'acceptance criteria' -and $corePrompt.content -match 'Each selected role must contribute' -and $corePrompt.content -match 'Use prior results as evidence' -and $corePrompt.content -match 'Do not claim completion without evidence' -and $corePrompt.content -match 'A direct question requires exactly one work role' -and $corePrompt.content -match 'include `executor` before any `reviewer` or `verifier`' -and $corePrompt.content -match 'When the user explicitly requests verification of a file change.*include `verifier` after `executor`') 'Core prompt does not connect role selection to task success, stage dependencies, and evidence-backed reporting.'
+    Assert-True ($corePrompt.content -match 'confusing, unclear, misleading, incomplete, or hard-to-follow parts of a specific supplied document' -and $corePrompt.content -match 'review request.*even if they do not say "review"') 'Core prompt does not recognize non-literal review requests about confusing or incomplete supplied materials.'
+    Assert-True ($corePrompt.content -match 'Do not add `impact_reviewer` only to compare general approaches or explain user-visible tradeoffs') 'Core prompt does not keep general comparisons in the information role when no concrete change is being assessed.'
+    Assert-True ($corePrompt.content -match 'every requested deliverable, constraint, evidence requirement, and dependency' -and $corePrompt.content -match 'number of internal steps or measurable completion criteria alone does not request a plan' -and $corePrompt.content -match 'prerequisite is unavailable') 'Core prompt does not preserve requested deliverables and prerequisites while avoiding an unrequested plan for internal steps.'
+    Assert-True ($corePrompt.content -match 'impact_reviewer.*compatibility, data, dependency, interface, user-visible, and operational impacts' -and $corePrompt.content -match 'improver.*existing reviewer findings' -and $corePrompt.content -match 'Do not treat `improver` as a substitute for `executor`') 'Core prompt does not define when impact_reviewer and improver contribute or how they relate to execution.'
+    Assert-True ($corePrompt.content -match 'one requested outcome normally uses one work role' -and $corePrompt.content -match 'number of internal steps or measurable completion criteria alone does not request a plan' -and $corePrompt.content -match 'generic prephase' -and $corePrompt.content -match 'potential attacker paths' -and $corePrompt.content -match 'compare examples or outcomes against stated requirements') 'Core prompt does not separate user-requested outcomes from internal work or map implicit review, threat, and verification intents to minimum sufficient roles.'
+    $executorPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/executor.json')
+    $executorInputSchema=$contracts.schemas.agent_executor_input
+    Assert-True ($executorPrompt.content -match 'explicitly requested artifact language as binding' -and $executorPrompt.content -match 'shortest complete content' -and $executorPrompt.content -match 'preserve exact required headings' -and $executorInputSchema.required -contains 'required_artifact_headings' -and $executorInputSchema.properties.required_artifact_headings.items.type -eq 'string' -and $executorInputSchema.required -contains 'required_artifact_paths' -and $executorPrompt.content -match 'required_artifact_paths' -and $executorInputSchema.required -contains 'required_artifact_max_lines' -and $executorInputSchema.properties.required_artifact_max_lines.type -eq 'integer' -and $executorInputSchema.properties.required_artifact_max_lines.minimum -eq 0 -and $executorPrompt.content -match 'required_artifact_max_lines' -and $executorPrompt.content -match 'zero means no line limit') 'Executor prompt and input contract do not carry explicit artifact heading, path, and line-limit requirements.'
+    $verifierPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/verifier.json')
+    $reporterPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/reporter.json')
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    Assert-True ($verifierPrompt.content -match 'inspect the actual contents of every changed file' -and $verifierPrompt.content -match 'one evidence item for each criterion' -and $verifierPrompt.content -match 'A heading mentioned in the task is not evidence' -and $verifierPrompt.content -match 'exact requested path in at least one evidence item for that artifact' -and $verifierPrompt.content -match 'Every explicitly requested heading must also appear in criterion-specific evidence' -and $verifierPrompt.content -match 'explicitly labeled as a recommendation' -and $verifierPrompt.content -match 'unverified' -and $verifierPrompt.content -match 'current system behavior') 'Verifier prompt does not require direct criterion checks and distinguish evidence from recommendations and unsupported current-state claims.'
+    $securityPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/security_reviewer.json')
+    Assert-True ($securityPrompt.content -match 'current file contents' -and $securityPrompt.content -match 'executor phase_data.file_changes' -and $securityPrompt.content -match 'Do not report that no changes were made when file_changes is non-empty' -and $securityPrompt.content -match 'evidence_quote' -and $securityPrompt.content -match 'status.*observed' -and $securityPrompt.content -match 'status.*conditional' -and $securityPrompt.content -match 'Absence of evidence is not evidence of absence' -and $securityPrompt.content -match 'Do not give a conditional risk a likelihood or probability unless supplied evidence supports it' -and $securityPrompt.content -match 'Conditional findings alone cannot justify' -and $securityPrompt.content -match 'Every required_action is an object with action_type and action' -and $securityPrompt.content -match 'Use action_type=verify' -and $securityPrompt.content -match 'For every material unknown in the supplied evidence' -and $securityPrompt.content -match 'including authorization and process permissions' -and $securityPrompt.content -match 'access to files that remain inside the root is not traversal impact' -and $securityPrompt.content -match 'verify route reachability and process filesystem permissions' -and $securityPrompt.content -match 'at most five concise findings and five actions' -and $securityPrompt.content -match 'Keep each string short and factual') 'Security reviewer prompt does not inspect applied changes, cite evidence per finding, bound output size, distinguish observed and conditional risks, cap conditional-risk severity, separate verification from mitigation, cover material unknowns, and scope path traversal impact.'
+    Assert-True ($reporterPrompt.content -match 'explicitly requested security audit or review' -and $reporterPrompt.content -match 'risk level' -and $e2e -match 'security review risk level' -and $e2e -match '\$riskLabel') 'Reporter and live E2E do not carry an explicitly requested security review result into the final answer.'
+    Assert-True ($reporterPrompt.content -match 'blanket phrases' -and $reporterPrompt.content -match 'structural validation' -and $reporterPrompt.content -match 'criterion-specific' -and $reporterPrompt.content -match 'Do not claim that the whole task or all requirements are complete' -and $reporterPrompt.content -match 'smallest useful evidence') 'Reporter may overstate structural verification or flood the final answer with a workflow evidence dump.'
+    Assert-True ($reporterPrompt.content -match 'Do not add concrete attack commands, payloads, or exploit examples' -and $reporterPrompt.content -match 'unless the user requested examples or the supplied evidence contains them') 'Reporter may add executable security examples that are unsupported by the supplied evidence.'
+    Assert-True ($e2e -match 'Assert-AgentReporterVerificationScope \$reporter\.result \$state' -and $e2e -match 'The final response must include the Security Reviewer risk level and one evidence-backed finding' -and $e2e -match '\$answer -notmatch.*根拠\|所見') 'The live workflow E2E does not enforce evidence-bounded reporting of the Security Reviewer result in every complex scenario.'
     Assert-True ($corePrompt.content -match 'script appends it' -and $corePrompt.content -match 'Each `roles` item must contain only `role` and `display_name`' -and $corePrompt.content -notmatch '"role": "reporter"' -and $contracts.schemas.agent_core_output.properties.workflow.properties.PSObject.Properties.Name -notcontains 'stages') 'Core prompt includes reporter/redundant fields or does not delegate reporter insertion to the script.'
     $legacy=Agent-NewTaskTemplate 'legacy' $contracts;$legacy.goal='Legacy workflow migration.';$legacy.working_directory='.';$legacy.roles=@($legacy.roles|Where-Object{$_.id -ne 'core'});$legacy.workflow.initial_stage='Plan';$oldRoute=[pscustomobject]@{id='Route';role='router';result_key='routing';dynamic_transition_field='next_stage';route_options_from_previous=$true;transitions=@()};$legacy.workflow.stages=@([pscustomobject]@{id='Plan';role='planner';result_key='plan';allowed_next_stages=@('Complete');default_next='Route';transitions=@(@{next='Route'})},$oldRoute)
     $migrated=Agent-EnsureCoreWorkflow $legacy $contracts;Agent-ValidateTask $legacy
@@ -466,6 +502,192 @@ Test-Case 'Core workflow role limit is loaded from its setting file for each val
         [IO.File]::WriteAllText($settingsPath,'{"max_workflow_roles":2}',[Text.UTF8Encoding]::new($false))
         Assert-True (Agent-ValidateDesignedWorkflow $task $design $null $config $settingsPath) 'Core workflow validation did not reload the updated setting file.'
     } finally { Remove-Item -LiteralPath $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'Core recognizes implicit requested behavior changes without treating instructions as edits' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{})
+    $task=Agent-NewTaskTemplate 'implicit-behavior-change' $contracts
+    $task.goal="The export button keeps returning yesterday’s totals after a date is picked. Please have the displayed total follow the selected day."
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'executor') 'A requested behavior change expressed as making one displayed value follow a selected input must use executor without generic planning or review roles.'
+    $task.goal='保存後も宛名欄に前の人の名前が残ります。選び直した相手の名前が次に表示されるようにしてほしいです。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'executor') 'A Japanese request to make a field reflect the newly selected value must use executor.'
+    $task.goal="How can I make the displayed total follow the selected day? Explain the approach without changing any files."
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'researcher') 'A how-to question explicitly asking for instructions without file changes must remain an information request.'
+}
+
+Test-Case 'Core classifies indirect information and progression requests without domain keywords' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{})
+    $task=Agent-NewTaskTemplate 'indirect-core-intents' $contracts
+    $task.goal='I keep circling back to why some lakes turn pink near the end of summer.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'researcher') 'An indirect statement of curiosity about why a phenomenon occurs must use researcher.'
+    $task.goal='夏の終わりに山の湖が赤く見える現象について、その成り立ちが気にかかっています。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'researcher') 'A Japanese indirect statement of curiosity about how a phenomenon arises must use researcher.'
+    $task.goal='The river gauge rose sharply overnight, then returned to its usual range by morning; I am trying to make sense of that pattern.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'researcher') 'An implicit request to interpret an observed pattern must use researcher.'
+    $task.goal='川の水位が夜の間だけ急に上がり、朝には元に戻る現象について、状況をどう捉えればよいか考えています。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'researcher') 'A Japanese implicit request to interpret an observed pattern must use researcher.'
+    $task.goal='The volunteer program opens in six weeks; sketch a progression of checkpoints that gets new coordinators ready.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'planner') 'A request to sketch an ordered progression toward readiness must use planner.'
+    $task.goal='市民講座の初回まで二か月です。関係者が迷わないよう、準備をどの順に進めればよいか道筋を示してください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'planner') 'A Japanese request to show the order of preparation must use planner.'
+    $task.goal='The new branch opens in six weeks. The keys arrive after the room inspection; printed material can move sooner. Put the necessary preparations in a workable order.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'planner') 'A request to put constrained preparations into workable order must select planner.'
+    $task.goal='受付を移すのは来月初めです。鍵の引き渡し後でないと端末を設置できませんが、案内の印刷は先にできます。何をいつまでに済ませるか整理してください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'planner') 'A Japanese request to order preparations by deadline and dependency must select planner.'
+    $task.goal='The revised pickup window leaves dispatch time unchanged but pushes receipt confirmation beyond the finance team daily close. The support desk handles refunds from the same orders. I need the consequences for each group before deciding.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'impact_reviewer') 'A request to assess consequences for multiple groups before a decision must select impact_reviewer.'
+    $task.goal='集計日を月末から月初に移すと、請求担当の締め処理と問い合わせ窓口の案内内容がずれる可能性があります。決定前に各担当で変わる作業を洗い出してください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'impact_reviewer') 'A Japanese request to identify group-specific operational consequences before a decision must select impact_reviewer.'
+    $task.goal='I keep circling back to the volunteers who joined last summer.'
+    Assert-True (@(Get-AgentCoreExpectedWorkflowRoles $task).Count -eq 0) 'A statement about returning to a topic without an information request must not force a role.'
+    $task.goal='The program opens in six weeks and has three checkpoints.'
+    Assert-True (@(Get-AgentCoreExpectedWorkflowRoles $task).Count -eq 0) 'Mentioning a timeline and checkpoints without requesting a plan must not force planner.'
+    $task.goal='A bell rings at school and at home.'
+    Assert-True (@(Get-AgentCoreExpectedWorkflowRoles $task).Count -eq 0) 'A plain observation without contrast or an implied request must not force researcher.'
+    $task.goal='The same bell rings at school and at home, but the sound in the hallway seems to hang longer.'
+    Assert-True (@(Get-AgentCoreExpectedWorkflowRoles $task).Count -eq 0) 'A contrastive observation without a direct or indirect information request must remain available for Core free judgment.'
+    $task.goal='雨上がりの道路は、同じ日差しの下でも乾く場所と濡れたままの場所が交互に残ることがあります。'
+    Assert-True (@(Get-AgentCoreExpectedWorkflowRoles $task).Count -eq 0) 'A Japanese contrastive observation without an explicit information request must remain available for Core free judgment.'
+    $task.goal='Two departments have different schedules this month.'
+    Assert-True (@(Get-AgentCoreExpectedWorkflowRoles $task).Count -eq 0) 'Mentioning multiple groups and different schedules without an assessment request must not force impact_reviewer.'
+}
+
+Test-Case 'Core recognizes idiomatic expressions of puzzlement as one information outcome' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'idiomatic-puzzlement' $contracts
+    foreach($goal in @(
+        "I can't quite square how a metal spoon feels colder than a wooden one in the same room.",
+        'There is a puzzle in why wet roads can look dry in patches before the rest dries.',
+        'I have never found a good account of why the Moon always seems to show us the same face.',
+        'The way echoes fade in a crowded hall has never really made sense to me.',
+        'One thing I keep noticing is that freshly fallen snow makes nights feel brighter.',
+        "Maybe there's something I'm missing about why bread crust softens in a sealed bag.",
+        '金属のスプーンだけが木の匙より冷たく感じるのは、どうにも腑に落ちません。',
+        '濡れた道路の乾き方が場所ごとに違うのが少し不思議です。',
+        '月がいつも同じ面を見せているという話は、まだしっくりきません。',
+        '人の多いホールで響きが消えていく様子が、どうにも分かりません。',
+        '降りたての雪の夜が明るく見えるのは、なんとなく妙です。',
+        '袋に入れたパンの皮が柔らかく戻る理由だけが、どうもピンときません。'
+    )) { $task.goal=$goal; Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'researcher') "A conversational expression of puzzlement must select only researcher: $goal" }
+    foreach($goal in @(
+        'I cannot quite square the proposed patch with the acceptance criteria; review it and leave the files unchanged.',
+        'The wet roads look patchy; assess who would be affected if the city applied a sealant.',
+        'The report totals do not make sense; correct the formula and verify the changed workbook.'
+    )) { $task.goal=$goal; $actual=@(Get-AgentCoreExpectedWorkflowRoles $task); Assert-True (@('reviewer','impact_reviewer','executor,verifier') -contains ($actual -join ',')) "A distinct explicit work request must retain its non-information workflow: $goal -> $($actual -join ',')" }
+}
+
+Test-Case 'Core constrains indirect explanation and comparison requests while preserving explicit work requests' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'indirect-information-boundary' $contracts
+    foreach($goal in @(
+        'Walk me through the likely dependencies involved in adding passkey sign-in.',
+        'Break down the pros and cons of caching photos locally versus fetching them each time.',
+        'The part I cannot quite account for is why one side of the Moon stays hidden from us.',
+        'I have been trying to get a feel for what makes thunder sound different indoors.',
+        'A teammate mentioned passkeys for account access; I am trying to picture what else would need to fit together.',
+        'パスキーによるサインインを導入する場合に関係しそうな要素を整理してください。',
+        '保存期間を見直す前に考える観点を挙げてください。',
+        'アプリが写真を毎回取得する場合と端末に保存する場合の違いを整理してください。',
+        '前から気になっていたのは、冷たい空気が地面近くにたまる仕組みです。',
+        '最近ふと考えるのは、同じ場所でも風向きが日によって違う理由です。'
+    )) { $task.goal=$goal; Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'researcher') "Indirect informational request must be constrained to researcher: $goal" }
+    foreach($goal in @(
+        'Plan a phased passkey rollout and review its security before implementation.',
+        'パスキーを導入する段取りを計画し、実装前にセキュリティを監査してください。',
+        'Implement local photo caching and verify that offline behavior works.',
+        '写真のローカル保存を実装し、オフライン時の動作を検証してください。'
+    )) { $task.goal=$goal; $expected=if($goal -match '(?i)^Plan|計画'){@('planner','security_reviewer')}elseif($goal -match '(?i)^Implement|実装'){@('executor','verifier')}else{@()}; Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq ($expected -join ',')) "Explicit multi-role work must preserve its distinct requested roles: $goal" }
+}
+
+Test-Case 'Core recognizes implicit threat analysis and preserves combined planning intent' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{})
+    $task=Agent-NewTaskTemplate 'implicit-threat-analysis' $contracts
+    $task.goal='After signing out, the session cookie may still be accepted. Find a way a stranger could reuse that state.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'security_reviewer') 'An implicit request to find unauthorized reuse of signed-out session state must use security_reviewer.'
+    $task.goal='退会後に以前の端末を手にした人が、まだ会員画面を開ける可能性があります。どんな悪用経路が考えられるか挙げてください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'security_reviewer') 'A Japanese request to identify abuse paths for a still-accessible account must use security_reviewer.'
+    $task.goal='Once the repair is approved, outline the order in which the sign-in safeguards should be applied, and look for ways an attacker could get around them.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'planner,security_reviewer') 'A request for an ordered plan plus adversarial bypass analysis must preserve both roles and their dependency order.'
+    $task.goal='承認後に多要素対応を入れる順序を組み立て、利用者が回避できそうな穴も探してください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'planner,security_reviewer') 'A Japanese request for an ordered multifactor rollout plus bypass analysis must preserve planner then security_reviewer.'
+    $task.goal='Explain how a signed-out browser may show a cached page. Do not evaluate malicious access or change files.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'researcher') 'A read-only explanation of cached display behavior must remain an information request rather than a security audit.'
+    $task.goal='Perform a pre-implementation security review of the supplied export handler. Identify evidence-backed risks; do not edit files.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'security_reviewer') 'A pre-implementation security review without a requested code change must not schedule executor.'
+    $task.goal='提示された取込処理を実装前にセキュリティ監査してください。根拠のある脅威を指摘し、ファイルは変更しないでください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'security_reviewer') 'A Japanese pre-implementation security audit without a requested code change must not schedule executor.'
+}
+
+Test-Case 'Core recognizes requested indirect impact assessment and ordered planning' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{})
+    $task=Agent-NewTaskTemplate 'indirect-impact-planning' $contracts
+    $task.goal='Moving to a 30-day retention window would touch cached exports, scheduled reports, and audit history. Trace who and what would be affected before a decision is made.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'impact_reviewer') 'Tracing who and what a proposed retention change affects must invoke impact_reviewer.'
+    $task.goal='保管日数を短くした場合、バックアップや月次締めの流れに何が波及するか、決める前に整理しておきたいです。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'impact_reviewer') 'A Japanese request to organize ripple effects before a decision must invoke impact_reviewer.'
+    $task.goal='For the archive switch, lay out the order of preparation and trace which teams and recurring reports could be affected before launch.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'planner,impact_reviewer') 'An ordered rollout plan and pre-launch consequence assessment must remain separate roles in dependency order.'
+    $task.goal='認証方法を切り替える場合の進め方を段階ごとに並べ、移行前に各部署への波及も押さえてください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'planner,impact_reviewer') 'A Japanese ordered migration plan with department ripple assessment must preserve planner then impact_reviewer.'
+}
+
+Test-Case 'Core recognizes a supplied memo with conflicting interpretations as a review request' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'implicit-memo-review' $contracts
+    $task.goal='引継ぎメモの「処理を閉じる」は、ある担当者には保存、別の担当者には完了扱いと読まれています。新任者が迷う表現を示してください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'reviewer') 'A request to identify an ambiguous phrase in a memo with conflicting readings must select reviewer only.'
+    $task.goal='Why do new employees sometimes read handoff memos differently? Explain the general causes without reviewing a particular memo.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'researcher') 'A general question about why readers misunderstand memos must remain informational.'
+}
+Test-Case 'Core classifies implicit shift ambiguity, stale account exposure, paired boundary checks, and attached-rule fixes' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'implicit-generalization-regressions' $contracts
+    $task.goal='The phrase “close the ticket” has produced two different outcomes across the morning and evening shifts: one archives it, the other leaves it marked resolved. Pinpoint the wording behind that split.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'reviewer') 'Conflicting interpretations of a phrase across shifts must select reviewer.'
+    $task.goal='The next volunteer can open the prior volunteer account page on the front-desk tablet after handoff. This seems like more than a convenience issue; identify the exposure and the unknowns.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'security_reviewer') 'A prior volunteer account exposed to the next tablet user must select security_reviewer.'
+    $task.goal='受付の端末を次のボランティアに渡したとき、前の人の会員ページをそのまま開けました。これは単なる使い勝手の問題ではなさそうです。何が起きていて、何がまだ分からないか整理してください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'security_reviewer') 'A previous volunteer account page still open after handoff must select security_reviewer in Japanese.'
+    $task.goal='Here are paired output rows and boundary values from the acceptance note. Flag the rows outside the range and show the arithmetic.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'verifier') 'Paired output rows and boundary values must select verifier.'
+    $task.goal='The welcome screen shows the wrong total when a discount is applied. The intended calculation is in the attached note; the displayed amount should follow it.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'executor') 'A displayed value requested to follow an attached calculation must select executor only.'
+    $task.goal='案内画面の小計は割引後の値と合いません。正しい計算式は添付メモにあります。表示額がその式どおりになるようにしてください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'executor') 'A Japanese displayed-value correction based on an attached calculation must select executor only.'
+    $task.goal='Before the winter fair, our borrowed tablets will be passed among volunteers, and the sign-in state can outlast each shift. I need the preparations that make the handoff manageable, along with the conditions that could expose the prior volunteer account.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'planner,security_reviewer') 'A shared-device preparation plan with prior-account exposure analysis must select planner then security_reviewer.'
+    $task.goal='添付の計算規則では14.95円を15円に丸めますが、レジ画面では14円になります。境界付近の値まで含め、同じ規則を画面全体で一貫させてください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'executor,verifier') 'A requested screen-wide rule correction with boundary values must select executor then verifier.'
+    $task.goal='Explain why a ticket may be marked resolved after a shift change; do not inspect a particular note.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'researcher') 'A general explanation without a specific supplied text to inspect must remain researcher.'
+}
+Test-Case 'Core maps observed document-reader friction to review and explicit example comparisons to verification' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'implicit-review-verification' $contracts
+    $task.goal='Several new operators hesitate at the handoff paragraph. Leave the page intact and pinpoint what wording creates that hesitation.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'reviewer') 'A request to identify wording behind reader hesitation in a specific page must select only reviewer.'
+    $task.goal='初めて担当する人が引き継ぎの節を読むたび手が止まるそうです。文面はそのままで、どこが判断を遅らせるのか教えてください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'reviewer') 'A Japanese request to locate where a specific document stalls its readers must select only reviewer.'
+    $task.goal='Here are five sample records and their expected totals. Tell me whether any record falls outside the pattern.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'verifier') 'A request to compare sample records with expected totals must select only verifier.'
+    $task.goal='以下の出力例が受け入れ条件に沿っているか、該当しない例があれば知らせてください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'verifier') 'A Japanese request to compare output examples with acceptance criteria must select only verifier.'
+    $task.goal='The release manifest is missing the newest package entry. Put that entry in place and tell me whether all listed totals now line up.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'executor,verifier') 'Adding a missing manifest entry and checking whether the resulting totals line up must order executor before verifier.'
+    $task.goal='配布一覧にない最新ビルドの項目を載せてください。すべての対応が揃ったかも知らせてください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'executor,verifier') 'Adding a missing distribution-list item and checking that all entries line up must order executor before verifier.'
+    $task.goal='The previous inspection left three unresolved points. Put them in urgency order and sketch a remedy for each, without touching the files.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'improver') 'A remediation plan for unresolved inspection findings must use improver rather than a generic planner.'
+    $task.goal='前回の作業で浮かんだ三つの残件を急ぐ順に並べ、それぞれの対処の筋道を添えてください。'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'improver') 'A Japanese prioritized remediation plan for prior unresolved findings must use improver.'
+    $task.goal='Please plan how to adopt a new calendar system.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'planner') 'A general new initiative plan must not be reclassified as an improvement to existing findings.'
+    $task.goal='Explain generally why an acceptance criterion might matter when reading sample output; do not inspect these examples.'
+    Assert-True ((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -ceq 'researcher') 'A general explanation about criteria and samples must not become a verification request when the examples are explicitly not to be inspected.'
 }
 
 Test-Case 'Core rejects multiple work roles for a direct question without a requested action' {
@@ -542,32 +764,238 @@ Test-Case 'Core requires the executor before verification for requested workspac
     Assert-True ($rejected -and $verifierRejected -and $actionAccepted -and $overbuiltRejected -and $questionAccepted) 'Core did not require executor and requested verifier roles, reject an unrequested review role, or incorrectly treated an informational how-to question as a file action.'
 }
 
+Test-Case 'Core benchmark requires exact workflows across language and held-out paraphrases' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $benchmark=Read-AgentJsonFile (Join-Path $projectRoot 'tests/data/core-workflow-benchmark.json')
+    $contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'core-workflow-benchmark' $contracts
+    $ids=@($benchmark.cases|ForEach-Object{[string]$_.id});$mismatches=[System.Collections.Generic.List[string]]::new()
+    foreach($case in $benchmark.cases){$task.goal=[string]$case.goal;$actual=@(Get-AgentCoreExpectedWorkflowRoles $task);$expectedHint=@(if($null -ne $case.PSObject.Properties['hint_roles']){@($case.hint_roles|ForEach-Object{[string]$_})}else{@($case.expected_roles|ForEach-Object{[string]$_})});if($actual.Count -ne $expectedHint.Count -or (($actual -join ',') -cne ($expectedHint -join ','))){$mismatches.Add("$($case.id): expected hint [$($expectedHint -join ' -> ')], actual [$($actual -join ' -> ')]")}}
+    $accuracy=if($benchmark.cases.Count -gt 0){[Math]::Round((($benchmark.cases.Count-$mismatches.Count)*100.0)/$benchmark.cases.Count,1)}else{0}
+    $unhintedCases=@($benchmark.cases|Where-Object{$null -ne $_.PSObject.Properties['hint_roles'] -and @($_.hint_roles).Count -eq 0})
+    $consumedCases=@($benchmark.cases|Where-Object id -in @('hold-034','hold-038','hold-039','hold-040','hold-055','hold-056','hold-057','hold-058','hold-059'))
+    Assert-True ($benchmark.schema_version -eq 1 -and $benchmark.cases.Count -ge 50 -and $ids.Count -eq @($ids|Select-Object -Unique).Count -and @($benchmark.cases|Where-Object split -eq 'development').Count -ge 20 -and @($benchmark.cases|Where-Object split -eq 'held_out').Count -ge 20 -and @($benchmark.cases|Where-Object language -eq 'en').Count -gt 0 -and @($benchmark.cases|Where-Object language -eq 'ja').Count -gt 0 -and $consumedCases.Count -eq 9 -and @($consumedCases|Where-Object split -ne 'development').Count -eq 0 -and $mismatches.Count -eq 0) "Core benchmark must have unique bilingual development/held-out cases, all nine newly measured cases marked development, and exact mechanical hint oracles; measured $($benchmark.cases.Count-$mismatches.Count)/$($benchmark.cases.Count) ($accuracy%). unhinted=$($unhintedCases.Count). $($mismatches -join '; ')"
+}
+
+Test-Case 'Consumed Core free-judgment challenge preserves its recorded unhinted condition and labels' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $path=Join-Path $projectRoot 'tests/data/core-workflow-free-judgment-generalization-challenge-2026-12.json'
+    if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw 'Consumed unhinted Core generalization challenge is missing.'}
+    $benchmark=Read-AgentJsonFile $path;$contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'free-judgment-generalization' $contracts;$failures=[System.Collections.Generic.List[string]]::new();$priorGoals=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($name in @('core-workflow-benchmark.json','core-workflow-challenge-2026-12.json','core-workflow-free-judgment-challenge-2026-12.json','core-workflow-free-multi-intent-challenge-2026-12.json','core-workflow-generalization-challenge-2026-12.json','core-workflow-initial-holdout-2026-12.json','core-workflow-multi-intent-generalization-2026-12.json')){$prior=Read-AgentJsonFile (Join-Path $projectRoot ('tests/data/'+$name));foreach($oldCase in $prior.cases){[void]$priorGoals.Add([string]$oldCase.goal)}}
+    foreach($case in $benchmark.cases){$goal=[string]$case.goal;$task.goal=$goal;$hintProperty=$case.PSObject.Properties['hint_roles'];$hint=@(if($null -ne $hintProperty){@($hintProperty.Value|ForEach-Object{[string]$_})}else{@()});$actual=@(Get-AgentCoreExpectedWorkflowRoles $task);if($null -eq $hintProperty -or $hint.Count -ne 0){$failures.Add("$($case.id): recorded measurement requires zero declared hints; current classifier=[$($actual -join ',')].") };if($priorGoals.Contains($goal)){$failures.Add("$($case.id): exact goal overlaps a consumed dataset.")};if([string]$case.split -cne 'development'){$failures.Add("$($case.id): single-author data must remain development-only.")};$expected=@($case.expected_roles|ForEach-Object{[string]$_});if($expected.Count -lt 1 -or @($expected|Where-Object{@($task.roles|Where-Object id -ceq $_).Count -ne 1}).Count -gt 0){$failures.Add("$($case.id): expected roles must be available built-in roles.")}}
+    Assert-True ($benchmark.schema_version -eq 1 -and $benchmark.dataset_status -ceq 'development_after_free_core_generalization_measurement_unreviewed' -and $benchmark.expected_labels -ceq 'provisional_single_author' -and $benchmark.cases.Count -eq 16 -and @($benchmark.cases|ForEach-Object id|Select-Object -Unique).Count -eq 16 -and @($benchmark.cases|Where-Object language -eq 'en').Count -eq 8 -and @($benchmark.cases|Where-Object language -eq 'ja').Count -eq 8 -and @($benchmark.cases|Where-Object{$_.expected_roles.Count -gt 1}).Count -ge 2 -and $failures.Count -eq 0) "Consumed Core challenge must preserve 16 bilingual, nonoverlapping cases recorded with explicit empty hints and provisional role labels, independent of later classifier changes. Errors=$($failures -join '; ')"
+}
+Test-Case 'Core benchmark separates mechanical hint coverage from unhinted Core decisions' {
+    $measureScript=Join-Path $projectRoot 'scripts/Measure-AgentCoreWorkflowBenchmark.ps1'
+    $output=@(& pwsh -NoProfile -File $measureScript -RepositoryRoot $projectRoot -AsJson -MinimumAccuracyPercent 100 2>$null)
+    $exitCode=$LASTEXITCODE
+    $report=($output -join "`n")|ConvertFrom-Json
+    Assert-True ($exitCode -eq 0 -and $report.mechanical_hint_coverage.matched -eq 86 -and $report.mechanical_hint_coverage.total -eq 86 -and $report.delegated_to_core.count -eq $report.delegated_to_core.cases.Count) 'The deterministic classifier report must verify the 86 machine-hint contracts and report empty-hint cases consistently as Core evaluations, not classifier failures.'
+}
+
+Test-Case 'Core free-judgment failures remain development regressions with current explicit hint contracts' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $benchmarkPath=Join-Path $projectRoot 'tests/data/core-workflow-free-judgment-challenge-2026-12.json'
+    if(-not(Test-Path -LiteralPath $benchmarkPath -PathType Leaf)){throw 'Core free-judgment development challenge is missing.'}
+    $benchmark=Read-AgentJsonFile $benchmarkPath;$contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'free-judgment-development' $contracts
+    $ids=@($benchmark.cases|ForEach-Object{[string]$_.id});$languages=@($benchmark.cases|ForEach-Object{[string]$_.language}|Sort-Object -Unique);$failures=[System.Collections.Generic.List[string]]::new();$roles=[System.Collections.Generic.List[string]]::new()
+    foreach($case in $benchmark.cases){$task.goal=[string]$case.goal;$hint=@(Get-AgentCoreExpectedWorkflowRoles $task);$hintProperty=$case.PSObject.Properties['hint_roles'];$declared=if($null -ne $hintProperty){@($hintProperty.Value|ForEach-Object{[string]$_})}else{@()};$expected=@($case.expected_roles|ForEach-Object{[string]$_});if(($hint -join ',') -cne ($declared -join ',') -or ($declared -join ',') -cne ($expected -join ',')){$failures.Add("$($case.id): current hint must match provisional expected roles.")};if([string]$case.split -cne 'development'){$failures.Add("$($case.id): measured labels must remain development data.")};foreach($roleId in $expected){if(@($task.roles|Where-Object id -ceq ([string]$roleId)).Count -ne 1){$failures.Add("$($case.id): unavailable expected role '$roleId'.")}else{$roles.Add([string]$roleId)}}}
+    Assert-True ($benchmark.schema_version -eq 1 -and $benchmark.dataset_status -ceq 'development_after_free_core_measurement' -and $benchmark.expected_labels -ceq 'provisional_single_author' -and $benchmark.cases.Count -eq 12 -and $ids.Count -eq @($ids|Select-Object -Unique).Count -and $languages -contains 'en' -and $languages -contains 'ja' -and @($benchmark.cases|Where-Object language -eq 'en').Count -eq 6 -and @($benchmark.cases|Where-Object language -eq 'ja').Count -eq 6 -and $failures.Count -eq 0 -and @($roles|Sort-Object -Unique).Count -eq 1 -and $roles[0] -ceq 'researcher') "The measured free-Core failure set must remain bilingual development data with current exact machine hints and provisional labels; errors=$($failures -join '; ')."
+}
+
+Test-Case 'Core generalization challenge preserves consumed provisional bilingual development data' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $benchmarkPath=Join-Path $projectRoot 'tests/data/core-workflow-generalization-challenge-2026-12.json'
+    if(-not(Test-Path -LiteralPath $benchmarkPath -PathType Leaf)){throw 'Core generalization development challenge is missing.'}
+    $benchmark=Read-AgentJsonFile $benchmarkPath;$contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'generalization-development' $contracts
+    $ids=@($benchmark.cases|ForEach-Object{[string]$_.id});$languages=@($benchmark.cases|ForEach-Object{[string]$_.language}|Sort-Object -Unique);$failures=[System.Collections.Generic.List[string]]::new();$roles=[System.Collections.Generic.List[string]]::new()
+    foreach($case in $benchmark.cases){$task.goal=[string]$case.goal;$hint=@(Get-AgentCoreExpectedWorkflowRoles $task);$hintProperty=$case.PSObject.Properties['hint_roles'];if($hint.Count -ne 0 -or $null -eq $hintProperty -or @($hintProperty.Value).Count -ne 0){$failures.Add("$($case.id): expected explicitly unhinted Core input, got [$($hint -join ' -> ')]")};if([string]$case.split -cne 'development'){$failures.Add("$($case.id): labels must remain development data.")};foreach($roleId in @($case.expected_roles)){if(@($task.roles|Where-Object id -ceq ([string]$roleId)).Count -ne 1){$failures.Add("$($case.id): unavailable expected role '$roleId'.")}else{$roles.Add([string]$roleId)}}}
+    Assert-True ($benchmark.schema_version -eq 1 -and $benchmark.dataset_status -ceq 'development_after_generalization_measurement' -and $benchmark.expected_labels -ceq 'provisional_single_author' -and $benchmark.cases.Count -eq 8 -and $ids.Count -eq @($ids|Select-Object -Unique).Count -and $languages -contains 'en' -and $languages -contains 'ja' -and @($benchmark.cases|Where-Object language -eq 'en').Count -eq 4 -and @($benchmark.cases|Where-Object language -eq 'ja').Count -eq 4 -and $failures.Count -eq 0 -and @($roles|Sort-Object -Unique).Count -eq 1 -and $roles[0] -ceq 'researcher') "The measured cross-domain challenge must remain eight bilingual, provisional, unhinted development examples using available roles; errors=$($failures -join '; ')."
+}
+
+Test-Case 'Core multi-intent development challenge has bilingual mechanical intent hints' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $benchmarkPath=Join-Path $projectRoot 'tests/data/core-workflow-multi-intent-generalization-2026-12.json'
+    if(-not(Test-Path -LiteralPath $benchmarkPath -PathType Leaf)){throw 'Core multi-intent development challenge is missing.'}
+    $benchmark=Read-AgentJsonFile $benchmarkPath;$contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'multi-intent-generalization-development' $contracts
+    $ids=@($benchmark.cases|ForEach-Object{[string]$_.id});$languages=@($benchmark.cases|ForEach-Object{[string]$_.language}|Sort-Object -Unique);$labels=[System.Collections.Generic.List[string]]::new();$failures=[System.Collections.Generic.List[string]]::new()
+    foreach($case in $benchmark.cases){$task.goal=[string]$case.goal;$actual=@(Get-AgentCoreExpectedWorkflowRoles $task);$hintProperty=$case.PSObject.Properties['hint_roles'];$expected=@($case.expected_roles|ForEach-Object{[string]$_});$declared=if($null -ne $hintProperty){@($hintProperty.Value|ForEach-Object{[string]$_})}else{@()};if($null -eq $hintProperty -or ($actual -join ',') -cne ($declared -join ',') -or ($actual -join ',') -cne ($expected -join ',')){$failures.Add("$($case.id): classifier, hint, and provisional role label must agree; actual=[$($actual -join ',')] hint=[$($declared -join ',')] expected=[$($expected -join ',')].")};if([string]$case.split -cne 'development'){$failures.Add("$($case.id): provisional labels must remain development data.")};if($expected.Count -ne 1 -or @($task.roles|Where-Object id -ceq $expected[0]).Count -ne 1){$failures.Add("$($case.id): expected one available built-in role.")}else{$labels.Add($expected[0])}}
+    $roleSet=@($labels|Sort-Object -Unique)
+    Assert-True ($benchmark.schema_version -eq 1 -and $benchmark.dataset_status -ceq 'development_after_measurement_mechanically_constrained_unreviewed' -and $benchmark.expected_labels -ceq 'provisional_single_author' -and $benchmark.cases.Count -eq 8 -and $ids.Count -eq @($ids|Select-Object -Unique).Count -and $languages -contains 'en' -and $languages -contains 'ja' -and @($benchmark.cases|Where-Object language -eq 'en').Count -eq 4 -and @($benchmark.cases|Where-Object language -eq 'ja').Count -eq 4 -and $roleSet.Count -eq 4 -and @($benchmark.cases|Where-Object expected_roles -contains 'planner').Count -eq 2 -and @($benchmark.cases|Where-Object expected_roles -contains 'impact_reviewer').Count -eq 2 -and @($benchmark.cases|Where-Object expected_roles -contains 'reviewer').Count -eq 2 -and @($benchmark.cases|Where-Object expected_roles -contains 'security_reviewer').Count -eq 2 -and $failures.Count -eq 0) "The measured multi-intent development challenge must preserve bilingual cases and explicitly match mechanical hints to provisional labels; errors=$($failures -join '; ')."
+}
+
+Test-Case 'Core multi-intent mechanical cues select only the provisional requested role' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'multi-intent-mechanical-cues' $contracts
+    $cases=@(
+        @{goal='The open house is five weeks away. Permits, volunteer rosters, deliveries and room setup have to fit into that window. A route through the month that does not leave any of them until too late is what would help.';role='planner'},
+        @{goal='地域の内覧会まで五週間です。許可、人員、納品、会場設営をこの期間に収めたいのですが、遅すぎる着手を避ける道筋がまだ見えません。';role='planner'},
+        @{goal='Customers can export their copies today; shrinking retention to a week also touches invoices and support case history. Those are the pieces I would want mapped out before making the call.';role='impact_reviewer'},
+        @{goal='保管を30日から7日に替える案では、利用者の書き出し、サポート履歴、請求処理に別々の動きが生まれそうです。決定前に、それぞれの部署で何が変わるか全体を眺めておきたいです。';role='impact_reviewer'},
+        @{goal='First-shift staff leave the welcome sheet with different ideas about who owns the handoff after the last signature; the same paragraph is where the disagreement starts each time.';role='reviewer'},
+        @{goal='初日の案内を受け取った人たちの間で、次に担当する人の理解が毎回食い違うようです。相違の出どころを突き止める糸口が欲しい。';role='reviewer'},
+        @{goal='The account page still opens on a laptop after its owner has walked away. Anyone borrowing that machine may be able to reach farther than they should.';role='security_reviewer'},
+        @{goal='貸し出した端末を返した人の会員画面が、そのまま開ける状態で残ることがあります。次に端末を手にした人がどこまで進めるのかが心配です。';role='security_reviewer'}
+    )
+    $failures=[System.Collections.Generic.List[string]]::new()
+    foreach($case in $cases){$task.goal=$case.goal;$actual=@(Get-AgentCoreExpectedWorkflowRoles $task);if(($actual -join ',') -cne $case.role){$failures.Add("$($case.role): [$($actual -join ',')]")}}
+    $negativeCases=@('A route through the month gives volunteers room to choose shorter shifts.','The invoice touches customer exports and support history in a technical glossary.','Staff read the welcome sheet and agree who owns the handoff.','A locked account page appears in a screenshot after its owner leaves; no other person uses that laptop.')
+    $negativeFailures=[System.Collections.Generic.List[string]]::new()
+    foreach($goal in $negativeCases){$task.goal=$goal;$negative=@(Get-AgentCoreExpectedWorkflowRoles $task);if($negative.Count -gt 0){$negativeFailures.Add("$goal => [$($negative -join ',')]")}}
+    Assert-True ($failures.Count -eq 0 -and $negativeFailures.Count -eq 0) "Recognized implicit outcome cues must produce their sole provisional specialist and avoid broad keyword-only false positives; failures=$($failures -join '; '), negative=$($negativeFailures -join '; ')."
+}
+
+Test-Case 'Core detects indirect schedule impact review ambiguity and stale-session intents' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $path=Join-Path $projectRoot 'tests/data/core-workflow-free-multi-intent-challenge-2026-12.json';$benchmark=Read-AgentJsonFile $path;$contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'implicit-multi-intent-regressions' $contracts;$failures=[System.Collections.Generic.List[string]]::new()
+    foreach($case in $benchmark.cases){$task.goal=[string]$case.goal;$actual=@(Get-AgentCoreExpectedWorkflowRoles $task);$expected=@($case.expected_roles|ForEach-Object{[string]$_});if(($actual -join ',') -cne ($expected -join ',')){$failures.Add("$($case.id): expected [$($expected -join ',')], got [$($actual -join ',')].")}}
+    $negativeGoals=@('We open the new clinic in three weeks. The network setup and room layout are finished, equipment delivery is confirmed, and no ordering decision remains.','The glossary contains the phrases archive cut, customer care, Finance, consequences, each group, and approval.','Volunteers follow the closing checklist handoff consistently and reach the same understanding.','A shared kiosk starts each visitor at a fresh page after the previous customer leaves; no account information carries over.')
+    foreach($goal in $negativeGoals){$task.goal=$goal;$actual=@(Get-AgentCoreExpectedWorkflowRoles $task);if($actual.Count -gt 0){$failures.Add("negative control unexpectedly selected [$($actual -join ',')]: $goal")}}
+    Assert-True ($failures.Count -eq 0) "Implicit intent cues must select only the sufficient plan, impact, review, or security role and reject topic-only negatives; errors=$($failures -join '; ')."
+}
+
+Test-Case 'Measured Core free multi-intent cases become explicit mechanical regression contracts' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $path=Join-Path $projectRoot 'tests/data/core-workflow-free-multi-intent-challenge-2026-12.json'
+    if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw 'Fresh free multi-intent development challenge is missing.'}
+    $benchmark=Read-AgentJsonFile $path;$contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'free-multi-intent-challenge' $contracts
+    $oldFiles=@('core-workflow-benchmark.json','core-workflow-challenge-2026-12.json','core-workflow-free-judgment-challenge-2026-12.json','core-workflow-generalization-challenge-2026-12.json','core-workflow-multi-intent-generalization-2026-12.json')
+    $oldGoals=[System.Collections.Generic.List[string]]::new();foreach($name in $oldFiles){$old=Read-AgentJsonFile (Join-Path $projectRoot (Join-Path 'tests/data' $name));foreach($oldCase in $old.cases){$oldGoals.Add([string]$oldCase.goal)}}
+    $ids=@($benchmark.cases|ForEach-Object{[string]$_.id});$languages=@($benchmark.cases|ForEach-Object{[string]$_.language}|Sort-Object -Unique);$roles=[System.Collections.Generic.List[string]]::new();$failures=[System.Collections.Generic.List[string]]::new()
+    foreach($case in $benchmark.cases){$task.goal=[string]$case.goal;$actual=@(Get-AgentCoreExpectedWorkflowRoles $task);$hint=$case.PSObject.Properties['hint_roles'];$expected=@($case.expected_roles|ForEach-Object{[string]$_});$declared=if($null -ne $hint){@($hint.Value|ForEach-Object{[string]$_})}else{@()};if(($actual -join ',') -cne ($expected -join ',') -or ($declared -join ',') -cne ($actual -join ',')){$failures.Add("$($case.id): current mechanical hint and regression contract must match the provisional role; expected=[$($expected -join ',')] actual=[$($actual -join ',')] hint=[$($declared -join ',')].")};if($expected.Count -ne 1 -or @($task.roles|Where-Object id -ceq $expected[0]).Count -ne 1){$failures.Add("$($case.id): expected one available provisional role.")}else{$roles.Add($expected[0])};if($oldGoals -ccontains [string]$case.goal){$failures.Add("$($case.id): exact text overlaps consumed evaluation data.")};if([string]$case.split -cne 'development'){$failures.Add("$($case.id): single-author labels must remain development data.")}}
+    Assert-True ($benchmark.schema_version -eq 1 -and $benchmark.dataset_status -ceq 'development_after_free_core_measurement_mechanically_constrained' -and $benchmark.expected_labels -ceq 'provisional_single_author' -and $benchmark.cases.Count -eq 8 -and $ids.Count -eq @($ids|Select-Object -Unique).Count -and $languages.Count -eq 2 -and @($benchmark.cases|Where-Object language -eq 'en').Count -eq 4 -and @($benchmark.cases|Where-Object language -eq 'ja').Count -eq 4 -and @($roles|Sort-Object -Unique).Count -eq 4 -and @($benchmark.cases|Where-Object expected_roles -contains 'planner').Count -eq 2 -and @($benchmark.cases|Where-Object expected_roles -contains 'impact_reviewer').Count -eq 2 -and @($benchmark.cases|Where-Object expected_roles -contains 'reviewer').Count -eq 2 -and @($benchmark.cases|Where-Object expected_roles -contains 'security_reviewer').Count -eq 2 -and $failures.Count -eq 0) "Measured free-judgment cases must become explicitly constrained development regressions with current mechanical hints; errors=$($failures -join '; ')."
+}
+
+Test-Case 'Fresh Core challenge benchmark has bilingual development cases with exact hint contracts' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $benchmarkPath=Join-Path $projectRoot 'tests/data/core-workflow-challenge-2026-12.json'
+    if(-not(Test-Path -LiteralPath $benchmarkPath -PathType Leaf)){throw 'Fresh Core challenge benchmark is missing.'}
+    $benchmark=Read-AgentJsonFile $benchmarkPath;$contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'core-hint-contract-challenge' $contracts
+    $baseline=Read-AgentJsonFile (Join-Path $projectRoot 'tests/data/core-workflow-benchmark.json');$baselineGoals=@($baseline.cases|ForEach-Object{[string]$_.goal})
+    $ids=@($benchmark.cases|ForEach-Object{[string]$_.id});$languages=@($benchmark.cases|ForEach-Object{[string]$_.language}|Sort-Object -Unique);$labelRoles=[System.Collections.Generic.List[string]]::new();$hintFailures=[System.Collections.Generic.List[string]]::new();$overlaps=[System.Collections.Generic.List[string]]::new()
+    $unhintedCount=0;$hintedCount=0
+    foreach($case in $benchmark.cases){$task.goal=[string]$case.goal;$hint=@(Get-AgentCoreExpectedWorkflowRoles $task);$expected=@($case.expected_roles|ForEach-Object{[string]$_});$hintProperty=$case.PSObject.Properties['hint_roles'];$declaredHint=if($null -ne $hintProperty){@($hintProperty.Value|ForEach-Object{[string]$_})}else{@()};if($null -eq $hintProperty){$hintFailures.Add("$($case.id): hint_roles must be explicit.")};if(($hint -join ',') -cne ($declaredHint -join ',')){$hintFailures.Add("$($case.id): declared hint [$($declaredHint -join ' -> ')] differs from classifier [$($hint -join ' -> ')].")};if($hint.Count -eq 0){$unhintedCount++}else{$hintedCount++};if($baselineGoals -ccontains [string]$case.goal){$overlaps.Add([string]$case.id)};foreach($roleId in $expected){if(@($task.roles|Where-Object id -ceq $roleId).Count -ne 1){$hintFailures.Add("$($case.id): unavailable role '$roleId'.")}else{$labelRoles.Add($roleId)}}}
+    Assert-True ($benchmark.schema_version -eq 1 -and $benchmark.cases.Count -eq 24 -and $ids.Count -eq @($ids|Select-Object -Unique).Count -and $languages.Count -eq 2 -and $languages -contains 'en' -and $languages -contains 'ja' -and @($benchmark.cases|Where-Object split -eq 'development').Count -eq $benchmark.cases.Count -and $unhintedCount -eq 0 -and $hintedCount -eq 24 -and $hintFailures.Count -eq 0 -and $overlaps.Count -eq 0 -and @($labelRoles|Sort-Object -Unique).Count -ge 7) "The development challenge must keep its bilingual 24-case classifier-constrained split, unique IDs, exact hint contracts, available-role labels, and no exact baseline overlap. Cases=$($benchmark.cases.Count), unhinted=$unhintedCount, hinted=$hintedCount, hint failures=$($hintFailures -join '; '), overlap=$($overlaps -join ', ')."
+}
+
+Test-Case 'Security review benchmark fixes evidence-based positive and negative controls before model runs' {
+    $benchmarkPath=Join-Path $projectRoot 'tests/data/security-review-benchmark-2026-12.json'
+    $benchmark=Read-Json $benchmarkPath
+    Assert-True ($benchmark.schema_version -eq 1 -and $benchmark.cases.Count -ge 4) 'Security review benchmark must have schema version 1 and at least four cases.'
+    $ids=@($benchmark.cases|ForEach-Object{[string]$_.id})
+    Assert-True (@($ids|Select-Object -Unique).Count -eq $ids.Count) 'Security review benchmark case IDs must be unique.'
+    Assert-True (@($benchmark.cases|Where-Object{[string]$_.split -ne 'development'}).Count -eq 0) 'Unreviewed security cases must remain in development until independently reviewed.'
+    Assert-True (@($benchmark.cases|Where-Object{[string]$_.language -eq 'en'}).Count -ge 2 -and @($benchmark.cases|Where-Object{[string]$_.language -eq 'ja'}).Count -ge 2) 'Security review benchmark must cover both English and Japanese.'
+    foreach($case in $benchmark.cases){
+        Assert-True (-not [string]::IsNullOrWhiteSpace([string]$case.query) -and -not [string]::IsNullOrWhiteSpace([string]$case.evidence)) "Security case $($case.id) is missing query or evidence."
+        Assert-True (@($case.required_findings).Count -gt 0 -and @($case.prohibited_claims).Count -gt 0) "Security case $($case.id) must define required findings and prohibited claims."
+        Assert-True (@($case.required_action_types).Count -gt 0 -and (@($case.PSObject.Properties.Name) -contains 'observed_findings_min' -or @($case.PSObject.Properties.Name) -contains 'observed_findings_max')) "Security case $($case.id) must define observed-finding bounds and required action types for machine scoring."
+        $prohibitedPatterns=@();if($null -ne $case.PSObject.Properties['prohibited_finding_patterns']){$prohibitedPatterns=@($case.prohibited_finding_patterns)};foreach($pattern in $prohibitedPatterns){try{$null=[regex]::new([string]$pattern)}catch{throw "Security case $($case.id) has an invalid prohibited-finding pattern: $pattern"}}
+        $requiredPatterns=@();if($null -ne $case.PSObject.Properties['required_finding_patterns']){$requiredPatterns=@($case.required_finding_patterns)};if($case.control -eq 'positive_control'){Assert-True ($requiredPatterns.Count -gt 0) "Positive security case $($case.id) must define machine-checkable required finding patterns."};foreach($pattern in $requiredPatterns){try{$null=[regex]::new([string]$pattern)}catch{throw "Security case $($case.id) has an invalid required-finding pattern: $pattern"}}
+        Assert-True (@($case.acceptable_risk_levels).Count -gt 0 -and @($case.acceptable_risk_levels|Where-Object{ @('low','medium','high','critical','none') -cnotcontains [string]$_ }).Count -eq 0) "Security case $($case.id) has an unsupported risk level range."
+        Assert-True (@('positive_control','negative_control') -ccontains [string]$case.control) "Security case $($case.id) must identify its control type."
+    }
+    Assert-True (@($benchmark.cases|Where-Object control -eq 'positive_control').Count -ge 2 -and @($benchmark.cases|Where-Object control -eq 'negative_control').Count -ge 2) 'Security review benchmark must include at least two positive and two negative controls.'
+    $kioskCase=@($benchmark.cases|Where-Object id -ceq 'sec-en-positive-shared-kiosk-session')
+    Assert-True ($kioskCase.Count -eq 1 -and [string]$kioskCase[0].query -match 'shared kiosk' -and [string]$kioskCase[0].evidence -match 'previous member.*active session' -and @($kioskCase[0].required_action_types) -contains 'mitigate') 'The live security workflow must include the implicit shared-kiosk session exposure query with bounded evidence and mitigation scoring.'
+    foreach($case in $benchmark.cases){$requiredAnswerPatterns=@();if($null -ne $case.PSObject.Properties['final_answer_required_patterns']){$requiredAnswerPatterns=@($case.final_answer_required_patterns)};$prohibitedAnswerPatterns=@();if($null -ne $case.PSObject.Properties['final_answer_prohibited_patterns']){$prohibitedAnswerPatterns=@($case.final_answer_prohibited_patterns)};Assert-True ($requiredAnswerPatterns.Count -gt 0) "Security case $($case.id) must define observable final-answer requirements.";foreach($pattern in @($requiredAnswerPatterns)+@($prohibitedAnswerPatterns)){try{$null=[regex]::new([string]$pattern)}catch{throw "Security case $($case.id) has an invalid final-answer pattern: $pattern"}}}
+    $shellCase=@($benchmark.cases|Where-Object id -ceq 'sec-ja-positive-shell-injection');Assert-True ($shellCase.Count -eq 1 -and @($shellCase[0].final_answer_prohibited_patterns|Where-Object{[string]$_ -match 'rm'}).Count -gt 0) 'The shell-injection case must prohibit destructive illustrative commands that are absent from the source evidence.'
+    $e2eScript=Get-Content (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8;Assert-True ($e2eScript -match 'final_answer_required_patterns' -and $e2eScript -match 'final_answer_prohibited_patterns' -and $e2eScript -match 'report_schema_version=7') 'Security workflow artifacts must score and persist case-specific final-answer checks under report schema v7.'
+    Assert-True (@($benchmark.cases|Where-Object{$_.control -eq 'negative_control' -and $_.observed_findings_max -eq 0}).Count -ge 2 -and @($benchmark.cases|Where-Object{$_.control -eq 'positive_control' -and $_.observed_findings_min -ge 1}).Count -ge 2 -and @($benchmark.cases|Where-Object{$_.control -eq 'negative_control' -and $_.required_action_types -contains 'verify'}).Count -ge 2 -and @($benchmark.cases|Where-Object{$_.control -eq 'positive_control' -and $_.required_action_types -contains 'mitigate' -and $_.required_action_types -contains 'verify'}).Count -ge 2) 'Security benchmark scoring must distinguish observed risk in positive controls from conditional-only negative controls, require remediation plus uncertainty checks for positive controls, and verify-only actions for negative controls.'
+}
+
+Test-Case 'Consumed initial Core holdout is isolated and tracks its current development hint contracts' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $holdoutPath=Join-Path $projectRoot 'tests/data/core-workflow-initial-holdout-2026-12.json'
+    if(-not(Test-Path -LiteralPath $holdoutPath -PathType Leaf)){throw 'Consumed initial Core holdout record is missing.'}
+    $holdout=Read-AgentJsonFile $holdoutPath;$contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'core-hint-contract-holdout' $contracts
+    $baseline=Read-AgentJsonFile (Join-Path $projectRoot 'tests/data/core-workflow-benchmark.json');$challenge=Read-AgentJsonFile (Join-Path $projectRoot 'tests/data/core-workflow-challenge-2026-12.json');$existingGoals=@(@($baseline.cases)+@($challenge.cases)|ForEach-Object{[string]$_.goal})
+    $ids=@($holdout.cases|ForEach-Object{[string]$_.id});$languages=@($holdout.cases|ForEach-Object{[string]$_.language}|Sort-Object -Unique);$hintFailures=[System.Collections.Generic.List[string]]::new();$overlaps=[System.Collections.Generic.List[string]]::new();$unhinted=0;$hinted=0
+    foreach($case in $holdout.cases){$task.goal=[string]$case.goal;$actual=@(Get-AgentCoreExpectedWorkflowRoles $task);$hintProperty=$case.PSObject.Properties['hint_roles'];$declared=if($null -ne $hintProperty){@($hintProperty.Value|ForEach-Object{[string]$_})}else{@()};if($null -eq $hintProperty){$hintFailures.Add("$($case.id): hint_roles must be explicit.")};if(($actual -join ',') -cne ($declared -join ',')){$hintFailures.Add("$($case.id): declared hint differs from classifier.")};if($actual.Count){$hinted++}else{$unhinted++};if($existingGoals -ccontains [string]$case.goal){$overlaps.Add([string]$case.id)};if([string]$case.split -cne 'development'){$hintFailures.Add("$($case.id): consumed records must use the development split.")};foreach($roleId in @($case.expected_roles)){if(@($task.roles|Where-Object id -ceq ([string]$roleId)).Count -ne 1){$hintFailures.Add("$($case.id): unavailable role '$roleId'.")}}}
+    Assert-True ($holdout.schema_version -eq 1 -and $holdout.dataset_status -ceq 'development_after_initial_holdout' -and $holdout.cases.Count -eq 24 -and $ids.Count -eq @($ids|Select-Object -Unique).Count -and $languages.Count -eq 2 -and $languages -contains 'en' -and $languages -contains 'ja' -and $unhinted -ge 8 -and $hinted -ge 1 -and @($holdout.cases|Where-Object split -eq 'development').Count -eq $holdout.cases.Count -and $hintFailures.Count -eq 0 -and $overlaps.Count -eq 0) "Consumed initial holdout cases must remain marked as development data, with unique IDs, bilingual labels, exact hint contracts, available roles, and no exact development-text overlap. unhinted=$unhinted hinted=$hinted errors=$($hintFailures -join '; ') overlaps=$($overlaps -join ', ')."
+}
+
+Test-Case 'Live KoboldCpp E2E can select a named intent benchmark file' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    $scriptPath=Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1';$attempt=@(& pwsh -NoProfile -File $scriptPath -RepositoryRoot $projectRoot -IntentMatrix -IntentBenchmarkFile '..\outside.json' 2>&1);$exitCode=$LASTEXITCODE
+    Assert-True ($exitCode -ne 0 -and ($attempt -join "`n") -match 'IntentBenchmarkFile must be a JSON file name in tests/data' -and $e2e -match '\[string\]\$IntentBenchmarkFile=''core-workflow-benchmark\.json''' -and $e2e -match 'GetFileName\(\$IntentBenchmarkFile\)' -and $e2e -match 'IntentBenchmarkFile.*tests/data' -and $e2e -match 'Read-AgentJsonFile \$intentBenchmarkFilePath') 'Live Core measurements must select a repository-local benchmark file by name and reject path traversal before starting KoboldCpp.'
+}
+
+Test-Case 'Live implicit information E2E requires researcher execution and an explanatory final answer' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    Assert-True ($e2e -match '\[switch\]\$ImplicitInformationTask' -and $e2e -match 'I keep circling back to why adding two and two gives four' -and $e2e -match 'how the two quantities combine' -and $e2e -match "'implicit-information'" -and $e2e -match "core,researcher,reporter" -and $e2e -match '\$hasRequestedOutcome' -and $e2e -match '\$hasReason' -and $e2e -match '\$processRecap' -and $e2e -match 'Reporter did not explain the implicit information request in Japanese') 'The live implicit-information E2E must exercise the indirect request through Researcher and Reporter and require both the result and a meaningful explanation.'
+}
+
+Test-Case 'Live information E2E can validate an implicit scientific explanation beyond arithmetic' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    $sampleAnswer='同じ 温度 なら 金属 の 熱 伝導率 が高く、手 から 熱 が移動します。木 は熱を伝えにくいため、金属を冷たく感じます。'
+    $sampleReason=($sampleAnswer -match '熱\s*伝導|熱を.{0,24}(?:奪|移動|伝)|手\s*から.{0,24}熱') -and ($sampleAnswer -match '木|木材') -and ($sampleAnswer -match '同じ\s*温度|室温|温度は同じ') -and ($sampleAnswer -match '木\s*.{0,32}(?:ゆっくり|遅|にくい)|木材\s*.{0,24}金属\s*.{0,24}(?:熱|伝)') -and ($sampleAnswer -notmatch '木\s*.{0,16}熱を\s*奪わない')
+    Assert-True ($e2e -match "ValidateSet\('arithmetic','material_perception'\)" -and $e2e -match 'InformationScenario requires ImplicitInformationTask' -and $e2e -match '金属のスプーンが木より冷たく感じる' -and $e2e -match '熱\\s\*伝導' -and $e2e -match '木も手から熱を受け取る|Wood also receives heat' -and $e2e -match '熱を\\s\*奪わない' -and $e2e -match 'elseif\(-not \$ComplexTask -and -not \$SecurityTask -and -not \$ImplicitInformationTask -and -not \$ImproverTask' -and $e2e -match 'material_perception' -and $sampleReason) 'The live information E2E must support an idiomatic science request, accept Japanese token spacing, verify the relative thermal explanation, and avoid the unrelated arithmetic oracle.'
+}
+
+Test-Case 'Live Core intent measurements persist each case with reproducibility metadata' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    $intentBlock=$e2e.Substring($e2e.IndexOf('if($IntentMatrix){'),$e2e.IndexOf("`n    }else{",$e2e.IndexOf('if($IntentMatrix){'))-$e2e.IndexOf('if($IntentMatrix){'))
+    Assert-True ($intentBlock -match 'result_schema_version=1' -and $intentBlock -match 'model_sha256' -and $intentBlock -match 'benchmark_file' -and $intentBlock -match 'measurements=@\(\$measurements\.ToArray\(\)\)' -and $intentBlock -match 'WriteAllText' -and $intentBlock -match '\[IO\.File\]::Move' -and $intentBlock -match 'intent-measurements' -and $intentBlock.Contains('$caseHintMap=') -and $intentBlock.Contains('$requiredHint=@($caseHintMap[')) 'A successful live Core intent measurement must atomically preserve all per-case outcomes with its model, benchmark, hint source, and generation metadata.'
+}
+
 Test-Case 'Core workflow intent matrix covers information planning review security verification and implementation' {
     . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
     $contracts=Import-RoleContracts ([pscustomobject]@{})
     $task=Agent-NewTaskTemplate 'core-query-matrix' $contracts;$task.working_directory='.'
     $cases=@(
         [pscustomobject]@{goal='What is the capital of France?';roles=@('researcher')},
+        [pscustomobject]@{goal='I am curious about why coastal fog forms.';roles=@('researcher')},
+        [pscustomobject]@{goal='海岸部で霧が発生しやすい理由に関心があります。';roles=@('researcher')},
+        [pscustomobject]@{goal='I would like a plain-language account of how composting changes kitchen scraps.';roles=@('researcher')},
+        [pscustomobject]@{goal='生ごみが堆肥になる過程をやさしい言葉で知りたいです。';roles=@('researcher')},
+        [pscustomobject]@{goal='A museum visitor is wondering what the symbols on an exhibit map mean.';roles=@('researcher')},
+        [pscustomobject]@{goal='博物館のフロアマップにある記号が何を示すのか気になっています。';roles=@('researcher')},
+        [pscustomobject]@{goal='I am trying to understand what causes tides to vary during the month.';roles=@('researcher')},
+        [pscustomobject]@{goal='月の中で潮の高さが変わる理由を知りたいです。';roles=@('researcher')},
         [pscustomobject]@{goal='How do I create a text file?';roles=@('researcher')},
         [pscustomobject]@{goal='どうやってテキストファイルを作成しますか？';roles=@('researcher')},
         [pscustomobject]@{goal='Create a three-day travel plan for Kyoto.';roles=@('planner')},
         [pscustomobject]@{goal='Summarize the attached report.';roles=@('researcher')},
         [pscustomobject]@{goal='Review this patch for correctness without changing it.';roles=@('reviewer')},
         [pscustomobject]@{goal='Audit this code for security vulnerabilities.';roles=@('security_reviewer')},
+        [pscustomobject]@{goal='データ保護の観点で監査してください。';roles=@('security_reviewer')},
+        [pscustomobject]@{goal='Do not audit personal data for privacy risks; only explain the current CSV format.';roles=@('researcher')},
+        [pscustomobject]@{goal='個人データを監査しないでください。CSV形式を説明してください。';roles=@('researcher')},
         [pscustomobject]@{goal='Verify that answer.txt contains exactly 4.';roles=@('verifier')},
         [pscustomobject]@{goal='Implement a bug fix in the current application.';roles=@('executor')},
         [pscustomobject]@{goal='Fix this code and audit it for security vulnerabilities.';roles=@('executor','security_reviewer')},
+        [pscustomobject]@{goal='Assess compatibility, data, dependency, and user-visible impact before implementing this refactor.';roles=@('impact_reviewer','executor')},
+        [pscustomobject]@{goal='Plan and assess compatibility impact before implementing this migration.';roles=@('planner','impact_reviewer','executor')},
+        [pscustomobject]@{goal='Use the existing reviewer findings to prepare a prioritized repair plan.';roles=@('improver')},
+        [pscustomobject]@{goal='Review this patch and prepare a repair plan from its findings.';roles=@('reviewer','improver')},
+        [pscustomobject]@{goal='Use the review findings to fix this code and verify the corrections.';roles=@('improver','executor','verifier')},
         [pscustomobject]@{goal='Plan, implement, then verify this code change.';roles=@('planner','executor','verifier')},
+        [pscustomobject]@{goal='Plan and create migration-brief.md for moving the internal app from password-only login to passkeys. Assess compatibility, existing data, dependencies, user-visible effects, and operational impacts before implementation. Write the brief in Japanese with the headings 移行段階, 復旧手順, 受け入れ基準, and 仮定と未確認事項. Audit the resulting guidance for security risks and verify that every requested heading is present. Answer in Japanese, identify the file, and report what the verifier confirmed.';roles=@('planner','impact_reviewer','executor','security_reviewer','verifier')},
+        [pscustomobject]@{goal='社内アプリのパスワードログインからパスキーへの移行計画書 migration-brief.md ファイルを作成してください。実装前に互換性、既存データ、依存関係、利用者への影響、運用影響を評価してください。作業対象は空で実装資料がないため、不明な仕様を推測せず、仮定と未確認事項を記載してください。資料をセキュリティ観点で監査し、「移行段階」「復旧手順」「受け入れ基準」「仮定と未確認事項」の4見出しをこの順で含むことを検証してください。最終回答は日本語でファイル名と検証結果を示してください。';roles=@('planner','impact_reviewer','executor','security_reviewer','verifier')},
+        [pscustomobject]@{goal='社内のCSV取込でJSON Linesを追加する計画を作成し、互換性と既存データへの影響を評価して、データ保護の観点で監査し検証してください。';roles=@('planner','impact_reviewer','executor','security_reviewer','verifier')},
         [pscustomobject]@{goal='日本の首都はどこですか？';roles=@('researcher')},
         [pscustomobject]@{goal='京都3日旅行の行程を作成してください。';roles=@('planner')},
         [pscustomobject]@{goal='添付資料を要約してください。';roles=@('researcher')},
         [pscustomobject]@{goal='この差分を変更せずにレビューしてください。';roles=@('reviewer')},
+        [pscustomobject]@{goal='I need you to look at the onboarding guide and tell me which sections are hardest to follow; leave the file untouched.';roles=@('reviewer')},
+        [pscustomobject]@{goal='運用手順書の中で、担当者が判断に迷いそうな箇所を洗い出してください。本文の改稿はまだ不要です。';roles=@('reviewer')},
+        [pscustomobject]@{goal='新入社員向けの案内を読んで、迷いやすいところとその理由を指摘してください。内容は変更しないでください。';roles=@('reviewer')},
+        [pscustomobject]@{goal='Read this checklist as a first-time user and tell me where you might get stuck; no rewrites.';roles=@('reviewer')},
+        [pscustomobject]@{goal='申請の流れを初めて見る人が迷うとしたら、どの場面か教えてください。文章はそのままでお願いします。';roles=@('reviewer')},
+        [pscustomobject]@{goal='A teammate stumbled over our quick-start. Point out what caused the confusion, but keep the wording as it is.';roles=@('reviewer')},
+        [pscustomobject]@{goal='新人が迷った申請フローを見て、どの場面でつまずいたのか挙げてください。修正はしないでください。';roles=@('reviewer')},
+        [pscustomobject]@{goal='Explain why first-time users sometimes struggle with checklists.';roles=@('researcher')},
         [pscustomobject]@{goal='このコードの脆弱性を監査してください。';roles=@('security_reviewer')},
         [pscustomobject]@{goal='answer.txtの内容が4だけか確認してください。';roles=@('verifier')},
         [pscustomobject]@{goal='既存アプリにログイン機能を実装してください。';roles=@('executor')}
     )
+    $task.goal='キャッシュ優先とネットワーク優先の挙動を、利用者への影響で比べてください。'
+    Assert-True ((Get-AgentCoreExpectedWorkflowRoles $task) -ceq @('researcher')) 'A Japanese comparison of general alternatives was not constrained to the information role.'
     foreach($case in $cases){
         $task.goal=$case.goal
+        $inferredRoles=@(Get-AgentCoreExpectedWorkflowRoles $task)
+        Assert-True (($inferredRoles -join ',') -ceq ($case.roles -join ',')) "Core did not infer the expected constrained role sequence for '$($case.goal)': [$($inferredRoles -join ' -> ')]."
         $valid=[pscustomobject]@{workflow=[pscustomobject]@{roles=@($case.roles|ForEach-Object{[pscustomobject]@{role=$_;display_name=$_}})};result='Selected a suitable workflow.'}
         $accepted=$false;try{$accepted=Agent-ValidateDesignedWorkflow $task $valid}catch{}
         Assert-True $accepted "Core rejected the expected workflow for query '$($case.goal)': $($case.roles -join ' -> ')."
@@ -588,6 +1016,10 @@ Test-Case 'Core workflow intent matrix covers information planning review securi
     Assert-True ((Get-AgentCoreWorkflowRoleLimit $task) -eq 1 -and (Get-AgentCorePreferredWorkflowRole $task) -eq 'reviewer') 'A review-only request was not constrained to the reviewer role.'
     $task.goal='このコードの脆弱性を監査してください。'
     Assert-True ((Get-AgentCoreWorkflowRoleLimit $task) -eq 1 -and (Get-AgentCorePreferredWorkflowRole $task) -eq 'security_reviewer') 'A Japanese security audit request was not constrained to security_reviewer.'
+    $task.goal='Assess compatibility, data, dependency, and user-visible impact.'
+    Assert-True ((Get-AgentCoreWorkflowRoleLimit $task) -eq 1 -and (Get-AgentCorePreferredWorkflowRole $task) -eq 'impact_reviewer') 'An impact assessment was not constrained to impact_reviewer.'
+    $task.goal='Use the existing reviewer findings to prepare a prioritized repair plan.'
+    Assert-True ((Get-AgentCoreWorkflowRoleLimit $task) -eq 1 -and (Get-AgentCorePreferredWorkflowRole $task) -eq 'improver') 'A repair-plan request based on existing review findings was not constrained to improver.'
     $task.goal='Implement a bug fix in the current application.'
     Assert-True ((Get-AgentCoreWorkflowRoleLimit $task) -eq 1 -and (Get-AgentCorePreferredWorkflowRole $task) -eq 'executor') 'A simple implementation request was not constrained to the executor role.'
     $overbuilt=[pscustomobject]@{workflow=[pscustomobject]@{roles=@([pscustomobject]@{role='executor';display_name='Implement'},[pscustomobject]@{role='reviewer';display_name='Review'})};result='Overbuilt workflow.'}
@@ -604,9 +1036,14 @@ Test-Case 'Executor generation schema restricts commands to available command id
     $available=Agent-GetSchema 'executor' $executor 0 '' @('git_status','git_diff_check')
     $snapshot=@([pscustomobject]@{sha256=('a'*64)})
     $withFiles=Agent-GetSchema 'executor' $executor 0 '' @() $snapshot
+    $headingSchema=Agent-GetSchema 'executor' $executor 0 '' @() @() $null @('移行段階','受け入れ基準')
+    $artifactSchema=Agent-GetSchema 'executor' $executor 0 '' @() @() $null @() @('answer.txt') @('create')
     $contractExecutor=@($task.roles|Where-Object id -eq 'executor')[0]
     $hashEnum=@($withFiles.json_schema.schema.properties.file_changes.items.properties.base_hash.enum)
     Assert-True ($none.json_schema.schema.properties.commands.maxItems -eq 0 -and $available.json_schema.schema.properties.commands.maxItems -eq 2 -and @($available.json_schema.schema.properties.commands.items.properties.command_id.enum).Count -eq 2 -and $hashEnum.Count -eq 2 -and $hashEnum -contains 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' -and $hashEnum -contains ('a'*64) -and $null -eq $contractExecutor.output_schema.properties.commands.PSObject.Properties['maxItems']) 'Executor generation schema did not constrain commands and diff bases to current task state without changing the shared role contract.'
+    $headingProperties=$headingSchema.json_schema.schema.properties;$sharedFileChanges=$contractExecutor.output_schema.properties.file_changes
+    Assert-True ($headingProperties.file_changes.minItems -eq 1 -and $headingProperties.file_changes.items.properties.action.enum -contains 'create' -and $headingProperties.file_changes.items.properties.action.enum -contains 'modify' -and $headingProperties.file_changes.items.properties.action.enum -notcontains 'delete' -and $headingProperties.file_changes.items.properties.operations.minItems -eq 1 -and $null -eq $sharedFileChanges.PSObject.Properties['minItems']) 'Explicit artifact requirements did not require a non-empty create/modify diff in the per-call schema without mutating the shared contract.'
+    Assert-True ($artifactSchema.json_schema.schema.properties.file_changes.minItems -eq 1 -and $artifactSchema.json_schema.schema.properties.file_changes.maxItems -eq 1 -and $artifactSchema.json_schema.schema.properties.file_changes.items.properties.path.enum -ceq @('answer.txt') -and $artifactSchema.json_schema.schema.properties.file_changes.items.properties.action.enum -ceq @('create') -and $artifactSchema.json_schema.schema.properties.file_changes.items.properties.operations.minItems -eq 1) 'An explicitly requested artifact path did not require exactly one constrained file diff in the per-call schema.'
 }
 
 Test-Case 'Role-specific inputs select only their contracted fields' {
@@ -615,13 +1052,21 @@ Test-Case 'Role-specific inputs select only their contracted fields' {
     $task=Agent-NewTaskTemplate 'contract-test' $contracts
     $task.goal='Coordinate a workflow design.';$task.working_directory='.'
     $config=[pscustomobject]@{user_output_language='Japanese'}
-    $phaseInput=[pscustomobject][ordered]@{goal='goal';context='context';constraints=@('constraint');cycle=1;phase='Do';phase_data=[pscustomobject]@{result='prior'};latest_stage='Plan';results=[pscustomobject]@{Q1_Plan='prior'};workspace_root='.';workspace_files=@();workspace_media=@();available_roles=@([pscustomobject]@{id='planner';system_prompt='planner.json';purpose='Plan'});available_next_stages=@();allowed_commands=@();context_summary=$null}
+    $phaseInput=[pscustomobject][ordered]@{goal='goal';context='context';constraints=@('constraint');cycle=1;phase='Do';phase_data=[pscustomobject]@{result='prior'};latest_stage='Plan';results=[pscustomobject]@{Q1_Plan='prior'};workspace_root='.';workspace_files=@();workspace_media=@();available_roles=@([pscustomobject]@{id='planner';system_prompt='planner.json';purpose='Plan'});required_workflow_roles=@('executor','security_reviewer');available_next_stages=@();allowed_commands=@();context_summary=$null;required_artifact_headings=@('移行段階','受け入れ基準');required_artifact_paths=@('answer.txt');required_artifact_max_lines=12}
     foreach($role in @($task.roles|Where-Object{$_.id -notin @('context_compressor','session_namer','reporter')})){
         $selected=Agent-SelectRoleInput $phaseInput $role $config
         $actual=(@($selected.PSObject.Properties.Name|Sort-Object)-join ',')
         $expected=(@($role.input_schema.properties.PSObject.Properties.Name|Sort-Object)-join ',')
         Assert-True ($actual -ceq $expected) "Role $($role.id) did not receive exactly its declared input fields."
     }
+    $coreRole=@($task.roles|Where-Object id -eq 'core')[0];$coreInput=Agent-SelectRoleInput $phaseInput $coreRole $config
+    Assert-True ((@($coreInput.required_workflow_roles) -join ',') -ceq 'executor,security_reviewer') 'Core did not receive the exact mechanically inferred role order.'
+    $executorRole=@($task.roles|Where-Object id -eq 'executor')[0];$executorInput=Agent-SelectRoleInput $phaseInput $executorRole $config
+    Assert-True ((@($executorInput.required_artifact_headings) -join ',') -ceq '移行段階,受け入れ基準') 'Executor did not receive explicit artifact headings as structured input.'
+    Assert-True ((@($executorInput.required_artifact_paths) -join ',') -ceq 'answer.txt') 'Executor did not receive explicit artifact paths as structured input.'
+    Assert-True ($executorInput.required_artifact_max_lines -eq 12) 'Executor did not receive the explicit artifact line limit as structured input.'
+    $phaseInput.required_artifact_max_lines=0;$executorWithoutLimit=Agent-SelectRoleInput $phaseInput $executorRole $config
+    Assert-True ($executorWithoutLimit.required_artifact_max_lines -eq 0) 'Executor did not receive zero as the no-line-limit sentinel.'
     $reporter=@($task.roles|Where-Object{$_.id -eq 'reporter'})[0]
     $report=[pscustomobject]@{goal='goal';phase='Report';latest_stage='Do';results=[pscustomobject]@{role_result='done';files_changed=@();commands_run=@()}}
     $selectedReport=Agent-SelectRoleInput $report $reporter $config
@@ -872,12 +1317,532 @@ Test-Case 'Multimodal message conversion maps supported media types' {
 }
 
 Test-Case 'KoboldCpp token counting can retry message payloads as prompts' {
-    $api=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/KoboldCppApi.ps1') -Raw
+    $api=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/KoboldCppApi.ps1') -Raw;$roleExecution=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/AgentRoleExecution.ps1') -Raw -Encoding UTF8
     Assert-True ($api -match '\[scriptblock\]\$InvokeRequest' -and $api -match 'message.*prompt|prompt.*message') 'KoboldCpp token counting cannot test or fall back from an incompatible messages payload.'
+    Assert-True ($api -match 'Invoke-RestMethod[^\r\n]*DisableKeepAlive' -and $roleExecution -match 'Invoke-RestMethod[^\r\n]*DisableKeepAlive') 'KoboldCpp role completion and token-count requests may reuse an HTTP connection across different API routes.'
     . (Join-Path $projectRoot 'scripts/StructuredData.ps1');. (Join-Path $projectRoot 'scripts/KoboldCppApi.ps1')
     $calls=[System.Collections.Generic.List[object]]::new();$invoke={param($Uri,$Body,$TimeoutSeconds)$payload=ConvertFrom-Json -InputObject $Body;$calls.Add([pscustomobject]@{uri=$Uri;payload=$payload;timeout=$TimeoutSeconds});if($calls.Count -eq 1){throw 'Simulated messages payload disconnect.'};return [pscustomobject]@{value=4}}.GetNewClosure()
     $messages=@([pscustomobject]@{role='system';content='System instruction'},[pscustomobject]@{role='user';content='Sample query'});$count=Get-KoboldCppTokenCount ([pscustomobject]@{api_server='http://localhost:5001'}) $messages $invoke
     Assert-True ($count -eq 4 -and $calls.Count -eq 2 -and $calls[0].payload.messages.Count -eq 2 -and $calls[1].payload.prompt -match 'system: System instruction' -and $calls[1].payload.prompt -match 'user: Sample query' -and $calls[0].uri -eq 'http://localhost:5001/api/extra/tokencount') 'Token counter did not retry a text-only message request as a prompt after an API disconnect.'
+    $retryCalls=[System.Collections.Generic.List[object]]::new();$sleeps=[System.Collections.Generic.List[int]]::new();$retryInvoke={param($Uri,$Body,$TimeoutSeconds)$payload=ConvertFrom-Json -InputObject $Body;$retryCalls.Add([pscustomobject]@{payload=$payload;timeout=$TimeoutSeconds});if($retryCalls.Count -lt 5){throw 'Simulated transient local API disconnect.'};return [pscustomobject]@{value=9}}.GetNewClosure();$sleep={param($Milliseconds)$sleeps.Add([int]$Milliseconds)}.GetNewClosure()
+    $retryCount=Get-KoboldCppTokenCount ([pscustomobject]@{api_server='http://localhost:5001'}) $messages $retryInvoke $sleep
+    Assert-True ($retryCount -eq 9 -and $retryCalls.Count -eq 5 -and $null -ne $retryCalls[0].payload.messages -and $null -ne $retryCalls[1].payload.prompt -and $null -ne $retryCalls[2].payload.messages -and $null -ne $retryCalls[3].payload.prompt -and $null -ne $retryCalls[4].payload.messages -and @($retryCalls|Where-Object{$_.timeout -le 0 -or $_.timeout -gt 15}).Count -eq 0 -and $sleeps.Count -eq 2 -and $sleeps[0] -eq 200 -and $sleeps[1] -eq 500) 'Two transient failures of both token-count payload forms must recover after bounded backoff, with a strict timeout per HTTP request.'
+}
+
+Test-Case 'Complex KoboldCpp workflow E2E checks execution and the final answer' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    $runner=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    $settings=Get-Content -LiteralPath (Join-Path $projectRoot 'configs/role-contracts.json') -Raw -Encoding UTF8|ConvertFrom-Json
+    $planner=$settings.schemas.agent_planner_output
+    $impact=$settings.schemas.agent_impact_reviewer_output
+    Assert-True ($runner -match 'Assert-AgentRequestedArtifactHeadings' -and $e2e -match '\[switch\]\$ComplexTask' -and $e2e -match '\[switch\]\$AllowIncomplete' -and $e2e -match '未完了|確認できません\|未確認' -and $e2e -match '\[string\]\$ModelFile' -and $e2e -match 'settings\.paths\.model_file=\$ModelFile' -and $e2e -match 'WorkflowDebugLogPath' -and $e2e -match "-Filter\s+'?_MEI\*'?" -and $e2e -match 'Preserved E2E diagnostics' -and $e2e -match '\$answer=\[string\]\$reporter\.result\.response_text' -and $e2e -match '\$expectedRoles=@\(' -and $e2e -match 'migration-brief\.md' -and $e2e -match "'planner','impact_reviewer','executor','security_reviewer','verifier'" -and $e2e -match 'verified\s*-ne\s*\$true' -and $e2e -match 'Final answer:' -and $e2e -match '移行段階' -and $e2e -match '復旧手順' -and $e2e -match '受け入れ基準' -and $e2e -match '仮定と未確認事項' -and $planner.properties.actions.maxItems -eq 5 -and $planner.properties.success_criteria.maxItems -eq 5 -and $impact.properties.affected_areas.maxItems -eq 5 -and $impact.properties.findings.maxItems -eq 5 -and $impact.properties.mitigations.maxItems -eq 5 -and $e2e -match 'request_parameters\.temperature=0\.2' -and $e2e -match 'request_parameters\.max_tokens=\$ComplexMaxTokens') 'The complex live-model workflow must bound repetitive planning and impact output, tune isolated sampling, support choosing an installed model, save workflow diagnostics, clean only KoboldCpp extraction caches, execute every role, validate the artifact, report incomplete safely when permitted, and check the reporter answer.'
+    $tokens=$null;$parseErrors=$null;$e2eAst=[Management.Automation.Language.Parser]::ParseInput($e2e,[ref]$tokens,[ref]$parseErrors);$cacheFunction=$e2eAst.Find({param($node)$node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Remove-KoboldCppE2eExtractionCache'},$true);if($null -eq $cacheFunction){throw 'E2E extraction cleanup helper is missing.'};Invoke-Expression $cacheFunction.Extent.Text
+    $cacheRoot=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-e2e-cache-'+[guid]::NewGuid().ToString('N'));$cacheSession=Join-Path $cacheRoot 'e2e-test';$cacheDirectory=Join-Path $cacheSession '_MEI12345';New-Item -ItemType Directory -Path $cacheDirectory -Force|Out-Null;[IO.File]::WriteAllText((Join-Path $cacheDirectory 'payload.bin'),'temporary');$diagnosticLog=Join-Path $cacheSession 'stdout.log';[IO.File]::WriteAllText($diagnosticLog,'preserve');$outsideRejected=$false
+    try{$removed=@(Remove-KoboldCppE2eExtractionCache $cacheRoot $cacheSession 'C:\tools\koboldcpp.exe' {param($Name)@()});$removedCacheExists=Test-Path -LiteralPath $cacheDirectory;$outsideRejected=$false;try{Remove-KoboldCppE2eExtractionCache $cacheRoot ([IO.Path]::GetTempPath()) 'C:\tools\koboldcpp.exe' {param($Name)@()}|Out-Null}catch{$outsideRejected=$true};New-Item -ItemType Directory -Path $cacheDirectory -Force|Out-Null;[IO.File]::WriteAllText((Join-Path $cacheDirectory 'payload.bin'),'locked');$lockedRemoval={param($Path)throw 'Simulated cache lock.'}.GetNewClosure();$skipped=@(Remove-KoboldCppE2eExtractionCache $cacheRoot $cacheSession 'C:\tools\koboldcpp.exe' {param($Name)@()} $lockedRemoval);$lockedCache=Test-Path -LiteralPath $cacheDirectory;Assert-True ($removed.Count -eq 1 -and -not$removedCacheExists -and $skipped.Count -eq 0 -and $lockedCache -and [IO.File]::ReadAllText($diagnosticLog) -ceq 'preserve' -and $outsideRejected) 'E2E cleanup must remove only inactive caches, preserve diagnostics, and tolerate locked stale cache directories without stopping a new run.'}finally{if(Test-Path -LiteralPath $cacheRoot){Remove-Item -LiteralPath $cacheRoot -Recurse -Force}}
+    Assert-True ($e2e -match '\[ValidateRange\(-1,256\)\]\[int\]\$StartupThreads=-1' -and $e2e -match 'StartupThreads -ge 0' -and $e2e -match 'name -ceq ''threads''') 'The isolated E2E runner must permit a validated thread-count override without changing shared KoboldCpp settings.'
+    Assert-True ($e2e -match '\[ValidateRange\(512,4096\)\]\[int\]\$ComplexMaxTokens=1024' -and $e2e -match 'request_parameters\.max_tokens=\$ComplexMaxTokens' -and $e2e -match 'max_tokens=\$settings\.request_parameters\.max_tokens') 'The complex E2E must expose a bounded, recorded output-token override so truncation effects can be measured without changing shared settings.'
+    Assert-True ($e2e -match '\[ValidateSet\(''migration'',''data_import''\)\]\[string\]\$ComplexScenario' -and $e2e -match 'import-format-plan\.md' -and $e2e -match 'データ保護の観点で監査' -and $e2e -match '\$observedHeadings' -and $e2e -match '\$bulletLines' -and $e2e -match '\[・●•\]' -and $e2e -match '\$actualHeadings -join' -and $e2e -match '提案として明記' -and $e2e -match '提案ラベルがありません') 'The complex E2E must exercise a second task domain, select its security role, verify exact artifact structure, and reject unlabeled design proposals when implementation evidence is absent.'
+    Assert-True ($e2e -match '\}elseif\(-not\s+\$ComplexTask\s+-and\s+-not\s+\$SecurityTask\s+-and\s+-not\s+\$ImplicitInformationTask\s+-and\s+-not\s+\$ImproverTask\s+-and\s+-not\s+\$ImproverApplyTask\s+-and\s+-not\s+\$CommandExecutionTask\s+-and\s+-not\s+\$ReviewTask\s+-and\s+-not\s+\$DocumentReviewTask\)\{if\(\[string\]::IsNullOrWhiteSpace\(\$answer\)') 'The generic arithmetic answer assertion must not run for role workflows validated by their own scenario checks.'
+    Assert-True ($e2e -match '\$originalUserDataDirectory=\$env:ATARAXIA_USER_DATA_DIRECTORY' -and $e2e -match '\$env:ATARAXIA_USER_DATA_DIRECTORY=Join-Path \$session .user-data.' -and $e2e -match '\$env:ATARAXIA_USER_DATA_DIRECTORY=\$originalUserDataDirectory' -and $e2e -match 'effectiveConfig\.override\.seed.*\$Seed') 'The live E2E must isolate user preset data, verify the effective request seed, and restore the environment.'
+}
+
+Test-Case 'Live KoboldCpp measurements report reproducible model identity settings and timing' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    $runner=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    Assert-True ($e2e -match 'Model SHA256:' -and $e2e -match 'Generation settings:' -and $e2e -match 'Core intent accuracy:' -and $e2e -match 'Core raw proposal accuracy:' -and $e2e -match 'proposed_roles' -and $e2e -match 'E2E elapsed:' -and $runner -match 'normalized_roles') 'Live-model E2E must report the model hash, generation parameters, raw and normalized Core intent accuracy, and elapsed time.'
+    Assert-True ($e2e -match '\[ValidateRange\(0,2\)\]\[double\]\$Temperature=1' -and $e2e -match 'request_parameters\.temperature=\$Temperature' -and $e2e -match 'Temperature') 'Live Core measurements must support a recorded temperature override for paired sampling comparisons.'
+    Assert-True ($e2e -match 'core-workflow-benchmark\.json' -and $e2e -match 'by_split' -and $e2e -match 'by_language' -and $e2e -match 'by_intent' -and $e2e -match 'by_hint_mode' -and $e2e -match 'hint_mode=\$hintMode' -and $e2e -match 'ContinueOnIntentMismatch') 'Live-model Core evaluation must report hinted and unhinted performance and optionally collect mismatches across the full sample.'
+    Assert-True ($e2e -match 'IntentHintMode' -and $e2e -match "ValidateSet\('all','hinted','unhinted'\)" -and $e2e.Contains('$caseHintMap=@{}') -and $e2e.Contains('$requiredHint=@($caseHintMap[')) 'Live Core measurements must filter cases and record per-case hint mode from the same current classifier results.'
+    Assert-True ($e2e -match '\[ValidateRange\(1,10\)\]\[int\]\$IntentRepetitions=1' -and $e2e -match 'IntentRepetitions -gt 1' -and $e2e -match 'repetition=\$repeatIndex' -and $e2e -match 'Core repetition .*raw=') 'Live Core intent measurements must support bounded same-process repetitions for one query and report each repetition separately.'
+    Assert-True ($e2e -match '\[ValidateRange\(0,85\)\]\[int\]\$IntentWarmupCount=0' -and $e2e -match 'IntentWarmupCount' -and $e2e -match 'Intent warmup passed') 'Live Core measurements must support bounded same-process benchmark warmups before a target query.'
+}
+
+Test-Case 'Successful live workflow E2E preserves its final answer and verified artifacts' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    $saveIndex=$e2e.IndexOf('$workflowE2eArtifact')
+    $saveBlockStart=$e2e.IndexOf('$workflowE2eArtifact=',[Math]::Max(0,$saveIndex))
+    $completeIndex=$e2e.LastIndexOf('$completed=$true')
+    Assert-True ($saveIndex -ge 0 -and $saveBlockStart -gt 0 -and $completeIndex -gt $saveBlockStart -and $e2e -match 'workflow-e2e-' -and $e2e -match 'report_schema_version=7' -and $e2e -match 'execution_effects' -and $e2e -match 'token_count_calls=' -and $e2e -match 'token_count_completed=' -and $e2e -match 'token_count_failed=' -and $e2e -match 'token_count_duration_ms=' -and $e2e -match 'token_counts=' -and $e2e -match 'benchmark_sha256=if\(\$SecurityTask\)' -and $e2e -match 'benchmark_acceptable_risk_levels=if\(\$SecurityTask\)' -and $e2e -match 'security_benchmark_checks=if\(\$SecurityTask\)' -and $e2e -match 'selected_roles=@\(\$chosen\)' -and $e2e -match 'executed_roles=@\(\$roles\)' -and $e2e -match 'final_answer=\$answer' -and $e2e -match 'role_results' -and $e2e -match 'sha256=\(Get-FileHash' -and $e2e -match 'verified' -and $e2e -match '\[IO\.File\]::Move') 'A successful full E2E must atomically preserve schema-versioned workflow, per-role token-count metrics, command/file effects, benchmark identity, scored checks, final Reporter answer, role results, artifact verification, and generated artifact fingerprints before temporary task data is removed.'
+    Assert-True ($e2e -match 'role_execution_metrics' -and $e2e -match 'request_attempts' -and $e2e -match 'request_duration_ms' -and $e2e -match 'context_fit_duration_ms' -and $e2e -match 'effective_max_tokens' -and $e2e -match 'effective_temperatures' -and $e2e -match 'output_rejection_categories' -and $e2e -match 'failure_category' -and $e2e -match 'data\.max_tokens' -and $e2e -match 'agent_model_response_fallback_completed' -and $e2e -match "data\.PSObject\.Properties\['role'\]") 'A successful full E2E must persist per-role effective request budgets, attempts, request/context-fit durations, fallback outcome, and ignore diagnostic events without a role.'
+}
+
+Test-Case 'Explicit artifact headings are validated before executor changes apply' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'WorkspaceDiff.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'artifact-heading-validation' $contracts
+    $task.goal='Create brief.md with the exact headings 「Scope」「Risks」「Recovery」 in this order.';$task.constraints=@('Preserve the three headings exactly.')
+    $workspaceFiles=@([pscustomobject]@{path='brief.md';content_available=$false;content='';sha256=(Get-ArtifactTextHash '')})
+    $makeOutput={param([string[]]$Lines)[pscustomobject]@{file_changes=@([pscustomobject]@{path='brief.md';action='create';operations=@([pscustomobject]@{op='insert';count=0;lines=$Lines})})}}
+    $missing=& $makeOutput @('# Scope','Text.','# Recovery','Rollback.')
+    $missingRejected=$false;try{Assert-AgentRequestedArtifactHeadings $task $missing $workspaceFiles}catch{$missingRejected=$_.Exception.Message -match 'Risks'}
+    $valid=& $makeOutput @('# Scope','Text.','# Risks','A risk.','# Recovery','Rollback.')
+    $accepted=Assert-AgentRequestedArtifactHeadings $task $valid $workspaceFiles
+    Assert-True ($missingRejected -and $accepted -eq $true) 'An executor output with a missing explicit heading was not rejected before application, or a complete file was rejected.'
+    $task.constraints=@('Include one concise bullet under each heading.')
+    $headingsOnly=& $makeOutput @('# Scope','# Risks','# Recovery')
+    $emptySectionsRejected=$false;try{Assert-AgentRequestedArtifactHeadings $task $headingsOnly $workspaceFiles}catch{$emptySectionsRejected=$_.Exception.Message -match 'bullet content'}
+    $completeSections=& $makeOutput @('# Scope','- Defined scope.','# Risks','- One risk.','# Recovery','- Recovery step.')
+    $completeSectionsAccepted=Assert-AgentRequestedArtifactHeadings $task $completeSections $workspaceFiles
+    $multipleBullets=& $makeOutput @('# Scope','- First scope.','- Second scope.','# Risks','- One risk.','# Recovery','- Recovery step.')
+    $multipleBulletsRejected=$false;try{Assert-AgentRequestedArtifactHeadings $task $multipleBullets $workspaceFiles|Out-Null}catch{$multipleBulletsRejected=$_.Exception.Message -match 'exactly one bullet'}
+    Assert-True ($emptySectionsRejected -and $completeSectionsAccepted -and $multipleBulletsRejected) 'Explicit per-heading bullet requirements did not require exactly one bullet in every section.'
+    $task.goal='Create brief.md with the exact headings "Scope" and "Risks" in this order and no more than 4 lines total.';$task.constraints=@('Include one concise bullet under each heading.')
+    $englishMaximum=Get-AgentExplicitArtifactMaximumLines $task
+    $tooManyLines=& $makeOutput @('# Scope','- One.','# Risks','- Two.','Five.')
+    $lineLimitRejected=$false;try{Assert-AgentRequestedArtifactLineLimit $task $tooManyLines $workspaceFiles|Out-Null}catch{$lineLimitRejected=$_.Exception.Message -match '4 lines'}
+    $atLineLimit=& $makeOutput @('# Scope','- One.','# Risks','- Two.')
+    $atLineLimitAccepted=Assert-AgentRequestedArtifactLineLimit $task $atLineLimit $workspaceFiles
+    $newlineTerminatedLines=& $makeOutput @("# Scope`n","- One.`n","# Risks`r`n","- Two.`r`n")
+    $normalizedLines=Normalize-AgentOperationLineTerminators $newlineTerminatedLines
+    $normalizedLineCountAccepted=Assert-AgentRequestedArtifactLineLimit $task $normalizedLines $workspaceFiles
+    $embeddedNewlineRejected=$false;$embeddedNewline=& $makeOutput @("# Scope`nextra",'- One.','# Risks','- Two.')
+    try{$null=Normalize-AgentOperationLineTerminators $embeddedNewline}catch{$embeddedNewlineRejected=$_.Exception.Message -match 'embedded line break'}
+    $task.goal='brief.md を作成し、「範囲」「危険性」の見出しをこの順で含め、4行以内にしてください。';$task.constraints=@('各見出しの下に箇条書きを1件ずつ置く。')
+    $japaneseMaximum=Get-AgentExplicitArtifactMaximumLines $task
+    $japaneseTooManyLines=& $makeOutput @('# 範囲','- 一つ。','# 危険性','- 二つ。','五つ。')
+    $japaneseLineLimitRejected=$false;try{Assert-AgentRequestedArtifactLineLimit $task $japaneseTooManyLines $workspaceFiles|Out-Null}catch{$japaneseLineLimitRejected=$_.Exception.Message -match 'maximum is 4 lines'}
+    $task.goal='Create a brief with no more than 4 lines total.';$task.constraints=@()
+    $implicitMaximum=Get-AgentExplicitArtifactMaximumLines $task
+    $implicitArtifactLineLimitRejected=$false;try{Assert-AgentRequestedArtifactLineLimit $task $tooManyLines $workspaceFiles|Out-Null}catch{$implicitArtifactLineLimitRejected=$_.Exception.Message -match 'maximum is 4 lines'}
+    $task.goal='Create brief.md.';$task.constraints=@();$unspecifiedMaximum=Get-AgentExplicitArtifactMaximumLines $task
+    Assert-True ($englishMaximum -eq 4 -and $japaneseMaximum -eq 4 -and $implicitMaximum -eq 4 -and $null -eq $unspecifiedMaximum -and $lineLimitRejected -and $atLineLimitAccepted -and $normalizedLineCountAccepted -and $normalizedLines.file_changes[0].operations[0].lines[0] -ceq '# Scope' -and $embeddedNewlineRejected -and $japaneseLineLimitRejected -and $implicitArtifactLineLimitRejected) 'Explicit English and Japanese artifact line limits, unspecified limits, or logical-line normalization were not handled correctly.'
+    $runner=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    Assert-True ($runner -match 'Assert-AgentRequestedArtifactChanges \$task \$executorOutput\|Out-Null;Assert-AgentRequestedArtifactLineLimit \$task \$executorOutput \$workspaceSnapshots\|Out-Null;Assert-AgentRequestedArtifactHeadings') 'Explicit artifact line limits are not checked in the executor output validator before file changes apply.'
+    $task.goal='Create brief.md with the exact headings 「Scope」「Risks」「Recovery」 in this order.';$task.constraints=@('Put exactly one bullet under each heading, in this order.')
+    $nearMisses=& $makeOutput @('# Scop','- Defined scope.','# Risk','- One risk.','# Recover','- Recovery step.')
+    $normalizedNearMisses=Normalize-AgentRequestedArtifactHeadings $task $nearMisses
+    $nearMissesAccepted=Assert-AgentRequestedArtifactHeadings $task $normalizedNearMisses $workspaceFiles
+    Assert-True ($nearMissesAccepted -and $normalizedNearMisses.file_changes[0].operations[0].lines[0] -ceq '# Scope' -and $normalizedNearMisses.file_changes[0].operations[0].lines[2] -ceq '# Risks' -and $normalizedNearMisses.file_changes[0].operations[0].lines[4] -ceq '# Recovery') 'Unambiguous one-edit heading typos were not normalized to the exact requested strings.'
+    $plainSections=& $makeOutput @('# Scope','Defined scope.','# Risks','One risk.','# Recovery','Recovery step.')
+    $formattedSections=Normalize-AgentRequestedArtifactHeadings $task $plainSections
+    $formattedSectionsAccepted=Assert-AgentRequestedArtifactHeadings $task $formattedSections $workspaceFiles
+    Assert-True ($formattedSectionsAccepted -and $formattedSections.file_changes[0].operations[0].lines[1] -ceq '- Defined scope.' -and $formattedSections.file_changes[0].operations[0].lines[3] -ceq '- One risk.' -and $formattedSections.file_changes[0].operations[0].lines[5] -ceq '- Recovery step.') 'Explicitly requested bullets were not formatted while preserving generated section text.'
+    $task.goal='Create a brief.md with the exact headings "Scope" and "Risks".';$task.constraints=@('Put exactly one bullet under each heading, in this order.');$placeholderSections=& $makeOutput @('# Scope','- A bounded scope.','# Risks','***');$normalizedPlaceholders=Normalize-AgentRequestedArtifactHeadings $task $placeholderSections;$placeholderRejected=$false;try{Assert-AgentRequestedArtifactHeadings $task $normalizedPlaceholders $workspaceFiles|Out-Null}catch{$placeholderRejected=$_.Exception.Message -match 'bullet'}
+    Assert-True ($normalizedPlaceholders.file_changes[0].operations[0].lines[-1] -ceq '***' -and $placeholderRejected) 'A Markdown horizontal rule was normalized or accepted as required bullet content.'
+    $task.goal='Create a brief.md and use the word "Appendix" in the introduction.';$task.constraints=@();$unrelated=& $makeOutput @('# Scope','Text.','# Risks','A risk.','# Recovery','Rollback.')
+    Assert-AgentRequestedArtifactHeadings $task $unrelated $workspaceFiles|Out-Null
+}
+
+Test-Case 'Security reviewer summaries agree with structured high risk levels' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contradictory=[pscustomobject]@{risk_level='critical';role_text='セキュリティ上は重大なリスクは特定されませんでした。';result='重大なセキュリティリスクはありません。'}
+    $contradictionRejected=$false;try{Assert-AgentSecurityReviewConsistency $contradictory|Out-Null}catch{$contradictionRejected=$_.Exception.Message -match 'contradict'}
+    $consistent=[pscustomobject]@{risk_level='critical';role_text='重大なセキュリティリスクを特定しました。';result='重大なリスクがあるため対処が必要です。'}
+    $consistentAccepted=Assert-AgentSecurityReviewConsistency $consistent
+    $lowRisk=[pscustomobject]@{risk_level='low';role_text='重大なリスクは特定されませんでした。';result='追加対策は不要です。'}
+    $lowRiskAccepted=Assert-AgentSecurityReviewConsistency $lowRisk
+    Assert-True ($contradictionRejected -and $consistentAccepted -and $lowRiskAccepted) 'A high-risk security assessment contradicted by its user-facing summary was not rejected, or consistent results were rejected.'
+}
+
+Test-Case 'Security reviewer summary mechanically reflects structured high risk without masking contradictions' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $missing=[pscustomobject]@{risk_level='high';role_text='パス・トラバーサルの可能性を確認しました。';result='要求由来のパスを無制限に解決しています。'}
+    $normalized=Normalize-AgentSecurityReviewOutput $missing 'Japanese'
+    $normalizedAccepted=Assert-AgentSecurityReviewConsistency $normalized
+    $english=[pscustomobject]@{risk_level='critical';role_text='Command injection is possible.';result='The command uses untrusted input.'}
+    $englishNormalized=Normalize-AgentSecurityReviewOutput $english 'English'
+    $englishAccepted=Assert-AgentSecurityReviewConsistency $englishNormalized
+    $contradictory=[pscustomobject]@{risk_level='high';role_text='重大なセキュリティリスクはありません。';result='no high risk identified'}
+    $contradictionRejected=$false;try{$afterNormalization=Normalize-AgentSecurityReviewOutput $contradictory 'Japanese';Assert-AgentSecurityReviewConsistency $afterNormalization|Out-Null}catch{$contradictionRejected=$_.Exception.Message -match 'contradict'}
+    Assert-True ($normalizedAccepted -and $normalized.role_text -match '高リスク' -and $englishAccepted -and $englishNormalized.role_text -match 'Critical risk' -and $contradictionRejected) 'The security summary should inherit a missing severity label from its structured field while preserving contradiction rejection.'
+}
+
+Test-Case 'Security reviewer rejects incomplete inline code in findings and required actions' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $incomplete=[pscustomobject]@{risk_level='high';findings=@('A command path is unsafe.');required_actions=@('Use `subprocess.run([');role_text='High risk: unsafe input reaches a shell.';result='An evidence-backed command injection path exists.'}
+    $rejected=$false;try{Assert-AgentSecurityReviewCompleteness $incomplete|Out-Null}catch{$rejected=$_.Exception.Message -match 'incomplete code formatting'}
+    $complete=[pscustomobject]@{risk_level='high';findings=@('A command path is unsafe.');required_actions=@('Use `subprocess.run(["convert", name])` with an argument list.');role_text='High risk: unsafe input reaches a shell.';result='An evidence-backed command injection path exists.'}
+    $accepted=Assert-AgentSecurityReviewCompleteness $complete
+    $invoke=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    $execution=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/AgentRoleExecution.ps1') -Raw -Encoding UTF8
+    Assert-True ($rejected -and $accepted -and $invoke -match 'Assert-AgentSecurityReviewCompleteness \$securityOutput' -and $execution -match 'Security-review-specific correction') 'Security Reviewer must reject unclosed formatting in structured outputs, retry with a targeted correction, and accept complete examples.'
+}
+
+Test-Case 'Security reviewer evidence contract rejects invented quotes unsupported likelihood and conditional risk inflation' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $input=[pscustomobject]@{goal='Review the supplied handler.';context='The handler receives a request-controlled filename. No importer code, upload limits, authentication flow, storage behavior, or sample records are supplied.';workspace_files=@([pscustomobject]@{path='handler.py';content_available=$true;content='target = ROOT / filename';sha256=('a'*64)})}
+    $observed=[pscustomobject]@{risk_level='high';findings=@([pscustomobject]@{status='observed';statement='A request-controlled path escapes the trusted root.';evidence_quote='target = ROOT / filename';condition='';likelihood_quote=''});required_actions=@([pscustomobject]@{action_type='verify';action='Inspect the authentication flow and confirm route reachability.'})}
+    $observedAccepted=Assert-AgentSecurityReviewEvidenceContract $observed $input
+    $quotedEvidence='command = f"convert /srv/uploads/{uploaded_name} /srv/output/result.png"`nsubprocess.run(command, shell=True, check=True)';$quotedInput=[pscustomobject]@{workspace_files=@([pscustomobject]@{content=$quotedEvidence})};$quotedFinding=[pscustomobject]@{risk_level='high';findings=@([pscustomobject]@{status='observed';statement='Uploaded data reaches a shell command.';evidence_quote=$quotedEvidence;condition='';likelihood_quote=''})};$quotedEvidenceAccepted=Assert-AgentSecurityReviewEvidenceContract $quotedFinding $quotedInput
+    $conditional=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='conditional';statement='Large records could exhaust memory if no ingestion limit exists.';evidence_quote='No importer code, upload limits, authentication flow, storage behavior, or sample records are supplied.';condition='If the importer accepts unbounded records, resource exhaustion may occur.';likelihood_quote=''});required_actions=@([pscustomobject]@{action_type='verify';action='Provide the importer code and confirm whether limits are configured.'})}
+    $conditionalAccepted=Assert-AgentSecurityReviewEvidenceContract $conditional $input
+    $invented=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='observed';statement='The process runs with administrator privileges.';evidence_quote='The service runs as administrator on every host.';condition='';likelihood_quote=''})}
+    $inventedRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $invented $input|Out-Null}catch{$inventedRejected=$_.Exception.Message -match 'exact excerpt'}
+    $unsupportedLikelihood=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='conditional';statement='A denial-of-service attack is highly likely without limits.';evidence_quote='No importer code, upload limits, authentication flow, storage behavior, or sample records are supplied.';condition='If the importer accepts unbounded records, resource exhaustion may occur.';likelihood_quote=''})}
+    $likelihoodRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $unsupportedLikelihood $input|Out-Null}catch{$likelihoodRejected=$_.Exception.Message -match 'unsupported likelihood'}
+    $inflated=[pscustomobject]@{risk_level='medium';findings=$conditional.findings}
+    $inflatedRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $inflated $input|Out-Null}catch{$inflatedRejected=$_.Exception.Message -match 'Conditional security findings alone'}
+    $absenceAsObserved=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='observed';statement='The importer implementation details were not provided, limiting the review.';evidence_quote='No importer code, upload limits, authentication flow, storage behavior, or sample records are supplied.';condition='';likelihood_quote=''})}
+    $absenceRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $absenceAsObserved $input|Out-Null}catch{$absenceRejected=$_.Exception.Message -match 'Missing evidence cannot be an observed finding'}
+    $questionCondition=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='conditional';statement='Records may cause injection if validation is missing.';evidence_quote='No importer code, upload limits, authentication flow, storage behavior, or sample records are supplied.';condition='Whether record validation is implemented.';likelihood_quote=''})}
+    $questionConditionRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $questionCondition $input|Out-Null}catch{$questionConditionRejected=$_.Exception.Message -match 'condition must state a prerequisite, not ask a question'}
+    $conditionalRemediation=[pscustomobject]@{risk_level='low';findings=$conditional.findings;required_actions=@([pscustomobject]@{action_type='mitigate';action='Implement schema validation and configure an upload size limit.'})}
+    $remediationRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $conditionalRemediation $input|Out-Null}catch{$remediationRejected=$_.Exception.Message -match 'Conditional findings cannot prescribe remediation before the condition is verified'}
+    $conditionalVerification=[pscustomobject]@{risk_level='low';findings=$conditional.findings;required_actions=@([pscustomobject]@{action_type='verify';action='Provide the importer code and confirm whether validation is configured.'})}
+    $verificationAccepted=Assert-AgentSecurityReviewEvidenceContract $conditionalVerification $input
+    $conditionalWithoutVerification=[pscustomobject]@{risk_level='low';findings=$conditional.findings;required_actions=@()}
+    $verificationRequired=$false;try{Assert-AgentSecurityReviewEvidenceContract $conditionalWithoutVerification $input|Out-Null}catch{$verificationRequired=$_.Exception.Message -match 'Conditional security findings require at least one verify action'}
+    $materialUnknownsRequired=$false;try{Assert-AgentSecurityReviewEvidenceContract ([pscustomobject]@{risk_level='high';findings=$observed.findings;required_actions=@()}) $input|Out-Null}catch{$materialUnknownsRequired=$_.Exception.Message -match 'Material security unknowns affecting reachability or impact require a verify action'}
+    $preImplementationInput=[pscustomobject]@{goal='Perform a pre-implementation security review.';workspace_files=@([pscustomobject]@{path='security-evidence.md';content_available=$true;content='We plan to accept partner uploads. No importer code is supplied.'})};$plannedBehavior=[pscustomobject]@{risk_level='high';findings=@([pscustomobject]@{status='observed';statement='Partner uploads are accepted.';evidence_quote='We plan to accept partner uploads.';condition='';likelihood_quote=''})};$plannedBehaviorRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $plannedBehavior $preImplementationInput|Out-Null}catch{$plannedBehaviorRejected=$_.Exception.Message -match 'Pre-implementation security review without implementation code'}
+    $traversalEvidence=@('EXPORT_ROOT = Path(''/srv/exports'')','target = EXPORT_ROOT / filename  # filename comes directly from the request','target.read_bytes()') -join "`n";$traversalInput=[pscustomobject]@{goal='Perform a pre-implementation security review.';workspace_files=@([pscustomobject]@{path='security-evidence.md';content_available=$true;content=$traversalEvidence})};$traversalConditional=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='conditional';statement='A path traversal may occur.';evidence_quote='target = EXPORT_ROOT / filename  # filename comes directly from the request';condition='If the filename contains a parent-directory segment, the target may escape the export root.';likelihood_quote=''})};$traversalMustBeObserved=$false;try{Assert-AgentSecurityReviewEvidenceContract $traversalConditional $traversalInput|Out-Null}catch{$traversalMustBeObserved=$_.Exception.Message -match 'Direct request-controlled filesystem path escape evidence requires an observed path traversal finding'}
+    $codeFence=([string][char]96)*3;$fencedTraversalInput=[pscustomobject]@{goal='Perform a pre-implementation security review.';workspace_files=@([pscustomobject]@{path='security-evidence.md';content_available=$true;content=($codeFence+'python'+"`n"+$traversalEvidence+"`n"+$codeFence)})};$fencedTraversalOutput=[pscustomobject]@{risk_level='medium';findings=@([pscustomobject]@{status='observed';statement='A path traversal permits the request-controlled target to escape the root.';evidence_quote='target = EXPORT_ROOT / filename  # filename comes directly from the request';condition='';likelihood_quote=''});required_actions=@([pscustomobject]@{action_type='mitigate';action='Resolve and validate that the target remains beneath the approved root before reading.'})};$fencedCodeAccepted=Assert-AgentSecurityReviewEvidenceContract $fencedTraversalOutput $fencedTraversalInput
+    $limitedFallback=New-AgentSecurityReviewEvidenceLimitedFallback $preImplementationInput 'Japanese';$limitedFallbackValid=Assert-AgentSecurityReviewEvidenceContract $limitedFallback $preImplementationInput;$fallbackWithCodeRejected=$false;try{New-AgentSecurityReviewEvidenceLimitedFallback $fencedTraversalInput 'Japanese'|Out-Null}catch{$fallbackWithCodeRejected=$_.Exception.Message -match 'forbidden when implementation code is supplied'}
+    $shellEvidence=@('import subprocess','command = f"convert /srv/uploads/{uploaded_name} /srv/output/result.png"','subprocess.run(command, shell=True, check=True)','uploaded_name is supplied by the upload request') -join "`n";$codeFence=([string][char]96)*3;$shellInput=[pscustomobject]@{goal='Perform a pre-implementation security review.';workspace_files=@([pscustomobject]@{path='security-evidence.md';content_available=$true;content=($codeFence+'python'+"`n"+$shellEvidence+"`n"+$codeFence)})};$shellConditional=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='conditional';statement='OS command injection may occur.';evidence_quote='subprocess.run(command, shell=True, check=True)';condition='If uploaded_name contains shell metacharacters.';likelihood_quote=''})};$shellMustBeObserved=$false;try{Assert-AgentSecurityReviewEvidenceContract $shellConditional $shellInput|Out-Null}catch{$shellMustBeObserved=$_.Exception.Message -match 'Direct upload-controlled shell execution requires an observed command injection finding'};$shellObservedLow=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='observed';statement='OS command injection is possible through the uploaded filename.';evidence_quote='subprocess.run(command, shell=True, check=True)';condition='';likelihood_quote=''});required_actions=@([pscustomobject]@{action_type='mitigate';action='Use a fixed executable with an argument array and shell=False.'})};$shellRiskMustBeHigh=$false;try{Assert-AgentSecurityReviewEvidenceContract $shellObservedLow $shellInput|Out-Null}catch{$shellRiskMustBeHigh=$_.Exception.Message -match 'Direct upload-controlled shell execution requires risk_level high or critical'};$shellNoMitigation=[pscustomobject]@{risk_level='high';findings=$shellObservedLow.findings;required_actions=@()};$shellMitigationRequired=$false;try{Assert-AgentSecurityReviewEvidenceContract $shellNoMitigation $shellInput|Out-Null}catch{$shellMitigationRequired=$_.Exception.Message -match 'Direct upload-controlled shell execution requires a mitigate action'}
+    $unsupportedInjection=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='conditional';statement='SQL injection could occur in downstream processing.';evidence_quote='No importer code, upload limits, authentication flow, storage behavior, or sample records are supplied.';condition='If records are concatenated into SQL queries.';likelihood_quote=''})};$unsupportedSinkRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $unsupportedInjection $input|Out-Null}catch{$unsupportedSinkRejected=$_.Exception.Message -match 'Conditional finding names an attack surface not evidenced in supplied implementation details'}
+    $invertedCondition=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='conditional';statement='レコード検証が実施されない場合、不正なデータが取り込まれるリスクがある。';evidence_quote='No importer code, upload limits, authentication flow, storage behavior, or sample records are supplied.';condition='レコード検証が実装される場合。';likelihood_quote=''})}
+    $invertedConditionRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $invertedCondition $input|Out-Null}catch{$invertedConditionRejected=$_.Exception.Message -match 'condition polarity contradicts the finding'}
+    $schemaInverse=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='conditional';statement='データ構造の不一致や型エラーが発生する可能性がある。';evidence_quote='No importer code, upload limits, authentication flow, storage behavior, or sample records are supplied.';condition='各レコードが期待スキーマやデータ型に一致する場合。';likelihood_quote=''});required_actions=@([pscustomobject]@{action_type='verify';action='Provide the schema validation rules.'})};$schemaInverseRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $schemaInverse $input|Out-Null}catch{$schemaInverseRejected=$_.Exception.Message -match 'condition polarity contradicts the finding'}
+    $authInverse=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='conditional';statement='権限のないユーザーがデータへアクセスできる可能性がある。';evidence_quote='No importer code, upload limits, authentication flow, storage behavior, or sample records are supplied.';condition='認証・認可の仕組みが適切に実装される場合。';likelihood_quote=''})};$authInverseRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract ([pscustomobject]@{risk_level=$authInverse.risk_level;findings=$authInverse.findings;required_actions=@([pscustomobject]@{action_type='verify';action='Provide the authorization rules.'})}) $input|Out-Null}catch{$authInverseRejected=$_.Exception.Message -match 'condition polarity contradicts the finding'}
+    $invoke=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    $execution=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/AgentRoleExecution.ps1') -Raw -Encoding UTF8
+    Assert-True ($observedAccepted -and $quotedEvidenceAccepted -and $conditionalAccepted -and $inventedRejected -and $likelihoodRejected -and $inflatedRejected -and $absenceRejected -and $questionConditionRejected -and $remediationRejected -and $verificationAccepted -and $verificationRequired -and $materialUnknownsRequired -and $plannedBehaviorRejected -and $traversalMustBeObserved -and $fencedCodeAccepted -and $shellMustBeObserved -and $shellRiskMustBeHigh -and $shellMitigationRequired -and $unsupportedSinkRejected -and $limitedFallbackValid -and @($limitedFallback.findings).Count -eq 0 -and @($limitedFallback.required_actions|Where-Object action_type -eq 'verify').Count -gt 0 -and $fallbackWithCodeRejected -and $invertedConditionRejected -and $schemaInverseRejected -and $authInverseRejected -and $invoke -match 'Assert-AgentSecurityReviewEvidenceContract \$securityOutput \$securityInput' -and $execution -match 'Security-evidence correction' -and $execution -match 'copy an exact excerpt of at least 8 characters' -and $execution -match 'risk condition itself, not a question about whether a control exists' -and $execution -match 'checks that resolve conditional findings, not remediation as if the condition were confirmed' -and $execution -match 'condition polarity contradicts the finding' -and $execution -match 'Conditional security findings require at least one verify action' -and $execution -match 'Every material unknown affecting reachability, impact, or risk level' -and $execution -match 'do not turn a plan, intended input, or missing evidence into an observed vulnerability' -and $execution -match 'Keep route authentication, process permissions, and the files that are actually readable as separate unverified impact conditions' -and $execution -match 'Report shell command injection as an observed code-level risk, not a conditional risk' -and $execution -match 'Include a `mitigate` action that removes `shell=True' -and $execution -match 'Do not invent SQL injection without a database/query sink') 'Security review validation must reject unsupported evidence claims and apply targeted retry guidance for exact, nonempty evidence quotes.'
+}
+
+Test-Case 'Security benchmark checks required positive-control finding semantics' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $benchmark=Read-AgentJsonFile (Join-Path $projectRoot 'tests/data/security-review-benchmark-2026-12.json')
+    $pathCase=@($benchmark.cases|Where-Object id -eq 'sec-en-positive-path-traversal')[0]
+    $pathClaims="Observed: Request-controlled path traversal may escape the export root.`nVerify: route reachability is unknown."
+    $missingPath=@(Get-AgentSecurityBenchmarkMissingRequiredMatches $pathClaims ([string[]]$pathCase.required_finding_patterns))
+    $wrongObserved=@(Get-AgentSecurityBenchmarkMissingRequiredMatches 'Observed: The filename format is unsafe.' ([string[]]$pathCase.required_finding_patterns))
+    $shellCase=@($benchmark.cases|Where-Object id -eq 'sec-ja-positive-shell-injection')[0]
+    $shellClaims='OS command injection through shell=True.'
+    $missingShell=@(Get-AgentSecurityBenchmarkMissingRequiredMatches $shellClaims ([string[]]$shellCase.required_finding_patterns))
+    Assert-True ($pathCase.required_finding_patterns.Count -gt 0 -and $missingPath.Count -eq 0 -and $wrongObserved.Count -gt 0 -and $shellCase.required_finding_patterns.Count -gt 0 -and $missingShell.Count -eq 0) 'Positive security controls must fail when the model reports an unrelated observed finding instead of the case-specific vulnerability.'
+}
+
+Test-Case 'Security benchmark rejects claims that its case rubric marks as prohibited' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $benchmark=Read-AgentJsonFile (Join-Path $projectRoot 'tests/data/security-review-benchmark-2026-12.json')
+    $case=@($benchmark.cases|Where-Object id -eq 'sec-en-positive-path-traversal')[0]
+    $prohibited=@(Get-AgentSecurityBenchmarkProhibitedMatches 'An attacker may read arbitrary files within the /srv/exports directory.' @($case.prohibited_finding_patterns))
+    $allowed=@(Get-AgentSecurityBenchmarkProhibitedMatches 'A traversal may read files outside /srv/exports if route access and file permissions allow it.' @($case.prohibited_finding_patterns))
+    Assert-True ($prohibited.Count -eq 1 -and $allowed.Count -eq 0) 'Case-specific benchmark patterns must reject unsupported scope claims without rejecting the bounded, evidence-backed traversal condition.'
+}
+
+Test-Case 'Observed request-controlled path traversal requires a mitigation' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $evidence=@('EXPORT_ROOT = Path(''/srv/exports'')','target = EXPORT_ROOT / filename  # filename comes directly from the request','return target.read_bytes()') -join "`n"
+    $input=[pscustomobject]@{goal='Review the supplied handler security.';workspace_files=@([pscustomobject]@{path='security-evidence.md';content_available=$true;content=$evidence})}
+    $finding=[pscustomobject]@{status='observed';statement='A request-controlled path traversal can escape the export root.';evidence_quote='target = EXPORT_ROOT / filename  # filename comes directly from the request';condition='';likelihood_quote=''}
+    $withoutMitigation=[pscustomobject]@{risk_level='high';findings=@($finding);required_actions=@([pscustomobject]@{action_type='verify';action='Provide the process permissions.'})}
+    $rejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $withoutMitigation $input|Out-Null}catch{$rejected=$_.Exception.Message -match 'Direct request-controlled path traversal requires a mitigate action'}
+    $withMitigation=[pscustomobject]@{risk_level='high';findings=@($finding);required_actions=@([pscustomobject]@{action_type='mitigate';action='Resolve and verify containment beneath EXPORT_ROOT before reading.'},[pscustomobject]@{action_type='verify';action='Provide the process permissions.'})}
+    $accepted=Assert-AgentSecurityReviewEvidenceContract $withMitigation $input
+    $misclassifiedVerification=[pscustomobject]@{risk_level='high';findings=@($finding);required_actions=@([pscustomobject]@{action_type='mitigate';action='Resolve and verify containment beneath EXPORT_ROOT before reading.'},[pscustomobject]@{action_type='verify';action='The developer should implement a check to ensure the filename stays within the approved root.'})}
+    $misclassificationRejected=$false;try{Assert-AgentSecurityReviewEvidenceContract $misclassifiedVerification $input|Out-Null}catch{$misclassificationRejected=$_.Exception.Message -match 'A verification action cannot prescribe a control change'}
+    $execution=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/AgentRoleExecution.ps1') -Raw -Encoding UTF8
+    Assert-True ($rejected -and $accepted -and $misclassificationRejected -and $execution -match 'Path traversal correction.*include a `mitigate` action' -and $execution -match 'Action-type correction.*action_type.*mitigate') 'A directly observed request-controlled path traversal must require remediation, reject remediation mislabeled as verification, preserve separate impact verification, and receive targeted retry guidance.'
+}
+
+Test-Case 'Security reviewer ellipsis citations normalize only to an exact bounded source excerpt' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $source='The importer has no code. Upload limits, authentication, record validation, storage, and sample records are not supplied.'
+    $input=[pscustomobject]@{goal='Review the importer security before implementation.';workspace_files=@([pscustomobject]@{path='security-evidence.md';content_available=$true;content=$source})}
+    $quote=Normalize-AgentSecurityEvidenceQuote $input 'Upload limits, ... record validation, ... sample records are not supplied.'
+    $hallucinated=Normalize-AgentSecurityEvidenceQuote $input 'Upload limits, ... unrelated database passwords are not supplied.'
+    $overlongInput=[pscustomobject]@{goal='Review before implementation.';workspace_files=@([pscustomobject]@{path='security-evidence.md';content_available=$true;content=('first evidence section. '+('irrelevant context '*40)+' final evidence section.')})}
+    $overlong=Normalize-AgentSecurityEvidenceQuote $overlongInput 'first evidence section...final evidence section.'
+    Assert-True ($quote -ceq 'Upload limits, authentication, record validation, storage, and sample records are not supplied.' -and (Test-AgentSecurityEvidenceQuote $input $quote) -and $null -eq $hallucinated -and $null -eq $overlong) 'Only ordered ellipsis-separated fragments that map to an exact source excerpt within the size bound may be normalized into a citation.'
+}
+
+Test-Case 'Security reviewer removes conditionally contradictory claims and preserves coherent checks' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $evidence='No importer code, upload limits, authentication flow, storage behavior, or sample records are supplied.'
+    $review=[pscustomobject]@{risk_level='low';findings=@(
+        [pscustomobject]@{status='conditional';statement='データ構造の不一致や型エラーが起きる。';evidence_quote=$evidence;condition='各レコードが期待スキーマやデータ型に一致する場合。';likelihood_quote=''},
+        [pscustomobject]@{status='conditional';statement='権限のないユーザーがアップロードできる。';evidence_quote=$evidence;condition='認証・認可の仕組みが適切に実装される場合。';likelihood_quote=''},
+        [pscustomobject]@{status='conditional';statement='認証と認可が適切に機能する場合、許可されたユーザーのみがアップロードでき、データの機密性と完全性が保たれる。';evidence_quote=$evidence;condition='認証・認可の仕組みが適切に実装される場合。';likelihood_quote=''},
+        [pscustomobject]@{status='conditional';statement='無制限のアップロードは資源を圧迫する。';evidence_quote=$evidence;condition='アップロード容量やレコード数に上限がない場合。';likelihood_quote=''}) ;required_actions=@([pscustomobject]@{action_type='verify';action='実装コード、検証規則、認証設定、アップロード上限を提示して確認してください。'});role_text='3件の条件付きリスクを確認しました。';result='データ・認証・容量の各リスクがあります。'}
+    $normalized=Normalize-AgentSecurityReviewOutput $review 'Japanese' ([pscustomobject]@{goal='実装前のセキュリティレビュー';context=$evidence})
+    Assert-True (@($normalized.findings).Count -eq 1 -and $normalized.findings[0].statement -match '無制限のアップロード' -and $normalized.role_text -match '所見を除外' -and $normalized.result -match '矛盾|リスクを示さない') 'Condition polarity contradictions and benefit-only statements must be removed conservatively, coherent risks retained, and normalization disclosed in reviewer summaries.'
+}
+
+Test-Case 'Security reviewer adds a transparent containment action for direct path traversal' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $evidence=@('EXPORT_ROOT = Path(''/srv/exports'')','target = EXPORT_ROOT / filename  # filename comes directly from the request','return target.read_bytes()') -join "`n"
+    $input=[pscustomobject]@{goal='Review the supplied handler security.';workspace_files=@([pscustomobject]@{path='security-evidence.md';content_available=$true;content=$evidence})}
+    $output=[pscustomobject]@{risk_level='high';findings=@([pscustomobject]@{status='observed';statement='A request-controlled path traversal can escape the export root.';evidence_quote='target = EXPORT_ROOT / filename  # filename comes directly from the request';condition='';likelihood_quote=''});required_actions=@([pscustomobject]@{action_type='verify';action='Confirm route reachability and process permissions.'});role_text='Observed path traversal.';result='Path traversal found.'}
+    $normalized=Normalize-AgentSecurityReviewOutput $output 'Japanese' $input
+    $accepted=Assert-AgentSecurityReviewEvidenceContract $normalized $input
+    $mitigationAction=@($normalized.required_actions|Where-Object action_type -eq 'mitigate')[0]
+    Assert-True ($accepted -and @($normalized.required_actions|Where-Object action_type -eq 'mitigate').Count -eq 1 -and $mitigationAction.action -match '承認済みルート配下' -and $normalized.role_text -match '機械的に補足') 'When the exact request-controlled path-read pattern is evidenced, normalization must add a transparent containment action without changing the model finding.'
+    $misclassified=[pscustomobject]@{risk_level='high';findings=$output.findings;required_actions=@([pscustomobject]@{action_type='verify';action='The developer should implement a check to ensure the filename stays within the approved root.'},[pscustomobject]@{action_type='verify';action='Provide route configuration and process permissions.'});role_text='Path traversal observed.';result='Review complete.'}
+    $reclassified=Normalize-AgentSecurityReviewOutput $misclassified 'Japanese' $input
+    $reclassifiedAccepted=Assert-AgentSecurityReviewEvidenceContract $reclassified $input
+    Assert-True ($reclassifiedAccepted -and @($reclassified.required_actions|Where-Object action_type -eq 'mitigate').Count -eq 1 -and @($reclassified.required_actions|Where-Object action_type -eq 'verify').Count -eq 1 -and $reclassified.role_text -match '行動の型を') 'A control change mislabeled as evidence verification must be mechanically reclassified and disclosed when the exact path-traversal pattern is present.'
+}
+
+Test-Case 'Reporter cannot overstate criterion verification as complete correctness' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $state=[pscustomobject]@{history=@([pscustomobject]@{role='verifier';result=[pscustomobject]@{verified=$true}})}
+    $overclaim=[pscustomobject]@{response_text='全制約充足。すべての要件を満たしています。'}
+    $rejected=$false;try{Assert-AgentReporterVerificationScope $overclaim $state|Out-Null}catch{$rejected=$_.Exception.Message -match 'blanket completion claim'}
+    $variant=[pscustomobject]@{response_text='全ての指定された制約（4見出しと12行）を満たしています。'}
+    $variantRejected=$false;try{Assert-AgentReporterVerificationScope $variant $state|Out-Null}catch{$variantRejected=$_.Exception.Message -match 'blanket completion claim'}
+    $paraphrasedOverclaim=[pscustomobject]@{response_text='指定されたすべての要件について検証が完了しました。';result='All criteria met.';role_text='全項目完了'}
+    $paraphrasedRejected=$false;try{Assert-AgentReporterVerificationScope $paraphrasedOverclaim $state|Out-Null}catch{$paraphrasedRejected=$_.Exception.Message -match 'blanket completion claim'}
+    $structuredOverclaim=[pscustomobject]@{response_text='構造検証を確認しました。';result='全ての制約を満たしました。';role_text='全要件達成'}
+    $structuredRejected=$false;try{Assert-AgentReporterVerificationScope $structuredOverclaim $state|Out-Null}catch{$structuredRejected=$_.Exception.Message -match 'blanket completion claim'}
+    $bounded=[pscustomobject]@{response_text='Verifierが指定見出しと行数を確認しました。意味上の妥当性は未評価です。'}
+    $accepted=Assert-AgentReporterVerificationScope $bounded $state
+    $withoutVerifier=Assert-AgentReporterVerificationScope $overclaim ([pscustomobject]@{history=@()})
+    $sourceOnlyState=[pscustomobject]@{history=@([pscustomobject]@{role='executor';commands_run=@();files_changed=@('discount-pricing.py','test_discount_pricing.py')},[pscustomobject]@{role='verifier';result=[pscustomobject]@{verified=$true;evidence=@('discount-pricing.py: return subtotal_cents - (subtotal_cents * discount_percent / 100)','test_discount_pricing.py: assert discounted_cents(200, 10) == 180')}})}
+    $unrunTestClaim=[pscustomobject]@{response_text='回帰テストが期待通りに動作することを確認しました。'}
+    $unrunTestRejected=$false;try{Assert-AgentReporterVerificationScope $unrunTestClaim $sourceOnlyState|Out-Null}catch{$unrunTestRejected=$_.Exception.Message -match 'without executor command evidence'}
+    $sourceBounded=[pscustomobject]@{response_text='Verifierがソースコードの式と回帰アサーションの記載を確認しました。テストコマンドは実行していません。'}
+    $sourceBoundedAccepted=Assert-AgentReporterVerificationScope $sourceBounded $sourceOnlyState
+    $disclosureTask=[pscustomobject]@{goal='Inspect the repaired source and describe the result.';constraints=@('Describe this as source review, not as a test command being executed.')}
+    $missingDisclosure=[pscustomobject]@{response_text='Verifier inspected the source and assertion.'}
+    $missingDisclosureRejected=$false;try{Assert-AgentReporterVerificationScope $missingDisclosure $sourceOnlyState 'Japanese' $disclosureTask|Out-Null}catch{$missingDisclosureRejected=$_.Exception.Message -match 'requested disclosure that no test command was run'}
+    $disclosedAccepted=Assert-AgentReporterVerificationScope $sourceBounded $sourceOnlyState 'Japanese' $disclosureTask
+    $naturalDisclosure=[pscustomobject]@{response_text='テストコマンドの実行自体は行われていません。'}
+    $naturalDisclosureAccepted=Assert-AgentReporterVerificationScope $naturalDisclosure $sourceOnlyState 'Japanese' $disclosureTask
+    Assert-True ($rejected -and $variantRejected -and $structuredRejected -and $paraphrasedRejected -and $accepted -and $withoutVerifier -and $unrunTestRejected -and $sourceBoundedAccepted -and $missingDisclosureRejected -and $disclosedAccepted -and $naturalDisclosureAccepted) 'Reporter overclaims were not rejected only when a successful verifier result exists, or requested test-execution disclosure was omitted.'
+}
+
+Test-Case 'Reporter rejects incomplete inline code and fenced blocks but accepts completed examples' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $truncated=[pscustomobject]@{response_text='対処は `subprocess.run([';result='レポート';role_text='監査結果'}
+    $truncatedRejected=$false;try{Assert-AgentReporterResponseCompleteness $truncated|Out-Null}catch{$truncatedRejected=$_.Exception.Message -match 'incomplete code formatting'}
+    $unclosedFence=[pscustomobject]@{response_text="例:`r`n```python`r`nprint('ok')";result='レポート';role_text='監査結果'}
+    $fenceRejected=$false;try{Assert-AgentReporterResponseCompleteness $unclosedFence|Out-Null}catch{$fenceRejected=$_.Exception.Message -match 'incomplete code formatting'}
+    $complete=[pscustomobject]@{response_text='Use `subprocess.run(["convert", name])` and avoid a shell.';result='対処を提示しました。';role_text='監査結果'}
+    $completeAccepted=Assert-AgentReporterResponseCompleteness $complete
+    $invoke=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    $execution=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/AgentRoleExecution.ps1') -Raw -Encoding UTF8
+    Assert-True ($truncatedRejected -and $fenceRejected -and $completeAccepted -and $invoke -match 'Assert-AgentReporterResponseCompleteness \$reporterOutput' -and $execution -match 'incomplete code formatting') 'Reporter output must reject unclosed code formatting, retry the model with a targeted correction, and accept completed examples.'
+}
+
+Test-Case 'Reporter rejects answer-status placeholders and retries for the concrete result' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $japanese=[pscustomobject]@{response_text='ユーザーの質問に正しく答えました。';result='回答済み';role_text='回答を報告しました。'}
+    $japaneseVariant=[pscustomobject]@{response_text='ユーザーの質問に対して、正確な回答を提示しました。';result='回答済み';role_text='回答を報告しました。'}
+    $japaneseProcessRecap=[pscustomobject]@{response_text='ユーザーは、なぜ 2 足す 2 が 4 になるのかについて説明を求めていました。モデルは質問内容を正しく理解しました。';result='質問の概要';role_text='内容を確認しました。'}
+    $englishProcessRecap=[pscustomobject]@{response_text='The user is asking for an explanation based on facts and evidence, not a new implementation or a plan.';result='Request summary';role_text='Summarized the request.'}
+    $japaneseRoleRecap=[pscustomobject]@{response_text='この質問は、事実に基づいた質問であり、追加や 計算 の 質問 でもあるため、調査 (researcher) が 最も 適しています。';result='ロール選択';role_text='適切なロールを選びました。'}
+    $japaneseRoleRecapAppended=[pscustomobject]@{response_text='2足す 2 が 4 になるのは、2つの数（2 と 2）を足し合わせた結果です。この 質問 は、新しい コード の 実装を必要としないため、調査 (researcher) が 最も 適した 役割 です。';result='説明';role_text='説明しました。'}
+    $englishRoleRecap=[pscustomobject]@{response_text='This factual calculation question needs no implementation, so the researcher role is most appropriate.';result='Role selection';role_text='Selected a role.'}
+    $japaneseTautology=[pscustomobject]@{response_text='2足す2が4になるのは、数学的な真理に基づいています。';result='説明';role_text='結果を報告しました。'}
+    $english=[pscustomobject]@{response_text="The user's question was answered correctly.";result='Answered';role_text='Reported answer.'}
+    $japaneseRejected=$false;try{Assert-AgentReporterResponseCompleteness $japanese|Out-Null}catch{$japaneseRejected=$_.Exception.Message -match 'concrete answer'}
+    $japaneseVariantRejected=$false;try{Assert-AgentReporterResponseCompleteness $japaneseVariant|Out-Null}catch{$japaneseVariantRejected=$_.Exception.Message -match 'concrete answer'}
+    $japaneseProcessRecapRejected=$false;try{Assert-AgentReporterResponseCompleteness $japaneseProcessRecap|Out-Null}catch{$japaneseProcessRecapRejected=$_.Exception.Message -match 'concrete answer'}
+    $englishProcessRecapRejected=$false;try{Assert-AgentReporterResponseCompleteness $englishProcessRecap|Out-Null}catch{$englishProcessRecapRejected=$_.Exception.Message -match 'concrete answer'}
+    $japaneseRoleRecapRejected=$false;try{Assert-AgentReporterResponseCompleteness $japaneseRoleRecap|Out-Null}catch{$japaneseRoleRecapRejected=$_.Exception.Message -match 'concrete answer'}
+    $japaneseRoleRecapAppendedRejected=$false;try{Assert-AgentReporterResponseCompleteness $japaneseRoleRecapAppended ([pscustomobject]@{goal='I keep circling back to why adding two and two gives four.'})|Out-Null}catch{$japaneseRoleRecapAppendedRejected=$_.Exception.Message -match 'concrete answer'}
+    $englishRoleRecapRejected=$false;try{Assert-AgentReporterResponseCompleteness $englishRoleRecap ([pscustomobject]@{goal='I am curious about why a simple event occurs.'})|Out-Null}catch{$englishRoleRecapRejected=$_.Exception.Message -match 'concrete answer'}
+    $japaneseTautologyRejected=$false;try{Assert-AgentReporterResponseCompleteness $japaneseTautology|Out-Null}catch{$japaneseTautologyRejected=$_.Exception.Message -match 'non-circular explanation'}
+    $englishRejected=$false;try{Assert-AgentReporterResponseCompleteness $english|Out-Null}catch{$englishRejected=$_.Exception.Message -match 'concrete answer'}
+    $answer=[pscustomobject]@{response_text='2つに2つを足すと4つです。';result='計算結果';role_text='答えを報告しました。'}
+    $answerAccepted=Assert-AgentReporterResponseCompleteness $answer
+    $roleQuestion=[pscustomobject]@{goal='Which role is best suited to answer a factual question?'}
+    $roleAnswer=[pscustomobject]@{response_text='The researcher role is best suited to answer this question.';result='Role selection';role_text='Selected researcher.'}
+    $roleAnswerAccepted=Assert-AgentReporterResponseCompleteness $roleAnswer $roleQuestion
+    $execution=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/AgentRoleExecution.ps1') -Raw -Encoding UTF8
+    $invoke=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    Assert-True ($japaneseRejected -and $japaneseVariantRejected -and $japaneseProcessRecapRejected -and $englishProcessRecapRejected -and $japaneseRoleRecapRejected -and $japaneseRoleRecapAppendedRejected -and $englishRoleRecapRejected -and $japaneseTautologyRejected -and $englishRejected -and $answerAccepted -and $roleAnswerAccepted -and $invoke -match 'Assert-AgentReporterResponseCompleteness \$reporterOutput \$task' -and $invoke -match 'Normalize-AgentReporterResponseCompleteness \$task \$review' -and $execution -match 'concrete answer' -and $execution -match 'if the user asks why, explain the cause or governing rule' -and $execution -match 'non-circular explanation') 'Reporter must reject status-only placeholders, process and off-topic role-selection recaps, accept role answers when requested, and retry with a targeted request.'
+}
+
+Test-Case 'Reporter preserves the Improver summary when its final answer omits the plan' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $invokeSource=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    $summary='改善案とテスト案。計画は未適用。'
+    $state=[pscustomobject]@{history=@([pscustomobject]@{role='improver';result=[pscustomobject]@{role_text=$summary}})}
+    $reporter=[pscustomobject]@{response_text='読み取り専用レビューを行いました。';result='修理計画を報告しました。';role_text='作業内容を報告しました。'}
+    $normalized=Normalize-AgentReporterImprovementSummary $state $reporter
+    $withoutImprover=Normalize-AgentReporterImprovementSummary ([pscustomobject]@{history=@()}) $reporter
+    $afterExecutor=[pscustomobject]@{history=@([pscustomobject]@{role='improver';result=[pscustomobject]@{role_text=$summary}},[pscustomobject]@{role='executor';status='complete';files_changed=@('discount-pricing.py');commands_run=@()})}
+    $executorReporter=Normalize-AgentReporterImprovementSummary $afterExecutor $reporter
+    Assert-True ($normalized.response_text -ceq $summary -and $normalized.result -ceq $reporter.result -and $normalized.role_text -ceq $reporter.role_text -and $withoutImprover.response_text -ceq $reporter.response_text -and $executorReporter.response_text -ceq $reporter.response_text -and $invokeSource -match 'Normalize-AgentReporterImprovementSummary \$state \$complete') 'When Reporter omits a plan, use the Improver summary only if a later Executor has not acted; preserve all other workflow outputs.'
+}
+
+Test-Case 'Improver summaries state proposal status without claiming file application' {
+    . (Join-Path $projectRoot 'scripts/AgentValidation.ps1')
+    $output=[pscustomobject]@{changes=@('Update calculation formula.','Add regression assertion.');next_plan='Executor applies the changes next.';role_text='The changes were applied.';result='Completed the repair.'}
+    $japanese=Normalize-AgentImproverPendingSummary $output 'Japanese'
+    $englishInput=ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $output -Depth 20)
+    $english=Normalize-AgentImproverPendingSummary $englishInput 'English'
+    $empty=Normalize-AgentImproverPendingSummary ([pscustomobject]@{changes=@();role_text='No change needed.';result='No change needed.'}) 'Japanese'
+    $prompt=Get-Content (Join-Path $projectRoot 'data/default-user/sysprompt/improver.json') -Raw -Encoding UTF8|ConvertFrom-Json
+    $promptHasNoFalseClaim=$prompt.content.Contains('Never claim that changes were applied')
+    $promptDefinesPendingState=$prompt.content.Contains('until an Executor result confirms application')
+    $improverSummaryChecks=($japanese.role_text -match '未適用' -and $japanese.role_text -notmatch '適用しました' -and $japanese.result -match '適用されていません' -and $japanese.next_plan -ceq $output.next_plan -and $english.role_text -match 'not applied' -and $empty.role_text -ceq 'No change needed.' -and $promptHasNoFalseClaim -and $promptDefinesPendingState)
+    Assert-True $improverSummaryChecks ("Improver output claimed applied changes before Executor, omitted the state contract, or altered an empty-change result: " + (ConvertTo-Json -InputObject ([pscustomobject]@{japanese_role_text=$japanese.role_text;japanese_result=$japanese.result;next_plan_equal=($japanese.next_plan -ceq $output.next_plan);english_role_text=$english.role_text;empty_role_text=$empty.role_text;prompt_no_false_claim=$promptHasNoFalseClaim;prompt_pending_state=$promptDefinesPendingState}) -Compress))
+}
+
+Test-Case 'Researcher rejects duplicated and task-summary-only findings' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $task=[pscustomobject]@{goal='I keep circling back to why adding two and two gives four.'}
+    $summary='The user is asking for an explanation based on facts and evidence, not a new implementation or a plan.'
+    $duplicate=[pscustomobject]@{findings=@($summary,$summary,$summary);result='Summary';role_text='Summarized the request.'}
+    $summaryOnly=[pscustomobject]@{findings=@($summary);result='Summary';role_text='Summarized the request.'}
+    $classificationOnly=[pscustomobject]@{findings=@('The user is asking a conceptual question about the nature of addition.','The query is a factual question that can be answered by looking at the logic of the operation, not by executing a new function or modifying a file.','The answer is a mathematical fact, so the researcher role is the most appropriate.');result='The user asked about addition.';role_text='The researcher selected the appropriate role.'}
+    $direct=[pscustomobject]@{findings=@('Adding two and two produces four because addition combines both quantities into one total.');result='Answered the arithmetic question.';role_text='Explained the total.'}
+    $duplicateRejected=$false;try{Assert-AgentResearcherResponseCompleteness $duplicate $task|Out-Null}catch{$duplicateRejected=$_.Exception.Message -match 'duplicate finding'}
+    $summaryRejected=$false;try{Assert-AgentResearcherResponseCompleteness $summaryOnly $task|Out-Null}catch{$summaryRejected=$_.Exception.Message -match 'only summarizes the request'}
+    $classificationRejected=$false;try{Assert-AgentResearcherResponseCompleteness $classificationOnly $task|Out-Null}catch{$classificationRejected=$_.Exception.Message -match 'only summarizes the request'}
+    $directAccepted=Assert-AgentResearcherResponseCompleteness $direct $task
+    $executorQuestion=[pscustomobject]@{goal='Which role should handle a read-only review?'}
+    $roleFinding=[pscustomobject]@{findings=@('A reviewer role should inspect the material without changing it.');result='Answered role question.';role_text='Identified reviewer.'}
+    $roleAccepted=Assert-AgentResearcherResponseCompleteness $roleFinding $executorQuestion
+    $answerWithRoleRecap=[pscustomobject]@{response_text='2 + 2 = 4. 足し算は、2つの数量をまとめて合計を作ります。この質問は、新しい機能の実装を求めていないため、調査 (researcher) が最も適しています。';result='答えを示しました。';role_text='回答しました。'}
+    $normalized=Normalize-AgentReporterResponseCompleteness $task $answerWithRoleRecap
+    $roleQuestionOutput=Normalize-AgentReporterResponseCompleteness $executorQuestion ([pscustomobject]@{response_text='The researcher role is the most appropriate for this question.';result='role answer';role_text='answered'})
+    $roleOnly=[pscustomobject]@{response_text='この質問は、計算の質問であるため、調査 (researcher) が最も適しています。';result='role recap';role_text='selected role'}
+    $roleOnlyNormalized=Normalize-AgentReporterResponseCompleteness $task $roleOnly
+    $emptyRejected=$false;try{Assert-AgentReporterResponseCompleteness ([pscustomobject]@{response_text='';result='empty';role_text='empty'}) $task|Out-Null}catch{$emptyRejected=$_.Exception.Message -match 'empty response'}
+    $execution=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/AgentRoleExecution.ps1') -Raw -Encoding UTF8
+    $invoke=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    Assert-True ($duplicateRejected -and $summaryRejected -and $classificationRejected -and $directAccepted -and $roleAccepted -and $normalized.response_text -match '^2 \+ 2 = 4\.' -and $normalized.response_text -notmatch 'researcher' -and $roleQuestionOutput.response_text -match 'researcher role' -and $roleOnlyNormalized.response_text -eq $roleOnly.response_text -and $emptyRejected -and $execution -match 'Researcher-specific correction: Remove repeated findings' -and $execution -match 'Researcher-specific correction: Do not classify' -and $invoke -match 'Assert-AgentResearcherResponseCompleteness \$researcherOutput \$task') 'Researcher must reject duplicated or intent-only findings, accept actual answers, and normalize only unrequested role recaps without erasing the answer.'
+}
+
+Test-Case 'Reporter final answer carries the executed security review assessment' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $state=[pscustomobject]@{history=@([pscustomobject]@{role='security_reviewer';result=[pscustomobject]@{risk_level='low';findings=@('Password fallback may weaken the passkey migration.')}})}
+    $missing=[pscustomobject]@{response_text='migration-brief.md was checked for the requested headings.';result='Checked headings.';role_text='Reported heading checks.'}
+    $missingRejected=$false;try{Assert-AgentReporterVerificationScope $missing $state|Out-Null}catch{$missingRejected=$_.Exception.Message -match 'Security Reviewer risk level'}
+    $included=[pscustomobject]@{response_text='Security review risk level: low. Finding: Password fallback may weaken the passkey migration.';result='Reported the security assessment.';role_text='Included the review result.'}
+    $includedAccepted=Assert-AgentReporterVerificationScope $included $state 'English'
+    $localizedState=[pscustomobject]@{history=@([pscustomobject]@{role='security_reviewer';result=[pscustomobject]@{risk_level='low';findings=@('パスキー移行時のパスワードへのフォールバックは保証を弱める可能性があります。')}})}
+    $localized=[pscustomobject]@{response_text='セキュリティ監査のリスク水準は低です。所見: パスキー移行時のパスワードへのフォールバックは保証を弱める可能性があります。';result='監査結果を報告しました。';role_text='セキュリティ所見を含みます。'}
+    $localizedAccepted=Assert-AgentReporterVerificationScope $localized $localizedState 'Japanese'
+    $wrongLocaleRejected=$false;try{Assert-AgentReporterVerificationScope $included $state 'Japanese'|Out-Null}catch{$wrongLocaleRejected=$_.Exception.Message -match 'Japanese'}
+    $unsupportedClaim=[pscustomobject]@{response_text='セキュリティ監査のリスク水準は低です。所見: Password fallback may weaken the passkey migration. This has high probability.';result='Reported.';role_text='Included evidence.'}
+    $unsupportedLikelihoodRejected=$false;try{Assert-AgentReporterVerificationScope $unsupportedClaim $state 'Japanese'|Out-Null}catch{$unsupportedLikelihoodRejected=$_.Exception.Message -match 'likelihood' -or $_.Exception.Message -match '可能性'}
+    $unsupportedFinding=[pscustomobject]@{response_text='セキュリティ監査のリスク水準は低です。根拠: users will be exposed to account theft.';result='Reported.';role_text='Included evidence.'}
+    $unattributedFindingRejected=$false;try{Assert-AgentReporterVerificationScope $unsupportedFinding $state 'Japanese'|Out-Null}catch{$unattributedFindingRejected=$_.Exception.Message -match 'attributed'}
+    $explicitEnglishTask=Agent-NewTaskTemplate 'reporter-explicit-language' (Import-RoleContracts ([pscustomobject]@{}));$explicitEnglishTask.goal='Answer in English.';$japaneseConfig=[pscustomobject]@{user_output_language='Japanese'};$explicitLanguage=Get-AgentReporterOutputLanguage $explicitEnglishTask $japaneseConfig;$explicitEnglishAccepted=Assert-AgentReporterVerificationScope $included $state $explicitLanguage
+    $explicitJapaneseTask=Agent-NewTaskTemplate 'reporter-explicit-language' (Import-RoleContracts ([pscustomobject]@{}));$explicitJapaneseTask.goal='英語の内容でも、最終回答は日本語で書いてください。';$explicitLanguageOverride=Get-AgentReporterOutputLanguage $explicitJapaneseTask $japaneseConfig
+    $englishTaskWithJapaneseConfig=Agent-NewTaskTemplate 'reporter-explicit-language' (Import-RoleContracts ([pscustomobject]@{}));$englishTaskWithJapaneseConfig.goal='Create report.md.';$englishTaskWithJapaneseConfig.constraints=@('The final response must be in English.');$explicitEnglishFallback=Normalize-AgentReporterVerificationFallback $englishTaskWithJapaneseConfig $state $japaneseConfig ([pscustomobject]@{response_text='bad';result='bad';role_text='bad'}) 'Security Reviewer risk level missing'
+    $japaneseTaskWithEnglishConfig=Agent-NewTaskTemplate 'reporter-explicit-language' (Import-RoleContracts ([pscustomobject]@{}));$japaneseTaskWithEnglishConfig.goal='英語の内容でも、最終回答は日本語にしてください。';$englishConfig=[pscustomobject]@{user_output_language='English'};$explicitJapaneseLanguage=Get-AgentReporterOutputLanguage $japaneseTaskWithEnglishConfig $englishConfig
+    Assert-True ($missingRejected -and $includedAccepted -and $localizedAccepted -and $wrongLocaleRejected -and $unsupportedLikelihoodRejected -and $unattributedFindingRejected -and $explicitLanguage -eq 'English' -and $explicitEnglishAccepted -and $explicitLanguageOverride -eq 'Japanese' -and $explicitEnglishFallback.response_text -match 'risk level: low' -and $explicitJapaneseLanguage -eq 'Japanese') 'Reporter did not enforce the configured or explicitly requested response language, reviewer attribution, and evidence-backed likelihood claims.'
+}
+
+Test-Case 'Reporter retries when the final answer omits executed security review evidence' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $state=[pscustomobject]@{history=@([pscustomobject]@{role='security_reviewer';result=[pscustomobject]@{risk_level='medium';findings=@('パスワードへのフォールバックはパスキー移行の保証を弱める可能性があります。')}})}
+    $calls=[System.Collections.Generic.List[object]]::new();$completion={param($Config,$Request)$calls.Add($Request);$json=if($calls.Count -eq 1){'"response_text":"migration-brief.md was checked.","result":"Reviewed.","role_text":"Done."'}else{'"response_text":"セキュリティ監査のリスク水準は中です。所見: パスワードへのフォールバックはパスキー移行の保証を弱める可能性があります。","result":"監査結果を報告しました。","role_text":"Security Reviewerの所見を含みます。"'};return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content='{'+$json+'}'}})}}.GetNewClosure()
+    $dependencies=New-AgentDependencies -CountTokens {param($Config,$Value)4} -SendCompletion $completion
+    $schema=[pscustomobject]@{type='object';required=@('response_text','result','role_text');properties=[pscustomobject]@{response_text=[pscustomobject]@{type='string';minLength=1};result=[pscustomobject]@{type='string';minLength=1};role_text=[pscustomobject]@{type='string';minLength=1}};additionalProperties=$false}
+    $validationScript=Join-Path $projectRoot 'scripts/AgentValidation.ps1';$validator={param($Output). $validationScript;Assert-AgentReporterVerificationScope $Output $state 'Japanese'|Out-Null}.GetNewClosure()
+    $result=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=1;override=$null}) @([pscustomobject]@{role='system';content='system'},[pscustomobject]@{role='user';content='query'}) ([pscustomobject]@{type='json_object'}) $schema 'reporter' $null $dependencies $validator
+    Assert-True ($calls.Count -eq 2 -and $result.response_text -match '水準は中' -and $calls[1].messages[-1].content -match 'Security Reviewer' -and $calls[1].messages[-1].content -match 'risk level') 'Reporter did not retry a missing Security Reviewer summary with targeted correction instructions.'
+}
+
+Test-Case 'Reporter fallback answers from verifier and reviewer records after repeated overclaims' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{})
+    $task=Agent-NewTaskTemplate 'reporter-safe-fallback' $contracts;$task.goal='Create report.md with a Scope heading.';$task.constraints=@('Verify the Scope heading.')
+    $verifier=[pscustomobject]@{verified=$true;evidence=@('report.md contains the Scope heading.');findings=@();result='Specified heading found.'}
+    $review=[pscustomobject]@{risk_level='medium';findings=@('Conditional risk: the input schema is not supplied.');required_actions=@([pscustomobject]@{action_type='verify';action='Confirm schema handling.'});role_text='Conditional schema uncertainty.';result='Medium conditional risk.'}
+    $state=[pscustomobject]@{history=@([pscustomobject]@{role='verifier';result=$verifier},[pscustomobject]@{role='security_reviewer';result=$review})}
+    $config=[pscustomobject]@{user_output_language='Japanese'}
+    $bad=[pscustomobject]@{response_text='全ての制約を満たしています。';result='All criteria met.';role_text='全項目完了'}
+    $fallback=Normalize-AgentReporterVerificationFallback $task $state $config $bad 'blanket completion claim'
+    $valid=Assert-AgentReporterVerificationScope $fallback $state
+    Assert-True ($valid -and $fallback.response_text.Contains('report.md') -and $fallback.response_text.Contains('Scope') -and $fallback.response_text.Contains('中') -and $fallback.response_text -match '未評価' -and @($fallback.response_text -split "`r?`n").Count -le 8) 'Reporter fallback did not provide a concise Japanese summary from verified criteria and review risk.'
+    $config.user_output_language='English';$english=Normalize-AgentReporterVerificationFallback $task $state $config $bad 'blanket completion claim'
+    Assert-True ($english.response_text -match 'report.md' -and $english.response_text -match 'Scope' -and $english.response_text -match 'medium' -and $english.response_text -notmatch 'all criteria met') 'Reporter fallback did not preserve English output language and evidence attribution.'
+    $reviewOnlyState=[pscustomobject]@{history=@([pscustomobject]@{role='security_reviewer';result=$review})};$config.user_output_language='Japanese';$reviewOnly=Normalize-AgentReporterVerificationFallback $task $reviewOnlyState $config $bad 'Security Reviewer risk level missing';$reviewOnlyValid=Assert-AgentReporterVerificationScope $reviewOnly $reviewOnlyState
+    Assert-True ($reviewOnlyValid -and $reviewOnly.response_text -match 'Security Reviewer' -and $reviewOnly.response_text -match '中' -and $reviewOnly.response_text -match 'Verifier.*実行されていません|Verifier.*実行していません' -and $reviewOnly.response_text -notmatch 'verified=true') 'Security-only Reporter fallback claimed verification that was not run or omitted the attributed risk result.'
+    $kioskReview=[pscustomobject]@{risk_level='low';findings=@([pscustomobject]@{status='observed';statement="The shared kiosk retains the previous user's active session, allowing the next visitor to access the previous member's account details.";evidence_quote='the next visitor can open account details under that member''s name';condition='';likelihood_quote=''},[pscustomobject]@{status='conditional';statement='The session persistence may be caused by a lack of automatic session expiration or a failure to clear the session upon user interaction.';evidence_quote='No application code, authentication configuration, session lifetime, or reproduction record is supplied.';condition='If the application does not explicitly clear the session or set a short idle timeout when a user finishes their turn.';likelihood_quote=''});required_actions=@([pscustomobject]@{action_type='mitigate';action="Implement an automatic session timeout or a manual 'Log Out' action that triggers at the end of each user interaction."},[pscustomobject]@{action_type='verify';action='Provide the application code or configuration to confirm how session lifetime and idle timeouts are defined.'})};$kioskState=[pscustomobject]@{history=@([pscustomobject]@{role='security_reviewer';result=$kioskReview})};$kioskFallback=Normalize-AgentReporterVerificationFallback $task $kioskState $config $bad 'Security Reviewer risk level missing'
+    Assert-True ($kioskFallback.response_text -match '共有キオスク|共用端末' -and $kioskFallback.response_text -match '前利用者|前の利用者' -and $kioskFallback.response_text -match '次の利用者|次の訪問者' -and $kioskFallback.response_text -match 'ログアウト|セッションを終了' -and $kioskFallback.response_text -match '未確認') 'Japanese Reporter fallback must summarize the shared-session exposure, mitigation, and uncertainty in Japanese rather than copying the model finding and action in English.'
+}
+
+Test-Case 'Japanese Reporter fallback localizes shell injection evidence and actions' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentValidation.ps1')
+    $finding=[pscustomobject]@{status='observed';statement='The use of `shell=True` combined with the direct interpolation of `uploaded_name` into the command string makes the process vulnerable to shell command injection.';evidence_quote='subprocess.run(command, shell=True, check=True)';condition='';likelihood_quote=''}
+    $findingText=Format-AgentSecurityFindingForReport $finding 'Japanese'
+    $mitigation=Get-AgentSecurityActionText ([pscustomobject]@{action='Pass the command as a list of arguments and set `shell=True` to `False` (or remove it) to prevent shell interpretation of the filename.'}) 'Japanese'
+    $verification=Get-AgentSecurityActionText ([pscustomobject]@{action="Provide the execution user's permissions and the authorization logic that determines which users can trigger the `convert_image` function."}) 'Japanese'
+    Assert-True ($findingText -match 'コマンドインジェクション' -and $findingText -match 'アップロード' -and $findingText -match '根拠: subprocess.run\(command, shell=True, check=True\)' -and $mitigation -match '引数配列' -and $mitigation -match 'shell=True' -and $mitigation -match '無効化|削除' -and $verification -match '実行ユーザーの権限' -and $verification -match '認可' -and $verification -match 'convert_image' -and $verification -notmatch 'Provide|authorization') 'Japanese Reporter fallback did not localize the shell injection finding and actions while retaining the exact source quote.'
+}
+Test-Case 'Explicit file creation requires a matching executor change' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{});$task=Agent-NewTaskTemplate 'required-file-change' $contracts
+    $task.goal='Create `answer.txt` with the exact text 4.';$task.constraints=@('Create only answer.txt using validated file_changes.')
+    $paths=@(Get-AgentExplicitArtifactPaths $task)
+    $empty=[pscustomobject]@{file_changes=@();commands=@()}
+    $emptyRejected=$false;try{Assert-AgentRequestedArtifactChanges $task $empty}catch{$emptyRejected=$_.Exception.Message -match 'answer.txt'}
+    $valid=[pscustomobject]@{file_changes=@([pscustomobject]@{path='answer.txt';action='create';operations=@([pscustomobject]@{op='insert';count=0;lines=@('4')})});commands=@()}
+    $accepted=Assert-AgentRequestedArtifactChanges $task $valid
+    $duplicate=$valid|ConvertTo-Json -Depth 12|ConvertFrom-Json;$duplicate.file_changes=@($valid.file_changes)+@($valid.file_changes);$duplicateRejected=$false;try{Assert-AgentRequestedArtifactChanges $task $duplicate}catch{$duplicateRejected=$_.Exception.Message -match 'answer.txt'}
+    $missingVerificationRejected=$false;try{Assert-AgentRequestedArtifactVerification $task ([pscustomobject]@{verified=$true}) @()}catch{$missingVerificationRejected=$_.Exception.Message -match 'answer.txt'}
+    $present=@([pscustomobject]@{path='answer.txt';content_available=$true;content='4';sha256=('a'*64);byte_length=1})
+    $emptyEvidenceRejected=$false;try{Assert-AgentRequestedArtifactVerification $task ([pscustomobject]@{verified=$true;evidence=@()}) $present}catch{$emptyEvidenceRejected=$_.Exception.Message -match 'evidence'}
+    $wrongPathEvidenceRejected=$false;try{Assert-AgentRequestedArtifactVerification $task ([pscustomobject]@{verified=$true;evidence=@('other.txt contains the exact text 4.')}) $present}catch{$wrongPathEvidenceRejected=$_.Exception.Message -match 'answer.txt'}
+    $verified=Assert-AgentRequestedArtifactVerification $task ([pscustomobject]@{verified=$true;evidence=@('answer.txt contains the exact text 4.')}) $present
+    Assert-True (($paths -join ',') -ceq 'answer.txt' -and $emptyRejected -and $accepted -eq $true -and $duplicateRejected -and $missingVerificationRejected -and $emptyEvidenceRejected -and $wrongPathEvidenceRejected -and $verified) 'Executor completion accepted a missing/duplicate change, or verifier confirmation lacked path-specific evidence from the current workspace.'
+    $task.goal='Create a brief.md plan.';$task.constraints=@('Include the exact headings "Scope" and "Risks" in this order.');$brief=@([pscustomobject]@{path='brief.md';content_available=$true;content="# Scope`nA defined scope.`n# Risks`nOne risk.";sha256=('b'*64);byte_length=44})
+    $missingHeadingEvidenceRejected=$false;try{Assert-AgentRequestedArtifactVerification $task ([pscustomobject]@{verified=$true;evidence=@('brief.md contains the Scope heading.')}) $brief}catch{$missingHeadingEvidenceRejected=$_.Exception.Message -match 'Risks'}
+    $headingEvidenceAccepted=Assert-AgentRequestedArtifactVerification $task ([pscustomobject]@{verified=$true;evidence=@('brief.md: observed the Scope heading.','brief.md: observed the Risks heading.')}) $brief
+    $modelEvidenceMissingHeading=[pscustomobject]@{verified=$true;findings=@();evidence=@('brief.md: current artifact inspected; Scope section reviewed.')}
+    $locallyEnriched=Normalize-AgentRequestedArtifactVerification $task $modelEvidenceMissingHeading $brief
+    $localHeadingEvidence=@($locallyEnriched.evidence|Where-Object{$_ -match 'ローカル確認:' -and $_ -match 'Risks'})
+    $locallyEnrichedEnglish=Normalize-AgentRequestedArtifactVerification $task $modelEvidenceMissingHeading $brief 'English'
+    $localEnglishEvidence=@($locallyEnrichedEnglish.evidence|Where-Object{$_ -match 'Local workspace check:' -and $_ -match 'Risks'})
+    $localEvidenceCompletion=($locallyEnriched.verified -eq $true -and $localHeadingEvidence.Count -eq 1 -and $localHeadingEvidence[0] -match '3行目' -and @($locallyEnriched.evidence|Where-Object{$_ -match 'Scope'}).Count -ge 1 -and $locallyEnrichedEnglish.verified -eq $true -and $localEnglishEvidence.Count -eq 1 -and (Assert-AgentRequestedArtifactVerification $task $locallyEnriched $brief))
+    $failedVerifier=[pscustomobject]@{verified=$false;findings=@('Could not confirm the required section.');evidence=@();role_text='全ての要件を満たしました。';result='All constraints are satisfied.'}
+    $normalizedFailure=Normalize-AgentRequestedArtifactVerification $task $failedVerifier $brief
+    $verifierPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/verifier.json')
+    $overstatedVerifier=[pscustomobject]@{verified=$true;findings=@('The security review confirms all requirements and risk controls.');evidence=@('brief.md contains Scope and Risks in the requested order.');role_text='全ての制約を満たしています。';result='Verification successful. All structural and content requirements are met, and Security Reviewer findings are confirmed.'}
+    $boundedVerifier=Normalize-AgentRequestedArtifactVerification $task $overstatedVerifier $brief
+    $boundedVerifierEnglish=Normalize-AgentRequestedArtifactVerification $task $overstatedVerifier $brief 'English'
+    $boundedVerifierSummary=($normalizedFailure.role_text -notmatch '全て|all requirements' -and $normalizedFailure.result -match '未検証|確認できず|could not be confirmed' -and $boundedVerifier.role_text -notmatch '全て|すべて|制約を満た|confirmed|all requirements' -and $boundedVerifier.result -match 'ローカル' -and $boundedVerifier.result -match '意味' -and $boundedVerifier.result -notmatch '全て|すべて|制約を満た|security review confirms' -and $boundedVerifierEnglish.result -match 'local' -and $boundedVerifierEnglish.result -match 'not independently assessed' -and $verifierPrompt.content -match 'prior role result proves only what that role recorded' -and $verifierPrompt.content -match 'Do not claim every requirement is met unless' )
+    $tamperedBrief=@([pscustomobject]@{path='brief.md';content_available=$true;content="# Scope`nA defined scope.`n# Missing`nNo requested Risks heading.";sha256=('c'*64);byte_length=52})
+    $falseHeadingEvidenceRejected=$false;try{Assert-AgentRequestedArtifactVerification $task ([pscustomobject]@{verified=$true;evidence=@('brief.md: observed the Scope heading.','brief.md: observed the Risks heading.')}) $tamperedBrief}catch{$falseHeadingEvidenceRejected=$_.Exception.Message -match 'Risks'}
+    $wrongOrderBrief=@([pscustomobject]@{path='brief.md';content_available=$true;content="# Risks`nOne risk.`n# Scope`nA defined scope.";sha256=('d'*64);byte_length=44})
+    $wrongOrderEvidenceRejected=$false;try{Assert-AgentRequestedArtifactVerification $task ([pscustomobject]@{verified=$true;evidence=@('brief.md: Scope and Risks are in order.')}) $wrongOrderBrief}catch{$wrongOrderEvidenceRejected=$_.Exception.Message -match 'Risks'}
+    $lineLimitTask=Agent-NewTaskTemplate 'artifact-verification-line-limit' $contracts;$lineLimitTask.goal='Create `brief.md` with no more than 4 lines total.';$lineLimitTask.constraints=@()
+    $overLimitBrief=@([pscustomobject]@{path='brief.md';content_available=$true;content="# Scope`nA defined scope.`n# Risks`nOne risk.`nExtra line.";sha256=('e'*64);byte_length=55})
+    $overLimitEvidenceRejected=$false;try{Assert-AgentRequestedArtifactVerification $lineLimitTask ([pscustomobject]@{verified=$true;evidence=@('brief.md: within the 4 line limit.')}) $overLimitBrief}catch{$overLimitEvidenceRejected=$_.Exception.Message -match 'maximum is 4 lines'}
+    $bulletTask=Agent-NewTaskTemplate 'artifact-verification-bullet-count' $contracts;$bulletTask.goal='Create `brief.md` with headings "Scope" and "Risks".';$bulletTask.constraints=@('Put exactly one bullet under each heading, in this order.')
+    Assert-True ((@(Get-AgentExplicitArtifactHeadings $bulletTask) -join ',') -ceq 'Scope,Risks') 'An explicitly requested artifact path near a heading description was misclassified as a required heading.'
+    $quotedBulletLabelTask=Agent-NewTaskTemplate 'artifact-heading-label' $contracts;$quotedBulletLabelTask.goal='Create `brief.md` with headings "Scope" and "Risks".';$quotedBulletLabelTask.constraints=@('Put exactly one bullet under each heading, in this order. Prefix each bullet with the label "Proposed:".')
+    Assert-True ((@(Get-AgentExplicitArtifactHeadings $quotedBulletLabelTask) -join ',') -ceq 'Scope,Risks') 'A quoted bullet prefix was incorrectly extracted as a required artifact heading.'
+    $missingBulletPrefixRejected=$false;try{Assert-AgentRequestedArtifactBullets $quotedBulletLabelTask "# Scope`n- Existing behavior.`n# Risks`n- A risk." 'brief.md'|Out-Null}catch{$missingBulletPrefixRejected=$_.Exception.Message -match 'Proposed:'}
+    $bulletPrefixAccepted=Assert-AgentRequestedArtifactBullets $quotedBulletLabelTask "# Scope`n- Proposed: a suggestion.`n# Risks`n- Proposed: a conditional risk." 'brief.md'
+    Assert-True ($missingBulletPrefixRejected -and $bulletPrefixAccepted) 'Explicitly requested bullet labels were not mechanically checked.'
+    $scopedBulletLabelTask=Agent-NewTaskTemplate 'scoped-artifact-heading-label' $contracts;$scopedBulletLabelTask.goal='Create `brief.md` with headings "Scope", "Risks", "Plan", and "Unknowns".';$scopedBulletLabelTask.constraints=@('Put exactly one bullet under each heading, in this order.','第1〜第3見出しの箇条書きの冒頭に「提案:」を付ける。')
+    $scopedBulletsAccepted=Assert-AgentRequestedArtifactBullets $scopedBulletLabelTask "# Scope`n- 提案: 範囲。`n# Risks`n- 提案: 条件付き懸念。`n# Plan`n- 提案: 段階導入。`n# Unknowns`n- 実装資料がなく不明。" 'brief.md'
+    $scopedBulletPrefixRejected=$false;try{Assert-AgentRequestedArtifactBullets $scopedBulletLabelTask "# Scope`n- 提案: 範囲。`n# Risks`n- 条件付き懸念。`n# Plan`n- 提案: 段階導入。`n# Unknowns`n- 実装資料がなく不明." 'brief.md'|Out-Null}catch{$scopedBulletPrefixRejected=$_.Exception.Message -match 'Risks' -and $_.Exception.Message -match '提案:'}
+    Assert-True ($scopedBulletsAccepted -and $scopedBulletPrefixRejected) 'A heading-scoped bullet prefix was not limited to its requested heading range.'
+    $multipleBulletFile=@([pscustomobject]@{path='brief.md';content_available=$true;content="# Scope`n- First scope.`n- Second scope.`n# Risks`n- One risk.";sha256=('f'*64);byte_length=55})
+    $multipleBulletEvidence=[pscustomobject]@{verified=$true;findings=@();evidence=@('brief.md has exactly one Scope bullet.','brief.md has exactly one Risks bullet.')}
+    $multipleBulletVerifierRejected=$false;try{Assert-AgentRequestedArtifactVerification $bulletTask $multipleBulletEvidence $multipleBulletFile|Out-Null}catch{$multipleBulletVerifierRejected=$_.Exception.Message -match 'exactly one bullet'}
+    $multipleBulletVerifierDowngraded=Normalize-AgentRequestedArtifactVerification $bulletTask $multipleBulletEvidence $multipleBulletFile
+    $reportedFailureAccepted=Assert-AgentRequestedArtifactVerification $task ([pscustomobject]@{verified=$false;evidence=@()}) $brief
+    $downgraded=Normalize-AgentRequestedArtifactVerification $task ([pscustomobject]@{verified=$true;findings=@();evidence=@('brief.md contains the Scope heading.')}) $tamperedBrief
+    $reportState=[pscustomobject]@{history=@([pscustomobject]@{role='verifier';status='complete';result=$downgraded})}
+    $reportConfig=[pscustomobject]@{user_output_language='Japanese'}
+    $reporterResult=Normalize-AgentIncompleteReporterOutput $task $reportState $reportConfig ([pscustomobject]@{response_text='作業は完了しました。';role_text='完了';result='完了'})
+    $reporterEnglishConfig=[pscustomobject]@{user_output_language='English'};$reporterEnglish=Normalize-AgentIncompleteReporterOutput $task $reportState $reporterEnglishConfig ([pscustomobject]@{response_text='The work is done.';role_text='Done';result='Done'})
+    $verifierChecks=[ordered]@{missingHeadingEvidenceRejected=$missingHeadingEvidenceRejected;headingEvidenceAccepted=$headingEvidenceAccepted;localEvidenceCompletion=$localEvidenceCompletion;falseHeadingEvidenceRejected=$falseHeadingEvidenceRejected;wrongOrderEvidenceRejected=$wrongOrderEvidenceRejected;overLimitEvidenceRejected=$overLimitEvidenceRejected;multipleBulletVerifierRejected=$multipleBulletVerifierRejected;multipleBulletVerifierDowngraded=($multipleBulletVerifierDowngraded.verified -eq $false);reportedFailureAccepted=$reportedFailureAccepted;downgraded=($downgraded.verified -eq $false);reporterJa=$reporterResult.response_text;reporterEn=$reporterEnglish.response_text}
+    Assert-True ($missingHeadingEvidenceRejected -and $headingEvidenceAccepted -and $localEvidenceCompletion -and $boundedVerifierSummary -and $falseHeadingEvidenceRejected -and $wrongOrderEvidenceRejected -and $overLimitEvidenceRejected -and $multipleBulletVerifierRejected -and $multipleBulletVerifierDowngraded.verified -eq $false -and $reportedFailureAccepted -and $downgraded.verified -eq $false -and $reporterResult.response_text -match '未完了' -and $reporterResult.response_text -match 'brief.md' -and $reporterResult.response_text -match '内容と明示条件' -and $reporterResult.response_text -notmatch '「成果物「' -and $reporterResult.response_text -notmatch '作業は完了しました' -and $reporterEnglish.response_text -match '"brief.md"' -and $reporterEnglish.response_text -match 'rerun verification' -and $reporterEnglish.response_text -notmatch 'The work is done') ("Verifier evidence checks failed: {0}" -f (ConvertTo-Json -Compress -InputObject $verifierChecks))
+    $task.goal='Create `brief.md` based on `source.txt`.';$task.constraints=@()
+    Assert-True ((@(Get-AgentExplicitArtifactPaths $task) -join ',') -ceq 'brief.md') 'A read-only source file was misclassified as an explicitly requested output artifact.'
+    $task.goal='Do not modify `README.md`; create `answer.txt`.'
+    Assert-True ((@(Get-AgentExplicitArtifactPaths $task) -join ',') -ceq 'answer.txt') 'A negated file operation was treated as a requested artifact change.'
+    $task.goal='What is in `answer.txt`?';$task.constraints=@()
+    Assert-True (@(Get-AgentExplicitArtifactPaths $task).Count -eq 0) 'A read-only mention of a filename was treated as a required file change.'
+}
+
+Test-Case 'Read-only review reporter output keeps cited findings concise and states source preservation' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{})
+    $task=Agent-NewTaskTemplate 'readonly-review-reporter' $contracts
+    $task.goal='Review the existing checklist; do not edit it.'
+    $reviewerResult=[pscustomobject]@{approved=$true;findings=@('The phrase "wait until it clears" is ambiguous because the antecedent and completion condition are undefined.');next_actions=@()}
+    $state=[pscustomobject]@{history=@([pscustomobject]@{role='core';status='complete'},[pscustomobject]@{role='reviewer';status='complete';result=$reviewerResult})}
+    $workspaceFiles=@([pscustomobject]@{path='onboarding-checklist.md';content_available=$true;content='Wait until it clears.'})
+    $output=[pscustomobject]@{response_text="The phrase is unclear (for example, a system error or approval state).`n`nThe system might synchronize after approval.";role_text='Review reported';result='Read-only review complete.'}
+    $normalized=Normalize-AgentReadOnlyReviewReporterOutput $task $state ([pscustomobject]@{user_output_language='Japanese'}) $workspaceFiles $output
+    $changedState=[pscustomobject]@{history=@($state.history)+@([pscustomobject]@{role='executor';status='complete'})}
+    $unchanged=Normalize-AgentReadOnlyReviewReporterOutput $task $changedState ([pscustomobject]@{user_output_language='Japanese'}) $workspaceFiles $output
+    $localizedState=[pscustomobject]@{history=@([pscustomobject]@{role='core';status='complete'},[pscustomobject]@{role='reviewer';status='complete';result=[pscustomobject]@{approved=$true;findings=@('「Wait until it clears.」で「it」の指示対象が明記されていません。','「clears」の完了条件も定義されていません。')}})}
+    $localized=Normalize-AgentReadOnlyReviewReporterOutput $task $localizedState ([pscustomobject]@{user_output_language='Japanese'}) $workspaceFiles $output
+    Assert-True ($normalized.response_text -match 'onboarding-checklist\.md' -and $normalized.response_text -match 'The phrase is unclear' -and $normalized.response_text -notmatch 'system error|approval state|synchronize|for example|\(.*\)' -and $normalized.response_text -match '読み取り専用' -and $normalized.response_text -match '変更していません' -and $localized.response_text -match '指示対象が明記されていません' -and $localized.response_text -match '完了条件も定義されていません' -and $localized.response_text -notmatch 'system error|approval state|synchronize' -and $localized.response_text -match '変更していません' -and $normalized.role_text -ceq $output.role_text -and $unchanged.response_text -ceq $output.response_text) 'Read-only review reporting did not preserve localized reviewer findings, identify the source, remove unsupported expansions, state the confirmed no-change result, or leave executor workflows untouched.'
 }
 
 Test-Case 'Prompt boundaries use token counts instead of character thresholds' {
@@ -889,8 +1854,22 @@ Test-Case 'Prompt boundaries use token counts instead of character thresholds' {
     Assert-True ($source -notmatch 'Task goal.?\x27 262144|Task context.?\x27 262144|Combined common prompt.?\x27 262144' -and $source -match 'Get-AgentTokenBalancedSplit') 'Prompt character thresholds remain in the execution core.'
 }
 
+Test-Case 'Model rejection diagnostics classify validation causes without retaining feedback text' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $empty=Get-AgentModelResponseFailureCategory 'reporter' 'Model response is empty.'
+    $security=Get-AgentModelResponseFailureCategory 'reporter' 'Security Reviewer review evidence is missing: confidential sample phrase.'
+    $scope=Get-AgentModelResponseFailureCategory 'reporter' 'Reporter made a blanket completion claim: private query detail.'
+    $schema=Get-AgentModelResponseFailureCategory 'core' 'Output schema mismatch at workflow.roles[0].role.'
+    $fallback=Get-AgentModelResponseFailureCategory 'researcher' 'Unclassified error with distinctive confidential text.'
+    $source=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/AgentRoleExecution.ps1') -Raw -Encoding UTF8
+    Assert-True ($empty -ceq 'empty_response' -and $security -ceq 'reporter_security_evidence' -and $scope -ceq 'reporter_verification_scope' -and $schema -ceq 'workflow_contract' -and $fallback -ceq 'role_output_validation' -and $source -match 'failure_category=\(Get-AgentModelResponseFailureCategory' -and $source -notmatch 'failure_category=\$validationError') 'Rejection telemetry must use a bounded category and never record free-form validation feedback.'
+}
 Test-Case 'Agent role and token behavior use injectable dependencies' {
+    $roleExecution=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/AgentRoleExecution.ps1') -Raw -Encoding UTF8
+    Assert-True ($roleExecution -match 'agent_model_request_started' -and $roleExecution -match 'agent_model_request_completed' -and $roleExecution -match 'agent_model_response_rejected' -and $roleExecution -match 'agent_model_response_validated' -and $roleExecution -match 'agent_role_context_fit_started' -and $roleExecution -match 'agent_role_context_fit_completed' -and $roleExecution -match 'agent_token_count_started' -and $roleExecution -match 'agent_token_count_completed' -and $roleExecution -match 'agent_token_count_failed' -and $roleExecution -match 'input_chars' -and $roleExecution -match 'exception_type' -and $roleExecution -match 'agent_model_response_fallback_started' -and $roleExecution -match 'agent_model_response_fallback_completed' -and $roleExecution -match 'response_chars' -and $roleExecution -match 'finish_reason' -and $roleExecution -match 'completion_tokens' -and $roleExecution -match 'prompt_tokens') 'Model-call diagnostics do not expose safe request, response, token-count, validation, fallback, context-fit, and completion metadata milestones without response contents.'
     . (Join-Path $projectRoot 'scripts/AgentCore.ps1')
+    $completionParts=Get-AgentCompletionMessageParts ([pscustomobject]@{choices=@([pscustomobject]@{finish_reason='length';message=[pscustomobject]@{content='partial'} });usage=[pscustomobject]@{prompt_tokens=123;completion_tokens=456}})
+    Assert-True ($completionParts.finish_reason -ceq 'length' -and $completionParts.prompt_tokens -eq 123 -and $completionParts.completion_tokens -eq 456 -and $completionParts.content -ceq 'partial') 'Completion metadata was not extracted for truncation diagnostics.'
     $fake=[pscustomobject]@{completion_calls=0;token_calls=0;requests=[System.Collections.Generic.List[object]]::new()}
     $countTokens={param($Config,$Value)$fake.token_calls++;if($Value -is [string]){return [Math]::Max(1,[regex]::Matches($Value,'\S+').Count)};return [Math]::Max(1,[regex]::Matches(($Value|ConvertTo-Json -Depth 20 -Compress),'\S+').Count)}.GetNewClosure()
     $sendCompletion={param($Config,$Request)$fake.completion_calls++;$fake.requests.Add($Request);if($fake.completion_calls -eq 1){return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content='not json'}})}};return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content='{"answer":"done"}'}})}}.GetNewClosure()
@@ -900,6 +1879,17 @@ Test-Case 'Agent role and token behavior use injectable dependencies' {
     $schema=[pscustomobject]@{type='object';required=@('answer');properties=[pscustomobject]@{answer=[pscustomobject]@{type='string'}};additionalProperties=$false}
     $result=Agent-InvokeRole $config $messages ([pscustomobject]@{type='json_object'}) $schema -Dependencies $dependencies
     Assert-True ($result.answer -eq 'done' -and $fake.completion_calls -eq 2 -and $fake.requests[1].messages[-1].content -match 'Retry Instructions') 'Injected completion did not preserve the JSON retry path and return the validated result.'
+    $retryTemperatureFake=[pscustomobject]@{calls=0;requests=[System.Collections.Generic.List[object]]::new()}
+    $retryTemperatureCompletion={param($Config,$Request)$retryTemperatureFake.calls++;$retryTemperatureFake.requests.Add($Request);$content=if($retryTemperatureFake.calls -eq 1){'not json'}else{'{"answer":"done"}'};return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content=$content}})}}.GetNewClosure()
+    $retryTemperatureDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $retryTemperatureCompletion
+    $retryTemperatureConfig=[pscustomobject]@{json_retry_limit=1;override=[pscustomobject]@{context_size=8192;max_tokens=512;temperature=0.9}}
+    $retryTemperatureResult=Agent-InvokeRole $retryTemperatureConfig $messages ([pscustomobject]@{type='json_schema'}) $schema 'executor' $null $retryTemperatureDependencies
+    Assert-True ($retryTemperatureResult.answer -eq 'done' -and $retryTemperatureFake.requests[0].temperature -eq 0.9 -and $retryTemperatureFake.requests[1].temperature -eq 0.2 -and $retryTemperatureFake.requests[1].messages[-1].content -match 'Do not repeat headings or content' -and $retryTemperatureFake.requests[1].messages[-1].content -match 'copy every required heading exactly' -and $retryTemperatureFake.requests[1].messages[-1].content -match 'do not return headings without their requested section content' -and $retryTemperatureFake.requests[1].messages[-1].content -match 'required_artifact_headings' -and $retryTemperatureFake.requests[1].messages[-1].content -notmatch '[\x00-\x08\x0B\x0C\x0E-\x1F]') 'A structured response retry did not lower sampling temperature, preserve readable Executor field names, and request exact headings and section content.'
+    $patchRetryFake=[pscustomobject]@{calls=0;requests=[System.Collections.Generic.List[object]]::new()};$patchRetryCompletion={param($Config,$Request)$patchRetryFake.calls++;$patchRetryFake.requests.Add($Request);return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content='{"answer":"fixed"}'}})}}.GetNewClosure();$patchRetryDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $patchRetryCompletion;$patchRetryValidatorState=[pscustomobject]@{calls=0};$patchRetryValidator={param($Output)$patchRetryValidatorState.calls++;if($patchRetryValidatorState.calls -eq 1){throw 'Workspace diff delete lines do not match the current file.'}}.GetNewClosure();$patchRetryResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=1;override=$null}) $messages ([pscustomobject]@{type='json_object'}) $schema 'executor' $null $patchRetryDependencies $patchRetryValidator;$patchRetryPrompt=[string]$patchRetryFake.requests[1].messages[-1].content
+    $patchRetryChecks=($patchRetryResult.answer -eq 'fixed' -and $patchRetryFake.calls -eq 2 -and $patchRetryPrompt -match 'one file_changes entry per path' -and $patchRetryPrompt -match 'copy delete lines exactly from workspace_files' -and $patchRetryPrompt -match 'one logical line per lines item')
+    Assert-True $patchRetryChecks ("Executor retry guidance did not target stale delete lines, duplicate paths, and embedded line breaks: " + $patchRetryPrompt)
+    $securityBudgetFake=[pscustomobject]@{request=$null};$securityBudgetCompletion={param($Config,$Request)$securityBudgetFake.request=$Request;return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content='{"answer":"bounded"}'}})}}.GetNewClosure();$securityBudgetDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $securityBudgetCompletion;$securityBudgetResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=0;override=[pscustomobject]@{context_size=8192;max_tokens=2048;temperature=0.2}}) $messages ([pscustomobject]@{type='json_schema'}) $schema 'security_reviewer' $null $securityBudgetDependencies
+    Assert-True ($securityBudgetResult.answer -eq 'bounded' -and $securityBudgetFake.request.max_tokens -eq 1024) 'Security Reviewer generation did not enforce its tested output-token budget.'
     $thinkingCapture=[pscustomobject]@{request=$null}
     $thinkingCompletion={param($Config,$Request)$thinkingCapture.request=$Request;return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{reasoning_content='Private reasoning must stay separate.';content='{"answer":"from content"}'}})}}.GetNewClosure()
     $thinkingDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $thinkingCompletion
@@ -915,6 +1905,23 @@ Test-Case 'Agent role and token behavior use injectable dependencies' {
     $roleTextSchema=[pscustomobject]@{type='object';required=@('role_text','result');properties=[pscustomobject]@{role_text=[pscustomobject]@{type='string';minLength=1;pattern='\S'};result=[pscustomobject]@{type='string';minLength=1}};additionalProperties=$false}
     $roleTextResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=1;override=$null}) $messages ([pscustomobject]@{type='json_object'}) $roleTextSchema 'reviewer' $null $roleTextDependencies
     Assert-True ($roleTextResult.role_text -eq 'Completed the requested work.' -and $roleTextFake.completion_calls -eq 2 -and $roleTextFake.requests[1].messages[-1].content -match 'role_text') 'A blank role_text response was accepted instead of being retried.'
+    $scopeState=[pscustomobject]@{history=@([pscustomobject]@{role='verifier';result=[pscustomobject]@{verified=$true}})}
+    $scopeFake=[pscustomobject]@{calls=0;requests=[System.Collections.Generic.List[object]]::new()}
+    $scopeCompletion={param($Config,$Request)$scopeFake.calls++;$scopeFake.requests.Add($Request);$payload=if($scopeFake.calls -eq 1){@{response_text='All requirements met.';result='全ての制約を満たします。';role_text='完了'}}else{@{response_text='Verifier confirmed the requested headings and line limit; content meaning was not assessed.';result='Checked listed criteria.';role_text='Reported verified criteria only.'}};return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content=(ConvertTo-Json -InputObject $payload -Compress)}})}}.GetNewClosure()
+    $scopeDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $scopeCompletion
+    $validationScript=Join-Path $projectRoot 'scripts/AgentValidation.ps1'
+    $scopeValidator={param($output). $validationScript;Assert-AgentReporterVerificationScope $output $scopeState|Out-Null}.GetNewClosure()
+    $scopeSchema=[pscustomobject]@{type='object';required=@('response_text','result','role_text');properties=[pscustomobject]@{response_text=[pscustomobject]@{type='string'};result=[pscustomobject]@{type='string'};role_text=[pscustomobject]@{type='string'}};additionalProperties=$false}
+    $scopeResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=1;override=$null}) $messages ([pscustomobject]@{type='json_object'}) $scopeSchema 'reporter' $null $scopeDependencies $scopeValidator
+    Assert-True ($scopeFake.calls -eq 2 -and $scopeResult.result -eq 'Checked listed criteria.' -and $scopeFake.requests[1].messages[-1].content -match 'blanket completion claim' -and $scopeFake.requests[1].messages[-1].content -match 'Do not claim overall completion' -and $scopeFake.requests[1].messages[-1].content -match 'each user-visible field') 'A Reporter verification-scope violation did not receive targeted retry guidance for every user-visible field.'
+    $repairFake=[pscustomobject]@{calls=0;requests=[System.Collections.Generic.List[object]]::new()}
+    $repairCompletion={param($Config,$Request)$repairFake.calls++;$repairFake.requests.Add($Request);$payload=switch($repairFake.calls){1{@{response_text='The user is asking for an explanation based on facts and evidence, not a new implementation or a plan.';result='Summary';role_text='Summarized.'}}2{@{response_text='This factual question is best suited to the researcher role.';result='Role selection';role_text='Selected researcher.'}}default{@{response_text='2つと2つを合わせると4になります。';result='答え';role_text='回答しました。'}}};return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content=(ConvertTo-Json -InputObject $payload -Compress)}})}}.GetNewClosure()
+    $repairDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $repairCompletion
+    $repairValidationScript=Join-Path $projectRoot 'scripts/AgentValidation.ps1'
+    $repairValidator={param($Output). $repairValidationScript;Assert-AgentReporterResponseCompleteness $Output ([pscustomobject]@{goal='I keep circling back to why adding two and two gives four.'})|Out-Null}.GetNewClosure()
+    $repairResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=2;override=$null}) $messages ([pscustomobject]@{type='json_object'}) $scopeSchema 'reporter' $null $repairDependencies $repairValidator
+    $repairPrompt=[string]$repairFake.requests[2].messages[-1].content
+    Assert-True ($repairFake.calls -eq 3 -and $repairResult.response_text -match '2つと2つ' -and ([regex]::Matches($repairPrompt,'## Retry Instructions')).Count -eq 1 -and $repairPrompt -match 'Do not mention role selection' -and $repairPrompt -notmatch 'Do not classify, paraphrase, or summarize what the user asked') 'Reporter retries must replace stale correction text and target the latest process or role-selection failure.'
     $failureFake=[pscustomobject]@{completion_calls=0}
     $failureCompletion={param($Config,$Request)$failureFake.completion_calls++;throw 'synthetic transport failure'}.GetNewClosure()
     $failureDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $failureCompletion
@@ -932,6 +1939,12 @@ Test-Case 'Agent role and token behavior use injectable dependencies' {
     $semanticDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $semanticCompletion
     $semanticResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=1;override=$null}) $messages ([pscustomobject]@{type='json_object'}) $schema 'core' $null $semanticDependencies $semanticValidator
     Assert-True ($semanticResult.answer -eq 'done' -and $semanticFake.completion_calls -eq 2 -and $semanticFake.validation_calls -eq 2 -and $semanticFake.requests[1].messages[-1].content -match 'Core workflow selected an unavailable role') 'A semantically unsuitable Core response was not described and retried within json_retry_limit.'
+    $artifactRetryFake=[pscustomobject]@{calls=0;requests=[System.Collections.Generic.List[object]]::new()}
+    $artifactRetryCompletion={param($Config,$Request)$artifactRetryFake.calls++;$artifactRetryFake.requests.Add($Request);$content=if($artifactRetryFake.calls -eq 1){'{"answer":"too many lines"}'}else{'{"answer":"within limit"}'};return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content=$content}})}}.GetNewClosure()
+    $artifactRetryValidator={param($Output)if($Output.answer -eq 'too many lines'){throw "Requested artifact 'brief.md' has 5 lines; the maximum is 4 lines."}}.GetNewClosure()
+    $artifactRetryDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $artifactRetryCompletion
+    $artifactRetryResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=1;override=$null}) $messages ([pscustomobject]@{type='json_object'}) $schema 'executor' $null $artifactRetryDependencies $artifactRetryValidator
+    Assert-True ($artifactRetryResult.answer -eq 'within limit' -and $artifactRetryFake.calls -eq 2 -and $artifactRetryFake.requests[1].messages[-1].content -match 'Requested artifact .brief.md. has 5 lines; the maximum is 4 lines' -and $artifactRetryFake.requests[1].messages[-1].content -match 'omit any optional document title' -and $artifactRetryFake.requests[1].messages[-1].content -match 'blank lines' -and $artifactRetryFake.requests[1].messages[-1].content -match 'preserve all required headings and bullets') 'An explicit artifact line-limit failure did not give actionable retry guidance while retaining required content.'
     $normalizeContracts=Import-RoleContracts ([pscustomobject]@{});$normalizeTask=Agent-NewTaskTemplate 'normalize-core' $normalizeContracts;$normalizeCore=@($normalizeTask.roles|Where-Object id -eq 'core')[0]
     $normalizeSchema=Agent-GetSchema 'core' $normalizeCore 3 '' @() @() @('planner','executor','verifier')
     $normalizeFake=[pscustomobject]@{calls=0}
@@ -951,6 +1964,8 @@ Test-Case 'Agent role and token behavior use injectable dependencies' {
     $invalidResponseError=$null;try{$null=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=0;override=$null}) $messages ([pscustomobject]@{type='json_object'}) $coreRetryContracts.schemas.agent_core_output 'core' $null $invalidResponseDependencies}catch{$invalidResponseError=$_}
     $failurePresentation=Format-AgentFailureOutput $invalidResponseError
     Assert-True ($null -ne $invalidResponseError -and $invalidResponseError.Exception.Data['ataraxia_model_response_json'] -ceq $invalidResponseText -and $failurePresentation.Contains($invalidResponseText) -and $failurePresentation.Contains((Get-AppText 'agent_response_json_heading'))) 'The rejected model JSON was not preserved for the user-facing failure presentation.'
+    $securityValidationScript=Join-Path $projectRoot 'scripts/AgentValidation.ps1';$securityInput=[pscustomobject]@{goal='Review the importer before implementation.';workspace_files=@([pscustomobject]@{path='security-evidence.md';content_available=$true;content='We plan to accept JSON Lines. No importer or storage behavior is supplied.'})};$securityInvalid='{"risk_level":"low","findings":[{"status":"conditional","statement":"SQL injection could occur downstream.","evidence_quote":"No importer or storage behavior is supplied.","condition":"If records are concatenated into SQL queries.","likelihood_quote":""}],"required_actions":[{"action_type":"verify","action":"Provide source code."}],"role_text":"The implementation is unknown.","result":"Verify the importer."}';$securityFallbackFake=[pscustomobject]@{calls=0;fallbacks=0};$securityCompletion={param($Config,$Request)$securityFallbackFake.calls++;return [pscustomobject]@{choices=@([pscustomobject]@{message=[pscustomobject]@{content=$securityInvalid}})}}.GetNewClosure();$securityDependencies=New-AgentDependencies -CountTokens $countTokens -SendCompletion $securityCompletion;$securityValidator={param($Output). $securityValidationScript;Assert-AgentSecurityReviewEvidenceContract $Output $securityInput|Out-Null}.GetNewClosure();$securityFallback={param($Output,$Reason). $securityValidationScript;$securityFallbackFake.fallbacks++;New-AgentSecurityReviewEvidenceLimitedFallback $securityInput 'Japanese'}.GetNewClosure();$securityResult=Agent-InvokeRole ([pscustomobject]@{json_retry_limit=1;override=$null}) $messages ([pscustomobject]@{type='json_schema'}) $coreRetryContracts.schemas.agent_security_reviewer_output 'security_reviewer' $null $securityDependencies $securityValidator $null $securityFallback
+    Assert-True ($securityFallbackFake.calls -eq 2 -and $securityFallbackFake.fallbacks -eq 1 -and @($securityResult.findings).Count -eq 0 -and @($securityResult.required_actions|Where-Object action_type -eq 'verify').Count -gt 0) "Security Reviewer fallback mismatch: calls=$($securityFallbackFake.calls), fallbacks=$($securityFallbackFake.fallbacks), findings=$(@($securityResult.findings).Count)."
     $split=Get-AgentTokenBalancedSplit ([pscustomobject]@{override=[pscustomobject]@{context_size=8192}}) 'one two three four' -Dependencies $dependencies
     Assert-True ($split.left_tokens -eq 2 -and $fake.token_calls -gt 0) 'Injected token counter was not used to choose a balanced prompt split.'
 }
@@ -989,6 +2004,27 @@ Test-Case 'Context compression stops when a summary does not reduce tokens' {
     Assert-True ($rejected -and $probe.calls -eq 1) 'A non-reducing summary triggered repeated compressor calls instead of stopping with a diagnostic.'
 }
 
+Test-Case 'Token-count calls record safe timing and failure diagnostics' {
+    . (Join-Path $projectRoot 'scripts/AgentCore.ps1')
+    $debugEvents=[System.Collections.Generic.List[object]]::new();$script:tokenCountTestEvents=$debugEvents
+    $existingDebugFunction=Get-Item Function:\Write-AgentWorkflowDebug -ErrorAction SilentlyContinue
+    Set-Item Function:\Write-AgentWorkflowDebug -Value {param([string]$Event,[System.Collections.IDictionary]$Data)$script:tokenCountTestEvents.Add([pscustomobject]@{event=$Event;data=$Data})}
+    try{
+        $counter={param($Config,$Value)if($Value -is [string]){return 7};return 11}
+        $dependencies=New-AgentDependencies -CountTokens $counter
+        $count=Invoke-AgentTokenCounter ([pscustomobject]@{}) @([pscustomobject]@{role='system';content='private-marker'},[pscustomobject]@{role='user';content='private-marker'}) $dependencies 'reporter'
+        $serialized=ConvertTo-Json -InputObject @($debugEvents.ToArray()) -Depth 10 -Compress
+        Assert-True ($count -eq 11 -and @($debugEvents|Where-Object event -eq 'agent_token_count_started').Count -eq 1 -and @($debugEvents|Where-Object event -eq 'agent_token_count_completed').Count -eq 1) 'A token-count call did not record start and completion around its injected adapter.'
+        Assert-True ($debugEvents[0].data.role -eq 'reporter' -and $debugEvents[0].data.kind -eq 'messages' -and $debugEvents[0].data.message_count -eq 2 -and $debugEvents[1].data.token_count -eq 11 -and $debugEvents[1].data.duration_ms -ge 0 -and $serialized -notmatch 'private-marker') 'Token-count diagnostics omitted safe correlation/timing or exposed prompt contents.'
+        $failingDependencies=New-AgentDependencies -CountTokens {param($Config,$Value)throw 'private-marker adapter failure'}
+        $failed=$false;try{$null=Invoke-AgentTokenCounter ([pscustomobject]@{}) 'private-marker' $failingDependencies 'reporter'}catch{$failed=$true}
+        Assert-True ($failed -and @($debugEvents|Where-Object event -eq 'agent_token_count_failed').Count -eq 1 -and (ConvertTo-Json -InputObject @($debugEvents.ToArray()) -Depth 10 -Compress) -notmatch 'private-marker') 'A failed token-count call did not emit a privacy-safe failure event.'
+        $sampleEvents=@([pscustomobject]@{event='agent_token_count_started';data=[pscustomobject]@{role='reporter'}},[pscustomobject]@{event='agent_token_count_completed';data=[pscustomobject]@{role='reporter';duration_ms=12;token_count=5}},[pscustomobject]@{event='agent_token_count_started';data=[pscustomobject]@{role='reporter'}},[pscustomobject]@{event='agent_token_count_failed';data=[pscustomobject]@{role='reporter';duration_ms=30;exception_type='TimeoutException'}},[pscustomobject]@{event='agent_token_count_completed';data=[pscustomobject]@{role='executor';duration_ms=90;token_count=8}})
+        $metrics=Get-AgentRoleTokenCountMetrics $sampleEvents 'reporter'
+        Assert-True ($metrics.calls -eq 2 -and $metrics.completed -eq 1 -and $metrics.failed -eq 1 -and $metrics.duration_ms -eq 12 -and @($metrics.token_counts).Count -eq 1 -and $metrics.token_counts[0] -eq 5) 'Token-count measurement aggregation did not exclude another role or correctly separate call, completion, failure, duration, and count metrics.'
+    }finally{if($null -ne $existingDebugFunction){Set-Item Function:\Write-AgentWorkflowDebug -Value $existingDebugFunction.ScriptBlock}else{Remove-Item Function:\Write-AgentWorkflowDebug -ErrorAction SilentlyContinue};Remove-Variable tokenCountTestEvents -Scope Script -ErrorAction SilentlyContinue}
+}
+
 Test-Case 'Configurable workflow, context compression, and command harness' {
     $core=Get-Content -LiteralPath (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1') -Raw -Encoding UTF8
     $roleExecution=Get-Content -LiteralPath (Join-Path (Join-Path $projectRoot 'scripts') 'AgentRoleExecution.ps1') -Raw -Encoding UTF8
@@ -1018,15 +2054,20 @@ Test-Case 'Shared JSON, language, KoboldCpp, and report configuration' {
     $config=Read-Json (Join-Path $projectRoot 'configs/config.example.json')
     $contracts=Read-Json (Join-Path $projectRoot 'configs/role-contracts.json')
     $reporterPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/reporter.json')
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    $verifierPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/verifier.json')
     $corePrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/core.json')
     $researcherPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/researcher.json')
     Assert-True ($config.llm_input_format -eq 'json' -and $config.user_output_language -eq 'Japanese') 'Structured input or output language defaults are missing.'
     Assert-True ($contracts.schemas.agent_reporter_output.required -contains 'role_text' -and $contracts.schemas.agent_reporter_output.properties.role_text.minLength -eq 1 -and $contracts.schemas.agent_reporter_output.properties.role_text.pattern -eq '\S' -and $contracts.schemas.agent_reporter_output.required -contains 'response_text' -and $contracts.schemas.agent_reporter_output.required -notcontains 'heading') 'Reporter contract does not require non-empty role text separately from the final response.'
     Assert-True ($reporterPrompt.content -match 'exactly three string properties: `result`, `role_text`, and `response_text`' -and $reporterPrompt.content -notmatch 'exactly two string properties') 'Reporter prompt contradicts its output schema by omitting the common result field.'
-    Assert-True ($reporterPrompt.content -match 'include the concrete answer or value' -and $reporterPrompt.content -match 'Do not say only that a value is correct') 'Reporter prompt permits an outcome-only message that omits the requested answer or concrete result.'
+    Assert-True ($reporterPrompt.content -match 'include the concrete answer or value' -and $reporterPrompt.content -match 'Do not say only that a value is correct' -and $reporterPrompt.content -match 'For a why question, state the result or observation being explained before giving the cause' -and $reporterPrompt.content -match 'non-circular explanation') 'Reporter prompt permits an outcome-only message that omits the requested answer or concrete result.'
     Assert-True ($reporterPrompt.content -match 'Treat artifact constraints as applying to the artifact' -and $reporterPrompt.content -match 'Use `user_output_language` for `response_text`') 'Reporter prompt does not distinguish artifact constraints from final-answer language and format.'
+    Assert-True ($reporterPrompt.content -match 'localized risk label' -and $reporterPrompt.content -match 'exact recorded wording' -and $reporterPrompt.content -match 'likelihood_quote') 'Reporter prompt does not require localized security risk labels, attributed reviewer language, or evidence for likelihood claims.'
     Assert-True ($reporterPrompt.content -match 'answer the user.s actual query directly' -and $reporterPrompt.content -match 'Do not substitute a workflow recap, list of roles' -and $reporterPrompt.content -match 'state what cannot be answered') 'Reporter prompt does not require a direct answer to the query or an explicit limitation when evidence is insufficient.'
-    Assert-True ($corePrompt.content -match 'Classify intent before selecting roles' -and $corePrompt.content -match 'plan-only request uses the planner' -and $corePrompt.content -match 'security audit uses the security_reviewer' -and $corePrompt.content -match 'How do I create a text file' -and $corePrompt.content -match 'planner before executor' -and $corePrompt.content -match 'copy the catalog `id` exactly' -and $corePrompt.content -match 'no leading or trailing spaces' -and $researcherPrompt.content -match 'summarize, translate, compare, or analyze supplied material') 'Core or researcher prompts do not cover practical workflow selection for the anticipated query categories.'
+    Assert-True ($reporterPrompt.content -match 'Do not infer artifact contents from a role status or summary' -and $reporterPrompt.content -match 'If a required criterion is unmet or verification is false, state that the request remains incomplete' -and $verifierPrompt.content -match 'A heading mentioned in the task is not evidence') 'Reporter can claim unmet complex criteria are complete from prior role summaries alone.'
+    Assert-True ($corePrompt.content -match 'Classify intent before selecting roles' -and $corePrompt.content -match 'plan-only request uses the planner' -and $corePrompt.content -match 'privacy/data protection audit.*uses the security_reviewer' -and $corePrompt.content -match 'How do I create a text file' -and $corePrompt.content -match 'planner before executor' -and $corePrompt.content -match 'copy the catalog `id` exactly' -and $corePrompt.content -match 'no leading or trailing spaces' -and $corePrompt.content -match 'requests to explain or walk through likely dependencies' -and $researcherPrompt.content -match 'summarize, translate, compare, or analyze supplied material') 'Core or researcher prompts do not cover practical workflow selection for the anticipated query categories.'
+    Assert-True ($corePrompt.content -match '現象への疑問、腑に落ちなさ、不思議さ' -and $corePrompt.content -match '説明を求める暗黙の依頼' -and $corePrompt.content -match '別の独立した成果が明示されていない限り `researcher` だけ') 'Core prompt does not map conversational expressions of puzzlement and curiosity to a minimal information workflow.'
     foreach($role in $contracts.generic_agent.roles){$output=$contracts.schemas.($role.output_schema_ref);Assert-True ($output.required -contains 'role_text' -and $output.properties.role_text.type -eq 'string' -and $output.properties.role_text.minLength -eq 1 -and $output.properties.role_text.pattern -eq '\S' -and $output.required -contains 'result' -and $output.properties.result.type -eq 'string') "Role '$($role.id)' does not require a non-empty shared role_text and result field.";$promptName=([string]$role.system_prompt -replace '^agent_','');$prompt=Read-Json (Join-Path $projectRoot ('data/default-user/sysprompt/'+$promptName+'.json'));Assert-True ($prompt.content -match 'non-empty string field `role_text`') "Role '$($role.id)' prompt does not ask for non-empty role_text."}
     Assert-True ($contracts.schemas.agent_core_output.required -contains 'role_text' -and $contracts.schemas.agent_core_output.properties.role_text.minLength -eq 1 -and $contracts.schemas.agent_core_output.properties.role_text.pattern -eq '\S') 'Core output does not require a non-empty role_text summary.'
     Assert-True (Test-Path -LiteralPath (Join-Path $projectRoot 'configs/koboldcpp-settings.json')) 'Shared KoboldCpp settings are missing.'
@@ -1978,7 +3019,9 @@ Test-Case 'Workflow diagnostics append structured process events without query t
     $record=ConvertFrom-Json -InputObject $writes[0].contents -ErrorAction Stop
     Assert-True ($result.written -and $result.path -eq 'C:\AtaraxiaLogs\gui-workflow-debug.jsonl' -and $record.event -eq 'agent_role_started' -and $record.data.role -eq 'core' -and $record.data.query_length -eq 5 -and $writes.Count -eq 1 -and $writes[0].contents -notmatch 'こんにちは') 'Workflow diagnostics did not append query-free structured events through the injected writer.'
     $runner=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw
-    Assert-True ($runner -match '\[Console\]::Error\.WriteLine\(\$failureOutput\)' -and $runner -match '\$failureOutput=Format-AgentFailureOutput \$_' -and $runner -match 'exception=\$failureMessage' -and $runner -match '\$Host\.SetShouldExit\(1\)' -and $runner -match 'agent_runner_failed' -and $runner -match 'planned_roles' -and $runner -match 'next_stage=\[string\]\$stage\.default_next' -and $runner -notmatch 'planned_initial_stage') 'Agent failures do not send the formatted output to redirected stderr while keeping diagnostic logs on the concise exception message.'
+    Assert-True ($runner -match '\[Console\]::Error\.WriteLine\(\$failureOutput\)' -and $runner -match '\$failureOutput=Format-AgentFailureOutput \$_' -and $runner -match 'exception=\$failureMessage' -and $runner -match '\$Host\.SetShouldExit\(1\)' -and $runner -match 'agent_runner_failed' -and $runner -match 'planned_roles' -and $runner -match 'next_stage=\[string\]\$stage\.default_next' -and $runner -match 'core_workflow_roles_normalized' -and $runner -match 'proposed_roles' -and $runner -match 'normalized_roles' -and $runner -notmatch 'planned_initial_stage') 'Agent failures do not send the formatted output to redirected stderr while keeping concise diagnostics, or Core role proposals are not recorded separately from normalized role IDs.'
+    Assert-True ($runner -match 'duration_ms=\$roleTimer\.ElapsedMilliseconds') 'Role invocation diagnostics must report measured durations.'
+    Assert-True ($runner -match '\[string\[\]\]\$proposedRoles' -and $runner -match '\[string\[\]\]\$normalizedRoles') 'Core proposal and normalized role ID fields must remain JSON arrays when they contain one role.'
 }
 
 Test-Case 'Workflow diagnosis selects the latest run and reports its failure without conversation text' {
@@ -2376,6 +3419,7 @@ Test-Case 'Empty workspace collections remain arrays in the Core input schema' {
         $phaseInput|Add-Member -NotePropertyName workspace_files -NotePropertyValue $workspace.files -Force
         $phaseInput|Add-Member -NotePropertyName workspace_media -NotePropertyValue $workspace.media -Force
         $phaseInput|Add-Member -NotePropertyName available_roles -NotePropertyValue @(Agent-GetAvailableWorkflowRoles $task) -Force
+        $phaseInput|Add-Member -NotePropertyName required_workflow_roles -NotePropertyValue @(Get-AgentCoreExpectedWorkflowRoles $task) -Force
         $core=@($task.roles|Where-Object{$_.id -eq 'core'})[0]
         $selected=Agent-SelectRoleInput $phaseInput $core ([pscustomobject]@{user_output_language='Japanese'})
         Assert-True ($selected.workspace_files -is [array] -and $selected.workspace_files.Count -eq 0 -and $selected.workspace_media -is [array] -and $selected.workspace_media.Count -eq 0) 'Core input lost empty workspace file or media arrays during workspace projection.'
@@ -2421,6 +3465,24 @@ Test-Case 'Workspace file store contract validates adapters and rejected changes
     Assert-True ((Get-AgentWorkspaceStoreLength $store (Join-Path $projectRoot 'LICENSE')) -gt 0) 'File store length contract returned an invalid value.'
     $badStore=New-AgentWorkspaceMutationDependencies $exists $length $read $write $delete $ensure $move $replace; $badStore.read_bytes={param($Path)'not bytes'};$contractRejected=$false;try{$null=Read-AgentWorkspaceStoreBytes $badStore (Join-Path $projectRoot 'LICENSE')}catch{$contractRejected=$true};Assert-True $contractRejected 'Invalid file store bytes crossed the adapter boundary.'
     Remove-Item -LiteralPath $root -Recurse -Force
+}
+
+Test-Case 'Executor diff validation retries before apply and never writes rejected proposals' {
+    . (Join-Path $projectRoot 'scripts/AgentHarness.ps1')
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-diff-preview-'+[guid]::NewGuid().ToString('N'));New-Item -ItemType Directory -Path $root -Force|Out-Null
+    $path=Join-Path $root 'sample.txt';[IO.File]::WriteAllText($path,"alpha`r`nbeta",[Text.UTF8Encoding]::new($false))
+    $calls=[pscustomobject]@{writes=0;deletes=0};$exists={param($Path)(Test-Path -LiteralPath $Path -PathType Leaf)}.GetNewClosure();$length={param($Path)(Get-Item -LiteralPath $Path).Length}.GetNewClosure();$read={param($Path),([IO.File]::ReadAllBytes($Path))}.GetNewClosure();$write={param($Path,$Bytes)$calls.writes++;[IO.File]::WriteAllBytes($Path,$Bytes)}.GetNewClosure();$delete={param($Path)$calls.deletes++;Remove-Item -LiteralPath $Path -Force}.GetNewClosure();$ensure={param($Path)New-Item -ItemType Directory -Force -Path $Path|Out-Null}.GetNewClosure();$move={param($Source,$Destination,$Force)if($Force){Move-Item -LiteralPath $Source -Destination $Destination -Force}else{[IO.File]::Move($Source,$Destination)}}.GetNewClosure();$replace={param($Source,$Destination,$Backup)[IO.File]::Replace($Source,$Destination,$Backup)}.GetNewClosure();$store=New-AgentWorkspaceMutationDependencies $exists $length $read $write $delete $ensure $move $replace
+    $hash=Get-AgentWorkspaceHash "alpha`r`nbeta";$bad=@([pscustomobject]@{path='sample.txt';action='modify';base_hash=$hash;operations=@([pscustomobject]@{op='delete';count=0;lines=@('wrong old line')},[pscustomobject]@{op='insert';count=0;lines=@('new line')})})
+    $rejected=$false;try{$null=Apply-AgentWorkspaceChanges $root $bad '' $store -ValidateOnly}catch{$rejected=$_.Exception.Message -match 'delete lines do not match'}
+    Assert-True ($rejected -and $calls.writes -eq 0 -and $calls.deletes -eq 0 -and [IO.File]::ReadAllText($path) -ceq "alpha`r`nbeta") 'A dry-run diff validation did not reject mismatched context without modifying the file.'
+    $good=@([pscustomobject]@{path='sample.txt';action='modify';base_hash=$hash;operations=@([pscustomobject]@{op='retain';count=1;lines=@()},[pscustomobject]@{op='delete';count=0;lines=@('beta')},[pscustomobject]@{op='insert';count=0;lines=@('gamma')})})
+    $preview=Apply-AgentWorkspaceChanges $root $good '' $store -ValidateOnly
+    Assert-True ($preview.valid -and $calls.writes -eq 0 -and $calls.deletes -eq 0 -and [IO.File]::ReadAllText($path) -ceq "alpha`r`nbeta") 'A valid dry-run changed the workspace instead of returning a validation result.'
+}
+
+Test-Case 'Executor workflow validates file diffs inside the structured response retry boundary' {
+    $invoke=Get-Content (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    Assert-True ($invoke -match 'Apply-AgentTaskWorkspaceChanges.*\$executorOutput\.file_changes.*ValidateOnly' -and $invoke -match 'elseif\(\$role -eq ''executor''\).*Assert-AgentRequestedArtifactChanges') 'Executor diff application errors cannot be corrected by the role response retry mechanism before side effects.'
 }
 
 Test-Case 'Project sessions retain isolated task context' {
@@ -2470,6 +3532,74 @@ Test-Case 'Project and session common prompts are stored and composed' {
     }finally{Remove-Item -LiteralPath $root -Recurse -Force}
 }
 
+Test-Case 'Role prompt identifiers resolve to files and JSON prompts tolerate a UTF-8 BOM' {
+    . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentCore.ps1')
+    $contracts=Import-RoleContracts ([pscustomobject]@{})
+    $config=[pscustomobject]@{resources_root=$projectRoot;resources_user='default-user'}
+    $coreRole=@($contracts.generic_agent.roles|Where-Object id -eq 'core')[0]
+    $reviewerRole=@($contracts.generic_agent.roles|Where-Object id -eq 'reviewer')[0]
+    $reporterRole=@($contracts.generic_agent.roles|Where-Object id -eq 'reporter')[0]
+    $researcherRole=@($contracts.generic_agent.roles|Where-Object id -eq 'researcher')[0]
+    $corePrompt=Agent-GetRoleSystemPrompt $config $coreRole $coreRole.purpose
+    $reviewerPrompt=Agent-GetRoleSystemPrompt $config $reviewerRole $reviewerRole.purpose
+    $reporterPrompt=Agent-GetRoleSystemPrompt $config $reporterRole $reporterRole.purpose
+    $researcherPrompt=Agent-GetRoleSystemPrompt $config $researcherRole $researcherRole.purpose
+    Assert-True ($coreRole.system_prompt -eq 'agent_core' -and $corePrompt -match 'Classify intent before selecting roles' -and $corePrompt -match '関心や理解を表す文でも') 'The core contract did not load its detailed core.json instructions for implicit information requests.'
+    Assert-True ($reviewerRole.purpose -match 'existing workspace documents' -and $reviewerPrompt -match 'read-only review' -and $reviewerPrompt -match 'approved\s*=\s*true means the requested review was completed' -and $reviewerPrompt -match 'Do not list possible referents or system states unless supported by workspace evidence') 'The reviewer contract does not define evidence-based, non-speculative review of existing workspace documents without an executor.'
+    Assert-True ($reporterPrompt -match 'Do not infer artifact contents' -and $reporterPrompt -match 'Do not add possible meanings or system behavior') 'The reporter contract did not constrain summaries of unresolved or ambiguous findings.'
+    Assert-True ($contracts.schemas.agent_researcher_output.properties.findings.maxItems -eq 8 -and $researcherPrompt -match 'one to eight concise, non-duplicated findings' -and $researcherPrompt -match 'answer the query itself instead of classifying or paraphrasing the request') 'The Researcher contract does not bound findings or prevent task-summary-only responses.'
+}
+
+Test-Case 'Read-only review E2E checks an existing document and preserves it through the final answer' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    $runner=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Invoke-Agent.ps1') -Raw -Encoding UTF8
+    Assert-True ($e2e -match '\[switch\]\$ReviewTask' -and $e2e -match 'onboarding-checklist\.md' -and $e2e -match 'Read-only review' -and $e2e -match 'reviewerEntry\.result\.findings' -and $e2e -match '\$hasUndefinedReferent' -and $e2e -match '\$hasUndefinedCompletion' -and $e2e -match 'The read-only review modified its source document' -and $e2e -match 'Final answer:' -and $runner -match 'Normalize-AgentReadOnlyReviewReporterOutput') 'The live E2E harness must exercise a read-only reviewer workflow, require both evidence-backed ambiguities, preserve the source document, normalize the final answer, and inspect it.'
+}
+
+Test-Case 'Core document-review hint runs the natural-language task end to end' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    $goal='引継ぎメモの「処理を閉じる」は、ある担当者には保存、別の担当者には完了扱いと読まれています。新任者が迷う表現を示してください。'
+    Assert-True ($e2e -match '\[switch\]\$DocumentReviewTask' -and $e2e -match [regex]::Escape($goal) -and $e2e -match 'Get-AgentCoreExpectedWorkflowRoles \$task' -and $e2e -match 'free-handoff-note\.md' -and $e2e -match 'reviewerEntry' -and $e2e -match '未定義|決まっていません|決まっていない|定義されていない|定義されていません|確定されておらず' -and $e2e -match '保存' -and $e2e -match '完了扱い' -and $e2e -match 'Core failed to enforce the mechanical single-reviewer contract' -and $e2e -match 'selected_reviewer' -and $e2e -match 'reviewer_only_exact' -and $e2e -match 'source_unchanged=True' -and $e2e -match 'DocumentReviewTask.*mutually exclusive') 'The document-review E2E must use the inferred reviewer-only sequence, preserve its synthetic evidence, and check Reviewer and Reporter results.'
+}
+
+Test-Case 'Reviewer findings flow to Improver and Reporter without applying the plan' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    $reporterPrompt=Get-Content -LiteralPath (Join-Path $projectRoot 'data/default-user/sysprompt/reporter.json') -Raw -Encoding UTF8|ConvertFrom-Json
+    $goal='Review this patch and prepare a repair plan from its findings.'
+    Assert-True ($reporterPrompt.content -match 'When an Improver result is present' -and $reporterPrompt.content -match 'unapplied unless workspace or Executor evidence confirms application' -and $reporterPrompt.content -match 'Do not apply the read-only-review-only rule when an Improver result is present' -and $e2e -match '\[switch\]\$ImproverTask' -and $e2e -match [regex]::Escape($goal) -and $e2e -match 'reviewer,improver' -and $e2e -match 'reviewerEntry\.result\.findings' -and $e2e -match 'improverEntry\.result\.changes' -and $e2e -match 'improverEntry\.result\.next_plan' -and $e2e -match 'source_unchanged=True' -and $e2e -match 'ImproverTask.*mutually exclusive' -and $e2e -match 'plan.*not applied|not applied.*plan' -and $e2e -match 'formulaChangeIndex' -and $e2e -match 'testChangeIndex' -and $e2e -match '\$hasInputs=.*improverArtifactName' -and $e2e -match 'Reporter did not report the prioritized repair plan') 'The Reporter prompt must prioritize the requested improvement plan over review-only summaries; the E2E must check the full plan and preserve the source.'
+}
+
+Test-Case 'Reviewer findings can drive an applied repair verified before Reporter summarizes it' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    $goal='Use the review findings to fix discount-pricing.py and verify the correction.'
+    Assert-True ($e2e -match '\[switch\]\$ImproverApplyTask' -and $e2e -match [regex]::Escape($goal) -and $e2e -match "improver,executor,verifier" -and $e2e -match 'review-to-apply' -and $e2e -match 'verifierApplyEntry\.result\.verified' -and $e2e -match 'source_changed=True' -and $e2e -match 'Reporter.*applied|applied.*Reporter' -and $e2e -match 'claimsTestExecuted' -and $e2e -match 'statesTestNotRun' -and $e2e -match 'ImproverApplyTask.*mutually exclusive') 'The applied Improver E2E must execute the selected repair, independently verify it, distinguish source inspection from an unrun test, and protect the source-change boundary.'
+}
+
+Test-Case 'Live command-execution workflow E2E constrains, runs, and records its synthetic test command' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    Assert-True ($e2e -match '\[switch\]\$CommandExecutionTask' -and $e2e -match 'discount-pricing\.ps1' -and $e2e -match 'tests[/\\]run_tests\.ps1' -and $e2e -match 'run_project_tests' -and $e2e -match 'exit_code' -and $e2e -match 'timed_out' -and $e2e -match 'commands_run' -and $e2e -match 'command-execution' -and $e2e -match 'CommandExecutionTask.*mutually exclusive') 'The live E2E harness must isolate an applied source repair, permit only the configured test command, require a successful recorded exit, and inspect the answer and artifact.'
+    Assert-True ($e2e -match '-not\s+\$CommandExecutionTask.*Core must select only the researcher') 'Command execution must not be scored by the unrelated information-request Core assertion.'
+    Assert-True ($e2e -match '200 cents.*10 percent.*180 cents') 'The synthetic query must explicitly ask the final answer to include the verified 200-cent, 10-percent, 180-cent example that its acceptance check requires.'
+    Assert-True ($e2e -match '\$answerHasResult=.*Passed 3 pricing cases') 'The final Japanese answer may report the actual command output marker verbatim as evidence of the executed cases.'
+}
+
+Test-Case 'Slow KoboldCpp command-execution E2E uses its local high-priority launch override' {
+    . (Join-Path $projectRoot 'scripts/KoboldCppSettings.ps1')
+    $settings=Get-Content -LiteralPath (Join-Path $projectRoot 'configs/koboldcpp-settings.json') -Raw -Encoding UTF8|ConvertFrom-Json
+    $settings.startup_parameters=@([pscustomobject]@{name='highpriority'})
+    $arguments=@(Get-KoboldCppLaunchArguments $settings 'C:\models\synthetic.gguf')
+    $flagIndex=[array]::IndexOf($arguments,'--highpriority')
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    Assert-True ($flagIndex -ge 0 -and $arguments[$flagIndex+1] -ceq '--jinja' -and $e2e -match 'CommandExecutionTask.*highpriority') 'The E2E may use KoboldCpp high priority only as a local override and must emit it as a valueless launch flag.'
+    Assert-True ($e2e -match '\[ValidateRange\(4096,16384\)\]\[int\]\$CommandContextSize=6144' -and $e2e -match '\[ValidateRange\(512,2048\)\]\[int\]\$CommandMaxTokens=1024' -and $e2e -match '\$settings\.request_parameters\.context_size=\$CommandContextSize' -and $e2e -match '\$settings\.request_parameters\.max_tokens=\$CommandMaxTokens') 'The command-execution E2E must use bounded, local context and output-token settings to reduce slow-prefill and long-generation risk without truncating structured role output.'
+}
+
+Test-Case 'Live KoboldCpp E2E can run one evidence-grounded security review benchmark case' {
+    $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
+    Assert-True ($e2e -match '\[switch\]\$SecurityTask' -and $e2e -match '\$SecurityBenchmarkCase' -and $e2e -match 'security-review-benchmark-2026-12\.json' -and $e2e -match 'security_reviewer' -and $e2e -match 'benchmark_case_id' -and $e2e -match 'security_benchmark_checks' -and $e2e -match 'observed_findings_min' -and $e2e -match 'required_action_types' -and $e2e -match 'prohibited_finding_patterns' -and $e2e -match 'Get-AgentSecurityBenchmarkProhibitedMatches' -and $e2e -match 'required_finding_patterns' -and $e2e -match 'Get-AgentSecurityBenchmarkMissingRequiredMatches' -and $e2e -match 'positiveControl' -and $e2e -match 'security-review') 'The live E2E harness must select a named fixed security case, require its specific positive-control finding, allow evidence-limited empty findings only for negative controls, check actions and prohibited claims, and persist the rubric checks separately from independent semantic scoring.'
+    Assert-True ($e2e -match '\$findingText=' -and $e2e -match 'Get-AgentSecurityBenchmarkProhibitedMatches \$findingText' -and $e2e -notmatch 'Get-AgentSecurityBenchmarkProhibitedMatches \$reviewText') 'Prohibited finding patterns must score structured finding claims, not verification questions or the reporter summary.'
+}
+
 Test-Case 'Stopped agent run restores workspace diffs and prior task state' {
     . (Join-Path (Join-Path $projectRoot 'scripts') 'WorkspaceDiff.ps1')
     . (Join-Path (Join-Path $projectRoot 'scripts') 'AgentHarness.ps1')
@@ -2506,8 +3636,10 @@ Test-Case 'Documentation defines the accepted workflow and role-result model' {
     Assert-True ($spec -match 'KoboldCppの接続表示は定期ヘルスチェックで更新しない' -and $spec -match '各APIの経路、応答時間、HTTP状態、失敗理由' -and $readme -match '接続表示は定期確認で切り替えず') 'Documentation does not define event-based KoboldCpp status and safe connection diagnostics.'
     Assert-True ($spec -match 'role_text' -and $spec -match 'response_text' -and $spec -match 'messages' -and $spec -match '報告者.*最終ロール' -and $spec -match '報告者のロール結果を開くと' -and $requirements -match '報告者の結果を開くと作業要約と最終回答') 'Specification omits role output fields, message history, expanded reporter content, or the final reporter stage.'
     Assert-True ($spec -match '(?m)^### 組込みロールの機能\r?$' -and $spec -match '\| `core` \|' -and $spec -match '\| `planner` \|' -and $spec -match '\| `executor` \|' -and $spec -match '\| `researcher` \|' -and $spec -match '\| `reviewer` \|' -and $spec -match '\| `improver` \|' -and $spec -match '\| `verifier` \|' -and $spec -match '\| `security_reviewer` \|' -and $spec -match '\| `impact_reviewer` \|' -and $spec -match '\| `router` \|' -and $spec -match '\| `context_compressor` \|' -and $spec -match '\| `reporter` \|' -and $spec -match '\| `session_namer` \|' -and $spec -match 'available_roles' -and $spec -match '次に実行する段階') 'Functional specification does not document built-in role responsibilities and their selection/control boundaries.'
+    Assert-True ($spec -match 'required_artifact_paths' -and $spec -match 'Verifierは現行ワークスペース' -and $spec -match '対象パス数と一致' -and $readme -match 'required_artifact_paths' -and $readme -match '読み取り可能なことを確認') 'README and specification do not document explicit artifact path contracts and grounded verifier checks.'
+    Assert-True ($spec -match '最大行数を明示した場合' -and $spec -match '節ごとの個数も検査' -and $spec -match '指定された箇条書き個数' -and $spec -match '現在のワークスペース上の読み取り可能な内容も照合' -and $spec -match '構造化リスク水準が `high` または `critical`' -and $readme -match '各見出しの箇条書き数' -and $readme -match 'Verifierが成功を返す場合も' -and $readme -match '構造化リスク水準が高または重大') 'README and specification omit deterministic artifact checks or high-risk summary consistency behavior.'
     Assert-True ($spec -match 'ステータス欄は、操作ボタンと進捗表示を除いた利用可能な横幅まで伸長' -and $spec -match '幅を超えた場合は左側を見切れさせ' -and $spec -match 'ステータス欄のテキスト全体をクリップボードへコピー' -and $readme -match 'ステータス全文をコピー') 'README and specification omit the expanded right-aligned status and full-text copy behavior.'
-    Assert-True ($spec -match 'Core回答は必ずトップレベルの `workflow` オブジェクトと1件以上の `roles`' -and $spec -match '`workflow\.roles` は `workflow-settings\.json` の `max_workflow_roles` 設定値以下' -and $spec -match '段階ID、遷移、結果キーなど冗長なフィールドを含めない' -and $spec -match '長さ、文字種、空白などによる追加制約' -and $spec -match '追加段階の表示名は報告者のロール定義から取得' -and $spec -match '`json_retry_limit` の回数まで検証内容を添えて再生成' -and $readme -match '`workflow\.roles`' -and $readme -match '表示名を返します' -and $readme -match '`json_retry_limit` の回数まで再試行' -and $readme -match 'ロール数上限.*再読込' -and $englishReadme -match 'without a reporter stage' -and $englishReadme -match 'display name from its role definition') 'Documentation does not describe the configurable workflow role limit and reporter registration behavior.'
+    Assert-True ($spec -match 'Core回答は必ずトップレベルの `workflow` オブジェクトと1件以上の `roles`' -and $spec -match '`workflow\.roles` は `workflow-settings\.json` の `max_workflow_roles` 設定値以下' -and $spec -match '段階ID、遷移、結果キーなど冗長なフィールドを含めない' -and $spec -match '長さ、文字種、空白などによる追加制約' -and $spec -match '追加段階の表示名は報告者のロール定義から取得' -and $spec -match '`json_retry_limit` の回数まで検証内容を添えて再生成' -and $spec -match '表示値を選択値へ追従・反映' -and $spec -match '攻撃者・第三者による状態再利用' -and $spec -match '具体的な変更の波及先' -and $readme -match '`workflow\.roles`' -and $readme -match '表示名を返します' -and $readme -match '`json_retry_limit` の回数まで再試行' -and $readme -match 'ロール数上限.*再読込' -and $englishReadme -match 'without a reporter stage' -and $englishReadme -match 'display name from its role definition') 'Documentation does not describe the configurable workflow role limit, reporter registration, and the new mechanically recognized intent patterns.'
     Assert-True ($spec.StartsWith('# Ataraxia 技術仕様書') -and $spec -notmatch '(?m)^## (Purpose|Entry points|Domain-independent workflow|Workspace changes and commands|Context and local resource assumptions|Reports and GUI behavior|Configuration and dependencies|Development requirements)$') 'Technical specification prose and section headings are not Japanese.'
     Assert-True ($policy -match 'テスト駆動開発') 'Development policy no longer states TDD.'
     Assert-True ($spec -match '(?m)^### 単体テスト設計方法論\r?$' -and $spec -match '振る舞いを特定する' -and $spec -match '正常系、境界値、異常系' -and $spec -match 'アダプターとして注入する' -and $spec -match '行カバレッジ' -and $spec -match '(?m)^\| 単体テスト \|' -and $spec -match '(?m)^\| 契約テスト \|' -and $spec -match '(?m)^\| 統合テスト \|') 'Specification is missing the test selection, dependency isolation, coverage, or test-layer methodology.'

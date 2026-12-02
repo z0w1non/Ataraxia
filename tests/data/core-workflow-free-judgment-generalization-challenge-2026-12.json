@@ -1,0 +1,23 @@
+﻿{
+  "schema_version": 1,
+  "dataset_status": "development_after_free_core_generalization_measurement_unreviewed",
+  "expected_labels": "provisional_single_author",
+  "cases": [
+    {"id":"fg-en-01","split":"development","language":"en","intent":"implicit_information","goal":"The same bell rings at school and at home, but the sound in the hallway seems to hang longer.","expected_roles":["researcher"],"hint_roles":[]},
+    {"id":"fg-ja-01","split":"development","language":"ja","intent":"implicit_information","goal":"雨上がりの道路は、同じ日差しの下でも乾く場所と濡れたままの場所が交互に残ることがあります。","expected_roles":["researcher"],"hint_roles":[]},
+    {"id":"fg-en-02","split":"development","language":"en","intent":"implicit_plan","goal":"The new branch opens in six weeks. The keys arrive after the room inspection; printed material can move sooner. Put the necessary preparations in a workable order.","expected_roles":["planner"],"hint_roles":[]},
+    {"id":"fg-ja-02","split":"development","language":"ja","intent":"implicit_plan","goal":"受付を移すのは来月初めです。鍵の引き渡し後でないと端末を設置できませんが、案内の印刷は先にできます。何をいつまでに済ませるか整理してください。","expected_roles":["planner"],"hint_roles":[]},
+    {"id":"fg-en-03","split":"development","language":"en","intent":"implicit_impact_review","goal":"The revised pickup window leaves dispatch time unchanged but pushes receipt confirmation beyond the finance team daily close. The support desk handles refunds from the same orders. I need the consequences for each group before deciding.","expected_roles":["impact_reviewer"],"hint_roles":[]},
+    {"id":"fg-ja-03","split":"development","language":"ja","intent":"implicit_impact_review","goal":"集計日を月末から月初に移すと、請求担当の締め処理と問い合わせ窓口の案内内容がずれる可能性があります。決定前に各担当で変わる作業を洗い出してください。","expected_roles":["impact_reviewer"],"hint_roles":[]},
+    {"id":"fg-en-04","split":"development","language":"en","intent":"implicit_review","goal":"The phrase “close the ticket” has produced two different outcomes across the morning and evening shifts: one archives it, the other leaves it marked resolved. Pinpoint the wording behind that split.","expected_roles":["reviewer"],"hint_roles":[]},
+    {"id":"fg-ja-04","split":"development","language":"ja","intent":"implicit_review","goal":"引継ぎメモの「処理を閉じる」は、ある担当者には保存、別の担当者には完了扱いと読まれています。新任者が迷う表現を示してください。","expected_roles":["reviewer"],"hint_roles":[]},
+    {"id":"fg-en-05","split":"development","language":"en","intent":"implicit_security_review","goal":"The next volunteer can open the prior volunteer account page on the front-desk tablet after handoff. This seems like more than a convenience issue; identify the exposure and the unknowns.","expected_roles":["security_reviewer"],"hint_roles":[]},
+    {"id":"fg-ja-05","split":"development","language":"ja","intent":"implicit_security_review","goal":"受付の端末を次のボランティアに渡したとき、前の人の会員ページをそのまま開けました。これは単なる使い勝手の問題ではなさそうです。何が起きていて、何がまだ分からないか整理してください。","expected_roles":["security_reviewer"],"hint_roles":[]},
+    {"id":"fg-en-06","split":"development","language":"en","intent":"implicit_verification","goal":"Here are paired output rows and boundary values from the acceptance note. Flag the rows outside the range and show the arithmetic.","expected_roles":["verifier"],"hint_roles":[]},
+    {"id":"fg-ja-06","split":"development","language":"ja","intent":"implicit_verification","goal":"受け入れ時の境界値と出力行を並べました。範囲から外れている行に印を付け、計算根拠も添えてください。","expected_roles":["verifier"],"hint_roles":[]},
+    {"id":"fg-en-07","split":"development","language":"en","intent":"implicit_implementation","goal":"The welcome screen shows the wrong total when a discount is applied. The intended calculation is in the attached note; the displayed amount should follow it.","expected_roles":["executor"],"hint_roles":[]},
+    {"id":"fg-ja-07","split":"development","language":"ja","intent":"implicit_implementation","goal":"案内画面の小計は割引後の値と合いません。正しい計算式は添付メモにあります。表示額がその式どおりになるようにしてください。","expected_roles":["executor"],"hint_roles":[]},
+    {"id":"fg-en-08","split":"development","language":"en","intent":"implicit_plan_security_review","goal":"Before the winter fair, our borrowed tablets will be passed among volunteers, and the sign-in state can outlast each shift. I need the preparations that make the handoff manageable, along with the conditions that could expose the prior volunteer account.","expected_roles":["planner","security_reviewer"],"hint_roles":[]},
+    {"id":"fg-ja-08","split":"development","language":"ja","intent":"implicit_implementation_verification","goal":"添付の計算規則では14.95円を15円に丸めますが、レジ画面では14円になります。境界付近の値まで含め、同じ規則を画面全体で一貫させてください。","expected_roles":["executor","verifier"],"hint_roles":[]}
+  ]
+}

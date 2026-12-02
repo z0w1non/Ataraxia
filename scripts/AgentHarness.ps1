@@ -334,7 +334,7 @@ function Restore-AgentRunChanges([string]$WorkspaceDirectory,[string]$JournalPat
     return [pscustomobject]@{restored_files=@($restorePlan|Where-Object{-not $_.already_restored}|ForEach-Object{$_.path});state_restored=(-not $stateBeforeMatches)}
 }
 
-function Apply-AgentWorkspaceChanges([string]$WorkspaceDirectory, [object[]]$Changes,[string]$JournalPath='',[object]$Dependencies) {
+function Apply-AgentWorkspaceChanges([string]$WorkspaceDirectory, [object[]]$Changes,[string]$JournalPath='',[object]$Dependencies,[switch]$ValidateOnly) {
     if(@($Changes).Count -gt 100){throw 'A role may change at most 100 files in one stage.'}
     $plan = [System.Collections.Generic.List[object]]::new()
     $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -366,6 +366,7 @@ function Apply-AgentWorkspaceChanges([string]$WorkspaceDirectory, [object[]]$Cha
         }
         $plan.Add([pscustomobject]@{ path=$relative; full_path=$target; action=$action; content=$after })
     }
+    if($ValidateOnly){return [pscustomobject][ordered]@{valid=$true;changed_files=@($plan|ForEach-Object{[string]$_.path});change_count=$plan.Count}}
     Add-AgentChangeJournalEntries $JournalPath $WorkspaceDirectory @($plan) $Dependencies
     foreach ($item in $plan) {
         if ($item.action -eq 'delete') { Remove-AgentWorkspaceStoreFile $Dependencies $item.full_path }

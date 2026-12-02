@@ -255,5 +255,9 @@
   "gui_role_impact_reviewer": "影響評価",
   "gui_role_core": "ワークフロー設計",
   "gui_no_projects": "プロジェクトはありません",
-  "gui_close_settings": "設定を閉じる"
+  "gui_close_settings": "設定を閉じる",
+  "reporter_incomplete_artifact": "依頼された作業は未完了です。{0}に必要な検証証拠を確認できませんでした。内容と明示条件を確認してから再検証してください。成果物を完了済みとして扱わないでください。",
+  "reporter_incomplete_requirements": "要求された検証条件",
+  "reporter_incomplete_role_text": "検証できなかったため未完了として報告しました。",
+  "reporter_incomplete_result": "要求された作業は検証未完了です。"
 }

@@ -12,6 +12,7 @@
         "workspace_files",
         "workspace_media",
         "available_roles",
+        "required_workflow_roles",
         "user_output_language",
         "internal_language"
       ],
@@ -71,6 +72,12 @@
               "purpose"
             ],
             "additionalProperties": false
+          }
+        },
+        "required_workflow_roles": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         },
         "user_output_language": {
@@ -182,12 +189,14 @@
         },
         "actions": {
           "type": "array",
+          "maxItems": 5,
           "items": {
             "type": "string"
           }
         },
         "success_criteria": {
           "type": "array",
+          "maxItems": 5,
           "items": {
             "type": "string"
           }
@@ -457,6 +466,7 @@
       "properties": {
         "findings": {
           "type": "array",
+          "maxItems": 8,
           "items": {
             "type": "string"
           }
@@ -544,24 +554,85 @@
         },
         "findings": {
           "type": "array",
+          "maxItems": 5,
           "items": {
-            "type": "string"
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "observed",
+                  "conditional"
+                ]
+              },
+              "statement": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "pattern": "\\S"
+              },
+              "evidence_quote": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 400,
+                "pattern": "\\S"
+              },
+              "condition": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "likelihood_quote": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "status",
+              "statement",
+              "evidence_quote",
+              "condition",
+              "likelihood_quote"
+            ],
+            "additionalProperties": false
           }
         },
         "required_actions": {
           "type": "array",
+          "maxItems": 5,
           "items": {
-            "type": "string"
+            "type": "object",
+            "properties": {
+              "action_type": {
+                "type": "string",
+                "enum": [
+                  "verify",
+                  "mitigate"
+                ]
+              },
+              "action": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "action_type",
+              "action"
+            ],
+            "additionalProperties": false
           }
         },
         "role_text": {
           "type": "string",
           "minLength": 1,
+          "maxLength": 500,
           "pattern": "\\S"
         },
         "result": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 500
         }
       },
       "required": [
@@ -780,6 +851,9 @@
         "workspace_media",
         "allowed_commands",
         "context_summary",
+        "required_artifact_headings",
+        "required_artifact_paths",
+        "required_artifact_max_lines",
         "user_output_language",
         "internal_language"
       ],
@@ -911,6 +985,22 @@
               "type": "null"
             }
           ]
+        },
+        "required_artifact_headings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "required_artifact_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "required_artifact_max_lines": {
+          "type": "integer",
+          "minimum": 0
         },
         "user_output_language": {
           "type": "string"
@@ -1626,18 +1716,21 @@
         },
         "affected_areas": {
           "type": "array",
+          "maxItems": 5,
           "items": {
             "type": "string"
           }
         },
         "findings": {
           "type": "array",
+          "maxItems": 5,
           "items": {
             "type": "string"
           }
         },
         "mitigations": {
           "type": "array",
+          "maxItems": 5,
           "items": {
             "type": "string"
           }
@@ -1867,7 +1960,7 @@
       {
         "id": "reviewer",
         "system_prompt": "agent_reviewer",
-        "purpose": "Inspect changed workspace files and command results against the completion criteria.",
+        "purpose": "Review existing workspace documents on read-only requests, or inspect executed changes and results against completion criteria.",
         "input_schema_ref": "agent_reviewer_input",
         "output_schema_ref": "agent_reviewer_output",
         "message_structure": {
@@ -1932,7 +2025,7 @@
       {
         "id": "security_reviewer",
         "system_prompt": "agent_security_reviewer",
-        "purpose": "Review proposed changes for concrete security and data-boundary risks.",
+        "purpose": "Assess requested security, privacy, or data-protection risks in supplied scenarios, workspace evidence, or changes. For a requested change followed by a security audit of that target, run after `executor` to audit the applied change; run before `executor` only when the user explicitly asks to audit a proposed change before implementation.",
         "input_schema_ref": "agent_security_reviewer_input",
         "output_schema_ref": "agent_security_reviewer_output",
         "message_structure": {
@@ -1945,7 +2038,7 @@
       {
         "id": "impact_reviewer",
         "system_prompt": "agent_impact_reviewer",
-        "purpose": "Assess likely compatibility, data, dependency, and user-visible effects of a proposed task before implementation, and suggest proportionate mitigations.",
+        "purpose": "Assess the proposed change before the executor creates any requested file or implements it, including when the file is a plan or report; evaluate the change's effects, not the created artifact.",
         "input_schema_ref": "agent_impact_reviewer_input",
         "output_schema_ref": "agent_impact_reviewer_output",
         "message_structure": {

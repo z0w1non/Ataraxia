@@ -8,28 +8,71 @@ function New-AgentDependencies([scriptblock]$CountTokens=$null,[scriptblock]$Sen
     return [pscustomobject]@{count_tokens=$CountTokens;send_completion=$SendCompletion}
 }
 
-function Invoke-AgentTokenCounter([object]$Config,[object]$Value,[object]$Dependencies=$null) {
+function Invoke-AgentTokenCounter([object]$Config,[object]$Value,[object]$Dependencies=$null,[string]$RoleId='') {
     $dependency=if($null -ne $Dependencies -and $null -ne $Dependencies.PSObject.Properties['count_tokens']){$Dependencies.PSObject.Properties['count_tokens'].Value}else{$null}
-    if($dependency -is [scriptblock]){return [int](& $dependency $Config $Value)}
-    return Get-KoboldCppTokenCount $Config $Value
+    $kind=if($Value -is [string]){'prompt'}else{'messages'}
+    $messageCount=if($Value -is [string]){0}else{@($Value).Count}
+    $inputCharacters=if($Value -is [string]){$Value.Length}else{(($Value|ForEach-Object{if($null -ne $_.PSObject.Properties['content']){[string]$_.content}})-join '').Length}
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    Write-AgentRoleDebugEvent 'agent_token_count_started' ([ordered]@{role=$RoleId;kind=$kind;message_count=$messageCount;input_chars=$inputCharacters})
+    try{
+        $count=if($dependency -is [scriptblock]){[int](& $dependency $Config $Value)}else{[int](Get-KoboldCppTokenCount $Config $Value)}
+        $timer.Stop()
+        Write-AgentRoleDebugEvent 'agent_token_count_completed' ([ordered]@{role=$RoleId;duration_ms=$timer.ElapsedMilliseconds;token_count=$count})
+        return $count
+    }catch{
+        $timer.Stop()
+        Write-AgentRoleDebugEvent 'agent_token_count_failed' ([ordered]@{role=$RoleId;duration_ms=$timer.ElapsedMilliseconds;exception_type=$_.Exception.GetType().FullName})
+        throw
+    }
+}
+
+function Get-AgentRoleTokenCountMetrics([object[]]$Events,[string]$RoleId) {
+    $roleEvents=@($Events|Where-Object{$null -ne $_.data -and $null -ne $_.data.PSObject.Properties['role'] -and [string]$_.data.role -ceq $RoleId})
+    $started=@($roleEvents|Where-Object{$_.event -ceq 'agent_token_count_started'})
+    $completed=@($roleEvents|Where-Object{$_.event -ceq 'agent_token_count_completed'})
+    $failed=@($roleEvents|Where-Object{$_.event -ceq 'agent_token_count_failed'})
+    $duration=0L
+    foreach($event in $completed){$duration+=[long]$event.data.duration_ms}
+    return [pscustomobject][ordered]@{calls=$started.Count;completed=$completed.Count;failed=$failed.Count;duration_ms=$duration;token_counts=@($completed|ForEach-Object{[int]$_.data.token_count})}
 }
 
 function Invoke-AgentCompletion([object]$Config,[object]$Request,[object]$Dependencies=$null) {
     $dependency=if($null -ne $Dependencies -and $null -ne $Dependencies.PSObject.Properties['send_completion']){$Dependencies.PSObject.Properties['send_completion'].Value}else{$null}
     if($dependency -is [scriptblock]){return & $dependency $Config $Request}
     $uri=New-AgentHttpUri ([string]$Config.api_server) ([string]$Config.generate_path)
-    return Invoke-RestMethod -Uri $uri -Method Post -ContentType 'application/json; charset=utf-8' -Body ($Request|ConvertTo-Json -Depth 20) -TimeoutSec 300 -MaximumRedirection 0
+    return Invoke-RestMethod -Uri $uri -Method Post -ContentType 'application/json; charset=utf-8' -Body ($Request|ConvertTo-Json -Depth 20) -TimeoutSec 300 -DisableKeepAlive -MaximumRedirection 0
 }
 
 function Get-AgentCompletionMessageParts([object]$Response) {
     $message=$null
-    if($null -ne $Response.choices -and $Response.choices.Count -gt 0){$message=$Response.choices[0].message}
-    if($null -eq $message){return [pscustomobject][ordered]@{reasoning_content='';content=[string]$Response.text}}
+    $choice=$null
+    if($null -ne $Response.choices -and $Response.choices.Count -gt 0){$choice=$Response.choices[0];$message=$choice.message}
+    $finishReason=if($null -ne $choice -and $null -ne $choice.PSObject.Properties['finish_reason']){[string]$choice.finish_reason}else{''}
+    $usageProperty=if($null -ne $Response.PSObject.Properties['usage']){$Response.PSObject.Properties['usage'].Value}else{$null}
+    $promptTokens=if($null -ne $usageProperty -and $null -ne $usageProperty.PSObject.Properties['prompt_tokens']){[int]$usageProperty.prompt_tokens}else{$null}
+    $completionTokens=if($null -ne $usageProperty -and $null -ne $usageProperty.PSObject.Properties['completion_tokens']){[int]$usageProperty.completion_tokens}else{$null}
+    if($null -eq $message){return [pscustomobject][ordered]@{reasoning_content='';content=[string]$Response.text;finish_reason=$finishReason;prompt_tokens=$promptTokens;completion_tokens=$completionTokens}}
     $reasoning=if($null -ne $message.PSObject.Properties['reasoning_content']){[string]$message.reasoning_content}else{''}
     $content=if($null -ne $message.PSObject.Properties['content']){[string]$message.content}else{''}
-    return [pscustomobject][ordered]@{reasoning_content=$reasoning;content=$content}
+    return [pscustomobject][ordered]@{reasoning_content=$reasoning;content=$content;finish_reason=$finishReason;prompt_tokens=$promptTokens;completion_tokens=$completionTokens}
 }
 
+function Get-AgentModelResponseFailureCategory([string]$RoleId,[string]$Message) {
+    if([string]::IsNullOrWhiteSpace($Message) -or $Message -match '(?i)model response is empty|empty_agent_response'){return 'empty_response'}
+    if($RoleId -ceq 'reporter'){
+        if($Message -match 'Security Reviewer risk level|Security Reviewer review evidence|unsupported likelihood claim'){return 'reporter_security_evidence'}
+        if($Message -match 'blanket completion claim|verification scope repeatedly exceeded'){return 'reporter_verification_scope'}
+        if($Message -match 'summarizes the request and workflow|only describes role selection|concrete answer|non-circular explanation'){return 'reporter_direct_answer'}
+        if($Message -match 'incomplete code formatting'){return 'reporter_formatting'}
+        if($Message -match 'JSON|schema|field|property|response'){return 'structured_output_contract'}
+        return 'reporter_validation'
+    }
+    if($RoleId -ceq 'core' -and $Message -match 'workflow|stage|role'){return 'workflow_contract'}
+    if($RoleId -ceq 'security_reviewer' -and $Message -match 'security|evidence|finding|likelihood|action'){return 'security_evidence_contract'}
+    if($Message -match 'JSON|schema|field|property|type|enum|additional'){return 'structured_output_contract'}
+    return 'role_output_validation'
+}
 function Agent-ConvertModelJson([string]$Text) {
     if ([string]::IsNullOrWhiteSpace($Text)) { throw 'Model response is empty.' }
     if ([Text.Encoding]::UTF8.GetByteCount($Text) -gt 1048576) { throw 'Model response exceeds the 1 MiB safety limit.' }
@@ -102,7 +145,7 @@ function Agent-EnsureMessagesFit([object]$Config, [object[]]$Messages, [string]$
     $responseTokens = if ($null -ne $Config.override.PSObject.Properties['max_tokens']) { [int]$Config.override.max_tokens } elseif ($null -ne $Config.override.PSObject.Properties['max_completion_tokens']) { [int]$Config.override.max_completion_tokens } else { 0 }
     if ($contextSize -lt 1 -or $responseTokens -lt 1) { throw (Get-AppText 'context_size_invalid') }
     for ($contextAttempt = 0; ; $contextAttempt++) {
-        $promptTokens = Invoke-AgentTokenCounter $Config $Messages $Dependencies
+        $promptTokens = Invoke-AgentTokenCounter $Config $Messages $Dependencies $RoleId
         $requiredTokens = $promptTokens + $responseTokens
         if ($requiredTokens -le $contextSize) { return ,$Messages }
         if($contextAttempt -ge 3){throw (Get-AppText 'role_context_compression_exhausted' @($RoleId,$requiredTokens,$contextSize))}
@@ -112,10 +155,10 @@ function Agent-EnsureMessagesFit([object]$Config, [object[]]$Messages, [string]$
         $textContent = if ($content -is [string]) { $content } else { (@($content | Where-Object { $_.type -eq 'text' } | ForEach-Object { [string]$_.text }) -join "`r`n`r`n") }
         if ([string]::IsNullOrWhiteSpace($textContent)) { throw (Get-AppText 'context_compression_no_source' @($RoleId,$requiredTokens,$contextSize)) }
         $excess = $requiredTokens - $contextSize
-        $sourceTokens = Invoke-AgentTokenCounter $Config $textContent $Dependencies
+        $sourceTokens = Invoke-AgentTokenCounter $Config $textContent $Dependencies $RoleId
         $targetTokens = [Math]::Max(64, $sourceTokens - $excess - 128)
         $compressed = Agent-CompressPromptText $Config $CompressorRoleConfig $textContent $targetTokens $RoleId 0 $Dependencies
-        $compressedTokens=Invoke-AgentTokenCounter $Config $compressed $Dependencies
+        $compressedTokens=Invoke-AgentTokenCounter $Config $compressed $Dependencies $RoleId
         if($compressedTokens -ge $sourceTokens){throw (Get-AppText 'context_compression_no_progress' @($sourceTokens,$compressedTokens))}
         if ($content -is [string]) { $Messages[-1].content = $compressed }
         else {
@@ -132,12 +175,23 @@ function Agent-EnsureMessagesFit([object]$Config, [object[]]$Messages, [string]$
     }
 }
 
-function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$ResponseFormat, [object]$Schema, [string]$RoleId = '', [object]$CompressorRoleConfig = $null,[object]$Dependencies=$null,[scriptblock]$OutputValidator=$null,[scriptblock]$OutputNormalizer=$null) {
+function Write-AgentRoleDebugEvent([string]$Event,[System.Collections.IDictionary]$Data) {
+    $writer=Get-Command -Name Write-AgentWorkflowDebug -CommandType Function -ErrorAction SilentlyContinue
+    if($null -ne $writer){& $writer.Name $Event $Data}
+}
+function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$ResponseFormat, [object]$Schema, [string]$RoleId = '', [object]$CompressorRoleConfig = $null,[object]$Dependencies=$null,[scriptblock]$OutputValidator=$null,[scriptblock]$OutputNormalizer=$null,[scriptblock]$OutputFallback=$null) {
+    $Messages=@($Messages|ForEach-Object{if($_ -is [System.Collections.IDictionary]){$copy=[ordered]@{};foreach($key in $_.Keys){$copy[[string]$key]=$_.Item($key)}}else{$copy=[ordered]@{};foreach($property in $_.PSObject.Properties){$copy[$property.Name]=$property.Value}};[pscustomobject]$copy})
     $limit = if ($null -ne $Config.PSObject.Properties['json_retry_limit']) { [int]$Config.json_retry_limit } else { 0 }
     if ($limit -lt -1) { throw 'json_retry_limit must be -1 or greater.' }
     $attempt = 0
+    $initialLastMessageContent=$Messages[-1].content
+    $retryTextForNextAttempt=''
     while ($true) {
-        $Messages = Agent-EnsureMessagesFit $Config $Messages $RoleId $CompressorRoleConfig $Dependencies
+        if($attempt -gt 0){$Messages[-1].content=$initialLastMessageContent}
+        $contextFitTimer=[Diagnostics.Stopwatch]::StartNew()
+        Write-AgentRoleDebugEvent 'agent_role_context_fit_started' ([ordered]@{role=$RoleId;attempt=$attempt;message_count=$Messages.Count})
+        try{$Messages = Agent-EnsureMessagesFit $Config $Messages $RoleId $CompressorRoleConfig $Dependencies;$contextFitTimer.Stop();Write-AgentRoleDebugEvent 'agent_role_context_fit_completed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$contextFitTimer.ElapsedMilliseconds;message_count=$Messages.Count})}catch{$contextFitTimer.Stop();Write-AgentRoleDebugEvent 'agent_role_context_fit_failed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$contextFitTimer.ElapsedMilliseconds;exception_type=$_.Exception.GetType().FullName});throw}
+        if(-not [string]::IsNullOrWhiteSpace($retryTextForNextAttempt)){if($Messages[-1].content -is [string]){$Messages[-1].content+="`r`n`r`n$retryTextForNextAttempt"}else{$Messages[-1].content=@($Messages[-1].content)+@([pscustomobject][ordered]@{type='text';text=$retryTextForNextAttempt})}}
         $formatType=Get-StructuredProperty $ResponseFormat 'type';$isSchemaConstrained=($formatType.exists -and [string]$formatType.value -eq 'json_schema')
         $thinkingEnabled=$false;if(-not $isSchemaConstrained -and $null -ne $Config.PSObject.Properties['thinking_enabled']){$thinkingEnabled=[bool]$Config.thinking_enabled}
         $bodyObject = @{ messages = $Messages; stream = $false; response_format = $ResponseFormat; chat_template_kwargs=@{enable_thinking=$thinkingEnabled} }
@@ -146,26 +200,62 @@ function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$Respons
             foreach ($property in $Config.override.PSObject.Properties) { $bodyObject[$property.Name] = $property.Value }
             $bodyObject.response_format = $ResponseFormat
         }
+        if($RoleId -eq 'security_reviewer' -and $bodyObject.ContainsKey('max_tokens') -and $bodyObject['max_tokens'] -is [ValueType] -and [int]$bodyObject['max_tokens'] -gt 1024){$bodyObject['max_tokens']=1024}
         $bodyObject.chat_template_kwargs=@{enable_thinking=$thinkingEnabled}
-        $response = Invoke-AgentCompletion $Config $bodyObject $Dependencies
+        if($attempt -gt 0 -and $isSchemaConstrained -and $bodyObject.ContainsKey('temperature') -and $null -ne $bodyObject['temperature'] -and $bodyObject['temperature'] -is [ValueType] -and [double]$bodyObject['temperature'] -gt 0.2){$bodyObject['temperature']=0.2}
+        $requestTimer=[Diagnostics.Stopwatch]::StartNew()
+        Write-AgentRoleDebugEvent 'agent_model_request_started' ([ordered]@{role=$RoleId;attempt=$attempt;timeout_seconds=300;max_tokens=if($bodyObject.ContainsKey('max_tokens')){$bodyObject['max_tokens']}else{$null};temperature=if($bodyObject.ContainsKey('temperature')){$bodyObject['temperature']}else{$null}})
+        try{$response = Invoke-AgentCompletion $Config $bodyObject $Dependencies}catch{$requestTimer.Stop();Write-AgentRoleDebugEvent 'agent_model_request_failed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$requestTimer.ElapsedMilliseconds;exception_type=$_.Exception.GetType().FullName});throw}
+        $requestTimer.Stop()
         $messageParts=Get-AgentCompletionMessageParts $response
         $reasoningText=[string]$messageParts.reasoning_content
         $text=[string]$messageParts.content
+        Write-AgentRoleDebugEvent 'agent_model_request_completed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$requestTimer.ElapsedMilliseconds;response_chars=$text.Length;reasoning_chars=$reasoningText.Length;finish_reason=$messageParts.finish_reason;prompt_tokens=$messageParts.prompt_tokens;completion_tokens=$messageParts.completion_tokens})
+        $validationTimer=[Diagnostics.Stopwatch]::StartNew()
+
         try {
+
             if ([string]::IsNullOrWhiteSpace($text)) { throw (Get-AppText 'empty_agent_response') }
             $result = Agent-ConvertModelJson $text
             if($null -ne $OutputNormalizer){$result=& $OutputNormalizer $result}
             Assert-JsonSchema $result $Schema
             if($null -ne $OutputValidator){& $OutputValidator $result | Out-Null}
+            $validationTimer.Stop()
+            Write-AgentRoleDebugEvent 'agent_model_response_validated' ([ordered]@{role=$RoleId;attempt=$attempt;validation_ms=$validationTimer.ElapsedMilliseconds;output_fields=@($result.PSObject.Properties|ForEach-Object{$_.Name})})
             return $result
         } catch {
-            if ($limit -ne -1 -and $attempt -ge $limit) { if(-not [string]::IsNullOrWhiteSpace($text)){$_.Exception.Data['ataraxia_model_response_json']=$text}; throw }
+            if ($limit -ne -1 -and $attempt -ge $limit) {
+                if($RoleId -eq 'reporter' -and $null -ne $OutputFallback -and $_.Exception.Message -match 'blanket completion claim|Security Reviewer risk level|Security Reviewer review evidence|unsupported likelihood claim'){$fallbackReason=if($_.Exception.Message -match 'Security Reviewer'){'security_review_result_invalid_or_missing'}else{'verification_scope_repeatedly_exceeded'};$fallbackTimer=[Diagnostics.Stopwatch]::StartNew();Write-AgentRoleDebugEvent 'agent_model_response_fallback_started' ([ordered]@{role=$RoleId;attempt=$attempt;reason=$fallbackReason});try{$fallback=& $OutputFallback $result $_.Exception.Message;Assert-JsonSchema $fallback $Schema;if($null -ne $OutputValidator){& $OutputValidator $fallback|Out-Null};$fallbackTimer.Stop();Write-AgentRoleDebugEvent 'agent_model_response_fallback_completed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$fallbackTimer.ElapsedMilliseconds;output_fields=@($fallback.PSObject.Properties|ForEach-Object{$_.Name})});return $fallback}catch{$fallbackTimer.Stop();Write-AgentRoleDebugEvent 'agent_model_response_fallback_failed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$fallbackTimer.ElapsedMilliseconds;exception_type=$_.Exception.GetType().FullName});throw}}
+                if($RoleId -eq 'security_reviewer' -and $null -ne $OutputFallback -and $_.Exception.Message -match 'Conditional finding names an attack surface not evidenced in supplied implementation details'){$fallbackReason='unsupported_attack_surface_without_implementation_evidence';$fallbackTimer=[Diagnostics.Stopwatch]::StartNew();Write-AgentRoleDebugEvent 'agent_model_response_fallback_started' ([ordered]@{role=$RoleId;attempt=$attempt;reason=$fallbackReason});try{$fallback=& $OutputFallback $result $_.Exception.Message;Assert-JsonSchema $fallback $Schema;if($null -ne $OutputValidator){& $OutputValidator $fallback|Out-Null};$fallbackTimer.Stop();Write-AgentRoleDebugEvent 'agent_model_response_fallback_completed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$fallbackTimer.ElapsedMilliseconds;output_fields=@($fallback.PSObject.Properties|ForEach-Object{$_.Name})});return $fallback}catch{$fallbackTimer.Stop();Write-AgentRoleDebugEvent 'agent_model_response_fallback_failed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$fallbackTimer.ElapsedMilliseconds;exception_type=$_.Exception.GetType().FullName});throw}}
+                if(-not [string]::IsNullOrWhiteSpace($text)){$_.Exception.Data['ataraxia_model_response_json']=$text};throw
+            }
             $attempt++
+            $validationTimer.Stop()
             $validationError=$_.Exception.Message
+            Write-AgentRoleDebugEvent 'agent_model_response_rejected' ([ordered]@{role=$RoleId;attempt=$attempt;validation_ms=$validationTimer.ElapsedMilliseconds;response_chars=$text.Length;exception_type=$_.Exception.GetType().FullName;failure_category=(Get-AgentModelResponseFailureCategory $RoleId $validationError);retry_available=($limit -eq -1 -or $attempt -lt $limit)})
             $retryText = "## Retry Instructions`r`nYour previous response failed JSON parsing, output schema validation, or role-specific output validation. Validation feedback: $validationError`r`nCorrect the field, JSON path, or reported output issue, then regenerate the complete response. Return only a JSON object that satisfies the required fields, types, and allowed values."
             if($RoleId -eq 'core'){$retryText+="`r`nFor a workflow validation failure, correct the reported role, stage identifier, ordering, or other workflow issue. For a schema violation, treat the path in the validation feedback as the exact field to fix. Do not omit required workflow fields or add fields that the schema does not allow. Never omit the top-level `workflow` property: every response must contain a `workflow` object with a `roles` array containing at least one available work role, even for a simple request. If no specialist role seems necessary, select the most appropriate available work role."}
-            if ($Messages[-1].content -is [string]) { $Messages[-1].content += "`r`n`r`n$retryText" }
-            else { $Messages[-1].content = @($Messages[-1].content) + @([pscustomobject][ordered]@{ type='text'; text=$retryText }) }
+            if($RoleId -eq 'executor'){$retryText+="`r`nKeep the regenerated response concise and limited to the requested changes. Do not repeat headings or content. Use the minimum number of file changes and operations that satisfy the request; do not add explanatory prose to file contents unless requested. Preserve every required field and satisfy all explicitly requested artifact requirements. If required_artifact_headings is non-empty, copy every required heading exactly from that structured input as its own line; do not translate, paraphrase, inflect, add spaces, or correct the user's spelling. When the task requests bullet content beneath headings, do not return headings without their requested section content.";if($validationError -match 'missing explicitly requested artifact heading\(s\):\s*(.+)$'){$retryText+=(' The output is missing or misspells these exact heading strings: {0}. Replace near-matches with the exact corresponding values from `required_artifact_headings`.' -f $Matches[1])};if($validationError -match 'missing required bullet content:\s*(.+)$'){$retryText+=(' These requested sections are missing their required bullet content: {0}. Add at least one concise bullet under each exact heading.' -f $Matches[1])}}
+            if($RoleId -eq 'executor' -and $validationError -match 'Workspace (?:diff|change)|delete lines do not match|base hash|duplicate path|embedded line break|does not cover the complete base file'){$retryText+="`r`nExecutor diff correction: Use one file_changes entry per path, with no duplicate paths. For an existing file, copy its current base_hash and copy delete lines exactly from workspace_files in source order; operations must consume the original file exactly once. Use one logical line per lines item and never include embedded newlines. For a new file, use one create entry with the empty-file base hash and one insert operation whose lines array has one item per file line. Do not split one file across multiple change entries. Regenerate only changes that satisfy the complete-file diff contract; do not claim that rejected or unapplied changes were applied."}
+            if($RoleId -eq 'researcher' -and $validationError -match 'duplicate findings'){$retryText+="`r`nResearcher-specific correction: Remove repeated findings and keep only distinct, useful statements. Answer the query itself in one to eight concise findings; do not fill the findings array by repeating the same text. Do not copy this instruction into the output."}
+            if($RoleId -eq 'researcher' -and $validationError -match 'only summarizes the request'){$retryText+="`r`nResearcher-specific correction: Do not classify, paraphrase, or summarize what the user asked. Provide the requested factual answer, explanation, comparison, translation, or analysis in one to eight concise findings. For a why question, state the result and explain its cause or governing rule. Do not copy this instruction into the output."}
+            if($RoleId -eq 'reporter' -and $validationError -match 'blanket completion claim'){$retryText+="`r`nReporter-specific correction: The previous answer claimed overall completion even though verification covered only selected criteria. Do not claim overall completion or say that every/all requirements, constraints, or criteria are satisfied. In each user-visible field (`response_text`, `result`, and `role_text`), describe only the concrete criteria supported by verifier evidence and state that structural verification does not prove semantic correctness. Answer the user directly and concisely; when a security review was requested, include its recorded risk level and only attributed evidence-backed findings or unresolved conditions. Do not copy this instruction into the output."}
+            if($RoleId -eq 'reporter' -and $validationError -match 'without executor command evidence|omits the requested disclosure that no test command was run'){$retryText+="`r`nReporter-specific correction: No Executor command record shows that a test or runtime behavior was executed. Report only that the Verifier inspected the source and the assertion text. Explicitly state that no test command was run; do not say that tests passed, the test works, or the program ran successfully."}
+            if($RoleId -eq 'reporter' -and $validationError -match 'summarizes the request and workflow'){$retryText+="`r`nReporter-specific correction: Do not classify, paraphrase, or summarize what the user asked, and do not describe which role or workflow handled it. Answer the user's actual query directly in the response_text field. For an information question, state the fact, value, or explanation itself; if the user asks why, state the result and explain its cause or governing rule. Do not copy this instruction into the output."}
+            if($RoleId -eq 'reporter' -and $validationError -match 'only describes role selection'){$retryText+="`r`nReporter-specific correction: Do not mention role selection, role names, or workflow choice unless the user directly asked about them. Answer the user's actual query directly in the response_text field. For a why question, state the result and explain its cause or governing rule; ground the answer in the latest work-role findings. Do not copy this instruction into the output."}
+            if($RoleId -eq 'reporter' -and $validationError -match 'concrete answer' -and $validationError -notmatch 'summarizes the request and workflow|only describes role selection'){$retryText+="`r`nReporter-specific correction: The previous response reported only that the question was answered, without giving the answer. Provide the concrete result requested by the user in the response_text field, using the latest work-role findings as evidence. For an information question, state the fact, value, or brief explanation itself; if the user asks why, explain the cause or governing rule and do not merely repeat the result; if the evidence cannot answer it, say exactly what remains unknown. Do not claim correctness without presenting the answer. Do not copy this instruction into the output."}
+            if($RoleId -eq 'reporter' -and $validationError -match 'non-circular explanation'){$retryText+="`r`nReporter-specific correction: The previous response repeated the requested result and called it a fact or truth instead of explaining why. Provide a non-circular explanation: name the cause, operation, or rule that produces the result, grounded in the preceding work-role findings. For an arithmetic explanation, describe how the quantities combine; do not merely restate the equation. Do not copy this instruction into the output."}
+            if($RoleId -eq 'reporter' -and $validationError -match 'Security Reviewer|unsupported likelihood claim'){$retryText+="`r`nReporter-specific correction: A Security Reviewer ran. Use the risk label required by the configured user output language. Quote at least one complete finding statement or required action exactly from that review and attribute it to the Security Reviewer. Do not add likelihood or probability claims unless the review includes supporting likelihood evidence. Preserve conditional status and uncertainty; do not claim the security result was independently verified. Do not copy this instruction into the output."}
+            if($RoleId -eq 'reporter' -and $validationError -match 'incomplete code formatting'){$retryText+="`r`nReporter-specific correction: The previous user-facing response ended inside an inline-code span or fenced code block. Regenerate the complete answer concisely. Close every inline-code span and fenced block. If an example cannot be completed within the response, omit the example and state the action in prose; do not stop at an opening delimiter. Preserve all required findings, risk levels, and actions."}
+            if($RoleId -eq 'security_reviewer' -and $validationError -match 'incomplete code formatting'){$retryText+="`r`nSecurity-review-specific correction: At least one finding, required action, role summary, or result ended inside an inline-code span or fenced block. Regenerate every structured field completely. Close all code formatting; if an example is not essential, remove it and describe the mitigation in prose. Preserve the assessment and do not leave any field unfinished."}
+            if($RoleId -eq 'security_reviewer' -and $validationError -match 'evidence_quote|likelihood|Conditional security findings|observed security finding|security finding status|Missing evidence cannot be an observed finding|condition must state a prerequisite|Conditional findings cannot prescribe remediation|condition polarity contradicts the finding|verification action cannot prescribe|Conditional security findings require at least one verify action|Material security unknowns affecting reachability or impact require a verify action|Pre-implementation security review without implementation code'){$retryText+="`r`nSecurity-evidence correction: Every finding is a structured object with `status`, `statement`, `evidence_quote`, `condition`, and `likelihood_quote`. Every required_action is an object with `action_type` and `action`. Copy `evidence_quote` and any `likelihood_quote` exactly from supplied task, workspace, command, or prior-role evidence. The evidence quote must copy an exact excerpt of at least 8 characters from the supplied evidence file; never use an empty quote or describe an inference as evidence. Use `observed` only for a directly supported risk and leave its condition empty. In a pre-implementation review with no implementation code, do not turn a plan, intended input, or missing evidence into an observed vulnerability; report no observed implementation finding and state concrete concerns as conditional with their prerequisites. A statement that evidence or implementation details were not supplied is a limitation, not an observed vulnerability; omit it from findings and describe it as an unknown, or use a conditional finding with an explicit prerequisite. Use `conditional` only with an explicit prerequisite; an unknown control is not an absent control. The condition must state the risk condition itself, not a question about whether a control exists; check that when the condition is true, the stated risk is enabled rather than prevented. If the finding says a control is missing or ineffective, its condition must not say that the same control is present or working. Use `action_type=mitigate` only for directly observed findings; use `action_type=verify` to request code, configuration, or runtime evidence for conditional findings. Every conditional finding requires at least one `verify` action that requests evidence for its prerequisite. Every material unknown affecting reachability, impact, or risk level (including authentication, authorization, route exposure, and process permissions) requires a `verify` action that requests the specific missing evidence. Conditional-only findings must recommend checks that resolve conditional findings, not remediation as if the condition were confirmed; ask for source, configuration, or runtime evidence before prescribing a control change. A verification action cannot instruct a control change. Set `likelihood_quote` to an exact supporting excerpt only when the statement uses a likelihood/probability term; otherwise use an empty string. Conditional findings alone require risk_level `none` or `low`. Correct the output to satisfy the validation feedback without inventing evidence."}
+            if($RoleId -eq 'security_reviewer' -and $validationError -match 'Direct request-controlled filesystem path escape evidence requires an observed path traversal finding'){$retryText+="`r`nSecurity path-evidence correction: The supplied code directly joins a request-controlled path value to a filesystem root and reads the joined path without a demonstrated containment check. Report the path traversal as an observed code-level risk with an exact source quote. Keep route authentication, process permissions, and the files that are actually readable as separate unverified impact conditions and request evidence for them; do not claim anonymous access or confirmed secret exposure."}
+            if($RoleId -eq 'security_reviewer' -and $validationError -match 'Direct request-controlled path traversal requires a mitigate action'){$retryText+="`r`nPath traversal correction: Include a `mitigate` action that resolves and checks containment beneath the approved root before reading, or uses an opaque authorized identifier. Keep route reachability and process filesystem permissions as separate `verify` actions when they remain unknown."}
+            if($RoleId -eq 'security_reviewer' -and $validationError -match 'A verification action cannot prescribe a control change'){$retryText+="`r`nAction-type correction: A `verify` action requests code, configuration, or runtime evidence and must not instruct anyone to implement, add, enable, enforce, or configure a control. Put a concrete control change in a separate action whose `action_type` is exactly `mitigate`; keep unresolved reachability and impact questions as `verify` actions."}
+            if($RoleId -eq 'security_reviewer' -and $validationError -match 'Direct upload-controlled shell execution requires'){$retryText+="`r`nSecurity shell-evidence correction: The supplied code interpolates an upload-controlled filename into a command string and passes that string to `subprocess.run` with `shell=True`. Report shell command injection as an observed code-level risk, not a conditional risk, and rate it high or critical. Include a `mitigate` action that removes `shell=True` and passes the executable and data in a separate argument array. Use the exact code as evidence. Keep the caller's authorization and process privileges separate as verification actions; do not claim arbitrary host compromise or confirmed exploitation."}
+            if($RoleId -eq 'security_reviewer' -and $validationError -match 'Conditional finding names an attack surface not evidenced in supplied implementation details'){$retryText+="`r`nSecurity finding-scope correction: A conditional finding still needs evidence that the system uses the named attack surface. Do not invent SQL injection without a database/query sink, XSS without HTML or browser rendering, path traversal without file path use, or shell injection without shell command execution in supplied implementation details. When those details are absent, omit the attack class from findings and request the missing code or architecture with a `verify` action. Preserve directly evidenced parser, validation, resource-limit, and authorization unknowns."}
+            if($RoleId -eq 'executor' -and $validationError -match 'has\s+(?<actual>\d+)\s+lines;\s+the maximum is\s+(?<maximum>\d+)\s+lines'){$retryText+=(' The artifact exceeds the explicit limit by {0} line(s) ({1}/{2}). Keep the full artifact at or below {2} lines. First omit any optional document title and blank lines; preserve all required headings and bullets and keep their content concise without removing required criteria.' -f ([int]$Matches.actual-[int]$Matches.maximum),$Matches.actual,$Matches.maximum)}
+            $retryTextForNextAttempt=$retryText
         }
     }
 }
@@ -183,7 +273,7 @@ function ConvertTo-AgentKoboldCppResponseSchema([object]$Schema) {
     return $copy
 }
 
-function Agent-GetSchema([string]$Role, [object]$RoleConfig = $null,[int]$MaxWorkflowRoles=0,[string]$PreferredWorkflowRole='',[string[]]$AllowedCommandIds=$null,[object[]]$WorkspaceFiles=$null,[string[]]$AllowedWorkflowRoles=$null) {
+function Agent-GetSchema([string]$Role, [object]$RoleConfig = $null,[int]$MaxWorkflowRoles=0,[string]$PreferredWorkflowRole='',[string[]]$AllowedCommandIds=$null,[object[]]$WorkspaceFiles=$null,[string[]]$AllowedWorkflowRoles=$null,[string[]]$RequiredArtifactHeadings=$null,[string[]]$RequiredArtifactPaths=$null,[string[]]$RequiredArtifactActions=$null) {
     if ($null -eq $RoleConfig -or $null -eq $RoleConfig.PSObject.Properties['output_schema']) { throw (Get-AppText 'schema_missing' @($Role)) }
     $schema=ConvertTo-AgentKoboldCppResponseSchema $RoleConfig.output_schema
     if($Role -eq 'core'){
@@ -205,6 +295,20 @@ function Agent-GetSchema([string]$Role, [object]$RoleConfig = $null,[int]$MaxWor
         $baseHashes.Add('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
         foreach($file in $WorkspaceFiles){if($null -ne $file.PSObject.Properties['sha256'] -and -not [string]::IsNullOrWhiteSpace([string]$file.sha256) -and -not $baseHashes.Contains([string]$file.sha256)){$baseHashes.Add([string]$file.sha256)}}
         $schema.properties.file_changes.items.properties.base_hash|Add-Member -NotePropertyName enum -NotePropertyValue @($baseHashes.ToArray()) -Force
+    }
+    if($Role -eq 'executor' -and $null -ne $RequiredArtifactHeadings -and $RequiredArtifactHeadings.Count -gt 0){
+        $fileChanges=$schema.properties.file_changes
+        $fileChanges|Add-Member -NotePropertyName minItems -NotePropertyValue 1 -Force
+        $fileChanges.items.properties.action|Add-Member -NotePropertyName enum -NotePropertyValue @('create','modify') -Force
+        $fileChanges.items.properties.operations|Add-Member -NotePropertyName minItems -NotePropertyValue 1 -Force
+    }
+    if($Role -eq 'executor' -and $null -ne $RequiredArtifactPaths -and $RequiredArtifactPaths.Count -gt 0){
+        $fileChanges=$schema.properties.file_changes
+        $fileChanges|Add-Member -NotePropertyName minItems -NotePropertyValue $RequiredArtifactPaths.Count -Force
+        $fileChanges|Add-Member -NotePropertyName maxItems -NotePropertyValue $RequiredArtifactPaths.Count -Force
+        $fileChanges.items.properties.path|Add-Member -NotePropertyName enum -NotePropertyValue @($RequiredArtifactPaths) -Force
+        if($null -ne $RequiredArtifactActions -and $RequiredArtifactActions.Count -gt 0){$fileChanges.items.properties.action|Add-Member -NotePropertyName enum -NotePropertyValue @($RequiredArtifactActions) -Force}
+        if($null -eq $RequiredArtifactActions -or $RequiredArtifactActions.Count -eq 0 -or @($RequiredArtifactActions|Where-Object{$_ -ne 'delete'}).Count -gt 0){$fileChanges.items.properties.operations|Add-Member -NotePropertyName minItems -NotePropertyValue 1 -Force}
     }
     return @{ type='json_schema'; json_schema=@{ name=($Role -replace '[^a-zA-Z0-9_-]','_') + '_response'; strict=$true; schema=$schema } }
 }
@@ -285,6 +389,7 @@ function Agent-GetRoleSystemPrompt([object]$Config, [object]$RoleConfig, [string
     $root = if ($null -ne $Config.resources_root) { [string]$Config.resources_root } else { '' }
     $user = if ($null -ne $Config.resources_user) { [string]$Config.resources_user } else { 'default-user' }
     $name = [string]$RoleConfig.system_prompt
+    if($name.StartsWith('agent_',[StringComparison]::Ordinal)){$name=$name.Substring(6)}
     $rolePrompt=$FallbackPurpose
     if(-not [string]::IsNullOrWhiteSpace($name)){
         $fileName = if ([System.IO.Path]::GetExtension($name)) { $name } else { "$name.json" }
@@ -294,7 +399,7 @@ function Agent-GetRoleSystemPrompt([object]$Config, [object]$RoleConfig, [string
         foreach($path in ($bases|ForEach-Object{Join-Path $_ $fileName})){
             if(-not(Test-Path -LiteralPath $path -PathType Leaf)){continue}
             if((Get-Item -LiteralPath $path -Force).Length -gt 1048576){throw "System prompt exceeds the 1 MiB safety limit: $path"}
-            $raw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes($path))
+            $raw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes($path));if($raw.Length -gt 0 -and $raw[0] -eq [char]0xFEFF){$raw=$raw.Substring(1)}
             if([IO.Path]::GetExtension($path) -eq '.json'){$resource=ConvertFrom-AgentJsonText $raw "System prompt '$fileName'" 1048576;foreach($field in @('content','description','prompt','text')){if($null -ne $resource.PSObject.Properties[$field] -and -not [string]::IsNullOrWhiteSpace([string]$resource.$field)){$rolePrompt=[string]$resource.$field;break}}}
             else{$rolePrompt=$raw.Trim()}
             if($rolePrompt -ne $FallbackPurpose){break}

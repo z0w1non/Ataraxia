@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "dataset_status": "development_after_generalization_measurement",
+  "expected_labels": "provisional_single_author",
+  "cases": [
+    {"id":"gen-001","split":"development","language":"en","intent":"implicit_information","goal":"It's strange how the snow under streetlights can look orange even when it looks white by day.","expected_roles":["researcher"],"hint_roles":[]},
+    {"id":"gen-002","split":"development","language":"en","intent":"implicit_information","goal":"I've noticed that coffee seems to smell stronger in one mug than another, though the drink is the same.","expected_roles":["researcher"],"hint_roles":[]},
+    {"id":"gen-003","split":"development","language":"en","intent":"implicit_information","goal":"Every time the room cools, the draft near the floor seems to arrive before the cold reaches the thermostat.","expected_roles":["researcher"],"hint_roles":[]},
+    {"id":"gen-004","split":"development","language":"en","intent":"implicit_information","goal":"A small mystery for me is why puddles shrink unevenly after a sunny morning.","expected_roles":["researcher"],"hint_roles":[]},
+    {"id":"gen-005","split":"development","language":"ja","intent":"implicit_information","goal":"街灯の下では白い雪が橙色に見えるのに、昼には白く戻るのがどうも妙に思えます。","expected_roles":["researcher"],"hint_roles":[]},
+    {"id":"gen-006","split":"development","language":"ja","intent":"implicit_information","goal":"同じコーヒーでも器を変えると香り方が違うように感じる場面が何度もありました。","expected_roles":["researcher"],"hint_roles":[]},
+    {"id":"gen-007","split":"development","language":"ja","intent":"implicit_information","goal":"部屋が冷え始めると、温度計より先に床の近くで冷気を感じることがあります。","expected_roles":["researcher"],"hint_roles":[]},
+    {"id":"gen-008","split":"development","language":"ja","intent":"implicit_information","goal":"晴れた朝の水たまりが縁からではなく場所ごとに縮んでいく姿は、少し謎めいています。","expected_roles":["researcher"],"hint_roles":[]}
+  ]
+}

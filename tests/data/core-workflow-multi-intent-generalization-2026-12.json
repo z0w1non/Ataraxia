@@ -1,0 +1,111 @@
+﻿{
+  "schema_version": 1,
+  "dataset_status": "development_after_measurement_mechanically_constrained_unreviewed",
+  "expected_labels": "provisional_single_author",
+  "cases": [
+    {
+      "id": "multi-001",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_plan",
+      "goal": "The open house is five weeks away. Permits, volunteer rosters, deliveries and room setup have to fit into that window. A route through the month that does not leave any of them until too late is what would help.",
+      "expected_roles": [
+        "planner"
+      ],
+      "hint_roles": [
+        "planner"
+      ]
+    },
+    {
+      "id": "multi-002",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_plan",
+      "goal": "地域の内覧会まで五週間です。許可、人員、納品、会場設営をこの期間に収めたいのですが、遅すぎる着手を避ける道筋がまだ見えません。",
+      "expected_roles": [
+        "planner"
+      ],
+      "hint_roles": [
+        "planner"
+      ]
+    },
+    {
+      "id": "multi-003",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_impact_review",
+      "goal": "Customers can export their copies today; shrinking retention to a week also touches invoices and the support team's case history. Those are the pieces I would want mapped out before making the call.",
+      "expected_roles": [
+        "impact_reviewer"
+      ],
+      "hint_roles": [
+        "impact_reviewer"
+      ]
+    },
+    {
+      "id": "multi-004",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_impact_review",
+      "goal": "保管を30日から7日に替える案では、利用者の書き出し、サポート履歴、請求処理に別々の動きが生まれそうです。決定前に、それぞれの部署で何が変わるか全体を眺めておきたいです。",
+      "expected_roles": [
+        "impact_reviewer"
+      ],
+      "hint_roles": [
+        "impact_reviewer"
+      ]
+    },
+    {
+      "id": "multi-005",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_review",
+      "goal": "First-shift staff leave the welcome sheet with different ideas about who owns the handoff after the last signature; the same paragraph is where the disagreement starts each time.",
+      "expected_roles": [
+        "reviewer"
+      ],
+      "hint_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "multi-006",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_review",
+      "goal": "初日の案内を受け取った人たちの間で、次に担当する人の理解が毎回食い違うようです。相違の出どころを突き止める糸口が欲しい。",
+      "expected_roles": [
+        "reviewer"
+      ],
+      "hint_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "multi-007",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_security_review",
+      "goal": "The account page still opens on a laptop after its owner has walked away. Anyone borrowing that machine may be able to reach farther than they should.",
+      "expected_roles": [
+        "security_reviewer"
+      ],
+      "hint_roles": [
+        "security_reviewer"
+      ]
+    },
+    {
+      "id": "multi-008",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_security_review",
+      "goal": "貸し出した端末を返した人の会員画面が、そのまま開ける状態で残ることがあります。次に端末を手にした人がどこまで進めるのかが心配です。",
+      "expected_roles": [
+        "security_reviewer"
+      ],
+      "hint_roles": [
+        "security_reviewer"
+      ]
+    }
+  ]
+}

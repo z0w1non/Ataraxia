@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "dataset_status": "development_after_free_core_measurement_mechanically_constrained",
+  "expected_labels": "provisional_single_author",
+  "cases": [
+    {"id":"free-multi-001","split":"development","language":"en","intent":"implicit_plan","goal":"We open the new clinic in three weeks. Staff orientation depends on completion of the network setup, and equipment delivery is scheduled only after the room layout is final. The time left does not make the order obvious.","expected_roles":["planner"],"hint_roles":["planner"]},
+    {"id":"free-multi-002","split":"development","language":"ja","intent":"implicit_plan","goal":"市民講座は来月末です。講師が決まるまで告知できず、印刷物は参加人数が見えてから手配します。このままでは間に合う進め方が思い浮かびません。","expected_roles":["planner"],"hint_roles":["planner"]},
+    {"id":"free-multi-003","split":"development","language":"en","intent":"implicit_impact_review","goal":"The proposed archive cut will change which years customer care can see, and Finance will lose old case records before an audit. I want to map the consequences for each group before approval.","expected_roles":["impact_reviewer"],"hint_roles":["impact_reviewer"]},
+    {"id":"free-multi-004","split":"development","language":"ja","intent":"implicit_impact_review","goal":"保存期間を短くする案では、問い合わせ窓口が見られる記録と会計で必要な履歴が変わりそうです。決裁前に、それぞれの担当に起きる差を洗い出す必要があります。","expected_roles":["impact_reviewer"],"hint_roles":["impact_reviewer"]},
+    {"id":"free-multi-005","split":"development","language":"en","intent":"implicit_review","goal":"Several volunteers interpret the closing checklist differently, and all of them point to the same line about key handoff. I need to find what that line leaves open.","expected_roles":["reviewer"],"hint_roles":["reviewer"]},
+    {"id":"free-multi-006","split":"development","language":"ja","intent":"implicit_review","goal":"引継ぎ表にある戸締まりの一文を読むと、担当者ごとに次の手順の想像が違うようです。読み方が分かれる原因の表現を突き止めたい。","expected_roles":["reviewer"],"hint_roles":["reviewer"]},
+    {"id":"free-multi-007","split":"development","language":"en","intent":"implicit_security_review","goal":"A shared kiosk retains the previous member's active session between shifts, so the next visitor can open account details under that member's name.","expected_roles":["security_reviewer"],"hint_roles":["security_reviewer"]},
+    {"id":"free-multi-008","split":"development","language":"ja","intent":"implicit_security_review","goal":"共用タブレットを次の人に渡しても、前の会員の画面が残り、会員情報が見えてしまうことがあります。次に使う人がどこまで操作できるのか気がかりです。","expected_roles":["security_reviewer"],"hint_roles":["security_reviewer"]}
+  ]
+}

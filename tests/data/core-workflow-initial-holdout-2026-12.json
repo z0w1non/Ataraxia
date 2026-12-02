@@ -1,0 +1,302 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "holdout-001",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_information",
+      "goal": "I have never found a good explanation for why some desert plants open their flowers only after dark.",
+      "expected_roles": [
+        "researcher"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-002",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_information",
+      "goal": "長いあいだ気になっているのは、同じ金属でも冷え方によって色が違って見える理由です。",
+      "expected_roles": [
+        "researcher"
+      ],
+      "hint_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "holdout-003",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_plan",
+      "goal": "We have four weeks before the regional food fair. Lay out the checkpoints that would get the stall ready in time.",
+      "expected_roles": [
+        "planner"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-004",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_plan",
+      "goal": "新しい受付場所を来月から使う予定です。準備が間に合うよう、先に進めることの道筋をまとめてください。",
+      "expected_roles": [
+        "planner"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-005",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_review",
+      "goal": "First-time readers stop at the map legend and ask what the dotted route means. Keep the guide unchanged and point out what is tripping them up.",
+      "expected_roles": [
+        "reviewer"
+      ],
+      "hint_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "holdout-006",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_review",
+      "goal": "受付手順の「準備できたら」という一文で、新しい係員が次の行動を何度も聞いてきます。文章には触れず、原因を指摘してください。",
+      "expected_roles": [
+        "reviewer"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-007",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_impact_review",
+      "goal": "If the library closes an hour earlier, desk coverage and evening classes will shift. Before deciding, work out what else would have to adjust.",
+      "expected_roles": [
+        "impact_reviewer"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-008",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_impact_review",
+      "goal": "共同作業の締切を金曜から水曜に移すと、校正や配送の都合も変わりそうです。決定前に調整が必要な先を洗い出してください。",
+      "expected_roles": [
+        "impact_reviewer"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-009",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_implementation",
+      "goal": "After I switch workspaces, the open draft still belongs to the previous one. Correct the behavior so the current workspace never shows that old draft.",
+      "expected_roles": [
+        "executor"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-010",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_implementation",
+      "goal": "検索条件を変えても一覧に前の結果が混ざったままです。新しい条件で見ている間は、古い結果を残さない状態にしてください。",
+      "expected_roles": [
+        "executor"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-011",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_security_review",
+      "goal": "An old invitation link appears to reopen a project after access was removed. What could a person who finds that link reach?",
+      "expected_roles": [
+        "security_reviewer"
+      ],
+      "hint_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "holdout-012",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_security_review",
+      "goal": "利用停止した招待リンクからも作業スペースが開くようです。リンクを入手した人に何ができてしまうか、経路を挙げてください。",
+      "expected_roles": [
+        "security_reviewer"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-013",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_verification",
+      "goal": "The acceptance note says each reading must be no lower than the one before it. Do any of these sample readings break that condition? Leave the samples as they are.",
+      "expected_roles": [
+        "verifier"
+      ],
+      "hint_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "holdout-014",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_verification",
+      "goal": "この出力例は、移動平均が小数第2位で四捨五入されるという期待に沿っていますか。違う例だけ知らせてください。",
+      "expected_roles": [
+        "verifier"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-015",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_plan_impact",
+      "goal": "For a change in the museum's opening hours, arrange the preparation steps and identify which tours or staff routines need to move with them.",
+      "expected_roles": [
+        "planner",
+        "impact_reviewer"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-016",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_plan_impact",
+      "goal": "農園の出荷日を一日早める場合、実施までの順序を示し、収穫や集荷で合わせ直す先も整理してください。",
+      "expected_roles": [
+        "planner",
+        "impact_reviewer"
+      ],
+      "hint_roles": [
+        "planner"
+      ]
+    },
+    {
+      "id": "holdout-017",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_implementation_verification",
+      "goal": "Change the timetable so departures use the station's local time, then compare five displayed examples with the acceptance table.",
+      "expected_roles": [
+        "executor",
+        "verifier"
+      ],
+      "hint_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "holdout-018",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_implementation_verification",
+      "goal": "予約一覧の時刻を開催地の現地時刻で表示するよう更新し、期待結果と一致するか確認してください。",
+      "expected_roles": [
+        "executor",
+        "verifier"
+      ],
+      "hint_roles": [
+        "verifier"
+      ]
+    },
+    {
+      "id": "holdout-019",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_plan_security_review",
+      "goal": "Before replacing the shared access cards, order the rollout steps and examine how someone could keep using a card after it is withdrawn.",
+      "expected_roles": [
+        "planner",
+        "security_reviewer"
+      ],
+      "hint_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "holdout-020",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_plan_security_review",
+      "goal": "共用カードを切り替える手順を組み立て、回収後も利用を続けられる抜け道がないか調べてください。",
+      "expected_roles": [
+        "planner",
+        "security_reviewer"
+      ],
+      "hint_roles": []
+    },
+    {
+      "id": "holdout-021",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_improvement_plan",
+      "goal": "The last review left four findings unresolved. Rank them by urgency and turn each into a correction plan; do not edit the files.",
+      "expected_roles": [
+        "improver"
+      ],
+      "hint_roles": [
+        "improver"
+      ]
+    },
+    {
+      "id": "holdout-022",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_improvement_plan",
+      "goal": "前回の点検で残った指摘を急ぐ順に並べ、それぞれを直す計画にしてください。ファイルは変更しないでください。",
+      "expected_roles": [
+        "improver"
+      ],
+      "hint_roles": [
+        "planner",
+        "executor",
+        "reviewer"
+      ]
+    },
+    {
+      "id": "holdout-023",
+      "split": "development",
+      "language": "en",
+      "intent": "artifact_creation",
+      "goal": "Create a concise handover note at `handover-note.md` from the supplied meeting summary, with sections for decisions and owners.",
+      "expected_roles": [
+        "executor"
+      ],
+      "hint_roles": [
+        "executor"
+      ]
+    },
+    {
+      "id": "holdout-024",
+      "split": "development",
+      "language": "ja",
+      "intent": "artifact_creation",
+      "goal": "会議メモを基に、決定事項と担当者をまとめた短い引継ぎ資料 `handover-note.md` を作成してください。",
+      "expected_roles": [
+        "executor"
+      ],
+      "hint_roles": [
+        "executor"
+      ]
+    }
+  ],
+  "dataset_status": "development_after_initial_holdout"
+}

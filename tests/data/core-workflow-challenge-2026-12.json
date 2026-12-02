@@ -1,0 +1,330 @@
+{
+  "schema_version": 1,
+  "benchmark": "core-workflow-challenge-2026-12",
+  "cases": [
+    {
+      "id": "challenge-001",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_information",
+      "goal": "I keep circling back to why some lakes turn pink near the end of summer.",
+      "expected_roles": [
+        "researcher"
+      ],
+      "hint_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "challenge-002",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_information",
+      "goal": "夏の終わりに山の湖が赤く見える現象について、その成り立ちが気にかかっています。",
+      "expected_roles": [
+        "researcher"
+      ],
+      "hint_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "challenge-003",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_plan",
+      "goal": "The volunteer program opens in six weeks; sketch a progression of checkpoints that gets new coordinators ready.",
+      "expected_roles": [
+        "planner"
+      ],
+      "hint_roles": [
+        "planner"
+      ]
+    },
+    {
+      "id": "challenge-004",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_plan",
+      "goal": "市民講座の初回まで二か月です。関係者が迷わないよう、準備をどの順に進めればよいか道筋を示してください。",
+      "expected_roles": [
+        "planner"
+      ],
+      "hint_roles": [
+        "planner"
+      ]
+    },
+    {
+      "id": "challenge-005",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_review",
+      "goal": "Several new operators hesitate at the handoff paragraph. Leave the page intact and pinpoint what wording creates that hesitation.",
+      "expected_roles": [
+        "reviewer"
+      ],
+      "hint_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "challenge-006",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_review",
+      "goal": "初めて担当する人が引き継ぎの節を読むたび手が止まるそうです。文面はそのままで、どこが判断を遅らせるのか教えてください。",
+      "expected_roles": [
+        "reviewer"
+      ],
+      "hint_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "challenge-007",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_impact_review",
+      "goal": "Moving to a 30-day retention window would touch cached exports, scheduled reports, and audit history. Trace who and what would be affected before a decision is made.",
+      "expected_roles": [
+        "impact_reviewer"
+      ],
+      "hint_roles": [
+        "impact_reviewer"
+      ]
+    },
+    {
+      "id": "challenge-008",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_impact_review",
+      "goal": "保管日数を短くした場合、バックアップや月次締めの流れに何が波及するか、決める前に整理しておきたいです。",
+      "expected_roles": [
+        "impact_reviewer"
+      ],
+      "hint_roles": [
+        "impact_reviewer"
+      ]
+    },
+    {
+      "id": "challenge-009",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_implementation",
+      "goal": "The export button keeps returning yesterday’s totals after a date is picked. Please have the displayed total follow the selected day.",
+      "expected_roles": [
+        "executor"
+      ],
+      "hint_roles": [
+        "executor"
+      ]
+    },
+    {
+      "id": "challenge-010",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_implementation",
+      "goal": "保存後も宛名欄に前の人の名前が残ります。選び直した相手の名前が次に表示されるようにしてほしいです。",
+      "expected_roles": [
+        "executor"
+      ],
+      "hint_roles": [
+        "executor"
+      ]
+    },
+    {
+      "id": "challenge-011",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_security_review",
+      "goal": "After signing out, the session cookie may still be accepted. Find a way a stranger could reuse that state.",
+      "expected_roles": [
+        "security_reviewer"
+      ],
+      "hint_roles": [
+        "security_reviewer"
+      ]
+    },
+    {
+      "id": "challenge-012",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_security_review",
+      "goal": "退会後に以前の端末を手にした人が、まだ会員画面を開ける可能性があります。どんな悪用経路が考えられるか挙げてください。",
+      "expected_roles": [
+        "security_reviewer"
+      ],
+      "hint_roles": [
+        "security_reviewer"
+      ]
+    },
+    {
+      "id": "challenge-013",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_verification",
+      "goal": "Here are five sample records and their expected totals. Tell me whether any record falls outside the pattern.",
+      "expected_roles": [
+        "verifier"
+      ],
+      "hint_roles": [
+        "verifier"
+      ]
+    },
+    {
+      "id": "challenge-014",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_verification",
+      "goal": "以下の出力例が受け入れ条件に沿っているか、該当しない例があれば知らせてください。",
+      "expected_roles": [
+        "verifier"
+      ],
+      "hint_roles": [
+        "verifier"
+      ]
+    },
+    {
+      "id": "challenge-015",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_plan_impact",
+      "goal": "For the archive switch, lay out the order of preparation and trace which teams and recurring reports could be affected before launch.",
+      "expected_roles": [
+        "planner",
+        "impact_reviewer"
+      ],
+      "hint_roles": [
+        "planner",
+        "impact_reviewer"
+      ]
+    },
+    {
+      "id": "challenge-016",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_plan_impact",
+      "goal": "認証方法を切り替える場合の進め方を段階ごとに並べ、移行前に各部署への波及も押さえてください。",
+      "expected_roles": [
+        "planner",
+        "impact_reviewer"
+      ],
+      "hint_roles": [
+        "planner",
+        "impact_reviewer"
+      ]
+    },
+    {
+      "id": "challenge-017",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_implementation_verification",
+      "goal": "The release manifest is missing the newest package entry. Put that entry in place and tell me whether all listed totals now line up.",
+      "expected_roles": [
+        "executor",
+        "verifier"
+      ],
+      "hint_roles": [
+        "executor",
+        "verifier"
+      ]
+    },
+    {
+      "id": "challenge-018",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_implementation_verification",
+      "goal": "配布一覧にない最新ビルドの項目を載せてください。すべての対応が揃ったかも知らせてください。",
+      "expected_roles": [
+        "executor",
+        "verifier"
+      ],
+      "hint_roles": [
+        "executor",
+        "verifier"
+      ]
+    },
+    {
+      "id": "challenge-019",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_plan_security_review",
+      "goal": "Once the repair is approved, outline the order in which the sign-in safeguards should be applied, and look for ways an attacker could get around them.",
+      "expected_roles": [
+        "planner",
+        "security_reviewer"
+      ],
+      "hint_roles": [
+        "planner",
+        "security_reviewer"
+      ]
+    },
+    {
+      "id": "challenge-020",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_plan_security_review",
+      "goal": "承認後に多要素対応を入れる順序を組み立て、利用者が回避できそうな穴も探してください。",
+      "expected_roles": [
+        "planner",
+        "security_reviewer"
+      ],
+      "hint_roles": [
+        "planner",
+        "security_reviewer"
+      ]
+    },
+    {
+      "id": "challenge-021",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_improvement_plan",
+      "goal": "The previous inspection left three unresolved points. Put them in urgency order and sketch a remedy for each, without touching the files.",
+      "expected_roles": [
+        "improver"
+      ],
+      "hint_roles": [
+        "improver"
+      ]
+    },
+    {
+      "id": "challenge-022",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_improvement_plan",
+      "goal": "前回の作業で浮かんだ三つの残件を急ぐ順に並べ、それぞれの対処の筋道を添えてください。",
+      "expected_roles": [
+        "improver"
+      ],
+      "hint_roles": [
+        "improver"
+      ]
+    },
+    {
+      "id": "challenge-023",
+      "split": "development",
+      "language": "en",
+      "intent": "implicit_analysis",
+      "goal": "The river gauge rose sharply overnight, then returned to its usual range by morning; I am trying to make sense of that pattern.",
+      "expected_roles": [
+        "researcher"
+      ],
+      "hint_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "challenge-024",
+      "split": "development",
+      "language": "ja",
+      "intent": "implicit_analysis",
+      "goal": "川の水位が夜の間だけ急に上がり、朝には元に戻る現象について、状況をどう捉えればよいか考えています。",
+      "expected_roles": [
+        "researcher"
+      ],
+      "hint_roles": [
+        "researcher"
+      ]
+    }
+  ]
+}

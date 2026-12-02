@@ -255,5 +255,9 @@
   "gui_role_impact_reviewer": "Impact review",
   "gui_role_core": "Workflow design",
   "gui_no_projects": "No projects",
-  "gui_close_settings": "Close settings"
+  "gui_close_settings": "Close settings",
+  "reporter_incomplete_artifact": "The requested work is incomplete. Required verification evidence for {0} could not be confirmed. Review its content and explicit requirements, then rerun verification. Do not treat the artifact as complete.",
+  "reporter_incomplete_requirements": "the requested verification criteria",
+  "reporter_incomplete_role_text": "Reported the work as incomplete because verification failed.",
+  "reporter_incomplete_result": "The requested work could not be verified as complete."
 }

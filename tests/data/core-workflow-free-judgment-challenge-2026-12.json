@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "dataset_status": "development_after_free_core_measurement",
+  "expected_labels": "provisional_single_author",
+  "cases": [
+    {"id":"free-001","split":"development","language":"en","intent":"implicit_information","goal":"I can't quite square how a metal spoon feels colder than a wooden one in the same room.","expected_roles":["researcher"],"hint_roles":["researcher"]},
+    {"id":"free-002","split":"development","language":"en","intent":"implicit_information","goal":"There is a puzzle in why wet roads can look dry in patches before the rest dries.","expected_roles":["researcher"],"hint_roles":["researcher"]},
+    {"id":"free-003","split":"development","language":"en","intent":"implicit_information","goal":"I have never found a good account of why the Moon always seems to show us the same face.","expected_roles":["researcher"],"hint_roles":["researcher"]},
+    {"id":"free-004","split":"development","language":"en","intent":"implicit_information","goal":"The way echoes fade in a crowded hall has never really made sense to me.","expected_roles":["researcher"],"hint_roles":["researcher"]},
+    {"id":"free-005","split":"development","language":"en","intent":"implicit_information","goal":"One thing I keep noticing is that freshly fallen snow makes nights feel brighter.","expected_roles":["researcher"],"hint_roles":["researcher"]},
+    {"id":"free-006","split":"development","language":"en","intent":"implicit_information","goal":"Maybe there's something I'm missing about why bread crust softens in a sealed bag.","expected_roles":["researcher"],"hint_roles":["researcher"]},
+    {"id":"free-007","split":"development","language":"ja","intent":"implicit_information","goal":"金属のスプーンだけが木の匙より冷たく感じるのは、どうにも腑に落ちません。","expected_roles":["researcher"],"hint_roles":["researcher"]},
+    {"id":"free-008","split":"development","language":"ja","intent":"implicit_information","goal":"濡れた道路の乾き方が場所ごとに違うのが少し不思議です。","expected_roles":["researcher"],"hint_roles":["researcher"]},
+    {"id":"free-009","split":"development","language":"ja","intent":"implicit_information","goal":"月がいつも同じ面を見せているという話は、まだしっくりきません。","expected_roles":["researcher"],"hint_roles":["researcher"]},
+    {"id":"free-010","split":"development","language":"ja","intent":"implicit_information","goal":"人の多いホールで響きが消えていく様子が、どうにも分かりません。","expected_roles":["researcher"],"hint_roles":["researcher"]},
+    {"id":"free-011","split":"development","language":"ja","intent":"implicit_information","goal":"降りたての雪の夜が明るく見えるのは、なんとなく妙です。","expected_roles":["researcher"],"hint_roles":["researcher"]},
+    {"id":"free-012","split":"development","language":"ja","intent":"implicit_information","goal":"袋に入れたパンの皮が柔らかく戻る理由だけが、どうもピンときません。","expected_roles":["researcher"],"hint_roles":["researcher"]}
+  ]
+}
