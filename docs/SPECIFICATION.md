@@ -516,4 +516,4 @@ Core評価用ハーネスは、空の`hint_roles`でワークフロー選択を�
 
 #### 許可コマンドを伴う合成E2E
 
-`tests/run_koboldcpp_workflow_e2e.ps1 -CommandExecutionTask` は隔離された合成割引計算ファイルを修正し、完全一致で制限した`run_project_tests`コマンドを実際に一度実行する。E2Eは適用済みソース、変更していない回帰スクリプト、コマンドIDと引数、終了コード、タイムアウト、出力、Verifier根拠、Reporter回答を独立に検査する。モデル測定artifactは結果JSONスキーマv7の`command_execution_checks`と各ロールの`execution_effects`を保存する。コマンド専用の初期値はcontext6144、max_tokens1024で、KoboldCppの`highpriority`をセッションローカルで追加する。これらの値は測定器の既定値であり、共有するKoboldCpp製品設定を変更しない。最初の成功が保証するのは固定合成ケース一回であり、別タスク、モデル、言語への成功率や意味的正確さではない。
+`tests/run_koboldcpp_workflow_e2e.ps1 -CommandExecutionTask` は隔離された合成割引計算ファイルを修正し、完全一致で制限した`run_project_tests`コマンドを実際に一度実行する。`-CommandLanguage en|ja`で入力言語を選び、E2Eは適用済みソース、変更していない回帰スクリプト、コマンドIDと引数、終了コード、タイムアウト、出力、Verifier根拠、Reporter回答を独立に検査する。モデル測定artifactの結果JSONスキーマv8は入力言語`task_language`、シナリオ判定`command_execution_checks`、各ロールの`execution_effects`を保存する。コマンド専用の初期値はcontext6144、max_tokens1024で、KoboldCppの`highpriority`をセッションローカルで追加する。これらの値は測定器の既定値であり、共有するKoboldCpp製品設定を変更しない。最初の英語入力成功2回だけでは、日本語入力や別タスク、別モデルへの成功率・意味的正確さを保証しない。
