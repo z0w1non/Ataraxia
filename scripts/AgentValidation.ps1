@@ -183,6 +183,85 @@ function Normalize-AgentIncompleteReporterOutput([object]$Task,[object]$State,[o
     return $copy
 }
 
+function Get-AgentReporterChangedFilePaths([object]$ExecutorEntry) {
+    $paths=[System.Collections.Generic.List[string]]::new();$collections=[System.Collections.Generic.List[object]]::new()
+    $outer=Get-StructuredProperty $ExecutorEntry 'files_changed';if($outer.exists){$collections.Add(@($outer.value))}
+    $result=Get-StructuredProperty $ExecutorEntry 'result';if($result.exists){$nested=Get-StructuredProperty $result.value 'file_changes';if($nested.exists){$collections.Add(@($nested.value))}}
+    $effects=Get-StructuredProperty $ExecutorEntry 'execution_effects';if($effects.exists){$nested=Get-StructuredProperty $effects.value 'files_changed';if($nested.exists){$collections.Add(@($nested.value))}}
+    foreach($collection in $collections){foreach($item in @($collection)){$pathProperty=Get-StructuredProperty $item 'path';$path=if($pathProperty.exists){[string]$pathProperty.value}elseif($item -is [string]){[string]$item}else{''};if(-not [string]::IsNullOrWhiteSpace($path) -and -not $paths.Contains($path)){$paths.Add($path)}}}
+    return @($paths.ToArray())
+}
+
+function Normalize-AgentReporterCommandEvidence([object]$State,[object]$ReporterOutput,[string]$Language='Japanese') {
+    $history=Get-StructuredProperty $State 'history';if(-not $history.exists){return $ReporterOutput}
+    $changedPaths=[System.Collections.Generic.List[string]]::new()
+    $records=[System.Collections.Generic.List[object]]::new()
+    foreach($entry in @($history.value)){
+        $role=Get-StructuredProperty $entry 'role';if(-not $role.exists -or [string]$role.value -cne 'executor'){continue}
+        foreach($path in @(Get-AgentReporterChangedFilePaths $entry)){if(-not $changedPaths.Contains([string]$path)){$changedPaths.Add([string]$path)}}
+        $commands=Get-StructuredProperty $entry 'commands_run';if(-not $commands.exists){continue}
+        foreach($commandRecord in @($commands.value)){
+            $command=Get-StructuredProperty $commandRecord 'command';$exitCode=Get-StructuredProperty $commandRecord 'exit_code';$timedOut=Get-StructuredProperty $commandRecord 'timed_out'
+            if(-not $command.exists -or [string]::IsNullOrWhiteSpace([string]$command.value) -or -not $exitCode.exists -or -not $timedOut.exists){continue}
+            $normalizedCommand=[regex]::Replace(([string]$command.value).Trim(),'[\r\n\t ]+',' ')
+            if($normalizedCommand.Length -gt 320){$normalizedCommand=$normalizedCommand.Substring(0,317)+'...'}
+            $successOutput='';$stdout=Get-StructuredProperty $commandRecord 'stdout';if($exitCode.value -eq 0 -and $stdout.exists){$successOutput=@(([string]$stdout.value -split '\r?\n')|ForEach-Object{$_.Trim()}|Where-Object{$_ -match '(?i)^Passed\s+\d+\s+[\w -]{1,50}\bcases?\.?$' -and $_.Length -le 160}|Select-Object -First 1)};if($null -eq $successOutput){$successOutput=''}
+            $records.Add([pscustomobject]@{command=$normalizedCommand;exit_code=[int]$exitCode.value;timed_out=([bool]$timedOut.value);success_output=[string]$successOutput})
+        }
+    }
+    if($records.Count -eq 0 -and $changedPaths.Count -eq 0){return $ReporterOutput}
+    $isEnglish=$Language -match '^(?i:en|english|英語)$';$lines=[System.Collections.Generic.List[string]]::new()
+    if($changedPaths.Count -gt 0){$pathList=@($changedPaths|Select-Object -First 10);$pathLabel=if($isEnglish){'Changed files: '+($pathList -join ', ')}else{'変更ファイル: '+($pathList -join '、')};$lines.Add($pathLabel)}
+    foreach($record in $records){
+        if($isEnglish){$timeoutText=if($record.timed_out){'timed out'}else{'no timeout'};$line="Executed command: $($record.command) (exit code $($record.exit_code), $timeoutText).";if(-not [string]::IsNullOrWhiteSpace($record.success_output)){$line+=' Verified output: '+$record.success_output};$lines.Add($line)}
+        else{$timeoutText=if($record.timed_out){'タイムアウトあり'}else{'タイムアウトなし'};$line="実行記録: $($record.command)（終了コード $($record.exit_code)、$timeoutText）。";if(-not [string]::IsNullOrWhiteSpace($record.success_output)){$line+=" 確認済み出力: $($record.success_output)"};$lines.Add($line)}
+    }
+    $response=Get-StructuredProperty $ReporterOutput 'response_text';if(-not $response.exists){return $ReporterOutput}
+    $copy=ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $ReporterOutput -Depth 100)
+    $copy.response_text=([string]$response.value).Trim()+"`n`n"+($lines -join "`n")
+    return $copy
+}
+
+function Normalize-AgentReporterUnitTerminology([object]$Task,[object]$ReporterOutput,[string]$Language='Japanese') {
+    if($Language -notmatch '^(?i:ja|japanese|日本語)$' -or $null -eq $Task){return $ReporterOutput}
+    $taskParts=[System.Collections.Generic.List[string]]::new();foreach($field in @('goal','context')){$part=Get-StructuredProperty $Task $field;if($part.exists){$taskParts.Add([string]$part.value)}};$constraints=Get-StructuredProperty $Task 'constraints';if($constraints.exists){foreach($constraint in @($constraints.value)){$taskParts.Add([string]$constraint)}}
+    if(($taskParts -join "`n") -notmatch '(?i)\bcents?\b|セント'){return $ReporterOutput}
+    $response=Get-StructuredProperty $ReporterOutput 'response_text';if(-not $response.exists){return $ReporterOutput}
+    $text=[string]$response.value;$normalized=[regex]::Replace($text,'(?<amount>\d+(?:[.,]\d+)?)\s*センター','${amount}セント');if($normalized -ceq $text){return $ReporterOutput}
+    $copy=ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $ReporterOutput -Depth 100);$copy.response_text=$normalized;return $copy
+}
+
+function Assert-AgentReporterCommandResultCompleteness([object]$ReporterOutput,[object]$State,[object]$Task=$null) {
+    $historyProperty=Get-StructuredProperty $State 'history';if(-not $historyProperty.exists){return $true}
+    $history=@($historyProperty.value);$successfulCommands=@();$changedPaths=[System.Collections.Generic.List[string]]::new()
+    foreach($entry in $history){
+        $role=Get-StructuredProperty $entry 'role';if(-not $role.exists -or [string]$role.value -cne 'executor'){continue}
+        foreach($path in @(Get-AgentReporterChangedFilePaths $entry)){if(-not $changedPaths.Contains([string]$path)){$changedPaths.Add([string]$path)}}
+        $commands=Get-StructuredProperty $entry 'commands_run';if(-not $commands.exists){continue}
+        foreach($command in @($commands.value)){$exitCode=Get-StructuredProperty $command 'exit_code';$timedOut=Get-StructuredProperty $command 'timed_out';if($exitCode.exists -and [int]$exitCode.value -eq 0 -and $timedOut.exists -and -not [bool]$timedOut.value){$successfulCommands+=@($command)}}
+    }
+    if($successfulCommands.Count -eq 0){return $true}
+    $response=Get-StructuredProperty $ReporterOutput 'response_text';if(-not $response.exists){throw 'Reporter response omits the successful command output and its concrete result.'};$text=[string]$response.value
+    if($changedPaths.Count -gt 0){$identified=@($changedPaths|Where-Object{$text.IndexOf($_,[StringComparison]::OrdinalIgnoreCase) -ge 0});if($identified.Count -eq 0){throw 'Reporter response omits a changed artifact path from the successful command result.'}}
+    $verifier=@($history|Where-Object{[string]$_.role -ceq 'verifier'}|Select-Object -Last 1);$verified=$verifier.Count -eq 1 -and $null -ne $verifier[0].result -and $verifier[0].result.verified -eq $true
+    if($verified -and $null -ne $Task){
+        $goal=[string](Get-StructuredProperty $Task 'goal').value;$context=Get-StructuredProperty $Task 'context';$numericSource=$goal;if($context.exists){$numericSource += [Environment]::NewLine + [string]$context.value};$findingProperty=Get-StructuredProperty $verifier[0].result 'findings';$evidenceProperty=Get-StructuredProperty $verifier[0].result 'evidence'
+        $verifierText=if($findingProperty.exists){@($findingProperty.value) -join ' '}else{''};if($evidenceProperty.exists){$verifierText+=' '+(@($evidenceProperty.value) -join ' ')}
+        $goalNumbers=@([regex]::Matches($numericSource,'(?<![\p{N}_])\d+(?:[.,]\d+)?(?![\p{N}_])')|ForEach-Object{$_.Value}|Select-Object -Unique)
+        $verifiedNumbers=@($goalNumbers|Where-Object{$verifierText -match [regex]::Escape($_)})
+        if($verifiedNumbers.Count -gt 0 -and $verifiedNumbers.Count -le 5){
+            $missingNumbers=[System.Collections.Generic.List[string]]::new();foreach($number in $verifiedNumbers){$pattern='(?<!\d)'+[regex]::Escape($number)+'(?!\d)';if($text -notmatch $pattern){$missingNumbers.Add([string]$number)}}
+            if($missingNumbers.Count -gt 0){throw ('Reporter response omits verified numeric result(s): {0}.' -f ($missingNumbers -join ', '))}
+        }
+    }
+
+    foreach($command in $successfulCommands){
+        $commandText=Get-StructuredProperty $command 'command';if($commandText.exists -and -not [string]::IsNullOrWhiteSpace([string]$commandText.value) -and $text.IndexOf(([string]$commandText.value).Trim(),[StringComparison]::OrdinalIgnoreCase) -lt 0){throw 'Reporter response omits the successful command output and its concrete result.'}
+        $stdout=Get-StructuredProperty $command 'stdout';if($stdout.exists){$markers=@(([string]$stdout.value -split '\r?\n')|ForEach-Object{$_.Trim()}|Where-Object{$_ -match '(?i)^Passed\s+\d+\s+[\w -]{1,50}\bcases?\.?$' -and $_.Length -le 160});foreach($marker in $markers){if($text.IndexOf($marker,[StringComparison]::OrdinalIgnoreCase) -lt 0){throw 'Reporter response omits the successful command output and its concrete result.'}}}
+    }
+    return $true
+}
+
 function Normalize-AgentReadOnlyReviewReporterOutput([object]$Task,[object]$State,[object]$Config,[object[]]$WorkspaceFiles,[object]$ReporterOutput) {
     if(Test-AgentCoreQueryNeedsExecutor $Task -or -not (Test-AgentCoreQueryRequestsReview $Task)){return $ReporterOutput}
     $history=@(Get-StructuredProperty $State 'history'|ForEach-Object{$_.value})
@@ -250,6 +329,26 @@ function Get-AgentReporterOutputLanguage([object]$Task,[object]$Config) {
     if($languages.Count -eq 1){return [string]$languages[0]}
     $last=$candidates|Sort-Object index|Select-Object -Last 1
     return [string]$last.language
+}
+
+function New-AgentUserVisibleOutputValidator([string]$Language,[string]$RoleId,[scriptblock]$RoleValidator=$null) {
+    if([string]::IsNullOrWhiteSpace($RoleId)){throw 'Role id is required for user-visible output validation.'}
+    $languageKind=if($Language -match '^(?i:Japanese|ja|日本語)$'){'Japanese'}elseif($Language -match '^(?i:English|en|英語)$'){'English'}else{''}
+    $languagePattern=if($languageKind -eq 'Japanese'){'[\p{IsHiragana}\p{IsKatakana}\p{IsCJKUnifiedIdeographs}]'}elseif($languageKind -eq 'English'){'[A-Za-z]'}else{''}
+    return {
+        param($Output)
+        if($null -eq $Output){throw 'Role output is required for user-visible language validation.'}
+        if(-not [string]::IsNullOrEmpty($languagePattern)){
+            foreach($field in @('role_text','response_text')){
+                $value=$Output.PSObject.Properties[$field]
+                if($null -eq $value -or [string]::IsNullOrWhiteSpace([string]$value.Value)){continue}
+                $text=[string]$value.Value
+                if([regex]::IsMatch($text,'\p{L}') -and -not [regex]::IsMatch($text,$languagePattern)){throw "Role '$RoleId' field '$field' must contain text in the configured $languageKind output language."}
+            }
+        }
+        if($null -ne $RoleValidator){& $RoleValidator $Output|Out-Null}
+        return $true
+    }.GetNewClosure()
 }
 
 function Normalize-AgentReporterVerificationFallback([object]$Task,[object]$State,[object]$Config,[object]$ReporterOutput,[string]$Reason='') {
@@ -353,7 +452,10 @@ function Assert-AgentReporterResponseCompleteness([object]$ReporterOutput,[objec
     $text=([string]$response.value).Trim()
     if([string]::IsNullOrWhiteSpace($text)){throw 'Reporter response is an empty response and does not answer the user''s query.'}
     if($text -match '(?i)^(?:the\s+)?user(?:''s)?\s+question\s+(?:has\s+been|was)\s+answered\s+(?:correctly|accurately)[.!]?\s*$|^(?:i\s+(?:have\s+)?(?:provided|given)\s+(?:the\s+)?(?:accurate|correct)\s+answer|(?:the\s+)?(?:accurate|correct)\s+answer\s+(?:has\s+been\s+)?provided)[.!]?\s*$|^(?:(?:ユーザーの)?質問に)?\s*(?:対して[、,]?\s*)?(?:正しく\s*(?:答えました|回答しました)|(?:正確な)?回答を\s*(?:提示しました|しました)|正確にお答えしました)[。.!！]?\s*$'){throw 'Reporter response does not contain a concrete answer to the user''s query; it reports answer status only.'}
-    if($text -match '(?is)^\s*ユーザーは.{0,240}(?:求めていました|質問でした)[。.!！？]?\s*モデルは.{0,180}(?:理解\s*(?:しました|しています)|把握\s*しました)[。.!！？]?\s*$|^\s*(?:the\s+)?user\s+(?:asked|wanted).{0,240}(?:the\s+)?(?:model|workflow).{0,180}(?:understood|recognized|selected)[.?!]?\s*$|^\s*the\s+user\s+is\s+asking\s+for.{0,240},?\s*not\s+a\s+new\s+(?:implementation|plan).{0,60}$'){throw 'Reporter response does not contain a concrete answer to the user''s query; it summarizes the request and workflow instead.'}
+    $compactJapaneseText=[regex]::Replace($text,'\s+','')
+    $japaneseProcessSummary=$compactJapaneseText -match '(?is)^ユーザーは.{0,240}(?:求めていました|質問でした)[。.!！？]?モデルは.{0,180}(?:理解(?:しました|しています)|把握しました)[。.!！？]?$|^この(?:質問|依頼).{0,240}(?:求めているのではない|求めていません|必要はない).{0,160}(?:ユーザー|依頼者).{0,220}(?:求めているので|求めているため).{0,100}(?:新しい|実装|計画|手順).{0,120}$'
+    $englishProcessSummary=$text -match '(?is)^\s*(?:the\s+)?user\s+(?:asked|wanted).{0,240}(?:the\s+)?(?:model|workflow).{0,180}(?:understood|recognized|selected)[.?!]?\s*$|^\s*the\s+user\s+is\s+asking\s+for.{0,240},?\s*not\s+a\s+new\s+(?:implementation|plan).{0,60}$'
+    if($japaneseProcessSummary -or $englishProcessSummary){throw 'Reporter response does not contain a concrete answer to the user''s query; it summarizes the request and workflow instead.'}
     $goal='';if($null -ne $Task){$goalValue=Get-StructuredProperty $Task 'goal';if($goalValue.exists){$goal=[string]$goalValue.value}}
     $asksAboutRoles=$goal -match '(?i)\b(?:roles?|workflow|agent|which role)\b|ロール|役割|ワークフロー|エージェント'
     if(-not $asksAboutRoles -and $text -match '(?is)(?:この\s*質問|ユーザー\s*の\s*質問|ユーザーは).{0,240}(?:調査|researcher|planner|reviewer|executor|verifier|役割|ロール).{0,160}(?:必要|適切|最も|担当)|(?:this|the).{0,80}question.{0,180}(?:researcher|planner|reviewer|executor|verifier).{0,120}(?:role|appropriate|most suitable|best suited)'){throw 'Reporter response does not contain a concrete answer to the user''s query; it only describes role selection.'}
@@ -607,6 +709,8 @@ function Get-AgentProposedChangeText([object]$Change,[object[]]$WorkspaceFiles) 
         $before=[string]$source[0].content
     }
     if($action -eq 'delete'){return ''}
+    $operations=@($Change.operations);$replaceOperations=@($operations|Where-Object{[string]$_.op -ceq 'replace'})
+    if($replaceOperations.Count -gt 0){if($operations.Count -ne 1){throw "Cannot validate requested headings because replace must be the only operation for '$path'."};$replacement=$replaceOperations[0];if([int]$replacement.count -ne 0 -or @($replacement.lines).Count -eq 0){throw "Cannot validate requested headings because replace is inconsistent for '$path'."};return (@($replacement.lines|ForEach-Object{[string]$_}) -join "`n")}
     [string[]]$sourceLines=@();if(-not [string]::IsNullOrEmpty($before)){$sourceLines=[string[]]($before -split "`r`n|`n|`r")}
     $lines=[System.Collections.Generic.List[string]]::new();$cursor=0
     foreach($operation in @($Change.operations)){
@@ -634,7 +738,7 @@ function Normalize-AgentOperationLineTerminators([object]$ExecutorOutput) {
     $changes=Get-StructuredProperty $ExecutorOutput 'file_changes';if(-not $changes.exists){return $ExecutorOutput}
     foreach($change in @($changes.value)){
         foreach($operation in @($change.operations)){
-            if([string]$operation.op -notin @('insert','delete')){continue}
+            if([string]$operation.op -notin @('insert','delete','replace')){continue}
             $lines=@($operation.lines)
             for($index=0;$index -lt $lines.Count;$index++){
                 $line=[string]$lines[$index]
@@ -648,6 +752,34 @@ function Normalize-AgentOperationLineTerminators([object]$ExecutorOutput) {
     return $ExecutorOutput
 }
 
+function Convert-AgentArtifactSectionsToWorkspaceChanges([object]$Task,[object[]]$WorkspaceFiles,[object]$ExecutorOutput) {
+    $sections=Get-StructuredProperty $ExecutorOutput 'artifact_sections'
+    if(-not $sections.exists){return $ExecutorOutput}
+    $paths=@(Get-AgentExplicitArtifactPaths $Task);$headings=@(Get-AgentExplicitArtifactHeadings $Task)
+    if($paths.Count -ne 1 -or $headings.Count -eq 0 -or (Get-AgentExplicitArtifactAction $Task ([string]$paths[0])) -cne 'create'){throw 'Structured artifact sections require one explicitly requested new file and at least one exact heading.'}
+    $sectionObject=$sections.value
+    $actualHeadings=@($sectionObject.PSObject.Properties|ForEach-Object{$_.Name})
+    $missing=@($headings|Where-Object{$requiredHeading=[string]$_;-not ($actualHeadings|Where-Object{[string]$_ -ceq $requiredHeading})})
+    $unexpected=@($actualHeadings|Where-Object{$actualHeading=[string]$_;-not ($headings|Where-Object{[string]$_ -ceq $actualHeading})})
+    if($missing.Count -gt 0){throw ('Structured artifact is missing required artifact section(s): {0}' -f ($missing -join ', '))}
+    if($unexpected.Count -gt 0){throw ('Structured artifact contains unrequested section(s): {0}' -f ($unexpected -join ', '))}
+    $lines=[System.Collections.Generic.List[string]]::new()
+    foreach($heading in $headings){
+        $sectionProperty=$sectionObject.PSObject.Properties[[string]$heading]
+        if($null -eq $sectionProperty -or [string]::IsNullOrWhiteSpace([string]$sectionProperty.Value)){throw "Structured artifact section '$heading' has empty content."}
+        $lines.Add([string]$heading)
+        foreach($line in ([string]$sectionProperty.Value -split "`r`n|`n|`r")){if(-not [string]::IsNullOrWhiteSpace($line)){$lines.Add([string]$line)}}
+    }
+    $contentLines=@($lines.ToArray())
+    $maximumLines=Get-AgentExplicitArtifactMaximumLines $Task
+    if($null -ne $maximumLines -and $contentLines.Count -gt [int]$maximumLines){throw "Structured artifact exceeds its explicit line limit ($($contentLines.Count)/$maximumLines)."}
+    $change=[pscustomobject][ordered]@{path=[string]$paths[0];action='create';base_hash='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';operations=@([pscustomobject][ordered]@{op='insert';count=0;lines=$contentLines})}
+    $normalized=[ordered]@{}
+    foreach($property in $ExecutorOutput.PSObject.Properties){if($property.Name -cnotin @('artifact_sections','file_changes')){$normalized[$property.Name]=$property.Value}}
+    $normalized.file_changes=@($change)
+    return [pscustomobject]$normalized
+}
+
 function Normalize-AgentRequestedArtifactHeadings([object]$Task,[object]$ExecutorOutput) {
     $required=@(Get-AgentExplicitArtifactHeadings $Task)
     if($required.Count -eq 0){return $ExecutorOutput}
@@ -657,7 +789,7 @@ function Normalize-AgentRequestedArtifactHeadings([object]$Task,[object]$Executo
     foreach($heading in $required){if(([string]$heading).Length -gt $maximumHeadingLength){$maximumHeadingLength=([string]$heading).Length}}
     foreach($change in @($changes.value)){
         foreach($operation in @($change.operations)){
-            if([string]$operation.op -cne 'insert'){continue}
+            if([string]$operation.op -notin @('insert','replace')){continue}
             $lines=@($operation.lines)
             for($lineIndex=0;$lineIndex -lt $lines.Count;$lineIndex++){
                 $line=[string]$lines[$lineIndex]
@@ -824,6 +956,8 @@ function Agent-ValidateTask([object]$Task) {
     Assert-AgentPlainText ([string]$goalProperty.value) 'Task goal' -AllowMultiline
     $contextProperty=Get-StructuredProperty $Task 'context';if($contextProperty.exists){Assert-AgentPlainText ([string]$contextProperty.value) 'Task context' -AllowMultiline}
     $constraintProperty=Get-StructuredProperty $Task 'constraints';if($constraintProperty.exists){if($constraintProperty.value -is [string] -or @($constraintProperty.value).Count -gt 256){throw 'Task constraints must be an array containing at most 256 items.'};foreach($constraint in @($constraintProperty.value)){if($constraint -isnot [string]){throw 'Task constraints must be an array of strings.'};Assert-AgentPlainText $constraint 'Task constraint' -AllowMultiline}}
+    $approvedCommandsProperty=Get-StructuredProperty $Task 'approved_command_ids';if($approvedCommandsProperty.exists){$approvedCommands=$approvedCommandsProperty.value;if($approvedCommands -is [string] -or ($approvedCommands -isnot [System.Array] -and $approvedCommands -isnot [System.Collections.IList]) -or @($approvedCommands).Count -gt 64){throw 'Task approved_command_ids must be an array containing at most 64 command IDs.'};$approvedIds=@();foreach($commandId in @($approvedCommands)){if($commandId -isnot [string] -or $commandId -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' -or $approvedIds -contains $commandId){throw 'Task approved_command_ids contains an invalid or duplicate command ID.'};$approvedIds+=([string]$commandId)}}
+    $policyHashesProperty=Get-StructuredProperty $Task 'approved_command_policy_hashes';if($policyHashesProperty.exists){$policyHashes=$policyHashesProperty.value;if($null -eq $policyHashes -or $policyHashes -is [string] -or $policyHashes -is [System.Array] -or ($policyHashes -isnot [System.Collections.IDictionary] -and $policyHashes -isnot [System.Management.Automation.PSCustomObject])){throw 'Task approved_command_policy_hashes must be an object.'};$hashIds=if($policyHashes -is [System.Collections.IDictionary]){@($policyHashes.Keys|ForEach-Object{[string]$_})}else{@($policyHashes.PSObject.Properties|Where-Object{$_.MemberType -in @('NoteProperty','Property')}|ForEach-Object{$_.Name})};if(@($hashIds|Where-Object{$_ -notin $approvedIds}).Count -gt 0 -or @($approvedIds|Where-Object{$_ -notin $hashIds}).Count -gt 0){throw 'Task command policy fingerprints must match the approved command IDs.'};foreach($commandId in $approvedIds){$fingerprint=if($policyHashes -is [System.Collections.IDictionary]){[string]$policyHashes[$commandId]}else{[string]$policyHashes.PSObject.Properties[$commandId].Value};if($fingerprint -notmatch '^[a-f0-9]{64}$'){throw 'Task command policy fingerprint is invalid.'}}}
     $roleIds = @()
     foreach ($role in $rolesProperty.value) {
         $roleIdProperty = Get-StructuredProperty $role 'id'

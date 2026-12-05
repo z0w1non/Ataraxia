@@ -26,6 +26,12 @@
       "default_icon": "dialog-text",
       "actions": ["confirm", "cancel", "close"]
     },
+    "readonly_text": {
+      "inputs": ["title", "message", "value", "icon", "primary_label"],
+      "outputs": [],
+      "default_icon": "dialog-text",
+      "actions": ["ok"]
+    },
     "file_picker": {
       "inputs": ["title", "initial_directory", "patterns"],
       "outputs": ["path", "cancelled"],

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([string]$OutputPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Ataraxia.exe'))
 
 Set-StrictMode -Version Latest
@@ -44,5 +44,12 @@ try {
 } finally {$sourceImage.Dispose()}
 & $compiler[0] /nologo /target:winexe "/out:$resolvedOutput" "/win32icon:$iconPath" $sourcePath
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $resolvedOutput -PathType Leaf)) { throw 'Ataraxia launcher compilation failed.' }
+$sourceHash=(Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
+$executableHash=(Get-FileHash -LiteralPath $resolvedOutput -Algorithm SHA256).Hash.ToLowerInvariant()
+$defaultOutput=[IO.Path]::GetFullPath((Join-Path $projectRoot 'Ataraxia.exe'))
+$manifestPath=if([string]::Equals($resolvedOutput,$defaultOutput,[StringComparison]::OrdinalIgnoreCase)){Join-Path $projectRoot 'launcher/AtaraxiaLauncher.build.json'}else{$resolvedOutput+'.build.json'}
+$manifest=[ordered]@{launcher_source_sha256=$sourceHash;executable_sha256=$executableHash;built_utc=[DateTime]::UtcNow.ToString('o')}
+[IO.File]::WriteAllText($manifestPath,(ConvertTo-Json -InputObject $manifest -Depth 4),[Text.UTF8Encoding]::new($false))
 Write-Output "Launcher built: $resolvedOutput"
+Write-Output "Build manifest: $manifestPath"
 Write-Output "Icon built: $iconPath"

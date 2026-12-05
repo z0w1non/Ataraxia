@@ -35,7 +35,7 @@ function New-AtaraxiaDialogContract {
 
 function Invoke-AtaraxiaDialogContract([object]$Contract,[scriptblock]$Renderer) {
     if($null -eq $Contract -or [string]::IsNullOrWhiteSpace([string]$Contract.contract_id) -or [int]$Contract.schema_version -ne 1){throw 'Dialog contract is invalid.'}
-    if($Contract.kind -notin @('message','confirm','input','multiline','file_picker','folder_picker')){throw "Unsupported dialog contract kind: $($Contract.kind)"}
+    if($Contract.kind -notin @('message','confirm','input','multiline','readonly_text','file_picker','folder_picker')){throw "Unsupported dialog contract kind: $($Contract.kind)"}
     if($Renderer -isnot [scriptblock]){throw 'Dialog renderer adapter must be provided.'}
     $raw=& $Renderer $Contract
     return ConvertTo-AtaraxiaDialogContractResult $Contract $raw
@@ -43,13 +43,14 @@ function Invoke-AtaraxiaDialogContract([object]$Contract,[scriptblock]$Renderer)
 
 function ConvertTo-AtaraxiaDialogContractResult([object]$Contract,[object]$raw) {
     if($null -eq $Contract -or [string]::IsNullOrWhiteSpace([string]$Contract.contract_id) -or [int]$Contract.schema_version -ne 1){throw 'Dialog contract is invalid.'}
-    if($Contract.kind -notin @('message','confirm','input','multiline','file_picker','folder_picker')){throw "Unsupported dialog contract kind: $($Contract.kind)"}
+    if($Contract.kind -notin @('message','confirm','input','multiline','readonly_text','file_picker','folder_picker')){throw "Unsupported dialog contract kind: $($Contract.kind)"}
     $outputs=[ordered]@{}
     switch([string]$Contract.kind){
         'confirm' {if($null -ne $raw -and $raw -isnot [bool]){throw 'Confirm dialog renderer must return a boolean or null.'};$outputs.confirmed=[bool]$raw}
         {$_ -in @('input','multiline')} {if($null -ne $raw -and $raw -isnot [string]){throw 'Input dialog renderer must return text or null.'};$outputs.value=if($null -eq $raw){''}else{[string]$raw};$outputs.cancelled=($null -eq $raw)}
         {$_ -in @('file_picker','folder_picker')} {if($null -ne $raw -and $raw -isnot [string]){throw 'Path dialog renderer must return a path or null.'};$outputs.path=if($null -eq $raw){''}else{[string]$raw};$outputs.cancelled=($null -eq $raw)}
         'message' {}
+        'readonly_text' {}
     }
     $declaredOutputs=@($Contract.outputs)
     foreach($name in $declaredOutputs){if(-not $outputs.Contains([string]$name)){throw "Dialog renderer did not produce the declared output: $name"}}

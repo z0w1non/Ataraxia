@@ -1,0 +1,275 @@
+﻿{
+  "schema_version": 1,
+  "suites": [
+    {
+      "id": "all",
+      "description": "基本テスト全件",
+      "patterns": [],
+      "source_paths": [
+        "tests/run_tests.ps1",
+        "tests/TestSuiteSelection.ps1"
+      ]
+    },
+    {
+      "id": "local-model",
+      "description": "接続、Tokenizer、音声・画像、モデルAdapter",
+      "patterns": [
+        "(?i)(KoboldCpp|LM Studio|local model|Local connection|local embedding|tokeniz|Whisper|transcri|microphone|push to talk|image caption|companion model|multimodal|audio)",
+        "(?i)token[- ]count"
+      ],
+      "source_paths": [
+        "locales/en.json",
+        "locales/ja.json",
+        "scripts/adapters/ModelFileSystemAdapter.ps1",
+        "scripts/adapters/SystemSpeechAdapter.ps1",
+        "scripts/adapters/WinMmAudioCapture.cs",
+        "scripts/adapters/WpfEmojiPickerAdapter.ps1",
+        "scripts/adapters/WpfMediaAttachmentAdapter.ps1",
+        "scripts/adapters/WpfMessageTokenCountAdapter.ps1",
+        "scripts/GuiAudioTranscription.ps1",
+        "scripts/GuiImageCaptioning.ps1",
+        "scripts/GuiMessageTokenCount.ps1",
+        "scripts/GuiMicrophoneCapture.ps1",
+        "scripts/KoboldCppApi.ps1",
+        "scripts/KoboldCppConnectionProfiles.ps1",
+        "scripts/KoboldCppSettings.ps1",
+        "scripts/lmstudio-tokenizer-bridge.mjs",
+        "scripts/LmStudioTokenizer.ps1",
+        "scripts/presentation/AtaraxiaWindow.xaml",
+        "scripts/WorkspaceReferenceRetrieval.ps1",
+        "tests/run_koboldcpp_audio_transcription_e2e.ps1",
+        "scripts/adapters/ModelFileSystemAdapter.ps1"
+      ]
+    },
+    {
+      "id": "workflow",
+      "description": "Core契約、ロール実行、ワークフロー、Harness",
+      "patterns": [
+        "(?i)(Core|workflow|role|executor|reporter|researcher|Improver|phase|agent harness|process runner|command policy|task execution|artifact|security reviewer|benchmark|harness|Live information E2E)"
+      ],
+      "source_paths": [
+        "configs/agent-harness.json",
+        "configs/role-contracts.json",
+        "data/default-user/sysprompt",
+        "scripts/AgentCore.ps1",
+        "scripts/AgentCoreWorkflowBenchmark.ps1",
+        "scripts/AgentHarness.ps1",
+        "scripts/AgentProfiles.ps1",
+        "scripts/AgentRoleExecution.ps1",
+        "scripts/AgentState.ps1",
+        "scripts/AgentValidation.ps1",
+        "scripts/AgentWorkflow.ps1",
+        "scripts/CommonPrompts.ps1",
+        "scripts/Invoke-Agent.ps1",
+        "scripts/Measure-AgentCoreWorkflowBenchmark.ps1",
+        "scripts/StructuredData.ps1",
+        "tests/run_core_chain_disabled_e2e.ps1",
+        "tests/run_explicit_reference_attachment_e2e.ps1",
+        "tests/run_koboldcpp_workflow_e2e.ps1",
+        "tests/run_non_reporter_failure_e2e.ps1",
+        "tests/run_reporter_continuation_e2e.ps1",
+        "tests/WorkflowE2eSupport.ps1"
+      ]
+    },
+    {
+      "id": "conversation",
+      "description": "会話、セッション、履歴、応答候補",
+      "patterns": [
+        "(?i)(conversation|session|history|message translation|message token|response candidate|checkpoint|summary|import|export|turn status|entry|keyboard selection|related-history|narration|tag|response duration|model comparison|alternative model response|follow-up suggestion)"
+      ],
+      "source_paths": [
+        "locales/en.json",
+        "locales/ja.json",
+        "scripts/adapters/SystemSpeechAdapter.ps1",
+        "scripts/adapters/WpfEmojiPickerAdapter.ps1",
+        "scripts/adapters/WpfMessageTokenCountAdapter.ps1",
+        "scripts/ConversationExport.ps1",
+        "scripts/ConversationImport.ps1",
+        "scripts/ConversationStore.ps1",
+        "scripts/GuiConversationModel.ps1",
+        "scripts/GuiModelComparison.ps1",
+        "scripts/GuiFollowUpSuggestions.ps1",
+        "scripts/GuiEmojiPicker.ps1",
+        "scripts/GuiMessageTranslation.ps1",
+        "scripts/adapters/WpfFollowUpSuggestionAdapter.ps1",
+        "scripts/GuiNarration.ps1",
+        "scripts/GuiRelatedConversationSearch.ps1",
+        "scripts/GuiRequestApplication.ps1",
+        "scripts/GuiRequestQueue.ps1",
+        "scripts/presentation/AtaraxiaWindow.xaml",
+        "scripts/QuickRequestTemplates.ps1",
+        "scripts/SessionStore.ps1",
+        "scripts/SessionSummary.ps1",
+        "tests/run_explicit_reference_attachment_e2e.ps1"
+      ]
+    },
+    {
+      "id": "workspace",
+      "description": "作業対象、添付、知識、ファイル安全",
+      "patterns": [
+        "(?i)(workspace|project|document|knowledge|reference|attachment|retrieval|diff|file|reparse|path|manifest|artifact|snapshot|local command)"
+      ],
+      "source_paths": [
+        "configs/agent-harness.json",
+        "scripts/adapters/ModelFileSystemAdapter.ps1",
+        "scripts/adapters/WpfMediaAttachmentAdapter.ps1",
+        "scripts/AgentCoreWorkflowBenchmark.ps1",
+        "scripts/AgentHarness.ps1",
+        "scripts/AgentKnowledgeNotes.ps1",
+        "scripts/AgentValidation.ps1",
+        "scripts/ConversationImport.ps1",
+        "scripts/Invoke-Agent.ps1",
+        "scripts/QuickRequestTemplates.ps1",
+        "scripts/StructuredData.ps1",
+        "scripts/WorkspaceReferenceRetrieval.ps1",
+        "tests/run_explicit_reference_attachment_e2e.ps1"
+      ]
+    },
+    {
+      "id": "presentation",
+      "description": "GUI、WPF、テーマ、表示とアクセシビリティ",
+      "patterns": [
+        "(?i)(GUI|theme|WPF|dialog|SVG|visual|layout|control|localiz|mouse|progress|composer|startup|launcher|screen state|font|motion|width|Markdown display|PowerShell scripts parse|Design policy|follow-up suggestion|artifact preview)",
+        "(?i)(explicit web search|SearXNG|web search)"
+      ],
+      "source_paths": [
+        "assets/ui-icons",
+        "locales/en.json",
+        "locales/ja.json",
+        "scripts/adapters/WpfContextMenuAdapter.ps1",
+        "scripts/adapters/WpfDialogAdapter.ps1",
+        "scripts/adapters/WpfEmojiPickerAdapter.ps1",
+        "scripts/adapters/WpfGuiViewAdapter.ps1",
+        "scripts/adapters/WpfMessageTokenCountAdapter.ps1",
+        "scripts/adapters/WpfModelComparisonAdapter.ps1",
+        "scripts/adapters/WpfFollowUpSuggestionAdapter.ps1",
+        "scripts/adapters/WpfWorkspaceArtifactPreviewAdapter.ps1",
+        "scripts/adapters/WpfModelParameterAdapter.ps1",
+        "scripts/adapters/WpfProjectDrawerAdapter.ps1",
+        "scripts/adapters/WpfSmoothExpanderAdapter.ps1",
+        "scripts/adapters/WpfThemeAdapter.ps1",
+        "scripts/GuiApplication.ps1",
+        "scripts/GuiWorkspaceArtifactPreview.ps1",
+        "scripts/GuiConversationModel.ps1",
+        "scripts/GuiFollowUpSuggestions.ps1",
+        "scripts/GuiDialogContracts.ps1",
+        "scripts/GuiDialogs.ps1",
+        "scripts/GuiDisplaySettings.ps1",
+        "scripts/GuiEmojiPicker.ps1",
+        "scripts/GuiErrorLogging.ps1",
+        "scripts/GuiLocalizedPresentation.ps1",
+        "scripts/GuiMarkdownModel.ps1",
+        "scripts/GuiMessageTranslation.ps1",
+        "scripts/GuiNarration.ps1",
+        "scripts/GuiNavigationState.ps1",
+        "scripts/GuiPresentationPort.ps1",
+        "scripts/GuiProcessApplication.ps1",
+        "scripts/GuiRequestApplication.ps1",
+        "scripts/GuiRequestQueue.ps1",
+        "scripts/presentation/AtaraxiaWindow.xaml",
+        "scripts/QuickRequestTemplates.ps1",
+        "scripts/Start-AtaraxiaGui.ps1",
+        "tests/run_wpf_control_tests.ps1",
+        "scripts/adapters",
+        "scripts/GuiWebSearch.ps1",
+        "scripts/adapters/SearxngSearchAdapter.ps1",
+        "scripts/adapters/WpfWebSearchAdapter.ps1"
+      ]
+    },
+    {
+      "id": "settings",
+      "description": "設定、構成、モデルパラメータ、保存",
+      "patterns": [
+        "(?i)(settings|configuration|config|parameter|preset|profile|spinner|server|model selection|JSON|repair|validation|unsafe|security|atomic|store|persist|storage|default project)"
+      ],
+      "source_paths": [
+        "configs/config.example.json",
+        "configs/gui-dialog-contracts.json",
+        "configs/gui-themes.json",
+        "configs/koboldcpp-settings.json",
+        "locales/en.json",
+        "locales/ja.json",
+        "scripts/adapters/WpfDialogAdapter.ps1",
+        "scripts/adapters/WpfModelParameterAdapter.ps1",
+        "scripts/adapters/WpfProjectDrawerAdapter.ps1",
+        "scripts/adapters/WpfThemeAdapter.ps1",
+        "scripts/GuiDialogContracts.ps1",
+        "scripts/GuiDisplaySettings.ps1",
+        "scripts/GuiErrorLogging.ps1",
+        "scripts/KoboldCppConnectionProfiles.ps1",
+        "scripts/KoboldCppSettings.ps1",
+        "scripts/Start-AtaraxiaGui.ps1",
+        "scripts/StructuredData.ps1"
+      ]
+    },
+    {
+      "id": "prompts",
+      "description": "Prompt Inspector、macro、入力境界",
+      "patterns": [
+        "(?i)(prompt|macro|token count|completion|instruction|Core recognizes|Core classifies)",
+        "(?i)token[- ]count"
+      ],
+      "source_paths": [
+        "configs/role-contracts.json",
+        "data/default-user/sysprompt",
+        "scripts/AgentProfiles.ps1",
+        "scripts/CommonPrompts.ps1",
+        "scripts/PromptInspection.ps1",
+        "scripts/QuickRequestTemplates.ps1",
+        "scripts/StructuredData.ps1"
+      ]
+    },
+    {
+      "id": "test-infrastructure",
+      "description": "テスト登録、分類、実行選択の健全性",
+      "patterns": [
+        "(?i)test suite catalog"
+      ],
+      "source_paths": [
+        "tests",
+        "tests/README.md",
+        "tests/run_core_chain_disabled_e2e.ps1",
+        "tests/run_explicit_reference_attachment_e2e.ps1",
+        "tests/run_koboldcpp_audio_transcription_e2e.ps1",
+        "tests/run_koboldcpp_workflow_e2e.ps1",
+        "tests/run_launcher_smoke.ps1",
+        "tests/run_lmstudio_tokenizer_bridge_integration.ps1",
+        "tests/run_non_reporter_failure_e2e.ps1",
+        "tests/run_reporter_continuation_e2e.ps1",
+        "tests/run_test_suite_catalog.ps1",
+        "tests/run_tests.ps1",
+        "tests/run_wpf_control_tests.ps1",
+        "tests/test-suites.json",
+        "tests/TestSuiteSelection.ps1",
+        "tests/WorkflowE2eSupport.ps1"
+      ]
+    },
+    {
+      "id": "startup",
+      "description": "ランチャー、アプリ起動、設定初期化",
+      "patterns": [
+        "(?i)(startup|launch|launcher|Ataraxia\\.exe|GUI instance identity|default project)"
+      ],
+      "source_paths": [
+        "assets/branding",
+        "Ataraxia.exe",
+        "launcher",
+        "scripts/Start-AtaraxiaGui.ps1",
+        "tests/run_launcher_smoke.ps1",
+        "tools/Build-Ataraxia.ps1"
+      ]
+    },
+    {
+      "id": "documentation",
+      "description": "README、仕様、研究・障害資料",
+      "patterns": [
+        "(?i)(documentation|engineering knowledge|README|SPECIFICATION|research document)"
+      ],
+      "source_paths": [
+        "AGENTS.md",
+        "README.md",
+        "docs"
+      ]
+    }
+  ]
+}

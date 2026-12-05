@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 
 internal static class AtaraxiaLauncher
@@ -12,6 +13,8 @@ internal static class AtaraxiaLauncher
         string errorLogPath = null;
         var childErrors = new StringBuilder();
         var childOutput = new StringBuilder();
+        bool startupCheck = false;
+        bool startupCheckFull = false;
         try
         {
             string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -31,9 +34,21 @@ internal static class AtaraxiaLauncher
             command.Append(QuoteArgument(script));
             foreach (string arg in args)
             {
+                if (String.Equals(arg, "--startup-check", StringComparison.OrdinalIgnoreCase))
+                {
+                    startupCheck = true;
+                    continue;
+                }
+                if (String.Equals(arg, "--startup-check-full", StringComparison.OrdinalIgnoreCase))
+                {
+                    startupCheckFull = true;
+                    continue;
+                }
                 command.Append(' ');
                 command.Append(QuoteArgument(arg));
             }
+            if (startupCheck) command.Append(" -StartupCheck");
+            if (startupCheckFull) command.Append(" -StartupCheckFull");
 
             var start = new ProcessStartInfo
             {
@@ -102,8 +117,21 @@ internal static class AtaraxiaLauncher
                 }
                 catch (Exception) { }
             }
+            if (!startupCheck && !startupCheckFull && Environment.UserInteractive) ShowStartupFailure(errorLogPath, ex);
             return 1;
         }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int MessageBox(IntPtr window, string text, string caption, uint type);
+
+    private static void ShowStartupFailure(string logPath, Exception exception)
+    {
+        string message = "Ataraxia could not start." + Environment.NewLine + Environment.NewLine +
+            exception.Message + Environment.NewLine + Environment.NewLine +
+            "Startup details: " + (logPath ?? "The error log could not be written.");
+        try { MessageBox(IntPtr.Zero, message, "Ataraxia startup error", 0x10u); }
+        catch (Exception) { }
     }
 
     private static string CreateErrorLogPath(bool useTemporaryDirectory)

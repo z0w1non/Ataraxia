@@ -2,9 +2,40 @@
 . (Join-Path $PSScriptRoot 'StructuredData.ps1')
 . (Join-Path $PSScriptRoot 'WorkspaceDiff.ps1')
 . (Join-Path $PSScriptRoot 'WorkspaceReaderPort.ps1')
+. (Join-Path $PSScriptRoot 'WorkspaceReferenceRetrieval.ps1')
 . (Join-Path $PSScriptRoot 'WorkspaceFileStorePort.ps1')
 . (Join-Path $PSScriptRoot 'JsonFileStore.ps1')
 . (Join-Path $PSScriptRoot 'ProcessRunnerPort.ps1')
+
+function Assert-AgentHarnessCommandRules([object]$Rules) {
+    if($null -eq $Rules -or $Rules -is [string] -or ($Rules -isnot [System.Array] -and $Rules -isnot [System.Collections.IList])){throw 'Agent harness allowed_commands must be an array.'}
+    $seenIds=@()
+    foreach($rule in $Rules){
+        if($null -eq $rule -or [string]::IsNullOrWhiteSpace([string]$rule.id) -or $seenIds -contains [string]$rule.id){throw 'Agent harness command IDs must be unique and non-empty.'}
+        $seenIds+=([string]$rule.id)
+        if([string]::IsNullOrWhiteSpace([string]$rule.executable)){throw "Command '$($rule.id)' has no executable."}
+        $pattern=[string]$rule.arguments_regex
+        if(-not $pattern.StartsWith('^') -or -not $pattern.EndsWith('$')){throw "Command '$($rule.id)' arguments_regex must use start and end anchors."}
+        try{[regex]::new($pattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(1))|Out-Null}catch{throw "Command '$($rule.id)' arguments_regex is invalid. $($_.Exception.Message)"}
+        $timeout=0
+        if(-not [int]::TryParse([string]$rule.timeout_seconds,[ref]$timeout) -or $timeout -lt 1 -or $timeout -gt 3600){throw "Command '$($rule.id)' timeout_seconds must be between 1 and 3600."}
+    }
+    return $true
+}
+
+function Update-AgentHarnessCommandRules([object]$Settings,[string]$Json,[scriptblock]$Save) {
+    if($null -eq $Settings -or $Save -isnot [scriptblock]){throw 'Command policy update requires settings and a persistence function.'}
+    if([string]::IsNullOrWhiteSpace($Json) -or -not $Json.TrimStart().StartsWith('[')){throw 'Allowed commands must be a JSON array.'}
+    $rules=[object[]]@(ConvertFrom-AgentJsonText $Json 'Allowed command policy')
+    Assert-AgentHarnessCommandRules $rules|Out-Null
+    $candidate=ConvertFrom-AgentJsonText (ConvertTo-Json -InputObject $Settings -Depth 50 -Compress) 'Current harness settings'
+    $candidate.allowed_commands=@($rules)
+    $saveValue=ConvertFrom-AgentJsonText (ConvertTo-Json -InputObject $candidate -Depth 50 -Compress) 'Updated harness settings'
+    if($null -ne $saveValue.PSObject.Properties['source_path']){$saveValue.PSObject.Properties.Remove('source_path')}
+    & $Save $saveValue
+    if($null -ne $Settings.PSObject.Properties['source_path']){$candidate|Add-Member -NotePropertyName source_path -NotePropertyValue ([string]$Settings.source_path) -Force}
+    return $candidate
+}
 
 function Import-AgentHarnessSettings([object]$Config, [string]$ConfigPath = '',[object]$Dependencies=$null) {
     $configuredPath = if ($null -ne $Config.PSObject.Properties['agent_harness_path'] -and -not [string]::IsNullOrWhiteSpace([string]$Config.agent_harness_path)) { [string]$Config.agent_harness_path } else { 'agent-harness.json' }
@@ -15,22 +46,14 @@ function Import-AgentHarnessSettings([object]$Config, [string]$ConfigPath = '',[
     foreach ($key in @('max_file_bytes','max_total_bytes')) {
         if ($null -eq $settings.workspace.PSObject.Properties[$key] -or [long]$settings.workspace.$key -lt 1) { throw "Agent harness workspace.$key must be positive: $path" }
     }
+    try{$null=Get-AtaraxiaWorkspaceReferenceLimits $settings}catch{throw "Agent harness workspace reference settings are invalid: $path. $($_.Exception.Message)"}
     foreach ($key in @('max_media_bytes','max_total_media_bytes')) {
         if ($null -ne $settings.workspace.PSObject.Properties[$key] -and [long]$settings.workspace.$key -lt 1) { throw "Agent harness workspace.$key must be positive: $path" }
     }
     if ($null -ne $settings.workspace.PSObject.Properties['media_extensions']) {
-        foreach ($extension in $settings.workspace.media_extensions) { if ([string]$extension -notin @('.png','.jpg','.jpeg','.webp','.wav','.mp3')) { throw "Unsupported media extension in agent harness settings: $extension" } }
+        foreach ($extension in $settings.workspace.media_extensions) { if ([string]$extension -notin @('.png','.jpg','.jpeg','.webp','.wav','.mp3','.flac')) { throw "Unsupported media extension in agent harness settings: $extension" } }
     }
-    $seenIds = @()
-    foreach ($rule in @($settings.allowed_commands)) {
-        if ([string]::IsNullOrWhiteSpace([string]$rule.id) -or $seenIds -contains [string]$rule.id) { throw "Agent harness command IDs must be unique and non-empty: $path" }
-        $seenIds += [string]$rule.id
-        if ([string]::IsNullOrWhiteSpace([string]$rule.executable)) { throw "Command '$($rule.id)' has no executable: $path" }
-        $pattern = [string]$rule.arguments_regex
-        if (-not $pattern.StartsWith('^') -or -not $pattern.EndsWith('$')) { throw "Command '$($rule.id)' arguments_regex must use start and end anchors: $path" }
-        try { [regex]::new($pattern, [Text.RegularExpressions.RegexOptions]::CultureInvariant, [TimeSpan]::FromSeconds(1)) | Out-Null } catch { throw "Command '$($rule.id)' arguments_regex is invalid: $path. $($_.Exception.Message)" }
-        if ([int]$rule.timeout_seconds -lt 1 -or [int]$rule.timeout_seconds -gt 3600) { throw "Command '$($rule.id)' timeout_seconds must be between 1 and 3600: $path" }
-    }
+    try{Assert-AgentHarnessCommandRules @($settings.allowed_commands)|Out-Null}catch{throw "Agent harness command policy is invalid: $path. $($_.Exception.Message)"}
     $settings | Add-Member -NotePropertyName source_path -NotePropertyValue $path -Force
     return $settings
 }
@@ -103,25 +126,41 @@ function Get-AgentWorkspaceSnapshot([string]$WorkspaceDirectory, [object]$Settin
     return ,@($files | Sort-Object path)
 }
 
-function Get-AgentWorkspaceMedia([string]$WorkspaceDirectory, [object]$Settings, [object]$Dependencies=(New-AgentWorkspaceFileSystemDependencies),[object[]]$FileEntries=$null) {
+function Get-AgentWorkspaceMediaRelativePath([string]$WorkspaceDirectory,[string]$SelectedPath) {
+    if([string]::IsNullOrWhiteSpace($WorkspaceDirectory) -or [string]::IsNullOrWhiteSpace($SelectedPath)){throw 'Workspace and selected media paths are required.'}
+    $root=[IO.Path]::GetFullPath($WorkspaceDirectory);$file=[IO.Path]::GetFullPath($SelectedPath);$prefix=$root.TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
+    if(-not $file.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'Selected media must be inside the workspace.'}
+    return $file.Substring($prefix.Length).Replace('\','/')
+}
+
+function Get-AgentWorkspaceMedia([string]$WorkspaceDirectory, [object]$Settings, [object]$Dependencies=(New-AgentWorkspaceFileSystemDependencies),[object[]]$FileEntries=$null,[string[]]$MediaPaths=$null,[switch]$OnlySelectedMedia) {
     $workspaceSettings = $Settings.workspace
     $maxFileBytes = if ($null -ne $workspaceSettings.PSObject.Properties['max_media_bytes']) { [long]$workspaceSettings.max_media_bytes } else { 2097152 }
     $maxTotalBytes = if ($null -ne $workspaceSettings.PSObject.Properties['max_total_media_bytes']) { [long]$workspaceSettings.max_total_media_bytes } else { 8388608 }
-    $extensions = if ($null -ne $workspaceSettings.PSObject.Properties['media_extensions']) { @($workspaceSettings.media_extensions | ForEach-Object { ([string]$_).ToLowerInvariant() }) } else { @('.png','.jpg','.jpeg','.webp','.wav','.mp3') }
+    $extensions = if ($null -ne $workspaceSettings.PSObject.Properties['media_extensions']) { @($workspaceSettings.media_extensions | ForEach-Object { ([string]$_).ToLowerInvariant() }) } else { @('.png','.jpg','.jpeg','.webp','.wav','.mp3','.flac') }
     $ignoredDirectories = if ($null -ne $workspaceSettings.PSObject.Properties['ignored_directories']) { @($workspaceSettings.ignored_directories | ForEach-Object { [string]$_ }) } else { @('.git','.svn') }
-    $mimeTypes = @{ '.png'='image/png'; '.jpg'='image/jpeg'; '.jpeg'='image/jpeg'; '.webp'='image/webp'; '.wav'='audio/wav'; '.mp3'='audio/mpeg' }
+    $mimeTypes = @{ '.png'='image/png'; '.jpg'='image/jpeg'; '.jpeg'='image/jpeg'; '.webp'='image/webp'; '.wav'='audio/wav'; '.mp3'='audio/mpeg'; '.flac'='audio/flac' }
     $root = [IO.Path]::GetFullPath($WorkspaceDirectory)
     $media = [System.Collections.Generic.List[object]]::new()
+    $requestedPaths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);$matchedPaths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    if($OnlySelectedMedia){foreach($requestedPath in $MediaPaths){$normalizedPath=([string]$requestedPath).Replace('\','/');if([string]::IsNullOrWhiteSpace($normalizedPath) -or $normalizedPath.StartsWith('/') -or $normalizedPath -match '(^|/)\.\.?(/|$)' -or $normalizedPath -match '^[A-Za-z]:'){throw 'Selected media paths must be relative workspace paths without traversal.'};if(-not $requestedPaths.Add($normalizedPath)){throw "Selected media path '$normalizedPath' is duplicated."}}}
     $totalBytes = [long]0
     $imageCount = 0
     $audioCount = 0
-    $mediaFiles=if($null -eq $FileEntries){Get-AgentWorkspaceFileEntries $root $Settings $Dependencies}else{@($FileEntries)}
+    if($null -ne $FileEntries){$mediaFiles=@($FileEntries)}elseif($OnlySelectedMedia){
+        $selectedEntries=[System.Collections.Generic.List[object]]::new();$parentEntriesCache=@{}
+        foreach($relativePath in $requestedPaths){
+            try{$target=Resolve-AgentWorkspacePath $root ([string]$relativePath) $Dependencies.path_dependencies}catch{continue};$parent=[IO.Path]::GetDirectoryName($target);if(-not $parentEntriesCache.ContainsKey($parent)){$parentEntriesCache[$parent]=Get-AgentWorkspaceDirectoryEntries $Dependencies $parent};foreach($candidate in $parentEntriesCache[$parent]){if([string]::Equals([string]$candidate.full_path,$target,[StringComparison]::OrdinalIgnoreCase)){$selectedEntries.Add($candidate);break}}
+        }
+        $mediaFiles=@($selectedEntries.ToArray())
+    }else{$mediaFiles=Get-AgentWorkspaceFileEntries $root $Settings $Dependencies}
     foreach ($item in @($mediaFiles | Sort-Object full_path)) {
         $extension = $item.extension.ToLowerInvariant()
         if ($extensions -notcontains $extension -or -not $mimeTypes.ContainsKey($extension)) { continue }
         $rootPrefix=$root.TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)+'\'
         if(-not $item.full_path.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)){continue}
         $relativePath = $item.full_path.Substring($rootPrefix.Length).Replace('\','/')
+        if($OnlySelectedMedia -and -not $requestedPaths.Contains($relativePath)){continue}
         try{$null=Resolve-AgentWorkspacePath $root $relativePath $Dependencies.path_dependencies}catch{continue}
         if (@($relativePath -split '/' | Where-Object { $ignoredDirectories -contains $_ }).Count -gt 0) { continue }
         if ($item.length -gt $maxFileBytes -or $totalBytes + $item.length -gt $maxTotalBytes) { continue }
@@ -129,14 +168,26 @@ function Get-AgentWorkspaceMedia([string]$WorkspaceDirectory, [object]$Settings,
         else { if ($audioCount -ge 64) { continue }; $audioCount++ }
         $bytes = Read-AgentWorkspaceBytes $Dependencies $item.full_path
         $media.Add([pscustomobject][ordered]@{ path=$relativePath; mime_type=$mimeTypes[$extension]; sha256=(Get-AgentWorkspaceFileHash $Dependencies $item.full_path); byte_length=[long]$bytes.Length; data_base64=[Convert]::ToBase64String($bytes) })
+        $null=$matchedPaths.Add($relativePath)
         $totalBytes += [long]$bytes.Length
     }
+    if($OnlySelectedMedia){$missing=@($requestedPaths|Where-Object{-not $matchedPaths.Contains($_)});if($missing.Count -gt 0){throw "Selected media files are missing, unsupported, unsafe, or exceed configured limits: $($missing -join ', ')"}}
     return ,@($media)
 }
 
-function Get-AgentWorkspaceContext([string]$WorkspaceDirectory,[object]$Settings,[object]$Dependencies=(New-AgentWorkspaceFileSystemDependencies)) {
+function Assert-AgentInputMediaCapabilities([object[]]$Media,[object]$Config) {
+    $declared=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $capabilityProperty=if($null -ne $Config){$Config.PSObject.Properties['input_media_types']}else{$null}
+    if($null -ne $capabilityProperty){if($capabilityProperty.Value -isnot [System.Array]){throw 'Local connection input_media_types must be an array.'};foreach($value in $capabilityProperty.Value){if($value -isnot [string] -or [string]$value -notin @('image','audio') -or -not $declared.Add([string]$value)){throw 'Local connection input_media_types contains an invalid or duplicate capability.'}}}
+    foreach($item in @($Media)){$mime=[string]$item.mime_type;$kind=if($mime.StartsWith('image/',[StringComparison]::OrdinalIgnoreCase)){'image'}elseif($mime.StartsWith('audio/',[StringComparison]::OrdinalIgnoreCase)){'audio'}else{throw "Unsupported attached media type '$mime'."};if(-not $declared.Contains($kind)){throw "Selected local model profile does not declare support for attached $kind input."}}
+}
+
+function Get-AgentWorkspaceContext([string]$WorkspaceDirectory,[object]$Settings,[object]$Dependencies=(New-AgentWorkspaceFileSystemDependencies),[string[]]$MediaPaths=$null,[switch]$OnlySelectedMedia,[string]$Query='',[System.Collections.IDictionary]$ReferenceCache=$null,[string[]]$ReferencePaths=$null,[object]$ExpectedSourceHashes=$null) {
     $entries=Get-AgentWorkspaceFileEntries $WorkspaceDirectory $Settings $Dependencies
-    return [pscustomobject][ordered]@{files=(Get-AgentWorkspaceSnapshot $WorkspaceDirectory $Settings $Dependencies $entries);media=(Get-AgentWorkspaceMedia $WorkspaceDirectory $Settings $Dependencies $entries)}
+    $files=Get-AgentWorkspaceSnapshot $WorkspaceDirectory $Settings $Dependencies $entries;$references=@()
+    if(-not [string]::IsNullOrWhiteSpace($Query)){$limits=Get-AtaraxiaWorkspaceReferenceLimits $Settings;$provider=$null;$fingerprint='bm25';if($null -ne $Dependencies.PSObject.Properties['reference_embedding_provider'] -and $Dependencies.reference_embedding_provider -is [scriptblock]){$provider=$Dependencies.reference_embedding_provider;$fingerprint=if($null -ne $Dependencies.PSObject.Properties['reference_embedding_fingerprint']){[string]$Dependencies.reference_embedding_fingerprint}else{'local_embeddings'}};$signature=Get-AtaraxiaWorkspaceReferenceCacheSignature $files $fingerprint;$queryHash=Get-AtaraxiaWorkspaceReferenceHash $Query;$sameSources=($null -ne $ReferenceCache -and $ReferenceCache.Contains('signature') -and [string]$ReferenceCache['signature'] -ceq $signature -and $ReferenceCache.Contains('documents'));if($sameSources -and $ReferenceCache.Contains('query_hash') -and [string]$ReferenceCache['query_hash'] -ceq $queryHash -and $ReferenceCache.Contains('references')){$references=@($ReferenceCache['references'])}else{$referenceDocuments=$null;if($sameSources){$referenceDocuments=@($ReferenceCache['documents'])}else{$referenceDocuments=Get-AtaraxiaWorkspaceReferenceDocuments $WorkspaceDirectory $entries $Settings $Dependencies $limits.max_file_bytes $limits.max_total_bytes $limits.max_files $files};$references=Find-AtaraxiaWorkspaceReferenceChunks $referenceDocuments $Query $limits.max_results $limits.max_context_bytes $limits.chunk_characters $provider $limits.max_embedding_chunks;if($null -ne $ReferenceCache){$ReferenceCache['signature']=$signature;$ReferenceCache['documents']=@($referenceDocuments);$ReferenceCache['query_hash']=$queryHash;$ReferenceCache['references']=@($references)}}}
+    $explicitReferences=Get-AtaraxiaExplicitWorkspaceAttachments $WorkspaceDirectory $ReferencePaths $entries $Settings $Dependencies $ExpectedSourceHashes
+    return [pscustomobject][ordered]@{files=$files;media=(Get-AgentWorkspaceMedia $WorkspaceDirectory $Settings $Dependencies $entries $MediaPaths -OnlySelectedMedia:$OnlySelectedMedia);references=@($references)+@($explicitReferences)}
 }
 
 function ConvertTo-AgentMessageContent([string]$Text, [object[]]$Media = @()) {
@@ -147,7 +198,7 @@ function ConvertTo-AgentMessageContent([string]$Text, [object[]]$Media = @()) {
             $url = "data:$($item.mime_type);base64,$($item.data_base64)"
             $parts.Add([pscustomobject][ordered]@{ type='image_url'; image_url=[pscustomobject][ordered]@{ url=$url } })
         } elseif ([string]$item.mime_type -like 'audio/*') {
-            $audioFormat = if ([string]$item.mime_type -eq 'audio/wav') { 'wav' } else { 'mp3' }
+            $audioFormat = switch ([string]$item.mime_type) { 'audio/wav' { 'wav' } 'audio/mpeg' { 'mp3' } 'audio/flac' { 'flac' } default { 'mp3' } }
             $parts.Add([pscustomobject][ordered]@{ type='input_audio'; input_audio=[pscustomobject][ordered]@{ data=$item.data_base64; format=$audioFormat } })
         }
     }
@@ -179,6 +230,13 @@ function Resolve-AgentWorkspacePath([string]$WorkspaceDirectory, [string]$Relati
 
 function Convert-AgentOperationsToText([string]$Before, [object[]]$Operations) {
     if ([string]::IsNullOrEmpty($Before)) { $sourceLines = [string[]]@() } else { $sourceLines = [string[]](Get-ArtifactTextLines $Before) }
+    $replaceOperations=@($Operations|Where-Object{[string]$_.op -ceq 'replace'})
+    if($replaceOperations.Count -gt 0){
+        if($Operations.Count -ne 1){throw 'A replace operation must be the only operation in a whole-file change.'}
+        $replacement=$replaceOperations[0];$replacementLines=@($replacement.lines|ForEach-Object{[string]$_})
+        if([int]$replacement.count -ne 0 -or $replacementLines.Count -eq 0){throw 'Invalid replace operation in workspace diff.'}
+        return $replacementLines -join "`r`n"
+    }
     $outputLines = [System.Collections.Generic.List[string]]::new()
     $cursor = 0
     foreach ($operation in $Operations) {
@@ -204,7 +262,7 @@ function Convert-AgentOperationsToText([string]$Before, [object[]]$Operations) {
             default { throw "Unsupported workspace diff operation: $op" }
         }
     }
-    if ($cursor -ne $sourceLines.Count) { throw 'Workspace diff does not cover the complete base file.' }
+    if ($cursor -ne $sourceLines.Count) { throw "Workspace diff does not cover the complete base file; consumed $cursor of $($sourceLines.Count) base lines. For a complete replacement, use one replace operation with the full new file lines; otherwise append retain or delete operations to consume all remaining source lines." }
     return $outputLines -join "`r`n"
 }
 
@@ -424,5 +482,46 @@ function Invoke-AgentCommandBatch([object]$Settings, [string]$WorkspaceDirectory
     $resolvedCommands = @($Commands | ForEach-Object { Resolve-AgentAllowedCommand $Settings $_ })
     $results = @()
     foreach ($command in $Commands) { $results += Invoke-AgentAllowedCommand $Settings $WorkspaceDirectory $command $Dependencies }
+    return $results
+}
+
+function Get-AgentCommandPolicyFingerprint([object]$Rule) {
+    if($null -eq $Rule){throw 'A command policy rule is required for approval.'}
+    $canonical=[ordered]@{id=[string]$Rule.id;executable=[string]$Rule.executable;arguments_regex=[string]$Rule.arguments_regex;timeout_seconds=[int]$Rule.timeout_seconds};$json=ConvertTo-Json -InputObject $canonical -Compress -Depth 4;$bytes=[Text.Encoding]::UTF8.GetBytes($json);$sha=[Security.Cryptography.SHA256]::Create();try{$hash=$sha.ComputeHash($bytes)}finally{$sha.Dispose()};return ([BitConverter]::ToString($hash)).Replace('-','').ToLowerInvariant()
+}
+
+function Get-AgentTaskApprovedCommandIds([object]$Settings,[object]$Task) {
+    if($null -eq $Settings -or $null -eq $Settings.PSObject.Properties['allowed_commands']){throw 'Command settings do not expose allowed_commands.'}
+    $property=if($null -eq $Task){$null}else{$Task.PSObject.Properties['approved_command_ids']};$requested=@()
+    if($null -ne $property){$raw=$property.Value;if($raw -is [string] -or ($raw -isnot [System.Array] -and $raw -isnot [System.Collections.IList]) -or @($raw).Count -gt 64){throw 'Task approved_command_ids must be an array containing at most 64 command IDs.'};$requested=@($raw)}
+    $ids=@();foreach($id in @($requested)){if($id -isnot [string] -or $id -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' -or $ids -contains $id){throw 'Task approved_command_ids contains an invalid or duplicate command ID.'};$ids+=([string]$id)}
+    $hashesProperty=if($null -eq $Task){$null}else{$Task.PSObject.Properties['approved_command_policy_hashes']};$hashes=if($null -eq $hashesProperty){$null}else{$hashesProperty.Value}
+    foreach($id in $ids){$rule=@($Settings.allowed_commands|Where-Object{[string]$_.id -ceq $id}|Select-Object -First 1);if($rule.Count -ne 1){throw "Task approves a command that is not in the current global policy: $id."};if($null -eq $hashes){throw "Task command approval is missing its policy fingerprint: $id."};$stored=$null;if($hashes -is [System.Collections.IDictionary]){if($hashes.Contains($id)){$stored=[string]$hashes[$id]}}else{$storedProperty=$hashes.PSObject.Properties[$id];if($null -ne $storedProperty){$stored=[string]$storedProperty.Value}};$expected=Get-AgentCommandPolicyFingerprint $rule[0];if([string]$stored -cne $expected){throw "Task command approval is stale or invalid and must be reviewed again: $id."}}
+    return @($Settings.allowed_commands|Where-Object{$ids -contains [string]$_.id}|ForEach-Object{[string]$_.id})
+}
+
+function Update-AgentTaskCommandApprovals([object]$Settings,[object]$Task,[string]$Json,[scriptblock]$Save) {
+    if($null -eq $Task -or $Save -isnot [scriptblock]){throw 'Task command approval update requires a task and a persistence function.'}
+    if([string]::IsNullOrWhiteSpace($Json) -or $Json.TrimStart()[0] -ne '['){throw 'Task command approvals must be a JSON array of command IDs.'}
+    $null=ConvertFrom-AgentJsonText $Json 'Task command approvals';$wrapper=ConvertFrom-AgentJsonText ('{"items":'+$Json+'}') 'Task command approvals';$parsed=$wrapper.items
+    if($parsed -isnot [System.Array] -and $parsed -isnot [System.Collections.IList]){throw 'Task command approvals must be a JSON array of command IDs.'}
+    $candidate=ConvertFrom-AgentJsonText (ConvertTo-Json -InputObject $Task -Depth 100 -Compress) 'Current task definition';$policyHashes=[ordered]@{}
+    foreach($id in @($parsed)){$rule=@($Settings.allowed_commands|Where-Object{[string]$_.id -ceq [string]$id}|Select-Object -First 1);if($rule.Count -ne 1){throw "Task approves a command that is not in the current global policy: $id."};$policyHashes[[string]$id]=Get-AgentCommandPolicyFingerprint $rule[0]}
+    $candidate|Add-Member -NotePropertyName approved_command_ids -NotePropertyValue @($parsed) -Force;$candidate|Add-Member -NotePropertyName approved_command_policy_hashes -NotePropertyValue $policyHashes -Force
+    $null=Get-AgentTaskApprovedCommandIds $Settings $candidate
+    & $Save $candidate
+    return $candidate
+}
+
+function Resolve-AgentTaskCommandBatch([object]$Settings,[object]$Task,[object[]]$Commands) {
+    $approved=Get-AgentTaskApprovedCommandIds $Settings $Task
+    if(@($Commands).Count -gt 64){throw 'A role may run at most 64 task-approved commands in one stage.'}
+    $resolved=@(foreach($command in $Commands){if([string]$command.command_id -notin $approved){throw "Local command is not approved for task: $($command.command_id)."};Resolve-AgentAllowedCommand $Settings $command})
+    return $resolved
+}
+
+function Invoke-AgentTaskCommandBatch([object]$Settings,[object]$Task,[string]$WorkspaceDirectory,[object[]]$Commands,[object]$Dependencies=$null) {
+    $resolvedCommands=@(Resolve-AgentTaskCommandBatch $Settings $Task $Commands);$results=@()
+    foreach($resolved in $resolvedCommands){$command=[pscustomobject]@{command_id=[string]$resolved.id;arguments=@($resolved.arguments)};$results+=Invoke-AgentAllowedCommand $Settings $WorkspaceDirectory $command $Dependencies}
     return $results
 }

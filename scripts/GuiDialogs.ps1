@@ -20,7 +20,7 @@ function New-AtaraxiaGuiDialogService([object]$Definitions,[scriptblock]$CreateC
     return [pscustomobject][ordered]@{definitions=$Definitions;create_contract=$CreateContract;resolve_result=$ResolveResult;text_resolver=$TextResolver;renderer=$Renderer;path_picker=$PathPicker}
 }
 
-function Invoke-AtaraxiaGuiDialogService([object]$Service,[ValidateSet('message','input','multiline','project_name','common_prompt','path_picker')][string]$Operation,[object[]]$Arguments) {
+function Invoke-AtaraxiaGuiDialogService([object]$Service,[ValidateSet('message','input','multiline','project_name','common_prompt','path_picker','readonly_text')][string]$Operation,[object[]]$Arguments) {
     if($null -eq $Service){throw 'Dialog service is required.'}
     $create=$Service.create_contract;$text=$Service.text_resolver;$resolve=$Service.resolve_result
     switch($Operation){
@@ -47,6 +47,13 @@ function Invoke-AtaraxiaGuiDialogService([object]$Service,[ValidateSet('message'
             $folder=($Kind -eq 'folder');$contractKind=if($folder){'folder_picker'}else{'file_picker'};$icon=if($folder){'dialog-folder'}else{'dialog-file'};$primary=if($folder){& $text 'gui_choose_folder'}else{& $text 'gui_open_file'}
             $contract=& $create $Service.definitions $contractKind $Title '' '' $icon $primary (& $text 'gui_cancel')
             $raw=& $Service.path_picker $contract $InitialDirectory $Patterns
+            $normalized=ConvertTo-AtaraxiaDialogContractResult $contract $raw
+            return & $resolve $contract $normalized
+        }
+        'readonly_text' {
+            $Title=[string]$Arguments[0];$Value=[string]$Arguments[1];$Message=if($Arguments.Count -gt 2){[string]$Arguments[2]}else{''}
+            $contract=& $create $Service.definitions 'readonly_text' $Title $Message $Value 'dialog-text' (& $text 'gui_ok') ''
+            $raw=& $Service.renderer $contract
             $normalized=ConvertTo-AtaraxiaDialogContractResult $contract $raw
             return & $resolve $contract $normalized
         }

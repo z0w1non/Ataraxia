@@ -4,8 +4,8 @@
 . (Join-Path $PSScriptRoot 'RoleContracts.ps1')
 . (Join-Path $PSScriptRoot 'CommonPrompts.ps1')
 
-function New-AgentDependencies([scriptblock]$CountTokens=$null,[scriptblock]$SendCompletion=$null) {
-    return [pscustomobject]@{count_tokens=$CountTokens;send_completion=$SendCompletion}
+function New-AgentDependencies([scriptblock]$CountTokens=$null,[scriptblock]$SendCompletion=$null,[scriptblock]$OnRequestPrepared=$null,[scriptblock]$OnTokenCountPrepared=$null,[scriptblock]$OnTokenCountCompleted=$null) {
+    return [pscustomobject]@{count_tokens=$CountTokens;send_completion=$SendCompletion;on_request_prepared=$OnRequestPrepared;on_token_count_prepared=$OnTokenCountPrepared;on_token_count_completed=$OnTokenCountCompleted}
 }
 
 function Invoke-AgentTokenCounter([object]$Config,[object]$Value,[object]$Dependencies=$null,[string]$RoleId='') {
@@ -16,9 +16,13 @@ function Invoke-AgentTokenCounter([object]$Config,[object]$Value,[object]$Depend
     $timer=[Diagnostics.Stopwatch]::StartNew()
     Write-AgentRoleDebugEvent 'agent_token_count_started' ([ordered]@{role=$RoleId;kind=$kind;message_count=$messageCount;input_chars=$inputCharacters})
     try{
-        $count=if($dependency -is [scriptblock]){[int](& $dependency $Config $Value)}else{[int](Get-KoboldCppTokenCount $Config $Value)}
+        $tokenizerMode=Get-StructuredProperty $Config 'token_count_request_format'
+        $requestObserver=if($null -ne $Dependencies -and $null -ne $Dependencies.PSObject.Properties['on_token_count_prepared']){$Dependencies.on_token_count_prepared}else{$null};if($requestObserver -is [scriptblock]){$observer=$requestObserver;$observedRole=$RoleId;$requestObserver={param($Protocol,$Endpoint,$Request)& $observer $observedRole $Protocol $Endpoint $Request}.GetNewClosure()}
+        if($tokenizerMode.exists -and [string]$tokenizerMode.value -ceq 'lmstudio-sdk'){$sdkCounter=Get-StructuredProperty $Config 'lmstudio_token_counter';if($dependency -is [scriptblock]){$count=[int](& $dependency $Config $Value)}elseif($sdkCounter.exists -and $sdkCounter.value -is [scriptblock]){$count=[int](& $sdkCounter.value $Config $Value $requestObserver)}else{throw 'LM Studio SDK token-count adapter is not configured.'}}
+        else{$count=if($dependency -is [scriptblock]){[int](& $dependency $Config $Value)}else{[int](Get-KoboldCppTokenCount $Config $Value -OnRequestPrepared $requestObserver)}}
         $timer.Stop()
         Write-AgentRoleDebugEvent 'agent_token_count_completed' ([ordered]@{role=$RoleId;duration_ms=$timer.ElapsedMilliseconds;token_count=$count})
+        $completedObserver=if($null -ne $Dependencies -and $null -ne $Dependencies.PSObject.Properties['on_token_count_completed']){$Dependencies.on_token_count_completed}else{$null};if($completedObserver -is [scriptblock]){try{& $completedObserver $RoleId $kind $count $timer.ElapsedMilliseconds}catch{}}
         return $count
     }catch{
         $timer.Stop()
@@ -139,10 +143,10 @@ function Agent-ApplyLanguage([object]$Value, [object]$Config) {
     return $Value
 }
 
-function Agent-EnsureMessagesFit([object]$Config, [object[]]$Messages, [string]$RoleId, [object]$CompressorRoleConfig,[object]$Dependencies=$null) {
+function Agent-EnsureMessagesFit([object]$Config, [object[]]$Messages, [string]$RoleId, [object]$CompressorRoleConfig,[object]$Dependencies=$null,[int]$ResponseTokensOverride=0) {
     if ($null -eq $Config.override) { return ,$Messages }
     $contextSize = [int]$Config.override.context_size
-    $responseTokens = if ($null -ne $Config.override.PSObject.Properties['max_tokens']) { [int]$Config.override.max_tokens } elseif ($null -ne $Config.override.PSObject.Properties['max_completion_tokens']) { [int]$Config.override.max_completion_tokens } else { 0 }
+    $responseTokens = if($ResponseTokensOverride -gt 0){$ResponseTokensOverride}elseif ($null -ne $Config.override.PSObject.Properties['max_tokens']) { [int]$Config.override.max_tokens } elseif ($null -ne $Config.override.PSObject.Properties['max_completion_tokens']) { [int]$Config.override.max_completion_tokens } else { 0 }
     if ($contextSize -lt 1 -or $responseTokens -lt 1) { throw (Get-AppText 'context_size_invalid') }
     for ($contextAttempt = 0; ; $contextAttempt++) {
         $promptTokens = Invoke-AgentTokenCounter $Config $Messages $Dependencies $RoleId
@@ -186,24 +190,29 @@ function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$Respons
     $attempt = 0
     $initialLastMessageContent=$Messages[-1].content
     $retryTextForNextAttempt=''
+    $attemptMaxTokens=if($null -ne $Config.override -and $null -ne $Config.override.PSObject.Properties['max_tokens']){[int]$Config.override.max_tokens}elseif($null -ne $Config.override -and $null -ne $Config.override.PSObject.Properties['max_completion_tokens']){[int]$Config.override.max_completion_tokens}else{0}
     while ($true) {
         if($attempt -gt 0){$Messages[-1].content=$initialLastMessageContent}
         $contextFitTimer=[Diagnostics.Stopwatch]::StartNew()
         Write-AgentRoleDebugEvent 'agent_role_context_fit_started' ([ordered]@{role=$RoleId;attempt=$attempt;message_count=$Messages.Count})
-        try{$Messages = Agent-EnsureMessagesFit $Config $Messages $RoleId $CompressorRoleConfig $Dependencies;$contextFitTimer.Stop();Write-AgentRoleDebugEvent 'agent_role_context_fit_completed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$contextFitTimer.ElapsedMilliseconds;message_count=$Messages.Count})}catch{$contextFitTimer.Stop();Write-AgentRoleDebugEvent 'agent_role_context_fit_failed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$contextFitTimer.ElapsedMilliseconds;exception_type=$_.Exception.GetType().FullName});throw}
+        try{$Messages = Agent-EnsureMessagesFit $Config $Messages $RoleId $CompressorRoleConfig $Dependencies $attemptMaxTokens;$contextFitTimer.Stop();Write-AgentRoleDebugEvent 'agent_role_context_fit_completed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$contextFitTimer.ElapsedMilliseconds;message_count=$Messages.Count})}catch{$contextFitTimer.Stop();Write-AgentRoleDebugEvent 'agent_role_context_fit_failed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$contextFitTimer.ElapsedMilliseconds;exception_type=$_.Exception.GetType().FullName});throw}
         if(-not [string]::IsNullOrWhiteSpace($retryTextForNextAttempt)){if($Messages[-1].content -is [string]){$Messages[-1].content+="`r`n`r`n$retryTextForNextAttempt"}else{$Messages[-1].content=@($Messages[-1].content)+@([pscustomobject][ordered]@{type='text';text=$retryTextForNextAttempt})}}
         $formatType=Get-StructuredProperty $ResponseFormat 'type';$isSchemaConstrained=($formatType.exists -and [string]$formatType.value -eq 'json_schema')
         $thinkingEnabled=$false;if(-not $isSchemaConstrained -and $null -ne $Config.PSObject.Properties['thinking_enabled']){$thinkingEnabled=[bool]$Config.thinking_enabled}
-        $bodyObject = @{ messages = $Messages; stream = $false; response_format = $ResponseFormat; chat_template_kwargs=@{enable_thinking=$thinkingEnabled} }
-        if($isSchemaConstrained){$bodyObject.reasoning_effort='none'}
+        $protocol=if($null -ne $Config.PSObject.Properties['protocol']){[string]$Config.protocol}else{'koboldcpp'}
+        $bodyObject = @{ messages = $Messages; stream = $false; response_format = $ResponseFormat }
+        if($protocol -eq 'koboldcpp'){$bodyObject.chat_template_kwargs=@{enable_thinking=$thinkingEnabled};if($isSchemaConstrained){$bodyObject.reasoning_effort='none'}}
         if ($null -ne $Config.override) {
-            foreach ($property in $Config.override.PSObject.Properties) { $bodyObject[$property.Name] = $property.Value }
+            foreach ($property in $Config.override.PSObject.Properties) { if($protocol -eq 'koboldcpp' -or $property.Name -in @('max_tokens','max_completion_tokens','temperature','top_p','presence_penalty','frequency_penalty','stop')){$bodyObject[$property.Name] = $property.Value} }
             $bodyObject.response_format = $ResponseFormat
         }
+        if($attemptMaxTokens -gt 0){if($bodyObject.ContainsKey('max_tokens')){$bodyObject['max_tokens']=$attemptMaxTokens}elseif($bodyObject.ContainsKey('max_completion_tokens')){$bodyObject['max_completion_tokens']=$attemptMaxTokens}}
         if($RoleId -eq 'security_reviewer' -and $bodyObject.ContainsKey('max_tokens') -and $bodyObject['max_tokens'] -is [ValueType] -and [int]$bodyObject['max_tokens'] -gt 1024){$bodyObject['max_tokens']=1024}
-        $bodyObject.chat_template_kwargs=@{enable_thinking=$thinkingEnabled}
+        if($null -ne $Config.PSObject.Properties['model_id'] -and -not [string]::IsNullOrWhiteSpace([string]$Config.model_id)){$bodyObject['model']=[string]$Config.model_id}
+        if($protocol -eq 'koboldcpp'){$bodyObject.chat_template_kwargs=@{enable_thinking=$thinkingEnabled}}
         if($attempt -gt 0 -and $isSchemaConstrained -and $bodyObject.ContainsKey('temperature') -and $null -ne $bodyObject['temperature'] -and $bodyObject['temperature'] -is [ValueType] -and [double]$bodyObject['temperature'] -gt 0.2){$bodyObject['temperature']=0.2}
         $requestTimer=[Diagnostics.Stopwatch]::StartNew()
+        $requestObserver=if($null -ne $Dependencies -and $null -ne $Dependencies.PSObject.Properties['on_request_prepared']){$Dependencies.on_request_prepared}else{$null};if($requestObserver -is [scriptblock]){& $requestObserver $RoleId $attempt ([pscustomobject]$bodyObject)}
         Write-AgentRoleDebugEvent 'agent_model_request_started' ([ordered]@{role=$RoleId;attempt=$attempt;timeout_seconds=300;max_tokens=if($bodyObject.ContainsKey('max_tokens')){$bodyObject['max_tokens']}else{$null};temperature=if($bodyObject.ContainsKey('temperature')){$bodyObject['temperature']}else{$null}})
         try{$response = Invoke-AgentCompletion $Config $bodyObject $Dependencies}catch{$requestTimer.Stop();Write-AgentRoleDebugEvent 'agent_model_request_failed' ([ordered]@{role=$RoleId;attempt=$attempt;duration_ms=$requestTimer.ElapsedMilliseconds;exception_type=$_.Exception.GetType().FullName});throw}
         $requestTimer.Stop()
@@ -233,13 +242,16 @@ function Agent-InvokeRole([object]$Config, [object[]]$Messages, [object]$Respons
             $validationTimer.Stop()
             $validationError=$_.Exception.Message
             Write-AgentRoleDebugEvent 'agent_model_response_rejected' ([ordered]@{role=$RoleId;attempt=$attempt;validation_ms=$validationTimer.ElapsedMilliseconds;response_chars=$text.Length;exception_type=$_.Exception.GetType().FullName;failure_category=(Get-AgentModelResponseFailureCategory $RoleId $validationError);retry_available=($limit -eq -1 -or $attempt -lt $limit)})
+            if($RoleId -ne 'security_reviewer' -and [string]$messageParts.finish_reason -ceq 'length' -and $attemptMaxTokens -gt 0 -and $attemptMaxTokens -lt 4096){$previousMaxTokens=$attemptMaxTokens;$attemptMaxTokens=[Math]::Min(4096,$attemptMaxTokens*2);Write-AgentRoleDebugEvent 'agent_model_retry_budget_increased' ([ordered]@{role=$RoleId;attempt=$attempt;finish_reason='length';previous_max_tokens=$previousMaxTokens;next_max_tokens=$attemptMaxTokens;maximum_max_tokens=4096});$validationError='The previous generation reached its output-token limit before producing a valid structured result.'}
             $retryText = "## Retry Instructions`r`nYour previous response failed JSON parsing, output schema validation, or role-specific output validation. Validation feedback: $validationError`r`nCorrect the field, JSON path, or reported output issue, then regenerate the complete response. Return only a JSON object that satisfies the required fields, types, and allowed values."
+            if($validationError -match "field '(?<field>role_text|response_text)' must contain text in the configured (?<language>Japanese|English) output language"){$fieldName=$Matches['field'];$languageName=$Matches['language'];$localizedCorrection=if($fieldName -ceq 'role_text'){"User-visible summary correction: Rewrite only role_text in $languageName. Keep the other valid fields, especially response_text, unchanged. A brief translation or localized description is sufficient."}else{"User-visible answer correction: Rewrite only response_text in $languageName. Keep the other valid fields, especially role_text, unchanged. Answer the user's query directly."};$retryText+="`r`n$localizedCorrection"}
             if($RoleId -eq 'core'){$retryText+="`r`nFor a workflow validation failure, correct the reported role, stage identifier, ordering, or other workflow issue. For a schema violation, treat the path in the validation feedback as the exact field to fix. Do not omit required workflow fields or add fields that the schema does not allow. Never omit the top-level `workflow` property: every response must contain a `workflow` object with a `roles` array containing at least one available work role, even for a simple request. If no specialist role seems necessary, select the most appropriate available work role."}
             if($RoleId -eq 'executor'){$retryText+="`r`nKeep the regenerated response concise and limited to the requested changes. Do not repeat headings or content. Use the minimum number of file changes and operations that satisfy the request; do not add explanatory prose to file contents unless requested. Preserve every required field and satisfy all explicitly requested artifact requirements. If required_artifact_headings is non-empty, copy every required heading exactly from that structured input as its own line; do not translate, paraphrase, inflect, add spaces, or correct the user's spelling. When the task requests bullet content beneath headings, do not return headings without their requested section content.";if($validationError -match 'missing explicitly requested artifact heading\(s\):\s*(.+)$'){$retryText+=(' The output is missing or misspells these exact heading strings: {0}. Replace near-matches with the exact corresponding values from `required_artifact_headings`.' -f $Matches[1])};if($validationError -match 'missing required bullet content:\s*(.+)$'){$retryText+=(' These requested sections are missing their required bullet content: {0}. Add at least one concise bullet under each exact heading.' -f $Matches[1])}}
-            if($RoleId -eq 'executor' -and $validationError -match 'Workspace (?:diff|change)|delete lines do not match|base hash|duplicate path|embedded line break|does not cover the complete base file'){$retryText+="`r`nExecutor diff correction: Use one file_changes entry per path, with no duplicate paths. For an existing file, copy its current base_hash and copy delete lines exactly from workspace_files in source order; operations must consume the original file exactly once. Use one logical line per lines item and never include embedded newlines. For a new file, use one create entry with the empty-file base hash and one insert operation whose lines array has one item per file line. Do not split one file across multiple change entries. Regenerate only changes that satisfy the complete-file diff contract; do not claim that rejected or unapplied changes were applied."}
+            if($RoleId -eq 'executor' -and $validationError -match 'Workspace (?:diff|change)|delete lines do not match|base hash|duplicate path|embedded line break|does not cover the complete base file'){$retryText+="`r`nExecutor diff correction: Use one file_changes entry per path, with no duplicate paths. For an existing file, copy its current base_hash. If the change replaces the whole file, prefer exactly one replace operation with count 0 and lines containing the complete new file; do not combine it with any other operation. For a partial edit, use retain for unchanged lines and copy deleted source lines exactly from workspace_files in source order, consuming the original file exactly once. If validation reports that only N of M base lines were consumed, use the single replace operation for a complete replacement or append retain/delete operations for the remaining original lines. Use one logical line per lines item and never include embedded newlines. For a new file, use one create entry with the empty-file base hash and one insert operation whose lines array has one item per file line. Do not split one file across multiple change entries. Regenerate only changes that satisfy the complete-file diff contract; do not claim that rejected or unapplied changes were applied."}
             if($RoleId -eq 'researcher' -and $validationError -match 'duplicate findings'){$retryText+="`r`nResearcher-specific correction: Remove repeated findings and keep only distinct, useful statements. Answer the query itself in one to eight concise findings; do not fill the findings array by repeating the same text. Do not copy this instruction into the output."}
             if($RoleId -eq 'researcher' -and $validationError -match 'only summarizes the request'){$retryText+="`r`nResearcher-specific correction: Do not classify, paraphrase, or summarize what the user asked. Provide the requested factual answer, explanation, comparison, translation, or analysis in one to eight concise findings. For a why question, state the result and explain its cause or governing rule. Do not copy this instruction into the output."}
             if($RoleId -eq 'reporter' -and $validationError -match 'blanket completion claim'){$retryText+="`r`nReporter-specific correction: The previous answer claimed overall completion even though verification covered only selected criteria. Do not claim overall completion or say that every/all requirements, constraints, or criteria are satisfied. In each user-visible field (`response_text`, `result`, and `role_text`), describe only the concrete criteria supported by verifier evidence and state that structural verification does not prove semantic correctness. Answer the user directly and concisely; when a security review was requested, include its recorded risk level and only attributed evidence-backed findings or unresolved conditions. Do not copy this instruction into the output."}
+            if($RoleId -eq 'reporter' -and $validationError -match 'successful command output|changed artifact path|verified numeric result'){$retryText+="`r`nReporter-specific correction: The previous answer omitted a changed file, verified values, or recorded test result. Name at least one path from the Executor result file_changes, include the recorded successful command and its exact short success output, and include all concise numeric results from the user request that the Verifier confirmed. Do not recap only that work or testing occurred. Use the configured output language."}
             if($RoleId -eq 'reporter' -and $validationError -match 'without executor command evidence|omits the requested disclosure that no test command was run'){$retryText+="`r`nReporter-specific correction: No Executor command record shows that a test or runtime behavior was executed. Report only that the Verifier inspected the source and the assertion text. Explicitly state that no test command was run; do not say that tests passed, the test works, or the program ran successfully."}
             if($RoleId -eq 'reporter' -and $validationError -match 'summarizes the request and workflow'){$retryText+="`r`nReporter-specific correction: Do not classify, paraphrase, or summarize what the user asked, and do not describe which role or workflow handled it. Answer the user's actual query directly in the response_text field. For an information question, state the fact, value, or explanation itself; if the user asks why, state the result and explain its cause or governing rule. Do not copy this instruction into the output."}
             if($RoleId -eq 'reporter' -and $validationError -match 'only describes role selection'){$retryText+="`r`nReporter-specific correction: Do not mention role selection, role names, or workflow choice unless the user directly asked about them. Answer the user's actual query directly in the response_text field. For a why question, state the result and explain its cause or governing rule; ground the answer in the latest work-role findings. Do not copy this instruction into the output."}
@@ -273,7 +285,7 @@ function ConvertTo-AgentKoboldCppResponseSchema([object]$Schema) {
     return $copy
 }
 
-function Agent-GetSchema([string]$Role, [object]$RoleConfig = $null,[int]$MaxWorkflowRoles=0,[string]$PreferredWorkflowRole='',[string[]]$AllowedCommandIds=$null,[object[]]$WorkspaceFiles=$null,[string[]]$AllowedWorkflowRoles=$null,[string[]]$RequiredArtifactHeadings=$null,[string[]]$RequiredArtifactPaths=$null,[string[]]$RequiredArtifactActions=$null) {
+function Agent-GetSchema([string]$Role, [object]$RoleConfig = $null,[int]$MaxWorkflowRoles=0,[string]$PreferredWorkflowRole='',[string[]]$AllowedCommandIds=$null,[object[]]$WorkspaceFiles=$null,[string[]]$AllowedWorkflowRoles=$null,[string[]]$RequiredArtifactHeadings=$null,[string[]]$RequiredArtifactPaths=$null,[string[]]$RequiredArtifactActions=$null,[int]$RequiredArtifactMaxLines=0) {
     if ($null -eq $RoleConfig -or $null -eq $RoleConfig.PSObject.Properties['output_schema']) { throw (Get-AppText 'schema_missing' @($Role)) }
     $schema=ConvertTo-AgentKoboldCppResponseSchema $RoleConfig.output_schema
     if($Role -eq 'core'){
@@ -309,6 +321,22 @@ function Agent-GetSchema([string]$Role, [object]$RoleConfig = $null,[int]$MaxWor
         $fileChanges.items.properties.path|Add-Member -NotePropertyName enum -NotePropertyValue @($RequiredArtifactPaths) -Force
         if($null -ne $RequiredArtifactActions -and $RequiredArtifactActions.Count -gt 0){$fileChanges.items.properties.action|Add-Member -NotePropertyName enum -NotePropertyValue @($RequiredArtifactActions) -Force}
         if($null -eq $RequiredArtifactActions -or $RequiredArtifactActions.Count -eq 0 -or @($RequiredArtifactActions|Where-Object{$_ -ne 'delete'}).Count -gt 0){$fileChanges.items.properties.operations|Add-Member -NotePropertyName minItems -NotePropertyValue 1 -Force}
+    }
+    if($Role -eq 'executor' -and $RequiredArtifactMaxLines -gt 0 -and $null -ne $RequiredArtifactPaths -and $RequiredArtifactPaths.Count -eq 1 -and $null -ne $RequiredArtifactActions -and $RequiredArtifactActions.Count -eq 1 -and $RequiredArtifactActions[0] -ceq 'create'){
+        $operations=$schema.properties.file_changes.items.properties.operations
+        $operations|Add-Member -NotePropertyName maxItems -NotePropertyValue 1 -Force
+        $insertVariant=@($operations.items.anyOf|Where-Object{$_.properties.op.enum -contains 'insert'}|Select-Object -First 1)
+        if($insertVariant.Count -ne 1){throw 'Executor schema does not define a single insert operation for a bounded new artifact.'}
+        $insertVariant[0].properties.lines|Add-Member -NotePropertyName maxItems -NotePropertyValue $RequiredArtifactMaxLines -Force
+        $operations.items|Add-Member -NotePropertyName anyOf -NotePropertyValue @($insertVariant[0]) -Force
+    }
+    if($Role -eq 'executor' -and $null -ne $RequiredArtifactHeadings -and $RequiredArtifactHeadings.Count -gt 0 -and $null -ne $RequiredArtifactPaths -and $RequiredArtifactPaths.Count -eq 1 -and $null -ne $RequiredArtifactActions -and $RequiredArtifactActions.Count -eq 1 -and $RequiredArtifactActions[0] -ceq 'create'){
+        $sectionProperties=[ordered]@{}
+        foreach($heading in $RequiredArtifactHeadings){if([string]::IsNullOrWhiteSpace([string]$heading) -or $null -ne $sectionProperties[[string]$heading]){throw 'Required artifact headings must be non-empty and unique.'};$sectionProperties[[string]$heading]=[pscustomobject][ordered]@{type='string';minLength=1;pattern='\S'}}
+        $sections=[pscustomobject][ordered]@{type='object';properties=[pscustomobject]$sectionProperties;required=@($RequiredArtifactHeadings);additionalProperties=$false}
+        $schema.properties|Add-Member -NotePropertyName 'artifact_sections' -NotePropertyValue $sections -Force
+        $schema.properties.PSObject.Properties.Remove('file_changes')
+        $schema.required=@(@($schema.required)|Where-Object{$_ -cne 'file_changes'})+@('artifact_sections')
     }
     return @{ type='json_schema'; json_schema=@{ name=($Role -replace '[^a-zA-Z0-9_-]','_') + '_response'; strict=$true; schema=$schema } }
 }
@@ -385,6 +413,27 @@ function Get-AgentTokenBalancedSplit([object]$Config,[string]$Text,[object]$Depe
     return [pscustomobject]@{left=$left;right=$right;left_tokens=$leftTokens;total_tokens=$totalTokens}
 }
 
+function Resolve-AgentPromptComponents([object]$Config,[string]$RoleId) {
+    $property=Get-StructuredProperty $Config 'agent_prompt_components';if(-not $property.exists -or $null -eq $property.value){return ''}
+    $components=$property.value;if($components -is [string] -or $components -is [System.Collections.IDictionary] -or $components -isnot [System.Collections.IEnumerable]){throw 'Agent prompt components must be an array.'};$items=@($components);if($items.Count -gt 64){throw 'Agent prompt component count exceeds the 64 item limit.'}
+    $availableProperty=Get-StructuredProperty $Config 'available_workflow_role_ids';if(-not $availableProperty.exists -or $availableProperty.value -is [string] -or $availableProperty.value -is [System.Collections.IDictionary] -or $availableProperty.value -isnot [System.Collections.IEnumerable]){throw 'Agent prompt components require the available workflow role IDs.'}
+    $systemManaged=@('core','router','context_compressor','session_namer');$available=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);foreach($availableId in @($availableProperty.value)){if($availableId -isnot [string] -or $availableId -notmatch '^[A-Za-z][A-Za-z0-9._-]{0,63}$' -or $availableId -in $systemManaged -or -not $available.Add($availableId)){throw 'Available workflow role IDs for prompt components are invalid.'}}
+    $componentIds=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);$selected=[System.Collections.Generic.List[object]]::new();$totalBytes=0
+    foreach($component in $items){
+        if($component -isnot [pscustomobject]){throw 'Agent prompt components must be objects.'}
+        foreach($field in @('id','name','content','order','enabled','roles')){if($null -eq $component.PSObject.Properties[$field]){throw "Agent prompt component is missing '$field'."}}
+        $id=[string]$component.id;$name=[string]$component.name;$content=[string]$component.content;if($id -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' -or -not $componentIds.Add($id)){throw 'Agent prompt component IDs must be unique safe identifiers.'}
+        if([string]::IsNullOrWhiteSpace($name) -or $name.Length -gt 64 -or $name -match '[\x00-\x1F\x7F]'){throw 'Agent prompt component names must contain 1 to 64 visible characters.'}
+        if([string]::IsNullOrWhiteSpace($content)){throw 'Agent prompt component content must not be empty.'};try{$contentBytes=[Text.UTF8Encoding]::new($false,$true).GetByteCount($content)}catch{throw 'Agent prompt component content contains invalid Unicode text.'};if($contentBytes -gt 16384){throw 'Agent prompt component content exceeds the 16 KiB size limit.'};$totalBytes+=$contentBytes;if($totalBytes -gt 65536){throw 'Combined agent prompt components exceed the 64 KiB size limit.'}
+        if($component.order -isnot [int] -and $component.order -isnot [long] -and $component.order -isnot [int16] -and $component.order -isnot [byte]){throw 'Agent prompt component order must be an integer.'};if([long]$component.order -lt 0 -or [long]$component.order -gt 1000000){throw 'Agent prompt component order is outside the supported range.'}
+        if($component.enabled -isnot [bool]){throw 'Agent prompt component enabled must be boolean.'}
+        if($component.roles -is [string] -or $component.roles -is [System.Collections.IDictionary] -or $component.roles -isnot [System.Collections.IEnumerable]){throw 'Agent prompt component roles must be an array.'}
+        $targets=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);foreach($target in @($component.roles)){if($target -isnot [string] -or $target -notmatch '^[A-Za-z][A-Za-z0-9._-]{0,63}$' -or $target -in $systemManaged){throw 'Prompt components cannot target system-managed or invalid roles.'};if(-not $available.Contains($target)){throw "Prompt component targets a role that is not available in this workflow: $target"};if(-not $targets.Add($target)){throw "Prompt component contains a duplicate role target: $target"}}
+        if($component.enabled -and $available.Contains($RoleId) -and ($targets.Count -eq 0 -or $targets.Contains($RoleId))){$selected.Add([pscustomobject]@{id=$id;name=$name;content=$content;order=[long]$component.order})}
+    }
+    $ordered=@($selected|Sort-Object -Property @{Expression={[long]$_.order}},@{Expression={[string]$_.id};Ascending=$true});$sections=@(foreach($item in $ordered){"## $($item.name)`r`n$($item.content)"});$combined=$sections -join "`r`n`r`n";if([Text.Encoding]::UTF8.GetByteCount($combined) -gt 65536){throw 'Combined agent prompt components exceed the 64 KiB size limit.'};return $combined
+}
+
 function Agent-GetRoleSystemPrompt([object]$Config, [object]$RoleConfig, [string]$FallbackPurpose) {
     $root = if ($null -ne $Config.resources_root) { [string]$Config.resources_root } else { '' }
     $user = if ($null -ne $Config.resources_user) { [string]$Config.resources_user } else { 'default-user' }
@@ -406,23 +455,26 @@ function Agent-GetRoleSystemPrompt([object]$Config, [object]$RoleConfig, [string
         }
     }
     $common=Get-StructuredProperty $Config 'agent_common_prompt';if($common.exists -and -not [string]::IsNullOrWhiteSpace([string]$common.value)){$rolePrompt+="`r`n`r`n$($common.value)"}
+    $roleId=Get-StructuredProperty $RoleConfig 'id';if($roleId.exists){$componentPrompt=Resolve-AgentPromptComponents $Config ([string]$roleId.value);if(-not[string]::IsNullOrWhiteSpace($componentPrompt)){$rolePrompt+="`r`n`r`n$componentPrompt"}}
     $rolePrompt+="`r`n`r`n# GUI role result`r`nInclude a non-empty, user-readable `role_text` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language."
-    $roleId=Get-StructuredProperty $RoleConfig 'id'
     if($roleId.exists -and [string]$roleId.value -eq 'reporter'){$rolePrompt+="`r`nAlso include `response_text` containing the final answer for the user. This is the last role in the workflow."}
     return $rolePrompt
 }
 
 function Agent-GetConversationMessages([object]$Conversation,[object]$State) {
     $turns=[System.Collections.Generic.List[object]]::new();$entries=@();if($null -ne $Conversation){$entries=@(Get-StructuredProperty $Conversation 'entries'|ForEach-Object{$_.value})}
+    $excludedAnswerTexts=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);$includedAnswerTexts=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($entry in $entries){$kind=Get-StructuredProperty $entry 'kind';if(-not $kind.exists -or [string]$kind.value -cne 'user_query'){continue};$visibility=Get-StructuredProperty $entry 'included_in_context';$isIncluded=-not ($visibility.exists -and $visibility.value -is [bool] -and -not [bool]$visibility.value);$candidateProperty=Get-StructuredProperty $entry 'response_candidates';if(-not $candidateProperty.exists -or $candidateProperty.value -isnot [array]){continue};foreach($candidate in $candidateProperty.value){$response=Get-StructuredProperty $candidate 'response_text';if($response.exists -and $response.value -is [string] -and -not [string]::IsNullOrWhiteSpace($response.value)){if($isIncluded){$null=$includedAnswerTexts.Add($response.value)}else{$null=$excludedAnswerTexts.Add($response.value)}}}}
     $latestUserIndex=-1
     for($index=0;$index -lt $entries.Count;$index++){$kind=Get-StructuredProperty $entries[$index] 'kind';if($kind.exists -and [string]$kind.value -eq 'user_query'){$latestUserIndex=$index}}
     for($index=0;$index -lt $entries.Count;$index++){
         $entry=$entries[$index];$kind=Get-StructuredProperty $entry 'kind';$body=Get-StructuredProperty $entry 'body';$timestamp=Get-StructuredProperty $entry 'timestamp'
+        $included=Get-StructuredProperty $entry 'included_in_context';if($included.exists -and $included.value -isnot [bool]){throw 'Conversation included_in_context must be a boolean.'};if($included.exists -and -not [bool]$included.value){continue}
         if(-not $kind.exists -or -not $body.exists -or [string]::IsNullOrWhiteSpace([string]$body.value)){continue}
         if([string]$kind.value -eq 'user_query' -and $index -ne $latestUserIndex){$turns.Add([pscustomobject]@{timestamp=[string]$timestamp.value;sequence=$index;role='user';content=[string]$body.value})}
         elseif([string]$kind.value -eq 'assistant_report'){$turns.Add([pscustomobject]@{timestamp=[string]$timestamp.value;sequence=$index;role='assistant';content=[string]$body.value})}
     }
-    if($null -ne $State){foreach($entry in @(Get-StructuredProperty $State 'history'|ForEach-Object{$_.value})){$role=Get-StructuredProperty $entry 'role';$result=Get-StructuredProperty $entry 'result';$timestamp=Get-StructuredProperty $entry 'timestamp';if(-not $role.exists -or [string]$role.value -ne 'reporter' -or -not $result.exists -or $null -eq $result.value){continue};$response=Get-StructuredProperty $result.value 'response_text';if($response.exists -and -not [string]::IsNullOrWhiteSpace([string]$response.value)){$turns.Add([pscustomobject]@{timestamp=[string]$timestamp.value;sequence=$entries.Count+$turns.Count;role='assistant';content=[string]$response.value})}}}
+    if($null -ne $State){foreach($entry in @(Get-StructuredProperty $State 'history'|ForEach-Object{$_.value})){$role=Get-StructuredProperty $entry 'role';$result=Get-StructuredProperty $entry 'result';$timestamp=Get-StructuredProperty $entry 'timestamp';if(-not $role.exists -or [string]$role.value -ne 'reporter' -or -not $result.exists -or $null -eq $result.value){continue};$response=Get-StructuredProperty $result.value 'response_text';if($response.exists -and -not [string]::IsNullOrWhiteSpace([string]$response.value)){if($excludedAnswerTexts.Contains([string]$response.value) -and -not $includedAnswerTexts.Contains([string]$response.value)){continue};$turns.Add([pscustomobject]@{timestamp=[string]$timestamp.value;sequence=$entries.Count+$turns.Count;role='assistant';content=[string]$response.value})}}}
     return @($turns|Sort-Object timestamp,sequence|ForEach-Object{[pscustomobject][ordered]@{role=$_.role;content=$_.content}})
 }
 

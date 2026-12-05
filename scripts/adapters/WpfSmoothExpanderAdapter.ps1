@@ -2,7 +2,12 @@
 
 function New-AtaraxiaWpfSmoothExpanderRegistry {return ,([System.Collections.Generic.HashSet[int]]::new())}
 
-function Enable-AtaraxiaWpfSmoothExpander([Windows.Controls.Expander]$Expander,[object]$Port,[System.Collections.Generic.HashSet[int]]$RegisteredExpanders) {
+function Get-AtaraxiaWpfMotionPolicy([scriptblock]$ShouldReduceMotion) {
+    $reduced=$false;if($null -ne $ShouldReduceMotion){$reduced=[bool](& $ShouldReduceMotion)}
+    return [pscustomobject][ordered]@{reduce_motion=$reduced;animations_enabled=(-not $reduced)}
+}
+
+function Enable-AtaraxiaWpfSmoothExpander([Windows.Controls.Expander]$Expander,[object]$Port,[System.Collections.Generic.HashSet[int]]$RegisteredExpanders,[scriptblock]$ShouldReduceMotion=$null) {
     if($null -eq $Expander -or $null -eq $Port -or $null -eq $RegisteredExpanders){return}
     $Expander.ApplyTemplate()
     $clip=$Expander.Template.FindName('ExpandClip',$Expander);$content=$Expander.Template.FindName('ExpandSite',$Expander)
@@ -15,6 +20,8 @@ function Enable-AtaraxiaWpfSmoothExpander([Windows.Controls.Expander]$Expander,[
     $Expander.Add_Expanded({
         $clipPart=$this.Template.FindName('ExpandClip',$this);$contentPart=$this.Template.FindName('ExpandSite',$this)
         if($null -eq $clipPart -or $null -eq $contentPart){return}
+        if(-not (Get-AtaraxiaWpfMotionPolicy $ShouldReduceMotion).animations_enabled){$clipPart.BeginAnimation([Windows.FrameworkElement]::HeightProperty,$null);$clipPart.BeginAnimation([Windows.UIElement]::OpacityProperty,$null);$clipPart.Visibility=[Windows.Visibility]::Visible;$clipPart.Height=[double]::NaN;$clipPart.Opacity=1;return}
+        if(-not $this.IsLoaded){$clipPart.BeginAnimation([Windows.FrameworkElement]::HeightProperty,$null);$clipPart.BeginAnimation([Windows.UIElement]::OpacityProperty,$null);$clipPart.Visibility=[Windows.Visibility]::Visible;$clipPart.Height=[double]::NaN;$clipPart.Opacity=1;return}
         $startHeight=if($clipPart.Visibility -eq [Windows.Visibility]::Visible){[Math]::Max(0,$clipPart.ActualHeight)}else{0}
         $startOpacity=if($clipPart.Visibility -eq [Windows.Visibility]::Visible){$clipPart.Opacity}else{0}
         $clipPart.BeginAnimation([Windows.FrameworkElement]::HeightProperty,$null);$clipPart.BeginAnimation([Windows.UIElement]::OpacityProperty,$null)
@@ -32,7 +39,10 @@ function Enable-AtaraxiaWpfSmoothExpander([Windows.Controls.Expander]$Expander,[
     }.GetNewClosure())
     $Expander.Add_Collapsed({
         $clipPart=$this.Template.FindName('ExpandClip',$this)
-        if($null -eq $clipPart -or $clipPart.Visibility -ne [Windows.Visibility]::Visible){return}
+        if($null -eq $clipPart){return}
+        if(-not (Get-AtaraxiaWpfMotionPolicy $ShouldReduceMotion).animations_enabled){$clipPart.BeginAnimation([Windows.FrameworkElement]::HeightProperty,$null);$clipPart.BeginAnimation([Windows.UIElement]::OpacityProperty,$null);$clipPart.Visibility=[Windows.Visibility]::Collapsed;$clipPart.Height=0;$clipPart.Opacity=0;return}
+        if(-not $this.IsLoaded){$clipPart.BeginAnimation([Windows.FrameworkElement]::HeightProperty,$null);$clipPart.BeginAnimation([Windows.UIElement]::OpacityProperty,$null);$clipPart.Visibility=[Windows.Visibility]::Collapsed;$clipPart.Height=[double]::NaN;$clipPart.Opacity=1;return}
+        if($clipPart.Visibility -ne [Windows.Visibility]::Visible){return}
         $startHeight=[Math]::Max(0,$clipPart.ActualHeight);$startOpacity=$clipPart.Opacity
         $clipPart.BeginAnimation([Windows.FrameworkElement]::HeightProperty,$null);$clipPart.BeginAnimation([Windows.UIElement]::OpacityProperty,$null)
         $clipPart.Height=$startHeight;$clipPart.Visibility=[Windows.Visibility]::Visible;$duration=[Windows.Duration]::new([TimeSpan]::FromMilliseconds(160));$ease=[Windows.Media.Animation.CubicEase]::new();$ease.EasingMode=[Windows.Media.Animation.EasingMode]::EaseIn
@@ -43,8 +53,8 @@ function Enable-AtaraxiaWpfSmoothExpander([Windows.Controls.Expander]$Expander,[
     }.GetNewClosure())
 }
 
-function Register-AtaraxiaWpfSmoothExpanders([Windows.DependencyObject]$Root,[object]$Port,[System.Collections.Generic.HashSet[int]]$RegisteredExpanders) {
+function Register-AtaraxiaWpfSmoothExpanders([Windows.DependencyObject]$Root,[object]$Port,[System.Collections.Generic.HashSet[int]]$RegisteredExpanders,[scriptblock]$ShouldReduceMotion=$null) {
     if($null -eq $Root){return}
     $pending=[System.Collections.Generic.Stack[Windows.DependencyObject]]::new();$pending.Push($Root)
-    while($pending.Count -gt 0){$node=$pending.Pop();if($node -is [Windows.Controls.Expander]){Enable-AtaraxiaWpfSmoothExpander $node $Port $RegisteredExpanders};try{$count=[Windows.Media.VisualTreeHelper]::GetChildrenCount($node)}catch{continue};for($i=0;$i -lt $count;$i++){$child=[Windows.Media.VisualTreeHelper]::GetChild($node,$i);if($null -ne $child){$pending.Push($child)}}}
+    while($pending.Count -gt 0){$node=$pending.Pop();if($node -is [Windows.Controls.Expander]){Enable-AtaraxiaWpfSmoothExpander $node $Port $RegisteredExpanders $ShouldReduceMotion};try{$count=[Windows.Media.VisualTreeHelper]::GetChildrenCount($node)}catch{continue};for($i=0;$i -lt $count;$i++){$child=[Windows.Media.VisualTreeHelper]::GetChild($node,$i);if($null -ne $child){$pending.Push($child)}}}
 }

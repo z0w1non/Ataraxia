@@ -22,7 +22,7 @@ function Agent-NewTaskTemplate([string]$Name, [object]$RoleContracts = $null) {
         }
     })
     $stages = @(@{ id='Core'; role='core'; allowed_next_stages=@('Core'); default_next='Core'; transitions=@(@{ next='Core' }) })
-    return [ordered]@{ name=$Name; goal=''; context=''; constraints=@(); working_directory=''; workflow=[ordered]@{ terminal_state='Complete'; waiting_state='AwaitUser'; replan_state='ReplanCore'; max_core_replans_per_query=2; stages=$stages }; roles=$roleSpecs }
+    return [ordered]@{ name=$Name; goal=''; context=''; constraints=@(); working_directory=''; approved_command_ids=@(); approved_command_policy_hashes=[ordered]@{}; workflow=[ordered]@{ terminal_state='Complete'; waiting_state='AwaitUser'; replan_state='ReplanCore'; max_core_replans_per_query=2; stages=$stages }; roles=$roleSpecs }
 }
 
 function Agent-GetAvailableWorkflowRoles([object]$Task) {

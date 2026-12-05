@@ -31,8 +31,14 @@ function Format-AtaraxiaGuiErrorLogEntry([object]$ErrorRecord,[string]$Context) 
     $lines.Add('=== End error ===');return ($lines -join [Environment]::NewLine)+[Environment]::NewLine+[Environment]::NewLine
 }
 
-function Format-AtaraxiaGuiErrorStatusText([object]$ErrorRecord,[string]$Context,[object]$LogResult) {
+function Format-AtaraxiaGuiErrorStatusText([object]$ErrorRecord,[string]$Context,[object]$LogResult,[scriptblock]$TextResolver=$null) {
     if($null -eq $LogResult -or $null -eq $LogResult.PSObject.Properties['written'] -or $null -eq $LogResult.PSObject.Properties['path'] -or $null -eq $LogResult.PSObject.Properties['error']){throw 'GUI error status requires a log result.'}
+    $exception=if($ErrorRecord -is [Management.Automation.ErrorRecord]){$ErrorRecord.Exception}else{$ErrorRecord}
+    if($null -ne $exception -and $exception.Message -match '^Insufficient storage for session snapshot:' -and $TextResolver -is [scriptblock]){
+        $lines=[System.Collections.Generic.List[string]]::new();$lines.Add([string](& $TextResolver 'gui_snapshot_capacity_rejected' @()))
+        if($LogResult.written){$lines.Add([string](& $TextResolver 'gui_error_log_path' @([string]$LogResult.path)))}else{$lines.Add([string](& $TextResolver 'gui_error_log_failed' @([string]$LogResult.error)))}
+        return $lines -join [Environment]::NewLine
+    }
     $lines=[System.Collections.Generic.List[string]]::new();$lines.Add((Format-AtaraxiaGuiErrorLogEntry $ErrorRecord $Context).TrimEnd())
     if($LogResult.written){$lines.Add('Log file: '+[string]$LogResult.path)}else{$lines.Add('Log file write failed: '+[string]$LogResult.error);$lines.Add('Log path: '+[string]$LogResult.path)}
     return $lines -join [Environment]::NewLine

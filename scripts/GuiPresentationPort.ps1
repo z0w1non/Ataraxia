@@ -26,7 +26,7 @@ function Set-AtaraxiaGuiClipboardText([object]$Port,[AllowEmptyString()][string]
     $null=& $Port.set_clipboard_text $Text
 }
 
-function Invoke-AtaraxiaGuiViewOperation([object]$Port,[ValidateSet('activate_window','focus','scroll_to_end','scroll_to_top','set_text_focus_end','toggle_expanded','open_context_menu','sync_scroll_to_latest_visibility','update_multiline_input_height')][string]$Operation,[string]$Target,[object]$Value) {
+function Invoke-AtaraxiaGuiViewOperation([object]$Port,[ValidateSet('activate_window','focus','scroll_to_end','scroll_to_top','set_text_focus_end','insert_text','toggle_expanded','open_context_menu','sync_scroll_to_latest_visibility','update_multiline_input_height')][string]$Operation,[string]$Target,[object]$Value) {
     if($null -eq $Port -or $Port.invoke_view_operation -isnot [scriptblock]){throw 'GUI view operation adapter is not configured.'}
     if([string]::IsNullOrWhiteSpace($Target)){throw 'GUI view operation requires a target.'}
     if($Operation -eq 'set_text_focus_end' -and $Value -isnot [string]){throw 'Setting focused input text requires a string value.'}
@@ -34,7 +34,7 @@ function Invoke-AtaraxiaGuiViewOperation([object]$Port,[ValidateSet('activate_wi
     $null=& $Port.invoke_view_operation $Operation $Target $Value
 }
 
-function Register-AtaraxiaGuiViewAction([object]$Port,[string]$Target,[ValidateSet('activate','selection_change','text_change','size_change','value_change','lost_focus','expanded_change','scroll','close','content_ready','submit')][string]$Action,[scriptblock]$Handler) {
+function Register-AtaraxiaGuiViewAction([object]$Port,[string]$Target,[ValidateSet('activate','selection_change','text_change','size_change','value_change','lost_focus','expanded_change','scroll','close','content_ready','submit','composer_format','shortcut')][string]$Action,[scriptblock]$Handler) {
     if($null -eq $Port -or $Port.bind_action -isnot [scriptblock]){throw 'GUI view action adapter is not configured.'}
     if($Handler -isnot [scriptblock]){throw 'GUI view action handler must be a script block.'}
     $null=& $Port.bind_action $Target $Action $Handler

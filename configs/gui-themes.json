@@ -1,4 +1,4 @@
-{
+﻿{
   "schema_version": 1,
   "themes": {
     "light": {
@@ -13,7 +13,7 @@
       "accent_text": "#FFFFFF",
       "icon": "#505050",
       "icon_hover": "#DBDBDB",
-      "accent_icon_hover": "#656565"
+      "accent_icon_hover": "#292929"
     },
     "dark": {
       "app_background": "#171717",
@@ -27,7 +27,7 @@
       "accent_text": "#171717",
       "icon": "#D0D0D0",
       "icon_hover": "#323232",
-      "accent_icon_hover": "#BABABA"
+      "accent_icon_hover": "#C4C4C4"
     }
   }
 }

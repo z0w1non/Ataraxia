@@ -1,12 +1,55 @@
-# テスト
+﻿# テスト
 
 テストは対象に応じて3段階で実行します。通常の単体テストは外部AIサービス、WPF、GUI実行ファイルを起動せず、WPFアセンブリもロードしません。画面非依存のモデル・ユースケースをFake Adapterと抽象Port経由で検証します。プロジェクト操作の補償処理、プリセット値の検証失敗、組み込みプリセットの上書き・削除拒否、2種類の設定保存の順序と失敗時の停止も確認します。通常テストの最後にWPFアセンブリがロードされていないことも検査します。
 
 ```powershell
 pwsh -File .\tests\run_tests.ps1
 ```
+通常テストは変更領域に合わせたスイートへ分割できます。利用可能な単位は `-ListSuites` で確認できます。スイートとテスト名の絞り込みを併用すると、両方に一致したケースだけを実行します。未選択ケースは実行せず、件数を表示します。
 
-WPFコントロールの構築・操作は、STAスレッドで実際のXAMLとAdapterを使って検証できます。現在はパラメータ入力とスピナー、テーマ色の切替、テーマ・モデル・プリセット選択、プリセット種別に応じた保存・削除ボタン状態、会話項目とスクロール位置に応じたジャンプボタン表示を確認します。ウィンドウは生成しますが表示せず、GUI実行ファイルや外部プロセスも起動しません。
+```powershell
+pwsh -File .\tests\run_tests.ps1 -Suite conversation
+pwsh -File .\tests\run_tests.ps1 -Suite local-model -NamePattern 'token count'
+pwsh -File .\tests\run_tests.ps1 -Suite workflow,workspace
+pwsh -File .\tests\run_tests.ps1 -Changed
+pwsh -File .\tests\run_tests.ps1 -ChangedPath scripts/ConversationStore.ps1
+pwsh -File .\tests\run_tests.ps1 -ListSuites
+```
+
+現在のスイートは `local-model`（接続・Tokenizer・音声・画像）、`workflow`（Core契約・ロール・Harness）、`conversation`（会話・セッション・履歴）、`workspace`（作業対象・添付・知識・ファイル安全）、`presentation`（GUI・WPF・テーマ）、`settings`（構成・モデル設定）、`prompts`（Prompt Inspector・macro）、`startup`（ランチャー起動）、`documentation`（資料）、`test-infrastructure`（テストコード）です。テスト名の分類に加え、`source_paths` は変更コードから影響スイートを導く依存関係です。依存先の未登録やテスト名の未分類を `Test suite catalog maps every registered test to a focused suite` が検出します。分類規則とコード依存関係は `test-suites.json` にあります。
+
+ソース変更からスイートを導出できます。`-ChangedPath` はファイルまたはディレクトリを受け取り、登録済みの依存先から影響するスイートを選びます。`-Changed` はGitのHEADとの差分と未追跡ファイルを読み取ります。どのスイートにも結び付かないパスは、テスト範囲を曖昧にしないためエラーにします。`-NamePattern` は導出されたスイートの中でさらにテストを絞ります。
+
+Ataraxiaのランチャービルドは `tools/Build-Ataraxia.ps1` から .NET Framework の `csc.exe` を呼び出し、テスト実行はPowerShellです。リポジトリにMakefileもGNU Make実行環境もないため、同じ依存グラフを既存の `test-suites.json` に宣言し、PowerShellランナーが利用します。依存関係の推測ではなく明示的な辺を管理する点はMakefile方式と同じです。
+
+WPF実体化、GUI表示、実モデル、Whisper、別プロセスE2Eはそれぞれの実行境界を保ちます。`run_tests.ps1` の全件実行または `presentation` スイート実行は、非表示STAのWPF操作テストも自動起動し、その失敗をテスト結果へ反映します。変更依存から `presentation` が選ばれる実行も同じです。純粋な高速テストを `-NamePattern` で反復するときはWPF層を起動しません。画面統合が必要な変更ではGUI統合スモークも明示実行します。
+
+変更箇所を頻繁に反復する場合は、テスト名を正規表現で絞り、選択したケースだけを実行できます。たとえばプロジェクト設定の回帰確認は次のように実行します。
+
+```powershell
+pwsh -File .\tests\run_tests.ps1 -NamePattern 'Project Core workflow preference|Core workflow toggle'
+```
+
+通常テストのcompletionとtoken countは `New-AgentDependencies -SendCompletion -CountTokens` で差し替えます。ロール出力の検証・再試行、状態遷移、結果の正規化を実モデルなしで反復し、CLI構成の受け渡しはローカルFake APIを使うプロセス境界E2Eで別に確認します。実モデルとKoboldCppの起動・通信・生成を検証する `run_koboldcpp_workflow_e2e.ps1` は明示実行する低頻度の遅い統合確認です。通常の `run_tests.ps1` からKoboldCppや実モデルを起動しません。
+実モデルの確認は、設定済みのローカルKoboldCppとモデルを使う次の明示コマンドで個別に実行します。この経路は起動・通信・テキスト生成を含むため時間がかかり、通常の反復テストには含めません。IntentMatrixや複数回の反復測定は必要な評価時だけ指定してください。
+
+```powershell
+pwsh -NoProfile -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot (Get-Location).Path
+```
+
+実行環境がローカルSocket接続を拒否した場合、準備待ちを続けず権限エラーとして終了します。実モデルE2EはKoboldCppへのループバック接続が許可された環境で実行してください。
+
+音声文字起こしの実Whisper統合も通常テストから分離しています。Windowsのインストール済み音声合成で短い合成WAVをメモリ上に作成し、指定したループバックKoboldCppの`/v1/audio/transcriptions`へ送ります。「Turn left at the next street」という既知の発話に含まれる語句を検査し、文字数と処理時間だけを出力します。音声サンプルや認識本文はファイル・ログへ保存しません。KoboldCppとWhisperモデルが既に起動済みの場合だけ明示実行します。既定 endpoint は`http://127.0.0.1:5001`です。
+
+Push-to-Talk録音の通常テストは実マイクを開かず、Fake capture PortからPCMを注入します。WAVヘッダー・サンプル境界・60秒と10 MiBの上限・Runspaceの中断通知・メモリ内応答を高速に確認します。WinMMの実マイク取得とWhisper生成は通常テストでは実行しません。
+
+```powershell
+pwsh -NoProfile -File .\tests\run_koboldcpp_audio_transcription_e2e.ps1
+```
+
+WPFコントロールの構築・操作は、STAスレッドで実際のXAMLとAdapterを使って検証します。パラメータ入力とスピナー、テーマ色の切替、テーマ・会話文字サイズと表示幅・低モーション設定・モデル・プリセット選択、プリセット種別に応じた保存・削除ボタン状態、プロジェクト／セッションのプロンプト部品編集メニュー、会話項目とスクロール位置に応じたジャンプボタン表示、セッションの親・兄弟・子孫間の切替とキーボード順序に加え、実プロセス出力形式を使った会話ジャーニーを確認します。ジャーニーではロール進捗、途中結果、最終回答の表示、完了後の進捗停止まで接続します。会話表示設定では倍率・幅スライダーの範囲・段階・読み上げ名と、ユーザー依頼・ロール結果・最終回答への倍率反映、実体化済みカードの幅と領域変更時の再計算、低モーション時に進捗アニメーションを停止して状態欄を維持する動作を確認します。会話一覧や進捗表示をTab移動の対象から外し、初期画面の主要操作順と設定パネルの開閉によるフォーカス対象の切替も論理ツリーから検査します。ウィンドウは生成しますが表示せず、GUI実行ファイルや外部プロセスも起動しません。通常は次のコマンドで実行します。全件または `presentation` スイート実行時は `run_tests.ps1` から自動でも起動します。
+
+最新の完了済み依頼メニューから成果物プレビューを開く経路は、非表示STAテストでメニュー対象と選択中候補IDの配送、読み取り専用TextBox、ファイル選択、未対応形式を選んだ場合に読取Adapterを呼ばないことまで確認します。通常テストでは開始前／完了スナップショット差分、対象外相対パス、重複パス、依頼ハッシュ不一致、サイズ、形式、SHA-256、UTF-8、バイナリ制御文字を検査します。HTMLやSVGを含む対応ファイルもテキストとして渡すだけで、レンダラーや外部プロセスを使いません。
 
 ```powershell
 pwsh -STA -File .\tests\run_wpf_control_tests.ps1
@@ -18,6 +61,53 @@ WPFの実画面表示やAtaraxia.exeからの起動を確認するときだけ�
 pwsh -File .\tests\run_tests.ps1 -GuiIntegration
 ```
 
-ユーザータスクデータを含む `projects/` はテスト対象にしません。
+ユーザータスクデータを含む既存の `projects/` はテスト対象にしません。KoboldCppの実モデルE2Eだけは、`projects/Ataraxia-e2e-<GUID>` に合成プロジェクトを作成します。このプロジェクトは成功・失敗のどちらでもE2Eの終了処理で削除し、失敗診断には `runtime/koboldcpp/e2e-*` のログだけを残します。削除に失敗した場合はE2Eを成功扱いにせず、残存パスを報告します。
+
+KoboldCpp実モデルE2Eは通常 `configs/koboldcpp-settings.json` のポートを使います。既存のローカルサービスを妨げず別ポートで実行する場合は `-ServerPort 5101` のように指定します（1024–65535、0は設定値を使用）。この値はE2E用の一時設定だけに適用され、指定ポートが使用中なら未知プロセスを操作せず開始を拒否します。
 
 GUIのクエリ保存はWPF非依存のPortを偽物に差し替え、タスク・セッション・会話の順序保存、書込み失敗時の補償、プロセス中断後に残った回復ジャーナルの再生、破損ジャーナルを変更せず拒否する動作を確認します。
+
+Reporterの回答継続は明示的なヘッドレス統合テストで確認できます。実際のCLIランナーを別プロセスで起動し、completionとトークン数だけを同一プロセス内のループバックFake APIで応答します。GUI、KoboldCpp、実モデル、外部AIサービスは起動しません。合成プロジェクトはGUID所有マーカー、専用ルート、プロセス終了、再解析ポイント検査の後に削除し、実行ログだけを `runtime/reporter-continuation-e2e/` に残します。制限環境で子プロセスのループバック通信が拒否された場合、統合テストは必要なローカル実行権限で明示的に実行してください。
+
+LM Studio SDK Tokenizerブリッジのプロトコルは、Fake SDKを一時配置する独立ヘッドレス統合テストで確認できます。Node.jsプロセスを1つ起動し、選択モデル、チャットテンプレート適用、元メッセージと文字列の計数、クライアント再利用、終了時の破棄を検証します。LM Studio GUI、実モデル、実SDK、外部ネットワークは使わず、GUID所有マーカーとパス境界を確認して一時SDK領域を削除します。このテストは実LM StudioにおけるモデルTokenizerの一致を証明しません。
+
+```powershell
+pwsh -NoProfile -File .\tests\run_lmstudio_tokenizer_bridge_integration.ps1
+```
+
+```powershell
+pwsh -NoProfile -File .\tests\run_reporter_continuation_e2e.ps1 -RepositoryRoot (Get-Location).Path
+```
+
+プロジェクト固有のCoreロール連鎖を無効にした経路は、合成セッションとローカルFake APIで実CLIを起動するヘッドレスE2Eで確認できます。Coreを呼び出さず、`researcher → reporter`だけが実行され、最終回答がstateへ保存されることを検査します。
+
+```powershell
+pwsh -NoProfile -File .\tests\run_core_chain_disabled_e2e.ps1 -RepositoryRoot (Get-Location).Path
+```
+
+Fake APIに不正なReporter出力を返させる失敗経路では、CLI終了後に実行ジャーナルのRollbackと送信前スナップショットの復元を実行し、タスクと終端状態の復元、失敗依頼本文の保持を確認します。
+
+```powershell
+pwsh -NoProfile -File .\tests\run_reporter_continuation_e2e.ps1 -RepositoryRoot (Get-Location).Path -FailureMode
+```
+
+非Reporter失敗の復元は別のヘッドレス統合テストで確認します。Fake APIは最初のExecutor要求へ2ファイルの差分を返し、次のVerifier要求を不正JSONにします。実CLIプロセスが失敗した後、CLI RollbackとGUI失敗回復ユースケースを実行し、送信前の既存ファイル・新規ファイル・タスク状態への復元と、失敗依頼の保持を確認します。外部サービス、GUI、KoboldCpp、実モデルは起動しません。
+
+```powershell
+pwsh -NoProfile -File .\tests\run_non_reporter_failure_e2e.ps1 -RepositoryRoot (Get-Location).Path
+```
+
+この環境では権限制限により通常実行時の子プロセスからループバックFake APIへの接続が拒否されたため、合成APIが`127.0.0.1`だけで待ち受ける条件を確認したうえで、成功・失敗の両経路をローカル実行権限付きで実行し通過しました。GUID所有マーカー、プロセス終了、パス境界、再解析ポイントを確認できない合成プロジェクトは削除しません。
+
+## 定型依頼のヘッドレス確認
+
+通常テストの `Project quick requests validate and persist as reusable user input` はプロジェクト単位の定型依頼を検証し、保存・再読込、入力本文の保持、不正IDと過大入力の拒否を確認します。WPF非表示コントロール試験は選択内容がドラフトのキャレット位置へ挿入されることを確認します。
+
+## 作業対象のローカル文書検索
+
+通常テストの `Workspace reference retrieval ranks bounded excerpts with verifiable provenance` は英語・日本語の関連資料、無関係資料の除外、長い1行の末尾検索、出典行とSHA-256、信頼されていない参考データの表示、出力上限を確認します。`Large workspace documents supply ranked local references without changing workspace snapshots` は許可拡張子と作業対象境界、通常workspace snapshotの本文上限を超えた資料の取得、各ロールcontextへの参照追加、同一内容・依頼時のメモリ内再利用、内容ハッシュ変更後の再取得を確認します。別テストはローカル埋め込みHTTP Adapterの要求形式、loopback拒否、応答ベクトルの順序・有限値検証、Fakeベクトルによる意味類似度検索を確認します。接続診断もFake応答でモデル一覧・Tokenizer・埋め込みendpointを通し、実モデルの意味品質は主張しません。テストは合成データと注入Adapterを使い、WPFウィンドウ、GUI実行ファイル、KoboldCpp、実ネットワークを起動しません。
+
+
+## ランチャーの起動確認
+
+`tools/Build-Ataraxia.ps1`はC#ランチャーをコンパイルし、ソースとexeのSHA-256を`launcher/AtaraxiaLauncher.build.json`へ記録します。通常テストはこの2つのハッシュ一致とヘッドレス起動確認の配線を検証します。`pwsh -STA -File .\tests\run_launcher_smoke.ps1`は実際の`Ataraxia.exe --startup-check-full`を起動し、設定・ローカライズ・View Port・セッション状態・WPFコントロールとイベント配線まで初期化したうえで、Windowを表示せず、KoboldCppも起動しない状態で終了します。同じ設定で別インスタンスが稼働中の場合は誤って成功扱いしません。

@@ -35,7 +35,7 @@ function Resolve-AtaraxiaGuiRequestTransaction([string]$TaskPath,[string]$Sessio
     return [pscustomobject]@{recovered=$true;reason='rolled_back_pending_request'}
 }
 
-function Save-AtaraxiaGuiRequestTransaction([string]$TaskPath,[string]$SessionMetadataPath,[string]$ConversationPath,[string]$JournalPath,[string]$Body,[object]$Dependencies,[switch]$ReplaceLatest) {
+function Save-AtaraxiaGuiRequestTransaction([string]$TaskPath,[string]$SessionMetadataPath,[string]$ConversationPath,[string]$JournalPath,[string]$Body,[object]$Dependencies,[switch]$ReplaceLatest,[string[]]$MediaPaths=$null,[string[]]$ReferencePaths=$null,[object]$ReferenceHashes=$null) {
     if($null -eq $Dependencies){throw 'GUI request persistence adapters are required.'}
     foreach($name in @('read_json','write_json','test_file','remove_file','utc_now')){if($null -eq $Dependencies.PSObject.Properties[$name] -or $Dependencies.$name -isnot [scriptblock]){throw "GUI request persistence adapter '$name' is required."}}
     if($null -ne (Get-Command Register-AgentJsonRepairKind -ErrorAction SilentlyContinue)){Register-AgentJsonRepairKind $JournalPath 'journal'}
@@ -50,8 +50,8 @@ function Save-AtaraxiaGuiRequestTransaction([string]$TaskPath,[string]$SessionMe
     $now=& $Dependencies.utc_now
     if($now -isnot [DateTime]){throw 'GUI request persistence clock must return a DateTime.'}
     $timestamp=$now.ToUniversalTime().ToString('o')
-    $task.goal=$Body;$session|Add-Member -NotePropertyName updated_at -NotePropertyValue $timestamp -Force
-    $nextConversation=New-AtaraxiaRequestConversation $conversation $Body $timestamp -ReplaceLatest:$ReplaceLatest
+    $task.goal=$Body;if($PSBoundParameters.ContainsKey('MediaPaths')){$task|Add-Member -NotePropertyName request_media_paths -NotePropertyValue ([string[]]@($MediaPaths)) -Force};if($PSBoundParameters.ContainsKey('ReferencePaths')){$task|Add-Member -NotePropertyName request_reference_paths -NotePropertyValue ([string[]]@($ReferencePaths)) -Force};if($PSBoundParameters.ContainsKey('ReferenceHashes')){$task|Add-Member -NotePropertyName request_reference_hashes -NotePropertyValue (Copy-AtaraxiaGuiRequestJsonValue $ReferenceHashes) -Force};$session|Add-Member -NotePropertyName updated_at -NotePropertyValue $timestamp -Force
+    if($PSBoundParameters.ContainsKey('MediaPaths') -or $PSBoundParameters.ContainsKey('ReferencePaths') -or $PSBoundParameters.ContainsKey('ReferenceHashes')){$nextConversation=New-AtaraxiaRequestConversation $conversation $Body $timestamp -ReplaceLatest:$ReplaceLatest -MediaPaths $MediaPaths -ReferencePaths $ReferencePaths -ReferenceHashes $ReferenceHashes}else{$nextConversation=New-AtaraxiaRequestConversation $conversation $Body $timestamp -ReplaceLatest:$ReplaceLatest}
     $journal=[pscustomobject][ordered]@{schema_version=1;state='pending';task_before=$taskBefore;session_before=$sessionBefore;conversation_existed=[bool]$conversationExisted;conversation_before=$conversationBefore}
     $writes=[System.Collections.Generic.List[object]]::new()
     $operations=@(

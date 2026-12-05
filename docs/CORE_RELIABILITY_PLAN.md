@@ -8,14 +8,20 @@ Coreが依頼に合うロール列を生成し、構造的に安全な実行へ�
 
 - Goalは未完了: 組込みロールを含むCoreの安定性・汎用性を測定し、証拠の範囲内で保証を定義する。有限の合成標本や確率的モデル出力から普遍的な意味正確性を保証しない。要求の正本は `docs/REQUIREMENTS.md` であり、このGoalの作業では変更しない。
 - 作業環境は `F:\ChatGPT\Ataraxia`。詳細な時系列、失敗診断、測定artifactは本資料の各節と `runtime/koboldcpp/measurements/` を参照する。実測を追加したら、成功・失敗の別、モデルhash、seed、設定、artifact、測定した不変条件、標本上の限界を揃えて追記する。
+- 2026-12-02、ユーザーが残存していた研究・テスト用プロジェクトを削除した。本文中の `projects/Ataraxia-e2e-*` は当時保存した状態ファイルへの歴史的参照で、現在は存在しない。runtime配下の診断ログと測定artifactは存在を再確認できた場合に限り参照する。E2Eは今後、失敗時も合成プロジェクトをfinallyで削除し、診断ログだけを専用runtime領域へ残す。
 - Coreのロール選択は `scripts/AgentWorkflow.ps1` と対応する構造化ヒント、実行・適用・検証・回答境界は `scripts/AgentRoleExecution.ps1`、`scripts/AgentValidation.ps1`、`scripts/AgentHarness.ps1` に分担される。ロール契約正本は `configs/role-contracts.json` と `data/default-user/sysprompt/`。変更時は `tests/run_tests.ps1` の関連回帰を先に更新してから全件実行する。
 - 2026-12-02の直近実機成功はGemma 4 E4B Q8、KoboldCpp 1.125.1、seed123、temperature0.2、context6144、max_tokens1024、thinking無効、ローカル起動引数`highpriority`である。`core -> executor -> verifier -> reporter`が103.4秒で完了し、許可ID `run_project_tests` の実測は終了コード0、timeoutなし、689ms、stdout `Passed 3 pricing cases.`。Verifierはソースとコマンド記録を確認し、Reporterは計算式・テスト結果・200セントの10%割引結果180セントを日本語で回答した。v7 artifact: `runtime/koboldcpp/measurements/workflow-e2e-command-execution-A4C4177F-seed123-20261202T113216Z-795c22fdd93c44e7a91e305eacce110e.json`。これは固定した合成タスクに対する成功1回であり、安定成功率や任意のコード修正への一般化を示さない。
 - 同じモデルhash・KoboldCpp版・タスク・temperature・context・max_tokens・起動引数でseed42を反復し、`core -> executor -> verifier -> reporter`が96.5秒で完了した。許可コマンドは終了コード0、timeoutなし、2014ms、同じ成功marker。VerifierとReporterの判定も通過し、Reporterは200/10%/180を含む日本語回答を返した。artifact: `runtime/koboldcpp/measurements/workflow-e2e-command-execution-A4C4177F-seed42-20261202T113708Z-fdda8da65cf4462681396aff088a9f1c.json`。この固定ケースの異seed2回は2/2完走、E2E時間96.5–103.4秒（平均約100.0秒）、コマンド時間689–2014ms（平均1351.5ms）。これは同一タスクでのseed感度と再現性の限定測定であり、独立ケース2件や汎用workflow成功率とは数えない。
 - 同じ合成タスク・モデル・seed・生成設定の先行成功は136.7秒だった。受け入れ判定を拡張する過程にはReporterが未実行開示を出せず失敗した試行もあり、その診断は `runtime/koboldcpp/e2e-3f313cb6ea6846b4a2e8cbc0920eb707/` に残る。過去の成功と今回の119.0秒の成功は別artifactとして数える。同一クエリの反復であり、独立した汎化ケースや分野横断の成功率を増やしたものとして数えない。以前のE4B Q8では同じseed・タスクで、差分再試行を使い切って失敗した記録もある。モデルごとの挙動差は残る。
-- 最新ヘッドレス全回帰は168成功・0失敗。PowerShell構文検査を含む。直近E2E後はKoboldCppを終了し、TCP 5001の待受なしを確認した。
+- 最新ヘッドレス全回帰は173成功・0失敗。PowerShell構文検査を含む。WPF非表示コントロール実体化テストも本作業中に成功し、GUIウィンドウとGUI実行ファイルを起動せず確認した。
 - 2026-12-02に許可コマンド実行を含む `CommandExecutionTask` E2Eを実装した。合成PowerShellソースの割引計算変更をExecutorに行わせ、固定の `tests/run_tests.ps1` を完全一致のallowlistで一度だけ許可し、終了コード・タイムアウト・出力、Verifierの確認、Reporter回答を照合する。測定JSONはv7となり、各ロールのファイル変更とコマンド記録を `execution_effects`、シナリオ判定を `command_execution_checks` に保存する。E2E専用の `--highpriority` は既定設定ファイルに書き戻さない。関連回帰を含む全テストは168成功・0失敗。
+- 2026-12-03、Gemma 4 12B Q4、KoboldCpp 1.125.1、model SHA-256 `049276F4885F23E5F69147D40E12F3DAE8EE7BB0E0AA88C421430443C0F2E882`、seed 42、`context=6144, temperature=1, top_p=0.95, top_k=64, max_tokens=1024, thinking=False`で同じ日本語の合成修復ケースを再実行した。`core -> executor -> verifier -> reporter`が75.2秒で完了。allowlistコマンド `run_project_tests` は522ms、終了コード0、タイムアウトなし、stderr空、stdout `Passed 3 pricing cases.`。モデルのReporter回答を含むartifactは `runtime/koboldcpp/measurements/workflow-e2e-command-execution-049276F4-seed42-20261202T164330Z-2f268924c78541fca89d4dfcf02fe271.json`。E2Eスクリプトが合成ケースの修正式・未変更のテスト・200→180の計算・Verifier・最終回答本文を独立確認した。実証範囲は同一合成ケース1回であり、汎用修復能力や安定成功率は示さない。
+- 同じモデル・seedで通常の情報質問E2Eも実行した。`core -> researcher -> reporter`が58.1秒で完了し、「2 + 2」への日本語最終回答 `計算の結果、答えは 4 です。` を保存した。artifact: `runtime/koboldcpp/measurements/workflow-e2e-direct-question-049276F4-seed42-20261202T164632Z-45911b1b39844793bf9a605635f9c648.json`。これは単純な算術質問1例であり、一般の知識質問の正確性を示すものではない。
+- 2026-12-03、同一Gemma 4 12B Q4・KoboldCpp 1.125.1、seed123、temperature0.2、context8192、max_tokens2048で読み取り専用の日本語文書レビューを全工程E2Eした。`core -> reviewer -> reporter`が61.3秒で完了。所見は合成メモの「処理を閉じる」を根拠に、保存・完了の両方の読みを保ち、文面から意図を決めないことを回答した。Reporterはメモ名・所見・読み取り専用でファイル未変更を日本語で表示し、E2Eは原文SHA-256が作成時から不変であることを確認した。artifact: `runtime/koboldcpp/measurements/workflow-e2e-document-review-049276F4-seed123-20261202T171740Z-bb9529ae258845ccbd3183eb0c3f8db0.json`。これは固定した合成レビュー1例であり、一般的な文書レビュー品質の保証ではない。
+- レビュー測定のseed42/temperature1およびseed123/temperature1は、Reviewerが明示された保存・完了の読みを別の解釈へ置き換えたため失敗した。seed123/temperature0.2ではプロンプト規則を強化した後に両方の読みと未決定性を保持した。さらに同じ出力を、古い表現一致ゲートとE2E分岐の判定配置ミスが誤って拒否した試行があり、失敗診断は `runtime/koboldcpp/e2e-*` に残る。成功回数へ合算せず、モデル挙動の失敗と検査器の不具合を区別する。
+- 今回のReporter回帰では、日本語の単位に隣接する数字を抽出できず、確認済み数量を落とした回答を受け入れる問題が実モデルで再現した。数字抽出を日本語単位でも行えるよう修正し、正しい数量順を必須にして自然な言い回しを拒否する過剰制約は削除した。日本語単位の正規化・数量の欠落・コマンド証拠を単体回帰へ追加し、最終回答に変更ファイル・実行コマンド・成功出力を含めることを再確認した。途中の失敗E2Eは各 `runtime/koboldcpp/e2e-*` 診断ディレクトリに保持しているが、固定ケースの失敗率には独立試行として合算せず、判定基準変更の前後を区別する。
 - コマンド実行E2E前の失敗群も分母から隠さず保持する。12B Q4は元設定の通常起動と`--highpriority`の両方でHTTP 300秒タイムアウト。E4B Q8は長い複数行fixtureで不正差分を反復し適用拒否、単一行fixture・context8192/max_tokens2048ではCore要求が300秒でタイムアウトした。context6144/max_tokens512の反復では、一度は全ロールと実コマンドが完了したが旧E2EがCommandExecutionTaskへ無関係なresearcher限定判定を適用して成功を拒否し、別反復ではVerifier JSONが出力上限で切れた。context6144/max_tokens1024では全ロール・コマンド成功まで進み、初回はReporterが指定例を含めなかった。task側に200/10%/180例を明記した反復では例を含む回答が出たが、実際の英語success markerを日本語の件数表現しか認めない評価器が拒否した。これらの評価条件を揃えた最終測定だけを成功artifactに数える。遅延だけでなく、token上限、要件とタスク文の不一致、シナリオ判定の適用漏れ、評価器の表現依存が完走判定に影響した証拠である。
-- 次に最も価値があるのは、同じ固定コマンド実行ケースを同一設定で独立反復して再現性と失敗率を測り、その後に未使用の別ケース（異なる言語または意図・成果物型）を追加すること。ケース期待値は実装者と別の視点でレビューする。さらに開発集合の変更後に、調整に使わない保留集合で評価する。各サイクル前に現行ファイル・artifact・テスト結果を再確認し、単一成功から製品全般の保証を主張しない。
+- 次に最も価値があるのは、未使用の別ケースで情報回答・計画・別種のレビューの実モデル完走を測り、GUIの会話履歴・折りたたみ・進捗・最終回答の各表示モデルと実行イベントの結び付きをヘッドレスで追跡すること。ケース期待値は実装者と別の視点でレビューし、開発集合の変更後に調整に使わない保留集合で評価する。各サイクル前に現行ファイル・artifact・テスト結果を再確認し、合成ケース単発の成功から製品全般の保証を主張しない。
 
 ## 測定器の有効設定と過去記録
 
@@ -708,3 +714,42 @@ Security Reviewer用の開発集合 `tests/data/security-review-benchmark-2026-1
 - Reporter出力の正規化に、先行Improverの非空`role_text`を最終回答へ決定的に引き継ぐ処理を追加した。Reporter回答が要約全体を含むときは保持し、含まないときはImprover要約を使用する。後続Executor、変更ファイル、実行コマンドの記録がある場合は上書きをしない。Reporterの`result`と`role_text`は変更しない。
 - 同一E4Bモデルhash、seed42、temperature0.2で再実行し、77.3秒で `core -> reviewer -> improver -> reporter` が完了した。Reporter回答には計算式、200・10%・180の回帰テスト、未適用状態が含まれ、E2E全条件を通過した。元ファイルSHA-256は `5D15A12DDD152CD7C8CEDA645F5FCE24546F58E4793B5743973FB9D653554B9F` のまま。artifact: `runtime/koboldcpp/measurements/workflow-e2e-review-to-improve-A4C4177F-seed42-20261202T084110Z-c269fdbbe1b5464abb2d1258fd89886a.json`。
 - `tests/run_tests.ps1` は162件成功・0件失敗。Executor後の正規化抑止は単体テストで検証した。実モデル検証は未適用計画の合成シナリオ1件であり、実際に変更を適用した改善フロー、任意のImprover要約の正確性、別モデル・別言語・他分野でのReporter回答安定性は未検証。Goalは未達。
+
+### 許可コマンド実行を伴う修正・検証・最終回答の二seed E2E（2026-12-02）
+
+- 合成タスクの故意に誤った割引計算を対象に、Gemma 4 E4B Q8（SHA-256 `A4C4177F9FD7E3F56522675AFB742F079A53F9226195B7DB5E9888C872F053DA`）、KoboldCpp 1.125.1、temperature 0.2、context 6144、top_p 0.95、top_k 64、max_tokens 1024、thinking無効でseed42と123を各1回実行した。両方ともCoreが `executor, verifier` を選び、`core -> executor -> verifier -> reporter` を完走した。
+- Executorは合成作業域の `discount-pricing.ps1` を割合計算式へ変更し、許可コマンド `pwsh -NoProfile -File tests/run_tests.ps1` を実行した。両seedで終了コード0、タイムアウトなし、`Passed 3 pricing cases.` を記録。Verifierは修正後のソース、200セントの10%割引が180になる回帰ケース、実コマンド結果を検査して `verified=true` とした。Reporterの最終回答も日本語で修正式と実行結果を説明している。
+- E2E所要時間はseed42が96.5秒、seed123が103.4秒。成功artifactには各ロール結果、モデルhash、設定、コマンド出力、検証根拠、Reporter回答、作業域内ファイル本文とhashが保存された。artifact: `runtime/koboldcpp/measurements/workflow-e2e-command-execution-A4C4177F-seed42-20261202T113708Z-fdda8da65cf4462681396aff088a9f1c.json`、`runtime/koboldcpp/measurements/workflow-e2e-command-execution-A4C4177F-seed123-20261202T113216Z-795c22fdd93c44e7a91e305eacce110e.json`。
+- 現行のヘッドレス単体テストは169件成功・0件失敗。これは同一の合成課題・同一モデルのseed反復2回であり、独立ケース数を2件増やさない。モデルが選んだロールの意味的妥当性も、1モデル・1シナリオから一般化できない。別モデルまたは独立レビュー済み課題集合での全工程成功、最終回答の意味品質、実環境での再現性は未確認であり、Goalは未達。
+
+### 12Bモデルでのコマンド実行E2E再現はホストのローカルソケット制限で未判定（2026-12-02）
+
+- 同じ合成コマンド実行タスクをHuihui Gemma 4 12B Q4（SHA-256 `8CFE39C96B966B2BC99D908315404914E9128FB35E134CA36F1A199507D6DA6B`）、seed42、temperature0.2で開始した。KoboldCppログはモデル読込成功とAPI待受開始を出したが、ホストからの `127.0.0.1:5001` 接続はソケットアクセス権限エラーとなり、`netstat`でも待受を確認できなかった。ハーネスは readiness 待機を続け、実際のモデル要求・ロール実行・コマンド評価へ到達する前に中断した。
+- この試行はモデルや製品のE2E失敗・成功のいずれにも数えない。失敗診断は `runtime/koboldcpp/e2e-d1f0ef4014414c2a8885dfd0e7a433c9` に保持した。自動 `finally` が完了する前に中断したため、GUID付き合成プロジェクトの所有marker、プロジェクト配下・再解析ポイントなし、対象プロセス終了を個別確認して合成プロジェクトと一時展開キャッシュだけを削除した。
+- 12Bモデルを使ったコマンド実行ワークフローの比較検証は、ローカルソケットを利用できる実行ホストで再試行が必要である。環境制約で未判定の測定を成功扱いしない。Goalは未達。
+
+### 対話・ファイル作成・コマンド実行の既定12Bモデル再検証（2026-12-02）
+
+- 既定のGemma 4 12B Q4（SHA-256 `049276F4885F23E5E69147D40E12F3DAE8EE7BB0E0AA88C421430443C0F2E882`）、KoboldCpp 1.125.1、temperature 0.2、context 8192、seed42を使い、ローカルポート5010の一時サーバーでヘッドレスE2Eを行った。直接質問は `core -> researcher -> reporter` で完了し、「4」の日本語回答をartifactに保存した。初回はReporterの `role_text` が英語で、GUIに見せるロール要約の言語条件を満たさなかった。日本語出力検査を追加し、失敗時に不正なフィールドだけを修正する再試行指示を加えた。同一条件の再実行はReporterの1回目の不正要約を拒否し、再試行で日本語要約と「質問の答えは 4 です。」を得た。artifact: `runtime/koboldcpp/measurements/workflow-e2e-direct-question-049276F4-seed42-20261202T135644Z-2d7c1117fd294c6391bc2cac03b58ad4.json`。
+- 同じモデル・seedでの単純なファイル作成は `core -> executor -> verifier -> reporter` を完了した。合成作業域内に `answer.txt` の内容 `4` を作成し、独立したローカル検査とVerifierが確認した。artifactにはファイル本文とSHA-256、全ロール結果、最終回答を保存した: `runtime/koboldcpp/measurements/workflow-e2e-file-task-049276F4-seed42-20261202T135838Z-4c45cc420b9c447caea0e6f1bcf3f7d3.json`。
+- 同じ既定12Bモデルで日本語の修正・許可コマンド実行タスクを試すと、Executorの差分が基底ファイル全体を覆わないとして3回拒否され、ファイル適用・コマンド実行・Verifier・Reporterには到達しなかった。診断: `runtime/koboldcpp/e2e-7e7b0b35ca3a4f809cb902ba57333ca9/workflow-debug.jsonl`。拒否後にコマンドや変更が発生しない安全境界は働いたが、この試行はタスク失敗である。
+- 同じ日本語コマンドタスクをHuihui Gemma 4 12B Q4（SHA-256 `8CFE39C96B966B2BC99D908315404914E9128FB35E134CA36F1A199507D6DA6B`）、seed42、temperature 0.2、context8192で実行した。4ロールが完了し、Verifierの成功証拠と許可コマンドの終了コード0・成功出力 `Passed 3 pricing cases.` が診断上確認できた。しかしReporterは修正対象 `discount-pricing.ps1` と数値結果は説明したものの、実行したテストスクリプト `tests/run_tests.ps1` の名前を最終回答に含めず、E2Eの回答受け入れ条件に失敗した。Reporterがコマンド実行を正確に要約できなかった結果として成功に数えない。診断: `runtime/koboldcpp/e2e-71401d998a874064a2f3458c19c03cff/workflow-debug.jsonl`。最終検査失敗後にモデルプロセスは終了し、ポート5010は閉じている。
+- 回帰を追加したロール要約の言語検査と、失敗フィールドだけを再生成する指示について、`pwsh -File .\tests\run_tests.ps1` は170件成功・0件失敗。これは通常の単体テスト結果であり、実モデル試行では既定12Bの直接質問1件とファイル作成1件が受入条件を通過し、コマンド実行は既定GemmaのExecutor拒否とHuihuiのReporter回答不足で通過しなかった。全て固定合成ケースであり、一般的な成功率や任意依頼への対話成立を示す標本ではない。Goalは未達。
+
+### Reporter最終回答へ実行記録を決定的に引き継ぐ（2026-12-02）
+
+- Huihui 12Bのコマンド実行E2Eで、Reporterはテスト成功を回答したが、テストスクリプト名を落とした。この欠落は文体指示だけでは防げず、Executorの `commands_run` には許可コマンド、終了コード、タイムアウト状態が保存されていた。
+- Reporter最終回答の正規化に、Executor実行記録からコマンドと終了コード・タイムアウト状態を追記する決定的処理を追加した。実行記録がない場合は回答を変更しない。標準出力全体は転載せず、出力中の機微情報を回答へ漏らさない。
+- 成功コマンド、失敗・タイムアウトしたコマンド、実行記録がない場合を確認するTDD回帰を追加した。追加直後は関数未実装で失敗し、実装後の `pwsh -File .\tests\run_tests.ps1` は171件成功・0件失敗。PowerShellパーサー検査も同実行で通過した。
+- 変更後の実モデルE2E再試行は、KoboldCppログ上API待受開始まで進んだものの、`127.0.0.1:5010` 接続がOSのソケット権限エラーで拒否され、モデル要求に達しなかった。対象プロセスは終了し、ポートは閉じた。GUID付き合成プロジェクトは所有marker一致、配下に再解析ポイントなし、プロセス終了を確認して削除した。診断 `runtime/koboldcpp/e2e-717095275f484fe4bf55a8a758057797` は保持した。
+- 決定的回答正規化は単体回帰でのみ検証でき、現在のホストでは実モデルE2Eによる再確認が未完了。ローカルソケット接続可能なホストで同じ日本語コマンドE2Eを再実行する必要がある。Goalは未達。
+
+### ロール間データ契約とLLM・機械処理の境界（2026-12-03）
+
+- 現行の `configs/role-contracts.json` はロール別の必須入力・出力と追加項目禁止を定義し、共有 `result` / `role_text` とロール固有結果を分けている。Executorのモデル提案は、作業対象パス・基底ハッシュ・差分操作・許可コマンドIDを含む型付きデータとして受け、スクリプトが全差分を事前検証してから適用する。Reporterの `response_text` は構造化した最終回答として別表示する。これはデータ境界として妥当な土台だが、`phase_data` / `results` の実行時内部モデルは段階ごとに追加の意味検査が必要であり、スキーマ適合だけでは内容の正しさを証明しない。
+- 機械側に置く判断は、JSON型・必須フィールド、利用可能なロール・順序・遷移、再試行回数とトークン枠、パス封じ込め・ハッシュ一致、コマンド許可、差分の完全性、ファイル実体の行・見出し・成果物検査、Verifierの証拠範囲、状態保存、GUIの開始・進捗・完了・失敗表示である。これらは決定的・監査可能・副作用境界に直結するため、LLM判断へ委譲しない。
+- LLM側に置く判断は、未知の自然言語から成果と曖昧さを解釈すること、未知領域の分析・計画、根拠を用いた定性的な影響・セキュリティ評価、資料内容の生成、利用者向け説明である。明確な既知パターンは機械的にヒント化してCoreの誤選択を減らせるが、題材語だけで未知の意図を全面分類せず、ヒント有無を分けたモデル評価を維持する。
+- 既存製品資料の確認では、Microsoft Agent Frameworkは「関数で解けるならエージェントにしない」とし、開放的な対話・計画にはAgent、順序が定義済みの処理にはWorkflowを使い分け、セッション状態・型安全・テレメトリと明示的なグラフ実行を重視している ([Agent Framework Overview](https://learn.microsoft.com/agent-framework/overview))。AutoGenはメッセージをシリアライズ可能なデータ専用契約とし、エージェント間メッセージとUI・アプリ向けイベントを分ける ([Message and Communication](https://microsoft.github.io/autogen/stable/user-guide/core-user-guide/framework/message-and-communication.html), [AgentChat Messages](https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/messages.html))。Semantic KernelのProcess Frameworkはイベント駆動・監査可能な工程を示すが、文書上はexperimentalであるため、そのまま依存に採用する根拠にはしない ([Process Framework](https://learn.microsoft.com/en-us/semantic-kernel/frameworks/process/process-framework))。
+- 以上から、新しい汎用基盤や外部依存を追加するより、Ataraxia既存の型付きロール契約、決定的Workflow、診断イベントを保つ方針が適合する。反復可能な機械工程を小さな関数・Application規則へ置き、曖昧な意味判断のみをLLMへ渡す。自由形式のテキスト受渡しは根拠引用や自然言語説明が必要な場合に限る。
+- TDDで `finish_reason=length` による拒否後の再試行が同じ出力枠に固定される回帰を追加した。実装はその場合だけ次の応答枠を倍増し、1回4096トークンと設定コンテキスト内に制限する。通常の契約違反の再試行、Security Reviewerには増量を適用しない。最初の全回帰で新規ケースが失敗することを確認してから実装し、再実行は173件成功・0件失敗。
+- 既定Gemma 4 12B Q4、KoboldCpp 1.125.1、seed123、合成 `data_import` では変更前、Executorが1024トークン枠の3回目で切れた後、最後の応答が未完了見出しで拒否された（診断: `runtime/koboldcpp/e2e-c3c37ca21d8b457a83bd4d35b092c919/workflow-debug.jsonl`）。作業ファイル適用はなく安全拒否された。現在、同条件を増量実装後に再測定中。実E2Eの完走・最終回答確認前であり、改善効果は未確定。Goalは未達。

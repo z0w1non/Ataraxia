@@ -3,6 +3,7 @@
 . (Join-Path $PSScriptRoot 'JsonFileStore.ps1')
 . (Join-Path $PSScriptRoot 'GuiModelParameters.ps1')
 . (Join-Path $PSScriptRoot 'ModelParameterPresets.ps1')
+. (Join-Path $PSScriptRoot 'KoboldCppConnectionProfiles.ps1')
 
 function Get-KoboldCppSettingsPath([object]$Config, [string]$ConfigPath) {
     $configuredPath = if ($null -ne $Config.PSObject.Properties['koboldcpp_settings_path'] -and -not [string]::IsNullOrWhiteSpace([string]$Config.koboldcpp_settings_path)) { [string]$Config.koboldcpp_settings_path } else { 'koboldcpp-settings.json' }
@@ -32,7 +33,7 @@ function New-LegacyKoboldCppSettings([object]$Config) {
     $requestParameters = if ($null -ne $Config.PSObject.Properties['override']) { $Config.override } else { [pscustomobject]@{ context_size=8192; max_tokens=1024 } }
     return [pscustomobject][ordered]@{
         server=[pscustomobject][ordered]@{ host=$serverUri.Host; port=$serverUri.Port; generate_path=if ($null -ne $Config.PSObject.Properties['generate_path']) { [string]$Config.generate_path } else { '/v1/chat/completions' } }
-        paths=[pscustomobject][ordered]@{ install_directory=if ($null -ne $legacy.PSObject.Properties['install_directory']) { [string]$legacy.install_directory } else { 'runtime/koboldcpp' }; model_directory=if ($null -ne $legacy.PSObject.Properties['model_directory']) { [string]$legacy.model_directory } else { 'models' }; model_file=if ($null -ne $legacy.PSObject.Properties['model_file']) { [string]$legacy.model_file } else { '' }; executable=if ($null -ne $legacy.PSObject.Properties['executable']) { [string]$legacy.executable } else { 'runtime/koboldcpp/koboldcpp.exe' } }
+        paths=[pscustomobject][ordered]@{ install_directory=if ($null -ne $legacy.PSObject.Properties['install_directory']) { [string]$legacy.install_directory } else { 'runtime/koboldcpp' }; model_directory=if ($null -ne $legacy.PSObject.Properties['model_directory']) { [string]$legacy.model_directory } else { 'models' }; model_file=if ($null -ne $legacy.PSObject.Properties['model_file']) { [string]$legacy.model_file } else { '' }; transcription_model_file=''; embedding_model_file=''; executable=if ($null -ne $legacy.PSObject.Properties['executable']) { [string]$legacy.executable } else { 'runtime/koboldcpp/koboldcpp.exe' } }
         startup_parameters=@()
         thinking_enabled=$false
         request_parameters=$requestParameters
@@ -49,6 +50,8 @@ function Import-KoboldCppSettings([object]$Config, [string]$ConfigPath,[object]$
         $settings = New-LegacyKoboldCppSettings $Config
     }
     if ($null -eq $settings.server -or $null -eq $settings.paths -or $null -eq $settings.request_parameters -or $null -eq $settings.startup_parameters) { throw "KoboldCpp settings are incomplete: $settingsPath" }
+    foreach($name in @('transcription_model_file','embedding_model_file')){if($null -eq $settings.paths.PSObject.Properties[$name]){$settings.paths|Add-Member -NotePropertyName $name -NotePropertyValue ''};if($settings.paths.($name) -isnot [string]){throw "KoboldCpp paths.$name must be a relative model path or an empty string."}}
+    if($null -ne $settings.PSObject.Properties['connection_profiles']){$activeId=[string]$settings.active_connection_profile_id;$catalog=Initialize-KoboldCppConnectionProfiles $settings @($settings.connection_profiles) $activeId;$settings.connection_profiles=[object[]]$catalog.profiles;$null=Select-KoboldCppConnectionProfile $settings $catalog $activeId}else{foreach($default in @([pscustomobject]@{name='protocol';value='koboldcpp'},[pscustomobject]@{name='model_id';value=''},[pscustomobject]@{name='token_count_path';value='/api/extra/tokencount'},[pscustomobject]@{name='token_count_request_format';value='messages'},[pscustomobject]@{name='token_count_response_field';value='value'},[pscustomobject]@{name='embedding_model_id';value=''},[pscustomobject]@{name='embedding_path';value='/v1/embeddings'},[pscustomobject]@{name='input_media_types';value=[string[]]@()})){if($null -eq $settings.server.PSObject.Properties[$default.name]){$settings.server|Add-Member -NotePropertyName $default.name -NotePropertyValue $default.value}}}
     $thinkingEnabled=$false;if($null -ne $settings.PSObject.Properties['thinking_enabled']){if($settings.thinking_enabled -isnot [bool]){throw "KoboldCpp setting thinking_enabled must be a boolean: $settingsPath"};$thinkingEnabled=[bool]$settings.thinking_enabled}else{$settings|Add-Member -NotePropertyName thinking_enabled -NotePropertyValue $false}
     $catalogPath=Join-Path (Split-Path -Parent $PSScriptRoot) 'configs/model-parameter-presets.json'
     $catalog=Read-AtaraxiaJsonStoreFile $catalogPath $Dependencies
@@ -72,6 +75,14 @@ function Import-KoboldCppSettings([object]$Config, [string]$ConfigPath,[object]$
     $effectiveSettings = Get-KoboldCppEffectiveSettings $settings
     $Config | Add-Member -NotePropertyName api_server -NotePropertyValue "http://${server}:$port" -Force
     $Config | Add-Member -NotePropertyName generate_path -NotePropertyValue ([string]$settings.server.generate_path) -Force
+    $Config | Add-Member -NotePropertyName protocol -NotePropertyValue ([string]$settings.server.protocol) -Force
+    $Config | Add-Member -NotePropertyName model_id -NotePropertyValue ([string]$settings.server.model_id) -Force
+    $Config | Add-Member -NotePropertyName token_count_path -NotePropertyValue ([string]$settings.server.token_count_path) -Force
+    $Config | Add-Member -NotePropertyName token_count_request_format -NotePropertyValue ([string]$settings.server.token_count_request_format) -Force
+    $Config | Add-Member -NotePropertyName token_count_response_field -NotePropertyValue ([string]$settings.server.token_count_response_field) -Force
+    $Config | Add-Member -NotePropertyName embedding_model_id -NotePropertyValue ([string]$settings.server.embedding_model_id) -Force
+    $Config | Add-Member -NotePropertyName embedding_path -NotePropertyValue ([string]$settings.server.embedding_path) -Force
+    $Config | Add-Member -NotePropertyName input_media_types -NotePropertyValue ([string[]]@($settings.server.input_media_types)) -Force
     $Config | Add-Member -NotePropertyName override -NotePropertyValue $effectiveSettings.request_parameters -Force
     $Config | Add-Member -NotePropertyName thinking_enabled -NotePropertyValue $thinkingEnabled -Force
     $Config | Add-Member -NotePropertyName koboldcpp -NotePropertyValue $settings.paths -Force
@@ -86,6 +97,23 @@ function Get-KoboldCppEffectiveSettings([object]$Settings) {
     return ($json | ConvertFrom-Json)
 }
 
+function Resolve-KoboldCppOptionalModelPath([object]$Settings,[string]$Field,[string[]]$AllowedExtensions) {
+    if($null -eq $Settings.paths.PSObject.Properties[$Field]){return ''}
+    $configured=[string]$Settings.paths.($Field);if([string]::IsNullOrWhiteSpace($configured)){return ''}
+    if([IO.Path]::IsPathRooted($configured) -or $configured -match '(^|[\\/])\.\.([\\/]|$)'){throw "KoboldCpp paths.$Field must stay inside the model directory."}
+    $modelDirectory=[string]$Settings.paths.model_directory
+    if(-not [IO.Path]::IsPathRooted($modelDirectory)){$modelDirectory=Join-Path (Split-Path -Parent $PSScriptRoot) $modelDirectory}
+    $root=[IO.Path]::GetFullPath($modelDirectory).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $candidate=[IO.Path]::GetFullPath((Join-Path $root $configured));$prefix=$root+[IO.Path]::DirectorySeparatorChar
+    if(-not $candidate.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw "KoboldCpp paths.$Field must stay inside the model directory."}
+    if([IO.Path]::GetExtension($candidate) -notin $AllowedExtensions){throw "KoboldCpp paths.$Field has an unsupported model file extension."}
+    if(-not (Test-Path -LiteralPath $candidate -PathType Leaf)){throw "Configured KoboldCpp model file does not exist: $candidate"}
+    $rootItem=Get-Item -LiteralPath $root -Force;if(($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw "KoboldCpp paths.$Field cannot use a reparse point as its model directory."}
+    $current=$candidate
+    while($current.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){$item=Get-Item -LiteralPath $current -Force;if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw "KoboldCpp paths.$Field cannot traverse a reparse point."};$current=[IO.Path]::GetDirectoryName($current)}
+    return $candidate
+}
+
 function Get-KoboldCppLaunchArguments([object]$Settings, [string]$ModelPath) {
     if ([string]::IsNullOrWhiteSpace($ModelPath)) { throw 'A model path is required to build KoboldCpp launch arguments.' }
     $arguments = [System.Collections.Generic.List[string]]::new()
@@ -97,9 +125,13 @@ function Get-KoboldCppLaunchArguments([object]$Settings, [string]$ModelPath) {
     if (-not $contextSize.exists -or [int]$contextSize.value -lt 1) { throw 'KoboldCpp request_parameters.context_size must be a positive integer.' }
     $arguments.Add('--contextsize')
     $arguments.Add([string][int]$contextSize.value)
+    foreach($companion in @(@{field='transcription_model_file';flag='--transcribemodel';extensions=@('.bin','.gguf')},@{field='embedding_model_file';flag='--embeddingsmodel';extensions=@('.gguf')})){
+        $companionPath=Resolve-KoboldCppOptionalModelPath $Settings $companion.field $companion.extensions
+        if(-not [string]::IsNullOrWhiteSpace($companionPath)){$arguments.Add([string]$companion.flag);$arguments.Add(('"{0}"' -f $companionPath))}
+    }
     foreach ($parameter in @($Settings.startup_parameters)) {
         if ($null -eq $parameter -or [string]$parameter.name -notmatch '^[A-Za-z][A-Za-z0-9_-]*$') { throw 'Invalid KoboldCpp startup parameter.' }
-        if ([string]$parameter.name -in @('model','port','contextsize')) { throw "Startup parameter '$($parameter.name)' is managed by shared settings." }
+        if ([string]$parameter.name -in @('model','port','contextsize','transcribemodel','whispermodel','embeddingsmodel')) { throw "Startup parameter '$($parameter.name)' is managed by shared settings." }
         $arguments.Add("--$($parameter.name)")
         if ($null -ne $parameter.PSObject.Properties['value']) {
             $value = if ($parameter.value -is [bool]) { $parameter.value.ToString().ToLowerInvariant() } else { [string]$parameter.value }

@@ -2,12 +2,24 @@
     "server":  {
                    "host":  "127.0.0.1",
                    "port":  5001,
-                   "generate_path":  "/v1/chat/completions"
+                   "generate_path":  "/v1/chat/completions",
+                   "protocol":  "koboldcpp",
+                   "model_id":  "",
+                   "token_count_path":  "/api/extra/tokencount",
+                   "token_count_request_format":  "messages",
+                   "token_count_response_field":  "value",
+                   "embedding_model_id":  "",
+                   "embedding_path":  "/v1/embeddings",
+                   "input_media_types":  [
+
+                                         ]
                },
     "paths":  {
                   "install_directory":  "runtime/koboldcpp",
                   "model_directory":  "models",
                   "model_file":  "gemma-4-12B-it-abliterated-uncensored.Q4_K_M.gguf",
+                  "transcription_model_file":  "",
+                  "embedding_model_file":  "",
                   "executable":  "runtime/koboldcpp/koboldcpp.exe"
               },
     "startup_parameters":  [
@@ -35,6 +47,26 @@
     "release_tag":  "",
     "sha256":  "",
     "thinking_enabled":  true,
+    "connection_profiles":  [
+                                {
+                                    "id":  "local-default",
+                                    "name":  "既定のローカル接続",
+                                    "host":  "127.0.0.1",
+                                    "port":  5001,
+                                    "generate_path":  "/v1/chat/completions",
+                                    "protocol":  "koboldcpp",
+                                    "model_id":  "",
+                                    "token_count_path":  "/api/extra/tokencount",
+                                    "token_count_request_format":  "messages",
+                                    "token_count_response_field":  "value",
+                                    "embedding_model_id":  "",
+                                    "embedding_path":  "/v1/embeddings",
+                                    "input_media_types":  [
+
+                                                          ]
+                                }
+                            ],
+    "active_connection_profile_id":  "local-default",
     "request_parameters":  {
                                "context_size":  8192,
                                "max_tokens":  2048,

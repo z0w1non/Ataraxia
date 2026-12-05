@@ -308,6 +308,17 @@ function Agent-ResolveTransition([object]$Workflow, [object]$Stage, [object]$Res
     throw (Get-AppText 'transition_unmatched' @([string]$Stage.id))
 }
 
+function Enter-AgentReporterContinuation([object]$Task,[object]$State) {
+    if($null -eq $Task -or $null -eq $State -or $null -eq $Task.workflow -or $null -eq $Task.workflow.stages){throw 'Reporter continuation requires a task workflow and state.'}
+    if([string]$State.phase -cne [string]$Task.workflow.terminal_state){throw 'Reporter continuation requires a completed workflow.'}
+    $reporterStages=@($Task.workflow.stages|Where-Object{[string]$_.role -ceq 'reporter'})
+    if($reporterStages.Count -ne 1){throw 'Reporter continuation requires exactly one Reporter stage.'}
+    $history=@($State.history);if($history.Count -eq 0){throw 'Reporter continuation requires a completed answer.'}
+    $last=$history[-1];if([string]$last.role -cne 'reporter' -or [string]$last.phase -cne [string]$reporterStages[0].id -or [string]$last.status -cne 'complete' -or $null -eq $last.result -or [string]::IsNullOrWhiteSpace([string]$last.result.response_text)){throw 'Reporter continuation requires the latest completed result to contain a final answer.'}
+    $State.phase=[string]$reporterStages[0].id
+    return $reporterStages[0]
+}
+
 function Agent-NextState([object]$State, [object]$Workflow, [object]$Stage, [object]$Result) {
     $State.results | Add-Member -NotePropertyName ([string]$Stage.id) -NotePropertyValue $Result -Force
     if ($null -ne $Stage.PSObject.Properties['increment_cycle'] -and [bool]$Stage.increment_cycle) { $State.cycle = [int]$State.cycle + 1 }

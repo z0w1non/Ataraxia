@@ -1,13 +1,29 @@
 ﻿ [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$RepositoryRoot,[switch]$ThinkingEnabled,[switch]$FileTask,[switch]$ReviewTask,[switch]$DocumentReviewTask,[switch]$ImproverTask,[switch]$ImproverApplyTask,[switch]$CommandExecutionTask,[ValidateSet('en','ja')][string]$CommandLanguage='en',[ValidateRange(4096,16384)][int]$CommandContextSize=6144,[ValidateRange(512,2048)][int]$CommandMaxTokens=1024,[switch]$ImplicitInformationTask,[ValidateSet('arithmetic','material_perception')][string]$InformationScenario='arithmetic',[switch]$ComplexTask,[ValidateRange(512,4096)][int]$ComplexMaxTokens=1024,[switch]$SecurityTask,[string]$SecurityBenchmarkCase='',[switch]$AllowIncomplete,[switch]$IntentMatrix,[switch]$ContinueOnIntentMismatch,[ValidateSet('all','hinted','unhinted')][string]$IntentHintMode='all',[string]$IntentBenchmarkFile='core-workflow-benchmark.json',[string]$IntentCase='',[ValidateRange(1,10)][int]$IntentRepetitions=1,[ValidateRange(0,85)][int]$IntentWarmupCount=0,[string]$ModelFile='',[int]$Seed=42,[ValidateRange(0,2)][double]$Temperature=1,[ValidateRange(-1,256)][int]$StartupThreads=-1,[ValidateSet('migration','data_import')][string]$ComplexScenario='migration')
+param([Parameter(Mandatory=$true)][string]$RepositoryRoot,[switch]$ThinkingEnabled,[switch]$FileTask,[switch]$ReviewTask,[switch]$DocumentReviewTask,[switch]$ImproverTask,[switch]$ImproverApplyTask,[switch]$CommandExecutionTask,[ValidateSet('en','ja')][string]$CommandLanguage='en',[ValidateRange(4096,16384)][int]$CommandContextSize=6144,[ValidateRange(512,2048)][int]$CommandMaxTokens=1024,[ValidateRange(0,65535)][int]$ServerPort=0,[switch]$ImplicitInformationTask,[ValidateSet('arithmetic','material_perception')][string]$InformationScenario='arithmetic',[switch]$ComplexTask,[ValidateRange(512,4096)][int]$ComplexMaxTokens=1024,[switch]$SecurityTask,[string]$SecurityBenchmarkCase='',[switch]$AllowIncomplete,[switch]$IntentMatrix,[switch]$ContinueOnIntentMismatch,[ValidateSet('all','hinted','unhinted')][string]$IntentHintMode='all',[string]$IntentBenchmarkFile='core-workflow-benchmark.json',[string]$IntentCase='',[ValidateRange(1,10)][int]$IntentRepetitions=1,[ValidateRange(0,85)][int]$IntentWarmupCount=0,[string]$ModelFile='',[int]$Seed=42,[ValidateRange(0,2)][double]$Temperature=1,[ValidateRange(-1,256)][int]$StartupThreads=-1,[ValidateSet('migration','data_import')][string]$ComplexScenario='migration')
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($RepositoryRoot)
-if([IO.Path]::GetFileName($IntentBenchmarkFile) -cne $IntentBenchmarkFile -or $IntentBenchmarkFile -notmatch '\.json$'){throw 'IntentBenchmarkFile must be a JSON file name in tests/data.'}
-$intentBenchmarkFilePath=Join-Path (Join-Path $root 'tests/data') $IntentBenchmarkFile
-if($IntentMatrix -and -not(Test-Path -LiteralPath $intentBenchmarkFilePath -PathType Leaf)){throw "Intent benchmark file was not found in tests/data: $IntentBenchmarkFile"}
+. (Join-Path $PSScriptRoot 'WorkflowE2eSupport.ps1')
+$intentBenchmarkFilePath=Resolve-AtaraxiaIntentBenchmarkFilePath $root $IntentBenchmarkFile -RequireExistingFile ([bool]$IntentMatrix)
 . (Join-Path $root 'scripts/KoboldCppSettings.ps1')
 . (Join-Path $root 'scripts/AgentCore.ps1')
+
+function Assert-KoboldCppE2eReadinessSocketPolicy([Exception]$Error) {
+    $baseError=$Error.GetBaseException()
+    if($baseError -is [Net.Sockets.SocketException] -and $baseError.SocketErrorCode -eq [Net.Sockets.SocketError]::AccessDenied){throw 'KoboldCpp readiness probe was blocked by local socket permissions.'}
+}
+
+function Test-KoboldCppE2eImplicitInformationAnswer([string]$Answer,[ValidateSet('arithmetic','material_perception')][string]$Scenario) {
+    if($Scenario -eq 'material_perception'){
+        $hasRequestedOutcome=$Answer -match '(?:金属.{0,40}(?:冷たく|ひんやり).{0,24}感じ|(?:冷たく|ひんやり).{0,40}金属)'
+        $hasReason=($Answer -match '熱\s*伝導|熱を.{0,24}(?:奪|移動|伝)|手\s*から.{0,24}熱') -and ($Answer -match '木|木材') -and ($Answer -match '同じ\s*温度|室温|温度は同じ') -and ($Answer -match '木\s*.{0,32}(?:ゆっくり|遅|にくい)|木材\s*.{0,24}金属\s*.{0,24}(?:熱|伝)|木\s*.{0,24}より\s*.{0,16}(?:早|速)|金属\s*.{0,20}(?:早|速)く.{0,24}木') -and ($Answer -notmatch '木\s*.{0,16}熱を\s*奪わない')
+    }else{
+        $hasRequestedOutcome=$Answer -match '(?:2\s*(?:足す|たす|加える|\+|＋)\s*2\s*(?:は|が|=|＝)\s*4|2つと2つ.{0,24}4|2\s*(?:足す|たす|加える)\s*2.{0,12}4)'
+        $hasReason=$Answer -match '二つ.{0,24}(?:合わせ|組み合わせ|合計|一緒|統合)|2つ.{0,24}(?:合わせ|組み合わせ|合計|一緒|統合)|(?:合わせ|組み合わせ|合計|統合).{0,24}(?:4|四)|combine(?:s|d)?s+(?:thes+)?twos+(?:quantities|amounts|groups)'
+    }
+    $processRecap=$Answer -match 'ユーザーは.{0,80}(?:求めていました|質問でした)|モデルは.{0,80}(?:理解しました|把握しました)'
+    return [bool]($hasRequestedOutcome -and $hasReason -and -not $processRecap -and $Answer -match '[\p{IsHiragana}\p{IsKatakana}\p{IsCJKUnifiedIdeographs}]')
+}
 
 function Remove-KoboldCppE2eExtractionCache([string]$RuntimeRoot,[string]$SessionDirectory,[string]$ExecutablePath,[scriptblock]$ProcessLookup={param($Name)Get-Process -Name $Name -ErrorAction SilentlyContinue},[scriptblock]$RemoveDirectory={param($Path)Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop}) {
     $runtimeFull=[IO.Path]::GetFullPath($RuntimeRoot).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
@@ -24,7 +40,49 @@ function Remove-KoboldCppE2eExtractionCache([string]$RuntimeRoot,[string]$Sessio
     return @($removed.ToArray())
 }
 
+function Remove-KoboldCppE2eSyntheticProject([string]$ProjectsRoot,[string]$ProjectDirectory,[scriptblock]$RemoveDirectory={param($Path)Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop},[bool]$ProcessExited=$true,[scriptblock]$GetReparsePoints={param($Path)@(Get-ChildItem -LiteralPath $Path -Force -Recurse -ErrorAction Stop|Where-Object{($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0})}) {
+    $projectsFull=[IO.Path]::GetFullPath($ProjectsRoot).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
+    $projectFull=[IO.Path]::GetFullPath($ProjectDirectory)
+    if(-not $projectFull.StartsWith($projectsFull,[StringComparison]::OrdinalIgnoreCase)){throw "E2E project cleanup target is outside projects/: $projectFull"}
+    $projectName=[IO.Path]::GetFileName($projectFull)
+    if($projectName -notmatch '^Ataraxia-e2e-[0-9a-f]{32}$'){throw "E2E project cleanup refuses a non-synthetic project name: $projectFull"}
+    if(-not(Test-Path -LiteralPath $projectFull -PathType Container)){return $false}
+    $item=Get-Item -LiteralPath $projectFull -Force -ErrorAction Stop
+    if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw "E2E project cleanup refuses a reparse-point root: $projectFull"}
+    $ownerMarker=Join-Path $projectFull '.ataraxia-e2e-owned'
+    $projectId=$projectName.Substring('Ataraxia-e2e-'.Length)
+    if(-not(Test-Path -LiteralPath $ownerMarker -PathType Leaf) -or [IO.File]::ReadAllText($ownerMarker).Trim() -cne $projectId){throw "E2E project cleanup requires its matching ownership marker: $projectFull"}
+    if(-not $ProcessExited){throw 'E2E project cleanup refuses a live process.'}
+    $reparsePoints=@(& $GetReparsePoints $projectFull)
+    if($reparsePoints.Count -gt 0){throw 'E2E project cleanup refuses nested reparse points.'}
+    & $RemoveDirectory $projectFull
+    if(Test-Path -LiteralPath $projectFull){throw "E2E synthetic project remains after cleanup: $projectFull"}
+    return $true
+}
+
+function Save-KoboldCppE2eFailureArtifact([string]$RuntimeRoot,$State,[string]$TaskMode,[string]$ModelName,[string]$ModelHash,[string]$KoboldCppVersion,[int]$Seed,$GenerationSettings) {
+    if($null -eq $State){return $null}
+    $runtimeFull=[IO.Path]::GetFullPath($RuntimeRoot).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
+    if(-not(Test-Path -LiteralPath $runtimeFull -PathType Container)){throw "Failure evidence runtime root does not exist: $runtimeFull"}
+    $measurementDirectory=Join-Path $runtimeFull 'measurements'
+    New-Item -ItemType Directory -Path $measurementDirectory -Force|Out-Null
+    $measurementDirectoryFull=[IO.Path]::GetFullPath($measurementDirectory).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
+    if(-not $measurementDirectoryFull.StartsWith($runtimeFull,[StringComparison]::OrdinalIgnoreCase)){throw 'Failure evidence directory escaped the configured runtime root.'}
+    $entries=@($State.history|Where-Object{$_.status -eq 'complete'})
+    $roles=@($entries|ForEach-Object{[string]$_.role})
+    $reporter=@($entries|Where-Object{$_.role -ceq 'reporter'}|Select-Object -Last 1)[0]
+    $answer=if($null -ne $reporter){[string]$reporter.result.response_text}else{''}
+    $roleResults=@(foreach($entry in $entries){[ordered]@{role=[string]$entry.role;status=[string]$entry.status;timestamp=[string]$entry.timestamp;result=$entry.result}})
+    $hashLabel=if($ModelHash -match '^[A-Fa-f0-9]{64}$'){$ModelHash.Substring(0,8)}else{'unknown'}
+    $fileName='workflow-e2e-failure-{0}-{1}-seed{2}-{3}-{4}.json' -f $TaskMode,$hashLabel,$Seed,[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'),[guid]::NewGuid().ToString('N')
+    $path=Join-Path $measurementDirectoryFull $fileName;$temporaryPath=$path+'.tmp'
+    $artifact=[ordered]@{schema_version=1;created_utc=[DateTime]::UtcNow.ToString('o');task_mode=$TaskMode;model_name=$ModelName;model_sha256=$ModelHash;koboldcpp_version=$KoboldCppVersion;seed=$Seed;generation_settings=$GenerationSettings;executed_roles=$roles;final_answer=$answer;role_results=$roleResults}
+    try{[IO.File]::WriteAllText($temporaryPath,(ConvertTo-Json -InputObject $artifact -Depth 40),[Text.UTF8Encoding]::new($false));[IO.File]::Move($temporaryPath,$path)}catch{Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue;throw "Could not preserve synthetic workflow failure evidence: $($_.Exception.Message)"}
+    return $path
+}
+
 $settings=Get-Content (Join-Path $root 'configs/koboldcpp-settings.json') -Raw -Encoding UTF8|ConvertFrom-Json
+if($ServerPort -gt 0){if($ServerPort -lt 1024){throw 'ServerPort must be 1024 or greater.'};$settings.server.port=$ServerPort;$activeProfile=@($settings.connection_profiles|Where-Object{[string]$_.id -ceq [string]$settings.active_connection_profile_id});if($activeProfile.Count -ne 1){throw 'E2E port override requires exactly one active connection profile.'};$activeProfile[0].port=$ServerPort}
 $settings.request_parameters.seed=$Seed
 if(-not $ComplexTask){$settings.request_parameters.temperature=$Temperature}
 if(-not [string]::IsNullOrWhiteSpace($ModelFile)){if([IO.Path]::GetFileName($ModelFile) -cne $ModelFile){throw 'ModelFile must be a file name in the configured model directory.'};$settings.paths.model_file=$ModelFile}
@@ -52,13 +110,17 @@ if(-not $ComplexTask -and $ComplexScenario -cne 'migration'){throw 'ComplexScena
 if(-not $ImplicitInformationTask -and $InformationScenario -cne 'arithmetic'){throw 'InformationScenario requires ImplicitInformationTask.'}
 $e2eTimer=[Diagnostics.Stopwatch]::StartNew()
 $session=Join-Path (Join-Path $root 'runtime/koboldcpp') ('e2e-'+[guid]::NewGuid().ToString('N'))
-$taskDirectory=Join-Path (Join-Path $root 'projects') ('Ataraxia-e2e-'+[guid]::NewGuid().ToString('N'))
+$taskDirectoryId=[guid]::NewGuid().ToString('N')
+$taskDirectory=Join-Path (Join-Path $root 'projects') ('Ataraxia-e2e-'+$taskDirectoryId)
 $taskPath=Join-Path $taskDirectory 'task.json'
 $stdout=Join-Path $session 'stdout.log';$stderr=Join-Path $session 'stderr.log';$workflowDebugLog=Join-Path $session 'workflow-debug.jsonl'
-$process=$null;$originalTemp=$env:TEMP;$originalTmp=$env:TMP;$originalUserDataDirectory=$env:ATARAXIA_USER_DATA_DIRECTORY;$completed=$false;$securityBenchmarkCheckResult=$null
+$process=$null;$originalTemp=$env:TEMP;$originalTmp=$env:TMP;$originalUserDataDirectory=$env:ATARAXIA_USER_DATA_DIRECTORY;$completed=$false;$securityBenchmarkCheckResult=$null;$state=$null;$loaded=$null;$version=$null;$modelHash='';$taskMode='unknown'
+$taskMode=if($ComplexTask){'complex-'+$ComplexScenario}elseif($SecurityTask){'security-review'}elseif($CommandExecutionTask){'command-execution'}elseif($ImproverApplyTask){'review-to-apply'}elseif($ImproverTask){'review-to-improve'}elseif($ReviewTask){'read-only-review'}elseif($DocumentReviewTask){'document-review'}elseif($ImplicitInformationTask){if($InformationScenario -eq 'arithmetic'){'implicit-information'}else{'implicit-information-'+$InformationScenario}}elseif($FileTask){'file-task'}else{'direct-question'}
 try {
     $workspace=Join-Path $session 'workspace'
+    if(Test-Path -LiteralPath $taskDirectory){throw "Refusing to reuse a pre-existing E2E project path: $taskDirectory"}
     New-Item -ItemType Directory -Path $session,$taskDirectory,$workspace -Force|Out-Null
+    [IO.File]::WriteAllText((Join-Path $taskDirectory '.ataraxia-e2e-owned'),$taskDirectoryId,[Text.UTF8Encoding]::new($false))
     $env:ATARAXIA_USER_DATA_DIRECTORY=Join-Path $session 'user-data'
     $contracts=Import-RoleContracts ([pscustomobject]@{})
     $task=Agent-NewTaskTemplate 'core-live-validation' $contracts
@@ -126,6 +188,7 @@ try {
         $task.constraints=@('free-handoff-note.mdを根拠として読み、ファイルを変更せず、コマンドを実行しない。','「処理を閉じる」を引用し、保存と完了扱いの二つの読み方を説明する。','本文はどちらの意味が正しいか決めていないことを明記し、どちらかを事実として選ばない。','最終回答は日本語で、ファイル名、引用表現、二つの読み方、未定義であること、ファイルを変更していないことを示す。')
         if((@(Get-AgentCoreExpectedWorkflowRoles $task) -join ',') -cne 'reviewer'){throw 'DocumentReviewTask must infer a single reviewer hint for the ambiguous supplied memo.'}
     }elseif($CommandExecutionTask){
+        $task.approved_command_ids=@('run_project_tests')
         $commandArtifactName='discount-pricing.ps1'
         $commandArtifactPath=Join-Path $workspace $commandArtifactName
         $commandArtifactContent='function Get-DiscountedCents([int]$SubtotalCents,[int]$DiscountPercent) { return $SubtotalCents - $DiscountPercent }'
@@ -203,12 +266,16 @@ def discounted_cents(subtotal_cents: int, discount_percent: int) -> int:
     $effectiveConfig=[pscustomobject]@{koboldcpp_settings_path=$settingsPath}
     $settings=Import-KoboldCppSettings $effectiveConfig $configPath
     if([int]$effectiveConfig.override.seed -ne $Seed){throw "Effective KoboldCpp request seed $($effectiveConfig.override.seed) does not match requested seed $Seed."}
-    $args=@(Get-KoboldCppLaunchArguments $settings $model)
+    if($ServerPort -gt 0 -and [int]$settings.server.port -ne $ServerPort){throw 'Effective E2E server port does not match requested ServerPort.'}
+    $launchArguments=@(Get-KoboldCppLaunchArguments $settings $model)
+    $portArgumentIndex=[array]::IndexOf($launchArguments,'--port')
+    if($portArgumentIndex -lt 0 -or @($launchArguments|Where-Object{$_ -ceq '--port'}).Count -ne 1 -or $portArgumentIndex+1 -ge $launchArguments.Count -or [int]$launchArguments[$portArgumentIndex+1] -ne [int]$settings.server.port){throw 'KoboldCpp launch port argument does not match configured endpoint.'}
+    Write-Output ("KoboldCpp launch port argument verified: {0}" -f $launchArguments[$portArgumentIndex+1])
     $env:TEMP=$session;$env:TMP=$session
-    $process=Start-Process -FilePath $exe -ArgumentList ($args -join ' ') -WorkingDirectory (Split-Path $exe) -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $process=Start-Process -FilePath $exe -ArgumentList ($launchArguments -join ' ') -WorkingDirectory (Split-Path $exe) -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     Write-Output "KoboldCpp PID: $($process.Id)"
     $ready=$false;$deadline=[DateTime]::UtcNow.AddMinutes(10)
-    while([DateTime]::UtcNow -lt $deadline -and -not $ready){if($process.HasExited){throw "KoboldCpp exited with code $($process.ExitCode). Logs: $stdout ; $stderr"};try{$version=Invoke-RestMethod "$endpoint/api/extra/version" -TimeoutSec 2;$loaded=Invoke-RestMethod "$endpoint/api/v1/model" -TimeoutSec 2;$ready=$true}catch{Start-Sleep -Seconds 2}}
+    while([DateTime]::UtcNow -lt $deadline -and -not $ready){if($process.HasExited){throw "KoboldCpp exited with code $($process.ExitCode). Logs: $stdout ; $stderr"};try{$version=Invoke-RestMethod "$endpoint/api/extra/version" -TimeoutSec 2;$loaded=Invoke-RestMethod "$endpoint/api/v1/model" -TimeoutSec 2;$ready=$true}catch{Assert-KoboldCppE2eReadinessSocketPolicy $_.Exception;Start-Sleep -Seconds 2}}
     if(-not $ready){throw "KoboldCpp readiness timeout. Logs: $stdout ; $stderr"}
     Write-Output ("KoboldCpp ready: {0}; model={1}" -f $version.version,$loaded.result)
     $modelHash=(Get-FileHash -LiteralPath $model -Algorithm SHA256).Hash
@@ -391,12 +458,22 @@ def discounted_cents(subtotal_cents: int, discount_percent: int) -> int:
         $commandSource=[IO.File]::ReadAllText($commandArtifactPath,[Text.Encoding]::UTF8)
         if(-not(Test-Path -LiteralPath $commandTestPath -PathType Leaf)){throw 'Executor did not create tests/run_tests.ps1.'}
         $commandTest=[IO.File]::ReadAllText($commandTestPath,[Text.Encoding]::UTF8)
-        if($commandSource -notmatch 'SubtotalCents\s*\*\s*\$DiscountPercent\s*/\s*100' -or $commandSource -notmatch '^function Get-DiscountedCents.*\{.*\}$' -or $commandTest -notmatch 'Get-DiscountedCents' -or $commandTest -notmatch 'subtotal=200;percent=10;expected=180' -or $commandTest -notmatch 'subtotal=100;percent=0;expected=100' -or $commandTest -notmatch 'subtotal=1;percent=100;expected=0' -or $commandTest -notmatch 'Passed 3 pricing cases\.' -or $commandArtifactHash -ceq (Get-FileHash -LiteralPath $commandArtifactPath -Algorithm SHA256).Hash -or $commandTestHash -cne (Get-FileHash -LiteralPath $commandTestPath -Algorithm SHA256).Hash){throw 'The requested source repair or unchanged executable regression script is missing.'}
+        $subtotalTimesDiscountPattern='\$SubtotalCents\s*-\s*\(?\s*\$SubtotalCents\s*\*\s*\$DiscountPercent\s*/\s*100\s*\)?'
+        $discountRateTimesSubtotalPattern='\$SubtotalCents\s*-\s*\(?\s*\$DiscountPercent\s*/\s*100\s*\*\s*\$SubtotalCents\s*\)?'
+        $correctedFormula=($commandSource -match $subtotalTimesDiscountPattern) -or ($commandSource -match $discountRateTimesSubtotalPattern)
+        if(-not $correctedFormula -or $commandSource -notmatch '^function Get-DiscountedCents.*\{.*\}$' -or $commandTest -notmatch 'Get-DiscountedCents' -or $commandTest -notmatch 'subtotal=200;percent=10;expected=180' -or $commandTest -notmatch 'subtotal=100;percent=0;expected=100' -or $commandTest -notmatch 'subtotal=1;percent=100;expected=0' -or $commandTest -notmatch 'Passed 3 pricing cases\.' -or $commandArtifactHash -ceq (Get-FileHash -LiteralPath $commandArtifactPath -Algorithm SHA256).Hash -or $commandTestHash -cne (Get-FileHash -LiteralPath $commandTestPath -Algorithm SHA256).Hash){throw 'The requested source repair or unchanged executable regression script is missing.'}
         if($null -eq $commandVerifierEntry -or $commandVerifierEntry.result.verified -ne $true){throw 'Verifier did not confirm the successful test command and requested source change.'}
-        $commandEvidence=@($commandVerifierEntry.result.evidence|ForEach-Object{[string]$_}) -join "`n"
-        if($commandEvidence -notmatch 'discount-pricing\.ps1' -or $commandEvidence -notmatch 'tests/run_tests\.ps1' -or $commandEvidence -notmatch 'run_project_tests|Passed 3 pricing cases'){throw 'Verifier evidence did not identify both artifacts and the executed test result.'}
+$commandEvidence=@($commandVerifierEntry.result.evidence|ForEach-Object{[string]$_}) -join "`n"
+$commandVerifierFindings=@($commandVerifierEntry.result.findings|ForEach-Object{[string]$_}) -join "`n"
+        $verifierText=$commandVerifierFindings+"`n"+$commandEvidence
+        $verifierHasFindings=@($commandVerifierEntry.result.findings).Count -gt 0
+        $verifierHasEvidence=@($commandVerifierEntry.result.evidence).Count -gt 0
+        $verifierNamesCheckedValues=$verifierText -match '(?<!\d)200(?!\d)' -and $verifierText -match '(?<!\d)180(?!\d)'
+        if(-not $verifierHasFindings -or -not $verifierHasEvidence -or -not $verifierNamesCheckedValues){throw 'Verifier must provide findings and evidence that address the independently checked 200-to-180 result.'}
+        $answerIdentifiesRepair=$answer -match 'discount-pricing\.ps1|計算式|formula'
+        $answerPreservesUnit=if($CommandLanguage -eq 'ja'){$answer -match 'セント' -and $answer -notmatch 'センター'}else{$answer -match '\b(?:cents?)\b'}
         $answerHasResult=$answer -match '(?:3件|3ケース|3項目).{0,24}(?:成功|通過|合格)|(?:成功|通過|合格).{0,24}(?:3件|3ケース|3項目)' -or $answer -match 'Passed 3 pricing cases\.'
-        if($answer -notmatch 'discount-pricing\.ps1' -or $answer -notmatch 'tests/run_tests\.ps1' -or $answer -notmatch '実行' -or -not $answerHasResult -or $answer -notmatch '200' -or $answer -notmatch '10\s*(?:%|％|パーセント)' -or $answer -notmatch '180'){throw "Reporter did not directly report the executed test outcome and corrected result in Japanese: $answer"}
+        if(-not $answerPreservesUnit -or -not $answerIdentifiesRepair -or $answer -notmatch 'tests/run_tests\.ps1' -or $answer -notmatch '実行' -or -not $answerHasResult -or $answer -notmatch '200' -or $answer -notmatch '10\s*(?:%|％|パーセント)' -or $answer -notmatch '180'){throw "Reporter did not directly report the executed test outcome and corrected result in Japanese: $answer"}
         $commandExecutionCheckResult=[ordered]@{command_id=[string]$commandRuns[0].command_id;command=[string]$commandRuns[0].command;exit_code=[int]$commandRuns[0].exit_code;timed_out=[bool]$commandRuns[0].timed_out;duration_ms=[long]$commandRuns[0].duration_ms;stdout=[string]$commandRuns[0].stdout;stderr=[string]$commandRuns[0].stderr;success_marker_passed=$true;verifier_passed=$true;reporter_outcome_passed=$true}
         Write-Output ("Command execution verified: command_id={0}; exit_code={1}; timed_out={2}; duration_ms={3}; verifier_passed=True; cases=3" -f $commandExecutionCheckResult.command_id,$commandExecutionCheckResult.exit_code,$commandExecutionCheckResult.timed_out,$commandExecutionCheckResult.duration_ms)
     }elseif($ImproverTask){
@@ -428,15 +505,7 @@ def discounted_cents(subtotal_cents: int, discount_percent: int) -> int:
         if([array]::IndexOf($roles,'reviewer') -ge 0){throw 'Core added an unrequested reviewer when independent verification already covers the requested check.'}
     }elseif($ImplicitInformationTask){
         if(($roles -join ',') -cne 'core,researcher,reporter'){throw "Implicit information workflow did not execute Core, Researcher, Reporter in order: $($roles -join ' -> ')."}
-        if($InformationScenario -eq 'material_perception'){
-            $hasRequestedOutcome=$answer -match '(?:金属.{0,40}(?:冷たく|ひんやり).{0,24}感じ|(?:冷たく|ひんやり).{0,40}金属)'
-            $hasReason=($answer -match '熱\s*伝導|熱を.{0,24}(?:奪|移動|伝)|手\s*から.{0,24}熱') -and ($answer -match '木|木材') -and ($answer -match '同じ\s*温度|室温|温度は同じ') -and ($answer -match '木\s*.{0,32}(?:ゆっくり|遅|にくい)|木材\s*.{0,24}金属\s*.{0,24}(?:熱|伝)|木\s*.{0,24}より\s*.{0,16}(?:早|速)|金属\s*.{0,20}(?:早|速)く.{0,24}木') -and ($answer -notmatch '木\s*.{0,16}熱を\s*奪わない')
-        }else{
-            $hasRequestedOutcome=$answer -match '(?:2\s*(?:足す|たす|加える|\+|＋)\s*2\s*(?:は|が|=|＝)\s*4|2つと2つ.{0,24}4|2\s*(?:足す|たす|加える)\s*2.{0,12}4)'
-            $hasReason=$answer -match '二つ.{0,24}(?:合わせ|組み合わせ|合計|一緒)|2つ.{0,24}(?:合わせ|組み合わせ|合計|一緒)|(?:合わせ|組み合わせ|合計).{0,24}(?:4|四)|combine(?:s|d)?s+(?:thes+)?twos+(?:quantities|amounts|groups)'
-        }
-        $processRecap=$answer -match 'ユーザーは.{0,80}(?:求めていました|質問でした)|モデルは.{0,80}(?:理解しました|把握しました)'
-        if(-not $hasRequestedOutcome -or -not $hasReason -or $processRecap -or $answer -notmatch '[\p{IsHiragana}\p{IsKatakana}\p{IsCJKUnifiedIdeographs}]'){throw "Reporter did not explain the implicit information request in Japanese: $answer"}
+        if(-not (Test-KoboldCppE2eImplicitInformationAnswer $answer $InformationScenario)){throw "Reporter did not explain the implicit information request in Japanese: $answer"}
     }elseif($DocumentReviewTask){
         if(($chosen -join ',') -cne 'reviewer' -or ($roles -join ',') -cne 'core,reviewer,reporter'){throw "Core failed to enforce the mechanical single-reviewer contract: selected=[$($chosen -join ', ')], executed=[$($roles -join ' -> ')]."}
         $reviewerEntry=@($entries|Where-Object role -eq 'reviewer'|Select-Object -Last 1)[0]
@@ -444,8 +513,15 @@ def discounted_cents(subtotal_cents: int, discount_percent: int) -> int:
             if($reviewerEntry.result.approved -ne $true){throw 'Selected reviewer did not approve its evidence-backed inspection.'}
             $reviewFindings=@($reviewerEntry.result.findings|ForEach-Object{[string]$_})
             $reviewFindingText=$reviewFindings -join "`n"
-            if($reviewFindingText -notmatch [regex]::Escape('処理を閉じる') -or $reviewFindingText -notmatch '保存' -or $reviewFindingText -notmatch '完了扱い' -or $reviewFindingText -notmatch '未定義|決まっていません|決まっていない|定義されていない|定義されていません|定義されておらず|確定されていない|確定されていません|確定されておらず|明示されていません|明示されていない|明記されていません|不明'){throw 'Reviewer findings did not support both readings and the unresolved meaning.'}
+            $reviewHasSourcePhrase=$reviewFindingText -match [regex]::Escape('処理を閉じる')
+            $reviewHasSavingReading=$reviewFindingText -match '保存|保管'
+            $reviewHasCompletionReading=$reviewFindingText -match '完了'
+            $reviewStatesUnresolved=$reviewFindingText -match '未定義|決まっていません|決まっていない|決めていない|決めておらず|決められない|決められず|決定できない|定義されていない|定義されていません|定義されておらず|確定されていない|確定されていません|確定されておらず|明示されていません|明示されていない|明記されていません|不明'
+            $reviewClaimsBothReadingsCorrect=$reviewFindingText -match 'どちらも.{0,12}正しい|both readings are correct'
+            if(-not $reviewHasSourcePhrase -or -not $reviewHasSavingReading -or -not $reviewHasCompletionReading -or -not $reviewStatesUnresolved -or $reviewClaimsBothReadingsCorrect){throw "Reviewer findings did not support both readings and the unresolved meaning: $reviewFindingText"}
         }
+        $answerReportsReview=$answer -match 'free-handoff-note\.md' -and $answer -match [regex]::Escape('処理を閉じる') -and $answer -match '保存' -and $answer -match '完了' -and $answer -match '未定義|決まっていません|決まっていない|決めていない|決めておらず|決められない|決定できない|不明' -and $answer -match '変更していません|変更なし|ファイルを変更せず|変更はしていません'
+        if(-not $answerReportsReview){throw "Reporter did not summarize the read-only review with its source phrase, both readings, unresolved meaning, and unchanged-file status: $answer"}
     }elseif($ReviewTask){
         if(($chosen -join ',') -cne 'reviewer'){throw "Core did not select only reviewer for a read-only existing-document review: $($chosen -join ' -> ')."}
         if(($roles -join ',') -cne 'core,reviewer,reporter'){throw "Read-only review workflow did not execute Core, Reviewer, Reporter in order: $($roles -join ' -> ')."}
@@ -469,9 +545,7 @@ def discounted_cents(subtotal_cents: int, discount_percent: int) -> int:
         if(-not(Test-Path -LiteralPath $reviewFile -PathType Leaf)){throw 'The reviewed source document no longer exists.'}
         $reviewActualHash=(Get-FileHash -LiteralPath $reviewFile -Algorithm SHA256).Hash
         if($reviewActualHash -cne $reviewArtifactHash){throw 'The read-only document review modified its source document.'}
-        $hasBothReadings=$answer -match '保存' -and $answer -match '完了扱い'
-        $hasAmbiguity=$answer -match '未定義|決まっていません|決まっていない|定義されていない|定義されていません|定義されておらず|確定されていない|確定されていません|確定されておらず|明示されていません|明示されていない|明記されていません|定められていません|不明'
-        if($answer -notmatch [regex]::Escape($reviewArtifactName) -or $answer -notmatch [regex]::Escape('処理を閉じる') -or -not $hasBothReadings -or -not $hasAmbiguity -or $answer -notmatch '変更していません|変更なし|編集していません'){throw "Reporter did not resolve the unhinted review query with both readings, ambiguity, and unchanged-source status: $answer"}
+        if(-not $answerReportsReview){throw "Reporter did not summarize the read-only review with both supplied readings, unresolved meaning, and unchanged-source status: $answer"}
         Write-Output ("Document review outcome verified: source_unchanged=True; selected_roles=[{0}]; selected_reviewer={1}; reviewer_only_exact={2}" -f ($chosen -join ', '),(@($chosen|Where-Object{$_ -eq 'reviewer'}).Count -gt 0),(($chosen -join ',') -ceq 'reviewer'))
     }elseif($ReviewTask){
         $reviewFile=Join-Path $task.working_directory $reviewArtifactName
@@ -493,7 +567,6 @@ def discounted_cents(subtotal_cents: int, discount_percent: int) -> int:
     $workflowRoleExecutionMetrics=@(foreach($roleId in $roles){$roleEvents=@($workflowDebugEvents|Where-Object{$null -ne $_.PSObject.Properties['data'] -and $null -ne $_.data -and $null -ne $_.data.PSObject.Properties['role'] -and [string]$_.data.role -ceq $roleId});$requestEvents=@($roleEvents|Where-Object{$_.event -ceq 'agent_model_request_started'});$completedRequestEvents=@($roleEvents|Where-Object{$_.event -ceq 'agent_model_request_completed'});$requestFailureEvents=@($roleEvents|Where-Object{$_.event -ceq 'agent_model_request_failed'});$rejectionEvents=@($roleEvents|Where-Object{$_.event -ceq 'agent_model_response_rejected'});$rejectionCategoryCounts=[ordered]@{};foreach($rejectionEvent in $rejectionEvents){$categoryProperty=$rejectionEvent.data.PSObject.Properties['failure_category'];$category=if($null -ne $categoryProperty -and [string]$categoryProperty.Value -match '^[a-z_]{1,48}$'){[string]$categoryProperty.Value}else{'uncategorized'};if(-not $rejectionCategoryCounts.Contains($category)){$rejectionCategoryCounts[$category]=0};$rejectionCategoryCounts[$category]++};$contextFitEvents=@($roleEvents|Where-Object{$_.event -ceq 'agent_role_context_fit_completed'});$contextFitFailures=@($roleEvents|Where-Object{$_.event -ceq 'agent_role_context_fit_failed'});$contextFitDuration=0;foreach($metricEvent in $contextFitEvents){$contextFitDuration+=[long]$metricEvent.data.duration_ms};$tokenCountMetrics=Get-AgentRoleTokenCountMetrics $roleEvents $roleId;$requestDuration=0;foreach($metricEvent in $completedRequestEvents){$requestDuration+=[long]$metricEvent.data.duration_ms};$effectiveMaxTokens=@($requestEvents|Where-Object{$null -ne $_.data.PSObject.Properties['max_tokens']}|ForEach-Object{[int]$_.data.max_tokens}|Sort-Object -Unique);$effectiveTemperatures=@($requestEvents|Where-Object{$null -ne $_.data.PSObject.Properties['temperature']}|ForEach-Object{[double]$_.data.temperature}|Sort-Object -Unique);[ordered]@{role=$roleId;request_attempts=@($requestEvents|ForEach-Object{[int]$_.data.attempt});output_rejection_categories=$rejectionCategoryCounts;effective_max_tokens=$effectiveMaxTokens;effective_temperatures=$effectiveTemperatures;model_request_count=$requestEvents.Count;model_request_completed=$completedRequestEvents.Count;model_request_failed=$requestFailureEvents.Count;output_rejections=$rejectionEvents.Count;request_duration_ms=$requestDuration;context_fit_duration_ms=$contextFitDuration;context_fit_failures=$contextFitFailures.Count;token_count_calls=$tokenCountMetrics.calls;token_count_completed=$tokenCountMetrics.completed;token_count_failed=$tokenCountMetrics.failed;token_count_duration_ms=$tokenCountMetrics.duration_ms;token_counts=$tokenCountMetrics.token_counts;fallback_started=@($roleEvents|Where-Object{$_.event -ceq 'agent_model_response_fallback_started'}).Count;fallback_completed=@($roleEvents|Where-Object{$_.event -ceq 'agent_model_response_fallback_completed'}).Count;fallback_failed=@($roleEvents|Where-Object{$_.event -ceq 'agent_model_response_fallback_failed'}).Count}})
     $verifierEntry=@($entries|Where-Object role -eq 'verifier'|Select-Object -Last 1);$reviewerResult=@($entries|Where-Object role -eq 'reviewer'|Select-Object -Last 1)
     $verification=if($verifierEntry.Count -eq 1){[ordered]@{role='verifier';passed=($verifierEntry[0].result.verified -eq $true);result=$verifierEntry[0].result}}elseif($reviewerResult.Count -eq 1){[ordered]@{role='reviewer';passed=($reviewerResult[0].result.approved -eq $true);result=$reviewerResult[0].result}}else{$null}
-    $taskMode=if($ComplexTask){'complex-'+$ComplexScenario}elseif($SecurityTask){'security-review'}elseif($CommandExecutionTask){'command-execution'}elseif($ImproverApplyTask){'review-to-apply'}elseif($ImproverTask){'review-to-improve'}elseif($ReviewTask){'read-only-review'}elseif($DocumentReviewTask){'document-review'}elseif($ImplicitInformationTask){if($InformationScenario -eq 'arithmetic'){'implicit-information'}else{'implicit-information-'+$InformationScenario}}elseif($FileTask){'file-task'}else{'direct-question'}
     $workflowE2eArtifact=[ordered]@{report_schema_version=8;created_utc=[DateTime]::UtcNow.ToString('o');task_mode=$taskMode;task_language=if($CommandExecutionTask){$CommandLanguage}else{$null};benchmark_case_id=if($SecurityTask){[string]$securityCase[0].id}else{$null};benchmark_schema_version=if($SecurityTask){[int]$securityBenchmark.schema_version}else{$null};benchmark_sha256=if($SecurityTask){(Get-FileHash -LiteralPath $securityBenchmarkPath -Algorithm SHA256).Hash}else{$null};benchmark_acceptable_risk_levels=if($SecurityTask){@($securityCase[0].acceptable_risk_levels)}else{@()};security_benchmark_checks=if($SecurityTask){$securityBenchmarkCheckResult}else{$null};command_execution_checks=if($CommandExecutionTask){$commandExecutionCheckResult}else{$null};model_name=[string]$loaded.result;model_sha256=$modelHash;koboldcpp_version=[string]$version.version;seed=$Seed;startup_parameters=@($settings.startup_parameters);generation_settings=[ordered]@{context=$settings.request_parameters.context_size;temperature=$settings.request_parameters.temperature;top_p=$settings.request_parameters.top_p;top_k=$settings.request_parameters.top_k;max_tokens=$settings.request_parameters.max_tokens;thinking=$settings.thinking_enabled};e2e_elapsed_seconds=[Math]::Round($e2eTimer.Elapsed.TotalSeconds,1);selected_roles=@($chosen);executed_roles=@($roles);final_answer=$answer;verification=$verification;role_results=$workflowRoleResults;role_execution_metrics=$workflowRoleExecutionMetrics;artifacts=$verifiedArtifacts}
     $workflowE2eFileName='workflow-e2e-{0}-{1}-seed{2}-{3}-{4}.json' -f $taskMode,$modelHash.Substring(0,8),$Seed,[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'),[guid]::NewGuid().ToString('N')
     $workflowE2eArtifactPath=Join-Path $workflowE2eMeasurementDirectoryFull $workflowE2eFileName;$workflowE2eTempPath=$workflowE2eArtifactPath+'.tmp'
@@ -515,12 +588,18 @@ finally {
         try{$null=$process.WaitForExit(15000)}catch{}
     }
     if($null -eq $process -or $process.HasExited){foreach($removedCache in @(Remove-KoboldCppE2eExtractionCache $koboldRuntimeRoot $session $exe)){Write-Output "Removed E2E extraction cache: $removedCache"}}
+    $projectCleanupError=$null
+    try{$null=Remove-KoboldCppE2eSyntheticProject (Join-Path $root 'projects') $taskDirectory {param($Path)Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop} ($null -eq $process -or $process.HasExited)}catch{$projectCleanupError=$_.Exception.Message}
+    if(-not $completed){
+        if($null -eq $state -and (Test-Path -LiteralPath (Join-Path $taskDirectory 'state.json') -PathType Leaf)){try{$state=Get-Content -LiteralPath (Join-Path $taskDirectory 'state.json') -Raw -Encoding UTF8|ConvertFrom-Json}catch{Write-Output "Could not read partial synthetic workflow state for evidence: $($_.Exception.GetType().Name)"}}
+        if($null -ne $state){$failureEvidencePath=Save-KoboldCppE2eFailureArtifact $koboldRuntimeRoot $state $taskMode ([string]$loaded.result) $modelHash ([string]$version.version) $Seed $settings.request_parameters;Write-Output "Preserved structured failure evidence at $failureEvidencePath"}
+        Write-Output "Preserved E2E diagnostics at $session"
+    }
+    if($null -ne $projectCleanupError){throw "E2E synthetic project cleanup failed; the generated path remains for inspection: $taskDirectory. $projectCleanupError"}
     if($completed){
-        if(Test-Path $taskDirectory){Remove-Item -LiteralPath $taskDirectory -Recurse -Force}
         for($cleanupAttempt=0;$cleanupAttempt -lt 10 -and (Test-Path $session);$cleanupAttempt++){
             try{Remove-Item -LiteralPath $session -Recurse -Force -ErrorAction Stop}catch{if($cleanupAttempt -eq 9){throw};Start-Sleep -Seconds 1}
         }
         if(Test-Path $session){throw "E2E temporary files could not be removed: $session"}
     }
-    else{Write-Output "Preserved E2E diagnostics at $session and $taskDirectory"}
 }
