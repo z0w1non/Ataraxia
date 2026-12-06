@@ -9,7 +9,8 @@ function Resolve-AtaraxiaSettingsSearchGroup([string]$Query) {
     if([string]::IsNullOrWhiteSpace($text)){return -1}
     $groups=@(
         [pscustomobject]@{index=0;terms=@('一般','general','設定','config','実行設定','theme','テーマ','会話','文字','幅','motion','動き','project','プロジェクト','workspace','作業対象','command','コマンド','permission','権限')},
-        [pscustomobject]@{index=1;terms=@('モデル','model','kobold','connection','接続','profile','プロファイル','token','トークン','parameter','パラメータ','temperature','温度','thinking','思考','workflow','ワークフロー')}
+        [pscustomobject]@{index=1;terms=@('モデル','model','kobold','connection','接続','profile','プロファイル','token','トークン','parameter','パラメータ','temperature','温度','thinking','思考','workflow','ワークフロー')},
+        [pscustomobject]@{index=2;terms=@('mcp','tool','tools','ツール','サーバー','endpoint','エンドポイント')}
     )
     foreach($group in $groups){foreach($term in $group.terms){if($text.Contains($term)){return [int]$group.index}}}
     return -1
@@ -27,6 +28,15 @@ function Resolve-AtaraxiaGuiComposerKeyAction([string]$Key,[string]$Modifiers) {
     $activeModifiers=@($Modifiers -split '[, ]+'|Where-Object{-not [string]::IsNullOrWhiteSpace($_) -and $_ -cne 'None'})
     if($activeModifiers.Count -eq 1 -and $activeModifiers[0] -ceq 'Control'){return 'submit'}
     return 'none'
+}
+
+function Resolve-AtaraxiaGuiQuickRequestShortcut([string]$Key,[string]$Modifiers) {
+    if($Key -ceq 'Oem2' -and $Modifiers -ceq 'None'){return 'open_quick_requests'}
+    return 'none'
+}
+
+function Test-AtaraxiaGuiQuickRequestPickerAvailable([AllowEmptyString()][string]$Draft,[int]$TemplateCount) {
+    return ([string]::IsNullOrEmpty($Draft) -and $TemplateCount -gt 0)
 }
 
 function Resolve-AtaraxiaGuiMarkdownShortcut([string]$Key,[string]$Modifiers) {

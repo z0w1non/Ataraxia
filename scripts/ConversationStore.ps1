@@ -40,7 +40,20 @@ function ConvertFrom-AtaraxiaConversationContract([object]$Conversation,[string]
         $entryIdProperty=$entry.PSObject.Properties['entry_id'];if($null -ne $entryIdProperty){$entryId=[string]$entryIdProperty.Value;$parsedEntryId=[guid]::Empty;if($entryIdProperty.Value -isnot [string] -or -not [guid]::TryParseExact($entryId,'D',[ref]$parsedEntryId) -or $entryId -cne $parsedEntryId.ToString('D') -or -not $entryIds.Add($entryId)){throw "Conversation entry ID is invalid or duplicated: $Path"}}
         $candidateProperty=$entry.PSObject.Properties['response_candidates'];$candidateIds=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         if($null -ne $candidateProperty){if($candidateProperty.Value -isnot [array]){throw "Conversation response candidates must be an array: $Path"};foreach($candidate in @($candidateProperty.Value)){if($null -eq $candidate){throw "Conversation response candidate cannot be null: $Path"};$idProperty=$candidate.PSObject.Properties['id'];if($null -eq $idProperty -or $idProperty.Value -isnot [string] -or [string]::IsNullOrWhiteSpace([string]$idProperty.Value) -or [string]$idProperty.Value -match '[\x00-\x1F\x7F]' -or -not $candidateIds.Add([string]$idProperty.Value)){throw "Conversation response candidate ID is missing, invalid, or duplicated: $Path"}}}
-        $activeProperty=$entry.PSObject.Properties['active_candidate_id'];if($null -ne $activeProperty -and $null -ne $activeProperty.Value -and -not [string]::IsNullOrWhiteSpace([string]$activeProperty.Value)){if($activeProperty.Value -isnot [string] -or -not $candidateIds.Contains([string]$activeProperty.Value)){throw "Conversation active candidate reference is invalid: $Path"}};if($null -ne $candidateProperty){foreach($candidate in @($candidateProperty.Value)){if($null -ne $candidate.PSObject.Properties['generation_metadata']){Assert-AtaraxiaConversationGenerationMetadata $candidate.generation_metadata $Path}}}
+        $activeProperty=$entry.PSObject.Properties['active_candidate_id']
+        if($null -ne $activeProperty -and $null -ne $activeProperty.Value -and -not [string]::IsNullOrWhiteSpace([string]$activeProperty.Value)){if($activeProperty.Value -isnot [string] -or -not $candidateIds.Contains([string]$activeProperty.Value)){throw "Conversation active candidate reference is invalid: $Path"}}
+        if($null -ne $candidateProperty){
+            foreach($candidate in @($candidateProperty.Value)){
+                if($null -ne $candidate.PSObject.Properties['generation_metadata']){Assert-AtaraxiaConversationGenerationMetadata $candidate.generation_metadata $Path}
+                $favoriteProperty=$candidate.PSObject.Properties['is_favorite'];if($null -ne $favoriteProperty -and $favoriteProperty.Value -isnot [bool]){throw "Conversation response favorite flag must be boolean: $Path"}
+                $feedbackProperty=$candidate.PSObject.Properties['user_feedback']
+                if($null -ne $feedbackProperty){
+                    $feedback=$feedbackProperty.Value
+                    if($feedback -isnot [pscustomobject] -or $null -eq $feedback.PSObject.Properties['rating'] -or [string]$feedback.rating -notin @('positive','negative') -or $null -eq $feedback.PSObject.Properties['rated_at']){throw "Conversation response feedback is malformed: $Path"}
+                    try{$null=[DateTimeOffset]::Parse([string]$feedback.rated_at)}catch{throw "Conversation response feedback timestamp is invalid: $Path"}
+                }
+            }
+        }
     }
     $forkEntryProperty=$Conversation.PSObject.Properties['fork_entry_id'];if($null -ne $forkEntryProperty){$forkEntryId=[string]$forkEntryProperty.Value;$parsedForkEntryId=[guid]::Empty;if($forkEntryProperty.Value -isnot [string] -or -not [guid]::TryParseExact($forkEntryId,'D',[ref]$parsedForkEntryId) -or $forkEntryId -cne $parsedForkEntryId.ToString('D') -or -not $entryIds.Contains($forkEntryId)){throw "Conversation fork entry reference is invalid: $Path"};$forkIndexProperty=$Conversation.PSObject.Properties['fork_entry_index'];if($null -ne $forkIndexProperty -and (($forkIndexProperty.Value -isnot [int] -and $forkIndexProperty.Value -isnot [long]) -or [long]$forkIndexProperty.Value -lt 0 -or [long]$forkIndexProperty.Value -ge $Conversation.entries.Count -or [string]$Conversation.entries[[int]$forkIndexProperty.Value].entry_id -cne $forkEntryId)){throw "Conversation fork entry index does not match its stable reference: $Path"}}
     $versionProperty=$Conversation.PSObject.Properties['schema_version']
@@ -112,6 +125,36 @@ function Update-AtaraxiaConversationUserQuery([string]$Path,[int]$EntryIndex,[st
     $updated.entries[$EntryIndex].body=$Body
     Save-AtaraxiaConversation $Path $updated $Dependencies
     return $updated
+}
+
+function Update-AtaraxiaConversationCandidateFeedback([string]$Path,[int]$EntryIndex,[string]$ExpectedEntryBody,[string]$CandidateId,[ValidateSet('positive','negative','clear')][string]$Feedback,[object]$Dependencies=$null) {
+    if([string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace($CandidateId)){throw 'Response feedback requires a conversation path and candidate ID'}
+    $conversation=Get-AtaraxiaConversation $Path $Dependencies;$entries=@($conversation.entries)
+    if($EntryIndex -lt 0 -or $EntryIndex -ge $entries.Count){throw 'Response feedback entry index is outside the conversation'}
+    $entry=$entries[$EntryIndex];if([string]$entry.kind -notin @('user_query','assistant_report') -or [string]$entry.body -cne $ExpectedEntryBody){throw 'Response feedback target no longer matches its conversation entry'}
+    $candidateProperty=$entry.PSObject.Properties['response_candidates'];if($null -eq $candidateProperty -or $candidateProperty.Value -isnot [array]){throw 'Response feedback entry has no candidate list'}
+    $candidates=@($candidateProperty.Value);$matches=@($candidates|Where-Object{$null -ne $_ -and [string]$_.id -ceq $CandidateId});if($matches.Count -ne 1){throw 'Response feedback candidate is missing or ambiguous'}
+    if([string]::IsNullOrWhiteSpace([string]$matches[0].response_text)){throw 'Response feedback candidate has no answer text'}
+    if($Feedback -eq 'clear' -and $null -eq $matches[0].PSObject.Properties['user_feedback']){return $conversation}
+    $updated=ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $conversation -Depth 60);$updated.entries=@(Ensure-AtaraxiaConversationEntryIds @($updated.entries));$updatedCandidates=@($updated.entries[$EntryIndex].response_candidates);$candidate=@($updatedCandidates|Where-Object{[string]$_.id -ceq $CandidateId})[0]
+    if($Feedback -eq 'clear'){$candidate.PSObject.Properties.Remove('user_feedback')}else{$now=Get-AtaraxiaStoreUtcNow $Dependencies;$timestamp=([DateTimeOffset]$now).ToUniversalTime().ToString('o');$candidate|Add-Member -NotePropertyName user_feedback -NotePropertyValue ([pscustomobject][ordered]@{rating=$Feedback;rated_at=$timestamp}) -Force}
+    Save-AtaraxiaConversation $Path $updated $Dependencies;return $updated
+}
+
+function Update-AtaraxiaConversationCandidateFavorite([string]$Path,[int]$EntryIndex,[string]$ExpectedEntryBody,[string]$CandidateId,[object]$IsFavorite,[object]$Dependencies=$null) {
+    if([string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace($CandidateId)){throw 'Response favorite requires a conversation path and candidate ID'}
+    if($IsFavorite -isnot [bool]){throw 'Response favorite state must be boolean'}
+    $conversation=Get-AtaraxiaConversation $Path $Dependencies;$entries=@($conversation.entries)
+    if($EntryIndex -lt 0 -or $EntryIndex -ge $entries.Count){throw 'Response favorite entry index is outside the conversation'}
+    $entry=$entries[$EntryIndex];if([string]$entry.kind -notin @('user_query','assistant_report') -or [string]$entry.body -cne $ExpectedEntryBody){throw 'Response favorite target no longer matches its conversation entry'}
+    $candidateProperty=$entry.PSObject.Properties['response_candidates'];if($null -eq $candidateProperty -or $candidateProperty.Value -isnot [array]){throw 'Response favorite entry has no candidate list'}
+    $matches=@($candidateProperty.Value|Where-Object{$null -ne $_ -and [string]$_.id -ceq $CandidateId});if($matches.Count -ne 1){throw 'Response favorite candidate is missing or ambiguous'}
+    if([string]::IsNullOrWhiteSpace([string]$matches[0].response_text)){throw 'Response favorite candidate has no answer text'}
+    $currentProperty=$matches[0].PSObject.Properties['is_favorite'];$currentlyFavorite=$null -ne $currentProperty -and [bool]$currentProperty.Value
+    if($currentlyFavorite -eq $IsFavorite){return $conversation}
+    $updated=ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $conversation -Depth 60);$updated.entries=@(Ensure-AtaraxiaConversationEntryIds @($updated.entries));$updatedCandidates=@($updated.entries[$EntryIndex].response_candidates);$candidate=@($updatedCandidates|Where-Object{[string]$_.id -ceq $CandidateId})[0]
+    if($IsFavorite){$candidate|Add-Member -NotePropertyName is_favorite -NotePropertyValue $true -Force}else{$candidate.PSObject.Properties.Remove('is_favorite')}
+    Save-AtaraxiaConversation $Path $updated $Dependencies;return $updated
 }
 
 function New-AtaraxiaConversationBranch([object]$Conversation,[int]$EntryIndex,[string]$BranchId,[string]$Timestamp) {

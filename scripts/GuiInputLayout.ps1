@@ -8,3 +8,7 @@ function Get-AtaraxiaGuiInputHeight([int]$LineCount,[double]$FontSize,[double]$V
     $desired=[Math]::Ceiling([Math]::Max(1,$LineCount)*$lineHeight+$VerticalPadding+2)
     return [double][Math]::Min($MaximumHeight,[Math]::Max($MinimumHeight,$desired))
 }
+
+function Test-AtaraxiaGuiComposerNeedsExpandedEditor([string]$Text) {
+    return [bool]([string]$Text -match "\r|\n")
+}

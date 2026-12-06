@@ -8,7 +8,7 @@ function Set-AtaraxiaWpfThemeResources([System.Collections.IDictionary]$Resource
     foreach($name in $keys.Keys){$property=$Palette.PSObject.Properties[[string]$name];if($null -eq $property){throw "Theme palette is missing '$name'."};$resourceKey=[string]$keys[$name];$Resources[$resourceKey]=& $CreateBrush ([string]$property.Value)}
 }
 
-function Set-AtaraxiaWpfConversationFontScale([System.Windows.Window]$Window,[int]$ScalePercent) {
+function Set-AtaraxiaWpfConversationFontScale([object]$Window,[int]$ScalePercent) {
     if($null -eq $Window){throw 'A WPF window is required for conversation font scaling.'}
     $sizes=Get-AtaraxiaGuiDisplayFontSizes $ScalePercent
     $Window.Resources['ConversationBodyFontSize']=[double]$sizes.body_font_size
@@ -19,7 +19,7 @@ function Set-AtaraxiaWpfConversationFontScale([System.Windows.Window]$Window,[in
     return $sizes
 }
 
-function Set-AtaraxiaWpfConversationWidth([System.Windows.Window]$Window,[int]$WidthPercent) {
+function Set-AtaraxiaWpfConversationWidth([object]$Window,[int]$WidthPercent) {
     if($null -eq $Window){throw 'A WPF window is required for conversation width.'}
     if($WidthPercent -lt 25 -or $WidthPercent -gt 100 -or $WidthPercent % 5 -ne 0){throw 'Conversation width must be 25 to 100 percent in five point steps.'}
     $scroll=$Window.FindName('ConversationScrollViewer');$conversation=$Window.FindName('Conversation');$slider=$Window.FindName('ConversationWidthSlider');$value=$Window.FindName('ConversationWidthValue')
@@ -34,7 +34,7 @@ function Set-AtaraxiaWpfConversationWidth([System.Windows.Window]$Window,[int]$W
     return [pscustomobject][ordered]@{width_percent=$WidthPercent;available_width=$available;max_width=$maximum;updated_items=$updated}
 }
 
-function Set-AtaraxiaWpfProgressMotion([System.Windows.Window]$Window,[bool]$IsRunning,[bool]$ReduceMotion) {
+function Set-AtaraxiaWpfProgressMotion([object]$Window,[bool]$IsRunning,[bool]$ReduceMotion) {
     if($null -eq $Window){throw 'A WPF window is required for workflow progress motion.'}
     $progress=$Window.FindName('Progress');if($null -eq $progress){throw 'Workflow progress control is unavailable.'}
     $hide=$IsRunning -and $ReduceMotion
@@ -43,7 +43,7 @@ function Set-AtaraxiaWpfProgressMotion([System.Windows.Window]$Window,[bool]$IsR
     return [pscustomobject][ordered]@{running=$IsRunning;reduce_motion=$ReduceMotion;animated=[bool]$progress.IsIndeterminate;visible=($progress.Visibility -eq [Windows.Visibility]::Visible)}
 }
 
-function Set-AtaraxiaWpfReducedMotion([System.Windows.Window]$Window,[bool]$ReduceMotion,[bool]$IsRunning) {
+function Set-AtaraxiaWpfReducedMotion([object]$Window,[bool]$ReduceMotion,[bool]$IsRunning) {
     if($null -eq $Window){throw 'A WPF window is required for reduced motion.'}
     $progressResult=Set-AtaraxiaWpfProgressMotion $Window $IsRunning $ReduceMotion
     if($ReduceMotion){

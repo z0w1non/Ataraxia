@@ -22,7 +22,7 @@ function Format-AtaraxiaGuiErrorLogEntry([object]$ErrorRecord,[string]$Context) 
     $exception=if($ErrorRecord -is [Management.Automation.ErrorRecord]){$ErrorRecord.Exception}else{$ErrorRecord}
     $details=if($null -ne $exception -and $null -ne $exception.PSObject.Methods['ToString']){$exception.ToString()}else{[string]$ErrorRecord}
     $lines=[System.Collections.Generic.List[string]]::new()
-    $lines.Add('=== Ataraxia GUI error ===');$lines.Add('Timestamp (UTC): '+[DateTime]::UtcNow.ToString('o'));$lines.Add('Context: '+$Context);$lines.Add('PowerShell: '+$PSVersionTable.PSVersion.ToString());$lines.Add('Exception:');$lines.Add($details)
+    $lines.Add('=== Ataraxia GUI error ===');$lines.Add('Timestamp (UTC): '+[DateTime]::UtcNow.ToString('o'));$lines.Add('Process ID: '+$PID);$lines.Add('Context: '+$Context);$lines.Add('PowerShell: '+$PSVersionTable.PSVersion.ToString());$lines.Add('Exception:');$lines.Add($details)
     if($ErrorRecord -is [Management.Automation.ErrorRecord]){
         if(-not [string]::IsNullOrWhiteSpace([string]$ErrorRecord.InvocationInfo.PositionMessage)){$lines.Add('Invocation:');$lines.Add([string]$ErrorRecord.InvocationInfo.PositionMessage)}
         if(-not [string]::IsNullOrWhiteSpace([string]$ErrorRecord.ScriptStackTrace)){$lines.Add('Script stack trace:');$lines.Add([string]$ErrorRecord.ScriptStackTrace)}
@@ -50,7 +50,7 @@ function Write-AtaraxiaGuiErrorLog([object]$ErrorRecord,[string]$Context='GUI',[
     if($null -eq $Dependencies.append_text -or $Dependencies.append_text -isnot [scriptblock]){throw 'GUI error log append adapter is not configured.'}
     $resolvedPath=Get-AtaraxiaGuiErrorLogPath $Path;$contents=Format-AtaraxiaGuiErrorLogEntry $ErrorRecord $Context
     try{& $Dependencies.append_text $resolvedPath $contents;return [pscustomobject]@{written=$true;path=$resolvedPath;error=''}}catch{$writeError=$_.Exception.Message}
-    if(-not [string]::IsNullOrWhiteSpace($Path)){return [pscustomobject]@{written=$false;path=$resolvedPath;error=$writeError}}
-    $fallbackRoot=[IO.Path]::GetTempPath();$fallbackName='gui-error-'+[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')+'-'+[guid]::NewGuid().ToString('N')+'.log';$fallbackPath=Join-Path (Join-Path $fallbackRoot 'Ataraxia/logs') $fallbackName
-    try{& $Dependencies.append_text $fallbackPath $contents;$env:ATARAXIA_ERROR_LOG_PATH=$fallbackPath;return [pscustomobject]@{written=$true;path=$fallbackPath;error=''}}catch{return [pscustomobject]@{written=$false;path=$fallbackPath;error=($writeError+'; '+$_.Exception.Message)}}
+    $fallbackRoots=[System.Collections.Generic.List[string]]::new();$localRoot=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData);if(-not [string]::IsNullOrWhiteSpace($localRoot)){$fallbackRoots.Add($localRoot)};$fallbackRoots.Add([IO.Path]::GetTempPath());$lastError=$writeError;$fallbackPath=$resolvedPath
+    foreach($root in $fallbackRoots){$fallbackName='gui-error-'+[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')+'-'+[guid]::NewGuid().ToString('N')+'.log';$candidate=Join-Path (Join-Path $root 'Ataraxia/logs') $fallbackName;if([string]::Equals($candidate,$resolvedPath,[StringComparison]::OrdinalIgnoreCase)){continue};$fallbackPath=$candidate;try{& $Dependencies.append_text $fallbackPath $contents;$env:ATARAXIA_ERROR_LOG_PATH=$fallbackPath;return [pscustomobject]@{written=$true;path=$fallbackPath;error=''}}catch{$lastError=$_.Exception.Message}}
+    return [pscustomobject]@{written=$false;path=$fallbackPath;error=$writeError+'; '+$lastError}
 }

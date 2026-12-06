@@ -125,3 +125,12 @@ function ConvertTo-AtaraxiaMarkdownBlocks([string]$Text) {
     Add-AtaraxiaMarkdownParagraph $blocks $paragraph
     return @($blocks.ToArray())
 }
+
+function Get-AtaraxiaMarkdownCodeBlockClipboardText([string]$Text,[int]$MaximumCharacters=1048576,[int]$MaximumBlocks=64,[int]$MaximumClipboardCharacters=262144) {
+    if($MaximumCharacters -lt 1 -or $MaximumBlocks -lt 1 -or $MaximumClipboardCharacters -lt 1){throw 'Code block clipboard limits must be positive.'}
+    if($null -eq $Text -or [string]::IsNullOrWhiteSpace($Text)){return ''}
+    if($Text.Length -gt $MaximumCharacters){throw "Message exceeds the $MaximumCharacters character code-copy limit."}
+    $lines=[regex]::Split($Text,"`r`n|`n|`r");$blocks=[System.Collections.Generic.List[string]]::new();$index=0
+    while($index -lt $lines.Length){if([string]$lines[$index] -notmatch '^\s{0,3}```\s*[A-Za-z0-9_+.-]*\s*$'){$index++;continue};$index++;$codeLines=[System.Collections.Generic.List[string]]::new();$closed=$false;while($index -lt $lines.Length){if([string]$lines[$index] -match '^\s{0,3}```\s*$'){$closed=$true;break};$codeLines.Add([string]$lines[$index]);$index++};if($closed){if($blocks.Count -ge $MaximumBlocks){throw "Message contains more than $MaximumBlocks fenced code blocks."};$blocks.Add(($codeLines -join "`n"));$index++}else{break}}
+    $result=[string]::Join("`r`n`r`n",$blocks.ToArray());if($result.Length -gt $MaximumClipboardCharacters){throw "Code blocks exceed the $MaximumClipboardCharacters character clipboard limit."};return $result
+}

@@ -142,6 +142,48 @@ function ConvertFrom-SillyTavernLorebookFile([string]$Path) {
     $converted=ConvertFrom-SillyTavernWorldInfoJson $json ([IO.Path]::GetFileName($full));return [pscustomobject]@{source_format=[string]$converted.source_format;profile=$null;character_book=$null;notes=@($converted.notes);ignored_entries=@($converted.ignored_entries)}
 }
 
+function New-AtaraxiaOpenWebUiKnowledgeNote([string]$Title,[string]$Content,[string]$SourceName) {
+    if([string]::IsNullOrWhiteSpace($Content)){throw 'Open WebUI note export must contain non-empty text.'};Assert-AgentPlainText $Title 'Open WebUI note title' 128;Assert-AgentPlainText $SourceName 'Open WebUI note source' 128
+    $bytes=[Text.UTF8Encoding]::new($false,$true).GetBytes($Title+"`n"+$Content);$hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant().Substring(0,16)
+    return Assert-AtaraxiaKnowledgeNote ([pscustomobject][ordered]@{id=('owui-'+$hash);title=$Title;content=$Content;source=('Open WebUI export: '+$SourceName);keywords=@($Title);secondary_keywords=@();regex_keywords=@();secondary_regex_keywords=@();selective_logic='and_any';case_sensitive=$false;match_whole_words=$false;enabled=$true})
+}
+
+function ConvertFrom-OpenWebUiNoteFile([string]$Path,[scriptblock]$PdfTextReader=$null) {
+    $full=[IO.Path]::GetFullPath($Path);$extension=[IO.Path]::GetExtension($full)
+    if($extension -notin @('.md','.txt','.pdf')){throw 'Open WebUI note exports must be Markdown (.md), plain text (.txt), or text-based PDF (.pdf).'}
+    $info=[IO.FileInfo]::new($full);if(-not $info.Exists){throw 'Open WebUI note export does not exist.'};$title=[IO.Path]::GetFileNameWithoutExtension($full);$sourcePages=@()
+    if($extension -ieq '.pdf'){
+        if($null -eq $PdfTextReader -or $PdfTextReader -isnot [scriptblock]){throw 'Open WebUI PDF note import requires a bounded PDF text extraction adapter.'}
+        if($info.Length -lt 8 -or $info.Length -gt 4194304){throw 'Open WebUI PDF note source must contain between 8 bytes and 4 MiB.'}
+        $pdfBytes=$null;try{$stream=[IO.File]::Open($full,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);try{if($stream.Length -ne $info.Length){throw 'Open WebUI PDF note changed while it was being read.'};$pdfBytes=[byte[]]::new([int]$stream.Length);$offset=0;while($offset -lt $pdfBytes.Length){$read=$stream.Read($pdfBytes,$offset,$pdfBytes.Length-$offset);if($read -le 0){throw 'Open WebUI PDF note ended unexpectedly.'};$offset+=$read}}finally{$stream.Dispose()};if([Text.Encoding]::ASCII.GetString($pdfBytes,0,5) -cne '%PDF-'){throw 'Open WebUI note does not have a valid PDF header.'};$parsed=& $PdfTextReader $pdfBytes 16384}finally{if($null -ne $pdfBytes){[Array]::Clear($pdfBytes,0,$pdfBytes.Length)}}
+        if($null -eq $parsed -or $null -eq $parsed.PSObject.Properties['content'] -or $parsed.content -isnot [string] -or $null -eq $parsed.PSObject.Properties['source_pages'] -or $parsed.source_pages -isnot [array] -or $parsed.source_pages.Count -lt 1 -or $parsed.source_pages.Count -gt 512){throw 'Open WebUI PDF note extractor returned an invalid page result.'}
+        $sourcePages=[int[]]$parsed.source_pages;$lastPage=0;foreach($page in $sourcePages){if($page -lt 1 -or $page -gt 512 -or $page -le $lastPage){throw 'Open WebUI PDF note extractor returned invalid or unordered page provenance.'};$lastPage=$page}
+        $content=[string]$parsed.content;$contentBytes=[Text.UTF8Encoding]::new($false,$true).GetByteCount($content);if([string]::IsNullOrWhiteSpace($content)){throw 'Open WebUI PDF note contains no extractable text; scanned PDFs and OCR are not supported.'};if($contentBytes -gt 16384){throw 'Open WebUI PDF note extracted text exceeds 16 KiB.'};$format='Open WebUI PDF note'
+    }else{
+        if($info.Length -lt 1 -or $info.Length -gt 16384){throw 'Open WebUI note export must contain between 1 byte and 16 KiB.'}
+        $encoding=[Text.UTF8Encoding]::new($false,$true);$content=[IO.File]::ReadAllText($full,$encoding);$format=if($extension -ieq '.md'){'Open WebUI Markdown note'}else{'Open WebUI text note'}
+    }
+    $note=New-AtaraxiaOpenWebUiKnowledgeNote $title $content ([IO.Path]::GetFileName($full))
+    return [pscustomobject]@{source_format=$format;notes=@($note);ignored_entries=@();source_pages=@($sourcePages)}
+}
+
+function ConvertFrom-OpenWebUiKnowledgeZip([string]$Path) {
+    $full=[IO.Path]::GetFullPath($Path);$info=[IO.FileInfo]::new($full);if(-not $info.Exists){throw 'Open WebUI knowledge export does not exist.'};if($info.Length -lt 1 -or $info.Length -gt 16777216){throw 'Open WebUI knowledge ZIP must be between 1 byte and 16 MiB.'}
+    $file=[IO.File]::Open($full,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$archive=$null;$notes=[Collections.Generic.List[object]]::new();$ignored=[Collections.Generic.List[string]]::new();$totalBytes=[long]0
+    try{$archive=[IO.Compression.ZipArchive]::new($file,[IO.Compression.ZipArchiveMode]::Read,$false);if($archive.Entries.Count -gt 128){throw 'Open WebUI knowledge ZIP cannot contain more than 128 entries.'}
+        foreach($entry in $archive.Entries){if([string]::IsNullOrEmpty($entry.Name)){continue};$entryName=[string]$entry.Name;Assert-AgentPlainText $entryName 'Open WebUI archive entry name' 128;if([IO.Path]::GetExtension($entryName) -ine '.txt'){if($ignored.Count -ge 64){throw 'Open WebUI knowledge ZIP cannot list more than 64 unsupported entries.'};$ignored.Add($entryName);continue};if($notes.Count -ge 64){throw 'Open WebUI knowledge ZIP cannot produce more than 64 text notes.'};if($entry.Length -lt 1 -or $entry.Length -gt 16384){throw "Open WebUI knowledge entry '$entryName' must contain at most 16 KiB of non-empty text."};$totalBytes+=$entry.Length;if($totalBytes -gt 262144){throw 'Open WebUI knowledge ZIP text exceeds 256 KiB.'}
+            $entryStream=$entry.Open();$memory=[IO.MemoryStream]::new();try{$buffer=[byte[]]::new(4096);while(($read=$entryStream.Read($buffer,0,$buffer.Length)) -gt 0){if($memory.Length+$read -gt 16384){throw "Open WebUI knowledge entry '$($entry.FullName)' expanded beyond 16 KiB."};$memory.Write($buffer,0,$read)};$memory.Position=0;$reader=[IO.StreamReader]::new($memory,[Text.UTF8Encoding]::new($false,$true),$true);try{$content=$reader.ReadToEnd()}finally{$reader.Dispose()}}finally{$memory.Dispose();$entryStream.Dispose()}
+            $title=[IO.Path]::GetFileNameWithoutExtension($entryName);$notes.Add((New-AtaraxiaOpenWebUiKnowledgeNote $title $content $entryName))
+        }
+    }finally{if($null -ne $archive){$archive.Dispose()}else{$file.Dispose()}}
+    if($notes.Count -eq 0){throw 'Open WebUI knowledge ZIP contains no supported non-empty .txt entries.'}
+    return [pscustomobject]@{source_format='Open WebUI Knowledge Base ZIP';notes=@($notes.ToArray());ignored_entries=@($ignored.ToArray())}
+}
+
+function ConvertFrom-OpenWebUiKnowledgeExport([string]$Path,[scriptblock]$PdfTextReader=$null) {
+    switch([IO.Path]::GetExtension($Path).ToLowerInvariant()){'.md' {return ConvertFrom-OpenWebUiNoteFile $Path};'.txt'{return ConvertFrom-OpenWebUiNoteFile $Path};'.pdf'{return ConvertFrom-OpenWebUiNoteFile $Path $PdfTextReader};'.zip'{return ConvertFrom-OpenWebUiKnowledgeZip $Path};default{throw 'Open WebUI exports must be .md, .txt, PDF Notes, or a Knowledge Base .zip.'}}
+}
+
 function Assert-AtaraxiaKnowledgeNoteCatalog([object]$Catalog) {
     if($Catalog -isnot [System.Management.Automation.PSCustomObject] -or $null -eq $Catalog.PSObject.Properties['schema_version'] -or [int]$Catalog.schema_version -ne 1 -or $null -eq $Catalog.PSObject.Properties['notes'] -or $Catalog.notes -isnot [array]){throw 'Knowledge note catalog has an unsupported or invalid structure.'}
     if($Catalog.notes.Count -gt 64){throw 'Knowledge note catalog cannot contain more than 64 notes.'}
@@ -190,6 +232,19 @@ function Invoke-AtaraxiaSillyTavernLorebookImport([string]$ProjectPath,[string]$
     $validated=ConvertFrom-AtaraxiaKnowledgeNoteCatalogJson $edited
     $saved=& $Dependencies.save_catalog $ProjectPath $validated
     return [pscustomobject]@{status='saved';added_count=[int]$converted.notes.Count;note_count=[int]$saved.notes.Count;ignored_entries=@($converted.ignored_entries)}
+}
+
+function Invoke-AtaraxiaOpenWebUiNoteImport([string]$ProjectPath,[string]$NotePath,[object]$Dependencies) {
+    foreach($name in @('convert_note','read_catalog','save_catalog','review')){if($null -eq $Dependencies -or $null -eq $Dependencies.PSObject.Properties[$name] -or $Dependencies.$name -isnot [scriptblock]){throw "Open WebUI note import requires the '$name' adapter."}}
+    if($null -ne $Dependencies.PSObject.Properties['pdf_text_reader']){if($Dependencies.pdf_text_reader -isnot [scriptblock]){throw 'Open WebUI PDF text reader adapter must be a script block.'};$converted=& $Dependencies.convert_note $NotePath $Dependencies.pdf_text_reader}else{$converted=& $Dependencies.convert_note $NotePath}
+    if($null -eq $converted){throw 'Open WebUI note conversion returned no result.'};$importedNotes=[object[]]@($converted.notes);if($importedNotes.Count -lt 1 -or $importedNotes.Count -gt 64){throw 'Open WebUI note conversion must produce between 1 and 64 bounded knowledge notes.'}
+    $catalog=Assert-AtaraxiaKnowledgeNoteCatalog (& $Dependencies.read_catalog $ProjectPath);$ids=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);$validatedNotes=[Collections.Generic.List[object]]::new();foreach($candidate in $importedNotes){$note=Assert-AtaraxiaKnowledgeNote $candidate;if(-not $ids.Add([string]$note.id) -or @($catalog.notes|Where-Object{[string]$_.id -ceq [string]$note.id}).Count -gt 0){throw "Open WebUI note is already imported or duplicated: $($note.id)"};$validatedNotes.Add($note)}
+    $merged=New-AtaraxiaKnowledgeNoteCatalog (@($catalog.notes)+@($validatedNotes.ToArray())) ([int]$catalog.scan_depth) ([bool]$catalog.recursive_scan_enabled) ([int]$catalog.max_recursion_steps)
+    $edited=& $Dependencies.review $merged ([string]$converted.source_format) $converted
+    if($null -eq $edited){return [pscustomobject]@{status='cancelled';added_count=0;note_count=[int]$catalog.notes.Count}}
+    if($edited -isnot [string]){throw 'Open WebUI note review must return a JSON string or null.'}
+    $validated=ConvertFrom-AtaraxiaKnowledgeNoteCatalogJson $edited;$saved=& $Dependencies.save_catalog $ProjectPath $validated
+    return [pscustomobject]@{status='saved';added_count=$importedNotes.Count;note_count=[int]$saved.notes.Count}
 }
 
 function Find-AtaraxiaKnowledgeNotesSinglePass([object]$Catalog,[string]$Query,[int]$MaximumNotes=8,[int]$MaximumBytes=32768,[System.Collections.IDictionary]$NoteQueries,[string[]]$ExcludedNoteIds=@(),[int]$ActivationDepth=0,[string[]]$TriggeredByNoteIds=@()) {

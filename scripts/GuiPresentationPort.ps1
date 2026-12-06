@@ -34,7 +34,7 @@ function Invoke-AtaraxiaGuiViewOperation([object]$Port,[ValidateSet('activate_wi
     $null=& $Port.invoke_view_operation $Operation $Target $Value
 }
 
-function Register-AtaraxiaGuiViewAction([object]$Port,[string]$Target,[ValidateSet('activate','selection_change','text_change','size_change','value_change','lost_focus','expanded_change','scroll','close','content_ready','submit','composer_format','shortcut')][string]$Action,[scriptblock]$Handler) {
+function Register-AtaraxiaGuiViewAction([object]$Port,[string]$Target,[ValidateSet('activate','selection_change','text_change','size_change','value_change','lost_focus','expanded_change','scroll','close','content_ready','submit','composer_format','shortcut','quick_request_picker')][string]$Action,[scriptblock]$Handler) {
     if($null -eq $Port -or $Port.bind_action -isnot [scriptblock]){throw 'GUI view action adapter is not configured.'}
     if($Handler -isnot [scriptblock]){throw 'GUI view action handler must be a script block.'}
     $null=& $Port.bind_action $Target $Action $Handler

@@ -5,6 +5,28 @@ function Copy-AtaraxiaModelParameterPresetValue([object]$Value) {
     return (ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $Value -Depth 60))
 }
 
+function Assert-AtaraxiaSessionModelParameterPresetSnapshot([object]$Snapshot) {
+    if($null -eq $Snapshot -or $Snapshot -isnot [System.Management.Automation.PSCustomObject] -or $null -eq $Snapshot.PSObject.Properties['id'] -or $Snapshot.id -isnot [string] -or [string]::IsNullOrWhiteSpace([string]$Snapshot.id) -or $Snapshot.id.Length -gt 128 -or $Snapshot.id -match '[\x00-\x1F\x7F]' -or $null -eq $Snapshot.PSObject.Properties['name'] -or $Snapshot.name -isnot [string] -or $null -eq $Snapshot.PSObject.Properties['request_parameters'] -or $Snapshot.request_parameters -isnot [System.Management.Automation.PSCustomObject]){throw 'Session model parameter preset snapshot is incomplete.'}
+    $name=Assert-AtaraxiaModelParameterPresetName ([string]$Snapshot.name);$parameters=Copy-AtaraxiaModelParameterPresetValue $Snapshot.request_parameters;if($null -eq $parameters.PSObject.Properties['context_size']){throw 'Session model parameter preset requires context_size.'};foreach($property in @($parameters.PSObject.Properties)){$value=Assert-AtaraxiaModelParameterValue ([string]$property.Name) $property.Value;$parameters|Add-Member -NotePropertyName ([string]$property.Name) -NotePropertyValue $value -Force}
+    return [pscustomobject][ordered]@{id=[string]$Snapshot.id;name=$name;request_parameters=$parameters}
+}
+
+function Get-AtaraxiaSessionModelParameterPreset([object]$SessionMetadata) {
+    if($null -eq $SessionMetadata){return $null};$idProperty=$SessionMetadata.PSObject.Properties['active_parameter_preset_id'];if($null -eq $idProperty){return $null};$id=[string]$idProperty.Value;$snapshotProperty=$SessionMetadata.PSObject.Properties['parameter_preset_snapshot'];if([string]::IsNullOrWhiteSpace($id) -or $null -eq $snapshotProperty -or $null -eq $snapshotProperty.Value){throw 'Session model parameter preset selection requires a matching immutable snapshot.'};$snapshot=Assert-AtaraxiaSessionModelParameterPresetSnapshot $snapshotProperty.Value;if([string]$snapshot.id -cne $id){throw 'Session model parameter preset snapshot does not match its selected ID.'};return $snapshot
+}
+
+function Set-AtaraxiaSessionModelParameterPreset([string]$SessionPath,[object]$Preset,[object]$Dependencies) {
+    foreach($name in @('read_json','write_json')){if($null -eq $Dependencies -or $null -eq $Dependencies.PSObject.Properties[$name] -or $Dependencies.$name -isnot [scriptblock]){throw 'Session model parameter preset persistence requires read and write adapters.'}}
+    $metadataPath=Join-Path $SessionPath 'session.json';$metadata=& $Dependencies.read_json $metadataPath;if($metadata -isnot [System.Management.Automation.PSCustomObject] -or [string]$metadata.artifact_type -cne 'session'){throw 'Model parameter preset can only be selected for a valid session.'}
+    if($null -eq $Preset){foreach($name in @('active_parameter_preset_id','parameter_preset_snapshot')){if($null -ne $metadata.PSObject.Properties[$name]){$metadata.PSObject.Properties.Remove($name)}}}
+    else{$snapshot=Assert-AtaraxiaSessionModelParameterPresetSnapshot $Preset;$metadata|Add-Member -NotePropertyName active_parameter_preset_id -NotePropertyValue ([string]$snapshot.id) -Force;$metadata|Add-Member -NotePropertyName parameter_preset_snapshot -NotePropertyValue $snapshot -Force}
+    & $Dependencies.write_json $metadataPath $metadata|Out-Null;return $metadata
+}
+
+function Get-AtaraxiaEffectiveSessionModelParameterSettings([object]$Settings,[object]$SessionMetadata) {
+    if($null -eq $Settings -or $Settings.request_parameters -isnot [System.Management.Automation.PSCustomObject]){throw 'Global model parameter settings are incomplete.'};$effective=Copy-AtaraxiaModelParameterPresetValue $Settings;$snapshot=Get-AtaraxiaSessionModelParameterPreset $SessionMetadata;if($null -ne $snapshot){$effective|Add-Member -NotePropertyName active_parameter_preset_id -NotePropertyValue ([string]$snapshot.id) -Force;$effective|Add-Member -NotePropertyName request_parameters -NotePropertyValue (Copy-AtaraxiaModelParameterPresetValue $snapshot.request_parameters) -Force};return $effective
+}
+
 function Assert-AtaraxiaModelParameterPresetName([string]$Name) {
     $normalized=$Name.Trim()
     if([string]::IsNullOrWhiteSpace($normalized) -or $normalized.Length -gt 64 -or $normalized -match '[\x00-\x1F\x7F]'){throw 'Preset name must contain 1 to 64 visible characters.'}

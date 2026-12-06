@@ -1,0 +1,13 @@
+﻿Set-StrictMode -Version Latest
+
+function New-AtaraxiaWpfConversationChoiceDialog([Windows.Window]$Owner,[object[]]$Choices,[string]$Title,[string]$Message,[string]$SelectLabel,[string]$ImportLabel,[string]$CancelLabel) {
+    if($null -eq $Owner -or @($Choices).Count -lt 2 -or @($Title,$Message,$SelectLabel,$ImportLabel,$CancelLabel|Where-Object{[string]::IsNullOrWhiteSpace([string]$_)}).Count -gt 0){throw 'Conversation choice dialog requires multiple choices and localized labels.'}
+    if($null -eq (Get-Command New-AtaraxiaDialogWindow -ErrorAction SilentlyContinue)){throw 'The shared dialog template adapter is required for conversation import.'}
+    $shell=New-AtaraxiaDialogWindow $Owner $Title 'dialog-question' 560 360 $ImportLabel $CancelLabel;$shell.parts.primary.IsEnabled=$false;$shell.parts.primary.IsDefault=$false;$shell.parts.secondary.IsCancel=$true
+    $body=[Windows.Controls.StackPanel]::new();$description=[Windows.Controls.TextBlock]::new();$description.Text=$Message;$description.TextWrapping=[Windows.TextWrapping]::Wrap;$description.Margin=[Windows.Thickness]::new(0,0,0,12);$description.SetResourceReference([Windows.Controls.TextBlock]::ForegroundProperty,'PrimaryTextBrush');$body.Children.Add($description)|Out-Null
+    $selector=[Windows.Controls.ComboBox]::new();$selector.MinHeight=40;$selector.SetResourceReference([Windows.Controls.Control]::StyleProperty,[Windows.Controls.ComboBox]);$selector.SetValue([Windows.Automation.AutomationProperties]::NameProperty,$SelectLabel)
+    foreach($choice in $Choices){$item=[Windows.Controls.ComboBoxItem]::new();$item.Content=[string]$choice.title;if(-not [string]::IsNullOrWhiteSpace([string]$choice.create_time)){$item.Content=('{0} — {1}' -f [string]$choice.title,[string]$choice.create_time)};$item.Tag=[string]$choice.id;$item.SetResourceReference([Windows.Controls.Control]::StyleProperty,[Windows.Controls.ComboBoxItem]);$selector.Items.Add($item)|Out-Null}
+    [void]$body.Children.Add($selector);$shell.parts.body.Content=$body;$state=[pscustomobject]@{conversation_id='';cancelled=$true};$selector.Add_SelectionChanged({$shell.parts.primary.IsEnabled=$null -ne $selector.SelectedItem}.GetNewClosure())
+    $shell.parts.primary.Add_Click({if($null -eq $selector.SelectedItem){return};$state.conversation_id=[string]$selector.SelectedItem.Tag;$state.cancelled=$false;$shell.window.Close()}.GetNewClosure());$shell.parts.secondary.Add_Click({$shell.window.Close()}.GetNewClosure());$shell.window.Add_PreviewKeyDown({param($sender,$eventArgs)if($eventArgs.Key -eq [Windows.Input.Key]::Escape){$shell.window.Close();$eventArgs.Handled=$true}}.GetNewClosure())
+    return [pscustomobject]@{window=$shell.window;parts=$shell.parts;selector=$selector;state=$state}
+}

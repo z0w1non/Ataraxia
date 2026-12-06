@@ -36,6 +36,23 @@
 | 承認情報 | 既存の承認機構による個別判断の有無、判断者、適用範囲は未記録。製品のHarness許可リスト変更は証拠で確認されていない |
 | 証拠 | [`current-validation-20261205-4e1d7f668f064fa0a5fb5c5ae6ff14a6.json`](../runtime/local-agent-frontend/current-validation-20261205-4e1d7f668f064fa0a5fb5c5ae6ff14a6.json) の `retry_history` と `process_e2e`。試行ごとの標準出力・完全argv・正確な拒否文はこのartifactに含まれない |
 
+### CMD-BLOCK-0002: スナップショットテスト内のJunction作成拒否
+
+| 項目 | 記録 |
+|---|---|
+| 分類 | OS／制限実行ホストによるファイルシステム操作拒否（拒否主体の詳細は未特定） |
+| 発生日時 | 2026-12-05（Asia/Tokyo）。時刻は未記録 |
+| コマンド | `pwsh -NoProfile -File .\tests\run_tests.ps1 -NamePattern 'Workspace artifact preview reads exact content from the completed session snapshot'`。テスト内で `New-Item -ItemType Junction -Path $junctionPath -Target $targetBlobs` を実行 |
+| 作業ディレクトリ・実行主体 | `F:\ChatGPT\Ataraxia`／開発エージェントがテストランナー経由で実行 |
+| 目的 | テスト自身が一時領域へ作成したセッションスナップショットからBlob本文を読み、Junctionを使ったblob保存先の逸脱を拒否することを確認する |
+| 対象・影響範囲 | GUID付き所有マーカーを持つテスト専用一時ルート内の合成プロジェクト。実ユーザーデータ、KoboldCpp、外部プロセスは対象外 |
+| 拒否・失敗結果 | テストは `アクセスが拒否されました。` で失敗した。複数ファイル操作を一行へまとめていたため初回の出力では操作箇所を識別できなかった。行を分割した後、失敗箇所は実Junction作成であると確認した。スナップショットBlobの読み取りは通過していた |
+| 拒否理由と根拠 | OS／制限実行ホストがJunction作成を拒否したことは観察事実。ポリシー・権限・ホスト制約のどれが直接原因かは未特定。テスト生成ファイルの読書き許可があっても、再解析ポイントの作成許可までは確認されていない |
+| 経緯 | Junction作成を別の実行主体・シェル・権限へ切り替えて再試行していない。Session Storeのファイル属性取得を注入可能にし、テストでは通常ディレクトリへ `Directory | ReparsePoint` 属性を返すFakeを渡して拒否分岐を検証する形に変更した。製品の既定経路は引き続き実ファイル属性を読む |
+| 既存の承認機構 | 自動レビューや別の承認機構による個別判断は未記録。権限変更・昇格は要求せず、実施していない |
+| 再実行結果 | 属性Fakeを使う対象テストは成功。全テストは332件成功、0件失敗。実ファイルシステム上のJunction作成・拒否動作は未検証 |
+| 証拠 | `tests/run_tests.ps1` の `Workspace artifact preview reads exact content from the completed session snapshot`、`scripts/SessionStore.ps1` の `Get-AtaraxiaSessionSnapshotBlobPath`、2026-12-05の通常テスト実行結果 |
+
 ## 新しい記録のひな型
 
 ### CMD-BLOCK-NNNN: 簡潔な事象名

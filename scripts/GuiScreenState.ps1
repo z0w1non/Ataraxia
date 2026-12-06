@@ -7,6 +7,7 @@ function New-AtaraxiaGuiScreenState {
         pending_session_project=''
         project_tree_expanded=@{}
         recent_sessions_expanded=$false
+        archived_sessions_expanded=$false
     }
 }
 
@@ -15,6 +16,7 @@ function Reset-AtaraxiaGuiScreenTask([object]$State) {
     $next=New-AtaraxiaGuiScreenState
     $next.project_tree_expanded=$State.project_tree_expanded
     $next.recent_sessions_expanded=$State.recent_sessions_expanded
+    $next.archived_sessions_expanded=$State.archived_sessions_expanded
     return $next
 }
 

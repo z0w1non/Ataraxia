@@ -22,6 +22,7 @@
   "gui_font_scale": 100,
   "gui_conversation_width": 100,
   "gui_reduce_motion": false,
+  "gui_auto_scroll": true,
   "gui": {
     "recent_sessions_max": 5
   },
@@ -30,5 +31,7 @@
     "endpoint": "",
     "maximum_results": 5
   },
+  "mcp_servers": [],
+  "openapi_servers": [],
   "user_output_language": "Japanese"
 }

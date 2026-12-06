@@ -25,17 +25,23 @@ function Test-KoboldCppE2eImplicitInformationAnswer([string]$Answer,[ValidateSet
     return [bool]($hasRequestedOutcome -and $hasReason -and -not $processRecap -and $Answer -match '[\p{IsHiragana}\p{IsKatakana}\p{IsCJKUnifiedIdeographs}]')
 }
 
-function Remove-KoboldCppE2eExtractionCache([string]$RuntimeRoot,[string]$SessionDirectory,[string]$ExecutablePath,[scriptblock]$ProcessLookup={param($Name)Get-Process -Name $Name -ErrorAction SilentlyContinue},[scriptblock]$RemoveDirectory={param($Path)Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop}) {
-    $runtimeFull=[IO.Path]::GetFullPath($RuntimeRoot).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
-    $sessionFull=[IO.Path]::GetFullPath($SessionDirectory)
-    if(-not $sessionFull.StartsWith($runtimeFull,[StringComparison]::OrdinalIgnoreCase)){throw "E2E session is outside the KoboldCpp runtime directory: $sessionFull"}
+function Remove-KoboldCppE2eExtractionCache([string]$RuntimeRoot,[string]$SessionDirectory,[string]$ExecutablePath,[scriptblock]$ProcessLookup={param($Name)Get-Process -Name $Name -ErrorAction SilentlyContinue},[scriptblock]$RemoveDirectory={param($Path)Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop},[scriptblock]$GetReparsePoints={param($Path)@(Get-ChildItem -LiteralPath $Path -Force -Recurse -ErrorAction Stop|Where-Object{($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0})}) {
+    foreach($port in @($ProcessLookup,$RemoveDirectory,$GetReparsePoints)){if($port -isnot [scriptblock]){throw 'E2E cache cleanup requires process, removal, and reparse-point adapters.'}}
+    $runtimeFull=[IO.Path]::GetFullPath($RuntimeRoot).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $sessionFull=[IO.Path]::GetFullPath($SessionDirectory).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    if(-not [string]::Equals([IO.Path]::GetDirectoryName($sessionFull),$runtimeFull,[StringComparison]::OrdinalIgnoreCase)){throw "E2E session must be a direct child of the KoboldCpp runtime directory: $sessionFull"}
+    $sessionName=[IO.Path]::GetFileName($sessionFull);if($sessionName -cnotmatch '^e2e-([0-9a-f]{32})$'){throw "E2E cache cleanup refuses a non-synthetic session name: $sessionFull"};$sessionId=$Matches[1]
     if(-not(Test-Path -LiteralPath $sessionFull -PathType Container)){return @()}
-    foreach($candidateProcess in @(& $ProcessLookup ([IO.Path]::GetFileNameWithoutExtension($ExecutablePath)))){$candidatePath=try{[string]$candidateProcess.Path}catch{''};if([string]::IsNullOrWhiteSpace($candidatePath) -or $candidatePath -ieq $ExecutablePath){return @()}}
+    $sessionItem=Get-Item -LiteralPath $sessionFull -Force -ErrorAction Stop;if(($sessionItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'E2E cache cleanup refuses a reparse-point session root.'}
+    $ownerMarker=Join-Path $sessionFull '.ataraxia-e2e-owned';if(-not(Test-Path -LiteralPath $ownerMarker -PathType Leaf) -or [IO.File]::ReadAllText($ownerMarker).Trim() -cne $sessionId){throw "E2E cache cleanup requires its matching session ownership marker: $sessionFull"}
+    $exeFull=[IO.Path]::GetFullPath($ExecutablePath)
+    foreach($candidateProcess in @(& $ProcessLookup ([IO.Path]::GetFileNameWithoutExtension($exeFull)))){$candidatePath=try{[string]$candidateProcess.Path}catch{''};if([string]::IsNullOrWhiteSpace($candidatePath)){throw 'E2E cache cleanup refuses to proceed while a matching process path cannot be verified.'};if([IO.Path]::GetFullPath($candidatePath) -ieq $exeFull){throw 'E2E cache cleanup refuses to run while its KoboldCpp process is active.'}}
+    $reparsePoints=@(& $GetReparsePoints $sessionFull);if($reparsePoints.Count -gt 0){throw 'E2E cache cleanup refuses nested reparse points.'}
     $removed=[System.Collections.Generic.List[string]]::new()
-    foreach($cache in @(Get-ChildItem -LiteralPath $sessionFull -Directory -Filter '_MEI*' -ErrorAction SilentlyContinue)){
-        $cacheFull=[IO.Path]::GetFullPath($cache.FullName)
-        if(-not $cacheFull.StartsWith($sessionFull+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw "KoboldCpp extraction cache is outside its E2E session: $cacheFull"}
-        try{& $RemoveDirectory $cacheFull;$removed.Add($cacheFull)}catch{Write-Warning "Could not remove stale KoboldCpp extraction cache; keeping it and continuing: $cacheFull"}
+    foreach($cache in @(Get-ChildItem -LiteralPath $sessionFull -Directory -Filter '_MEI*' -ErrorAction Stop)){
+        if([string]$cache.Name -cnotmatch '^_MEI[0-9]+$'){continue};$cacheFull=[IO.Path]::GetFullPath($cache.FullName)
+        if(-not $cacheFull.StartsWith($sessionFull+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw "E2E extraction cache is outside its owned session: $cacheFull"}
+        try{& $RemoveDirectory $cacheFull;if(Test-Path -LiteralPath $cacheFull){throw 'Extraction cache directory remains after removal.'};$removed.Add($cacheFull)}catch{Write-Warning "Could not remove stale KoboldCpp extraction cache; keeping it and continuing: $cacheFull"}
     }
     return @($removed.ToArray())
 }
@@ -105,11 +111,11 @@ if($ContinueOnIntentMismatch -and -not $IntentMatrix){throw 'ContinueOnIntentMis
 if(-not(Test-Path $exe) -or -not(Test-Path $model)){throw 'Configured KoboldCpp executable/model is missing.'}
 if(Get-NetTCPConnection -LocalPort ([int]$settings.server.port) -State Listen -ErrorAction SilentlyContinue){throw 'Configured port is occupied; refusing to control an unknown process.'}
 $koboldRuntimeRoot=[IO.Path]::GetFullPath((Join-Path $root $settings.paths.install_directory))
-foreach($priorSession in @(Get-ChildItem -LiteralPath $koboldRuntimeRoot -Directory -Filter 'e2e-*' -ErrorAction SilentlyContinue)){foreach($removedCache in @(Remove-KoboldCppE2eExtractionCache $koboldRuntimeRoot $priorSession.FullName $exe)){Write-Output "Removed stale E2E extraction cache: $removedCache"}}
+foreach($priorSession in @(Get-ChildItem -LiteralPath $koboldRuntimeRoot -Directory -Filter 'e2e-*' -ErrorAction SilentlyContinue)){try{foreach($removedCache in @(Remove-KoboldCppE2eExtractionCache $koboldRuntimeRoot $priorSession.FullName $exe)){Write-Output "Removed stale E2E extraction cache: $removedCache"}}catch{Write-Warning "Skipped stale extraction cleanup for '$($priorSession.FullName)': $($_.Exception.Message)"}}
 if(-not $ComplexTask -and $ComplexScenario -cne 'migration'){throw 'ComplexScenario can only be selected together with ComplexTask.'}
 if(-not $ImplicitInformationTask -and $InformationScenario -cne 'arithmetic'){throw 'InformationScenario requires ImplicitInformationTask.'}
 $e2eTimer=[Diagnostics.Stopwatch]::StartNew()
-$session=Join-Path (Join-Path $root 'runtime/koboldcpp') ('e2e-'+[guid]::NewGuid().ToString('N'))
+$sessionId=[guid]::NewGuid().ToString('N');$session=Join-Path (Join-Path $root 'runtime/koboldcpp') ('e2e-'+$sessionId)
 $taskDirectoryId=[guid]::NewGuid().ToString('N')
 $taskDirectory=Join-Path (Join-Path $root 'projects') ('Ataraxia-e2e-'+$taskDirectoryId)
 $taskPath=Join-Path $taskDirectory 'task.json'
@@ -120,6 +126,7 @@ try {
     $workspace=Join-Path $session 'workspace'
     if(Test-Path -LiteralPath $taskDirectory){throw "Refusing to reuse a pre-existing E2E project path: $taskDirectory"}
     New-Item -ItemType Directory -Path $session,$taskDirectory,$workspace -Force|Out-Null
+    [IO.File]::WriteAllText((Join-Path $session '.ataraxia-e2e-owned'),$sessionId,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $taskDirectory '.ataraxia-e2e-owned'),$taskDirectoryId,[Text.UTF8Encoding]::new($false))
     $env:ATARAXIA_USER_DATA_DIRECTORY=Join-Path $session 'user-data'
     $contracts=Import-RoleContracts ([pscustomobject]@{})

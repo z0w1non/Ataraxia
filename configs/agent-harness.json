@@ -9,6 +9,7 @@
     "reference_max_context_bytes": 16384,
     "reference_chunk_characters": 1200,
     "reference_max_embedding_chunks": 1024,
+    "reference_min_similarity": 0.15,
     "max_media_bytes": 262144,
     "max_total_media_bytes": 524288,
     "media_extensions": [".png", ".jpg", ".jpeg", ".webp", ".wav", ".mp3", ".flac"],

@@ -2,9 +2,40 @@
 
 テストは対象に応じて3段階で実行します。通常の単体テストは外部AIサービス、WPF、GUI実行ファイルを起動せず、WPFアセンブリもロードしません。画面非依存のモデル・ユースケースをFake Adapterと抽象Port経由で検証します。プロジェクト操作の補償処理、プリセット値の検証失敗、組み込みプリセットの上書き・削除拒否、2種類の設定保存の順序と失敗時の停止も確認します。通常テストの最後にWPFアセンブリがロードされていないことも検査します。
 
+## Prompt Autocompleteのloopback統合確認
+
+Prompt Autocompleteの本番HTTP transportを実際のloopback listenerへ接続する確認は、通常suiteから分離した統合テストで実行します。要求・応答と取消によるworker解放を確認します。合成fixtureのみを使い、外部ネットワーク、GUI、KoboldCppは起動しません。通常suiteはloopback通信を行わず、権限昇格なしで実行できます。
+
+専用loopbackテストは、最初の呼出しからloopback接続を許可する権限・環境を指定してください。遮断されるsandboxで先行実行してから再試行する運用にしません。権限を確保できない環境では実行せず、未確認として報告します。loopback許可は外部ネットワークの許可ではありません。
+
 ```powershell
 pwsh -File .\tests\run_tests.ps1
 ```
+
+```powershell
+pwsh -NoProfile -File .\tests\run_prompt_autocomplete_loopback_integration.ps1
+```
+
+## loopbackテストの実行環境
+
+保存された失敗記録では、Fake API listenerを起動できた一方、制限付き実行の子プロセスからのloopback要求がlistenerへ届かない、または応答を完了できず、Reporter継続テストのcompletion要求数が0件になりました。同じテストはloopback通信が許可された単独実行で合格しています。この比較は実行環境によるloopback socket制限を原因と判断する根拠です。保存記録には完全なargv、OS error code、具体的な拒否文がないため、どの低水準APIが拒否したかまでは断定しません。製品HTTP処理の不具合を示す証拠はなく、単独合格だけで他の実行条件まで検証したとは扱いません。詳細な失敗試行と証拠の所在は [実行を阻害されたコマンドの記録](../docs/COMMAND_EXECUTION_BLOCKS.md) の `CMD-BLOCK-0001` を参照してください。
+
+テスト実行前に、対象がloopback listener、socket、HTTP fixture、またはloopback接続を行う子プロセスを使うか分類します。該当する専用統合テストは、実行コマンドとloopback限定の接続先を示して、最初の呼出しからその接続に必要な権限・環境を既存の実行許可機構で確保してから開始します。権限のない通常実行を診断目的で先行させたり、失敗後に別の権限・実行主体・シェル・経路へ切り替えて再試行したりしません。権限を確保できない場合は開始せず、環境制約で未確認と報告します。既存loopbackテストを通常suiteから分離し、通常suiteはloopback通信なしで通常権限のまま実行します。全suiteへの一括した権限付与は行いません。権限付き全suiteでは`Default unit suite does not load WPF assemblies`検査が失敗し通常権限では合格した記録があるためです。
+
+loopback統合テストの失敗時は、listenerのbind結果、要求受信数、worker例外、子プロセス終了コード、実行権限条件を記録し、待ち時間切れだけで製品不具合とも環境拒否とも決めません。再実行が必要な場合は、失敗した権限設定を変えて試すのではなく、原因を確認し、既存の実行許可機構で適切な実行条件が確保された新しい実行として最初から行います。loopback許可は外部ネットワーク許可ではありません。
+
+MCP stdioの通常テストはProcess PortをFakeに差し替え、許可コマンドの拒否、JSONL protocol、サイズ・時間制限、取消時の解放を高速に確認します。実Process Adapterとの接続は通常スイートから分け、テスト専用子プロセスだけを使う統合テストで個別に確認します。KoboldCpp、製品GUI、実MCPサーバーは起動しません。
+
+```powershell
+pwsh -NoProfile -File .\tests\run_mcp_stdio_process_integration.ps1
+```
+
+MCP resources/list・resources/read・resources/templates/listのStreamable HTTP境界は、明示実行するloopback統合テストで本番HTTP transportとテスト用TCP listener間の交換を確認できます。外部接続や実MCP server、KoboldCppは使いません。実行ホストがloopback接続をsandboxで遮断する場合、テストは応答なしとして失敗します。ローカル接続が許可されたテスト環境で実行してください。
+
+```powershell
+pwsh -NoProfile -File .\tests\run_mcp_resources_loopback_integration.ps1
+```
+
 通常テストは変更領域に合わせたスイートへ分割できます。利用可能な単位は `-ListSuites` で確認できます。スイートとテスト名の絞り込みを併用すると、両方に一致したケースだけを実行します。未選択ケースは実行せず、件数を表示します。
 
 ```powershell
@@ -53,6 +84,12 @@ WPFコントロールの構築・操作は、STAスレッドで実際のXAMLとA
 
 ```powershell
 pwsh -STA -File .\tests\run_wpf_control_tests.ps1
+```
+
+OpenAPI HTTP transportのloopback統合確認は、外部ネットワークへ接続せず、テストプロセス内で起動した127.0.0.1のfixtureだけを使う。必要なときだけ個別に実行する。
+
+```powershell
+pwsh -File .\tests\run_openapi_loopback_integration.ps1
 ```
 
 WPFの実画面表示やAtaraxia.exeからの起動を確認するときだけ、明示スイッチを指定します。この統合テストは画面を表示し、Ataraxia.exeも起動します。環境変数では有効にできません。
@@ -111,3 +148,11 @@ pwsh -NoProfile -File .\tests\run_non_reporter_failure_e2e.ps1 -RepositoryRoot (
 ## ランチャーの起動確認
 
 `tools/Build-Ataraxia.ps1`はC#ランチャーをコンパイルし、ソースとexeのSHA-256を`launcher/AtaraxiaLauncher.build.json`へ記録します。通常テストはこの2つのハッシュ一致とヘッドレス起動確認の配線を検証します。`pwsh -STA -File .\tests\run_launcher_smoke.ps1`は実際の`Ataraxia.exe --startup-check-full`を起動し、設定・ローカライズ・View Port・セッション状態・WPFコントロールとイベント配線まで初期化したうえで、Windowを表示せず、KoboldCppも起動しない状態で終了します。同じ設定で別インスタンスが稼働中の場合は誤って成功扱いしません。
+
+GUI統合スイートには、存在しない設定ファイルを渡して起動失敗を発生させるケースがあります。終了コードと `%LOCALAPPDATA%\Ataraxia\logs` 配下のログを検査し、プロセスがダイアログ待ちで停止しないことを確認します。テストが作成した一意なログだけを、プロセス終了後に内容と保存場所を確認して削除します。
+
+起動失敗やGUI例外のログを修正依頼に添付する場合は、次のコマンドで診断ZIPを作ります。起動・GUIエラーとワークフローデバッグログ、内容一覧、SHA-256を含み、設定やプロジェクトデータは含めません。共有前にZIPの内容を確認します。
+
+```powershell
+pwsh -File .\scripts\Collect-AtaraxiaDiagnostics.ps1
+```

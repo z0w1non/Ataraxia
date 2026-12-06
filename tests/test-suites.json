@@ -1,4 +1,4 @@
-﻿{
+{
   "schema_version": 1,
   "suites": [
     {
@@ -75,7 +75,7 @@
       "id": "conversation",
       "description": "会話、セッション、履歴、応答候補",
       "patterns": [
-        "(?i)(conversation|session|history|message translation|message token|response candidate|checkpoint|summary|import|export|turn status|entry|keyboard selection|related-history|narration|tag|response duration|model comparison|alternative model response|follow-up suggestion)"
+        "(?i)(conversation|session|history|message translation|message token|response candidate|response feedback|response refinement|revision|checkpoint|summary|import|export|turn status|entry|keyboard selection|related-history|narration|tag|response duration|model comparison|alternative model response|follow-up suggestion|temporary chat|side chat|code block copying|text comparison|expanded composer|branch map|session hover preview)"
       ],
       "source_paths": [
         "locales/en.json",
@@ -87,11 +87,25 @@
         "scripts/ConversationImport.ps1",
         "scripts/ConversationStore.ps1",
         "scripts/GuiConversationModel.ps1",
+        "scripts/GuiConversationQuote.ps1",
         "scripts/GuiModelComparison.ps1",
         "scripts/GuiFollowUpSuggestions.ps1",
+        "scripts/GuiResponseRefinement.ps1",
+        "scripts/GuiTemporaryChat.ps1",
+        "scripts/GuiTextCompare.ps1",
+        "scripts/GuiInputLayout.ps1",
         "scripts/GuiEmojiPicker.ps1",
         "scripts/GuiMessageTranslation.ps1",
         "scripts/adapters/WpfFollowUpSuggestionAdapter.ps1",
+        "scripts/adapters/WpfTemporaryChatAdapter.ps1",
+        "scripts/adapters/WpfTextCompareAdapter.ps1",
+        "scripts/adapters/WpfExpandedComposerAdapter.ps1",
+        "scripts/adapters/WpfQuickRequestVariablesAdapter.ps1",
+        "scripts/adapters/WpfSessionBranchMapAdapter.ps1",
+        "scripts/adapters/WpfProjectDrawerAdapter.ps1",
+        "scripts/adapters/WpfSessionPreviewAdapter.ps1",
+        "scripts/GuiApplication.ps1",
+        "scripts/Start-AtaraxiaGui.ps1",
         "scripts/GuiNarration.ps1",
         "scripts/GuiRelatedConversationSearch.ps1",
         "scripts/GuiRequestApplication.ps1",
@@ -100,7 +114,10 @@
         "scripts/QuickRequestTemplates.ps1",
         "scripts/SessionStore.ps1",
         "scripts/SessionSummary.ps1",
-        "tests/run_explicit_reference_attachment_e2e.ps1"
+        "tests/run_explicit_reference_attachment_e2e.ps1",
+        "scripts/ResponseRefinementTemplates.ps1",
+        "scripts/MstyPromptLibrary.ps1",
+        "scripts/adapters/WpfResponseRefinementAdapter.ps1"
       ]
     },
     {
@@ -129,7 +146,7 @@
       "id": "presentation",
       "description": "GUI、WPF、テーマ、表示とアクセシビリティ",
       "patterns": [
-        "(?i)(GUI|theme|WPF|dialog|SVG|visual|layout|control|localiz|mouse|progress|composer|startup|launcher|screen state|font|motion|width|Markdown display|PowerShell scripts parse|Design policy|follow-up suggestion|artifact preview)",
+        "(?i)(GUI|theme|WPF|dialog|SVG|visual|layout|control|localiz|mouse|progress|composer|startup|launcher|screen state|font|motion|width|auto-scroll|Markdown display|PowerShell scripts parse|Design policy|follow-up suggestion|artifact preview)",
         "(?i)(explicit web search|SearXNG|web search)"
       ],
       "source_paths": [
@@ -141,6 +158,10 @@
         "scripts/adapters/WpfEmojiPickerAdapter.ps1",
         "scripts/adapters/WpfGuiViewAdapter.ps1",
         "scripts/adapters/WpfMessageTokenCountAdapter.ps1",
+        "scripts/adapters/WpfMcpToolAdapter.ps1",
+        "scripts/adapters/WpfMcpResourceAdapter.ps1",
+        "scripts/adapters/WpfMcpPromptAdapter.ps1",
+        "scripts/adapters/WpfMcpCredentialAdapter.ps1",
         "scripts/adapters/WpfModelComparisonAdapter.ps1",
         "scripts/adapters/WpfFollowUpSuggestionAdapter.ps1",
         "scripts/adapters/WpfWorkspaceArtifactPreviewAdapter.ps1",
@@ -160,6 +181,12 @@
         "scripts/GuiLocalizedPresentation.ps1",
         "scripts/GuiMarkdownModel.ps1",
         "scripts/GuiMessageTranslation.ps1",
+        "scripts/GuiMcp.ps1",
+        "scripts/GuiOpenApi.ps1",
+        "scripts/adapters/WpfOpenApiCredentialAdapter.ps1",
+        "scripts/GuiMcpStdio.ps1",
+        "scripts/GuiMcpCredentials.ps1",
+        "scripts/adapters/McpStdioProcessAdapter.ps1",
         "scripts/GuiNarration.ps1",
         "scripts/GuiNavigationState.ps1",
         "scripts/GuiPresentationPort.ps1",
@@ -173,14 +200,15 @@
         "scripts/adapters",
         "scripts/GuiWebSearch.ps1",
         "scripts/adapters/SearxngSearchAdapter.ps1",
-        "scripts/adapters/WpfWebSearchAdapter.ps1"
+        "scripts/adapters/WpfWebSearchAdapter.ps1",
+        "scripts/ExternalModelPresetImport.ps1"
       ]
     },
     {
       "id": "settings",
       "description": "設定、構成、モデルパラメータ、保存",
       "patterns": [
-        "(?i)(settings|configuration|config|parameter|preset|profile|spinner|server|model selection|JSON|repair|validation|unsafe|security|atomic|store|persist|storage|default project)"
+        "(?i)(MCP|settings|configuration|config|parameter|preset|profile|personal memories|spinner|server|model selection|auto-scroll|JSON|repair|validation|unsafe|security|atomic|store|persist|storage|default project)"
       ],
       "source_paths": [
         "configs/config.example.json",
@@ -190,16 +218,32 @@
         "locales/en.json",
         "locales/ja.json",
         "scripts/adapters/WpfDialogAdapter.ps1",
+        "scripts/adapters/WpfMcpToolAdapter.ps1",
+        "scripts/adapters/WpfMcpResourceAdapter.ps1",
+        "scripts/adapters/WpfMcpPromptAdapter.ps1",
+        "scripts/adapters/WpfMcpCredentialAdapter.ps1",
         "scripts/adapters/WpfModelParameterAdapter.ps1",
         "scripts/adapters/WpfProjectDrawerAdapter.ps1",
         "scripts/adapters/WpfThemeAdapter.ps1",
         "scripts/GuiDialogContracts.ps1",
         "scripts/GuiDisplaySettings.ps1",
         "scripts/GuiErrorLogging.ps1",
+        "scripts/GuiMcp.ps1",
+        "scripts/GuiOpenApi.ps1",
+        "scripts/adapters/WpfOpenApiCredentialAdapter.ps1",
+        "scripts/GuiMcpCredentials.ps1",
+        "scripts/GuiMcpStdio.ps1",
+        "scripts/adapters/McpStdioProcessAdapter.ps1",
+        "scripts/adapters/WindowsCredentialManagerAdapter.ps1",
+        "tests/run_windows_credential_vault_integration.ps1",
+        "tests/run_openapi_loopback_integration.ps1",
         "scripts/KoboldCppConnectionProfiles.ps1",
         "scripts/KoboldCppSettings.ps1",
         "scripts/Start-AtaraxiaGui.ps1",
-        "scripts/StructuredData.ps1"
+        "tests/run_wpf_control_tests.ps1",
+        "scripts/StructuredData.ps1",
+        "scripts/ExternalModelPresetImport.ps1",
+        "scripts/PersonalMemories.ps1"
       ]
     },
     {
@@ -215,6 +259,7 @@
         "scripts/AgentProfiles.ps1",
         "scripts/CommonPrompts.ps1",
         "scripts/PromptInspection.ps1",
+        "scripts/GuiPromptAutocomplete.ps1",
         "scripts/QuickRequestTemplates.ps1",
         "scripts/StructuredData.ps1"
       ]
@@ -223,7 +268,7 @@
       "id": "test-infrastructure",
       "description": "テスト登録、分類、実行選択の健全性",
       "patterns": [
-        "(?i)test suite catalog"
+        "(?i)(test suite catalog|loopback transport tests are isolated)"
       ],
       "source_paths": [
         "tests",
@@ -241,7 +286,10 @@
         "tests/run_wpf_control_tests.ps1",
         "tests/test-suites.json",
         "tests/TestSuiteSelection.ps1",
-        "tests/WorkflowE2eSupport.ps1"
+        "tests/WorkflowE2eSupport.ps1",
+        "tests/run_mcp_stdio_process_integration.ps1",
+        "tests/fixtures/mcp_stdio_process_server.ps1",
+        "tests/run_prompt_autocomplete_loopback_integration.ps1"
       ]
     },
     {
@@ -254,7 +302,9 @@
         "assets/branding",
         "Ataraxia.exe",
         "launcher",
+        "scripts/Collect-AtaraxiaDiagnostics.ps1",
         "scripts/Start-AtaraxiaGui.ps1",
+        "tests/run_gui_integration_tests.ps1",
         "tests/run_launcher_smoke.ps1",
         "tools/Build-Ataraxia.ps1"
       ]
@@ -263,7 +313,7 @@
       "id": "documentation",
       "description": "README、仕様、研究・障害資料",
       "patterns": [
-        "(?i)(documentation|engineering knowledge|README|SPECIFICATION|research document)"
+        "(?i)(documentation|engineering knowledge|README|SPECIFICATION|research document|類似製品調査)"
       ],
       "source_paths": [
         "AGENTS.md",

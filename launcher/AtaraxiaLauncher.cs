@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text;
 
 internal static class AtaraxiaLauncher
@@ -86,6 +85,9 @@ internal static class AtaraxiaLauncher
                         details += (details.Length == 0 ? "" : Environment.NewLine + Environment.NewLine) + "PowerShell output:" + Environment.NewLine + standardOutput;
                     string logContents = "=== Ataraxia GUI process failure ===" + Environment.NewLine +
                         "Timestamp (UTC): " + DateTime.UtcNow.ToString("o") + Environment.NewLine +
+                        "Launcher process ID: " + Process.GetCurrentProcess().Id + Environment.NewLine +
+                        "PowerShell process ID: " + child.Id + Environment.NewLine +
+                        "Working directory: " + root + Environment.NewLine +
                         "PowerShell: " + shell + Environment.NewLine +
                         "Exit code: " + child.ExitCode + Environment.NewLine + Environment.NewLine +
                         "--- Standard Output ---" + Environment.NewLine + childOutput + Environment.NewLine +
@@ -104,6 +106,7 @@ internal static class AtaraxiaLauncher
         {
             string logEntry = "=== Ataraxia launcher exception ===" + Environment.NewLine +
                 "Timestamp (UTC): " + DateTime.UtcNow.ToString("o") + Environment.NewLine +
+                "Launcher process ID: " + Process.GetCurrentProcess().Id + Environment.NewLine +
                 ex.ToString() + Environment.NewLine +
                 "--- Captured PowerShell Standard Output ---" + Environment.NewLine + childOutput + Environment.NewLine +
                 "--- Captured PowerShell Standard Error ---" + Environment.NewLine + childErrors + Environment.NewLine;
@@ -117,21 +120,8 @@ internal static class AtaraxiaLauncher
                 }
                 catch (Exception) { }
             }
-            if (!startupCheck && !startupCheckFull && Environment.UserInteractive) ShowStartupFailure(errorLogPath, ex);
             return 1;
         }
-    }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern int MessageBox(IntPtr window, string text, string caption, uint type);
-
-    private static void ShowStartupFailure(string logPath, Exception exception)
-    {
-        string message = "Ataraxia could not start." + Environment.NewLine + Environment.NewLine +
-            exception.Message + Environment.NewLine + Environment.NewLine +
-            "Startup details: " + (logPath ?? "The error log could not be written.");
-        try { MessageBox(IntPtr.Zero, message, "Ataraxia startup error", 0x10u); }
-        catch (Exception) { }
     }
 
     private static string CreateErrorLogPath(bool useTemporaryDirectory)

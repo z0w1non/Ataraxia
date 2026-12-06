@@ -49,6 +49,32 @@ function Get-AtaraxiaGuiSessionBranchNavigation([object[]]$Sessions,[string]$Cur
     return [pscustomobject][ordered]@{root_id=$rootId;current_id=$CurrentSessionId;can_navigate=($family.Count -gt 1);reason=$(if($family.Count -gt 1){'available'}else{'single_session'});sessions=$family.ToArray()}
 }
 
+function ConvertTo-AtaraxiaGuiSessionBranchMap([object[]]$Sessions) {
+    $roots=[Collections.Generic.List[object]]::new();$seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);$nodes=@{};$parents=@{}
+    foreach($session in @($Sessions)){
+        if($null -eq $session){continue};$idProperty=$session.PSObject.Properties['id'];$id=if($null -ne $idProperty){[string]$idProperty.Value}else{''};$titleProperty=$session.PSObject.Properties['navigation_label'];$title=if($null -ne $titleProperty){[string]$titleProperty.Value}else{[string]$session.title};$currentProperty=$session.PSObject.Properties['is_current'];$isCurrent=$null -ne $currentProperty -and [bool]$currentProperty.Value;$parentProperty=$session.PSObject.Properties['parent_session_id'];$parentId=if($null -ne $parentProperty){[string]$parentProperty.Value}else{''}
+        if([string]::IsNullOrWhiteSpace($id) -or -not $seen.Add($id)){throw 'Session branch map contains a duplicate or empty ID.'}
+        $node=[pscustomobject][ordered]@{id=$id;title=$title;is_current=$isCurrent;children=[Collections.Generic.List[object]]::new()}
+        $nodes[$id.ToLowerInvariant()]=$node;$parents[$id.ToLowerInvariant()]=$parentId
+    }
+    foreach($session in @($Sessions)){if($null -eq $session){continue};$id=[string]$session.id;$key=$id.ToLowerInvariant();$parentId=[string]$parents[$key];$parentKey=$parentId.ToLowerInvariant();if(-not [string]::IsNullOrWhiteSpace($parentId) -and $nodes.ContainsKey($parentKey)){$nodes[$parentKey].children.Add($nodes[$key])|Out-Null}else{$roots.Add($nodes[$key])|Out-Null}}
+    return ,$roots.ToArray()
+}
+
+function Get-AtaraxiaGuiSessionPreview([object]$Conversation,[int]$MaximumTurns=2,[int]$MaximumCharacters=960) {
+    if($null -eq $Conversation -or [string]$Conversation.artifact_type -cne 'conversation' -or $Conversation.entries -isnot [array] -or $MaximumTurns -lt 1 -or $MaximumTurns -gt 5 -or $MaximumCharacters -lt 1 -or $MaximumCharacters -gt 4096 -or $Conversation.entries.Count -gt 10000){throw 'Session preview input or limits are invalid.'}
+    $entries=@($Conversation.entries);$queryIndexes=[Collections.Generic.List[int]]::new();for($index=0;$index -lt $entries.Count;$index++){if([string]$entries[$index].kind -ceq 'user_query'){$queryIndexes.Add($index)|Out-Null}}
+    $items=[Collections.Generic.List[object]]::new();$remaining=$MaximumCharacters;$selected=@($queryIndexes.ToArray()|Select-Object -Last $MaximumTurns)
+    foreach($queryIndex in $selected){$query=$entries[$queryIndex];$texts=[Collections.Generic.List[object]]::new();$texts.Add([pscustomobject]@{kind='user';text=[string]$query.body})|Out-Null;$candidatesProperty=$query.PSObject.Properties['response_candidates'];$candidateIdProperty=$query.PSObject.Properties['active_candidate_id'];$response=''
+        if($null -ne $candidatesProperty -and $candidatesProperty.Value -is [array] -and $null -ne $candidateIdProperty){$candidate=@($candidatesProperty.Value|Where-Object{[string]$_.id -ceq [string]$candidateIdProperty.Value});if($candidate.Count -eq 1){$response=[string]$candidate[0].response_text}}
+        if([string]::IsNullOrWhiteSpace($response)){for($next=$queryIndex+1;$next -lt $entries.Count -and [string]$entries[$next].kind -cne 'user_query';$next++){if([string]$entries[$next].kind -ceq 'assistant_report'){$response=[string]$entries[$next].body}}}
+        if(-not [string]::IsNullOrWhiteSpace($response)){$texts.Add([pscustomobject]@{kind='assistant';text=$response})|Out-Null}
+        foreach($item in $texts){$clean=[regex]::Replace(([string]$item.text -replace '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]',' '),'\s+',' ').Trim();if([string]::IsNullOrWhiteSpace($clean) -or $remaining -le 0){continue};$count=[Math]::Min($remaining,$clean.Length);$shown=$clean.Substring(0,$count);if($shown.Length -lt $clean.Length -and $count -gt 1){$shown=$shown.Substring(0,$count-1)+'…'};$items.Add([pscustomobject]@{kind=[string]$item.kind;text=$shown})|Out-Null;$remaining-=$shown.Length}
+    }
+    $resultItems=@($items.ToArray());$shownCharacters=($resultItems|ForEach-Object{([string]$_.text).Length}|Measure-Object -Sum).Sum;if($null -eq $shownCharacters){$shownCharacters=0};$turnCount=@($resultItems|Where-Object kind -eq 'user').Count
+    return [pscustomobject][ordered]@{items=$resultItems;turn_count=$turnCount;character_count=[int]$shownCharacters}
+}
+
 function Open-AtaraxiaGuiProjectSession([string]$ProjectPath,[string]$SessionPath,[string]$ActiveProjectName,[scriptblock]$ReadMetadata,[scriptblock]$ActivateProject) {
     if($ActivateProject -isnot [scriptblock]){throw 'A project activation adapter must be provided.'}
     $resolved=Resolve-AtaraxiaGuiSessionTaskPath $ProjectPath $SessionPath $ReadMetadata
@@ -62,16 +88,18 @@ function Build-AtaraxiaGuiProjectSessionOverview([string]$ProjectsRoot,[string]$
     foreach($port in @($ListProjects,$ResolveProjectPath,$ListSessions,$ListRecentSessions)){if($port -isnot [scriptblock]){throw 'Project/session overview requires all store adapters.'}}
     if($null -ne $JsonReader -and $JsonReader -isnot [scriptblock]){throw 'Project/session overview JSON reader must be a script block.'}
     $projects=[System.Collections.Generic.List[object]]::new()
+    $archivedSessions=[System.Collections.Generic.List[object]]::new()
     foreach($name in @(& $ListProjects $ProjectsRoot)){
         $path=[string](& $ResolveProjectPath $ProjectsRoot ([string]$name))
         $sessionItems=[System.Collections.Generic.List[object]]::new()
         if($null -ne $JsonReader){foreach($session in & $ListSessions $path $JsonReader){$sessionItems.Add($session)|Out-Null}}else{foreach($session in & $ListSessions $path){$sessionItems.Add($session)|Out-Null}}
-        $sessionTree=@(Get-AtaraxiaGuiSessionBranchTree $sessionItems.ToArray())
+        $activeSessions=[System.Collections.Generic.List[object]]::new();foreach($session in $sessionItems){$archivedProperty=$session.PSObject.Properties['archived'];if($null -ne $archivedProperty -and [bool]$archivedProperty.Value){$archivedCopy=$session.PSObject.Copy();$archivedCopy|Add-Member -NotePropertyName project_name -NotePropertyValue ([string]$name) -Force;$archivedSessions.Add($archivedCopy)|Out-Null}else{$activeSessions.Add($session)|Out-Null}}
+        $sessionTree=@(Get-AtaraxiaGuiSessionBranchTree $activeSessions.ToArray())
         $projects.Add([pscustomobject][ordered]@{name=[string]$name;path=$path;is_active=([string]$name -ieq $ActiveProjectName);sessions=$sessionTree})
     }
     $recentItems=[System.Collections.Generic.List[object]]::new()
     if($null -ne $JsonReader){foreach($session in & $ListRecentSessions $ProjectsRoot ([Math]::Max(0,$RecentLimit)) $JsonReader){$recentItems.Add($session)|Out-Null}}else{foreach($session in & $ListRecentSessions $ProjectsRoot ([Math]::Max(0,$RecentLimit))){$recentItems.Add($session)|Out-Null}}
-    return [pscustomobject][ordered]@{projects=$projects.ToArray();recent_sessions=$recentItems.ToArray()}
+    return [pscustomobject][ordered]@{projects=$projects.ToArray();recent_sessions=$recentItems.ToArray();archived_sessions=$archivedSessions.ToArray()}
 }
 
 function New-AtaraxiaGuiProjectSessionDependencies([scriptblock]$ListProjects,[scriptblock]$ResolveProjectPath,[scriptblock]$ListSessions,[scriptblock]$ListRecentSessions,[scriptblock]$ProjectExists,[scriptblock]$CreateProject,[scriptblock]$RenameProject,[scriptblock]$CreateSession,[scriptblock]$RenameSession,[scriptblock]$ActivateProject,[scriptblock]$RemoveProject=$null,[scriptblock]$RemoveSession=$null) {
@@ -98,38 +126,84 @@ function Get-AtaraxiaGuiSessions([object]$Dependencies,[string]$ProjectPath) {
     return @(& $Dependencies.list_sessions $ProjectPath)
 }
 
-function Get-AtaraxiaGuiSearchSnippet([string]$Text,[string]$Query) {
+function Get-AtaraxiaGuiSearchSnippet([string]$Text,[string]$Query,[switch]$MatchCase) {
     if([string]::IsNullOrEmpty($Text) -or [string]::IsNullOrEmpty($Query)){return ''}
-    $matchIndex=$Text.IndexOf($Query,[StringComparison]::OrdinalIgnoreCase);if($matchIndex -lt 0){return ''}
+    $comparison=if($MatchCase){[StringComparison]::Ordinal}else{[StringComparison]::OrdinalIgnoreCase};$matchIndex=$Text.IndexOf($Query,$comparison);if($matchIndex -lt 0){return ''}
     $start=[Math]::Max(0,$matchIndex-72);$hasPrefix=$start -gt 0;$contentLimit=180-[int]$hasPrefix;$hasSuffix=($Text.Length-$start) -gt $contentLimit;if($hasSuffix){$contentLimit--};$length=[Math]::Min($contentLimit,$Text.Length-$start);$snippet=$Text.Substring($start,$length)
     if($hasPrefix){$snippet='…'+$snippet};if(($start+$length) -lt $Text.Length){$snippet+='…'}
     return $snippet
 }
 
+function ConvertFrom-AtaraxiaGuiSessionSearchQuery([string]$Query) {
+    $text=([string]$Query).Trim();if([string]::IsNullOrWhiteSpace($text) -or $text.Length -gt 256){return $null}
+    $tokens=[System.Collections.Generic.List[object]]::new();$token=[Text.StringBuilder]::new();$quoted=$false;$tokenWasQuoted=$false
+    for($index=0;$index -lt $text.Length;$index++){$character=$text[$index];if($character -eq '"'){if($quoted){$quoted=$false;if($token.Length -eq 0){return $null};$tokens.Add([pscustomobject]@{text=$token.ToString();quoted=$true});$null=$token.Clear();$tokenWasQuoted=$false}else{if($token.Length -gt 0){return $null};$quoted=$true;$tokenWasQuoted=$true};continue};if([char]::IsWhiteSpace($character) -and -not $quoted){if($token.Length -gt 0){$tokens.Add([pscustomobject]@{text=$token.ToString();quoted=$tokenWasQuoted});$null=$token.Clear();$tokenWasQuoted=$false};continue};$null=$token.Append($character)}
+    if($quoted){return $null};if($token.Length -gt 0){$tokens.Add([pscustomobject]@{text=$token.ToString();quoted=$tokenWasQuoted})};if($tokens.Count -eq 0 -or $tokens.Count -gt 24){return $null}
+    $groups=[System.Collections.Generic.List[object]]::new();$terms=[System.Collections.Generic.List[object]]::new();$termCount=0;$expectTerm=$false
+    foreach($raw in $tokens){$value=[string]$raw.text;if(-not [bool]$raw.quoted -and [string]::Equals($value,'OR',[StringComparison]::OrdinalIgnoreCase)){if($terms.Count -eq 0 -or $groups.Count -ge 7){return $null};$groups.Add(@($terms.ToArray()));$terms.Clear();$expectTerm=$true;continue};$wildcard=$value.Contains('*');if($wildcard -and ([bool]$raw.quoted -or $value.IndexOf('*') -ne $value.Length-1 -or $value.Length -lt 2)){return $null};$pattern=if($wildcard){$value.Substring(0,$value.Length-1)}else{$value};$terms.Add([pscustomobject]@{text=$pattern;wildcard=$wildcard});$termCount++;$expectTerm=$false;if($termCount -gt 16){return $null}}
+    if($terms.Count -eq 0 -or $expectTerm){return $null};$groups.Add(@($terms.ToArray()));return [pscustomobject]@{groups=@($groups.ToArray())}
+}
+
+function Test-AtaraxiaGuiSessionSearchText([string]$Text,[object]$ParsedQuery,[switch]$MatchCase) {
+    if($null -eq $ParsedQuery -or $ParsedQuery.groups -isnot [array]){return $null}
+    $comparison=if($MatchCase){[StringComparison]::Ordinal}else{[StringComparison]::OrdinalIgnoreCase};foreach($group in $ParsedQuery.groups){$allTermsMatch=$true;foreach($term in $group){$needle=[string]$term.text;$found=$false;if([bool]$term.wildcard){$offset=0;while($offset -le $Text.Length-$needle.Length){$at=$Text.IndexOf($needle,$offset,$comparison);if($at -lt 0){break};$hasBoundary=$at -eq 0 -or -not ([char]::IsLetterOrDigit($Text[$at-1]) -or $Text[$at-1] -eq '_');if($hasBoundary){$found=$true;break};$offset=$at+1}}else{$found=$Text.IndexOf($needle,$comparison) -ge 0};if(-not $found){$allTermsMatch=$false;break}};if($allTermsMatch){return [string]$group[0].text}}
+    return $null
+}
+
+function ConvertFrom-AtaraxiaGuiSessionSearchFilters([string]$Query) {
+    $filters=[ordered]@{};$remaining=[Text.StringBuilder]::new();$tokenMatches=[regex]::Matches([string]$Query,'"[^"\r\n]*"|[^\s]+')
+    foreach($tokenMatch in $tokenMatches){
+        $raw=[string]$tokenMatch.Value
+        if($raw.StartsWith('"')){$null=$remaining.Append($raw).Append(' ');continue}
+        if($raw -match '^(?i)(tag|project|pinned|archived):(.*)$'){
+            $key=$Matches[1].ToLowerInvariant();$value=[string]$Matches[2]
+            if($filters.Contains($key) -or [string]::IsNullOrWhiteSpace($value)){return [pscustomobject]@{valid=$false;query='';filters=@{}}}
+            switch($key){
+                'tag' {$filters[$key]=$value}
+                'project' {$filters[$key]=($value -replace '_',' ')}
+                {$_ -in @('pinned','archived')} {if($value -notmatch '^(?i:true|false)$'){return [pscustomobject]@{valid=$false;query='';filters=@{}}};$filters[$key]=[bool]::Parse($value)}
+            }
+        } else {$null=$remaining.Append($raw).Append(' ')}
+    }
+    $textQuery=$remaining.ToString().Trim();$parsed=if(-not [string]::IsNullOrWhiteSpace($textQuery)){ConvertFrom-AtaraxiaGuiSessionSearchQuery $textQuery}else{$null}
+    if(-not [string]::IsNullOrWhiteSpace($textQuery) -and $null -eq $parsed){return [pscustomobject]@{valid=$false;query='';filters=@{}}}
+    if([string]::IsNullOrWhiteSpace($textQuery) -and $filters.Count -eq 0){return [pscustomobject]@{valid=$false;query='';filters=@{}}}
+    return [pscustomobject]@{valid=$true;query=$textQuery;filters=$filters;parsed_query=$parsed}
+}
+
 function Search-AtaraxiaGuiSessions([object[]]$Sessions,[string]$Query,[scriptblock]$ReadConversation) {
-    $needle=([string]$Query).Trim();if([string]::IsNullOrWhiteSpace($needle)){return @()}
+    $needle=([string]$Query).Trim();if([string]::IsNullOrWhiteSpace($needle) -or $needle.Length -gt 256){return @()};$caseSensitive=$false;if($needle -match '(?i)^case:(.+)$'){$caseSensitive=$true;$needle=$matches[1].Trim();if([string]::IsNullOrWhiteSpace($needle)){return @()}}
     if($ReadConversation -isnot [scriptblock]){throw 'Session search requires a conversation reader.'}
+    $search=ConvertFrom-AtaraxiaGuiSessionSearchFilters $needle;if(-not $search.valid){return @()};$needle=[string]$search.query;$filters=$search.filters;$parsedQuery=$search.parsed_query
     $results=[System.Collections.Generic.List[object]]::new()
     foreach($session in @($Sessions)){
         if($null -eq $session){continue}
         $titleProperty=$session.PSObject.Properties['title'];$title=if($null -ne $titleProperty){[string]$titleProperty.Value}else{''}
-        $matchedIn=[System.Collections.Generic.List[string]]::new();$snippet='';$tagProperty=$session.PSObject.Properties['tags'];if($null -ne $tagProperty -and $tagProperty.Value -is [array]){foreach($tag in @($tagProperty.Value)){$tagText=[string]$tag;if($tagText.IndexOf($needle,[StringComparison]::OrdinalIgnoreCase) -ge 0){$matchedIn.Add('tag');if([string]::IsNullOrEmpty($snippet)){$snippet=Get-AtaraxiaGuiSearchSnippet $tagText $needle}}}}
-        if($title.IndexOf($needle,[StringComparison]::OrdinalIgnoreCase) -ge 0){$matchedIn.Add('title');$snippet=Get-AtaraxiaGuiSearchSnippet $title $needle}
-        if($matchedIn.Count -eq 0){
+        $matchedIn=[System.Collections.Generic.List[string]]::new();$snippet='';$tagProperty=$session.PSObject.Properties['tags'];$tags=@();if($null -ne $tagProperty -and $tagProperty.Value -is [array]){$tags=@($tagProperty.Value|ForEach-Object{[string]$_})}
+        $matchesFilters=$true
+        if($filters.Contains('tag')){$tagValue=[string]$filters.tag;$tagMatch=$false;if($tagValue -ieq 'none'){$tagMatch=$tags.Count -eq 0}else{foreach($tag in $tags){if([string]::Equals($tag,$tagValue,[StringComparison]::OrdinalIgnoreCase)){$tagMatch=$true;$snippet=$tag;break}}};if($tagMatch){$matchedIn.Add('tag')}else{$matchesFilters=$false}}
+        if($filters.Contains('project')){$projectProperty=$session.PSObject.Properties['project_name'];$projectName=if($null -ne $projectProperty){[string]$projectProperty.Value}else{''};if([string]::Equals($projectName,[string]$filters.project,[StringComparison]::OrdinalIgnoreCase)){$matchedIn.Add('project')}else{$matchesFilters=$false}}
+        foreach($flag in @('pinned','archived')){if($filters.Contains($flag)){$property=$session.PSObject.Properties[$flag];$value=$false;if($null -ne $property -and $property.Value -is [bool]){$value=[bool]$property.Value};if($value -eq [bool]$filters[$flag]){$matchedIn.Add($flag)}else{$matchesFilters=$false}}}
+        if(-not $matchesFilters){continue}
+        if($null -eq $parsedQuery){$projectProperty=$session.PSObject.Properties['project_name'];$results.Add([pscustomobject][ordered]@{session=$session;project_name=if($null -ne $projectProperty){[string]$projectProperty.Value}else{''};matched_in=@($matchedIn.ToArray());snippet=$snippet});continue}
+        $snippet=''
+        $textMatched=$false
+        if(-not $caseSensitive){foreach($tag in $tags){$tagText=[string]$tag;$matchedTerm=Test-AtaraxiaGuiSessionSearchText $tagText $parsedQuery;if($null -ne $matchedTerm){$textMatched=$true;if(-not $matchedIn.Contains('tag')){$matchedIn.Add('tag')};if([string]::IsNullOrEmpty($snippet)){$snippet=Get-AtaraxiaGuiSearchSnippet $tagText $matchedTerm}}};$titleMatch=Test-AtaraxiaGuiSessionSearchText $title $parsedQuery;if($null -ne $titleMatch){$textMatched=$true;if(-not $matchedIn.Contains('title')){$matchedIn.Add('title')};$snippet=Get-AtaraxiaGuiSearchSnippet $title $titleMatch}}
+        if(-not $textMatched){
             $data=& $ReadConversation $session
             if($null -eq $data){continue}
             $conversationProperty=$data.PSObject.Properties['conversation'];$conversation=if($null -ne $conversationProperty){$conversationProperty.Value}else{$null}
             if($null -ne $conversation -and $null -ne $conversation.PSObject.Properties['entries']){
                 foreach($entry in @($conversation.entries)){if($null -eq $entry){continue}
                     $bodyProperty=$entry.PSObject.Properties['body'];$body=if($null -ne $bodyProperty){[string]$bodyProperty.Value}else{''}
-                    if($body.IndexOf($needle,[StringComparison]::OrdinalIgnoreCase) -ge 0){if(-not $matchedIn.Contains('conversation')){$matchedIn.Add('conversation')};if([string]::IsNullOrEmpty($snippet)){$snippet=Get-AtaraxiaGuiSearchSnippet $body $needle}}
-                    $candidateProperty=$entry.PSObject.Properties['response_candidates'];if($null -ne $candidateProperty){foreach($candidate in @($candidateProperty.Value)){if($null -eq $candidate){continue};$responseProperty=$candidate.PSObject.Properties['response_text'];$response=if($null -ne $responseProperty){[string]$responseProperty.Value}else{''};if($response.IndexOf($needle,[StringComparison]::OrdinalIgnoreCase) -ge 0){if(-not $matchedIn.Contains('conversation')){$matchedIn.Add('conversation')};if([string]::IsNullOrEmpty($snippet)){$snippet=Get-AtaraxiaGuiSearchSnippet $response $needle}}}}
+                    $bodyMatch=Test-AtaraxiaGuiSessionSearchText $body $parsedQuery -MatchCase:$caseSensitive;if($null -ne $bodyMatch){$textMatched=$true;if(-not $matchedIn.Contains('conversation')){$matchedIn.Add('conversation')};if([string]::IsNullOrEmpty($snippet)){$snippet=Get-AtaraxiaGuiSearchSnippet $body $bodyMatch -MatchCase:$caseSensitive}}
+                    $candidateProperty=$entry.PSObject.Properties['response_candidates'];if($null -ne $candidateProperty){foreach($candidate in @($candidateProperty.Value)){if($null -eq $candidate){continue};$responseProperty=$candidate.PSObject.Properties['response_text'];$response=if($null -ne $responseProperty){[string]$responseProperty.Value}else{''};$responseMatch=Test-AtaraxiaGuiSessionSearchText $response $parsedQuery -MatchCase:$caseSensitive;if($null -ne $responseMatch){$textMatched=$true;if(-not $matchedIn.Contains('conversation')){$matchedIn.Add('conversation')};if([string]::IsNullOrEmpty($snippet)){$snippet=Get-AtaraxiaGuiSearchSnippet $response $responseMatch -MatchCase:$caseSensitive}}}}
                 }
             }
             $stateProperty=$data.PSObject.Properties['state'];$state=if($null -ne $stateProperty){$stateProperty.Value}else{$null}
-            if($null -ne $state -and $null -ne $state.PSObject.Properties['history']){foreach($item in @($state.history)){if($null -eq $item){continue};$resultProperty=$item.PSObject.Properties['result'];$roleResult=if($null -ne $resultProperty){$resultProperty.Value}else{$null};if($null -eq $roleResult){continue};foreach($field in @('role_text','response_text')){$fieldProperty=$roleResult.PSObject.Properties[$field];$value=if($null -ne $fieldProperty){[string]$fieldProperty.Value}else{''};if($value.IndexOf($needle,[StringComparison]::OrdinalIgnoreCase) -ge 0){if(-not $matchedIn.Contains('role_result')){$matchedIn.Add('role_result')};if([string]::IsNullOrEmpty($snippet)){$snippet=Get-AtaraxiaGuiSearchSnippet $value $needle}}}}}
+            if($null -ne $state -and $null -ne $state.PSObject.Properties['history']){foreach($item in @($state.history)){if($null -eq $item){continue};$resultProperty=$item.PSObject.Properties['result'];$roleResult=if($null -ne $resultProperty){$resultProperty.Value}else{$null};if($null -eq $roleResult){continue};foreach($field in @('role_text','response_text')){$fieldProperty=$roleResult.PSObject.Properties[$field];$value=if($null -ne $fieldProperty){[string]$fieldProperty.Value}else{''};$roleMatch=Test-AtaraxiaGuiSessionSearchText $value $parsedQuery -MatchCase:$caseSensitive;if($null -ne $roleMatch){$textMatched=$true;if(-not $matchedIn.Contains('role_result')){$matchedIn.Add('role_result')};if([string]::IsNullOrEmpty($snippet)){$snippet=Get-AtaraxiaGuiSearchSnippet $value $roleMatch -MatchCase:$caseSensitive}}}}}
         }
-        if($matchedIn.Count -gt 0){$projectProperty=$session.PSObject.Properties['project_name'];$results.Add([pscustomobject][ordered]@{session=$session;project_name=if($null -ne $projectProperty){[string]$projectProperty.Value}else{''};matched_in=@($matchedIn);snippet=$snippet})}
+        if($textMatched){$projectProperty=$session.PSObject.Properties['project_name'];$results.Add([pscustomobject][ordered]@{session=$session;project_name=if($null -ne $projectProperty){[string]$projectProperty.Value}else{''};matched_in=@($matchedIn.ToArray());snippet=$snippet})}
     }
     return @($results.ToArray())
 }
@@ -174,13 +248,15 @@ function Invoke-AtaraxiaGuiConversationFileExport([object]$Session,[string]$Form
     return [pscustomobject]@{status='saved';path=$destination;format=$Format}
 }
 
-function Invoke-AtaraxiaGuiConversationImport([string]$Content,[ValidateSet('json','jsonl')][string]$Format,[scriptblock]$CreateSession,[scriptblock]$SaveConversation,[scriptblock]$RemoveSession) {
+function Invoke-AtaraxiaGuiConversationImport([string]$Content,[ValidateSet('json','jsonl')][string]$Format,[scriptblock]$CreateSession,[scriptblock]$SaveConversation,[scriptblock]$RemoveSession,[string]$ConversationId='',[scriptblock]$UpdateSessionMetadata=$null) {
     foreach($port in @($CreateSession,$SaveConversation,$RemoveSession)){if($port -isnot [scriptblock]){throw 'Conversation import requires create, save, and cleanup ports.'}}
-    $imported=ConvertFrom-AtaraxiaConversationImport $Content $Format
+    $imported=ConvertFrom-AtaraxiaConversationImport $Content $Format 16777216 20000 $ConversationId
     $created=$null
-    try{$created=& $CreateSession ([string]$imported.session_title);if($null -eq $created -or $null -eq $created.PSObject.Properties['session'] -or $null -eq $created.session -or [string]::IsNullOrWhiteSpace([string]$created.session.id)){throw 'Conversation import session creator returned invalid metadata.'};& $SaveConversation $created.session $imported.conversation}
+    $metadataProperty=Get-StructuredProperty $imported 'session_metadata';$sessionMetadata=if($metadataProperty.exists){$metadataProperty.value}else{$null};$hasImportedSessionMetadata=$null -ne $sessionMetadata -and (@($sessionMetadata.tags).Count -gt 0 -or [bool]$sessionMetadata.pinned -or [bool]$sessionMetadata.archived)
+    if($hasImportedSessionMetadata -and $UpdateSessionMetadata -isnot [scriptblock]){throw 'Conversation import requires a session-metadata adapter for imported tags, pin, or archive state.'}
+    try{$created=& $CreateSession ([string]$imported.session_title);if($null -eq $created -or $null -eq $created.PSObject.Properties['session'] -or $null -eq $created.session -or [string]::IsNullOrWhiteSpace([string]$created.session.id)){throw 'Conversation import session creator returned invalid metadata.'};if($hasImportedSessionMetadata){& $UpdateSessionMetadata $created.session $sessionMetadata|Out-Null};& $SaveConversation $created.session $imported.conversation}
     catch{$importError=$_;if($null -ne $created -and $null -ne $created.PSObject.Properties['session'] -and $null -ne $created.session){try{& $RemoveSession $created.session}catch{throw [InvalidOperationException]::new("Conversation import failed: $($importError.Exception.Message). The newly created empty session could not be removed: $($_.Exception.Message)",$importError.Exception)}};throw $importError}
-    return [pscustomobject][ordered]@{session=$created.session;task_path=[string]$created.task_path;conversation=$imported.conversation;source_format=$imported.source_format;message_count=[int]$imported.message_count;skipped_empty_messages=[int]$imported.skipped_empty_messages}
+    return [pscustomobject][ordered]@{session=$created.session;task_path=[string]$created.task_path;conversation=$imported.conversation;session_metadata=$sessionMetadata;source_format=$imported.source_format;message_count=[int]$imported.message_count;skipped_empty_messages=[int]$imported.skipped_empty_messages}
 }
 
 function New-AtaraxiaGuiSessionForProject([object]$Dependencies,[string]$ProjectsRoot,[string]$ProjectName,[string]$ActiveProjectName,[object]$RoleContracts,[string]$Title='New session') {
