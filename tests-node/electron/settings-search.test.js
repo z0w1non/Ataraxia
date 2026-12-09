@@ -1,0 +1,416 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolveSettingsSearchGroup, resolveSettingsSearchGroups, resolveSettingsSearchTarget, connectSettingsSearch } from '../../src/electron/settings-search.js';
+import { createLocaleTextTranslator } from '../../src/electron/ui-localization.js';
+
+const settingsHtml = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
+const projectUi = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+const staticEnglish = JSON.parse(await readFile(new URL('../../locales/electron-ui-static-en.json', import.meta.url), 'utf8'));
+const localeJa = JSON.parse((await readFile(new URL('../../locales/ja.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+const localeEn = JSON.parse((await readFile(new URL('../../locales/en.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+const translateEnglishLabel = createLocaleTextTranslator(localeJa, localeEn, staticEnglish);
+
+test('設定検索は旧WPFの用語を一般・モデル・ツールへ対応付ける', () => {
+  assert.equal(resolveSettingsSearchGroup('  テーマ '), 'general');
+  assert.equal(resolveSettingsSearchGroup('KOBOLD'), 'model');
+  assert.equal(resolveSettingsSearchGroup('MCP server'), 'tools');
+  assert.equal(resolveSettingsSearchGroup('unknown'), null);
+  assert.equal(resolveSettingsSearchGroup('  '), null);
+  assert.equal(resolveSettingsSearchGroups('Appearance')[0], 'general');
+});
+
+test('個別設定ラベルの検索は該当コントロールを検索先として解決する', () => {
+  assert.equal(resolveSettingsSearchTarget('画面テーマ'), 'gui-theme-select');
+  assert.equal(resolveSettingsSearchTarget('Appearance'), 'gui-theme-select');
+  assert.equal(resolveSettingsSearchTarget('表示名'), 'model-profile-name');
+  assert.equal(resolveSettingsSearchTarget('Model ID'), 'model-profile-model-id');
+  assert.equal(resolveSettingsSearchTarget('Embedding Model ID'), 'model-profile-embedding-id');
+  assert.equal(resolveSettingsSearchTarget('Completion API path'), 'model-profile-generate-path');
+  assert.equal(resolveSettingsSearchTarget('Tokenizer API path'), 'model-profile-token-path');
+  assert.equal(resolveSettingsSearchTarget('Embedding API path'), 'model-profile-embedding-path');
+  assert.equal(resolveSettingsSearchTarget('接続をテスト'), 'model-profile-test-connection');
+  assert.equal(resolveSettingsSearchTarget('操作するサーバー'), 'openapi-server-select');
+  assert.equal(resolveSettingsSearchTarget('Bearer tokenまたはheader API key'), 'openapi-credential-secret');
+  assert.equal(resolveSettingsSearchTarget('画像'), null);
+});
+
+test('English localeの可視設定ラベルは正しいsectionと実コントロールへ対応する', () => {
+  const routes = [
+    ['Display name', 'model-profile', 'model-profile-name'],
+    ['Test connection', 'model-profile', 'model-profile-test-connection'],
+    ['Server to operate on', 'openapi', 'openapi-server-select'],
+    ['Bearer token or header API key', 'openapi', 'openapi-credential-secret'],
+    ['Conversation text size', 'general', 'gui-font-scale'],
+    ['Conversation width', 'general', 'gui-conversation-width'],
+    ['Automatic detection or explicit selection', 'model', 'koboldcpp-build-request'],
+    ['Local connection profiles', 'model', 'model-profile-select'],
+    ['Loopback host', 'model-profile', 'model-profile-host'], ['Port', 'model-profile', 'model-profile-port'],
+    ['Protocol', 'model-profile', 'model-profile-protocol'], ['Arguments JSON', 'tools', 'mcp-prompts-open'],
+    ['Read only retrieval result', 'tools', 'mcp-prompts-open'], ['Read only content', 'tools', 'mcp-resources-open'],
+    ['Allow rules JSON array', 'command', 'command-policy-json'],
+    ['Security scheme name', 'openapi', 'openapi-credential-scheme'],
+    ['Input JSON', 'openapi', 'openapi-operation-arguments'],
+  ];
+  const sourceLabelByEnglish = {
+    'Display name': '表示名', 'Test connection': '接続をテスト', 'Server to operate on': '操作するサーバー',
+    'Bearer token or header API key': 'Bearer tokenまたはheader API key',
+    'Conversation text size': '会話の文字サイズ', 'Conversation width': '会話の幅',
+    'Automatic detection or explicit selection': '自動判定または明示選択',
+    'Local connection profiles': 'ローカル接続プロファイル', 'Loopback host': 'Loopback host',
+    Port: 'Port', Protocol: 'Protocol', 'Arguments JSON': '引数JSON',
+    'Read only retrieval result': '読み取り専用の取得結果', 'Read only content': '読み取り専用の本文',
+    'Allow rules JSON array': '許可規則のJSON配列', 'Security scheme name': '認証スキーム名', 'Input JSON': '入力値JSON',
+  };
+  for (const [label, group, target] of routes) {
+    const sourceLabel = sourceLabelByEnglish[label];
+    assert.equal(translateEnglishLabel(sourceLabel), label, `${sourceLabel} English label`);
+    assert.deepEqual(resolveSettingsSearchGroups(label), [group], `${label} section`);
+    assert.equal(resolveSettingsSearchTarget(label), target, `${label} target`);
+    assert.equal(resolveSettingsSearchTarget(sourceLabel), target, `${sourceLabel} Japanese target`);
+  }
+});
+
+test('個別設定検索は親Disclosureを開いてから対象コントロールへ移動する', () => {
+  let handler;
+  const frames = [];
+  const input = { value: '', addEventListener: (_name, callback) => { handler = callback; } };
+  const status = { textContent: '' };
+  const calls = [];
+  const groups = { general: { open: false, scrollIntoView() { calls.push('general'); } },
+    model: { open: false, scrollIntoView() { calls.push('model'); } },
+    'model-profile': { open: false, scrollIntoView() { calls.push('profile'); } } };
+  const targets = { 'model-profile-embedding-path': { scrollIntoView() { calls.push('field'); } } };
+  connectSettingsSearch({ input, status, groups, targets, requestFrame: (callback) => frames.push(callback) });
+  input.value = 'Embedding API path'; handler();
+  assert.equal(groups.model.open, true);
+  assert.equal(groups['model-profile'].open, true);
+  assert.deepEqual(calls, [], 'Disclosureの展開前に対象へscrollしない');
+  frames.shift()();
+  assert.deepEqual(calls, ['field'], 'ラベルが示す実コントロールを優先する');
+  input.value = ''; handler();
+  input.value = '埋め込み'; handler();
+  assert.deepEqual(calls, ['field', 'model'], '個別項目を特定できない語はsectionへ移動する');
+  input.value = 'Embedding API path'; handler();
+  const staleFieldNavigation = frames.shift();
+  input.value = 'auto-scroll'; handler();
+  staleFieldNavigation();
+  assert.deepEqual(calls, ['field', 'model', 'general'], '後続入力の前に予約した古い対象scrollは破棄する');
+});
+
+test('設定検索のEnterは曖昧でない検索先へキーボードフォーカスを移す', () => {
+  let inputHandler;
+  let keydownHandler;
+  const input = { value: '', addEventListener: (name, callback) => {
+    if (name === 'input') inputHandler = callback;
+    if (name === 'keydown') keydownHandler = callback;
+  } };
+  const status = { textContent: '' };
+  const focusCalls = [];
+  const summary = { focus(options) { focusCalls.push(['summary', options]); } };
+  const groups = { model: { open: false, scrollIntoView() {}, querySelector: () => summary },
+    tools: { open: false, scrollIntoView() {}, querySelector: () => summary } };
+  const targets = { 'model-profile-model-id': { disabled: false, scrollIntoView() {}, focus(options) { focusCalls.push(['field', options]); } } };
+  connectSettingsSearch({ input, status, groups, targets });
+  input.value = 'Model ID'; inputHandler();
+  let prevented = false;
+  keydownHandler({ key: 'Enter', preventDefault() { prevented = true; } });
+  assert.deepEqual(focusCalls, [['field', { preventScroll: true }]]);
+  assert.equal(prevented, true);
+  assert.match(status.textContent, /Enter/u);
+
+  input.value = 'token'; inputHandler();
+  keydownHandler({ key: 'Enter', preventDefault() { prevented = true; } });
+  assert.equal(focusCalls.length, 1, '曖昧な複数sectionから一方を黙ってfocusしない');
+});
+
+test('設定見出しにあるOpenAPI・Web検索・コマンド・接続profile名を個別sectionへ対応付ける', () => {
+  assert.equal(resolveSettingsSearchGroup('OpenAPI連携'), 'openapi');
+  assert.equal(resolveSettingsSearchGroup('Web検索設定'), 'web-search');
+  assert.equal(resolveSettingsSearchGroup('SearXNG互換API endpoint'), 'web-search');
+  assert.equal(resolveSettingsSearchGroup('グローバルなコマンド許可規則'), 'command');
+  assert.equal(resolveSettingsSearchGroup('接続profileを管理'), 'model-profile');
+  assert.equal(resolveSettingsSearchGroup('OpenAPI settings'), 'openapi');
+  assert.equal(resolveSettingsSearchGroup('settings'), 'general');
+});
+
+test('複数語検索では一致語の文脈を合算しMCP tokenをMCP設定へ導く', () => {
+  assert.equal(resolveSettingsSearchGroup('MCP token'), 'tools');
+  assert.equal(resolveSettingsSearchGroup('model token'), 'model');
+});
+
+test('token単独は一致するモデル・MCP設定を併記し、文脈語があれば一方へ絞る', () => {
+  assert.deepEqual(resolveSettingsSearchGroups('token'), ['model', 'tools']);
+  assert.deepEqual(resolveSettingsSearchGroups('MCP token'), ['tools']);
+  assert.deepEqual(resolveSettingsSearchGroups('model token'), ['model']);
+
+  let handler;
+  const input = { value: '', addEventListener: (_name, callback) => { handler = callback; } };
+  const status = { textContent: '' };
+  const groups = Object.fromEntries(['general', 'model', 'tools'].map((id) => [id, {
+    open: false, scrollCount: 0, scrollIntoView() { this.scrollCount += 1; },
+  }]));
+  const translate = createLocaleTextTranslator({}, {}, staticEnglish);
+  connectSettingsSearch({ input, status, groups, translate });
+  input.value = 'token'; handler();
+  assert.equal(groups.model.open, true);
+  assert.equal(groups.tools.open, true);
+  assert.equal(groups.general.open, false);
+  assert.equal(groups.model.scrollCount, 1);
+  assert.equal(groups.tools.scrollCount, 0, '複数候補を開いてもscrollIntoViewは先頭候補だけに行う');
+  assert.equal(status.textContent, 'Multiple settings matched. Review the matching settings.');
+});
+
+test('表示設定の自動追従は日本語・英語の表記から検索できる', () => {
+  for (const query of ['自動追従', '追従', 'auto-scroll', 'auto scroll', 'follow']) {
+    assert.equal(resolveSettingsSearchGroup(query), 'general', query);
+  }
+});
+
+test('モデル設定の実ラベルである画像・音声・Embedding・GGUF・ビルド語から検索できる', () => {
+  for (const query of ['音声認識', 'transcription', 'Embedding', '埋め込み', 'GGUF', 'ビルド', 'build']) {
+    assert.equal(resolveSettingsSearchGroup(query), 'model', query);
+  }
+  for (const query of ['画像', 'image', '音声', 'audio']) {
+    assert.deepEqual(new Set(resolveSettingsSearchGroups(query)), new Set(['model-profile', 'model']), query);
+  }
+});
+
+test('Tokenizer API pathの検索はnestedな接続profile管理を開く', () => {
+  for (const query of ['tokenizer', 'Tokenizer API path', 'TOKENIZER API']) {
+    assert.equal(resolveSettingsSearchGroup(query), 'model-profile', query);
+  }
+  assert.equal(resolveSettingsSearchGroup('connection profile'), 'model-profile');
+});
+
+test('設定の実ラベルは長い複合語を優先し、認証・接続先・profile項目へ正しく誘導する', () => {
+  const expectedRoutes = [
+    ['表示名', 'model-profile'], ['Model ID', 'model-profile'], ['Completion API path', 'model-profile'],
+    ['Embedding Model ID', 'model-profile'], ['Embedding API path', 'model-profile'],
+    ['接続をテスト', 'model-profile'], ['操作するサーバー', 'openapi'],
+    ['Bearer tokenまたはheader API key', 'openapi'],
+  ];
+  for (const [label, expected] of expectedRoutes) {
+    assert.ok(resolveSettingsSearchGroups(label).includes(expected), `${label} → ${expected}`);
+  }
+  assert.deepEqual(resolveSettingsSearchGroups('ローカル接続プロファイル'), ['model']);
+  for (const term of ['画像', 'image', '音声', 'audio']) {
+    assert.deepEqual(new Set(resolveSettingsSearchGroups(term)), new Set(['model-profile', 'model']), term);
+  }
+});
+
+test('設定検索のElectron smokeはTokenizer API pathの表示領域も実測する', () => {
+  assert.match(main, /search\('Tokenizer API path', 'model-profile', 'model-profile-token-path'\)/u);
+  assert.match(main, /tokenizerOpened/u);
+  assert.match(main, /search\('MCP token', 'tools'\)/u);
+  assert.match(main, /mcpTokenOpened[\s\S]{0,160}!mcpTokenState\.model/u);
+  assert.match(main, /search\('token',\s*'model'\)/u);
+  assert.match(main, /genericTokenDisambiguated/u);
+  assert.match(main, /search\('connection profile',\s*'model-profile'\)/u);
+  assert.match(main, /connectionProfileOpened/u);
+  assert.match(main, /const labelRouteCases\s*=\s*\[/u);
+  for (const label of ['表示名', 'Model ID', 'Completion API path', 'Embedding Model ID',
+    'Embedding API path', '接続をテスト', '操作するサーバー', 'Bearer tokenまたはheader API key',
+    'ローカル接続プロファイル', '画像', '音声', 'Display name', 'Test connection',
+    'Server to operate on', 'Bearer token or header API key']) {
+    assert.ok(main.includes(`query: '${label}'`), `GUI smokeの実ラベル経路が不足しています: ${label}`);
+  }
+  for (const label of ['Conversation text size', 'Conversation width', 'Automatic detection or explicit selection',
+    'Local connection profiles', 'Loopback host', 'Port', 'Protocol', 'Arguments JSON',
+    'Read only retrieval result', 'Read only content', 'Allow rules JSON array', 'Security scheme name', 'Input JSON']) {
+    assert.ok(main.includes(`query: '${label}'`), `GUI smokeのEnglish設定経路が不足しています: ${label}`);
+  }
+  assert.match(main, /settingsSearchLabelRoutesPassed/u);
+  assert.match(main, /settingsSearchPlacements\.length\s*===\s*41/u);
+  assert.match(main, /targetControlId/u, '実ラベルの検索先コントロール矩形を回収してください');
+  assert.match(main, /control:\s*'openapi-credential-secret'/u);
+  assert.match(main, /keyboardTargetFocused/u, 'GUI smokeではEnter後の実コントロールfocusも確認してください');
+  assert.match(main, /ambiguousSearchKeepsFocus/u, '曖昧検索では暗黙のfocus移動を拒否してください');
+});
+
+test('7つの実設定見出しはそれぞれ対応する検索グループへ解決される', () => {
+  const expected = {
+    'display-settings-details': 'general',
+    'model-settings-details': 'model',
+    'model-profile-manager': 'model-profile',
+    'mcp-settings-details': 'tools',
+    'command-policy-details': 'command',
+    'openapi-settings-details': 'openapi',
+    'web-search-settings-details': 'web-search',
+  };
+  const summaries = Object.fromEntries([...settingsHtml.matchAll(/<details id="([^"]+)"[^>]*>[\s\S]*?<summary\b[^>]*>([\s\S]*?)<\/summary>/gu)]
+    .map(([, id, label]) => [id, label.replace(/<[^>]+>/gu, '').trim()]));
+  for (const [id, group] of Object.entries(expected)) {
+    assert.ok(summaries[id], `${id}の検索対象見出しが存在してください`);
+    assert.equal(resolveSettingsSearchGroup(summaries[id]), group, summaries[id]);
+  }
+});
+
+test('English localeに表示される全設定labelから所属sectionを検索できる', () => {
+  const sectionByDetailsId = {
+    'display-settings-details': 'general', 'model-settings-details': 'model', 'model-profile-manager': 'model-profile',
+    'mcp-settings-details': 'tools', 'command-policy-details': 'command',
+    'openapi-settings-details': 'openapi', 'web-search-settings-details': 'web-search',
+  };
+  const panelStart = settingsHtml.indexOf('id="settings-panel"');
+  const panelEnd = settingsHtml.indexOf('<section id="conversation-panel"', panelStart);
+  const panel = settingsHtml.slice(panelStart, panelEnd);
+  const stack = [];
+  const misses = [];
+  const tokens = /<details\b([^>]*)>|<\/details>|<label\b[^>]*>([\s\S]*?)<\/label>/gu;
+  for (const match of panel.matchAll(tokens)) {
+    if (match[0].startsWith('</details')) {
+      stack.pop();
+      continue;
+    }
+    if (match[1] !== undefined) {
+      stack.push(match[1].match(/\bid="([^"]+)"/u)?.[1] ?? null);
+      continue;
+    }
+    const expectedGroup = [...stack].reverse().map((id) => sectionByDetailsId[id]).find(Boolean);
+    if (!expectedGroup) continue;
+    const japaneseLabel = match[2].replace(/<[^>]+>/gu, '').trim();
+    if (!japaneseLabel) continue;
+    const englishLabel = translateEnglishLabel(japaneseLabel);
+    const resolved = resolveSettingsSearchGroups(englishLabel);
+    const expectedGroups = ['画像', '音声'].includes(japaneseLabel)
+      ? ['model-profile', 'model'] : [expectedGroup];
+    if (JSON.stringify(resolved) !== JSON.stringify(expectedGroups)) {
+      misses.push({ japaneseLabel, englishLabel, expectedGroups, resolved });
+    }
+  }
+  assert.deepEqual(misses, [], JSON.stringify(misses, null, 2));
+});
+
+test('検索中は該当detailsを展開し、検索解除で検索前の開閉状態を復元する', () => {
+  const handlers = {};
+  const input = { value: '', addEventListener: (name, callback) => { handlers[name] = callback; } };
+  const status = { textContent: '' };
+  const groups = Object.fromEntries(['general', 'model', 'tools', 'openapi', 'web-search', 'command', 'model-profile'].map((id) => [id, {
+    open: true, scrollCount: 0, scrollOptions: [], scrollIntoView(options) { this.scrollCount += 1; this.scrollOptions.push(options); },
+  }]));
+  connectSettingsSearch({ input, status, groups });
+  input.value = '埋め込みモデル'; handlers.input();
+  assert.deepEqual(Object.fromEntries(Object.entries(groups).map(([id, item]) => [id, item.open])), {
+    general: false, model: true, tools: false, openapi: false, 'web-search': false, command: false, 'model-profile': false,
+  });
+  assert.equal(groups.model.scrollCount, 1);
+  assert.deepEqual(groups.model.scrollOptions, [{ block: 'start', behavior: 'smooth' }]);
+  assert.match(status.textContent, /該当する設定/);
+  input.value = ''; handlers.input();
+  assert.ok(Object.values(groups).every((item) => item.open));
+  assert.equal(status.textContent, '');
+});
+
+test('検索解除で検索前の文書スクロール位置を復元し、連続検索でも初期位置を保つ', () => {
+  let handler;
+  const input = { value: '', addEventListener: (_name, callback) => { handler = callback; } };
+  const status = { textContent: '' };
+  const scrollContainer = { scrollTop: 275 };
+  const groups = Object.fromEntries(['general', 'model', 'tools', 'openapi', 'web-search', 'command', 'model-profile'].map((id) => [id, {
+    open: false,
+    scrollIntoView() { scrollContainer.scrollTop = 900 + id.length; },
+  }]));
+  connectSettingsSearch({ input, status, groups, scrollContainer });
+  input.value = 'モデル'; handler();
+  assert.notEqual(scrollContainer.scrollTop, 275, '検索先への移動で初期位置が変わります');
+  input.value = 'OpenAPI'; handler();
+  assert.notEqual(scrollContainer.scrollTop, 275, '連続検索は一時移動を維持します');
+  input.value = ''; handler();
+  assert.equal(scrollContainer.scrollTop, 275, '検索を解除すると検索開始前の位置へ戻ります');
+});
+
+test('文書scroll復元は開閉後の描画フレームで行い、新しい検索が始まれば古い復元を破棄する', () => {
+  let handler;
+  const frames = [];
+  const input = { value: '', addEventListener: (_name, callback) => { handler = callback; } };
+  const status = { textContent: '' };
+  const scrollContainer = { scrollTop: 275 };
+  const groups = Object.fromEntries(['general', 'model', 'tools', 'openapi', 'web-search', 'command', 'model-profile'].map((id) => [id, {
+    open: false, scrollIntoView() { scrollContainer.scrollTop = 900 + id.length; },
+  }]));
+  connectSettingsSearch({ input, status, groups, scrollContainer, requestFrame: (callback) => frames.push(callback) });
+  input.value = 'モデル'; handler();
+  input.value = ''; handler();
+  scrollContainer.scrollTop = 275 - 44;
+  frames.shift()();
+  assert.equal(scrollContainer.scrollTop, 275, 'scroll anchoring後の値を検索開始位置へ戻します');
+
+  input.value = 'モデル'; handler();
+  input.value = ''; handler();
+  input.value = 'OpenAPI'; handler();
+  const staleRestore = frames.shift();
+  scrollContainer.scrollTop = 900 + 'openapi'.length;
+  staleRestore();
+  assert.equal(scrollContainer.scrollTop, 907, '古い解除frameが新しい検索位置を動かさないでください');
+});
+
+test('設定検索は実画面の文書scrollportへ復元規則を接続する', () => {
+  const wiring = projectUi.match(/connectSettingsSearch\(\{[\s\S]*?\n\}\);/u)?.[0] ?? '';
+  assert.match(wiring, /scrollContainer:\s*document\.scrollingElement/u,
+    '仮想DOMだけでなくElectronの文書scrollportを渡してください');
+  assert.match(wiring, /requestFrame:\s*\(callback\)\s*=>\s*window\.requestAnimationFrame\(callback\)/u,
+    '展開/折り畳み後にscroll anchoringが落ち着く表示frameで位置を戻してください');
+  assert.match(wiring, /targets:\s*Object\.fromEntries/u, 'ラベル検索が実コントロールを特定できるようにしてください');
+  assert.ok(wiring.includes("'gui-theme-select'"), 'Appearance／画面テーマ検索からテーマselectへEnterで移動できるようにしてください');
+  assert.match(wiring, /model-profile-embedding-path/u);
+  for (const target of ['gui-font-scale', 'gui-conversation-width', 'koboldcpp-build-request', 'model-profile-host',
+    'model-profile-port', 'model-profile-protocol', 'mcp-prompts-open', 'mcp-resources-open',
+    'command-policy-json', 'openapi-credential-scheme', 'openapi-operation-arguments']) {
+    assert.ok(wiring.includes(`'${target}'`), `English localeの検索先controlが未接続です: ${target}`);
+  }
+});
+
+test('検索配置smokeは日本語接続先とTokenizerの実control矩形を測る', () => {
+  assert.match(main, /name: 'active-connection-profile', query: 'ローカル接続プロファイル', target: 'model', control: 'model-profile-select'/u,
+    'ローカル接続プロファイル検索ではsection見出しでなく実selectの矩形を測定してください');
+  assert.match(main, /search\('Tokenizer API path', 'model-profile', 'model-profile-token-path'\)/u,
+    'nested Tokenizer検索では実入力欄の矩形を測定してください');
+});
+
+test('動きを減らす設定中の検索移動はsmooth scrollを強制しない', () => {
+  let handler;
+  let reduceMotion = true;
+  const input = { value: '', addEventListener: (_name, callback) => { handler = callback; } };
+  const status = { textContent: '' };
+  const groups = Object.fromEntries(['general', 'model', 'tools', 'openapi', 'web-search', 'command', 'model-profile'].map((id) => [id, {
+    open: false, scrollOptions: [], scrollIntoView(options) { this.scrollOptions.push(options); },
+  }]));
+  connectSettingsSearch({ input, status, groups, reduceMotion: () => reduceMotion });
+  input.value = 'モデル'; handler();
+  assert.deepEqual(groups.model.scrollOptions, [{ block: 'start', behavior: 'instant' }]);
+  reduceMotion = false;
+  input.value = 'テーマ'; handler();
+  assert.deepEqual(groups.general.scrollOptions, [{ block: 'start', behavior: 'smooth' }]);
+});
+
+test('検索sectionがネストしている場合は親も展開し、他の設定sectionは閉じる', () => {
+  let handler;
+  const input = { value: '', addEventListener: (_name, callback) => { handler = callback; } };
+  const status = { textContent: '' };
+  const groups = Object.fromEntries(['general', 'model', 'tools', 'openapi', 'web-search', 'command', 'model-profile'].map((id) => [id, {
+    open: false, scrollIntoView() {},
+  }]));
+  connectSettingsSearch({ input, status, groups });
+  input.value = '接続profile'; handler();
+  assert.equal(groups.model.open, true);
+  assert.equal(groups['model-profile'].open, true);
+  assert.equal(groups.general.open, false);
+  assert.equal(groups.openapi.open, false);
+});
+
+test('検索結果の通知は指定されたロケールの翻訳関数を通る', () => {
+  let handler;
+  const input = { value: 'テーマ', addEventListener: (_name, callback) => { handler = callback; } };
+  const status = { textContent: '' };
+  const groups = { general: { open: false, scrollIntoView() {} } };
+  const calls = [];
+  connectSettingsSearch({ input, status, groups, translate: (text) => { calls.push(text); return `EN:${text}`; } });
+  handler();
+  assert.deepEqual(calls, ['該当する設定を表示しました。Enterキーで設定へ移動できます。']);
+  assert.equal(status.textContent, 'EN:該当する設定を表示しました。Enterキーで設定へ移動できます。');
+  input.value = 'unknown';
+  handler();
+  assert.equal(status.textContent, 'EN:該当する設定がありません。');
+});

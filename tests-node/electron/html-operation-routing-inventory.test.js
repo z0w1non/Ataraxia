@@ -1,0 +1,437 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const electronDirectory = fileURLToPath(new URL('../../src/electron/', import.meta.url));
+const html = await readFile(path.join(electronDirectory, 'index.html'), 'utf8');
+const rendererFiles = (await readdir(electronDirectory, { withFileTypes: true }))
+  .filter((entry) => entry.isFile() && /\.(?:js|cjs)$/u.test(entry.name)
+    && !['main.js', 'preload.cjs'].includes(entry.name));
+const rendererSources = await Promise.all(rendererFiles.map(async (entry) => ({
+  name: entry.name,
+  source: await readFile(path.join(electronDirectory, entry.name), 'utf8'),
+})));
+
+function findOpenElementStack(markup, position) {
+  const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+  const stack = [];
+  const tokenPattern = /<!--[\s\S]*?-->|<\/?([a-z][\w:-]*)\b[^>]*>/giu;
+  for (const match of markup.slice(0, position).matchAll(tokenPattern)) {
+    if (match[0].startsWith('<!--')) continue;
+    const tagName = match[1].toLowerCase();
+    if (match[0].startsWith('</')) {
+      const openIndex = stack.findLastIndex((entry) => entry.tagName === tagName);
+      if (openIndex >= 0) stack.splice(openIndex);
+      continue;
+    }
+    if (voidElements.has(tagName) || /\/\s*>$/u.test(match[0])) continue;
+    stack.push({ tagName, markup: match[0], end: match.index + match[0].length });
+  }
+  return stack;
+}
+
+function findNearestOpenElement(markup, position, tagName) {
+  return findOpenElementStack(markup, position).findLast((entry) => entry.tagName === tagName)?.markup ?? null;
+}
+
+function findOwningForm(markup, position) {
+  const form = findNearestOpenElement(markup, position, 'form');
+  return form?.match(/\bid="([^"]+)"/iu)?.[1] ?? null;
+}
+
+function isShadowedByFunctionParameter(source, variable, listenerIndex) {
+  const escapedVariable = variable.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const declarations = [
+    /\bfunction(?:\s+[\w$]+)?\s*\(([^)]*)\)\s*\{/gu,
+    /\(([^)]*)\)\s*=>\s*\{/gu,
+    /(?:\basync\s+)?([\w$]+)\s*=>\s*\{/gu,
+  ];
+  for (const pattern of declarations) {
+    for (const match of source.matchAll(pattern)) {
+      const parameters = pattern === declarations[2] ? [match[1]] : match[1].split(',');
+      if (!parameters.some((parameter) => parameter.trim() === variable)) continue;
+      const bodyStart = match.index + match[0].length;
+      let depth = 1;
+      let bodyEnd = bodyStart;
+      for (; bodyEnd < source.length && depth > 0; bodyEnd += 1) {
+        if (source[bodyEnd] === '{') depth += 1;
+        if (source[bodyEnd] === '}') depth -= 1;
+      }
+      if (listenerIndex >= bodyStart && listenerIndex < bodyEnd) return true;
+    }
+  }
+  const expressionArrow = new RegExp(`(?:\\basync\\s+)?${escapedVariable}\\s*=>\\s*\\(*\\s*${escapedVariable}\\.addEventListener\\(['\"]submit['\"]`, 'gu');
+  for (const match of source.matchAll(expressionArrow)) {
+    const listenerOffset = match[0].lastIndexOf(`${variable}.addEventListener`);
+    if (listenerIndex === match.index + listenerOffset) return true;
+  }
+  return false;
+}
+
+function getEnclosingBlockStarts(source, end) {
+  const stack = [];
+  let quote = null;
+  let escaped = false;
+  let lineComment = false;
+  let blockComment = false;
+  for (let index = 0; index < end; index += 1) {
+    const character = source[index];
+    const next = source[index + 1];
+    if (lineComment) {
+      if (character === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (character === '*' && next === '/') { blockComment = false; index += 1; }
+      continue;
+    }
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (character === '\\') escaped = true;
+      else if (character === quote) quote = null;
+      continue;
+    }
+    if (character === '/' && next === '/') { lineComment = true; index += 1; continue; }
+    if (character === '/' && next === '*') { blockComment = true; index += 1; continue; }
+    if (character === '\'' || character === '"' || character === '`') { quote = character; continue; }
+    if (character === '{') stack.push(index);
+    else if (character === '}') stack.pop();
+  }
+  return stack;
+}
+
+function isShadowedByBlockDeclaration(source, variable, bindingIndex, listenerIndex) {
+  const escapedVariable = variable.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const declaration = new RegExp(`\\b(?:const|let|var)\\s+${escapedVariable}\\b`, 'u');
+  return getEnclosingBlockStarts(source, listenerIndex).some((blockStart) => blockStart > bindingIndex
+    && declaration.test(source.slice(blockStart + 1, listenerIndex)
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/gu,
+        (nonCode) => nonCode.replace(/[^\r\n]/gu, ' '))));
+}
+
+function hasSubmitListenerForForm(formId, sources) {
+  const bindingPattern = /(?:const|let|var)\s+([\w$]+)\s*=\s*[^;\n]*querySelector\(['"]#([^'"]+)['"]\)/gu;
+  return sources.some(({ source }) => {
+    const bindings = [...source.matchAll(bindingPattern)];
+    return bindings.filter(([, , boundId]) => boundId === formId).some((binding) => {
+      const [, variable] = binding;
+      const nextShadowedBinding = bindings.find((candidate) => candidate.index > binding.index && candidate[1] === variable);
+      const scopeCandidate = source.slice(binding.index, nextShadowedBinding?.index ?? source.length);
+      const escapedVariable = variable.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+      const listenerPattern = new RegExp(`\\b${escapedVariable}\\.addEventListener\\(['"]submit['"]`, 'gu');
+      for (const listener of scopeCandidate.matchAll(listenerPattern)) {
+        const listenerIndex = binding.index + listener.index;
+        if (!isShadowedByFunctionParameter(source, variable, listenerIndex)
+            && !isShadowedByBlockDeclaration(source, variable, binding.index, listenerIndex)) return true;
+      }
+      return false;
+    });
+  });
+}
+
+function hasDirectInteractionListener(controlId, events, sources) {
+  const escapedId = controlId.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const bindingPattern = new RegExp(`(?:const|let|var)\\s+([\\w$]+)\\s*=\\s*[^;\\n]*(?:querySelector\\(['"]#${escapedId}['"]\\)|getElementById\\(['"]${escapedId}['"]\\))`, 'gu');
+  return sources.some(({ source }) => {
+    const directRegistration = events.some((eventName) => {
+      const selectorPattern = new RegExp(`document\\.querySelector\\(['"]#${escapedId}['"]\\)\\.addEventListener\\(['"]${eventName}['"]`, 'u');
+      const elementPattern = new RegExp(`document\\.getElementById\\(['"]${escapedId}['"]\\)\\.addEventListener\\(['"]${eventName}['"]`, 'u');
+      return selectorPattern.test(source) || elementPattern.test(source);
+    });
+    if (directRegistration) return true;
+    return [...source.matchAll(bindingPattern)].some((binding) => {
+    const [, variable] = binding;
+    const nextShadowedBinding = [...source.matchAll(bindingPattern)]
+      .find((candidate) => candidate.index > binding.index && candidate[1] === variable);
+    const candidateSource = source.slice(binding.index, nextShadowedBinding?.index ?? source.length);
+    for (const eventName of events) {
+      const listenerPattern = new RegExp(`\\b${variable}\\.addEventListener\\(['"]${eventName}['"]`, 'gu');
+      for (const listener of candidateSource.matchAll(listenerPattern)) {
+        const listenerIndex = binding.index + listener.index;
+        if (!isShadowedByFunctionParameter(source, variable, listenerIndex)
+            && !isShadowedByBlockDeclaration(source, variable, binding.index, listenerIndex)) return true;
+      }
+    }
+      return false;
+    });
+  });
+}
+
+function hasExpandedComposerAdapterBinding(controlId, sources) {
+  const propertyByControl = { 'expand-composer': 'expandButton', 'expanded-composer-close': 'closeButton',
+    'expanded-composer-editor': 'editor' };
+  const property = propertyByControl[controlId];
+  if (!property) return false;
+  const eventName = property === 'editor' ? 'input' : 'click';
+  const escapedId = controlId.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const caller = sources.some(({ source }) => new RegExp(
+    `connectExpandedComposer\\(\\{[\\s\\S]{0,1200}${property}:\\s*document\\.querySelector\\(['"]#${escapedId}['"]\\)`, 'u').test(source));
+  const adapter = sources.some(({ name, source }) => name === 'expanded-composer.js'
+    && new RegExp(`${property}\\.addEventListener\\(['"]${eventName}['"]`, 'u').test(source));
+  return caller && adapter;
+}
+
+function hasSharedInputAdapterBinding(controlId, sources) {
+  const adapters = {
+    'project-session-search': ['connectSessionSearchInput', 'input'],
+    'settings-search': ['connectSettingsSearch', 'input'],
+  };
+  const binding = adapters[controlId];
+  if (binding) {
+    const [adapter, property] = binding;
+    return sources.some(({ source }) => {
+      const direct = new RegExp(`${adapter}\\(\\{[\\s\\S]{0,500}${property}:\\s*document\\.querySelector\\(['"]#${controlId}['"]`, 'u').test(source);
+      if (direct) return true;
+      const bindingPattern = new RegExp(`(?:const|let|var)\\s+([\\w$]+)\\s*=\\s*document\\.querySelector\\(['"]#${controlId}['"]\\)`, 'gu');
+      return [...source.matchAll(bindingPattern)].some(([, variable]) =>
+        new RegExp(`${adapter}\\(\\{[\\s\\S]{0,500}${property}:\\s*${variable}\\b`, 'u').test(source));
+    });
+  }
+  const groupedBindings = {
+    'gui-font-scale': ['guiFontScale', 'input', 'change'],
+    'gui-conversation-width': ['guiConversationWidth', 'input', 'change'],
+    'gui-reduce-motion': ['guiReduceMotion', 'change'],
+    'gui-auto-scroll': ['guiAutoScroll', 'change'],
+  };
+  const [variableName, ...events] = groupedBindings[controlId] ?? [];
+  if (!variableName) return false;
+  const escapedVariable = variableName.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return sources.some(({ source }) => {
+    const grouped = new RegExp(`for\\s*\\(\\s*const\\s+control\\s+of\\s+\\[[^\\]]*\\b${escapedVariable}\\b[^\\]]*\\]\\)\\s*control\\.addEventListener\\(['"](?:${events.join('|')})['"]`, 'u');
+    return grouped.test(source);
+  });
+}
+
+function hasActionHandlerUsingInputValue(control, sources) {
+  const id = control.id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const bindingPattern = new RegExp(`(?:const|let|var)\\s+([\\w$]+)\\s*=\\s*[^;\\n]*(?:querySelector\\(['"]#${id}['"]\\)|getElementById\\(['"]${id}['"]\\))`, 'gu');
+  return sources.some(({ source }) => {
+    const variables = [...source.matchAll(bindingPattern)].map(([, variable]) => variable);
+    const listenerPattern = /\b[\w$]+\.addEventListener\(['"](?:click|submit)['"],\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>\s*\{/gu;
+    for (const listener of source.matchAll(listenerPattern)) {
+      let depth = 1;
+      let end = listener.index + listener[0].length;
+      for (; end < source.length && depth > 0; end += 1) {
+        if (source[end] === '{') depth += 1;
+        else if (source[end] === '}') depth -= 1;
+      }
+      const body = source.slice(listener.index + listener[0].length, end)
+        .replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/gu,
+          (nonCode) => nonCode.replace(/[^\r\n]/gu, ' '));
+      if (variables.some((variable) => new RegExp(`\\b${variable}\\.value\\b`, 'u').test(body))
+          || new RegExp(`document\\.querySelector\\(['"]#${id}['"]\\)\\.value\\b`, 'u').test(body)) return true;
+    }
+    const expressionListenerPattern = /\b[\w$]+\.addEventListener\(['"](?:click|submit)['"],\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>\s*(?!\{)([^;]+);/gu;
+    for (const listener of source.matchAll(expressionListenerPattern)) {
+      const expression = listener[1].replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/gu,
+        (nonCode) => nonCode.replace(/[^\r\n]/gu, ' '));
+      if (variables.some((variable) => new RegExp(`\\b${variable}\\.value\\b`, 'u').test(expression))
+          || new RegExp(`document\\.querySelector\\(['"]#${id}['"]\\)\\.value\\b`, 'u').test(expression)) return true;
+    }
+    return false;
+  });
+}
+
+function hasRendererOperationConnection(control, sources) {
+  if (control.tag === 'summary') return isNativeDisclosureSummary(html, control.position);
+  if (control.tag === 'a' && /\bhref=/iu.test(control.markup)) return true;
+  if (control.tag === 'button' && /\btype="submit"/iu.test(control.markup)) {
+    const formId = findOwningForm(html, control.position);
+    return Boolean(formId && hasSubmitListenerForForm(formId, sources));
+  }
+  if (control.tag === 'button') return hasDirectInteractionListener(control.id, ['click'], sources)
+    || hasExpandedComposerAdapterBinding(control.id, sources);
+  if (control.tag === 'input' && /\btype="(?:submit|button|reset)"/iu.test(control.markup)) {
+    return hasDirectInteractionListener(control.id, ['click'], sources);
+  }
+  const formId = findOwningForm(html, control.position);
+  if (formId && hasSubmitListenerForForm(formId, sources)) return true;
+  if (control.tag === 'textarea' && /\breadonly\b/iu.test(control.markup)) return true;
+  if (['input', 'select', 'textarea'].includes(control.tag)) {
+    return hasDirectInteractionListener(control.id, ['input', 'change', 'click', 'keydown'], sources)
+      || hasSharedInputAdapterBinding(control.id, sources) || hasActionHandlerUsingInputValue(control, sources)
+      || hasExpandedComposerAdapterBinding(control.id, sources);
+  }
+  return sources.some(({ source }) => source.includes(`#${control.id}`)
+    || source.includes(`getElementById('${control.id}')`) || source.includes(`getElementById("${control.id}")`));
+}
+
+function hasDelegatedButtonRoute({ variable, dataProperty, owner, sources }) {
+  const attribute = dataProperty.replace(/[A-Z]/gu, (character) => `-${character.toLowerCase()}`);
+  const creator = new RegExp(`const\\s+${variable}\\s*=\\s*document\\.createElement\\(['"]button['"]\\)`, 'u');
+  const dataAssignment = new RegExp(`\\b${variable}\\.dataset\\.${dataProperty}\\s*=`, 'u');
+  const delegatedSelector = new RegExp(`event\\.target\\.closest\\(['"]button\\[data-${attribute}(?:[\\]"'])`, 'u');
+  return sources.some(({ source }) => creator.test(source) && dataAssignment.test(source)
+    && new RegExp(`\\b${owner}\\.addEventListener\\(['"]click['"]`, 'u').test(source)
+    && delegatedSelector.test(source));
+}
+
+function getDynamicButtonTypeViolations(sources) {
+  const violations = [];
+  const creatorPattern = /(?:const|let|var)\s+([\w$]+)\s*=\s*document\.createElement\(['"]button['"]\)/gu;
+  for (const { name, source } of sources) {
+    const creators = [...source.matchAll(creatorPattern)];
+    for (let index = 0; index < creators.length; index += 1) {
+      const [, variable] = creators[index];
+      const start = creators[index].index;
+      const end = creators[index + 1]?.index ?? source.length;
+      const initializer = source.slice(start, end).slice(0, 320);
+      const typeAssignment = new RegExp(`\\b${variable}\\.type\\s*=\\s*['"](?:button|submit)['"]`, 'u').exec(initializer);
+      const insertion = new RegExp(`\\b[\\w$]+\\.(?:append|prepend|replaceChildren)\\([\\s\\S]{0,180}\\b${variable}\\b`, 'u').exec(initializer);
+      if (!typeAssignment || (insertion && typeAssignment.index > insertion.index)) {
+        violations.push({ file: name, variable });
+      }
+    }
+  }
+  return violations;
+}
+
+function isNativeDisclosureSummary(markup, position) {
+  const stack = findOpenElementStack(markup, position);
+  const parent = stack.at(-1);
+  if (parent?.tagName !== 'details') return false;
+  const leadingContent = markup.slice(parent.end, position).replace(/<!--[\s\S]*?-->/gu, '');
+  return /^\s*$/u.test(leadingContent);
+}
+
+const controls = [...html.matchAll(/<(button|input|select|textarea|summary|a)\b[^>]*\bid="([^"]+)"[^>]*>/giu)]
+  .map((match) => ({ tag: match[1].toLowerCase(), id: match[2], markup: match[0], position: match.index }));
+
+test('native disclosureとして扱うsummaryはdetailsの先頭直属子だけを認める', () => {
+  const valid = '<details><summary id="first">開閉</summary><p>内容</p></details>';
+  const nested = '<details><div><summary id="nested">無効</summary></div></details>';
+  const duplicate = '<details><summary id="first">開閉</summary><p>内容</p><summary id="second">無効</summary></details>';
+  assert.equal(isNativeDisclosureSummary(valid, valid.indexOf('<summary')), true);
+  assert.equal(isNativeDisclosureSummary(nested, nested.indexOf('<summary')), false);
+  assert.equal(isNativeDisclosureSummary(duplicate, duplicate.indexOf('<summary id="second"')), false);
+});
+
+test('submit操作の接続判定は所有form自身のsubmit listenerを要求する', () => {
+  const fixtureHtml = '<form id="target-form"><button id="target-submit" type="submit">保存</button></form>';
+  const unrelatedListener = [{ source: `const targetForm = document.querySelector('#target-form');
+    const unrelatedForm = document.querySelector('#unrelated-form'); unrelatedForm.addEventListener('submit', save);` }];
+  const correctlyBoundListener = [{ source: `const targetForm = document.querySelector('#target-form');
+    targetForm.addEventListener('submit', save);` }];
+  const shadowedListener = [{ source: `const targetForm = document.querySelector('#target-form');
+    { const targetForm = document.querySelector('#unrelated-form'); targetForm.addEventListener('submit', save); }` }];
+  const shadowedParameterListener = [{ source: `const targetForm = document.querySelector('#target-form');
+    function bindForm(targetForm) { targetForm.addEventListener('submit', save); }` }];
+  const shadowedArrowParameterListener = [{ source: `const targetForm = document.querySelector('#target-form');
+    const bindForm = targetForm => { targetForm.addEventListener('submit', save); };` }];
+  const shadowedArrowExpressionListener = [{ source: `const targetForm = document.querySelector('#target-form');
+    const bindForm = targetForm => targetForm.addEventListener('submit', save);` }];
+  assert.equal(hasSubmitListenerForForm('target-form', unrelatedListener), false,
+    '別formのsubmit listenerやID文字列だけで誤接続判定しないでください');
+  assert.equal(hasSubmitListenerForForm('target-form', shadowedListener), false,
+    '別スコープで同名のform変数へ付けたlistenerも誤接続判定しないでください');
+  assert.equal(hasSubmitListenerForForm('target-form', shadowedParameterListener), false,
+    '関数parameterで同名にshadowされたform listenerも誤接続判定しないでください');
+  assert.equal(hasSubmitListenerForForm('target-form', shadowedArrowParameterListener), false,
+    'arrow parameterで同名にshadowされたform listenerも誤接続判定しないでください');
+  assert.equal(hasSubmitListenerForForm('target-form', shadowedArrowExpressionListener), false,
+    'expression形式のarrow parameterでshadowされたlistenerも誤接続判定しないでください');
+  assert.equal(hasSubmitListenerForForm('target-form', correctlyBoundListener), true);
+  assert.equal(findOwningForm(fixtureHtml, fixtureHtml.indexOf('<button')), 'target-form');
+});
+
+test('操作要素のselector参照だけではイベント操作との接続と判定しない', () => {
+  const control = { id: 'target-button', tag: 'button', markup: '<button id="target-button" type="button">保存</button>' };
+  const textControl = { id: 'target-input', tag: 'input', markup: '<input id="target-input" type="text">' };
+  assert.equal(hasRendererOperationConnection(control, [{ source: `const target = document.querySelector('#target-button'); render(target);` }]), false);
+  assert.equal(hasRendererOperationConnection(textControl, [{ source: `const target = document.querySelector('#target-input'); render(target);` }]), false,
+    '入力要素もselector参照だけでは操作経路があると判定しないでください');
+  assert.equal(hasRendererOperationConnection(textControl, [{ source: `const target = document.querySelector('#target-input');
+    const save = document.querySelector('#save'); save.addEventListener('click', () => persist(target.value));` }]), true,
+    '実操作から読み取られる入力値は操作経路として認めてください');
+  assert.equal(hasRendererOperationConnection(textControl, [{ source: `const target = document.querySelector('#target-input');
+    const save = document.querySelector('#save'); save.addEventListener('click', () => { persist(target.value); });` }]), true,
+    'block形式の操作処理が読み取る入力値も認めてください');
+  assert.equal(hasRendererOperationConnection(textControl, [{ source: `const target = document.querySelector('#target-input');
+    const save = document.querySelector('#save'); save.addEventListener('click', () => persist());
+    function renderPreview() { return target.value; }` }]), false,
+  '別の画面処理にある値参照をclick操作と誤接続しないでください');
+  assert.equal(hasRendererOperationConnection(textControl, [{ source: `const target = document.querySelector('#target-input');
+    const save = document.querySelector('#save'); save.addEventListener('click', () => { /* target.value */ persist(); });` }]), false,
+    'コメント内の値参照を操作経路と誤認しないでください');
+  assert.equal(hasRendererOperationConnection(textControl, [{ source: `const target = document.querySelector('#target-input');
+    const save = document.querySelector('#save'); save.addEventListener('click', () => persist('target.value'));` }]), false,
+    '文字列内の値参照を操作経路と誤認しないでください');
+  assert.equal(hasRendererOperationConnection({ id: 'output', tag: 'textarea',
+    markup: '<textarea id="output" readonly></textarea>' }, []), true,
+  'readonlyの表示専用要素は操作入力の接続チェックから分類してください');
+  assert.equal(hasRendererOperationConnection(control, [{ source: `const target = document.querySelector('#target-button');
+    { const target = model.current; target.addEventListener('click', save); }` }]), false,
+    '内側blockの同名変数に登録したlistenerをDOM要素のlistenerと誤認しないでください');
+  assert.equal(hasRendererOperationConnection(control, [{ source: `const target = document.querySelector('#target-button');
+    { /* const target = model.current; */ 'const target = text'; target.addEventListener('click', save); }` }]), true,
+    'コメントや文字列中の同名識別子をshadowing宣言として誤認しないでください');
+  assert.equal(hasRendererOperationConnection(control, [{ source: `const target = document.querySelector('#target-button'); target.addEventListener('click', save);` }]), true);
+  assert.equal(hasRendererOperationConnection(control, [{ source: `document.querySelector('#target-button').addEventListener('click', save);` }]), true);
+  assert.equal(hasRendererOperationConnection({ id: 'expand-composer', tag: 'button',
+    markup: '<button id="expand-composer" type="button">拡大</button>' }, [
+    { name: 'project-ui.js', source: `connectExpandedComposer({ expandButton: document.querySelector('#expand-composer') });` },
+    { name: 'expanded-composer.js', source: `export function connectExpandedComposer({ expandButton }) { expandButton.addEventListener('click', open); }` },
+  ]), true, '依存として受け取る共有Adapterのイベント接続を認める');
+});
+
+test('静的GUI操作要素は個別Renderer、native disclosure、または所有formのsubmitへ接続される', () => {
+  assert.ok(controls.length > 0, 'index.htmlからID付き操作要素を抽出してください');
+  const unconnected = controls.filter((control) => !hasRendererOperationConnection(control, rendererSources));
+  assert.deepEqual(unconnected.map(({ tag, id }) => ({ tag, id })), [],
+    '新しい操作要素にはRenderer操作契約を追加するか、native disclosure／form経路を明示してください');
+});
+
+test('動的buttonの委譲操作は生成時data属性と実際の親click selectorを対応付ける', () => {
+  const delegatedSources = rendererSources.filter(({ name }) => name === 'project-ui.js');
+  const fixture = [{ source: `const choose = document.createElement('button');
+    choose.dataset.chooseEntryId = 'entry-1';
+    list.addEventListener('click', (event) => { const target = event.target.closest('button[data-choose-entry-id]'); });` }];
+  assert.equal(hasDelegatedButtonRoute({ variable: 'choose', dataProperty: 'chooseEntryId', owner: 'list', sources: fixture }), true);
+  assert.equal(hasDelegatedButtonRoute({ variable: 'choose', dataProperty: 'chooseEntryId', owner: 'otherList', sources: fixture }), false,
+    '別の親のclick listenerを委譲先と誤認しないでください');
+  assert.equal(hasDelegatedButtonRoute({ variable: 'choose', dataProperty: 'chooseEntryId', owner: 'list',
+    sources: [{ source: fixture[0].source.replace('data-choose-entry-id', 'data-other-entry-id') }] }), false,
+  '生成時data属性と一致しないselectorを操作経路と誤認しないでください');
+
+  const delegated = [
+    ['translateButton', 'translateEntryIndex', 'conversationList'],
+    ['branch', 'branchEntryIndex', 'conversationList'],
+    ['favorite', 'favoriteRequestId', 'conversationList'],
+    ['selectCandidate', 'selectCandidateRequestId', 'conversationList'],
+    ['followUp', 'followUpEntryIndex', 'conversationList'],
+    ['refine', 'refineRequestId', 'conversationList'],
+    ['compare', 'compareModelsEntryIndex', 'conversationList'],
+    ['readAloud', 'narrateEntryIndex', 'conversationList'],
+    ['stopReading', 'stopNarration', 'conversationList'],
+    ['button', 'copyCodeBlocks', 'conversationList'],
+    ['remove', 'removeReferencePath', 'workspaceReferenceList'],
+  ];
+  for (const [variable, dataProperty, owner] of delegated) {
+    assert.equal(hasDelegatedButtonRoute({ variable, dataProperty, owner, sources: delegatedSources }), true,
+      `${variable}の生成属性・${owner}の委譲selectorを確認してください`);
+  }
+});
+
+test('動的buttonは挿入前にbuttonまたはsubmitの型を明示する', () => {
+  const fixture = [{ name: 'fixture.js', source: `
+    const accidentalSubmit = document.createElement('button');
+    form.append(accidentalSubmit);
+    const lateType = document.createElement('button');
+    list.append(lateType);
+    lateType.type = 'button';
+    const explicitAction = document.createElement('button');
+    explicitAction.type = 'button';
+    list.append(explicitAction);
+    const explicitSubmit = document.createElement('button');
+    explicitSubmit.type = 'submit';
+    form.append(explicitSubmit);
+  ` }];
+  assert.deepEqual(getDynamicButtonTypeViolations(fixture), [
+    { file: 'fixture.js', variable: 'accidentalSubmit' },
+    { file: 'fixture.js', variable: 'lateType' },
+  ], '型を省略したbuttonはform内で意図せず送信操作になるため検出してください');
+  assert.deepEqual(getDynamicButtonTypeViolations(rendererSources), [],
+    'Rendererの動的buttonには意図したbutton/submit型を明記してください');
+});

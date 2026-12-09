@@ -1,0 +1,549 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGuiSmokeSummary } from './gui-smoke-report.js';
+
+test('実GUI操作到達数を全要素と表示・有効要素の分母で報告する', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', operationCoverage: {
+    controlCount: 10, operatedControlCount: 6, unoperatedControlCount: 4,
+    visibleEnabledControlCount: 5, operatedVisibleEnabledControlCount: 4,
+    unoperatedVisibleEnabledControlCount: 1, hiddenOrDetachedControlCount: 4,
+    controls: [{ id: 'unused-action', visible: true, disabled: false, events: [] },
+      { id: 'hidden-action', visible: false, disabled: false, events: [] }],
+  } });
+  assert.deepEqual(summary.operationCoverage, {
+    controlCount: 10, operatedControlCount: 6, unoperatedControlCount: 4,
+    visibleEnabledControlCount: 5, operatedVisibleEnabledControlCount: 4,
+    unoperatedVisibleEnabledControlCount: 1, hiddenOrDetachedControlCount: 4,
+    unoperatedVisibleEnabledIds: ['unused-action'],
+  });
+});
+
+test('GUI smoke summary exposes search syntax cases without adding raw queries', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', sessionSearchSyntaxResults: [
+    { name: 'case-prefix', expected: true, matched: true, busyWhilePending: true,
+      notBusyAfterCompletion: true, status: '1 project and 1 session match.' },
+  ] });
+  assert.deepEqual(summary.sessionSearchSyntax, [
+    { name: 'case-prefix', expected: true, matched: true, busyWhilePending: true,
+      notBusyAfterCompletion: true, status: '1 project and 1 session match.' },
+  ]);
+  assert.equal(JSON.stringify(summary).includes('case:Synthetic'), false);
+});
+
+test('GUI smoke summary reports per-session draft isolation', () => {
+  assert.equal(createGuiSmokeSummary({ result: 'pass', sessionDraftIsolation: true }).sessionDraftIsolation, true);
+});
+
+test('GUI smoke summary exposes the Session switch during Workflow check', () => {
+  assert.equal(createGuiSmokeSummary({ result: 'pass', sessionSwitchDuringWorkflow: true }).sessionSwitchDuringWorkflow, true);
+});
+
+test('GUI smoke summary exposes media result isolation across Session switches', () => {
+  assert.equal(createGuiSmokeSummary({ result: 'pass', mediaSessionSwitchRaceSafe: true }).mediaSessionSwitchRaceSafe, true);
+});
+
+test('GUI smoke summary retains redacted per-dialog AX and confirmation-keyboard evidence', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', chromiumAccessibilityAudit: {
+    expectedDialogIds: ['project-delete-dialog', 'mcp-tool-confirmation-dialog'],
+    dialogs: [
+      { id: 'project-delete-dialog', dialogCount: 1, dialogNames: ['Delete project'], unnamedDialogs: [],
+        interactive: { inspectedCount: 2, unnamed: [] } },
+      { id: 'mcp-tool-confirmation-dialog', dialogCount: 1, dialogNames: ['Confirm tool call'], unnamedDialogs: [],
+        interactive: { inspectedCount: 2, unnamed: [{ role: 'button', backendDOMNodeId: 21 }] } },
+    ],
+    expectedConfirmationDialogIds: ['project-delete-dialog', 'mcp-tool-confirmation-dialog'],
+    confirmationDialogs: [
+      { id: 'project-delete-dialog', initialFocusIsCancel: true, escapeCloses: true },
+      { id: 'mcp-tool-confirmation-dialog', initialFocusIsCancel: true, escapeCloses: true },
+    ],
+  } });
+  assert.deepEqual(summary.accessibility.dialogs, {
+    expectedCount: 2, observedCount: 2,
+    expectedIds: ['project-delete-dialog', 'mcp-tool-confirmation-dialog'],
+    samples: [
+      { id: 'project-delete-dialog', dialogCount: 1, namedDialogCount: 1, unnamedDialogCount: 0,
+        interactiveCount: 2, unnamedInteractiveCount: 0 },
+      { id: 'mcp-tool-confirmation-dialog', dialogCount: 1, namedDialogCount: 1, unnamedDialogCount: 0,
+        interactiveCount: 2, unnamedInteractiveCount: 1 },
+    ],
+  });
+  assert.deepEqual(summary.accessibility.confirmations, {
+    expectedCount: 2, observedCount: 2,
+    expectedIds: ['project-delete-dialog', 'mcp-tool-confirmation-dialog'],
+    samples: [
+      { id: 'project-delete-dialog', initialFocusIsCancel: true, escapeCloses: true },
+      { id: 'mcp-tool-confirmation-dialog', initialFocusIsCancel: true, escapeCloses: true },
+    ],
+  });
+  assert.equal(JSON.stringify(summary).includes('backendDOMNodeId'), false);
+  assert.equal(JSON.stringify(summary).includes('Delete project'), false);
+});
+
+test('GUI smoke summary preserves measured model profile endpoint field geometry', () => {
+  const geometry = { valid: true, fields: [{ id: 'model-profile-generate-path', input: { left: 10, right: 400 } }] };
+  assert.equal(createGuiSmokeSummary({ result: 'pass', modelProfileEndpointFieldsLayout: true,
+    modelProfileEndpointFieldsGeometry: geometry }).modelProfileEndpointFields.valid, true);
+  assert.deepEqual(createGuiSmokeSummary({ result: 'pass', modelProfileEndpointFieldsGeometry: geometry })
+    .modelProfileEndpointFields.geometry, geometry);
+});
+
+test('GUI smoke summary exposes follow-up cancellation across Session switches', () => {
+  assert.equal(createGuiSmokeSummary({ result: 'pass', followUpSessionSwitchRaceSafe: true }).followUpSessionSwitchRaceSafe, true);
+});
+
+test('GUI smoke summary reports rendered disclosure target sizes without exposing labels', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', disclosureTargetsMeetMinimumSize: true,
+    accessibleNameAudit: { disclosureTargetAudit: {
+      mainView: { minimumHeight: 44, count: 5, undersizedCount: 0, smallestHeight: 44.5 },
+      settingsView: { minimumHeight: 44, count: 7, undersizedCount: 0, smallestHeight: 45 },
+    } } });
+  assert.deepEqual(summary.disclosureTargets, { passed: true, minimumHeight: 44, views: [
+    { name: 'mainView', count: 5, undersizedCount: 0, smallestHeight: 44.5 },
+    { name: 'settingsView', count: 7, undersizedCount: 0, smallestHeight: 45 },
+  ] });
+});
+
+test('GUI smoke summary reports visible button target sizes without exposing labels', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', buttonTargetsMeetMinimumSize: true,
+    accessibleNameAudit: { buttonTargetAudit: {
+      mainView: { minimumHeight: 44, minimumWidth: 44, count: 34, undersizedWidthCount: 0,
+        undersizedCount: 0, smallestWidth: 52, smallestHeight: 44 },
+      settingsView: { minimumHeight: 44, minimumWidth: 44, count: 18, undersizedWidthCount: 0,
+        undersizedCount: 0, smallestWidth: 48, smallestHeight: 44.5 },
+    } } });
+  assert.deepEqual(summary.buttonTargets, { passed: true, minimumHeight: 44, minimumWidth: 44, views: [
+    { name: 'mainView', count: 34, undersizedWidthCount: 0, undersizedCount: 0, smallestWidth: 52, smallestHeight: 44 },
+    { name: 'settingsView', count: 18, undersizedWidthCount: 0, undersizedCount: 0, smallestWidth: 48, smallestHeight: 44.5 },
+  ] });
+});
+
+test('GUI smoke summary reports measured checkbox label target dimensions', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', checkboxLabelTargetsMeetMinimumSize: true,
+    accessibleNameAudit: { checkboxLabelTargetAudit: {
+      mainView: { minimumWidth: 44, minimumHeight: 44, count: 1, undersizedCount: 0, smallestWidth: 182, smallestHeight: 44 },
+      settingsView: { minimumWidth: 44, minimumHeight: 44, count: 3, undersizedCount: 0, smallestWidth: 88, smallestHeight: 44 },
+    } } });
+  assert.deepEqual(summary.checkboxLabelTargets, { passed: true, minimumWidth: 44, minimumHeight: 44, views: [
+    { name: 'mainView', count: 1, undersizedCount: 0, smallestWidth: 182, smallestHeight: 44, undersizedTargets: [] },
+    { name: 'settingsView', count: 3, undersizedCount: 0, smallestWidth: 88, smallestHeight: 44, undersizedTargets: [] },
+  ] });
+});
+
+test('GUI smoke summary reports measured text and selection control dimensions', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', formControlTargetsMeetMinimumSize: true,
+    accessibleNameAudit: { formControlTargetAudit: {
+      mainView: { minimumWidth: 44, minimumHeight: 44, count: 4, undersizedCount: 0, smallestWidth: 44, smallestHeight: 44 },
+      settingsView: { minimumWidth: 44, minimumHeight: 44, count: 12, undersizedCount: 0, smallestWidth: 64, smallestHeight: 44 },
+    } } });
+  assert.deepEqual(summary.formControlTargets, { passed: true, minimumWidth: 44, minimumHeight: 44, views: [
+    { name: 'mainView', count: 4, undersizedCount: 0, smallestWidth: 44, smallestHeight: 44, undersizedTargets: [] },
+    { name: 'settingsView', count: 12, undersizedCount: 0, smallestWidth: 64, smallestHeight: 44, undersizedTargets: [] },
+  ] });
+});
+
+test('GUI smoke summary reports native Tab focus order and visible target evidence', () => {
+  const evidence = { passed: true, skipNavigation: { passed: true, firstTabTarget: 'skip-navigation-link',
+    tabFocusVisible: true, enterReceived: true, activated: true, targetFocused: true, targetReachable: true,
+    targetRect: { left: 404, top: 80, right: 1234, bottom: 680 }, viewport: { width: 1266, height: 788 } },
+  first: { id: 'project-name', focusVisible: true,
+    rect: { left: 20, top: 120, right: 360, bottom: 164, width: 340, height: 44 } },
+  secondId: 'project-create-button', reverse: { id: 'project-name', focusVisible: true,
+    rect: { left: 20, top: 120, right: 360, bottom: 164, width: 340, height: 44 } },
+  firstTargetReachable: true, reverseTargetReachable: true };
+  const summary = createGuiSmokeSummary({ result: 'pass', nativeKeyboardFocus: evidence });
+  assert.deepEqual(summary.keyboardFocus, evidence);
+});
+
+test('GUI smoke summary reports OAuth cancellation without exposing credential data', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', mcpOAuthCancelledInVisibleUi: true });
+  assert.deepEqual(summary.oauthCancellation, { cancelledWithoutCredential: true });
+  assert.equal(JSON.stringify(summary.oauthCancellation).includes('client'), false);
+});
+
+test('GUI smoke summary reports computed visible-control accessible-name coverage', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', visibleControlsHaveAccessibleNames: true,
+    accessibleNameAudit: { mainView: { visibleCount: 69, unnamed: [] }, settingsView: { visibleCount: 68, unnamed: [] },
+      mountedDom: { inspectedCount: 412, unnamed: [] }, viewRestored: true, viewControlRelationshipValid: true,
+      viewControlRelationship: { initial: { controlsSettingsPanel: true, expandedMatchesVisibility: true },
+        settings: { controlsSettingsPanel: true, expandedMatchesVisibility: true },
+        conversation: { controlsSettingsPanel: true, expandedMatchesVisibility: true } },
+      viewTransitionFocusValid: true, viewTransitionFocus: { settings: { expectedId: 'settings-search', actualId: 'settings-search', focused: true },
+        conversation: { expectedId: 'conversation-request', actualId: 'conversation-request', focused: true } } },
+    chromiumAccessibilityAudit: { mainView: { inspectedCount: 181, unnamed: [],
+      navigationLandmarks: { count: 1, namedCount: 1, unnamedCount: 0 } },
+      settingsView: { inspectedCount: 304, unnamed: [],
+        navigationLandmarks: { count: 1, namedCount: 1, unnamedCount: 0 } } } });
+  assert.deepEqual(summary.accessibility, { views: [
+    { name: 'mainView', visibleControls: 69, unnamedControls: 0 },
+    { name: 'settingsView', visibleControls: 68, unnamedControls: 0 },
+  ], mountedDomControls: 412, unnamedMountedDomControls: 0, viewRestored: true,
+  viewControlRelationshipValid: true,
+  viewControlRelationship: { initial: { controlsSettingsPanel: true, expandedMatchesVisibility: true },
+    settings: { controlsSettingsPanel: true, expandedMatchesVisibility: true },
+    conversation: { controlsSettingsPanel: true, expandedMatchesVisibility: true } },
+  viewTransitionFocusValid: true,
+  viewTransitionFocus: { settings: { expectedId: 'settings-search', actualId: 'settings-search', focused: true },
+    conversation: { expectedId: 'conversation-request', actualId: 'conversation-request', focused: true } },
+  chromiumTree: [ { name: 'mainView', inspectedControls: 181, unnamedControls: 0,
+    navigationLandmarks: { count: 1, namedCount: 1, unnamedCount: 0 } },
+  { name: 'settingsView', inspectedControls: 304, unnamedControls: 0,
+    navigationLandmarks: { count: 1, namedCount: 1, unnamedCount: 0 } } ],
+  dialogs: { expectedCount: 0, observedCount: 0, expectedIds: [], samples: [] },
+  confirmations: { expectedCount: 0, observedCount: 0, expectedIds: [], samples: [] } });
+  assert.equal(summary.checks.count, 1);
+  assert.deepEqual(summary.checks.failed, []);
+});
+
+test('GUI smoke summary retains settings-search target geometry and scroll position', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', settingsSearchTargetsReachable: true,
+    settingsSearchGenericTokenDisambiguated: true, settingsSearchConnectionProfileOpened: true,
+    settingsSearchLabelRoutesPassed: true,
+    settingsSearchLabelRoutes: [{ name: 'profile-model-id', expectedGroup: 'model-profile', opened: true, competingGroupClosed: true }],
+    settingsSearchMcpTokenOpened: true, settingsSearchTokenizerOpened: true,
+    settingsSearchScrollRestored: true, settingsSearchInitialScrollTop: 275, settingsSearchFinalScrollTop: 275,
+    settingsSearchPlacements: [{ name: 'openapi', reachable: true, scrollTop: 510, maxScrollTop: 900,
+      rect: { left: 430, right: 1200, top: 0, bottom: 42, width: 770, height: 42 },
+      viewport: { left: 0, right: 1266, top: 0, bottom: 790, width: 1266, height: 790 } }] });
+  assert.deepEqual(summary.settingsSearch, { valid: true, genericTokenDisambiguated: true,
+    connectionProfileOpened: true,
+    labelRoutesPassed: true,
+    labelRoutes: [{ name: 'profile-model-id', expectedGroup: 'model-profile', opened: true, competingGroupClosed: true }],
+    mcpTokenOpened: true, tokenizerOpened: true,
+    scrollRestored: true, initialScrollTop: 275, finalScrollTop: 275,
+    targets: [{ name: 'openapi', rect: { x: 430, y: 0, w: 770, h: 42 },
+    viewport: { x: 0, y: 0, w: 1266, h: 790 }, scrollTop: 510, maxScrollTop: 900, reachable: true }] });
+});
+
+test('GUI smoke summary exposes settings detail operation reachability without values or labels', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', settingsDetailsReachable: true,
+    settingsDetailLayout: { valid: true, viewRestored: true, scrollRestored: true, samples: [{
+      name: 'regular-settings-details', viewport: { width: 1266, height: 788 }, valid: true,
+      viewRestored: true, scrollRestored: true, sections: [
+      { id: 'mcp-settings-details', targetCount: 35, reachableCount: 35, unreachableTargets: [],
+        firstTarget: { id: 'mcp-settings-json', reachable: true, scrollTop: 420,
+          rect: { left: 430, right: 1200, top: 28, bottom: 210, width: 770, height: 182 },
+          viewport: { width: 1266, height: 788 } },
+        lastTarget: { id: 'mcp-tool-review', reachable: true, scrollTop: 1620,
+          rect: { left: 430, right: 760, top: 700, bottom: 744, width: 330, height: 44 },
+          viewport: { width: 1266, height: 788 } },
+        placements: [
+          { id: 'mcp-settings-json', reachable: true, scrollTop: 420,
+            rect: { left: 430, right: 1200, top: 28, bottom: 210, width: 770, height: 182 },
+            viewport: { width: 1266, height: 788 } },
+          { id: 'mcp-tool-review', reachable: true, scrollTop: 1620,
+            rect: { left: 430, right: 760, top: 700, bottom: 744, width: 330, height: 44 },
+            viewport: { width: 1266, height: 788 } },
+        ] },
+    ] }] } });
+  assert.deepEqual(summary.settingsDetails, { valid: true, viewRestored: true, scrollRestored: true,
+    samples: [{ name: 'regular-settings-details', viewport: { width: 1266, height: 788 }, valid: true,
+      viewRestored: true, scrollRestored: true, sections: [
+        { id: 'mcp-settings-details', targetCount: 35, reachableCount: 35, unreachableTargets: [],
+          firstTarget: { id: 'mcp-settings-json', reachable: true, scrollTop: 420,
+            rect: { x: 430, y: 28, w: 770, h: 182 }, viewport: { width: 1266, height: 788 } },
+          lastTarget: { id: 'mcp-tool-review', reachable: true, scrollTop: 1620,
+            rect: { x: 430, y: 700, w: 330, h: 44 }, viewport: { width: 1266, height: 788 } } },
+      ] }] });
+  assert.equal(JSON.stringify(summary.settingsDetails).includes('secret'), false);
+});
+
+test('GUI smoke summary preserves Project profile control geometry and sidebar scroll reachability', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', projectProfileControlsReachable: true,
+    projectProfileLayoutValid: true, projectProfileLayout: {
+      valid: true,
+      details: { left: 20, right: 390, top: 280, bottom: 410, width: 370, height: 130 },
+      placements: [
+        { name: 'summary', reachable: true, scrollTop: 140, maxScrollTop: 600,
+          rect: { left: 28, right: 382, top: 235, bottom: 279, width: 354, height: 44 },
+          scrollport: { left: 20, right: 390, top: 210, bottom: 430, width: 370, height: 220 } },
+        { name: 'select', reachable: true, scrollTop: 190, maxScrollTop: 600,
+          rect: { left: 28, right: 382, top: 280, bottom: 324, width: 354, height: 44 },
+          scrollport: { left: 20, right: 390, top: 210, bottom: 430, width: 370, height: 220 } },
+        { name: 'save', reachable: true, scrollTop: 230, maxScrollTop: 600,
+          rect: { left: 28, right: 130, top: 326, bottom: 370, width: 102, height: 44 },
+          scrollport: { left: 20, right: 390, top: 210, bottom: 430, width: 370, height: 220 } },
+      ],
+      containsControls: true, controlsDoNotOverlap: true,
+    }, sessionProfileControlsReachable: true, sessionProfileLayoutValid: true,
+    sessionProfileLayout: { valid: true, details: { left: 20, right: 390, top: 340, bottom: 490, width: 370, height: 150 },
+      placements: [{ name: 'session-actions-summary', reachable: true, scrollTop: 210, maxScrollTop: 600,
+        rect: { left: 28, right: 382, top: 235, bottom: 279, width: 354, height: 44 },
+        scrollport: { left: 20, right: 390, top: 210, bottom: 430, width: 370, height: 220 } }],
+      containsControls: true, controlsDoNotOverlap: true } });
+  assert.equal(summary.projectProfile.valid, true);
+  assert.deepEqual(summary.projectProfile.details, { x: 20, y: 280, w: 370, h: 130 });
+  assert.equal(summary.projectProfile.controls.length, 3);
+  assert.equal(summary.projectProfile.controls[0].name, 'summary');
+  assert.deepEqual(summary.projectProfile.controls[2].rect, { x: 28, y: 326, w: 102, h: 44 });
+  assert.equal(summary.projectProfile.controls.every((item) => item.reachable), true);
+  assert.equal(summary.projectProfile.controls[1].scrollTop, 190);
+  assert.equal(summary.sessionProfile.valid, true);
+  assert.equal(summary.sessionProfile.controls[0].name, 'session-actions-summary');
+  assert.equal(summary.sessionProfile.controls[0].reachable, true);
+  assert.equal(summary.sessionProfile.controls[0].scrollTop, 210);
+});
+
+test('GUI smoke summary reports computed contrast samples without UI text contents', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', visibleTextContrastPasses: true,
+    colorContrastAudit: { mainView: { controlCount: 24, failures: [], visibleTextNodeCount: 86, textFailures: [], indicatorContrast: { count: 3, failures: [] } },
+      settingsView: { controlCount: 36, failures: [], visibleTextNodeCount: 106, textFailures: [], indicatorContrast: { count: 4, failures: [] } },
+      darkMainView: { controlCount: 24, failures: [], visibleTextNodeCount: 86, textFailures: [], indicatorContrast: { count: 3, failures: [] } },
+      darkSettingsView: { controlCount: 36, failures: [], visibleTextNodeCount: 106, textFailures: [], indicatorContrast: { count: 4, failures: [] } },
+      lightThemeApplied: true, darkThemeApplied: true, themeRestored: true, viewRestored: true } });
+  assert.deepEqual(summary.contrast, { views: [
+    { name: 'lightMainView', controls: 24, visibleTextNodes: 86, failures: [], textFailures: [], indicatorContrast: { count: 3, failures: [] } },
+    { name: 'lightSettingsView', controls: 36, visibleTextNodes: 106, failures: [], textFailures: [], indicatorContrast: { count: 4, failures: [] } },
+    { name: 'darkMainView', controls: 24, visibleTextNodes: 86, failures: [], textFailures: [], indicatorContrast: { count: 3, failures: [] } },
+    { name: 'darkSettingsView', controls: 36, visibleTextNodes: 106, failures: [], textFailures: [], indicatorContrast: { count: 4, failures: [] } },
+  ], lightThemeApplied: true, darkThemeApplied: true, themeRestored: true, viewRestored: true });
+  assert.equal(summary.checks.count, 1);
+  assert.deepEqual(summary.checks.failed, []);
+});
+
+test('GUI smoke summary retains English Session classification outcomes without exposing Session text', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', englishLocaleSmoke: { passed: true, language: 'en', noMatch: true,
+    sessionSearch: { busyWhilePending: true, idleAfterCompletion: true, clearSettled: true },
+    classificationSaveStatus: 'Session state saved.', prioritySaveStatus: 'Session priority saved.',
+    tagValidationStatus: 'Could not save the tags. Check the number of tags, character limits, and input format.',
+    tagValidationKeptDialogOpen: true, tagSaveStatus: 'Session tags saved.',
+    englishSessionFlagOperations: [
+      { flag: 'pinned', value: true, status: 'Session pinned.', persisted: true },
+      { flag: 'pinned', value: false, status: 'Session unpinned.', persisted: true },
+      { flag: 'unread', value: true, status: 'Session marked as unread.', persisted: true },
+      { flag: 'unread', value: false, status: 'Session marked as read.', persisted: true },
+      { flag: 'archived', value: true, status: 'Session archived.', persisted: true },
+      { flag: 'archived', value: false, status: 'Session restored.', persisted: true },
+    ],
+    connectionProfileAddStatus: 'Connection profile added. You can enable it from the selection list.',
+    connectionProfileAdded: true,
+    connectionProfileSaveStatus: 'Connection profile saved.', connectionProfileSaved: true,
+    connectionProfileErrorStatus: 'Could not save the connection profile. Check the loopback host, API path, tokenizer contract, and media capabilities.',
+    connectionProfilePersistedHost: '127.0.0.3',
+    connectionProfileInputPreserved: true,
+    mcpResourceBrowser: { opened: true, dialogLabelsEnglish: true, listed: true, externalLabelPreserved: true,
+      uriLabelEnglish: true, read: true, previewReadOnly: true, initialFocusCancel: true, closeReturnedFocus: true },
+    mcpPromptBrowser: { opened: true, dialogLabelsEnglish: true, listed: true, externalLabelPreserved: true,
+      schemaReadOnly: true, read: true, previewReadOnly: true, initialFocusClose: true, closeReturnedFocus: true },
+    agentProfileImportedStatus: 'Imported 1 work profiles. They will not apply until selected in a session.',
+    agentProfileImported: true,
+    duplicateProfileErrorStatus: 'A profile with this ID already exists. Remove the duplicate entry. The catalog was not changed.',
+    duplicateProfileKeptDialogOpen: true, duplicateProfileRemovedWithoutChanges: true,
+    sessionTitle: 'Synthetic private session' } });
+  assert.deepEqual(summary.englishLocale, { passed: true, language: 'en',
+    sessionSearch: { noMatch: true, busyWhilePending: true, idleAfterCompletion: true, clearSettled: true },
+    sessionClassification: { statusSaved: true, prioritySaved: true },
+    sessionTags: { validationRejected: true, saved: true, validationKeptDialogOpen: true },
+    sessionFlags: { pinned: true, unpinned: true, markedUnread: true, markedRead: true, archived: true, restored: true },
+    mcpResourceBrowser: { opened: true, dialogLabelsEnglish: true, listed: true, externalLabelPreserved: true,
+      uriLabelEnglish: true, read: true, previewReadOnly: true, initialFocusCancel: true, closeReturnedFocus: true },
+    mcpPromptBrowser: { opened: true, dialogLabelsEnglish: true, listed: true, externalLabelPreserved: true,
+      schemaReadOnly: true, read: true, previewReadOnly: true, initialFocusClose: true, closeReturnedFocus: true },
+    connectionProfile: { added: true, saved: true, validationRejected: true, persistedUnchanged: true },
+    agentProfileImport: { imported: true, duplicateRejected: true, duplicateKeptDialogOpen: true,
+      duplicateRemovedWithoutChanges: true } });
+  assert.equal(JSON.stringify(summary).includes('Synthetic private session'), false);
+});
+
+test('GUI smoke summary exposes measured region and dialog geometry without dumping raw DOM details', () => {
+  const result = {
+    result: 'pass', platform: 'win32', electronVersion: '45.6.1', nodeVersion: '24.23.0', chromiumVersion: '156.0',
+    workflowExecuted: true,
+    modelParameterPresetDeleteDialogLayoutValid: true,
+    modelParameterPresetDeleteDialogGeometry: { viewport: { width: 900, height: 560 }, dialog: { left: 250, top: 120, right: 650, bottom: 440 } },
+    modelProfileDeleteDialogLayoutValid: true,
+    modelProfileDeleteDialogGeometry: { viewport: { width: 900, height: 560 }, dialog: { left: 250, top: 120, right: 650, bottom: 440 } },
+    layoutEvaluation: { valid: true, failures: [] },
+    searchInputLayoutEvaluation: { valid: true, failures: [], samples: [{ name: 'minimum',
+      viewport: { width: 886, height: 538 }, searchInputs: {
+        session: { visible: true, rect: { left: 32, right: 350, top: 120, bottom: 166, width: 318, height: 46 },
+          icon: { left: 44, right: 62, top: 134, bottom: 152, width: 18, height: 18 },
+          input: { left: 74, right: 338, top: 121, bottom: 165, width: 264, height: 44 },
+          display: 'grid', gridTrackCount: 2, gridTemplateColumns: '20px 264px', iconHiddenFromAccessibility: true },
+        settings: { visible: false },
+      } }] },
+    layoutSamples: [{
+      name: 'minimum', window: { width: 900, height: 602 }, viewport: { width: 886, height: 538 },
+      layoutMode: 'stacked', document: { clientWidth: 871, scrollWidth: 871, scrollHeight: 2400 },
+      layoutRules: { workspace: { display: 'grid', gridTemplateColumns: '368px' },
+        composer: { display: 'grid', gridTemplateColumns: '700px 120px' } },
+      interactionTargets: { buttons: { count: 8, undersizedCount: 0, minimumWidth: 44, minimumHeight: 44 } },
+      elements: {
+        projectSidebar: { left: 16, top: 24, width: 368, height: 215, visible: true },
+        projectList: { left: 32, top: 900, width: 330, height: 400, visible: true,
+          scrollContainers: [{ id: 'project-sidebar', clientHeight: 215, scrollHeight: 440, scrollTop: 10 }] },
+        composer: { left: 16, top: 900, width: 800, height: 52, visible: true },
+        submit: { left: 828, top: 900, width: 44, height: 44, visible: true },
+      },
+    }],
+    dialogLayoutEvaluation: { valid: true, failures: [] },
+    dialogLayoutSamples: [{
+      name: 'minimum-session-tags-dialog', viewport: { width: 886, height: 538 },
+      dialog: { left: 163, right: 723, top: 97, bottom: 441, scroll: { clientHeight: 344, scrollHeight: 344, scrollTop: 0 } },
+      cancel: { left: 176, right: 279, top: 376, bottom: 420, reachable: true },
+      confirm: { left: 283, right: 393, top: 376, bottom: 420, reachable: true },
+    }, {
+      name: 'zoom-project-delete-dialog', zoomFactor: 2, cancelFocusedInitially: true, cancelledWithEscape: true,
+      focusReturned: true, viewport: { width: 443, height: 269 },
+      dialog: { left: 24, right: 419, top: 24, bottom: 245, scroll: { clientHeight: 220, scrollHeight: 300, scrollTop: 80 } },
+      cancel: { left: 40, right: 150, top: 181, bottom: 225, reachable: true, scrollTop: 80 },
+      confirm: { left: 160, right: 403, top: 181, bottom: 225, reachable: true, scrollTop: 80 },
+    }, {
+      name: 'zoom-expanded-composer-dialog', zoomFactor: 2, focusReturned: true, draftRestored: true,
+      viewport: { width: 443, height: 269 },
+      dialog: { left: 24, right: 419, top: 16, bottom: 253, scroll: { clientHeight: 237, scrollHeight: 237, scrollTop: 0 } },
+      close: { left: 352, right: 396, top: 195, bottom: 239, reachable: true },
+    }],
+    recentSessionNavigation: { valid: true, count: 2,
+      disclosure: { left: 20, right: 407, top: 240, bottom: 285, width: 387, height: 45 },
+      summary: { left: 28, right: 399, top: 240, bottom: 284, width: 371, height: 44 },
+      list: { left: 28, right: 399, top: 294, bottom: 390, width: 371, height: 96 },
+      scrollport: { left: 21, right: 407, top: 235, bottom: 993 },
+      scrollTop: 0, initialScrollTop: 0, maxScrollTop: 1550,
+      summaryAtClick: { left: 28, right: 399, top: 235, bottom: 279, width: 371, height: 44 },
+      summaryReachable: true, summaryScrollTop: 10,
+      selectedButton: { left: 28, right: 399, top: 346, bottom: 390, width: 371, height: 44 },
+      selectedButtonReachable: true, horizontalContainment: true,
+      selectedSessionId: 'session-1', selectedProjectName: 'Smoke Project', activeSessionMatches: true },
+    zoomEvaluation: {
+      viewport: { width: 443, height: 269 }, layoutMode: 'stacked',
+      sidebar: { left: 8, right: 403, top: 0, bottom: 190, width: 395, height: 190,
+        clientHeight: 190, scrollHeight: 600, scrollTop: 0, overflowY: 'auto' },
+      projectList: { left: 24, right: 369, top: 200, bottom: 500, width: 345, height: 300, clientWidth: 345, scrollWidth: 345 },
+      projectRow: { left: 24, right: 369, top: 210, bottom: 580, width: 345, height: 370 },
+      exportMenu: { left: 32, right: 309, top: 300, bottom: 450, width: 277, height: 150 },
+      sessionRow: { left: 42, right: 383, top: 300, bottom: 520, width: 341, height: 220, controls: [
+        { left: 42, right: 383, top: 300, bottom: 360, width: 341, height: 60 },
+        { left: 42, right: 205, top: 368, bottom: 430, width: 163, height: 62 },
+        { left: 220, right: 383, top: 368, bottom: 430, width: 163, height: 62 },
+        { left: 42, right: 383, top: 440, bottom: 480, width: 341, height: 40 },
+      ], scrollPath: { scrollport: { left: 24, right: 395, top: 0, bottom: 108 }, scrollTop: 0, maxScrollTop: 2796 },
+      reachability: [
+        { controlIndex: 0, scrollTop: 1270, maxScrollTop: 2796, scrollport: { left: 24, right: 395, top: 0, bottom: 108 },
+          control: { left: 42, right: 383, top: 20, bottom: 64 } },
+        { controlIndex: 3, scrollTop: 1410, maxScrollTop: 2796, scrollport: { left: 24, right: 395, top: 0, bottom: 108 },
+          control: { left: 42, right: 383, top: 40, bottom: 84 } },
+      ] },
+      primary: { left: 8, right: 403, top: 210, bottom: 1000, width: 395, height: 790 },
+      request: { left: 24, right: 350, top: 900, bottom: 980, width: 326, height: 80 },
+      submit: { left: 362, right: 403, top: 930, bottom: 974, width: 41, height: 44 },
+      composerControlsOverlap: false,
+      document: { clientWidth: 435, scrollWidth: 435, clientHeight: 269, scrollHeight: 1800 },
+    },
+    zoomSessionRowEvaluation: { valid: true, failures: [] },
+  };
+
+  const summary = createGuiSmokeSummary(result);
+  assert.equal(summary.layout.samples[0].regions.projectSidebar[2], 368);
+  assert.deepEqual(summary.layout.samples[0].projectListScroll,
+    [{ ancestor: 'project-sidebar', client: 215, content: 440, top: 10 }]);
+  assert.equal(summary.layout.samples[0].document.horizontalOverflow, 0);
+  assert.equal(summary.layout.samples[0].regions.submit[0], 828);
+  assert.deepEqual(summary.layout.samples[0].gridTracks, {
+    workspace: { display: 'grid', columns: '368px' }, composer: { display: 'grid', columns: '700px 120px' },
+  });
+  assert.deepEqual(summary.layout.samples[0].interactionTargets.buttons,
+    { count: 8, undersizedCount: 0, minimumWidth: 44, minimumHeight: 44 });
+  assert.equal(summary.layout.searchInputs.valid, true);
+  assert.equal(summary.layout.searchInputs.samples[0].searchInputs.session.input.h, 44);
+  assert.equal(JSON.stringify(summary.layout.searchInputs).includes('Synthetic private session'), false);
+  assert.equal(summary.dialogs.samples[0].confirm.h, 44);
+  assert.equal(summary.dialogs.samples[0].confirm.reachable, true);
+  assert.equal(summary.dialogs.samples[1].zoomFactor, 2);
+  assert.deepEqual(summary.dialogs.samples[1].viewport, [443, 269]);
+  assert.equal(summary.dialogs.samples[1].cancelledWithEscape, true);
+  assert.equal(summary.dialogs.samples[1].focusReturned, true);
+  assert.equal(summary.dialogs.samples[2].close.reachable, true);
+  assert.equal(summary.dialogs.samples[2].draftRestored, true);
+  assert.equal(summary.modelDeletionDialogs.preset.valid, true);
+  assert.equal(summary.modelDeletionDialogs.preset.geometry.viewport.width, 900);
+  assert.equal(summary.modelDeletionDialogs.profile.valid, true);
+  assert.equal(summary.recentSessionNavigation.valid, true);
+  assert.equal(summary.recentSessionNavigation.count, 2);
+  assert.deepEqual(summary.recentSessionNavigation.summaryAtClick, { x: 28, y: 235, w: 371, h: 44 });
+  assert.equal(summary.recentSessionNavigation.summaryReachable, true);
+  assert.equal(summary.recentSessionNavigation.summaryScrollTop, 10);
+  assert.deepEqual(summary.recentSessionNavigation.selectedButton, { x: 28, y: 346, w: 371, h: 44 });
+  assert.equal(summary.recentSessionNavigation.activeSessionMatches, true);
+  assert.deepEqual(summary.zoom.viewport, [443, 269]);
+  assert.equal(summary.zoom.projectList.w, 345);
+  assert.equal(summary.zoom.projectList.horizontalOverflow, 0);
+  assert.deepEqual(summary.zoom.sidebar.scroll, { client: 190, content: 600, top: 0, overflowY: 'auto' });
+  assert.equal(summary.zoom.sessionRow.controlCount, 4);
+  assert.deepEqual(summary.zoom.sessionRow.scrollPath, { scrollport: { x: 24, y: 0, w: 371, h: 108 },
+    scrollTop: 0, maxScrollTop: 2796, reachableOperations: [
+      { index: 0, scrollTop: 1270, rect: { x: 42, y: 20, w: 341, h: 44 } },
+      { index: 3, scrollTop: 1410, rect: { x: 42, y: 40, w: 341, h: 44 } },
+    ] });
+  assert.deepEqual(summary.zoom.sessionRow.audit, { valid: true, failures: [] });
+  assert.equal(summary.checks.count, 3);
+  assert.deepEqual(summary.checks.failed, []);
+  assert.equal(JSON.stringify(summary).includes('scrollContainers'), false);
+});
+
+test('GUI smoke summary reports every opened dialog geometry without exposing control labels', () => {
+  const summary = createGuiSmokeSummary({
+    dialogOpenLayoutEvaluation: { valid: true, failures: [], observedOpenCount: 12, distinctDialogCount: 10 },
+    expectedDialogIds: ['example-dialog', 'not-opened-dialog'],
+    dialogOpenSamples: [{ dialogId: 'example-dialog', sampledOpen: true,
+      viewport: { width: 900, height: 600 },
+      dialog: { rect: { left: 100, right: 600, top: 50, bottom: 450, width: 500, height: 400 },
+        scroll: { clientWidth: 498, clientHeight: 398, scrollWidth: 498, scrollHeight: 420, scrollTop: 0 } },
+      controls: [{ tag: 'button', rect: { width: 43, height: 44 }, label: 'must not appear' }] }],
+  });
+  assert.equal(summary.openedDialogs.valid, true);
+  assert.equal(summary.openedDialogs.observedOpenCount, 12);
+  assert.equal(summary.openedDialogs.distinctDialogCount, 10);
+  assert.equal(summary.openedDialogs.expectedDialogCount, 2);
+  assert.deepEqual(summary.openedDialogs.unobservedDialogIds, ['not-opened-dialog']);
+  assert.equal(summary.openedDialogs.samples[0].dialog.w, 500);
+  assert.equal(summary.openedDialogs.samples[0].undersizedButtonCount, 1);
+  assert.ok(!JSON.stringify(summary.openedDialogs).includes('must not appear'));
+});
+
+test('GUI smoke summary reports high-zoom dialog viewport and coverage separately', () => {
+  const summary = createGuiSmokeSummary({
+    zoomDialogOpenLayoutEvaluation: { valid: true, failures: [], observedOpenCount: 60, distinctDialogCount: 30 },
+    zoomedDialogProbe: { viewport: { width: 443, height: 269 } },
+    expectedDialogIds: Array.from({ length: 30 }, (_, index) => `dialog-${index}`),
+    zoomDialogOpenSamples: Array.from({ length: 30 }, (_, index) => ({ dialogId: `dialog-${index}`, viewport: { width: 443, height: 269 },
+      sampledOpen: true, dialog: { rect: { left: 16, right: 427, top: 24, bottom: 245, width: 411, height: 221 },
+        scroll: { clientWidth: 400, clientHeight: 220, scrollWidth: 400, scrollHeight: 300, scrollTop: 0 } }, controls: [] })),
+    zoomDialogOpenSamples: [{ dialogId: 'dialog-0', viewport: { width: 443, height: 269 }, sampledOpen: true,
+      dialog: { rect: { left: 16, right: 427, top: 24, bottom: 245, width: 411, height: 221 },
+        scroll: { clientWidth: 400, clientHeight: 220, scrollWidth: 400, scrollHeight: 300, scrollTop: 0 } },
+      controls: [] }],
+  });
+  assert.equal(summary.zoomedOpenedDialogs.valid, true);
+  assert.equal(summary.zoomedOpenedDialogs.expectedDialogCount, 30);
+  assert.equal(summary.zoomedOpenedDialogs.distinctDialogCount, 30);
+  assert.deepEqual(summary.zoomedOpenedDialogs.viewport, [443, 269]);
+});
+
+test('opened dialog summary retains control rectangles and scroll paths without labels', () => {
+  const result = createGuiSmokeSummary({
+    result: 'pass',
+    expectedDialogIds: ['sample-dialog'],
+    dialogOpenLayoutEvaluation: { valid: true, observedOpenCount: 1, distinctDialogCount: 1 },
+    dialogOpenSamples: [{ dialogId: 'sample-dialog', sampledOpen: true, rootLayered: true, focusedElementInDialog: true,
+      viewport: { width: 800, height: 600 },
+      dialog: { rect: { left: 100, right: 700, top: 100, bottom: 500, width: 600, height: 400 },
+        appearance: { backgroundColor: 'rgb(36, 36, 36)', padding: [20, 20, 20, 20],
+          backdropBackgroundColor: 'rgba(0, 0, 0, 0.68)' },
+        scroll: { clientWidth: 580, scrollWidth: 580, clientHeight: 300, scrollHeight: 500, scrollTop: 40 } },
+      controls: [{ tag: 'button', type: 'button', disabled: false,
+        rect: { left: 120, right: 220, top: 420, bottom: 464, width: 100, height: 44 },
+        scrollAncestors: [{ rect: { left: 110, right: 690, top: 120, bottom: 420, width: 580, height: 300 },
+          overflowX: 'hidden', clientLeft: 0, clientWidth: 580, scrollWidth: 580, scrollLeft: 0,
+          overflowY: 'auto', clientTop: 0, clientHeight: 300, scrollHeight: 500, scrollTop: 40 }] }],
+    }],
+  });
+  assert.deepEqual(result.openedDialogs.samples[0].dialog.appearance, { backgroundColor: 'rgb(36, 36, 36)',
+    padding: [20, 20, 20, 20], backdropBackgroundColor: 'rgba(0, 0, 0, 0.68)' });
+  assert.equal(result.openedDialogs.samples[0].focusedElementInDialog, true);
+  assert.deepEqual(result.openedDialogs.samples[0].controls, [{ id: null, controlIndex: null, containsControlIndexes: [],
+    tag: 'button', type: 'button', disabled: false,
+    rect: { x: 120, y: 420, w: 100, h: 44 },
+    scrollAncestors: [{ rect: { x: 110, y: 120, w: 580, h: 300 }, overflowX: 'hidden',
+      clientLeft: 0, clientWidth: 580, scrollWidth: 580, scrollLeft: 0, overflowY: 'auto',
+      clientTop: 0, clientHeight: 300, scrollHeight: 500, scrollTop: 40 }] }]);
+});

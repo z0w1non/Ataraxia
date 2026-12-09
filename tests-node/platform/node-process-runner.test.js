@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { createNodeProcessRunner } from '../../src/platform/node-process-runner.js';
+
+function childFixture({ closeOnKill = true } = {}) {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.killSignals = [];
+  child.kill = (signal) => {
+    child.killSignals.push(signal);
+    if (closeOnKill) queueMicrotask(() => child.emit('close', null, signal));
+    return true;
+  };
+  return child;
+}
+
+test('runs an approved command without a shell in the assigned workspace and bounds sanitized output', async () => {
+  const child = childFixture();
+  const calls = [];
+  const runner = createNodeProcessRunner({ spawnProcess: (...args) => { calls.push(args); return child; } });
+  const running = runner.run({ id: 'git_status', executable: 'git', arguments: ['status'], timeout_seconds: 5 }, 'C:\\workspace');
+  child.stdout.write(`ok\u001b[31m red\u001b[0m\0${'x'.repeat(30_000)}`);
+  child.stderr.write('warning\u0007');
+  child.emit('close', 2, null);
+  const result = await running;
+  assert.deepEqual(calls, [['git', ['status'], { cwd: 'C:\\workspace', shell: false, windowsHide: true, detached: false, stdio: ['ignore', 'pipe', 'pipe'] }]]);
+  assert.equal(result.command_id, 'git_status');
+  assert.equal(result.exit_code, 2);
+  assert.equal(result.timed_out, false);
+  assert.equal(result.stdout.includes('\u001b'), false);
+  assert.equal(result.stdout.includes('\0'), false);
+  assert.equal(result.stdout.length <= 20_000, true);
+  assert.equal(result.stderr, 'warning');
+});
+
+test('terminates a command after its configured timeout and reports the timeout', async () => {
+  const child = childFixture();
+  const terminated = [];
+  const runner = createNodeProcessRunner({ spawnProcess: () => child, platform: 'linux',
+    terminateProcessTree: async (target) => { terminated.push(target); child.emit('close', null, 'SIGTERM'); } });
+  const result = await runner.run({ id: 'slow', executable: 'tool', arguments: [], timeout_seconds: 1 }, '/workspace');
+  assert.deepEqual(terminated, [child]);
+  assert.equal(result.timed_out, true);
+  assert.equal(result.exit_code, null);
+});
+
+test('starts commands in an isolated process group on POSIX platforms', async () => {
+  const child = childFixture();
+  let options;
+  const runner = createNodeProcessRunner({ platform: 'linux', spawnProcess: (_executable, _args, selected) => { options = selected; return child; },
+    terminateProcessTree: async (target) => target.emit('close', 0, null) });
+  const running = runner.run({ id: 'git_status', executable: 'git', arguments: ['status'], timeout_seconds: 5 }, '/workspace');
+  child.emit('close', 0, null);
+  await running;
+  assert.equal(options.detached, true);
+});
+
+test('reports process start failure without returning exception details as command output', async () => {
+  const runner = createNodeProcessRunner({ spawnProcess: () => { throw new Error('private path detail'); } });
+  await assert.rejects(runner.run({ id: 'missing', executable: 'no-such-tool', arguments: [], timeout_seconds: 1 }, '/workspace'), {
+    code: 'PROCESS_START_FAILED',
+    message: 'Approved command could not be started.',
+  });
+});

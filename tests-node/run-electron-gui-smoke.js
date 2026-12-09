@@ -1,0 +1,660 @@
+import { randomUUID } from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { appendElectronSmokeOutput, buildElectronSmokeArguments, formatElectronSmokeFailure } from './electron-smoke-diagnostics.js';
+import { createStoredZip } from './fixtures/stored-zip.js';
+import { assessDialogLayoutSamples, assessLayoutSamples, assessOpenedDialogSamples, assessSearchInputLayouts, assessZoomSessionRow } from './electron/layout-audit.js';
+import { createGuiSmokeSummary } from './electron/gui-smoke-report.js';
+import { selectSmokeElectronAppRoot, selectSmokeElectronExecutable } from '../src/electron/smoke-electron-executable.js';
+import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
+
+const require = createRequire(import.meta.url);
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const sandboxOverride = process.argv.includes('--diagnostic-no-sandbox');
+const smokeAppRoot = selectSmokeElectronAppRoot({ configuredRoot: process.env.ATARAXIA_SMOKE_APP_ROOT,
+  checkoutRoot: repositoryRoot });
+const temporaryRoot = await realpath(tmpdir());
+const ownerId = randomUUID().replaceAll('-', '');
+const targetDirectory = path.join(temporaryRoot, `ataraxia-electron-smoke-${ownerId}`);
+const ownerMarkerPath = path.join(targetDirectory, '.ataraxia-test-owner');
+const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
+let child;
+let localeChild;
+let failure;
+let result;
+let localeSmokeResult;
+let childExit;
+let temporaryDataCleanup = false;
+let childStdout = '';
+let childStderr = '';
+let startupLog = '';
+let chromiumLog = '';
+const layoutPreviewPaths = [];
+let packagedDiagnosticsBundle = false;
+let packagedWorkflowDiagnosis = false;
+const chromiumLogPath = path.join(targetDirectory, 'chromium-startup.log');
+
+async function assertNoReparseEntries(directory) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  for (const entry of entries) {
+    const entryPath = path.join(directory, entry.name);
+    const metadata = await lstat(entryPath);
+    if (metadata.isSymbolicLink()) throw new Error(`Cleanup refused a reparse entry: ${entryPath}`);
+    if (metadata.isDirectory()) await assertNoReparseEntries(entryPath);
+  }
+}
+
+try {
+  await mkdir(targetDirectory, { recursive: false });
+  await writeFile(ownerMarkerPath, ownerId, { encoding: 'utf8', flag: 'wx' });
+  const userDataDirectory = path.join(targetDirectory, 'user-data');
+  await mkdir(userDataDirectory, { recursive: false });
+  const chatGptZipPath = path.join(targetDirectory, 'chatgpt-export.zip');
+  const createChatGptConversation = (id, title, question, answer) => ({ id, title, current_node: `${id}-answer`, mapping: {
+    [`${id}-root`]: { id: `${id}-root`, parent: null, message: null },
+    [`${id}-user`]: { id: `${id}-user`, parent: `${id}-root`, message: { author: { role: 'user' }, content: { content_type: 'text', parts: [question] } } },
+    [`${id}-answer`]: { id: `${id}-answer`, parent: `${id}-user`, message: { author: { role: 'assistant' }, content: { content_type: 'text', parts: [answer] } } },
+  } });
+  const chatGptExport = JSON.stringify([
+    createChatGptConversation('other-chatgpt', 'Other ZIP smoke', 'Other ZIP question', 'Other ZIP answer'),
+    createChatGptConversation('smoke-chatgpt', 'ZIP imported smoke', 'Question from synthetic ChatGPT ZIP', 'Answer from synthetic ChatGPT ZIP'),
+  ]);
+  await writeFile(chatGptZipPath, createStoredZip('conversations.json', chatGptExport), { flag: 'wx' });
+  const modelSettings = JSON.parse(await readFile(path.join(smokeAppRoot, 'configs', 'koboldcpp-settings.json'), 'utf8'));
+  const defaultProfile = modelSettings.connection_profiles[0];
+  modelSettings.connection_profiles.push({
+    ...defaultProfile,
+    id: 'smoke-alt',
+    name: '合成スモーク用接続',
+    host: 'localhost',
+    port: 5002,
+  });
+  await writeFile(path.join(userDataDirectory, 'koboldcpp-settings.json'),
+    JSON.stringify(modelSettings), { encoding: 'utf8', flag: 'wx' });
+  await writeFile(path.join(userDataDirectory, 'agent-profiles.json'),
+    '{\n  "schema_version": 1,\n  "profiles":', { encoding: 'utf8', flag: 'wx' });
+  const packagedAppPath = process.env.ATARAXIA_PACKAGED_APP_PATH;
+  const developmentRuntime = packagedAppPath ? undefined : require('electron');
+  const electronExecutable = selectSmokeElectronExecutable({ packagedAppPath,
+    configuredPath: process.env.ATARAXIA_ELECTRON_BINARY, developmentRuntime });
+  if (process.platform === 'win32') {
+    for (const directory of [targetDirectory, userDataDirectory]) {
+      const rights = directory === userDataDirectory ? 'M' : 'RX';
+      grantWindowsAppContainerAccess({ platform: process.platform, directory, rights,
+        run: (command, args) => spawnSync(command, args, { encoding: 'utf8', windowsHide: true }) });
+    }
+  }
+  const electronArguments = buildElectronSmokeArguments(packagedAppPath
+    ? ['--enable-logging=stderr', '--ataraxia-gui-smoke', ownerId]
+    : ['--enable-logging=stderr', '.', '--ataraxia-gui-smoke', ownerId], process.platform, sandboxOverride);
+  child = spawn(electronExecutable, electronArguments, {
+    cwd: smokeAppRoot,
+    windowsHide: false,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, CHROME_LOG_FILE: chromiumLogPath, ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
+  });
+
+  child.stdout.setEncoding('utf8').on('data', (chunk) => { childStdout = appendElectronSmokeOutput(childStdout, chunk); });
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { childStderr = (childStderr + chunk).slice(-32768); });
+
+  childExit = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      child.kill();
+      reject(new Error(`Electron GUI smoke exceeded 180 seconds.\nstdout:\n${childStdout}\nstderr:\n${childStderr}`));
+    }, 180000);
+    child.once('error', (error) => { clearTimeout(timeout); reject(error); });
+    child.once('exit', (code, signal) => {
+      clearTimeout(timeout);
+      resolve({ code, signal });
+    });
+  });
+  try { chromiumLog = (await readFile(chromiumLogPath, 'utf8')).slice(-32768); }
+  catch (error) { if (error?.code !== 'ENOENT') throw error; }
+
+  if (childExit.code !== 0) {
+    throw new Error(formatElectronSmokeFailure({
+      code: childExit.code, signal: childExit.signal, stdout: childStdout, stderr: childStderr, chromiumLog,
+    }));
+  }
+  const resultLine = childStdout.split(/\r?\n/).find((line) => line.includes('"result":"pass"'));
+  if (!resultLine) throw new Error(`Electron did not return a GUI smoke result.\n${childStdout}\n${childStderr}`);
+  result = JSON.parse(resultLine);
+  const configPath = path.join(userDataDirectory, 'config.json');
+  let smokeConfig;
+  try { smokeConfig = JSON.parse(await readFile(configPath, 'utf8')); }
+  catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+    smokeConfig = JSON.parse(await readFile(path.join(smokeAppRoot, 'configs', 'config.example.json'), 'utf8'));
+  }
+  smokeConfig.interface_language = 'English';
+  await writeFile(configPath, JSON.stringify(smokeConfig), { encoding: 'utf8' });
+  const localeArguments = [...electronArguments, '--ataraxia-locale-smoke'];
+  localeChild = spawn(electronExecutable, localeArguments, {
+    cwd: smokeAppRoot,
+    windowsHide: false,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, CHROME_LOG_FILE: chromiumLogPath },
+  });
+  let localeStdout = '';
+  let localeStderr = '';
+  localeChild.stdout.setEncoding('utf8').on('data', (chunk) => { localeStdout = appendElectronSmokeOutput(localeStdout, chunk); });
+  localeChild.stderr.setEncoding('utf8').on('data', (chunk) => { localeStderr = (localeStderr + chunk).slice(-32768); });
+  const localeExit = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      localeChild.kill();
+      reject(new Error(`Electron English locale smoke exceeded 45 seconds.\nstdout:\n${localeStdout}\nstderr:\n${localeStderr}`));
+    }, 45000);
+    localeChild.once('error', (error) => { clearTimeout(timeout); reject(error); });
+    localeChild.once('exit', (code, signal) => { clearTimeout(timeout); resolve({ code, signal }); });
+  });
+  if (localeExit.code !== 0 || localeExit.signal) {
+    throw new Error(`Electron English locale smoke failed (exit=${localeExit.code}, signal=${localeExit.signal ?? 'none'}).\n${localeStdout}\n${localeStderr}`);
+  }
+  const localeLine = localeStdout.split(/\r?\n/u).find((line) => line.startsWith('GUI_LOCALE_SMOKE_RESULT:'));
+  if (!localeLine) throw new Error(`Electron English locale smoke returned no result.\n${localeStdout}\n${localeStderr}`);
+  localeSmokeResult = JSON.parse(localeLine.slice('GUI_LOCALE_SMOKE_RESULT:'.length));
+  if (localeSmokeResult.projectDeletionChecksPassed !== true) {
+    throw new Error(`Electron Project deletion checks failed: ${JSON.stringify(localeSmokeResult.projectDeletion)}`);
+  }
+  for (const [name, passed] of Object.entries(localeSmokeResult.projectDeletionChecks ?? {})) result[name] = passed;
+  result.projectDeletionUiEvidence = localeSmokeResult.projectDeletion;
+  result.projectDeletionChecksPassed = localeSmokeResult.projectDeletionChecksPassed;
+  const zoomSessionRowEvaluation = assessZoomSessionRow(localeSmokeResult.zoomEvaluation);
+  localeSmokeResult.zoomSessionRowEvaluation = zoomSessionRowEvaluation;
+  if (!zoomSessionRowEvaluation.valid) {
+    throw new Error(`200 percent zoom Session row layout is invalid: ${zoomSessionRowEvaluation.failures.join('; ')}`);
+  }
+  result.englishLocaleSmoke = localeSmokeResult;
+  if (process.env.ATARAXIA_KEEP_TEST_EVIDENCE === '1') {
+    await mkdir(evidenceDirectory, { recursive: true });
+    for (const name of ['regular-collapsed', 'minimum-collapsed', 'regular-session-actions', 'minimum-session-actions',
+      'regular', 'minimum', 'regular-settings', 'minimum-settings']) {
+      const previewName = `electron-layout-${ownerId}-${name}.png`;
+      const previewPath = path.join(evidenceDirectory, previewName);
+      await writeFile(previewPath, await readFile(path.join(targetDirectory, `layout-${name}.png`)), { flag: 'wx' });
+      await writeFile(`${previewPath}.owner`, ownerId, { encoding: 'utf8', flag: 'wx' });
+      layoutPreviewPaths.push(previewPath);
+    }
+  }
+  result.layoutEvaluation = assessLayoutSamples(result.layoutSamples);
+  if (!result.layoutEvaluation.valid) {
+    const failedLayoutSamples = result.layoutSamples.filter((sample) => result.layoutEvaluation.failures
+      .some((failure) => failure.startsWith(`${sample.name} layout`))).map((sample) => ({ name: sample.name,
+      viewport: sample.viewport, composer: sample.elements?.composer, composerRules: sample.layoutRules?.composer }));
+    throw new Error(`Electron GUI layout is invalid: ${result.layoutEvaluation.failures.join('; ')}. Samples: ${JSON.stringify(failedLayoutSamples)}`);
+  }
+  result.searchInputLayoutEvaluation = assessSearchInputLayouts(result.layoutSamples);
+  if (!result.searchInputLayoutEvaluation.valid) {
+    const searchSamples = result.layoutSamples.map((sample) => ({ name: sample.name,
+      viewport: sample.viewport, searchInputs: sample.searchInputs }));
+    throw new Error(`Electron search input layout is invalid: ${result.searchInputLayoutEvaluation.failures.join('; ')}. Samples: ${JSON.stringify(searchSamples)}`);
+  }
+  result.dialogLayoutEvaluation = assessDialogLayoutSamples(result.dialogLayoutSamples);
+  if (!result.dialogLayoutEvaluation.valid) {
+    throw new Error(`Electron dialog layout is invalid: ${result.dialogLayoutEvaluation.failures.join('; ')}`);
+  }
+  result.dialogOpenLayoutEvaluation = assessOpenedDialogSamples(result.dialogOpenSamples, 10, result.expectedDialogIds);
+  if (!result.dialogOpenLayoutEvaluation.valid) {
+    const failedDialogIds = new Set(result.dialogOpenLayoutEvaluation.failures
+      .map((failure) => failure.match(/^(.+?) open layout/u)?.[1]).filter(Boolean));
+    const failedSamples = result.dialogOpenSamples.filter((sample) => failedDialogIds.has(sample.dialogId)
+      && sample?.viewport?.width <= 480 && sample?.viewport?.height <= 300)
+      .slice(0, 20).map((sample) => ({ dialogId: sample.dialogId, viewport: sample.viewport,
+        dialog: sample.dialog?.rect, scroll: sample.dialog?.scroll,
+        controls: (sample.controls ?? []).map((control) => ({ tag: control.tag, rect: control.rect,
+          scrollAncestors: control.scrollAncestors })) }));
+    throw new Error(`Opened Electron dialog layout is invalid: ${result.dialogOpenLayoutEvaluation.failures.join('; ')}. Geometry: ${JSON.stringify(failedSamples)}`);
+  }
+  result.zoomDialogOpenSamples = result.zoomedDialogProbe.samples ?? [];
+  result.zoomDialogOpenLayoutEvaluation = assessOpenedDialogSamples(
+    result.zoomDialogOpenSamples, 10, result.expectedDialogIds);
+  if (!result.zoomDialogOpenLayoutEvaluation.valid) {
+    const failedDialogIds = new Set(result.zoomDialogOpenLayoutEvaluation.failures
+      .map((failure) => failure.match(/^(.+?) open layout/u)?.[1]).filter(Boolean));
+    const failedSamples = result.zoomDialogOpenSamples.filter((sample) => failedDialogIds.has(sample.dialogId))
+      .slice(0, 20).map((sample) => ({ dialogId: sample.dialogId, viewport: sample.viewport,
+        dialog: sample.dialog?.rect, scroll: sample.dialog?.scroll,
+        controls: (sample.controls ?? []).map((control) => ({ tag: control.tag, rect: control.rect,
+          scrollAncestors: control.scrollAncestors })) }));
+    throw new Error(`High-zoom Electron dialog layout is invalid: ${result.zoomDialogOpenLayoutEvaluation.failures.join('; ')}. Geometry: ${JSON.stringify(failedSamples)}`);
+  }
+
+  const diagnosticArguments = packagedAppPath
+    ? ['--enable-logging=stderr', '--ataraxia-gui-smoke', ownerId, '--collect-diagnostics']
+    : ['--enable-logging=stderr', '.', '--ataraxia-gui-smoke', ownerId, '--collect-diagnostics'];
+  const diagnosticProcess = await new Promise((resolve, reject) => {
+    const processHandle = spawn(electronExecutable, diagnosticArguments, {
+      cwd: smokeAppRoot, windowsHide: false, stdio: 'inherit', env: { ...process.env, CHROME_LOG_FILE: chromiumLogPath },
+    });
+    processHandle.once('error', reject);
+    processHandle.once('close', (code, signal) => resolve({ code: code ?? 1, signal }));
+  });
+  if (diagnosticProcess.signal || diagnosticProcess.code !== 0) {
+    throw new Error(`Electron diagnostics command failed (exit=${diagnosticProcess.code}, signal=${diagnosticProcess.signal ?? 'none'}).`);
+  }
+  const logDirectory = path.join(userDataDirectory, 'logs');
+  const bundleName = (await readdir(logDirectory)).find((name) => /^ataraxia-diagnostics-.+\.zip$/u.test(name));
+  if (!bundleName) throw new Error('Packaged diagnostics command did not create a ZIP archive.');
+  const bundle = await readFile(path.join(logDirectory, bundleName));
+  if (bundle.readUInt32LE(0) !== 0x04034b50 || !bundle.includes(Buffer.from('diagnostics-manifest.json'))
+      || !bundle.includes(Buffer.from('ataraxia-startup.jsonl')) || !bundle.includes(Buffer.from('application-start'))) {
+    throw new Error('Packaged diagnostics ZIP did not contain the startup log and manifest.');
+  }
+  packagedDiagnosticsBundle = true;
+
+  const workflowDiagnosisArguments = packagedAppPath
+    ? ['--enable-logging=stderr', '--ataraxia-gui-smoke', ownerId, '--diagnose-workflow']
+    : ['--enable-logging=stderr', '.', '--ataraxia-gui-smoke', ownerId, '--diagnose-workflow'];
+  const workflowLogDirectory = path.join(userDataDirectory, 'logs');
+  await mkdir(workflowLogDirectory, { recursive: true });
+  await writeFile(path.join(workflowLogDirectory, 'ataraxia-startup.jsonl'),
+    `${JSON.stringify({ timestamp: new Date().toISOString(), event: 'application-bootstrap-start' })}\n`, { encoding: 'utf8' });
+  const legacyWorkflowEvents = [
+    { timestamp_utc: '2026-12-07T00:00:00.000Z', process_id: 1200, event: 'gui_request_received', data: {} },
+    { timestamp_utc: '2026-12-07T00:00:01.000Z', process_id: 1200, event: 'gui_agent_process_started', data: { process_id: 4242 } },
+    { timestamp_utc: '2026-12-07T00:00:02.000Z', process_id: 4242, event: 'agent_runner_started', data: {} },
+    { timestamp_utc: '2026-12-07T00:00:03.000Z', process_id: 4242, event: 'agent_role_invocation_started', data: { role: 'researcher' } },
+    { timestamp_utc: '2026-12-07T00:00:04.000Z', process_id: 4242, event: 'agent_role_invocation_completed', data: { role: 'researcher' } },
+    { timestamp_utc: '2026-12-07T00:00:05.000Z', process_id: 4242, event: 'agent_runner_finished', data: { final_phase: 'Complete' } },
+  ];
+  await writeFile(path.join(workflowLogDirectory, 'gui-workflow-debug.jsonl'),
+    `${legacyWorkflowEvents.map((event) => JSON.stringify(event)).join('\n')}\n`, { encoding: 'utf8', flag: 'wx' });
+  const workflowDiagnosisProcess = await new Promise((resolve, reject) => {
+    const processHandle = spawn(electronExecutable, workflowDiagnosisArguments, {
+      cwd: smokeAppRoot, windowsHide: false, stdio: 'inherit',
+      env: { ...process.env, CHROME_LOG_FILE: chromiumLogPath, ATARAXIA_SUPPRESS_DIAGNOSTIC_REVEAL: '1' },
+    });
+    processHandle.once('error', reject);
+    processHandle.once('close', (code, signal) => resolve({ code: code ?? 1, signal }));
+  });
+  if (workflowDiagnosisProcess.signal || workflowDiagnosisProcess.code !== 0) {
+    throw new Error(`Electron workflow diagnosis command failed (exit=${workflowDiagnosisProcess.code}, signal=${workflowDiagnosisProcess.signal ?? 'none'}).`);
+  }
+  const diagnosisName = (await readdir(workflowLogDirectory)).find((name) => /^ataraxia-workflow-diagnosis-.+\.json$/u.test(name));
+  if (!diagnosisName) throw new Error('Packaged workflow diagnosis did not create a report.');
+  const diagnosis = JSON.parse(await readFile(path.join(workflowLogDirectory, diagnosisName), 'utf8'));
+  if (diagnosis.log_path !== path.join(workflowLogDirectory, 'gui-workflow-debug.jsonl') || diagnosis.agent_process_id !== 4242
+      || !Array.isArray(diagnosis.roles_started) || diagnosis.roles_started.join(',') !== 'researcher'
+      || diagnosis.invalid_line_count !== 0) throw new Error('Packaged workflow diagnosis did not fall back to and summarize the legacy workflow log.');
+  packagedWorkflowDiagnosis = true;
+} catch (error) {
+  failure = error;
+} finally {
+  if (child && child.exitCode === null && child.signalCode === null) {
+    child.kill();
+    await new Promise((resolve) => child.once('exit', resolve));
+  }
+  if (localeChild && localeChild.exitCode === null && localeChild.signalCode === null) {
+    localeChild.kill();
+    await new Promise((resolve) => localeChild.once('exit', resolve));
+  }
+
+  try {
+    const actualTempRoot = await realpath(tmpdir());
+    const actualTarget = await realpath(targetDirectory);
+    const relative = path.relative(actualTempRoot, actualTarget);
+    const markerId = await readFile(ownerMarkerPath, 'utf8');
+    const directoryInfo = await lstat(actualTarget);
+    const childExited = (!child || child.exitCode !== null || child.signalCode !== null)
+      && (!localeChild || localeChild.exitCode !== null || localeChild.signalCode !== null);
+    if (!childExited || actualTempRoot !== temporaryRoot || relative !== path.basename(targetDirectory)
+        || path.basename(actualTarget) !== `ataraxia-electron-smoke-${ownerId}`
+        || markerId !== ownerId || !directoryInfo.isDirectory() || directoryInfo.isSymbolicLink()) {
+      throw new Error(`Cleanup ownership or process-exit check failed; retained: ${targetDirectory}`);
+    }
+    await assertNoReparseEntries(actualTarget);
+    try {
+      startupLog = await readFile(path.join(actualTarget, 'user-data', 'logs', 'ataraxia-startup.jsonl'), 'utf8');
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+    }
+    if (!chromiumLog) {
+      try { chromiumLog = (await readFile(chromiumLogPath, 'utf8')).slice(-32768); }
+      catch (error) { if (error?.code !== 'ENOENT') throw error; }
+    }
+    await rm(actualTarget, { recursive: true, force: false });
+    temporaryDataCleanup = true;
+  } catch (cleanupError) {
+    failure = new AggregateError([failure, cleanupError].filter(Boolean),
+      `Electron GUI smoke cleanup failed; inspect retained path: ${targetDirectory}`);
+  }
+}
+
+try {
+  await mkdir(evidenceDirectory, { recursive: true });
+  const evidencePath = path.join(evidenceDirectory, `electron-gui-smoke-${new Date().toISOString().replaceAll(':', '-')}-${ownerId}.json`);
+  await writeFile(evidencePath, `${JSON.stringify({
+    schemaVersion: 1,
+    generatedAt: new Date().toISOString(),
+    passed: !failure && result?.result === 'pass' && localeSmokeResult?.passed === true
+      && packagedDiagnosticsBundle && packagedWorkflowDiagnosis && temporaryDataCleanup,
+    packagedDiagnosticsBundle,
+    packagedWorkflowDiagnosis,
+    operation: '表示中のRendererからテーマ、MCP設定保存・tools/list・個別承認付きtools/call・OAuth接続・拒否・中止・未検証結果表示、作業プロフィール管理・カード/Skills取込・既定・セッション選択、Quick Request、Prompt Manager取込・共通プロンプト履歴、回答改訂、補完候補の編集・取消・下書き追加、会話翻訳・読み上げ・一時/サイドチャット・export/import、複数会話選択、モデル本体・音声認識・Embeddingモデル選択と共有フォルダー制約・永続化、プリセットCRUD/外部JSON reviewと取込・検索、Project/Session、コマンド規則・承認、Fake Role Workflow、永続化を確認する。さらにEnglish interface_languageで実Windowの静的/動的表示と最小幅配置を確認する',
+    roleExecutionPort: result?.roleExecutionPort ?? null,
+    runtime: result ? {
+      platform: result.platform,
+      electron: result.electronVersion,
+      node: result.nodeVersion,
+      chromium: result.chromiumVersion,
+    } : null,
+    observed: result ? {
+      englishLocaleSmoke: result.englishLocaleSmoke,
+      jsonRepairCancelShown: result.jsonRepairCancelShown,
+      jsonRepairCancelPreservedOriginal: result.jsonRepairCancelPreservedOriginal,
+      jsonRepairApprovalShown: result.jsonRepairApprovalShown,
+      jsonRepairProposalExplained: result.jsonRepairProposalExplained,
+      jsonRepairAppliedAndReloaded: result.jsonRepairAppliedAndReloaded,
+      jsonRepairBackupPreservedOriginal: result.jsonRepairBackupPreservedOriginal,
+      jsonRepairCompletionAnnounced: result.jsonRepairCompletionAnnounced,
+      conversationImported: result.conversationImported,
+      chatGptZipImported: result.chatGptZipImported,
+      chatGptZipCancelShown: result.chatGptZipCancelShown,
+      chatGptZipCancelPreservedSessions: result.chatGptZipCancelPreservedSessions,
+      chatGptZipChoiceShown: result.chatGptZipChoiceShown,
+      chatGptZipChoiceSelected: result.chatGptZipChoiceSelected,
+      chatGptZipImportedSessionId: result.chatGptZipImportedSessionId,
+      settingsToggleKeyboard: result.settingsToggleKeyboard,
+      sessionSearchKeyboard: result.sessionSearchKeyboard,
+      composerFocusKeyboard: result.composerFocusKeyboard,
+      markdownKeyboardShortcuts: result.markdownKeyboardShortcuts,
+      ctrlEnterKeyboardSubmit: result.ctrlEnterKeyboardSubmit,
+      emojiPickerAccessibleAndNonSending: result.emojiPickerAccessibleAndNonSending,
+      emojiPickerClosePreservesDraftAndFocus: result.emojiPickerClosePreservesDraftAndFocus,
+      followUpSuggestionsOperation: result.followUpSuggestionsOperation,
+      newSessionDraftCancelPreserved: result.newSessionDraftCancelPreserved,
+      newSessionKeyboardCreated: result.newSessionKeyboardCreated,
+      windowVisible: result.visible,
+      layoutPreviewPaths,
+      layoutSamples: result.layoutSamples,
+      layoutEvaluation: result.layoutEvaluation,
+      searchInputLayoutEvaluation: result.searchInputLayoutEvaluation,
+      dialogLayoutSamples: result.dialogLayoutSamples,
+      dialogLayoutEvaluation: result.dialogLayoutEvaluation,
+      zoomEvaluation: localeSmokeResult?.zoomEvaluation,
+      zoomSessionRowEvaluation: localeSmokeResult?.zoomSessionRowEvaluation,
+      projectRowRendered: result.rowRendered,
+      inputCleared: result.inputCleared,
+      focusReturned: result.inputFocused,
+      statusAnnounced: result.statusLive,
+      preloadBridgeAvailable: result.bridgeReady,
+      themeSelectionSaved: result.themeSelectionSaved,
+      themeRendered: result.themeRendered,
+      themeSelectionPersisted: result.themeSelectionPersisted,
+      displaySettingsSaved: result.displaySettingsSaved,
+      settingsSearchWorks: result.settingsSearchWorks,
+      settingsSearchMcpTokenOpened: result.settingsSearchMcpTokenOpened,
+      settingsSearchGenericTokenDisambiguated: result.settingsSearchGenericTokenDisambiguated,
+      settingsSearchConnectionProfileOpened: result.settingsSearchConnectionProfileOpened,
+      settingsSearchLabelRoutesPassed: result.settingsSearchLabelRoutesPassed,
+      settingsSearchLabelRoutes: result.settingsSearchLabelRoutes,
+      settingsSearchScrollRestored: result.settingsSearchScrollRestored,
+      settingsSearchInitialScrollTop: result.settingsSearchInitialScrollTop,
+      settingsSearchFinalScrollTop: result.settingsSearchFinalScrollTop,
+      settingsSearchTargetsReachable: result.settingsSearchTargetsReachable,
+      settingsSearchPlacements: result.settingsSearchPlacements,
+      sessionSearchKeyboard: result.sessionSearchKeyboard,
+      newSessionCancelStayedInSettings: result.newSessionCancelStayedInSettings,
+      mcpBearerSavedInVisibleUi: result.mcpBearerSavedInVisibleUi,
+      mcpBearerEncryptedWithoutPlaintext: result.mcpBearerEncryptedWithoutPlaintext,
+      mcpBearerDeletedInVisibleUi: result.mcpBearerDeletedInVisibleUi,
+      mcpOAuthAuthorizationPageOpened: result.mcpOAuthAuthorizationPageOpened,
+      mcpOAuthCallbackValidated: result.mcpOAuthCallbackValidated,
+      mcpOAuthConnectedInVisibleUi: result.mcpOAuthConnectedInVisibleUi,
+      mcpOAuthEncryptedWithoutPlaintext: result.mcpOAuthEncryptedWithoutPlaintext,
+      mcpOAuthDisconnectDialogShown: result.mcpOAuthDisconnectDialogShown,
+      mcpOAuthDisconnectCancelPreservedGrant: result.mcpOAuthDisconnectCancelPreservedGrant,
+      mcpOAuthRefreshAndAccessRevoked: result.mcpOAuthRefreshAndAccessRevoked,
+      mcpOAuthDisconnectedInVisibleUi: result.mcpOAuthDisconnectedInVisibleUi,
+      mcpOAuthEncryptedCredentialDeleted: result.mcpOAuthEncryptedCredentialDeleted,
+      openApiSettingsSaved: result.openApiSettingsSaved,
+      openApiServerSwitchClearedStaleState: result.openApiServerSwitchClearedStaleState,
+      openApiCredentialIsolatedByServer: result.openApiCredentialIsolatedByServer,
+      openApiRediscoveredOnOriginalServer: result.openApiRediscoveredOnOriginalServer,
+      visibleControlsHaveAccessibleNames: result.visibleControlsHaveAccessibleNames,
+      accessibleNameAudit: result.accessibleNameAudit,
+      visibleTextContrastPasses: result.visibleTextContrastPasses,
+      colorContrastAudit: result.colorContrastAudit,
+      openApiRequiredFieldRejected: result.openApiRequiredFieldRejected,
+      openApiOperationsDiscovered: result.openApiOperationsDiscovered,
+      openApiCredentialSavedInVisibleUi: result.openApiCredentialSavedInVisibleUi,
+      openApiCredentialEncryptedWithoutPlaintext: result.openApiCredentialEncryptedWithoutPlaintext,
+      openApiCredentialSent: result.openApiCredentialSent,
+      openApiResultDisplayed: result.openApiResultDisplayed,
+      openApiResultInsertedOnlyAfterSelection: result.openApiResultInsertedOnlyAfterSelection,
+      openApiResultDidNotSendConversation: result.openApiResultDidNotSendConversation,
+      openApiCredentialDeleteDialogSafe: result.openApiCredentialDeleteDialogSafe,
+      openApiCredentialDeletedInVisibleUi: result.openApiCredentialDeletedInVisibleUi,
+      webSettingsSaved: result.webSettingsSaved,
+      webSearchResultsDisplayed: result.webSearchResultsDisplayed,
+      webPageReadAllowedForSingleSelection: result.webPageReadAllowedForSingleSelection,
+      webPagePreviewedAndExplicitlyInserted: result.webPagePreviewedAndExplicitlyInserted,
+      webPageInsertionDidNotSendConversation: result.webPageInsertionDidNotSendConversation,
+      webSearchReferencesInsertedExplicitly: result.webSearchReferencesInsertedExplicitly,
+      webSearchReferenceInsertionDidNotSendConversation: result.webSearchReferenceInsertionDidNotSendConversation,
+      mediaCaptionPromptForwarded: result.mediaCaptionPromptForwarded,
+      transcriptionLanguageForwarded: result.transcriptionLanguageForwarded,
+      coreWorkflowSettingUpdated: result.coreWorkflowSettingUpdated,
+      projectRenamed: result.projectRenamed,
+      projectDeleteDialogOpened: result.projectDeleteDialogOpened,
+      projectDeleteTargetUnselected: result.projectDeleteTargetUnselected,
+      projectDeleteTargetAndIrreversibilityExplained: result.projectDeleteTargetAndIrreversibilityExplained,
+      projectDeleteCancelFocused: result.projectDeleteCancelFocused,
+      projectDeleteDialogGeometryValid: result.projectDeleteDialogGeometryValid,
+      projectDeleteCancelPreservedProjectAndSession: result.projectDeleteCancelPreservedProjectAndSession,
+      projectDeleteCancelRestoredFocus: result.projectDeleteCancelRestoredFocus,
+      projectDeleteConfirmationRefocusedCancel: result.projectDeleteConfirmationRefocusedCancel,
+      projectDeletedOnlyTarget: result.projectDeletedOnlyTarget,
+      projectDeletePreservedOtherProjectSession: result.projectDeletePreservedOtherProjectSession,
+      projectDeleteSuccessAnnounced: result.projectDeleteSuccessAnnounced,
+      projectDeleteUiEvidence: result.projectDeleteUiEvidence,
+      renameFocusReturned: result.renameFocusReturned,
+      renameEscapeCancelled: result.renameEscapeCancelled,
+      sessionCreated: result.sessionCreated,
+      sessionSelected: result.sessionSelected,
+      sessionTagsUpdated: result.sessionTagsUpdated,
+      projectNameSearchHidesUnmatched: result.projectNameSearchHidesUnmatched,
+      projectNameSearchShowsMatch: result.projectNameSearchShowsMatch,
+      sessionTitleSearchShowsMatch: result.sessionTitleSearchShowsMatch,
+      sessionTitleSearchHidesUnmatched: result.sessionTitleSearchHidesUnmatched,
+      promptPresetReviewShown: result.promptPresetReviewShown,
+      promptPresetCancelPreservedCatalog: result.promptPresetCancelPreservedCatalog,
+      promptPresetSaveConfirmedInUi: result.promptPresetSaveConfirmedInUi,
+      promptPresetReviewedContentSaved: result.promptPresetReviewedContentSaved,
+      promptPresetSessionTargetPreviewed: result.promptPresetSessionTargetPreviewed,
+      mstyPromptReviewShown: result.mstyPromptReviewShown,
+      mstyPromptCancelPreservedCatalog: result.mstyPromptCancelPreservedCatalog,
+      mstyPromptSaveConfirmedInUi: result.mstyPromptSaveConfirmedInUi,
+      mstyPromptSystemPersisted: result.mstyPromptSystemPersisted,
+      mstyQuickRequestPersisted: result.mstyQuickRequestPersisted,
+      mstyQuickRequestInsertedWithoutSending: result.mstyQuickRequestInsertedWithoutSending,
+      mstyRefinementPersisted: result.mstyRefinementPersisted,
+      promptPresetPersistedComponentIds: result.promptPresetPersistedComponentIds,
+      quickRequestImportPreviewShown: result.quickRequestImportPreviewShown,
+      quickRequestImportCancelPreservedCatalog: result.quickRequestImportCancelPreservedCatalog,
+      quickRequestPersisted: result.quickRequestPersisted,
+      quickRequestPersistedAfterProjectRename: result.quickRequestPersistedAfterProjectRename,
+      quickRequestPickerOpened: result.quickRequestPickerOpened,
+      quickRequestVariableDialogOpened: result.quickRequestVariableDialogOpened,
+      quickRequestVariableCancelPreservedDraft: result.quickRequestVariableCancelPreservedDraft,
+      quickRequestDraftInsertedWithoutSending: result.quickRequestDraftInsertedWithoutSending,
+      personalMemoryManagementSaved: result.personalMemoryManagementSaved,
+      personalMemoryManagementCancelPreserved: result.personalMemoryManagementCancelPreserved,
+      personalMemoryCancelFocusReturned: result.personalMemoryCancelFocusReturned,
+      personalMemoryCandidateFound: result.personalMemoryCandidateFound,
+      personalMemoryCancelPreservedDraft: result.personalMemoryCancelPreservedDraft,
+      personalMemoryInsertedWithoutSending: result.personalMemoryInsertedWithoutSending,
+      personalMemoryCatalogPersisted: result.personalMemoryCatalogPersisted,
+      agentProfileCatalogSaved: result.agentProfileCatalogSaved,
+      agentProfileCancelPreservedCatalog: result.agentProfileCancelPreservedCatalog,
+      projectProfileControlsReachable: result.projectProfileControlsReachable,
+      projectProfileLayoutValid: result.projectProfileLayoutValid,
+      projectProfileLayout: result.projectProfileLayout,
+      sessionProfileControlsReachable: result.sessionProfileControlsReachable,
+      sessionProfileLayoutValid: result.sessionProfileLayoutValid,
+      sessionProfileLayout: result.sessionProfileLayout,
+      projectAgentProfileSaved: result.projectAgentProfileSaved,
+      sessionProfileSelected: result.sessionProfileSelected,
+      sessionProfileNoneSuppressesDefault: result.sessionProfileNoneSuppressesDefault,
+      sessionProfileInheritsProjectDefault: result.sessionProfileInheritsProjectDefault,
+      agentProfilePromptReachedWorkflow: result.agentProfilePromptReachedWorkflow,
+      cardImportExcludedFieldsShown: result.cardImportExcludedFieldsShown,
+      cardImportCancelPreservedCatalog: result.cardImportCancelPreservedCatalog,
+      cardImportSaved: result.cardImportSaved,
+      skillsImportSummaryShown: result.skillsImportSummaryShown,
+      skillImportSaved: result.skillImportSaved,
+      responseRefinementDialogOpened: result.responseRefinementDialogOpened,
+      responseRefinementCancelFocused: result.responseRefinementCancelFocused,
+      responseRefinementCancelledWithoutSave: result.responseRefinementCancelledWithoutSave,
+      responseRefinementPreviewShown: result.responseRefinementPreviewShown,
+      conversationTranslationVisible: result.conversationTranslationVisible,
+      translationRequestUsedLocalCompletion: result.translationRequestUsedLocalCompletion,
+      temporaryChatVisible: result.temporaryChatVisible,
+      sideChatVisible: result.sideChatVisible,
+      temporaryChatPreservedConversation: result.temporaryChatPreservedConversation,
+      temporaryChatContextReachedLocalModel: result.temporaryChatContextReachedLocalModel,
+      promptVersionVisible: result.promptVersionVisible,
+      promptVersionSaved: result.promptVersionSaved,
+      promptVersionRestored: result.promptVersionRestored,
+      promptVersionPersisted: result.promptVersionPersisted,
+      projectPromptVersionVisible: result.projectPromptVersionVisible,
+      projectPromptVersionSaved: result.projectPromptVersionSaved,
+      projectPromptVersionRestored: result.projectPromptVersionRestored,
+      projectPromptVersionPersisted: result.projectPromptVersionPersisted,
+      narrationActionsRendered: result.narrationActionsRendered,
+      narrationVoiceCount: result.narrationVoiceCount,
+      narrationStarted: result.narrationStarted,
+      narrationStopped: result.narrationStopped,
+      responseRefinementSaved: result.responseRefinementSaved,
+      responseCandidateSelectionRestored: result.responseCandidateSelectionRestored,
+      modelComparisonCandidatesSaved: result.modelComparisonCandidatesSaved,
+      modelComparisonCancelPreservedState: result.modelComparisonCancelPreservedState,
+      modelComparisonSnapshotSelectedAndRestored: result.modelComparisonSnapshotSelectedAndRestored,
+      modelComparisonOriginalReselected: result.modelComparisonOriginalReselected,
+      responseRefinementPreservedReporter: result.responseRefinementPreservedReporter,
+      responseRefinementSnapshotReferencePersisted: result.responseRefinementSnapshotReferencePersisted,
+      conversationExportCopied: result.conversationExportCopied,
+      conversationExportFileSaved: result.conversationExportFileSaved,
+      conversationExportAllFileFormatsSaved: result.conversationExportAllFileFormatsSaved,
+      conversationExportSaveFileResults: result.conversationExportSaveFileResults,
+      conversationExportSaveCancelled: result.conversationExportSaveCancelled,
+      conversationExportFormatResults: result.conversationExportFormatResults,
+      conversationImported: result.conversationImported,
+      chatGptZipImported: result.chatGptZipImported,
+      chatGptZipCancelShown: result.chatGptZipCancelShown,
+      chatGptZipCancelPreservedSessions: result.chatGptZipCancelPreservedSessions,
+      chatGptZipChoiceShown: result.chatGptZipChoiceShown,
+      chatGptZipChoiceSelected: result.chatGptZipChoiceSelected,
+      chatGptZipImportedSessionId: result.chatGptZipImportedSessionId,
+      conversationImportChoiceShown: result.conversationImportChoiceShown,
+      conversationImportChoiceSelected: result.conversationImportChoiceSelected,
+      importedSessionId: result.importedSessionId,
+      importedSessionTags: result.importedSessionTags,
+      importedSessionPinned: result.importedSessionPinned,
+      importedSessionArchived: result.importedSessionArchived,
+      selectedSessionRetained: result.selectedSessionRetained,
+      branchSessionCreated: result.branchSessionCreated,
+      commandPolicyLoadedAndSaved: result.commandPolicyLoadedAndSaved,
+      commandPolicyPersisted: result.commandPolicyPersisted,
+      modelSettingsLoaded: result.modelSettingsLoaded,
+      modelInventoryLoaded: result.modelInventoryLoaded,
+      mainInventorySelectionSaved: result.mainInventorySelectionSaved,
+      transcriptionInventorySelectionSaved: result.transcriptionInventorySelectionSaved,
+      embeddingInventorySelectionSaved: result.embeddingInventorySelectionSaved,
+      embeddingInventoryClearSaved: result.embeddingInventoryClearSaved,
+      embeddingInventoryRestored: result.embeddingInventoryRestored,
+      modelInventoryRefreshWorked: result.modelInventoryRefreshWorked,
+      modelSettingsSaved: result.modelSettingsSaved,
+      koboldcppMainModelSelected: result.koboldcppModelFileSelected,
+      koboldcppTranscriptionModelSelected: result.koboldcppTranscriptionModelSelected,
+      koboldcppEmbeddingModelSelected: result.koboldcppEmbeddingModelSelected,
+      koboldcppMainModelPersisted: result.koboldcppModelFilePersisted,
+      koboldcppTranscriptionModelPersisted: result.koboldcppTranscriptionModelPersisted,
+      koboldcppEmbeddingModelPersisted: result.koboldcppEmbeddingModelPersisted,
+      modelParameterPresetsLoaded: result.modelParameterPresetsLoaded,
+      modelParameterPresetApplied: result.modelParameterPresetApplied,
+      modelParameterPresetCreated: result.modelParameterPresetCreated,
+      modelParameterPresetSaved: result.modelParameterPresetSaved,
+      modelParameterPresetRenamed: result.modelParameterPresetRenamed,
+      modelParameterPresetDeleteDialogOpened: result.modelParameterPresetDeleteDialogOpened,
+      modelParameterPresetDeleteCancelFocused: result.modelParameterPresetDeleteCancelFocused,
+      modelParameterPresetDeleteCancelled: result.modelParameterPresetDeleteCancelled,
+      modelParameterPresetDeleted: result.modelParameterPresetDeleted,
+      modelParameterPresetDeleteFallbackApplied: result.modelParameterPresetDeleteFallbackApplied,
+      modelParameterPresetImportDialogOpened: result.modelParameterPresetImportDialogOpened,
+      modelParameterPresetImportCancelFocused: result.modelParameterPresetImportCancelFocused,
+      modelParameterPresetImportCancelled: result.modelParameterPresetImportCancelled,
+      modelParameterPresetImported: result.modelParameterPresetImported,
+      modelParameterPresetImportBlockedWhileDirty: result.modelParameterPresetImportBlockedWhileDirty,
+      modelProfileSwitched: result.modelProfileSwitched,
+      modelProfileCrud: result.modelProfileCrud,
+      modelProfileEndpointPathsRoundTrip: result.modelProfileEndpointPathsRoundTrip,
+      modelProfileEndpointFieldsLayout: result.modelProfileEndpointFieldsLayout,
+      modelProfileEndpointFieldsGeometry: result.modelProfileEndpointFieldsGeometry,
+      modelProfileCreated: result.modelProfileCreated,
+      modelProfileEdited: result.modelProfileEdited,
+      modelProfileEditStatus: result.modelProfileEditStatus,
+      modelProfileDeleteEnabled: result.modelProfileDeleteEnabled,
+      modelProfileDeleteDialogOpened: result.modelProfileDeleteDialogOpened,
+      modelProfileDeleteCancelFocused: result.modelProfileDeleteCancelFocused,
+      modelProfileDeleteCancelled: result.modelProfileDeleteCancelled,
+      modelProfileDeleted: result.modelProfileDeleted,
+      modelProfilesPersisted: result.modelProfilesPersisted,
+      modelSettingsPersisted: result.modelSettingsPersisted,
+      commandApprovalSaved: result.commandApprovalSaved,
+      commandApprovalInvalidatedByPolicyChange: result.commandApprovalInvalidated,
+      commandApprovalPersisted: result.commandApprovalPersisted,
+      conversationSaved: result.conversationSaved,
+      explicitReferenceSelected: result.explicitReferenceSelected,
+      explicitReferencePersisted: result.explicitReferencePersisted,
+      explicitReferenceRendered: result.explicitReferenceRendered,
+      explicitReferenceComposerCleared: result.explicitReferenceComposerCleared,
+      explicitReferenceReachedRole: result.explicitReferenceReachedRole,
+      workflowExecuted: result.workflowExecuted,
+      reporterAnswerSaved: result.reporterAnswerSaved,
+      responseCandidateFavoriteSaved: result.responseCandidateFavoriteSaved,
+      responseCandidateFavoriteFocusReturned: result.responseCandidateFavoriteFocusReturned,
+      roleResultsRendered: result.roleResultsRendered,
+      conversationRendered: result.conversationRendered,
+      expandedComposerOperation: result.expandedComposerOperation,
+      promptAutocompleteOperation: result.promptAutocompleteOperation,
+      followUpSuggestionsOperation: result.followUpSuggestionsOperation,
+      promptAutocompleteRequestSafe: result.promptAutocompleteRequestSafe,
+      conversationInputCleared: result.conversationInputCleared,
+      conversationFocusReturned: result.conversationFocusReturned,
+      sessionPreservedAfterProjectRename: result.sessionPreservedAfterProjectRename,
+      sessionWorkspaceRelativePath: result.sessionWorkspaceRelativePath,
+      projectPersistedAndReloaded: result.persisted,
+    } : null,
+    childExitCode: childExit?.code ?? null,
+    temporaryDataCleanup,
+    failureType: failure?.name ?? null,
+    failureDetail: failure?.message ?? null,
+    childStdout,
+    childStderr,
+    startupLog,
+    chromiumLog,
+  }, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+  if (!failure && result?.result === 'pass' && temporaryDataCleanup) {
+    const summary = createGuiSmokeSummary(result);
+    console.log(`PASS: ${JSON.stringify(summary)}`);
+    console.log(`PROFILE_LAYOUT: ${JSON.stringify(summary.modelProfileEndpointFields)}`);
+    console.log(`Evidence: ${evidencePath}`);
+  }
+} catch (evidenceError) {
+  failure = new AggregateError([failure, evidenceError].filter(Boolean),
+    `Could not preserve GUI smoke evidence: ${evidenceError.message}`);
+}
+
+if (failure) {
+  if (childExit && childExit.code !== 0) {
+    failure = new Error(formatElectronSmokeFailure({ code: childExit.code, signal: childExit.signal,
+      stdout: childStdout, stderr: childStderr, startupLog, chromiumLog }), { cause: failure });
+  }
+  console.error(failure);
+  process.exitCode = 1;
+}

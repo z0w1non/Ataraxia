@@ -1,0 +1,67 @@
+const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+
+function resolveSchema(roleContracts, reference) {
+  const schema = typeof reference === 'string' ? roleContracts.schemas[reference] : reference;
+  if (schema === null || typeof schema !== 'object' || Array.isArray(schema) || schema.type !== 'object') {
+    throw new TypeError('Role contract schema is missing or invalid.');
+  }
+  return structuredClone(schema);
+}
+
+export function createSessionTaskTemplate({ sessionId, workspaceDirectory, roleContracts, locale }) {
+  if (typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)
+      || typeof workspaceDirectory !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(workspaceDirectory)
+      || roleContracts === null || typeof roleContracts !== 'object'
+      || roleContracts.schemas === null || typeof roleContracts.schemas !== 'object'
+      || !Array.isArray(roleContracts.generic_agent?.roles) || roleContracts.generic_agent.roles.length === 0
+      || locale === null || typeof locale !== 'object' || Array.isArray(locale)) {
+    throw new TypeError('Session task creation requires a valid ID, workspace path, role contracts, and locale.');
+  }
+
+  const seenRoleIds = new Set();
+  const roles = roleContracts.generic_agent.roles.map((role) => {
+    if (role === null || typeof role !== 'object' || Array.isArray(role)
+        || typeof role.id !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(role.id)
+        || seenRoleIds.has(role.id)
+        || typeof role.system_prompt !== 'string' || !role.system_prompt.trim()
+        || typeof role.purpose !== 'string' || !role.purpose.trim()
+        || !Array.isArray(role.message_structure?.roles)
+        || !role.message_structure.roles.includes('system') || !role.message_structure.roles.includes('user')) {
+      throw new TypeError('Role contracts contain an invalid role definition.');
+    }
+    seenRoleIds.add(role.id);
+    const localizedName = locale[`gui_role_${role.id}`];
+    return {
+      id: role.id,
+      display_name: typeof localizedName === 'string' && localizedName.trim() ? localizedName : role.id,
+      system_prompt: role.system_prompt,
+      purpose: role.purpose,
+      input_schema: resolveSchema(roleContracts, role.input_schema_ref),
+      output_schema: resolveSchema(roleContracts, role.output_schema_ref),
+    };
+  });
+
+  return {
+    name: sessionId,
+    goal: '',
+    context: '',
+    constraints: [],
+    working_directory: workspaceDirectory,
+    approved_command_ids: [],
+    approved_command_policy_hashes: {},
+    workflow: {
+      terminal_state: 'Complete',
+      waiting_state: 'AwaitUser',
+      replan_state: 'ReplanCore',
+      max_core_replans_per_query: 2,
+      stages: [{
+        id: 'Core',
+        role: 'core',
+        allowed_next_stages: ['Core'],
+        default_next: 'Core',
+        transitions: [{ next: 'Core' }],
+      }],
+    },
+    roles,
+  };
+}

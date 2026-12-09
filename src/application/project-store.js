@@ -1,0 +1,287 @@
+import { validateQuickRequestTemplates } from '../domain/quick-request.js';
+import { validatePromptComponents } from '../domain/prompt-components.js';
+import { validateResponseRefinementTemplates } from '../domain/response-refinement-templates.js';
+import { validateAgentProfile } from '../domain/agent-profile.js';
+
+const projectNamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+export function validateProjectName(name) {
+  if (typeof name !== 'string' || !projectNamePattern.test(name)) {
+    throw new TypeError('Invalid project name.');
+  }
+  return name;
+}
+
+export function createProjectStore({ root, fileSystem, paths }) {
+  if (typeof root !== 'string' || !root || typeof fileSystem?.listDirectories !== 'function'
+      || typeof fileSystem?.createDirectory !== 'function'
+      || typeof fileSystem?.ensureDirectory !== 'function'
+      || typeof fileSystem?.renameDirectory !== 'function'
+      || typeof fileSystem?.removeProjectDirectory !== 'function'
+      || typeof fileSystem?.readJson !== 'function'
+      || typeof fileSystem?.writeJsonAtomically !== 'function'
+      || typeof paths?.resolveProjectPath !== 'function'
+      || typeof paths?.resolveProjectSettingsPath !== 'function'
+      || typeof paths?.isWithinDirectory !== 'function') {
+    throw new TypeError('Project store requires root, filesystem, and path adapters.');
+  }
+  let mutationQueue = Promise.resolve();
+
+  function enqueueMutation(operation) {
+    const result = mutationQueue.then(operation);
+    mutationQueue = result.catch(() => undefined);
+    return result;
+  }
+
+  function resolveProjectPath(name) {
+    validateProjectName(name);
+    const resolved = paths.resolveProjectPath(root, name);
+    if (!paths.isWithinDirectory(root, resolved)) {
+      throw new RangeError('Project path is outside the projects directory.');
+    }
+    return resolved;
+  }
+
+  async function listProjectNames() {
+    const entries = await fileSystem.listDirectories(root);
+    return entries
+      .filter((entry) => entry.isDirectory && !entry.isSymbolicLink
+        && projectNamePattern.test(entry.name))
+      .map((entry) => entry.name)
+      .sort((left, right) => {
+        const foldedLeft = left.toLowerCase();
+        const foldedRight = right.toLowerCase();
+        if (foldedLeft !== foldedRight) return foldedLeft < foldedRight ? -1 : 1;
+        return left < right ? -1 : left > right ? 1 : 0;
+      });
+  }
+
+  async function createProjectExclusive(name) {
+    const projectPath = resolveProjectPath(name);
+    const existingNames = await listProjectNames();
+    if (existingNames.some((existing) => existing.toLowerCase() === name.toLowerCase())) {
+      throw Object.assign(new Error('Project already exists.'), { code: 'PROJECT_EXISTS' });
+    }
+    await fileSystem.ensureDirectory(root);
+    await fileSystem.createDirectory(projectPath);
+    return { name, path: projectPath };
+  }
+
+  function createProject(name) {
+    return enqueueMutation(() => createProjectExclusive(name));
+  }
+
+  async function findExistingProjectName(name) {
+    validateProjectName(name);
+    const existingName = (await listProjectNames())
+      .find((candidate) => candidate.toLowerCase() === name.toLowerCase());
+    if (!existingName) {
+      throw Object.assign(new Error('Project does not exist.'), { code: 'PROJECT_NOT_FOUND' });
+    }
+    return existingName;
+  }
+
+  function validateProjectSettings(settings) {
+    if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) {
+      throw Object.assign(new TypeError('Project settings must be a JSON object.'), { code: 'PROJECT_SETTINGS_INVALID' });
+    }
+    if (Object.hasOwn(settings, 'core_workflow_enabled')
+        && typeof settings.core_workflow_enabled !== 'boolean') {
+      throw Object.assign(new TypeError('Core workflow setting must be a boolean.'), { code: 'PROJECT_SETTINGS_INVALID' });
+    }
+    return settings;
+  }
+
+  async function readProjectSettings(projectName) {
+    const existingName = await findExistingProjectName(projectName);
+    const projectPath = resolveProjectPath(existingName);
+    const settingsPath = paths.resolveProjectSettingsPath(root, existingName);
+    if (!paths.isWithinDirectory(projectPath, settingsPath)) {
+      throw new RangeError('Project settings path is outside the projects directory.');
+    }
+    let settings;
+    try {
+      settings = validateProjectSettings(await fileSystem.readJson(settingsPath));
+    } catch (error) {
+      if (error?.code === 'ENOENT') return { core_workflow_enabled: true };
+      throw error;
+    }
+    return { core_workflow_enabled: true, ...settings };
+  }
+
+  async function getPromptVersionMetadata(projectName) {
+    const existingName = await findExistingProjectName(projectName);
+    const projectPath = resolveProjectPath(existingName);
+    const settingsPath = paths.resolveProjectSettingsPath(root, existingName);
+    if (!paths.isWithinDirectory(projectPath, settingsPath)) throw new RangeError('Project settings path is outside the project directory.');
+    try { return await fileSystem.readJson(settingsPath); }
+    catch (error) {
+      if (error?.code === 'ENOENT') return { schema_version: 1, artifact_type: 'project' };
+      throw error;
+    }
+  }
+
+  function mutatePromptVersionMetadata(projectName, mutate) {
+    if (typeof mutate !== 'function') throw new TypeError('Prompt version mutation must be a function.');
+    return enqueueMutation(async () => {
+      const current = await getPromptVersionMetadata(projectName);
+      const updated = await mutate(structuredClone(current));
+      if (!updated || typeof updated !== 'object' || Array.isArray(updated)) throw new TypeError('Prompt version metadata mutation returned an invalid object.');
+      const existingName = await findExistingProjectName(projectName);
+      const projectPath = resolveProjectPath(existingName);
+      const settingsPath = paths.resolveProjectSettingsPath(root, existingName);
+      if (!paths.isWithinDirectory(projectPath, settingsPath)) throw new RangeError('Project settings path is outside the project directory.');
+      await fileSystem.writeJsonAtomically(settingsPath, updated);
+      return structuredClone(updated);
+    });
+  }
+
+  async function updateProjectSettingsExclusive(projectName, patch) {
+    if (patch === null || typeof patch !== 'object' || Array.isArray(patch)
+        || Object.keys(patch).length !== 1 || !Object.hasOwn(patch, 'core_workflow_enabled')
+        || typeof patch.core_workflow_enabled !== 'boolean') {
+      throw Object.assign(new TypeError('Unsupported or invalid project settings update.'), { code: 'PROJECT_SETTINGS_INVALID' });
+    }
+    const current = await readProjectSettings(projectName);
+    const updated = validateProjectSettings({ ...current, ...patch });
+    const existingName = await findExistingProjectName(projectName);
+    const projectPath = resolveProjectPath(existingName);
+    const settingsPath = paths.resolveProjectSettingsPath(root, existingName);
+    if (!paths.isWithinDirectory(projectPath, settingsPath)) {
+      throw new RangeError('Project settings path is outside the projects directory.');
+    }
+    await fileSystem.writeJsonAtomically(settingsPath, updated);
+    return updated;
+  }
+
+  function updateProjectSettings(projectName, patch) {
+    return enqueueMutation(() => updateProjectSettingsExclusive(projectName, patch));
+  }
+
+  function setDefaultAgentProfile(projectName, profile) {
+    if (profile !== null && profile !== undefined) validateAgentProfile(profile);
+    return enqueueMutation(async () => {
+      const current = await readProjectSettings(projectName);
+      const patch = profile == null ? { default_agent_profile_id: '', default_agent_profile_snapshot: null }
+        : { default_agent_profile_id: profile.id, default_agent_profile_snapshot: validateAgentProfile(profile) };
+      const updated = validateProjectSettings({ ...current, ...patch });
+      const existingName = await findExistingProjectName(projectName);
+      const projectPath = resolveProjectPath(existingName);
+      const settingsPath = paths.resolveProjectSettingsPath(root, existingName);
+      if (!paths.isWithinDirectory(projectPath, settingsPath)) throw new RangeError('Project settings path is outside the projects directory.');
+      await fileSystem.writeJsonAtomically(settingsPath, updated);
+      return { default_agent_profile_id: updated.default_agent_profile_id, default_agent_profile_snapshot: updated.default_agent_profile_snapshot };
+    });
+  }
+
+  async function getProjectQuickRequests(projectName) {
+    const settings = await readProjectSettings(projectName);
+    try { return validateQuickRequestTemplates(Object.hasOwn(settings, 'quick_requests') ? settings.quick_requests : []); }
+    catch (cause) {
+      throw Object.assign(new TypeError('Project quick request catalog is invalid.'), {
+        code: 'PROJECT_QUICK_REQUESTS_INVALID', cause,
+      });
+    }
+  }
+
+  function setProjectQuickRequests(projectName, templates) {
+    const validated = validateQuickRequestTemplates(templates);
+    return enqueueMutation(async () => {
+      const current = await readProjectSettings(projectName);
+      const updated = { ...current, quick_requests: validated };
+      const existingName = await findExistingProjectName(projectName);
+      const projectPath = resolveProjectPath(existingName);
+      const settingsPath = paths.resolveProjectSettingsPath(root, existingName);
+      if (!paths.isWithinDirectory(projectPath, settingsPath)) {
+        throw new RangeError('Project settings path is outside the project directory.');
+      }
+      await fileSystem.writeJsonAtomically(settingsPath, updated);
+      return validated;
+    });
+  }
+
+  async function getProjectPromptComponents(projectName) {
+    const settings = await readProjectSettings(projectName);
+    if (!Object.hasOwn(settings, 'prompt_components')) return [];
+    if (!Array.isArray(settings.prompt_components)) {
+      throw Object.assign(new TypeError('Project prompt components are invalid.'), { code: 'PROJECT_PROMPT_COMPONENTS_INVALID' });
+    }
+    return structuredClone(settings.prompt_components);
+  }
+
+  function setProjectPromptComponents(projectName, components, availableRoleIds) {
+    const validated = validatePromptComponents(components, availableRoleIds);
+    return enqueueMutation(async () => {
+      const current = await readProjectSettings(projectName);
+      const updated = { ...current, prompt_components: validated };
+      const existingName = await findExistingProjectName(projectName);
+      const projectPath = resolveProjectPath(existingName);
+      const settingsPath = paths.resolveProjectSettingsPath(root, existingName);
+      if (!paths.isWithinDirectory(projectPath, settingsPath)) {
+        throw Object.assign(new RangeError('Project settings path is outside the project directory.'), { code: 'UNSAFE_PROJECT_PATH' });
+      }
+      await fileSystem.writeJsonAtomically(settingsPath, updated);
+      return { component_count: validated.length };
+    });
+  }
+
+  function setProjectPromptCatalog(projectName, catalog, availableRoleIds) {
+    const prompt_components = validatePromptComponents(catalog?.prompt_components, availableRoleIds);
+    const quick_requests = validateQuickRequestTemplates(catalog?.quick_requests);
+    const response_refinements = validateResponseRefinementTemplates(catalog?.response_refinements);
+    return enqueueMutation(async () => {
+      const current = await readProjectSettings(projectName);
+      const updated = { ...current, prompt_components, quick_requests, response_refinements };
+      const existingName = await findExistingProjectName(projectName);
+      const projectPath = resolveProjectPath(existingName);
+      const settingsPath = paths.resolveProjectSettingsPath(root, existingName);
+      if (!paths.isWithinDirectory(projectPath, settingsPath)) throw new RangeError('Project settings path is outside the project directory.');
+      await fileSystem.writeJsonAtomically(settingsPath, updated);
+      return { prompt_component_count: prompt_components.length, quick_request_count: quick_requests.length,
+        response_refinement_count: response_refinements.length };
+    });
+  }
+
+  async function renameProjectExclusive(oldName, newName) {
+    validateProjectName(newName);
+    const existingOldName = await findExistingProjectName(oldName);
+    const existingNames = await listProjectNames();
+    if (existingNames.some((candidate) => candidate.toLowerCase() === newName.toLowerCase())) {
+      throw Object.assign(new Error('Project already exists.'), { code: 'PROJECT_EXISTS' });
+    }
+    const sourcePath = resolveProjectPath(existingOldName);
+    const targetPath = resolveProjectPath(newName);
+    await fileSystem.renameDirectory(sourcePath, targetPath);
+    return { previousName: existingOldName, name: newName, path: targetPath };
+  }
+
+  function renameProject(oldName, newName) {
+    return enqueueMutation(() => renameProjectExclusive(oldName, newName));
+  }
+
+  function deleteProject(projectName) {
+    return enqueueMutation(async () => {
+      const existingName = await findExistingProjectName(projectName);
+      const projectPath = resolveProjectPath(existingName);
+      await fileSystem.removeProjectDirectory(root, projectPath);
+      return { name: existingName };
+    });
+  }
+
+  return Object.freeze({
+    listProjectNames,
+    createProject,
+    renameProject,
+    deleteProject,
+    getProjectSettings: readProjectSettings,
+    updateProjectSettings,
+    getProjectQuickRequests,
+    setProjectQuickRequests,
+    getPromptComponents: getProjectPromptComponents,
+    setPromptComponents: setProjectPromptComponents,
+    setPromptCatalog: setProjectPromptCatalog,
+    getPromptVersionMetadata,
+    mutatePromptVersionMetadata,
+    setDefaultAgentProfile,
+  });
+}

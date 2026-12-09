@@ -1,0 +1,42 @@
+{
+  "name": "ataraxia",
+  "productName": "Ataraxia",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "src/electron/bootstrap.js",
+  "description": "Ataraxia desktop application",
+  "scripts": {
+    "postinstall": "install-electron && node scripts/ensure-electron-windows-sandbox-access.js",
+    "test": "node tests-node/run-test-and-prune.js",
+    "evidence:prune": "node tests-node/prune-evidence.js",
+    "evidence:prune:apply": "node tests-node/prune-evidence.js --apply",
+    "smoke:command": "node tests-node/run-smoke-and-prune.js run-command-runner-smoke.js",
+    "smoke:executor-process": "node tests-node/run-smoke-and-prune.js run-executor-process-smoke.js",
+    "smoke:workspace-embedding-loopback": "node tests-node/run-smoke-and-prune.js run-workspace-embedding-loopback-smoke.js",
+    "smoke:mcp-stdio": "node tests-node/run-smoke-and-prune.js run-mcp-stdio-smoke.js",
+    "smoke:mcp-http-loopback": "node tests-node/run-smoke-and-prune.js run-mcp-http-loopback-smoke.js",
+    "smoke:mcp-oauth-loopback": "node tests-node/run-smoke-and-prune.js run-mcp-oauth-loopback-smoke.js",
+    "smoke:web-research-loopback": "node tests-node/run-smoke-and-prune.js run-web-research-loopback-smoke.js",
+    "smoke:audio-transcription-loopback": "node tests-node/run-smoke-and-prune.js run-audio-transcription-loopback-smoke.js",
+    "smoke:prompt-autocomplete-loopback": "node tests-node/run-smoke-and-prune.js run-prompt-autocomplete-loopback-smoke.js",
+    "smoke:electron-runtime": "node tests-node/run-smoke-and-prune.js run-electron-runtime-smoke.js",
+    "smoke:electron": "node tests-node/run-smoke-and-prune.js run-electron-gui-smoke.js",
+    "smoke:packaged-electron": "node tests-node/run-smoke-and-prune.js run-packaged-electron-smoke.js",
+    "package:desktop": "node scripts/package-electron.js",
+    "diagnostics:collect": "node scripts/collect-diagnostics.js",
+    "workflow:diagnose": "node scripts/diagnose-workflow.js",
+    "start": "electron .",
+    "smoke:koboldcpp-process": "node tests-node/run-smoke-and-prune.js run-koboldcpp-process-smoke.js"
+  },
+  "devDependencies": {
+    "@electron/asar": "4.3.4",
+    "@electron/packager": "20.3.1",
+    "electron": "45.6.1"
+  },
+  "dependencies": {
+    "fast-xml-parser": "5.12.1",
+    "pdfjs-dist": "6.5.438"
+  }
+}

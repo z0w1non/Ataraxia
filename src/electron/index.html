@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>Ataraxia</title>
+  </head>
+  <body>
+    <main aria-labelledby="app-title">
+      <a id="skip-navigation-link" class="skip-navigation-link" href="#primary-view">主作業領域へ移動</a>
+      <header>
+        <h1 id="app-title">Ataraxia</h1>
+        <p id="app-description">プロジェクトを選択または作成します。</p>
+        <button id="settings-view-toggle" type="button" aria-keyshortcuts="Control+," aria-expanded="false" aria-controls="settings-panel">設定を開く (Ctrl+,)</button>
+        <details id="keyboard-shortcuts-details">
+          <summary>キーボードショートカット</summary>
+          <p id="keyboard-shortcuts-help">Ctrl+Nで新しいSession、Ctrl+Kでセッション検索（依頼欄ではインラインコード）、Ctrl+Lで依頼欄へ移動、Ctrl+,で設定と会話を切替。依頼欄ではCtrl+Enterで送信、Ctrl+B／Ctrl+I／Ctrl+KでMarkdown書式を切替。ウィンドウ操作は依頼欄と検索欄で有効、ほかのフォーム入力中は無効です。</p>
+        </details>
+      </header>
+      <p id="json-repair-status" role="status" aria-live="polite"></p>
+      <dialog id="json-repair-dialog" aria-labelledby="json-repair-title" aria-describedby="json-repair-message">
+        <h2 id="json-repair-title">JSON ファイルの修復</h2>
+        <p id="json-repair-message">利用者データの破損が見つかりました。バックアップを作成して修復しますか？</p>
+        <p id="json-repair-problem"></p>
+        <p id="json-repair-loss-warning">破損箇所から完全に復元できない値は、修復後に失われる場合があります。</p>
+        <dl>
+          <dt>対象</dt><dd id="json-repair-path"></dd>
+          <dt>保持できる項目</dt><dd id="json-repair-recovered"></dd>
+          <dt>既定値で補う項目</dt><dd id="json-repair-defaulted"></dd>
+          <dt>修復前バックアップ</dt><dd id="json-repair-backup"></dd>
+        </dl>
+        <div class="json-repair-actions">
+          <button id="json-repair-cancel" type="button" autofocus>キャンセル</button>
+          <button id="json-repair-confirm" class="danger" type="button">このJSONを修復する</button>
+        </div>
+      </dialog>
+      <dialog id="discard-draft-dialog" aria-labelledby="discard-draft-title" aria-describedby="discard-draft-message">
+        <h2 id="discard-draft-title">未送信の依頼を破棄しますか？</h2>
+        <p id="discard-draft-message"></p>
+        <div class="quick-request-actions">
+          <button id="discard-draft-cancel" type="button" autofocus>破棄しない</button>
+          <button id="discard-draft-confirm" class="danger" type="button">破棄して新しいSessionを作成</button>
+        </div>
+      </dialog>
+      <dialog id="project-delete-dialog" class="confirmation-dialog" aria-labelledby="project-delete-title" aria-describedby="project-delete-description project-delete-message">
+        <h2 id="project-delete-title">プロジェクトを削除しますか？</h2>
+        <p id="project-delete-description">プロジェクトの配下データもすべて削除され、元に戻せません。</p>
+        <p id="project-delete-message"></p>
+        <p id="project-delete-status" role="status" aria-live="polite"></p>
+        <div class="quick-request-actions">
+          <button id="project-delete-cancel" type="button" autofocus>キャンセル</button>
+          <button id="project-delete-confirm" class="danger" type="button">プロジェクトを削除する</button>
+        </div>
+      </dialog>
+      <div id="app-workspace">
+      <nav id="project-sidebar" aria-label="プロジェクトとセッション">
+      <section aria-labelledby="projects-title">
+        <h2 id="projects-title">プロジェクト</h2>
+        <form id="project-create-form">
+          <label for="project-name">プロジェクト名</label>
+          <div class="project-create-row">
+            <input id="project-name" name="name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}" autocomplete="off" />
+            <button id="project-create-button" type="submit">作成</button>
+          </div>
+        </form>
+        <label for="project-session-search">セッションを検索</label>
+        <div class="search-input project-session-search-input">
+          <span class="search-input-icon" aria-hidden="true"></span>
+          <input id="project-session-search" type="search" maxlength="256" autocomplete="off" aria-keyshortcuts="Control+K" aria-describedby="project-session-search-help" placeholder="セッション名・本文を検索" />
+        </div>
+          <p id="project-session-search-help" class="input-help">語句を入力してセッションを検索します。</p>
+          <details id="session-search-syntax-details">
+            <summary>検索構文</summary>
+            <p id="project-session-search-syntax-help" class="input-help">語句はすべて一致します。ORで代替語、「複数語」で句、末尾*で前方一致します。tag:名前、tag:none、project:名前、pinned:true|false、archived:true|falseで絞り込めます。case:で本文の大文字小文字を区別します。</p>
+          </details>
+        <p id="project-session-search-status" role="status" aria-live="polite"></p>
+        <p id="project-status" role="status" aria-live="polite"></p>
+        <details id="agent-profile-tools-details" class="sidebar-secondary-tools">
+          <summary>作業プロフィール</summary>
+          <button id="agent-profile-manage-open" type="button">作業プロフィールを管理</button>
+          <button id="agent-profile-import-sillytavern" type="button">SillyTavernキャラクターカードを取り込む</button>
+          <button id="agent-profile-import-openwebui" type="button">Open WebUI Skillsを取り込む</button>
+        </details>
+        <details id="recent-sessions-details">
+          <summary>最近のセッション</summary>
+          <ul id="recent-session-list" aria-label="最近のセッション一覧" aria-busy="false"></ul>
+          <p id="recent-session-status" role="status" aria-live="polite"></p>
+        </details>
+        <ul id="project-list" aria-label="プロジェクト一覧" aria-busy="false"></ul>
+      </section>
+      </nav>
+      <div id="primary-view" role="region" aria-label="主作業領域" tabindex="-1">
+      <div id="settings-panel" hidden>
+      <section aria-labelledby="model-settings-title">
+        <label for="settings-search">設定を検索</label>
+        <div class="search-input">
+          <span class="search-input-icon" aria-hidden="true"></span>
+          <input id="settings-search" type="search" maxlength="256" autocomplete="off" />
+        </div>
+        <p id="settings-search-status" role="status" aria-live="polite"></p>
+        <details id="display-settings-details">
+          <summary>表示設定</summary>
+          <label for="gui-theme-select">画面テーマ</label>
+          <select id="gui-theme-select" aria-describedby="gui-theme-status">
+            <option value="system">システム設定に合わせる</option>
+            <option value="light">ライト</option>
+            <option value="dark">ダーク</option>
+          </select>
+          <p id="gui-theme-status" role="status" aria-live="polite"></p>
+          <label for="gui-font-scale">会話の文字サイズ</label>
+          <input id="gui-font-scale" type="range" min="80" max="140" step="10" />
+          <output id="gui-font-scale-value" for="gui-font-scale"></output>
+          <label for="gui-conversation-width">会話の幅</label>
+          <input id="gui-conversation-width" type="range" min="25" max="100" step="5" />
+          <output id="gui-conversation-width-value" for="gui-conversation-width"></output>
+          <label><input id="gui-reduce-motion" type="checkbox" /> 動きを減らす</label>
+          <label><input id="gui-auto-scroll" type="checkbox" /> 新しい応答へ自動追従</label>
+          <p id="gui-display-status" role="status" aria-live="polite"></p>
+        </details>
+        <details id="model-settings-details">
+          <summary id="model-settings-title">モデル接続と生成設定</summary>
+          <form id="model-settings-form">
+            <fieldset id="koboldcpp-model-file-selection">
+              <legend>KoboldCppモデル</legend>
+              <p id="koboldcpp-model-file-current" role="status" aria-live="polite">モデル未選択</p>
+              <label for="koboldcpp-model-file-list">配置済みGGUFモデル</label>
+              <select id="koboldcpp-model-file-list"><option value="">モデル一覧を読み込み中</option></select>
+              <button id="koboldcpp-model-file-select" type="button">GGUFモデルファイルを選択</button>
+              <p id="koboldcpp-transcription-model-current" role="status" aria-live="polite">音声認識モデル未選択</p>
+              <label for="koboldcpp-transcription-model-list">配置済み音声認識モデル</label>
+              <select id="koboldcpp-transcription-model-list"><option value="">モデル一覧を読み込み中</option></select>
+              <button id="koboldcpp-transcription-model-select" type="button">音声認識モデル（.bin／.gguf）を選択</button>
+              <p id="koboldcpp-embedding-model-current" role="status" aria-live="polite">Embeddingモデル未選択</p>
+              <label for="koboldcpp-embedding-model-list">配置済みEmbeddingモデル</label>
+              <select id="koboldcpp-embedding-model-list"><option value="">モデル一覧を読み込み中</option></select>
+              <button id="koboldcpp-embedding-model-select" type="button">Embeddingモデル（.gguf）を選択</button>
+              <button id="koboldcpp-models-refresh" type="button">モデル一覧を更新</button>
+            </fieldset>
+            <fieldset id="koboldcpp-build-selection">
+              <legend>KoboldCpp実行ビルド候補</legend>
+              <label for="koboldcpp-build-request">自動判定または明示選択</label>
+              <select id="koboldcpp-build-request">
+                <option value="auto">自動判定</option><option value="cuda">CUDA</option>
+                <option value="nocuda">CUDAなし</option><option value="oldpc">旧世代PC向け</option>
+              </select>
+              <button id="koboldcpp-build-detect" type="button">候補を調べる</button>
+              <button id="koboldcpp-install" type="button">公式最新版を取得・検証して配置</button>
+              <button id="koboldcpp-start" type="button">ローカルKoboldCppを起動する</button>
+              <button id="koboldcpp-stop" type="button" disabled>ローカルKoboldCppを停止する</button>
+              <p id="koboldcpp-process-status" role="status" aria-live="polite">停止中</p>
+              <p id="koboldcpp-build-status" role="status" aria-live="polite"></p>
+            </fieldset>
+            <label for="model-profile-select">ローカル接続プロファイル</label>
+            <select id="model-profile-select" name="active_connection_profile_id"></select>
+            <label><input id="model-thinking-enabled" type="checkbox" /> 思考モードを有効にする</label>
+            <label for="model-request-parameters">生成パラメータのJSONオブジェクト</label>
+            <textarea id="model-request-parameters" name="request_parameters" required maxlength="16384"
+              rows="8" spellcheck="false"></textarea>
+            <label for="model-parameter-preset-select">共有モデルパラメータプリセット</label>
+            <select id="model-parameter-preset-select" disabled></select>
+            <div class="model-preset-actions">
+              <button id="model-parameter-preset-apply" type="button" disabled>選択したプリセットを適用</button>
+              <input id="model-parameter-preset-name" type="text" maxlength="64" placeholder="個人プリセット名" aria-label="個人プリセット名" />
+              <button id="model-parameter-preset-create" type="button">現在の値を個人プリセットとして保存</button>
+              <button id="model-parameter-preset-save" type="button" disabled>選択中の個人プリセットを更新</button>
+              <button id="model-parameter-preset-rename" type="button" disabled>選択中の個人プリセット名を変更</button>
+              <button id="model-parameter-preset-delete" type="button" disabled>選択中の個人プリセットを削除</button>
+              <button id="model-parameter-preset-import" type="button">外部JSONからプリセットを取り込む</button>
+            </div>
+            <button id="model-settings-save" type="submit">モデル設定を保存</button>
+          </form>
+          <p id="model-settings-status" role="status" aria-live="polite"></p>
+          <dialog id="model-parameter-preset-delete-dialog" class="confirmation-dialog" aria-labelledby="model-parameter-preset-delete-title" aria-describedby="model-parameter-preset-delete-message model-parameter-preset-delete-status">
+            <h3 id="model-parameter-preset-delete-title">個人プリセットの削除</h3>
+            <p id="model-parameter-preset-delete-message"></p>
+            <p id="model-parameter-preset-delete-status" role="status" aria-live="polite"></p>
+            <div class="model-preset-actions">
+              <button id="model-parameter-preset-delete-cancel" type="button" autofocus>キャンセル</button>
+              <button id="model-parameter-preset-delete-confirm" class="danger" type="button">この個人プリセットを削除する</button>
+            </div>
+          </dialog>
+          <dialog id="model-parameter-preset-import-dialog" aria-labelledby="model-parameter-preset-import-title">
+            <h3 id="model-parameter-preset-import-title">モデルパラメータプリセットの取込確認</h3>
+            <p id="model-parameter-preset-import-message"></p>
+            <label for="model-parameter-preset-import-review">取り込む名前と生成パラメータ（JSON）</label>
+            <textarea id="model-parameter-preset-import-review" rows="12" spellcheck="false"></textarea>
+            <div class="model-preset-actions">
+              <button id="model-parameter-preset-import-cancel" type="button" autofocus>キャンセル</button>
+              <button id="model-parameter-preset-import-confirm" type="button">表示内容を取り込む</button>
+            </div>
+          </dialog>
+          <details id="model-profile-manager">
+            <summary>接続profileを管理</summary>
+            <form id="model-profile-editor-form">
+              <label for="model-profile-manage-select">編集する接続profile</label>
+              <select id="model-profile-manage-select"></select>
+              <label for="model-profile-name">表示名</label>
+              <input id="model-profile-name" required maxlength="64" autocomplete="off" />
+              <label for="model-profile-host">Loopback host</label>
+              <input id="model-profile-host" required maxlength="255" autocomplete="off" />
+              <label for="model-profile-port">Port</label>
+              <input id="model-profile-port" type="number" required min="1" max="65535" step="1" />
+              <label for="model-profile-protocol">Protocol</label>
+              <select id="model-profile-protocol">
+                <option value="koboldcpp">KoboldCpp</option>
+                <option value="openai-chat-completions">OpenAI Chat Completions</option>
+              </select>
+              <label for="model-profile-model-id">Model ID</label>
+              <input id="model-profile-model-id" maxlength="256" autocomplete="off" />
+              <label for="model-profile-generate-path">Completion API path</label>
+              <input id="model-profile-generate-path" required maxlength="1024" />
+              <label for="model-profile-token-path">Tokenizer API path</label>
+              <input id="model-profile-token-path" required maxlength="1024" />
+              <label for="model-profile-token-format">Tokenizer request format</label>
+              <select id="model-profile-token-format">
+                <option value="messages">messages</option>
+                <option value="lmstudio-sdk">lmstudio-sdk</option>
+              </select>
+              <label for="model-profile-token-field">Tokenizer response field</label>
+              <select id="model-profile-token-field">
+                <option value="value">value</option>
+                <option value="count">count</option>
+                <option value="tokens">tokens</option>
+              </select>
+              <label for="model-profile-embedding-id">Embedding Model ID（省略可）</label>
+              <input id="model-profile-embedding-id" maxlength="256" autocomplete="off" />
+              <label for="model-profile-embedding-path">Embedding API path</label>
+              <input id="model-profile-embedding-path" required maxlength="1024" />
+              <fieldset id="model-profile-media-types">
+                <legend>入力メディア能力</legend>
+                <label><input type="checkbox" value="image" /> 画像</label>
+                <label><input type="checkbox" value="audio" /> 音声</label>
+              </fieldset>
+              <div class="model-profile-actions">
+                <button id="model-profile-test-connection" type="button">接続をテスト</button>
+                <button id="model-profile-new" type="button">新しいprofile</button>
+                <button id="model-profile-save" type="submit">profileを保存</button>
+                <button id="model-profile-delete" type="button">profileを削除</button>
+              </div>
+            </form>
+            <p id="model-profile-status" role="status" aria-live="polite"></p>
+          </details>
+          <dialog id="model-profile-delete-dialog" class="confirmation-dialog" aria-labelledby="model-profile-delete-title" aria-describedby="model-profile-delete-message model-profile-delete-status">
+            <h3 id="model-profile-delete-title">接続profileを削除</h3>
+            <p id="model-profile-delete-message"></p>
+            <p id="model-profile-delete-status" role="status" aria-live="polite"></p>
+            <div class="model-profile-actions">
+              <button id="model-profile-delete-cancel" type="button" autofocus>キャンセル</button>
+              <button id="model-profile-delete-confirm" class="danger" type="button">profileを削除する</button>
+            </div>
+          </dialog>
+        </details>
+      </section>
+      <section aria-labelledby="mcp-settings-title">
+        <details id="mcp-settings-details">
+          <summary id="mcp-settings-title">MCPサーバー連携</summary>
+          <p>保存したMCPサーバーへ一覧取得・resource読取・ツール実行を行います。外部から取得した内容は未検証データとして表示し、挿入操作まで会話へ渡しません。</p>
+          <form id="mcp-settings-form">
+            <label for="mcp-settings-json">MCPサーバー設定のJSON配列</label>
+            <textarea id="mcp-settings-json" required maxlength="65536" rows="10" spellcheck="false"></textarea>
+            <button id="mcp-settings-save" type="submit">MCP設定を保存</button>
+          </form>
+          <p id="mcp-settings-status" role="status" aria-live="polite"></p>
+          <label for="mcp-server-select">tools/listを取得するサーバー</label>
+          <select id="mcp-server-select"></select>
+          <label for="mcp-bearer-token">Streamable HTTP Bearer token</label>
+          <input id="mcp-bearer-token" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false">
+          <button id="mcp-bearer-save" type="button">Bearer tokenを暗号化して保存</button>
+          <button id="mcp-bearer-delete" type="button" disabled>保存済みBearer tokenを削除</button>
+          <p id="mcp-bearer-status" role="status" aria-live="polite"></p>
+          <label for="mcp-oauth-client-id">OAuth公開client ID</label>
+          <input id="mcp-oauth-client-id" type="text" maxlength="512" autocomplete="off" spellcheck="false">
+          <label for="mcp-oauth-scopes">OAuth scope（空白区切り、省略可）</label>
+          <input id="mcp-oauth-scopes" type="text" maxlength="4096" autocomplete="off" spellcheck="false">
+          <button id="mcp-oauth-connect" type="button" disabled>OAuth認証を開始</button>
+          <button id="mcp-oauth-cancel" type="button" disabled>OAuth認証をキャンセル</button>
+          <button id="mcp-oauth-disconnect" type="button" disabled>OAuth接続を解除</button>
+          <p id="mcp-oauth-status" role="status" aria-live="polite"></p>
+          <dialog id="mcp-oauth-disconnect-dialog" aria-labelledby="mcp-oauth-disconnect-title" aria-describedby="mcp-oauth-disconnect-description mcp-oauth-disconnect-status" class="confirmation-dialog">
+            <h3 id="mcp-oauth-disconnect-title">OAuth接続を解除</h3>
+            <p id="mcp-oauth-disconnect-description">認可サーバーへ保存済みrefresh tokenとaccess tokenの失効を要求します。両方の失効が成功した場合だけ、この端末の暗号化資格情報とclient ID設定を削除します。</p>
+            <p id="mcp-oauth-disconnect-status" role="status" aria-live="polite"></p>
+            <div class="mcp-tool-confirmation-actions">
+              <button id="mcp-oauth-disconnect-cancel" type="button" autofocus>キャンセル</button>
+              <button id="mcp-oauth-disconnect-confirm" class="danger" type="button">OAuth接続を解除する</button>
+            </div>
+          </dialog>
+          <button id="mcp-tools-discover" type="button">tools/listを取得</button>
+          <button id="mcp-resources-open" type="button">MCP resourcesを閲覧</button>
+          <button id="mcp-prompts-open" type="button">MCP promptsを閲覧</button>
+          <pre id="mcp-tools-result" aria-label="取得したMCPツール一覧"></pre>
+          <form id="mcp-tool-call-form">
+            <label for="mcp-tool-select">実行するツール</label>
+            <select id="mcp-tool-select" disabled></select>
+            <label for="mcp-tool-arguments">ツール引数のJSONオブジェクト</label>
+            <textarea id="mcp-tool-arguments" required maxlength="65536" rows="6" spellcheck="false">{}</textarea>
+            <button id="mcp-tool-review" type="submit" disabled>引数を確認する</button>
+          </form>
+          <p id="mcp-tool-call-status" role="status" aria-live="polite"></p>
+          <pre id="mcp-tool-call-result" aria-label="MCPツールの未検証結果"></pre>
+          <dialog id="mcp-tool-confirmation-dialog" aria-labelledby="mcp-tool-confirmation-title" aria-describedby="mcp-tool-confirmation-summary mcp-tool-confirmation-arguments-label" class="confirmation-dialog">
+            <h3 id="mcp-tool-confirmation-title">MCPツールの実行を確認</h3>
+            <p id="mcp-tool-confirmation-summary"></p>
+            <p id="mcp-tool-confirmation-arguments-label">実行する引数（JSON）</p>
+            <pre id="mcp-tool-confirmation-arguments" aria-labelledby="mcp-tool-confirmation-arguments-label"></pre>
+            <div class="mcp-tool-confirmation-actions">
+              <button id="mcp-tool-confirmation-cancel" type="button" autofocus>キャンセル</button>
+              <button id="mcp-tool-confirmation-accept" class="danger" type="button">この引数で実行する</button>
+            </div>
+          </dialog>
+          <dialog id="mcp-prompt-dialog" aria-labelledby="mcp-prompt-title">
+            <h3 id="mcp-prompt-title">MCP promptを取得</h3>
+            <p>取得内容は未検証の外部データです。確認後、明示操作でComposerへ挿入できます。</p>
+            <label for="mcp-prompt-select">prompt</label>
+            <select id="mcp-prompt-select" disabled></select>
+            <p id="mcp-prompt-schema-label">広告された引数schema（読み取り専用）</p>
+            <pre id="mcp-prompt-schema" aria-labelledby="mcp-prompt-schema-label"></pre>
+            <label for="mcp-prompt-arguments">引数JSON</label>
+            <textarea id="mcp-prompt-arguments" rows="5" spellcheck="false">{}</textarea>
+            <button id="mcp-prompt-discover" type="button">prompt一覧を取得</button>
+            <button id="mcp-prompt-get" type="button" disabled>選択したpromptを取得</button>
+            <label for="mcp-prompt-preview">読み取り専用の取得結果</label>
+            <textarea id="mcp-prompt-preview" readonly rows="10"></textarea>
+            <p id="mcp-prompt-status" role="status" aria-live="polite"></p>
+            <div class="mcp-tool-confirmation-actions">
+              <button id="mcp-prompt-close" type="button" autofocus>閉じる</button>
+              <button id="mcp-prompt-insert" type="button" disabled>確認した内容をComposerへ挿入</button>
+            </div>
+          </dialog>
+          <dialog id="mcp-resource-dialog" aria-labelledby="mcp-resource-title">
+            <h3 id="mcp-resource-title">MCP resourceを閲覧</h3>
+            <p>resource本文は未検証の外部データです。内容を確認してからComposerへ挿入してください。</p>
+            <label for="mcp-resource-select">resourceまたはresource template</label>
+            <select id="mcp-resource-select" disabled></select>
+            <div id="mcp-resource-template-fields"></div>
+            <p id="mcp-resource-uri" role="status" aria-live="polite"></p>
+            <button id="mcp-resource-discover" type="button">一覧を取得</button>
+            <button id="mcp-resource-read" type="button" disabled>選択したresourceを読む</button>
+            <label for="mcp-resource-preview">読み取り専用の本文</label>
+            <textarea id="mcp-resource-preview" readonly maxlength="524288" rows="10"></textarea>
+            <p id="mcp-resource-status" role="status" aria-live="polite"></p>
+            <div class="mcp-tool-confirmation-actions">
+              <button id="mcp-resource-cancel" type="button" autofocus>閉じる</button>
+              <button id="mcp-resource-insert" type="button" disabled>確認した本文をComposerへ挿入</button>
+            </div>
+          </dialog>
+        </details>
+      </section>
+      <section aria-labelledby="command-policy-title">
+        <details id="command-policy-details">
+          <summary id="command-policy-title">グローバルなコマンド許可規則</summary>
+          <p>実行を許可する実行ファイルと引数をJSONで管理します。許可した規則は承認画面に表示されます。</p>
+          <form id="command-policy-form">
+            <label for="command-policy-json">許可規則のJSON配列</label>
+            <textarea id="command-policy-json" name="rules" required maxlength="65536" rows="10" spellcheck="false"></textarea>
+            <button id="command-policy-save" type="submit">許可規則を保存</button>
+          </form>
+          <p id="command-policy-status" role="status" aria-live="polite"></p>
+        </details>
+      </section>
+      <section id="command-approval-section" aria-labelledby="command-approval-title" hidden>
+        <h2 id="command-approval-title">このセッションのコマンド承認</h2>
+        <p id="command-approval-status" role="status" aria-live="polite"></p>
+        <form id="command-approval-form">
+          <fieldset id="command-approval-list">
+            <legend>実行を許可するコマンド</legend>
+          </fieldset>
+          <button id="command-approval-save" type="submit">承認を保存</button>
+        </form>
+      </section>
+      <section aria-labelledby="openapi-settings-title">
+        <details id="openapi-settings-details">
+          <summary id="openapi-settings-title">OpenAPI連携</summary>
+          <p>登録したOpenAPI 3.0／3.1仕様から操作を選び、要求確認後に実行します。応答は未検証データとして表示します。</p>
+          <form id="openapi-settings-form">
+            <label for="openapi-settings-json">OpenAPI server設定のJSON配列</label>
+            <textarea id="openapi-settings-json" required maxlength="131072" rows="6" spellcheck="false"></textarea>
+            <button id="openapi-settings-save" type="submit">OpenAPI設定を保存</button>
+          </form>
+          <p id="openapi-settings-status" role="status" aria-live="polite"></p>
+          <label for="openapi-server-select">操作するサーバー</label>
+          <select id="openapi-server-select"></select>
+          <label for="openapi-credential-scheme">認証スキーム名</label>
+          <input id="openapi-credential-scheme" maxlength="128" autocomplete="off" spellcheck="false">
+          <label for="openapi-credential-secret">Bearer tokenまたはheader API key</label>
+          <input id="openapi-credential-secret" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false">
+          <button id="openapi-credential-save" type="button">資格情報を暗号化して保存</button>
+          <button id="openapi-credential-delete" type="button" disabled>保存済み資格情報を削除</button>
+          <p id="openapi-credential-status" role="status" aria-live="polite"></p>
+          <dialog id="openapi-credential-delete-dialog" aria-labelledby="openapi-credential-delete-title" aria-describedby="openapi-credential-delete-description openapi-credential-delete-status" class="confirmation-dialog">
+            <h3 id="openapi-credential-delete-title">OpenAPI資格情報を削除</h3>
+            <p id="openapi-credential-delete-description">選択中サーバーの認証スキームに保存した資格情報を、この端末から削除します。</p>
+            <p id="openapi-credential-delete-status" role="status" aria-live="polite"></p>
+            <button id="openapi-credential-delete-cancel" type="button" autofocus>キャンセル</button>
+            <button id="openapi-credential-delete-confirm" class="danger" type="button">資格情報を削除する</button>
+          </dialog>
+          <button id="openapi-discover" type="button">操作一覧を取得</button>
+          <label for="openapi-operation-select">OpenAPI操作</label>
+          <select id="openapi-operation-select" disabled></select>
+          <pre id="openapi-operation-schema" aria-label="操作の入力schema"></pre>
+          <form id="openapi-run-form">
+            <label for="openapi-operation-arguments">入力値JSON</label>
+            <textarea id="openapi-operation-arguments" required maxlength="65536" rows="6" spellcheck="false">{}</textarea>
+            <button id="openapi-run" type="submit" disabled>要求を確認して実行</button>
+          </form>
+          <p id="openapi-operation-status" role="status" aria-live="polite"></p>
+          <pre id="openapi-operation-result" aria-label="OpenAPIの未検証応答"></pre>
+          <button id="openapi-result-insert" type="button" disabled>未検証応答を入力欄へ挿入</button>
+        </details>
+      </section>
+      <section aria-labelledby="web-search-settings-title">
+        <details id="web-search-settings-details">
+          <summary id="web-search-settings-title">Web検索設定</summary>
+          <form id="web-search-settings-form">
+            <label><input id="web-search-enabled" type="checkbox"> Web検索を有効にする</label>
+            <label for="web-search-endpoint">SearXNG互換API endpoint</label>
+            <input id="web-search-endpoint" maxlength="2048" autocomplete="url">
+            <label for="web-search-maximum-results">最大検索結果数</label>
+            <input id="web-search-maximum-results" type="number" min="1" max="10" step="1" required>
+            <button id="web-search-settings-save" type="submit">Web検索設定を保存</button>
+          </form>
+          <p id="web-search-settings-status" role="status" aria-live="polite"></p>
+        </details>
+      </section>
+      </div>
+      <section id="conversation-panel" aria-labelledby="conversation-title">
+        <h2 id="conversation-title">会話</h2>
+        <p id="selected-session" role="status" aria-live="polite">セッションを選択していません。</p>
+        <p id="workflow-status" role="status" aria-live="polite" aria-atomic="true"></p>
+        <div class="conversation-header-actions">
+          <button id="temporary-chat-open" type="button">一時チャットを開く</button>
+        </div>
+        <details id="side-chat-details" class="composer-secondary-tools">
+          <summary>追加の会話</summary>
+          <button id="side-chat-open" type="button" disabled>選択中の会話でサイドチャット</button>
+        </details>
+        <ol id="conversation-entries" aria-label="会話履歴"></ol>
+        <form id="conversation-form">
+          <label for="conversation-request">依頼</label>
+          <div id="conversation-composer-tools" class="conversation-header-actions" role="group" aria-label="依頼入力の補助操作">
+            <button id="expand-composer" type="button" hidden>入力欄を拡大</button>
+            <button id="prompt-autocomplete" type="button" disabled>文章を補完</button>
+            <button id="emoji-picker-open" type="button" aria-label="絵文字を挿入" disabled>
+              <img src="../../assets/ui-icons/emoji-picker.svg" alt="" />
+            </button>
+          </div>
+          <div id="conversation-composer-row">
+            <textarea id="conversation-request" name="request" required maxlength="32768" rows="4" disabled aria-keyshortcuts="Control+Enter Control+B Control+I Control+K"></textarea>
+            <button id="conversation-submit" type="submit" disabled>実行</button>
+          </div>
+          <fieldset id="workspace-reference-tools" disabled>
+            <legend>参考文書の添付</legend>
+            <button id="workspace-reference-pick" type="button">workspace文書を選択</button>
+            <ul id="workspace-reference-list" aria-label="選択中の参考文書"></ul>
+            <p id="workspace-reference-status" role="status" aria-live="polite"></p>
+          </fieldset>
+          <details id="reference-tools-details" class="composer-secondary-tools">
+            <summary>参考情報</summary>
+            <button id="web-search-open" type="button" disabled>Webを検索</button>
+            <button id="personal-memory-insert" type="button" disabled>個人メモリをComposerへ挿入</button>
+          </details>
+          <details id="media-tools-details" class="composer-secondary-tools">
+            <summary>メディア処理</summary>
+            <fieldset id="media-tools" disabled>
+              <legend>workspaceメディア</legend>
+            <label for="media-caption-prompt">画像captionへの指示</label>
+            <input id="media-caption-prompt" maxlength="1000">
+            <label for="media-transcription-language">音声の言語</label>
+            <select id="media-transcription-language">
+              <option value="auto">自動判定</option><option value="ja">日本語</option><option value="en">英語</option>
+            </select>
+            <div class="conversation-header-actions">
+              <button id="media-caption-run" type="button">workspace画像をcaption</button>
+              <button id="media-transcription-run" type="button">workspace音声を文字起こし</button>
+              <button id="media-microphone-start" type="button">マイク録音を開始</button>
+              <button id="media-microphone-stop" type="button" disabled>録音を停止</button>
+              <button id="media-microphone-transcribe" type="button" disabled>録音を文字起こし</button>
+            </div>
+            <label for="media-tool-result">結果（編集してから依頼へ挿入）</label>
+            <textarea id="media-tool-result" maxlength="65536" rows="4"></textarea>
+            <button id="media-tool-insert" type="button" disabled>結果を依頼へ挿入</button>
+            <button id="media-tool-discard" type="button" disabled>結果を破棄</button>
+            <p id="media-tool-status" role="status" aria-live="polite"></p>
+            </fieldset>
+          </details>
+          <label for="quick-request-picker" hidden>クイックリクエストを選択</label>
+          <select id="quick-request-picker" hidden aria-label="クイックリクエストを選択"></select>
+        </form>
+        <dialog id="expanded-composer-dialog" class="review-dialog" aria-labelledby="expanded-composer-title">
+          <h3 id="expanded-composer-title">依頼を広く編集</h3>
+          <label for="expanded-composer-editor">依頼</label>
+          <textarea id="expanded-composer-editor" maxlength="32768" rows="16"></textarea>
+          <button id="expanded-composer-close" type="button" autofocus>閉じる</button>
+        </dialog>
+        <dialog id="emoji-picker-dialog" class="review-dialog" aria-labelledby="emoji-picker-title">
+          <h3 id="emoji-picker-title">絵文字を挿入</h3>
+          <div id="emoji-picker-categories"></div>
+          <button id="emoji-picker-close" type="button" autofocus>閉じる</button>
+        </dialog>
+        <dialog id="prompt-autocomplete-dialog" class="review-dialog" aria-labelledby="prompt-autocomplete-title" aria-describedby="prompt-autocomplete-message">
+          <h3 id="prompt-autocomplete-title">文章の補完候補</h3>
+          <p id="prompt-autocomplete-message">候補を確認・編集してください。確定すると、元の下書きの末尾へ追加します。</p>
+          <label for="prompt-autocomplete-review">補完候補</label>
+          <textarea id="prompt-autocomplete-review" maxlength="2048" rows="8"></textarea>
+          <p id="prompt-autocomplete-status" role="status" aria-live="polite"></p>
+          <div class="quick-request-actions">
+            <button id="prompt-autocomplete-cancel" type="button" autofocus>破棄</button>
+            <button id="prompt-autocomplete-accept" class="primary-action" type="button">下書きへ追加</button>
+          </div>
+        </dialog>
+        <dialog id="follow-up-dialog" class="review-dialog" aria-labelledby="follow-up-title" aria-describedby="follow-up-message">
+          <h3 id="follow-up-title">追加の質問候補</h3>
+          <p id="follow-up-message">候補を1つ選択してから依頼欄へ挿入してください。送信は行いません。</p>
+          <div id="follow-up-options" role="group" aria-label="追加の質問候補"></div>
+          <p id="follow-up-status" role="status" aria-live="polite"></p>
+          <div class="dialog-actions">
+            <button id="follow-up-cancel" type="button" autofocus>破棄</button>
+            <button id="follow-up-insert" class="primary-action" type="button" disabled>選択した候補を挿入</button>
+          </div>
+        </dialog>
+        <dialog id="session-tags-dialog" class="review-dialog" aria-labelledby="session-tags-title" aria-describedby="session-tags-message">
+          <h3 id="session-tags-title">セッションタグを編集</h3>
+          <p id="session-tags-message">カンマまたは改行で区切って入力します。空欄で保存するとタグをすべて削除します。</p>
+          <label for="session-tags-input">タグ</label>
+          <textarea id="session-tags-input" maxlength="2048" rows="4"></textarea>
+          <p id="session-tags-status" role="status" aria-live="polite"></p>
+          <div class="dialog-actions">
+            <button id="session-tags-cancel" type="button" autofocus>キャンセル</button>
+              <button id="session-tags-save" class="primary-action" type="button">タグを保存</button>
+          </div>
+        </dialog>
+        <dialog id="web-search-dialog" aria-labelledby="web-search-title">
+          <h3 id="web-search-title">Web検索とページ読取</h3>
+          <p>検索はこのボタンを押したときだけ実行します。結果とページ本文は未検証の外部情報です。</p>
+          <form id="web-search-form">
+            <label for="web-search-query">検索語</label>
+            <input id="web-search-query" maxlength="512" required>
+            <button id="web-search-submit" type="submit">検索</button>
+          </form>
+          <fieldset><legend>参考にする検索結果</legend><div id="web-search-results"></div></fieldset>
+          <button id="web-page-read" type="button" disabled>選択したページを読む</button>
+          <p id="web-research-status" role="status" aria-live="polite"></p>
+          <pre id="web-page-preview" aria-label="未検証のWebページ本文"></pre>
+          <div class="model-profile-actions">
+            <button id="web-results-insert" type="button" disabled>選択した参考情報を入力欄へ追加</button>
+            <button id="web-page-insert" type="button" disabled>この内容を入力欄へ追加</button>
+            <button id="web-search-close" type="button" autofocus>閉じる</button>
+          </div>
+        </dialog>
+        <dialog id="quick-request-variables-dialog" aria-labelledby="quick-request-variables-title">
+          <h3 id="quick-request-variables-title">クイックリクエストの入力</h3>
+          <form id="quick-request-variables-form">
+            <div id="quick-request-variable-fields"></div>
+            <div class="quick-request-actions">
+              <button id="quick-request-variables-cancel" type="button">キャンセル</button>
+              <button id="quick-request-variables-apply" type="submit">下書きへ挿入する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="conversation-import-choice-dialog" aria-labelledby="conversation-import-choice-title">
+          <h3 id="conversation-import-choice-title">取り込む会話を選択</h3>
+          <form id="conversation-import-choice-form">
+            <fieldset>
+              <legend>新しいセッションとして取り込む会話</legend>
+              <div id="conversation-import-choice-options"></div>
+            </fieldset>
+            <p id="conversation-import-choice-status" role="status" aria-live="polite"></p>
+            <div class="quick-request-actions">
+              <button id="conversation-import-choice-cancel" type="button" autofocus>キャンセル</button>
+              <button id="conversation-import-choice-confirm" type="submit">選択した会話を取り込む</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="prompt-component-import-dialog" aria-labelledby="prompt-component-import-title">
+          <h3 id="prompt-component-import-title">SillyTavern Prompt Managerを取り込む</h3>
+          <form id="prompt-component-import-form">
+            <p>取り込み候補を確認・編集してください。保存を実行するまで設定は変更されません。</p>
+            <p id="prompt-component-import-summary" role="status" aria-live="polite"></p>
+            <label for="prompt-component-import-json">保存するプロンプトコンポーネント（JSON）</label>
+            <textarea id="prompt-component-import-json" required maxlength="524288" rows="14"></textarea>
+            <p id="prompt-component-import-status" role="status" aria-live="polite"></p>
+            <div class="quick-request-actions">
+              <button id="prompt-component-import-cancel" type="button" autofocus>キャンセル</button>
+              <button id="prompt-component-import-save" type="submit">確認した内容を保存する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="prompt-version-dialog" aria-labelledby="prompt-version-title">
+          <h3 id="prompt-version-title">共通プロンプトの履歴</h3>
+          <form id="prompt-version-form">
+            <p id="prompt-version-target" role="status"></p>
+            <label for="prompt-version-name">新しい版名</label>
+            <input id="prompt-version-name" maxlength="80" autocomplete="off">
+              <button id="prompt-version-save" class="primary-action" type="button">現在の内容を履歴に保存</button>
+            <label for="prompt-version-select">保存済みの版</label>
+            <select id="prompt-version-select" size="6" aria-label="復元するプロンプト履歴"></select>
+            <p>復元すると、この保存先の共通プロンプトとプロンプト部品を選択した版で上書きします。</p>
+            <label><input id="prompt-version-confirm-overwrite" type="checkbox">選択した版で上書きすることを確認しました</label>
+            <p id="prompt-version-status" role="status" aria-live="polite"></p>
+            <div class="quick-request-actions">
+              <button id="prompt-version-close" type="button" autofocus>閉じる</button>
+              <button id="prompt-version-restore" class="primary-action" type="button" disabled>選択した版を復元する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="msty-import-dialog" aria-labelledby="msty-import-title">
+          <h3 id="msty-import-title">Msty Prompt Libraryを取り込む</h3>
+          <form id="msty-import-form">
+            <p>system、user、refinementの三カタログを確認・編集できます。保存するまでプロジェクト設定は変更されません。</p>
+            <p id="msty-import-summary" role="status" aria-live="polite"></p>
+            <label for="msty-import-json">保存する三カタログ（JSON）</label>
+            <textarea id="msty-import-json" required maxlength="524288" rows="14"></textarea>
+            <p id="msty-import-status" role="status" aria-live="polite"></p>
+            <div class="quick-request-actions">
+              <button id="msty-import-cancel" type="button" autofocus>キャンセル</button>
+              <button id="msty-import-save" type="submit">確認した内容を保存する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="personal-memory-manage-dialog" aria-labelledby="personal-memory-manage-title">
+          <h3 id="personal-memory-manage-title">個人メモリを管理</h3>
+          <form id="personal-memory-manage-form">
+            <p>カタログを確認・編集できます。保存を実行するまでデータは変更されません。</p>
+            <label for="personal-memory-catalog-json">個人メモリカタログJSON</label>
+            <textarea id="personal-memory-catalog-json" required maxlength="2097152" rows="14" spellcheck="false"></textarea>
+            <p id="personal-memory-manage-status" role="status" aria-live="polite"></p>
+            <div class="quick-request-actions">
+              <button id="personal-memory-manage-cancel" type="button" autofocus>キャンセル</button>
+              <button id="personal-memory-manage-save" type="submit">確認した内容を保存する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="agent-profile-manage-dialog" aria-labelledby="agent-profile-manage-title">
+          <h3 id="agent-profile-manage-title">作業プロフィールを管理</h3>
+          <form id="agent-profile-manage-form">
+            <p>プロフィールカタログを確認・編集できます。保存するまで選択や既定値へ反映されません。</p>
+            <label for="agent-profile-catalog-json">作業プロフィールカタログJSON</label>
+            <textarea id="agent-profile-catalog-json" required maxlength="1048576" rows="14" spellcheck="false"></textarea>
+            <p id="agent-profile-manage-status" role="status" aria-live="polite"></p>
+            <div class="quick-request-actions">
+              <button id="agent-profile-manage-cancel" type="button" autofocus>キャンセル</button>
+              <button id="agent-profile-manage-save" type="submit">確認した内容を保存する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="agent-profile-import-dialog" aria-labelledby="agent-profile-import-title">
+          <h3 id="agent-profile-import-title">作業プロフィールを取り込む</h3>
+          <form id="agent-profile-import-form">
+            <p id="agent-profile-import-summary" role="status" aria-live="polite"></p>
+            <label for="agent-profile-import-json">保存するプロフィール（JSON）</label>
+            <textarea id="agent-profile-import-json" required maxlength="1048576" rows="14" spellcheck="false"></textarea>
+            <p id="agent-profile-import-status" role="status" aria-live="polite"></p>
+            <div class="quick-request-actions">
+              <button id="agent-profile-import-cancel" type="button" autofocus>キャンセル</button>
+              <button id="agent-profile-import-save" type="submit">確認したプロフィールを保存する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="personal-memory-insert-dialog" aria-labelledby="personal-memory-insert-title">
+          <h3 id="personal-memory-insert-title">個人メモリを選択</h3>
+          <form id="personal-memory-insert-form">
+            <label for="personal-memory-search-query">検索語（空欄なら全件）</label>
+            <input id="personal-memory-search-query" maxlength="256" autocomplete="off" />
+            <label for="personal-memory-search-path">分類path</label>
+            <input id="personal-memory-search-path" maxlength="256" autocomplete="off" />
+            <label for="personal-memory-search-type">種類</label>
+            <select id="personal-memory-search-type"><option value="">すべて</option><option value="user">user</option><option value="context">context</option></select>
+            <button id="personal-memory-search-button" type="submit">検索</button>
+            <label for="personal-memory-result-select">挿入するメモリ</label>
+            <select id="personal-memory-result-select"></select>
+            <p id="personal-memory-insert-status" role="status" aria-live="polite"></p>
+            <div class="quick-request-actions">
+              <button id="personal-memory-insert-cancel" type="button" autofocus>キャンセル</button>
+              <button id="personal-memory-insert-confirm" type="button">出典付きで挿入する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="response-refinement-dialog" aria-labelledby="response-refinement-title">
+          <h3 id="response-refinement-title">回答を改訂</h3>
+          <form id="response-refinement-form">
+            <label for="response-refinement-instruction">改訂指示</label>
+            <textarea id="response-refinement-instruction" required maxlength="8192" rows="4"></textarea>
+            <p id="response-refinement-status" role="status" aria-live="polite"></p>
+            <button id="response-refinement-generate" type="button">改訂候補を生成</button>
+            <div id="response-refinement-preview" hidden>
+              <label for="response-refinement-text">保存前に編集できる改訂候補</label>
+              <textarea id="response-refinement-text" required maxlength="60000" rows="10"></textarea>
+              <button id="response-refinement-accept" class="primary-action" type="button">この回答候補を保存する</button>
+            </div>
+            <button id="response-refinement-cancel" type="button" autofocus>キャンセル</button>
+          </form>
+        </dialog>
+        <dialog id="model-comparison-dialog" aria-labelledby="model-comparison-title">
+          <h3 id="model-comparison-title">ローカルモデルの回答を比較</h3>
+          <p>最新の完了依頼と選択中の検証済み回答だけを各profileへ送り、作業ロールは再実行しません。</p>
+          <fieldset><legend>比較する接続profile（2〜4件）</legend><div id="model-comparison-profiles"></div></fieldset>
+          <p id="model-comparison-status" role="status" aria-live="polite"></p>
+          <div class="quick-request-actions">
+            <button id="model-comparison-cancel" type="button" autofocus>キャンセル</button>
+            <button id="model-comparison-run" class="primary-action" type="button">選択したprofileで比較を実行</button>
+          </div>
+        </dialog>
+        <dialog id="message-translation-dialog" aria-labelledby="message-translation-title">
+          <h3 id="message-translation-title">会話本文をローカル翻訳</h3>
+          <label for="message-translation-language">翻訳先の言語</label>
+          <input id="message-translation-language" maxlength="64" value="English" required />
+          <p>原文</p>
+          <pre id="message-translation-source"></pre>
+          <section id="message-translation-result" hidden aria-labelledby="message-translation-result-title">
+            <h4 id="message-translation-result-title">翻訳結果</h4>
+            <pre id="message-translation-text"></pre>
+          </section>
+          <p id="message-translation-status" role="status" aria-live="polite"></p>
+          <button id="message-translation-submit" type="button">翻訳</button>
+          <button id="message-translation-cancel" type="button" autofocus>閉じる</button>
+        </dialog>
+        <dialog id="temporary-chat-dialog" aria-labelledby="temporary-chat-title">
+          <h3 id="temporary-chat-title">一時チャット</h3>
+          <p id="temporary-chat-notice">この会話は保存されず、通常の作業ロールやツールを使いません。</p>
+          <ol id="temporary-chat-messages" aria-label="一時チャット履歴"></ol>
+          <form id="temporary-chat-form">
+            <label for="temporary-chat-request">メッセージ</label>
+            <textarea id="temporary-chat-request" required maxlength="60000" rows="4"></textarea>
+            <p id="temporary-chat-status" role="status" aria-live="polite"></p>
+            <button id="temporary-chat-send" type="submit">送信</button>
+            <button id="temporary-chat-close" type="button" autofocus>閉じる</button>
+          </form>
+        </dialog>
+      </section>
+      </div>
+      </div>
+    </main>
+    <div id="dialog-layer"></div>
+    <script type="module" src="./project-ui.js"></script>
+  </body>
+</html>

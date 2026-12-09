@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { createProcessTreeTerminator } from '../../src/platform/process-tree-termination.js';
+
+function childFixture({ pid = 42 } = {}) {
+  const child = new EventEmitter();
+  child.pid = pid; child.exitCode = null; child.signalCode = null; child.kills = [];
+  child.kill = (signal) => { child.kills.push(signal); child.signalCode = signal ?? 'SIGTERM'; queueMicrotask(() => child.emit('close', null, signal)); return true; };
+  return child;
+}
+
+test('terminates the detached POSIX process group and waits for its close', async () => {
+  const child = childFixture();
+  const calls = [];
+  const terminate = createProcessTreeTerminator({ platform: 'linux',
+    killProcess: (pid, signal) => { calls.push([pid, signal]); if (signal === 'SIGTERM') queueMicrotask(() => child.emit('close', null, signal)); },
+    waitForClose: async () => true,
+  });
+  await terminate(child, { graceMs: 1 });
+  assert.deepEqual(calls, [[-42, 'SIGTERM']]);
+  assert.deepEqual(child.kills, []);
+});
+
+test('uses Windows taskkill tree mode and falls back to the child handle', async () => {
+  const child = childFixture({ pid: 76 });
+  const calls = [];
+  let childCloseChecks = 0;
+  const terminate = createProcessTreeTerminator({ platform: 'win32', readEnvironment: (name) => name === 'SystemRoot' ? 'C:\\Windows' : undefined,
+    spawnProcess: (...args) => { calls.push(args); const killer = new EventEmitter(); queueMicrotask(() => killer.emit('close', 0)); return killer; },
+    waitForClose: async (target) => target !== child || ++childCloseChecks > 1,
+  });
+  await terminate(child, { graceMs: 1 });
+  assert.deepEqual(calls, [['C:\\Windows\\System32\\taskkill.exe', ['/PID', '76', '/T', '/F'], {
+    shell: false, windowsHide: true, stdio: 'ignore',
+  }]]);
+  assert.deepEqual(child.kills, ['SIGTERM']);
+});
+
+test('reports a process tree that survives graceful and forced termination', async () => {
+  const child = childFixture();
+  const calls = [];
+  const terminate = createProcessTreeTerminator({ platform: 'linux', killProcess: (pid, signal) => calls.push([pid, signal]),
+    waitForClose: async () => false,
+  });
+  await assert.rejects(terminate(child, { graceMs: 1, forceWaitMs: 1 }), { code: 'PROCESS_TREE_STOP_TIMEOUT' });
+  assert.deepEqual(calls, [[-42, 'SIGTERM'], [-42, 'SIGKILL']]);
+});

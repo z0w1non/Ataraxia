@@ -3067,7 +3067,7 @@ Test-Case 'GUI themes provide modern portable light and dark palettes' {
     Assert-True ($config.gui_theme -eq 'system') 'System theme is not the default preference.'
     foreach($mode in @('light','dark')){
         $palette=Get-AtaraxiaThemePalette $guiThemeDefinitions $mode
-        $expectedIconHover=if($mode -eq 'light'){'#DBDBDB'}else{'#323232'};$expectedAccentIconHover=if($mode -eq 'light'){'#292929'}else{'#C4C4C4'};Assert-True ($palette.icon_hover -ceq $expectedIconHover -and $palette.accent_icon_hover -ceq $expectedAccentIconHover) "Theme $mode does not provide the precomputed shared icon hover colors."
+        $expectedIconHover=if($mode -eq 'light'){'#DBDBDB'}else{'#323232'};$expectedAccentIconHover=if($mode -eq 'light'){'#292929'}else{'#C4C4C4'};$expectedAccentPressed=if($mode -eq 'light'){'#000000'}else{'#AAAAAA'};Assert-True ($palette.icon_hover -ceq $expectedIconHover -and $palette.accent_icon_hover -ceq $expectedAccentIconHover -and $palette.accent_pressed -ceq $expectedAccentPressed) "Theme $mode does not provide the precomputed shared hover and pressed colors."
         foreach($property in $palette.PSObject.Properties){$rgb=[string]$property.Value;if($rgb -notmatch '^#[0-9A-Fa-f]{6}$'){throw "Theme color is not a portable hex color: $mode/$($property.Name)=$rgb"}}
         foreach($property in $palette.PSObject.Properties){$color=[string]$property.Value;Assert-True ($color.Substring(1,2) -eq $color.Substring(3,2) -and $color.Substring(3,2) -eq $color.Substring(5,2)) "Theme color is not achromatic: $mode/$($property.Name)=$color"}
         $contrast=Get-AtaraxiaContrastRatio $palette.primary_text $palette.app_background
@@ -3099,7 +3099,7 @@ Test-Case 'GUI themes provide modern portable light and dark palettes' {
     try{$null=Invoke-AtaraxiaGuiThemePreferenceSave $same.state 'dark' 'light' $failedPersist}catch{$saveRejected=$_.Exception.Message -match 'disk full'}
     Assert-True ($saveRejected -and $same.state.preference -eq 'light' -and $same.state.effective -eq 'light') 'A failed theme persistence changed the committed theme state or hid the storage error.'
     . (Join-Path $projectRoot 'scripts/adapters/WpfThemeAdapter.ps1');$resources=@{};$brushFactory={param($Color)[pscustomobject]@{color=$Color}};Set-AtaraxiaWpfThemeResources $resources (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark') $brushFactory
-    Assert-True ($resources.AppBackgroundBrush.color -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').app_background -and $resources.PrimaryTextBrush.color -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').primary_text -and $resources.IconBrush.color -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').icon -and $resources.IconHoverBrush.color -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').icon_hover -and $resources.AccentIconHoverBrush.color -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').accent_icon_hover -and $resources.Count -eq 12) 'Theme adapter did not map the pure palette to all UI resource keys.'
+    Assert-True ($resources.AppBackgroundBrush.color -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').app_background -and $resources.PrimaryTextBrush.color -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').primary_text -and $resources.IconBrush.color -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').icon -and $resources.IconHoverBrush.color -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').icon_hover -and $resources.AccentIconHoverBrush.color -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').accent_icon_hover -and $resources.AccentPressedBrush.color -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').accent_pressed -and $resources.Count -eq 13) 'Theme adapter did not map the pure palette to all UI resource keys.'
     . (Join-Path $projectRoot 'scripts/adapters/WpfWindowCaptionAdapter.ps1');$captionCalls=[System.Collections.Generic.List[object]]::new();$captionSetter={param($Handle,$Attribute,$Color)$captionCalls.Add([pscustomobject]@{handle=$Handle;attribute=$Attribute;color=$Color});return 0}.GetNewClosure();$darkCaption=Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark';$captionApplied=Set-AtaraxiaWpfCaptionColorAttributes ([IntPtr]42) $darkCaption.app_background $darkCaption.primary_text $captionSetter
     Assert-True ($captionApplied -and $captionCalls.Count -eq 2 -and $captionCalls[0].handle -eq [IntPtr]42 -and $captionCalls[0].attribute -eq 35 -and $captionCalls[1].attribute -eq 36 -and $captionCalls[0].color -eq (ConvertTo-AtaraxiaDwmColorRef $darkCaption.app_background) -and $captionCalls[1].color -eq (ConvertTo-AtaraxiaDwmColorRef $darkCaption.primary_text)) 'The window caption adapter did not apply theme background and text colors to the native title bar.'
     $missingPaletteRejected=$false;try{Set-AtaraxiaWpfThemeResources @{} ([pscustomobject]@{surface='#FFFFFF'}) $brushFactory}catch{$missingPaletteRejected=$true};Assert-True $missingPaletteRejected 'WPF theme adapter accepted an incomplete palette.'
@@ -4195,32 +4195,13 @@ Test-Case 'Workflow diagnostics append structured process events without query t
     Assert-True ($runner -match '\[string\[\]\]\$proposedRoles' -and $runner -match '\[string\[\]\]\$normalizedRoles') 'Core proposal and normalized role ID fields must remain JSON arrays when they contain one role.'
 }
 
-Test-Case 'Workflow diagnosis selects the latest run and reports its failure without conversation text' {
-    . (Join-Path $projectRoot 'scripts/Get-AtaraxiaWorkflowDiagnosis.ps1')
-    $log=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-workflow-diagnosis-'+[guid]::NewGuid().ToString('N')+'.jsonl')
-    $records=@(
-        [pscustomobject]@{timestamp_utc='2026-11-28T09:00:00Z';process_id=100;event='gui_request_received';data=@{}},
-        [pscustomobject]@{timestamp_utc='2026-11-28T09:00:01Z';process_id=100;event='gui_agent_process_started';data=@{process_id=101}},
-        [pscustomobject]@{timestamp_utc='2026-11-28T09:00:02Z';process_id=101;event='agent_runner_failed';data=@{exception_type='old';exception='old failure'}},
-        [pscustomobject]@{timestamp_utc='2026-11-28T10:00:00Z';process_id=200;event='gui_request_received';data=@{user_query='PRIVATE_USER_QUERY'}},
-        [pscustomobject]@{timestamp_utc='2026-11-28T10:00:01Z';process_id=200;event='gui_agent_process_started';data=@{process_id=201}},
-        [pscustomobject]@{timestamp_utc='2026-11-28T10:00:02Z';process_id=201;event='agent_role_invocation_completed';data=@{role='session_namer'}},
-        [pscustomobject]@{timestamp_utc='2026-11-28T10:00:03Z';process_id=201;event='agent_runner_failed';data=@{exception_type='SchemaError';exception='expected array';script='scripts/StructuredData.ps1';line=255}}
-    )
-    try {
-        [IO.File]::WriteAllLines($log,@($records|ForEach-Object{ConvertTo-Json -InputObject $_ -Compress -Depth 5})+[string[]]@('{partial'),[Text.UTF8Encoding]::new($false))
-        $diagnosis=Get-AtaraxiaWorkflowDiagnosis $log
-        Assert-True ($diagnosis.agent_process_id -eq 201 -and $diagnosis.failure.exception_type -eq 'SchemaError' -and $diagnosis.failure.script -eq 'scripts/StructuredData.ps1' -and $diagnosis.failure.line -eq 255) 'Diagnosis did not select the latest run or preserve its source location.'
-        Assert-True ($diagnosis.roles_completed.Count -eq 1 -and $diagnosis.roles_completed[0] -eq 'session_namer' -and $diagnosis.invalid_line_count -eq 1 -and $diagnosis.summary -eq 'expected array') 'Diagnosis did not summarize completed roles, failure, or a partial log line.'
-        Assert-True (($diagnosis|ConvertTo-Json -Depth 8) -notmatch 'PRIVATE_USER_QUERY') 'Diagnosis output included conversation text.'
-    } finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
-    $idleLog=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-workflow-idle-'+[guid]::NewGuid().ToString('N')+'.jsonl')
-    try {
-        $idleEvent=[pscustomobject]@{timestamp_utc='2026-11-28T11:00:00Z';process_id=300;event='gui_conversation_refreshed';data=@{history_count=0}}
-        [IO.File]::WriteAllText($idleLog,(ConvertTo-Json -InputObject $idleEvent -Compress -Depth 5)+[Environment]::NewLine,[Text.UTF8Encoding]::new($false))
-        $idleDiagnosis=Get-AtaraxiaWorkflowDiagnosis $idleLog
-        Assert-True ($idleDiagnosis.summary -eq 'エージェント実行イベントが見つかりません。') 'Diagnosis reported a clean run when no agent execution was recorded.'
-    } finally { Remove-Item -LiteralPath $idleLog -Force -ErrorAction SilentlyContinue }
+Test-Case 'Workflow diagnosis uses the Electron migration target and protects private data' {
+    $manifest=Get-Content -Raw (Join-Path $projectRoot 'package.json')|ConvertFrom-Json
+    $diagnosisPath=Join-Path $projectRoot 'scripts/diagnose-workflow.js'
+    $diagnosisSource=Get-Content -Raw $diagnosisPath
+    $modeSource=Get-Content -Raw (Join-Path $projectRoot 'src/electron/workflow-diagnosis-mode.js')
+    $domainTest=Get-Content -Raw (Join-Path $projectRoot 'tests-node/domain/workflow-diagnosis.test.js')
+    Assert-True ($manifest.scripts.'workflow:diagnose' -eq 'node scripts/diagnose-workflow.js' -and (Test-Path -LiteralPath $diagnosisPath -PathType Leaf) -and $diagnosisSource -match 'readWorkflowDiagnosis' -and $diagnosisSource -match '--log-path' -and $modeSource -match 'readWorkflowDiagnosis' -and $domainTest -match 'latest Node workflow run' -and $domainTest -match 'sensitive request body' -and $domainTest -match 'doesNotMatch') 'Workflow diagnosis still targets the removed PowerShell implementation instead of the tested Electron/Node path, or its private-data exclusion is no longer tested.'
 }
 
 Test-Case 'Theme selection failures are logged without escaping the GUI event' {

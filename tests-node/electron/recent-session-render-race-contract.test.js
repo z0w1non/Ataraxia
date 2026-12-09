@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFile } from 'node:fs/promises';
+
+const rendererPath = new URL('../../src/electron/project-ui.js', import.meta.url);
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((accept, decline) => { resolve = accept; reject = decline; });
+  return { promise, resolve, reject };
+}
+
+function element() {
+  return {
+    children: [], dataset: {}, attributes: {}, listeners: {}, hidden: false, textContent: '',
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = [...children]; },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    addEventListener(name, listener) { this.listeners[name] = listener; },
+  };
+}
+
+async function createRendererHarness(selectedSession = null) {
+  const source = await readFile(rendererPath, 'utf8');
+  assert.match(source, /let recentSessionRefreshRevision\s*=\s*0/u,
+    '最近Session一覧の要求世代をRenderer内で追跡すること');
+  const refreshFunction = source.match(/async function refreshRecentSessions\(\) \{[\s\S]*?\n\}/u)?.[0];
+  assert.ok(refreshFunction, '実Rendererの最近Session更新関数を読み取れること');
+  const pending = [];
+  const recentSessionList = element();
+  const recentSessionDetails = element();
+  const recentSessionStatus = element();
+  const selected = [];
+  const sandbox = {
+    window: { ataraxia: { sessions: { recent: () => {
+      const request = deferred(); pending.push(request); return request.promise;
+    } } } },
+    document: { createElement: () => element() },
+    recentSessionList, recentSessionDetails, recentSessionStatus,
+    selectedSession,
+    recentSessionRefreshRevision: 0,
+    translate: (value) => value,
+    formatUi: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
+    selectSession(projectName, session) { selected.push({ projectName, session }); },
+    applyProjectSessionFilter() {},
+  };
+  vm.runInNewContext(`${refreshFunction}\nglobalThis.refreshRecentSessions = refreshRecentSessions;`, sandbox);
+  return { refresh: sandbox.refreshRecentSessions, pending, recentSessionList, recentSessionDetails, recentSessionStatus, selected };
+}
+
+function recentSession(id, title) {
+  return [{ projectName: 'Project', session: { id, title, pinned: false, unread: false } }];
+}
+
+test('遅れて完了した古い最近Session一覧要求は最新のDOMを上書きしない', async () => {
+  const harness = await createRendererHarness();
+  const older = harness.refresh();
+  const newer = harness.refresh();
+  harness.pending[1].resolve(recentSession('new', '新しいSession'));
+  await newer;
+  harness.pending[0].resolve(recentSession('old', '古いSession'));
+  await older;
+  assert.equal(harness.recentSessionList.children[0].children[0].dataset.recentSessionSelect, 'new');
+  assert.equal(harness.recentSessionList.children[0].children[0].children[0].textContent, '新しいSession');
+});
+
+test('古い最近Session一覧要求の失敗は最新一覧を消さず、失敗statusも上書きしない', async () => {
+  const harness = await createRendererHarness();
+  const older = harness.refresh();
+  const newer = harness.refresh();
+  harness.pending[1].resolve(recentSession('new', '新しいSession'));
+  await newer;
+  harness.pending[0].reject(new Error('synthetic old request failure'));
+  await older;
+  assert.equal(harness.recentSessionList.children[0].children[0].dataset.recentSessionSelect, 'new');
+  assert.equal(harness.recentSessionDetails.hidden, false);
+  assert.equal(harness.recentSessionStatus.textContent, '');
+});
+
+test('最近Session一覧は分類順・状態名・5件の未固定既読上限を保ち正しいSessionを開く', async () => {
+  const harness = await createRendererHarness({ projectName: 'Gamma', id: 'read-1' });
+  const entries = [
+    { projectName: 'Alpha', session: { id: 'pinned-unread', title: '固定未読', pinned: true, unread: true } },
+    { projectName: 'Alpha', session: { id: 'pinned-read', title: '固定既読', pinned: true, unread: false } },
+    { projectName: 'Beta', session: { id: 'unread', title: '未固定未読', pinned: false, unread: true } },
+    ...Array.from({ length: 5 }, (_, index) => ({ projectName: 'Gamma', session: {
+      id: `read-${index}`, title: `未固定既読${index}`, pinned: false, unread: false,
+    } })),
+  ];
+  const refresh = harness.refresh();
+  harness.pending[0].resolve(entries);
+  await refresh;
+
+  const buttons = harness.recentSessionList.children.map((item) => item.children[0]);
+  assert.deepEqual(buttons.map((button) => [button.dataset.projectName, button.dataset.recentSessionSelect]),
+    entries.map((entry) => [entry.projectName, entry.session.id]));
+  assert.deepEqual(buttons.map((button) => button.attributes['aria-pressed']),
+    ['false', 'false', 'false', 'false', 'true', 'false', 'false', 'false'],
+    'Project名とSession IDが両方一致する最近項目だけが選択中として公開されること');
+  assert.deepEqual(buttons.map((button) => button.children[1].textContent), [
+    '固定済み · 未読 · Alpha', '固定済み · Alpha', '未読 · Beta',
+    'Gamma', 'Gamma', 'Gamma', 'Gamma', 'Gamma',
+  ]);
+  assert.ok(buttons[0].attributes['aria-label'].includes('固定済み')
+    && buttons[0].attributes['aria-label'].includes('未読'));
+  assert.ok(buttons[1].attributes['aria-label'].includes('固定済み')
+    && !buttons[1].attributes['aria-label'].includes('未読'));
+  buttons[4].listeners.click();
+  assert.deepEqual(harness.selected, [{ projectName: 'Gamma', session: entries[4].session }]);
+});

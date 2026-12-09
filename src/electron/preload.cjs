@@ -1,0 +1,281 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld(
+  'ataraxia',
+  Object.freeze({
+    projects: Object.freeze({
+      list: () => ipcRenderer.invoke('ataraxia:projects:list'),
+      create: (name) => ipcRenderer.invoke('ataraxia:projects:create', name),
+      rename: (oldName, newName) => ipcRenderer.invoke('ataraxia:projects:rename', oldName, newName),
+      delete: (name) => ipcRenderer.invoke('ataraxia:projects:delete', name),
+      getSettings: (name) => ipcRenderer.invoke('ataraxia:projects:get-settings', name),
+      setCoreWorkflowEnabled: (name, enabled) => ipcRenderer.invoke(
+        'ataraxia:projects:set-core-workflow', name, enabled,
+      ),
+    }),
+    sessions: Object.freeze({
+      list: (projectName) => ipcRenderer.invoke('ataraxia:sessions:list', projectName),
+      search: (query) => ipcRenderer.invoke('ataraxia:sessions:search', query),
+      recent: () => ipcRenderer.invoke('ataraxia:sessions:recent'),
+      create: (projectName, title) => ipcRenderer.invoke('ataraxia:sessions:create', projectName, title),
+      branch: (projectName, sessionId, entryIndex) => ipcRenderer.invoke(
+        'ataraxia:sessions:branch', projectName, sessionId, entryIndex,
+      ),
+      setTags: (projectName, sessionId, tags) => ipcRenderer.invoke(
+        'ataraxia:sessions:set-tags', projectName, sessionId, tags,
+      ),
+      setStatus: (projectName, sessionId, status) => ipcRenderer.invoke(
+        'ataraxia:sessions:set-status', projectName, sessionId, status,
+      ),
+      setPriority: (projectName, sessionId, priority) => ipcRenderer.invoke(
+        'ataraxia:sessions:set-priority', projectName, sessionId, priority,
+      ),
+      setPinned: (projectName, sessionId, value) => ipcRenderer.invoke(
+        'ataraxia:sessions:set-pinned', projectName, sessionId, value,
+      ),
+      setArchived: (projectName, sessionId, value) => ipcRenderer.invoke(
+        'ataraxia:sessions:set-archived', projectName, sessionId, value,
+      ),
+      setUnread: (projectName, sessionId, value) => ipcRenderer.invoke(
+        'ataraxia:sessions:set-unread', projectName, sessionId, value,
+      ),
+      getCommandApprovals: (projectName, sessionId) => ipcRenderer.invoke(
+        'ataraxia:sessions:get-command-approvals', projectName, sessionId,
+      ),
+      updateCommandApprovals: (projectName, sessionId, commandIds) => ipcRenderer.invoke(
+        'ataraxia:sessions:update-command-approvals', projectName, sessionId, commandIds,
+      ),
+    }),
+    conversation: Object.freeze({
+      get: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:conversation:get', projectName, sessionId),
+      exportToClipboard: (projectName, sessionId, format) => ipcRenderer.invoke(
+        'ataraxia:conversation:export-to-clipboard', projectName, sessionId, format,
+      ),
+      copyCodeBlocks: (messageText) => ipcRenderer.invoke('ataraxia:conversation:copy-code-blocks', messageText),
+      saveToFile: (projectName, sessionId, format) => ipcRenderer.invoke(
+        'ataraxia:conversation:save-to-file', projectName, sessionId, format,
+      ),
+      importIntoProject: (projectName) => ipcRenderer.invoke('ataraxia:conversation:import', projectName),
+      completeImport: (token, conversationId) => ipcRenderer.invoke(
+        'ataraxia:conversation:complete-import', token, conversationId,
+      ),
+      cancelImport: (token) => ipcRenderer.invoke('ataraxia:conversation:cancel-import', token),
+      addRequest: (projectName, sessionId, body) => ipcRenderer.invoke(
+        'ataraxia:conversation:add-request', projectName, sessionId, body,
+      ),
+      setCandidateFavorite: (projectName, sessionId, requestId, candidateId, isFavorite) => ipcRenderer.invoke(
+        'ataraxia:conversation:set-candidate-favorite', projectName, sessionId, requestId, candidateId, isFavorite,
+      ),
+      selectCandidate: (projectName, sessionId, entryIndex, requestId, candidateId) => ipcRenderer.invoke(
+        'ataraxia:conversation:select-candidate', projectName, sessionId, entryIndex, requestId, candidateId,
+      ),
+      compareModels: (operationId, input) => ipcRenderer.invoke(
+        'ataraxia:conversation:compare-models', operationId, input,
+      ),
+      cancelModelComparison: (operationId) => ipcRenderer.invoke(
+        'ataraxia:conversation:cancel-model-comparison', operationId,
+      ),
+      translateMessage: (operationId, sourceText, targetLanguage) => ipcRenderer.invoke(
+        'ataraxia:conversation:translate-message', operationId, sourceText, targetLanguage,
+      ),
+      cancelTranslation: (operationId) => ipcRenderer.invoke(
+        'ataraxia:conversation:cancel-translation', operationId,
+      ),
+      runWorkflow: (projectName, sessionId, request, referenceAttachments, referenceAttachmentHashes) => ipcRenderer.invoke(
+        'ataraxia:conversation:run-workflow', projectName, sessionId, request, referenceAttachments, referenceAttachmentHashes,
+      ),
+      previewRefinement: (input) => ipcRenderer.invoke('ataraxia:conversation:refinement-preview', input),
+      acceptRefinement: (preview, revisedText) => ipcRenderer.invoke(
+        'ataraxia:conversation:refinement-accept', preview, revisedText,
+      ),
+      cancelRefinement: (preview) => ipcRenderer.invoke('ataraxia:conversation:refinement-cancel', preview),
+    }),
+    workspaceReferences: Object.freeze({
+      pick: (projectName, sessionId) => ipcRenderer.invoke(
+        'ataraxia:workspace-references:pick', projectName, sessionId,
+      ),
+    }),
+    temporaryChat: Object.freeze({
+      turn: (operationId, state, requestText) => ipcRenderer.invoke(
+        'ataraxia:temporary-chat:turn', operationId, state, requestText,
+      ),
+      cancel: (operationId) => ipcRenderer.invoke('ataraxia:temporary-chat:cancel', operationId),
+    }),
+    commands: Object.freeze({
+      getPolicy: () => ipcRenderer.invoke('ataraxia:commands:get-policy'),
+      updatePolicy: (rules) => ipcRenderer.invoke('ataraxia:commands:update-policy', rules),
+    }),
+    models: Object.freeze({
+      selectKoboldCppBuild: (requestedBuild) => ipcRenderer.invoke('ataraxia:models:select-koboldcpp-build', requestedBuild),
+      installKoboldCpp: (requestedBuild) => ipcRenderer.invoke('ataraxia:models:install-koboldcpp', requestedBuild),
+      startKoboldCpp: () => ipcRenderer.invoke('ataraxia:models:start-koboldcpp'),
+      stopKoboldCpp: () => ipcRenderer.invoke('ataraxia:models:stop-koboldcpp'),
+      getKoboldCppStatus: () => ipcRenderer.invoke('ataraxia:models:koboldcpp-status'),
+      selectKoboldCppModelFile: (kind = 'main') => ipcRenderer.invoke('ataraxia:models:select-koboldcpp-model-file', kind),
+      listKoboldCppModelFiles: (kind = 'main') => ipcRenderer.invoke('ataraxia:models:list-koboldcpp-model-files', kind),
+      selectInstalledKoboldCppModelFile: (kind, modelPath) => ipcRenderer.invoke('ataraxia:models:select-installed-koboldcpp-model-file', kind, modelPath),
+      getSettings: () => ipcRenderer.invoke('ataraxia:models:get-settings'),
+      updateSettings: (settings) => ipcRenderer.invoke('ataraxia:models:update-settings', settings),
+      createProfile: (profile) => ipcRenderer.invoke('ataraxia:models:create-profile', profile),
+      updateProfile: (profile) => ipcRenderer.invoke('ataraxia:models:update-profile', profile),
+      deleteProfile: (profileId) => ipcRenderer.invoke('ataraxia:models:delete-profile', profileId),
+      testConnection: (profileId) => ipcRenderer.invoke('ataraxia:models:test-connection', profileId),
+      getParameterPresets: () => ipcRenderer.invoke('ataraxia:models:get-parameter-presets'),
+      getSessionParameterPreset: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:models:get-session-parameter-preset', projectName, sessionId),
+      setSessionParameterPreset: (projectName, sessionId, presetId) => ipcRenderer.invoke('ataraxia:models:set-session-parameter-preset', projectName, sessionId, presetId),
+      selectParameterPreset: (presetId) => ipcRenderer.invoke('ataraxia:models:select-parameter-preset', presetId),
+      createParameterPreset: (name, values) => ipcRenderer.invoke('ataraxia:models:create-parameter-preset', name, values),
+      saveParameterPreset: (presetId, values) => ipcRenderer.invoke('ataraxia:models:save-parameter-preset', presetId, values),
+      renameParameterPreset: (presetId, name) => ipcRenderer.invoke('ataraxia:models:rename-parameter-preset', presetId, name),
+      deleteParameterPreset: (presetId) => ipcRenderer.invoke('ataraxia:models:delete-parameter-preset', presetId),
+      previewParameterPresetImport: () => ipcRenderer.invoke('ataraxia:models:preview-parameter-preset-import'),
+      saveParameterPresetImport: (reviewId, presets) => ipcRenderer.invoke('ataraxia:models:save-parameter-preset-import', reviewId, presets),
+      cancelParameterPresetImport: (reviewId) => ipcRenderer.invoke('ataraxia:models:cancel-parameter-preset-import', reviewId),
+    }),
+    mcpServers: Object.freeze({
+      list: () => ipcRenderer.invoke('ataraxia:mcp:list-servers'),
+      update: (servers) => ipcRenderer.invoke('ataraxia:mcp:update-servers', servers),
+      setCredential: (serverId, token) => ipcRenderer.invoke('ataraxia:mcp:set-credential', serverId, token),
+      getCredentialStatus: (serverId) => ipcRenderer.invoke('ataraxia:mcp:get-credential-status', serverId),
+      deleteCredential: (serverId) => ipcRenderer.invoke('ataraxia:mcp:delete-credential', serverId),
+      beginOAuth: (serverId, clientId, scopes) => ipcRenderer.invoke('ataraxia:mcp:oauth-begin', serverId, clientId, scopes),
+      completeOAuth: (operationId) => ipcRenderer.invoke('ataraxia:mcp:oauth-complete', operationId),
+      cancelOAuth: (operationId) => ipcRenderer.invoke('ataraxia:mcp:oauth-cancel', operationId),
+      getOAuthStatus: (serverId) => ipcRenderer.invoke('ataraxia:mcp:oauth-status', serverId),
+      disconnectOAuth: (serverId) => ipcRenderer.invoke('ataraxia:mcp:oauth-disconnect', serverId),
+      discoverTools: (serverId) => ipcRenderer.invoke('ataraxia:mcp:discover-tools', serverId),
+      discoverResources: (operationId, serverId) => ipcRenderer.invoke(
+        'ataraxia:mcp:discover-resources', operationId, serverId,
+      ),
+      readResource: (operationId, serverId, resource) => ipcRenderer.invoke(
+        'ataraxia:mcp:read-resource', operationId, serverId, resource,
+      ),
+      discoverPrompts: (operationId, serverId) => ipcRenderer.invoke(
+        'ataraxia:mcp:discover-prompts', operationId, serverId,
+      ),
+      getPrompt: (operationId, serverId, promptName, args) => ipcRenderer.invoke(
+        'ataraxia:mcp:get-prompt', operationId, serverId, promptName, args,
+      ),
+      callTool: (operationId, serverId, toolName, args) => ipcRenderer.invoke(
+        'ataraxia:mcp:call-tool', operationId, serverId, toolName, args,
+      ),
+      cancelToolCall: (operationId) => ipcRenderer.invoke('ataraxia:mcp:cancel-tool-call', operationId),
+    }),
+    openApi: Object.freeze({
+      listServers: () => ipcRenderer.invoke('ataraxia:openapi:list-servers'),
+      updateServers: (servers) => ipcRenderer.invoke('ataraxia:openapi:update-servers', servers),
+      discover: (serverId) => ipcRenderer.invoke('ataraxia:openapi:discover-operations', serverId),
+      run: (serverId, operationId, argumentsValue) => ipcRenderer.invoke('ataraxia:openapi:run-operation', serverId, operationId, argumentsValue),
+      setCredential: (serverId, schemeName, secret) => ipcRenderer.invoke('ataraxia:openapi:set-credential', serverId, schemeName, secret),
+      getCredentialStatus: (serverId, schemeName) => ipcRenderer.invoke('ataraxia:openapi:get-credential-status', serverId, schemeName),
+      deleteCredential: (serverId, schemeName) => ipcRenderer.invoke('ataraxia:openapi:delete-credential', serverId, schemeName),
+    }),
+    webResearch: Object.freeze({
+      getSettings: () => ipcRenderer.invoke('ataraxia:web:get-settings'),
+      updateSettings: (settings) => ipcRenderer.invoke('ataraxia:web:update-settings', settings),
+      search: (query) => ipcRenderer.invoke('ataraxia:web:search', query),
+      readPage: (url) => ipcRenderer.invoke('ataraxia:web:read-page', url),
+    }),
+    media: Object.freeze({
+      pickWorkspaceFile: (projectName, sessionId, kind) => ipcRenderer.invoke(
+        'ataraxia:media:pick-workspace-file', projectName, sessionId, kind,
+      ),
+      captionImage: (media, prompt) => ipcRenderer.invoke('ataraxia:media:caption-image', media, prompt),
+      transcribeAudio: (media, language) => ipcRenderer.invoke('ataraxia:media:transcribe-audio', media, language),
+    }),
+    guiTheme: Object.freeze({
+      get: () => ipcRenderer.invoke('ataraxia:gui-theme:get'),
+      set: (selection) => ipcRenderer.invoke('ataraxia:gui-theme:set', selection),
+      getDisplaySettings: () => ipcRenderer.invoke('ataraxia:gui-display:get'),
+      setDisplaySettings: (settings) => ipcRenderer.invoke('ataraxia:gui-display:set', settings),
+      onSystemChanged: (callback) => {
+        if (typeof callback !== 'function') throw new TypeError('Theme callback must be a function.');
+        const listener = (_event, theme) => callback(theme);
+        ipcRenderer.on('ataraxia:gui-theme:system-changed', listener);
+        return () => ipcRenderer.removeListener('ataraxia:gui-theme:system-changed', listener);
+      },
+    }),
+    ui: Object.freeze({ getLocale: () => ipcRenderer.invoke('ataraxia:ui:get-locale') }),
+    promptAutocomplete: Object.freeze({
+      suggest: (operationId, draft) => ipcRenderer.invoke('ataraxia:conversation:suggest-prompt-autocomplete', operationId, draft),
+      cancel: (operationId) => ipcRenderer.invoke('ataraxia:conversation:cancel-prompt-autocomplete', operationId),
+    }),
+    followUpSuggestions: Object.freeze({
+      suggest: (operationId, projectName, sessionId, entryIndex, requestId, candidateId) => ipcRenderer.invoke(
+        'ataraxia:conversation:suggest-follow-ups', operationId, projectName, sessionId, entryIndex, requestId, candidateId,
+      ),
+      cancel: (operationId) => ipcRenderer.invoke('ataraxia:conversation:cancel-follow-ups', operationId),
+    }),
+    quickRequests: Object.freeze({
+      get: (projectName) => ipcRenderer.invoke('ataraxia:quick-requests:get', projectName),
+      set: (projectName, templates) => ipcRenderer.invoke('ataraxia:quick-requests:set', projectName, templates),
+      previewImport: (projectName, jsonText) => ipcRenderer.invoke('ataraxia:quick-requests:preview-import', projectName, jsonText),
+      getVariables: (text) => ipcRenderer.invoke('ataraxia:quick-requests:get-variables', text),
+      expand: (text, context, values) => ipcRenderer.invoke('ataraxia:quick-requests:expand', text, context, values),
+    }),
+    promptComponents: Object.freeze({
+      previewImport: (scope, target) => ipcRenderer.invoke('ataraxia:prompt-components:preview-import', scope, target),
+      saveImport: (input) => ipcRenderer.invoke('ataraxia:prompt-components:save-import', input),
+    }),
+    promptVersions: Object.freeze({
+      list: (input) => ipcRenderer.invoke('ataraxia:prompt-versions:list', input),
+      save: (input) => ipcRenderer.invoke('ataraxia:prompt-versions:save', input),
+      restore: (input) => ipcRenderer.invoke('ataraxia:prompt-versions:restore', input),
+    }),
+    mstyPrompts: Object.freeze({
+      previewImport: (projectName) => ipcRenderer.invoke('ataraxia:msty-prompts:preview-import', projectName),
+      saveImport: (input) => ipcRenderer.invoke('ataraxia:msty-prompts:save-import', input),
+    }),
+    personalMemories: Object.freeze({
+      preview: () => ipcRenderer.invoke('ataraxia:personal-memories:preview'),
+      save: (input) => ipcRenderer.invoke('ataraxia:personal-memories:save', input),
+      search: (filters) => ipcRenderer.invoke('ataraxia:personal-memories:search', filters),
+      formatInsertion: (id) => ipcRenderer.invoke('ataraxia:personal-memories:format-insertion', id),
+    }),
+    agentProfiles: Object.freeze({
+      list: () => ipcRenderer.invoke('ataraxia:agent-profiles:list'),
+      preview: () => ipcRenderer.invoke('ataraxia:agent-profiles:preview'),
+      save: (input) => ipcRenderer.invoke('ataraxia:agent-profiles:save', input),
+      getSessionSelection: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:agent-profiles:get-session-selection', projectName, sessionId),
+      previewSillyTavernImport: () => ipcRenderer.invoke('ataraxia:agent-profiles:preview-sillytavern'),
+      previewOpenWebUiSkillsImport: () => ipcRenderer.invoke('ataraxia:agent-profiles:preview-openwebui'),
+      saveImport: (input) => ipcRenderer.invoke('ataraxia:agent-profiles:save-import', input),
+      setDefault: (id) => ipcRenderer.invoke('ataraxia:agent-profiles:set-default', id),
+      setSession: (projectName, sessionId, id) => ipcRenderer.invoke('ataraxia:agent-profiles:set-session', projectName, sessionId, id),
+      setProject: (projectName, id) => ipcRenderer.invoke('ataraxia:agent-profiles:set-project', projectName, id),
+      resolve: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:agent-profiles:resolve', projectName, sessionId),
+    }),
+    jsonRepair: Object.freeze({
+      onRequest: (callback) => {
+        if (typeof callback !== 'function') throw new TypeError('JSON repair callback must be a function.');
+        const listener = (_event, request) => callback(request);
+        ipcRenderer.on('ataraxia:json-repair:request', listener);
+        return () => ipcRenderer.removeListener('ataraxia:json-repair:request', listener);
+      },
+      respond: (requestId, approved) => {
+        if (typeof requestId !== 'string' || typeof approved !== 'boolean') {
+          throw new TypeError('JSON repair response is invalid.');
+        }
+        ipcRenderer.send('ataraxia:json-repair:respond', requestId, approved);
+      },
+      onCompleted: (callback) => {
+        if (typeof callback !== 'function') throw new TypeError('JSON repair completion callback must be a function.');
+        const listener = (_event, result) => callback(result);
+        ipcRenderer.on('ataraxia:json-repair:completed', listener);
+        return () => ipcRenderer.removeListener('ataraxia:json-repair:completed', listener);
+      },
+    }),
+  }),
+);
+
+if (process.argv.includes('--ataraxia-gui-smoke')) {
+  const openedDialogObservations = [];
+  contextBridge.exposeInMainWorld('ataraxiaGuiSmoke', Object.freeze({
+    recordOpenedDialog: (observation) => {
+      if (openedDialogObservations.length < 512 && observation && typeof observation === 'object') {
+        openedDialogObservations.push(observation);
+      }
+    },
+    getOpenedDialogs: () => JSON.parse(JSON.stringify(openedDialogObservations)),
+  }));
+}

@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+test('可視GUI smokeはSession行から全export形式を保存し各実ファイル内容を確認する', async () => {
+  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.ok(/const exportSaveFormats\s*=\s*\[\s*\['json',\s*'json'\][\s\S]{0,240}\['csv',\s*'csv'\],?\s*\]/u.test(source),
+    'JSONからCSVまでの保存形式を一つのSession行操作列で扱ってください');
+  assert.ok(/data-export-action="save"/u.test(source)
+    && /conversationExportSaveFileResults\.every\(\(item\)\s*=>\s*item\.saved\s*&&\s*item\.fileExists\s*&&\s*item\.contentMatchesSession\)/u.test(source),
+    '各形式の保存ボタン結果をすべてsmoke合否へ反映してください');
+  assert.ok(/saveButton\?\.disabled/u.test(source) && /saveCancelButton\?\.disabled/u.test(source),
+    'statusの更新後に保存操作が再有効化する状態を待ってから連続操作してください');
+  assert.ok(/conversationExportSaveFileResults/u.test(source)
+    && /exportFileContentsByFormat/u.test(source)
+    && /Synthetic GUI conversation request/u.test(source),
+  '成功通知だけでなく形式ごとに読戻した実ファイル内容を合格条件へ含めてください');
+  assert.ok(/const destination\s*=\s*path\.join\(getGuiSmokeDirectory\(\),\s*`\$\{format\}-\$\{fileName\}`\)/u.test(source)
+    && /if\s*\(cancelled\)\s*\{[\s\S]{0,350}return null;/u.test(source),
+    '同じ拡張子を持つexport形式もsmoke専用の別ファイルとして保存してください');
+});

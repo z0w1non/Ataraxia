@@ -1,6 +1,41 @@
-﻿# テスト
+# テスト
 
 テストは対象に応じて3段階で実行します。通常の単体テストは外部AIサービス、WPF、GUI実行ファイルを起動せず、WPFアセンブリもロードしません。画面非依存のモデル・ユースケースをFake Adapterと抽象Port経由で検証します。プロジェクト操作の補償処理、プリセット値の検証失敗、組み込みプリセットの上書き・削除拒否、2種類の設定保存の順序と失敗時の停止も確認します。通常テストの最後にWPFアセンブリがロードされていないことも検査します。
+
+## Electron移行用Node.jsテスト
+
+Electron版のヘッドレス契約テストはNode.js標準の`node:test`を使い、既存PowerShell suiteとは別に実行します。ElectronのMain/Rendererや外部プロセスを起動しません。
+
+```powershell
+npm ci
+npm test
+```
+
+`npm ci`後の`postinstall`が固定versionのElectron runtimeを取得します。Windowsのユーザーデータとログは`%LOCALAPPDATA%\Ataraxia`へ保存します。通常のヘッドレスNode suiteは可視GUIを起動しません。可視Electron起動は明示的なGUI統合laneとして`npm run smoke:electron`を対話可能なWindowsデスクトップと必要なプロセス起動権限で実行し、画面表示・起動ログ・操作結果を確認します。隔離実行ではElectronがMain起動前に終了する場合があります。その結果は合格扱いせず、実デスクトップで再検証できなければ未確認と記録します。現時点ではElectron移行中のため、旧PowerShell/WPF suiteも別に維持します。
+
+Node lifecycle契約テストはElectron ready後の起動、起動失敗の記録、終了前の管理プロセス停止と停止失敗時の終了、Window資源解放、Windows/Linux/macOSのclose・activate差をFake app event portで検査します。可視Electron smokeは配布版の実起動・Window操作・アプリ終了経路も確認します。
+
+配布bundleは`npm run package:desktop`で現在のOS・CPU向けに生成します。`npm run smoke:packaged-electron`はGUID所有マーカー付き一時bundleを作り、bundle内の実行ファイルを起動して可視GUI smokeを行い、子プロセス終了・実パス・所有マーカー・再解析ポイント不在を確認後に一時bundleを削除します。これはbundle作成とWindows上の実起動を確認しますが、署名・インストーラー・macOS/Linuxの個別実行結果を代替しません。
+
+NodeのQuick Request契約テストは`tests-node/domain/quick-request.test.js`、保存経路は`tests-node/projects/project-store.test.js`、Application/IPC境界は対応する`tests-node/application`・`tests-node/electron`配下で確認します。可視操作はQuick Request管理欄、Open WebUI取込preview取消、空Composerの`/`選択、型付き変数入力と取消、下書き挿入後の未送信をElectron smokeで確認します。ヘッドレスsuite成功だけで実画面操作を合格とはしません。
+
+承認済みコマンドのMain Process Adapterを実プロセスで確認する場合は、読み取り専用で許可されている`git_status`だけをRepository rootで実行します。通常の`npm test`には含めず、明示的に次を実行します。コマンド出力本文は証跡へ記録せず、終了code・所要時間・出力量だけをsmoke結果へ記録します。ローカルの結果ファイルは一時出力であり、後続の証拠整理で不要なものを削除します。このlaneはNode親プロセスのtimeout時にWindows `taskkill /T`またはPOSIX process groupで合成子孫まで終了し、両PIDの消失を確認します。
+
+```powershell
+npm run smoke:command
+```
+
+Executorの差分検証から合成Workspace上の実Process起動、Reporterとstate確定までを明示的に確認する統合スモークは次を実行します。通常Node testsではworkspace path/hash拒否をroleの`json_retry_limit`再試行内で検査し、拒否候補はcommitせず、受け入れ候補だけを再検査してcommitすることも確認します。GUID付き所有マーカーのある専用一時領域を使い、`git init`で合成リポジトリを用意し、終了後に所有確認して削除します。
+
+```powershell
+npm run smoke:executor-process
+```
+
+Project/Sessionの一覧・作成・選択と名前検索、Core workflow設定、名称変更、会話依頼の記録・描画・入力欄クリアとfocus復帰を、可視Electron Windowの実DOMから明示的な統合スモークで確認します。Project名・Session名の大文字小文字を区別しない絞り込みで、一致・不一致の行が表示へ反映されることも検査します。保存後の再読込、Escape取消、status・アクセシビリティ名も検査します。会話依頼は現状ローカルに記録するだけで、モデル実行には未接続です。GUIを表示できない環境で合格扱いにしません。テスト専用GUID領域は子プロセス終了、所有マーカー、実パス、reparse point不在を確認後に削除し、結果JSONはローカルで一時生成します。CIは各job終了時に結果をArtifactへ14日間保存します。
+
+```powershell
+npm run smoke:electron
+```
 
 ## Prompt Autocompleteのloopback統合確認
 
@@ -144,15 +179,66 @@ pwsh -NoProfile -File .\tests\run_non_reporter_failure_e2e.ps1 -RepositoryRoot (
 
 通常テストの `Workspace reference retrieval ranks bounded excerpts with verifiable provenance` は英語・日本語の関連資料、無関係資料の除外、長い1行の末尾検索、出典行とSHA-256、信頼されていない参考データの表示、出力上限を確認します。`Large workspace documents supply ranked local references without changing workspace snapshots` は許可拡張子と作業対象境界、通常workspace snapshotの本文上限を超えた資料の取得、各ロールcontextへの参照追加、同一内容・依頼時のメモリ内再利用、内容ハッシュ変更後の再取得を確認します。別テストはローカル埋め込みHTTP Adapterの要求形式、loopback拒否、応答ベクトルの順序・有限値検証、Fakeベクトルによる意味類似度検索を確認します。接続診断もFake応答でモデル一覧・Tokenizer・埋め込みendpointを通し、実モデルの意味品質は主張しません。テストは合成データと注入Adapterを使い、WPFウィンドウ、GUI実行ファイル、KoboldCpp、実ネットワークを起動しません。
 
+Nodeの`workspace snapshot`は再帰一覧の合計entry数を100,000件に制限し、上限超過ではhash計算前に拒否します。`rejects an oversized workspace inventory before hashing or reading any file`が小さな注入上限でこの境界と先行副作用の不在を確認します。独立したworkspace inventory検索UIは旧画面・仕様には見当たらず、旧`Get-AgentWorkspaceFileEntries`はsnapshot・media・参照検索用の内部列挙です。これを利用者向け検索機能が移行済みという意味には扱いません。
+
 
 ## ランチャーの起動確認
 
 `tools/Build-Ataraxia.ps1`はC#ランチャーをコンパイルし、ソースとexeのSHA-256を`launcher/AtaraxiaLauncher.build.json`へ記録します。通常テストはこの2つのハッシュ一致とヘッドレス起動確認の配線を検証します。`pwsh -STA -File .\tests\run_launcher_smoke.ps1`は実際の`Ataraxia.exe --startup-check-full`を起動し、設定・ローカライズ・View Port・セッション状態・WPFコントロールとイベント配線まで初期化したうえで、Windowを表示せず、KoboldCppも起動しない状態で終了します。同じ設定で別インスタンスが稼働中の場合は誤って成功扱いしません。
 
-GUI統合スイートには、存在しない設定ファイルを渡して起動失敗を発生させるケースがあります。終了コードと `%LOCALAPPDATA%\Ataraxia\logs` 配下のログを検査し、プロセスがダイアログ待ちで停止しないことを確認します。テストが作成した一意なログだけを、プロセス終了後に内容と保存場所を確認して削除します。
+## PowerShell 7とWindows PowerShell 5.1の両対応確認
 
-起動失敗やGUI例外のログを修正依頼に添付する場合は、次のコマンドで診断ZIPを作ります。起動・GUIエラーとワークフローデバッグログ、内容一覧、SHA-256を含み、設定やプロジェクトデータは含めません。共有前にZIPの内容を確認します。
+通常suiteはPowerShell 7で全件実行します。Windows PowerShell 5.1は専用の互換性レーンで、5.1固有の文章比較回帰テストと、Ataraxia.exeが5.1を選択した状態での完全初期化を確認します。通常のヘッドレスsuiteからは外部PowerShellやAtaraxia.exeを起動せず、両環境を横断する明示実行テストだけが子プロセスを起動します。
+
+両バージョンを続けて確認する場合はPowerShell 7から実行します。
 
 ```powershell
-pwsh -File .\scripts\Collect-AtaraxiaDiagnostics.ps1
+pwsh -File .\tests\run_dual_powershell_tests.ps1
 ```
+
+可視GUIを含む統合スイートもPowerShell 7で実行する場合:
+
+```powershell
+pwsh -File .\tests\run_dual_powershell_tests.ps1 -GuiIntegration
+```
+
+この入口は、PowerShell 7の全件suiteが成功した後にWindows PowerShell 5.1の互換性レーンを実行します。5.1側はテスト専用の合成設定とGUID付き一時ユーザーデータを使い、`PATH`をWindows PowerShell 5.1とWindows標準ディレクトリだけに一時限定してからランチャーを起動します。起動済みユーザー設定やプロジェクトデータへテスト結果を書き込みません。
+
+GUI統合スイートには、存在しない設定ファイルを渡して起動失敗を発生させるケースがあります。終了コードと `%LOCALAPPDATA%\Ataraxia\logs` 配下のログを検査し、プロセスがダイアログ待ちで停止しないことを確認します。テストが作成した一意なログだけを、プロセス終了後に内容と保存場所を確認して削除します。
+
+起動失敗やGUI例外のログを修正依頼に添付する場合は、配布版では `Ataraxia.exe --collect-diagnostics`、ソース作業環境では次のコマンドで診断ZIPを作ります。Electron起動ログと許可済みの旧GUIログ、内容一覧、SHA-256を含み、設定やプロジェクトデータは含めません。共有前にZIPの内容を確認します。Workflowの開始・完了Roleと失敗コードは配布版の `Ataraxia.exe --diagnose-workflow` またはソース版の `npm run workflow:diagnose` で調べられます。どちらも会話本文や例外メッセージを出力しません。
+
+```powershell
+node .\scripts\collect-diagnostics.js
+```
+
+## MCP Streamable HTTPのloopback統合確認
+
+MCP Streamable HTTPのloopback統合smokeはNode通常suiteから分離している。実際の`127.0.0.1` HTTP listenerとNode `fetch`の間でtools/list、tools/call、session終了を確認する。結果JSONはローカルで一時生成し、CI Artifactへ保存する。
+
+```powershell
+npm run smoke:mcp-http-loopback
+```
+
+## Workspace意味検索のloopback統合確認
+
+選択中の接続profileにEmbedding model IDが設定された場合のHTTP batch境界を、合成Embedding応答を返すIPv4 loopback listenerと実Node `fetch`で確認する。最大32件batch、入力順序、指定endpoint、listener終了を結果JSONに記録する。外部通信は行わない。loopback実行権限を得られない環境では開始せず未確認とする。
+
+```powershell
+npm run smoke:workspace-embedding-loopback
+```
+
+このsmokeはtoolsに加え、resources/list、resources/templates/list、resources/readの実HTTP往復を検査する。
+
+メディア連携のNode契約テストは通常の`npm test`に含まれます。音声認識のHTTP境界はloopback限定の実通信レーンとして分離しています。IPv4 `127.0.0.1`だけに一時listenerをbindし、外部接続は行いません。必要なloopback実行権限を得られない環境では実行せず未確認と記録します。
+
+```powershell
+npm run smoke:audio-transcription-loopback
+npm run smoke:electron
+```
+
+Windows可視Electron smokeのメディア経路は合成ファイル、Fake Completion、Fake Web Audio captureを使います。実native picker、実マイク権限・音声入力、実KoboldCpp/vision modelを証明するものではありません。
+
+## テスト証拠の保持と削除
+
+`tests-node/evidence/`はリポジトリ内に残さない一時directoryです。Node suite／smokeは実行時にテスト結果を一時生成し、ローカル実行の終了時に既知の生成物と空directoryを削除します。受け入れ根拠はテスト結果と継続実行のCI結果として提出します。CIは反復実行ごとのテスト結果Artifactを14日間保存しますが、これはローカルcheckoutへdirectoryを残す設定ではありません。未知のファイル、directory、symbolic linkは安全のため自動削除せず、残った場合は手動確認が必要です。詳細は[証拠保持方針](../tests-node/EVIDENCE_RETENTION.md)を参照してください。

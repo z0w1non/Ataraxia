@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initializeModelParameterPresetCatalog, applyModelParameterPresetOperation } from '../../src/domain/model-parameter-presets.js';
+
+const builtIns = [
+  { id: 'builtin:default', name: 'Default', name_en: 'Default', family: 'General', request_parameters: { context_size: 4096, temperature: 0.7, stop: [] } },
+  { id: 'builtin:creative', name: 'Creative', name_en: 'Creative', family: 'General', request_parameters: { context_size: 4096, temperature: 1, stop: [] } },
+];
+const validate = (parameters) => {
+  if (!Number.isInteger(parameters.context_size) || parameters.context_size < 1024) throw new RangeError('context_size');
+  return structuredClone(parameters);
+};
+function setup() {
+  const settings = { request_parameters: { context_size: 4096, temperature: 0.7, stop: [] }, active_parameter_preset_id: 'builtin:default' };
+  const userData = { schema_version: 1, active_preset_id: 'builtin:default', presets: [], overrides: [] };
+  return { settings, userData, initialized: initializeModelParameterPresetCatalog({ settings, builtIns, userData, validateParameters: validate }) };
+}
+
+test('initializes built-ins and preserves valid user overrides without changing the source catalog', () => {
+  const { initialized } = setup();
+  assert.equal(initialized.presets.length, 2);
+  assert.equal(initialized.presets[0].origin, 'builtin');
+  assert.equal(initialized.activePresetId, 'builtin:default');
+  const source = structuredClone(builtIns);
+  initializeModelParameterPresetCatalog({ settings: { request_parameters: source[0].request_parameters }, builtIns: source,
+    userData: { schema_version: 1, active_preset_id: 'builtin:creative', presets: [], overrides: [{ id: 'builtin:creative', name: 'Creative local' }] }, validateParameters: validate });
+  assert.equal(source[1].name, 'Creative');
+});
+
+test('migrates legacy shared parameters into a personal preset instead of replacing them with a built-in', () => {
+  const settings = { request_parameters: { context_size: 8192, temperature: 0.42, stop: ['END'] } };
+  const state = initializeModelParameterPresetCatalog({ settings, builtIns, validateParameters: validate });
+  assert.equal(state.presets.at(-1).name, '以前の共有設定');
+  assert.equal(state.activePresetId, state.presets.at(-1).id);
+  assert.deepEqual(state.settings.request_parameters, settings.request_parameters);
+});
+
+test('creates, renames, selects, saves, and deletes user presets while protecting built-ins', () => {
+  const { initialized } = setup();
+  let state = applyModelParameterPresetOperation(initialized, { type: 'create', id: 'user-a', name: 'Personal' }, { validateParameters: validate });
+  assert.equal(state.activePresetId, 'user-a');
+  state = applyModelParameterPresetOperation(state, { type: 'save-values', id: 'user-a', values: { temperature: 1.2 } }, { validateParameters: validate });
+  assert.equal(state.settings.request_parameters.temperature, 1.2);
+  state = applyModelParameterPresetOperation(state, { type: 'rename', id: 'user-a', name: 'Personal v2' }, { validateParameters: validate });
+  state = applyModelParameterPresetOperation(state, { type: 'select', id: 'builtin:creative' }, { validateParameters: validate });
+  assert.equal(state.settings.request_parameters.temperature, 1);
+  assert.throws(() => applyModelParameterPresetOperation(state, { type: 'save-values', id: 'builtin:creative', values: { temperature: 1.1 } }, { validateParameters: validate }), /built-in/i);
+  state = applyModelParameterPresetOperation(state, { type: 'delete', id: 'user-a' }, { validateParameters: validate });
+  assert.equal(state.activePresetId, 'builtin:creative');
+  assert.equal(state.settings.request_parameters.temperature, 1);
+});
+
+test('rejects duplicate names, builtin namespace collisions, and invalid parameter values without mutation', () => {
+  const { initialized } = setup();
+  assert.throws(() => applyModelParameterPresetOperation(initialized, { type: 'create', id: 'user-a', name: 'default' }, { validateParameters: validate }), /name/i);
+  assert.throws(() => applyModelParameterPresetOperation(initialized, { type: 'create', id: 'builtin:bad', name: 'User' }, { validateParameters: validate }), /ID/i);
+  assert.throws(() => applyModelParameterPresetOperation(initialized, { type: 'create', id: 'user-a', name: 'User', requestParameters: { context_size: 2 } }, { validateParameters: validate }), /context_size/);
+  assert.equal(initialized.presets.length, 2);
+});

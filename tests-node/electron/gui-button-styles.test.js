@@ -1,0 +1,319 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const styles = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+
+function declarations(selector) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const match = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`, 'u').exec(styles);
+  return match?.[1] ?? '';
+}
+
+function declarationsContaining(selectorFragment) {
+  const selectorIndex = styles.indexOf(selectorFragment);
+  if (selectorIndex < 0) return '';
+  const openingBrace = styles.indexOf('{', selectorIndex);
+  const closingBrace = styles.indexOf('}', openingBrace);
+  return openingBrace < 0 || closingBrace < 0 ? '' : styles.slice(openingBrace + 1, closingBrace);
+}
+
+function blockBody(source, startMarker) {
+  const start = source.indexOf(startMarker);
+  const opening = source.indexOf('{', start);
+  if (start < 0 || opening < 0) return '';
+  let depth = 1;
+  for (let index = opening + 1; index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1;
+    if (source[index] === '}') depth -= 1;
+    if (depth === 0) return source.slice(opening + 1, index);
+  }
+  return '';
+}
+
+function colorLuminance(hex) {
+  const channels = hex.slice(1).match(/.{2}/gu).map((channel) => Number.parseInt(channel, 16) / 255)
+    .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(first, second) {
+  const [light, dark] = [colorLuminance(first), colorLuminance(second)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+function declaredHex(declaration, property) {
+  const value = new RegExp(`(?:^|\\n)\\s*${property}:\\s*(#[0-9a-f]{3}(?:[0-9a-f]{3})?)`, 'iu').exec(declaration)?.[1];
+  return value?.length === 4 ? `#${[...value.slice(1)].map((channel) => channel + channel).join('')}` : value ?? null;
+}
+
+test('通常buttonは補助色、submitと明示CTAはアクセント色を使う', () => {
+  const secondary = declarations('button');
+  assert.match(secondary, /background:\s*var\(--surface/u);
+  assert.match(secondary, /color:\s*var\(--primary-text/u);
+  const primary = declarations('button[type="submit"],\nbutton.primary-action');
+  assert.match(primary, /background:\s*var\(--accent/u);
+  assert.match(primary, /color:\s*var\(--accent-text/u);
+});
+
+test('通常・主操作・破壊操作それぞれにhoverと押下の完成色を割り当てる', () => {
+  assert.match(declarations('button:hover'), /background:\s*var\(--icon-hover/u);
+  assert.match(declarations('button:active'), /background:\s*var\(--panel/u);
+  assert.match(declarations('button[type="submit"]:hover,\nbutton.primary-action:hover'), /accent-icon-hover/u);
+  assert.match(declarations('button[type="submit"]:active,\nbutton.primary-action:active'), /accent-pressed/u);
+  assert.match(declarations('#model-profile-delete-confirm,\n#model-profile-delete-confirm:hover,\nbutton.danger,\nbutton.danger:hover'), /background:\s*#8f3038/iu);
+  assert.match(declarations('#model-profile-delete-confirm:active,\nbutton.danger:active'), /background:\s*#76262d/iu);
+});
+
+test('select本体と選択肢は共有テーマの通常・hover・選択・無効状態を持つ', async () => {
+  const selectHover = declarations('select:hover');
+  assert.match(selectHover, /background:\s*var\(--icon-hover/u);
+  assert.match(selectHover, /color:\s*var\(--primary-text/u);
+  assert.match(declarations('select:active'), /background:\s*var\(--panel/u);
+
+  const options = declarations('option');
+  assert.match(options, /background:\s*var\(--drawer/u);
+  assert.match(options, /color:\s*var\(--primary-text/u);
+  assert.match(styles, /select:not\(\[size\]\),\s*select\[size="1"\]\s*\{\s*appearance:\s*base-select;/u,
+    '単一値selectはChromiumの意味・keyboard操作を保つCSS customizable selectを有効にしてください');
+  assert.match(styles, /select:not\(\[size\]\)::picker\(select\),\s*select\[size="1"\]::picker\(select\)\s*\{\s*appearance:\s*base-select;/u,
+    '候補Popupもstyle可能なpickerにしてください');
+  assert.match(styles, /select:not\(\[size\]\)::picker\(select\),\s*select\[size="1"\]::picker\(select\)\s*\{[^}]*background:\s*var\(--drawer/u,
+    '候補Popupのsurfaceを共有themeに結び付けてください');
+  assert.match(styles, /select:not\(\[size\]\)::picker-icon,\s*select\[size="1"\]::picker-icon\s*\{[^}]*mask-image:\s*url\("\.\.\/\.\.\/assets\/ui-icons\/chevron-down\.svg"\)/u,
+    '矢印は共有SVG資産を使い、画面別の図形を描かないでください');
+  assert.match(styles, /select:not\(\[size\]\) option,\s*select\[size="1"\] option\s*\{[^}]*min-height:\s*2\.75rem/u,
+    'style可能な選択肢に操作しやすい縦方向余白を与えてください');
+  assert.match(styles, /select:not\(\[size\]\)::picker-icon,\s*select\[size="1"\]::picker-icon\s*\{[^}]*transition:\s*transform\s+200ms/u,
+    '開閉状態を矢印の遷移で示し、200msの規則へ合わせてください');
+  assert.match(styles, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?select:not\(\[size\]\)::picker-icon[\s\S]*?transition-duration:\s*0s/u,
+    'OSの動きを減らす設定を尊重してください');
+  const forcedColors = blockBody(styles, '@media (forced-colors: active)');
+  assert.match(forcedColors, /select:not\(\[size\]\),\s*select\[size="1"\],[\s\S]*?appearance:\s*auto/u,
+    'Windows高コントラストではOSのselect/picker描画へ戻してください');
+  assert.match(forcedColors, /option\s*\{\s*background:\s*Canvas;\s*color:\s*CanvasText;\s*\}/u);
+  assert.match(forcedColors, /option:disabled\s*\{\s*color:\s*GrayText;\s*\}/u);
+  assert.match(forcedColors, /option:hover,\s*option:checked\s*\{\s*background:\s*Highlight;\s*color:\s*HighlightText;\s*\}/u);
+  const selectedOrHoveredOption = declarationsContaining('option:hover,');
+  assert.match(styles, /option:hover,\s*option:checked\s*\{/u);
+  assert.match(selectedOrHoveredOption, /background:\s*var\(--accent-icon-hover/u);
+  assert.match(selectedOrHoveredOption, /color:\s*var\(--accent-text/u);
+  const disabledOption = declarations('option:disabled');
+  assert.match(disabledOption, /background:\s*var\(--panel/u);
+  assert.match(disabledOption, /color:\s*var\(--secondary-text/u);
+
+  const themeSource = (await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const { themes } = JSON.parse(themeSource);
+  for (const [name, theme] of Object.entries(themes)) {
+    for (const [state, foreground, background] of [
+      ['通常', theme.primary_text, theme.drawer],
+      ['hover/選択', theme.accent_text, theme.accent_icon_hover],
+      ['無効', theme.secondary_text, theme.panel],
+    ]) {
+      assert.ok(contrastRatio(foreground, background) >= 4.5,
+        `${name} select option ${state}コントラストが不足しています: ${contrastRatio(foreground, background).toFixed(2)}:1`);
+    }
+  }
+});
+
+test('テキスト入力・textarea・検索欄はhover/focusで控えめなテーマ境界を示す', async () => {
+  const textFieldState = declarationsContaining('input:not([type="checkbox"]):not([type="radio"])');
+  assert.match(textFieldState, /border-color:\s*var\(--accent/u);
+  assert.match(declarationsContaining('.search-input:has(input[type="search"]:hover)'),
+    /border-color:\s*var\(--accent/u);
+  assert.match(declarations('.search-input:focus-within'), /border-color:\s*var\(--accent/u);
+
+  const themeSource = (await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const { themes } = JSON.parse(themeSource);
+  for (const [name, theme] of Object.entries(themes)) {
+    assert.ok(contrastRatio(theme.accent, theme.drawer) >= 3,
+      `${name}入力欄のhover/focus境界が背景から3:1未満です`);
+  }
+});
+
+test('破壊操作の通常・hover・押下の実色宣言は全て4.5対1以上を保つ', () => {
+  const normal = declarations('#model-profile-delete-confirm,\n#model-profile-delete-confirm:hover,\nbutton.danger,\nbutton.danger:hover');
+  const hover = declarations('button.danger:hover');
+  const active = declarations('#model-profile-delete-confirm:active,\nbutton.danger:active');
+  const foreground = declaredHex(normal, 'color');
+  assert.ok(foreground, '破壊操作の文字色を明示してください');
+  for (const [state, rule] of [['通常', normal], ['hover', hover], ['押下', active]]) {
+    const background = declaredHex(rule, 'background');
+    assert.ok(background, `${state}時の破壊操作背景色を明示してください`);
+    assert.ok(contrastRatio(foreground, background) >= 4.5,
+      `${state}時のコントラストが不足しています: ${contrastRatio(foreground, background).toFixed(2)}:1`);
+  }
+});
+
+test('無効状態は全コントロールで可読性を保ち、hoverやactiveでも色を変えない', () => {
+  const disabledBase = declarations(':disabled');
+  assert.match(disabledBase, /opacity:\s*1/u);
+  assert.match(disabledBase, /cursor:\s*not-allowed/u);
+  const disabledFields = declarations('input:disabled,\nselect:disabled,\ntextarea:disabled');
+  assert.match(disabledFields, /background:\s*var\(--panel/u);
+  assert.match(disabledFields, /color:\s*var\(--secondary-text/u);
+  assert.match(declarations('input[type="checkbox"]:disabled'), /background-color:\s*var\(--secondary-text/u);
+  const disabledButtons = declarationsContaining('button.danger:disabled:hover');
+  for (const selector of ['button:disabled,', 'button:disabled:hover', 'button:disabled:active',
+    'button[type="submit"]:disabled,', 'button[type="submit"]:disabled:hover', 'button.primary-action:disabled,',
+    'button.primary-action:disabled:hover', 'button.danger:disabled,', 'button.danger:disabled:hover',
+    '#model-profile-delete-confirm:disabled,', '#model-profile-delete-confirm:disabled:hover',
+    '#json-repair-dialog button:disabled,', '#json-repair-dialog button:disabled:hover',
+    '.project-sessions button[aria-pressed="true"]:disabled,', '.project-sessions button[aria-pressed="true"]:disabled:hover']) {
+    assert.ok(styles.includes(selector), `disabled style does not cover ${selector}`);
+  }
+  assert.match(disabledButtons, /background:\s*var\(--panel/u);
+  assert.match(disabledButtons, /color:\s*var\(--secondary-text/u);
+  assert.match(disabledButtons, /border-style:\s*dashed/u);
+  assert.doesNotMatch(styles, /textarea:disabled,\s*button:disabled\s*\{[^}]*opacity:\s*0\.55/u);
+});
+
+test('Session選択buttonは選択背景上で読めるテーマ前景色を使う', () => {
+  const selected = declarations('.project-sessions button[aria-pressed="true"]');
+  assert.match(selected, /background:\s*var\(--accent-icon-hover/u);
+  assert.match(selected, /color:\s*var\(--accent-text/u);
+  assert.match(declarations('.project-sessions button[data-session-select][aria-pressed="true"] small'), /color:\s*inherit/u,
+    '選択色を持つ親button上の補助テキストも親の前景色を継承してください');
+});
+
+test('最近Session一覧も選択状態をテーマ色で示し補助文字のコントラストを維持する', () => {
+  const selected = declarations('#recent-session-list button[aria-pressed="true"]');
+  assert.match(selected, /background:\s*var\(--accent-icon-hover/u);
+  assert.match(selected, /color:\s*var\(--accent-text/u);
+  assert.match(declarations('#recent-session-list button[aria-pressed="true"]:active'),
+    /background:\s*var\(--accent-pressed/u);
+  assert.match(declarations('#recent-session-list button[aria-pressed="true"] small'), /color:\s*inherit/u);
+});
+
+test('選択中Session行の押下状態はテーマの押下色を使い、無効状態は共有規則が優先される', () => {
+  const selectedActive = declarations('.project-sessions button[data-session-select][aria-pressed="true"]:active');
+  assert.match(selectedActive, /background:\s*var\(--accent-pressed/u);
+  assert.match(selectedActive, /color:\s*var\(--accent-text/u);
+  assert.match(declarationsContaining('.project-sessions button[aria-pressed="true"]:disabled:hover'),
+    /background:\s*var\(--panel/u);
+});
+
+test('keyboard focus-visibleは共有accent色の3px輪郭と外側offsetで見分けられる', () => {
+  const focus = declarations(':focus-visible');
+  assert.match(focus, /outline:\s*3px\s+solid\s+var\(--accent/u);
+  assert.match(focus, /outline-offset:\s*2px/u);
+});
+
+test('range入力は標準操作を保ち、共有テーマのtrack・thumbと各操作状態を描画する', () => {
+  const control = declarations('input[type="range"]');
+  assert.match(control, /appearance:\s*none/u);
+  assert.match(control, /background:\s*transparent/u);
+  assert.match(control, /min-height:\s*2\.75rem/u);
+  assert.match(control, /cursor:\s*ew-resize/u);
+
+  const track = declarations('input[type="range"]::-webkit-slider-runnable-track');
+  assert.match(track, /background:\s*var\(--panel/u);
+  assert.match(track, /border:\s*1px\s+solid\s+var\(--border/u);
+  assert.match(track, /border-radius:\s*999px/u);
+  assert.match(track, /height:\s*0\.375rem/u);
+
+  const thumb = declarations('input[type="range"]::-webkit-slider-thumb');
+  assert.match(thumb, /appearance:\s*none/u);
+  assert.match(thumb, /background:\s*var\(--accent/u);
+  assert.match(thumb, /border:\s*2px\s+solid\s+var\(--surface/u);
+  assert.match(thumb, /border-radius:\s*50%/u);
+  assert.match(thumb, /height:\s*1\.25rem/u);
+  assert.match(thumb, /width:\s*1\.25rem/u);
+  assert.match(thumb, /margin-top:\s*-0\.4375rem/u);
+
+  assert.match(declarations('input[type="range"]:hover::-webkit-slider-thumb'), /background:\s*var\(--accent-icon-hover/u);
+  assert.match(declarations('input[type="range"]:active::-webkit-slider-thumb'), /background:\s*var\(--accent-pressed/u);
+  assert.match(declarations('input[type="range"]:disabled::-webkit-slider-thumb'), /background:\s*var\(--panel/u);
+  assert.match(declarations('input[type="range"]:disabled::-webkit-slider-runnable-track'), /background:\s*var\(--panel/u);
+});
+
+test('rangeの境界とthumbはlight/dark各テーマで3対1以上の識別コントラストを保つ', async () => {
+  const source = (await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const { themes } = JSON.parse(source);
+  for (const [name, theme] of Object.entries(themes)) {
+    assert.ok(contrastRatio(theme.border, theme.panel) >= 3,
+      `${name}のrange track境界は背景から識別できること`);
+    for (const [state, color] of [['通常', theme.accent], ['hover', theme.accent_icon_hover],
+      ['押下', theme.accent_pressed], ['無効境界', theme.border]]) {
+      const background = state === '無効境界' ? theme.panel : theme.surface;
+      assert.ok(contrastRatio(color, background) >= 3,
+        `${name}のrange thumb ${state}コントラストが不足しています: ${contrastRatio(color, background).toFixed(2)}:1`);
+    }
+  }
+});
+
+test('checkboxは共有SVG状態描画と高コントラスト時のネイティブ描画を使う', () => {
+  const control = declarations('input[type="checkbox"]');
+  assert.match(control, /appearance:\s*none/u);
+  assert.match(control, /background-color:\s*var\(--icon/u);
+  assert.match(control, /mask-image:\s*url\("\.\.\/\.\.\/assets\/ui-icons\/checkbox-unchecked\.svg"\)/u);
+  assert.match(control, /height:\s*1\.25rem/u);
+  assert.match(control, /min-height:\s*auto/u);
+  assert.match(control, /width:\s*1\.25rem/u);
+  assert.match(declarations('input[type="checkbox"]:checked'), /mask-image:\s*url\("\.\.\/\.\.\/assets\/ui-icons\/checkbox-checked\.svg"\)/u);
+  assert.match(declarations('input[type="checkbox"]:checked'), /background-color:\s*var\(--accent/u);
+  assert.match(declarations('input[type="checkbox"]:hover'), /background-color:\s*var\(--accent-icon-hover/u);
+  assert.match(declarations('input[type="checkbox"]:active'), /background-color:\s*var\(--accent-pressed/u);
+  assert.match(declarations('input[type="checkbox"]:disabled'), /background-color:\s*var\(--secondary-text/u);
+
+  const forcedColors = blockBody(styles, '@media (forced-colors: active)');
+  assert.match(forcedColors, /appearance:\s*auto/u,
+    'Windows高コントラスト時はOSの意味付き描画へ戻してください');
+  assert.match(forcedColors, /accent-color:\s*Highlight/u);
+  assert.match(forcedColors, /input\[type="checkbox"\],\s*input\[type="checkbox"\]:checked[\s\S]*?input\[type="checkbox"\]:disabled/u,
+    'checked・hover・押下・無効状態すべてを高コントラスト描画へ戻してください');
+});
+
+test('checkboxの各テーマ描画状態は隣接するsurface/panelから3対1以上で識別できる', async () => {
+  const source = (await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const { themes } = JSON.parse(source);
+  for (const [name, theme] of Object.entries(themes)) {
+    for (const [state, foreground, backgrounds] of [
+      ['通常', theme.icon, [theme.surface, theme.panel]],
+      ['選択', theme.accent, [theme.surface, theme.panel]],
+      ['hover', theme.accent_icon_hover, [theme.surface, theme.panel]],
+      ['押下', theme.accent_pressed, [theme.surface, theme.panel]],
+      ['無効', theme.secondary_text, [theme.panel]],
+    ]) {
+      for (const background of backgrounds) {
+        assert.ok(contrastRatio(foreground, background) >= 3,
+          `${name} checkbox ${state}コントラストが不足しています: ${contrastRatio(foreground, background).toFixed(2)}:1`);
+      }
+    }
+  }
+});
+
+test('radioは共有SVG状態描画を使いChromium既定の外観と余白に依存しない', () => {
+  const control = declarations('input[type="radio"]');
+  assert.match(control, /appearance:\s*none/u);
+  assert.match(control, /mask-image:\s*url\("\.\.\/\.\.\/assets\/ui-icons\/radio-unchecked\.svg"\)/u);
+  assert.match(control, /height:\s*1\.25rem/u);
+  assert.match(control, /min-height:\s*auto/u);
+  assert.match(control, /padding:\s*0/u);
+  assert.match(control, /width:\s*1\.25rem/u);
+  assert.match(declarations('input[type="radio"]:checked'), /mask-image:\s*url\("\.\.\/\.\.\/assets\/ui-icons\/radio-checked\.svg"\)/u);
+  assert.match(declarations('input[type="radio"]:checked'), /background-color:\s*var\(--accent/u);
+  assert.match(declarations('input[type="radio"]:hover'), /background-color:\s*var\(--accent-icon-hover/u);
+  assert.match(declarations('input[type="radio"]:active'), /background-color:\s*var\(--accent-pressed/u);
+  assert.match(declarations('input[type="radio"]:disabled'), /background-color:\s*var\(--secondary-text/u);
+  assert.match(styles, /input\[type="radio"\],\s*input\[type="radio"\]:checked,\s*input\[type="radio"\]:hover,\s*input\[type="radio"\]:active,\s*input\[type="radio"\]:disabled\s*\{[^}]*accent-color:\s*Highlight;[^}]*appearance:\s*auto;/u);
+});
+
+test('radioの各テーマ描画状態は隣接するsurface/panelから3対1以上で識別できる', async () => {
+  const source = (await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const { themes } = JSON.parse(source);
+  for (const [name, theme] of Object.entries(themes)) {
+    for (const [state, foreground, backgrounds] of [
+      ['通常', theme.icon, [theme.surface, theme.panel]],
+      ['選択', theme.accent, [theme.surface, theme.panel]],
+      ['hover', theme.accent_icon_hover, [theme.surface, theme.panel]],
+      ['押下', theme.accent_pressed, [theme.surface, theme.panel]],
+      ['無効', theme.secondary_text, [theme.panel]],
+    ]) {
+      for (const background of backgrounds) {
+        assert.ok(contrastRatio(foreground, background) >= 3,
+          `${name} radio ${state}コントラストが不足しています: ${contrastRatio(foreground, background).toFixed(2)}:1`);
+      }
+    }
+  }
+});

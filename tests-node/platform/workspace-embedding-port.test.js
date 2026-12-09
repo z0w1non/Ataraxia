@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createWorkspaceEmbeddingPort } from '../../src/platform/workspace-embedding-port.js';
+
+function response(data) {
+  const body = JSON.stringify({ data });
+  return { status: 200, ok: true, headers: new Headers({ 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) }),
+    text: async () => body };
+}
+
+test('sends bounded embedding batches only to the selected loopback profile and restores vector order', async () => {
+  const calls = [];
+  const embed = createWorkspaceEmbeddingPort({ fetchImpl: async (url, options) => {
+    calls.push({ url: String(url), options });
+    const { input } = JSON.parse(options.body);
+    return response(input.map((_, index) => ({ index: input.length - index - 1, embedding: [input.length - index, 1] })));
+  } });
+  const texts = Array.from({ length: 33 }, (_, index) => `reference ${index}`);
+  const result = await embed({ host: '127.0.0.1', port: 5001, embedding_model_id: 'local/embed', embedding_path: '/v1/embeddings' }, texts);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(({ url }) => url), ['http://127.0.0.1:5001/v1/embeddings', 'http://127.0.0.1:5001/v1/embeddings']);
+  assert.deepEqual(calls.map(({ options }) => JSON.parse(options.body).input.length), [32, 1]);
+  assert.equal(calls[0].options.redirect, 'error');
+  assert.deepEqual(result[0], [1, 1]);
+  assert.deepEqual(result[31], [32, 1]);
+  assert.deepEqual(result[32], [1, 1]);
+});
+
+test('rejects remote profile, invalid vectors, and overlong input without fallback', async () => {
+  let calls = 0;
+  const embed = createWorkspaceEmbeddingPort({ fetchImpl: async () => { calls += 1; return response([{ index: 0, embedding: [1] }]); } });
+  await assert.rejects(embed({ host: '192.168.1.5', port: 5001, embedding_model_id: 'embed' }, ['query']), /loopback/u);
+  await assert.rejects(embed({ host: 'localhost', port: 5001, embedding_model_id: 'embed' }, ['x'.repeat(16_385)]), /16,384/u);
+  const invalid = createWorkspaceEmbeddingPort({ fetchImpl: async () => response([{ index: 0, embedding: [Number.NaN] }]) });
+  await assert.rejects(invalid({ host: 'localhost', port: 5001, embedding_model_id: 'embed' }, ['query']), /vector/u);
+  assert.equal(calls, 0);
+});

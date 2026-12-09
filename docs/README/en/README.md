@@ -46,13 +46,13 @@ The interface replaces Windows default control chrome with custom vector templat
 
 The wrapper locates PowerShell 7 (`pwsh.exe`) or Windows PowerShell, then forwards its arguments to `scripts/Start-AtaraxiaGui.ps1`. PowerShell scripts use UTF-8 with BOM so Windows PowerShell 5.1 can read Japanese text correctly. Startup displays `assets/splash/ataraxia-project-cover.png`; branding artwork and the executable icon are stored under `assets/branding/`. Errors do not open dialogs. While the GUI is running, its status area shows the saved log path. Startup failures are written as UTF-8 logs containing PowerShell standard output, standard error, exit code, and exception details under `%LOCALAPPDATA%\Ataraxia\logs` (falling back to `%TEMP%\Ataraxia\logs`). The wrapper includes no PowerShell runtime or third-party library. To skip the startup cover:
 
-If an agent run fails, summarize the latest GUI run without manually copying log lines:
+現行Electron版でワークフロー実行を調べる場合、配布版は最新runのレポートJSONを作成してExplorerに表示する。
 
 ```powershell
-pwsh -File .\scripts\Get-AtaraxiaWorkflowDiagnosis.ps1
+Ataraxia.exe --diagnose-workflow
 ```
 
-Use `-Path` to inspect another log file or `-AsJson` for machine-readable output. The diagnostic reads logs only and does not include conversation text in its summary.
+ソース環境では `npm run workflow:diagnose` を使う。別ログを調べる場合は `-- --log-path <path>` を追加する。診断はログを読み取るだけで、会話本文や例外メッセージをレポートへ含めない。WindowsではElectron用ログがない場合に旧WPF形式の`gui-workflow-debug.jsonl`を読み取る。
 
 ```powershell
 .\Ataraxia.exe -NoSplash

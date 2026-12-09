@@ -284,9 +284,10 @@ Test-Case 'Optional GUI integration: theme changes update input and control colo
         $window.UpdateLayout();$runtimeInput=$window.FindName('RuntimeConfig');$modelInput=$window.FindName('ModelFileSelector')
         $brushColor={param($Brush)'#'+$Brush.Color.ToString().Substring(3)}
         Assert-True ((& $brushColor $runtimeInput.Background) -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').surface -and (& $brushColor $runtimeInput.Foreground) -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').primary_text -and (& $brushColor $modelInput.Background) -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark').surface) 'Dark theme did not apply readable surface and text colors to the main text and selection controls.'
-        $darkBorder=$runtimeInput.BorderBrush.Color.ToString();$darkTrack=$window.Resources['BorderBrush'].Color.ToString()
-        Set-AtaraxiaWpfThemeResources $window.Resources (Get-AtaraxiaThemePalette $guiThemeDefinitions 'light') $createBrush;$window.UpdateLayout()
-        Assert-True ((& $brushColor $runtimeInput.Background) -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'light').surface -and (& $brushColor $runtimeInput.Foreground) -eq (Get-AtaraxiaThemePalette $guiThemeDefinitions 'light').primary_text -and $darkBorder -ne $runtimeInput.BorderBrush.Color.ToString() -and $darkTrack -ne $window.Resources['BorderBrush'].Color.ToString()) 'Input controls or shared component resources retained stale colors after a theme change.'
+        $darkPalette=Get-AtaraxiaThemePalette $guiThemeDefinitions 'dark';$darkBorder=& $brushColor $runtimeInput.BorderBrush;$darkTrack=& $brushColor $window.Resources['BorderBrush']
+        $lightPalette=Get-AtaraxiaThemePalette $guiThemeDefinitions 'light';Set-AtaraxiaWpfThemeResources $window.Resources $lightPalette $createBrush;$window.UpdateLayout()
+        $lightBorderResource=$window.Resources['BorderBrush']
+        Assert-True ((& $brushColor $runtimeInput.Background) -eq $lightPalette.surface -and (& $brushColor $runtimeInput.Foreground) -eq $lightPalette.primary_text -and (& $brushColor $runtimeInput.BorderBrush) -eq $lightPalette.border -and (& $brushColor $lightBorderResource) -eq $lightPalette.border -and [object]::ReferenceEquals($runtimeInput.BorderBrush,$lightBorderResource) -and $darkBorder -eq $darkPalette.border -and $darkTrack -eq $darkPalette.border) 'Input controls or shared component resources retained stale colors after a theme change.'
     } finally { if($null -ne $window){$window.Close()} }
 }
 Test-Case 'Optional GUI integration: closing a preset name input cancels without closing the owner' {

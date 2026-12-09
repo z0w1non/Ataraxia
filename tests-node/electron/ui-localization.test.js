@@ -1,0 +1,325 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { createLocaleTextTranslator, createLocalizedTemplateTag, localizeStaticDocument } from '../../src/electron/ui-localization.js';
+
+test('日本語localeに一致するHTML文言だけを英語へ置き換え、前後空白を保持する', () => {
+  const translate = createLocaleTextTranslator(
+    { gui_ready: '準備完了', gui_project: 'プロジェクト' },
+    { gui_ready: 'Ready', gui_project: 'Projects' },
+  );
+  assert.equal(translate('  準備完了\n'), '  Ready\n');
+  assert.equal(translate('プロジェクト'), 'Projects');
+  assert.equal(translate('ユーザー入力'), 'ユーザー入力');
+});
+
+test('曖昧または空の翻訳は元の文言を保つ', () => {
+  const translate = createLocaleTextTranslator(
+    { first: '設定', second: '設定', empty: '空欄' },
+    { first: 'Settings', second: 'Configuration', empty: '' },
+  );
+  assert.equal(translate('設定'), '設定');
+  assert.equal(translate('空欄'), '空欄');
+});
+
+test('書式付きUI文言だけ翻訳し、補間した利用者データはそのまま保持する', () => {
+  const translate = createLocaleTextTranslator({}, {}, {
+    'Session 「{0}」を作成しました。': 'Created session “{0}”.',
+    'モデル比較を保存しました。候補 {0}件、失敗 {1}件。元の選択は維持されています。': 'Model comparison saved: {0} candidates, {1} failures. The original selection was preserved.',
+    '選択中: {0}': 'Selected: {0}',
+    '{0}{1}の出典ラベル付き個人メモリを依頼の下書きへ挿入しました。送信はしていません。': 'Inserted personal memory from {0}{1} into the request draft with its source label. Nothing was sent.',
+  });
+  const formatUi = createLocalizedTemplateTag(translate);
+  const userValue = '日本語の利用者入力 {0}';
+  assert.equal(formatUi`Session 「${userValue}」を作成しました。`, `Created session “${userValue}”.`);
+  assert.equal(formatUi`未登録の文言 ${userValue}`, `未登録の文言 ${userValue}`);
+  assert.equal(formatUi`モデル比較を保存しました。候補 ${2}件、失敗 ${1}件。元の選択は維持されています。`,
+    'Model comparison saved: 2 candidates, 1 failures. The original selection was preserved.');
+  assert.equal(formatUi`選択中: ${'model-日本語-42.gguf'}`, 'Selected: model-日本語-42.gguf');
+  assert.equal(formatUi`${'memory-type'}${' / user-path'}の出典ラベル付き個人メモリを依頼の下書きへ挿入しました。送信はしていません。`,
+    'Inserted personal memory from memory-type / user-path into the request draft with its source label. Nothing was sent.');
+  assert.equal(formatUi`${'外部ページタイトル'} — ${'https://example.invalid'}\n\n${'未検証の本文'}`,
+    '外部ページタイトル — https://example.invalid\n\n未検証の本文');
+});
+
+test('明示的なRenderer文言補完は辞書欠落と曖昧一致を解消する', () => {
+  const translate = createLocaleTextTranslator(
+    { first: '設定', second: '設定' }, { first: 'Settings', second: 'Configuration' },
+    { 設定: 'Preferences', 'プロジェクトを選択または作成します。': 'Select or create a project.' },
+  );
+  assert.equal(translate('設定'), 'Preferences');
+  assert.equal(translate('プロジェクトを選択または作成します。'), 'Select or create a project.');
+});
+
+test('すでに対象言語の文言と空文字列は変更しない', () => {
+  const translate = createLocaleTextTranslator({ gui_ready: '準備完了' }, { gui_ready: 'Ready' });
+  assert.equal(translate('Ready'), 'Ready');
+  assert.equal(translate(''), '');
+});
+
+test('静的Renderer文言とアクセシブルな名前を選択localeに合わせて更新する', () => {
+  const attributes = new Map([['aria-label', '準備完了ボタン'], ['placeholder', '入力してください']]);
+  const element = { hasAttribute: (name) => attributes.has(name), getAttribute: (name) => attributes.get(name),
+    setAttribute: (name, value) => attributes.set(name, value) };
+  const nodes = [{ data: '準備完了' }, { data: ' 日本語のみ ' }];
+  let index = 0;
+  const document = { documentElement: { lang: 'ja' }, body: {}, title: 'Ataraxia',
+    createTreeWalker: () => ({ nextNode: () => nodes[index++] ?? null }),
+    querySelectorAll: () => [element] };
+  const translate = localizeStaticDocument(document, 'en',
+    { gui_ready: '準備完了', gui_button: '準備完了ボタン', gui_input: '入力してください' },
+    { gui_ready: 'Ready', gui_button: 'Ready button', gui_input: 'Enter text' }, { '日本語のみ': 'Japanese only' });
+  assert.equal(document.documentElement.lang, 'en');
+  assert.deepEqual(nodes.map((node) => node.data), ['Ready', ' Japanese only ']);
+  assert.deepEqual([...attributes], [['aria-label', 'Ready button'], ['placeholder', 'Enter text']]);
+  assert.equal(typeof translate.translate, 'function');
+  assert.equal(translate.translate('準備完了'), 'Ready');
+});
+
+test('実際のja/en localeファイルから設定画面のラベルを解決する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const loadLocale = async (name) => {
+    let source = await readFile(path.join(repositoryRoot, 'locales', `${name}.json`), 'utf8');
+    if (source.charCodeAt(0) === 0xfeff) source = source.slice(1);
+    return JSON.parse(source);
+  };
+  const [ja, en] = await Promise.all([loadLocale('ja'), loadLocale('en')]);
+  const translate = createLocaleTextTranslator(ja, en);
+  assert.equal(translate(ja.gui_conversation_font_scale), en.gui_conversation_font_scale);
+  assert.equal(translate(ja.gui_search_sessions), en.gui_search_sessions);
+});
+
+test('英語の静的UI補完辞書が日本語固定の主要HTML文言を解決する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const [source, jaSource, enSource] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'locales', 'electron-ui-static-en.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'ja.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'en.json'), 'utf8'),
+  ]);
+  const parseJson = (value) => JSON.parse(value.charCodeAt(0) === 0xfeff ? value.slice(1) : value);
+  const dictionary = parseJson(source);
+  assert.equal(dictionary['プロジェクトを選択または作成します。'], 'Select or create a project.');
+  assert.equal(dictionary['このJSONを修復する'], 'Repair this JSON');
+  assert.equal(dictionary['Ctrl+Nで新しいSession、Ctrl+Kでセッション検索（依頼欄ではインラインコード）、Ctrl+Lで依頼欄へ移動、Ctrl+,で設定と会話を切替。依頼欄ではCtrl+Enterで送信、Ctrl+B／Ctrl+I／Ctrl+KでMarkdown書式を切替。ウィンドウ操作は依頼欄と検索欄で有効、ほかのフォーム入力中は無効です。'].startsWith('Ctrl+N'), true);
+  const translate = createLocaleTextTranslator(parseJson(jaSource), parseJson(enSource), dictionary);
+  for (const literal of ['配置済みGGUFモデル', '共有モデルパラメータプリセット', '接続profileを管理',
+    'MCPサーバー設定のJSON配列', 'OpenAPI server設定のJSON配列', 'SearXNG互換API endpoint',
+    'workspaceメディア', '音声認識モデル（.bin／.gguf）を選択']) {
+    assert.notEqual(translate(literal), literal, `Settings UI translation is missing for: ${literal}`);
+  }
+  const html = await readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
+  const staticJapaneseFragments = [...new Set([...html.matchAll(/>([^<>]+)</gu)].map((match) => match[1].trim())
+    .filter((value) => /[ぁ-んァ-ン一-龯]/u.test(value)))];
+  for (const fragment of staticJapaneseFragments) {
+    assert.notEqual(translate(fragment), fragment, `Static HTML text is missing an English translation: ${fragment}`);
+  }
+  for (const attribute of ['placeholder', 'title', 'aria-label']) {
+    const attributeValues = [...new Set([...html.matchAll(new RegExp(`${attribute}=[\"']([^\"']+)[\"']`, 'gu'))]
+      .map((match) => match[1]).filter((value) => /[ぁ-んァ-ン一-龯]/u.test(value)))];
+    for (const value of attributeValues) {
+      assert.notEqual(translate(value), value, `Static HTML ${attribute} is missing an English translation: ${value}`);
+    }
+  }
+});
+
+test('OpenAPIの動的状態表示用辞書は状態文言と件数書式を解決し入力値は保持する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const source = await readFile(path.join(repositoryRoot, 'locales', 'electron-ui-static-en.json'), 'utf8');
+  const dictionary = JSON.parse(source);
+  const translate = createLocaleTextTranslator({}, {}, dictionary);
+  const formatUi = createLocalizedTemplateTag(translate);
+  assert.equal(translate('OpenAPI仕様を取得しています。'), 'Loading the OpenAPI specification.');
+  assert.equal(translate('{count} 件の操作を読み込みました。').replace('{count}', '3'), 'Loaded 3 operations.');
+  assert.equal(translate('example-server'), 'example-server');
+  assert.equal(translate('ユーザー入力'), 'ユーザー入力');
+  assert.equal(formatUi`「${'作業名 {0}'}」に新しいSessionを作成します。現在の未送信依頼は破棄され、元に戻せません。`,
+    'Create a new session in “作業名 {0}”? The unsent request will be discarded and cannot be recovered.');
+  assert.equal(formatUi`モデル比較を保存しました。候補 ${2}件、失敗 ${1}件。元の選択は維持されています。`,
+    'Model comparison saved: 2 candidates, 1 failures. The original selection was preserved.');
+});
+
+test('Session検索の完了・0件状態を選択localeで表示し、件数引数を正しく埋め込む', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const [source, jaSource, enSource, fallbackSource] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'src', 'electron', 'project-ui.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'ja.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'en.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'electron-ui-static-en.json'), 'utf8'),
+  ]);
+  const parseJson = (value) => JSON.parse(value.charCodeAt(0) === 0xfeff ? value.slice(1) : value);
+  const fallback = parseJson(fallbackSource);
+  const translate = createLocaleTextTranslator(parseJson(jaSource), parseJson(enSource), fallback);
+  const formatUi = createLocalizedTemplateTag(translate);
+  assert.equal(formatUi`${2}件のプロジェクト、${5}件のセッションが一致しました。`, '2 projects and 5 sessions match.');
+  assert.equal(translate('一致するセッションはありません。'), 'No matching sessions.');
+  assert.match(source, /projectSessionSearchStatus\.textContent\s*=\s*formatSessionSearchStatus\(\{[\s\S]{0,240}formatJapanese:\s*\(projectCount, sessionCount\)\s*=>\s*formatUi`\$\{projectCount\}件のプロジェクト、\$\{sessionCount\}件のセッションが一致しました。`/u);
+  assert.match(source, /projectSessionSearchStatus\.textContent\s*=\s*translate\('一致するセッションはありません。'\)/u);
+});
+
+test('MCPとOpenAPIのserver optionは無効状態ラベルだけを翻訳し、設定名を保持する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const [mcpSource, openApiSource, jaSource, enSource, fallbackSource] = await Promise.all([
+    ...['mcp-ui.js', 'openapi-ui.js'].map((name) => readFile(path.join(repositoryRoot, 'src', 'electron', name), 'utf8')),
+    readFile(path.join(repositoryRoot, 'locales', 'ja.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'en.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'electron-ui-static-en.json'), 'utf8'),
+  ]);
+  const parseJson = (value) => JSON.parse(value.charCodeAt(0) === 0xfeff ? value.slice(1) : value);
+  const translate = createLocaleTextTranslator(parseJson(jaSource), parseJson(enSource), parseJson(fallbackSource));
+  assert.equal(translate('（無効）'), '(disabled)');
+  for (const [name, source] of [['MCP', mcpSource], ['OpenAPI', openApiSource]]) {
+    assert.match(source, /\$\{server\.name\}\$\{server\.enabled\s*\?\s*''\s*:\s*translate\('（無効）'\)\}/u,
+      `${name} server names stay intact while the disabled marker follows the UI locale`);
+  }
+  assert.equal(`local-server ${translate('（無効）')}`, 'local-server (disabled)');
+});
+
+test('Session flagの操作名と保存結果を状態ごとに選択localeで表示する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const [source, jaSource, enSource, fallbackSource] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'src', 'electron', 'project-ui.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'ja.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'en.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'electron-ui-static-en.json'), 'utf8'),
+  ]);
+  const parseJson = (value) => JSON.parse(value.charCodeAt(0) === 0xfeff ? value.slice(1) : value);
+  const translate = createLocaleTextTranslator(parseJson(jaSource), parseJson(enSource), parseJson(fallbackSource));
+  const labels = ['固定を解除', 'セッションを固定', '既読にする', '未読にする', 'アーカイブから復元', 'アーカイブ'];
+  const statuses = ['セッションを固定しました。', 'セッションの固定を解除しました。',
+    'セッションを未読にしました。', 'セッションを既読にしました。', 'セッションをアーカイブしました。', 'セッションを復元しました。'];
+  for (const value of [...labels, ...statuses]) assert.notEqual(translate(value), value, `Session flag UI translation is missing: ${value}`);
+  assert.match(source, /\['pinned',[^\n]*translate\(session\.pinned \? '固定を解除' : 'セッションを固定'\)\]/u);
+  assert.match(source, /flag === 'pinned' \? \(value \? translate\('セッションを固定しました。'\) : translate\('セッションの固定を解除しました。'\)\)/u);
+  assert.match(source, /value \? translate\('セッションを未読にしました。'\) : translate\('セッションを既読にしました。'\)/u);
+});
+
+test('会話ファイル保存の成功・取消・失敗を選択localeで通知する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const [source, jaSource, enSource, fallbackSource] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'src', 'electron', 'project-ui.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'ja.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'en.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'electron-ui-static-en.json'), 'utf8'),
+  ]);
+  const parseJson = (value) => JSON.parse(value.charCodeAt(0) === 0xfeff ? value.slice(1) : value);
+  const translate = createLocaleTextTranslator(parseJson(jaSource), parseJson(enSource), parseJson(fallbackSource));
+  const formatUi = createLocalizedTemplateTag(translate);
+  assert.equal(formatUi`「${'New session'}」の会話を${'New session.json'}に保存しました。`,
+    'Saved the conversation “New session” to New session.json.');
+  assert.equal(translate('ファイルへの保存をキャンセルしました。'), 'File save was cancelled.');
+  assert.equal(formatUi`「${'New session'}」の会話をファイルに保存できませんでした。`,
+    'Could not save the conversation “New session” to a file.');
+  assert.match(source, /result\.status === 'saved'[\s\S]{0,150}\?\s*formatUi`「\$\{session\.title\}」の会話を\$\{result\.fileName\}に保存しました。`[\s\S]{0,100}:\s*translate\('ファイルへの保存をキャンセルしました。'\)/u);
+});
+
+test('MCP確認dialogのUIラベルとresource URI見出しを翻訳し、server由来値は保持する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const [source, jaSource, enSource, fallbackSource] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'src', 'electron', 'mcp-ui.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'ja.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'en.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'electron-ui-static-en.json'), 'utf8'),
+  ]);
+  const parseJson = (value) => JSON.parse(value.charCodeAt(0) === 0xfeff ? value.slice(1) : value);
+  const translate = createLocaleTextTranslator(parseJson(jaSource), parseJson(enSource), parseJson(fallbackSource));
+  const formatUi = createLocalizedTemplateTag(translate);
+  assert.equal(formatUi`サーバー: ${'local-server'}\nツール: ${'Display name'} (${ 'lookup' })\n${'Tool description'}`,
+    'Server: local-server\nTool: Display name (lookup)\nTool description');
+  assert.equal(formatUi`読み込み先URI: ${'file:///local/private/resource'}`, 'Resource URI: file:///local/private/resource');
+  assert.match(source, /confirmationSummary\.textContent\s*=\s*formatUi`サーバー:/u);
+  assert.match(source, /resourceUri\.textContent\s*=\s*descriptor\s*\?\s*formatUi`読み込み先URI:/u);
+});
+
+test('Rendererの製品UI文字列は辞書で英語化し、外部データ出力は直接保持する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const [projectSource, mcpSource, openApiSource, fallbackSource, jaSource, enSource] = await Promise.all([
+    ...['project-ui.js', 'mcp-ui.js', 'openapi-ui.js'].map((name) => readFile(path.join(repositoryRoot, 'src', 'electron', name), 'utf8')),
+    readFile(path.join(repositoryRoot, 'locales', 'electron-ui-static-en.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'ja.json'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'en.json'), 'utf8'),
+  ]);
+  const parseJson = (value) => JSON.parse(value.charCodeAt(0) === 0xfeff ? value.slice(1) : value);
+  const fallback = parseJson(fallbackSource);
+  const translate = createLocaleTextTranslator(parseJson(jaSource), parseJson(enSource), fallback);
+  for (const [name, source] of [['Project', projectSource], ['MCP', mcpSource], ['OpenAPI', openApiSource]]) {
+    if (name !== 'Project') assert.match(source, /initialize\w+\(document, bridge, translate = \(value\) => value\)/u, `${name} accepts a UI translator`);
+    for (const line of source.split(/\r?\n/u).filter((item) => /(?:Status|status)\.textContent\s*=/.test(item))) {
+      if (/['"][ぁ-んァ-ン一-龯]/u.test(line)) {
+        assert.match(line, /translate\(/u, `${name} product status literals must be translated: ${line.trim()}`);
+      }
+    }
+    for (const [, literal] of source.matchAll(/translate\('([^']+)'\)/gu)) {
+      if (/[ぁ-んァ-ン一-龯]/u.test(literal) || Object.hasOwn(fallback, literal)) {
+        assert.notEqual(translate(literal), literal, `${name} translation is missing for: ${literal}`);
+      } else {
+        assert.equal(translate(literal), literal, `${name} language-neutral label changed unexpectedly: ${literal}`);
+      }
+    }
+  }
+  for (const line of projectSource.split(/\r?\n/u)) {
+    if (!line.includes('formatUi`') || (line.match(/`/gu) ?? []).length !== 2) continue;
+    const rawTemplate = line.split('formatUi`', 2)[1].split('`', 1)[0];
+    let placeholderIndex = 0;
+    const sourceTemplate = rawTemplate.replace(/\$\{[^}]*\}/gu, () => `{${placeholderIndex++}}`);
+    if (/[ぁ-んァ-ン一-龯]/u.test(sourceTemplate)) {
+      assert.notEqual(translate(sourceTemplate), sourceTemplate, `Formatted Project UI text is missing an English entry: ${sourceTemplate}`);
+    }
+  }
+  for (const line of projectSource.split(/\r?\n/u).filter((item) => /\.textContent\s*=\s*'[^']*[ぁ-んァ-ン一-龯]/u.test(item))) {
+    assert.match(line, /translate\(/u, `Project product text literals must use the selected locale: ${line.trim()}`);
+  }
+  for (const line of projectSource.split(/\r?\n/u).filter((item) => /\.textContent\s*=/.test(item) && item.includes('`'))) {
+    assert.match(line, /formatUi`/u, `Project template text must use the localized formatter: ${line.trim()}`);
+  }
+  for (const literal of ['この依頼から分岐', '追加の質問を提案', 'この回答を改訂', '読み上げ', 'お気に入りに追加',
+    'お気に入りを解除', '選択中の回答', '選択した依頼から分岐セッションを作成しました。',
+    '分岐を作成できませんでした。会話の状態と選択したターンのsnapshotを確認してください。',
+    '回答候補のお気に入り状態を保存できませんでした。', '回答を選択できませんでした。最新の会話状態とsnapshotを確認してください。',
+    'ローカルモデルで翻訳しています。', '翻訳結果を表示しました。会話には保存していません。',
+    'JSONを修復しました。修復前のファイルはバックアップとして保存されています。', '設定済み（一覧に未検出）: {0}', '{0}モデルを選択しています。']) {
+    assert.notEqual(translate(literal), literal, `Primary conversation UI translation is missing for: ${literal}`);
+  }
+  assert.match(projectSource, /jsonRepair\.onCompleted\([\s\S]{0,350}document\.querySelector\('#json-repair-status'\)\.textContent\s*=\s*translate\('JSONを修復しました。修復前のファイルはバックアップとして保存されています。'\)/u);
+  assert.doesNotMatch(projectSource.match(/jsonRepair\.onCompleted\([\s\S]{0,450}?\n\}\);/u)?.[0] ?? '', /result\.backup_path/u,
+    'Repair completion status should not expose a full local filesystem path.');
+  for (const literal of ['{0}件の参考文書を選択しました。', '起動中（PID {0}）', '選択中: {0}', 'タグ: {0}',
+    '{0}件見つかりました。', '{0}件の未検証検索結果を取得しました。']) {
+    assert.notEqual(translate(literal), literal, `Dynamic UI status translation is missing for: ${literal}`);
+  }
+  for (const literal of ['クイックリクエストを管理', 'クイックリクエストを保存', '取込内容を統合して確認',
+    '比較を中止', '比較中…', '比較profileを2〜4件選択してください。', '選択したprofileで比較を実行',
+    '改訂した回答候補を保存しました。元の回答も残っています。', '回答候補を保存できませんでした。対象回答の状態を確認してください。']) {
+    assert.notEqual(translate(literal), literal, `Workflow dialog translation is missing for: ${literal}`);
+  }
+  for (const literal of ['表示設定を保存しました。', '画面テーマを保存しました。', '補完候補を下書きへ追加しました。送信前に編集できます。',
+    '選択したローカルモデルで翻訳しています。', '翻訳に失敗しました。ローカルモデルの接続と応答を確認してください。',
+    'セッションを作成しました。', 'セッションは作成されましたが、選択を完了できませんでした。',
+    '会話履歴を読み込めませんでした。', '参考文書を外しました。']) {
+    assert.notEqual(translate(literal), literal, `Project operation status translation is missing for: ${literal}`);
+  }
+  for (const literal of ['音声認識モデルなし', 'Embeddingモデルなし', '配置済みモデル一覧を読み込めませんでした。モデルフォルダーを確認してください。',
+    'モデル設定を保存しました。次の生成から適用されます。', '個人プリセットを保存して選択しました。',
+    '接続profileを保存できませんでした。Loopback host、API path、Tokenizer契約、メディア能力を確認してください。']) {
+    assert.notEqual(translate(literal), literal, `Model settings translation is missing for: ${literal}`);
+  }
+  for (const literal of ['プロンプトの取込をキャンセルしました。設定は変更されていません。', '作業プロフィールを読み込めませんでした。保存ファイルを確認してください。',
+    '会話をインポートしました。', '録音を文字起こししています。', 'Web検索設定を保存しました。', 'ページを読み込んでいます。']) {
+    assert.notEqual(translate(literal), literal, `Import or media status translation is missing for: ${literal}`);
+  }
+  assert.match(mcpSource, /callResult\.textContent\s*=\s*JSON\.stringify\(response/u);
+  assert.match(mcpSource, /confirmationSummary\.textContent\s*=\s*formatUi`サーバー:/u);
+  assert.match(openApiSource, /resultDisplay\.textContent\s*=\s*resultText/u);
+  assert.match(projectSource, /webPagePreview\.textContent\s*=\s*formatUi`\$\{currentWebPage\.title\}/u);
+});
+
+test('RendererはIPCで受け取ったlocale辞書から翻訳関数を作り、存在しないIPC関数を要求しない', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const source = await readFile(path.join(repositoryRoot, 'src', 'electron', 'project-ui.js'), 'utf8');
+  assert.match(source, /const localizedUi = localizeStaticDocument\(/u);
+  assert.match(source, /const translate = localizedUi\.translate;/u);
+  assert.match(source, /createLocalizedTemplateTag\(translate\)/u);
+  assert.doesNotMatch(source, /localeData\.translate/u);
+  assert.doesNotMatch(source, /const translate = document\.createElement\('button'\)/u);
+});

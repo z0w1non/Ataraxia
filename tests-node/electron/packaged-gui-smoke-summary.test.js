@@ -1,0 +1,228 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { summarizePackagedGuiSmokeOutput } from './packaged-gui-smoke-summary.js';
+
+function measuredSearchField(visible, left, top, width) {
+  return visible ? { visible: true,
+    rect: { x: left, y: top, w: width, h: 46 },
+    icon: { x: left + 12, y: top + 14, w: 18, h: 18 },
+    input: { x: left + 42, y: top + 1, w: width - 54, h: 44 },
+    display: 'grid', gridTrackCount: 2, gridTemplateColumns: `20px ${width - 54}px`,
+    iconHiddenFromAccessibility: true } : { visible: false };
+}
+
+function measuredSearchSample(name, viewport) {
+  const settingsView = name.endsWith('-settings');
+  return { name, viewport, searchInputs: {
+    session: measuredSearchField(true, 32, 120, Math.min(318, viewport[0] - 48)),
+    settings: measuredSearchField(settingsView, viewport[0] >= 880 ? 404 : 16, 400,
+      viewport[0] >= 880 ? 356 : viewport[0] - 32),
+  } };
+}
+
+const dialogAppearance = { backgroundColor: 'rgb(36, 36, 36)', color: 'rgb(245, 245, 245)',
+  borderTopColor: 'rgb(102, 102, 102)', borderTopWidth: 1, borderTopStyle: 'solid',
+  borderTopLeftRadius: '12px', boxSizing: 'border-box', padding: [20, 20, 20, 20],
+  backdropBackgroundColor: 'rgba(0, 0, 0, 0.68)' };
+
+const guiSummary = {
+  result: 'pass',
+  checks: { count: 301, failed: [] },
+  accessibility: {
+    dialogs: { expectedCount: 30, observedCount: 30,
+      expectedIds: Array.from({ length: 30 }, (_, index) => `dialog-${index}`),
+      samples: Array.from({ length: 30 }, (_, index) => ({
+      id: `dialog-${index}`, dialogCount: 1, namedDialogCount: 1, unnamedDialogCount: 0,
+      interactiveCount: 3, unnamedInteractiveCount: 0 })) },
+    confirmations: { expectedCount: 6, observedCount: 6,
+      expectedIds: Array.from({ length: 6 }, (_, index) => `confirmation-${index}`),
+      samples: Array.from({ length: 6 }, (_, index) => ({
+      id: `confirmation-${index}`, initialFocusIsCancel: true, escapeCloses: true })) },
+  },
+  englishLocale: { passed: true, language: 'en',
+    sessionSearch: { noMatch: true, busyWhilePending: true, idleAfterCompletion: true, clearSettled: true },
+    sessionClassification: { statusSaved: true, prioritySaved: true },
+    sessionTags: { validationRejected: true, saved: true, validationKeptDialogOpen: true },
+    sessionFlags: { pinned: true, unpinned: true, markedUnread: true, markedRead: true, archived: true, restored: true },
+    mcpResourceBrowser: { opened: true, dialogLabelsEnglish: true, listed: true, externalLabelPreserved: true,
+      uriLabelEnglish: true, read: true, previewReadOnly: true, initialFocusCancel: true, closeReturnedFocus: true },
+    mcpPromptBrowser: { opened: true, dialogLabelsEnglish: true, listed: true, externalLabelPreserved: true,
+      schemaReadOnly: true, read: true, previewReadOnly: true, initialFocusClose: true, closeReturnedFocus: true },
+    connectionProfile: { added: true, saved: true, validationRejected: true, persistedUnchanged: true },
+    agentProfileImport: { imported: true, duplicateRejected: true, duplicateKeptDialogOpen: true,
+      duplicateRemovedWithoutChanges: true } },
+  layout: { valid: true, searchInputs: { valid: true, failures: [], samples: [
+    measuredSearchSample('regular', [1266, 792]), measuredSearchSample('minimum', [886, 538]),
+    measuredSearchSample('regular-settings', [1266, 792]), measuredSearchSample('minimum-settings', [886, 538]),
+    measuredSearchSample('zoom-main', [443, 269]), measuredSearchSample('zoom-settings', [443, 269]),
+  ] }, samples: ['regular', 'minimum', 'regular-settings', 'minimum-settings', 'zoom-main',
+    'zoom-main-max-conversation-text', 'zoom-settings'].map((name) => ({
+    name, viewport: name.startsWith('zoom-') ? [443, 269] : name.startsWith('minimum') ? [886, 538] : [1266, 792],
+    zoomFactor: name.startsWith('zoom-') ? 2 : 1,
+    layoutMode: name === 'zoom-main-max-conversation-text' ? 'stacked' : 'split',
+    conversationFontScalePercent: name === 'zoom-main-max-conversation-text' ? 140 : 100,
+    conversationFontSizePx: name === 'zoom-main-max-conversation-text' ? 22.4 : 16,
+    conversationTextProbe: name === 'zoom-main-max-conversation-text' ? {
+      textLength: 600, fontSizePx: 22.4, containerWidth: 350, clientWidth: 350,
+      scrollWidth: 350, visualLineCount: 14,
+    } : null,
+    gridTracks: { workspace: { columns: '368px 830px' } },
+    regions: { projectSidebar: [16, 62, 368, 758], primaryView: [404, 62, 830, 758], settingsPanel: [404, 62, 830, 758] },
+    document: { horizontalOverflow: 0 },
+  })) },
+  openedDialogs: { valid: true, expectedDialogCount: 30, distinctDialogCount: 30, observedOpenCount: 47,
+    samples: [{ dialogId: 'model-comparison-dialog', focusedElementInDialog: true, viewport: [1266, 792],
+      dialog: { x: 350, y: 280, w: 576, h: 232, appearance: dialogAppearance,
+        scroll: { client: [576, 232], content: [576, 232], top: 0 } },
+      interactiveControlCount: 5, controls: [] }] },
+  zoomedOpenedDialogs: { valid: true, expectedDialogCount: 30, distinctDialogCount: 30,
+    observedOpenCount: 64, viewport: [443, 269], unobservedDialogIds: [],
+    samples: [{ dialogId: 'model-comparison-dialog', focusedElementInDialog: true, viewport: [443, 269],
+      dialog: { x: 20, y: 24, w: 395, h: 220, appearance: dialogAppearance,
+        scroll: { client: [395, 219], content: [395, 340], top: 31 } },
+      interactiveControlCount: 5, undersizedButtonCount: 0, controls: [{ tag: 'button', type: 'button', disabled: false,
+        rect: { x: 40, y: 200, w: 80, h: 44 }, scrollAncestors: [] }] }] },
+};
+
+test('packaged GUI smoke preserves measured responsive and high-zoom dialog evidence', () => {
+  const result = summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(guiSummary)}\nEvidence: temporary`);
+  assert.equal(result.checkCount, 301);
+  assert.equal(result.searchInputs.length, 6);
+  assert.equal(result.searchInputs.find((sample) => sample.name === 'zoom-settings').searchInputs.settings.input.h, 44);
+  assert.deepEqual(result.layoutSamples[0], {
+    name: 'regular', viewport: [1266, 792], layoutMode: 'split',
+    zoomFactor: 1,
+    conversationFontSizePx: 16,
+    conversationFontScalePercent: 100,
+    conversationTextProbe: null,
+    workspaceColumns: '368px 830px', projectSidebar: [16, 62, 368, 758],
+    primaryView: [404, 62, 830, 758], settingsPanel: [404, 62, 830, 758], horizontalOverflow: 0,
+  });
+  assert.equal(result.openedDialogs.expected, 30);
+  assert.equal(result.openedDialogs.distinct, 30);
+  assert.equal(result.openedDialogs.observations, 47);
+  assert.equal(result.openedDialogs.samples[0].dialog.w, 576);
+  assert.deepEqual(result.openedDialogs.samples[0].dialog.appearance, dialogAppearance);
+  assert.deepEqual(result.accessibility.dialogs, guiSummary.accessibility.dialogs);
+  assert.deepEqual(result.accessibility.confirmations, guiSummary.accessibility.confirmations);
+  assert.deepEqual(result.zoomedDialogs, { viewport: [443, 269], expected: 30,
+    distinct: 30, observations: 64, samples: [{ dialogId: 'model-comparison-dialog', focusedElementInDialog: true, viewport: [443, 269],
+      dialog: guiSummary.zoomedOpenedDialogs.samples[0].dialog, interactiveControlCount: 5,
+      controls: guiSummary.zoomedOpenedDialogs.samples[0].controls }] });
+});
+
+test('packaged GUI smoke rejects missing dialog computed-style evidence', () => {
+  const missing = structuredClone(guiSummary);
+  delete missing.openedDialogs.samples[0].dialog.appearance;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(missing)}\n`),
+    /complete normal dialog geometry evidence/u);
+});
+
+test('packaged GUI smoke rejects dialog evidence that does not move focus into the modal', () => {
+  const missing = structuredClone(guiSummary);
+  missing.zoomedOpenedDialogs.samples[0].focusedElementInDialog = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(missing)}\n`),
+    /complete high-zoom dialog evidence/u);
+});
+
+test('packaged GUI summary rejects a missing or undersized shared search field measurement', () => {
+  const missing = structuredClone(guiSummary);
+  missing.layout.searchInputs.samples = missing.layout.searchInputs.samples.filter((sample) => sample.name !== 'zoom-settings');
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(missing)}\n`),
+    /shared search input geometry evidence/u);
+  const undersized = structuredClone(guiSummary);
+  undersized.layout.searchInputs.samples.find((sample) => sample.name === 'minimum-settings').searchInputs.settings.input.h = 42;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(undersized)}\n`),
+    /two-column search field geometry/u);
+});
+
+test('packaged GUI smoke rejects missing or failing per-dialog accessibility evidence', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.accessibility.dialogs.samples.pop();
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}\n`),
+    /complete redacted dialog accessibility evidence/u);
+  const unnamed = structuredClone(guiSummary);
+  unnamed.accessibility.dialogs.samples[0].unnamedInteractiveCount = 1;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(unnamed)}\n`),
+    /complete redacted dialog accessibility evidence/u);
+  const escapeFailure = structuredClone(guiSummary);
+  escapeFailure.accessibility.confirmations.samples[0].escapeCloses = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(escapeFailure)}\n`),
+    /complete confirmation keyboard accessibility evidence/u);
+  const duplicate = structuredClone(guiSummary);
+  duplicate.accessibility.dialogs.samples[1].id = duplicate.accessibility.dialogs.samples[0].id;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(duplicate)}\n`),
+    /complete redacted dialog accessibility evidence/u);
+  const unexpected = structuredClone(guiSummary);
+  unexpected.accessibility.confirmations.samples[0].id = 'unexpected-confirmation';
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(unexpected)}\n`),
+    /complete confirmation keyboard accessibility evidence/u);
+});
+
+test('packaged GUI summary preserves long conversation line wrapping geometry', () => {
+  const result = summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(guiSummary)}\n`);
+  const probe = result.layoutSamples.find((sample) => sample.name === 'zoom-main-max-conversation-text').conversationTextProbe;
+  assert.deepEqual(probe, guiSummary.layout.samples.find((sample) => sample.name === 'zoom-main-max-conversation-text').conversationTextProbe);
+  const incomplete = structuredClone(guiSummary);
+  incomplete.layout.samples.find((sample) => sample.name === 'zoom-main-max-conversation-text').conversationTextProbe.scrollWidth += 10;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /conversation text wrapping geometry/u);
+});
+
+test('packaged GUI smoke summary rejects missing high-zoom geometry coverage', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.zoomedOpenedDialogs.distinctDialogCount = 29;
+  incomplete.zoomedOpenedDialogs.unobservedDialogIds = ['missing-dialog'];
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /high-zoom dialog evidence/u);
+});
+
+test('packaged GUI smoke summary requires English Session classification outcomes', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.englishLocale.sessionTags.validationRejected = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /English locale profile operations/u);
+});
+
+test('packaged GUI smoke summary requires English search busy and clear completion states', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.englishLocale.sessionSearch.clearSettled = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}\n`),
+    /English locale profile operations/u);
+});
+
+test('packaged GUI smoke summary requires an English connection-profile operation', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.englishLocale.connectionProfile.added = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /English locale profile operations/u);
+  incomplete.englishLocale.connectionProfile.added = true;
+  incomplete.englishLocale.connectionProfile.saved = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /English locale profile operations/u);
+  incomplete.englishLocale.connectionProfile.saved = true;
+  incomplete.englishLocale.connectionProfile.validationRejected = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /English locale profile operations/u);
+  incomplete.englishLocale.connectionProfile.validationRejected = true;
+  incomplete.englishLocale.connectionProfile.persistedUnchanged = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /English locale profile operations/u);
+  incomplete.englishLocale.connectionProfile.persistedUnchanged = true;
+  incomplete.englishLocale.agentProfileImport.duplicateRejected = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /English locale profile operations/u);
+  incomplete.englishLocale.agentProfileImport.duplicateRejected = true;
+  incomplete.englishLocale.sessionFlags.archived = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /English locale profile operations/u);
+  incomplete.englishLocale.sessionFlags.archived = true;
+  incomplete.englishLocale.mcpResourceBrowser.closeReturnedFocus = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /English locale profile operations/u);
+  incomplete.englishLocale.mcpResourceBrowser.closeReturnedFocus = true;
+  incomplete.englishLocale.mcpPromptBrowser.schemaReadOnly = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /English locale profile operations/u);
+});
+
+test('packaged GUI smoke summary rejects missing measured region geometry', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.layout.samples[0].regions.primaryView = undefined;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /layout geometry evidence/u);
+});
+
+test('packaged GUI smoke summary rejects dialog control evidence with no measured rectangle', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.zoomedOpenedDialogs.samples[0].controls[0].rect = null;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /high-zoom dialog evidence/u);
+});

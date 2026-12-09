@@ -8,6 +8,8 @@
 
 この方針を変更・廃止する場合は、ユーザーの明示的な指示を要する。より優先度の高い指示や要求と衝突した場合は、衝突する実装へ着手する前に優先順位を確認する。
 
+2026-12-06のユーザー指示により、PowerShell/WPF固有の記述と実装例は移行中の旧基盤を指す。再利用する原則は責務境界、操作・アクセシビリティ契約、依存性逆転、安全性、検証深度であり、新しい実装基盤は [`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md) のElectron/Node.js/Chromium移行計画に従う。個別POL内の旧WPFテスト名は、対応するNode/DOM/OS統合確認へ移るまでの既存受け入れ根拠として読む。
+
 ## 方針一覧
 
 ### POL-001 責務と依存方向を揃える
@@ -60,15 +62,15 @@
 
 ### POL-007 表示基盤を操作契約の外側に置く
 
-画面の状態、判断、ユースケースはWPF型から独立させ、画面更新・イベント・OS機能はPresentation PortとAdapterへ置く。WPF標準コントロールは操作、状態、アクセシビリティの意味を担い、製品外観は共有Style、ControlTemplate、明示的なリソースで定義する。同じ種類のコントロールやPopupへ画面ごとの別実装を増やさない。レイアウト関係は領域と揃え規則で表す。
+画面の状態、判断、ユースケースはUI framework型から独立させ、画面更新・イベント・OS機能はPresentation PortとAdapterへ置く。Rendererは標準HTML操作要素の意味、keyboard操作、アクセシビリティを保ち、製品外観は共有Style、template、名前付きdesign tokenで定義する。同じ種類の操作要素へ画面ごとの別実装を増やさない。レイアウト関係は領域と揃え規則で表す。Electron MainとPreloadだけが必要なOS APIを扱い、RendererへNode権限を直接公開しない。
 
-**根拠:** `GuiNavigationState.ps1`、`GuiScreenState.ps1`、`GuiPresentationPort.ps1`、`adapters/WpfGuiViewAdapter.ps1` と共有XAMLテンプレート。
+**根拠:** `GuiNavigationState.ps1`、`GuiScreenState.ps1`、`GuiPresentationPort.ps1`、旧WPF Adapter群、およびユーザーが明示したElectron/Node.js/Chromiumへの移行方針。
 
-**レビュー:** UIの無いテストで判断と状態を確認できるか、実画面の描画・イベント接続もWPFコントロールテストで確認されるか、座標値で配置していないか確認する。
+**レビュー:** UIの無いテストで判断と状態を確認できるか、実DOM操作と最終表示・アクセシビリティ状態を統合テストで確認したか、OS APIがAdapter内に限られるか、座標値で配置していないか確認する。
 
 ### POL-008 テストは振る舞いと失敗リスクを検査する
 
-観測可能な操作、不変条件、境界値、拒否条件、依存先の失敗からテストを導く。差し替え可能な依存にはFakeを使い、正常系だけでなく拒否後の副作用なしと回復を確認する。単体テストはヘッドレスで高速に行い、非表示WPF実体化テストと、実プロセス・モデル・デスクトップを使う統合テストを別レーンに分ける。内部の呼び出し順序の過剰なMockや行カバレッジだけで完了判定しない。
+観測可能な操作、不変条件、境界値、拒否条件、依存先の失敗からテストを導く。差し替え可能な依存にはFakeを使い、正常系だけでなく拒否後の副作用なしと回復を確認する。単体テストはヘッドレスで高速に行い、現行WPFの非表示実体化テストと将来の実DOM操作テストを、実プロセス・モデル・デスクトップを使う統合テストから分ける。内部の呼び出し順序の過剰なMockや行カバレッジだけで完了判定しない。
 
 **根拠:** `tests/run_tests.ps1`、`tests/run_wpf_control_tests.ps1`、分離されたKoboldCpp E2EスクリプトおよびFake Portを使うテスト。
 
@@ -86,7 +88,7 @@
 
 失敗の原因を調べられるだけのイベント、状態、時刻、識別子、エラー分類を記録する。診断に不要なユーザー本文、モデル応答全文、秘密情報はログへ保存しない。実験や性能評価ではモデル・版・ハッシュ、設定、seed、ケース集合、開始条件を記録し、モデル提案、決定的な補正後の結果、全工程完了を別々に報告する。限られた合成例の結果を一般的な成功保証へ拡張しない。
 
-**根拠:** `WorkflowDebugLogging.ps1`、`Get-AtaraxiaWorkflowDiagnosis.ps1`、`Measure-AgentCoreWorkflowBenchmark.ps1` とCore測定資料。
+**根拠:** 旧実行経路の`WorkflowDebugLogging.ps1`、Node.jsの`workflow-diagnosis.js`、`Measure-AgentCoreWorkflowBenchmark.ps1` とCore測定資料。
 
 **レビュー:** 記録内容が診断に必要な最小範囲か、再現条件と結果指標が区別されているか、証拠の範囲を越える結論になっていないか確認する。
 

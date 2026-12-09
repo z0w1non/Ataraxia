@@ -1,0 +1,365 @@
+const entryKindPattern = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const branchIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const turnStatuses = new Set(['running', 'completed', 'failed', 'stopped', 'interrupted']);
+const requestControlCharacters = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
+
+function isTimestamp(value) {
+  return typeof value === 'string' && value.length > 0 && Number.isFinite(Date.parse(value));
+}
+
+function validateEntryId(value, label) {
+  if (typeof value !== 'string' || !uuidPattern.test(value)) {
+    throw new TypeError(`${label} must be a lowercase UUID in D format.`);
+  }
+  return value;
+}
+
+export function validateConversation(conversation) {
+  if (conversation === null || typeof conversation !== 'object' || Array.isArray(conversation)
+      || conversation.artifact_type !== 'conversation' || !Array.isArray(conversation.entries)) {
+    throw Object.assign(new TypeError('Invalid conversation file.'), { code: 'CONVERSATION_INVALID' });
+  }
+  if (conversation.schema_version !== undefined && conversation.schema_version !== 1) {
+    throw Object.assign(new TypeError('Conversation schema version is unsupported.'), { code: 'CONVERSATION_INVALID' });
+  }
+
+  const seenEntryIds = new Set();
+  for (const entry of conversation.entries) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)
+        || typeof entry.kind !== 'string' || !entryKindPattern.test(entry.kind)
+        || typeof entry.body !== 'string' || !isTimestamp(entry.timestamp)) {
+      throw Object.assign(new TypeError('Conversation entry is malformed.'), { code: 'CONVERSATION_INVALID' });
+    }
+    if (Object.hasOwn(entry, 'included_in_context') && typeof entry.included_in_context !== 'boolean') {
+      throw Object.assign(new TypeError('Conversation context visibility must be boolean.'), { code: 'CONVERSATION_INVALID' });
+    }
+    if (Object.hasOwn(entry, 'parent_entry_id')) {
+      validateEntryId(entry.parent_entry_id, 'Conversation parent entry ID');
+      if (!seenEntryIds.has(entry.parent_entry_id)) {
+        throw Object.assign(new TypeError('Conversation parent must reference an earlier entry.'), { code: 'CONVERSATION_INVALID' });
+      }
+    }
+    if (Object.hasOwn(entry, 'entry_id')) {
+      validateEntryId(entry.entry_id, 'Conversation entry ID');
+      if (seenEntryIds.has(entry.entry_id)) {
+        throw Object.assign(new TypeError('Conversation contains duplicate entry IDs.'), { code: 'CONVERSATION_INVALID' });
+      }
+      seenEntryIds.add(entry.entry_id);
+    }
+    if (Object.hasOwn(entry, 'response_candidates')) {
+      if (!Array.isArray(entry.response_candidates)) {
+        throw Object.assign(new TypeError('Conversation response candidates must be an array.'), { code: 'CONVERSATION_INVALID' });
+      }
+      const candidateIds = new Set();
+      for (const candidate of entry.response_candidates) {
+        if (candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)
+            || typeof candidate.id !== 'string' || !candidate.id.trim()
+            || /[\u0000-\u001F\u007F]/u.test(candidate.id) || candidateIds.has(candidate.id)) {
+          throw Object.assign(new TypeError('Conversation response candidate ID is invalid or duplicated.'), { code: 'CONVERSATION_INVALID' });
+        }
+        candidateIds.add(candidate.id);
+        if (Object.hasOwn(candidate, 'is_favorite') && typeof candidate.is_favorite !== 'boolean') {
+          throw Object.assign(new TypeError('Conversation response favorite flag must be boolean.'), { code: 'CONVERSATION_INVALID' });
+        }
+      }
+      if (entry.active_candidate_id !== undefined && entry.active_candidate_id !== null
+          && entry.active_candidate_id !== '' && !candidateIds.has(entry.active_candidate_id)) {
+        throw Object.assign(new TypeError('Conversation active candidate must reference an existing candidate.'), { code: 'CONVERSATION_INVALID' });
+      }
+    }
+  }
+
+  const normalized = structuredClone(conversation);
+  normalized.schema_version ??= 1;
+  return normalized;
+}
+
+export function createConversationBranch(conversation, entryIndex, branchId, timestamp, { createId } = {}) {
+  const validated = validateConversation(conversation);
+  if (!Number.isSafeInteger(entryIndex) || entryIndex < 0 || entryIndex >= validated.entries.length) {
+    throw new RangeError('Conversation branch index is outside the conversation.');
+  }
+  if (validated.entries[entryIndex].kind !== 'user_query') {
+    throw new TypeError('Conversation branches must fork from a user query.');
+  }
+  if (typeof branchId !== 'string' || !branchIdPattern.test(branchId)) {
+    throw new TypeError('Conversation branch identifier is invalid.');
+  }
+  if (!isTimestamp(timestamp)) throw new TypeError('Conversation branch timestamp is invalid.');
+
+  const branch = structuredClone(validated);
+  const reservedIds = new Set(branch.entries.map((entry) => entry.entry_id).filter((id) => typeof id === 'string'));
+  for (let index = 0; index <= entryIndex; index += 1) {
+    const entry = branch.entries[index];
+    if (typeof entry.entry_id === 'string') continue;
+    if (typeof createId !== 'function') throw new TypeError('A per-call ID provider is required for legacy branch entries.');
+    const generatedId = validateEntryId(createId(), 'Conversation branch entry ID');
+    if (reservedIds.has(generatedId)) throw new TypeError('Conversation branch ID provider returned a duplicate ID.');
+    entry.entry_id = generatedId;
+    reservedIds.add(generatedId);
+  }
+  branch.entries = branch.entries.slice(0, entryIndex + 1);
+  const parentBranchId = typeof branch.branch_id === 'string' && branch.branch_id.trim()
+    ? branch.branch_id : 'main';
+  if (!branchIdPattern.test(parentBranchId)) throw new TypeError('Parent conversation branch identifier is invalid.');
+  branch.branch_id = branchId;
+  branch.parent_branch_id = parentBranchId;
+  branch.fork_entry_index = entryIndex;
+  branch.fork_entry_id = branch.entries[entryIndex].entry_id;
+  branch.created_at = new Date(timestamp).toISOString();
+  return validateConversation(branch);
+}
+
+function validateRequest(body, timestamp) {
+  if (typeof body !== 'string' || !body.trim()) {
+    throw new TypeError('Request must not be empty.');
+  }
+  if (requestControlCharacters.test(body)) {
+    throw new TypeError('Request contains unsupported control characters.');
+  }
+  if (!isTimestamp(timestamp)) {
+    throw new TypeError('Request timestamp is invalid.');
+  }
+}
+
+export function createRequestConversation(conversation, body, timestamp, {
+  replaceLatest = false,
+  createId,
+  attachments,
+  referenceAttachments,
+  referenceAttachmentHashes,
+} = {}) {
+  validateRequest(body, timestamp);
+  const updated = conversation === null || conversation === undefined
+    ? { schema_version: 1, artifact_type: 'conversation', entries: [] }
+    : validateConversation(conversation);
+  const entries = updated.entries;
+  const reservedIds = new Set(entries.map((entry) => entry.entry_id).filter((id) => typeof id === 'string'));
+  for (const entry of entries) {
+    if (typeof entry.entry_id === 'string') continue;
+    if (typeof createId !== 'function') throw new TypeError('A per-call entry ID provider is required for legacy entries.');
+    const entryId = validateEntryId(createId(), 'New conversation entry ID');
+    if (reservedIds.has(entryId)) throw new TypeError('Conversation entry ID provider returned a duplicate ID.');
+    entry.entry_id = entryId;
+    reservedIds.add(entryId);
+  }
+  let latestQueryIndex = -1;
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    if (entries[index].kind === 'user_query') {
+      latestQueryIndex = index;
+      break;
+    }
+  }
+
+  if (replaceLatest && latestQueryIndex >= 0) {
+    entries.length = latestQueryIndex + 1;
+    entries[latestQueryIndex] = {
+      ...entries[latestQueryIndex],
+      body,
+      timestamp,
+      turn_status: 'running',
+    };
+  } else {
+    if (typeof createId !== 'function') throw new TypeError('A per-call entry ID provider is required.');
+    const entryId = validateEntryId(createId(), 'New conversation entry ID');
+    if (reservedIds.has(entryId)) {
+      throw new TypeError('Conversation entry ID provider returned a duplicate ID.');
+    }
+    const entry = {
+      entry_id: entryId,
+      kind: 'user_query',
+      body,
+      timestamp,
+      turn_status: 'running',
+    };
+    if (entries.length > 0 && typeof entries.at(-1).entry_id === 'string') {
+      entry.parent_entry_id = entries.at(-1).entry_id;
+    }
+    if (attachments !== undefined) entry.attachments = [...attachments];
+    if (referenceAttachments !== undefined) entry.reference_attachments = [...referenceAttachments];
+    if (referenceAttachmentHashes !== undefined) entry.reference_attachment_hashes = structuredClone(referenceAttachmentHashes);
+    entries.push(entry);
+  }
+  return updated;
+}
+
+export function setConversationTurnStatus(conversation, entryIndex, status, { expectedStatus = '' } = {}) {
+  const updated = validateConversation(conversation);
+  if (!Number.isInteger(entryIndex) || entryIndex < 0 || entryIndex >= updated.entries.length
+      || updated.entries[entryIndex].kind !== 'user_query') {
+    throw new RangeError('Selected conversation entry is not a user query.');
+  }
+  if (!turnStatuses.has(status)) throw new TypeError('Conversation turn status is invalid.');
+  const currentStatus = updated.entries[entryIndex].turn_status ?? '';
+  if (expectedStatus && currentStatus !== expectedStatus) {
+    throw new Error(`Conversation turn status changed from the expected '${expectedStatus}'.`);
+  }
+  updated.entries[entryIndex].turn_status = status;
+  return updated;
+}
+
+export function setConversationRequestStatus(conversation, requestId, status, { expectedStatus = '' } = {}) {
+  const updated = validateConversation(conversation);
+  const index = updated.entries.findIndex((entry) => entry.entry_id === requestId && entry.kind === 'user_query');
+  if (index < 0) throw new RangeError('Selected conversation request does not exist.');
+  return setConversationTurnStatus(updated, index, status, { expectedStatus });
+}
+
+export function setConversationCandidateFavorite(conversation, requestId, candidateId, isFavorite) {
+  const updated = validateConversation(conversation);
+  if (typeof requestId !== 'string' || typeof candidateId !== 'string' || !candidateId.trim()
+      || typeof isFavorite !== 'boolean') {
+    throw new TypeError('Response candidate favorite update is invalid.');
+  }
+  const request = updated.entries.find((entry) => entry.entry_id === requestId && entry.kind === 'user_query');
+  if (!request) throw new RangeError('Response candidate request does not exist.');
+  const candidate = request.response_candidates?.find((entry) => entry.id === candidateId);
+  if (!candidate) throw new RangeError('Response candidate does not exist.');
+  if (isFavorite) candidate.is_favorite = true;
+  else delete candidate.is_favorite;
+  return updated;
+}
+
+export function setConversationCandidateSnapshot(conversation, requestId, candidateId, manifestName, snapshotRevision) {
+  const updated = validateConversation(conversation);
+  if (typeof requestId !== 'string' || typeof candidateId !== 'string' || !candidateId.trim()
+      || typeof manifestName !== 'string' || !/^snapshot-completed-\d{8}-[a-f0-9]{32}\.json$/.test(manifestName)
+      || !Number.isSafeInteger(snapshotRevision) || snapshotRevision < 1) {
+    throw new TypeError('Response candidate snapshot reference is invalid.');
+  }
+  const request = updated.entries.find((entry) => entry.entry_id === requestId && entry.kind === 'user_query');
+  if (!request) throw new RangeError('Response candidate request does not exist.');
+  const candidate = request.response_candidates?.find((entry) => entry.id === candidateId);
+  if (!candidate) throw new RangeError('Response candidate does not exist.');
+  candidate.manifest = manifestName;
+  candidate.snapshot_revision = snapshotRevision;
+  return updated;
+}
+
+export function appendAssistantReport(conversation, requestId, responseText, workflowResult, timestamp, createId) {
+  const updated = validateConversation(conversation);
+  const requestIndex = updated.entries.findIndex((entry) => entry.entry_id === requestId && entry.kind === 'user_query');
+  if (requestIndex < 0) throw new RangeError('Assistant report request does not exist.');
+  if (typeof responseText !== 'string' || !responseText.trim()) throw new TypeError('Assistant report must contain readable text.');
+  if (!isTimestamp(timestamp) || typeof createId !== 'function') throw new TypeError('Assistant report requires a timestamp and ID provider.');
+  if (workflowResult === null || typeof workflowResult !== 'object' || Array.isArray(workflowResult)) {
+    throw new TypeError('Assistant report workflow result must be an object.');
+  }
+  const entryId = validateEntryId(createId(), 'Assistant report entry ID');
+  if (updated.entries.some((entry) => entry.entry_id === entryId)) throw new TypeError('Entry ID provider returned a duplicate ID.');
+  const candidateId = String(createId()).replaceAll('-', '').toLowerCase();
+  if (!/^[a-f0-9]{32}$/.test(candidateId)) throw new TypeError('Response candidate ID provider must return a 128-bit hexadecimal ID.');
+  const request = updated.entries[requestIndex];
+  updated.entries.push({
+    entry_id: entryId,
+    parent_entry_id: requestId,
+    kind: 'assistant_report',
+    body: responseText,
+    timestamp,
+    workflow_result: structuredClone(workflowResult),
+  });
+  const candidates = Array.isArray(request.response_candidates) ? request.response_candidates : [];
+  request.response_candidates = [...candidates, {
+    id: candidateId,
+    response_text: responseText,
+    created_at: timestamp,
+  }];
+  request.active_candidate_id = candidateId;
+  request.turn_status = 'completed';
+  return updated;
+}
+
+export function appendRefinedCandidate(conversation, requestId, sourceCandidateId, responseText,
+  generationMetadata, timestamp, createId) {
+  const updated = validateConversation(conversation);
+  if (typeof requestId !== 'string' || typeof sourceCandidateId !== 'string' || !sourceCandidateId.trim()) {
+    throw new TypeError('Response refinement source identifiers are invalid.');
+  }
+  if (typeof responseText !== 'string' || !responseText.trim() || responseText.length > 60_000
+      || requestControlCharacters.test(responseText)) throw new TypeError('Refined response text is invalid.');
+  if (!isTimestamp(timestamp) || typeof createId !== 'function') {
+    throw new TypeError('Refined response requires a timestamp and ID provider.');
+  }
+  if (generationMetadata === null || typeof generationMetadata !== 'object' || Array.isArray(generationMetadata)
+      || generationMetadata.operation !== 'response_refinement' || generationMetadata.source_candidate_id !== sourceCandidateId) {
+    throw new TypeError('Refined response generation metadata is invalid.');
+  }
+  const requestIndex = updated.entries.findIndex((entry) => entry.entry_id === requestId && entry.kind === 'user_query');
+  if (requestIndex < 0) throw new RangeError('Response refinement request does not exist.');
+  const latestRequestIndex = updated.entries.findLastIndex((entry) => entry.kind === 'user_query');
+  const request = updated.entries[requestIndex];
+  if (requestIndex !== latestRequestIndex || request.turn_status !== 'completed'
+      || request.active_candidate_id !== sourceCandidateId) {
+    throw new Error('Response refinement source changed before the candidate was saved.');
+  }
+  const sourceMatches = request.response_candidates?.filter((candidate) => candidate.id === sourceCandidateId) ?? [];
+  if (sourceMatches.length !== 1) throw new RangeError('Response refinement source candidate does not exist.');
+  const candidateId = String(createId()).replaceAll('-', '').toLowerCase();
+  if (!/^[a-f0-9]{32}$/u.test(candidateId)) throw new TypeError('Response candidate ID provider must return a 128-bit hexadecimal ID.');
+  if (request.response_candidates.some((candidate) => candidate.id === candidateId)) {
+    throw new TypeError('Response candidate ID provider returned a duplicate ID.');
+  }
+  request.response_candidates.push({
+    id: candidateId,
+    response_text: responseText,
+    created_at: timestamp,
+    generation_metadata: structuredClone(generationMetadata),
+  });
+  request.active_candidate_id = candidateId;
+  return updated;
+}
+
+export function appendComparedCandidate(conversation, requestId, sourceCandidateId, responseText,
+  generationMetadata, timestamp, createId, candidateIdOverride = '', snapshotReference = null) {
+  const updated = validateConversation(conversation);
+  if (typeof requestId !== 'string' || typeof sourceCandidateId !== 'string' || !sourceCandidateId.trim()) {
+    throw new TypeError('Model comparison source identifiers are invalid.');
+  }
+  if (typeof responseText !== 'string' || !responseText.trim() || responseText.length > 60_000
+      || requestControlCharacters.test(responseText)) throw new TypeError('Compared response text is invalid.');
+  if (!isTimestamp(timestamp) || typeof createId !== 'function') {
+    throw new TypeError('Compared response requires a timestamp and ID provider.');
+  }
+  if (!generationMetadata || typeof generationMetadata !== 'object' || Array.isArray(generationMetadata)
+      || generationMetadata.operation !== 'model_comparison'
+      || generationMetadata.source_candidate_id !== sourceCandidateId
+      || typeof generationMetadata.profile_id !== 'string' || !generationMetadata.profile_id.trim()
+      || typeof generationMetadata.profile_name !== 'string' || !generationMetadata.profile_name.trim()
+      || !['koboldcpp', 'openai-chat-completions'].includes(generationMetadata.protocol)
+      || typeof generationMetadata.model_id !== 'string'
+      || !Number.isSafeInteger(generationMetadata.elapsed_ms) || generationMetadata.elapsed_ms < 0
+      || !/^[a-f0-9]{64}$/u.test(generationMetadata.prompt_sha256)) {
+    throw new TypeError('Model comparison generation metadata is invalid.');
+  }
+  const requestIndex = updated.entries.findIndex((entry) => entry.entry_id === requestId && entry.kind === 'user_query');
+  if (requestIndex < 0) throw new RangeError('Model comparison request does not exist.');
+  const latestRequestIndex = updated.entries.findLastIndex((entry) => entry.kind === 'user_query');
+  const request = updated.entries[requestIndex];
+  if (requestIndex !== latestRequestIndex || request.turn_status !== 'completed'
+      || request.active_candidate_id !== sourceCandidateId) {
+    throw new Error('Model comparison source changed before the candidate was saved.');
+  }
+  const sourceMatches = request.response_candidates?.filter((candidate) => candidate.id === sourceCandidateId) ?? [];
+  if (sourceMatches.length !== 1) throw new RangeError('Model comparison source candidate does not exist.');
+  const candidateId = candidateIdOverride
+    ? String(candidateIdOverride).replaceAll('-', '').toLowerCase()
+    : String(createId()).replaceAll('-', '').toLowerCase();
+  if (!/^[a-f0-9]{32}$/u.test(candidateId)) throw new TypeError('Response candidate ID provider must return a 128-bit hexadecimal ID.');
+  if (request.response_candidates.some((candidate) => candidate.id === candidateId)) {
+    throw new TypeError('Response candidate ID provider returned a duplicate ID.');
+  }
+  const candidate = { id: candidateId, response_text: responseText, created_at: timestamp,
+    generation_metadata: structuredClone(generationMetadata) };
+  if (snapshotReference !== null) {
+    if (!snapshotReference || typeof snapshotReference !== 'object'
+        || !/^snapshot-completed-\d{8}-[a-f0-9]{32}\.json$/u.test(snapshotReference.manifest ?? '')
+        || !Number.isSafeInteger(snapshotReference.snapshot_revision) || snapshotReference.snapshot_revision < 1) {
+      throw new TypeError('Model comparison snapshot reference is invalid.');
+    }
+    candidate.manifest = snapshotReference.manifest;
+    candidate.snapshot_revision = snapshotReference.snapshot_revision;
+  }
+  request.response_candidates.push(candidate);
+  return updated;
+}
