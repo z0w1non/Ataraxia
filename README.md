@@ -94,8 +94,6 @@ Reviewerの所見を受けたImproverが修正案を返す場合、Improverの�
 
 既存ファイルを全面置換する差分は、現在のファイルSHA-256を基準にした単一の `replace` 操作で表現できます。部分編集では従来どおり `retain` / `delete` / `insert` を使い、元ファイルの全行を一度ずつ消費します。どちらも適用前に検証し、拒否時はファイルへ書き込みません。
 
-![Ataraxiaプロジェクトカバー](assets/splash/ataraxia-project-cover.png)
-
 ## 必要な環境
 
 - 既存のWindows PowerShell/WPF経路: Windows PowerShell 5.1 または PowerShell 7 以降
