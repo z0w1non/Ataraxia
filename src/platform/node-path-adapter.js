@@ -1,10 +1,12 @@
 import path from 'node:path';
+import process from 'node:process';
 
-export function createNodePathAdapter() {
+export function createNodePathAdapter({ platform = process.platform } = {}) {
   return Object.freeze({
     resolveProjectPath: (root, name) => path.resolve(root, name),
     resolveProjectPathFromSession: (sessionPath) => path.resolve(sessionPath, '..', '..'),
     resolveProjectSettingsPath: (root, name) => path.resolve(root, name, 'project.json'),
+    resolveProjectKnowledgeNotesPath: (root, name) => path.resolve(root, name, 'knowledge-notes.json'),
     resolveProjectSettingsPathFromSession: (sessionPath) => path.resolve(sessionPath, '..', '..', 'project.json'),
     resolveSessionRoot: (projectPath) => path.resolve(projectPath, 'sessions'),
     resolveSessionPath: (sessionsRoot, sessionId) => path.resolve(sessionsRoot, sessionId),
@@ -12,7 +14,7 @@ export function createNodePathAdapter() {
     pathsEqual(left, right) {
       const normalizedLeft = path.resolve(left);
       const normalizedRight = path.resolve(right);
-      return process.platform === 'win32'
+      return platform === 'win32'
         ? normalizedLeft.toLocaleLowerCase('en-US') === normalizedRight.toLocaleLowerCase('en-US')
         : normalizedLeft === normalizedRight;
     },

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { extractMarkdownCodeBlocks } from '../domain/markdown-code-copy.js';
+import { createPromptInspectionCapture, formatPromptInspection } from '../domain/prompt-inspection.js';
 
 const listChannel = 'ataraxia:projects:list';
 const createChannel = 'ataraxia:projects:create';
@@ -8,7 +9,14 @@ const deleteChannel = 'ataraxia:projects:delete';
 const getSettingsChannel = 'ataraxia:projects:get-settings';
 const setCoreWorkflowChannel = 'ataraxia:projects:set-core-workflow';
 const listSessionsChannel = 'ataraxia:sessions:list';
+const getSessionBranchNavigationChannel = 'ataraxia:sessions:branch-navigation';
 const searchSessionsChannel = 'ataraxia:sessions:search';
+const searchRelatedConversationChannel = 'ataraxia:conversation:search-related';
+const getSessionSummaryChannel = 'ataraxia:sessions:summary:get';
+const saveSessionSummaryChannel = 'ataraxia:sessions:summary:save';
+const generateSessionSummaryChannel = 'ataraxia:sessions:summary:generate';
+const cancelSessionSummaryChannel = 'ataraxia:sessions:summary:cancel';
+const restoreSessionSummaryChannel = 'ataraxia:sessions:summary:restore-previous';
 const recentSessionsChannel = 'ataraxia:sessions:recent';
 const createSessionChannel = 'ataraxia:sessions:create';
 const branchSessionChannel = 'ataraxia:sessions:branch';
@@ -19,6 +27,13 @@ const setSessionPinnedChannel = 'ataraxia:sessions:set-pinned';
 const setSessionArchivedChannel = 'ataraxia:sessions:set-archived';
 const setSessionUnreadChannel = 'ataraxia:sessions:set-unread';
 const getConversationChannel = 'ataraxia:conversation:get';
+const canContinueReporterChannel = 'ataraxia:conversation:can-continue-reporter';
+const listSessionCheckpointsChannel = 'ataraxia:sessions:checkpoints:list';
+const createSessionCheckpointChannel = 'ataraxia:sessions:checkpoints:create';
+const restoreSessionCheckpointChannel = 'ataraxia:sessions:checkpoints:restore';
+const deleteSessionCheckpointChannel = 'ataraxia:sessions:checkpoints:delete';
+const getSessionSnapshotStorageChannel = 'ataraxia:sessions:snapshots:storage';
+const cleanupSessionSnapshotOrphansChannel = 'ataraxia:sessions:snapshots:cleanup-orphans';
 const exportConversationClipboardChannel = 'ataraxia:conversation:export-to-clipboard';
 const copyConversationCodeBlocksChannel = 'ataraxia:conversation:copy-code-blocks';
 const saveConversationFileChannel = 'ataraxia:conversation:save-to-file';
@@ -28,6 +43,8 @@ const cancelConversationImportChannel = 'ataraxia:conversation:cancel-import';
 const addConversationRequestChannel = 'ataraxia:conversation:add-request';
 const favoriteConversationCandidateChannel = 'ataraxia:conversation:set-candidate-favorite';
 const selectConversationCandidateChannel = 'ataraxia:conversation:select-candidate';
+const listWorkspaceArtifactsChannel = 'ataraxia:conversation:workspace-artifacts';
+const readWorkspaceArtifactChannel = 'ataraxia:conversation:read-workspace-artifact';
 const compareConversationModelsChannel = 'ataraxia:conversation:compare-models';
 const cancelConversationModelComparisonChannel = 'ataraxia:conversation:cancel-model-comparison';
 const translateConversationMessageChannel = 'ataraxia:conversation:translate-message';
@@ -81,6 +98,9 @@ const savePromptVersionChannel = 'ataraxia:prompt-versions:save';
 const restorePromptVersionChannel = 'ataraxia:prompt-versions:restore';
 const previewMstyImportChannel = 'ataraxia:msty-prompts:preview-import';
 const saveMstyImportChannel = 'ataraxia:msty-prompts:save-import';
+const prepareKnowledgeNoteEditChannel = 'ataraxia:knowledge-notes:prepare-edit';
+const previewKnowledgeNoteImportChannel = 'ataraxia:knowledge-notes:preview-import';
+const saveKnowledgeNoteImportChannel = 'ataraxia:knowledge-notes:save-import';
 const previewPersonalMemoryChannel = 'ataraxia:personal-memories:preview';
 const savePersonalMemoryChannel = 'ataraxia:personal-memories:save';
 const searchPersonalMemoryChannel = 'ataraxia:personal-memories:search';
@@ -135,7 +155,7 @@ const koboldCppProcessStartChannel = 'ataraxia:models:start-koboldcpp';
 const koboldCppProcessStopChannel = 'ataraxia:models:stop-koboldcpp';
 const koboldCppProcessStatusChannel = 'ataraxia:models:koboldcpp-status';
 
-export function registerProjectIpc({ ipcMain, application, sessionApplication, sessionSearchApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, getInterfaceLocale, conversationApplication, responseCandidateSelectionApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, personalMemoryApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, getMainWindow }) {
+export function registerProjectIpc({ ipcMain, application, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, getInterfaceLocale, conversationApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, getMainWindow }) {
   if (typeof ipcMain?.handle !== 'function' || typeof ipcMain?.removeHandler !== 'function'
       || typeof application?.listProjects !== 'function'
       || typeof application?.createProject !== 'function'
@@ -155,6 +175,12 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
       || typeof sessionApplication?.setPriority !== 'function'
       || typeof sessionSearchApplication?.search !== 'function'
       || typeof sessionSearchApplication?.listRecentSessions !== 'function'
+      || typeof sessionSnapshotManagementApplication?.list !== 'function'
+      || typeof sessionSnapshotManagementApplication?.create !== 'function'
+      || typeof sessionSnapshotManagementApplication?.restore !== 'function'
+      || typeof sessionSnapshotManagementApplication?.remove !== 'function'
+      || typeof sessionSnapshotManagementApplication?.getStorage !== 'function'
+      || typeof sessionSnapshotManagementApplication?.cleanupOrphans !== 'function'
       || typeof modelSettingsApplication?.getSettings !== 'function'
       || typeof modelSettingsApplication?.updateSettings !== 'function'
       || typeof modelSettingsApplication?.createProfile !== 'function'
@@ -196,6 +222,8 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
       || typeof responseRefinementApplication?.accept !== 'function'
       || typeof responseRefinementApplication?.cancel !== 'function'
       || typeof responseCandidateSelectionApplication?.select !== 'function'
+      || typeof workspaceArtifactPreviewApplication?.list !== 'function'
+      || typeof workspaceArtifactPreviewApplication?.read !== 'function'
       || typeof modelComparisonSaveApplication?.compareAndSave !== 'function'
       || typeof messageTranslationApplication?.translate !== 'function'
       || typeof messageTranslationApplication?.cancelAll !== 'function'
@@ -231,6 +259,7 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
   const activeModelComparisons = new Map();
   const activeTemporaryChatTurns = new Map();
   const activeMcpToolCalls = new Map();
+  const activeSessionSummaryGenerations = new Map();
   function removeExpiredConversationImports() {
     const cutoff = Date.now() - 5 * 60_000;
     for (const [token, pending] of pendingConversationImports) {
@@ -516,10 +545,59 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     assertTrustedSender(event);
     return sessionApplication.listSessions(projectName);
   });
+  if (sessionSummaryApplication) {
+    if (typeof sessionSummaryApplication.get !== 'function' || typeof sessionSummaryApplication.save !== 'function'
+        || typeof sessionSummaryApplication.generate !== 'function' || typeof sessionSummaryApplication.restorePrevious !== 'function') {
+      throw new TypeError('Session summary application is incomplete.');
+    }
+    ipcMain.handle(getSessionSummaryChannel, async (event, projectName, sessionId) => {
+      assertTrustedSender(event);
+      return sessionSummaryApplication.get(projectName, sessionId);
+    });
+    ipcMain.handle(saveSessionSummaryChannel, async (event, projectName, sessionId, summary) => {
+      assertTrustedSender(event);
+      return sessionSummaryApplication.save(projectName, sessionId, summary);
+    });
+    ipcMain.handle(restoreSessionSummaryChannel, async (event, projectName, sessionId) => {
+      assertTrustedSender(event);
+      return sessionSummaryApplication.restorePrevious(projectName, sessionId);
+    });
+    ipcMain.handle(generateSessionSummaryChannel, async (event, operationId, projectName, sessionId) => {
+      assertTrustedSender(event);
+      if (typeof operationId !== 'string' || !/^[0-9a-f-]{36}$/iu.test(operationId)
+          || activeSessionSummaryGenerations.has(operationId)) {
+        throw new TypeError('Session summary operation ID is invalid or already active.');
+      }
+      const controller = new AbortController();
+      activeSessionSummaryGenerations.set(operationId, controller);
+      try { return await sessionSummaryApplication.generate(projectName, sessionId, { signal: controller.signal }); }
+      finally { if (activeSessionSummaryGenerations.get(operationId) === controller) activeSessionSummaryGenerations.delete(operationId); }
+    });
+    ipcMain.handle(cancelSessionSummaryChannel, async (event, operationId) => {
+      assertTrustedSender(event);
+      const controller = activeSessionSummaryGenerations.get(operationId);
+      if (!controller) return false;
+      controller.abort(new DOMException('Session summary generation was cancelled by the user.', 'AbortError'));
+      return true;
+    });
+  }
+  ipcMain.handle(getSessionBranchNavigationChannel, async (event, projectName, currentSessionId) => {
+    assertTrustedSender(event);
+    return sessionApplication.getBranchNavigation(projectName, currentSessionId);
+  });
   ipcMain.handle(searchSessionsChannel, async (event, query) => {
     assertTrustedSender(event);
     return sessionSearchApplication.search(query);
   });
+  if (relatedConversationSearchApplication) {
+    if (typeof relatedConversationSearchApplication.search !== 'function') {
+      throw new TypeError('Related conversation search application is incomplete.');
+    }
+    ipcMain.handle(searchRelatedConversationChannel, async (event, projectName, sessionId, query) => {
+      assertTrustedSender(event);
+      return relatedConversationSearchApplication.search({ projectName, sessionId, query });
+    });
+  }
   ipcMain.handle(recentSessionsChannel, async (event) => {
     assertTrustedSender(event);
     return sessionSearchApplication.listRecentSessions();
@@ -559,6 +637,35 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
   ipcMain.handle(getConversationChannel, async (event, projectName, sessionId) => {
     assertTrustedSender(event);
     return conversationApplication.getConversation(projectName, sessionId);
+  });
+  ipcMain.handle(canContinueReporterChannel, async (event, projectName, sessionId) => {
+    assertTrustedSender(event);
+    return conversationWorkflowApplication.canContinueReporter({ projectName, sessionId });
+  });
+  ipcMain.handle(listSessionCheckpointsChannel, async (event, projectName, sessionId) => {
+    assertTrustedSender(event);
+    return sessionSnapshotManagementApplication.list({ projectName, sessionId });
+  });
+  ipcMain.handle(createSessionCheckpointChannel, async (event, projectName, sessionId, checkpointName) => {
+    assertTrustedSender(event);
+    return sessionSnapshotManagementApplication.create({ projectName, sessionId, checkpointName });
+  });
+  ipcMain.handle(restoreSessionCheckpointChannel, async (event, projectName, sessionId, checkpointName) => {
+    assertTrustedSender(event);
+    return sessionSnapshotManagementApplication.restore({ projectName, sessionId, checkpointName });
+  });
+  ipcMain.handle(deleteSessionCheckpointChannel, async (event, projectName, sessionId, checkpointName) => {
+    assertTrustedSender(event);
+    return sessionSnapshotManagementApplication.remove({ projectName, sessionId, checkpointName });
+  });
+  ipcMain.handle(getSessionSnapshotStorageChannel, async (event, projectName, sessionId) => {
+    assertTrustedSender(event);
+    return sessionSnapshotManagementApplication.getStorage({ projectName, sessionId });
+  });
+  ipcMain.handle(cleanupSessionSnapshotOrphansChannel, async (event, projectName, sessionId, expectedOrphanBlobCount, expectedOrphanBlobBytes) => {
+    assertTrustedSender(event);
+    return sessionSnapshotManagementApplication.cleanupOrphans({ projectName, sessionId,
+      expectedOrphanBlobCount, expectedOrphanBlobBytes });
   });
   ipcMain.handle(exportConversationClipboardChannel, async (event, projectName, sessionId, format) => {
     assertTrustedSender(event);
@@ -710,6 +817,14 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     assertTrustedSender(event);
     return responseCandidateSelectionApplication.select({ projectName, sessionId, entryIndex, requestId, candidateId });
   });
+  ipcMain.handle(listWorkspaceArtifactsChannel, async (event, projectName, sessionId, entryIndex, candidateId) => {
+    assertTrustedSender(event);
+    return workspaceArtifactPreviewApplication.list({ projectName, sessionId, queryEntryIndex: entryIndex, candidateId });
+  });
+  ipcMain.handle(readWorkspaceArtifactChannel, async (event, projectName, sessionId, entryIndex, candidateId, relativePath) => {
+    assertTrustedSender(event);
+    return workspaceArtifactPreviewApplication.read({ projectName, sessionId, queryEntryIndex: entryIndex, candidateId, relativePath });
+  });
   ipcMain.handle(compareConversationModelsChannel, async (event, operationId, input) => {
     assertTrustedSender(event);
     if (typeof operationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(operationId)
@@ -740,11 +855,21 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     assertTrustedSender(event);
     return responseRefinementApplication.cancel(preview);
   });
-  ipcMain.handle(runConversationWorkflowChannel, async (event, projectName, sessionId, request, referenceAttachments, referenceAttachmentHashes) => {
+  ipcMain.handle(runConversationWorkflowChannel, async (event, projectName, sessionId, request, referenceAttachments,
+    referenceAttachmentHashes, continueReporter = false, capturePromptInspection = false) => {
     assertTrustedSender(event);
-    return conversationWorkflowApplication({ projectName, sessionId, request,
+    if (typeof capturePromptInspection !== 'boolean') {
+      throw Object.assign(new TypeError('Prompt Inspection flag must be boolean.'), { code: 'PROMPT_INSPECTION_FLAG_INVALID' });
+    }
+    const capture = capturePromptInspection ? createPromptInspectionCapture({ enabled: true }) : undefined;
+    const result = await conversationWorkflowApplication({ projectName, sessionId, request,
       ...(referenceAttachments === undefined ? {} : { referenceAttachments }),
-      ...(referenceAttachmentHashes === undefined ? {} : { referenceAttachmentHashes }) });
+      ...(referenceAttachmentHashes === undefined ? {} : { referenceAttachmentHashes }),
+      ...(continueReporter ? { continueReporter: true } : {}),
+      ...(capture ? { onPromptInspectionEvent: (inspectionEvent) => capture.record(inspectionEvent) } : {}) });
+    if (!capture) return result;
+    const events = capture.finish();
+    return { ...result, prompt_inspection: { events, text: formatPromptInspection(events) } };
   });
   if (workspaceReferenceFilePort) {
     if (typeof workspaceReferenceFilePort.pick !== 'function' || typeof resolveWorkspace !== 'function'
@@ -917,6 +1042,23 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
       return mstyPromptImportApplication.saveReviewed(input);
     });
   }
+  if (knowledgeNoteImportApplication) {
+    for (const method of ['prepareEdit', 'prepareImport', 'saveReviewed']) if (typeof knowledgeNoteImportApplication[method] !== 'function') {
+      throw new TypeError('Knowledge note import application is incomplete.');
+    }
+    ipcMain.handle(prepareKnowledgeNoteEditChannel, async (event, projectName) => {
+      assertTrustedSender(event);
+      return knowledgeNoteImportApplication.prepareEdit({ projectName });
+    });
+    ipcMain.handle(previewKnowledgeNoteImportChannel, async (event, projectName) => {
+      assertTrustedSender(event);
+      return knowledgeNoteImportApplication.prepareImport({ projectName });
+    });
+    ipcMain.handle(saveKnowledgeNoteImportChannel, async (event, input) => {
+      assertTrustedSender(event);
+      return knowledgeNoteImportApplication.saveReviewed(input);
+    });
+  }
   if (personalMemoryApplication) {
     ipcMain.handle(previewPersonalMemoryChannel, async (event) => {
       assertTrustedSender(event);
@@ -1046,7 +1188,17 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
       }
     }
     ipcMain.removeHandler(listSessionsChannel);
+    if (sessionSummaryApplication) {
+      for (const controller of activeSessionSummaryGenerations.values()) {
+        controller.abort(new DOMException('Application window closed.', 'AbortError'));
+      }
+      activeSessionSummaryGenerations.clear();
+      for (const channel of [getSessionSummaryChannel, saveSessionSummaryChannel, generateSessionSummaryChannel,
+        cancelSessionSummaryChannel, restoreSessionSummaryChannel]) ipcMain.removeHandler(channel);
+    }
+    ipcMain.removeHandler(getSessionBranchNavigationChannel);
     ipcMain.removeHandler(searchSessionsChannel);
+    if (relatedConversationSearchApplication) ipcMain.removeHandler(searchRelatedConversationChannel);
     ipcMain.removeHandler(recentSessionsChannel);
     ipcMain.removeHandler(createSessionChannel);
     ipcMain.removeHandler(branchSessionChannel);
@@ -1057,6 +1209,13 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     ipcMain.removeHandler(setSessionArchivedChannel);
     ipcMain.removeHandler(setSessionUnreadChannel);
     ipcMain.removeHandler(getConversationChannel);
+    ipcMain.removeHandler(canContinueReporterChannel);
+    ipcMain.removeHandler(listSessionCheckpointsChannel);
+    ipcMain.removeHandler(createSessionCheckpointChannel);
+    ipcMain.removeHandler(restoreSessionCheckpointChannel);
+    ipcMain.removeHandler(deleteSessionCheckpointChannel);
+    ipcMain.removeHandler(getSessionSnapshotStorageChannel);
+    ipcMain.removeHandler(cleanupSessionSnapshotOrphansChannel);
     ipcMain.removeHandler(exportConversationClipboardChannel);
     ipcMain.removeHandler(copyConversationCodeBlocksChannel);
     ipcMain.removeHandler(saveConversationFileChannel);
@@ -1066,6 +1225,8 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     ipcMain.removeHandler(addConversationRequestChannel);
     ipcMain.removeHandler(favoriteConversationCandidateChannel);
     ipcMain.removeHandler(selectConversationCandidateChannel);
+    ipcMain.removeHandler(listWorkspaceArtifactsChannel);
+    ipcMain.removeHandler(readWorkspaceArtifactChannel);
     ipcMain.removeHandler(compareConversationModelsChannel);
     ipcMain.removeHandler(cancelConversationModelComparisonChannel);
     ipcMain.removeHandler(translateConversationMessageChannel);
@@ -1115,6 +1276,11 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     if (mstyPromptImportApplication && mstyPromptLibraryFileAdapter) {
       ipcMain.removeHandler(previewMstyImportChannel);
       ipcMain.removeHandler(saveMstyImportChannel);
+    }
+    if (knowledgeNoteImportApplication) {
+      ipcMain.removeHandler(prepareKnowledgeNoteEditChannel);
+      ipcMain.removeHandler(previewKnowledgeNoteImportChannel);
+      ipcMain.removeHandler(saveKnowledgeNoteImportChannel);
     }
     if (personalMemoryApplication) {
       ipcMain.removeHandler(previewPersonalMemoryChannel);

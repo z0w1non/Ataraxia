@@ -23,6 +23,16 @@ const result = await createNodeProcessRunner().run(command, repositoryRoot);
 assert.equal(result.exit_code, 0);
 assert.equal(result.timed_out, false);
 assert.equal(result.command_id, 'git_status');
+const projectTestRule = settings.allowed_commands.find((candidate) => candidate.id === 'run_project_tests');
+assert.ok(projectTestRule, 'the smoke requires a portable Node.js project test command');
+const projectTestApprovals = await createTaskCommandApprovals({ settings,
+  task: { approved_command_ids: [], approved_command_policy_hashes: {} }, commandIds: [projectTestRule.id], saveTask: async () => {} });
+const projectTestCommand = await resolveAllowedCommand(settings, projectTestApprovals, { command_id: projectTestRule.id,
+  arguments: ['tests-node/run-test-and-prune.js'] });
+const projectTestResult = await createNodeProcessRunner().run(projectTestCommand, repositoryRoot);
+assert.equal(projectTestResult.exit_code, 0, projectTestResult.stderr);
+assert.equal(projectTestResult.timed_out, false);
+assert.match(projectTestResult.stdout, /# fail 0/u);
 
 const descendantCode = 'setInterval(() => {}, 1000)';
 const treeParentCode = `const { spawn } = require('node:child_process'); const child = spawn(process.execPath, ['-e', ${JSON.stringify(descendantCode)}], { stdio: 'ignore' }); console.log(process.pid + ':' + child.pid); setInterval(() => {}, 1000);`;
@@ -88,6 +98,14 @@ const evidence = {
   timed_out: result.timed_out,
   duration_ms: result.duration_ms,
   captured_output_characters: result.stdout.length,
+  project_test_suite: {
+    command_id: projectTestResult.command_id,
+    exit_code: projectTestResult.exit_code,
+    timed_out: projectTestResult.timed_out,
+    duration_ms: projectTestResult.duration_ms,
+    test_count: Number(projectTestResult.stdout.match(/# tests (\d+)/u)?.[1] ?? 0),
+    failure_count: Number(projectTestResult.stdout.match(/# fail (\d+)/u)?.[1] ?? -1),
+  },
   process_tree_timeout: {
     command_timed_out: treeResult.timed_out,
     root_pid: rootPid,

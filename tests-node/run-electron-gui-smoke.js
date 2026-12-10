@@ -24,6 +24,7 @@ const ownerMarkerPath = path.join(targetDirectory, '.ataraxia-test-owner');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
 let child;
 let localeChild;
+let startupFailureChild;
 let failure;
 let result;
 let localeSmokeResult;
@@ -36,7 +37,14 @@ let chromiumLog = '';
 const layoutPreviewPaths = [];
 let packagedDiagnosticsBundle = false;
 let packagedWorkflowDiagnosis = false;
+let startupFailureExitCode;
+let startupFailureLogged = false;
+let startupFailureLog = '';
+let customConfigPath;
+let customConfigLoaded = false;
+let defaultConfigUntouched = false;
 const chromiumLogPath = path.join(targetDirectory, 'chromium-startup.log');
+const guiSmokeOverallTimeoutMs = 120_000;
 
 async function assertNoReparseEntries(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -53,6 +61,11 @@ try {
   await writeFile(ownerMarkerPath, ownerId, { encoding: 'utf8', flag: 'wx' });
   const userDataDirectory = path.join(targetDirectory, 'user-data');
   await mkdir(userDataDirectory, { recursive: false });
+  const customConfigDirectory = path.join(userDataDirectory, 'custom-config');
+  await mkdir(customConfigDirectory, { recursive: false });
+  customConfigPath = path.join(customConfigDirectory, 'ataraxia.json');
+  const initialConfig = await readFile(path.join(smokeAppRoot, 'configs', 'config.example.json'), 'utf8');
+  await writeFile(customConfigPath, initialConfig, { encoding: 'utf8', flag: 'wx' });
   const chatGptZipPath = path.join(targetDirectory, 'chatgpt-export.zip');
   const createChatGptConversation = (id, title, question, answer) => ({ id, title, current_node: `${id}-answer`, mapping: {
     [`${id}-root`]: { id: `${id}-root`, parent: null, message: null },
@@ -73,11 +86,14 @@ try {
     host: 'localhost',
     port: 5002,
   });
-  await writeFile(path.join(userDataDirectory, 'koboldcpp-settings.json'),
+  await writeFile(path.join(customConfigDirectory, 'koboldcpp-settings.json'),
     JSON.stringify(modelSettings), { encoding: 'utf8', flag: 'wx' });
+  await writeFile(path.join(customConfigDirectory, 'agent-harness.json'),
+    await readFile(path.join(smokeAppRoot, 'configs', 'agent-harness.json'), 'utf8'), { encoding: 'utf8', flag: 'wx' });
   await writeFile(path.join(userDataDirectory, 'agent-profiles.json'),
     '{\n  "schema_version": 1,\n  "profiles":', { encoding: 'utf8', flag: 'wx' });
   const packagedAppPath = process.env.ATARAXIA_PACKAGED_APP_PATH;
+  const packagedSmokeEnvironment = packagedAppPath ? { ATARAXIA_PACKAGED_SMOKE: '1' } : {};
   const developmentRuntime = packagedAppPath ? undefined : require('electron');
   const electronExecutable = selectSmokeElectronExecutable({ packagedAppPath,
     configuredPath: process.env.ATARAXIA_ELECTRON_BINARY, developmentRuntime });
@@ -91,11 +107,13 @@ try {
   const electronArguments = buildElectronSmokeArguments(packagedAppPath
     ? ['--enable-logging=stderr', '--ataraxia-gui-smoke', ownerId]
     : ['--enable-logging=stderr', '.', '--ataraxia-gui-smoke', ownerId], process.platform, sandboxOverride);
+  electronArguments.push('--config', customConfigPath);
   child = spawn(electronExecutable, electronArguments, {
     cwd: smokeAppRoot,
     windowsHide: false,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, CHROME_LOG_FILE: chromiumLogPath, ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
+    env: { ...process.env, ...packagedSmokeEnvironment, CHROME_LOG_FILE: chromiumLogPath,
+      ATARAXIA_GUI_SMOKE_TRACE: '1', ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
   });
 
   child.stdout.setEncoding('utf8').on('data', (chunk) => { childStdout = appendElectronSmokeOutput(childStdout, chunk); });
@@ -104,8 +122,8 @@ try {
   childExit = await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       child.kill();
-      reject(new Error(`Electron GUI smoke exceeded 180 seconds.\nstdout:\n${childStdout}\nstderr:\n${childStderr}`));
-    }, 180000);
+      reject(new Error(`Electron GUI smoke exceeded ${guiSmokeOverallTimeoutMs / 1000} seconds.\nstdout:\n${childStdout}\nstderr:\n${childStderr}`));
+    }, guiSmokeOverallTimeoutMs);
     child.once('error', (error) => { clearTimeout(timeout); reject(error); });
     child.once('exit', (code, signal) => {
       clearTimeout(timeout);
@@ -114,22 +132,29 @@ try {
   });
   try { chromiumLog = (await readFile(chromiumLogPath, 'utf8')).slice(-32768); }
   catch (error) { if (error?.code !== 'ENOENT') throw error; }
+  try {
+    startupLog = (await readFile(path.join(userDataDirectory, 'logs', 'ataraxia-startup.jsonl'), 'utf8')).slice(-32768);
+  } catch (error) { if (error?.code !== 'ENOENT') throw error; }
 
   if (childExit.code !== 0) {
     throw new Error(formatElectronSmokeFailure({
-      code: childExit.code, signal: childExit.signal, stdout: childStdout, stderr: childStderr, chromiumLog,
+      code: childExit.code, signal: childExit.signal, stdout: childStdout, stderr: childStderr, startupLog, chromiumLog,
     }));
   }
   const resultLine = childStdout.split(/\r?\n/).find((line) => line.includes('"result":"pass"'));
   if (!resultLine) throw new Error(`Electron did not return a GUI smoke result.\n${childStdout}\n${childStderr}`);
   result = JSON.parse(resultLine);
-  const configPath = path.join(userDataDirectory, 'config.json');
+  const configPath = customConfigPath;
   let smokeConfig;
-  try { smokeConfig = JSON.parse(await readFile(configPath, 'utf8')); }
-  catch (error) {
-    if (error?.code !== 'ENOENT') throw error;
-    smokeConfig = JSON.parse(await readFile(path.join(smokeAppRoot, 'configs', 'config.example.json'), 'utf8'));
+  try {
+    smokeConfig = JSON.parse(await readFile(configPath, 'utf8'));
+    customConfigLoaded = true;
   }
+  catch (error) {
+    throw new Error(`Selected GUI smoke config could not be loaded: ${error.message}`, { cause: error });
+  }
+  try { await lstat(path.join(userDataDirectory, 'config.json')); }
+  catch (error) { if (error?.code === 'ENOENT') defaultConfigUntouched = true; else throw error; }
   smokeConfig.interface_language = 'English';
   await writeFile(configPath, JSON.stringify(smokeConfig), { encoding: 'utf8' });
   const localeArguments = [...electronArguments, '--ataraxia-locale-smoke'];
@@ -137,7 +162,7 @@ try {
     cwd: smokeAppRoot,
     windowsHide: false,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, CHROME_LOG_FILE: chromiumLogPath },
+    env: { ...process.env, ...packagedSmokeEnvironment, CHROME_LOG_FILE: chromiumLogPath },
   });
   let localeStdout = '';
   let localeStderr = '';
@@ -157,6 +182,9 @@ try {
   const localeLine = localeStdout.split(/\r?\n/u).find((line) => line.startsWith('GUI_LOCALE_SMOKE_RESULT:'));
   if (!localeLine) throw new Error(`Electron English locale smoke returned no result.\n${localeStdout}\n${localeStderr}`);
   localeSmokeResult = JSON.parse(localeLine.slice('GUI_LOCALE_SMOKE_RESULT:'.length));
+  if (localeSmokeResult.passed !== true) {
+    throw new Error(`Electron English locale interaction checks failed: ${JSON.stringify(localeSmokeResult.localeOperations ?? {})}`);
+  }
   if (localeSmokeResult.projectDeletionChecksPassed !== true) {
     throw new Error(`Electron Project deletion checks failed: ${JSON.stringify(localeSmokeResult.projectDeletion)}`);
   }
@@ -228,7 +256,8 @@ try {
     : ['--enable-logging=stderr', '.', '--ataraxia-gui-smoke', ownerId, '--collect-diagnostics'];
   const diagnosticProcess = await new Promise((resolve, reject) => {
     const processHandle = spawn(electronExecutable, diagnosticArguments, {
-      cwd: smokeAppRoot, windowsHide: false, stdio: 'inherit', env: { ...process.env, CHROME_LOG_FILE: chromiumLogPath },
+      cwd: smokeAppRoot, windowsHide: false, stdio: 'inherit',
+      env: { ...process.env, ...packagedSmokeEnvironment, CHROME_LOG_FILE: chromiumLogPath },
     });
     processHandle.once('error', reject);
     processHandle.once('close', (code, signal) => resolve({ code: code ?? 1, signal }));
@@ -266,7 +295,7 @@ try {
   const workflowDiagnosisProcess = await new Promise((resolve, reject) => {
     const processHandle = spawn(electronExecutable, workflowDiagnosisArguments, {
       cwd: smokeAppRoot, windowsHide: false, stdio: 'inherit',
-      env: { ...process.env, CHROME_LOG_FILE: chromiumLogPath, ATARAXIA_SUPPRESS_DIAGNOSTIC_REVEAL: '1' },
+      env: { ...process.env, ...packagedSmokeEnvironment, CHROME_LOG_FILE: chromiumLogPath, ATARAXIA_SUPPRESS_DIAGNOSTIC_REVEAL: '1' },
     });
     processHandle.once('error', reject);
     processHandle.once('close', (code, signal) => resolve({ code: code ?? 1, signal }));
@@ -281,6 +310,49 @@ try {
       || !Array.isArray(diagnosis.roles_started) || diagnosis.roles_started.join(',') !== 'researcher'
       || diagnosis.invalid_line_count !== 0) throw new Error('Packaged workflow diagnosis did not fall back to and summarize the legacy workflow log.');
   packagedWorkflowDiagnosis = true;
+
+  const startupFailureConfigDirectory = path.join(userDataDirectory, 'startup-failure-config-directory');
+  await mkdir(startupFailureConfigDirectory, { recursive: false });
+  const startupLogPath = path.join(userDataDirectory, 'logs', 'ataraxia-startup.jsonl');
+  const startupLogBeforeFailure = await readFile(startupLogPath, 'utf8');
+  const startupFailureArguments = buildElectronSmokeArguments(packagedAppPath
+    ? ['--enable-logging=stderr', '--ataraxia-gui-smoke', ownerId]
+    : ['--enable-logging=stderr', '.', '--ataraxia-gui-smoke', ownerId], process.platform, sandboxOverride);
+  startupFailureArguments.push('--config', startupFailureConfigDirectory);
+  let startupFailureStdout = '';
+  let startupFailureStderr = '';
+  startupFailureChild = spawn(electronExecutable, startupFailureArguments, {
+    cwd: smokeAppRoot,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, ...packagedSmokeEnvironment, CHROME_LOG_FILE: chromiumLogPath },
+  });
+  startupFailureChild.stdout.setEncoding('utf8').on('data', (chunk) => { startupFailureStdout = appendElectronSmokeOutput(startupFailureStdout, chunk); });
+  startupFailureChild.stderr.setEncoding('utf8').on('data', (chunk) => { startupFailureStderr = (startupFailureStderr + chunk).slice(-32768); });
+  const startupFailureExit = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      startupFailureChild.kill();
+      reject(new Error(`Electron startup failure smoke exceeded 30 seconds.\nstdout:\n${startupFailureStdout}\nstderr:\n${startupFailureStderr}`));
+    }, 30000);
+    startupFailureChild.once('error', (error) => { clearTimeout(timeout); reject(error); });
+    startupFailureChild.once('exit', (code, signal) => { clearTimeout(timeout); resolve({ code, signal }); });
+  });
+  startupFailureExitCode = startupFailureExit.code;
+  if (startupFailureExit.signal) throw new Error(`Electron startup failure smoke terminated by ${startupFailureExit.signal}.`);
+  if (startupFailureExitCode !== 1) throw new Error(`Electron startup failure returned an unexpected exit code: ${startupFailureExitCode}.`);
+  const startupLogAfterFailure = await readFile(startupLogPath, 'utf8');
+  if (!startupLogAfterFailure.startsWith(startupLogBeforeFailure)) {
+    throw new Error('Electron startup failure smoke rewrote the existing startup log.');
+  }
+  startupFailureLog = startupLogAfterFailure.slice(startupLogBeforeFailure.length);
+  const startupFailureEvents = startupFailureLog.split(/\r?\n/u).filter(Boolean).map((line) => {
+    try { return JSON.parse(line); } catch { return null; }
+  }).filter(Boolean).map((record) => record.event);
+  startupFailureLogged = startupFailureEvents.includes('application-start-failed')
+    && !startupFailureEvents.includes('main-window-created');
+  if (!startupFailureLogged) {
+    throw new Error(`Electron startup failure was not logged before window creation (exit=${startupFailureExitCode}, events=${startupFailureEvents.join(',')}).`);
+  }
 } catch (error) {
   failure = error;
 } finally {
@@ -292,6 +364,10 @@ try {
     localeChild.kill();
     await new Promise((resolve) => localeChild.once('exit', resolve));
   }
+  if (startupFailureChild && startupFailureChild.exitCode === null && startupFailureChild.signalCode === null) {
+    startupFailureChild.kill();
+    await new Promise((resolve) => startupFailureChild.once('exit', resolve));
+  }
 
   try {
     const actualTempRoot = await realpath(tmpdir());
@@ -300,7 +376,8 @@ try {
     const markerId = await readFile(ownerMarkerPath, 'utf8');
     const directoryInfo = await lstat(actualTarget);
     const childExited = (!child || child.exitCode !== null || child.signalCode !== null)
-      && (!localeChild || localeChild.exitCode !== null || localeChild.signalCode !== null);
+      && (!localeChild || localeChild.exitCode !== null || localeChild.signalCode !== null)
+      && (!startupFailureChild || startupFailureChild.exitCode !== null || startupFailureChild.signalCode !== null);
     if (!childExited || actualTempRoot !== temporaryRoot || relative !== path.basename(targetDirectory)
         || path.basename(actualTarget) !== `ataraxia-electron-smoke-${ownerId}`
         || markerId !== ownerId || !directoryInfo.isDirectory() || directoryInfo.isSymbolicLink()) {
@@ -325,15 +402,44 @@ try {
 }
 
 try {
+  if (!failure && result?.result === 'pass' && localeSmokeResult?.passed === true) {
+    const smokeSummary = createGuiSmokeSummary(result);
+    const sourceCoverage = smokeSummary.operationCoverage;
+    const crossLocaleCoverage = smokeSummary.crossLocaleOperationCoverage;
+    const sourceGaps = (result.operationCoverage?.controls ?? []).filter((control) => control.operationState !== 'detached'
+      && !(control.events ?? []).some((event) => ['click', 'input', 'change'].includes(event))
+      && (control.inspections?.length ?? 0) === 0);
+    if (sourceCoverage?.unverifiedCurrentControlCount !== 0) {
+      const ids = sourceGaps.map((control) => control.id ?? control.key ?? control.tag);
+      failure = new Error(`GUI smoke has unverified source controls: ${ids.join(', ') || 'coverage summary mismatch'}.`);
+    } else if (result.englishLocaleSmoke?.operationCoverage?.unoperatedVisibleEnabledControlCount !== 0) {
+      failure = new Error('GUI smoke has unoperated visible controls in the English locale.');
+    } else if (crossLocaleCoverage?.unoperatedInteractiveStableControlCount !== 0
+      || crossLocaleCoverage?.unoperatedUnkeyedControlCount !== 0 || crossLocaleCoverage?.ambiguousStableKeyCount !== 0) {
+      failure = new Error(`GUI smoke has unresolved cross-locale interactive controls: stable=${crossLocaleCoverage?.unoperatedInteractiveStableControlCount ?? 'unknown'}, unkeyed=${crossLocaleCoverage?.unoperatedUnkeyedControlCount ?? 'unknown'}, ambiguous=${crossLocaleCoverage?.ambiguousStableKeyCount ?? 'unknown'}.`);
+    }
+  }
   await mkdir(evidenceDirectory, { recursive: true });
   const evidencePath = path.join(evidenceDirectory, `electron-gui-smoke-${new Date().toISOString().replaceAll(':', '-')}-${ownerId}.json`);
   await writeFile(evidencePath, `${JSON.stringify({
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
-    passed: !failure && result?.result === 'pass' && localeSmokeResult?.passed === true
-      && packagedDiagnosticsBundle && packagedWorkflowDiagnosis && temporaryDataCleanup,
+    passed: !failure && result?.result === 'pass' && localeSmokeResult?.passed === true && startupFailureLogged
+      && packagedDiagnosticsBundle && packagedWorkflowDiagnosis && temporaryDataCleanup
+      && customConfigLoaded && defaultConfigUntouched,
     packagedDiagnosticsBundle,
     packagedWorkflowDiagnosis,
+    startupFailureLogged,
+    startupFailureExitCode: startupFailureExitCode ?? null,
+    startupFailureLog,
+    selectedConfigPath: customConfigPath,
+    selectedConfigLoaded: customConfigLoaded,
+    defaultConfigUntouched,
+    operationCoverage: result ? createGuiSmokeSummary(result).operationCoverage : null,
+    crossLocaleOperationCoverage: result ? createGuiSmokeSummary(result).crossLocaleOperationCoverage : null,
+    englishLocaleOperationCoverage: result?.englishLocaleSmoke?.operationCoverage
+      ? createGuiSmokeSummary({ result: 'pass', englishLocaleSmoke: result.englishLocaleSmoke }).englishLocale.operationCoverage
+      : null,
     operation: '表示中のRendererからテーマ、MCP設定保存・tools/list・個別承認付きtools/call・OAuth接続・拒否・中止・未検証結果表示、作業プロフィール管理・カード/Skills取込・既定・セッション選択、Quick Request、Prompt Manager取込・共通プロンプト履歴、回答改訂、補完候補の編集・取消・下書き追加、会話翻訳・読み上げ・一時/サイドチャット・export/import、複数会話選択、モデル本体・音声認識・Embeddingモデル選択と共有フォルダー制約・永続化、プリセットCRUD/外部JSON reviewと取込・検索、Project/Session、コマンド規則・承認、Fake Role Workflow、永続化を確認する。さらにEnglish interface_languageで実Windowの静的/動的表示と最小幅配置を確認する',
     roleExecutionPort: result?.roleExecutionPort ?? null,
     runtime: result ? {
@@ -470,6 +576,17 @@ try {
       mstyPromptCancelPreservedCatalog: result.mstyPromptCancelPreservedCatalog,
       mstyPromptSaveConfirmedInUi: result.mstyPromptSaveConfirmedInUi,
       mstyPromptSystemPersisted: result.mstyPromptSystemPersisted,
+      knowledgeNoteEditPreviewShown: result.knowledgeNoteEditPreviewShown,
+      knowledgeNoteEditCancelPreserved: result.knowledgeNoteEditCancelPreserved,
+      knowledgeNoteImportPreviewShown: result.knowledgeNoteImportPreviewShown,
+      knowledgeNoteSavedInUi: result.knowledgeNoteSavedInUi,
+      knowledgeNotePersisted: result.knowledgeNotePersisted,
+      knowledgeWorldInfoPreviewShown: result.knowledgeWorldInfoPreviewShown,
+      knowledgeWorldInfoPersisted: result.knowledgeWorldInfoPersisted,
+      knowledgePdfPreviewShown: result.knowledgePdfPreviewShown,
+      knowledgePdfPersisted: result.knowledgePdfPersisted,
+      knowledgeCharacterBookPreviewShown: result.knowledgeCharacterBookPreviewShown,
+      knowledgeCharacterBookPersisted: result.knowledgeCharacterBookPersisted,
       mstyQuickRequestPersisted: result.mstyQuickRequestPersisted,
       mstyQuickRequestInsertedWithoutSending: result.mstyQuickRequestInsertedWithoutSending,
       mstyRefinementPersisted: result.mstyRefinementPersisted,
@@ -616,6 +733,7 @@ try {
       explicitReferenceReachedRole: result.explicitReferenceReachedRole,
       workflowExecuted: result.workflowExecuted,
       reporterAnswerSaved: result.reporterAnswerSaved,
+      workspaceArtifactPreviewReadback: result.workspaceArtifactPreviewReadback,
       responseCandidateFavoriteSaved: result.responseCandidateFavoriteSaved,
       responseCandidateFavoriteFocusReturned: result.responseCandidateFavoriteFocusReturned,
       roleResultsRendered: result.roleResultsRendered,
@@ -639,8 +757,13 @@ try {
     startupLog,
     chromiumLog,
   }, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
-  if (!failure && result?.result === 'pass' && temporaryDataCleanup) {
+  if (!failure && result?.result === 'pass' && temporaryDataCleanup && customConfigLoaded && defaultConfigUntouched
+      && startupFailureLogged) {
+    result.startupFailureLogged = startupFailureLogged;
+    result.startupFailureExitCode = startupFailureExitCode;
     const summary = createGuiSmokeSummary(result);
+    summary.selectedConfigLoaded = customConfigLoaded;
+    summary.defaultConfigUntouched = defaultConfigUntouched;
     console.log(`PASS: ${JSON.stringify(summary)}`);
     console.log(`PROFILE_LAYOUT: ${JSON.stringify(summary.modelProfileEndpointFields)}`);
     console.log(`Evidence: ${evidencePath}`);

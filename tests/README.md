@@ -13,13 +13,43 @@ npm test
 
 `npm ci`後の`postinstall`が固定versionのElectron runtimeを取得します。Windowsのユーザーデータとログは`%LOCALAPPDATA%\Ataraxia`へ保存します。通常のヘッドレスNode suiteは可視GUIを起動しません。可視Electron起動は明示的なGUI統合laneとして`npm run smoke:electron`を対話可能なWindowsデスクトップと必要なプロセス起動権限で実行し、画面表示・起動ログ・操作結果を確認します。隔離実行ではElectronがMain起動前に終了する場合があります。その結果は合格扱いせず、実デスクトップで再検証できなければ未確認と記録します。現時点ではElectron移行中のため、旧PowerShell/WPF suiteも別に維持します。
 
+Node通常suite全体は3分、suiteの子process tree停止を含む期限で制限します。期限を超過した場合は終了を待ち、停止確認後もテスト失敗として記録します。結果整理は30秒で打ち切り、整理失敗をsuite成功として扱いません。
+
+旧PowerShell版のProject/session data移行は、まずsourceとdestinationの絶対pathを明示して読み取り専用planを実行します。実rootを指定すると内容hashのため全ファイルを読みます。project名、件数・byte数・集約hash、destination衝突、symlinkと不正名の除外、plan全体のSHA-256をJSONで返します。1 root当たり2分、2,000 project、20 GiB、200,000 filesを上限とします。
+
+```powershell
+npm run migration:legacy-projects:plan -- --source-projects <旧projects絶対path> --destination-projects <新projects絶対path>
+```
+
+出力された`planSha256`とproject名・衝突・除外内容を確認してから、同じrootに明示適用します。applyは候補Projectだけを新規コピーし、衝突先を上書きせず、旧sourceも変更しません。内容hash検証が終わるまで新Projectを一覧から隠します。書込み前にplanを再走査しhashが変わっていれば拒否します。
+
+```powershell
+npm run migration:legacy-projects:apply -- --source-projects <旧projects絶対path> --destination-projects <新projects絶対path> --apply --expected-plan-sha256 <planSha256>
+```
+
+各Projectは個別に検証・公開します。途中失敗時に公開済みProjectは残り、sourceも保持されます。再度planを実行すると完了済みのProjectは衝突として表示されます。自動rollbackはなく、書込み前にsourceを保持できるバックアップとして扱います。実利用者rootではまだ実行していません。
+
+apply processが強制終了してProject内に移行中markerが残った場合は、通常plan/applyは安全のため停止します。markerのowner tokenを読み、表示されたPIDのprocessが終了済みであることを確認してから、Project名とtokenを明示して、その未完了コピーだけを回復削除します。processが生存中、token不一致、symbolic link/reparse/special fileを含む場合は拒否します。公開済みProjectはこの回復コマンドで削除しません。
+
+```powershell
+npm run migration:legacy-projects:recover -- --destination-projects <新projects絶対path> --recover-incomplete --project-name <Project名> --expected-owner-token <marker内token>
+```
+
+smoke共通runnerは通常laneを4分、GUI laneを3分30秒、配布laneを9分、証拠整理を30秒で制限します。配布lane内部はbuild 6分、GUI smoke 2分です。期限超過時はWindows process treeまたはPOSIX process groupの停止完了を待ち、確認できないときは成功扱いにせずcleanupを拒否します。
+
+旧Project dataのdry-run、stale plan拒否、copy-only apply、source保持、destination hash検証を、通常suiteから分離したプロセス統合smokeで確認します。合成source・destinationだけを使い、終了後にGUID所有領域を検査して削除します。このsmokeはWindows/macOS/LinuxのCI matrixで反復します。
+
+```powershell
+npm run smoke:legacy-project-migration
+```
+
 Node lifecycle契約テストはElectron ready後の起動、起動失敗の記録、終了前の管理プロセス停止と停止失敗時の終了、Window資源解放、Windows/Linux/macOSのclose・activate差をFake app event portで検査します。可視Electron smokeは配布版の実起動・Window操作・アプリ終了経路も確認します。
 
-配布bundleは`npm run package:desktop`で現在のOS・CPU向けに生成します。`npm run smoke:packaged-electron`はGUID所有マーカー付き一時bundleを作り、bundle内の実行ファイルを起動して可視GUI smokeを行い、子プロセス終了・実パス・所有マーカー・再解析ポイント不在を確認後に一時bundleを削除します。これはbundle作成とWindows上の実起動を確認しますが、署名・インストーラー・macOS/Linuxの個別実行結果を代替しません。
+利用者向けbundleは現段階ではWindows x64の`Ataraxia.exe`だけです。`npm run package:desktop`はWindows x64以外を拒否します。`npm run smoke:packaged-electron`はGUID所有マーカー付き一時bundleを作り、CI検証用に各OS向けbundleも一時的に生成して、そのOSの実行ファイルを起動します。可視GUI smoke後に子プロセス終了・実パス・所有マーカー・再解析ポイント不在を確認して一時bundleを削除します。CI内のmacOS/Linux bundleは利用者へ提供する成果物ではありません。ほかのOS向け起動ツール、署名・installerは機能移行完了後に用意します。
 
 NodeのQuick Request契約テストは`tests-node/domain/quick-request.test.js`、保存経路は`tests-node/projects/project-store.test.js`、Application/IPC境界は対応する`tests-node/application`・`tests-node/electron`配下で確認します。可視操作はQuick Request管理欄、Open WebUI取込preview取消、空Composerの`/`選択、型付き変数入力と取消、下書き挿入後の未送信をElectron smokeで確認します。ヘッドレスsuite成功だけで実画面操作を合格とはしません。
 
-承認済みコマンドのMain Process Adapterを実プロセスで確認する場合は、読み取り専用で許可されている`git_status`だけをRepository rootで実行します。通常の`npm test`には含めず、明示的に次を実行します。コマンド出力本文は証跡へ記録せず、終了code・所要時間・出力量だけをsmoke結果へ記録します。ローカルの結果ファイルは一時出力であり、後続の証拠整理で不要なものを削除します。このlaneはNode親プロセスのtimeout時にWindows `taskkill /T`またはPOSIX process groupで合成子孫まで終了し、両PIDの消失を確認します。
+承認済みコマンドのMain Process Adapterを実プロセスで確認する場合は、読み取り専用の`git_status`と、Nodeでテストsuiteを起動する`run_project_tests`をRepository rootで実行します。通常の`npm test`には含めず、明示的に次を実行します。出力本文は証跡へ記録せず、終了code・所要時間・出力量・テスト件数・失敗数だけをsmoke結果へ記録します。ローカルの結果ファイルは一時出力であり、後続の証拠整理で不要なものを削除します。このlaneは有限timeoutとWindows `taskkill /T`またはPOSIX process groupによる子孫停止を検証します。
 
 ```powershell
 npm run smoke:command
@@ -241,4 +271,4 @@ Windows可視Electron smokeのメディア経路は合成ファイル、Fake Com
 
 ## テスト証拠の保持と削除
 
-`tests-node/evidence/`はリポジトリ内に残さない一時directoryです。Node suite／smokeは実行時にテスト結果を一時生成し、ローカル実行の終了時に既知の生成物と空directoryを削除します。受け入れ根拠はテスト結果と継続実行のCI結果として提出します。CIは反復実行ごとのテスト結果Artifactを14日間保存しますが、これはローカルcheckoutへdirectoryを残す設定ではありません。未知のファイル、directory、symbolic linkは安全のため自動削除せず、残った場合は手動確認が必要です。詳細は[証拠保持方針](../tests-node/EVIDENCE_RETENTION.md)を参照してください。
+`tests-node/evidence/`はリポジトリ内に残さない一時directoryで、現在のcheckoutには存在しません。`npm test`／`npm run smoke:*`は実行時に結果を一時生成し、ローカル実行の終了時に既知の生成物と空directoryを削除します。受け入れ根拠はテスト結果と継続実行のCI結果として提出します。CIは反復実行ごとのテスト結果Artifactを14日間保存しますが、これはローカルcheckoutへdirectoryを残す設定ではありません。未知のファイル、directory、symbolic linkは安全のため自動削除せず、残った場合は手動確認が必要です。詳細は[証拠保持方針](../tests-node/EVIDENCE_RETENTION.md)を参照してください。

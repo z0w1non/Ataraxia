@@ -1,4 +1,5 @@
 import { createLocalizedTemplateTag } from './ui-localization.js';
+import { connectDialogFocusReturn } from './dialog-focus-return.js';
 
 export function initializeMcpSettingsUi(document, bridge, translate = (value) => value) {
   const formatUi = createLocalizedTemplateTag(translate);
@@ -36,6 +37,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   const confirmationAccept = document.querySelector('#mcp-tool-confirmation-accept');
   const resourceOpen = document.querySelector('#mcp-resources-open');
   const resourceDialog = document.querySelector('#mcp-resource-dialog');
+  connectDialogFocusReturn(resourceDialog, () => resourceOpen);
   const resourceSelect = document.querySelector('#mcp-resource-select');
   const resourceFields = document.querySelector('#mcp-resource-template-fields');
   const resourceUri = document.querySelector('#mcp-resource-uri');
@@ -47,6 +49,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   const resourceInsert = document.querySelector('#mcp-resource-insert');
   const promptOpen = document.querySelector('#mcp-prompts-open');
   const promptDialog = document.querySelector('#mcp-prompt-dialog');
+  connectDialogFocusReturn(promptDialog, () => promptOpen);
   const promptSelect = document.querySelector('#mcp-prompt-select');
   const promptSchema = document.querySelector('#mcp-prompt-schema');
   const promptArguments = document.querySelector('#mcp-prompt-arguments');
@@ -508,7 +511,10 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   }
   resourceCancel.addEventListener('click', closeResourceDialog);
   resourceDialog.addEventListener('cancel', cancelResourceOperation);
-  resourceDialog.addEventListener('close', () => { cancelResourceOperation(); clearResourceResult(); });
+  resourceDialog.addEventListener('close', () => {
+    if (resourceDialog.open) return;
+    cancelResourceOperation(); clearResourceResult();
+  });
   resourceInsert.addEventListener('click', () => {
     if (!selectedResource || !composer || composer.disabled) return;
     composer.value = `${composer.value}${composer.value ? '\n\n' : ''}${resourcePreview.value}`;
@@ -593,7 +599,10 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   function closePromptDialog() { cancelPromptOperation(); promptDialog.close(); clearPromptResult(); }
   promptClose.addEventListener('click', closePromptDialog);
   promptDialog.addEventListener('cancel', cancelPromptOperation);
-  promptDialog.addEventListener('close', () => { cancelPromptOperation(); clearPromptResult(); promptDiscover.disabled = false; });
+  promptDialog.addEventListener('close', () => {
+    if (promptDialog.open) return;
+    cancelPromptOperation(); clearPromptResult(); promptDiscover.disabled = false;
+  });
   promptInsert.addEventListener('click', () => {
     if (!selectedPrompt || !composer || composer.disabled) return;
     composer.value = `${composer.value}${composer.value ? '\n\n' : ''}${promptPreview.value}`;

@@ -22,6 +22,17 @@ test('summarizes only the latest Node workflow run and omits request or error me
   assert.equal(result.invalid_line_count, 1);
 });
 
+test('selects the chronologically latest ISO timestamp across timezone offsets', () => {
+  const records = [
+    { timestamp: '2026-12-07T04:00:00.000Z', process_id: 90, event: 'workflow-run-started', workflow_run_id: 'later-utc' },
+    { timestamp: '2026-12-07T05:00:00.000+02:00', process_id: 91, event: 'workflow-run-started', workflow_run_id: 'earlier-offset' },
+    { timestamp: '2026-12-07T04:00:01.000Z', process_id: 90, event: 'workflow-role-started', workflow_run_id: 'later-utc', role: 'reporter' },
+  ];
+  const result = diagnoseWorkflowLog(records.map((record) => JSON.stringify(record)).join('\n'));
+  assert.equal(result.workflow_run_id, 'later-utc');
+  assert.equal(result.gui_process_id, 90);
+});
+
 test('summarizes the latest legacy PowerShell runner process without exposing exception messages', () => {
   const records = [
     { timestamp_utc: '2026-12-07T12:00:00.000Z', process_id: 80, event: 'agent_runner_started', data: {} },

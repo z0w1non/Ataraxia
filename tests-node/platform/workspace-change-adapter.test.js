@@ -215,6 +215,31 @@ test('rejects an invalid reference reader root and enforces the bounded scan con
   await assert.rejects(adapter.readWorkspaceReferenceFiles(path.resolve('synthetic-workspace-root'), { maxFileBytes: 1 }), /limits/i);
 });
 
+test('reference inventory skips ignored directories and links, sorts paths, and excludes stale snapshot hashes', async () => {
+  const { root, adapter, links } = setup({
+    'zeta.md': 'last document',
+    'alpha.md': 'snapshot remains current',
+    'changed.md': 'new bytes differ',
+    '.git/hidden.md': 'must stay ignored',
+  });
+  links.add(path.join(root, 'linked.md'));
+  const result = await adapter.readWorkspaceReferenceFiles(root, {
+    maxFileBytes: 1024,
+    maxTotalBytes: 4096,
+    maxFiles: 10,
+    snapshotFiles: [
+      { path: 'alpha.md', sha256: sha('snapshot remains current'), content_available: true },
+      { path: 'changed.md', sha256: sha('older version'), content_available: true },
+    ],
+  });
+
+  assert.deepEqual(result.files.map((file) => file.path), ['alpha.md', 'zeta.md']);
+  assert.equal(result.files[0].already_in_workspace_snapshot, true);
+  assert.equal(result.files[0].content, 'snapshot remains current');
+  assert.equal(result.files.some((file) => file.path === 'changed.md'), false);
+  assert.deepEqual(result.unsupported_extensions, []);
+});
+
 test('extracts PDF reference pages through the injected parser port and reports parser failures without paths', async () => {
   const pdfBytes = Buffer.from('%PDF-1.4 synthetic bytes');
   const calls = [];

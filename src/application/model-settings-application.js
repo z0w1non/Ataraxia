@@ -126,7 +126,8 @@ export function validateModelRequestParameters(parameters) {
   return structuredClone(parameters);
 }
 
-export function createModelSettingsApplication({ settings, resolveCompletionConfig, saveSettings, createId, diagnoseProfile, chooseModelFile, inspectModelFile, resolveModelDirectory, listModelFiles } = {}) {
+export function createModelSettingsApplication({ settings, resolveCompletionConfig, saveSettings, createId, diagnoseProfile, chooseModelFile,
+  inspectModelFile, resolveModelDirectory, listModelFiles, pathsEqual = (left, right) => path.resolve(left) === path.resolve(right) } = {}) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)
       || typeof resolveCompletionConfig !== 'function'
       || typeof saveSettings !== 'function' || typeof createId !== 'function') {
@@ -238,9 +239,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       const oldDirectory = sharedDirectory;
       const comparableOld = typeof oldDirectory === 'string' && path.isAbsolute(oldDirectory)
         ? path.resolve(oldDirectory) : null;
-      const sameDirectory = comparableOld && (process.platform === 'win32'
-        ? comparableOld.toLowerCase() === selection.modelDirectory.toLowerCase()
-        : comparableOld === selection.modelDirectory);
+      const sameDirectory = comparableOld && pathsEqual(comparableOld, selection.modelDirectory);
       if (comparableOld && !sameDirectory) {
         for (const field of ['transcription_model_file', 'embedding_model_file']) {
           const companion = current.paths?.[field];
@@ -291,8 +290,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     }
     const available = await listInstalledModelFiles(kind);
     const requested = path.resolve(selectedPath);
-    const existsInInventory = available.some((entry) => process.platform === 'win32'
-      ? entry.path.toLowerCase() === requested.toLowerCase() : entry.path === requested);
+    const existsInInventory = available.some((entry) => pathsEqual(entry.path, requested));
     if (!existsInInventory) throw new RangeError('Selected model is no longer present in the configured model inventory.');
     return applyModelFileSelection(kind, selectedPath);
   }

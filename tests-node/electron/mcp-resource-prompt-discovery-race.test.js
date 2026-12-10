@@ -88,6 +88,46 @@ test('Server変更handlerはResourcesとPromptsの進行中要求を取り消し
 });
 
 for (const kind of ['resource', 'prompt']) {
+  test(`再open後に遅れて届いたMCP ${kind} dialog close eventは新しい操作を破棄しない`, async () => {
+    const source = await readFile(sourceUrl, 'utf8');
+    const dialogName = kind === 'resource' ? 'resourceDialog' : 'promptDialog';
+    const cancelName = kind === 'resource' ? 'cancelResourceOperation' : 'cancelPromptOperation';
+    const clearName = kind === 'resource' ? 'clearResourceResult' : 'clearPromptResult';
+    const nextControl = kind === 'resource' ? 'resourceInsert' : 'promptInsert';
+    const listenerStart = source.indexOf(`${dialogName}.addEventListener('close',`);
+    const listenerEnd = source.indexOf(`\n  ${nextControl}.addEventListener`, listenerStart);
+    const listener = listenerStart >= 0 && listenerEnd > listenerStart
+      ? source.slice(listenerStart, listenerEnd).match(/addEventListener\('close',\s*\(\)\s*=>\s*\{([\s\S]*)\}\);\s*$/u)
+      : null;
+    assert.ok(listener, `${kind} close event listener must be present`);
+    const calls = [];
+    const dialog = { open: true };
+    const callback = vm.runInNewContext(`() => {${listener[1]}}`, {
+      [dialogName]: dialog,
+      promptDiscover: control(),
+      resourceRestoreFocusOnClose: false,
+      promptRestoreFocusOnClose: false,
+      requestAnimationFrame(callback) { callback(); },
+      resourceOpen: control(),
+      promptOpen: control(),
+      [cancelName]: () => calls.push('cancel'),
+      [clearName]: () => calls.push('clear'),
+    });
+    callback();
+    assert.deepEqual(calls, [], 'A queued close event from the old modal instance must not cancel or clear the reopened dialog.');
+  });
+}
+
+test('MCP resource/prompt Closeはclose event後に起動buttonへfocusを戻す', async () => {
+  const source = await readFile(sourceUrl, 'utf8');
+  assert.match(source, /import\s*\{\s*connectDialogFocusReturn\s*\}\s*from\s*'\.\/dialog-focus-return\.js'/u);
+  assert.match(source, /connectDialogFocusReturn\(resourceDialog,\s*\(\)\s*=>\s*resourceOpen\)/u);
+  assert.match(source, /connectDialogFocusReturn\(promptDialog,\s*\(\)\s*=>\s*promptOpen\)/u);
+  assert.doesNotMatch(source, /resourceOpen\.focus\(\)|promptOpen\.focus\(\)/u,
+    'native close restoration must be coordinated by the shared dialog focus adapter');
+});
+
+for (const kind of ['resource', 'prompt']) {
   test(`Server切替後に完了した古いMCP ${kind}一覧を現在の選択先へ表示しない`, async () => {
     const harness = await createDiscoveryHarness(kind);
     const discovery = harness.run();

@@ -2,20 +2,176 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGuiSmokeSummary } from './gui-smoke-report.js';
 
+test('GUI smoke summary exposes each conversation import readback gate', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass',
+    relatedConversationSearchPassed: true,
+    sessionSummaryPassed: true,
+    conversationImported: true, sillyTavernJsonlImportedAndReadBack: true,
+    ataraxiaJsonlImportedAndReadBack: true, libreChatJsonImportedAndReadBack: true,
+    chatGptZipImported: true, chatGptZipCancelPreservedSessions: true });
+  assert.deepEqual(summary.conversationImports, {
+    openWebUiJson: true, sillyTavernJsonl: true, ataraxiaJsonl: true,
+    libreChatJson: true, chatGptZip: true, chatGptZipCancelPreservedSessions: true,
+  });
+  assert.equal(summary.relatedConversationSearch, true);
+  assert.equal(summary.sessionSummary, true);
+});
+
+test('MainとEnglish Rendererの安定操作要素を統合し、一方だけで未操作の差を残す', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass',
+    operationCoverage: { controls: [
+      { id: 'shared-action', stableKey: 'id:shared-action', tag: 'button', events: ['click'], readOnly: false, operationState: 'visible' },
+      { id: 'uncovered-action', stableKey: 'id:uncovered-action', tag: 'textarea', events: [], readOnly: true, operationState: 'closed-dialog' },
+      { id: null, stableKey: 'path:ambiguous', tag: 'button', events: ['click'], readOnly: false, operationState: 'visible' },
+      { id: null, stableKey: 'path:ambiguous', tag: 'button', events: [], readOnly: false, operationState: 'visible' },
+      { id: null, stableKey: null, tag: 'button', events: [], readOnly: false, operationState: 'detached' },
+    ] },
+    englishLocaleSmoke: { operationCoverage: { controls: [
+      { id: 'shared-action', stableKey: 'id:shared-action', tag: 'button', events: [], readOnly: false, operationState: 'closed-dialog' },
+      { id: 'english-action', stableKey: 'id:english-action', tag: 'button', events: ['input'], readOnly: false, operationState: 'visible' },
+      { id: null, stableKey: null, tag: 'input', events: ['input'], readOnly: false, operationState: 'visible' },
+    ] } },
+  });
+  assert.deepEqual(summary.crossLocaleOperationCoverage, {
+    stableControlCount: 3, operatedStableControlCount: 2, unoperatedStableControlCount: 1,
+    unoperatedStableKeys: ['id:uncovered-action'], controlsOperatedInOnlyOneLocale: 1,
+    displayOnlyStableControlCount: 1, unoperatedDisplayOnlyStableKeys: ['id:uncovered-action'],
+    unoperatedInteractiveStableControlCount: 0, unoperatedInteractiveStableKeys: [],
+    ambiguousStableKeyCount: 1, ambiguousStableKeys: ['path:ambiguous'],
+    unkeyedControlCount: 4, operatedUnkeyedControlCount: 2, unoperatedUnkeyedControlCount: 2,
+    unoperatedUnkeyedControlEvidence: [
+      { locale: 'main', tag: 'button', operationState: 'detached', operationContext: null, role: null, action: null,
+        classes: [], dataAttributes: [], ancestors: [], disabled: false, readOnly: false, visible: false },
+      { locale: 'main', readOnly: false, tag: 'button', operationState: 'visible',
+        operationContext: null, role: null, action: null, classes: [], dataAttributes: [], ancestors: [], disabled: false,
+        visible: true, ambiguousKey: 'path:ambiguous' },
+    ],
+  });
+});
+
+test('cross-locale未識別要素の操作証跡は表示値を含めず構造と状態を保存する', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', operationCoverage: { controls: [] },
+    englishLocaleSmoke: { operationCoverage: { controls: [{ id: null, stableKey: null, tag: 'button',
+      events: [], disabled: false, readOnly: false, operationState: 'collapsed-disclosure', visible: false,
+      operationContext: 'example-dialog', operationPath: [{ tag: 'button', id: null, role: null, action: null,
+        classes: ['choice'], dataAttributes: ['data-kind'] }] }] } } });
+  assert.deepEqual(summary.crossLocaleOperationCoverage.unoperatedUnkeyedControlEvidence, [{
+    locale: 'english', tag: 'button', operationState: 'collapsed-disclosure', operationContext: 'example-dialog',
+    role: null, action: null, classes: ['choice'], dataAttributes: ['data-kind'],
+    ancestors: [{ tag: 'button', id: null, role: null, action: null, classes: ['choice'], dataAttributes: ['data-kind'] }],
+    disabled: false, readOnly: false, visible: false,
+  }]);
+  assert.equal(JSON.stringify(summary.crossLocaleOperationCoverage).includes('value'), false);
+});
+
+test('復帰点の実画面操作結果をsmoke判定へ含める', () => {
+  const sessionSnapshotManagement = {
+    createdAndRendered: true, restoreConfirmationShown: true, restoreCancelPreservedConversation: true,
+    restoreConfirmationReopened: true, restoreDialogClosed: true, restoreStatusMatches: true,
+    restoreEntriesMatch: true, restoredEntryCount: 3, restoredAndRendered: true, deleteConfirmationShown: true,
+    deletedAndRendered: true, orphanCleanupConfirmationShown: true, orphanCleanupCancelPreserved: true,
+    orphanCleanupConfirmed: true, orphanCleanupReadback: true, orphanBlobFileAbsent: true, dialogClosed: true,
+    sessionSnapshotCleanup: { disabledWithoutOrphans: true, enabledWithOrphans: true, orphanBlobCount: 1,
+      disabledMatchesStorage: true, cancelPreserved: true, confirmedRemoved: true, removedBlobCount: 1,
+      removedBlobBytes: 44, postCleanupOrphanCount: 0 },
+  };
+  const summary = createGuiSmokeSummary({ result: 'pass', sessionSnapshotManagement,
+    sessionSnapshotManagementWorks: Object.values(sessionSnapshotManagement).every(Boolean) });
+  assert.deepEqual(summary.checks.failed, []);
+  assert.equal(summary.sessionSnapshotManagement.restoredAndRendered, true);
+  assert.equal(summary.sessionSnapshotManagement.restoredEntryCount, 3);
+  assert.equal(summary.sessionSnapshotManagement.orphanCleanupReadback, true);
+  assert.equal(summary.sessionSnapshotManagement.orphanBlobFileAbsent, true);
+  assert.equal(summary.sessionSnapshotCleanup.removedBlobCount, 1);
+  sessionSnapshotManagement.restoredAndRendered = false;
+  const rejected = createGuiSmokeSummary({ result: 'fail', sessionSnapshotManagement,
+    sessionSnapshotManagementWorks: Object.values(sessionSnapshotManagement).every(Boolean) });
+  assert.equal(rejected.checks.failed.includes('sessionSnapshotManagementWorks'), true);
+});
+
 test('実GUI操作到達数を全要素と表示・有効要素の分母で報告する', () => {
   const summary = createGuiSmokeSummary({ result: 'pass', operationCoverage: {
     controlCount: 10, operatedControlCount: 6, unoperatedControlCount: 4,
-    visibleEnabledControlCount: 5, operatedVisibleEnabledControlCount: 4,
-    unoperatedVisibleEnabledControlCount: 1, hiddenOrDetachedControlCount: 4,
-    controls: [{ id: 'unused-action', visible: true, disabled: false, events: [] },
-      { id: 'hidden-action', visible: false, disabled: false, events: [] }],
+    visibleEnabledControlCount: 6, operatedVisibleEnabledControlCount: 4,
+    unoperatedVisibleEnabledControlCount: 2, hiddenOrDetachedControlCount: 4,
+    inspectedControlCount: 0, inspectedControlIds: [],
+    controls: [{ id: 'unused-action', key: 'unused-action', tag: 'BUTTON', type: null,
+      hidden: false, visible: true, disabled: false, operationState: 'visible', operationContext: 'main-view',
+      operationPath: [{ tag: 'button', id: 'unused-action', role: null, action: null }], events: [] },
+      { id: 'hidden-action', key: 'hidden-action', tag: 'BUTTON', type: null,
+        hidden: true, visible: false, disabled: false, readOnly: true, operationState: 'closed-dialog', operationContext: 'example-dialog',
+        operationPath: [{ tag: 'button', id: 'hidden-action', role: null, action: null, dataAttributes: ['data-preview'] }], events: [] },
+      { id: 'focus-only-action', key: 'focus-only-action', tag: 'BUTTON', type: null,
+        hidden: false, visible: true, disabled: false, operationState: 'visible', operationContext: 'main-view',
+        operationPath: [{ tag: 'button', id: 'focus-only-action', role: null, action: null }], events: ['focusin'] }],
   } });
   assert.deepEqual(summary.operationCoverage, {
     controlCount: 10, operatedControlCount: 6, unoperatedControlCount: 4,
-    visibleEnabledControlCount: 5, operatedVisibleEnabledControlCount: 4,
-    unoperatedVisibleEnabledControlCount: 1, hiddenOrDetachedControlCount: 4,
-    unoperatedVisibleEnabledIds: ['unused-action'],
+    historicalElementReferenceCount: 10, detachedControlCount: 0, unverifiedCurrentControlCount: 3,
+    visibleEnabledControlCount: 6, operatedVisibleEnabledControlCount: 4,
+    unoperatedVisibleEnabledControlCount: 2, hiddenOrDetachedControlCount: 4,
+    inspectedControlCount: 0, inspectedControlIds: [], detachedControls: [],
+    unoperatedVisibleEnabledIds: ['unused-action', 'focus-only-action'],
+    unoperatedControls: [
+      { id: 'unused-action', key: 'unused-action', tag: 'BUTTON', type: null, disabled: false, readOnly: false, hidden: false, visible: true, operationState: 'visible', operationContext: 'main-view',
+        inspections: [], operationPath: [{ tag: 'button', id: 'unused-action', role: null, action: null }] },
+      { id: 'hidden-action', key: 'hidden-action', tag: 'BUTTON', type: null, disabled: false, readOnly: true, hidden: true, visible: false, operationState: 'closed-dialog', operationContext: 'example-dialog',
+        inspections: [], operationPath: [{ tag: 'button', id: 'hidden-action', role: null, action: null, dataAttributes: ['data-preview'] }] },
+      { id: 'focus-only-action', key: 'focus-only-action', tag: 'BUTTON', type: null, disabled: false, readOnly: false, hidden: false, visible: true, operationState: 'visible', operationContext: 'main-view',
+        inspections: [], operationPath: [{ tag: 'button', id: 'focus-only-action', role: null, action: null }] },
+    ],
   });
+});
+
+test('read-only previewの表示検証を操作eventと区別して報告する', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', operationCoverage: {
+    inspectedControlCount: 1, inspectedControlIds: ['mcp-resource-preview'],
+    controls: [
+      { id: 'mcp-resource-preview', tag: 'textarea', events: [], readOnly: true,
+        inspections: ['mcp-resource-preview-readonly-content'], visible: true, disabled: false },
+      { id: 'mcp-prompt-preview', tag: 'textarea', events: [], readOnly: true,
+        inspections: [], visible: false, disabled: false },
+    ],
+  } });
+  assert.deepEqual(summary.operationCoverage.inspectedControlIds, ['mcp-resource-preview']);
+  assert.equal(summary.operationCoverage.inspectedControlCount, 1);
+  assert.deepEqual(summary.operationCoverage.unoperatedControls.map((control) => control.inspections), [
+    ['mcp-resource-preview-readonly-content'], [],
+  ]);
+});
+
+test('復帰点cleanupはorphan数に基づくdisabled理由を操作eventと別に報告する', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', sessionSnapshotCleanup: {
+    disabledWithoutOrphans: true, enabledWithOrphans: null,
+    orphanBlobCount: 0, disabledMatchesStorage: true,
+  } });
+  assert.deepEqual(summary.sessionSnapshotCleanup, {
+    disabledWithoutOrphans: true, enabledWithOrphans: null,
+    orphanBlobCount: 0, disabledMatchesStorage: true,
+    cancelPreserved: false, confirmedRemoved: false, removedBlobCount: null, removedBlobBytes: null,
+    postCleanupOrphanCount: null,
+  });
+});
+
+test('detached DOM参照を現行controlの未検証件数から分離する', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', operationCoverage: {
+    controlCount: 1, operatedControlCount: 0, unoperatedControlCount: 1,
+    historicalElementReferenceCount: 3, detachedControlCount: 2,
+    unverifiedCurrentControlCount: 0, visibleEnabledControlCount: 1,
+    operatedVisibleEnabledControlCount: 0, unoperatedVisibleEnabledControlCount: 1,
+    hiddenOrDetachedControlCount: 0,
+    controls: [{ id: 'snapshot-cleanup', key: 'snapshot-cleanup', tag: 'button', events: [],
+      inspections: ['zero-orphans-disabled'], operationState: 'disabled', visible: true, disabled: true }],
+    detachedControls: [
+      { id: null, key: 'button-1', tag: 'button', operationState: 'detached', operationPath: [] },
+      { id: null, key: 'input-2', tag: 'input', operationState: 'detached', operationPath: [] },
+    ],
+  } });
+  assert.equal(summary.operationCoverage.controlCount, 1);
+  assert.equal(summary.operationCoverage.historicalElementReferenceCount, 3);
+  assert.equal(summary.operationCoverage.detachedControlCount, 2);
+  assert.equal(summary.operationCoverage.unverifiedCurrentControlCount, 0);
+  assert.equal(summary.operationCoverage.detachedControls.length, 2);
 });
 
 test('GUI smoke summary exposes search syntax cases without adding raw queries', () => {
@@ -302,10 +458,27 @@ test('GUI smoke summary reports computed contrast samples without UI text conten
 
 test('GUI smoke summary retains English Session classification outcomes without exposing Session text', () => {
   const summary = createGuiSmokeSummary({ result: 'pass', englishLocaleSmoke: { passed: true, language: 'en', noMatch: true,
+    operationCoverage: { controlCount: 2, historicalElementReferenceCount: 3, detachedControlCount: 1,
+      unverifiedCurrentControlCount: 0, operatedControlCount: 2, unoperatedControlCount: 0,
+      visibleEnabledControlCount: 2, operatedVisibleEnabledControlCount: 2,
+      unoperatedVisibleEnabledControlCount: 0, hiddenOrDetachedControlCount: 0,
+      inspectedControlCount: 0, inspectedControlIds: [],
+      allVisibleEnabledControlsOperated: true,
+      controls: [
+        { id: 'project-session-search', key: 'project-session-search', tag: 'input', type: 'search',
+          disabled: false, hidden: false, visible: true, events: ['input'] },
+        { id: 'agent-profile-import-json', key: 'agent-profile-import-json', tag: 'textarea', type: null,
+          disabled: false, hidden: false, visible: true, events: ['input'] },
+      ], detachedControls: [
+        { id: null, key: 'input-3', tag: 'input', type: 'text',
+          disabled: false, hidden: false, visible: false, operationState: 'detached', operationContext: 'session-editor',
+          operationPath: [{ tag: 'input', id: null, role: null, action: null }], events: [] },
+      ] },
     sessionSearch: { busyWhilePending: true, idleAfterCompletion: true, clearSettled: true },
     classificationSaveStatus: 'Session state saved.', prioritySaveStatus: 'Session priority saved.',
     tagValidationStatus: 'Could not save the tags. Check the number of tags, character limits, and input format.',
     tagValidationKeptDialogOpen: true, tagSaveStatus: 'Session tags saved.',
+    sessionSummary: { editOpened: true, title: 'Session summary', cancelled: true, restoreNoPrevious: true },
     englishSessionFlagOperations: [
       { flag: 'pinned', value: true, status: 'Session pinned.', persisted: true },
       { flag: 'pinned', value: false, status: 'Session unpinned.', persisted: true },
@@ -330,9 +503,21 @@ test('GUI smoke summary retains English Session classification outcomes without 
     duplicateProfileKeptDialogOpen: true, duplicateProfileRemovedWithoutChanges: true,
     sessionTitle: 'Synthetic private session' } });
   assert.deepEqual(summary.englishLocale, { passed: true, language: 'en',
+    operationCoverage: { controlCount: 2, historicalElementReferenceCount: 3, detachedControlCount: 1,
+      unverifiedCurrentControlCount: 0, operatedControlCount: 2, unoperatedControlCount: 0,
+      visibleEnabledControlCount: 2, operatedVisibleEnabledControlCount: 2,
+      unoperatedVisibleEnabledControlCount: 0, hiddenOrDetachedControlCount: 0,
+      inspectedControlCount: 0, inspectedControlIds: [],
+      allVisibleEnabledControlsOperated: true,
+      unoperatedControls: [],
+      detachedControls: [{ id: null, key: 'input-3', tag: 'input',
+        operationContext: 'session-editor',
+        inspections: [],
+        operationPath: [{ tag: 'input', id: null, role: null, action: null }] }] },
     sessionSearch: { noMatch: true, busyWhilePending: true, idleAfterCompletion: true, clearSettled: true },
     sessionClassification: { statusSaved: true, prioritySaved: true },
     sessionTags: { validationRejected: true, saved: true, validationKeptDialogOpen: true },
+    sessionSummary: { editOpened: true, titleEnglish: true, cancelled: true, restoreNoPrevious: true },
     sessionFlags: { pinned: true, unpinned: true, markedUnread: true, markedRead: true, archived: true, restored: true },
     mcpResourceBrowser: { opened: true, dialogLabelsEnglish: true, listed: true, externalLabelPreserved: true,
       uriLabelEnglish: true, read: true, previewReadOnly: true, initialFocusCancel: true, closeReturnedFocus: true },

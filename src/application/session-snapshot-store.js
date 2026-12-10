@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { validateConversation } from '../domain/conversation-model.js';
+import { normalizeLegacySessionWorkspace } from '../domain/session-workspace.js';
 import { createSessionTurnSnapshotManifest, validateSessionTurnSnapshotManifest } from '../domain/session-snapshot.js';
 
 const defaultMaxFiles = 10_000;
@@ -43,8 +45,181 @@ export function createSessionSnapshotStore({
       || typeof now !== 'function' || typeof createId !== 'function') {
     throw new TypeError('Session snapshot store requires filesystem, path and positive limit ports.');
   }
-  const saveQueues = new Map();
-  const restoreQueues = new Map();
+  const mutationQueues = new Map();
+
+  function serializeSessionMutation(sessionPath, operation) {
+    const previous = mutationQueues.get(sessionPath) ?? Promise.resolve();
+    const pending = previous.then(operation);
+    mutationQueues.set(sessionPath, pending.catch(() => undefined));
+    return pending;
+  }
+
+  async function getSessionSnapshotContext(sessionPath) {
+    const sessionInfo = await fileSystem.inspectPath(sessionPath);
+    if (!sessionInfo?.isDirectory || sessionInfo.isSymbolicLink) {
+      throw Object.assign(new Error('Snapshot management requires a real session directory.'), { code: 'UNSAFE_SESSION' });
+    }
+    const metadata = await readSafeJson(paths.resolveSessionFilePath(sessionPath, 'session.json'), 262_144, 'Session metadata');
+    const conversation = validateConversation(await readSafeJson(
+      paths.resolveSessionFilePath(sessionPath, 'conversation.json'), 16_777_216, 'Session conversation'));
+    if (!metadata || metadata.artifact_type !== 'session' || typeof metadata.id !== 'string') {
+      throw Object.assign(new Error('Session metadata is invalid.'), { code: 'SESSION_METADATA_INVALID' });
+    }
+    const projectPath = paths.resolveProjectPathFromSession(sessionPath);
+    const sessionsRoot = paths.resolveSessionRoot(projectPath);
+    const expectedSessionPath = paths.resolveSessionPath(sessionsRoot, metadata.id);
+    const projectInfo = await fileSystem.inspectPath(projectPath);
+    const sessionsInfo = await fileSystem.inspectPath(sessionsRoot);
+    if (!paths.isWithinDirectory(projectPath, sessionsRoot) || !paths.isWithinDirectory(sessionsRoot, sessionPath)
+        || !paths.pathsEqual(expectedSessionPath, sessionPath) || !projectInfo?.isDirectory || projectInfo.isSymbolicLink
+        || !sessionsInfo?.isDirectory || sessionsInfo.isSymbolicLink) {
+      throw Object.assign(new Error('Snapshot session must be directly beneath its project sessions directory.'), { code: 'UNSAFE_SESSION' });
+    }
+    const snapshotRoot = paths.resolveSessionFilePath(sessionPath, 'turn-snapshots');
+    const rootInfo = await fileSystem.inspectPath(snapshotRoot);
+    if (!rootInfo) return { metadata, conversation, snapshotRoot, entries: [] };
+    if (!rootInfo.isDirectory || rootInfo.isSymbolicLink || !paths.isWithinDirectory(sessionPath, snapshotRoot)) {
+      throw Object.assign(new Error('Snapshot storage is unsafe.'), { code: 'UNSAFE_SNAPSHOT_STORAGE' });
+    }
+    return { metadata, conversation, snapshotRoot, entries: await fileSystem.listEntries(snapshotRoot) };
+  }
+
+  async function validateSnapshotInventoryManifest(entry, context) {
+    if (entry.isSymbolicLink || !entry.isFile || !/^snapshot-(?:base|completed|checkpoint)-\d{8}-[a-f0-9]{32}\.json$/u.test(entry.name)) {
+      throw Object.assign(new Error('Snapshot manifest entry is unsafe.'), { code: 'UNSAFE_SNAPSHOT_STORAGE' });
+    }
+    const manifestPath = paths.resolveSessionFilePath(context.snapshotRoot, entry.name);
+    if (!paths.isWithinDirectory(context.snapshotRoot, manifestPath)) {
+      throw Object.assign(new Error('Snapshot manifest path escaped storage.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
+    }
+    const raw = await readSafeJson(manifestPath, 4_194_304, 'Snapshot manifest');
+    const query = context.conversation.entries[raw?.query_entry_index];
+    if (!query || query.kind !== 'user_query') {
+      throw Object.assign(new Error('Snapshot manifest does not reference a saved user request.'), { code: 'SNAPSHOT_QUERY_MISMATCH' });
+    }
+    const manifest = validateSessionTurnSnapshotManifest(raw, query.body);
+    if (manifest.session_id !== context.metadata.id
+        || entry.name !== `snapshot-${manifest.snapshot_stage}-${String(manifest.query_entry_index).padStart(8, '0')}-${entry.name.match(/[a-f0-9]{32}/u)?.[0]}.json`) {
+      throw Object.assign(new Error('Snapshot manifest does not match its session or filename.'), { code: 'SNAPSHOT_MANIFEST_INVALID' });
+    }
+    return { manifest, manifestName: entry.name, manifestPath };
+  }
+
+  async function listCheckpointsCore({ sessionPath } = {}) {
+    const context = await getSessionSnapshotContext(sessionPath);
+    const checkpoints = [];
+    const names = new Set();
+    for (const entry of context.entries) {
+      if (!entry.name.startsWith('snapshot-checkpoint-')) continue;
+      const { manifest, manifestName } = await validateSnapshotInventoryManifest(entry, context);
+      const name = manifest.checkpoint_name;
+      const key = name.toLocaleLowerCase('en-US');
+      if (!name || names.has(key)) throw Object.assign(new Error('Session contains an invalid or duplicate checkpoint name.'), { code: 'SNAPSHOT_CHECKPOINT_DUPLICATE' });
+      names.add(key);
+      checkpoints.push({ checkpoint_name: name, captured_at: manifest.captured_at,
+        snapshot_revision: manifest.snapshot_revision, query_entry_index: manifest.query_entry_index,
+        manifest_name: manifestName });
+    }
+    return checkpoints.sort((left, right) => Date.parse(right.captured_at) - Date.parse(left.captured_at)
+      || left.checkpoint_name.localeCompare(right.checkpoint_name, 'en'));
+  }
+
+  async function getStorageUsageCore({ sessionPath } = {}) {
+    const context = await getSessionSnapshotContext(sessionPath);
+    const referenced = new Set();
+    let snapshotCount = 0;
+    for (const entry of context.entries) {
+      if (!entry.name.startsWith('snapshot-') || !entry.name.endsWith('.json')) continue;
+      const { manifest } = await validateSnapshotInventoryManifest(entry, context);
+      snapshotCount += 1;
+      for (const hash of [manifest.task_sha256, manifest.state_sha256, manifest.conversation_sha256,
+        ...manifest.workspace_files.map((file) => file.sha256)]) {
+        if (hash) referenced.add(hash);
+      }
+    }
+    const blobDirectory = paths.resolveSnapshotBlobDirectory(context.snapshotRoot);
+    if (!paths.isWithinDirectory(context.snapshotRoot, blobDirectory)) {
+      throw Object.assign(new Error('Snapshot blob directory escaped storage.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
+    }
+    const blobRoot = await fileSystem.inspectPath(blobDirectory);
+    if (!blobRoot && referenced.size) throw Object.assign(new Error('Snapshot storage is missing a referenced blob directory.'), { code: 'SNAPSHOT_BLOB_INVALID' });
+    if (blobRoot && (!blobRoot.isDirectory || blobRoot.isSymbolicLink)) {
+      throw Object.assign(new Error('Snapshot blob storage is unsafe.'), { code: 'UNSAFE_SNAPSHOT_STORAGE' });
+    }
+    let totalBytes = 0; let referencedBytes = 0; let orphanBytes = 0;
+    let blobCount = 0; let referencedBlobCount = 0; let orphanBlobCount = 0;
+    const found = new Set();
+    if (blobRoot) {
+      for (const entry of await fileSystem.listEntries(blobDirectory)) {
+        if (entry.isSymbolicLink || !entry.isFile) throw Object.assign(new Error('Snapshot storage refuses linked or non-file blobs.'), { code: 'UNSAFE_SNAPSHOT_STORAGE' });
+        const match = /^([a-f0-9]{64})\.blob$/u.exec(entry.name);
+        if (!match) {
+          if (entry.name.endsWith('.blob')) throw Object.assign(new Error('Snapshot storage contains an invalid blob name.'), { code: 'SNAPSHOT_BLOB_INVALID' });
+          continue;
+        }
+        const hash = match[1];
+        const blobPath = paths.resolveSnapshotBlobPath(context.snapshotRoot, hash);
+        if (!paths.isWithinDirectory(blobDirectory, blobPath) || !paths.pathsEqual(blobPath, path.resolve(blobDirectory, entry.name))) {
+          throw Object.assign(new Error('Snapshot blob path escaped storage.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
+        }
+        const info = await fileSystem.inspectPath(blobPath);
+        if (!info?.isFile || info.isSymbolicLink || info.size !== entry.size || await fileSystem.hashFile(blobPath) !== hash) {
+          throw Object.assign(new Error('Snapshot blob is missing or failed hash/size verification.'), { code: 'SNAPSHOT_BLOB_INVALID' });
+        }
+        found.add(hash); totalBytes += info.size; blobCount += 1;
+        if (referenced.has(hash)) { referencedBytes += info.size; referencedBlobCount += 1; }
+        else { orphanBytes += info.size; orphanBlobCount += 1; }
+      }
+    }
+    for (const hash of referenced) if (!found.has(hash)) {
+      throw Object.assign(new Error('Snapshot storage is missing a referenced blob.'), { code: 'SNAPSHOT_BLOB_INVALID' });
+    }
+    return { snapshot_count: snapshotCount, total_blob_bytes: totalBytes,
+      referenced_blob_bytes: referencedBytes, orphan_blob_bytes: orphanBytes,
+      blob_count: blobCount, referenced_blob_count: referencedBlobCount, orphan_blob_count: orphanBlobCount };
+  }
+
+  async function cleanupOrphanBlobsCore({ sessionPath, expectedOrphanBlobCount, expectedOrphanBlobBytes } = {}) {
+    const before = await getStorageUsageCore({ sessionPath });
+    if (expectedOrphanBlobCount !== undefined && expectedOrphanBlobCount !== before.orphan_blob_count
+        || expectedOrphanBlobBytes !== undefined && expectedOrphanBlobBytes !== before.orphan_blob_bytes) {
+      throw Object.assign(new Error('Snapshot cleanup data changed since confirmation.'), { code: 'SNAPSHOT_CLEANUP_STALE' });
+    }
+    const context = await getSessionSnapshotContext(sessionPath);
+    const blobDirectory = paths.resolveSnapshotBlobDirectory(context.snapshotRoot);
+    const removed = [];
+    const referenced = await getReferencedSnapshotHashes(context);
+    if (await fileSystem.inspectPath(blobDirectory)) {
+      for (const entry of await fileSystem.listEntries(blobDirectory)) {
+        const hash = /^([a-f0-9]{64})\.blob$/u.exec(entry.name)?.[1];
+        if (hash && (entry.isSymbolicLink || !entry.isFile)) {
+          throw Object.assign(new Error('Snapshot cleanup refuses linked or non-file blobs.'), { code: 'UNSAFE_SNAPSHOT_STORAGE' });
+        }
+        if (!hash) continue;
+        if (!referenced.has(hash)) {
+          const blobPath = paths.resolveSnapshotBlobPath(context.snapshotRoot, hash);
+          if (!paths.isWithinDirectory(blobDirectory, blobPath) || !paths.pathsEqual(blobPath, path.resolve(blobDirectory, entry.name))) {
+            throw Object.assign(new Error('Snapshot blob path escaped storage.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
+          }
+          await fileSystem.deleteFile(blobPath);
+          removed.push({ hash, size: entry.size });
+        }
+      }
+    }
+    const after = await getStorageUsageCore({ sessionPath });
+    return { removed_blob_count: removed.length, removed_bytes: removed.reduce((sum, item) => sum + item.size, 0), storage: after };
+  }
+
+  async function getReferencedSnapshotHashes(context) {
+    const referenced = new Set();
+    for (const entry of context.entries) {
+      if (!entry.name.startsWith('snapshot-') || !entry.name.endsWith('.json')) continue;
+      const { manifest } = await validateSnapshotInventoryManifest(entry, context);
+      for (const hash of [manifest.task_sha256, manifest.state_sha256, manifest.conversation_sha256,
+        ...manifest.workspace_files.map((file) => file.sha256)]) if (hash) referenced.add(hash);
+    }
+    return referenced;
+  }
 
   async function verifySnapshotCapacity(directoryPath, blobBytes) {
     let availableBytes;
@@ -347,7 +522,9 @@ export function createSessionSnapshotStore({
     if (!paths.isWithinDirectory(sessionPath, taskPath) || !paths.isWithinDirectory(sessionPath, workspacePath)) {
       throw Object.assign(new Error('Session task or workspace path escaped its session.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
     }
-    const task = await readSafeJson(taskPath, 4_194_304, 'Session task');
+    const storedTask = await readSafeJson(taskPath, 4_194_304, 'Session task');
+    const legacyWorkspace = normalizeLegacySessionWorkspace(storedTask?.working_directory, sessionMetadata.id);
+    const task = legacyWorkspace ? { ...storedTask, working_directory: legacyWorkspace } : storedTask;
     if (task.name !== sessionMetadata.id || typeof task.working_directory !== 'string'
         || (task.working_directory !== 'workspace' && !paths.pathsEqual(task.working_directory, workspacePath))) {
       throw Object.assign(new Error('Session task does not target its own workspace.'), { code: 'SESSION_WORKSPACE_INVALID' });
@@ -591,7 +768,11 @@ export function createSessionSnapshotStore({
       }
     }
     await assertTreeHasNoLinks(workspacePath);
-    const restoredTask = await readSafeJson(snapshot.task_path, 4_194_304, 'Snapshot task');
+    const storedRestoredTask = await readSafeJson(snapshot.task_path, 4_194_304, 'Snapshot task');
+    const legacyWorkspace = normalizeLegacySessionWorkspace(storedRestoredTask?.working_directory, sessionId);
+    const restoredTask = legacyWorkspace
+      ? { ...storedRestoredTask, working_directory: legacyWorkspace }
+      : storedRestoredTask;
     if (!restoredTask || restoredTask.name !== sessionId
         || (restoredTask.working_directory !== 'workspace' && !paths.pathsEqual(restoredTask.working_directory, workspacePath))
         || !Array.isArray(restoredTask.roles) || !restoredTask.workflow || !Array.isArray(restoredTask.workflow.stages)) {
@@ -744,21 +925,61 @@ export function createSessionSnapshotStore({
 
   function restoreTurnSnapshot(input) {
     if (!input || typeof input.sessionPath !== 'string' || !input.sessionPath) return Promise.reject(new TypeError('Session path is required.'));
-    const key = input.sessionPath;
-    const previous = restoreQueues.get(key) ?? Promise.resolve();
-    const operation = previous.then(() => restoreTurnSnapshotCore(input));
-    restoreQueues.set(key, operation.catch(() => undefined));
-    return operation;
+    return serializeSessionMutation(input.sessionPath, () => restoreTurnSnapshotCore(input));
   }
 
   function saveTurnSnapshot(input) {
     if (!input || typeof input.sessionPath !== 'string' || !input.sessionPath) return Promise.reject(new TypeError('Session path is required.'));
-    const key = input.sessionPath;
-    const previous = saveQueues.get(key) ?? Promise.resolve();
-    const operation = previous.then(() => saveTurnSnapshotCore(input));
-    saveQueues.set(key, operation.catch(() => undefined));
-    return operation;
+    return serializeSessionMutation(input.sessionPath, async () => {
+      if (input.stage === 'checkpoint') {
+        const checkpoints = await listCheckpointsCore({ sessionPath: input.sessionPath });
+        const key = String(input.checkpointName ?? '').toLocaleLowerCase('en-US');
+        if (checkpoints.some((checkpoint) => checkpoint.checkpoint_name.toLocaleLowerCase('en-US') === key)) {
+          throw Object.assign(new Error('A checkpoint with this name already exists.'), { code: 'SNAPSHOT_CHECKPOINT_EXISTS' });
+        }
+      }
+      return saveTurnSnapshotCore(input);
+    });
   }
 
-  return Object.freeze({ captureWorkspace, saveTurnSnapshot, getTurnSnapshot, restoreTurnSnapshot });
+  async function deleteCheckpointCore({ sessionPath, checkpointName } = {}) {
+    if (typeof checkpointName !== 'string' || !checkpointName.trim() || checkpointName !== checkpointName.trim()) {
+      throw new TypeError('A checkpoint name is required.');
+    }
+    const checkpoints = await listCheckpointsCore({ sessionPath });
+    const matches = checkpoints.filter((checkpoint) => checkpoint.checkpoint_name.toLocaleLowerCase('en-US')
+      === checkpointName.toLocaleLowerCase('en-US'));
+    if (matches.length !== 1) throw Object.assign(new Error('The selected checkpoint was not found.'), { code: 'SNAPSHOT_CHECKPOINT_NOT_FOUND' });
+    await getStorageUsageCore({ sessionPath });
+    const context = await getSessionSnapshotContext(sessionPath);
+    const selected = matches[0];
+    const manifestPath = paths.resolveSessionFilePath(context.snapshotRoot, selected.manifest_name);
+    if (!paths.isWithinDirectory(context.snapshotRoot, manifestPath)) throw Object.assign(new Error('Checkpoint manifest path escaped storage.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
+    await fileSystem.deleteFile(manifestPath);
+    const afterDelete = await getStorageUsageCore({ sessionPath });
+    const cleanup = afterDelete.orphan_blob_count > 0
+      ? await cleanupOrphanBlobsCore({ sessionPath, expectedOrphanBlobCount: afterDelete.orphan_blob_count,
+        expectedOrphanBlobBytes: afterDelete.orphan_blob_bytes })
+      : { removed_blob_count: 0, removed_bytes: 0, storage: afterDelete };
+    return { checkpoint_name: selected.checkpoint_name, manifest_name: selected.manifest_name,
+      removed_blob_count: cleanup.removed_blob_count, removed_bytes: cleanup.removed_bytes, storage: cleanup.storage };
+  }
+
+  function deleteCheckpoint(input) {
+    if (!input || typeof input.sessionPath !== 'string' || !input.sessionPath) return Promise.reject(new TypeError('Session path is required.'));
+    return serializeSessionMutation(input.sessionPath, () => deleteCheckpointCore(input));
+  }
+
+  function cleanupOrphanBlobs(input) {
+    if (!input || typeof input.sessionPath !== 'string' || !input.sessionPath) return Promise.reject(new TypeError('Session path is required.'));
+    const { expectedOrphanBlobCount, expectedOrphanBlobBytes } = input;
+    if (!Number.isSafeInteger(expectedOrphanBlobCount) || expectedOrphanBlobCount < 0
+        || !Number.isSafeInteger(expectedOrphanBlobBytes) || expectedOrphanBlobBytes < 0) {
+      return Promise.reject(new TypeError('Snapshot cleanup requires the confirmed orphan count and byte total.'));
+    }
+    return serializeSessionMutation(input.sessionPath, () => cleanupOrphanBlobsCore(input));
+  }
+
+  return Object.freeze({ captureWorkspace, saveTurnSnapshot, getTurnSnapshot, restoreTurnSnapshot,
+    listCheckpoints: listCheckpointsCore, getStorageUsage: getStorageUsageCore, deleteCheckpoint, cleanupOrphanBlobs });
 }

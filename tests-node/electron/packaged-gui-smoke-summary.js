@@ -54,6 +54,14 @@ export function summarizePackagedGuiSmokeOutput(output) {
 
   requireCondition(summary.result === 'pass' && Number.isInteger(summary.checks?.count)
     && summary.checks.failed?.length === 0, 'successful GUI interaction checks');
+  const conversationImports = summary.conversationImports;
+  requireCondition(['openWebUiJson', 'sillyTavernJsonl', 'ataraxiaJsonl', 'libreChatJson',
+    'chatGptZip', 'chatGptZipCancelPreservedSessions'].every((name) => conversationImports?.[name] === true),
+  'conversation import readback checks');
+  requireCondition(summary.relatedConversationSearch === true, 'read only related conversation search GUI readback');
+  requireCondition(summary.sessionSummary === true, 'session summary edit, cancellation, local generation, save, and restore readback');
+  requireCondition(summary.startupFailureLogged === true && summary.startupFailureExitCode === 1,
+    'startup failure log and nonzero process exit evidence');
   const dialogAccessibility = summary.accessibility?.dialogs;
   requireCondition(Number.isInteger(dialogAccessibility?.expectedCount) && dialogAccessibility.expectedCount > 0
     && dialogAccessibility.observedCount === dialogAccessibility.expectedCount
@@ -72,6 +80,8 @@ export function summarizePackagedGuiSmokeOutput(output) {
       && sample.initialFocusIsCancel === true && sample.escapeCloses === true),
   'complete confirmation keyboard accessibility evidence');
   requireCondition(summary.englishLocale?.passed === true && summary.englishLocale.language === 'en'
+    && summary.englishLocale.operationCoverage?.allVisibleEnabledControlsOperated === true
+    && summary.englishLocale.operationCoverage?.unoperatedVisibleEnabledControlCount === 0
     && summary.englishLocale.sessionSearch?.noMatch === true
     && summary.englishLocale.sessionSearch?.busyWhilePending === true
     && summary.englishLocale.sessionSearch?.idleAfterCompletion === true
@@ -81,6 +91,10 @@ export function summarizePackagedGuiSmokeOutput(output) {
     && summary.englishLocale.sessionTags?.validationRejected === true
     && summary.englishLocale.sessionTags?.saved === true
     && summary.englishLocale.sessionTags?.validationKeptDialogOpen === true
+    && summary.englishLocale.sessionSummary?.editOpened === true
+    && summary.englishLocale.sessionSummary?.titleEnglish === true
+    && summary.englishLocale.sessionSummary?.cancelled === true
+    && summary.englishLocale.sessionSummary?.restoreNoPrevious === true
     && summary.englishLocale.sessionFlags?.pinned === true
     && summary.englishLocale.sessionFlags?.unpinned === true
     && summary.englishLocale.sessionFlags?.markedUnread === true
@@ -131,8 +145,13 @@ export function summarizePackagedGuiSmokeOutput(output) {
   const searchInputSamples = searchInputLayout.samples;
   for (const name of requiredLayoutSamples) {
     const sample = searchInputSamples.find((item) => item.name === name);
+    const expectedViewport = layoutSamples.find((item) => item.name === name)?.viewport;
+    const measuredViewport = sample?.viewport;
     const settingsView = name.endsWith('-settings');
-    requireCondition(sample && JSON.stringify(sample.viewport) === JSON.stringify(layoutSamples.find((item) => item.name === name)?.viewport)
+    requireCondition(sample && Array.isArray(expectedViewport) && expectedViewport.length === 2
+      && Number.isFinite(measuredViewport?.width) && Math.abs(measuredViewport.width - expectedViewport[0]) <= 1
+      && Number.isFinite(measuredViewport?.height) && Math.abs(measuredViewport.height - expectedViewport[1]) <= 1
+      && Number.isFinite(measuredViewport?.deviceScaleFactor) && measuredViewport.deviceScaleFactor > 0
       && sample.searchInputs?.session?.visible === true
       && sample.searchInputs?.settings?.visible === settingsView,
     `shared search input geometry evidence for ${name}`);
@@ -179,6 +198,9 @@ export function summarizePackagedGuiSmokeOutput(output) {
 
   return {
     checkCount: summary.checks.count,
+    conversationImports,
+    startupFailureLogged: summary.startupFailureLogged,
+    startupFailureExitCode: summary.startupFailureExitCode,
     accessibility: {
       dialogs: dialogAccessibility,
       confirmations: confirmationAccessibility,

@@ -12,7 +12,8 @@ test('OpenAPI設定の可視smokeは実保存buttonを操作して最終status�
     'フォーム送信buttonの実click経路を通してください');
   assert.doesNotMatch(operation, /settingsForm.dispatchEvent\(new Event\('submit'/u,
     'submitイベントの手動発火でbutton操作を代替しないでください');
-  assert.ok(operation.includes("settings.value = ''") && operation.includes('settingsRequiredFieldRejected')
+  assert.ok(operation.includes("__ataraxiaGuiSmokeSetValue('#openapi-settings-json', '')")
+    && operation.includes('settingsRequiredFieldRejected')
     && operation.includes('statusBeforeEmptySubmit'),
   'required項目の空送信を実buttonから拒否し、保存statusを保持する状態も確認してください');
   assert.ok(operation.includes("settingsStatus.textContent.includes('設定を保存しました')"),

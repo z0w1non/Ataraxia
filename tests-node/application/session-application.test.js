@@ -57,6 +57,27 @@ test('session application exposes only session values without local paths', asyn
   });
 });
 
+test('session application returns only the current project branch family without local paths', async () => {
+  const application = createSessionApplication({
+    async listSessions(projectName) {
+      assert.equal(projectName, 'Alpha');
+      return [
+        { id: 'parent', title: 'Parent', path: 'C:/secret/parent' },
+        { id: 'current', title: 'Current', parent_session_id: 'parent', path: 'C:/secret/current' },
+        { id: 'sibling', title: 'Sibling', parent_session_id: 'parent', path: 'C:/secret/sibling' },
+        { id: 'elsewhere', title: 'Elsewhere', path: 'C:/secret/elsewhere' },
+      ];
+    },
+    async createSession() { return {}; },
+    async createSessionBranch() { return {}; },
+  });
+  const result = await application.getBranchNavigation('Alpha', 'current');
+  assert.equal(result.can_navigate, true);
+  assert.deepEqual(result.sessions.map(({ id }) => id), ['parent', 'current', 'sibling']);
+  assert.equal(JSON.stringify(result).includes('C:/secret'), false);
+  assert.equal((await application.getBranchNavigation('Alpha', 'missing')).reason, 'session_not_found');
+});
+
 test('status and priority updates are normalized before reaching the store', async () => {
   let writes = 0;
   const store = {

@@ -2,6 +2,8 @@ import { validateQuickRequestTemplates } from '../domain/quick-request.js';
 import { validatePromptComponents } from '../domain/prompt-components.js';
 import { validateResponseRefinementTemplates } from '../domain/response-refinement-templates.js';
 import { validateAgentProfile } from '../domain/agent-profile.js';
+import { LEGACY_PROJECT_MIGRATION_MARKER } from '../domain/legacy-project-migration.js';
+import path from 'node:path';
 
 const projectNamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -44,10 +46,16 @@ export function createProjectStore({ root, fileSystem, paths }) {
 
   async function listProjectNames() {
     const entries = await fileSystem.listDirectories(root);
-    return entries
-      .filter((entry) => entry.isDirectory && !entry.isSymbolicLink
-        && projectNamePattern.test(entry.name))
-      .map((entry) => entry.name)
+    const visibleNames = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory || entry.isSymbolicLink || !projectNamePattern.test(entry.name)) continue;
+      if (typeof fileSystem.inspectPath === 'function') {
+        const markerPath = path.join(resolveProjectPath(entry.name), LEGACY_PROJECT_MIGRATION_MARKER);
+        if (await fileSystem.inspectPath(markerPath) !== null) continue;
+      }
+      visibleNames.push(entry.name);
+    }
+    return visibleNames
       .sort((left, right) => {
         const foldedLeft = left.toLowerCase();
         const foldedRight = right.toLowerCase();

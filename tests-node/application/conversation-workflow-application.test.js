@@ -25,7 +25,7 @@ function setup(runWorkflow, lifecycle = {}) {
     },
   };
   const executeWorkflow = async (input) => {
-    calls.push(['workflow', input.projectName, input.sessionId, input.request]);
+    calls.push(['workflow', input.projectName, input.sessionId, input.request, input.onPromptInspectionEvent]);
     forwardedSelections.push(input.referenceAttachments);
     return runWorkflow(input);
   };
@@ -42,11 +42,52 @@ test('records a request, executes the workflow, and persists the Reporter answer
     task: { name: 'session-a' },
     state: { phase: 'Complete' },
   }));
-  const result = await execute({ projectName: 'Research', sessionId: 'session-a', request: '質問' });
+  const onPromptInspectionEvent = () => {};
+  const result = await execute({ projectName: 'Research', sessionId: 'session-a', request: '質問', onPromptInspectionEvent });
   assert.equal(result.response_text, '回答');
   assert.equal(result.conversation.entries.at(-1).kind, 'assistant_report');
   assert.deepEqual(calls.map(([kind]) => kind), ['request', 'workflow', 'report']);
+  assert.equal(calls[1][4], onPromptInspectionEvent);
   assert.deepEqual(calls[2][5], { task: { name: 'session-a' }, state: { phase: 'Complete' } });
+});
+
+test('rejects Reporter continuation before adding conversation data unless the completed state is eligible', async () => {
+  const { calls, execute } = setup(async () => { throw new Error('workflow must not run'); }, {
+    canContinueReporter: async () => false,
+  });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: '回答の続きを作成してください。', continueReporter: true }),
+    { code: 'REPORTER_CONTINUATION_UNAVAILABLE' });
+  assert.deepEqual(calls, []);
+});
+
+test('forwards an eligible attachment-free Reporter continuation to the workflow runner', async () => {
+  const { calls, execute } = setup(async ({ continueReporter }) => {
+    assert.equal(continueReporter, true);
+    return { response_text: '続き', task: {}, state: { phase: 'Complete' } };
+  }, { canContinueReporter: async () => true });
+  await execute({ projectName: 'Research', sessionId: 'session-a', request: '回答の続きを作成してください。', continueReporter: true });
+  assert.deepEqual(calls.map(([kind]) => kind), ['request', 'workflow', 'report']);
+  assert.equal(calls[1][3], '回答の続きを作成してください。');
+});
+
+test('reports Reporter continuation availability only for an idle valid session', async () => {
+  const checks = [];
+  const { execute } = setup(async () => ({ response_text: '続き', task: {}, state: {} }), {
+    canContinueReporter: async (input) => { checks.push(input); return true; },
+  });
+  assert.equal(await execute.canContinueReporter({ projectName: 'Research', sessionId: 'session-a' }), true);
+  assert.equal(await execute.canContinueReporter({ projectName: 'Research', sessionId: '' }), false);
+  assert.equal(await execute.canContinueReporter({ projectName: '', sessionId: 'session-a' }), false);
+  assert.deepEqual(checks, [{ projectName: 'Research', sessionId: 'session-a' }]);
+});
+
+test('rejects attachments on Reporter continuation before querying or saving', async () => {
+  const { calls, execute } = setup(async () => { throw new Error('workflow must not run'); }, {
+    canContinueReporter: async () => true,
+  });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: '続き', continueReporter: true,
+    referenceAttachments: ['file.md'] }), { code: 'REPORTER_CONTINUATION_ATTACHMENTS_FORBIDDEN' });
+  assert.deepEqual(calls, []);
 });
 
 test('captures request and completed snapshots around the workflow and links the response candidate', async () => {
@@ -86,6 +127,32 @@ test('marks the recorded request failed when workflow execution rejects', async 
   await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: '質問' }), /synthetic failure/);
   assert.deepEqual(calls.map(([kind]) => kind), ['request', 'workflow', 'status']);
   assert.equal(calls[2][4], 'failed');
+});
+
+test('restores the captured base snapshot after workflow failure while retaining the failed request', async () => {
+  const { calls, execute } = setup(async () => { throw new Error('synthetic failure'); }, {
+    captureBaseSnapshot: async (input) => { calls.push(['base-snapshot', input.requestId, input.requestIndex]); },
+    restoreFailedExecution: async (input) => { calls.push(['restore-base', input.requestId, input.requestIndex]); },
+  });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: '再試行可能な依頼' }), /synthetic failure/);
+  assert.deepEqual(calls.map(([kind]) => kind), ['request', 'base-snapshot', 'workflow', 'status', 'restore-base']);
+  assert.deepEqual(calls.at(-1), ['restore-base', 'request-1', 0]);
+});
+
+test('reports both workflow and recovery errors when base snapshot restoration fails', async () => {
+  const recoveryError = new Error('synthetic recovery failure');
+  const { calls, execute } = setup(async () => { throw new Error('synthetic workflow failure'); }, {
+    captureBaseSnapshot: async () => undefined,
+    restoreFailedExecution: async () => { throw recoveryError; },
+  });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: '依頼' }), (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.match(error.message, /base snapshot restoration failed/u);
+    assert.match(error.errors[0].message, /synthetic workflow failure/u);
+    assert.equal(error.errors[1], recoveryError);
+    return true;
+  });
+  assert.equal(calls.at(-1)[0], 'status');
 });
 
 test('persists selected document paths and hashes and forwards the immutable selection into the workflow', async () => {

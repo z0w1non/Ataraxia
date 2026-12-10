@@ -13,7 +13,7 @@ function measuredSearchField(visible, left, top, width) {
 
 function measuredSearchSample(name, viewport) {
   const settingsView = name.endsWith('-settings');
-  return { name, viewport, searchInputs: {
+  return { name, viewport: { width: viewport[0], height: viewport[1], deviceScaleFactor: 1.5 }, searchInputs: {
     session: measuredSearchField(true, 32, 120, Math.min(318, viewport[0] - 48)),
     settings: measuredSearchField(settingsView, viewport[0] >= 880 ? 404 : 16, 400,
       viewport[0] >= 880 ? 356 : viewport[0] - 32),
@@ -27,7 +27,13 @@ const dialogAppearance = { backgroundColor: 'rgb(36, 36, 36)', color: 'rgb(245, 
 
 const guiSummary = {
   result: 'pass',
+  relatedConversationSearch: true,
+  sessionSummary: true,
   checks: { count: 301, failed: [] },
+  startupFailureLogged: true,
+  startupFailureExitCode: 1,
+  conversationImports: { openWebUiJson: true, sillyTavernJsonl: true, ataraxiaJsonl: true,
+    libreChatJson: true, chatGptZip: true, chatGptZipCancelPreservedSessions: true },
   accessibility: {
     dialogs: { expectedCount: 30, observedCount: 30,
       expectedIds: Array.from({ length: 30 }, (_, index) => `dialog-${index}`),
@@ -40,9 +46,12 @@ const guiSummary = {
       id: `confirmation-${index}`, initialFocusIsCancel: true, escapeCloses: true })) },
   },
   englishLocale: { passed: true, language: 'en',
+    operationCoverage: { allVisibleEnabledControlsOperated: true,
+      unoperatedVisibleEnabledControlCount: 0 },
     sessionSearch: { noMatch: true, busyWhilePending: true, idleAfterCompletion: true, clearSettled: true },
     sessionClassification: { statusSaved: true, prioritySaved: true },
     sessionTags: { validationRejected: true, saved: true, validationKeptDialogOpen: true },
+    sessionSummary: { editOpened: true, titleEnglish: true, cancelled: true, restoreNoPrevious: true },
     sessionFlags: { pinned: true, unpinned: true, markedUnread: true, markedRead: true, archived: true, restored: true },
     mcpResourceBrowser: { opened: true, dialogLabelsEnglish: true, listed: true, externalLabelPreserved: true,
       uriLabelEnglish: true, read: true, previewReadOnly: true, initialFocusCancel: true, closeReturnedFocus: true },
@@ -87,6 +96,9 @@ const guiSummary = {
 test('packaged GUI smoke preserves measured responsive and high-zoom dialog evidence', () => {
   const result = summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(guiSummary)}\nEvidence: temporary`);
   assert.equal(result.checkCount, 301);
+  assert.equal(result.startupFailureLogged, true);
+  assert.equal(result.startupFailureExitCode, 1);
+  assert.deepEqual(result.conversationImports, guiSummary.conversationImports);
   assert.equal(result.searchInputs.length, 6);
   assert.equal(result.searchInputs.find((sample) => sample.name === 'zoom-settings').searchInputs.settings.input.h, 44);
   assert.deepEqual(result.layoutSamples[0], {
@@ -109,6 +121,37 @@ test('packaged GUI smoke preserves measured responsive and high-zoom dialog evid
     distinct: 30, observations: 64, samples: [{ dialogId: 'model-comparison-dialog', focusedElementInDialog: true, viewport: [443, 269],
       dialog: guiSummary.zoomedOpenedDialogs.samples[0].dialog, interactiveControlCount: 5,
       controls: guiSummary.zoomedOpenedDialogs.samples[0].controls }] });
+});
+
+test('packaged GUI smoke rejects a missing startup-failure log or nonzero exit result', () => {
+  for (const mutation of [
+    { startupFailureLogged: false },
+    { startupFailureExitCode: 0 },
+  ]) {
+    assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify({ ...guiSummary, ...mutation })}`),
+      /startup failure log and nonzero process exit evidence/u);
+  }
+});
+
+test('packaged GUI smoke requires each supported conversation import gate', () => {
+  const incomplete = structuredClone(guiSummary);
+  delete incomplete.conversationImports.libreChatJson;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}\n`),
+    /conversation import readback/u);
+});
+
+test('packaged GUI smoke requires a completed related conversation readback', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.relatedConversationSearch = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}\n`),
+    /read only related conversation search GUI readback/u);
+});
+
+test('packaged GUI smoke requires Session summary edit, generation, save, and restore evidence', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.sessionSummary = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}\n`),
+    /session summary edit/u);
 });
 
 test('packaged GUI smoke rejects missing dialog computed-style evidence', () => {

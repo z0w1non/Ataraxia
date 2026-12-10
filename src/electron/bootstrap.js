@@ -10,6 +10,8 @@ import { getWorkflowLogCandidates } from '../platform/workflow-log-path.js';
 import { runDiagnosticsMode } from './diagnostics-mode.js';
 import { runWorkflowDiagnosisMode } from './workflow-diagnosis-mode.js';
 import { bootstrapElectronMain } from './bootstrap-runtime.js';
+import { requestElectronSingleInstanceLock } from './single-instance-lock.js';
+import { resolveElectronConfigPath } from './config-path.js';
 
 function getBootstrapUserDataRoot() {
   const smokeFlag = process.argv.indexOf('--ataraxia-gui-smoke');
@@ -36,32 +38,42 @@ function getBootstrapUserDataRoot() {
 }
 
 const userDataRoot = getBootstrapUserDataRoot();
-app.setPath('userData', userDataRoot);
 const logger = createDiagnosticLogger({ logDirectory: path.join(userDataRoot, 'logs') });
 try { logger.write('application-bootstrap-start'); } catch {}
 
 await bootstrapElectronMain({ logger, app, loadMain: async () => {
   const logDirectory = path.join(userDataRoot, 'logs');
-  const workflowLogPaths = getWorkflowLogCandidates({ platform: process.platform, env: process.env,
-    homeDirectory: os.homedir(), userDataRoot });
-  const workflowDiagnosis = await runWorkflowDiagnosisMode({
-    argv: process.argv,
-    logPaths: workflowLogPaths,
-    readText: (file) => readFile(file, 'utf8'),
-    writeReport: (file, report) => writeFile(file, `${JSON.stringify(report, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' }),
-    shell,
-    app,
-    reveal: process.env.ATARAXIA_SUPPRESS_DIAGNOSTIC_REVEAL !== '1',
-  });
-  if (workflowDiagnosis) return;
-  const handled = await runDiagnosticsMode({
-    argv: process.argv,
-    logDirectory,
-    collect: collectDiagnosticBundle,
-    shell,
-    app,
-    reveal: process.env.ATARAXIA_PACKAGED_SMOKE !== '1',
-  });
-  if (handled) return;
+  if (process.argv.includes('--diagnose-workflow')) {
+    const workflowLogPaths = getWorkflowLogCandidates({ platform: process.platform, env: process.env,
+      homeDirectory: os.homedir(), userDataRoot });
+    await runWorkflowDiagnosisMode({
+      argv: process.argv,
+      logPaths: workflowLogPaths,
+      readText: (file) => readFile(file, 'utf8'),
+      writeReport: (file, report) => writeFile(file, `${JSON.stringify(report, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' }),
+      shell,
+      app,
+      reveal: process.env.ATARAXIA_SUPPRESS_DIAGNOSTIC_REVEAL !== '1',
+    });
+    return;
+  }
+  if (process.argv.includes('--collect-diagnostics')) {
+    await runDiagnosticsMode({
+      argv: process.argv,
+      logDirectory,
+      collect: collectDiagnosticBundle,
+      shell,
+      app,
+      reveal: process.env.ATARAXIA_PACKAGED_SMOKE !== '1',
+    });
+    return;
+  }
+  const applicationConfigPath = resolveElectronConfigPath({ argv: process.argv, userDataRoot, platform: process.platform });
+  const lock = requestElectronSingleInstanceLock({ app, configPath: applicationConfigPath, userDataRoot,
+    platform: process.platform });
+  if (!lock.acquired) {
+    logger.write('application-secondary-instance-exit');
+    return;
+  }
   await import('./main.js');
 } });

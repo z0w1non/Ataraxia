@@ -2,6 +2,7 @@ import { createWorkflowExecutionApplication } from './workflow-execution-applica
 import { createTaskCommandApprovals, getTaskApprovedCommandIds } from '../domain/command-policy.js';
 import { createPromptMacroContext } from '../domain/prompt-macros.js';
 import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
+import { enterReporterContinuation } from '../domain/reporter-continuation.js';
 
 export function createSessionWorkflowApplication({ sessionExecutionStore, ...workflowDependencies } = {}) {
   if (typeof sessionExecutionStore?.getExecutionData !== 'function'
@@ -38,10 +39,16 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, ...wor
     throw new TypeError('Session workflow title port must be a function.');
   }
 
-  const runSessionWorkflow = async function runSessionWorkflow({ projectName, sessionId, request, config = {}, referenceAttachments } = {}) {
+  const runSessionWorkflow = async function runSessionWorkflow({ projectName, sessionId, request, config = {}, referenceAttachments,
+    resume = false, maxSteps, continueReporter = false, onPromptInspectionEvent } = {}) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()) {
       throw new TypeError('Session workflow requires a project and session identity.');
+    }
+    if (typeof resume !== 'boolean') throw new TypeError('Session workflow resume flag must be boolean.');
+    if (typeof continueReporter !== 'boolean') throw new TypeError('Reporter continuation flag must be boolean.');
+    if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
+      throw new TypeError('Prompt inspection observer must be a function.');
     }
     const key = `${projectName.toLowerCase()}\0${sessionId}`;
     if (activeSessions.has(key)) {
@@ -99,6 +106,10 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, ...wor
         state,
         request,
         config: executionConfig,
+        ...(resume ? { resume: true } : {}),
+        ...(continueReporter ? { continueReporter: true } : {}),
+        ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
+        ...(maxSteps === undefined ? {} : { maxSteps }),
         ...(workflowDependencies.createWorkflowRunId ? { workflowRunId: workflowDependencies.createWorkflowRunId() } : {}),
         ...(referenceAttachments === undefined ? {} : { referenceAttachments: structuredClone(referenceAttachments) }),
       });
@@ -137,6 +148,16 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, ...wor
       });
       return { approved_ids: [...updatedTask.approved_command_ids] };
     } finally { activeSessions.delete(key); }
+  };
+  runSessionWorkflow.canContinueReporter = async ({ projectName, sessionId } = {}) => {
+    try {
+      const current = await sessionExecutionStore.getExecutionData(projectName, sessionId);
+      enterReporterContinuation(current.task, current.state);
+      return true;
+    } catch (error) {
+      if (error?.code === 'REPORTER_CONTINUATION_UNAVAILABLE') return false;
+      throw error;
+    }
   };
 
   return Object.freeze(runSessionWorkflow);

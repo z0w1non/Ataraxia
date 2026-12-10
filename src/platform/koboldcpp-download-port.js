@@ -15,17 +15,21 @@ function trustedUrl(value, allowedHosts) {
   return url;
 }
 
-async function ensureRealDirectory(directoryPath) {
+async function ensureRealDirectory(directoryPath, pathsEqual) {
   try { await mkdir(directoryPath, { recursive: true }); } catch (error) { if (error?.code !== 'EEXIST') throw error; }
   const info = await lstat(directoryPath);
   if (!info.isDirectory() || info.isSymbolicLink()) throw Object.assign(new Error('KoboldCpp install directory must be a real directory.'), { code: 'UNSAFE_DIRECTORY' });
   const actual = path.normalize(await realpath(directoryPath));
   const expected = path.normalize(directoryPath);
-  const same = process.platform === 'win32' ? actual.toLowerCase() === expected.toLowerCase() : actual === expected;
+  const same = pathsEqual(actual, expected);
   if (!same) throw Object.assign(new Error('KoboldCpp install directory traverses a symbolic link.'), { code: 'UNSAFE_DIRECTORY' });
 }
 
-export function createKoboldCppDownloadPort({ fetchImpl = globalThis.fetch, createStageWriter = async (directory, name, id) => {
+export function createKoboldCppDownloadPort({ fetchImpl = globalThis.fetch, platform = process.platform,
+pathsEqual = (actual, expected) => process.platform === 'win32' ? actual.toLowerCase() === expected.toLowerCase() : actual === expected,
+setExecutableMode = async (file, mode) => {
+  const handle = await open(file, 'r+'); try { await handle.chmod(mode); } finally { await handle.close(); }
+}, createStageWriter = async (directory, name, id) => {
   const fileHandle = await open(path.join(directory, `.${name}.${id}.download`), 'wx', 0o600);
   return { write: async (chunk) => {
     let offset = 0;
@@ -35,16 +39,20 @@ export function createKoboldCppDownloadPort({ fetchImpl = globalThis.fetch, crea
       offset += bytesWritten;
     }
   }, close: async () => fileHandle.close(), abort: async () => { try { await fileHandle.close(); } catch {} } };
-}, installVerifiedStage = async (directory, name, id, mode) => {
-  const stage = path.join(directory, `.${name}.${id}.download`); const destination = path.join(directory, name);
-  if (process.platform !== 'win32') { const handle = await open(stage, 'r+'); try { await handle.chmod(mode); } finally { await handle.close(); } }
-  await rename(stage, destination);
-}, removeStage = async (directory, name, id) => { try { await unlink(path.join(directory, `.${name}.${id}.download`)); } catch (error) { if (error?.code !== 'ENOENT') throw error; } },
+}, installVerifiedStage, removeStage = async (directory, name, id) => { try { await unlink(path.join(directory, `.${name}.${id}.download`)); } catch (error) { if (error?.code !== 'ENOENT') throw error; } },
 createTemporaryId = randomUUID, timeoutMs = 900_000, maxBytes = 4_294_967_296 } = {}) {
-  if (typeof fetchImpl !== 'function' || typeof createStageWriter !== 'function' || typeof installVerifiedStage !== 'function'
+  if (typeof fetchImpl !== 'function' || typeof createStageWriter !== 'function'
+      || (installVerifiedStage !== undefined && typeof installVerifiedStage !== 'function')
+      || typeof setExecutableMode !== 'function' || typeof platform !== 'string' || !platform || typeof pathsEqual !== 'function'
       || typeof removeStage !== 'function' || typeof createTemporaryId !== 'function'
       || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 1_800_000
       || !Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new TypeError('KoboldCpp download adapter configuration is invalid.');
+
+  const installStage = installVerifiedStage ?? (async (directory, name, id, mode) => {
+    const stage = path.join(directory, `.${name}.${id}.download`);
+    if (platform !== 'win32') await setExecutableMode(stage, mode);
+    await rename(stage, path.join(directory, name));
+  });
 
   return async function downloadAndVerify(asset, destinationDirectory) {
     if (!asset || typeof asset !== 'object' || !allowedAssets.has(asset.name)
@@ -53,7 +61,7 @@ createTemporaryId = randomUUID, timeoutMs = 900_000, maxBytes = 4_294_967_296 } 
     const sourceUrl = trustedUrl(asset.url, new Set(['github.com']));
     if (!sourceUrl.pathname.startsWith('/LostRuins/koboldcpp/releases/download/') || sourceUrl.search) throw new TypeError('KoboldCpp download must use an official release asset URL.');
     const directory = path.resolve(destinationDirectory);
-    await ensureRealDirectory(directory);
+    await ensureRealDirectory(directory, pathsEqual);
     const id = createTemporaryId();
     if (typeof id !== 'string' || !/^[a-f\d-]{16,64}$/iu.test(id)) throw new TypeError('KoboldCpp staging identifier is invalid.');
     const stagePath = path.join(directory, `.${asset.name}.${id}.download`);
@@ -92,7 +100,7 @@ createTemporaryId = randomUUID, timeoutMs = 900_000, maxBytes = 4_294_967_296 } 
       await writer.close();
       const digest = hash.digest('hex');
       if (digest !== asset.sha256.toLowerCase()) throw new Error('KoboldCpp binary did not match the published SHA-256 checksum.');
-      await installVerifiedStage(directory, asset.name, id, 0o755);
+      await installStage(directory, asset.name, id, 0o755);
       return digest;
     } catch (error) {
       try { await writer.abort(); } catch {}

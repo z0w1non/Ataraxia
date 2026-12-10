@@ -5,12 +5,51 @@ import process from 'node:process';
 import { createProcessTreeTerminator } from './process-tree-termination.js';
 
 const collectedBytesPerStream = 262_144;
+const edgeBytesPerStream = collectedBytesPerStream / 2;
 const outputCharacterLimit = 20_000;
+const outputTruncationMarker = '\n...[middle output omitted]...\n';
 const ansiPattern = /\u001B(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001B\\))/g;
 const unsafeControlPattern = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
 function sanitizeOutput(chunks) {
-  return Buffer.concat(chunks).toString('utf8').replace(ansiPattern, '').replace(unsafeControlPattern, '').slice(0, outputCharacterLimit);
+  const output = Buffer.concat(chunks).toString('utf8').replace(ansiPattern, '').replace(unsafeControlPattern, '');
+  if (output.length <= outputCharacterLimit) return output;
+  const available = outputCharacterLimit - outputTruncationMarker.length;
+  const headLength = Math.ceil(available / 2);
+  const tailLength = available - headLength;
+  return `${output.slice(0, headLength)}${outputTruncationMarker}${output.slice(-tailLength)}`;
+}
+
+function collectBoundedOutput(stream) {
+  const head = [];
+  const tail = [];
+  let headBytes = 0;
+  let tailBytes = 0;
+  let totalBytes = 0;
+  stream?.on?.('data', (value) => {
+    const bytes = Buffer.from(value);
+    totalBytes += bytes.byteLength;
+    let offset = 0;
+    if (headBytes < edgeBytesPerStream) {
+      const headChunk = bytes.subarray(0, Math.min(bytes.byteLength, edgeBytesPerStream - headBytes));
+      head.push(headChunk);
+      headBytes += headChunk.byteLength;
+      offset = headChunk.byteLength;
+    }
+    if (offset < bytes.byteLength) {
+      const tailChunk = bytes.subarray(offset);
+      tail.push(tailChunk);
+      tailBytes += tailChunk.byteLength;
+      while (tailBytes > edgeBytesPerStream) {
+        const excess = tailBytes - edgeBytesPerStream;
+        if (tail[0].byteLength <= excess) tailBytes -= tail.shift().byteLength;
+        else { tail[0] = tail[0].subarray(excess); tailBytes -= excess; }
+      }
+    }
+  });
+  stream?.on?.('error', () => {});
+  return () => totalBytes <= collectedBytesPerStream ? [...head, ...tail]
+    : [...head, Buffer.from(outputTruncationMarker), ...tail];
 }
 
 export function createNodeProcessRunner({ spawnProcess = spawn, now = () => performance.now(), platform = process.platform,
@@ -37,32 +76,11 @@ export function createNodeProcessRunner({ spawnProcess = spawn, now = () => perf
     } catch {
       throw Object.assign(new Error('Approved command could not be started.'), { code: 'PROCESS_START_FAILED' });
     }
-    const stdout = [];
-    const stderr = [];
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
+    const stdout = collectBoundedOutput(child.stdout);
+    const stderr = collectBoundedOutput(child.stderr);
     const startedAt = now();
     let timedOut = false;
     let timeoutTimer;
-
-    function collect(target, stream, kind) {
-      if (!stream || typeof stream.on !== 'function') return;
-      stream.on('data', (value) => {
-        const bytes = Buffer.from(value);
-        if (kind === 'stdout') {
-          const remaining = collectedBytesPerStream - stdoutBytes;
-          if (remaining > 0) stdout.push(bytes.subarray(0, remaining));
-          stdoutBytes += Math.min(bytes.byteLength, Math.max(remaining, 0));
-        } else {
-          const remaining = collectedBytesPerStream - stderrBytes;
-          if (remaining > 0) stderr.push(bytes.subarray(0, remaining));
-          stderrBytes += Math.min(bytes.byteLength, Math.max(remaining, 0));
-        }
-      });
-      stream.on('error', () => {});
-    }
-    collect(stdout, child.stdout, 'stdout');
-    collect(stderr, child.stderr, 'stderr');
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -90,8 +108,8 @@ export function createNodeProcessRunner({ spawnProcess = spawn, now = () => perf
           exit_code: Number.isInteger(exitCode) ? exitCode : null,
           timed_out: timedOut,
           duration_ms: Math.max(0, Math.round(now() - startedAt)),
-          stdout: sanitizeOutput(stdout),
-          stderr: sanitizeOutput(stderr),
+          stdout: sanitizeOutput(stdout()),
+          stderr: sanitizeOutput(stderr()),
         });
       });
     });

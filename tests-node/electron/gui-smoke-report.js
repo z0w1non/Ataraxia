@@ -11,6 +11,90 @@ function measurement(value) {
   };
 }
 
+function hasControlOperation(control) {
+  return Array.isArray(control?.events) && control.events.some((event) => ['click', 'input', 'change'].includes(event));
+}
+
+function summarizeOperationPath(path) {
+  return (Array.isArray(path) ? path : []).slice(0, 8).map((node) => ({
+    tag: typeof node?.tag === 'string' ? node.tag : null,
+    id: typeof node?.id === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,79}$/u.test(node.id) ? node.id : null,
+    role: typeof node?.role === 'string' ? node.role.slice(0, 48) : null,
+    action: typeof node?.action === 'string' ? node.action.slice(0, 64) : null,
+    classes: (Array.isArray(node?.classes) ? node.classes : []).filter((value) => typeof value === 'string').slice(0, 16),
+    dataAttributes: (Array.isArray(node?.dataAttributes) ? node.dataAttributes : [])
+      .filter((value) => typeof value === 'string' && /^data-[A-Za-z0-9_-]{1,64}$/u.test(value)).slice(0, 24),
+  }));
+}
+
+function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
+  const stableControls = new Map();
+  const unkeyedControls = [];
+  for (const [locale, coverage] of [['main', mainCoverage], ['english', englishCoverage]]) {
+    for (const control of coverage?.controls ?? []) {
+      const operated = hasControlOperation(control);
+      if (typeof control.stableKey !== 'string' || !control.stableKey) {
+        const operationPath = summarizeOperationPath(control.operationPath);
+        unkeyedControls.push({ locale, operated, tag: control.tag ?? null, operationState: control.operationState ?? 'unknown',
+          operationContext: control.operationContext ?? null, role: operationPath[0]?.role ?? null,
+          action: operationPath[0]?.action ?? null, classes: operationPath[0]?.classes ?? [],
+          dataAttributes: operationPath[0]?.dataAttributes ?? [], ancestors: operationPath,
+          disabled: control.disabled === true, readOnly: control.readOnly === true, visible: control.visible === true });
+        continue;
+      }
+      let record = stableControls.get(control.stableKey);
+      if (!record) {
+        record = { main: [], english: [] };
+        stableControls.set(control.stableKey, record);
+      }
+      record[locale].push({ operated, readOnly: control.readOnly === true,
+        tag: control.tag ?? null, operationState: control.operationState ?? 'unknown' });
+    }
+  }
+  const records = [];
+  const ambiguousStableKeys = [];
+  for (const [key, record] of stableControls) {
+    if (record.main.length > 1 || record.english.length > 1) {
+      ambiguousStableKeys.push(key);
+      for (const [locale, observations] of [['main', record.main], ['english', record.english]]) {
+        for (const observation of observations) unkeyedControls.push({ locale, ...observation, operationContext: null,
+          role: null, action: null, classes: [], dataAttributes: [], ancestors: [], disabled: false,
+          visible: observation.operationState === 'visible', ambiguousKey: key });
+      }
+      continue;
+    }
+    records.push([key, { main: record.main[0] ?? null, english: record.english[0] ?? null }]);
+  }
+  const operatedInEitherLocale = (record) => record.main?.operated === true || record.english?.operated === true;
+  const displayOnlyStableKeys = records.filter(([, record]) => {
+    const observations = [record.main, record.english].filter((observation) => observation !== null);
+    return observations.length > 0 && observations.every((observation) => observation.readOnly);
+  }).map(([key]) => key);
+  const displayOnlyStableKeySet = new Set(displayOnlyStableKeys);
+  const unoperatedStableKeys = records.filter(([, record]) => !operatedInEitherLocale(record))
+    .map(([key]) => key).sort();
+  const unoperatedDisplayOnlyStableKeys = unoperatedStableKeys.filter((key) => displayOnlyStableKeySet.has(key));
+  const unoperatedInteractiveStableKeys = unoperatedStableKeys.filter((key) => !displayOnlyStableKeySet.has(key));
+  return {
+    stableControlCount: records.length,
+    operatedStableControlCount: records.length - unoperatedStableKeys.length,
+    unoperatedStableControlCount: unoperatedStableKeys.length,
+    unoperatedStableKeys,
+    controlsOperatedInOnlyOneLocale: records.filter(([, record]) => record.main !== null && record.english !== null
+      && record.main.operated !== record.english.operated).length,
+    displayOnlyStableControlCount: displayOnlyStableKeys.length,
+    unoperatedDisplayOnlyStableKeys,
+    unoperatedInteractiveStableControlCount: unoperatedInteractiveStableKeys.length,
+    unoperatedInteractiveStableKeys,
+    ambiguousStableKeyCount: ambiguousStableKeys.length,
+    ambiguousStableKeys: ambiguousStableKeys.sort(),
+    unkeyedControlCount: unkeyedControls.length,
+    operatedUnkeyedControlCount: unkeyedControls.filter((control) => control.operated).length,
+    unoperatedUnkeyedControlCount: unkeyedControls.filter((control) => !control.operated).length,
+    unoperatedUnkeyedControlEvidence: unkeyedControls.filter((control) => !control.operated).map(({ operated, ...control }) => control),
+  };
+}
+
 function summarizeLayoutSample(sample) {
   const rawElements = sample.elements ?? {};
   const row = rawElements.sessionRow;
@@ -248,6 +332,8 @@ function summarizeSettingsDetailLayout(value) {
 export function createGuiSmokeSummary(result) {
   if (!result || typeof result !== 'object') throw new TypeError('GUI smoke result is required.');
   const checks = Object.entries(result).filter(([, value]) => typeof value === 'boolean');
+  const sessionSnapshotCleanup = result.sessionSnapshotManagement?.sessionSnapshotCleanup ?? result.sessionSnapshotCleanup;
+  const sessionSnapshotManagement = result.sessionSnapshotManagement;
   return {
     result: result.result,
     runtime: {
@@ -257,17 +343,87 @@ export function createGuiSmokeSummary(result) {
       chromium: result.chromiumVersion,
     },
     roleExecutionPort: result.roleExecutionPort,
+    workspaceArtifactPreviewReadback: result.workspaceArtifactPreviewReadback === true,
+    relatedConversationSearch: result.relatedConversationSearchPassed === true,
+    sessionSummary: result.sessionSummaryPassed === true,
+    conversationImports: {
+      openWebUiJson: result.conversationImported === true,
+      sillyTavernJsonl: result.sillyTavernJsonlImportedAndReadBack === true,
+      ataraxiaJsonl: result.ataraxiaJsonlImportedAndReadBack === true,
+      libreChatJson: result.libreChatJsonImportedAndReadBack === true,
+      chatGptZip: result.chatGptZipImported === true,
+      chatGptZipCancelPreservedSessions: result.chatGptZipCancelPreservedSessions === true,
+    },
+    startupFailureLogged: result.startupFailureLogged === true,
+    startupFailureExitCode: Number.isInteger(result.startupFailureExitCode) ? result.startupFailureExitCode : null,
+    sessionSnapshotManagement: sessionSnapshotManagement ? {
+      createdAndRendered: sessionSnapshotManagement.createdAndRendered === true,
+      restoreConfirmationShown: sessionSnapshotManagement.restoreConfirmationShown === true,
+      restoreCancelPreservedConversation: sessionSnapshotManagement.restoreCancelPreservedConversation === true,
+      restoreConfirmationReopened: sessionSnapshotManagement.restoreConfirmationReopened === true,
+      restoreDialogClosed: sessionSnapshotManagement.restoreDialogClosed === true,
+      restoreStatusMatches: sessionSnapshotManagement.restoreStatusMatches === true,
+      restoreEntriesMatch: sessionSnapshotManagement.restoreEntriesMatch === true,
+      restoredEntryCount: Number.isSafeInteger(sessionSnapshotManagement.restoredEntryCount)
+        ? sessionSnapshotManagement.restoredEntryCount : null,
+      restoredAndRendered: sessionSnapshotManagement.restoredAndRendered === true,
+      deleteConfirmationShown: sessionSnapshotManagement.deleteConfirmationShown === true,
+      deletedAndRendered: sessionSnapshotManagement.deletedAndRendered === true,
+      orphanCleanupConfirmationShown: sessionSnapshotManagement.orphanCleanupConfirmationShown === true,
+      orphanCleanupCancelPreserved: sessionSnapshotManagement.orphanCleanupCancelPreserved === true,
+      orphanCleanupConfirmed: sessionSnapshotManagement.orphanCleanupConfirmed === true,
+      orphanCleanupReadback: sessionSnapshotManagement.orphanCleanupReadback === true,
+      orphanBlobFileAbsent: sessionSnapshotManagement.orphanBlobFileAbsent === true,
+      dialogClosed: sessionSnapshotManagement.dialogClosed === true,
+    } : null,
+    sessionSnapshotCleanup: sessionSnapshotCleanup ? {
+      disabledWithoutOrphans: sessionSnapshotCleanup.disabledWithoutOrphans === true,
+      enabledWithOrphans: typeof sessionSnapshotCleanup.enabledWithOrphans === 'boolean'
+        ? sessionSnapshotCleanup.enabledWithOrphans : null,
+      orphanBlobCount: Number.isSafeInteger(sessionSnapshotCleanup.orphanBlobCount)
+        ? sessionSnapshotCleanup.orphanBlobCount : null,
+      disabledMatchesStorage: sessionSnapshotCleanup.disabledMatchesStorage === true,
+      cancelPreserved: sessionSnapshotCleanup.cancelPreserved === true,
+      confirmedRemoved: sessionSnapshotCleanup.confirmedRemoved === true,
+      removedBlobCount: Number.isSafeInteger(sessionSnapshotCleanup.removedBlobCount)
+        ? sessionSnapshotCleanup.removedBlobCount : null,
+      removedBlobBytes: Number.isSafeInteger(sessionSnapshotCleanup.removedBlobBytes)
+        ? sessionSnapshotCleanup.removedBlobBytes : null,
+      postCleanupOrphanCount: Number.isSafeInteger(sessionSnapshotCleanup.postCleanupOrphanCount)
+        ? sessionSnapshotCleanup.postCleanupOrphanCount : null,
+    } : null,
     operationCoverage: result.operationCoverage ? {
       controlCount: result.operationCoverage.controlCount ?? 0,
+      historicalElementReferenceCount: result.operationCoverage.historicalElementReferenceCount ?? result.operationCoverage.controlCount ?? 0,
+      detachedControlCount: result.operationCoverage.detachedControlCount ?? 0,
+      unverifiedCurrentControlCount: result.operationCoverage.unverifiedCurrentControlCount
+        ?? (result.operationCoverage.controls ?? []).filter((control) => control.operationState !== 'detached'
+          && !hasControlOperation(control) && (control.inspections?.length ?? 0) === 0).length,
       operatedControlCount: result.operationCoverage.operatedControlCount ?? 0,
       unoperatedControlCount: result.operationCoverage.unoperatedControlCount ?? 0,
       visibleEnabledControlCount: result.operationCoverage.visibleEnabledControlCount ?? 0,
       operatedVisibleEnabledControlCount: result.operationCoverage.operatedVisibleEnabledControlCount ?? 0,
       unoperatedVisibleEnabledControlCount: result.operationCoverage.unoperatedVisibleEnabledControlCount ?? 0,
       hiddenOrDetachedControlCount: result.operationCoverage.hiddenOrDetachedControlCount ?? 0,
+      inspectedControlCount: result.operationCoverage.inspectedControlCount ?? 0,
+      inspectedControlIds: result.operationCoverage.inspectedControlIds ?? [],
       unoperatedVisibleEnabledIds: (result.operationCoverage.controls ?? []).filter((control) =>
-        control.visible && !control.disabled && control.events?.length === 0 && control.id).map((control) => control.id),
+        control.visible && !control.disabled && !hasControlOperation(control) && control.id).map((control) => control.id),
+      unoperatedControls: (result.operationCoverage.controls ?? []).filter((control) => !hasControlOperation(control))
+        .map((control) => ({ id: control.id ?? null, key: control.key ?? null, tag: control.tag ?? null,
+          type: control.type ?? null, disabled: control.disabled === true, readOnly: control.readOnly === true,
+          inspections: control.inspections ?? [],
+          hidden: control.hidden === true,
+          visible: control.visible === true, operationState: control.operationState ?? 'unknown',
+          operationContext: control.operationContext ?? null, operationPath: control.operationPath ?? [] })),
+      detachedControls: (result.operationCoverage.detachedControls ?? []).map((control) => ({
+        id: control.id ?? null, key: control.key ?? null, tag: control.tag ?? null,
+        operationContext: control.operationContext ?? null, operationPath: control.operationPath ?? [],
+        inspections: control.inspections ?? [],
+      })),
     } : null,
+    crossLocaleOperationCoverage: summarizeCrossLocaleOperationCoverage(result.operationCoverage,
+      result.englishLocaleSmoke?.operationCoverage),
     keyboardFocus: result.nativeKeyboardFocus ?? { passed: false },
     checks: { count: checks.length, failed: checks.filter(([, passed]) => !passed).map(([name]) => name) },
     accessibility: {
@@ -448,6 +604,38 @@ export function createGuiSmokeSummary(result) {
     englishLocale: {
       passed: result.englishLocaleSmoke?.passed === true,
       language: result.englishLocaleSmoke?.language ?? null,
+      operationCoverage: result.englishLocaleSmoke?.operationCoverage ? {
+        controlCount: result.englishLocaleSmoke.operationCoverage.controlCount ?? 0,
+        historicalElementReferenceCount: result.englishLocaleSmoke.operationCoverage.historicalElementReferenceCount
+          ?? result.englishLocaleSmoke.operationCoverage.controlCount ?? 0,
+        detachedControlCount: result.englishLocaleSmoke.operationCoverage.detachedControlCount ?? 0,
+        unverifiedCurrentControlCount: result.englishLocaleSmoke.operationCoverage.unverifiedCurrentControlCount
+          ?? (result.englishLocaleSmoke.operationCoverage.controls ?? []).filter((control) => control.operationState !== 'detached'
+            && !hasControlOperation(control) && (control.inspections?.length ?? 0) === 0).length,
+        operatedControlCount: result.englishLocaleSmoke.operationCoverage.operatedControlCount ?? 0,
+        unoperatedControlCount: result.englishLocaleSmoke.operationCoverage.unoperatedControlCount ?? 0,
+        visibleEnabledControlCount: result.englishLocaleSmoke.operationCoverage.visibleEnabledControlCount ?? 0,
+        operatedVisibleEnabledControlCount: result.englishLocaleSmoke.operationCoverage.operatedVisibleEnabledControlCount ?? 0,
+        unoperatedVisibleEnabledControlCount: result.englishLocaleSmoke.operationCoverage.unoperatedVisibleEnabledControlCount ?? 0,
+        hiddenOrDetachedControlCount: result.englishLocaleSmoke.operationCoverage.hiddenOrDetachedControlCount ?? 0,
+        inspectedControlCount: result.englishLocaleSmoke.operationCoverage.inspectedControlCount ?? 0,
+        inspectedControlIds: result.englishLocaleSmoke.operationCoverage.inspectedControlIds ?? [],
+        allVisibleEnabledControlsOperated: result.englishLocaleSmoke.operationCoverage.visibleEnabledControlCount > 0
+          && result.englishLocaleSmoke.operationCoverage.unoperatedVisibleEnabledControlCount === 0,
+        unoperatedControls: (result.englishLocaleSmoke.operationCoverage.controls ?? [])
+          .filter((control) => !hasControlOperation(control))
+          .map((control) => ({ id: control.id ?? null, key: control.key ?? null, tag: control.tag ?? null,
+            type: control.type ?? null, disabled: control.disabled === true, readOnly: control.readOnly === true,
+            inspections: control.inspections ?? [],
+            hidden: control.hidden === true,
+            visible: control.visible === true, operationState: control.operationState ?? 'unknown',
+            operationContext: control.operationContext ?? null, operationPath: control.operationPath ?? [] })),
+        detachedControls: (result.englishLocaleSmoke.operationCoverage.detachedControls ?? []).map((control) => ({
+          id: control.id ?? null, key: control.key ?? null, tag: control.tag ?? null,
+          operationContext: control.operationContext ?? null, operationPath: control.operationPath ?? [],
+          inspections: control.inspections ?? [],
+        })),
+      } : null,
       sessionSearch: {
         noMatch: result.englishLocaleSmoke?.noMatch === true,
         busyWhilePending: result.englishLocaleSmoke?.sessionSearch?.busyWhilePending === true,
@@ -463,6 +651,12 @@ export function createGuiSmokeSummary(result) {
           === 'Could not save the tags. Check the number of tags, character limits, and input format.',
         saved: result.englishLocaleSmoke?.tagSaveStatus === 'Session tags saved.',
         validationKeptDialogOpen: result.englishLocaleSmoke?.tagValidationKeptDialogOpen === true,
+      },
+      sessionSummary: {
+        editOpened: result.englishLocaleSmoke?.sessionSummary?.editOpened === true,
+        titleEnglish: result.englishLocaleSmoke?.sessionSummary?.title === 'Session summary',
+        cancelled: result.englishLocaleSmoke?.sessionSummary?.cancelled === true,
+        restoreNoPrevious: result.englishLocaleSmoke?.sessionSummary?.restoreNoPrevious === true,
       },
       sessionFlags: {
         pinned: result.englishLocaleSmoke?.englishSessionFlagOperations?.some((operation) => operation.flag === 'pinned'

@@ -16,6 +16,19 @@ async function containsSymbolicLink(directoryPath) {
   return false;
 }
 
+async function removeOwnedFixture(directoryPath, ownerMarker, ownerId) {
+  const tempRoot = await realpath(tmpdir());
+  const resolvedDirectory = await realpath(directoryPath);
+  const relative = path.relative(tempRoot, resolvedDirectory);
+  const markerInfo = await lstat(ownerMarker);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
+      || !markerInfo.isFile() || markerInfo.isSymbolicLink()
+      || (await readFile(ownerMarker, 'utf8')) !== ownerId || await containsSymbolicLink(resolvedDirectory)) {
+    throw new Error('Refusing to remove an unowned or unsafe test fixture.');
+  }
+  await rm(resolvedDirectory, { recursive: true });
+}
+
 function setup({ files = {}, links = [], maxFiles, maxBytes, copyResultMismatch = false } = {}) {
   const directories = new Set(['/session', '/session/workspace']);
   const blobs = new Map();
@@ -292,6 +305,11 @@ test('persists base and completed manifests with verified task, state, and works
     const checkpoint = await store.saveTurnSnapshot({ sessionPath, stage: 'checkpoint', checkpointName: 'Before release' });
     assert.equal(checkpoint.manifest.checkpoint_name, 'Before release');
     assert.equal(checkpoint.manifest.conversation_sha256, createHash('sha256').update(await readFile(conversationPath)).digest('hex'));
+    assert.equal(typeof store.listCheckpoints, 'function', 'Electron needs a safe checkpoint inventory port');
+    assert.equal(typeof store.getStorageUsage, 'function', 'Electron needs verified snapshot storage accounting');
+    assert.equal(typeof store.deleteCheckpoint, 'function', 'Electron needs explicit checkpoint deletion');
+    assert.equal(typeof store.cleanupOrphanBlobs, 'function', 'Electron needs confirmation-bound orphan cleanup');
+    assert.deepEqual((await store.listCheckpoints({ sessionPath })).map((item) => item.checkpoint_name), ['Before release']);
     const selectedCheckpoint = await store.getTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'checkpoint', checkpointName: 'Before release' });
     const restoredCheckpointConversation = structuredClone(candidateConversation);
     restoredCheckpointConversation.entries[0].active_candidate_id = completed.manifest.response_candidate_id;
@@ -299,6 +317,18 @@ test('persists base and completed manifests with verified task, state, and works
     await adapter.writeJsonAtomically(conversationPath, conversation);
     await store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'checkpoint', checkpointName: 'Before release' });
     assert.deepEqual(await adapter.readJson(conversationPath), restoredCheckpointConversation);
+    const storageBeforeDelete = await store.getStorageUsage({ sessionPath });
+    assert.ok(storageBeforeDelete.snapshot_count >= 1);
+    assert.ok(storageBeforeDelete.total_blob_bytes >= storageBeforeDelete.referenced_blob_bytes);
+    assert.ok(storageBeforeDelete.orphan_blob_count >= 0);
+    const removedCheckpoint = await store.deleteCheckpoint({ sessionPath, checkpointName: 'Before release' });
+    assert.equal(removedCheckpoint.checkpoint_name, 'Before release');
+    assert.deepEqual(await store.listCheckpoints({ sessionPath }), []);
+    assert.equal(await store.getTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'checkpoint', checkpointName: 'Before release' }), null);
+    if (storageBeforeDelete.orphan_blob_count > 0) {
+      await store.cleanupOrphanBlobs({ sessionPath, expectedOrphanBlobCount: storageBeforeDelete.orphan_blob_count,
+        expectedOrphanBlobBytes: storageBeforeDelete.orphan_blob_bytes });
+    }
     const invalidManifestName = `snapshot-base-00000000-${'f'.repeat(32)}.json`;
     const invalidManifestPath = path.join(sessionPath, 'turn-snapshots', invalidManifestName);
     await adapter.writeJsonAtomically(invalidManifestPath, {
@@ -315,7 +345,7 @@ test('persists base and completed manifests with verified task, state, and works
     await assert.rejects(store.getTurnSnapshot({
       sessionPath, queryEntryIndex: 0, stage: 'completed', candidateId: completed.manifest.response_candidate_id,
     }), /hash\/size verification/i);
-    assert.equal((await readdir(path.join(sessionPath, 'turn-snapshots'))).filter((name) => name.endsWith('.json')).length, 5);
+    assert.equal((await readdir(path.join(sessionPath, 'turn-snapshots'))).filter((name) => name.endsWith('.json')).length, 4);
   } finally {
     const actualTempRoot = await realpath(tmpdir());
     const actualDirectory = await realpath(directory);
@@ -331,4 +361,45 @@ test('persists base and completed manifests with verified task, state, and works
     await rm(actualDirectory, { recursive: true, force: false });
   }
   assert.equal(await lstat(directory).then(() => true, () => false), false);
+});
+
+test('restores a legacy absolute Windows workspace path from a verified snapshot as a portable relative path', async () => {
+  const ownerId = randomUUID().replaceAll('-', '');
+  const tempRoot = await realpath(tmpdir());
+  const directory = await mkdtemp(path.join(tempRoot, `ataraxia-legacy-snapshot-${ownerId}-`));
+  const ownerMarker = path.join(directory, '.ataraxia-test-owner');
+  const projectPath = path.join(directory, 'Project');
+  const sessionPath = path.join(projectPath, 'sessions', 'session-1');
+  const workspacePath = path.join(sessionPath, 'workspace');
+  try {
+    await writeFile(ownerMarker, ownerId, { encoding: 'utf8', flag: 'wx' });
+    await mkdir(workspacePath, { recursive: true });
+    await writeFile(path.join(projectPath, 'project.json'), JSON.stringify({ artifact_type: 'project' }), { encoding: 'utf8', flag: 'wx' });
+    await writeFile(path.join(sessionPath, 'session.json'), JSON.stringify({
+      artifact_type: 'session', id: 'session-1', task_file: 'session-1.task.json',
+    }), { encoding: 'utf8', flag: 'wx' });
+    const taskPath = path.join(sessionPath, 'session-1.task.json');
+    await writeFile(taskPath, JSON.stringify({ name: 'session-1', working_directory: 'workspace', goal: 'request', roles: [], workflow: { stages: [] } }), { encoding: 'utf8', flag: 'wx' });
+    await writeFile(path.join(sessionPath, 'conversation.json'), JSON.stringify({ artifact_type: 'conversation', schema_version: 1,
+      entries: [{ kind: 'user_query', body: 'request', timestamp: '2026-12-10T00:00:00.000Z', entry_id: '11111111-1111-4111-8111-111111111111' }] }), { encoding: 'utf8', flag: 'wx' });
+
+    const adapter = createNodeFileSystemAdapter();
+    const store = createSessionSnapshotStore({ fileSystem: adapter, paths: createNodePathAdapter(),
+      createId: () => randomUUID().replaceAll('-', '') });
+    const saved = await store.saveTurnSnapshot({ sessionPath, stage: 'base', queryBody: 'request', queryEntryIndex: 0 });
+    const legacyTask = { name: 'session-1', working_directory: 'F:\\ChatGPT\\Ataraxia\\projects\\OldProject\\sessions\\session-1\\workspace',
+      goal: 'request', roles: [], workflow: { stages: [] } };
+    const legacyBytes = Buffer.from(JSON.stringify(legacyTask));
+    const legacyHash = createHash('sha256').update(legacyBytes).digest('hex');
+    const blobPath = path.join(sessionPath, 'turn-snapshots', 'blobs', `${legacyHash}.blob`);
+    await adapter.writeBytesAtomically(blobPath, legacyBytes);
+    const legacyManifest = { ...saved.manifest, task_sha256: legacyHash };
+    await adapter.writeJsonAtomically(saved.manifest_path, legacyManifest);
+
+    await store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'base' });
+
+    assert.equal((await adapter.readJson(taskPath)).working_directory, 'workspace');
+  } finally {
+    await removeOwnedFixture(directory, ownerMarker, ownerId);
+  }
 });

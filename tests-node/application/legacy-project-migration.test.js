@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { createLegacyProjectMigrationApplyUseCase, createLegacyProjectMigrationPlanUseCase } from '../../src/application/legacy-project-migration.js';
+
+test('migration planning scans only the explicitly supplied roots and remains read-only', async () => {
+  const calls = [];
+  const planLegacyProjects = createLegacyProjectMigrationPlanUseCase({
+    async scanProjects(root, options) {
+      calls.push([root, options ?? {}]);
+      return root.endsWith(`${path.sep}old`)
+        ? [{ name: 'Alpha', isDirectory: true, isSymbolicLink: false, fileCount: 2, byteLength: 16, sha256: 'a'.repeat(64) }]
+        : [];
+    },
+  });
+  const result = await planLegacyProjects({ sourceRoot: path.resolve('old'), destinationRoot: path.resolve('new') });
+  assert.equal(result.copyCandidateCount, 1);
+  assert.deepEqual(calls, [[path.resolve('old'), {}], [path.resolve('new'), { allowMissing: true }]]);
+});
+
+test('does not inspect any path until both explicit absolute roots pass validation', async () => {
+  let scans = 0;
+  const planLegacyProjects = createLegacyProjectMigrationPlanUseCase({ scanProjects: async () => { scans += 1; return []; } });
+  await assert.rejects(planLegacyProjects({ sourceRoot: path.resolve('old'), destinationRoot: 'relative' }), /absolute/u);
+  assert.equal(scans, 0);
+});
+
+test('rejects overlapping source and destination roots before scanning either tree', async () => {
+  let scans = 0;
+  const planLegacyProjects = createLegacyProjectMigrationPlanUseCase({ scanProjects: async () => { scans += 1; return []; } });
+  const sourceRoot = path.resolve('legacy-projects');
+  await assert.rejects(planLegacyProjects({ sourceRoot, destinationRoot: path.join(sourceRoot, 'nested') }), /disjoint/u);
+  assert.equal(scans, 0);
+});
+
+test('registers separate dry-run and explicitly confirmed copy-only migration commands', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+  const command = await readFile(new URL('../../scripts/plan-legacy-project-migration.js', import.meta.url), 'utf8');
+  assert.equal(manifest.scripts['migration:legacy-projects:plan'], 'node scripts/plan-legacy-project-migration.js');
+  assert.equal(manifest.scripts['migration:legacy-projects:apply'], 'node scripts/plan-legacy-project-migration.js');
+  assert.equal(manifest.scripts['migration:legacy-projects:recover'], 'node scripts/plan-legacy-project-migration.js');
+  assert.match(command, /mode:\s*'dry-run'/u);
+  assert.match(command, /--expected-plan-sha256/u);
+  assert.match(command, /if\s*\(apply\)/u);
+  assert.match(command, /copyLegacyProject/u);
+  assert.match(command, /--recover-incomplete/u);
+  assert.match(command, /recoverIncompleteLegacyProject/u);
+});
+
+test('migration apply refuses a stale reviewed plan before it invokes any writer', async () => {
+  let writes = 0;
+  const apply = createLegacyProjectMigrationApplyUseCase({
+    scanProjects: async (root) => root.endsWith(`${path.sep}old`)
+      ? [{ name: 'Alpha', isDirectory: true, isSymbolicLink: false, fileCount: 1, byteLength: 2, sha256: 'a'.repeat(64) }]
+      : [],
+    copyProject: async () => { writes += 1; },
+  });
+  await assert.rejects(apply({ sourceRoot: path.resolve('old'), destinationRoot: path.resolve('new'),
+    expectedPlanSha256: '0'.repeat(64) }), { code: 'MIGRATION_PLAN_STALE' });
+  assert.equal(writes, 0);
+});
+
+test('migration apply copies only plan candidates and leaves conflicts untouched', async () => {
+  const sourceRoot = path.resolve('old');
+  const destinationRoot = path.resolve('new');
+  const sourceProjects = [
+    { name: 'Alpha', isDirectory: true, isSymbolicLink: false, fileCount: 1, byteLength: 2, sha256: 'a'.repeat(64) },
+    { name: 'Beta', isDirectory: true, isSymbolicLink: false, fileCount: 1, byteLength: 1, sha256: 'b'.repeat(64) },
+  ];
+  const scanProjects = async (root) => root === sourceRoot ? sourceProjects
+    : [{ name: 'Beta', isDirectory: true, isSymbolicLink: false, fileCount: 1, byteLength: 1, sha256: 'b'.repeat(64) }];
+  const plan = await createLegacyProjectMigrationPlanUseCase({ scanProjects })({ sourceRoot, destinationRoot });
+  const copied = [];
+  const apply = createLegacyProjectMigrationApplyUseCase({ scanProjects, copyProject: async (request) => copied.push(request.project.name) });
+  const result = await apply({ sourceRoot, destinationRoot, expectedPlanSha256: plan.planSha256 });
+  assert.deepEqual(copied, ['Alpha']);
+  assert.deepEqual(result.copiedProjectNames, ['Alpha']);
+  assert.equal(result.conflictCount, 1);
+});

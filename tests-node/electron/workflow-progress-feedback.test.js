@@ -16,15 +16,15 @@ test('Workflow状態は選択Sessionに結び付いたライブstatusとaria-bus
   assert.match(renderer, /const workflowStatus = document\.querySelector\('#workflow-status'\);/u);
   assert.match(renderer, /conversationForm\.setAttribute\('aria-busy', String\(sessionIsRunning\)\)/u,
     '選択中SessionのWorkflow実行状態を会話フォームのaria-busyへ反映してください');
-  assert.match(renderer, /workflowStatus\.textContent = sessionIsRunning\s*\? translate\('Workflowを実行しています。完了まで依頼入力はロックされています。'\) : ''/u,
-    '選択Sessionに実行中状態を関連付け、他Sessionではクリアしてください');
+  assert.match(renderer, /workflowStatus\.textContent = sessionIsRunning\s*\? translate\('Workflowを実行しています。依頼欄から順番待ちへ追加できます。'\) : ''/u,
+    '選択Sessionに実行中状態を関連付け、Composer queueを案内してください');
   assert.match(css, /#workflow-status\s*\{[^}]*color:\s*var\(--secondary-text/u,
     '状態文言はテーマの意味色で表示してください');
   assert.match(css, /#workflow-status:empty\s*\{[^}]*display:\s*none/u,
     '状態がないときは余分な空領域を作らないでください');
   const translations = JSON.parse(locale);
-  assert.equal(translations['Workflowを実行しています。完了まで依頼入力はロックされています。'],
-    'Workflow is running. Request input is locked until it finishes.');
+  assert.equal(translations['Workflowを実行しています。依頼欄から順番待ちへ追加できます。'],
+    'Workflow is running. Add requests to the queue from the request field.');
   assert.equal(translations['Workflowを完了できませんでした。接続設定と会話状態を確認してください。'],
     'Workflow could not be completed. Check the connection settings and conversation state.');
   assert.match(smoke, /workflowProgressDuringSessionSwitch/u,

@@ -40,6 +40,11 @@ export function buildElectronSmokeArguments(argumentsList, platform = process.pl
 export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr = '', startupLog = '', chromiumLog = '' }) {
   const exit = code ?? signal ?? 'unknown';
   const sections = [`Electron GUI smoke exited with ${exit}.`];
+  const reporterContinuationDiagnostic = startupLog.split(/\r?\n/u).find((line) => {
+    try { return JSON.parse(line)?.event === 'gui-smoke-reporter-continuation-result'; }
+    catch { return false; }
+  });
+  if (reporterContinuationDiagnostic) sections.push(`Reporter continuation diagnostic: ${reporterContinuationDiagnostic}`);
   if (stdout) sections.push(`Child stdout:\n${stdout}`);
   if (stderr) sections.push(`Child stderr:\n${stderr}`);
   if (startupLog) sections.push(`Application startup log:\n${startupLog}`);

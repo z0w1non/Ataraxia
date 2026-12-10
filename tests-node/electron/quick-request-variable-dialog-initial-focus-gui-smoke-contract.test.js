@@ -15,6 +15,10 @@ test('Quick Request変数入力dialogは最初の変数へfocusし、実GUI smok
     '下書き挿入の実buttonを名前スコープから取得して操作してください');
   assert.match(flow, /quickRequestMissingVariableRejected/u,
     '必須変数が空のとき挿入と送信を拒否し、入力修正後に回復できることを実操作で確認してください');
+  assert.match(flow, /window\.__ataraxiaGuiSmokeSetValue\(variable,\s*'the launch scope'\)/u,
+    '必須変数の修正は実inputイベントをbubbleして操作到達台帳へ記録してください');
+  assert.doesNotMatch(flow, /variable\.value\s*=\s*'the launch scope'/u,
+    'inputイベントを経由しない値代入をsmokeへ残さないでください');
   assert.match(main, /quickRequestMissingVariableRejected:\s*sessionResult\.quickRequestMissingVariableRejected/u,
     '必須変数拒否と回復をGUI受入れgateへ接続してください');
   assert.match(main, /quickRequestVariableDialogInitialFieldFocused:\s*sessionResult\.quickRequestVariableDialogInitialFieldFocused/u,

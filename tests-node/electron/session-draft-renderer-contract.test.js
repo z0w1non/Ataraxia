@@ -9,7 +9,7 @@ test('RendererはSession切替で現在の下書きを保存し、対象Session�
   assert.match(source, /const sessionDraftStore = createSessionDraftStore\(\);/u);
   assert.match(source, /sessionDraftStore\.set\(selectedSession\.projectName, selectedSession\.id, conversationRequest\.value\)/u,
     'Composer入力を選択中Sessionの下書きへ関連付けてください');
-  assert.match(selection, /sessionDraftStore\.set\(selectedSession\.projectName, selectedSession\.id,\s*isSessionWorkflowActive\(selectedSession\.projectName, selectedSession\.id\) \? '' : conversationRequest\.value\)/u,
+  assert.match(selection, /const submittedBody = activeWorkflowSubmittedBodies\.get\(sessionKey\(selectedSession\)\);\s*sessionDraftStore\.set\(selectedSession\.projectName, selectedSession\.id,\s*submittedBody === conversationRequest\.value \? '' : conversationRequest\.value\)/u,
     'Workflow実行中の送信本文を未送信下書きとして保存せず、それ以外は切替前に退避してください');
   assert.match(selection, /conversationRequest\.value = sessionDraftStore\.get\(projectName, session\.id\)/u,
     '切替後に別SessionのComposer文を残さず対象下書きを復元してください');

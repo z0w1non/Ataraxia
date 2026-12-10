@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerProjectIpc } from '../../src/electron/project-ipc.js';
 
-function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
+function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, relatedConversationSearchApplication: relatedSearchOverride, sessionSummaryApplication: sessionSummaryOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
   const handlers = new Map();
   const calls = [];
   const ipcMain = {
@@ -29,6 +29,10 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
   const sessionCalls = [];
   const sessionApplication = {
     async listSessions(name) { sessionCalls.push(['list', name]); return []; },
+    async getBranchNavigation(name, currentSessionId) {
+      sessionCalls.push(['branch-navigation', name, currentSessionId]);
+      return { current_id: currentSessionId, can_navigate: false, sessions: [] };
+    },
     async createSession(name, title) { sessionCalls.push(['create', name, title]); return { id: 'session-new', title }; },
     async createSessionBranch(name, sessionId, entryIndex) {
       sessionCalls.push(['branch', name, sessionId, entryIndex]); return { id: 'session-branch' };
@@ -43,6 +47,10 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
   const sessionSearchApplication = {
     async search(query) { sessionCalls.push(['search', query]); return []; },
     async listRecentSessions() { sessionCalls.push(['recent']); return []; },
+  };
+  const relatedConversationSearchCalls = [];
+  const relatedConversationSearchApplication = relatedSearchOverride ?? {
+    async search(input) { relatedConversationSearchCalls.push(input); return { status: 'completed', results: [] }; },
   };
   const modelSettingsCalls = [];
   const modelSettingsApplication = modelSettingsOverride ?? {
@@ -144,6 +152,12 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     async saveReviewed(input) { mstyCalls.push(['save', input]); return { status: 'saved' }; },
   };
   const mstyPromptLibraryFileAdapter = { async selectAndRead() { return { files: [] }; } };
+  const knowledgeNoteCalls = [];
+  const knowledgeNoteImportApplication = {
+    async prepareEdit(input) { knowledgeNoteCalls.push(['edit', input]); return { status: 'edit' }; },
+    async prepareImport(input) { knowledgeNoteCalls.push(['preview', input]); return { status: 'preview' }; },
+    async saveReviewed(input) { knowledgeNoteCalls.push(['save', input]); return { status: 'saved' }; },
+  };
   const personalMemoryCalls = [];
   const personalMemoryApplication = {
     async prepareManagement() { personalMemoryCalls.push(['preview']); return { fingerprint: 'x' }; },
@@ -181,6 +195,8 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
   const workflowCalls = [];
   const conversationWorkflowApplication = async (input) => {
     workflowCalls.push(input);
+    input.onPromptInspectionEvent?.({ schema_version: 1, event_kind: 'role_input', phase: 'Research', role: 'researcher',
+      messages: [{ role: 'user', content: 'Synthetic inspected request' }], response_format: { type: 'json_schema' } });
     return { response_text: 'Finished' };
   };
   conversationWorkflowApplication.withProjectQuiesced = async (name, operation) => {
@@ -196,6 +212,20 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
   const responseCandidateSelectionCalls = [];
   const responseCandidateSelectionApplication = {
     async select(input) { responseCandidateSelectionCalls.push(input); return { status: 'selected', candidateId: input.candidateId }; },
+  };
+  const workspaceArtifactPreviewCalls = [];
+  const workspaceArtifactPreviewApplication = {
+    async list(input) { workspaceArtifactPreviewCalls.push(['list', input]); return [{ relative_path: 'result.md', previewable: true }]; },
+    async read(input) { workspaceArtifactPreviewCalls.push(['read', input]); return { relative_path: input.relativePath, content: 'synthetic' }; },
+  };
+  const sessionSnapshotManagementCalls = [];
+  const sessionSnapshotManagementApplication = {
+    async list(input) { sessionSnapshotManagementCalls.push(['list', input]); return []; },
+    async create(input) { sessionSnapshotManagementCalls.push(['create', input]); return { checkpoint: {} }; },
+    async restore(input) { sessionSnapshotManagementCalls.push(['restore', input]); return { snapshot_stage: 'checkpoint' }; },
+    async remove(input) { sessionSnapshotManagementCalls.push(['remove', input]); return { removed_blob_count: 0 }; },
+    async getStorage(input) { sessionSnapshotManagementCalls.push(['storage', input]); return { orphan_blob_count: 0 }; },
+    async cleanupOrphans(input) { sessionSnapshotManagementCalls.push(['cleanup', input]); return { removed_blob_count: 0 }; },
   };
   const modelComparisonCalls = [];
   const modelComparisonSaveApplication = modelComparisonOverride ?? {
@@ -225,23 +255,27 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
   };
   conversationWorkflowApplication.getCommandApprovals = async (input) => { workflowCalls.push(['get-approvals', input]); return { commands: [], approved_ids: [] }; };
   conversationWorkflowApplication.updateCommandApprovals = async (input) => { workflowCalls.push(['update-approvals', input]); return { approved_ids: input.commandIds }; };
+  conversationWorkflowApplication.canContinueReporter = async (input) => { workflowCalls.push(['can-continue-reporter', input]); return true; };
   const policyCalls = [];
   const commandPolicyApplication = {
     getAllowedCommands() { policyCalls.push(['get']); return []; },
     async updateAllowedCommands(rules) { policyCalls.push(['update', rules]); return { allowed_commands: rules }; },
   };
   const window = { webContents: { id: 17, getURL: () => 'file:///app/src/electron/index.html' } };
-  const dispose = registerProjectIpc({ ipcMain, application, sessionApplication, sessionSearchApplication,
+  const dispose = registerProjectIpc({ ipcMain, application, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication,
+    sessionSummaryApplication: sessionSummaryOverride,
     modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication,
     externalModelParameterPresetImportFileAdapter: { async selectAndRead() { return { content: '{"fixture":true}' }; } },
     guiThemeApplication, getInterfaceLocale, promptAutocompleteApplication, followUpSuggestionsApplication, conversationApplication, conversationExportApplication,
     conversationImportApplication, conversationImportFileAdapter, clipboard,
+    sessionSnapshotManagementApplication,
     promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter,
-    mstyPromptImportApplication, mstyPromptLibraryFileAdapter,
+    mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication,
     personalMemoryApplication,
     agentProfileApplication,
     agentProfileImportApplication, agentProfileImportFileAdapter,
     conversationWorkflowApplication, responseRefinementApplication, responseCandidateSelectionApplication,
+    workspaceArtifactPreviewApplication,
     modelComparisonSaveApplication,
     messageTranslationApplication, temporaryChatApplication,
     commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication,
@@ -261,8 +295,8 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     sender: { id: senderId },
     senderFrame: { url, parent },
   });
-  return { handlers, calls, sessionCalls, modelSettingsCalls, modelParameterPresetCalls, guiThemeCalls, promptAutocompleteCalls, followUpCalls, conversationCalls, workflowCalls,
-    refinementCalls, responseCandidateSelectionCalls, modelComparisonCalls, policyCalls, exportCalls, importCalls, clipboardCalls, promptComponentImportCalls, promptVersionCalls, mstyCalls, personalMemoryCalls, agentProfileCalls, profileImportCalls, translationCalls, temporaryChatCalls, sessionModelParameterPresetCalls, event, dispose,
+  return { handlers, calls, sessionCalls, relatedConversationSearchCalls, modelSettingsCalls, modelParameterPresetCalls, guiThemeCalls, promptAutocompleteCalls, followUpCalls, conversationCalls, workflowCalls,
+    refinementCalls, responseCandidateSelectionCalls, workspaceArtifactPreviewCalls, sessionSnapshotManagementCalls, modelComparisonCalls, policyCalls, exportCalls, importCalls, clipboardCalls, promptComponentImportCalls, promptVersionCalls, mstyCalls, knowledgeNoteCalls, personalMemoryCalls, agentProfileCalls, profileImportCalls, translationCalls, temporaryChatCalls, sessionModelParameterPresetCalls, event, dispose,
     setImportFile(value) { importFile = value; },
     setProfileImportFailure(error) { profileImportFailure = error; } };
 }
@@ -280,6 +314,32 @@ test('routes KoboldCpp build detection through the trusted renderer only', async
   assert.equal(handlers.has('ataraxia:models:select-koboldcpp-build'), false);
 });
 
+test('routes Session summary reads, edits, restore, and cancellable generation through trusted IPC', async () => {
+  const calls = [];
+  const application = {
+    async get(...args) { calls.push(['get', ...args]); return { summary: '' }; },
+    async save(...args) { calls.push(['save', ...args]); return { summary: args[2], history: [] }; },
+    async restorePrevious(...args) { calls.push(['restore', ...args]); return { summary: 'prior', history: [] }; },
+    generate(_project, _session, { signal }) {
+      calls.push(['generate', signal]);
+      return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    },
+  };
+  const { handlers, event, dispose } = setup(null, { sessionSummaryApplication: application });
+  assert.deepEqual(await handlers.get('ataraxia:sessions:summary:get')(event(), 'Research', 'session-a'), { summary: '' });
+  assert.deepEqual(await handlers.get('ataraxia:sessions:summary:save')(event(), 'Research', 'session-a', 'manual'), { summary: 'manual', history: [] });
+  assert.deepEqual(await handlers.get('ataraxia:sessions:summary:restore-previous')(event(), 'Research', 'session-a'), { summary: 'prior', history: [] });
+  await assert.rejects(handlers.get('ataraxia:sessions:summary:get')(event('https://untrusted.test/'), 'Research', 'session-a'));
+  const pending = handlers.get('ataraxia:sessions:summary:generate')(event(), '00000000-0000-4000-8000-000000000001', 'Research', 'session-a');
+  assert.equal(await handlers.get('ataraxia:sessions:summary:cancel')(event(), '00000000-0000-4000-8000-000000000001'), true);
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.deepEqual(calls.slice(0, 3), [['get', 'Research', 'session-a'], ['save', 'Research', 'session-a', 'manual'], ['restore', 'Research', 'session-a']]);
+  dispose();
+  for (const channel of ['get', 'save', 'generate', 'cancel', 'restore-previous']) {
+    assert.equal(handlers.has(`ataraxia:sessions:summary:${channel}`), false);
+  }
+});
+
 test('routes Session tag edits through the trusted renderer only', async () => {
   const { handlers, event, dispose, sessionCalls } = setup(null);
   assert.deepEqual(await handlers.get('ataraxia:sessions:set-tags')(event(), 'Research', 'session-1', ['priority', 'review']),
@@ -288,6 +348,35 @@ test('routes Session tag edits through the trusted renderer only', async () => {
   assert.deepEqual(sessionCalls, [['set-tags', 'Research', 'session-1', ['priority', 'review']]]);
   dispose();
   assert.equal(handlers.has('ataraxia:sessions:set-tags'), false);
+});
+
+test('routes read-only related conversation search through the trusted renderer only', async () => {
+  const { handlers, event, dispose, relatedConversationSearchCalls } = setup(null);
+  assert.deepEqual(await handlers.get('ataraxia:conversation:search-related')(event(), 'Research', 'session-1', 'checkpoint'),
+    { status: 'completed', results: [] });
+  await assert.rejects(handlers.get('ataraxia:conversation:search-related')(event('https://untrusted.test/'),
+    'Research', 'session-1', 'checkpoint'), { code: 'IPC_UNTRUSTED_SENDER' });
+  assert.deepEqual(relatedConversationSearchCalls, [{ projectName: 'Research', sessionId: 'session-1', query: 'checkpoint' }]);
+  dispose();
+  assert.equal(handlers.has('ataraxia:conversation:search-related'), false);
+});
+
+test('workspace artifact preview IPC is trusted-renderer-only and separates listing from content reads', async () => {
+  const { handlers, event, dispose, workspaceArtifactPreviewCalls } = setup(null);
+  const candidateId = 'a'.repeat(32);
+  assert.deepEqual(await handlers.get('ataraxia:conversation:workspace-artifacts')(event(), 'Research', 'session-1', 4, candidateId),
+    [{ relative_path: 'result.md', previewable: true }]);
+  assert.deepEqual(await handlers.get('ataraxia:conversation:read-workspace-artifact')(event(),
+    'Research', 'session-1', 4, candidateId, 'result.md'), { relative_path: 'result.md', content: 'synthetic' });
+  await assert.rejects(handlers.get('ataraxia:conversation:workspace-artifacts')(event('https://untrusted.test/'),
+    'Research', 'session-1', 4, candidateId), { code: 'IPC_UNTRUSTED_SENDER' });
+  assert.deepEqual(workspaceArtifactPreviewCalls, [
+    ['list', { projectName: 'Research', sessionId: 'session-1', queryEntryIndex: 4, candidateId }],
+    ['read', { projectName: 'Research', sessionId: 'session-1', queryEntryIndex: 4, candidateId, relativePath: 'result.md' }],
+  ]);
+  dispose();
+  assert.equal(handlers.has('ataraxia:conversation:workspace-artifacts'), false);
+  assert.equal(handlers.has('ataraxia:conversation:read-workspace-artifact'), false);
 });
 
 test('routes Session status and priority changes through trusted IPC only', async () => {
@@ -301,6 +390,28 @@ test('routes Session status and priority changes through trusted IPC only', asyn
   dispose();
   assert.equal(handlers.has('ataraxia:sessions:set-status'), false);
   assert.equal(handlers.has('ataraxia:sessions:set-priority'), false);
+});
+
+test('routes checkpoint management and confirmed orphan cleanup through trusted IPC', async () => {
+  const { handlers, event, dispose, sessionSnapshotManagementCalls } = setup(null);
+  const channels = [
+    ['ataraxia:sessions:checkpoints:list', ['Research', 'session-1']],
+    ['ataraxia:sessions:checkpoints:create', ['Research', 'session-1', 'Before release']],
+    ['ataraxia:sessions:checkpoints:restore', ['Research', 'session-1', 'Before release']],
+    ['ataraxia:sessions:checkpoints:delete', ['Research', 'session-1', 'Before release']],
+    ['ataraxia:sessions:snapshots:storage', ['Research', 'session-1']],
+    ['ataraxia:sessions:snapshots:cleanup-orphans', ['Research', 'session-1', 3, 64]],
+  ];
+  for (const [channel, args] of channels) await handlers.get(channel)(event(), ...args);
+  for (const [channel, args] of channels) {
+    await assert.rejects(handlers.get(channel)(event('https://untrusted.test/'), ...args), { code: 'IPC_UNTRUSTED_SENDER' });
+  }
+  assert.deepEqual(sessionSnapshotManagementCalls.map(([operation]) => operation),
+    ['list', 'create', 'restore', 'remove', 'storage', 'cleanup']);
+  assert.deepEqual(sessionSnapshotManagementCalls.at(-1), ['cleanup', { projectName: 'Research', sessionId: 'session-1',
+    expectedOrphanBlobCount: 3, expectedOrphanBlobBytes: 64 }]);
+  dispose();
+  for (const [channel] of channels) assert.equal(handlers.has(channel), false);
 });
 
 test('routes Session pinned, archived, and unread changes through trusted IPC only', async () => {
@@ -670,6 +781,9 @@ test('routes list and create only from the trusted main document', async () => {
   assert.deepEqual(workflowCalls, [['quiesce-project', 'Sample']]);
   const { handlers: sessionHandlers, sessionCalls, event: trustedEvent } = setup();
   assert.deepEqual(await sessionHandlers.get('ataraxia:sessions:list')(trustedEvent(), 'Sample'), []);
+  assert.deepEqual(await sessionHandlers.get('ataraxia:sessions:branch-navigation')(trustedEvent(), 'Sample', 'session-a'), {
+    current_id: 'session-a', can_navigate: false, sessions: [],
+  });
   assert.deepEqual(await sessionHandlers.get('ataraxia:sessions:search')(trustedEvent(), 'hello'), []);
   assert.deepEqual(await sessionHandlers.get('ataraxia:sessions:create')(trustedEvent(), 'Sample', 'New session'), {
     id: 'session-new', title: 'New session',
@@ -677,7 +791,8 @@ test('routes list and create only from the trusted main document', async () => {
   assert.deepEqual(await sessionHandlers.get('ataraxia:sessions:branch')(trustedEvent(), 'Sample', 'session-a', 2), {
     id: 'session-branch',
   });
-  assert.deepEqual(sessionCalls, [['list', 'Sample'], ['search', 'hello'], ['create', 'Sample', 'New session'],
+  assert.deepEqual(sessionCalls, [['list', 'Sample'], ['branch-navigation', 'Sample', 'session-a'],
+    ['search', 'hello'], ['create', 'Sample', 'New session'],
     ['branch', 'Sample', 'session-a', 2]]);
   assert.deepEqual(await handlers.get('ataraxia:conversation:get')(event(), 'Sample', 'session-a'), { entries: [] });
   assert.deepEqual(await handlers.get('ataraxia:conversation:add-request')(event(), 'Sample', 'session-a', 'Help'), {
@@ -714,6 +829,17 @@ test('routes list and create only from the trusted main document', async () => {
   });
   assert.deepEqual(workflowCalls, [['quiesce-project', 'Sample'],
     { projectName: 'Sample', sessionId: 'session-a', request: 'Help' }]);
+  const inspectedResult = await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Inspect',
+    undefined, undefined, false, true);
+  assert.deepEqual(inspectedResult.prompt_inspection.events.map((entry) => entry.event_kind), ['role_input']);
+  assert.match(inspectedResult.prompt_inspection.text, /Synthetic inspected request/u);
+  assert.equal(typeof workflowCalls.at(-1).onPromptInspectionEvent, 'function');
+  assert.equal(Object.hasOwn(await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'No capture'),
+    'prompt_inspection'), false);
+  await assert.rejects(handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Bad flag',
+    undefined, undefined, false, 'yes'), { code: 'PROMPT_INSPECTION_FLAG_INVALID' });
+  assert.equal(await handlers.get('ataraxia:conversation:can-continue-reporter')(event(), 'Sample', 'session-a'), true);
+  assert.deepEqual(workflowCalls.at(-1), ['can-continue-reporter', { projectName: 'Sample', sessionId: 'session-a' }]);
   const selectedPaths = ['docs/brief.md'];
   const selectedHashes = { 'docs/brief.md': 'a'.repeat(64) };
   await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Use brief', selectedPaths, selectedHashes);
@@ -894,6 +1020,7 @@ test('rejects foreign windows, navigated frames, and subframes before calling th
     ['ataraxia:sessions:create', ['Sample', 'New session']],
     ['ataraxia:sessions:branch', ['Sample', 'session-a', 2]],
     ['ataraxia:conversation:get', ['Sample', 'session-a']],
+    ['ataraxia:conversation:can-continue-reporter', ['Sample', 'session-a']],
     ['ataraxia:conversation:export-to-clipboard', ['Sample', 'session-a', 'json']],
     ['ataraxia:conversation:copy-code-blocks', ['```js\nalert(1)\n```']],
     ['ataraxia:conversation:add-request', ['Sample', 'session-a', 'Help']],
@@ -1007,6 +1134,16 @@ test('Msty import IPCは信頼済みRendererからだけpreview/saveを受け付
   const input = { projectName: 'Research', fingerprint: 'b'.repeat(64), catalog: {} };
   assert.deepEqual(await handlers.get('ataraxia:msty-prompts:save-import')(event(), input), { status: 'saved' });
   assert.deepEqual(mstyCalls, [['preview', { projectName: 'Research' }], ['save', input]]);
+});
+
+test('知識メモの編集・取込IPCは信頼済みRendererに限定される', async () => {
+  const { handlers, event, knowledgeNoteCalls } = setup();
+  assert.deepEqual(await handlers.get('ataraxia:knowledge-notes:prepare-edit')(event(), 'Research'), { status: 'edit' });
+  assert.deepEqual(await handlers.get('ataraxia:knowledge-notes:preview-import')(event(), 'Research'), { status: 'preview' });
+  const input = { projectName: 'Research', fingerprint: 'c'.repeat(64), catalog: { notes: [] } };
+  assert.deepEqual(await handlers.get('ataraxia:knowledge-notes:save-import')(event(), input), { status: 'saved' });
+  await assert.rejects(handlers.get('ataraxia:knowledge-notes:save-import')(event('https://evil.test'), input), { code: 'IPC_UNTRUSTED_SENDER' });
+  assert.deepEqual(knowledgeNoteCalls, [['edit', { projectName: 'Research' }], ['preview', { projectName: 'Research' }], ['save', input]]);
 });
 
 test('prompt version IPC is scoped to the trusted renderer and exposes list/save/restore operations', async () => {

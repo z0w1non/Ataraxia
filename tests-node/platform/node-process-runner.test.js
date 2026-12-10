@@ -22,7 +22,7 @@ test('runs an approved command without a shell in the assigned workspace and bou
   const calls = [];
   const runner = createNodeProcessRunner({ spawnProcess: (...args) => { calls.push(args); return child; } });
   const running = runner.run({ id: 'git_status', executable: 'git', arguments: ['status'], timeout_seconds: 5 }, 'C:\\workspace');
-  child.stdout.write(`ok\u001b[31m red\u001b[0m\0${'x'.repeat(30_000)}`);
+  child.stdout.write(`ok\u001b[31m red\u001b[0m\0${'x'.repeat(300_000)}TAIL_SUMMARY`);
   child.stderr.write('warning\u0007');
   child.emit('close', 2, null);
   const result = await running;
@@ -33,6 +33,7 @@ test('runs an approved command without a shell in the assigned workspace and bou
   assert.equal(result.stdout.includes('\u001b'), false);
   assert.equal(result.stdout.includes('\0'), false);
   assert.equal(result.stdout.length <= 20_000, true);
+  assert.equal(result.stdout.endsWith('TAIL_SUMMARY'), true, 'bounded output must retain the command summary at EOF');
   assert.equal(result.stderr, 'warning');
 });
 

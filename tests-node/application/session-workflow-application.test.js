@@ -55,20 +55,66 @@ function setup(executeRole, options = {}) {
 }
 
 test('loads and persists task/state through the Session store across a full Core-to-Reporter run', async () => {
-  const { run, saves, getData } = setup(async ({ role }) => {
+  const observed = [];
+  const { run, saves, getData } = setup(async ({ role, onPromptInspectionEvent }) => {
+    observed.push(onPromptInspectionEvent);
     if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
       { role: 'researcher', display_name: '調査' },
     ] } };
     if (role.id === 'reporter') return { result: 'summary', role_text: '回答', response_text: '最終回答' };
     return { result: 'research', role_text: '調査結果' };
   });
-  const result = await run({ projectName: 'Research', sessionId: 'session-a', request: '質問' });
+  const onPromptInspectionEvent = () => {};
+  const result = await run({ projectName: 'Research', sessionId: 'session-a', request: '質問', onPromptInspectionEvent });
   assert.equal(result.response_text, '最終回答');
   assert.equal(result.state.phase, 'Complete');
   assert.ok(saves.length >= 8);
   assert.ok(saves.every((save) => save.data.task.goal === '質問'));
   assert.equal(getData().state.phase, 'Complete');
+  assert.ok(observed.every((observer) => observer === onPromptInspectionEvent));
   assert.deepEqual(getData().state.results['Q1_Report'].response_text, '最終回答');
+});
+
+test('persists a bounded Session step and resumes without rerunning completed roles', async () => {
+  const calls = [];
+  const { run, getData } = setup(async ({ role }) => {
+    calls.push(role.id);
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' },
+    ] } };
+    return role.id === 'reporter'
+      ? { result: 'summary', role_text: '報告', response_text: '完了' }
+      : { result: 'research', role_text: '調査結果' };
+  });
+  const first = await run({ projectName: 'Research', sessionId: 'session-a', request: '質問', maxSteps: 1 });
+  assert.equal(first.complete, false);
+  assert.equal(getData().state.phase, 'Q1_Role01');
+  const resumed = await run({ projectName: 'Research', sessionId: 'session-a', request: '質問', resume: true, maxSteps: 2 });
+  assert.equal(resumed.complete, true);
+  assert.equal(resumed.response_text, '完了');
+  assert.deepEqual(calls, ['core', 'researcher', 'reporter']);
+});
+
+test('forwards Reporter continuation to execution while preserving the persisted goal and prior results', async () => {
+  const calls = [];
+  const { run, getData } = setup(async ({ role }) => {
+    calls.push(role.id);
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' },
+    ] } };
+    return role.id === 'reporter'
+      ? { result: 'continued summary', role_text: '報告を継続', response_text: '続きの回答' }
+      : { result: 'research', role_text: '調査結果' };
+  });
+  await run({ projectName: 'Research', sessionId: 'session-a', request: 'original request' });
+  calls.length = 0;
+  const priorResults = structuredClone(getData().state.results);
+  const continuation = await run({ projectName: 'Research', sessionId: 'session-a', request: '補足してください。', continueReporter: true });
+  assert.equal(continuation.response_text, '続きの回答');
+  assert.deepEqual(calls, ['reporter']);
+  assert.equal(getData().task.goal, 'original request');
+  assert.equal(getData().state.results.Q1_Role01.result, priorResults.Q1_Role01.result);
+  assert.equal(getData().state.results.Q1_Report.response_text, '続きの回答');
 });
 
 test('creates a transient macro context from project, session, request, and the injected clock', async () => {

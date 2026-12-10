@@ -12,6 +12,8 @@ test('KoboldCppビルド選択UI smokeは明示4状態を操作して候補表�
     assert.match(flow, new RegExp(`buildSelection${requested[0].toUpperCase()}${requested.slice(1)}Displayed`, 'u'), `${requested}選択後のstatusを検証してください`);
   }
   assert.match(flow, /koboldcppBuildSelectionsPassed/u, '全候補状態をGUI smokeの合否へ伝播してください');
+  assert.match(flow, /const detectBuildSelection = async \(requested, expected\) => \{\s*window\.__ataraxiaGuiSmokeSetValue\(buildRequest, requested\);\s*buildDetect\.click\(\)/u,
+    'KoboldCppのビルド選択は実UIへchangeを通知してから判定してください');
   assert.doesNotThrow(() => new Function(`return (async () => {${flow}})`),
     'Electronへ渡す埋め込みJavaScript自体が構文解析できる必要があります');
   const installFlow = source.match(/const installButton = document\.querySelector\('#koboldcpp-install'\)[\s\S]*?(?=const processStatus)/u)?.[0] ?? '';
@@ -24,6 +26,8 @@ test('KoboldCppビルド選択UI smokeは明示4状態を操作して候補表�
       `${requested}に対応する公式資産名をGUI statusから検証してください`);
   }
   assert.match(installFlow, /koboldcppInstallSelectionsPassed/u, '明示選択と資産選択の結果をsmoke合否へ伝播してください');
+  assert.match(installFlow, /const installBuildSelection = async \(requested, assetName\) => \{\s*window\.__ataraxiaGuiSmokeSetValue\(buildRequest, requested\);\s*installButton\.click\(\)/u,
+    'インストール候補のビルド選択も実UIへchangeを通知してください');
   assert.match(installFlow, /installSelectionDiagnostics\[requested\]\s*=\s*\{\s*passed,\s*buttonEnabled:\s*!installButton\.disabled,\s*simulatedStatus:[\s\S]*?expectedAssetShown:[\s\S]*?statusKind,\s*reportedAsset\s*\}/u,
     '選択失敗時に個人情報を含めず状態分類と資産名を記録してください');
   assert.doesNotThrow(() => new Function(`return (async () => {${installFlow}})`),

@@ -1,6 +1,7 @@
 import { assertJsonSchema } from '../domain/json-schema-validation.js';
 import { buildRolePromptComponentText } from '../domain/prompt-components.js';
 import { expandPromptComponentMacros, expandPromptMacros } from '../domain/prompt-macros.js';
+import { createPromptInspectionTokenCounter } from './prompt-inspection-application.js';
 
 const roleIdPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const guiResultInstruction = '# GUI role result\nInclude a non-empty, user-readable `role_text` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language.';
@@ -169,12 +170,12 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
   if (typeof validateOutput !== 'function') throw new TypeError('Role execution validateOutput must be a function.');
 
   let executeRole;
-  async function fitMessages({ messages, role, config, availableRoles, budget, input, contextCompressionDepth }) {
+  async function fitMessages({ messages, role, config, availableRoles, budget, input, contextCompressionDepth, countTokenPort = countTokens }) {
     if (!budget) return messages;
-    if (typeof countTokens !== 'function') throw new TypeError('Role context budget requires a token count adapter.');
+    if (typeof countTokenPort !== 'function') throw new TypeError('Role context budget requires a token count adapter.');
     let attempt = 0;
     while (true) {
-      const promptTokens = validateTokenCount(await countTokens(structuredClone(config), structuredClone(messages)));
+      const promptTokens = validateTokenCount(await countTokenPort(structuredClone(config), structuredClone(messages)));
       const requiredTokens = promptTokens + budget.responseTokens;
       if (requiredTokens <= budget.contextSize) return messages;
       if (attempt >= 3) throw new RangeError(`Role context compression exhausted: ${requiredTokens} tokens are required for a ${budget.contextSize}-token context.`);
@@ -194,7 +195,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
             || typeof input?.context !== 'string' || !input.context.trim()) {
           throw new RangeError('Context compressor could not reduce its request within the recursion limit.');
         }
-        const split = await splitTextByTokenCount(input.context, config, countTokens);
+        const split = await splitTextByTokenCount(input.context, config, countTokenPort);
         const halfTarget = Math.max(64, Math.floor(input.target_tokens / 2));
         const first = await executeRole({
           role: structuredClone(compressorRole),
@@ -211,14 +212,14 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           throw new TypeError('Context compressor returned empty text for a split input.');
         }
         const mergedContext = `${first.compressed_context}\n\n${second.compressed_context}`;
-        const mergedTokens = validateTokenCount(await countTokens(structuredClone(config), mergedContext));
+        const mergedTokens = validateTokenCount(await countTokenPort(structuredClone(config), mergedContext));
         if (mergedTokens >= split.totalTokens) throw new RangeError('Recursive context compression did not reduce the token count.');
         const mergedInput = roleInput(role, { ...structuredClone(input), context: mergedContext }, config);
         message.content = userContent(mergedInput, config);
         contextCompressionDepth += 1;
         continue;
       }
-      const sourceTokens = validateTokenCount(await countTokens(structuredClone(config), message.content));
+      const sourceTokens = validateTokenCount(await countTokenPort(structuredClone(config), message.content));
       const targetTokens = Math.max(64, sourceTokens - (requiredTokens - budget.contextSize) - 128);
       const compressedResult = await executeRole({
         role: structuredClone(compressorRole),
@@ -238,7 +239,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       });
       const compressed = compressedResult.compressed_context;
       if (typeof compressed !== 'string' || !compressed.trim()) throw new TypeError('Context compressor returned empty text.');
-      const compressedTokens = validateTokenCount(await countTokens(structuredClone(config), compressed));
+      const compressedTokens = validateTokenCount(await countTokenPort(structuredClone(config), compressed));
       if (compressedTokens >= sourceTokens) throw new RangeError('Context compression did not reduce the token count.');
       message.content = compressed;
       attempt += 1;
@@ -247,7 +248,8 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
   }
 
   executeRole = async function executeRole({ role, input, config = {}, outputSchema = role?.output_schema,
-    availableRoles = [role], contextCompressionDepth = 0, validateResult } = {}) {
+    availableRoles = [role], contextCompressionDepth = 0, validateResult, phase = role?.id,
+    onPromptInspectionEvent } = {}) {
     requireRole(role);
     if (config === null || typeof config !== 'object' || Array.isArray(config)) {
       throw new TypeError('Role execution configuration must be an object.');
@@ -256,6 +258,21 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     if (validateResult !== undefined && typeof validateResult !== 'function') {
       throw new TypeError('Role result validator must be a function.');
     }
+    if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
+      throw new TypeError('Prompt inspection observer must be a function.');
+    }
+    const inspect = (event) => {
+      if (!onPromptInspectionEvent) return;
+      try { onPromptInspectionEvent(structuredClone(event)); } catch { /* Inspection must not affect workflow execution. */ }
+    };
+    const observedCountTokens = typeof countTokens === 'function'
+      ? createPromptInspectionTokenCounter({ countTokens, onPromptInspectionEvent })
+      : undefined;
+    const countTokenPort = observedCountTokens
+      ? (countConfig, value) => observedCountTokens(countConfig, value, {
+        phase: typeof phase === 'string' && phase.trim() ? phase : role.id, role: role.id,
+      })
+      : undefined;
     const limit = retryLimit(config);
     const budget = getContextBudget(config);
     const projectedInput = roleInput(role, input, config);
@@ -295,8 +312,23 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       const requestMessages = structuredClone(messages);
       if (retryMessage) requestMessages[1].content += `\n\n${retryMessage}`;
       await fitMessages({ messages: requestMessages, role, config, availableRoles, budget, input,
-        contextCompressionDepth });
+        contextCompressionDepth, countTokenPort });
       const request = completionRequest(config, role, requestMessages, responseFormat, attempt);
+      const inspectionContext = { schema_version: 1, phase: typeof phase === 'string' && phase.trim() ? phase : role.id, role: role.id };
+      inspect({ ...inspectionContext, event_kind: 'role_input', messages: requestMessages, response_format: responseFormat });
+      let endpoint = '';
+      try {
+        const base = new URL(config.api_server);
+        if (['http:', 'https:'].includes(base.protocol) && !base.username && !base.password) {
+          base.search = '';
+          base.hash = '';
+          const requestUrl = new URL(config.generate_path, base);
+          requestUrl.search = '';
+          requestUrl.hash = '';
+          endpoint = requestUrl.href;
+        }
+      } catch { /* A transport-invalid endpoint is omitted from inspection. */ }
+      if (endpoint) inspect({ ...inspectionContext, event_kind: 'completion_request', endpoint, attempt, request });
       const response = await sendCompletion(config, request);
       try {
         const result = parseModelResponse(response);

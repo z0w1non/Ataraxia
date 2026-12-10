@@ -15,7 +15,7 @@ test('Session管理操作の可視smokeは開示summaryを操作してから子�
 
 test('英語localeの操作名・export smokeもSessionとメニューの開示summaryを操作する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const localeFlow = source.match(/const sessionDetails = document\.querySelector\('\[data-session-actions\]'\);[\s\S]*?const projectRow = currentProjectRow/u)?.[0] ?? '';
+  const localeFlow = source.match(/const localeProjectRow = \[\.\.\.document\.querySelectorAll\('#project-list > li\[data-project-name\]'\)\][\s\S]*?const projectRow = currentProjectRow/u)?.[0] ?? '';
   assert.match(localeFlow, /sessionDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
     'Session操作は利用者が見るsummaryから開いてください');
   assert.match(localeFlow, /exportMenu\.querySelector\(':scope > summary'\)\?\.click\(\)/u,

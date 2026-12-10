@@ -164,6 +164,26 @@ test('Session prompt components are atomically stored without changing activity 
   });
 });
 
+test('persists bounded knowledge evidence while a workflow owns the session and preserves other metadata', async () => {
+  const dependencies = createSessionDependencies();
+  const active = new Set();
+  const store = createTestStore(dependencies, { activeSessionRegistry: active });
+  const session = await store.createSession('Alpha', 'Knowledge evidence');
+  const metadataPath = `/data/projects/Alpha/sessions/${session.id}/session.json`;
+  dependencies.files.set(metadataPath, { ...dependencies.files.get(metadataPath), custom_field: 'preserve' });
+  active.add(`alpha\0${session.id}`);
+  const evidence = [{ id: 'note', title: 'Fixture', content: 'Evidence', source: 'test',
+    matched_keywords: ['topic'], activation_depth: 0, triggered_by_note_ids: [] }];
+  const saved = await store.setKnowledgeEvidence('Alpha', session.id, {
+    knowledge_evidence_query_sha256: 'a'.repeat(64), knowledge_evidence_snapshot: evidence,
+  });
+  assert.deepEqual(saved.knowledge_evidence_snapshot, evidence);
+  assert.equal(saved.custom_field, 'preserve');
+  assert.throws(() => store.setKnowledgeEvidence('Alpha', session.id, {
+    knowledge_evidence_query_sha256: 'bad', knowledge_evidence_snapshot: [],
+  }), { code: 'KNOWLEDGE_EVIDENCE_INVALID' });
+});
+
 test('Session model parameter preset selection stores an immutable snapshot and inherits on default', async () => {
   const dependencies = createSessionDependencies();
   const store = createTestStore(dependencies);
@@ -252,7 +272,7 @@ test('prompt import role scope includes shared workflow roles and the selected s
   assert.deepEqual(await store.getPromptComponentRoleIds('Alpha', 'project'), ['auditor', 'researcher', 'reviewer']);
 });
 
-function addBranchSource(dependencies) {
+function addBranchSource(dependencies, workingDirectory = 'workspace') {
   const sessionRoot = '/data/projects/Alpha/sessions';
   const sourceId = 'session-source-20261206';
   const sourcePath = `${sessionRoot}/${sourceId}`;
@@ -265,7 +285,7 @@ function addBranchSource(dependencies) {
     status: 'in_progress', priority: 'high',
   });
   dependencies.files.set(`${sourcePath}/source.task.json`, {
-    name: sourceId, goal: 'fork request', working_directory: 'workspace', roles: [], workflow: { stages: [{ id: 'Core', role: 'core' }] },
+    name: sourceId, goal: 'fork request', working_directory: workingDirectory, roles: [], workflow: { stages: [{ id: 'Core', role: 'core' }] },
   });
   dependencies.files.set(`${sourcePath}/state.json`, { cycle: 1, phase: 'Complete', history: [], results: {} });
   dependencies.files.set(`${sourcePath}/conversation.json`, { artifact_type: 'conversation', schema_version: 1, entries: [
@@ -474,6 +494,20 @@ test('creates a branch session from the selected latest request without changing
   assert.equal([...dependencies.directories.keys()].some((entry) => entry.includes('.pending-')), false);
 });
 
+test('branches a legacy absolute workspace task after project relocation without rewriting the source task', async () => {
+  const legacyWorkspace = 'F:\\ChatGPT\\Ataraxia\\projects\\OldProject\\sessions\\session-source-20261206\\workspace';
+  const dependencies = createSessionDependencies();
+  const source = addBranchSource(dependencies, legacyWorkspace);
+  const store = createTestStore(dependencies, { snapshotStore: { getTurnSnapshot: async () => null } });
+
+  const branch = await store.createSessionBranch('Alpha', source.sourceId, 0, 'legacy-workspace-branch');
+
+  const branchPath = `/data/projects/Alpha/sessions/${branch.id}`;
+  assert.equal(dependencies.files.get(`${branchPath}/${branch.id}.task.json`).working_directory, 'workspace');
+  assert.equal(dependencies.files.get(`${source.sourcePath}/source.task.json`).working_directory, legacyWorkspace);
+  assert.equal(dependencies.files.get(`${branchPath}/workspace/notes.txt`), 'source workspace');
+});
+
 test('rejects a branch while session journals exist and leaves all data unchanged', async () => {
   const dependencies = createSessionDependencies();
   const source = addBranchSource(dependencies);
@@ -589,4 +623,42 @@ test('rejects invalid session titles before creating a sessions directory', asyn
 
   await assert.rejects(store.createSession('Alpha', ' bad\nname '), { code: 'SESSION_TITLE_INVALID' });
   assert.equal([...dependencies.directories.keys()].some((entry) => entry.endsWith('/sessions')), false);
+});
+
+test('stores summaries in a bounded separate file, restores one prior revision, and protects active workflows', async () => {
+  const dependencies = createSessionDependencies();
+  const activeSessions = new Set();
+  const store = createTestStore(dependencies, { activeSessionRegistry: activeSessions });
+  const session = await store.createSession('Alpha', 'Summary session');
+  const summaryPath = `/data/projects/Alpha/sessions/${session.id}/summary.json`;
+  assert.deepEqual(await store.getSessionSummary('Alpha', session.id), {
+    schema_version: 1, summary: '', history: [], updated_at: '',
+  });
+  await store.setSessionSummary('Alpha', session.id, 'First summary');
+  await store.setSessionSummary('Alpha', session.id, 'Second summary');
+  assert.deepEqual(await store.getSessionSummary('Alpha', session.id), {
+    schema_version: 1, summary: 'Second summary', history: [{ summary: 'First summary', saved_at: '2026-12-06T07:00:00.000Z' }],
+    updated_at: '2026-12-06T07:00:00.000Z',
+  });
+  assert.equal(Object.hasOwn(dependencies.files.get(`/data/projects/Alpha/sessions/${session.id}/session.json`), 'summary'), false);
+  assert.equal(dependencies.files.has(summaryPath), true);
+  activeSessions.add(`alpha\0${session.id}`);
+  await assert.rejects(store.setSessionSummary('Alpha', session.id, 'Blocked'), { code: 'SESSION_ACTIVITY_ACTIVE' });
+  activeSessions.clear();
+  assert.equal((await store.restorePreviousSessionSummary('Alpha', session.id)).summary, 'First summary');
+});
+
+test('rejects linked or oversized session summary files', async () => {
+  const dependencies = createSessionDependencies();
+  const store = createTestStore(dependencies);
+  const session = await store.createSession('Alpha', 'Summary session');
+  const summaryPath = `/data/projects/Alpha/sessions/${session.id}/summary.json`;
+  const inspect = dependencies.fileSystem.inspectPath;
+  dependencies.fileSystem.inspectPath = async (target) => target === summaryPath
+    ? { isDirectory: false, isFile: true, isSymbolicLink: true, size: 10 } : inspect(target);
+  await assert.rejects(store.getSessionSummary('Alpha', session.id), { code: 'SESSION_SUMMARY_STORE_INVALID' });
+  await assert.rejects(store.setSessionSummary('Alpha', session.id, 'Blocked'), { code: 'SESSION_SUMMARY_STORE_INVALID' });
+  dependencies.fileSystem.inspectPath = async (target) => target === summaryPath
+    ? { isDirectory: false, isFile: true, isSymbolicLink: false, size: 1_048_577 } : inspect(target);
+  await assert.rejects(store.getSessionSummary('Alpha', session.id), { code: 'SESSION_SUMMARY_STORE_INVALID' });
 });

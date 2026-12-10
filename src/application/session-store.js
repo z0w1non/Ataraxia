@@ -7,6 +7,9 @@ import { readSessionModelParameterPreset, setSessionModelParameterPreset } from 
 import { normalizeSessionTags } from '../domain/session-tags.js';
 import { normalizeSessionPriority, normalizeSessionStatus } from '../domain/session-classification.js';
 import { normalizeSessionFlag } from '../domain/session-flags.js';
+import { normalizeLegacySessionWorkspace } from '../domain/session-workspace.js';
+import { createEmptySessionSummary, restorePreviousSessionSummary as restorePreviousSummaryState, saveSessionSummary,
+  validateSessionSummary } from '../domain/session-summary.js';
 
 const projectNamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
@@ -349,7 +352,9 @@ export function createSessionStore({
     const taskPath = paths.resolveSessionFilePath(sessionPath, metadata.task_file);
     const conversationPath = paths.resolveSessionFilePath(sessionPath, 'conversation.json');
     const workspacePath = paths.resolveWorkspacePath(sessionPath);
-    const task = await fileSystem.readJson(taskPath);
+    const storedTask = await fileSystem.readJson(taskPath);
+    const legacyWorkspace = normalizeLegacySessionWorkspace(storedTask?.working_directory, sourceSessionId);
+    const task = legacyWorkspace ? { ...storedTask, working_directory: legacyWorkspace } : storedTask;
     const conversation = validateConversation(await fileSystem.readJson(conversationPath));
     if (task?.name !== sourceSessionId || typeof task.working_directory !== 'string'
         || !paths.isWithinDirectory(sessionPath, workspacePath)
@@ -513,7 +518,61 @@ export function createSessionStore({
     if (metadata?.artifact_type !== 'session' || metadata.id !== sessionId) {
       throw Object.assign(new TypeError('Session metadata is invalid.'), { code: 'SESSION_METADATA_INVALID' });
     }
-    return { metadataPath, metadata };
+    return { metadataPath, metadata, sessionPath };
+  }
+
+  async function resolveSessionSummaryPath(projectName, sessionId) {
+    const resolved = await resolveSessionMetadata(projectName, sessionId);
+    const summaryPath = paths.resolveSessionFilePath(resolved.sessionPath, 'summary.json');
+    if (!paths.isWithinDirectory(resolved.sessionPath, summaryPath)) {
+      throw Object.assign(new RangeError('Session summary path is outside its session.'), { code: 'UNSAFE_SESSION_PATH' });
+    }
+    return summaryPath;
+  }
+
+  async function getSessionSummary(projectName, sessionId) {
+    const summaryPath = await resolveSessionSummaryPath(projectName, sessionId);
+    const info = await fileSystem.inspectPath?.(summaryPath);
+    if (info === null) return createEmptySessionSummary();
+    if (info && (!info.isFile || info.isSymbolicLink || info.size > 1_048_576)) {
+      throw Object.assign(new TypeError('Session summary store is not a bounded regular file.'), { code: 'SESSION_SUMMARY_STORE_INVALID' });
+    }
+    let value;
+    try { value = await fileSystem.readJson(summaryPath); }
+    catch (error) { if (error?.code === 'ENOENT') return createEmptySessionSummary(); throw error; }
+    return validateSessionSummary(value);
+  }
+
+  function mutateSessionSummary(projectName, sessionId, mutate) {
+    return enqueueMetadataMutation(async () => {
+      const activeKey = `${String(projectName).toLowerCase()}\0${sessionId}`;
+      if (activeSessionRegistry.has(activeKey)) {
+        throw Object.assign(new Error('Cannot change a session summary while its workflow is active.'), { code: 'SESSION_ACTIVITY_ACTIVE' });
+      }
+      activeSessionRegistry.add(activeKey);
+      try {
+        const summaryPath = await resolveSessionSummaryPath(projectName, sessionId);
+        const info = await fileSystem.inspectPath?.(summaryPath);
+        if (info && (!info.isFile || info.isSymbolicLink || info.size > 1_048_576)) {
+          throw Object.assign(new TypeError('Session summary store is not a bounded regular file.'), { code: 'SESSION_SUMMARY_STORE_INVALID' });
+        }
+        let current;
+        try { current = validateSessionSummary(await fileSystem.readJson(summaryPath)); }
+        catch (error) { if (error?.code === 'ENOENT') current = createEmptySessionSummary(); else throw error; }
+        const updated = mutate(current, now().toISOString());
+        await fileSystem.writeJsonAtomically(summaryPath, updated);
+        return validateSessionSummary(updated);
+      } finally { activeSessionRegistry.delete(activeKey); }
+    });
+  }
+
+  function setSessionSummary(projectName, sessionId, summary) {
+    return mutateSessionSummary(projectName, sessionId, (current, timestamp) => saveSessionSummary(current, summary, timestamp));
+  }
+
+  function restorePreviousSessionSummary(projectName, sessionId) {
+    return mutateSessionSummary(projectName, sessionId,
+      (current, timestamp) => restorePreviousSummaryState(current, timestamp));
   }
 
   async function getPromptVersionMetadata(projectName, sessionId) {
@@ -536,6 +595,26 @@ export function createSessionStore({
         await fileSystem.writeJsonAtomically(metadataPath, updated);
         return structuredClone(updated);
       } finally { activeSessionRegistry.delete(activeKey); }
+    });
+  }
+
+  function setKnowledgeEvidence(projectName, sessionId, input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)
+        || typeof input.knowledge_evidence_query_sha256 !== 'string'
+        || !/^[0-9a-f]{64}$/u.test(input.knowledge_evidence_query_sha256)
+        || !Array.isArray(input.knowledge_evidence_snapshot) || input.knowledge_evidence_snapshot.length > 8) {
+      throw Object.assign(new TypeError('Knowledge evidence snapshot is invalid.'), { code: 'KNOWLEDGE_EVIDENCE_INVALID' });
+    }
+    const snapshot = structuredClone(input.knowledge_evidence_snapshot);
+    if (Buffer.byteLength(JSON.stringify(snapshot), 'utf8') > 32_768) {
+      throw Object.assign(new RangeError('Knowledge evidence snapshot exceeds 32 KiB.'), { code: 'KNOWLEDGE_EVIDENCE_INVALID' });
+    }
+    return enqueueMetadataMutation(async () => {
+      const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
+      const updated = { ...metadata, knowledge_evidence_query_sha256: input.knowledge_evidence_query_sha256,
+        knowledge_evidence_snapshot: snapshot };
+      await fileSystem.writeJsonAtomically(metadataPath, updated);
+      return structuredClone(updated);
     });
   }
 
@@ -703,7 +782,8 @@ export function createSessionStore({
   return Object.freeze({ listSessions, createSession, createSessionBranch,
     getPromptComponents: getSessionPromptComponents, setPromptComponents: setSessionPromptComponents,
     getPromptComponentRoleIds, getAgentProfileSelection, setAgentProfileSelection,
-    getPromptVersionMetadata, mutatePromptVersionMetadata, setSessionTags, setSessionStatus, setSessionPriority,
+    getSessionSummary, setSessionSummary, restorePreviousSessionSummary,
+    getPromptVersionMetadata, mutatePromptVersionMetadata, setKnowledgeEvidence, setSessionTags, setSessionStatus, setSessionPriority,
     setSessionPinned, setSessionArchived, setSessionUnread,
     getModelParameterPresetSelection, setModelParameterPresetSelection });
 }

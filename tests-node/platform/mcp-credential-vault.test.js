@@ -43,6 +43,21 @@ test('refuses insecure or unavailable encryption before filesystem access', asyn
   }
 });
 
+test('Linux backend API absence blocks credential writes without preventing vault construction', async () => {
+  const { isAsyncEncryptionAvailable, encryptStringAsync, decryptStringAsync } = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async () => Buffer.from('encrypted'),
+    decryptStringAsync: async () => 'token',
+  };
+  const writes = [];
+  const vault = createMcpCredentialVault({ safeStorage: { isAsyncEncryptionAvailable, encryptStringAsync, decryptStringAsync },
+    fileSystem: { inspectPath: async () => null, readJson: async () => null, ensureDirectory: async () => {},
+      writeJsonAtomically: async (...args) => writes.push(args), deleteFile: async () => {} },
+    credentialsDirectory: '/vault', platform: 'linux' });
+  await assert.rejects(vault.set(server, 'valid-token'), { code: 'MCP_CREDENTIAL_ENCRYPTION_UNAVAILABLE' });
+  assert.deepEqual(writes, []);
+});
+
 test('validates token size and control characters before persistence', async () => {
   const { vault, calls } = fixture();
   for (const token of ['', 'bad\r\ntoken', 'x'.repeat(4097)]) await assert.rejects(vault.set(server, token));

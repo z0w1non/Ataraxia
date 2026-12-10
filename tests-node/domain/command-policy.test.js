@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import {
   createTaskCommandApprovals,
   getTaskApprovedCommandIds,
@@ -20,6 +21,17 @@ test('validates allowlist structure and rejects duplicate IDs, unanchored patter
   assert.throws(() => validateCommandPolicy({ allowed_commands: [rule, rule] }), { code: 'COMMAND_POLICY_INVALID' });
   assert.throws(() => validateCommandPolicy({ allowed_commands: [{ ...rule, arguments_regex: 'status' }] }), { code: 'COMMAND_POLICY_INVALID' });
   assert.throws(() => validateCommandPolicy({ allowed_commands: [{ ...rule, timeout_seconds: 3601 }] }), { code: 'COMMAND_POLICY_INVALID' });
+});
+
+test('default project test command runs the Node suite without a PowerShell dependency', async () => {
+  const configuration = JSON.parse(await readFile(new URL('../../configs/agent-harness.json', import.meta.url), 'utf8'));
+  const rule = validateCommandPolicy(configuration).allowed_commands.find(({ id }) => id === 'run_project_tests');
+  assert.deepEqual(rule, { id: 'run_project_tests', executable: 'node',
+    arguments_regex: '^tests-node/run-test-and-prune\\.js$', timeout_seconds: 120 });
+  assert.deepEqual(await resolveAllowlistedCommand(configuration, {
+    command_id: 'run_project_tests', arguments: ['tests-node/run-test-and-prune.js'],
+  }), { id: 'run_project_tests', executable: 'node', arguments: ['tests-node/run-test-and-prune.js'], timeout_seconds: 120 });
+  assert.equal(configuration.allowed_commands.some(({ executable }) => /^(?:pwsh|powershell(?:\.exe)?)$/iu.test(executable)), false);
 });
 
 test('approves only current policy IDs and binds each approval to its canonical fingerprint', async () => {

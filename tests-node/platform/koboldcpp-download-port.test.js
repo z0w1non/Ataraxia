@@ -102,3 +102,29 @@ test('default filesystem adapter atomically installs synthetic bytes and leaves 
     await rm(actual, { recursive: true, force: false });
   }
 });
+
+test('injected POSIX platform applies executable mode even on a Windows host', async () => {
+  const owner = randomUUID(); const tempRoot = path.join(os.tmpdir(), `ataraxia-koboldcpp-${owner}`);
+  const markerName = '.ataraxia-test-owner'; const marker = `${owner}\n`;
+  await mkdir(tempRoot, { recursive: false }); await writeFile(path.join(tempRoot, markerName), marker, { flag: 'wx' });
+  try {
+    const installDirectory = path.join(tempRoot, 'runtime', 'koboldcpp');
+    const modeChanges = [];
+    const port = createKoboldCppDownloadPort({ platform: 'linux',
+      pathsEqual: (actual, expected) => actual.toLowerCase() === expected.toLowerCase(),
+      setExecutableMode: async (file, mode) => modeChanges.push({ file, mode }),
+      fetchImpl: async () => response(new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } })),
+      createTemporaryId: () => owner });
+    assert.equal(await port(asset, installDirectory), sha256);
+    assert.deepEqual(await readFile(path.join(installDirectory, asset.name)), bytes);
+    assert.deepEqual(modeChanges, [{ file: path.join(installDirectory, `.${asset.name}.${owner}.download`), mode: 0o755 }]);
+    assert.deepEqual(await readdir(installDirectory), [asset.name]);
+  } finally {
+    const actual = await realpath(tempRoot); const relative = path.relative(await realpath(os.tmpdir()), actual);
+    const info = await lstat(actual); const actualMarker = await readMarker(path.join(actual, markerName), 'utf8');
+    assert.equal(path.basename(actual), `ataraxia-koboldcpp-${owner}`);
+    assert.equal(relative.startsWith('..'), false); assert.equal(path.isAbsolute(relative), false);
+    assert.equal(info.isDirectory(), true); assert.equal(info.isSymbolicLink(), false); assert.equal(actualMarker, marker);
+    await rm(actual, { recursive: true, force: false });
+  }
+});

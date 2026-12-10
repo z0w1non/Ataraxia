@@ -368,7 +368,7 @@ DOM属性から算出する名前監査だけではChromiumが支援技術へ公
 
 変更後は開発版・実配布版それぞれでGUI smoke 286検査成功。通常viewport 1266×788 CSS px、最小viewport 886×538 CSS pxの双方で88/88操作対象が到達可能。内訳は表示5、モデル25、接続profile manager 19、MCP 18、コマンド許可3、OpenAPI 13、Web検索5。両測定で全7 disclosureの開閉状態とdocument scrollを復元し、layout監査とProject削除経路も成功。実スクリーンリーダー、他OS、利用者参加評価、全GUI操作棚卸しは未完了。
 
-最終Node suiteは884件中883成功・失敗0・skip 1。`git diff --check`成功（既存ファイルのCRLF変換警告のみ）。今回起動したElectron/Nodeプロセスと配布smoke一時bundleは残っていない。`tests-node/evidence/`に残る過去日付の証跡は今回生成したものではないため変更していない。
+最終Node suiteは884件中883成功・失敗0・skip 1。`git diff --check`成功（既存ファイルのCRLF変換警告のみ）。今回起動したElectron/Nodeプロセスと配布smoke一時bundleは残っていない。当時は過去証跡を保持していたが、2026-12-09にユーザー指示で`tests-node/evidence/`を削除し、現在は存在しない。
 
 ## 2026-12-08 MCP OAuth認証中のキャンセル経路
 

@@ -15,6 +15,14 @@ contextBridge.exposeInMainWorld(
     }),
     sessions: Object.freeze({
       list: (projectName) => ipcRenderer.invoke('ataraxia:sessions:list', projectName),
+      getSummary: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:sessions:summary:get', projectName, sessionId),
+      saveSummary: (projectName, sessionId, summary) => ipcRenderer.invoke('ataraxia:sessions:summary:save', projectName, sessionId, summary),
+      generateSummary: (operationId, projectName, sessionId) => ipcRenderer.invoke('ataraxia:sessions:summary:generate', operationId, projectName, sessionId),
+      cancelSummary: (operationId) => ipcRenderer.invoke('ataraxia:sessions:summary:cancel', operationId),
+      restorePreviousSummary: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:sessions:summary:restore-previous', projectName, sessionId),
+      getBranchNavigation: (projectName, currentSessionId) => ipcRenderer.invoke(
+        'ataraxia:sessions:branch-navigation', projectName, currentSessionId,
+      ),
       search: (query) => ipcRenderer.invoke('ataraxia:sessions:search', query),
       recent: () => ipcRenderer.invoke('ataraxia:sessions:recent'),
       create: (projectName, title) => ipcRenderer.invoke('ataraxia:sessions:create', projectName, title),
@@ -39,6 +47,25 @@ contextBridge.exposeInMainWorld(
       setUnread: (projectName, sessionId, value) => ipcRenderer.invoke(
         'ataraxia:sessions:set-unread', projectName, sessionId, value,
       ),
+      listCheckpoints: (projectName, sessionId) => ipcRenderer.invoke(
+        'ataraxia:sessions:checkpoints:list', projectName, sessionId,
+      ),
+      createCheckpoint: (projectName, sessionId, checkpointName) => ipcRenderer.invoke(
+        'ataraxia:sessions:checkpoints:create', projectName, sessionId, checkpointName,
+      ),
+      restoreCheckpoint: (projectName, sessionId, checkpointName) => ipcRenderer.invoke(
+        'ataraxia:sessions:checkpoints:restore', projectName, sessionId, checkpointName,
+      ),
+      deleteCheckpoint: (projectName, sessionId, checkpointName) => ipcRenderer.invoke(
+        'ataraxia:sessions:checkpoints:delete', projectName, sessionId, checkpointName,
+      ),
+      getSnapshotStorage: (projectName, sessionId) => ipcRenderer.invoke(
+        'ataraxia:sessions:snapshots:storage', projectName, sessionId,
+      ),
+      cleanupSnapshotOrphans: (projectName, sessionId, expectedOrphanBlobCount, expectedOrphanBlobBytes) => ipcRenderer.invoke(
+        'ataraxia:sessions:snapshots:cleanup-orphans', projectName, sessionId,
+        expectedOrphanBlobCount, expectedOrphanBlobBytes,
+      ),
       getCommandApprovals: (projectName, sessionId) => ipcRenderer.invoke(
         'ataraxia:sessions:get-command-approvals', projectName, sessionId,
       ),
@@ -48,6 +75,12 @@ contextBridge.exposeInMainWorld(
     }),
     conversation: Object.freeze({
       get: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:conversation:get', projectName, sessionId),
+      searchRelated: (projectName, sessionId, query) => ipcRenderer.invoke(
+        'ataraxia:conversation:search-related', projectName, sessionId, query,
+      ),
+      canContinueReporter: (projectName, sessionId) => ipcRenderer.invoke(
+        'ataraxia:conversation:can-continue-reporter', projectName, sessionId,
+      ),
       exportToClipboard: (projectName, sessionId, format) => ipcRenderer.invoke(
         'ataraxia:conversation:export-to-clipboard', projectName, sessionId, format,
       ),
@@ -69,6 +102,12 @@ contextBridge.exposeInMainWorld(
       selectCandidate: (projectName, sessionId, entryIndex, requestId, candidateId) => ipcRenderer.invoke(
         'ataraxia:conversation:select-candidate', projectName, sessionId, entryIndex, requestId, candidateId,
       ),
+      listWorkspaceArtifacts: (projectName, sessionId, entryIndex, candidateId) => ipcRenderer.invoke(
+        'ataraxia:conversation:workspace-artifacts', projectName, sessionId, entryIndex, candidateId,
+      ),
+      readWorkspaceArtifact: (projectName, sessionId, entryIndex, candidateId, relativePath) => ipcRenderer.invoke(
+        'ataraxia:conversation:read-workspace-artifact', projectName, sessionId, entryIndex, candidateId, relativePath,
+      ),
       compareModels: (operationId, input) => ipcRenderer.invoke(
         'ataraxia:conversation:compare-models', operationId, input,
       ),
@@ -81,9 +120,12 @@ contextBridge.exposeInMainWorld(
       cancelTranslation: (operationId) => ipcRenderer.invoke(
         'ataraxia:conversation:cancel-translation', operationId,
       ),
-      runWorkflow: (projectName, sessionId, request, referenceAttachments, referenceAttachmentHashes) => ipcRenderer.invoke(
-        'ataraxia:conversation:run-workflow', projectName, sessionId, request, referenceAttachments, referenceAttachmentHashes,
-      ),
+      runWorkflow: (projectName, sessionId, request, referenceAttachments, referenceAttachmentHashes,
+        continueReporter = false, capturePromptInspection = false) => continueReporter || capturePromptInspection
+        ? ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
+          referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection)
+        : ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
+          referenceAttachments, referenceAttachmentHashes),
       previewRefinement: (input) => ipcRenderer.invoke('ataraxia:conversation:refinement-preview', input),
       acceptRefinement: (preview, revisedText) => ipcRenderer.invoke(
         'ataraxia:conversation:refinement-accept', preview, revisedText,
@@ -226,6 +268,11 @@ contextBridge.exposeInMainWorld(
       previewImport: (projectName) => ipcRenderer.invoke('ataraxia:msty-prompts:preview-import', projectName),
       saveImport: (input) => ipcRenderer.invoke('ataraxia:msty-prompts:save-import', input),
     }),
+    knowledgeNotes: Object.freeze({
+      prepareEdit: (projectName) => ipcRenderer.invoke('ataraxia:knowledge-notes:prepare-edit', projectName),
+      previewImport: (projectName) => ipcRenderer.invoke('ataraxia:knowledge-notes:preview-import', projectName),
+      saveImport: (input) => ipcRenderer.invoke('ataraxia:knowledge-notes:save-import', input),
+    }),
     personalMemories: Object.freeze({
       preview: () => ipcRenderer.invoke('ataraxia:personal-memories:preview'),
       save: (input) => ipcRenderer.invoke('ataraxia:personal-memories:save', input),
@@ -270,6 +317,7 @@ contextBridge.exposeInMainWorld(
 
 if (process.argv.includes('--ataraxia-gui-smoke')) {
   const openedDialogObservations = [];
+  const artifactPreviewReadFailures = [];
   contextBridge.exposeInMainWorld('ataraxiaGuiSmoke', Object.freeze({
     recordOpenedDialog: (observation) => {
       if (openedDialogObservations.length < 512 && observation && typeof observation === 'object') {
@@ -277,5 +325,13 @@ if (process.argv.includes('--ataraxia-gui-smoke')) {
       }
     },
     getOpenedDialogs: () => JSON.parse(JSON.stringify(openedDialogObservations)),
+    recordArtifactPreviewReadFailure: (failure) => {
+      if (artifactPreviewReadFailures.length >= 8 || !failure || typeof failure !== 'object') return;
+      artifactPreviewReadFailures.push({
+        code: typeof failure.code === 'string' ? failure.code.slice(0, 80) : '',
+        message: typeof failure.message === 'string' ? failure.message.slice(0, 300) : '',
+      });
+    },
+    getArtifactPreviewReadFailures: () => JSON.parse(JSON.stringify(artifactPreviewReadFailures)),
   }));
 }

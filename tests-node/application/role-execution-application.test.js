@@ -55,6 +55,39 @@ test('builds a role request from schema-selected input and returns locally valid
   assert.equal('ignored' in JSON.parse(sent.messages[1].content), false);
 });
 
+test('reports read-only role input and completion inspection events only to the explicit observer', async () => {
+  const events = [];
+  const execute = createRoleExecutionApplication(dependencies(async () => ({
+    choices: [{ message: { content: '{"result":"found","role_text":"調査しました"}' } }],
+  })));
+  await execute({ role: role(), input: { goal: 'Inspect this request' }, phase: 'Research',
+    config: { api_server: 'http://127.0.0.1:5001', generate_path: '/v1/chat/completions', model_id: 'synthetic-model' },
+    onPromptInspectionEvent: (event) => events.push(event) });
+  assert.deepEqual(events.map((event) => event.event_kind), ['role_input', 'completion_request']);
+  assert.equal(events[0].phase, 'Research');
+  assert.equal(events[0].messages[1].content.includes('Inspect this request'), true);
+  assert.equal(events[1].endpoint, 'http://127.0.0.1:5001/v1/chat/completions');
+  assert.equal(events[1].request.model, 'synthetic-model');
+});
+
+test('reports bounded tokenizer adapter input and measured result without endpoint credentials', async () => {
+  const events = [];
+  const execute = createRoleExecutionApplication(dependencies(async () => ({
+    choices: [{ message: { content: '{"result":"found","role_text":"調査しました"}' } }],
+  }), { countTokens: async () => 13 }));
+  await execute({ role: role(), input: { goal: 'Inspect tokenizer request' }, phase: 'Research',
+    config: { api_server: 'http://127.0.0.1:5001/?api_key=synthetic-secret', token_count_path: '/api/tokenize',
+      protocol: 'koboldcpp', model_id: 'synthetic-model', override: { context_size: 8192, max_tokens: 256 } },
+    onPromptInspectionEvent: (event) => events.push(event) });
+  const tokenizerEvents = events.filter((event) => event.event_kind.startsWith('tokenizer_'));
+  assert.deepEqual(tokenizerEvents.map((event) => event.event_kind), ['tokenizer_request', 'tokenizer_result']);
+  assert.equal(tokenizerEvents[0].endpoint, 'http://127.0.0.1:5001/api/tokenize');
+  assert.equal(JSON.stringify(tokenizerEvents).includes('synthetic-secret'), false);
+  assert.equal(tokenizerEvents[0].request.kind, 'messages');
+  assert.equal(tokenizerEvents[1].token_count, 13);
+  assert.ok(tokenizerEvents[1].duration_ms >= 0);
+});
+
 test('attaches only the enabled components targeting the current workflow role', async () => {
   let sent;
   const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {

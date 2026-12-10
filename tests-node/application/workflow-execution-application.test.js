@@ -56,8 +56,9 @@ function setup(executeRole, overrides = {}) {
 
 test('executes Core, ordered work roles, and Reporter while persisting each state transition', async () => {
   const calls = [];
-  const { app, taskSaves, stateSaves, commitCalls } = setup(async ({ role, input, outputSchema: dynamicSchema }) => {
-    calls.push({ role: role.id, input: structuredClone(input), outputSchema: structuredClone(dynamicSchema) });
+  const onPromptInspectionEvent = () => {};
+  const { app, taskSaves, stateSaves, commitCalls } = setup(async ({ role, input, phase, onPromptInspectionEvent, outputSchema: dynamicSchema }) => {
+    calls.push({ role: role.id, input: structuredClone(input), phase, onPromptInspectionEvent, outputSchema: structuredClone(dynamicSchema) });
     if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
       { role: 'researcher', display_name: '調査' }, { role: 'executor', display_name: '実行' },
     ] } };
@@ -69,6 +70,7 @@ test('executes Core, ordered work roles, and Reporter while persisting each stat
   const result = await app({
     sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} },
     request: '調査して実行してください', config: { user_output_language: 'Japanese' },
+    onPromptInspectionEvent,
   });
   assert.deepEqual(calls.map((call) => call.role), ['core', 'researcher', 'executor', 'reporter']);
   assert.equal(calls[0].input.goal, '調査して実行してください');
@@ -76,6 +78,8 @@ test('executes Core, ordered work roles, and Reporter while persisting each stat
   assert.ok(calls[2].input.results['Q1_Role01']);
   assert.equal(calls[3].input.phase_data.result.result, 'executor');
   assert.deepEqual(commitCalls, ['Q1_Role02']);
+  assert.ok(calls.every((call) => call.onPromptInspectionEvent === onPromptInspectionEvent));
+  assert.deepEqual(calls.map((call) => call.phase), ['Core', 'Q1_Role01', 'Q1_Role02', 'Q1_Report']);
   assert.deepEqual(calls[0].outputSchema.properties.workflow.properties.roles.maxItems, 4);
   assert.equal(result.response_text, '回答です');
   assert.equal(result.state.phase, 'Complete');
@@ -85,6 +89,138 @@ test('executes Core, ordered work roles, and Reporter while persisting each stat
   assert.ok(taskSaves.length >= 2);
   assert.ok(stateSaves.length >= 8);
   assert.deepEqual(task, original);
+});
+
+test('stops after requested stages and resumes without repeating a committed Executor stage', async () => {
+  const calls = [];
+  const { app, commitCalls } = setup(async ({ role }) => {
+    calls.push(role.id);
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' },
+      { role: 'executor', display_name: '実行' },
+    ] } };
+    return role.id === 'reporter'
+      ? { result: 'summary', role_text: '報告', response_text: '完了' }
+      : { result: role.id, role_text: '処理結果' };
+  });
+  const first = await app({ sessionId: 'session-a', task: fixture(), state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: '依頼', maxSteps: 1 });
+  assert.equal(first.complete, false);
+  assert.equal(first.steps_completed, 1);
+  assert.equal(first.response_text, undefined);
+  assert.equal(first.state.phase, 'Q1_Role01');
+  assert.deepEqual(calls, ['core']);
+
+  const afterResearch = await app({ sessionId: 'session-a', task: first.task, state: first.state,
+    request: '依頼', resume: true, maxSteps: 1 });
+  assert.equal(afterResearch.complete, false);
+  assert.equal(afterResearch.state.phase, 'Q1_Role02');
+  const afterExecutor = await app({ sessionId: 'session-a', task: afterResearch.task, state: afterResearch.state,
+    request: '依頼', resume: true, maxSteps: 1 });
+  assert.equal(afterExecutor.complete, false);
+  assert.equal(afterExecutor.steps_completed, 1);
+  assert.equal(afterExecutor.state.phase, 'Q1_Report');
+  assert.deepEqual(commitCalls, ['Q1_Role02']);
+  const resumed = await app({ sessionId: 'session-a', task: afterExecutor.task, state: afterExecutor.state,
+    request: '依頼', resume: true, maxSteps: 1 });
+  assert.equal(resumed.complete, true);
+  assert.equal(resumed.steps_completed, 1);
+  assert.equal(resumed.response_text, '完了');
+  assert.deepEqual(calls, ['core', 'researcher', 'executor', 'reporter']);
+  assert.deepEqual(commitCalls, ['Q1_Role02']);
+});
+
+test('rejects invalid workflow step limits and terminal-state resume before persistence', async () => {
+  const { app, taskSaves, stateSaves } = setup(async () => { throw new Error('role must not execute'); });
+  const task = fixture();
+  const state = { cycle: 0, phase: 'Core', history: [], results: {} };
+  await assert.rejects(app({ sessionId: 'session-a', task, state, request: '依頼', maxSteps: 0 }), /maxSteps/u);
+  await assert.rejects(app({ sessionId: 'session-a', task, state: { ...state, phase: 'Complete' }, request: '依頼', resume: true }),
+    { code: 'WORKFLOW_RESUME_UNAVAILABLE' });
+  assert.equal(taskSaves.length, 0);
+  assert.equal(stateSaves.length, 0);
+});
+
+test('continues a completed session by rerunning Reporter alone and preserves prior work results', async () => {
+  const calls = [];
+  const { app, stateSaves } = setup(async ({ role, input }) => {
+    calls.push({ role: role.id, input: structuredClone(input) });
+    return { result: 'updated', role_text: '回答更新', response_text: '続きの回答' };
+  });
+  const task = fixture();
+  task.goal = '元の依頼';
+  task.workflow.stages = [
+    { id: 'Q1_Role01', role: 'researcher', default_next: 'Q1_Report', transitions: [{ next: 'Q1_Report' }], allowed_next_stages: ['Q1_Report'] },
+    { id: 'Q1_Report', role: 'reporter', default_next: 'Complete', transitions: [{ next: 'Complete' }], allowed_next_stages: ['Complete'] },
+  ];
+  const state = { cycle: 0, phase: 'Complete', history: [
+    { timestamp: '2026-12-06T00:00:00.000Z', cycle: 0, phase: 'Q1_Role01', role: 'researcher', status: 'complete', result: { result: 'research', role_text: '調査済み' } },
+    { timestamp: '2026-12-06T00:00:00.000Z', cycle: 0, phase: 'Q1_Report', role: 'reporter', status: 'complete', result: { result: 'summary', role_text: '回答済み', response_text: '以前の回答' } },
+  ], results: { Q1_Role01: { result: 'research' }, Q1_Report: { result: 'summary', response_text: '以前の回答' } } };
+  const result = await app({ sessionId: 'session-a', task, state, request: '回答の続きを作成してください。', continueReporter: true });
+  assert.deepEqual(calls.map(({ role }) => role), ['reporter']);
+  assert.equal(calls[0].input.goal, '元の依頼');
+  assert.equal(result.response_text, '続きの回答');
+  assert.equal(result.state.phase, 'Complete');
+  assert.equal(result.state.results.Q1_Role01.result, 'research');
+  assert.deepEqual(result.state.history.map(({ role }) => role), ['researcher', 'reporter', 'reporter']);
+  assert.ok(stateSaves.some((saved) => saved.phase === 'Q1_Report'));
+});
+
+test('rejects invalid Reporter continuation before task or state persistence and role execution', async () => {
+  let roleCalls = 0;
+  const { app, taskSaves, stateSaves } = setup(async () => { roleCalls += 1; });
+  const invalidState = { cycle: 0, phase: 'Core', history: [], results: {} };
+  await assert.rejects(app({ sessionId: 'session-a', task: fixture(), state: invalidState,
+    request: '回答の続きを作成してください。', continueReporter: true }), { code: 'REPORTER_CONTINUATION_UNAVAILABLE' });
+  assert.equal(roleCalls, 0);
+  assert.equal(taskSaves.length, 0);
+  assert.equal(stateSaves.length, 0);
+});
+
+test('passes deterministic available role hints to Core and leaves unknown requests unconstrained', async () => {
+  const calls = [];
+  const { app } = setup(async ({ role, input }) => {
+    calls.push({ role: role.id, input: structuredClone(input) });
+    if (role.id === 'core') return { result: 'planned', role_text: '変更', workflow: { roles: [
+      { role: 'executor', display_name: '実行' },
+    ] } };
+    if (role.id === 'reporter') return { result: 'reported', role_text: '完了', response_text: '保存しました。' };
+    return { result: 'done', role_text: '変更完了' };
+  });
+  const task = fixture();
+  task.goal = 'Please update the configuration file to use the new timeout.';
+  await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} }, request: task.goal });
+  assert.deepEqual(calls[0].input.required_workflow_roles, ['executor']);
+
+  const unknown = fixture();
+  unknown.goal = 'Please help with this.';
+  const unknownCalls = [];
+  const unknownApp = setup(async ({ role, input }) => {
+    unknownCalls.push({ role: role.id, input: structuredClone(input) });
+    if (role.id === 'core') return { result: 'planned', role_text: '選択', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' },
+    ] } };
+    if (role.id === 'reporter') return { result: 'reported', role_text: '完了', response_text: '確認しました。' };
+    return { result: 'done', role_text: '完了' };
+  }).app;
+  await unknownApp({ sessionId: 'session-b', task: unknown, state: { cycle: 0, phase: 'Core', history: [], results: {} }, request: unknown.goal });
+  assert.deepEqual(unknownCalls[0].input.required_workflow_roles, []);
+});
+
+test('rejects a Core plan that conflicts with requested role order before running work roles', async () => {
+  const calls = [];
+  const { app, taskSaves } = setup(async ({ role }) => {
+    calls.push(role.id);
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: { roles: [
+      { role: 'verifier', display_name: '確認' }, { role: 'executor', display_name: '実行' },
+    ] } };
+    return { result: role.id, role_text: 'done', response_text: 'unexpected' };
+  });
+  await assert.rejects(app({ sessionId: 'session-a', task: fixture(),
+    request: 'Create answer.txt with exactly 4, then verify its contents.' }), /executor.*verifier/u);
+  assert.deepEqual(calls, ['core']);
+  assert.equal(taskSaves.length, 1);
 });
 
 test('records sanitized workflow lifecycle events for diagnosis without query or exception text', async () => {
@@ -104,6 +240,7 @@ test('records sanitized workflow lifecycle events for diagnosis without query or
 
 test('compresses accumulated role results at the configured threshold and persists the summary', async () => {
   const calls = [];
+  const inspectionEvents = [];
   const { app, stateSaves } = setup(async ({ role, input }) => {
     calls.push({ role: role.id, input: structuredClone(input) });
     if (role.id === 'context_compressor') return { result: 'compressed', role_text: '圧縮', compressed_context: 'retained facts' };
@@ -113,14 +250,21 @@ test('compresses accumulated role results at the configured threshold and persis
   }, { countTokens: async () => 12 });
   const initial = { cycle: 0, phase: 'Core', history: [], results: { previous: { result: 'large result' } } };
   const result = await app({ sessionId: 'session-a', task: fixture(), state: initial, request: 'continue', config: {
+    api_server: 'http://127.0.0.1:5001', token_count_path: '/api/tokenize', protocol: 'koboldcpp', model_id: 'synthetic',
     context_compression: { enabled: true, trigger_tokens: 10, target_tokens: 128, role: 'context_compressor' },
-  } });
+  }, onPromptInspectionEvent: (event) => inspectionEvents.push(event) });
   assert.equal(calls[0].role, 'context_compressor');
   assert.equal(calls[0].input.target_tokens, 128);
   assert.equal(calls[1].role, 'core');
   assert.equal(calls[1].input.context_summary.compressed_context, 'retained facts');
   assert.equal(result.state.context_summary.compressed_context, 'retained facts');
   assert.ok(stateSaves.some((state) => state.context_summary?.compressed_context === 'retained facts'));
+  assert.deepEqual(inspectionEvents.map((event) => event.event_kind), Array(3).fill(['tokenizer_request', 'tokenizer_result']).flat());
+  assert.equal(inspectionEvents[0].phase, 'Core');
+  assert.equal(inspectionEvents[0].role, 'core');
+  assert.equal(inspectionEvents[1].token_count, 12);
+  assert.ok(inspectionEvents.filter((event) => event.event_kind === 'tokenizer_result')
+    .every((event) => event.phase && ['core', 'researcher', 'reporter'].includes(event.role) && event.token_count === 12));
 });
 
 test('fails before invoking a workflow role when enabled accumulated-context counting is unavailable', async () => {
@@ -154,7 +298,7 @@ test('rejects an invalid Core plan before installing it or invoking a work role'
     calls.push(role.id);
     return { result: 'bad', role_text: 'invalid plan', workflow: { roles: [{ role: 'unknown', display_name: 'Unknown' }] } };
   });
-  await assert.rejects(app({ sessionId: 'session-a', task: fixture(), request: 'do it' }), /not available/i);
+  await assert.rejects(app({ sessionId: 'session-a', task: fixture(), request: 'do it' }), { code: 'WORKFLOW_INVALID' });
   assert.deepEqual(calls, ['core']);
   assert.equal(taskSaves.length, 1);
 });

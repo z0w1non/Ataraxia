@@ -45,12 +45,15 @@ test('導入案内はProject/Sessionの状態に追従し、選択済み画面�
   assert.match(projectUi, /updateProjectGuidance\(names\.length\)/u);
   assert.ok(selection.indexOf('selectedSession = { projectName, id: session.id, title: session.title }')
     < selection.indexOf('updateProjectGuidance()'), 'Project/Session選択の確定後に導入案内を更新してください');
-  assert.match(selection, /selectedSession = \{\s*projectName,\s*id: session\.id,\s*title: session\.title\s*\};\s*showCommandApprovalLoading\(\);\s*const sessionIsRunning = isSessionWorkflowActive\(projectName, session\.id\);\s*conversationForm\.setAttribute\('aria-busy', String\(sessionIsRunning\)\);\s*workflowStatus\.textContent = sessionIsRunning\s*\? translate\('Workflowを実行しています。完了まで依頼入力はロックされています。'\) : '';\s*conversationRequest\.value = sessionDraftStore\.get\(projectName, session\.id\);\s*conversationRequest\.dispatchEvent\(new Event\('input',\s*\{\s*bubbles:\s*true\s*\}\)\);\s*updateProjectGuidance\(\)/u,
+  assert.match(selection, /selectedSession = \{\s*projectName,\s*id: session\.id,\s*title: session\.title\s*\};\s*showCommandApprovalLoading\(\);\s*const sessionIsRunning = isSessionWorkflowActive\(projectName, session\.id\);\s*conversationForm\.setAttribute\('aria-busy', String\(sessionIsRunning\)\);\s*workflowStatus\.textContent = sessionIsRunning\s*\? translate\('Workflowを実行しています。依頼欄から順番待ちへ追加できます。'\) : '';\s*conversationRequest\.value = sessionDraftStore\.get\(projectName, session\.id\);\s*conversationRequest\.dispatchEvent\(new Event\('input',\s*\{\s*bubbles:\s*true\s*\}\)\);\s*updateProjectGuidance\(\)/u,
     '案内更新前にbusy状態とSession専用下書きを復元してください');
 });
 
 test('送信buttonを依頼入力欄と同じComposer領域に置き、補助UIが押し下げない', () => {
-  assert.match(html, /<div id="conversation-composer-row">\s*<textarea id="conversation-request"[\s\S]*?<button id="conversation-submit" type="submit" disabled>実行<\/button>\s*<\/div>\s*<fieldset id="workspace-reference-tools"/u);
+  assert.match(html, /<form id="conversation-form" novalidate>[\s\S]*?<div id="conversation-composer-row">\s*<textarea id="conversation-request"[\s\S]*?<button id="conversation-submit" type="submit" disabled>実行<\/button>\s*<\/div>\s*<label id="prompt-inspection-option">[\s\S]*?<button id="prompt-inspection-open"[^>]*>今回の検査内容を表示<\/button>\s*<section id="request-queue-panel"[\s\S]*?<\/section>\s*<button id="continue-reporter" type="submit" formnovalidate disabled>回答の続きを生成<\/button>\s*<fieldset id="workspace-reference-tools"/u);
+  assert.match(projectUi, /canContinueReporter\(session\.projectName, session\.id\)/u);
+  assert.match(projectUi, /continueReporter \? translate\('回答の続きを作成してください。'\)/u);
+  assert.match(projectUi, /event\.submitter === continueReporterButton/u);
   assert.match(styles, /#conversation-composer-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;/su);
 });
 

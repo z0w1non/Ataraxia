@@ -45,6 +45,12 @@ test('retains the application startup log when Electron exits before the GUI smo
   assert.match(detail, /Application startup log:\napplication-bootstrap-start/);
 });
 
+test('extracts Reporter continuation diagnostics from application logs on a GUI smoke failure', () => {
+  const log = '{"event":"gui-smoke-reporter-continuation-result","initiallyEnabled":false,"remoteAvailable":false}';
+  const detail = formatElectronSmokeFailure({ code: 1, startupLog: log });
+  assert.match(detail, /Reporter continuation diagnostic:.*"remoteAvailable":false/u);
+});
+
 test('extracts concise failed interaction names from GUI smoke diagnostics', () => {
   assert.equal(summarizeGuiSmokeFailure('renderer noise\nGUI smoke failed checks: sessionSelection, sessionRename\nstack'),
     'GUI smoke failed checks: sessionSelection, sessionRename');

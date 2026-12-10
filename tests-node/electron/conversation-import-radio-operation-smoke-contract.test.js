@@ -20,3 +20,45 @@ test('会話取込smokeはradioのchecked値を直書きせず実コントロー
   assert.match(operation, /!zipOtherChoiceInput\?\.checked/u,
     'radio groupで同時選択が起きないことを検査してください');
 });
+
+test('SillyTavern JSONLをprojectの会話import画面から保存し読戻す', async () => {
+  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.ok(source.includes("format: 'jsonl', content: [JSON.stringify({ user_name: 'Smoke User', character_name: 'Smoke Character' })"),
+    '合成SillyTavern JSONL入力をconversation import file adapterへ追加してください');
+  assert.ok(source.includes('const sillyTavernJsonlImportButton = branchRow?.querySelector'),
+    'Projectの会話import操作からJSONL fixtureを処理してください');
+  assert.ok(source.includes('sillyTavernJsonlImportedAndReadBack'),
+    '保存status、Session、entry、active swipeの読戻しをGUI gateへ含めてください');
+  assert.match(source, /response_candidates\[1\]\?\.response_text\s*===\s*'Synthetic selected swipe'/u,
+    'response候補の契約フィールドresponse_textでactive swipeを照合してください');
+  assert.match(source, /active_candidate_id\s*===\s*'import-00001-01'/u,
+    'SillyTavern JSONLのassistantメッセージ位置に対応するactive swipe IDを照合してください');
+});
+
+test('Ataraxia JSONLをprojectの会話import画面から保存し読戻す', async () => {
+  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.ok(source.includes("format: 'jsonl', content: [JSON.stringify({ schema_version: 1, artifact_type: 'ataraxia_conversation_export',"),
+    'Ataraxia JSONL export fixtureをconversation import adapterへ追加してください');
+  assert.ok(source.includes('const ataraxiaJsonlImportButton = branchRow?.querySelector'),
+    'Projectの会話import操作からAtaraxia JSONL fixtureを取り込んでください');
+  assert.ok(source.includes("source_format === 'ataraxia_jsonl'"),
+    'Ataraxia JSONLの保存metadataを読戻しgateへ含めてください');
+  assert.ok(source.includes("'Synthetic Ataraxia JSONL question|Synthetic Ataraxia JSONL answer'"),
+    'export済みuser entryとReporter結果の本文を読戻してください');
+  assert.ok(source.includes("entry_id: '10000000-0000-4000-8000-000000000001'"),
+    'Ataraxia JSONL export fixtureのentry IDを保存形式のUUIDにしてください');
+});
+
+test('LibreChat recursive JSONをproject import画面から保存し選択枝を読戻す', async () => {
+  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.ok(source.includes("conversationId: 'libre-chat-smoke', title: 'LibreChat GUI smoke', recursive: true"),
+    '分岐を持つ合成LibreChat exportをconversation import adapterへ追加してください');
+  assert.ok(source.includes('const libreChatJsonImportButton = branchRow?.querySelector'),
+    'Projectの会話import画面からLibreChat fixtureを処理してください');
+  assert.ok(source.includes("source_format === 'librechat_json'"),
+    'LibreChat形式metadataを永続読戻しgateへ含めてください');
+  assert.ok(source.includes("omitted_branch_count === 1"),
+    '非選択branchを一つ除外した根拠を保存metadataから確認してください');
+  assert.ok(source.includes("'Synthetic LibreChat question|Synthetic LibreChat selected answer'"),
+    'recursive JSONの選択leafまでの本文を読戻してください');
+});

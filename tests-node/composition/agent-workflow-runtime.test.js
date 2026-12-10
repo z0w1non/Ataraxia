@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createAgentWorkflowRuntime } from '../../src/composition/agent-workflow-runtime.js';
+
+test('composes the shared Session workflow with stored prompts, model preset, workspace and diagnostics', async () => {
+  const calls = [];
+  const diagnostics = [];
+  let persisted;
+  const task = { name: 'session-a', goal: '', context: '', constraints: [],
+    roles: [{ id: 'researcher', purpose: 'Research' }, { id: 'reporter', purpose: 'Report' }],
+    workflow: { terminal_state: 'Complete', stages: [
+      { id: 'Research', role: 'researcher', default_next: 'Report', transitions: [{ next: 'Report' }], allowed_next_stages: ['Report'] },
+      { id: 'Report', role: 'reporter', default_next: 'Complete', transitions: [{ next: 'Complete' }], allowed_next_stages: ['Complete'] },
+    ] } };
+  const runtime = createAgentWorkflowRuntime({
+    sessionExecutionStore: {
+      async getExecutionData() { return { task: structuredClone(task), state: { phase: 'Research', cycle: 0, history: [], results: {} } }; },
+      async saveExecutionData(_project, _session, data) { persisted = structuredClone(data); },
+    },
+    sessionStore: {
+      async listSessions() { return [{ id: 'session-a', title: '調査' }]; },
+      async getPromptComponents() { return [{ id: 'session-prompt' }]; },
+    },
+    projectStore: { async getPromptComponents() { return [{ id: 'project-prompt' }]; } },
+    sessionModelParameterPresetApplication: { async getSnapshot() { return { id: 'preset-a', name: 'Gentle',
+      request_parameters: { context_size: 4096, temperature: 0.2 } }; } },
+    agentProfileApplication: { async promptForSession() { return 'profile prompt'; } },
+    executeRole: async (input) => {
+      calls.push(input);
+      return input.role.id === 'reporter'
+        ? { result: 'summary', role_text: '報告', response_text: '完了' }
+        : { result: 'findings', role_text: '調査結果' };
+    }, maxWorkflowRoles: 5,
+    createRequestId: () => 'request-id', createWorkflowRunId: () => 'run-id',
+    now: () => new Date('2026-12-10T00:00:00.000Z'), countTokens: async () => 0,
+    validateModelParameters: (value) => value,
+    commandSettings: { allowed_commands: [] },
+    workspaceExecution: { prepareRoleInput: async () => ({}) },
+    logger: { write: (...args) => diagnostics.push(args) },
+  });
+  assert.equal(typeof runtime, 'function');
+  const result = await runtime({ projectName: 'Research', sessionId: 'session-a', request: '依頼', config: {} });
+  assert.equal(result.response_text, '完了');
+  assert.equal(persisted.state.phase, 'Complete');
+  assert.deepEqual(calls[0].config.override, { context_size: 4096, temperature: 0.2 });
+  assert.deepEqual(calls[0].config.prompt_components.map(({ id }) => id), ['project-prompt', 'session-prompt']);
+  assert.equal(calls[0].config.agent_profile_prompt, 'profile prompt');
+  assert.equal(diagnostics[0][0], 'workflow-run-started');
+  assert.equal(diagnostics.at(-1)[0], 'workflow-run-completed');
+});

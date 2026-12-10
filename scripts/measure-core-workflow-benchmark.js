@@ -1,0 +1,36 @@
+import { readFile } from 'node:fs/promises';
+import { measureCoreWorkflowBenchmark } from '../src/domain/core-workflow-benchmark.js';
+
+function parseArguments(args) {
+  let json = false;
+  let minimum = 100;
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index] === '--json') json = true;
+    else if (args[index] === '--minimum-accuracy-percent') {
+      const value = Number(args[++index]);
+      if (!Number.isInteger(value) || value < 0 || value > 100) throw new Error('--minimum-accuracy-percent は0から100の整数を指定してください。');
+      minimum = value;
+    } else throw new Error(`不明な引数です: ${args[index]}`);
+  }
+  return { json, minimum };
+}
+
+try {
+  const options = parseArguments(process.argv.slice(2));
+  const source = await readFile(new URL('../tests/data/core-workflow-benchmark.json', import.meta.url), 'utf8');
+  const report = measureCoreWorkflowBenchmark(JSON.parse(source.replace(/^\uFEFF/u, '')));
+  if (options.json) console.log(JSON.stringify(report, null, 2));
+  else {
+    const coverage = report.mechanical_hint_coverage;
+    console.log(`機械ヒント契約の一致率: ${coverage.matched}/${coverage.total} (${coverage.accuracy_percent}%)`);
+    console.log(`Core判断へ委譲する無ヒントケース: ${report.delegated_to_core.count}`);
+    for (const [label, groups] of [['分割', report.by_split], ['言語', report.by_language], ['意図', report.by_intent]]) {
+      for (const group of groups) console.log(`${label} ${group.name}: ${group.passed}/${group.total} (${group.accuracy_percent}%)`);
+    }
+    for (const item of report.mismatches) console.log(`不一致 ${item.id}: 期待ヒント=[${item.expected_hint_roles.join(' -> ')}] 実際=[${item.actual_hint_roles.join(' -> ')}]`);
+  }
+  if (report.mechanical_hint_coverage.accuracy_percent < options.minimum) process.exitCode = 1;
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}

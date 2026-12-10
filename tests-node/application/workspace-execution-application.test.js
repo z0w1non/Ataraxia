@@ -83,6 +83,37 @@ test('projects current workspace evidence into role input and commits a validate
   assert.deepEqual(calls.map(([kind]) => kind), ['resolve', 'read', 'resolve', 'prepare', 'commit']);
 });
 
+test('adds persisted knowledge evidence only to eligible role input and propagates retrieval failures', async () => {
+  const calls = [];
+  const { application } = setup();
+  const integrated = createWorkspaceExecutionApplication({
+    resolveWorkspace: async () => '/synthetic/session/workspace',
+    workspaceChanges: {
+      async readWorkspaceFiles() { return []; },
+      async prepareChanges() { return []; }, async commitChanges() { return { files_changed: [] }; },
+    }, commandSettings: {}, processRunner: { async run() { return { timed_out: false, exit_code: 0 }; } },
+    getKnowledgeEvidence: async (input) => { calls.push(input); return [{ id: 'n1', title: 'Note', content: 'Evidence',
+      source: 'fixture', matched_keywords: ['topic'], activation_depth: 0, triggered_by_note_ids: [] }]; },
+  });
+  const roleInput = await integrated.prepareRoleInput({ projectName: 'P', sessionId: 'session-x', task: {},
+    stage: { role: 'researcher' }, input: { goal: 'topic' } });
+  assert.match(roleInput.context, /Evidence/u);
+  assert.deepEqual(calls, [{ projectName: 'P', sessionId: 'session-x', request: 'topic' }]);
+  calls.length = 0;
+  await integrated.prepareRoleInput({ projectName: 'P', sessionId: 'session-x', task: {},
+    stage: { role: 'reporter' }, input: { goal: 'topic' } });
+  assert.equal(calls.length, 0);
+  const failing = createWorkspaceExecutionApplication({
+    resolveWorkspace: async () => '/synthetic/session/workspace', workspaceChanges: {
+      async readWorkspaceFiles() { return []; }, async prepareChanges() { return []; }, async commitChanges() { return { files_changed: [] }; },
+    }, commandSettings: {}, processRunner: { async run() {} },
+    getKnowledgeEvidence: async () => { throw new Error('catalog rejected'); },
+  });
+  await assert.rejects(failing.prepareRoleInput({ projectName: 'P', sessionId: 'session-x', task: {},
+    stage: { role: 'researcher' }, input: { goal: 'topic' } }), /catalog rejected/u);
+  assert.equal(typeof application.prepareRoleInput, 'function');
+});
+
 test('uses selected local embeddings for semantic role context and caches identical results across roles', async () => {
   const profile = { host: 'localhost', port: 5001, embedding_model_id: 'local/embed', embedding_path: '/v1/embeddings' };
   const embedded = [];

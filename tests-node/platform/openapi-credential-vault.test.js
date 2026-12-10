@@ -68,3 +68,16 @@ test('rejects Linux plaintext or unknown storage backends before writing', async
     assert.equal(files.size, 0);
   }
 });
+
+test('Linux backend API absence blocks credential writes without preventing vault construction', async () => {
+  const server = { id: 'api', name: 'API', spec_url: 'https://api.example.test/openapi.json', enabled: true };
+  const files = new Map();
+  const vault = createOpenApiCredentialVault({ safeStorage: { isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async () => Buffer.from('encrypted'), decryptStringAsync: async () => 'secret' },
+    fileSystem: { inspectPath: async (file) => files.has(file) ? { isFile: true, isSymbolicLink: false } : null,
+      readJson: async (file) => files.get(file), ensureDirectory: async () => {},
+      writeJsonAtomically: async (file, value) => files.set(file, value), deleteFile: async (file) => files.delete(file) },
+    credentialsDirectory: '/vault', platform: 'linux' });
+  await assert.rejects(vault.set(server, 'auth', 'secret'), { code: 'OPENAPI_CREDENTIAL_ENCRYPTION_UNAVAILABLE' });
+  assert.equal(files.size, 0);
+});

@@ -18,14 +18,16 @@ test('KoboldCpp process adapter uses executable plus argument array with no shel
   assert.deepEqual(calls[1], ['kill', 'SIGTERM']);
 });
 
-test('KoboldCpp process adapter creates a POSIX process group for tree termination', async () => {
-  const child = new EventEmitter(); child.pid = 28; child.exitCode = null; child.signalCode = null;
-  let options;
-  const port = createKoboldCppProcessPort({ platform: 'linux', spawnImpl: (_executable, _args, selected) => {
-    options = selected; queueMicrotask(() => child.emit('spawn')); return child;
-  }, terminateProcessTree: async () => {} });
-  await port.startProcess({ executablePath: '/runtime/koboldcpp', args: [], cwd: '/runtime' });
-  assert.equal(options.detached, true);
+test('KoboldCpp process adapter creates a POSIX process group on Linux and macOS', async () => {
+  for (const platform of ['linux', 'darwin']) {
+    const child = new EventEmitter(); child.pid = 28; child.exitCode = null; child.signalCode = null;
+    let options;
+    const port = createKoboldCppProcessPort({ platform, spawnImpl: (_executable, _args, selected) => {
+      options = selected; queueMicrotask(() => child.emit('spawn')); return child;
+    }, terminateProcessTree: async () => {} });
+    await port.startProcess({ executablePath: '/runtime/koboldcpp', args: [], cwd: '/runtime' });
+    assert.equal(options.detached, true, `${platform} starts an isolated process group`);
+  }
 });
 
 test('KoboldCpp process adapter rejects a child spawn error without exposing it to UI', async () => {

@@ -15,3 +15,10 @@ test('resolves project folders under a normalized root without sibling-prefix es
   assert.equal(paths.isWithinDirectory(root, path.resolve(root, '..', 'escape')), false);
   assert.equal(paths.isWithinDirectory(root, sibling), false);
 });
+
+test('applies the injected platform path case rule independently of the host process', () => {
+  const windowsPaths = createNodePathAdapter({ platform: 'win32' });
+  const posixPaths = createNodePathAdapter({ platform: 'darwin' });
+  assert.equal(windowsPaths.pathsEqual('C:\\Models\\Main.gguf', 'c:\\models\\MAIN.GGUF'), true);
+  assert.equal(posixPaths.pathsEqual('/models/Main.gguf', '/models/MAIN.GGUF'), false);
+});

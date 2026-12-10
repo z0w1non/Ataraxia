@@ -15,6 +15,7 @@
     "smoke:command": "node tests-node/run-smoke-and-prune.js run-command-runner-smoke.js",
     "smoke:executor-process": "node tests-node/run-smoke-and-prune.js run-executor-process-smoke.js",
     "smoke:workspace-embedding-loopback": "node tests-node/run-smoke-and-prune.js run-workspace-embedding-loopback-smoke.js",
+    "smoke:legacy-project-migration": "node tests-node/run-smoke-and-prune.js run-legacy-project-migration-smoke.js",
     "smoke:mcp-stdio": "node tests-node/run-smoke-and-prune.js run-mcp-stdio-smoke.js",
     "smoke:mcp-http-loopback": "node tests-node/run-smoke-and-prune.js run-mcp-http-loopback-smoke.js",
     "smoke:mcp-oauth-loopback": "node tests-node/run-smoke-and-prune.js run-mcp-oauth-loopback-smoke.js",
@@ -27,7 +28,12 @@
     "package:desktop": "node scripts/package-electron.js",
     "diagnostics:collect": "node scripts/collect-diagnostics.js",
     "workflow:diagnose": "node scripts/diagnose-workflow.js",
+    "benchmark:core": "node scripts/measure-core-workflow-benchmark.js",
+    "migration:legacy-projects:plan": "node scripts/plan-legacy-project-migration.js",
+    "migration:legacy-projects:apply": "node scripts/plan-legacy-project-migration.js",
+    "migration:legacy-projects:recover": "node scripts/plan-legacy-project-migration.js",
     "start": "electron .",
+    "cli": "node scripts/ataraxia-cli.js",
     "smoke:koboldcpp-process": "node tests-node/run-smoke-and-prune.js run-koboldcpp-process-smoke.js"
   },
   "devDependencies": {

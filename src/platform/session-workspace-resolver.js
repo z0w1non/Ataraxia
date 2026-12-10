@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { normalizeLegacySessionWorkspace } from '../domain/session-workspace.js';
 
 const projectNamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
@@ -21,10 +22,10 @@ export function createSessionWorkspaceResolver({ root, fileSystem, paths } = {})
         || typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)) {
       throw new TypeError('Workspace resolution requires a valid project and session identity.');
     }
-    const workingDirectory = task?.working_directory;
+    const storedWorkingDirectory = task?.working_directory;
+    const workingDirectory = normalizeLegacySessionWorkspace(storedWorkingDirectory, sessionId) ?? storedWorkingDirectory;
     if (typeof workingDirectory !== 'string' || !workingDirectory.trim()
-        || path.isAbsolute(workingDirectory) || /^[A-Za-z]:/.test(workingDirectory)
-        || workingDirectory.includes('\0')) {
+        || path.isAbsolute(workingDirectory) || /^[A-Za-z]:/.test(workingDirectory)) {
       throw Object.assign(new TypeError('Task workspace must be a safe relative directory.'), { code: 'WORKSPACE_PATH_INVALID' });
     }
     const segments = workingDirectory.replaceAll('\\', '/').split('/');

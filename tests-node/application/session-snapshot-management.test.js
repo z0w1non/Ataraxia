@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSessionSnapshotManagementApplication } from '../../src/application/session-snapshot-management.js';
+
+function setup({ busy = false } = {}) {
+  const calls = [];
+  const checkpoints = [{ checkpoint_name: 'Before release', query_entry_index: 4 }];
+  const snapshotStore = {
+    async listCheckpoints(input) { calls.push(['list', input]); return structuredClone(checkpoints); },
+    async saveTurnSnapshot(input) { calls.push(['save', input]); return { manifest_name: 'snapshot.json' }; },
+    async restoreTurnSnapshot(input) { calls.push(['restore', input]); return { snapshot_stage: 'checkpoint' }; },
+    async deleteCheckpoint(input) { calls.push(['delete', input]); return { removed_blob_count: 1, removed_bytes: 8 }; },
+    async getStorageUsage(input) { calls.push(['usage', input]); return { orphan_blob_count: 2, orphan_blob_bytes: 9 }; },
+    async cleanupOrphanBlobs(input) { calls.push(['cleanup', input]); return { removed_blob_count: 2, removed_bytes: 9 }; },
+  };
+  const application = createSessionSnapshotManagementApplication({
+    resolveSessionPath: (projectName, sessionId) => `/${projectName}/sessions/${sessionId}`,
+    snapshotStore,
+    isSessionBusy: () => busy,
+  });
+  return { application, calls };
+}
+
+test('creates a named checkpoint only for an idle valid session and returns its inventory', async () => {
+  const { application, calls } = setup();
+  const result = await application.create({ projectName: 'Project', sessionId: 'session-a', checkpointName: 'Before deploy' });
+  assert.equal(result.checkpoint.manifest_name, 'snapshot.json');
+  assert.deepEqual(calls.map(([name]) => name), ['save', 'list']);
+  assert.equal(calls[0][1].stage, 'checkpoint');
+  assert.equal(calls[0][1].checkpointName, 'Before deploy');
+});
+
+test('restores a listed checkpoint by its exact saved name and query index', async () => {
+  const { application, calls } = setup();
+  const result = await application.restore({ projectName: 'Project', sessionId: 'session-a', checkpointName: 'Before release' });
+  assert.deepEqual(result, { snapshot_stage: 'checkpoint' });
+  assert.deepEqual(calls.at(-1), ['restore', { sessionPath: '/Project/sessions/session-a',
+    queryEntryIndex: 4, stage: 'checkpoint', checkpointName: 'Before release' }]);
+});
+
+test('does not restore a missing checkpoint or perform any mutation', async () => {
+  const { application, calls } = setup();
+  await assert.rejects(application.restore({ projectName: 'Project', sessionId: 'session-a', checkpointName: 'Missing' }),
+    { code: 'SNAPSHOT_CHECKPOINT_NOT_FOUND' });
+  assert.deepEqual(calls.map(([name]) => name), ['list']);
+});
+
+test('refuses checkpoint mutations while the session workflow is active', async () => {
+  const { application, calls } = setup({ busy: true });
+  await assert.rejects(application.create({ projectName: 'Project', sessionId: 'session-a', checkpointName: 'Now' }),
+    { code: 'SESSION_BUSY' });
+  await assert.rejects(application.cleanupOrphans({ projectName: 'Project', sessionId: 'session-a',
+    expectedOrphanBlobCount: 2, expectedOrphanBlobBytes: 9 }), { code: 'SESSION_BUSY' });
+  assert.deepEqual(calls, []);
+});
+
+test('binds orphan cleanup to the count and byte total displayed for confirmation', async () => {
+  const { application, calls } = setup();
+  await application.cleanupOrphans({ projectName: 'Project', sessionId: 'session-a',
+    expectedOrphanBlobCount: 2, expectedOrphanBlobBytes: 9 });
+  assert.deepEqual(calls.at(-1), ['cleanup', { sessionPath: '/Project/sessions/session-a',
+    expectedOrphanBlobCount: 2, expectedOrphanBlobBytes: 9 }]);
+  await assert.rejects(application.cleanupOrphans({ projectName: 'Project', sessionId: 'session-a',
+    expectedOrphanBlobCount: 2, expectedOrphanBlobBytes: -1 }), /confirmed orphan count/u);
+});

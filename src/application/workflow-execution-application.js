@@ -3,6 +3,9 @@ import {
   installDesignedWorkflow,
   nextWorkflowState,
 } from '../domain/workflow-model.js';
+import { assertCoreWorkflowMatchesRequest, getExpectedCoreWorkflowRoles } from '../domain/core-workflow-intent.js';
+import { enterReporterContinuation } from '../domain/reporter-continuation.js';
+import { createPromptInspectionTokenCounter } from './prompt-inspection-application.js';
 
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
@@ -55,7 +58,7 @@ async function compressAccumulatedContext({ config, task, state, roles, executeR
   await saveState(structuredClone(state), saveContext);
 }
 
-function initialState(previousState, workflow) {
+function initialState(previousState, workflow, continueReporter = false, resume = false) {
   const base = previousState && typeof previousState === 'object' && !Array.isArray(previousState)
     ? structuredClone(previousState)
     : { cycle: 0, history: [], results: {} };
@@ -64,6 +67,14 @@ function initialState(previousState, workflow) {
   if (!base.results || typeof base.results !== 'object' || Array.isArray(base.results)) {
     throw new TypeError('Workflow results must be an object.');
   }
+  if (resume) {
+    if (continueReporter || base.phase === workflow.terminal_state
+        || !workflow.stages.some((stage) => stage.id === base.phase)) {
+      throw Object.assign(new Error('The workflow cannot resume from its current state.'), { code: 'WORKFLOW_RESUME_UNAVAILABLE' });
+    }
+    return base;
+  }
+  if (continueReporter) return enterReporterContinuation({ workflow }, base);
   base.phase = workflow.stages[0]?.id;
   base.core_replans_this_query = 0;
   return base;
@@ -99,7 +110,8 @@ function getPhaseInput(task, state, phase) {
       available_roles: task.roles
         .filter((role) => !internalRoleIds.has(role.id))
         .map(({ id, system_prompt, purpose }) => ({ id, system_prompt, purpose })),
-      required_workflow_roles: [],
+      required_workflow_roles: getExpectedCoreWorkflowRoles(task.goal,
+        task.roles.filter((role) => !internalRoleIds.has(role.id)).map((role) => role.id)),
     } : {}),
   };
 }
@@ -125,13 +137,23 @@ export function createWorkflowExecutionApplication(dependencies) {
   const { executeRole, saveTask, saveState, commitStageResult, maxWorkflowRoles, createRequestId, now, countTokens } = dependencies;
   const activeSessions = new Set();
 
-  return async function executeWorkflow({ projectName = '', sessionId, task, state: priorState, request, config = {}, referenceAttachments, workflowRunId } = {}) {
+  return async function executeWorkflow({ projectName = '', sessionId, task, state: priorState, request, config = {}, referenceAttachments,
+    workflowRunId, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent } = {}) {
     if (typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)) throw new TypeError('Workflow session ID is invalid.');
     if (task === null || typeof task !== 'object' || Array.isArray(task)
         || !Array.isArray(task.roles) || !task.workflow || !Array.isArray(task.workflow.stages)) {
       throw new TypeError('Workflow execution requires a valid task definition.');
     }
     if (typeof request !== 'string' || !request.trim()) throw new TypeError('Workflow request must contain text.');
+    if (typeof continueReporter !== 'boolean') throw new TypeError('Reporter continuation flag must be boolean.');
+    if (typeof resume !== 'boolean') throw new TypeError('Workflow resume flag must be boolean.');
+    if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
+      throw new TypeError('Prompt inspection observer must be a function.');
+    }
+    const stepLimit = maxSteps ?? maxWorkflowRoles + 2;
+    if (!Number.isSafeInteger(stepLimit) || stepLimit < 1 || stepLimit > maxWorkflowRoles + 2) {
+      throw new RangeError(`Workflow maxSteps must be an integer from 1 to ${maxWorkflowRoles + 2}.`);
+    }
     if (config === null || typeof config !== 'object' || Array.isArray(config)) throw new TypeError('Workflow configuration must be an object.');
     const sessionKey = `${projectName.toLowerCase()}\0${sessionId}`;
     if (activeSessions.has(sessionKey)) throw Object.assign(new Error('A workflow is already running for this session.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
@@ -140,12 +162,16 @@ export function createWorkflowExecutionApplication(dependencies) {
     try {
       const saveContext = Object.freeze({ projectName, sessionId });
       let currentTask = structuredClone(task);
-      currentTask.goal = request;
-      let currentState = initialState(priorState, currentTask.workflow);
+      if (!continueReporter) currentTask.goal = request;
+      if (resume && currentTask.goal !== request) {
+        throw Object.assign(new Error('A resumed workflow must use the request persisted in its task.'), { code: 'WORKFLOW_RESUME_REQUEST_MISMATCH' });
+      }
+      let currentState = initialState(priorState, currentTask.workflow, continueReporter, resume);
+      let stepsCompletedThisCall = 0;
       await saveTask(structuredClone(currentTask), saveContext);
       await saveState(structuredClone(currentState), saveContext);
 
-      for (let step = 0; step < maxWorkflowRoles + 2; step += 1) {
+      for (let step = 0; step < stepLimit; step += 1) {
         if (currentState.phase === currentTask.workflow.terminal_state) break;
         const stage = getWorkflowStage(currentTask.workflow, currentState.phase);
         if (!stage) throw new Error(`Workflow stage '${currentState.phase}' is not defined.`);
@@ -166,8 +192,13 @@ export function createWorkflowExecutionApplication(dependencies) {
         writeDiagnostic(dependencies.writeDiagnostic, 'workflow-role-started', workflowRunId,
           { role: stage.role, phase: stage.id });
         try {
+          const inspectTokens = onPromptInspectionEvent && typeof countTokens === 'function'
+            ? createPromptInspectionTokenCounter({ countTokens, onPromptInspectionEvent }) : countTokens;
           await compressAccumulatedContext({ config, task: currentTask, state: currentState,
-            roles: currentTask.roles, executeRole, countTokens, saveState, saveContext });
+            roles: currentTask.roles, executeRole,
+            countTokens: inspectTokens ? (countConfig, value) => inspectTokens(countConfig, value,
+              { phase: stage.id, role: stage.role }) : undefined,
+            saveState, saveContext });
           const baseInput = getPhaseInput(currentTask, currentState, stage.id);
           if (stage.role === 'executor' && typeof dependencies.getAllowedCommands === 'function') {
             baseInput.allowed_commands = await dependencies.getAllowedCommands(structuredClone(currentTask));
@@ -183,10 +214,13 @@ export function createWorkflowExecutionApplication(dependencies) {
               state: structuredClone(currentState) })
             : undefined;
           let result = await executeRole({ role: structuredClone(role), availableRoles: structuredClone(currentTask.roles), input, config: structuredClone(config),
+            phase: stage.id, ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
             ...(validateExecutorOutput ? { validateResult: validateExecutorOutput } : {}),
             ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, maxWorkflowRoles) } : {}) });
           let stageCommit = { files_changed: [], commands_run: [] };
           if (stage.role === 'core') {
+            assertCoreWorkflowMatchesRequest(currentTask.goal, result,
+              currentTask.roles.filter((candidate) => !internalRoleIds.has(candidate.id)).map((candidate) => candidate.id));
             currentTask = installDesignedWorkflow(currentTask, result, {
               maxWorkflowRoles,
               state: currentState,
@@ -213,6 +247,7 @@ export function createWorkflowExecutionApplication(dependencies) {
           currentState = nextWorkflowState(currentState, currentTask.workflow, completedStage, result);
           currentState.history[currentState.history.length - 1] = entry;
           await saveState(structuredClone(currentState), saveContext);
+          stepsCompletedThisCall += 1;
           writeDiagnostic(dependencies.writeDiagnostic, 'workflow-role-completed', workflowRunId,
             { role: stage.role, phase: stage.id });
         } catch (error) {
@@ -225,9 +260,9 @@ export function createWorkflowExecutionApplication(dependencies) {
         }
       }
       if (currentState.phase !== currentTask.workflow.terminal_state) {
-        throw Object.assign(new Error('Workflow did not reach its terminal state within the configured role limit.'), {
-          code: 'WORKFLOW_STEP_LIMIT',
-        });
+        writeDiagnostic(dependencies.writeDiagnostic, 'workflow-run-paused', workflowRunId,
+          { phase: currentState.phase, completed_steps: stepsCompletedThisCall });
+        return { task: currentTask, state: currentState, complete: false, steps_completed: stepsCompletedThisCall };
       }
       const reporter = [...currentState.history].reverse().find((entry) => entry.role === 'reporter' && entry.status === 'complete');
       if (typeof reporter?.result?.response_text !== 'string' || !reporter.result.response_text.trim()) {
@@ -235,7 +270,8 @@ export function createWorkflowExecutionApplication(dependencies) {
       }
       writeDiagnostic(dependencies.writeDiagnostic, 'workflow-run-completed', workflowRunId,
         { final_phase: currentState.phase });
-      return { task: currentTask, state: currentState, response_text: reporter.result.response_text };
+      return { task: currentTask, state: currentState, complete: true, steps_completed: stepsCompletedThisCall,
+        response_text: reporter.result.response_text };
     } catch (error) {
       writeDiagnostic(dependencies.writeDiagnostic, 'workflow-run-failed', workflowRunId,
         { error_code: errorCode(error) });

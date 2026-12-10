@@ -430,14 +430,24 @@
         <p id="selected-session" role="status" aria-live="polite">セッションを選択していません。</p>
         <p id="workflow-status" role="status" aria-live="polite" aria-atomic="true"></p>
         <div class="conversation-header-actions">
+          <button id="session-branch-map-open" type="button" hidden>会話マップ</button>
           <button id="temporary-chat-open" type="button">一時チャットを開く</button>
         </div>
+        <dialog id="session-branch-map-dialog" class="review-dialog session-branch-map-dialog" aria-labelledby="session-branch-map-title" aria-describedby="session-branch-map-description">
+          <h3 id="session-branch-map-title">会話の分岐</h3>
+          <p id="session-branch-map-description">分岐を選ぶと、そのセッションに切り替わります。現在のセッションを確認して選択してください。</p>
+          <ul id="session-branch-map-list" aria-label="セッションの分岐一覧"></ul>
+          <div class="dialog-actions">
+            <button id="session-branch-map-cancel" type="button" autofocus>キャンセル</button>
+            <button id="session-branch-map-select" class="primary-action" type="button" disabled>選択したセッションを開く</button>
+          </div>
+        </dialog>
         <details id="side-chat-details" class="composer-secondary-tools">
           <summary>追加の会話</summary>
           <button id="side-chat-open" type="button" disabled>選択中の会話でサイドチャット</button>
         </details>
         <ol id="conversation-entries" aria-label="会話履歴"></ol>
-        <form id="conversation-form">
+        <form id="conversation-form" novalidate>
           <label for="conversation-request">依頼</label>
           <div id="conversation-composer-tools" class="conversation-header-actions" role="group" aria-label="依頼入力の補助操作">
             <button id="expand-composer" type="button" hidden>入力欄を拡大</button>
@@ -450,6 +460,14 @@
             <textarea id="conversation-request" name="request" required maxlength="32768" rows="4" disabled aria-keyshortcuts="Control+Enter Control+B Control+I Control+K"></textarea>
             <button id="conversation-submit" type="submit" disabled>実行</button>
           </div>
+          <label id="prompt-inspection-option"><input id="prompt-inspection-enabled" type="checkbox" disabled>今回の実行でプロンプト検査を有効にする</label>
+          <button id="prompt-inspection-open" type="button" hidden disabled>今回の検査内容を表示</button>
+          <section id="request-queue-panel" hidden aria-labelledby="request-queue-title">
+            <h3 id="request-queue-title">順番待ち</h3>
+            <p id="request-queue-status" role="status" aria-live="polite"></p>
+            <ol id="request-queue-list" aria-label="順番待ちの依頼"></ol>
+          </section>
+          <button id="continue-reporter" type="submit" formnovalidate disabled>回答の続きを生成</button>
           <fieldset id="workspace-reference-tools" disabled>
             <legend>参考文書の添付</legend>
             <button id="workspace-reference-pick" type="button">workspace文書を選択</button>
@@ -531,6 +549,32 @@
               <button id="session-tags-save" class="primary-action" type="button">タグを保存</button>
           </div>
         </dialog>
+        <dialog id="session-snapshot-dialog" class="review-dialog session-snapshot-dialog" aria-labelledby="session-snapshot-title" aria-describedby="session-snapshot-description">
+          <h3 id="session-snapshot-title">セッションの復帰点</h3>
+          <p id="session-snapshot-description">現在の会話、作業状態、作業ファイルを名前付きで保存し、後から復元できます。</p>
+          <form id="session-snapshot-create-form">
+            <label for="session-snapshot-name">復帰点の名前</label>
+            <input id="session-snapshot-name" maxlength="64" autocomplete="off" required>
+            <button id="session-snapshot-create" class="primary-action" type="submit">復帰点を作成</button>
+          </form>
+          <h4 id="session-snapshot-list-title">保存済みの復帰点</h4>
+          <ul id="session-snapshot-list" aria-labelledby="session-snapshot-list-title"></ul>
+          <p id="session-snapshot-storage" role="status" aria-live="polite"></p>
+          <p id="session-snapshot-status" role="status" aria-live="polite"></p>
+          <div class="dialog-actions">
+            <button id="session-snapshot-close" type="button" autofocus>閉じる</button>
+            <button id="session-snapshot-cleanup" type="button">未参照データを整理</button>
+          </div>
+        </dialog>
+        <dialog id="session-snapshot-confirm-dialog" class="confirmation-dialog" aria-labelledby="session-snapshot-confirm-title" aria-describedby="session-snapshot-confirm-message">
+          <h3 id="session-snapshot-confirm-title">操作を確認</h3>
+          <p id="session-snapshot-confirm-message"></p>
+          <p id="session-snapshot-confirm-status" role="status" aria-live="polite"></p>
+          <div class="dialog-actions">
+            <button id="session-snapshot-confirm-cancel" type="button" autofocus>キャンセル</button>
+            <button id="session-snapshot-confirm-action" class="danger" type="button">実行する</button>
+          </div>
+        </dialog>
         <dialog id="web-search-dialog" aria-labelledby="web-search-title">
           <h3 id="web-search-title">Web検索とページ読取</h3>
           <p>検索はこのボタンを押したときだけ実行します。結果とページ本文は未検証の外部情報です。</p>
@@ -556,6 +600,18 @@
             <div class="quick-request-actions">
               <button id="quick-request-variables-cancel" type="button">キャンセル</button>
               <button id="quick-request-variables-apply" type="submit">下書きへ挿入する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="request-queue-edit-dialog" aria-labelledby="request-queue-edit-title">
+          <h3 id="request-queue-edit-title">順番待ちの依頼を編集</h3>
+          <form id="request-queue-edit-form">
+            <label for="request-queue-edit-text">依頼本文</label>
+            <textarea id="request-queue-edit-text" required maxlength="100000" rows="8"></textarea>
+            <p id="request-queue-edit-status" role="status" aria-live="polite"></p>
+            <div class="quick-request-actions">
+              <button id="request-queue-edit-cancel" type="button" autofocus>キャンセル</button>
+              <button id="request-queue-edit-save" type="submit">依頼を更新する</button>
             </div>
           </form>
         </dialog>
@@ -616,6 +672,20 @@
             <div class="quick-request-actions">
               <button id="msty-import-cancel" type="button" autofocus>キャンセル</button>
               <button id="msty-import-save" type="submit">確認した内容を保存する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="knowledge-note-import-dialog" aria-labelledby="knowledge-note-import-title">
+          <h3 id="knowledge-note-import-title">プロジェクト知識メモ</h3>
+          <form id="knowledge-note-import-form">
+            <p>内容を確認・編集できます。保存を実行するまでプロジェクトの知識メモは変更されません。</p>
+            <p id="knowledge-note-import-summary" role="status" aria-live="polite"></p>
+            <label for="knowledge-note-import-json">知識メモカタログJSON</label>
+            <textarea id="knowledge-note-import-json" required maxlength="1048576" rows="14" spellcheck="false"></textarea>
+            <p id="knowledge-note-import-status" role="status" aria-live="polite"></p>
+            <div class="quick-request-actions">
+              <button id="knowledge-note-import-cancel" type="button" autofocus>キャンセル</button>
+              <button id="knowledge-note-import-save" type="submit">確認した内容を保存する</button>
             </div>
           </form>
         </dialog>
@@ -727,6 +797,51 @@
             <button id="temporary-chat-send" type="submit">送信</button>
             <button id="temporary-chat-close" type="button" autofocus>閉じる</button>
           </form>
+        </dialog>
+        <dialog id="workspace-artifact-preview-dialog" class="review-dialog" aria-labelledby="workspace-artifact-preview-title">
+          <h3 id="workspace-artifact-preview-title">作業成果物をプレビュー</h3>
+          <p id="workspace-artifact-preview-status" role="status" aria-live="polite"></p>
+          <ul id="workspace-artifact-preview-list" aria-label="変更された作業ファイル"></ul>
+          <section id="workspace-artifact-preview-content" hidden aria-labelledby="workspace-artifact-preview-path">
+            <h4 id="workspace-artifact-preview-path"></h4>
+            <pre id="workspace-artifact-preview-text"></pre>
+          </section>
+          <button id="workspace-artifact-preview-close" type="button" autofocus>閉じる</button>
+        </dialog>
+        <dialog id="related-conversation-search-dialog" class="review-dialog" aria-labelledby="related-conversation-search-title" aria-describedby="related-conversation-search-description">
+          <h3 id="related-conversation-search-title">関連する会話を意味検索</h3>
+          <p id="related-conversation-search-description">現在のセッションにあるユーザー依頼と最終回答だけを、設定済みのloopback Embeddingで検索します。結果は読み取り専用で、依頼や会話履歴には追加・保存されません。</p>
+          <form id="related-conversation-search-form">
+            <label for="related-conversation-search-query">検索語</label>
+            <input id="related-conversation-search-query" type="search" required maxlength="4096" autocomplete="off" />
+            <p id="related-conversation-search-status" role="status" aria-live="polite"></p>
+            <ol id="related-conversation-search-results" aria-label="関連する会話"></ol>
+            <div class="quick-request-actions">
+              <button id="related-conversation-search-close" type="button" autofocus>閉じる</button>
+              <button id="related-conversation-search-submit" type="submit">検索する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="session-summary-dialog" class="review-dialog" aria-labelledby="session-summary-title" aria-describedby="session-summary-description">
+          <h3 id="session-summary-title">セッション要約</h3>
+          <p id="session-summary-description">この要約は利用者が管理するメモとして保存され、エージェントの入力には自動挿入されません。</p>
+          <label for="session-summary-editor">要約</label>
+          <textarea id="session-summary-editor" maxlength="32768" rows="12"></textarea>
+          <p id="session-summary-status" role="status" aria-live="polite"></p>
+          <div class="quick-request-actions">
+            <button id="session-summary-close" type="button" autofocus>キャンセル</button>
+            <button id="session-summary-generate" type="button">会話履歴から要約を生成</button>
+            <button id="session-summary-save" type="button">保存する</button>
+          </div>
+        </dialog>
+        <dialog id="prompt-inspection-dialog" class="review-dialog" aria-labelledby="prompt-inspection-title" aria-describedby="gui_inspect_prompt_message">
+          <h3 id="prompt-inspection-title">今回の実行内容</h3>
+          <p id="gui_inspect_prompt_message">各ロールへ渡す要求とTokenizer計測を表示します。内容はこの実行中だけ保持され、閉じるかセッションを切り替えると破棄されます。</p>
+          <label for="prompt-inspection-output">送信要求と計測結果</label>
+          <textarea id="prompt-inspection-output" readonly rows="16" spellcheck="false"></textarea>
+          <div class="quick-request-actions">
+            <button id="prompt-inspection-close" type="button" autofocus>閉じる</button>
+          </div>
         </dialog>
       </section>
       </div>

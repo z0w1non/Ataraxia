@@ -38,6 +38,24 @@ test('the Electron bootstrap logs an application module evaluation failure and e
   assert.deepEqual(calls.at(-1), ['exit', 1]);
 });
 
+test('ordinary Electron startup acquires the native lock before importing the GUI and keeps diagnostic commands independent', async () => {
+  const bootstrap = await readFile(new URL('../../src/electron/bootstrap.js', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const lockPosition = bootstrap.indexOf('requestElectronSingleInstanceLock({ app, configPath: applicationConfigPath');
+  const mainImportPosition = bootstrap.indexOf("await import('./main.js')");
+  assert.ok(lockPosition >= 0 && mainImportPosition > lockPosition,
+    '二重起動lockを取得できた後にだけGUI entryをimportしてください');
+  assert.ok(bootstrap.indexOf("process.argv.includes('--diagnose-workflow')") < lockPosition);
+  assert.ok(bootstrap.indexOf("process.argv.includes('--collect-diagnostics')") < lockPosition);
+  assert.match(bootstrap, /if \(!lock\.acquired\)[\s\S]*?application-secondary-instance-exit[\s\S]*?return;/u);
+  assert.match(bootstrap, /resolveElectronConfigPath\(\{ argv: process\.argv, userDataRoot/u);
+  assert.match(main, /readJsonFallback\(fileSystem, applicationConfigPath/u);
+  assert.match(main, /writeJsonAtomically\(applicationConfigPath,/u);
+  assert.doesNotMatch(main, /path\.join\(userDataRoot, 'config\.json'\)/u,
+    '外部指定された設定pathの読込・保存をuserData既定pathへ戻さないでください');
+  assert.match(main, /resolveElectronConfiguredPath\(configurationRoot/u);
+});
+
 test('packaged diagnostics command creates and reveals the ZIP without importing the main GUI', async () => {
   const { runDiagnosticsMode } = await import('../../src/electron/diagnostics-mode.js');
   const calls = [];
@@ -60,7 +78,28 @@ test('packaged GUI smoke captures and publishes measured GUI geometry', async ()
   const runner = await readFile(new URL('../run-packaged-electron-smoke.js', import.meta.url), 'utf8');
   assert.match(runner, /summarizePackagedGuiSmokeOutput\(guiResult\.stdout\)/u);
   assert.match(runner, /packagedGuiEvidence/u);
-  assert.match(runner, /run\(process\.execPath,[\s\S]*?\}, true\)/u);
+  assert.match(runner, /ATARAXIA_GUI_SMOKE_TRACE:\s*'1'/u,
+    '配布版GUI smokeは段階名を出力して停止位置を追跡できるようにしてください');
+  assert.match(runner, /run\(process\.execPath,[\s\S]*?captureOutput:\s*true/u);
+  assert.doesNotMatch(runner, /process\.(?:stdout|stderr)\.write\(chunk\)/u,
+    '子GUIの全診断JSONを端末へ複製せず、集約した結果と失敗診断だけを出力してください');
+  assert.match(runner, /const packagedGuiSummary\s*=\s*\{[\s\S]*?layoutSamples:[\s\S]*?openedDialogs:[\s\S]*?zoomedDialogs:/u,
+    '配布smokeの標準出力はレイアウト・dialogの検査件数と要約へ圧縮してください');
+  assert.match(runner, /packagedGuiEvidence:\s*packagedGuiSummary/u,
+    '検査済みの配布GUI結果を簡潔な構造化要約として提出してください');
+});
+
+test('packaged smoke bounds build and GUI waits and terminates timed-out process trees', async () => {
+  const runner = await readFile(new URL('../run-packaged-electron-smoke.js', import.meta.url), 'utf8');
+  assert.match(runner, /PACKAGING_TIMEOUT_MS\s*=\s*240_000/u);
+  assert.match(runner, /PACKAGED_GUI_TIMEOUT_MS\s*=\s*180_000/u);
+  assert.match(runner, /createProcessTreeTerminator/u);
+  assert.match(runner, /detached:\s*process\.platform\s*!==\s*'win32'/u);
+  assert.match(runner, /timedOut/u);
+  assert.match(runner, /terminateProcessTree\(child/u);
+  assert.match(runner, /timeoutMs:\s*PACKAGING_TIMEOUT_MS/u);
+  assert.match(runner, /timeoutMs:\s*PACKAGED_GUI_TIMEOUT_MS/u);
+  assert.match(runner, /timed out after/u);
 });
 
 test('packaged workflow diagnosis writes a private-data-free report and reveals it without loading the GUI', async () => {
@@ -117,6 +156,15 @@ test('test wrappers initialize an ignored evidence directory on a clean CI check
   assert.match(ignore, /^tests-node\/evidence\/$/mu);
   assert.match(smokeRunner, /await mkdir\(evidenceDirectory, \{ recursive: true \}\)/u);
   assert.doesNotMatch(evidencePruner, /await mkdir\(evidenceDirectory, \{ recursive: true \}\)/u);
+});
+
+test('通常Nodeテストsuiteは有限の期限でprocess treeを停止し、timeoutを失敗として記録する', async () => {
+  const testRunner = await readFile(new URL('../run-test-and-prune.js', import.meta.url), 'utf8');
+  assert.match(testRunner, /createSmokeChildRunner/u);
+  assert.match(testRunner, /TEST_SUITE_TIMEOUT_MS\s*=\s*60_000\s*;/u);
+  assert.match(testRunner, /timeoutMs:\s*TEST_SUITE_TIMEOUT_MS/u);
+  assert.match(testRunner, /timedOut/u);
+  assert.match(testRunner, /terminateProcessTree|createSmokeChildRunner/u);
 });
 
 test('local test and smoke runs prune their generated evidence unless CI explicitly retains it', async () => {

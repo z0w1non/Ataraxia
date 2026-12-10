@@ -28,6 +28,14 @@ test('model filesystem adapter lists supported files recursively, sorts paths, a
   ]);
 });
 
+test('model inventory uses host-locale-independent UTF-16 ordering', async () => {
+  const root = path.resolve('synthetic-model-root');
+  const names = ['Z.gguf', 'a.gguf', 'ä.gguf', '2.gguf', '10.gguf'];
+  const adapter = createModelFileSystemAdapter({ async readdir() { return names.map((name) => entry(name, 'file')); } });
+  const files = await adapter.listModelFiles(root);
+  assert.deepEqual(files.map((item) => item.name), ['10.gguf', '2.gguf', 'Z.gguf', 'a.gguf', 'ä.gguf']);
+});
+
 test('model filesystem adapter treats a missing configured directory as an empty inventory', async () => {
   const adapter = createModelFileSystemAdapter({ async readdir() { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); } });
   assert.deepEqual(await adapter.listModelFiles(path.resolve('missing-model-root'), ['.gguf']), []);

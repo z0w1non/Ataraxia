@@ -11,13 +11,26 @@ import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-po
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
 const logs = [];
-const fixtureServerSource = "const http=require('node:http');const server=http.createServer((req,res)=>{if(req.url!=='/api/v1/model'){res.writeHead(404).end();return}res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({result:'synthetic-smoke-model'}))});server.listen(Number(process.argv[1]),'127.0.0.1')";
+const fixtureServerSource = `const {spawn}=require('node:child_process');
+const http=require('node:http');
+const descendant=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});
+const server=http.createServer((req,res)=>{
+  if(req.url==='/api/v1/process-tree'){
+    res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({descendant_pid:descendant.pid}));return;
+  }
+  if(req.url!=='/api/v1/model'){res.writeHead(404).end();return}
+  res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({result:'synthetic-smoke-model'}));
+});
+server.listen(Number(process.argv[1]),'127.0.0.1')`;
 const probe = createHttpServer();
 let child;
 let portNumber;
 let started = false;
 let stopped = false;
 let readinessResponse = false;
+let descendantPid;
+let descendantStarted = false;
+let descendantStopped = false;
 let listenerClosed = false;
 const requests = [];
 let failure;
@@ -31,6 +44,20 @@ async function fetchLoopback(...args) {
     requests.push({ error_code: error?.cause?.code ?? error?.code ?? 'FETCH_FAILED' });
     throw error;
   }
+}
+
+function isProcessRunning(pid) {
+  try { process.kill(pid, 0); return true; }
+  catch (error) { if (error?.code === 'ESRCH') return false; return true; }
+}
+
+async function waitForProcessState(pid, running, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (isProcessRunning(pid) === running) return true;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  return isProcessRunning(pid) === running;
 }
 
 try {
@@ -71,9 +98,19 @@ try {
   const model = await response.json();
   readinessResponse = response.status === 200 && model.result === 'synthetic-smoke-model';
   assert.equal(readinessResponse, true);
+  const processTreeResponse = await fetchLoopback(`http://127.0.0.1:${portNumber}/api/v1/process-tree`, {
+    method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(2000),
+  });
+  const processTree = await processTreeResponse.json();
+  descendantPid = processTreeResponse.status === 200 ? processTree.descendant_pid : undefined;
+  assert.equal(Number.isSafeInteger(descendantPid) && descendantPid > 0, true, 'fixture child must report its descendant PID');
+  descendantStarted = await waitForProcessState(descendantPid, true);
+  assert.equal(descendantStarted, true, 'fixture descendant must be running before the application stops its process tree');
   await application.stop();
   stopped = child.raw.exitCode !== null || child.raw.signalCode !== null;
   assert.equal(stopped, true, 'stop must wait until the direct child exits');
+  descendantStopped = await waitForProcessState(descendantPid, false);
+  assert.equal(descendantStopped, true, 'stop must terminate the descendant in the same process tree');
   try {
     await fetchLoopback(`http://127.0.0.1:${portNumber}/api/v1/model`, { signal: AbortSignal.timeout(1000) });
   } catch { listenerClosed = true; }
@@ -92,6 +129,10 @@ try {
       await Promise.race([new Promise((resolve) => child.raw.once('exit', resolve)), new Promise((resolve) => setTimeout(resolve, 2000))]);
     }
   }
+  if (Number.isSafeInteger(descendantPid) && isProcessRunning(descendantPid)) {
+    try { process.kill(descendantPid, 'SIGKILL'); } catch {}
+    await waitForProcessState(descendantPid, false, 2000);
+  }
 }
 
 const evidence = {
@@ -103,6 +144,9 @@ const evidence = {
   child_pid: child?.pid ?? null,
   child_exit_code: child?.raw.exitCode ?? null,
   child_signal: child?.raw.signalCode ?? null,
+  child_descendant_pid: descendantPid ?? null,
+  child_descendant_started: descendantStarted,
+  child_descendant_stopped: descendantStopped,
   application_reported_ready: started,
   readiness_endpoint_verified: readinessResponse,
   child_loopback_bind_verified: started && readinessResponse,

@@ -43,8 +43,14 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(await bridge.projects.getSettings('Research'), 'Research');
   assert.deepEqual(await bridge.projects.setCoreWorkflowEnabled('Research', false), 'Research');
   assert.deepEqual(await bridge.sessions.list('Research'), 'Research');
+  await bridge.sessions.getSummary('Research', 'session-a');
+  await bridge.sessions.saveSummary('Research', 'session-a', 'handover');
+  await bridge.sessions.generateSummary('operation', 'Research', 'session-a');
+  await bridge.sessions.cancelSummary('operation');
+  await bridge.sessions.restorePreviousSummary('Research', 'session-a');
   assert.deepEqual(await bridge.sessions.search('term OR other'), 'term OR other');
   assert.deepEqual(await bridge.sessions.recent(), []);
+  assert.deepEqual(await bridge.sessions.getBranchNavigation('Research', 'session-a'), 'Research');
   assert.deepEqual(await bridge.sessions.create('Research', 'New session'), 'Research');
   assert.deepEqual(await bridge.sessions.branch('Research', 'session-a', 2), 'Research');
   assert.deepEqual(await bridge.sessions.setTags('Research', 'session-a', ['one']), 'Research');
@@ -53,9 +59,17 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(await bridge.sessions.setPinned('Research', 'session-a', true), 'Research');
   assert.deepEqual(await bridge.sessions.setArchived('Research', 'session-a', true), 'Research');
   assert.deepEqual(await bridge.sessions.setUnread('Research', 'session-a', true), 'Research');
+  assert.deepEqual(await bridge.sessions.listCheckpoints('Research', 'session-a'), 'Research');
+  assert.deepEqual(await bridge.sessions.createCheckpoint('Research', 'session-a', 'Before release'), 'Research');
+  assert.deepEqual(await bridge.sessions.restoreCheckpoint('Research', 'session-a', 'Before release'), 'Research');
+  assert.deepEqual(await bridge.sessions.deleteCheckpoint('Research', 'session-a', 'Before release'), 'Research');
+  assert.deepEqual(await bridge.sessions.getSnapshotStorage('Research', 'session-a'), 'Research');
+  assert.deepEqual(await bridge.sessions.cleanupSnapshotOrphans('Research', 'session-a', 2, 128), 'Research');
   assert.deepEqual(await bridge.sessions.getCommandApprovals('Research', 'session-a'), 'Research');
   assert.deepEqual(await bridge.sessions.updateCommandApprovals('Research', 'session-a', ['git_status']), 'Research');
   assert.deepEqual(await bridge.conversation.get('Research', 'session-a'), 'Research');
+  assert.deepEqual(await bridge.conversation.searchRelated('Research', 'session-a', 'checkpoint'), 'Research');
+  assert.deepEqual(await bridge.conversation.canContinueReporter('Research', 'session-a'), 'Research');
   assert.deepEqual(await bridge.conversation.exportToClipboard('Research', 'session-a', 'json'), 'Research');
   assert.deepEqual(await bridge.conversation.copyCodeBlocks('```ts\nconst x = 1;\n```'), '```ts\nconst x = 1;\n```');
   assert.deepEqual(await bridge.conversation.saveToFile('Research', 'session-a', 'json'), 'Research');
@@ -65,6 +79,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(await bridge.conversation.addRequest('Research', 'session-a', 'Help'), 'Research');
   assert.deepEqual(await bridge.conversation.setCandidateFavorite('Research', 'session-a', 'request', 'candidate', true), 'Research');
   assert.deepEqual(await bridge.conversation.selectCandidate('Research', 'session-a', 2, 'request', 'candidate'), 'Research');
+  assert.deepEqual(await bridge.conversation.listWorkspaceArtifacts('Research', 'session-a', 2, 'candidate'), 'Research');
+  assert.deepEqual(await bridge.conversation.readWorkspaceArtifact('Research', 'session-a', 2, 'candidate', 'result.md'), 'Research');
   assert.deepEqual(await bridge.conversation.compareModels('operation', { projectName: 'Research' }), 'operation');
   assert.deepEqual(await bridge.conversation.cancelModelComparison('operation'), 'operation');
   assert.deepEqual(await bridge.conversation.translateMessage('operation', 'Hello', 'Japanese'), 'operation');
@@ -75,6 +91,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   const referencePaths = ['docs/brief.md'];
   const referenceHashes = { 'docs/brief.md': 'a'.repeat(64) };
   assert.deepEqual(await bridge.conversation.runWorkflow('Research', 'session-a', 'Help', referencePaths, referenceHashes), 'Research');
+  await bridge.conversation.runWorkflow('Research', 'session-a', 'Inspect', undefined, undefined, false, true);
   const refinementInput = { projectName: 'Research', sessionId: 'session-a', requestId: 'request' };
   assert.deepEqual(await bridge.conversation.previewRefinement(refinementInput), refinementInput);
   assert.deepEqual(await bridge.conversation.acceptRefinement({ preview_id: 'preview' }, 'Edited'), { preview_id: 'preview' });
@@ -161,6 +178,10 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(await bridge.mstyPrompts.previewImport('Research'), 'Research');
   const mstySave = { projectName: 'Research', fingerprint: 'a'.repeat(64), catalog: {} };
   assert.deepEqual(await bridge.mstyPrompts.saveImport(mstySave), mstySave);
+  assert.deepEqual(await bridge.knowledgeNotes.prepareEdit('Research'), 'Research');
+  assert.deepEqual(await bridge.knowledgeNotes.previewImport('Research'), 'Research');
+  const knowledgeNoteSave = { projectName: 'Research', fingerprint: 'd'.repeat(64), catalog: { notes: [] } };
+  assert.deepEqual(await bridge.knowledgeNotes.saveImport(knowledgeNoteSave), knowledgeNoteSave);
   assert.deepEqual(await bridge.personalMemories.preview(), []);
   const memorySave = { fingerprint: 'c'.repeat(64), json: '{"schema_version":1,"entries":[]}' };
   assert.deepEqual(await bridge.personalMemories.save(memorySave), memorySave);
@@ -185,8 +206,14 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:projects:get-settings', 'Research'],
     ['ataraxia:projects:set-core-workflow', 'Research', false],
     ['ataraxia:sessions:list', 'Research'],
+    ['ataraxia:sessions:summary:get', 'Research', 'session-a'],
+    ['ataraxia:sessions:summary:save', 'Research', 'session-a', 'handover'],
+    ['ataraxia:sessions:summary:generate', 'operation', 'Research', 'session-a'],
+    ['ataraxia:sessions:summary:cancel', 'operation'],
+    ['ataraxia:sessions:summary:restore-previous', 'Research', 'session-a'],
     ['ataraxia:sessions:search', 'term OR other'],
     ['ataraxia:sessions:recent'],
+    ['ataraxia:sessions:branch-navigation', 'Research', 'session-a'],
     ['ataraxia:sessions:create', 'Research', 'New session'],
     ['ataraxia:sessions:branch', 'Research', 'session-a', 2],
     ['ataraxia:sessions:set-tags', 'Research', 'session-a', ['one']],
@@ -195,9 +222,17 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:sessions:set-pinned', 'Research', 'session-a', true],
     ['ataraxia:sessions:set-archived', 'Research', 'session-a', true],
     ['ataraxia:sessions:set-unread', 'Research', 'session-a', true],
+    ['ataraxia:sessions:checkpoints:list', 'Research', 'session-a'],
+    ['ataraxia:sessions:checkpoints:create', 'Research', 'session-a', 'Before release'],
+    ['ataraxia:sessions:checkpoints:restore', 'Research', 'session-a', 'Before release'],
+    ['ataraxia:sessions:checkpoints:delete', 'Research', 'session-a', 'Before release'],
+    ['ataraxia:sessions:snapshots:storage', 'Research', 'session-a'],
+    ['ataraxia:sessions:snapshots:cleanup-orphans', 'Research', 'session-a', 2, 128],
     ['ataraxia:sessions:get-command-approvals', 'Research', 'session-a'],
     ['ataraxia:sessions:update-command-approvals', 'Research', 'session-a', ['git_status']],
     ['ataraxia:conversation:get', 'Research', 'session-a'],
+    ['ataraxia:conversation:search-related', 'Research', 'session-a', 'checkpoint'],
+    ['ataraxia:conversation:can-continue-reporter', 'Research', 'session-a'],
     ['ataraxia:conversation:export-to-clipboard', 'Research', 'session-a', 'json'],
     ['ataraxia:conversation:copy-code-blocks', '```ts\nconst x = 1;\n```'],
     ['ataraxia:conversation:save-to-file', 'Research', 'session-a', 'json'],
@@ -207,6 +242,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:conversation:add-request', 'Research', 'session-a', 'Help'],
     ['ataraxia:conversation:set-candidate-favorite', 'Research', 'session-a', 'request', 'candidate', true],
     ['ataraxia:conversation:select-candidate', 'Research', 'session-a', 2, 'request', 'candidate'],
+    ['ataraxia:conversation:workspace-artifacts', 'Research', 'session-a', 2, 'candidate'],
+    ['ataraxia:conversation:read-workspace-artifact', 'Research', 'session-a', 2, 'candidate', 'result.md'],
     ['ataraxia:conversation:compare-models', 'operation', { projectName: 'Research' }],
     ['ataraxia:conversation:cancel-model-comparison', 'operation'],
     ['ataraxia:conversation:translate-message', 'operation', 'Hello', 'Japanese'],
@@ -215,6 +252,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:temporary-chat:turn', 'operation', { schema_version: 1, messages: [] }, 'Hello'],
     ['ataraxia:temporary-chat:cancel', 'operation'],
     ['ataraxia:conversation:run-workflow', 'Research', 'session-a', 'Help', referencePaths, referenceHashes],
+    ['ataraxia:conversation:run-workflow', 'Research', 'session-a', 'Inspect', undefined, undefined, false, true],
     ['ataraxia:conversation:refinement-preview', refinementInput],
     ['ataraxia:conversation:refinement-accept', { preview_id: 'preview' }, 'Edited'],
     ['ataraxia:conversation:refinement-cancel', { preview_id: 'preview' }],
@@ -297,6 +335,9 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:prompt-versions:restore', versionInput],
     ['ataraxia:msty-prompts:preview-import', 'Research'],
     ['ataraxia:msty-prompts:save-import', mstySave],
+    ['ataraxia:knowledge-notes:prepare-edit', 'Research'],
+    ['ataraxia:knowledge-notes:preview-import', 'Research'],
+    ['ataraxia:knowledge-notes:save-import', knowledgeNoteSave],
     ['ataraxia:personal-memories:preview'],
     ['ataraxia:personal-memories:save', memorySave],
     ['ataraxia:personal-memories:search', { query: 'term' }],
@@ -312,7 +353,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:agent-profiles:set-project', 'Research', 'writer'],
     ['ataraxia:agent-profiles:resolve', 'Research', 'session-a'],
   ]);
-  assert.equal(Object.keys(bridge).join(','), 'projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,ui,promptAutocomplete,followUpSuggestions,quickRequests,promptComponents,promptVersions,mstyPrompts,personalMemories,agentProfiles,jsonRepair');
+  assert.equal(Object.keys(bridge).join(','), 'projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,ui,promptAutocomplete,followUpSuggestions,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,agentProfiles,jsonRepair');
   assert.deepEqual(Object.keys(bridge.promptAutocomplete), ['suggest', 'cancel']);
   assert.deepEqual(Object.keys(bridge.followUpSuggestions), ['suggest', 'cancel']);
   assert.deepEqual(Object.keys(bridge.jsonRepair), ['onRequest', 'respond', 'onCompleted']);
@@ -332,8 +373,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.openApi), ['listServers', 'updateServers', 'discover', 'run', 'setCredential', 'getCredentialStatus', 'deleteCredential']);
   assert.deepEqual(Object.keys(bridge.webResearch), ['getSettings', 'updateSettings', 'search', 'readPage']);
   assert.deepEqual(Object.keys(bridge.media), ['pickWorkspaceFile', 'captionImage', 'transcribeAudio']);
-  assert.deepEqual(Object.keys(bridge.sessions), ['list', 'search', 'recent', 'create', 'branch', 'setTags', 'setStatus', 'setPriority', 'setPinned', 'setArchived', 'setUnread', 'getCommandApprovals', 'updateCommandApprovals']);
-  assert.deepEqual(Object.keys(bridge.conversation), ['get', 'exportToClipboard', 'copyCodeBlocks', 'saveToFile', 'importIntoProject', 'completeImport', 'cancelImport', 'addRequest', 'setCandidateFavorite', 'selectCandidate', 'compareModels', 'cancelModelComparison', 'translateMessage', 'cancelTranslation', 'runWorkflow', 'previewRefinement', 'acceptRefinement', 'cancelRefinement']);
+  assert.deepEqual(Object.keys(bridge.sessions), ['list', 'getSummary', 'saveSummary', 'generateSummary', 'cancelSummary', 'restorePreviousSummary', 'getBranchNavigation', 'search', 'recent', 'create', 'branch', 'setTags', 'setStatus', 'setPriority', 'setPinned', 'setArchived', 'setUnread', 'listCheckpoints', 'createCheckpoint', 'restoreCheckpoint', 'deleteCheckpoint', 'getSnapshotStorage', 'cleanupSnapshotOrphans', 'getCommandApprovals', 'updateCommandApprovals']);
+  assert.deepEqual(Object.keys(bridge.conversation), ['get', 'searchRelated', 'canContinueReporter', 'exportToClipboard', 'copyCodeBlocks', 'saveToFile', 'importIntoProject', 'completeImport', 'cancelImport', 'addRequest', 'setCandidateFavorite', 'selectCandidate', 'listWorkspaceArtifacts', 'readWorkspaceArtifact', 'compareModels', 'cancelModelComparison', 'translateMessage', 'cancelTranslation', 'runWorkflow', 'previewRefinement', 'acceptRefinement', 'cancelRefinement']);
   assert.deepEqual(Object.keys(bridge.workspaceReferences), ['pick']);
   assert.deepEqual(Object.keys(bridge.temporaryChat), ['turn', 'cancel']);
   assert.deepEqual(Object.keys(bridge.commands), ['getPolicy', 'updatePolicy']);
@@ -346,5 +387,6 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.promptComponents), ['previewImport', 'saveImport']);
   assert.deepEqual(Object.keys(bridge.promptVersions), ['list', 'save', 'restore']);
   assert.deepEqual(Object.keys(bridge.mstyPrompts), ['previewImport', 'saveImport']);
+  assert.deepEqual(Object.keys(bridge.knowledgeNotes), ['prepareEdit', 'previewImport', 'saveImport']);
   assert.deepEqual(Object.keys(bridge.personalMemories), ['preview', 'save', 'search', 'formatInsertion']);
 });

@@ -58,7 +58,7 @@ export async function collectDiagnosticBundle({ logDirectory, outputPath, sinceD
     if (!info.isFile() || info.isSymbolicLink() || info.mtimeMs < cutoff) continue;
     files.push({ name: entry.name, fullPath, info });
   }
-  files.sort((a, b) => a.info.mtimeMs - b.info.mtimeMs || a.name.localeCompare(b.name));
+  files.sort((a, b) => a.info.mtimeMs - b.info.mtimeMs || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   if (!files.length) throw new Error(`No Ataraxia diagnostic logs were found within the last ${sinceDays} days.`);
   const destination = path.resolve(outputPath ?? path.join(root, `ataraxia-diagnostics-${now().toISOString().replaceAll(/[-:.]/gu, '')}-${randomUUID()}.zip`));
   if (files.some((file) => path.resolve(file.fullPath) === destination)) throw new Error('Diagnostic bundle output cannot replace an input log.');

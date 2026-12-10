@@ -30,9 +30,9 @@
     },
     {
       "id": "run_project_tests",
-      "executable": "pwsh",
-      "arguments_regex": "^-NoProfile -File tests/run_tests\\.ps1$",
-      "timeout_seconds": 600
+      "executable": "node",
+      "arguments_regex": "^tests-node/run-test-and-prune\\.js$",
+      "timeout_seconds": 120
     }
   ]
 }

@@ -10,10 +10,19 @@ import { createProjectApplication } from '../application/project-application.js'
 import { createProjectStore } from '../application/project-store.js';
 import { createSessionApplication } from '../application/session-application.js';
 import { createSessionSearchApplication } from '../application/session-search-application.js';
+import { createRelatedConversationSearchApplication } from '../application/related-conversation-search-application.js';
+import { createSessionSummaryApplication } from '../application/session-summary-application.js';
 import { createSessionStore } from '../application/session-store.js';
 import { createSessionSnapshotStore } from '../application/session-snapshot-store.js';
+import { createSessionSnapshotManagementApplication } from '../application/session-snapshot-management.js';
+import { createWorkspaceArtifactPreviewApplication } from '../application/workspace-artifact-preview-application.js';
 import { createConversationApplication } from '../application/conversation-application.js';
 import { createConversationStore } from '../application/conversation-store.js';
+import { createProjectKnowledgeNoteStore } from '../application/project-knowledge-note-store.js';
+import { createKnowledgeNoteRetrievalApplication } from '../application/knowledge-note-retrieval-application.js';
+import { createKnowledgeNoteImportApplication } from '../application/knowledge-note-import-application.js';
+import { createKnowledgeNoteImportFileAdapter } from './knowledge-note-import-file-adapter.js';
+
 import { createConversationExportApplication } from '../application/conversation-export-application.js';
 import { createConversationImportApplication } from '../application/conversation-import-application.js';
 import { createConversationExportFileAdapter } from './conversation-export-file-adapter.js';
@@ -41,8 +50,9 @@ import { createPromptAutocompleteApplication } from '../application/prompt-autoc
 import { createFollowUpSuggestionsApplication } from '../application/follow-up-suggestions-application.js';
 import { createTemporaryChatApplication } from '../application/temporary-chat-application.js';
 import { createSessionExecutionStore } from '../application/session-execution-store.js';
-import { createSessionWorkflowApplication } from '../application/session-workflow-application.js';
+import { createAgentWorkflowRuntime } from '../composition/agent-workflow-runtime.js';
 import { createWorkspaceExecutionApplication } from '../application/workspace-execution-application.js';
+import { createNodeBoundedRegexMatcher } from '../platform/node-bounded-regex-matcher.js';
 import { createCommandPolicyApplication } from '../application/command-policy-application.js';
 import { createMcpServerApplication } from '../application/mcp-server-application.js';
 import { createModelSettingsApplication } from '../application/model-settings-application.js';
@@ -106,6 +116,7 @@ import { registerProjectIpc } from './project-ipc.js';
 import { createMainWindowOptions } from './window-options.js';
 import { createJsonRepairDialogAdapter } from './json-repair-dialog-adapter.js';
 import { registerElectronApplicationLifecycle } from './app-lifecycle.js';
+import { resolveElectronConfigPath, resolveElectronConfiguredPath } from './config-path.js';
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
 const mainDocumentPath = path.join(currentDirectory, 'index.html');
@@ -115,9 +126,10 @@ const userDataRoot = isGuiSmokeMode()
   : resolveUserDataRoot({
     platform: process.platform,
     localAppData: process.env.LOCALAPPDATA,
-    fallbackUserData: app.getPath('userData'),
+    fallbackUserData: path.join(app.getPath('appData'), app.getName()),
   });
-app.setPath('userData', userDataRoot);
+const applicationConfigPath = resolveElectronConfigPath({ argv: process.argv, userDataRoot, platform: process.platform });
+const configurationRoot = path.dirname(applicationConfigPath);
 const logger = createDiagnosticLogger({
   logDirectory: path.join(userDataRoot, 'logs'),
 });
@@ -145,6 +157,16 @@ let readAgentProfileCatalogForGuiSmoke;
 const pendingJsonRepairApprovals = new Map();
 const smokeExportDestinationAttempts = new Map();
 let smokeExportCancellationBaseline;
+
+function makeSmokeSillyTavernCardPng() {
+  const card = Buffer.from(JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Synthetic Lore Card',
+    character_book: { entries: [{ comment: 'Synthetic village lore', keys: ['village'], content: 'Synthetic Character Book note reviewed in visible UI.' }] } } }), 'utf8');
+  const data = Buffer.from('ccv3\0' + card.toString('base64'), 'ascii');
+  const chunk = Buffer.alloc(12 + data.length); chunk.writeUInt32BE(data.length, 0); chunk.write('tEXt', 4, 'ascii'); data.copy(chunk, 8);
+  let crc = 0xffffffff; for (const byte of chunk.subarray(4, 8 + data.length)) { crc ^= byte; for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0); }
+  chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 8 + data.length);
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), chunk, Buffer.from([0,0,0,0,73,69,78,68,174,66,96,130])]);
+}
 
 function smokeExportCancellationPreservedTarget() {
   if (!smokeExportCancellationBaseline) return false;
@@ -175,18 +197,9 @@ async function readJsonFallback(fileSystem, preferredPath, fallbackPath) {
   }
 }
 
-function resolveConfiguredPath(root, configured, fallbackName) {
-  const value = typeof configured === 'string' && configured.trim() ? configured : fallbackName;
-  const result = path.resolve(root, value);
-  const relative = path.relative(path.resolve(root), result);
-  if (path.isAbsolute(relative) || relative === '..' || relative.startsWith(`..${path.sep}`)) {
-    throw new RangeError('Configured model settings path must stay under the application data root.');
-  }
-  return result;
-}
-
-function classifyUserJsonForRepair(filePath, userDataRoot, projectRoot) {
+function classifyUserJsonForRepair(filePath, userDataRoot, projectRoot, applicationConfigPath) {
   const resolved = path.resolve(filePath);
+  if (resolved === path.resolve(applicationConfigPath)) return 'config';
   const within = (root) => {
     const relative = path.relative(path.resolve(root), resolved);
     return relative && !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`);
@@ -319,6 +332,9 @@ let guiSmokeFollowUpCompletion = 0;
 const guiSmokeSessionPresetRequests = [];
 let guiSmokeExplicitReferenceObserved = false;
 const guiSmokeClipboardWrites = [];
+const guiSmokeArtifactPreviewChangedText = '# 合成preview\n<script>globalThis.previewMustRemainText = true;</script>';
+const guiSmokeArtifactPreviewNewText = '{"result":"合成JSON成果物"}';
+let guiSmokeArtifactPreviewTargetSessionId = '';
 const clipboardPort = isGuiSmokeMode() ? Object.freeze({
   writeText(text) { guiSmokeClipboardText = String(text); guiSmokeClipboardWrites.push(guiSmokeClipboardText); },
   readText() { return guiSmokeClipboardText; },
@@ -344,13 +360,24 @@ function sampleForSchema(schema) {
 }
 
 function createGuiSmokeRole() {
-  return async ({ role, input, outputSchema, config }) => {
+  return async ({ role, input, outputSchema, config, onPromptInspectionEvent }) => {
     const workflowGate = guiSmokeWorkflowGate;
     if (workflowGate) {
       workflowGate.markStarted();
       await workflowGate.promise;
     }
     guiSmokeSessionPresetRequests.push({ role: role.id, override: structuredClone(config?.override ?? null) });
+    const phase = typeof input?.phase === 'string' && input.phase.trim() ? input.phase : role.id;
+    const messages = [
+      { role: 'system', content: `合成system prompt: ${role.id}` },
+      { role: 'user', content: JSON.stringify(input) },
+    ];
+    const responseFormat = { type: 'json_schema', json_schema: { name: `${role.id}_response`, strict: true,
+      schema: outputSchema ?? role.output_schema } };
+    const inspectionBase = { schema_version: 1, phase, role: role.id };
+    onPromptInspectionEvent?.({ ...inspectionBase, event_kind: 'role_input', messages, response_format: responseFormat });
+    onPromptInspectionEvent?.({ ...inspectionBase, event_kind: 'completion_request', endpoint: 'http://localhost:5002/v1/chat/completions',
+      attempt: 0, request: { messages, stream: false, response_format: responseFormat } });
     if (role.id === 'researcher') {
       guiSmokeExplicitReferenceObserved ||= typeof input?.context === 'string'
         && input.context.includes('reference-smoke.md') && input.context.includes('"is_explicit_attachment":true');
@@ -383,7 +410,8 @@ function getProjectRoot() {
     : path.join(userDataRoot, 'projects');
 }
 
-async function runGuiSmoke() {
+async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporterContinuationDiagnostic,
+  createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent } = {}) {
   if (process.argv.includes('--ataraxia-locale-smoke')) return runGuiLocaleSmoke();
   const smokeName = `Smoke-${process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1].slice(0, 8)}`;
   const renamedSmokeName = `${smokeName}-Renamed`;
@@ -391,39 +419,128 @@ async function runGuiSmoke() {
     await mainWindow.webContents.executeJavaScript(`(() => {
       const selector = 'button, input, select, textarea, summary, a, [role="button"], [role="tab"], [role="option"], [role="treeitem"]';
       const events = ['click', 'focusin', 'input', 'change'];
+      const operationEvents = new Set(['click', 'input', 'change']);
+      const stateClasses = new Set(['active', 'selected', 'open', 'closed', 'expanded', 'collapsed', 'hidden', 'disabled',
+        'focused', 'focus-visible', 'busy', 'loading', 'pending', 'checked', 'valid', 'invalid']);
+      const stableKeyFor = (element) => element.id ? 'id:' + element.id : element.getAttribute('data-action')
+        ? 'action:' + element.getAttribute('data-action')
+        : element.matches('button[data-emoji]') && element.dataset.emoji
+          ? 'emoji:' + [...element.dataset.emoji].map((character) => character.codePointAt(0).toString(16)).join('-')
+          : element.matches('#model-profile-media-types input[type="checkbox"]') && ['image', 'audio'].includes(element.value)
+            ? 'model-profile-media:' + element.value
+        : element.tagName.toLowerCase() === 'summary' && element.closest('details')?.id
+          ? 'summary:' + element.closest('details').id : null;
       const observed = new WeakMap();
-      const elements = new Set(document.querySelectorAll(selector));
+      const inspected = new WeakMap();
+      const stableKeys = new WeakMap();
+      const elements = new Set();
+      const rememberElement = (element) => {
+        elements.add(element);
+        if (!stableKeys.has(element)) stableKeys.set(element, stableKeyFor(element));
+      };
+      for (const element of document.querySelectorAll(selector)) rememberElement(element);
       for (const type of events) document.addEventListener(type, (event) => {
         const target = event.target instanceof Element ? event.target.closest(selector) : null;
         if (!target) return;
-        elements.add(target);
+        rememberElement(target);
         const reached = observed.get(target) ?? new Set();
         reached.add(type);
         observed.set(target, reached);
       }, true);
+      window.__ataraxiaGuiSmokeMarkInspected = (selector, assertionId, passed) => {
+        const element = typeof selector === 'string' ? document.querySelector(selector) : selector;
+        if (!element || !element.isConnected || typeof assertionId !== 'string'
+            || !/^[a-z0-9][a-z0-9-]{0,79}$/u.test(assertionId) || passed !== true) {
+          throw new Error('GUI smoke inspection must reference a connected control and a passed stable assertion.');
+        }
+        rememberElement(element);
+        const assertions = inspected.get(element) ?? new Set();
+        assertions.add(assertionId);
+        inspected.set(element, assertions);
+        return true;
+      };
       window.__ataraxiaGuiSmokeOperationCoverage = () => {
         const controls = [...elements].map((element, index) => ({
           id: element.id || null,
-          key: element.id || element.getAttribute('data-action') || element.getAttribute('aria-label') || (element.tagName.toLowerCase() + '-' + (index + 1)),
+          key: element.id || element.getAttribute('data-action') || (element.tagName.toLowerCase() === 'summary'
+            ? 'summary:' + (element.closest('details')?.id || 'unidentified') : element.tagName.toLowerCase() + '-' + (index + 1)),
+          stableKey: stableKeys.get(element) ?? stableKeyFor(element),
           tag: element.tagName.toLowerCase(),
           type: element.getAttribute('type'),
           events: [...(observed.get(element) ?? [])].sort(),
+          inspections: [...(inspected.get(element) ?? [])].sort(),
           disabled: Boolean(element.disabled),
+          readOnly: Boolean(element.readOnly),
           hidden: Boolean(element.hidden || element.closest('[hidden]')),
+          operationState: !element.isConnected ? 'detached'
+            : element.disabled ? 'disabled'
+              : element.hidden || element.closest('[hidden]') ? 'hidden-attribute'
+                : element.closest('dialog:not([open])') ? 'closed-dialog'
+                  : element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')
+                    ? 'collapsed-disclosure'
+                    : !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ? 'css-hidden' : 'visible',
+          operationContext: element.closest('dialog[id], form[id], details[id], [data-view][id]')?.id ?? null,
+          operationPath: (() => {
+            const path = [];
+            for (let node = element; node && path.length < 8; node = node.parentElement) {
+              path.push({ tag: node.tagName.toLowerCase(), id: node.id || null,
+                role: node.getAttribute('role'), action: node.getAttribute('data-action'), classes: [...node.classList],
+                dataAttributes: node.getAttributeNames().filter((name) => name.startsWith('data-')).sort() });
+            }
+            return path;
+          })(),
           visible: element.isConnected
             && element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
             && !element.closest('dialog:not([open])')
             && !(element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')),
         }));
-        const operated = controls.filter((control) => control.events.length > 0).length;
-        return { controlCount: controls.length, operatedControlCount: operated,
-          unoperatedControlCount: controls.length - operated,
-          visibleEnabledControlCount: controls.filter((control) => control.visible && !control.disabled).length,
-          operatedVisibleEnabledControlCount: controls.filter((control) => control.visible && !control.disabled && control.events.length > 0).length,
-          unoperatedVisibleEnabledControlCount: controls.filter((control) => control.visible && !control.disabled && control.events.length === 0).length,
-          hiddenOrDetachedControlCount: controls.filter((control) => !control.visible).length, controls };
+        const detachedControls = controls.filter((control) => control.operationState === 'detached');
+        const currentControls = controls.filter((control) => control.operationState !== 'detached');
+        const operated = currentControls.filter((control) => control.events.some((event) => operationEvents.has(event))).length;
+        return { controlCount: currentControls.length, historicalElementReferenceCount: controls.length,
+          detachedControlCount: detachedControls.length,
+          unverifiedCurrentControlCount: currentControls.filter((control) => !control.events.some((event) => operationEvents.has(event))
+            && control.inspections.length === 0).length,
+          operatedControlCount: operated,
+          unoperatedControlCount: currentControls.length - operated,
+          visibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled).length,
+          operatedVisibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled
+            && control.events.some((event) => operationEvents.has(event))).length,
+          unoperatedVisibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled
+            && !control.events.some((event) => operationEvents.has(event))).length,
+          inspectedControlCount: currentControls.filter((control) => control.inspections.length > 0).length,
+          inspectedControlIds: currentControls.filter((control) => control.inspections.length > 0 && control.id).map((control) => control.id).sort(),
+          hiddenOrDetachedControlCount: currentControls.filter((control) => !control.visible).length,
+          controls: currentControls, detachedControls };
+      };
+      window.__ataraxiaGuiSmokeSetValue = (selector, value) => {
+        const control = typeof selector === 'string' ? document.querySelector(selector) : selector;
+        if (!control || control.disabled || control.readOnly) throw new Error('GUI smoke input is unavailable: ' + selector);
+        control.value = String(value);
+        control.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+        return control.value;
+      };
+      window.__ataraxiaGuiSmokeSetChecked = (selector, checked) => {
+        const control = document.querySelector(selector);
+        if (!(control instanceof HTMLInputElement) || control.type !== 'checkbox' || control.disabled) {
+          throw new Error('GUI smoke checkbox is unavailable: ' + selector);
+        }
+        control.checked = checked === true;
+        control.dispatchEvent(new Event('change', { bubbles: true }));
+        return control.checked;
       };
     })()`, true);
+    const shortcutsDisclosureWorked = await mainWindow.webContents.executeJavaScript(`(() => {
+      const details = document.querySelector('#keyboard-shortcuts-details');
+      const summary = document.querySelector('#keyboard-shortcuts-details > summary');
+      if (!details || !summary) return false;
+      const originalOpen = details.open;
+      summary.click();
+      const opened = details.open === !originalOpen;
+      summary.click();
+      return opened && details.open === originalOpen;
+    })()`, true);
+    if (!shortcutsDisclosureWorked) throw new Error('Keyboard shortcuts disclosure did not open and restore through its summary control.');
     await mainWindow.webContents.executeJavaScript(`(() => {
       const settings = document.querySelector('#settings-panel');
       if (settings.hidden) document.querySelector('#settings-view-toggle').click();
@@ -708,7 +825,7 @@ async function runGuiSmoke() {
       const buildStatus = document.querySelector('#koboldcpp-build-status');
       const buildRequest = document.querySelector('#koboldcpp-build-request');
       const detectBuildSelection = async (requested, expected) => {
-        buildRequest.value = requested;
+        window.__ataraxiaGuiSmokeSetValue(buildRequest, requested);
         buildDetect.click();
         const deadline = Date.now() + 5000;
         while (Date.now() < deadline && (buildDetect.disabled || !buildStatus.textContent.includes('を選択候補にしました')
@@ -729,7 +846,7 @@ async function runGuiSmoke() {
       const installButton = document.querySelector('#koboldcpp-install');
       const installSelectionDiagnostics = {};
       const installBuildSelection = async (requested, assetName) => {
-        buildRequest.value = requested;
+        window.__ataraxiaGuiSmokeSetValue(buildRequest, requested);
         installButton.click();
         const expectedAsset = '（' + assetName + '）';
         const deadline = Date.now() + 5000;
@@ -768,11 +885,11 @@ async function runGuiSmoke() {
       const processStoppedVisible = processStatus.textContent === '停止中' && !processStart.disabled;
       reportGuiSmokeStage('KoboldCpp合成停止');
       const activeProfile = select.value;
-      select.value = select.options[1]?.value ?? activeProfile;
+      window.__ataraxiaGuiSmokeSetValue('#model-profile-select', select.options[1]?.value ?? activeProfile);
       const parameters = JSON.parse(parametersInput.value);
       parameters.max_tokens = 768;
-      thinking.checked = false;
-      parametersInput.value = JSON.stringify(parameters, null, 2);
+      window.__ataraxiaGuiSmokeSetChecked('#model-thinking-enabled', false);
+      window.__ataraxiaGuiSmokeSetValue('#model-request-parameters', JSON.stringify(parameters, null, 2));
       modelFileButton.click();
       const dirtyModelSelectDeadline = Date.now() + 3000;
       while (Date.now() < dirtyModelSelectDeadline && !modelFileStatus.textContent.includes('synthetic-model.gguf')) await new Promise((resolve) => setTimeout(resolve, 25));
@@ -814,10 +931,10 @@ async function runGuiSmoke() {
             && JSON.stringify(appliedSettings.request_parameters) === JSON.stringify(appliedPreset.request_parameters));
           const editedAfterPreset = JSON.parse(parametersInput.value);
           editedAfterPreset.max_tokens = 768;
-          parametersInput.value = JSON.stringify(editedAfterPreset, null, 2);
+          window.__ataraxiaGuiSmokeSetValue('#model-request-parameters', JSON.stringify(editedAfterPreset, null, 2));
           save.click();
           while (Date.now() < applyDeadline && status.textContent !== 'モデル設定を保存しました。次の生成から適用されます。') await new Promise((resolve) => setTimeout(resolve, 25));
-          presetName.value = 'Synthetic parameter preset';
+          window.__ataraxiaGuiSmokeSetValue('#model-parameter-preset-name', 'Synthetic parameter preset');
           presetCreate.click();
           const presetDeadline = Date.now() + 5000;
           while (Date.now() < presetDeadline && status.textContent !== '個人プリセットを保存して選択しました。') await new Promise((resolve) => setTimeout(resolve, 25));
@@ -827,12 +944,12 @@ async function runGuiSmoke() {
           presetSave.click();
           while (Date.now() < presetDeadline && status.textContent !== '個人プリセットを更新しました。') await new Promise((resolve) => setTimeout(resolve, 25));
           const personalPresetSaved = status.textContent === '個人プリセットを更新しました。';
-          presetName.value = 'Synthetic parameter preset renamed';
+          window.__ataraxiaGuiSmokeSetValue('#model-parameter-preset-name', 'Synthetic parameter preset renamed');
           presetRename.click();
           while (Date.now() < presetDeadline && status.textContent !== '個人プリセット名を変更しました。') await new Promise((resolve) => setTimeout(resolve, 25));
           const personalPresetRenamed = status.textContent === '個人プリセット名を変更しました。'
             && presetSelect.selectedOptions[0]?.textContent.includes('Synthetic parameter preset renamed');
-          presetName.value = 'Temporary preset';
+          window.__ataraxiaGuiSmokeSetValue('#model-parameter-preset-name', 'Temporary preset');
           presetCreate.click();
           while (Date.now() < presetDeadline && status.textContent !== '個人プリセットを保存して選択しました。') await new Promise((resolve) => setTimeout(resolve, 25));
           presetDelete.click();
@@ -883,7 +1000,7 @@ async function runGuiSmoke() {
           while (Date.now() < presetImportDeadline && !presetImportDialog.open) await new Promise((resolve) => setTimeout(resolve, 25));
           const reviewedImport = JSON.parse(presetImportReview.value);
           reviewedImport[0].name = 'Synthetic imported model reviewed';
-          presetImportReview.value = JSON.stringify(reviewedImport, null, 2);
+          window.__ataraxiaGuiSmokeSetValue('#model-parameter-preset-import-review', JSON.stringify(reviewedImport, null, 2));
           presetImportConfirm.click();
           while (Date.now() < presetImportDeadline && !status.textContent.includes('モデルプリセット 1 件を取り込みました。')) await new Promise((resolve) => setTimeout(resolve, 25));
           const afterImportSave = await window.ataraxia.models.getParameterPresets();
@@ -911,6 +1028,7 @@ async function runGuiSmoke() {
           const profileTestConnection = document.querySelector('#model-profile-test-connection');
           const profileStatus = document.querySelector('#model-profile-status');
           const mediaAudio = document.querySelector('#model-profile-media-types input[value="audio"]');
+          const mediaImage = document.querySelector('#model-profile-media-types input[value="image"]');
           const deleteDialog = document.querySelector('#model-profile-delete-dialog');
           const deleteMessage = document.querySelector('#model-profile-delete-message');
           const deleteStatus = document.querySelector('#model-profile-delete-status');
@@ -954,17 +1072,18 @@ async function runGuiSmoke() {
             viewport: { width: innerWidth, height: innerHeight },
           };
           document.querySelector('#model-profile-new').click();
-          profileName.value = 'Synthetic profile';
-          profileHost.value = '127.0.0.3';
-          profilePort.value = '5003';
-          profileProtocol.value = 'openai-chat-completions';
-          profileModel.value = 'smoke-profile-model';
-          profileGeneratePath.value = '/smoke/v1/chat/completions';
-          profileTokenPath.value = '/smoke/api/tokencount';
-          profileTokenFormat.value = 'lmstudio-sdk';
-          profileEmbeddingId.value = 'smoke-embedding-model';
-          profileEmbeddingPath.value = '/smoke/v1/embeddings';
-          mediaAudio.checked = true;
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-name', 'Synthetic profile');
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-host', '127.0.0.3');
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-port', '5003');
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-protocol', 'openai-chat-completions');
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-model-id', 'smoke-profile-model');
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-generate-path', '/smoke/v1/chat/completions');
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-token-path', '/smoke/api/tokencount');
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-token-format', 'lmstudio-sdk');
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-embedding-id', 'smoke-embedding-model');
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-embedding-path', '/smoke/v1/embeddings');
+          window.__ataraxiaGuiSmokeSetChecked('#model-profile-media-types input[value="audio"]', true);
+          window.__ataraxiaGuiSmokeSetChecked('#model-profile-media-types input[value="image"]', true);
           profileSave.click();
           let crudDeadline = Date.now() + 5000;
           while (Date.now() < crudDeadline
@@ -972,11 +1091,21 @@ async function runGuiSmoke() {
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
           const profileId = managerSelect.value;
+          const alternateProfile = (await window.ataraxia.models.getSettings()).connection_profiles
+            .find((profile) => profile.id !== profileId);
+          if (!alternateProfile) throw new Error('No alternate connection profile is available for selection smoke.');
+          window.__ataraxiaGuiSmokeSetValue(managerSelect, alternateProfile.id);
+          const alternateProfileSelected = profileName.value === alternateProfile.name;
+          window.__ataraxiaGuiSmokeSetValue(managerSelect, profileId);
+          const createdProfileReselected = managerSelect.value === profileId && profileName.value === 'Synthetic profile';
+          const profileSelectionRoundTrip = alternateProfileSelected && createdProfileReselected;
           const profileCreated = managerSelect.options.length === 4 && Boolean(profileId)
-            && mediaAudio.checked && editorForm.checkValidity()
+            && mediaAudio.checked && mediaImage.checked && editorForm.checkValidity()
             && profileStatus.textContent === '接続profileを追加しました。選択欄から有効化できます。';
           const createdProfile = (await window.ataraxia.models.getSettings()).connection_profiles
             .find((profile) => profile.id === profileId);
+          const modelProfileMediaTypesRoundTrip = createdProfile?.input_media_types?.includes('audio')
+            && createdProfile?.input_media_types?.includes('image');
           const modelProfileEndpointPathsRoundTrip = createdProfile?.generate_path === '/smoke/v1/chat/completions'
             && createdProfile?.token_count_path === '/smoke/api/tokencount'
             && createdProfile?.embedding_model_id === 'smoke-embedding-model'
@@ -985,8 +1114,8 @@ async function runGuiSmoke() {
             && profileTokenPath.value === createdProfile.token_count_path
             && profileEmbeddingId.value === createdProfile.embedding_model_id
             && profileEmbeddingPath.value === createdProfile.embedding_path;
-          profileName.value = 'Synthetic profile edited';
-          profileTokenField.value = 'count';
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-name', 'Synthetic profile edited');
+          window.__ataraxiaGuiSmokeSetValue('#model-profile-token-field', 'count');
           profileSave.click();
           crudDeadline = Date.now() + 5000;
           while (Date.now() < crudDeadline && profileStatus.textContent !== '接続profileを保存しました。') {
@@ -1037,7 +1166,7 @@ async function runGuiSmoke() {
             presetDeleteDialogGeometry: presetDeleteDialogLayout.geometry, presetDeleteCancelFocused, presetDeleteCancelled, presetDeleted,
             presetDeleteFocusReturned,
             presetDeleteFallbackApplied, presetImportBlockedWhileDirty, presetImportDialogOpened, presetImportCancelFocused, presetImportCancelled, personalPresetImported,
-            profileCreated, profileEdited, profileEditStatus, connectionTestPassed, profileDeleteEnabled,
+            profileCreated, profileEdited, profileSelectionRoundTrip, modelProfileMediaTypesRoundTrip, profileEditStatus, connectionTestPassed, profileDeleteEnabled,
             modelProfileEndpointPathsRoundTrip,
             modelProfileEndpointFieldsLayout, modelProfileEndpointFieldsGeometry: profileEndpointFieldsGeometryReport,
             profileDeleteDialogOpened, profileDeleteDialogLayoutValid: profileDeleteDialogLayout.valid,
@@ -1316,12 +1445,12 @@ async function runGuiSmoke() {
       while (Date.now() < deadline && (!json?.value || save.disabled)) await new Promise((resolve) => setTimeout(resolve, 25));
       if (!details || !form || !json || !save || !select || !discover || !result || save.disabled) return { loaded: false, saved: false, discovered: false };
       details.querySelector(':scope > summary')?.click();
-      json.value = JSON.stringify([
+      window.__ataraxiaGuiSmokeSetValue('#mcp-settings-json', JSON.stringify([
         { id: 'smoke_mcp', name: '合成MCP', enabled: true, transport: 'stdio',
           command_id: 'mcp_tools', arguments: ['synthetic-server.js'] },
         { id: 'smoke_http', name: '合成HTTP MCP', enabled: true, transport: 'streamable-http',
           endpoint: 'https://mcp.example.test/mcp' },
-      ], null, 2);
+      ], null, 2));
       save.click();
       while (Date.now() < deadline && status.textContent !== 'MCP設定を保存しました。') await new Promise((resolve) => setTimeout(resolve, 25));
       const saved = status.textContent === 'MCP設定を保存しました。' && select.value === 'smoke_mcp';
@@ -1342,7 +1471,8 @@ async function runGuiSmoke() {
       const callResult = document.querySelector('#mcp-tool-call-result');
       const toolSelect = document.querySelector('#mcp-tool-select');
       if (!discovered || !callForm || !args || review.disabled) return { loaded: true, saved, discovered, toolRendered: false, approvalShown: false, callSucceeded: false };
-      args.value = JSON.stringify({ text: 'approved synthetic input' }, null, 2);
+      window.__ataraxiaGuiSmokeSetValue('#mcp-tool-select', toolSelect.value);
+      window.__ataraxiaGuiSmokeSetValue('#mcp-tool-arguments', JSON.stringify({ text: 'approved synthetic input' }, null, 2));
       review.click();
       const dialogRect = dialog.getBoundingClientRect();
       const cancelRect = cancel.getBoundingClientRect();
@@ -1370,7 +1500,7 @@ async function runGuiSmoke() {
       while (Date.now() < deadline && !callResult.textContent) await new Promise((resolve) => setTimeout(resolve, 25));
       const callSucceeded = cancellationPreventedCall && callResult.textContent.includes('合成ツール結果: approved synthetic input')
         && callStatus.textContent.includes('未検証データ');
-      args.value = JSON.stringify({ text: 'synthetic transport failure' });
+      window.__ataraxiaGuiSmokeSetValue('#mcp-tool-arguments', JSON.stringify({ text: 'synthetic transport failure' }));
       review.click();
       if (dialog.open) accept.click();
       while (Date.now() < deadline && !callStatus.textContent.includes('実行できませんでした')) await new Promise((resolve) => setTimeout(resolve, 25));
@@ -1391,7 +1521,7 @@ async function runGuiSmoke() {
       while (Date.now() < deadline && bearerSave?.disabled) await new Promise((resolve) => setTimeout(resolve, 25));
       const syntheticBearer = 'SYNTHETIC-GUI-BEARER-SECRET';
       if (!bearerInput || !bearerSave || !bearerStatus || !bearerDelete) return { loaded: true, saved, discovered, httpToolListed, bearerSaved: false };
-      bearerInput.value = syntheticBearer;
+      window.__ataraxiaGuiSmokeSetValue('#mcp-bearer-token', syntheticBearer);
       bearerSave.click();
       while (Date.now() < deadline && !bearerStatus.textContent.includes('保存済みです')) await new Promise((resolve) => setTimeout(resolve, 25));
       const bearerSaved = bearerStatus.textContent.includes('保存済みです') && bearerInput.value === '' && !bearerDelete.disabled;
@@ -1428,8 +1558,8 @@ async function runGuiSmoke() {
       const connect = document.querySelector('#mcp-oauth-connect');
       select.value = 'smoke_http';
       select.dispatchEvent(new Event('change', { bubbles: true }));
-      clientId.value = 'smoke-public-client';
-      scopes.value = 'read';
+      window.__ataraxiaGuiSmokeSetValue('#mcp-oauth-client-id', 'smoke-public-client');
+      window.__ataraxiaGuiSmokeSetValue('#mcp-oauth-scopes', 'read');
       connect.click();
       return true;
     })()`, true);
@@ -1470,8 +1600,8 @@ async function runGuiSmoke() {
       if (!select || !clientId || !scopes || !connect || !status) return { controlsPresent: false, connected: false };
       select.value = 'smoke_http';
       select.dispatchEvent(new Event('change', { bubbles: true }));
-      clientId.value = 'smoke-public-client';
-      scopes.value = 'read';
+      window.__ataraxiaGuiSmokeSetValue('#mcp-oauth-client-id', 'smoke-public-client');
+      window.__ataraxiaGuiSmokeSetValue('#mcp-oauth-scopes', 'read');
       const deadline = Date.now() + 8000;
       while (Date.now() < deadline && connect.disabled) await new Promise((resolve) => setTimeout(resolve, 25));
       connect.click();
@@ -1582,26 +1712,27 @@ async function runGuiSmoke() {
       }
       document.querySelector('#openapi-settings-details')?.querySelector(':scope > summary')?.click();
       const statusBeforeEmptySubmit = settingsStatus.textContent;
-      settings.value = '';
+      window.__ataraxiaGuiSmokeSetValue('#openapi-settings-json', '');
       const requiredValueMissing = settings.validity.valueMissing;
       settingsSave.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
       const settingsRequiredFieldRejected = requiredValueMissing && settingsStatus.textContent === statusBeforeEmptySubmit;
-      settings.value = JSON.stringify([
+      window.__ataraxiaGuiSmokeSetValue('#openapi-settings-json', JSON.stringify([
         { id: 'smoke_openapi', name: '合成OpenAPI',
           spec_url: 'https://openapi.example.test/openapi.json', enabled: true },
         { id: 'smoke_openapi_alt', name: '合成OpenAPI alternate',
           spec_url: 'https://openapi-alt.example.test/openapi.json', enabled: true },
-      ]);
+      ]));
       settingsSave.click();
       const settingsSaved = await waitFor(() => settingsStatus.textContent.includes('設定を保存しました')
         && serverSelect.options.length === 2);
       credentialScheme.value = 'bearerAuth'; credentialScheme.dispatchEvent(new Event('change', { bubbles: true }));
-      credentialSecret.value = 'SYNTHETIC-OPENAPI-TOKEN'; credentialSave.click();
+      window.__ataraxiaGuiSmokeSetValue('#openapi-credential-secret', 'SYNTHETIC-OPENAPI-TOKEN'); credentialSave.click();
       const credentialSaved = await waitFor(() => credentialDelete.disabled === false
         && credentialStatus.textContent.includes('暗号化形式で保存済み'));
       discover.click();
       const discovered = await waitFor(() => operationSelect.options.length === 1 && !operationSelect.disabled);
+      if (discovered) window.__ataraxiaGuiSmokeSetValue('#openapi-operation-select', operationSelect.value);
       serverSelect.value = 'smoke_openapi_alt';
       serverSelect.dispatchEvent(new Event('change', { bubbles: true }));
       const openApiServerSwitchClearedStaleState = serverSelect.value === 'smoke_openapi_alt'
@@ -1710,7 +1841,7 @@ async function runGuiSmoke() {
           editTagsButton?.click();
           const tagsDialogOpened = tagsDialog.open && document.activeElement === document.querySelector('#session-tags-cancel');
           const tagsInput = document.querySelector('#session-tags-input');
-          tagsInput.value = 'smoke, Review\\nSMOKE';
+          window.__ataraxiaGuiSmokeSetValue('#session-tags-input', 'smoke, Review\\nSMOKE');
           document.querySelector('#session-tags-save').click();
           const tagsSaveDeadline = Date.now() + 5000;
           let savedSessionTags = [];
@@ -1854,23 +1985,62 @@ async function runGuiSmoke() {
           const resourceDiscoverButton = document.querySelector('#mcp-resource-discover');
           const resourceReadButton = document.querySelector('#mcp-resource-read');
           const resourceInsertButton = document.querySelector('#mcp-resource-insert');
+          const resourceCancelButton = document.querySelector('#mcp-resource-cancel');
+          const resourceStatus = document.querySelector('#mcp-resource-status');
           const resourceServerSelect = document.querySelector('#mcp-server-select');
+          const mcpSettingsPanel = document.querySelector('#settings-panel');
+          const mcpSettingsToggle = document.querySelector('#settings-view-toggle');
+          if (mcpSettingsPanel.hidden) mcpSettingsToggle.click();
+          const mcpSettingsViewOpened = !mcpSettingsPanel.hidden;
+          const mcpSettingsDetails = resourceOpenButton.closest('details');
+          const mcpSettingsSummary = mcpSettingsDetails?.querySelector(':scope > summary');
+          if (mcpSettingsDetails && !mcpSettingsDetails.open) mcpSettingsSummary?.click();
+          const mcpDetailsDeadline = Date.now() + 3000;
+          while (Date.now() < mcpDetailsDeadline && mcpSettingsDetails && !mcpSettingsDetails.open) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const mcpSettingsDetailsOpened = mcpSettingsDetails?.open === true;
           resourceServerSelect.value = 'smoke_http';
           resourceServerSelect.dispatchEvent(new Event('change', { bubbles: true }));
           const resourceOperationDeadline = Date.now() + 8000;
           while (Date.now() < resourceOperationDeadline && resourceComposer.disabled) await new Promise((resolve) => setTimeout(resolve, 20));
+          const resourceDraftBeforeCancel = resourceComposer.value;
+          resourceOpenButton.focus();
+          const resourceOpenerFocusedBeforeOpen = document.activeElement === resourceOpenButton;
           resourceOpenButton.click();
+          let resourceDialogDeadline = Date.now() + 3000;
+          while (Date.now() < resourceDialogDeadline && !resourceDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          resourceCancelButton.click();
+          resourceDialogDeadline = Date.now() + 3000;
+          while (Date.now() < resourceDialogDeadline && resourceDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const resourceFocusDeadline = Date.now() + 3000;
+          while (Date.now() < resourceFocusDeadline && document.activeElement !== resourceOpenButton) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const resourceCancelDiagnostics = { dialogClosed: !resourceDialog.open,
+            draftPreserved: resourceComposer.value === resourceDraftBeforeCancel,
+            focusReturned: document.activeElement === resourceOpenButton,
+            activeElementId: document.activeElement?.id ?? null };
+          const resourceCancelClosedAndFocusReturned = resourceCancelDiagnostics.dialogClosed
+            && resourceCancelDiagnostics.draftPreserved && resourceCancelDiagnostics.focusReturned;
+          resourceOpenButton.click();
+          resourceDialogDeadline = Date.now() + 3000;
+          while (Date.now() < resourceDialogDeadline && !resourceDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
           resourceDiscoverButton.click();
-          while (Date.now() < resourceOperationDeadline && resourceSelect.options.length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+          let resourceListDeadline = Date.now() + 8000;
+          while (Date.now() < resourceListDeadline && resourceSelect.options.length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+          if (!resourceSelect.options.length) throw new Error('MCP resource list was not loaded: ' + resourceStatus.textContent);
           const mcpResourceListDisplayed = resourceSelect.options.length === 1
             && resourceSelect.selectedOptions[0]?.textContent.includes('合成ガイド');
           traceSessionSmoke('MCP resourceを表示');
           resourceSelect.dispatchEvent(new Event('change', { bubbles: true }));
           resourceReadButton.click();
-          while (Date.now() < resourceOperationDeadline && !resourcePreview.value.includes('合成resourceの未検証本文')) await new Promise((resolve) => setTimeout(resolve, 20));
+          const resourceReadDeadline = Date.now() + 8000;
+          while (Date.now() < resourceReadDeadline && !resourcePreview.value.includes('合成resourceの未検証本文')) await new Promise((resolve) => setTimeout(resolve, 20));
           const mcpResourcePreviewReadOnly = resourcePreview.readOnly
             && resourcePreview.value.includes('サーバー: 合成HTTP MCP')
             && resourcePreview.value.includes('URI: ataraxia://smoke/guide');
+          window.__ataraxiaGuiSmokeMarkInspected(resourcePreview, 'mcp-resource-preview-readonly-content', mcpResourcePreviewReadOnly);
           traceSessionSmoke('MCP resource本文を表示');
           const entriesBeforeResourceInsert = (await window.ataraxia.conversation.get(
             ${JSON.stringify(smokeName)}, sessionButton.dataset.sessionId)).entries.length;
@@ -1888,16 +2058,43 @@ async function runGuiSmoke() {
           const promptSelect = document.querySelector('#mcp-prompt-select');
           const promptPreview = document.querySelector('#mcp-prompt-preview');
           const promptInsertButton = document.querySelector('#mcp-prompt-insert');
+          const promptCloseButton = document.querySelector('#mcp-prompt-close');
+          const promptStatus = document.querySelector('#mcp-prompt-status');
+          const promptDraftBeforeCancel = resourceComposer.value;
+          promptOpenButton.focus();
+          const promptOpenerFocusedBeforeOpen = document.activeElement === promptOpenButton;
           promptOpenButton.click();
+          let promptDialogDeadline = Date.now() + 3000;
+          while (Date.now() < promptDialogDeadline && !promptDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          promptCloseButton.click();
+          promptDialogDeadline = Date.now() + 3000;
+          while (Date.now() < promptDialogDeadline && promptDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const promptFocusDeadline = Date.now() + 3000;
+          while (Date.now() < promptFocusDeadline && document.activeElement !== promptOpenButton) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const promptCancelDiagnostics = { dialogClosed: !promptDialog.open,
+            draftPreserved: resourceComposer.value === promptDraftBeforeCancel,
+            focusReturned: document.activeElement === promptOpenButton,
+            activeElementId: document.activeElement?.id ?? null };
+          const promptCancelClosedAndFocusReturned = promptCancelDiagnostics.dialogClosed
+            && promptCancelDiagnostics.draftPreserved && promptCancelDiagnostics.focusReturned;
+          promptOpenButton.click();
+          promptDialogDeadline = Date.now() + 3000;
+          while (Date.now() < promptDialogDeadline && !promptDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
           document.querySelector('#mcp-prompt-discover').click();
-          const promptDeadline = Date.now() + 8000;
-          while (Date.now() < promptDeadline && promptSelect.options.length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+          let promptListDeadline = Date.now() + 8000;
+          while (Date.now() < promptListDeadline && promptSelect.options.length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+          if (!promptSelect.options.length) throw new Error('MCP prompt list was not loaded: ' + promptStatus.textContent);
           const mcpPromptListDisplayed = promptSelect.options.length === 1 && promptSelect.selectedOptions[0]?.textContent.includes('合成prompt');
           traceSessionSmoke('MCP prompt一覧を表示');
-          document.querySelector('#mcp-prompt-arguments').value = '{"topic":"確認"}';
+          window.__ataraxiaGuiSmokeSetValue('#mcp-prompt-select', promptSelect.value);
+          window.__ataraxiaGuiSmokeSetValue('#mcp-prompt-arguments', '{"topic":"確認"}');
           document.querySelector('#mcp-prompt-get').click();
-          while (Date.now() < promptDeadline && !promptPreview.value.includes('合成promptの未検証本文')) await new Promise((resolve) => setTimeout(resolve, 20));
+          const promptReadDeadline = Date.now() + 8000;
+          while (Date.now() < promptReadDeadline && !promptPreview.value.includes('合成promptの未検証本文')) await new Promise((resolve) => setTimeout(resolve, 20));
           const mcpPromptPreviewReadOnly = promptPreview.readOnly && promptPreview.value.includes('【未検証の外部データ】');
+          window.__ataraxiaGuiSmokeMarkInspected(promptPreview, 'mcp-prompt-preview-readonly-content', mcpPromptPreviewReadOnly);
           traceSessionSmoke('MCP prompt本文を表示');
           const promptDraftBeforeInsert = resourceComposer.value;
           const promptEntriesBeforeInsert = (await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, sessionButton.dataset.sessionId)).entries.length;
@@ -1907,6 +2104,8 @@ async function runGuiSmoke() {
             && resourceComposer.value.startsWith(promptDraftBeforeInsert)
             && (await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, sessionButton.dataset.sessionId)).entries.length === promptEntriesBeforeInsert;
           traceSessionSmoke('MCP promptを挿入');
+          if (!mcpSettingsPanel.hidden) mcpSettingsToggle.click();
+          const mcpSettingsReturnedToConversation = mcpSettingsPanel.hidden;
           const currentProjectRow = document.querySelector('#project-list > li[data-project-name="${smokeName}"]');
           const currentSessionButton = [...(currentProjectRow?.querySelectorAll('[data-session-select]') ?? [])]
             .find((button) => button.dataset.sessionId === sessionButton.dataset.sessionId);
@@ -1934,7 +2133,7 @@ async function runGuiSmoke() {
           const promptComponentsJson = document.querySelector('#prompt-component-import-json');
           const editedPromptComponents = JSON.parse(promptComponentsJson.value);
           editedPromptComponents[0].content = 'Synthetic GUI imported and reviewed prompt';
-          promptComponentsJson.value = JSON.stringify(editedPromptComponents, null, 2);
+          window.__ataraxiaGuiSmokeSetValue('#prompt-component-import-json', JSON.stringify(editedPromptComponents, null, 2));
           document.querySelector('#prompt-component-import-save').click();
           const promptSaveDeadline = Date.now() + 5000;
           while (Date.now() < promptSaveDeadline && promptImportDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1967,7 +2166,8 @@ async function runGuiSmoke() {
           if (!quickImport || !quickCatalog || !previewButton || !cancelPreviewButton) {
             throw new Error('Quick Request smoke could not reacquire its preview controls after Session updates.');
           }
-          quickImport.value = JSON.stringify({ command: '/draft', name: '取込候補', content: 'Draft {{request}}', meta: { ignored: true } });
+          window.__ataraxiaGuiSmokeSetValue(quickImport,
+            JSON.stringify({ command: '/draft', name: '取込候補', content: 'Draft {{request}}', meta: { ignored: true } }));
           previewButton.click();
           traceSessionSmoke('Quick Requestの取込プレビューを開く');
           const previewDeadline = Date.now() + 5000;
@@ -1980,8 +2180,8 @@ async function runGuiSmoke() {
           cancelPreviewButton.click();
           traceSessionSmoke('Quick Requestの取込プレビューをキャンセル');
           const importPreviewCancelled = JSON.parse(quickCatalog.value).length === 0;
-          quickCatalog.value = JSON.stringify([{ id: 'smoke-quick', name: '調査の下書き',
-            request: 'For {{project}}, inspect {{topic | text: required}}' }]);
+          window.__ataraxiaGuiSmokeSetValue(quickCatalog, JSON.stringify([{ id: 'smoke-quick', name: '調査の下書き',
+            request: 'For {{project}}, inspect {{topic | text: required}}' }]));
           quickManager.querySelector('form button[type="submit"]').click();
           traceSessionSmoke('Quick Requestを保存');
           const saveQuickDeadline = Date.now() + 5000;
@@ -2012,7 +2212,7 @@ async function runGuiSmoke() {
           const reviewedMstyCatalog = JSON.parse(mstyCatalogJson.value);
           const mstyImportedComponent = reviewedMstyCatalog.prompt_components.find((component) => component.id.startsWith('msty-'));
           mstyImportedComponent.content = 'Synthetic Msty prompt reviewed in visible UI.';
-          mstyCatalogJson.value = JSON.stringify(reviewedMstyCatalog, null, 2);
+          window.__ataraxiaGuiSmokeSetValue('#msty-import-json', JSON.stringify(reviewedMstyCatalog, null, 2));
           document.querySelector('#msty-import-save').click();
           const mstySaveDeadline = Date.now() + 5000;
           while (Date.now() < mstySaveDeadline && mstyDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2049,6 +2249,85 @@ async function runGuiSmoke() {
             requestInput.dispatchEvent(new Event('input', { bubbles: true }));
           }
           traceSessionSmoke('Msty取込Quick RequestをPickerからComposerへ挿入');
+          const knowledgeEditButton = currentProjectRow?.querySelector('[data-edit-knowledge-notes]');
+          knowledgeEditButton.click();
+          const knowledgeDialog = document.querySelector('#knowledge-note-import-dialog');
+          const knowledgeEditDeadline = Date.now() + 5000;
+          while (Date.now() < knowledgeEditDeadline && !knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const knowledgeEditPreviewShown = knowledgeDialog.open && document.querySelector('#knowledge-note-import-json').value.includes('"notes": []');
+          document.querySelector('#knowledge-note-import-cancel').click();
+          const knowledgeEditCancelPreserved = !knowledgeDialog.open
+            && document.querySelector('#project-status').textContent.includes('保存データは変更されていません');
+          const knowledgeImportButton = currentProjectRow?.querySelector('[data-import-knowledge-notes]');
+          const knowledgeImportReady = Date.now() + 1000;
+          while (Date.now() < knowledgeImportReady && knowledgeImportButton.disabled) await new Promise((resolve) => setTimeout(resolve, 10));
+          knowledgeImportButton.click();
+          const knowledgeImportDeadline = Date.now() + 5000;
+          while (Date.now() < knowledgeImportDeadline && !knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const knowledgeImportPreviewShown = knowledgeDialog.open
+            && document.querySelector('#knowledge-note-import-json').value.includes('Synthetic Open WebUI knowledge note.');
+          const reviewedKnowledgeCatalog = JSON.parse(document.querySelector('#knowledge-note-import-json').value);
+          reviewedKnowledgeCatalog.notes[0].content = 'Synthetic knowledge note reviewed in visible UI.';
+          window.__ataraxiaGuiSmokeSetValue('#knowledge-note-import-json', JSON.stringify(reviewedKnowledgeCatalog, null, 2));
+          document.querySelector('#knowledge-note-import-save').click();
+          const knowledgeSaveDeadline = Date.now() + 5000;
+          while (Date.now() < knowledgeSaveDeadline && knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const knowledgeNoteSavedInUi = !knowledgeDialog.open && document.querySelector('#project-status').textContent.includes('知識メモを保存しました');
+          const knowledgeNotePersisted = (await window.ataraxia.knowledgeNotes.prepareEdit(${JSON.stringify(smokeName)}))
+            .catalog.notes.some((note) => note.content === 'Synthetic knowledge note reviewed in visible UI.');
+          const worldInfoImportReady = Date.now() + 1000;
+          while (Date.now() < worldInfoImportReady && knowledgeImportButton.disabled) await new Promise((resolve) => setTimeout(resolve, 10));
+          knowledgeImportButton.click();
+          const worldInfoDialogDeadline = Date.now() + 5000;
+          while (Date.now() < worldInfoDialogDeadline && !knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const worldInfoPreviewJson = document.querySelector('#knowledge-note-import-json').value;
+          const knowledgeWorldInfoPreviewShown = knowledgeDialog.open
+            && document.querySelector('#knowledge-note-import-summary').textContent.includes('sillytavern-world-info-json')
+            && worldInfoPreviewJson.includes('Synthetic World Info note reviewed in visible UI.');
+          const reviewedWorldInfoCatalog = JSON.parse(worldInfoPreviewJson);
+          reviewedWorldInfoCatalog.notes.at(-1).content = 'Synthetic World Info note confirmed in visible UI.';
+          window.__ataraxiaGuiSmokeSetValue('#knowledge-note-import-json', JSON.stringify(reviewedWorldInfoCatalog, null, 2));
+          document.querySelector('#knowledge-note-import-save').click();
+          const worldInfoSaveDeadline = Date.now() + 5000;
+          while (Date.now() < worldInfoSaveDeadline && knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const knowledgeWorldInfoPersisted = (await window.ataraxia.knowledgeNotes.prepareEdit(${JSON.stringify(smokeName)}))
+            .catalog.notes.some((note) => note.content === 'Synthetic World Info note confirmed in visible UI.');
+          const pdfImportReady = Date.now() + 1000;
+          while (Date.now() < pdfImportReady && knowledgeImportButton.disabled) await new Promise((resolve) => setTimeout(resolve, 10));
+          knowledgeImportButton.click();
+          const pdfDialogDeadline = Date.now() + 5000;
+          while (Date.now() < pdfDialogDeadline && !knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const pdfPreviewJson = document.querySelector('#knowledge-note-import-json').value;
+          const knowledgePdfPreviewShown = knowledgeDialog.open
+            && document.querySelector('#knowledge-note-import-summary').textContent.includes('Open WebUI PDF note')
+            && document.querySelector('#knowledge-note-import-status').textContent.includes('PDFページ: 1')
+            && pdfPreviewJson.includes('Synthetic Open WebUI PDF note.');
+          const reviewedPdfCatalog = JSON.parse(pdfPreviewJson);
+          reviewedPdfCatalog.notes.at(-1).content = 'Synthetic Open WebUI PDF note confirmed in visible UI.';
+          window.__ataraxiaGuiSmokeSetValue('#knowledge-note-import-json', JSON.stringify(reviewedPdfCatalog, null, 2));
+          document.querySelector('#knowledge-note-import-save').click();
+          const pdfSaveDeadline = Date.now() + 5000;
+          while (Date.now() < pdfSaveDeadline && knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const knowledgePdfPersisted = (await window.ataraxia.knowledgeNotes.prepareEdit(${JSON.stringify(smokeName)}))
+            .catalog.notes.some((note) => note.content === 'Synthetic Open WebUI PDF note confirmed in visible UI.');
+          const characterBookImportReady = Date.now() + 1000;
+          while (Date.now() < characterBookImportReady && knowledgeImportButton.disabled) await new Promise((resolve) => setTimeout(resolve, 10));
+          knowledgeImportButton.click();
+          const characterBookDialogDeadline = Date.now() + 5000;
+          while (Date.now() < characterBookDialogDeadline && !knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const characterBookPreviewJson = document.querySelector('#knowledge-note-import-json').value;
+          const knowledgeCharacterBookPreviewShown = knowledgeDialog.open
+            && document.querySelector('#knowledge-note-import-summary').textContent.includes('sillytavern-character-book')
+            && characterBookPreviewJson.includes('Synthetic Character Book note reviewed in visible UI.');
+          const reviewedCharacterBookCatalog = JSON.parse(characterBookPreviewJson);
+          reviewedCharacterBookCatalog.notes.at(-1).content = 'Synthetic Character Book note confirmed in visible UI.';
+          window.__ataraxiaGuiSmokeSetValue('#knowledge-note-import-json', JSON.stringify(reviewedCharacterBookCatalog, null, 2));
+          document.querySelector('#knowledge-note-import-save').click();
+          const characterBookSaveDeadline = Date.now() + 5000;
+          while (Date.now() < characterBookSaveDeadline && knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const knowledgeCharacterBookPersisted = (await window.ataraxia.knowledgeNotes.prepareEdit(${JSON.stringify(smokeName)}))
+            .catalog.notes.some((note) => note.content === 'Synthetic Character Book note confirmed in visible UI.');
+          traceSessionSmoke('知識メモ編集取消・Open WebUI/World Info/PDF/Character Book取込・確認保存・再読込');
           openQuickPicker();
           traceSessionSmoke('Quick Request pickerを開く');
           const pickerOpened = !quickPicker.hidden;
@@ -2076,7 +2355,7 @@ async function runGuiSmoke() {
           const quickRequestMissingVariableRejected = variableDialog.open && requestInput.value === requestBeforeMissingVariable
             && document.querySelectorAll('#conversation-entries [data-entry-kind]').length === entriesBeforeMissingVariable
             && document.activeElement === variable;
-          if (variable) variable.value = 'the launch scope';
+          if (variable) window.__ataraxiaGuiSmokeSetValue(variable, 'the launch scope');
           document.querySelector('#quick-request-variables-apply').click();
           const insertedTextDeadline = Date.now() + 5000;
           while (Date.now() < insertedTextDeadline && !requestInput.value.includes('the launch scope')) {
@@ -2094,7 +2373,7 @@ async function runGuiSmoke() {
           const personalMemoryCatalogBeforeCancel = await window.ataraxia.personalMemories.preview();
           const memoryCatalogDraft = JSON.parse(document.querySelector('#personal-memory-catalog-json').value);
           memoryCatalogDraft.entries.push({ id: 'smoke-cancel-draft', type: 'user', path: 'unsaved', text: 'Unsaved cancellation draft' });
-          document.querySelector('#personal-memory-catalog-json').value = JSON.stringify(memoryCatalogDraft, null, 2);
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-catalog-json', JSON.stringify(memoryCatalogDraft, null, 2));
           document.querySelector('#personal-memory-manage-cancel').click();
           const memoryCancelDeadline = Date.now() + 5000;
           const memoryCancelStatus = '個人メモリの管理をキャンセルしました。保存データは変更されていません。';
@@ -2112,10 +2391,10 @@ async function runGuiSmoke() {
           personalMemoryManageButton.click();
           const memoryReopenDeadline = Date.now() + 5000;
           while (Date.now() < memoryReopenDeadline && !memoryManageDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
-          document.querySelector('#personal-memory-catalog-json').value = JSON.stringify({ schema_version: 1, entries: [
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-catalog-json', JSON.stringify({ schema_version: 1, entries: [
             { id: 'smoke-user', type: 'user', path: 'preferences', text: 'Use local-only data.' },
             { id: 'smoke-context', type: 'context', path: 'writing/ataraxia', text: 'Use active voice.' },
-          ] }, null, 2);
+          ] }, null, 2));
           document.querySelector('#personal-memory-manage-save').click();
           const memorySaveDeadline = Date.now() + 5000;
           while (Date.now() < memorySaveDeadline && memoryManageDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2139,21 +2418,23 @@ async function runGuiSmoke() {
           const memoryType = document.querySelector('#personal-memory-search-type');
           const memoryResults = document.querySelector('#personal-memory-result-select');
           const memorySearchButton = document.querySelector('#personal-memory-search-button');
-          memoryType.value = 'user'; memorySearchButton.click();
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-search-type', 'user'); memorySearchButton.click();
           const memoryTypeDeadline = Date.now() + 5000;
           while (Date.now() < memoryTypeDeadline && (memoryResults.options.length !== 1 || memoryResults.value !== 'smoke-user')) await new Promise((resolve) => setTimeout(resolve, 20));
           const personalMemoryTypeFilterApplied = memoryResults.options.length === 1 && memoryResults.value === 'smoke-user';
-          memoryPath.value = 'writing/ataraxia'; memorySearchButton.click();
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-search-path', 'writing/ataraxia'); memorySearchButton.click();
           const memoryEmptyFilterDeadline = Date.now() + 5000;
           while (Date.now() < memoryEmptyFilterDeadline && (memoryResults.options.length !== 0 || !document.querySelector('#personal-memory-insert-confirm').disabled)) await new Promise((resolve) => setTimeout(resolve, 20));
           const personalMemoryEmptyFilterRejected = memoryResults.options.length === 0
             && document.querySelector('#personal-memory-insert-confirm').disabled
             && document.querySelector('#personal-memory-insert-status').textContent === '一致する個人メモリがありません。';
-          memoryType.value = ''; memoryQuery.value = ''; memorySearchButton.click();
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-search-type', '');
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-search-query', ''); memorySearchButton.click();
           const memoryPathDeadline = Date.now() + 5000;
           while (Date.now() < memoryPathDeadline && (memoryResults.options.length !== 1 || memoryResults.value !== 'smoke-context')) await new Promise((resolve) => setTimeout(resolve, 20));
           const personalMemoryPathFilterApplied = memoryResults.options.length === 1 && memoryResults.value === 'smoke-context';
-          memoryPath.value = ''; memoryQuery.value = 'active voice'; memorySearchButton.click();
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-search-path', '');
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-search-query', 'active voice'); memorySearchButton.click();
           const memorySearchDeadline = Date.now() + 5000;
           while (Date.now() < memorySearchDeadline && (memoryResults.options.length !== 1 || memoryResults.value !== 'smoke-context')) await new Promise((resolve) => setTimeout(resolve, 20));
           document.querySelector('#personal-memory-insert-cancel').click();
@@ -2164,7 +2445,9 @@ async function runGuiSmoke() {
           while (Date.now() < memoryInsertReopenDeadline && !memoryInsertDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
           const memoryReopenResultsDeadline = Date.now() + 5000;
           while (Date.now() < memoryReopenResultsDeadline && document.querySelector('#personal-memory-result-select').options.length !== 2) await new Promise((resolve) => setTimeout(resolve, 20));
-          memoryQuery.value = 'active voice'; memoryPath.value = 'writing/ataraxia'; memoryType.value = 'context'; memorySearchButton.click();
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-search-query', 'active voice');
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-search-path', 'writing/ataraxia');
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-search-type', 'context'); memorySearchButton.click();
           const memoryResultDeadline = Date.now() + 5000;
           while (Date.now() < memoryResultDeadline && (document.querySelector('#personal-memory-result-select').options.length !== 1
               || document.querySelector('#personal-memory-result-select').value !== 'smoke-context')) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2172,6 +2455,7 @@ async function runGuiSmoke() {
             && document.querySelector('#personal-memory-result-select').value === 'smoke-context';
           const personalMemoryCombinedFilterApplied = personalMemoryCandidateFound
             && document.querySelector('#personal-memory-insert-status').textContent === '1件見つかりました。';
+          window.__ataraxiaGuiSmokeSetValue('#personal-memory-result-select', memoryResults.value);
           document.querySelector('#personal-memory-insert-confirm').click();
           const memoryInsertCompleteDeadline = Date.now() + 5000;
           while (Date.now() < memoryInsertCompleteDeadline && memoryInsertDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2189,9 +2473,9 @@ async function runGuiSmoke() {
           const profileDialogDeadline = Date.now() + 5000;
           while (Date.now() < profileDialogDeadline && !profileDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
           const profileCatalogEditor = document.querySelector('#agent-profile-catalog-json');
-          profileCatalogEditor.value = JSON.stringify({ schema_version: 1, default_profile_id: '', profiles: [
+          window.__ataraxiaGuiSmokeSetValue('#agent-profile-catalog-json', JSON.stringify({ schema_version: 1, default_profile_id: '', profiles: [
             { id: 'cancelled-agent', name: 'Cancelled', description: '', instructions: 'Must not persist.' },
-          ] }, null, 2);
+          ] }, null, 2));
           document.querySelector('#agent-profile-manage-cancel').click();
           const profileCancelDeadline = Date.now() + 5000;
           while (Date.now() < profileCancelDeadline && profileDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2201,9 +2485,9 @@ async function runGuiSmoke() {
           profileManageButton.click();
           const profileReopenDeadline = Date.now() + 5000;
           while (Date.now() < profileReopenDeadline && !profileDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
-          profileCatalogEditor.value = JSON.stringify({ schema_version: 1, default_profile_id: 'smoke-agent', profiles: [
+          window.__ataraxiaGuiSmokeSetValue('#agent-profile-catalog-json', JSON.stringify({ schema_version: 1, default_profile_id: 'smoke-agent', profiles: [
             { id: 'smoke-agent', name: 'Smoke Writer', description: 'Visible GUI profile', instructions: 'Keep the answer concise for this GUI smoke.' },
-          ] }, null, 2);
+          ] }, null, 2));
           document.querySelector('#agent-profile-manage-save').click();
           const profileSaveDeadline = Date.now() + 5000;
           while (Date.now() < profileSaveDeadline && profileDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2407,7 +2691,7 @@ async function runGuiSmoke() {
           while (Date.now() < cardImportReopenDeadline && !profileImportDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
           const reviewedCardProfiles = JSON.parse(document.querySelector('#agent-profile-import-json').value);
           reviewedCardProfiles[0].instructions = 'Reviewed SillyTavern card instructions.';
-          document.querySelector('#agent-profile-import-json').value = JSON.stringify(reviewedCardProfiles, null, 2);
+          window.__ataraxiaGuiSmokeSetValue('#agent-profile-import-json', JSON.stringify(reviewedCardProfiles, null, 2));
           document.querySelector('#agent-profile-import-save').click();
           const cardImportSavedDeadline = Date.now() + 5000;
           while (Date.now() < cardImportSavedDeadline && profileImportDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2422,7 +2706,7 @@ async function runGuiSmoke() {
           traceSessionSmoke('Open WebUI Skills取込プレビューを表示');
           const reviewedSkillProfiles = JSON.parse(document.querySelector('#agent-profile-import-json').value);
           reviewedSkillProfiles[0].instructions += '\\n\\nReviewed in visible UI.';
-          document.querySelector('#agent-profile-import-json').value = JSON.stringify(reviewedSkillProfiles, null, 2);
+          window.__ataraxiaGuiSmokeSetValue('#agent-profile-import-json', JSON.stringify(reviewedSkillProfiles, null, 2));
           document.querySelector('#agent-profile-import-save').click();
           const skillsImportSavedDeadline = Date.now() + 5000;
           while (Date.now() < skillsImportSavedDeadline && profileImportDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2455,7 +2739,7 @@ async function runGuiSmoke() {
           const updatedPolicy = JSON.parse(policyTextarea.value);
           const statusRule = updatedPolicy.find((item) => item.id === 'git_status');
           if (statusRule && statusRule.timeout_seconds < 3600) statusRule.timeout_seconds += 1;
-          policyTextarea.value = JSON.stringify(updatedPolicy, null, 2);
+          window.__ataraxiaGuiSmokeSetValue('#command-policy-json', JSON.stringify(updatedPolicy, null, 2));
           document.querySelector('#command-policy-save').click();
           traceSessionSmoke('コマンド許可規則を保存');
           const approvalInvalidated = await (async () => {
@@ -2511,6 +2795,15 @@ async function runGuiSmoke() {
             sessionFlagsDiagnostics: { pinnedRendered, pinnedTimestampPreserved, unreadRendered,
               unreadClearedOnOpen, activeListHasNoArchivedSession, archiveSectionShowsSession,
               archivedSearchable: archivedSessionSearchable, restoredToActiveList, finalFlags: flaggedSession },
+            mcpResourceCancelClosedAndFocusReturned: resourceCancelClosedAndFocusReturned,
+            mcpPromptCancelClosedAndFocusReturned: promptCancelClosedAndFocusReturned,
+            mcpResourceCancelDiagnostics: resourceCancelDiagnostics,
+            mcpPromptCancelDiagnostics: promptCancelDiagnostics,
+            mcpSettingsViewOpened,
+            mcpSettingsDetailsOpened,
+            mcpSettingsReturnedToConversation,
+            resourceOpenerFocusedBeforeOpen,
+            promptOpenerFocusedBeforeOpen,
             mcpResourceListDisplayed,
             mcpResourcePreviewReadOnly,
             mcpResourceInsertEnabledAfterReview,
@@ -2566,6 +2859,17 @@ async function runGuiSmoke() {
             mstyCancelPreservedCatalog,
             mstySavedInUi,
             mstyQuickRequestInserted,
+            knowledgeEditPreviewShown,
+            knowledgeEditCancelPreserved,
+            knowledgeImportPreviewShown,
+            knowledgeNoteSavedInUi,
+            knowledgeNotePersisted,
+            knowledgeWorldInfoPreviewShown,
+            knowledgeWorldInfoPersisted,
+            knowledgePdfPreviewShown,
+            knowledgePdfPersisted,
+            knowledgeCharacterBookPreviewShown,
+            knowledgeCharacterBookPersisted,
             quickRequestPickerOpened: pickerOpened,
             quickRequestVariableDialogOpened: variableDialogOpened,
             quickRequestVariableDialogInitialFieldFocused,
@@ -2585,6 +2889,7 @@ async function runGuiSmoke() {
       }
       return { created: false, selected: false };
     })()`, true);
+    guiSmokeArtifactPreviewTargetSessionId = sessionResult.sessionId;
     reportGuiSmokeStage('セッション操作');
     await mainWindow.webContents.executeJavaScript(`(() => {
       const settings = document.querySelector('#settings-panel');
@@ -2609,7 +2914,7 @@ async function runGuiSmoke() {
       const result = document.querySelector('#openapi-operation-result');
       const insert = document.querySelector('#openapi-result-insert');
       const composer = document.querySelector('#conversation-request');
-      args.value = JSON.stringify({ itemId: 'synthetic-item' });
+      window.__ataraxiaGuiSmokeSetValue('#openapi-operation-arguments', JSON.stringify({ itemId: 'synthetic-item' }));
       const composerBefore = composer.value;
       const conversationBefore = document.querySelector('#conversation-entries')?.textContent ?? '';
       document.querySelector('#openapi-run').click();
@@ -2688,9 +2993,9 @@ async function runGuiSmoke() {
       };
       const webSearchDetails = document.querySelector('#web-search-settings-details');
       if (webSearchDetails && !webSearchDetails.open) webSearchDetails.querySelector(':scope > summary')?.click();
-      document.querySelector('#web-search-enabled').checked = true;
-      document.querySelector('#web-search-endpoint').value = 'https://search.example.test';
-      document.querySelector('#web-search-maximum-results').value = '5';
+      window.__ataraxiaGuiSmokeSetChecked('#web-search-enabled', true);
+      window.__ataraxiaGuiSmokeSetValue('#web-search-endpoint', 'https://search.example.test');
+      window.__ataraxiaGuiSmokeSetValue('#web-search-maximum-results', '5');
       document.querySelector('#web-search-settings-save').click();
       const settingsSaved = await waitFor(() => document.querySelector('#web-search-settings-status').textContent.includes('保存しました'));
       const referenceToolsDetails = document.querySelector('#reference-tools-details');
@@ -2703,7 +3008,7 @@ async function runGuiSmoke() {
       const dialogOpenDeadline = Date.now() + 5000;
       while (Date.now() < dialogOpenDeadline && !dialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
       const searchButton = document.querySelector('#web-search-submit');
-      document.querySelector('#web-search-query').value = 'Synthetic delayed GUI query';
+      window.__ataraxiaGuiSmokeSetValue('#web-search-query', 'Synthetic delayed GUI query');
       searchButton.click();
       const delayedSearchStarted = await waitFor(() => searchButton.disabled
         && document.querySelector('#web-research-status').textContent.includes('検索中'));
@@ -2716,7 +3021,7 @@ async function runGuiSmoke() {
         && document.querySelector('#web-research-status').textContent === '';
       const closedSearchCanRetry = delayedSearchStarted && retryDialogOpen && retryEnabledAfterCancel
         && staleSearchResultSuppressed && !searchButton.disabled;
-      document.querySelector('#web-search-query').value = 'Synthetic GUI query';
+      window.__ataraxiaGuiSmokeSetValue('#web-search-query', 'Synthetic GUI query');
       searchButton.click();
       const resultsShown = await waitFor(() => document.querySelectorAll('#web-search-results input[type=checkbox]').length === 1);
       document.querySelector('#web-search-results input[type=checkbox]')?.click();
@@ -2732,7 +3037,7 @@ async function runGuiSmoke() {
       open.click();
       const secondDialogOpenDeadline = Date.now() + 5000;
       while (Date.now() < secondDialogOpenDeadline && !dialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
-      document.querySelector('#web-search-query').value = 'Synthetic GUI query';
+      window.__ataraxiaGuiSmokeSetValue('#web-search-query', 'Synthetic GUI query');
       searchButton.click();
       await waitFor(() => document.querySelectorAll('#web-search-results input[type=checkbox]').length === 1);
       document.querySelector('#web-search-results input[type=checkbox]')?.click();
@@ -2921,6 +3226,7 @@ async function runGuiSmoke() {
         }
         const input = document.querySelector('#conversation-request');
         const submit = document.querySelector('#conversation-submit');
+        const conversationForm = document.querySelector('#conversation-form');
         const workflowRequest = 'Synthetic workflow Session-switch request';
         if (!input || !submit || input.disabled || submit.disabled || !sessionButton(alternateSession.id)) {
           return { started: false, originalSessionId, alternateSessionId: alternateSession.id };
@@ -2932,12 +3238,12 @@ async function runGuiSmoke() {
         input.dispatchEvent(new Event('input', { bubbles: true }));
         submit.click();
         const startDeadline = Date.now() + 5000;
-        while (Date.now() < startDeadline && (!input.disabled || !submit.disabled)) {
+        while (Date.now() < startDeadline && conversationForm.getAttribute('aria-busy') !== 'true') {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
-        const requestStarted = input.disabled && submit.disabled;
+        const requestStarted = conversationForm.getAttribute('aria-busy') === 'true'
+          && !input.disabled && !submit.disabled && submit.textContent === '順番待ちに追加';
         const workflowStatus = document.querySelector('#workflow-status');
-        const conversationForm = document.querySelector('#conversation-form');
         const workflowStatusRect = workflowStatus?.getBoundingClientRect();
         const composerRect = input.getBoundingClientRect();
         const conversationPanelRect = document.querySelector('#conversation-panel')?.getBoundingClientRect();
@@ -2946,10 +3252,63 @@ async function runGuiSmoke() {
           && workflowStatusRect.left >= 0 && workflowStatusRect.right <= innerWidth
           && workflowStatusRect.top >= conversationPanelRect.top
           && workflowStatusRect.bottom <= composerRect.top);
-        const sourceWorkflowAnnouncementShown = workflowStatus?.textContent === 'Workflowを実行しています。完了まで依頼入力はロックされています。'
+        const sourceWorkflowAnnouncementShown = workflowStatus?.textContent === 'Workflowを実行しています。依頼欄から順番待ちへ追加できます。'
           && conversationForm?.getAttribute('aria-busy') === 'true'
           && workflowStatus.getAttribute('role') === 'status' && workflowStatus.getAttribute('aria-live') === 'polite'
           && sourceWorkflowStatusLayoutValid;
+        const queueDraft = 'Synthetic queued request';
+        input.value = queueDraft;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const queueActionAvailable = !input.disabled && !submit.disabled && submit.textContent === '順番待ちに追加';
+        submit.click();
+        const queueAddedDeadline = Date.now() + 5000;
+        while (Date.now() < queueAddedDeadline && document.querySelectorAll('#request-queue-list > li').length !== 1) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const queueAddedWhileRunning = document.querySelectorAll('#request-queue-list > li').length === 1
+          && document.querySelector('#request-queue-list').textContent.includes(queueDraft)
+          && input.value === '';
+        document.querySelector('#request-queue-list [data-request-queue-action="edit"]')?.click();
+        const queueEditDialog = document.querySelector('#request-queue-edit-dialog');
+        const queueEditDialogOpened = queueEditDialog?.open === true
+          && document.activeElement === document.querySelector('#request-queue-edit-cancel');
+        const editedQueueDraft = 'Synthetic queued request edited';
+        window.__ataraxiaGuiSmokeSetValue('#request-queue-edit-text', editedQueueDraft);
+        document.querySelector('#request-queue-edit-save')?.click();
+        const queueEditDeadline = Date.now() + 5000;
+        while (Date.now() < queueEditDeadline
+            && !document.querySelector('#request-queue-list').textContent.includes(editedQueueDraft)) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const queueEditedWhileRunning = !queueEditDialog.open
+          && document.querySelector('#request-queue-list').textContent.includes(editedQueueDraft);
+        const queueEditFocusDeadline = Date.now() + 5000;
+        while (Date.now() < queueEditFocusDeadline && document.activeElement !== input) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const queueEditFocusReturned = document.activeElement === input;
+        document.querySelector('#request-queue-list [data-request-queue-action="edit"]')?.click();
+        const queueCancelDialog = document.querySelector('#request-queue-edit-dialog');
+        const queueCancelDialogOpened = queueCancelDialog?.open === true
+          && document.activeElement === document.querySelector('#request-queue-edit-cancel');
+        const queueEditCancelButton = document.querySelector('#request-queue-edit-cancel');
+        queueEditCancelButton?.click();
+        const queueCancelDeadline = Date.now() + 5000;
+        while (Date.now() < queueCancelDeadline && queueCancelDialog.open) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const queueEditCancelled = !queueCancelDialog.open;
+        const queueCancelFocusDeadline = Date.now() + 5000;
+        while (Date.now() < queueCancelFocusDeadline && document.activeElement !== input) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const queueCancelFocusReturned = document.activeElement === input;
+        document.querySelector('#request-queue-list [data-request-queue-action="remove"]')?.click();
+        const queueRemoveDeadline = Date.now() + 5000;
+        while (Date.now() < queueRemoveDeadline && document.querySelectorAll('#request-queue-list > li').length !== 0) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const queueRemovedWhileRunning = document.querySelectorAll('#request-queue-list > li').length === 0;
         sessionButton(alternateSession.id)?.click();
         const alternateSelectedDeadline = Date.now() + 5000;
         while (Date.now() < alternateSelectedDeadline
@@ -2968,10 +3327,10 @@ async function runGuiSmoke() {
             && sessionButton(originalSessionId)?.getAttribute('aria-pressed') !== 'true') {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
-        const sourceComposerDisabledWhileRunning = sessionButton(originalSessionId)?.getAttribute('aria-pressed') === 'true'
-          && input.disabled && submit.disabled
+        const sourceComposerQueueReadyWhileRunning = sessionButton(originalSessionId)?.getAttribute('aria-pressed') === 'true'
+          && !input.disabled && submit.textContent === '順番待ちに追加'
           && sessionButton(originalSessionId)?.getAttribute('aria-busy') === 'true'
-          && workflowStatus?.textContent === 'Workflowを実行しています。完了まで依頼入力はロックされています。'
+          && workflowStatus?.textContent === 'Workflowを実行しています。依頼欄から順番待ちへ追加できます。'
           && conversationForm?.getAttribute('aria-busy') === 'true';
         sessionButton(alternateSession.id)?.click();
         const alternateRestoredDeadline = Date.now() + 5000;
@@ -2982,7 +3341,9 @@ async function runGuiSmoke() {
         const alternateDraftRestoredWhileRunning = sessionButton(alternateSession.id)?.getAttribute('aria-pressed') === 'true'
           && !input.disabled && input.value === alternateDraft;
         return { started: requestStarted, switchedAwayWhileRunning: otherSessionEnabled,
-          sourceComposerDisabledWhileRunning,
+          sourceComposerQueueReadyWhileRunning, queueActionAvailable, queueAddedWhileRunning, queueEditDialogOpened,
+          queueEditedWhileRunning, queueEditFocusReturned, queueCancelDialogOpened, queueEditCancelled,
+          queueCancelFocusReturned, queueRemovedWhileRunning,
           sourceSessionBusyWhileRunning: sessionButton(originalSessionId)?.getAttribute('aria-busy') === 'true',
           alternateDraftRestoredWhileRunning,
           sourceWorkflowAnnouncementShown,
@@ -3065,7 +3426,16 @@ async function runGuiSmoke() {
     const sessionSwitchDuringWorkflow = sessionSwitchGateStarted && sessionSwitchStartResult?.started
       && sessionSwitchStartResult.switchedAwayWhileRunning
       && sessionSwitchStartResult.sourceWorkflowAnnouncementShown
-      && sessionSwitchStartResult.sourceComposerDisabledWhileRunning
+      && sessionSwitchStartResult.sourceComposerQueueReadyWhileRunning
+      && sessionSwitchStartResult.queueActionAvailable
+      && sessionSwitchStartResult.queueAddedWhileRunning
+      && sessionSwitchStartResult.queueEditDialogOpened
+      && sessionSwitchStartResult.queueEditedWhileRunning
+      && sessionSwitchStartResult.queueEditFocusReturned
+      && sessionSwitchStartResult.queueCancelDialogOpened
+      && sessionSwitchStartResult.queueEditCancelled
+      && sessionSwitchStartResult.queueCancelFocusReturned
+      && sessionSwitchStartResult.queueRemovedWhileRunning
       && sessionSwitchStartResult.alternateDraftRestoredWhileRunning
       && sessionSwitchCompletion.workflowCompletedInSourceSession
       && sessionSwitchCompletion.alternateConversationUnchanged
@@ -3075,9 +3445,106 @@ async function runGuiSmoke() {
     const workflowProgressDuringSessionSwitch = sessionSwitchGateStarted && sessionSwitchStartResult?.sourceWorkflowAnnouncementShown
       && sessionSwitchStartResult?.sourceWorkflowStatusLayoutValid
       && sessionSwitchStartResult?.switchedAwayWhileRunning
-      && sessionSwitchStartResult?.sourceComposerDisabledWhileRunning
+      && sessionSwitchStartResult?.sourceComposerQueueReadyWhileRunning
+      && sessionSwitchStartResult?.queueActionAvailable
+      && sessionSwitchStartResult?.queueAddedWhileRunning
+      && sessionSwitchStartResult?.queueEditDialogOpened
+      && sessionSwitchStartResult?.queueEditedWhileRunning
+      && sessionSwitchStartResult?.queueEditFocusReturned
+      && sessionSwitchStartResult?.queueCancelDialogOpened
+      && sessionSwitchStartResult?.queueEditCancelled
+      && sessionSwitchStartResult?.queueCancelFocusReturned
+      && sessionSwitchStartResult?.queueRemovedWhileRunning
       && sessionSwitchCompletion.alternateHasNoWorkflowOutcome
       && sessionSwitchCompletion.sourceRestoredWithoutSubmittedDraft;
+    const requestQueueAutoDispatchGate = createGuiSmokeWorkflowGate();
+    guiSmokeWorkflowGate = requestQueueAutoDispatchGate;
+    let requestQueueAutoDispatchStart = {};
+    let requestQueueAutoDispatchGateStarted = false;
+    try {
+      requestQueueAutoDispatchStart = await mainWindow.webContents.executeJavaScript(`(async () => {
+        const row = document.querySelector('#project-list > li[data-project-name="${smokeName}"]');
+        const sessionId = ${JSON.stringify(sessionSwitchStartResult?.originalSessionId)};
+        const sessionButton = [...(row?.querySelectorAll('[data-session-select]') ?? [])]
+          .find((button) => button.dataset.sessionId === sessionId);
+        const input = document.querySelector('#conversation-request');
+        const submit = document.querySelector('#conversation-submit');
+        const form = document.querySelector('#conversation-form');
+        if (sessionButton?.getAttribute('aria-pressed') !== 'true' || !input || !submit || input.disabled
+            || input.value !== '' || form.getAttribute('aria-busy') !== 'false') {
+          return { started: false, selected: sessionButton?.getAttribute('aria-pressed') === 'true',
+            composerEmpty: input?.value === '', formBusy: form?.getAttribute('aria-busy') ?? null };
+        }
+        input.value = 'Synthetic automatic dispatch trigger';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        submit.click();
+        const startedDeadline = Date.now() + 5000;
+        while (Date.now() < startedDeadline && form.getAttribute('aria-busy') !== 'true') {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const started = form.getAttribute('aria-busy') === 'true';
+        input.value = 'Synthetic automatically dispatched request';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const queueActionAvailable = !input.disabled && !submit.disabled && submit.textContent === '順番待ちに追加';
+        submit.click();
+        const queuedDeadline = Date.now() + 5000;
+        while (Date.now() < queuedDeadline && document.querySelectorAll('#request-queue-list > li').length !== 1) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const queued = document.querySelectorAll('#request-queue-list > li').length === 1
+          && document.querySelector('#request-queue-list').textContent.includes('Synthetic automatically dispatched request')
+          && input.value === '';
+        return { started, queueActionAvailable, queued, sessionId };
+      })()`, true);
+      requestQueueAutoDispatchGateStarted = await Promise.race([
+        requestQueueAutoDispatchGate.started.then(() => true),
+        new Promise((resolve) => setTimeout(() => resolve(false), 5000)),
+      ]);
+    } finally {
+      requestQueueAutoDispatchGate.release();
+      guiSmokeWorkflowGate = undefined;
+    }
+    let requestQueueAutoDispatchCompletion = {};
+    if (requestQueueAutoDispatchGateStarted && requestQueueAutoDispatchStart.started) {
+      requestQueueAutoDispatchCompletion = await mainWindow.webContents.executeJavaScript(`(async () => {
+        const deadline = Date.now() + 15000;
+        let conversation;
+        let triggerQuery;
+        let queuedQuery;
+        let triggerReporter;
+        let queuedReporter;
+        while (Date.now() < deadline) {
+          conversation = await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionSwitchStartResult?.originalSessionId)});
+          const queries = conversation.entries.filter((entry) => entry.kind === 'user_query');
+          triggerQuery = [...queries].reverse().find((entry) => entry.body === 'Synthetic automatic dispatch trigger');
+          queuedQuery = [...queries].reverse().find((entry) => entry.body === 'Synthetic automatically dispatched request');
+          triggerReporter = triggerQuery && conversation.entries.find((entry) => entry.kind === 'assistant_report'
+            && entry.parent_entry_id === triggerQuery.entry_id);
+          queuedReporter = queuedQuery && conversation.entries.find((entry) => entry.kind === 'assistant_report'
+            && entry.parent_entry_id === queuedQuery.entry_id);
+          if (triggerReporter && queuedReporter
+              && document.querySelectorAll('#request-queue-list > li').length === 0
+              && document.querySelector('#conversation-form').getAttribute('aria-busy') === 'false') break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return { triggerSaved: Boolean(triggerQuery), triggerCompleted: Boolean(triggerReporter),
+          queuedRequestSaved: Boolean(queuedQuery), queuedRequestCompleted: Boolean(queuedReporter),
+          queueEmptyAfterSuccess: document.querySelectorAll('#request-queue-list > li').length === 0,
+          formIdle: document.querySelector('#conversation-form').getAttribute('aria-busy') === 'false',
+          selectedSourceSession: [...document.querySelectorAll('#project-list [data-session-select]')]
+            .some((button) => button.dataset.sessionId === ${JSON.stringify(sessionSwitchStartResult?.originalSessionId)}
+              && button.getAttribute('aria-pressed') === 'true') };
+      })()`, true);
+    }
+    const requestQueueAutoDispatchResult = requestQueueAutoDispatchGateStarted
+      && requestQueueAutoDispatchStart.started === true && requestQueueAutoDispatchStart.queueActionAvailable === true
+      && requestQueueAutoDispatchStart.queued === true
+      && requestQueueAutoDispatchCompletion.triggerCompleted === true
+      && requestQueueAutoDispatchCompletion.queuedRequestSaved === true
+      && requestQueueAutoDispatchCompletion.queuedRequestCompleted === true
+      && requestQueueAutoDispatchCompletion.queueEmptyAfterSuccess === true
+      && requestQueueAutoDispatchCompletion.formIdle === true
+      && requestQueueAutoDispatchCompletion.selectedSourceSession === true;
     const mediaSessionSwitchGate = createGuiSmokeWorkflowGate();
     guiSmokeMediaTranscriptionGate = mediaSessionSwitchGate;
     const mediaTranscriptionCompletionBeforeRace = guiSmokeMediaTranscriptionCompletion;
@@ -3483,14 +3950,37 @@ async function runGuiSmoke() {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       const explicitReferenceSelected = document.querySelector('#workspace-reference-list').textContent.includes('reference-smoke.md');
+      let promptInspectionOperation = false;
+      const promptInspectionEnabledForRun = window.__ataraxiaGuiSmokeSetChecked('#prompt-inspection-enabled', true);
       submit.click();
       const deadline = Date.now() + 8000;
       while (Date.now() < deadline) {
         const entries = [...document.querySelectorAll('#conversation-entries [data-entry-kind]')];
-        const requestEntry = entries.find((entry) => entry.dataset.entryKind === 'user_query'
+        let requestEntry = entries.find((entry) => entry.dataset.entryKind === 'user_query'
           && entry.textContent.includes('Synthetic GUI conversation request'));
-        const reportEntry = entries.find((entry) => entry.dataset.entryKind === 'assistant_report');
+        let reportEntry = entries.find((entry) => entry.dataset.entryKind === 'assistant_report');
         if (requestEntry && reportEntry && input.value === '') {
+          const promptInspectionOpen = document.querySelector('#prompt-inspection-open');
+          const promptInspectionDialog = document.querySelector('#prompt-inspection-dialog');
+          promptInspectionOpen?.click();
+          const promptInspectionOpenDeadline = Date.now() + 5000;
+          while (Date.now() < promptInspectionOpenDeadline && !promptInspectionDialog?.open) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const promptInspectionOutput = document.querySelector('#prompt-inspection-output');
+          const promptInspectionHasRequestText = promptInspectionOutput?.readOnly === true
+            && promptInspectionOutput.value.includes('Synthetic GUI conversation request');
+          const promptInspectionHasCompletionEvent = promptInspectionOutput?.value.includes('completion_request') === true;
+          window.__ataraxiaGuiSmokeMarkInspected(promptInspectionOutput, 'prompt-inspection-output-readonly-content',
+            promptInspectionHasRequestText && promptInspectionHasCompletionEvent);
+          document.querySelector('#prompt-inspection-close')?.click();
+          const promptInspectionCloseDeadline = Date.now() + 3000;
+          while (Date.now() < promptInspectionCloseDeadline
+              && (promptInspectionDialog?.open || promptInspectionOutput?.value)) await new Promise((resolve) => setTimeout(resolve, 20));
+          const promptInspectionDiscarded = !promptInspectionDialog?.open && promptInspectionOutput?.value === ''
+            && promptInspectionOpen?.hidden && !document.querySelector('#prompt-inspection-enabled')?.checked;
+          promptInspectionOperation = promptInspectionEnabledForRun && promptInspectionHasRequestText
+            && promptInspectionHasCompletionEvent && promptInspectionDiscarded;
           const conversationFocusDeadline = Date.now() + 5000;
           while (Date.now() < conversationFocusDeadline && document.activeElement !== input) {
             await new Promise((resolve) => setTimeout(resolve, 20));
@@ -3499,6 +3989,69 @@ async function runGuiSmoke() {
           const conversationFocusState = { activeId: document.activeElement?.id ?? '', activeTag: document.activeElement?.tagName ?? '',
             activeText: document.activeElement?.textContent?.slice(0, 80) ?? '',
             inputDisabled: input.disabled, inputConnected: input.isConnected, documentHasFocus: document.hasFocus() };
+          const workspaceArtifactPreviewEntry = [...document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]')]
+            .find((entry) => entry.textContent.includes('Synthetic GUI conversation request'));
+          const workspaceArtifactPreviewButton = workspaceArtifactPreviewEntry?.querySelector('button[data-preview-artifacts-entry-index]');
+          const workspaceArtifactPreviewOpenerConnectedAtClick = workspaceArtifactPreviewButton?.isConnected === true;
+          const workspaceArtifactPreviewDialog = document.querySelector('#workspace-artifact-preview-dialog');
+          const workspaceArtifactPreviewList = document.querySelector('#workspace-artifact-preview-list');
+          const workspaceArtifactPreviewContent = document.querySelector('#workspace-artifact-preview-content');
+          const workspaceArtifactPreviewPath = document.querySelector('#workspace-artifact-preview-path');
+          const workspaceArtifactPreviewText = document.querySelector('#workspace-artifact-preview-text');
+          const workspaceArtifactPreviewBefore = await window.ataraxia.conversation.get(
+            ${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+          workspaceArtifactPreviewButton?.click();
+          const workspaceArtifactPreviewOpenDeadline = Date.now() + 5000;
+          while (Date.now() < workspaceArtifactPreviewOpenDeadline && !workspaceArtifactPreviewDialog?.open) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const workspaceArtifactPreviewPaths = [...(workspaceArtifactPreviewList?.querySelectorAll('li > span:first-child') ?? [])]
+            .map((element) => element.textContent);
+          const workspaceArtifactPreviewStatusText = document.querySelector('#workspace-artifact-preview-status')?.textContent ?? '';
+          const workspaceArtifactPreviewListValid = workspaceArtifactPreviewDialog?.open === true
+            && JSON.stringify(workspaceArtifactPreviewPaths) === JSON.stringify([
+              'workspace-artifact-preview-smoke.json', 'workspace-artifact-preview-smoke.md']);
+          const workspaceArtifactPreviewRead = async (relativePath, expectedText, expectedHash) => {
+            const readButton = [...(workspaceArtifactPreviewList?.querySelectorAll('button[data-read-workspace-artifact-path]') ?? [])]
+              .find((button) => button.dataset.readWorkspaceArtifactPath === relativePath);
+            readButton?.click();
+            const readDeadline = Date.now() + 5000;
+            while (Date.now() < readDeadline
+                && (workspaceArtifactPreviewContent?.hidden !== false || workspaceArtifactPreviewText?.textContent !== expectedText)) {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            const succeeded = Boolean(readButton && !workspaceArtifactPreviewContent.hidden
+              && workspaceArtifactPreviewText.textContent === expectedText
+              && !workspaceArtifactPreviewText.querySelector('script')
+              && workspaceArtifactPreviewPath.textContent === relativePath + ' — SHA-256 ' + expectedHash);
+            return { succeeded, buttonFound: Boolean(readButton), contentVisible: workspaceArtifactPreviewContent.hidden === false,
+              textMatches: workspaceArtifactPreviewText.textContent === expectedText,
+              safeText: !workspaceArtifactPreviewText.querySelector('script'),
+              pathAndHashMatches: workspaceArtifactPreviewPath.textContent === relativePath + ' — SHA-256 ' + expectedHash,
+              status: document.querySelector('#workspace-artifact-preview-status')?.textContent ?? '' };
+          };
+          const workspaceArtifactPreviewNewFileRead = await workspaceArtifactPreviewRead(
+            'workspace-artifact-preview-smoke.json', ${JSON.stringify(guiSmokeArtifactPreviewNewText)},
+            ${JSON.stringify(createHash('sha256').update(guiSmokeArtifactPreviewNewText).digest('hex'))});
+          const workspaceArtifactPreviewChangedFileRead = await workspaceArtifactPreviewRead(
+            'workspace-artifact-preview-smoke.md', ${JSON.stringify(guiSmokeArtifactPreviewChangedText)},
+            ${JSON.stringify(createHash('sha256').update(guiSmokeArtifactPreviewChangedText).digest('hex'))});
+          workspaceArtifactPreviewDialog?.querySelector('#workspace-artifact-preview-close')?.click();
+          const workspaceArtifactPreviewCloseDeadline = Date.now() + 5000;
+          while (Date.now() < workspaceArtifactPreviewCloseDeadline
+              && (workspaceArtifactPreviewDialog?.open || document.activeElement !== workspaceArtifactPreviewButton)) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const workspaceArtifactPreviewFocusReturned = !workspaceArtifactPreviewDialog?.open
+            && document.activeElement === workspaceArtifactPreviewButton;
+          const workspaceArtifactPreviewAfter = await window.ataraxia.conversation.get(
+            ${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+          const workspaceArtifactPreviewUnchangedConversation = JSON.stringify(workspaceArtifactPreviewBefore.entries)
+            === JSON.stringify(workspaceArtifactPreviewAfter.entries);
+          const workspaceArtifactPreviewReadback = workspaceArtifactPreviewListValid
+            && workspaceArtifactPreviewNewFileRead.succeeded && workspaceArtifactPreviewChangedFileRead.succeeded
+            && workspaceArtifactPreviewFocusReturned && workspaceArtifactPreviewUnchangedConversation
+            && workspaceArtifactPreviewOpenerConnectedAtClick;
           const followUpButtons = [...document.querySelectorAll('#conversation-entries button[data-follow-up-entry-index]')];
           const followUpButton = followUpButtons.at(-1);
           const followUpDialog = document.querySelector('#follow-up-dialog');
@@ -3520,6 +4073,69 @@ async function runGuiSmoke() {
             && document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length === followUpCountBefore;
           input.value = '';
           input.dispatchEvent(new Event('input', { bubbles: true }));
+          const continueReporterButton = document.querySelector('#continue-reporter');
+          const continuationAvailableDeadline = Date.now() + 5000;
+          while (Date.now() < continuationAvailableDeadline && continueReporterButton.disabled) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const continuationButtonEnabledForCompletedSession = !continueReporterButton.disabled;
+          input.value = '一時的な下書き';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          const continuationDisabledForDraft = continueReporterButton.disabled;
+          input.value = '';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          const continuationRestoredDeadline = Date.now() + 5000;
+          while (Date.now() < continuationRestoredDeadline && continueReporterButton.disabled) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const continuationButtonRestored = !continueReporterButton.disabled;
+          const continuationRequestCountBefore = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length;
+          const continuationReporterCountBefore = document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]').length;
+          continueReporterButton.click();
+          const reporterContinuationDeadline = Date.now() + 8000;
+          while (Date.now() < reporterContinuationDeadline) {
+            const entries = [...document.querySelectorAll('#conversation-entries [data-entry-kind]')];
+            if (entries.some((entry) => entry.dataset.entryKind === 'user_query'
+                  && entry.textContent.includes('回答の続きを作成してください。'))
+                && entries.filter((entry) => entry.dataset.entryKind === 'assistant_report').length > continuationReporterCountBefore
+                && input.value === '') break;
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const continuationButtonIdleDeadline = Date.now() + 5000;
+          while (Date.now() < continuationButtonIdleDeadline
+              && document.querySelector('#continue-reporter')?.disabled !== false) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const continuationRequestEntry = [...document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]')]
+            .find((entry) => entry.textContent.includes('回答の続きを作成してください。'));
+          const continuationRequestCountValid = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length
+            === continuationRequestCountBefore + 1;
+          const continuationReporterCountValid = document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]').length
+            === continuationReporterCountBefore + 1;
+          const continuationButtonIdleAfter = document.querySelector('#continue-reporter')?.disabled === false;
+          const reporterContinuationOperation = continuationButtonEnabledForCompletedSession
+            && continuationDisabledForDraft && continuationButtonRestored && Boolean(continuationRequestEntry)
+            && continuationRequestCountValid && continuationReporterCountValid
+            && input.value === '' && continuationButtonIdleAfter;
+          requestEntry = [...document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]')]
+            .find((entry) => entry.textContent.includes('Synthetic GUI conversation request'));
+          reportEntry = requestEntry?.nextElementSibling?.matches('[data-entry-kind="assistant_report"]')
+            ? requestEntry.nextElementSibling : [...document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]')]
+              .find((entry) => entry.textContent.includes('合成GUIスモークの最終回答'));
+          console.info('GUI smoke Reporter continuation: ' + JSON.stringify({
+            initiallyEnabled: continuationButtonEnabledForCompletedSession,
+            disabledForDraft: continuationDisabledForDraft,
+            reenabledAfterClearingDraft: continuationButtonRestored,
+            requestCountBefore: continuationRequestCountBefore,
+            requestCountAfter: document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length,
+            reporterCountBefore: continuationReporterCountBefore,
+            reporterCountAfter: document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]').length,
+            requestAdded: Boolean(continuationRequestEntry), inputEmpty: input.value === '',
+            buttonDisabledAfter: continueReporterButton.disabled,
+            remoteAvailable: await window.ataraxia.conversation.canContinueReporter(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}),
+            visibleReferenceCount: document.querySelector('#workspace-reference-list')?.children.length ?? -1,
+            inputDisabled: input.disabled, formBusy: document.querySelector('#conversation-form')?.getAttribute('aria-busy'),
+          }));
           const selectedConversationBeforeTemporaryChat = await window.ataraxia.conversation.get(
             ${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)},
           );
@@ -3534,7 +4150,7 @@ async function runGuiSmoke() {
           const temporaryOpenDeadline = Date.now() + 3000;
           while (Date.now() < temporaryOpenDeadline && !temporaryDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
           const temporaryStartsEmpty = temporaryDialog.open && document.querySelector('#temporary-chat-messages').children.length === 0;
-          document.querySelector('#temporary-chat-request').value = 'Temporary chat smoke request';
+          window.__ataraxiaGuiSmokeSetValue('#temporary-chat-request', 'Temporary chat smoke request');
           document.querySelector('#temporary-chat-send').click();
           const temporaryReplyDeadline = Date.now() + 5000;
           while (Date.now() < temporaryReplyDeadline && document.querySelector('#temporary-chat-messages').children.length < 2) {
@@ -3554,7 +4170,7 @@ async function runGuiSmoke() {
             && document.querySelector('#temporary-chat-title').textContent === 'サイドチャット'
             && document.querySelector('#temporary-chat-messages').textContent.includes('Synthetic GUI conversation request')
             && document.querySelector('#temporary-chat-messages').textContent.includes('合成GUIスモークの最終回答');
-          document.querySelector('#temporary-chat-request').value = 'Side chat follow-up';
+          window.__ataraxiaGuiSmokeSetValue('#temporary-chat-request', 'Side chat follow-up');
           document.querySelector('#temporary-chat-send').click();
           const sideReplyDeadline = Date.now() + 5000;
           while (Date.now() < sideReplyDeadline && !document.querySelector('#temporary-chat-messages').textContent.includes('Synthetic temporary chat reply 2')) {
@@ -3577,7 +4193,7 @@ async function runGuiSmoke() {
           while (Date.now() < promptVersionOpenDeadline && !promptVersionDialog?.open) await new Promise((resolve) => setTimeout(resolve, 20));
           const promptVersionDialogOpened = Boolean(promptVersionDialog?.open);
           const promptVersionSaveName = document.querySelector('#prompt-version-name');
-          promptVersionSaveName.value = 'GUI smoke baseline';
+          window.__ataraxiaGuiSmokeSetValue('#prompt-version-name', 'GUI smoke baseline');
           document.querySelector('#prompt-version-save').click();
           const promptVersionSaveDeadline = Date.now() + 3000;
           while (Date.now() < promptVersionSaveDeadline
@@ -3612,7 +4228,7 @@ async function runGuiSmoke() {
           while (Date.now() < projectPromptVersionOpenDeadline && !promptVersionDialog?.open) await new Promise((resolve) => setTimeout(resolve, 20));
           const projectPromptVersionDialogOpened = Boolean(promptVersionDialog?.open)
             && document.querySelector('#prompt-version-target').textContent.includes('プロジェクト');
-          document.querySelector('#prompt-version-name').value = 'GUI smoke project baseline';
+          window.__ataraxiaGuiSmokeSetValue('#prompt-version-name', 'GUI smoke project baseline');
           document.querySelector('#prompt-version-save').click();
           const projectPromptVersionSaveDeadline = Date.now() + 3000;
           while (Date.now() < projectPromptVersionSaveDeadline
@@ -3650,7 +4266,7 @@ async function runGuiSmoke() {
               ${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)},
             );
             const languageInput = document.querySelector('#message-translation-language');
-            languageInput.value = language;
+            window.__ataraxiaGuiSmokeSetValue('#message-translation-language', language);
             document.querySelector('#message-translation-submit').click();
             const resultDeadline = Date.now() + 5000;
             while (Date.now() < resultDeadline && document.querySelector('#message-translation-result').hidden) {
@@ -3717,7 +4333,7 @@ async function runGuiSmoke() {
           refineButton = document.querySelector('#conversation-entries button[data-refine-request-id]');
           refineButton?.click();
           const refinementInstruction = document.querySelector('#response-refinement-instruction');
-          refinementInstruction.value = 'Make this synthetic answer concise.';
+          window.__ataraxiaGuiSmokeSetValue('#response-refinement-instruction', 'Make this synthetic answer concise.');
           document.querySelector('#response-refinement-generate').click();
           const refinementDeadline = Date.now() + 5000;
           while (Date.now() < refinementDeadline && document.querySelector('#response-refinement-preview').hidden) {
@@ -3725,7 +4341,7 @@ async function runGuiSmoke() {
           }
           const refinementPreviewShown = !document.querySelector('#response-refinement-preview').hidden
             && document.querySelector('#response-refinement-text').value === '合成スモークの改訂回答';
-          document.querySelector('#response-refinement-text').value = 'Synthetic refined response edited before save';
+          window.__ataraxiaGuiSmokeSetValue('#response-refinement-text', 'Synthetic refined response edited before save');
           document.querySelector('#response-refinement-accept').click();
           const refinementSaveDeadline = Date.now() + 5000;
           while (Date.now() < refinementSaveDeadline
@@ -3993,6 +4609,141 @@ async function runGuiSmoke() {
           const conversationImported = document.querySelector('#project-status').textContent === '会話をインポートしました。'
             && Boolean(importedSessionButton);
           const importedSessionId = importedSessionButton?.dataset.sessionId ?? '';
+          const sillyTavernJsonlImportButton = branchRow?.querySelector('[data-import-conversation]');
+          sillyTavernJsonlImportButton?.click();
+          const sillyTavernJsonlDeadline = Date.now() + 8000;
+          const sillyTavernJsonlSessionButton = () => [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
+            .find((button) => button.querySelector('span')?.textContent === 'Smoke Character');
+          while (Date.now() < sillyTavernJsonlDeadline
+              && (document.querySelector('#project-status').textContent !== '会話をインポートしました。'
+                || !sillyTavernJsonlSessionButton())) {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          const sillyTavernJsonlSession = sillyTavernJsonlSessionButton();
+          const sillyTavernJsonlSessionId = sillyTavernJsonlSession?.dataset.sessionId ?? '';
+          const sillyTavernJsonlConversation = sillyTavernJsonlSessionId
+            ? await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, sillyTavernJsonlSessionId) : null;
+          const sillyTavernJsonlImportedAndReadBack = document.querySelector('#project-status').textContent === '会話をインポートしました。'
+            && sillyTavernJsonlConversation?.entries[0]?.body === 'Synthetic SillyTavern JSONL question'
+            && sillyTavernJsonlConversation?.entries[1]?.response_candidates?.length === 2
+            && sillyTavernJsonlConversation.entries[1].response_candidates[1]?.response_text === 'Synthetic selected swipe'
+            && sillyTavernJsonlConversation.entries[1]?.active_candidate_id === 'import-00001-01';
+          const ataraxiaJsonlImportButton = branchRow?.querySelector('[data-import-conversation]');
+          ataraxiaJsonlImportButton?.click();
+          const ataraxiaJsonlDeadline = Date.now() + 8000;
+          const ataraxiaJsonlSessionButton = () => [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
+            .find((button) => button.querySelector('span')?.textContent === 'Ataraxia JSONL smoke');
+          while (Date.now() < ataraxiaJsonlDeadline
+              && (document.querySelector('#project-status').textContent !== '会話をインポートしました。'
+                || !ataraxiaJsonlSessionButton())) {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          const ataraxiaJsonlSessionId = ataraxiaJsonlSessionButton()?.dataset.sessionId ?? '';
+          const ataraxiaJsonlConversation = ataraxiaJsonlSessionId
+            ? await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, ataraxiaJsonlSessionId) : null;
+          const ataraxiaJsonlImportedAndReadBack = document.querySelector('#project-status').textContent === '会話をインポートしました。'
+            && ataraxiaJsonlConversation?.entries?.map((entry) => entry.body).join('|')
+              === 'Synthetic Ataraxia JSONL question|Synthetic Ataraxia JSONL answer'
+            && ataraxiaJsonlConversation?.entries?.length === 2;
+          const libreChatJsonImportButton = branchRow?.querySelector('[data-import-conversation]');
+          libreChatJsonImportButton?.click();
+          const libreChatJsonDeadline = Date.now() + 8000;
+          const libreChatJsonSessionButton = () => [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
+            .find((button) => button.querySelector('span')?.textContent === 'LibreChat GUI smoke');
+          while (Date.now() < libreChatJsonDeadline
+              && (document.querySelector('#project-status').textContent !== '会話をインポートしました。'
+                || !libreChatJsonSessionButton())) {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          const libreChatJsonSessionId = libreChatJsonSessionButton()?.dataset.sessionId ?? '';
+          const libreChatJsonConversation = libreChatJsonSessionId
+            ? await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, libreChatJsonSessionId) : null;
+          const libreChatJsonImportedAndReadBack = document.querySelector('#project-status').textContent === '会話をインポートしました。'
+            && libreChatJsonConversation?.entries?.map((entry) => entry.body).join('|')
+              === 'Synthetic LibreChat question|Synthetic LibreChat selected answer'
+            && libreChatJsonConversation?.import_metadata?.omitted_branch_count === 1;
+          const relatedConversationSearchBefore = libreChatJsonConversation;
+          const composerBeforeRelatedSearch = document.querySelector('#conversation-request').value;
+          const sessionActions = libreChatJsonSessionButton()?.closest('li')?.querySelector('details[data-session-actions]');
+          if (sessionActions && !sessionActions.open) sessionActions.querySelector(':scope > summary')?.click();
+          const relatedSearchButton = sessionActions?.querySelector('[data-related-conversation-search]');
+          relatedSearchButton?.click();
+          const relatedSearchDialog = document.querySelector('#related-conversation-search-dialog');
+          const relatedSearchQuery = document.querySelector('#related-conversation-search-query');
+          const relatedSearchOpen = Boolean(relatedSearchDialog?.open && document.activeElement === relatedSearchQuery);
+          window.__ataraxiaGuiSmokeSetValue('#related-conversation-search-query', 'Find semantically similar conversation');
+          document.querySelector('#related-conversation-search-submit')?.click();
+          const relatedSearchDeadline = Date.now() + 8000;
+          const relatedSearchStatus = document.querySelector('#related-conversation-search-status');
+          while (Date.now() < relatedSearchDeadline && relatedSearchStatus?.textContent === '意味検索中…') {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          const relatedSearchRows = [...(document.querySelector('#related-conversation-search-results')?.children ?? [])];
+          const relatedSearchAfter = libreChatJsonSessionId
+            ? await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, libreChatJsonSessionId) : null;
+          const relatedConversationSearchDetails = {
+            sessionActionFound: Boolean(relatedSearchButton), dialogOpened: Boolean(relatedSearchDialog?.open),
+            queryFocused: document.activeElement === relatedSearchQuery,
+            status: relatedSearchStatus?.textContent ?? '', resultCount: relatedSearchRows.length,
+            resultBodies: relatedSearchRows.map((row) => row.querySelector('p')?.textContent ?? ''),
+            beforeEntryCount: relatedConversationSearchBefore?.entries?.length ?? null,
+            afterEntryCount: relatedSearchAfter?.entries?.length ?? null,
+            conversationUnchanged: JSON.stringify(relatedSearchAfter) === JSON.stringify(relatedConversationSearchBefore),
+            composerUnchanged: document.querySelector('#conversation-request').value === composerBeforeRelatedSearch,
+          };
+          const relatedConversationSearchPassed = relatedSearchOpen && relatedSearchRows.length === 2
+            && relatedSearchRows[0].textContent.includes('Synthetic LibreChat question')
+            && relatedSearchRows[1].textContent.includes('Synthetic LibreChat selected answer')
+            && relatedSearchStatus?.textContent === '関連する会話 2 件。結果は依頼や会話履歴に追加・保存されません。'
+            && JSON.stringify(relatedSearchAfter) === JSON.stringify(relatedConversationSearchBefore)
+            && document.querySelector('#conversation-request').value === composerBeforeRelatedSearch;
+          document.querySelector('#related-conversation-search-close')?.click();
+          const relatedConversationSearchClosed = !relatedSearchDialog?.open;
+          const editSummaryButton = sessionActions?.querySelector('[data-edit-session-summary]');
+          editSummaryButton?.click();
+          const summaryDialog = document.querySelector('#session-summary-dialog');
+          const summaryEditor = document.querySelector('#session-summary-editor');
+          const summaryDialogDeadline = Date.now() + 5000;
+          while (Date.now() < summaryDialogDeadline && !summaryDialog?.open) await new Promise((resolve) => setTimeout(resolve, 25));
+          const summaryEditOpened = Boolean(summaryDialog?.open && summaryEditor && document.activeElement === summaryEditor
+            && summaryEditor.value === '');
+          window.__ataraxiaGuiSmokeSetValue('#session-summary-editor', 'Synthetic discarded summary');
+          document.querySelector('#session-summary-close')?.click();
+          const summaryCancelState = await window.ataraxia.sessions.getSummary(${JSON.stringify(smokeName)}, libreChatJsonSessionId);
+          editSummaryButton?.click();
+          const summaryOpenDeadline = Date.now() + 5000;
+          while (Date.now() < summaryOpenDeadline && !summaryDialog?.open) await new Promise((resolve) => setTimeout(resolve, 25));
+          document.querySelector('#session-summary-generate')?.click();
+          const summaryGenerateDeadline = Date.now() + 8000;
+          while (Date.now() < summaryGenerateDeadline && document.querySelector('#session-summary-status')?.textContent === 'セッション要約を生成中…') {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          const summaryGenerationStatus = document.querySelector('#session-summary-status')?.textContent ?? '';
+          const generatedSummaryCandidate = summaryEditor?.value ?? '';
+          const generatedSummaryWasNotSaved = (await window.ataraxia.sessions.getSummary(${JSON.stringify(smokeName)}, libreChatJsonSessionId)).summary === '';
+          document.querySelector('#session-summary-save')?.click();
+          const summarySaveDeadline = Date.now() + 5000;
+          while (Date.now() < summarySaveDeadline && summaryDialog?.open) await new Promise((resolve) => setTimeout(resolve, 25));
+          const generatedSummarySaved = (await window.ataraxia.sessions.getSummary(${JSON.stringify(smokeName)}, libreChatJsonSessionId)).summary === 'Synthetic generated handover';
+          editSummaryButton?.click();
+          const summarySecondOpenDeadline = Date.now() + 5000;
+          while (Date.now() < summarySecondOpenDeadline && !summaryDialog?.open) await new Promise((resolve) => setTimeout(resolve, 25));
+          window.__ataraxiaGuiSmokeSetValue('#session-summary-editor', 'Synthetic manual replacement');
+          document.querySelector('#session-summary-save')?.click();
+          const summarySecondSaveDeadline = Date.now() + 5000;
+          while (Date.now() < summarySecondSaveDeadline && summaryDialog?.open) await new Promise((resolve) => setTimeout(resolve, 25));
+          const restoreSummaryButton = sessionActions?.querySelector('[data-restore-session-summary]');
+          restoreSummaryButton?.click();
+          const summaryRestoreDeadline = Date.now() + 5000;
+          while (Date.now() < summaryRestoreDeadline
+              && document.querySelector('#project-status')?.textContent.startsWith('セッション要約を保存しました。')) {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          const restoredSummary = await window.ataraxia.sessions.getSummary(${JSON.stringify(smokeName)}, libreChatJsonSessionId);
+          const sessionSummaryPassed = summaryEditOpened && summaryCancelState.summary === ''
+            && generatedSummaryCandidate === 'Synthetic generated handover' && generatedSummaryWasNotSaved
+            && generatedSummarySaved && restoredSummary.summary === 'Synthetic generated handover'
+            && restoredSummary.history.length === 0;
           const zipImportButton = branchRow?.querySelector('[data-import-conversation]');
           const conversationSessionTitles = () => [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
             .map((button) => button.querySelector('span')?.textContent ?? button.textContent).filter((title) => title !== 'プロンプトを取り込む').sort();
@@ -4114,12 +4865,37 @@ async function runGuiSmoke() {
             narrationVoiceCount: speechVoiceCount,
             narrationStarted,
             narrationStopped,
+            workspaceArtifactPreviewReadback,
+            workspaceArtifactPreviewDetails: { listValid: workspaceArtifactPreviewListValid,
+              openerPresent: Boolean(workspaceArtifactPreviewButton), openerConnectedAtClick: workspaceArtifactPreviewOpenerConnectedAtClick,
+              dialogOpened: workspaceArtifactPreviewListValid, status: workspaceArtifactPreviewStatusText,
+              newFileRead: workspaceArtifactPreviewNewFileRead, changedFileRead: workspaceArtifactPreviewChangedFileRead,
+              focusReturned: workspaceArtifactPreviewFocusReturned,
+              conversationUnchanged: workspaceArtifactPreviewUnchangedConversation,
+              readFailures: window.ataraxiaGuiSmoke?.getArtifactPreviewReadFailures?.() ?? [],
+              paths: workspaceArtifactPreviewPaths },
             rendered: requestEntry.textContent.includes('Synthetic GUI conversation request'),
             expandedComposerOperation,
             expandedComposerDetails,
             promptAutocompleteOperation,
             promptAutocompleteDetails,
             followUpSuggestionsOperation,
+            promptInspectionOperation,
+            reporterContinuationOperation,
+            reporterContinuationDetails: { initiallyEnabled: continuationButtonEnabledForCompletedSession,
+              disabledForDraft: continuationDisabledForDraft, reenabledAfterClearingDraft: continuationButtonRestored,
+              requestCountBefore: continuationRequestCountBefore,
+              requestCountAfter: document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length,
+              reporterCountBefore: continuationReporterCountBefore,
+              reporterCountAfter: document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]').length,
+              requestAdded: Boolean(continuationRequestEntry), inputEmpty: input.value === '', buttonDisabledAfter: continueReporterButton.disabled,
+              remoteAvailable: await window.ataraxia.conversation.canContinueReporter(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}),
+              visibleReferenceCount: document.querySelector('#workspace-reference-list')?.children.length ?? -1,
+              inputDisabled: input.disabled, formBusy: document.querySelector('#conversation-form')?.getAttribute('aria-busy'),
+              operationPassed: reporterContinuationOperation,
+              requestCountValid: continuationRequestCountValid,
+              reporterCountValid: continuationReporterCountValid,
+              buttonIdleAfter: continuationButtonIdleAfter },
             queryMatchesConversationBody,
             sessionSearchSyntaxPassed,
             sessionSearchSyntaxResults,
@@ -4167,6 +4943,20 @@ async function runGuiSmoke() {
             branchCreated,
             branchSessionId,
             conversationImported,
+            sillyTavernJsonlImportedAndReadBack,
+            sillyTavernJsonlSessionId,
+            ataraxiaJsonlImportedAndReadBack,
+            ataraxiaJsonlSessionId,
+            libreChatJsonImportedAndReadBack,
+            libreChatJsonSessionId,
+            relatedConversationSearchPassed,
+            sessionSummaryPassed,
+            sessionSummaryDetails: { summaryEditOpened, cancelSummaryUnchanged: summaryCancelState.summary === '',
+              generatedSummaryCandidate, summaryGenerationStatus, generatedSummaryWasNotSaved,
+              generatedSummarySaved, restoredSummary: restoredSummary.summary, restoredHistoryCount: restoredSummary.history.length,
+              restoreStatus: document.querySelector('#project-status').textContent },
+            relatedConversationSearchClosed,
+            relatedConversationSearchDetails,
             chatGptZipImported,
             chatGptZipCancelShown,
             chatGptZipCancelPreservedSessions,
@@ -4185,7 +4975,315 @@ async function runGuiSmoke() {
       }
       return { saved: false, inputDisabled: input.disabled, submitDisabled: submit.disabled };
     })()`, true);
+    const reporterContinuationState = typeof getReporterContinuationDiagnostic === 'function'
+      ? await getReporterContinuationDiagnostic({ projectName: smokeName, sessionId: sessionResult.sessionId })
+      : null;
+    logger.write('gui-smoke-reporter-continuation-result', {
+      ...(conversationResult.reporterContinuationDetails ?? {}),
+      ...(reporterContinuationState ? { serverState: reporterContinuationState } : {}),
+    });
     reportGuiSmokeStage('会話操作');
+    const sessionBranchNavigationResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const projectName = ${JSON.stringify(smokeName)};
+      const currentId = ${JSON.stringify(conversationResult.branchSessionId)};
+      const parentId = ${JSON.stringify(sessionResult.sessionId)};
+      const waitFor = async (predicate, description, timeout = 8000) => {
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline) {
+          const result = await predicate();
+          if (result) return result;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        throw new Error('GUI smoke did not reach branch navigation state: ' + description);
+      };
+      const branchButton = [...document.querySelectorAll('#project-list [data-session-select]')]
+        .find((button) => button.dataset.sessionId === currentId);
+      if (!branchButton) throw new Error('Synthetic branch Session is missing from the project list.');
+      branchButton.click();
+      await waitFor(() => [...document.querySelectorAll('#project-list [data-session-select]')]
+        .some((button) => button.dataset.sessionId === currentId && button.getAttribute('aria-pressed') === 'true'),
+      'branch Session selected');
+      const branch = await window.ataraxia.sessions.getBranchNavigation(projectName, currentId);
+      if (!branch.can_navigate || !branch.sessions.some((session) => session.id === parentId)) {
+        throw new Error('Synthetic branch family was not returned for the selected Session.');
+      }
+      const open = document.querySelector('#session-branch-map-open');
+      const dialog = document.querySelector('#session-branch-map-dialog');
+      const select = document.querySelector('#session-branch-map-select');
+      if (!open || !dialog || !select) throw new Error('Conversation map controls are missing.');
+      await waitFor(() => !open.hidden && !open.disabled, 'conversation map control became available');
+      open.click();
+      await waitFor(() => dialog.open, 'conversation map opened');
+      const currentChoice = dialog.querySelector('[aria-current="true"]');
+      const currentBranchShown = currentChoice?.dataset.sessionBranchChoice === currentId && select.disabled;
+      dialog.querySelector('#session-branch-map-cancel').click();
+      await waitFor(() => !dialog.open, 'cancel closed the map');
+      try { await waitFor(() => document.activeElement === open, 'cancel focus returned'); }
+      catch (error) {
+        const active = document.activeElement;
+        throw new Error(error.message + '; active=' + (active?.id ?? active?.tagName ?? 'none')
+          + '; openDisabled=' + open.disabled + '; openHidden=' + open.hidden + '; dialogOpen=' + dialog.open
+          + '; activeText=' + (active?.textContent ?? '').trim().slice(0, 80));
+      }
+      const cancelPreservedSelection = [...document.querySelectorAll('#project-list [data-session-select]')]
+        .some((button) => button.dataset.sessionId === currentId && button.getAttribute('aria-pressed') === 'true');
+      open.click();
+      await waitFor(() => dialog.open, 'map reopened');
+      const parentChoice = [...dialog.querySelectorAll('[data-session-branch-choice]')]
+        .find((choice) => choice.dataset.sessionBranchChoice === parentId);
+      if (!parentChoice) throw new Error('Parent Session is missing from the branch map.');
+      parentChoice.click();
+      const explicitSelectionEnabled = !select.disabled && parentChoice.getAttribute('aria-pressed') === 'true';
+      select.click();
+      await waitFor(() => !dialog.open, 'selected parent closed the map');
+      const parentButton = await waitFor(() => {
+        const button = [...document.querySelectorAll('#project-list [data-session-select]')]
+          .find((item) => item.dataset.sessionId === parentId);
+        return button?.getAttribute('aria-pressed') === 'true' ? button : null;
+      }, 'parent Session selected');
+      const switchedToParent = parentButton.querySelector('span')?.textContent === branch.sessions.find((item) => item.id === parentId)?.title;
+      return { familySize: branch.sessions.length, currentBranchShown, cancelPreservedSelection,
+        explicitSelectionEnabled, switchedToParent };
+    })()`, true).catch((error) => {
+      logger.write('gui-smoke-branch-navigation-failed', { message: String(error?.message ?? 'unknown').slice(0, 300) });
+      throw error;
+    });
+    reportGuiSmokeStage('会話分岐マップ');
+    let sessionSnapshotManagementResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const projectName = ${JSON.stringify(smokeName)};
+      const sessionId = ${JSON.stringify(sessionResult.sessionId)};
+      if (!sessionId) throw new Error('Selected synthetic session for snapshot management is missing.');
+      const waitFor = async (predicate, description, timeout = 8000) => {
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline) {
+          const result = await predicate();
+          if (result) return result;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        throw new Error('GUI smoke did not reach snapshot state: ' + description);
+      };
+      const select = '[data-session-select="' + sessionId + '"]';
+      const sessionButton = await waitFor(() => {
+        const button = document.querySelector('#project-list ' + select);
+        return button?.getAttribute('aria-pressed') === 'true' ? button : null;
+      }, 'active Session row');
+      const sessionRow = sessionButton.closest('li');
+      const actions = sessionRow?.querySelector('[data-session-actions]');
+      if (!actions) throw new Error('Imported session actions disclosure is missing.');
+      if (!actions.open) actions.querySelector(':scope > summary')?.click();
+      const openButton = sessionRow.querySelector('[data-manage-session-snapshots="' + sessionId + '"]');
+      if (!openButton) throw new Error('Checkpoint management action is missing from the Session menu.');
+      openButton.click();
+      const dialog = document.querySelector('#session-snapshot-dialog');
+      await waitFor(() => dialog?.open && document.querySelector('#session-snapshot-storage')?.textContent, 'checkpoint dialog and storage');
+      const name = 'GUI smoke checkpoint';
+      window.__ataraxiaGuiSmokeSetValue('#session-snapshot-name', name);
+      document.querySelector('#session-snapshot-create').click();
+      const checkpoints = await waitFor(async () => {
+        const values = await window.ataraxia.sessions.listCheckpoints(projectName, sessionId);
+        return values.some((item) => item.checkpoint_name === name) ? values : null;
+      }, 'checkpoint creation');
+      const checkpointItem = await waitFor(() => [...document.querySelectorAll('#session-snapshot-list li')]
+        .find((item) => item.querySelector('strong')?.textContent === name), 'checkpoint rendered');
+      if (!checkpointItem || checkpoints.length < 1) throw new Error('Created checkpoint was not rendered in the dialog.');
+      const beforeCancelConversation = await window.ataraxia.conversation.get(projectName, sessionId);
+      const beforeCancel = JSON.stringify(beforeCancelConversation);
+      checkpointItem.querySelector('[data-snapshot-action="restore"]').click();
+      const confirmation = document.querySelector('#session-snapshot-confirm-dialog');
+      const restoreConfirmationShown = confirmation.open
+        && document.querySelector('#session-snapshot-confirm-message').textContent.includes(name)
+        && document.activeElement === document.querySelector('#session-snapshot-confirm-cancel');
+      document.querySelector('#session-snapshot-confirm-cancel').click();
+      const afterCancel = JSON.stringify(await window.ataraxia.conversation.get(projectName, sessionId));
+      const restoreCancelPreservedConversation = !confirmation.open && beforeCancel === afterCancel;
+      checkpointItem.querySelector('[data-snapshot-action="restore"]').click();
+      await waitFor(() => confirmation.open, 'checkpoint restore confirmation reopened');
+      const restoreConfirmationReopened = confirmation.open
+        && document.querySelector('#session-snapshot-confirm-message').textContent.includes(name)
+        && document.querySelector('#session-snapshot-confirm-action').textContent === 'この復帰点を復元する';
+      document.querySelector('#session-snapshot-confirm-action').click();
+      const restoreDialogClosed = await waitFor(() => !confirmation.open, 'confirmed checkpoint restore dialog close');
+      await waitFor(() => !dialog.open && dialog.querySelector('#session-snapshot-list').childElementCount === 0,
+        'snapshot dialog close cleanup after restore');
+      await waitFor(() => (document.querySelector('#project-status')?.textContent ?? '')
+        .includes('復帰点「' + name + '」を復元しました。'), 'checkpoint restore status update');
+      const restoreStatusMatches = (document.querySelector('#project-status')?.textContent ?? '')
+        .includes('復帰点「' + name + '」を復元しました。');
+      const restoredConversation = await window.ataraxia.conversation.get(projectName, sessionId);
+      const restoreEntriesMatch = JSON.stringify(restoredConversation.entries) === JSON.stringify(beforeCancelConversation.entries);
+      const renderedEntryBodies = [...document.querySelectorAll('#conversation-entries > li')]
+        .map((item) => item.querySelector(':scope > p')?.textContent ?? '');
+      const restoreConversationRendered = JSON.stringify(renderedEntryBodies)
+        === JSON.stringify(restoredConversation.entries.map((entry) => entry.body));
+      const restoredAndRendered = restoreConfirmationReopened && restoreDialogClosed
+        && restoreEntriesMatch && restoreConversationRendered && !dialog.open;
+      const restoredSessionButton = await waitFor(() => document.querySelector('#project-list ' + select), 'restored Session row');
+      const restoredActions = restoredSessionButton.closest('li')?.querySelector('[data-session-actions]');
+      if (!restoredActions) throw new Error('Restored Session actions disclosure is missing.');
+      if (!restoredActions.open) restoredActions.querySelector(':scope > summary')?.click();
+      const restoredOpenButton = restoredSessionButton.closest('li')
+        ?.querySelector('[data-manage-session-snapshots="' + sessionId + '"]');
+      if (!restoredOpenButton) throw new Error('Checkpoint management action is missing after restore.');
+      restoredOpenButton.click();
+      await waitFor(() => dialog.open && [...dialog.querySelectorAll('#session-snapshot-list li')]
+        .some((item) => item.querySelector('strong')?.textContent === name), 'snapshot dialog reopened after restore');
+      const checkpointItemAfterRestore = await waitFor(() => [...dialog.querySelectorAll('#session-snapshot-list li')]
+        .find((item) => item.querySelector('strong')?.textContent === name), 'checkpoint rendered after restore');
+      checkpointItemAfterRestore.querySelector('[data-snapshot-action="delete"]').click();
+      const deleteConfirmationShown = confirmation.open
+        && document.querySelector('#session-snapshot-confirm-message').textContent.includes(name)
+        && document.querySelector('#session-snapshot-confirm-action').textContent === 'この復帰点を削除する';
+      document.querySelector('#session-snapshot-confirm-action').click();
+      const removed = await waitFor(async () => {
+        const values = await window.ataraxia.sessions.listCheckpoints(projectName, sessionId);
+        return values.some((item) => item.checkpoint_name === name) ? null : values;
+      }, 'confirmed checkpoint deletion');
+      const deletedAndRendered = removed.length === 0
+        && await waitFor(() => !dialog.querySelector('#session-snapshot-list strong'), 'deleted checkpoint removal from the dialog');
+      const cleanupButton = dialog.querySelector('#session-snapshot-cleanup');
+      const cleanupState = await waitFor(async () => {
+        const storage = await window.ataraxia.sessions.getSnapshotStorage(projectName, sessionId);
+        const displayed = dialog.querySelector('#session-snapshot-storage')?.textContent ?? '';
+        const disabledMatchesStorage = cleanupButton.disabled === (storage.orphan_blob_count < 1)
+          && displayed.includes('未参照 ' + Number(storage.orphan_blob_bytes).toLocaleString()
+            + ' bytes / ' + Number(storage.orphan_blob_count).toLocaleString() + ' blobs。');
+        return disabledMatchesStorage ? { orphanBlobCount: storage.orphan_blob_count,
+          disabled: cleanupButton.disabled, disabledMatchesStorage } : null;
+      }, 'cleanup disabled state matches current orphan storage');
+      const cleanupDisabledWithoutOrphans = cleanupState.orphanBlobCount === 0 && cleanupState.disabled;
+      const cleanupEnabledWithOrphans = cleanupState.orphanBlobCount > 0 ? !cleanupState.disabled : null;
+      window.__ataraxiaGuiSmokeMarkInspected(cleanupButton, 'session-snapshot-cleanup-zero-orphans-disabled', cleanupDisabledWithoutOrphans);
+      dialog.querySelector('#session-snapshot-close').click();
+      return { createdAndRendered: Boolean(checkpointItem), restoreConfirmationShown,
+        restoreCancelPreservedConversation, restoreConfirmationReopened, restoreDialogClosed,
+        restoreStatusMatches, restoreEntriesMatch, restoredEntryCount: restoredConversation.entries.length, restoredAndRendered,
+        deleteConfirmationShown, deletedAndRendered,
+        sessionSnapshotCleanup: { disabledWithoutOrphans: cleanupDisabledWithoutOrphans,
+          enabledWithOrphans: cleanupEnabledWithOrphans, orphanBlobCount: cleanupState.orphanBlobCount,
+          disabledMatchesStorage: cleanupState.disabledMatchesStorage },
+        dialogClosed: !dialog.open };
+    })()`, true);
+    const syntheticOrphanFixture = await createSyntheticOrphanBlob({ projectName: smokeName, sessionId: sessionResult.sessionId });
+    const orphanCleanupResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const projectName = ${JSON.stringify(smokeName)};
+      const sessionId = ${JSON.stringify(sessionResult.sessionId)};
+      const expectedBytes = ${JSON.stringify(syntheticOrphanFixture.orphan_blob_bytes)};
+      const waitFor = async (predicate, description, timeout = 8000) => {
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline) {
+          const result = await predicate();
+          if (result) return result;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        throw new Error('GUI smoke did not reach orphan cleanup state: ' + description);
+      };
+      const select = '[data-session-select="' + sessionId + '"]';
+      const rowButton = await waitFor(() => document.querySelector('#project-list ' + select), 'orphan cleanup Session row');
+      const actions = rowButton.closest('li')?.querySelector('[data-session-actions]');
+      if (!actions) throw new Error('Orphan cleanup Session actions disclosure is missing.');
+      if (!actions.open) actions.querySelector(':scope > summary')?.click();
+      const openButton = rowButton.closest('li')?.querySelector('[data-manage-session-snapshots="' + sessionId + '"]');
+      if (!openButton) throw new Error('Orphan cleanup management action is missing.');
+      openButton.click();
+      const dialog = document.querySelector('#session-snapshot-dialog');
+      const cleanupButton = document.querySelector('#session-snapshot-cleanup');
+      const confirmation = document.querySelector('#session-snapshot-confirm-dialog');
+      await waitFor(async () => {
+        if (!dialog?.open || !cleanupButton) return false;
+        const storage = await window.ataraxia.sessions.getSnapshotStorage(projectName, sessionId);
+        const displayed = dialog.querySelector('#session-snapshot-storage')?.textContent ?? '';
+        return storage.orphan_blob_count === 1 && storage.orphan_blob_bytes === expectedBytes
+          && !cleanupButton.disabled
+          && displayed.includes('未参照 ' + expectedBytes.toLocaleString() + ' bytes / 1 blobs。');
+      }, 'one hash-verified orphan enabled for cleanup');
+      const enabledWithOrphans = !cleanupButton.disabled;
+      cleanupButton.click();
+      if (!confirmation.open) {
+        console.log('GUI smoke orphan cleanup click diagnosis: ' + JSON.stringify({ connected: cleanupButton.isConnected,
+          disabled: cleanupButton.disabled, dialogOpen: dialog.open, activeId: document.activeElement?.id ?? '',
+          statusPresent: Boolean(dialog.querySelector('#session-snapshot-status')?.textContent) }));
+        throw new Error('Orphan cleanup click did not open confirmation.');
+      }
+      const cleanupCancel = document.querySelector('#session-snapshot-confirm-cancel');
+      const cleanupAction = document.querySelector('#session-snapshot-confirm-action');
+      const orphanCleanupConfirmationShown = confirmation.open
+        && document.querySelector('#session-snapshot-confirm-message').textContent.includes('1個のblob')
+        && document.querySelector('#session-snapshot-confirm-message').textContent.includes(expectedBytes + ' bytes')
+        && cleanupAction.textContent === '未参照blobを削除する'
+        && document.activeElement === cleanupCancel;
+      cleanupCancel.click();
+      const orphanCleanupCancelPreserved = await waitFor(async () => {
+        if (confirmation.open || document.activeElement !== cleanupButton) return false;
+        const storage = await window.ataraxia.sessions.getSnapshotStorage(projectName, sessionId);
+        return storage.orphan_blob_count === 1 && storage.orphan_blob_bytes === expectedBytes;
+      }, 'cancel keeps the orphan blob and returns focus');
+      for (let attempt = 0; attempt < 5 && !confirmation.open; attempt += 1) {
+        const currentCleanupButton = dialog.querySelector('#session-snapshot-cleanup');
+        if (!currentCleanupButton || currentCleanupButton.disabled) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          continue;
+        }
+        currentCleanupButton.focus();
+        currentCleanupButton.click();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      if (!confirmation.open) {
+        console.log('GUI smoke orphan cleanup reopen diagnosis: ' + JSON.stringify({ connected: cleanupButton.isConnected,
+          disabled: cleanupButton.disabled, dialogOpen: dialog.open, activeId: document.activeElement?.id ?? '' }));
+        throw new Error('Orphan cleanup click did not reopen confirmation.');
+      }
+      const orphanCleanupConfirmed = confirmation.open
+        && document.querySelector('#session-snapshot-confirm-message').textContent.includes('1個のblob')
+        && cleanupAction.textContent === '未参照blobを削除する';
+      cleanupAction.click();
+      let afterCleanup;
+      try { afterCleanup = await waitFor(async () => {
+        const storage = await window.ataraxia.sessions.getSnapshotStorage(projectName, sessionId);
+        const displayed = dialog.querySelector('#session-snapshot-storage')?.textContent ?? '';
+        const status = document.querySelector('#session-snapshot-status')?.textContent ?? '';
+        return !confirmation.open && storage.orphan_blob_count === 0 && storage.orphan_blob_bytes === 0
+          && displayed.includes('未参照 0 bytes / 0 blobs。')
+          && status.includes('未参照データを1個（' + expectedBytes.toLocaleString() + ' bytes）削除しました。')
+          ? { storage, status } : null;
+      }, 'confirmed orphan removal and capacity readback'); }
+      catch (error) {
+        const storage = await window.ataraxia.sessions.getSnapshotStorage(projectName, sessionId);
+        console.log('GUI smoke orphan cleanup readback diagnosis: ' + JSON.stringify({
+          orphanBlobCount: storage.orphan_blob_count, orphanBlobBytes: storage.orphan_blob_bytes,
+          displayed: dialog.querySelector('#session-snapshot-storage')?.textContent ?? '',
+          status: document.querySelector('#session-snapshot-status')?.textContent ?? '',
+          confirmationOpen: confirmation.open,
+          confirmationStatus: document.querySelector('#session-snapshot-confirm-status')?.textContent ?? '' }));
+        throw error;
+      }
+      dialog.querySelector('#session-snapshot-close').click();
+      await waitFor(() => !dialog.open && dialog.querySelector('#session-snapshot-list').childElementCount === 0,
+        'snapshot dialog close cleanup after orphan removal');
+      return { enabledWithOrphans, orphanCleanupConfirmationShown, orphanCleanupCancelPreserved,
+        orphanCleanupConfirmed, orphanCleanupReadback: afterCleanup.storage.orphan_blob_count === 0
+          && afterCleanup.storage.orphan_blob_bytes === 0,
+        removedBlobCount: 1, removedBlobBytes: expectedBytes, dialogClosed: !dialog.open };
+    })()`, true);
+    const orphanBlobFileAbsent = await isSyntheticOrphanBlobAbsent();
+    sessionSnapshotManagementResult = {
+      ...sessionSnapshotManagementResult,
+      orphanCleanupConfirmationShown: orphanCleanupResult.orphanCleanupConfirmationShown,
+      orphanCleanupCancelPreserved: orphanCleanupResult.orphanCleanupCancelPreserved,
+      orphanCleanupConfirmed: orphanCleanupResult.orphanCleanupConfirmed,
+      orphanCleanupReadback: orphanCleanupResult.orphanCleanupReadback && orphanBlobFileAbsent,
+      orphanBlobFileAbsent,
+      sessionSnapshotCleanup: {
+        ...sessionSnapshotManagementResult.sessionSnapshotCleanup,
+        enabledWithOrphans: orphanCleanupResult.enabledWithOrphans,
+        cancelPreserved: orphanCleanupResult.orphanCleanupCancelPreserved,
+        confirmedRemoved: orphanCleanupResult.orphanCleanupConfirmed,
+        removedBlobCount: orphanCleanupResult.removedBlobCount,
+        removedBlobBytes: orphanCleanupResult.removedBlobBytes,
+        postCleanupOrphanCount: orphanCleanupResult.orphanCleanupReadback ? 0 : null,
+      },
+      dialogClosed: orphanCleanupResult.dialogClosed,
+    };
+    reportGuiSmokeStage('Session復帰点管理');
     conversationResult.recentSessionNavigation = await mainWindow.webContents.executeJavaScript(`(async () => {
       const details = document.querySelector('#recent-sessions-details');
       const expectedEntries = await window.ataraxia.sessions.recent();
@@ -4377,6 +5475,12 @@ async function runGuiSmoke() {
     const chatGptZipImportedSession = sessionsBeforeRename.find((session) => session.id === conversationResult.chatGptZipImportedSessionId);
     const chatGptZipImportedConversation = chatGptZipImportedSession
       ? await conversationApplication.getConversation(smokeName, chatGptZipImportedSession.id) : null;
+    const sillyTavernJsonlImportedConversation = conversationResult.sillyTavernJsonlSessionId
+      ? await conversationApplication.getConversation(smokeName, conversationResult.sillyTavernJsonlSessionId) : null;
+    const ataraxiaJsonlImportedConversation = conversationResult.ataraxiaJsonlSessionId
+      ? await conversationApplication.getConversation(smokeName, conversationResult.ataraxiaJsonlSessionId) : null;
+    const libreChatJsonImportedConversation = conversationResult.libreChatJsonSessionId
+      ? await conversationApplication.getConversation(smokeName, conversationResult.libreChatJsonSessionId) : null;
     const toggleResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const row = document.querySelector('#project-list > li[data-project-name="${smokeName}"]');
       const setting = row?.querySelector('input[type="checkbox"]');
@@ -4461,8 +5565,11 @@ async function runGuiSmoke() {
     const persistedSmokeRequest = conversationAfterRename.entries.find((entry) => entry.kind === 'user_query'
       && entry.body === 'Synthetic GUI conversation request');
     const persistedSmokeRequestIndex = conversationAfterRename.entries.indexOf(persistedSmokeRequest);
+    const persistedSmokeOperationRequest = [...conversationAfterRename.entries].reverse().find((entry) => entry.kind === 'user_query'
+      && entry.body === '回答の続きを作成してください。');
     const persistedSmokeCandidates = persistedSmokeRequest?.response_candidates ?? [];
-    const persistedModelComparisonCandidates = persistedSmokeCandidates
+    const persistedSmokeOperationCandidates = persistedSmokeOperationRequest?.response_candidates ?? [];
+    const persistedModelComparisonCandidates = persistedSmokeOperationCandidates
       .filter((candidate) => candidate.generation_metadata?.operation === 'model_comparison');
     const persistedSettings = await projectApplication.getProjectSettings(renamedSmokeName);
     const persistedPersonalMemories = JSON.parse(readFileSync(path.join(userDataRoot, 'personal-memories.json'), 'utf8'));
@@ -4490,12 +5597,12 @@ async function runGuiSmoke() {
       ? JSON.parse(readFileSync(path.join(renamedBranchPath, 'conversation.json'), 'utf8')) : null;
     const persistedBranchSessionMetadata = renamedBranchPath
       ? JSON.parse(readFileSync(path.join(renamedBranchPath, 'session.json'), 'utf8')) : null;
-    const persistedHarness = JSON.parse(readFileSync(path.join(userDataRoot, 'agent-harness.json'), 'utf8'));
-    const persistedModelSettings = JSON.parse(readFileSync(path.join(userDataRoot, 'koboldcpp-settings.json'), 'utf8'));
+    const persistedHarness = JSON.parse(readFileSync(harnessSettingsPath, 'utf8'));
+    const persistedModelSettings = JSON.parse(readFileSync(koboldSettingsPath, 'utf8'));
     const persistedModelParameterPresets = JSON.parse(readFileSync(path.join(userDataRoot, 'model-parameter-presets.json'), 'utf8'));
     const persistedActiveParameterPreset = persistedModelParameterPresets.presets.find(
       (preset) => preset.id === persistedModelParameterPresets.active_preset_id);
-    const persistedAppConfig = JSON.parse(readFileSync(path.join(userDataRoot, 'config.json'), 'utf8'));
+    const persistedAppConfig = JSON.parse(readFileSync(applicationConfigPath, 'utf8'));
     const persistedCommandRule = persistedHarness.allowed_commands.find((rule) => rule.id === 'git_status');
     const keyboardShortcutGuiResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const settings = document.querySelector('#settings-panel');
@@ -4567,18 +5674,31 @@ async function runGuiSmoke() {
       const emojiCategoryLabelsMatch = emojiCategoryLabels === '顔・感情|手・動作|記号・確認|自然|食べ物・飲み物|道具・作業';
       const emojiPickerOpenedAccessibly = emojiDialogOpened && emojiCategories.length === 6 && emojiOptions.length === 50
         && emojiInitialFocus && emojiCategoryLabelsMatch && emojiIconLoaded;
-      [...emojiOptions].find((button) => button.dataset.emoji === '🤔')?.click();
-      document.removeEventListener('submit', captureSubmit, true);
-      const emojiDialogClosedAfterSelection = !emojiDialog.open;
+      const emojiSelectionResults = [];
+      [...emojiOptions].forEach((button, index) => {
+        if (index > 0) emojiOpenButton.click();
+        composer.value = 'prefix this suffix'; composer.setSelectionRange(7, 11);
+        const emoji = button.dataset.emoji;
+        button.click();
+        emojiSelectionResults.push({
+          inserted: composer.value === 'prefix ' + emoji + ' suffix',
+          caretRestored: composer.selectionStart === 7 + emoji.length && composer.selectionEnd === 7 + emoji.length,
+          focusReturned: document.activeElement === composer,
+          dialogClosed: !emojiDialog.open,
+        });
+      });
       const emojiComposerAfterSelection = composer.value;
       const emojiCaretAfterSelection = [composer.selectionStart, composer.selectionEnd];
       const emojiComposerFocusedAfterSelection = document.activeElement === composer;
+      document.removeEventListener('submit', captureSubmit, true);
+      const emojiDialogClosedAfterSelection = !emojiDialog.open;
       const emojiHistoryUnchanged = document.querySelectorAll('#conversation-entries > li').length === conversationEntriesBeforeEmoji;
       const emojiNoSubmit = !submitObserved;
+      const emojiEveryOptionWorks = emojiSelectionResults.length === emojiOptions.length
+        && emojiSelectionResults.every((item) => item.inserted && item.caretRestored && item.focusReturned && item.dialogClosed);
       const emojiPickerWorks = emojiPickerOpenedAccessibly && emojiDialogClosedAfterSelection
         && emojiPickerClosePreservesDraftAndFocus
-        && emojiComposerAfterSelection === 'prefix 🤔 suffix' && emojiCaretAfterSelection[0] === 9 && emojiCaretAfterSelection[1] === 9
-        && emojiComposerFocusedAfterSelection && emojiNoSubmit && emojiHistoryUnchanged;
+        && emojiEveryOptionWorks && emojiNoSubmit && emojiHistoryUnchanged;
       const settingsCancelDraft = 'settings view should survive cancelled Ctrl+N';
       composer.value = settingsCancelDraft;
       composer.dispatchEvent(new Event('input', { bubbles: true }));
@@ -5801,10 +6921,25 @@ async function runGuiSmoke() {
         && mediaToolsGuiResult.mediaResultDiscarded,
       microphoneTranscriptInsertionDidNotSendConversation: mediaToolsGuiResult.microphoneTranscriptDidNotSend,
       mcpResourceListDisplayed: sessionResult.mcpResourceListDisplayed,
+      mcpResourceCancelClosedAndFocusReturned: sessionResult.mcpResourceCancelClosedAndFocusReturned,
+      mcpResourceCancelDialogClosed: sessionResult.mcpResourceCancelDiagnostics.dialogClosed,
+      mcpResourceCancelDraftPreserved: sessionResult.mcpResourceCancelDiagnostics.draftPreserved,
+      mcpResourceCancelFocusReturned: sessionResult.mcpResourceCancelDiagnostics.focusReturned,
+      mcpResourceCancelActiveElementId: sessionResult.mcpResourceCancelDiagnostics.activeElementId,
+      mcpSettingsViewOpened: sessionResult.mcpSettingsViewOpened,
+      mcpSettingsDetailsOpened: sessionResult.mcpSettingsDetailsOpened,
+      mcpSettingsReturnedToConversation: sessionResult.mcpSettingsReturnedToConversation,
+      mcpResourceOpenerFocusedBeforeOpen: sessionResult.resourceOpenerFocusedBeforeOpen,
       mcpResourcePreviewReadOnly: sessionResult.mcpResourcePreviewReadOnly,
       mcpResourceInsertEnabledAfterReview: sessionResult.mcpResourceInsertEnabledAfterReview,
       mcpResourceInsertedWithoutSending: sessionResult.mcpResourceInsertedWithoutSending,
       mcpPromptListDisplayed: sessionResult.mcpPromptListDisplayed,
+      mcpPromptCancelClosedAndFocusReturned: sessionResult.mcpPromptCancelClosedAndFocusReturned,
+      mcpPromptCancelDialogClosed: sessionResult.mcpPromptCancelDiagnostics.dialogClosed,
+      mcpPromptCancelDraftPreserved: sessionResult.mcpPromptCancelDiagnostics.draftPreserved,
+      mcpPromptCancelFocusReturned: sessionResult.mcpPromptCancelDiagnostics.focusReturned,
+      mcpPromptCancelActiveElementId: sessionResult.mcpPromptCancelDiagnostics.activeElementId,
+      mcpPromptOpenerFocusedBeforeOpen: sessionResult.promptOpenerFocusedBeforeOpen,
       mcpPromptPreviewReadOnly: sessionResult.mcpPromptPreviewReadOnly,
       mcpPromptInsertEnabledAfterReview: sessionResult.mcpPromptInsertEnabledAfterReview,
       mcpPromptInsertedWithoutSending: sessionResult.mcpPromptInsertedWithoutSending,
@@ -5813,6 +6948,26 @@ async function runGuiSmoke() {
       sessionSelected: sessionResult.selected && sessionResult.appDescriptionHidden,
       sessionSelectionFocusReturned: sessionResult.sessionSelectionFocusReturned === true,
       sessionTagsUpdated: sessionResult.sessionTagsUpdated,
+      sessionBranchNavigationWorks: sessionBranchNavigationResult.familySize > 1
+        && sessionBranchNavigationResult.currentBranchShown
+        && sessionBranchNavigationResult.cancelPreservedSelection
+        && sessionBranchNavigationResult.explicitSelectionEnabled
+        && sessionBranchNavigationResult.switchedToParent,
+      sessionSnapshotManagementWorks: sessionSnapshotManagementResult.createdAndRendered
+        && sessionSnapshotManagementResult.restoreConfirmationShown
+        && sessionSnapshotManagementResult.restoreCancelPreservedConversation
+        && sessionSnapshotManagementResult.restoreConfirmationReopened
+        && sessionSnapshotManagementResult.restoredAndRendered
+        && sessionSnapshotManagementResult.deleteConfirmationShown
+        && sessionSnapshotManagementResult.deletedAndRendered
+        && sessionSnapshotManagementResult.sessionSnapshotCleanup.disabledWithoutOrphans
+        && sessionSnapshotManagementResult.sessionSnapshotCleanup.disabledMatchesStorage
+        && sessionSnapshotManagementResult.orphanCleanupConfirmationShown
+        && sessionSnapshotManagementResult.orphanCleanupCancelPreserved
+        && sessionSnapshotManagementResult.orphanCleanupConfirmed
+        && sessionSnapshotManagementResult.orphanCleanupReadback
+        && sessionSnapshotManagementResult.orphanBlobFileAbsent
+        && sessionSnapshotManagementResult.dialogClosed,
       sessionActionDisclosureWorks: sessionResult.sessionActionsInitiallyCollapsed
         && sessionResult.sessionActionsExpandedBySummary,
       sessionClassificationUpdated: sessionResult.sessionClassificationUpdated,
@@ -5832,7 +6987,7 @@ async function runGuiSmoke() {
         && persistedSessionMetadata.active_parameter_preset_id === conversationResult.sessionPresetSnapshot?.id
         && JSON.stringify(persistedSessionMetadata.parameter_preset_snapshot?.request_parameters)
           === JSON.stringify(conversationResult.sessionPresetSnapshot?.request_parameters),
-      sessionParameterPresetAppliedToEveryRole: guiSmokeSessionPresetRequests.length === 3
+      sessionParameterPresetAppliedToEveryRole: guiSmokeSessionPresetRequests.length >= 4
         && guiSmokeSessionPresetRequests.every(({ override }) => JSON.stringify(override)
           === JSON.stringify(conversationResult.sessionPresetSnapshot?.request_parameters)),
       sessionParameterPresetDidNotChangeGlobal: persistedActiveParameterPreset?.id === persistedModelParameterPresets.active_preset_id,
@@ -5895,6 +7050,17 @@ async function runGuiSmoke() {
       mstyPromptCancelPreservedCatalog: sessionResult.mstyCancelPreservedCatalog,
       mstyPromptSaveConfirmedInUi: sessionResult.mstySavedInUi,
       mstyPromptSystemPersisted: persistedProjectPromptComponents.some((component) => component.content === 'Synthetic Msty prompt reviewed in visible UI.'),
+      knowledgeNoteEditPreviewShown: sessionResult.knowledgeEditPreviewShown,
+      knowledgeNoteEditCancelPreserved: sessionResult.knowledgeEditCancelPreserved,
+      knowledgeNoteImportPreviewShown: sessionResult.knowledgeImportPreviewShown,
+      knowledgeNoteSavedInUi: sessionResult.knowledgeNoteSavedInUi,
+      knowledgeNotePersisted: sessionResult.knowledgeNotePersisted,
+      knowledgeWorldInfoPreviewShown: sessionResult.knowledgeWorldInfoPreviewShown,
+      knowledgeWorldInfoPersisted: sessionResult.knowledgeWorldInfoPersisted,
+      knowledgePdfPreviewShown: sessionResult.knowledgePdfPreviewShown,
+      knowledgePdfPersisted: sessionResult.knowledgePdfPersisted,
+      knowledgeCharacterBookPreviewShown: sessionResult.knowledgeCharacterBookPreviewShown,
+      knowledgeCharacterBookPersisted: sessionResult.knowledgeCharacterBookPersisted,
             mstyQuickRequestPersisted: persistedMstyQuickRequests.some((item) => item.request === 'Synthetic Msty request for {{project}}.'),
       mstyQuickRequestInsertedWithoutSending: sessionResult.mstyQuickRequestInserted === true,
       mstyRefinementPersisted: persistedMstyRefinements.some((item) => item.prompt === 'Synthetic Msty refinement.'),
@@ -5976,6 +7142,7 @@ async function runGuiSmoke() {
       modelParameterPresetImported: modelSettingsResult.personalPresetImported,
       modelParameterPresetImportBlockedWhileDirty: modelSettingsResult.presetImportBlockedWhileDirty,
       modelProfileCrud: modelSettingsResult.profileCreated && modelSettingsResult.profileEdited
+        && modelSettingsResult.profileSelectionRoundTrip && modelSettingsResult.modelProfileMediaTypesRoundTrip
         && modelSettingsResult.modelProfileEndpointPathsRoundTrip
         && modelSettingsResult.modelProfileEndpointFieldsLayout
         && modelSettingsResult.connectionTestPassed && modelSettingsResult.deleteCancelFocused && modelSettingsResult.profileDeleteCancelled
@@ -5983,6 +7150,8 @@ async function runGuiSmoke() {
         && modelSettingsResult.profileDeleteDialogLayoutValid && modelSettingsResult.profileDeleted,
       modelProfileCreated: modelSettingsResult.profileCreated,
       modelProfileEdited: modelSettingsResult.profileEdited,
+      modelProfileSelectionRoundTrip: modelSettingsResult.profileSelectionRoundTrip,
+      modelProfileMediaTypesRoundTrip: modelSettingsResult.modelProfileMediaTypesRoundTrip,
       modelProfileEndpointPathsRoundTrip: modelSettingsResult.modelProfileEndpointPathsRoundTrip,
       modelProfileEndpointFieldsLayout: modelSettingsResult.modelProfileEndpointFieldsLayout,
       modelProfileEndpointFieldsGeometry: modelSettingsResult.modelProfileEndpointFieldsGeometry,
@@ -6004,6 +7173,7 @@ async function runGuiSmoke() {
       commandApprovalPersisted: persistedTask.approved_command_ids.includes('git_status')
         && persistedTask.approved_command_policy_hashes.git_status === getCommandPolicyFingerprint(persistedCommandRule),
       conversationSaved: conversationResult.saved && conversationAfterRename.entries.some((entry) => entry.body === 'Synthetic GUI conversation request'),
+      promptInspectionOperation: conversationResult.promptInspectionOperation === true,
       explicitReferenceSelected: conversationResult.explicitReferenceSelected,
       explicitReferencePersisted: conversationResult.explicitReferencePersisted,
       explicitReferenceRendered: conversationResult.explicitReferenceRendered,
@@ -6012,8 +7182,11 @@ async function runGuiSmoke() {
       promptAutocompleteOperation: conversationResult.promptAutocompleteOperation,
       promptAutocompleteRequestSafe: guiSmokePromptAutocompleteObserved,
       followUpSuggestionsOperation: conversationResult.followUpSuggestionsOperation && guiSmokeFollowUpRequestObserved,
+      reporterContinuationOperation: conversationResult.reporterContinuationOperation,
+      promptInspectionOperation: conversationResult.promptInspectionOperation,
       workflowExecuted: conversationAfterRename.entries.some((entry) => entry.kind === 'assistant_report'),
       reporterAnswerSaved: conversationResult.answerSaved && conversationAfterRename.entries.some((entry) => entry.body.startsWith('合成GUIスモークの最終回答')),
+      workspaceArtifactPreviewReadback: conversationResult.workspaceArtifactPreviewReadback === true,
       codeBlocksCopied: conversationResult.codeBlocksCopied && guiSmokeClipboardWrites.includes('const answer = 42;'),
       codeCopyButtonVisible: conversationResult.codeCopyButtonVisible,
       codeCopyDetails: conversationResult.codeCopyDetails,
@@ -6024,10 +7197,10 @@ async function runGuiSmoke() {
         && persistedSmokeCandidates.some((candidate) => candidate.id === conversationResult.candidateFavoriteId
           && candidate.is_favorite === true),
       responseRefinementSaved: conversationResult.responseRefinementSaved
-        && persistedSmokeCandidates
+        && persistedSmokeOperationCandidates
           ?.some((candidate) => candidate.response_text === 'Synthetic refined response edited before save'
             && candidate.generation_metadata?.operation === 'response_refinement'),
-      responseRefinementSnapshotReferencePersisted: persistedSmokeCandidates
+      responseRefinementSnapshotReferencePersisted: persistedSmokeOperationCandidates
         .some((candidate) => candidate.response_text === 'Synthetic refined response edited before save'
           && /^snapshot-completed-\d{8}-[a-f0-9]{32}\.json$/u.test(candidate.manifest ?? '')
           && Number.isSafeInteger(candidate.snapshot_revision) && candidate.snapshot_revision > 0),
@@ -6051,6 +7224,25 @@ async function runGuiSmoke() {
         && importedConversation?.import_metadata?.source_format === 'openwebui_export_json'
         && importedSession?.tags?.join('|') === 'smoke|imported'
         && importedSession?.pinned === true && importedSession?.archived === true,
+      sillyTavernJsonlImportedAndReadBack: conversationResult.sillyTavernJsonlImportedAndReadBack
+        && sillyTavernJsonlImportedConversation?.import_metadata?.source_format === 'sillytavern_jsonl'
+        && sillyTavernJsonlImportedConversation?.entries?.map((entry) => entry.body).join('|')
+          === 'Synthetic SillyTavern JSONL question|Synthetic selected swipe'
+        && sillyTavernJsonlImportedConversation?.entries?.[1]?.response_candidates?.length === 2
+        && sillyTavernJsonlImportedConversation.entries[1].active_candidate_id === 'import-00001-01',
+      ataraxiaJsonlImportedAndReadBack: conversationResult.ataraxiaJsonlImportedAndReadBack
+        && ataraxiaJsonlImportedConversation?.import_metadata?.source_format === 'ataraxia_jsonl'
+        && ataraxiaJsonlImportedConversation?.entries?.map((entry) => entry.body).join('|')
+          === 'Synthetic Ataraxia JSONL question|Synthetic Ataraxia JSONL answer'
+        && ataraxiaJsonlImportedConversation?.entries?.length === 2,
+      libreChatJsonImportedAndReadBack: conversationResult.libreChatJsonImportedAndReadBack
+        && libreChatJsonImportedConversation?.import_metadata?.source_format === 'librechat_json'
+        && libreChatJsonImportedConversation?.import_metadata?.omitted_branch_count === 1
+        && libreChatJsonImportedConversation?.entries?.map((entry) => entry.body).join('|')
+          === 'Synthetic LibreChat question|Synthetic LibreChat selected answer',
+      relatedConversationSearch: conversationResult.relatedConversationSearchPassed === true
+        && conversationResult.relatedConversationSearchClosed === true,
+      sessionSummary: conversationResult.sessionSummaryPassed === true,
       chatGptZipImported: conversationResult.chatGptZipImported
         && chatGptZipImportedConversation?.entries?.map((entry) => entry.body).join('|')
           === 'Question from synthetic ChatGPT ZIP|Answer from synthetic ChatGPT ZIP'
@@ -6198,20 +7390,29 @@ async function runGuiSmoke() {
         && description?.textContent.includes('元に戻せません'));
       const cancelFocusedInitially = document.activeElement === cancel;
       return { siblingCreated: Boolean(siblingRow), dialogOpened, targetSelectedBefore, targetNamedAndIrreversible,
-        cancelFocusedInitially, dialogGeometry, triggerConnected: Boolean(trigger) };
+        cancelFocusedInitially, dialogGeometry, triggerConnected: Boolean(trigger), preservedSelectedSessionId };
     })()`, true);
-    if (projectDeleteUiResult.dialogOpened) {
-      mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'ESC' });
-      mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'ESC' });
-    }
     const projectDeleteInitialCancelClosed = await mainWindow.webContents.executeJavaScript(`(async () => {
       const dialog = document.querySelector('#project-delete-dialog');
+      const targetName = ${JSON.stringify(projectDeleteSiblingName)};
+      const siblingName = ${JSON.stringify(renamedSmokeName)};
+      const expectedSelectedSessionId = ${JSON.stringify(projectDeleteUiResult.preservedSelectedSessionId)};
+      const trigger = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+        .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-delete-project]');
+      const cancel = document.querySelector('#project-delete-cancel');
+      cancel?.click();
       const deadline = Date.now() + 3000;
       while (Date.now() < deadline && dialog?.open) await new Promise((resolve) => setTimeout(resolve, 20));
-      return !dialog?.open;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const projectsAfterCancel = await window.ataraxia.projects.list();
+      const selectedSessionId = document.querySelector('#project-list [data-session-select][aria-pressed="true"]')?.dataset.sessionId ?? null;
+      return { cancelButtonClicked: !dialog?.open, focusReturned: document.activeElement === trigger,
+        preservedProjectAndSession: projectsAfterCancel.includes(targetName) && projectsAfterCancel.includes(siblingName)
+          && selectedSessionId === expectedSelectedSessionId };
     })()`, true);
-    if (projectDeleteUiResult.dialogOpened && !projectDeleteInitialCancelClosed) {
-      throw new Error('Project delete dialog did not close after the initial native Escape input.');
+    if (projectDeleteUiResult.dialogOpened && (!projectDeleteInitialCancelClosed.cancelButtonClicked
+        || !projectDeleteInitialCancelClosed.focusReturned || !projectDeleteInitialCancelClosed.preservedProjectAndSession)) {
+      throw new Error('Project delete cancel button did not close the dialog, restore focus, and preserve project/session state.');
     }
     mainWindow.webContents.setZoomFactor(2);
     mainWindow.setSize(900, 600);
@@ -6317,6 +7518,9 @@ async function runGuiSmoke() {
     checks.projectDeleteTargetUnselected = !projectDeleteUiResult.targetSelectedBefore;
     checks.projectDeleteTargetAndIrreversibilityExplained = projectDeleteUiResult.targetNamedAndIrreversible;
     checks.projectDeleteCancelFocused = projectDeleteUiResult.cancelFocusedInitially;
+    checks.projectDeleteCancelButtonClickedAndPreservedState = projectDeleteInitialCancelClosed.cancelButtonClicked
+      && projectDeleteInitialCancelClosed.preservedProjectAndSession;
+    checks.projectDeleteCancelButtonRestoredFocus = projectDeleteInitialCancelClosed.focusReturned;
     checks.projectDeleteDialogGeometryValid = projectDeleteUiResult.dialogGeometry?.valid === true;
     const zoomProjectDeleteSample = dialogLayoutSamples.find((sample) => sample.name === 'zoom-project-delete-dialog');
     checks.dialogLayoutSamplesCaptured = dialogLayoutSamples.length === 4
@@ -6338,6 +7542,11 @@ async function runGuiSmoke() {
     checks.projectDeleteSuccessAnnounced = projectDeleteCancelResult.successAnnounced;
     checks.projectDeleteUiEvidence = { ...projectDeleteUiResult, ...projectDeleteCancelResult,
       targetProject: projectDeleteSiblingName, siblingProject: renamedSmokeName };
+    checks.requestQueueAutoDispatch = requestQueueAutoDispatchResult === true;
+    checks.responseRefinementSnapshotReferencePersisted = persistedSmokeOperationCandidates.some((candidate) =>
+      candidate.response_text === 'Synthetic refined response edited before save'
+        && /^snapshot-completed-\d{8}-[a-f0-9]{32}\.json$/u.test(candidate.manifest ?? '')
+        && Number.isSafeInteger(candidate.snapshot_revision) && candidate.snapshot_revision > 0);
     if (Object.values(checks).some((passed) => !passed)) {
       const failedChecks = Object.fromEntries(Object.entries(checks).filter(([, passed]) => passed === false));
       console.error('GUI smoke failed checks: ' + Object.keys(failedChecks).join(', '));
@@ -6377,6 +7586,8 @@ async function runGuiSmoke() {
           sessionPresetSnapshotAvailable: Boolean(conversationResult.sessionPresetSnapshot),
           rendered: conversationResult.rendered,
           saved: conversationResult.saved,
+          workspaceArtifactPreviewReadback: conversationResult.workspaceArtifactPreviewReadback,
+          workspaceArtifactPreviewDetails: conversationResult.workspaceArtifactPreviewDetails,
           expandedComposerOperation: conversationResult.expandedComposerOperation,
           expandedComposerDetails: conversationResult.expandedComposerDetails,
           promptAutocompleteOperation: conversationResult.promptAutocompleteOperation,
@@ -6394,6 +7605,9 @@ async function runGuiSmoke() {
           persistedBranchSession: branchSession,
           persistedBranchEntryCount: persistedBranchConversation?.entries?.length,
           persistedSmokeRequestIndex,
+          persistedSmokeCandidates: persistedSmokeCandidates.map((candidate) => ({ response: candidate.response_text,
+            manifest: candidate.manifest ?? null, revision: candidate.snapshot_revision ?? null,
+            operation: candidate.generation_metadata?.operation ?? null })),
           promptAutocompleteDetails: conversationResult.promptAutocompleteDetails,
           refinement: { cancelledWithoutSave: conversationResult.refinementCancelledWithoutSave,
             previewShown: conversationResult.refinementPreviewShown,
@@ -6408,6 +7622,9 @@ async function runGuiSmoke() {
           conversationFocusState: conversationResult.conversationFocusState,
           sessionSwitchDuringWorkflow: conversationResult.sessionSwitchDuringWorkflow,
           workflowProgressDuringSessionSwitch: conversationResult.workflowProgressDuringSessionSwitch,
+          requestQueueAutoDispatch: { passed: requestQueueAutoDispatchResult === true,
+            gateStarted: requestQueueAutoDispatchGateStarted,
+            start: requestQueueAutoDispatchStart, completion: requestQueueAutoDispatchCompletion },
           followUpSessionSwitchRaceSafe: conversationResult.followUpSessionSwitchRaceSafe,
           mediaSessionSwitchRaceSafe: conversationResult.mediaSessionSwitchRaceSafe },
         workflowSwitchDetails: { sessionStartGate: sessionSwitchStartResult?.started,
@@ -6476,6 +7693,26 @@ async function runGuiSmoke() {
         sessionId: conversationResult.importedSessionId,
         metadata: importedConversation?.import_metadata,
         entryBodies: importedConversation?.entries?.map((entry) => entry.body),
+        sillyTavernJsonl: {
+          uiImported: conversationResult.sillyTavernJsonlImportedAndReadBack,
+          sessionId: conversationResult.sillyTavernJsonlSessionId,
+          metadata: sillyTavernJsonlImportedConversation?.import_metadata,
+          entries: sillyTavernJsonlImportedConversation?.entries?.map((entry) => ({ kind: entry.kind,
+            body: entry.body, activeCandidateId: entry.active_candidate_id,
+            candidateTexts: entry.response_candidates?.map((candidate) => candidate.response_text) ?? [] })),
+        },
+        ataraxiaJsonl: {
+          uiImported: conversationResult.ataraxiaJsonlImportedAndReadBack,
+          sessionId: conversationResult.ataraxiaJsonlSessionId,
+          metadata: ataraxiaJsonlImportedConversation?.import_metadata,
+          entryBodies: ataraxiaJsonlImportedConversation?.entries?.map((entry) => entry.body),
+        },
+        libreChatJson: {
+          uiImported: conversationResult.libreChatJsonImportedAndReadBack,
+          sessionId: conversationResult.libreChatJsonSessionId,
+          metadata: libreChatJsonImportedConversation?.import_metadata,
+          entryBodies: libreChatJsonImportedConversation?.entries?.map((entry) => entry.body),
+        },
         chatGptZip: {
           uiImported: conversationResult.chatGptZipImported,
           cancelShown: conversationResult.chatGptZipCancelShown,
@@ -6515,6 +7752,7 @@ async function runGuiSmoke() {
         authorizationCount: guiSmokeOpenApiAuthorizationCount, credentialDeleted: openApiCredentialDeleted },
       webResearchDiagnostics: webResearchGuiResult, mediaToolsDiagnostics: mediaToolsGuiResult };
       logger.write('gui-smoke-check-failed', diagnostics);
+      console.error('Electron GUI smoke failed checks:', Object.keys(failedChecks).join(', '));
       const colorAuditSummary = Object.fromEntries(Object.entries(colorContrastAudit).map(([name, audit]) => [name,
         audit && typeof audit === 'object' ? { resolvedTheme: audit.resolvedTheme, paletteTokens: audit.paletteTokens,
           rootForeground: audit.rootForeground,
@@ -6531,6 +7769,8 @@ async function runGuiSmoke() {
             activeAnimations, transitionProperty, transitionDuration,
             backgroundLayers: backgroundLayers?.length > 1 ? [backgroundLayers[0], backgroundLayers.at(-1)] : backgroundLayers })) } : audit]));
       throw new Error(`Visible project operations did not reach the persisted UI state: ${JSON.stringify({ failedChecks,
+        mcpCancelFocus: { resource: sessionResult.mcpResourceCancelDiagnostics,
+          prompt: sessionResult.mcpPromptCancelDiagnostics },
         nativeKeyboardFocus: checks.nativeKeyboardFocusWorks ? undefined : nativeKeyboardFocusResult,
         checkboxLabelTargetAudit: checks.checkboxLabelTargetsMeetMinimumSize ? undefined : accessibleNameAudit.checkboxLabelTargetAudit,
         formControlTargetAudit: checks.formControlTargetsMeetMinimumSize ? undefined : accessibleNameAudit.formControlTargetAudit,
@@ -6554,6 +7794,15 @@ async function runGuiSmoke() {
           sessionPresetSaveStatus: conversationResult.sessionPresetStatus ?? '',
           rendered: conversationResult.rendered === true,
           answerSaved: conversationResult.answerSaved === true,
+          reporterContinuationOperation: conversationResult.reporterContinuationOperation === true,
+          reporterContinuationDetails: conversationResult.reporterContinuationDetails ?? null,
+          relatedConversationSearchPassed: conversationResult.relatedConversationSearchPassed === true,
+          sessionSummaryPassed: conversationResult.sessionSummaryPassed === true,
+          sessionSummaryDetails: conversationResult.sessionSummaryDetails ?? null,
+          relatedConversationSearchClosed: conversationResult.relatedConversationSearchClosed === true,
+          relatedConversationSearchDetails: conversationResult.relatedConversationSearchDetails ?? null,
+          workspaceArtifactPreviewReadback: conversationResult.workspaceArtifactPreviewReadback === true,
+          workspaceArtifactPreviewDetails: conversationResult.workspaceArtifactPreviewDetails ?? null,
           sessionSwitchDuringWorkflow: conversationResult.sessionSwitchDuringWorkflow === true,
           mediaSessionSwitchRaceSafe: conversationResult.mediaSessionSwitchRaceSafe === true,
           followUpSessionSwitchRaceSafe: conversationResult.followUpSessionSwitchRaceSafe === true,
@@ -6565,7 +7814,15 @@ async function runGuiSmoke() {
           workflowStart: { gateStarted: sessionSwitchGateStarted,
             started: sessionSwitchStartResult.started === true,
             switchedAway: sessionSwitchStartResult.switchedAwayWhileRunning === true,
-            sourceBusy: sessionSwitchStartResult.sourceComposerDisabledWhileRunning === true,
+            sourceQueueReady: sessionSwitchStartResult.sourceComposerQueueReadyWhileRunning === true,
+            queueActionAvailable: sessionSwitchStartResult.queueActionAvailable === true,
+            queueAdded: sessionSwitchStartResult.queueAddedWhileRunning === true,
+            queueEdited: sessionSwitchStartResult.queueEditedWhileRunning === true,
+            queueEditFocusReturned: sessionSwitchStartResult.queueEditFocusReturned === true,
+            queueCancelDialogOpened: sessionSwitchStartResult.queueCancelDialogOpened === true,
+            queueEditCancelled: sessionSwitchStartResult.queueEditCancelled === true,
+            queueCancelFocusReturned: sessionSwitchStartResult.queueCancelFocusReturned === true,
+            queueRemoved: sessionSwitchStartResult.queueRemovedWhileRunning === true,
             alternateDraftRestored: sessionSwitchStartResult.alternateDraftRestoredWhileRunning === true },
           workflowCompletion: { completedInSource: sessionSwitchCompletion.workflowCompletedInSourceSession === true,
             alternateUnchanged: sessionSwitchCompletion.alternateConversationUnchanged === true,
@@ -6619,6 +7876,28 @@ async function runGuiSmoke() {
           targetPresentAfterDelete: !checks.projectDeleteUiEvidence?.deletedProjectAbsent,
           siblingPreserved: checks.projectDeleteUiEvidence?.siblingProjectPreserved,
           selection: checks.projectDeleteUiEvidence?.selectionDiagnostics },
+        sessionSnapshotManagement: {
+          createdAndRendered: sessionSnapshotManagementResult.createdAndRendered === true,
+          restoreConfirmationShown: sessionSnapshotManagementResult.restoreConfirmationShown === true,
+          restoreCancelPreservedConversation: sessionSnapshotManagementResult.restoreCancelPreservedConversation === true,
+          restoreConfirmationReopened: sessionSnapshotManagementResult.restoreConfirmationReopened === true,
+          restoreDialogClosed: sessionSnapshotManagementResult.restoreDialogClosed === true,
+          restoreStatusMatches: sessionSnapshotManagementResult.restoreStatusMatches === true,
+          restoreEntriesMatch: sessionSnapshotManagementResult.restoreEntriesMatch === true,
+          restoreConversationRendered: sessionSnapshotManagementResult.restoreConversationRendered === true,
+          restoredEntryCount: sessionSnapshotManagementResult.restoredEntryCount,
+          restoredAndRendered: sessionSnapshotManagementResult.restoredAndRendered === true,
+          deleteConfirmationShown: sessionSnapshotManagementResult.deleteConfirmationShown === true,
+          deletedAndRendered: sessionSnapshotManagementResult.deletedAndRendered === true,
+          orphanCleanupConfirmationShown: sessionSnapshotManagementResult.orphanCleanupConfirmationShown === true,
+          orphanCleanupCancelPreserved: sessionSnapshotManagementResult.orphanCleanupCancelPreserved === true,
+          orphanCleanupConfirmed: sessionSnapshotManagementResult.orphanCleanupConfirmed === true,
+          orphanCleanupReadback: sessionSnapshotManagementResult.orphanCleanupReadback === true,
+          orphanBlobFileAbsent: sessionSnapshotManagementResult.orphanBlobFileAbsent === true,
+          orphanCleanupRemovedBlobCount: sessionSnapshotManagementResult.sessionSnapshotCleanup.removedBlobCount,
+          orphanCleanupRemovedBlobBytes: sessionSnapshotManagementResult.sessionSnapshotCleanup.removedBlobBytes,
+          dialogClosed: sessionSnapshotManagementResult.dialogClosed === true,
+        },
         settingsSearch: diagnostics.settingsSearch,
         settingsDetails: { valid: settingsDetailLayoutResult.valid, viewRestored: settingsDetailLayoutResult.viewRestored,
           scrollRestored: settingsDetailLayoutResult.scrollRestored,
@@ -6684,6 +7963,8 @@ async function runGuiSmoke() {
       result: 'pass',
       roleExecutionPort: 'Fake Role（外部API呼出しなし）',
       operationCoverage: guiOperationCoverage,
+      relatedConversationSearchPassed: checks.relatedConversationSearch,
+      sessionSummaryPassed: checks.sessionSummary,
       visibleControlsHaveAccessibleNames: checks.visibleControlsHaveAccessibleNames,
       accessibleNameAudit,
       viewTransitionFocusValid: checks.viewTransitionFocusValid,
@@ -6732,6 +8013,7 @@ async function runGuiSmoke() {
       emojiPickerAccessibleAndNonSending: checks.emojiPickerAccessibleAndNonSending,
       emojiPickerClosePreservesDraftAndFocus: checks.emojiPickerClosePreservesDraftAndFocus,
       followUpSuggestionsOperation: checks.followUpSuggestionsOperation,
+      reporterContinuationOperation: checks.reporterContinuationOperation,
       newSessionDraftCancelPreserved: checks.newSessionDraftCancelPreserved,
       newSessionCancelStayedInSettings: checks.newSessionCancelStayedInSettings,
       newSessionKeyboardCreated: checks.newSessionKeyboardCreated,
@@ -6804,10 +8086,12 @@ async function runGuiSmoke() {
       microphoneCaptureAndExplicitTranscriptInsertion: checks.microphoneCaptureAndExplicitTranscriptInsertion,
       microphoneTranscriptInsertionDidNotSendConversation: checks.microphoneTranscriptInsertionDidNotSendConversation,
       mcpResourceListDisplayed: checks.mcpResourceListDisplayed,
+      mcpResourceCancelClosedAndFocusReturned: checks.mcpResourceCancelClosedAndFocusReturned,
       mcpResourcePreviewReadOnly: checks.mcpResourcePreviewReadOnly,
       mcpResourceInsertEnabledAfterReview: checks.mcpResourceInsertEnabledAfterReview,
       mcpResourceInsertedWithoutSending: checks.mcpResourceInsertedWithoutSending,
       mcpPromptListDisplayed: checks.mcpPromptListDisplayed,
+      mcpPromptCancelClosedAndFocusReturned: checks.mcpPromptCancelClosedAndFocusReturned,
       mcpPromptPreviewReadOnly: checks.mcpPromptPreviewReadOnly,
       mcpPromptInsertEnabledAfterReview: checks.mcpPromptInsertEnabledAfterReview,
       mcpPromptInsertedWithoutSending: checks.mcpPromptInsertedWithoutSending,
@@ -6837,6 +8121,8 @@ async function runGuiSmoke() {
       sessionSelected: sessionResult.selected,
       sessionSelectionFocusReturned: sessionResult.sessionSelectionFocusReturned,
       sessionTagsUpdated: sessionResult.sessionTagsUpdated,
+      sessionSnapshotManagement: sessionSnapshotManagementResult,
+      sessionSnapshotManagementWorks: checks.sessionSnapshotManagementWorks,
       sessionActionDisclosureWorks: checks.sessionActionDisclosureWorks,
       sessionClassificationUpdated: sessionResult.sessionClassificationUpdated,
       sessionFlagsUpdated: sessionResult.sessionFlagsUpdated,
@@ -6851,6 +8137,12 @@ async function runGuiSmoke() {
       branchSessionCreated: conversationResult.branchCreated,
       branchSessionId: conversationResult.branchSessionId,
       conversationImported: conversationResult.conversationImported,
+      sillyTavernJsonlImportedAndReadBack: checks.sillyTavernJsonlImportedAndReadBack,
+      sillyTavernJsonlSessionId: conversationResult.sillyTavernJsonlSessionId,
+      ataraxiaJsonlImportedAndReadBack: checks.ataraxiaJsonlImportedAndReadBack,
+      ataraxiaJsonlSessionId: conversationResult.ataraxiaJsonlSessionId,
+      libreChatJsonImportedAndReadBack: checks.libreChatJsonImportedAndReadBack,
+      libreChatJsonSessionId: conversationResult.libreChatJsonSessionId,
       chatGptZipImported: conversationResult.chatGptZipImported,
       chatGptZipCancelShown: checks.chatGptZipCancelShown,
       chatGptZipCancelPreservedSessions: checks.chatGptZipCancelPreservedSessions,
@@ -6862,6 +8154,9 @@ async function runGuiSmoke() {
       mediaSessionSwitchRaceSafe: checks.mediaSessionSwitchRaceSafe,
       followUpSessionSwitchRaceSafe: checks.followUpSessionSwitchRaceSafe,
       workflowProgressDuringSessionSwitch: checks.workflowProgressDuringSessionSwitch,
+      requestQueueAutoDispatch: checks.requestQueueAutoDispatch,
+      requestQueueAutoDispatchDetails: { gateStarted: requestQueueAutoDispatchGateStarted,
+        start: requestQueueAutoDispatchStart, completion: requestQueueAutoDispatchCompletion },
       workflowStatusLayout: conversationResult.workflowStatusLayout,
       codeBlocksCopied: checks.codeBlocksCopied,
       codeCopyButtonVisible: checks.codeCopyButtonVisible,
@@ -6886,6 +8181,17 @@ async function runGuiSmoke() {
       mstyPromptCancelPreservedCatalog: checks.mstyPromptCancelPreservedCatalog,
       mstyPromptSaveConfirmedInUi: checks.mstyPromptSaveConfirmedInUi,
       mstyPromptSystemPersisted: checks.mstyPromptSystemPersisted,
+      knowledgeNoteEditPreviewShown: checks.knowledgeNoteEditPreviewShown,
+      knowledgeNoteEditCancelPreserved: checks.knowledgeNoteEditCancelPreserved,
+      knowledgeNoteImportPreviewShown: checks.knowledgeNoteImportPreviewShown,
+      knowledgeNoteSavedInUi: checks.knowledgeNoteSavedInUi,
+      knowledgeNotePersisted: checks.knowledgeNotePersisted,
+      knowledgeWorldInfoPreviewShown: checks.knowledgeWorldInfoPreviewShown,
+      knowledgeWorldInfoPersisted: checks.knowledgeWorldInfoPersisted,
+      knowledgePdfPreviewShown: checks.knowledgePdfPreviewShown,
+      knowledgePdfPersisted: checks.knowledgePdfPersisted,
+      knowledgeCharacterBookPreviewShown: checks.knowledgeCharacterBookPreviewShown,
+      knowledgeCharacterBookPersisted: checks.knowledgeCharacterBookPersisted,
       mstyQuickRequestPersisted: checks.mstyQuickRequestPersisted,
       mstyQuickRequestInsertedWithoutSending: checks.mstyQuickRequestInsertedWithoutSending,
       mstyRefinementPersisted: checks.mstyRefinementPersisted,
@@ -6977,6 +8283,7 @@ async function runGuiSmoke() {
       modelParameterPresetImported: modelSettingsResult.personalPresetImported,
       modelParameterPresetImportBlockedWhileDirty: modelSettingsResult.presetImportBlockedWhileDirty,
       modelProfileCrud: modelSettingsResult.profileCreated && modelSettingsResult.profileEdited
+        && modelSettingsResult.profileSelectionRoundTrip && modelSettingsResult.modelProfileMediaTypesRoundTrip
         && modelSettingsResult.modelProfileEndpointPathsRoundTrip
         && modelSettingsResult.modelProfileEndpointFieldsLayout
         && modelSettingsResult.connectionTestPassed && modelSettingsResult.deleteCancelFocused && modelSettingsResult.profileDeleteCancelled
@@ -6984,6 +8291,8 @@ async function runGuiSmoke() {
         && modelSettingsResult.profileDeleteDialogLayoutValid && modelSettingsResult.profileDeleted,
       modelProfileCreated: modelSettingsResult.profileCreated,
       modelProfileEdited: modelSettingsResult.profileEdited,
+      modelProfileSelectionRoundTrip: modelSettingsResult.profileSelectionRoundTrip,
+      modelProfileMediaTypesRoundTrip: modelSettingsResult.modelProfileMediaTypesRoundTrip,
       modelProfileEndpointPathsRoundTrip: modelSettingsResult.modelProfileEndpointPathsRoundTrip,
       modelProfileEndpointFieldsLayout: modelSettingsResult.modelProfileEndpointFieldsLayout,
       modelProfileEndpointFieldsGeometry: modelSettingsResult.modelProfileEndpointFieldsGeometry,
@@ -7012,6 +8321,10 @@ async function runGuiSmoke() {
       explicitReferenceReachedRole: guiSmokeExplicitReferenceObserved,
       workflowExecuted: conversationAfterRename.entries.some((entry) => entry.kind === 'assistant_report'),
       reporterAnswerSaved: conversationResult.answerSaved,
+      reporterContinuationOperation: conversationResult.reporterContinuationOperation,
+      reporterContinuationDetails: conversationResult.reporterContinuationDetails,
+      workspaceArtifactPreviewReadback: conversationResult.workspaceArtifactPreviewReadback,
+      workspaceArtifactPreviewDetails: conversationResult.workspaceArtifactPreviewDetails,
       responseRefinementPreservedReporter: conversationAfterRename.entries.some((entry) => entry.kind === 'assistant_report'
         && entry.body.startsWith('合成GUIスモークの最終回答')),
       temporaryChatVisible: conversationResult.temporaryChatVisible,
@@ -7047,7 +8360,7 @@ async function runGuiSmoke() {
       modelComparisonCancelPreservedState: conversationResult.modelComparisonCancelPreservedState,
       modelComparisonSnapshotSelectedAndRestored: conversationResult.modelComparisonSnapshotSelectedAndRestored,
       modelComparisonOriginalReselected: conversationResult.modelComparisonOriginalReselected,
-      responseRefinementSnapshotReferencePersisted: persistedSmokeCandidates
+      responseRefinementSnapshotReferencePersisted: persistedSmokeOperationCandidates
         .some((candidate) => candidate.response_text === 'Synthetic refined response edited before save'
           && /^snapshot-completed-\d{8}-[a-f0-9]{32}\.json$/u.test(candidate.manifest ?? '')
           && Number.isSafeInteger(candidate.snapshot_revision) && candidate.snapshot_revision > 0),
@@ -7076,7 +8389,7 @@ async function runGuiSmoke() {
     app.exit(0);
   } catch (error) {
     logger.writeError('gui-smoke-failed', error);
-    console.error('Electron GUI smoke failed. Inspect the startup log for stack locations.', error?.stack ?? '');
+    console.error('Electron GUI smoke failed:', error?.message ?? '', error?.stack ?? '');
     app.exit(1);
   }
 }
@@ -7085,6 +8398,105 @@ async function runGuiLocaleSmoke() {
   const projectName = `Smoke-${process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1].slice(0, 8)}-Renamed`;
   try {
     const result = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const smokeProjectName = ${JSON.stringify(projectName)};
+      const selector = 'button, input, select, textarea, summary, a, [role="button"], [role="tab"], [role="option"], [role="treeitem"]';
+      const operationEvents = new Set(['click', 'input', 'change']);
+      const stateClasses = new Set(['active', 'selected', 'open', 'closed', 'expanded', 'collapsed', 'hidden', 'disabled',
+        'focused', 'focus-visible', 'busy', 'loading', 'pending', 'checked', 'valid', 'invalid']);
+      const stableKeyFor = (element) => element.id ? 'id:' + element.id : element.getAttribute('data-action')
+        ? 'action:' + element.getAttribute('data-action')
+        : element.matches('button[data-emoji]') && element.dataset.emoji
+          ? 'emoji:' + [...element.dataset.emoji].map((character) => character.codePointAt(0).toString(16)).join('-')
+          : element.matches('#model-profile-media-types input[type="checkbox"]') && ['image', 'audio'].includes(element.value)
+            ? 'model-profile-media:' + element.value
+        : element.tagName.toLowerCase() === 'summary' && element.closest('details')?.id
+          ? 'summary:' + element.closest('details').id : null;
+      const stableKeys = new WeakMap();
+      const inspected = new WeakMap();
+      const localeOperationElements = new Set();
+      const rememberElement = (element) => {
+        localeOperationElements.add(element);
+        if (!stableKeys.has(element)) stableKeys.set(element, stableKeyFor(element));
+      };
+      for (const element of document.querySelectorAll(selector)) rememberElement(element);
+      const localeObservedEvents = new WeakMap();
+      for (const type of ['click', 'focusin', 'input', 'change']) document.addEventListener(type, (event) => {
+        const target = event.target instanceof Element ? event.target.closest(selector) : null;
+        if (!target) return;
+        rememberElement(target);
+        const reached = localeObservedEvents.get(target) ?? new Set();
+        reached.add(type);
+        localeObservedEvents.set(target, reached);
+      }, true);
+      window.__ataraxiaGuiSmokeMarkInspected = (selector, assertionId, passed) => {
+        const element = typeof selector === 'string' ? document.querySelector(selector) : selector;
+        if (!element || !element.isConnected || typeof assertionId !== 'string'
+            || !/^[a-z0-9][a-z0-9-]{0,79}$/u.test(assertionId) || passed !== true) {
+          throw new Error('GUI smoke inspection must reference a connected control and a passed stable assertion.');
+        }
+        rememberElement(element);
+        const assertions = inspected.get(element) ?? new Set();
+        assertions.add(assertionId);
+        inspected.set(element, assertions);
+        return true;
+      };
+      const localeOperationCoverage = () => {
+        const controls = [...localeOperationElements].map((element, index) => ({
+          id: element.id || null,
+          key: element.id || element.getAttribute('data-action') || (element.tagName.toLowerCase() === 'summary'
+            ? 'summary:' + (element.closest('details')?.id || 'unidentified') : element.tagName.toLowerCase() + '-' + (index + 1)),
+          stableKey: stableKeys.get(element) ?? stableKeyFor(element),
+          tag: element.tagName.toLowerCase(),
+          type: element.getAttribute('type'),
+          events: [...(localeObservedEvents.get(element) ?? [])].sort(),
+          inspections: [...(inspected.get(element) ?? [])].sort(),
+          disabled: Boolean(element.disabled),
+          readOnly: Boolean(element.readOnly),
+          hidden: Boolean(element.hidden || element.closest('[hidden]')),
+          operationState: !element.isConnected ? 'detached'
+            : element.disabled ? 'disabled'
+              : element.hidden || element.closest('[hidden]') ? 'hidden-attribute'
+                : element.closest('dialog:not([open])') ? 'closed-dialog'
+                  : element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')
+                    ? 'collapsed-disclosure'
+                    : !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ? 'css-hidden' : 'visible',
+          operationContext: element.closest('dialog[id], form[id], details[id], [data-view][id]')?.id ?? null,
+          operationPath: (() => {
+            const path = [];
+            for (let node = element; node && path.length < 8; node = node.parentElement) {
+              path.push({ tag: node.tagName.toLowerCase(), id: node.id || null,
+                role: node.getAttribute('role'), action: node.getAttribute('data-action'), classes: [...node.classList],
+                dataAttributes: node.getAttributeNames().filter((name) => name.startsWith('data-')).sort() });
+            }
+            return path;
+          })(),
+          visible: element.isConnected && element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+            && !element.closest('dialog:not([open])')
+            && !(element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')),
+        }));
+        const detachedControls = controls.filter((control) => control.operationState === 'detached');
+        const currentControls = controls.filter((control) => control.operationState !== 'detached');
+        const operated = (control) => control.events.some((event) => operationEvents.has(event));
+        return { controlCount: currentControls.length, historicalElementReferenceCount: controls.length,
+          detachedControlCount: detachedControls.length,
+          unverifiedCurrentControlCount: currentControls.filter((control) => !operated(control) && control.inspections.length === 0).length,
+          operatedControlCount: currentControls.filter(operated).length,
+          unoperatedControlCount: currentControls.filter((control) => !operated(control)).length,
+          visibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled).length,
+          operatedVisibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled && operated(control)).length,
+          unoperatedVisibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled && !operated(control)).length,
+          inspectedControlCount: currentControls.filter((control) => control.inspections.length > 0).length,
+          inspectedControlIds: currentControls.filter((control) => control.inspections.length > 0 && control.id).map((control) => control.id).sort(),
+          hiddenOrDetachedControlCount: currentControls.filter((control) => !control.visible).length,
+          controls: currentControls, detachedControls };
+      };
+      window.__ataraxiaGuiSmokeSetValue = (selector, value) => {
+        const control = typeof selector === 'string' ? document.querySelector(selector) : selector;
+        if (!control || control.disabled || control.readOnly) throw new Error('GUI smoke input is unavailable.');
+        control.value = String(value);
+        control.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+        return control.value;
+      };
       const waitFor = async (predicate) => {
         const deadline = Date.now() + 12000;
         while (Date.now() < deadline) {
@@ -7099,8 +8511,7 @@ async function runGuiLocaleSmoke() {
       const language = document.documentElement.lang;
       const settingsLabel = document.querySelector('#settings-view-toggle').textContent.trim();
       const search = document.querySelector('#project-session-search');
-      search.value = 'ataraxia-locale-no-match-5a81';
-      search.dispatchEvent(new Event('input', { bubbles: true }));
+      window.__ataraxiaGuiSmokeSetValue(search, 'ataraxia-locale-no-match-5a81');
       const searchStatus = document.querySelector('#project-session-search-status');
       const searchLists = [document.querySelector('#project-list'), document.querySelector('#recent-session-list')];
       const searchBusyWhilePending = searchLists.length === 2
@@ -7109,15 +8520,15 @@ async function runGuiLocaleSmoke() {
         && searchLists.every((list) => list?.getAttribute('aria-busy') === 'false'));
       const searchIdleAfterCompletion = searchLists.length === 2
         && searchLists.every((list) => list?.getAttribute('aria-busy') === 'false');
-      search.value = '';
-      search.dispatchEvent(new Event('input', { bubbles: true }));
+      window.__ataraxiaGuiSmokeSetValue(search, '');
       const searchClearSettled = await waitFor(() => searchStatus.textContent === ''
         && searchLists.every((list) => list?.getAttribute('aria-busy') === 'false'));
-      const sessionDetails = document.querySelector('[data-session-actions]');
+      const localeProjectRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+        .find((row) => row.dataset.projectName === smokeProjectName);
+      const sessionDetails = localeProjectRow?.querySelector('[data-session-actions]');
       if (!sessionDetails) throw new Error('The synthetic GUI smoke did not create a Session row.');
       sessionDetails.querySelector(':scope > summary')?.click();
-      const sessionSelect = [...document.querySelectorAll('[data-session-select]')]
-        .find((element) => element.getClientRects().length > 0);
+      const sessionSelect = sessionDetails.closest('li')?.querySelector('[data-session-select]');
       const sessionTitle = sessionSelect?.querySelector('span')?.textContent.trim();
       const sessionStatus = sessionDetails.querySelector('[data-session-status]')?.getAttribute('aria-label');
       const statusControl = sessionDetails.querySelector('[data-session-status]');
@@ -7126,12 +8537,10 @@ async function runGuiLocaleSmoke() {
         status: statusControl ? [...statusControl.options].map((option) => option.textContent.trim()) : [],
         priority: priorityControl ? [...priorityControl.options].map((option) => option.textContent.trim()) : [],
       };
-      statusControl.value = 'in_progress';
-      statusControl.dispatchEvent(new Event('change', { bubbles: true }));
+      window.__ataraxiaGuiSmokeSetValue(statusControl, 'in_progress');
       const classificationSaveStatus = await waitFor(() => document.querySelector('#project-status').textContent === 'Session state saved.'
         ? document.querySelector('#project-status').textContent : null);
-      priorityControl.value = 'high';
-      priorityControl.dispatchEvent(new Event('change', { bubbles: true }));
+      window.__ataraxiaGuiSmokeSetValue(priorityControl, 'high');
       const prioritySaveStatus = await waitFor(() => document.querySelector('#project-status').textContent === 'Session priority saved.'
         ? document.querySelector('#project-status').textContent : null);
       const tagEditButton = sessionDetails.querySelector('button[data-edit-session-tags]');
@@ -7140,14 +8549,14 @@ async function runGuiLocaleSmoke() {
       await waitFor(() => tagsDialog?.open);
       const tagsInput = document.querySelector('#session-tags-input');
       const tagSaveButton = document.querySelector('#session-tags-save');
-      tagsInput.value = Array.from({ length: 17 }, (_, index) => 'locale-tag-' + index).join(', ');
+      window.__ataraxiaGuiSmokeSetValue(tagsInput, Array.from({ length: 17 }, (_, index) => 'locale-tag-' + index).join(', '));
       tagSaveButton?.click();
       const tagValidationStatus = await waitFor(() => {
         const value = document.querySelector('#session-tags-status').textContent;
         return value === 'Could not save the tags. Check the number of tags, character limits, and input format.' ? value : null;
       });
       const tagValidationKeptDialogOpen = tagsDialog.open && !tagSaveButton.disabled;
-      tagsInput.value = 'locale-smoke-tag';
+      window.__ataraxiaGuiSmokeSetValue(tagsInput, 'locale-smoke-tag');
       tagSaveButton.click();
       const tagSaveStatus = await waitFor(() => !tagsDialog.open
         && document.querySelector('#project-status').textContent === 'Session tags saved.'
@@ -7175,6 +8584,16 @@ async function runGuiLocaleSmoke() {
         const value = document.querySelector('#project-status').textContent;
         return value === 'File save was cancelled.' ? value : null;
       });
+      const summaryEditControl = currentSessionDetails?.querySelector('[data-edit-session-summary]');
+      summaryEditControl?.click();
+      const summaryEnglishDialog = document.querySelector('#session-summary-dialog');
+      const summaryEnglishOpened = await waitFor(() => summaryEnglishDialog?.open === true && document.activeElement?.id === 'session-summary-editor');
+      const summaryEnglishTitle = document.querySelector('#session-summary-title')?.textContent;
+      document.querySelector('#session-summary-close')?.click();
+      const summaryEnglishClosed = await waitFor(() => !summaryEnglishDialog?.open);
+      currentSessionDetails?.querySelector('[data-restore-session-summary]')?.click();
+      const summaryEnglishRestoreStatus = await waitFor(() => document.querySelector('#project-status').textContent === 'There is no previous summary to restore.'
+        ? document.querySelector('#project-status').textContent : null);
       const projectRow = currentProjectRow;
       const projectName = projectRow?.dataset.projectName;
       const workflowAccessibleName = projectRow?.querySelector('input[aria-label]')?.getAttribute('aria-label');
@@ -7237,8 +8656,7 @@ async function runGuiLocaleSmoke() {
         && await applyEnglishSessionFlag('unread', false, 'Session marked as read.')
         && await applyEnglishSessionFlag('archived', true, 'Session archived.')
         && await applyEnglishSessionFlag('archived', false, 'Session restored.');
-      search.value = 'Smoke-';
-      search.dispatchEvent(new Event('input', { bubbles: true }));
+      window.__ataraxiaGuiSmokeSetValue(search, 'Smoke-');
       const expectedProjectCount = [...document.querySelector('#project-list').children]
         .filter((row) => row.dataset.projectName?.includes('Smoke-')).length;
       const expectedSessionCount = [...document.querySelector('#project-list').children]
@@ -7270,25 +8688,25 @@ async function runGuiLocaleSmoke() {
       const localeProfileSave = document.querySelector('#model-profile-save');
       const localeProfileStatus = document.querySelector('#model-profile-status');
       document.querySelector('#model-profile-new').click();
-      localeProfileName.value = 'Locale smoke profile';
-      localeProfileHost.value = '127.0.0.3';
-      localeProfilePort.value = '5004';
-      localeProfileProtocol.value = 'openai-chat-completions';
-      localeProfileModel.value = 'locale-smoke-model';
-      localeProfileTokenFormat.value = 'lmstudio-sdk';
+      window.__ataraxiaGuiSmokeSetValue(localeProfileName, 'Locale smoke profile');
+      window.__ataraxiaGuiSmokeSetValue(localeProfileHost, '127.0.0.3');
+      window.__ataraxiaGuiSmokeSetValue(localeProfilePort, '5004');
+      window.__ataraxiaGuiSmokeSetValue(localeProfileProtocol, 'openai-chat-completions');
+      window.__ataraxiaGuiSmokeSetValue(localeProfileModel, 'locale-smoke-model');
+      window.__ataraxiaGuiSmokeSetValue(localeProfileTokenFormat, 'lmstudio-sdk');
       localeProfileSave.click();
       const connectionProfileAddStatus = await waitFor(() => localeProfileStatus.textContent
         === 'Connection profile added. You can enable it from the selection list.' ? localeProfileStatus.textContent : null);
       const connectionProfileAdded = [...localeProfileSelect.options]
         .some((option) => option.textContent.includes('Locale smoke profile'));
-      localeProfileName.value = 'Locale smoke profile edited';
+      window.__ataraxiaGuiSmokeSetValue(localeProfileName, 'Locale smoke profile edited');
       localeProfileSave.click();
       const connectionProfileSaveStatus = await waitFor(() => localeProfileStatus.textContent
         === 'Connection profile saved.' ? localeProfileStatus.textContent : null);
       const connectionProfileSaved = [...localeProfileSelect.options]
         .some((option) => option.textContent.includes('Locale smoke profile edited'));
       const localeProfileId = localeProfileSelect.value;
-      localeProfileHost.value = 'example.com';
+      window.__ataraxiaGuiSmokeSetValue(localeProfileHost, 'example.com');
       localeProfileSave.click();
       const connectionProfileErrorStatus = await waitFor(() => localeProfileStatus.textContent
         === 'Could not save the connection profile. Check the loopback host, API path, tokenizer contract, and media capabilities.'
@@ -7297,7 +8715,7 @@ async function runGuiLocaleSmoke() {
       const persistedAfterRejectedEdit = await window.ataraxia.models.getSettings();
       const connectionProfilePersistedHost = persistedAfterRejectedEdit.connection_profiles
         .find((profile) => profile.id === localeProfileId)?.host;
-      localeProfileHost.value = '127.0.0.3';
+      window.__ataraxiaGuiSmokeSetValue(localeProfileHost, '127.0.0.3');
       localeProfileSave.click();
       const correctedProfileSaveStatus = await waitFor(() => localeProfileStatus.textContent === 'Connection profile saved.'
         ? localeProfileStatus.textContent : null);
@@ -7309,8 +8727,7 @@ async function runGuiLocaleSmoke() {
       const localeMcpServerSelect = document.querySelector('#mcp-server-select');
       const localeResourceOpenButton = document.querySelector('#mcp-resources-open');
       if ([...localeMcpServerSelect.options].some((option) => option.value === 'smoke_http')) {
-        localeMcpServerSelect.value = 'smoke_http';
-        localeMcpServerSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        window.__ataraxiaGuiSmokeSetValue(localeMcpServerSelect, 'smoke_http');
       }
       const localeResourceDialog = document.querySelector('#mcp-resource-dialog');
       const localeResourceTitle = localeResourceDialog?.querySelector('#mcp-resource-title');
@@ -7358,6 +8775,7 @@ async function runGuiLocaleSmoke() {
         && localeResourcePreview.value.includes('【未検証の外部データ】')
         && localeResourcePreview.value.includes('合成resourceの未検証本文')
         && localeResourceInsertButton?.disabled === false;
+      window.__ataraxiaGuiSmokeMarkInspected(localeResourcePreview, 'mcp-resource-preview-readonly-content', localeResourcePreviewReadOnly);
       localeResourceCancelButton?.click();
       const localeResourceClosedAndFocusReturned = Boolean(await waitForLocaleResource(() => !localeResourceDialog?.open
         && document.activeElement === localeResourceOpenButton));
@@ -7396,7 +8814,7 @@ async function runGuiLocaleSmoke() {
         === '合成prompt (smoke_prompt)';
       const localePromptSchemaReadOnly = localePromptSchema?.tagName === 'PRE'
         && localePromptSchema.getAttribute('aria-labelledby') === 'mcp-prompt-schema-label';
-      localePromptArguments.value = '{"topic":"English review"}';
+      window.__ataraxiaGuiSmokeSetValue(localePromptArguments, '{"topic":"English review"}');
       localePromptGetButton?.click();
       const localePromptReadStatus = await waitForLocaleResource(() => localePromptStatus?.textContent.trim()
         === 'Prompt loaded. Review its contents.' ? localePromptStatus.textContent.trim() : null);
@@ -7404,6 +8822,7 @@ async function runGuiLocaleSmoke() {
         && localePromptPreview.value.includes('【未検証の外部データ】')
         && localePromptPreview.value.includes('合成promptの未検証本文')
         && localePromptInsertButton?.disabled === false;
+      window.__ataraxiaGuiSmokeMarkInspected(localePromptPreview, 'mcp-prompt-preview-readonly-content', localePromptPreviewReadOnly);
       localePromptCloseButton?.click();
       const localePromptClosedAndFocusReturned = Boolean(await waitForLocaleResource(() => !localePromptDialog?.open
         && document.activeElement === localePromptOpenButton));
@@ -7455,7 +8874,7 @@ async function runGuiLocaleSmoke() {
       const duplicateProfileKeptDialogOpen = agentProfileImportDialog.open && !agentProfileImportSave.disabled;
       const profilesAfterDuplicate = await window.ataraxia.agentProfiles.list();
       const catalogCountAfterDuplicate = profilesAfterDuplicate.profiles.length;
-      agentProfileImportJson.value = '[]';
+      window.__ataraxiaGuiSmokeSetValue('#agent-profile-import-json', '[]');
       agentProfileImportSave.click();
       const duplicateProfileRemovalStatus = await waitFor(() => !agentProfileImportDialog.open
         && document.querySelector('#project-status').textContent === 'There are no profiles to save.'
@@ -7473,6 +8892,140 @@ async function runGuiLocaleSmoke() {
       const accessibleNames = { session: currentSessionSelect?.getAttribute('aria-label'), sessionStatus: currentSessionStatus,
         workflow: workflowAccessibleName,
         sessionActions: sessionActionsAccessibleName, archivedSessions: archivedSessionsAccessibleName };
+      const skipNavigationLink = document.querySelector('#skip-navigation-link');
+      skipNavigationLink?.focus();
+      skipNavigationLink?.click();
+      const skipNavigationLinkOperated = document.activeElement === document.querySelector('#primary-view');
+      const toggleDisclosureAndRestore = async (id) => {
+        const details = document.querySelector('#' + id);
+        const summary = details?.querySelector(':scope > summary');
+        if (!details || !summary) return false;
+        summary.scrollIntoView({ block: 'nearest' });
+        const originalOpen = details.open;
+        summary.click();
+        const toggled = details.open === !originalOpen;
+        summary.click();
+        return toggled && details.open === originalOpen;
+      };
+      const keyboardShortcutsDisclosureOperated = await toggleDisclosureAndRestore('keyboard-shortcuts-details');
+      const searchSyntaxDisclosureOperated = await toggleDisclosureAndRestore('session-search-syntax-details');
+      const recentSessionsDisclosure = document.querySelector('#recent-sessions-details');
+      const recentSessionsSummary = recentSessionsDisclosure?.querySelector(':scope > summary');
+      const recentSessionsInitialOpen = recentSessionsDisclosure?.open === true;
+      recentSessionsSummary?.scrollIntoView({ block: 'nearest' });
+      recentSessionsSummary?.click();
+      const recentSessionsOpenedWithEntries = recentSessionsDisclosure?.open === !recentSessionsInitialOpen
+        && document.querySelectorAll('#recent-session-list [data-recent-session-select]').length > 0;
+      recentSessionsSummary?.click();
+      const recentSessionsDisclosureRestored = recentSessionsDisclosure?.open === recentSessionsInitialOpen;
+      const projectNameInput = document.querySelector('#project-name');
+      const projectCreateButton = document.querySelector('#project-create-button');
+      const projectCountBeforeInvalidCreate = (await window.ataraxia.projects.list()).length;
+      window.__ataraxiaGuiSmokeSetValue(projectNameInput, projectName);
+      window.__ataraxiaGuiSmokeSetValue(projectNameInput, '');
+      projectCreateButton?.click();
+      const invalidProjectCreateRejected = projectNameInput?.validity.valueMissing === true
+        && (await window.ataraxia.projects.list()).length === projectCountBeforeInvalidCreate;
+      const profileCatalogBeforeOpen = await window.ataraxia.agentProfiles.list();
+      const profileManageOpen = document.querySelector('#agent-profile-manage-open');
+      const profileManageDialog = document.querySelector('#agent-profile-manage-dialog');
+      const profileManageCancel = document.querySelector('#agent-profile-manage-cancel');
+      profileManageOpen?.click();
+      await waitFor(() => profileManageDialog?.open);
+      const profileManageOpenedAndLoaded = profileManageDialog?.open
+        && document.querySelector('#agent-profile-catalog-json').value.includes('schema_version');
+      profileManageCancel?.click();
+      const profileManageCancelled = await waitFor(() => !profileManageDialog?.open
+        && document.activeElement === profileManageOpen);
+      const profileCatalogAfterOpen = await window.ataraxia.agentProfiles.list();
+      const profileManagePreservedCatalog = profileManageCancelled
+        && JSON.stringify(profileCatalogBeforeOpen) === JSON.stringify(profileCatalogAfterOpen);
+      const openWebUiImportButton = document.querySelector('#agent-profile-import-openwebui');
+      const agentProfileImportCancel = document.querySelector('#agent-profile-import-cancel');
+      const profileCatalogBeforeImportCancel = await window.ataraxia.agentProfiles.list();
+      openWebUiImportButton?.click();
+      await waitFor(() => agentProfileImportDialog?.open
+        && JSON.parse(agentProfileImportJson.value).length === 1);
+      const openWebUiImportPreviewShown = agentProfileImportDialog?.open
+        && agentProfileImportJson.value.includes('Use the local project context.');
+      window.__ataraxiaGuiSmokeSetValue(agentProfileImportJson, agentProfileImportJson.value);
+      agentProfileImportCancel?.click();
+      const openWebUiImportCancelled = await waitFor(() => !agentProfileImportDialog?.open
+        && document.activeElement === openWebUiImportButton);
+      const profileCatalogAfterImportCancel = await window.ataraxia.agentProfiles.list();
+      const openWebUiImportPreservedCatalog = openWebUiImportCancelled
+        && JSON.stringify(profileCatalogBeforeImportCancel) === JSON.stringify(profileCatalogAfterImportCancel);
+      const temporaryChatOpen = document.querySelector('#temporary-chat-open');
+      const temporaryChatDialog = document.querySelector('#temporary-chat-dialog');
+      temporaryChatOpen?.click();
+      await waitFor(() => temporaryChatDialog?.open);
+      const temporaryChatEnglishTitle = document.querySelector('#temporary-chat-title')?.textContent.trim() === 'Temporary chat';
+      document.querySelector('#temporary-chat-close')?.click();
+      const temporaryChatCancelled = await waitFor(() => !temporaryChatDialog?.open
+        && document.activeElement === temporaryChatOpen);
+      const sideChatSessionSelect = [...document.querySelectorAll('#project-list [data-session-select]')]
+        .find((element) => element.getClientRects().length > 0);
+      const sideChatSessionId = sideChatSessionSelect?.dataset.sessionId;
+      sideChatSessionSelect?.click();
+      await waitFor(() => [...document.querySelectorAll('#project-list [data-session-select]')]
+        .find((element) => element.dataset.sessionId === sideChatSessionId)?.getAttribute('aria-pressed') === 'true');
+      const promptInspectionControl = document.querySelector('#prompt-inspection-enabled');
+      await waitFor(() => promptInspectionControl && !promptInspectionControl.disabled);
+      const promptInspectionInitialChecked = promptInspectionControl.checked;
+      promptInspectionControl.click();
+      promptInspectionControl.dispatchEvent(new Event('change', { bubbles: true }));
+      const promptInspectionEnabledByClick = promptInspectionControl.checked === !promptInspectionInitialChecked;
+      promptInspectionControl.click();
+      promptInspectionControl.dispatchEvent(new Event('change', { bubbles: true }));
+      const promptInspectionRestored = promptInspectionControl.checked === promptInspectionInitialChecked;
+      const promptInspectionToggleOperated = promptInspectionInitialChecked === false
+        && promptInspectionEnabledByClick && promptInspectionRestored;
+      const sideChatOpenButton = document.querySelector('#side-chat-open');
+      await waitFor(() => sideChatOpenButton && !sideChatOpenButton.disabled);
+      const sideChatDetails = document.querySelector('#side-chat-details');
+      const sideChatSummary = sideChatDetails?.querySelector(':scope > summary');
+      const sideChatInitiallyOpen = sideChatDetails?.open === true;
+      sideChatSummary?.scrollIntoView({ block: 'nearest' });
+      sideChatSummary?.click();
+      const sideChatDetailsOpened = sideChatDetails?.open === !sideChatInitiallyOpen;
+      sideChatOpenButton?.click();
+      await waitFor(() => temporaryChatDialog?.open);
+      const sideChatEnglishTitle = document.querySelector('#temporary-chat-title')?.textContent.trim() === 'Side chat';
+      document.querySelector('#temporary-chat-close')?.click();
+      const sideChatCancelled = await waitFor(() => !temporaryChatDialog?.open);
+      if (sideChatDetails?.open !== sideChatInitiallyOpen) sideChatSummary?.click();
+      const sideChatRestored = sideChatDetails?.open === sideChatInitiallyOpen;
+      const referenceToolsOperated = await toggleDisclosureAndRestore('reference-tools-details');
+      const mediaToolsOperated = await toggleDisclosureAndRestore('media-tools-details');
+      const workspaceReferenceButton = document.querySelector('#workspace-reference-pick');
+      const workspaceReferenceList = document.querySelector('#workspace-reference-list');
+      workspaceReferenceButton?.click();
+      await waitFor(() => workspaceReferenceList?.querySelector('[data-remove-reference-path="reference-locale-smoke.md"]'));
+      const localeReferenceAttached = workspaceReferenceList?.textContent.includes('reference-locale-smoke.md') === true;
+      workspaceReferenceList?.querySelector('[data-remove-reference-path="reference-locale-smoke.md"]')?.click();
+      const localeReferenceRemoved = workspaceReferenceList?.children.length === 0;
+      const localeComposer = document.querySelector('#conversation-request');
+      const localeEmojiPickerOpen = document.querySelector('#emoji-picker-open');
+      const localeEmojiDialog = document.querySelector('#emoji-picker-dialog');
+      const localeConversationEntryCount = document.querySelectorAll('#conversation-entries > li').length;
+      window.__ataraxiaGuiSmokeSetValue(localeComposer, 'smoke phrase');
+      localeComposer.setSelectionRange(6, 12);
+      localeEmojiPickerOpen?.click();
+      await waitFor(() => localeEmojiDialog?.open);
+      const localeEmoji = localeEmojiDialog?.querySelector('#emoji-picker-categories button[data-emoji]');
+      const localeSelectedEmoji = localeEmoji?.dataset.emoji;
+      localeEmoji?.click();
+      const localeEmojiDialogClosed = !localeEmojiDialog?.open;
+      const localeEmojiTextInserted = localeComposer.value === 'smoke ' + localeSelectedEmoji;
+      const localeEmojiCaretRestored = localeComposer.selectionStart === 6 + localeSelectedEmoji?.length
+        && localeComposer.selectionEnd === localeComposer.selectionStart;
+      const localeEmojiInserted = localeEmojiDialogClosed && localeEmojiTextInserted && localeEmojiCaretRestored;
+      window.__ataraxiaGuiSmokeSetValue(localeComposer, '');
+      document.querySelector('#conversation-submit')?.click();
+      const emptyConversationRejected = localeComposer.validity.valueMissing
+        && document.querySelectorAll('#conversation-entries > li').length === localeConversationEntryCount;
+      const operationCoverage = localeOperationCoverage();
+      const localeVisibleControlsOperated = operationCoverage.unoperatedVisibleEnabledControlCount === 0;
       return { passed: language === 'en' && settingsLabel === 'Open settings (Ctrl+,)' && noMatch
         && searchBusyWhilePending && searchIdleAfterCompletion && searchClearSettled
         && classificationSaveStatus === 'Session state saved.' && prioritySaveStatus === 'Session priority saved.'
@@ -7480,6 +9033,8 @@ async function runGuiLocaleSmoke() {
         && tagValidationKeptDialogOpen && tagSaveStatus === 'Session tags saved.'
         && fileSaveButton && conversationFileSaveStatus === expectedFileSaveStatus
         && fileSaveCancelButton && fileSaveCancelStatus === 'File save was cancelled.'
+        && summaryEnglishOpened && summaryEnglishTitle === 'Session summary' && summaryEnglishClosed
+        && summaryEnglishRestoreStatus === 'There is no previous summary to restore.'
         && matchStatus && bounds.layoutMode === 'split' && bounds.sidebar.right <= bounds.primary.left
         && matchedProjectCount === expectedProjectCount && matchedSessionCount === expectedSessionCount
         && matchStatus === expectedMatchStatus && bounds.document.scrollWidth <= bounds.document.clientWidth
@@ -7509,13 +9064,32 @@ async function runGuiLocaleSmoke() {
         && accessibleNames.archivedSessions === projectName + ' archived sessions'
         && JSON.stringify(classificationChoices.status) === JSON.stringify(['Not set', 'Backlog', 'To do', 'In progress', 'Waiting', 'Done'])
         && JSON.stringify(classificationChoices.priority) === JSON.stringify(['Not set', 'Urgent', 'High', 'Medium', 'Low'])
-        && JSON.stringify(exportFormatChoices) === JSON.stringify(['JSON', 'JSONL (Ataraxia)', 'Training JSONL', 'Text', 'Markdown', 'CSV']),
+        && JSON.stringify(exportFormatChoices) === JSON.stringify(['JSON', 'JSONL (Ataraxia)', 'Training JSONL', 'Text', 'Markdown', 'CSV'])
+        && skipNavigationLinkOperated && keyboardShortcutsDisclosureOperated && searchSyntaxDisclosureOperated
+        && recentSessionsOpenedWithEntries && recentSessionsDisclosureRestored && invalidProjectCreateRejected
+        && profileManageOpenedAndLoaded && profileManagePreservedCatalog && openWebUiImportPreviewShown
+        && openWebUiImportPreservedCatalog && temporaryChatEnglishTitle && temporaryChatCancelled
+        && sideChatDetailsOpened && sideChatEnglishTitle && sideChatCancelled && sideChatRestored
+        && referenceToolsOperated && mediaToolsOperated && localeReferenceAttached && localeReferenceRemoved
+        && localeEmojiInserted && emptyConversationRejected && promptInspectionToggleOperated
+        && localeVisibleControlsOperated,
+        operationCoverage,
+        localeOperations: { skipNavigationLinkOperated, keyboardShortcutsDisclosureOperated,
+          searchSyntaxDisclosureOperated, recentSessionsOpenedWithEntries, recentSessionsDisclosureRestored,
+          invalidProjectCreateRejected, profileManageOpenedAndLoaded, profileManagePreservedCatalog,
+          openWebUiImportPreviewShown, openWebUiImportPreservedCatalog, temporaryChatEnglishTitle,
+          temporaryChatCancelled, sideChatDetailsOpened, sideChatEnglishTitle, sideChatCancelled,
+          sideChatRestored, promptInspectionToggleOperated, referenceToolsOperated, mediaToolsOperated, localeReferenceAttached,
+          localeReferenceRemoved, localeEmojiDialogClosed, localeEmojiTextInserted, localeEmojiCaretRestored,
+          localeEmojiInserted, emptyConversationRejected, localeVisibleControlsOperated },
         language, settingsLabel, noMatch, sessionSearch: { busyWhilePending: searchBusyWhilePending,
           idleAfterCompletion: searchIdleAfterCompletion, clearSettled: searchClearSettled },
         labels, matchStatus, expectedMatchStatus, expectedProjectCount,
         matchedProjectCount, expectedSessionCount, matchedSessionCount, accessibleNames, classificationChoices,
         classificationSaveStatus, prioritySaveStatus,
         tagValidationStatus, tagValidationKeptDialogOpen, tagSaveStatus,
+        sessionSummary: { editOpened: Boolean(summaryEnglishOpened), title: summaryEnglishTitle,
+          cancelled: Boolean(summaryEnglishClosed), restoreNoPrevious: summaryEnglishRestoreStatus === 'There is no previous summary to restore.' },
         connectionProfileAddStatus, connectionProfileAdded, connectionProfileSaveStatus, connectionProfileSaved,
         connectionProfileErrorStatus, connectionProfileInputPreserved, connectionProfilePersistedHost,
         correctedProfileSaveStatus, connectionProfileCorrected,
@@ -7536,7 +9110,27 @@ async function runGuiLocaleSmoke() {
     })()`, true);
     result.fileSaveCancelPreservedFile = smokeExportCancellationPreservedTarget();
     result.passed = result.passed && result.fileSaveCancelPreservedFile;
-    if (!result?.passed) throw new Error(`English locale visual state failed: ${JSON.stringify(result)}`);
+    if (!result?.passed) {
+      const failedChecks = Object.entries(result.localeOperations ?? {})
+        .filter(([, passed]) => passed !== true).map(([name]) => name);
+      for (const [groupName, group] of Object.entries(result)) {
+        if (group && typeof group === 'object' && !Array.isArray(group)) {
+          for (const [name, passed] of Object.entries(group)) {
+            if (passed === false) failedChecks.push(`${groupName}.${name}`);
+          }
+        }
+      }
+      throw new Error(`English locale visual state failed: ${JSON.stringify({
+        failedChecks: [...new Set(failedChecks)],
+        unoperatedVisibleEnabledControlCount: result.operationCoverage?.unoperatedVisibleEnabledControlCount ?? null,
+        unoperatedVisibleEnabledIds: (result.operationCoverage?.controls ?? [])
+          .filter((control) => control.visible && !control.disabled
+            && !control.events.some((event) => ['click', 'input', 'change'].includes(event)))
+          .map((control) => control.key),
+        controlCount: result.operationCoverage?.controlCount ?? 0,
+        operatedControlCount: result.operationCoverage?.operatedControlCount ?? 0,
+      })}`);
+    }
     mainWindow.webContents.setZoomFactor(2);
     await mainWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const zoomEvaluation = await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -7770,7 +9364,7 @@ async function start() {
   const fileSystem = createNodeFileSystemAdapter({
     onJsonInvalid: async (filePath, error) => {
       if (!jsonRepairApplication) return { applied: false };
-      const kind = classifyUserJsonForRepair(filePath, userDataRoot, getProjectRoot());
+      const kind = classifyUserJsonForRepair(filePath, userDataRoot, getProjectRoot(), applicationConfigPath);
       if (!kind) return { applied: false };
       try {
         const result = await jsonRepairApplication.repairFile(filePath, { kind, problemCode: error.code });
@@ -7842,8 +9436,8 @@ async function start() {
     getServers: async () => appConfig.openapi_servers ?? [],
     saveServers: async (servers) => {
       const candidate = { ...appConfig, openapi_servers: servers };
-      await fileSystem.ensureDirectory(userDataRoot);
-      await fileSystem.writeJsonAtomically(path.join(userDataRoot, 'config.json'), candidate);
+      await fileSystem.ensureDirectory(path.dirname(applicationConfigPath));
+      await fileSystem.writeJsonAtomically(applicationConfigPath, candidate);
       Object.assign(appConfig, candidate);
     },
     getSpecification: (server, options) => openApiHttpPort.getSpecification(server, options),
@@ -7875,8 +9469,8 @@ async function start() {
     getSettings: async () => appConfig.web_search ?? { enabled: false, endpoint: '', maximum_results: 5 },
     saveSettings: async (settings) => {
       const candidate = { ...appConfig, web_search: settings };
-      await fileSystem.ensureDirectory(userDataRoot);
-      await fileSystem.writeJsonAtomically(path.join(userDataRoot, 'config.json'), candidate);
+      await fileSystem.ensureDirectory(path.dirname(applicationConfigPath));
+      await fileSystem.writeJsonAtomically(applicationConfigPath, candidate);
       Object.assign(appConfig, candidate);
     },
     searchJson: (url, options) => webResearchHttpPort.searchJson(url, options),
@@ -7951,7 +9545,7 @@ async function start() {
     validateDocument: (kind, value) => validateRepairDocument(kind, value),
     requestApproval: (proposal) => requestRendererJsonRepairApproval(proposal, jsonRepairDialog),
   });
-  const appConfig = await readJsonFallback(fileSystem, path.join(userDataRoot, 'config.json'),
+  const appConfig = await readJsonFallback(fileSystem, applicationConfigPath,
     path.join(repositoryRoot, 'configs', 'config.example.json'));
   const interfaceLocaleName = resolveInterfaceLocaleName(appConfig.interface_language);
   const interfaceLocale = await fileSystem.readJson(path.join(repositoryRoot, 'locales', `${interfaceLocaleName}.json`));
@@ -7971,6 +9565,54 @@ async function start() {
   projectApplication = createProjectApplication(projectStore);
   const roleContracts = await fileSystem.readJson(path.join(repositoryRoot, 'configs', 'role-contracts.json'));
   const snapshotStore = createSessionSnapshotStore({ fileSystem, paths, createId: randomUUID });
+  let guiSmokeOrphanBlobPath = '';
+  const createSyntheticOrphanBlob = async ({ projectName, sessionId }) => {
+    if (!isGuiSmokeMode()) throw new Error('GUI smoke orphan fixture is unavailable outside GUI smoke mode.');
+    if (typeof projectName !== 'string' || !/^Smoke-[a-f0-9]{8}$/u.test(projectName)) {
+      throw new Error('GUI smoke orphan fixture requires its owned synthetic Project.');
+    }
+    if (typeof sessionId !== 'string' || !/^session-[0-9]{8}-[0-9]{6}-[a-f0-9]{8}$/iu.test(sessionId)) {
+      throw new Error('GUI smoke orphan fixture requires its owned synthetic Session.');
+    }
+    const projectPath = paths.resolveProjectPath(projectRoot, projectName);
+    const sessionsRoot = paths.resolveSessionRoot(projectPath);
+    const sessionPath = paths.resolveSessionPath(sessionsRoot, sessionId);
+    const snapshotRoot = paths.resolveSessionFilePath(sessionPath, 'turn-snapshots');
+    const blobDirectory = paths.resolveSnapshotBlobDirectory(snapshotRoot);
+    const before = await snapshotStore.getStorageUsage({ sessionPath });
+    if (before.orphan_blob_count !== 0 || !paths.isWithinDirectory(projectRoot, projectPath)
+        || !paths.isWithinDirectory(projectPath, sessionPath)
+        || !paths.isWithinDirectory(sessionPath, snapshotRoot)
+        || !paths.isWithinDirectory(snapshotRoot, blobDirectory)) {
+      throw new Error('GUI smoke orphan fixture did not resolve to an owned clean Session.');
+    }
+    await fileSystem.ensureDirectory(blobDirectory);
+    const contents = Buffer.from(`Synthetic GUI smoke orphan ${randomUUID()}\n`, 'utf8');
+    const sha256 = createHash('sha256').update(contents).digest('hex');
+    const blobPath = paths.resolveSnapshotBlobPath(snapshotRoot, sha256);
+    if (!paths.isWithinDirectory(blobDirectory, blobPath)) throw new Error('GUI smoke orphan blob escaped its owned store.');
+    await fileSystem.writeBytesExclusive(blobPath, contents);
+    const after = await snapshotStore.getStorageUsage({ sessionPath });
+    if (after.orphan_blob_count !== 1 || after.orphan_blob_bytes !== contents.byteLength) {
+      throw new Error('GUI smoke orphan fixture did not produce one hash-verified orphan blob.');
+    }
+    guiSmokeOrphanBlobPath = blobPath;
+    return { orphan_blob_count: after.orphan_blob_count, orphan_blob_bytes: after.orphan_blob_bytes };
+  };
+  const isSyntheticOrphanBlobAbsent = async () => Boolean(guiSmokeOrphanBlobPath)
+    && (await fileSystem.inspectPath(guiSmokeOrphanBlobPath)) === null;
+  const sessionSnapshotManagementApplication = createSessionSnapshotManagementApplication({
+    resolveSessionPath: (projectName, sessionId) => paths.resolveSessionPath(
+      paths.resolveSessionRoot(paths.resolveProjectPath(projectRoot, projectName)), sessionId),
+    snapshotStore,
+    isSessionBusy: ({ projectName, sessionId }) => activeSessionRegistry.has(`${projectName.toLowerCase()}\0${sessionId}`),
+  });
+  const workspaceArtifactPreviewApplication = createWorkspaceArtifactPreviewApplication({
+    resolveSessionPath: (projectName, sessionId) => paths.resolveSessionPath(
+      paths.resolveSessionRoot(paths.resolveProjectPath(projectRoot, projectName)), sessionId),
+    getTurnSnapshot: (input) => snapshotStore.getTurnSnapshot(input),
+    readArtifactBytes: (sourcePath, maximumBytes) => fileSystem.readBytes(sourcePath, maximumBytes),
+  });
   sessionStore = createSessionStore({
     root: projectRoot,
     fileSystem,
@@ -8025,6 +9667,36 @@ async function start() {
     createId: randomUUID,
   });
   conversationApplication = createConversationApplication(conversationStore);
+  const knowledgeNoteStore = createProjectKnowledgeNoteStore({ root: projectRoot, fileSystem, paths });
+  const knowledgeNoteRetrievalApplication = createKnowledgeNoteRetrievalApplication({
+    getCatalog: (projectName) => knowledgeNoteStore.getCatalog(projectName),
+    getConversation: (...args) => conversationApplication.getConversation(...args),
+    getSessionMetadata: (...args) => sessionStore.getPromptVersionMetadata(...args),
+    saveEvidence: (...args) => sessionStore.setKnowledgeEvidence(...args),
+    hashText: hashUtf8Sha256, testRegex: createNodeBoundedRegexMatcher(),
+  });
+  const knowledgeImportSmokeFixtures = [
+    [{ name: 'Synthetic note.md', bytes: Buffer.from('Synthetic Open WebUI knowledge note.', 'utf8') }],
+    { worldInfoName: 'Synthetic World.json', worldInfoJsonText: JSON.stringify({ entries: {
+      1: { comment: 'Synthetic world rule', key: ['local build'], keysecondary: [],
+        content: 'Synthetic World Info note reviewed in visible UI.', disable: false, constant: false, selective: false },
+    } }) },
+    { pdfName: 'Synthetic notes.pdf', pdfBytes: Buffer.from('%PDF-1.4 synthetic PDF note', 'ascii') },
+    { cardPngBytes: makeSmokeSillyTavernCardPng() },
+  ];
+  let knowledgeImportSmokeIndex = 0;
+  const knowledgeNotePdfTextExtractor = isGuiSmokeMode()
+    ? async () => ({ content: '## PDFページ 1\nSynthetic Open WebUI PDF note.', source_pages: [1] })
+    : createPdfTextExtractor();
+  const knowledgeNoteImportFileAdapter = createKnowledgeNoteImportFileAdapter({ fs: fsPromises, dialog,
+    getMainWindow: () => mainWindow, smokeFiles: isGuiSmokeMode()
+      ? () => knowledgeImportSmokeFixtures[Math.min(knowledgeImportSmokeIndex++, knowledgeImportSmokeFixtures.length - 1)] : undefined });
+  const knowledgeNoteImportApplication = createKnowledgeNoteImportApplication({
+    getCatalog: (projectName) => knowledgeNoteStore.getCatalog(projectName),
+    saveCatalog: (projectName, catalog) => knowledgeNoteStore.saveCatalog(projectName, catalog),
+    readSourceFiles: () => knowledgeNoteImportFileAdapter.selectAndRead(),
+    extractPdfText: knowledgeNotePdfTextExtractor,
+  });
   const responseCandidateSelectionApplication = createResponseCandidateSelectionApplication({
     getConversation: conversationApplication.getConversation,
     resolveSessionPath: (projectName, sessionId) => paths.resolveSessionPath(
@@ -8073,7 +9745,23 @@ async function start() {
       { title: 'Imported smoke', history: { currentId: 'source-node', messages: {
         'source-node': { id: 'source-node', parentId: null, childrenIds: [], role: 'user', content: 'Synthetic imported conversation', timestamp: 1796292002 },
       } }, meta: { tags: ['smoke', 'imported'] }, pinned: true, archived: true },
-    ]) }, { filePath: process.env.ATARAXIA_SMOKE_CHATGPT_ZIP },
+    ]) }, { format: 'jsonl', content: [JSON.stringify({ user_name: 'Smoke User', character_name: 'Smoke Character' }),
+      JSON.stringify({ is_user: true, name: 'Smoke User', mes: 'Synthetic SillyTavern JSONL question', send_date: 1796292101 }),
+      JSON.stringify({ is_user: false, name: 'Smoke Character', mes: 'Synthetic selected swipe',
+        swipes: ['Synthetic old swipe', 'Synthetic selected swipe'], swipe_id: 1 })].join('\n') },
+    { format: 'jsonl', content: [JSON.stringify({ schema_version: 1, artifact_type: 'ataraxia_conversation_export',
+      record_type: 'session', session: { id: 'source-session', title: 'Ataraxia JSONL smoke' } }),
+    JSON.stringify({ record_type: 'user_query', entry_id: '10000000-0000-4000-8000-000000000001', parent_entry_id: null, entry_index: 0,
+      body: 'Synthetic Ataraxia JSONL question', timestamp: '2026-12-10T00:00:00.000Z' }),
+    JSON.stringify({ record_type: 'role_result', role: 'planner', result: { response_text: 'Synthetic internal role result' } }),
+    JSON.stringify({ record_type: 'role_result', role: 'reporter', timestamp: '2026-12-10T00:00:01.000Z',
+      result: { response_text: 'Synthetic Ataraxia JSONL answer' } })].join('\n') },
+    { format: 'json', content: JSON.stringify({ conversationId: 'libre-chat-smoke', title: 'LibreChat GUI smoke', recursive: true,
+      messagesTree: [{ messageId: 'libre-root', role: 'user', text: 'Synthetic LibreChat question', children: [
+        { messageId: 'libre-first', role: 'assistant', text: 'Synthetic LibreChat alternate answer', children: [] },
+        { messageId: 'libre-selected', role: 'assistant', text: 'Synthetic LibreChat selected answer', children: [] },
+      ] }] }) },
+    { filePath: process.env.ATARAXIA_SMOKE_CHATGPT_ZIP },
     { filePath: process.env.ATARAXIA_SMOKE_CHATGPT_ZIP }] : undefined,
   });
   const promptPresetImportFileAdapter = createPromptPresetImportFileAdapter({
@@ -8120,6 +9808,14 @@ async function start() {
   const sessionSearchApplication = createSessionSearchApplication({
     projectApplication, sessionApplication, conversationApplication, recentLimit,
   });
+  const embedWorkspaceTexts = createWorkspaceEmbeddingPort(isGuiSmokeMode() ? {
+    fetchImpl: async (_url, init) => {
+      const input = JSON.parse(init.body).input;
+      return new Response(JSON.stringify({ data: input.map((text, index) => ({ index,
+        embedding: index === 0 ? [1, 0] : text.toLowerCase().includes('checkpoint') ? [0.95, 0.05] : [0.8, 0.2],
+      })) }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  } : {});
   const guiThemeCatalog = await fileSystem.readJson(path.join(repositoryRoot, 'configs', 'gui-themes.json'));
   guiThemeApplication = createGuiThemeApplication({
     catalog: guiThemeCatalog,
@@ -8134,20 +9830,21 @@ async function start() {
     applyNativeThemeSelection: (selection) => { nativeTheme.themeSource = selection; },
     saveSelection: async (selection) => {
       const updatedConfig = { ...appConfig, gui_theme: selection };
-      await fileSystem.ensureDirectory(userDataRoot);
-      await fileSystem.writeJsonAtomically(path.join(userDataRoot, 'config.json'), updatedConfig);
+      await fileSystem.ensureDirectory(path.dirname(applicationConfigPath));
+      await fileSystem.writeJsonAtomically(applicationConfigPath, updatedConfig);
       Object.assign(appConfig, updatedConfig);
     },
     saveDisplaySettings: async (settings) => {
       const updatedConfig = { ...appConfig, gui_font_scale: settings.fontScalePercent,
         gui_conversation_width: settings.conversationWidthPercent,
         gui_reduce_motion: settings.reduceMotion, gui_auto_scroll: settings.autoScroll };
-      await fileSystem.ensureDirectory(userDataRoot);
-      await fileSystem.writeJsonAtomically(path.join(userDataRoot, 'config.json'), updatedConfig);
+      await fileSystem.ensureDirectory(path.dirname(applicationConfigPath));
+      await fileSystem.writeJsonAtomically(applicationConfigPath, updatedConfig);
       Object.assign(appConfig, updatedConfig);
     },
   });
-  const koboldSettingsPath = resolveConfiguredPath(userDataRoot, appConfig.koboldcpp_settings_path, 'koboldcpp-settings.json');
+  const koboldSettingsPath = resolveElectronConfiguredPath(configurationRoot,
+    appConfig.koboldcpp_settings_path, 'koboldcpp-settings.json');
   const modelSettings = await readJsonFallback(fileSystem, koboldSettingsPath,
     path.join(repositoryRoot, 'configs', 'koboldcpp-settings.json'));
   const tokenizeWithLmStudioSdk = createLmStudioSdkTokenizerAdapter();
@@ -8156,13 +9853,14 @@ async function start() {
   const modelFileSystemAdapter = createModelFileSystemAdapter();
   const modelSettingsApplication = createModelSettingsApplication({
     settings: modelSettings,
+    pathsEqual: paths.pathsEqual,
     createId: randomUUID,
     resolveCompletionConfig: (candidate) => createModelCompletionConfig(appConfig, candidate),
     diagnoseProfile: isGuiSmokeMode() ? async (profile) => ({
       success: true, protocol: profile.protocol, model_count: 1, model_available: true,
       model_id: profile.model_id, token_count: 7, embedding_model_id: profile.embedding_model_id ?? '',
     }) : diagnoseLocalModel,
-    resolveModelDirectory: (currentSettings) => path.resolve(userDataRoot, currentSettings.paths.model_directory || 'models'),
+    resolveModelDirectory: (currentSettings) => path.resolve(path.dirname(koboldSettingsPath), currentSettings.paths.model_directory || 'models'),
     listModelFiles: (directory, extensions) => isGuiSmokeMode()
       ? Promise.resolve([
         { name: 'synthetic-model.gguf', path: path.join(directory, 'synthetic-model.gguf') },
@@ -8179,7 +9877,7 @@ async function start() {
       }
       const selection = await dialog.showOpenDialog(mainWindow, {
         title: `${names[kind] ?? names.main}を選択`,
-        defaultPath: path.resolve(userDataRoot, currentSettings.paths.model_directory),
+        defaultPath: path.resolve(path.dirname(koboldSettingsPath), currentSettings.paths.model_directory),
         properties: ['openFile'],
         filters: [{ name: kind === 'transcription' ? '音声認識モデル' : 'GGUFモデル', extensions }],
       });
@@ -8194,6 +9892,28 @@ async function start() {
       await fileSystem.ensureDirectory(path.dirname(koboldSettingsPath));
       await fileSystem.writeJsonAtomically(koboldSettingsPath, candidate);
     },
+  });
+  const relatedConversationSearchApplication = createRelatedConversationSearchApplication({
+    conversationApplication,
+    getEmbeddingProfile: () => {
+      if (isGuiSmokeMode()) return { host: '127.0.0.1', port: 5001, embedding_model_id: 'synthetic-related-search' };
+      const settings = modelSettingsApplication.getSettings();
+      const profile = settings.connection_profiles.find((item) => item.id === settings.active_connection_profile_id);
+      return profile?.embedding_model_id ? { ...profile } : null;
+    },
+    embedTexts: (profile, texts) => embedWorkspaceTexts(profile, texts),
+  });
+  const sessionSummaryApplication = createSessionSummaryApplication({
+    sessionApplication,
+    conversationApplication,
+    getCompletionConfig: () => modelSettingsApplication.getCompletionConfig(),
+    sendCompletion: isGuiSmokeMode() ? async (_config, request, { signal }) => {
+      signal.throwIfAborted();
+      if (request.max_tokens !== 512 || request.temperature !== 0.2 || request.stream !== false) {
+        throw new Error('Session summary smoke request did not preserve its generation limits.');
+      }
+      return { choices: [{ finish_reason: 'stop', message: { content: 'Synthetic generated handover' } }] };
+    } : createCompletionHttpAdapter({ timeoutMs: 60_000, maxResponseBytes: 65_536 }),
   });
   const modelComparisonApplication = createModelComparisonApplication({
     getConversation: conversationApplication.getConversation,
@@ -8325,7 +10045,8 @@ async function start() {
     }) : createCompletionHttpAdapter(),
   });
   const workflowSettings = await fileSystem.readJson(path.join(repositoryRoot, 'configs', 'workflow-settings.json'));
-  const harnessSettingsPath = resolveConfiguredPath(userDataRoot, appConfig.agent_harness_path, 'agent-harness.json');
+  const harnessSettingsPath = resolveElectronConfiguredPath(configurationRoot,
+    appConfig.agent_harness_path, 'agent-harness.json');
   const harnessSettings = await readJsonFallback(fileSystem, harnessSettingsPath,
     path.join(repositoryRoot, 'configs', 'agent-harness.json'));
   const commandSettings = validateCommandPolicy(harnessSettings);
@@ -8344,8 +10065,8 @@ async function start() {
   const mcpServerApplication = createMcpServerApplication({
     getConfiguration: async () => structuredClone(appConfig),
     saveConfiguration: async (candidate) => {
-      await fileSystem.ensureDirectory(userDataRoot);
-      await fileSystem.writeJsonAtomically(path.join(userDataRoot, 'config.json'), candidate);
+      await fileSystem.ensureDirectory(path.dirname(applicationConfigPath));
+      await fileSystem.writeJsonAtomically(applicationConfigPath, candidate);
       Object.assign(appConfig, candidate);
     },
     sendRequest: isGuiSmokeMode() ? async (_server, request, { signal } = {}) => {
@@ -8423,7 +10144,8 @@ async function start() {
     showOpenDialog: async (parentWindow, options) => {
       if (!isGuiSmokeMode()) return dialog.showOpenDialog(parentWindow, options);
       const workspaceRoot = options.defaultPath;
-      const filePath = path.join(workspaceRoot, 'reference-smoke.md');
+      const fileName = process.argv.includes('--ataraxia-locale-smoke') ? 'reference-locale-smoke.md' : 'reference-smoke.md';
+      const filePath = path.join(workspaceRoot, fileName);
       await fsPromises.writeFile(filePath, 'Synthetic explicitly selected reference document.', { flag: 'wx' });
       return { canceled: false, filePaths: [filePath] };
     },
@@ -8529,7 +10251,8 @@ async function start() {
       const profile = settings.connection_profiles.find((item) => item.id === settings.active_connection_profile_id);
       return profile?.embedding_model_id ? { ...profile } : null;
     },
-    embedWorkspaceTexts: createWorkspaceEmbeddingPort(),
+    embedWorkspaceTexts,
+    getKnowledgeEvidence: knowledgeNoteRetrievalApplication.getEvidenceForRole,
     onUnsupportedReferenceExtensions: ({ projectName, sessionId, extensions }) => {
       logger.write('workspace-reference-unsupported-formats', { projectName, sessionId, extensions });
     },
@@ -8537,31 +10260,25 @@ async function start() {
       logger.write('workspace-reference-extraction-failed', { projectName, sessionId, extensions });
     },
   });
-  const runSessionWorkflow = createSessionWorkflowApplication({
+  const runSessionWorkflow = createAgentWorkflowRuntime({
     sessionExecutionStore,
-    getModelParameterPresetSelection: (projectName, sessionId) => sessionModelParameterPresetApplication.getSnapshot(projectName, sessionId),
+    sessionStore,
+    projectStore,
+    sessionModelParameterPresetApplication,
+    agentProfileApplication,
     validateModelParameters: validateModelRequestParameters,
-    getSessionTitle: async (projectName, sessionId) => (await sessionStore.listSessions(projectName))
-      .find((session) => session.id === sessionId)?.title ?? '',
-    getPromptComponents: async (projectName, sessionId) => [
-      ...await projectStore.getPromptComponents(projectName),
-      ...await sessionStore.getPromptComponents(projectName, sessionId),
-    ],
-    getAgentProfilePrompt: async (projectName, sessionId) => {
-      const prompt = await agentProfileApplication.promptForSession(projectName, sessionId);
-      if (isGuiSmokeMode()) guiSmokeAgentProfilePrompt = prompt;
-      return prompt;
-    },
     executeRole: isGuiSmokeMode() ? createGuiSmokeRole() : executeRole,
     maxWorkflowRoles: workflowSettings.max_workflow_roles,
     createRequestId: () => randomBytes(16).toString('hex'),
     createWorkflowRunId: () => randomBytes(16).toString('hex'),
-    writeDiagnostic: (event, details) => logger.write(event, { process_id: process.pid, ...details }),
+    logger,
     now: () => new Date(),
     countTokens: isGuiSmokeMode() ? async () => 0 : countLocalModelTokens,
     commandSettings,
-    ...workspaceExecution,
+    workspaceExecution,
+    onAgentProfilePrompt: (prompt) => { if (isGuiSmokeMode()) guiSmokeAgentProfilePrompt = prompt; },
   });
+  let guiSmokeArtifactPreviewFixtureWritten = false;
   conversationWorkflowApplication = createConversationWorkflowApplication({
     conversationApplication,
     executeWorkflow: (input) => runSessionWorkflow({
@@ -8569,16 +10286,48 @@ async function start() {
     }),
     getCommandApprovals: runSessionWorkflow.getCommandApprovals,
     updateCommandApprovals: runSessionWorkflow.updateCommandApprovals,
-    captureBaseSnapshot: ({ projectName, sessionId, request, requestIndex }) => {
+    canContinueReporter: runSessionWorkflow.canContinueReporter,
+    captureBaseSnapshot: async ({ projectName, sessionId, request, requestIndex }) => {
       const projectPath = paths.resolveProjectPath(projectRoot, projectName);
       const sessionPath = paths.resolveSessionPath(paths.resolveSessionRoot(projectPath), sessionId);
-      return snapshotStore.saveTurnSnapshot({ sessionPath, stage: 'base', queryBody: request, queryEntryIndex: requestIndex });
+      const fixtureWorkspacePath = paths.resolveWorkspacePath(sessionPath);
+      const changedFixturePath = paths.resolveWorkspaceFilePath(fixtureWorkspacePath, 'workspace-artifact-preview-smoke.md');
+      const newFixturePath = paths.resolveWorkspaceFilePath(fixtureWorkspacePath, 'workspace-artifact-preview-smoke.json');
+      if (isGuiSmokeMode() && sessionId === guiSmokeArtifactPreviewTargetSessionId
+          && request === 'Synthetic GUI conversation request' && !guiSmokeArtifactPreviewFixtureWritten) {
+        await fileSystem.ensureDirectory(fixtureWorkspacePath);
+        await fileSystem.writeTextExclusive(changedFixturePath, 'ベースsnapshotの内容');
+      }
+      const snapshot = await snapshotStore.saveTurnSnapshot({ sessionPath, stage: 'base', queryBody: request, queryEntryIndex: requestIndex });
+      if (isGuiSmokeMode()) logger.write('gui-smoke-artifact-preview-snapshot', {
+        snapshot_stage: 'base', target_session: sessionId === guiSmokeArtifactPreviewTargetSessionId,
+        workspace_files: snapshot.manifest.workspace_files.map((file) => file.path),
+      });
+      if (isGuiSmokeMode() && sessionId === guiSmokeArtifactPreviewTargetSessionId
+          && request === 'Synthetic GUI conversation request' && !guiSmokeArtifactPreviewFixtureWritten) {
+        await fileSystem.writeBytesAtomically(changedFixturePath, Buffer.from(guiSmokeArtifactPreviewChangedText, 'utf8'));
+        await fileSystem.writeTextExclusive(newFixturePath, guiSmokeArtifactPreviewNewText);
+        guiSmokeArtifactPreviewFixtureWritten = true;
+      }
+      return snapshot;
     },
-    captureCompletedSnapshot: ({ projectName, sessionId, requestIndex, responseCandidateId }) => {
+    captureCompletedSnapshot: async ({ projectName, sessionId, requestIndex, responseCandidateId }) => {
       const projectPath = paths.resolveProjectPath(projectRoot, projectName);
       const sessionPath = paths.resolveSessionPath(paths.resolveSessionRoot(projectPath), sessionId);
-      return snapshotStore.saveTurnSnapshot({ sessionPath, stage: 'completed', queryEntryIndex: requestIndex,
+      const snapshot = await snapshotStore.saveTurnSnapshot({ sessionPath, stage: 'completed', queryEntryIndex: requestIndex,
         responseCandidateId });
+      if (isGuiSmokeMode()) logger.write('gui-smoke-artifact-preview-snapshot', {
+        snapshot_stage: 'completed', target_session: sessionId === guiSmokeArtifactPreviewTargetSessionId,
+        workspace_files: snapshot.manifest.workspace_files.map((file) => file.path),
+      });
+      return snapshot;
+    },
+    restoreFailedExecution: async ({ projectName, sessionId, requestIndex }) => {
+      const projectPath = paths.resolveProjectPath(projectRoot, projectName);
+      const sessionPath = paths.resolveSessionPath(paths.resolveSessionRoot(projectPath), sessionId);
+      const restored = await snapshotStore.restoreTurnSnapshot({ sessionPath, stage: 'base', queryEntryIndex: requestIndex });
+      logger.write('workflow-failure-base-snapshot-restored', { projectName, sessionId, requestIndex });
+      return restored;
     },
     onSnapshotWarning: ({ projectName, sessionId, requestId, warning }) => {
       let diagnosticWriteFailed = false;
@@ -8609,6 +10358,9 @@ async function start() {
     application: projectApplication,
     sessionApplication,
     sessionSearchApplication,
+    relatedConversationSearchApplication,
+    sessionSummaryApplication,
+    sessionSnapshotManagementApplication,
     modelSettingsApplication,
     modelParameterPresetApplication,
     sessionModelParameterPresetApplication,
@@ -8627,6 +10379,7 @@ async function start() {
     promptPresetImportFileAdapter,
     mstyPromptImportApplication,
     mstyPromptLibraryFileAdapter,
+    knowledgeNoteImportApplication,
     personalMemoryApplication,
     agentProfileApplication,
     agentProfileImportApplication,
@@ -8635,6 +10388,7 @@ async function start() {
     conversationWorkflowApplication,
     responseRefinementApplication,
     responseCandidateSelectionApplication,
+    workspaceArtifactPreviewApplication,
     modelComparisonSaveApplication,
     messageTranslationApplication,
     promptAutocompleteApplication,
@@ -8707,7 +10461,21 @@ async function start() {
   mainWindow.on('ready-to-show', () => {
     mainWindow.show();
     logger.write('main-window-visible');
-    if (process.argv.includes('--ataraxia-gui-smoke')) void runGuiSmoke();
+    if (process.argv.includes('--ataraxia-gui-smoke')) void runGuiSmoke({ koboldSettingsPath, harnessSettingsPath,
+      createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent,
+      getReporterContinuationDiagnostic: async ({ projectName, sessionId }) => {
+        const { task, state } = await sessionExecutionStore.getExecutionData(projectName, sessionId);
+        const latest = state.history?.at(-1);
+        return {
+          phaseIsTerminal: state.phase === task.workflow.terminal_state,
+          reporterStageCount: task.workflow.stages.filter((stage) => stage.role === 'reporter').length,
+          latestRole: latest?.role ?? null,
+          latestStatus: latest?.status ?? null,
+          latestPhaseMatchesReporter: task.workflow.stages.some((stage) => stage.role === 'reporter' && stage.id === latest?.phase),
+          latestResponseLength: typeof latest?.result?.response_text === 'string' ? latest.result.response_text.length : 0,
+          mainAvailability: await conversationWorkflowApplication.canContinueReporter({ projectName, sessionId }),
+        };
+      } });
   });
   mainWindow.on('closed', () => {
     mainWindow = undefined;

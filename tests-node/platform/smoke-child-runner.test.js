@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { createSmokeChildRunner } from '../smoke-child-runner.js';
+
+function createChild() {
+  const child = new EventEmitter();
+  child.pid = 42;
+  child.exitCode = null;
+  child.signalCode = null;
+  return child;
+}
+
+function createTimerPort() {
+  const calls = [];
+  return {
+    calls,
+    setTimer(callback, duration) { const timer = { callback, duration }; calls.push(['set', timer]); return timer; },
+    clearTimer(timer) { calls.push(['clear', timer]); },
+  };
+}
+
+test('smoke child timeout stops and awaits the process tree before reporting code 124', async () => {
+  const child = createChild();
+  const calls = [];
+  const timers = createTimerPort();
+  const run = createSmokeChildRunner({ platform: 'linux', spawnProcess: (...args) => { calls.push(['spawn', ...args]); return child; },
+    terminateProcessTree: async (target) => {
+      calls.push(['terminate', target]);
+      target.exitCode = 1;
+      target.emit('close', 1, null);
+    }, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  const pending = run('node', ['slow-smoke.js'], { timeoutMs: 50, label: 'synthetic smoke' });
+  const timer = timers.calls[0][1];
+  await timer.callback();
+  const result = await pending;
+  assert.deepEqual(result, { code: 124, signal: null, timedOut: true, timeoutMs: 50, label: 'synthetic smoke', child });
+  assert.equal(calls[0][3].detached, true);
+  assert.deepEqual(calls.at(-1), ['terminate', child]);
+  assert.deepEqual(timers.calls.map(([kind]) => kind), ['set', 'clear']);
+});
+
+test('smoke child normal completion cancels its deadline without terminating the tree', async () => {
+  const child = createChild();
+  const timers = createTimerPort();
+  let terminated = false;
+  const run = createSmokeChildRunner({ platform: 'win32', spawnProcess: () => child,
+    terminateProcessTree: async () => { terminated = true; }, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  const pending = run('node', ['fast-smoke.js'], { timeoutMs: 500, label: 'synthetic smoke' });
+  child.emit('close', 0, null);
+  const result = await pending;
+  assert.equal(result.code, 0);
+  assert.equal(result.timedOut, false);
+  assert.equal(terminated, false);
+  assert.deepEqual(timers.calls.map(([kind]) => kind), ['set', 'clear']);
+});
+
+test('smoke child exposes its process immediately so pipe consumers can drain output before close', async () => {
+  const child = createChild();
+  const timers = createTimerPort();
+  let observed = null;
+  const run = createSmokeChildRunner({ spawnProcess: () => child,
+    terminateProcessTree: async () => {}, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  const pending = run('node', ['output.js'], { timeoutMs: 50, label: 'output smoke',
+    stdio: 'pipe', onSpawn: (processChild) => { observed = processChild; } });
+  assert.equal(observed, child);
+  child.emit('close', 0, null);
+  assert.equal((await pending).code, 0);
+});
+
+test('smoke child does not report timeout success when the process tree survives termination', async () => {
+  const child = createChild();
+  const timers = createTimerPort();
+  const run = createSmokeChildRunner({ spawnProcess: () => child,
+    terminateProcessTree: async () => { throw Object.assign(new Error('still running'), { code: 'PROCESS_TREE_STOP_TIMEOUT' }); },
+    setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  const pending = run('node', ['hung-smoke.js'], { timeoutMs: 10, label: 'synthetic smoke' });
+  await timers.calls[0][1].callback();
+  await assert.rejects(pending, /not confirmed/u);
+  assert.deepEqual(timers.calls.map(([kind]) => kind), ['set', 'clear']);
+});

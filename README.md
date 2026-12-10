@@ -48,7 +48,7 @@ Electronのプロジェクト一覧では各セッション行から固定・未
 
 GUIのメニューやポップアップはAtaraxia共通の描画テンプレートを使います。ツールチップは対象の横に間隔を空けて即時表示し、対象領域に重ねません。
 
-セッションメニューからローカル埋め込みモデルを使って会話内の関連する依頼・最終回答を検索できます。ユーザー依頼またはReporter回答のコンテキストメニューから本文を指定言語へローカル翻訳できます。Reporterの最終回答はWindowsにインストール済みの音声で手動読み上げでき、いつでも停止できます。これらは会話本文やエージェント入力を変更せず、読み上げ音声は保存しません。意味検索には接続プロファイルの埋め込みモデル設定が必要です。
+セッションメニューからローカル埋め込みモデルを使って会話内の関連する依頼・最終回答を検索できます。ユーザー依頼またはReporter回答のコンテキストメニューから本文を指定言語へローカル翻訳できます。Reporterの最終回答は端末で利用可能な音声で手動読み上げでき、いつでも停止できます。これらは会話本文やエージェント入力を変更せず、読み上げ音声は保存しません。音声合成の可否は実行OS・Chromium環境に依存します。意味検索には接続プロファイルの埋め込みモデル設定が必要です。
 
 会話のユーザー依頼、ロール結果、最終回答では、本文の選択範囲をコンテキストメニューから引用として入力欄へ挿入できます。複数行はMarkdown引用に整形され、既存の下書きとカーソル位置を保ちます。1500文字を超える範囲は選択できず、引用の自動送信や会話履歴への自動保存はしません。セッションメニューから過去会話全体を出典付きの参照テキストとしてComposerへ挿入できます。選択中の応答候補とワークフロー結果を含み、32 KiBを超える内容は切り詰めず拒否します。挿入後に内容を確認・編集してから送信できます。
 
@@ -105,7 +105,7 @@ Node.js/Electron経路のモデル設定には、配置済みGGUF・音声認識
 
 ## 初期設定
 
-`configs/config.example.json` を `configs/config.json` にコピーします。既定のプロジェクト名は `Ataraxia` です。必要に応じて言語と書式設定を変更します。KoboldCppへの接続、モデル、起動引数、生成パラメータは `configs/koboldcpp-settings.json` で設定します。`connection_profiles` に複数のループバック接続先を定義すると、GUIの「接続プロファイル」からプロトコルとOpenAI Chat Completions互換APIのホスト・ポート・生成パス・任意のモデルID・Tokenizer要求契約を切り替えられます。トークン計測は既定でKoboldCppの`/api/extra/tokencount`を使います。LM StudioではToken計測形式に`lmstudio-sdk`を指定すると、選択したモデルのチャットテンプレート適用後に公式Node SDKで数えます。SDKはソースツリー外へ`npm install --prefix "$env:APPDATA/Ataraxia/lmstudio-sdk" @lmstudio/sdk`で導入し、`ATARAXIA_LMSTUDIO_SDK_ROOT`を同prefixの`node_modules`へ設定してください。`active_connection_profile_id` は選択中のプロファイルIDです。接続プロファイルの切替はモデルファイル選択を変更しません。設定画面からループバック接続先を追加・編集・削除できます。接続テストは`GET /v1/models`を使い、選択モデルの応答有無を生成要求なしで確認します。新規追加した接続先は検証後に選択され、削除時は明示的な確認を行い、最後の接続先は削除できません。
+Electron版の既定設定はWindowsでは`%LOCALAPPDATA%\Ataraxia\config.json`、他OSではElectron user data配下の`config.json`です。`configs/config.example.json`と`configs/koboldcpp-settings.json`を初回設定の雛形として利用できます。別設定を使う場合は`Ataraxia.exe --config <path>`、開発起動では`npm start -- --config <path>`を指定します。同じ設定pathは一つのinstanceに集約され、異なる設定pathは別Windowで同時起動できます。既定のプロジェクト名は`Ataraxia`です。必要に応じて言語と書式設定を変更します。KoboldCppへの接続、モデル、起動引数、生成パラメータは設定内の`koboldcpp_settings_path`が指すJSONで設定します。`agent_harness_path`も含め、相対pathは選択した設定ファイルのディレクトリ基準です。`connection_profiles`に複数のループバック接続先を定義すると、GUIの「接続プロファイル」からプロトコルとOpenAI Chat Completions互換APIのホスト・ポート・生成パス・任意のモデルID・Tokenizer要求契約を切り替えられます。トークン計測は既定でKoboldCppの`/api/extra/tokencount`を使います。LM StudioではToken計測形式に`lmstudio-sdk`を指定すると、選択したモデルのチャットテンプレート適用後に公式Node SDKで数えます。SDKはソースツリー外へ`npm install --prefix "$env:APPDATA/Ataraxia/lmstudio-sdk" @lmstudio/sdk`で導入し、`ATARAXIA_LMSTUDIO_SDK_ROOT`を同prefixの`node_modules`へ設定してください。`active_connection_profile_id` は選択中のプロファイルIDです。接続プロファイルの切替はモデルファイル選択を変更しません。設定画面からループバック接続先を追加・編集・削除できます。接続テストは`GET /v1/models`を使い、選択モデルの応答有無を生成要求なしで確認します。新規追加した接続先は検証後に選択され、削除時は明示的な確認を行い、最後の接続先は削除できません。
 
 プロジェクトごとに定型依頼を登録でき、入力欄の定型依頼一覧から選ぶと、`{{project}}`、`{{session}}`、`{{request}}`、`{{date}}`、`{{time}}`、`{{CURRENT_DATE}}`、`{{CURRENT_TIME}}`や小文字snake_caseの変数を展開して、現在のキャレット位置へ依頼文を挿入します。`select`、`number`、`checkbox`などの型宣言と値制約を利用できます。ユーザー変数は共有入力ダイアログで入力し、値はテンプレートへ保存しません。未対応macroは説明付きで拒否します。挿入後に内容を編集してから送信できます。
 
@@ -153,9 +153,7 @@ MCP連携のNode.js/Electron移行は進行中です。stdioとStreamable HTTP�
 
 会話の依頼、ロール結果、最終回答には保存時刻をローカルタイムゾーンで表示します。保存データはUTCのまま保持し、旧履歴の日時が解釈できない場合は表示を省略します。
 
-```powershell
-pwsh -File .\scripts\Start-AtaraxiaGui.ps1
-```
+開発環境ではリポジトリ直下で `npm start` を実行します。現時点の利用者向けWindows x64版は `dist/electron-windows-x64/Ataraxia-win32-x64/Ataraxia.exe` です。macOS/Linux用の起動bundleは全機能の移行と各OSでの受け入れ確認後に用意します。
 
 現行Electron版では、直近Workflowの開始・完了Roleと失敗コードを、依頼本文や例外メッセージを出力せず診断できます。配布版はレポートJSONを作成してExplorerに表示します。ソース環境ではJSONを標準出力し、旧PowerShellログを調べる場合は `--log-path` でファイルを指定します。
 
@@ -166,19 +164,21 @@ npm run workflow:diagnose
 
 Electron移行中の旧WPFログもNode.js診断で読めます。既定ログが使えない場合は旧`gui-workflow-debug.jsonl`を選び、別ログは `npm run workflow:diagnose -- --log-path <path>` で指定します。
 
-旧PowerShell/WPF版ではAtaraxia.exeが起動・GUI障害を `%LOCALAPPDATA%\Ataraxia\logs` へ記録し、旧診断ZIP回収は `scripts/Collect-AtaraxiaDiagnostics.ps1` が担当します。現行Electron版では起動失敗後も `Ataraxia.exe --collect-diagnostics` で起動ログを含むZIPを作成し、Explorerで表示できます。ソース作業環境では `npm run diagnostics:collect` も使えます。回収内容に設定・プロジェクトデータは含まず、自動送信もしません。共有前にZIPの内容を確認してください。旧WPF機能およびElectron移行中の画面については、以下の旧版仕様記述が含まれます。
+Electron版の起動失敗・未処理例外はダイアログを表示せず診断ログへ記録します。Windowsでは `%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl`、macOS/LinuxではElectronのuserData配下です。配布版は `Ataraxia.exe --collect-diagnostics` で起動ログを含むZIPを作成してExplorerに表示できます。ソース作業環境では `npm run diagnostics:collect` を使えます。回収内容に設定・プロジェクトデータは含まず、自動送信もしません。共有前にZIPの内容を確認してください。旧PowerShell/WPFの記述と移行状況は[移行台帳](docs/NODEJS_MIGRATION_TRACEABILITY.md)を参照してください。
 
 ## アーキテクチャと開発
 
 実装・レビューで共通に使う設計方針は[設計原則と実装方針](docs/DESIGN_PRINCIPLES.md)に集約しています。製品要求は[要求一覧](docs/REQUIREMENTS.md)、観測可能な現在の機能仕様は[技術仕様書](docs/SPECIFICATION.md)を参照してください。
 
-Electron/Node.js側のヘッドレスsuiteは `npm test` で実行します。実プロセス・loopback・Electron画面を使う`npm run smoke:*`は単体suiteと分離しています。Windows向けbundleは `npm run package:desktop` で `dist/electron/Ataraxia-win32-x64/Ataraxia.exe` に生成します。実際のbundle起動とGUI操作を含む継続smokeは `npm run smoke:packaged-electron` です。`tests-node/evidence/`はリポジトリに保持せず、ローカル実行後は一時出力と空directoryを削除します。pushとpull requestではGitHub ActionsがNode suiteとsmokeをWindows/macOS/Linuxで反復し、runごとの実行結果Artifactを14日間保存します。これらはテスト結果の提出用であり、checkoutへ証拠directoryを残す運用ではありません。CIの個別実行結果が得られるまでは、そのOSでの継続動作を確認済みとは扱いません。KoboldCppプロセス境界の明示統合確認は `npm run smoke:koboldcpp-process` です。これは合成Node子プロセスを使い、KoboldCpp本体の動作を保証しません。
+Electron/Node.js側のヘッドレスsuiteは `npm test` で実行します。実プロセス・loopback・Electron画面を使う`npm run smoke:*`は単体suiteと分離しています。現在の利用者向けbundleはWindows x64の`Ataraxia.exe`だけで、`npm run package:desktop`はWindows x64以外のtargetを拒否し、`dist/electron-windows-x64/Ataraxia-win32-x64/Ataraxia.exe`へ生成します。macOS/Linux用bundleは全機能移行後に用意し、CIのmacOS/Linux packaged smokeは一時生成・起動・削除する検証物です。実際のbundle起動とGUI操作を含む継続smokeは `npm run smoke:packaged-electron` です。`tests-node/evidence/`はcheckoutに保持せず、ローカル実行後に一時出力と空ディレクトリを削除します。pushとpull requestで反復するCI suiteとrunごとのArtifactを、継続動作を確認する根拠として提出します。Artifactは14日間保存し、CI runが未実行のOSは継続確認済みと扱いません。単発実行を継続保証とは扱いません。KoboldCppプロセス境界の明示統合確認は `npm run smoke:koboldcpp-process` です。これは合成Node子プロセスを使い、KoboldCpp本体の動作を保証しません。
+
+Node CLIは `npm run cli -- new "セッション名" --project ProjectName` でSessionを作成し、`npm run cli -- run <session-id> "依頼" --steps 1` で段階数を制限してWorkflowを開始できます。続きは `npm run cli -- resume <session-id>`、または `npm run cli -- step <session-id>` で進めます。完了済みWorkflowのReporterだけを再実行する場合は `npm run cli -- run <session-id> "回答への追加指示" --continue-reporter` を使います。この操作は保存済みの元依頼と先行Role結果を維持します。`run` と `resume` は必要に応じて `--steps 1` などを受け付けます。各コマンドはJSONを標準出力へ返し、Workflowのtask/stateはNode Storeへ保存します。CLIとElectronは共有のAgent Workflow Runtimeを使います。CLI固有の会話履歴・復帰点操作など、PowerShell側との全機能同等性はまだ未完了です。
 
 Electronのpackage entryは`src/electron/bootstrap.js`です。Main依存の評価前に起動診断ログを準備し、Main module import失敗・未処理例外・Promise拒否をWindowsでは`%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl`へ、他OSではElectron userData配下へ記録します。起動例外のdialog表示は行いません。Windows実Runtimeおよび可視GUI smokeを反復テストへ含めています。
 
 Node版のworkspace snapshotはリンクを除外し、directory entryを最大100,000件まで走査します。超過時はhash・本文読込前に失敗し、巨大な作業対象による無制限な一覧作成を防ぎます。
 
-旧タスク実行基盤の一部は現行ソースに残っていますが、永続タスクモデルを製品仕様とはしません。作業対象の安全性とコマンド許可は `AgentHarness.ps1` が扱います。作業対象の大きなMarkdown、テキスト、JSONなどは、ローカルBM25で該当段落を検索して各ロールへ参考資料として渡します。相対パス、行範囲、SHA-256を記録し、本文は信頼されていないデータとして扱います。走査量、抜粋数、コンテキスト量には `configs/agent-harness.json` の上限を適用し、同じ実行中は対象ファイルの内容ハッシュと依頼文が変わらない検索結果をメモリ内で再利用します。既定では埋め込み計算も通信も行いません。接続プロファイルにローカル埋め込みモデルIDを明示した場合だけ、同じループバック接続先の `/v1/embeddings` を使って意味検索します。GUI設定画面からグローバル許可規則と現在のタスクに対するコマンド承認を編集できます。新しいタスクではローカルコマンドが無効で、タスクの承認は許可規則の指紋に結び付きます。モデル出力は許可設定を変更できません。GUIのWPF非依存処理は `GuiApplication.ps1` などに分離されています。
+旧タスク実行基盤の一部は移行比較用に残っていますが、Electronの現行実行経路はNode.js ApplicationとPlatform Adapterを使います。作業対象の安全性とコマンド許可はworkspace change adapterとcommand policyで検証します。大きなMarkdown、テキスト、JSONなどはローカルBM25で該当段落を検索して各ロールへ参考資料として渡します。相対パス、行範囲、SHA-256を記録し、本文は信頼されていないデータとして扱います。走査量、抜粋数、コンテキスト量には`configs/agent-harness.json`の上限を適用し、同じ実行中は対象ファイルの内容hashと依頼文が変わらない検索結果をメモリ内で再利用します。既定では埋め込み計算も通信も行いません。接続プロファイルにローカル埋め込みモデルIDを明示した場合だけ、同じループバック接続先の`/v1/embeddings`を使って意味検索します。GUI設定画面からグローバル許可規則と現在のタスクに対するコマンド承認を編集でき、承認は許可規則のfingerprintに結び付きます。モデル出力は許可設定を変更できません。
 
 ## エージェントの処理と表示
 
@@ -190,11 +190,13 @@ Executorの差分では `operations[].lines` の各要素を論理1行として�
 
 Coreは同じ責務を重複ロールで表現せず、利用者が別々の作業パスを明示した場合にだけ同じロールを再度選びます。計画内容を設計するPlanner結果と、依頼された計画書ファイルなどの成果物を作成するExecutorの仕事も区別します。ファイル成果物が明示された依頼には、Plannerを使う場合もExecutorを含めます。変更後の成果物をレビュー・監査・検証するロールはExecutorの後に実行し、作成前の影響評価はExecutorの前に実行します。
 
-プロジェクトはテスト駆動で開発します。PowerShellテスト一式は次で実行できます。
+プロジェクトはテスト駆動で開発します。Node.jsのヘッドレスsuiteは次で実行できます。
 
 ```powershell
-pwsh -File .\tests\run_tests.ps1
+npm test
 ```
+
+PowerShellで記された以下の実モデルE2EとWPF検証手順は、移行中の旧基盤との比較資料です。現行Electron/Node.jsの受け入れsuiteは`npm test`と明示実行する`npm run smoke:*`です。
 
 直接質問の最小E2EはフラグなしでCoreからResearcher、Reporterまで実行し、日本語の最終回答に計算結果が含まれることを確認します。モデル回答の意味評価を広く代替するものではありません。
 
@@ -268,7 +270,7 @@ pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -IntentMatri
 
 `core-workflow-initial-holdout-2026-12.json` は、初回保留測定8/24（33.3%、ヒント有3/10、無ヒント5/14）の後、開発用チャレンジと意味カテゴリが重なることが分かったため、現在は初回測定済み開発データとして扱います。独立レビュー済みの最終評価集合ではありません。初回結果は履歴値として保持し、変更後の性能主張には使いません。次の保留評価には独立レビュー済みの新しいクエリを用意してください。手順・限界・測定条件は [Core信頼性検証計画](docs/CORE_RELIABILITY_PLAN.md) を参照してください。
 
-ユーザーが明示したセキュリティ監査については、ReporterがSecurity Reviewerのリスク水準と根拠付き要点も回答に含め、data_import E2Eがこれを照合します。Security Reviewerは証拠にない制御を「存在しない」と断定せず、裏付けなしに条件付き懸念の尤度を付けないよう定義しています。高・重大の構造化リスク水準は要約欄にも決定的に反映し、明示的矛盾は拒否します。検証結果は実際に確認した基準の範囲で報告し、構造検査を意味的正しさの保証として扱いません。成功したIntentMatrix測定は、モデルハッシュ・生成設定・集計・ケース単位の期待列、機械ヒント、生提案、実行列、正誤、時間を持つJSONを `runtime/koboldcpp/measurements/` に原子的に保存します。その他の成功した実モデルE2Eも、選択・実行ロール、各ロール結果、Verifier状態、Reporter回答、合成作業域内の生成ファイル本文とSHA-256を同じ場所へ保存します。結果JSONスキーマv6はロール別のモデル要求回数、出力拒否数、要求・文脈適合時間、token-count APIの呼出・完了・失敗数、合計時間、成功時token数、フォールバック結果に加え、Security Reviewer測定時は採点票ID・ハッシュ・許容リスク水準と、観測所見数・verify/mitigate要件・Reporter最終回答の必須／禁止パターン判定も保存します。これは限定的な機械判定であり独立意味採点ではありません。生成ファイル名は実行ごとに異なります。機械ヒント生成器だけをヘッドレス評価するには `pwsh -NoProfile -File .\scripts\Measure-AgentCoreWorkflowBenchmark.ps1` を実行します。この結果は登録済みヒント契約との一致を測るもので、Coreの実モデル精度ではありません。`hint_roles` が空のケースはCore判断へ委譲する対象として別掲します。
+ユーザーが明示したセキュリティ監査については、ReporterがSecurity Reviewerのリスク水準と根拠付き要点も回答に含め、data_import E2Eがこれを照合します。Security Reviewerは証拠にない制御を「存在しない」と断定せず、裏付けなしに条件付き懸念の尤度を付けないよう定義しています。高・重大の構造化リスク水準は要約欄にも決定的に反映し、明示的矛盾は拒否します。検証結果は実際に確認した基準の範囲で報告し、構造検査を意味的正しさの保証として扱いません。成功したIntentMatrix測定は、モデルハッシュ・生成設定・集計・ケース単位の期待列、機械ヒント、生提案、実行列、正誤、時間を持つJSONを `runtime/koboldcpp/measurements/` に原子的に保存します。その他の成功した実モデルE2Eも、選択・実行ロール、各ロール結果、Verifier状態、Reporter回答、合成作業域内の生成ファイル本文とSHA-256を同じ場所へ保存します。結果JSONスキーマv6はロール別のモデル要求回数、出力拒否数、要求・文脈適合時間、token-count APIの呼出・完了・失敗数、合計時間、成功時token数、フォールバック結果に加え、Security Reviewer測定時は採点票ID・ハッシュ・許容リスク水準と、観測所見数・verify/mitigate要件・Reporter最終回答の必須／禁止パターン判定も保存します。これは限定的な機械判定であり独立意味採点ではありません。生成ファイル名は実行ごとに異なります。機械ヒント生成器だけをヘッドレス評価するには `npm run benchmark:core` を実行します。`-- --json` を付けるとケース単位結果をJSONで出力し、`--minimum-accuracy-percent 100` で最低一致率を指定できます。この結果は登録済みヒント契約との一致を測るもので、Coreの実モデル精度ではありません。`hint_roles` が空のケースはCore判断へ委譲する対象として別掲します。
 
 Security Reviewerは条件付き所見の前提と、認証・経路公開・権限など影響を左右する入力上の未確定事項について、具体的な`verify`アクションを返す必要があります。実モデルでのケース別結果と制約は [Core信頼性検証計画](docs/CORE_RELIABILITY_PLAN.md) に記録しています。
 
@@ -298,13 +300,14 @@ pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -IntentMatri
 
 このシナリオの受け入れ条件と実機で確認した結果は[複雑依頼の検証計画](docs/CORE_COMPLEX_QUERY_PLAN.md)に記録しています。
 
-WPFコントロール、テーマ資源、会話テンプレートをウィンドウ表示なしで検証するには次を実行します。
+Electron画面、配布exe、実プロセスなどを使う統合smokeは通常suiteから分離し、必要な確認だけを明示実行します。
 
 ```powershell
-pwsh -STA -File .\tests\run_wpf_control_tests.ps1
+npm run smoke:electron
+npm run smoke:packaged-electron
 ```
 
-GUI起動を含むWindows統合スモークテストは明示的に `-GuiIntegration` を指定した場合のみ実行されます。
+loopback、外部process、GUI、配布物の各smokeと実行境界は[テスト案内](tests/README.md)に記録しています。
 
 詳細は[技術仕様書](docs/SPECIFICATION.md)、[開発要件](docs/REQUIREMENTS.md)、[アーキテクチャ再設計資料](docs/ARCHITECTURE_REDESIGN.md)を参照してください。
 

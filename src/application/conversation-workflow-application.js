@@ -1,5 +1,6 @@
 export function createConversationWorkflowApplication({ conversationApplication, executeWorkflow, getCommandApprovals, updateCommandApprovals,
-  captureBaseSnapshot, captureCompletedSnapshot, onSnapshotWarning = () => undefined,
+  canContinueReporter,
+  captureBaseSnapshot, captureCompletedSnapshot, restoreFailedExecution, onSnapshotWarning = () => undefined,
   activeSessionRegistry = new Set() } = {}) {
   if (typeof conversationApplication?.addRequest !== 'function'
       || typeof conversationApplication?.updateRequestStatus !== 'function'
@@ -7,19 +8,34 @@ export function createConversationWorkflowApplication({ conversationApplication,
     throw new TypeError('Conversation workflow requires a complete conversation application.');
   }
   if (typeof executeWorkflow !== 'function') throw new TypeError('Conversation workflow requires a workflow runner.');
+  if (canContinueReporter !== undefined && typeof canContinueReporter !== 'function') throw new TypeError('Reporter continuation check must be a function.');
   if (captureBaseSnapshot !== undefined && typeof captureBaseSnapshot !== 'function') throw new TypeError('Base snapshot hook must be a function.');
   if (captureCompletedSnapshot !== undefined && typeof captureCompletedSnapshot !== 'function') throw new TypeError('Completed snapshot hook must be a function.');
+  if (restoreFailedExecution !== undefined && typeof restoreFailedExecution !== 'function') throw new TypeError('Failed execution recovery hook must be a function.');
   if (typeof onSnapshotWarning !== 'function') throw new TypeError('Snapshot warning hook must be a function.');
   if (!(activeSessionRegistry instanceof Set)) throw new TypeError('Conversation workflow requires a shared active-session registry.');
 
   const activeSessions = activeSessionRegistry;
   const projectsBeingDeleted = new Set();
   const runConversationWorkflow = async function runConversationWorkflow({ projectName, sessionId, request, config = {},
-    referenceAttachments, referenceAttachmentHashes } = {}) {
+    referenceAttachments, referenceAttachmentHashes, continueReporter = false, onPromptInspectionEvent } = {}) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()
         || typeof request !== 'string' || !request.trim()) {
       throw new TypeError('Conversation workflow requires a project, session, and request.');
+    }
+    if (typeof continueReporter !== 'boolean') throw new TypeError('Reporter continuation flag must be boolean.');
+    if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
+      throw new TypeError('Prompt inspection observer must be a function.');
+    }
+    if (continueReporter) {
+      if (referenceAttachments !== undefined || referenceAttachmentHashes !== undefined) {
+        throw Object.assign(new Error('Reporter continuation does not accept attachments.'), { code: 'REPORTER_CONTINUATION_ATTACHMENTS_FORBIDDEN' });
+      }
+      if (typeof canContinueReporter !== 'function'
+          || !await canContinueReporter({ projectName, sessionId })) {
+        throw Object.assign(new Error('Reporter continuation is unavailable for this session.'), { code: 'REPORTER_CONTINUATION_UNAVAILABLE' });
+      }
     }
     if ((referenceAttachments !== undefined && (!Array.isArray(referenceAttachments) || referenceAttachments.length > 16
         || referenceAttachments.some((item) => typeof item !== 'string')))
@@ -39,6 +55,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
     let requestId;
     let requestIndex = -1;
     let reportSaved = false;
+    let baseSnapshotCaptured = false;
+    let workflowExecutionError;
     try {
       const started = await conversationApplication.addRequest(projectName, sessionId, request, {
         ...(referenceAttachments === undefined ? {} : { referenceAttachments }),
@@ -48,16 +66,27 @@ export function createConversationWorkflowApplication({ conversationApplication,
       if (typeof requestId !== 'string') throw new TypeError('Saved conversation request has no stable ID.');
       requestIndex = started.entries.length - 1;
       if (captureBaseSnapshot) {
-        try { await captureBaseSnapshot({ projectName, sessionId, request, requestId, requestIndex }); }
+        try {
+          await captureBaseSnapshot({ projectName, sessionId, request, requestId, requestIndex });
+          baseSnapshotCaptured = true;
+        }
         catch (warning) {
           onSnapshotWarning({ projectName, sessionId, requestId, requestIndex, warning });
           throw warning;
         }
       }
-      const result = await executeWorkflow({ projectName, sessionId, request, config,
-        ...(referenceAttachments === undefined ? {} : { referenceAttachments: {
-          paths: structuredClone(referenceAttachments), expectedSourceHashes: structuredClone(referenceAttachmentHashes ?? {}),
-        } }) });
+      let result;
+      try {
+        result = await executeWorkflow({ projectName, sessionId, request, config,
+          ...(continueReporter ? { continueReporter: true } : {}),
+          ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
+          ...(referenceAttachments === undefined ? {} : { referenceAttachments: {
+            paths: structuredClone(referenceAttachments), expectedSourceHashes: structuredClone(referenceAttachmentHashes ?? {}),
+          } }) });
+      } catch (error) {
+        workflowExecutionError = error;
+        throw error;
+      }
       let conversation = await conversationApplication.addAssistantReport(
         projectName, sessionId, requestId, result.response_text,
         { task: result.task, state: result.state },
@@ -83,12 +112,20 @@ export function createConversationWorkflowApplication({ conversationApplication,
       return { response_text: result.response_text, conversation, task: result.task, state: result.state,
         ...(snapshotSaved === undefined ? {} : { snapshot_saved: snapshotSaved }) };
     } catch (error) {
+      const recoveryErrors = [];
       if (requestId && !reportSaved) {
         try {
           await conversationApplication.updateRequestStatus(projectName, sessionId, requestId, 'failed', { expectedStatus: 'running' });
         } catch (statusError) {
-          throw new AggregateError([error, statusError], 'Workflow failed and the conversation request status could not be saved.');
+          recoveryErrors.push(statusError);
         }
+      }
+      if (workflowExecutionError && baseSnapshotCaptured && restoreFailedExecution) {
+        try { await restoreFailedExecution({ projectName, sessionId, request, requestId, requestIndex }); }
+        catch (recoveryError) { recoveryErrors.push(recoveryError); }
+      }
+      if (recoveryErrors.length) {
+        throw new AggregateError([error, ...recoveryErrors], 'Workflow failed; base snapshot restoration failed or conversation status recovery failed.');
       }
       throw error;
     } finally {
@@ -99,6 +136,13 @@ export function createConversationWorkflowApplication({ conversationApplication,
   if (typeof updateCommandApprovals === 'function') runConversationWorkflow.updateCommandApprovals = updateCommandApprovals;
   runConversationWorkflow.isSessionRunning = ({ projectName, sessionId } = {}) =>
     activeSessions.has(`${String(projectName).toLowerCase()}\0${sessionId}`);
+  runConversationWorkflow.canContinueReporter = async ({ projectName, sessionId } = {}) => {
+    if (typeof canContinueReporter !== 'function' || typeof projectName !== 'string' || !projectName.trim()
+        || typeof sessionId !== 'string' || !sessionId.trim()
+        || activeSessions.has(`${projectName.toLowerCase()}\0${sessionId}`)
+        || projectsBeingDeleted.has(projectName.toLowerCase())) return false;
+    return Boolean(await canContinueReporter({ projectName, sessionId }));
+  };
   runConversationWorkflow.withProjectQuiesced = async (projectName, operation) => {
     if (typeof projectName !== 'string' || !projectName.trim() || typeof operation !== 'function') {
       throw new TypeError('Project quiescence requires a project name and operation.');

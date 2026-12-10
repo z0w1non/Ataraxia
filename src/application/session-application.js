@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { normalizeSessionTags } from '../domain/session-tags.js';
 import { normalizeSessionPriority, normalizeSessionStatus } from '../domain/session-classification.js';
 import { normalizeSessionFlag } from '../domain/session-flags.js';
+import { getSessionBranchNavigation } from '../domain/session-branch-navigation.js';
 
 function toSessionView(session) {
   return {
@@ -32,6 +33,10 @@ export function createSessionApplication(sessionStore, { createBranchId = random
   return Object.freeze({
     async listSessions(projectName) {
       return (await sessionStore.listSessions(projectName)).map(toSessionView);
+    },
+    async getBranchNavigation(projectName, currentSessionId) {
+      const sessions = (await sessionStore.listSessions(projectName)).map(toSessionView);
+      return getSessionBranchNavigation(sessions, currentSessionId);
     },
     async createSession(projectName, title = 'New session') {
       return toSessionView(await sessionStore.createSession(projectName, title));
@@ -75,5 +80,8 @@ export function createSessionApplication(sessionStore, { createBranchId = random
     },
     getAgentProfileSelection: (...args) => sessionStore.getAgentProfileSelection(...args),
     setAgentProfileSelection: (...args) => sessionStore.setAgentProfileSelection(...args),
+    getSummary: (...args) => sessionStore.getSessionSummary(...args),
+    saveSummary: (...args) => sessionStore.setSessionSummary(...args),
+    restorePreviousSummary: (...args) => sessionStore.restorePreviousSessionSummary(...args),
   });
 }

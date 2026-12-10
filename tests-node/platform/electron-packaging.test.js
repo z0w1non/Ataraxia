@@ -3,6 +3,32 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createElectronPackagingOptions, getElectronPackagedAsarPath } from '../../src/platform/electron-packaging.js';
+import { assertDesktopPackageTarget } from '../../src/application/desktop-package-target.js';
+
+test('the product distribution entrypoint permits only Windows x64 while platform packages remain test-only', () => {
+  assert.equal(assertDesktopPackageTarget({ platform: 'win32', architecture: 'x64', temporarySmoke: false }), 'win32-x64');
+  assert.throws(() => assertDesktopPackageTarget({ platform: 'darwin', architecture: 'arm64', temporarySmoke: false }),
+    { code: 'UNSUPPORTED_DISTRIBUTION_TARGET' });
+  assert.throws(() => assertDesktopPackageTarget({ platform: 'linux', architecture: 'x64', temporarySmoke: false }),
+    { code: 'UNSUPPORTED_DISTRIBUTION_TARGET' });
+  assert.throws(() => assertDesktopPackageTarget({ platform: 'win32', architecture: 'arm64', temporarySmoke: false }),
+    { code: 'UNSUPPORTED_DISTRIBUTION_TARGET' });
+  assert.equal(assertDesktopPackageTarget({ platform: 'darwin', architecture: 'arm64', temporarySmoke: true }), 'darwin-arm64');
+  assert.equal(assertDesktopPackageTarget({ platform: 'linux', architecture: 'x64', temporarySmoke: true }), 'linux-x64');
+});
+
+test('the desktop package command checks its release target before filesystem changes and CI marks ephemeral builds', async () => {
+  const script = await readFile(path.resolve('scripts/package-electron.js'), 'utf8');
+  const smokeRunner = await readFile(path.resolve('tests-node/run-packaged-electron-smoke.js'), 'utf8');
+  assert.match(script, /assertDesktopPackageTarget\(/u);
+  assert.match(script, /temporarySmoke:\s*process\.env\.ATARAXIA_PACKAGED_SMOKE\s*===\s*'1'\s*&&\s*ownerId\s*!==\s*undefined/u);
+  assert.ok(script.indexOf('assertDesktopPackageTarget(') < script.indexOf('await mkdir(distributionRoot'),
+    'unsupported release platforms must fail before creating distribution paths');
+  assert.match(smokeRunner, /ATARAXIA_PACKAGED_SMOKE:\s*'1'/u,
+    'cross-platform packaging must be explicitly marked as temporary smoke output');
+  assert.match(script, /path\.join\(repositoryRoot, 'dist', 'electron-windows-x64'\)/u,
+    'the Windows x64 release bundle must have a stable output beside preserved prior bundles');
+});
 
 test('offline package smoke can create its owned output marker before packaging', async () => {
   const script = await readFile(path.resolve('scripts/package-electron.js'), 'utf8');

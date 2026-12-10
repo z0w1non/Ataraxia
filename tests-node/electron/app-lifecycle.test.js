@@ -6,7 +6,11 @@ import { registerElectronApplicationLifecycle } from '../../src/electron/app-lif
 function createApp() {
   const app = new EventEmitter();
   app.quitCalls = 0;
+  app.exitCodes = [];
+  app.singleInstanceLock = true;
+  app.hasSingleInstanceLock = () => app.singleInstanceLock;
   app.quit = () => { app.quitCalls += 1; };
+  app.exit = (code) => { app.exitCodes.push(code); };
   return app;
 }
 
@@ -37,8 +41,11 @@ test('starts after Electron readiness and records startup failure before quittin
     ready: Promise.resolve(), start: async () => { throw failure; }, stopOwnedProcess: async () => {},
     disposeWindowResources: () => {}, logger: { writeError: (...args) => failedErrors.push(args) } });
   await flushAsyncCallbacks();
+  failedApp.emit('before-quit', { preventDefault() {} });
+  await flushAsyncCallbacks();
   assert.deepEqual(failedErrors, [['application-start-failed', failure]]);
   assert.equal(failedApp.quitCalls, 1);
+  assert.deepEqual(failedApp.exitCodes, [1]);
 });
 
 test('intercepts quit until the managed local process stops, then permits the resumed quit', async () => {
@@ -115,5 +122,61 @@ test('reopens a window on macOS activation only when no window remains', async (
   await flushAsyncCallbacks();
   assert.equal(starts, 2);
   assert.deepEqual(errors, []);
+});
+
+test('does not start a secondary instance when the composition root did not acquire the Electron lock', async () => {
+  const app = createApp();
+  app.singleInstanceLock = false;
+  let starts = 0;
+  const lifecycle = registerElectronApplicationLifecycle({ app, BrowserWindow: { getAllWindows: () => [] }, platform: 'win32',
+    ready: Promise.resolve(), start: async () => { starts += 1; }, stopOwnedProcess: async () => {},
+    disposeWindowResources: () => {}, logger: { writeError() {} } });
+  await flushAsyncCallbacks();
+  assert.equal(lifecycle, false);
+  assert.equal(starts, 0);
+  assert.equal(app.quitCalls, 1);
+});
+
+test('restores and focuses the existing window after a second-instance notification', async () => {
+  const app = createApp();
+  const calls = [];
+  const window = Object.assign(new EventEmitter(), {
+    isMinimized: () => true,
+    isVisible: () => true,
+    restore: () => calls.push('restore'),
+    show: () => calls.push('show'),
+    focus: () => calls.push('focus'),
+  });
+  registerElectronApplicationLifecycle({ app, BrowserWindow: { getAllWindows: () => [window] }, platform: 'win32',
+    ready: Promise.resolve(), start: async () => {}, stopOwnedProcess: async () => {},
+    disposeWindowResources: () => {}, logger: { writeError() {} } });
+  await flushAsyncCallbacks();
+  app.emit('second-instance');
+  assert.deepEqual(calls, ['restore', 'show', 'focus']);
+});
+
+test('retains a second-instance notification received while the primary window is initializing', async () => {
+  const app = createApp();
+  let window;
+  let resolveStart;
+  const started = new Promise((resolve) => { resolveStart = resolve; });
+  const calls = [];
+  registerElectronApplicationLifecycle({ app, BrowserWindow: { getAllWindows: () => window ? [window] : [] }, platform: 'linux',
+    ready: Promise.resolve(), start: async () => { await started; }, stopOwnedProcess: async () => {},
+    disposeWindowResources: () => {}, logger: { writeError() {} } });
+  await flushAsyncCallbacks();
+  app.emit('second-instance');
+  window = Object.assign(new EventEmitter(), {
+    isMinimized: () => false,
+    isVisible: () => false,
+    restore: () => calls.push('restore'),
+    show: () => calls.push('show'),
+    focus: () => calls.push('focus'),
+  });
+  resolveStart();
+  await flushAsyncCallbacks();
+  assert.deepEqual(calls, []);
+  window.emit('ready-to-show');
+  assert.deepEqual(calls, ['show', 'focus']);
 });
 

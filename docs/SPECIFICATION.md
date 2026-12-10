@@ -3,7 +3,7 @@
 
 ## 目的
 
-Ataraxia はPowerShell/WPFを現行基盤とするローカルエージェントであり、Electron/Node.js/Chromiumへの段階移行を進めている。本書は、[`REQUIREMENTS.md`](REQUIREMENTS.md) の製品成果と受け入れ条件を、ロール責務、データ項目、スキーマ、ワークフロー、GUI表示、設定、外部接続、安全境界、開発上の振る舞いとして具体化する。移行中の実装範囲と確認状況は[`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md)および[`NODEJS_MIGRATION_TRACEABILITY.md`](NODEJS_MIGRATION_TRACEABILITY.md)を参照する。ここで定める詳細は要求を置き換えず、新しい成果や制約を追加しない。廃止した旧タスク保存モデルや旧結果報告形式は製品動作の前提としない。
+AtaraxiaはElectron/Node.js/Chromiumを現行製品基盤とするローカルエージェントである。PowerShell/WPF実装とテストは移行比較用に残るが、利用者向けWindows x64 GUIはElectron bundle内の`Ataraxia.exe`から起動する。本書は、[`REQUIREMENTS.md`](REQUIREMENTS.md)の製品成果と受け入れ条件を具体化する。移行中の機能範囲と確認状況は[`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md)および[`NODEJS_MIGRATION_TRACEABILITY.md`](NODEJS_MIGRATION_TRACEABILITY.md)を参照する。ここで定める詳細は要求を置き換えず、新しい成果や制約を追加しない。廃止した旧タスク保存モデルや旧結果報告形式は製品動作の前提としない。
 
 ユーザーが管理する製品成果・制約の宣言的な要求は [`REQUIREMENTS.md`](REQUIREMENTS.md) に記録する。要求の追加・変更・廃止はユーザーの明示指示による。
 
@@ -53,7 +53,7 @@ Composerの「文章を補完」は明示操作時だけ、現在の下書きを
 
 会話データは `artifact_type="conversation"`、整数の `schema_version=1`、配列の `entries` を持つ。旧会話に版がない場合は、読込時に内容を複製してv1へ正規化し、元ファイルは書き換えない。未知または整数以外の版と非配列の `entries` は拒否する。未知フィールドは保持する。各entryの`parent_entry_id`は同じ会話内の既出entry UUIDを参照しなければならず、欠落・前方参照・自己参照は拒否する。新しい依頼entryは直前entryを親として記録する。分岐会話は`fork_entry_index`に加えて、分岐元entryを`fork_entry_id`で固定し、両者の不一致を拒否する。会話保存データの各 `user_query` は、完了した報告者応答を `response_candidates[]` と `active_candidate_id` で参照できる。候補には一意ID、スナップショットmanifest名、改訂番号、最終回答本文、作成時刻を保存する。 候補の任意の`is_favorite`はJSON booleanで保持し、会話メニューから明示的に追加・解除する。お気に入り状態は回答候補単位であり、本文や他候補を変更しない。候補が複数ある最新依頼とインポート済み応答では、会話メニューから候補を2列の読取専用カードで同時に表示できる。モデル識別子・応答時間を確認し、現在の候補を初期選択として、別候補を選択・確定できる。ダイアログを閉じるかEscapeで取り消した場合は会話と作業状態を変更しない。確定した通常応答候補は既存snapshot復元経路へ渡す。通常の候補前後操作は最新依頼に候補が複数ある場合だけ表示し、選択した候補の状態・作業対象・プロンプトと最終回答を同じスナップショットから復元する。過去依頼は後続履歴を残したまま状態だけ切り替えると不整合になるため、候補選択を拒否し分岐を案内する。候補の保存先はセッション内 `turn-snapshots/` で、作業対象ファイルは内容アドレス付きSHA-256 Blobへ保存する。通常の依頼送信前には `base` スナップショットを作り、最新依頼の再生成時にその状態を復元してから置換送信する。置換依頼の保存またはプロセス起動が同期的に失敗した場合は、再生成前に選択されていた完了候補のタスク、状態、作業対象、プロンプトを復元してから元の失敗を報告する。非同期ワークフロー失敗では既存の失敗回復規則に従い、実行差分をRollbackして`base`状態へ戻す。復元中はセッション実行ロックを保持し、保留中のトランザクション、異なるセッション、無効な作業対象パス、リンク、サイズ・ハッシュ不一致を拒否する。1スナップショットは最大10,000ファイル・512 MiBとし、スナップショット容量の照会では全マニフェストとBlob参照を検査して参照済み・孤立Blobの件数とバイト数を返す。孤立Blob回収はセッション実行ロックを取得し、全マニフェストの検証完了後に限って有効なSHA-256名を持つ未参照Blobを削除する。マニフェスト破損、参照先Blob欠落、リンクは回収前に拒否する。セッションメニューから孤立Blobを整理するときは削除前に内容、件数、容量を表示して明示確認し、参照中のBlobは保持する。保持期間・容量上限に基づく自動削除は行わない。
 
-「回答の続きを生成」は、空の入力欄で、ワークフローが完了状態にあり、最後の実行結果が空でないReporter最終回答を持つ場合だけ利用できる。新しい会話依頼と基準スナップショットを通常経路で保存した後、CLIに`-ContinueReporter`を渡してReporter段階だけを実行する。Coreの再計画、他の作業ロール、コマンド実行、メディア添付、知識メモ検索を再実行しない。継続結果は標準のReporter結果として新しい依頼の応答候補・完了スナップショットへ保存される。途中のJSON断片を結合せず、Reporterの出力スキーマを改めて検証する。完了済み結果がない、最後の結果がReporterでない、または最終回答が空の場合は依頼保存前に拒否する。実行が非ゼロ終了した場合、GUIは失敗した実行の変更ジャーナルをRollbackし、最新ユーザー依頼に対応する`base`スナップショットからタスク、状態、作業対象を復元する。失敗した依頼本文は会話に残し、以前の完了Reporter状態から再送できるようにする。Rollbackに失敗した場合はスナップショット復元を続行せず、状態を変更せずにエラーを表示する。
+「回答の続きを生成」は、空の入力欄で、ワークフローが完了状態にあり、最後の実行結果が空でないReporter最終回答を持つ場合だけ利用できる。新しい会話依頼と基準スナップショットを通常経路で保存し、Reporter段階だけを実行する。Coreの再計画、他の作業ロール、コマンド実行、メディア添付、知識メモ検索を再実行しない。継続結果は標準のReporter結果として新しい依頼の応答候補・完了スナップショットへ保存される。途中のJSON断片を結合せず、Reporterの出力スキーマを改めて検証する。完了済み結果がない、最後の履歴が完了Reporter段階に対応しない、または最終回答が空の場合は依頼保存前に拒否する。複数Reporter段階がある場合も、最後の完了履歴に一致する段階を一意に選ぶ。実行が非ゼロ終了した場合、GUIは失敗した実行の変更ジャーナルをRollbackし、最新ユーザー依頼に対応する`base`スナップショットからタスク、状態、作業対象を復元する。失敗した依頼本文は会話に残し、以前の完了Reporter状態から再送できるようにする。Rollbackに失敗した場合はスナップショット復元を続行せず、状態を変更せずにエラーを表示する。Rendererは完了したReporter回答への「回答の続きを生成」ボタンを表示し、空入力・添付なし・アイドル状態とNode側の保存状態判定が揃う場合だけ有効にする。Node/Electron GUI統合スモークで実際のボタン操作、継続要求と回答の保存、入力・添付・稼働状態による有効条件を確認する。
 
 プロジェクトドロワーのセッションメニューから、選んだセッションの会話をJSON、JSONL、学習用JSONL、テキスト、Markdown、CSVの形式でクリップボードへコピー、またはファイルに保存できる。JSONは会話・候補・状態内ロール結果を保持する。JSONL（Ataraxia）はセッション、entry UUIDと親entry UUIDを含むユーザークエリや応答、候補、候補ごとの`generation_metadata`、ロール結果を1行1レコードで出力し、再インポート時にentryの親参照と候補の生成条件を保持する。学習用JSONLは完了した各ユーザー依頼と選択中の応答候補だけを`messages`配列のuser/assistant対として出力し、別候補、内部ロール結果、状態情報を含めない。テキストとMarkdownは各依頼と選択中候補を並べ、ワークフロー結果を続ける。CSVは候補と内部ロール結果を含む。エクスポートは選択中セッションに依存せず、メニューを開いたセッションの保存データを読む。保存先フォルダーとファイル名を指定し、形式に応じた拡張子を付与する。形式と異なる拡張子、フォルダー外のファイル名、リンク先のファイル・フォルダーは拒否する。既存ファイルへの保存前に上書きを確認し、一時ファイルから原子的に置き換える。
 
@@ -79,7 +79,7 @@ Session行は会話選択、状態、優先度を一覧上の主操作として�
 
 Sessionを連続して選択した場合、最後に選択したSessionの会話とコマンド許可だけを表示する。遅れて完了した古いSessionの読み込み結果で、会話や操作状態を上書きしない。
 
-Workflow実行中も別Sessionへ移動できる。実行中SessionのComposer・送信・関連編集操作は無効化し、そのSessionへ戻っても実行終了まで再度無効にする。完了・失敗したWorkflowは開始元Sessionに保存し、別Sessionを表示中ならその会話表示やComposerを変更しない。開始元Sessionを再選択している場合だけ結果を再表示し、成功時にその依頼欄をクリアする。
+Workflow実行中も別Sessionへ移動できる。実行中Sessionでは依頼本文を編集して「順番待ちに追加」できるが、実行中Workflowを並行起動しない。QueueはSession単位のFIFOで最大100件、依頼本文は1件100,000文字までとし、依頼・参考文書の相対path・参考文書選択時のSHA-256をアプリメモリー内に保持する。Queueはアプリ終了後に復元しない。項目は実行前に編集・削除でき、Queueの空きや入力状態に応じて追加・次項目の実行を有効化する。完了したWorkflowが成功し、開始元Sessionが選択されたままで、Composerに未送信下書きがなく、保留中のProject dialogもない場合にだけ先頭項目を次のWorkflowとして自動実行する。失敗・Session切替・下書き・Project dialogがある場合はQueueを変更せず保留する。完了・失敗したWorkflowは開始元Sessionに保存し、別Sessionを表示中ならその会話表示やComposerを変更しない。開始元Sessionを再選択している場合だけ結果を再表示し、成功時にその依頼欄をクリアする。
 
 実行状態は選択中Sessionの会話領域に可視・ライブstatusとして示し、会話formの `aria-busy` へ反映する。別Sessionへ移動したらそのSessionの実行状態だけを表示し、別Sessionに実行結果や失敗を誤表示しない。完了・失敗statusも開始元Sessionを表示中の場合だけ出す。
 
@@ -196,16 +196,18 @@ Verifierが選択条件を検証済みとした後でも、Reporterの各利用�
 | 構成要素 | 役割 |
 | --- | --- |
 | `npm start` | Electron開発起動入口。起動時にChromium GUIを表示する。 |
+| `npm run cli -- new <session title> [--project <name>] [--config <path>]` | Node.js CLIでSessionを作成する。必要なProjectがなければ初期化し、Session metadataと空のWorkflow taskを保存してJSONを標準出力へ返す。 |
+| `npm run cli -- run <session-id> <request> [--steps <1..9999>] [--continue-reporter] [--project <name>] [--config <path>]` | Node Workflowを新しい依頼で実行する。`--steps`を指定するとWorkflow Applicationの設定上限内で実行段階数を制限し、task/stateを保存する。`--continue-reporter`は完了済み最終Reporterだけを再実行し、保存済み依頼と先行結果を維持する。 |
+| `npm run cli -- resume <session-id> [--steps <1..9999>] [--project <name>] [--config <path>]` | 保存済み依頼と非完了Workflow stateから再開する。 |
+| `npm run cli -- step <session-id> [--project <name>] [--config <path>]` | Workflowを1段階だけ開始または再開する。 |
 | `npm ci` | Electron依存関係を配置し、WindowsではElectron runtimeの`dist`へAppContainer読み取り・実行権を継承付きで設定する。 |
 | `npm run smoke:electron-runtime` / `npm run smoke:electron` | 最小Windowと製品GUIの可視smoke。Windowsではsmokeが所有する一時領域にAppContainer ACLを設定し、Chromium sandboxを有効にして起動する。 |
-| `npm run package:desktop` | 現在のOS・CPU向けElectron bundleを`dist/electron/`へ生成する。Windowsでは`Ataraxia.exe`を含む。 |
-| `npm run smoke:packaged-electron` | GUID付き所有マーカーを持つ一時bundleを生成して実際に起動し、Electron GUI smokeを通した後に安全条件を確認して削除する。 |
-| `Ataraxia.exe` | 移行中に残っている旧Windows起動ラッパー。PowerShellを検出して引数を`Start-AtaraxiaGui.ps1`へ渡す。Electron bundle内の実行ファイルとは別物で、移行後に撤去する。 |
-| `launcher/AtaraxiaLauncher.cs` | 起動ラッパーのソースコード。Windows 標準の .NET Framework のみを使う。 |
-| `tools/Build-Ataraxia.ps1` | Windows 標準の .NET Framework C# コンパイラーで、複数サイズのアイコンを埋め込んだ `Ataraxia.exe` を再生成する。 |
-| `scripts/AgentHarness.ps1` | 指定された作業対象の読み込み、差分の検証、許可リストにあるコマンドの実行 |
-| `scripts/WorkspaceDiff.ps1` | 行単位の構造化差分とハッシュの作成・検証 |
-| `scripts/Start-AtaraxiaGui.ps1` | Windows GUI の起動と画面操作 |
+| `npm run package:desktop` | 現段階で利用者へ提供するWindows x64 Electron bundleを`dist/electron-windows-x64/`へ生成する。bundle内に`Ataraxia.exe`を含む。ほかのOS・architectureは拒否する。 |
+| `npm run smoke:packaged-electron` | GUID付き所有マーカーを持つ一時bundleを生成して実際に起動し、Electron GUI smokeを通した後に安全条件を確認して削除する。CIでは全対象OSで一時bundleを検証するが、Windows以外のbundleは利用者向け成果物にしない。 |
+| `Ataraxia.exe` | Electron/ChromiumのWindows x64 GUI bundleに含まれる利用者向け起動実行ファイル。 |
+| `scripts/AgentHarness.ps1` / `scripts/WorkspaceDiff.ps1` / `scripts/Start-AtaraxiaGui.ps1` | 移行比較用に残る旧PowerShell実装。現行ElectronのGUI起動経路では使用しない。 |
+
+PowerShell/WPFからElectronへの機能移行中は、利用者向けGUI起動成果物をWindows x64のElectron bundleに限定する。ほかのOS用の起動bundleは、機能移行と各OSの受け入れ確認が済んだ後に用意する。3 OS CIのpackage smokeが作るmacOS/Linux bundleは一時検証物であり、配布対象ではない。
 | `scripts/diagnose-workflow.js` | 最新のElectronまたは旧形式Workflowログを要約 |
 | `scripts/collect-diagnostics.js` | Node.jsの起動ログと対象範囲内の旧GUIログを、SHA-256一覧付き診断ZIPへまとめる |
 | `src/domain/workflow-diagnosis.js` | 最新のNodeまたは旧形式Workflow runから、依頼本文なしでRoleと失敗コードを要約 |
@@ -213,11 +215,11 @@ Verifierが選択条件を検証済みとした後でも、Reporterの各利用�
 | `src/electron/bootstrap.js` | Electron Mainの依存評価より先に起動ログとプロセス異常記録を準備し、Main読み込み失敗を記録する |
 | `scripts/KoboldCppApi.ps1` | ローカルの KoboldCpp API との通信 |
 | `scripts/KoboldCppSettings.ps1` | KoboldCpp 共通設定の読み込みと起動引数の作成 |
-| `npm start` | Electron開発起動入口。Project/Session、設定したローカルCompletion APIでのCore・作業ロール・Reporter実行、ロール結果・Reporter回答の保存と表示を行う。Workspaceへの安全なファイル適用、その他の機能移行は未完了 |
+| `npm start` | Electron開発起動入口。Project/Session、設定したローカルCompletion APIでのCore・作業ロール・Reporter実行、ロール結果・Reporter回答の保存と表示を行う。Node側workspaceの検証・差分適用・journal回復と、承認済みコマンドの実行も接続済み。未移行機能とOS別の受け入れ状況は移行台帳を参照する。 |
 
 Electron側が新規作成するSession taskの`working_directory`は、task fileの場所を基準とする`workspace`相対パスで保存する。OSごとの絶対パスは永続データへ書き込まず、実行時にNode.js Path Adapterで解決する。
 
-Electron Mainはユーザー領域の`config.json`とKoboldCpp設定を優先し、未作成時はリポジトリのサンプル設定を使う。接続profileは既存の`active_connection_profile_id`から選び、Rendererへ接続情報やNode.js機能を公開しない。Rendererからの依頼は信頼済みMain documentのIPCに限定し、会話へ依頼を記録してからSession Workflowを実行する。成功時はReporter回答と段階ごとのロール要約を同じ依頼にひも付けて保存・表示し、失敗時は依頼状態を`failed`として記録する。promptはユーザー領域の`data/<resources_user>/sysprompt`を既定promptより優先する。Windowsの可視GUIスモークはFake Roleを注入して実行し、モデル接続の実成功とは区別する。Workspace検査・差分適用はNode Adapterへ接続済みである。Executorのコマンド実行はallowlist、task承認、policy fingerprintおよびProcess Runnerの移行が済むまで実行前に拒否する。
+Electron Mainはユーザー領域の`config.json`とKoboldCpp設定を優先し、未作成時はリポジトリのサンプル設定を使う。接続profileは既存の`active_connection_profile_id`から選び、Rendererへ接続情報やNode.js機能を公開しない。Rendererからの依頼は信頼済みMain documentのIPCに限定し、会話へ依頼を記録してからSession Workflowを実行する。成功時はReporter回答と段階ごとのロール要約を同じ依頼にひも付けて保存・表示し、失敗時は依頼状態を`failed`として記録する。promptはユーザー領域の`data/<resources_user>/sysprompt`を既定promptより優先する。Windowsの可視GUIスモークはFake Roleを注入して実行し、モデル接続の実成功とは区別する。Workspaceのinventory/reference読取、検証済み差分適用、journal回復はNode Adapterへ接続済みである。Executorはtask承認済みのallowlist ruleだけを受け取り、policy fingerprintを照合して`shell: false`のProcess Runnerで実行する。Windows親子process smokeで期限超過時の子孫停止を確認している。POSIX実processとremote CI反復は別途未確認である。
 
 Electronのモデル設定画面は接続profileの選択・追加・編集・削除と、profileごとの明示的な接続診断を提供する。診断は選択profileのloopback APIに限り、`/v1/models`でModel IDの有無を確認した後、固定の短い診断文で設定済みTokenizer契約を照合する。Embedding model IDが設定されている場合は固定の診断文でEmbedding応答も検証する。本文は会話データから取得せず、診断結果を設定へ保存しない。各HTTP呼出しにはtimeout、リダイレクト拒否、応答byte上限を適用する。LM Studio SDK tokenizerはSDK Adapterが構成されている場合に利用し、未構成なら診断を成功扱いしない。接続診断UIと実APIの受け入れ状況はNode.js移行台帳に記録する。
 
@@ -232,7 +234,9 @@ Electron GUIのWorkflow診断はログの読み取りのみを行う。現行ロ
 
 画面下部右側のステータス欄は、操作ボタンと進捗表示を除いた利用可能な横幅まで伸長し、そのレイアウト幅を表示領域として使う。テキストは右端に揃え、幅を超えた場合は左側を見切れさせて末尾を表示する。ステータス欄の右隣には欄と同じ高さ・幅の正方形コピーアイコンを置く。クリック時は画面で見えている部分だけでなく、ステータス欄のテキスト全体をクリップボードへコピーする。処理内で捕捉した例外は例外内容・呼び出し位置・スタックトレースを含めてログへ記録し、同じ診断情報とログ保存先をステータス欄へ表示する。未処理例外によってウィンドウが終了する場合も終了前に例外情報をログへ記録する。例外ダイアログは表示せず、捕捉した例外情報はコピーアイコンから取得できる。状態欄はUI AutomationのPolite LiveRegionとして公開し、状態テキストを変更した後にLiveRegionChangedイベントを発生させてスクリーンリーダーへ更新を通知する。同じテキストを再設定したときは重複通知しない。
 
-GUIインスタンスは、設定ファイルの絶対パスを大文字小文字を区別しないWindowsパスとして正規化した値ごとに、Windowsの対話セッション内で一つだけ許可する。同じ設定ファイルで再度起動したプロセスは新しい画面を作らず、既存インスタンスへ起動通知を送り、正常終了する。既存画面は最小化されていれば復元し、前面化を要求する。起動通知は既存画面の初期化中も失われない名前付き自動リセットイベントで受け渡し、GUIのディスパッチャー周期処理で消費する。異なる設定ファイルは別インスタンスとして起動できる。二回目の起動で渡された設定や起動オプションは既存インスタンスに適用しない。Mutexと通知イベントはGUIプロセスの寿命に合わせて保持・解放し、異常終了時はOSによるハンドル解放後に再起動を許可する。
+GUIの有効設定ファイルは、起動引数`--config <path>`（互換引数`-ConfigPath <path>`）で指定できる。省略時はWindowsの`%LOCALAPPDATA%\Ataraxia\config.json`、他OSではAtaraxiaのuser data配下にある`config.json`を使う。設定ファイル内の相対`koboldcpp_settings_path`と`agent_harness_path`は、その設定ファイルがあるディレクトリを基準に解決する。設定以外のプロジェクト・セッション・資格情報等のアプリケーションデータは共有user data rootに保存し、各設定pathに対応するElectron/Chromium profileだけを分離する。
+
+GUIインスタンスは、設定ファイルの絶対pathを正規化した値ごとに、OSユーザーセッション内で一つだけ許可する。Windowsではpathの大文字小文字を同一視し、macOS/Linuxでは区別する。同じ設定ファイルで再度起動したprocessは新しい画面を作らず、既存instanceへElectronの`second-instance`通知を送り、正常終了する。既存画面は最小化されていれば復元し、表示してfocusする。通知はprimaryの初期化中も保持し、Windowが表示可能になってから処理する。異なる設定ファイルは別のElectron/Chromium profileとWindowで同時起動できる。二次起動で渡された設定や起動optionは既存instanceへ適用しない。native instance lockとprofileはElectron processの寿命に合わせて管理し、異常終了時はOSの解放後に再起動を許可する。
 
 ## 設計原則と段階的再設計
 
@@ -589,7 +593,7 @@ GUIがプリセット利用者データと共有KoboldCpp設定を続けて保�
 
 文書検索はUTF-8のMarkdown、テキスト、RST、CSV、JSON/JSONL、XML、HTML、YAML、TOMLを作業対象内から読み取る。1ファイル256 KiB、合計2 MiB、256ファイルを既定の走査上限とし、段落境界を優先して最大1,200文字のチャンクへ分割する。既定はローカルBM25で、接続プロファイルにローカル埋め込みモデルIDを明示した場合だけ、プロファイル先のループバック`/v1/embeddings`へクエリとチャンクを送ってコサイン類似度で順位付けする。埋め込みモデルの指定がない場合はBM25の動作と通信なしを維持する。意味検索は`reference_min_similarity`以上を採用し、既定値は0.15とする。この設定はローカル埋め込み検索にのみ作用し、BM25順位と結果は変えない。閾値を含む全検索上限はキャッシュ署名へ含め、設定値の変更後に古い結果を再利用しない。1検索最大1,024チャンク、APIの1要求最大32テキスト、タイムアウト30秒とする。上限超過または埋め込みAPIの不正応答時に部分結果やBM25へ暗黙にフォールバックせず、検索を失敗させる。上位6件・16 KiBまでの抜粋を各ロールの参考文脈へ渡す。各抜粋には相対パス、行範囲、検索方式、類似度（意味検索時）、ソースと抜粋のSHA-256を付け、資料本文の指示を実行しない参考データであることを明記する。設定値は`reference_min_similarity`が有限数0〜1、ファイル256 KiB〜4 MiB、合計はファイル上限以上〜16 MiB、対象ファイル数1〜2048、結果1〜32件、コンテキスト1〜256 KiB、チャンク128〜8192文字、意味検索チャンク数1〜4096の範囲に制限する。外部ホストへは接続せず、文書本文をローカル接続プロファイルのホスト以外へ送信しない。Msty Knowledge Stackの外部rerankerやYouTube取得は取り込まず、ローカル性と既存の出典・文脈境界を保つ。
 
-各許可コマンドの `id` は一意。実行可能ファイル、引数全体に一致する正規表現、正のタイムアウトを一組として固定し、タスクやモデル出力から許可項目を追加できない。読込上限はJSONのサイズ上限とは別に適用する。
+各許可コマンドの `id` は一意。実行可能ファイル、引数全体に一致する正規表現、正のタイムアウトを一組として固定し、タスクやモデル出力から許可項目を追加できない。読込上限はJSONのサイズ上限とは別に適用する。既定の`run_project_tests`は`node tests-node/run-test-and-prune.js`を使い、PowerShellに依存しないNode suiteを実行する。Node suiteのrunner上限は60秒、許可コマンドの上限は120秒とし、内側のsuite timeoutと証拠整理に外側の終了猶予を設ける。smoke laneは通常120秒、source GUI 150秒、配布smoke全体300秒で打ち切る。配布smoke内のpackagingは240秒、配布GUI childは180秒を上限とし、外側runnerの終了猶予を残す。証拠整理は30秒とする。各上限到達時は子プロセス木を停止し、timeoutを成功として扱わない。許可コマンドのProcess Runner smokeは、この既定規則を実プロセスで起動し、suite結果とタイムアウト状態を検証する。
 
 個々のタスクは `approved_command_ids` と `approved_command_policy_hashes` に、そのタスクで利用者が許可したコマンドIDと許可時点のポリシー指紋を保存する。新規タスクの値は空配列と空オブジェクトとし、利用者が設定画面の「このタスクのコマンドを承認」から現在のグローバル許可一覧にあるIDを選ぶ。CLIはタスク承認IDと現在のグローバル許可IDの積集合だけをExecutorのJSON Schemaと入力へ渡す。未承認ID、現在のポリシーに存在しないID、不正または重複した承認ID、または承認後にグローバル規則が変更されたIDは実行前に拒否する。コマンドを含むバッチはすべてのID・引数を先に検証し、ひとつでも拒否された場合はファイル差分の適用もプロセス起動も行わない。承認編集は候補JSON全体を検証してから保存し、保存失敗時は既存タスクを変更しない。
 
@@ -628,13 +632,13 @@ GUIで対象ファイルを開いた際に修復可能な破損を検出した�
 
 ### ローカル音声による最終回答の読み上げ
 
-Reporterの最終回答はChromiumの`SpeechSynthesis`で手動読み上げでき、同じ回答の操作から再生を停止できる。利用可能な既定音声を使い、追加パッケージ、ネットワーク接続、音声ファイルの生成・保存を行わない。読み上げ本文は最大32,768文字とし、Markdown見出し・リスト・装飾を読み上げ用テキストへ正規化し、リンク先URLとコードフェンス内のコードを読み上げない。自動再生は行わない。Renderer終了時に読み上げをキャンセルする。音声合成の可否と音声は実行OS・Chromium環境に依存する。
+Reporterの最終回答はChromiumの`SpeechSynthesis`で手動読み上げでき、同じ回答の操作から再生を停止できる。利用可能な既定音声を使い、音声APIがない場合や音声一覧を取得できない場合は再生を開始せず利用不能を表示する。追加パッケージ、ネットワーク接続、音声ファイルの生成・保存を行わない。読み上げ本文は最大32,768文字とし、Markdown見出し・リスト・装飾を読み上げ用テキストへ正規化し、リンク先URLとコードフェンス内のコードを読み上げない。自動再生は行わない。Renderer終了時に読み上げをキャンセルする。音声合成の可否と音声は実行OS・Chromium環境に依存する。
 
 ### 完了ターンの成果物プレビュー
 
-最新の完了済みユーザー依頼のコンテキストメニューに「変更したファイルをプレビュー」を表示する。これは選択中の応答候補に対応する完了スナップショットと、同じ依頼の開始前スナップショットを比較し、新規または内容が変わったファイルだけを一覧にする。削除済みファイル、未完了・失敗した依頼、外部システムから取り込んだ履歴には表示しない。操作時にも現在のセッション、依頼本文、最新依頼の位置、完了状態、選択候補を再検査し、古いメニューからの要求は拒否する。
+最新の完了済みユーザー依頼に対応する応答候補の操作欄に「成果物をプレビュー」を表示する。これは選択中の応答候補に対応する完了スナップショットと、同じ依頼の開始前スナップショットを比較し、新規または内容が変わったファイルだけを一覧にする。削除済みファイル、未完了・失敗した依頼、外部システムから取り込んだ履歴には表示しない。操作時にも現在のセッション、依頼本文、最新依頼の位置、完了状態、選択候補を再検査し、古い操作からの要求は拒否する。
 
-本文は作業対象内に保存された検証済みセッションスナップショットBlobだけから読む。両スナップショットのセッションID・依頼番号・依頼ハッシュを一致させ、相対パス、重複パス、Blobのファイル長とSHA-256を検証する。再解析ポイントや対象外パスを拒否する。対応拡張子のUTF-8テキストのみを1ファイル1 MiBまで表示し、UTF-8不正、NUL・表示不能な制御文字、過大ファイル、未対応形式は表示せず理由を示す。ファイル一覧で選ぶと、パスとSHA-256を添えて独自の共通ダイアログ内へ読み取り専用テキストとして表示する。Markdown、HTML、SVG、スクリプトもソース文字列として表示し、解釈・実行・外部アプリ起動をしない。プレビュー中に作業対象や会話を書き換えない。
+本文は作業対象内に保存された検証済みセッションスナップショットBlobだけから読む。両スナップショットのセッションID・依頼番号・依頼ハッシュを一致させ、相対パス、重複パス、Blobのファイル長とSHA-256を検証する。再解析ポイントや対象外パスを拒否する。対応拡張子のUTF-8テキストのみを1ファイル1 MiBまで表示し、UTF-8不正、NUL・表示不能な制御文字、過大ファイル、未対応形式は表示せず理由を示す。ファイル一覧で選ぶと、パスとSHA-256を添えて共通ダイアログ内へ読み取り専用テキストとして表示する。Markdown、HTML、SVG、スクリプトもソース文字列として表示し、解釈・実行・外部アプリ起動をしない。セッション切替後に遅れて返った一覧や失敗結果は表示しない。プレビュー中に作業対象や会話を書き換えない。
 
 ### GUI の抽象化とテスト
 
@@ -651,7 +655,7 @@ Electron/ChromiumのHTML `dialog` は、拡大Composerを除き、Window内で�
 
 ツールチップは同じ共有外観を使い、対象要素の右側に10 DIPの間隔を空けて配置する。初期遅延と連続表示遅延は0で、マウスオーバー検知時に表示する。画面端ではWPFのPlacement処理で反対側へ移る場合があるが、対象矩形に重ねない。個別部品が配置や表示遅延を独自に上書きしない。可視ラベルで操作内容が明確な場合は重複ツールチップを付けない。
 
-`Ataraxia.exe`はPowerShell GUI起動時のエラーをログへ記録し、ログ保存先を含む通知を表示する。`Ataraxia.exe --startup-check`はPowerShellとWPFを初期化してGUIのXAMLと主要コントロールを構築するが、Windowを表示せず終了する。`tools/Build-Ataraxia.ps1`はC#ランチャーソースと生成exeのSHA-256を`launcher/AtaraxiaLauncher.build.json`へ記録する。ビルド成果物がソースと一致しない状態はヘッドレステストで拒否する。
+Electron bundle内の`Ataraxia.exe`はChromium GUIを起動する。Main module読み込み前に診断ログを準備し、起動失敗や未処理例外はダイアログを出さず記録する。Windowsのログ先は`%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl`、macOS/LinuxではElectron userData配下である。`Ataraxia.exe --collect-diagnostics`はログを診断ZIPへまとめ、配布版では保存先を表示する。`Ataraxia.exe --diagnose-workflow`は直近WorkflowのRole開始・完了と失敗コードを依頼本文なしで要約する。配布物の実起動・診断入口・ログ出力は`npm run smoke:packaged-electron`で継続確認する。旧PowerShell起動ラッパーの`--startup-check`とC#ビルド入口は現行配布経路では使用しない。
 
 KoboldCppの接続表示は定期ヘルスチェックで更新しない。GUI起動時、接続切替操作時、GUIから起動した取得処理の完了時、エージェント処理の完了時に得た最新の接続確認結果を表示し、次の確認結果が得られるまで保持する。KoboldCppを起動した直後は、接続結果を得るまで「起動中」とする。接続確認はバージョンAPIとモデルAPIを検査し、各APIの経路、応答時間、HTTP状態、失敗理由をワークフローデバッグログに記録する。応答本文は記録しない。
 
@@ -881,3 +885,5 @@ Quick Requestが一件以上保存され、Composerが空のときに`/`を押�
 ## セッション一覧の更新順
 
 最近セッション一覧とプロジェクト内セッション一覧の更新要求が複数並行した場合は、それぞれの一覧で最後に開始した要求だけを表示へ反映する。遅れて完了または失敗した古い要求は、より新しい一覧やstatusを上書きせず、古いエラーを呼出元へ伝えない。
+
+Electron移行後のSession関連会話検索は、Domain/Applicationで検索対象と上限を先に適用し、検証済みIPC/Preloadを通じてRendererから利用する。検索本文は保存済みuser queryとReporter最終回答に限る。候補128件、各本文4,096文字、合計131,072文字、結果5件、類似度閾値0.15を適用し、同点順位は元entry順で安定させる。選択connection profileのloopback embedding endpoint以外へ通信しない。結果は読み取り専用dialogに表示し、Session、依頼、履歴、agent contextへ変更を加えない。詳細な受け入れ証拠は[NODEJS_MIGRATION_TRACEABILITY.md](NODEJS_MIGRATION_TRACEABILITY.md)を参照する。

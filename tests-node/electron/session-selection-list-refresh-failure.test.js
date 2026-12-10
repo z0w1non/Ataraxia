@@ -13,7 +13,7 @@ function deferred() {
 }
 
 async function createSelectionHarness({ navigationOrigin = null, includeRecentTarget = true,
-  refreshCommandApprovals = async () => {} } = {}) {
+  refreshCommandApprovals = async () => {}, conversationLoad = async () => ({ entries: [{ type: 'user', content: 'Expected session history' }] }) } = {}) {
   const source = await readFile(rendererUrl, 'utf8');
   const selection = source.match(/async function selectSession\(projectName, session\) \{[\s\S]*?\n\}/u)?.[0];
   const loading = source.match(/function showCommandApprovalLoading\(\) \{[\s\S]*?\n\}/u)?.[0];
@@ -24,7 +24,9 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
   let renderedSessions = false;
   const pendingSessionRefreshes = [];
   const selectedSessionList = {};
+  const sessionBranchMapOpen = { hidden: false };
   const document = { body: {} };
+  document.querySelector = (selector) => selector === '#session-branch-map-open' ? sessionBranchMapOpen : null;
   const focusedControl = (selector, projectName, sessionId) => ({
     dataset: { projectName, sessionId, recentSessionSelect: selector === 'recent' ? sessionId : undefined },
     matches: (value) => value === (selector === 'recent' ? '[data-recent-session-select]' : '[data-session-select]'),
@@ -49,8 +51,13 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
       querySelector: () => null,
       replaceChildren(...children) { this.children = children; } };
   };
+  const sideChatOpen = control();
   const sandbox = {
     sessionSelectionRevision: 0,
+    activeWorkflowSubmittedBodies: new Map(),
+    sessionKey: (session) => JSON.stringify([session.projectName, session.id]),
+    clearPromptInspection() {},
+    updateRequestQueuePresentation() {},
     cancelFollowUpSuggestionsForSessionChange: async () => {},
     pendingModelComparison: null,
     temporaryChatDialog: { open: false },
@@ -95,13 +102,14 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
     updatePromptAutocompleteAvailability() {},
     mediaToolsFieldset: control(), mediaCaptionRun: control(), mediaTranscriptionRun: control(),
     workspaceReferenceFieldset: control(), conversationSubmit: control(), webSearchOpen: control(),
-    sideChatOpen: control(), personalMemoryInsertButton: control(), commandApprovalList: control(), commandApprovalSave: control(),
+    sideChatOpen, personalMemoryInsertButton: control(), commandApprovalList: control(), commandApprovalSave: control(),
     window: { ataraxia: { conversation: { get: async () => {
       loadedConversation = true;
-      return { entries: [{ type: 'user', content: 'Expected session history' }] };
+      return conversationLoad();
     } } } },
     renderConversation: (conversation) => { renderedConversation = conversation; },
     refreshCommandApprovals,
+    refreshSessionBranchMapAvailability: async () => {},
     translate: (value) => value,
     formatUi: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
   };
@@ -109,8 +117,24 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
   return { select: sandbox.selectSession, sandbox, selectedSessionList, pendingSessionRefreshes,
     wasConversationLoaded: () => loadedConversation,
     getConversation: () => renderedConversation, wasSessionListRefreshAttempted: () => renderedSessions,
-    recentTarget, projectTarget, otherTrigger, conversationRequest: sandbox.conversationRequest };
+    recentTarget, projectTarget, otherTrigger, sideChatOpen, conversationRequest: sandbox.conversationRequest };
 }
+
+test('Session会話を読み込む間はサイドチャットを無効にし、読込完了後だけ有効にする', async () => {
+  const pendingConversation = deferred();
+  const harness = await createSelectionHarness({ conversationLoad: () => pendingConversation.promise });
+  const selection = harness.select('Project', { id: 'selected', title: 'Selected session' });
+  assert.equal(harness.sideChatOpen.disabled, true, 'Session選択開始の時点で古い会話のSide chatを無効化すること');
+  await new Promise((resolve) => setImmediate(resolve));
+  harness.pendingSessionRefreshes[0].reject(new Error('synthetic sidebar refresh failure'));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(harness.wasConversationLoaded(), true);
+  assert.equal(harness.sideChatOpen.disabled, true, '履歴取得の完了前にside chatを開始できないこと');
+  pendingConversation.resolve({ artifact_type: 'conversation', entries: [] });
+  await selection;
+  assert.equal(harness.sideChatOpen.disabled, false, '有効な会話の描画後にside chatを利用できること');
+});
 
 test('Sidebar Session一覧の再取得失敗でも選択Sessionの会話を表示する', async () => {
   const harness = await createSelectionHarness();

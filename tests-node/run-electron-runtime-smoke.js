@@ -20,12 +20,20 @@ const sandboxOverride = process.argv.includes('--diagnostic-no-sandbox');
 const gpuOverride = process.argv.includes('--diagnostic-disable-gpu');
 const jitlessOverride = process.argv.includes('--diagnostic-jitless');
 const noSandbox = sandboxOverride;
-let child;
-let exit = null;
+let primaryChild;
+let secondaryChild;
+let independentChild;
+let primaryExit = null;
+let secondaryExit = null;
+let independentExit = null;
 let stdout = '';
 let stderr = '';
 let chromiumLog = '';
 let visible = false;
+let secondInstanceActivated = false;
+let secondaryExited = false;
+let independentInstanceStarted = false;
+let runtimeVersions = null;
 let cleanup = false;
 let failure = null;
 
@@ -44,15 +52,36 @@ try {
   await mkdir(path.join(target, 'user-data'), { recursive: false });
   await writeFile(path.join(target, 'package.json'), JSON.stringify({ name: 'ataraxia-electron-runtime-smoke', main: 'main.cjs' }),
     { encoding: 'utf8', flag: 'wx' });
+  const configPathA = path.join(target, 'settings-a.json');
+  const configPathB = path.join(target, 'settings-b.json');
+  const singleInstanceModuleUrl = new URL('../src/electron/single-instance-lock.js', import.meta.url).href;
+  const configPathModuleUrl = new URL('../src/electron/config-path.js', import.meta.url).href;
   await writeFile(path.join(target, 'main.cjs'), `
 const { app, BrowserWindow } = require('electron');
-app.setPath('userData', require('node:path').join(__dirname, 'user-data'));
-app.whenReady().then(async () => {
-  const window = new BrowserWindow({ width: 420, height: 240, show: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+(async () => {
+  const path = require('node:path');
+  const userDataRoot = path.join(__dirname, 'user-data');
+  const { requestElectronSingleInstanceLock } = await import(${JSON.stringify(singleInstanceModuleUrl)});
+  const { resolveElectronConfigPath } = await import(${JSON.stringify(configPathModuleUrl)});
+  const configPath = resolveElectronConfigPath({ argv: process.argv, userDataRoot });
+  const lock = requestElectronSingleInstanceLock({ app, configPath, userDataRoot });
+  if (!lock.acquired) return;
+  const role = process.argv.find((argument) => argument.startsWith('--runtime-smoke-role='))?.split('=')[1] ?? 'unknown';
+  let window;
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore();
+    window?.show();
+    window?.focus();
+    console.log(JSON.stringify({ runtimeSmoke: 'second-instance-activated', role, visible: window?.isVisible() }));
+    app.quit();
+  });
+  await app.whenReady();
+  window = new BrowserWindow({ width: 420, height: 240, show: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   await window.loadURL('data:text/html;charset=utf-8,%3Cmeta%20http-equiv%3D%22Content-Security-Policy%22%20content%3D%22default-src%20%27none%27%22%3E%3Ctitle%3ERuntime%20smoke%3C%2Ftitle%3E%3Cmain%3EElectron%20runtime%20ready%3C%2Fmain%3E');
-  console.log(JSON.stringify({ runtimeSmoke: 'ready', visible: window.isVisible(), versions: process.versions }));
-  setTimeout(() => app.quit(), 300);
-}).catch((error) => { console.error(error?.stack ?? String(error)); app.exit(1); });
+  console.log(JSON.stringify({ runtimeSmoke: 'ready', role, visible: window.isVisible(), versions: process.versions }));
+  if (role === 'independent') setTimeout(() => app.quit(), 1200);
+  else setTimeout(() => app.quit(), 15000);
+})().catch((error) => { console.error(error?.stack ?? String(error)); app.exit(1); });
 `, { encoding: 'utf8', flag: 'wx' });
   if (process.platform === 'win32') {
     grantWindowsAppContainerAccess({ platform: process.platform, directory: target, rights: 'RX',
@@ -60,36 +89,87 @@ app.whenReady().then(async () => {
     grantWindowsAppContainerAccess({ platform: process.platform, directory: path.join(target, 'user-data'), rights: 'M',
       run: (command, args) => spawnSync(command, args, { encoding: 'utf8', windowsHide: true }) });
   }
-  child = spawn(require('electron'), buildElectronRuntimeSmokeArguments(target, {
-    noSandbox, disableGpu: gpuOverride, jitless: jitlessOverride,
-  }), {
-    cwd: target,
-    windowsHide: false,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, CHROME_LOG_FILE: logPath },
-  });
-  child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout = appendElectronSmokeOutput(stdout, chunk); });
-  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr = (stderr + chunk).slice(-32768); });
-  exit = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { child.kill(); reject(new Error('Electron runtime smoke exceeded 20 seconds.')); }, 20_000);
-    child.once('error', (error) => { clearTimeout(timer); reject(error); });
-    child.once('exit', (code, signal) => { clearTimeout(timer); resolve({ code, signal }); });
-  });
+  function launchElectron(configPath, role, configSwitch = '--ataraxia-config') {
+    const argumentsList = buildElectronRuntimeSmokeArguments(target, {
+      noSandbox, disableGpu: gpuOverride, jitless: jitlessOverride,
+    });
+    argumentsList.push(configSwitch, configPath, `--runtime-smoke-role=${role}`);
+    const processHandle = spawn(require('electron'), argumentsList, {
+      cwd: target,
+      windowsHide: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, CHROME_LOG_FILE: logPath },
+    });
+    processHandle.stdout.setEncoding('utf8').on('data', (chunk) => { stdout = appendElectronSmokeOutput(stdout, chunk); });
+    processHandle.stderr.setEncoding('utf8').on('data', (chunk) => { stderr = (stderr + chunk).slice(-32768); });
+    const exited = new Promise((resolve, reject) => {
+      processHandle.once('error', reject);
+      processHandle.once('exit', (code, signal) => resolve({ code, signal }));
+    });
+    return { processHandle, exited };
+  }
+  function waitForWindow(role, primaryProcess) {
+    return new Promise((resolve, reject) => {
+      const started = Date.now();
+      const inspect = () => {
+        const ready = stdout.split(/\r?\n/u).some((line) => {
+          try { const record = JSON.parse(line); return record?.runtimeSmoke === 'ready' && record.role === role; } catch { return false; }
+        });
+        if (ready) return resolve();
+        if (primaryProcess.exitCode !== null || primaryProcess.signalCode !== null) return reject(new Error(`Electron ${role} exited before creating its window.`));
+        if (Date.now() - started > 12000) return reject(new Error(`Electron ${role} did not create a window within 12 seconds.`));
+        setTimeout(inspect, 50);
+      };
+      inspect();
+    });
+  }
+  const primary = launchElectron(configPathA, 'primary', '--config');
+  primaryChild = primary.processHandle;
+  await waitForWindow('primary', primaryChild);
+  const independent = launchElectron(configPathB, 'independent', '-ConfigPath');
+  independentChild = independent.processHandle;
+  await waitForWindow('independent', independentChild);
+  const secondary = launchElectron(configPathA, 'secondary', '--config');
+  secondaryChild = secondary.processHandle;
+  const timeout = setTimeout(() => {
+    primaryChild.kill();
+    secondaryChild.kill();
+  }, 20000);
+  try {
+    secondaryExit = await secondary.exited;
+    secondaryExited = secondaryExit.code === 0;
+    independentExit = await independent.exited;
+    independentInstanceStarted = independentExit.code === 0;
+    primaryExit = await Promise.race([primary.exited, new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Electron primary did not exit after second-instance activation.')), 5000);
+      primary.exited.finally(() => clearTimeout(timer));
+    })]);
+  } finally {
+    clearTimeout(timeout);
+  }
   try { chromiumLog = (await readFile(logPath, 'utf8')).slice(-32768); }
   catch (error) { if (error?.code !== 'ENOENT') throw error; }
-  const result = stdout.split(/\r?\n/u).map((line) => {
+  const records = stdout.split(/\r?\n/u).map((line) => {
     try { return JSON.parse(line); } catch { return null; }
-  }).find((line) => line?.runtimeSmoke === 'ready');
-  visible = result?.visible === true;
-  if (exit.code !== 0 || !result || !visible) {
-    throw new Error(`Electron minimal runtime did not reach a visible window (exit=${exit.code ?? exit.signal}).`);
+  }).filter(Boolean);
+  const result = records.find((line) => line?.runtimeSmoke === 'ready' && line.role === 'primary');
+  const independentResult = records.find((line) => line?.runtimeSmoke === 'ready' && line.role === 'independent');
+  const activation = records.find((line) => line?.runtimeSmoke === 'second-instance-activated' && line.role === 'primary');
+  secondInstanceActivated = activation?.visible === true;
+  visible = result?.visible === true && independentResult?.visible === true;
+  runtimeVersions = result?.versions ?? null;
+  if (primaryExit.code !== 0 || secondaryExit.code !== 0 || independentExit.code !== 0 || !result
+      || !independentResult || !visible || !secondInstanceActivated) {
+    throw new Error(`Electron config-specific instance smoke failed (primary=${primaryExit.code ?? primaryExit.signal}, secondary=${secondaryExit.code ?? secondaryExit.signal}, independent=${independentExit.code ?? independentExit.signal}, activated=${secondInstanceActivated}).`);
   }
 } catch (error) {
   failure = error;
 } finally {
-  if (child && child.exitCode === null && child.signalCode === null) {
-    child.kill();
-    await new Promise((resolve) => child.once('exit', resolve));
+  for (const processHandle of [primaryChild, secondaryChild, independentChild].filter(Boolean)) {
+    if (processHandle.exitCode === null && processHandle.signalCode === null) {
+      processHandle.kill();
+      await new Promise((resolve) => processHandle.once('exit', resolve));
+    }
   }
   try {
     const actualTempRoot = await realpath(tmpdir());
@@ -99,7 +179,8 @@ app.whenReady().then(async () => {
     const rootInfo = await lstat(actualTarget);
     if (actualTempRoot !== tempRoot || relative !== path.basename(target) || ownerValue !== owner
         || !rootInfo.isDirectory() || rootInfo.isSymbolicLink()
-        || (child && child.exitCode === null && child.signalCode === null)) {
+        || [primaryChild, secondaryChild, independentChild].some((processHandle) => processHandle
+          && processHandle.exitCode === null && processHandle.signalCode === null)) {
       throw new Error(`Cleanup ownership or process-exit check failed; retained path: ${target}`);
     }
     await assertNoReparseEntries(actualTarget);
@@ -119,15 +200,22 @@ try {
   const evidencePath = path.join(evidenceRoot, `electron-runtime-smoke-${new Date().toISOString().replaceAll(':', '-')}-${owner}.json`);
   await writeFile(evidencePath, `${JSON.stringify({
     generatedAt: new Date().toISOString(),
-    passed: !failure && cleanup && visible && exit?.code === 0,
+    passed: !failure && cleanup && visible && secondInstanceActivated && secondaryExited
+      && independentInstanceStarted && primaryExit?.code === 0 && independentExit?.code === 0,
     platform: process.platform,
     sandboxOverride,
     noSandbox,
     gpuOverride,
     jitlessOverride,
     electronPath: require('electron'),
-    exitCode: exit?.code ?? null,
-    exitSignal: exit?.signal ?? null,
+    primaryExitCode: primaryExit?.code ?? null,
+    primaryExitSignal: primaryExit?.signal ?? null,
+    secondaryExitCode: secondaryExit?.code ?? null,
+    secondaryExitSignal: secondaryExit?.signal ?? null,
+    independentExitCode: independentExit?.code ?? null,
+    independentExitSignal: independentExit?.signal ?? null,
+    secondInstanceActivated,
+    independentInstanceStarted,
     visibleWindow: visible,
     temporaryDataCleanup: cleanup,
     stdout,
@@ -144,3 +232,19 @@ if (failure) {
   console.error(failure);
   process.exitCode = 1;
 }
+console.log(`Runtime smoke result: ${JSON.stringify({
+  passed: !failure && cleanup && visible && secondInstanceActivated && secondaryExited
+    && independentInstanceStarted && primaryExit?.code === 0 && independentExit?.code === 0,
+  platform: process.platform,
+  electron: runtimeVersions?.electron ?? null,
+  node: runtimeVersions?.node ?? null,
+  chromium: runtimeVersions?.chrome ?? null,
+  primaryExitCode: primaryExit?.code ?? null,
+  secondaryExitCode: secondaryExit?.code ?? null,
+  independentExitCode: independentExit?.code ?? null,
+  visibleWindow: visible,
+  secondInstanceActivated,
+  independentInstanceStarted,
+  temporaryDataCleanup: cleanup,
+  failure: failure?.message ?? null,
+})}`);

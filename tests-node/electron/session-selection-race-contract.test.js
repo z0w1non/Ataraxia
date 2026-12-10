@@ -20,6 +20,6 @@ test('古い非同期Session選択は新しい選択の表示状態を上書き�
     '同じSessionに対する重複した承認読込も要求世代で識別してください');
   assert.match(commandApprovals, /await window\.ataraxia\.sessions\.getCommandApprovals\(session\.projectName, session\.id\);\s*if\s*\(!isCurrentRequest\(\)\)\s*return/u,
     '古いコマンド承認応答は一覧表示へ反映しないでください');
-  assert.match(selection, /if\s*\(!isCurrentSelection\(\)\)\s*return;\s*if\s*\(selectedSession\)\s*\{\s*sessionDraftStore\.set/u,
+  assert.match(selection, /if\s*\(!isCurrentSelection\(\)\)\s*return;\s*if\s*\(selectedSession\)\s*\{\s*const submittedBody = activeWorkflowSubmittedBodies\.get\(sessionKey\(selectedSession\)\);\s*sessionDraftStore\.set/u,
     '古い要求が既存のComposer下書きを保存したり選択Sessionを変更したりしないようにしてください');
 });

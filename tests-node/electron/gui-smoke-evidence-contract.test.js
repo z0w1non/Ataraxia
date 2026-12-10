@@ -4,6 +4,220 @@ import { readFile } from 'node:fs/promises';
 
 const smokeRunner = await readFile(new URL('../run-electron-gui-smoke.js', import.meta.url), 'utf8');
 
+test('GUI smoke証拠JSONに未操作コントロールの状態別一覧を保存する', () => {
+  assert.match(smokeRunner, /operationCoverage:\s*result\s*\?\s*createGuiSmokeSummary\(result\)\.operationCoverage\s*:\s*null/u);
+  assert.match(smokeRunner, /crossLocaleOperationCoverage:\s*result\s*\?\s*createGuiSmokeSummary\(result\)\.crossLocaleOperationCoverage\s*:\s*null/u,
+    'Main/English双方の操作イベントを安定コントロールIDで照合してください');
+  assert.match(smokeRunner, /englishLocaleOperationCoverage:\s*result\?\.englishLocaleSmoke\?\.operationCoverage/u,
+    '再読込後の英語Renderer操作台帳も同じsmoke証拠へ記録してください');
+});
+
+test('英語localeの操作失敗でsource GUI smoke全体を成功扱いしない', () => {
+  assert.match(smokeRunner, /if\s*\(localeSmokeResult\.passed\s*!==\s*true\)\s*\{\s*throw new Error/u,
+    '子rendererが終了code 0でもlocale受け入れ条件がfalseならsource GUI smokeを失敗にしてください');
+});
+
+test('GUI smokeはsource/Englishの現行未確認操作が残る場合に失敗する', async () => {
+  const runner = await readFile(new URL('../run-electron-gui-smoke.js', import.meta.url), 'utf8');
+  assert.match(runner, /sourceCoverage\?\.unverifiedCurrentControlCount\s*!==\s*0/u,
+    'source GUIの未確認current controlをpassに含めないでください');
+  assert.match(runner, /englishLocaleSmoke\?\.operationCoverage\?\.unoperatedVisibleEnabledControlCount\s*!==\s*0/u,
+    'English GUIで表示・有効な操作要素が未操作ならpassに含めないでください');
+  assert.match(runner, /result\.operationCoverage\?\.controls/u,
+    'source診断は集計後ではなく生control ledgerからgap IDを特定してください');
+  assert.match(runner, /englishLocaleSmoke\?\.operationCoverage\?\.unoperatedVisibleEnabledControlCount/u,
+    'Englishで利用可能な全表示controlが操作済みか確認してください');
+  assert.match(runner, /crossLocaleCoverage\?\.unoperatedInteractiveStableControlCount\s*!==\s*0/u,
+    '言語間で対応付いた未操作interactive controlを受け入れないでください');
+  assert.match(runner, /crossLocaleCoverage\?\.unoperatedUnkeyedControlCount\s*!==\s*0/u,
+    '安定IDのないまま未操作となるcontrolを受け入れないでください');
+  assert.match(runner, /crossLocaleCoverage\?\.ambiguousStableKeyCount\s*!==\s*0/u,
+    '複数controlへ衝突したstable keyを受け入れないでください');
+});
+
+test('cross-locale operation ledgerは動的emojiと固定media checkboxをstable IDで対応付ける', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const keyDeclarations = [...main.matchAll(/const stableKeyFor\s*=\s*\(element\)([\s\S]{0,800}?);/gu)];
+  assert.equal(keyDeclarations.length, 2);
+  for (const [, implementation] of keyDeclarations) {
+    assert.match(implementation, /element\.matches\('button\[data-emoji\]'\)[\s\S]{0,180}emoji:/u);
+    assert.match(implementation, /element\.matches\('#model-profile-media-types input\[type="checkbox"\]'\)[\s\S]{0,180}model-profile-media:/u);
+  }
+});
+
+test('Electron GUI smoke has a bounded whole-run deadline far below three minutes and terminates its child', () => {
+  assert.match(smokeRunner, /const guiSmokeOverallTimeoutMs = 120_000/u,
+    'GUI smoke全体の上限を120秒以内に保ってください');
+  assert.match(smokeRunner, /child\.kill\(\);\s*reject\(new Error\(`Electron GUI smoke exceeded \$\{guiSmokeOverallTimeoutMs \/ 1000\} seconds/u,
+    '上限を超えたらElectron childを停止し診断付きで失敗させてください');
+  assert.match(smokeRunner, /ATARAXIA_GUI_SMOKE_TRACE:\s*'1'/u,
+    '失敗時に最後のGUI段階を把握できるよう必ず段階ログを有効にしてください');
+});
+
+test('English locale Renderer has a bounded deadline that allows the full packaged interaction flow', () => {
+  assert.match(smokeRunner, /English locale smoke exceeded 70 seconds/u,
+    '配布版で実測したlocale再ロード完了までを許容しつつ70秒で停止してください');
+  assert.match(smokeRunner, /\}, 70000\);\s*localeChild\.once\('error'/u,
+    'English locale childに有限時間の終了待ちを設定してください');
+});
+
+test('操作到達率はfocusだけを数えずclick・input・changeを要求する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /const operationEvents = new Set\(\['click', 'input', 'change'\]\)/u);
+  assert.match(main, /control\.events\.some\(\(event\) => operationEvents\.has\(event\)\)/u);
+  assert.match(main, /'summary:'\s*\+\s*\(element\.closest\('details'\)\?\.id\s*\|\|\s*'unidentified'\)/u,
+    'anonymous summaryは親details IDを使い、UI表示名を識別子へ複製しないでください');
+  assert.doesNotMatch(main, /getAttribute\('aria-label'\)\s*\|\|\s*\(element\.tagName/u,
+    '操作台帳へSession名などの表示名を入れないでください');
+});
+
+test('read-only表示検証は操作eventと分け、passした安定assertionだけを台帳へ記録する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.equal((main.match(/window\.__ataraxiaGuiSmokeMarkInspected\s*=\s*\(selector, assertionId, passed\)/gu) ?? []).length, 2);
+  assert.match(main, /passed\s*!==\s*true[\s\S]{0,180}throw new Error\('GUI smoke inspection/u);
+  for (const id of ['mcp-resource-preview-readonly-content', 'mcp-prompt-preview-readonly-content']) {
+    assert.ok(main.includes(`window.__ataraxiaGuiSmokeMarkInspected(resourcePreview, '${id}', mcpResource`)
+      || main.includes(`window.__ataraxiaGuiSmokeMarkInspected(promptPreview, '${id}', mcpPrompt`)
+      || main.includes(`window.__ataraxiaGuiSmokeMarkInspected(localeResourcePreview, '${id}', localeResource`)
+      || main.includes(`window.__ataraxiaGuiSmokeMarkInspected(localePromptPreview, '${id}', localePrompt`),
+    `実GUI上の確認済みread-only controlへ${id}を付けてください`);
+  }
+  assert.match(main, /__ataraxiaGuiSmokeMarkInspected\(promptInspectionOutput, 'prompt-inspection-output-readonly-content',\s*promptInspectionHasRequestText\s*&&\s*promptInspectionHasCompletionEvent\)/u,
+    'Prompt Inspection本文を実表示・読取専用・Completion内容まで確認した後にinspection済みとして記録してください');
+});
+
+test('未操作要素は非表示・切離しの理由をMainとEnglish Rendererの両方で報告する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const localeStart = main.indexOf('async function runGuiLocaleSmoke()');
+  assert.ok(localeStart >= 0);
+  const mainTracker = main.slice(0, localeStart);
+  const localeTracker = main.slice(localeStart);
+  for (const [label, source] of [['Main', mainTracker], ['English Renderer', localeTracker]]) {
+    assert.match(source, /const stableKeyFor\s*=\s*\(element\)\s*=>\s*element\.id\s*\?\s*'id:'\s*\+\s*element\.id/u,
+      `${label}で言語間に共通する安定IDを付与してください`);
+    assert.match(source, /const stableKeyFor\s*=\s*\(element\)\s*=>[\s\S]{0,700}:\s*null;/u,
+      `${label}で言語間の対応を保証できない要素に構造推測キーを付けないでください`);
+    assert.match(source, /stableKey:\s*stableKeys\.get\(element\)\s*\?\?\s*stableKeyFor\(element\)/u,
+      `${label}で未操作の無ID要素を接続中に決めたキーで他Rendererと対応付けてください`);
+    assert.doesNotMatch(source, /stablePathKey|nthOfType/u,
+      `${label}でRenderer間のDOM構造差を同一コントロールと誤認しないでください`);
+    assert.match(source, /const stableKeys\s*=\s*new WeakMap\(\)/u,
+      `${label}でDOM要素が接続中の安定キーを保存してください`);
+    assert.match(source, /for\s*\(const element of document\.querySelectorAll\(selector\)\)\s*rememberElement\(element\)/u,
+      `${label}の初期操作要素を再描画より前に識別してください`);
+    assert.match(source, /rememberElement\(target\)/u,
+      `${label}で動的操作標的を切離し前に識別してください`);
+    assert.match(source, /readOnly:\s*Boolean\(element\.readOnly\)/u,
+      `${label}で読み取り専用表示を操作コントロールから区別してください`);
+    assert.match(source, /operationState:\s*!element\.isConnected\s*\?\s*'detached'/u,
+      `${label}で再描画により切り離された要素を識別してください`);
+    for (const state of ['disabled', 'hidden-attribute', 'closed-dialog', 'collapsed-disclosure', 'css-hidden', 'visible']) {
+      assert.ok(source.includes(`'${state}'`), `${label}で${state}状態を区別してください`);
+    }
+    assert.match(source, /operationContext:\s*element\.closest\('dialog\[id\], form\[id\], details\[id\], \[data-view\]\[id\]'\)\?\.id\s*\?\?\s*null/u,
+      `${label}で未操作要素を含むdialogやformなどの所有領域を識別してください`);
+    assert.match(source, /operationPath:\s*\(\(\)\s*=>\s*\{\s*const path\s*=\s*\[\];\s*for\s*\(let node\s*=\s*element;/u,
+      `${label}で切離し要素の祖先構造を操作せず本文なしで記録してください`);
+    assert.match(source, /classes:\s*\[\.\.\.node\.classList\]/u,
+      `${label}で静的CSS classを使って動的要素の部品種別を識別してください`);
+    assert.match(source, /dataAttributes:\s*node\.getAttributeNames\(\)\.filter\(\(name\)\s*=>\s*name\.startsWith\('data-'\)\)/u,
+      `${label}で値を含めずdata属性名だけを記録し、切離し要素の意味を識別してください`);
+  }
+  const report = await readFile(new URL('./gui-smoke-report.js', import.meta.url), 'utf8');
+  assert.match(report, /operationState:\s*control\.operationState\s*\?\?\s*'unknown'/u,
+    '未操作要素の要約へ状態理由を保存してください');
+  assert.match(report, /operationContext:\s*control\.operationContext\s*\?\?\s*null/u,
+    '未操作要素の要約へ所有領域IDを保存してください');
+  assert.match(report, /operationPath:\s*control\.operationPath\s*\?\?\s*\[\]/u,
+    '未操作要素の要約へ所有領域の階層を保存してください');
+  assert.match(report, /readOnly:\s*control\.readOnly\s*===\s*true/u,
+    '未操作フォームのread-only状態を要約へ保存してください');
+});
+
+test('操作到達率に数えるキーボード説明Disclosureを実クリックで開閉する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /const summary = document\.querySelector\('#keyboard-shortcuts-details > summary'\);[\s\S]{0,240}summary\.click\(\)[\s\S]{0,220}details\.open === originalOpen/u);
+});
+
+test('GUI smokeのフォーム入力はvalue代入で止めず、実入力イベントを経由する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\s*=\s*\(selector,\s*value\)/u);
+  assert.match(main, /control\.dispatchEvent\(new Event\(control instanceof HTMLSelectElement \? 'change' : 'input'/u);
+  assert.match(main, /window\.__ataraxiaGuiSmokeSetChecked\s*=\s*\(selector,\s*checked\)/u);
+  for (const selector of ['#model-request-parameters', '#model-parameter-preset-name', '#model-profile-token-path',
+    '#mcp-settings-json', '#mcp-bearer-token', '#mcp-tool-arguments', '#mcp-oauth-client-id', '#mcp-oauth-scopes',
+    '#mcp-prompt-arguments', '#session-tags-input', '#personal-memory-search-path', '#personal-memory-search-type',
+    '#personal-memory-search-query', '#response-refinement-instruction', '#message-translation-language',
+    '#web-search-endpoint', '#web-search-maximum-results', '#prompt-component-import-json', '#msty-import-json',
+    '#personal-memory-catalog-json', '#agent-profile-catalog-json', '#command-policy-json',
+    '#temporary-chat-request', '#prompt-version-name', '#response-refinement-text', '#agent-profile-import-json']) {
+    assert.ok(main.includes(`window.__ataraxiaGuiSmokeSetValue('${selector}',`), `${selector} must receive a bubbling UI input event`);
+  }
+  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(quickImport,/u);
+  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(quickCatalog,/u);
+  assert.ok(main.includes("window.__ataraxiaGuiSmokeSetChecked('#model-thinking-enabled',"));
+  assert.ok(main.includes("window.__ataraxiaGuiSmokeSetChecked('#web-search-enabled',"));
+  const localeSmoke = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
+  assert.match(localeSmoke, /window\.__ataraxiaGuiSmokeSetValue\s*=\s*\(selector,\s*value\)/u,
+    '別Renderer processで実行するEnglish smokeにも値変更helperを定義してください');
+  assert.match(localeSmoke, /window\.__ataraxiaGuiSmokeSetValue\(localeProfileName,/u);
+  assert.match(localeSmoke, /window\.__ataraxiaGuiSmokeSetValue\(localePromptArguments,/u);
+});
+
+test('GUI smokeはprofile編集選択と画像能力を実際に変更・保存して読み戻す', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf("const manager = document.querySelector('#model-profile-manager')");
+  const end = main.indexOf('const profileDeleteEnabled', start);
+  const flow = main.slice(start, end);
+  assert.match(flow, /__ataraxiaGuiSmokeSetValue\(managerSelect,\s*alternateProfile\.id\)/u,
+    '別profileを選択し、編集内容が切り替わる実change経路を通してください');
+  assert.match(flow, /__ataraxiaGuiSmokeSetValue\(managerSelect,\s*profileId\)/u,
+    '作成profileを再選択し、保存対象が戻ることを確認してください');
+  assert.match(flow, /__ataraxiaGuiSmokeSetChecked\('#model-profile-media-types input\[value="image"\]',\s*true\)/u,
+    '画像能力checkboxを操作してください');
+  assert.match(flow, /profileCreated\s*=\s*[^;]*mediaImage\.checked/u,
+    '画像能力の選択をフォーム検証へ含めてください');
+  assert.match(flow, /modelProfileMediaTypesRoundTrip\s*=\s*createdProfile\?\.input_media_types\?\.includes\('audio'\)[\s\S]{0,90}createdProfile\?\.input_media_types\?\.includes\('image'\)/u,
+    '画像能力がprofile保存後の設定へ反映されたことを確認してください');
+});
+
+test('MCP resource/prompt smokeはclose buttonで取消し、draftとfocusを保ってから通常経路を続ける', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf("const resourceOpenButton = document.querySelector('#mcp-resources-open')");
+  const end = main.indexOf("const currentProjectRow =", start);
+  const flow = main.slice(start, end);
+  assert.match(flow, /mcpSettingsPanel\.hidden\)\s*mcpSettingsToggle\.click\(\)[\s\S]{0,650}mcpSettingsSummary\?\.click\(\)[\s\S]{0,420}mcpSettingsDetailsOpened/u,
+    'MCP操作前に設定画面へ移動し、MCP disclosureを実際のsummary操作で開いてください');
+  assert.match(flow, /resourceOpenButton\.focus\(\);\s*const resourceOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*resourceOpenButton;\s*resourceOpenButton\.click\(\)/u,
+    'resource dialogは起動buttonにfocusしてから開いてください');
+  assert.match(flow, /resourceOpenButton\.focus\(\);\s*const resourceOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*resourceOpenButton/u,
+    'resource dialogを開く前に起動buttonが表示されfocus可能であることを確認してください');
+  assert.match(flow, /resourceFocusDeadline[\s\S]{0,140}document\.activeElement\s*!==\s*resourceOpenButton/u,
+    'resource取消後にnative focus復帰まで待ってください');
+  assert.match(flow, /promptOpenButton\.focus\(\);\s*const promptOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*promptOpenButton;\s*promptOpenButton\.click\(\)/u,
+    'prompt dialogは起動buttonにfocusしてから開いてください');
+  assert.match(flow, /promptOpenButton\.focus\(\);\s*const promptOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*promptOpenButton/u,
+    'prompt dialogを開く前に起動buttonが表示されfocus可能であることを確認してください');
+  assert.match(flow, /promptFocusDeadline[\s\S]{0,140}document\.activeElement\s*!==\s*promptOpenButton/u,
+    'prompt取消後にnative focus復帰まで待ってください');
+  assert.match(flow, /resourceCancelButton\.click\(\)[\s\S]{0,1500}resourceCancelClosedAndFocusReturned/u,
+    'resource dialogのClose button取消とfocus復帰を確認してください');
+  const resourceCancelAt = flow.indexOf('resourceCancelButton.click()');
+  const resourceReopenAt = flow.indexOf('resourceOpenButton.click()', resourceCancelAt + 1);
+  assert.ok(resourceReopenAt > resourceCancelAt && resourceReopenAt < flow.indexOf('resourceDiscoverButton.click()', resourceCancelAt),
+    '取消後にresource dialogを再び開き、本来の取得操作を実行してください');
+  assert.match(flow, /promptCloseButton\.click\(\)[\s\S]{0,1500}promptCancelClosedAndFocusReturned/u,
+    'prompt dialogのClose button取消とfocus復帰を確認してください');
+  const promptCancelAt = flow.indexOf('promptCloseButton.click()');
+  const promptReopenAt = flow.indexOf('promptOpenButton.click()', promptCancelAt + 1);
+  assert.ok(promptReopenAt > promptCancelAt && promptReopenAt < flow.indexOf("document.querySelector('#mcp-prompt-discover').click()", promptCancelAt),
+    '取消後にprompt dialogを再び開き、本来の取得操作を実行してください');
+  assert.match(main, /mcpResourceCancelClosedAndFocusReturned:\s*resourceCancelClosedAndFocusReturned/u);
+  assert.match(main, /mcpPromptCancelClosedAndFocusReturned:\s*promptCancelClosedAndFocusReturned/u);
+  assert.match(flow, /if\s*\(!mcpSettingsPanel\.hidden\)\s*mcpSettingsToggle\.click\(\)[\s\S]{0,120}mcpSettingsReturnedToConversation/u,
+    'MCP操作後に会話画面へ戻ってからproject操作を続けてください');
+});
+
 test('実配置証跡に画面配置とdialog配置のaudit結果を両方保存する', () => {
   assert.match(smokeRunner, /layoutEvaluation:\s*result\.layoutEvaluation/u);
   assert.match(smokeRunner, /searchInputLayoutEvaluation:\s*result\.searchInputLayoutEvaluation/u);
@@ -30,7 +244,7 @@ test('応答改稿のsnapshot判定は本文を特定した同一requestの保�
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const response = main.slice(main.lastIndexOf('responseRefinementSnapshotReferencePersisted:'));
   const summary = response.slice(0, response.indexOf('responseRefinementCancelFocused:'));
-  assert.match(summary, /persistedSmokeCandidates\s*\.some\(/u);
+  assert.match(summary, /persistedSmokeOperationCandidates\s*\.some\(/u);
   assert.match(summary, /snapshot-completed-\\d\{8\}-\[a-f0-9\]\{32\}/u);
   assert.doesNotMatch(summary, /conversationAfterRename\.entries\.find\(/u);
 });

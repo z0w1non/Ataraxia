@@ -14,16 +14,18 @@ test('実行中Sessionから移動しても新しいComposerや会話表示を�
     'Workflow実行中状態をPort呼出し前に登録してください');
   assert.match(selection, /const sessionIsRunning = isSessionWorkflowActive\(projectName, session\.id\)/u,
     '実行中Sessionへ戻ったときはComposer操作を再び無効化してください');
-  assert.match(selection, /sessionDraftStore\.set\(selectedSession\.projectName, selectedSession\.id,\s*isSessionWorkflowActive\(selectedSession\.projectName, selectedSession\.id\)\s*\?\s*''\s*:\s*conversationRequest\.value\)/u,
+  assert.match(selection, /const submittedBody = activeWorkflowSubmittedBodies\.get\(sessionKey\(selectedSession\)\);\s*sessionDraftStore\.set\(selectedSession\.projectName, selectedSession\.id,\s*submittedBody === conversationRequest\.value \? '' : conversationRequest\.value\)/u,
     '実行中の依頼本文を未送信下書きとして別Sessionへ持ち越さないでください');
   assert.match(submit, /if\s*\(isSelectedSession\(submittedSession\)\)\s*renderConversation\(result\.conversation\)/u,
     '完了結果を送信元Sessionが選択中の場合だけ描画してください');
-  assert.match(submit, /if\s*\(isSelectedSession\(submittedSession\)\)\s*\{\s*conversationRequest\.value\s*=\s*''/u,
+  assert.match(submit, /if\s*\(isSelectedSession\(submittedSession\)\)\s*\{\s*if\s*\(conversationRequest\.value === body\)\s*\{\s*conversationRequest\.value\s*=\s*''/u,
     '別SessionのComposer下書きを完了処理で消さないでください');
   assert.match(submit, /conversation\.get\(submittedSession\.projectName, submittedSession\.id\)/u,
     '失敗時の会話再読込で現在選択中の別Sessionを参照しないでください');
-  assert.match(submit, /sessionDraftStore\.set\(submittedSession\.projectName, submittedSession\.id, body\)/u,
-    '失敗したWorkflowの依頼本文は再試行できる下書きとして復元してください');
+  assert.match(submit, /else if\s*\(!sessionDraftStore\.get\(submittedSession\.projectName, submittedSession\.id\)\.trim\(\)\)\s*\{\s*sessionDraftStore\.set\(submittedSession\.projectName, submittedSession\.id, continueReporter \? '' : body\)/u,
+    '失敗した通常依頼は既存の下書きを保護してから復元し、Reporter継続の固定指示はComposerへ露出させないでください');
+  assert.match(submit, /conversationRequest\.value = continueReporter \? '' : body/u,
+    '失敗したReporter継続は空Composerを維持し、同じ完了Reporter状態から再実行できるようにしてください');
   assert.match(submit, /activeWorkflowSessionKeys\.delete\(sessionKey\(submittedSession\)\)/u,
     '成功・失敗いずれでも実行中状態を解除してください');
 });

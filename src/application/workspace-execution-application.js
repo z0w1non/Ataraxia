@@ -1,10 +1,11 @@
 import { getTaskApprovedCommandIds, resolveAllowedCommand } from '../domain/command-policy.js';
 import { addWorkspaceReferenceContext, findWorkspaceReferenceChunks, findWorkspaceReferenceChunksWithEmbeddings, getWorkspaceReferenceLimits } from '../domain/workspace-reference-retrieval.js';
+import { addKnowledgeEvidenceToRoleInput } from '../domain/knowledge-notes.js';
 
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
 
 export function createWorkspaceExecutionApplication({ resolveWorkspace, workspaceChanges, workspaceSettings = {}, commandSettings = {}, processRunner,
-  hashText, getEmbeddingProfile = async () => null, embedWorkspaceTexts,
+  hashText, getEmbeddingProfile = async () => null, embedWorkspaceTexts, getKnowledgeEvidence,
   onUnsupportedReferenceExtensions = () => {}, onReferenceExtractionFailures = () => {} } = {}) {
   if (typeof resolveWorkspace !== 'function'
       || typeof workspaceChanges?.readWorkspaceFiles !== 'function'
@@ -18,6 +19,9 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
   }
   if (typeof getEmbeddingProfile !== 'function' || (embedWorkspaceTexts !== undefined && typeof embedWorkspaceTexts !== 'function')) {
     throw new TypeError('Workspace embedding ports are invalid.');
+  }
+  if (getKnowledgeEvidence !== undefined && typeof getKnowledgeEvidence !== 'function') {
+    throw new TypeError('Knowledge evidence port must be a function.');
   }
   const referenceResultCache = new Map();
 
@@ -114,6 +118,13 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
         }
       }
       if (references.length) roleInput = addWorkspaceReferenceContext(roleInput, references);
+      if (query.trim() && getKnowledgeEvidence) {
+        const evidence = await getKnowledgeEvidence({ projectName, sessionId, request: query });
+        roleInput = addKnowledgeEvidenceToRoleInput(roleInput, evidence, {
+          maximumContextBytes: getWorkspaceReferenceLimits(workspaceSettings).maximumContextBytes
+            - Buffer.byteLength(roleInput.context ?? '', 'utf8'),
+        });
+      }
     }
     return roleInput;
   }

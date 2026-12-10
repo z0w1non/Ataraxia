@@ -151,6 +151,30 @@ test('rejects companion models outside the shared directory before inspection or
   assert.equal(saved, 0);
 });
 
+test('uses the injected platform path comparison for installed model selection and shared-directory checks', async () => {
+  const modelDirectory = path.join(os.tmpdir(), 'Ataraxia Platform Models');
+  const comparedPaths = [];
+  let saved;
+  const app = createModelSettingsApplication({
+    settings: { ...structuredClone(settings), paths: { model_directory: modelDirectory, model_file: 'previous.gguf' } },
+    createId: () => 'unused', resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
+    resolveModelDirectory: () => modelDirectory,
+    pathsEqual: (left, right) => {
+      comparedPaths.push([left, right]);
+      return left.toLowerCase() === right.toLowerCase();
+    },
+    listModelFiles: async (directory) => [{ name: 'model.gguf', path: path.join(directory, 'model.gguf') }],
+    inspectModelFile: async () => ({ regularFile: true, symbolicLink: false }),
+    saveSettings: async (candidate) => { saved = structuredClone(candidate); },
+  });
+  const selectedPath = path.join(modelDirectory.toUpperCase(), 'MODEL.GGUF');
+  const result = await app.selectInstalledModelFile('main', selectedPath);
+  assert.equal(result.status, 'selected');
+  assert.equal(comparedPaths.length, 2, 'inventory membership and shared-directory identity must use the injected comparison');
+  assert.equal(saved.paths.model_directory.toLowerCase(), path.dirname(selectedPath).toLowerCase());
+  assert.equal(saved.paths.model_file, 'MODEL.GGUF');
+});
+
 test('refuses moving the main model when configured companion files are absent from the new shared directory', async () => {
   let saved = 0;
   const previousDirectory = path.join(os.tmpdir(), 'Ataraxia previous models');

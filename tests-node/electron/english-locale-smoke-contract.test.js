@@ -20,6 +20,18 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
   assert.match(main, /async function runGuiLocaleSmoke\(\) \{\s*const projectName = `Smoke-\$\{process\.argv\[process\.argv\.indexOf\('--ataraxia-gui-smoke'\) \+ 1\]\.slice\(0, 8\)\}-Renamed`;/u,
     'English locale smokeの対象Projectを現在の合成GUI実行IDから導出してください');
   assert.match(main, /const language\s*=\s*document\.documentElement\.lang/u);
+  assert.ok(main.includes("const smokeProjectName = ${JSON.stringify(projectName)};")
+    && main.includes("const localeProjectRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]")
+    && main.includes('row.dataset.projectName === smokeProjectName'),
+    'English locale smokeは対象の合成Project内でSessionを選んでください');
+  assert.ok(main.indexOf('sideChatSessionSelect?.click();') < main.indexOf("const promptInspectionControl = document.querySelector('#prompt-inspection-enabled');"),
+    'Session選択後に有効なPrompt Inspection checkboxを操作してください');
+  assert.match(main, /const promptInspectionControl\s*=\s*document\.querySelector\('#prompt-inspection-enabled'\)[\s\S]{0,900}promptInspectionToggleOperated/u,
+    'Prompt Inspection checkboxをEnglish locale smokeで実操作して初期状態へ戻してください');
+  assert.match(main, /await waitFor\(\(\) => promptInspectionControl && !promptInspectionControl\.disabled\)/u,
+    'Session選択によりPrompt Inspectionが有効になるまで待機してください');
+  assert.match(main, /promptInspectionControl\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/u);
+  assert.match(main, /&& promptInspectionToggleOperated/u);
   assert.match(main, /No matching sessions\./u);
   assert.match(main, /searchBusyWhilePending[\s\S]{0,220}searchIdleAfterCompletion[\s\S]{0,300}searchClearSettled/u,
     'English locale smokeで検索busy表示、完了、query解除の最終状態を確認してください');
@@ -33,7 +45,7 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
   assert.match(main, /accessibleNames\.archivedSessions\s*===\s*projectName\s*\+\s*' archived sessions'/u);
   assert.ok(main.includes("!/[ぁ-んァ-ン一-龯]/u.test(accessibleNames.session)"));
   assert.match(main, /classificationChoices\.status/u);
-  assert.match(main, /statusControl\.value\s*=\s*'in_progress'[\s\S]{0,180}statusControl\.dispatchEvent\(new Event\('change'/u,
+  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(statusControl, 'in_progress'\)/u,
     '英語locale画面で状態selectを操作してください');
   assert.match(main, /classificationSaveStatus\s*===\s*'Session state saved\.'/u,
     '英語locale画面の状態変更結果を確認してください');
@@ -47,7 +59,7 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
   assert.ok(main.includes("const currentSessionSelect = [...document.querySelectorAll('[data-session-select]')]")
     && main.includes('element.dataset.sessionId === sessionSelect.dataset.sessionId'),
     'タグ保存によるSession行の再描画後は同じSession IDの現行DOMを取り直してください');
-  assert.match(main, /priorityControl\.value\s*=\s*'high'[\s\S]{0,180}priorityControl\.dispatchEvent\(new Event\('change'/u,
+  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(priorityControl, 'high'\)/u,
     '英語locale画面で優先度selectを操作してください');
   assert.match(main, /prioritySaveStatus\s*===\s*'Session priority saved\.'/u,
     '英語locale画面の優先度変更結果を確認してください');
@@ -58,7 +70,7 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
     '英語localeのprofile追加statusを実画面で確認してください');
   assert.match(main, /localeProfileStatus\.textContent\s*===\s*'Connection profile saved\.'/u,
     '英語localeのprofile保存statusを実画面で確認してください');
-  assert.match(main, /localeProfileHost\.value\s*=\s*'example\.com'[\s\S]{0,220}Could not save the connection profile\. Check the loopback host, API path, tokenizer contract, and media capabilities\./u,
+  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(localeProfileHost, 'example\.com'\)[\s\S]{0,220}Could not save the connection profile\. Check the loopback host, API path, tokenizer contract, and media capabilities\./u,
     '英語localeで拒否後に入力を訂正できるprofileエラー経路を実操作してください');
   assert.match(main, /connectionProfilePersistedHost\s*===\s*'127\.0\.0\.3'/u,
     'profile検証拒否後に保存値が変わっていないことを確認してください');
@@ -136,4 +148,63 @@ test('英語locale smokeの各画面待機は個別の期限を持つ', async ()
   const waitFor = main.slice(start).match(/const waitFor = async \(predicate\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';
   assert.match(waitFor, /const deadline = Date\.now\(\) \+ 12000/u,
     'MCP resource/promptなど前の操作時間を後続画面の待機期限に累積させないでください');
+});
+
+test('英語locale renderer reload後の実操作も独立した操作台帳へ記録する', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  const localeFlow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
+  assert.match(localeFlow, /const localeOperationElements\s*=\s*new Set\(\)/u,
+    '再読み込み後の英語renderer上で実DOM操作要素を採取してください');
+  assert.match(localeFlow, /for\s*\(const element of document\.querySelectorAll\(selector\)\)\s*rememberElement\(element\)/u,
+    '初期DOMを安定ID採取の共通経路へ登録してください');
+  assert.match(localeFlow, /document\.addEventListener\(type,\s*\(event\)\s*=>/u,
+    '英語rendererのclick/input/changeを実イベントから記録してください');
+  assert.match(localeFlow, /const operationCoverage\s*=\s*localeOperationCoverage\(\)/u,
+    '英語locale smoke結果に同rendererの操作台帳を保存してください');
+  assert.match(localeFlow, /operationCoverage,\s*localeOperations:/u);
+  assert.match(localeFlow, /'summary:'\s*\+\s*\(element\.closest\('details'\)\?\.id\s*\|\|\s*'unidentified'\)/u,
+    '匿名summaryは親detailsの安定IDで特定してください');
+  assert.doesNotMatch(localeFlow, /getAttribute\('aria-label'\)\s*\|\|\s*\(element\.tagName/u,
+    'アクセシブル名やSession由来文字列を操作台帳の識別子へ複製しないでください');
+});
+
+test('英語locale画面で表示中の操作要素を実操作し未操作を受け入れない', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  const localeFlow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
+  assert.match(localeFlow, /skipNavigationLink\?\.click\(\)/u);
+  for (const detailsId of ['keyboard-shortcuts-details', 'session-search-syntax-details',
+    'reference-tools-details', 'media-tools-details']) {
+    assert.ok(localeFlow.includes(`toggleDisclosureAndRestore('${detailsId}')`), `${detailsId}を英語画面で操作してください`);
+  }
+  for (const detailsId of ['recent-sessions-details', 'side-chat-details']) {
+    assert.ok(localeFlow.includes(`document.querySelector('#${detailsId}')`), `${detailsId}を英語画面で操作してください`);
+  }
+  for (const selector of ['#project-create-button', '#agent-profile-manage-open', '#agent-profile-import-openwebui',
+    '#temporary-chat-open', '#workspace-reference-pick']) {
+    assert.ok(localeFlow.includes(`document.querySelector('${selector}')`), `${selector}を英語画面で操作してください`);
+  }
+  assert.ok(localeFlow.includes("const localeEmojiPickerOpen = document.querySelector('#emoji-picker-open');")
+    && localeFlow.includes('localeEmojiPickerOpen?.click()')
+    && localeFlow.includes('localeEmojiTextInserted') && localeFlow.includes('localeEmojiCaretRestored')
+    && localeFlow.includes('emptyConversationRejected'),
+  'English localeで絵文字選択と空Composer送信拒否を実操作してください');
+  assert.ok(localeFlow.includes("const sideChatSessionSelect = [...document.querySelectorAll('#project-list [data-session-select]')]"),
+    'Side chatの開始前に英語Rendererで対象Sessionを実際に選択してください');
+  assert.ok(localeFlow.includes('const sideChatSessionId = sideChatSessionSelect?.dataset.sessionId;')
+    && localeFlow.includes('element.dataset.sessionId === sideChatSessionId'),
+  '選択後のDOM再描画を越えて同じSessionの選択状態を確認してください');
+  assert.ok(localeFlow.indexOf('await waitFor(() => [...document.querySelectorAll(\'#project-list [data-session-select]\')]')
+    < localeFlow.indexOf("const sideChatDetails = document.querySelector('#side-chat-details');"),
+  'Side chat disclosureはSession選択による再描画後に開いてください');
+  assert.ok(localeFlow.includes("const sideChatOpenButton = document.querySelector('#side-chat-open');")
+    && localeFlow.indexOf('await waitFor(() => sideChatOpenButton && !sideChatOpenButton.disabled)')
+      < localeFlow.indexOf("const sideChatDetails = document.querySelector('#side-chat-details');"),
+  '保存済み会話の読込が完了しサイドチャットが有効になるまで待ってください');
+  assert.match(localeFlow, /unoperatedVisibleEnabledControlCount\s*===\s*0/u,
+    '英語locale rendererの表示・有効要素に未操作を残さないでください');
+  assert.ok(localeFlow.includes('failedChecks: [...new Set(failedChecks)]')
+    && localeFlow.includes('unoperatedVisibleEnabledIds:'),
+  '英語locale GUI失敗時は合成値の詳細を省き、失敗条件と操作漏れだけを診断出力してください');
+  assert.match(localeFlow, /reference-locale-smoke\.md/u,
+    '別Rendererのworkspace添付確認で同一合成Sessionの先行ファイルと衝突しないでください');
 });

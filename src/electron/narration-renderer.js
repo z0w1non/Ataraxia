@@ -5,6 +5,11 @@ export function createChromiumNarrationAdapter({ synthesis = globalThis.speechSy
   return Object.freeze({
     speak(text) {
       if (typeof text !== 'string' || !text.trim()) throw new TypeError('読み上げる文章がありません。');
+      if (typeof synthesis.getVoices === 'function') {
+        let voices;
+        try { voices = synthesis.getVoices(); } catch { voices = null; }
+        if (!Array.isArray(voices) || voices.length === 0) throw new Error('この環境では音声を利用できません。');
+      }
       synthesis.cancel();
       synthesis.speak(new Utterance(text));
     },

@@ -10,11 +10,17 @@ function invalid(message) {
 }
 
 function timestamp(record) { return record.timestamp ?? record.timestamp_utc ?? ''; }
+function compareTimestamps(left, right) {
+  const leftValue = timestamp(left); const rightValue = timestamp(right);
+  const leftEpoch = Date.parse(leftValue); const rightEpoch = Date.parse(rightValue);
+  if (Number.isFinite(leftEpoch) && Number.isFinite(rightEpoch) && leftEpoch !== rightEpoch) return leftEpoch - rightEpoch;
+  return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
+}
 function processId(record) { return Number.isSafeInteger(record.process_id) ? record.process_id : 0; }
 function eventData(record) { return record.data && typeof record.data === 'object' && !Array.isArray(record.data) ? record.data : record; }
 
 function selectLegacyRun(events) {
-  const requests = events.filter((record) => record.event === 'gui_request_received').sort((a, b) => timestamp(a).localeCompare(timestamp(b)));
+  const requests = events.filter((record) => record.event === 'gui_request_received').sort(compareTimestamps);
   if (requests.length) {
     const request = requests.at(-1);
     const requestTime = timestamp(request);
@@ -26,14 +32,14 @@ function selectLegacyRun(events) {
       && (processId(record) === guiPid || (agentPid > 0 && processId(record) === agentPid)));
     return { events: selected, started: requestTime, guiPid, agentPid };
   }
-  const starts = events.filter((record) => record.event === 'agent_runner_started').sort((a, b) => timestamp(a).localeCompare(timestamp(b)));
+  const starts = events.filter((record) => record.event === 'agent_runner_started').sort(compareTimestamps);
   if (starts.length) {
     const start = starts.at(-1);
     const started = timestamp(start);
     const pid = processId(start);
     return { events: events.filter((record) => timestamp(record) >= started && processId(record) === pid), started, guiPid: 0, agentPid: pid };
   }
-  return { events: [...events].sort((a, b) => timestamp(a).localeCompare(timestamp(b))), started: '', guiPid: 0, agentPid: 0 };
+  return { events: [...events].sort(compareTimestamps), started: '', guiPid: 0, agentPid: 0 };
 }
 
 function safeFailure(record) {
@@ -68,7 +74,7 @@ export function diagnoseWorkflowLog(text, { logPath = '' } = {}) {
   let guiPid = 0;
   let agentPid = 0;
   if (currentRuns.length) {
-    currentRuns.sort((a, b) => timestamp(a).localeCompare(timestamp(b)));
+    currentRuns.sort(compareTimestamps);
     const latest = currentRuns.at(-1);
     workflowRunId = latest.workflow_run_id;
     runStartedUtc = timestamp(latest);

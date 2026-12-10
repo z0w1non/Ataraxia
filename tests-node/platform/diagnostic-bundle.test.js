@@ -66,6 +66,23 @@ test('直近の許可ログだけをSHA-256一覧付きZIPへ回収する', asyn
   } finally { await cleanup(); }
 });
 
+test('同時刻ログのZIP順はホストlocaleに左右されない', async () => {
+  const { root, cleanup } = await createOwnedTestDirectory('ataraxia-diagnostics-');
+  const logs = path.join(root, 'logs'); await mkdir(logs);
+  try {
+    const timestamp = new Date('2026-12-07T00:00:00.000Z');
+    const names = ['gui-error-Z.log', 'gui-error-a.log', 'gui-error-ä.log'];
+    for (const name of names) {
+      const file = path.join(logs, name);
+      await writeFile(file, name, { encoding: 'utf8' });
+      await utimes(file, timestamp, timestamp);
+    }
+    const output = await collectDiagnosticBundle({ logDirectory: logs, outputPath: path.join(root, 'bundle.zip'), now: () => timestamp });
+    const entries = readStoredZip(await readFile(output));
+    assert.deepEqual([...entries.keys()], ['diagnostics-manifest.json', 'gui-error-Z.log', 'gui-error-a.log', 'gui-error-ä.log']);
+  } finally { await cleanup(); }
+});
+
 test('ログがない場合と期間指定不正を拒否する', async () => {
   const { root, cleanup } = await createOwnedTestDirectory('ataraxia-diagnostics-');
   const logs = path.join(root, 'logs'); await mkdir(logs);

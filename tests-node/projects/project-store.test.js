@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { createProjectStore } from '../../src/application/project-store.js';
 
 function createMemoryProjectDependencies() {
@@ -12,10 +13,14 @@ function createMemoryProjectDependencies() {
   ]);
   const calls = [];
   const projectSettings = new Map();
+  const migrationMarkers = new Set();
   const fileSystem = {
     async listDirectories(directory) {
       calls.push(['list', directory]);
       return directories.get(directory) ?? [];
+    },
+    async inspectPath(filePath) {
+      return migrationMarkers.has(filePath) ? { isFile: true, isDirectory: false, isSymbolicLink: false } : null;
     },
     async createDirectory(directory) {
       calls.push(['create', directory]);
@@ -82,13 +87,24 @@ function createMemoryProjectDependencies() {
     isWithinDirectory: (root, candidate) => candidate.startsWith(`${root}/`)
       && !candidate.slice(root.length + 1).includes('/'),
   };
-  return { directories, calls, fileSystem, paths, projectSettings };
+  return { directories, calls, fileSystem, paths, projectSettings, migrationMarkers };
 }
 
 test('lists valid project folders without following links or exposing invalid names', async () => {
   const dependencies = createMemoryProjectDependencies();
   const store = createProjectStore({ root: '/data/projects', ...dependencies });
 
+  assert.deepEqual(await store.listProjectNames(), ['alpha', 'Beta']);
+});
+
+test('hides a project while its explicit migration progress marker exists and reveals it after publication', async () => {
+  const dependencies = createMemoryProjectDependencies();
+  const store = createProjectStore({ root: '/data/projects', ...dependencies });
+  const marker = path.join('/data/projects/Beta', '.ataraxia-migration-in-progress');
+  dependencies.migrationMarkers.add(marker);
+
+  assert.deepEqual(await store.listProjectNames(), ['alpha']);
+  dependencies.migrationMarkers.delete(marker);
   assert.deepEqual(await store.listProjectNames(), ['alpha', 'Beta']);
 });
 

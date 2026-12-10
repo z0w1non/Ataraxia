@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { isOsBackedSafeStorageAvailable } from './electron-safe-storage-capability.js';
 
 const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const tokenPattern = /^[^\0-\x1f\x7f]+$/u;
@@ -28,7 +29,6 @@ function digest(text) { return createHash('sha256').update(text, 'utf8').digest(
 export function createMcpCredentialVault({ safeStorage, fileSystem, credentialsDirectory, platform = process.platform } = {}) {
   if (!safeStorage || typeof safeStorage.isAsyncEncryptionAvailable !== 'function'
       || typeof safeStorage.encryptStringAsync !== 'function' || typeof safeStorage.decryptStringAsync !== 'function'
-      || (platform === 'linux' && typeof safeStorage.getSelectedStorageBackend !== 'function')
       || !fileSystem || typeof fileSystem.inspectPath !== 'function' || typeof fileSystem.readJson !== 'function'
       || typeof fileSystem.ensureDirectory !== 'function' || typeof fileSystem.writeJsonAtomically !== 'function'
       || typeof fileSystem.deleteFile !== 'function'
@@ -37,13 +37,7 @@ export function createMcpCredentialVault({ safeStorage, fileSystem, credentialsD
   }
 
   async function assertEncryptionAvailable() {
-    if (!await safeStorage.isAsyncEncryptionAvailable()) throw invalid('OS-backed credential encryption is unavailable.', 'MCP_CREDENTIAL_ENCRYPTION_UNAVAILABLE');
-    if (platform === 'linux') {
-      const backend = safeStorage.getSelectedStorageBackend();
-      if (typeof backend !== 'string' || ['basic_text', 'unknown'].includes(backend)) {
-        throw invalid('OS-backed credential encryption is unavailable.', 'MCP_CREDENTIAL_ENCRYPTION_UNAVAILABLE');
-      }
-    }
+    if (!await isOsBackedSafeStorageAvailable({ safeStorage, platform })) throw invalid('OS-backed credential encryption is unavailable.', 'MCP_CREDENTIAL_ENCRYPTION_UNAVAILABLE');
   }
 
   function location(server) {

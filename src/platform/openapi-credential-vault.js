@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { validateOpenApiServer } from '../domain/openapi.js';
+import { isOsBackedSafeStorageAvailable } from './electron-safe-storage-capability.js';
 
 function invalid(message, code = 'OPENAPI_CREDENTIAL_INVALID') {
   return Object.assign(new TypeError(message), { code });
@@ -9,7 +10,6 @@ function invalid(message, code = 'OPENAPI_CREDENTIAL_INVALID') {
 export function createOpenApiCredentialVault({ safeStorage, fileSystem, credentialsDirectory, platform = process.platform } = {}) {
   if (!safeStorage || typeof safeStorage.isAsyncEncryptionAvailable !== 'function'
       || typeof safeStorage.encryptStringAsync !== 'function' || typeof safeStorage.decryptStringAsync !== 'function'
-      || (platform === 'linux' && typeof safeStorage.getSelectedStorageBackend !== 'function')
       || !fileSystem || typeof fileSystem.inspectPath !== 'function' || typeof fileSystem.readJson !== 'function'
       || typeof fileSystem.ensureDirectory !== 'function' || typeof fileSystem.writeJsonAtomically !== 'function'
       || typeof fileSystem.deleteFile !== 'function' || typeof credentialsDirectory !== 'string' || !credentialsDirectory) {
@@ -24,11 +24,7 @@ export function createOpenApiCredentialVault({ safeStorage, fileSystem, credenti
   }
 
   async function assertEncryptionAvailable() {
-    if (!await safeStorage.isAsyncEncryptionAvailable()) throw invalid('OS-backed credential encryption is unavailable', 'OPENAPI_CREDENTIAL_ENCRYPTION_UNAVAILABLE');
-    if (platform === 'linux') {
-      const backend = safeStorage.getSelectedStorageBackend();
-      if (typeof backend !== 'string' || ['basic_text', 'unknown'].includes(backend)) throw invalid('OS-backed credential encryption is unavailable', 'OPENAPI_CREDENTIAL_ENCRYPTION_UNAVAILABLE');
-    }
+    if (!await isOsBackedSafeStorageAvailable({ safeStorage, platform })) throw invalid('OS-backed credential encryption is unavailable', 'OPENAPI_CREDENTIAL_ENCRYPTION_UNAVAILABLE');
   }
 
   async function readRecord(target) {

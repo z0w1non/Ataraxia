@@ -7,9 +7,9 @@ const markup = await readFile(new URL('../../src/electron/index.html', import.me
 
 test('個人メモリGUI smokeは種類・分類pathを絞り込み、0件時に古い候補を無効化する', () => {
   const flow = source.match(/const memoryInitialResultsDeadline[\s\S]*?const personalMemoryInsertedWithoutSending/u)?.[0] ?? '';
-  assert.match(flow, /memoryType\.value\s*=\s*'user'/u,
+  assert.match(flow, /__ataraxiaGuiSmokeSetValue\('#personal-memory-search-type', 'user'\)/u,
     '種類フィルターを実UIで切り替えてください');
-  assert.match(flow, /memoryPath\.value\s*=\s*'writing\/ataraxia'/u,
+  assert.match(flow, /__ataraxiaGuiSmokeSetValue\('#personal-memory-search-path', 'writing\/ataraxia'\)/u,
     '分類pathフィルターを実UIで切り替えてください');
   assert.match(flow, /personalMemoryTypeFilterApplied/u,
     '種類検索がuser候補だけを返すことを結果IDで確認してください');
