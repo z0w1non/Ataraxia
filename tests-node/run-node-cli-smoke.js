@@ -79,7 +79,7 @@ try {
   const xdgConfigHome = path.join(ownedRoot, 'xdg-config');
   for (const directory of [homeDirectory, localAppData, xdgConfigHome]) await mkdir(directory, { recursive: false });
   const configPath = path.join(ownedRoot, 'config.json');
-  const config = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'config.example.json'), 'utf8'));
+  const config = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8'));
   config.project_name = `CliSmoke${ownerId.slice(0, 10)}`;
   await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
   const environment = { ...process.env, HOME: homeDirectory, LOCALAPPDATA: localAppData,
@@ -181,3 +181,4 @@ if (failure) {
   console.error(`Node CLI process smoke failed${failure?.code ? ` (${failure.code})` : ''}.`);
   process.exitCode = 1;
 }
+

@@ -1,7 +1,7 @@
 import { MODEL_REQUEST_PARAMETER_RULES } from '../domain/model-request-parameters.js';
 
 const fields = Object.freeze([
-  ['context_size', 'context_size', 256], ['max_tokens', 'max_tokens', 256],
+  ['context_size', 'context_size', 256], ['max_tokens', 'max_tokens', 1],
   ['temperature', 'temperature', 0.1], ['top_p', 'top_p', 0.05], ['top_k', 'top_k', 10],
   ['presence_penalty', 'presence_penalty', 0.2], ['frequency_penalty', 'frequency_penalty', 0.2],
   ['repetition_penalty', 'repetition_penalty', 0.1], ['seed', 'seed', null],
@@ -24,13 +24,14 @@ export function createModelParameterFields({ document, grid, stopInput, translat
     label.textContent = translate(messages[`gui_param_${labelKey}`]);
     input.id = id;
     input.name = name;
+    input.setAttribute('form', 'model-settings-form');
     input.type = 'number';
     input.min = String(rule.min);
     input.max = String(rule.max);
     input.step = String(rule.step);
     input.required = true;
     input.setAttribute('aria-label', translate(messages[`gui_param_${labelKey}`]));
-    input.title = translate(messages[`gui_param_help_${labelKey}`]);
+    input.setAttribute('data-tooltip', translate(messages[`gui_param_help_${labelKey}`]));
     wrapper.append(label, input);
     if (sliderStep !== null) {
       const slider = document.createElement('input');
@@ -45,6 +46,8 @@ export function createModelParameterFields({ document, grid, stopInput, translat
       const automaticButton = document.createElement('button');
       automaticButton.id = 'model-parameter-seed-auto';
       automaticButton.type = 'button';
+      automaticButton.className = 'button-with-icon';
+      automaticButton.dataset.icon = 'dice';
       automaticButton.textContent = translate(messages.gui_param_seed_auto);
       automaticButton.addEventListener('click', () => {
         input.value = '-1';

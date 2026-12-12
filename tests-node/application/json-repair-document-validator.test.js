@@ -12,7 +12,7 @@ import { createJsonRepairSeed } from '../../src/domain/json-repair-seeds.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const templateSeeds = {
-  config: JSON.parse(readFileSync(path.join(repositoryRoot, 'configs', 'config.example.json'), 'utf8')),
+  config: JSON.parse(readFileSync(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8')),
   kobold_settings: JSON.parse(readFileSync(path.join(repositoryRoot, 'configs', 'koboldcpp-settings.json'), 'utf8')),
 };
 const validator = createJsonRepairDocumentValidator({ templateSeeds, validateParameters: validateModelRequestParameters, pathApi: path });
@@ -20,7 +20,7 @@ const template = async (name) => JSON.parse(await readFile(path.join(repositoryR
 
 test('validates every explicitly repairable user document kind and rejects malformed nested candidates', async () => {
   const settings = await template('koboldcpp-settings.json');
-  const config = await template('config.example.json');
+  const config = await template('config.defaults.json');
   const harness = await template('agent-harness.json');
   const sessionPath = 'C:/projects/P/sessions/session-a/session.json';
   const taskPath = 'C:/projects/P/sessions/session-a.task.json';
@@ -105,3 +105,4 @@ test('passes the actual Session file path through approval and atomically repair
   assert.equal(result.applied, true);
   assert.equal(JSON.parse(files.get(sessionPath).toString()).id, 'session-a');
 });
+

@@ -231,9 +231,10 @@ test('未操作要素は非表示・切離しの理由をMainとEnglish Renderer
     '未操作フォームのread-only状態を要約へ保存してください');
 });
 
-test('操作到達率に数えるキーボード説明Disclosureを実クリックで開閉する', async () => {
+test('キーボード説明はHelpメニューからモーダルを開閉する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  assert.match(main, /const summary = document\.querySelector\('#keyboard-shortcuts-details > summary'\);[\s\S]{0,240}summary\.click\(\)[\s\S]{0,220}details\.open === originalOpen/u);
+  assert.match(main, /englishMenu \? 'Help' : 'ヘルプ'[\s\S]{0,450}id: 'keyboard-shortcuts'[\s\S]{0,220}webContents\.send\('ataraxia:menu:keyboard-shortcuts'\)/u);
+  assert.match(main, /const dialog = document\.querySelector\('#keyboard-shortcuts-dialog'\);[\s\S]{0,240}dialog\.close\(\)/u);
 });
 
 test('GUI smokeのフォーム入力はvalue代入で止めず、実入力イベントを経由する', async () => {
@@ -311,8 +312,8 @@ test('MCP resource/prompt smokeはclose buttonで取消し、draftとfocusを保
     '取消後にprompt dialogを再び開き、本来の取得操作を実行してください');
   assert.match(main, /mcpResourceCancelClosedAndFocusReturned:\s*resourceCancelClosedAndFocusReturned/u);
   assert.match(main, /mcpPromptCancelClosedAndFocusReturned:\s*promptCancelClosedAndFocusReturned/u);
-  assert.match(flow, /if\s*\(!mcpSettingsPanel\.hidden\)\s*mcpSettingsToggle\.click\(\)[\s\S]{0,120}mcpSettingsReturnedToConversation/u,
-    'MCP操作後に会話画面へ戻ってからproject操作を続けてください');
+  assert.match(flow, /if\s*\(!mcpSettingsPanel\.hidden\)\s*document\.querySelector\('#settings-close'\)\.click\(\)[\s\S]{0,120}mcpSettingsReturnedToConversation/u,
+    'MCP操作後は設定画面の閉じるボタンで会話へ戻ってください');
 });
 
 test('実配置証跡に画面配置とdialog配置のaudit結果を両方保存する', () => {
@@ -475,8 +476,8 @@ test('Sessionプリセットsmokeは一覧取得だけでなく保存buttonの�
   assert.ok(flow.includes('const sessionPresetSave = presetPanel?.querySelector(\'button\')'));
   assert.ok(/while \(Date\.now\(\) < presetLoadDeadline[\s\S]*?sessionPresetSave\?\.disabled/u.test(flow),
     '非同期loadが操作可能になるまでクリック前に待つこと');
-  assert.ok(/if \(presetPanel && !presetPanel\.open\) presetPanel\.querySelector\('summary'\)\?\.click\(\)/u.test(flow),
-    'すでに開いたdetailsを誤って閉じないこと');
+  assert.ok(/data-session-submenu-trigger="model-parameter-preset"[\s\S]{0,500}presetTrigger\?\.click\(\)/u.test(flow),
+    'model presetのサブメニューをtriggerから開くこと');
   assert.ok(flow.includes('const sessionPresetButton = [...(selectedSessionRow?.querySelectorAll(\'[data-session-select]\') ?? [])]'),
     'プリセット操作は対象Sessionの選択ボタンから同じSession行へ結び付けること');
   assert.ok(flow.includes('const sessionPresetRow = sessionPresetButton?.closest(\'li\')'));
@@ -505,7 +506,7 @@ test('Session行の再描画後は現行DOMからクイック依頼管理を取�
     '状態更新で差し替わったProject行を現行documentから再取得してください');
   assert.ok(flow.includes('const quickManager = currentProjectRow?.querySelector(\'.quick-request-manager\')'));
   assert.ok(flow.includes("const quickStatus = quickManager?.querySelector('[role=\"status\"]')"));
-  assert.ok(/if \(!currentProjectRow \|\| !quickManager \|\| !quickStatus\)\s*\{/u.test(flow),
+  assert.ok(/if \(!currentProjectRow \|\| !quickManager\?\.open \|\| !quickStatus\)\s*\{/u.test(flow),
     '必要な操作要素がない時にnullのtextContent参照で失敗しないでください');
 });
 

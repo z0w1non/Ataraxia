@@ -43,7 +43,7 @@ function readStoredZip(bytes) {
   return entries;
 }
 
-test('直近の許可ログだけをSHA-256一覧付きZIPへ回収する', async () => {
+test('統合JSONLだけをSHA-256一覧付きZIPへ回収する', async () => {
   const { root, cleanup } = await createOwnedTestDirectory('ataraxia-diagnostics-');
   const logs = path.join(root, 'logs'); await mkdir(logs);
   const basePaths = createNodePathAdapter({ platform: process.platform });
@@ -63,17 +63,17 @@ test('直近の許可ログだけをSHA-256一覧付きZIPへ回収する', asyn
     const bytes = await readFile(output);
     assert.equal(bytes.readUInt32LE(0), 0x04034b50);
     const entries = readStoredZip(bytes);
-    assert.deepEqual([...entries.keys()], ['diagnostics-manifest.json', 'ataraxia-startup.jsonl', 'gui-error-app.log']);
+    assert.deepEqual([...entries.keys()], ['diagnostics-manifest.json', 'ataraxia-startup.jsonl']);
     assert.match(entries.get('ataraxia-startup.jsonl').toString('utf8'), /application-bootstrap-failed/u);
     const manifest = JSON.parse(entries.get('diagnostics-manifest.json').toString('utf8'));
     assert.equal(manifest.node_version, process.version);
-    assert.deepEqual(manifest.included_logs.map((item) => item.name), ['ataraxia-startup.jsonl', 'gui-error-app.log']);
+    assert.deepEqual(manifest.included_logs.map((item) => item.name), ['ataraxia-startup.jsonl']);
     assert.equal(manifest.included_logs[0].sha256, createHash('sha256').update(startup).digest('hex'));
     await assert.rejects(collectDiagnosticBundle({ logDirectory: logs, outputPath: output }), { code: 'EEXIST' });
   } finally { await cleanup(); }
 });
 
-test('同時刻ログのZIP順はホストlocaleに左右されない', async () => {
+test('旧形式ログを診断ZIPへ混在させない', async () => {
   const { root, cleanup } = await createOwnedTestDirectory('ataraxia-diagnostics-');
   const logs = path.join(root, 'logs'); await mkdir(logs);
   try {
@@ -84,9 +84,8 @@ test('同時刻ログのZIP順はホストlocaleに左右されない', async ()
       await writeFile(file, name, { encoding: 'utf8' });
       await utimes(file, timestamp, timestamp);
     }
-    const output = await collectDiagnosticBundle({ logDirectory: logs, outputPath: path.join(root, 'bundle.zip'), now: () => timestamp });
-    const entries = readStoredZip(await readFile(output));
-    assert.deepEqual([...entries.keys()], ['diagnostics-manifest.json', 'gui-error-Z.log', 'gui-error-a.log', 'gui-error-ä.log']);
+    await assert.rejects(collectDiagnosticBundle({ logDirectory: logs, outputPath: path.join(root, 'no-logs.zip'), now: () => timestamp }),
+      /No Ataraxia diagnostic logs/u);
   } finally { await cleanup(); }
 });
 

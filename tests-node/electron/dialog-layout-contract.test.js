@@ -30,7 +30,7 @@ test('全てのnative dialogは共有surface・枠線・余白・scrimを引き�
   assert.match(base, /font:\s*inherit/u);
   assert.match(styles, /(?:^|\n)dialog::backdrop\s*\{[^}]*background:\s*var\(--dialog-backdrop/u,
     '全dialogへ同じ背景scrimを適用してください');
-  assert.equal([...html.matchAll(/<dialog\b/giu)].length, 40,
+  assert.equal([...html.matchAll(/<dialog\b/giu)].length, 44,
     '固定dialogの全件に共通基底が継承される状態を監査してください');
 });
 

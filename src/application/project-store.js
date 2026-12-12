@@ -93,10 +93,6 @@ export function createProjectStore({ root, fileSystem, paths }) {
     if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) {
       throw Object.assign(new TypeError('Project settings must be a JSON object.'), { code: 'PROJECT_SETTINGS_INVALID' });
     }
-    if (Object.hasOwn(settings, 'core_workflow_enabled')
-        && typeof settings.core_workflow_enabled !== 'boolean') {
-      throw Object.assign(new TypeError('Core workflow setting must be a boolean.'), { code: 'PROJECT_SETTINGS_INVALID' });
-    }
     return settings;
   }
 
@@ -111,10 +107,12 @@ export function createProjectStore({ root, fileSystem, paths }) {
     try {
       settings = validateProjectSettings(await fileSystem.readJson(settingsPath));
     } catch (error) {
-      if (error?.code === 'ENOENT') return { core_workflow_enabled: true };
+      if (error?.code === 'ENOENT') return {};
       throw error;
     }
-    return { core_workflow_enabled: true, ...settings };
+    const projectSettings = { ...settings };
+    delete projectSettings.core_workflow_enabled;
+    return projectSettings;
   }
 
   async function getPromptVersionMetadata(projectName) {
@@ -142,28 +140,6 @@ export function createProjectStore({ root, fileSystem, paths }) {
       await fileSystem.writeJsonAtomically(settingsPath, updated);
       return structuredClone(updated);
     });
-  }
-
-  async function updateProjectSettingsExclusive(projectName, patch) {
-    if (patch === null || typeof patch !== 'object' || Array.isArray(patch)
-        || Object.keys(patch).length !== 1 || !Object.hasOwn(patch, 'core_workflow_enabled')
-        || typeof patch.core_workflow_enabled !== 'boolean') {
-      throw Object.assign(new TypeError('Unsupported or invalid project settings update.'), { code: 'PROJECT_SETTINGS_INVALID' });
-    }
-    const current = await readProjectSettings(projectName);
-    const updated = validateProjectSettings({ ...current, ...patch });
-    const existingName = await findExistingProjectName(projectName);
-    const projectPath = resolveProjectPath(existingName);
-    const settingsPath = paths.resolveProjectSettingsPath(root, existingName);
-    if (!paths.isWithinDirectory(projectPath, settingsPath)) {
-      throw new RangeError('Project settings path is outside the projects directory.');
-    }
-    await fileSystem.writeJsonAtomically(settingsPath, updated);
-    return updated;
-  }
-
-  function updateProjectSettings(projectName, patch) {
-    return enqueueMutation(() => updateProjectSettingsExclusive(projectName, patch));
   }
 
   function setDefaultAgentProfile(projectName, profile) {
@@ -282,7 +258,6 @@ export function createProjectStore({ root, fileSystem, paths }) {
     renameProject,
     deleteProject,
     getProjectSettings: readProjectSettings,
-    updateProjectSettings,
     getProjectQuickRequests,
     setProjectQuickRequests,
     getPromptComponents: getProjectPromptComponents,

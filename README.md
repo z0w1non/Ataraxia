@@ -106,7 +106,7 @@ Node.js/Electron経路のモデル設定には、配置済みGGUF・音声認識
 
 ## 初期設定
 
-Electron版の既定設定はWindowsでは`%LOCALAPPDATA%\Ataraxia\config.json`、他OSではElectron user data配下の`config.json`です。`configs/config.example.json`と`configs/koboldcpp-settings.json`を初回設定の雛形として利用できます。別設定を使う場合は`Ataraxia.exe --config <path>`、開発起動では`npm start -- --config <path>`を指定します。同じ設定pathは一つのinstanceに集約され、異なる設定pathは別Windowで同時起動できます。既定のプロジェクト名は`Ataraxia`です。必要に応じて言語と書式設定を変更します。KoboldCppへの接続、モデル、起動引数、生成パラメータは設定内の`koboldcpp_settings_path`が指すJSONで設定します。`agent_harness_path`も含め、相対pathは選択した設定ファイルのディレクトリ基準です。`connection_profiles`に複数のループバック接続先を定義すると、GUIの「接続プロファイル」からプロトコルとOpenAI Chat Completions互換APIのホスト・ポート・生成パス・任意のモデルID・Tokenizer要求契約を切り替えられます。トークン計測は既定でKoboldCppの`/api/extra/tokencount`を使います。LM StudioではToken計測形式に`lmstudio-sdk`を指定すると、選択したモデルのチャットテンプレート適用後に公式Node SDKで数えます。SDKはソースツリー外へ`npm install --prefix "$env:APPDATA/Ataraxia/lmstudio-sdk" @lmstudio/sdk`で導入し、`ATARAXIA_LMSTUDIO_SDK_ROOT`を同prefixの`node_modules`へ設定してください。`active_connection_profile_id` は選択中のプロファイルIDです。接続プロファイルの切替はモデルファイル選択を変更しません。設定画面からループバック接続先を追加・編集・削除できます。接続テストは`GET /v1/models`を使い、選択モデルの応答有無を生成要求なしで確認します。新規追加した接続先は検証後に選択され、削除時は明示的な確認を行い、最後の接続先は削除できません。
+Electron版の既定設定はWindowsでは`%LOCALAPPDATA%\Ataraxia\config.json`、他OSではElectron user data配下の`config.json`です。`configs/config.defaults.json`を設定初期値の正本として使います。設定画面から`config.json`の全項目を意味別に編集でき、「アプリケーション」タブの「全設定を初期化」でCoreワークフローを含む全項目を初期値へ戻せます。操作後はアプリを再起動します。`configs/koboldcpp-settings.json`はモデル設定の初回値です。別設定を使う場合は`Ataraxia.exe --config <path>`、開発起動では`npm start -- --config <path>`を指定します。同じ設定pathは一つのinstanceに集約され、異なる設定pathは別Windowで同時起動できます。既定のプロジェクト名は`Ataraxia`です。必要に応じて言語と書式設定を変更します。KoboldCppへの接続、モデル、起動引数、生成パラメータは設定内の`koboldcpp_settings_path`が指すJSONで設定します。`agent_harness_path`も含め、相対pathは選択した設定ファイルのディレクトリ基準です。`connection_profiles`に複数のループバック接続先を定義すると、GUIの「接続プロファイル」からプロトコルとOpenAI Chat Completions互換APIのホスト・ポート・生成パス・任意のモデルID・Tokenizer要求契約を切り替えられます。トークン計測は既定でKoboldCppの`/api/extra/tokencount`を使います。LM StudioではToken計測形式に`lmstudio-sdk`を指定すると、選択したモデルのチャットテンプレート適用後に公式Node SDKで数えます。SDKはソースツリー外へ`npm install --prefix "$env:APPDATA/Ataraxia/lmstudio-sdk" @lmstudio/sdk`で導入し、`ATARAXIA_LMSTUDIO_SDK_ROOT`を同prefixの`node_modules`へ設定してください。`active_connection_profile_id` は選択中のプロファイルIDです。接続プロファイルの切替はモデルファイル選択を変更しません。設定画面からループバック接続先を追加・編集・削除できます。接続テストは`GET /v1/models`を使い、選択モデルの応答有無を生成要求なしで確認します。新規追加した接続先は検証後に選択され、削除時は明示的な確認を行い、最後の接続先は削除できません。
 
 プロジェクトごとに定型依頼を登録でき、入力欄の定型依頼一覧から選ぶと、`{{project}}`、`{{session}}`、`{{request}}`、`{{date}}`、`{{time}}`、`{{CURRENT_DATE}}`、`{{CURRENT_TIME}}`や小文字snake_caseの変数を展開して、現在のキャレット位置へ依頼文を挿入します。`select`、`number`、`checkbox`などの型宣言と値制約を利用できます。ユーザー変数は共有入力ダイアログで入力し、値はテンプレートへ保存しません。未対応macroは説明付きで拒否します。挿入後に内容を編集してから送信できます。
 
@@ -132,6 +132,8 @@ pwsh -File .\scripts\Initialize-KoboldCpp.ps1
 
 ## GUI
 
+Electronは起動時に生成画面を表示し、左側でプロジェクトとセッション、右側で会話を扱います。生成画面の「設定を開く」ボタンから設定画面へ移動するとプロジェクト欄と会話欄を隠し、画面右上の閉じるアイコンで生成画面へ戻ります。設定画面では表示、モデル接続、生成、MCP、コマンド許可規則、OpenAPI、Web検索を同列のナビゲーションから切り替えます。設定検索と全体のCoreワークフロー設定は画面上部に残ります。ウィンドウのHelpメニューからキーボードショートカットをモーダルで確認できます。新規プロジェクトは作成アイコンから名前を入力して作成し、名前変更や新しいSessionなどの操作はプロジェクトの右クリックメニューから選びます。
+
 会話メニューの「Webを検索」からSearXNG互換検索を明示的に実行できます。検索前にクエリを編集でき、結果は選択したものだけを未検証の参考情報として入力欄へ追加します。1件の検索結果を選ぶと、その公開HTTPSページを明示的に読み、本文プレビューで確認してから入力欄へ追加できます。ページ本文は未検証の参考データとして扱い、HTMLを実行せず、通常の会話送信ではWeb通信を行いません。利用するには設定画面のモデル設定でWeb検索を有効にし、SearXNGのURLを指定してください。エンドポイントはHTTPS、またはループバック上のHTTPに限ります。SearXNG側でJSON形式を有効にしてください。
 
 MCP連携のNode.js/Electron移行は進行中です。stdioとStreamable HTTPでサーバー設定、明示的なtools/list取得、サーバー・ツール・全引数を確認するtools/callの個別承認、未検証結果の別表示に対応します。HTTPはloopbackまたはHTTPSに制限し、redirect、過大応答、非対応protocolを拒否します。stdioはコマンド許可ID・引数規則を検証し、shellなしで起動して環境変数をcurateします。resources一覧・template・読取とprompts一覧・schema検証付き取得を明示操作で行い、読み取り専用previewから利用者が選んだ場合だけComposerへ挿入します。Windows上の127.0.0.1実サーバーとのtools/resources/prompts HTTP統合smokeとWindowsデスクトップGUIでのprompt表示・明示挿入smokeは通過済みです。OAuth、外部MCP server、macOS/Linuxは未確認です。
@@ -156,14 +158,14 @@ MCP連携のNode.js/Electron移行は進行中です。stdioとStreamable HTTP�
 
 開発環境ではリポジトリ直下で `npm start` を実行します。現時点の利用者向けWindows x64版は `dist/electron-windows-x64/Ataraxia-win32-x64/Ataraxia.exe` です。macOS/Linux用の起動bundleは全機能の移行と各OSでの受け入れ確認後に用意します。
 
-現行Electron版では、直近Workflowの開始・完了Roleと失敗コードを、依頼本文や例外メッセージを出力せず診断できます。配布版はレポートJSONを作成してExplorerに表示します。ソース環境ではJSONを標準出力し、旧PowerShellログを調べる場合は `--log-path` でファイルを指定します。
+現行Electron版では、統合JSONLに記録した直近Workflowの開始・完了Roleと失敗コードを、依頼本文や例外メッセージを出力せず診断できます。配布版はレポートJSONを作成してExplorerに表示し、ソース環境ではJSONを標準出力します。
 
 ```powershell
 Ataraxia.exe --diagnose-workflow
 npm run workflow:diagnose
 ```
 
-Electron移行中の旧WPFログもNode.js診断で読めます。既定ログが使えない場合は旧`gui-workflow-debug.jsonl`を選び、別ログは `npm run workflow:diagnose -- --log-path <path>` で指定します。
+Electronの起動、実行、ワークフロー、起動失敗の診断記録は `%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl` に統合されます。`npm run workflow:diagnose` はこのファイルを読みます。診断ログZIPも同ファイルだけを収録します。
 
 Electron版の起動失敗・未処理例外はダイアログを表示せず診断ログへ記録します。Windowsでは `%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl`、macOS/LinuxではElectronのuserData配下です。配布版は `Ataraxia.exe --collect-diagnostics` で起動ログを含むZIPを作成してExplorerに表示できます。ソース作業環境では `npm run diagnostics:collect` を使えます。回収内容に設定・プロジェクトデータは含まず、自動送信もしません。共有前にZIPの内容を確認してください。旧PowerShell/WPFの記述と移行状況は[移行台帳](docs/NODEJS_MIGRATION_TRACEABILITY.md)を参照してください。
 
@@ -391,3 +393,5 @@ ChromiumのNarrationはシステム音声一覧が非同期で届く環境を考
 Nodeのパス抽象化はファイル選択・文書添付にも適用され、OS別のpath同一性で添付と自動検索結果を重複排除します。POSIXでは大文字小文字の違うファイル名を別として扱います。
 
 Electron起動時の設定と起動前診断は共通Node Path Adapterでパスを解決します。Windows source GUI smokeは最新変更後に85,525 msで成功し、表示・有効な31操作をすべて実行しました。
+
+

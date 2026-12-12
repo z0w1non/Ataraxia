@@ -42,7 +42,7 @@ export async function runAtaraxiaCli({ args = process.argv.slice(2), env = proce
   try { appConfig = parseJson(await readFile(configPath, 'utf8'), 'Application config'); }
   catch (error) {
     if (error?.code !== 'ENOENT' || command.configPath) throw error;
-    appConfig = parseJson(await readFile(path.join(repositoryRoot, 'configs', 'config.example.json'), 'utf8'), 'Example config');
+    appConfig = parseJson(await readFile(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8'), 'Example config');
   }
   const localeName = resolveInterfaceLocaleName(appConfig.interface_language ?? 'Japanese');
   const [roleContracts, locale] = await Promise.all([
@@ -59,11 +59,7 @@ export async function runAtaraxiaCli({ args = process.argv.slice(2), env = proce
   const sessionApplication = createCliSessionApplication({ projectStore,
     sessionApplication: createSessionApplication(sessionStore, { createBranchId: randomUUID }) });
   const logger = createDiagnosticLogger({ logDirectory: path.join(userDataRoot, 'logs') });
-  const workflowDebugLogPath = command.workflowDebugLogPath
-    ? paths.pathApi.resolve(command.workflowDebugLogPath)
-    : paths.pathApi.join(userDataRoot, 'logs', 'gui-workflow-debug.jsonl');
-  const workflowLogger = createDiagnosticLogger({ logDirectory: paths.pathApi.dirname(workflowDebugLogPath),
-    fileName: paths.pathApi.basename(workflowDebugLogPath) });
+  const workflowLogger = logger;
   let runtime;
   try {
     logger.write('node-cli-started', { command: command.command, project: command.projectName ?? appConfig.project_name ?? '' });
@@ -122,3 +118,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   try { await runAtaraxiaCli(); }
   catch { process.exitCode = 1; }
 }
+

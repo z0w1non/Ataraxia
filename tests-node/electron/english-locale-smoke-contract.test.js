@@ -40,7 +40,7 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
   assert.match(main, /matchedProjectCount\s*===\s*expectedProjectCount/u);
   assert.match(main, /accessibleNames\.sessionStatus\s*===\s*currentSessionTitle\s*\+\s*' status'/u);
   assert.match(main, /accessibleNames\.workflow\s*===\s*'Enable the Core workflow for '\s*\+\s*projectName/u);
-  assert.match(main, /sessionActionsAccessibleName\s*=\s*currentSessionDetails\?\.querySelector\(':scope > summary'\)/u);
+  assert.match(main, /sessionActionsAccessibleName\s*=\s*currentSessionDetails\?\.querySelector\('\[data-session-actions-trigger\]'\)/u);
   assert.match(main, /accessibleNames\.sessionActions\s*===\s*'More actions for '\s*\+\s*currentSessionTitle/u);
   assert.match(main, /accessibleNames\.archivedSessions\s*===\s*projectName\s*\+\s*' archived sessions'/u);
   assert.ok(main.includes("!/[ぁ-んァ-ン一-龯]/u.test(accessibleNames.session)"));
@@ -90,8 +90,8 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
     '重複拒否後にdialogを保ち、重複項目の除去後はcatalogが変わらないことを検査してください');
   assert.match(main, /duplicateProfileRemovalStatus\s*===\s*'There are no profiles to save\.'/u,
     '重複候補を取り除いた後の空取込statusを確認してください');
-  assert.match(main, /let exportMenuElement = document\.querySelector\('\.session-export-menu\[open\]'\);\s*if \(!exportMenuElement\)\s*\{[\s\S]{0,260}closedExportMenu\?\.querySelector\('summary'\)\?\.click\(\)/u,
-    '実際に開いたエクスポートメニューの配置を計測してください');
+  assert.match(main, /let exportMenuElement = document\.querySelector\('\.session-export-menu:popover-open'\);\s*if \(!exportMenuElement\)\s*\{[\s\S]{0,800}exportTrigger\?\.click\(\)/u,
+    '実際に開いたエクスポートサブメニューの配置を計測してください');
   assert.match(projectUi, /agentProfileImportDialog\.close\('saved'\); finish\(\); await refreshProjects\(\); projectStatus\.textContent\s*=\s*savedStatus/u,
     'profile catalogを再描画しても取込結果の成功statusを消さないでください');
   assert.match(main, /\['Not set', 'Backlog', 'To do', 'In progress', 'Waiting', 'Done'\]/u);
@@ -172,14 +172,15 @@ test('英語locale画面で表示中の操作要素を実操作し未操作を�
   const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
   const localeFlow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
   assert.match(localeFlow, /skipNavigationLink\?\.click\(\)/u);
-  for (const detailsId of ['keyboard-shortcuts-details', 'session-search-syntax-details',
-    'reference-tools-details', 'media-tools-details']) {
+  assert.match(localeFlow, /shortcutsDialog\.showModal\(\)/u, 'ショートカットをモーダルで表示してください');
+  assert.match(localeFlow, /syntaxTrigger\.focus\(\)/u, '検索構文のtooltipをfocus操作で表示してください');
+  for (const detailsId of ['reference-tools-details', 'media-tools-details']) {
     assert.ok(localeFlow.includes(`toggleDisclosureAndRestore('${detailsId}')`), `${detailsId}を英語画面で操作してください`);
   }
   for (const detailsId of ['recent-sessions-details', 'side-chat-details']) {
     assert.ok(localeFlow.includes(`document.querySelector('#${detailsId}')`), `${detailsId}を英語画面で操作してください`);
   }
-  for (const selector of ['#project-create-button', '#agent-profile-manage-open', '#agent-profile-import-openwebui',
+  for (const selector of ['#project-create-open', '#project-create-button', '#agent-profile-manage-open', '#agent-profile-import-openwebui',
     '#temporary-chat-open', '#workspace-reference-pick']) {
     assert.ok(localeFlow.includes(`document.querySelector('${selector}')`), `${selector}を英語画面で操作してください`);
   }

@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [string]$ConfigPath,
     [switch]$NoSplash,
@@ -548,7 +548,7 @@ function Show-AtaraxiaStartupSplash {
     $splash.FindName('SplashImage').Source=$coverImage
     $splash.Show();$script:splashShownAt=[Diagnostics.Stopwatch]::StartNew();return $splash
 }
-try { $languagePath=if(Test-AtaraxiaStoreFile $RuntimeConfig.Text $script:guiJsonFileStore){$RuntimeConfig.Text}else{Join-Path $projectRoot 'configs/config.example.json'}; $languageConfig=Read-AtaraxiaGuiJsonFile $languagePath; Set-AtaraxiaLanguage ([string]$languageConfig.interface_language) } catch { Set-AtaraxiaLanguage 'English' }; Load-AtaraxiaThemePreference
+try { $languagePath=if(Test-AtaraxiaStoreFile $RuntimeConfig.Text $script:guiJsonFileStore){$RuntimeConfig.Text}else{Join-Path $projectRoot 'configs/config.defaults.json'}; $languageConfig=Read-AtaraxiaGuiJsonFile $languagePath; Set-AtaraxiaLanguage ([string]$languageConfig.interface_language) } catch { Set-AtaraxiaLanguage 'English' }; Load-AtaraxiaThemePreference
 $script:splashWindow=$null
 if($guiStartupPlan.show_splash){$script:splashWindow=Show-AtaraxiaStartupSplash}
 Update-KoboldConnectionIndicator 'startup'
@@ -1949,3 +1949,4 @@ try {
     if($null -ne $script:koboldSetupProcess){$null=Stop-AtaraxiaGuiChildProcess $script:koboldSetupProcess 3000}
     if($null -ne $script:guiInstance){Exit-AtaraxiaGuiInstance $script:guiInstance}
 }
+

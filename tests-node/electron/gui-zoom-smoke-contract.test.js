@@ -19,14 +19,14 @@ test('GUI smoke measures responsive regions and composer at 200 percent zoom', a
   assert.match(main, /zoomEvaluation\.sidebar\.scrollHeight\s*>\s*zoomEvaluation\.sidebar\.clientHeight/u);
   assert.match(main, /zoomEvaluation\.sidebar\.overflowY/u);
   assert.match(main, /sessionControlElements\.map\(\(element\)\s*=>\s*\(\{\s*\.\.\.rect\(element\),\s*type:\s*element\.tagName\.toLowerCase\(\)/u,
-    '200% zoom auditへ操作型を渡し、選択操作と折りたたみ導線の両方を確認してください');
+    '200% zoom auditへ操作型を渡し、選択操作と階層menu導線の両方を確認してください');
   assert.match(main, /zoomEvaluation\.sidebar\.bottom\s*<=\s*zoomEvaluation\.primary\.top/u);
   assert.match(main, /zoomEvaluation\.projectList\.right\s*>\s*zoomEvaluation\.sidebar\.right/u);
   assert.match(main, /zoomEvaluation\.projectRow\.right\s*>\s*zoomEvaluation\.sidebar\.right/u);
   assert.match(main, /zoomEvaluation\.exportMenu\.right\s*>\s*zoomEvaluation\.projectRow\.right/u);
   assert.match(main, /const sessionRowElement = exportMenuElement\?\.closest\('li'\)/u,
-    'expanded export disclosureの属するSession行を測定してください');
-  assert.match(main, /sessionRowElement\.querySelectorAll\('button, select, summary'\)/u,
+    '開いたexport submenuの属するSession行を測定してください');
+  assert.match(main, /sessionRowElement\.querySelectorAll\('button, select'\)/u,
     '200%表示でSession行の実操作だけを採取してください');
   assert.match(main, /const sessionRow\s*=\s*sessionRowElement\s*\?\s*\{\s*\.\.\.rect\(sessionRowElement\),\s*controls:\s*sessionControls\s*\}\s*:\s*null/u);
   assert.match(main, /sessionRow\.scrollPath\s*=\s*\{\s*scrollport:\s*scrollportRect\(\),\s*scrollTop:\s*originalScrollTop,\s*maxScrollTop\s*\}/u,

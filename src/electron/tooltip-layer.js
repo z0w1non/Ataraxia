@@ -1,0 +1,142 @@
+export function initializeTooltipLayer(document, window) {
+  const layer = document.querySelector('#tooltip-layer');
+  if (!layer) throw new TypeError('The global tooltip layer is missing.');
+
+  const sharedTooltip = document.createElement('div');
+  sharedTooltip.id = 'shared-tooltip';
+  sharedTooltip.className = 'help-tooltip';
+  sharedTooltip.setAttribute('role', 'tooltip');
+  sharedTooltip.hidden = true;
+  const sharedTooltipContent = document.createElement('span');
+  sharedTooltipContent.className = 'help-tooltip-content';
+  sharedTooltip.append?.(sharedTooltipContent);
+  layer.append(sharedTooltip);
+
+  let activeTarget;
+  let activeTooltip;
+  let activePointerPoint;
+  const describedBy = new WeakMap();
+
+  function migrateNativeTitle(target) {
+    const nativeTitle = target.getAttribute?.('title');
+    if (!nativeTitle) return target.getAttribute?.('data-tooltip') ?? '';
+    target.setAttribute('data-tooltip', nativeTitle);
+    target.removeAttribute('title');
+    return nativeTitle;
+  }
+
+  for (const target of document.querySelectorAll('[title]')) migrateNativeTitle(target);
+
+  function position(target, tooltip) {
+    if (!target || !tooltip) return;
+    const targetBounds = target.getBoundingClientRect();
+    const tooltipBounds = tooltip.getBoundingClientRect();
+    const gap = 10;
+    const right = targetBounds.right + gap;
+    const left = targetBounds.left - tooltipBounds.width - gap;
+    const placeRight = right + tooltipBounds.width <= window.innerWidth - 8;
+    const x = placeRight
+      ? Math.max(20, right)
+      : Math.min(Math.max(20, left), Math.max(20, window.innerWidth - tooltipBounds.width - 20));
+    const y = Math.min(Math.max(20, targetBounds.top), Math.max(20, window.innerHeight - tooltipBounds.height - 8));
+    tooltip.style.left = `${x}px`;
+    tooltip.style.top = `${y}px`;
+  }
+
+  function positionAtPoint(x, y, tooltip) {
+    if (!tooltip || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const tooltipBounds = tooltip.getBoundingClientRect();
+    const gap = 10;
+    const placeRight = x + gap + tooltipBounds.width <= window.innerWidth - 8;
+    const left = placeRight
+      ? Math.max(20, x + gap)
+      : Math.min(Math.max(20, x - tooltipBounds.width - gap), Math.max(20, window.innerWidth - tooltipBounds.width - 20));
+    const top = Math.min(Math.max(20, y + gap), Math.max(20, window.innerHeight - tooltipBounds.height - 8));
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+  }
+
+  function hide(target) {
+    if (target && target !== activeTarget) return;
+    if (activeTooltip) {
+      activeTooltip.hidden = true;
+      activeTooltip.style.display = 'none';
+    }
+    if (activeTarget && activeTooltip === sharedTooltip) {
+      const previous = describedBy.get(activeTarget);
+      if (previous) activeTarget.setAttribute('aria-describedby', previous);
+      else activeTarget.removeAttribute('aria-describedby');
+      describedBy.delete(activeTarget);
+    }
+    activeTarget = undefined;
+    activeTooltip = undefined;
+    activePointerPoint = undefined;
+  }
+
+  function show(target, point) {
+    if (!target) return;
+    if (target.tagName === 'TEXTAREA' && String(target.value ?? '').length > 0) {
+      hide();
+      return;
+    }
+    const content = migrateNativeTitle(target);
+    if (!content) return;
+    if (activeTarget === target && activeTooltip) {
+      if (activeTooltip === sharedTooltip) sharedTooltipContent.textContent = content;
+      return;
+    }
+    hide();
+    activeTarget = target;
+    activeTooltip = sharedTooltip;
+    activePointerPoint = Number.isFinite(point?.x) && Number.isFinite(point?.y)
+      ? { x: point.x, y: point.y } : undefined;
+    sharedTooltipContent.textContent = content;
+    if (!describedBy.has(target)) describedBy.set(target, target.getAttribute?.('aria-describedby') ?? '');
+    const existing = (target.getAttribute?.('aria-describedby') ?? '').split(/\s+/u).filter(Boolean);
+    if (!existing.includes(sharedTooltip.id)) existing.push(sharedTooltip.id);
+    target.setAttribute?.('aria-describedby', existing.join(' '));
+    activeTooltip.hidden = false;
+    activeTooltip.style.display = 'block';
+    if (activePointerPoint) positionAtPoint(activePointerPoint.x, activePointerPoint.y, activeTooltip);
+    else position(target, activeTooltip);
+  }
+
+  const resolveTarget = (event) => event.target?.closest?.('[data-tooltip], [title]');
+  const onPointerOver = (event) => show(resolveTarget(event), { x: event.clientX, y: event.clientY });
+  const onPointerOut = (event) => {
+    const target = resolveTarget(event);
+    if (target && !target.contains?.(event.relatedTarget)) hide(target);
+  };
+  const onFocusIn = (event) => show(resolveTarget(event));
+  const onFocusOut = (event) => {
+    const target = resolveTarget(event);
+    if (target && !target.contains?.(event.relatedTarget)) hide(target);
+  };
+  document.addEventListener('pointerover', onPointerOver);
+  document.addEventListener('pointerout', onPointerOut);
+  document.addEventListener('focusin', onFocusIn);
+  document.addEventListener('focusout', onFocusOut);
+  document.addEventListener('input', (event) => {
+    if (event.target === activeTarget && activeTarget?.tagName === 'TEXTAREA'
+        && String(activeTarget.value ?? '').length > 0) hide(activeTarget);
+  });
+  const repositionActiveTooltip = () => {
+    if (activePointerPoint) positionAtPoint(activePointerPoint.x, activePointerPoint.y, activeTooltip);
+    else position(activeTarget, activeTooltip);
+  };
+  window.addEventListener('resize', repositionActiveTooltip);
+  window.addEventListener('scroll', repositionActiveTooltip, true);
+
+  const MutationObserver = window.MutationObserver;
+  if (MutationObserver && document.body) {
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.attributeName === 'title' && record.target.hasAttribute('title')) migrateNativeTitle(record.target);
+      }
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ['title'], subtree: true });
+  }
+
+  hide();
+  return Object.freeze({ show, hide, position: repositionActiveTooltip });
+}

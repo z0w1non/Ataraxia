@@ -12,8 +12,7 @@ test('project application exposes names without leaking local filesystem paths',
       return { previousName: oldName, name: newName, path: `C:/private/projects/${newName}` };
     },
     async deleteProject(name) { return { name }; },
-    async getProjectSettings(name) { return { name, core_workflow_enabled: true }; },
-    async updateProjectSettings(name, patch) { return { name, ...patch }; },
+    async getProjectSettings(name) { return { name }; },
     async getProjectQuickRequests() { return [{ id: 'one', name: 'One', request: 'Ask' }]; },
     async setProjectQuickRequests(name, templates) { return templates; },
   };
@@ -25,10 +24,7 @@ test('project application exposes names without leaking local filesystem paths',
     previousName: 'Alpha', name: 'Beta',
   });
   assert.deepEqual(await application.deleteProject('Beta'), { name: 'Beta' });
-  assert.deepEqual(await application.getProjectSettings('Alpha'), { name: 'Alpha', core_workflow_enabled: true });
-  assert.deepEqual(await application.setCoreWorkflowEnabled('Alpha', false), {
-    name: 'Alpha', core_workflow_enabled: false,
-  });
+  assert.deepEqual(await application.getProjectSettings('Alpha'), { name: 'Alpha' });
   assert.deepEqual(await application.getQuickRequests('Alpha'), [{ id: 'one', name: 'One', request: 'Ask' }]);
   assert.deepEqual(await application.setQuickRequests('Alpha', []), []);
 });
@@ -45,8 +41,7 @@ test('project application previews imports without persisting and delegates type
     async createProject(name) { return { name, path: '/private' }; },
     async renameProject(oldName, newName) { return { previousName: oldName, name: newName, path: '/private' }; },
     async deleteProject(name) { return { name }; },
-    async getProjectSettings() { return { core_workflow_enabled: true }; },
-    async updateProjectSettings(name, patch) { return { name, ...patch }; },
+    async getProjectSettings() { return {}; },
     async getProjectQuickRequests() { return [{ id: duplicateId, name: 'Existing', request: 'Keep' }]; },
     async setProjectQuickRequests(name, templates) { writes.push([name, templates]); return templates; },
   };

@@ -352,14 +352,18 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
   const statusControl = element(classificationContentLeft, classificationContentLeft + classificationTrackWidth, 162, 210);
   const priorityControl = element(classificationContentLeft + classificationTrackWidth + classificationColumnGap,
     classificationContentLeft + classificationContentWidth, 162, 210);
-  elements.sessionRow = { ...element(projectLeft, projectRight, 110, 220), classificationLayout: { display: 'flex',
-    flexWrap: 'wrap', gap: classificationColumnGap,
+  const actionsPopover = { left: projectLeft + 14, right: projectRight - 14, top: 340, bottom: 480,
+    width: projectRight - projectLeft - 28, height: 140 };
+  const popoverStatus = element(actionsPopover.left + 10, actionsPopover.left + 150, 350, 390);
+  const popoverPriority = element(actionsPopover.left + 158, actionsPopover.right - 10, 350, 390);
+  elements.sessionRow = { ...element(projectLeft, projectRight, 110, 220), actionsPopover, classificationLayout: { display: 'grid',
+    gap: classificationColumnGap,
     bounds: { left: classificationContentLeft, right: classificationContentLeft + classificationContentWidth,
       top: 158, bottom: 216 } }, controls: {
-    select: element(projectLeft + 8, projectRight - 8, 118, 154), status: statusControl, priority: priorityControl,
+    select: element(projectLeft + 8, projectRight - 56, 118, 154), status: popoverStatus, priority: popoverPriority,
   }, interactive: [
-    element(projectLeft + 8, projectRight - 8, 118, 154), statusControl, priorityControl,
-    element(projectLeft + 8, projectLeft + 140, 212, 236),
+    element(projectLeft + 8, projectRight - 56, 118, 154),
+    element(projectRight - 48, projectRight - 8, 118, 162),
   ] };
   const settingsView = name.endsWith('-settings');
   if (settingsView) {
@@ -418,17 +422,15 @@ function completeSnapshots() {
       const row = sample.elements.sessionRow;
       const collapsed = name.endsWith('-collapsed');
       const sessionActionsOpen = name.endsWith('-session-actions');
-      row.height = collapsed ? 130 : sessionActionsOpen ? 360 : 210;
+      row.height = 110;
       row.bottom = row.top + row.height;
       row.actionsOpen = sessionActionsOpen;
-      row.classificationLayout.display = sessionActionsOpen ? 'flex' : 'none';
+      row.classificationLayout.display = sessionActionsOpen ? 'grid' : 'none';
       if (!sessionActionsOpen) {
         row.controls.status = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, visible: false };
         row.controls.priority = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, visible: false };
-        row.interactive = [row.interactive[0], row.interactive[3]];
+        row.interactive = [row.interactive[0], row.interactive[1]];
       }
-      if (sessionActionsOpen) row.interactive.push({ left: 40, right: 120, top: row.top + 246,
-        bottom: row.top + 276, width: 80, height: 30 });
       if (name.startsWith('breakpoint-')) sample.interactionTargets = Object.fromEntries(
         ['buttons', 'disclosures', 'choiceLabels', 'formControls'].map((key) => [key,
           { count: 1, undersizedCount: 0, minimumWidth: 44, minimumHeight: 44 }]));
@@ -445,13 +447,13 @@ test('実Window寸法ごとのDOM配置を集め、最小Windowでの領域順�
   assert.equal(result.snapshots.find((sample) => sample.name === 'minimum-collapsed').expandedDetails.length, 0);
 });
 
-test('Sessionの状態と優先度は操作Disclosure内の折り返し領域へ配置する', () => {
+test('Sessionの状態と優先度はPopover内に収める', () => {
   const samples = completeSnapshots();
   const row = samples.find((sample) => sample.name === 'minimum-session-actions').elements.sessionRow;
-  row.classificationLayout.flexWrap = 'nowrap';
+  row.controls.priority.right = row.actionsPopover.right + 2;
   const result = assessLayoutSamples(samples);
-  assert.ok(result.failures.some((failure) => failure.includes('measured wrapping classification controls region')),
-    '操作Disclosure内の折り返し領域がない場合を拒否してください');
+  assert.ok(result.failures.some((failure) => failure.includes('classification controls extend beyond their measured overlay region')),
+    'Popoverからはみ出す操作を拒否してください');
 });
 
 test('200 percent表示の主画面と設定画面を実Window配置監査へ必須にする', () => {
@@ -547,10 +549,10 @@ test('設定画面で非表示のComposerは未解決Grid表記を配置失敗�
 
 test('Electronの実DOM配置サンプルはworkspaceとComposerの計算済みGrid規則を回収する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  assert.match(source, /layoutRules:\s*\{\s*workspace:\s*\{\s*display:\s*getComputedStyle\(document\.querySelector\('#app-workspace'\)\)\.display/u);
-  assert.match(source, /gridTemplateColumns:\s*getComputedStyle\(document\.querySelector\('#app-workspace'\)\)\.gridTemplateColumns/u);
-  assert.match(source, /columnGap:\s*getComputedStyle\(document\.querySelector\('#app-workspace'\)\)\.columnGap/u);
-  assert.match(source, /rowGap:\s*getComputedStyle\(document\.querySelector\('#app-workspace'\)\)\.rowGap/u);
+  assert.match(source, /layoutRules:\s*\{\s*workspace:\s*\{\s*display:\s*getComputedStyle\(document\.querySelector\('#secondary-view'\)\)\.display/u);
+  assert.match(source, /gridTemplateColumns:\s*getComputedStyle\(document\.querySelector\('#secondary-view'\)\)\.gridTemplateColumns/u);
+  assert.match(source, /columnGap:\s*getComputedStyle\(document\.querySelector\('#secondary-view'\)\)\.columnGap/u);
+  assert.match(source, /rowGap:\s*getComputedStyle\(document\.querySelector\('#secondary-view'\)\)\.rowGap/u);
   assert.match(source, /composer:\s*\{\s*display:\s*getComputedStyle\(document\.querySelector\('#conversation-composer-row'\)\)\.display/u);
   assert.match(source, /gridTemplateColumns:\s*getComputedStyle\(document\.querySelector\('#conversation-composer-row'\)\)\.gridTemplateColumns/u);
   assert.match(source, /interactionTargets/u);
@@ -610,13 +612,7 @@ test('stacked配置ではProject欄の高さをviewport内に制限し、内部s
   const samples = completeSnapshots();
   const minimum = snapshot('minimum-collapsed', 900, 600, 860, 538);
   minimum.expandedDetails = [];
-  minimum.elements.sessionRow.height = 130;
-  minimum.elements.sessionRow.bottom = minimum.elements.sessionRow.top + 130;
-  minimum.elements.sessionRow.actionsOpen = false;
-  minimum.elements.sessionRow.classificationLayout.display = 'none';
-  minimum.elements.sessionRow.controls.status = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, visible: false };
-  minimum.elements.sessionRow.controls.priority = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, visible: false };
-  minimum.elements.sessionRow.interactive = [minimum.elements.sessionRow.interactive[0], minimum.elements.sessionRow.interactive[3]];
+  minimum.elements.sessionRow = samples.find((sample) => sample.name === 'minimum-collapsed').elements.sessionRow;
   samples[samples.findIndex((sample) => sample.name === 'minimum-collapsed')] = minimum;
   minimum.elements.projectSidebar.height = minimum.viewport.height * 2;
   minimum.elements.projectSidebar.bottom = minimum.elements.projectSidebar.top + minimum.elements.projectSidebar.height;
@@ -635,13 +631,14 @@ test('stacked配置ではscroll領域内のProject一覧全体を会話領域と
   const samples = completeSnapshots();
   const minimum = snapshot('minimum-collapsed', 900, 600, 860, 538);
   minimum.expandedDetails = [];
-  minimum.elements.sessionRow.height = 130;
-  minimum.elements.sessionRow.bottom = minimum.elements.sessionRow.top + 130;
+  minimum.elements.sessionRow = samples.find((sample) => sample.name === 'minimum-collapsed').elements.sessionRow;
+  minimum.elements.sessionRow.height = 110;
+  minimum.elements.sessionRow.bottom = minimum.elements.sessionRow.top + 110;
   minimum.elements.sessionRow.actionsOpen = false;
   minimum.elements.sessionRow.classificationLayout.display = 'none';
   minimum.elements.sessionRow.controls.status = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, visible: false };
   minimum.elements.sessionRow.controls.priority = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, visible: false };
-  minimum.elements.sessionRow.interactive = [minimum.elements.sessionRow.interactive[0], minimum.elements.sessionRow.interactive[3]];
+  minimum.elements.sessionRow.interactive = [minimum.elements.sessionRow.interactive[0], minimum.elements.sessionRow.interactive[1]];
   samples[samples.findIndex((sample) => sample.name === 'minimum-collapsed')] = minimum;
   minimum.elements.projectList.top = 900;
   minimum.elements.projectList.bottom = 1400;
@@ -683,25 +680,25 @@ test('設定画面では非表示の会話Panelを縦順に含めず、primaryVi
   assert.equal(result.valid, true, result.failures.join('\n'));
 });
 
-test('通常幅と最小幅でSession操作開閉の実行高と操作表示を比較し、密度改善を判定する', () => {
+test('通常幅と最小幅でPopoverを開閉してもSession行の高さと操作配置を変えない', () => {
   const samples = completeSnapshots();
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, true, result.failures.join('\n'));
   for (const width of ['regular', 'minimum']) {
     const collapsed = samples.find((sample) => sample.name === `${width}-collapsed`).elements.sessionRow;
     const expanded = samples.find((sample) => sample.name === `${width}-session-actions`).elements.sessionRow;
-    assert.ok(collapsed.height < expanded.height * 0.75);
+    assert.equal(collapsed.height, expanded.height);
     assert.equal(collapsed.actionsOpen, false);
     assert.equal(expanded.actionsOpen, true);
-    assert.ok(expanded.interactive.length > collapsed.interactive.length);
+    assert.equal(expanded.interactive.length, collapsed.interactive.length);
   }
 
   const minimumCollapsed = samples.find((sample) => sample.name === 'minimum-collapsed').elements.sessionRow;
-  minimumCollapsed.height = samples.find((sample) => sample.name === 'minimum-session-actions').elements.sessionRow.height;
+  minimumCollapsed.height = 250;
   minimumCollapsed.bottom = minimumCollapsed.top + minimumCollapsed.height;
   const invalid = assessLayoutSamples(samples);
   assert.equal(invalid.valid, false);
-  assert.match(invalid.failures.join('\n'), /minimum-collapsed.*sessionRow.*compact/u);
+  assert.match(invalid.failures.join('\n'), /minimum-collapsed.*sessionRow.*240/u);
 });
 
 test('閉じたSession行は内部sidebarで一覧できる高さに収める', () => {
@@ -765,19 +762,19 @@ test('200%表示で常時操作と折りたたみ操作への入口がsidebar内
 test('Session行の実寸配置を必須とし、行外へ出た操作を拒否する', () => {
   const samples = completeSnapshots();
   const openSample = samples.find((sample) => sample.name === 'regular-session-actions');
-  openSample.elements.sessionRow.controls.priority.right = openSample.elements.sessionRow.right + 8;
+  openSample.elements.sessionRow.controls.priority.right = openSample.elements.sessionRow.actionsPopover.right + 8;
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, false);
-  assert.match(result.failures.join('\\n'), /sessionRow.*priority.*outside/u);
+  assert.match(result.failures.join('\\n'), /classification controls extend beyond their measured overlay region/u);
 });
 
 test('Session行の実操作矩形を回収し、隣接コントロールの意図しない重なりを拒否する', () => {
   const samples = completeSnapshots();
   const openSample = samples.find((sample) => sample.name === 'regular-session-actions');
-  openSample.elements.sessionRow.interactive[2].left = openSample.elements.sessionRow.interactive[1].left;
-  openSample.elements.sessionRow.interactive[2].right = openSample.elements.sessionRow.interactive[1].right;
-  openSample.elements.sessionRow.interactive[2].top = openSample.elements.sessionRow.interactive[1].top;
-  openSample.elements.sessionRow.interactive[2].bottom = openSample.elements.sessionRow.interactive[1].bottom;
+  openSample.elements.sessionRow.interactive[1].left = openSample.elements.sessionRow.interactive[0].left;
+  openSample.elements.sessionRow.interactive[1].right = openSample.elements.sessionRow.interactive[0].right;
+  openSample.elements.sessionRow.interactive[1].top = openSample.elements.sessionRow.interactive[0].top;
+  openSample.elements.sessionRow.interactive[1].bottom = openSample.elements.sessionRow.interactive[0].bottom;
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, false);
   assert.match(result.failures.join('\n'), /sessionRow controls overlap/u);

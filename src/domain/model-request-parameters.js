@@ -1,6 +1,6 @@
 export const MODEL_REQUEST_PARAMETER_RULES = Object.freeze({
   context_size: Object.freeze({ min: 1024, max: 16384, step: 256 }),
-  max_tokens: Object.freeze({ min: 256, max: 16384, step: 256 }),
+  max_tokens: Object.freeze({ min: 1, max: 16384, step: 1 }),
   temperature: Object.freeze({ min: 0, max: 2, step: 0.01 }),
   top_p: Object.freeze({ min: 0, max: 1, step: 0.01 }),
   top_k: Object.freeze({ min: 0, max: 200, step: 1 }),

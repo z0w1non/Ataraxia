@@ -9,9 +9,6 @@ contextBridge.exposeInMainWorld(
       rename: (oldName, newName) => ipcRenderer.invoke('ataraxia:projects:rename', oldName, newName),
       delete: (name) => ipcRenderer.invoke('ataraxia:projects:delete', name),
       getSettings: (name) => ipcRenderer.invoke('ataraxia:projects:get-settings', name),
-      setCoreWorkflowEnabled: (name, enabled) => ipcRenderer.invoke(
-        'ataraxia:projects:set-core-workflow', name, enabled,
-      ),
     }),
     sessions: Object.freeze({
       list: (projectName) => ipcRenderer.invoke('ataraxia:sessions:list', projectName),
@@ -241,7 +238,22 @@ contextBridge.exposeInMainWorld(
         return () => ipcRenderer.removeListener('ataraxia:gui-theme:system-changed', listener);
       },
     }),
-    ui: Object.freeze({ getLocale: () => ipcRenderer.invoke('ataraxia:ui:get-locale') }),
+    configuration: Object.freeze({
+      get: () => ipcRenderer.invoke('ataraxia:application-config:get'),
+      set: (path, value) => ipcRenderer.invoke('ataraxia:application-config:set', path, value),
+      reset: () => ipcRenderer.invoke('ataraxia:application-config:reset'),
+    }),
+    ui: Object.freeze({
+      getLocale: () => ipcRenderer.invoke('ataraxia:ui:get-locale'),
+      getCoreWorkflowEnabled: () => ipcRenderer.invoke('ataraxia:ui:core-workflow:get'),
+      setCoreWorkflowEnabled: (enabled) => ipcRenderer.invoke('ataraxia:ui:core-workflow:set', enabled),
+      onMenuKeyboardShortcuts: (callback) => {
+        if (typeof callback !== 'function') throw new TypeError('Menu callback must be a function.');
+        const listener = () => callback();
+        ipcRenderer.on('ataraxia:menu:keyboard-shortcuts', listener);
+        return () => ipcRenderer.removeListener('ataraxia:menu:keyboard-shortcuts', listener);
+      },
+    }),
     diagnostics: Object.freeze({
       openLogDirectory: () => ipcRenderer.invoke('ataraxia:diagnostics:open-log-directory'),
     }),

@@ -36,7 +36,7 @@ test('Node CLI creates a real project/session through existing stores and preser
     const output = [];
     const result = await runAtaraxiaCli({
       args: ['new', 'Automated CLI session', '--project', `Cli-${ownerId.slice(0, 8)}`,
-        '--config', path.join(repositoryRoot, 'configs', 'config.example.json')],
+        '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')],
       env: { LOCALAPPDATA: ownedPath }, platform: 'win32', homeDirectory: 'C:\\Users\\test',
       stdout: { write: (value) => output.push(value) }, stderr: { write: () => {} },
     });
@@ -56,7 +56,7 @@ test('Node CLI creates a real project/session through existing stores and preser
     const exportOutput = [];
     const exported = await runAtaraxiaCli({
       args: ['export', result.session_id, 'json', '--project', result.project,
-        '--config', path.join(repositoryRoot, 'configs', 'config.example.json')],
+        '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')],
       env: { LOCALAPPDATA: ownedPath }, platform: 'win32', homeDirectory: 'C:\\Users\\test',
       stdout: { write: (value) => exportOutput.push(value) }, stderr: { write: () => {} },
     });
@@ -69,7 +69,7 @@ test('Node CLI creates a real project/session through existing stores and preser
     const importOutput = [];
     const imported = await runAtaraxiaCli({
       args: ['import', importSource, '--project', result.project,
-        '--config', path.join(repositoryRoot, 'configs', 'config.example.json')],
+        '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')],
       env: { LOCALAPPDATA: ownedPath }, platform: 'win32', homeDirectory: 'C:\\Users\\test',
       stdout: { write: (value) => importOutput.push(value) }, stderr: { write: () => {} },
     });
@@ -103,7 +103,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     const common = { env: { LOCALAPPDATA: ownedRuntimePath }, platform: 'win32', homeDirectory: 'C:\\Users\\test',
       stdout: { write() {} }, stderr: { write() {} } };
     const created = await runAtaraxiaCli({ ...common, args: ['new', 'Runtime test', '--project', `Run-${owner.slice(0, 8)}`,
-      '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+      '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     const roleCalls = [];
     const researcherInputs = [];
     const runtimeOptions = {
@@ -132,7 +132,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
         prevent_recursion: false, enabled: true }] }, null, 2), { flag: 'wx' });
     const partial = await runAtaraxiaCli({ ...common, stdout: { write: (text) => firstOutput.push(text) }, runtimeOptions,
       args: ['run', created.session_id, 'Please help with this.', '--project', created.project,
-        '--steps', '1', '--capture-prompt-inspection', '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+        '--steps', '1', '--capture-prompt-inspection', '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     assert.equal(partial.complete, false);
     assert.equal(partial.next_phase, 'Q1_Role01');
     assert.ok(partial.prompt_inspection.events.some((event) => event.event_kind === 'role_input' && event.role === 'core'));
@@ -141,7 +141,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     const output = [];
     const result = await runAtaraxiaCli({ ...common, stdout: { write: (text) => output.push(text) }, runtimeOptions,
       args: ['resume', created.session_id, '--project', created.project,
-        '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+        '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     assert.deepEqual(roleCalls, ['session_namer', 'core', 'researcher', 'reporter']);
     assert.equal(result.complete, true);
     assert.equal(result.response_text, '実行結果');
@@ -161,7 +161,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     const historyOutput = [];
     const history = await runAtaraxiaCli({ ...common, stdout: { write: (text) => historyOutput.push(text) },
       args: ['history', created.session_id, '--project', created.project,
-        '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+        '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     assert.equal(history.conversation.entries.length, 2);
     assert.equal(history.conversation.entries[0].body, 'Please help with this.');
     assert.equal(history.conversation.entries[1].body, '実行結果');
@@ -169,26 +169,26 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     const checkpointOutput = [];
     const checkpoint = await runAtaraxiaCli({ ...common, stdout: { write: (text) => checkpointOutput.push(text) },
       args: ['checkpoint-create', created.session_id, 'Before CLI restore', '--project', created.project,
-        '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+        '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     assert.equal(checkpoint.checkpoints.length, 1);
     const workspacePath = path.join(projectPath, 'sessions', created.session_id, 'workspace');
     await writeFile(path.join(workspacePath, 'after-checkpoint.txt'), 'remove on restore', { flag: 'wx' });
     const restoreOutput = [];
     const restored = await runAtaraxiaCli({ ...common, stdout: { write: (text) => restoreOutput.push(text) },
       args: ['checkpoint-restore', created.session_id, 'Before CLI restore', '--confirm', '--project', created.project,
-        '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+        '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     assert.equal(restored.snapshot_stage, 'checkpoint');
     await assert.rejects(readFile(path.join(workspacePath, 'after-checkpoint.txt')), { code: 'ENOENT' });
     const deleted = await runAtaraxiaCli({ ...common, args: ['checkpoint-delete', created.session_id,
       'Before CLI restore', '--confirm', '--project', created.project,
-      '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+      '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     assert.equal(deleted.checkpoint_name, 'Before CLI restore');
     assert.equal(JSON.parse(restoreOutput.join('')).snapshot_stage, 'checkpoint');
     assert.deepEqual(JSON.parse(firstOutput.join('')), partial);
     const steppedSession = await runAtaraxiaCli({ ...common, args: ['new', 'Step runtime', '--project', created.project,
-      '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+      '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     const interruptedSession = await runAtaraxiaCli({ ...common, args: ['new', 'Interrupted runtime', '--project', created.project,
-      '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+      '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     const interruptedPath = path.join(projectPath, 'sessions', interruptedSession.session_id);
     const interruptedMetadata = JSON.parse(await readFile(path.join(interruptedPath, 'session.json'), 'utf8'));
     const initialTask = JSON.parse(await readFile(path.join(interruptedPath, interruptedMetadata.task_file), 'utf8'));
@@ -197,10 +197,10 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const interruptedRun = await runAtaraxiaCli({ ...common, runtimeOptions,
       args: ['run', interruptedSession.session_id, 'Please help with this.', '--steps', '1', '--project', created.project,
-        '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+        '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     assert.equal(interruptedRun.complete, false);
     const interruptedRollback = await runAtaraxiaCli({ ...common, args: ['rollback', interruptedSession.session_id,
-      '--project', created.project, '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+      '--project', created.project, '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     assert.equal(interruptedRollback.state_restored, true);
     assert.equal(interruptedRollback.interrupted_request_restored, true);
     assert.deepEqual(JSON.parse(await readFile(path.join(interruptedPath, interruptedMetadata.task_file), 'utf8')), initialTask);
@@ -216,11 +216,11 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     } };
     const stepOne = await runAtaraxiaCli({ ...common, runtimeOptions: stepRuntimeOptions,
       args: ['run', steppedSession.session_id, 'Please help with this.', '--steps', '1', '--project', created.project,
-        '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+        '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     const stepTwo = await runAtaraxiaCli({ ...common, runtimeOptions: stepRuntimeOptions,
-      args: ['step', steppedSession.session_id, '--project', created.project, '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+      args: ['step', steppedSession.session_id, '--project', created.project, '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     const stepThree = await runAtaraxiaCli({ ...common, runtimeOptions: stepRuntimeOptions,
-      args: ['step', steppedSession.session_id, '--project', created.project, '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+      args: ['step', steppedSession.session_id, '--project', created.project, '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     assert.equal(stepOne.complete, false);
     assert.equal(stepTwo.complete, false);
     assert.equal(stepThree.complete, true);
@@ -243,7 +243,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     const rollbackOutput = [];
     const rolledBack = await runAtaraxiaCli({ ...common, stdout: { write: (text) => rollbackOutput.push(text) },
       args: ['rollback', steppedSession.session_id, '--project', created.project,
-        '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+        '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     assert.equal(rolledBack.status, 'rolled-back');
     assert.equal(rolledBack.journal_recovered, true);
     assert.deepEqual(rolledBack.files_restored, ['recovery.txt']);
@@ -264,7 +264,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     assert.equal(steppedState.phase, 'Complete');
     assert.deepEqual(steppedState.history.map((entry) => entry.role), stepCalls.filter((role) => role !== 'session_namer'));
     const continuationSession = await runAtaraxiaCli({ ...common, args: ['new', 'Reporter continuation', '--project', created.project,
-      '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+      '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     const continuationCalls = [];
     const continuationRuntime = { ...runtimeOptions, sendCompletion: async (...args) => {
       const roleId = args[1].response_format.json_schema.name.replace(/_response$/u, '');
@@ -274,11 +274,11 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     const originalRequest = 'Please report this result.';
     await runAtaraxiaCli({ ...common, runtimeOptions: continuationRuntime,
       args: ['run', continuationSession.session_id, originalRequest, '--project', created.project,
-        '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+        '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     continuationCalls.length = 0;
     const continued = await runAtaraxiaCli({ ...common, runtimeOptions: continuationRuntime,
       args: ['run', continuationSession.session_id, 'Please add a concise explanation.', '--continue-reporter',
-        '--project', created.project, '--config', path.join(repositoryRoot, 'configs', 'config.example.json')] });
+        '--project', created.project, '--config', path.join(repositoryRoot, 'configs', 'config.defaults.json')] });
     assert.equal(continued.complete, true);
     assert.deepEqual(continuationCalls, ['reporter']);
     const continuationPath = path.join(projectPath, 'sessions', continuationSession.session_id);
@@ -300,3 +300,4 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     await rm(ownedReal, { recursive: true, force: false });
   }
 });
+

@@ -113,6 +113,12 @@
       ],
       "source_tests": [
         {
+          "path": "src/application/configuration-settings.js",
+          "tests": [
+            "application/configuration-settings.test.js"
+          ]
+        },
+        {
           "path": "src/application/project-store.js",
           "tests": [
             "projects/project-store.test.js",
@@ -421,6 +427,7 @@
       "id": "gui-foundation",
       "description": "GUIレイアウト、操作要素、アクセシビリティ、検索、ローカライズ",
       "roots": [
+        "electron/application-config-ui-coverage.test.js",
         "electron/accessibility-tree-audit.test.js",
         "electron/accessible-control-name-gui-smoke-contract.test.js",
         "electron/agent-profile-dialog-focus-return.test.js",
@@ -457,9 +464,11 @@
         "electron/session-search-status.test.js",
         "electron/session-tag-localization.test.js",
         "electron/settings-search.test.js",
+        "electron/settings-navigation-redesign.test.js",
         "electron/shared-destructive-dialog-style-contract.test.js",
         "electron/text-comparison-dialog.test.js",
         "electron/ui-hierarchy-contract.test.js",
+        "electron/ui-polish-contract.test.js",
         "electron/ui-localization.test.js",
         "electron/web-research-dialog-race-contract.test.js",
         "electron/web-research-gui-smoke-contract.test.js"
@@ -470,10 +479,13 @@
           "path": "src/electron/index.html",
           "tests": [
             "electron/ui-hierarchy-contract.test.js",
+            "electron/ui-polish-contract.test.js",
             "electron/primary-view-accessibility.test.js",
             "electron/conversation-mode-hierarchy.test.js",
             "electron/session-search-input.test.js",
             "electron/settings-search.test.js",
+            "electron/settings-navigation-redesign.test.js",
+            "electron/application-config-ui-coverage.test.js",
             "electron/search-accessibility.test.js",
             "electron/confirmation-dialog-accessibility.test.js",
             "electron/accessibility-tree-audit.test.js",
@@ -483,18 +495,27 @@
         {
           "path": "src/electron/main.js",
           "tests": [
-            "electron/primary-view-accessibility.test.js"
+            "electron/primary-view-accessibility.test.js",
+            "electron/settings-navigation-redesign.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/project-ipc.js",
+          "tests": [
+            "electron/settings-navigation-redesign.test.js"
           ]
         },
         {
           "path": "src/electron/preload.cjs",
           "tests": [
-            "electron/primary-view-accessibility.test.js"
+            "electron/primary-view-accessibility.test.js",
+            "electron/settings-navigation-redesign.test.js"
           ]
         },
         {
           "path": "src/electron/styles.css",
           "tests": [
+            "electron/ui-polish-contract.test.js",
             "electron/gui-button-styles.test.js",
             "electron/gui-contrast-smoke-contract.test.js",
             "electron/placeholder-contrast.test.js",
@@ -504,7 +525,14 @@
             "electron/session-action-layout.test.js",
             "electron/session-row-layout.test.js",
             "electron/narrow-session-menu-layout.test.js",
-            "electron/search-accessibility.test.js"
+            "electron/search-accessibility.test.js",
+            "electron/settings-navigation-redesign.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/tooltip-layer.js",
+          "tests": [
+            "electron/ui-polish-contract.test.js"
           ]
         },
         {
@@ -607,6 +635,8 @@
         "electron/media-session-race-contract.test.js",
         "electron/media-session-selection-gui-smoke-contract.test.js",
         "electron/project-delete-contract.test.js",
+          "electron/project-context-menu-dialog.test.js",
+        "electron/project-accordion-interaction.test.js",
         "electron/project-session-create-list-refresh-failure.test.js",
         "electron/project-session-list-render-race-contract.test.js",
         "electron/quick-request-session-selection-race.test.js",
@@ -631,6 +661,12 @@
       ],
       "source_roots": [],
       "source_tests": [
+        {
+          "path": "src/electron/project-accordion.js",
+          "tests": [
+            "electron/project-accordion-interaction.test.js"
+          ]
+        },
         {
           "path": "src/electron/chromium-microphone-adapter.js",
           "tests": [
@@ -674,7 +710,8 @@
             "electron/project-delete-contract.test.js",
             "electron/recent-session-navigation-smoke-contract.test.js",
             "electron/session-action-operation-smoke-contract.test.js",
-            "electron/session-selection-race-contract.test.js"
+            "electron/session-selection-race-contract.test.js",
+            "electron/session-selection-list-refresh-failure.test.js"
           ]
         },
         {
@@ -923,11 +960,15 @@
         "electron/log-directory-opener.test.js",
         "electron/message-token-count-gui-contract.test.js",
         "electron/msty-prompt-library-file-adapter.test.js",
+        "electron/operation-toast.test.js",
+        "electron/session-submenu-position.test.js",
         "electron/packaged-gui-smoke-summary.test.js",
         "electron/personal-memory-filter-gui-smoke-contract.test.js",
         "electron/personal-memory-management-cancel-gui-smoke-contract.test.js",
         "electron/prompt-inspection-ui-contract.test.js",
         "electron/request-queue-ui-contract.test.js",
+        "electron/requested-ui-polish.test.js",
+        "electron/ui-polish-followup.test.js",
         "electron/response-refinement-gui-smoke-contract.test.js",
         "electron/temporary-chat-focus-return.test.js",
         "electron/window-shortcut-input-guard.test.js",
@@ -979,6 +1020,18 @@
           "path": "src/electron/navigation-policy.js",
           "tests": [
             "electron/window-shortcut-input-guard.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/operation-toast.js",
+          "tests": [
+            "electron/operation-toast.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/session-submenu-position.js",
+          "tests": [
+            "electron/session-submenu-position.test.js"
           ]
         },
         {

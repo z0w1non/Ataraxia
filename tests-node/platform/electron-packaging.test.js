@@ -102,6 +102,18 @@ test('creates a portable Electron bundle configuration with production dependenc
   assert.equal(options.ignore('/src/electron/main.js'), false, 'Packager root-relative source paths must be included');
 });
 
+test('desktop packaging replaces an existing target only when explicit overwrite is enabled', async () => {
+  const root = path.resolve('ataraxia-root');
+  const outputDirectory = path.join(root, 'dist', 'electron-windows-x64');
+  const options = createElectronPackagingOptions({ root, outputDirectory, platform: 'win32', arch: 'x64', overwrite: true });
+  assert.equal(options.overwrite, true);
+  const script = await readFile(path.resolve('scripts/package-electron.js'), 'utf8');
+  assert.match(script, /overwrite:\s*process\.env\.ATARAXIA_PACKAGE_OVERWRITE\s*===\s*'1'/u);
+  assert.match(script, /explicitPersistentOverwrite\s*=\s*options\.overwrite\s*&&\s*process\.env\.ATARAXIA_PACKAGED_SMOKE\s*!==\s*'1'[\s\S]{0,100}!process\.env\.ATARAXIA_PACKAGE_OUTPUT_DIRECTORY/u);
+  assert.match(script, /ownedSmokeOutput\s*&&\s*!explicitPersistentOverwrite/u,
+    '通常配布の上書きは明示フラグ時に許可し、smoke出力は所有markerで保護してください');
+});
+
 test('rejects unsupported targets and output paths outside the dedicated distribution directory', () => {
   const root = path.resolve('ataraxia-root');
   assert.throws(() => createElectronPackagingOptions({ root, outputDirectory: path.join(root, 'dist', 'bundle'), platform: 'aix', arch: 'x64' }), /platform/i);

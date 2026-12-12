@@ -3,14 +3,12 @@ const conversationExportFormats = new Set(['json', 'jsonl', 'training_jsonl', 't
 
 function invalid(code, message) { return Object.assign(new TypeError(message), { code }); }
 
-function parseOptions(args, start, { allowSteps = false, allowContinueReporter = false, allowPromptInspection = false,
-  allowWorkflowDebugLog = false } = {}) {
+function parseOptions(args, start, { allowSteps = false, allowContinueReporter = false, allowPromptInspection = false } = {}) {
   let projectName;
   let configPath;
   let maxSteps;
   let continueReporter = false;
   let capturePromptInspection = false;
-  let workflowDebugLogPath;
   const words = [];
   const seen = new Set();
   for (let index = start; index < args.length; index += 1) {
@@ -25,15 +23,6 @@ function parseOptions(args, start, { allowSteps = false, allowContinueReporter =
       if (!allowPromptInspection) throw invalid('CLI_OPTION_INVALID', '--capture-prompt-inspection is available only for workflow commands.');
       if (capturePromptInspection) throw invalid('CLI_OPTION_DUPLICATE', '--capture-prompt-inspection may be specified once.');
       capturePromptInspection = true;
-      continue;
-    }
-    if (argument === '--workflow-debug-log') {
-      if (!allowWorkflowDebugLog) throw invalid('CLI_OPTION_INVALID', '--workflow-debug-log is available only for workflow commands.');
-      if (seen.has(argument)) throw invalid('CLI_OPTION_DUPLICATE', `${argument} may be specified once.`);
-      seen.add(argument);
-      const value = args[++index];
-      if (!value || value.startsWith('--')) throw invalid('CLI_OPTION_VALUE_REQUIRED', `${argument} requires a value.`);
-      workflowDebugLogPath = value;
       continue;
     }
     if (['--project', '--config', ...(allowSteps ? ['--steps'] : [])].includes(argument)) {
@@ -52,7 +41,7 @@ function parseOptions(args, start, { allowSteps = false, allowContinueReporter =
     if (argument.startsWith('--')) throw invalid('CLI_OPTION_UNKNOWN', `Unknown CLI option: ${argument}`);
     words.push(argument);
   }
-  return { projectName, configPath, maxSteps, continueReporter, capturePromptInspection, workflowDebugLogPath, words };
+  return { projectName, configPath, maxSteps, continueReporter, capturePromptInspection, words };
 }
 
 function parseCheckpointCommand(commandName, args) {
@@ -172,7 +161,6 @@ export function parseCliCommand(args) {
     ...(options.configPath ? { configPath: options.configPath } : {}),
     ...(options.continueReporter ? { continueReporter: true } : {}),
     ...(options.capturePromptInspection ? { capturePromptInspection: true } : {}),
-    ...(options.workflowDebugLogPath ? { workflowDebugLogPath: options.workflowDebugLogPath } : {}),
     ...(commandName === 'step' ? { maxSteps: 1 } : options.maxSteps !== undefined ? { maxSteps: options.maxSteps } : {}) });
 }
 

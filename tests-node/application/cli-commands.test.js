@@ -67,13 +67,9 @@ test('Node CLI rejects unsupported command, missing option value, and duplicate 
   assert.deepEqual(parseCliCommand(['resume', 'session-a', '--capture-prompt-inspection']), {
     command: 'resume', sessionId: 'session-a', capturePromptInspection: true,
   });
-  assert.deepEqual(parseCliCommand(['run', 'session-a', 'Continue work', '--workflow-debug-log', 'C:/temp/workflow.jsonl']), {
-    command: 'run', sessionId: 'session-a', request: 'Continue work', workflowDebugLogPath: 'C:/temp/workflow.jsonl',
-  });
+  assert.throws(() => parseCliCommand(['run', 'session-a', 'Continue work', '--workflow-debug-log', 'C:/temp/workflow.jsonl']),
+    { code: 'CLI_OPTION_UNKNOWN' });
   assert.throws(() => parseCliCommand(['new', 'Task', '--capture-prompt-inspection']), { code: 'CLI_OPTION_INVALID' });
-  assert.throws(() => parseCliCommand(['new', 'Task', '--workflow-debug-log', 'workflow.jsonl']), { code: 'CLI_OPTION_INVALID' });
-  assert.throws(() => parseCliCommand(['resume', 'session-a', '--workflow-debug-log']), { code: 'CLI_OPTION_VALUE_REQUIRED' });
-  assert.throws(() => parseCliCommand(['resume', 'session-a', '--workflow-debug-log', 'a', '--workflow-debug-log', 'b']), { code: 'CLI_OPTION_DUPLICATE' });
   assert.throws(() => parseCliCommand(['resume', 'session-a', '--continue-reporter']), { code: 'CLI_OPTION_INVALID' });
   assert.throws(() => parseCliCommand(['run', 'session-a']), { code: 'CLI_REQUEST_REQUIRED' });
   assert.throws(() => parseCliCommand(['run', 'session-a', 'do it', '--steps', '0']), { code: 'CLI_STEPS_INVALID' });

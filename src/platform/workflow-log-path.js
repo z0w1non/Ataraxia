@@ -26,12 +26,9 @@ function getWorkflowLogCandidatesForPlatform({ platform, env = {}, homeDirectory
       root = pathApi.join(configRoot, 'Ataraxia');
     }
   }
-  const current = pathApi.join(root, 'logs', 'ataraxia-startup.jsonl');
-  if (platform !== 'win32') return [current];
-  return [current, pathApi.join(root, 'logs', 'gui-workflow-debug.jsonl')];
+  return [pathApi.join(root, 'logs', 'ataraxia-startup.jsonl')];
 }
 
-export function getWorkflowLogCandidates({ explicitPath, platform, env, homeDirectory, userDataRoot } = {}) {
-  if (typeof explicitPath === 'string' && explicitPath.trim()) return [getPathApi(platform).resolve(explicitPath)];
+export function getWorkflowLogCandidates({ platform, env, homeDirectory, userDataRoot } = {}) {
   return getWorkflowLogCandidatesForPlatform({ platform, env, homeDirectory, userDataRoot });
 }

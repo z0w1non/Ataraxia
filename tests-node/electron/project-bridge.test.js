@@ -41,7 +41,6 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   });
   assert.equal(await bridge.projects.delete('Research'), 'Research');
   assert.deepEqual(await bridge.projects.getSettings('Research'), 'Research');
-  assert.deepEqual(await bridge.projects.setCoreWorkflowEnabled('Research', false), 'Research');
   assert.deepEqual(await bridge.sessions.list('Research'), 'Research');
   await bridge.sessions.getSummary('Research', 'session-a');
   await bridge.sessions.saveSummary('Research', 'session-a', 'handover');
@@ -208,7 +207,6 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:projects:rename', 'Research', 'Renamed'],
     ['ataraxia:projects:delete', 'Research'],
     ['ataraxia:projects:get-settings', 'Research'],
-    ['ataraxia:projects:set-core-workflow', 'Research', false],
     ['ataraxia:sessions:list', 'Research'],
     ['ataraxia:sessions:summary:get', 'Research', 'session-a'],
     ['ataraxia:sessions:summary:save', 'Research', 'session-a', 'handover'],
@@ -360,7 +358,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:agent-profiles:set-project', 'Research', 'writer'],
     ['ataraxia:agent-profiles:resolve', 'Research', 'session-a'],
   ]);
-  assert.equal(Object.keys(bridge).join(','), 'projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,ui,diagnostics,promptAutocomplete,followUpSuggestions,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,agentProfiles,jsonRepair');
+  assert.equal(Object.keys(bridge).join(','), 'projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,agentProfiles,jsonRepair');
+  assert.deepEqual(Object.keys(bridge.configuration), ['get', 'set', 'reset']);
   assert.deepEqual(Object.keys(bridge.diagnostics), ['openLogDirectory']);
   assert.deepEqual(Object.keys(bridge.promptAutocomplete), ['suggest', 'cancel']);
   assert.deepEqual(Object.keys(bridge.followUpSuggestions), ['suggest', 'cancel']);
@@ -387,10 +386,10 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.temporaryChat), ['turn', 'cancel']);
   assert.deepEqual(Object.keys(bridge.commands), ['getPolicy', 'updatePolicy']);
   assert.deepEqual(Object.keys(bridge.projects), [
-    'list', 'create', 'rename', 'delete', 'getSettings', 'setCoreWorkflowEnabled',
+    'list', 'create', 'rename', 'delete', 'getSettings',
   ]);
   assert.deepEqual(Object.keys(bridge.guiTheme), ['get', 'set', 'getDisplaySettings', 'setDisplaySettings', 'onSystemChanged']);
-  assert.deepEqual(Object.keys(bridge.ui), ['getLocale']);
+  assert.deepEqual(Object.keys(bridge.ui), ['getLocale', 'getCoreWorkflowEnabled', 'setCoreWorkflowEnabled', 'onMenuKeyboardShortcuts']);
   assert.deepEqual(Object.keys(bridge.quickRequests), ['get', 'set', 'previewImport', 'getVariables', 'expand']);
   assert.deepEqual(Object.keys(bridge.promptComponents), ['previewImport', 'saveImport']);
   assert.deepEqual(Object.keys(bridge.promptVersions), ['list', 'save', 'restore']);

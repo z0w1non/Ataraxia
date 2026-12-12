@@ -8,7 +8,6 @@ export function createProjectApplication(projectStore, { hashText } = {}) {
       || typeof projectStore?.renameProject !== 'function'
       || typeof projectStore?.deleteProject !== 'function'
       || typeof projectStore?.getProjectSettings !== 'function'
-      || typeof projectStore?.updateProjectSettings !== 'function'
       || typeof projectStore?.getProjectQuickRequests !== 'function'
       || typeof projectStore?.setProjectQuickRequests !== 'function') {
     throw new TypeError('Project application requires a project store.');
@@ -31,12 +30,6 @@ export function createProjectApplication(projectStore, { hashText } = {}) {
     },
     getProjectSettings(name) {
       return projectStore.getProjectSettings(name);
-    },
-    setCoreWorkflowEnabled(name, enabled) {
-      if (typeof enabled !== 'boolean') {
-        throw Object.assign(new TypeError('Core workflow setting must be a boolean.'), { code: 'PROJECT_SETTINGS_INVALID' });
-      }
-      return projectStore.updateProjectSettings(name, { core_workflow_enabled: enabled });
     },
     setDefaultAgentProfile(name, profile) {
       if (typeof projectStore.setDefaultAgentProfile !== 'function') throw new TypeError('Project agent profile store is unavailable.');

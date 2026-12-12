@@ -3,9 +3,10 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { readFileSync, lstatSync, realpathSync } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell } from 'electron';
 import { summarizeAccessibilityTree, summarizeDialogAccessibilityTree, summarizeNavigationLandmarks } from './accessibility-tree-audit.js';
 import { createProjectApplication } from '../application/project-application.js';
+import { createConfigurationSettings, mergeApplicationConfig } from '../application/configuration-settings.js';
 import { createProjectStore } from '../application/project-store.js';
 import { createSessionApplication } from '../application/session-application.js';
 import { createSessionSearchApplication } from '../application/session-search-application.js';
@@ -131,7 +132,7 @@ const nodePaths = paths.pathApi;
 const currentDirectory = nodePaths.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = nodePaths.resolve(currentDirectory, '..', '..');
 const jsonRepairTemplateSeeds = {
-  config: JSON.parse(readFileSync(nodePaths.join(repositoryRoot, 'configs', 'config.example.json'), 'utf8')),
+  config: JSON.parse(readFileSync(nodePaths.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8')),
   kobold_settings: JSON.parse(readFileSync(nodePaths.join(repositoryRoot, 'configs', 'koboldcpp-settings.json'), 'utf8')),
   harness: JSON.parse(readFileSync(nodePaths.join(repositoryRoot, 'configs', 'agent-harness.json'), 'utf8')),
 };
@@ -536,17 +537,18 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         return control.checked;
       };
     })()`, true);
-    const shortcutsDisclosureWorked = await mainWindow.webContents.executeJavaScript(`(() => {
-      const details = document.querySelector('#keyboard-shortcuts-details');
-      const summary = document.querySelector('#keyboard-shortcuts-details > summary');
-      if (!details || !summary) return false;
-      const originalOpen = details.open;
-      summary.click();
-      const opened = details.open === !originalOpen;
-      summary.click();
-      return opened && details.open === originalOpen;
+    const shortcutsMenuItem = Menu.getApplicationMenu()?.getMenuItemById('keyboard-shortcuts');
+    if (!shortcutsMenuItem?.click) throw new Error('Keyboard shortcuts menu item is not registered.');
+    shortcutsMenuItem.click(shortcutsMenuItem, mainWindow, { trigger: 'gui-smoke' });
+    const shortcutsDisclosureWorked = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const dialog = document.querySelector('#keyboard-shortcuts-dialog');
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline && !dialog.open) await new Promise((resolve) => setTimeout(resolve, 15));
+      const opened = dialog.open && dialog.matches(':modal');
+      dialog.close();
+      return opened && !dialog.open;
     })()`, true);
-    if (!shortcutsDisclosureWorked) throw new Error('Keyboard shortcuts disclosure did not open and restore through its summary control.');
+    if (!shortcutsDisclosureWorked) throw new Error('Keyboard shortcuts modal did not open and close.');
     await mainWindow.webContents.executeJavaScript(`(() => {
       const settings = document.querySelector('#settings-panel');
       if (settings.hidden) document.querySelector('#settings-view-toggle').click();
@@ -620,7 +622,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const displayDetails = document.querySelector('#display-settings-details');
       if (!displayDetails.open) displayDetails.querySelector(':scope > summary').click();
       const themeSelect = document.querySelector('#gui-theme-select');
-      const themeStatus = document.querySelector('#gui-theme-status');
+      const themeStatus = document.querySelector('#project-status');
       themeSelect.value = 'light';
       themeSelect.dispatchEvent(new Event('change', { bubbles: true }));
       const themeDeadline = Date.now() + 8000;
@@ -647,7 +649,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const displayDiagnostic = { status: document.querySelector('#gui-display-status').textContent,
+      const displayDiagnostic = { status: document.querySelector('#project-status').textContent,
         fontSize: getComputedStyle(document.querySelector('#conversation-entries')).fontSize,
         parentFontSize: getComputedStyle(document.querySelector('#conversation-entries').parentElement).fontSize,
         inlineFontSize: document.querySelector('#conversation-entries').style.fontSize,
@@ -658,26 +660,26 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         && document.documentElement.dataset.reduceMotion === 'true'
         && persistedDisplay.fontScalePercent === 120 && persistedDisplay.conversationWidthPercent === 75
         && persistedDisplay.reduceMotion && !persistedDisplay.autoScroll;
-      settingsToggle.click();
+      document.querySelector('#settings-close').click();
       const conversationDeadline = Date.now() + 5000;
       while (Date.now() < conversationDeadline && settingsToggle.getAttribute('aria-expanded') !== 'false') {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       const input = document.querySelector('#project-name');
       const submit = document.querySelector('#project-create-button');
+      document.querySelector('#project-create-open').click();
       input.value = ${JSON.stringify(smokeName)};
       input.dispatchEvent(new Event('input', { bubbles: true }));
       submit.click();
       const deadline = Date.now() + 8000;
       while (Date.now() < deadline) {
         const row = document.querySelector('#project-list > li[data-project-name="${smokeName}"]');
-        if (row && document.querySelector('#project-status').textContent === 'プロジェクトを作成しました。'
-            && !input.disabled && !submit.disabled) {
+        if (row && !input.disabled && !submit.disabled && !document.querySelector('#project-create-dialog').open) {
           return {
             visible: document.visibilityState === 'visible',
             row: row.querySelector('[data-project-label]')?.textContent ?? '',
             inputCleared: input.value === '',
-            inputFocused: document.activeElement === input,
+            inputFocused: document.activeElement === document.querySelector('#project-create-open'),
             statusLive: document.querySelector('#project-status').getAttribute('aria-live') === 'polite',
             bridgeReady: typeof window.ataraxia?.projects?.create === 'function',
             buttonEnabled: !submit.disabled,
@@ -712,6 +714,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     reportGuiSmokeStage('画面初期化');
     guiSmokeWindowController?.minimizeDuringAutomation();
     const policyResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      document.querySelector('#settings-tab-command-policy')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const details = document.querySelector('#command-policy-details');
       const textarea = document.querySelector('#command-policy-json');
       const save = document.querySelector('#command-policy-save');
@@ -733,6 +737,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     guiSmokeWindowController?.prepareForDisplay();
     const modelSettingsResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const reportGuiSmokeStage = (stage) => console.log('GUI smoke stage: ' + stage);
+      document.querySelector('#settings-tab-model-connection')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const details = document.querySelector('#model-settings-details');
       const select = document.querySelector('#model-profile-select');
       const thinking = document.querySelector('#model-thinking-enabled');
@@ -770,6 +776,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         return { loaded: false, saved: false };
       }
       details.querySelector(':scope > summary')?.click();
+      const modelConnectionSettingsVisible = document.querySelector('#settings-page-model-connection')?.hidden === false
+        && details.getClientRects().length > 0;
       const modelList = document.querySelector('#koboldcpp-model-file-list');
       const transcriptionList = document.querySelector('#koboldcpp-transcription-model-list');
       const embeddingList = document.querySelector('#koboldcpp-embedding-model-list');
@@ -962,6 +970,13 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const dirtyImportDeadline = Date.now() + 3000;
       while (Date.now() < dirtyImportDeadline && !status.textContent.includes('未保存のモデル設定があります')) await new Promise((resolve) => setTimeout(resolve, 25));
       const presetImportBlockedWhileDirty = status.textContent.includes('未保存のモデル設定があります') && !presetImportDialog.open;
+      document.querySelector('#settings-tab-generation')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const generationPanel = document.querySelector('#settings-page-generation');
+      const generationSettingsVisible = generationPanel?.hidden === false
+        && document.querySelector('#settings-tab-generation')?.getAttribute('aria-controls') === 'settings-page-generation'
+        && document.querySelector('#model-parameter-editor')?.getClientRects().length > 0
+        && document.querySelector('#model-parameter-temperature')?.form === document.querySelector('#model-settings-form');
       save.click();
       const settingsSaveDeadline = Date.now() + 8000;
       while (Date.now() < settingsSaveDeadline) {
@@ -1074,6 +1089,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             && afterImportSave.active_preset_id === activeBeforeImport
             && afterImportSave.presets.some((preset) => preset.name === 'Synthetic imported model reviewed' && preset.origin === 'user')
             && JSON.stringify(settingsAfterImport.request_parameters) === JSON.stringify(settingsBeforeImport.request_parameters);
+          document.querySelector('#settings-tab-model-connection')?.click();
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const manager = document.querySelector('#model-profile-manager');
           const editorForm = document.querySelector('#model-profile-editor-form');
           const managerSelect = document.querySelector('#model-profile-manage-select');
@@ -1221,6 +1238,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             && [...managerSelect.options].every((option) => option.value !== profileId);
           return {
             loaded: true, saved: true, profileSwitched: select.value !== activeProfile,
+            modelConnectionSettingsVisible, generationSettingsVisible,
             thinkingDisabled: !thinking.checked,
             maxTokens: JSON.parse(parametersInput.value).max_tokens,
             presetsLoaded, presetApplied, presetApplyStatus: status.textContent,
@@ -1263,6 +1281,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const initialScrollTop = scrollContainer?.scrollTop ?? 0;
       const groups = {
         general: document.querySelector('#display-settings-details'), model: document.querySelector('#model-settings-details'),
+        generation: document.querySelector('#model-generation-settings-details'),
         tools: document.querySelector('#mcp-settings-details'), command: document.querySelector('#command-policy-details'),
         openapi: document.querySelector('#openapi-settings-details'), 'web-search': document.querySelector('#web-search-settings-details'),
         'model-profile': document.querySelector('#model-profile-manager'),
@@ -1314,6 +1333,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const generalOpened = generalState.general;
       const modelState = await search('embedding', 'model');
       const modelOpened = modelState.model;
+      const generationState = await search('temperature', 'generation');
+      const generationOpened = generationState.generation;
       const toolsState = await search('MCP', 'tools');
       const toolsOpened = toolsState['tools'] && /該当/.test(status.textContent);
       const mcpTokenState = await search('MCP token', 'tools');
@@ -1391,11 +1412,11 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       await waitForLayout();
       const finalScrollTop = scrollContainer?.scrollTop ?? 0;
       const settingsSearchScrollRestored = Math.abs(finalScrollTop - initialScrollTop) <= 1;
-      const settingsSearchLayoutValid = settingsSearchPlacements.length === 41
+      const settingsSearchLayoutValid = settingsSearchPlacements.length === 42
         && settingsSearchPlacements.every((placement) => placement.reachable);
       const groupsRestored = Object.entries(groups).every(([id, group]) => group.open === initialOpenStates[id]);
       const statusCleared = status.textContent === '';
-      return { available: true, generalOpened, modelOpened, toolsOpened, mcpTokenOpened, genericTokenDisambiguated,
+      return { available: true, generalOpened, modelOpened, generationOpened, toolsOpened, mcpTokenOpened, genericTokenDisambiguated,
         ambiguousSearchKeepsFocus,
         openApiOpened, webSearchOpened, commandOpened, profileOpened, connectionProfileOpened,
         settingsSearchLabelRoutesPassed, settingsSearchLabelRoutes, tokenizerOpened,
@@ -1408,7 +1429,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const panel = document.querySelector('#settings-panel');
       const details = [...(panel?.querySelectorAll('details') ?? [])];
       const scrollport = document.scrollingElement;
-      if (!panel || panel.hidden || !scrollport || details.length !== 7) return { available: false };
+      if (!panel || panel.hidden || !scrollport || details.length !== 8) return { available: false };
+      const selectedTab = document.querySelector('#settings-navigation [role="tab"][aria-selected="true"]');
+      const selectedPage = selectedTab?.dataset.settingsPage ?? 'display';
       const initialOpenStates = details.map((detail) => ({ detail, open: detail.open }));
       const initialScrollTop = scrollport.scrollTop;
       const viewport = { width: innerWidth, height: innerHeight };
@@ -1439,6 +1462,13 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const sections = [];
       try {
         for (const detail of details) {
+          const page = detail.closest('[data-settings-content]');
+          if (page && page.dataset.settingsContent !== selectedPage) {
+            const pageId = page.dataset.settingsContent;
+            const tabPage = pageId === 'model-connection' ? 'model-connection' : pageId;
+            document.querySelector('#settings-navigation [data-settings-page="' + tabPage + '"]')?.click();
+            await waitForLayout();
+          }
           for (let ancestor = detail.parentElement; ancestor && ancestor !== panel; ancestor = ancestor.parentElement) {
             if (ancestor.matches('details') && !ancestor.open) {
               ancestor.querySelector(':scope > summary')?.click();
@@ -1470,11 +1500,13 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         for (const { detail, open } of [...initialOpenStates].reverse()) {
           if (detail.open !== open) detail.querySelector(':scope > summary')?.click();
         }
+        document.querySelector('#settings-tab-' + selectedPage)?.click();
         await waitForLayout();
         scrollport.scrollTop = initialScrollTop;
         await waitForLayout();
       }
-      const viewRestored = panel.hidden === false && initialOpenStates.every(({ detail, open }) => detail.open === open);
+      const viewRestored = panel.hidden === false && initialOpenStates.every(({ detail, open }) => detail.open === open)
+        && document.querySelector('#settings-navigation [role="tab"][aria-selected="true"]')?.dataset.settingsPage === selectedPage;
       const scrollRestored = Math.abs(scrollport.scrollTop - initialScrollTop) <= tolerance;
       const valid = sections.length === details.length && sections.every((section) => section.targetCount > 0
         && section.targetCount === section.reachableCount);
@@ -1500,6 +1532,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       samples: [regularSettingsDetailLayout, minimumSettingsDetailLayout],
     };
     const mcpSettingsResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      document.querySelector('#settings-tab-mcp')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const details = document.querySelector('#mcp-settings-details');
       const form = document.querySelector('#mcp-settings-form');
       const json = document.querySelector('#mcp-settings-json');
@@ -1659,6 +1693,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         && oauthCancelUiState.cancellationMessagePreserved && oauthCancelUiState.clientIdNotPersisted
         && oauthCancelCredentialNotSaved };
     const mcpOAuthGuiResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      document.querySelector('#settings-tab-mcp')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const select = document.querySelector('#mcp-server-select');
       const clientId = document.querySelector('#mcp-oauth-client-id');
       const scopes = document.querySelector('#mcp-oauth-scopes');
@@ -1748,6 +1784,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     try { await fsPromises.access(nodePaths.join(userDataRoot, 'credentials', `${oauthCredentialIdentity}.json`)); }
     catch (error) { oauthCredentialDeleted = error?.code === 'ENOENT'; }
     let openApiGuiResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      document.querySelector('#settings-tab-openapi')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const waitFor = async (predicate, timeout = 6000) => {
         const deadline = Date.now() + timeout;
         while (Date.now() < deadline) { if (predicate()) return true; await new Promise((resolve) => setTimeout(resolve, 25)); }
@@ -1825,7 +1863,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const openApiCredentialEncrypted = guiSmokeOpenApiCredentialEncrypted;
     await mainWindow.webContents.executeJavaScript(`(() => {
       const settings = document.querySelector('#settings-panel');
-      if (!settings.hidden) document.querySelector('#settings-view-toggle').click();
+      if (!settings.hidden) document.querySelector('#settings-close').click();
       return settings.hidden;
     })()`, true);
     const sessionResult = await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -1855,7 +1893,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         }
         const details = [...(list?.querySelectorAll('[data-session-actions]') ?? [])]
           .find((element) => element.dataset.sessionActions === sessionId);
-        if (details && details.open !== open) details.querySelector(':scope > summary')?.click();
+        const trigger = [...(list?.querySelectorAll('[data-session-actions-trigger]') ?? [])]
+          .find((element) => element.dataset.sessionActionsTrigger === sessionId);
+        if (details && details.matches(':popover-open') !== open) trigger?.click();
         return details;
       };
       traceSessionSmoke('Project行を取得');
@@ -1880,17 +1920,17 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           const sessionActions = openSessionActions(sessionButton.dataset.sessionId, row, false);
           const sessionActionControls = sessionActions?.querySelector('.session-management-controls');
           const sessionActionDisclosureDiagnostics = {
-            detailsFound: Boolean(sessionActions), openInitially: sessionActions?.open ?? null,
+            detailsFound: Boolean(sessionActions), openInitially: sessionActions?.matches(':popover-open') ?? null,
             controlsFound: Boolean(sessionActionControls), controlsRectCount: sessionActionControls?.getClientRects().length ?? null,
             controlsDisplay: sessionActionControls ? getComputedStyle(sessionActionControls).display : null,
             flagCount: sessionActions?.querySelectorAll('[data-session-flag]').length ?? null,
             flagRectCounts: [...(sessionActions?.querySelectorAll('[data-session-flag]') ?? [])]
               .map((element) => element.getClientRects().length),
           };
-          const sessionActionsInitiallyCollapsed = Boolean(sessionActions && !sessionActions.open
+          const sessionActionsInitiallyCollapsed = Boolean(sessionActions && !sessionActions.matches(':popover-open')
             && sessionActionControls?.getClientRects().length === 0);
-          sessionActions?.querySelector(':scope > summary')?.click();
-          const sessionActionsExpandedBySummary = sessionActions?.open === true
+          sessionActions?.previousElementSibling?.click();
+          const sessionActionsExpandedBySummary = sessionActions?.matches(':popover-open') === true
             && sessionActionControls?.getClientRects().length > 0;
           search.value = 'New session';
           search.dispatchEvent(new Event('input', { bubbles: true }));
@@ -2058,6 +2098,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           const mcpSettingsPanel = document.querySelector('#settings-panel');
           const mcpSettingsToggle = document.querySelector('#settings-view-toggle');
           if (mcpSettingsPanel.hidden) mcpSettingsToggle.click();
+          document.querySelector('#settings-tab-mcp')?.click();
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const mcpSettingsViewOpened = !mcpSettingsPanel.hidden;
           const mcpSettingsDetails = resourceOpenButton.closest('details');
           const mcpSettingsSummary = mcpSettingsDetails?.querySelector(':scope > summary');
@@ -2171,7 +2213,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             && resourceComposer.value.startsWith(promptDraftBeforeInsert)
             && (await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, sessionButton.dataset.sessionId)).entries.length === promptEntriesBeforeInsert;
           traceSessionSmoke('MCP promptを挿入');
-          if (!mcpSettingsPanel.hidden) mcpSettingsToggle.click();
+          if (!mcpSettingsPanel.hidden) document.querySelector('#settings-close').click();
           const mcpSettingsReturnedToConversation = mcpSettingsPanel.hidden;
           const currentProjectRow = document.querySelector('#project-list > li[data-project-name="${smokeName}"]');
           const currentSessionButton = [...(currentProjectRow?.querySelectorAll('[data-session-select]') ?? [])]
@@ -2220,12 +2262,18 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           const sessionPromptImportCancelledWithoutSave = !promptImportDialog.open
             && document.querySelector('#project-status').textContent.includes('設定は変更されていません');
           const quickManager = currentProjectRow?.querySelector('.quick-request-manager');
+          const quickManagerOpenButton = currentProjectRow?.querySelector('[data-quick-request-manage]');
+          const projectActionsTrigger = currentProjectRow?.querySelector('[data-project-actions-trigger]');
+          projectActionsTrigger?.click();
+          quickManagerOpenButton?.click();
+          const quickManagerOpenDeadline = Date.now() + 5000;
+          while (Date.now() < quickManagerOpenDeadline && !quickManager?.open) await new Promise((resolve) => setTimeout(resolve, 20));
           const quickCatalog = quickManager?.querySelector('[data-quick-request-catalog]');
           const quickImport = quickManager?.querySelector('[data-quick-request-import]');
           const quickStatus = quickManager?.querySelector('[role="status"]');
           traceSessionSmoke('Quick Request操作要素: projectRow=' + Boolean(currentProjectRow)
             + ', manager=' + Boolean(quickManager) + ', status=' + Boolean(quickStatus));
-          if (!currentProjectRow || !quickManager || !quickStatus) {
+          if (!currentProjectRow || !quickManager?.open || !quickStatus) {
             throw new Error('Quick Request smoke could not reacquire its current project controls after Session updates.');
           }
           const previewButton = quickManager?.querySelector('.quick-request-actions button:first-child');
@@ -2259,7 +2307,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           const quickRequestPersisted = (await window.ataraxia.quickRequests.get(${JSON.stringify(smokeName)}))
             .some((item) => item.id === 'smoke-quick');
           traceSessionSmoke('Quick Request保存内容を再読込');
+          quickManager.close('cancel');
           const mstyButton = currentProjectRow?.querySelector('[data-import-msty-prompts]');
+          projectActionsTrigger?.click();
           mstyButton.click();
           traceSessionSmoke('Msty取込dialogを開く');
           const mstyDialog = document.querySelector('#msty-import-dialog');
@@ -2690,20 +2740,24 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             .find((button) => button.dataset.sessionId === selectedSessionId);
           const profileSessionRow = profileSessionButton?.closest('li');
           const sessionActionsDetails = profileSessionRow?.querySelector(':scope > [data-session-actions]');
-          const sessionActionsSummary = sessionActionsDetails?.querySelector(':scope > summary');
+          const sessionActionsSummary = profileSessionRow?.querySelector(':scope > [data-session-actions-trigger]');
           const sessionActionsSummaryPlacement = await revealSidebarControl(
             sessionActionsSummary, 'session-actions-summary', sessionProfilePlacements);
-          if (sessionActionsSummaryPlacement.reachable && !sessionActionsDetails.open) sessionActionsSummary.click();
+          if (sessionActionsSummaryPlacement.reachable && !sessionActionsDetails.matches(':popover-open')) sessionActionsSummary.click();
           const sessionProfilePanel = profileSessionRow?.querySelector('.session-agent-profile');
-          const sessionProfileSummary = sessionProfilePanel?.querySelector(':scope > summary');
-          const sessionProfileSummaryPlacement = await revealSidebarControl(
-            sessionProfileSummary, 'session-profile-summary', sessionProfilePlacements);
-          if (sessionProfileSummaryPlacement.reachable && !sessionProfilePanel.open) sessionProfileSummary.click();
+          const sessionProfileTrigger = profileSessionRow?.querySelector('[data-session-submenu-trigger="agent-profile"]');
+          const sessionProfileTriggerPlacement = await revealSidebarControl(
+            sessionProfileTrigger, 'session-profile-trigger', sessionProfilePlacements);
+          if (sessionProfileTriggerPlacement.reachable && !sessionProfilePanel.matches(':popover-open')) sessionProfileTrigger.click();
           const sessionProfileLoadDeadline = Date.now() + 5000;
           while (Date.now() < sessionProfileLoadDeadline && !sessionProfilePanel?.querySelector('select')?.options.length) await new Promise((resolve) => setTimeout(resolve, 20));
           const sessionProfileSelect = sessionProfilePanel?.querySelector('select');
           const sessionProfileSave = sessionProfilePanel?.querySelector('button');
           const saveSessionProfileSelection = async (value, name) => {
+            if (!sessionActionsDetails.matches(':popover-open')) sessionActionsSummary.click();
+            if (!sessionProfilePanel.matches(':popover-open')) sessionProfileTrigger.click();
+            const openDeadline = Date.now() + 3000;
+            while (Date.now() < openDeadline && !sessionProfilePanel.matches(':popover-open')) await new Promise((resolve) => setTimeout(resolve, 20));
             const selectPlacement = await revealSidebarControl(
               sessionProfileSelect, 'select-' + name, sessionProfilePlacements);
             if (!selectPlacement.reachable || !sessionProfileSelect) return false;
@@ -2733,13 +2787,16 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           const sessionProfileInheritsProjectDefault = inheritedProfile?.profile.id === 'smoke-agent';
           const sessionProfileControlsReachable = sessionProfilePlacements.length === 8
             && sessionProfilePlacements.every((placement) => placement.reachable);
+          if (!sessionActionsDetails.matches(':popover-open')) sessionActionsSummary.click();
+          if (!sessionProfilePanel.matches(':popover-open')) sessionProfileTrigger.click();
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           profileSidebar.scrollTop = sessionProfileSidebarScrollTopBefore;
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const sessionProfileRect = sessionProfilePanel?.getBoundingClientRect();
-          const sessionProfileSummaryRect = sessionProfileSummary?.getBoundingClientRect();
+          const sessionProfileSummaryRect = sessionProfileTrigger?.getBoundingClientRect();
           const sessionProfileSelectRect = sessionProfileSelect?.getBoundingClientRect();
           const sessionProfileSaveRect = sessionProfileSave?.getBoundingClientRect();
-          const sessionProfileContainsControls = Boolean(sessionProfileRect && sessionProfileSummaryRect
+          const sessionProfileContainsControls = Boolean(sessionProfileRect && sessionProfileTrigger && sessionProfileSummaryRect
             && sessionProfileSelectRect && sessionProfileSaveRect
             && sessionProfileSelectRect.left >= sessionProfileRect.left && sessionProfileSelectRect.right <= sessionProfileRect.right
             && sessionProfileSelectRect.top >= sessionProfileRect.top && sessionProfileSelectRect.bottom <= sessionProfileRect.bottom
@@ -2768,6 +2825,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
               scrollHeight: profileSidebar.scrollHeight, restoredScrollTop: profileSidebar.scrollTop },
             placements: sessionProfilePlacements, containsControls: sessionProfileContainsControls,
             controlsDoNotOverlap: sessionProfileControlsDoNotOverlap, valid: sessionProfileLayoutValid };
+          sessionProfileTrigger?.click();
+          sessionActionsSummary?.click();
           const profileImportButton = document.querySelector('#agent-profile-import-sillytavern');
           traceSessionSmoke('Session Agent Profile設定を保存');
           profileImportButton.click();
@@ -2866,7 +2925,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           traceSessionSmoke('コマンド承認を再保存');
           traceSessionSmoke('最終状態要素: promptStatus=' + Boolean(document.querySelector('#prompt-component-import-status'))
             + ', selectedStatus=' + Boolean(document.querySelector('#selected-session'))
-            + ', appDescription=' + Boolean(document.querySelector('#app-description'))
+            + ', projectHeaderRemoved=' + !document.querySelector('#app-description')
             + ', sessionButton=' + Boolean(sessionButton)
             + ', sessionTitle=' + Boolean(sessionButton?.querySelector('span')));
           return {
@@ -2978,7 +3037,6 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             quickRequestDraftInserted,
             selected: sessionButton.getAttribute('aria-pressed') === 'true'
               && document.querySelector('#selected-session').textContent === '選択中: ' + sessionButton.querySelector('span')?.textContent,
-            appDescriptionHidden: document.querySelector('#app-description').hidden,
             commandApprovalSaved: approvalSaved && approvalResaved,
             commandApprovalInvalidated: approvalInvalidated,
             sessionId: sessionButton.dataset.sessionId,
@@ -3086,6 +3144,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     try { await fsPromises.access(nodePaths.join(userDataRoot, 'credentials', `${openApiCredentialIdentity}.json`)); }
     catch (error) { openApiCredentialDeleted = error?.code === 'ENOENT'; }
     const webResearchGuiResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      document.querySelector('#settings-tab-web-search')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const waitFor = async (predicate, timeout = 6000) => {
         const deadline = Date.now() + timeout;
         while (Date.now() < deadline) { if (predicate()) return true; await new Promise((resolve) => setTimeout(resolve, 25)); }
@@ -3157,7 +3217,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     reportGuiSmokeStage('Web検索実操作');
     await mainWindow.webContents.executeJavaScript(`(() => {
       const settings = document.querySelector('#settings-panel');
-      if (!settings.hidden) document.querySelector('#settings-view-toggle').click();
+      if (!settings.hidden) document.querySelector('#settings-close').click();
       return settings.hidden;
     })()`, true);
     const mediaToolsGuiResult = await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -3324,7 +3384,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         const requestStarted = conversationForm.getAttribute('aria-busy') === 'true'
-          && !input.disabled && !submit.disabled && submit.textContent === '順番待ちに追加';
+          && !input.disabled && !submit.disabled && submit.getAttribute('aria-label') === '順番待ちに追加';
         const workflowStatus = document.querySelector('#workflow-status');
         const workflowStatusRect = workflowStatus?.getBoundingClientRect();
         const composerRect = input.getBoundingClientRect();
@@ -3341,7 +3401,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         const queueDraft = 'Synthetic queued request';
         input.value = queueDraft;
         input.dispatchEvent(new Event('input', { bubbles: true }));
-        const queueActionAvailable = !input.disabled && !submit.disabled && submit.textContent === '順番待ちに追加';
+        const queueActionAvailable = !input.disabled && !submit.disabled && submit.getAttribute('aria-label') === '順番待ちに追加';
         submit.click();
         const queueAddedDeadline = Date.now() + 5000;
         while (Date.now() < queueAddedDeadline && document.querySelectorAll('#request-queue-list > li').length !== 1) {
@@ -3410,7 +3470,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         const sourceComposerQueueReadyWhileRunning = sessionButton(originalSessionId)?.getAttribute('aria-pressed') === 'true'
-          && !input.disabled && submit.textContent === '順番待ちに追加'
+          && !input.disabled && submit.getAttribute('aria-label') === '順番待ちに追加'
           && sessionButton(originalSessionId)?.getAttribute('aria-busy') === 'true'
           && workflowStatus?.textContent === 'Workflowを実行しています。依頼欄から順番待ちへ追加できます。'
           && conversationForm?.getAttribute('aria-busy') === 'true';
@@ -3567,7 +3627,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         const started = form.getAttribute('aria-busy') === 'true';
         input.value = 'Synthetic automatically dispatched request';
         input.dispatchEvent(new Event('input', { bubbles: true }));
-        const queueActionAvailable = !input.disabled && !submit.disabled && submit.textContent === '順番待ちに追加';
+        const queueActionAvailable = !input.disabled && !submit.disabled && submit.getAttribute('aria-label') === '順番待ちに追加';
         submit.click();
         const queuedDeadline = Date.now() + 5000;
         while (Date.now() < queuedDeadline && document.querySelectorAll('#request-queue-list > li').length !== 1) {
@@ -3859,7 +3919,11 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         .find((button) => button.dataset.sessionId === ${JSON.stringify(sessionResult.sessionId)});
       const sessionPresetRow = sessionPresetButton?.closest('li');
       const presetPanel = sessionPresetRow?.querySelector('.session-model-parameter-preset');
-      if (presetPanel && !presetPanel.open) presetPanel.querySelector('summary')?.click();
+      const presetTrigger = sessionPresetRow?.querySelector('[data-session-submenu-trigger="model-parameter-preset"]');
+      const presetActions = sessionPresetRow?.querySelector('[data-session-actions]');
+      const presetActionsTrigger = sessionPresetRow?.querySelector('[data-session-actions-trigger]');
+      if (presetActions && !presetActions.matches(':popover-open')) presetActionsTrigger?.click();
+      if (presetPanel && !presetPanel.matches(':popover-open')) presetTrigger?.click();
       const sessionPresetSave = presetPanel?.querySelector('button');
       const presetLoadDeadline = Date.now() + 5000;
       while (Date.now() < presetLoadDeadline
@@ -3870,7 +3934,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const globalPresetBeforeSessionSelection = await window.ataraxia.models.getParameterPresets();
       const personalSessionPresetOption = [...(sessionPresetSelect?.options ?? [])].find((option) => option.textContent.includes('Synthetic parameter preset renamed'));
       const sessionPresetOptionCount = sessionPresetSelect?.options.length ?? 0;
-      const sessionPresetPanelOpen = presetPanel?.open === true;
+      const sessionPresetPanelOpen = presetPanel?.matches(':popover-open') === true;
       if (personalSessionPresetOption && sessionPresetSave) {
         sessionPresetSelect.value = personalSessionPresetOption.value;
         sessionPresetSave.click();
@@ -4884,8 +4948,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             && libreChatJsonConversation?.import_metadata?.omitted_branch_count === 1;
           const relatedConversationSearchBefore = libreChatJsonConversation;
           const composerBeforeRelatedSearch = document.querySelector('#conversation-request').value;
-          const sessionActions = libreChatJsonSessionButton()?.closest('li')?.querySelector('details[data-session-actions]');
-          if (sessionActions && !sessionActions.open) sessionActions.querySelector(':scope > summary')?.click();
+          const sessionRow = libreChatJsonSessionButton()?.closest('li');
+          const sessionActions = sessionRow?.querySelector('[data-session-actions]');
+          if (sessionActions && !sessionActions.matches(':popover-open')) sessionRow.querySelector('[data-session-actions-trigger]')?.click();
           const relatedSearchButton = sessionActions?.querySelector('[data-related-conversation-search]');
           relatedSearchButton?.click();
           const relatedSearchDialog = document.querySelector('#related-conversation-search-dialog');
@@ -5526,7 +5591,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const sessionRow = sessionButton.closest('li');
       const actions = sessionRow?.querySelector('[data-session-actions]');
       if (!actions) throw new Error('Imported session actions disclosure is missing.');
-      if (!actions.open) actions.querySelector(':scope > summary')?.click();
+      if (!actions.matches(':popover-open')) sessionRow.querySelector('[data-session-actions-trigger]')?.click();
       const openButton = sessionRow.querySelector('[data-manage-session-snapshots="' + sessionId + '"]');
       if (!openButton) throw new Error('Checkpoint management action is missing from the Session menu.');
       openButton.click();
@@ -5655,7 +5720,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const rowButton = await waitFor(() => document.querySelector('#project-list ' + select), 'orphan cleanup Session row');
       const actions = rowButton.closest('li')?.querySelector('[data-session-actions]');
       if (!actions) throw new Error('Orphan cleanup Session actions disclosure is missing.');
-      if (!actions.open) actions.querySelector(':scope > summary')?.click();
+      if (!actions.matches(':popover-open')) rowButton.closest('li')?.querySelector('[data-session-actions-trigger]')?.click();
       const openButton = rowButton.closest('li')?.querySelector('[data-manage-session-snapshots="' + sessionId + '"]');
       if (!openButton) throw new Error('Orphan cleanup management action is missing.');
       openButton.click();
@@ -5960,14 +6025,12 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const libreChatJsonImportedConversation = conversationResult.libreChatJsonSessionId
       ? await conversationApplication.getConversation(smokeName, conversationResult.libreChatJsonSessionId) : null;
     const toggleResult = await mainWindow.webContents.executeJavaScript(`(async () => {
-      const row = document.querySelector('#project-list > li[data-project-name="${smokeName}"]');
-      const setting = row?.querySelector('input[type="checkbox"]');
+      const setting = document.querySelector('#core-workflow-enabled');
       if (!setting || !setting.checked || setting.disabled) return { changed: false };
       setting.click();
       const deadline = Date.now() + 8000;
       while (Date.now() < deadline) {
-        if (!setting.checked && !setting.disabled
-            && document.querySelector('#project-status').textContent === 'Coreワークフロー設定を保存しました。') {
+        if (!setting.checked && !setting.disabled && document.querySelector('#core-workflow-status').textContent === '') {
           return { changed: true, accessibleName: setting.getAttribute('aria-label') };
         }
         await new Promise((resolve) => setTimeout(resolve, 25));
@@ -5978,6 +6041,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const renameResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const projectRows = [...document.querySelectorAll('#project-list > li[data-project-name="${smokeName}"]')];
       const row = projectRows[0];
+      const contextMenu = row?.querySelector('.project-context-menu');
+      row?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 120, clientY: 160 }));
+      if (!contextMenu?.matches(':popover-open')) contextMenu?.previousElementSibling?.click();
       const renameButton = row?.querySelector('[data-rename-project]');
       if (!renameButton) return { renamed: false, reason: 'rename-button-missing', projectRowPresent: Boolean(row),
         projectRowCount: projectRows.length,
@@ -5989,7 +6055,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       if (!input || !submit || form.hidden) return { renamed: false, reason: 'rename-form-not-open',
         inputPresent: Boolean(input), submitPresent: Boolean(submit), formHidden: form?.hidden ?? null };
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      const cancelKeyboardWorks = form.hidden && document.activeElement === renameButton;
+      const cancelKeyboardWorks = form.hidden && document.activeElement === row.querySelector('[data-project-actions-trigger]');
       renameButton.click();
       if (form.hidden) return { renamed: false, cancelKeyboardWorks };
       input.value = ${JSON.stringify(renamedSmokeName)};
@@ -6000,7 +6066,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         if (renamedRow && document.querySelector('#project-status').textContent === 'プロジェクト名を変更しました。') {
           return {
             renamed: renamedRow.querySelector('[data-project-label]')?.textContent === ${JSON.stringify(renamedSmokeName)},
-            focusReturned: document.activeElement === renamedRow.querySelector('[data-rename-project]'),
+            focusReturned: document.activeElement === renamedRow.querySelector('[data-project-actions-trigger]'),
             cancelKeyboardWorks,
             projectRowCount: projectRows.length,
             selectedSessionRetained: [...renamedRow.querySelectorAll('[data-session-select]')]
@@ -6376,22 +6442,21 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       reverse: nativeTabBack, firstTargetReachable: focusTargetReachable(nativeTabFirst),
       secondTargetReachable: focusTargetReachable(nativeTabSecond), reverseTargetReachable: focusTargetReachable(nativeTabBack),
       passed: skipNavigationResult.passed
-        && nativeTabFirst?.tag === 'summary' && nativeTabFirst?.accessibleName === 'キーボードショートカット'
-        && nativeTabSecond?.id === 'project-name' && nativeTabSecond?.tag === 'input'
+        && nativeTabFirst?.id === 'project-create-open' && nativeTabFirst?.tag === 'button'
+        && nativeTabSecond?.id === 'project-session-search' && nativeTabSecond?.tag === 'input'
         && nativeTabFirst?.focusVisible && nativeTabSecond?.focusVisible && nativeTabFirst?.outlineStyle === 'solid'
         && Number.parseFloat(nativeTabFirst?.outlineWidth) >= 2
         && focusTargetReachable(nativeTabFirst) && focusTargetReachable(nativeTabSecond)
-        && nativeTabBack?.id === '' && nativeTabBack?.tag === 'summary'
-        && nativeTabBack?.accessibleName === 'キーボードショートカット'
+        && nativeTabBack?.id === 'project-create-open' && nativeTabBack?.tag === 'button'
         && focusTargetReachable(nativeTabBack) };
     reportGuiSmokeStage('実キーボードTabとfocus-visible');
     const readLayoutSnapshot = async (name, zoomFactor = 1) => mainWindow.webContents.executeJavaScript(`(() => {
       const selectors = {
         main: 'main', projectSidebar: '#project-sidebar', projectTitle: '#projects-title', projectList: '#project-list',
         sessionSearchHelp: '#project-session-search-help',
-        sessionSearchSyntaxDetails: '#session-search-syntax-details',
-        sessionSearchSyntaxHelp: '#project-session-search-syntax-help',
-        primaryView: '#primary-view',
+        sessionSearchSyntaxTrigger: '#session-search-syntax-trigger',
+        sessionSearchSyntaxHelp: '#session-search-syntax-help',
+        primaryView: '#conversation-panel',
         settingsPanel: '#settings-panel', settingsSearch: '#settings-search', displaySettings: '#display-settings-details',
         modelSettings: '#model-settings-details', modelParameterEditor: '#model-parameter-editor',
         conversationPanel: '#conversation-panel', conversationEntries: '#conversation-entries',
@@ -6454,6 +6519,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             width: rect.width, height: rect.height };
         };
         const interactiveControls = [...sessionItem.querySelectorAll('button, select, summary')]
+          .filter((element) => !element.closest('[data-session-actions]'))
           .map((element) => {
             const nestedDisclosures = [];
             let parent = element.parentElement;
@@ -6472,17 +6538,21 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         const classificationControls = sessionActions?.querySelector('.session-management-controls');
         const classificationStyle = classificationControls ? getComputedStyle(classificationControls) : null;
         const classificationRect = classificationControls?.getBoundingClientRect();
+        const actionsPopoverRect = sessionActions?.getBoundingClientRect();
         const sessionRowStyle = getComputedStyle(sessionItem);
         elements.sessionRow = { left: sessionRect.left, right: sessionRect.right,
           top: sessionRect.top + scrollY, bottom: sessionRect.bottom + scrollY,
-          width: sessionRect.width, height: sessionRect.height, actionsOpen: sessionActions?.open === true,
+          width: sessionRect.width, height: sessionRect.height, actionsOpen: sessionActions?.matches(':popover-open') === true,
+          actionsPopover: actionsPopoverRect ? { left: actionsPopoverRect.left, right: actionsPopoverRect.right,
+            top: actionsPopoverRect.top + scrollY, bottom: actionsPopoverRect.bottom + scrollY,
+            width: actionsPopoverRect.width, height: actionsPopoverRect.height } : null,
           classificationLayout: { display: classificationStyle?.display ?? 'none',
             flexWrap: classificationStyle?.flexWrap ?? 'nowrap', gap: Number.parseFloat(classificationStyle?.gap),
             bounds: classificationRect ? { left: classificationRect.left, right: classificationRect.right,
               top: classificationRect.top + scrollY, bottom: classificationRect.bottom + scrollY } : null }, controls: {
             select: readControl(sessionButton),
-            status: readControl(sessionItem.querySelector('[data-session-status]')),
-            priority: readControl(sessionItem.querySelector('[data-session-priority]')),
+            status: readControl(sessionActions?.querySelector('[data-session-status]')),
+            priority: readControl(sessionActions?.querySelector('[data-session-priority]')),
           }, interactive: interactiveControls };
       }
       const visibleControls = (selector) => [...document.querySelectorAll(selector)].filter((element) => {
@@ -6512,8 +6582,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       sessionSearchHelpRange.selectNodeContents(sessionSearchHelp);
       const sessionSearchHelpStyle = getComputedStyle(sessionSearchHelp);
       const sessionSearchHelpRects = [...sessionSearchHelpRange.getClientRects()];
-      const sessionSearchSyntaxDetails = document.querySelector('#session-search-syntax-details');
-      const sessionSearchSyntaxHelp = document.querySelector('#project-session-search-syntax-help');
+      const sessionSearchSyntaxTrigger = document.querySelector('#session-search-syntax-trigger');
+      const sessionSearchSyntaxHelp = document.querySelector('#session-search-syntax-help');
       const sessionSearchSyntaxRange = document.createRange();
       sessionSearchSyntaxRange.selectNodeContents(sessionSearchSyntaxHelp);
       const sessionSearchSyntaxRects = [...sessionSearchSyntaxRange.getClientRects()];
@@ -6531,17 +6601,17 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           containerWidthPx: conversationContainer.clientWidth, renderedWidthPx: conversationBounds.width },
         viewport: { width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio },
         layoutMode: matchMedia('(min-width: 55rem)').matches ? 'split' : 'stacked',
-        layoutRules: { workspace: { display: getComputedStyle(document.querySelector('#app-workspace')).display,
-          gridTemplateColumns: getComputedStyle(document.querySelector('#app-workspace')).gridTemplateColumns,
-          columnGap: getComputedStyle(document.querySelector('#app-workspace')).columnGap,
-          rowGap: getComputedStyle(document.querySelector('#app-workspace')).rowGap },
+        layoutRules: { workspace: { display: getComputedStyle(document.querySelector('#secondary-view')).display,
+          gridTemplateColumns: getComputedStyle(document.querySelector('#secondary-view')).gridTemplateColumns,
+          columnGap: getComputedStyle(document.querySelector('#secondary-view')).columnGap,
+          rowGap: getComputedStyle(document.querySelector('#secondary-view')).rowGap },
           composer: { display: getComputedStyle(document.querySelector('#conversation-composer-row')).display,
           gridTemplateColumns: getComputedStyle(document.querySelector('#conversation-composer-row')).gridTemplateColumns } },
         sessionSearchHelpLayout: { renderedLineCount: new Set(sessionSearchHelpRects
           .map((rect) => Math.round(rect.top * 100) / 100)).size,
           clientWidth: sessionSearchHelp.clientWidth, scrollWidth: sessionSearchHelp.scrollWidth,
           lineHeight: Number.parseFloat(sessionSearchHelpStyle.lineHeight) },
-        sessionSearchSyntaxLayout: { open: sessionSearchSyntaxDetails.open,
+        sessionSearchSyntaxLayout: { triggerAccessibleName: sessionSearchSyntaxTrigger.getAttribute('aria-label'),
           renderedLineCount: new Set(sessionSearchSyntaxRects.map((rect) => Math.round(rect.top * 100) / 100)).size,
           clientWidth: sessionSearchSyntaxHelp.clientWidth, scrollWidth: sessionSearchSyntaxHelp.scrollWidth,
           visible: sessionSearchSyntaxHelp.getClientRects().length > 0 },
@@ -6587,19 +6657,19 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       if (measuredWidth !== targetWidth) {
         throw new Error(`${name} responsive viewport calibration reached ${measuredWidth}px instead of ${targetWidth}px.`);
       }
-      let searchSyntaxWasOpen = false;
+      let searchSyntaxWasFocused = false;
       if (targetWidth === 480) {
-        searchSyntaxWasOpen = await mainWindow.webContents.executeJavaScript(`(() => {
-          const details = document.querySelector('#session-search-syntax-details');
-          const wasOpen = details.open;
-          if (!wasOpen) details.querySelector(':scope > summary')?.click();
-          return wasOpen;
+        searchSyntaxWasFocused = await mainWindow.webContents.executeJavaScript(`(() => {
+          const trigger = document.querySelector('#session-search-syntax-trigger');
+          const wasFocused = document.activeElement === trigger;
+          trigger.focus();
+          return wasFocused;
         })()`, true);
         await mainWindow.webContents.executeJavaScript('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
       }
       await captureLayout(name, originalWindowBounds.width, originalWindowBounds.height, zoomFactor);
-      if (targetWidth === 480 && !searchSyntaxWasOpen) {
-        await mainWindow.webContents.executeJavaScript(`document.querySelector('#session-search-syntax-details').querySelector(':scope > summary')?.click()`, true);
+      if (targetWidth === 480 && !searchSyntaxWasFocused) {
+        await mainWindow.webContents.executeJavaScript(`document.querySelector('#session-search-syntax-trigger').blur()`, true);
       }
     };
     const detailsState = await mainWindow.webContents.executeJavaScript(`(() => {
@@ -6615,16 +6685,17 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     await captureLayout('minimum-collapsed', 900, 600);
     await mainWindow.webContents.executeJavaScript(`(() => {
       const sessionActions = document.querySelector('#project-list [data-session-actions]');
-      if (!sessionActions) throw new Error('Session action disclosure is missing from the layout sample.');
-      sessionActions.querySelector(':scope > summary')?.click();
-      if (!sessionActions.open) throw new Error('Session action disclosure did not open from its summary.');
+      const trigger = document.querySelector('#project-list [data-session-actions-trigger]');
+      if (!sessionActions || !trigger) throw new Error('Session action popover is missing from the layout sample.');
+      trigger.click();
+      if (!sessionActions.matches(':popover-open')) throw new Error('Session action popover did not open from its icon.');
       sessionActions.querySelectorAll('details').forEach((details) => { details.open = false; });
     })()`, true);
     await captureLayout('regular-session-actions', originalWindowBounds.width, originalWindowBounds.height);
     await captureLayout('minimum-session-actions', 900, 600);
     await mainWindow.webContents.executeJavaScript(`(() => {
       const sessionActions = document.querySelector('#project-list [data-session-actions]');
-      if (sessionActions?.open) sessionActions.querySelector(':scope > summary')?.click();
+      if (sessionActions?.matches(':popover-open')) document.querySelector('#project-list [data-session-actions-trigger]')?.click();
     })()`, true);
     await mainWindow.webContents.executeJavaScript(`(() => {
       [...document.querySelectorAll('details')].forEach((element, index) => { element.open = ${JSON.stringify(detailsState.states)}[index] ?? false; });
@@ -6636,6 +6707,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const settingsDetailsState = await mainWindow.webContents.executeJavaScript(`(() => {
       const toggle = document.querySelector('#settings-view-toggle');
       if (document.querySelector('#settings-panel').hidden) toggle.click();
+      document.querySelector('#settings-tab-display')?.click();
       const displayDetails = document.querySelector('#display-settings-details');
       const modelDetails = document.querySelector('#model-settings-details');
       const states = [displayDetails.open, modelDetails.open];
@@ -6695,6 +6767,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const zoomSettingsDetailsState = await mainWindow.webContents.executeJavaScript(`(() => {
       const toggle = document.querySelector('#settings-view-toggle');
       if (document.querySelector('#settings-panel').hidden) toggle.click();
+      document.querySelector('#settings-tab-display')?.click();
       const displayDetails = document.querySelector('#display-settings-details');
       const modelDetails = document.querySelector('#model-settings-details');
       const states = [displayDetails.open, modelDetails.open];
@@ -6715,15 +6788,17 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const zoomTextScaleState = await mainWindow.webContents.executeJavaScript(`(() => {
       const toggle = document.querySelector('#settings-view-toggle');
       const settings = document.querySelector('#settings-panel');
+      const settingsWereHidden = settings.hidden;
+      if (settings.hidden) { toggle.scrollIntoView({ block: 'nearest' }); toggle.click(); }
+      document.querySelector('#settings-tab-display')?.click();
       const details = document.querySelector('#display-settings-details');
       const scale = document.querySelector('#gui-font-scale');
-      const state = { settingsWereHidden: settings.hidden, detailsWereOpen: details.open,
+      const state = { settingsWereHidden, detailsWereOpen: details.open,
         originalValue: Number(scale.value), maximumValue: Number(scale.max) };
-      if (settings.hidden) { toggle.scrollIntoView({ block: 'nearest' }); toggle.click(); }
       if (!details.open) { const summary = details.querySelector(':scope > summary'); summary.scrollIntoView({ block: 'center' }); summary.click(); }
       scale.scrollIntoView({ block: 'center' });
       scale.focus();
-      document.querySelector('#gui-display-status').textContent = '';
+      document.querySelector('#project-status').textContent = '';
       return { ...state, focused: document.activeElement === scale,
         targetVisible: scale.getBoundingClientRect().height > 0 && getComputedStyle(scale).visibility === 'visible' };
     })()`, true);
@@ -6803,8 +6878,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const sample = await mainWindow.webContents.executeJavaScript(`(() => {
         const actions = document.querySelector('#project-list [data-session-actions]');
         if (!actions) throw new Error('Session action disclosure is missing for dialog layout capture.');
-        if (!actions.open) actions.querySelector(':scope > summary')?.click();
-        if (!actions.open) throw new Error('Session action disclosure did not open from its summary.');
+        const actionsTrigger = document.querySelector('#project-list [data-session-actions-trigger]');
+        if (!actions.matches(':popover-open')) actionsTrigger?.click();
+        if (!actions.matches(':popover-open')) throw new Error('Session action popover did not open from its icon.');
         const trigger = actions.querySelector('[data-edit-session-tags]');
         const dialog = document.querySelector('#session-tags-dialog');
         if (!trigger || !dialog) throw new Error('Session tags dialog layout target is missing.');
@@ -6828,7 +6904,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             scroll: { clientHeight: dialog.clientHeight, scrollHeight: dialog.scrollHeight, scrollTop: dialog.scrollTop } },
           cancel, confirm };
         dialog.querySelector('#session-tags-cancel').click();
-        if (actions.open) actions.querySelector(':scope > summary')?.click();
+        if (actions.matches(':popover-open')) actionsTrigger?.click();
         return result;
       })()`, true);
       const bounds = mainWindow.getBounds();
@@ -6935,12 +7011,32 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const settingsSearch = document.querySelector('#settings-search');
       const settingsViewFocus = { expectedId: 'settings-search', actualId: document.activeElement?.id ?? null,
         focused: document.activeElement === settingsSearch };
+      const projectSidebar = document.querySelector('#project-sidebar');
+      const projectSidebarHiddenInSettings = projectSidebar.hidden && projectSidebar.getClientRects().length === 0;
+      const settingsDrawerStates = [];
+      for (const tab of document.querySelectorAll('#settings-navigation [role="tab"]')) {
+        tab.click();
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const pageId = tab.dataset.settingsPage === 'generation' ? 'model-connection' : tab.dataset.settingsPage;
+        const page = document.querySelector('[data-settings-content="' + pageId + '"]');
+        const generationVisible = tab.dataset.settingsPage === 'generation'
+          ? document.querySelector('#model-parameter-editor').getClientRects().length > 0
+            && document.querySelector('#koboldcpp-model-file-selection').hidden
+          : tab.dataset.settingsPage !== 'model-connection' || document.querySelector('#koboldcpp-model-file-selection').getClientRects().length > 0;
+        settingsDrawerStates.push({ pageId: tab.dataset.settingsPage,
+          selected: tab.getAttribute('aria-selected') === 'true', pageVisible: page?.getClientRects().length > 0,
+          searchAlwaysVisible: document.querySelector('#settings-search').getClientRects().length > 0,
+          generationVisible });
+      }
+      document.querySelector('#settings-tab-display')?.click();
+      const settingsDrawersOperated = settingsDrawerStates.length === 7 && settingsDrawerStates.every((state) =>
+        state.selected && state.pageVisible && state.searchAlwaysVisible && state.generationVisible);
       const settingsView = inspect(true);
       const settingsViewDisclosureTargets = inspectDisclosureTargets();
       const settingsViewButtonTargets = inspectButtonTargets();
       const settingsViewCheckboxLabelTargets = inspectCheckboxLabelTargets();
       const settingsViewFormControlTargets = inspectFormControlTargets();
-      settingsToggle.click();
+      document.querySelector('#settings-close').click();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const conversationViewControlRelationship = inspectViewControlRelationship();
       const conversationRequest = document.querySelector('#conversation-request');
@@ -6955,7 +7051,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         viewControlRelationshipValid: Object.values(viewControlRelationship).every((state) =>
           state.controlsSettingsPanel && state.expandedMatchesVisibility),
         viewTransitionFocus: { settings: settingsViewFocus, conversation: conversationViewFocus },
-        viewTransitionFocusValid: settingsViewFocus.focused && conversationViewFocus.focused,
+        projectSidebarHiddenInSettings, settingsDrawerStates, settingsDrawersOperated,
+        viewTransitionFocusValid: settingsViewFocus.focused && conversationViewFocus.focused
+          && projectSidebarHiddenInSettings && settingsDrawersOperated,
         disclosureTargetAudit: { mainView: mainViewDisclosureTargets, settingsView: settingsViewDisclosureTargets },
         buttonTargetAudit: { mainView: mainViewButtonTargets, settingsView: settingsViewButtonTargets },
         checkboxLabelTargetAudit: { mainView: mainViewCheckboxLabelTargets, settingsView: settingsViewCheckboxLabelTargets },
@@ -6983,7 +7081,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     })()`, true);
     chromiumAccessibilityAudit.settingsView = await captureChromiumAccessibilityTree();
     await mainWindow.webContents.executeJavaScript(`(async () => {
-      document.querySelector('#settings-view-toggle').click();
+      document.querySelector('#settings-close').click();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     })()`, true);
     const captureChromiumDialogAccessibilityTrees = async () => {
@@ -7205,7 +7303,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         const deadline = Date.now() + 5000;
         while (Date.now() < deadline) {
           if (!themeSelect.disabled && themeSelect.value === theme
-              && document.querySelector('#gui-theme-status').textContent.includes('保存しました')) return true;
+              && document.querySelector('#project-status').textContent.includes('保存しました')) return true;
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         return false;
@@ -7233,7 +7331,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const settingsView = inspect();
       const darkThemeApplied = await selectTheme('dark');
       const darkSettingsView = inspect();
-      settingsToggle.click();
+      document.querySelector('#settings-close').click();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const darkMainView = inspect();
       settingsToggle.click();
@@ -7244,7 +7342,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         .map((token) => restoredRootStyle.getPropertyValue('--' + token).trim());
       const themeRestored = selectionRestored && document.documentElement.dataset.theme === originalResolvedTheme
         && JSON.stringify(restoredPaletteTokens) === JSON.stringify(originalPaletteTokens);
-      settingsToggle.click();
+      document.querySelector('#settings-close').click();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       return { mainView, settingsView, darkMainView, darkSettingsView, lightThemeApplied, darkThemeApplied, themeRestored,
         viewRestored: settingsPanel.hidden };
@@ -7266,7 +7364,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         selector.dispatchEvent(new Event('change', { bubbles: true }));
       }
       const applied = originalSelection === 'system' || await waitForSystemTheme(() => !selector.disabled
-        && selector.value === 'system' && document.querySelector('#gui-theme-status').textContent.includes('保存しました'));
+        && selector.value === 'system' && document.querySelector('#project-status').textContent.includes('保存しました'));
       if (applied) await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       return { originalSelection, systemAppearance: document.documentElement.dataset.theme, applied };
     })()`, true);
@@ -7397,6 +7495,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         && persistedAppConfig.gui_reduce_motion === true && persistedAppConfig.gui_auto_scroll === false,
       displayDiagnostic: rendererResult.displayDiagnostic,
       settingsSearchWorks: settingsSearchResult.available && settingsSearchResult.generalOpened && settingsSearchResult.modelOpened
+        && settingsSearchResult.generationOpened
         && settingsSearchResult.toolsOpened && settingsSearchResult.mcpTokenOpened && settingsSearchResult.genericTokenDisambiguated
         && settingsSearchResult.ambiguousSearchKeepsFocus
         && settingsSearchResult.openApiOpened && settingsSearchResult.tokenizerOpened
@@ -7500,7 +7599,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       mcpPromptInsertedWithoutSending: sessionResult.mcpPromptInsertedWithoutSending,
       persisted: persistedProjects.includes(renamedSmokeName) && !persistedProjects.includes(smokeName),
       sessionCreated: sessionResult.created && sessionsBeforeRename.some((session) => session.id === sessionResult.sessionId),
-      sessionSelected: sessionResult.selected && sessionResult.appDescriptionHidden,
+      sessionSelected: sessionResult.selected,
       sessionSelectionFocusReturned: sessionResult.sessionSelectionFocusReturned === true,
       sessionTagsUpdated: sessionResult.sessionTagsUpdated,
       sessionBranchNavigationWorks: sessionBranchNavigationResult.familySize > 1
@@ -7666,6 +7765,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       koboldcppStartupCancelledVisible: modelSettingsResult.processStartupStopEnabled
         && modelSettingsResult.processStartupStoppedVisible,
       modelSettingsSaved: modelSettingsResult.saved && modelSettingsResult.profileSwitched
+        && modelSettingsResult.modelConnectionSettingsVisible && modelSettingsResult.generationSettingsVisible
         && modelSettingsResult.modelParameterMirrorMatches && modelSettingsResult.modelParameterValuesPersisted
         && modelSettingsResult.seedAutomaticSelected
         && modelSettingsResult.modelInventoryLoaded && modelSettingsResult.mainInventorySelectionSaved
@@ -7872,8 +7972,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       renameFocusReturned: renameResult.focusReturned,
       renameEscapeCancelled: renameResult.cancelKeyboardWorks,
       settingChanged: toggleResult.changed,
-      settingAccessibleName: toggleResult.accessibleName === `${smokeName}のCoreワークフローを有効にする`,
-      settingPersisted: persistedSettings.core_workflow_enabled === false,
+      settingAccessibleName: toggleResult.accessibleName === 'Coreワークフローを有効にする',
+      settingPersisted: JSON.parse(readFileSync(applicationConfigPath, 'utf8')).core_workflow_enabled === false,
       settingsToggleKeyboard: keyboardShortcutGuiResult.settingsOpened && keyboardShortcutGuiResult.conversationOpened,
       nativeKeyboardFocusWorks: nativeKeyboardFocusResult.passed,
       skipNavigationWorks: nativeKeyboardFocusResult.skipNavigation.passed,
@@ -7914,12 +8014,12 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const projectDeleteSiblingName = `DeleteSibling-${randomUUID().replaceAll('-', '').slice(0, 8)}`;
     const projectDeleteUiResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const siblingName = ${JSON.stringify(projectDeleteSiblingName)};
-      const createdStatus = ${JSON.stringify(process.argv.includes('--ataraxia-locale-smoke') ? 'Project created.' : 'プロジェクトを作成しました。')};
       const targetName = ${JSON.stringify(projectDeleteSiblingName)};
       const createInput = document.querySelector('#project-name');
       const createForm = document.querySelector('#project-create-form');
       const createButton = document.querySelector('#project-create-button');
       if (!createInput || !createForm || !createButton) return { projectCreated: false };
+      document.querySelector('#project-create-open').click();
       createInput.value = siblingName;
       createButton.click();
       const createdDeadline = Date.now() + 8000;
@@ -7928,7 +8028,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         siblingRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
           .find((item) => item.dataset.projectName === siblingName);
         if (siblingRow && !createInput.disabled && !createButton.disabled
-            && document.querySelector('#project-status').textContent === createdStatus) break;
+            && !document.querySelector('#project-create-dialog').open) break;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       const targetRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
@@ -7937,7 +8037,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         .find((item) => item.dataset.projectName === ${JSON.stringify(renamedSmokeName)})
         ?.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId ?? null;
       const targetSelectedBefore = Boolean(targetRow?.querySelector('[data-session-select][aria-pressed="true"]'));
-      const deleteMenu = targetRow?.querySelector('.project-actions details');
+      const deleteMenu = targetRow?.querySelector('.project-context-menu[popover]');
       deleteMenu?.querySelector(':scope > summary')?.click();
       const trigger = targetRow?.querySelector('[data-delete-project]');
       const dialog = document.querySelector('#project-delete-dialog');
@@ -7973,7 +8073,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const siblingName = ${JSON.stringify(renamedSmokeName)};
       const expectedSelectedSessionId = ${JSON.stringify(projectDeleteUiResult.preservedSelectedSessionId)};
       const trigger = [...document.querySelectorAll('#project-list > li[data-project-name]')]
-        .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-delete-project]');
+        .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-project-actions-trigger]');
       const cancel = document.querySelector('#project-delete-cancel');
       cancel?.click();
       const deadline = Date.now() + 3000;
@@ -7998,8 +8098,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
         .find((item) => item.dataset.projectName === targetName);
       row?.scrollIntoView({ block: 'nearest' });
-      const menu = row?.querySelector('.project-actions details');
-      if (menu && !menu.open) menu.querySelector(':scope > summary')?.click();
+      const menu = row?.querySelector('.project-context-menu[popover]');
+      if (menu && !menu.matches(':popover-open')) menu.previousElementSibling?.click();
       const trigger = row?.querySelector('[data-delete-project]');
       const dialog = document.querySelector('#project-delete-dialog');
       trigger?.click();
@@ -8032,7 +8132,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const dialog = document.querySelector('#project-delete-dialog');
       const targetName = ${JSON.stringify(projectDeleteSiblingName)};
       const trigger = [...document.querySelectorAll('#project-list > li[data-project-name]')]
-        .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-delete-project]');
+        .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-project-actions-trigger]');
       const deadline = Date.now() + 3000;
       while (Date.now() < deadline && dialog?.open) await new Promise((resolve) => setTimeout(resolve, 20));
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -8048,7 +8148,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const siblingName = ${JSON.stringify(renamedSmokeName)};
       const dialog = document.querySelector('#project-delete-dialog');
       const trigger = [...document.querySelectorAll('#project-list > li[data-project-name]')]
-        .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-delete-project]');
+        .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-project-actions-trigger]');
       const deadline = Date.now() + 3000;
       while (Date.now() < deadline && dialog?.open) await new Promise((resolve) => setTimeout(resolve, 20));
       const projectsAfterCancel = await window.ataraxia.projects.list();
@@ -8057,7 +8157,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         && projectsAfterCancel.includes(siblingName)
         && [...document.querySelectorAll('#project-list [data-session-select][aria-pressed="true"]')].length === 1;
       const focusReturned = !dialog?.open && document.activeElement === trigger;
-      trigger?.click();
+      [...document.querySelectorAll('#project-list > li[data-project-name]')]
+        .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-delete-project]')?.click();
       const confirm = document.querySelector('#project-delete-confirm');
       const confirmationReady = dialog?.open && document.activeElement === document.querySelector('#project-delete-cancel');
       confirm?.click();
@@ -8077,15 +8178,13 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const rows = [...document.querySelectorAll('#project-list > li[data-project-name]')];
       const selectedRows = document.querySelectorAll('#project-list [data-session-select][aria-pressed="true"]');
       const otherProjectSessionPreserved = document.querySelector('#conversation-request').disabled === false
-        && selectedRows.length === 1
-        && document.querySelector('#app-description').hidden;
+        && selectedRows.length === 1;
       return { cancelPreservedProjectAndSession, focusReturned, confirmationReady,
         deletedProjectAbsent: !projectsAfterDelete.includes(targetName), siblingProjectPreserved: projectsAfterDelete.includes(siblingName),
         rowRemoved: !rows.some((row) => row.dataset.projectName === targetName), otherProjectSessionPreserved,
         successAnnounced: isDeleteSuccessStatus(), selectionDiagnostics: {
           composerDisabled: document.querySelector('#conversation-request').disabled,
           selectedRows: selectedRows.length, conversationEntries: document.querySelector('#conversation-entries').children.length,
-          appDescriptionHidden: document.querySelector('#app-description').hidden,
           selectedStatus: document.querySelector('#selected-session').textContent,
           projectStatus: document.querySelector('#project-status').textContent,
         } };
@@ -9134,7 +9233,7 @@ async function runGuiLocaleSmoke() {
           + (document.querySelector('#project-status')?.textContent ?? 'missing') + ').');
       };
       const language = document.documentElement.lang;
-      const settingsLabel = document.querySelector('#settings-view-toggle').textContent.trim();
+      const settingsLabel = document.querySelector('#settings-view-toggle').getAttribute('title')?.trim() ?? '';
       const search = document.querySelector('#project-session-search');
       window.__ataraxiaGuiSmokeSetValue(search, 'ataraxia-locale-no-match-5a81');
       const searchStatus = document.querySelector('#project-session-search-status');
@@ -9153,7 +9252,7 @@ async function runGuiLocaleSmoke() {
         .find((row) => row.dataset.projectName === smokeProjectName);
       const sessionDetails = localeProjectRow?.querySelector('[data-session-actions]');
       if (!sessionDetails) throw new Error('The synthetic GUI smoke did not create a Session row.');
-      sessionDetails.querySelector(':scope > summary')?.click();
+      sessionDetails.previousElementSibling?.click();
       const sessionSelect = sessionDetails.closest('li')?.querySelector('[data-session-select]');
       const sessionTitle = sessionSelect?.querySelector('span')?.textContent.trim();
       const sessionStatus = sessionDetails.querySelector('[data-session-status]')?.getAttribute('aria-label');
@@ -9195,7 +9294,8 @@ async function runGuiLocaleSmoke() {
       const currentSessionTitle = currentSessionSelect?.querySelector('span')?.textContent.trim();
       const currentSessionStatus = currentSessionDetails?.querySelector('[data-session-status]')?.getAttribute('aria-label');
       const exportMenu = currentSessionDetails?.querySelector('.session-export-menu');
-      if (exportMenu && !exportMenu.open) exportMenu.querySelector(':scope > summary')?.click();
+      const exportMenuTrigger = currentSessionDetails?.querySelector('[data-session-submenu-trigger="export"]');
+      if (exportMenu && !exportMenu.matches(':popover-open')) exportMenuTrigger?.click();
       const exportFormatChoices = exportMenu
         ? [...exportMenu.querySelectorAll('[data-export-action="copy"]')].map((button) => button.textContent.trim()) : [];
       const fileSaveButton = exportMenu?.querySelector('[data-export-action="save"][data-export-format="json"]');
@@ -9206,6 +9306,10 @@ async function runGuiLocaleSmoke() {
       });
       const expectedFileSaveStatus = 'Saved the conversation “' + sessionTitle + '” to json-' + sessionTitle + '.json.';
       const fileSaveCancelButton = exportMenu?.querySelector('[data-export-action="save"][data-export-format="markdown"]');
+      if (!exportMenu?.matches(':popover-open')) {
+        currentSessionDetails?.previousElementSibling?.click();
+        exportMenuTrigger?.click();
+      }
       fileSaveCancelButton?.click();
       const fileSaveCancelStatus = await waitFor(() => {
         const value = document.querySelector('#project-status').textContent;
@@ -9224,7 +9328,7 @@ async function runGuiLocaleSmoke() {
       const projectRow = currentProjectRow;
       const projectName = projectRow?.dataset.projectName;
       const workflowAccessibleName = projectRow?.querySelector('input[aria-label]')?.getAttribute('aria-label');
-      const sessionActionsAccessibleName = currentSessionDetails?.querySelector(':scope > summary')?.getAttribute('aria-label');
+      const sessionActionsAccessibleName = currentSessionDetails?.querySelector('[data-session-actions-trigger]')?.getAttribute('aria-label');
       const archivedSessionsAccessibleName = projectRow?.querySelector('.project-archived-sessions > summary')?.getAttribute('aria-label');
       const flags = [...sessionDetails.querySelectorAll('button[data-session-flag]')];
       const labels = flags.map((button) => button.textContent.trim());
@@ -9303,6 +9407,8 @@ async function runGuiLocaleSmoke() {
       const localeSettingsToggle = document.querySelector('#settings-view-toggle');
       localeSettingsToggle.click();
       await waitFor(() => localeSettingsToggle.getAttribute('aria-expanded') === 'true');
+      document.querySelector('#settings-tab-generation')?.click();
+      await waitFor(() => document.querySelector('#settings-page-generation')?.hidden === false);
       const localeParameterFields = ['context_size', 'max_tokens', 'temperature', 'top_p', 'top_k',
         'presence_penalty', 'frequency_penalty', 'repetition_penalty', 'seed'];
       for (const name of localeParameterFields) {
@@ -9322,6 +9428,8 @@ async function runGuiLocaleSmoke() {
       const localeParameterMirror = JSON.parse(document.querySelector('#model-request-parameters').value);
       window.__ataraxiaGuiSmokeMarkInspected('#model-request-parameters', 'model-parameter-mirror',
         typeof localeParameterMirror === 'object' && localeParameterMirror !== null);
+      document.querySelector('#settings-tab-model-connection')?.click();
+      await waitFor(() => document.querySelector('#settings-page-model-connection')?.hidden === false);
       const localeProfileManager = document.querySelector('#model-profile-manager');
       if (!localeProfileManager.open) localeProfileManager.querySelector(':scope > summary')?.click();
       const localeProfileSelect = document.querySelector('#model-profile-manage-select');
@@ -9473,7 +9581,7 @@ async function runGuiLocaleSmoke() {
       localePromptCloseButton?.click();
       const localePromptClosedAndFocusReturned = Boolean(await waitForLocaleResource(() => !localePromptDialog?.open
         && document.activeElement === localePromptOpenButton));
-      localeSettingsToggle.click();
+      document.querySelector('#settings-close').click();
       await waitFor(() => localeSettingsToggle.getAttribute('aria-expanded') === 'false');
       const agentProfileToolsDetails = document.querySelector('#agent-profile-tools-details');
       if (!agentProfileToolsDetails.open) agentProfileToolsDetails.querySelector(':scope > summary')?.click();
@@ -9555,8 +9663,14 @@ async function runGuiLocaleSmoke() {
         summary.click();
         return toggled && details.open === originalOpen;
       };
-      const keyboardShortcutsDisclosureOperated = await toggleDisclosureAndRestore('keyboard-shortcuts-details');
-      const searchSyntaxDisclosureOperated = await toggleDisclosureAndRestore('session-search-syntax-details');
+      const shortcutsDialog = document.querySelector('#keyboard-shortcuts-dialog');
+      shortcutsDialog.showModal();
+      const keyboardShortcutsDisclosureOperated = shortcutsDialog.open && shortcutsDialog.matches(':modal');
+      shortcutsDialog.close();
+      const syntaxTrigger = document.querySelector('#session-search-syntax-trigger');
+      syntaxTrigger.focus();
+      const searchSyntaxDisclosureOperated = getComputedStyle(document.querySelector('#session-search-syntax-help')).display !== 'none';
+      syntaxTrigger.blur();
       const recentSessionsDisclosure = document.querySelector('#recent-sessions-details');
       const recentSessionsSummary = recentSessionsDisclosure?.querySelector(':scope > summary');
       const recentSessionsInitialOpen = recentSessionsDisclosure?.open === true;
@@ -9569,6 +9683,7 @@ async function runGuiLocaleSmoke() {
       const projectNameInput = document.querySelector('#project-name');
       const projectCreateButton = document.querySelector('#project-create-button');
       const projectCountBeforeInvalidCreate = (await window.ataraxia.projects.list()).length;
+      document.querySelector('#project-create-open').click();
       window.__ataraxiaGuiSmokeSetValue(projectNameInput, projectName);
       window.__ataraxiaGuiSmokeSetValue(projectNameInput, '');
       projectCreateButton?.click();
@@ -9825,16 +9940,20 @@ async function runGuiLocaleSmoke() {
       const sidebar = rect(document.querySelector('#project-sidebar'));
       const projectList = rect(document.querySelector('#project-list'));
       const projectRow = rect(document.querySelector('#project-list > li[data-project-name]'));
-      let exportMenuElement = document.querySelector('.session-export-menu[open]');
+      let exportMenuElement = document.querySelector('.session-export-menu:popover-open');
       if (!exportMenuElement) {
         const closedExportMenu = document.querySelector('.session-export-menu');
-        closedExportMenu?.querySelector('summary')?.click();
-        exportMenuElement = closedExportMenu?.matches('[open]') ? closedExportMenu : null;
+        const sessionActions = closedExportMenu?.closest('[data-session-actions]');
+        const sessionActionsTrigger = sessionActions?.previousElementSibling;
+        const exportTrigger = sessionActions?.querySelector('[data-session-submenu-trigger="export"]');
+        if (sessionActions && !sessionActions.matches(':popover-open')) sessionActionsTrigger?.click();
+        if (closedExportMenu && !closedExportMenu.matches(':popover-open')) exportTrigger?.click();
+        exportMenuElement = closedExportMenu?.matches(':popover-open') ? closedExportMenu : null;
       }
       const exportMenu = rect(exportMenuElement);
       const sessionRowElement = exportMenuElement?.closest('li');
       const sessionControlElements = sessionRowElement
-        ? [...sessionRowElement.querySelectorAll('button, select, summary')]
+        ? [...sessionRowElement.querySelectorAll('button, select')]
           .filter((element) => { const bounds = element.getBoundingClientRect(); return bounds.width > 0 && bounds.height > 0; })
         : [];
       const sessionControls = sessionControlElements.map((element) => ({ ...rect(element), type: element.tagName.toLowerCase() }))
@@ -9898,12 +10017,12 @@ async function runGuiLocaleSmoke() {
     const projectDeletionResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const targetName = ${JSON.stringify(projectName)};
       const siblingName = 'DeleteLocale-${randomUUID().replaceAll('-', '').slice(0, 8)}';
-      const createdStatus = ${JSON.stringify(process.argv.includes('--ataraxia-locale-smoke') ? 'Project created.' : 'プロジェクトを作成しました。')};
       const search = document.querySelector('#project-session-search');
       search.value = '';
       search.dispatchEvent(new Event('input', { bubbles: true }));
       const createInput = document.querySelector('#project-name');
       const createButton = document.querySelector('#project-create-button');
+      document.querySelector('#project-create-open').click();
       createInput.value = siblingName;
       createButton.click();
       const createDeadline = Date.now() + 8000;
@@ -9911,7 +10030,7 @@ async function runGuiLocaleSmoke() {
         const siblingCreated = [...document.querySelectorAll('#project-list > li[data-project-name]')]
           .some((row) => row.dataset.projectName === siblingName);
         if (siblingCreated && !createInput.disabled && !createButton.disabled
-            && document.querySelector('#project-status').textContent === createdStatus) break;
+            && !document.querySelector('#project-create-dialog').open) break;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       const targetRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
@@ -9925,7 +10044,7 @@ async function runGuiLocaleSmoke() {
           && !(targetRow && targetRow.querySelector('[data-session-select][aria-pressed="true"]'))) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      const menu = targetRow?.querySelector('.project-actions details');
+      const menu = targetRow?.querySelector('.project-context-menu[popover]');
       menu?.querySelector(':scope > summary')?.click();
       const trigger = targetRow?.querySelector('[data-delete-project]');
       trigger?.click();
@@ -9964,7 +10083,7 @@ async function runGuiLocaleSmoke() {
       const siblingName = ${JSON.stringify(projectDeletionResult.siblingName)};
       const dialog = document.querySelector('#project-delete-dialog');
       const trigger = [...document.querySelectorAll('#project-list > li[data-project-name]')]
-        .find((row) => row.dataset.projectName === targetName)?.querySelector('[data-delete-project]');
+        .find((row) => row.dataset.projectName === targetName)?.querySelector('[data-project-actions-trigger]');
       const cancelDeadline = Date.now() + 3000;
       while (Date.now() < cancelDeadline && dialog?.open) await new Promise((resolve) => setTimeout(resolve, 20));
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -9997,7 +10116,7 @@ async function runGuiLocaleSmoke() {
           && projectsAfterDelete.includes(siblingName), projectRowRemoved: ![...document.querySelectorAll('#project-list > li[data-project-name]')]
             .some((row) => row.dataset.projectName === targetName), selectedSessionCleared:
           document.querySelector('#conversation-request').disabled && selectedRows.length === 0
-          && document.querySelector('#conversation-entries').children.length === 0 && !document.querySelector('#app-description').hidden,
+          && document.querySelector('#conversation-entries').children.length === 0,
         successAnnounced: successStatus(), status: document.querySelector('#project-status').textContent };
     })()`, true);
     const projectDeleteDirectoryAbsent = await fsPromises.lstat(nodePaths.resolve(getProjectRoot(), projectDeletionResult.targetName))
@@ -10241,8 +10360,22 @@ async function start() {
     validateDocument: validateRepairDocument,
     requestApproval: (proposal) => requestRendererJsonRepairApproval(proposal, jsonRepairDialog),
   });
-  const appConfig = await readJsonFallback(fileSystem, applicationConfigPath,
-    nodePaths.join(repositoryRoot, 'configs', 'config.example.json'));
+  const savedAppConfig = await readJsonFallback(fileSystem, applicationConfigPath,
+    nodePaths.join(repositoryRoot, 'configs', 'config.defaults.json'));
+  const appConfig = mergeApplicationConfig(jsonRepairTemplateSeeds.config, savedAppConfig);
+  const configurationSettings = createConfigurationSettings({
+    initial: appConfig,
+    defaults: jsonRepairTemplateSeeds.config,
+    readCurrent: () => appConfig,
+    apply: (candidate) => {
+      for (const key of Object.keys(appConfig)) delete appConfig[key];
+      Object.assign(appConfig, candidate);
+    },
+    save: async (candidate) => {
+      await fileSystem.ensureDirectory(nodePaths.dirname(applicationConfigPath));
+      await fileSystem.writeJsonAtomically(applicationConfigPath, candidate);
+    },
+  });
   const interfaceLocaleName = resolveInterfaceLocaleName(appConfig.interface_language);
   const interfaceLocale = await fileSystem.readJson(nodePaths.join(repositoryRoot, 'locales', `${interfaceLocaleName}.json`));
   const sourceInterfaceLocale = interfaceLocaleName === 'ja'
@@ -11149,6 +11282,7 @@ async function start() {
   disposeProjectIpc = registerProjectIpc({
     ipcMain,
     application: projectApplication,
+    restartApplication: () => { app.relaunch(); app.exit(0); },
     sessionApplication,
     sessionSearchApplication,
     relatedConversationSearchApplication,
@@ -11159,6 +11293,17 @@ async function start() {
     sessionModelParameterPresetApplication,
     externalModelParameterPresetImportFileAdapter,
     guiThemeApplication,
+    configurationSettings,
+    coreWorkflowPreference: {
+      get: () => appConfig.core_workflow_enabled !== false,
+      set: async (enabled) => {
+        const candidate = { ...appConfig, core_workflow_enabled: enabled };
+        await fileSystem.ensureDirectory(nodePaths.dirname(applicationConfigPath));
+        await fileSystem.writeJsonAtomically(applicationConfigPath, candidate);
+        Object.assign(appConfig, candidate);
+        return enabled;
+      },
+    },
     getInterfaceLocale: () => ({ language: interfaceLocaleName,
       sourceLocale: sourceInterfaceLocale, targetLocale: interfaceLocale,
       literalTranslations: interfaceLiteralTranslations }),
@@ -11213,6 +11358,24 @@ async function start() {
       guiSmoke: process.argv.includes('--ataraxia-gui-smoke'),
     }),
   );
+  const englishMenu = interfaceLocaleName === 'en';
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: englishMenu ? 'File' : 'ファイル', submenu: [{ role: 'quit', label: englishMenu ? 'Quit' : '終了' }] },
+    { label: englishMenu ? 'Edit' : '編集', submenu: [
+      { role: 'undo', label: englishMenu ? 'Undo' : '元に戻す' }, { role: 'redo', label: englishMenu ? 'Redo' : 'やり直す' }, { type: 'separator' },
+      { role: 'cut', label: englishMenu ? 'Cut' : '切り取り' }, { role: 'copy', label: englishMenu ? 'Copy' : 'コピー' },
+      { role: 'paste', label: englishMenu ? 'Paste' : '貼り付け' }, { role: 'selectAll', label: englishMenu ? 'Select All' : 'すべて選択' }] },
+    { label: englishMenu ? 'View' : '表示', submenu: [
+      { role: 'reload', label: englishMenu ? 'Reload' : '再読み込み' },
+      { role: 'toggleDevTools', label: englishMenu ? 'Developer Tools' : '開発者ツール' }, { type: 'separator' },
+      { role: 'resetZoom', label: englishMenu ? 'Reset Zoom' : '拡大率をリセット' },
+      { role: 'zoomIn', label: englishMenu ? 'Zoom In' : '拡大' }, { role: 'zoomOut', label: englishMenu ? 'Zoom Out' : '縮小' },
+      { type: 'separator' }, { role: 'togglefullscreen', label: englishMenu ? 'Toggle Full Screen' : '全画面表示' }] },
+    { label: englishMenu ? 'Window' : 'ウィンドウ', submenu: [
+      { role: 'minimize', label: englishMenu ? 'Minimize' : '最小化' }, { role: 'close', label: englishMenu ? 'Close' : '閉じる' }] },
+    { label: englishMenu ? 'Help' : 'ヘルプ', submenu: [{ id: 'keyboard-shortcuts', label: englishMenu ? 'Keyboard Shortcuts' : 'キーボードショートカット',
+      click: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ataraxia:menu:keyboard-shortcuts'); } }] },
+  ]));
   if (process.argv.includes('--ataraxia-locale-smoke')) mainWindow.setSize(900, 600);
   registerMainFrameMicrophonePermissionHandlers({
     session: session.defaultSession, getMainWindow: () => mainWindow, documentPath: mainDocumentPath,
@@ -11303,3 +11466,4 @@ registerElectronApplicationLifecycle({
   },
   logger,
 });
+

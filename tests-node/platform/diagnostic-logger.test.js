@@ -30,17 +30,16 @@ test('writes timestamped diagnostic records under the supplied log directory', (
   assert.equal(calls[1][3].encoding, 'utf8');
 });
 
-test('supports a validated distinct JSONL filename for workflow diagnostics', () => {
+test('every diagnostic event uses the unified JSONL filename', () => {
   const calls = [];
-  const logger = createDiagnosticLogger({ logDirectory: '/profile/logs', fileName: 'gui-workflow-debug.jsonl',
+  const logger = createDiagnosticLogger({ logDirectory: '/profile/logs',
     makeDirectory() {}, appendFile: (...args) => calls.push(args) });
   logger.write('workflow-run-started', { workflow_run_id: 'run-a' });
-  assert.equal(logger.getLogPath(), path.join('/profile', 'logs', 'gui-workflow-debug.jsonl'));
-  assert.equal(calls[0][0], path.join('/profile', 'logs', 'gui-workflow-debug.jsonl'));
+  assert.equal(logger.getLogPath(), path.join('/profile', 'logs', 'ataraxia-startup.jsonl'));
+  assert.equal(calls[0][0], path.join('/profile', 'logs', 'ataraxia-startup.jsonl'));
   assert.equal(JSON.parse(calls[0][1]).event, 'workflow-run-started');
-  for (const fileName of ['', '.', '..', 'nested/workflow.jsonl', 'nested\\workflow.jsonl']) {
-    assert.throws(() => createDiagnosticLogger({ logDirectory: '/profile/logs', fileName }), { code: 'DIAGNOSTIC_LOG_FILENAME_INVALID' });
-  }
+  assert.throws(() => createDiagnosticLogger({ logDirectory: '/profile/logs', fileName: 'gui-workflow-debug.jsonl' }),
+    { code: 'DIAGNOSTIC_LOG_FILENAME_UNIFIED' });
 });
 
 test('records an error without requiring a dialog or exposing arbitrary values', () => {

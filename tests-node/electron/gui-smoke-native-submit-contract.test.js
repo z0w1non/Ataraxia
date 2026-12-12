@@ -28,9 +28,10 @@ test('GUI smokeはrequired入力のsubmitを実際の利用者buttonから行う
     const start = source.indexOf(marker);
     const next = source.indexOf('    })()', start);
     const operation = source.slice(start, next);
-    assert.ok(operation.includes("document.querySelector('#project-status').textContent === createdStatus"),
-      'Project作成statusを表示localeに合わせて確認してください');
-    assert.ok(operation.includes("process.argv.includes('--ataraxia-locale-smoke') ? 'Project created.' : 'プロジェクトを作成しました。'"),
-      '日本語・英語のProject作成statusをsmokeモードから導出してください');
+    assert.ok(operation.includes("!document.querySelector('#project-create-dialog').open"),
+      '作成ダイアログが閉じたことを確認してください');
+    assert.ok(operation.includes('siblingRow = [...document.querySelectorAll')
+      || operation.includes('const siblingCreated = [...document.querySelectorAll'),
+    '作成されたproject rowを確認してください');
   }
 });

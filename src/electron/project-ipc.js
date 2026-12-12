@@ -7,7 +7,8 @@ const createChannel = 'ataraxia:projects:create';
 const renameChannel = 'ataraxia:projects:rename';
 const deleteChannel = 'ataraxia:projects:delete';
 const getSettingsChannel = 'ataraxia:projects:get-settings';
-const setCoreWorkflowChannel = 'ataraxia:projects:set-core-workflow';
+const getGlobalCoreWorkflowChannel = 'ataraxia:ui:core-workflow:get';
+const setGlobalCoreWorkflowChannel = 'ataraxia:ui:core-workflow:set';
 const listSessionsChannel = 'ataraxia:sessions:list';
 const getSessionBranchNavigationChannel = 'ataraxia:sessions:branch-navigation';
 const searchSessionsChannel = 'ataraxia:sessions:search';
@@ -85,6 +86,9 @@ const getUiLocaleChannel = 'ataraxia:ui:get-locale';
 const setGuiThemeChannel = 'ataraxia:gui-theme:set';
 const getGuiDisplayChannel = 'ataraxia:gui-display:get';
 const setGuiDisplayChannel = 'ataraxia:gui-display:set';
+const getApplicationConfigChannel = 'ataraxia:application-config:get';
+const setApplicationConfigChannel = 'ataraxia:application-config:set';
+const resetApplicationConfigChannel = 'ataraxia:application-config:reset';
 const getQuickRequestsChannel = 'ataraxia:quick-requests:get';
 const setQuickRequestsChannel = 'ataraxia:quick-requests:set';
 const previewQuickRequestImportChannel = 'ataraxia:quick-requests:preview-import';
@@ -158,14 +162,14 @@ const koboldCppProcessStopChannel = 'ataraxia:models:stop-koboldcpp';
 const koboldCppProcessStatusChannel = 'ataraxia:models:koboldcpp-status';
 const openLogDirectoryChannel = 'ataraxia:diagnostics:open-log-directory';
 
-export function registerProjectIpc({ ipcMain, application, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, getInterfaceLocale, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, getMainWindow }) {
+export function registerProjectIpc({ ipcMain, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, getMainWindow }) {
   if (typeof ipcMain?.handle !== 'function' || typeof ipcMain?.removeHandler !== 'function'
+      || typeof coreWorkflowPreference?.get !== 'function' || typeof coreWorkflowPreference?.set !== 'function'
       || typeof application?.listProjects !== 'function'
       || typeof application?.createProject !== 'function'
       || typeof application?.renameProject !== 'function'
       || typeof application?.deleteProject !== 'function'
       || typeof application?.getProjectSettings !== 'function'
-      || typeof application?.setCoreWorkflowEnabled !== 'function'
       || typeof application?.getQuickRequests !== 'function'
       || typeof application?.setQuickRequests !== 'function'
       || typeof application?.previewOpenWebUiQuickRequestImport !== 'function'
@@ -299,9 +303,14 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     assertTrustedSender(event);
     return application.getProjectSettings(name);
   });
-  ipcMain.handle(setCoreWorkflowChannel, async (event, name, enabled) => {
+  ipcMain.handle(getGlobalCoreWorkflowChannel, async (event) => {
     assertTrustedSender(event);
-    return application.setCoreWorkflowEnabled(name, enabled);
+    return coreWorkflowPreference.get();
+  });
+  ipcMain.handle(setGlobalCoreWorkflowChannel, async (event, enabled) => {
+    assertTrustedSender(event);
+    if (typeof enabled !== 'boolean') throw new TypeError('Core workflow preference must be boolean.');
+    return coreWorkflowPreference.set(enabled);
   });
   if (openApiApplication) {
     for (const method of ['listServers', 'updateServers', 'discover', 'run']) if (typeof openApiApplication[method] !== 'function') {
@@ -611,7 +620,7 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
   }
   ipcMain.handle(recentSessionsChannel, async (event) => {
     assertTrustedSender(event);
-    return sessionSearchApplication.listRecentSessions();
+    return sessionSearchApplication.listRecentSessions(10);
   });
   ipcMain.handle(createSessionChannel, async (event, projectName, title) => {
     assertTrustedSender(event);
@@ -1009,6 +1018,20 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
   ipcMain.handle(setGuiDisplayChannel, async (event, settings) => {
     assertTrustedSender(event); return guiThemeApplication.setDisplaySettings(settings);
   });
+  if (configurationSettings) {
+    ipcMain.handle(getApplicationConfigChannel, async (event) => {
+      assertTrustedSender(event); return configurationSettings.get();
+    });
+    ipcMain.handle(setApplicationConfigChannel, async (event, path, value) => {
+      assertTrustedSender(event); return configurationSettings.set(path, value);
+    });
+    ipcMain.handle(resetApplicationConfigChannel, async (event) => {
+      assertTrustedSender(event);
+      const result = await configurationSettings.reset();
+      setImmediate(restartApplication);
+      return result;
+    });
+  }
   ipcMain.handle(getQuickRequestsChannel, async (event, projectName) => {
     assertTrustedSender(event);
     return application.getQuickRequests(projectName);
@@ -1160,7 +1183,8 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     ipcMain.removeHandler(renameChannel);
     ipcMain.removeHandler(deleteChannel);
     ipcMain.removeHandler(getSettingsChannel);
-    ipcMain.removeHandler(setCoreWorkflowChannel);
+    ipcMain.removeHandler(getGlobalCoreWorkflowChannel);
+    ipcMain.removeHandler(setGlobalCoreWorkflowChannel);
     if (openApiApplication) {
       ipcMain.removeHandler(listOpenApiServersChannel);
       ipcMain.removeHandler(updateOpenApiServersChannel);
@@ -1328,6 +1352,9 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     ipcMain.removeHandler(setGuiThemeChannel);
     ipcMain.removeHandler(getGuiDisplayChannel);
     ipcMain.removeHandler(setGuiDisplayChannel);
+      ipcMain.removeHandler(getApplicationConfigChannel);
+      ipcMain.removeHandler(setApplicationConfigChannel);
+      ipcMain.removeHandler(resetApplicationConfigChannel);
     ipcMain.removeHandler(getQuickRequestsChannel);
     ipcMain.removeHandler(setQuickRequestsChannel);
     ipcMain.removeHandler(previewQuickRequestImportChannel);

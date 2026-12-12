@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
+const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+const js = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+const tooltip = await readFile(new URL('../../src/electron/tooltip-layer.js', import.meta.url), 'utf8');
+const accordion = await readFile(new URL('../../src/electron/project-accordion.js', import.meta.url), 'utf8');
+const submenuPosition = await readFile(new URL('../../src/electron/session-submenu-position.js', import.meta.url), 'utf8');
+const has = (source, pattern) => assert.ok(pattern.test(source), `契約が見つかりません: ${pattern}`);
+
+test('ツールチップは吹き出し尾を表示せず、内容をスクロール領域内に保つ', () => {
+  assert.doesNotMatch(css, /#shared-tooltip::before|tooltip-tail\.svg|data-tail-position/u);
+  has(css, /\.help-tooltip\s*\{[^}]*overflow:\s*visible/su);
+  has(css, /\.help-tooltip-content\s*\{[^}]*border-radius:\s*1rem/su);
+  assert.doesNotMatch(tooltip, /data-tail-position/u);
+});
+
+test('選択中Sessionの文字色と面色は選択状態で同時に指定する', () => {
+  has(css, /\.project-sessions button\[data-session-select\]\[aria-pressed="true"\][\s\S]*?background:\s*var\(--accent-icon-hover[^;]*;[\s\S]*?color:\s*var\(--accent-text/su);
+});
+
+test('Project行は枠線なし、内側のProjectボタンとSessionボタンは全幅', () => {
+  assert.ok(js.includes("projectAccordion.dataset.projectAccordion = ''"));
+  assert.ok(js.includes('projectRow.append(projectAccordion, actions)'));
+  assert.ok(js.includes('connectProjectAccordion(projectAccordion, sessionsSection, true)'));
+  assert.ok(accordion.includes("trigger.addEventListener('click'"));
+  assert.ok(accordion.includes('panel.hidden = !expanded'));
+  has(css, /#project-list li\s*\{[^}]*border:\s*0/su);
+  has(css, /#project-list li\s*\{[^}]*background:\s*transparent/su);
+  has(css, /\.project-sessions button\[data-session-select\]\s*\{[^}]*background:\s*transparent/su);
+  has(css, /\.project-accordion-trigger\s*\{[^}]*background:\s*transparent/su);
+  has(css, /\.project-accordion-trigger:hover\s*\{[^}]*background:\s*var\(--icon-hover/su);
+  has(css, /\.project-accordion-trigger\[aria-expanded="false"\]::before[^}]*dialog-folder\.svg/su);
+  has(css, /\.project-accordion-trigger\[aria-expanded="true"\]::before[^}]*folder-open\.svg/su);
+  has(css, /\.project-row:hover \.project-actions-trigger[^}]*opacity:\s*1/su);
+  assert.ok(css.includes('.project-actions-trigger[aria-expanded="true"] { background: transparent; }'));
+  assert.ok(css.includes('.session-actions-trigger[aria-expanded="true"] { background: transparent; color: inherit; }'));
+  has(css, /#project-list \.project-sessions > ul > li:has\(> button\[data-session-select\]\[aria-pressed="true"\]\)[^}]*color:\s*var\(--accent-text/su);
+  has(css, /\.project-sessions button\[data-session-select\]\s*\{[^}]*padding:[^}]*1\.75rem/su);
+  has(css, /\.project-accordion-trigger[^}]*width:\s*100%/su);
+  has(css, /\.project-sessions button\[data-session-select\][^}]*width:\s*100%/su);
+  has(css, /\.icon-button\.project-create-icon\s*\{[^}]*border:\s*0/su);
+  has(css, /\.project-actions-trigger, \.session-actions-trigger\s*\{[^}]*border:\s*0/su);
+});
+
+test('検索入力クリアは共有SVGアイコンを使う', () => {
+  has(css, /::-webkit-search-cancel-button[^}]*mask-image:\s*url\([^)]*search-clear\.svg/su);
+});
+
+test('SettingsとProject欄は共有面色トークン、設定グループは共通角丸と通常太さ', () => {
+  has(css, /#settings-panel\s*\{[^}]*background:\s*var\(--sidebar-surface,/su);
+  has(css, /#project-sidebar\s*\{[^}]*background:\s*var\(--sidebar-surface,/su);
+  has(css, /:root\s*\{[^}]*--sidebar-surface:\s*var\(--drawer/su);
+  has(css, /\.settings-group\s*\{[^}]*border-radius:\s*var\(--group-radius,/su);
+  has(css, /\.settings-group\s*\{[^}]*font-weight:\s*400/su);
+});
+
+test('コマンド承認は各Sessionメニューから対象SessionのDialogとして開く', () => {
+  assert.ok(html.indexOf('id="command-approval-section"') > html.indexOf('id="settings-panel"') + html.slice(html.indexOf('id="settings-panel"')).indexOf('</div>\n      </div>\n      </div>'));
+  has(html, /<dialog id="command-approval-dialog"/u);
+  has(js, /sessionCommandApprovalsButton[\s\S]*?sessionActions\.append\(/u);
+  has(js, /commandApprovalTarget\s*=\s*\{\s*projectName,\s*sessionId:\s*session\.id/u);
+  has(js, /updateCommandApprovals\(session\.projectName, session\.sessionId/u);
+});
+
+test('Sessionサブメニューはhover/focusで開き、クリックなしで表示する', () => {
+  has(js, /trigger\.addEventListener\('pointerenter'/u);
+  has(js, /trigger\.addEventListener\('focus'/u);
+  assert.ok(!js.includes("trigger.setAttribute('popovertarget', submenuId)"));
+  assert.ok(js.includes('resolveSessionSubmenuPosition(trigger.getBoundingClientRect(), popover.getBoundingClientRect()'));
+  assert.ok(submenuPosition.includes('anchorRect.right + gap + popupRect.width'));
+  has(css, /\.session-submenu\[popover\]:popover-open\s*\{[^}]*position:\s*fixed/su);
+  assert.doesNotMatch(css.slice(css.indexOf('.session-submenu[popover]:popover-open'), css.indexOf('.session-submenu[popover]::backdrop')), /position-area|position-try/u);
+});
+
+test('共通のアイコンボタンは枠線なし', () => {
+  has(css, /\.icon-button\s*\{[^}]*border:\s*0/su);
+});

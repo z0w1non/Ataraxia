@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param([switch]$GuiIntegration,[string]$NamePattern='',[string[]]$Suite=@(),[string[]]$ChangedPath=@(),[switch]$Changed,[switch]$ListSuites)
 
 Set-StrictMode -Version Latest
@@ -80,7 +80,7 @@ Test-Case 'KoboldCpp connection profiles select a validated endpoint determinist
     Assert-True ($deleted.catalog.profiles.Count -eq 2 -and $deleted.settings.active_connection_profile_id -eq 'local-a' -and $deleted.settings.server.port -eq 5001) 'Deleting the active profile did not select and persist a valid fallback.'
     $singleProfile=Invoke-KoboldCppConnectionProfileMutation $deleted.settings delete $null 'local-b' $save;$lastRejected=$false;try{$null=Invoke-KoboldCppConnectionProfileMutation $singleProfile.settings delete $null 'local-a' $save}catch{$lastRejected=$true};Assert-True ($lastRejected -and @($singleProfile.settings.connection_profiles).Count -eq 1) 'Deleting the final local connection profile was allowed.'
     $priorSettings=$deleted.settings;$failingSave={param($value)throw 'profile write failed'};$saveFailed=$false;try{$null=Invoke-KoboldCppConnectionProfileMutation $priorSettings update ([pscustomobject]@{id='local-a';name='Local A Changed';host='localhost';port=5009;generate_path='/v1/chat/completions'}) 'local-a' $failingSave}catch{$saveFailed=$_.Exception.Message -match 'profile write failed'};Assert-True ($saveFailed -and $priorSettings.connection_profiles[0].name -eq 'Local A') 'A failed profile write mutated the prior settings object.'
-    $runtime=Read-Json (Join-Path $projectRoot 'configs/config.example.json');$null=Import-KoboldCppSettings $runtime (Join-Path $projectRoot 'configs/config.example.json')
+    $runtime=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json');$null=Import-KoboldCppSettings $runtime (Join-Path $projectRoot 'configs/config.defaults.json')
     Assert-True ($runtime.api_server -eq ('http://{0}:{1}' -f $runtime.koboldcpp_base_settings.server.host,$runtime.koboldcpp_base_settings.server.port) -and $runtime.generate_path -eq $runtime.koboldcpp_base_settings.server.generate_path -and $runtime.model_id -eq [string]$runtime.koboldcpp_base_settings.server.model_id -and $runtime.protocol -eq [string]$runtime.koboldcpp_base_settings.server.protocol -and $runtime.token_count_path -eq [string]$runtime.koboldcpp_base_settings.server.token_count_path -and $runtime.token_count_request_format -eq 'messages' -and $runtime.token_count_response_field -eq 'value' -and @($runtime.input_media_types).Count -eq 0) 'Importing a legacy local connection profile did not carry defaults into the API runtime config.'
 }
 
@@ -249,7 +249,7 @@ Test-Case 'Connection profile GUI supports localized validated create edit and d
 }
 
 Test-Case 'Ataraxia default project is configured without a retired domain assumption' {
-    $config=Read-Json (Join-Path $projectRoot 'configs/config.example.json')
+    $config=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json')
     $modelConfig=Read-Json (Join-Path $projectRoot 'configs/koboldcpp-settings.json')
     Assert-True ($config.project_name -eq 'Ataraxia') 'Default project name is not Ataraxia.'
     $spec=Get-Content -LiteralPath (Join-Path $projectRoot 'docs/SPECIFICATION.md') -Raw -Encoding UTF8
@@ -1241,7 +1241,7 @@ Test-Case 'User JSON repair preserves recoverable properties and applies only af
         Assert-True ($proposal.repairable -and $proposal.kind -eq 'conversation' -and $proposal.value.artifact_type -eq 'conversation' -and $proposal.value.entries.Count -eq 1 -and $proposal.value.entries[0].body -eq 'keep this' -and $proposal.value.extension_data.keep -and $proposal.value.tail -eq 'recover me') 'JSON repair did not salvage intact top-level fields and valid collection items.'
         $journalPath=Join-Path (Split-Path -Parent $repairFile) 'run-changes.json';$journal=New-AgentJsonRepairProposal $journalPath $bytes 4194304
         Assert-True (-not $journal.repairable -and [string]::IsNullOrEmpty($journal.backup_path)) 'Unsafe run journals must not receive a guessed automatic repair proposal.'
-        $resourcePath=Join-Path ([IO.Path]::GetTempPath()) 'config.example.json';$resource=New-AgentJsonRepairProposal $resourcePath $bytes 4194304
+        $resourcePath=Join-Path ([IO.Path]::GetTempPath()) 'config.defaults.json';$resource=New-AgentJsonRepairProposal $resourcePath $bytes 4194304
         Assert-True ($resource.kind -eq 'resource' -and -not $resource.repairable) 'Bundled JSON resources must use their resource recovery path instead of user-data repair.'
         [IO.File]::WriteAllText($repairFile,($original+' '),[Text.UTF8Encoding]::new($false));$conflict=$false;try{$null=Invoke-AgentJsonRepairProposal $proposal $repairFile {return $true}}catch{$conflict=$true};Assert-True ($conflict -and [IO.File]::ReadAllText($repairFile) -ceq ($original+' ')) 'JSON repair overwrote a file that changed after proposal generation.'
         [IO.File]::WriteAllText($repairFile,$original,[Text.UTF8Encoding]::new($false))
@@ -2246,7 +2246,7 @@ Test-Case 'Execution configuration rejects invalid values before workflow work' 
 }
 
 Test-Case 'Shared JSON, language, KoboldCpp, and report configuration' {
-    $config=Read-Json (Join-Path $projectRoot 'configs/config.example.json')
+    $config=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json')
     $contracts=Read-Json (Join-Path $projectRoot 'configs/role-contracts.json')
     $reporterPrompt=Read-Json (Join-Path $projectRoot 'data/default-user/sysprompt/reporter.json')
     $e2e=Get-Content -LiteralPath (Join-Path $projectRoot 'tests/run_koboldcpp_workflow_e2e.ps1') -Raw -Encoding UTF8
@@ -2971,7 +2971,7 @@ Test-Case 'Conversation font scale is wired to localized GUI configuration persi
     $guiScript=Get-Content (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw
     $viewAdapter=Get-Content (Join-Path $projectRoot 'scripts/adapters/WpfThemeAdapter.ps1') -Raw
     $locales=@((Get-Content (Join-Path $projectRoot 'locales/ja.json') -Raw -Encoding UTF8|ConvertFrom-Json),(Get-Content (Join-Path $projectRoot 'locales/en.json') -Raw -Encoding UTF8|ConvertFrom-Json))
-    $exampleConfig=Get-Content (Join-Path $projectRoot 'configs/config.example.json') -Raw|ConvertFrom-Json
+    $exampleConfig=Get-Content (Join-Path $projectRoot 'configs/config.defaults.json') -Raw|ConvertFrom-Json
     Assert-True ($gui -match 'x:Name="ConversationFontScaleSlider"' -and $gui -match '80' -and $gui -match '140' -and $gui -match 'ConversationBodyFontSize' -and $gui -match 'ConversationHeadingFontSize' -and $guiScript -match 'gui_font_scale' -and $guiScript -match 'Save-AtaraxiaGuiDisplayPreference' -and $guiScript -match "'conversation_font_scale' 'value_change'" -and $viewAdapter -match 'Set-AtaraxiaWpfConversationFontScale') 'Conversation font scale is not connected from the localized settings control to persisted configuration and conversation typography.'
     Assert-True ($locales[0].gui_conversation_font_scale -eq '会話の文字サイズ' -and $locales[1].gui_conversation_font_scale -eq 'Conversation text size' -and $exampleConfig.gui_font_scale -eq 100) 'Conversation font scale lacks Japanese and English localization or a 100-percent example default.'
 }
@@ -2994,7 +2994,7 @@ Test-Case 'Conversation width reaches localized GUI and persisted configuration'
     $guiScript=Get-Content (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw
     $adapter=Get-Content (Join-Path $projectRoot 'scripts/adapters/WpfThemeAdapter.ps1') -Raw
     $locales=@((Get-Content (Join-Path $projectRoot 'locales/ja.json') -Raw -Encoding UTF8|ConvertFrom-Json),(Get-Content (Join-Path $projectRoot 'locales/en.json') -Raw -Encoding UTF8|ConvertFrom-Json))
-    $example=Get-Content (Join-Path $projectRoot 'configs/config.example.json') -Raw|ConvertFrom-Json
+    $example=Get-Content (Join-Path $projectRoot 'configs/config.defaults.json') -Raw|ConvertFrom-Json
     Assert-True ($gui -match 'x:Name="ConversationWidthSlider"' -and $gui -match 'Minimum="25" Maximum="100"' -and $gui -match 'x:Name="ConversationBubble" MaxWidth="680"' -and $guiScript -match 'gui_conversation_width' -and $guiScript -match 'Save-AtaraxiaGuiConversationWidth' -and $guiScript -match "'conversation_width' 'value_change'" -and $guiScript -match "'conversation_scroll' 'size_change'" -and $adapter -match 'Set-AtaraxiaWpfConversationWidth') 'Conversation width does not connect its bounded slider, responsive WPF adapter, and configuration persistence.'
     Assert-True ($locales[0].gui_conversation_width -eq '会話の表示幅' -and $locales[1].gui_conversation_width -eq 'Conversation width' -and $example.gui_conversation_width -eq 100) 'Conversation width has no localized label or a full-width default.'
 }
@@ -3017,7 +3017,7 @@ Test-Case 'Reduced motion is localized persisted and connected to animated GUI e
     $smooth=Get-Content (Join-Path $projectRoot 'scripts/adapters/WpfSmoothExpanderAdapter.ps1') -Raw
     $themeAdapter=Get-Content (Join-Path $projectRoot 'scripts/adapters/WpfThemeAdapter.ps1') -Raw
     $locales=@((Get-Content (Join-Path $projectRoot 'locales/ja.json') -Raw -Encoding UTF8|ConvertFrom-Json),(Get-Content (Join-Path $projectRoot 'locales/en.json') -Raw -Encoding UTF8|ConvertFrom-Json))
-    $example=Get-Content (Join-Path $projectRoot 'configs/config.example.json') -Raw|ConvertFrom-Json
+    $example=Get-Content (Join-Path $projectRoot 'configs/config.defaults.json') -Raw|ConvertFrom-Json
     Assert-True ($gui -match 'x:Name="ReduceMotionToggle"' -and $guiScript -match 'gui_reduce_motion' -and $guiScript -match 'Save-AtaraxiaGuiReducedMotion' -and $guiScript -match "'reduce_motion' 'activate'" -and $guiScript -match 'shouldReduceMotion' -and $smooth -match 'ShouldReduceMotion' -and $themeAdapter -match 'Set-AtaraxiaWpfReducedMotion') 'Reduced-motion preference is not wired from the localized GUI setting through persistence to expander and progress animations.'
     Assert-True ($locales[0].gui_reduce_motion -eq '動きを減らす' -and $locales[1].gui_reduce_motion -eq 'Reduce motion' -and $example.gui_reduce_motion -eq $false) 'Reduced motion lacks localized labels or a disabled example default.'
 }
@@ -3039,7 +3039,7 @@ Test-Case 'Conversation auto-scroll preference is localized persisted and guards
     $gui=Get-Content (Join-Path $projectRoot 'scripts/presentation/AtaraxiaWindow.xaml') -Raw
     $guiScript=Get-Content (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw
     $locales=@((Get-Content (Join-Path $projectRoot 'locales/ja.json') -Raw -Encoding UTF8|ConvertFrom-Json),(Get-Content (Join-Path $projectRoot 'locales/en.json') -Raw -Encoding UTF8|ConvertFrom-Json))
-    $example=Get-Content (Join-Path $projectRoot 'configs/config.example.json') -Raw|ConvertFrom-Json
+    $example=Get-Content (Join-Path $projectRoot 'configs/config.defaults.json') -Raw|ConvertFrom-Json
     Assert-True ($gui -match 'x:Name="AutoScrollToggle"' -and $guiScript -match 'gui_auto_scroll' -and $guiScript -match 'Save-AtaraxiaGuiAutoScroll' -and $guiScript -match "'auto_scroll' 'activate'" -and $guiScript -match 'Test-AtaraxiaGuiShouldAutoScroll' -and $example.gui_auto_scroll -eq $true) 'Auto-scroll is not connected from its settings control to persisted configuration and conversation layout behavior.'
     Assert-True ($locales[0].gui_auto_scroll -eq '新しい回答へ自動でスクロール' -and $locales[1].gui_auto_scroll -eq 'Automatically follow new responses') 'Auto-scroll preference is missing localized labels.'
 }
@@ -3063,7 +3063,7 @@ Test-Case 'GUI themes provide modern portable light and dark palettes' {
     $readPreference={1};Assert-True ((Get-AtaraxiaWindowsSystemTheme $readPreference) -eq 'light') 'Windows system theme adapter did not map the light preference.'
     $readPreference={2};Assert-True ((Get-AtaraxiaWindowsSystemTheme $readPreference) -eq 'light') 'Windows system theme adapter did not fall back safely for an unknown preference.'
     $readPreference={throw 'Registry unavailable'};Assert-True ((Get-AtaraxiaWindowsSystemTheme $readPreference) -eq 'light') 'Windows system theme adapter did not fall back when the system preference could not be read.'
-    $config=Read-Json (Join-Path $projectRoot 'configs/config.example.json')
+    $config=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json')
     Assert-True ($config.gui_theme -eq 'system') 'System theme is not the default preference.'
     foreach($mode in @('light','dark')){
         $palette=Get-AtaraxiaThemePalette $guiThemeDefinitions $mode
@@ -5702,7 +5702,7 @@ Test-Case 'Documentation defines the accepted workflow and role-result model' {
     Assert-True ($policy -match 'UTF-8 BOM' -and $policy -match 'Windows PowerShell 5\.1') 'Agent development instructions do not preserve PowerShell 5.1 script encoding compatibility.'
     Assert-True ($policy -match 'ウィンドウの可視性' -and $policy -match '成功扱いにせず' -and $policy -match '対話可能なWindowsデスクトップで再検証する') 'Agent development instructions do not define how to handle GUI integration failures caused by the host desktop.'
     Assert-True ($spec -match '(?m)^## 設計原則と段階的再設計\r?$' -and $spec -match 'DESIGN_PRINCIPLES\.md' -and $spec -match '依存性逆転' -and $spec -match 'Composition root' -and $spec -match '縦切り') 'The specification must link to the canonical design policy and summarize the current dependency and migration model without duplicating policy text.'
-    foreach($jsonContract in @('config.example.json','koboldcpp-settings.json','agent-harness.json','workflow-settings.json','gui-dialog-contracts.json','gui-themes.json','sysprompt/*.json','ja.json','en.json','startup_parameters','request_parameters','response_format')){Assert-True ($spec.Contains($jsonContract)) "Technical specification JSON catalog is missing a structure: $jsonContract"}
+    foreach($jsonContract in @('config.defaults.json','koboldcpp-settings.json','agent-harness.json','workflow-settings.json','gui-dialog-contracts.json','gui-themes.json','sysprompt/*.json','ja.json','en.json','startup_parameters','request_parameters','response_format')){Assert-True ($spec.Contains($jsonContract)) "Technical specification JSON catalog is missing a structure: $jsonContract"}
     Assert-True ($policy -match '高凝集・疎結合' -and $policy -match '依存性逆転' -and $policy -match 'Composition root' -and $policy -match '縦切り') 'Contributor instructions do not enforce the project architecture principles.'
     $architecturePath=Join-Path $projectRoot 'docs/ARCHITECTURE_REDESIGN.md'
     Assert-True (Test-Path -LiteralPath $architecturePath -PathType Leaf) 'Architecture redesign map is missing.'
@@ -6076,7 +6076,7 @@ Test-Case 'MCP Streamable HTTP contracts validate server endpoints versions tool
 }
 
 Test-Case 'GUI MCP server settings and explicit invocation are connected across the GUI' {
-    $example=Read-Json (Join-Path $projectRoot 'configs/config.example.json');$xaml=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/presentation/AtaraxiaWindow.xaml') -Raw -Encoding UTF8;$gui=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8;$mcp=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/GuiMcp.ps1') -Raw -Encoding UTF8;$adapter=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfMcpToolAdapter.ps1') -Raw -Encoding UTF8;$ja=Read-Json (Join-Path $projectRoot 'locales/ja.json');$en=Read-Json (Join-Path $projectRoot 'locales/en.json')
+    $example=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json');$xaml=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/presentation/AtaraxiaWindow.xaml') -Raw -Encoding UTF8;$gui=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8;$mcp=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/GuiMcp.ps1') -Raw -Encoding UTF8;$adapter=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfMcpToolAdapter.ps1') -Raw -Encoding UTF8;$ja=Read-Json (Join-Path $projectRoot 'locales/ja.json');$en=Read-Json (Join-Path $projectRoot 'locales/en.json')
     $viewPortName='$script:guiViewPort';$manageAction="Register-AtaraxiaGuiViewAction $viewPortName 'manage_mcp_servers' 'activate'";$runAction="Register-AtaraxiaGuiViewAction $viewPortName 'run_mcp_tool' 'activate'"
     $checks=[ordered]@{disabled_by_default=($example.mcp_servers.Count -eq 0);settings_tab=$xaml.Contains('<TabItem x:Name="ToolsSettingsTab"');manage_button=$xaml.Contains('x:Name="ManageMcpServers"');credential_button=$xaml.Contains('x:Name="ManageMcpCredentials"');run_button=$xaml.Contains('x:Name="RunMcpTool"');core_loaded=$gui.Contains("'GuiMcp.ps1'");dialog_loaded=$gui.Contains('WpfMcpToolAdapter.ps1');credential_dialog_loaded=$gui.Contains('WpfMcpCredentialAdapter.ps1');manage_routed=$gui.Contains($manageAction);credential_routed=$gui.Contains("Register-AtaraxiaGuiViewAction $viewPortName 'manage_mcp_credentials' 'activate'");run_routed=$gui.Contains($runAction);vault_loaded=$gui.Contains('WindowsCredentialManagerAdapter.ps1');validated_save=$gui.Contains('Set-AtaraxiaMcpServersFromJson');audit_start=$gui.Contains('mcp_tool_call_started');audit_end=$gui.Contains('mcp_tool_call_completed');async_complete=$mcp.Contains('Complete-AtaraxiaGuiMcpOperationAsync');async_stop=$mcp.Contains('Stop-AtaraxiaGuiMcpOperationAsync');credential_header=$mcp.Contains('Get-AtaraxiaMcpAuthorizationHeader');confirm=$adapter.Contains('$ConfirmAction');insert=$adapter.Contains('$InsertResult');ja_format=($ja.gui_mcp_confirm_message.Contains('{0}') -and $ja.gui_mcp_confirm_message.Contains('{1}') -and $ja.gui_mcp_confirm_message.Contains('{2}'));en_format=($en.gui_mcp_confirm_message.Contains('{0}') -and $en.gui_mcp_confirm_message.Contains('{1}') -and $en.gui_mcp_confirm_message.Contains('{2}'))};$failed=@($checks.Keys|Where-Object{-not [bool]$checks[$_]})
     Assert-True ($failed.Count -eq 0) "MCP must be disabled by default, configured from localized GUI controls, run asynchronously only after per-call confirmation, audited without arguments, and inserted only as untrusted content (failed: $($failed -join ', '))."
@@ -6126,7 +6126,7 @@ Test-Case 'OpenAPI server specs normalize safe operations and encode declared pa
     . (Join-Path $projectRoot 'scripts/GuiOpenApi.ps1')
     $guiSource=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8;$xamlSource=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/presentation/AtaraxiaWindow.xaml') -Raw -Encoding UTF8;$ja=Read-Json (Join-Path $projectRoot 'locales/ja.json');$en=Read-Json (Join-Path $projectRoot 'locales/en.json')
     Assert-True ($guiSource.Contains("'GuiOpenApi.ps1'") -and $guiSource.Contains('Start-AtaraxiaGuiOpenApiDialog') -and $guiSource.Contains("'manage_openapi_servers' 'activate'") -and $guiSource.Contains("'run_openapi_tool' 'activate'") -and $guiSource.Contains('Edit-AtaraxiaGuiOpenApiCredentials') -and $xamlSource.Contains('x:Name="ManageOpenApiServers"') -and $xamlSource.Contains('x:Name="ManageOpenApiCredentials"') -and $xamlSource.Contains('x:Name="RunOpenApiTool"') -and $ja.gui_openapi_servers_title -and $en.gui_openapi_servers_title) 'OpenAPI tools are not reachable from localized GUI settings controls.'
-    $example=Read-Json (Join-Path $projectRoot 'configs/config.example.json');$guiAdapter=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfMcpToolAdapter.ps1') -Raw -Encoding UTF8
+    $example=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json');$guiAdapter=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfMcpToolAdapter.ps1') -Raw -Encoding UTF8
     $saveState=[pscustomobject]@{calls=0;value=$null};$saveAdapter={param($Value)$saveState.calls++;$saveState.value=$Value}.GetNewClosure();$openApiJson='[{"id":"local-api","name":"Local API","spec_url":"http://127.0.0.1:7841/openapi.json","enabled":true}]';$updated=Set-AtaraxiaOpenApiServersFromJson ([pscustomobject]@{language='Japanese';openapi_servers=@()}) $openApiJson $saveAdapter
     Assert-True ($example.openapi_servers.Count -eq 0 -and $saveState.calls -eq 1 -and $updated.language -ceq 'Japanese' -and $updated.openapi_servers.Count -eq 1) 'OpenAPI settings were not disabled by default, validated, and persisted without discarding adjacent configuration.'
     $badOpenApiSaved=$false;try{$null=Set-AtaraxiaOpenApiServersFromJson ([pscustomobject]@{openapi_servers=@()}) '[{"id":"dup","name":"One","spec_url":"http://127.0.0.1/openapi.json","enabled":true},{"id":"dup","name":"Two","spec_url":"http://127.0.0.1/openapi2.json","enabled":true}]' $saveAdapter}catch{$badOpenApiSaved=$true};Assert-True ($badOpenApiSaved -and $saveState.calls -eq 1) 'Invalid OpenAPI server configuration reached the persistence adapter.'
@@ -6187,7 +6187,7 @@ Test-Case 'Explicit web search bounds SearXNG requests results and selected sour
     Assert-True ($context.Contains('[web-002]') -and $context.Contains('Source B') -and -not $context.Contains('Source A') -and $context.Contains('未検証') -and $context.Contains('https://example.test/b')) 'Only explicitly selected results must be inserted as clearly untrusted source context.'
     $pageModel=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/GuiWebSearch.ps1') -Raw -Encoding UTF8;$pageGui=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8;$pageAdapter=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfWebSearchAdapter.ps1') -Raw -Encoding UTF8;$ja=Read-Json (Join-Path $projectRoot 'locales/ja.json');$en=Read-Json (Join-Path $projectRoot 'locales/en.json')
     Assert-True ($pageModel -match 'SocketsHttpHandler' -and $pageModel -match 'ConnectCallback' -and $pageModel -match 'AllowAutoRedirect=\$false' -and $pageModel -match 'Webpage host resolved to a local or non-public IP address' -and $pageModel -match 'MaximumResponseBytes=1048576' -and $pageGui -match 'Start-AtaraxiaGuiWebPageReadAsync' -and $pageGui -match 'New-AtaraxiaWpfWebPagePreviewDialog' -and $pageAdapter -match 'ReadPageLabel' -and $ja.gui_web_search_read_page -eq '選択したページを読む' -and $en.gui_web_search_read_page -eq 'Read selected page') 'Selected webpage reading is not wired to localized preview UI or does not pin validated public DNS addresses with redirects disabled and bounded responses.'
-    $gui=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8;$example=Read-Json (Join-Path $projectRoot 'configs/config.example.json');$searchMenu=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfContextMenuAdapter.ps1') -Raw -Encoding UTF8
+    $gui=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8;$example=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json');$searchMenu=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfContextMenuAdapter.ps1') -Raw -Encoding UTF8
     Assert-True ($example.web_search.enabled -eq $false -and $gui -match "'search_web'\s*\{try\{Start-AtaraxiaGuiWebSearch" -and $gui -match 'Start-AtaraxiaGuiWebSearchAsync \$projectRoot \$options' -and $gui -match 'Save-AtaraxiaGuiWebSearchSettings' -and $searchMenu -match "action='search_web'" -and $gui -notmatch 'Invoke-AtaraxiaWebSearch\s+\$') 'Web search must be disabled by default, configurable, routed only by its explicit menu action, and must not run implicitly during message submission.'
 }
 
@@ -6416,3 +6416,4 @@ Remove-Item Env:ATARAXIA_USER_DATA_DIRECTORY -ErrorAction SilentlyContinue
 if(-not [string]::IsNullOrWhiteSpace($previousUserDataDirectory)){$env:ATARAXIA_USER_DATA_DIRECTORY=$previousUserDataDirectory}
 if(Test-Path -LiteralPath $testUserDataDirectory){Remove-Item -LiteralPath $testUserDataDirectory -Recurse -Force -ErrorAction SilentlyContinue}
 if ($failed -gt 0) { exit 1 }
+

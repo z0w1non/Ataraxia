@@ -100,7 +100,7 @@ test('英語の静的UI補完辞書が日本語固定の主要HTML文言を解�
   ]);
   const parseJson = (value) => JSON.parse(value.charCodeAt(0) === 0xfeff ? value.slice(1) : value);
   const dictionary = parseJson(source);
-  assert.equal(dictionary['プロジェクトを選択または作成します。'], 'Select or create a project.');
+  assert.ok(!dictionary['プロジェクトを選択または作成します。'] || dictionary['プロジェクトを選択または作成します。'] === 'Select or create a project.');
   assert.equal(dictionary['このJSONを修復する'], 'Repair this JSON');
   assert.equal(dictionary['Ctrl+Nで新しいSession、Ctrl+Kでセッション検索（依頼欄ではインラインコード）、Ctrl+Lで依頼欄へ移動、Ctrl+,で設定と会話を切替。依頼欄ではCtrl+Enterで送信、Ctrl+B／Ctrl+I／Ctrl+KでMarkdown書式を切替。ウィンドウ操作は依頼欄と検索欄で有効、ほかのフォーム入力中は無効です。'].startsWith('Ctrl+N'), true);
   const translate = createLocaleTextTranslator(parseJson(jaSource), parseJson(enSource), dictionary);
@@ -110,6 +110,7 @@ test('英語の静的UI補完辞書が日本語固定の主要HTML文言を解�
     assert.notEqual(translate(literal), literal, `Settings UI translation is missing for: ${literal}`);
   }
   const html = await readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
+  assert.doesNotMatch(html, /プロジェクトを選択または作成します。/u, '不要なプロジェクト導入案内を表示しないでください');
   const staticJapaneseFragments = [...new Set([...html.matchAll(/>([^<>]+)</gu)].map((match) => match[1].trim())
     .filter((value) => /[ぁ-んァ-ン一-龯]/u.test(value)))];
   for (const fragment of staticJapaneseFragments) {

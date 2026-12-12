@@ -508,7 +508,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
       if (typeof sessionRow.actionsOpen !== 'boolean') {
         failures.push(`${prefix} is missing the actual session action disclosure state.`);
       }
-      for (const name of sessionRow.actionsOpen ? ['select', 'status', 'priority'] : ['select']) {
+      for (const name of ['select']) {
         const control = sessionRow.controls?.[name];
         if (!control || ![control.left, control.right, control.top, control.bottom].every(Number.isFinite)) {
           failures.push(`${prefix} is missing actual sessionRow ${name} control bounds.`);
@@ -525,22 +525,22 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
       if (!sessionRow.actionsOpen) {
         if (classificationLayout?.display !== 'none'
             || [statusControl, priorityControl].some((control) => control?.width > 0 && control?.height > 0)) {
-          failures.push(`${prefix} exposes classification controls while the actions disclosure is collapsed.`);
+          failures.push(`${prefix} exposes classification controls while the actions popover is closed.`);
         }
       } else {
-        const bounds = classificationLayout?.bounds;
-        if (classificationLayout?.display !== 'flex' || classificationLayout.flexWrap !== 'wrap'
+        const bounds = sessionRow.actionsPopover;
+        if (classificationLayout?.display !== 'grid'
             || ![bounds?.left, bounds?.right, bounds?.top, bounds?.bottom, classificationLayout.gap].every(Number.isFinite)
             || bounds.right <= bounds.left || bounds.bottom <= bounds.top || classificationLayout.gap < 0) {
-          failures.push(`${prefix} is missing the measured wrapping classification controls region.`);
+          failures.push(`${prefix} is missing the measured overlay region for classification controls.`);
         } else if ([statusControl, priorityControl].some((control) => !control
             || control.left < bounds.left - 1 || control.right > bounds.right + 1
             || control.top < bounds.top - 1 || control.bottom > bounds.bottom + 1)) {
-          failures.push(`${prefix} classification controls extend beyond their measured wrapping region.`);
+          failures.push(`${prefix} classification controls extend beyond their measured overlay region.`);
         }
       }
       const interactive = sessionRow.interactive;
-      const minimumInteractive = sessionRow.actionsOpen ? 4 : 2;
+      const minimumInteractive = 2;
       if (!Array.isArray(interactive) || interactive.length < minimumInteractive) {
         failures.push(`${prefix} is missing actual interactive sessionRow control bounds for its disclosure state.`);
       } else {
@@ -676,15 +676,15 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     if (collapsed.height > 240) {
       failures.push(`${width}-collapsed layout sessionRow exceeds the 240 DIP compact-height budget (${collapsed.height}px).`);
     }
-    if (collapsed.height >= expanded.height * 0.75) {
-      failures.push(`${width}-collapsed layout sessionRow is not compact relative to its expanded action layout.`);
+    if (Math.abs(collapsed.height - expanded.height) > 1) {
+      failures.push(`${width}-session-actions popover changes the sessionRow height.`);
     }
     if (!Array.isArray(collapsed.interactive) || collapsed.interactive.length !== 2) {
       failures.push(`${width}-collapsed layout sessionRow must show only selection and its action disclosure.`);
     }
     if (!Array.isArray(collapsed.interactive) || !Array.isArray(expanded.interactive)
-        || expanded.interactive.length <= collapsed.interactive.length) {
-      failures.push(`${width}-session-actions layout does not expose additional sessionRow operations.`);
+        || expanded.interactive.length !== collapsed.interactive.length) {
+      failures.push(`${width}-session-actions popover changes the sessionRow's inline controls.`);
     }
   }
 

@@ -72,7 +72,7 @@ try {
   const customConfigDirectory = path.join(userDataDirectory, 'custom-config');
   await mkdir(customConfigDirectory, { recursive: false });
   customConfigPath = path.join(customConfigDirectory, 'ataraxia.json');
-  const initialConfig = await readFile(path.join(smokeAppRoot, 'configs', 'config.example.json'), 'utf8');
+  const initialConfig = await readFile(path.join(smokeAppRoot, 'configs', 'config.defaults.json'), 'utf8');
   await writeFile(customConfigPath, initialConfig, { encoding: 'utf8', flag: 'wx' });
   const chatGptZipPath = path.join(targetDirectory, 'chatgpt-export.zip');
   const createChatGptConversation = (id, title, question, answer) => ({ id, title, current_node: `${id}-answer`, mapping: {
@@ -294,7 +294,8 @@ try {
     : ['--enable-logging=stderr', '.', '--ataraxia-gui-smoke', ownerId, '--diagnose-workflow'];
   const workflowLogDirectory = path.join(userDataDirectory, 'logs');
   await mkdir(workflowLogDirectory, { recursive: true });
-  await writeFile(path.join(workflowLogDirectory, 'ataraxia-startup.jsonl'),
+  const unifiedLogPath = path.join(workflowLogDirectory, 'ataraxia-startup.jsonl');
+  await writeFile(unifiedLogPath,
     `${JSON.stringify({ timestamp: new Date().toISOString(), event: 'application-bootstrap-start' })}\n`, { encoding: 'utf8' });
   const legacyWorkflowEvents = [
     { timestamp_utc: '2026-12-07T00:00:00.000Z', process_id: 1200, event: 'gui_request_received', data: {} },
@@ -304,8 +305,8 @@ try {
     { timestamp_utc: '2026-12-07T00:00:04.000Z', process_id: 4242, event: 'agent_role_invocation_completed', data: { role: 'researcher' } },
     { timestamp_utc: '2026-12-07T00:00:05.000Z', process_id: 4242, event: 'agent_runner_finished', data: { final_phase: 'Complete' } },
   ];
-  await writeFile(path.join(workflowLogDirectory, 'gui-workflow-debug.jsonl'),
-    `${legacyWorkflowEvents.map((event) => JSON.stringify(event)).join('\n')}\n`, { encoding: 'utf8', flag: 'wx' });
+  await writeFile(unifiedLogPath, `${legacyWorkflowEvents.map((event) => JSON.stringify(event)).join('\n')}\n`,
+    { encoding: 'utf8', flag: 'a' });
   const workflowDiagnosisProcess = await new Promise((resolve, reject) => {
     const processHandle = spawn(electronExecutable, workflowDiagnosisArguments, {
       cwd: smokeAppRoot, windowsHide: false, stdio: 'inherit',
@@ -320,9 +321,9 @@ try {
   const diagnosisName = (await readdir(workflowLogDirectory)).find((name) => /^ataraxia-workflow-diagnosis-.+\.json$/u.test(name));
   if (!diagnosisName) throw new Error('Packaged workflow diagnosis did not create a report.');
   const diagnosis = JSON.parse(await readFile(path.join(workflowLogDirectory, diagnosisName), 'utf8'));
-  if (diagnosis.log_path !== path.join(workflowLogDirectory, 'gui-workflow-debug.jsonl') || diagnosis.agent_process_id !== 4242
+  if (diagnosis.log_path !== unifiedLogPath || diagnosis.agent_process_id !== 4242
       || !Array.isArray(diagnosis.roles_started) || diagnosis.roles_started.join(',') !== 'researcher'
-      || diagnosis.invalid_line_count !== 0) throw new Error('Packaged workflow diagnosis did not fall back to and summarize the legacy workflow log.');
+      || diagnosis.invalid_line_count !== 0) throw new Error('Packaged workflow diagnosis did not summarize events from the unified JSONL.');
   packagedWorkflowDiagnosis = true;
 
   const startupFailureConfigDirectory = path.join(userDataDirectory, 'startup-failure-config-directory');
@@ -857,3 +858,4 @@ if (failure) {
   console.error(failure);
   process.exitCode = 1;
 }
+

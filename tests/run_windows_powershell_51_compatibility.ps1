@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param([string]$ProjectRoot='')
 
 Set-StrictMode -Version Latest
@@ -30,7 +30,7 @@ $process=$null
 try{
     [IO.Directory]::CreateDirectory($testDataDirectory)|Out-Null
     [IO.File]::WriteAllText($ownerMarker,$ownerId.ToString('D'),[Text.UTF8Encoding]::new($false))
-    $config=Get-Content -LiteralPath (Join-Path $root 'configs/config.example.json') -Raw -Encoding UTF8|ConvertFrom-Json
+    $config=Get-Content -LiteralPath (Join-Path $root 'configs/config.defaults.json') -Raw -Encoding UTF8|ConvertFrom-Json
     $settings=Get-Content -LiteralPath (Join-Path $root 'configs/koboldcpp-settings.json') -Raw -Encoding UTF8|ConvertFrom-Json
     $settings.paths.executable=(Get-Process -Id $PID).Path
     $settings.paths.model_directory=$testDataDirectory
@@ -64,3 +64,4 @@ try{
 }
 if($null -eq $process -or $process.ExitCode -ne 0){$exitCode=if($null -eq $process){'not started'}else{[string]$process.ExitCode};throw ("Ataraxia.exe failed its Windows PowerShell 5.1 startup check (exit code: {0})." -f $exitCode)}
 Write-Output 'PASS: Ataraxia.exe selected Windows PowerShell 5.1 and completed full startup initialization without showing a window.'
+

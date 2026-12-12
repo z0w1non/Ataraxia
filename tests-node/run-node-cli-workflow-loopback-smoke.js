@@ -254,7 +254,7 @@ try {
   const configPath = path.join(ownedRoot, 'config.json');
   const settingsPath = path.join(ownedRoot, 'koboldcpp-settings.json');
   const workflowSettingsPath = path.join(ownedRoot, 'workflow-settings.json');
-  const config = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'config.example.json'), 'utf8'));
+  const config = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8'));
   config.project_name = `CliWorkflow${ownerId.slice(0, 8)}`;
   config.koboldcpp_settings_path = settingsPath;
   config.workflow_settings_path = workflowSettingsPath;
@@ -280,10 +280,8 @@ try {
   stage = 'workflow';
   assert.equal(created.value.project, projectName);
   assert.match(created.value.session_id, /^session-/u);
-  const explicitWorkflowDebugLogPath = path.join(ownedRoot, 'explicit-workflow-debug.jsonl');
   const run = await runCli(['run', created.value.session_id, 'Please help with this.', '--project', projectName,
-    '--capture-prompt-inspection', '--workflow-debug-log', explicitWorkflowDebugLogPath,
-    '--config', configPath], 'Node CLI workflow', environment);
+    '--capture-prompt-inspection', '--config', configPath], 'Node CLI workflow', environment);
   results.workflow_inspection_summary = { event_kinds: run.value.prompt_inspection?.events?.map((event) => event.event_kind) ?? [],
     text_type: typeof run.value.prompt_inspection?.text, text_length: run.value.prompt_inspection?.text?.length ?? 0 };
   results.workflow_complete = run.value.complete === true;
@@ -294,7 +292,7 @@ try {
   assert.equal(run.value.prompt_inspection.events.some((event) => event.event_kind === 'role_input'), true);
   assert.equal(typeof run.value.prompt_inspection.text, 'string');
   assert.ok(run.value.prompt_inspection.text.length > 0);
-  const explicitWorkflowEvents = (await readFile(explicitWorkflowDebugLogPath, 'utf8')).trim()
+  const explicitWorkflowEvents = (await readFile(path.join(testUserDataRoot, 'logs', 'ataraxia-startup.jsonl'), 'utf8')).trim()
     .split(/\r?\n/u).map((line) => JSON.parse(line));
   assert.equal(explicitWorkflowEvents.some((event) => event.event === 'workflow-run-started'), true);
   assert.equal(explicitWorkflowEvents.some((event) => event.event === 'workflow-role-completed'), true);
@@ -324,7 +322,7 @@ try {
     '--config', configPath], 'Node CLI workflow resume', environment);
   assert.equal(resumed.value.complete, true);
   assert.equal(resumed.value.response_text, '合成CLI Workflowの完了結果です。');
-  const defaultWorkflowDebugLogPath = path.join(testUserDataRoot, 'logs', 'gui-workflow-debug.jsonl');
+  const defaultWorkflowDebugLogPath = path.join(testUserDataRoot, 'logs', 'ataraxia-startup.jsonl');
   const defaultWorkflowEvents = (await readFile(defaultWorkflowDebugLogPath, 'utf8')).trim()
     .split(/\r?\n/u).map((line) => JSON.parse(line));
   assert.equal(defaultWorkflowEvents.some((event) => event.event === 'workflow-run-started'), true);
@@ -588,3 +586,4 @@ if (failure) {
   console.error(`Node CLI workflow loopback smoke failed at ${stage}${failure?.code ? ` (${failure.code})` : ''}.`);
   process.exitCode = 1;
 }
+

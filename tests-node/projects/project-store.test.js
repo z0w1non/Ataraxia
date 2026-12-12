@@ -201,7 +201,7 @@ test('serializes concurrent project creation to prevent portable-name duplicates
 test('prompt component catalog updates preserve existing project settings and validate before writing', async () => {
   const dependencies = createMemoryProjectDependencies();
   dependencies.projectSettings.set('/data/projects/Beta/project.json', {
-    schema_version: 1, artifact_type: 'project', core_workflow_enabled: false,
+    schema_version: 1, artifact_type: 'project',
     quick_requests: [{ id: 'existing' }], extension: { keep: true },
   });
   const store = createProjectStore({ root: '/data/projects', ...dependencies });
@@ -210,7 +210,7 @@ test('prompt component catalog updates preserve existing project settings and va
   assert.deepEqual(await store.setPromptComponents('Beta', [component], ['researcher']), { component_count: 1 });
   assert.deepEqual(await store.getPromptComponents('Beta'), [component]);
   assert.deepEqual(dependencies.projectSettings.get('/data/projects/Beta/project.json'), {
-    schema_version: 1, artifact_type: 'project', core_workflow_enabled: false,
+    schema_version: 1, artifact_type: 'project',
     quick_requests: [{ id: 'existing' }], extension: { keep: true }, prompt_components: [component],
   });
   const writesBeforeInvalid = dependencies.calls.filter(([kind]) => kind === 'write-json').length;
@@ -218,43 +218,12 @@ test('prompt component catalog updates preserve existing project settings and va
   assert.equal(dependencies.calls.filter(([kind]) => kind === 'write-json').length, writesBeforeInvalid);
 });
 
-test('reads legacy project settings with the documented Core workflow default', async () => {
+test('project settings do not expose Core workflow as a project-specific option', async () => {
   const dependencies = createMemoryProjectDependencies();
   const store = createProjectStore({ root: '/data/projects', ...dependencies });
 
-  assert.deepEqual(await store.getProjectSettings('Beta'), { core_workflow_enabled: true });
-});
-
-test('updates a project setting while retaining unknown legacy and extension fields', async () => {
-  const dependencies = createMemoryProjectDependencies();
-  dependencies.projectSettings.set('/data/projects/Beta/project.json', {
-    project_prompt: 'Keep me',
-    plugin_extension: { version: 2 },
-    core_workflow_enabled: false,
-  });
-  const store = createProjectStore({ root: '/data/projects', ...dependencies });
-
-  assert.deepEqual(await store.updateProjectSettings('Beta', { core_workflow_enabled: true }), {
-    project_prompt: 'Keep me',
-    plugin_extension: { version: 2 },
-    core_workflow_enabled: true,
-  });
-  assert.deepEqual(dependencies.projectSettings.get('/data/projects/Beta/project.json'), {
-    project_prompt: 'Keep me',
-    plugin_extension: { version: 2 },
-    core_workflow_enabled: true,
-  });
-});
-
-test('rejects invalid project settings before writing', async () => {
-  const dependencies = createMemoryProjectDependencies();
-  const store = createProjectStore({ root: '/data/projects', ...dependencies });
-
-  await assert.rejects(store.updateProjectSettings('Beta', { core_workflow_enabled: 'false' }),
-    { code: 'PROJECT_SETTINGS_INVALID' });
-  await assert.rejects(store.updateProjectSettings('Beta', { outside_field: true }),
-    { code: 'PROJECT_SETTINGS_INVALID' });
-  assert.equal(dependencies.calls.some(([kind]) => kind === 'write-json'), false);
+  dependencies.projectSettings.set('/data/projects/Beta/project.json', { core_workflow_enabled: false, owner_note: 'keep' });
+  assert.deepEqual(await store.getProjectSettings('Beta'), { owner_note: 'keep' });
 });
 
 test('stores validated quick request catalogs separately while preserving other project settings', async () => {
@@ -266,7 +235,7 @@ test('stores validated quick request catalogs separately while preserving other 
   assert.deepEqual(await store.setProjectQuickRequests('Beta', templates), templates);
   assert.deepEqual(await store.getProjectQuickRequests('Beta'), templates);
   assert.deepEqual(dependencies.projectSettings.get('/data/projects/Beta/project.json'), {
-    core_workflow_enabled: false, owner_note: 'keep', quick_requests: templates,
+    owner_note: 'keep', quick_requests: templates,
   });
 });
 
@@ -277,7 +246,7 @@ test('invalid quick request data is isolated from other project settings and rej
     core_workflow_enabled: false, quick_requests: [{ id: '../bad', name: 'Bad', request: 'no' }],
   });
   assert.deepEqual(await store.getProjectSettings('Beta'), {
-    core_workflow_enabled: false, quick_requests: [{ id: '../bad', name: 'Bad', request: 'no' }],
+    quick_requests: [{ id: '../bad', name: 'Bad', request: 'no' }],
   });
   await assert.rejects(store.getProjectQuickRequests('Beta'), { code: 'PROJECT_QUICK_REQUESTS_INVALID' });
   const writesBefore = dependencies.calls.filter(([kind]) => kind === 'write-json').length;
@@ -290,8 +259,7 @@ test('rejects malformed project.json without replacing it', async () => {
   dependencies.fileSystem.readJson = async () => { throw Object.assign(new SyntaxError('malformed'), { code: 'JSON_INVALID' }); };
   const store = createProjectStore({ root: '/data/projects', ...dependencies });
 
-  await assert.rejects(store.updateProjectSettings('Beta', { core_workflow_enabled: false }),
-    { code: 'JSON_INVALID' });
+  await assert.rejects(store.getProjectSettings('Beta'), { code: 'JSON_INVALID' });
   assert.equal(dependencies.calls.some(([kind]) => kind === 'write-json'), false);
 });
 

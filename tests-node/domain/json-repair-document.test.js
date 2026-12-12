@@ -10,7 +10,7 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const readTemplate = async (name) => JSON.parse(await readFile(path.join(repositoryRoot, 'configs', name), 'utf8'));
 
 test('accepts shipped settings templates while rejecting semantically invalid recovered configuration values', async () => {
-  const config = await readTemplate('config.example.json');
+  const config = await readTemplate('config.defaults.json');
   assert.equal(validateJsonRepairSettingsDocument('config', config, config), true);
   assert.equal(validateJsonRepairSettingsDocument('config', { ...config, project_name: '../outside' }, config), false);
   assert.equal(validateJsonRepairSettingsDocument('config', { ...config, api_type: 'unknown' }, config), false);
@@ -41,3 +41,4 @@ test('Electron composition routes configuration repair candidates through the st
   assert.match(main, /import \{ createJsonRepairDocumentValidator \} from '\.\.\/application\/json-repair-document-validator\.js';/u);
   assert.match(application, /validateJsonRepairSettingsDocument\(kind, value, seed, \{ validateParameters \}\)/u);
 });
+

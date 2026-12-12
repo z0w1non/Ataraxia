@@ -19,6 +19,7 @@ function element(tagName = 'div') {
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = [...children]; },
     setAttribute(name, value) { this.attributes[name] = value; },
+    getAttribute(name) { return this.attributes[name] ?? null; },
     addEventListener() {},
     closest() { return { querySelector: () => this.archivedList }; },
     archivedList: { children: [], replaceChildren(...children) { this.children = [...children]; } },
@@ -55,6 +56,39 @@ function session(id, title) {
   return [{ id, title, pinned: false, unread: false, tags: [], status: '', priority: '' }];
 }
 
+async function createFilterHarness({ query = '', matches = [], projectSessions = { Alpha: ['a1', 'a2'], Empty: [], Beta: ['b1'] }, recentCount = 12 } = {}) {
+  const source = await readFile(rendererPath, 'utf8');
+  const filter = source.match(/async function applyProjectSessionFilter\([\s\S]*?\n\}/u)?.[0];
+  assert.ok(filter, '実RendererのProject／Session検索処理を読み取れること');
+  const searches = [];
+  const createButton = (projectName, sessionId, isRecent = false) => {
+    const row = { hidden: true };
+    const button = { dataset: isRecent
+      ? { projectName, recentSessionSelect: sessionId }
+      : { projectName, sessionId }, closest: () => row };
+    return { row, button };
+  };
+  const projectRows = Object.entries(projectSessions).map(([projectName, ids]) => {
+    const entries = ids.map((id) => createButton(projectName, id));
+    return { row: { dataset: { projectName }, hidden: true, querySelectorAll: () => entries.map(({ button }) => button) }, entries };
+  });
+  const recentEntries = Array.from({ length: recentCount }, (_, index) => createButton('Alpha', `recent-${index}`, true));
+  const sandbox = {
+    cancelSessionSearchInput() {}, searchRevision: 1,
+    setSessionSearchResultsBusy() {},
+    projectSessionSearch: { value: query },
+    projectSessionSearchStatus: { textContent: '' },
+    projectList: {}, recentSessionList: { querySelectorAll: () => recentEntries.map(({ button }) => button) },
+    window: { ataraxia: { sessions: { async search(value) { searches.push(value); return matches; } } } },
+    getProjectRows: () => projectRows.map(({ row }) => row),
+    formatSessionSearchStatus: () => 'search results', localeData: { language: 'ja' },
+    translate: (value) => value,
+    formatUi: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
+  };
+  vm.runInNewContext(`${filter}\nglobalThis.applyProjectSessionFilter = applyProjectSessionFilter;`, sandbox);
+  return { filter: sandbox.applyProjectSessionFilter, searches, projectRows, recentEntries, sandbox };
+}
+
 test('遅れて完了した古いProject Session一覧更新は現在の行を巻き戻さない', async () => {
   const harness = await createRendererHarness();
   const older = harness.refresh('Project', harness.list);
@@ -65,6 +99,50 @@ test('遅れて完了した古いProject Session一覧更新は現在の行を�
   await older;
   assert.equal(harness.list.children[0].children[0].dataset.sessionId, 'new');
   assert.equal(harness.list.children[0].children[0].children[0].textContent, '新しいSession');
+});
+
+test('Project行は遅いプロフィール・Quick Request・Session取得を待たずに一覧へ表示する', async () => {
+  const source = await readFile(rendererPath, 'utf8');
+  const renderProjects = source.match(/async function renderProjects\(names, refreshRevision\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
+  const clear = renderProjects.indexOf('projectList.replaceChildren()');
+  const loop = renderProjects.indexOf('for (const name of names)');
+  const mount = renderProjects.indexOf('projectList.append(item)');
+  const sessionsLoad = renderProjects.indexOf('refreshSessions(name, sessionList)');
+  assert.ok(clear >= 0 && clear < loop, '更新開始時に古い一覧を外してからProject行を作る');
+  assert.ok(mount > loop && mount < sessionsLoad,
+    'Session一覧取得を待たずProject名と行を一覧へ追加する');
+  assert.match(renderProjects, /void Promise\.all\(\[window\.ataraxia\.agentProfiles\.list\(\)/u,
+    'プロフィール設定の取得をProject行の表示前にawaitしない');
+  assert.match(renderProjects, /void quickRequestManager\.loaded/u,
+    'Quick Requestの読込完了をProject行の表示条件にしない');
+});
+
+test('検索欄が空なら全Projectと全Project内Session、最近の10件だけを表示する', async () => {
+  const harness = await createFilterHarness();
+  await harness.filter('', 1);
+  assert.deepEqual(harness.searches, [], '空の検索を検索APIへ送らない');
+  for (const { row, entries } of harness.projectRows) {
+    assert.equal(row.hidden, false, 'SessionがないProjectも含めてすべて表示する');
+    for (const { row: sessionRow } of entries) assert.equal(sessionRow.hidden, false);
+  }
+  for (const [index, { row }] of harness.recentEntries.entries()) {
+    assert.equal(row.hidden, index >= 10, '最近のSessionは先頭10件だけ表示する');
+  }
+});
+
+test('検索中は一致したProject・Sessionだけを表示し、検索結果の意味を維持する', async () => {
+  const harness = await createFilterHarness({ query: 'needle', matches: [
+    { projectName: 'Alpha', session: { id: 'a1' } },
+    { projectName: 'Alpha', session: { id: 'recent-1' } },
+  ] });
+  await harness.filter('needle', 1);
+  assert.deepEqual(harness.searches, ['needle']);
+  assert.equal(harness.projectRows[0].row.hidden, false);
+  assert.equal(harness.projectRows[0].entries[0].row.hidden, false);
+  assert.equal(harness.projectRows[0].entries[1].row.hidden, true);
+  assert.equal(harness.projectRows[1].row.hidden, true);
+  assert.equal(harness.recentEntries[0].row.hidden, true);
+  assert.equal(harness.recentEntries[1].row.hidden, false);
 });
 
 test('古いProject Session一覧取得の失敗を最新DOMへ反映しない', async () => {
@@ -78,19 +156,20 @@ test('古いProject Session一覧取得の失敗を最新DOMへ反映しない',
   assert.equal(harness.list.children[0].children[0].dataset.sessionId, 'new');
 });
 
-test('頻繁なSession選択は常時表示し、状態と優先度は閉じた操作Disclosureにまとめる', async () => {
+test('頻繁なSession選択は常時表示し、状態と優先度は閉じたPopoverにまとめる', async () => {
   const harness = await createRendererHarness();
   const refresh = harness.refresh('Project', harness.list);
   harness.pending[0].resolve(session('session-1', '対象Session'));
   await refresh;
 
   const row = harness.list.children[0];
-  assert.equal(row.children.length, 2, '一覧行はSession選択と操作Disclosureだけを常時表示する');
-  const [selectButton, actions] = row.children;
+  assert.equal(row.children.length, 3, '一覧行にはSession選択、操作アイコン、レイアウト外のPopoverだけを持つ');
+  const [selectButton, actionsTrigger, actions] = row.children;
   assert.equal(selectButton.dataset.sessionSelect, 'session-1');
-  assert.equal(actions.tagName, 'DETAILS');
-  assert.equal(actions.open, false, '管理操作は初期状態で閉じる');
-  const controls = actions.children[1];
+  assert.equal(actionsTrigger.dataset.sessionActionsTrigger, 'session-1');
+  assert.equal(actionsTrigger.getAttribute('popovertarget'), actions.id);
+  assert.equal(actions.getAttribute('popover'), 'auto');
+  const controls = actions.children[0];
   const classificationLabels = controls.children.filter((child) =>
     child.className === 'session-classification-control');
   assert.equal(classificationLabels.length, 2, '状態と優先度の両方を操作内で利用できる');

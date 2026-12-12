@@ -23,6 +23,8 @@ async function runStaleSave(outcome) {
   const commandApprovalSave = { disabled: false };
   const sandbox = {
     selectedSession,
+    commandApprovalTarget: { projectName: 'Project A', sessionId: 'session-a' },
+    commandApprovalRefreshRevision: 8,
     sessionSelectionRevision: 3,
     commandApprovalForm: {},
     commandApprovalList,
@@ -35,6 +37,8 @@ async function runStaleSave(outcome) {
   vm.runInNewContext(`globalThis.submit = ${registration[1]};`, sandbox);
   const submission = sandbox.submit({ preventDefault() {} });
   sandbox.selectedSession = { projectName: 'Project B', id: 'session-b' };
+  sandbox.commandApprovalTarget = { projectName: 'Project B', sessionId: 'session-b' };
+  sandbox.commandApprovalRefreshRevision += 1;
   sandbox.sessionSelectionRevision += 1;
   commandApprovalStatus.textContent = 'Project Bの承認を読み込み中';
   commandApprovalList.disabled = true;

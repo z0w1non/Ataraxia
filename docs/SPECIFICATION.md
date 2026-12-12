@@ -67,7 +67,7 @@ ChatGPT書き出しZIPの圧縮ファイル上限は256 MiB、展開後の`conve
 
 GUIコントロールの位置関係は、`Grid` の行・列、`DockPanel`、`StackPanel` などの領域分割と、水平・垂直の位置揃え規則で定義する。`Canvas.Left` などの個別座標や、他コントロールとの座標差を加減算して配置を決めない。固定寸法はコントロール自体の大きさや最小サイズを定める場合に限り、位置の代用にしない。配置テストは座標の差分ではなく、所属する領域、行・列、位置揃え規則を確認する。
 
-Electron GUIは広いWindowではプロジェクト・セッション一覧と現在の会話または設定を並べて表示し、狭いWindowでは一覧の後に作業領域を縦に表示する。広いWindowの一覧は独立してスクロールできる領域とし、作業中も一覧と選択対象へ戻れるようにする。幅による再配置後もDOMの読み順とキーボード操作順は一覧から作業領域の順を保つ。
+Electron GUIのDOM階層は固定し、主作業領域内に `secondary-view` と `settings-panel` を兄弟として配置する。生成画面では `secondary-view` を表示し、その配下にプロジェクト・セッション一覧と会話領域を並べる。設定画面では `secondary-view` 全体を隠して `settings-panel` だけを表示する。切替時に要素を別の親へ移動しない。生成画面は広いWindowでは左右に、狭いWindowでは縦方向に配置し、DOMの読み順とキーボード操作順を保つ。詳細なコントロール階層は [`GUI_CONTROL_HIERARCHY.md`](GUI_CONTROL_HIERARCHY.md) を参照する。
 
 Sessionを選択した後、sidebarのSession一覧再取得に失敗しても選択中Sessionの会話履歴読込と操作状態の更新を続ける。一覧更新失敗は別のstatusで知らせ、後から完了した古い選択要求は現在のSession表示やstatusを変更しない。
 
@@ -208,9 +208,9 @@ Verifierが選択条件を検証済みとした後でも、Reporterの各利用�
 | `npm run cli -- run <session-id> <request> [--steps <1..9999>] [--continue-reporter] [--capture-prompt-inspection] [--project <name>] [--config <path>]` | Node Workflowを新しい依頼で実行する。`--steps`を指定するとWorkflow Applicationの設定上限内で実行段階数を制限し、task/stateを保存する。`--continue-reporter`は完了済み最終Reporterだけを再実行し、保存済み依頼と先行結果を維持する。`--capture-prompt-inspection`はサイズ・秘密情報検査付きイベントをJSON結果へ追加する。 |
 | `npm run cli -- resume <session-id> [--steps <1..9999>] [--capture-prompt-inspection] [--project <name>] [--config <path>]` | 保存済み依頼と非完了Workflow stateから再開する。 |
 | `npm run cli -- step <session-id> [--capture-prompt-inspection] [--project <name>] [--config <path>]` | Workflowを1段階だけ開始または再開する。 |
-| `npm ci` | Electron依存関係を配置し、WindowsではElectron runtimeの`dist`へAppContainer読み取り・実行権を継承付きで設定する。 |
+| `npm ci` | Electron依存関係を配置し、WindowsではElectron runtimeの`dist`へ`S-1-15-2-1`と`S-1-15-2-2`の読み取り・実行権を継承付きで設定する。 |
 | `npm run smoke:electron-runtime` / `npm run smoke:electron` | 最小Windowと製品GUIの可視smoke。Windowsではsmokeが所有する一時領域にAppContainer ACLを設定し、Chromium sandboxを有効にして起動する。 |
-| `npm run package:desktop` | 現段階で利用者へ提供するWindows x64 Electron bundleを`dist/electron-windows-x64/`へ生成する。bundle内に`Ataraxia.exe`を含む。ほかのOS・architectureは拒否する。 |
+| `npm run package:desktop` | 現段階で利用者へ提供するWindows x64 Electron bundleを`dist/electron-windows-x64/`へ生成する。bundle内に`Ataraxia.exe`を含み、Windowsではsandbox用AppContainerグループに読み取り・実行権を設定する。ほかのOS・architectureは拒否する。 |
 | `npm run smoke:packaged-electron` | GUID付き所有マーカーを持つ一時bundleを生成して実際に起動し、Electron GUI smokeを通した後に安全条件を確認して削除する。CIでは全対象OSで一時bundleを検証するが、Windows以外のbundleは利用者向け成果物にしない。 |
 | `Ataraxia.exe` | Electron/ChromiumのWindows x64 GUI bundleに含まれる利用者向け起動実行ファイル。 |
 | `scripts/AgentHarness.ps1` / `scripts/WorkspaceDiff.ps1` / `scripts/Start-AtaraxiaGui.ps1` | 移行比較用に残る旧PowerShell実装。現行ElectronのGUI起動経路では使用しない。 |
@@ -240,9 +240,9 @@ Electronの起動入口は`package.json`の`src/electron/bootstrap.js`である�
 
 共通スクリプトは `scripts/`、共有設定は `configs/`、表示言語の定義は `locales/` に置く。利用者データはソース管理から除外する。
 
-現行のElectron版は起動失敗とWorkflowの開始・Role開始・成功・失敗・完了を `%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl`（Windows）へ記録し、macOS/LinuxではElectronのユーザーデータ領域配下へ保存する。Workflow診断イベントはprocess IDと実行ごとの識別子を持ち、Role・phase・固定error codeだけを記録する。依頼本文、Role出力、例外メッセージは含めない。配布アプリへ `--diagnose-workflow` を渡すと、Main GUI moduleを読み込まず、最新のWorkflowを要約したJSONをログ領域へ作成しExplorer/Finder相当で表示して終了する。`npm run workflow:diagnose` は同じ要約を標準出力し、`-- --log-path <path>` で別ログも指定できる。Windowsでは現行ログが見つからない場合に旧`gui-workflow-debug.jsonl`を自動選択する。配布アプリへ `--collect-diagnostics` を渡すと、直近14日間のElectron起動ログと許可済み旧GUIログだけをZIPへまとめる。ソース作業環境の `npm run diagnostics:collect` も同じ回収処理を使い、`-- --output <path>`、`-- --log-directory <path>`、`-- --since-days <days>` を指定できる。既定ログdirectoryは共有Node user-data path Adapterから解決し、相対`LOCALAPPDATA`と`XDG_CONFIG_HOME`を保存rootに採用しない。user-data、起動失敗、Workflow、診断bundleの保存先、Process Runnerのworkspace検証とProcess Treeの終了tool pathは共有Node Path Adapterで解決し、OS別path規則を一元化する。ZIPのマニフェストには日時、サイズ、SHA-256、Node.js版を記録する。設定、会話、プロジェクトデータ、シンボリックリンクは含めず、自動送信もしない。共有前に利用者が内容を確認する。旧PowerShellのWorkflow記録器は、旧WPF実行経路が残る間だけ保持する。
+現行のElectron版は起動失敗とWorkflowの開始・Role開始・成功・失敗・完了を `%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl`（Windows）へ記録し、macOS/LinuxではElectronのユーザーデータ領域配下へ保存する。Workflow診断イベントはprocess IDと実行ごとの識別子を持ち、Role・phase・固定error codeだけを記録する。依頼本文、Role出力、例外メッセージは含めない。配布アプリへ `--diagnose-workflow` を渡すと、Main GUI moduleを読み込まず、最新のWorkflowを要約したJSONをログ領域へ作成しExplorer/Finder相当で表示して終了する。`npm run workflow:diagnose` は同じ要約を標準出力する。別名のログへの切替は行わない。配布アプリへ `--collect-diagnostics` を渡すと、統合JSONLだけをZIPへまとめる。ソース作業環境の `npm run diagnostics:collect` も同じ回収処理を使い、`-- --output <path>`、`-- --log-directory <path>`、`-- --since-days <days>` を指定できる。既定ログdirectoryは共有Node user-data path Adapterから解決し、相対`LOCALAPPDATA`と`XDG_CONFIG_HOME`を保存rootに採用しない。user-data、起動失敗、Workflow、診断bundleの保存先、Process Runnerのworkspace検証とProcess Treeの終了tool pathは共有Node Path Adapterで解決し、OS別path規則を一元化する。ZIPのマニフェストには日時、サイズ、SHA-256、Node.js版を記録する。設定、会話、プロジェクトデータ、シンボリックリンクは含めず、自動送信もしない。共有前に利用者が内容を確認する。
 
-Electron GUIのWorkflow診断はログの読み取りのみを行う。現行ログが見つからない場合は`gui-workflow-debug.jsonl`へ切り替えて読む。旧記録の例外本文は出力せず、例外型・スクリプト位置・行番号だけを要約する。現在のNode Workflowは固定error code、Role、phaseを記録し、自由文や会話データは記録しない。旧PowerShell workflow recorder固有の追加詳細項目は旧実行経路に限られる。
+Electron GUIのWorkflow診断は統合JSONLの読み取りのみを行う。診断対象となる別名ログへの切替はしない。現在のNode Workflowは固定error code、Role、phaseを記録し、自由文や会話データは記録しない。
 
 画面下部右側のステータス欄は、操作ボタンと進捗表示を除いた利用可能な横幅まで伸長し、そのレイアウト幅を表示領域として使う。テキストは右端に揃え、幅を超えた場合は左側を見切れさせて末尾を表示する。ステータス欄の右隣には欄と同じ高さ・幅の正方形コピーアイコンを置く。クリック時は画面で見えている部分だけでなく、ステータス欄のテキスト全体をクリップボードへコピーする。処理内で捕捉した例外は例外内容・呼び出し位置・スタックトレースを含めてログへ記録し、同じ診断情報とログ保存先をステータス欄へ表示する。未処理例外によってウィンドウが終了する場合も終了前に例外情報をログへ記録する。例外ダイアログは表示せず、捕捉した例外情報はコピーアイコンから取得できる。状態欄はUI AutomationのPolite LiveRegionとして公開し、状態テキストを変更した後にLiveRegionChangedイベントを発生させてスクリーンリーダーへ更新を通知する。同じテキストを再設定したときは重複通知しない。
 
@@ -312,7 +312,7 @@ Electron配布物は`package-lock.json`で固定された本番npm依存のラ�
 
 | ファイル・場所 | ルート型 | 用途・対応する構造 |
 |---|---|---|
-| `configs/config.json`、`config.example.json`、利用者指定設定 | object | 実行設定。下記「実行設定」 |
+| `configs/config.json`、`config.defaults.json`、利用者指定設定 | object | 実行設定。下記「実行設定」 |
 | `configs/koboldcpp-settings.json`、`koboldcpp_settings_path` の参照先 | object | KoboldCppの共有起動・生成設定。下記「KoboldCpp設定」 |
 | `configs/model-parameter-presets.json` | object | Git管理する内蔵モデル系列プリセット。下記「モデルパラメータプリセット」 |
 | `%LOCALAPPDATA%/Ataraxia/model-parameter-presets.json` | object | 利用者が作成・変更するプリセットと選択状態。Git管理外 |
@@ -332,9 +332,9 @@ Electron配布物は`package-lock.json`で固定された本番npm依存のラ�
 | `projects/<project>/sessions/<session-id>/turn-snapshots/` | manifest object と SHA-256 blob | 完了した各ユーザー依頼時点のタスク、状態、プロンプト文脈、選択済み知識根拠、作業対象ファイルと名前付きチェックポイント。下記「セッション分岐」 |
 
 
-#### Core役割連鎖のプロジェクト設定
+#### Core役割連鎖の全体設定
 
-`project.json`の任意フィールド`core_workflow_enabled`はbooleanで、未設定時は`true`として扱う。GUIの「Coreワークフローを有効にする」はこの設定を読み書きし、モデルの思考モード設定とは独立する。有効時はCoreモデルが`workflow.roles`を決め、選択された順に作業ロールとReporterを実行する。無効時はCoreモデルを呼ばず、読み取り専用の`researcher`と`reporter`だけを順に実行する。無効時の固定列にはexecutor、improverなど作業対象を変更するロールを含めない。Coreによる役割連鎖の切替は、KoboldCppの`thinking_enabled`や構造化生成時の推論設定を変更しない。
+全体設定`core_workflow_enabled`はbooleanで、未設定時は`true`として扱う。設定画面の「Coreワークフローを有効にする」から読み書きし、プロジェクトの設定には含めない。旧`project.json`に残る同名値は読み込み時に除外する。有効時はCoreモデルが`workflow.roles`を決め、選択された順に作業ロールとReporterを実行する。無効時はCoreモデルを呼ばず、読み取り専用の`researcher`と`reporter`だけを順に実行する。無効時の固定列にはexecutor、improverなど作業対象を変更するロールを含めない。Coreによる役割連鎖の切替は、KoboldCppの`thinking_enabled`や構造化生成時の推論設定を変更しない。
 
 #### SillyTavern Prompt Managerの取り込み
 
@@ -427,7 +427,7 @@ GUIは`gui_theme`に`system`、`light`、`dark`を保存できる。`system`で�
 
 #### 実行設定
 
-ルートはobject。`config.example.json` の全キーは次のとおり。利用者設定では各キーを必要に応じて省略でき、未知の設定キーも読み込み時には保持する。
+ルートはobject。`config.defaults.json` の全キーは次のとおり。利用者設定では各キーを必要に応じて省略でき、未知の設定キーも読み込み時には保持する。
 
 | キー | 型 | 意味・制約 |
 |---|---|---|
@@ -454,7 +454,8 @@ GUIは`gui_theme`に`system`、`light`、`dark`を保存できる。`system`で�
 | `gui_conversation_width` | integer | 会話カードの表示幅。会話領域に対する25〜100%を5刻みで指定し、省略時は100。画面領域の変更時と会話再描画時に幅を再計算する |
 | `gui_reduce_motion` | boolean | GUIアニメーションを抑える設定。省略時はfalse。実行中は不定進捗アニメーションを停止し、展開・折りたたみは即時に反映する。進行中の状態はステータス欄で引き続き示す |
 | `gui_auto_scroll` | boolean | 会話内容の再描画後に自動で最新位置へ追従する。省略時はtrue。falseでは現在の読書位置を保ち、末尾ボタンから明示的に最新位置へ移動できる |
-| `gui` | object | `recent_sessions_max:integer`（1以上） |
+| `gui` | object | `recent_sessions_max:integer`（0以上） |
+| `core_workflow_enabled` | boolean | Coreによるワークフロー設計の有効・無効。既定はtrue。設定画面の生成設定から変更する |
 | `mcp_servers` | array | MCP接続先の許可リスト。最大32件。共通項目は`id`、`name`、`enabled`、`transport`、`oauth_client_id`。stdioは`command_id`、`arguments`、`environment_variable_names`を使い、HTTP endpointを持たない。Streamable HTTPは`endpoint`を使い、process launch/environment項目を持たない。未知field、transport間のfield混在、ID重複を拒否する。HTTP endpointはloopback HTTPまたはHTTPSに限定し、query、fragment、userinfoを拒否する。既定は空配列 |
 | `openapi_servers` | array | OpenAPI Tool接続先。最大32件。各要素は`id`、`name`、`spec_url`、`enabled`を持ち、ID重複・未知フィールド・無効なURLを拒否する。HTTPはloopback限定、その他はHTTPSとし、userinfo・query・fragmentを拒否する。既定は空配列 |
 | `user_output_language` | string | ユーザー向け出力言語 |
@@ -505,7 +506,7 @@ Core実行前に、`scripts/AgentWorkflow.ps1` は依頼文の明確な表現と
 
 `server.port` は1から65535、`server.host` はホスト名またはIPアドレス、`generate_path` は絶対パス形式である。`paths.transcription_model_file`と`paths.embedding_model_file`は任意のモデル配置先相対パスで、省略または空欄なら対応するモデルをロードしない。文字起こしモデルは`.bin`または`.gguf`、埋め込みモデルは`.gguf`に限定する。値はモデル配置先から逸脱せず、再解析ポイントを通らず、実ファイルがあることを起動引数生成時に確認する。KoboldCpp v1.125.1以降では`--transcribemodel`と`--embeddingsmodel`へ渡す。`startup_parameters[]` の `name` は英字で始まる英数字・`_`・`-`、`value` は省略可能なJSONスカラーで、`model`、`port`、`contextsize`と管理対象モデル引数は予約済み。`request_parameters` は追加のKoboldCppスカラー設定を許可するが、Ataraxiaが編集する既知数値キーは画面側の範囲検証を通す。`stop` は文字列配列。
 
-`request_parameters` はKoboldCppが受け付ける追加のスカラー設定キーも保持できる。Ataraxiaが編集する既知数値キーは画面側の範囲検証を通す。プリセットは「モデルパラメータプリセット」ファイルから合成して使う。モデルファイルと同じstemのJSONは一切読み込まず、起動・生成パラメータを上書きしない。モデルstemのJSONファイルが存在しても変更・削除しない。
+`request_parameters` はKoboldCppが受け付ける追加のスカラー設定キーも保持できる。Ataraxiaが編集する既知数値キーは画面側の範囲検証を通す。`max_tokens` は1〜16384の整数として扱う。プリセットは「モデルパラメータプリセット」ファイルから合成して使う。モデルファイルと同じstemのJSONは一切読み込まず、起動・生成パラメータを上書きしない。モデルstemのJSONファイルが存在しても変更・削除しない。
 
 `thinking_enabled` は設定画面の「思考モードを有効にする」で切り替え、共有KoboldCpp設定へ原子的に保存する。モデルパラメータプリセットには含めず、プリセットの切替でも変化しない。構造化JSON Schemaを要求するロール呼出しでは、文法制約と推論出力の競合を避けるため、保存設定にかかわらずその要求だけ `chat_template_kwargs.enable_thinking=false` と `reasoning_effort=none` を送る。設定値自体は変更しない。JSON Schemaの生成用コピーから `minLength`、`maxLength`、`pattern` を除き、KoboldCppの文法生成が扱えるオブジェクト・型・必須キーなどを制約する。応答後はこれらの文字列制約を含む元のロールスキーマ全体をAtaraxia側で検証し、違反時は `json_retry_limit` に従って再生成を依頼する。Executorの再試行では要求された変更に限定した簡潔なJSONを求め、見出しや内容の反復を避けるよう指示する。この指示はモデル出力の成功を保証せず、最終応答は同じスキーマ・意味検証を通過する必要がある。AtaraxiaがKoboldCppを起動するときはJinjaテンプレートを有効にする。外部で起動済みのKoboldCppへ接続する場合は `--jinja` を有効にしておく必要がある。テンプレートが思考制御に対応しないモデルでは、要求単位の指定が出力に反映されない場合がある。
 
@@ -923,7 +924,7 @@ workspaceの明示添付と自動参照検索結果を統合するときは、No
 
 Node CLIのComposition rootは設定ファイル、resource、user data、workflow設定のpathを注入されたNode Path Adapterで組み立てる。hostの暗黙既定を選ばず、同じ実行platformのpath APIをComposition rootから使用する。
 
-Node CLIの`run`、`resume`、`step`ではWorkflow診断JSONLを既定のAtaraxia logs配下へ出力する。`--workflow-debug-log <path>`を指定した場合は指定先へ分離して記録する。この指定はWorkflow以外のCLI操作では受け付けない。
+Node CLIの`run`、`resume`、`step`は通常診断と同じ `ataraxia-startup.jsonl` へWorkflow診断JSONLを追記する。別名ファイルへの分離指定は提供しない。
 
 Node Workspace Change Adapterは相対ファイルpathを、Composition rootから注入されたNode Path Adapterで対象platformの絶対pathへ変換する。target、親directory、journal、inventory走査に同一のpath APIを用い、workspace境界を越える操作・link経由の操作を副作用前に拒否する。
 
@@ -948,4 +949,14 @@ Knowledge Base ZIPはDomain内で中央Directory、local record、名前、圧�
 Electron起動時のconfig path、instance lock識別、同じ設定rootに属する補助設定の解決、および`--diagnose-workflow`のlog/report pathには共有Node Path Adapterを使用する。diagnosis commandはGUI本体のimport前に処理し、選択logがabsolute pathであることを確認して同じdirectoryにreportを作成する。
 
 Node.jsのJSONおよびWorkspaceファイルのatomic replaceは、同じdirectory内に排他的な一時ファイルを作り、内容を書き込んでからファイルhandleをsyncし、close後にrenameする。sync失敗時は置換せず、一時ファイルを除去する。親directoryのentry syncは行わないため、電源断後のrename永続性は保証しない。
+
+## Electron画面の設定・メニュー
+
+起動時は生成画面を表示する。`primary-view`直下に`secondary-view`と`settings-panel`を並べる。`secondary-view`は左側のプロジェクト・セッション領域と右側の会話領域に分割し、「設定を開く」ボタンは会話領域のheader内に置く。設定画面へ移動すると`secondary-view`全体を隠し、閉じるアイコンで生成画面へ戻る。設定画面上部の検索欄は設定ページを切り替えても表示を保つ。表示、アプリケーション、モデル接続、生成、MCPサーバー、グローバルなコマンド許可規則、OpenAPI、Web検索を左側の同列ナビゲーションから切り替える。各`config.defaults.json`項目は意味と責任に応じた設定ページへ置き、設定画面から編集・保存できる。全設定初期化は確認後に初期値の正本から`config.json`全体を復元し、Coreワークフロー設定を含めて保存してアプリを再起動する。モデル接続と生成設定は同じ保存契約を維持しながら個別に表示する。WPF版の淡色の面、左側ナビゲーション、共有角丸パネルをElectronの共有スタイルで表す。
+
+新規プロジェクトはプロジェクト一覧のアイコンから名前入力ダイアログを開き、確定操作で作成する。作成完了時は一覧の更新を結果として示し、成功通知を重ねない。プロジェクト名変更、新しいセッション作成などプロジェクト単位の操作は、プロジェクト項目を右クリックして開くコンテキストメニューから選択する。Coreワークフローの有効設定はプロジェクトごとではなく、設定画面の全体設定として保存する。
+
+Electronウィンドウメニューはインターフェース言語設定に応じた言語で表示する。Help/ヘルプからキーボードショートカットをモーダル表示する。セッション検索構文の説明は検索欄付近の「？」アイコンにマウスを重ねるかキーボードフォーカスを置くとツールチップに表示する。
+
+
 

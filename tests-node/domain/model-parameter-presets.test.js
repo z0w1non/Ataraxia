@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeModelParameterPresetCatalog, applyModelParameterPresetOperation } from '../../src/domain/model-parameter-presets.js';
+import { validateModelRequestParameters } from '../../src/domain/model-request-parameters.js';
 
 const builtIns = [
   { id: 'builtin:default', name: 'Default', name_en: 'Default', family: 'General', request_parameters: { context_size: 4096, temperature: 0.7, stop: [] } },
@@ -25,6 +26,18 @@ test('initializes built-ins and preserves valid user overrides without changing 
   initializeModelParameterPresetCatalog({ settings: { request_parameters: source[0].request_parameters }, builtIns: source,
     userData: { schema_version: 1, active_preset_id: 'builtin:creative', presets: [], overrides: [{ id: 'builtin:creative', name: 'Creative local' }] }, validateParameters: validate });
   assert.equal(source[1].name, 'Creative');
+});
+
+test('loads a saved user preset with a one-token generation limit', () => {
+  const userData = { schema_version: 1, active_preset_id: 'builtin:default',
+    presets: [{ id: 'legacy-current', name: '以前の共有設定', request_parameters: { max_tokens: 1 } }], overrides: [] };
+  const initialized = initializeModelParameterPresetCatalog({
+    settings: { request_parameters: { context_size: 4096, max_tokens: 1 } },
+    builtIns: [{ id: 'builtin:default', name: 'Default', request_parameters: { max_tokens: 2048 } }],
+    userData, validateParameters: validateModelRequestParameters,
+  });
+  assert.equal(initialized.presets.find(({ id }) => id === 'legacy-current').request_parameters.max_tokens, 1);
+  assert.equal(initialized.activePresetId, 'builtin:default');
 });
 
 test('migrates legacy shared parameters into a personal preset instead of replacing them with a built-in', () => {

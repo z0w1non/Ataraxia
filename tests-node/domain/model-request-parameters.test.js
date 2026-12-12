@@ -4,7 +4,7 @@ import { MODEL_REQUEST_PARAMETER_RULES, validateModelRequestParameters } from '.
 
 test('共有Domain規則を全数値欄の下限・上限・stepに適用する', () => {
   const expected = {
-    context_size: [1024, 16384, 256], max_tokens: [256, 16384, 256], temperature: [0, 2, 0.01],
+    context_size: [1024, 16384, 256], max_tokens: [1, 16384, 1], temperature: [0, 2, 0.01],
     top_p: [0, 1, 0.01], top_k: [0, 200, 1], presence_penalty: [-2, 2, 0.01],
     frequency_penalty: [-2, 2, 0.01], repetition_penalty: [0, 2, 0.01], seed: [-1, 2147483647, 1],
   };

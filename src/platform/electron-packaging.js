@@ -41,7 +41,7 @@ export function getElectronPackagedAsarPath(bundleDirectory, platform, pathApi =
     : pathApi.join(bundleDirectory, 'resources', 'app.asar');
 }
 
-export function createElectronPackagingOptions({ root, outputDirectory, platform, arch, electronZipDir,
+export function createElectronPackagingOptions({ root, outputDirectory, platform, arch, electronZipDir, overwrite = false,
   pathApi = createNodePathAdapter().pathApi } = {}) {
   if (!pathApi || typeof pathApi.isAbsolute !== 'function' || typeof pathApi.resolve !== 'function'
       || typeof pathApi.join !== 'function' || typeof pathApi.relative !== 'function'
@@ -73,7 +73,7 @@ export function createElectronPackagingOptions({ root, outputDirectory, platform
     ...(electronZipDir ? { electronZipDir: pathApi.resolve(electronZipDir) } : {}),
     asar: true,
     prune: true,
-    overwrite: false,
+    overwrite: overwrite === true,
     ...(platform === 'win32' ? { icon: pathApi.join(normalizedRoot, 'assets', 'branding', 'ataraxia-app-icon.ico') } : {}),
     ignore: (candidate) => shouldIgnoreElectronPackagePath(normalizedRoot, candidate, pathApi),
   };

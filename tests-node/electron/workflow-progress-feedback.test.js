@@ -11,7 +11,7 @@ const [html, renderer, smoke, css, locale] = await Promise.all([
 ]);
 
 test('Workflow状態は選択Sessionに結び付いたライブstatusとaria-busyで公開する', () => {
-  assert.match(html, /<p id="workflow-status" role="status" aria-live="polite" aria-atomic="true"><\/p>/u,
+  assert.match(html, /<p id="workflow-status" data-persistent-status="true" role="status" aria-live="polite" aria-atomic="true"><\/p>/u,
     '会話領域に可視・ライブのWorkflow状態欄を用意してください');
   assert.match(renderer, /const workflowStatus = document\.querySelector\('#workflow-status'\);/u);
   assert.match(renderer, /conversationForm\.setAttribute\('aria-busy', String\(sessionIsRunning\)\)/u,

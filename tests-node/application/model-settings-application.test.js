@@ -397,7 +397,7 @@ test('rejects duplicate IDs, missing active profile and malformed model settings
   }), /range/i);
   await assert.rejects(application.updateSettings({
     active_connection_profile_id: 'local-a', thinking_enabled: true,
-    request_parameters: { max_tokens: 777 },
+    request_parameters: { max_tokens: 777.5 },
   }), /range/i);
   assert.equal(saves.length, 0);
 });

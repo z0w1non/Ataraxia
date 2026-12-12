@@ -7,8 +7,13 @@ const read = (file) => readFile(new URL(file, root), 'utf8');
 
 test('model settings expose accessible individual numeric fields and a separate stop list', async () => {
   const html = await read('src/electron/index.html');
+  const moduleSource = await read('src/electron/model-parameter-fields.js');
   assert.match(html, /id="model-parameter-grid"/u);
   assert.match(html, /id="model-parameter-stop"/u);
+  assert.match(html, /id="settings-page-generation"[^>]*data-settings-content="generation"/u);
+  assert.match(html, /id="model-parameter-stop"[^>]*form="model-settings-form"/u);
+  assert.match(moduleSource, /input\.setAttribute\('form', 'model-settings-form'\)/u,
+    '動的な数値入力も共有設定formへ所属させてください');
   assert.match(html, /id="model-request-parameters"[^>]*hidden[^>]*readonly/u);
   assert.doesNotMatch(html, /生成パラメータのJSONオブジェクト/u);
 });
@@ -25,6 +30,7 @@ test('numeric field metadata covers supported bounds and the project UI reads th
   assert.match(ui, /modelParameterFields\.read\(\)/u);
   assert.match(moduleSource, /model-parameter-seed-auto/u);
   assert.match(moduleSource, /gui_param_seed_auto/u);
+  assert.match(moduleSource, /automaticButton\.dataset\.icon\s*=\s*'dice'/u);
   assert.match(css, /model-parameter-grid/u);
   assert.match(css, /model-parameter-stop/u);
   const main = await read('src/electron/main.js');

@@ -54,6 +54,8 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
   const sideChatOpen = control();
   const sandbox = {
     sessionSelectionRevision: 0,
+    commandApprovalRefreshRevision: 0,
+    commandApprovalTarget: undefined,
     activeWorkflowSubmittedBodies: new Map(),
     sessionKey: (session) => JSON.stringify([session.projectName, session.id]),
     clearPromptInspection() {},
@@ -75,6 +77,7 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
     sessionDraftStore: { set() {}, get: () => '' },
     isSessionWorkflowActive: () => false,
     conversationForm: control(),
+    conversationSessionControls: control(),
     workflowStatus: control(),
     conversationRequest: control(),
     emojiPickerOpen: control(),
@@ -147,7 +150,7 @@ test('Sidebar Session一覧の再取得失敗でも選択Sessionの会話を表�
   assert.equal(harness.sandbox.selectedSession.id, 'selected');
   assert.equal(harness.wasConversationLoaded(), true);
   assert.equal(harness.getConversation().entries[0].content, 'Expected session history');
-  assert.equal(harness.sandbox.selectedSessionStatus.textContent, '選択中: Selected session');
+  assert.equal(harness.sandbox.selectedSessionStatus.textContent, 'Project / Selected session');
   assert.equal(harness.sandbox.conversationRequest.disabled, false);
   assert.deepEqual([...selectionResult.warnings], ['セッション一覧を読み込めませんでした。']);
 });

@@ -77,7 +77,7 @@
 ## 実環境とテストの起動条件差
 
 - `tests/run_launcher_smoke.ps1` は `Ataraxia.exe --startup-check-full` を実行する。`scripts/Start-AtaraxiaGui.ps1` はGUI初期化後に成功を出力して終了し、通常起動で続くKoboldCpp取得確認と `$window.ShowDialog()` には進まない。このスモーク成功は通常起動や主画面表示の成功を示さない。
-- 可視GUI統合テストは通常の `Ataraxia.exe -NoSplash -ConfigPath ...` 起動を行う。設定の基礎は `configs/config.example.json` とし、`configs/config.json` から言語、GUI表示、JSON再試行など起動時に参照する項目を取り込む。API endpoint、MCP/OpenAPI接続先、ユーザープロジェクトは持ち込まず、KoboldCpp実行ファイルとモデル配置先をテスト用に置き換える。これにより実際のWindows Window、UI Automation、通常起動時の画面初期化を確認しつつ、外部サービスやユーザーデータへの副作用を避ける。
+- 可視GUI統合テストは通常の `Ataraxia.exe -NoSplash -ConfigPath ...` 起動を行う。設定の基礎は `configs/config.defaults.json` とし、`configs/config.json` から言語、GUI表示、JSON再試行など起動時に参照する項目を取り込む。API endpoint、MCP/OpenAPI接続先、ユーザープロジェクトは持ち込まず、KoboldCpp実行ファイルとモデル配置先をテスト用に置き換える。これにより実際のWindows Window、UI Automation、通常起動時の画面初期化を確認しつつ、外部サービスやユーザーデータへの副作用を避ける。
 - GUI統合は起動後のエラーログも検査する。Windowが一時的に見えただけでは合格にせず、通常初期化の例外ログがあれば失敗する。テスト一時領域はGUID所有マーカー、TEMP直下の実パス、子プロセス終了、再解析ポイントなしを確認してから削除する。
 - この確認は利用者の `configs/config.json` 全項目、実際のKoboldCpp・モデル、既存ユーザーデータを使う起動そのものではない。モデル実行は明示E2Eレーンで別に検証する。今回のテスト結果だけから、利用者環境のクラッシュ原因までは特定できていない。
 - この実行環境ではユーザーセッションの永続的な `%LOCALAPPDATA%`・`%TEMP%` と実プロセス情報にアクセスできず、ユーザー環境で記録されたクラッシュログとの対応付けは未確認である。
@@ -788,3 +788,4 @@ WPF版XAMLとの原則照合では、領域分割、共有palette/視覚状態�
 同日追試：source GUI smokeの完全summaryに操作履歴・配置配列が大量に含まれ端末出力を約1.5 MBまで増やしていたため、通常実行は件数・失敗数・可視操作数・Markdown gateの要約だけを出すよう変更した。配布smokeが必要とする完全summaryは明示trace実行時だけ出力し、証拠JSONと配布runnerのparser契約は維持する。Node 22全suite 1,710/1,710（6.950秒／上限20秒）、Electron同梱Node 24 suite 1,710/1,710（365 files・10 batches、11.994秒／上限40秒）。変更後のsource GUI smokeは98.757秒／110秒でPASS、386 checks、操作要素332件、未確認0、可視・有効31/31操作済み、Markdown gate true。端末には小さいPASS要約とevidence pathだけが出力され、詳細evidenceはrunnerで回収された。配布実GUIの変更後追試とmacOS/Linux/remote CIは未確認。
 
 同日追試：compact runner変更後のWindows x64 `Ataraxia.exe`配布GUI smokeも成功した。lane 106.070秒／上限150秒、GUI 99.698秒、386 checks、操作未確認0、dialog accessibility 40/40、confirmation 7/7、15 layout状態で横overflow 0。source runnerが通常要約を出し、package runnerが明示traceの完全summaryを解析できることを実起動で確認した。今回のGUID所有bundleとevidenceはrunnerが削除し、今回のbundle path、evidence directory、Ataraxia processはいずれも不在。macOS/Linux実GUIとremote CI反復は未確認。
+

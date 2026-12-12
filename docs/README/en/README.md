@@ -16,7 +16,7 @@ No PowerShell modules or local web server are required. Available GUI and CLI fu
 
 ## Configure
 
-Copy `configs/config.example.json` to `configs/config.json`. The default project name is `Ataraxia`. Set the language and formatting options as needed. KoboldCpp connection, model, startup arguments, and generation parameters are in `configs/koboldcpp-settings.json`.
+Copy `configs/config.defaults.json` to `configs/config.json`. The default project name is `Ataraxia`. Set the language and formatting options as needed. KoboldCpp connection, model, startup arguments, and generation parameters are in `configs/koboldcpp-settings.json`.
 
 The GUI starts the separate initializer in the background when the configured KoboldCpp executable is missing. It downloads only KoboldCpp, not a model. If the executable is already installed, the GUI starts the server as it opens. It also starts the server when acquisition finishes. To acquire it manually instead, run:
 
@@ -103,3 +103,4 @@ JSON inputs are read as bounded UTF-8 files, model replies must contain a JSON d
 | GGUF models and user-provided files | Governed by their respective providers and owners. |
 
 Ataraxia does not include model files. Review each model's license and hardware requirements before use. Process separation alone does not settle legal questions about a distribution or integration; assess applicable licenses individually.
+

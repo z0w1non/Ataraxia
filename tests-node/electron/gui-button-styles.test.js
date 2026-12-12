@@ -74,9 +74,9 @@ test('select本体と選択肢は共有テーマの通常・hover・選択・無
   const options = declarations('option');
   assert.match(options, /background:\s*var\(--drawer/u);
   assert.match(options, /color:\s*var\(--primary-text/u);
-  assert.match(styles, /select:not\(\[size\]\),\s*select\[size="1"\]\s*\{\s*appearance:\s*base-select;/u,
+  assert.match(styles, /select:not\(\[size\]\),\s*select\[size="1"\]\s*\{[^}]*appearance:\s*base-select;/u,
     '単一値selectはChromiumの意味・keyboard操作を保つCSS customizable selectを有効にしてください');
-  assert.match(styles, /select:not\(\[size\]\)::picker\(select\),\s*select\[size="1"\]::picker\(select\)\s*\{\s*appearance:\s*base-select;/u,
+  assert.match(styles, /select:not\(\[size\]\)::picker\(select\),\s*select\[size="1"\]::picker\(select\)\s*\{[^}]*appearance:\s*base-select;/u,
     '候補Popupもstyle可能なpickerにしてください');
   assert.match(styles, /select:not\(\[size\]\)::picker\(select\),\s*select\[size="1"\]::picker\(select\)\s*\{[^}]*background:\s*var\(--drawer/u,
     '候補Popupのsurfaceを共有themeに結び付けてください');
@@ -114,6 +114,19 @@ test('select本体と選択肢は共有テーマの通常・hover・選択・無
         `${name} select option ${state}コントラストが不足しています: ${contrastRatio(foreground, background).toFixed(2)}:1`);
     }
   }
+});
+
+test('共有プルダウンは選択文字列と展開アイコンを同じ領域の垂直中央へ配置する', () => {
+  const baseSelect = /@supports\s*\(appearance:\s*base-select\)[\s\S]*?select:not\(\[size\]\),\s*select\[size="1"\]\s*\{([^}]*)\}/u.exec(styles)?.[1] ?? '';
+  assert.match(baseSelect, /display:\s*flex\s*;/u);
+  assert.match(baseSelect, /align-items:\s*center\s*;/u);
+  assert.match(baseSelect, /padding-block:\s*0\s*;/u);
+  const selectedContent = /select:not\(\[size\]\)\s*>\s*selectedcontent\s*\{([^}]*)\}/u.exec(styles)?.[1] ?? '';
+  assert.match(selectedContent, /align-items:\s*center\s*;/u);
+  assert.match(selectedContent, /align-self:\s*center\s*;/u);
+  const pickerIcon = /select:not\(\[size\]\)::picker-icon,\s*select\[size="1"\]::picker-icon\s*\{([^}]*)\}/u.exec(styles)?.[1] ?? '';
+  assert.match(pickerIcon, /align-self:\s*center\s*;/u);
+  assert.match(pickerIcon, /margin-block:\s*auto\s*;/u);
 });
 
 test('テキスト入力・textarea・検索欄はhover/focusで控えめなテーマ境界を示す', async () => {

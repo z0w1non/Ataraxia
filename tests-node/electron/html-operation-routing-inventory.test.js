@@ -403,7 +403,19 @@ test('操作要素のselector参照だけではイベント操作との接続と
 
 test('静的GUI操作要素は個別Renderer、native disclosure、または所有formのsubmitへ接続される', () => {
   assert.ok(controls.length > 0, 'index.htmlからID付き操作要素を抽出してください');
-  const unconnected = controls.filter((control) => !hasRendererOperationConnection(control, rendererSources));
+  const projectUi = rendererSources.find(({ name }) => name === 'project-ui.js')?.source ?? '';
+  const settingsTabsAreRouted = /querySelectorAll\('#settings-navigation \[role="tab"\]'\)/u.test(projectUi)
+    && /tab\.addEventListener\('click',\s*\(\)\s*=>\s*selectSettingsPage\(tab\.dataset\.settingsPage\)\)/u.test(projectUi);
+  const applicationConfigFieldsAreRouted = /querySelectorAll\('\[data-config-path\]'\)/u.test(projectUi)
+    && /control\.addEventListener\('change', async \(\) =>/u.test(projectUi)
+    && /window\.ataraxia\.configuration\.set\(/u.test(projectUi);
+  const unconnected = controls.filter((control) => {
+    if (settingsTabsAreRouted && control.id.startsWith('settings-tab-')) return false;
+    if (applicationConfigFieldsAreRouted && (control.id === 'gui-recent-sessions-max' || control.markup.includes('data-config-path='))) return false;
+    const associatedForm = control.markup.match(/\bform="([^"]+)"/u)?.[1];
+    if (associatedForm && hasSubmitListenerForForm(associatedForm, rendererSources)) return false;
+    return !hasRendererOperationConnection(control, rendererSources);
+  });
   assert.deepEqual(unconnected.map(({ tag, id }) => ({ tag, id })), [],
     '新しい操作要素にはRenderer操作契約を追加するか、native disclosure／form経路を明示してください');
 });

@@ -21,6 +21,14 @@ test('設定検索は旧WPFの用語を一般・モデル・ツールへ対応�
   assert.equal(resolveSettingsSearchGroups('Appearance')[0], 'general');
 });
 
+test('生成設定の検索はモデル接続と別のtabpanelへ移動する', () => {
+  assert.equal(resolveSettingsSearchGroup('temperature'), 'generation');
+  assert.equal(resolveSettingsSearchGroup('思考モード'), 'generation');
+  assert.match(settingsHtml, /id="settings-page-generation"[^>]*data-settings-content="generation"/u);
+  assert.match(projectUi, /generation: document\.querySelector\('#model-generation-settings-details'\)/u);
+  assert.match(projectUi, /generation: 'generation'/u);
+});
+
 test('個別設定ラベルの検索は該当コントロールを検索先として解決する', () => {
   assert.equal(resolveSettingsSearchTarget('画面テーマ'), 'gui-theme-select');
   assert.equal(resolveSettingsSearchTarget('Appearance'), 'gui-theme-select');
@@ -222,17 +230,18 @@ test('設定検索のElectron smokeはTokenizer API pathの表示領域も実測
     assert.ok(main.includes(`query: '${label}'`), `GUI smokeのEnglish設定経路が不足しています: ${label}`);
   }
   assert.match(main, /settingsSearchLabelRoutesPassed/u);
-  assert.match(main, /settingsSearchPlacements\.length\s*===\s*41/u);
+  assert.match(main, /settingsSearchPlacements\.length\s*===\s*42/u);
   assert.match(main, /targetControlId/u, '実ラベルの検索先コントロール矩形を回収してください');
   assert.match(main, /control:\s*'openapi-credential-secret'/u);
   assert.match(main, /keyboardTargetFocused/u, 'GUI smokeではEnter後の実コントロールfocusも確認してください');
   assert.match(main, /ambiguousSearchKeepsFocus/u, '曖昧検索では暗黙のfocus移動を拒否してください');
 });
 
-test('7つの実設定見出しはそれぞれ対応する検索グループへ解決される', () => {
+test('8つの実設定見出しはそれぞれ対応する検索グループへ解決される', () => {
   const expected = {
     'display-settings-details': 'general',
     'model-settings-details': 'model',
+    'model-generation-settings-details': 'generation',
     'model-profile-manager': 'model-profile',
     'mcp-settings-details': 'tools',
     'command-policy-details': 'command',
@@ -249,7 +258,9 @@ test('7つの実設定見出しはそれぞれ対応する検索グループへ�
 
 test('English localeに表示される全設定labelから所属sectionを検索できる', () => {
   const sectionByDetailsId = {
-    'display-settings-details': 'general', 'model-settings-details': 'model', 'model-profile-manager': 'model-profile',
+    'display-settings-details': 'general', 'model-settings-details': 'model', 'model-generation-settings-details': 'generation',
+    'application-resources-details': 'application', 'application-paths-details': 'application',
+    'model-profile-manager': 'model-profile',
     'mcp-settings-details': 'tools', 'command-policy-details': 'command',
     'openapi-settings-details': 'openapi', 'web-search-settings-details': 'web-search',
   };

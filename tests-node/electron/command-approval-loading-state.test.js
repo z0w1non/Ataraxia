@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
-const refreshSource = source.match(/async function refreshCommandApprovals\(expectedSelectionRevision = sessionSelectionRevision\) \{[\s\S]*?\n\}/u)?.[0];
+const refreshSource = source.match(/async function refreshCommandApprovals\(expectedSelectionRevision = sessionSelectionRevision, targetSession = selectedSession\) \{[\s\S]*?\n\}/u)?.[0];
 const loadingSource = source.match(/function showCommandApprovalLoading\(\) \{[\s\S]*?\n\}/u)?.[0];
 assert.ok(refreshSource, '実Rendererのコマンド承認更新関数を抽出できること');
 assert.ok(loadingSource, '実Rendererのコマンド承認読み込み表示を抽出できること');
@@ -33,6 +33,7 @@ function createHarness() {
   const sandbox = {
     sessionSelectionRevision: 1,
     commandApprovalRefreshRevision: 0,
+    commandApprovalTarget: undefined,
     selectedSession: { projectName: 'Project', id: 'session' },
     commandApprovalSection: { hidden: false }, commandApprovalList, commandApprovalSave, commandApprovalStatus,
     isSessionWorkflowActive: () => false,

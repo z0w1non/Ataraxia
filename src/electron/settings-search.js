@@ -1,14 +1,20 @@
 const settingsGroups = [
   { id: 'general', terms: ['一般', 'general', '実行設定', 'appearance', 'theme', 'テーマ', 'display', '表示', 'conversation text size',
-    'conversation width', 'text size', '会話', '文字', 'font', '幅', 'motion', '動き', '自動追従', '追従', 'auto-scroll', 'auto scroll', 'scroll', 'follow'], fallbackTerms: ['設定', 'settings', 'config'] },
+    'conversation width', 'text size', 'recent sessions to show', 'recent sessions', '最近のセッション表示数', '会話', '文字', 'font', '幅', 'motion', '動き', '自動追従', '追従', 'auto-scroll', 'auto scroll', 'scroll', 'follow'], fallbackTerms: ['設定', 'settings', 'config'] },
+  { id: 'application', terms: ['application and resources', 'application', 'resources', 'resource root path', 'resource user id', 'interface language',
+    'default response language', 'configuration file paths', 'default project name', 'リソース', 'アプリケーション', '既定のプロジェクト名',
+    'リソースのルートパス', 'リソース利用者ID', '画面の言語', '生成する回答の既定言語', '設定ファイルの場所'] },
   { id: 'model-profile', parents: ['model'], terms: ['connection profile', 'display name', 'model id', 'completion API path',
     'embedding model id', 'embedding API path', 'connection test', 'test connection', 'tokenizer API path', 'tokenizer API', 'tokenizer path',
     'tokenizer', 'loopback host', 'port', 'protocol', '表示名', 'Model ID', 'Completion API path', 'Embedding Model ID', 'Embedding API path',
     '接続をテスト', '画像', 'image', '音声', 'audio', '接続profile', '接続プロファイル', 'profile manager', 'profile管理', 'プロファイル管理', 'profile', 'プロファイル'] },
-  { id: 'model', terms: ['local connection profiles', 'ローカル接続プロファイル', 'automatic detection', 'explicit selection',
-    '自動判定', 'モデル', 'model', 'kobold', 'connection', '接続', 'token', 'トークン', 'parameter', 'パラメータ', 'temperature', '温度', 'thinking', '思考', 'workflow', 'ワークフロー', '画像', 'image', '音声', 'audio', '音声認識', 'transcription', 'embedding', '埋め込み', 'gguf', 'ビルド', 'build'] },
+  { id: 'generation', terms: ['generation and context', 'json response retries', 'context compression', 'compression trigger tokens', 'target tokens after compression', 'context compression role id', 'model input format', 'json indentation width', 'workflow role definitions file', 'workflow settings file', 'generation settings', 'generation parameter', 'model parameter', 'request parameter', 'max tokens',
+    'temperature', 'top_p', 'top_k', 'presence penalty', 'frequency penalty', 'repetition penalty', 'stop sequence', 'stop strings',
+    'thinking mode', 'thinking', 'workflow', 'ワークフロー', '生成設定', '生成パラメータ', 'パラメータ', '温度', '思考モード', '思考', '停止文字列', '停止語'] },
+  { id: 'model', terms: ['connection type', 'model api type', 'model settings file', 'local connection profiles', 'ローカル接続プロファイル', 'automatic detection', 'explicit selection',
+    '自動判定', 'モデル', 'model', 'kobold', 'connection', '接続', 'token', 'トークン', '画像', 'image', '音声', 'audio', '音声認識', 'transcription', 'embedding', '埋め込み', 'gguf', 'ビルド', 'build'] },
   { id: 'tools', terms: ['read only retrieval result', 'read only content', 'arguments json', '読み取り専用の取得結果', '読み取り専用の本文', '引数JSON', 'mcp', 'tool', 'tools', 'ツール', 'サーバー', 'server', 'resource', 'リソース', 'prompt', 'oauth', 'bearer', 'token'] },
-  { id: 'command', terms: ['allow rules json array', '許可規則のJSON配列', 'allow rules', 'command', 'コマンド', 'permission', '権限', '許可規則', 'allowlist', 'harness'] },
+  { id: 'command', terms: ['command policy file', 'allow rules json array', '許可規則のJSON配列', 'allow rules', 'command', 'コマンド', 'permission', '権限', '許可規則', 'allowlist', 'harness'] },
   { id: 'openapi', terms: ['security scheme name', 'input json', '認証スキーム名', '入力値JSON', 'Bearer tokenまたはheader API key', '操作するサーバー', 'server to operate on', 'header API key', 'api server',
     'openapi', 'open api', 'api', '資格情報', 'credential', 'api key'] },
   { id: 'web-search', terms: ['web search', 'web検索', '検索', 'search', 'searxng', 'endpoint', '検索結果', 'ページ読取'] },
@@ -39,6 +45,25 @@ export function resolveSettingsSearchGroup(query) {
 }
 
 const settingsSearchTargets = [
+  ['recent sessions to show', 'gui-recent-sessions-max'], ['最近のセッション表示数', 'gui-recent-sessions-max'],
+  ['default project name', 'config-project-name'], ['既定のプロジェクト名', 'config-project-name'],
+  ['resource root path', 'config-resources-root'], ['リソースのルートパス', 'config-resources-root'],
+  ['resource user id', 'config-resources-user'], ['リソース利用者ID', 'config-resources-user'],
+  ['interface language', 'config-interface-language'], ['画面の言語', 'config-interface-language'],
+  ['default response language', 'config-user-output-language'], ['生成する回答の既定言語', 'config-user-output-language'],
+  ['model api type', 'config-api-type'], ['モデルAPI方式', 'config-api-type'],
+  ['model settings file', 'config-kobold-settings-path'], ['モデル設定ファイル', 'config-kobold-settings-path'],
+  ['json response retries', 'config-json-retry-limit'], ['JSON応答の再試行回数', 'config-json-retry-limit'],
+  ['compression trigger tokens', 'config-context-trigger'], ['圧縮を開始するトークン数', 'config-context-trigger'],
+  ['target tokens after compression', 'config-context-target'], ['圧縮後の目標トークン数', 'config-context-target'],
+  ['context compression role id', 'config-context-role'], ['圧縮に使うロールID', 'config-context-role'],
+  ['model input format', 'config-llm-input-format'], ['モデル入力形式', 'config-llm-input-format'],
+  ['json indentation width', 'config-json-indent'], ['JSONのインデント幅', 'config-json-indent'],
+  ['workflow role definitions file', 'config-workflow-role-contracts-path'], ['ワークフロー定義ファイル', 'config-workflow-role-contracts-path'],
+  ['workflow settings file', 'config-workflow-settings-path'], ['ワークフロー設定ファイル', 'config-workflow-settings-path'],
+  ['command policy file', 'config-agent-harness-path'], ['コマンド許可規則ファイル', 'config-agent-harness-path'],
+  ['format json output', 'config-json-pretty'], ['JSONを整形して保存する', 'config-json-pretty'],
+  ['enable context compression', 'config-context-enabled'], ['コンテキスト圧縮を有効にする', 'config-context-enabled'],
   ['appearance', 'gui-theme-select'], ['画面テーマ', 'gui-theme-select'], ['theme', 'gui-theme-select'], ['テーマ', 'gui-theme-select'],
   ['conversation text size', 'gui-font-scale'], ['会話の文字サイズ', 'gui-font-scale'],
   ['conversation width', 'gui-conversation-width'], ['会話の幅', 'gui-conversation-width'],
@@ -72,7 +97,8 @@ export function resolveSettingsSearchTarget(query) {
 }
 
 export function connectSettingsSearch({ input, status, groups, scrollContainer = null,
-  targets = {}, requestFrame = (callback) => callback(), translate = (text) => text, reduceMotion = () => false }) {
+  targets = {}, requestFrame = (callback) => callback(), translate = (text) => text, reduceMotion = () => false,
+  onGroupSelected = () => {} }) {
   if (!input || !status || !groups || typeof groups !== 'object') throw new TypeError('設定検索の要素が不足しています。');
   if (typeof translate !== 'function') throw new TypeError('設定検索の翻訳関数が不正です。');
   if (typeof reduceMotion !== 'function') throw new TypeError('動きの設定取得関数が不正です。');
@@ -110,6 +136,7 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
       return;
     }
     const matchingGroups = resolveSettingsSearchGroups(query);
+    if (matchingGroups.length) onGroupSelected(matchingGroups[0]);
     const expandedGroups = new Set(matchingGroups);
     for (const id of matchingGroups) {
       for (const parent of settingsGroups.find((item) => item.id === id)?.parents ?? []) expandedGroups.add(parent);

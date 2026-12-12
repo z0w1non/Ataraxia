@@ -211,7 +211,7 @@
         "(?i)(MCP|settings|configuration|config|parameter|preset|profile|personal memories|spinner|server|model selection|auto-scroll|JSON|repair|validation|unsafe|security|atomic|store|persist|storage|default project)"
       ],
       "source_paths": [
-        "configs/config.example.json",
+        "configs/config.defaults.json",
         "configs/gui-dialog-contracts.json",
         "configs/gui-themes.json",
         "configs/koboldcpp-settings.json",
@@ -323,3 +323,4 @@
     }
   ]
 }
+

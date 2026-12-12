@@ -38,10 +38,7 @@ function createZip(entries) {
   return Buffer.concat([...locals, centralBytes, end]);
 }
 
-function allowed(name) {
-  return name === 'ataraxia-startup.jsonl' || name === 'gui-workflow-debug.jsonl'
-    || /^gui-(?:startup|error)-.*\.log$/u.test(name);
-}
+function allowed(name) { return name === 'ataraxia-startup.jsonl'; }
 
 export async function collectDiagnosticBundle({ logDirectory, outputPath, sinceDays = 14, now = () => new Date(),
   runtimeVersion = process.version, readDirectory = readdir, pathApi = createNodePathAdapter().pathApi }) {

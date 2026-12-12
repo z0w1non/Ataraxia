@@ -1,4 +1,4 @@
-﻿
+
 Test-Case 'Optional GUI integration: repeated launch reuses the window for the same config' {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
     $ownerGuid=[Guid]::NewGuid().ToString('N')
@@ -8,7 +8,7 @@ Test-Case 'Optional GUI integration: repeated launch reuses the window for the s
     try {
         New-Item -ItemType Directory -Path $tempDirectory -Force|Out-Null
         [IO.File]::WriteAllText((Join-Path $tempDirectory '.ataraxia-test-owner'),$ownerGuid,[Text.UTF8Encoding]::new($false))
-        $config=Read-Json (Join-Path $projectRoot 'configs/config.example.json')
+        $config=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json')
         $runtimeConfig=Read-Json (Join-Path $projectRoot 'configs/config.json')
         foreach($name in @('api_type','json_retry_limit','llm_input_format','json_pretty','json_indent','interface_language','user_output_language','gui','gui_theme','gui_font_scale','gui_conversation_width','gui_reduce_motion','gui_auto_scroll')){
             $property=$runtimeConfig.PSObject.Properties[$name]
@@ -350,3 +350,4 @@ Test-Case 'Optional GUI integration: model parameter spinner updates numeric inp
         Assert-True ($temperatureSlider.Value -eq $temperatureSlider.Maximum -and $temperature.Text -eq '2.00') 'Spinner crossed the configured maximum or failed to normalize the displayed value.'
     } finally { if($null -ne $window){$window.Close()} }
 }
+

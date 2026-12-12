@@ -58,8 +58,8 @@ export function localizeStaticDocument(document, language, sourceLocale, targetL
       node.data = translate(node.data);
       node = walker.nextNode();
     }
-    for (const element of document.querySelectorAll('[placeholder], [title], [aria-label]')) {
-      for (const attribute of ['placeholder', 'title', 'aria-label']) {
+    for (const element of document.querySelectorAll('[placeholder], [title], [data-tooltip], [aria-label]')) {
+      for (const attribute of ['placeholder', 'title', 'data-tooltip', 'aria-label']) {
         if (element.hasAttribute(attribute)) element.setAttribute(attribute, translate(element.getAttribute(attribute)));
       }
     }

@@ -5,23 +5,23 @@ import { readFile } from 'node:fs/promises';
 test('Session管理操作の可視smokeは開示summaryを操作してから子操作を実行する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const helper = source.match(/const openSessionActions = \(sessionId, list = row, open = true\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';
-  assert.match(helper, /details\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
-    'details.open直書きではなく利用者が使うsummary操作でSession操作を開閉してください');
+  assert.match(helper, /trigger\?\.click\(\)/u,
+    'Popoverは利用者が使うアイコン操作でSession操作を開閉してください');
   assert.match(helper, /\.project-archived-sessions[\s\S]{0,220}querySelector\(':scope > summary'\)\?\.click\(\)/u,
     'アーカイブ一覧からの操作では親開示も操作してSession行へ到達してください');
   assert.doesNotMatch(helper, /details\.open\s*=\s*true/u,
     '非表示の管理操作をプログラムで直接展開しないでください');
 });
 
-test('英語localeの操作名・export smokeもSessionとメニューの開示summaryを操作する', async () => {
+test('英語localeの操作名・export smokeもSessionの親menuと横展開menuを操作する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const localeFlow = source.match(/const localeProjectRow = \[\.\.\.document\.querySelectorAll\('#project-list > li\[data-project-name\]'\)\][\s\S]*?const projectRow = currentProjectRow/u)?.[0] ?? '';
-  assert.match(localeFlow, /sessionDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
-    'Session操作は利用者が見るsummaryから開いてください');
-  assert.match(localeFlow, /exportMenu\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
-    'export menuは利用者が見るsummaryから開いてください');
+  assert.match(localeFlow, /sessionDetails\.previousElementSibling\?\.click\(\)/u,
+    'Session操作は利用者が見るアイコンから開いてください');
+  assert.match(localeFlow, /data-session-submenu-trigger="export"[\s\S]{0,180}exportMenuTrigger\?\.click\(\)/u,
+    'export menuはサブメニュー起動buttonから開いてください');
   assert.doesNotMatch(localeFlow, /(?:sessionDetails|exportMenu)\.open\s*=\s*true/u,
-    'locale smokeで閉じた開示を直接展開しないでください');
+    'locale smokeで閉じたPopoverを直接開かないでください');
 });
 
 test('英語Session flag smokeは意図したボタン文言を確認しUI再描画完了後に次の操作へ進む', async () => {
@@ -95,27 +95,27 @@ test('実配置sampleのdetails展開もsummary操作から行い利用操作の
   const endMarker = "await captureSessionTagsDialogLayout('minimum-session-tags-dialog'";
   const end = source.indexOf(endMarker, start);
   const layoutFlow = start >= 0 && end >= 0 ? source.slice(start, end + endMarker.length) : '';
-  assert.match(layoutFlow, /sessionActions\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
-    'Session行の展開状態をsummary clickで作ってから実配置を測ってください');
+  assert.match(layoutFlow, /trigger\.click\(\)/u,
+    'Session行のPopoverをアイコン操作で開いてから実配置を測ってください');
   assert.doesNotMatch(layoutFlow, /sessionActions\.open\s*=\s*true/u,
     '実配置sampleのSession操作を状態代入で開かないでください');
   assert.match(layoutFlow, /displayDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
     '設定detailsの展開状態もsummary操作から作ってください');
   assert.match(layoutFlow, /modelDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
     'モデル設定detailsの展開状態もsummary操作から作ってください');
-  assert.match(layoutFlow, /actions\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
-    'dialog実配置sampleの親Session操作をsummary clickで表示してください');
+  assert.match(layoutFlow, /actions\.matches\(':popover-open'\)[\s\S]{0,100}actionsTrigger\?\.click\(\)/u,
+    'dialog実配置sampleの親Session操作をPopoverアイコンで表示してください');
   assert.doesNotMatch(layoutFlow, /actions\.open\s*=\s*true/u,
     'dialog実配置sampleもdetails状態を直接変更しないでください');
 });
 
-test('Sessionプロフィールsmokeは親子disclosureを開き各操作の実配置を確認する', async () => {
+test('Sessionプロフィールsmokeは親menuと横展開Popoverを開き各操作の実配置を確認する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const profileFlow = source.match(/const sessionProfilePlacements = \[\];[\s\S]*?const profileImportButton =/u)?.[0] ?? '';
   assert.match(profileFlow, /sessionActionsSummary\.click\(\)/u,
     'Sessionプロフィールの前に親「その他の操作」summaryを開いてください');
-  assert.match(profileFlow, /sessionProfileSummary\.click\(\)/u,
-    'Sessionプロフィールsummaryから内側detailsを開いてください');
+  assert.match(profileFlow, /data-session-submenu-trigger="agent-profile"[\s\S]{0,500}sessionProfileTrigger\.click\(\)/u,
+    'Sessionプロフィールを右側のサブメニューから開いてください');
   assert.match(profileFlow, /revealSidebarControl\([\s\S]{0,100}sessionActionsSummary, 'session-actions-summary', sessionProfilePlacements\)/u,
     '親summaryのProject sidebar scroll到達性を実測してください');
   assert.match(profileFlow, /revealSidebarControl\([\s\S]{0,120}sessionProfileSelect, 'select-' \+ name, sessionProfilePlacements\)/u,
@@ -123,7 +123,7 @@ test('Sessionプロフィールsmokeは親子disclosureを開き各操作の実�
   assert.match(profileFlow, /revealSidebarControl\([\s\S]{0,120}sessionProfileSave, 'save-' \+ name, sessionProfilePlacements\)/u,
     'Sessionプロフィール保存buttonのscroll到達性を実測してください');
   assert.match(profileFlow, /sessionProfilePlacements\.every\(\(placement\) => placement\.reachable\)/u,
-    'Sessionプロフィールの親子summary/select/saveがscrollport内で到達可能か確認してください');
+    'Sessionプロフィールの親・子Popover triggerとselect/saveがscrollport内で到達可能か確認してください');
   assert.match(profileFlow, /sessionProfileLayoutValid/u,
     'Sessionプロフィール操作のdetails包含・非重複を判定してください');
 });

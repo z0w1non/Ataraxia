@@ -9,9 +9,8 @@ export function createDiagnosticLogger({
   makeDirectory = mkdirSync,
   appendFile = appendFileSync,
 }) {
-  if (typeof fileName !== 'string' || !fileName.trim() || fileName === '.' || fileName === '..'
-      || /[\\/\0]/u.test(fileName)) {
-    throw Object.assign(new TypeError('Diagnostic log filename is invalid.'), { code: 'DIAGNOSTIC_LOG_FILENAME_INVALID' });
+  if (fileName !== 'ataraxia-startup.jsonl') {
+    throw Object.assign(new TypeError('Diagnostic events must use the unified JSONL filename.'), { code: 'DIAGNOSTIC_LOG_FILENAME_UNIFIED' });
   }
   if (!pathApi || typeof pathApi.join !== 'function') throw new TypeError('Diagnostic logger requires a Node path API.');
   const logPath = pathApi.join(logDirectory, fileName);

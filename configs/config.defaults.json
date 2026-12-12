@@ -33,5 +33,6 @@
   },
   "mcp_servers": [],
   "openapi_servers": [],
-  "user_output_language": "Japanese"
+  "user_output_language": "Japanese",
+  "core_workflow_enabled": true
 }

@@ -1,4 +1,4 @@
-﻿Set-StrictMode -Version Latest
+Set-StrictMode -Version Latest
 
 function ConvertFrom-AgentJsonText([string]$Text,[string]$Source='JSON input',[long]$MaximumBytes=4194304) {
     if($null -eq $Text){throw "$Source is empty."}
@@ -77,7 +77,7 @@ function Test-AgentJsonDocumentShape([string]$Path,[object]$Value) {
 function Get-AgentJsonRepairKind([string]$Path) {
     $fullPath=[IO.Path]::GetFullPath($Path);if($script:AgentJsonRepairKinds.ContainsKey($fullPath)){return [string]$script:AgentJsonRepairKinds[$fullPath]}
     $leaf=[IO.Path]::GetFileName($Path).ToLowerInvariant()
-    if($leaf -in @('config.example.json','role-contracts.json','gui-dialog-contracts.json','agent-harness.json')){return 'resource'}
+    if($leaf -in @('config.defaults.json','role-contracts.json','gui-dialog-contracts.json','agent-harness.json')){return 'resource'}
     if($leaf -eq 'conversation.json' -or $leaf -match '-conversation\.json$'){return 'conversation'}
     if($leaf -eq 'state.json'){return 'state'}
     if($leaf -eq 'run-changes.json'){return 'journal'}
@@ -100,7 +100,7 @@ function Get-AgentJsonRepairSeed([string]$Kind,[string]$Path) {
             return [pscustomobject][ordered]@{schema_version=1;artifact_type='session';id=(Split-Path -Leaf $directory);title=(Split-Path -Leaf $directory);title_generated=$false;title_source='recovered';created_at=$now;updated_at=$now;task_file=if($null -ne $task){$task.Name}else{''}}
         }
         'project'{return [pscustomobject][ordered]@{schema_version=1;artifact_type='project';common_prompt=''}}
-        'config'{$template=Join-Path (Join-Path $root 'configs') 'config.example.json';if(Test-Path -LiteralPath $template){try{return [IO.File]::ReadAllText($template)|ConvertFrom-Json -ErrorAction Stop}catch{}};return [pscustomobject][ordered]@{api_type='koboldcpp';project_name='Ataraxia';interface_language='Japanese'}}
+        'config'{$template=Join-Path (Join-Path $root 'configs') 'config.defaults.json';if(Test-Path -LiteralPath $template){try{return [IO.File]::ReadAllText($template)|ConvertFrom-Json -ErrorAction Stop}catch{}};return [pscustomobject][ordered]@{api_type='koboldcpp';project_name='Ataraxia';interface_language='Japanese'}}
         'kobold_settings'{$template=Join-Path (Join-Path $root 'configs') 'koboldcpp-settings.json';if(Test-Path -LiteralPath $template){try{return [IO.File]::ReadAllText($template)|ConvertFrom-Json -ErrorAction Stop}catch{}};return [pscustomobject][ordered]@{server=[pscustomobject]@{host='127.0.0.1';port=5001;generate_path='/v1/chat/completions'};paths=[pscustomobject]@{install_directory='runtime/koboldcpp';model_directory='models';model_file='';transcription_model_file='';embedding_model_file='';executable='runtime/koboldcpp/koboldcpp.exe'};request_parameters=[pscustomobject]@{context_size=8192;max_tokens=1024};startup_parameters=@()}}
         'model_parameter_presets'{return [pscustomobject][ordered]@{schema_version=1;active_preset_id='';presets=@();overrides=@()}}
         'task'{return [pscustomobject][ordered]@{name=[IO.Path]::GetFileNameWithoutExtension([IO.Path]::GetFileNameWithoutExtension($Path));goal='';context='';constraints=@();working_directory=(Join-Path (Split-Path -Parent $Path) 'workspace');roles=@();workflow=[pscustomobject][ordered]@{terminal_state='Complete';stages=@()}}}
@@ -308,3 +308,4 @@ function Assert-JsonSchema([object]$Result, [object]$Schema, [string]$Path = '$'
         if($maximum.exists -and [double]$Result -gt [double]$maximum.value){throw (Get-AppText 'result_schema_violation' @($Path,'number exceeds maximum'))}
     }
 }
+

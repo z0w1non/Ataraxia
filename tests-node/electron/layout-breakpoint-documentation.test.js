@@ -27,8 +27,9 @@ test('split領域の幅計算はmain余白、sidebar範囲、gapを現行CSSか�
   assert.ok(geometry, '配置監査はCSS由来の名前付き寸法からsplit幅を導いてください');
   const [rootRemPx, breakpointRem, mainGutterRem, sidebarMinimumRem, sidebarMaximumRem, gapRem] = geometry.slice(1).map(Number);
   const mainWidth = styles.match(/main\s*\{[^}]*width:\s*min\(88rem,\s*calc\(100vw\s*-\s*(\d+(?:\.\d+)?)rem\)\)/u);
-  const workspaceGap = styles.match(/#app-workspace\s*\{[^}]*gap:\s*(\d+(?:\.\d+)?)rem/u);
-  const sidebarTracks = styles.match(/grid-template-columns:\s*minmax\((\d+(?:\.\d+)?)rem,\s*(\d+(?:\.\d+)?)rem\)\s+minmax\(0,\s*1fr\)/u);
+  const workspaceGap = styles.match(/#secondary-view\s*\{[^}]*gap:\s*(\d+(?:\.\d+)?)rem/u);
+  const splitLayout = styles.match(/@media\s*\(min-width:\s*55rem\)[\s\S]*?#secondary-view\s*\{([^}]+)\}/u)?.[1] ?? '';
+  const sidebarTracks = splitLayout.match(/grid-template-columns:\s*minmax\((\d+(?:\.\d+)?)rem,\s*(\d+(?:\.\d+)?)rem\)\s+minmax\(0,\s*1fr\)/u);
   assert.ok(mainWidth && workspaceGap && sidebarTracks, '現行CSSのmain幅、workspace gap、sidebar trackを取得してください');
   assert.equal(mainGutterRem, Number(mainWidth[1]));
   assert.equal(gapRem, Number(workspaceGap[1]));

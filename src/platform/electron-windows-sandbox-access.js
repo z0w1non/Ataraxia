@@ -11,10 +11,12 @@ export function grantWindowsAppContainerAccess({ platform = process.platform, di
   if (!['RX', 'M'].includes(rights)) throw new TypeError('AppContainer ACL rights must be RX or M.');
   if (typeof run !== 'function') throw new TypeError('An ACL command runner is required on Windows.');
 
-  const result = run('icacls.exe', [directory, '/grant', `*S-1-15-2-1:(OI)(CI)(${rights})`]);
-  if (result?.status !== 0) {
-    const suffix = result?.error?.message ? `: ${result.error.message}` : '';
-    throw new Error(`icacls.exe failed with exit code ${result?.status ?? 'unknown'}${suffix}`);
+  for (const packageSid of ['S-1-15-2-1', 'S-1-15-2-2']) {
+    const result = run('icacls.exe', [directory, '/grant', `*${packageSid}:(OI)(CI)(${rights})`]);
+    if (result?.status !== 0) {
+      const suffix = result?.error?.message ? `: ${result.error.message}` : '';
+      throw new Error(`icacls.exe failed for ${packageSid} with exit code ${result?.status ?? 'unknown'}${suffix}`);
+    }
   }
   return true;
 }

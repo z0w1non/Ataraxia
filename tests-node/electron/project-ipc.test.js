@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerProjectIpc } from '../../src/electron/project-ipc.js';
 
-function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory = async () => '', modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, relatedConversationSearchApplication: relatedSearchOverride, sessionSummaryApplication: sessionSummaryOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
+function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory = async () => '', configurationSettings, restartApplication, modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, relatedConversationSearchApplication: relatedSearchOverride, sessionSummaryApplication: sessionSummaryOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
   const handlers = new Map();
   const calls = [];
   const ipcMain = {
@@ -16,10 +16,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
       calls.push(['rename', oldName, newName]); return { previousName: oldName, name: newName };
     },
     async deleteProject(name) { calls.push(['delete', name]); return { name }; },
-    async getProjectSettings(name) { calls.push(['get-settings', name]); return { core_workflow_enabled: true }; },
-    async setCoreWorkflowEnabled(name, value) {
-      calls.push(['set-core-workflow', name, value]); return { core_workflow_enabled: value };
-    },
+    async getProjectSettings(name) { calls.push(['get-settings', name]); return {}; },
     async getQuickRequests(name) { calls.push(['get-quick-requests', name]); return []; },
     async setQuickRequests(name, templates) { calls.push(['set-quick-requests', name, templates]); return templates; },
     async previewOpenWebUiQuickRequestImport(name, text) { calls.push(['preview-quick-request-import', name, text]); return { templates: [] }; },
@@ -46,7 +43,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
   };
   const sessionSearchApplication = {
     async search(query) { sessionCalls.push(['search', query]); return []; },
-    async listRecentSessions() { sessionCalls.push(['recent']); return []; },
+    async listRecentSessions(maximum) { sessionCalls.push(['recent', maximum]); return []; },
   };
   const relatedConversationSearchCalls = [];
   const relatedConversationSearchApplication = relatedSearchOverride ?? {
@@ -267,7 +264,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     async updateAllowedCommands(rules) { policyCalls.push(['update', rules]); return { allowed_commands: rules }; },
   };
   const window = { webContents: { id: 17, getURL: () => 'file:///app/src/electron/index.html' } };
-  const dispose = registerProjectIpc({ ipcMain, application, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication,
+  const dispose = registerProjectIpc({ ipcMain, application, restartApplication, configurationSettings, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication,
     sessionSummaryApplication: sessionSummaryOverride,
     modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication,
     externalModelParameterPresetImportFileAdapter: { async selectAndRead() { return { content: '{"fixture":true}' }; } },
@@ -320,6 +317,25 @@ test('ログフォルダIPCは信頼済みRendererから固定Main操作だけ�
   assert.deepEqual(calls, [[]], 'Rendererからpathを受け取らずMain側の固定ログdirectoryだけを開くこと');
   dispose();
   assert.equal(handlers.has('ataraxia:diagnostics:open-log-directory'), false);
+});
+
+test('設定IPCは全設定の初期化を保存してからアプリ再起動を予約する', async () => {
+  const calls = [];
+  const configurationSettings = {
+    get() { calls.push(['get']); return { project_name: 'Ataraxia' }; },
+    async set(path, value) { calls.push(['set', path, value]); return { project_name: value }; },
+    async reset() { calls.push(['reset']); return { core_workflow_enabled: true }; },
+  };
+  const { handlers, event, dispose } = setup(null, { configurationSettings, restartApplication: () => calls.push(['restart']) });
+  assert.deepEqual(await handlers.get('ataraxia:application-config:get')(event()), { project_name: 'Ataraxia' });
+  assert.deepEqual(await handlers.get('ataraxia:application-config:set')(event(), 'project_name', 'Sample'), { project_name: 'Sample' });
+  assert.deepEqual(await handlers.get('ataraxia:application-config:reset')(event()), { core_workflow_enabled: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [['get'], ['set', 'project_name', 'Sample'], ['reset'], ['restart']]);
+  await assert.rejects(handlers.get('ataraxia:application-config:reset')(event('https://untrusted.test/')),
+    { code: 'IPC_UNTRUSTED_SENDER' });
+  dispose();
+  assert.equal(handlers.has('ataraxia:application-config:reset'), false);
 });
 
 test('routes KoboldCpp build detection through the trusted renderer only', async () => {
@@ -461,7 +477,7 @@ test('lists recent sessions through the trusted renderer IPC only', async () => 
   const { handlers, event, dispose, sessionCalls } = setup(null);
   assert.deepEqual(await handlers.get('ataraxia:sessions:recent')(event()), []);
   await assert.rejects(handlers.get('ataraxia:sessions:recent')(event('https://untrusted.test/')));
-  assert.deepEqual(sessionCalls, [['recent']]);
+  assert.deepEqual(sessionCalls, [['recent', 10]]);
   dispose();
   assert.equal(handlers.has('ataraxia:sessions:recent'), false);
 });
@@ -792,12 +808,7 @@ test('routes list and create only from the trusted main document', async () => {
     previousName: 'Sample', name: 'Renamed',
   });
   assert.deepEqual(await handlers.get('ataraxia:projects:delete')(event(), 'Sample'), { name: 'Sample' });
-  assert.deepEqual(await handlers.get('ataraxia:projects:get-settings')(event(), 'Sample'), {
-    core_workflow_enabled: true,
-  });
-  assert.deepEqual(await handlers.get('ataraxia:projects:set-core-workflow')(event(), 'Sample', false), {
-    core_workflow_enabled: false,
-  });
+  assert.deepEqual(await handlers.get('ataraxia:projects:get-settings')(event(), 'Sample'), {});
   assert.deepEqual(await handlers.get('ataraxia:quick-requests:get')(event(), 'Sample'), []);
   assert.deepEqual(await handlers.get('ataraxia:quick-requests:set')(event(), 'Sample', []), []);
   assert.deepEqual(await handlers.get('ataraxia:quick-requests:preview-import')(event(), 'Sample', '[]'), { templates: [] });
@@ -805,7 +816,7 @@ test('routes list and create only from the trusted main document', async () => {
   assert.equal(await handlers.get('ataraxia:quick-requests:expand')(event(), 'x', {}, {}), 'x');
   assert.deepEqual(calls, [
     ['list'], ['create', 'Sample'], ['rename', 'Sample', 'Renamed'], ['delete', 'Sample'],
-    ['get-settings', 'Sample'], ['set-core-workflow', 'Sample', false],
+    ['get-settings', 'Sample'],
     ['get-quick-requests', 'Sample'], ['set-quick-requests', 'Sample', []],
     ['preview-quick-request-import', 'Sample', '[]'], ['quick-request-variables', '{{project}}'],
     ['expand-quick-request', 'x', {}, {}],
@@ -1043,7 +1054,6 @@ test('rejects foreign windows, navigated frames, and subframes before calling th
     ['ataraxia:projects:rename', ['Sample', 'Renamed']],
     ['ataraxia:projects:delete', ['Sample']],
     ['ataraxia:projects:get-settings', ['Sample']],
-    ['ataraxia:projects:set-core-workflow', ['Sample', false]],
     ['ataraxia:quick-requests:get', ['Sample']],
     ['ataraxia:quick-requests:set', ['Sample', []]],
     ['ataraxia:quick-requests:preview-import', ['Sample', '[]']],
