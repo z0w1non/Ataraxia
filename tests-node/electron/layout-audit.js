@@ -4,7 +4,7 @@ const requiredElements = Object.freeze([
 ]);
 const settingsElements = Object.freeze([
   'main', 'projectSidebar', 'projectTitle', 'projectList', 'primaryView', 'settingsPanel',
-  'settingsSearch', 'displaySettings', 'modelSettings', 'modelRequestParameters', 'sessionSearchHelp', 'sessionSearchSyntaxDetails',
+  'settingsSearch', 'displaySettings', 'modelSettings', 'modelParameterEditor', 'sessionSearchHelp', 'sessionSearchSyntaxDetails',
 ]);
 const orderedElements = Object.freeze([
   'projectTitle', 'projectList', 'primaryView', 'conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit',
@@ -583,16 +583,16 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
       }
       const panel = sample.elements?.settingsPanel;
       const model = sample.elements?.modelSettings;
-      const fields = sample.elements?.modelRequestParameters;
+      const fields = sample.elements?.modelParameterEditor;
       if (panel && fields && Number.isFinite(panel.width) && Number.isFinite(fields.width)
           && fields.width < Math.min(320, panel.width * 0.55)) {
-        failures.push(`${prefix} modelRequestParameters has insufficient usable width in settingsPanel.`);
+        failures.push(`${prefix} modelParameterEditor has insufficient usable width in settingsPanel.`);
       }
       if (model && fields && Number.isFinite(model.left) && Number.isFinite(model.right)
           && Number.isFinite(model.top) && Number.isFinite(model.bottom)
           && (fields.left < model.left - 1 || fields.right > model.right + 1
             || fields.top < model.top || fields.bottom > model.bottom)) {
-        failures.push(`${prefix} modelRequestParameters must remain inside modelSettings `
+        failures.push(`${prefix} modelParameterEditor must remain inside modelSettings `
           + `(fields ${fields.left},${fields.top},${fields.right},${fields.bottom}; `
           + `model ${model.left},${model.top},${model.right},${model.bottom}).`);
       }

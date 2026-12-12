@@ -2,10 +2,10 @@ import { createModelComparisonPlan, normalizeModelComparisonResults } from '../d
 import { isCurrentRefinementSource } from '../domain/response-refinement.js';
 
 export function createModelComparisonApplication({ getConversation, getSettings, runProfile,
-  isSessionBusy = () => false, activeSessionRegistry = new Set(), now = () => performance.now() } = {}) {
+  hashText, isSessionBusy = () => false, activeSessionRegistry = new Set(), now = () => performance.now() } = {}) {
   if (typeof getConversation !== 'function' || typeof getSettings !== 'function'
       || typeof runProfile !== 'function' || typeof isSessionBusy !== 'function'
-      || !(activeSessionRegistry instanceof Set) || typeof now !== 'function') {
+      || typeof hashText !== 'function' || !(activeSessionRegistry instanceof Set) || typeof now !== 'function') {
     throw new TypeError('Model comparison requires conversation, settings, profile-runner and clock ports.');
   }
   const activeSessions = activeSessionRegistry;
@@ -56,7 +56,7 @@ export function createModelComparisonApplication({ getConversation, getSettings,
       const plan = createModelComparisonPlan({ profiles: selectedProfiles,
         activeProfileId: settings.active_connection_profile_id,
         requestText, verifiedResponse: candidate.response_text,
-        parameters: settings.request_parameters ?? {}, thinkingEnabled: settings.thinking_enabled ?? false });
+        parameters: settings.request_parameters ?? {}, thinkingEnabled: settings.thinking_enabled ?? false, hashText });
       const outcomes = await Promise.all(plan.jobs.map(async (job, index) => {
         signal?.throwIfAborted();
         const started = now();

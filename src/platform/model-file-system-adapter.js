@@ -1,8 +1,14 @@
-import path from 'node:path';
 import { readdir as nodeReaddir } from 'node:fs/promises';
+import { createNodePathAdapter } from './node-path-adapter.js';
 
-export function createModelFileSystemAdapter({ readdir = nodeReaddir } = {}) {
+export function createModelFileSystemAdapter({ readdir = nodeReaddir,
+  pathApi = createNodePathAdapter().pathApi } = {}) {
   if (typeof readdir !== 'function') throw new TypeError('Model filesystem adapter requires a directory reader.');
+  const path = pathApi;
+  for (const operation of ['isAbsolute', 'resolve', 'join', 'extname', 'relative']) {
+    if (typeof path?.[operation] !== 'function') throw new TypeError(`Model filesystem adapter requires a path API with ${operation}().`);
+  }
+  if (typeof path.sep !== 'string' || path.sep.length === 0) throw new TypeError('Model filesystem adapter requires a path API separator.');
 
   async function listModelFiles(directory, extensions = ['.gguf']) {
     if (typeof directory !== 'string' || !path.isAbsolute(directory)) {

@@ -753,3 +753,7 @@ Security Reviewer用の開発集合 `tests/data/security-review-benchmark-2026-1
 - 以上から、新しい汎用基盤や外部依存を追加するより、Ataraxia既存の型付きロール契約、決定的Workflow、診断イベントを保つ方針が適合する。反復可能な機械工程を小さな関数・Application規則へ置き、曖昧な意味判断のみをLLMへ渡す。自由形式のテキスト受渡しは根拠引用や自然言語説明が必要な場合に限る。
 - TDDで `finish_reason=length` による拒否後の再試行が同じ出力枠に固定される回帰を追加した。実装はその場合だけ次の応答枠を倍増し、1回4096トークンと設定コンテキスト内に制限する。通常の契約違反の再試行、Security Reviewerには増量を適用しない。最初の全回帰で新規ケースが失敗することを確認してから実装し、再実行は173件成功・0件失敗。
 - 既定Gemma 4 12B Q4、KoboldCpp 1.125.1、seed123、合成 `data_import` では変更前、Executorが1024トークン枠の3回目で切れた後、最後の応答が未完了見出しで拒否された（診断: `runtime/koboldcpp/e2e-c3c37ca21d8b457a83bd4d35b092c919/workflow-debug.jsonl`）。作業ファイル適用はなく安全拒否された。現在、同条件を増量実装後に再測定中。実E2Eの完走・最終回答確認前であり、改善効果は未確定。Goalは未達。
+
+#### Node実モデルWorkflow E2E runner
+
+`tests-node/run-koboldcpp-workflow-e2e.js`はNode Core Workflow ApplicationからKoboldCpp process、実completion HTTP、role executionまでを接続する明示実行runnerである。期待role列に対し、生提案・正規化後のrole列・実行済みwork role列を別々に保存し、Workflow完走、Reporter回答、指定された日本語回答gate、Verifier結果を測定artifactへ保存する。測定artifactはmodel・KoboldCpp executable・benchmarkのSHA-256、seed、生成設定、case単位の時間、role結果および合成workspace生成物の内容とhashを含む。実行には絶対pathの `ATARAXIA_KOBOLDCPP_EXECUTABLE` と `ATARAXIA_KOBOLDCPP_MODEL` が必要であり、通常suiteからは起動しない。Windows NodeでのCLI・契約・全suiteは確認済みだが、この時点で実model実行とartifact生成、macOS/Linux、remote CIは未確認。

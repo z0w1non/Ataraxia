@@ -1,16 +1,20 @@
-import { createHash } from 'node:crypto';
 import {
   createAgentProfileCatalog, formatAgentProfilePrompt, parseAgentProfileCatalog, resolveEffectiveAgentProfile,
   setDefaultAgentProfile, validateAgentProfileCatalog,
 } from '../domain/agent-profile.js';
 
 export function createAgentProfileApplication({ loadCatalog, saveCatalog, getSessionSelection, setSessionSelection,
-  getProjectSettings, setProjectSelection } = {}) {
+  getProjectSettings, setProjectSelection, hashText } = {}) {
   for (const [name, method] of Object.entries({ loadCatalog, saveCatalog, getSessionSelection, setSessionSelection, getProjectSettings, setProjectSelection })) {
     if (typeof method !== 'function') throw new TypeError(`Agent profile application requires ${name}.`);
   }
+  if (typeof hashText !== 'function') throw new TypeError('Agent profile application requires a hash port.');
   async function readCatalog() { return validateAgentProfileCatalog(await loadCatalog() ?? createAgentProfileCatalog()); }
-  const fingerprint = (catalog) => createHash('sha256').update(JSON.stringify(catalog), 'utf8').digest('hex');
+  const fingerprint = (catalog) => {
+    const value = hashText(JSON.stringify(catalog));
+    if (typeof value !== 'string' || !/^[a-f0-9]{64}$/u.test(value)) throw new TypeError('Agent profile hash port returned an invalid SHA-256 digest.');
+    return value;
+  };
   async function resolve(projectName, sessionId) {
     const [catalog, session, project] = await Promise.all([
       readCatalog(), getSessionSelection(projectName, sessionId), getProjectSettings(projectName),

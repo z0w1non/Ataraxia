@@ -2,6 +2,7 @@ import path from 'node:path';
 import { createLegacyProjectMigrationApplyUseCase, createLegacyProjectMigrationPlanUseCase } from '../src/application/legacy-project-migration.js';
 import { copyLegacyProject, recoverIncompleteLegacyProject } from '../src/platform/legacy-project-copy.js';
 import { scanLegacyProjects } from '../src/platform/legacy-project-scanner.js';
+import { hashUtf8Sha256 } from '../src/platform/node-sha256.js';
 
 function readArguments(args) {
   const values = new Map();
@@ -55,10 +56,10 @@ try {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else if (apply) {
     const result = await createLegacyProjectMigrationApplyUseCase({ scanProjects: scanLegacyProjects,
-      copyProject: copyLegacyProject })({ sourceRoot: source, destinationRoot: destination, expectedPlanSha256 });
+      copyProject: copyLegacyProject, pathApi: path, hashText: hashUtf8Sha256 })({ sourceRoot: source, destinationRoot: destination, expectedPlanSha256 });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else {
-    const plan = await createLegacyProjectMigrationPlanUseCase({ scanProjects: scanLegacyProjects })(
+    const plan = await createLegacyProjectMigrationPlanUseCase({ scanProjects: scanLegacyProjects, pathApi: path, hashText: hashUtf8Sha256 })(
       { sourceRoot: source, destinationRoot: destination });
     process.stdout.write(`${JSON.stringify({ mode: 'dry-run', ...plan }, null, 2)}\n`);
   }

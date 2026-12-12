@@ -30,6 +30,58 @@ test('extracts bounded OpenAPI 3 operations, local schemas, parameters, and JSON
   assert.equal(operation.inputSchema.properties.body.properties.value.maxLength, 20);
 });
 
+test('expands bounded JSON Schema compositions and enforces them for OpenAPI request bodies', () => {
+  const document = {
+    openapi: '3.1.0',
+    components: { schemas: {
+      Identity: { type: 'object', required: ['id'], properties: { id: { type: 'string', minLength: 1 } } },
+      Payload: { allOf: [
+        { $ref: '#/components/schemas/Identity' },
+        { type: 'object', required: ['kind'], properties: {
+          id: { type: 'string', minLength: 1 }, kind: { enum: ['note', 'task'] },
+          note: { type: 'string' }, task: { type: 'boolean' }, blocked: { type: 'boolean' },
+        }, additionalProperties: false },
+      ] },
+    } },
+    paths: {
+      '/items': {
+        post: {
+          operationId: 'create_item',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { allOf: [
+                  { $ref: '#/components/schemas/Payload' },
+                  { oneOf: [
+                    { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
+                    { type: 'object', properties: { task: { type: 'boolean' } }, required: ['task'] },
+                  ] },
+                  { anyOf: [
+                    { properties: { kind: { enum: ['note'] } } },
+                    { properties: { kind: { enum: ['task'] } } },
+                  ] },
+                  { not: { properties: { blocked: { enum: [true] } }, required: ['blocked'] } },
+                ] },
+              },
+            },
+          },
+          responses: {},
+        },
+      },
+    },
+  };
+  const [operation] = parseOpenApiSpecification(server(), JSON.stringify(document));
+  assert.doesNotThrow(() => buildOpenApiRequest(server(), operation, { body: { id: '1', kind: 'note', note: 'hello' } }));
+  assert.doesNotThrow(() => buildOpenApiRequest(server(), operation, { body: { id: '1', kind: 'task', task: true } }));
+  for (const body of [
+    { id: '', kind: 'note', note: 'hello' },
+    { id: '1', kind: 'other', note: 'hello' },
+    { id: '1', kind: 'note', note: 'hello', task: true },
+    { id: '1', kind: 'note', note: 'hello', blocked: true },
+  ]) assert.throws(() => buildOpenApiRequest(server(), operation, { body }));
+});
+
 test('rejects external and cyclic schema references, cross-origin servers, duplicate operations, and oversized specs', () => {
   const base = (schema) => ({ openapi: '3.0.3', paths: { '/x': { post: { operationId: 'x', requestBody: { content: { 'application/json': { schema } } } } } } });
   for (const document of [base({ $ref: 'https://evil.test/schema.json' }),
@@ -39,6 +91,18 @@ test('rejects external and cyclic schema references, cross-origin servers, dupli
     assert.throws(() => parseOpenApiSpecification(server(), JSON.stringify(document)));
   }
   assert.throws(() => parseOpenApiSpecification(server(), ' '.repeat(1_048_577)));
+});
+
+test('bounds and validates composition schema structure during OpenAPI import', () => {
+  const withSchema = (schema) => ({ openapi: '3.1.0', paths: {
+    '/x': { post: { operationId: 'x', requestBody: { content: { 'application/json': { schema } } } } },
+  } });
+  for (const schema of [
+    { allOf: [] },
+    { anyOf: Array.from({ length: 17 }, () => ({ type: 'string' })) },
+    { oneOf: {} },
+    { not: [] },
+  ]) assert.throws(() => parseOpenApiSpecification(server(), JSON.stringify(withSchema(schema))));
 });
 
 test('supports anonymous security alternatives and rejects combined schemes and unsupported credentials', () => {

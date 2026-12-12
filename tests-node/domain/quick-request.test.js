@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 import {
   expandQuickRequestTemplate,
   getQuickRequestVariables,
@@ -48,17 +48,19 @@ test('quick request expansion validates typed values and substitutes runtime con
 
 test('Open WebUI prompt import ignores metadata and creates deterministic safe IDs', () => {
   const json = JSON.stringify([{ command: '/summarize', name: '要約', content: 'Summarize {{request}}', is_active: false, meta: { secret: true } }]);
-  const imported = parseOpenWebUiQuickRequests(json);
-  const digest = createHash('sha256').update('summarize').digest('hex').slice(0, 16);
+  const imported = parseOpenWebUiQuickRequests(json, hashUtf8Sha256);
+  const digest = hashUtf8Sha256('summarize').slice(0, 16);
   assert.deepEqual(imported, {
     templates: [{ id: `owui-${digest}`, name: '要約', request: 'Summarize {{request}}' }],
     commands: ['summarize'],
   });
-  assert.deepEqual(parseOpenWebUiQuickRequests('{"command":"Write","name":"Name","content":"Text"}').commands, ['Write']);
-  assert.throws(() => parseOpenWebUiQuickRequests('[{"command":"same","name":"A","content":"x"},{"command":"SAME","name":"B","content":"y"}]'), /unique/i);
-  assert.throws(() => parseOpenWebUiQuickRequests('{"command":"../run","name":"bad","content":"x"}'), /command/i);
-  assert.throws(() => parseOpenWebUiQuickRequests('null'), /root/i);
-  assert.throws(() => parseOpenWebUiQuickRequests(' '.repeat(4 * 1024 * 1024 + 1)), /4 MiB/i);
+  assert.deepEqual(parseOpenWebUiQuickRequests('{"command":"Write","name":"Name","content":"Text"}', hashUtf8Sha256).commands, ['Write']);
+  assert.throws(() => parseOpenWebUiQuickRequests('[{"command":"same","name":"A","content":"x"},{"command":"SAME","name":"B","content":"y"}]', hashUtf8Sha256), /unique/i);
+  assert.throws(() => parseOpenWebUiQuickRequests('{"command":"../run","name":"bad","content":"x"}', hashUtf8Sha256), /command/i);
+  assert.throws(() => parseOpenWebUiQuickRequests('null', hashUtf8Sha256), /root/i);
+  assert.throws(() => parseOpenWebUiQuickRequests(' '.repeat(4 * 1024 * 1024 + 1), hashUtf8Sha256), /4 MiB/i);
+  assert.throws(() => parseOpenWebUiQuickRequests('{"command":"x","name":"X","content":"Y"}'), /SHA-256 port/i);
+  assert.throws(() => parseOpenWebUiQuickRequests('{"command":"x","name":"X","content":"Y"}', () => 'bad'), /invalid digest/i);
 });
 
 test('quick request import merge preserves existing entries and excludes duplicate IDs', () => {

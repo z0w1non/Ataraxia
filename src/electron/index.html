@@ -150,14 +150,20 @@
               <button id="koboldcpp-start" type="button">ローカルKoboldCppを起動する</button>
               <button id="koboldcpp-stop" type="button" disabled>ローカルKoboldCppを停止する</button>
               <p id="koboldcpp-process-status" role="status" aria-live="polite">停止中</p>
+              <button id="koboldcpp-open-logs" type="button">Ataraxiaログフォルダを開く</button>
+              <p id="koboldcpp-logs-status" role="status" aria-live="polite"></p>
               <p id="koboldcpp-build-status" role="status" aria-live="polite"></p>
             </fieldset>
             <label for="model-profile-select">ローカル接続プロファイル</label>
             <select id="model-profile-select" name="active_connection_profile_id"></select>
             <label><input id="model-thinking-enabled" type="checkbox" /> 思考モードを有効にする</label>
-            <label for="model-request-parameters">生成パラメータのJSONオブジェクト</label>
-            <textarea id="model-request-parameters" name="request_parameters" required maxlength="16384"
-              rows="8" spellcheck="false"></textarea>
+            <div id="model-parameter-editor">
+              <div id="model-parameter-grid" class="model-parameter-grid"></div>
+              <div class="model-parameter-stop">
+                <textarea id="model-parameter-stop" rows="3" maxlength="8192" spellcheck="false"></textarea>
+              </div>
+            </div>
+            <textarea id="model-request-parameters" name="request_parameters" hidden readonly aria-hidden="true" aria-label="モデル要求パラメータ内部状態" tabindex="-1"></textarea>
             <label for="model-parameter-preset-select">共有モデルパラメータプリセット</label>
             <select id="model-parameter-preset-select" disabled></select>
             <div class="model-preset-actions">
@@ -451,6 +457,7 @@
           <label for="conversation-request">依頼</label>
           <div id="conversation-composer-tools" class="conversation-header-actions" role="group" aria-label="依頼入力の補助操作">
             <button id="expand-composer" type="button" hidden>入力欄を拡大</button>
+            <button id="compare-text-revision" type="button" disabled>文章を比較</button>
             <button id="prompt-autocomplete" type="button" disabled>文章を補完</button>
             <button id="emoji-picker-open" type="button" aria-label="絵文字を挿入" disabled>
               <img src="../../assets/ui-icons/emoji-picker.svg" alt="" />
@@ -511,6 +518,22 @@
           <label for="expanded-composer-editor">依頼</label>
           <textarea id="expanded-composer-editor" maxlength="32768" rows="16"></textarea>
           <button id="expanded-composer-close" type="button" autofocus>閉じる</button>
+        </dialog>
+        <dialog id="text-comparison-dialog" class="review-dialog" aria-labelledby="text-comparison-title" aria-describedby="text-comparison-description">
+          <h3 id="text-comparison-title">文章の変更案を比較</h3>
+          <p id="text-comparison-description">現在の文章と変更案を比較します。比較だけでは送信も保存も行いません。</p>
+          <label for="text-comparison-proposal">変更案</label>
+          <textarea id="text-comparison-proposal" required maxlength="65536" rows="8"></textarea>
+          <button id="text-comparison-run" type="button">変更を比較</button>
+          <p id="text-comparison-status" role="status" aria-live="polite"></p>
+          <div class="text-comparison-columns">
+            <section aria-labelledby="text-comparison-original-title"><h4 id="text-comparison-original-title">現在の文章</h4><div id="text-comparison-original-result" tabindex="0" aria-label="現在の文章との差分"></div></section>
+            <section aria-labelledby="text-comparison-proposed-title"><h4 id="text-comparison-proposed-title">変更案</h4><div id="text-comparison-proposed-result" tabindex="0" aria-label="変更案との差分"></div></section>
+          </div>
+          <div class="quick-request-actions">
+            <button id="text-comparison-close" type="button" autofocus>キャンセル</button>
+            <button id="text-comparison-apply" class="primary-action" type="button" disabled>変更案を入力欄に使う</button>
+          </div>
         </dialog>
         <dialog id="emoji-picker-dialog" class="review-dialog" aria-labelledby="emoji-picker-title">
           <h3 id="emoji-picker-title">絵文字を挿入</h3>
@@ -847,6 +870,7 @@
       </div>
       </div>
     </main>
+    <div id="session-hover-preview" class="session-hover-preview" role="tooltip" aria-live="polite" hidden></div>
     <div id="dialog-layer"></div>
     <script type="module" src="./project-ui.js"></script>
   </body>

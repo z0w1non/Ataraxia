@@ -1,4 +1,5 @@
 export async function isOsBackedSafeStorageAvailable({ safeStorage, platform } = {}) {
+  if (!['win32', 'darwin', 'linux'].includes(platform)) return false;
   if (!safeStorage || typeof safeStorage.isAsyncEncryptionAvailable !== 'function') return false;
   try {
     if (!await safeStorage.isAsyncEncryptionAvailable()) return false;

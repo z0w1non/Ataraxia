@@ -25,6 +25,13 @@ test('可視Electron smokeは実描画コントロールの前景・背景コン
     && source.includes('colorContrastAudit.darkSettingsView.failures.length === 0'),
     '不足したコントラストがある場合はGUI smokeを失敗させてください');
   assert.ok(source.includes('themeRestored'), 'テーマ切替後にsmoke前の設定へ復元してください');
+  assert.ok(source.includes('systemThemeChangeAudit') && source.includes('systemThemeChangePassed')
+    && source.includes('systemAppearance: document.documentElement.dataset.theme')
+    && source.includes('setSyntheticSystemAppearance(oppositeAppearance === \'dark\')')
+    && source.includes('setSyntheticSystemAppearance: (isDark) =>')
+    && source.includes("nativeTheme.emit('updated')")
+    && source.includes('appearanceChanged') && source.includes('appearanceRestored'),
+  '可視GUI smokeでsystem選択中のNativeTheme更新をRendererへ反映し、元の外観へ復元してください');
   assert.ok(source.includes('lightThemeApplied') && source.includes("selectTheme('light')")
     && source.includes("selectTheme('dark')"), 'lightとdarkを各々明示適用してから計測してください');
   const themeSelector = source.match(/const selectTheme = async \(theme\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';

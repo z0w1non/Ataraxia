@@ -44,6 +44,26 @@ test('rejects a configured model absent from the local model list before tokeniz
   assert.equal(calls, 1);
 });
 
+test('rejects a malformed models collection and nonnumeric configured token count before reporting readiness', async () => {
+  let calls = 0;
+  const malformedModels = createLocalModelDiagnosticAdapter({ fetchImpl: async () => {
+    calls += 1;
+    return jsonResponse(200, { models: [{ id: 'model-a' }] });
+  } });
+  await assert.rejects(malformedModels(profile), /invalid model list/u);
+  assert.equal(calls, 1);
+
+  calls = 0;
+  const malformedCount = createLocalModelDiagnosticAdapter({ fetchImpl: async (url) => {
+    calls += 1;
+    return String(url).endsWith('/v1/models')
+      ? jsonResponse(200, { data: [{ id: 'model-a' }] })
+      : jsonResponse(200, { value: 'not-a-number' });
+  } });
+  await assert.rejects(malformedCount(profile), /invalid token count/u);
+  assert.equal(calls, 2);
+});
+
 test('stops reading a streaming response when its byte limit is exceeded', async () => {
   let cancelled = false;
   const largeResponse = () => ({ status: 200, ok: true,

@@ -1,18 +1,22 @@
-import path from 'node:path';
-import { createHash } from 'node:crypto';
-
 const projectNamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
 const sha256Pattern = /^[0-9a-f]{64}$/u;
 export const LEGACY_PROJECT_MIGRATION_MARKER = '.ataraxia-migration-in-progress';
 
-function normalizedRoot(value, name) {
-  if (typeof value !== 'string' || !path.isAbsolute(value)) throw new TypeError(`Migration ${name} must be an absolute path.`);
-  return path.resolve(value);
+function assertPathApi(pathApi) {
+  if (!pathApi || typeof pathApi.isAbsolute !== 'function' || typeof pathApi.resolve !== 'function'
+      || typeof pathApi.relative !== 'function' || typeof pathApi.sep !== 'string') {
+    throw new TypeError('Legacy migration requires a platform path adapter.');
+  }
 }
 
-function isWithin(parent, child) {
-  const relative = path.relative(parent, child);
-  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+function normalizedRoot(value, name, pathApi) {
+  if (typeof value !== 'string' || !pathApi.isAbsolute(value)) throw new TypeError(`Migration ${name} must be an absolute path.`);
+  return pathApi.resolve(value);
+}
+
+function isWithin(pathApi, parent, child) {
+  const relative = pathApi.relative(parent, child);
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${pathApi.sep}`) && !pathApi.isAbsolute(relative));
 }
 
 function validateInventory(project) {
@@ -23,13 +27,15 @@ function validateInventory(project) {
   }
 }
 
-export function createLegacyProjectMigrationPlan({ sourceRoot, destinationRoot, sourceProjects, destinationProjects }) {
-  const source = normalizedRoot(sourceRoot, 'source root');
-  const destination = normalizedRoot(destinationRoot, 'destination root');
+export function createLegacyProjectMigrationPlan({ sourceRoot, destinationRoot, sourceProjects, destinationProjects, pathApi, hashText }) {
+  assertPathApi(pathApi);
+  if (typeof hashText !== 'function') throw new TypeError('Legacy migration requires a SHA-256 port.');
+  const source = normalizedRoot(sourceRoot, 'source root', pathApi);
+  const destination = normalizedRoot(destinationRoot, 'destination root', pathApi);
   if (!Array.isArray(sourceProjects) || !Array.isArray(destinationProjects)) {
     throw new TypeError('Migration project inventories must be arrays.');
   }
-  if (isWithin(source, destination) || isWithin(destination, source)) {
+  if (isWithin(pathApi, source, destination) || isWithin(pathApi, destination, source)) {
     throw new RangeError('Migration source and destination roots must be disjoint.');
   }
 
@@ -66,6 +72,9 @@ export function createLegacyProjectMigrationPlan({ sourceRoot, destinationRoot, 
   const plan = { version: 1, sourceRoot: source, destinationRoot: destination, projects,
     excludedProjects, projectCount: projects.length, copyCandidateCount, conflictCount,
     excludedCount: excludedProjects.length };
-  const planSha256 = createHash('sha256').update(JSON.stringify(plan)).digest('hex');
+  const planSha256 = hashText(JSON.stringify(plan));
+  if (typeof planSha256 !== 'string' || !sha256Pattern.test(planSha256)) {
+    throw new TypeError('Legacy migration SHA-256 port returned an invalid digest.');
+  }
   return Object.freeze({ ...plan, planSha256 });
 }

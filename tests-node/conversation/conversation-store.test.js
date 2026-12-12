@@ -59,6 +59,19 @@ test('adds a request atomically to the session conversation and returns the save
   assert.deepEqual(writes, [conversationPath]);
 });
 
+test('persists context visibility by index and rejects a stale conversation entry without writing', async () => {
+  const { store, writes } = setup();
+  const sessionId = sessionEntries[0].name;
+  const created = await store.addRequest('Demo', sessionId, 'Request');
+  const beforeVisibilityWrites = writes.length;
+  const updated = await store.setEntryVisibility('Demo', sessionId, 0, 'user_query', 'Request', false);
+  assert.equal(updated.entries[0].included_in_context, false);
+  assert.equal(writes.length, beforeVisibilityWrites + 1);
+  await assert.rejects(store.setEntryVisibility('Demo', sessionId, 0, 'user_query', 'Edited elsewhere', true),
+    { code: 'CONVERSATION_ENTRY_CHANGED' });
+  assert.equal(writes.length, beforeVisibilityWrites + 1);
+});
+
 test('stores Reporter output under its request and updates only that request status', async () => {
   const { store, records, writes } = setup();
   const sessionId = sessionEntries[0].name;

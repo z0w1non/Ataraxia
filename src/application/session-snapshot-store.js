@@ -1,7 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
-import path from 'node:path';
 import { validateConversation } from '../domain/conversation-model.js';
-import { normalizeLegacySessionWorkspace } from '../domain/session-workspace.js';
 import { createSessionTurnSnapshotManifest, validateSessionTurnSnapshotManifest } from '../domain/session-snapshot.js';
 
 const defaultMaxFiles = 10_000;
@@ -20,7 +17,8 @@ export function createSessionSnapshotStore({
   maxBytes = defaultMaxBytes,
   getAvailableDiskBytes = fileSystem?.getAvailableDiskBytes,
   now = () => new Date(),
-  createId = randomUUID,
+  createId,
+  hashText,
 }) {
   if (typeof fileSystem?.inspectPath !== 'function'
       || typeof fileSystem?.listEntries !== 'function'
@@ -36,13 +34,15 @@ export function createSessionSnapshotStore({
       || typeof paths?.resolveProjectPathFromSession !== 'function'
       || typeof paths?.resolveProjectSettingsPathFromSession !== 'function'
       || typeof paths?.pathsEqual !== 'function'
+      || typeof paths?.normalizeLegacySessionWorkspace !== 'function'
       || typeof paths?.resolveWorkspaceFilePath !== 'function'
       || typeof paths?.resolveSnapshotBlobDirectory !== 'function'
       || typeof paths?.resolveSnapshotBlobPath !== 'function'
+      || typeof paths?.resolveSnapshotBlobEntryPath !== 'function'
       || typeof paths?.isWithinDirectory !== 'function'
       || !Number.isSafeInteger(maxFiles) || maxFiles < 1
       || !Number.isSafeInteger(maxBytes) || maxBytes < 1
-      || typeof now !== 'function' || typeof createId !== 'function') {
+      || typeof now !== 'function' || typeof createId !== 'function' || typeof hashText !== 'function') {
     throw new TypeError('Session snapshot store requires filesystem, path and positive limit ports.');
   }
   const mutationQueues = new Map();
@@ -97,7 +97,7 @@ export function createSessionSnapshotStore({
     if (!query || query.kind !== 'user_query') {
       throw Object.assign(new Error('Snapshot manifest does not reference a saved user request.'), { code: 'SNAPSHOT_QUERY_MISMATCH' });
     }
-    const manifest = validateSessionTurnSnapshotManifest(raw, query.body);
+    const manifest = validateSessionTurnSnapshotManifest(raw, query.body, { hashText });
     if (manifest.session_id !== context.metadata.id
         || entry.name !== `snapshot-${manifest.snapshot_stage}-${String(manifest.query_entry_index).padStart(8, '0')}-${entry.name.match(/[a-f0-9]{32}/u)?.[0]}.json`) {
       throw Object.assign(new Error('Snapshot manifest does not match its session or filename.'), { code: 'SNAPSHOT_MANIFEST_INVALID' });
@@ -159,7 +159,8 @@ export function createSessionSnapshotStore({
         }
         const hash = match[1];
         const blobPath = paths.resolveSnapshotBlobPath(context.snapshotRoot, hash);
-        if (!paths.isWithinDirectory(blobDirectory, blobPath) || !paths.pathsEqual(blobPath, path.resolve(blobDirectory, entry.name))) {
+        if (!paths.isWithinDirectory(blobDirectory, blobPath)
+            || !paths.pathsEqual(blobPath, paths.resolveSnapshotBlobEntryPath(blobDirectory, entry.name))) {
           throw Object.assign(new Error('Snapshot blob path escaped storage.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
         }
         const info = await fileSystem.inspectPath(blobPath);
@@ -198,7 +199,8 @@ export function createSessionSnapshotStore({
         if (!hash) continue;
         if (!referenced.has(hash)) {
           const blobPath = paths.resolveSnapshotBlobPath(context.snapshotRoot, hash);
-          if (!paths.isWithinDirectory(blobDirectory, blobPath) || !paths.pathsEqual(blobPath, path.resolve(blobDirectory, entry.name))) {
+          if (!paths.isWithinDirectory(blobDirectory, blobPath)
+              || !paths.pathsEqual(blobPath, paths.resolveSnapshotBlobEntryPath(blobDirectory, entry.name))) {
             throw Object.assign(new Error('Snapshot blob path escaped storage.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
           }
           await fileSystem.deleteFile(blobPath);
@@ -444,7 +446,7 @@ export function createSessionSnapshotStore({
       const body = index === queryEntryIndex ? queryBody : conversationEntries[index]?.kind === 'user_query' ? conversationEntries[index].body : null;
       if (typeof body !== 'string') return false;
       let manifest;
-      try { manifest = validateSessionTurnSnapshotManifest(raw, body); } catch { return false; }
+      try { manifest = validateSessionTurnSnapshotManifest(raw, body, { hashText }); } catch { return false; }
       if (manifest.session_id !== sessionId || manifest.query_entry_index !== index) return false;
       const hashes = [manifest.task_sha256, manifest.state_sha256, manifest.conversation_sha256,
         ...manifest.workspace_files.map((file) => file.sha256)].filter(Boolean);
@@ -523,7 +525,7 @@ export function createSessionSnapshotStore({
       throw Object.assign(new Error('Session task or workspace path escaped its session.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
     }
     const storedTask = await readSafeJson(taskPath, 4_194_304, 'Session task');
-    const legacyWorkspace = normalizeLegacySessionWorkspace(storedTask?.working_directory, sessionMetadata.id);
+    const legacyWorkspace = paths.normalizeLegacySessionWorkspace(storedTask?.working_directory, sessionMetadata.id);
     const task = legacyWorkspace ? { ...storedTask, working_directory: legacyWorkspace } : storedTask;
     if (task.name !== sessionMetadata.id || typeof task.working_directory !== 'string'
         || (task.working_directory !== 'workspace' && !paths.pathsEqual(task.working_directory, workspacePath))) {
@@ -617,7 +619,7 @@ export function createSessionSnapshotStore({
       sessionId: sessionMetadata.id, stage, queryBody: savedQuery, queryEntryIndex: queryIndex,
       snapshotRevision: revision, capturedAt, taskSha256, stateSha256, conversationSha256,
       checkpointName, sessionMetadata, projectMetadata, generationMetadata,
-      responseCandidateId, responseText, roleText, workspaceFiles: [],
+      responseCandidateId, responseText, roleText, workspaceFiles: [], hashText,
     });
     const workspace = await captureWorkspace({ sessionPath });
     const taskBlob = await copyPathToBlob(sessionPath, snapshotRoot, blobDirectory, taskPath, 4_194_304);
@@ -629,7 +631,7 @@ export function createSessionSnapshotStore({
       snapshotRevision: revision, capturedAt, taskSha256: taskBlob.sha256,
       stateSha256: stateBlob?.sha256 ?? null, conversationSha256: conversationBlob?.sha256 ?? null,
       checkpointName, sessionMetadata, projectMetadata, generationMetadata,
-      responseCandidateId, responseText, roleText, workspaceFiles: workspace.files,
+      responseCandidateId, responseText, roleText, workspaceFiles: workspace.files, hashText,
     });
     const manifestName = `snapshot-${stage}-${String(queryIndex).padStart(8, '0')}-${manifestId}.json`;
     const manifestPath = paths.resolveSessionFilePath(snapshotRoot, manifestName);
@@ -670,7 +672,10 @@ export function createSessionSnapshotStore({
     const conversation = validateConversation(await readSafeJson(conversationPath, 16_777_216, 'Session conversation'));
     const query = conversation.entries[queryEntryIndex];
     if (!query || query.kind !== 'user_query') throw new Error('A snapshot can only be selected for a saved user request.');
-    const expectedQueryHash = createHash('sha256').update(query.body, 'utf8').digest('hex');
+    const expectedQueryHash = hashText(query.body);
+    if (typeof expectedQueryHash !== 'string' || !sha256Pattern.test(expectedQueryHash)) {
+      throw new TypeError('Session snapshot SHA-256 port returned an invalid digest.');
+    }
     const snapshotRoot = paths.resolveSessionFilePath(sessionPath, 'turn-snapshots');
     const snapshotInfo = await fileSystem.inspectPath(snapshotRoot);
     if (!snapshotInfo) return null;
@@ -686,7 +691,7 @@ export function createSessionSnapshotStore({
       const manifestPath = paths.resolveSessionFilePath(snapshotRoot, entry.name);
       if (!paths.isWithinDirectory(snapshotRoot, manifestPath)) throw Object.assign(new Error('Snapshot manifest path escaped storage.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
       const manifest = await readSafeJson(manifestPath, 4_194_304, 'Snapshot manifest');
-      const validated = validateSessionTurnSnapshotManifest(manifest, query.body);
+      const validated = validateSessionTurnSnapshotManifest(manifest, query.body, { hashText });
       if (validated.session_id !== sessionMetadata.id || validated.snapshot_stage !== stage
           || validated.query_entry_index !== queryEntryIndex || validated.query_sha256 !== expectedQueryHash) {
         throw Object.assign(new Error('Snapshot manifest does not match its session or request.'), { code: 'SNAPSHOT_QUERY_MISMATCH' });
@@ -737,7 +742,9 @@ export function createSessionSnapshotStore({
       task_path: taskPath, state_path: statePath, workspace_files: workspaceFiles, conversation: savedConversation };
   }
 
-  async function restoreTurnSnapshotCore({ sessionPath, queryEntryIndex, stage = 'base', candidateId = '', checkpointName = '' }) {
+  async function restoreTurnSnapshotCore({ sessionPath, queryEntryIndex, stage = 'base', candidateId = '', checkpointName = '',
+    sessionExecutionLockHeld = false }) {
+    if (typeof sessionExecutionLockHeld !== 'boolean') throw new TypeError('Session execution lock state must be boolean.');
     if (!['base', 'completed', 'checkpoint'].includes(stage)) throw new TypeError('Snapshot restore stage is invalid.');
     if (stage === 'completed' && !candidateId) throw new TypeError('Completed snapshot restore requires a response candidate ID.');
     const sessionMetadataPath = paths.resolveSessionFilePath(sessionPath, 'session.json');
@@ -748,6 +755,7 @@ export function createSessionSnapshotStore({
     const statePath = paths.resolveSessionFilePath(sessionPath, 'state.json');
     const conversationPath = paths.resolveSessionFilePath(sessionPath, 'conversation.json');
     for (const name of ['request-transaction.json', 'run-changes.json', '.ataraxia-run.lock']) {
+      if (name === '.ataraxia-run.lock' && sessionExecutionLockHeld) continue;
       if (await fileSystem.inspectPath(paths.resolveSessionFilePath(sessionPath, name))) {
         throw Object.assign(new Error(`Cannot restore while session activity is present: ${name}`), { code: 'SESSION_ACTIVITY_ACTIVE' });
       }
@@ -769,7 +777,7 @@ export function createSessionSnapshotStore({
     }
     await assertTreeHasNoLinks(workspacePath);
     const storedRestoredTask = await readSafeJson(snapshot.task_path, 4_194_304, 'Snapshot task');
-    const legacyWorkspace = normalizeLegacySessionWorkspace(storedRestoredTask?.working_directory, sessionId);
+    const legacyWorkspace = paths.normalizeLegacySessionWorkspace(storedRestoredTask?.working_directory, sessionId);
     const restoredTask = legacyWorkspace
       ? { ...storedRestoredTask, working_directory: legacyWorkspace }
       : storedRestoredTask;

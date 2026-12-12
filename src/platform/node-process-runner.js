@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import process from 'node:process';
+import { createNodePathAdapter } from './node-path-adapter.js';
 import { createProcessTreeTerminator } from './process-tree-termination.js';
 
 const collectedBytesPerStream = 262_144;
@@ -53,15 +53,18 @@ function collectBoundedOutput(stream) {
 }
 
 export function createNodeProcessRunner({ spawnProcess = spawn, now = () => performance.now(), platform = process.platform,
-  terminateProcessTree = createProcessTreeTerminator({ platform, spawnProcess }) } = {}) {
-  if (typeof spawnProcess !== 'function' || typeof now !== 'function' || typeof terminateProcessTree !== 'function') {
-    throw new TypeError('Process runner requires spawn, clock, and process termination ports.');
+  pathApi = createNodePathAdapter({ platform }).pathApi,
+  terminateProcessTree = createProcessTreeTerminator({ platform, pathApi, spawnProcess }) } = {}) {
+  if (!['win32', 'darwin', 'linux'].includes(platform) || typeof pathApi?.isAbsolute !== 'function'
+      || typeof spawnProcess !== 'function'
+      || typeof now !== 'function' || typeof terminateProcessTree !== 'function') {
+    throw new TypeError(`Process runner requires a supported platform, spawn, clock, and process termination ports. (platform: ${platform})`);
   }
 
   async function run(command, workspaceDirectory) {
     if (!command || typeof command.executable !== 'string' || !Array.isArray(command.arguments)
         || !Number.isSafeInteger(command.timeout_seconds) || command.timeout_seconds < 1 || command.timeout_seconds > 3600
-        || typeof workspaceDirectory !== 'string' || !path.isAbsolute(workspaceDirectory)) {
+        || typeof workspaceDirectory !== 'string' || !pathApi.isAbsolute(workspaceDirectory)) {
       throw new TypeError('Process runner received an invalid approved command or workspace.');
     }
     let child;

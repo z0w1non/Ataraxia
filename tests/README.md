@@ -1,8 +1,22 @@
-# テスト
+﻿# テスト
 
-テストは対象に応じて3段階で実行します。通常の単体テストは外部AIサービス、WPF、GUI実行ファイルを起動せず、WPFアセンブリもロードしません。画面非依存のモデル・ユースケースをFake Adapterと抽象Port経由で検証します。プロジェクト操作の補償処理、プリセット値の検証失敗、組み込みプリセットの上書き・削除拒否、2種類の設定保存の順序と失敗時の停止も確認します。通常テストの最後にWPFアセンブリがロードされていないことも検査します。
+旧PowerShell/WPF suiteは対象に応じて3段階で実行します。通常の旧単体テストは外部AIサービス、WPF、GUI実行ファイルを起動せず、WPFアセンブリもロードしません。画面非依存のモデル・ユースケースをFake Adapterと抽象Port経由で検証します。
 
 ## Electron移行用Node.jsテスト
+
+### 実モデルCore Workflow E2E
+
+実KoboldCpp binaryとGGUFを使うNode縦切りrunnerは明示実行専用です。通常のNode suiteやGUI smokeからは起動しません。`ATARAXIA_KOBOLDCPP_EXECUTABLE`と`ATARAXIA_KOBOLDCPP_MODEL`に絶対パスを設定し、caseを1件選ぶか全件実行するかを明示します。runnerは`127.0.0.1`だけを使い、合成project/sessionとworkspaceをOS一時領域に作成します。プロセス終了、GUID owner marker、temp root境界、再解析ポイント不在を確認できた場合だけ後片付けします。
+
+```powershell
+$env:ATARAXIA_KOBOLDCPP_EXECUTABLE = 'C:\models\koboldcpp.exe'
+$env:ATARAXIA_KOBOLDCPP_MODEL = 'C:\models\model.gguf'
+npm run integration:koboldcpp-workflow-e2e -- --case hold-034 --repetitions 2 --seed 42
+```
+
+benchmark全件は`--case`の代わりに`--all`を指定します。起動パラメータJSONが必要な場合は`ATARAXIA_KOBOLDCPP_STARTUP_PARAMETERS_JSON`へJSON配列を指定できます。出力は`runtime/koboldcpp/measurements/`の一意名JSONで、benchmark/model/executable hash、版、生成設定、seed、warmup数、Core生提案、正規化列、実行Role、各Roleの保存結果、Verifier根拠、Reporter回答、回答評価、所要時間、workspace生成物本文・encoding・サイズ・hashを保持します。workspace証跡は最大100ファイル・合計5 MBに制限し、超過時はE2Eを失敗扱いにします。
+
+測定JSONの`result: pass`はその実行条件とbenchmark gateを通過したことだけを示します。契約test・合成process smokeは実modelの出力品質を保証しません。E2Eを走らせていない環境は未確認のまま記録し、モデルの起動または実行が失敗した測定も失敗結果として保存します。
 
 Electron版のヘッドレス契約テストはNode.js標準の`node:test`を使い、既存PowerShell suiteとは別に実行します。ElectronのMain/Rendererや外部プロセスを起動しません。
 
@@ -11,9 +25,44 @@ npm ci
 npm test
 ```
 
-`npm ci`後の`postinstall`が固定versionのElectron runtimeを取得します。Windowsのユーザーデータとログは`%LOCALAPPDATA%\Ataraxia`へ保存します。通常のヘッドレスNode suiteは可視GUIを起動しません。可視Electron起動は明示的なGUI統合laneとして`npm run smoke:electron`を対話可能なWindowsデスクトップと必要なプロセス起動権限で実行し、画面表示・起動ログ・操作結果を確認します。隔離実行ではElectronがMain起動前に終了する場合があります。その結果は合格扱いせず、実デスクトップで再検証できなければ未確認と記録します。現時点ではElectron移行中のため、旧PowerShell/WPF suiteも別に維持します。
+`tests-node/test-suites.json`はNode test fileをDomain、Application、GUI責務、Platform、test infrastructureへ重複なく分類します。GUIは基盤、プロジェクト・セッション、連携、会話、Workflow表示、横断契約、Electron runtimeに分けます。Node suite test自身が全test fileの割当漏れ・重複を検査します。`npm test`はGit上の変更pathから影響testを選択し、変更がない場合は全Node testを実行します。CIや全件確認では`npm run test:all`を使います。Domain、Application、Platformは通常source moduleと同責務のtest fileを1対1で対応させ、例外や共有moduleだけ複数test fileを明示します。GUIもsource fileごとに関連契約testへ結び付け、共通Renderer・style・Main/Preloadは対応する複数testを選びます。すべてのmodule fileに対応があることをcatalog testで検査します。開発中に責務suiteを手動で絞る場合は次の形式を使います。
 
-Node通常suite全体は3分、suiteの子process tree停止を含む期限で制限します。期限を超過した場合は終了を待ち、停止確認後もテスト失敗として記録します。結果整理は30秒で打ち切り、整理失敗をsuite成功として扱いません。
+```powershell
+npm run test:node-suite -- domain
+npm run test:node-suite -- application
+npm run test:node-suite -- gui-foundation
+npm run test:node-suite -- gui-project-session
+npm run test:node-suite -- gui-integrations
+npm run test:node-suite -- gui-conversation
+npm run test:node-suite -- gui-workflow-feedback
+npm run test:node-suite -- gui-crosscutting
+npm run test:node-suite -- electron-runtime
+npm run test:node-suite -- platform
+npm run test:node-suite -- test-infrastructure
+```
+
+変更した製品コードから影響suiteを自動選択する場合は、変更pathを指定します。複数指定した場合はsuiteを統合し、未登録pathは誤った過少実行を防ぐためエラーにします。
+
+```powershell
+npm run test:node-suite -- changed-path=src/domain/conversation-model.js changed-path=src/application/conversation-application.js
+```
+
+`npm ci`後の`postinstall`が固定versionのElectron runtimeを取得します。通常のNode testはGUIや外部プロセスを起動しません。Node test実行期限は20秒、証跡整理期限は2.5秒です。loopback、process、Electron表示、package起動確認は責務の明示された`smoke:*`レーンに分離します。全suiteと全smokeは`.github/workflows/node-platform-tests.yml`でWindows/macOS/LinuxとNode 22/24に対して反復します。Windowsのユーザーデータとログは`%LOCALAPPDATA%\Ataraxia`へ保存します。可視Electron起動は明示的なGUI統合laneとして`npm run smoke:electron`を対話可能なWindowsデスクトップと必要なプロセス起動権限で実行し、画面表示・起動ログ・操作結果を確認します。隔離実行ではElectronがMain起動前に終了する場合があります。その結果は合格扱いせず、実デスクトップで再検証できなければ未確認と記録します。旧PowerShell/WPF suiteは移行参照として別に維持します。
+
+旧PowerShell `Test-Case` 392件とNode側の移行先は`tests-node/legacy-test-crosswalk.json`で照合します。各caseに`LTC-NNNN`を割り当て、移行先が未監査・部分一致・充足・廃止のどれかを記録します。case数が一致することだけでは移植完了とせず、部分一致には未確認の振る舞いを記録します。Node側の台帳テストは旧テスト宣言の追加・削除・移動、ID重複、存在しないtarget test参照を検出します。
+
+実ローカルモデルのKoboldCpp E2Eは通常suite・CI matrixから分離し、利用者が明示した既存実行ファイルとGGUFだけで実行します。ファイルをダウンロード・変更せず、KoboldCppをGUID所有の一時作業ディレクトリから起動し、loopback経由で実Completionを1回送り、JSON schema応答とプロセス停止を確認します。一時領域はプロセス終了、owner marker、実path、再解析点不在を確認して削除します。停止または削除を確認できない場合は強制削除せず、残存pathとerror codeを証跡へ出します。起動180秒、Completion 300秒、終了処理を含めlane全体を540秒で制限します。実行できるPCには対応するKoboldCpp実行ファイルとローカルGGUFが必要です。
+
+```powershell
+$env:ATARAXIA_KOBOLDCPP_EXECUTABLE = 'C:\path\to\koboldcpp.exe'
+$env:ATARAXIA_KOBOLDCPP_MODEL = 'C:\path\to\model.gguf'
+npm run integration:koboldcpp-local-model
+Remove-Item Env:ATARAXIA_KOBOLDCPP_EXECUTABLE, Env:ATARAXIA_KOBOLDCPP_MODEL
+```
+
+任意の`ATARAXIA_KOBOLDCPP_STARTUP_PARAMETERS_JSON`は追加起動引数をJSON配列で渡します。shell経由では起動せず、model/port等の管理対象flagはLaunch Planで拒否します。modelが設定されていない環境では`SMOKE_PATH_REQUIRED`で終了し、KoboldCppを起動しません。
+
+Node suite runnerは子process tree停止と証跡整理を含む有限時間で制限します。suiteまたは整理のtimeout・失敗は成功扱いしません。
 
 旧PowerShell版のProject/session data移行は、まずsourceとdestinationの絶対pathを明示して読み取り専用planを実行します。実rootを指定すると内容hashのため全ファイルを読みます。project名、件数・byte数・集約hash、destination衝突、symlinkと不正名の除外、plan全体のSHA-256をJSONで返します。1 root当たり2分、2,000 project、20 GiB、200,000 filesを上限とします。
 

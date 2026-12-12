@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createSessionWorkflowApplication } from '../../src/application/session-workflow-application.js';
 import { createRoleExecutionApplication } from '../../src/application/role-execution-application.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 
 function taskFixture() {
   const baseSchema = { type: 'object', required: ['result', 'role_text'], properties: {
@@ -22,6 +23,10 @@ function taskFixture() {
     name: 'session-a', goal: '', context: '', constraints: [], roles: [
       { id: 'core', purpose: 'Plan', input_schema: { type: 'object', properties: {} }, output_schema: coreSchema },
       { id: 'researcher', display_name: '調査', purpose: 'Research', input_schema: { type: 'object', properties: { goal: { type: 'string' } } }, output_schema: baseSchema },
+      { id: 'session_namer', purpose: 'Name the Session', input_schema: { type: 'object', properties: { first_prompt: { type: 'string' } } },
+        output_schema: { type: 'object', required: ['result', 'role_text', 'title'], properties: {
+          result: { type: 'string' }, role_text: { type: 'string' }, title: { type: 'string', minLength: 1, maxLength: 48 },
+        } } },
       { id: 'reporter', display_name: '報告者', purpose: 'Report', input_schema: { type: 'object', properties: { goal: { type: 'string' } } }, output_schema: reporterSchema },
     ],
     workflow: { terminal_state: 'Complete', waiting_state: 'AwaitUser', replan_state: 'ReplanCore',
@@ -47,6 +52,7 @@ function setup(executeRole, options = {}) {
     sessionExecutionStore,
     executeRole,
     maxWorkflowRoles: 4,
+    hashText: hashUtf8Sha256,
     createRequestId: () => 'b'.repeat(32),
     now: () => new Date('2026-12-06T00:00:00Z'),
     ...options,
@@ -73,6 +79,104 @@ test('loads and persists task/state through the Session store across a full Core
   assert.equal(getData().state.phase, 'Complete');
   assert.ok(observed.every((observer) => observer === onPromptInspectionEvent));
   assert.deepEqual(getData().state.results['Q1_Report'].response_text, '最終回答');
+});
+
+test('loads persisted conversation context and passes the selected history to each workflow role', async () => {
+  const seen = [];
+  const history = [
+    { kind: 'user_query', body: 'Prior request', timestamp: '2026-01-01T00:00:00Z' },
+    { kind: 'assistant_report', body: 'Prior answer', timestamp: '2026-01-01T00:00:01Z' },
+    { kind: 'user_query', body: 'Current request', timestamp: '2026-01-01T00:00:02Z' },
+  ];
+  const { run } = setup(async ({ role, conversationMessages }) => {
+    seen.push({ role: role.id, conversationMessages });
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' },
+    ] } };
+    if (role.id === 'reporter') return { result: 'summary', role_text: '回答', response_text: '最終回答' };
+    return { result: 'research', role_text: '調査結果' };
+  }, { getConversation: async () => ({ entries: history }) });
+  await run({ projectName: 'Research', sessionId: 'session-a', request: 'Current request' });
+  assert.deepEqual(seen.map(({ conversationMessages: messages }) => messages), Array(3).fill([
+    { role: 'user', content: 'Prior request' }, { role: 'assistant', content: 'Prior answer' },
+  ]));
+});
+
+test('uses the injected cross-process session lock across independent Application instances', async () => {
+  let releaseCore;
+  let signalCoreStarted;
+  const coreGate = new Promise((resolve) => { releaseCore = resolve; });
+  const coreStarted = new Promise((resolve) => { signalCoreStarted = resolve; });
+  const lockedSessions = new Set();
+  const lockCalls = [];
+  const acquireSessionExecutionLock = async ({ projectName, sessionId }) => {
+    const key = `${projectName.toLowerCase()}\0${sessionId}`;
+    lockCalls.push(['acquire', key]);
+    if (lockedSessions.has(key)) {
+      throw Object.assign(new Error('Session workflow is already active in another process.'), {
+        code: 'WORKFLOW_ALREADY_RUNNING',
+      });
+    }
+    lockedSessions.add(key);
+    return async () => { lockCalls.push(['release', key]); lockedSessions.delete(key); };
+  };
+  const executeRole = async ({ role }) => {
+    if (role.id === 'core') {
+      signalCoreStarted();
+      await coreGate;
+      return { result: 'plan', role_text: '計画', workflow: { roles: [
+        { role: 'researcher', display_name: '調査' },
+      ] } };
+    }
+    if (role.id === 'reporter') return { result: 'summary', role_text: '報告', response_text: '完了' };
+    return { result: 'research', role_text: '調査結果' };
+  };
+  const first = setup(executeRole, { acquireSessionExecutionLock, activeSessionRegistry: new Set() }).run;
+  const second = setup(executeRole, { acquireSessionExecutionLock, activeSessionRegistry: new Set() }).run;
+
+  const firstRun = first({ projectName: 'Research', sessionId: 'session-a', request: '質問' });
+  await coreStarted;
+  const secondRun = second({ projectName: 'Research', sessionId: 'session-a', request: '重複依頼' });
+  releaseCore();
+  const result = await firstRun;
+  assert.equal(result.response_text, '完了');
+  await assert.rejects(secondRun, {
+    code: 'WORKFLOW_ALREADY_RUNNING',
+  });
+  assert.deepEqual(lockCalls.map(([action]) => action), ['acquire', 'acquire', 'release']);
+  assert.equal(lockedSessions.size, 0);
+});
+
+test('names a pending Session from its first request before building prompt macros and only once', async () => {
+  const calls = [];
+  let sessionTitle = 'New session';
+  let titleGenerated = false;
+  const { run } = setup(async ({ role, input, config }) => {
+    calls.push({ role: role.id, input: structuredClone(input), macroSession: config.prompt_macro_context?.session });
+    if (role.id === 'session_namer') return { result: 'named', role_text: '命名', title: '調査対象を確認' };
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' },
+    ] } };
+    if (role.id === 'reporter') return { result: 'summary', role_text: '回答', response_text: '完了' };
+    return { result: 'research', role_text: '調査結果' };
+  }, {
+    getSessionNamingState: async () => ({ title_generated: titleGenerated }),
+    setGeneratedSessionTitle: async (_project, _session, title) => {
+      if (titleGenerated) return false;
+      sessionTitle = title;
+      titleGenerated = true;
+      return true;
+    },
+    getSessionTitle: async () => sessionTitle,
+  });
+  const initial = await run({ projectName: 'Research', sessionId: 'session-a', request: 'この依頼の短い題名を作ってください' });
+  assert.equal(initial.response_text, '完了');
+  assert.deepEqual(calls.map((call) => call.role), ['session_namer', 'core', 'researcher', 'reporter']);
+  assert.equal(calls[0].input.first_prompt, 'この依頼の短い題名を作ってください');
+  assert.equal(calls[1].macroSession, '調査対象を確認');
+  calls.length = 0;
+  await run({ projectName: 'Research', sessionId: 'session-a', request: '次の依頼' });
+  assert.deepEqual(calls.map((call) => call.role), ['core', 'researcher', 'reporter']);
 });
 
 test('persists a bounded Session step and resumes without rerunning completed roles', async () => {
@@ -230,6 +334,19 @@ test('keeps Session execution single-flight across independent calls to the wrap
   await assert.rejects(run({ projectName: 'Research', sessionId: 'session-a', request: 'second' }), /already running/i);
   release();
   await assert.rejects(first, /interrupted/);
+});
+
+test('publishes workflow activity into an injected shared registry for snapshot mutation guards', async () => {
+  let release;
+  const barrier = new Promise((resolve) => { release = resolve; });
+  const activeSessionRegistry = new Set();
+  const { run } = setup(async () => { await barrier; throw new Error('finished'); }, { activeSessionRegistry });
+  const pending = run({ projectName: 'Research', sessionId: 'session-a', request: 'active' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(activeSessionRegistry.has('research\0session-a'), true);
+  release();
+  await assert.rejects(pending, /finished/u);
+  assert.equal(activeSessionRegistry.has('research\0session-a'), false);
 });
 
 test('reads and saves task command approvals with current policy fingerprints', async () => {

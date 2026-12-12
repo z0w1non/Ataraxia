@@ -19,6 +19,7 @@ test('posts validated audio as bounded multipart data to the fixed local transcr
   assert.equal(captured.options.body.get('language'), 'en-US');
   assert.equal(captured.options.body.get('suppress_non_speech'), 'true');
   assert.equal(captured.options.body.get('file').type, 'audio/wav');
+  assert.equal(captured.options.body.get('file').name, 'sample.wav');
 });
 
 test('rejects remote endpoints, redirects, invalid JSON and oversized responses before accepting a transcript', async () => {

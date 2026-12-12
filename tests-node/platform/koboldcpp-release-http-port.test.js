@@ -34,3 +34,15 @@ test('applies a strict request timeout bound', () => {
   assert.throws(() => createKoboldCppReleaseHttpPort({ timeoutMs: 60_001 }));
   assert.throws(() => createKoboldCppReleaseHttpPort({ maxResponseBytes: 0 }));
 });
+
+test('aborts a pending release request when the caller cancels runtime acquisition', async () => {
+  const controller = new AbortController(); let requestStarted;
+  const started = new Promise((resolve) => { requestStarted = resolve; });
+  const port = createKoboldCppReleaseHttpPort({ fetchImpl: async (_url, { signal }) => new Promise((_resolve, reject) => {
+    requestStarted(); signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }) });
+  const pending = port({ signal: controller.signal });
+  await started;
+  const reason = new Error('cancelled by user'); controller.abort(reason);
+  await assert.rejects(pending, (error) => error === reason);
+});

@@ -30,10 +30,12 @@ export function createKoboldCppReleaseHttpPort({ fetchImpl = globalThis.fetch, t
       || !Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > 4_194_304) {
     throw new TypeError('KoboldCpp release HTTP limits or fetch adapter are invalid.');
   }
-  return async function getLatestRelease() {
+  return async function getLatestRelease({ signal: callerSignal } = {}) {
+    if (callerSignal !== undefined && typeof callerSignal.addEventListener !== 'function') throw new TypeError('KoboldCpp release abort signal is invalid.');
+    const signal = callerSignal ? AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
     const response = await fetchImpl(latestReleaseUrl, { method: 'GET',
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'Ataraxia' }, redirect: 'error',
-      credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(timeoutMs) });
+      credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal });
     if (!response || typeof response.status !== 'number' || typeof response.headers?.get !== 'function') throw new TypeError('GitHub returned an invalid response.');
     if (!response.ok) throw new Error(`GitHub release lookup returned HTTP ${response.status}.`);
     if (!/^application\/json(?:\s*;|\s*$)/iu.test(response.headers.get('content-type') ?? '')) throw new TypeError('GitHub release lookup did not return JSON.');

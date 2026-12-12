@@ -39,6 +39,7 @@ test('resolves only explicitly selected stdio environment variables with per-val
   assert.deepEqual({ ...resolved }, { MCP_TOKEN: 'first', API_KEY: 'second' });
   assert.throws(() => resolveMcpStdioEnvironment(server, () => undefined), /missing or invalid/i);
   assert.throws(() => resolveMcpStdioEnvironment(server, () => 'x'.repeat(4097)), /4 KiB/i);
+  assert.throws(() => resolveMcpStdioEnvironment(server, () => '界'.repeat(1366)), /4 KiB/i);
   assert.throws(() => resolveMcpStdioEnvironment(stdioServer({ environment_variable_names: ['A', 'B', 'C', 'D', 'E'] }), () => 'x'.repeat(4096)), /16 KiB/i);
   assert.throws(() => resolveMcpStdioEnvironment(httpServer(), () => 'unexpected'), /stdio/i);
 });

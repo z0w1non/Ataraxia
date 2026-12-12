@@ -5,6 +5,7 @@ import { PassThrough } from 'node:stream';
 import path from 'node:path';
 import os from 'node:os';
 import { createMcpStdioProcessPort } from '../../src/platform/mcp-stdio-process-port.js';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 
 function fakeSpawnState() {
   const state = { executable: '', args: [], options: null, input: '', child: null, kills: 0 };
@@ -21,6 +22,24 @@ function fakeSpawnState() {
     state.kills += 1; child.exitCode = 0; child.emit('close', 0, null);
   };
   return { state, spawnProcess, killProcessTree };
+}
+
+for (const { platform, workingDirectory, wrongGrammarDirectory } of [
+  { platform: 'win32', workingDirectory: 'C:\\synthetic\\project', wrongGrammarDirectory: 'synthetic\\project' },
+  { platform: 'darwin', workingDirectory: '/synthetic/project', wrongGrammarDirectory: 'C:\\synthetic\\project' },
+  { platform: 'linux', workingDirectory: '/synthetic/project', wrongGrammarDirectory: 'C:\\synthetic\\project' },
+]) {
+  test(`validates MCP stdio working directory with injected ${platform} path grammar`, async () => {
+    const fake = fakeSpawnState();
+    const port = createMcpStdioProcessPort({ platform, pathApi: createNodePathAdapter({ platform }).pathApi,
+      spawnProcess: fake.spawnProcess, killProcessTree: fake.killProcessTree, readEnvironment: () => undefined });
+    const session = await port.start({ executable: 'node', arguments: [], timeout_seconds: 2 }, workingDirectory, {});
+    assert.equal(fake.state.options.cwd, workingDirectory);
+    await port.stop(session);
+    await assert.rejects(port.start({ executable: 'node', arguments: [], timeout_seconds: 2 }, wrongGrammarDirectory, {}),
+      { code: 'MCP_STDIO_PROCESS_INVALID' });
+    assert.equal(fake.state.options.cwd, workingDirectory, 'invalid path grammar must be rejected before spawn');
+  });
 }
 
 test('starts MCP process without a shell and passes only fixed plus explicitly selected environment values', async () => {
@@ -61,4 +80,10 @@ test('rejects invalid UTF-8 and terminated JSONL output without returning partia
   fake.state.child.stdout.write(Buffer.from([0xc3, 0x28, 0x0a]));
   await assert.rejects(port.readLine(session, 32, 1), /invalid UTF-8/i);
   await port.stop(session);
+});
+
+test('rejects unsupported process platforms even when a custom terminator is injected', () => {
+  const fake = fakeSpawnState();
+  assert.throws(() => createMcpStdioProcessPort({ platform: 'freebsd', spawnProcess: fake.spawnProcess,
+    killProcessTree: fake.killProcessTree, readEnvironment: () => undefined }), /supported platform/u);
 });

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSessionApplication } from '../../src/application/session-application.js';
+import { createSessionApplication as createSessionApplicationCore } from '../../src/application/session-application.js';
+
+const createSessionApplication = (store) => createSessionApplicationCore(store, {
+  createBranchId: () => '12345678-90ab-cdef-1234-567890abcdef',
+});
 
 test('Session applicationは検証済みtagsをStoreへ渡し、更新後一覧を返す', async () => {
   let saved;

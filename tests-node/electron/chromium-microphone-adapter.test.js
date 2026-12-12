@@ -3,16 +3,19 @@ import assert from 'node:assert/strict';
 import { createChromiumMicrophoneAdapter } from '../../src/electron/chromium-microphone-adapter.js';
 
 function fakeEnvironment({ sampleRate = 48_000, rejectPermission = false, setupFailure = false,
-  captureTimeout = false } = {}) {
+  captureTimeout = false, deferredPermission = false } = {}) {
   let stoppedTracks = 0; let closed = false; let connected = 0;
   let timeoutCallback;
+  let resolvePermission;
+  let permissionRequests = 0;
   const processor = { connect() { connected += 1; }, disconnect() {} };
   const source = { connect() { connected += 1; }, disconnect() {} };
   const context = { sampleRate, destination: {}, createMediaStreamSource: () => source,
     createScriptProcessor: () => processor, close: async () => { closed = true; } };
   const stream = { getTracks: () => [{ stop() { stoppedTracks += 1; } }] };
+  const permission = deferredPermission ? new Promise((resolve) => { resolvePermission = resolve; }) : undefined;
   const adapter = createChromiumMicrophoneAdapter({
-    mediaDevices: { async getUserMedia() { if (rejectPermission) throw new Error('denied'); return stream; } },
+    mediaDevices: { async getUserMedia() { permissionRequests += 1; if (rejectPermission) throw new Error('denied'); return permission ?? stream; } },
     audioContextFactory: () => { if (setupFailure) throw new Error('unsupported'); return context; },
     setTimeoutImpl: (callback) => { timeoutCallback = callback; return captureTimeout ? callback : 1; },
     clearTimeoutImpl: () => {},
@@ -21,7 +24,10 @@ function fakeEnvironment({ sampleRate = 48_000, rejectPermission = false, setupF
     const input = { numberOfChannels: 1, getChannelData: () => Float32Array.from(values) };
     processor.onaudioprocess({ inputBuffer: input });
   };
-  return { adapter, emit: callback, expire: () => timeoutCallback?.(), state: () => ({ stoppedTracks, closed, connected }) };
+  return { adapter, emit: callback, expire: () => timeoutCallback?.(),
+    grantPermission: () => resolvePermission?.(stream),
+    state: () => ({ stoppedTracks, closed, connected,
+      ...(deferredPermission ? { permissionRequests } : {}) }) };
 }
 
 test('captures microphone input and returns an in-memory 16 kHz mono PCM WAV with cleaned tracks', async () => {
@@ -53,6 +59,19 @@ test('rejects a second recording and releases media resources after permission o
   await assert.rejects(active.adapter.start());
   await assert.rejects(active.adapter.stop(), RangeError);
   assert.deepEqual(active.state(), { stoppedTracks: 1, closed: true, connected: 2 });
+});
+
+test('rejects reentrant microphone start while the Chromium permission prompt is pending', async () => {
+  const fixture = fakeEnvironment({ deferredPermission: true });
+  const firstStart = fixture.adapter.start();
+  const secondStart = fixture.adapter.start().then(() => false, () => true);
+  fixture.grantPermission();
+  await firstStart;
+  const secondStartRejected = await secondStart;
+  fixture.emit(new Array(480).fill(0.25));
+  await fixture.adapter.stop();
+  assert.equal(secondStartRejected, true);
+  assert.deepEqual(fixture.state(), { stoppedTracks: 1, closed: true, connected: 2, permissionRequests: 1 });
 });
 
 test('automatically finalizes at the configured duration and delivers the bounded WAV in memory', async () => {

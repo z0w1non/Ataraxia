@@ -1,3 +1,5 @@
+import { utf8ByteLength } from './utf8-byte-length.js';
+
 const supportedNames = new Set(['project', 'session', 'request', 'date', 'time']);
 const textLimitBytes = 1_048_576;
 
@@ -14,7 +16,7 @@ function validUnicode(value) {
 }
 
 function validateText(value, label) {
-  if (typeof value !== 'string' || !validUnicode(value) || Buffer.byteLength(value, 'utf8') > textLimitBytes) {
+  if (typeof value !== 'string' || !validUnicode(value) || utf8ByteLength(value) > textLimitBytes) {
     throw new TypeError(`${label} must be valid Unicode text no larger than 1 MiB.`);
   }
   return value;

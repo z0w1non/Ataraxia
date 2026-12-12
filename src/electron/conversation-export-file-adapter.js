@@ -1,26 +1,27 @@
-import path from 'node:path';
-
 const extensionByFormat = Object.freeze({ json: 'json', jsonl: 'jsonl', training_jsonl: 'jsonl',
   text: 'txt', markdown: 'md', csv: 'csv' });
 
-async function assertRealDirectoryTree(fileSystem, directoryPath) {
-  let current = path.resolve(directoryPath);
+async function assertRealDirectoryTree(fileSystem, pathApi, directoryPath) {
+  let current = pathApi.resolve(directoryPath);
   while (true) {
     const info = await fileSystem.inspectPath(current);
     if (!info?.isDirectory || info.isSymbolicLink) {
       throw Object.assign(new Error('Export folder must contain only real directories.'), { code: 'UNSAFE_DIRECTORY' });
     }
-    const parent = path.dirname(current);
+    const parent = pathApi.dirname(current);
     if (parent === current) return;
     current = parent;
   }
 }
 
-export function createConversationExportFileAdapter({ dialog, fileSystem, getMainWindow, smokeDestination } = {}) {
+export function createConversationExportFileAdapter({ dialog, fileSystem, getMainWindow, paths, smokeDestination } = {}) {
   if (typeof fileSystem?.inspectPath !== 'function' || typeof fileSystem?.writeBytesAtomically !== 'function'
+      || typeof paths?.pathApi?.resolve !== 'function' || typeof paths?.pathApi?.dirname !== 'function'
+      || typeof paths?.pathApi?.basename !== 'function' || typeof paths?.pathApi?.isAbsolute !== 'function'
       || typeof getMainWindow !== 'function' || (!smokeDestination && typeof dialog?.showSaveDialog !== 'function')) {
     throw new TypeError('Conversation export file adapter dependencies are incomplete.');
   }
+  const pathApi = paths.pathApi;
   return Object.freeze({
     async selectDestination({ session, format, fileName }) {
       let selectedPath;
@@ -36,12 +37,12 @@ export function createConversationExportFileAdapter({ dialog, fileSystem, getMai
         selectedPath = result.filePath;
       }
       if (selectedPath === null || selectedPath === undefined) return null;
-      const parent = path.dirname(selectedPath);
-      const targetName = path.basename(selectedPath);
-      if (!path.isAbsolute(selectedPath) || !targetName || targetName !== path.basename(targetName)) {
+      const parent = pathApi.dirname(selectedPath);
+      const targetName = pathApi.basename(selectedPath);
+      if (!pathApi.isAbsolute(selectedPath) || !targetName || targetName !== pathApi.basename(targetName)) {
         throw Object.assign(new Error('Selected export path is invalid.'), { code: 'CONVERSATION_EXPORT_DESTINATION_INVALID' });
       }
-      await assertRealDirectoryTree(fileSystem, parent);
+      await assertRealDirectoryTree(fileSystem, pathApi, parent);
       const existing = await fileSystem.inspectPath(selectedPath);
       if (existing && (!existing.isFile || existing.isSymbolicLink)) {
         throw Object.assign(new Error('Export target must be a regular file.'), { code: 'UNSAFE_FILE' });
@@ -56,12 +57,12 @@ export function createConversationExportFileAdapter({ dialog, fileSystem, getMai
       return { path: selectedPath, fileName: targetName };
     },
     async write(destinationPath, text) {
-      await assertRealDirectoryTree(fileSystem, path.dirname(destinationPath));
+      await assertRealDirectoryTree(fileSystem, pathApi, pathApi.dirname(destinationPath));
       const target = await fileSystem.inspectPath(destinationPath);
       if (target && (!target.isFile || target.isSymbolicLink)) {
         throw Object.assign(new Error('Export target must be a regular file.'), { code: 'UNSAFE_FILE' });
       }
-      await fileSystem.writeBytesAtomically(destinationPath, Buffer.from(text, 'utf8'));
+      await fileSystem.writeBytesAtomically(destinationPath, new TextEncoder().encode(text));
     },
   });
 }

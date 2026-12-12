@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPersonalMemoryApplication } from '../../src/application/personal-memory-application.js';
 import { createPersonalMemoryCatalog } from '../../src/domain/personal-memory.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 
 test('個人メモリ管理はpreviewとfingerprintを使い、取消・競合時には保存しない', async () => {
   let catalog = createPersonalMemoryCatalog([{ id: 'one', type: 'user', path: '', text: 'Original' }]);
   let writes = 0;
   const app = createPersonalMemoryApplication({ loadCatalog: async () => catalog,
-    saveCatalog: async (next) => { writes += 1; catalog = next; return next; } });
+    saveCatalog: async (next) => { writes += 1; catalog = next; return next; }, hashText: hashUtf8Sha256 });
   const preview = await app.prepareManagement();
   assert.equal(preview.catalog.entries[0].text, 'Original');
   assert.equal(writes, 0);
@@ -21,7 +22,7 @@ test('個人メモリ管理はpreviewとfingerprintを使い、取消・競合�
 test('管理内容を検証して一度だけ保存し、挿入は最新entryを出典付きで取得する', async () => {
   let catalog = createPersonalMemoryCatalog([]); let writes = 0;
   const app = createPersonalMemoryApplication({ loadCatalog: async () => catalog,
-    saveCatalog: async (next) => { writes += 1; catalog = next; return next; } });
+    saveCatalog: async (next) => { writes += 1; catalog = next; return next; }, hashText: hashUtf8Sha256 });
   const preview = await app.prepareManagement();
   const saved = await app.saveReviewed({ fingerprint: preview.fingerprint, json: JSON.stringify({ schema_version: 1,
     entries: [{ id: 'style', type: 'context', path: 'writing', text: 'Use active voice.' }] }) });

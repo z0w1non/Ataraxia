@@ -2,7 +2,7 @@ import {
   expandQuickRequestTemplate, getQuickRequestVariables, mergeQuickRequestImports, parseOpenWebUiQuickRequests,
 } from '../domain/quick-request.js';
 
-export function createProjectApplication(projectStore) {
+export function createProjectApplication(projectStore, { hashText } = {}) {
   if (typeof projectStore?.listProjectNames !== 'function'
       || typeof projectStore?.createProject !== 'function'
       || typeof projectStore?.renameProject !== 'function'
@@ -13,6 +13,7 @@ export function createProjectApplication(projectStore) {
       || typeof projectStore?.setProjectQuickRequests !== 'function') {
     throw new TypeError('Project application requires a project store.');
   }
+  if (typeof hashText !== 'function') throw new TypeError('Project application requires a SHA-256 port.');
 
   return Object.freeze({
     listProjects: () => projectStore.listProjectNames(),
@@ -48,7 +49,7 @@ export function createProjectApplication(projectStore) {
       return projectStore.setProjectQuickRequests(name, templates);
     },
     async previewOpenWebUiQuickRequestImport(name, jsonText) {
-      const imported = parseOpenWebUiQuickRequests(jsonText);
+      const imported = parseOpenWebUiQuickRequests(jsonText, hashText);
       const existing = await projectStore.getProjectQuickRequests(name);
       const templates = mergeQuickRequestImports(existing, imported.templates);
       return {

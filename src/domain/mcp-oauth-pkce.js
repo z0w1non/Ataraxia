@@ -1,7 +1,21 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { validateMcpServer } from './mcp-server.js';
 
 function invalid(message) { return Object.assign(new TypeError(message), { code: 'MCP_OAUTH_PKCE_INVALID' }); }
+
+function base64UrlEncode(bytes) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  let encoded = '';
+  for (let index = 0; index < bytes.length; index += 3) {
+    const first = bytes[index];
+    const second = bytes[index + 1];
+    const third = bytes[index + 2];
+    encoded += alphabet[first >> 2];
+    encoded += alphabet[((first & 3) << 4) | ((second ?? 0) >> 4)];
+    if (second !== undefined) encoded += alphabet[((second & 15) << 2) | ((third ?? 0) >> 6)];
+    if (third !== undefined) encoded += alphabet[third & 63];
+  }
+  return encoded;
+}
 
 function absoluteHttpUrl(value, label) {
   if (typeof value !== 'string' || !value || value.length > 1024) throw invalid(`${label} URL is invalid.`);
@@ -49,7 +63,8 @@ export function validateMcpOAuthScopes(scopes = []) {
   return result;
 }
 
-export function createMcpOAuthAuthorizationRequest({ authorizationEndpoint, clientId, redirectUri, resourceUri, scopes = [], randomBytes } = {}) {
+export function createMcpOAuthAuthorizationRequest({ authorizationEndpoint, clientId, redirectUri, resourceUri, scopes = [],
+  randomBytes, hashBase64Url } = {}) {
   const authorization = absoluteHttpUrl(authorizationEndpoint, 'OAuth authorization endpoint');
   validateMcpOAuthClientId(clientId);
   const redirect = validateLoopbackRedirect(redirectUri);
@@ -57,19 +72,31 @@ export function createMcpOAuthAuthorizationRequest({ authorizationEndpoint, clie
     transport: 'streamable-http', endpoint: resourceUri });
   const normalizedScopes = validateMcpOAuthScopes(scopes);
   if (typeof randomBytes !== 'function') throw new TypeError('MCP OAuth request requires an injected random byte provider.');
+  if (typeof hashBase64Url !== 'function') throw new TypeError('MCP OAuth request requires a hashBase64Url port.');
   const reserved = new Set(['response_type', 'client_id', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'resource', 'scope']);
   for (const name of authorization.searchParams.keys()) if (reserved.has(name)) throw invalid(`OAuth authorization endpoint query already contains '${name}'.`);
 
   const stateBytes = randomBytes(32);
-  const verifierBytes = randomBytes(32);
-  if (!Buffer.isBuffer(stateBytes) || stateBytes.length !== 32 || !Buffer.isBuffer(verifierBytes) || verifierBytes.length !== 32) {
-    throw invalid('MCP OAuth random byte provider must return exactly 32 bytes per request.');
+  let verifierBytes;
+  let state;
+  let codeVerifier;
+  let codeChallenge;
+  try {
+    verifierBytes = randomBytes(32);
+    if (!(stateBytes instanceof Uint8Array) || stateBytes.length !== 32
+        || !(verifierBytes instanceof Uint8Array) || verifierBytes.length !== 32) {
+      throw invalid('MCP OAuth random byte provider must return exactly 32 bytes per request.');
+    }
+    state = base64UrlEncode(stateBytes);
+    codeVerifier = base64UrlEncode(verifierBytes);
+    codeChallenge = hashBase64Url(codeVerifier);
+    if (typeof codeChallenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/u.test(codeChallenge)) {
+      throw invalid('MCP OAuth hashBase64Url port must return a SHA-256 base64url digest.');
+    }
+  } finally {
+    if (stateBytes instanceof Uint8Array) stateBytes.fill(0);
+    if (verifierBytes instanceof Uint8Array) verifierBytes.fill(0);
   }
-  const state = stateBytes.toString('base64url');
-  const codeVerifier = verifierBytes.toString('base64url');
-  const codeChallenge = createHash('sha256').update(codeVerifier, 'ascii').digest('base64url');
-  stateBytes.fill(0);
-  verifierBytes.fill(0);
 
   const parameters = {
     response_type: 'code',
@@ -98,13 +125,13 @@ function decodeQueryComponent(value) {
   catch { throw invalid('MCP OAuth callback contains malformed URL encoding.'); }
 }
 
-function stateMatches(expected, actual) {
-  const expectedBytes = Buffer.from(expected, 'utf8');
-  const actualBytes = Buffer.from(actual, 'utf8');
-  return expectedBytes.length === actualBytes.length && timingSafeEqual(expectedBytes, actualBytes);
+function stateMatches(expected, actual, secureEqual) {
+  if (typeof secureEqual !== 'function') throw new TypeError('MCP OAuth callback requires a secureEqual port.');
+  return secureEqual(new TextEncoder().encode(expected), new TextEncoder().encode(actual)) === true;
 }
 
-export function parseMcpOAuthCallback({ callbackUrl, redirectUri, expectedState, expectedIssuer = '', issuerRequired = false } = {}) {
+export function parseMcpOAuthCallback({ callbackUrl, redirectUri, expectedState, expectedIssuer = '', issuerRequired = false,
+  secureEqual } = {}) {
   const callback = validateLoopbackRedirect(callbackUrl, { callback: true });
   const redirect = validateLoopbackRedirect(redirectUri);
   if (callback.protocol !== redirect.protocol || callback.hostname.toLowerCase() !== redirect.hostname.toLowerCase()
@@ -132,7 +159,7 @@ export function parseMcpOAuthCallback({ callbackUrl, redirectUri, expectedState,
     parameters.set(name, value);
   }
   const actualState = parameters.get('state');
-  if (!actualState || !stateMatches(expectedState, actualState)) throw invalid('MCP OAuth callback state did not match the active authorization transaction.');
+  if (!actualState || !stateMatches(expectedState, actualState, secureEqual)) throw invalid('MCP OAuth callback state did not match the active authorization transaction.');
   const issuer = parameters.get('iss') ?? '';
   if (issuerRequired && !issuer) throw invalid('MCP OAuth callback omitted the required authorization server issuer.');
   if (issuer && issuer !== expectedIssuer) throw invalid('MCP OAuth callback authorization server issuer did not match validated metadata.');

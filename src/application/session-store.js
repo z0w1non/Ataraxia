@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { createSessionTaskTemplate } from './session-task-template.js';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 import { createConversationBranch, validateConversation } from '../domain/conversation-model.js';
 import { validatePromptComponents } from '../domain/prompt-components.js';
 import { validateAgentProfile } from '../domain/agent-profile.js';
@@ -7,7 +7,6 @@ import { readSessionModelParameterPreset, setSessionModelParameterPreset } from 
 import { normalizeSessionTags } from '../domain/session-tags.js';
 import { normalizeSessionPriority, normalizeSessionStatus } from '../domain/session-classification.js';
 import { normalizeSessionFlag } from '../domain/session-flags.js';
-import { normalizeLegacySessionWorkspace } from '../domain/session-workspace.js';
 import { createEmptySessionSummary, restorePreviousSessionSummary as restorePreviousSummaryState, saveSessionSummary,
   validateSessionSummary } from '../domain/session-summary.js';
 
@@ -66,7 +65,7 @@ function sessionIdFrom(date, generatedId) {
   return `session-${timestamp}-${randomPart.slice(0, 8)}`;
 }
 
-function normalizeSessionMetadata(metadata, directoryName) {
+function normalizeSessionMetadata(metadata, directoryName, pathApi) {
   if (metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)
       || metadata.artifact_type !== 'session' || metadata.id !== directoryName) return null;
   for (const field of ['pinned', 'archived', 'unread']) {
@@ -79,7 +78,7 @@ function normalizeSessionMetadata(metadata, directoryName) {
     priority = metadata.priority === undefined ? '' : normalizeSessionPriority(metadata.priority);
   } catch { return null; }
   const taskFile = metadata.task_file;
-  if (typeof taskFile !== 'string' || !taskFile || taskFile !== taskFile.split(/[\\/]/).at(-1)) return null;
+  if (typeof taskFile !== 'string' || !taskFile || pathApi.basename(taskFile) !== taskFile) return null;
   const title = typeof metadata.title === 'string' && metadata.title.trim()
     ? metadata.title : taskFile.replace(/\.task\.json$/i, '');
   if (typeof metadata.pinned === 'boolean' && typeof metadata.archived === 'boolean'
@@ -113,7 +112,7 @@ export function createSessionStore({
   roleContracts,
   locale,
   now = () => new Date(),
-  createId = randomUUID,
+  createId,
   snapshotStore,
   validateParameterPreset,
   activeSessionRegistry = new Set(),
@@ -134,7 +133,10 @@ export function createSessionStore({
       || typeof paths?.resolveSessionPath !== 'function'
       || typeof paths?.resolveSessionFilePath !== 'function'
       || typeof paths?.resolveWorkspacePath !== 'function'
+      || typeof paths?.pathApi?.basename !== 'function'
       || typeof paths?.isWithinDirectory !== 'function'
+      || typeof paths?.pathsEqual !== 'function'
+      || typeof paths?.normalizeLegacySessionWorkspace !== 'function'
       || roleContracts === null || typeof roleContracts !== 'object'
       || locale === null || typeof locale !== 'object' || typeof now !== 'function'
       || typeof createId !== 'function' || typeof onCleanupWarning !== 'function'
@@ -182,7 +184,7 @@ export function createSessionStore({
           || !paths.isWithinDirectory(sessionPath, metadataPath)) continue;
       try {
         const metadata = await fileSystem.readJson(metadataPath);
-        const normalized = normalizeSessionMetadata(metadata, entry.name);
+        const normalized = normalizeSessionMetadata(metadata, entry.name, paths.pathApi);
         if (normalized) sessions.push(normalized);
       } catch (error) {
         if (error?.code !== 'ENOENT' && error?.code !== 'JSON_INVALID') throw error;
@@ -294,7 +296,7 @@ export function createSessionStore({
       } catch (warning) {
         onCleanupWarning({ sessionId, warning });
       }
-      return normalizeSessionMetadata(metadata, sessionId);
+      return normalizeSessionMetadata(metadata, sessionId, paths.pathApi);
     } catch (error) {
       if (stagingCreated && !sessionCommitted) {
         try {
@@ -353,12 +355,12 @@ export function createSessionStore({
     const conversationPath = paths.resolveSessionFilePath(sessionPath, 'conversation.json');
     const workspacePath = paths.resolveWorkspacePath(sessionPath);
     const storedTask = await fileSystem.readJson(taskPath);
-    const legacyWorkspace = normalizeLegacySessionWorkspace(storedTask?.working_directory, sourceSessionId);
+    const legacyWorkspace = paths.normalizeLegacySessionWorkspace(storedTask?.working_directory, sourceSessionId);
     const task = legacyWorkspace ? { ...storedTask, working_directory: legacyWorkspace } : storedTask;
     const conversation = validateConversation(await fileSystem.readJson(conversationPath));
     if (task?.name !== sourceSessionId || typeof task.working_directory !== 'string'
         || !paths.isWithinDirectory(sessionPath, workspacePath)
-        || (task.working_directory !== 'workspace' && !samePath(task.working_directory, workspacePath))) {
+        || (task.working_directory !== 'workspace' && !paths.pathsEqual(task.working_directory, workspacePath))) {
       throw Object.assign(new Error('Source task does not target its own workspace.'), { code: 'SESSION_WORKSPACE_INVALID' });
     }
     const workspaceInfo = await fileSystem.inspectPath?.(workspacePath);
@@ -366,12 +368,6 @@ export function createSessionStore({
       throw Object.assign(new Error('Source workspace is unsafe.'), { code: 'UNSAFE_WORKSPACE' });
     }
     return { project, sessionPath, metadata, task, conversation, workspacePath };
-  }
-
-  function samePath(left, right) {
-    return typeof left === 'string' && typeof right === 'string'
-      && left.replaceAll('\\', '/').replace(/\/$/, '').toLowerCase()
-        === right.replaceAll('\\', '/').replace(/\/$/, '').toLowerCase();
   }
 
   async function collectWorkspaceFiles(workspacePath) {
@@ -521,6 +517,27 @@ export function createSessionStore({
     return { metadataPath, metadata, sessionPath };
   }
 
+  async function getSessionNamingState(projectName, sessionId) {
+    const { metadata } = await resolveSessionMetadata(projectName, sessionId);
+    return { title_generated: metadata.title_generated === true };
+  }
+
+  function setGeneratedSessionTitle(projectName, sessionId, title) {
+    return enqueueMetadataMutation(async () => {
+      const normalized = typeof title === 'string' ? title.replace(/\s+/gu, ' ').trim() : '';
+      if (!normalized || normalized.length > 48 || /[\u0000-\u001f\u007f]/u.test(normalized)) {
+        throw Object.assign(new TypeError('Generated Session title must contain 1 to 48 printable characters.'), {
+          code: 'SESSION_TITLE_INVALID',
+        });
+      }
+      const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
+      if (metadata.title_generated === true) return false;
+      const updated = { ...metadata, title: normalized, title_generated: true, title_source: 'agent', updated_at: normalizeTimestamp(now()).toISOString() };
+      await fileSystem.writeJsonAtomically(metadataPath, updated);
+      return true;
+    });
+  }
+
   async function resolveSessionSummaryPath(projectName, sessionId) {
     const resolved = await resolveSessionMetadata(projectName, sessionId);
     const summaryPath = paths.resolveSessionFilePath(resolved.sessionPath, 'summary.json');
@@ -606,7 +623,7 @@ export function createSessionStore({
       throw Object.assign(new TypeError('Knowledge evidence snapshot is invalid.'), { code: 'KNOWLEDGE_EVIDENCE_INVALID' });
     }
     const snapshot = structuredClone(input.knowledge_evidence_snapshot);
-    if (Buffer.byteLength(JSON.stringify(snapshot), 'utf8') > 32_768) {
+    if (utf8ByteLength(JSON.stringify(snapshot)) > 32_768) {
       throw Object.assign(new RangeError('Knowledge evidence snapshot exceeds 32 KiB.'), { code: 'KNOWLEDGE_EVIDENCE_INVALID' });
     }
     return enqueueMetadataMutation(async () => {
@@ -748,7 +765,7 @@ export function createSessionStore({
       try {
         const metadata = session.metadata ?? (await resolveSessionMetadata(projectName, session.id)).metadata;
         const taskFile = metadata.task_file;
-        if (typeof taskFile !== 'string' || taskFile !== taskFile.split(/[\\/]/u).at(-1)
+        if (typeof taskFile !== 'string' || paths.pathApi.basename(taskFile) !== taskFile
             || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.task\.json$/u.test(taskFile)) {
           throw Object.assign(new TypeError('Session task file name is invalid.'), { code: 'SESSION_METADATA_INVALID' });
         }
@@ -780,6 +797,7 @@ export function createSessionStore({
   }
 
   return Object.freeze({ listSessions, createSession, createSessionBranch,
+    getSessionNamingState, setGeneratedSessionTitle,
     getPromptComponents: getSessionPromptComponents, setPromptComponents: setSessionPromptComponents,
     getPromptComponentRoleIds, getAgentProfileSelection, setAgentProfileSelection,
     getSessionSummary, setSessionSummary, restorePreviousSessionSummary,

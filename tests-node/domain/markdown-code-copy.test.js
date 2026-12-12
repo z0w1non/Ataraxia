@@ -20,3 +20,20 @@ test('rejects message, block-count, clipboard, and invalid configured limits', (
   assert.throws(() => getMarkdownCodeBlocksClipboardText('```\n123456\n```', { maximumClipboardCharacters: 5 }), RangeError);
   assert.throws(() => getMarkdownCodeBlocksClipboardText('text', { maximumBlocks: 0 }), RangeError);
 });
+
+test('matches the legacy default maxima and line-ending behavior at exact boundaries', () => {
+  const maximumMessage = 'x'.repeat(1_048_576);
+  assert.equal(getMarkdownCodeBlocksClipboardText(maximumMessage), '');
+  assert.throws(() => getMarkdownCodeBlocksClipboardText(`${maximumMessage}x`), RangeError);
+
+  const fence = '`'.repeat(3);
+  const sixtyFourBlocks = Array.from({ length: 64 }, (_, index) => `${fence}text\rline-${index}\r${fence}`).join('\r');
+  assert.equal(getMarkdownCodeBlocksClipboardText(sixtyFourBlocks).split('\r\n\r\n').length, 64);
+  assert.throws(() => getMarkdownCodeBlocksClipboardText(`${sixtyFourBlocks}\r${fence}\rextra\r${fence}`), RangeError);
+
+  const clipboardLimit = `${fence}\n${'x'.repeat(262_144)}\n${fence}`;
+  assert.equal(getMarkdownCodeBlocksClipboardText(clipboardLimit).length, 262_144);
+  assert.throws(() => getMarkdownCodeBlocksClipboardText(`${fence}\n${'x'.repeat(262_145)}\n${fence}`), RangeError);
+  assert.equal(getMarkdownCodeBlocksClipboardText('   \r\t\r'), '');
+  assert.equal(getMarkdownCodeBlocksClipboardText('~~~js\rnot a supported fence\r~~~'), '');
+});

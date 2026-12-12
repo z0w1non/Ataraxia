@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { createSessionTurnSnapshotManifest, validateSessionTurnSnapshotManifest } from '../../src/domain/session-snapshot.js';
+import { readFileSync } from 'node:fs';
+import { createSessionTurnSnapshotManifest as createManifest,
+  validateSessionTurnSnapshotManifest as validateManifest } from '../../src/domain/session-snapshot.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 
-const digest = (value) => createHash('sha256').update(value).digest('hex');
+const digest = hashUtf8Sha256;
+const createSessionTurnSnapshotManifest = (input) => createManifest({ ...input, hashText: hashUtf8Sha256 });
+const validateSessionTurnSnapshotManifest = (manifest, queryBody) => validateManifest(manifest, queryBody, { hashText: hashUtf8Sha256 });
 const base = () => ({
   sessionId: 'session-1', stage: 'base', queryBody: 'request', queryEntryIndex: 2,
   snapshotRevision: 1, capturedAt: '2026-12-06T10:00:00.000Z', taskSha256: 'a'.repeat(64),
@@ -83,4 +87,12 @@ test('validates a saved manifest against its request text and rejects altered re
   assert.deepEqual(validateSessionTurnSnapshotManifest(manifest, 'request'), manifest);
   assert.throws(() => validateSessionTurnSnapshotManifest(manifest, 'different request'), /manifest/i);
   assert.throws(() => validateSessionTurnSnapshotManifest({ ...manifest, query_sha256: 'f'.repeat(64) }, 'request'), /manifest/i);
+});
+
+test('Session snapshot Domain requires SHA-256 port and has no Node crypto or Buffer dependency', () => {
+  const input = base();
+  assert.throws(() => createManifest(input), /SHA-256 port/u);
+  assert.throws(() => createManifest({ ...input, hashText: () => 'bad' }), /invalid digest/u);
+  const source = readFileSync(new URL('../../src/domain/session-snapshot.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /node:crypto|\bBuffer\b/u);
 });

@@ -1,0 +1,1053 @@
+{
+  "schema_version": 1,
+  "suites": [
+    {
+      "id": "all",
+      "description": "Node.js通常テスト全件",
+      "roots": [
+        "."
+      ],
+      "source_roots": []
+    },
+    {
+      "id": "domain",
+      "description": "Domainの決定的規則と会話モデル",
+      "roots": [
+        "domain",
+        "conversation"
+      ],
+      "source_roots": [],
+      "source_test_roots": [
+        {
+          "source": "src/domain",
+          "tests": "domain"
+        }
+      ],
+      "source_tests": [
+        {
+          "path": "src/application/conversation-store.js",
+          "tests": [
+            "conversation/conversation-store.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/conversation-model.js",
+          "tests": [
+            "conversation/conversation-model.test.js",
+            "domain/conversation-visibility.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/response-refinement-templates.js",
+          "tests": [
+            "domain/response-refinement.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/utf8-byte-length.js",
+          "tests": [
+            "domain/platform-byte-api-boundary.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/web-research-context.js",
+          "tests": [
+            "domain/web-research.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/fixtures/legacy-markdown-ast.json",
+          "tests": [
+            "domain/markdown-document.test.js"
+          ]
+        },
+        {
+          "path": "src/platform/node-sha256.js",
+          "tests": [
+            "domain/agent-profile-import.test.js",
+            "domain/command-policy.test.js",
+            "domain/conversation-import.test.js",
+            "domain/external-model-parameter-presets.test.js",
+            "domain/json-repair.test.js",
+            "domain/knowledge-note-import.test.js",
+            "domain/legacy-project-migration.test.js",
+            "domain/model-comparison.test.js",
+            "domain/msty-prompt-library.test.js",
+            "domain/quick-request.test.js",
+            "domain/session-snapshot.test.js",
+            "domain/sillytavern-prompt-preset.test.js",
+            "domain/workspace-artifact-preview.test.js",
+            "domain/workspace-reference-retrieval.test.js"
+          ]
+        },
+        {
+          "path": "src/platform/node-mcp-oauth-crypto.js",
+          "tests": [
+            "domain/mcp-oauth-pkce.test.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "application",
+      "description": "Application、Composition、プロジェクトStore",
+      "roots": [
+        "application",
+        "composition",
+        "projects"
+      ],
+      "source_roots": [],
+      "source_test_roots": [
+        {
+          "source": "src/application",
+          "tests": "application"
+        },
+        {
+          "source": "src/composition",
+          "tests": "composition"
+        },
+        {
+          "source": "src/cli",
+          "tests": "application"
+        }
+      ],
+      "source_tests": [
+        {
+          "path": "src/application/project-store.js",
+          "tests": [
+            "projects/project-store.test.js",
+            "application/application-path-boundary.test.js"
+          ]
+        },
+        {
+          "path": "src/application/session-store.js",
+          "tests": [
+            "projects/session-store.test.js",
+            "application/application-path-boundary.test.js"
+          ]
+        },
+        {
+          "path": "scripts/ataraxia-cli.js",
+          "tests": [
+            "application/cli-commands.test.js",
+            "application/cli-session-integration.test.js"
+          ]
+        },
+        {
+          "path": "scripts/plan-legacy-project-migration.js",
+          "tests": [
+            "application/legacy-project-migration.test.js"
+          ]
+        },
+        {
+          "path": "src/cli/commands.js",
+          "tests": [
+            "application/cli-commands.test.js",
+            "application/cli-session-integration.test.js"
+          ]
+        },
+        {
+          "path": "src/platform/node-sha256.js",
+          "tests": [
+            "application/agent-profile-application.test.js",
+            "application/agent-profile-import-application.test.js",
+            "application/conversation-import-application.test.js",
+            "application/json-repair-application.test.js",
+            "application/json-repair-document-validator.test.js",
+            "application/knowledge-note-import-application.test.js",
+            "application/legacy-project-migration.test.js",
+            "application/model-comparison-application.test.js",
+            "application/model-parameter-preset-application.test.js",
+            "application/msty-prompt-import-application.test.js",
+            "application/personal-memory-application.test.js",
+            "application/project-application.test.js",
+            "application/prompt-component-import-application.test.js",
+            "application/session-snapshot-store.test.js",
+            "application/session-workflow-application.test.js",
+            "application/workspace-artifact-preview-application.test.js",
+            "composition/agent-workflow-runtime.test.js"
+          ]
+        },
+        {
+          "path": "src/platform/node-raw-deflate.js",
+          "tests": [
+            "application/knowledge-note-import-application.test.js"
+          ]
+        },
+        {
+          "path": "src/composition/node-agent-runtime.js",
+          "tests": [
+            "composition/agent-workflow-runtime.test.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "platform",
+      "description": "Node OS、ファイル、HTTP、プロセスAdapter",
+      "roots": [
+        "platform"
+      ],
+      "source_roots": [],
+      "excluded_roots": [
+        "platform/electron-safe-storage-smoke-contract.test.js",
+        "platform/koboldcpp-completion-smoke-contract.test.js",
+        "platform/koboldcpp-process-smoke-contract.test.js",
+        "platform/model-comparison-loopback-smoke-contract.test.js",
+        "platform/node-cli-smoke-contract.test.js",
+        "platform/node-cli-workflow-loopback-smoke-contract.test.js",
+        "platform/package-smoke-ci-coverage.test.js",
+        "platform/platform-ci-coverage-contract.test.js",
+        "platform/session-execution-lock-smoke-contract.test.js",
+        "platform/smoke-wrapper-timeout-contract.test.js",
+        "platform/test-runner-failure-report-contract.test.js"
+      ],
+      "source_test_roots": [
+        {
+          "source": "src/platform",
+          "tests": "platform"
+        }
+      ],
+      "source_tests": [
+        {
+          "path": "src/application/desktop-package-target.js",
+          "tests": [
+            "platform/electron-packaging.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/run-legacy-project-migration-smoke.js",
+          "tests": [
+            "platform/legacy-project-migration-timeout-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/platform/legacy-project-copy.js",
+          "tests": [
+            "platform/legacy-project-scanner.test.js"
+          ]
+        },
+        {
+          "path": "src/platform/node-sha256.js",
+          "tests": [
+            "platform/legacy-project-scanner.test.js"
+          ]
+        },
+        {
+          "path": "scripts/package-electron.js",
+          "tests": [
+            "platform/electron-packaging.test.js"
+          ]
+        },
+        {
+          "path": "scripts/collect-diagnostics.js",
+          "tests": [
+            "platform/diagnostic-collector-cli.test.js",
+            "platform/diagnostic-log-directory.test.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "test-infrastructure",
+      "description": "test runnerと証跡処理",
+      "non_test_roots": [
+        "README.md",
+        "docs",
+        "licenses",
+        "tests/README.md",
+        "tests/run_tests.ps1",
+        "tests-node/EVIDENCE_RETENTION.md"
+      ],
+      "roots": [
+        "node-test-suite-selection.test.js",
+        "legacy-test-crosswalk.test.js",
+        "tap-failure-summary.test.js",
+        "platform/electron-safe-storage-smoke-contract.test.js",
+        "platform/koboldcpp-completion-smoke-contract.test.js",
+        "platform/koboldcpp-process-smoke-contract.test.js",
+        "platform/model-comparison-loopback-smoke-contract.test.js",
+        "platform/node-cli-smoke-contract.test.js",
+        "platform/node-cli-workflow-loopback-smoke-contract.test.js",
+        "platform/package-smoke-ci-coverage.test.js",
+        "platform/platform-ci-coverage-contract.test.js",
+        "platform/session-execution-lock-smoke-contract.test.js",
+        "platform/smoke-wrapper-timeout-contract.test.js",
+        "platform/test-runner-failure-report-contract.test.js"
+      ],
+      "source_roots": [
+        "tests-node/node-test-suite-selection.js",
+        "tests-node/run-test-and-prune.js",
+        "tests-node/run-electron-node-suite.js",
+        "tests-node/test-suites.json",
+        "tests-node/tap-failure-summary.js",
+        "tests-node/legacy-test-crosswalk.js",
+        "tests-node/legacy-test-crosswalk.json",
+        "tests-node/electron-smoke-diagnostics.js",
+        "tests-node/prune-evidence.js",
+        "tests-node/run-command-runner-smoke.js",
+        "tests-node/run-electron-gui-smoke.js",
+        "tests-node/run-electron-runtime-smoke.js",
+        "tests-node/run-executor-process-smoke.js",
+        "tests-node/run-koboldcpp-process-smoke.js",
+        "tests-node/run-mcp-stdio-smoke.js",
+        "tests-node/run-packaged-electron-smoke.js",
+        "tests-node/run-smoke-and-prune.js",
+        "tests-node/smoke-child-runner.js",
+        "tests-node/session-execution-lock-worker.js",
+        "tests-node/run-electron-safe-storage-smoke.js",
+        "tests-node/run-koboldcpp-completion-smoke.js",
+        "tests-node/run-koboldcpp-local-model-smoke.js",
+        "tests-node/run-model-comparison-loopback-smoke.js",
+        "tests-node/run-node-cli-smoke.js",
+        "tests-node/run-node-cli-workflow-loopback-smoke.js",
+        "tests-node/run-session-execution-lock-smoke.js",
+        "package.json",
+        "package-lock.json",
+        ".github/workflows/node-platform-tests.yml"
+      ]
+    },
+    {
+      "id": "electron-runtime",
+      "description": "Electron起動、IPC、window、navigation境界",
+      "roots": [
+        "electron/app-lifecycle.test.js",
+        "electron/bootstrap-runtime.test.js",
+        "electron/config-path.test.js",
+        "electron/main-composition.test.js",
+        "electron/navigation-policy.test.js",
+        "electron/package-entrypoint.test.js",
+        "electron/project-bridge.test.js",
+        "electron/project-ipc.test.js",
+        "electron/single-instance-lock.test.js",
+        "electron/smoke-electron-executable.test.js",
+        "electron/startup-failure-gui-smoke-contract.test.js",
+        "electron/window-options.test.js"
+      ],
+      "source_roots": [],
+      "source_tests": [
+        {
+          "path": "src/electron/app-lifecycle.js",
+          "tests": [
+            "electron/app-lifecycle.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/bootstrap-runtime.js",
+          "tests": [
+            "electron/bootstrap-runtime.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/bootstrap.js",
+          "tests": [
+            "electron/package-entrypoint.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/config-path.js",
+          "tests": [
+            "electron/config-path.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/main.js",
+          "tests": [
+            "electron/main-composition.test.js",
+            "electron/package-entrypoint.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/navigation-policy.js",
+          "tests": [
+            "electron/navigation-policy.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/preload.cjs",
+          "tests": [
+            "electron/main-composition.test.js",
+            "electron/project-ipc.test.js",
+            "electron/project-bridge.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/project-ipc.js",
+          "tests": [
+            "electron/project-ipc.test.js",
+            "electron/project-bridge.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/smoke-electron-executable.js",
+          "tests": [
+            "electron/smoke-electron-executable.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/window-options.js",
+          "tests": [
+            "electron/window-options.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/workflow-diagnosis-mode.js",
+          "tests": [
+            "electron/package-entrypoint.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/diagnostics-mode.js",
+          "tests": [
+            "electron/package-entrypoint.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/single-instance-lock.js",
+          "tests": [
+            "electron/single-instance-lock.test.js",
+            "electron/package-entrypoint.test.js"
+          ]
+        },
+        {
+          "path": "scripts/collect-diagnostics.js",
+          "tests": [
+            "electron/package-entrypoint.test.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gui-foundation",
+      "description": "GUIレイアウト、操作要素、アクセシビリティ、検索、ローカライズ",
+      "roots": [
+        "electron/accessibility-tree-audit.test.js",
+        "electron/accessible-control-name-gui-smoke-contract.test.js",
+        "electron/agent-profile-dialog-focus-return.test.js",
+        "electron/confirmation-dialog-accessibility.test.js",
+        "electron/confirmation-dialog-pending-feedback.test.js",
+        "electron/conversation-mode-hierarchy.test.js",
+        "electron/conversation-reading-layout.test.js",
+        "electron/dialog-focus-return.test.js",
+        "electron/dialog-layout-audit.test.js",
+        "electron/dialog-layout-contract.test.js",
+        "electron/dialog-root-layer.test.js",
+        "electron/dynamic-accessible-name-localization.test.js",
+        "electron/gui-button-styles.test.js",
+        "electron/gui-contrast-smoke-contract.test.js",
+        "electron/json-repair-dialog-adapter.test.js",
+        "electron/layout-audit.test.js",
+        "electron/layout-breakpoint-documentation.test.js",
+        "electron/model-comparison-dialog-layout.test.js",
+        "electron/narrow-session-menu-layout.test.js",
+        "electron/native-keyboard-focus-smoke-contract.test.js",
+        "electron/placeholder-contrast.test.js",
+        "electron/primary-view-accessibility.test.js",
+        "electron/quick-request-variable-dialog-initial-focus-gui-smoke-contract.test.js",
+        "electron/related-conversation-search-gui-smoke-contract.test.js",
+        "electron/renderer-dynamic-status-localization.test.js",
+        "electron/search-accessibility.test.js",
+        "electron/session-action-layout.test.js",
+        "electron/session-classification-localization.test.js",
+        "electron/session-export-localization.test.js",
+        "electron/session-row-layout.test.js",
+        "electron/session-search-input.test.js",
+        "electron/session-search-query-gui-smoke-contract.test.js",
+        "electron/session-search-results-state.test.js",
+        "electron/session-search-status.test.js",
+        "electron/session-tag-localization.test.js",
+        "electron/settings-search.test.js",
+        "electron/shared-destructive-dialog-style-contract.test.js",
+        "electron/text-comparison-dialog.test.js",
+        "electron/ui-hierarchy-contract.test.js",
+        "electron/ui-localization.test.js",
+        "electron/web-research-dialog-race-contract.test.js",
+        "electron/web-research-gui-smoke-contract.test.js"
+      ],
+      "source_roots": [],
+      "source_tests": [
+        {
+          "path": "src/electron/index.html",
+          "tests": [
+            "electron/ui-hierarchy-contract.test.js",
+            "electron/primary-view-accessibility.test.js",
+            "electron/conversation-mode-hierarchy.test.js",
+            "electron/session-search-input.test.js",
+            "electron/settings-search.test.js",
+            "electron/search-accessibility.test.js",
+            "electron/confirmation-dialog-accessibility.test.js",
+            "electron/accessibility-tree-audit.test.js",
+            "electron/layout-audit.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/main.js",
+          "tests": [
+            "electron/primary-view-accessibility.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/preload.cjs",
+          "tests": [
+            "electron/primary-view-accessibility.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/styles.css",
+          "tests": [
+            "electron/gui-button-styles.test.js",
+            "electron/gui-contrast-smoke-contract.test.js",
+            "electron/placeholder-contrast.test.js",
+            "electron/confirmation-dialog-accessibility.test.js",
+            "electron/shared-destructive-dialog-style-contract.test.js",
+            "electron/dialog-layout-audit.test.js",
+            "electron/session-action-layout.test.js",
+            "electron/session-row-layout.test.js",
+            "electron/narrow-session-menu-layout.test.js",
+            "electron/search-accessibility.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/text-comparison-dialog.js",
+          "tests": [
+            "electron/text-comparison-dialog.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/accessibility-tree-audit.js",
+          "tests": [
+            "electron/accessibility-tree-audit.test.js",
+            "electron/primary-view-accessibility.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/conversation-layout.js",
+          "tests": [
+            "electron/conversation-reading-layout.test.js",
+            "electron/layout-audit.test.js",
+            "electron/session-row-layout.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/dialog-focus-return.js",
+          "tests": [
+            "electron/dialog-focus-return.test.js",
+            "electron/agent-profile-dialog-focus-return.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-theme-renderer.js",
+          "tests": [
+            "electron/gui-contrast-smoke-contract.test.js",
+            "electron/gui-button-styles.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/json-repair-dialog-adapter.js",
+          "tests": [
+            "electron/json-repair-dialog-adapter.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/session-search-input.js",
+          "tests": [
+            "electron/session-search-input.test.js",
+            "electron/session-search-query-gui-smoke-contract.test.js",
+            "electron/search-accessibility.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/session-search-results-state.js",
+          "tests": [
+            "electron/session-search-results-state.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/session-search-status.js",
+          "tests": [
+            "electron/session-search-status.test.js",
+            "electron/renderer-dynamic-status-localization.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/settings-search.js",
+          "tests": [
+            "electron/settings-search.test.js",
+            "electron/search-accessibility.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/ui-localization.js",
+          "tests": [
+            "electron/ui-localization.test.js",
+            "electron/dynamic-accessible-name-localization.test.js",
+            "electron/renderer-dynamic-status-localization.test.js"
+          ]
+        },
+        {
+          "path": "locales/electron-ui-static-en.json",
+          "tests": [
+            "electron/ui-localization.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/electron/layout-audit.js",
+          "tests": [
+            "electron/layout-audit.test.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gui-project-session",
+      "description": "Project、Session、履歴、選択、snapshotの操作",
+      "roots": [
+        "electron/follow-up-session-switch-race-contract.test.js",
+        "electron/generated-session-title-refresh-gui-contract.test.js",
+        "electron/media-session-race-contract.test.js",
+        "electron/media-session-selection-gui-smoke-contract.test.js",
+        "electron/project-delete-contract.test.js",
+        "electron/project-session-create-list-refresh-failure.test.js",
+        "electron/project-session-list-render-race-contract.test.js",
+        "electron/quick-request-session-selection-race.test.js",
+        "electron/recent-session-navigation-smoke-contract.test.js",
+        "electron/recent-session-render-race-contract.test.js",
+        "electron/session-action-operation-smoke-contract.test.js",
+        "electron/session-branch-navigation-ui-contract.test.js",
+        "electron/session-draft-gui-smoke-contract.test.js",
+        "electron/session-draft-renderer-contract.test.js",
+        "electron/session-draft-store.test.js",
+        "electron/session-hover-preview-gui-smoke-contract.test.js",
+        "electron/session-hover-preview.test.js",
+        "electron/session-selection-list-refresh-failure.test.js",
+        "electron/session-selection-race-contract.test.js",
+        "electron/session-snapshot-management-gui-smoke-contract.test.js",
+        "electron/session-summary-gui-smoke-contract.test.js",
+        "electron/session-switch-during-workflow-gui-smoke-contract.test.js",
+        "electron/session-workflow-indicator.test.js",
+        "electron/settings-new-session-cancel-navigation.test.js",
+        "electron/workflow-session-switch-contract.test.js",
+        "presentation/snapshot-capacity-status.test.js"
+      ],
+      "source_roots": [],
+      "source_tests": [
+        {
+          "path": "src/electron/chromium-microphone-adapter.js",
+          "tests": [
+            "electron/media-session-selection-gui-smoke-contract.test.js",
+            "electron/media-session-race-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/index.html",
+          "tests": [
+            "electron/project-session-create-list-refresh-failure.test.js",
+            "electron/project-session-list-render-race-contract.test.js",
+            "electron/session-draft-renderer-contract.test.js",
+            "electron/session-action-operation-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/microphone-wave-diagnostics.js",
+          "tests": [
+            "electron/media-session-selection-gui-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/navigation-policy.js",
+          "tests": [
+            "electron/recent-session-navigation-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/project-ipc.js",
+          "tests": [
+            "electron/project-delete-contract.test.js",
+            "electron/project-session-create-list-refresh-failure.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/project-ui.js",
+          "tests": [
+            "electron/project-session-create-list-refresh-failure.test.js",
+            "electron/project-session-list-render-race-contract.test.js",
+            "electron/project-delete-contract.test.js",
+            "electron/recent-session-navigation-smoke-contract.test.js",
+            "electron/session-action-operation-smoke-contract.test.js",
+            "electron/session-selection-race-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/session-hover-preview.js",
+          "tests": [
+            "electron/session-hover-preview.test.js",
+            "electron/session-hover-preview-gui-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/presentation/snapshot-capacity-status.js",
+          "tests": [
+            "electron/session-snapshot-management-gui-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/session-draft-store.js",
+          "tests": [
+            "electron/session-draft-store.test.js",
+            "electron/session-draft-renderer-contract.test.js",
+            "electron/session-draft-gui-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/session-search-results-state.js",
+          "tests": [
+            "electron/session-selection-race-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/session-workflow-indicator.js",
+          "tests": [
+            "electron/session-workflow-indicator.test.js",
+            "electron/session-switch-during-workflow-gui-smoke-contract.test.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gui-integrations",
+      "description": "外部連携、import、MCP、OpenAPI、media adapters",
+      "roots": [
+        "electron/agent-profile-import-file-adapter.test.js",
+        "electron/agent-profile-import-gui-smoke-contract.test.js",
+        "electron/chromium-microphone-adapter.test.js",
+        "electron/conversation-import-file-adapter.test.js",
+        "electron/conversation-import-radio-operation-smoke-contract.test.js",
+        "electron/external-model-parameter-preset-import-file-adapter.test.js",
+        "electron/knowledge-note-import-file-adapter.test.js",
+        "electron/knowledge-note-import-ui-contract.test.js",
+        "electron/koboldcpp-build-selection-gui-smoke-contract.test.js",
+        "electron/koboldcpp-failure-message-platform-neutral.test.js",
+        "electron/koboldcpp-startup-cancellation-gui-contract.test.js",
+        "electron/mcp-oauth-cancel-gui-smoke-contract.test.js",
+        "electron/mcp-oauth-disconnect-focus.test.js",
+        "electron/mcp-resource-prompt-discovery-race.test.js",
+        "electron/mcp-server-selection-status-race.test.js",
+        "electron/mcp-server-switch-clears-call-result-gui-smoke-contract.test.js",
+        "electron/mcp-tool-catalog-selection-race.test.js",
+        "electron/mcp-tool-retry-clears-stale-result-gui-smoke-contract.test.js",
+        "electron/media-prompt-language-gui-smoke-contract.test.js",
+        "electron/microphone-wave-diagnostics.test.js",
+        "electron/model-profile-endpoint-fields-gui-smoke-contract.test.js",
+        "electron/narration-renderer.test.js",
+        "electron/openapi-credential-delete-focus.test.js",
+        "electron/openapi-delete-focus-gui-smoke-contract.test.js",
+        "electron/openapi-server-switch-gui-smoke-contract.test.js",
+        "electron/openapi-settings-submit-gui-smoke-contract.test.js",
+        "electron/parameter-preset-delete-focus.test.js",
+        "electron/profile-delete-pending-contract.test.js",
+        "electron/prompt-preset-import-file-adapter.test.js"
+      ],
+      "source_roots": [],
+      "source_tests": [
+        {
+          "path": "src/electron/agent-profile-import-file-adapter.js",
+          "tests": [
+            "electron/agent-profile-import-file-adapter.test.js",
+            "electron/agent-profile-import-gui-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/chromium-microphone-adapter.js",
+          "tests": [
+            "electron/chromium-microphone-adapter.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/conversation-import-file-adapter.js",
+          "tests": [
+            "electron/conversation-import-file-adapter.test.js",
+            "electron/conversation-import-radio-operation-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/external-model-parameter-preset-import-file-adapter.js",
+          "tests": [
+            "electron/external-model-parameter-preset-import-file-adapter.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/knowledge-note-import-file-adapter.js",
+          "tests": [
+            "electron/knowledge-note-import-file-adapter.test.js",
+            "electron/knowledge-note-import-ui-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/microphone-wave-diagnostics.js",
+          "tests": [
+            "electron/microphone-wave-diagnostics.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/model-parameter-fields.js",
+          "tests": [
+            "electron/model-profile-endpoint-fields-gui-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/narration-renderer.js",
+          "tests": [
+            "electron/narration-renderer.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/prompt-preset-import-file-adapter.js",
+          "tests": [
+            "electron/prompt-preset-import-file-adapter.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/mcp-ui.js",
+          "tests": [
+            "electron/mcp-resource-prompt-discovery-race.test.js",
+            "electron/mcp-server-selection-status-race.test.js",
+            "electron/mcp-tool-catalog-selection-race.test.js",
+            "electron/mcp-server-switch-clears-call-result-gui-smoke-contract.test.js",
+            "electron/mcp-tool-retry-clears-stale-result-gui-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/openapi-ui.js",
+          "tests": [
+            "electron/openapi-credential-delete-focus.test.js",
+            "electron/openapi-delete-focus-gui-smoke-contract.test.js",
+            "electron/openapi-server-switch-gui-smoke-contract.test.js",
+            "electron/openapi-settings-submit-gui-smoke-contract.test.js",
+            "electron/mcp-oauth-disconnect-focus.test.js",
+            "electron/mcp-oauth-cancel-gui-smoke-contract.test.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gui-conversation",
+      "description": "Conversation、composer、draft、export、Markdown",
+      "roots": [
+        "electron/conversation-export-cancel-gui-smoke-contract.test.js",
+        "electron/conversation-export-file-adapter.test.js",
+        "electron/conversation-export-file-formats-gui-smoke-contract.test.js",
+        "electron/conversation-quote-gui-contract.test.js",
+        "electron/emoji-picker-close-gui-smoke-contract.test.js",
+        "electron/expanded-composer.test.js",
+        "electron/gui-smoke-conversation-checks.test.js",
+        "electron/markdown-renderer.test.js"
+      ],
+      "source_roots": [],
+      "source_tests": [
+        {
+          "path": "src/electron/conversation-export-file-adapter.js",
+          "tests": [
+            "electron/conversation-export-file-adapter.test.js",
+            "electron/conversation-export-cancel-gui-smoke-contract.test.js",
+            "electron/conversation-export-file-formats-gui-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-smoke-conversation-checks.js",
+          "tests": [
+            "electron/gui-smoke-conversation-checks.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/markdown-renderer.js",
+          "tests": [
+            "electron/markdown-renderer.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/expanded-composer.js",
+          "tests": [
+            "electron/expanded-composer.test.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gui-workflow-feedback",
+      "description": "設定、theme、進捗、workflowの表示応答",
+      "roots": [
+        "electron/gui-smoke-progress-contract.test.js",
+        "electron/gui-theme-renderer.test.js",
+        "electron/model-parameter-fields-contract.test.js",
+        "electron/workflow-progress-feedback.test.js"
+      ],
+      "source_roots": [],
+      "source_tests": [
+        {
+          "path": "src/electron/model-parameter-fields.js",
+          "tests": [
+            "electron/model-parameter-fields-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-theme-renderer.js",
+          "tests": [
+            "electron/gui-theme-renderer.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/session-workflow-indicator.js",
+          "tests": [
+            "electron/workflow-progress-feedback.test.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gui-crosscutting",
+      "description": "複数GUI領域をまたぐsmoke契約、診断、共通操作",
+      "roots": [
+        "electron/command-approval-loading-state.test.js",
+        "electron/command-approval-selection-race.test.js",
+        "electron/disclosure-target-size-contract.test.js",
+        "electron/electron-smoke-diagnostics.test.js",
+        "electron/english-locale-smoke-contract.test.js",
+        "electron/gui-smoke-bound-operations.test.js",
+        "electron/gui-smoke-evidence-contract.test.js",
+        "electron/gui-smoke-native-submit-contract.test.js",
+        "electron/gui-smoke-report.test.js",
+        "electron/gui-smoke-startup-log-contract.test.js",
+        "electron/gui-smoke-window-controller.test.js",
+        "electron/gui-zoom-smoke-contract.test.js",
+        "electron/html-operation-routing-inventory.test.js",
+        "electron/log-directory-opener.test.js",
+        "electron/message-token-count-gui-contract.test.js",
+        "electron/msty-prompt-library-file-adapter.test.js",
+        "electron/packaged-gui-smoke-summary.test.js",
+        "electron/personal-memory-filter-gui-smoke-contract.test.js",
+        "electron/personal-memory-management-cancel-gui-smoke-contract.test.js",
+        "electron/prompt-inspection-ui-contract.test.js",
+        "electron/request-queue-ui-contract.test.js",
+        "electron/response-refinement-gui-smoke-contract.test.js",
+        "electron/temporary-chat-focus-return.test.js",
+        "electron/window-shortcut-input-guard.test.js",
+        "electron/workspace-artifact-preview-gui-smoke-contract.test.js",
+        "electron/workspace-artifact-preview-ui-contract.test.js"
+      ],
+      "source_roots": [],
+      "source_tests": [
+        {
+          "path": "src/electron/gui-smoke-window-controller.js",
+          "tests": [
+            "electron/gui-smoke-window-controller.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/index.html",
+          "tests": [
+            "electron/html-operation-routing-inventory.test.js",
+            "electron/english-locale-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/log-directory-opener.js",
+          "tests": [
+            "electron/log-directory-opener.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/main.js",
+          "tests": [
+            "electron/html-operation-routing-inventory.test.js",
+            "electron/gui-smoke-bound-operations.test.js",
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/msty-prompt-library-file-adapter.js",
+          "tests": [
+            "electron/msty-prompt-library-file-adapter.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/narration-renderer.js",
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/navigation-policy.js",
+          "tests": [
+            "electron/window-shortcut-input-guard.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/preload.cjs",
+          "tests": [
+            "electron/html-operation-routing-inventory.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/prompt-preset-import-file-adapter.js",
+          "tests": [
+            "electron/prompt-inspection-ui-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/window-options.js",
+          "tests": [
+            "electron/gui-zoom-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/workflow-diagnosis-mode.js",
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/diagnostics-mode.js",
+          "tests": [
+            "electron/electron-smoke-diagnostics.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/dialog-focus-return.js",
+          "tests": [
+            "electron/temporary-chat-focus-return.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/expanded-composer.js",
+          "tests": [
+            "electron/request-queue-ui-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/ui-localization.js",
+          "tests": [
+            "electron/english-locale-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "locales/electron-ui-static-en.json",
+          "tests": [
+            "electron/english-locale-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/electron/gui-smoke-report.js",
+          "tests": [
+            "electron/gui-smoke-report.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/electron/packaged-gui-smoke-summary.js",
+          "tests": [
+            "electron/packaged-gui-smoke-summary.test.js"
+          ]
+        }
+      ]
+    }
+  ]
+}

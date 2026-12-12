@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveKoboldCppModelFile } from '../../src/domain/koboldcpp-model-file.js';
+import { resolveKoboldCppModelFile as resolveModelFile } from '../../src/domain/koboldcpp-model-file.js';
+const resolveKoboldCppModelFile = (selectedPath, options = {}) => resolveModelFile(selectedPath, { pathApi: path, ...options });
 
 test('model file selection accepts one absolute GGUF file and derives parent directory plus name', () => {
   const selectedPath = path.join(os.tmpdir(), 'Ataraxia Model', 'test-model.gguf');
@@ -59,4 +60,12 @@ test('model selection rejects unknown companion roles or missing shared model di
   assert.throws(() => resolveKoboldCppModelFile(path.join(modelDirectory, 'x.bin'), {
     kind: 'transcription', modelDirectory: '',
   }), /model directory/u);
+});
+
+test('model file selection follows the injected platform path grammar', async () => {
+  const source = await (await import('node:fs/promises')).readFile(new URL('../../src/domain/koboldcpp-model-file.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /from\s+['"]node:path/u);
+  assert.deepEqual(resolveModelFile('/opt/models/main.gguf', { pathApi: path.posix }), {
+    absolutePath: '/opt/models/main.gguf', modelDirectory: '/opt/models', modelFile: 'main.gguf', settingsField: 'model_file',
+  });
 });

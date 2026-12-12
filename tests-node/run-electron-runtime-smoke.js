@@ -31,6 +31,7 @@ let stderr = '';
 let chromiumLog = '';
 let visible = false;
 let secondInstanceActivated = false;
+let minimizedDuringIdle = false;
 let secondaryExited = false;
 let independentInstanceStarted = false;
 let runtimeVersions = null;
@@ -57,6 +58,7 @@ try {
   const singleInstanceModuleUrl = new URL('../src/electron/single-instance-lock.js', import.meta.url).href;
   const configPathModuleUrl = new URL('../src/electron/config-path.js', import.meta.url).href;
   await writeFile(path.join(target, 'main.cjs'), `
+console.log('runtime-smoke:main-entry');
 const { app, BrowserWindow } = require('electron');
 (async () => {
   const path = require('node:path');
@@ -72,13 +74,19 @@ const { app, BrowserWindow } = require('electron');
     if (window?.isMinimized()) window.restore();
     window?.show();
     window?.focus();
-    console.log(JSON.stringify({ runtimeSmoke: 'second-instance-activated', role, visible: window?.isVisible() }));
+    console.log(JSON.stringify({ runtimeSmoke: 'second-instance-activated', role,
+      visible: window?.isVisible(), minimized: window?.isMinimized() }));
     app.quit();
   });
   await app.whenReady();
-  window = new BrowserWindow({ width: 420, height: 240, show: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  console.log('runtime-smoke:app-ready');
+  window = new BrowserWindow({ width: 420, height: 240, show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  console.log('runtime-smoke:window-created');
   await window.loadURL('data:text/html;charset=utf-8,%3Cmeta%20http-equiv%3D%22Content-Security-Policy%22%20content%3D%22default-src%20%27none%27%22%3E%3Ctitle%3ERuntime%20smoke%3C%2Ftitle%3E%3Cmain%3EElectron%20runtime%20ready%3C%2Fmain%3E');
+  window.showInactive();
   console.log(JSON.stringify({ runtimeSmoke: 'ready', role, visible: window.isVisible(), versions: process.versions }));
+  window.minimize();
+  console.log(JSON.stringify({ runtimeSmoke: 'idle-minimized', role, minimized: window.isMinimized() }));
   if (role === 'independent') setTimeout(() => app.quit(), 1200);
   else setTimeout(() => app.quit(), 15000);
 })().catch((error) => { console.error(error?.stack ?? String(error)); app.exit(1); });
@@ -108,27 +116,35 @@ const { app, BrowserWindow } = require('electron');
     });
     return { processHandle, exited };
   }
-  function waitForWindow(role, primaryProcess) {
+  function waitForWindow(role, launch) {
     return new Promise((resolve, reject) => {
       const started = Date.now();
+      let settled = false;
       const inspect = () => {
         const ready = stdout.split(/\r?\n/u).some((line) => {
           try { const record = JSON.parse(line); return record?.runtimeSmoke === 'ready' && record.role === role; } catch { return false; }
         });
-        if (ready) return resolve();
-        if (primaryProcess.exitCode !== null || primaryProcess.signalCode !== null) return reject(new Error(`Electron ${role} exited before creating its window.`));
-        if (Date.now() - started > 12000) return reject(new Error(`Electron ${role} did not create a window within 12 seconds.`));
+        if (ready) { settled = true; return resolve(); }
+        if (Date.now() - started > 12000) { settled = true; return reject(new Error(`Electron ${role} did not create a window within 12 seconds.`)); }
         setTimeout(inspect, 50);
       };
+      launch.exited.then((exit) => {
+        if (settled) return;
+        if (role === 'primary') primaryExit = exit;
+        else if (role === 'independent') independentExit = exit;
+        else if (role === 'secondary') secondaryExit = exit;
+        settled = true;
+        reject(new Error(`Electron ${role} exited before creating its window (code=${exit.code ?? 'null'}, signal=${exit.signal ?? 'null'}).`));
+      }, reject);
       inspect();
     });
   }
   const primary = launchElectron(configPathA, 'primary', '--config');
   primaryChild = primary.processHandle;
-  await waitForWindow('primary', primaryChild);
+  await waitForWindow('primary', primary);
   const independent = launchElectron(configPathB, 'independent', '-ConfigPath');
   independentChild = independent.processHandle;
-  await waitForWindow('independent', independentChild);
+  await waitForWindow('independent', independent);
   const secondary = launchElectron(configPathA, 'secondary', '--config');
   secondaryChild = secondary.processHandle;
   const timeout = setTimeout(() => {
@@ -155,12 +171,16 @@ const { app, BrowserWindow } = require('electron');
   const result = records.find((line) => line?.runtimeSmoke === 'ready' && line.role === 'primary');
   const independentResult = records.find((line) => line?.runtimeSmoke === 'ready' && line.role === 'independent');
   const activation = records.find((line) => line?.runtimeSmoke === 'second-instance-activated' && line.role === 'primary');
-  secondInstanceActivated = activation?.visible === true;
+  const primaryIdle = records.find((line) => line?.runtimeSmoke === 'idle-minimized' && line.role === 'primary');
+  const independentIdle = records.find((line) => line?.runtimeSmoke === 'idle-minimized' && line.role === 'independent');
+  secondInstanceActivated = activation?.visible === true && activation?.minimized === false;
   visible = result?.visible === true && independentResult?.visible === true;
+  minimizedDuringIdle = primaryIdle?.minimized === true && independentIdle?.minimized === true;
   runtimeVersions = result?.versions ?? null;
   if (primaryExit.code !== 0 || secondaryExit.code !== 0 || independentExit.code !== 0 || !result
-      || !independentResult || !visible || !secondInstanceActivated) {
-    throw new Error(`Electron config-specific instance smoke failed (primary=${primaryExit.code ?? primaryExit.signal}, secondary=${secondaryExit.code ?? secondaryExit.signal}, independent=${independentExit.code ?? independentExit.signal}, activated=${secondInstanceActivated}).`);
+      || !independentResult || !visible || !secondInstanceActivated
+      || (['win32', 'darwin'].includes(process.platform) && !minimizedDuringIdle)) {
+    throw new Error(`Electron config-specific instance smoke failed (primary=${primaryExit.code ?? primaryExit.signal}, secondary=${secondaryExit.code ?? secondaryExit.signal}, independent=${independentExit.code ?? independentExit.signal}, activated=${secondInstanceActivated}, minimizedDuringIdle=${minimizedDuringIdle}).`);
   }
 } catch (error) {
   failure = error;
@@ -215,6 +235,7 @@ try {
     independentExitCode: independentExit?.code ?? null,
     independentExitSignal: independentExit?.signal ?? null,
     secondInstanceActivated,
+    minimizedDuringIdle,
     independentInstanceStarted,
     visibleWindow: visible,
     temporaryDataCleanup: cleanup,
@@ -244,6 +265,7 @@ console.log(`Runtime smoke result: ${JSON.stringify({
   independentExitCode: independentExit?.code ?? null,
   visibleWindow: visible,
   secondInstanceActivated,
+  minimizedDuringIdle,
   independentInstanceStarted,
   temporaryDataCleanup: cleanup,
   failure: failure?.message ?? null,

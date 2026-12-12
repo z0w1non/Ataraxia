@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 import { createProjectApplication } from '../../src/application/project-application.js';
 
 test('project application exposes names without leaking local filesystem paths', async () => {
@@ -16,7 +17,7 @@ test('project application exposes names without leaking local filesystem paths',
     async getProjectQuickRequests() { return [{ id: 'one', name: 'One', request: 'Ask' }]; },
     async setProjectQuickRequests(name, templates) { return templates; },
   };
-  const application = createProjectApplication(store);
+  const application = createProjectApplication(store, { hashText: hashUtf8Sha256 });
 
   assert.deepEqual(await application.listProjects(), ['Alpha', 'Beta']);
   assert.deepEqual(await application.createProject('Alpha'), { name: 'Alpha' });
@@ -49,7 +50,7 @@ test('project application previews imports without persisting and delegates type
     async getProjectQuickRequests() { return [{ id: duplicateId, name: 'Existing', request: 'Keep' }]; },
     async setProjectQuickRequests(name, templates) { writes.push([name, templates]); return templates; },
   };
-  const app = createProjectApplication(store);
+  const app = createProjectApplication(store, { hashText: hashUtf8Sha256 });
   const preview = await app.previewOpenWebUiQuickRequestImport('Alpha', JSON.stringify({
     command: 'existing', name: 'Replaced', content: 'Replace', meta: { ignored: true },
   }));

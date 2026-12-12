@@ -18,9 +18,10 @@ test('counts message prompts with the configured local tokenizer contract', asyn
   const count = createLocalModelTokenCountAdapter({ fetchImpl: async (url, init) => {
     request = { url, init }; return response({ value: 23 });
   } });
-  assert.equal(await count(config, [{ role: 'user', content: 'hello' }]), 23);
+  const messages = [{ role: 'system', content: 'system context' }, { role: 'user', content: 'hello' }];
+  assert.equal(await count(config, messages), 23);
   assert.equal(request.url, 'http://127.0.0.1:5001/api/extra/tokencount');
-  assert.deepEqual(JSON.parse(request.init.body), { messages: [{ role: 'user', content: 'hello' }] });
+  assert.deepEqual(JSON.parse(request.init.body), { messages });
   assert.equal(request.init.redirect, 'error');
 });
 

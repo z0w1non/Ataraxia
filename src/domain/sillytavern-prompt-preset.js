@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 const reservedIdentifiers = new Set([
   'main', 'nsfw', 'dialogueExamples', 'jailbreak', 'chatHistory', 'worldInfoAfter', 'worldInfoBefore',
   'enhanceDefinitions', 'charDescription', 'charPersonality', 'scenario', 'personaDescription',
@@ -42,12 +40,13 @@ function unsupportedMacros(content) {
   return unsupported;
 }
 
-function createComponentId(identifier, assigned) {
+function createComponentId(identifier, assigned, hashText) {
   let safe = identifier.replace(/[^A-Za-z0-9_.-]/gu, '-').replace(/^[._-]+|[._-]+$/gu, '');
   if (!safe) safe = 'prompt';
   if (safe.length > 46) {
-    const hash = createHash('sha256').update(identifier, 'utf8').digest('hex').slice(0, 12);
-    safe = `${safe.slice(0, 46)}-${hash}`;
+    const digest = hashText(identifier);
+    if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/u.test(digest)) throw invalid('SillyTavern SHA-256 port returned an invalid digest.');
+    safe = `${safe.slice(0, 46)}-${digest.slice(0, 12)}`;
   }
   let id = `st-${safe}`;
   let suffix = 2;
@@ -60,11 +59,13 @@ function createComponentId(identifier, assigned) {
   return id;
 }
 
-export function convertSillyTavernPromptPreset({ content, availableRoleIds, maximumBytes = 4_194_304 } = {}) {
+export function convertSillyTavernPromptPreset({ content, availableRoleIds, maximumBytes = 4_194_304, hashText } = {}) {
   if (typeof content !== 'string' || !Number.isSafeInteger(maximumBytes) || maximumBytes < 1) {
     throw invalid('SillyTavern prompt preset input is invalid.');
   }
-  if (Buffer.byteLength(content, 'utf8') > maximumBytes) throw sizeLimit('SillyTavern prompt preset exceeds the byte limit.');
+  if (typeof hashText !== 'function') throw invalid('SillyTavern prompt preset requires a SHA-256 port.');
+  const encoder = new TextEncoder();
+  if (encoder.encode(content).byteLength > maximumBytes) throw sizeLimit('SillyTavern prompt preset exceeds the byte limit.');
   const availableRoleSet = new Set();
   const systemManagedRoles = new Set(['core', 'router', 'context_compressor', 'session_namer']);
   if (!Array.isArray(availableRoleIds) || availableRoleIds.length === 0
@@ -133,14 +134,14 @@ export function convertSillyTavernPromptPreset({ content, availableRoleIds, maxi
     }
     if (!componentContent.trim()) { ignoredEntries.push(`${identifier} (empty prompt content)`); continue; }
     if (!hasValidUnicode(componentContent)) { ignoredEntries.push(`${identifier} (prompt content contains invalid Unicode text)`); continue; }
-    const contentBytes = Buffer.byteLength(componentContent, 'utf8');
+    const contentBytes = encoder.encode(componentContent).byteLength;
     if (contentBytes > 16_384) { ignoredEntries.push(`${identifier} (prompt content exceeds 16 KiB)`); continue; }
     if (unsupportedMacros(componentContent).length > 0) { ignoredEntries.push(`${identifier} (unsupported SillyTavern macro)`); continue; }
     if (components.length >= 64) throw sizeLimit('SillyTavern prompt preset contains more than 64 compatible custom system prompts.');
     totalContentBytes += contentBytes;
     if (totalContentBytes > 65_536) throw sizeLimit('Combined prompt components exceed the 64 KiB content limit.');
     components.push({
-      id: createComponentId(identifier, componentIds), name: name.trim(), content: componentContent,
+      id: createComponentId(identifier, componentIds, hashText), name: name.trim(), content: componentContent,
       order: index * 10, enabled: orderEntry.enabled, roles: [...availableRoleIds],
     });
   }

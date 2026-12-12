@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createProcessTreeTerminator } from '../src/platform/process-tree-termination.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const timeoutMs = 15_000;
+const timeoutMs = 3_000;
 const terminateProcessTree = createProcessTreeTerminator();
 const ownerId = randomUUID().replaceAll('-', '');
 const temporaryRoot = await mkdtemp(path.join(await realpath(os.tmpdir()), `ataraxia-project-migration-${ownerId}-`));

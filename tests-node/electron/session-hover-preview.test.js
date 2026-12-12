@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { connectSessionHoverPreview } from '../../src/electron/session-hover-preview.js';
+
+function node({ dataset = {}, rect = { right: 100, top: 20, bottom: 50 } } = {}) {
+  const listeners = new Map();
+  return {
+    dataset, hidden: true, textContent: '', style: {}, ownerDocument: null,
+    addEventListener(name, handler) { listeners.set(name, handler); },
+    removeEventListener(name) { listeners.delete(name); },
+    setAttribute() {}, removeAttribute() {},
+    getBoundingClientRect() { return rect; },
+    contains(target) { return target === this; },
+    matches(selector) { return selector.startsWith('[data-session-preview') && this.dataset.sessionPreview === 'true'; },
+    closest(selector) { return this.matches(selector) ? this : null; },
+    dispatch(name, event = {}) { listeners.get(name)?.({ target: this, relatedTarget: null, ...event }); },
+  };
+}
+
+function fixture(loadConversation) {
+  const document = { createElement: () => ({ textContent: '', className: '' }), body: { append() {} },
+    documentElement: { clientWidth: 800, clientHeight: 600 } };
+  const root = node(); root.ownerDocument = document; root.querySelector = () => null;
+  const tooltip = node(); tooltip.ownerDocument = document;
+  const controller = connectSessionHoverPreview({ root, tooltip, loadConversation,
+    labels: { loading: 'Loading', empty: 'No conversation', unavailable: 'Unavailable', request: 'Request', response: 'Response' },
+    setTimer: (callback) => { callback(); return 1; }, clearTimer() {}, viewport: () => ({ width: 800, height: 600 }) });
+  return { root, tooltip, controller };
+}
+
+test('tooltipを表示してから会話を遅延読込し、応答本文を安全なtextとして描画する', async () => {
+  let calls = 0;
+  const { root, tooltip, controller } = fixture(async () => { calls += 1; return { artifact_type: 'conversation', entries: [
+    { kind: 'user_query', body: 'question', response_candidates: [{ id: 'answer-id', response_text: 'answer' }], active_candidate_id: 'answer-id' },
+  ] }; });
+  assert.equal(calls, 0);
+  const button = node({ dataset: { sessionPreview: 'true', sessionId: 'session-a', projectName: 'Project' } });
+  root.dispatch('pointerover', { target: button });
+  root.dispatch('pointerover', { target: button });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls, 1);
+  assert.equal(tooltip.hidden, false);
+  assert.equal(tooltip.dataset.state, 'ready');
+  assert.match(tooltip.textContent, /question/u);
+  assert.match(tooltip.textContent, /answer/u);
+  controller.dispose();
+});
+
+test('遅れて返った別行の応答は表示せず、離脱でtooltipを閉じる', async () => {
+  let resolve;
+  let calls = 0;
+  const { root, tooltip, controller } = fixture(() => { calls += 1; return new Promise((done) => { resolve = done; }); });
+  const button = node({ dataset: { sessionPreview: 'true', sessionId: 'session-a', projectName: 'Project' } });
+  root.dispatch('pointerover', { target: button });
+  root.dispatch('pointerout', { target: button });
+  resolve({ artifact_type: 'conversation', entries: [] });
+  await new Promise((done) => setImmediate(done));
+  assert.equal(calls, 1);
+  assert.equal(tooltip.hidden, true);
+  assert.equal(tooltip.textContent, '');
+  controller.dispose();
+});
+
+test('読込失敗はローカライズ案内として表示し会話本文をログに残さない', async () => {
+  const { root, tooltip, controller } = fixture(async () => { throw new Error('private body'); });
+  const button = node({ dataset: { sessionPreview: 'true', sessionId: 'session-a', projectName: 'Project' } });
+  root.dispatch('pointerover', { target: button });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(tooltip.textContent, 'Unavailable');
+  assert.equal(tooltip.textContent.includes('private body'), false);
+  controller.dispose();
+});

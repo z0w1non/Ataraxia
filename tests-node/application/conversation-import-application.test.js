@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createConversationImportApplication } from '../../src/application/conversation-import-application.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
+
+const createApplication = (options) => createConversationImportApplication({ hashText: hashUtf8Sha256, ...options });
 
 test('全入力のparseに成功した後だけ新Sessionを作成する', async () => {
   const calls = [];
-  const application = createConversationImportApplication({
+  const application = createApplication({
     createId: () => '00000000-0000-4000-8000-000000000001',
     createImportedSession: async (...args) => { calls.push(args); return { id: 'session-imported', title: args[1] }; },
   });
@@ -26,7 +29,7 @@ test('複数ChatGPT conversationのIDを選択して対象の会話だけを作�
     node: { id: 'node', parent: null, message: { author: { role: 'user' }, content: { content_type: 'text', parts: [text] } } },
   } });
   const content = JSON.stringify([one('first', 'first body'), one('second', 'second body')]);
-  const application = createConversationImportApplication({
+  const application = createApplication({
     createId: () => '00000000-0000-4000-8000-000000000001',
     createImportedSession: async (...args) => { created = args; return { id: 'session-selected', title: args[1] }; },
   });
@@ -43,7 +46,7 @@ test('Open WebUI importのtags・pinned・archivedをSession作成portへ渡す'
     meta: { tags: ['research', 'review'] }, history: { currentId: 'm', messages: {
       m: { id: 'm', parentId: null, childrenIds: [], role: 'user', content: 'question' },
     } } });
-  const application = createConversationImportApplication({
+  const application = createApplication({
     createId: () => '00000000-0000-4000-8000-000000000001',
     createImportedSession: async (...args) => { created = args; return { id: 'session-openwebui', title: args[1], ...args[3] }; },
   });
@@ -55,7 +58,8 @@ test('Open WebUI importのtags・pinned・archivedをSession作成portへ渡す'
 
 test('破損データはSession作成前に拒否する', async () => {
   let calls = 0;
-  const application = createConversationImportApplication({
+  const application = createApplication({
+    createId: () => '00000000-0000-4000-8000-000000000001',
     createImportedSession: async () => { calls += 1; },
   });
   await assert.rejects(application.importIntoProject('Alpha', '{', 'json'), { code: 'CONVERSATION_IMPORT_INVALID' });

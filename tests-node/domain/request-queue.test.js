@@ -22,6 +22,8 @@ test('validates queued text and workspace-relative attachment hash snapshots bef
   assert.throws(() => addQueuedRequest(queue, { sessionKey: 'p\0s', request: 'x', referencePaths: ['notes/a.txt'], referenceHashes: {} }), { code: 'QUEUED_REQUEST_ATTACHMENT_INVALID' });
   assert.throws(() => addQueuedRequest(queue, { sessionKey: 'p\0s', request: 'x', referencePaths: ['notes/a.txt'],
     referenceHashes: { 'notes/a.txt': 'a'.repeat(64), 'NOTES/A.TXT': 'b'.repeat(64) } }), { code: 'QUEUED_REQUEST_ATTACHMENT_INVALID' });
+  assert.throws(() => addQueuedRequest(queue, { sessionKey: 'p\0s', request: 'x', mediaPaths: ['images\\cover.png'] }), { code: 'QUEUED_REQUEST_ATTACHMENT_INVALID' });
+  assert.throws(() => addQueuedRequest(queue, { sessionKey: 'p\0s', request: 'x', referencePaths: ['notes\\plan.txt'], referenceHashes: { 'notes\\plan.txt': 'a'.repeat(64) } }), { code: 'QUEUED_REQUEST_ATTACHMENT_INVALID' });
   assert.equal(queue.items.length, 0);
 });
 

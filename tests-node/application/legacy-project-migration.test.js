@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createLegacyProjectMigrationApplyUseCase, createLegacyProjectMigrationPlanUseCase } from '../../src/application/legacy-project-migration.js';
+import { createLegacyProjectMigrationApplyUseCase as createApplyUseCase,
+  createLegacyProjectMigrationPlanUseCase as createPlanUseCase } from '../../src/application/legacy-project-migration.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
+
+const createLegacyProjectMigrationPlanUseCase = (options) => createPlanUseCase({ pathApi: path, hashText: hashUtf8Sha256, ...options });
+const createLegacyProjectMigrationApplyUseCase = (options) => createApplyUseCase({ pathApi: path, hashText: hashUtf8Sha256, ...options });
 
 test('migration planning scans only the explicitly supplied roots and remains read-only', async () => {
   const calls = [];
@@ -23,6 +28,15 @@ test('does not inspect any path until both explicit absolute roots pass validati
   let scans = 0;
   const planLegacyProjects = createLegacyProjectMigrationPlanUseCase({ scanProjects: async () => { scans += 1; return []; } });
   await assert.rejects(planLegacyProjects({ sourceRoot: path.resolve('old'), destinationRoot: 'relative' }), /absolute/u);
+  assert.equal(scans, 0);
+});
+
+test('Application migration planning requires injected path semantics before invoking the scanner', async () => {
+  const source = await readFile(new URL('../../src/application/legacy-project-migration.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /from\s+['"]node:path/u);
+  let scans = 0;
+  assert.throws(() => createPlanUseCase({ scanProjects: async () => { scans += 1; return []; } }), /path/u);
+  assert.throws(() => createPlanUseCase({ scanProjects: async () => { scans += 1; return []; }, pathApi: path }), /SHA-256/u);
   assert.equal(scans, 0);
 });
 

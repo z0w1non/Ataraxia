@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { createSessionSnapshotStore } from '../../src/application/session-snapshot-store.js';
 import { createNodeFileSystemAdapter } from '../../src/platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 
 async function containsSymbolicLink(directoryPath) {
   for (const entry of await readdir(directoryPath, { withFileTypes: true })) {
@@ -82,6 +83,7 @@ function setup({ files = {}, links = [], maxFiles, maxBytes, copyResultMismatch 
     },
   };
   const paths = {
+    normalizeLegacySessionWorkspace: createNodePathAdapter().normalizeLegacySessionWorkspace,
     resolveProjectPathFromSession: (session) => path.posix.resolve(session, '..', '..'),
     resolveProjectSettingsPathFromSession: (session) => path.posix.resolve(session, '..', '..', 'project.json'),
     pathsEqual: (left, right) => path.posix.resolve(left) === path.posix.resolve(right),
@@ -90,13 +92,14 @@ function setup({ files = {}, links = [], maxFiles, maxBytes, copyResultMismatch 
     resolveWorkspaceFilePath: (root, relative) => path.posix.resolve(root, relative),
     resolveSnapshotBlobDirectory: (root) => path.posix.resolve(root, 'blobs'),
     resolveSnapshotBlobPath: (root, sha256) => path.posix.resolve(root, 'blobs', `${sha256}.blob`),
+    resolveSnapshotBlobEntryPath: (blobDirectory, entryName) => path.posix.resolve(blobDirectory, entryName),
     isWithinDirectory(root, candidate) {
       const relative = path.posix.relative(path.posix.resolve(root), path.posix.resolve(candidate));
       return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.posix.sep}`) && !path.posix.isAbsolute(relative);
     },
   };
   return {
-    store: createSessionSnapshotStore({ fileSystem, paths, maxFiles, maxBytes }),
+    store: createSessionSnapshotStore({ fileSystem, paths, maxFiles, maxBytes, hashText: hashUtf8Sha256, createId: randomUUID }),
     fileSystem, paths, blobs, copies,
   };
 }
@@ -142,7 +145,7 @@ test('rejects a workspace entry whose resolved path escapes the workspace', asyn
     ...unsafe.paths,
     resolveWorkspaceFilePath: (_root, relative) => relative === 'outside.txt' ? '/session/outside.txt' : path.posix.resolve('/session/workspace', relative),
   };
-  const unsafeStore = createSessionSnapshotStore({ fileSystem: unsafe.fileSystem, paths });
+  const unsafeStore = createSessionSnapshotStore({ fileSystem: unsafe.fileSystem, paths, hashText: hashUtf8Sha256, createId: randomUUID });
 
   await assert.rejects(unsafeStore.captureWorkspace({ sessionPath: '/session' }), /escaped/i);
   assert.deepEqual(unsafe.copies, []);
@@ -197,6 +200,7 @@ test('persists base and completed manifests with verified task, state, and works
     };
     const store = createSessionSnapshotStore({
       fileSystem, paths: createNodePathAdapter(),
+      hashText: hashUtf8Sha256,
       getAvailableDiskBytes: async () => availableBytes,
       now: () => new Date('2026-12-06T10:00:00.000Z'), createId: () => String(++nextId).padStart(32, '0'),
     });
@@ -248,6 +252,16 @@ test('persists base and completed manifests with verified task, state, and works
     assert.equal(await adapter.readUtf8Text(path.join(workspacePath, 'notes.txt')), 'workspace bytes');
     assert.equal(await adapter.inspectPath(path.join(sessionPath, 'state.json')), null);
     assert.equal((await adapter.readJson(path.join(sessionPath, 'session.json'))).common_prompt, 'Session prompt');
+    const executionLockPath = path.join(sessionPath, '.ataraxia-run.lock');
+    await mkdir(executionLockPath);
+    try {
+      await assert.rejects(store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'base' }), {
+        code: 'SESSION_ACTIVITY_ACTIVE',
+      });
+      const restoredWhileHoldingLock = await store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0,
+        stage: 'base', sessionExecutionLockHeld: true });
+      assert.equal(restoredWhileHoldingLock.snapshot_stage, 'base');
+    } finally { await rm(executionLockPath, { recursive: true, force: true }); }
     const rollbackTask = { ...task, goal: 'state before failed restore' };
     const rollbackState = { cycle: 4, phase: 'Verifier', history: [], results: {} };
     const rollbackMetadata = { ...sessionMetadata, common_prompt: 'prompt before failed restore' };
@@ -384,7 +398,7 @@ test('restores a legacy absolute Windows workspace path from a verified snapshot
       entries: [{ kind: 'user_query', body: 'request', timestamp: '2026-12-10T00:00:00.000Z', entry_id: '11111111-1111-4111-8111-111111111111' }] }), { encoding: 'utf8', flag: 'wx' });
 
     const adapter = createNodeFileSystemAdapter();
-    const store = createSessionSnapshotStore({ fileSystem: adapter, paths: createNodePathAdapter(),
+    const store = createSessionSnapshotStore({ fileSystem: adapter, paths: createNodePathAdapter(), hashText: hashUtf8Sha256,
       createId: () => randomUUID().replaceAll('-', '') });
     const saved = await store.saveTurnSnapshot({ sessionPath, stage: 'base', queryBody: 'request', queryEntryIndex: 0 });
     const legacyTask = { name: 'session-1', working_directory: 'F:\\ChatGPT\\Ataraxia\\projects\\OldProject\\sessions\\session-1\\workspace',

@@ -77,3 +77,13 @@ test('GUI smokeは画像結果の値と挿入操作が同時に有効になる�
   assert.match(source, /mediaToolsDiagnostics: mediaToolsGuiResult/u,
     'mediaの表示値・status・編集可否を失敗診断に含めてください');
 });
+
+test('マイクのGUIスモークは合成RendererではなくChromium取得音声からWAVを作る', async () => {
+  const source = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  const mediaSmoke = source.slice(source.indexOf('const mediaToolsGuiResult = await'), source.indexOf('const expandedComposerEscapeOpen ='));
+  assert.doesNotMatch(mediaSmoke, /defineProperty\(navigator, 'mediaDevices'|window\.AudioContext\s*=/u,
+    'getUserMediaとAudioContextをGUIスモーク用fakeで置き換えず、Chromiumの実API経路を通してください');
+  assert.match(mediaSmoke, /chromiumWaveValidated/u, '実取得したWAVの判定結果をGUI受け入れ条件へ含めてください');
+  assert.match(source, /registerMainFrameMicrophonePermissionHandlers/u,
+    'Electron permission request/checkの両方を安全な共通登録で設定してください');
+});

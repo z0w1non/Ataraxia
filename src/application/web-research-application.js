@@ -1,5 +1,6 @@
 import { createSearxngSearchUrl, extractWebPageHtml, normalizeSearxngResults,
   validatePublicHttpsPageUrl, validateWebSearchEndpoint } from '../domain/web-research.js';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 
 const maximumResponseBytes = 1_048_576;
 
@@ -42,7 +43,7 @@ export function createWebResearchApplication({ getSettings, saveSettings, search
     const url = createSearxngSearchUrl(settings.endpoint, query, settings.maximumResults);
     const response = await searchJson(url, { timeoutMs: 12_000, maxResponseBytes: maximumResponseBytes });
     if (!response || response.status !== 200 || contentType(response.contentType) !== 'application/json'
-        || typeof response.body !== 'string' || Buffer.byteLength(response.body, 'utf8') > maximumResponseBytes) {
+        || typeof response.body !== 'string' || utf8ByteLength(response.body) > maximumResponseBytes) {
       throw invalid('SearXNG response is invalid or exceeds its configured limit', 'WEB_SEARCH_RESPONSE_INVALID');
     }
     let payload;
@@ -56,7 +57,7 @@ export function createWebResearchApplication({ getSettings, saveSettings, search
     if (!response || !Number.isInteger(response.status) || response.status < 200 || response.status >= 300
         || !['text/html', 'application/xhtml+xml'].includes(contentType(response.contentType))
         || typeof response.finalUrl !== 'string' || response.finalUrl !== url
-        || typeof response.body !== 'string' || Buffer.byteLength(response.body, 'utf8') > maximumResponseBytes) {
+        || typeof response.body !== 'string' || utf8ByteLength(response.body) > maximumResponseBytes) {
       throw invalid('Webpage response is invalid, redirected, or exceeds its configured limit', 'WEB_PAGE_RESPONSE_INVALID');
     }
     const extracted = extractWebPageHtml(response.body, 20_000);

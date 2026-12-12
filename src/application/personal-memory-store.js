@@ -1,4 +1,5 @@
 import { createPersonalMemoryCatalog, validatePersonalMemoryCatalog } from '../domain/personal-memory.js';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 
 export function createPersonalMemoryStore({ filePath, fileSystem } = {}) {
   if (typeof filePath !== 'string' || !filePath.trim()
@@ -15,7 +16,7 @@ export function createPersonalMemoryStore({ filePath, fileSystem } = {}) {
     },
     async save(catalog) {
       const validated = validatePersonalMemoryCatalog(catalog);
-      if (Buffer.byteLength(JSON.stringify(validated), 'utf8') > 2_097_152) {
+      if (utf8ByteLength(JSON.stringify(validated)) > 2_097_152) {
         throw Object.assign(new RangeError('Personal memory catalog exceeds 2 MiB.'), { code: 'PERSONAL_MEMORY_SIZE_LIMIT' });
       }
       await fileSystem.writeJsonAtomically(filePath, validated);

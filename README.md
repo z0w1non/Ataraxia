@@ -28,7 +28,7 @@ Reporterはタスクの`constraints`を受け取り、最終回答に明示さ�
 
 応答候補を会話メニューからお気に入りへ追加・解除できます。状態は選択した候補に結び付き、ローカルの会話データだけに保存されます。
 
-会話のMarkdown表示は選択・コピー可能で、見出しやコードに加えて表、打消し線、読み取り専用チェックリスト、制限したMermaidフローチャート、シーケンス図、クラス図、LaTeXとAsciiMath数式（矩形行列を含む）を表示します。対応外の図表・数式構文はコードとして残します。HTML、スクリプト、リンク先は実行しません。 回答のコンテキストメニューから完全なコードブロックだけをまとめてコピーできます。前後の文章やfenceは含めず、コードの実行は行いません。会話に表示されたユーザー依頼、ロール結果、最終回答は、個別にMarkdownファイルへ書き出せます。
+会話のMarkdown表示はChromium DOMとSVG/MathMLで描画し選択・コピー可能で、見出しやコードに加えて表、打消し線、読み取り専用チェックリスト、制限したMermaidフローチャート、シーケンス図、クラス図、LaTeXとAsciiMath数式（矩形行列を含む）を表示します。対応外の図表・数式構文はコードとして残します。HTML、スクリプト、リンク先は実行しません。 回答のコンテキストメニューから完全なコードブロックだけをまとめてコピーできます。前後の文章やfenceは含めず、コードの実行は行いません。会話に表示されたユーザー依頼、ロール結果、最終回答は、個別にMarkdownファイルへ書き出せます。
 
 ユーザークエリに明示的な改行がある場合は入力欄を拡大して編集できます。編集は入力欄へ同期され、閉じても送信前の下書きとして残ります。
 
@@ -68,7 +68,6 @@ GUIから実行完了後に工程・ロール別の入力、実際のCompletion�
 
 「workspace画像をcaption」から現在のSession workspace内のPNG、JPEG、WebPを選択できます。画像入力対応を宣言した選択中のOpenAI互換loopbackモデルで説明し、生成文は編集・破棄後に明示操作で依頼欄へ挿入します。自動送信はしません。別のcaptioningモデルや接続先は追加せず、通常の画像入力と同じローカルモデルを使います。
 
-Ataraxiaはローカルモデルを使うデスクトップエージェントです。PowerShell/WPF基盤からElectron、Node.js、Chromiumへ段階移行しています。現在のNode側には会話、プロジェクト／セッション、モデル接続profile、生成設定と一部の外部連携があり、workflowでは上限付きworkspaceテキスト/PDF/EPUB参照検索を利用者向けRole入力へ追加します。Embedding検索は選択中profileのloopback endpointとEmbedding model IDを明示設定した場合だけ使用し、同一source・query・profile・上限の結果を実行中にcacheします。明示添付、inventory検索、OS別の反復検証などの残機能と移行条件は[移行台帳](docs/NODEJS_MIGRATION_TRACEABILITY.md)と[再設計計画](docs/ARCHITECTURE_REDESIGN.md)に記録しています。現在の会話実行モデルとデータ仕様は[技術仕様書](docs/SPECIFICATION.md)に定義しています。第三者依存のライセンス通知は[第三者ソフトウェア通知](docs/THIRD_PARTY_NOTICES.md)にあります。
 
 Reporterによる完了済み回答には「回答の続きを生成」を使えます。これは前段の作業ロールやコマンドを再実行せず、記録済みの結果からReporterだけを再実行します。実行に失敗した場合は作業状態を送信前へ戻し、依頼文を残して再送できるようにします。最新依頼の再生成、応答候補の切替、会話メッセージの次回文脈への包含切替、分岐、SillyTavern会話のインポート・エクスポートと、ChatGPT `conversations.json`のアクティブ枝およびClaude `conversations.json`のテキスト履歴、ChatbotUI v1のテキスト履歴とLibreChat会話JSONの末尾枝とOpen WebUI JSONのアクティブ枝と対応するタグ・固定・アーカイブ状態を選択して取り込む機能も利用できます。長い履歴は最新40項目から表示し、操作で20項目ずつ遡って追加できます。これは表示だけのページングで、保存・検索・モデル入力の履歴を変えません。会話データは整数の`schema_version=1`を使い、版のない旧データは読み込み時に内容を保持して読み取り専用で移行します。未知の版、不正な`entries`形式、候補参照の不整合、必須entry値の型不正、重複または不正なentry ID、前方または存在しないentryへの親参照は読み込みを拒否します。新しい依頼は直前entryの安定UUIDを親として保持し、分岐には配列位置と分岐元entry UUIDを記録します。JSONLエクスポートと再インポートもentryの親参照を維持します。各応答候補には、利用したローカルプロトコル、APIモデルIDまたはモデルファイル名、接続プロファイル、生成プリセット、生成パラメーターと思考モードを結び付けて保存し、JSONLの書き出し・再取込でも引き継ぎます。認証情報や任意の設定項目は記録しません。entryのkindは拡張可能で、未知の追加プロパティも保持します。
 
@@ -97,11 +96,13 @@ Reviewerの所見を受けたImproverが修正案を返す場合、Improverの�
 ## 必要な環境
 
 - 既存のWindows PowerShell/WPF経路: Windows PowerShell 5.1 または PowerShell 7 以降
-- 移行中のElectron経路: Node.js 22以降とnpm。依存関係を `npm ci` で準備した開発checkoutから `npm start` で起動します。Windowsではinstall後にElectron runtimeのAppContainer読取権を設定し、Windows smokeは所有する一時領域にも実行時ACLを付けてChromium sandboxを有効にしたまま起動します
+- 移行中のElectron経路: ソースcheckoutとstandalone CLIはNode.js 22以降とnpmが必要です。継続CIではNode.js 22.x/24.xをWindows/macOS/Linuxで反復します。依存関係を `npm ci` で準備した開発checkoutから `npm start` で起動します。Windowsではinstall後にElectron runtimeのAppContainer読取権を設定し、Windows smokeは所有する一時領域にも実行時ACLを付けてChromium sandboxを有効にしたまま起動します
 - ローカルのGGUFモデルを使うKoboldCpp
 - 既存WPF GUIを使う場合はWindowsデスクトップ版PowerShell
 
-Node.js/Electron経路のモデル設定には、配置済みGGUF・音声認識・Embeddingモデル一覧の手動更新と選択、KoboldCpp公式最新版の取得・検証・配置、設定済みモデルでの明示起動・停止があります。モデル自体は自動取得しません。起動はモデルのロード完了をローカルAPIで確認し、失敗・終了状態を `%LOCALAPPDATA%/Ataraxia/logs` 相当のアプリログへ記録します。 Executorのworkspace差分とcommand allowlist検査はRole生成の再試行境界に含め、拒否理由を修正要求へ返してから、承認された候補だけをcommit直前に再検証します。実KoboldCppを使う起動検証、Windows以外の実行、配布物の動作は未確認です。 Windows上の合成Process Tree smokeでは、timeout時に許可コマンドの親子プロセスをともに終了することを確認します。PowerShell/WPF経路を含む残機能・検証状況・撤去条件は[移行台帳](docs/NODEJS_MIGRATION_TRACEABILITY.md)と[再設計計画](docs/ARCHITECTURE_REDESIGN.md)に記録しています。
+Node.js/Electron経路のモデル設定には、配置済みGGUF・音声認識・Embeddingモデル一覧の手動更新と選択、KoboldCpp公式最新版の取得・検証・配置があります。GUI起動時にKoboldCpp実行ファイルがなければ公式最新版を検証して配置し、設定済みモデルで起動します。既に導入済みの場合もGUI起動時に起動します。モデル自体は自動取得しません。起動はモデルのロード完了をローカルAPIで確認し、失敗・終了状態を `%LOCALAPPDATA%/Ataraxia/logs` 相当のアプリログへ記録します。Executorのworkspace差分とcommand allowlist検査はRole生成の再試行境界に含め、拒否理由を修正要求へ返してから、承認された候補だけをcommit直前に再検証します。実KoboldCppを使う起動検証、Windows以外の実行、配布物の動作は未確認です。Windows上の合成Process Tree smokeでは、timeout時に許可コマンドの親子プロセスをともに終了することを確認します。PowerShell/WPF経路を含む残機能・検証状況・撤去条件は[移行台帳](docs/NODEJS_MIGRATION_TRACEABILITY.md)と[再設計計画](docs/ARCHITECTURE_REDESIGN.md)に記録しています。
+
+ユーザーデータ、起動失敗ログ、Workflowログ、診断bundleの保存先とProcess Runner／Process Treeの作業directory・終了tool pathは共有Node Path Adapterで解決し、Windows/macOS/Linuxごとのpath規則を同じAdapterから使います。
 
 ## 初期設定
 
@@ -127,7 +128,7 @@ pwsh -File .\scripts\Initialize-KoboldCpp.ps1
 
 初期化スクリプトの既定値 `-Build auto` は、WindowsがNVIDIAディスプレイアダプターを報告した場合はCUDA版、それ以外では `nocuda` 版を選びます。必要なら `-Build cuda`、`-Build nocuda`、`-Build oldpc` を指定します。ダウンロード後にKoboldCppを起動するには `-Launch` を追加します。
 
-モデルは利用者が選び、`models/` 以下へ配置して `paths.model_file` に設定します。Ataraxiaはモデルをダウンロード・推奨しません。モデル設定では任意の音声文字起こしモデル（`.bin`または`.gguf`）と埋め込みモデル（`.gguf`）も選べます。補助モデルは主モデルと同じ配置先に限定し、主モデルdirectory変更時に既存ファイルの有無を検査してから設定します。選択したモデルはモデル配置先内の相対パスで保存し、KoboldCpp起動時に`--transcribemodel`と`--embeddingsmodel`として渡します。空欄なら対応機能は無効です。埋め込みを接続プロファイルで使うには、`embedding_model_id`へロード済みモデルIDを設定します。Ataraxiaはモデルをダウンロード・推奨しません。主要モデル群向けの生成プリセットはGitで管理されます。利用者による変更、選択、追加プリセットは `%LOCALAPPDATA%\Ataraxia\model-parameter-presets.json` に保存され、すべてのプロジェクトとモデルで共有されます。セッションメニューから個別の生成プリセットも選べます。選択値はセッション内にsnapshot保存され、共有設定や他セッションには影響しません。`@default`で共有プリセットへ戻せます。モデルファイルと同名のJSONは読み込みません。
+モデルは利用者が選び、`models/` 以下へ配置して `paths.model_file` に設定します。Ataraxiaはモデルをダウンロード・推奨しません。モデル設定では任意の音声文字起こしモデル（`.bin`または`.gguf`）と埋め込みモデル（`.gguf`）も選べます。補助モデルは主モデルと同じ配置先に限定し、主モデルdirectory変更時に既存ファイルの有無を検査してから設定します。選択したモデルはモデル配置先内の相対パスで保存し、KoboldCpp起動時に`--transcribemodel`と`--embeddingsmodel`として渡します。空欄なら対応機能は無効です。埋め込みを接続プロファイルで使うには、`embedding_model_id`へロード済みモデルIDを設定します。Ataraxiaはモデルをダウンロード・推奨しません。設定画面では生成parameterの数値欄と停止文字列を個別に編集でき、入力値域はDomainで共有する検証規則に従います。主要モデル群向けの生成プリセットはGitで管理されます。利用者による変更、選択、追加プリセットは `%LOCALAPPDATA%\Ataraxia\model-parameter-presets.json` に保存され、すべてのプロジェクトとモデルで共有されます。セッションメニューから個別の生成プリセットも選べます。選択値はセッション内にsnapshot保存され、共有設定や他セッションには影響しません。`@default`で共有プリセットへ戻せます。モデルファイルと同名のJSONは読み込みません。
 
 ## GUI
 
@@ -135,7 +136,7 @@ pwsh -File .\scripts\Initialize-KoboldCpp.ps1
 
 MCP連携のNode.js/Electron移行は進行中です。stdioとStreamable HTTPでサーバー設定、明示的なtools/list取得、サーバー・ツール・全引数を確認するtools/callの個別承認、未検証結果の別表示に対応します。HTTPはloopbackまたはHTTPSに制限し、redirect、過大応答、非対応protocolを拒否します。stdioはコマンド許可ID・引数規則を検証し、shellなしで起動して環境変数をcurateします。resources一覧・template・読取とprompts一覧・schema検証付き取得を明示操作で行い、読み取り専用previewから利用者が選んだ場合だけComposerへ挿入します。Windows上の127.0.0.1実サーバーとのtools/resources/prompts HTTP統合smokeとWindowsデスクトップGUIでのprompt表示・明示挿入smokeは通過済みです。OAuth、外部MCP server、macOS/Linuxは未確認です。
 
-同じ「ツール」タブからOpenAPI 3.0／3.1 JSON仕様を登録し、宣言されたHTTP操作を手動で実行できます。仕様と操作先は登録URLと同一originに制限し、各要求の送信前にmethod、URL、headers、bodyを個別確認します。応答は未検証データとして表示し、明示操作を選ぶまで会話へ挿入しません。Bearer認証とheader API keyはスキーム名ごとにWindows資格情報保管庫へ保存し、確認画面では値を伏せます。query／cookie API key、OAuth、複数schemeを同時要求する認証、YAML仕様、外部`$ref`、未対応schemaやparameter serializationは拒否します。HTTP redirectは追跡せず、仕様・要求・応答サイズと通信時間に上限を設けます。通常の会話やモデルからOpenAPI操作を自動実行しません。
+同じ「ツール」タブからOpenAPI 3.0／3.1 JSON仕様を登録し、宣言されたHTTP操作を手動で実行できます。仕様と操作先は登録URLと同一originに制限し、各要求の送信前にmethod、URL、headers、bodyを個別確認します。入力Schemaでは`allOf`、`anyOf`、`oneOf`、`not`を含むJSON Schemaを検証します。応答は未検証データとして表示し、明示操作を選ぶまで会話へ挿入しません。Bearer認証とheader API keyはスキーム名ごとにWindows資格情報保管庫へ保存し、確認画面では値を伏せます。query／cookie API key、OAuth、複数schemeを同時要求する認証、YAML仕様、外部`$ref`、未対応schemaやparameter serializationは拒否します。HTTP redirectは追跡せず、仕様・要求・応答サイズと通信時間に上限を設けます。通常の会話やモデルからOpenAPI操作を自動実行しません。
 
 会話領域の「一時会話」ボタンは、セッション履歴やワークスペースを作らず、選択中のローカルモデルと短い揮発会話を行います。会話本文はアプリのメモリ内だけにあり、Coreワークフロー、ツール、ファイル添付へ渡しません。ダイアログを閉じると会話を破棄します。
 
@@ -170,15 +171,31 @@ Electron版の起動失敗・未処理例外はダイアログを表示せず診
 
 実装・レビューで共通に使う設計方針は[設計原則と実装方針](docs/DESIGN_PRINCIPLES.md)に集約しています。製品要求は[要求一覧](docs/REQUIREMENTS.md)、観測可能な現在の機能仕様は[技術仕様書](docs/SPECIFICATION.md)を参照してください。
 
-Electron/Node.js側のヘッドレスsuiteは `npm test` で実行します。実プロセス・loopback・Electron画面を使う`npm run smoke:*`は単体suiteと分離しています。現在の利用者向けbundleはWindows x64の`Ataraxia.exe`だけで、`npm run package:desktop`はWindows x64以外のtargetを拒否し、`dist/electron-windows-x64/Ataraxia-win32-x64/Ataraxia.exe`へ生成します。macOS/Linux用bundleは全機能移行後に用意し、CIのmacOS/Linux packaged smokeは一時生成・起動・削除する検証物です。実際のbundle起動とGUI操作を含む継続smokeは `npm run smoke:packaged-electron` です。`tests-node/evidence/`はcheckoutに保持せず、ローカル実行後に一時出力と空ディレクトリを削除します。pushとpull requestで反復するCI suiteとrunごとのArtifactを、継続動作を確認する根拠として提出します。Artifactは14日間保存し、CI runが未実行のOSは継続確認済みと扱いません。単発実行を継続保証とは扱いません。KoboldCppプロセス境界の明示統合確認は `npm run smoke:koboldcpp-process` です。これは合成Node子プロセスを使い、KoboldCpp本体の動作を保証しません。
+Electron/Node.js側のヘッドレスsuiteは `npm test` でGit上の変更pathに影響するtest fileだけをstandalone Nodeで実行し、全件実行は`npm run test:all`で行います。`npm run test:node-suite -- gui-foundation`のように`tests-node/test-suites.json`で定めた責務単位を選択できます。GUI suiteは基盤、プロジェクト・セッション、連携、会話、Workflow表示、横断契約、Electron runtimeに分かれます。全test fileのsuite割当漏れ・重複と、Domain/Application/Platformのmodule対応およびGUI source mappingはsuite catalog testで検査します。`npm run test:electron-node`でElectron同梱Node runtimeでも全test fileを反復します。実プロセス・loopback・Electron画面を使う`npm run smoke:*`は単体suiteと分離しています。現在の利用者向けbundleはWindows x64の`Ataraxia.exe`だけで、`npm run package:desktop`はWindows x64以外のtargetを拒否し、`dist/electron-windows-x64/Ataraxia-win32-x64/Ataraxia.exe`へ生成します。macOS/Linux用bundleは全機能移行後に用意し、CIのmacOS/Linux packaged smokeは一時生成・起動・削除する検証物です。実際のbundle起動とGUI操作を含む継続smokeは `npm run smoke:packaged-electron` です。`tests-node/evidence/`はcheckoutに保持せず、ローカル実行後に一時出力と空ディレクトリを削除します。pushとpull requestで反復するCI suiteとrunごとのArtifactを、継続動作を確認する根拠として提出します。Artifactは14日間保存し、CI runが未実行のOSは継続確認済みと扱いません。単発実行を継続保証とは扱いません。KoboldCppプロセス境界の明示統合確認は `npm run smoke:koboldcpp-process` です。これは合成Node子プロセスを使い、KoboldCpp本体の動作を保証しません。
 
-Node CLIは `npm run cli -- new "セッション名" --project ProjectName` でSessionを作成し、`npm run cli -- run <session-id> "依頼" --steps 1` で段階数を制限してWorkflowを開始できます。続きは `npm run cli -- resume <session-id>`、または `npm run cli -- step <session-id>` で進めます。完了済みWorkflowのReporterだけを再実行する場合は `npm run cli -- run <session-id> "回答への追加指示" --continue-reporter` を使います。この操作は保存済みの元依頼と先行Role結果を維持します。`run` と `resume` は必要に応じて `--steps 1` などを受け付けます。各コマンドはJSONを標準出力へ返し、Workflowのtask/stateはNode Storeへ保存します。CLIとElectronは共有のAgent Workflow Runtimeを使います。CLI固有の会話履歴・復帰点操作など、PowerShell側との全機能同等性はまだ未完了です。
+Node CLIは `npm run cli -- new "セッション名" --project ProjectName` でSessionを作成し、`history <session-id>` で保存済みConversationを読み取り専用JSONとして取得できます。`export <session-id> markdown` は既存のConversation Export Applicationで形式別に出力し、JSON結果を標準出力へ返します（形式: `json`、`jsonl`、`training_jsonl`、`text`、`markdown`、`csv`）。`import <file.json|file.jsonl|chatgpt.zip>` は指定Projectに会話を新しいSessionとして追加します。ファイルに複数会話がある場合は `--conversation <id>` で対象を選びます。復帰点は `checkpoints <session-id>` で列挙し、`checkpoint-create <session-id> "名前"` で作成します。復元と削除は `checkpoint-restore <session-id> "名前" --confirm`、`checkpoint-delete <session-id> "名前" --confirm` のように明示確認を付けます。`run <session-id> "依頼" --steps 1` で段階数を制限してWorkflowを開始でき、続きは `resume` または `step` で進めます。`run`、`resume`、`step`には`--capture-prompt-inspection`を指定でき、上限付きで検査イベントを収集してJSON結果へ含めます。完了済みWorkflowのReporterだけを再実行する場合は `run <session-id> "回答への追加指示" --continue-reporter` を使います。この操作は保存済みの元依頼と先行Role結果を維持します。各コマンドはJSONを標準出力へ返し、Workflowのtask/stateはNode Storeへ保存します。CLIとElectronは共有のAgent Workflow RuntimeとSnapshot Management Applicationを使います。Conversationの編集・分岐などCLI固有操作の同等性は移行中です。
+
+Conversation importのDomainはNode暗号APIと`Buffer`に依存しません。Open WebUI安定ID用SHA-256はCompositionから`hashText` Portとして注入し、JSON/JSONLのbyte上限はWeb `TextEncoder`で計算します。ElectronとNode CLIは同じNode SHA-256 Adapterを利用します。
+
+MCP OAuth PKCEの乱数生成、S256 challenge、callback stateの定時間比較はNode Platform Adapter経由でApplicationへ注入します。PKCE DomainとOAuth transaction ApplicationはNode暗号APIと`Buffer`に依存せず、token応答の64 KiB上限はWeb `TextEncoder`で数えます。
+
+共通化したDomain文字列byte上限はUTF-8 byte length helperでWeb `TextEncoder`を使って計算します。ZIPの構造読取は`DataView`、media signatureとBase64は`Uint8Array`およびWeb binary APIで扱い、DomainからNode `Buffer`を除去しました。
 
 Electronのpackage entryは`src/electron/bootstrap.js`です。Main依存の評価前に起動診断ログを準備し、Main module import失敗・未処理例外・Promise拒否をWindowsでは`%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl`へ、他OSではElectron userData配下へ記録します。起動例外のdialog表示は行いません。Windows実Runtimeおよび可視GUI smokeを反復テストへ含めています。
 
-Node版のworkspace snapshotはリンクを除外し、directory entryを最大100,000件まで走査します。超過時はhash・本文読込前に失敗し、巨大な作業対象による無制限な一覧作成を防ぎます。
+成果物プレビュー、外部モデルparameter preset、Msty/SillyTavern prompt、Agent profile、Knowledge import、複数モデル比較、JSON repairのDomain/ApplicationはSHA-256計算を実行基盤へ委譲し、Node.jsの暗号APIを直接参照しません。Electron Main CompositionがNode SHA-256 Adapterを注入します。JSON repairは元・backup・staged・final bytesの同一性を同じbyte hash Portで検証し、候補JSONは共通Web `TextEncoder`で符号化します。SillyTavern PNG profile importは`Uint8Array`とWeb binary APIsを使います。stable ID、review fingerprint、比較prompt hash、JSON repairの原本検証を維持します。
 
-旧タスク実行基盤の一部は移行比較用に残っていますが、Electronの現行実行経路はNode.js ApplicationとPlatform Adapterを使います。作業対象の安全性とコマンド許可はworkspace change adapterとcommand policyで検証します。大きなMarkdown、テキスト、JSONなどはローカルBM25で該当段落を検索して各ロールへ参考資料として渡します。相対パス、行範囲、SHA-256を記録し、本文は信頼されていないデータとして扱います。走査量、抜粋数、コンテキスト量には`configs/agent-harness.json`の上限を適用し、同じ実行中は対象ファイルの内容hashと依頼文が変わらない検索結果をメモリ内で再利用します。既定では埋め込み計算も通信も行いません。接続プロファイルにローカル埋め込みモデルIDを明示した場合だけ、同じループバック接続先の`/v1/embeddings`を使って意味検索します。GUI設定画面からグローバル許可規則と現在のタスクに対するコマンド承認を編集でき、承認は許可規則のfingerprintに結び付きます。モデル出力は許可設定を変更できません。
+Knowledge Base ZIPのDomainはraw-deflate展開を上限付きPortへ委譲し、Node Platform Adapterが`node:zlib`を使って16,385 byte以下で展開します。Domainで16 KiBのentry上限、長さ、CRCを検証し、Node圧縮APIをDomainへ持ち込みません。
+
+Node版のworkspace snapshotはリンクを除外し、directory entryを最大100,000件まで走査します。超過時はhash・本文読込前に失敗し、巨大な作業対象による無制限な一覧作成を防ぎます。ターンmanifestの依頼hashはStoreから注入するSHA-256 Portで計算し、DomainはNode cryptoへ依存しません。
+
+旧タスク実行基盤の一部は移行比較用に残っていますが、Electronの現行実行経路はNode.js ApplicationとPlatform Adapterを使います。Sessionのtask file名と保存先の検証、Node test evidenceのファイル名判定は注入されたNode Path APIの`basename`・解決・包含判定を使い、機能層がOS別の区切り文字を独自解釈しません。旧Projectデータ移行CLIのplan fingerprintもApplicationから注入するSHA-256 Portで計算し、DomainはNode暗号APIへ直接依存しません。作業対象の安全性とコマンド許可はworkspace change adapterとcommand policyで検証します。大きなMarkdown、テキスト、JSONなどはローカルBM25で該当段落を検索して各ロールへ参考資料として渡します。相対パス、行範囲、SHA-256を記録し、本文は信頼されていないデータとして扱います。走査量、抜粋数、コンテキスト量には`configs/agent-harness.json`の上限を適用し、同じ実行中は対象ファイルの内容hashと依頼文が変わらない検索結果をメモリ内で再利用します。既定では埋め込み計算も通信も行いません。接続プロファイルにローカル埋め込みモデルIDを明示した場合だけ、同じループバック接続先の`/v1/embeddings`を使って意味検索します。GUI設定画面からグローバル許可規則と現在のタスクに対するコマンド承認を編集でき、承認は許可規則のfingerprintに結び付きます。モデル出力は許可設定を変更できません。
+
+Application層はNode組込みmoduleや`Buffer`を直接参照せず、暗号hash・識別子生成・UTF-8 byte長などをComposition rootからPortとして受け取ります。JSON schema内の値比較はApplication内のJSON規則で行い、Node固有APIの比較実装に依存しません。境界回帰testでApplication全体のNode組込みimportと`Buffer`参照を検査します。
+
+ElectronのAgent profile／Knowledge／Msty file import Adapterは、filesystemからのbinary読込にWeb標準`Uint8Array`と`TextDecoder`を使います。Conversation exportは`TextEncoder`でUTF-8 bytesを作り、filesystem portへ`Uint8Array`を渡します。Node `Buffer`の具象型に依存せず、実際のbyte長照合と不正UTF-8拒否を維持します。
+
+マイク診断のWAV base64はWeb `atob`と`DataView`で検証し、base64の正規padding bitとRIFF/PCM headerを確認します。
 
 ## エージェントの処理と表示
 
@@ -190,13 +207,21 @@ Executorの差分では `operations[].lines` の各要素を論理1行として�
 
 Coreは同じ責務を重複ロールで表現せず、利用者が別々の作業パスを明示した場合にだけ同じロールを再度選びます。計画内容を設計するPlanner結果と、依頼された計画書ファイルなどの成果物を作成するExecutorの仕事も区別します。ファイル成果物が明示された依頼には、Plannerを使う場合もExecutorを含めます。変更後の成果物をレビュー・監査・検証するロールはExecutorの後に実行し、作成前の影響評価はExecutorの前に実行します。
 
-プロジェクトはテスト駆動で開発します。Node.jsのヘッドレスsuiteは次で実行できます。
+プロジェクトはテスト駆動で開発します。Node.jsのヘッドレスsuiteは、既定ではGit上の変更pathに対応するsuiteだけを選択します。すべてのsuiteを実行するときは`npm run test:all`を使います。
 
 ```powershell
 npm test
 ```
 
-PowerShellで記された以下の実モデルE2EとWPF検証手順は、移行中の旧基盤との比較資料です。現行Electron/Node.jsの受け入れsuiteは`npm test`と明示実行する`npm run smoke:*`です。
+Electron同梱Node.js runtimeで同じsuiteを実行するには次を使います。CIではWindows・macOS・Linuxのmatrix各jobで両suiteを反復します。
+
+```powershell
+npm run test:electron-node
+```
+
+実KoboldCppと既存GGUFを使う任意のローカル統合テストは、環境変数`ATARAXIA_KOBOLDCPP_EXECUTABLE`と`ATARAXIA_KOBOLDCPP_MODEL`に絶対pathを設定して`npm run integration:koboldcpp-local-model`を明示実行します。ファイルを変更・取得せず、GUID所有一時working directoryから実プロセスとCompletionを確認します。実バイナリ・モデルを持たない通常suiteやCIでは実行しません。
+
+PowerShellで記された以下の実モデルE2EとWPF検証手順は、移行中の旧基盤との比較資料です。現行Electron/Node.jsの受け入れsuiteは変更範囲に応じた`npm test`、全件実行の`npm run test:all`、`npm run test:electron-node`と明示実行する`npm run smoke:*`です。
 
 直接質問の最小E2EはフラグなしでCoreからResearcher、Reporterまで実行し、日本語の最終回答に計算結果が含まれることを確認します。モデル回答の意味評価を広く代替するものではありません。
 
@@ -270,7 +295,7 @@ pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -IntentMatri
 
 `core-workflow-initial-holdout-2026-12.json` は、初回保留測定8/24（33.3%、ヒント有3/10、無ヒント5/14）の後、開発用チャレンジと意味カテゴリが重なることが分かったため、現在は初回測定済み開発データとして扱います。独立レビュー済みの最終評価集合ではありません。初回結果は履歴値として保持し、変更後の性能主張には使いません。次の保留評価には独立レビュー済みの新しいクエリを用意してください。手順・限界・測定条件は [Core信頼性検証計画](docs/CORE_RELIABILITY_PLAN.md) を参照してください。
 
-ユーザーが明示したセキュリティ監査については、ReporterがSecurity Reviewerのリスク水準と根拠付き要点も回答に含め、data_import E2Eがこれを照合します。Security Reviewerは証拠にない制御を「存在しない」と断定せず、裏付けなしに条件付き懸念の尤度を付けないよう定義しています。高・重大の構造化リスク水準は要約欄にも決定的に反映し、明示的矛盾は拒否します。検証結果は実際に確認した基準の範囲で報告し、構造検査を意味的正しさの保証として扱いません。成功したIntentMatrix測定は、モデルハッシュ・生成設定・集計・ケース単位の期待列、機械ヒント、生提案、実行列、正誤、時間を持つJSONを `runtime/koboldcpp/measurements/` に原子的に保存します。その他の成功した実モデルE2Eも、選択・実行ロール、各ロール結果、Verifier状態、Reporter回答、合成作業域内の生成ファイル本文とSHA-256を同じ場所へ保存します。結果JSONスキーマv6はロール別のモデル要求回数、出力拒否数、要求・文脈適合時間、token-count APIの呼出・完了・失敗数、合計時間、成功時token数、フォールバック結果に加え、Security Reviewer測定時は採点票ID・ハッシュ・許容リスク水準と、観測所見数・verify/mitigate要件・Reporter最終回答の必須／禁止パターン判定も保存します。これは限定的な機械判定であり独立意味採点ではありません。生成ファイル名は実行ごとに異なります。機械ヒント生成器だけをヘッドレス評価するには `npm run benchmark:core` を実行します。`-- --json` を付けるとケース単位結果をJSONで出力し、`--minimum-accuracy-percent 100` で最低一致率を指定できます。この結果は登録済みヒント契約との一致を測るもので、Coreの実モデル精度ではありません。`hint_roles` が空のケースはCore判断へ委譲する対象として別掲します。
+ユーザーが明示したセキュリティ監査については、ReporterがSecurity Reviewerのリスク水準と根拠付き要点も回答に含め、data_import E2Eがこれを照合します。Security Reviewerは証拠にない制御を「存在しない」と断定せず、裏付けなしに条件付き懸念の尤度を付けないよう定義しています。高・重大の構造化リスク水準は要約欄にも決定的に反映し、明示的矛盾は拒否します。検証結果は実際に確認した基準の範囲で報告し、構造検査を意味的正しさの保証として扱いません。成功したIntentMatrix測定は、モデルハッシュ・生成設定・集計・ケース単位の期待列、機械ヒント、生提案、実行列、正誤、時間を持つJSONを `runtime/koboldcpp/measurements/` に原子的に保存します。その他の成功した実モデルE2Eも、選択・実行ロール、各ロール結果、Verifier状態、Reporter回答、合成作業域内の生成ファイル本文とSHA-256を同じ場所へ保存します。結果JSONスキーマv6はロール別のモデル要求回数、出力拒否数、要求・文脈適合時間、token-count APIの呼出・完了・失敗数、合計時間、成功時token数、フォールバック結果に加え、Security Reviewer測定時は採点票ID・ハッシュ・許容リスク水準と、観測所見数・verify/mitigate要件・Reporter最終回答の必須／禁止パターン判定も保存します。これは限定的な機械判定であり独立意味採点ではありません。生成ファイル名は実行ごとに異なります。機械ヒント生成器だけをヘッドレス評価するには `npm run benchmark:core` を実行します。`-- --json` を付けるとケース単位結果をJSONで出力し、`--minimum-accuracy-percent 100` で最低一致率を指定できます。`-- --benchmark-file core-workflow-challenge-2026-12.json` は `tests/data/` 直下の別JSONを選択します。benchmark名はファイル名だけに制限され、親・子ディレクトリへのパス指定は拒否されます。このCLIは決定的なヒント契約評価用であり、実モデルE2E測定は行いません。この結果は登録済みヒント契約との一致を測るもので、Coreの実モデル精度ではありません。`hint_roles` が空のケースはCore判断へ委譲する対象として別掲します。
 
 Security Reviewerは条件付き所見の前提と、認証・経路公開・権限など影響を左右する入力上の未確定事項について、具体的な`verify`アクションを返す必要があります。実モデルでのケース別結果と制約は [Core信頼性検証計画](docs/CORE_RELIABILITY_PLAN.md) に記録しています。
 
@@ -307,6 +332,8 @@ npm run smoke:electron
 npm run smoke:packaged-electron
 ```
 
+実KoboldCppとGGUFモデルを使うCore Workflow E2Eは、`ATARAXIA_KOBOLDCPP_EXECUTABLE`と`ATARAXIA_KOBOLDCPP_MODEL`を絶対パスで設定し、`npm run integration:koboldcpp-workflow-e2e -- --case <case-id>`のように明示実行します。全benchmarkの実行は`--all`を指定します。結果は`runtime/koboldcpp/measurements/`へモデル・設定・seed・生提案・正規化列・実行Role・回答・検証根拠・合成workspace生成物とhashを含むJSONとして保存します。実モデル未実行の契約testやGUI smokeを、モデルE2E成功の代用にはしません。詳細は[テスト案内](tests/README.md)を参照してください。
+
 loopback、外部process、GUI、配布物の各smokeと実行境界は[テスト案内](tests/README.md)に記録しています。
 
 詳細は[技術仕様書](docs/SPECIFICATION.md)、[開発要件](docs/REQUIREMENTS.md)、[アーキテクチャ再設計資料](docs/ARCHITECTURE_REDESIGN.md)を参照してください。
@@ -316,7 +343,8 @@ loopback、外部process、GUI、配布物の各smokeと実行境界は[テス�
 | コンポーネント | ライセンス・用途 |
 |---|---|
 | KoboldCpp | GPL-3.0。ローカル推論サーバーとして利用。モデルは別途入手。 |
-| Newtonsoft.Json | MIT。配布バイナリをJSON処理に使用。 |
+| Newtonsoft.Json | MIT。旧PowerShell/WPF経路のJSON処理に使用。 |
+| Node.js、Electron、Chromiumおよびnpm依存 | 各上流ライセンスに従う。版、用途、通知の収録先は[第三者ライセンス通知](docs/THIRD_PARTY_NOTICES.md)を参照。 |
 | Ataraxia | MIT。 |
 
 ## 作業ロールの選択
@@ -340,6 +368,8 @@ Security Reviewerは提示された実装証拠から所見を構成します。
 
 Composerの「文章を比較」から現在の文章と変更案を2列で確認できます。差分を見てから明示的に変更案を入力欄へ適用します。比較・適用だけでは文章を送信、保存、エージェント実行しません。
 
+Node CLIの`rollback <session-id>`は、指定Sessionに残るworkspace変更journalを検証して未完了ファイル変更を元に戻します。journalがなければ何も変更せず、Session stateは最後に原子的保存された値を維持します。
+
 ## 会話分岐マップ
 
 同じ分岐群に複数セッションがある場合、会話ヘッダーの「会話マップ」から親子関係を確認できます。切り替える分岐を選び、「選択した分岐を開く」を押すとそのセッションを表示します。
@@ -347,3 +377,17 @@ Composerの「文章を比較」から現在の文章と変更案を2列で確�
 セッション行にマウスを置くと、保存済みの直近2ターンからユーザー依頼と選択中の応答を最大960文字でプレビューします。Tooltipを開いた時だけ読み込み、会話や作業状態は変更しません。
 
 文章の補完候補は選択中のローカルモデルへ下書きだけを送り、候補を編集・破棄・追加してから通常の送信操作を行えます。実モデルでの品質・通信とmacOS/Linuxでの画面動作は移行台帳に記録した未確認範囲です。
+
+KoboldCppのモデルファイル選択・起動計画もPlatform AdapterからOS別path規則を受け取ります。Domain規則はhost既定のpath解釈に依存しません。
+
+旧PowerShell版のProject dataを移すCLIは明示されたsource/destinationだけを走査します。dry-runで衝突・除外・content hashを確認し、plan hashが一致する承認済みcopy-only移行だけを適用します。移行rootの正規化と包含判定は実行OSのpath Adapter規則を使います。
+
+破損した利用者JSONの修復では、設定テンプレートとファイル位置の解決をElectron/Node.js側で行い、原本hashを注入byte Portで照合します。Domainの既定データ生成とJSON修復規則はファイルシステム・Node暗号API・Bufferに依存しません。
+
+コマンドallowlistの引数正規表現評価はNode Platform Adapter内のworkerで行い、1秒の期限を超えた場合はコマンドを拒否します。Domainの許可判定は実行threadの仕組みに直接依存しません。
+
+ChromiumのNarrationはシステム音声一覧が非同期で届く環境を考慮し、最大2秒だけ音声通知を待ちます。待機中に停止した場合は、遅れて届いたvoice通知から読み上げを開始しません。
+
+Nodeのパス抽象化はファイル選択・文書添付にも適用され、OS別のpath同一性で添付と自動検索結果を重複排除します。POSIXでは大文字小文字の違うファイル名を別として扱います。
+
+Electron起動時の設定と起動前診断は共通Node Path Adapterでパスを解決します。Windows source GUI smokeは最新変更後に85,525 msで成功し、表示・有効な31操作をすべて実行しました。

@@ -1,3 +1,5 @@
+import { utf8ByteLength } from './utf8-byte-length.js';
+
 const promptVersionLimit = 50;
 const componentLimit = 64;
 const componentIdPattern = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/u;
@@ -29,8 +31,8 @@ function validateComponentSnapshots(components) {
     ids.add(id.toLowerCase());
     if (typeof name !== 'string' || !name.trim() || name.length > 64 || /[\u0000-\u001f\u007f]/u.test(name) || !validUnicode(name)
         || typeof content !== 'string' || !content.trim() || !validUnicode(content)
-        || Buffer.byteLength(content, 'utf8') > 16_384) throw invalid('Prompt version component text is invalid.');
-    combinedBytes += Buffer.byteLength(content, 'utf8');
+        || utf8ByteLength(content) > 16_384) throw invalid('Prompt version component text is invalid.');
+    combinedBytes += utf8ByteLength(content);
     if (combinedBytes > 65_536) throw invalid('Prompt version component snapshots exceed 64 KiB.');
     if (!Number.isSafeInteger(order) || order < 0 || order > 1_000_000 || typeof enabled !== 'boolean' || !Array.isArray(roles)) {
       throw invalid('Prompt version component fields are invalid.');
@@ -59,7 +61,7 @@ export function validatePromptVersions(versions, scope) {
         || !/(?:Z|\+00:00)$/u.test(created_at)) {
       throw invalid('Prompt version owner or timestamp is invalid.');
     }
-    if (typeof common_prompt !== 'string' || !validUnicode(common_prompt) || Buffer.byteLength(common_prompt, 'utf8') > 65_536) {
+    if (typeof common_prompt !== 'string' || !validUnicode(common_prompt) || utf8ByteLength(common_prompt) > 65_536) {
       throw invalid('Prompt version common prompt is invalid.');
     }
     const validatedComponents = validateComponentSnapshots(prompt_components);

@@ -206,6 +206,23 @@ export function setConversationRequestStatus(conversation, requestId, status, { 
   return setConversationTurnStatus(updated, index, status, { expectedStatus });
 }
 
+export function setConversationEntryVisibility(conversation, entryIndex, expectedKind, expectedBody, includedInContext) {
+  const updated = validateConversation(conversation);
+  if (!Number.isSafeInteger(entryIndex) || entryIndex < 0 || entryIndex >= updated.entries.length
+      || !['user_query', 'assistant_report'].includes(expectedKind)
+      || typeof expectedBody !== 'string' || typeof includedInContext !== 'boolean') {
+    throw new TypeError('Conversation visibility update is invalid.');
+  }
+  const entry = updated.entries[entryIndex];
+  if (entry.kind !== expectedKind || entry.body !== expectedBody) {
+    throw Object.assign(new Error('Conversation entry no longer matches the requested visibility change.'), {
+      code: 'CONVERSATION_ENTRY_CHANGED',
+    });
+  }
+  entry.included_in_context = includedInContext;
+  return updated;
+}
+
 export function setConversationCandidateFavorite(conversation, requestId, candidateId, isFavorite) {
   const updated = validateConversation(conversation);
   if (typeof requestId !== 'string' || typeof candidateId !== 'string' || !candidateId.trim()

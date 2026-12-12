@@ -7,32 +7,32 @@ import { createChromiumNarrationAdapter } from '../../src/electron/narration-ren
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-test('Chromium narration adapter cancels active speech before speaking and supports stop', () => {
+test('Chromium narration adapter cancels active speech before speaking and supports stop', async () => {
   const calls = [];
   class Utterance { constructor(text) { this.text = text; } }
   const adapter = createChromiumNarrationAdapter({
     synthesis: { cancel: () => calls.push('cancel'), speak: value => calls.push(value.text) }, Utterance
   });
-  adapter.speak('回答です');
+  await adapter.speak('回答です');
   adapter.stop();
   assert.deepEqual(calls, ['cancel', '回答です', 'cancel']);
 });
 
-test('Chromium narration adapter rejects unavailable speech APIs and empty text', () => {
+test('Chromium narration adapter rejects unavailable speech APIs and empty text', async () => {
   assert.throws(() => createChromiumNarrationAdapter({ synthesis: {}, Utterance: null }));
   const adapter = createChromiumNarrationAdapter({ synthesis: { cancel() {}, speak() {} }, Utterance: class {} });
-  assert.throws(() => adapter.speak(' '));
+  await assert.rejects(adapter.speak(' '), TypeError);
 });
 
-test('Chromium narration adapter rejects an environment with no available voices before starting speech', () => {
+test('Chromium narration adapter rejects an environment with no available voices before starting speech', async () => {
   const calls = [];
   const adapter = createChromiumNarrationAdapter({
     synthesis: { getVoices: () => [], cancel: () => calls.push('cancel'), speak: () => calls.push('speak') },
-    Utterance: class { constructor(text) { this.text = text; } },
+    Utterance: class { constructor(text) { this.text = text; } }, voicesTimeoutMs: 10,
   });
 
-  assert.throws(() => adapter.speak('回答です'), /音声/u);
-  assert.deepEqual(calls, []);
+  await assert.rejects(adapter.speak('回答です'), /音声/u);
+  assert.deepEqual(calls, ['cancel']);
 });
 
 test('available Chromium voices are used and narration locale text is platform-neutral', async () => {
@@ -41,7 +41,7 @@ test('available Chromium voices are used and narration locale text is platform-n
     synthesis: { getVoices: () => [{ name: 'Test voice' }], cancel: () => calls.push('cancel'), speak: (value) => calls.push(value.text) },
     Utterance: class { constructor(text) { this.text = text; } },
   });
-  adapter.speak('Final answer');
+  await adapter.speak('Final answer');
   assert.deepEqual(calls, ['cancel', 'Final answer']);
 
   for (const locale of ['ja', 'en']) {
@@ -50,4 +50,56 @@ test('available Chromium voices are used and narration locale text is platform-n
     assert.doesNotMatch(messages.gui_narration_started, /Windows/u);
     assert.doesNotMatch(messages.gui_narration_unavailable, /Windows/u);
   }
+});
+
+test('waits for asynchronously loaded Chromium voices before starting narration', async () => {
+  const calls = [];
+  const listeners = new Set();
+  let voices = [];
+  const synthesis = {
+    getVoices: () => voices,
+    addEventListener: (_name, listener) => listeners.add(listener),
+    removeEventListener: (_name, listener) => listeners.delete(listener),
+    cancel: () => calls.push('cancel'),
+    speak: (utterance) => calls.push(utterance.text),
+  };
+  const adapter = createChromiumNarrationAdapter({ synthesis, Utterance: class { constructor(text) { this.text = text; } }, voicesTimeoutMs: 100 });
+  const speaking = adapter.speak('Delayed voice');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, ['cancel']);
+  voices = [{ name: 'Late platform voice' }];
+  for (const listener of listeners) listener(new Event('voiceschanged'));
+  assert.equal(await speaking, true);
+  assert.deepEqual(calls, ['cancel', 'Delayed voice']);
+  assert.equal(listeners.size, 0);
+});
+
+test('stopping while Chromium voices load prevents pending narration from starting', async () => {
+  const calls = [];
+  const listeners = new Set();
+  const synthesis = {
+    getVoices: () => [],
+    addEventListener: (_name, listener) => listeners.add(listener),
+    removeEventListener: (_name, listener) => listeners.delete(listener),
+    cancel: () => calls.push('cancel'),
+    speak: (utterance) => calls.push(utterance.text),
+  };
+  const adapter = createChromiumNarrationAdapter({ synthesis, Utterance: class { constructor(text) { this.text = text; } }, voicesTimeoutMs: 100 });
+  const speaking = adapter.speak('Must stay stopped');
+  await new Promise((resolve) => setImmediate(resolve));
+  adapter.stop();
+  assert.equal(await speaking, false);
+  for (const listener of listeners) listener(new Event('voiceschanged'));
+  assert.deepEqual(calls, ['cancel', 'cancel']);
+  assert.equal(listeners.size, 0);
+});
+
+test('rejects when asynchronous Chromium voice loading exceeds its finite deadline', async () => {
+  const listeners = new Set();
+  const adapter = createChromiumNarrationAdapter({ synthesis: {
+    getVoices: () => [], addEventListener: (_name, listener) => listeners.add(listener),
+    removeEventListener: (_name, listener) => listeners.delete(listener), cancel() {}, speak() {},
+  }, Utterance: class {}, voicesTimeoutMs: 10 });
+  await assert.rejects(adapter.speak('No platform voice'), /音声/u);
+  assert.equal(listeners.size, 0);
 });

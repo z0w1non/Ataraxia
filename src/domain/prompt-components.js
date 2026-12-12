@@ -1,3 +1,5 @@
+import { utf8ByteLength } from './utf8-byte-length.js';
+
 const systemManagedRoles = new Set(['core', 'router', 'context_compressor', 'session_namer']);
 const roleIdPattern = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/u;
 const componentIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
@@ -45,7 +47,7 @@ export function validatePromptComponents(components, availableRoleIds) {
     if (typeof content !== 'string' || !content.trim() || !validUnicode(content)) {
       throw invalid('Prompt component content must be non-empty valid Unicode text.');
     }
-    const contentBytes = Buffer.byteLength(content, 'utf8');
+    const contentBytes = utf8ByteLength(content);
     if (contentBytes > 16_384) throw invalid('Prompt component content exceeds 16 KiB.');
     totalBytes += contentBytes;
     if (totalBytes > 65_536) throw invalid('Combined prompt components exceed 64 KiB.');

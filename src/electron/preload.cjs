@@ -75,6 +75,7 @@ contextBridge.exposeInMainWorld(
     }),
     conversation: Object.freeze({
       get: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:conversation:get', projectName, sessionId),
+      countBodyTokens: (input) => ipcRenderer.invoke('ataraxia:conversation:count-body-tokens', input),
       searchRelated: (projectName, sessionId, query) => ipcRenderer.invoke(
         'ataraxia:conversation:search-related', projectName, sessionId, query,
       ),
@@ -98,6 +99,9 @@ contextBridge.exposeInMainWorld(
       ),
       setCandidateFavorite: (projectName, sessionId, requestId, candidateId, isFavorite) => ipcRenderer.invoke(
         'ataraxia:conversation:set-candidate-favorite', projectName, sessionId, requestId, candidateId, isFavorite,
+      ),
+      setEntryVisibility: (projectName, sessionId, entryIndex, expectedKind, expectedBody, includedInContext) => ipcRenderer.invoke(
+        'ataraxia:conversation:set-entry-visibility', projectName, sessionId, entryIndex, expectedKind, expectedBody, includedInContext,
       ),
       selectCandidate: (projectName, sessionId, entryIndex, requestId, candidateId) => ipcRenderer.invoke(
         'ataraxia:conversation:select-candidate', projectName, sessionId, entryIndex, requestId, candidateId,
@@ -238,6 +242,9 @@ contextBridge.exposeInMainWorld(
       },
     }),
     ui: Object.freeze({ getLocale: () => ipcRenderer.invoke('ataraxia:ui:get-locale') }),
+    diagnostics: Object.freeze({
+      openLogDirectory: () => ipcRenderer.invoke('ataraxia:diagnostics:open-log-directory'),
+    }),
     promptAutocomplete: Object.freeze({
       suggest: (operationId, draft) => ipcRenderer.invoke('ataraxia:conversation:suggest-prompt-autocomplete', operationId, draft),
       cancel: (operationId) => ipcRenderer.invoke('ataraxia:conversation:cancel-prompt-autocomplete', operationId),

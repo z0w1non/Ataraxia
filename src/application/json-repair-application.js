@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { createJsonRepairProposal } from '../domain/json-repair.js';
 
 const defaultMaximumBytes = 4_194_304;
@@ -6,20 +5,26 @@ const safeKinds = new Set(['object', 'conversation', 'session', 'project', 'conf
   'kobold_settings', 'model_parameter_presets', 'task', 'state', 'agent_profiles',
   'personal_memories', 'harness']);
 
-function hash(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
+function digest(hashBytes, bytes) {
+  const value = hashBytes(bytes);
+  if (typeof value !== 'string' || !/^[a-f0-9]{64}$/u.test(value)) throw new TypeError('JSON repair SHA-256 port returned an invalid digest.');
+  return value;
+}
 
 function failure(message, code) { return Object.assign(new Error(message), { code }); }
 
 export function createJsonRepairApplication({ fileSystem, requestApproval, seedFor, validateDocument,
-  createId, now, maximumBytes = defaultMaximumBytes } = {}) {
+  createId, now, hashBytes, maximumBytes = defaultMaximumBytes } = {}) {
   if (typeof fileSystem?.inspectPath !== 'function' || typeof fileSystem?.readBytes !== 'function'
       || typeof fileSystem?.writeBytesExclusive !== 'function'
       || typeof fileSystem?.replaceFileAtomically !== 'function' || typeof fileSystem?.removeFile !== 'function'
       || typeof requestApproval !== 'function' || typeof seedFor !== 'function'
       || typeof validateDocument !== 'function' || typeof createId !== 'function'
-      || typeof now !== 'function' || !Number.isSafeInteger(maximumBytes) || maximumBytes < 1) {
+      || typeof now !== 'function'
+      || !Number.isSafeInteger(maximumBytes) || maximumBytes < 1) {
     throw new TypeError('JSON repair application requires file, approval, schema, ID, and clock ports.');
   }
+  if (typeof hashBytes !== 'function') throw new TypeError('JSON repair application requires a SHA-256 port.');
 
   async function repairFile(filePath, { kind, problemCode, maximumBytes: requestedMaximumBytes = maximumBytes } = {}) {
     if (typeof filePath !== 'string' || !filePath || !safeKinds.has(kind)) {
@@ -39,7 +44,7 @@ export function createJsonRepairApplication({ fileSystem, requestApproval, seedF
     if (!/^[a-f0-9]{32}$/u.test(id)) throw new TypeError('JSON repair ID provider must return a 128-bit hexadecimal ID.');
     const stamp = date.toISOString().replace(/[-:]/gu, '').replace(/\.\d{3}/u, '');
     const backupPath = `${filePath}.corrupt.${stamp}.${id}.bak`;
-    const proposal = createJsonRepairProposal({ path: filePath, originalBytes, maximumBytes: requestedMaximumBytes,
+    const proposal = createJsonRepairProposal({ path: filePath, originalBytes, hashBytes, maximumBytes: requestedMaximumBytes,
       backupPath, kind, seed: seedFor(kind, filePath), validate: (value) => validateDocument(kind, value, filePath) });
     proposal.problem = problemCode === 'JSON_UTF8_INVALID' ? 'invalid_utf8' : 'invalid_json';
     if (!proposal.repairable) return { applied: false, reason: 'unrepairable', proposal, backup_path: '' };
@@ -47,7 +52,7 @@ export function createJsonRepairApplication({ fileSystem, requestApproval, seedF
       return { applied: false, reason: 'declined', proposal, backup_path: '' };
     }
     const currentBytes = await fileSystem.readBytes(filePath, requestedMaximumBytes);
-    if (hash(currentBytes) !== proposal.original_hash) {
+    if (digest(hashBytes, currentBytes) !== proposal.original_hash) {
       throw failure('JSON file changed while repair approval was pending; reload before repairing.', 'JSON_REPAIR_SOURCE_CHANGED');
     }
 
@@ -56,8 +61,8 @@ export function createJsonRepairApplication({ fileSystem, requestApproval, seedF
     try {
       await fileSystem.writeBytesExclusive(backupPath, currentBytes);
       const backupBytes = await fileSystem.readBytes(backupPath, requestedMaximumBytes);
-      if (hash(backupBytes) !== proposal.original_hash) throw failure('JSON repair backup verification failed.', 'JSON_REPAIR_BACKUP_INVALID');
-      const candidateBytes = Buffer.from(proposal.json, 'utf8');
+      if (digest(hashBytes, backupBytes) !== proposal.original_hash) throw failure('JSON repair backup verification failed.', 'JSON_REPAIR_BACKUP_INVALID');
+      const candidateBytes = new TextEncoder().encode(proposal.json);
       await fileSystem.writeBytesExclusive(temporaryPath, candidateBytes);
       temporaryCreated = true;
       const stagedBytes = await fileSystem.readBytes(temporaryPath, requestedMaximumBytes);
@@ -65,7 +70,7 @@ export function createJsonRepairApplication({ fileSystem, requestApproval, seedF
       const stagedValue = JSON.parse(stagedText);
       validateDocument(kind, stagedValue, filePath);
       const finalBytes = await fileSystem.readBytes(filePath, requestedMaximumBytes);
-      if (hash(finalBytes) !== proposal.original_hash) {
+      if (digest(hashBytes, finalBytes) !== proposal.original_hash) {
         throw failure('JSON file changed during repair staging; the original was preserved.', 'JSON_REPAIR_SOURCE_CHANGED');
       }
       await fileSystem.replaceFileAtomically(temporaryPath, filePath);

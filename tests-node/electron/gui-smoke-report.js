@@ -1,3 +1,5 @@
+import { isNarrationSmokeAccepted } from '../../src/electron/gui-smoke-conversation-checks.js';
+
 function measurement(value) {
   if (!value) return null;
   const round = (number) => Number.isFinite(number) ? Math.round(number * 10) / 10 : undefined;
@@ -99,7 +101,7 @@ function summarizeLayoutSample(sample) {
   const rawElements = sample.elements ?? {};
   const row = rawElements.sessionRow;
   const names = sample.name.includes('settings')
-    ? ['projectSidebar', 'settingsPanel', 'settingsSearch', 'displaySettings', 'modelSettings', 'modelRequestParameters']
+    ? ['projectSidebar', 'settingsPanel', 'settingsSearch', 'displaySettings', 'modelSettings', 'modelParameterEditor']
     : ['main', 'projectSidebar', 'projectList', 'primaryView', 'conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit'];
   const regions = Object.fromEntries(names.filter((name) => rawElements[name]?.visible)
     .map((name) => [name, [rawElements[name].left, rawElements[name].top, rawElements[name].width, rawElements[name].height]
@@ -331,7 +333,18 @@ function summarizeSettingsDetailLayout(value) {
 
 export function createGuiSmokeSummary(result) {
   if (!result || typeof result !== 'object') throw new TypeError('GUI smoke result is required.');
-  const checks = Object.entries(result).filter(([, value]) => typeof value === 'boolean');
+  const narrationFields = new Set(['narrationVoiceAvailable', 'narrationUnavailableShown', 'narrationStarted', 'narrationStopped']);
+  const checks = Object.entries(result).filter(([name, value]) => typeof value === 'boolean' && !narrationFields.has(name));
+  const narrationEvidencePresent = ['narrationActionsRendered', 'narrationVoiceCount', 'narrationVoiceAvailable',
+    'narrationUnavailableShown', 'narrationStarted', 'narrationStopped'].some((name) => Object.hasOwn(result, name));
+  const narrationPassed = narrationEvidencePresent ? isNarrationSmokeAccepted({
+    narrationButtonRendered: result.narrationActionsRendered,
+    narrationVoiceCount: result.narrationVoiceCount,
+    narrationUnavailableShown: result.narrationUnavailableShown,
+    narrationStarted: result.narrationStarted,
+    narrationStopped: result.narrationStopped,
+  }) : null;
+  if (narrationEvidencePresent) checks.push(['narrationPassed', narrationPassed]);
   const sessionSnapshotCleanup = result.sessionSnapshotManagement?.sessionSnapshotCleanup ?? result.sessionSnapshotCleanup;
   const sessionSnapshotManagement = result.sessionSnapshotManagement;
   return {
@@ -343,9 +356,22 @@ export function createGuiSmokeSummary(result) {
       chromium: result.chromiumVersion,
     },
     roleExecutionPort: result.roleExecutionPort,
+    narrationPassed,
     workspaceArtifactPreviewReadback: result.workspaceArtifactPreviewReadback === true,
     relatedConversationSearch: result.relatedConversationSearchPassed === true,
     sessionSummary: result.sessionSummaryPassed === true,
+    sessionHoverPreview: result.sessionHoverPreviewPassed === true
+      && Object.values(result.sessionHoverPreviewDetails ?? {}).every((value) => value === true),
+    conversationQuoteInsertion: result.conversationQuotePassed === true
+      && Object.values(result.conversationQuoteDetails ?? {}).every((value) => value === true),
+    conversationMarkdownRendering: result.conversationMarkdownRendering === true,
+    messageTokenCount: {
+      passed: result.messageTokenCountOperation === true,
+      userMessage: result.messageTokenCountDetails?.userMessageTokenCount?.resultShown === true,
+      roleResult: result.messageTokenCountDetails?.roleResultTokenCount?.resultShown === true,
+      finalAnswer: result.messageTokenCountDetails?.finalAnswerTokenCount?.resultShown === true,
+      conversationUnchanged: result.messageTokenCountDetails?.conversationUnchanged === true,
+    },
     conversationImports: {
       openWebUiJson: result.conversationImported === true,
       sillyTavernJsonl: result.sillyTavernJsonlImportedAndReadBack === true,
@@ -354,8 +380,23 @@ export function createGuiSmokeSummary(result) {
       chatGptZip: result.chatGptZipImported === true,
       chatGptZipCancelPreservedSessions: result.chatGptZipCancelPreservedSessions === true,
     },
+    conversationContextVisibility: {
+      requestExcludedAndPersisted: result.requestContextExcluded === true,
+      requestRestoredAndPersisted: result.requestContextRestored === true,
+      reportExcludedAndPersisted: result.reportContextExcluded === true,
+      reportRestoredAndPersisted: result.reportContextRestored === true,
+    },
+    knowledgeNotes: {
+      characterCardJson: {
+        previewShown: result.knowledgeCharacterCardJsonPreviewShown === true,
+        cancelPreserved: result.knowledgeCharacterCardJsonCancelPreserved === true,
+        persisted: result.knowledgeCharacterCardJsonPersisted === true,
+      },
+    },
     startupFailureLogged: result.startupFailureLogged === true,
     startupFailureExitCode: Number.isInteger(result.startupFailureExitCode) ? result.startupFailureExitCode : null,
+    startupFailureDefaultPathUsed: result.startupFailureDefaultPathUsed === true,
+    startupFailureLogPath: typeof result.startupFailureLogPath === 'string' ? result.startupFailureLogPath : null,
     sessionSnapshotManagement: sessionSnapshotManagement ? {
       createdAndRendered: sessionSnapshotManagement.createdAndRendered === true,
       restoreConfirmationShown: sessionSnapshotManagement.restoreConfirmationShown === true,
@@ -604,6 +645,8 @@ export function createGuiSmokeSummary(result) {
     englishLocale: {
       passed: result.englishLocaleSmoke?.passed === true,
       language: result.englishLocaleSmoke?.language ?? null,
+      elapsedMs: Number.isSafeInteger(result.englishLocaleSmoke?.elapsedMs)
+        ? result.englishLocaleSmoke.elapsedMs : null,
       operationCoverage: result.englishLocaleSmoke?.operationCoverage ? {
         controlCount: result.englishLocaleSmoke.operationCoverage.controlCount ?? 0,
         historicalElementReferenceCount: result.englishLocaleSmoke.operationCoverage.historicalElementReferenceCount
@@ -725,7 +768,42 @@ export function createGuiSmokeSummary(result) {
       valid: result.modelProfileEndpointFieldsLayout ?? false,
       geometry: result.modelProfileEndpointFieldsGeometry ?? null,
     },
+    modelConnectionProfile: {
+      passed: result.modelProfileCrud === true,
+      created: result.modelProfileCreated === true,
+      edited: result.modelProfileEdited === true,
+      selectionReadback: result.modelProfileSelectionRoundTrip === true,
+      mediaCapabilitiesReadback: result.modelProfileMediaTypesRoundTrip === true,
+      endpointPathsReadback: result.modelProfileEndpointPathsRoundTrip === true,
+      connectionTest: result.modelConnectionTestPassed === true,
+      deleteCancelled: result.modelProfileDeleteCancelled === true,
+      deleted: result.modelProfileDeleted === true,
+    },
     zoom: summarizeZoom(result.englishLocaleSmoke?.zoomEvaluation ?? result.zoomEvaluation,
       result.englishLocaleSmoke?.zoomSessionRowEvaluation ?? result.zoomSessionRowEvaluation),
+  };
+}
+
+export function createGuiSmokeConsoleSummary(summary) {
+  if (!summary || typeof summary !== 'object' || typeof summary.result !== 'string'
+      || !summary.runtime || !summary.checks || !summary.operationCoverage) {
+    throw new TypeError('A complete GUI smoke summary is required.');
+  }
+  const { operationCoverage } = summary;
+  return {
+    result: summary.result,
+    runtime: summary.runtime,
+    checkCount: summary.checks.count,
+    failedCheckCount: summary.checks.failed.length,
+    conversationMarkdownRendering: summary.conversationMarkdownRendering === true,
+    messageTokenCount: summary.messageTokenCount,
+    modelConnectionProfile: summary.modelConnectionProfile,
+    operationCoverage: {
+      controlCount: operationCoverage.controlCount,
+      unverifiedCurrentControlCount: operationCoverage.unverifiedCurrentControlCount,
+      visibleEnabledControlCount: operationCoverage.visibleEnabledControlCount,
+      operatedVisibleEnabledControlCount: operationCoverage.operatedVisibleEnabledControlCount,
+      unoperatedVisibleEnabledControlCount: operationCoverage.unoperatedVisibleEnabledControlCount,
+    },
   };
 }

@@ -247,7 +247,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     throw new RangeError('Role context compression exhausted.');
   }
 
-  executeRole = async function executeRole({ role, input, config = {}, outputSchema = role?.output_schema,
+  executeRole = async function executeRole({ role, input, config = {}, outputSchema = role?.output_schema, conversationMessages = [],
     availableRoles = [role], contextCompressionDepth = 0, validateResult, phase = role?.id,
     onPromptInspectionEvent } = {}) {
     requireRole(role);
@@ -255,6 +255,10 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       throw new TypeError('Role execution configuration must be an object.');
     }
     if (!Array.isArray(availableRoles)) throw new TypeError('Available workflow roles must be an array.');
+    if (!Array.isArray(conversationMessages) || conversationMessages.some((message) => !message
+        || !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string')) {
+      throw new TypeError('Role conversation messages are invalid.');
+    }
     if (validateResult !== undefined && typeof validateResult !== 'function') {
       throw new TypeError('Role result validator must be a function.');
     }
@@ -296,6 +300,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     }
     const messages = [
       { role: 'system', content: systemPrompt },
+      ...structuredClone(conversationMessages),
       { role: 'user', content: userContent(projectedInput, config) },
     ];
     const responseFormat = {
@@ -310,7 +315,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     let retryMessage = '';
     while (true) {
       const requestMessages = structuredClone(messages);
-      if (retryMessage) requestMessages[1].content += `\n\n${retryMessage}`;
+      if (retryMessage) requestMessages.at(-1).content += `\n\n${retryMessage}`;
       await fitMessages({ messages: requestMessages, role, config, availableRoles, budget, input,
         contextCompressionDepth, countTokenPort });
       const request = completionRequest(config, role, requestMessages, responseFormat, attempt);

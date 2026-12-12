@@ -25,7 +25,28 @@ test('rejects traversal, absolute paths, unsupported media, mismatched length, b
   assert.throws(() => validateWorkspaceMedia({ ...source, data_base64: '%%%bad%%%' }, 'image'));
   assert.throws(() => validateWorkspaceMedia({ ...source, data_base64: Buffer.from('not an image').toString('base64'),
     byte_length: Buffer.byteLength('not an image') }, 'image'));
+  const padded = Buffer.concat([pngBytes, Buffer.from([1])]);
+  const canonical = padded.toString('base64');
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const paddingCharacter = canonical.at(-3);
+  const nonCanonical = `${canonical.slice(0, -3)}${alphabet[alphabet.indexOf(paddingCharacter) | 1]}==`;
+  assert.throws(() => validateWorkspaceMedia({ ...source, data_base64: nonCanonical, byte_length: padded.length }, 'image'));
   assert.throws(() => validateWorkspaceMedia({ ...source, path: 'image.svg', mime_type: 'image/svg+xml' }, 'image'));
+});
+
+test('accepts bounded FLAC audio and rejects audio path, MIME, byte limit, and signature mismatches', () => {
+  const bytes = Buffer.from('664c614300000000', 'hex');
+  const audio = { path: 'audio/sample.flac', mime_type: 'audio/flac',
+    data_base64: bytes.toString('base64'), byte_length: bytes.length };
+  assert.equal(validateWorkspaceMedia(audio, 'audio').path, audio.path);
+  for (const candidate of [
+    { ...audio, path: '../sample.flac' },
+    { ...audio, path: 'audio/sample.wav' },
+    { ...audio, mime_type: 'audio/wav' },
+    { ...audio, path: 'audio/safe\r\nX.flac' },
+    { ...audio, byte_length: 10_485_761 },
+    { ...audio, data_base64: Buffer.from('not FLAC').toString('base64'), byte_length: 8 },
+  ]) assert.throws(() => validateWorkspaceMedia(candidate, 'audio'));
 });
 
 test('creates an image caption request that marks visual instructions as untrusted and bounds the user prompt', () => {

@@ -1,25 +1,30 @@
-import path from 'node:path';
-
 const managedFlags = new Set(['model', 'port', 'contextsize', 'transcribemodel', 'whispermodel', 'embeddingsmodel']);
 
-function resolveModelFile(modelDirectory, configuredName, extensions, label) {
+function resolveModelFile(modelDirectory, configuredName, extensions, label, pathApi) {
   if (typeof configuredName !== 'string' || !configuredName.trim()) throw new TypeError(`${label} model file is required.`);
-  if (path.isAbsolute(configuredName) || configuredName.split(/[\\/]/u).some((part) => part === '..')) {
+  if (pathApi.isAbsolute(configuredName)) {
     throw new TypeError(`${label} model file must stay inside the configured model directory.`);
   }
-  const root = path.resolve(modelDirectory);
-  const target = path.resolve(root, configuredName);
-  const relative = path.relative(root, target);
-  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new TypeError(`${label} model file must stay inside the configured model directory.`);
-  if (!extensions.includes(path.extname(target).toLowerCase())) throw new TypeError(`${label} model file extension is unsupported.`);
+  const root = pathApi.resolve(modelDirectory);
+  const target = pathApi.resolve(root, configuredName);
+  const relative = pathApi.relative(root, target);
+  if (!relative || relative === '..' || relative.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(relative)) {
+    throw new TypeError(`${label} model file must stay inside the configured model directory.`);
+  }
+  if (!extensions.includes(pathApi.extname(target).toLowerCase())) throw new TypeError(`${label} model file extension is unsupported.`);
   return target;
 }
 
-export function createKoboldCppLaunchPlan({ settings, executablePath, modelDirectory } = {}) {
+export function createKoboldCppLaunchPlan({ settings, executablePath, modelDirectory, pathApi } = {}) {
+  if (!pathApi || typeof pathApi.isAbsolute !== 'function' || typeof pathApi.resolve !== 'function'
+      || typeof pathApi.relative !== 'function' || typeof pathApi.extname !== 'function'
+      || typeof pathApi.dirname !== 'function' || typeof pathApi.sep !== 'string' || !pathApi.sep) {
+    throw new TypeError('KoboldCpp launch planning requires a path adapter.');
+  }
   if (!settings?.server || !Number.isSafeInteger(settings.server.port) || settings.server.port < 1 || settings.server.port > 65535) throw new TypeError('KoboldCpp loopback server port is invalid.');
-  if (typeof executablePath !== 'string' || !path.isAbsolute(executablePath)) throw new TypeError('KoboldCpp executable path must be absolute.');
-  if (typeof modelDirectory !== 'string' || !path.isAbsolute(modelDirectory)) throw new TypeError('KoboldCpp model directory must be absolute.');
-  const modelPath = resolveModelFile(modelDirectory, settings.paths?.model_file, ['.gguf'], 'Main');
+  if (typeof executablePath !== 'string' || !pathApi.isAbsolute(executablePath)) throw new TypeError('KoboldCpp executable path must be absolute.');
+  if (typeof modelDirectory !== 'string' || !pathApi.isAbsolute(modelDirectory)) throw new TypeError('KoboldCpp model directory must be absolute.');
+  const modelPath = resolveModelFile(modelDirectory, settings.paths?.model_file, ['.gguf'], 'Main', pathApi);
   const context = settings.request_parameters?.context_size;
   if (!Number.isSafeInteger(context) || context < 1) throw new TypeError('KoboldCpp context size must be a positive integer.');
   const args = ['--model', modelPath, '--port', String(settings.server.port), '--contextsize', String(context)];
@@ -28,7 +33,7 @@ export function createKoboldCppLaunchPlan({ settings, executablePath, modelDirec
     ['embedding_model_file', '--embeddingsmodel', ['.gguf']],
   ]) {
     const name = settings.paths?.[field];
-    if (name) args.push(flag, resolveModelFile(modelDirectory, name, extensions, field));
+    if (name) args.push(flag, resolveModelFile(modelDirectory, name, extensions, field, pathApi));
   }
   if (!Array.isArray(settings.startup_parameters)) throw new TypeError('KoboldCpp startup parameters must be an array.');
   let jinjaConfigured = false;
@@ -44,5 +49,5 @@ export function createKoboldCppLaunchPlan({ settings, executablePath, modelDirec
     }
   }
   if (!jinjaConfigured) args.push('--jinja');
-  return Object.freeze({ executablePath, args: Object.freeze(args), cwd: path.dirname(executablePath), host: '127.0.0.1', port: settings.server.port });
+  return Object.freeze({ executablePath, args: Object.freeze(args), cwd: pathApi.dirname(executablePath), host: '127.0.0.1', port: settings.server.port });
 }

@@ -4,15 +4,25 @@
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
   "type": "module",
   "main": "src/electron/bootstrap.js",
   "description": "Ataraxia desktop application",
   "scripts": {
     "postinstall": "install-electron && node scripts/ensure-electron-windows-sandbox-access.js",
     "test": "node tests-node/run-test-and-prune.js",
+    "test:all": "node tests-node/run-test-and-prune.js --suite all",
+    "test:node-suite": "node tests-node/run-test-and-prune.js",
+    "test:electron-node": "node tests-node/run-electron-node-suite.js",
+    "smoke:electron-safe-storage": "node tests-node/run-smoke-and-prune.js run-electron-safe-storage-smoke.js",
     "evidence:prune": "node tests-node/prune-evidence.js",
     "evidence:prune:apply": "node tests-node/prune-evidence.js --apply",
     "smoke:command": "node tests-node/run-smoke-and-prune.js run-command-runner-smoke.js",
+    "smoke:node-cli": "node tests-node/run-smoke-and-prune.js run-node-cli-smoke.js",
+    "smoke:session-lock": "node tests-node/run-smoke-and-prune.js run-session-execution-lock-smoke.js",
+    "smoke:node-cli-workflow-loopback": "node tests-node/run-smoke-and-prune.js run-node-cli-workflow-loopback-smoke.js",
     "smoke:executor-process": "node tests-node/run-smoke-and-prune.js run-executor-process-smoke.js",
     "smoke:workspace-embedding-loopback": "node tests-node/run-smoke-and-prune.js run-workspace-embedding-loopback-smoke.js",
     "smoke:legacy-project-migration": "node tests-node/run-smoke-and-prune.js run-legacy-project-migration-smoke.js",
@@ -25,10 +35,14 @@
     "smoke:electron-runtime": "node tests-node/run-smoke-and-prune.js run-electron-runtime-smoke.js",
     "smoke:electron": "node tests-node/run-smoke-and-prune.js run-electron-gui-smoke.js",
     "smoke:packaged-electron": "node tests-node/run-smoke-and-prune.js run-packaged-electron-smoke.js",
+    "smoke:koboldcpp-completion-loopback": "node tests-node/run-smoke-and-prune.js run-koboldcpp-completion-smoke.js",
+    "integration:koboldcpp-local-model": "node tests-node/run-smoke-and-prune.js run-koboldcpp-local-model-smoke.js",
+    "smoke:model-comparison-loopback": "node tests-node/run-smoke-and-prune.js run-model-comparison-loopback-smoke.js",
     "package:desktop": "node scripts/package-electron.js",
     "diagnostics:collect": "node scripts/collect-diagnostics.js",
     "workflow:diagnose": "node scripts/diagnose-workflow.js",
     "benchmark:core": "node scripts/measure-core-workflow-benchmark.js",
+    "integration:koboldcpp-workflow-e2e": "node tests-node/run-koboldcpp-workflow-e2e.js",
     "migration:legacy-projects:plan": "node scripts/plan-legacy-project-migration.js",
     "migration:legacy-projects:apply": "node scripts/plan-legacy-project-migration.js",
     "migration:legacy-projects:recover": "node scripts/plan-legacy-project-migration.js",
@@ -43,6 +57,7 @@
   },
   "dependencies": {
     "fast-xml-parser": "5.12.1",
-    "pdfjs-dist": "6.5.438"
+    "pdfjs-dist": "6.5.438",
+    "proper-lockfile": "4.1.2"
   }
 }

@@ -1,12 +1,12 @@
-import { isIP } from 'node:net';
 import { validateMcpServer } from './mcp-server.js';
+import { getIpAddressFamily } from './ip-address.js';
 
 function invalid(message) { return Object.assign(new TypeError(message), { code: 'MCP_OAUTH_METADATA_INVALID' }); }
 
 function isLoopback(hostname) {
   const host = hostname.toLowerCase().replace(/^\[|\]$/gu, '');
   if (host === 'localhost') return true;
-  const family = isIP(host);
+  const family = getIpAddressFamily(host);
   if (family === 4) return Number(host.split('.')[0]) === 127;
   return family === 6 && host === '::1';
 }

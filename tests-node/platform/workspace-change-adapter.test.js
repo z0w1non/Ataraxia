@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { createWorkspaceChangeAdapter } from '../../src/platform/workspace-change-adapter.js';
 import { createEpubTextExtractor } from '../../src/platform/epub-text-extractor.js';
 import { makeSyntheticEpub } from '../fixtures/synthetic-epub.js';
@@ -62,6 +63,7 @@ function setup(initial = {}, { extractPdfText, extractEpubText } = {}) {
     async readJson(filePath) { if (!jsonFiles.has(filePath)) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); return structuredClone(jsonFiles.get(filePath)); },
   };
   const paths = {
+    pathApi: createNodePathAdapter().pathApi,
     resolveWorkspaceFilePath: (base, relative) => path.resolve(base, relative),
     isWithinDirectory(base, target) { const relative = path.relative(base, target); return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative); },
   };
@@ -99,6 +101,40 @@ test('rejects traversal, reserved names, symlink parents, and duplicate portable
   }
   await assert.rejects(adapter.prepareChanges(root, [replace('A.txt', null, 'a'), replace('a.TXT', null, 'b')]), /duplicate/i);
   assert.equal(writes.length, 0);
+});
+
+test('uses injected POSIX path grammar for workspace targets and journal paths on a Windows host', async () => {
+  const paths = createNodePathAdapter({ platform: 'linux' });
+  const root = '/synthetic/workspace';
+  const files = new Map();
+  const jsonFiles = new Map();
+  const writes = [];
+  const fileSystem = {
+    async inspectPath(filePath) {
+      if (jsonFiles.has(filePath)) return { isFile: true, isDirectory: false, isSymbolicLink: false, size: 1 };
+      if (filePath === root || [...files.keys()].some((candidate) => candidate.startsWith(`${filePath}/`))) {
+        return { isFile: false, isDirectory: true, isSymbolicLink: false, size: 0 };
+      }
+      if (files.has(filePath)) return { isFile: true, isDirectory: false, isSymbolicLink: false, size: files.get(filePath).length };
+      return null;
+    },
+    async readBytes(filePath) { return Buffer.from(files.get(filePath)); },
+    async hashFile(filePath) { return sha(files.get(filePath).toString('utf8')); },
+    async writeBytesAtomically(filePath, bytes) { writes.push(filePath); files.set(filePath, Buffer.from(bytes)); },
+    async deleteFile(filePath) { files.delete(filePath); jsonFiles.delete(filePath); },
+    async ensureDirectory() {},
+    async listEntries() { return []; },
+    async writeJsonAtomically(filePath, value) { jsonFiles.set(filePath, structuredClone(value)); },
+    async readJson(filePath) { return structuredClone(jsonFiles.get(filePath)); },
+  };
+  const adapter = createWorkspaceChangeAdapter({ fileSystem, paths: {
+    ...paths,
+    resolveWorkspaceFilePath: (workspaceRoot, relativePath) => paths.pathApi.resolve(workspaceRoot, relativePath),
+  } });
+  const plan = await adapter.prepareChanges(root, [replace('nested/notes.md', null, 'portable path')]);
+  assert.equal(plan[0].targetPath, '/synthetic/workspace/nested/notes.md');
+  assert.equal(plan[0].relativePath, 'nested/notes.md');
+  assert.deepEqual(writes, []);
 });
 
 test('reads explicitly selected workspace documents only after exact selection hash and path validation', async () => {

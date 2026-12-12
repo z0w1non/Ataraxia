@@ -20,7 +20,21 @@ function fixture() {
         }, additionalProperties: false } }) },
       { id: 'researcher', display_name: '調査', purpose: 'Research',
         input_schema: { type: 'object', properties: { goal: { type: 'string' }, results: { type: 'object' }, phase_data: { type: 'object' } } }, output_schema: outputSchema() },
-      { id: 'executor', display_name: '実行', purpose: 'Execute', input_schema: { type: 'object', properties: {} }, output_schema: outputSchema() },
+      { id: 'planner', display_name: '計画', purpose: 'Plan',
+        input_schema: { type: 'object', properties: { goal: { type: 'string' }, results: { type: 'object' }, phase_data: { type: 'object' } } }, output_schema: outputSchema() },
+      { id: 'security_reviewer', display_name: '監査', purpose: 'Review',
+        input_schema: { type: 'object', properties: { goal: { type: 'string' }, results: { type: 'object' }, phase_data: { type: 'object' } } }, output_schema: outputSchema() },
+      { id: 'executor', display_name: '実行', purpose: 'Execute', input_schema: { type: 'object',
+        required: ['required_artifact_headings', 'required_artifact_paths', 'required_artifact_max_lines'],
+        properties: { required_artifact_headings: { type: 'array', items: { type: 'string' } },
+          required_artifact_paths: { type: 'array', items: { type: 'string' } },
+          required_artifact_max_lines: { type: 'integer', minimum: 0 },
+          allowed_commands: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' },
+            executable: { type: 'string' }, arguments_regex: { type: 'string' } } } } } }, output_schema: outputSchema({
+            commands: { type: 'array', items: { type: 'object', required: ['command_id', 'arguments'], properties: {
+              command_id: { type: 'string' }, arguments: { type: 'array', items: { type: 'string' } },
+            }, additionalProperties: false } },
+          }) },
       { id: 'context_compressor', purpose: 'Compress accumulated results',
         input_schema: { type: 'object', properties: { goal: { type: 'string' }, context: { type: 'string' },
           constraints: { type: 'array' }, latest_stage: { type: 'string' }, results: { type: 'object' },
@@ -56,6 +70,7 @@ function setup(executeRole, overrides = {}) {
 
 test('executes Core, ordered work roles, and Reporter while persisting each state transition', async () => {
   const calls = [];
+  const diagnostics = [];
   const onPromptInspectionEvent = () => {};
   const { app, taskSaves, stateSaves, commitCalls } = setup(async ({ role, input, phase, onPromptInspectionEvent, outputSchema: dynamicSchema }) => {
     calls.push({ role: role.id, input: structuredClone(input), phase, onPromptInspectionEvent, outputSchema: structuredClone(dynamicSchema) });
@@ -64,18 +79,22 @@ test('executes Core, ordered work roles, and Reporter while persisting each stat
     ] } };
     if (role.id === 'reporter') return { result: 'summary', role_text: '完了', response_text: '回答です' };
     return { result: role.id, role_text: `${role.id} 完了` };
-  });
+  }, { writeDiagnostic: (event, data) => diagnostics.push({ event, ...data }) });
   const task = fixture();
   const original = structuredClone(task);
   const result = await app({
     sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} },
     request: '調査して実行してください', config: { user_output_language: 'Japanese' },
-    onPromptInspectionEvent,
+    onPromptInspectionEvent, workflowRunId: 'run-core-001',
   });
   assert.deepEqual(calls.map((call) => call.role), ['core', 'researcher', 'executor', 'reporter']);
   assert.equal(calls[0].input.goal, '調査して実行してください');
   assert.deepEqual(calls[1].input.constraints, ['be precise']);
   assert.ok(calls[2].input.results['Q1_Role01']);
+  assert.deepEqual(calls[2].input.required_artifact_headings, []);
+  assert.deepEqual(calls[2].input.required_artifact_paths, []);
+  assert.equal(calls[2].input.required_artifact_max_lines, 0);
+  assert.equal(calls[2].outputSchema.properties.commands.maxItems, 0);
   assert.equal(calls[3].input.phase_data.result.result, 'executor');
   assert.deepEqual(commitCalls, ['Q1_Role02']);
   assert.ok(calls.every((call) => call.onPromptInspectionEvent === onPromptInspectionEvent));
@@ -88,7 +107,73 @@ test('executes Core, ordered work roles, and Reporter while persisting each stat
   assert.equal(result.state.history.every((entry) => entry.status === 'complete'), true);
   assert.ok(taskSaves.length >= 2);
   assert.ok(stateSaves.length >= 8);
+  assert.deepEqual(diagnostics.find((event) => event.event === 'core_workflow_install_started').planned_roles,
+    ['researcher', 'executor']);
+  assert.deepEqual(diagnostics.find((event) => event.event === 'core_workflow_installed').stage_ids,
+    ['Core', 'Q1_Role01', 'Q1_Role02', 'Q1_Report']);
   assert.deepEqual(task, original);
+});
+
+test('restricts Executor generation schema to the exact task-approved command identifiers', async () => {
+  const allowed = [{ id: 'git_status', executable: 'git', arguments_regex: '^status$', timeout_seconds: 15 },
+    { id: 'git_diff_check', executable: 'git', arguments_regex: '^diff --check$', timeout_seconds: 15 }];
+  const requests = [];
+  let validationCount = 0;
+  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt: async ({ id }) => `Prompt ${id}`,
+    sendCompletion: async (_config, request) => {
+      requests.push(structuredClone(request));
+      if (request.response_format.json_schema.name === 'core_response') return { choices: [{ message: { content: JSON.stringify({
+        result: 'plan', role_text: '計画', workflow: { roles: [{ role: 'executor', display_name: '実行' }] },
+      }) } }] };
+      if (request.response_format.json_schema.name === 'executor_response') {
+        const priorExecutorCalls = requests.filter((entry) => entry.response_format.json_schema.name === 'executor_response').length;
+        const commandId = priorExecutorCalls === 1 ? 'not_approved' : 'git_status';
+        return { choices: [{ message: { content: JSON.stringify({ result: 'done', role_text: '実行',
+          commands: [{ command_id: commandId, arguments: ['status'] }] }) } }] };
+      }
+      return { choices: [{ message: { content: JSON.stringify({ result: 'done', role_text: '完了', response_text: '回答' }) } }] };
+    } });
+  const { app } = setup(executeRole, { getAllowedCommands: async () => allowed,
+    validateStageResult: async () => { validationCount += 1; } });
+  await app({ sessionId: 'session-a', task: fixture(), request: 'Implement and verify the change.',
+    config: { user_output_language: 'Japanese', json_retry_limit: 1 } });
+  const executorRequests = requests.filter((entry) => entry.response_format.json_schema.name === 'executor_response');
+  assert.equal(executorRequests.length, 2);
+  assert.equal(executorRequests[0].response_format.json_schema.schema.properties.commands.maxItems, 2);
+  assert.deepEqual(executorRequests[0].response_format.json_schema.schema.properties.commands.items.properties.command_id.enum,
+    ['git_status', 'git_diff_check']);
+  assert.deepEqual(executorRequests[1].response_format.json_schema.schema.properties.commands.items.properties.command_id.enum,
+    ['git_status', 'git_diff_check']);
+  assert.match(executorRequests[1].messages.at(-1).content, /git_status[\s\S]*git_diff_check/u);
+  assert.equal(validationCount, 2, 'only the schema-valid retry may reach executor validation and commit validation');
+});
+
+test('reloads the configured workflow role maximum for each Core plan validation', async () => {
+  let configuredMaximum = 1;
+  let reads = 0;
+  const calls = [];
+  const { app } = setup(async ({ role, outputSchema: schema }) => {
+    calls.push({ role: role.id, schemaMaximum: schema?.properties?.workflow?.properties?.roles?.maxItems });
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: { roles: [
+      { role: 'planner', display_name: '計画' }, { role: 'security_reviewer', display_name: '監査' },
+    ] } };
+    if (role.id === 'reporter') return { result: 'summary', role_text: 'done', response_text: '回答' };
+    return { result: role.id, role_text: 'done' };
+  }, { getMaxWorkflowRoles: async () => { reads += 1; return configuredMaximum; } });
+
+  await assert.rejects(app({ sessionId: 'session-a', task: fixture(),
+    state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: 'Plan a phased passkey rollout and review its security before implementation.' }),
+  /workflow\.roles|configured maximum of 1/u);
+  assert.deepEqual(calls, [{ role: 'core', schemaMaximum: 1 }]);
+  configuredMaximum = 2;
+  const result = await app({ sessionId: 'session-a', task: fixture(),
+    state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: 'Plan a phased passkey rollout and review its security before implementation.' });
+  assert.equal(result.complete, true);
+  assert.equal(calls[1].schemaMaximum, 2);
+  assert.deepEqual(calls.map(({ role }) => role), ['core', 'core', 'planner', 'security_reviewer', 'reporter']);
+  assert.equal(reads, 2);
 });
 
 test('stops after requested stages and resumes without repeating a committed Executor stage', async () => {
@@ -143,10 +228,11 @@ test('rejects invalid workflow step limits and terminal-state resume before pers
 
 test('continues a completed session by rerunning Reporter alone and preserves prior work results', async () => {
   const calls = [];
+  const diagnostics = [];
   const { app, stateSaves } = setup(async ({ role, input }) => {
     calls.push({ role: role.id, input: structuredClone(input) });
     return { result: 'updated', role_text: '回答更新', response_text: '続きの回答' };
-  });
+  }, { writeDiagnostic: (event, data) => diagnostics.push({ event, ...data }) });
   const task = fixture();
   task.goal = '元の依頼';
   task.workflow.stages = [
@@ -157,7 +243,8 @@ test('continues a completed session by rerunning Reporter alone and preserves pr
     { timestamp: '2026-12-06T00:00:00.000Z', cycle: 0, phase: 'Q1_Role01', role: 'researcher', status: 'complete', result: { result: 'research', role_text: '調査済み' } },
     { timestamp: '2026-12-06T00:00:00.000Z', cycle: 0, phase: 'Q1_Report', role: 'reporter', status: 'complete', result: { result: 'summary', role_text: '回答済み', response_text: '以前の回答' } },
   ], results: { Q1_Role01: { result: 'research' }, Q1_Report: { result: 'summary', response_text: '以前の回答' } } };
-  const result = await app({ sessionId: 'session-a', task, state, request: '回答の続きを作成してください。', continueReporter: true });
+  const result = await app({ sessionId: 'session-a', task, state, request: '回答の続きを作成してください。',
+    continueReporter: true, workflowRunId: 'run-reporter-001' });
   assert.deepEqual(calls.map(({ role }) => role), ['reporter']);
   assert.equal(calls[0].input.goal, '元の依頼');
   assert.equal(result.response_text, '続きの回答');
@@ -165,6 +252,8 @@ test('continues a completed session by rerunning Reporter alone and preserves pr
   assert.equal(result.state.results.Q1_Role01.result, 'research');
   assert.deepEqual(result.state.history.map(({ role }) => role), ['researcher', 'reporter', 'reporter']);
   assert.ok(stateSaves.some((saved) => saved.phase === 'Q1_Report'));
+  assert.deepEqual(diagnostics[1], { event: 'reporter_continuation_started', workflow_run_id: 'run-reporter-001',
+    phase: 'Q1_Report', cycle: 0 });
 });
 
 test('rejects invalid Reporter continuation before task or state persistence and role execution', async () => {
@@ -410,7 +499,8 @@ test('retries a safety-rejected Executor response within Role execution and comm
   const executor = task.roles.find((candidate) => candidate.id === 'executor');
   executor.output_schema = { type: 'object', required: ['result', 'role_text', 'file_changes', 'commands'], properties: {
     result: { type: 'string' }, role_text: { type: 'string', minLength: 1 },
-    file_changes: { type: 'array', items: { type: 'object' } }, commands: { type: 'array', items: { type: 'object' } },
+    file_changes: { type: 'array', items: { type: 'object' } },
+    commands: { type: 'array', items: { type: 'object', properties: { command_id: { type: 'string' } } } },
   }, additionalProperties: false };
   const app = createWorkflowExecutionApplication({ executeRole: roleExecution, saveTask: async () => {}, saveState: async () => {},
     validateStageResult: async ({ result }) => {
@@ -450,7 +540,8 @@ test('stops after Executor safety retries are exhausted without committing the r
   const executor = task.roles.find((candidate) => candidate.id === 'executor');
   executor.output_schema = { type: 'object', required: ['result', 'role_text', 'file_changes', 'commands'], properties: {
     result: { type: 'string' }, role_text: { type: 'string', minLength: 1 },
-    file_changes: { type: 'array', items: { type: 'object' } }, commands: { type: 'array', items: { type: 'object' } },
+    file_changes: { type: 'array', items: { type: 'object' } },
+    commands: { type: 'array', items: { type: 'object', properties: { command_id: { type: 'string' } } } },
   }, additionalProperties: false };
   const app = createWorkflowExecutionApplication({ executeRole: roleExecution, saveTask: async () => {},
     saveState: async (state) => stateSaves.push(structuredClone(state)),

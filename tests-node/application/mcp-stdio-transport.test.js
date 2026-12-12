@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createMcpStdioTransport } from '../../src/application/mcp-stdio-transport.js';
 
 const commandSettings = { allowed_commands: [{ id: 'mcp_worker', executable: 'node', arguments_regex: '^server\\.js$', timeout_seconds: 20 }] };
+const testCommandRegex = (pattern, input) => new RegExp(pattern).test(input);
 const server = { id: 'stdio-tools', name: 'Tools', endpoint: '', enabled: true, transport: 'stdio', command_id: 'mcp_worker',
   arguments: ['server.js'], environment_variable_names: ['MCP_TOKEN'] };
 
@@ -21,10 +22,20 @@ function setup(reads, updates = {}) {
     async stop(session) { assert.equal(session.id, 'child'); state.stops += 1; },
   };
   const transport = createMcpStdioTransport({ commandSettings, processPort, workingDirectory: path.resolve(os.tmpdir(), 'mcp-project'),
+    pathApi: path, testCommandRegex,
     readEnvironment: (name) => name === 'MCP_TOKEN' ? 'secret-from-parent' : undefined,
     createRequestId: (() => { let id = 900_000_000; return () => ++id; })(), ...updates });
   return { transport, state };
 }
+
+test('validates an absolute stdio working directory using the injected platform grammar', () => {
+  const processPort = { start() {}, writeLine() {}, readLine() {}, stop() {} };
+  assert.throws(() => createMcpStdioTransport({ commandSettings, processPort, workingDirectory: 'C:\\mcp\\project',
+    pathApi: { isAbsolute: (value) => value.startsWith('/') }, testCommandRegex, readEnvironment() {}, createRequestId() { return 1; } }),
+  /absolute working directory/u);
+  assert.doesNotThrow(() => createMcpStdioTransport({ commandSettings, processPort, workingDirectory: 'C:\\mcp\\project',
+    pathApi: { isAbsolute: (value) => value.startsWith('C:\\') }, testCommandRegex, readEnvironment() {}, createRequestId() { return 1; } }));
+});
 
 test('starts only an allowlisted command, initializes MCP, sends one request, and stops the process', async () => {
   const { transport, state } = setup([

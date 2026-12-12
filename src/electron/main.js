@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
@@ -17,6 +16,8 @@ import { createSessionSnapshotStore } from '../application/session-snapshot-stor
 import { createSessionSnapshotManagementApplication } from '../application/session-snapshot-management.js';
 import { createWorkspaceArtifactPreviewApplication } from '../application/workspace-artifact-preview-application.js';
 import { createConversationApplication } from '../application/conversation-application.js';
+import { createMessageTokenCountApplication } from '../application/message-token-count-application.js';
+import { createConversationQuoteInsertion } from '../domain/conversation-quote.js';
 import { createConversationStore } from '../application/conversation-store.js';
 import { createProjectKnowledgeNoteStore } from '../application/project-knowledge-note-store.js';
 import { createKnowledgeNoteRetrievalApplication } from '../application/knowledge-note-retrieval-application.js';
@@ -32,6 +33,7 @@ import { createExternalModelParameterPresetImportFileAdapter } from './external-
 import { createPromptComponentImportApplication } from '../application/prompt-component-import-application.js';
 import { createPromptVersionApplication } from '../application/prompt-version-application.js';
 import { createMstyPromptImportApplication } from '../application/msty-prompt-import-application.js';
+import { createGuiSmokeWindowController } from './gui-smoke-window-controller.js';
 import { createPersonalMemoryApplication } from '../application/personal-memory-application.js';
 import { createPersonalMemoryStore } from '../application/personal-memory-store.js';
 import { createAgentProfileApplication } from '../application/agent-profile-application.js';
@@ -45,6 +47,7 @@ import { createResponseCandidateSelectionApplication } from '../application/resp
 import { createModelComparisonApplication } from '../application/model-comparison-application.js';
 import { createModelComparisonSaveApplication } from '../application/model-comparison-save-application.js';
 import { createMessageTranslationApplication } from '../application/message-translation-application.js';
+import { createGuiSmokeConversationChecks } from './gui-smoke-conversation-checks.js';
 import { resolveInterfaceLocaleName } from '../domain/interface-language.js';
 import { createPromptAutocompleteApplication } from '../application/prompt-autocomplete-application.js';
 import { createFollowUpSuggestionsApplication } from '../application/follow-up-suggestions-application.js';
@@ -53,16 +56,15 @@ import { createSessionExecutionStore } from '../application/session-execution-st
 import { createAgentWorkflowRuntime } from '../composition/agent-workflow-runtime.js';
 import { createWorkspaceExecutionApplication } from '../application/workspace-execution-application.js';
 import { createNodeBoundedRegexMatcher } from '../platform/node-bounded-regex-matcher.js';
+import { createNodeCommandRegexMatcher } from '../platform/node-command-regex-matcher.js';
 import { createCommandPolicyApplication } from '../application/command-policy-application.js';
 import { createMcpServerApplication } from '../application/mcp-server-application.js';
 import { createModelSettingsApplication } from '../application/model-settings-application.js';
 import { createModelParameterPresetApplication } from '../application/model-parameter-preset-application.js';
 import { createSessionModelParameterPresetApplication } from '../application/session-model-parameter-preset-application.js';
 import { createJsonRepairApplication } from '../application/json-repair-application.js';
+import { createJsonRepairDocumentValidator } from '../application/json-repair-document-validator.js';
 import { createJsonRepairSeed } from '../domain/json-repair-seeds.js';
-import { validateAgentProfileCatalog } from '../domain/agent-profile.js';
-import { validatePersonalMemoryCatalog } from '../domain/personal-memory.js';
-import { validateConversation } from '../domain/conversation-model.js';
 import { validateModelRequestParameters } from '../application/model-settings-application.js';
 import { createGuiThemeApplication } from '../application/gui-theme-application.js';
 import { createDiagnosticLogger } from '../platform/diagnostic-logger.js';
@@ -73,10 +75,13 @@ import { createLmStudioSdkTokenizerAdapter } from '../platform/lmstudio-sdk-toke
 import { createModelCompletionConfig } from '../platform/model-completion-config.js';
 import { createNodeFileSystemAdapter } from '../platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../platform/node-path-adapter.js';
+import { createNodeSessionExecutionLock } from '../platform/node-session-execution-lock.js';
+import { createElectronNativeThemeAdapter } from '../platform/electron-native-theme-adapter.js';
 import { createRolePromptResolver } from '../platform/role-prompt-resolver.js';
 import { createSessionWorkspaceResolver } from '../platform/session-workspace-resolver.js';
 import { createWorkspaceChangeAdapter } from '../platform/workspace-change-adapter.js';
-import { hashUtf8Sha256 } from '../platform/node-sha256.js';
+import { hashBytesSha256, hashUtf8Sha256 } from '../platform/node-sha256.js';
+import { inflateRawWithLimit } from '../platform/node-raw-deflate.js';
 import { createPdfTextExtractor } from '../platform/pdf-text-extractor.js';
 import { createEpubTextExtractor } from '../platform/epub-text-extractor.js';
 import { createWorkspaceEmbeddingPort } from '../platform/workspace-embedding-port.js';
@@ -108,30 +113,55 @@ import { createMcpOAuthCredentialApplication } from '../application/mcp-oauth-cr
 import { createMcpOAuthMetadataApplication } from '../application/mcp-oauth-metadata-application.js';
 import { createMcpOAuthTransactionApplication } from '../application/mcp-oauth-transaction-application.js';
 import { createMcpOAuthLoopbackListener } from '../platform/mcp-oauth-loopback-listener.js';
+import { createNodeMcpOAuthCryptoAdapter } from '../platform/node-mcp-oauth-crypto.js';
 import { getCommandPolicyFingerprint, validateCommandPolicy } from '../domain/command-policy.js';
 import { createRoleExecutionApplication } from '../application/role-execution-application.js';
 import { resolveUserDataRoot } from '../platform/user-data-path.js';
-import { isAllowedMainDocument, isAllowedMicrophonePermission } from './navigation-policy.js';
+import { isAllowedMainDocument, registerMainFrameMicrophonePermissionHandlers } from './navigation-policy.js';
+import { inspectMicrophoneWaveMedia } from './microphone-wave-diagnostics.js';
 import { registerProjectIpc } from './project-ipc.js';
 import { createMainWindowOptions } from './window-options.js';
 import { createJsonRepairDialogAdapter } from './json-repair-dialog-adapter.js';
 import { registerElectronApplicationLifecycle } from './app-lifecycle.js';
 import { resolveElectronConfigPath, resolveElectronConfiguredPath } from './config-path.js';
+import { createLogDirectoryOpener } from './log-directory-opener.js';
 
-const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
-const mainDocumentPath = path.join(currentDirectory, 'index.html');
+const paths = createNodePathAdapter();
+const nodePaths = paths.pathApi;
+const currentDirectory = nodePaths.dirname(fileURLToPath(import.meta.url));
+const repositoryRoot = nodePaths.resolve(currentDirectory, '..', '..');
+const jsonRepairTemplateSeeds = {
+  config: JSON.parse(readFileSync(nodePaths.join(repositoryRoot, 'configs', 'config.example.json'), 'utf8')),
+  kobold_settings: JSON.parse(readFileSync(nodePaths.join(repositoryRoot, 'configs', 'koboldcpp-settings.json'), 'utf8')),
+  harness: JSON.parse(readFileSync(nodePaths.join(repositoryRoot, 'configs', 'agent-harness.json'), 'utf8')),
+};
+const validateRepairDocument = createJsonRepairDocumentValidator({
+  templateSeeds: jsonRepairTemplateSeeds,
+  validateParameters: validateModelRequestParameters,
+  pathApi: nodePaths,
+});
+const mainDocumentPath = nodePaths.join(currentDirectory, 'index.html');
 app.setAppUserModelId('local.ataraxia.desktop');
 const userDataRoot = isGuiSmokeMode()
-  ? path.join(getGuiSmokeDirectory(), 'user-data')
+  ? nodePaths.join(getGuiSmokeDirectory(), 'user-data')
   : resolveUserDataRoot({
     platform: process.platform,
     localAppData: process.env.LOCALAPPDATA,
-    fallbackUserData: path.join(app.getPath('appData'), app.getName()),
+    fallbackUserData: nodePaths.join(app.getPath('appData'), app.getName()),
   });
 const applicationConfigPath = resolveElectronConfigPath({ argv: process.argv, userDataRoot, platform: process.platform });
-const configurationRoot = path.dirname(applicationConfigPath);
-const logger = createDiagnosticLogger({
-  logDirectory: path.join(userDataRoot, 'logs'),
+const configurationRoot = nodePaths.dirname(applicationConfigPath);
+const logDirectory = nodePaths.join(userDataRoot, 'logs');
+const logger = createDiagnosticLogger({ logDirectory, pathApi: nodePaths });
+let guiSmokeLogDirectoryOpened = false;
+const openLogDirectory = createLogDirectoryOpener({
+  directory: logDirectory,
+  pathApi: nodePaths,
+  makeDirectory: fsPromises.mkdir,
+  openPath: async (directory) => {
+    if (isGuiSmokeMode()) { guiSmokeLogDirectoryOpened = true; return ''; }
+    return shell.openPath(directory);
+  },
 });
 
 let mainWindow;
@@ -198,13 +228,13 @@ async function readJsonFallback(fileSystem, preferredPath, fallbackPath) {
 }
 
 function classifyUserJsonForRepair(filePath, userDataRoot, projectRoot, applicationConfigPath) {
-  const resolved = path.resolve(filePath);
-  if (resolved === path.resolve(applicationConfigPath)) return 'config';
+  const resolved = nodePaths.resolve(filePath);
+  if (resolved === nodePaths.resolve(applicationConfigPath)) return 'config';
   const within = (root) => {
-    const relative = path.relative(path.resolve(root), resolved);
-    return relative && !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`);
+    const relative = nodePaths.relative(nodePaths.resolve(root), resolved);
+    return relative && !nodePaths.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${nodePaths.sep}`);
   };
-  const name = path.basename(resolved).toLowerCase();
+  const name = nodePaths.basename(resolved).toLowerCase();
   if (within(userDataRoot)) {
     const kinds = new Map([
       ['config.json', 'config'], ['koboldcpp-settings.json', 'kobold_settings'],
@@ -221,41 +251,6 @@ function classifyUserJsonForRepair(filePath, userDataRoot, projectRoot, applicat
   if (name === 'state.json') return 'state';
   if (name.endsWith('.task.json')) return 'task';
   return null;
-}
-
-function validateRepairDocument(kind, value, filePath) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  if (kind === 'conversation') return validateConversation(value) !== false;
-  if (kind === 'agent_profiles') return validateAgentProfileCatalog(value) !== false;
-  if (kind === 'personal_memories') return validatePersonalMemoryCatalog(value) !== false;
-  if (kind === 'model_parameter_presets') {
-    return value.schema_version === 1 && typeof value.active_preset_id === 'string'
-      && Array.isArray(value.presets) && Array.isArray(value.overrides);
-  }
-  if (kind === 'task') {
-    const expectedName = path.basename(filePath).replace(/\.task\.json$/iu, '');
-    return value.name === expectedName && typeof value.goal === 'string' && typeof value.context === 'string'
-      && Array.isArray(value.constraints) && value.constraints.every((item) => typeof item === 'string')
-      && typeof value.working_directory === 'string' && Array.isArray(value.roles)
-      && value.workflow && typeof value.workflow === 'object' && !Array.isArray(value.workflow)
-      && Array.isArray(value.workflow.stages) && typeof value.workflow.terminal_state === 'string';
-  }
-  if (kind === 'session') {
-    const expectedId = path.basename(path.dirname(filePath));
-    return value.schema_version === 1 && value.artifact_type === 'session' && value.id === expectedId
-      && value.task_file === `${expectedId}.task.json` && typeof value.title === 'string'
-      && typeof value.title_generated === 'boolean' && typeof value.title_source === 'string'
-      && !Number.isNaN(Date.parse(value.created_at)) && !Number.isNaN(Date.parse(value.updated_at))
-      && typeof value.pinned === 'boolean' && typeof value.archived === 'boolean'
-      && typeof value.unread === 'boolean' && Array.isArray(value.tags);
-  }
-  if (kind === 'state') return Number.isSafeInteger(value.cycle) && value.cycle >= 0
-    && typeof value.phase === 'string' && !!value.phase.trim() && Array.isArray(value.history)
-    && value.results && typeof value.results === 'object' && !Array.isArray(value.results);
-  if (kind === 'harness') { validateCommandPolicy(value); return true; }
-  if (kind === 'project') return value.schema_version === 1 && value.artifact_type === 'project';
-  if (kind === 'config' || kind === 'kobold_settings') return true;
-  return false;
 }
 
 function showRepairMessageBox(options) {
@@ -287,8 +282,13 @@ function isGuiSmokeMode() {
 }
 
 function reportGuiSmokeStage(stage) {
-  if (isGuiSmokeMode() && process.env.ATARAXIA_GUI_SMOKE_TRACE === '1') process.stdout.write(`GUI smoke stage: ${stage}\n`);
+  if (isGuiSmokeMode() && process.env.ATARAXIA_GUI_SMOKE_TRACE === '1') {
+    process.stdout.write(`GUI smoke stage: ${stage} (minimized=${mainWindow?.isMinimized() ?? false})\n`);
+  }
 }
+
+let guiSmokeWindowController;
+let disposeLmStudioSdkTokenizer = async () => {};
 
 function getGuiSmokeDirectory() {
   const smokeFlag = process.argv.indexOf('--ataraxia-gui-smoke');
@@ -296,10 +296,10 @@ function getGuiSmokeDirectory() {
   if ((app.isPackaged && process.env.ATARAXIA_PACKAGED_SMOKE !== '1') || !/^[0-9a-f]{32}$/.test(smokeId)) {
     throw new Error('GUI smoke mode requires an unpackaged app and a valid run ID.');
   }
-  const tempRoot = path.resolve(realpathSync(os.tmpdir()));
-  const smokeDirectory = path.resolve(tempRoot, `ataraxia-electron-smoke-${smokeId}`);
-  if (path.dirname(smokeDirectory) !== tempRoot) throw new Error('GUI smoke data must be a direct child of the temporary root.');
-  const ownerMarker = path.join(smokeDirectory, '.ataraxia-test-owner');
+  const tempRoot = nodePaths.resolve(realpathSync(os.tmpdir()));
+  const smokeDirectory = nodePaths.resolve(tempRoot, `ataraxia-electron-smoke-${smokeId}`);
+  if (nodePaths.dirname(smokeDirectory) !== tempRoot) throw new Error('GUI smoke data must be a direct child of the temporary root.');
+  const ownerMarker = nodePaths.join(smokeDirectory, '.ataraxia-test-owner');
   const directoryInfo = lstatSync(smokeDirectory);
   if (!directoryInfo.isDirectory() || directoryInfo.isSymbolicLink() || readFileSync(ownerMarker, 'utf8') !== smokeId) {
     throw new Error('GUI smoke data ownership could not be verified.');
@@ -318,6 +318,8 @@ let guiSmokeOAuthCallbackUrl = '';
 let guiSmokeOAuthHoldCallback = false;
 let guiSmokeOAuthWaitStarted = false;
 let guiSmokeOAuthRevocationCount = 0;
+let guiSmokeKoboldCppStartCount = 0;
+let guiSmokeKoboldCppExitHandler;
 let guiSmokeOpenApiAuthorizationCount = 0;
 let guiSmokeOpenApiCredentialEncrypted = false;
 let guiSmokeTemporaryChatRequestCount = 0;
@@ -327,6 +329,7 @@ let guiSmokeMediaTranscriptionGate;
 let guiSmokeMediaTranscriptionCompletion = 0;
 let guiSmokeImageCaptionRequest = '';
 let guiSmokeTranscriptionLanguage = '';
+let guiSmokeChromiumWaveValidated = false;
 let guiSmokeFollowUpGate;
 let guiSmokeFollowUpCompletion = 0;
 const guiSmokeSessionPresetRequests = [];
@@ -385,6 +388,7 @@ function createGuiSmokeRole() {
     const result = sampleForSchema(outputSchema ?? role.output_schema);
     result.result = '合成GUIスモークのロール結果';
     result.role_text = `${role.id}の合成結果`;
+    if (role.id === 'session_namer') result.title = guiSmokeGeneratedSessionTitle;
     if (role.id === 'core') {
       result.workflow.roles = [{ role: 'researcher', display_name: '調査' }];
     }
@@ -392,6 +396,8 @@ function createGuiSmokeRole() {
     return result;
   };
 }
+
+const guiSmokeGeneratedSessionTitle = '合成テスト結果';
 
 function createGuiSmokeWorkflowGate() {
   let resolveStarted;
@@ -406,12 +412,12 @@ function createGuiSmokeWorkflowGate() {
 
 function getProjectRoot() {
   return isGuiSmokeMode()
-    ? path.join(getGuiSmokeDirectory(), 'projects')
-    : path.join(userDataRoot, 'projects');
+    ? nodePaths.join(getGuiSmokeDirectory(), 'projects')
+    : nodePaths.join(userDataRoot, 'projects');
 }
 
 async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporterContinuationDiagnostic,
-  createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent } = {}) {
+  createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent, setSyntheticSystemAppearance } = {}) {
   if (process.argv.includes('--ataraxia-locale-smoke')) return runGuiLocaleSmoke();
   const smokeName = `Smoke-${process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1].slice(0, 8)}`;
   const renamedSmokeName = `${smokeName}-Renamed`;
@@ -564,7 +570,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       return result;
     })()`, true);
     const cancelledReadRejected = !(await cancelledRead);
-    const cancelledSourcePreserved = (await fsPromises.readFile(path.join(userDataRoot, 'agent-profiles.json')))
+    const cancelledSourcePreserved = (await fsPromises.readFile(nodePaths.join(userDataRoot, 'agent-profiles.json')))
       .equals(originalRepairBytes);
     const approvedRead = readAgentProfileCatalogForGuiSmoke();
     const approvedDialogResult = await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -704,6 +710,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       };
     })()`, true);
     reportGuiSmokeStage('画面初期化');
+    guiSmokeWindowController?.minimizeDuringAutomation();
     const policyResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const details = document.querySelector('#command-policy-details');
       const textarea = document.querySelector('#command-policy-json');
@@ -723,12 +730,17 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       return { loaded: true, saved: false, ruleCount: rules.length };
     })()`, true);
     reportGuiSmokeStage('コマンド規則');
+    guiSmokeWindowController?.prepareForDisplay();
     const modelSettingsResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const reportGuiSmokeStage = (stage) => console.log('GUI smoke stage: ' + stage);
       const details = document.querySelector('#model-settings-details');
       const select = document.querySelector('#model-profile-select');
       const thinking = document.querySelector('#model-thinking-enabled');
       const parametersInput = document.querySelector('#model-request-parameters');
+      const parameterFields = ['context_size', 'max_tokens', 'temperature', 'top_p', 'top_k',
+        'presence_penalty', 'frequency_penalty', 'repetition_penalty', 'seed']
+        .map((name) => document.querySelector('#model-parameter-' + name));
+      const stopStrings = document.querySelector('#model-parameter-stop');
       const save = document.querySelector('#model-settings-save');
       const status = document.querySelector('#model-settings-status');
       const inspectConfirmationLayout = (dialog, cancel, confirm) => {
@@ -753,7 +765,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       while (Date.now() < settingsLoadDeadline && (!select?.options.length || save.disabled)) {
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
-      if (!details || !select?.options.length || !thinking || !parametersInput || save.disabled) {
+      if (!details || !select?.options.length || !thinking || !parametersInput
+          || parameterFields.some((field) => !field) || !stopStrings || save.disabled) {
         return { loaded: false, saved: false };
       }
       details.querySelector(':scope > summary')?.click();
@@ -871,6 +884,14 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       console.log('GUI smoke KoboldCpp install selection: ' + JSON.stringify(installSelectionDiagnostics));
       reportGuiSmokeStage('KoboldCpp合成インストール');
       const installSimulationDisplayed = koboldcppInstallSelectionsPassed;
+      const openLogsButton = document.querySelector('#koboldcpp-open-logs');
+      const logsStatus = document.querySelector('#koboldcpp-logs-status');
+      openLogsButton.click();
+      const logsOpenDeadline = Date.now() + 3000;
+      while (Date.now() < logsOpenDeadline && !logsStatus.textContent.includes('Ataraxiaログフォルダを開きました')) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      const logDirectoryOpened = logsStatus.textContent.includes('Ataraxiaログフォルダを開きました');
       const processStatus = document.querySelector('#koboldcpp-process-status');
       const processStart = document.querySelector('#koboldcpp-start');
       const processStop = document.querySelector('#koboldcpp-stop');
@@ -884,16 +905,57 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       while (Date.now() < processStopDeadline && processStatus.textContent !== '停止中') await new Promise((resolve) => setTimeout(resolve, 25));
       const processStoppedVisible = processStatus.textContent === '停止中' && !processStart.disabled;
       reportGuiSmokeStage('KoboldCpp合成停止');
+      processStart.click();
+      const processStartupDeadline = Date.now() + 3000;
+      while (Date.now() < processStartupDeadline
+          && (!processStatus.textContent.includes('起動して接続準備') || processStop.disabled)) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      const processStartupStopEnabled = processStatus.textContent.includes('起動して接続準備')
+        && processStart.disabled && !processStop.disabled;
+      processStop.click();
+      const processStartupStopDeadline = Date.now() + 3000;
+      while (Date.now() < processStartupStopDeadline
+          && (processStatus.textContent !== '停止中' || processStart.disabled || !processStop.disabled)) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      const processStartupStoppedVisible = processStatus.textContent === '停止中'
+        && !processStart.disabled && processStop.disabled;
+      reportGuiSmokeStage('KoboldCpp起動中の取消');
       const activeProfile = select.value;
       window.__ataraxiaGuiSmokeSetValue('#model-profile-select', select.options[1]?.value ?? activeProfile);
       const parameters = JSON.parse(parametersInput.value);
       parameters.max_tokens = 768;
       window.__ataraxiaGuiSmokeSetChecked('#model-thinking-enabled', false);
-      window.__ataraxiaGuiSmokeSetValue('#model-request-parameters', JSON.stringify(parameters, null, 2));
+      for (const [name, value] of [['context_size', '8192'], ['max_tokens', '768'], ['temperature', '0.8'],
+        ['top_p', '0.85'], ['top_k', '70'], ['presence_penalty', '0.2'], ['frequency_penalty', '-0.2'],
+        ['repetition_penalty', '1.1']]) {
+        window.__ataraxiaGuiSmokeSetValue('#model-parameter-' + name + '-range', value);
+      }
+      document.querySelector('#model-parameter-seed-auto').click();
+      const seedAutomaticSelected = document.querySelector('#model-parameter-seed').value === '-1';
+      window.__ataraxiaGuiSmokeSetValue('#model-parameter-seed', '42');
+      window.__ataraxiaGuiSmokeSetValue('#model-parameter-max_tokens', '768');
+      window.__ataraxiaGuiSmokeSetValue('#model-parameter-temperature', '0.83');
+      for (const [name, value] of [['context_size', '8192'], ['top_p', '0.85'], ['top_k', '70'],
+        ['presence_penalty', '0.2'], ['frequency_penalty', '-0.2'], ['repetition_penalty', '1.1']]) {
+        window.__ataraxiaGuiSmokeSetValue('#model-parameter-' + name, value);
+      }
+      window.__ataraxiaGuiSmokeSetValue('#model-parameter-stop', 'SYNTHETIC_STOP_A\\nSYNTHETIC_STOP_B');
+      const mirroredModelParameters = JSON.parse(parametersInput.value);
+      const modelParameterMirrorMatches = mirroredModelParameters.context_size === 8192
+        && mirroredModelParameters.max_tokens === 768 && mirroredModelParameters.temperature === 0.83
+        && mirroredModelParameters.top_p === 0.85 && mirroredModelParameters.top_k === 70
+        && mirroredModelParameters.presence_penalty === 0.2 && mirroredModelParameters.frequency_penalty === -0.2
+        && mirroredModelParameters.repetition_penalty === 1.1 && mirroredModelParameters.seed === 42
+        && mirroredModelParameters.stop?.join('|') === 'SYNTHETIC_STOP_A|SYNTHETIC_STOP_B';
+      window.__ataraxiaGuiSmokeMarkInspected('#model-request-parameters', 'model-parameter-mirror', modelParameterMirrorMatches);
       modelFileButton.click();
       const dirtyModelSelectDeadline = Date.now() + 3000;
       while (Date.now() < dirtyModelSelectDeadline && !modelFileStatus.textContent.includes('synthetic-model.gguf')) await new Promise((resolve) => setTimeout(resolve, 25));
-      const modelSelectionKeptDirtySettings = JSON.parse(parametersInput.value).max_tokens === 768 && !thinking.checked;
+      const modelSelectionKeptDirtySettings = JSON.parse(parametersInput.value).max_tokens === 768
+        && JSON.parse(parametersInput.value).temperature === 0.83
+        && JSON.parse(parametersInput.value).stop?.join('|') === 'SYNTHETIC_STOP_A|SYNTHETIC_STOP_B' && !thinking.checked;
       const presetImportButton = document.querySelector('#model-parameter-preset-import');
       const presetImportDialog = document.querySelector('#model-parameter-preset-import-dialog');
       presetImportButton.click();
@@ -904,6 +966,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const settingsSaveDeadline = Date.now() + 8000;
       while (Date.now() < settingsSaveDeadline) {
         if (status.textContent === 'モデル設定を保存しました。次の生成から適用されます。') {
+          const settingsAfterFieldSave = await window.ataraxia.models.getSettings();
+          const modelParameterValuesPersisted = JSON.stringify(settingsAfterFieldSave.request_parameters)
+            === JSON.stringify(mirroredModelParameters);
           const presetSelect = document.querySelector('#model-parameter-preset-select');
           const presetName = document.querySelector('#model-parameter-preset-name');
           const presetCreate = document.querySelector('#model-parameter-preset-create');
@@ -931,7 +996,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             && JSON.stringify(appliedSettings.request_parameters) === JSON.stringify(appliedPreset.request_parameters));
           const editedAfterPreset = JSON.parse(parametersInput.value);
           editedAfterPreset.max_tokens = 768;
-          window.__ataraxiaGuiSmokeSetValue('#model-request-parameters', JSON.stringify(editedAfterPreset, null, 2));
+          window.__ataraxiaGuiSmokeSetValue('#model-parameter-max_tokens', '768');
           save.click();
           while (Date.now() < applyDeadline && status.textContent !== 'モデル設定を保存しました。次の生成から適用されます。') await new Promise((resolve) => setTimeout(resolve, 25));
           window.__ataraxiaGuiSmokeSetValue('#model-parameter-preset-name', 'Synthetic parameter preset');
@@ -1176,10 +1241,12 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             modelInventoryLoaded, mainInventorySelectionSaved, transcriptionInventorySelectionSaved,
             embeddingInventorySelectionSaved, modelInventoryRefreshWorked,
             embeddingInventoryClearSaved, embeddingInventoryRestored,
-            modelSelectionKeptDirtySettings, buildSelectionDisplayed, buildSelectionAutoDisplayed, buildSelectionCudaDisplayed,
+            modelParameterMirrorMatches, modelParameterValuesPersisted, seedAutomaticSelected, modelSelectionKeptDirtySettings,
+            buildSelectionDisplayed, buildSelectionAutoDisplayed, buildSelectionCudaDisplayed,
             buildSelectionNocudaDisplayed, buildSelectionOldpcDisplayed, buildSelectionAutoRestored, koboldcppBuildSelectionsPassed,
             installSelectionCudaDisplayed, installSelectionNocudaDisplayed, installSelectionOldpcDisplayed,
             koboldcppInstallSelectionsPassed, installSimulationDisplayed, processStartedVisible, processStoppedVisible,
+            processStartupStopEnabled, processStartupStoppedVisible, logDirectoryOpened,
           };
         }
         await new Promise((resolve) => setTimeout(resolve, 25));
@@ -1533,7 +1600,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const credentialIdentity = createHash('sha256').update('smoke_http\nhttps://mcp.example.test/mcp').digest('hex');
     let bearerCiphertextNoPlaintext = false;
     try {
-      const storedBearer = await fsPromises.readFile(path.join(userDataRoot, 'credentials', `${credentialIdentity}.json`), 'utf8');
+      const storedBearer = await fsPromises.readFile(nodePaths.join(userDataRoot, 'credentials', `${credentialIdentity}.json`), 'utf8');
       bearerCiphertextNoPlaintext = storedBearer.includes('SYNTHETIC-GUI-BEARER-SECRET') === false
         && JSON.parse(storedBearer).identityHash === credentialIdentity;
     } catch { bearerCiphertextNoPlaintext = false; }
@@ -1546,7 +1613,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       return status?.textContent.includes('未登録です') === true;
     })()`, true);
     let bearerDeleted = false;
-    try { await fsPromises.access(path.join(userDataRoot, 'credentials', `${credentialIdentity}.json`)); }
+    try { await fsPromises.access(nodePaths.join(userDataRoot, 'credentials', `${credentialIdentity}.json`)); }
     catch (error) { bearerDeleted = error?.code === 'ENOENT'; }
     guiSmokeOAuthHoldCallback = true;
     guiSmokeOAuthCallbackUrl = '';
@@ -1585,7 +1652,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const oauthCancelCredentialIdentity = createHash('sha256')
       .update('oauth\nsmoke_http\nhttps://mcp.example.test/mcp\nsmoke-public-client').digest('hex');
     let oauthCancelCredentialNotSaved = false;
-    try { await fsPromises.access(path.join(userDataRoot, 'credentials', `${oauthCancelCredentialIdentity}.json`)); }
+    try { await fsPromises.access(nodePaths.join(userDataRoot, 'credentials', `${oauthCancelCredentialIdentity}.json`)); }
     catch (error) { oauthCancelCredentialNotSaved = error?.code === 'ENOENT'; }
     const oauthCancelGuiResult = { ...oauthCancelUiState, waitStarted: guiSmokeOAuthWaitStarted,
       cancelledWithoutCredential: guiSmokeOAuthWaitStarted && oauthCancelUiState.cancelEnabledDuringAuthorization
@@ -1622,7 +1689,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       .update('oauth\nsmoke_http\nhttps://mcp.example.test/mcp\nsmoke-public-client').digest('hex');
     let oauthCiphertextWithoutPlaintext = false;
     try {
-      const storedOAuth = await fsPromises.readFile(path.join(userDataRoot, 'credentials', `${oauthCredentialIdentity}.json`), 'utf8');
+      const storedOAuth = await fsPromises.readFile(nodePaths.join(userDataRoot, 'credentials', `${oauthCredentialIdentity}.json`), 'utf8');
       oauthCiphertextWithoutPlaintext = !storedOAuth.includes('SYNTHETIC-OAUTH-ACCESS')
         && !storedOAuth.includes('SYNTHETIC-OAUTH-REFRESH')
         && JSON.parse(storedOAuth).identityHash === oauthCredentialIdentity;
@@ -1678,7 +1745,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     mainWindow.setSize(oauthOriginalWindowBounds.width, oauthOriginalWindowBounds.height);
     await new Promise((resolve) => setTimeout(resolve, 120));
     let oauthCredentialDeleted = false;
-    try { await fsPromises.access(path.join(userDataRoot, 'credentials', `${oauthCredentialIdentity}.json`)); }
+    try { await fsPromises.access(nodePaths.join(userDataRoot, 'credentials', `${oauthCredentialIdentity}.json`)); }
     catch (error) { oauthCredentialDeleted = error?.code === 'ENOENT'; }
     let openApiGuiResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const waitFor = async (predicate, timeout = 6000) => {
@@ -2292,6 +2359,36 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           while (Date.now() < worldInfoSaveDeadline && knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
           const knowledgeWorldInfoPersisted = (await window.ataraxia.knowledgeNotes.prepareEdit(${JSON.stringify(smokeName)}))
             .catalog.notes.some((note) => note.content === 'Synthetic World Info note confirmed in visible UI.');
+          const characterCardJsonImportReady = Date.now() + 1000;
+          while (Date.now() < characterCardJsonImportReady && knowledgeImportButton.disabled) await new Promise((resolve) => setTimeout(resolve, 10));
+          knowledgeImportButton.click();
+          const characterCardJsonDialogDeadline = Date.now() + 5000;
+          while (Date.now() < characterCardJsonDialogDeadline && !knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const firstCharacterCardJsonPreview = document.querySelector('#knowledge-note-import-json').value;
+          const firstCharacterCardJsonPreviewShown = knowledgeDialog.open
+            && document.querySelector('#knowledge-note-import-summary').textContent.includes('sillytavern-character-book')
+            && firstCharacterCardJsonPreview.includes('Synthetic Character Card JSON note reviewed in visible UI.');
+          document.querySelector('#knowledge-note-import-cancel').click();
+          const knowledgeCharacterCardJsonCancelPreserved = !knowledgeDialog.open
+            && !(await window.ataraxia.knowledgeNotes.prepareEdit(${JSON.stringify(smokeName)}))
+              .catalog.notes.some((note) => note.content === 'Synthetic Character Card JSON note reviewed in visible UI.');
+          const characterCardJsonRetryReady = Date.now() + 1000;
+          while (Date.now() < characterCardJsonRetryReady && knowledgeImportButton.disabled) await new Promise((resolve) => setTimeout(resolve, 10));
+          knowledgeImportButton.click();
+          const characterCardJsonRetryDeadline = Date.now() + 5000;
+          while (Date.now() < characterCardJsonRetryDeadline && !knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const characterCardJsonPreview = document.querySelector('#knowledge-note-import-json').value;
+          const knowledgeCharacterCardJsonPreviewShown = firstCharacterCardJsonPreviewShown && knowledgeDialog.open
+            && document.querySelector('#knowledge-note-import-summary').textContent.includes('sillytavern-character-book')
+            && characterCardJsonPreview.includes('Synthetic Character Card JSON note reviewed in visible UI.');
+          const reviewedCharacterCardJsonCatalog = JSON.parse(characterCardJsonPreview);
+          reviewedCharacterCardJsonCatalog.notes.at(-1).content = 'Synthetic Character Card JSON note confirmed in visible UI.';
+          window.__ataraxiaGuiSmokeSetValue('#knowledge-note-import-json', JSON.stringify(reviewedCharacterCardJsonCatalog, null, 2));
+          document.querySelector('#knowledge-note-import-save').click();
+          const characterCardJsonSaveDeadline = Date.now() + 5000;
+          while (Date.now() < characterCardJsonSaveDeadline && knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const knowledgeCharacterCardJsonPersisted = (await window.ataraxia.knowledgeNotes.prepareEdit(${JSON.stringify(smokeName)}))
+            .catalog.notes.some((note) => note.content === 'Synthetic Character Card JSON note confirmed in visible UI.');
           const pdfImportReady = Date.now() + 1000;
           while (Date.now() < pdfImportReady && knowledgeImportButton.disabled) await new Promise((resolve) => setTimeout(resolve, 10));
           knowledgeImportButton.click();
@@ -2327,7 +2424,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           while (Date.now() < characterBookSaveDeadline && knowledgeDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
           const knowledgeCharacterBookPersisted = (await window.ataraxia.knowledgeNotes.prepareEdit(${JSON.stringify(smokeName)}))
             .catalog.notes.some((note) => note.content === 'Synthetic Character Book note confirmed in visible UI.');
-          traceSessionSmoke('知識メモ編集取消・Open WebUI/World Info/PDF/Character Book取込・確認保存・再読込');
+          traceSessionSmoke('知識メモ編集取消・Open WebUI/World Info/Character Card JSON取消と確認保存/PDF/Character Book取込・確認保存・再読込');
           openQuickPicker();
           traceSessionSmoke('Quick Request pickerを開く');
           const pickerOpened = !quickPicker.hidden;
@@ -2866,6 +2963,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             knowledgeNotePersisted,
             knowledgeWorldInfoPreviewShown,
             knowledgeWorldInfoPersisted,
+            knowledgeCharacterCardJsonPreviewShown,
+            knowledgeCharacterCardJsonCancelPreserved,
+            knowledgeCharacterCardJsonPersisted,
             knowledgePdfPreviewShown,
             knowledgePdfPersisted,
             knowledgeCharacterBookPreviewShown,
@@ -2983,7 +3083,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     await new Promise((resolve) => setTimeout(resolve, 120));
     openApiGuiResult = { ...openApiGuiResult, ...openApiOperationResult };
     let openApiCredentialDeleted = false;
-    try { await fsPromises.access(path.join(userDataRoot, 'credentials', `${openApiCredentialIdentity}.json`)); }
+    try { await fsPromises.access(nodePaths.join(userDataRoot, 'credentials', `${openApiCredentialIdentity}.json`)); }
     catch (error) { openApiCredentialDeleted = error?.code === 'ENOENT'; }
     const webResearchGuiResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const waitFor = async (predicate, timeout = 6000) => {
@@ -3133,29 +3233,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const audioInserted = composer.value.includes('合成音声文字起こし');
       const audioDidNotSend = conversationBefore === (document.querySelector('#conversation-entries')?.textContent ?? '');
       composer.value = composerBefore; composer.dispatchEvent(new Event('input', { bubbles: true }));
-      let processAudio;
-      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
-        getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
-      } });
-      window.AudioContext = class {
-        sampleRate = 48000;
-        destination = {};
-        createMediaStreamSource() { return { connect: () => setTimeout(() => processAudio?.(), 10), disconnect() {} }; }
-        createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null }; }
-        async close() {}
-      };
-      const audioProcessor = { onaudioprocess: null };
-      const audioContextCreate = window.AudioContext.prototype.createScriptProcessor;
-      window.AudioContext.prototype.createScriptProcessor = function createScriptProcessor(...args) {
-        Object.assign(audioProcessor, audioContextCreate.apply(this, args));
-        processAudio = () => audioProcessor.onaudioprocess?.({ inputBuffer: {
-          getChannelData: () => new Float32Array(480).fill(0.25),
-        } });
-        return audioProcessor;
-      };
       document.querySelector('#media-microphone-start').click();
       const microphoneStarted = await waitFor(() => !document.querySelector('#media-microphone-stop').disabled);
-      processAudio?.();
+      await new Promise((resolve) => setTimeout(resolve, 750));
       document.querySelector('#media-microphone-stop').click();
       const recordingReady = await waitFor(() => !document.querySelector('#media-microphone-transcribe').disabled);
       const microphoneNotInserted = composer.value === composerBefore;
@@ -3176,6 +3256,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     })()`, true);
     mediaToolsGuiResult.mediaCaptionPromptForwarded = guiSmokeImageCaptionRequest.includes('Synthetic GUI caption instruction');
     mediaToolsGuiResult.transcriptionLanguageForwarded = guiSmokeTranscriptionLanguage === 'ja';
+    mediaToolsGuiResult.chromiumWaveValidated = guiSmokeChromiumWaveValidated;
     const expandedComposerEscapeOpen = await mainWindow.webContents.executeJavaScript(`(() => {
       const draft = document.querySelector('#conversation-request');
       const button = document.querySelector('#expand-composer');
@@ -3191,6 +3272,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       return dialog.open && draft.value === editor.value;
     })()`, true);
     if (expandedComposerEscapeOpen) {
+      guiSmokeWindowController?.prepareForInput();
       mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'ESC' });
       mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'ESC' });
     }
@@ -3570,17 +3652,10 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           && !document.querySelector('#conversation-request').disabled
           && !document.querySelector('#media-tools').disabled);
         if (!selected) return { started: false, sourceId, targetId };
-        let processor;
-        window.AudioContext = class {
-          sampleRate = 48000; destination = {};
-          createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
-          createScriptProcessor() { processor = { onaudioprocess: null, connect() {}, disconnect() {} }; return processor; }
-          async close() {}
-        };
         document.querySelector('#media-microphone-start').click();
         const recording = await waitFor(() => !document.querySelector('#media-microphone-stop').disabled);
-        if (!recording || !processor) return { started: false, sourceId, targetId, recording };
-        processor.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(480).fill(0.25) } });
+        if (!recording) return { started: false, sourceId, targetId, recording };
+        await new Promise((resolve) => setTimeout(resolve, 750));
         document.querySelector('#media-microphone-stop').click();
         const ready = await waitFor(() => !document.querySelector('#media-microphone-transcribe').disabled);
         if (!ready) return { started: false, sourceId, targetId, recording, ready };
@@ -3769,7 +3844,16 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       && followUpSessionSwitchResult.nextRequestStarted && followUpSessionSwitchResult.nextRequestCancelled
       && followUpSessionSwitchResult.cancelledSuggestionDidNotReopen;
     guiSmokeSessionPresetRequests.length = 0;
+    guiSmokeWindowController?.prepareForInput({ minimizeAfterMs: 30_000 });
     const conversationResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const waitFor = async (predicate, timeout = 5000) => {
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline) {
+          if (predicate()) return true;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return false;
+      };
       const selectedSessionRow = document.querySelector('#project-list > li[data-project-name="${smokeName}"]');
       const sessionPresetButton = [...(selectedSessionRow?.querySelectorAll('[data-session-select]') ?? [])]
         .find((button) => button.dataset.sessionId === ${JSON.stringify(sessionResult.sessionId)});
@@ -3848,6 +3932,51 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const expansionDidNotSubmit = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length === requestCountBeforeExpand;
       input.value = 'Synthetic GUI conversation request';
       input.dispatchEvent(new Event('input', { bubbles: true }));
+      const comparisonButton = document.querySelector('#compare-text-revision');
+      const comparisonDialog = document.querySelector('#text-comparison-dialog');
+      const comparisonRequestCount = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length;
+      comparisonButton?.click();
+      const comparisonOpened = comparisonDialog?.open === true
+        && document.activeElement?.id === 'text-comparison-proposal';
+      const comparisonProposal = document.querySelector('#text-comparison-proposal');
+      comparisonProposal.value = 'Synthetic GUI revised request';
+      comparisonProposal.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#text-comparison-run')?.click();
+      const comparisonPreviewShown = document.querySelector('#text-comparison-status')?.textContent
+        === '比較結果を表示しました。'
+        && [...document.querySelectorAll('#text-comparison-original-result li')].some((row) => row.dataset.kind === 'removed')
+        && [...document.querySelectorAll('#text-comparison-proposed-result li')].some((row) => row.dataset.kind === 'added');
+      const comparisonDidNotSubmit = input.value === 'Synthetic GUI conversation request'
+        && document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length === comparisonRequestCount;
+      document.querySelector('#text-comparison-apply')?.click();
+      const comparisonCloseDeadline = Date.now() + 1500;
+      while (Date.now() < comparisonCloseDeadline && (comparisonDialog.open || document.activeElement !== comparisonButton)) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const comparisonDraftApplied = input.value === 'Synthetic GUI revised request';
+      const comparisonDialogClosed = !comparisonDialog.open;
+      const comparisonFocusReturnedToDraft = document.activeElement === input;
+      const comparisonRequestCountPreserved = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length
+        === comparisonRequestCount;
+      const comparisonApplied = comparisonDraftApplied && comparisonDialogClosed
+        && comparisonFocusReturnedToDraft && comparisonRequestCountPreserved;
+      input.value = 'Synthetic GUI conversation request';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      comparisonButton.click();
+      const comparisonCancelOpened = comparisonDialog.open;
+      comparisonProposal.value = 'Cancelled GUI revision';
+      comparisonProposal.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#text-comparison-run')?.click();
+      document.querySelector('#text-comparison-close')?.click();
+      const comparisonCancelDeadline = Date.now() + 1500;
+      while (Date.now() < comparisonCancelDeadline && (comparisonDialog.open || document.activeElement !== comparisonButton)) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const comparisonCancelled = !comparisonDialog.open && input.value === 'Synthetic GUI conversation request'
+        && document.activeElement === comparisonButton
+        && document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length === comparisonRequestCount;
+      const textComparisonOperation = comparisonOpened && comparisonPreviewShown && comparisonDidNotSubmit
+        && comparisonApplied && comparisonCancelOpened && comparisonCancelled;
       const expansionHiddenForSingleLine = expandButton.hidden;
       const expandedComposerOperation = ${JSON.stringify(expandedComposerEscapeClosed)}
         && expansionAvailable && expansionOpened && liveDraftSynchronized
@@ -3989,6 +4118,32 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           const conversationFocusState = { activeId: document.activeElement?.id ?? '', activeTag: document.activeElement?.tagName ?? '',
             activeText: document.activeElement?.textContent?.slice(0, 80) ?? '',
             inputDisabled: input.disabled, inputConnected: input.isConnected, documentHasFocus: document.hasFocus() };
+          const messageTokenCountOriginalStatus = document.querySelector('#project-status').textContent;
+          const conversationEntryCountBeforeTokenCount = document.querySelectorAll('#conversation-entries > li').length;
+          const countBodyTokensFromContextMenu = async (target, expectedKind) => {
+            if (!target) return { available: false, expectedKind };
+            target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 8, clientY: 8 }));
+            const owner = target.closest('li[data-entry-kind]');
+            const action = owner?.querySelector('[data-count-conversation-body-tokens="true"]');
+            const actionHasExpectedKind = action?.dataset.tokenCountSourceKind === expectedKind;
+            action?.click();
+            const resultShown = await waitFor(() => /単独メッセージ:|Standalone message:/u.test(
+              document.querySelector('#project-status').textContent));
+            return { available: Boolean(action), actionHasExpectedKind, resultShown,
+              result: document.querySelector('#project-status').textContent };
+          };
+          const userMessageTokenCount = await countBodyTokensFromContextMenu(requestEntry, 'user_query');
+          const roleResultBody = reportEntry.querySelector('[data-token-count-source-kind="role_result"]');
+          const roleResultTokenCount = await countBodyTokensFromContextMenu(roleResultBody, 'role_result');
+          const finalAnswerTokenCount = await countBodyTokensFromContextMenu(reportEntry, 'final_answer');
+          const messageTokenCountNoConversationChange = document.querySelectorAll('#conversation-entries > li').length
+            === conversationEntryCountBeforeTokenCount;
+          const messageTokenCountOperation = [userMessageTokenCount, roleResultTokenCount, finalAnswerTokenCount]
+            .every((result) => result.available && result.actionHasExpectedKind && result.resultShown)
+            && messageTokenCountNoConversationChange;
+          const messageTokenCountDetails = { userMessageTokenCount, roleResultTokenCount, finalAnswerTokenCount,
+            conversationUnchanged: messageTokenCountNoConversationChange };
+          document.querySelector('#project-status').textContent = messageTokenCountOriginalStatus;
           const workspaceArtifactPreviewEntry = [...document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]')]
             .find((entry) => entry.textContent.includes('Synthetic GUI conversation request'));
           const workspaceArtifactPreviewButton = workspaceArtifactPreviewEntry?.querySelector('button[data-preview-artifacts-entry-index]');
@@ -4259,12 +4414,15 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             entry.querySelector('button[data-translate-entry-index]')?.click();
             const openDeadline = Date.now() + 3000;
             while (Date.now() < openDeadline && !translationDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
-            const sourceShown = translationDialog.open
-              && document.querySelector('#message-translation-source').textContent === entry.querySelector('p')?.textContent
-              && document.activeElement === document.querySelector('#message-translation-cancel');
             const entriesBeforeTranslation = await window.ataraxia.conversation.get(
               ${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)},
             );
+            const entryIndex = Number(entry.dataset.entryIndex);
+            const sourceShown = translationDialog.open
+              && document.querySelector('#message-translation-source').textContent === entriesBeforeTranslation.entries[entryIndex]?.body
+              && document.activeElement === document.querySelector('#message-translation-cancel');
+            const expectedSourceText = entriesBeforeTranslation.entries[entryIndex]?.body ?? '';
+            const shownSourceText = document.querySelector('#message-translation-source').textContent;
             const languageInput = document.querySelector('#message-translation-language');
             window.__ataraxiaGuiSmokeSetValue('#message-translation-language', language);
             document.querySelector('#message-translation-submit').click();
@@ -4281,7 +4439,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             const entriesAfterTranslation = await window.ataraxia.conversation.get(
               ${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)},
             );
-            return { sourceShown, resultShown, closed: !translationDialog.open,
+            return { sourceShown, sourceTextsMatch: shownSourceText === expectedSourceText,
+              shownSourceText: shownSourceText.slice(0, 120), expectedSourceText: expectedSourceText.slice(0, 120),
+              resultShown, closed: !translationDialog.open,
               unchanged: JSON.stringify(entriesAfterTranslation.entries) === JSON.stringify(entriesBeforeTranslation.entries) };
           };
           const requestTranslation = await translateVisibleEntry(requestEntry, 'Japanese');
@@ -4289,6 +4449,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           const conversationTranslationVisible = requestTranslation.sourceShown && requestTranslation.resultShown
             && requestTranslation.closed && requestTranslation.unchanged && reportTranslation.sourceShown
             && reportTranslation.resultShown && reportTranslation.closed && reportTranslation.unchanged;
+          console.log('GUI smoke Conversation translation diagnostics: ' + JSON.stringify({ requestTranslation, reportTranslation }));
           const readAloudButton = reportEntry.querySelector('button[data-narrate-entry-index]');
           const stopReadingButton = reportEntry.querySelector('button[data-stop-narration]');
           let speechVoiceCount = window.speechSynthesis?.getVoices?.().length ?? 0;
@@ -4297,12 +4458,31 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             await new Promise((resolve) => setTimeout(resolve, 100));
             speechVoiceCount = window.speechSynthesis?.getVoices?.().length ?? 0;
           }
+          const projectStatus = document.querySelector('#project-status');
+          const narrationStartedMessages = ['最終回答を読み上げています。', 'Reading the final answer aloud.'];
+          const narrationUnavailableMessages = ['読み上げを利用できません。', 'Text to speech is unavailable.'];
+          const narrationStoppedMessages = ['読み上げを停止しました。', 'Speech stopped.'];
           readAloudButton?.click();
-          await new Promise((resolve) => setTimeout(resolve, 100));
-          const narrationStarted = Boolean(window.speechSynthesis?.speaking);
-          stopReadingButton?.click();
-          await new Promise((resolve) => setTimeout(resolve, 50));
-          const narrationStopped = !window.speechSynthesis?.speaking;
+          const narrationDeadline = Date.now() + 2500;
+          while (Date.now() < narrationDeadline
+              && !narrationStartedMessages.includes(projectStatus?.textContent)
+              && !narrationUnavailableMessages.includes(projectStatus?.textContent)) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const narrationStarted = narrationStartedMessages.includes(projectStatus?.textContent);
+          const narrationUnavailableShown = narrationUnavailableMessages.includes(projectStatus?.textContent);
+          let narrationStopped = !window.speechSynthesis?.speaking && narrationUnavailableShown;
+          if (narrationStarted) {
+            stopReadingButton?.click();
+            const stopDeadline = Date.now() + 1000;
+            while (Date.now() < stopDeadline
+                && (!narrationStoppedMessages.includes(projectStatus?.textContent) || window.speechSynthesis?.speaking)) {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            narrationStopped = narrationStoppedMessages.includes(projectStatus?.textContent)
+              && !window.speechSynthesis?.speaking;
+          }
+          speechVoiceCount = window.speechSynthesis?.getVoices?.().length ?? 0;
           const favoriteButton = requestEntry.querySelector('button[data-favorite-request-id]');
           if (!favoriteButton) return { saved: false, candidateFavoriteSaved: false };
           const favoriteRequestId = favoriteButton.dataset.favoriteRequestId;
@@ -4319,6 +4499,46 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           const updatedFavoriteButton = findUpdatedFavoriteButton();
           const candidateFavoriteSaved = updatedFavoriteButton?.getAttribute('aria-pressed') === 'true';
           const candidateFavoriteFocusReturned = document.activeElement === updatedFavoriteButton;
+          const setConversationContextVisibility = async (item, included) => {
+            const index = item?.dataset.entryIndex;
+            const before = await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+            const originalCount = before.entries.length;
+            const currentItem = document.querySelector('#conversation-entries li[data-entry-index="' + index + '"]');
+            if (!included && currentItem) {
+              if (currentItem.dataset.entryKind === 'assistant_report') {
+                currentItem.focus();
+                currentItem.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true,
+                  key: 'F10', shiftKey: true }));
+              } else {
+                currentItem.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true,
+                  clientX: 16, clientY: 16 }));
+              }
+            }
+            const currentButton = !included
+              ? currentItem?.querySelector('[role="menu"] button[data-set-context-visibility-index]')
+              : currentItem?.querySelector('button[data-set-context-visibility-index]');
+            if (!currentButton || currentButton.getAttribute('aria-pressed') === String(included)) return false;
+            currentButton.click();
+            const until = Date.now() + 5000;
+            let updatedButton;
+            while (Date.now() < until) {
+              updatedButton = document.querySelector('#conversation-entries li[data-entry-index="' + index + '"] button[data-set-context-visibility-index]:not([role="menuitem"])');
+              if (updatedButton?.getAttribute('aria-pressed') === String(included)) break;
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            const stored = await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+            return updatedButton?.getAttribute('aria-pressed') === String(included)
+              && stored.entries.length === originalCount && stored.entries[Number(index)]?.included_in_context === included
+              && document.activeElement === updatedButton;
+          };
+          const requestContextExcluded = await setConversationContextVisibility(requestEntry, false);
+          const requestContextRestored = await setConversationContextVisibility(
+            document.querySelector('#conversation-entries li[data-entry-index="' + requestEntry?.dataset.entryIndex + '"]'), true);
+          const reportContextExcluded = await setConversationContextVisibility(reportEntry, false);
+          const reportContextRestored = await setConversationContextVisibility(
+            document.querySelector('#conversation-entries li[data-entry-index="' + reportEntry?.dataset.entryIndex + '"]'), true);
+          console.info('GUI smoke conversation context visibility: ' + JSON.stringify({ requestContextExcluded,
+            requestContextRestored, reportContextExcluded, reportContextRestored }));
           let refineButton = document.querySelector('#conversation-entries button[data-refine-request-id]');
           const candidatesBeforeRefinement = document.querySelectorAll('#conversation-entries .conversation-candidate').length;
           refineButton?.click();
@@ -4481,8 +4701,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
               await new Promise((resolve) => setTimeout(resolve, 20));
             }
             saveButton?.click();
-            const fileName = format + '-New session.' + extension;
-            const expectedSaveStatus = '「New session」の会話を' + fileName + 'に保存しました。';
+            const fileName = format + '-' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)} + '.' + extension;
+            const expectedSaveStatus = '「' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)} + '」の会話を' + fileName + 'に保存しました。';
             const saveDeadline = Date.now() + 5000;
             while (Date.now() < saveDeadline
                 && (document.querySelector('#project-status').textContent !== expectedSaveStatus || saveButton?.disabled)) {
@@ -4582,7 +4802,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           originalSessionButton?.click();
           const originalSelectionDeadline = Date.now() + 5000;
           while (Date.now() < originalSelectionDeadline
-              && document.querySelector('#selected-session').textContent !== '選択中: New session') {
+              && document.querySelector('#selected-session').textContent !== '選択中: ' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)}) {
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
           const importConversationButton = branchRow?.querySelector('[data-import-conversation]');
@@ -4839,7 +5059,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           const restoredSelectionDeadline = Date.now() + 5000;
           while (Date.now() < restoredSelectionDeadline
               && (getRestoredSessionButton()?.getAttribute('aria-pressed') !== 'true'
-                || document.querySelector('#selected-session').textContent !== '選択中: New session')) {
+                || document.querySelector('#selected-session').textContent !== '選択中: ' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)})) {
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
           return {
@@ -4861,10 +5081,12 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             projectPromptVersionRestored,
             conversationTranslationVisible,
             translationRequestUsedLocalCompletion: conversationTranslationVisible,
+            conversationTranslationDetails: { requestTranslation, reportTranslation },
             narrationButtonRendered: Boolean(readAloudButton && stopReadingButton),
             narrationVoiceCount: speechVoiceCount,
             narrationStarted,
             narrationStopped,
+            narrationUnavailableShown,
             workspaceArtifactPreviewReadback,
             workspaceArtifactPreviewDetails: { listValid: workspaceArtifactPreviewListValid,
               openerPresent: Boolean(workspaceArtifactPreviewButton), openerConnectedAtClick: workspaceArtifactPreviewOpenerConnectedAtClick,
@@ -4877,6 +5099,12 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             rendered: requestEntry.textContent.includes('Synthetic GUI conversation request'),
             expandedComposerOperation,
             expandedComposerDetails,
+            messageTokenCountOperation,
+            messageTokenCountDetails,
+            textComparisonOperation,
+            textComparisonDetails: { comparisonOpened, comparisonPreviewShown, comparisonDidNotSubmit, comparisonDraftApplied,
+              comparisonDialogClosed, comparisonFocusReturnedToDraft, comparisonRequestCountPreserved, comparisonApplied,
+              comparisonCancelOpened, comparisonCancelled },
             promptAutocompleteOperation,
             promptAutocompleteDetails,
             followUpSuggestionsOperation,
@@ -4905,6 +5133,10 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             explicitReferenceComposerCleared,
             answerSaved: reportEntry.textContent.includes('合成GUIスモークの最終回答'),
             candidateFavoriteSaved,
+            requestContextExcluded,
+            requestContextRestored,
+            reportContextExcluded,
+            reportContextRestored,
             candidateFavoriteRequestId: favoriteRequestId,
             candidateFavoriteId: favoriteCandidateId,
             refinementDialogOpened,
@@ -4975,6 +5207,227 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       }
       return { saved: false, inputDisabled: input.disabled, submitDisabled: submit.disabled };
     })()`, true);
+    console.log('GUI smoke Session hover preview stage: locating target');
+    const sessionHoverTarget = await mainWindow.webContents.executeJavaScript(`(() => {
+      const session = [...document.querySelectorAll('#project-list [data-session-select]')]
+        .find((button) => button.dataset.sessionId === ${JSON.stringify(sessionResult.sessionId)});
+      const tooltip = document.querySelector('#session-hover-preview');
+      if (!session || !tooltip || session.dataset.sessionPreview !== 'true') return null;
+      session.blur();
+      session.scrollIntoView({ block: 'center', inline: 'nearest' });
+      window.__ataraxiaSessionHoverPreviewFocus = document.activeElement;
+      const rect = session.getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2),
+        targetFound: true, initiallyHidden: tooltip.hidden };
+    })()`, true);
+    if (!sessionHoverTarget?.targetFound) throw new Error('Session hover preview target is missing.');
+    console.log('GUI smoke Session hover preview stage: target located');
+    await mainWindow.webContents.executeJavaScript(`(async () => {
+      const before = await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+      window.__ataraxiaSessionHoverPreviewConversationBefore = JSON.stringify(before);
+      return true;
+    })()`, true);
+    console.log('GUI smoke Session hover preview stage: conversation fingerprinted');
+    guiSmokeWindowController?.prepareForInput();
+    mainWindow.webContents.sendInputEvent({ type: 'mouseMove', x: sessionHoverTarget.x, y: sessionHoverTarget.y });
+    console.log('GUI smoke Session hover preview stage: mouse moved to session');
+    const sessionHoverPreviewResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const session = [...document.querySelectorAll('#project-list [data-session-select]')]
+        .find((button) => button.dataset.sessionId === ${JSON.stringify(sessionResult.sessionId)});
+      const tooltip = document.querySelector('#session-hover-preview');
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline && !['ready', 'empty', 'unavailable'].includes(tooltip.dataset.state)) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const rect = session.getBoundingClientRect();
+      const previewRect = tooltip.getBoundingClientRect();
+      const shown = !tooltip.hidden && tooltip.dataset.state === 'ready'
+        && tooltip.textContent.includes('Synthetic GUI conversation request')
+        && tooltip.textContent.includes('合成GUIスモークの最終回答');
+      const focusUnchanged = document.activeElement === window.__ataraxiaSessionHoverPreviewFocus;
+      const positionedToRight = previewRect.left >= rect.right + 9 && previewRect.left < innerWidth;
+      return { shown, focusUnchanged, positionedToRight };
+    })()`, true);
+    console.log('GUI smoke Session hover preview stage: content and geometry sampled');
+    mainWindow.webContents.sendInputEvent({ type: 'mouseMove', x: Math.max(1, mainWindow.getContentBounds().width - 3),
+      y: Math.max(1, mainWindow.getContentBounds().height - 3) });
+    console.log('GUI smoke Session hover preview stage: mouse moved away');
+    const sessionHoverPreviewDismissal = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const tooltip = document.querySelector('#session-hover-preview');
+      const deadline = Date.now() + 1000;
+      while (Date.now() < deadline && !tooltip.hidden) await new Promise((resolve) => setTimeout(resolve, 10));
+      const after = await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+      return { hiddenOnLeave: tooltip.hidden, contentClearedOnLeave: tooltip.textContent === '',
+        conversationUnchanged: JSON.stringify(after) === window.__ataraxiaSessionHoverPreviewConversationBefore };
+    })()`, true);
+    console.log(`GUI smoke Session hover preview dismissal flags: ${JSON.stringify(sessionHoverPreviewDismissal)}`);
+    Object.assign(sessionHoverPreviewResult, sessionHoverPreviewDismissal);
+    const sessionHoverPreviewPassed = Object.values(sessionHoverPreviewResult).every((value) => value === true);
+    if (!sessionHoverPreviewPassed) {
+      console.log(`GUI smoke Session hover preview flags: ${JSON.stringify(sessionHoverPreviewResult)}`);
+      throw new Error('Session hover preview acceptance failed.');
+    }
+    console.log('GUI smoke Conversation quote stage: selecting message text');
+    const conversationQuoteTarget = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const source = [...document.querySelectorAll('#conversation-entries [data-quote-source-id]')]
+        .find((item) => item.textContent.includes('Synthetic GUI conversation request'));
+      const walker = source && document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
+      const textNodes = [];
+      while (walker?.nextNode()) textNodes.push(walker.currentNode);
+      const textNode = textNodes.find((node) => node.textContent.includes('Synthetic GUI conversation request'));
+      if (!source || !textNode) {
+        return { targetFound: false, sourceCount: document.querySelectorAll('#conversation-entries [data-quote-source-id]').length,
+          actionCount: document.querySelectorAll('#conversation-entries button[data-quote-selection="true"]').length };
+      }
+      source.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const composer = document.querySelector('#conversation-request');
+      const originalComposerDraft = composer.value;
+      const draftBefore = 'Existing synthetic quote draft';
+      composer.value = draftBefore;
+      composer.dispatchEvent(new Event('input', { bubbles: true }));
+      composer.setSelectionRange(draftBefore.length, draftBefore.length);
+      const start = textNode.textContent.indexOf('Synthetic GUI conversation request');
+      const range = document.createRange();
+      range.setStart(textNode, start);
+      range.setEnd(textNode, start + 'Synthetic GUI conversation request'.length);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const action = source.parentElement.querySelector('button[data-quote-selection="true"]');
+      const deadline = Date.now() + 1000;
+      while (action?.hidden && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+      const actionRect = action?.getBoundingClientRect();
+      const actionCenter = actionRect ? { x: Math.round(actionRect.left + actionRect.width / 2),
+        y: Math.round(actionRect.top + actionRect.height / 2) } : null;
+      const hit = actionCenter ? document.elementFromPoint(actionCenter.x, actionCenter.y) : null;
+      return { targetFound: true, originalComposerDraft, draftBefore,
+        composerSelectionStart: composer.selectionStart, composerSelectionEnd: composer.selectionEnd,
+        actionAvailable: action && !action.hidden && !action.disabled,
+        targetHit: Boolean(action && (action === hit || action.contains(hit))), rect: actionCenter };
+    })()`, true);
+    if (!conversationQuoteTarget?.targetFound || !conversationQuoteTarget.actionAvailable || !conversationQuoteTarget.rect) {
+      throw new Error(`Conversation quote selection target or action is unavailable: ${JSON.stringify(conversationQuoteTarget)}`);
+    }
+    const conversationQuoteBefore = await mainWindow.webContents.executeJavaScript(
+      `window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)})`, true);
+    const expectedConversationQuote = createConversationQuoteInsertion({ excerpt: 'Synthetic GUI conversation request',
+      draftText: conversationQuoteTarget.draftBefore, selectionStart: conversationQuoteTarget.composerSelectionStart,
+      selectionLength: conversationQuoteTarget.composerSelectionEnd - conversationQuoteTarget.composerSelectionStart });
+    guiSmokeWindowController?.prepareForInput();
+    mainWindow.webContents.sendInputEvent({ type: 'mouseMove', ...conversationQuoteTarget.rect });
+    mainWindow.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', ...conversationQuoteTarget.rect });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    mainWindow.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', ...conversationQuoteTarget.rect });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const quoteClickDispatched = await mainWindow.webContents.executeJavaScript(`(() => {
+      const source = [...document.querySelectorAll('#conversation-entries [data-quote-source-id]')]
+        .find((item) => item.textContent.includes('Synthetic GUI conversation request'));
+      const action = source?.parentElement.querySelector('button[data-quote-selection="true"]');
+      if (!action || action.hidden || action.disabled) return false;
+      action.click();
+      return true;
+    })()`, true);
+    const conversationQuoteResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const composer = document.querySelector('#conversation-request');
+      const expected = '> Synthetic GUI conversation request';
+      const quoteTextMatchesExpectedResult = composer.value === ${JSON.stringify(expectedConversationQuote.text)};
+      const caretMatchesExpectedResult = composer.selectionStart === ${JSON.stringify(expectedConversationQuote.caret_index)}
+        && composer.selectionEnd === ${JSON.stringify(expectedConversationQuote.caret_index)};
+      const action = [...document.querySelectorAll('#conversation-entries button[data-quote-selection="true"]')]
+        .find((item) => !item.hidden);
+      const after = await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+      const conversationUnchanged = JSON.stringify(after) === ${JSON.stringify(JSON.stringify(conversationQuoteBefore))};
+      const draftAfter = composer.value;
+      const draftBefore = ${JSON.stringify(conversationQuoteTarget.draftBefore)};
+      const originalComposerDraft = ${JSON.stringify(conversationQuoteTarget.originalComposerDraft)};
+      composer.value = originalComposerDraft;
+      composer.dispatchEvent(new Event('input', { bubbles: true }));
+      composer.focus();
+      return { targetHit: ${conversationQuoteTarget.targetHit === true}, quoteClickDispatched: ${quoteClickDispatched === true},
+        quoteTextMatchesExpectedResult, caretMatchesExpectedResult,
+        conversationUnchanged, draftRestored: composer.value === originalComposerDraft,
+        quoteContentVisible: draftAfter.includes(expected), quoteErrorNotShown: ![
+          '選択箇所を引用できません。1500文字以内の会話本文を選択してください。',
+          'Could not quote the selection. Select up to 1,500 characters from a conversation message.',
+        ].includes(document.querySelector('#project-status').textContent),
+        quoteActionDismissed: !action, selectionMovedToComposer: document.activeElement === composer };
+    })()`, true);
+    const conversationQuotePassed = Object.values(conversationQuoteResult).every((value) => value === true);
+    console.log(`GUI smoke Conversation quote flags: ${JSON.stringify(conversationQuoteResult)}`);
+    if (!conversationQuotePassed) throw new Error('Conversation quote acceptance failed.');
+    const markdownProbeText = '# **Synthetic heading**\n\n| Result | State |\n|:---:|---:|\n| safe | 2 |\n\n- [x] retained\n\n3. Third item\n7) Seventh item\n\n<script>synthetic()</script> [unsafe](javascript:synthetic())'
+      + '\n\n```mermaid\nflowchart TD\nA[Start]\nB{Decision}\nC(Done)\nA -->|next| B\nB --> C\n```'
+      + '\n\n```mermaid\nsequenceDiagram\nparticipant U as User\nparticipant A as Agent\nU->>A: Request\nA-->>U: Answer\n```'
+      + '\n\n```mermaid\nclassDiagram\nclass Agent {\n+run()\n}\nclass Model\nAgent --> Model : calls\n```'
+      + '\n\n```latex\n\\frac{x_1}{2}\n```'
+      + '\n\n```latex\n\\begin{bmatrix}a & b \\\\ c & d\\end{bmatrix}\n```'
+      + '\n\n```latex\n\\begin{matrix}a & b \\\\ c & d\\end{matrix}\n```'
+      + '\n\n```latex\n\\begin{pmatrix}a & b \\\\ c & d\\end{pmatrix}\n```';
+    const conversationMarkdownProbe = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const before = await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+      const rendered = window.__ataraxiaGuiSmokeRenderMarkdown?.(${JSON.stringify(markdownProbeText)}) ?? null;
+      const after = await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+      return { rendered, unchanged: JSON.stringify(after) === JSON.stringify(before) };
+    })()`, true);
+    const conversationMarkdownDom = conversationMarkdownProbe?.rendered;
+    const conversationMarkdownPassed = Boolean(conversationMarkdownDom)
+      && conversationMarkdownDom.headingCount === 1 && conversationMarkdownDom.tableCount === 1
+      && conversationMarkdownDom.taskCount === 1 && conversationMarkdownDom.svgCount === 3
+      && conversationMarkdownDom.flowchartDiamondCount === 1 && conversationMarkdownDom.flowchartRoundNodeCount === 1
+      && conversationMarkdownDom.flowchartEdgeCount === 2 && conversationMarkdownDom.flowchartArrowheadCount === 2
+      && conversationMarkdownDom.sequenceLifelineCount === 2
+      && conversationMarkdownDom.sequenceMessageCount === 2 && conversationMarkdownDom.sequenceDashedMessageCount === 1
+      && conversationMarkdownDom.classMemberCount === 1 && conversationMarkdownDom.classRelationCount === 1
+      && conversationMarkdownDom.diagramAlternativeCount === 3
+      && conversationMarkdownDom.diagramAlternativesMatchSource === true
+      && conversationMarkdownDom.diagramAlternativeTexts?.join('|')
+        === 'Flowchart TD: A (rect): Start; B (diamond): Decision; C (round): Done. A --next--> B; B --> C|Sequence: U: User; A: Agent. U ->> A: Request; A -->> U: Answer|Class diagram: Agent: +run(); Model. Agent --> Model: calls'
+      && conversationMarkdownDom.semanticListCount === 2 && conversationMarkdownDom.listItemCount === 3
+      && conversationMarkdownDom.looseListItemCount === 0
+      && conversationMarkdownDom.orderedListValues?.join(',') === '3,7'
+      && conversationMarkdownDom.mathCount === 4
+      && conversationMarkdownDom.matrixTableCount === 3 && conversationMarkdownDom.matrixRowCount === 6
+      && conversationMarkdownDom.matrixCellCount === 12
+      && conversationMarkdownDom.matrixTexts?.join('|') === '[abcd]|abcd|(abcd)'
+      && conversationMarkdownDom.mathAlternativeCount === 4
+      && conversationMarkdownDom.mathAlternativesMatchSource === true
+      && conversationMarkdownDom.alternativeCount === 7
+      && conversationMarkdownDom.scriptCount === 0 && conversationMarkdownDom.linkCount === 0
+      && conversationMarkdownDom.text.includes('<script>synthetic()</script>')
+      && conversationMarkdownDom.text.includes('unsafe (javascript:synthetic())')
+      && conversationMarkdownProbe.unchanged === true;
+    console.log(`GUI smoke Conversation Markdown flags: ${JSON.stringify({ ...conversationMarkdownDom,
+      conversationUnchanged: conversationMarkdownProbe?.unchanged === true,
+      passed: conversationMarkdownPassed })}`);
+    logger.write('gui-smoke-markdown-dom-result', { passed: conversationMarkdownPassed,
+      headingCount: conversationMarkdownDom?.headingCount ?? 0, tableCount: conversationMarkdownDom?.tableCount ?? 0,
+      semanticListCount: conversationMarkdownDom?.semanticListCount ?? 0,
+      listItemCount: conversationMarkdownDom?.listItemCount ?? 0,
+      looseListItemCount: conversationMarkdownDom?.looseListItemCount ?? -1,
+      orderedListValues: conversationMarkdownDom?.orderedListValues ?? [],
+      taskCount: conversationMarkdownDom?.taskCount ?? 0, svgCount: conversationMarkdownDom?.svgCount ?? 0,
+      flowchartDiamondCount: conversationMarkdownDom?.flowchartDiamondCount ?? 0,
+      flowchartRoundNodeCount: conversationMarkdownDom?.flowchartRoundNodeCount ?? 0,
+      flowchartEdgeCount: conversationMarkdownDom?.flowchartEdgeCount ?? 0,
+      flowchartArrowheadCount: conversationMarkdownDom?.flowchartArrowheadCount ?? 0,
+      sequenceLifelineCount: conversationMarkdownDom?.sequenceLifelineCount ?? 0,
+      sequenceMessageCount: conversationMarkdownDom?.sequenceMessageCount ?? 0,
+      sequenceDashedMessageCount: conversationMarkdownDom?.sequenceDashedMessageCount ?? 0,
+      classMemberCount: conversationMarkdownDom?.classMemberCount ?? 0,
+      classRelationCount: conversationMarkdownDom?.classRelationCount ?? 0,
+      diagramAlternativeCount: conversationMarkdownDom?.diagramAlternativeCount ?? 0,
+      diagramAlternativesMatchSource: conversationMarkdownDom?.diagramAlternativesMatchSource ?? false,
+      diagramAlternativeTexts: conversationMarkdownDom?.diagramAlternativeTexts ?? [],
+      matrixTableCount: conversationMarkdownDom?.matrixTableCount ?? 0,
+      matrixRowCount: conversationMarkdownDom?.matrixRowCount ?? 0,
+      matrixCellCount: conversationMarkdownDom?.matrixCellCount ?? 0,
+      matrixTexts: conversationMarkdownDom?.matrixTexts ?? [],
+      mathAlternativeCount: conversationMarkdownDom?.mathAlternativeCount ?? 0,
+      mathAlternativesMatchSource: conversationMarkdownDom?.mathAlternativesMatchSource ?? false,
+      mathCount: conversationMarkdownDom?.mathCount ?? 0, alternativeCount: conversationMarkdownDom?.alternativeCount ?? 0,
+      scriptCount: conversationMarkdownDom?.scriptCount ?? 0, linkCount: conversationMarkdownDom?.linkCount ?? 0,
+      conversationUnchanged: conversationMarkdownProbe?.unchanged === true });
+    if (!conversationMarkdownPassed) throw new Error('Conversation Markdown acceptance failed.');
     const reporterContinuationState = typeof getReporterContinuationDiagnostic === 'function'
       ? await getReporterContinuationDiagnostic({ projectName: smokeName, sessionId: sessionResult.sessionId })
       : null;
@@ -4982,7 +5435,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       ...(conversationResult.reporterContinuationDetails ?? {}),
       ...(reporterContinuationState ? { serverState: reporterContinuationState } : {}),
     });
+    logger.write('gui-smoke-conversation-translation-result', conversationResult.conversationTranslationDetails ?? {});
     reportGuiSmokeStage('会話操作');
+    guiSmokeWindowController?.prepareForDisplay();
     const sessionBranchNavigationResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const projectName = ${JSON.stringify(smokeName)};
       const currentId = ${JSON.stringify(conversationResult.branchSessionId)};
@@ -5048,7 +5503,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       logger.write('gui-smoke-branch-navigation-failed', { message: String(error?.message ?? 'unknown').slice(0, 300) });
       throw error;
     });
-    reportGuiSmokeStage('会話分岐マップ');
+    reportGuiSmokeStage('会話分岐マップ完了');
+    reportGuiSmokeStage('復帰点作成・復元');
     let sessionSnapshotManagementResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const projectName = ${JSON.stringify(smokeName)};
       const sessionId = ${JSON.stringify(sessionResult.sessionId)};
@@ -5079,6 +5535,13 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const name = 'GUI smoke checkpoint';
       window.__ataraxiaGuiSmokeSetValue('#session-snapshot-name', name);
       document.querySelector('#session-snapshot-create').click();
+      await waitFor(() => {
+        const statusElement = document.querySelector('#session-snapshot-status');
+        if (statusElement?.dataset.operationState === 'failed') {
+          throw new Error('Checkpoint create was rejected with code ' + statusElement.dataset.errorCode + '.');
+        }
+        return statusElement?.dataset.operationState === 'saved' ? true : null;
+      }, 'checkpoint saved status');
       const checkpoints = await waitFor(async () => {
         const values = await window.ataraxia.sessions.listCheckpoints(projectName, sessionId);
         return values.some((item) => item.checkpoint_name === name) ? values : null;
@@ -5111,10 +5574,17 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         .includes('復帰点「' + name + '」を復元しました。');
       const restoredConversation = await window.ataraxia.conversation.get(projectName, sessionId);
       const restoreEntriesMatch = JSON.stringify(restoredConversation.entries) === JSON.stringify(beforeCancelConversation.entries);
-      const renderedEntryBodies = [...document.querySelectorAll('#conversation-entries > li')]
-        .map((item) => item.querySelector(':scope > p')?.textContent ?? '');
-      const restoreConversationRendered = JSON.stringify(renderedEntryBodies)
-        === JSON.stringify(restoredConversation.entries.map((entry) => entry.body));
+      const renderedEntries = [...document.querySelectorAll('#conversation-entries > li')];
+      const restoreConversationRendered = renderedEntries.length === restoredConversation.entries.length
+        && restoredConversation.entries.every((entry, index) => {
+          const item = renderedEntries[index];
+          if (item?.dataset.entryKind !== entry.kind) return false;
+          if (entry.kind === 'user_query' || entry.kind === 'assistant_report') {
+            const body = item.querySelector(':scope > .conversation-quote-source > .conversation-markdown-body[data-quote-primary-body="true"]');
+            return Boolean(body) && (!entry.body || body.textContent.trim().length > 0);
+          }
+          return item.querySelector(':scope > p')?.textContent === entry.body;
+        });
       const restoredAndRendered = restoreConfirmationReopened && restoreDialogClosed
         && restoreEntriesMatch && restoreConversationRendered && !dialog.open;
       const restoredSessionButton = await waitFor(() => document.querySelector('#project-list ' + select), 'restored Session row');
@@ -5162,8 +5632,12 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           enabledWithOrphans: cleanupEnabledWithOrphans, orphanBlobCount: cleanupState.orphanBlobCount,
           disabledMatchesStorage: cleanupState.disabledMatchesStorage },
         dialogClosed: !dialog.open };
-    })()`, true);
+    })()`, true).catch((error) => {
+      logger.write('gui-smoke-session-snapshot-failed', { message: String(error?.message ?? 'unknown').slice(0, 300) });
+      throw error;
+    });
     const syntheticOrphanFixture = await createSyntheticOrphanBlob({ projectName: smokeName, sessionId: sessionResult.sessionId });
+    reportGuiSmokeStage('未参照blob確認・削除');
     const orphanCleanupResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const projectName = ${JSON.stringify(smokeName)};
       const sessionId = ${JSON.stringify(sessionResult.sessionId)};
@@ -5263,7 +5737,10 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         orphanCleanupConfirmed, orphanCleanupReadback: afterCleanup.storage.orphan_blob_count === 0
           && afterCleanup.storage.orphan_blob_bytes === 0,
         removedBlobCount: 1, removedBlobBytes: expectedBytes, dialogClosed: !dialog.open };
-    })()`, true);
+    })()`, true).catch((error) => {
+      logger.write('gui-smoke-orphan-cleanup-failed', { message: String(error?.message ?? 'unknown').slice(0, 300) });
+      throw error;
+    });
     const orphanBlobFileAbsent = await isSyntheticOrphanBlobAbsent();
     sessionSnapshotManagementResult = {
       ...sessionSnapshotManagementResult,
@@ -5283,6 +5760,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       },
       dialogClosed: orphanCleanupResult.dialogClosed,
     };
+    console.log('GUI smoke Session snapshot diagnostics: ' + JSON.stringify(sessionSnapshotManagementResult));
     reportGuiSmokeStage('Session復帰点管理');
     conversationResult.recentSessionNavigation = await mainWindow.webContents.executeJavaScript(`(async () => {
       const details = document.querySelector('#recent-sessions-details');
@@ -5372,7 +5850,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const valid = Boolean(details) && !details.hidden && details.open && JSON.stringify(actualIdentity) === JSON.stringify(expectedIdentity)
         && summaryReachable && accessibleNamesMatch && Boolean(selected) && selected.getClientRects().length > 0 && activeSessionMatches()
         && selectedEntryPressed && selectionFocusReturned && selectedButtonReachable && horizontalContainment && (selectedRect?.height ?? 0) >= 44
-        && document.querySelector('#selected-session').textContent === '選択中: New session';
+        && document.querySelector('#selected-session').textContent === '選択中: ' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)};
       return { valid, count: buttons.length, summary: summaryRect,
         summaryAtClick: summaryAtClick ? { left: summaryAtClick.left, right: summaryAtClick.right,
           top: summaryAtClick.top, bottom: summaryAtClick.bottom, width: summaryAtClick.width, height: summaryAtClick.height } : null,
@@ -5402,7 +5880,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       && exportedFormats[4]?.includes('Synthetic GUI conversation request')
       && exportedFormats[5]?.includes('Synthetic GUI conversation request');
     const exportSaveFileContents = Object.fromEntries(conversationResult.conversationExportSaveResults.map(({ format, fileName }) => {
-      try { return [format, readFileSync(path.join(getGuiSmokeDirectory(), fileName), 'utf8')]; }
+      try { return [format, readFileSync(nodePaths.join(getGuiSmokeDirectory(), fileName), 'utf8')]; }
       catch { return [format, null]; }
     }));
     const jsonLineRecords = (format) => {
@@ -5572,34 +6050,34 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const persistedModelComparisonCandidates = persistedSmokeOperationCandidates
       .filter((candidate) => candidate.generation_metadata?.operation === 'model_comparison');
     const persistedSettings = await projectApplication.getProjectSettings(renamedSmokeName);
-    const persistedPersonalMemories = JSON.parse(readFileSync(path.join(userDataRoot, 'personal-memories.json'), 'utf8'));
-    const persistedAgentProfiles = JSON.parse(readFileSync(path.join(userDataRoot, 'agent-profiles.json'), 'utf8'));
+    const persistedPersonalMemories = JSON.parse(readFileSync(nodePaths.join(userDataRoot, 'personal-memories.json'), 'utf8'));
+    const persistedAgentProfiles = JSON.parse(readFileSync(nodePaths.join(userDataRoot, 'agent-profiles.json'), 'utf8'));
     const repairBackupName = (await fsPromises.readdir(userDataRoot))
       .find((name) => name.startsWith('agent-profiles.json.corrupt.') && name.endsWith('.bak'));
     const repairBackupMatches = repairBackupName
-      ? (await fsPromises.readFile(path.join(userDataRoot, repairBackupName))).equals(originalRepairBytes)
+      ? (await fsPromises.readFile(nodePaths.join(userDataRoot, repairBackupName))).equals(originalRepairBytes)
       : false;
-    const repairedAgentProfilesValid = validateAgentProfileCatalog(persistedAgentProfiles).schema_version === 1;
+    const repairedAgentProfilesValid = validateRepairDocument('agent_profiles', persistedAgentProfiles);
     const persistedQuickRequests = await projectApplication.getQuickRequests(renamedSmokeName);
-    const renamedProjectPath = path.resolve(getProjectRoot(), renamedSmokeName);
-    const renamedSessionPath = path.resolve(renamedProjectPath, 'sessions', sessionResult.sessionId);
+    const renamedProjectPath = nodePaths.resolve(getProjectRoot(), renamedSmokeName);
+    const renamedSessionPath = nodePaths.resolve(renamedProjectPath, 'sessions', sessionResult.sessionId);
     const persistedProjectPromptComponents = persistedSettings.prompt_components ?? [];
     const persistedMstyQuickRequests = persistedSettings.quick_requests ?? [];
     const persistedMstyRefinements = persistedSettings.response_refinements ?? [];
-    const persistedSessionMetadata = JSON.parse(readFileSync(path.join(renamedSessionPath, 'session.json'), 'utf8'));
+    const persistedSessionMetadata = JSON.parse(readFileSync(nodePaths.join(renamedSessionPath, 'session.json'), 'utf8'));
     const persistedSessionPromptComponents = persistedSessionMetadata.prompt_components ?? [];
     const renamedBranchPath = conversationResult.branchSessionId
-      ? path.resolve(renamedProjectPath, 'sessions', conversationResult.branchSessionId) : '';
-    const persistedTask = JSON.parse(readFileSync(path.join(renamedSessionPath, `${sessionResult.sessionId}.task.json`), 'utf8'));
+      ? nodePaths.resolve(renamedProjectPath, 'sessions', conversationResult.branchSessionId) : '';
+    const persistedTask = JSON.parse(readFileSync(nodePaths.join(renamedSessionPath, `${sessionResult.sessionId}.task.json`), 'utf8'));
     const persistedBranchTask = renamedBranchPath
-      ? JSON.parse(readFileSync(path.join(renamedBranchPath, `${conversationResult.branchSessionId}.task.json`), 'utf8')) : null;
+      ? JSON.parse(readFileSync(nodePaths.join(renamedBranchPath, `${conversationResult.branchSessionId}.task.json`), 'utf8')) : null;
     const persistedBranchConversation = renamedBranchPath
-      ? JSON.parse(readFileSync(path.join(renamedBranchPath, 'conversation.json'), 'utf8')) : null;
+      ? JSON.parse(readFileSync(nodePaths.join(renamedBranchPath, 'conversation.json'), 'utf8')) : null;
     const persistedBranchSessionMetadata = renamedBranchPath
-      ? JSON.parse(readFileSync(path.join(renamedBranchPath, 'session.json'), 'utf8')) : null;
+      ? JSON.parse(readFileSync(nodePaths.join(renamedBranchPath, 'session.json'), 'utf8')) : null;
     const persistedHarness = JSON.parse(readFileSync(harnessSettingsPath, 'utf8'));
     const persistedModelSettings = JSON.parse(readFileSync(koboldSettingsPath, 'utf8'));
-    const persistedModelParameterPresets = JSON.parse(readFileSync(path.join(userDataRoot, 'model-parameter-presets.json'), 'utf8'));
+    const persistedModelParameterPresets = JSON.parse(readFileSync(nodePaths.join(userDataRoot, 'model-parameter-presets.json'), 'utf8'));
     const persistedActiveParameterPreset = persistedModelParameterPresets.presets.find(
       (preset) => preset.id === persistedModelParameterPresets.active_preset_id);
     const persistedAppConfig = JSON.parse(readFileSync(applicationConfigPath, 'utf8'));
@@ -5801,6 +6279,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     mainWindow.webContents.focus();
     await mainWindow.webContents.executeJavaScript(
       'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
+    guiSmokeWindowController?.prepareForInput();
     mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'TAB' });
     mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'TAB' });
     const skipLinkFocused = await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -5866,6 +6345,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       window.__ataraxiaSmokeKeyboardCapture = { previousFocus, keyboardEvents, focusHistory,
         captureKeyboardEvent, captureFocus, snapshotFocus };
     })()`);
+    guiSmokeWindowController?.prepareForInput();
     mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'TAB' });
     mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'TAB' });
     mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'TAB' });
@@ -5913,7 +6393,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         sessionSearchSyntaxHelp: '#project-session-search-syntax-help',
         primaryView: '#primary-view',
         settingsPanel: '#settings-panel', settingsSearch: '#settings-search', displaySettings: '#display-settings-details',
-        modelSettings: '#model-settings-details', modelRequestParameters: '#model-request-parameters',
+        modelSettings: '#model-settings-details', modelParameterEditor: '#model-parameter-editor',
         conversationPanel: '#conversation-panel', conversationEntries: '#conversation-entries',
         composerTools: '#conversation-composer-tools', composer: '#conversation-request', submit: '#conversation-submit',
       };
@@ -6074,6 +6554,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           id: element.id || null, summary: element.querySelector(':scope > summary')?.textContent?.trim() || null,
         })), elements };
     })()`, true);
+    guiSmokeWindowController?.prepareForDisplay();
     const originalWindowBounds = mainWindow.getBounds();
     const layoutSamples = [];
     const captureLayout = async (name, width, height, zoomFactor = 1) => {
@@ -6087,7 +6568,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         ...await readLayoutSnapshot(name, actualZoomFactor) });
       if (process.env.ATARAXIA_KEEP_TEST_EVIDENCE === '1') {
         const image = await mainWindow.webContents.capturePage();
-        await fsPromises.writeFile(path.join(getGuiSmokeDirectory(), `layout-${name}.png`), image.toPNG(), { flag: 'wx' });
+        await fsPromises.writeFile(nodePaths.join(getGuiSmokeDirectory(), `layout-${name}.png`), image.toPNG(), { flag: 'wx' });
       }
     };
     const captureResponsiveViewportWidth = async (name, targetWidth) => {
@@ -6250,6 +6731,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         || zoomTextScaleState.settingsWereHidden !== true) {
       throw new Error('Maximum conversation text scale was not prepared through the visible Settings controls.');
     }
+    guiSmokeWindowController?.prepareForInput();
     mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'END' });
     mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'END' });
     const maximumConversationTextReached = await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -6258,6 +6740,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         && document.activeElement === document.querySelector('#gui-font-scale');
     })()`, true);
     if (!maximumConversationTextReached) throw new Error('Native End key did not set the maximum conversation text scale.');
+    guiSmokeWindowController?.prepareForDisplay();
     await mainWindow.webContents.executeJavaScript(`(() => {
       const toggle = document.querySelector('#settings-view-toggle');
       toggle.scrollIntoView({ block: 'nearest' });
@@ -6538,6 +7021,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
                   && document.activeElement === cancel && !danger?.hasAttribute('autofocus')) };
             })()`, true);
             if (confirmationState) {
+              guiSmokeWindowController?.prepareForInput();
               mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'ESC' });
               mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'ESC' });
               const escapeCloses = await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -6765,7 +7249,75 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       return { mainView, settingsView, darkMainView, darkSettingsView, lightThemeApplied, darkThemeApplied, themeRestored,
         viewRestored: settingsPanel.hidden };
     })()`, true);
+    let systemThemeChangeAudit = { systemSelectionApplied: false, appearanceChanged: false, appearanceRestored: false };
+    const systemThemeChangeSetup = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const selector = document.querySelector('#gui-theme-select');
+      const originalSelection = selector.value;
+      const waitForSystemTheme = async (predicate) => {
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline) {
+          if (predicate()) return true;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return false;
+      };
+      if (originalSelection !== 'system') {
+        selector.value = 'system';
+        selector.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const applied = originalSelection === 'system' || await waitForSystemTheme(() => !selector.disabled
+        && selector.value === 'system' && document.querySelector('#gui-theme-status').textContent.includes('保存しました'));
+      if (applied) await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return { originalSelection, systemAppearance: document.documentElement.dataset.theme, applied };
+    })()`, true);
+    try {
+      const oppositeAppearance = systemThemeChangeSetup.systemAppearance === 'dark' ? 'light' : 'dark';
+      if (systemThemeChangeSetup.applied) {
+        setSyntheticSystemAppearance(oppositeAppearance === 'dark');
+      }
+      systemThemeChangeAudit = {
+        systemSelectionApplied: systemThemeChangeSetup.applied,
+        appearanceChanged: systemThemeChangeSetup.applied && await mainWindow.webContents.executeJavaScript(`(async () => {
+          const deadline = Date.now() + 5000;
+          while (Date.now() < deadline) {
+            if (document.documentElement.dataset.theme === '${oppositeAppearance}') return true;
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          return false;
+        })()`, true),
+        appearanceRestored: false,
+      };
+      setSyntheticSystemAppearance(null);
+      systemThemeChangeAudit.appearanceRestored = await mainWindow.webContents.executeJavaScript(`(async () => {
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline) {
+          if (document.documentElement.dataset.theme === '${systemThemeChangeSetup.systemAppearance}') return true;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return false;
+      })()`, true);
+    } finally {
+      setSyntheticSystemAppearance(null);
+      if (systemThemeChangeSetup.originalSelection !== 'system') {
+        await mainWindow.webContents.executeJavaScript(`(async () => {
+          const selector = document.querySelector('#gui-theme-select');
+          selector.value = '${systemThemeChangeSetup.originalSelection}';
+          selector.dispatchEvent(new Event('change', { bubbles: true }));
+          const deadline = Date.now() + 5000;
+          while (Date.now() < deadline && (selector.disabled || selector.value !== '${systemThemeChangeSetup.originalSelection}')) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+        })()`, true);
+      }
+    }
     const checks = {
+      ...createGuiSmokeConversationChecks(conversationResult, {
+        translationRequestObserved: guiSmokeTranslationRequestObserved,
+        temporaryChatContextObserved: guiSmokeTemporaryChatContextObserved,
+      }),
+      knowledgeCharacterCardJsonImportPassed: sessionResult.knowledgeCharacterCardJsonPreviewShown === true
+        && sessionResult.knowledgeCharacterCardJsonCancelPreserved === true
+        && sessionResult.knowledgeCharacterCardJsonPersisted === true,
       visibleControlsHaveAccessibleNames: accessibleNameAudit.mainView.unnamed.length === 0
         && accessibleNameAudit.settingsView.unnamed.length === 0
         && accessibleNameAudit.mountedDom.unnamed.length === 0 && accessibleNameAudit.viewRestored
@@ -6819,6 +7371,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         && colorContrastAudit.darkSettingsView.indicatorContrast.failures.length === 0
         && colorContrastAudit.darkSettingsView.textFailures.length === 0
         && colorContrastAudit.darkThemeApplied && colorContrastAudit.themeRestored && colorContrastAudit.viewRestored,
+      systemThemeChangePassed: systemThemeChangeAudit.systemSelectionApplied && systemThemeChangeAudit.appearanceChanged
+        && systemThemeChangeAudit.appearanceRestored,
       jsonRepairCancelShown: jsonRepairResult.firstOpened && jsonRepairResult.cancelFocused
         && jsonRepairResult.cancelledReadRejected && jsonRepairResult.cancelledDialogClosed,
       jsonRepairCancelPreservedOriginal: jsonRepairResult.cancelledSourcePreserved,
@@ -6916,6 +7470,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       transcriptionLanguageForwarded: mediaToolsGuiResult.transcriptionLanguageForwarded,
       workspaceAudioTranscriptInsertionDidNotSendConversation: mediaToolsGuiResult.audioDidNotSend,
       microphoneCaptureAndExplicitTranscriptInsertion: mediaToolsGuiResult.microphoneStarted && mediaToolsGuiResult.recordingReady
+        && mediaToolsGuiResult.chromiumWaveValidated
         && mediaToolsGuiResult.microphoneNotInserted && mediaToolsGuiResult.microphoneTranscriptShown
         && mediaToolsGuiResult.microphoneTranscriptNotInserted && mediaToolsGuiResult.microphoneTranscriptInserted
         && mediaToolsGuiResult.mediaResultDiscarded,
@@ -6973,6 +7528,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       sessionClassificationUpdated: sessionResult.sessionClassificationUpdated,
       sessionFlagsUpdated: sessionResult.sessionFlagsUpdated,
       recentSessionListRendered: conversationResult.recentSessionListRendered,
+      sessionTitleGenerated: persistedSessionMetadata.title === guiSmokeGeneratedSessionTitle
+        && persistedSessionMetadata.title_generated === true
+        && persistedSessionMetadata.title_source === 'agent',
       projectRowsRenderedOnce: conversationResult.projectRowCount === 1,
       sessionFlagPinnedRendered: sessionResult.sessionFlagsDiagnostics.pinnedRendered,
       sessionFlagTimestampPreserved: sessionResult.sessionFlagsDiagnostics.pinnedTimestampPreserved,
@@ -7057,6 +7615,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       knowledgeNotePersisted: sessionResult.knowledgeNotePersisted,
       knowledgeWorldInfoPreviewShown: sessionResult.knowledgeWorldInfoPreviewShown,
       knowledgeWorldInfoPersisted: sessionResult.knowledgeWorldInfoPersisted,
+      knowledgeCharacterCardJsonPreviewShown: sessionResult.knowledgeCharacterCardJsonPreviewShown,
+      knowledgeCharacterCardJsonCancelPreserved: sessionResult.knowledgeCharacterCardJsonCancelPreserved,
+      knowledgeCharacterCardJsonPersisted: sessionResult.knowledgeCharacterCardJsonPersisted,
       knowledgePdfPreviewShown: sessionResult.knowledgePdfPreviewShown,
       knowledgePdfPersisted: sessionResult.knowledgePdfPersisted,
       knowledgeCharacterBookPreviewShown: sessionResult.knowledgeCharacterBookPreviewShown,
@@ -7069,6 +7630,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       commandPolicyLoadedAndSaved: policyResult.loaded && policyResult.saved,
       commandPolicyPersisted: persistedCommandRule?.timeout_seconds > 30,
       modelSettingsLoaded: modelSettingsResult.loaded,
+      modelParameterMirrorMatches: modelSettingsResult.modelParameterMirrorMatches,
+      modelParameterValuesPersisted: modelSettingsResult.modelParameterValuesPersisted,
+      modelParameterSeedAutomatic: modelSettingsResult.seedAutomaticSelected,
       modelInventoryLoaded: modelSettingsResult.modelInventoryLoaded,
       mainInventorySelectionSaved: modelSettingsResult.mainInventorySelectionSaved,
       transcriptionInventorySelectionSaved: modelSettingsResult.transcriptionInventorySelectionSaved,
@@ -7093,17 +7657,23 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       koboldcppEmbeddingModelSelected: modelSettingsResult.koboldcppEmbeddingModelSelected,
       koboldcppModelSelectionKeptDirtySettings: modelSettingsResult.modelSelectionKeptDirtySettings,
       koboldcppModelFilePersisted: persistedModelSettings.paths?.model_file === 'synthetic-model.gguf'
-        && persistedModelSettings.paths?.model_directory === path.join(userDataRoot, 'models'),
+        && persistedModelSettings.paths?.model_directory === nodePaths.join(userDataRoot, 'models'),
       koboldcppTranscriptionModelPersisted: persistedModelSettings.paths?.transcription_model_file === 'synthetic-whisper.bin',
       koboldcppEmbeddingModelPersisted: persistedModelSettings.paths?.embedding_model_file === 'synthetic-embedding.gguf',
       koboldcppProcessStartedVisible: modelSettingsResult.processStartedVisible,
       koboldcppProcessStoppedVisible: modelSettingsResult.processStoppedVisible,
+      koboldcppLogDirectoryOpened: modelSettingsResult.logDirectoryOpened && guiSmokeLogDirectoryOpened,
+      koboldcppStartupCancelledVisible: modelSettingsResult.processStartupStopEnabled
+        && modelSettingsResult.processStartupStoppedVisible,
       modelSettingsSaved: modelSettingsResult.saved && modelSettingsResult.profileSwitched
+        && modelSettingsResult.modelParameterMirrorMatches && modelSettingsResult.modelParameterValuesPersisted
+        && modelSettingsResult.seedAutomaticSelected
         && modelSettingsResult.modelInventoryLoaded && modelSettingsResult.mainInventorySelectionSaved
         && modelSettingsResult.transcriptionInventorySelectionSaved && modelSettingsResult.embeddingInventorySelectionSaved
         && modelSettingsResult.embeddingInventoryClearSaved && modelSettingsResult.embeddingInventoryRestored
         && modelSettingsResult.modelInventoryRefreshWorked && modelSettingsResult.koboldcppBuildSelectionsPassed
-        && modelSettingsResult.koboldcppInstallSelectionsPassed
+        && modelSettingsResult.koboldcppInstallSelectionsPassed && modelSettingsResult.logDirectoryOpened
+        && guiSmokeLogDirectoryOpened
         && modelSettingsResult.thinkingDisabled && modelSettingsResult.maxTokens === 768
         && modelSettingsResult.presetsLoaded && modelSettingsResult.presetApplied
         && modelSettingsResult.personalPresetCreated && modelSettingsResult.personalPresetSaved
@@ -7171,7 +7741,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       commandApprovalSaved: sessionResult.commandApprovalSaved,
       commandApprovalInvalidated: sessionResult.commandApprovalInvalidated,
       commandApprovalPersisted: persistedTask.approved_command_ids.includes('git_status')
-        && persistedTask.approved_command_policy_hashes.git_status === getCommandPolicyFingerprint(persistedCommandRule),
+        && persistedTask.approved_command_policy_hashes.git_status === getCommandPolicyFingerprint(persistedCommandRule, hashUtf8Sha256),
       conversationSaved: conversationResult.saved && conversationAfterRename.entries.some((entry) => entry.body === 'Synthetic GUI conversation request'),
       promptInspectionOperation: conversationResult.promptInspectionOperation === true,
       explicitReferenceSelected: conversationResult.explicitReferenceSelected,
@@ -7243,6 +7813,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       relatedConversationSearch: conversationResult.relatedConversationSearchPassed === true
         && conversationResult.relatedConversationSearchClosed === true,
       sessionSummary: conversationResult.sessionSummaryPassed === true,
+      sessionHoverPreview: sessionHoverPreviewPassed,
+      conversationQuoteInsertion: conversationQuotePassed,
+      conversationMarkdownRendering: conversationMarkdownPassed,
       chatGptZipImported: conversationResult.chatGptZipImported
         && chatGptZipImportedConversation?.entries?.map((entry) => entry.body).join('|')
           === 'Question from synthetic ChatGPT ZIP|Answer from synthetic ChatGPT ZIP'
@@ -7285,6 +7858,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       roleResultsRendered: conversationResult.roleResultsRendered,
       conversationRendered: conversationResult.rendered,
       expandedComposerOperation: conversationResult.expandedComposerOperation,
+      messageTokenCountOperation: conversationResult.messageTokenCountOperation === true,
+      textComparisonOperation: conversationResult.textComparisonOperation,
       promptAutocompleteOperation: conversationResult.promptAutocompleteOperation,
       queryMatchesConversationBody: conversationResult.queryMatchesConversationBody,
       sessionSearchSyntaxPassed: conversationResult.sessionSearchSyntaxPassed,
@@ -7414,6 +7989,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         || !projectDeleteInitialCancelClosed.focusReturned || !projectDeleteInitialCancelClosed.preservedProjectAndSession)) {
       throw new Error('Project delete cancel button did not close the dialog, restore focus, and preserve project/session state.');
     }
+    guiSmokeWindowController?.prepareForDisplay();
     mainWindow.webContents.setZoomFactor(2);
     mainWindow.setSize(900, 600);
     await new Promise((resolve) => setTimeout(resolve, 120));
@@ -7449,6 +8025,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const zoomWindowBounds = mainWindow.getBounds();
     dialogLayoutSamples.push({ name: 'zoom-project-delete-dialog', requestedWindow: { width: 900, height: 600 },
       window: { width: zoomWindowBounds.width, height: zoomWindowBounds.height }, ...zoomProjectDeleteLayout });
+    guiSmokeWindowController?.prepareForInput();
     mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'ESC' });
     mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'ESC' });
     const zoomProjectDeleteCancel = await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -7547,9 +8124,13 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       candidate.response_text === 'Synthetic refined response edited before save'
         && /^snapshot-completed-\d{8}-[a-f0-9]{32}\.json$/u.test(candidate.manifest ?? '')
         && Number.isSafeInteger(candidate.snapshot_revision) && candidate.snapshot_revision > 0);
+    console.log('GUI_THEME_AUDIT_RESULT:' + JSON.stringify(systemThemeChangeAudit));
     if (Object.values(checks).some((passed) => !passed)) {
       const failedChecks = Object.fromEntries(Object.entries(checks).filter(([, passed]) => passed === false));
       console.error('GUI smoke failed checks: ' + Object.keys(failedChecks).join(', '));
+      if (failedChecks.systemThemeChangePassed) {
+        console.error('GUI smoke system theme update audit: ' + JSON.stringify(systemThemeChangeAudit));
+      }
       if (failedChecks.nativeKeyboardFocusWorks) {
         console.error('GUI smoke native keyboard focus: ' + JSON.stringify(nativeKeyboardFocusResult));
       }
@@ -7639,6 +8220,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           followUpCompletion: followUpSessionSwitchResult },
       }));
       const diagnostics = { failedChecks, projectDeleteUiEvidence: checks.projectDeleteUiEvidence,
+        conversationTranslationDetails: conversationResult.conversationTranslationDetails,
         accessibleNameAudit, chromiumAccessibilityAudit, colorContrastAudit,
         nativeKeyboardFocus: nativeKeyboardFocusResult,
         recentSessionNavigation: conversationResult.recentSessionNavigation,
@@ -7682,7 +8264,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         composerGroup: await mainWindow.webContents.executeJavaScript(`(() => {
           const group = document.querySelector('#conversation-composer-tools');
           return { role: group?.getAttribute('role'), label: group?.getAttribute('aria-label'),
-            children: ['#expand-composer', '#prompt-autocomplete', '#emoji-picker-open']
+            children: ['#expand-composer', '#compare-text-revision', '#prompt-autocomplete', '#emoji-picker-open']
               .map((selector) => Boolean(group?.contains(document.querySelector(selector)))) };
         })()`, true),
         promptAutocomplete: conversationResult.promptAutocompleteDetails, modelSettings: modelSettingsResult, conversationImport: {
@@ -7752,7 +8334,11 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         authorizationCount: guiSmokeOpenApiAuthorizationCount, credentialDeleted: openApiCredentialDeleted },
       webResearchDiagnostics: webResearchGuiResult, mediaToolsDiagnostics: mediaToolsGuiResult };
       logger.write('gui-smoke-check-failed', diagnostics);
+      reportGuiSmokeStage(`失敗判定:${Object.keys(failedChecks).join(',')}`);
       console.error('Electron GUI smoke failed checks:', Object.keys(failedChecks).join(', '));
+      if (conversationResult?.textComparisonOperation !== true) {
+        console.error('Text comparison diagnostic:', JSON.stringify(conversationResult?.textComparisonDetails ?? null));
+      }
       const colorAuditSummary = Object.fromEntries(Object.entries(colorContrastAudit).map(([name, audit]) => [name,
         audit && typeof audit === 'object' ? { resolvedTheme: audit.resolvedTheme, paletteTokens: audit.paletteTokens,
           rootForeground: audit.rootForeground,
@@ -7769,6 +8355,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             activeAnimations, transitionProperty, transitionDuration,
             backgroundLayers: backgroundLayers?.length > 1 ? [backgroundLayers[0], backgroundLayers.at(-1)] : backgroundLayers })) } : audit]));
       throw new Error(`Visible project operations did not reach the persisted UI state: ${JSON.stringify({ failedChecks,
+        systemThemeChangeAudit,
         mcpCancelFocus: { resource: sessionResult.mcpResourceCancelDiagnostics,
           prompt: sessionResult.mcpPromptCancelDiagnostics },
         nativeKeyboardFocus: checks.nativeKeyboardFocusWorks ? undefined : nativeKeyboardFocusResult,
@@ -7779,6 +8366,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         conversationSmoke: conversationResult.composerUnavailable ?? {
           started: true,
           saved: conversationResult.saved === true,
+          textComparison: conversationResult.textComparisonDetails ?? null,
+          messageTokenCount: conversationResult.messageTokenCountDetails ?? null,
           sessionPresetSaved: conversationResult.sessionPresetSaved === true,
           sessionPresetSelected: typeof conversationResult.sessionPresetSelectedId === 'string'
             && conversationResult.sessionPresetSelectedId.length > 0,
@@ -7798,6 +8387,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           reporterContinuationDetails: conversationResult.reporterContinuationDetails ?? null,
           relatedConversationSearchPassed: conversationResult.relatedConversationSearchPassed === true,
           sessionSummaryPassed: conversationResult.sessionSummaryPassed === true,
+      sessionHoverPreviewPassed,
+      sessionHoverPreviewDetails: sessionHoverPreviewResult,
           sessionSummaryDetails: conversationResult.sessionSummaryDetails ?? null,
           relatedConversationSearchClosed: conversationResult.relatedConversationSearchClosed === true,
           relatedConversationSearchDetails: conversationResult.relatedConversationSearchDetails ?? null,
@@ -7908,6 +8499,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     }
     logger.write('gui-smoke-project-created', { projectName: smokeName });
     logger.write('gui-smoke-project-renamed', { projectName: renamedSmokeName });
+    guiSmokeWindowController?.prepareForDisplay();
     const originalDialogProbeBounds = mainWindow.getBounds();
     let zoomedDialogProbe;
     mainWindow.webContents.setZoomFactor(2);
@@ -7965,6 +8557,13 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       operationCoverage: guiOperationCoverage,
       relatedConversationSearchPassed: checks.relatedConversationSearch,
       sessionSummaryPassed: checks.sessionSummary,
+      sessionHoverPreviewPassed,
+      sessionHoverPreviewDetails: sessionHoverPreviewResult,
+      conversationQuotePassed,
+      conversationQuoteDetails: conversationQuoteResult,
+      conversationMarkdownRendering: conversationMarkdownPassed,
+      messageTokenCountOperation: checks.messageTokenCountOperation,
+      messageTokenCountDetails: conversationResult.messageTokenCountDetails,
       visibleControlsHaveAccessibleNames: checks.visibleControlsHaveAccessibleNames,
       accessibleNameAudit,
       viewTransitionFocusValid: checks.viewTransitionFocusValid,
@@ -7976,6 +8575,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       chromiumAccessibilityAudit,
       visibleTextContrastPasses: checks.visibleTextContrastPasses,
       colorContrastAudit,
+      systemThemeChangePassed: checks.systemThemeChangePassed,
+      systemThemeChangeAudit,
       jsonRepairCancelShown: checks.jsonRepairCancelShown,
       jsonRepairCancelPreservedOriginal: checks.jsonRepairCancelPreservedOriginal,
       jsonRepairApprovalShown: checks.jsonRepairApprovalShown,
@@ -8084,6 +8685,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       transcriptionLanguageForwarded: checks.transcriptionLanguageForwarded,
       workspaceAudioTranscriptInsertionDidNotSendConversation: checks.workspaceAudioTranscriptInsertionDidNotSendConversation,
       microphoneCaptureAndExplicitTranscriptInsertion: checks.microphoneCaptureAndExplicitTranscriptInsertion,
+      chromiumMicrophoneWaveValidated: mediaToolsGuiResult.chromiumWaveValidated,
       microphoneTranscriptInsertionDidNotSendConversation: checks.microphoneTranscriptInsertionDidNotSendConversation,
       mcpResourceListDisplayed: checks.mcpResourceListDisplayed,
       mcpResourceCancelClosedAndFocusReturned: checks.mcpResourceCancelClosedAndFocusReturned,
@@ -8127,6 +8729,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       sessionClassificationUpdated: sessionResult.sessionClassificationUpdated,
       sessionFlagsUpdated: sessionResult.sessionFlagsUpdated,
       recentSessionListRendered: conversationResult.recentSessionListRendered,
+      sessionTitleGenerated: checks.sessionTitleGenerated,
       recentSessionNavigation: conversationResult.recentSessionNavigation,
       projectRowsRenderedOnce: conversationResult.projectRowCount === 1,
       sessionFlagsDiagnostics: sessionResult.sessionFlagsDiagnostics,
@@ -8137,6 +8740,10 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       branchSessionCreated: conversationResult.branchCreated,
       branchSessionId: conversationResult.branchSessionId,
       conversationImported: conversationResult.conversationImported,
+      requestContextExcluded: conversationResult.requestContextExcluded,
+      requestContextRestored: conversationResult.requestContextRestored,
+      reportContextExcluded: conversationResult.reportContextExcluded,
+      reportContextRestored: conversationResult.reportContextRestored,
       sillyTavernJsonlImportedAndReadBack: checks.sillyTavernJsonlImportedAndReadBack,
       sillyTavernJsonlSessionId: conversationResult.sillyTavernJsonlSessionId,
       ataraxiaJsonlImportedAndReadBack: checks.ataraxiaJsonlImportedAndReadBack,
@@ -8188,6 +8795,10 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       knowledgeNotePersisted: checks.knowledgeNotePersisted,
       knowledgeWorldInfoPreviewShown: checks.knowledgeWorldInfoPreviewShown,
       knowledgeWorldInfoPersisted: checks.knowledgeWorldInfoPersisted,
+      knowledgeCharacterCardJsonImportPassed: checks.knowledgeCharacterCardJsonImportPassed,
+      knowledgeCharacterCardJsonPreviewShown: checks.knowledgeCharacterCardJsonPreviewShown,
+      knowledgeCharacterCardJsonCancelPreserved: checks.knowledgeCharacterCardJsonCancelPreserved,
+      knowledgeCharacterCardJsonPersisted: checks.knowledgeCharacterCardJsonPersisted,
       knowledgePdfPreviewShown: checks.knowledgePdfPreviewShown,
       knowledgePdfPersisted: checks.knowledgePdfPersisted,
       knowledgeCharacterBookPreviewShown: checks.knowledgeCharacterBookPreviewShown,
@@ -8227,6 +8838,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       commandPolicyLoadedAndSaved: policyResult.loaded && policyResult.saved,
       commandPolicyPersisted: persistedCommandRule?.timeout_seconds > 30,
       modelSettingsLoaded: modelSettingsResult.loaded,
+      modelParameterMirrorMatches: checks.modelParameterMirrorMatches,
+      modelParameterValuesPersisted: checks.modelParameterValuesPersisted,
+      modelParameterSeedAutomatic: checks.modelParameterSeedAutomatic,
       modelInventoryLoaded: checks.modelInventoryLoaded,
       mainInventorySelectionSaved: checks.mainInventorySelectionSaved,
       transcriptionInventorySelectionSaved: checks.transcriptionInventorySelectionSaved,
@@ -8255,6 +8869,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       koboldcppEmbeddingModelPersisted: checks.koboldcppEmbeddingModelPersisted,
       koboldcppProcessStartedVisible: checks.koboldcppProcessStartedVisible,
       koboldcppProcessStoppedVisible: checks.koboldcppProcessStoppedVisible,
+      koboldcppLogDirectoryOpened: checks.koboldcppLogDirectoryOpened,
+      koboldcppStartupCancelledVisible: checks.koboldcppStartupCancelledVisible,
       modelSettingsSaved: modelSettingsResult.saved,
       modelProfileSwitched: modelSettingsResult.profileSwitched,
       modelSettingsPersisted: persistedModelSettings.thinking_enabled === false
@@ -8312,7 +8928,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       commandApprovalSaved: sessionResult.commandApprovalSaved,
       commandApprovalInvalidated: sessionResult.commandApprovalInvalidated,
       commandApprovalPersisted: persistedTask.approved_command_ids.includes('git_status')
-        && persistedTask.approved_command_policy_hashes.git_status === getCommandPolicyFingerprint(persistedCommandRule),
+        && persistedTask.approved_command_policy_hashes.git_status === getCommandPolicyFingerprint(persistedCommandRule, hashUtf8Sha256),
       conversationSaved: conversationResult.saved,
       explicitReferenceSelected: conversationResult.explicitReferenceSelected,
       explicitReferencePersisted: conversationResult.explicitReferencePersisted,
@@ -8345,6 +8961,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       narrationVoiceCount: conversationResult.narrationVoiceCount,
       narrationStarted: conversationResult.narrationStarted,
       narrationStopped: conversationResult.narrationStopped,
+      narrationUnavailableShown: conversationResult.narrationUnavailableShown,
       conversationExportCopied: conversationResult.conversationExportCopied,
       conversationExportFileSaved: conversationResult.conversationExportFileSaved && conversationResult.exportFileMatchesSession,
       conversationExportAllFileFormatsSaved: conversationResult.conversationExportAllFileFormatsSaved,
@@ -8370,6 +8987,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       roleResultsRendered: conversationResult.roleResultsRendered,
       conversationRendered: conversationResult.rendered,
       expandedComposerOperation: conversationResult.expandedComposerOperation,
+      textComparisonOperation: conversationResult.textComparisonOperation,
       promptAutocompleteOperation: conversationResult.promptAutocompleteOperation,
       queryMatchesConversationBody: conversationResult.queryMatchesConversationBody,
       sessionSearchSyntaxPassed: conversationResult.sessionSearchSyntaxPassed,
@@ -8396,8 +9014,15 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
 
 async function runGuiLocaleSmoke() {
   const projectName = `Smoke-${process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1].slice(0, 8)}-Renamed`;
+  const localeStageConsoleListener = (_details, _level, message) => {
+    if (process.env.ATARAXIA_GUI_SMOKE_TRACE === '1' && typeof message === 'string'
+        && message.startsWith('GUI locale stage: ')) process.stdout.write(`${message}\n`);
+  };
+  mainWindow.webContents.on('console-message', localeStageConsoleListener);
   try {
     const result = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const reportLocaleSmokeStage = (stage) => console.log('GUI locale stage: ' + stage);
+      reportLocaleSmokeStage('renderer ready');
       const smokeProjectName = ${JSON.stringify(projectName)};
       const selector = 'button, input, select, textarea, summary, a, [role="button"], [role="tab"], [role="option"], [role="treeitem"]';
       const operationEvents = new Set(['click', 'input', 'change']);
@@ -8523,6 +9148,7 @@ async function runGuiLocaleSmoke() {
       window.__ataraxiaGuiSmokeSetValue(search, '');
       const searchClearSettled = await waitFor(() => searchStatus.textContent === ''
         && searchLists.every((list) => list?.getAttribute('aria-busy') === 'false'));
+      reportLocaleSmokeStage('session search completed');
       const localeProjectRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
         .find((row) => row.dataset.projectName === smokeProjectName);
       const sessionDetails = localeProjectRow?.querySelector('[data-session-actions]');
@@ -8561,6 +9187,7 @@ async function runGuiLocaleSmoke() {
       const tagSaveStatus = await waitFor(() => !tagsDialog.open
         && document.querySelector('#project-status').textContent === 'Session tags saved.'
         ? document.querySelector('#project-status').textContent : null);
+      reportLocaleSmokeStage('session classification and tags completed');
       const currentSessionSelect = [...document.querySelectorAll('[data-session-select]')]
         .find((element) => element.dataset.sessionId === sessionSelect.dataset.sessionId);
       const currentSessionDetails = currentSessionSelect?.parentElement.querySelector('[data-session-actions]');
@@ -8676,6 +9303,25 @@ async function runGuiLocaleSmoke() {
       const localeSettingsToggle = document.querySelector('#settings-view-toggle');
       localeSettingsToggle.click();
       await waitFor(() => localeSettingsToggle.getAttribute('aria-expanded') === 'true');
+      const localeParameterFields = ['context_size', 'max_tokens', 'temperature', 'top_p', 'top_k',
+        'presence_penalty', 'frequency_penalty', 'repetition_penalty', 'seed'];
+      for (const name of localeParameterFields) {
+        const field = document.querySelector('#model-parameter-' + name);
+        if (!field) throw new Error('English model parameter field is missing: ' + name);
+        window.__ataraxiaGuiSmokeSetValue(field, field.value);
+        const range = document.querySelector('#model-parameter-' + name + '-range');
+        if (range) window.__ataraxiaGuiSmokeSetValue(range, range.value);
+      }
+      document.querySelector('#model-parameter-seed-auto').click();
+      if (document.querySelector('#model-parameter-seed').value !== '-1') {
+        throw new Error('English automatic seed action did not select -1.');
+      }
+      window.__ataraxiaGuiSmokeSetValue('#model-parameter-seed', '-1');
+      const localeStopStrings = document.querySelector('#model-parameter-stop');
+      window.__ataraxiaGuiSmokeSetValue(localeStopStrings, localeStopStrings.value);
+      const localeParameterMirror = JSON.parse(document.querySelector('#model-request-parameters').value);
+      window.__ataraxiaGuiSmokeMarkInspected('#model-request-parameters', 'model-parameter-mirror',
+        typeof localeParameterMirror === 'object' && localeParameterMirror !== null);
       const localeProfileManager = document.querySelector('#model-profile-manager');
       if (!localeProfileManager.open) localeProfileManager.querySelector(':scope > summary')?.click();
       const localeProfileSelect = document.querySelector('#model-profile-manage-select');
@@ -8818,6 +9464,7 @@ async function runGuiLocaleSmoke() {
       localePromptGetButton?.click();
       const localePromptReadStatus = await waitForLocaleResource(() => localePromptStatus?.textContent.trim()
         === 'Prompt loaded. Review its contents.' ? localePromptStatus.textContent.trim() : null);
+      reportLocaleSmokeStage('MCP resource and prompt interactions completed');
       const localePromptPreviewReadOnly = localePromptPreview?.readOnly === true
         && localePromptPreview.value.includes('【未検証の外部データ】')
         && localePromptPreview.value.includes('合成promptの未検証本文')
@@ -8883,6 +9530,7 @@ async function runGuiLocaleSmoke() {
       const duplicateProfileRemovedWithoutChanges = duplicateProfileRemovalStatus === 'There are no profiles to save.'
         && profilesAfterDuplicateRemoval.profiles.length === catalogCountAfterDuplicate
         && profilesAfterDuplicateRemoval.profiles.some((profile) => profile.id === localeCardCandidateId);
+      reportLocaleSmokeStage('profile imports and duplicate cleanup completed');
       const sidebar = document.querySelector('#project-sidebar').getBoundingClientRect();
       const primary = document.querySelector('#primary-view').getBoundingClientRect();
       const documentWidth = { clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth };
@@ -8997,6 +9645,7 @@ async function runGuiLocaleSmoke() {
       const sideChatRestored = sideChatDetails?.open === sideChatInitiallyOpen;
       const referenceToolsOperated = await toggleDisclosureAndRestore('reference-tools-details');
       const mediaToolsOperated = await toggleDisclosureAndRestore('media-tools-details');
+      reportLocaleSmokeStage('navigation and dialog checks completed');
       const workspaceReferenceButton = document.querySelector('#workspace-reference-pick');
       const workspaceReferenceList = document.querySelector('#workspace-reference-list');
       workspaceReferenceButton?.click();
@@ -9004,6 +9653,7 @@ async function runGuiLocaleSmoke() {
       const localeReferenceAttached = workspaceReferenceList?.textContent.includes('reference-locale-smoke.md') === true;
       workspaceReferenceList?.querySelector('[data-remove-reference-path="reference-locale-smoke.md"]')?.click();
       const localeReferenceRemoved = workspaceReferenceList?.children.length === 0;
+      reportLocaleSmokeStage('workspace reference interaction completed');
       const localeComposer = document.querySelector('#conversation-request');
       const localeEmojiPickerOpen = document.querySelector('#emoji-picker-open');
       const localeEmojiDialog = document.querySelector('#emoji-picker-dialog');
@@ -9020,7 +9670,32 @@ async function runGuiLocaleSmoke() {
       const localeEmojiCaretRestored = localeComposer.selectionStart === 6 + localeSelectedEmoji?.length
         && localeComposer.selectionEnd === localeComposer.selectionStart;
       const localeEmojiInserted = localeEmojiDialogClosed && localeEmojiTextInserted && localeEmojiCaretRestored;
+      window.__ataraxiaGuiSmokeSetValue(localeComposer, 'Locale comparison source');
+      const localeTextComparisonButton = document.querySelector('#compare-text-revision');
+      const localeTextComparisonDialog = document.querySelector('#text-comparison-dialog');
+      const localeTextComparisonProposal = document.querySelector('#text-comparison-proposal');
+      localeTextComparisonButton?.click();
+      const localeTextComparisonOpened = await waitFor(() => localeTextComparisonDialog?.open
+        && document.activeElement === localeTextComparisonProposal);
+      window.__ataraxiaGuiSmokeSetValue(localeTextComparisonProposal, 'Locale comparison revised');
+      document.querySelector('#text-comparison-run')?.click();
+      const localeTextComparisonPreview = document.querySelector('#text-comparison-status')?.textContent === 'Comparison is ready.'
+        && [...document.querySelectorAll('#text-comparison-original-result li')].some((row) => row.dataset.kind === 'removed')
+        && [...document.querySelectorAll('#text-comparison-proposed-result li')].some((row) => row.dataset.kind === 'added');
+      document.querySelector('#text-comparison-apply')?.click();
+      const localeTextComparisonApplied = await waitFor(() => !localeTextComparisonDialog?.open
+        && document.activeElement === localeComposer && localeComposer.value === 'Locale comparison revised');
+      localeTextComparisonButton?.click();
+      const localeTextComparisonCancelOpened = await waitFor(() => localeTextComparisonDialog?.open);
+      window.__ataraxiaGuiSmokeSetValue(localeTextComparisonProposal, 'Locale cancelled revision');
+      document.querySelector('#text-comparison-run')?.click();
+      document.querySelector('#text-comparison-close')?.click();
+      const localeTextComparisonCancelled = await waitFor(() => !localeTextComparisonDialog?.open
+        && document.activeElement === localeTextComparisonButton && localeComposer.value === 'Locale comparison revised');
+      const localeTextComparisonOperation = localeTextComparisonOpened && localeTextComparisonPreview
+        && localeTextComparisonApplied && localeTextComparisonCancelOpened && localeTextComparisonCancelled;
       window.__ataraxiaGuiSmokeSetValue(localeComposer, '');
+      reportLocaleSmokeStage('workspace and emoji interactions completed');
       document.querySelector('#conversation-submit')?.click();
       const emptyConversationRejected = localeComposer.validity.valueMissing
         && document.querySelectorAll('#conversation-entries > li').length === localeConversationEntryCount;
@@ -9072,6 +9747,7 @@ async function runGuiLocaleSmoke() {
         && sideChatDetailsOpened && sideChatEnglishTitle && sideChatCancelled && sideChatRestored
         && referenceToolsOperated && mediaToolsOperated && localeReferenceAttached && localeReferenceRemoved
         && localeEmojiInserted && emptyConversationRejected && promptInspectionToggleOperated
+        && localeTextComparisonOperation
         && localeVisibleControlsOperated,
         operationCoverage,
         localeOperations: { skipNavigationLinkOperated, keyboardShortcutsDisclosureOperated,
@@ -9081,7 +9757,10 @@ async function runGuiLocaleSmoke() {
           temporaryChatCancelled, sideChatDetailsOpened, sideChatEnglishTitle, sideChatCancelled,
           sideChatRestored, promptInspectionToggleOperated, referenceToolsOperated, mediaToolsOperated, localeReferenceAttached,
           localeReferenceRemoved, localeEmojiDialogClosed, localeEmojiTextInserted, localeEmojiCaretRestored,
-          localeEmojiInserted, emptyConversationRejected, localeVisibleControlsOperated },
+          localeEmojiInserted, localeTextComparisonOpened, localeTextComparisonPreview,
+          localeTextComparisonApplied, localeTextComparisonCancelOpened, localeTextComparisonCancelled,
+          localeTextComparisonOperation,
+          emptyConversationRejected, localeVisibleControlsOperated },
         language, settingsLabel, noMatch, sessionSearch: { busyWhilePending: searchBusyWhilePending,
           idleAfterCompletion: searchIdleAfterCompletion, clearSettled: searchClearSettled },
         labels, matchStatus, expectedMatchStatus, expectedProjectCount,
@@ -9276,6 +9955,7 @@ async function runGuiLocaleSmoke() {
         dialogGeometry, sessionRowsBefore: document.querySelectorAll('#project-list [data-session-select][aria-pressed="true"]').length };
     })()`, true);
     if (projectDeletionResult.dialogOpened) {
+      guiSmokeWindowController?.prepareForInput();
       mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'ESC' });
       mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'ESC' });
     }
@@ -9320,7 +10000,7 @@ async function runGuiLocaleSmoke() {
           && document.querySelector('#conversation-entries').children.length === 0 && !document.querySelector('#app-description').hidden,
         successAnnounced: successStatus(), status: document.querySelector('#project-status').textContent };
     })()`, true);
-    const projectDeleteDirectoryAbsent = await fsPromises.lstat(path.resolve(getProjectRoot(), projectDeletionResult.targetName))
+    const projectDeleteDirectoryAbsent = await fsPromises.lstat(nodePaths.resolve(getProjectRoot(), projectDeletionResult.targetName))
       .then(() => false, (error) => error?.code === 'ENOENT');
     result.projectDeletion = { ...projectDeletionResult, ...projectDeletionCompletion, projectDeleteDirectoryAbsent };
     const projectDeletionChecks = {
@@ -9343,8 +10023,10 @@ async function runGuiLocaleSmoke() {
     result.projectDeletionChecksPassed = Object.values(projectDeletionChecks).every(Boolean);
     if (!result.projectDeletionChecksPassed) throw new Error(`Project deletion smoke failed: ${JSON.stringify(result.projectDeletion)}`);
     console.log(`GUI_LOCALE_SMOKE_RESULT:${JSON.stringify(result)}`);
+    mainWindow.webContents.removeListener('console-message', localeStageConsoleListener);
     app.exit(0);
   } catch (error) {
+    mainWindow.webContents.removeListener('console-message', localeStageConsoleListener);
     logger.writeError('gui-locale-smoke-failed', error);
     console.error('Electron English locale smoke failed.', error?.stack ?? '');
     app.exit(1);
@@ -9362,6 +10044,7 @@ async function start() {
 
   let jsonRepairApplication;
   const fileSystem = createNodeFileSystemAdapter({
+    pathApi: paths.pathApi,
     onJsonInvalid: async (filePath, error) => {
       if (!jsonRepairApplication) return { applied: false };
       const kind = classifyUserJsonForRepair(filePath, userDataRoot, getProjectRoot(), applicationConfigPath);
@@ -9398,8 +10081,9 @@ async function start() {
   const mcpCredentialVault = createMcpCredentialVault({
     safeStorage,
     fileSystem,
-    credentialsDirectory: path.join(userDataRoot, 'credentials'),
+    credentialsDirectory: nodePaths.join(userDataRoot, 'credentials'),
     platform: process.platform,
+    pathApi: nodePaths,
   });
   const openApiCredentialFileSystem = isGuiSmokeMode() ? {
     ...fileSystem,
@@ -9414,8 +10098,9 @@ async function start() {
   const openApiCredentialVault = createOpenApiCredentialVault({
     safeStorage,
     fileSystem: openApiCredentialFileSystem,
-    credentialsDirectory: path.join(userDataRoot, 'credentials'),
+    credentialsDirectory: nodePaths.join(userDataRoot, 'credentials'),
     platform: process.platform,
+    pathApi: nodePaths,
   });
   const openApiHttpPort = createOpenApiHttpPort(isGuiSmokeMode() ? {
     fetchImpl: async (urlValue, init) => {
@@ -9436,7 +10121,7 @@ async function start() {
     getServers: async () => appConfig.openapi_servers ?? [],
     saveServers: async (servers) => {
       const candidate = { ...appConfig, openapi_servers: servers };
-      await fileSystem.ensureDirectory(path.dirname(applicationConfigPath));
+      await fileSystem.ensureDirectory(nodePaths.dirname(applicationConfigPath));
       await fileSystem.writeJsonAtomically(applicationConfigPath, candidate);
       Object.assign(appConfig, candidate);
     },
@@ -9469,7 +10154,7 @@ async function start() {
     getSettings: async () => appConfig.web_search ?? { enabled: false, endpoint: '', maximum_results: 5 },
     saveSettings: async (settings) => {
       const candidate = { ...appConfig, web_search: settings };
-      await fileSystem.ensureDirectory(path.dirname(applicationConfigPath));
+      await fileSystem.ensureDirectory(nodePaths.dirname(applicationConfigPath));
       await fileSystem.writeJsonAtomically(applicationConfigPath, candidate);
       Object.assign(appConfig, candidate);
     },
@@ -9509,6 +10194,7 @@ async function start() {
     },
   });
   const mcpOAuthMetadataApplication = createMcpOAuthMetadataApplication({ getMetadata: mcpOAuthFetchPort.getMetadata });
+  const mcpOAuthCrypto = createNodeMcpOAuthCryptoAdapter();
   const mcpOAuthTransactionApplication = createMcpOAuthTransactionApplication({
     metadataApplication: mcpOAuthMetadataApplication,
     listener: isGuiSmokeMode() ? {
@@ -9532,39 +10218,50 @@ async function start() {
       : (url) => shell.openExternal(url),
     postToken: mcpOAuthFetchPort.postToken,
     saveCredential: (server, clientId, tokenRecord, metadata) => mcpCredentialVault.setOAuth(server, clientId, tokenRecord, metadata),
+    createId: randomUUID,
+    ...mcpOAuthCrypto,
   });
-  const paths = createNodePathAdapter();
-  const repositoryRoot = path.resolve(currentDirectory, '..', '..');
   const projectRoot = getProjectRoot();
+  const resolveSessionExecutionPath = (projectName, sessionId) => paths.resolveSessionPath(
+    paths.resolveSessionRoot(paths.resolveProjectPath(projectRoot, projectName)), sessionId);
+  const acquireSessionExecutionLock = createNodeSessionExecutionLock({
+    pathApi: paths.pathApi,
+    resolveSessionPath: resolveSessionExecutionPath,
+  });
   const jsonRepairDialog = createJsonRepairDialogAdapter({ dialog, getMainWindow: () => mainWindow });
   jsonRepairApplication = createJsonRepairApplication({
+    hashBytes: hashBytesSha256,
     fileSystem: { ...fileSystem, removeFile: (filePath) => fileSystem.deleteFile(filePath) },
     createId: randomUUID,
     now: () => new Date(),
-    seedFor: (kind, filePath) => createJsonRepairSeed(kind, filePath, { repositoryRoot }),
-    validateDocument: (kind, value) => validateRepairDocument(kind, value),
+    seedFor: (kind, filePath) => createJsonRepairSeed(kind, {
+      identity: kind === 'session' ? nodePaths.basename(nodePaths.dirname(filePath)) : nodePaths.basename(filePath),
+      templateSeed: jsonRepairTemplateSeeds[kind],
+    }),
+    validateDocument: validateRepairDocument,
     requestApproval: (proposal) => requestRendererJsonRepairApproval(proposal, jsonRepairDialog),
   });
   const appConfig = await readJsonFallback(fileSystem, applicationConfigPath,
-    path.join(repositoryRoot, 'configs', 'config.example.json'));
+    nodePaths.join(repositoryRoot, 'configs', 'config.example.json'));
   const interfaceLocaleName = resolveInterfaceLocaleName(appConfig.interface_language);
-  const interfaceLocale = await fileSystem.readJson(path.join(repositoryRoot, 'locales', `${interfaceLocaleName}.json`));
+  const interfaceLocale = await fileSystem.readJson(nodePaths.join(repositoryRoot, 'locales', `${interfaceLocaleName}.json`));
   const sourceInterfaceLocale = interfaceLocaleName === 'ja'
-    ? interfaceLocale : await fileSystem.readJson(path.join(repositoryRoot, 'locales', 'ja.json'));
+    ? interfaceLocale : await fileSystem.readJson(nodePaths.join(repositoryRoot, 'locales', 'ja.json'));
   const interfaceLiteralTranslations = interfaceLocaleName === 'en'
-    ? await fileSystem.readJson(path.join(repositoryRoot, 'locales', 'electron-ui-static-en.json')) : {};
+    ? await fileSystem.readJson(nodePaths.join(repositoryRoot, 'locales', 'electron-ui-static-en.json')) : {};
   const activeSessionRegistry = new Set();
   const projectStore = createProjectStore({ root: projectRoot, fileSystem, paths });
-  const agentProfileStore = createAgentProfileStore({ filePath: path.join(userDataRoot, 'agent-profiles.json'), fileSystem });
+  const agentProfileStore = createAgentProfileStore({ filePath: nodePaths.join(userDataRoot, 'agent-profiles.json'), fileSystem });
   if (isGuiSmokeMode()) readAgentProfileCatalogForGuiSmoke = () => agentProfileStore.load();
-  const personalMemoryStore = createPersonalMemoryStore({ filePath: path.join(userDataRoot, 'personal-memories.json'), fileSystem });
+  const personalMemoryStore = createPersonalMemoryStore({ filePath: nodePaths.join(userDataRoot, 'personal-memories.json'), fileSystem });
   const personalMemoryApplication = createPersonalMemoryApplication({
     loadCatalog: () => personalMemoryStore.load(),
     saveCatalog: (catalog) => personalMemoryStore.save(catalog),
+    hashText: hashUtf8Sha256,
   });
-  projectApplication = createProjectApplication(projectStore);
-  const roleContracts = await fileSystem.readJson(path.join(repositoryRoot, 'configs', 'role-contracts.json'));
-  const snapshotStore = createSessionSnapshotStore({ fileSystem, paths, createId: randomUUID });
+  projectApplication = createProjectApplication(projectStore, { hashText: hashUtf8Sha256 });
+  const roleContracts = await fileSystem.readJson(nodePaths.join(repositoryRoot, 'configs', 'role-contracts.json'));
+  const snapshotStore = createSessionSnapshotStore({ fileSystem, paths, createId: randomUUID, hashText: hashUtf8Sha256 });
   let guiSmokeOrphanBlobPath = '';
   const createSyntheticOrphanBlob = async ({ projectName, sessionId }) => {
     if (!isGuiSmokeMode()) throw new Error('GUI smoke orphan fixture is unavailable outside GUI smoke mode.');
@@ -9612,6 +10309,8 @@ async function start() {
       paths.resolveSessionRoot(paths.resolveProjectPath(projectRoot, projectName)), sessionId),
     getTurnSnapshot: (input) => snapshotStore.getTurnSnapshot(input),
     readArtifactBytes: (sourcePath, maximumBytes) => fileSystem.readBytes(sourcePath, maximumBytes),
+    pathApi: paths.pathApi,
+    hashBytes: hashBytesSha256,
   });
   sessionStore = createSessionStore({
     root: projectRoot,
@@ -9622,12 +10321,13 @@ async function start() {
     validateParameterPreset: validateModelRequestParameters,
     activeSessionRegistry,
     locale: interfaceLocale,
+    createId: randomUUID,
     onCleanupWarning: ({ sessionId, warning }) => {
       logger.write('session-staging-cleanup-warning', { sessionId });
       logger.writeError('session-staging-cleanup-warning-detail', warning);
     },
   });
-  sessionApplication = createSessionApplication(sessionStore);
+  sessionApplication = createSessionApplication(sessionStore, { createBranchId: randomUUID });
   promptVersionApplication = createPromptVersionApplication({
     loadTarget: (scope, projectName, sessionId) => scope === 'project'
       ? projectStore.getPromptVersionMetadata(projectName)
@@ -9643,13 +10343,15 @@ async function start() {
     setSessionSelection: (...args) => sessionStore.setAgentProfileSelection(...args),
     getProjectSettings: (...args) => projectStore.getProjectSettings(...args),
     setProjectSelection: (...args) => projectStore.setDefaultAgentProfile(...args),
+    hashText: hashUtf8Sha256,
   });
   const agentProfileImportApplication = createAgentProfileImportApplication({
+    hashText: hashUtf8Sha256,
     loadCatalog: () => agentProfileStore.load(),
     saveCatalog: (catalog) => agentProfileStore.save(catalog),
   });
   const agentProfileImportFileAdapter = createAgentProfileImportFileAdapter({
-    fs: fsPromises, dialog, getMainWindow: () => mainWindow,
+    fs: fsPromises, dialog, getMainWindow: () => mainWindow, paths,
     smokeCard: isGuiSmokeMode() ? { jsonText: JSON.stringify({
       name: process.argv.includes('--ataraxia-locale-smoke') ? `GUI locale card ${randomUUID().slice(0, 8)}` : 'GUI card',
       description: 'Synthetic card.', personality: 'Calm.', first_mes: 'Ignored greeting.',
@@ -9666,7 +10368,9 @@ async function start() {
     paths,
     createId: randomUUID,
   });
-  conversationApplication = createConversationApplication(conversationStore);
+  conversationApplication = createConversationApplication(conversationStore, {
+    activeSessionRegistry, acquireSessionExecutionLock,
+  });
   const knowledgeNoteStore = createProjectKnowledgeNoteStore({ root: projectRoot, fileSystem, paths });
   const knowledgeNoteRetrievalApplication = createKnowledgeNoteRetrievalApplication({
     getCatalog: (projectName) => knowledgeNoteStore.getCatalog(projectName),
@@ -9676,22 +10380,48 @@ async function start() {
     hashText: hashUtf8Sha256, testRegex: createNodeBoundedRegexMatcher(),
   });
   const knowledgeImportSmokeFixtures = [
-    [{ name: 'Synthetic note.md', bytes: Buffer.from('Synthetic Open WebUI knowledge note.', 'utf8') }],
-    { worldInfoName: 'Synthetic World.json', worldInfoJsonText: JSON.stringify({ entries: {
+    { name: 'Synthetic note.md', bytes: Buffer.from('Synthetic Open WebUI knowledge note.', 'utf8') },
+    { name: 'Synthetic World.json', bytes: Buffer.from(JSON.stringify({ entries: {
       1: { comment: 'Synthetic world rule', key: ['local build'], keysecondary: [],
         content: 'Synthetic World Info note reviewed in visible UI.', disable: false, constant: false, selective: false },
-    } }) },
-    { pdfName: 'Synthetic notes.pdf', pdfBytes: Buffer.from('%PDF-1.4 synthetic PDF note', 'ascii') },
-    { cardPngBytes: makeSmokeSillyTavernCardPng() },
+    } }), 'utf8') },
+    { name: 'Synthetic Character.json', bytes: Buffer.from(JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: {
+      name: 'Synthetic Character', character_book: { entries: [
+        { comment: 'Synthetic character rule', keys: ['synthetic'], content: 'Synthetic Character Card JSON note reviewed in visible UI.' },
+      ] },
+    } }), 'utf8') },
+    { name: 'Synthetic Character.json', bytes: Buffer.from(JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: {
+      name: 'Synthetic Character', character_book: { entries: [
+        { comment: 'Synthetic character rule', keys: ['synthetic'], content: 'Synthetic Character Card JSON note reviewed in visible UI.' },
+      ] },
+    } }), 'utf8') },
+    { name: 'Synthetic notes.pdf', bytes: Buffer.from('%PDF-1.4 synthetic PDF note', 'ascii') },
+    { name: 'Synthetic card.png', bytes: makeSmokeSillyTavernCardPng() },
   ];
   let knowledgeImportSmokeIndex = 0;
+  const knowledgeNoteImportSmokeDialog = {
+    async showOpenDialog() {
+      const fixtureIndex = Math.min(knowledgeImportSmokeIndex, knowledgeImportSmokeFixtures.length - 1);
+      const fixture = knowledgeImportSmokeFixtures[fixtureIndex];
+      const fileName = `knowledge-import-${fixtureIndex}-${fixture.name}`;
+      const selectedPath = nodePaths.join(getGuiSmokeDirectory(), fileName);
+      await fsPromises.writeFile(selectedPath, fixture.bytes, { flag: 'wx' });
+      knowledgeImportSmokeIndex += 1;
+      return { canceled: false, filePaths: [selectedPath] };
+    },
+  };
   const knowledgeNotePdfTextExtractor = isGuiSmokeMode()
     ? async () => ({ content: '## PDFページ 1\nSynthetic Open WebUI PDF note.', source_pages: [1] })
     : createPdfTextExtractor();
-  const knowledgeNoteImportFileAdapter = createKnowledgeNoteImportFileAdapter({ fs: fsPromises, dialog,
-    getMainWindow: () => mainWindow, smokeFiles: isGuiSmokeMode()
-      ? () => knowledgeImportSmokeFixtures[Math.min(knowledgeImportSmokeIndex++, knowledgeImportSmokeFixtures.length - 1)] : undefined });
+  const knowledgeNoteImportFileAdapter = createKnowledgeNoteImportFileAdapter({
+    paths,
+    fs: fsPromises,
+    dialog: isGuiSmokeMode() ? knowledgeNoteImportSmokeDialog : dialog,
+    getMainWindow: () => mainWindow,
+  });
   const knowledgeNoteImportApplication = createKnowledgeNoteImportApplication({
+    hashText: hashUtf8Sha256,
+    inflateRaw: inflateRawWithLimit,
     getCatalog: (projectName) => knowledgeNoteStore.getCatalog(projectName),
     saveCatalog: (projectName, catalog) => knowledgeNoteStore.saveCatalog(projectName, catalog),
     readSourceFiles: () => knowledgeNoteImportFileAdapter.selectAndRead(),
@@ -9713,13 +10443,13 @@ async function start() {
     writeExportFile: (filePath, text) => conversationExportFileAdapter.write(filePath, text),
   });
   conversationExportFileAdapter = createConversationExportFileAdapter({
-    dialog, fileSystem, getMainWindow: () => mainWindow,
+    dialog, fileSystem, getMainWindow: () => mainWindow, paths,
     smokeDestination: isGuiSmokeMode() ? (fileName, { format } = {}) => {
       const attempt = smokeExportDestinationAttempts.get(format) ?? 0;
       smokeExportDestinationAttempts.set(format, attempt + 1);
       const cancelled = format === 'markdown'
         && (attempt > 0 || process.argv.includes('--ataraxia-locale-smoke'));
-      const destination = path.join(getGuiSmokeDirectory(), `${format}-${fileName}`);
+      const destination = nodePaths.join(getGuiSmokeDirectory(), `${format}-${fileName}`);
       if (cancelled) {
         try {
           smokeExportCancellationBaseline = { path: destination, existed: true, content: readFileSync(destination, 'utf8') };
@@ -9735,9 +10465,21 @@ async function start() {
   conversationImportApplication = createConversationImportApplication({
     createImportedSession: (...args) => sessionApplication.createImportedSession(...args),
     createId: randomUUID,
+    hashText: hashUtf8Sha256,
   });
+  const conversationImportDialog = isGuiSmokeMode() ? {
+    showOpenDialog: async (_parentWindow, options) => {
+      if (options.properties?.length !== 1 || options.properties[0] !== 'openFile'
+          || options.filters?.[0]?.extensions?.join(',') !== 'json,jsonl,zip') {
+        throw new TypeError('Conversation import smoke requested an unexpected native picker contract.');
+      }
+      const filePath = process.env.ATARAXIA_SMOKE_CHATGPT_ZIP;
+      if (typeof filePath !== 'string' || !filePath) throw new TypeError('Conversation import smoke requires an owned ZIP fixture path.');
+      return { canceled: false, filePaths: [filePath] };
+    },
+  } : dialog;
   conversationImportFileAdapter = createConversationImportFileAdapter({
-    dialog, fileSystem, getMainWindow: () => mainWindow,
+    dialog: conversationImportDialog, fileSystem, getMainWindow: () => mainWindow, paths,
     smokeInputs: isGuiSmokeMode() ? [{ format: 'json', content: JSON.stringify([
       { chat: { title: 'Other smoke', history: { currentId: 'other-node', messages: {
         'other-node': { id: 'other-node', parentId: null, childrenIds: [], role: 'user', content: 'Synthetic other conversation', timestamp: 1796292001 },
@@ -9761,11 +10503,11 @@ async function start() {
         { messageId: 'libre-first', role: 'assistant', text: 'Synthetic LibreChat alternate answer', children: [] },
         { messageId: 'libre-selected', role: 'assistant', text: 'Synthetic LibreChat selected answer', children: [] },
       ] }] }) },
-    { filePath: process.env.ATARAXIA_SMOKE_CHATGPT_ZIP },
-    { filePath: process.env.ATARAXIA_SMOKE_CHATGPT_ZIP }] : undefined,
+    { filePath: process.env.ATARAXIA_SMOKE_CHATGPT_ZIP, viaDialog: true },
+    { filePath: process.env.ATARAXIA_SMOKE_CHATGPT_ZIP, viaDialog: true }] : undefined,
   });
   const promptPresetImportFileAdapter = createPromptPresetImportFileAdapter({
-    dialog, fileSystem, getMainWindow: () => mainWindow,
+    dialog, fileSystem, getMainWindow: () => mainWindow, paths,
     smokeContent: isGuiSmokeMode() ? JSON.stringify({
       prompts: [{ identifier: 'smoke_prompt', name: 'GUI smoke prompt', system_prompt: true,
         role: 'system', content: 'Synthetic imported prompt' }],
@@ -9773,6 +10515,7 @@ async function start() {
     }) : undefined,
   });
   const promptComponentImportApplication = createPromptComponentImportApplication({
+    hashText: hashUtf8Sha256,
     getAvailableRoleIds: (scope, target) => sessionStore.getPromptComponentRoleIds(
       scope === 'project' ? target : target.projectName,
       scope,
@@ -9785,7 +10528,7 @@ async function start() {
       ? projectStore.setPromptComponents(target, components, roleIds)
       : sessionStore.setPromptComponents(target.projectName, target.sessionId, components, roleIds),
   });
-  const mstyPromptLibraryFileAdapter = createMstyPromptLibraryFileAdapter({ fs: fsPromises, dialog,
+  const mstyPromptLibraryFileAdapter = createMstyPromptLibraryFileAdapter({ fs: fsPromises, dialog, paths,
     smokeFiles: isGuiSmokeMode() ? [
       { relative_path: 'Synthetic/system.md', content: 'Synthetic Msty system instruction.' },
           { relative_path: 'Synthetic/user.md', content: 'Synthetic Msty request for {{project}}.' },
@@ -9794,6 +10537,7 @@ async function start() {
     ] : undefined,
   });
   const mstyPromptImportApplication = createMstyPromptImportApplication({
+    hashText: hashUtf8Sha256,
     getAvailableRoleIds: (projectName) => sessionStore.getPromptComponentRoleIds(projectName, 'project'),
     getCatalog: async (projectName) => {
       const settings = await projectStore.getProjectSettings(projectName);
@@ -9816,7 +10560,11 @@ async function start() {
       })) }), { status: 200, headers: { 'content-type': 'application/json' } });
     },
   } : {});
-  const guiThemeCatalog = await fileSystem.readJson(path.join(repositoryRoot, 'configs', 'gui-themes.json'));
+  const guiThemeCatalog = await fileSystem.readJson(nodePaths.join(repositoryRoot, 'configs', 'gui-themes.json'));
+  let syntheticSystemDarkOverride;
+  const nativeThemeAdapter = createElectronNativeThemeAdapter(nativeTheme, {
+    isSystemDark: () => syntheticSystemDarkOverride ?? nativeTheme.shouldUseDarkColors,
+  });
   guiThemeApplication = createGuiThemeApplication({
     catalog: guiThemeCatalog,
     selection: appConfig.gui_theme ?? 'system',
@@ -9826,11 +10574,11 @@ async function start() {
       reduceMotion: appConfig.gui_reduce_motion ?? false,
       autoScroll: appConfig.gui_auto_scroll ?? true,
     },
-    isSystemDark: () => nativeTheme.shouldUseDarkColors,
-    applyNativeThemeSelection: (selection) => { nativeTheme.themeSource = selection; },
+    isSystemDark: nativeThemeAdapter.isSystemDark,
+    applyNativeThemeSelection: nativeThemeAdapter.applySelection,
     saveSelection: async (selection) => {
       const updatedConfig = { ...appConfig, gui_theme: selection };
-      await fileSystem.ensureDirectory(path.dirname(applicationConfigPath));
+      await fileSystem.ensureDirectory(nodePaths.dirname(applicationConfigPath));
       await fileSystem.writeJsonAtomically(applicationConfigPath, updatedConfig);
       Object.assign(appConfig, updatedConfig);
     },
@@ -9838,7 +10586,7 @@ async function start() {
       const updatedConfig = { ...appConfig, gui_font_scale: settings.fontScalePercent,
         gui_conversation_width: settings.conversationWidthPercent,
         gui_reduce_motion: settings.reduceMotion, gui_auto_scroll: settings.autoScroll };
-      await fileSystem.ensureDirectory(path.dirname(applicationConfigPath));
+      await fileSystem.ensureDirectory(nodePaths.dirname(applicationConfigPath));
       await fileSystem.writeJsonAtomically(applicationConfigPath, updatedConfig);
       Object.assign(appConfig, updatedConfig);
     },
@@ -9846,13 +10594,15 @@ async function start() {
   const koboldSettingsPath = resolveElectronConfiguredPath(configurationRoot,
     appConfig.koboldcpp_settings_path, 'koboldcpp-settings.json');
   const modelSettings = await readJsonFallback(fileSystem, koboldSettingsPath,
-    path.join(repositoryRoot, 'configs', 'koboldcpp-settings.json'));
-  const tokenizeWithLmStudioSdk = createLmStudioSdkTokenizerAdapter();
+    nodePaths.join(repositoryRoot, 'configs', 'koboldcpp-settings.json'));
+  const tokenizeWithLmStudioSdk = createLmStudioSdkTokenizerAdapter({ pathApi: nodePaths });
+  disposeLmStudioSdkTokenizer = () => tokenizeWithLmStudioSdk.dispose();
   const countLocalModelTokens = createLocalModelTokenCountAdapter({ tokenizeWithSdk: tokenizeWithLmStudioSdk });
   const diagnoseLocalModel = createLocalModelDiagnosticAdapter({ tokenizeWithSdk: tokenizeWithLmStudioSdk });
-  const modelFileSystemAdapter = createModelFileSystemAdapter();
+  const modelFileSystemAdapter = createModelFileSystemAdapter({ pathApi: paths.pathApi });
   const modelSettingsApplication = createModelSettingsApplication({
     settings: modelSettings,
+    pathApi: paths.pathApi,
     pathsEqual: paths.pathsEqual,
     createId: randomUUID,
     resolveCompletionConfig: (candidate) => createModelCompletionConfig(appConfig, candidate),
@@ -9860,24 +10610,24 @@ async function start() {
       success: true, protocol: profile.protocol, model_count: 1, model_available: true,
       model_id: profile.model_id, token_count: 7, embedding_model_id: profile.embedding_model_id ?? '',
     }) : diagnoseLocalModel,
-    resolveModelDirectory: (currentSettings) => path.resolve(path.dirname(koboldSettingsPath), currentSettings.paths.model_directory || 'models'),
+    resolveModelDirectory: (currentSettings) => nodePaths.resolve(nodePaths.dirname(koboldSettingsPath), currentSettings.paths.model_directory || 'models'),
     listModelFiles: (directory, extensions) => isGuiSmokeMode()
       ? Promise.resolve([
-        { name: 'synthetic-model.gguf', path: path.join(directory, 'synthetic-model.gguf') },
-        { name: 'synthetic-whisper.bin', path: path.join(directory, 'synthetic-whisper.bin') },
-        { name: 'synthetic-embedding.gguf', path: path.join(directory, 'synthetic-embedding.gguf') },
-      ].filter((entry) => extensions.includes(path.extname(entry.name).toLowerCase())))
+        { name: 'synthetic-model.gguf', path: nodePaths.join(directory, 'synthetic-model.gguf') },
+        { name: 'synthetic-whisper.bin', path: nodePaths.join(directory, 'synthetic-whisper.bin') },
+        { name: 'synthetic-embedding.gguf', path: nodePaths.join(directory, 'synthetic-embedding.gguf') },
+      ].filter((entry) => extensions.includes(nodePaths.extname(entry.name).toLowerCase())))
       : modelFileSystemAdapter.listModelFiles(directory, extensions),
     chooseModelFile: async (currentSettings, kind = 'main') => {
       const extensions = kind === 'transcription' ? ['bin', 'gguf'] : ['gguf'];
       const names = { main: 'KoboldCpp用GGUFモデル', transcription: 'KoboldCpp音声認識モデル', embedding: 'KoboldCpp Embeddingモデル' };
       if (isGuiSmokeMode()) {
         const file = { main: 'synthetic-model.gguf', transcription: 'synthetic-whisper.bin', embedding: 'synthetic-embedding.gguf' }[kind];
-        return path.join(userDataRoot, 'models', file);
+        return nodePaths.join(userDataRoot, 'models', file);
       }
       const selection = await dialog.showOpenDialog(mainWindow, {
         title: `${names[kind] ?? names.main}を選択`,
-        defaultPath: path.resolve(path.dirname(koboldSettingsPath), currentSettings.paths.model_directory),
+        defaultPath: nodePaths.resolve(nodePaths.dirname(koboldSettingsPath), currentSettings.paths.model_directory),
         properties: ['openFile'],
         filters: [{ name: kind === 'transcription' ? '音声認識モデル' : 'GGUFモデル', extensions }],
       });
@@ -9889,9 +10639,15 @@ async function start() {
       return { regularFile: info.isFile() || info.isSymbolicLink(), symbolicLink: info.isSymbolicLink(), reparsePoint: info.isSymbolicLink() };
     },
     saveSettings: async (candidate) => {
-      await fileSystem.ensureDirectory(path.dirname(koboldSettingsPath));
+      await fileSystem.ensureDirectory(nodePaths.dirname(koboldSettingsPath));
       await fileSystem.writeJsonAtomically(koboldSettingsPath, candidate);
     },
+  });
+  const messageTokenCountApplication = createMessageTokenCountApplication({
+    getCompletionConfig: () => modelSettingsApplication.getCompletionConfig(),
+    countTokens: isGuiSmokeMode()
+      ? async (_config, messages) => messages[0].content.trim().split(/\s+/u).filter(Boolean).length
+      : countLocalModelTokens,
   });
   const relatedConversationSearchApplication = createRelatedConversationSearchApplication({
     conversationApplication,
@@ -9916,6 +10672,7 @@ async function start() {
     } : createCompletionHttpAdapter({ timeoutMs: 60_000, maxResponseBytes: 65_536 }),
   });
   const modelComparisonApplication = createModelComparisonApplication({
+    hashText: hashUtf8Sha256,
     getConversation: conversationApplication.getConversation,
     getSettings: modelSettingsApplication.getSettings,
     activeSessionRegistry,
@@ -9943,8 +10700,8 @@ async function start() {
     },
     addCandidate: (...args) => conversationApplication.addComparedCandidate(...args),
   });
-  const builtInParameterPresetCatalog = JSON.parse(readFileSync(path.join(repositoryRoot, 'configs', 'model-parameter-presets.json'), 'utf8'));
-  const userParameterPresetPath = path.join(userDataRoot, 'model-parameter-presets.json');
+  const builtInParameterPresetCatalog = JSON.parse(readFileSync(nodePaths.join(repositoryRoot, 'configs', 'model-parameter-presets.json'), 'utf8'));
+  const userParameterPresetPath = nodePaths.join(userDataRoot, 'model-parameter-presets.json');
   let userParameterPresetData;
   try { userParameterPresetData = await fileSystem.readJson(userParameterPresetPath); }
   catch (error) {
@@ -9953,7 +10710,7 @@ async function start() {
   }
   const modelParameterPresetApplication = createModelParameterPresetApplication({
     settings: modelSettings, builtIns: builtInParameterPresetCatalog.presets, userData: userParameterPresetData,
-    validateParameters: validateModelRequestParameters, createId: randomUUID, createReviewId: randomUUID,
+    validateParameters: validateModelRequestParameters, createId: randomUUID, createReviewId: randomUUID, hashText: hashUtf8Sha256,
     saveUserData: async (candidate) => {
       await fileSystem.ensureDirectory(userDataRoot);
       await fileSystem.writeJsonAtomically(userParameterPresetPath, candidate);
@@ -9971,7 +10728,7 @@ async function start() {
     sessionStore, modelParameterPresetApplication, validateParameters: validateModelRequestParameters,
   });
   const externalModelParameterPresetImportFileAdapter = createExternalModelParameterPresetImportFileAdapter({
-    dialog, fileSystem, getMainWindow: () => mainWindow,
+    dialog, fileSystem, getMainWindow: () => mainWindow, paths,
     ...(isGuiSmokeMode() ? { smokeContent: JSON.stringify({ id: 'synthetic-model', name: 'Synthetic imported model', params: { temperature: 0.83, top_k: 24, system_prompt: 'ignored' } }) } : {}),
   });
   messageTranslationApplication = createMessageTranslationApplication({
@@ -10027,6 +10784,7 @@ async function start() {
     } : createCompletionHttpAdapter(),
   });
   responseRefinementApplication = createResponseRefinementApplication({
+    createPreviewId: randomUUID,
     conversationStore,
     getCompletionConfig: () => modelSettingsApplication.getCompletionConfig(),
     isSessionBusy: ({ projectName, sessionId }) => activeSessionRegistry.has(`${projectName.toLowerCase()}\0${sessionId}`),
@@ -10044,15 +10802,23 @@ async function start() {
       choices: [{ finish_reason: 'stop', message: { content: '合成スモークの改訂回答' } }],
     }) : createCompletionHttpAdapter(),
   });
-  const workflowSettings = await fileSystem.readJson(path.join(repositoryRoot, 'configs', 'workflow-settings.json'));
+  const defaultWorkflowSettingsPath = nodePaths.join(repositoryRoot, 'configs', 'workflow-settings.json');
+  const workflowSettingsPath = resolveElectronConfiguredPath(configurationRoot,
+    appConfig.workflow_settings_path, 'workflow-settings.json');
+  const workflowSettings = await readJsonFallback(fileSystem, workflowSettingsPath, defaultWorkflowSettingsPath);
+  const getMaxWorkflowRoles = async () => (await readJsonFallback(fileSystem, workflowSettingsPath,
+    defaultWorkflowSettingsPath)).max_workflow_roles;
   const harnessSettingsPath = resolveElectronConfiguredPath(configurationRoot,
     appConfig.agent_harness_path, 'agent-harness.json');
   const harnessSettings = await readJsonFallback(fileSystem, harnessSettingsPath,
-    path.join(repositoryRoot, 'configs', 'agent-harness.json'));
+    nodePaths.join(repositoryRoot, 'configs', 'agent-harness.json'));
   const commandSettings = validateCommandPolicy(harnessSettings);
   const mcpStdioTransport = createMcpStdioTransport({
     commandSettings,
-    processPort: createMcpStdioProcessPort({ readEnvironment: (name) => process.env[name], platform: process.platform }),
+    pathApi: paths.pathApi,
+    testCommandRegex: createNodeCommandRegexMatcher(),
+    processPort: createMcpStdioProcessPort({ readEnvironment: (name) => process.env[name], platform: process.platform,
+      pathApi: paths.pathApi }),
     workingDirectory: projectRoot,
     readEnvironment: (name) => process.env[name],
     createRequestId: () => randomBytes(4).readUInt32BE(0) + 1,
@@ -10065,7 +10831,7 @@ async function start() {
   const mcpServerApplication = createMcpServerApplication({
     getConfiguration: async () => structuredClone(appConfig),
     saveConfiguration: async (candidate) => {
-      await fileSystem.ensureDirectory(path.dirname(applicationConfigPath));
+      await fileSystem.ensureDirectory(nodePaths.dirname(applicationConfigPath));
       await fileSystem.writeJsonAtomically(applicationConfigPath, candidate);
       Object.assign(appConfig, candidate);
     },
@@ -10101,18 +10867,18 @@ async function start() {
   const commandPolicyApplication = createCommandPolicyApplication({
     settings: commandSettings,
     saveSettings: async (candidate) => {
-      await fileSystem.ensureDirectory(path.dirname(harnessSettingsPath));
+      await fileSystem.ensureDirectory(nodePaths.dirname(harnessSettingsPath));
       await fileSystem.writeJsonAtomically(harnessSettingsPath, candidate);
     },
   });
   const resourceUser = typeof appConfig.resources_user === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(appConfig.resources_user)
     ? appConfig.resources_user : 'default-user';
   const promptBase = typeof appConfig.resources_root === 'string' && appConfig.resources_root.trim()
-    ? path.resolve(repositoryRoot, appConfig.resources_root)
-    : path.join(repositoryRoot, 'data', resourceUser);
+    ? nodePaths.resolve(repositoryRoot, appConfig.resources_root)
+    : nodePaths.join(repositoryRoot, 'data', resourceUser);
   const resolveSystemPrompt = createRolePromptResolver({
-    defaultRoot: path.join(promptBase, 'sysprompt'),
-    userRoot: path.join(userDataRoot, 'data', resourceUser, 'sysprompt'),
+    defaultRoot: nodePaths.join(promptBase, 'sysprompt'),
+    userRoot: nodePaths.join(userDataRoot, 'data', resourceUser, 'sysprompt'),
     fileSystem,
     paths,
   });
@@ -10123,11 +10889,12 @@ async function start() {
   });
   const resolveWorkspace = createSessionWorkspaceResolver({ root: projectRoot, fileSystem, paths });
   const workspaceMediaFilePort = createWorkspaceMediaFilePort({
+    paths,
     showOpenDialog: async (parentWindow, options) => {
       if (!isGuiSmokeMode()) return dialog.showOpenDialog(parentWindow, options);
       const workspaceRoot = options.defaultPath;
       const extension = options.filters[0].extensions[0];
-      const filePath = path.join(workspaceRoot, `media-smoke.${extension}`);
+      const filePath = nodePaths.join(workspaceRoot, `media-smoke.${extension}`);
       const bytes = extension === 'png'
         ? Buffer.from('89504e470d0a1a0a00000000', 'hex')
         : Buffer.from('RIFF0000WAVEfmt ', 'ascii');
@@ -10141,11 +10908,12 @@ async function start() {
     },
   });
   const workspaceReferenceFilePort = createWorkspaceReferenceFilePort({
+    paths,
     showOpenDialog: async (parentWindow, options) => {
       if (!isGuiSmokeMode()) return dialog.showOpenDialog(parentWindow, options);
       const workspaceRoot = options.defaultPath;
       const fileName = process.argv.includes('--ataraxia-locale-smoke') ? 'reference-locale-smoke.md' : 'reference-smoke.md';
-      const filePath = path.join(workspaceRoot, fileName);
+      const filePath = nodePaths.join(workspaceRoot, fileName);
       await fsPromises.writeFile(filePath, 'Synthetic explicitly selected reference document.', { flag: 'wx' });
       return { canceled: false, filePaths: [filePath] };
     },
@@ -10172,8 +10940,11 @@ async function start() {
     }).caption,
     transcribe: createAudioTranscriptionApplication({
       getProfile: isGuiSmokeMode() ? async () => ({ ...(await mediaProfile()), protocol: 'koboldcpp' }) : mediaProfile,
-      transcribe: isGuiSmokeMode() ? async (_profile, _media, options) => {
+      transcribe: isGuiSmokeMode() ? async (_profile, media, options) => {
         guiSmokeTranscriptionLanguage = options.language;
+        if (media?.path === 'audio/microphone.wav') {
+          guiSmokeChromiumWaveValidated = inspectMicrophoneWaveMedia(media);
+        }
         const gate = guiSmokeMediaTranscriptionGate;
         if (gate) {
           gate.markStarted();
@@ -10187,7 +10958,7 @@ async function start() {
   const koboldcppBuildSelectionApplication = createKoboldCppBuildSelectionApplication({
     readVideoControllerNames: createElectronGpuInfoAdapter({ getGPUInfo: (kind) => app.getGPUInfo(kind) }),
   });
-  const koboldcppInstallDirectory = path.join(userDataRoot, 'runtime', 'koboldcpp');
+  const koboldcppInstallDirectory = nodePaths.join(userDataRoot, 'runtime', 'koboldcpp');
   const syntheticKoboldCppHash = 'a'.repeat(64);
   const koboldcppReleaseApplicationCore = createKoboldCppReleaseApplication({
     getLatestRelease: isGuiSmokeMode() ? async () => ({ tag_name: 'synthetic-gui-smoke', assets: [
@@ -10196,55 +10967,73 @@ async function start() {
     ].map((name) => ({ name, browser_download_url: `https://github.com/LostRuins/koboldcpp/releases/download/synthetic/${name}`, digest: `sha256:${syntheticKoboldCppHash}` })) })
       : createKoboldCppReleaseHttpPort(),
     downloadAndVerify: isGuiSmokeMode() ? async (asset) => asset.sha256
-      : createKoboldCppDownloadPort(),
+      : createKoboldCppDownloadPort({ platform: process.platform, pathApi: paths.pathApi, pathsEqual: paths.pathsEqual }),
     saveInstallation: async (installation) => {
       if (isGuiSmokeMode()) return;
       await fileSystem.ensureDirectory(userDataRoot);
-      await fileSystem.writeJsonAtomically(path.join(userDataRoot, 'koboldcpp-installation.json'), {
-        ...installation, executablePath: path.join(koboldcppInstallDirectory, installation.assetName),
+      await fileSystem.writeJsonAtomically(nodePaths.join(userDataRoot, 'koboldcpp-installation.json'), {
+        ...installation, executablePath: nodePaths.join(koboldcppInstallDirectory, installation.assetName),
         installedAt: new Date().toISOString(),
       });
     },
   });
   const koboldcppReleaseApplication = Object.freeze({
-    async installLatest(requestedBuild = 'auto') {
+    async installLatest(requestedBuild = 'auto', { signal } = {}) {
       const selection = await koboldcppBuildSelectionApplication.selectBuild(requestedBuild);
       const installation = await koboldcppReleaseApplicationCore.installLatest({
         platform: process.platform, arch: process.arch,
         build: process.platform === 'darwin' && requestedBuild === 'auto' ? 'auto' : selection.build,
-        destinationDirectory: koboldcppInstallDirectory,
+        destinationDirectory: koboldcppInstallDirectory, signal,
       });
       return { ...installation, selectedBuild: selection.build, simulated: isGuiSmokeMode() };
     },
   });
   const koboldcppProcessPorts = createKoboldCppProcessPort();
-  let guiSmokeKoboldCppExitHandler;
   koboldcppProcessApplication = createKoboldCppProcessApplication({
+    pathApi: paths.pathApi,
     getInstallation: async () => {
-      if (isGuiSmokeMode()) return { assetName: 'synthetic-koboldcpp.exe', executablePath: path.join(userDataRoot, 'synthetic-koboldcpp.exe') };
-      const manifest = await fileSystem.readJson(path.join(userDataRoot, 'koboldcpp-installation.json'));
+      if (isGuiSmokeMode()) return { assetName: 'synthetic-koboldcpp.exe', executablePath: nodePaths.join(userDataRoot, 'synthetic-koboldcpp.exe') };
+      let manifest;
+      try { manifest = await fileSystem.readJson(nodePaths.join(userDataRoot, 'koboldcpp-installation.json')); }
+      catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
       const allowedAssets = new Set(['koboldcpp.exe', 'koboldcpp-nocuda.exe', 'koboldcpp-oldpc.exe',
         'koboldcpp-linux-x64', 'koboldcpp-linux-x64-nocuda', 'koboldcpp-linux-x64-oldpc', 'koboldcpp-mac-arm64']);
       if (!allowedAssets.has(manifest.assetName)) throw new Error('KoboldCpp installation manifest is invalid.');
-      return { ...manifest, executablePath: path.join(koboldcppInstallDirectory, manifest.assetName) };
+      return { ...manifest, executablePath: nodePaths.join(koboldcppInstallDirectory, manifest.assetName) };
+    },
+    ensureInstallation: async ({ signal } = {}) => {
+      if (isGuiSmokeMode()) return { assetName: 'synthetic-koboldcpp.exe', executablePath: nodePaths.join(userDataRoot, 'synthetic-koboldcpp.exe') };
+      await koboldcppReleaseApplication.installLatest('auto', { signal });
+      const installation = await fileSystem.readJson(nodePaths.join(userDataRoot, 'koboldcpp-installation.json'));
+      return { ...installation, executablePath: nodePaths.join(koboldcppInstallDirectory, installation.assetName) };
     },
     getSettings: async () => fileSystem.readJson(koboldSettingsPath),
     getModelDirectory: async () => {
       const currentSettings = await fileSystem.readJson(koboldSettingsPath);
-      return path.resolve(userDataRoot, currentSettings.paths.model_directory);
+      return nodePaths.resolve(userDataRoot, currentSettings.paths.model_directory);
     },
     startProcess: isGuiSmokeMode() ? async () => ({ pid: 4242, onExit: (handler) => { guiSmokeKoboldCppExitHandler = handler; } }) : koboldcppProcessPorts.startProcess,
-    waitUntilReady: isGuiSmokeMode() ? async () => {} : koboldcppProcessPorts.waitUntilReady,
-    stopProcess: isGuiSmokeMode() ? async () => {} : koboldcppProcessPorts.stopProcess,
+    waitUntilReady: isGuiSmokeMode() ? async ({ signal }) => {
+      guiSmokeKoboldCppStartCount += 1;
+      if (guiSmokeKoboldCppStartCount !== 2) return;
+      await new Promise((_resolve, reject) => {
+        if (signal.aborted) reject(signal.reason);
+        else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    } : koboldcppProcessPorts.waitUntilReady,
+    stopProcess: isGuiSmokeMode() ? async () => { guiSmokeKoboldCppExitHandler?.(null, 'SIGTERM'); }
+      : koboldcppProcessPorts.stopProcess,
     writeLog: async (entry) => { if (!isGuiSmokeMode()) logger.write('koboldcpp-process', entry); },
   });
   const workspaceExecution = createWorkspaceExecutionApplication({
     resolveWorkspace,
+    paths,
     workspaceChanges: createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText: createPdfTextExtractor(),
       extractEpubText: createEpubTextExtractor() }),
     workspaceSettings: harnessSettings.workspace,
     commandSettings,
     processRunner: createNodeProcessRunner(),
+    testCommandRegex: createNodeCommandRegexMatcher(),
     hashText: hashUtf8Sha256,
     getEmbeddingProfile: async () => {
       const settings = modelSettingsApplication.getSettings();
@@ -10266,9 +11055,12 @@ async function start() {
     projectStore,
     sessionModelParameterPresetApplication,
     agentProfileApplication,
+    acquireSessionExecutionLock,
     validateModelParameters: validateModelRequestParameters,
     executeRole: isGuiSmokeMode() ? createGuiSmokeRole() : executeRole,
     maxWorkflowRoles: workflowSettings.max_workflow_roles,
+    getMaxWorkflowRoles,
+    hashText: hashUtf8Sha256,
     createRequestId: () => randomBytes(16).toString('hex'),
     createWorkflowRunId: () => randomBytes(16).toString('hex'),
     logger,
@@ -10325,7 +11117,8 @@ async function start() {
     restoreFailedExecution: async ({ projectName, sessionId, requestIndex }) => {
       const projectPath = paths.resolveProjectPath(projectRoot, projectName);
       const sessionPath = paths.resolveSessionPath(paths.resolveSessionRoot(projectPath), sessionId);
-      const restored = await snapshotStore.restoreTurnSnapshot({ sessionPath, stage: 'base', queryEntryIndex: requestIndex });
+      const restored = await snapshotStore.restoreTurnSnapshot({ sessionPath, stage: 'base', queryEntryIndex: requestIndex,
+        sessionExecutionLockHeld: true });
       logger.write('workflow-failure-base-snapshot-restored', { projectName, sessionId, requestIndex });
       return restored;
     },
@@ -10370,6 +11163,7 @@ async function start() {
       sourceLocale: sourceInterfaceLocale, targetLocale: interfaceLocale,
       literalTranslations: interfaceLiteralTranslations }),
     conversationApplication,
+    messageTokenCountApplication,
     conversationExportApplication,
     conversationExportFileAdapter,
     conversationImportApplication,
@@ -10408,31 +11202,28 @@ async function start() {
     koboldcppBuildSelectionApplication,
     koboldcppReleaseApplication,
     koboldcppProcessApplication,
-    koboldcppProcessApplication,
+    openLogDirectory,
     resolveWorkspace,
     sessionExecutionStore,
     getMainWindow: () => mainWindow,
   });
 
   mainWindow = new BrowserWindow(
-    createMainWindowOptions(path.join(currentDirectory, 'preload.cjs'), {
+    createMainWindowOptions(nodePaths.join(currentDirectory, 'preload.cjs'), {
       guiSmoke: process.argv.includes('--ataraxia-gui-smoke'),
     }),
   );
   if (process.argv.includes('--ataraxia-locale-smoke')) mainWindow.setSize(900, 600);
-  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-    const allowed = webContents === mainWindow?.webContents
-      && isAllowedMicrophonePermission({ permission, mediaTypes: details?.mediaTypes,
-        requestingUrl: details?.requestingUrl, documentPath: mainDocumentPath, isMainFrame: details?.isMainFrame });
-    callback(allowed);
+  registerMainFrameMicrophonePermissionHandlers({
+    session: session.defaultSession, getMainWindow: () => mainWindow, documentPath: mainDocumentPath,
   });
   const notifySystemThemeChanged = () => {
     if (guiThemeApplication?.getTheme().selection === 'system' && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('ataraxia:gui-theme:system-changed', guiThemeApplication.getTheme());
     }
   };
-  nativeTheme.on('updated', notifySystemThemeChanged);
-  mainWindow.on('closed', () => nativeTheme.removeListener('updated', notifySystemThemeChanged));
+  const removeNativeThemeSubscription = nativeThemeAdapter.subscribeUpdated(notifySystemThemeChanged);
+  mainWindow.on('closed', removeNativeThemeSubscription);
   logger.write('main-window-created');
 
   mainWindow.webContents.on('did-finish-load', () => {
@@ -10459,9 +11250,16 @@ async function start() {
     return { action: 'deny' };
   });
   mainWindow.on('ready-to-show', () => {
-    mainWindow.show();
+    const guiSmoke = process.argv.includes('--ataraxia-gui-smoke');
+    guiSmokeWindowController = createGuiSmokeWindowController(mainWindow, guiSmoke);
+    if (guiSmoke && typeof mainWindow.showInactive === 'function') mainWindow.showInactive();
+    else mainWindow.show();
     logger.write('main-window-visible');
-    if (process.argv.includes('--ataraxia-gui-smoke')) void runGuiSmoke({ koboldSettingsPath, harnessSettingsPath,
+    if (guiSmoke) void runGuiSmoke({ koboldSettingsPath, harnessSettingsPath,
+      setSyntheticSystemAppearance: (isDark) => {
+        syntheticSystemDarkOverride = isDark;
+        nativeTheme.emit('updated');
+      },
       createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent,
       getReporterContinuationDiagnostic: async ({ projectName, sessionId }) => {
         const { task, state } = await sessionExecutionStore.getExecutionData(projectName, sessionId);
@@ -10495,6 +11293,7 @@ registerElectronApplicationLifecycle({
   ready: app.whenReady(),
   start,
   stopOwnedProcess: () => koboldcppProcessApplication?.stop(),
+  disposeRuntimeResources: () => disposeLmStudioSdkTokenizer(),
   disposeWindowResources: () => {
     disposeProjectIpc?.();
     messageTranslationApplication?.dispose();

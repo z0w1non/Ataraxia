@@ -1,3 +1,5 @@
+import { utf8ByteLength } from './utf8-byte-length.js';
+
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const unsupportedControls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 const invalid = (message) => Object.assign(new TypeError(message), { code: 'AGENT_PROFILE_INVALID' });
@@ -19,7 +21,7 @@ export function validateAgentProfile(source) {
   if (typeof instructions !== 'string' || !instructions.trim()
       || (typeof instructions.isWellFormed === 'function' && !instructions.isWellFormed())
       || unsupportedControls.test(instructions)) throw invalid('Agent profile instructions must contain visible Unicode text.');
-  if (Buffer.byteLength(instructions, 'utf8') > 16_384) throw sizeLimit('Agent profile instructions exceed 16 KiB.');
+  if (utf8ByteLength(instructions) > 16_384) throw sizeLimit('Agent profile instructions exceed 16 KiB.');
   return { id, name: name.trim(), description, instructions: instructions.trim() };
 }
 
@@ -46,7 +48,7 @@ export function createAgentProfileCatalog(profiles = []) {
 }
 
 export function parseAgentProfileCatalog(jsonText) {
-  if (typeof jsonText !== 'string' || !jsonText.trim() || Buffer.byteLength(jsonText, 'utf8') > 1_048_576) {
+  if (typeof jsonText !== 'string' || !jsonText.trim() || utf8ByteLength(jsonText) > 1_048_576) {
     throw sizeLimit('Agent profile catalog JSON is empty or exceeds 1 MiB.');
   }
   let parsed;

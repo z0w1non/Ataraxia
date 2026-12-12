@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 const sha256Pattern = /^[a-f0-9]{64}$/u;
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
 const candidateIdPattern = /^[a-f0-9]{32}$/u;
@@ -22,7 +20,7 @@ function safeRelativePath(value) {
 
 function fileKey(value) { return value.normalize('NFC').toLowerCase(); }
 
-function validateSnapshot(snapshot, stage) {
+function validateSnapshot(snapshot, stage, pathApi) {
   const manifest = snapshot?.manifest;
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)
       || manifest.snapshot_stage !== stage || typeof manifest.session_id !== 'string'
@@ -53,7 +51,7 @@ function validateSnapshot(snapshot, stage) {
     }
     const key = fileKey(file.relative_path);
     const manifestFile = manifestFiles.get(key);
-    const sourceName = file.source_path.split(/[\\/]/u).at(-1);
+    const sourceName = pathApi.basename(file.source_path);
     if (!manifestFile || manifestFile.path !== file.relative_path || manifestFile.sha256 !== file.sha256
         || manifestFile.byte_length !== file.byte_length || sourceName !== `${file.sha256}.blob`) {
       throw invalid('Snapshot workspace file source does not match its manifest.');
@@ -66,12 +64,13 @@ function validateSnapshot(snapshot, stage) {
   return { manifest, files: manifestFiles, sources };
 }
 
-export function buildWorkspaceArtifactPreviewItems(baseSnapshot, completedSnapshot, { maximumBytes = defaultMaximumBytes } = {}) {
+export function buildWorkspaceArtifactPreviewItems(baseSnapshot, completedSnapshot, { maximumBytes = defaultMaximumBytes, pathApi } = {}) {
+  if (typeof pathApi?.basename !== 'function') throw new TypeError('Workspace artifact preview requires a platform path adapter.');
   if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0 || maximumBytes > defaultMaximumBytes) {
     throw new RangeError('Workspace artifact preview byte limit is invalid.');
   }
-  const base = validateSnapshot(baseSnapshot, 'base');
-  const completed = validateSnapshot(completedSnapshot, 'completed');
+  const base = validateSnapshot(baseSnapshot, 'base', pathApi);
+  const completed = validateSnapshot(completedSnapshot, 'completed', pathApi);
   if (base.manifest.session_id !== completed.manifest.session_id
       || base.manifest.query_entry_index !== completed.manifest.query_entry_index
       || base.manifest.query_sha256 !== completed.manifest.query_sha256) {
@@ -100,14 +99,15 @@ export function buildWorkspaceArtifactPreviewItems(baseSnapshot, completedSnapsh
   });
 }
 
-export function decodeWorkspaceArtifactPreviewContent(artifact, bytes) {
+export function decodeWorkspaceArtifactPreviewContent(artifact, bytes, hashBytes) {
   if (!artifact || artifact.previewable !== true || !sha256Pattern.test(artifact.sha256 ?? '')
       || !Number.isSafeInteger(artifact.byte_length) || artifact.byte_length < 0
       || artifact.byte_length > defaultMaximumBytes || !(bytes instanceof Uint8Array)) {
     throw invalid('Workspace artifact is not eligible for read-only preview.', 'WORKSPACE_ARTIFACT_NOT_PREVIEWABLE');
   }
+  if (typeof hashBytes !== 'function') throw new TypeError('Workspace artifact preview requires a SHA-256 byte port.');
   if (bytes.byteLength !== artifact.byte_length) throw invalid('Workspace artifact bytes do not match the verified length.');
-  if (createHash('sha256').update(bytes).digest('hex') !== artifact.sha256) {
+  if (hashBytes(bytes) !== artifact.sha256) {
     throw invalid('Workspace artifact bytes do not match the verified hash.');
   }
   let text;

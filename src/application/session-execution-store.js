@@ -43,6 +43,7 @@ export function createSessionExecutionStore({ root, fileSystem, paths }) {
       || typeof paths?.resolveSessionRoot !== 'function'
       || typeof paths?.resolveSessionPath !== 'function'
       || typeof paths?.resolveSessionFilePath !== 'function'
+      || typeof paths?.pathApi?.basename !== 'function'
       || typeof paths?.isWithinDirectory !== 'function') {
     throw new TypeError('Session execution store requires filesystem and path ports.');
   }
@@ -75,7 +76,7 @@ export function createSessionExecutionStore({ root, fileSystem, paths }) {
     const taskFile = metadata?.task_file;
     if (metadata?.artifact_type !== 'session' || metadata.id !== sessionId
         || typeof taskFile !== 'string' || !taskFilePattern.test(taskFile)
-        || taskFile !== taskFile.split(/[\\/]/).at(-1)) {
+        || paths.pathApi.basename(taskFile) !== taskFile) {
       throw invalid('SESSION_METADATA_INVALID', 'Session metadata or task_file is invalid.');
     }
     const taskPath = paths.resolveSessionFilePath(sessionPath, taskFile);

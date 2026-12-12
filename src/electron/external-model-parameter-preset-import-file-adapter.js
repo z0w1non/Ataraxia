@@ -1,7 +1,6 @@
-import path from 'node:path';
-
-export function createExternalModelParameterPresetImportFileAdapter({ dialog, fileSystem, getMainWindow, smokeContent } = {}) {
+export function createExternalModelParameterPresetImportFileAdapter({ dialog, fileSystem, getMainWindow, paths, smokeContent } = {}) {
   if (typeof fileSystem?.readUtf8Text !== 'function' || typeof getMainWindow !== 'function'
+      || typeof paths?.pathApi?.extname !== 'function'
       || (smokeContent === undefined && typeof dialog?.showOpenDialog !== 'function')) {
     throw new TypeError('External model parameter preset import adapter dependencies are incomplete.');
   }
@@ -14,7 +13,7 @@ export function createExternalModelParameterPresetImportFileAdapter({ dialog, fi
       });
       if (selection.canceled || selection.filePaths.length !== 1) return null;
       const filePath = selection.filePaths[0];
-      if (path.extname(filePath).toLowerCase() !== '.json') {
+      if (paths.pathApi.extname(filePath).toLowerCase() !== '.json') {
         throw Object.assign(new TypeError('External model parameter presets require a JSON file.'), {
           code: 'MODEL_PRESET_IMPORT_FORMAT_UNSUPPORTED',
         });

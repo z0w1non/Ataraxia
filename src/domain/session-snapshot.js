@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 const sha256Pattern = /^[a-f0-9]{64}$/;
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const candidateIdPattern = /^[a-f0-9]{32}$/;
@@ -19,8 +17,13 @@ function cloneJson(value, label, fallback) {
   return JSON.parse(serialized);
 }
 
-function hashText(value) {
-  return createHash('sha256').update(value, 'utf8').digest('hex');
+function hashQuery(value, hashText) {
+  if (typeof hashText !== 'function') throw invalid('Session snapshot requires a SHA-256 port.');
+  const digest = hashText(value);
+  if (typeof digest !== 'string' || !sha256Pattern.test(digest)) {
+    throw invalid('Session snapshot SHA-256 port returned an invalid digest.');
+  }
+  return digest;
 }
 
 function requiredHash(value, label, optional = false) {
@@ -84,7 +87,7 @@ export function createSessionTurnSnapshotManifest(input) {
     sessionId, stage, queryBody, queryEntryIndex, snapshotRevision, capturedAt,
     taskSha256, stateSha256, conversationSha256, sessionMetadata, projectMetadata,
     generationMetadata, responseCandidateId = '', responseText = '', roleText = '',
-    workspaceFiles, checkpointName: requestedCheckpointName = '',
+    workspaceFiles, checkpointName: requestedCheckpointName = '', hashText,
   } = input;
   if (typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)) throw invalid('Session ID is invalid.');
   if (!['base', 'completed', 'checkpoint'].includes(stage)) throw invalid('Snapshot stage is invalid.');
@@ -127,7 +130,7 @@ export function createSessionTurnSnapshotManifest(input) {
     session_id: sessionId,
     query_entry_index: queryEntryIndex,
     snapshot_revision: snapshotRevision,
-    query_sha256: hashText(queryBody),
+    query_sha256: hashQuery(queryBody, hashText),
     captured_at: captureDate.toISOString(),
     task_sha256: taskHash,
     state_sha256: stateHash,
@@ -152,11 +155,11 @@ export function createSessionTurnSnapshotManifest(input) {
     workspace_files: validateWorkspaceFiles(workspaceFiles),
   };
   const serialized = JSON.stringify(manifest);
-  if (Buffer.byteLength(serialized, 'utf8') > maximumManifestBytes) throw new RangeError('Session snapshot manifest exceeds 4 MiB.');
+  if (new TextEncoder().encode(serialized).byteLength > maximumManifestBytes) throw new RangeError('Session snapshot manifest exceeds 4 MiB.');
   return manifest;
 }
 
-export function validateSessionTurnSnapshotManifest(manifest, queryBody) {
+export function validateSessionTurnSnapshotManifest(manifest, queryBody, { hashText } = {}) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw invalid('Snapshot manifest is invalid.');
   let expected;
   try {
@@ -190,6 +193,7 @@ export function validateSessionTurnSnapshotManifest(manifest, queryBody) {
         default_agent_profile_snapshot: manifest.project_agent_profile_snapshot,
       },
       generationMetadata: manifest.generation_metadata,
+      hashText,
       responseCandidateId: manifest.response_candidate_id,
       responseText: manifest.response_text,
       roleText: manifest.role_text,

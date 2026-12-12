@@ -1,10 +1,11 @@
 export function registerElectronApplicationLifecycle({ app, BrowserWindow, platform, ready, start,
-  stopOwnedProcess, disposeWindowResources, logger } = {}) {
+  stopOwnedProcess, disposeWindowResources, disposeRuntimeResources = () => {}, logger } = {}) {
   if (typeof app?.on !== 'function' || typeof app?.quit !== 'function' || typeof app?.exit !== 'function'
       || typeof BrowserWindow?.getAllWindows !== 'function'
       || !['win32', 'darwin', 'linux'].includes(platform)
       || !ready || typeof start !== 'function' || typeof stopOwnedProcess !== 'function'
-      || typeof disposeWindowResources !== 'function' || typeof logger?.writeError !== 'function') {
+      || typeof disposeWindowResources !== 'function' || typeof disposeRuntimeResources !== 'function'
+      || typeof logger?.writeError !== 'function') {
     throw new TypeError('Electron application lifecycle requires app, platform, startup, shutdown, and logging ports.');
   }
 
@@ -68,19 +69,28 @@ export function registerElectronApplicationLifecycle({ app, BrowserWindow, platf
     catch (error) { stopping = Promise.reject(error); }
     void Promise.resolve(stopping).catch((error) => {
       logger.writeError('koboldcpp-shutdown-failed', error);
-    }).finally(() => {
+    }).then(async () => {
+      try { await disposeRuntimeResources(); }
+      catch (error) { try { logger.writeError('application-runtime-dispose-failed', error); } catch {} }
       if (!startupFailed) {
         app.quit();
         return;
       }
-      try { disposeWindowResources(); }
+      try { await disposeWindowResources(); }
       catch (error) { try { logger.writeError('application-startup-cleanup-failed', error); } catch {} }
       app.exit(1);
     });
   });
 
   app.on('window-all-closed', () => {
-    disposeWindowResources();
+    try { void Promise.resolve(disposeWindowResources()).catch((error) => {
+      try { logger.writeError('window-resource-dispose-failed', error); } catch {}
+    }); }
+    catch (error) { try { logger.writeError('window-resource-dispose-failed', error); } catch {} }
+    try { void Promise.resolve(disposeRuntimeResources()).catch((error) => {
+      try { logger.writeError('application-runtime-dispose-failed', error); } catch {}
+    }); }
+    catch (error) { try { logger.writeError('application-runtime-dispose-failed', error); } catch {} }
     if (platform !== 'darwin') app.quit();
   });
 

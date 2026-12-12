@@ -5,6 +5,13 @@ import os from 'node:os';
 import { lstat, mkdir, readFile, readFile as readMarker, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createKoboldCppDownloadPort } from '../../src/platform/koboldcpp-download-port.js';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+
+test('default install path comparison follows the injected platform path contract, not the host', async () => {
+  const source = await readFile(new URL('../../src/platform/koboldcpp-download-port.js', import.meta.url), 'utf8');
+  assert.match(source, /pathsEqual\s*=\s*\(actual, expected\)\s*=>\s*arePathsEqualForPlatform\(actual, expected, platform\)/u);
+  assert.doesNotMatch(source, /pathsEqual\s*=\s*\(actual, expected\)\s*=>\s*process\.platform/u);
+});
 
 const bytes = Buffer.from('synthetic executable bytes');
 const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -78,15 +85,36 @@ test('never installs a checksum mismatch and always removes the untrusted stage'
   assert.equal(installed, 0); assert.equal(removed, 1);
 });
 
+test('aborts a pending binary request and removes its owned staging data when the caller cancels', async () => {
+  const controller = new AbortController(); let requestStarted; let aborted = 0; let removed = 0;
+  const started = new Promise((resolve) => { requestStarted = resolve; });
+  const port = createKoboldCppDownloadPort({ fetchImpl: async (_url, { signal }) => new Promise((_resolve, reject) => {
+    requestStarted(); signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }), createStageWriter: async () => ({ write: async () => {}, close: async () => {},
+    abort: async () => { aborted += 1; } }), installVerifiedStage: async () => assert.fail('Cancelled download must not be installed.'),
+  removeStage: async () => { removed += 1; }, createTemporaryId: () => '0f7b49bd-5570-4bdc-8da9-31ea6218571c' });
+  const pending = port(asset, 'target', { signal: controller.signal });
+  await started;
+  const reason = new Error('cancelled by user'); controller.abort(reason);
+  await assert.rejects(pending, (error) => error === reason);
+  assert.equal(aborted, 1); assert.equal(removed, 1);
+});
+
 test('default filesystem adapter atomically installs synthetic bytes and leaves no staging file', async () => {
   const owner = randomUUID(); const tempRoot = path.join(os.tmpdir(), `ataraxia-koboldcpp-${owner}`);
   const markerName = '.ataraxia-test-owner'; const marker = `${owner}\n`;
+  const basePaths = createNodePathAdapter({ platform: process.platform });
+  const pathCalls = [];
+  const pathApi = Object.freeze(Object.fromEntries(['resolve', 'normalize', 'join', 'dirname', 'basename'].map((operation) => [operation,
+    (...segments) => { pathCalls.push(operation); return operation === 'normalize'
+      ? path.normalize(segments[0]) : basePaths.pathApi[operation](...segments); }] )));
   await mkdir(tempRoot, { recursive: false }); await writeFile(path.join(tempRoot, markerName), marker, { flag: 'wx' });
   try {
     const installDirectory = path.join(tempRoot, 'runtime', 'koboldcpp');
     const port = createKoboldCppDownloadPort({ fetchImpl: async () => response(new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } })),
-      createTemporaryId: () => owner });
+      createTemporaryId: () => owner, platform: process.platform, pathApi, pathsEqual: basePaths.pathsEqual });
     assert.equal(await port(asset, installDirectory), sha256);
+    assert.deepEqual(new Set(pathCalls), new Set(['resolve', 'normalize', 'join', 'dirname', 'basename']));
     const installedBytes = await readFile(path.join(installDirectory, asset.name));
     assert.deepEqual(installedBytes, bytes);
     if (process.platform !== 'win32') assert.notEqual((await stat(path.join(installDirectory, asset.name))).mode & 0o111, 0);
@@ -111,6 +139,7 @@ test('injected POSIX platform applies executable mode even on a Windows host', a
     const installDirectory = path.join(tempRoot, 'runtime', 'koboldcpp');
     const modeChanges = [];
     const port = createKoboldCppDownloadPort({ platform: 'linux',
+      pathApi: createNodePathAdapter({ platform: process.platform }).pathApi,
       pathsEqual: (actual, expected) => actual.toLowerCase() === expected.toLowerCase(),
       setExecutableMode: async (file, mode) => modeChanges.push({ file, mode }),
       fetchImpl: async () => response(new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } })),

@@ -1,3 +1,5 @@
+import { utf8ByteLength } from './utf8-byte-length.js';
+
 const EVENT_KINDS = new Set(['role_input', 'completion_request', 'tokenizer_request', 'tokenizer_result', 'capture_status']);
 const ROLES = new Set(['system', 'user', 'assistant', 'tool']);
 const FORBIDDEN_KEYS = /^(?:authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|headers)$/iu;
@@ -58,7 +60,7 @@ export function validatePromptInspectionEvent(event, { maximumBytes = MAXIMUM_EV
   }
 
   const copy = structuredClone(event);
-  const byteLength = Buffer.byteLength(JSON.stringify(copy), 'utf8');
+  const byteLength = utf8ByteLength(JSON.stringify(copy));
   if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 1 || maximumBytes > MAXIMUM_EVENT_BYTES || byteLength > maximumBytes) {
     throw Object.assign(new RangeError('Prompt inspection event exceeds its size limit.'), { code: 'PROMPT_INSPECTION_EVENT_TOO_LARGE' });
   }
@@ -91,7 +93,7 @@ export function createPromptInspectionCapture({ enabled = false, maximumBytes = 
         omittedReasons[reason] = (omittedReasons[reason] ?? 0) + 1;
         return false;
       }
-      const eventBytes = Buffer.byteLength(JSON.stringify(copy), 'utf8') + 1;
+      const eventBytes = utf8ByteLength(JSON.stringify(copy)) + 1;
       if (byteLength + eventBytes > maximumBytes) {
         omitted += 1;
         omittedEventKinds[copy.event_kind] = (omittedEventKinds[copy.event_kind] ?? 0) + 1;
@@ -108,7 +110,7 @@ export function createPromptInspectionCapture({ enabled = false, maximumBytes = 
         const status = { schema_version: 1, event_kind: 'capture_status', phase: 'Capture', role: 'prompt_inspector',
           omitted_events: omitted, maximum_bytes: maximumBytes,
           omitted_event_kinds: structuredClone(omittedEventKinds), omitted_reasons: structuredClone(omittedReasons) };
-        const statusBytes = Buffer.byteLength(JSON.stringify(status), 'utf8') + 1;
+        const statusBytes = utf8ByteLength(JSON.stringify(status)) + 1;
         if (byteLength + statusBytes <= maximumBytes) { events.push(status); byteLength += statusBytes; }
       }
       finished = structuredClone(events);

@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
-import path from 'node:path';
 import { validateOpenApiServer } from '../domain/openapi.js';
 import { isOsBackedSafeStorageAvailable } from './electron-safe-storage-capability.js';
+import { createNodePathAdapter } from './node-path-adapter.js';
 
 function invalid(message, code = 'OPENAPI_CREDENTIAL_INVALID') {
   return Object.assign(new TypeError(message), { code });
 }
 
-export function createOpenApiCredentialVault({ safeStorage, fileSystem, credentialsDirectory, platform = process.platform } = {}) {
+export function createOpenApiCredentialVault({ safeStorage, fileSystem, credentialsDirectory, platform = process.platform,
+  pathApi = createNodePathAdapter({ platform }).pathApi } = {}) {
   if (!safeStorage || typeof safeStorage.isAsyncEncryptionAvailable !== 'function'
       || typeof safeStorage.encryptStringAsync !== 'function' || typeof safeStorage.decryptStringAsync !== 'function'
       || !fileSystem || typeof fileSystem.inspectPath !== 'function' || typeof fileSystem.readJson !== 'function'
@@ -15,12 +16,13 @@ export function createOpenApiCredentialVault({ safeStorage, fileSystem, credenti
       || typeof fileSystem.deleteFile !== 'function' || typeof credentialsDirectory !== 'string' || !credentialsDirectory) {
     throw new TypeError('OpenAPI credential vault requires safe storage and file system ports');
   }
+  if (typeof pathApi?.join !== 'function') throw new TypeError('OpenAPI credential vault requires a Node path API');
 
   function location(serverInput, schemeName) {
     const server = validateOpenApiServer(serverInput);
     if (typeof schemeName !== 'string' || !/^[A-Za-z0-9_.-]{1,128}$/u.test(schemeName)) throw invalid('OpenAPI credential scheme name is invalid');
     const identityHash = createHash('sha256').update(`${server.id}\n${server.spec_url}\n${schemeName}`, 'utf8').digest('hex');
-    return { identityHash, file: path.join(credentialsDirectory, `${identityHash}.json`) };
+    return { identityHash, file: pathApi.join(credentialsDirectory, `${identityHash}.json`) };
   }
 
   async function assertEncryptionAvailable() {

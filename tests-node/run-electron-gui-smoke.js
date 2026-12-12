@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { performance } from 'node:perf_hooks';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -8,15 +9,17 @@ import { fileURLToPath } from 'node:url';
 import { appendElectronSmokeOutput, buildElectronSmokeArguments, formatElectronSmokeFailure } from './electron-smoke-diagnostics.js';
 import { createStoredZip } from './fixtures/stored-zip.js';
 import { assessDialogLayoutSamples, assessLayoutSamples, assessOpenedDialogSamples, assessSearchInputLayouts, assessZoomSessionRow } from './electron/layout-audit.js';
-import { createGuiSmokeSummary } from './electron/gui-smoke-report.js';
+import { createGuiSmokeConsoleSummary, createGuiSmokeSummary } from './electron/gui-smoke-report.js';
 import { selectSmokeElectronAppRoot, selectSmokeElectronExecutable } from '../src/electron/smoke-electron-executable.js';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
+import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 
 const require = createRequire(import.meta.url);
+const nodePaths = createNodePathAdapter().pathApi;
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sandboxOverride = process.argv.includes('--diagnostic-no-sandbox');
 const smokeAppRoot = selectSmokeElectronAppRoot({ configuredRoot: process.env.ATARAXIA_SMOKE_APP_ROOT,
-  checkoutRoot: repositoryRoot });
+  checkoutRoot: repositoryRoot, pathApi: nodePaths });
 const temporaryRoot = await realpath(tmpdir());
 const ownerId = randomUUID().replaceAll('-', '');
 const targetDirectory = path.join(temporaryRoot, `ataraxia-electron-smoke-${ownerId}`);
@@ -34,17 +37,22 @@ let childStdout = '';
 let childStderr = '';
 let startupLog = '';
 let chromiumLog = '';
+let electronExecutable = '';
+let electronArguments = [];
+let electronChildPid = null;
 const layoutPreviewPaths = [];
 let packagedDiagnosticsBundle = false;
 let packagedWorkflowDiagnosis = false;
 let startupFailureExitCode;
 let startupFailureLogged = false;
 let startupFailureLog = '';
+let startupFailureDefaultPathUsed = false;
+let startupFailureLogPath = '';
 let customConfigPath;
 let customConfigLoaded = false;
 let defaultConfigUntouched = false;
 const chromiumLogPath = path.join(targetDirectory, 'chromium-startup.log');
-const guiSmokeOverallTimeoutMs = 120_000;
+const guiSmokeOverallTimeoutMs = 105_000;
 
 async function assertNoReparseEntries(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -95,8 +103,8 @@ try {
   const packagedAppPath = process.env.ATARAXIA_PACKAGED_APP_PATH;
   const packagedSmokeEnvironment = packagedAppPath ? { ATARAXIA_PACKAGED_SMOKE: '1' } : {};
   const developmentRuntime = packagedAppPath ? undefined : require('electron');
-  const electronExecutable = selectSmokeElectronExecutable({ packagedAppPath,
-    configuredPath: process.env.ATARAXIA_ELECTRON_BINARY, developmentRuntime });
+  electronExecutable = selectSmokeElectronExecutable({ packagedAppPath,
+    configuredPath: process.env.ATARAXIA_ELECTRON_BINARY, developmentRuntime, pathApi: nodePaths });
   if (process.platform === 'win32') {
     for (const directory of [targetDirectory, userDataDirectory]) {
       const rights = directory === userDataDirectory ? 'M' : 'RX';
@@ -104,7 +112,7 @@ try {
         run: (command, args) => spawnSync(command, args, { encoding: 'utf8', windowsHide: true }) });
     }
   }
-  const electronArguments = buildElectronSmokeArguments(packagedAppPath
+  electronArguments = buildElectronSmokeArguments(packagedAppPath
     ? ['--enable-logging=stderr', '--ataraxia-gui-smoke', ownerId]
     : ['--enable-logging=stderr', '.', '--ataraxia-gui-smoke', ownerId], process.platform, sandboxOverride);
   electronArguments.push('--config', customConfigPath);
@@ -115,8 +123,12 @@ try {
     env: { ...process.env, ...packagedSmokeEnvironment, CHROME_LOG_FILE: chromiumLogPath,
       ATARAXIA_GUI_SMOKE_TRACE: '1', ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
   });
+  electronChildPid = child.pid ?? null;
 
-  child.stdout.setEncoding('utf8').on('data', (chunk) => { childStdout = appendElectronSmokeOutput(childStdout, chunk); });
+  child.stdout.setEncoding('utf8').on('data', (chunk) => {
+    childStdout = appendElectronSmokeOutput(childStdout, chunk);
+    if (process.env.ATARAXIA_STREAM_GUI_SMOKE_TRACE === '1') process.stdout.write(chunk);
+  });
   child.stderr.setEncoding('utf8').on('data', (chunk) => { childStderr = (childStderr + chunk).slice(-32768); });
 
   childExit = await new Promise((resolve, reject) => {
@@ -158,6 +170,7 @@ try {
   smokeConfig.interface_language = 'English';
   await writeFile(configPath, JSON.stringify(smokeConfig), { encoding: 'utf8' });
   const localeArguments = [...electronArguments, '--ataraxia-locale-smoke'];
+  const localeStartedAt = performance.now();
   localeChild = spawn(electronExecutable, localeArguments, {
     cwd: smokeAppRoot,
     windowsHide: false,
@@ -182,6 +195,7 @@ try {
   const localeLine = localeStdout.split(/\r?\n/u).find((line) => line.startsWith('GUI_LOCALE_SMOKE_RESULT:'));
   if (!localeLine) throw new Error(`Electron English locale smoke returned no result.\n${localeStdout}\n${localeStderr}`);
   localeSmokeResult = JSON.parse(localeLine.slice('GUI_LOCALE_SMOKE_RESULT:'.length));
+  localeSmokeResult.elapsedMs = Math.max(0, Math.round(performance.now() - localeStartedAt));
   if (localeSmokeResult.passed !== true) {
     throw new Error(`Electron English locale interaction checks failed: ${JSON.stringify(localeSmokeResult.localeOperations ?? {})}`);
   }
@@ -313,11 +327,21 @@ try {
 
   const startupFailureConfigDirectory = path.join(userDataDirectory, 'startup-failure-config-directory');
   await mkdir(startupFailureConfigDirectory, { recursive: false });
-  const startupLogPath = path.join(userDataDirectory, 'logs', 'ataraxia-startup.jsonl');
-  const startupLogBeforeFailure = await readFile(startupLogPath, 'utf8');
+  startupFailureDefaultPathUsed = process.platform === 'win32';
+  const startupFailureLocalAppData = path.join(targetDirectory, 'startup-localappdata');
+  if (startupFailureDefaultPathUsed) await mkdir(startupFailureLocalAppData, { recursive: false });
+  startupFailureLogPath = startupFailureDefaultPathUsed
+    ? path.join(startupFailureLocalAppData, 'Ataraxia', 'logs', 'ataraxia-startup.jsonl')
+    : path.join(userDataDirectory, 'logs', 'ataraxia-startup.jsonl');
+  await mkdir(path.dirname(startupFailureLogPath), { recursive: true });
+  await writeFile(startupFailureLogPath,
+    `${JSON.stringify({ timestamp: new Date().toISOString(), event: 'startup-failure-sentinel' })}\n`,
+    { encoding: 'utf8', flag: 'wx' });
+  const startupLogBeforeFailure = await readFile(startupFailureLogPath, 'utf8');
   const startupFailureArguments = buildElectronSmokeArguments(packagedAppPath
-    ? ['--enable-logging=stderr', '--ataraxia-gui-smoke', ownerId]
-    : ['--enable-logging=stderr', '.', '--ataraxia-gui-smoke', ownerId], process.platform, sandboxOverride);
+    ? ['--enable-logging=stderr', ...(startupFailureDefaultPathUsed ? [] : ['--ataraxia-gui-smoke', ownerId])]
+    : ['--enable-logging=stderr', '.', ...(startupFailureDefaultPathUsed ? [] : ['--ataraxia-gui-smoke', ownerId])],
+  process.platform, sandboxOverride);
   startupFailureArguments.push('--config', startupFailureConfigDirectory);
   let startupFailureStdout = '';
   let startupFailureStderr = '';
@@ -325,7 +349,11 @@ try {
     cwd: smokeAppRoot,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, ...packagedSmokeEnvironment, CHROME_LOG_FILE: chromiumLogPath },
+    env: { ...process.env,
+      ...(startupFailureDefaultPathUsed
+        ? { LOCALAPPDATA: startupFailureLocalAppData, ATARAXIA_STARTUP_FAILURE_DEFAULT_PATH: '1' }
+        : packagedSmokeEnvironment),
+      CHROME_LOG_FILE: chromiumLogPath },
   });
   startupFailureChild.stdout.setEncoding('utf8').on('data', (chunk) => { startupFailureStdout = appendElectronSmokeOutput(startupFailureStdout, chunk); });
   startupFailureChild.stderr.setEncoding('utf8').on('data', (chunk) => { startupFailureStderr = (startupFailureStderr + chunk).slice(-32768); });
@@ -340,7 +368,7 @@ try {
   startupFailureExitCode = startupFailureExit.code;
   if (startupFailureExit.signal) throw new Error(`Electron startup failure smoke terminated by ${startupFailureExit.signal}.`);
   if (startupFailureExitCode !== 1) throw new Error(`Electron startup failure returned an unexpected exit code: ${startupFailureExitCode}.`);
-  const startupLogAfterFailure = await readFile(startupLogPath, 'utf8');
+  const startupLogAfterFailure = await readFile(startupFailureLogPath, 'utf8');
   if (!startupLogAfterFailure.startsWith(startupLogBeforeFailure)) {
     throw new Error('Electron startup failure smoke rewrote the existing startup log.');
   }
@@ -416,7 +444,7 @@ try {
       failure = new Error('GUI smoke has unoperated visible controls in the English locale.');
     } else if (crossLocaleCoverage?.unoperatedInteractiveStableControlCount !== 0
       || crossLocaleCoverage?.unoperatedUnkeyedControlCount !== 0 || crossLocaleCoverage?.ambiguousStableKeyCount !== 0) {
-      failure = new Error(`GUI smoke has unresolved cross-locale interactive controls: stable=${crossLocaleCoverage?.unoperatedInteractiveStableControlCount ?? 'unknown'}, unkeyed=${crossLocaleCoverage?.unoperatedUnkeyedControlCount ?? 'unknown'}, ambiguous=${crossLocaleCoverage?.ambiguousStableKeyCount ?? 'unknown'}.`);
+      failure = new Error(`GUI smoke has unresolved cross-locale interactive controls: stable=${crossLocaleCoverage?.unoperatedInteractiveStableControlCount ?? 'unknown'} [${crossLocaleCoverage?.unoperatedInteractiveStableKeys?.join(', ') ?? ''}], unkeyed=${crossLocaleCoverage?.unoperatedUnkeyedControlCount ?? 'unknown'}, ambiguous=${crossLocaleCoverage?.ambiguousStableKeyCount ?? 'unknown'}.`);
     }
   }
   await mkdir(evidenceDirectory, { recursive: true });
@@ -431,6 +459,8 @@ try {
     packagedWorkflowDiagnosis,
     startupFailureLogged,
     startupFailureExitCode: startupFailureExitCode ?? null,
+    startupFailureDefaultPathUsed,
+    startupFailureLogPath,
     startupFailureLog,
     selectedConfigPath: customConfigPath,
     selectedConfigLoaded: customConfigLoaded,
@@ -448,6 +478,23 @@ try {
       node: result.nodeVersion,
       chromium: result.chromiumVersion,
     } : null,
+    electronLaunchContext: {
+      runnerExecutable: process.execPath,
+      runnerVersion: process.version,
+      runnerPid: process.pid,
+      runnerParentPid: process.ppid,
+      runnerWorkingDirectory: process.cwd(),
+      runnerLifecycle: process.env.npm_lifecycle_event ?? null,
+      nodeOptionsPresent: Boolean(process.env.NODE_OPTIONS),
+      electronRunAsNode: process.env.ELECTRON_RUN_AS_NODE === '1',
+      electronExecutable,
+      electronArguments,
+      electronChildPid,
+      electronExitCode: childExit?.code ?? null,
+      electronExitSignal: childExit?.signal ?? null,
+      startupLogCaptured: Boolean(startupLog),
+      chromiumLogCaptured: Boolean(chromiumLog),
+    },
     observed: result ? {
       englishLocaleSmoke: result.englishLocaleSmoke,
       jsonRepairCancelShown: result.jsonRepairCancelShown,
@@ -583,6 +630,9 @@ try {
       knowledgeNotePersisted: result.knowledgeNotePersisted,
       knowledgeWorldInfoPreviewShown: result.knowledgeWorldInfoPreviewShown,
       knowledgeWorldInfoPersisted: result.knowledgeWorldInfoPersisted,
+      knowledgeCharacterCardJsonPreviewShown: result.knowledgeCharacterCardJsonPreviewShown,
+      knowledgeCharacterCardJsonCancelPreserved: result.knowledgeCharacterCardJsonCancelPreserved,
+      knowledgeCharacterCardJsonPersisted: result.knowledgeCharacterCardJsonPersisted,
       knowledgePdfPreviewShown: result.knowledgePdfPreviewShown,
       knowledgePdfPersisted: result.knowledgePdfPersisted,
       knowledgeCharacterBookPreviewShown: result.knowledgeCharacterBookPreviewShown,
@@ -739,6 +789,7 @@ try {
       roleResultsRendered: result.roleResultsRendered,
       conversationRendered: result.conversationRendered,
       expandedComposerOperation: result.expandedComposerOperation,
+      textComparisonOperation: result.textComparisonOperation,
       promptAutocompleteOperation: result.promptAutocompleteOperation,
       followUpSuggestionsOperation: result.followUpSuggestionsOperation,
       promptAutocompleteRequestSafe: result.promptAutocompleteRequestSafe,
@@ -761,11 +812,36 @@ try {
       && startupFailureLogged) {
     result.startupFailureLogged = startupFailureLogged;
     result.startupFailureExitCode = startupFailureExitCode;
+    result.startupFailureDefaultPathUsed = startupFailureDefaultPathUsed;
+    result.startupFailureLogPath = startupFailureLogPath;
     const summary = createGuiSmokeSummary(result);
+    if (summary.checks.failed.length > 0) {
+      throw new Error(`GUI smoke failed required checks: ${summary.checks.failed.join(', ')}`);
+    }
+    if (summary.sessionHoverPreview !== true) {
+      throw new Error(`GUI smoke session hover preview gate failed: ${JSON.stringify({
+        passed: result.sessionHoverPreviewPassed === true,
+        details: result.sessionHoverPreviewDetails ?? null,
+      })}`);
+    }
+    if (summary.conversationQuoteInsertion !== true) {
+      throw new Error(`GUI smoke conversation quote gate failed: ${JSON.stringify({
+        passed: result.conversationQuotePassed === true,
+        details: result.conversationQuoteDetails ?? null,
+      })}`);
+    }
+    if (summary.conversationMarkdownRendering !== true) {
+      throw new Error('GUI smoke conversation Markdown gate failed.');
+    }
+    console.log(`Conversation Markdown rendering gate: ${summary.conversationMarkdownRendering}`);
     summary.selectedConfigLoaded = customConfigLoaded;
     summary.defaultConfigUntouched = defaultConfigUntouched;
-    console.log(`PASS: ${JSON.stringify(summary)}`);
-    console.log(`PROFILE_LAYOUT: ${JSON.stringify(summary.modelProfileEndpointFields)}`);
+    const consoleSummary = process.env.ATARAXIA_STREAM_GUI_SMOKE_TRACE === '1'
+      ? summary : createGuiSmokeConsoleSummary(summary);
+    console.log(`PASS: ${JSON.stringify(consoleSummary)}`);
+    if (process.env.ATARAXIA_STREAM_GUI_SMOKE_TRACE === '1') {
+      console.log(`PROFILE_LAYOUT: ${JSON.stringify(summary.modelProfileEndpointFields)}`);
+    }
     console.log(`Evidence: ${evidencePath}`);
   }
 } catch (evidenceError) {

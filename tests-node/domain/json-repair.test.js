@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createJsonRepairProposal } from '../../src/domain/json-repair.js';
+import { hashBytesSha256 } from '../../src/platform/node-sha256.js';
+import { readFileSync } from 'node:fs';
+
+const createProposal = (input) => createJsonRepairProposal({ ...input, hashBytes: hashBytesSha256 });
 
 const validateObject = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.enabled !== 'boolean') {
@@ -9,7 +13,7 @@ const validateObject = (value) => {
 };
 
 test('repairs a truncated user JSON object by preserving complete fields and reporting defaults', () => {
-  const proposal = createJsonRepairProposal({
+  const proposal = createProposal({
     path: 'config.json', originalBytes: Buffer.from('{\n  "enabled": true,\n  "label": "kept",\n  "broken": {\n'),
     maximumBytes: 4096, backupPath: 'config.json.corrupt.test.bak', kind: 'object',
     seed: { enabled: false, label: '', count: 0 }, validate: validateObject,
@@ -23,32 +27,32 @@ test('repairs a truncated user JSON object by preserving complete fields and rep
 });
 
 test('preserves unknown complete JSON properties and refuses ambiguous or unsafe file kinds', () => {
-  const unknown = createJsonRepairProposal({ path: 'config.json', originalBytes: Buffer.from('{\n  "enabled": true,\n  "plugin": { "x": 1 },\n'),
+  const unknown = createProposal({ path: 'config.json', originalBytes: Buffer.from('{\n  "enabled": true,\n  "plugin": { "x": 1 },\n'),
     maximumBytes: 4096, backupPath: 'b', kind: 'object', seed: { enabled: false }, validate: validateObject });
   assert.equal(unknown.value.plugin.x, 1);
-  const journal = createJsonRepairProposal({ path: 'run-changes.json', originalBytes: Buffer.from('{'),
+  const journal = createProposal({ path: 'run-changes.json', originalBytes: Buffer.from('{'),
     maximumBytes: 4096, backupPath: 'b', kind: 'journal', seed: {}, validate: () => {} });
   assert.equal(journal.repairable, false);
-  const resource = createJsonRepairProposal({ path: 'role-contracts.json', originalBytes: Buffer.from('{'),
+  const resource = createProposal({ path: 'role-contracts.json', originalBytes: Buffer.from('{'),
     maximumBytes: 4096, backupPath: 'b', kind: 'resource', seed: {}, validate: () => {} });
   assert.equal(resource.repairable, false);
 });
 
 test('rejects oversized, invalid UTF-8 and schema-invalid repair candidates', () => {
-  assert.throws(() => createJsonRepairProposal({ path: 'config.json', originalBytes: Buffer.from('{"enabled":true}'),
+  assert.throws(() => createProposal({ path: 'config.json', originalBytes: Buffer.from('{"enabled":true}'),
     maximumBytes: 4, backupPath: 'b', kind: 'object', seed: {}, validate: () => {} }), RangeError);
-  const invalidUtf8 = createJsonRepairProposal({ path: 'config.json', originalBytes: Buffer.from([0xff]),
+  const invalidUtf8 = createProposal({ path: 'config.json', originalBytes: Buffer.from([0xff]),
     maximumBytes: 4, backupPath: 'b', kind: 'object', seed: {}, validate: () => {} });
   assert.equal(invalidUtf8.repairable, false);
   assert.match(invalidUtf8.reason, /UTF-8/u);
-  const invalid = createJsonRepairProposal({ path: 'config.json', originalBytes: Buffer.from('{'), maximumBytes: 4096,
+  const invalid = createProposal({ path: 'config.json', originalBytes: Buffer.from('{'), maximumBytes: 4096,
     backupPath: 'b', kind: 'object', seed: { enabled: 'wrong' }, validate: validateObject });
   assert.equal(invalid.repairable, false);
   assert.match(invalid.reason, /enabled/u);
 });
 
 test('restores seeded scalar fields when recovered JSON values have the wrong type', () => {
-  const proposal = createJsonRepairProposal({
+  const proposal = createProposal({
     path: 'config.json', originalBytes: Buffer.from('{\n  "limit": "many",\n  "enabled": "yes",\n'),
     maximumBytes: 4096, backupPath: 'backup.bak', kind: 'config',
     seed: { limit: 3, enabled: false }, validate: (value) => {
@@ -62,7 +66,7 @@ test('restores seeded scalar fields when recovered JSON values have the wrong ty
 });
 
 test('reports nested defaulted paths when recovered values have invalid types or are missing', () => {
-  const proposal = createJsonRepairProposal({
+  const proposal = createProposal({
     path: 'config.json', originalBytes: Buffer.from('{\n  "server": {"port": "bad"},\n  "enabled": true,\n'),
     maximumBytes: 4096, backupPath: 'backup.bak', kind: 'config',
     seed: { server: { host: '127.0.0.1', port: 5001 }, enabled: false },
@@ -74,4 +78,13 @@ test('reports nested defaulted paths when recovered values have invalid types or
   assert.deepEqual(proposal.value.server, { host: '127.0.0.1', port: 5001 });
   assert.deepEqual(proposal.recovered, ['enabled']);
   assert.deepEqual(proposal.defaulted, ['server.host', 'server.port']);
+});
+
+test('JSON repair Domain requires a byte hash port and has no Node crypto or Buffer dependency', () => {
+  const input = { path: 'config.json', originalBytes: new Uint8Array([123]), maximumBytes: 4096,
+    backupPath: 'backup.bak', kind: 'config', seed: {}, validate: () => {} };
+  assert.throws(() => createJsonRepairProposal(input), /SHA-256 port/u);
+  assert.throws(() => createJsonRepairProposal({ ...input, hashBytes: () => 'bad' }), /invalid digest/u);
+  const source = readFileSync(new URL('../../src/domain/json-repair.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /node:crypto|\bBuffer\b/u);
 });

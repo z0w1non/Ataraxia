@@ -1,7 +1,6 @@
-import path from 'node:path';
-
-export function createPromptPresetImportFileAdapter({ dialog, fileSystem, getMainWindow, smokeContent } = {}) {
+export function createPromptPresetImportFileAdapter({ dialog, fileSystem, getMainWindow, paths, smokeContent } = {}) {
   if (typeof fileSystem?.readUtf8Text !== 'function' || typeof getMainWindow !== 'function'
+      || typeof paths?.pathApi?.extname !== 'function'
       || (smokeContent === undefined && typeof dialog?.showOpenDialog !== 'function')) {
     throw new TypeError('Prompt preset import file adapter dependencies are incomplete.');
   }
@@ -14,7 +13,7 @@ export function createPromptPresetImportFileAdapter({ dialog, fileSystem, getMai
       });
       if (selection.canceled || selection.filePaths.length !== 1) return null;
       const filePath = selection.filePaths[0];
-      if (path.extname(filePath).toLowerCase() !== '.json') {
+      if (paths.pathApi.extname(filePath).toLowerCase() !== '.json') {
         throw Object.assign(new TypeError('SillyTavern prompt presets require a JSON file.'), { code: 'PROMPT_PRESET_FORMAT_UNSUPPORTED' });
       }
       const content = await fileSystem.readUtf8Text(filePath, 4_194_304);

@@ -39,7 +39,7 @@ export function createChromiumMicrophoneAdapter({
     throw new TypeError('Chromium microphone adapter configuration is invalid.');
   }
   let stream; let context; let source; let processor; let timer;
-  let chunks = []; let sampleCount = 0; let recording = false; let finalizePromise;
+  let chunks = []; let sampleCount = 0; let recording = false; let starting = false; let finalizePromise;
   let currentOnLimit;
 
   async function finalize() {
@@ -63,11 +63,12 @@ export function createChromiumMicrophoneAdapter({
   }
 
   async function start({ onLimit } = {}) {
-    if (recording || finalizePromise) throw new TypeError('Microphone recording is already active or awaiting retrieval.');
+    if (recording || starting || finalizePromise) throw new TypeError('Microphone recording is already active or awaiting retrieval.');
     if (onLimit !== undefined && typeof onLimit !== 'function') throw new TypeError('Maximum-duration callback must be a function.');
     chunks = []; sampleCount = 0; finalizePromise = undefined; currentOnLimit = onLimit;
-    stream = await mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
+    starting = true;
     try {
+      stream = await mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
       context = audioContextFactory();
       if (!Number.isFinite(context.sampleRate) || context.sampleRate < TARGET_RATE) throw new TypeError('Microphone sample rate is unsupported.');
       source = context.createMediaStreamSource(stream);
@@ -85,9 +86,11 @@ export function createChromiumMicrophoneAdapter({
       source.connect(processor);
       processor.connect(context.destination);
       recording = true;
+      starting = false;
       timer = setTimeoutImpl(() => { void stopForLimit(); }, maximumDurationMs);
     } catch (error) {
       recording = false;
+      starting = false;
       for (const track of stream?.getTracks?.() ?? []) track.stop();
       try { await context?.close?.(); } catch { /* Preserve setup error. */ }
       stream = undefined; context = undefined; source = undefined; processor = undefined;

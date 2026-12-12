@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
+import path from 'node:path';
 import { createNodeProcessRunner } from '../../src/platform/node-process-runner.js';
 
 function childFixture({ closeOnKill = true } = {}) {
@@ -16,6 +18,14 @@ function childFixture({ closeOnKill = true } = {}) {
   };
   return child;
 }
+
+test('process adapters obtain OS path rules from the shared Node Path Adapter', async () => {
+  for (const file of ['node-process-runner.js', 'process-tree-termination.js']) {
+    const source = await readFile(new URL(`../../src/platform/${file}`, import.meta.url), 'utf8');
+    assert.match(source, /createNodePathAdapter\(\{\s*platform\s*\}\)/u, file);
+    assert.doesNotMatch(source, /node:path|path\.(?:win32|posix)/u, file);
+  }
+});
 
 test('runs an approved command without a shell in the assigned workspace and bounds sanitized output', async () => {
   const child = childFixture();
@@ -59,10 +69,29 @@ test('starts commands in an isolated process group on POSIX platforms', async ()
   assert.equal(options.detached, true);
 });
 
+test('validates the workspace using the selected platform path grammar before spawning', async () => {
+  let spawnCount = 0;
+  const runner = createNodeProcessRunner({ platform: 'linux', pathApi: path.posix,
+    spawnProcess: () => {
+      spawnCount += 1;
+      const child = childFixture();
+      queueMicrotask(() => child.emit('close', 0, null));
+      return child;
+    } });
+
+  await assert.rejects(runner.run({ id: 'git_status', executable: 'git', arguments: [], timeout_seconds: 5 }, 'C:\\workspace'),
+    /invalid approved command or workspace/u);
+  assert.equal(spawnCount, 0);
+});
+
 test('reports process start failure without returning exception details as command output', async () => {
   const runner = createNodeProcessRunner({ spawnProcess: () => { throw new Error('private path detail'); } });
   await assert.rejects(runner.run({ id: 'missing', executable: 'no-such-tool', arguments: [], timeout_seconds: 1 }, '/workspace'), {
     code: 'PROCESS_START_FAILED',
     message: 'Approved command could not be started.',
   });
+});
+
+test('rejects unsupported process platforms even when a custom terminator is injected', () => {
+  assert.throws(() => createNodeProcessRunner({ platform: 'freebsd', terminateProcessTree: async () => {} }), /supported platform/u);
 });

@@ -1,8 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
-import { convertOpenWebUiKnowledgeTextFiles, convertOpenWebUiKnowledgeZipBytes, convertOpenWebUiKnowledgePdfBytes,
-  convertSillyTavernWorldInfoJson, convertSillyTavernCharacterBook, convertSillyTavernJsonToKnowledgeNotes } from '../../src/domain/knowledge-note-import.js';
+import { inflateRawSync } from 'node:zlib';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
+import { convertOpenWebUiKnowledgeTextFiles as convertTextFiles, convertOpenWebUiKnowledgeZipBytes as convertZipBytes,
+  convertOpenWebUiKnowledgePdfBytes as convertPdfBytes, convertSillyTavernWorldInfoJson as convertWorldInfo,
+  convertSillyTavernCharacterBook as convertCharacterBook, convertSillyTavernJsonToKnowledgeNotes as convertCardJson } from '../../src/domain/knowledge-note-import.js';
+
+const convertOpenWebUiKnowledgeTextFiles = (...args) => convertTextFiles(...args, hashUtf8Sha256);
+const convertOpenWebUiKnowledgeZipBytes = (...args) => convertZipBytes(...args, hashUtf8Sha256, inflateRawSync);
+const convertOpenWebUiKnowledgePdfBytes = (...args) => convertPdfBytes(...args, hashUtf8Sha256);
+const convertSillyTavernWorldInfoJson = (...args) => convertWorldInfo(...args, hashUtf8Sha256);
+const convertSillyTavernCharacterBook = (input) => convertCharacterBook({ ...input, hashText: hashUtf8Sha256 });
+const convertSillyTavernJsonToKnowledgeNotes = (...args) => convertCardJson(...args, hashUtf8Sha256);
 
 const crc32 = (bytes) => {
   let value = 0xffffffff;
@@ -76,6 +87,24 @@ test('converts bounded Open WebUI Knowledge ZIP without extraction and reports u
     ['Build', 'Use Node and keep the scope local.'], ['Readme', 'Text archive note'],
   ]);
   assert.deepEqual(converted.ignored_entries, ['ignored.json']);
+});
+
+test('parses ZIP Uint8Array views with a nonzero byte offset', () => {
+  const archive = makeZip([{ name: 'offset.txt', content: 'offset view' }]);
+  const backing = new Uint8Array(archive.length + 8).fill(0xff);
+  backing.set(archive, 4);
+  const view = backing.subarray(4, 4 + archive.length);
+  assert.equal(view.byteOffset > 0, true);
+  assert.deepEqual(convertOpenWebUiKnowledgeZipBytes(view).notes.map(({ title, content }) => [title, content]), [['offset', 'offset view']]);
+});
+
+test('ZIP Domain delegates raw-deflate with the existing output cap', () => {
+  const calls = [];
+  const inflate = (bytes, options) => { calls.push(options); return inflateRawSync(bytes, options); };
+  convertZipBytes(makeZip([{ name: 'bounded.txt', content: 'bounded content' }]), hashUtf8Sha256, inflate);
+  assert.deepEqual(calls, [{ maxOutputLength: 16_385 }]);
+  assert.throws(() => convertZipBytes(makeZip([{ name: 'bounded.txt', content: 'x'.repeat(16_384) }]), hashUtf8Sha256,
+    () => new Uint8Array(16_385)), { code: 'KNOWLEDGE_ZIP_INTEGRITY_FAILED' });
 });
 
 test('rejects invalid ZIP structure, unsupported compression, corrupt content and archive traversal names', () => {
@@ -218,4 +247,11 @@ test('dispatches SillyTavern Character Card JSON to embedded lorebook notes', ()
   assert.equal(converted.source_format,'sillytavern-character-book');
   assert.equal(converted.notes[0].title,'Archive');
   assert.equal(converted.notes[0].source.startsWith('SillyTavern Lorebook: st-lore-card-'),true);
+});
+
+test('Knowledge import Domain requires an injected hash port and contains no Node crypto import', () => {
+  assert.throws(() => convertWorldInfo('{"entries":{}}', 'World.json'), /SHA-256 port/iu);
+  const source = readFileSync(new URL('../../src/domain/knowledge-note-import.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /node:crypto/u);
+  assert.doesNotMatch(source, /node:zlib/u);
 });

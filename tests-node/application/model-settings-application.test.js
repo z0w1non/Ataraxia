@@ -26,6 +26,7 @@ function makeApp({ initial = settings, save = async () => undefined } = {}) {
   let id = 0;
   const application = createModelSettingsApplication({
     settings: structuredClone(initial),
+    pathApi: path,
     createId: () => `created-${++id}`,
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({ json_retry_limit: 2 }, candidate),
     saveSettings: async (candidate) => { saves.push(structuredClone(candidate)); await save(candidate); },
@@ -37,7 +38,7 @@ test('selects a real regular GGUF through injected ports and preserves unrelated
   const saves = []; const selectedPath = fileURLToPath(new URL('../../tests-node/fixtures/model.gguf', import.meta.url));
   const initial = { ...structuredClone(settings), paths: { model_directory: 'models', model_file: 'previous.gguf', executable: 'runtime/koboldcpp.exe' }, release_tag: 'v1' };
   const application = createModelSettingsApplication({
-    settings: initial, createId: () => 'unused',
+    settings: initial, pathApi: path, createId: () => 'unused',
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     saveSettings: async (candidate) => saves.push(structuredClone(candidate)),
     chooseModelFile: async () => selectedPath,
@@ -56,7 +57,7 @@ test('selects a real regular GGUF through injected ports and preserves unrelated
 test('lists bounded regular model files from the configured directory through an injected port', async () => {
   const initial = { ...structuredClone(settings), paths: { model_directory: 'models', model_file: 'main.gguf' } };
   const app = createModelSettingsApplication({
-    settings: initial, createId: () => 'unused',
+    settings: initial, pathApi: path, createId: () => 'unused',
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     saveSettings: async () => assert.fail('inventory is read-only'),
     resolveModelDirectory: () => path.join(os.tmpdir(), 'models'),
@@ -69,12 +70,26 @@ test('lists bounded regular model files from the configured directory through an
   assert.deepEqual(await app.listInstalledModelFiles(), [{ name: 'a.gguf', path: path.join(os.tmpdir(), 'models', 'a.gguf') }]);
 });
 
+test('model inventory follows injected POSIX grammar for backslashes in a filename', async () => {
+  const modelName = 'model\\..\\literal.gguf';
+  const modelDirectory = '/models';
+  const app = createModelSettingsApplication({
+    settings: { ...structuredClone(settings), paths: { model_directory: modelDirectory, model_file: 'main.gguf' } },
+    pathApi: path.posix, createId: () => 'unused',
+    resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
+    saveSettings: async () => assert.fail('inventory is read-only'),
+    resolveModelDirectory: () => modelDirectory,
+    listModelFiles: async () => [{ name: modelName, path: path.posix.join(modelDirectory, modelName) }],
+  });
+  assert.deepEqual(await app.listInstalledModelFiles(), [{ name: modelName, path: path.posix.join(modelDirectory, modelName) }]);
+});
+
 test('selects a refreshed installed model by path and persists only after file inspection succeeds', async () => {
   const root = path.join(os.tmpdir(), 'model-library');
   const selectedPath = path.join(root, 'nested', 'model.gguf');
   const saves = [];
   const app = createModelSettingsApplication({
-    settings: { ...structuredClone(settings), paths: { model_directory: root, model_file: '' } },
+    settings: { ...structuredClone(settings), paths: { model_directory: root, model_file: '' } }, pathApi: path,
     createId: () => 'unused', resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     resolveModelDirectory: () => root,
     listModelFiles: async () => [{ name: 'nested/model.gguf', path: selectedPath }],
@@ -95,7 +110,7 @@ test('selects a refreshed installed model by path and persists only after file i
 
 test('cancelled, nonregular, linked, and invalid model selections do not save settings', async () => {
   let saves = 0;
-  const options = { settings: structuredClone(settings), createId: () => 'unused',
+  const options = { settings: structuredClone(settings), pathApi: path, createId: () => 'unused',
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     saveSettings: async () => { saves += 1; } };
   const cancelled = createModelSettingsApplication({ ...options, chooseModelFile: async () => null, inspectModelFile: async () => assert.fail('cancel must not inspect') });
@@ -115,7 +130,7 @@ test('selects transcription and embedding companion models in the shared model d
     model_file: 'main.gguf', transcription_model_file: '', embedding_model_file: '' } };
   const saves = []; const selections = [path.join(modelDirectory, 'whisper.bin'), path.join(modelDirectory, 'embed.gguf')];
   const app = createModelSettingsApplication({
-    settings: initial, createId: () => 'unused',
+    settings: initial, pathApi: path, createId: () => 'unused',
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     saveSettings: async (candidate) => saves.push(structuredClone(candidate)),
     chooseModelFile: async (_candidate, kind) => selections[kind === 'transcription' ? 0 : 1],
@@ -141,7 +156,7 @@ test('rejects companion models outside the shared directory before inspection or
   const modelDirectory = path.join(os.tmpdir(), 'Ataraxia Shared Models');
   const app = createModelSettingsApplication({
     settings: { ...structuredClone(settings), paths: { model_directory: modelDirectory, model_file: 'main.gguf' } },
-    createId: () => 'unused', resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
+    pathApi: path, createId: () => 'unused', resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     saveSettings: async () => { saved += 1; },
     chooseModelFile: async () => path.join(os.tmpdir(), 'other.gguf'),
     inspectModelFile: async () => { inspected += 1; return { regularFile: true, symbolicLink: false }; },
@@ -157,7 +172,7 @@ test('uses the injected platform path comparison for installed model selection a
   let saved;
   const app = createModelSettingsApplication({
     settings: { ...structuredClone(settings), paths: { model_directory: modelDirectory, model_file: 'previous.gguf' } },
-    createId: () => 'unused', resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
+    pathApi: path, createId: () => 'unused', resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     resolveModelDirectory: () => modelDirectory,
     pathsEqual: (left, right) => {
       comparedPaths.push([left, right]);
@@ -182,6 +197,7 @@ test('refuses moving the main model when configured companion files are absent f
   const app = createModelSettingsApplication({
     settings: { ...structuredClone(settings), paths: { model_directory: previousDirectory,
       model_file: 'main.gguf', transcription_model_file: 'whisper.bin', embedding_model_file: '' } },
+    pathApi: path,
     createId: () => 'unused', resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     resolveModelDirectory: (candidate) => path.resolve(candidate.paths.model_directory),
     saveSettings: async () => { saved += 1; }, chooseModelFile: async () => path.join(nextDirectory, 'next.gguf'),
@@ -197,7 +213,7 @@ test('tests only the selected profile through the injected diagnostic port witho
   const { application, saves } = makeApp();
   const diagnostic = structuredClone(application.getSettings().connection_profiles[1]);
   const app = createModelSettingsApplication({
-    settings: structuredClone(settings), createId: () => 'unused',
+    settings: structuredClone(settings), pathApi: path, createId: () => 'unused',
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     saveSettings: async (candidate) => saves.push(candidate),
     diagnoseProfile: async (profile) => {
@@ -220,7 +236,7 @@ test('rejects unknown connection test profile and preserves settings when diagno
   const { application } = makeApp();
   const before = application.getSettings();
   const app = createModelSettingsApplication({
-    settings: structuredClone(settings), createId: () => 'unused',
+    settings: structuredClone(settings), pathApi: path, createId: () => 'unused',
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     saveSettings: async () => assert.fail('connection tests must not save settings'),
     diagnoseProfile: async () => { calls += 1; throw new Error('synthetic model unavailable'); },
@@ -268,12 +284,82 @@ test('validates every profile, atomically saves selection and thinking setting, 
   assert.equal(saves[0].connection_profiles.length, 2);
 });
 
+test('switching local profiles preserves the selected model and applies every endpoint capability', async () => {
+  const initial = {
+    ...structuredClone(settings),
+    paths: { model_directory: 'models', model_file: 'first.gguf' },
+    retained_setting: { source: 'user' },
+  };
+  initial.connection_profiles[1] = {
+    ...initial.connection_profiles[1],
+    embedding_model_id: 'nomic-ai/nomic-embed-text-v1.5',
+    embedding_path: '/v1/embeddings', input_media_types: ['image', 'audio'],
+  };
+  const { application, saves } = makeApp({ initial });
+  await application.updateSettings({
+    active_connection_profile_id: 'local-b', thinking_enabled: true,
+    request_parameters: { max_tokens: 512, temperature: 0.4 },
+  });
+
+  const config = application.getCompletionConfig();
+  assert.equal(config.api_server, 'http://localhost:5002');
+  assert.equal(config.protocol, 'openai-chat-completions');
+  assert.equal(config.model_id, 'model-b');
+  assert.equal(config.token_count_path, '/tokenize');
+  assert.equal(config.token_count_request_format, 'messages');
+  assert.equal(config.token_count_response_field, 'count');
+  assert.deepEqual(application.getSettings().connection_profiles[1], initial.connection_profiles[1]);
+  assert.equal(application.getSettings().model_file, 'first.gguf');
+  assert.equal(saves[0].paths.model_file, 'first.gguf');
+  assert.deepEqual(saves[0].retained_setting, { source: 'user' });
+
+  await application.updateSettings({
+    active_connection_profile_id: 'local-a', thinking_enabled: true,
+    request_parameters: { max_tokens: 512, temperature: 0.4 },
+  });
+  assert.equal(application.getCompletionConfig().api_server, 'http://127.0.0.1:5001');
+  assert.equal(saves.length, 2);
+});
+
+test('legacy server settings receive profile defaults and survive a save as the normalized profile', async () => {
+  const initial = {
+    thinking_enabled: true,
+    server: { host: '127.0.0.1', port: 5100, generate_path: '/v1/chat/completions' },
+    paths: { model_directory: 'models', model_file: 'legacy.gguf' },
+    request_parameters: { max_tokens: 256 },
+  };
+  const { application, saves } = makeApp({ initial });
+  const profile = application.getSettings().connection_profiles[0];
+  assert.deepEqual(profile, {
+    id: 'legacy-default', name: '既定のローカル接続', host: '127.0.0.1', port: 5100,
+    protocol: 'koboldcpp', generate_path: '/v1/chat/completions', model_id: '',
+    token_count_path: '/api/extra/tokencount', token_count_request_format: 'messages',
+    token_count_response_field: 'value', embedding_model_id: '', embedding_path: '/v1/embeddings',
+    input_media_types: [],
+  });
+  await application.updateSettings({
+    active_connection_profile_id: profile.id, thinking_enabled: true,
+    request_parameters: { max_tokens: 256 },
+  });
+  const runtime = application.getCompletionConfig();
+  assert.equal(runtime.api_server, 'http://127.0.0.1:5100');
+  assert.equal(runtime.generate_path, '/v1/chat/completions');
+  assert.equal(runtime.protocol, 'koboldcpp');
+  assert.equal(runtime.model_id, '');
+  assert.equal(runtime.token_count_path, '/api/extra/tokencount');
+  assert.equal(runtime.token_count_request_format, 'messages');
+  assert.equal(runtime.token_count_response_field, 'value');
+  assert.deepEqual(saves[0].connection_profiles[0], profile);
+  assert.equal(saves[0].active_connection_profile_id, 'legacy-default');
+  assert.equal(saves[0].paths.model_file, 'legacy.gguf');
+});
+
 test('rejects non-loopback profile before save and preserves active config', async () => {
   const invalid = structuredClone(settings);
   invalid.connection_profiles[1].host = 'example.com';
   const saves = [];
   assert.throws(() => createModelSettingsApplication({
-    settings: invalid, createId: () => 'unused',
+    settings: invalid, pathApi: path, createId: () => 'unused',
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     saveSettings: async () => saves.push(true),
   }), /loopback/i);
@@ -292,6 +378,13 @@ test('keeps active settings unchanged when durable save fails', async () => {
 
 test('rejects duplicate IDs, missing active profile and malformed model settings', async () => {
   const { application, saves } = makeApp();
+  const duplicate = structuredClone(settings);
+  duplicate.connection_profiles[1].id = duplicate.connection_profiles[0].id;
+  assert.throws(() => createModelSettingsApplication({
+    settings: duplicate, pathApi: path, createId: () => 'unused',
+    resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
+    saveSettings: async () => saves.push(true),
+  }), /unique/i);
   await assert.rejects(application.updateSettings({
     active_connection_profile_id: 'missing', thinking_enabled: true, request_parameters: {},
   }), /active profile/i);
@@ -350,9 +443,32 @@ test('rejects invalid profile mutations without saving and keeps prior profile v
     name: 'Bad media', host: 'localhost', port: 5004, protocol: 'koboldcpp',
     generate_path: '/v1/chat/completions', input_media_types: ['video'],
   }), /media/i);
+  await assert.rejects(application.createProfile({
+    name: 'Incompatible SDK', host: 'localhost', port: 5005, protocol: 'koboldcpp',
+    generate_path: '/v1/chat/completions', token_count_request_format: 'lmstudio-sdk',
+  }), /LM Studio tokenizer contract/i);
+  await assert.rejects(application.createProfile({
+    name: 'SDK without model', host: 'localhost', port: 5006, protocol: 'openai-chat-completions',
+    generate_path: '/v1/chat/completions', token_count_request_format: 'lmstudio-sdk',
+  }), /LM Studio tokenizer contract/i);
   await assert.rejects(application.updateProfile({
     ...before.connection_profiles[0], token_count_response_field: 'text',
   }), /tokenizer/i);
+  await assert.rejects(application.updateProfile({
+    ...before.connection_profiles[0], model_id: 'not a valid/id',
+  }), /model ID/i);
+  await assert.rejects(application.updateProfile({
+    ...before.connection_profiles[0], embedding_model_id: 'not a valid/id',
+  }), /model ID/i);
+  await assert.rejects(application.updateProfile({
+    ...before.connection_profiles[0], token_count_request_format: 'unknown',
+  }), /tokenizer/i);
+  await assert.rejects(application.updateProfile({
+    ...before.connection_profiles[0], token_count_path: '/v1/tokens?model=x',
+  }), /tokenizer path/i);
+  await assert.rejects(application.updateProfile({
+    ...before.connection_profiles[0], protocol: 'guess',
+  }), /protocol/i);
   assert.deepEqual(application.getSettings(), before);
   assert.equal(saves.length, 0);
 });

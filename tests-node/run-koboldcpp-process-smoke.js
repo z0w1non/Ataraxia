@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createKoboldCppProcessApplication } from '../src/application/koboldcpp-process-application.js';
+import { createRoleExecutionApplication } from '../src/application/role-execution-application.js';
+import { createCompletionHttpAdapter } from '../src/platform/completion-http-adapter.js';
 import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-port.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -14,20 +16,58 @@ const logs = [];
 const fixtureServerSource = `const {spawn}=require('node:child_process');
 const http=require('node:http');
 const descendant=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});
-const server=http.createServer((req,res)=>{
+const completionRequests=[];
+const server=http.createServer(async(req,res)=>{
   if(req.url==='/api/v1/process-tree'){
     res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({descendant_pid:descendant.pid}));return;
   }
-  if(req.url!=='/api/v1/model'){res.writeHead(404).end();return}
-  res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({result:'synthetic-smoke-model'}));
+  if(req.url==='/api/v1/requests'){
+    res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(completionRequests));return;
+  }
+  if(req.url==='/api/v1/model'){
+    const result=process.argv[2]==='unready'?'':'synthetic-smoke-model';
+    res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({result}));return;
+  }
+  if(req.url!=='/v1/chat/completions'||req.method!=='POST'){res.writeHead(404).end();return}
+  let raw='';
+  for await(const chunk of req){raw+=chunk;if(raw.length>1048576){res.writeHead(413).end();return}}
+  const body=JSON.parse(raw);
+  completionRequests.push({model:body.model,stream:body.stream,response_format:body.response_format?.type,
+    authorization_header_present:Object.hasOwn(req.headers,'authorization'),message:body.messages?.find(item=>item.role==='user')?.content});
+  const user=JSON.parse(completionRequests.at(-1).message??'{}');
+  const content=JSON.stringify({result:'synthetic-process:'+user.goal,role_text:'実KoboldCpp processが返しました。'});
+  res.writeHead(200,{'content-type':'application/json; charset=utf-8'});
+  res.end(JSON.stringify({choices:[{message:{content}}]}));
 });
 server.listen(Number(process.argv[1]),'127.0.0.1')`;
 const probe = createHttpServer();
+async function choosePort() {
+  const server = createHttpServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string' || address.address !== '127.0.0.1') {
+    throw new Error('Loopback port selection failed.');
+  }
+  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  return address.port;
+}
 let child;
+let failureChild;
 let portNumber;
 let started = false;
 let stopped = false;
 let readinessResponse = false;
+let completionResult;
+let completionRequestVerified = false;
+let failureDescendantPid;
+let failureDescendantStopped = false;
+let failureChildStopped = false;
+let failureListenerClosed = false;
+let startupFailureLogged = false;
+let readinessTimeoutElapsedMs = null;
 let descendantPid;
 let descendantStarted = false;
 let descendantStopped = false;
@@ -72,6 +112,7 @@ try {
 
   const processPort = createKoboldCppProcessPort({ fetchImpl: fetchLoopback });
   const application = createKoboldCppProcessApplication({
+    pathApi: path,
     getInstallation: async () => ({ executablePath: process.execPath }),
     getSettings: async () => ({ server: { port: portNumber }, paths: { model_file: 'synthetic.gguf' },
       request_parameters: { context_size: 128 }, startup_parameters: [] }),
@@ -98,6 +139,34 @@ try {
   const model = await response.json();
   readinessResponse = response.status === 200 && model.result === 'synthetic-smoke-model';
   assert.equal(readinessResponse, true);
+  const executeRole = createRoleExecutionApplication({
+    resolveSystemPrompt: async () => 'Return a JSON object matching the provided schema.',
+    sendCompletion: createCompletionHttpAdapter({ timeoutMs: 3000, maxResponseBytes: 65_536 }),
+  });
+  completionResult = await executeRole({
+    role: { id: 'process_smoke', system_prompt: 'process_smoke', purpose: 'Verify a spawned local model process.',
+      input_schema: { type: 'object', required: ['goal'], properties: { goal: { type: 'string' } }, additionalProperties: false },
+      output_schema: { type: 'object', required: ['result', 'role_text'], properties: {
+        result: { type: 'string', minLength: 1 }, role_text: { type: 'string', minLength: 1 },
+      }, additionalProperties: false } },
+    input: { goal: 'verify process completion' },
+    config: { api_server: `http://127.0.0.1:${portNumber}`, generate_path: '/v1/chat/completions', protocol: 'koboldcpp',
+      model_id: 'synthetic-process-model', override: { max_tokens: 96, temperature: 0.1 }, json_retry_limit: 0,
+      user_output_language: 'Japanese' },
+  });
+  assert.deepEqual(completionResult, {
+    result: 'synthetic-process:verify process completion', role_text: '実KoboldCpp processが返しました。',
+  }, 'the Role Application must validate structured completion from the spawned loopback process');
+  const completionRequestsResponse = await fetchLoopback(`http://127.0.0.1:${portNumber}/api/v1/requests`, {
+    method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(2000),
+  });
+  const completionRequests = await completionRequestsResponse.json();
+  completionRequestVerified = completionRequestsResponse.status === 200 && completionRequests.length === 1
+    && completionRequests[0].model === 'synthetic-process-model' && completionRequests[0].stream === false
+    && completionRequests[0].response_format === 'json_schema' && !completionRequests[0].authorization_header_present
+    && typeof completionRequests[0].message === 'string'
+    && JSON.parse(completionRequests[0].message).goal === 'verify process completion';
+  assert.equal(completionRequestVerified, true, 'the spawned process must receive one schema-constrained, credential-free request');
   const processTreeResponse = await fetchLoopback(`http://127.0.0.1:${portNumber}/api/v1/process-tree`, {
     method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(2000),
   });
@@ -118,6 +187,59 @@ try {
   assert.ok(requests.some((entry) => entry.status === 200), 'readiness endpoint must return HTTP 200');
   assert.equal(requests.at(-1).error_code, 'ECONNREFUSED', 'the stopped child must refuse new loopback connections');
   assert.deepEqual(logs.map(({ event }) => event), ['koboldcpp-ready', 'koboldcpp-exit', 'koboldcpp-stopped']);
+
+  const failurePort = await choosePort();
+  const timeoutLogs = [];
+  const timeoutApplication = createKoboldCppProcessApplication({
+    pathApi: path,
+    getInstallation: async () => ({ executablePath: process.execPath }),
+    getSettings: async () => ({ server: { port: failurePort }, paths: { model_file: 'synthetic.gguf' },
+      request_parameters: { context_size: 128 }, startup_parameters: [] }),
+    getModelDirectory: async () => os.tmpdir(),
+    startProcess: async () => {
+      failureChild = await processPort.startProcess({ executablePath: process.execPath,
+        args: ['-e', fixtureServerSource, String(failurePort), 'unready'], cwd: repositoryRoot });
+      return failureChild;
+    },
+    waitUntilReady: async (options) => {
+      const treeDeadline = Date.now() + 3000;
+      let treeResponse;
+      while (!treeResponse && Date.now() < treeDeadline) {
+        try {
+          const candidate = await fetchLoopback(`http://127.0.0.1:${failurePort}/api/v1/process-tree`, {
+            method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(1000),
+          });
+          if (candidate.ok) treeResponse = candidate;
+        } catch { await new Promise((resolve) => setTimeout(resolve, 40)); }
+      }
+      assert.ok(treeResponse, 'the failure fixture must bind before its readiness failure is exercised');
+      failureDescendantPid = (await treeResponse.json()).descendant_pid;
+      assert.equal(Number.isSafeInteger(failureDescendantPid) && failureDescendantPid > 0, true);
+      const readinessStartedAt = Date.now();
+      try { await processPort.waitUntilReady({ ...options, timeoutMs: 1200 }); }
+      finally { readinessTimeoutElapsedMs = Date.now() - readinessStartedAt; }
+    },
+    stopProcess: processPort.stopProcess,
+    writeLog: async (entry) => timeoutLogs.push(entry),
+  });
+  const timeoutStartedAt = Date.now();
+  await assert.rejects(timeoutApplication.start(), /See the application log/u,
+    'an HTTP process without a loaded model must not report readiness');
+  readinessTimeoutElapsedMs = Math.max(readinessTimeoutElapsedMs ?? 0, Date.now() - timeoutStartedAt);
+  assert.equal(timeoutApplication.getStatus().state, 'stopped');
+  failureChildStopped = failureChild.raw.exitCode !== null || failureChild.raw.signalCode !== null;
+  assert.equal(failureChildStopped, true, 'the child must stop after readiness timeout');
+  failureDescendantStopped = await waitForProcessState(failureDescendantPid, false);
+  assert.equal(failureDescendantStopped, true, 'readiness timeout must stop the child process tree');
+  startupFailureLogged = timeoutLogs.some(({ event }) => event === 'koboldcpp-start-failed');
+  assert.equal(startupFailureLogged, true, 'readiness timeout must emit a sanitized startup failure event');
+  assert.ok(readinessTimeoutElapsedMs >= 1000 && readinessTimeoutElapsedMs < 5000,
+    'the readiness timeout must be measured and remain bounded');
+  try {
+    await fetchLoopback(`http://127.0.0.1:${failurePort}/api/v1/model`, { signal: AbortSignal.timeout(1000) });
+  } catch { failureListenerClosed = true; }
+  assert.equal(failureListenerClosed, true, 'failed startup must close its listener');
+  assert.equal(requests.at(-1).error_code, 'ECONNREFUSED');
 } catch (error) {
   failure = error;
 } finally {
@@ -129,9 +251,20 @@ try {
       await Promise.race([new Promise((resolve) => child.raw.once('exit', resolve)), new Promise((resolve) => setTimeout(resolve, 2000))]);
     }
   }
+  if (failureChild && failureChild.raw.exitCode === null && failureChild.raw.signalCode === null) {
+    try { await createKoboldCppProcessPort().stopProcess(failureChild); } catch (error) { failure ??= error; }
+    if (failureChild.raw.exitCode === null && failureChild.raw.signalCode === null) {
+      failureChild.raw.kill('SIGKILL');
+      await Promise.race([new Promise((resolve) => failureChild.raw.once('exit', resolve)), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    }
+  }
   if (Number.isSafeInteger(descendantPid) && isProcessRunning(descendantPid)) {
     try { process.kill(descendantPid, 'SIGKILL'); } catch {}
     await waitForProcessState(descendantPid, false, 2000);
+  }
+  if (Number.isSafeInteger(failureDescendantPid) && isProcessRunning(failureDescendantPid)) {
+    try { process.kill(failureDescendantPid, 'SIGKILL'); } catch {}
+    await waitForProcessState(failureDescendantPid, false, 2000);
   }
 }
 
@@ -150,6 +283,13 @@ const evidence = {
   application_reported_ready: started,
   readiness_endpoint_verified: readinessResponse,
   child_loopback_bind_verified: started && readinessResponse,
+  completion_request_verified: completionRequestVerified,
+  completion_result_validated: completionResult ?? null,
+  readiness_timeout_elapsed_ms: readinessTimeoutElapsedMs,
+  startup_failure_logged: startupFailureLogged,
+  failure_child_stopped: failureChildStopped,
+  failure_descendant_stopped: failureDescendantStopped,
+  failure_listener_closed: failureListenerClosed,
   loopback_requests: requests,
   application_stopped_child: stopped,
   listener_closed_after_stop: listenerClosed,

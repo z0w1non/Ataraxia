@@ -17,11 +17,12 @@ function validateInput({ projectName, sessionId, queryEntryIndex, candidateId })
   }
 }
 
-export function createWorkspaceArtifactPreviewApplication({ resolveSessionPath, getTurnSnapshot, readArtifactBytes } = {}) {
+export function createWorkspaceArtifactPreviewApplication({ resolveSessionPath, getTurnSnapshot, readArtifactBytes, pathApi, hashBytes } = {}) {
   if (typeof resolveSessionPath !== 'function' || typeof getTurnSnapshot !== 'function'
-      || typeof readArtifactBytes !== 'function') {
+      || typeof readArtifactBytes !== 'function' || typeof pathApi?.basename !== 'function') {
     throw new TypeError('Workspace artifact preview requires session path, snapshot, and byte reader ports.');
   }
+  if (typeof hashBytes !== 'function') throw new TypeError('Workspace artifact preview requires a SHA-256 byte port.');
 
   async function loadSelection(input) {
     validateInput(input ?? {});
@@ -35,7 +36,7 @@ export function createWorkspaceArtifactPreviewApplication({ resolveSessionPath, 
         || completedSnapshot.manifest?.response_candidate_id !== input.candidateId) {
       throw Object.assign(new Error('Workspace artifact snapshot is unavailable for the selected response.'), { code: 'SNAPSHOT_NOT_FOUND' });
     }
-    const items = buildWorkspaceArtifactPreviewItems(baseSnapshot, completedSnapshot);
+    const items = buildWorkspaceArtifactPreviewItems(baseSnapshot, completedSnapshot, { pathApi });
     return { sessionPath, baseSnapshot, completedSnapshot, items };
   }
 
@@ -55,7 +56,7 @@ export function createWorkspaceArtifactPreviewApplication({ resolveSessionPath, 
       if (!source) throw Object.assign(new Error('Verified workspace artifact source is unavailable.'), { code: 'WORKSPACE_ARTIFACT_SOURCE_MISSING' });
       const bytes = await readArtifactBytes(source.source_path, maximumArtifactBytes);
       return { relative_path: item.relative_path, sha256: item.sha256,
-        content: decodeWorkspaceArtifactPreviewContent(item, bytes) };
+        content: decodeWorkspaceArtifactPreviewContent(item, bytes, hashBytes) };
     },
   });
 }

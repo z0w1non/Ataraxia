@@ -10,8 +10,8 @@ function response(data) {
 
 test('sends bounded embedding batches only to the selected loopback profile and restores vector order', async () => {
   const calls = [];
-  const embed = createWorkspaceEmbeddingPort({ fetchImpl: async (url, options) => {
-    calls.push({ url: String(url), options });
+  const embed = createWorkspaceEmbeddingPort({ timeoutMs: 5_000, fetchImpl: async (url, options) => {
+    calls.push({ url: String(url), options, payload: JSON.parse(options.body) });
     const { input } = JSON.parse(options.body);
     return response(input.map((_, index) => ({ index: input.length - index - 1, embedding: [input.length - index, 1] })));
   } });
@@ -20,6 +20,12 @@ test('sends bounded embedding batches only to the selected loopback profile and 
   assert.equal(calls.length, 2);
   assert.deepEqual(calls.map(({ url }) => url), ['http://127.0.0.1:5001/v1/embeddings', 'http://127.0.0.1:5001/v1/embeddings']);
   assert.deepEqual(calls.map(({ options }) => JSON.parse(options.body).input.length), [32, 1]);
+  assert.deepEqual(calls.map(({ payload }) => payload), [
+    { model: 'local/embed', input: texts.slice(0, 32) },
+    { model: 'local/embed', input: texts.slice(32) },
+  ], 'every batch must preserve the selected model and exact source text order');
+  assert.ok(calls.every(({ options }) => options.signal instanceof AbortSignal && !options.signal.aborted),
+    'each request must use a live bounded-timeout signal');
   assert.equal(calls[0].options.redirect, 'error');
   assert.deepEqual(result[0], [1, 1]);
   assert.deepEqual(result[31], [32, 1]);

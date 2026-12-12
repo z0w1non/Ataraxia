@@ -1,4 +1,5 @@
 import { validateMcpServer } from './mcp-server.js';
+import { utf8ByteLength } from './utf8-byte-length.js';
 
 function invalid(message) { return Object.assign(new TypeError(message), { code: 'MCP_OAUTH_TOKEN_INVALID' }); }
 
@@ -66,7 +67,7 @@ export function createMcpOAuthTokenRequest({ tokenEndpoint, clientId, grantType,
   for (const [key, value] of Object.entries(grantValues)) fields.set(key, value);
   if (scopes.length) fields.set('scope', scopes.join(' '));
   const body = fields.toString();
-  if (!body || Buffer.byteLength(body, 'utf8') > 65_536) throw invalid('MCP OAuth token request exceeds its 64 KiB limit.');
+  if (!body || utf8ByteLength(body) > 65_536) throw invalid('MCP OAuth token request exceeds its 64 KiB limit.');
   return Object.freeze({ url: endpoint.href, headers: Object.freeze({
     'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json',
   }), body, requestedScopes: Object.freeze(scopes) });
@@ -84,14 +85,14 @@ export function createMcpOAuthRevocationRequest({ revocationEndpoint, clientId, 
   fields.set('token', token);
   fields.set('token_type_hint', tokenTypeHint);
   const body = fields.toString();
-  if (Buffer.byteLength(body, 'utf8') > 65_536) throw invalid('MCP OAuth revocation request exceeds 64 KiB.');
+  if (utf8ByteLength(body) > 65_536) throw invalid('MCP OAuth revocation request exceeds 64 KiB.');
   return Object.freeze({ url: endpoint.href, headers: Object.freeze({
     'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json',
   }), body });
 }
 
 export function parseMcpOAuthTokenResponse(body, requestedScopeValues = [], now = new Date()) {
-  if (typeof body !== 'string' || !body.trim() || Buffer.byteLength(body, 'utf8') > 65_536) throw invalid('MCP OAuth token response is empty or exceeds 64 KiB.');
+  if (typeof body !== 'string' || !body.trim() || utf8ByteLength(body) > 65_536) throw invalid('MCP OAuth token response is empty or exceeds 64 KiB.');
   let response;
   try { response = JSON.parse(body); } catch { throw invalid('MCP OAuth token response is not valid JSON.'); }
   if (!response || typeof response !== 'object' || Array.isArray(response)) throw invalid('MCP OAuth token response must be a JSON object.');

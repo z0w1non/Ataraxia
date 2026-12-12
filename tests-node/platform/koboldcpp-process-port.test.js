@@ -55,6 +55,45 @@ test('KoboldCpp readiness retries an unavailable or malformed model endpoint unt
   assert.ok(probes >= 1);
 });
 
+test('KoboldCpp readiness fails immediately on denied local socket access and keeps transient refusal retryable', async () => {
+  let probes = 0;
+  let delays = 0;
+  const denied = Object.assign(new Error('request denied'), {
+    cause: Object.assign(new Error('socket denied'), { code: 'EACCES' }),
+  });
+  const port = createKoboldCppProcessPort({ fetchImpl: async () => { probes += 1; throw denied; },
+    delay: async () => { delays += 1; } });
+  await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 5001,
+    child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 10_000 }),
+  (error) => error.code === 'LOCAL_SOCKET_PERMISSION_DENIED' && /local socket permissions/u.test(error.message));
+  assert.equal(probes, 1);
+  assert.equal(delays, 0);
+
+  probes = 0;
+  const transient = createKoboldCppProcessPort({ fetchImpl: async () => {
+    probes += 1;
+    if (probes === 1) throw Object.assign(new Error('not listening'), { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) });
+    return { ok: true, async json() { return { result: 'synthetic-model' }; } };
+  }, delay: async () => {} });
+  await transient.waitUntilReady({ host: '127.0.0.1', port: 5001,
+    child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 100 });
+  assert.equal(probes, 2);
+});
+
+test('KoboldCpp readiness aborts its in-flight loopback request when startup is cancelled', async () => {
+  const controller = new AbortController(); let requestStarted;
+  const started = new Promise((resolve) => { requestStarted = resolve; });
+  const port = createKoboldCppProcessPort({ fetchImpl: async (_url, options) => new Promise((_resolve, reject) => {
+    requestStarted();
+    options.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+  }) });
+  const readiness = port.waitUntilReady({ host: '127.0.0.1', port: 5001,
+    child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 10_000, signal: controller.signal });
+  await started;
+  controller.abort();
+  await assert.rejects(readiness, { name: 'AbortError' });
+});
+
 test('KoboldCpp process adapter escalates termination and verifies child exit', async () => {
   const signals = []; const child = new EventEmitter(); child.pid = 51; child.exitCode = null; child.signalCode = null;
   child.kill = (signal) => { signals.push(signal); if (signal === 'SIGKILL') { child.signalCode = signal; child.emit('exit', null, signal); } };
@@ -72,4 +111,8 @@ test('KoboldCpp process adapter reports failure when the child survives both ter
     throw Object.assign(new Error('Process tree did not close after termination.'), { code: 'PROCESS_TREE_STOP_TIMEOUT' });
   } });
   await assert.rejects(port.stopProcess({ raw: child }), (error) => error.code === 'PROCESS_TREE_STOP_TIMEOUT');
+});
+
+test('rejects unsupported process platforms even when a custom terminator is injected', () => {
+  assert.throws(() => createKoboldCppProcessPort({ platform: 'freebsd', terminateProcessTree: async () => {} }), /supported platform/u);
 });

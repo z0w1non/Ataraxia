@@ -1,15 +1,6 @@
 import os from 'node:os';
-import path from 'node:path';
 import { collectDiagnosticBundle } from '../src/platform/diagnostic-bundle.js';
-
-function defaultLogDirectory() {
-  if (process.platform === 'win32') {
-    const root = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    return path.join(root, 'Ataraxia', 'logs');
-  }
-  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'Ataraxia', 'logs');
-  return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'Ataraxia', 'logs');
-}
+import { resolveDiagnosticLogDirectory } from '../src/platform/diagnostic-log-directory.js';
 
 function option(name, fallback) {
   const index = process.argv.indexOf(name);
@@ -21,7 +12,9 @@ function option(name, fallback) {
 
 try {
   const output = await collectDiagnosticBundle({
-    logDirectory: option('--log-directory', defaultLogDirectory()),
+    logDirectory: option('--log-directory', resolveDiagnosticLogDirectory({
+      platform: process.platform, env: process.env, homeDirectory: os.homedir(),
+    })),
     outputPath: option('--output', undefined),
     sinceDays: Number(option('--since-days', '14')),
   });

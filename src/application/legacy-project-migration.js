@@ -1,34 +1,37 @@
-import path from 'node:path';
 import { createLegacyProjectMigrationPlan } from '../domain/legacy-project-migration.js';
 
 const LEGACY_PROJECT_APPLY_TIMEOUT_MS = 20 * 60_000;
 
-export function createLegacyProjectMigrationPlanUseCase({ scanProjects }) {
+export function createLegacyProjectMigrationPlanUseCase({ scanProjects, pathApi, hashText }) {
   if (typeof scanProjects !== 'function') throw new TypeError('Legacy migration planning requires a project scanner.');
-  return (request) => buildLegacyMigrationPlan(scanProjects, request);
+  if (!pathApi || typeof pathApi.isAbsolute !== 'function') throw new TypeError('Legacy migration planning requires a path adapter.');
+  if (typeof hashText !== 'function') throw new TypeError('Legacy migration planning requires a SHA-256 port.');
+  return (request) => buildLegacyMigrationPlan(scanProjects, pathApi, hashText, request);
 }
 
-async function buildLegacyMigrationPlan(scanProjects, { sourceRoot, destinationRoot }) {
-  if (typeof sourceRoot !== 'string' || !path.isAbsolute(sourceRoot)
-      || typeof destinationRoot !== 'string' || !path.isAbsolute(destinationRoot)) {
+async function buildLegacyMigrationPlan(scanProjects, pathApi, hashText, { sourceRoot, destinationRoot }) {
+  if (typeof sourceRoot !== 'string' || !pathApi.isAbsolute(sourceRoot)
+      || typeof destinationRoot !== 'string' || !pathApi.isAbsolute(destinationRoot)) {
     throw new TypeError('Legacy migration requires explicit absolute source and destination project roots.');
   }
-  createLegacyProjectMigrationPlan({ sourceRoot, destinationRoot, sourceProjects: [], destinationProjects: [] });
+  createLegacyProjectMigrationPlan({ sourceRoot, destinationRoot, sourceProjects: [], destinationProjects: [], pathApi, hashText });
   const [sourceProjects, destinationProjects] = await Promise.all([
     scanProjects(sourceRoot), scanProjects(destinationRoot, { allowMissing: true }),
   ]);
-  return createLegacyProjectMigrationPlan({ sourceRoot, destinationRoot, sourceProjects, destinationProjects });
+  return createLegacyProjectMigrationPlan({ sourceRoot, destinationRoot, sourceProjects, destinationProjects, pathApi, hashText });
 }
 
-export function createLegacyProjectMigrationApplyUseCase({ scanProjects, copyProject }) {
+export function createLegacyProjectMigrationApplyUseCase({ scanProjects, copyProject, pathApi, hashText }) {
   if (typeof scanProjects !== 'function' || typeof copyProject !== 'function') {
     throw new TypeError('Legacy migration apply requires a scanner and a copy adapter.');
   }
+  if (!pathApi || typeof pathApi.isAbsolute !== 'function') throw new TypeError('Legacy migration apply requires a path adapter.');
+  if (typeof hashText !== 'function') throw new TypeError('Legacy migration apply requires a SHA-256 port.');
   return async function applyLegacyProjects({ sourceRoot, destinationRoot, expectedPlanSha256 }) {
     if (typeof expectedPlanSha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedPlanSha256)) {
       throw new TypeError('Legacy migration apply requires the reviewed plan SHA-256.');
     }
-    const plan = await buildLegacyMigrationPlan(scanProjects, { sourceRoot, destinationRoot });
+    const plan = await buildLegacyMigrationPlan(scanProjects, pathApi, hashText, { sourceRoot, destinationRoot });
     if (plan.planSha256 !== expectedPlanSha256) {
       throw Object.assign(new Error('Legacy migration plan changed after review; create and review a new plan.'), {
         code: 'MIGRATION_PLAN_STALE', actualPlanSha256: plan.planSha256,

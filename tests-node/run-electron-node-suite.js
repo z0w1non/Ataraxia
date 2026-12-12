@@ -1,0 +1,176 @@
+import { lstat, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { performance } from 'node:perf_hooks';
+import { createSmokeChildRunner } from './smoke-child-runner.js';
+import { summarizeTapFailures } from './tap-failure-summary.js';
+
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const testsRoot = path.join(repositoryRoot, 'tests-node');
+const evidenceDirectory = path.join(testsRoot, 'evidence');
+const electronPath = createRequire(import.meta.url)('electron');
+const electronPackage = createRequire(import.meta.url)('electron/package.json');
+const SUITE_TIMEOUT_MS = 40_000;
+const BATCH_TIMEOUT_MS = 10_000;
+const PRUNE_TIMEOUT_MS = 2_500;
+const BATCH_SIZE = 40;
+const runChild = createSmokeChildRunner();
+const batchResults = [];
+
+async function runCaptured(executable, args, options) {
+  const stdout = [];
+  const stderr = [];
+  let bytes = 0;
+  let truncated = false;
+  const outputLimit = 8 * 1024 * 1024;
+  const capture = (stream, chunks) => stream.on('data', (chunk) => {
+    const remaining = outputLimit - bytes;
+    if (remaining > 0) {
+      const accepted = chunk.subarray(0, remaining);
+      chunks.push(accepted);
+      bytes += accepted.length;
+    }
+    if (chunk.length > remaining) truncated = true;
+  });
+  const result = await runChild(executable, args, {
+    ...options, stdio: 'pipe', onSpawn(child) {
+      capture(child.stdout, stdout);
+      capture(child.stderr, stderr);
+    },
+  });
+  return { ...result, stdout: Buffer.concat(stdout).toString('utf8'),
+    stderr: Buffer.concat(stderr).toString('utf8'), output_truncated: truncated };
+}
+
+async function discoverTests(directory) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const nested = await Promise.all(entries.map(async (entry) => {
+    const entryPath = path.join(directory, entry.name);
+    if (entry.isSymbolicLink()) throw new TypeError(`Electron test discovery refuses a linked entry: ${entryPath}`);
+    if (entry.isDirectory()) return discoverTests(entryPath);
+    return entry.isFile() && entry.name.endsWith('.test.js') ? [path.relative(repositoryRoot, entryPath)] : [];
+  }));
+  return nested.flat();
+}
+
+function parseTapSummary(output) {
+  const read = (key) => Number(output.match(new RegExp(`^# ${key} (\\d+)$`, 'mu'))?.[1] ?? NaN);
+  const summary = { tests: read('tests'), passed: read('pass'), failed: read('fail'), skipped: read('skipped') };
+  if (!Object.values(summary).every(Number.isSafeInteger)
+      || summary.failed !== 0 || summary.passed + summary.skipped !== summary.tests) {
+    throw new Error(`Electron test batch returned an invalid TAP summary: ${JSON.stringify(summary)}`);
+  }
+  return summary;
+}
+
+const tests = (await discoverTests(testsRoot)).sort();
+if (tests.length === 0) throw new Error('Electron test discovery found no Node test files.');
+const startedAt = performance.now();
+const startedIso = new Date().toISOString();
+let totals = { tests: 0, passed: 0, failed: 0, skipped: 0, batches: 0 };
+let suiteExitCode = 0;
+let runtimeNodeVersion = 'unknown';
+
+try {
+  const versionResult = await runCaptured(electronPath, ['-p', 'process.versions.node'], {
+    cwd: repositoryRoot, label: 'Electron Node runtime version', timeoutMs: 5_000,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+  });
+  if (versionResult.code !== 0 || !/^\d+\.\d+\.\d+\s*$/u.test(versionResult.stdout)) {
+    throw new Error(`Electron Node runtime version check failed with exit code ${versionResult.code}.`);
+  }
+  runtimeNodeVersion = versionResult.stdout.trim();
+} catch (error) {
+  suiteExitCode = 1;
+  process.stderr.write(`${error.message}\n`);
+}
+
+for (let offset = 0; suiteExitCode === 0 && offset < tests.length; offset += BATCH_SIZE) {
+  const batch = tests.slice(offset, offset + BATCH_SIZE);
+  const elapsed = performance.now() - startedAt;
+  const remaining = Math.floor(SUITE_TIMEOUT_MS - elapsed);
+  if (remaining <= 0) {
+    suiteExitCode = 124;
+    process.stderr.write(`Electron Node suite exceeded ${SUITE_TIMEOUT_MS} ms before batch ${totals.batches + 1}.\n`);
+    break;
+  }
+  let result;
+  try {
+    result = await runCaptured(electronPath, ['--test', '--test-reporter=tap', ...batch], {
+      cwd: repositoryRoot, label: `Electron Node test batch ${totals.batches + 1}`,
+      timeoutMs: Math.min(BATCH_TIMEOUT_MS, remaining),
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    });
+  } catch (error) {
+    suiteExitCode = 1;
+    batchResults.push({ files: batch.length, exit_code: 1, error_code: error.code ?? 'SPAWN_FAILED' });
+    process.stderr.write(`Electron Node test batch ${totals.batches + 1} could not start: ${error.message}\n`);
+    break;
+  }
+  const { stdout: output, output_truncated: outputTruncated } = result;
+  if (result.code !== 0) {
+    const failures = summarizeTapFailures(output);
+    suiteExitCode = result.code;
+    batchResults.push({ files: batch.length, exit_code: result.code, timed_out: result.timedOut,
+      elapsed_ms: result.elapsedMs, output_truncated: outputTruncated, failure_count: failures.count,
+      failures: failures.lines });
+    process.stderr.write(`ELECTRON_NODE_BATCH_FAILURES:${JSON.stringify({ batch: totals.batches + 1,
+      exit_code: result.code, timed_out: result.timedOut, elapsed_ms: result.elapsedMs,
+      output_truncated: outputTruncated, ...failures })}\n`);
+    break;
+  }
+  let summary;
+  try { summary = parseTapSummary(output); }
+  catch (error) {
+    suiteExitCode = 1;
+    batchResults.push({ files: batch.length, exit_code: 1, elapsed_ms: result.elapsedMs,
+      summary_invalid: true, output_truncated: outputTruncated });
+    process.stderr.write(`${error.message}\n`);
+    process.stderr.write(`ELECTRON_NODE_BATCH_FAILURES:${JSON.stringify({ batch: totals.batches + 1,
+      ...summarizeTapFailures(output) })}\n`);
+    break;
+  }
+  for (const key of ['tests', 'passed', 'failed', 'skipped']) totals[key] += summary[key];
+  totals.batches += 1;
+  batchResults.push({ files: batch.length, ...summary, elapsed_ms: result.elapsedMs, exit_code: result.code });
+  process.stdout.write(`Electron Node batch ${totals.batches}: ${batch.length} files, ${summary.passed}/${summary.tests} passed, ${summary.skipped} skipped, ${result.elapsedMs} ms.\n`);
+}
+
+process.stdout.write(`ELECTRON_NODE_SUITE_TIMING:${JSON.stringify({ ...totals,
+  test_files: tests.length, elapsed_ms: Math.round(performance.now() - startedAt),
+  timeout_ms: SUITE_TIMEOUT_MS, exit_code: suiteExitCode })}\n`);
+
+await mkdir(evidenceDirectory, { recursive: true });
+const evidenceRootInfo = await lstat(evidenceDirectory);
+if (!evidenceRootInfo.isDirectory() || evidenceRootInfo.isSymbolicLink()) {
+  throw new TypeError('Electron Node evidence root must be a real directory.');
+}
+const evidenceName = `electron-node-test-${startedIso.replaceAll(':', '-')}-${randomUUID()}.json`;
+const evidencePath = path.join(evidenceDirectory, evidenceName);
+const evidence = {
+  schema_version: 1,
+  started_at: startedIso,
+  electron_version: electronPackage.version,
+  node_version: runtimeNodeVersion,
+  platform: process.platform,
+  architecture: process.arch,
+  test_files: tests.length,
+  batch_size: BATCH_SIZE,
+  elapsed_ms: Math.round(performance.now() - startedAt),
+  timeout_ms: SUITE_TIMEOUT_MS,
+  totals,
+  exit_code: suiteExitCode,
+  batches: batchResults,
+};
+await writeFile(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`, { flag: 'wx' });
+process.stdout.write(`ELECTRON_NODE_SUITE_EVIDENCE:${evidenceName}\n`);
+
+const pruneResult = await runChild(process.execPath, [path.join(testsRoot, 'prune-evidence.js'), '--apply'], {
+  cwd: repositoryRoot, label: 'Electron Node suite evidence prune', timeoutMs: PRUNE_TIMEOUT_MS,
+});
+process.stdout.write(`EVIDENCE_PRUNE_TIMING:${JSON.stringify({ elapsed_ms: pruneResult.elapsedMs,
+  timeout_ms: PRUNE_TIMEOUT_MS, timed_out: pruneResult.timedOut, exit_code: pruneResult.code })}\n`);
+process.exitCode = suiteExitCode || pruneResult.code;

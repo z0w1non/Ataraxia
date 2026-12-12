@@ -1,3 +1,5 @@
+import { utf8ByteLength } from './utf8-byte-length.js';
+
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const controlCharacters = /[\u0000-\u001f\u007f]/u;
 const invalid = (message) => Object.assign(new TypeError(message), { code: 'PERSONAL_MEMORY_INVALID' });
@@ -15,7 +17,7 @@ function validateEntry(source) {
   }
   if (typeof text !== 'string' || !text.trim() || (typeof text.isWellFormed === 'function' && !text.isWellFormed())
       || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text)) throw invalid('Personal memory text must contain visible Unicode text.');
-  if (Buffer.byteLength(text, 'utf8') > 8192) throw sizeLimit('Personal memory text exceeds 8 KiB.');
+  if (utf8ByteLength(text) > 8192) throw sizeLimit('Personal memory text exceeds 8 KiB.');
   return { id, type, path: path.trim(), text: text.trim() };
 }
 
@@ -39,7 +41,7 @@ export function createPersonalMemoryCatalog(entries = []) {
 
 export function parsePersonalMemoryCatalog(jsonText) {
   if (typeof jsonText !== 'string' || !jsonText.trim()) throw invalid('Personal memory catalog JSON is empty.');
-  if (Buffer.byteLength(jsonText, 'utf8') > 2_097_152) throw sizeLimit('Personal memory catalog JSON exceeds 2 MiB.');
+  if (utf8ByteLength(jsonText) > 2_097_152) throw sizeLimit('Personal memory catalog JSON exceeds 2 MiB.');
   let parsed;
   try { parsed = JSON.parse(jsonText.replace(/^\uFEFF/u, '')); }
   catch (cause) { throw Object.assign(invalid('Personal memory catalog JSON is malformed.'), { cause }); }

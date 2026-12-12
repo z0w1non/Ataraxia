@@ -1,0 +1,397 @@
+{
+  "schema_version": 1,
+  "source": "tests/run_tests.ps1 LTC-0063",
+  "available_roles": [
+    "planner",
+    "executor",
+    "reviewer",
+    "improver",
+    "researcher",
+    "verifier",
+    "security_reviewer",
+    "impact_reviewer"
+  ],
+  "cases": [
+    {
+      "id": "legacy-core-001",
+      "language": "en",
+      "goal": "What is the capital of France?",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-002",
+      "language": "en",
+      "goal": "I am curious about why coastal fog forms.",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-003",
+      "language": "ja",
+      "goal": "海岸部で霧が発生しやすい理由に関心があります。",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-004",
+      "language": "en",
+      "goal": "I would like a plain-language account of how composting changes kitchen scraps.",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-005",
+      "language": "ja",
+      "goal": "生ごみが堆肥になる過程をやさしい言葉で知りたいです。",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-006",
+      "language": "en",
+      "goal": "A museum visitor is wondering what the symbols on an exhibit map mean.",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-007",
+      "language": "ja",
+      "goal": "博物館のフロアマップにある記号が何を示すのか気になっています。",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-008",
+      "language": "en",
+      "goal": "I am trying to understand what causes tides to vary during the month.",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-009",
+      "language": "ja",
+      "goal": "月の中で潮の高さが変わる理由を知りたいです。",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-010",
+      "language": "en",
+      "goal": "How do I create a text file?",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-011",
+      "language": "ja",
+      "goal": "どうやってテキストファイルを作成しますか？",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-012",
+      "language": "en",
+      "goal": "Create a three-day travel plan for Kyoto.",
+      "expected_roles": [
+        "planner"
+      ]
+    },
+    {
+      "id": "legacy-core-013",
+      "language": "en",
+      "goal": "Summarize the attached report.",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-014",
+      "language": "en",
+      "goal": "Review this patch for correctness without changing it.",
+      "expected_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-015",
+      "language": "en",
+      "goal": "Audit this code for security vulnerabilities.",
+      "expected_roles": [
+        "security_reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-016",
+      "language": "ja",
+      "goal": "データ保護の観点で監査してください。",
+      "expected_roles": [
+        "security_reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-017",
+      "language": "en",
+      "goal": "Do not audit personal data for privacy risks; only explain the current CSV format.",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-018",
+      "language": "ja",
+      "goal": "個人データを監査しないでください。CSV形式を説明してください。",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-019",
+      "language": "en",
+      "goal": "Verify that answer.txt contains exactly 4.",
+      "expected_roles": [
+        "verifier"
+      ]
+    },
+    {
+      "id": "legacy-core-020",
+      "language": "en",
+      "goal": "Implement a bug fix in the current application.",
+      "expected_roles": [
+        "executor"
+      ]
+    },
+    {
+      "id": "legacy-core-021",
+      "language": "en",
+      "goal": "Fix this code and audit it for security vulnerabilities.",
+      "expected_roles": [
+        "executor",
+        "security_reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-022",
+      "language": "en",
+      "goal": "Assess compatibility, data, dependency, and user-visible impact before implementing this refactor.",
+      "expected_roles": [
+        "impact_reviewer",
+        "executor"
+      ]
+    },
+    {
+      "id": "legacy-core-023",
+      "language": "en",
+      "goal": "Plan and assess compatibility impact before implementing this migration.",
+      "expected_roles": [
+        "planner",
+        "impact_reviewer",
+        "executor"
+      ]
+    },
+    {
+      "id": "legacy-core-024",
+      "language": "en",
+      "goal": "Use the existing reviewer findings to prepare a prioritized repair plan.",
+      "expected_roles": [
+        "improver"
+      ]
+    },
+    {
+      "id": "legacy-core-025",
+      "language": "en",
+      "goal": "Review this patch and prepare a repair plan from its findings.",
+      "expected_roles": [
+        "reviewer",
+        "improver"
+      ]
+    },
+    {
+      "id": "legacy-core-026",
+      "language": "en",
+      "goal": "Use the review findings to fix this code and verify the corrections.",
+      "expected_roles": [
+        "improver",
+        "executor",
+        "verifier"
+      ]
+    },
+    {
+      "id": "legacy-core-027",
+      "language": "en",
+      "goal": "Plan, implement, then verify this code change.",
+      "expected_roles": [
+        "planner",
+        "executor",
+        "verifier"
+      ]
+    },
+    {
+      "id": "legacy-core-028",
+      "language": "ja",
+      "goal": "Plan and create migration-brief.md for moving the internal app from password-only login to passkeys. Assess compatibility, existing data, dependencies, user-visible effects, and operational impacts before implementation. Write the brief in Japanese with the headings 移行段階, 復旧手順, 受け入れ基準, and 仮定と未確認事項. Audit the resulting guidance for security risks and verify that every requested heading is present. Answer in Japanese, identify the file, and report what the verifier confirmed.",
+      "expected_roles": [
+        "planner",
+        "impact_reviewer",
+        "executor",
+        "security_reviewer",
+        "verifier"
+      ]
+    },
+    {
+      "id": "legacy-core-029",
+      "language": "ja",
+      "goal": "社内アプリのパスワードログインからパスキーへの移行計画書 migration-brief.md ファイルを作成してください。実装前に互換性、既存データ、依存関係、利用者への影響、運用影響を評価してください。作業対象は空で実装資料がないため、不明な仕様を推測せず、仮定と未確認事項を記載してください。資料をセキュリティ観点で監査し、「移行段階」「復旧手順」「受け入れ基準」「仮定と未確認事項」の4見出しをこの順で含むことを検証してください。最終回答は日本語でファイル名と検証結果を示してください。",
+      "expected_roles": [
+        "planner",
+        "impact_reviewer",
+        "executor",
+        "security_reviewer",
+        "verifier"
+      ]
+    },
+    {
+      "id": "legacy-core-030",
+      "language": "ja",
+      "goal": "社内のCSV取込でJSON Linesを追加する計画を作成し、互換性と既存データへの影響を評価して、データ保護の観点で監査し検証してください。",
+      "expected_roles": [
+        "planner",
+        "impact_reviewer",
+        "executor",
+        "security_reviewer",
+        "verifier"
+      ]
+    },
+    {
+      "id": "legacy-core-031",
+      "language": "ja",
+      "goal": "日本の首都はどこですか？",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-032",
+      "language": "ja",
+      "goal": "京都3日旅行の行程を作成してください。",
+      "expected_roles": [
+        "planner"
+      ]
+    },
+    {
+      "id": "legacy-core-033",
+      "language": "ja",
+      "goal": "添付資料を要約してください。",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-034",
+      "language": "ja",
+      "goal": "この差分を変更せずにレビューしてください。",
+      "expected_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-035",
+      "language": "en",
+      "goal": "I need you to look at the onboarding guide and tell me which sections are hardest to follow; leave the file untouched.",
+      "expected_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-036",
+      "language": "ja",
+      "goal": "運用手順書の中で、担当者が判断に迷いそうな箇所を洗い出してください。本文の改稿はまだ不要です。",
+      "expected_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-037",
+      "language": "ja",
+      "goal": "新入社員向けの案内を読んで、迷いやすいところとその理由を指摘してください。内容は変更しないでください。",
+      "expected_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-038",
+      "language": "en",
+      "goal": "Read this checklist as a first-time user and tell me where you might get stuck; no rewrites.",
+      "expected_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-039",
+      "language": "ja",
+      "goal": "申請の流れを初めて見る人が迷うとしたら、どの場面か教えてください。文章はそのままでお願いします。",
+      "expected_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-040",
+      "language": "en",
+      "goal": "A teammate stumbled over our quick-start. Point out what caused the confusion, but keep the wording as it is.",
+      "expected_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-041",
+      "language": "ja",
+      "goal": "新人が迷った申請フローを見て、どの場面でつまずいたのか挙げてください。修正はしないでください。",
+      "expected_roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-042",
+      "language": "en",
+      "goal": "Explain why first-time users sometimes struggle with checklists.",
+      "expected_roles": [
+        "researcher"
+      ]
+    },
+    {
+      "id": "legacy-core-043",
+      "language": "ja",
+      "goal": "このコードの脆弱性を監査してください。",
+      "expected_roles": [
+        "security_reviewer"
+      ]
+    },
+    {
+      "id": "legacy-core-044",
+      "language": "ja",
+      "goal": "answer.txtの内容が4だけか確認してください。",
+      "expected_roles": [
+        "verifier"
+      ]
+    },
+    {
+      "id": "legacy-core-045",
+      "language": "ja",
+      "goal": "既存アプリにログイン機能を実装してください。",
+      "expected_roles": [
+        "executor"
+      ]
+    }
+  ]
+}

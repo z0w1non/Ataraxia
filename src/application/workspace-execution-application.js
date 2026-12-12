@@ -1,17 +1,18 @@
 import { getTaskApprovedCommandIds, resolveAllowedCommand } from '../domain/command-policy.js';
 import { addWorkspaceReferenceContext, findWorkspaceReferenceChunks, findWorkspaceReferenceChunksWithEmbeddings, getWorkspaceReferenceLimits } from '../domain/workspace-reference-retrieval.js';
 import { addKnowledgeEvidenceToRoleInput } from '../domain/knowledge-notes.js';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
 
-export function createWorkspaceExecutionApplication({ resolveWorkspace, workspaceChanges, workspaceSettings = {}, commandSettings = {}, processRunner,
+export function createWorkspaceExecutionApplication({ resolveWorkspace, workspaceChanges, paths, workspaceSettings = {}, commandSettings = {}, processRunner, testCommandRegex,
   hashText, getEmbeddingProfile = async () => null, embedWorkspaceTexts, getKnowledgeEvidence,
   onUnsupportedReferenceExtensions = () => {}, onReferenceExtractionFailures = () => {} } = {}) {
   if (typeof resolveWorkspace !== 'function'
       || typeof workspaceChanges?.readWorkspaceFiles !== 'function'
       || typeof workspaceChanges?.prepareChanges !== 'function'
       || typeof workspaceChanges?.commitChanges !== 'function'
-      || typeof processRunner?.run !== 'function') {
+      || typeof processRunner?.run !== 'function' || typeof testCommandRegex !== 'function') {
     throw new TypeError('Workspace execution application requires workspace resolver and change ports.');
   }
   if (typeof workspaceChanges.readWorkspaceReferenceFiles === 'function' && typeof hashText !== 'function') {
@@ -29,8 +30,16 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     return resolveWorkspace({ projectName: input.projectName, sessionId: input.sessionId, task: structuredClone(input.task) });
   }
 
+  async function recoverPendingChanges(input) {
+    if (typeof workspaceChanges.recoverChanges !== 'function') {
+      throw new TypeError('Workspace recovery is unavailable in this adapter.');
+    }
+    const workspaceRoot = await resolve(input);
+    return workspaceChanges.recoverChanges(workspaceRoot);
+  }
+
   function getAllowedCommands(task) {
-    const approvedIds = new Set(getTaskApprovedCommandIds(commandSettings, task));
+    const approvedIds = new Set(getTaskApprovedCommandIds(commandSettings, task, hashText));
     return structuredClone((commandSettings.allowed_commands ?? []).filter((rule) => approvedIds.has(rule.id)));
   }
 
@@ -48,10 +57,13 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     if (roleId && !internalRoleIds.has(roleId)) {
       const limits = getWorkspaceReferenceLimits(workspaceSettings);
       const references = [];
-      const attachedPaths = new Set();
+      const attachedPaths = [];
       if (referenceAttachments !== undefined && referenceAttachments !== null) {
         if (typeof workspaceChanges.readExplicitWorkspaceAttachments !== 'function') {
           throw new TypeError('Explicit workspace attachments require a validating filesystem adapter.');
+        }
+        if (typeof paths?.pathsEqual !== 'function') {
+          throw new TypeError('Explicit workspace attachments require an OS path identity adapter.');
         }
         const selected = await workspaceChanges.readExplicitWorkspaceAttachments(workspaceRoot, {
           paths: referenceAttachments.paths,
@@ -61,7 +73,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
           maxContextBytes: limits.maximumContextBytes,
         });
         for (const reference of selected) {
-          attachedPaths.add(reference.path.toLowerCase());
+          attachedPaths.push(reference.path);
           references.push(reference);
         }
       }
@@ -80,9 +92,9 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
         if (referenceSources.extraction_failures?.length) {
           onReferenceExtractionFailures({ projectName, sessionId, extensions: [...referenceSources.extraction_failures] });
         }
-        const files = referenceSources.files.filter((file) => !attachedPaths.has(file.path.toLowerCase()));
+        const files = referenceSources.files.filter((file) => !attachedPaths.some((attachedPath) => paths.pathsEqual(attachedPath, file.path)));
         const availableContextBytes = limits.maximumContextBytes - references.reduce((sum, reference) =>
-          sum + Buffer.byteLength(JSON.stringify(reference), 'utf8'), 0);
+          sum + utf8ByteLength(JSON.stringify(reference)), 0);
         if (availableContextBytes > 0) {
           const embeddingProfile = await getEmbeddingProfile();
           const usesEmbeddings = Boolean(embeddingProfile && typeof embeddingProfile.embedding_model_id === 'string'
@@ -122,7 +134,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
         const evidence = await getKnowledgeEvidence({ projectName, sessionId, request: query });
         roleInput = addKnowledgeEvidenceToRoleInput(roleInput, evidence, {
           maximumContextBytes: getWorkspaceReferenceLimits(workspaceSettings).maximumContextBytes
-            - Buffer.byteLength(roleInput.context ?? '', 'utf8'),
+            - utf8ByteLength(roleInput.context ?? ''),
         });
       }
     }
@@ -135,7 +147,8 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     }
     if (result.commands.length > 64) throw Object.assign(new RangeError('An Executor stage may run at most 64 commands.'), { code: 'COMMAND_BATCH_LIMIT' });
     const resolvedCommands = [];
-    for (const command of result.commands) resolvedCommands.push(await resolveAllowedCommand(commandSettings, task, structuredClone(command)));
+    for (const command of result.commands) resolvedCommands.push(await resolveAllowedCommand(commandSettings, task,
+      structuredClone(command), testCommandRegex, hashText));
     const workspaceRoot = await resolve({ projectName, sessionId, task });
     const plan = await workspaceChanges.prepareChanges(workspaceRoot, structuredClone(result.file_changes));
     return Object.freeze({ workspaceRoot, plan, commands: structuredClone(result.commands) });
@@ -147,7 +160,8 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     }
     if (!Array.isArray(validation.commands)) throw new TypeError('Validated command batch is missing.');
     const resolvedCommands = [];
-    for (const command of validation.commands) resolvedCommands.push(await resolveAllowedCommand(commandSettings, task, structuredClone(command)));
+    for (const command of validation.commands) resolvedCommands.push(await resolveAllowedCommand(commandSettings, task,
+      structuredClone(command), testCommandRegex, hashText));
     const committed = await workspaceChanges.commitChanges(validation.workspaceRoot, validation.plan, {
       retainJournal: resolvedCommands.length > 0,
     });
@@ -173,5 +187,5 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     return { files_changed: structuredClone(committed.files_changed), commands_run: commandsRun };
   }
 
-  return Object.freeze({ prepareRoleInput, getAllowedCommands, validateStageResult, commitStageResult });
+  return Object.freeze({ prepareRoleInput, getAllowedCommands, validateStageResult, commitStageResult, recoverPendingChanges });
 }

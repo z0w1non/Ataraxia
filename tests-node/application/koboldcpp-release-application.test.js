@@ -55,3 +55,22 @@ test('serializes installation requests and releases the guard after completion',
   assert.equal(secondRejected, true);
   await app.installLatest({ platform: 'win32', arch: 'x64', build: 'cuda', destinationDirectory: 'target' });
 });
+
+test('cancelling installation aborts the binary download and never saves an installation manifest', async () => {
+  const controller = new AbortController(); let downloadStarted; let saves = 0;
+  const started = new Promise((resolve) => { downloadStarted = resolve; });
+  const app = createKoboldCppReleaseApplication({
+    getLatestRelease: async ({ signal }) => { assert.equal(signal, controller.signal); return release; },
+    downloadAndVerify: async (_asset, _destination, { signal }) => new Promise((_resolve, reject) => {
+      assert.equal(signal, controller.signal); downloadStarted();
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+    saveInstallation: async () => { saves += 1; },
+  });
+  const installing = app.installLatest({ platform: 'win32', arch: 'x64', build: 'cuda',
+    destinationDirectory: 'target', signal: controller.signal });
+  await started;
+  const reason = new Error('cancelled by user'); controller.abort(reason);
+  await assert.rejects(installing, (error) => error === reason);
+  assert.equal(saves, 0);
+});

@@ -1,21 +1,41 @@
+function readAscii(bytes, start, length) {
+  return String.fromCharCode(...bytes.subarray(start, start + length));
+}
+
+function encodeBase64(bytes) {
+  let binary = '';
+  const chunkSize = 32_768;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function decodeBase64(value) {
+  const binary = atob(value);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+const pngSignature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+
 const MEDIA = Object.freeze({
   image: Object.freeze({
     '.png': Object.freeze({ mimeType: 'image/png', signature: (bytes) => bytes.length >= 12
-      && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) }),
+      && pngSignature.every((value, index) => bytes[index] === value) }),
     '.jpg': Object.freeze({ mimeType: 'image/jpeg', signature: (bytes) => bytes.length >= 3
       && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff }),
     '.jpeg': Object.freeze({ mimeType: 'image/jpeg', signature: (bytes) => bytes.length >= 3
       && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff }),
     '.webp': Object.freeze({ mimeType: 'image/webp', signature: (bytes) => bytes.length >= 12
-      && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' }),
+      && readAscii(bytes, 0, 4) === 'RIFF' && readAscii(bytes, 8, 4) === 'WEBP' }),
   }),
   audio: Object.freeze({
     '.wav': Object.freeze({ mimeType: 'audio/wav', signature: (bytes) => bytes.length >= 12
-      && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE' }),
+      && readAscii(bytes, 0, 4) === 'RIFF' && readAscii(bytes, 8, 4) === 'WAVE' }),
     '.mp3': Object.freeze({ mimeType: 'audio/mpeg', signature: (bytes) => bytes.length >= 3
-      && (bytes.toString('ascii', 0, 3) === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) }),
+      && (readAscii(bytes, 0, 3) === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) }),
     '.flac': Object.freeze({ mimeType: 'audio/flac', signature: (bytes) => bytes.length >= 4
-      && bytes.toString('ascii', 0, 4) === 'fLaC' }),
+      && readAscii(bytes, 0, 4) === 'fLaC' }),
   }),
 });
 
@@ -43,8 +63,10 @@ export function validateWorkspaceMedia(media, kind) {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(media.data_base64)) {
     throw new TypeError('Workspace media Base64 is invalid.');
   }
-  const bytes = Buffer.from(media.data_base64, 'base64');
-  if (bytes.length !== media.byte_length || bytes.toString('base64') !== media.data_base64 || !format.signature(bytes)) {
+  let bytes;
+  try { bytes = decodeBase64(media.data_base64); }
+  catch { throw new TypeError('Workspace media Base64 is invalid.'); }
+  if (bytes.length !== media.byte_length || encodeBase64(bytes) !== media.data_base64 || !format.signature(bytes)) {
     throw new TypeError('Workspace media bytes do not match the declared length and format.');
   }
   return Object.freeze({ path: media.path, mime_type: format.mimeType, data_base64: media.data_base64,

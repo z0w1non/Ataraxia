@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSessionApplication } from '../../src/application/session-application.js';
+import { createSessionApplication as createSessionApplicationCore } from '../../src/application/session-application.js';
+
+const createSessionApplication = (store, options = {}) => createSessionApplicationCore(store, {
+  createBranchId: () => '12345678-90ab-cdef-1234-567890abcdef', ...options,
+});
 
 test('session application exposes only session values without local paths', async () => {
   const store = {

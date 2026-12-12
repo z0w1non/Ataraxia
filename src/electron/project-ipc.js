@@ -27,6 +27,7 @@ const setSessionPinnedChannel = 'ataraxia:sessions:set-pinned';
 const setSessionArchivedChannel = 'ataraxia:sessions:set-archived';
 const setSessionUnreadChannel = 'ataraxia:sessions:set-unread';
 const getConversationChannel = 'ataraxia:conversation:get';
+const countConversationBodyTokensChannel = 'ataraxia:conversation:count-body-tokens';
 const canContinueReporterChannel = 'ataraxia:conversation:can-continue-reporter';
 const listSessionCheckpointsChannel = 'ataraxia:sessions:checkpoints:list';
 const createSessionCheckpointChannel = 'ataraxia:sessions:checkpoints:create';
@@ -42,6 +43,7 @@ const completeConversationImportChannel = 'ataraxia:conversation:complete-import
 const cancelConversationImportChannel = 'ataraxia:conversation:cancel-import';
 const addConversationRequestChannel = 'ataraxia:conversation:add-request';
 const favoriteConversationCandidateChannel = 'ataraxia:conversation:set-candidate-favorite';
+const setConversationEntryVisibilityChannel = 'ataraxia:conversation:set-entry-visibility';
 const selectConversationCandidateChannel = 'ataraxia:conversation:select-candidate';
 const listWorkspaceArtifactsChannel = 'ataraxia:conversation:workspace-artifacts';
 const readWorkspaceArtifactChannel = 'ataraxia:conversation:read-workspace-artifact';
@@ -154,8 +156,9 @@ const selectInstalledKoboldCppModelFileChannel = 'ataraxia:models:select-install
 const koboldCppProcessStartChannel = 'ataraxia:models:start-koboldcpp';
 const koboldCppProcessStopChannel = 'ataraxia:models:stop-koboldcpp';
 const koboldCppProcessStatusChannel = 'ataraxia:models:koboldcpp-status';
+const openLogDirectoryChannel = 'ataraxia:diagnostics:open-log-directory';
 
-export function registerProjectIpc({ ipcMain, application, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, getInterfaceLocale, conversationApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, getMainWindow }) {
+export function registerProjectIpc({ ipcMain, application, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, getInterfaceLocale, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, getMainWindow }) {
   if (typeof ipcMain?.handle !== 'function' || typeof ipcMain?.removeHandler !== 'function'
       || typeof application?.listProjects !== 'function'
       || typeof application?.createProject !== 'function'
@@ -204,6 +207,7 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
       || typeof guiThemeApplication?.getDisplaySettings !== 'function'
       || typeof guiThemeApplication?.setDisplaySettings !== 'function'
       || typeof conversationApplication?.getConversation !== 'function'
+      || typeof messageTokenCountApplication?.countBody !== 'function'
       || typeof conversationExportApplication?.exportSession !== 'function'
       || typeof conversationExportApplication?.saveSessionToFile !== 'function'
       || typeof conversationImportApplication?.importIntoProject !== 'function'
@@ -218,6 +222,7 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
       || typeof clipboard?.writeText !== 'function'
       || typeof conversationApplication?.addRequest !== 'function'
       || typeof conversationApplication?.setCandidateFavorite !== 'function'
+      || typeof conversationApplication?.setEntryVisibility !== 'function'
       || typeof responseRefinementApplication?.preview !== 'function'
       || typeof responseRefinementApplication?.accept !== 'function'
       || typeof responseRefinementApplication?.cancel !== 'function'
@@ -239,6 +244,7 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
       || typeof commandPolicyApplication?.updateAllowedCommands !== 'function'
       || typeof conversationWorkflowApplication !== 'function'
       || typeof conversationWorkflowApplication?.withProjectQuiesced !== 'function'
+      || typeof openLogDirectory !== 'function'
       || typeof getMainWindow !== 'function') {
     throw new TypeError('Project IPC composition is incomplete.');
   }
@@ -251,6 +257,11 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
       throw Object.assign(new Error('Untrusted project IPC sender.'), { code: 'IPC_UNTRUSTED_SENDER' });
     }
   }
+
+  ipcMain.handle(openLogDirectoryChannel, async (event) => {
+    assertTrustedSender(event);
+    return openLogDirectory();
+  });
 
   const pendingConversationImports = new Map();
   const activeTranslations = new Map();
@@ -638,6 +649,10 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     assertTrustedSender(event);
     return conversationApplication.getConversation(projectName, sessionId);
   });
+  ipcMain.handle(countConversationBodyTokensChannel, async (event, input) => {
+    assertTrustedSender(event);
+    return messageTokenCountApplication.countBody(input);
+  });
   ipcMain.handle(canContinueReporterChannel, async (event, projectName, sessionId) => {
     assertTrustedSender(event);
     return conversationWorkflowApplication.canContinueReporter({ projectName, sessionId });
@@ -812,6 +827,10 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
   ipcMain.handle(favoriteConversationCandidateChannel, async (event, projectName, sessionId, requestId, candidateId, isFavorite) => {
     assertTrustedSender(event);
     return conversationApplication.setCandidateFavorite(projectName, sessionId, requestId, candidateId, isFavorite);
+  });
+  ipcMain.handle(setConversationEntryVisibilityChannel, async (event, projectName, sessionId, entryIndex, expectedKind, expectedBody, includedInContext) => {
+    assertTrustedSender(event);
+    return conversationApplication.setEntryVisibility(projectName, sessionId, entryIndex, expectedKind, expectedBody, includedInContext);
   });
   ipcMain.handle(selectConversationCandidateChannel, async (event, projectName, sessionId, entryIndex, requestId, candidateId) => {
     assertTrustedSender(event);
@@ -1121,6 +1140,7 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
   }
 
   return () => {
+    ipcMain.removeHandler(openLogDirectoryChannel);
     for (const controller of activeModelComparisons.values()) controller.abort(new DOMException('Application window closed.', 'AbortError'));
     activeModelComparisons.clear();
     for (const controller of activeTranslations.values()) controller.abort(new DOMException('Application window closed.', 'AbortError'));
@@ -1209,6 +1229,7 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     ipcMain.removeHandler(setSessionArchivedChannel);
     ipcMain.removeHandler(setSessionUnreadChannel);
     ipcMain.removeHandler(getConversationChannel);
+    ipcMain.removeHandler(countConversationBodyTokensChannel);
     ipcMain.removeHandler(canContinueReporterChannel);
     ipcMain.removeHandler(listSessionCheckpointsChannel);
     ipcMain.removeHandler(createSessionCheckpointChannel);
@@ -1224,6 +1245,7 @@ export function registerProjectIpc({ ipcMain, application, sessionApplication, s
     ipcMain.removeHandler(cancelConversationImportChannel);
     ipcMain.removeHandler(addConversationRequestChannel);
     ipcMain.removeHandler(favoriteConversationCandidateChannel);
+    ipcMain.removeHandler(setConversationEntryVisibilityChannel);
     ipcMain.removeHandler(selectConversationCandidateChannel);
     ipcMain.removeHandler(listWorkspaceArtifactsChannel);
     ipcMain.removeHandler(readWorkspaceArtifactChannel);

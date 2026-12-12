@@ -370,7 +370,7 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
     elements.settingsSearch = element(conversationLeft + 16, conversationRight - 16, split ? 24 : projectsBottom + 44, split ? 64 : projectsBottom + 84);
     elements.displaySettings = element(conversationLeft + 16, conversationRight - 16, split ? 80 : projectsBottom + 100, split ? 240 : projectsBottom + 260);
     elements.modelSettings = element(conversationLeft + 16, conversationRight - 16, split ? 256 : projectsBottom + 276, 1180);
-    elements.modelRequestParameters = element(conversationLeft + 32, conversationRight - 32, split ? 700 : projectsBottom + 720, split ? 880 : projectsBottom + 900);
+    elements.modelParameterEditor = element(conversationLeft + 32, conversationRight - 32, split ? 700 : projectsBottom + 720, split ? 880 : projectsBottom + 900);
   }
   elements.projectList.scrollContainers = elements.projectList.bottom > projectsBottom
     ? [{ id: 'project-sidebar', clientHeight: projectsBottom,

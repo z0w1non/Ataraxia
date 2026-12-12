@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createModelComparisonApplication } from '../../src/application/model-comparison-application.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 
 const profiles = [
   { id: 'local-a', name: 'Local A', host: '127.0.0.1', port: 5001, protocol: 'koboldcpp', model_id: '' },
@@ -14,12 +15,18 @@ const conversation = { schema_version: 1, artifact_type: 'conversation', entries
 
 function createApp({ runProfile, current = conversation } = {}) {
   return createModelComparisonApplication({
+    hashText: hashUtf8Sha256,
     getConversation: async () => structuredClone(current),
     getSettings: async () => ({ connection_profiles: profiles, active_connection_profile_id: 'local-a',
       request_parameters: { max_tokens: 512 }, thinking_enabled: true }),
     runProfile, now: (() => { let time = 0; return () => ++time; })(),
   });
 }
+
+test('Model comparison Application requires the hash Port before accepting requests', () => {
+  assert.throws(() => createModelComparisonApplication({ getConversation: async () => conversation,
+    getSettings: async () => ({ connection_profiles: profiles }), runProfile: async () => ({}) }), /ports/u);
+});
 
 test('runs explicitly selected comparison profiles in parallel and preserves partial failures', async () => {
   const started = []; let release;
@@ -51,6 +58,7 @@ test('rejects a stale, nonlatest, unselected, busy, or malformed source before c
   await assert.rejects(wrongSource.compare({ projectName: 'Sample', sessionId: 'session-a', entryIndex: 0,
     requestId: 'request-a', requestText: 'Request', sourceCandidateId: 'candidate-a', selectedProfileIds: ['local-a', 'unselected', 'local-b', 'extra', 'fifth'] }), /two to four/u);
   const busy = createModelComparisonApplication({ getConversation: async () => conversation,
+    hashText: hashUtf8Sha256,
     getSettings: async () => ({ connection_profiles: profiles }), runProfile, isSessionBusy: () => true });
   await assert.rejects(busy.compare({ projectName: 'Sample', sessionId: 'session-a', entryIndex: 0,
     requestId: 'request-a', requestText: 'Request', sourceCandidateId: 'candidate-a', selectedProfileIds: ['local-a', 'local-b'] }), /busy/u);
@@ -63,6 +71,7 @@ test('discards all generated results when the source candidate changes during pa
   changed.entries[0].response_candidates.push({ id: 'c'.repeat(32), response_text: 'Changed answer' });
   changed.entries[0].active_candidate_id = 'c'.repeat(32);
   const app = createModelComparisonApplication({
+    hashText: hashUtf8Sha256,
     getConversation: async () => structuredClone(++reads === 1 ? conversation : changed),
     getSettings: async () => ({ connection_profiles: profiles, active_connection_profile_id: 'local-a',
       request_parameters: {}, thinking_enabled: false }),

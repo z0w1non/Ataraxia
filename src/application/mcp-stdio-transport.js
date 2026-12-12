@@ -1,5 +1,5 @@
-import path from 'node:path';
 import { resolveAllowlistedCommand } from '../domain/command-policy.js';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 import { resolveMcpStdioEnvironment, validateMcpServer } from '../domain/mcp-server.js';
 
 const protocolVersion = '2026-07-28';
@@ -17,7 +17,7 @@ function validateRequest(request) {
     throw invalid('MCP stdio request is invalid or contains client-owned metadata.');
   }
   const serialized = JSON.stringify(request);
-  if (Buffer.byteLength(serialized, 'utf8') > messageLimitBytes) throw new RangeError('MCP stdio request exceeds 1 MiB.');
+  if (utf8ByteLength(serialized) > messageLimitBytes) throw new RangeError('MCP stdio request exceeds 1 MiB.');
   return serialized;
 }
 
@@ -34,7 +34,7 @@ function makeRequest(method, params, id) {
 }
 
 function parseResponseLine(line, maximumBytes) {
-  if (typeof line !== 'string' || Buffer.byteLength(line, 'utf8') > maximumBytes) throw invalid('MCP stdio server emitted an invalid or over-limit line.');
+  if (typeof line !== 'string' || utf8ByteLength(line) > maximumBytes) throw invalid('MCP stdio server emitted an invalid or over-limit line.');
   let message;
   try { message = JSON.parse(line); } catch { throw invalid('MCP stdio server emitted malformed JSON.'); }
   if (!message || typeof message !== 'object' || Array.isArray(message) || message.jsonrpc !== '2.0') {
@@ -59,13 +59,15 @@ function validateResponse(message, expectedId) {
   return message;
 }
 
-export function createMcpStdioTransport({ commandSettings, processPort, workingDirectory, readEnvironment,
+export function createMcpStdioTransport({ commandSettings, processPort, workingDirectory, pathApi, testCommandRegex, readEnvironment,
   createRequestId } = {}) {
   if (!Array.isArray(commandSettings?.allowed_commands) || !processPort
       || typeof processPort.start !== 'function' || typeof processPort.writeLine !== 'function'
       || typeof processPort.readLine !== 'function' || typeof processPort.stop !== 'function'
       || typeof readEnvironment !== 'function' || typeof createRequestId !== 'function'
-      || typeof workingDirectory !== 'string' || !path.isAbsolute(workingDirectory)) {
+      || typeof pathApi?.isAbsolute !== 'function'
+      || typeof testCommandRegex !== 'function'
+      || typeof workingDirectory !== 'string' || !pathApi.isAbsolute(workingDirectory)) {
     throw new TypeError('MCP stdio transport requires Harness policy, process ports, an absolute working directory, and environment/ID ports.');
   }
 
@@ -81,7 +83,7 @@ export function createMcpStdioTransport({ commandSettings, processPort, workingD
     const command = await resolveAllowlistedCommand(commandSettings, {
       command_id: server.command_id,
       arguments: server.arguments,
-    });
+    }, testCommandRegex);
     const environment = resolveMcpStdioEnvironment(server, readEnvironment);
     if (signal?.aborted) throw Object.assign(new Error('MCP stdio operation was cancelled before process startup.'), { name: 'AbortError' });
     let session;
@@ -91,7 +93,7 @@ export function createMcpStdioTransport({ commandSettings, processPort, workingD
       let nextId = createRequestId();
       async function exchange(message) {
         const line = JSON.stringify(message);
-        if (Buffer.byteLength(line, 'utf8') > messageLimitBytes) throw new RangeError('MCP stdio request exceeds 1 MiB.');
+        if (utf8ByteLength(line) > messageLimitBytes) throw new RangeError('MCP stdio request exceeds 1 MiB.');
         await processPort.writeLine(session, line, signal);
         for (let attempt = 0; attempt < 33; attempt += 1) {
           if (signal?.aborted) throw Object.assign(new Error('MCP stdio operation was cancelled.'), { name: 'AbortError' });

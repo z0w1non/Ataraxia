@@ -8,11 +8,18 @@ import { createNodeAgentRuntime } from '../src/composition/node-agent-runtime.js
 import { createProjectStore } from '../src/application/project-store.js';
 import { createSessionApplication } from '../src/application/session-application.js';
 import { createSessionStore } from '../src/application/session-store.js';
+import { createConversationStore } from '../src/application/conversation-store.js';
+import { createConversationApplication } from '../src/application/conversation-application.js';
+import { createConversationExportApplication } from '../src/application/conversation-export-application.js';
+import { createConversationImportApplication } from '../src/application/conversation-import-application.js';
 import { validateModelRequestParameters } from '../src/application/model-settings-application.js';
 import { resolveInterfaceLocaleName } from '../src/domain/interface-language.js';
+import { createPromptInspectionCapture, formatPromptInspection } from '../src/domain/prompt-inspection.js';
 import { createDiagnosticLogger } from '../src/platform/diagnostic-logger.js';
 import { createNodeFileSystemAdapter } from '../src/platform/node-file-system-adapter.js';
+import { createConversationImportFileReader } from '../src/platform/conversation-import-file-reader.js';
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
+import { hashUtf8Sha256 } from '../src/platform/node-sha256.js';
 import { resolveNodeUserDataRoot } from '../src/platform/node-user-data-path.js';
 import { parseCliCommand, runCliCommand } from '../src/cli/commands.js';
 
@@ -47,18 +54,57 @@ export async function runAtaraxiaCli({ args = process.argv.slice(2), env = proce
   const projectStore = createProjectStore({ root: path.join(userDataRoot, 'projects'), fileSystem, paths });
   const sessionStore = createSessionStore({ root: path.join(userDataRoot, 'projects'), fileSystem, paths,
     roleContracts, locale, createId: randomUUID, validateParameterPreset: validateModelRequestParameters });
+  const conversationStore = createConversationStore({ root: path.join(userDataRoot, 'projects'), fileSystem, paths, createId: randomUUID });
+  const conversationApplication = createConversationApplication(conversationStore);
   const sessionApplication = createCliSessionApplication({ projectStore,
-    sessionApplication: createSessionApplication(sessionStore) });
+    sessionApplication: createSessionApplication(sessionStore, { createBranchId: randomUUID }) });
   const logger = createDiagnosticLogger({ logDirectory: path.join(userDataRoot, 'logs') });
+  const workflowDebugLogPath = command.workflowDebugLogPath
+    ? paths.pathApi.resolve(command.workflowDebugLogPath)
+    : paths.pathApi.join(userDataRoot, 'logs', 'gui-workflow-debug.jsonl');
+  const workflowLogger = createDiagnosticLogger({ logDirectory: paths.pathApi.dirname(workflowDebugLogPath),
+    fileName: paths.pathApi.basename(workflowDebugLogPath) });
+  let runtime;
   try {
     logger.write('node-cli-started', { command: command.command, project: command.projectName ?? appConfig.project_name ?? '' });
-    const runtime = command.command === 'new' ? null : await createNodeAgentRuntime({ userDataRoot, repositoryRoot,
-      configurationPath: configPath, applicationConfig: appConfig, fileSystem, paths, logger, platform, ...runtimeOptions });
+    runtime = ['new', 'history'].includes(command.command) ? null : await createNodeAgentRuntime({ userDataRoot, repositoryRoot,
+      configurationPath: configPath, applicationConfig: appConfig, fileSystem, paths, logger, workflowLogger, platform, ...runtimeOptions });
+    const conversationExportApplication = runtime ? createConversationExportApplication({
+      listSessions: (project) => runtime.sessionApplication.listSessions(project),
+      getConversation: (...args) => runtime.conversationApplication.getConversation(...args),
+      getExecutionData: (...args) => runtime.sessionExecutionStore.getExecutionData(...args),
+    }) : undefined;
+    const conversationImportApplication = runtime ? createConversationImportApplication({
+      createImportedSession: (...args) => runtime.sessionApplication.createImportedSession(...args),
+      createId: randomUUID,
+      hashText: hashUtf8Sha256,
+    }) : undefined;
+    const conversationImportFileReader = command.command === 'import' ? createConversationImportFileReader({ fileSystem }) : undefined;
     const result = await runCliCommand({ args, defaultProjectName: appConfig.project_name,
-      sessionApplication, ...(runtime ? { executionStore: runtime.sessionExecutionStore,
-        workflowApplication: (input) => runtime.workflowApplication({ ...input, config: runtime.getCompletionConfig() }),
+      sessionApplication, conversationApplication, ...(runtime ? { conversationExportApplication,
+        snapshotManagementApplication: runtime.snapshotManagementApplication,
+        sessionRecoveryApplication: runtime.sessionRecoveryApplication,
+        executionStore: runtime.sessionExecutionStore,
+        ...(conversationImportApplication ? { conversationImportApplication } : {}),
+        ...(conversationImportFileReader ? { conversationImportFileReader } : {}),
+        workflowApplication: async (input) => {
+          const { capturePromptInspection = false, ...workflowInput } = input;
+          const capture = capturePromptInspection ? createPromptInspectionCapture({ enabled: true }) : null;
+          const result = await runtime.conversationWorkflowApplication({ ...workflowInput, config: runtime.getCompletionConfig(),
+            ...(capture ? { onPromptInspectionEvent: (event) => capture.record(event) } : {}) });
+          if (!capture) return result;
+          const events = capture.finish();
+          return { ...result, prompt_inspection: { events, text: formatPromptInspection(events) } };
+        },
       } : {}), writeOutput: (text) => stdout.write(text) });
-    logger.write(command.command === 'new' ? 'node-cli-session-created' : 'node-cli-workflow-finished', {
+    const eventName = command.command === 'new' ? 'node-cli-session-created'
+      : command.command === 'history' ? 'node-cli-history-read'
+        : command.command === 'rollback' ? 'node-cli-session-rollback'
+        : command.command === 'export' ? 'node-cli-conversation-exported'
+          : command.command === 'import' ? 'node-cli-conversation-imported'
+        : command.command.startsWith('checkpoint') || command.command === 'checkpoints' ? 'node-cli-checkpoint-operation'
+          : 'node-cli-workflow-finished';
+    logger.write(eventName, {
       project: result.project, session_id: result.session_id, ...(result.complete === undefined ? {} : { complete: result.complete }),
     });
     return result;
@@ -66,6 +112,9 @@ export async function runAtaraxiaCli({ args = process.argv.slice(2), env = proce
     try { logger.writeError('node-cli-failed', error); } catch {}
     stderr.write(`Ataraxia CLI failed${error?.code ? ` (${error.code})` : ''}. Log: ${logger.getLogPath()}\n`);
     throw error;
+  } finally {
+    try { await runtime?.dispose?.(); }
+    catch (error) { try { logger.writeError('node-cli-runtime-dispose-failed', error); } catch {} }
   }
 }
 

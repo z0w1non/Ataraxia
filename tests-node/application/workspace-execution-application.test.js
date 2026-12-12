@@ -2,9 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createWorkspaceExecutionApplication } from '../../src/application/workspace-execution-application.js';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+
+const testCommandRegex = (pattern, input) => new RegExp(pattern).test(input);
+const hashText = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
 function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_out: false }, onUnsupportedReferenceExtensions = () => {},
-  onReferenceExtractionFailures = () => {}, getEmbeddingProfile, embedWorkspaceTexts, referenceFile, explicitReferences } = {}) {
+  onReferenceExtractionFailures = () => {}, getEmbeddingProfile, embedWorkspaceTexts, referenceFile, explicitReferences,
+  paths = createNodePathAdapter() } = {}) {
   const calls = [];
   const resolveWorkspace = async (input) => { calls.push(['resolve', input.projectName, input.sessionId]); return '/synthetic/session/workspace'; };
   const workspaceChanges = {
@@ -31,13 +36,14 @@ function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_
   const commandRule = { id: 'git_status', executable: 'git', arguments_regex: '^status$', timeout_seconds: 5 };
   const commandSettings = { allowed_commands: [commandRule] };
   return { calls, application: createWorkspaceExecutionApplication({
-    resolveWorkspace, workspaceChanges,
+    resolveWorkspace, workspaceChanges, paths,
     commandSettings,
+    testCommandRegex,
     processRunner: { async run(command, cwd) { calls.push(['run', cwd, command]); return structuredClone(runnerResult); } },
     getEmbeddingProfile, embedWorkspaceTexts,
     workspaceSettings: { max_file_bytes: 64, max_total_bytes: 128, reference_max_file_bytes: 1024,
       reference_max_total_bytes: 2048, reference_max_files: 10, ignored_directories: ['.git'] },
-    hashText: (text) => createHash('sha256').update(text, 'utf8').digest('hex'), onUnsupportedReferenceExtensions, onReferenceExtractionFailures,
+    hashText, onUnsupportedReferenceExtensions, onReferenceExtractionFailures,
   }) };
 }
 
@@ -59,6 +65,30 @@ test('puts only validated explicitly selected documents into user-facing role co
     assert.equal(internal.context, undefined);
     assert.equal(calls.some(([kind]) => kind === 'read_explicit'), false);
   }
+});
+
+test('deduplicates explicit and searched references using injected OS path identity', async () => {
+  const referenceFile = () => ({ path: 'docs/guide.md', sha256: 'd'.repeat(64), content_available: true,
+    content: 'case distinct handbook procedures', already_in_workspace_snapshot: false });
+  const explicitReferences = [{ path: 'docs/Guide.md', line_start: 1, line_end: 1,
+    source_sha256: 'b'.repeat(64), content_sha256: 'c'.repeat(64), source_members: [], source_pages: [],
+    content: 'explicit selected material', already_in_workspace_snapshot: false, matched_terms: [],
+    retrieval_mode: 'explicit_attachment', is_explicit_attachment: true }];
+  const request = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
+    input: { goal: 'case distinct handbook procedures' }, referenceAttachments: { paths: ['docs/Guide.md'],
+      expectedSourceHashes: { 'docs/Guide.md': 'b'.repeat(64) } } };
+
+  const posix = setup({ paths: createNodePathAdapter({ platform: 'linux' }), referenceFile, explicitReferences });
+  const posixInput = await posix.application.prepareRoleInput(request);
+  assert.match(posixInput.context, /docs\/guide\.md:1-1/u,
+    'POSIX must keep a case-distinct automatic reference beside the explicit attachment');
+  assert.match(posixInput.context, /docs\/Guide\.md:1-1/u);
+
+  const windows = setup({ paths: createNodePathAdapter({ platform: 'win32' }), referenceFile, explicitReferences });
+  const windowsInput = await windows.application.prepareRoleInput(request);
+  assert.match(windowsInput.context, /docs\/Guide\.md:1-1/u);
+  assert.doesNotMatch(windowsInput.context, /docs\/guide\.md:1-1/u,
+    'Windows must treat case-only path spellings as the same selected file');
 });
 
 test('fails selected attachment preparation before role execution when selection hashes are stale', async () => {
@@ -91,7 +121,7 @@ test('adds persisted knowledge evidence only to eligible role input and propagat
     workspaceChanges: {
       async readWorkspaceFiles() { return []; },
       async prepareChanges() { return []; }, async commitChanges() { return { files_changed: [] }; },
-    }, commandSettings: {}, processRunner: { async run() { return { timed_out: false, exit_code: 0 }; } },
+    }, commandSettings: {}, testCommandRegex, processRunner: { async run() { return { timed_out: false, exit_code: 0 }; } },
     getKnowledgeEvidence: async (input) => { calls.push(input); return [{ id: 'n1', title: 'Note', content: 'Evidence',
       source: 'fixture', matched_keywords: ['topic'], activation_depth: 0, triggered_by_note_ids: [] }]; },
   });
@@ -106,7 +136,7 @@ test('adds persisted knowledge evidence only to eligible role input and propagat
   const failing = createWorkspaceExecutionApplication({
     resolveWorkspace: async () => '/synthetic/session/workspace', workspaceChanges: {
       async readWorkspaceFiles() { return []; }, async prepareChanges() { return []; }, async commitChanges() { return { files_changed: [] }; },
-    }, commandSettings: {}, processRunner: { async run() {} },
+    }, commandSettings: {}, testCommandRegex, processRunner: { async run() {} },
     getKnowledgeEvidence: async () => { throw new Error('catalog rejected'); },
   });
   await assert.rejects(failing.prepareRoleInput({ projectName: 'P', sessionId: 'session-x', task: {},
@@ -209,9 +239,9 @@ test('recovers the workspace journal and fails when an approved process exits un
     command_id: 'git_status', exit_code: 2, timed_out: false, stdout: '', stderr: 'failure',
   } });
   const task = { approved_command_ids: ['git_status'], approved_command_policy_hashes: {
-    git_status: createHash('sha256').update(JSON.stringify({
+    git_status: hashText(JSON.stringify({
       id: 'git_status', executable: 'git', arguments_regex: '^status$', timeout_seconds: 5,
-    })).digest('hex'),
+    })),
   } };
   const validation = await application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task, result: {
     file_changes: [{ path: 'a.txt' }], commands: [{ command_id: 'git_status', arguments: ['status'] }],

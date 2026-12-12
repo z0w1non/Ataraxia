@@ -1,4 +1,5 @@
 import { validateMcpServerCatalog } from '../domain/mcp-server.js';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 
 function invalid(message) { return Object.assign(new TypeError(message), { code: 'MCP_PROMPT_INVALID' }); }
 const identifier = /^[A-Za-z0-9_.-]{1,128}$/u;
@@ -23,7 +24,7 @@ function parsePromptCatalog(response, id) {
     if (typeof title !== 'string' || title.length > 120 || typeof description !== 'string' || description.length > 4000) throw invalid('MCP prompt metadata is oversized.');
     const properties = Object.fromEntries(args.map((arg) => [arg.name, { type: 'string', maxLength: 32_768, title: arg.title, description: arg.description }]));
     const inputSchema = { type: 'object', properties, required: args.filter((arg) => arg.required).map((arg) => arg.name), additionalProperties: false };
-    if (Buffer.byteLength(JSON.stringify(inputSchema), 'utf8') > 65_536) throw invalid('MCP prompt schema exceeds 64 KiB.');
+    if (utf8ByteLength(JSON.stringify(inputSchema)) > 65_536) throw invalid('MCP prompt schema exceeds 64 KiB.');
     return { name: prompt.name, title, description, arguments: args, inputSchema };
   });
 }
@@ -35,7 +36,7 @@ function parsePromptResult(response, id) {
   for (const message of response.result.messages) {
     if (!message || !['user', 'assistant'].includes(message.role) || !message.content || message.content.type !== 'text'
         || typeof message.content.text !== 'string') throw invalid('MCP prompt response must contain user/assistant text only.');
-    const size = Buffer.byteLength(message.content.text, 'utf8');
+    const size = utf8ByteLength(message.content.text);
     if (size > 65_536 || (bytes += size) > 262_144) throw invalid('MCP prompt response exceeds its text limits.');
     messages.push({ role: message.role, text: message.content.text });
   }
@@ -80,7 +81,7 @@ export function createMcpPromptApplication({ getServers, sendRequest, createRequ
     } finally { await finishTransport(server, context); }
   }
   async function getPrompt(serverId, promptName, args, { signal } = {}) {
-    if (!args || typeof args !== 'object' || Array.isArray(args) || Buffer.byteLength(JSON.stringify(args), 'utf8') > 65_536) throw invalid('MCP prompt arguments must be a bounded JSON object.');
+    if (!args || typeof args !== 'object' || Array.isArray(args) || utf8ByteLength(JSON.stringify(args)) > 65_536) throw invalid('MCP prompt arguments must be a bounded JSON object.');
     const server = await resolveServer(serverId); const context = {};
     try {
       const catalog = await listPrompts(server, { sendRequest, createRequestId, signal, context });

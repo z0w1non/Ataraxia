@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getConversationImportChoices, importConversation } from '../../src/domain/conversation-import.js';
+import { getConversationImportChoices as getChoices, importConversation as importRaw } from '../../src/domain/conversation-import.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
+
+const getConversationImportChoices = (input) => getChoices({ ...input, hashText: hashUtf8Sha256 });
+const importConversation = (input) => importRaw({ ...input, hashText: hashUtf8Sha256 });
 
 function createIds() {
   let index = 1;
@@ -276,6 +280,15 @@ test('Open WebUI標準・legacy exportはcurrentId枝を復元しタグとpin/ar
   const legacy = importConversation({ content: payload, format: 'json', conversationId: choices[1].id, createId: createIds() });
   assert.deepEqual(legacy.conversation.entries.map((entry) => entry.body), ['Legacy message']);
   assert.deepEqual(legacy.session_metadata, { tags: [], pinned: false, archived: false });
+});
+
+test('Open WebUIの安定ID生成はhashText portを要求しSHA-256結果を維持する', () => {
+  const content = JSON.stringify({ title: 'Open WebUI', history: { currentId: 'm', messages: {
+    m: { id: 'm', parentId: null, childrenIds: [], role: 'user', content: 'text' },
+  } } });
+  assert.throws(() => getChoices({ content, format: 'json' }), /hashText/);
+  assert.equal(getConversationImportChoices({ content, format: 'json' })[0].id,
+    `openwebui-00000-${hashUtf8Sha256(JSON.stringify(JSON.parse(content))).slice(0, 16).toUpperCase()}`);
 });
 
 test('Open WebUIタグとpinned・archived型を厳格に検証し、不整合message mapを拒否する', () => {

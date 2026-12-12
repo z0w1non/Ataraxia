@@ -5,6 +5,67 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, readdir, rm, writeFile } fro
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { createNodeFileSystemAdapter } from '../../src/platform/node-file-system-adapter.js';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+
+for (const { platform, root, project, sibling } of [
+  { platform: 'win32', root: 'C:\\synthetic\\projects', project: 'C:\\synthetic\\projects\\Research', sibling: 'C:\\synthetic\\projects-old\\Research' },
+  { platform: 'darwin', root: '/synthetic/projects', project: '/synthetic/projects/Research', sibling: '/synthetic/projects-old/Research' },
+  { platform: 'linux', root: '/synthetic/projects', project: '/synthetic/projects/Research', sibling: '/synthetic/projects-old/Research' },
+]) {
+  test(`uses the injected ${platform} Node Path Adapter grammar for safe project deletion checks`, async () => {
+    const inspected = [];
+    const removed = [];
+    const adapter = createNodeFileSystemAdapter({
+      pathApi: createNodePathAdapter({ platform }).pathApi,
+      inspectDirectory: async (target) => {
+        inspected.push(target);
+        return { isDirectory: () => true, isSymbolicLink: () => false };
+      },
+      readDirectory: async () => [],
+      removePath: async (target, options) => removed.push([target, options]),
+    });
+
+    await adapter.removeProjectDirectory(root, project);
+
+    assert.deepEqual(inspected, [root, project]);
+    assert.deepEqual(removed, [[project, { recursive: true, force: false }]]);
+    await assert.rejects(adapter.removeProjectDirectory(root, sibling), { code: 'UNSAFE_PROJECT_PATH' });
+    assert.deepEqual(inspected, [root, project], 'sibling-prefix rejection must happen before filesystem access');
+    assert.deepEqual(removed, [[project, { recursive: true, force: false }]]);
+  });
+}
+
+for (const { platform, filePath, temporaryPath } of [
+  { platform: 'win32', filePath: 'C:\\synthetic\\project.json', temporaryPath: 'C:\\synthetic\\.project.json.path-id.tmp' },
+  { platform: 'darwin', filePath: '/synthetic/project.json', temporaryPath: '/synthetic/.project.json.path-id.tmp' },
+  { platform: 'linux', filePath: '/synthetic/project.json', temporaryPath: '/synthetic/.project.json.path-id.tmp' },
+]) {
+  test(`builds atomic JSON staging paths through the injected ${platform} path grammar`, async () => {
+    const calls = [];
+    const adapter = createNodeFileSystemAdapter({
+      pathApi: createNodePathAdapter({ platform }).pathApi,
+      createTemporaryId: () => 'path-id',
+      openFile: async (target, flags) => {
+        calls.push(['open', target, flags]);
+        return {
+          async writeFile(contents, options) { calls.push(['write', contents, options.encoding]); },
+          async sync() { calls.push(['sync']); },
+          async close() { calls.push(['close']); },
+        };
+      },
+      renameFile: async (source, destination) => calls.push(['rename', source, destination]),
+      removeFile: async (target) => calls.push(['remove', target]),
+    });
+
+    await adapter.writeJsonAtomically(filePath, { ready: true });
+
+    assert.deepEqual(calls, [
+      ['open', temporaryPath, 'wx'],
+      ['write', '{\n  "ready": true\n}\n', 'utf8'],
+      ['sync'], ['close'], ['rename', temporaryPath, filePath],
+    ]);
+  });
+}
 
 test('adapts directory entries while distinguishing links from directories', async () => {
   const adapter = createNodeFileSystemAdapter({
@@ -19,6 +80,24 @@ test('adapts directory entries while distinguishing links from directories', asy
     { name: 'project', isDirectory: true, isSymbolicLink: false },
     { name: 'linked-project', isDirectory: false, isSymbolicLink: true },
   ]);
+});
+
+test('skips a directory entry that disappears between enumeration and inspection', async () => {
+  let inspected = 0;
+  const adapter = createNodeFileSystemAdapter({
+    inspectDirectory: async (target) => {
+      if (target === '/synthetic') return { isDirectory: () => true, isSymbolicLink: () => false };
+      inspected += 1;
+      if (target.endsWith('snapshot-ch.tmp')) throw Object.assign(new Error('renamed during inspection'), { code: 'ENOENT' });
+      return { isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false, size: 17 };
+    },
+    readDirectory: async () => [{ name: 'snapshot-ch.tmp' }, { name: 'snapshot-ready.json' }],
+  });
+
+  assert.deepEqual(await adapter.listEntries('/synthetic'), [
+    { name: 'snapshot-ready.json', isDirectory: false, isFile: true, isSymbolicLink: false, size: 17 },
+  ]);
+  assert.equal(inspected, 2);
 });
 
 test('returns filesystem free bytes through bigint statfs values', async () => {
@@ -186,9 +265,13 @@ test('atomically replaces project JSON through a unique same-directory temporary
   const calls = [];
   const adapter = createNodeFileSystemAdapter({
     createTemporaryId: () => 'owned-id',
-    writeFileContents: async (filePath, contents, options) => {
-      calls.push(['write', filePath, options.flag]);
-      files.set(filePath, contents);
+    openFile: async (filePath, flags) => {
+      calls.push(['open', filePath, flags]);
+      return {
+        async writeFile(contents, options) { calls.push(['write', filePath, options.encoding]); files.set(filePath, contents); },
+        async sync() { calls.push(['sync', filePath]); },
+        async close() { calls.push(['close', filePath]); },
+      };
     },
     renameFile: async (from, to) => {
       calls.push(['rename', from, to]);
@@ -203,16 +286,77 @@ test('atomically replaces project JSON through a unique same-directory temporary
   assert.equal(files.get('/synthetic/project.json'), '{\n  "core_workflow_enabled": false\n}\n');
   assert.equal(files.has(path.join('/synthetic', '.project.json.owned-id.tmp')), false);
   assert.deepEqual(calls, [
-    ['write', path.join('/synthetic', '.project.json.owned-id.tmp'), 'wx'],
+    ['open', path.join('/synthetic', '.project.json.owned-id.tmp'), 'wx'],
+    ['write', path.join('/synthetic', '.project.json.owned-id.tmp'), 'utf8'],
+    ['sync', path.join('/synthetic', '.project.json.owned-id.tmp')],
+    ['close', path.join('/synthetic', '.project.json.owned-id.tmp')],
     ['rename', path.join('/synthetic', '.project.json.owned-id.tmp'), '/synthetic/project.json'],
   ]);
+});
+
+test('syncs atomic JSON temporary contents before closing and replacing the destination', async () => {
+  const files = new Map([['/synthetic/project.json', 'old']]);
+  const calls = [];
+  const adapter = createNodeFileSystemAdapter({
+    createTemporaryId: () => 'durable-id',
+    openFile: async (filePath, flags) => {
+      calls.push(['open', filePath, flags]);
+      return {
+        async writeFile(contents, options) {
+          calls.push(['write', filePath, options.encoding]);
+          files.set(filePath, contents);
+        },
+        async sync() { calls.push(['sync', filePath]); },
+        async close() { calls.push(['close', filePath]); },
+      };
+    },
+    renameFile: async (from, to) => {
+      calls.push(['rename', from, to]);
+      files.set(to, files.get(from));
+      files.delete(from);
+    },
+    removeFile: async (filePath) => files.delete(filePath),
+  });
+
+  await adapter.writeJsonAtomically('/synthetic/project.json', { core_workflow_enabled: false });
+
+  const temporary = path.join('/synthetic', '.project.json.durable-id.tmp');
+  assert.equal(files.get('/synthetic/project.json'), '{\n  "core_workflow_enabled": false\n}\n');
+  assert.deepEqual(calls, [
+    ['open', temporary, 'wx'], ['write', temporary, 'utf8'], ['sync', temporary], ['close', temporary],
+    ['rename', temporary, '/synthetic/project.json'],
+  ]);
+});
+
+test('preserves the original JSON and removes the staged file when syncing fails', async () => {
+  const files = new Map([['/synthetic/project.json', 'original']]);
+  const calls = [];
+  const syncError = Object.assign(new Error('synthetic disk flush failure'), { code: 'EIO' });
+  const adapter = createNodeFileSystemAdapter({
+    createTemporaryId: () => 'sync-failure-id',
+    openFile: async (filePath) => ({
+      async writeFile(contents) { files.set(filePath, contents); },
+      async sync() { calls.push('sync'); throw syncError; },
+      async close() { calls.push('close'); },
+    }),
+    renameFile: async () => { calls.push('rename'); throw new Error('must not replace before sync succeeds'); },
+    removeFile: async (filePath) => { calls.push('remove'); files.delete(filePath); },
+  });
+
+  await assert.rejects(adapter.writeJsonAtomically('/synthetic/project.json', { value: 'new' }), syncError);
+  assert.equal(files.get('/synthetic/project.json'), 'original');
+  assert.equal(files.has('/synthetic/.project.json.sync-failure-id.tmp'), false);
+  assert.deepEqual(calls, ['sync', 'close', 'remove']);
 });
 
 test('keeps the original JSON intact and removes the temporary file after a failed replace', async () => {
   const files = new Map([['/synthetic/project.json', 'original']]);
   const adapter = createNodeFileSystemAdapter({
     createTemporaryId: () => 'owned-id',
-    writeFileContents: async (filePath, contents) => files.set(filePath, contents),
+    openFile: async (filePath) => ({
+      async writeFile(contents) { files.set(filePath, contents); },
+      async sync() {}, async close() {},
+    }),
     renameFile: async () => { throw new Error('replace failed'); },
     removeFile: async (filePath) => files.delete(filePath),
   });
@@ -227,7 +371,10 @@ test('retries bounded transient Windows EPERM while replacing JSON and preserves
   let attempts = 0;
   const adapter = createNodeFileSystemAdapter({
     platform: 'win32', createTemporaryId: () => 'retry-id',
-    writeFileContents: async (filePath, contents) => files.set(filePath, contents),
+    openFile: async (filePath) => ({
+      async writeFile(contents) { files.set(filePath, contents); },
+      async sync() {}, async close() {},
+    }),
     renameFile: async (from, to) => {
       attempts += 1;
       if (attempts < 3) throw Object.assign(new Error('temporary Windows sharing violation'), { code: 'EPERM' });

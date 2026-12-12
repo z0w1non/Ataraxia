@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { summarizePackagedGuiSmokeOutput } from './packaged-gui-smoke-summary.js';
+
+const packagedRunner = await readFile(new URL('../run-packaged-electron-smoke.js', import.meta.url), 'utf8');
 
 function measuredSearchField(visible, left, top, width) {
   return visible ? { visible: true,
@@ -29,11 +32,23 @@ const guiSummary = {
   result: 'pass',
   relatedConversationSearch: true,
   sessionSummary: true,
+  sessionHoverPreview: true,
+  conversationQuoteInsertion: true,
+  narrationPassed: true,
   checks: { count: 301, failed: [] },
+  operationCoverage: { unverifiedCurrentControlCount: 0 },
+  crossLocaleOperationCoverage: { unoperatedInteractiveStableControlCount: 0,
+    unoperatedUnkeyedControlCount: 0, ambiguousStableKeyCount: 0 },
   startupFailureLogged: true,
   startupFailureExitCode: 1,
+  startupFailureDefaultPathUsed: true,
+  startupFailureLogPath: 'C:\\SyntheticLocalAppData\\Ataraxia\\logs\\ataraxia-startup.jsonl',
   conversationImports: { openWebUiJson: true, sillyTavernJsonl: true, ataraxiaJsonl: true,
     libreChatJson: true, chatGptZip: true, chatGptZipCancelPreservedSessions: true },
+  conversationContextVisibility: { requestExcludedAndPersisted: true, requestRestoredAndPersisted: true,
+    reportExcludedAndPersisted: true, reportRestoredAndPersisted: true },
+  conversationMarkdownRendering: true,
+  knowledgeNotes: { characterCardJson: { previewShown: true, cancelPreserved: true, persisted: true } },
   accessibility: {
     dialogs: { expectedCount: 30, observedCount: 30,
       expectedIds: Array.from({ length: 30 }, (_, index) => `dialog-${index}`),
@@ -45,7 +60,7 @@ const guiSummary = {
       samples: Array.from({ length: 6 }, (_, index) => ({
       id: `confirmation-${index}`, initialFocusIsCancel: true, escapeCloses: true })) },
   },
-  englishLocale: { passed: true, language: 'en',
+  englishLocale: { passed: true, language: 'en', elapsedMs: 1234,
     operationCoverage: { allVisibleEnabledControlsOperated: true,
       unoperatedVisibleEnabledControlCount: 0 },
     sessionSearch: { noMatch: true, busyWhilePending: true, idleAfterCompletion: true, clearSettled: true },
@@ -98,7 +113,14 @@ test('packaged GUI smoke preserves measured responsive and high-zoom dialog evid
   assert.equal(result.checkCount, 301);
   assert.equal(result.startupFailureLogged, true);
   assert.equal(result.startupFailureExitCode, 1);
+  assert.equal(result.startupFailureDefaultPathUsed, true);
+  assert.equal(result.startupFailureLogPath, guiSummary.startupFailureLogPath);
+  assert.deepEqual(result.operationCoverage, { sourceUnverified: 0,
+    crossLocaleUnoperatedInteractive: 0, crossLocaleUnkeyed: 0, crossLocaleAmbiguous: 0 });
+  assert.equal(result.englishLocale.elapsedMs, 1234);
   assert.deepEqual(result.conversationImports, guiSummary.conversationImports);
+  assert.deepEqual(result.conversationContextVisibility, guiSummary.conversationContextVisibility);
+  assert.equal(result.conversationMarkdownRendering, true);
   assert.equal(result.searchInputs.length, 6);
   assert.equal(result.searchInputs.find((sample) => sample.name === 'zoom-settings').searchInputs.settings.input.h, 44);
   assert.deepEqual(result.layoutSamples[0], {
@@ -123,13 +145,38 @@ test('packaged GUI smoke preserves measured responsive and high-zoom dialog evid
       controls: guiSummary.zoomedOpenedDialogs.samples[0].controls }] });
 });
 
+test('packaged GUI smoke rejects a missing narration outcome even when other checks pass', () => {
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify({ ...guiSummary, narrationPassed: false })}`),
+    /narration start\/stop or explicit unavailable state/u);
+});
+
+test('packaged GUI smoke requires and reports all persisted conversation context visibility actions', () => {
+  for (const name of Object.keys(guiSummary.conversationContextVisibility)) {
+    const incomplete = structuredClone(guiSummary);
+    incomplete.conversationContextVisibility[name] = false;
+    assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
+      /all persisted conversation context visibility actions/u);
+  }
+  assert.deepEqual(summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(guiSummary)}`).conversationContextVisibility,
+    guiSummary.conversationContextVisibility);
+});
+
+test('packaged GUI smoke rejects unresolved cross-locale operation coverage', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.crossLocaleOperationCoverage.unoperatedUnkeyedControlCount = 1;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
+    /cross-locale interactive operation coverage/u);
+});
+
 test('packaged GUI smoke rejects a missing startup-failure log or nonzero exit result', () => {
   for (const mutation of [
     { startupFailureLogged: false },
     { startupFailureExitCode: 0 },
+    { startupFailureDefaultPathUsed: false },
+    { startupFailureLogPath: null },
   ]) {
     assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify({ ...guiSummary, ...mutation })}`),
-      /startup failure log and nonzero process exit evidence/u);
+      /LOCALAPPDATA startup failure log path and nonzero process exit evidence/u);
   }
 });
 
@@ -152,6 +199,27 @@ test('packaged GUI smoke requires Session summary edit, generation, save, and re
   incomplete.sessionSummary = false;
   assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}\n`),
     /session summary edit/u);
+});
+
+test('packaged GUI smoke requires Session hover preview content, placement, and read-only evidence', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.sessionHoverPreview = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}\n`),
+    /session hover preview request\/response/u);
+});
+
+test('packaged GUI smoke requires actual conversation quote insertion without sending', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.conversationQuoteInsertion = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}\n`),
+    /conversation quote selection/u);
+});
+
+test('packaged GUI smoke requires Chromium Markdown DOM, safety and storage readback', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.conversationMarkdownRendering = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}\n`),
+    /Chromium Markdown block rendering/u);
 });
 
 test('packaged GUI smoke rejects missing dialog computed-style evidence', () => {
@@ -177,6 +245,28 @@ test('packaged GUI summary rejects a missing or undersized shared search field m
   undersized.layout.searchInputs.samples.find((sample) => sample.name === 'minimum-settings').searchInputs.settings.input.h = 42;
   assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(undersized)}\n`),
     /two-column search field geometry/u);
+});
+
+test('packaged GUI smoke requires and reports JSON Lorebook preview, cancel, and persistence gates', () => {
+  const summary = summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(guiSummary)}\n`);
+  assert.deepEqual(summary.knowledgeNotes.characterCardJson,
+    { previewShown: true, cancelPreserved: true, persisted: true });
+  for (const field of ['previewShown', 'cancelPreserved', 'persisted']) {
+    const missing = structuredClone(guiSummary);
+    missing.knowledgeNotes.characterCardJson[field] = false;
+    assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(missing)}\n`), /JSON Character Card Lorebook GUI evidence/u);
+  }
+  const missingGroup = structuredClone(guiSummary);
+  delete missingGroup.knowledgeNotes;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(missingGroup)}\n`), /JSON Character Card Lorebook GUI evidence/u);
+});
+
+test('配布smoke最終JSONへ個別のJSON Lorebook証拠を転記する', () => {
+  const start = packagedRunner.indexOf('const packagedGuiSummary = {');
+  const end = packagedRunner.indexOf('\n  };', start);
+  assert.ok(start >= 0 && end > start);
+  assert.match(packagedRunner.slice(start, end), /knowledgeNotes:\s*packagedGuiEvidence\.knowledgeNotes/u,
+    '配布smoke最終結果へJSON Lorebookの個別gateを残してください');
 });
 
 test('packaged GUI smoke rejects missing or failing per-dialog accessibility evidence', () => {

@@ -1,13 +1,16 @@
-import { createHash } from 'node:crypto';
 import {
   createPersonalMemoryCatalog, findPersonalMemories, formatPersonalMemoryForComposer,
   parsePersonalMemoryCatalog, validatePersonalMemoryCatalog,
 } from '../domain/personal-memory.js';
 
-const fingerprint = (catalog) => createHash('sha256').update(JSON.stringify(catalog), 'utf8').digest('hex');
-
-export function createPersonalMemoryApplication({ loadCatalog, saveCatalog } = {}) {
+export function createPersonalMemoryApplication({ loadCatalog, saveCatalog, hashText } = {}) {
   if (typeof loadCatalog !== 'function' || typeof saveCatalog !== 'function') throw new TypeError('Personal memory application ports are incomplete.');
+  if (typeof hashText !== 'function') throw new TypeError('Personal memory application requires a hash port.');
+  const fingerprint = (catalog) => {
+    const value = hashText(JSON.stringify(catalog));
+    if (typeof value !== 'string' || !/^[a-f0-9]{64}$/u.test(value)) throw new TypeError('Personal memory hash port returned an invalid SHA-256 digest.');
+    return value;
+  };
   async function currentCatalog() {
     const value = await loadCatalog();
     if (value === null || value === undefined) return createPersonalMemoryCatalog();

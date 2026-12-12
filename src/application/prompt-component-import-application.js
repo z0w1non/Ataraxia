@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { convertSillyTavernPromptPreset } from '../domain/sillytavern-prompt-preset.js';
 import { validatePromptComponents } from '../domain/prompt-components.js';
 
@@ -14,24 +13,30 @@ function assertTarget(scope, target) {
   }
 }
 
-function catalogFingerprint(components) {
-  return createHash('sha256').update(JSON.stringify(components), 'utf8').digest('hex');
+function catalogFingerprint(components, hashText) {
+  const digest = hashText(JSON.stringify(components));
+  if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/u.test(digest)) {
+    throw new TypeError('Prompt component SHA-256 port returned an invalid digest.');
+  }
+  return digest;
 }
 
 export function createPromptComponentImportApplication({
   getAvailableRoleIds, getPromptComponents, reviewComponents, savePromptComponents,
+  hashText,
 } = {}) {
   if (typeof getAvailableRoleIds !== 'function' || typeof getPromptComponents !== 'function'
       || (reviewComponents !== undefined && typeof reviewComponents !== 'function')
       || typeof savePromptComponents !== 'function') {
     throw new TypeError('Prompt component import requires role, read, and save ports.');
   }
+  if (typeof hashText !== 'function') throw new TypeError('Prompt component import requires a SHA-256 port.');
 
   async function prepareImport({ scope, target, content } = {}) {
       assertTarget(scope, target);
       const roleIds = await getAvailableRoleIds(scope, target);
       const existing = validatePromptComponents(await getPromptComponents(scope, target), roleIds);
-      const converted = convertSillyTavernPromptPreset({ content, availableRoleIds: roleIds });
+      const converted = convertSillyTavernPromptPreset({ content, availableRoleIds: roleIds, hashText });
       if (converted.components.length === 0) {
         return { status: 'empty', imported_count: 0, component_count: existing.length,
           ignored_entries: converted.ignored_entries };
@@ -41,7 +46,7 @@ export function createPromptComponentImportApplication({
       const merged = validatePromptComponents([...retained, ...converted.components], roleIds);
       return { status: 'preview', imported_count: converted.components.length, component_count: merged.length,
         ignored_entries: converted.ignored_entries, components: merged,
-        catalog_fingerprint: catalogFingerprint(existing) };
+        catalog_fingerprint: catalogFingerprint(existing, hashText) };
   }
   async function saveReviewed({ scope, target, catalogFingerprint: expectedFingerprint, components } = {}) {
       assertTarget(scope, target);
@@ -50,7 +55,7 @@ export function createPromptComponentImportApplication({
       }
       const roleIds = await getAvailableRoleIds(scope, target);
       const existing = validatePromptComponents(await getPromptComponents(scope, target), roleIds);
-      if (catalogFingerprint(existing) !== expectedFingerprint) {
+      if (catalogFingerprint(existing, hashText) !== expectedFingerprint) {
         throw Object.assign(new Error('Prompt component catalog changed after preview.'), { code: 'PROMPT_COMPONENTS_STALE' });
       }
       const validated = validatePromptComponents(components, roleIds);

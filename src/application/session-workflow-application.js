@@ -3,8 +3,9 @@ import { createTaskCommandApprovals, getTaskApprovedCommandIds } from '../domain
 import { createPromptMacroContext } from '../domain/prompt-macros.js';
 import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
 import { enterReporterContinuation } from '../domain/reporter-continuation.js';
+import { getConversationContextMessages } from '../domain/conversation-context.js';
 
-export function createSessionWorkflowApplication({ sessionExecutionStore, ...workflowDependencies } = {}) {
+export function createSessionWorkflowApplication({ sessionExecutionStore, activeSessionRegistry = new Set(), ...workflowDependencies } = {}) {
   if (typeof sessionExecutionStore?.getExecutionData !== 'function'
       || typeof sessionExecutionStore?.saveExecutionData !== 'function') {
     throw new TypeError('Session workflow application requires a session execution store.');
@@ -12,7 +13,11 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, ...wor
   if (typeof workflowDependencies.executeRole !== 'function') {
     throw new TypeError('Session workflow application requires an executeRole port.');
   }
-  if (!Number.isSafeInteger(workflowDependencies.maxWorkflowRoles) || workflowDependencies.maxWorkflowRoles < 1) {
+  if (!(activeSessionRegistry instanceof Set)) throw new TypeError('Session workflow application requires a shared active-session registry.');
+  if ((workflowDependencies.getMaxWorkflowRoles !== undefined
+      && typeof workflowDependencies.getMaxWorkflowRoles !== 'function')
+      || (workflowDependencies.getMaxWorkflowRoles === undefined
+        && (!Number.isSafeInteger(workflowDependencies.maxWorkflowRoles) || workflowDependencies.maxWorkflowRoles < 1))) {
     throw new RangeError('Session workflow application requires a positive maximum role count.');
   }
   if (typeof workflowDependencies.createRequestId !== 'function') {
@@ -25,7 +30,11 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, ...wor
       && typeof workflowDependencies.createWorkflowRunId !== 'function') {
     throw new TypeError('Session workflow run ID provider must be a function.');
   }
-  const activeSessions = new Set();
+  if (workflowDependencies.acquireSessionExecutionLock !== undefined
+      && typeof workflowDependencies.acquireSessionExecutionLock !== 'function') {
+    throw new TypeError('Session execution lock port must be a function.');
+  }
+  const activeSessions = activeSessionRegistry;
   if (workflowDependencies.getPromptComponents !== undefined
       && typeof workflowDependencies.getPromptComponents !== 'function') {
     throw new TypeError('Session workflow prompt component port must be a function.');
@@ -37,6 +46,14 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, ...wor
   if (workflowDependencies.getSessionTitle !== undefined
       && typeof workflowDependencies.getSessionTitle !== 'function') {
     throw new TypeError('Session workflow title port must be a function.');
+  }
+  if (workflowDependencies.getSessionNamingState !== undefined
+      && typeof workflowDependencies.getSessionNamingState !== 'function'
+      || workflowDependencies.setGeneratedSessionTitle !== undefined
+      && typeof workflowDependencies.setGeneratedSessionTitle !== 'function'
+      || (workflowDependencies.getSessionNamingState === undefined)
+        !== (workflowDependencies.setGeneratedSessionTitle === undefined)) {
+    throw new TypeError('Session workflow naming state requires paired read and write ports.');
   }
 
   const runSessionWorkflow = async function runSessionWorkflow({ projectName, sessionId, request, config = {}, referenceAttachments,
@@ -55,13 +72,43 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, ...wor
       throw Object.assign(new Error('A workflow is already running for this session.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
     }
     activeSessions.add(key);
+    let releaseSessionExecutionLock;
     try {
+      if (workflowDependencies.acquireSessionExecutionLock) {
+        releaseSessionExecutionLock = await workflowDependencies.acquireSessionExecutionLock({ projectName, sessionId });
+        if (typeof releaseSessionExecutionLock !== 'function') {
+          throw new TypeError('Session execution lock port must return a release function.');
+        }
+      }
       const current = await sessionExecutionStore.getExecutionData(projectName, sessionId);
+      const conversationMessages = workflowDependencies.getConversation
+        ? getConversationContextMessages(await workflowDependencies.getConversation(projectName, sessionId), current.state)
+        : [];
       const executionConfig = structuredClone(config);
       if (workflowDependencies.getModelParameterPresetSelection) {
         const selection = await workflowDependencies.getModelParameterPresetSelection(projectName, sessionId);
         if (selection) Object.assign(executionConfig, applySessionModelParameterPreset(executionConfig, selection,
           { validateParameters: workflowDependencies.validateModelParameters }));
+      }
+      let task = structuredClone(current.task);
+      let state = structuredClone(current.state);
+      if (!resume && !continueReporter && typeof request === 'string' && request.trim()
+          && workflowDependencies.getSessionNamingState) {
+        const namingState = await workflowDependencies.getSessionNamingState(projectName, sessionId);
+        if (namingState === null || typeof namingState !== 'object' || Array.isArray(namingState)
+            || typeof namingState.title_generated !== 'boolean') {
+          throw new TypeError('Session naming state port returned invalid data.');
+        }
+        const namer = task.roles.find((role) => role.id === 'session_namer');
+        if (!namingState.title_generated && namer) {
+          const named = await workflowDependencies.executeRole({ role: structuredClone(namer),
+            availableRoles: structuredClone(task.roles), input: { first_prompt: request },
+            config: structuredClone(executionConfig) });
+          const saved = await workflowDependencies.setGeneratedSessionTitle(projectName, sessionId, named?.title);
+          if (saved !== true) throw Object.assign(new Error('Generated Session title could not be committed.'), {
+            code: 'SESSION_TITLE_COMMIT_REJECTED',
+          });
+        }
       }
       const sessionTitle = workflowDependencies.getSessionTitle
         ? await workflowDependencies.getSessionTitle(projectName, sessionId) : '';
@@ -80,8 +127,6 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, ...wor
         }
         if (profilePrompt) executionConfig.agent_profile_prompt = profilePrompt;
       }
-      let task = structuredClone(current.task);
-      let state = structuredClone(current.state);
       async function persist() {
         return sessionExecutionStore.saveExecutionData(projectName, sessionId, {
           task: structuredClone(task),
@@ -109,12 +154,15 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, ...wor
         ...(resume ? { resume: true } : {}),
         ...(continueReporter ? { continueReporter: true } : {}),
         ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
+        conversationMessages,
         ...(maxSteps === undefined ? {} : { maxSteps }),
         ...(workflowDependencies.createWorkflowRunId ? { workflowRunId: workflowDependencies.createWorkflowRunId() } : {}),
         ...(referenceAttachments === undefined ? {} : { referenceAttachments: structuredClone(referenceAttachments) }),
       });
     } finally {
-      activeSessions.delete(key);
+      try {
+        if (releaseSessionExecutionLock) await releaseSessionExecutionLock();
+      } finally { activeSessions.delete(key); }
     }
   };
 
@@ -123,7 +171,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, ...wor
     const policy = workflowDependencies.commandSettings?.allowed_commands ?? [];
     let approvedIds = [];
     let approvalStale = false;
-    try { approvedIds = getTaskApprovedCommandIds({ allowed_commands: policy }, current.task); }
+    try { approvedIds = getTaskApprovedCommandIds({ allowed_commands: policy }, current.task, workflowDependencies.hashText); }
     catch (error) {
       if (!['COMMAND_APPROVAL_STALE', 'COMMAND_APPROVAL_INVALID'].includes(error?.code)) throw error;
       approvalStale = true;
@@ -141,6 +189,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, ...wor
         settings: { allowed_commands: workflowDependencies.commandSettings?.allowed_commands ?? [] },
         task: current.task,
         commandIds,
+        hashText: workflowDependencies.hashText,
         saveTask: (task) => sessionExecutionStore.saveExecutionData(projectName, sessionId, {
           task,
           state: structuredClone(current.state),

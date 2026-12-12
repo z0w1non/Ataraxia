@@ -12,6 +12,23 @@ body {
   margin: 0;
 }
 
+.session-hover-preview {
+  position: fixed;
+  z-index: 10000;
+  width: min(28rem, calc(100vw - 1rem));
+  max-height: min(18rem, calc(100vh - 1rem));
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border, #666);
+  border-radius: 0.5rem;
+  background: var(--panel, #202020);
+  color: var(--primary-text, #f5f5f5);
+  box-shadow: 0 0.35rem 1.1rem rgb(0 0 0 / 35%);
+  pointer-events: none;
+}
+
 .skip-navigation-link {
   align-items: center;
   background: var(--accent, #d0d0d0);
@@ -569,9 +586,35 @@ option:disabled {
 }
 
 #model-request-parameters {
+  display: none;
+}
+
+.model-parameter-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+
+.model-parameter-field {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.model-parameter-field input[type="number"],
+.model-parameter-stop textarea {
   box-sizing: border-box;
-  font-family: ui-monospace, monospace;
   width: 100%;
+}
+
+.model-parameter-field input[type="range"] {
+  width: 100%;
+}
+
+.model-parameter-stop {
+  display: grid;
+  gap: 0.4rem;
+  grid-column: 1 / -1;
 }
 
 .model-preset-actions {
@@ -1504,10 +1547,28 @@ html[data-reduce-motion="true"] *::after {
 }
 
 #conversation-entries li {
+  position: relative;
   padding: 0.75rem;
   border: 1px solid var(--border, #666666);
   border-radius: 0.4rem;
   background: var(--panel, #303030);
+}
+
+.conversation-entry-context-menu {
+  background: var(--panel, #303030);
+  border: 1px solid var(--border, #666666);
+  border-radius: var(--control-corner-radius, 0.35rem);
+  box-shadow: 0 0.4rem 1rem rgb(0 0 0 / 28%);
+  display: grid;
+  min-width: 14rem;
+  padding: 0.25rem;
+  position: absolute;
+  z-index: 20;
+}
+
+.conversation-entry-context-menu button {
+  text-align: start;
+  width: 100%;
 }
 
 #conversation-entries p {
@@ -1515,6 +1576,48 @@ html[data-reduce-motion="true"] *::after {
   margin-block: 0.5rem 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.conversation-markdown-body {
+  color: var(--primary-text, #f5f5f5);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.conversation-markdown-body > :first-child { margin-top: 0; }
+.conversation-markdown-body > :last-child { margin-bottom: 0; }
+.conversation-markdown-body p,
+.conversation-markdown-body blockquote,
+.conversation-markdown-body pre,
+.conversation-markdown-body figure,
+.conversation-markdown-body table { margin-block: 0.5rem; }
+.conversation-markdown-body pre,
+.conversation-markdown-body code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.conversation-markdown-body blockquote { border-inline-start: 3px solid var(--accent, #8db7ff); margin-inline: 0; padding-inline-start: 0.75rem; }
+.conversation-markdown-body .markdown-list { margin-block: 0 0.75rem; padding-inline-start: 1.5rem; }
+.conversation-markdown-body .markdown-list-task { list-style: none; padding-inline-start: 0; }
+.conversation-markdown-body table { border-collapse: collapse; max-width: 100%; }
+.conversation-markdown-body th,
+.conversation-markdown-body td { border: 1px solid var(--border, #555); padding: 0.25rem 0.5rem; }
+.markdown-diagram-svg { display: block; height: auto; max-width: 100%; }
+.markdown-diagram-svg rect { fill: var(--surface-raised, #292929); stroke: var(--accent, #8db7ff); }
+.markdown-diagram-svg polygon { fill: var(--surface-raised, #292929); stroke: var(--accent, #8db7ff); stroke-width: 1.2; }
+.markdown-diagram-svg line { fill: none; stroke: var(--secondary-text, #c2c2c2); stroke-width: 1.3; }
+.markdown-diagram-svg .markdown-sequence-lifeline,
+.markdown-diagram-svg .markdown-sequence-message-dashed,
+.markdown-diagram-svg .markdown-class-relation[data-operator^="."] { stroke-dasharray: 4 3; }
+.markdown-diagram-svg .markdown-sequence-arrowhead { stroke: var(--secondary-text, #c2c2c2); }
+.markdown-diagram-svg .markdown-flowchart-arrowhead { fill: var(--secondary-text, #c2c2c2); stroke: none; }
+.markdown-diagram-svg .markdown-class-divider { stroke-width: 1; }
+.markdown-diagram-svg text { fill: var(--primary-text, #f5f5f5); font: 14px sans-serif; }
+.markdown-diagram-alternative,
+.markdown-math-source { color: var(--secondary-text, #c2c2c2); font-size: 0.875em; }
+.markdown-math math { overflow-x: auto; max-width: 100%; }
+.markdown-task_list_item { align-items: baseline; display: flex; gap: 0.4rem; }
+
+.conversation-quote-source {
+  display: grid;
+  gap: 0.5rem;
 }
 
 #conversation-entries small {
@@ -1777,4 +1880,48 @@ button.danger:disabled:active,
   width: 100%;
   min-height: 10rem;
   resize: vertical;
+}
+
+.text-comparison-columns {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.text-comparison-columns section > div {
+  background: var(--panel, #303030);
+  border: 1px solid var(--border, #555);
+  border-radius: 0.35rem;
+  max-height: 30vh;
+  overflow: auto;
+}
+
+.text-comparison-list {
+  font-family: ui-monospace, monospace;
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.text-comparison-list li {
+  min-height: 1.4em;
+  padding-inline: 0.35rem;
+}
+
+.text-comparison-list li[data-kind="removed"] {
+  background: var(--danger-soft, #512f32);
+  color: var(--danger-text, #ffd9dc);
+}
+
+.text-comparison-list li[data-kind="added"] {
+  background: var(--success-soft, #244332);
+  color: var(--success-text, #d8ffe5);
+}
+
+@media (max-width: 760px) {
+  .text-comparison-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

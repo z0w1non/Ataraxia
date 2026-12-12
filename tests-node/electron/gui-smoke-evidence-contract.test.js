@@ -4,6 +4,15 @@ import { readFile } from 'node:fs/promises';
 
 const smokeRunner = await readFile(new URL('../run-electron-gui-smoke.js', import.meta.url), 'utf8');
 
+test('GUI smokeの会話可視性4操作を最終結果へ転記し必須checkに含める', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  for (const name of ['requestContextExcluded', 'requestContextRestored', 'reportContextExcluded', 'reportContextRestored']) {
+    assert.match(main, new RegExp(`${name}: conversationResult\\.${name}`, 'u'), `${name}を最終結果へ転記してください`);
+    const report = await readFile(new URL('./gui-smoke-report.js', import.meta.url), 'utf8');
+    assert.match(report, new RegExp(`result\\.${name} === true`, 'u'), `${name}を必須GUI smoke checkに含めてください`);
+  }
+});
+
 test('GUI smoke証拠JSONに未操作コントロールの状態別一覧を保存する', () => {
   assert.match(smokeRunner, /operationCoverage:\s*result\s*\?\s*createGuiSmokeSummary\(result\)\.operationCoverage\s*:\s*null/u);
   assert.match(smokeRunner, /crossLocaleOperationCoverage:\s*result\s*\?\s*createGuiSmokeSummary\(result\)\.crossLocaleOperationCoverage\s*:\s*null/u,
@@ -12,9 +21,82 @@ test('GUI smoke証拠JSONに未操作コントロールの状態別一覧を保�
     '再読込後の英語Renderer操作台帳も同じsmoke証拠へ記録してください');
 });
 
+test('Markdown GUI gateは意味リストと全項目の親子関係を受入れ条件にする', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+  assert.match(ui, /semanticListCount:\s*container\.querySelectorAll\('ul, ol'\)\.length/u);
+  assert.match(ui, /looseListItemCount:/u);
+  assert.match(ui, /orderedListValues:\s*\[\.\.\.container\.querySelectorAll\('ol > li'\)\]\.map\(\(item\) => item\.value\)/u,
+    'ordered list markers must be read from rendered Chromium list items');
+  assert.match(main, /conversationMarkdownDom\.semanticListCount\s*===\s*2/u);
+  assert.ok(main.includes("conversationMarkdownDom.orderedListValues?.join(',') === '3,7'"),
+    'GUI smoke must fail if Chromium resets explicit ordered-list numbers');
+  assert.match(main, /conversationMarkdownDom\.looseListItemCount\s*===\s*0/u);
+});
+
+test('Markdown図のGUI gateはflowchart・sequence・classの意味要素を実DOMで確認する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+  assert.match(ui, /diagramAlternativeCount:\s*container\.querySelectorAll\('figure\.markdown-diagram > figcaption\.markdown-diagram-alternative'\)\.length/u);
+  assert.match(ui, /svg\.getAttribute\('aria-label'\) === svg\.parentElement\?\.querySelector\('figcaption\.markdown-diagram-alternative'\)\?\.textContent/u);
+  assert.match(main, /conversationMarkdownDom\.diagramAlternativeCount === 3/u);
+  assert.match(main, /conversationMarkdownDom\.diagramAlternativesMatchSource === true/u);
+  for (const text of ['A --next--> B; B --> C', 'U ->> A: Request; A -->> U: Answer', 'Agent --> Model: calls']) {
+    assert.ok(main.includes(text), `accessible diagram alternative is missing ${text}`);
+  }
+  for (const feature of ['flowchartDiamondCount', 'flowchartRoundNodeCount', 'flowchartEdgeCount', 'flowchartArrowheadCount',
+    'sequenceLifelineCount', 'sequenceMessageCount', 'sequenceDashedMessageCount', 'classMemberCount', 'classRelationCount']) {
+    assert.match(ui, new RegExp(`${feature}: container\\.querySelectorAll\\(`, 'u'), `${feature}を実DOMから数えてください`);
+    assert.match(main, new RegExp(`conversationMarkdownDom\\.${feature} === [12]`, 'u'), `${feature}をGUI smoke必須条件にしてください`);
+  }
+});
+
+test('Markdown GUI gateは3種のLaTeX行列をChromium実DOMのMathMLセルと区切り文字で確認する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+  assert.match(main, /\\\\begin\{matrix\}a & b/u, 'matrix fixtureを実GUI probeへ含めてください');
+  assert.match(main, /\\\\begin\{pmatrix\}a & b/u, 'pmatrix fixtureを実GUI probeへ含めてください');
+  assert.match(ui, /querySelectorAll\('math mtable mtr mtd'\)\.length/u,
+    'MathML table cellを実DOMから数えてください');
+  assert.match(ui, /mathAlternativeCount:\s*container\.querySelectorAll\('figure\.markdown-math > figcaption\.markdown-math-source'\)\.length/u,
+    '数式ごとの選択可能な原式captionを実DOMから数えてください');
+  assert.match(ui, /math\.getAttribute\('aria-label'\) === math\.parentElement\?\.querySelector\('figcaption\.markdown-math-source'\)\?\.textContent/u,
+    'MathML accessible nameと選択可能な原式captionの一致を実DOMで確認してください');
+  assert.match(main, /matrixTableCount === 3 && conversationMarkdownDom\.matrixRowCount === 6/u);
+  assert.match(main, /matrixCellCount === 12/u);
+  assert.match(main, /conversationMarkdownDom\.mathAlternativeCount === 4/u);
+  assert.match(main, /conversationMarkdownDom\.mathAlternativesMatchSource === true/u);
+  assert.ok(main.includes("conversationMarkdownDom.matrixTexts?.join('|') === '[abcd]|abcd|(abcd)'"),
+    'matrix/bmatrix/pmatrixの描画差と区切り文字を必須化してください');
+});
+
+test('GUI smoke failure evidence records exact Electron launch context and process boundary', () => {
+  assert.match(smokeRunner, /electronLaunchContext:/u);
+  assert.match(smokeRunner, /electronExecutable/u);
+  assert.match(smokeRunner, /electronArguments/u);
+  assert.match(smokeRunner, /electronChildPid/u);
+  assert.match(smokeRunner, /runnerParentPid/u);
+  assert.match(smokeRunner, /runnerWorkingDirectory/u);
+});
+
 test('英語localeの操作失敗でsource GUI smoke全体を成功扱いしない', () => {
   assert.match(smokeRunner, /if\s*\(localeSmokeResult\.passed\s*!==\s*true\)\s*\{\s*throw new Error/u,
     '子rendererが終了code 0でもlocale受け入れ条件がfalseならsource GUI smokeを失敗にしてください');
+});
+
+test('session hover preview gateがfalseならsource GUI smokeをPASS扱いしない', () => {
+  assert.match(smokeRunner, /if\s*\(summary\.sessionHoverPreview\s*!==\s*true\)\s*\{\s*throw new Error\(`GUI smoke session hover preview gate failed/u,
+    '個別ゲートの失敗を巨大なchecks一覧へ埋没させず、PASS出力前に拒否してください');
+});
+
+test('conversation quote gateがfalseならsource GUI smokeをPASS扱いしない', () => {
+  assert.match(smokeRunner, /if\s*\(summary\.conversationQuoteInsertion\s*!==\s*true\)\s*\{\s*throw new Error\(`GUI smoke conversation quote gate failed/u,
+    '引用挿入の実GUI結果をsource smokeの合格条件に含めてください');
+});
+
+test('source GUI smokeはsummaryのfalse必須checkが一つでもあればPASSしない', () => {
+  assert.ok(/if\s*\(summary\.checks\.failed\.length\s*>\s*0\)\s*\{\s*throw new Error\(`GUI smoke failed required checks:/u.test(smokeRunner),
+    '機能ごとのboolean結果を集めた共通summary gateをPASS前に確認してください');
 });
 
 test('GUI smokeはsource/Englishの現行未確認操作が残る場合に失敗する', async () => {
@@ -45,9 +127,9 @@ test('cross-locale operation ledgerは動的emojiと固定media checkboxをstabl
   }
 });
 
-test('Electron GUI smoke has a bounded whole-run deadline far below three minutes and terminates its child', () => {
-  assert.match(smokeRunner, /const guiSmokeOverallTimeoutMs = 120_000/u,
-    'GUI smoke全体の上限を120秒以内に保ってください');
+test('Electron GUI smoke uses a measured 105-second deadline and terminates its child', () => {
+  assert.match(smokeRunner, /const guiSmokeOverallTimeoutMs = 105_000/u,
+    '実測97.7秒に7秒程度の余裕を持たせ、内部期限を105秒に制限してください');
   assert.match(smokeRunner, /child\.kill\(\);\s*reject\(new Error\(`Electron GUI smoke exceeded \$\{guiSmokeOverallTimeoutMs \/ 1000\} seconds/u,
     '上限を超えたらElectron childを停止し診断付きで失敗させてください');
   assert.match(smokeRunner, /ATARAXIA_GUI_SMOKE_TRACE:\s*'1'/u,
@@ -55,10 +137,25 @@ test('Electron GUI smoke has a bounded whole-run deadline far below three minute
 });
 
 test('English locale Renderer has a bounded deadline that allows the full packaged interaction flow', () => {
-  assert.match(smokeRunner, /English locale smoke exceeded 70 seconds/u,
-    '配布版で実測したlocale再ロード完了までを許容しつつ70秒で停止してください');
-  assert.match(smokeRunner, /\}, 70000\);\s*localeChild\.once\('error'/u,
+  assert.match(smokeRunner, /English locale smoke exceeded 45 seconds/u,
+    '実測23秒のEnglish locale検査に約2倍の余裕を持たせて45秒で停止してください');
+  assert.match(smokeRunner, /\}, 45000\);\s*localeChild\.once\('error'/u,
     'English locale childに有限時間の終了待ちを設定してください');
+  assert.match(smokeRunner, /localeSmokeResult\.elapsedMs\s*=\s*Math\.max\(0, Math\.round\(performance\.now\(\) - localeStartedAt\)\)/u,
+    'English locale childの実経過時間をGUI smoke結果へ記録してください');
+});
+
+test('English locale progress checkpoints identify the last interaction group without displaying task data', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /mainWindow\.webContents\.on\('console-message', localeStageConsoleListener\)/u);
+  assert.match(main, /message\.startsWith\('GUI locale stage: '\)\)\s*process\.stdout\.write\(`\$\{message\}\\n`\)/u,
+    'Renderer段階名だけをMain stdoutへ転送し、その他のconsole本文は記録しないでください');
+  assert.match(main, /const reportLocaleSmokeStage = \(stage\) => console\.log\('GUI locale stage: ' \+ stage\)/u);
+  for (const stage of ['renderer ready', 'session search completed', 'session classification and tags completed',
+    'MCP resource and prompt interactions completed', 'profile imports and duplicate cleanup completed',
+    'navigation and dialog checks completed', 'workspace reference interaction completed', 'workspace and emoji interactions completed']) {
+    assert.ok(main.includes(`reportLocaleSmokeStage('${stage}')`), `locale smoke checkpoint missing: ${stage}`);
+  }
 });
 
 test('操作到達率はfocusだけを数えずclick・input・changeを要求する', async () => {
@@ -144,7 +241,7 @@ test('GUI smokeのフォーム入力はvalue代入で止めず、実入力イベ
   assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\s*=\s*\(selector,\s*value\)/u);
   assert.match(main, /control\.dispatchEvent\(new Event\(control instanceof HTMLSelectElement \? 'change' : 'input'/u);
   assert.match(main, /window\.__ataraxiaGuiSmokeSetChecked\s*=\s*\(selector,\s*checked\)/u);
-  for (const selector of ['#model-request-parameters', '#model-parameter-preset-name', '#model-profile-token-path',
+  for (const selector of ['#model-parameter-max_tokens', '#model-parameter-temperature', '#model-parameter-stop', '#model-parameter-preset-name', '#model-profile-token-path',
     '#mcp-settings-json', '#mcp-bearer-token', '#mcp-tool-arguments', '#mcp-oauth-client-id', '#mcp-oauth-scopes',
     '#mcp-prompt-arguments', '#session-tags-input', '#personal-memory-search-path', '#personal-memory-search-type',
     '#personal-memory-search-query', '#response-refinement-instruction', '#message-translation-language',
@@ -314,6 +411,10 @@ test('実Electron smokeは操作要素ごとのDOM入力イベント到達を証
   for (const stage of ['KoboldCppモデル選択', 'KoboldCpp合成インストール', 'KoboldCpp合成起動', 'KoboldCpp合成停止']) {
     assert.ok(main.includes(`reportGuiSmokeStage('${stage}')`), `停止位置を${stage}単位で特定してください`);
   }
+  assert.match(main, /#koboldcpp-open-logs[\s\S]{0,500}#koboldcpp-logs-status/u,
+    'GUI smokeで専用log directoryを開く実操作を行い、完了statusを確認してください');
+  assert.match(main, /koboldcppLogDirectoryOpened:\s*modelSettingsResult\.logDirectoryOpened\s*&&\s*guiSmokeLogDirectoryOpened/u,
+    '信頼済みIPC実行とRenderer完了表示の両方をGUI受入れへ含めてください');
   assert.ok((main.match(/referenceToolsDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/gu) ?? []).length >= 2,
     '参考ツールDisclosureを表示するsmokeはsummaryを操作してください');
   assert.ok((main.match(/agentProfileToolsDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/gu) ?? []).length >= 2,

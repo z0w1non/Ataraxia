@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { assertJsonSchema } from '../../src/domain/json-schema-validation.js';
 
 const supportedKeywords = new Set([
-  'type', 'properties', 'required', 'additionalProperties', 'items', 'anyOf', 'enum',
+  'type', 'properties', 'required', 'additionalProperties', 'items', 'allOf', 'anyOf', 'oneOf', 'not', 'enum',
   'minLength', 'maxLength', 'pattern', 'minimum', 'maximum', 'minItems', 'maxItems',
 ]);
 
@@ -14,8 +14,8 @@ function walkSchema(schema, path) {
     assert.ok(supportedKeywords.has(keyword), `${path} uses unsupported JSON Schema keyword ${keyword}`);
     if (keyword === 'properties') {
       for (const [name, child] of Object.entries(value)) walkSchema(child, `${path}.properties.${name}`);
-    } else if (keyword === 'items') walkSchema(value, `${path}.items`);
-    else if (keyword === 'anyOf') value.forEach((child, index) => walkSchema(child, `${path}.anyOf[${index}]`));
+    } else if (keyword === 'items' || keyword === 'not') walkSchema(value, `${path}.${keyword}`);
+    else if (['allOf', 'anyOf', 'oneOf'].includes(keyword)) value.forEach((child, index) => walkSchema(child, `${path}.${keyword}[${index}]`));
   }
 }
 
@@ -54,8 +54,30 @@ test('validates string lengths and patterns and rejects malformed schema pattern
   assert.throws(() => assertJsonSchema('x', { type: 'string', pattern: '[' }), /invalid pattern/i);
 });
 
+test('validates JSON Schema composition with allOf, oneOf and not', () => {
+  assert.doesNotThrow(() => assertJsonSchema({ name: 'Ari', role: 'writer' }, {
+    allOf: [
+      { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+      { properties: { name: { type: 'string' }, role: { enum: ['writer', 'reviewer'] } }, additionalProperties: false },
+    ],
+  }));
+  assert.throws(() => assertJsonSchema({ role: 'writer', extra: true }, {
+    allOf: [{ type: 'object' }, { additionalProperties: false }],
+  }));
+  assert.doesNotThrow(() => assertJsonSchema('hello', {
+    oneOf: [{ type: 'string' }, { type: 'integer' }],
+  }));
+  assert.throws(() => assertJsonSchema('hello', {
+    oneOf: [{ type: 'string' }, { type: 'string', minLength: 3 }],
+  }), /exactly one/u);
+  assert.doesNotThrow(() => assertJsonSchema(42, { not: { type: 'string' } }));
+  assert.throws(() => assertJsonSchema('blocked', { not: { enum: ['blocked'] } }), /matches forbidden schema/u);
+  assert.throws(() => assertJsonSchema('anything', { not: { type: 'unknown' } }), /schema type unknown is unsupported/u);
+  assert.throws(() => assertJsonSchema('anything', { enum: [] }), /enum must be a nonempty array/u);
+});
+
 test('rejects invalid schema type and excessive schema nesting', () => {
-  assert.throws(() => assertJsonSchema('value', { type: 'unknown' }), /expected unknown/i);
+  assert.throws(() => assertJsonSchema('value', { type: 'unknown' }), /schema type unknown is unsupported/i);
   let schema = { type: 'string' };
   for (let index = 0; index < 66; index += 1) schema = { type: 'array', items: schema };
   let value = 'leaf';

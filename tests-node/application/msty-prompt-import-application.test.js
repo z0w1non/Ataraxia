@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 import { createMstyPromptImportApplication } from '../../src/application/msty-prompt-import-application.js';
 
 const roles = ['researcher'];
@@ -12,7 +14,7 @@ test('Msty previewは既存catalogを保持し、確認save時に三catalogを�
     quick_requests: [{ id: 'keep', name: 'Keep', request: 'Keep request' }],
     response_refinements: [{ id: 'keep', name: 'Keep', prompt: 'Keep refinement' }] };
   let saves = 0;
-  const app = createMstyPromptImportApplication({ getAvailableRoleIds: async () => roles,
+  const app = createMstyPromptImportApplication({ hashText: hashUtf8Sha256, getAvailableRoleIds: async () => roles,
     getCatalog: async () => structuredClone(catalog), readFiles: async () => incoming,
     saveCatalog: async (_target, next) => { saves += 1; catalog = structuredClone(next); return { counts: [next.prompt_components.length, next.quick_requests.length, next.response_refinements.length] }; } });
   const preview = await app.prepareImport({ projectName: 'ProjectA' });
@@ -31,7 +33,7 @@ test('Msty previewは既存catalogを保持し、確認save時に三catalogを�
 
 test('取消、空取込、preview後catalog変更では一切保存しない', async () => {
   let catalog = { prompt_components: [], quick_requests: [], response_refinements: [] }; let saves = 0;
-  const app = createMstyPromptImportApplication({ getAvailableRoleIds: async () => roles,
+  const app = createMstyPromptImportApplication({ hashText: hashUtf8Sha256, getAvailableRoleIds: async () => roles,
     getCatalog: async () => structuredClone(catalog), readFiles: async () => incoming,
     saveCatalog: async () => { saves += 1; return { counts: [0, 0, 0] }; } });
   const cancelled = await app.importWithReview({ projectName: 'ProjectA', review: async () => null });
@@ -40,4 +42,12 @@ test('取消、空取込、preview後catalog変更では一切保存しない', 
   catalog = { ...catalog, quick_requests: [{ id: 'new', name: 'Changed', request: 'x' }] };
   await assert.rejects(app.saveReviewed({ projectName: 'ProjectA', fingerprint: preview.fingerprint, catalog: preview.catalog }), { code: 'MSTY_PROMPT_CATALOG_STALE' });
   assert.equal(saves, 0);
+});
+
+test('Msty import Application requires a SHA-256 port and has no Node crypto dependency', () => {
+  const ports = { getAvailableRoleIds: async () => roles, getCatalog: async () => ({}),
+    readFiles: async () => [], saveCatalog: async () => ({}) };
+  assert.throws(() => createMstyPromptImportApplication(ports), /SHA-256 port/i);
+  const source = readFileSync(new URL('../../src/application/msty-prompt-import-application.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /node:crypto/u);
 });

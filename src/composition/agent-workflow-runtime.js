@@ -2,14 +2,17 @@ import { createSessionWorkflowApplication } from '../application/session-workflo
 
 const noopLogger = Object.freeze({ write() {} });
 
-export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionStore, projectStore,
-  sessionModelParameterPresetApplication, agentProfileApplication, executeRole, maxWorkflowRoles,
+export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionStore, projectStore, conversationApplication,
+  sessionModelParameterPresetApplication, agentProfileApplication, executeRole, maxWorkflowRoles, getMaxWorkflowRoles,
   createRequestId, createWorkflowRunId, now = () => new Date(), countTokens, validateModelParameters,
-  commandSettings, workspaceExecution = {}, logger = noopLogger, onAgentProfilePrompt = () => undefined } = {}) {
+  commandSettings, hashText, workspaceExecution = {}, logger = noopLogger, workflowLogger = logger, activeSessionRegistry, acquireSessionExecutionLock,
+  onAgentProfilePrompt = () => undefined } = {}) {
   if (typeof sessionStore?.listSessions !== 'function'
       || typeof sessionStore?.getPromptComponents !== 'function'
+      || typeof sessionStore?.getSessionNamingState !== 'function'
+      || typeof sessionStore?.setGeneratedSessionTitle !== 'function'
       || typeof projectStore?.getPromptComponents !== 'function'
-      || typeof logger?.write !== 'function') {
+      || typeof logger?.write !== 'function' || typeof workflowLogger?.write !== 'function') {
     throw new TypeError('Agent workflow runtime requires Session, Project, and diagnostic adapters.');
   }
   if (sessionModelParameterPresetApplication !== undefined
@@ -26,6 +29,11 @@ export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionStore
 
   return createSessionWorkflowApplication({
     sessionExecutionStore,
+    ...(conversationApplication?.getConversation ? {
+      getConversation: (...args) => conversationApplication.getConversation(...args),
+    } : {}),
+    ...(activeSessionRegistry === undefined ? {} : { activeSessionRegistry }),
+    ...(acquireSessionExecutionLock === undefined ? {} : { acquireSessionExecutionLock }),
     ...(sessionModelParameterPresetApplication ? {
       getModelParameterPresetSelection: (projectName, sessionId) =>
         sessionModelParameterPresetApplication.getSnapshot(projectName, sessionId),
@@ -33,6 +41,8 @@ export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionStore
     ...(validateModelParameters ? { validateModelParameters } : {}),
     getSessionTitle: async (projectName, sessionId) => (await sessionStore.listSessions(projectName))
       .find((session) => session.id === sessionId)?.title ?? '',
+    getSessionNamingState: (...args) => sessionStore.getSessionNamingState(...args),
+    setGeneratedSessionTitle: (...args) => sessionStore.setGeneratedSessionTitle(...args),
     getPromptComponents: async (projectName, sessionId) => [
       ...await projectStore.getPromptComponents(projectName),
       ...await sessionStore.getPromptComponents(projectName, sessionId),
@@ -46,12 +56,14 @@ export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionStore
     } : {}),
     executeRole,
     maxWorkflowRoles,
+    ...(getMaxWorkflowRoles ? { getMaxWorkflowRoles } : {}),
     createRequestId,
     createWorkflowRunId,
-    writeDiagnostic: (event, details) => logger.write(event, { process_id: process.pid, ...details }),
+    writeDiagnostic: (event, details) => workflowLogger.write(event, { process_id: process.pid, ...details }),
     now,
     ...(countTokens ? { countTokens } : {}),
     commandSettings,
+    hashText,
     ...workspaceExecution,
   });
 }

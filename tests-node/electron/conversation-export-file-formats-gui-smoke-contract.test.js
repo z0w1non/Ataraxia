@@ -15,7 +15,7 @@ test('可視GUI smokeはSession行から全export形式を保存し各実ファ�
     && /exportFileContentsByFormat/u.test(source)
     && /Synthetic GUI conversation request/u.test(source),
   '成功通知だけでなく形式ごとに読戻した実ファイル内容を合格条件へ含めてください');
-  assert.ok(/const destination\s*=\s*path\.join\(getGuiSmokeDirectory\(\),\s*`\$\{format\}-\$\{fileName\}`\)/u.test(source)
+  assert.ok(/const destination\s*=\s*nodePaths\.join\(getGuiSmokeDirectory\(\),\s*`\$\{format\}-\$\{fileName\}`\)/u.test(source)
     && /if\s*\(cancelled\)\s*\{[\s\S]{0,350}return null;/u.test(source),
     '同じ拡張子を持つexport形式もsmoke専用の別ファイルとして保存してください');
 });

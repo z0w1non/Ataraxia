@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 function invalid(message, code = 'JSON_REPAIR_INVALID') {
   return Object.assign(new TypeError(message), { code });
 }
@@ -119,14 +117,18 @@ function unavailable({ kind, path, originalHash, reason }) {
 }
 
 export function createJsonRepairProposal({ path, originalBytes, maximumBytes = 4_194_304,
-  backupPath, kind, seed, validate } = {}) {
-  if (typeof path !== 'string' || !path || !Buffer.isBuffer(originalBytes)
+  backupPath, kind, seed, validate, hashBytes } = {}) {
+  if (typeof path !== 'string' || !path || !(originalBytes instanceof Uint8Array)
       || !Number.isSafeInteger(maximumBytes) || maximumBytes < 1
       || typeof kind !== 'string' || !kind || typeof validate !== 'function') {
     throw invalid('JSON repair proposal inputs are incomplete.');
   }
+  if (typeof hashBytes !== 'function') throw invalid('JSON repair requires a SHA-256 port.');
   if (originalBytes.byteLength > maximumBytes) throw new RangeError('JSON file exceeds its repair size limit.');
-  const originalHash = createHash('sha256').update(originalBytes).digest('hex');
+  const originalHash = hashBytes(originalBytes);
+  if (typeof originalHash !== 'string' || !/^[a-f0-9]{64}$/u.test(originalHash)) {
+    throw invalid('JSON repair SHA-256 port returned an invalid digest.');
+  }
   const normalizedKind = kind.toLowerCase();
   if (normalizedKind === 'resource' || normalizedKind === 'journal') {
     return unavailable({ kind: normalizedKind, path, originalHash, reason: 'This file type cannot be safely repaired automatically.' });
@@ -149,7 +151,7 @@ export function createJsonRepairProposal({ path, originalBytes, maximumBytes = 4
   let json;
   try {
     json = JSON.stringify(value, null, 2);
-    if (Buffer.byteLength(json, 'utf8') > maximumBytes) throw new RangeError('Repaired JSON exceeds its size limit.');
+    if (new TextEncoder().encode(json).byteLength > maximumBytes) throw new RangeError('Repaired JSON exceeds its size limit.');
     const roundTrip = JSON.parse(json);
     const result = validate(roundTrip);
     if (result === false) throw new TypeError('Repaired JSON failed document validation.');

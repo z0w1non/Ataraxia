@@ -5,6 +5,7 @@ import {
   validateMcpAuthorizationServerMetadata,
   validateMcpProtectedResourceMetadata,
 } from '../domain/mcp-oauth-metadata.js';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 
 function invalid(message) { return Object.assign(new TypeError(message), { code: 'MCP_OAUTH_METADATA_APPLICATION_INVALID' }); }
 
@@ -15,7 +16,7 @@ function validateSignal(signal) {
 }
 
 function parseObject(body, label) {
-  if (typeof body !== 'string' || Buffer.byteLength(body, 'utf8') > 65_536) throw invalid(`${label} exceeded its 64 KiB limit.`);
+  if (typeof body !== 'string' || utf8ByteLength(body) > 65_536) throw invalid(`${label} exceeded its 64 KiB limit.`);
   let value;
   try { value = JSON.parse(body); } catch { throw invalid(`${label} was not valid JSON.`); }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid(`${label} must be a JSON object.`);
@@ -31,7 +32,7 @@ export function createMcpOAuthMetadataApplication({ getMetadata } = {}) {
       const response = await getMetadata(url, { signal });
       if (!response || !Number.isSafeInteger(response.status) || typeof response.contentType !== 'string'
           || typeof response.body !== 'string') throw invalid('MCP OAuth metadata GET port returned an invalid response envelope.');
-      if (Buffer.byteLength(response.body, 'utf8') > 65_536) throw invalid(`${label} exceeded its 64 KiB limit.`);
+      if (utf8ByteLength(response.body) > 65_536) throw invalid(`${label} exceeded its 64 KiB limit.`);
       if (response.status === 404) continue;
       if (response.status !== 200) throw invalid(`${label} endpoint returned HTTP ${response.status}.`);
       if (response.contentType.split(';', 1)[0].trim().toLowerCase() !== 'application/json') throw invalid(`${label} returned a non-JSON response.`);

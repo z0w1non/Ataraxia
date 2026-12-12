@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import path from 'node:path';
 import process from 'node:process';
+import { createNodePathAdapter } from './node-path-adapter.js';
 
 function waitForClose(child, timeoutMs) {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
@@ -19,12 +19,14 @@ function waitForClose(child, timeoutMs) {
   });
 }
 
-export function createProcessTreeTerminator({ platform = process.platform, spawnProcess = spawn,
+export function createProcessTreeTerminator({ platform = process.platform,
+  pathApi = createNodePathAdapter({ platform }).pathApi, spawnProcess = spawn,
   killProcess = process.kill.bind(process), readEnvironment = (name) => process.env[name],
   waitForClose: waitForClosePort = waitForClose } = {}) {
-  if (typeof platform !== 'string' || typeof spawnProcess !== 'function' || typeof killProcess !== 'function'
+  if (!['win32', 'darwin', 'linux'].includes(platform) || typeof pathApi?.join !== 'function'
+      || typeof spawnProcess !== 'function' || typeof killProcess !== 'function'
       || typeof readEnvironment !== 'function' || typeof waitForClosePort !== 'function') {
-    throw new TypeError('Process tree termination requires platform, process, environment, and wait ports.');
+    throw new TypeError(`Process tree termination requires a supported platform, process, environment, and wait ports. (platform: ${platform})`);
   }
 
   return async function terminateProcessTree(child, { graceMs = 750, forceWaitMs = 1000 } = {}) {
@@ -38,7 +40,7 @@ export function createProcessTreeTerminator({ platform = process.platform, spawn
       const systemRoot = readEnvironment('SystemRoot') || readEnvironment('WINDIR');
       if (systemRoot && Number.isSafeInteger(child.pid) && child.pid > 0) {
         try {
-          const killer = spawnProcess(path.join(systemRoot, 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {
+          const killer = spawnProcess(pathApi.join(systemRoot, 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {
             shell: false, windowsHide: true, stdio: 'ignore',
           });
           await waitForClosePort(killer, 1500);
@@ -63,7 +65,7 @@ export function createProcessTreeTerminator({ platform = process.platform, spawn
         const systemRoot = readEnvironment('SystemRoot') || readEnvironment('WINDIR');
         if (systemRoot) {
           try {
-            const killer = spawnProcess(path.join(systemRoot, 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {
+            const killer = spawnProcess(pathApi.join(systemRoot, 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {
               shell: false, windowsHide: true, stdio: 'ignore',
             });
             await waitForClosePort(killer, 1500);

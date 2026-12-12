@@ -14,6 +14,23 @@ export function summarizeGuiSmokeFailure(stderr) {
   if (failedChecks) return failedChecks.slice(failedChecks.indexOf('GUI smoke failed checks:'), 1200);
   const applicationFailure = lines.find((line) => line.includes('Error: Visible project operations did not reach'));
   if (applicationFailure) return applicationFailure.slice(applicationFailure.indexOf('Error: Visible project operations did not reach'), 1200);
+  const operationFailureLabels = new Map([
+    ['gui-smoke-branch-navigation-failed', 'branch navigation'],
+    ['gui-smoke-session-snapshot-failed', 'session snapshot'],
+    ['gui-smoke-orphan-cleanup-failed', 'orphan cleanup'],
+  ]);
+  const operationFailure = lines.find((line) => {
+    try { return operationFailureLabels.has(JSON.parse(line)?.event); }
+    catch { return false; }
+  });
+  if (operationFailure) {
+    try {
+      const { event, message } = JSON.parse(operationFailure);
+      if (typeof message === 'string' && message.trim()) {
+        return `GUI smoke ${operationFailureLabels.get(event)} failed: ${message.trim().slice(0, 500)}`;
+      }
+    } catch { /* Keep searching for a plain-text diagnostic. */ }
+  }
   const nestedError = lines.find((line) => line.startsWith('Error: ') && !line.includes('Electron GUI smoke exited'));
   if (nestedError) return nestedError.slice(0, 600);
   const firstDiagnostic = lines.find((line) => line.trim().length > 0);
@@ -34,7 +51,8 @@ export function buildElectronSmokeArguments(argumentsList, platform = process.pl
   if (!Array.isArray(argumentsList) || argumentsList.some((argument) => typeof argument !== 'string')) {
     throw new TypeError('Electron smoke arguments must be strings.');
   }
-  return platform === 'win32' && noSandbox ? ['--no-sandbox', ...argumentsList] : [...argumentsList];
+  return ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+    ...(platform === 'win32' && noSandbox ? ['--no-sandbox'] : []), ...argumentsList];
 }
 
 export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr = '', startupLog = '', chromiumLog = '' }) {
@@ -45,6 +63,67 @@ export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr =
     catch { return false; }
   });
   if (reporterContinuationDiagnostic) sections.push(`Reporter continuation diagnostic: ${reporterContinuationDiagnostic}`);
+  for (const [event, label] of [
+    ['gui-smoke-conversation-translation-result', 'Conversation translation diagnostic'],
+    ['gui-smoke-markdown-dom-result', 'Conversation Markdown DOM diagnostic'],
+  ]) {
+    const line = startupLog.split(/\r?\n/u).find((item) => {
+      try { return JSON.parse(item)?.event === event; }
+      catch { return false; }
+    });
+    if (line) sections.push(`${label}: ${line}`);
+  }
+  const checkFailureLine = startupLog.split(/\r?\n/u).find((line) => {
+    try { return JSON.parse(line)?.event === 'gui-smoke-check-failed'; }
+    catch { return false; }
+  });
+  if (checkFailureLine) {
+    try {
+      const findFailures = (value, depth = 0) => {
+        if (!value || typeof value !== 'object' || depth > 8) return null;
+        if (value.failedChecks && typeof value.failedChecks === 'object') return value.failedChecks;
+        for (const child of Object.values(value)) {
+          const result = findFailures(child, depth + 1);
+          if (result) return result;
+        }
+        return null;
+      };
+      const failures = findFailures(JSON.parse(checkFailureLine));
+      if (failures) sections.push(`GUI smoke failed checks: ${Object.entries(failures)
+        .filter(([, passed]) => passed === false).map(([name]) => name).join(', ')}`);
+      const findNamedObject = (value, name, depth = 0) => {
+        if (!value || typeof value !== 'object' || depth > 8) return null;
+        if (value[name] && typeof value[name] === 'object') return value[name];
+        for (const child of Object.values(value)) {
+          const result = findNamedObject(child, name, depth + 1);
+          if (result) return result;
+        }
+        return null;
+      };
+      const snapshot = findNamedObject(JSON.parse(checkFailureLine), 'sessionSnapshotManagement');
+      if (snapshot) sections.push(`Session snapshot diagnostic: ${JSON.stringify(snapshot).slice(0, 3000)}`);
+      const projectProfile = findNamedObject(JSON.parse(checkFailureLine), 'projectProfileLayout');
+      if (projectProfile) sections.push(`Project Agent Profile diagnostic: ${JSON.stringify(projectProfile).slice(0, 2400)}`);
+      const sessionProfile = findNamedObject(JSON.parse(checkFailureLine), 'sessionProfileLayout');
+      if (sessionProfile) sections.push(`Session Agent Profile diagnostic: ${JSON.stringify(sessionProfile).slice(0, 2400)}`);
+      const translation = findNamedObject(JSON.parse(checkFailureLine), 'conversationTranslationDetails');
+      if (translation) sections.push(`Conversation translation detail: ${JSON.stringify(translation).slice(0, 1000)}`);
+      const findUnnamed = (value, depth = 0) => {
+        if (!value || typeof value !== 'object' || depth > 8) return [];
+        if (value.mainView?.unnamed || value.settingsView?.unnamed || value.mountedDom?.unnamed) {
+          return ['mainView', 'settingsView', 'mountedDom'].flatMap((view) =>
+            (value[view]?.unnamed ?? []).map(({ id, tag, role }) => `${view}:${id || tag}${role ? `(${role})` : ''}`));
+        }
+        for (const child of Object.values(value)) {
+          const result = findUnnamed(child, depth + 1);
+          if (result.length) return result;
+        }
+        return [];
+      };
+      const unnamed = findUnnamed(JSON.parse(checkFailureLine));
+      if (unnamed.length) sections.push(`Unnamed visible controls: ${unnamed.slice(0, 20).join(', ')}`);
+    } catch { /* Retain the raw startup log when the diagnostic cannot be decoded. */ }
+  }
   if (stdout) sections.push(`Child stdout:\n${stdout}`);
   if (stderr) sections.push(`Child stderr:\n${stderr}`);
   if (startupLog) sections.push(`Application startup log:\n${startupLog}`);

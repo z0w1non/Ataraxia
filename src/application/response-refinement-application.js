@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
   buildResponseRefinementPlan,
   isCurrentRefinementSource,
@@ -9,7 +8,7 @@ import {
 const previewLifetimeMs = 10 * 60 * 1000;
 
 export function createResponseRefinementApplication({ conversationStore, sendCompletion, getCompletionConfig,
-  captureSnapshot, isSessionBusy = () => false, onSnapshotWarning = () => undefined, createPreviewId = randomUUID,
+  captureSnapshot, isSessionBusy = () => false, onSnapshotWarning = () => undefined, createPreviewId,
   now = () => Date.now() } = {}) {
   if (typeof conversationStore?.getConversation !== 'function'
       || typeof conversationStore?.addRefinedCandidate !== 'function'

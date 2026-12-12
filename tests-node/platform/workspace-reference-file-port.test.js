@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createWorkspaceReferenceFilePort } from '../../src/platform/workspace-reference-file-port.js';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 
 const root = path.resolve('synthetic-reference-picker-root');
 const body = Buffer.from('Selected PDF-free text.');
@@ -21,6 +22,7 @@ function setup({ result = { canceled: false, filePaths: [path.join(root, 'docs',
     async readFile() { return Buffer.from(body); },
   };
   const port = createWorkspaceReferenceFilePort({
+    paths: createNodePathAdapter(),
     showOpenDialog: async (_window, options) => { dialogCalls.push(options); return result; }, fileSystem,
   });
   return { port, dialogCalls };
@@ -38,4 +40,31 @@ test('returns no attachments on cancel and rejects files outside the workspace o
   assert.deepEqual(await setup({ result: { canceled: true, filePaths: [] } }).port.pick({ workspaceRoot: root }), []);
   await assert.rejects(setup({ result: { canceled: false, filePaths: [path.resolve('outside.md')] } }).port.pick({ workspaceRoot: root }), /inside the active workspace/u);
   await assert.rejects(setup({ linked: new Set([path.join(root, 'docs', 'brief.md')]) }).port.pick({ workspaceRoot: root }), /linked|regular file/iu);
+});
+
+test('uses injected POSIX path rules and preserves case-distinct files and backslashes in basenames', async () => {
+  const paths = createNodePathAdapter({ platform: 'linux' });
+  const root = '/synthetic/workspace';
+  const selected = [
+    '/synthetic/workspace/docs/Guide.md',
+    '/synthetic/workspace/docs/guide.md',
+    '/synthetic/workspace/docs/draft\\notes.md',
+  ];
+  const port = createWorkspaceReferenceFilePort({
+    paths,
+    showOpenDialog: async () => ({ canceled: false, filePaths: selected }),
+    fileSystem: {
+      realpath: async (value) => paths.pathApi.resolve(value),
+      lstat: async (value) => {
+        const file = selected.includes(value);
+        return { isSymbolicLink: () => false, isFile: () => file, isDirectory: () => !file, size: body.length };
+      },
+      readFile: async () => Buffer.from(body),
+    },
+  });
+
+  const references = await port.pick({ workspaceRoot: root });
+  assert.deepEqual(references.map(({ path: relativePath }) => relativePath), [
+    'docs/Guide.md', 'docs/guide.md', 'docs/draft\\notes.md',
+  ]);
 });

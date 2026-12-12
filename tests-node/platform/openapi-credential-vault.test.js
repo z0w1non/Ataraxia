@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOpenApiCredentialVault } from '../../src/platform/openapi-credential-vault.js';
 
-function fixture({ platform = 'win32', backend = 'dpapi', available = true, encryptedBytes } = {}) {
+function fixture({ platform = 'win32', backend = 'dpapi', available = true, encryptedBytes, pathApi } = {}) {
   const files = new Map();
   const decryptCalls = [];
   const safeStorage = { isAsyncEncryptionAvailable: async () => available, getSelectedStorageBackend: () => backend,
@@ -12,8 +12,17 @@ function fixture({ platform = 'win32', backend = 'dpapi', available = true, encr
     readJson: async (file) => files.get(file), ensureDirectory: async () => {},
     writeJsonAtomically: async (file, value) => files.set(file, structuredClone(value)),
     deleteFile: async (file) => files.delete(file) };
-  return { files, decryptCalls, vault: createOpenApiCredentialVault({ safeStorage, fileSystem, credentialsDirectory: '/vault', platform }) };
+  return { files, decryptCalls, vault: createOpenApiCredentialVault({ safeStorage, fileSystem, credentialsDirectory: '/vault', platform, pathApi }) };
 }
+
+test('places OpenAPI credential records through the injected Node path API', async () => {
+  const calls = [];
+  const { files, vault } = fixture({ pathApi: { join: (...segments) => { calls.push(segments); return `mapped:${segments.at(-1)}`; } } });
+  await vault.set({ id: 'api', name: 'API', spec_url: 'https://api.example.test/openapi.json', enabled: true }, 'auth', 'synthetic-token');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], '/vault');
+  assert.match([...files.keys()][0], /^mapped:/u);
+});
 
 test('encrypts OpenAPI credentials bound to server, specification URL, and scheme identity', async () => {
   const { files, vault } = fixture();

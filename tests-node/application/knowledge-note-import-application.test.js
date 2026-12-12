@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createKnowledgeNoteImportApplication } from '../../src/application/knowledge-note-import-application.js';
+import { readFileSync } from 'node:fs';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
+import { inflateRawWithLimit } from '../../src/platform/node-raw-deflate.js';
+import { createKnowledgeNoteImportApplication as createApplication } from '../../src/application/knowledge-note-import-application.js';
 import { createPdfTextExtractor } from '../../src/platform/pdf-text-extractor.js';
 import { makeSyntheticPdf } from '../fixtures/synthetic-pdf.js';
+
+const createKnowledgeNoteImportApplication = (dependencies) => createApplication({ ...dependencies, hashText: hashUtf8Sha256, inflateRaw: inflateRawWithLimit });
 
 function makeStoredZip(name, value) {
   const nameBytes = Buffer.from(name);
@@ -49,6 +54,12 @@ test('previews an import without writing and saves an explicitly reviewed catalo
   assert.equal(result.status, 'saved');
   assert.equal(result.added_count, 1);
   assert.equal(writes[0].notes[1].title, 'Imported');
+});
+
+test('Knowledge import Application requires SHA-256 port and has no Node crypto dependency', () => {
+  assert.throws(() => createApplication({ getCatalog: async () => catalog(), saveCatalog: async () => catalog(), readSourceFiles: async () => [] }), /SHA-256 port/i);
+  const source = readFileSync(new URL('../../src/application/knowledge-note-import-application.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /node:crypto/u);
 });
 
 test('extracts bounded PDF text through an injected Port and requires explicit review before save', async () => {

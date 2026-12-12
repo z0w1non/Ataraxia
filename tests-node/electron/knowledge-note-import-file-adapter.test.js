@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { createKnowledgeNoteImportFileAdapter } from '../../src/electron/knowledge-note-import-file-adapter.js';
 
-function setup({ selected = ['/fixture/Note.md'], bytes = Buffer.from('note') } = {}) {
+const paths = createNodePathAdapter();
+
+function setup({ selected = ['/fixture/Note.md'], bytes = Buffer.from('note'), plainBytes = false } = {}) {
   const calls = [];
   const fs = { async realpath(target) { return target; }, async lstat(target) { return {
     isSymbolicLink: () => false, isFile: () => true, size: bytes.length,
-  }; }, async readFile(target) { calls.push(target); return Buffer.from(bytes); } };
-  const adapter = createKnowledgeNoteImportFileAdapter({ fs, getMainWindow: () => ({ id: 1 }),
+  }; }, async readFile(target) { calls.push(target); return plainBytes ? Uint8Array.from(bytes) : Buffer.from(bytes); } };
+  const adapter = createKnowledgeNoteImportFileAdapter({ fs, paths, getMainWindow: () => ({ id: 1 }),
     dialog: { async showOpenDialog(...args) { calls.push(args); return { canceled: false, filePaths: selected }; } } });
   return { adapter, calls };
 }
@@ -20,12 +23,19 @@ test('selects bounded regular UTF-8 text files and returns only their basename a
   assert.equal(calls.length, 2);
 });
 
+test('accepts Web Uint8Array file bytes without Node Buffer assumptions', async () => {
+  const bytes = new TextEncoder().encode('portable bytes');
+  const { adapter } = setup({ bytes, plainBytes: true });
+  const result = await adapter.selectAndRead();
+  assert.equal(new TextDecoder().decode(result[0].bytes), 'portable bytes');
+});
+
 test('returns cancellation and rejects symbolic links or unsupported file types', async () => {
-  const cancelled = createKnowledgeNoteImportFileAdapter({ fs: { realpath() {}, lstat() {}, readFile() {} }, getMainWindow: () => ({}),
+  const cancelled = createKnowledgeNoteImportFileAdapter({ fs: { realpath() {}, lstat() {}, readFile() {} }, paths, getMainWindow: () => ({}),
     dialog: { async showOpenDialog() { return { canceled: true, filePaths: [] }; } } });
   assert.equal(await cancelled.selectAndRead(), null);
   const linkedFs = { async realpath(target) { return target; }, async lstat() { return { isSymbolicLink: () => true, isFile: () => true, size: 1 }; }, async readFile() { return Buffer.from('x'); } };
-  const linked = createKnowledgeNoteImportFileAdapter({ fs: linkedFs, getMainWindow: () => ({}),
+  const linked = createKnowledgeNoteImportFileAdapter({ fs: linkedFs, paths, getMainWindow: () => ({}),
     dialog: { async showOpenDialog() { return { canceled: false, filePaths: ['/fixture/a.txt'] }; } } });
   await assert.rejects(linked.selectAndRead(), { code: 'KNOWLEDGE_IMPORT_PATH_UNSAFE' });
   const { adapter: unsupported } = setup({ selected: ['/fixture/a.exe'] });
@@ -61,7 +71,7 @@ test('returns a single bounded PDF as opaque bytes for the injected text extract
 test('uses a changing synthetic source sequence for repeatable importer GUI smoke', async () => {
   const fixtures = [[{ name: 'one.txt', bytes: Buffer.from('one') }], { worldInfoName: 'World.json', worldInfoJsonText: '{"entries":{}}' },
     { pdfName: 'Manual.pdf', pdfBytes: Buffer.from('%PDF-1.4') }, { cardPngBytes: Buffer.from([137,80,78,71]) }];
-  const adapter = createKnowledgeNoteImportFileAdapter({ fs: { realpath() {}, lstat() {}, readFile() {} },
+  const adapter = createKnowledgeNoteImportFileAdapter({ fs: { realpath() {}, lstat() {}, readFile() {} }, paths,
     getMainWindow: () => ({}), smokeFiles: (index) => fixtures[index] });
   const first = await adapter.selectAndRead();
   assert.equal(first[0].name, fixtures[0][0].name);

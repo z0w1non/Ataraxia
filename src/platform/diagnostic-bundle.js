@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
-import path from 'node:path';
+import { createNodePathAdapter } from './node-path-adapter.js';
 
 function crc32(buffer) {
   let crc = 0xffffffff;
@@ -44,24 +44,27 @@ function allowed(name) {
 }
 
 export async function collectDiagnosticBundle({ logDirectory, outputPath, sinceDays = 14, now = () => new Date(),
-  runtimeVersion = process.version, readDirectory = readdir }) {
+  runtimeVersion = process.version, readDirectory = readdir, pathApi = createNodePathAdapter().pathApi }) {
   if (!Number.isInteger(sinceDays) || sinceDays < 1 || sinceDays > 3650) throw new RangeError('sinceDays must be an integer from 1 to 3650.');
-  const root = path.resolve(logDirectory);
+  for (const operation of ['resolve', 'join', 'dirname']) {
+    if (typeof pathApi?.[operation] !== 'function') throw new TypeError(`Diagnostic bundle requires a path API with ${operation}().`);
+  }
+  const root = pathApi.resolve(logDirectory);
   const rootInfo = await lstat(root);
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new TypeError('Diagnostic log root must be a real directory.');
   const cutoff = now().getTime() - sinceDays * 86400000;
   const files = [];
   for (const entry of await readDirectory(root, { withFileTypes: true })) {
     if (!allowed(entry.name) || entry.isSymbolicLink() || !entry.isFile()) continue;
-    const fullPath = path.join(root, entry.name);
+    const fullPath = pathApi.join(root, entry.name);
     const info = await lstat(fullPath);
     if (!info.isFile() || info.isSymbolicLink() || info.mtimeMs < cutoff) continue;
     files.push({ name: entry.name, fullPath, info });
   }
   files.sort((a, b) => a.info.mtimeMs - b.info.mtimeMs || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   if (!files.length) throw new Error(`No Ataraxia diagnostic logs were found within the last ${sinceDays} days.`);
-  const destination = path.resolve(outputPath ?? path.join(root, `ataraxia-diagnostics-${now().toISOString().replaceAll(/[-:.]/gu, '')}-${randomUUID()}.zip`));
-  if (files.some((file) => path.resolve(file.fullPath) === destination)) throw new Error('Diagnostic bundle output cannot replace an input log.');
+  const destination = pathApi.resolve(outputPath ?? pathApi.join(root, `ataraxia-diagnostics-${now().toISOString().replaceAll(/[-:.]/gu, '')}-${randomUUID()}.zip`));
+  if (files.some((file) => pathApi.resolve(file.fullPath) === destination)) throw new Error('Diagnostic bundle output cannot replace an input log.');
   const entries = [];
   const included = [];
   for (const file of files) {
@@ -71,7 +74,7 @@ export async function collectDiagnosticBundle({ logDirectory, outputPath, sinceD
   }
   const manifest = { generated_utc: now().toISOString(), node_version: runtimeVersion, included_logs: included };
   entries.unshift({ name: 'diagnostics-manifest.json', content: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') });
-  await mkdir(path.dirname(destination), { recursive: true });
+  await mkdir(pathApi.dirname(destination), { recursive: true });
   const handle = await open(destination, 'wx');
   try { await handle.writeFile(createZip(entries)); }
   catch (error) { await handle.close(); await rm(destination, { force: true }); throw error; }

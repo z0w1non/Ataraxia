@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 import { createModelParameterPresetApplication } from '../../src/application/model-parameter-preset-application.js';
 
 const builtIns = [{ id: 'builtin:default', name: 'Default', request_parameters: { context_size: 4096, temperature: 0.7 } }];
@@ -8,11 +9,16 @@ function setup(update = {}) {
   let userData = { schema_version: 1, active_preset_id: 'builtin:default', presets: [], overrides: [] };
   const app = createModelParameterPresetApplication({ settings, builtIns, userData,
     validateParameters(value) { if (Object.hasOwn(value, 'context_size') && (!Number.isInteger(value.context_size) || value.context_size < 1024)) throw new RangeError('parameters'); return structuredClone(value); },
+    hashText: hashUtf8Sha256,
     saveUserData: async (value) => { calls.push(['user', structuredClone(value)]); userData = value; },
     saveSettings: async (value) => { calls.push(['settings', structuredClone(value)]); settings = value; },
     createId: () => 'user-new', createReviewId: () => 'review-1', ...update });
   return { app, calls, read: () => ({ settings, userData }) };
 }
+
+test('requires the SHA-256 port when constructing the application', () => {
+  assert.throws(() => setup({ hashText: undefined }), /SHA-256 port/i);
+});
 
 test('selects and persists a preset to user data and shared settings before publishing it', async () => {
   const { app, calls, read } = setup();

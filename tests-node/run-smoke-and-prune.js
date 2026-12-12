@@ -5,35 +5,56 @@ import { createSmokeChildRunner } from './smoke-child-runner.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
-const DEFAULT_SMOKE_TIMEOUT_MS = 120_000;
-const PACKAGED_SMOKE_TIMEOUT_MS = 300_000;
-const GUI_SMOKE_TIMEOUT_MS = 150_000;
-const PRUNE_TIMEOUT_MS = 30_000;
+const DEFAULT_SMOKE_TIMEOUT_MS = 15_000;
+const COMMAND_RUNNER_SMOKE_TIMEOUT_MS = 20_000;
+const NODE_CLI_WORKFLOW_SMOKE_TIMEOUT_MS = 15_000;
+const PACKAGED_SMOKE_TIMEOUT_MS = 150_000;
+const GUI_SMOKE_TIMEOUT_MS = 110_000;
+const KOBOLDCPP_COMPLETION_SMOKE_TIMEOUT_MS = 10_000;
+const KOBOLDCPP_LOCAL_MODEL_SMOKE_TIMEOUT_MS = 540_000;
+const SAFE_STORAGE_SMOKE_TIMEOUT_MS = 10_000;
+const MODEL_COMPARISON_LOOPBACK_SMOKE_TIMEOUT_MS = 10_000;
+const LEGACY_PROJECT_MIGRATION_SMOKE_TIMEOUT_MS = 10_000;
+const PRUNE_TIMEOUT_MS = 2_500;
 const run = createSmokeChildRunner();
 
 await mkdir(evidenceDirectory, { recursive: true });
 const evidenceRootInfo = await lstat(evidenceDirectory);
 if (!evidenceRootInfo.isDirectory() || evidenceRootInfo.isSymbolicLink()) throw new TypeError('Evidence root must be a real directory.');
 const allowedScripts = new Set([
-  'run-command-runner-smoke.js', 'run-executor-process-smoke.js', 'run-mcp-stdio-smoke.js',
+  'run-command-runner-smoke.js', 'run-node-cli-smoke.js', 'run-session-execution-lock-smoke.js', 'run-node-cli-workflow-loopback-smoke.js',
+  'run-executor-process-smoke.js', 'run-mcp-stdio-smoke.js',
   'run-mcp-http-loopback-smoke.js', 'run-mcp-oauth-loopback-smoke.js', 'run-web-research-loopback-smoke.js',
   'run-audio-transcription-loopback-smoke.js', 'run-prompt-autocomplete-loopback-smoke.js',
   'run-electron-runtime-smoke.js', 'run-electron-gui-smoke.js', 'run-packaged-electron-smoke.js',
-  'run-koboldcpp-process-smoke.js', 'run-workspace-embedding-loopback-smoke.js',
-  'run-legacy-project-migration-smoke.js',
+  'run-koboldcpp-process-smoke.js', 'run-koboldcpp-completion-smoke.js', 'run-workspace-embedding-loopback-smoke.js',
+  'run-koboldcpp-local-model-smoke.js',
+  'run-legacy-project-migration-smoke.js', 'run-model-comparison-loopback-smoke.js',
+  'run-electron-safe-storage-smoke.js',
 ]);
 const scriptName = process.argv[2];
 if (!allowedScripts.has(scriptName)) throw new TypeError('Smoke script is not in the explicit allowlist.');
 
-const smokeTimeoutMs = scriptName === 'run-packaged-electron-smoke.js' ? PACKAGED_SMOKE_TIMEOUT_MS
+const smokeTimeoutMs = scriptName === 'run-command-runner-smoke.js' ? COMMAND_RUNNER_SMOKE_TIMEOUT_MS
+  : scriptName === 'run-node-cli-workflow-loopback-smoke.js' ? NODE_CLI_WORKFLOW_SMOKE_TIMEOUT_MS
+  : scriptName === 'run-legacy-project-migration-smoke.js' ? LEGACY_PROJECT_MIGRATION_SMOKE_TIMEOUT_MS
+  : scriptName === 'run-koboldcpp-completion-smoke.js' ? KOBOLDCPP_COMPLETION_SMOKE_TIMEOUT_MS
+  : scriptName === 'run-koboldcpp-local-model-smoke.js' ? KOBOLDCPP_LOCAL_MODEL_SMOKE_TIMEOUT_MS
+  : scriptName === 'run-model-comparison-loopback-smoke.js' ? MODEL_COMPARISON_LOOPBACK_SMOKE_TIMEOUT_MS
+  : scriptName === 'run-electron-safe-storage-smoke.js' ? SAFE_STORAGE_SMOKE_TIMEOUT_MS
+  : scriptName === 'run-packaged-electron-smoke.js' ? PACKAGED_SMOKE_TIMEOUT_MS
   : scriptName === 'run-electron-gui-smoke.js' ? GUI_SMOKE_TIMEOUT_MS : DEFAULT_SMOKE_TIMEOUT_MS;
 const result = await run(process.execPath,
   [path.join(repositoryRoot, 'tests-node', scriptName), ...process.argv.slice(3)],
   { timeoutMs: smokeTimeoutMs, label: scriptName, cwd: repositoryRoot });
+process.stdout.write(`SMOKE_LANE_TIMING:${JSON.stringify({ lane: scriptName, elapsed_ms: result.elapsedMs,
+  timeout_ms: smokeTimeoutMs, timed_out: result.timedOut })}\n`);
 if (result.timedOut) process.stderr.write(`${scriptName} timed out after ${result.timeoutMs} ms; its process tree was stopped.\n`);
 const pruneArgs = [path.join(repositoryRoot, 'tests-node', 'prune-evidence.js'), '--apply'];
 const pruneResult = await run(process.execPath, pruneArgs, { timeoutMs: PRUNE_TIMEOUT_MS,
   label: 'Evidence pruning', cwd: repositoryRoot });
+process.stdout.write(`EVIDENCE_PRUNE_TIMING:${JSON.stringify({ elapsed_ms: pruneResult.elapsedMs,
+  timeout_ms: PRUNE_TIMEOUT_MS, timed_out: pruneResult.timedOut, exit_code: pruneResult.code })}\n`);
 if (pruneResult.code !== 0) process.stderr.write(`Evidence pruning failed with exit code ${pruneResult.code}${pruneResult.timedOut ? ' (timeout)' : ''}.\n`);
 if (process.env.ATARAXIA_KEEP_TEST_EVIDENCE !== '1') {
   try { await rmdir(evidenceDirectory); }

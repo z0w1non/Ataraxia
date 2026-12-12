@@ -1,6 +1,8 @@
-export async function bootstrapElectronMain({ logger, processObject = process, app, loadMain } = {}) {
+export async function bootstrapElectronMain({ logger, processObject = process, app, loadMain,
+  queueFatalError = queueMicrotask } = {}) {
   if (typeof logger?.write !== 'function' || typeof logger?.writeError !== 'function'
-      || typeof processObject?.on !== 'function' || typeof app?.exit !== 'function' || typeof loadMain !== 'function') {
+      || typeof processObject?.on !== 'function' || typeof app?.exit !== 'function' || typeof loadMain !== 'function'
+      || typeof queueFatalError !== 'function') {
     throw new TypeError('Electron bootstrap dependencies are incomplete.');
   }
 
@@ -12,7 +14,7 @@ export async function bootstrapElectronMain({ logger, processObject = process, a
   });
   processObject.on('unhandledRejection', (reason) => {
     try { logger.writeError('main-process-unhandled-rejection', reason); } catch {}
-    queueMicrotask(() => {
+    queueFatalError(() => {
       throw reason instanceof Error ? reason : new Error(String(reason));
     });
   });

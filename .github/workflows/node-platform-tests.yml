@@ -23,12 +23,13 @@ jobs:
           - ubuntu-latest
         node-version:
           - 22.x
+          - 24.x
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         timeout-minutes: 5
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
@@ -37,68 +38,94 @@ jobs:
         run: npm ci
         timeout-minutes: 10
       - name: Run platform-independent contracts
-        run: npm test
-        timeout-minutes: 5
+        run: npm run test:all
+        timeout-minutes: 1
+      - name: Run complete suite in the Electron Node runtime
+        run: npm run test:electron-node
+        timeout-minutes: 1
       - name: Run approved command process integration
         run: npm run smoke:command
-        timeout-minutes: 5
+        timeout-minutes: 1
+      - name: Run Node CLI process integration
+        run: npm run smoke:node-cli
+        timeout-minutes: 1
+      - name: Verify cross-process Session execution locks
+        run: npm run smoke:session-lock
+        timeout-minutes: 1
+      - name: Run Node CLI Workflow loopback integration
+        run: npm run smoke:node-cli-workflow-loopback
+        timeout-minutes: 1
       - name: Run workspace Executor process integration
         run: npm run smoke:executor-process
-        timeout-minutes: 5
+        timeout-minutes: 1
       - name: Verify legacy project migration plan without changing source data
         run: npm run smoke:legacy-project-migration
-        timeout-minutes: 5
+        timeout-minutes: 1
       - name: Run local workspace embedding loopback integration
         run: npm run smoke:workspace-embedding-loopback
-        timeout-minutes: 5
+        timeout-minutes: 1
       - name: Run KoboldCpp process lifecycle integration
         run: npm run smoke:koboldcpp-process
-        timeout-minutes: 5
+        timeout-minutes: 1
+      - name: Run KoboldCpp completion HTTP integration
+        run: npm run smoke:koboldcpp-completion-loopback
+        timeout-minutes: 1
+      - name: Run local model comparison HTTP integration
+        run: npm run smoke:model-comparison-loopback
+        timeout-minutes: 1
       - name: Run MCP stdio process integration
         run: npm run smoke:mcp-stdio
-        timeout-minutes: 5
+        timeout-minutes: 1
       - name: Run MCP Streamable HTTP loopback integration
         run: npm run smoke:mcp-http-loopback
-        timeout-minutes: 5
+        timeout-minutes: 1
       - name: Run MCP OAuth loopback integration
         run: npm run smoke:mcp-oauth-loopback
-        timeout-minutes: 5
+        timeout-minutes: 1
       - name: Run local web research loopback integration
         run: npm run smoke:web-research-loopback
-        timeout-minutes: 5
+        timeout-minutes: 1
       - name: Run audio transcription loopback integration
         run: npm run smoke:audio-transcription-loopback
-        timeout-minutes: 5
+        timeout-minutes: 1
       - name: Run prompt autocomplete loopback integration
         run: npm run smoke:prompt-autocomplete-loopback
-        timeout-minutes: 5
+        timeout-minutes: 1
+      - name: Verify Electron OS-backed credential storage
+        if: runner.os != 'Linux'
+        run: npm run smoke:electron-safe-storage
+        timeout-minutes: 1
+      - name: Verify Electron OS-backed credential storage under a virtual display
+        if: runner.os == 'Linux'
+        run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:electron-safe-storage
+        timeout-minutes: 1
       - name: Launch Electron and Chromium in the platform runtime
         if: runner.os != 'Linux'
         run: npm run smoke:electron-runtime
-        timeout-minutes: 5
+        timeout-minutes: 1
       - name: Launch Electron and Chromium under a virtual display
         if: runner.os == 'Linux'
         run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:electron-runtime
-        timeout-minutes: 5
+        timeout-minutes: 1
       - name: Exercise Electron GUI workflow in the platform desktop
         if: runner.os != 'Linux'
         run: npm run smoke:electron
-        timeout-minutes: 5
+        timeout-minutes: 2
       - name: Exercise Electron GUI workflow under a virtual display
         if: runner.os == 'Linux'
         run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:electron
-        timeout-minutes: 5
+        timeout-minutes: 2
       - name: Package and launch the Electron application
         if: runner.os != 'Linux'
         run: npm run smoke:packaged-electron
-        timeout-minutes: 10
+        timeout-minutes: 3
       - name: Package and launch the Electron application under a virtual display
         if: runner.os == 'Linux'
         run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:packaged-electron
-        timeout-minutes: 10
+        timeout-minutes: 3
       - name: Upload this run's repeated test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: ataraxia-test-results-${{ matrix.os }}-node-${{ matrix.node-version }}
           path: tests-node/evidence/
@@ -113,7 +140,7 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
       - name: Run PowerShell 7 and Windows PowerShell 5.1 reference lanes
         run: pwsh -NoLogo -NoProfile -File .\tests\run_dual_powershell_tests.ps1
         timeout-minutes: 20

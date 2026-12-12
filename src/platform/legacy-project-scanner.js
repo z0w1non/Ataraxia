@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
-import path from 'node:path';
 import { LEGACY_PROJECT_MIGRATION_MARKER } from '../domain/legacy-project-migration.js';
+import { arePathsEqualForPlatform, createNodePathAdapter } from './node-path-adapter.js';
 
 const MAX_PROJECT_COUNT = 2_000;
 const MAX_TOTAL_FILE_COUNT = 200_000;
@@ -33,7 +33,7 @@ async function hashFileInto(hash, filePath, state, signal) {
   hash.update('\0');
 }
 
-async function scanProject(projectPath, budget, signal, migrationMarkerOwnerId) {
+async function scanProject(projectPath, budget, signal, migrationMarkerOwnerId, paths) {
   const hash = createHash('sha256');
   const state = { fileCount: 0, byteLength: 0, relativePath: '' };
   async function walk(directory, relativeDirectory) {
@@ -42,10 +42,10 @@ async function scanProject(projectPath, budget, signal, migrationMarkerOwnerId) 
     entries.sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
     for (const entry of entries) {
       signal.throwIfAborted();
-      if (entry.name === '.' || entry.name === '..' || entry.name.includes('/') || entry.name.includes('\\')) {
+      if (!paths.isSinglePathSegment(entry.name)) {
         throw Object.assign(new Error('Migration scan encountered an invalid entry name.'), { code: 'UNSAFE_MIGRATION_ENTRY' });
       }
-      const entryPath = path.join(directory, entry.name);
+      const entryPath = paths.pathApi.join(directory, entry.name);
       const info = await lstat(entryPath);
       if (relativeDirectory === '' && entry.name === LEGACY_PROJECT_MIGRATION_MARKER) {
         if (typeof migrationMarkerOwnerId === 'string' && info.isFile() && !info.isSymbolicLink()
@@ -53,10 +53,10 @@ async function scanProject(projectPath, budget, signal, migrationMarkerOwnerId) 
         throw Object.assign(new Error('Migration project is currently being copied.'), { code: 'MIGRATION_IN_PROGRESS' });
       }
       if (info.isSymbolicLink()) throw Object.assign(new Error('Migration scan refuses linked entries.'), { code: 'UNSAFE_MIGRATION_ENTRY' });
-      const relativePath = path.posix.join(relativeDirectory, entry.name);
+      const relativePath = paths.joinPortableRelativePath(relativeDirectory, entry.name);
       if (info.isDirectory()) await walk(entryPath, relativePath);
       else if (info.isFile()) {
-        state.relativePath = relativePath.split(path.sep).join('/');
+        state.relativePath = relativePath;
         await hashFileInto(hash, entryPath, state, signal);
         budget.fileCount += 1;
         budget.byteLength += info.size;
@@ -71,13 +71,12 @@ async function scanProject(projectPath, budget, signal, migrationMarkerOwnerId) 
   return { fileCount: state.fileCount, byteLength: state.byteLength, sha256: hash.digest('hex') };
 }
 
-async function inspectRoot(root, { allowMissing = false, platform = process.platform } = {}) {
+async function inspectRoot(root, { allowMissing = false, platform = process.platform, pathApi } = {}) {
   try {
     const info = await lstat(root);
     const canonical = await realpath(root);
-    const requested = path.resolve(root);
-    const matchesRequested = platform === 'win32'
-      ? canonical.toLocaleLowerCase('en-US') === requested.toLocaleLowerCase('en-US') : canonical === requested;
+    const requested = pathApi.resolve(root);
+    const matchesRequested = arePathsEqualForPlatform(canonical, requested, platform);
     if (!info.isDirectory() || info.isSymbolicLink() || !matchesRequested) {
       throw Object.assign(new Error('Migration root must be a real, non-linked directory.'), { code: 'UNSAFE_MIGRATION_ROOT' });
     }
@@ -90,7 +89,12 @@ async function inspectRoot(root, { allowMissing = false, platform = process.plat
 
 export async function scanLegacyProjects(root, { allowMissing = false, platform = process.platform,
   timeoutMs = MIGRATION_SCAN_TIMEOUT_MS, signal: providedSignal, migrationMarkerOwnerId, onlyProjectName } = {}) {
-  if (typeof root !== 'string' || !path.isAbsolute(root)) throw new TypeError('Migration root must be an absolute path.');
+  if (!['win32', 'darwin', 'linux'].includes(platform)) {
+    throw new TypeError(`Legacy project scan requires a supported platform. (platform: ${platform})`);
+  }
+  const paths = createNodePathAdapter({ platform });
+  const pathApi = paths.pathApi;
+  if (typeof root !== 'string' || !pathApi.isAbsolute(root)) throw new TypeError('Migration root must be an absolute path.');
   if (onlyProjectName !== undefined && (typeof onlyProjectName !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(onlyProjectName))) {
     throw new TypeError('Migration project selection is invalid.');
   }
@@ -98,7 +102,7 @@ export async function scanLegacyProjects(root, { allowMissing = false, platform 
   const signal = providedSignal ?? AbortSignal.timeout(timeoutMs);
   if (typeof signal?.throwIfAborted !== 'function') throw new TypeError('Migration scan requires a deadline cancellation signal.');
   signal.throwIfAborted();
-  const canonicalRoot = await inspectRoot(root, { allowMissing, platform });
+  const canonicalRoot = await inspectRoot(root, { allowMissing, platform, pathApi });
   if (!canonicalRoot) return [];
   const entries = await readdir(canonicalRoot, { withFileTypes: true });
   const projects = entries.filter((entry) => (entry.isDirectory() || entry.isSymbolicLink())
@@ -113,7 +117,7 @@ export async function scanLegacyProjects(root, { allowMissing = false, platform 
       continue;
     }
     result.push({ name: entry.name, isDirectory: true, isSymbolicLink: false,
-      ...await scanProject(path.join(canonicalRoot, entry.name), budget, signal, migrationMarkerOwnerId) });
+      ...await scanProject(pathApi.join(canonicalRoot, entry.name), budget, signal, migrationMarkerOwnerId, paths) });
   }
   return result;
 }

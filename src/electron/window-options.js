@@ -11,7 +11,7 @@ export function createMainWindowOptions(preloadPath, { guiSmoke = false } = {}) 
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
-      ...(guiSmoke ? { additionalArguments: ['--ataraxia-gui-smoke'] } : {}),
+      ...(guiSmoke ? { additionalArguments: ['--ataraxia-gui-smoke'], backgroundThrottling: false } : {}),
     },
   };
 }

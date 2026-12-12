@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import path from 'node:path';
+import { createNodePathAdapter } from '../platform/node-path-adapter.js';
 
 const configSwitches = new Set(['--config', '--config-path', '--ataraxia-config', '-configpath']);
 
 function pathApi(platform) {
-  return platform === 'win32' ? path.win32 : path.posix;
+  return createNodePathAdapter({ platform }).pathApi;
 }
 
 export function resolveElectronConfigPath({ argv = [], userDataRoot, platform = process.platform, cwd = process.cwd() } = {}) {
@@ -36,6 +36,9 @@ export function resolveElectronInstanceLockPath({ configPath, userDataRoot, plat
     throw new TypeError('Electron instance identity requires an absolute config path and a user-data root.');
   }
   const pathModule = pathApi(platform);
+  if (!pathModule.isAbsolute(userDataRoot)) {
+    throw new TypeError('Electron instance identity requires an absolute config path and a user-data root.');
+  }
   const canonicalConfigPath = pathModule.resolve(configPath);
   const identity = platform === 'win32' ? canonicalConfigPath.toUpperCase() : canonicalConfigPath;
   const digest = createHash('sha256').update(identity, 'utf8').digest('hex');

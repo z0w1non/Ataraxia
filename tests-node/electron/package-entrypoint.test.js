@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 
 test('Electron package selects the application main process entrypoint', async () => {
   const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
@@ -36,6 +37,18 @@ test('the Electron bootstrap logs an application module evaluation failure and e
   assert.equal(calls.find((call) => call[0] === 'error')[1], 'application-bootstrap-failed');
   assert.equal(calls.find((call) => call[0] === 'error')[2], error);
   assert.deepEqual(calls.at(-1), ['exit', 1]);
+});
+
+test('the Electron entrypoint records module load failures before importing product modules', async () => {
+  const bootstrap = await readFile(new URL('../../src/electron/bootstrap.js', import.meta.url), 'utf8');
+  const staticApplicationImports = [...bootstrap.matchAll(/^import\s+.+?\s+from\s+['"](\.\.?\/[^'"]+)['"];?$/gmu)];
+  assert.deepEqual(staticApplicationImports.map((match) => match[1]), [
+    '../platform/early-startup-failure-log.js',
+  ], 'Node標準APIだけを使う早期障害ログ以外の製品moduleを静的importしないでください');
+  assert.match(bootstrap, /writeEarlyStartupFailure/u,
+    '通常ロガーを読み込めない起動初期例外に同期fallback logを使ってください');
+  assert.match(bootstrap, /catch\s*\(error\)[\s\S]{0,500}writeEarlyStartupFailure[\s\S]{0,300}app\.exit\(1\)/u,
+    '製品module読込失敗をログに出して非ゼロ終了してください');
 });
 
 test('ordinary Electron startup acquires the native lock before importing the GUI and keeps diagnostic commands independent', async () => {
@@ -74,6 +87,13 @@ test('packaged diagnostics command creates and reveals the ZIP without importing
   ]);
 });
 
+test('diagnostic CLI injects the host Node Path Adapter into bundle collection', async () => {
+  const bootstrap = await readFile(new URL('../../src/electron/bootstrap.js', import.meta.url), 'utf8');
+  assert.match(bootstrap, /import\('\.\.\/platform\/node-path-adapter\.js'\)/u);
+  assert.match(bootstrap, /paths = createNodePathAdapter\(\);[\s\S]{0,60}pathApi = paths\.pathApi/u);
+  assert.match(bootstrap, /collect:\s*\(options\)\s*=>\s*collectDiagnosticBundle\(\{\s*\.\.\.options,[\s\S]{0,100}pathApi\s*\}/u);
+});
+
 test('packaged GUI smoke captures and publishes measured GUI geometry', async () => {
   const runner = await readFile(new URL('../run-packaged-electron-smoke.js', import.meta.url), 'utf8');
   assert.match(runner, /summarizePackagedGuiSmokeOutput\(guiResult\.stdout\)/u);
@@ -91,8 +111,8 @@ test('packaged GUI smoke captures and publishes measured GUI geometry', async ()
 
 test('packaged smoke bounds build and GUI waits and terminates timed-out process trees', async () => {
   const runner = await readFile(new URL('../run-packaged-electron-smoke.js', import.meta.url), 'utf8');
-  assert.match(runner, /PACKAGING_TIMEOUT_MS\s*=\s*240_000/u);
-  assert.match(runner, /PACKAGED_GUI_TIMEOUT_MS\s*=\s*180_000/u);
+  assert.match(runner, /PACKAGING_TIMEOUT_MS\s*=\s*15_000/u);
+  assert.match(runner, /PACKAGED_GUI_TIMEOUT_MS\s*=\s*125_000/u);
   assert.match(runner, /createProcessTreeTerminator/u);
   assert.match(runner, /detached:\s*process\.platform\s*!==\s*'win32'/u);
   assert.match(runner, /timedOut/u);
@@ -100,6 +120,18 @@ test('packaged smoke bounds build and GUI waits and terminates timed-out process
   assert.match(runner, /timeoutMs:\s*PACKAGING_TIMEOUT_MS/u);
   assert.match(runner, /timeoutMs:\s*PACKAGED_GUI_TIMEOUT_MS/u);
   assert.match(runner, /timed out after/u);
+  assert.match(runner, /packagingElapsedMs:\s*packageResult\.elapsedMs/u);
+  assert.match(runner, /guiElapsedMs:\s*guiResult\.elapsedMs/u);
+  assert.match(runner, /englishLocaleElapsedMs:\s*packagedGuiEvidence\.englishLocale\.elapsedMs/u);
+});
+
+test('packaged GUI failure prints only the last bounded smoke stage checkpoints', async () => {
+  const runner = await readFile(new URL('../run-packaged-electron-smoke.js', import.meta.url), 'utf8');
+  assert.match(runner, /ATARAXIA_STREAM_GUI_SMOKE_TRACE:\s*'1'/u,
+    '内側GUI runnerからstage markerだけを受け取り、配布失敗時に停止位置を表示してください');
+  assert.match(runner, /const failedStages = guiResult\.stdout\.split\(\/\\r\?\\n\/u\)/u);
+  assert.ok(runner.includes("/^GUI (?:smoke|locale) stage:/u.test(line)).slice(-12)"));
+  assert.ok(runner.includes(".slice(-12);\n  if (guiResult.timedOut)"));
 });
 
 test('packaged workflow diagnosis writes a private-data-free report and reveals it without loading the GUI', async () => {
@@ -111,6 +143,7 @@ test('packaged workflow diagnosis writes a private-data-free report and reveals 
     { timestamp: '2026-12-07T11:00:02.000Z', process_id: 22, event: 'workflow-run-completed', workflow_run_id: 'run-latest', final_phase: 'Complete' },
   ].map((record) => JSON.stringify(record)).join('\n');
   const result = await runWorkflowDiagnosisMode({
+    paths: createNodePathAdapter(),
     argv: ['Ataraxia.exe', '--diagnose-workflow'], logPaths: ['C:/userdata/logs/ataraxia-startup.jsonl'],
     readText: async (file) => { calls.push(['read', file]); return log; },
     writeReport: async (file, report) => calls.push(['write', file, report]),
@@ -130,13 +163,13 @@ test('every packaged smoke lane and the full test suite run in the recurring cro
   assert.match(workflow, /windows-latest/u);
   assert.match(workflow, /macos-latest/u);
   assert.match(workflow, /ubuntu-latest/u);
-  assert.match(workflow, /npm test/u);
+  assert.match(workflow, /npm run test:all/u);
   assert.match(workflow, /smoke:workspace-embedding-loopback/u);
   assert.match(workflow, /smoke:packaged-electron/u);
   assert.match(workflow, /ATARAXIA_KEEP_TEST_EVIDENCE: '1'/u);
   assert.match(workflow, /windows-legacy-reference/u);
   assert.match(workflow, /run_dual_powershell_tests\.ps1/u);
-  assert.match(workflow, /upload-artifact@v4/u);
+  assert.match(workflow, /upload-artifact@v7/u);
   assert.match(workflow, /retention-days: 14/u);
   assert.match(workflow, /if: always\(\)/u);
   assert.match(workflow, /xvfb-run[^\n]*smoke:electron-runtime/u);
@@ -161,8 +194,13 @@ test('test wrappers initialize an ignored evidence directory on a clean CI check
 test('通常Nodeテストsuiteは有限の期限でprocess treeを停止し、timeoutを失敗として記録する', async () => {
   const testRunner = await readFile(new URL('../run-test-and-prune.js', import.meta.url), 'utf8');
   assert.match(testRunner, /createSmokeChildRunner/u);
-  assert.match(testRunner, /TEST_SUITE_TIMEOUT_MS\s*=\s*60_000\s*;/u);
+  assert.match(testRunner, /TEST_SUITE_TIMEOUT_MS\s*=\s*20_000\s*;/u,
+    '13.5秒の全suite実測に余裕を加えつつ待機上限を20秒にしてください');
+  assert.match(testRunner, /EVIDENCE_PRUNE_TIMEOUT_MS\s*=\s*2_500\s*;/u);
   assert.match(testRunner, /timeoutMs:\s*TEST_SUITE_TIMEOUT_MS/u);
+  assert.match(testRunner, /# elapsed_ms:\s*\$\{testElapsedMs \?\? 'unknown'\}/u);
+  assert.match(testRunner, /NODE_SUITE_TIMING:[\s\S]{0,140}elapsed_ms:\s*testElapsedMs/u);
+  assert.match(testRunner, /EVIDENCE_PRUNE_TIMING:[\s\S]{0,160}elapsed_ms:\s*pruneResult\.elapsedMs/u);
   assert.match(testRunner, /timedOut/u);
   assert.match(testRunner, /terminateProcessTree|createSmokeChildRunner/u);
 });
@@ -188,5 +226,5 @@ test('ローカル失敗結果は終了時に整理し、CIだけがrun単位証
   assert.match(smokeRunner, /process\.exitCode = result\.code !== 0 \? result\.code/u);
   assert.match(evidencePruner, /ATARAXIA_KEEP_TEST_EVIDENCE === '1'/u);
   assert.match(workflow, /ATARAXIA_KEEP_TEST_EVIDENCE: '1'/u);
-  assert.match(workflow, /upload-artifact@v4/u);
+  assert.match(workflow, /upload-artifact@v7/u);
 });

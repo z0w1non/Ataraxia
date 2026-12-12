@@ -56,6 +56,7 @@ test('validates bearer token type, expiry and exact requested scopes and returns
     { access_token: 'access', token_type: 'Bearer', expires_in: 30, scope: 'read' },
     { access_token: 'access', token_type: 'Bearer', expires_in: 30, scope: 'read read tools:call' },
   ]) assert.throws(() => parseMcpOAuthTokenResponse(JSON.stringify(candidate), requestedScopes, now));
+  assert.throws(() => parseMcpOAuthTokenResponse('é'.repeat(32_769), requestedScopes, now), /64 KiB/);
 });
 
 test('builds bounded token revocation requests for the registered client and token hint', () => {

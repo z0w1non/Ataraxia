@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { createSessionStore } from '../../src/application/session-store.js';
+
+const nodePaths = createNodePathAdapter();
 
 function createSessionDependencies() {
   const directories = new Map([
@@ -106,6 +109,7 @@ function createSessionDependencies() {
   };
   let failSessionMetadataWrite = false;
   const paths = {
+    pathApi: nodePaths.pathApi,
     resolveProjectPath: (root, name) => `${root}/${name}`,
     resolveSessionRoot: (projectPath) => `${projectPath}/sessions`,
     resolveSessionPath: (sessionsRoot, sessionId) => `${sessionsRoot}/${sessionId}`,
@@ -115,6 +119,8 @@ function createSessionDependencies() {
     isWithinDirectory(root, candidate) {
       return candidate.startsWith(`${root}/`) && !candidate.slice(root.length + 1).split('/').includes('..');
     },
+    pathsEqual: (left, right) => left === right,
+    normalizeLegacySessionWorkspace: nodePaths.normalizeLegacySessionWorkspace,
   };
   return {
     directories, files, calls, fileSystem, paths,
@@ -354,6 +360,37 @@ test('creates a complete session through a hidden staging directory', async () =
   assert.equal([...dependencies.files.keys()].some((entry) => entry.endsWith('.ataraxia-session-owner')), false);
 });
 
+test('generated Session title is saved once with agent provenance and preserves unrelated metadata', async () => {
+  const dependencies = createSessionDependencies();
+  const store = createTestStore(dependencies);
+  const session = await store.createSession('Alpha', 'New session');
+  const metadataPath = `/data/projects/Alpha/sessions/${session.id}/session.json`;
+  const original = dependencies.files.get(metadataPath);
+  original.extension_data = { retained: true };
+  dependencies.files.set(metadataPath, original);
+  assert.deepEqual(await store.getSessionNamingState('Alpha', session.id), { title_generated: false });
+  assert.equal(await store.setGeneratedSessionTitle('Alpha', session.id, 'A concise generated title'), true);
+  assert.equal(await store.setGeneratedSessionTitle('Alpha', session.id, 'Replacement title'), false);
+  const updated = dependencies.files.get(metadataPath);
+  assert.equal(updated.title, 'A concise generated title');
+  assert.equal(updated.title_generated, true);
+  assert.equal(updated.title_source, 'agent');
+  assert.equal(updated.updated_at, '2026-12-06T07:00:00.000Z');
+  assert.deepEqual(updated.extension_data, { retained: true });
+  assert.deepEqual(await store.getSessionNamingState('Alpha', session.id), { title_generated: true });
+});
+
+test('generated Session title rejects invalid text without writing metadata', async () => {
+  const dependencies = createSessionDependencies();
+  const store = createTestStore(dependencies);
+  const session = await store.createSession('Alpha', 'New session');
+  const metadataPath = `/data/projects/Alpha/sessions/${session.id}/session.json`;
+  const before = structuredClone(dependencies.files.get(metadataPath));
+  await assert.rejects(store.setGeneratedSessionTitle('Alpha', session.id, `bad\n${'x'.repeat(50)}`),
+    { code: 'SESSION_TITLE_INVALID' });
+  assert.deepEqual(dependencies.files.get(metadataPath), before);
+});
+
 test('updates Session tags atomically and preserves unrelated metadata', async () => {
   const dependencies = createSessionDependencies();
   const store = createTestStore(dependencies);
@@ -506,6 +543,19 @@ test('branches a legacy absolute workspace task after project relocation without
   assert.equal(dependencies.files.get(`${branchPath}/${branch.id}.task.json`).working_directory, 'workspace');
   assert.equal(dependencies.files.get(`${source.sourcePath}/source.task.json`).working_directory, legacyWorkspace);
   assert.equal(dependencies.files.get(`${branchPath}/workspace/notes.txt`), 'source workspace');
+});
+
+test('rejects a POSIX workspace path that differs only by case before writing a branch', async () => {
+  const dependencies = createSessionDependencies();
+  const source = addBranchSource(dependencies, '/data/projects/Alpha/sessions/session-source-20261206/Workspace');
+  const store = createTestStore(dependencies, { snapshotStore: { getTurnSnapshot: async () => null } });
+  const writesBefore = dependencies.calls.length;
+
+  await assert.rejects(store.createSessionBranch('Alpha', source.sourceId, 0, 'case-mismatch'), {
+    code: 'SESSION_WORKSPACE_INVALID',
+  });
+  assert.equal(dependencies.calls.length, writesBefore);
+  assert.deepEqual((await store.listSessions('Alpha')).map(({ id }) => id), [source.sourceId]);
 });
 
 test('rejects a branch while session journals exist and leaves all data unchanged', async () => {

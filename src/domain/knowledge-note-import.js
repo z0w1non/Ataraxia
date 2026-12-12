@@ -1,14 +1,16 @@
-import { createHash } from 'node:crypto';
-import { TextDecoder } from 'node:util';
 import { convertSillyTavernCharacterCardJson, convertSillyTavernCharacterCardPngBytes } from './agent-profile-import.js';
-import { inflateRawSync } from 'node:zlib';
 import { validateKnowledgeNoteCatalog } from './knowledge-notes.js';
+import { utf8ByteLength } from './utf8-byte-length.js';
 
 function fail(code, message) { throw Object.assign(new TypeError(message), { code }); }
+function requireHashPort(hashText, code = 'KNOWLEDGE_IMPORT_INVALID') {
+  if (typeof hashText !== 'function') fail(code, 'Knowledge import requires a SHA-256 port.');
+}
 
-function createNote(title, content, fileName) {
-  const digest = createHash('sha256').update(`${title}\n${content}`, 'utf8').digest('hex').slice(0, 16);
-  return { id: `owui-${digest}`, title, content, source: `Open WebUI export: ${fileName}`, keywords: [title],
+function createNote(title, content, fileName, hashText) {
+  const digest = hashText(`${title}\n${content}`);
+  if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/u.test(digest)) fail('KNOWLEDGE_IMPORT_INVALID', 'Knowledge import SHA-256 port returned an invalid digest.');
+  return { id: `owui-${digest.slice(0, 16)}`, title, content, source: `Open WebUI export: ${fileName}`, keywords: [title],
     secondary_keywords: [], regex_keywords: [], secondary_regex_keywords: [], selective_logic: 'and_any',
     case_sensitive: false, match_whole_words: false, exclude_recursion: false, prevent_recursion: false, enabled: true };
 }
@@ -31,26 +33,32 @@ function decodeZipName(bytes) {
   catch (cause) { zipInvalid('KNOWLEDGE_ZIP_NAME_INVALID', 'Open WebUI archive contains an invalid UTF-8 entry name.', cause); }
 }
 
-function readZipEntryContent(bytes, entry, centralDirectoryOffset) {
+function equalBytes(left, right) {
+  if (left.byteLength !== right.byteLength) return false;
+  for (let index = 0; index < left.byteLength; index += 1) if (left[index] !== right[index]) return false;
+  return true;
+}
+
+function readZipEntryContent(bytes, view, entry, centralDirectoryOffset, inflateRaw) {
   if (entry.compressedSize > bytes.length || entry.uncompressedSize < 1 || entry.uncompressedSize > 16_384) {
     zipInvalid('KNOWLEDGE_IMPORT_SIZE_LIMIT', 'Open WebUI knowledge entry exceeds 16 KiB or is empty.');
   }
   const localOffset = entry.localOffset;
-  if (localOffset + 30 > centralDirectoryOffset || bytes.readUInt32LE(localOffset) !== 0x04034b50) {
+  if (localOffset + 30 > centralDirectoryOffset || view.getUint32(localOffset, true) !== 0x04034b50) {
     zipInvalid('KNOWLEDGE_ZIP_INVALID', 'Open WebUI archive has an invalid local file record.');
   }
-  const localFlags = bytes.readUInt16LE(localOffset + 6);
-  const localMethod = bytes.readUInt16LE(localOffset + 8);
-  const localCrc = bytes.readUInt32LE(localOffset + 14);
-  const localCompressedSize = bytes.readUInt32LE(localOffset + 18);
-  const localUncompressedSize = bytes.readUInt32LE(localOffset + 22);
-  const localNameLength = bytes.readUInt16LE(localOffset + 26);
-  const localExtraLength = bytes.readUInt16LE(localOffset + 28);
+  const localFlags = view.getUint16(localOffset + 6, true);
+  const localMethod = view.getUint16(localOffset + 8, true);
+  const localCrc = view.getUint32(localOffset + 14, true);
+  const localCompressedSize = view.getUint32(localOffset + 18, true);
+  const localUncompressedSize = view.getUint32(localOffset + 22, true);
+  const localNameLength = view.getUint16(localOffset + 26, true);
+  const localExtraLength = view.getUint16(localOffset + 28, true);
   const nameStart = localOffset + 30;
   const dataStart = nameStart + localNameLength + localExtraLength;
   const dataEnd = dataStart + entry.compressedSize;
   if (localMethod !== entry.method || ((localFlags ^ entry.flags) & 0x0809) !== 0
-      || !bytes.subarray(nameStart, nameStart + localNameLength).equals(entry.nameBytes)
+      || !equalBytes(bytes.subarray(nameStart, nameStart + localNameLength), entry.nameBytes)
       || ((entry.flags & 0x0008) === 0 && (localCrc !== entry.crc || localCompressedSize !== entry.compressedSize
         || localUncompressedSize !== entry.uncompressedSize))
       || dataEnd > centralDirectoryOffset || dataEnd > bytes.length) {
@@ -61,8 +69,9 @@ function readZipEntryContent(bytes, entry, centralDirectoryOffset) {
   }
   try {
     const compressed = bytes.subarray(dataStart, dataEnd);
-    const content = entry.method === 0 ? Buffer.from(compressed)
-      : inflateRawSync(compressed, { maxOutputLength: 16_385 });
+    const content = entry.method === 0 ? new Uint8Array(compressed)
+      : inflateRaw(compressed, { maxOutputLength: 16_385 });
+    if (!(content instanceof Uint8Array)) zipInvalid('KNOWLEDGE_ZIP_INTEGRITY_FAILED', 'Open WebUI archive decompressor returned invalid bytes.');
     if (content.length !== entry.uncompressedSize || content.length > 16_384 || crc32(content) !== entry.crc) {
       zipInvalid('KNOWLEDGE_ZIP_INTEGRITY_FAILED', 'Open WebUI archive entry failed its length or CRC check.');
     }
@@ -73,25 +82,28 @@ function readZipEntryContent(bytes, entry, centralDirectoryOffset) {
   }
 }
 
-export function convertOpenWebUiKnowledgeZipBytes(input) {
+export function convertOpenWebUiKnowledgeZipBytes(input, hashText, inflateRaw) {
+  requireHashPort(hashText);
+  if (typeof inflateRaw !== 'function') fail('KNOWLEDGE_IMPORT_INVALID', 'Knowledge ZIP import requires a bounded raw-deflate port.');
   if (!(input instanceof Uint8Array) || input.byteLength < 1 || input.byteLength > 16_777_216) {
     fail('KNOWLEDGE_IMPORT_SIZE_LIMIT', 'Open WebUI Knowledge ZIP must contain between 1 byte and 16 MiB.');
   }
-  const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
+  const bytes = input;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const minimumEocd = Math.max(0, bytes.length - 65_557);
   let eocd = -1;
   for (let offset = bytes.length - 22; offset >= minimumEocd; offset -= 1) {
-    if (bytes.readUInt32LE(offset) === 0x06054b50 && offset + 22 + bytes.readUInt16LE(offset + 20) === bytes.length) {
+    if (view.getUint32(offset, true) === 0x06054b50 && offset + 22 + view.getUint16(offset + 20, true) === bytes.length) {
       eocd = offset; break;
     }
   }
   if (eocd < 0) zipInvalid('KNOWLEDGE_ZIP_INVALID', 'Open WebUI Knowledge export is not a valid ZIP archive.');
-  const diskNumber = bytes.readUInt16LE(eocd + 4);
-  const directoryDisk = bytes.readUInt16LE(eocd + 6);
-  const diskEntries = bytes.readUInt16LE(eocd + 8);
-  const totalEntries = bytes.readUInt16LE(eocd + 10);
-  const directorySize = bytes.readUInt32LE(eocd + 12);
-  const directoryOffset = bytes.readUInt32LE(eocd + 16);
+  const diskNumber = view.getUint16(eocd + 4, true);
+  const directoryDisk = view.getUint16(eocd + 6, true);
+  const diskEntries = view.getUint16(eocd + 8, true);
+  const totalEntries = view.getUint16(eocd + 10, true);
+  const directorySize = view.getUint32(eocd + 12, true);
+  const directoryOffset = view.getUint32(eocd + 16, true);
   if (diskNumber !== 0 || directoryDisk !== 0 || diskEntries !== totalEntries
       || totalEntries === 0xffff || directorySize === 0xffffffff || directoryOffset === 0xffffffff
       || totalEntries > 128 || directoryOffset + directorySize !== eocd) {
@@ -100,19 +112,19 @@ export function convertOpenWebUiKnowledgeZipBytes(input) {
   const entries = [];
   let cursor = directoryOffset;
   for (let index = 0; index < totalEntries; index += 1) {
-    if (cursor + 46 > eocd || bytes.readUInt32LE(cursor) !== 0x02014b50) {
+    if (cursor + 46 > eocd || view.getUint32(cursor, true) !== 0x02014b50) {
       zipInvalid('KNOWLEDGE_ZIP_INVALID', 'Open WebUI archive central directory is invalid.');
     }
-    const flags = bytes.readUInt16LE(cursor + 8);
-    const method = bytes.readUInt16LE(cursor + 10);
-    const crc = bytes.readUInt32LE(cursor + 16);
-    const compressedSize = bytes.readUInt32LE(cursor + 20);
-    const uncompressedSize = bytes.readUInt32LE(cursor + 24);
-    const nameLength = bytes.readUInt16LE(cursor + 28);
-    const extraLength = bytes.readUInt16LE(cursor + 30);
-    const commentLength = bytes.readUInt16LE(cursor + 32);
-    const startDisk = bytes.readUInt16LE(cursor + 34);
-    const localOffset = bytes.readUInt32LE(cursor + 42);
+    const flags = view.getUint16(cursor + 8, true);
+    const method = view.getUint16(cursor + 10, true);
+    const crc = view.getUint32(cursor + 16, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const uncompressedSize = view.getUint32(cursor + 24, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const startDisk = view.getUint16(cursor + 34, true);
+    const localOffset = view.getUint32(cursor + 42, true);
     const end = cursor + 46 + nameLength + extraLength + commentLength;
     if (end > eocd || startDisk !== 0 || compressedSize === 0xffffffff || uncompressedSize === 0xffffffff
         || localOffset === 0xffffffff || (flags & 0x0041) !== 0 || (flags & ~(0x080e)) !== 0) {
@@ -145,20 +157,21 @@ export function convertOpenWebUiKnowledgeZipBytes(input) {
     if (entry.uncompressedSize < 1 || totalTextBytes > 262_144) {
       fail('KNOWLEDGE_IMPORT_SIZE_LIMIT', 'Open WebUI archive text must be non-empty and at most 256 KiB total.');
     }
-    const contentBytes = readZipEntryContent(bytes, entry, directoryOffset);
+    const contentBytes = readZipEntryContent(bytes, view, entry, directoryOffset, inflateRaw);
     let content;
     try { content = new TextDecoder('utf-8', { fatal: true }).decode(contentBytes).replace(/^\uFEFF/u, ''); }
     catch (cause) { throw Object.assign(new TypeError('Open WebUI archive text is not valid UTF-8.'), { code: 'KNOWLEDGE_IMPORT_UTF8_INVALID', cause }); }
     if (!content.trim()) fail('KNOWLEDGE_IMPORT_EMPTY', 'Open WebUI archive text must not be empty.');
     const title = fileName.slice(0, -4);
-    const note = createNote(title, content, fileName);
+    const note = createNote(title, content, fileName, hashText);
     notes.push(validateKnowledgeNoteCatalog({ schema_version: 1, notes: [note] }).notes[0]);
   }
   if (!notes.length) fail('KNOWLEDGE_IMPORT_EMPTY', 'Open WebUI Knowledge ZIP contains no supported .txt files.');
   return { source_format: 'Open WebUI Knowledge Base ZIP', notes, ignored_entries: ignoredEntries };
 }
 
-export function convertOpenWebUiKnowledgeTextFiles(files) {
+export function convertOpenWebUiKnowledgeTextFiles(files, hashText) {
+  requireHashPort(hashText);
   if (!Array.isArray(files) || files.length < 1 || files.length > 64) {
     fail('KNOWLEDGE_IMPORT_SIZE_LIMIT', 'Open WebUI text import requires between 1 and 64 files.');
   }
@@ -180,15 +193,16 @@ export function convertOpenWebUiKnowledgeTextFiles(files) {
     catch (cause) { throw Object.assign(new TypeError('Open WebUI text file is not valid UTF-8.'), { code: 'KNOWLEDGE_IMPORT_UTF8_INVALID', cause }); }
     if (!content.trim()) fail('KNOWLEDGE_IMPORT_EMPTY', 'Open WebUI text export must contain non-empty text.');
     const title = name.slice(0, -extension.length);
-    const note = createNote(title, content, name);
+    const note = createNote(title, content, name, hashText);
     return validateKnowledgeNoteCatalog({ schema_version: 1, notes: [note] }).notes[0];
   });
   return { source_format: 'Open WebUI text exports', notes };
 }
 
-export function convertOpenWebUiKnowledgePdfBytes(input, name, extracted) {
+export function convertOpenWebUiKnowledgePdfBytes(input, name, extracted, hashText) {
+  requireHashPort(hashText);
   if (!(input instanceof Uint8Array) || input.byteLength < 8 || input.byteLength > 4_194_304
-      || Buffer.from(input.buffer, input.byteOffset, input.byteLength).toString('ascii', 0, 5) !== '%PDF-'
+      || input[0] !== 0x25 || input[1] !== 0x50 || input[2] !== 0x44 || input[3] !== 0x46 || input[4] !== 0x2d
       || typeof name !== 'string' || !/^[^/\\\u0000-\u001f\u007f]{1,128}\.pdf$/iu.test(name)) {
     fail('KNOWLEDGE_PDF_INVALID', 'Open WebUI PDF source is invalid or exceeds 4 MiB.');
   }
@@ -204,9 +218,9 @@ export function convertOpenWebUiKnowledgePdfBytes(input, name, extracted) {
     priorPage = page;
   }
   if (!extracted.content.trim()) fail('KNOWLEDGE_IMPORT_EMPTY', 'Open WebUI PDF contains no extractable text.');
-  if (Buffer.byteLength(extracted.content, 'utf8') > 16_384) fail('KNOWLEDGE_IMPORT_SIZE_LIMIT', 'Open WebUI PDF extracted text exceeds 16 KiB.');
+  if (utf8ByteLength(extracted.content) > 16_384) fail('KNOWLEDGE_IMPORT_SIZE_LIMIT', 'Open WebUI PDF extracted text exceeds 16 KiB.');
   const title = name.slice(0, -4);
-  const note = createNote(title, extracted.content, name);
+  const note = createNote(title, extracted.content, name, hashText);
   return { source_format: 'Open WebUI PDF note', notes: [validateKnowledgeNoteCatalog({ schema_version: 1, notes: [note] }).notes[0]],
     ignored_entries: [], source_pages: [...extracted.source_pages] };
 }
@@ -252,8 +266,9 @@ function worldInfoRecursionFlag(entry, name, camel) {
   return worldInfoBoolean(entry, camel, name);
 }
 
-export function convertSillyTavernWorldInfoJson(jsonText, sourceName) {
-  if (typeof jsonText !== 'string' || !jsonText.trim() || Buffer.byteLength(jsonText, 'utf8') > 4_194_304
+export function convertSillyTavernWorldInfoJson(jsonText, sourceName, hashText) {
+  requireHashPort(hashText, 'SILLYTAVERN_WORLD_INFO_INVALID');
+  if (typeof jsonText !== 'string' || !jsonText.trim() || utf8ByteLength(jsonText) > 4_194_304
       || typeof sourceName !== 'string' || !sourceName.trim()) {
     fail('SILLYTAVERN_WORLD_INFO_INVALID', 'World Info JSON or source name is empty or exceeds its limit.');
   }
@@ -266,7 +281,9 @@ export function convertSillyTavernWorldInfoJson(jsonText, sourceName) {
   }
   const sourceEntries = Object.entries(world.entries);
   if (sourceEntries.length > 128) fail('SILLYTAVERN_WORLD_INFO_LIMIT', 'World Info cannot contain more than 128 entries.');
-  const sourceId = `st-world-${createHash('sha256').update(sourceName, 'utf8').digest('hex').slice(0, 12)}`;
+  const sourceDigest = hashText(sourceName);
+  if (typeof sourceDigest !== 'string' || !/^[a-f0-9]{64}$/u.test(sourceDigest)) fail('SILLYTAVERN_WORLD_INFO_INVALID', 'World Info SHA-256 port returned an invalid digest.');
+  const sourceId = `st-world-${sourceDigest.slice(0, 12)}`;
   const notes = []; const ignoredEntries = [];
   for (const [position, [, entry]] of sourceEntries.entries()) {
     const index = position + 1;
@@ -298,7 +315,9 @@ export function convertSillyTavernWorldInfoJson(jsonText, sourceName) {
       if (typeof entry.comment !== 'string') fail('SILLYTAVERN_WORLD_INFO_INVALID', `World Info entry ${index} comment must be a string.`);
       if (entry.comment.trim()) title = entry.comment;
     }
-    const suffix = createHash('sha256').update(`${sourceId}|${index}`, 'utf8').digest('hex').slice(0, 8);
+    const entryDigest = hashText(`${sourceId}|${index}`);
+    if (typeof entryDigest !== 'string' || !/^[a-f0-9]{64}$/u.test(entryDigest)) fail('SILLYTAVERN_WORLD_INFO_INVALID', 'World Info SHA-256 port returned an invalid digest.');
+    const suffix = entryDigest.slice(0, 8);
     const scanDepth = worldInfoInteger(entry, 'scanDepth', 'scan_depth');
     const extensions = entry.extensions && typeof entry.extensions === 'object' && !Array.isArray(entry.extensions) ? entry.extensions : {};
     const scanExtension = worldInfoInteger(extensions, 'scanDepth', 'scan_depth');
@@ -343,7 +362,8 @@ function cardBookFlag(entry, name, camel) {
 
 function isSillyTavernRegexKey(value) { return typeof value === 'string' && /^\/(?:\\.|[^/])*\/[a-zA-Z]*$/u.test(value); }
 
-export function convertSillyTavernCharacterBook({ profileId, sourceFormat, characterBook } = {}) {
+export function convertSillyTavernCharacterBook({ profileId, sourceFormat, characterBook, hashText } = {}) {
+  requireHashPort(hashText, 'SILLYTAVERN_CHARACTER_BOOK_INVALID');
   if (typeof profileId !== 'string' || !/^st-[A-Za-z0-9][A-Za-z0-9._-]{0,56}$/u.test(profileId)
       || !['v1-png', 'v2-png', 'v3-png', 'v1-json', 'v2-json', 'v3-json'].includes(sourceFormat) || !characterBook
       || typeof characterBook !== 'object' || Array.isArray(characterBook) || !Array.isArray(characterBook.entries)) {
@@ -387,7 +407,9 @@ export function convertSillyTavernCharacterBook({ profileId, sourceFormat, chara
     };
     const scanDepth = resolveValue('scan_depth', 'scanDepth');
     if (scanDepth !== null && (scanDepth < 0 || scanDepth > 8)) { ignoredEntries.push(`entry ${index} (scan depth outside supported range 0-8)`); continue; }
-    const suffix = createHash('sha256').update(`${profileId}|${index}`, 'utf8').digest('hex').slice(0,8);
+    const digest = hashText(`${profileId}|${index}`);
+    if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/u.test(digest)) fail('SILLYTAVERN_CHARACTER_BOOK_INVALID', 'Character Book SHA-256 port returned an invalid digest.');
+    const suffix = digest.slice(0,8);
     const note = { id: `stl-${suffix}-${String(index).padStart(3,'0')}`,
       title: entry.comment?.trim() ? entry.comment : `Entry ${index}`, content: entry.content, source: `SillyTavern Lorebook: ${profileId}`,
       keywords: primary.plain, secondary_keywords: secondarySplit.plain, regex_keywords: primary.regex, secondary_regex_keywords: secondarySplit.regex,
@@ -401,29 +423,31 @@ export function convertSillyTavernCharacterBook({ profileId, sourceFormat, chara
   return {source_format:'sillytavern-character-book',notes,ignored_entries:ignoredEntries};
 }
 
-export function convertSillyTavernCharacterCardPngToKnowledgeNotes(bytes) {
+export function convertSillyTavernCharacterCardPngToKnowledgeNotes(bytes, hashText) {
+  requireHashPort(hashText, 'SILLYTAVERN_CHARACTER_BOOK_INVALID');
   let converted;
-  try { converted = convertSillyTavernCharacterCardPngBytes(Buffer.from(bytes)); }
+  try { converted = convertSillyTavernCharacterCardPngBytes(bytes, hashText); }
   catch (cause) { throw Object.assign(new TypeError(cause.message), { code: cause.code ?? 'SILLYTAVERN_CHARACTER_BOOK_INVALID', cause }); }
-  return convertSillyTavernCharacterBook({ profileId: converted.profile.id, sourceFormat: converted.source_format, characterBook: converted.character_book });
+  return convertSillyTavernCharacterBook({ profileId: converted.profile.id, sourceFormat: converted.source_format, characterBook: converted.character_book, hashText });
 }
 
 
-export function convertSillyTavernJsonToKnowledgeNotes(jsonText, sourceName) {
-  if (typeof jsonText !== 'string' || Buffer.byteLength(jsonText, 'utf8') > 4_194_304) {
+export function convertSillyTavernJsonToKnowledgeNotes(jsonText, sourceName, hashText) {
+  requireHashPort(hashText, 'SILLYTAVERN_WORLD_INFO_INVALID');
+  if (typeof jsonText !== 'string' || utf8ByteLength(jsonText) > 4_194_304) {
     fail('SILLYTAVERN_WORLD_INFO_LIMIT', 'SillyTavern JSON exceeds the 4 MiB limit.');
   }
   let document;
   try { document = JSON.parse(jsonText.replace(/^\uFEFF/u, '')); }
-  catch { return convertSillyTavernWorldInfoJson(jsonText, sourceName); }
+  catch { return convertSillyTavernWorldInfoJson(jsonText, sourceName, hashText); }
   const cardData = document && typeof document === 'object' && !Array.isArray(document)
     ? (document.data && typeof document.data === 'object' && !Array.isArray(document.data) ? document.data : document) : null;
   if (cardData && Object.hasOwn(cardData, 'character_book')) {
-    const card = convertSillyTavernCharacterCardJson(jsonText);
+    const card = convertSillyTavernCharacterCardJson(jsonText, hashText);
     if (!card.character_book || typeof card.character_book !== 'object' || Array.isArray(card.character_book)) {
       fail('SILLYTAVERN_CHARACTER_BOOK_INVALID', 'Character Card does not contain a valid character_book.');
     }
-    return convertSillyTavernCharacterBook({ profileId: card.profile.id, sourceFormat: card.source_format, characterBook: card.character_book });
+    return convertSillyTavernCharacterBook({ profileId: card.profile.id, sourceFormat: card.source_format, characterBook: card.character_book, hashText });
   }
-  return convertSillyTavernWorldInfoJson(jsonText, sourceName);
+  return convertSillyTavernWorldInfoJson(jsonText, sourceName, hashText);
 }

@@ -1,4 +1,5 @@
-import { isIP } from 'node:net';
+import { getIpAddressFamily } from './ip-address.js';
+import { utf8ByteLength } from './utf8-byte-length.js';
 
 const serverFields = new Set(['id', 'name', 'endpoint', 'enabled', 'oauth_client_id', 'transport',
   'command_id', 'arguments', 'environment_variable_names']);
@@ -12,7 +13,7 @@ function invalid(message) { return Object.assign(new TypeError(message), { code:
 function loopbackHost(hostname) {
   const host = hostname.toLowerCase().replace(/^\[|\]$/gu, '');
   if (host === 'localhost') return true;
-  const family = isIP(host);
+  const family = getIpAddressFamily(host);
   if (family === 4) return Number(host.split('.')[0]) === 127;
   if (family === 6) return host === '::1';
   return false;
@@ -27,7 +28,7 @@ function validateEndpoint(endpoint) {
     throw invalid('MCP endpoint contains an unsupported scheme or URL component.');
   }
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/gu, '');
-  if (url.protocol === 'http:' && (!loopbackHost(host) || (isIP(host) === 6 && host.startsWith('::ffff:')))) {
+  if (url.protocol === 'http:' && (!loopbackHost(host) || (getIpAddressFamily(host) === 6 && host.startsWith('::ffff:')))) {
     throw invalid('Non-loopback MCP endpoints must use HTTPS.');
   }
   return endpoint.trim();
@@ -126,7 +127,7 @@ export function resolveMcpStdioEnvironment(serverValue, readEnvironment) {
   for (const name of server.environment_variable_names) {
     const value = readEnvironment(name);
     if (typeof value !== 'string' || !value || value.includes('\0')) throw invalid(`Configured MCP stdio environment variable '${name}' is missing or invalid.`);
-    const bytes = Buffer.byteLength(value, 'utf8');
+    const bytes = utf8ByteLength(value);
     if (bytes > 4096) throw invalid(`Configured MCP stdio environment variable '${name}' exceeds 4 KiB.`);
     totalBytes += bytes;
     if (totalBytes > 16_384) throw invalid('Configured MCP stdio environment exceeds 16 KiB.');

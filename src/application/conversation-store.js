@@ -7,6 +7,7 @@ import {
   setConversationTurnStatus,
   setConversationCandidateFavorite,
   setConversationCandidateSnapshot,
+  setConversationEntryVisibility,
   validateConversation,
 } from '../domain/conversation-model.js';
 
@@ -136,6 +137,18 @@ export function createConversationStore({ root, fileSystem, paths, now = () => n
     return result;
   }
 
+  function setEntryVisibility(projectName, sessionId, entryIndex, expectedKind, expectedBody, includedInContext) {
+    const result = mutationQueue.then(async () => {
+      const conversationPath = await resolveConversationPath(projectName, sessionId);
+      const current = await readAt(conversationPath);
+      const updated = setConversationEntryVisibility(current, entryIndex, expectedKind, expectedBody, includedInContext);
+      await fileSystem.writeJsonAtomically(conversationPath, updated);
+      return updated;
+    });
+    mutationQueue = result.catch(() => undefined);
+    return result;
+  }
+
   function addAssistantReport(projectName, sessionId, requestId, responseText, workflowResult) {
     const result = mutationQueue.then(async () => {
       const conversationPath = await resolveConversationPath(projectName, sessionId);
@@ -182,5 +195,5 @@ export function createConversationStore({ root, fileSystem, paths, now = () => n
   }
 
   return Object.freeze({ getConversation, addRequest, updateTurnStatus, updateRequestStatus,
-    setCandidateFavorite, setCandidateSnapshot, addAssistantReport, addRefinedCandidate, addComparedCandidate });
+    setCandidateFavorite, setCandidateSnapshot, setEntryVisibility, addAssistantReport, addRefinedCandidate, addComparedCandidate });
 }

@@ -1,30 +1,26 @@
-import { createHash } from 'node:crypto';
-import { Worker } from 'node:worker_threads';
-
 const commandIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const maximumRules = 256;
 const maximumTaskCommands = 64;
 const maximumArguments = 64;
 const maximumArgumentLength = 4096;
-const regexTimeoutMs = 1000;
-const regexWorkerSource = `
-  const { parentPort, workerData } = require('node:worker_threads');
-  try { parentPort.postMessage({ matched: new RegExp(workerData.pattern).test(workerData.input) }); }
-  catch { parentPort.postMessage({ error: true }); }
-`;
 
 function invalid(code, message) {
   return Object.assign(new TypeError(message), { code });
 }
 
-export function getCommandPolicyFingerprint(rule) {
+export function getCommandPolicyFingerprint(rule, hashText) {
+  if (typeof hashText !== 'function') throw new TypeError('Command policy fingerprint requires a SHA-256 port.');
   const canonical = {
     id: rule.id,
     executable: rule.executable,
     arguments_regex: rule.arguments_regex,
     timeout_seconds: rule.timeout_seconds,
   };
-  return createHash('sha256').update(JSON.stringify(canonical), 'utf8').digest('hex');
+  const fingerprint = hashText(JSON.stringify(canonical));
+  if (typeof fingerprint !== 'string' || !/^[a-f0-9]{64}$/u.test(fingerprint)) {
+    throw new TypeError('Command policy SHA-256 port returned an invalid digest.');
+  }
+  return fingerprint;
 }
 
 function validateRule(rule, ids) {
@@ -52,7 +48,7 @@ export function validateCommandPolicy(settings) {
   return { ...structuredClone(settings), allowed_commands: settings.allowed_commands.map((rule) => validateRule(rule, ids)) };
 }
 
-export function getTaskApprovedCommandIds(settings, task) {
+export function getTaskApprovedCommandIds(settings, task, hashText) {
   const policy = validateCommandPolicy(settings);
   const ids = task?.approved_command_ids ?? [];
   const hashes = task?.approved_command_policy_hashes ?? {};
@@ -65,14 +61,14 @@ export function getTaskApprovedCommandIds(settings, task) {
   for (const id of ids) {
     const rule = policy.allowed_commands.find((item) => item.id === id);
     if (!rule) throw invalid('COMMAND_APPROVAL_INVALID', 'Task approval references a command outside the current policy.');
-    if (typeof hashes[id] !== 'string' || hashes[id] !== getCommandPolicyFingerprint(rule)) {
+    if (typeof hashes[id] !== 'string' || hashes[id] !== getCommandPolicyFingerprint(rule, hashText)) {
       throw invalid('COMMAND_APPROVAL_STALE', 'Task command approval is stale and must be reviewed again.');
     }
   }
   return [...ids];
 }
 
-export async function createTaskCommandApprovals({ settings, task, commandIds, saveTask } = {}) {
+export async function createTaskCommandApprovals({ settings, task, commandIds, saveTask, hashText } = {}) {
   if (!task || typeof task !== 'object' || Array.isArray(task) || typeof saveTask !== 'function') {
     throw new TypeError('Command approval update requires a task and save port.');
   }
@@ -86,10 +82,10 @@ export async function createTaskCommandApprovals({ settings, task, commandIds, s
   for (const id of commandIds) {
     const rule = policy.allowed_commands.find((item) => item.id === id);
     if (!rule) throw invalid('COMMAND_APPROVAL_INVALID', 'Cannot approve a command outside the current global policy.');
-    hashes[id] = getCommandPolicyFingerprint(rule);
+    hashes[id] = getCommandPolicyFingerprint(rule, hashText);
   }
   const candidate = { ...structuredClone(task), approved_command_ids: [...commandIds], approved_command_policy_hashes: hashes };
-  getTaskApprovedCommandIds(policy, candidate);
+  getTaskApprovedCommandIds(policy, candidate, hashText);
   await saveTask(candidate);
   return candidate;
 }
@@ -108,40 +104,8 @@ function quoteWindowsArgument(argument) {
   return `${result}"`;
 }
 
-function testPatternWithTimeout(pattern, input) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(regexWorkerSource, { eval: true, workerData: { pattern, input } });
-    let completed = false;
-    const timer = setTimeout(() => {
-      completed = true;
-      void worker.terminate();
-      reject(invalid('COMMAND_POLICY_REGEX_TIMEOUT', 'Command allowlist regular expression exceeded its time limit.'));
-    }, regexTimeoutMs);
-    worker.once('message', (message) => {
-      if (completed) return;
-      completed = true;
-      clearTimeout(timer);
-      void worker.terminate();
-      if (message?.error) reject(invalid('COMMAND_POLICY_INVALID', 'Command allowlist regular expression failed.'));
-      else resolve(Boolean(message?.matched));
-    });
-    worker.once('error', (error) => {
-      if (completed) return;
-      completed = true;
-      clearTimeout(timer);
-      void worker.terminate();
-      reject(invalid('COMMAND_POLICY_INVALID', 'Command allowlist regular expression failed.'));
-    });
-    worker.once('exit', () => {
-      if (completed) return;
-      completed = true;
-      clearTimeout(timer);
-      reject(invalid('COMMAND_POLICY_INVALID', 'Command allowlist regular expression worker stopped unexpectedly.'));
-    });
-  });
-}
-
-async function resolveCommand(settings, task, command, requireTaskApproval) {
+async function resolveCommand(settings, task, command, requireTaskApproval, testRegex, hashText) {
+  if (typeof testRegex !== 'function') throw new TypeError('Command policy requires a regex matcher port.');
   if (!command || typeof command !== 'object' || Array.isArray(command)
       || typeof command.command_id !== 'string' || !Array.isArray(command.arguments)) {
     throw invalid('COMMAND_ARGUMENT_INVALID', 'Command must include a command ID and argument array.');
@@ -150,7 +114,7 @@ async function resolveCommand(settings, task, command, requireTaskApproval) {
   const rule = policy.allowed_commands.find((item) => item.id === command.command_id);
   if (!rule) throw invalid('COMMAND_NOT_ALLOWLISTED', 'Requested command is not in the current allowlist.');
   if (requireTaskApproval) {
-    const approved = getTaskApprovedCommandIds(policy, task);
+    const approved = getTaskApprovedCommandIds(policy, task, hashText);
     if (!approved.includes(rule.id)) throw invalid('COMMAND_NOT_APPROVED', 'Requested command is not approved for this task.');
   }
   const args = command.arguments;
@@ -159,16 +123,16 @@ async function resolveCommand(settings, task, command, requireTaskApproval) {
     throw invalid('COMMAND_ARGUMENT_INVALID', 'Command arguments must be bounded strings without line breaks or control terminators.');
   }
   const argumentText = args.map(quoteWindowsArgument).join(' ');
-  if (!await testPatternWithTimeout(rule.arguments_regex, argumentText)) {
+  if (!await testRegex(rule.arguments_regex, argumentText)) {
     throw invalid('COMMAND_NOT_ALLOWLISTED', 'Command arguments do not match the allowlist rule.');
   }
   return { id: rule.id, executable: rule.executable, arguments: [...args], timeout_seconds: rule.timeout_seconds };
 }
 
-export function resolveAllowlistedCommand(settings, command) {
-  return resolveCommand(settings, undefined, command, false);
+export function resolveAllowlistedCommand(settings, command, testRegex) {
+  return resolveCommand(settings, undefined, command, false, testRegex);
 }
 
-export function resolveAllowedCommand(settings, task, command) {
-  return resolveCommand(settings, task, command, true);
+export function resolveAllowedCommand(settings, task, command, testRegex, hashText) {
+  return resolveCommand(settings, task, command, true, testRegex, hashText);
 }

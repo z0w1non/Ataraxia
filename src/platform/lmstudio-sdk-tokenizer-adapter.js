@@ -1,5 +1,5 @@
-import path from 'node:path';
 import { createRequire } from 'node:module';
+import { createNodePathAdapter } from './node-path-adapter.js';
 
 function loopbackBaseUrl(profile) {
   if (!profile || typeof profile !== 'object' || typeof profile.host !== 'string'
@@ -17,9 +17,9 @@ function loopbackBaseUrl(profile) {
   return `ws://${urlHost}:${profile.port}`;
 }
 
-function defaultSdkLoader(sdkRoot) {
+function defaultSdkLoader(sdkRoot, pathApi) {
   const loader = sdkRoot
-    ? createRequire(path.join(path.resolve(sdkRoot), 'ataraxia-sdk-loader.cjs'))
+    ? createRequire(pathApi.join(pathApi.resolve(sdkRoot), 'ataraxia-sdk-loader.cjs'))
     : createRequire(import.meta.url);
   return () => {
     try { return loader('@lmstudio/sdk'); }
@@ -39,18 +39,86 @@ function withinTimeout(operation, timeoutMs) {
 
 export function createLmStudioSdkTokenizerAdapter({
   sdkRoot = process.env.ATARAXIA_LMSTUDIO_SDK_ROOT,
-  loadSdk = defaultSdkLoader(sdkRoot),
+  pathApi = createNodePathAdapter().pathApi,
+  loadSdk,
   timeoutMs = 60_000,
 } = {}) {
+  if (typeof pathApi?.join !== 'function' || typeof pathApi?.resolve !== 'function') {
+    throw new TypeError('LM Studio SDK adapter requires a Node path API.');
+  }
+  loadSdk ??= defaultSdkLoader(sdkRoot, pathApi);
   if (typeof loadSdk !== 'function') throw new TypeError('LM Studio SDK adapter requires an SDK loader.');
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
     throw new RangeError('LM Studio token count timeout must be 1 to 60000 ms.');
   }
 
-  return async function countTokens(profile, value, operationTimeoutMs = timeoutMs) {
+  const clients = new Map();
+  let sdkPromise;
+  let disposed = false;
+  let disposePromise;
+
+  function getSdk() {
+    if (!sdkPromise) {
+      sdkPromise = Promise.resolve().then(loadSdk).catch((error) => {
+        sdkPromise = undefined;
+        throw error;
+      });
+    }
+    return sdkPromise;
+  }
+
+  function getClientEntry(baseUrl) {
+    let entry = clients.get(baseUrl);
+    if (entry) return entry;
+    entry = { models: new Map(), client: undefined, clientPromise: undefined, disposePromise: undefined };
+    entry.clientPromise = getSdk().then((sdk) => {
+      const { Chat, LMStudioClient } = sdk ?? {};
+      if (typeof Chat?.from !== 'function' || typeof LMStudioClient !== 'function') {
+        throw new TypeError('LM Studio SDK module does not provide Chat and LMStudioClient.');
+      }
+      entry.Chat = Chat;
+      entry.client = new LMStudioClient({ baseUrl });
+      return entry.client;
+    }).catch((error) => {
+      if (clients.get(baseUrl) === entry) clients.delete(baseUrl);
+      throw error;
+    });
+    clients.set(baseUrl, entry);
+    return entry;
+  }
+
+  function getModel(entry, modelId) {
+    let modelPromise = entry.models.get(modelId);
+    if (!modelPromise) {
+      modelPromise = entry.clientPromise.then(async (client) => {
+        const loadedModels = await client.llm.listLoaded();
+        if (!Array.isArray(loadedModels) || !loadedModels.some((model) => model?.identifier === modelId)) {
+          throw new Error('Selected LM Studio model is not loaded.');
+        }
+        return client.llm.model(modelId);
+      });
+      entry.models.set(modelId, modelPromise);
+      modelPromise.catch(() => {
+        if (entry.models.get(modelId) === modelPromise) entry.models.delete(modelId);
+      });
+    }
+    return modelPromise;
+  }
+
+  async function disposeEntry(entry) {
+    if (!entry.disposePromise) {
+      entry.disposePromise = entry.clientPromise.catch(() => undefined).then(async (client) => {
+        if (client && typeof client[Symbol.asyncDispose] === 'function') await client[Symbol.asyncDispose]();
+      });
+    }
+    return entry.disposePromise;
+  }
+
+  async function countTokens(profile, value, operationTimeoutMs = timeoutMs) {
     if (!Number.isSafeInteger(operationTimeoutMs) || operationTimeoutMs < 1 || operationTimeoutMs > 60_000) {
       throw new RangeError('LM Studio token count timeout must be 1 to 60000 ms.');
     }
+    if (disposed) throw new Error('LM Studio tokenizer runtime has already been disposed.');
     const baseUrl = loopbackBaseUrl(profile);
     if (profile.protocol !== 'openai-chat-completions' || typeof profile.model_id !== 'string'
         || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(profile.model_id)) {
@@ -66,19 +134,11 @@ export function createLmStudioSdkTokenizerAdapter({
       throw new RangeError('LM Studio SDK text is empty or exceeds its input limit.');
     }
 
-    const { Chat, LMStudioClient } = await loadSdk();
-    if (typeof Chat?.from !== 'function' || typeof LMStudioClient !== 'function') {
-      throw new TypeError('LM Studio SDK module does not provide Chat and LMStudioClient.');
-    }
-    const client = new LMStudioClient({ baseUrl });
+    const entry = getClientEntry(baseUrl);
     try {
       return await withinTimeout((async () => {
-        const loadedModels = await client.llm.listLoaded();
-        if (!Array.isArray(loadedModels) || !loadedModels.some((model) => model?.identifier === profile.model_id)) {
-          throw new Error('Selected LM Studio model is not loaded.');
-        }
-        const model = await client.llm.model(profile.model_id);
-        const text = chatInput ? await model.applyPromptTemplate(Chat.from(value)) : value;
+        const model = await getModel(entry, profile.model_id);
+        const text = chatInput ? await model.applyPromptTemplate(entry.Chat.from(value)) : value;
         if (typeof text !== 'string' || !text.trim()) throw new TypeError('LM Studio prompt template returned invalid text.');
         const count = await model.countTokens(text);
         if (!Number.isSafeInteger(count) || count < 0 || count > 2_147_483_647) {
@@ -86,8 +146,27 @@ export function createLmStudioSdkTokenizerAdapter({
         }
         return count;
       })(), operationTimeoutMs);
-    } finally {
-      if (typeof client[Symbol.asyncDispose] === 'function') await client[Symbol.asyncDispose]();
+    } catch (error) {
+      if (error?.message === 'LM Studio SDK token counting timed out.') {
+        if (clients.get(baseUrl) === entry) clients.delete(baseUrl);
+        entry.models.clear();
+        await disposeEntry(entry);
+      }
+      throw error;
     }
+  }
+
+  countTokens.dispose = () => {
+    if (disposePromise) return disposePromise;
+    disposed = true;
+    const entries = [...clients.values()];
+    clients.clear();
+    disposePromise = Promise.allSettled(entries.map(disposeEntry)).then((results) => {
+      const failure = results.find((result) => result.status === 'rejected');
+      if (failure) throw failure.reason;
+    });
+    return disposePromise;
   };
+
+  return countTokens;
 }

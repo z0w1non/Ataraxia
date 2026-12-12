@@ -1,12 +1,15 @@
 import { createReadStream, createWriteStream } from 'node:fs';
-import { lstat, link, mkdir, readFile, readdir, rename, rm, statfs, unlink, writeFile } from 'node:fs/promises';
+import { lstat, link, mkdir, open, readFile, readdir, rename, rm, statfs, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import path from 'node:path';
+import { createNodePathAdapter } from './node-path-adapter.js';
 
 export function createNodeFileSystemAdapter({
+  platform = process.platform,
+  pathApi = createNodePathAdapter({ platform }).pathApi,
   inspectDirectory = lstat,
+  openFile = open,
   readDirectory = readdir,
   mkdirDirectory = mkdir,
   renameDirectory = rename,
@@ -18,9 +21,14 @@ export function createNodeFileSystemAdapter({
   linkFile = link,
   inspectFileSystem = statfs,
   createTemporaryId = randomUUID,
-  platform = process.platform,
   onJsonInvalid,
 } = {}) {
+  const path = pathApi;
+  for (const operation of ['resolve', 'relative', 'isAbsolute', 'dirname', 'basename', 'join']) {
+    if (typeof path?.[operation] !== 'function') throw new TypeError(`Node file system adapter requires a path API with ${operation}().`);
+  }
+  if (typeof path.sep !== 'string' || path.sep.length === 0) throw new TypeError('Node file system adapter requires a path API separator.');
+
   async function replaceJsonFile(temporaryPath, filePath) {
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -31,6 +39,19 @@ export function createNodeFileSystemAdapter({
         await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
       }
     }
+  }
+
+  async function writeAndSyncTemporaryFile(filePath, contents, options, markOwned) {
+    const handle = await openFile(filePath, 'wx');
+    markOwned();
+    try {
+      await handle.writeFile(contents, options.encoding ? { encoding: options.encoding } : undefined);
+      await handle.sync();
+    } catch (error) {
+      try { await handle.close(); } catch { /* Preserve the write or sync failure. */ }
+      throw error;
+    }
+    await handle.close();
   }
 
   return Object.freeze({
@@ -68,7 +89,13 @@ export function createNodeFileSystemAdapter({
       const result = [];
       for (const entry of entries) {
         const entryPath = path.join(directoryPath, entry.name);
-        const info = await inspectDirectory(entryPath);
+        let info;
+        try { info = await inspectDirectory(entryPath); }
+        catch (error) {
+          // Atomic replacement can remove a temporary entry after readdir but before lstat.
+          if (error?.code === 'ENOENT') continue;
+          throw error;
+        }
         result.push({ name: entry.name, isDirectory: info.isDirectory(), isFile: info.isFile(),
           isSymbolicLink: info.isSymbolicLink(), size: info.size });
       }
@@ -159,8 +186,7 @@ export function createNodeFileSystemAdapter({
       const temporaryPath = path.join(parentPath, `.${path.basename(filePath)}.${createTemporaryId()}.tmp`);
       let temporaryCreated = false;
       try {
-        await writeFileContents(temporaryPath, bytes, { flag: 'wx' });
-        temporaryCreated = true;
+        await writeAndSyncTemporaryFile(temporaryPath, bytes, {}, () => { temporaryCreated = true; });
         await renameFile(temporaryPath, filePath);
       } catch (error) {
         if (temporaryCreated) { try { await removeFile(temporaryPath); } catch { /* Preserve the original failure. */ } }
@@ -351,8 +377,8 @@ export function createNodeFileSystemAdapter({
       const temporaryPath = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${createTemporaryId()}.tmp`);
       let temporaryCreated = false;
       try {
-        await writeFileContents(temporaryPath, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
-        temporaryCreated = true;
+        await writeAndSyncTemporaryFile(temporaryPath, `${JSON.stringify(value, null, 2)}\n`,
+          { encoding: 'utf8' }, () => { temporaryCreated = true; });
         await replaceJsonFile(temporaryPath, filePath);
       } catch (error) {
         if (temporaryCreated) {

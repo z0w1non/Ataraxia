@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMcpCredentialVault } from '../../src/platform/mcp-credential-vault.js';
 
-function fixture({ backend = 'os_crypt', available = true } = {}) {
+function fixture({ backend = 'os_crypt', available = true, pathApi } = {}) {
   const values = new Map();
   const calls = [];
   const safeStorage = {
@@ -18,11 +18,20 @@ function fixture({ backend = 'os_crypt', available = true } = {}) {
     writeJsonAtomically: async (file, value) => { calls.push('write'); values.set(file, structuredClone(value)); },
     deleteFile: async (file) => { calls.push('delete'); values.delete(file); },
   };
-  const vault = createMcpCredentialVault({ safeStorage, fileSystem, credentialsDirectory: '/user/credentials', platform: 'linux' });
+  const vault = createMcpCredentialVault({ safeStorage, fileSystem, credentialsDirectory: '/user/credentials', platform: 'linux', pathApi });
   return { vault, values, calls };
 }
 
 const server = { id: 'mcp-one', endpoint: 'https://mcp.example.test/api' };
+
+test('places credential records through the injected Node path API', async () => {
+  const calls = [];
+  const { vault, values } = fixture({ pathApi: { join: (...segments) => { calls.push(segments); return `mapped:${segments.at(-1)}`; } } });
+  await vault.set(server, 'synthetic-token');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], '/user/credentials');
+  assert.match([...values.keys()][0], /^mapped:/u);
+});
 
 test('stores only encrypted credential bytes bound to the canonical server endpoint', async () => {
   const { vault, values } = fixture();

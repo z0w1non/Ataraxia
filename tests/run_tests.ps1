@@ -2271,7 +2271,7 @@ Test-Case 'Shared JSON, language, KoboldCpp, and report configuration' {
     $initializer=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Initialize-KoboldCpp.ps1') -Raw -Encoding UTF8
     Assert-True ($initializer -match 'ValidateSet\(''auto'',''cuda'',''nocuda'',''oldpc''\)' -and $initializer -match '\$Build = ''auto''') 'KoboldCpp initializer does not default to automatic build selection.'
     $spec=Get-Content -LiteralPath (Join-Path $projectRoot 'docs/SPECIFICATION.md') -Raw -Encoding UTF8
-    Assert-True ($spec -match 'Initialize-KoboldCpp\.ps1' -and $spec -match '既定値 `auto`' -and $spec -match '-Launch' -and $spec -match '60秒' -and $spec -match 'model_file') 'KoboldCpp download, model selection, and launch procedure is not specified.'
+    Assert-True ($spec -match 'Build Selectionの既定値は`auto`' -and $spec -match 'Windows x64とLinux x64ではElectronからGPU情報' -and $spec -match '`cuda`、`nocuda`、`oldpc`を明示選択' -and $spec -match 'paths\.model_file' -and $spec -match '最大180秒待つ') 'Electron KoboldCpp build selection, model selection, and launch procedure is not specified.'
     $namer=@($contracts.generic_agent.roles|Where-Object{$_.id -eq 'session_namer'})
     Assert-True ($namer.Count -eq 1 -and $contracts.schemas.session_namer_input.required -contains 'first_prompt' -and $contracts.schemas.session_namer_output.required -contains 'title') 'Session naming role does not use the first prompt and return a title.'
     Assert-True (Test-Path -LiteralPath (Join-Path $projectRoot 'data/default-user/sysprompt/session_namer.json')) 'Session naming prompt is missing.'

@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { validateConversation } from './conversation-model.js';
+import { utf8ByteLength } from './utf8-byte-length.js';
 
 const entryKinds = new Set(['user_query', 'assistant_report', 'imported_context']);
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -23,7 +23,7 @@ function parseJsonLines(text, maximumRecords) {
   const records = [];
   for (const [index, line] of text.split(/\r?\n/u).entries()) {
     if (!line.trim()) continue;
-    if (Buffer.byteLength(line, 'utf8') > 2_097_152) throw invalid('CONVERSATION_IMPORT_INVALID', 'Conversation import JSONL line exceeds 2 MiB.');
+    if (utf8ByteLength(line) > 2_097_152) throw invalid('CONVERSATION_IMPORT_INVALID', 'Conversation import JSONL line exceeds 2 MiB.');
     records.push(parseJson(line));
     if (records.length > maximumRecords + 1) throw invalid('CONVERSATION_IMPORT_SIZE_LIMIT', 'Conversation import exceeds the record limit.');
   }
@@ -343,7 +343,7 @@ function normalizeOpenWebUiSessionMetadata(record) {
   return { tags, pinned, archived };
 }
 
-function getOpenWebUiItems(document, maximumConversations = 20_000, maximumMessages = 20_000) {
+function getOpenWebUiItems(document, maximumConversations = 20_000, maximumMessages = 20_000, hashText) {
   if (document !== null && typeof document === 'object' && !Array.isArray(document)
       && document.version === 4 && Array.isArray(document.history)) return null;
   const records = Array.isArray(document) ? document : [document];
@@ -402,7 +402,10 @@ function getOpenWebUiItems(document, maximumConversations = 20_000, maximumMessa
       }
     }
     const sessionMetadata = normalizeOpenWebUiSessionMetadata(record);
-    const sourceIdHash = createHash('sha256').update(JSON.stringify(record), 'utf8').digest('hex').slice(0, 16).toUpperCase();
+    if (typeof hashText !== 'function') throw new TypeError('Open WebUI import requires a hashText port.');
+    const digest = hashText(JSON.stringify(record));
+    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/iu.test(digest)) throw new TypeError('Open WebUI hashText port must return a SHA-256 hexadecimal digest.');
+    const sourceIdHash = digest.slice(0, 16).toUpperCase();
     const title = typeof chat.title === 'string' ? chat.title : 'Imported conversation';
     items.push({ source_id: `openwebui-${String(index).padStart(5, '0')}-${sourceIdHash}`, title,
       current_id: history.currentId, nodes, chat, record, session_metadata: sessionMetadata });
@@ -733,14 +736,14 @@ function selectClaude(items, conversationId, maximumMessages, createId, now) {
   return normalizeClaudeConversation(selected[0], maximumMessages, createId, now);
 }
 
-export function getConversationImportChoices({ content, format, maximumBytes = 16_777_216,
+export function getConversationImportChoices({ content, format, maximumBytes = 16_777_216, hashText,
   maximumConversations = 20_000 } = {}) {
   if (typeof content !== 'string' || !['json', 'jsonl'].includes(format)
       || !Number.isSafeInteger(maximumBytes) || maximumBytes < 1
       || !Number.isSafeInteger(maximumConversations) || maximumConversations < 1) {
     throw invalid('CONVERSATION_IMPORT_INVALID', 'Conversation import choice input is invalid.');
   }
-  if (Buffer.byteLength(content, 'utf8') > maximumBytes) throw invalid('CONVERSATION_IMPORT_SIZE_LIMIT', 'Conversation import exceeds the byte limit.');
+  if (utf8ByteLength(content) > maximumBytes) throw invalid('CONVERSATION_IMPORT_SIZE_LIMIT', 'Conversation import exceeds the byte limit.');
   const document = format === 'json' ? parseJson(content.replace(/^\uFEFF/u, '')) : parseJsonLines(content, maximumConversations);
   const libreChatItems = format === 'json' ? getLibreChatItems(document, maximumConversations) : null;
   if (libreChatItems) return libreChatChoices(libreChatItems);
@@ -753,7 +756,7 @@ export function getConversationImportChoices({ content, format, maximumBytes = 1
   }
   const chatGptItems = getChatGptConversationItems(document, maximumConversations);
   if (chatGptItems) return chatGptChoices(chatGptItems);
-  const openWebUiItems = getOpenWebUiItems(document, maximumConversations);
+  const openWebUiItems = getOpenWebUiItems(document, maximumConversations, 20_000, hashText);
   if (openWebUiItems) return openWebUiChoices(openWebUiItems);
   if (format === 'json' && document?.artifact_type === 'ataraxia_conversation_export') {
     return [{ id: '', title: cleanTitle(document.session?.title), source_format: 'ataraxia_json' }];
@@ -772,18 +775,18 @@ export function getConversationImportChoices({ content, format, maximumBytes = 1
 }
 
 export function importConversation({ content, format, conversationId = '', maximumBytes = 16_777_216,
-  maximumMessages = 20_000, createId, now = () => new Date() } = {}) {
+  maximumMessages = 20_000, createId, hashText, now = () => new Date() } = {}) {
   if (typeof content !== 'string' || !['json', 'jsonl'].includes(format)
       || !Number.isSafeInteger(maximumBytes) || maximumBytes < 1
       || !Number.isSafeInteger(maximumMessages) || maximumMessages < 1
       || typeof createId !== 'function' || typeof now !== 'function') {
     throw invalid('CONVERSATION_IMPORT_INVALID', 'Conversation import input or dependencies are invalid.');
   }
-  if (Buffer.byteLength(content, 'utf8') > maximumBytes) throw invalid('CONVERSATION_IMPORT_SIZE_LIMIT', 'Conversation import exceeds the byte limit.');
+  if (utf8ByteLength(content) > maximumBytes) throw invalid('CONVERSATION_IMPORT_SIZE_LIMIT', 'Conversation import exceeds the byte limit.');
   if (format === 'jsonl') return normalizeJsonl(parseJsonLines(content, maximumMessages), maximumMessages, createId, now);
   const document = parseJson(content.replace(/^\uFEFF/u, ''));
   if (Array.isArray(document)) {
-    const openWebUiItems = getOpenWebUiItems(document, maximumMessages);
+    const openWebUiItems = getOpenWebUiItems(document, maximumMessages, 20_000, hashText);
     if (openWebUiItems) return selectOpenWebUi(openWebUiItems, conversationId, maximumMessages, createId, now);
     const claudeItems = getClaudeConversationItems(document, maximumMessages);
     if (claudeItems) return selectClaude(claudeItems, conversationId, maximumMessages, createId, now);
@@ -796,7 +799,7 @@ export function importConversation({ content, format, conversationId = '', maxim
     throw invalid('CONVERSATION_IMPORT_FORMAT_UNSUPPORTED', 'JSON array import requires a recognized conversation format.');
   }
   if (document === null || typeof document !== 'object') throw invalid('CONVERSATION_IMPORT_INVALID', 'Conversation JSON must contain an object.');
-  const openWebUiItems = getOpenWebUiItems(document, maximumMessages);
+  const openWebUiItems = getOpenWebUiItems(document, maximumMessages, 20_000, hashText);
   if (openWebUiItems) return selectOpenWebUi(openWebUiItems, conversationId, maximumMessages, createId, now);
   const libreChatItems = getLibreChatItems(document, maximumMessages);
   if (libreChatItems) return selectLibreChat(libreChatItems, conversationId, maximumMessages, createId, now);

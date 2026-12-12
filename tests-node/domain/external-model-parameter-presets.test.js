@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 import { convertExternalModelParameterPresets } from '../../src/domain/external-model-parameter-presets.js';
 
 const validate = (values) => {
@@ -12,14 +14,16 @@ const validate = (values) => {
   }
   return structuredClone(values);
 };
+const options = { validateParameters: validate, hashText: hashUtf8Sha256 };
 
 test('Open WebUI converts supported values, normalizes stop strings, and reports unsupported fields only', () => {
   const result = convertExternalModelParameterPresets(JSON.stringify([
     { id: 'Model-A', name: ' Writer ', params: { temperature: 0.8, top_k: 30, stop: 'END, STOP', system_prompt: 'private' } },
     { id: 'model-b', name: 'writer', params: { max_tokens: 2048 } },
-  ]), { validateParameters: validate });
+  ]), options);
   assert.equal(result.presets.length, 2);
   assert.match(result.presets[0].id, /^openwebui-[a-f0-9]{24}$/);
+  assert.equal(result.presets[0].id, `openwebui-${hashUtf8Sha256('model-a').slice(0, 24)}`);
   assert.equal(result.presets[0].name, 'Writer');
   assert.deepEqual(result.presets[0].request_parameters, { temperature: 0.8, top_k: 30, stop: ['END', 'STOP'] });
   assert.equal(result.presets[1].name, 'writer (2)');
@@ -33,8 +37,8 @@ test('LM Studio maps explicit fields, ignores disabled optional values, and deri
     { key: 'llm.prediction.seed', value: { checked: false, value: 123 } },
     { key: 'unknown.field', value: 'private' },
   ] } });
-  const first = convertExternalModelParameterPresets(json, { validateParameters: validate });
-  const second = convertExternalModelParameterPresets(json.replace('Reasoning', 'Renamed'), { validateParameters: validate });
+  const first = convertExternalModelParameterPresets(json, options);
+  const second = convertExternalModelParameterPresets(json.replace('Reasoning', 'Renamed'), options);
   assert.deepEqual(first.presets[0].request_parameters, { temperature: 0.65, repetition_penalty: 1.1 });
   assert.equal(first.presets[0].id, second.presets[0].id);
   assert.equal(first.presets[0].name, 'Reasoning');
@@ -42,24 +46,36 @@ test('LM Studio maps explicit fields, ignores disabled optional values, and deri
 });
 
 test('rejects oversized, malformed, ambiguous, and excessive source documents', () => {
-  assert.throws(() => convertExternalModelParameterPresets('', { validateParameters: validate }), /empty/i);
-  assert.throws(() => convertExternalModelParameterPresets('x'.repeat(4_194_305), { validateParameters: validate }), /4 MiB/i);
-  assert.throws(() => convertExternalModelParameterPresets('{', { validateParameters: validate }), /JSON/i);
+  assert.throws(() => convertExternalModelParameterPresets('', options), /empty/i);
+  assert.throws(() => convertExternalModelParameterPresets('x'.repeat(4_194_305), options), /4 MiB/i);
+  assert.throws(() => convertExternalModelParameterPresets('😀'.repeat(1_048_577), options), /4 MiB/i);
+  assert.throws(() => convertExternalModelParameterPresets('{', options), /JSON/i);
   assert.throws(() => convertExternalModelParameterPresets(JSON.stringify([{ id: 'x', name: 'x', params: {} },
-    { id: 'X', name: 'y', params: { temperature: 1 } }]), { validateParameters: validate }), /IDs/i);
+    { id: 'X', name: 'y', params: { temperature: 1 } }]), options), /IDs/i);
   assert.throws(() => convertExternalModelParameterPresets(JSON.stringify(Array.from({ length: 65 }, (_, index) => ({
     id: `id-${index}`, name: `name-${index}`, params: { temperature: 1 },
-  }))), { validateParameters: validate }), /64/i);
-  assert.throws(() => convertExternalModelParameterPresets(JSON.stringify({ name: 'x', operation: { fields: Array.from({ length: 513 }, (_, index) => ({ key: `x-${index}`, value: index })) } }), { validateParameters: validate }), /512/i);
+  }))), options), /64/i);
+  assert.throws(() => convertExternalModelParameterPresets(JSON.stringify({ name: 'x', operation: { fields: Array.from({ length: 513 }, (_, index) => ({ key: `x-${index}`, value: index })) } }), options), /512/i);
   assert.throws(() => convertExternalModelParameterPresets(JSON.stringify({ name: 'x', operation: { fields: [
     { key: 'llm.prediction.temperature', value: 0.5 }, { key: 'llm.prediction.temperature', value: 0.9 },
-  ] } }), { validateParameters: validate }), /duplicate/i);
+  ] } }), options), /duplicate/i);
 });
 
 test('invalid compatible values are omitted and sources without portable values yield no presets', () => {
   const result = convertExternalModelParameterPresets(JSON.stringify({ id: 'x', name: 'X', params: {
     temperature: 99, system_prompt: 'private',
-  } }), { validateParameters: validate });
+  } }), options);
   assert.deepEqual(result.presets, []);
   assert.deepEqual(result.ignored_fields, ['model_without_portable_parameters', 'system_prompt', 'temperature']);
+});
+
+test('requires the SHA-256 port and keeps Domain independent of Node crypto and Buffer', () => {
+  const source = JSON.stringify({ id: 'stable', name: 'Writer', params: { temperature: 0.8 } });
+  assert.throws(() => convertExternalModelParameterPresets(source, { validateParameters: validate }), /SHA-256 port/i);
+  let input = '';
+  convertExternalModelParameterPresets(source, { ...options, hashText(value) { input = value; return hashUtf8Sha256(value); } });
+  assert.equal(input, 'stable');
+  assert.throws(() => convertExternalModelParameterPresets(source, { ...options, hashText: () => 'invalid' }), /invalid digest/i);
+  const domainSource = readFileSync(new URL('../../src/domain/external-model-parameter-presets.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(domainSource, /node:crypto|\bBuffer\b/u);
 });

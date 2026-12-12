@@ -12,8 +12,8 @@ function normalizeSessionKey(value) {
 }
 
 function safeRelativePath(value) {
-  if (typeof value !== 'string' || !value.trim() || /^[a-zA-Z]:[\\/]/u.test(value) || value.startsWith('\\\\') || value.startsWith('/')
-      || value.includes(':') || value.split(/[\\/]/u).some((part) => part === '' || part === '.' || part === '..')) return false;
+  if (typeof value !== 'string' || !value.trim() || value.startsWith('/') || value.includes('\\')
+      || value.includes(':') || value.split('/').some((part) => part === '' || part === '.' || part === '..')) return false;
   return true;
 }
 

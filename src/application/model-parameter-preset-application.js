@@ -2,11 +2,12 @@ import { applyModelParameterPresetOperation, initializeModelParameterPresetCatal
 import { convertExternalModelParameterPresets, validateReviewedExternalModelPresets } from '../domain/external-model-parameter-presets.js';
 
 export function createModelParameterPresetApplication({ settings, builtIns, userData, validateParameters,
-  saveUserData, saveSettings, createId, createReviewId } = {}) {
+  saveUserData, saveSettings, createId, createReviewId, hashText } = {}) {
   if (!settings || !Array.isArray(builtIns) || typeof validateParameters !== 'function'
       || typeof saveUserData !== 'function' || typeof saveSettings !== 'function' || typeof createId !== 'function') {
     throw new TypeError('Model parameter preset application ports are incomplete.');
   }
+  if (typeof hashText !== 'function') throw new TypeError('Model parameter preset application requires a SHA-256 port.');
   let state = initializeModelParameterPresetCatalog({ settings, builtIns, userData, validateParameters });
   let queue = Promise.resolve();
   const pendingImports = new Map();
@@ -38,7 +39,7 @@ export function createModelParameterPresetApplication({ settings, builtIns, user
     return pending;
   }
   function prepareImport(source) {
-    const converted = convertExternalModelParameterPresets(source, { validateParameters });
+    const converted = convertExternalModelParameterPresets(source, { validateParameters, hashText });
     const ids = new Set(state.presets.map((preset) => preset.id.toLocaleLowerCase('en-US')));
     const names = new Set(state.presets.map((preset) => preset.name.toLocaleLowerCase('en-US')));
     let skippedCount = 0;

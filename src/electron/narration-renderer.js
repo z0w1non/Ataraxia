@@ -1,18 +1,68 @@
-export function createChromiumNarrationAdapter({ synthesis = globalThis.speechSynthesis, Utterance = globalThis.SpeechSynthesisUtterance } = {}) {
+const defaultVoicesTimeoutMs = 2000;
+
+export function createChromiumNarrationAdapter({ synthesis = globalThis.speechSynthesis,
+  Utterance = globalThis.SpeechSynthesisUtterance, voicesTimeoutMs = defaultVoicesTimeoutMs } = {}) {
   if (!synthesis || typeof synthesis.speak !== 'function' || typeof synthesis.cancel !== 'function' || typeof Utterance !== 'function') {
     throw new Error('この環境では読み上げを利用できません。');
   }
+  if (!Number.isSafeInteger(voicesTimeoutMs) || voicesTimeoutMs < 1 || voicesTimeoutMs > 5000) {
+    throw new RangeError('音声一覧の待機時間は1〜5,000 msにしてください。');
+  }
+  let generation = 0;
+  let cancelVoiceWait;
+
+  function getVoices() {
+    try {
+      const voices = synthesis.getVoices?.();
+      return Array.isArray(voices) ? voices : [];
+    } catch { return []; }
+  }
+
+  function waitForVoices() {
+    if (typeof synthesis.addEventListener !== 'function' || typeof synthesis.removeEventListener !== 'function') {
+      return Promise.reject(new Error('この環境では音声を利用できません。'));
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let timer;
+      const finish = (available, error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        synthesis.removeEventListener('voiceschanged', onVoicesChanged);
+        cancelVoiceWait = undefined;
+        if (error) reject(error);
+        else resolve(available);
+      };
+      const onVoicesChanged = () => { if (getVoices().length > 0) finish(true); };
+      timer = setTimeout(() => finish(false, new Error('この環境では音声を利用できません。')), voicesTimeoutMs);
+      cancelVoiceWait = () => finish(false);
+      try { synthesis.addEventListener('voiceschanged', onVoicesChanged); }
+      catch { finish(false, new Error('この環境では音声を利用できません。')); return; }
+      onVoicesChanged();
+    });
+  }
+
   return Object.freeze({
-    speak(text) {
+    async speak(text) {
       if (typeof text !== 'string' || !text.trim()) throw new TypeError('読み上げる文章がありません。');
-      if (typeof synthesis.getVoices === 'function') {
-        let voices;
-        try { voices = synthesis.getVoices(); } catch { voices = null; }
-        if (!Array.isArray(voices) || voices.length === 0) throw new Error('この環境では音声を利用できません。');
-      }
+      const requestGeneration = ++generation;
+      cancelVoiceWait?.();
       synthesis.cancel();
+      if (typeof synthesis.getVoices === 'function') {
+        if (getVoices().length === 0) {
+          const voicesAvailable = await waitForVoices();
+          if (!voicesAvailable || requestGeneration !== generation) return false;
+        }
+      }
+      if (requestGeneration !== generation) return false;
       synthesis.speak(new Utterance(text));
+      return true;
     },
-    stop() { synthesis.cancel(); }
+    stop() {
+      generation += 1;
+      cancelVoiceWait?.();
+      synthesis.cancel();
+    },
   });
 }

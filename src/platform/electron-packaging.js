@@ -1,20 +1,20 @@
-import path from 'node:path';
+import { createNodePathAdapter } from './node-path-adapter.js';
 
 const supportedPlatforms = new Set(['win32', 'darwin', 'linux']);
 const supportedArchitectures = new Set(['x64', 'arm64']);
 const excludedRoots = new Set(['.agents', '.codex', '.github', '.git', 'launcher', 'models', 'projects',
   'runtime', 'scripts', 'tests', 'tests-node', 'tools']);
 
-function isInside(root, candidate) {
-  const relative = path.relative(root, candidate);
-  return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
+function isInside(root, candidate, pathApi) {
+  const relative = pathApi.relative(root, candidate);
+  return relative === '' || (!pathApi.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${pathApi.sep}`));
 }
 
-export function shouldIgnoreElectronPackagePath(root, candidate) {
-  const absolute = path.resolve(candidate);
+export function shouldIgnoreElectronPackagePath(root, candidate, pathApi = createNodePathAdapter().pathApi) {
+  const absolute = pathApi.resolve(candidate);
   let relative;
-  if (isInside(root, absolute)) {
-    relative = path.relative(root, absolute);
+  if (isInside(root, absolute, pathApi)) {
+    relative = pathApi.relative(root, absolute);
   } else {
     const normalizedCandidate = String(candidate).replaceAll('\\', '/');
     if (!normalizedCandidate.startsWith('/') || /^[A-Za-z]:\//u.test(normalizedCandidate)) return false;
@@ -31,30 +31,36 @@ export function shouldIgnoreElectronPackagePath(root, candidate) {
     .includes(portableRelative.toLowerCase());
 }
 
-export function getElectronPackagedAsarPath(bundleDirectory, platform) {
-  if (typeof bundleDirectory !== 'string' || !path.isAbsolute(bundleDirectory)) {
+export function getElectronPackagedAsarPath(bundleDirectory, platform, pathApi = createNodePathAdapter().pathApi) {
+  if (typeof bundleDirectory !== 'string' || !pathApi.isAbsolute(bundleDirectory)) {
     throw new TypeError('Electron bundle directory must be absolute.');
   }
   if (!supportedPlatforms.has(platform)) throw new RangeError('Electron packaging platform is unsupported.');
   return platform === 'darwin'
-    ? path.join(bundleDirectory, 'Ataraxia.app', 'Contents', 'Resources', 'app.asar')
-    : path.join(bundleDirectory, 'resources', 'app.asar');
+    ? pathApi.join(bundleDirectory, 'Ataraxia.app', 'Contents', 'Resources', 'app.asar')
+    : pathApi.join(bundleDirectory, 'resources', 'app.asar');
 }
 
-export function createElectronPackagingOptions({ root, outputDirectory, platform, arch, electronZipDir } = {}) {
-  if (typeof root !== 'string' || !path.isAbsolute(root)
-      || typeof outputDirectory !== 'string' || !path.isAbsolute(outputDirectory)) {
+export function createElectronPackagingOptions({ root, outputDirectory, platform, arch, electronZipDir,
+  pathApi = createNodePathAdapter().pathApi } = {}) {
+  if (!pathApi || typeof pathApi.isAbsolute !== 'function' || typeof pathApi.resolve !== 'function'
+      || typeof pathApi.join !== 'function' || typeof pathApi.relative !== 'function'
+      || typeof pathApi.dirname !== 'function' || typeof pathApi.isAbsolute !== 'function') {
+    throw new TypeError('Electron packaging requires a Node path API.');
+  }
+  if (typeof root !== 'string' || !pathApi.isAbsolute(root)
+      || typeof outputDirectory !== 'string' || !pathApi.isAbsolute(outputDirectory)) {
     throw new TypeError('Electron packaging requires absolute source and output directories.');
   }
-  const normalizedRoot = path.resolve(root);
-  const normalizedOutput = path.resolve(outputDirectory);
-  const distributionRoot = path.join(normalizedRoot, 'dist');
-  if (path.dirname(normalizedOutput) !== distributionRoot) {
+  const normalizedRoot = pathApi.resolve(root);
+  const normalizedOutput = pathApi.resolve(outputDirectory);
+  const distributionRoot = pathApi.join(normalizedRoot, 'dist');
+  if (pathApi.dirname(normalizedOutput) !== distributionRoot) {
     throw new RangeError('Electron package output must be a direct child of the dedicated dist directory.');
   }
   if (!supportedPlatforms.has(platform)) throw new RangeError('Electron packaging platform is unsupported.');
   if (!supportedArchitectures.has(arch)) throw new RangeError('Electron packaging architecture is unsupported.');
-  if (electronZipDir !== undefined && (typeof electronZipDir !== 'string' || !path.isAbsolute(electronZipDir))) {
+  if (electronZipDir !== undefined && (typeof electronZipDir !== 'string' || !pathApi.isAbsolute(electronZipDir))) {
     throw new TypeError('Electron ZIP cache directory must be absolute.');
   }
   return {
@@ -64,11 +70,11 @@ export function createElectronPackagingOptions({ root, outputDirectory, platform
     executableName: 'Ataraxia',
     platform,
     arch,
-    ...(electronZipDir ? { electronZipDir: path.resolve(electronZipDir) } : {}),
+    ...(electronZipDir ? { electronZipDir: pathApi.resolve(electronZipDir) } : {}),
     asar: true,
     prune: true,
     overwrite: false,
-    ...(platform === 'win32' ? { icon: path.join(normalizedRoot, 'assets', 'branding', 'ataraxia-app-icon.ico') } : {}),
-    ignore: (candidate) => shouldIgnoreElectronPackagePath(normalizedRoot, candidate),
+    ...(platform === 'win32' ? { icon: pathApi.join(normalizedRoot, 'assets', 'branding', 'ataraxia-app-icon.ico') } : {}),
+    ignore: (candidate) => shouldIgnoreElectronPackagePath(normalizedRoot, candidate, pathApi),
   };
 }

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { createSessionExecutionStore } from '../../src/application/session-execution-store.js';
 
 function setup(overrides = {}) {
@@ -25,7 +26,9 @@ function setup(overrides = {}) {
     async writeJsonAtomically(filePath, value) { files.set(filePath, structuredClone(value)); },
     ...overrides.fileSystem,
   };
+  const pathBasenames = [];
   const paths = {
+    pathApi: { basename(value) { pathBasenames.push(value); return path.posix.basename(value); } },
     resolveProjectPath: (base, name) => `${base}/${name}`,
     resolveSessionRoot: (project) => `${project}/sessions`,
     resolveSessionPath: (sessions, id) => `${sessions}/${id}`,
@@ -33,14 +36,15 @@ function setup(overrides = {}) {
     isWithinDirectory: (base, child) => child.startsWith(`${base}/`) && child.length > base.length + 1,
     ...overrides.paths,
   };
-  return { store: createSessionExecutionStore({ root, fileSystem, paths }), files, fileSystem, paths };
+  return { store: createSessionExecutionStore({ root, fileSystem, paths }), files, fileSystem, paths, pathBasenames };
 }
 
 test('loads session task and an initial Core state when state.json is absent', async () => {
-  const { store } = setup();
+  const { store, pathBasenames } = setup();
   const loaded = await store.getExecutionData('Research', 'session-a');
   assert.equal(loaded.task.name, 'session-a');
   assert.deepEqual(loaded.state, { cycle: 0, phase: 'Core', history: [], results: {} });
+  assert.deepEqual(pathBasenames, ['session-a.task.json']);
 });
 
 test('reads and atomically saves task and state only beneath the resolved session', async () => {

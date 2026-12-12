@@ -173,6 +173,29 @@ function hasExpandedComposerAdapterBinding(controlId, sources) {
   return caller && adapter;
 }
 
+function hasTextComparisonAdapterBinding(controlId, sources) {
+  const propertyByControl = {
+    'compare-text-revision': ['openButton', 'click'],
+    'text-comparison-proposal': ['proposalEditor', 'input'],
+    'text-comparison-run': ['compareButton', 'click'],
+    'text-comparison-close': ['closeButton', 'click'],
+    'text-comparison-apply': ['applyButton', 'click'],
+  };
+  const [property, eventName] = propertyByControl[controlId] ?? [];
+  if (!property) return false;
+  const escapedId = controlId.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const caller = sources.some(({ source }) => {
+    const inline = new RegExp(
+      `connectTextComparisonDialog\\(\\{[\\s\\S]{0,1200}${property}:\\s*document\\.querySelector\\(['"]#${escapedId}['"]\\)`, 'u');
+    const binding = new RegExp(`(?:const|let|var)\\s+([\\w$]+)\\s*=\\s*document\\.querySelector\\(['"]#${escapedId}['"]\\)`, 'u').exec(source);
+    return inline.test(source) || Boolean(binding && new RegExp(
+      `connectTextComparisonDialog\\(\\{[\\s\\S]{0,1200}${property}:\\s*${binding[1]}\\b`, 'u').test(source));
+  });
+  const adapter = sources.some(({ name, source }) => name === 'text-comparison-dialog.js'
+    && new RegExp(`${property}\\.addEventListener\\(['"]${eventName}['"]`, 'u').test(source));
+  return caller && adapter;
+}
+
 function hasSharedInputAdapterBinding(controlId, sources) {
   const adapters = {
     'project-session-search': ['connectSessionSearchInput', 'input'],
@@ -242,7 +265,8 @@ function hasRendererOperationConnection(control, sources) {
     return Boolean(formId && hasSubmitListenerForForm(formId, sources));
   }
   if (control.tag === 'button') return hasDirectInteractionListener(control.id, ['click'], sources)
-    || hasExpandedComposerAdapterBinding(control.id, sources);
+    || hasExpandedComposerAdapterBinding(control.id, sources)
+    || hasTextComparisonAdapterBinding(control.id, sources);
   if (control.tag === 'input' && /\btype="(?:submit|button|reset)"/iu.test(control.markup)) {
     return hasDirectInteractionListener(control.id, ['click'], sources);
   }
@@ -252,7 +276,8 @@ function hasRendererOperationConnection(control, sources) {
   if (['input', 'select', 'textarea'].includes(control.tag)) {
     return hasDirectInteractionListener(control.id, ['input', 'change', 'click', 'keydown'], sources)
       || hasSharedInputAdapterBinding(control.id, sources) || hasActionHandlerUsingInputValue(control, sources)
-      || hasExpandedComposerAdapterBinding(control.id, sources);
+      || hasExpandedComposerAdapterBinding(control.id, sources)
+      || hasTextComparisonAdapterBinding(control.id, sources);
   }
   return sources.some(({ source }) => source.includes(`#${control.id}`)
     || source.includes(`getElementById('${control.id}')`) || source.includes(`getElementById("${control.id}")`));

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createModelComparisonPlan, normalizeModelComparisonResults } from '../../src/domain/model-comparison.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
+import { readFileSync } from 'node:fs';
+
+const createPlan = (input) => createModelComparisonPlan({ ...input, hashText: hashUtf8Sha256 });
 
 const profiles = [
   { id: 'local-a', name: 'Local A', host: '127.0.0.1', port: 5001, protocol: 'koboldcpp',
@@ -10,7 +14,7 @@ const profiles = [
 ];
 
 test('creates a deterministic parallel comparison plan for explicitly selected loopback profiles', () => {
-  const plan = createModelComparisonPlan({ profiles, activeProfileId: 'local-a',
+  const plan = createPlan({ profiles, activeProfileId: 'local-a',
     requestText: 'Explain the verified work.', verifiedResponse: 'Completed and tested.',
     parameters: { max_tokens: 768, temperature: 0.3, unknown: 'discard' }, thinkingEnabled: true });
   assert.equal(plan.jobs.length, 2);
@@ -21,24 +25,24 @@ test('creates a deterministic parallel comparison plan for explicitly selected l
   assert.deepEqual(plan.jobs[0].request.chat_template_kwargs, { enable_thinking: true });
   assert.equal(plan.jobs[1].request.model, 'model-b');
   assert.match(plan.prompt_sha256, /^[a-f0-9]{64}$/u);
-  assert.equal(createModelComparisonPlan({ profiles, activeProfileId: 'local-a',
+  assert.equal(createPlan({ profiles, activeProfileId: 'local-a',
     requestText: 'Explain the verified work.', verifiedResponse: 'Completed and tested.',
     parameters: { temperature: 0.3, max_tokens: 768 }, thinkingEnabled: true }).prompt_sha256, plan.prompt_sha256);
 });
 
 test('rejects unselected, invalid, duplicate, remote, oversized, or malformed comparison input', () => {
-  const base = { profiles, activeProfileId: 'local-a', requestText: 'Request', verifiedResponse: 'Verified response', parameters: {} };
-  assert.throws(() => createModelComparisonPlan({ ...base, profiles: [profiles[0]] }), /two to four/u);
-  assert.throws(() => createModelComparisonPlan({ ...base, profiles: [...profiles, ...profiles, profiles[0]] }), /two to four/u);
-  assert.throws(() => createModelComparisonPlan({ ...base, profiles: [profiles[0], profiles[0]] }), /unique/u);
-  assert.throws(() => createModelComparisonPlan({ ...base, profiles: [profiles[0], { ...profiles[1], host: 'example.com' }] }), /loopback/u);
-  assert.throws(() => createModelComparisonPlan({ ...base, requestText: '  ' }), /request/u);
-  assert.throws(() => createModelComparisonPlan({ ...base, verifiedResponse: 'x'.repeat(60_001) }), /verified/u);
-  assert.throws(() => createModelComparisonPlan({ ...base, parameters: { temperature: Number.NaN } }), /finite/u);
+  const base = { profiles, activeProfileId: 'local-a', requestText: 'Request', verifiedResponse: 'Verified response', parameters: {}, hashText: hashUtf8Sha256 };
+  assert.throws(() => createPlan({ ...base, profiles: [profiles[0]] }), /two to four/u);
+  assert.throws(() => createPlan({ ...base, profiles: [...profiles, ...profiles, profiles[0]] }), /two to four/u);
+  assert.throws(() => createPlan({ ...base, profiles: [profiles[0], profiles[0]] }), /unique/u);
+  assert.throws(() => createPlan({ ...base, profiles: [profiles[0], { ...profiles[1], host: 'example.com' }] }), /loopback/u);
+  assert.throws(() => createPlan({ ...base, requestText: '  ' }), /request/u);
+  assert.throws(() => createPlan({ ...base, verifiedResponse: 'x'.repeat(60_001) }), /verified/u);
+  assert.throws(() => createPlan({ ...base, parameters: { temperature: Number.NaN } }), /finite/u);
 });
 
 test('normalizes complete responses and isolates per-profile failures, missing results, and duplicates', () => {
-  const plan = createModelComparisonPlan({ profiles, activeProfileId: 'local-a', requestText: 'Request',
+  const plan = createPlan({ profiles, activeProfileId: 'local-a', requestText: 'Request',
     verifiedResponse: 'Verified response', parameters: {} });
   const normalized = normalizeModelComparisonResults(plan, [
     { profile_id: 'local-a', elapsed_ms: 15, response: { choices: [{ finish_reason: 'stop', message: { content: ' Alternative A ' } }] } },
@@ -57,4 +61,13 @@ test('normalizes complete responses and isolates per-profile failures, missing r
   assert.equal(incomplete.failures.length, 2);
   assert.match(incomplete.failures[0].error, /duplicate/u);
   assert.match(incomplete.failures[1].error, /no comparison result/u);
+});
+
+test('Model comparison Domain requires an injected SHA-256 port and does not import Node crypto', () => {
+  assert.throws(() => createModelComparisonPlan({ profiles, activeProfileId: 'local-a', requestText: 'Request',
+    verifiedResponse: 'Verified response' }), /SHA-256 port/u);
+  const source = readFileSync(new URL('../../src/domain/model-comparison.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /node:crypto/u);
+  assert.throws(() => createModelComparisonPlan({ profiles, activeProfileId: 'local-a', requestText: 'Request',
+    verifiedResponse: 'Verified response', hashText: () => 'invalid' }), /invalid digest/u);
 });

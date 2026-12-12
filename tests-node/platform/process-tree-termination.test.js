@@ -37,6 +37,23 @@ test('uses Windows taskkill tree mode and falls back to the child handle', async
   assert.deepEqual(child.kills, ['SIGTERM']);
 });
 
+test('uses an injected Node path API for the Windows-only taskkill executable path', async () => {
+  const child = childFixture({ pid: 77 });
+  const joined = [];
+  const spawned = [];
+  const pathApi = { join: (...parts) => { joined.push(parts); return 'C:\\Windows\\System32\\taskkill.exe'; } };
+  const terminate = createProcessTreeTerminator({ platform: 'win32', pathApi,
+    readEnvironment: (name) => name === 'SystemRoot' ? 'C:\\Windows' : undefined,
+    spawnProcess: (...args) => { spawned.push(args); const killer = new EventEmitter(); queueMicrotask(() => killer.emit('close', 0)); return killer; },
+    waitForClose: async () => true,
+  });
+
+  await terminate(child, { graceMs: 1 });
+
+  assert.deepEqual(joined, [['C:\\Windows', 'System32', 'taskkill.exe']]);
+  assert.equal(spawned[0][0], 'C:\\Windows\\System32\\taskkill.exe');
+});
+
 test('reports a process tree that survives graceful and forced termination', async () => {
   const child = childFixture();
   const calls = [];
@@ -45,4 +62,8 @@ test('reports a process tree that survives graceful and forced termination', asy
   });
   await assert.rejects(terminate(child, { graceMs: 1, forceWaitMs: 1 }), { code: 'PROCESS_TREE_STOP_TIMEOUT' });
   assert.deepEqual(calls, [[-42, 'SIGTERM'], [-42, 'SIGKILL']]);
+});
+
+test('rejects unsupported process platforms before selecting a termination strategy', () => {
+  assert.throws(() => createProcessTreeTerminator({ platform: 'freebsd' }), /supported platform/u);
 });

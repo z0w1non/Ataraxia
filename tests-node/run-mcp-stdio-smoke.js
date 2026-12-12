@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createMcpStdioTransport } from '../src/application/mcp-stdio-transport.js';
 import { createMcpServerApplication } from '../src/application/mcp-server-application.js';
 import { createMcpStdioProcessPort } from '../src/platform/mcp-stdio-process-port.js';
+import { createNodeCommandRegexMatcher } from '../src/platform/node-command-regex-matcher.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixtureDirectory = path.join(root, 'tests-node', 'fixtures');
@@ -22,6 +23,7 @@ const processPort = {
 };
 let nextRequestId = 900_000_000;
 const transport = createMcpStdioTransport({ commandSettings, processPort, workingDirectory: fixtureDirectory,
+  pathApi: path, testCommandRegex: createNodeCommandRegexMatcher(),
   readEnvironment: (name) => process.env[name], createRequestId: () => ++nextRequestId });
 const syntheticServer = { id: 'synthetic-mcp', name: '合成MCP', endpoint: '', enabled: true,
   transport: 'stdio', command_id: 'synthetic_mcp', arguments: [fixtureName], environment_variable_names: [] };

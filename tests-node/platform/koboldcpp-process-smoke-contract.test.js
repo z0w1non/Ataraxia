@@ -13,3 +13,26 @@ test('KoboldCpp lifecycle smoke verifies a spawned descendant stops with the pro
   assert.match(smoke, /child_descendant_stopped:\s*descendantStopped/u,
     '子孫process終了の結果をCI artifactへ保存してください');
 });
+
+test('KoboldCpp lifecycle smoke sends a structured Role completion through the spawned process', () => {
+  assert.match(smoke, /createRoleExecutionApplication/u,
+    '実processのAPI応答をRole Applicationへ渡してください');
+  assert.match(smoke, /createCompletionHttpAdapter/u,
+    'Role Applicationから実HTTP adapterへ接続してください');
+  assert.match(smoke, /\/v1\/chat\/completions/u,
+    '合成KoboldCpp processがcompletion endpointを提供してください');
+  assert.match(smoke, /completionResult/u,
+    'Role出力schema検証後のcompletion結果を保持してください');
+  assert.match(smoke, /completion_result_validated:\s*completionResult/u,
+    '統合結果へ検証済みRole completionを保存してください');
+  assert.match(smoke, /await application\.stop\(\)/u,
+    'completion検証後もprocess treeを停止しlistener閉鎖を検査してください');
+});
+
+test('KoboldCpp lifecycle smoke proves readiness timeout stops a real child and descendant promptly', () => {
+  assert.match(smoke, /timeoutApplication/u, 'readiness失敗を注入した別のprocess applicationを実行してください');
+  assert.match(smoke, /failureDescendantStopped/u, '失敗時に残る子孫processがいないことを検査してください');
+  assert.match(smoke, /startup_failure_logged/u, 'readiness timeoutを安全なstart-failed eventとして記録してください');
+  assert.match(smoke, /failure_listener_closed/u, '失敗後にchildのloopback listenerが閉じたことを検査してください');
+  assert.match(smoke, /readiness_timeout_elapsed_ms/u, 'timeout所要を実測値として証跡へ記録してください');
+});

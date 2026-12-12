@@ -4,6 +4,21 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createElectronPackagingOptions, getElectronPackagedAsarPath } from '../../src/platform/electron-packaging.js';
 import { assertDesktopPackageTarget } from '../../src/application/desktop-package-target.js';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+
+test('packaging path normalization and containment use the injected Node Path Adapter', () => {
+  const native = createNodePathAdapter({ platform: 'win32' }).pathApi;
+  const calls = [];
+  const pathApi = Object.freeze(Object.fromEntries(Object.entries(native).map(([key, value]) => [key,
+    typeof value === 'function' ? (...args) => { calls.push(key); return value(...args); } : value])));
+  const root = path.resolve('ataraxia-root');
+  const options = createElectronPackagingOptions({ root, outputDirectory: path.join(root, 'dist', 'bundle'),
+    platform: 'win32', arch: 'x64', pathApi });
+  options.ignore(path.join(root, 'models', 'private.gguf'));
+  assert.ok(calls.includes('resolve'));
+  assert.ok(calls.includes('relative'));
+  assert.ok(calls.includes('join'));
+});
 
 test('the product distribution entrypoint permits only Windows x64 while platform packages remain test-only', () => {
   assert.equal(assertDesktopPackageTarget({ platform: 'win32', architecture: 'x64', temporarySmoke: false }), 'win32-x64');
@@ -21,18 +36,36 @@ test('the desktop package command checks its release target before filesystem ch
   const script = await readFile(path.resolve('scripts/package-electron.js'), 'utf8');
   const smokeRunner = await readFile(path.resolve('tests-node/run-packaged-electron-smoke.js'), 'utf8');
   assert.match(script, /assertDesktopPackageTarget\(/u);
+  assert.equal(/from 'node:path'/u.test(script), false,
+    'package composition must use the shared Node Path Adapter');
+  assert.match(script, /createNodePathAdapter\(\)/u);
   assert.match(script, /temporarySmoke:\s*process\.env\.ATARAXIA_PACKAGED_SMOKE\s*===\s*'1'\s*&&\s*ownerId\s*!==\s*undefined/u);
   assert.ok(script.indexOf('assertDesktopPackageTarget(') < script.indexOf('await mkdir(distributionRoot'),
     'unsupported release platforms must fail before creating distribution paths');
   assert.match(smokeRunner, /ATARAXIA_PACKAGED_SMOKE:\s*'1'/u,
     'cross-platform packaging must be explicitly marked as temporary smoke output');
-  assert.match(script, /path\.join\(repositoryRoot, 'dist', 'electron-windows-x64'\)/u,
+  assert.match(script, /nodePaths\.join\(repositoryRoot, 'dist', 'electron-windows-x64'\)/u,
     'the Windows x64 release bundle must have a stable output beside preserved prior bundles');
 });
 
 test('offline package smoke can create its owned output marker before packaging', async () => {
   const script = await readFile(path.resolve('scripts/package-electron.js'), 'utf8');
+  const smokeRunner = await readFile(path.resolve('tests-node/run-packaged-electron-smoke.js'), 'utf8');
   assert.match(script, /import \{[^}]*\bwriteFile\b[^}]*\} from 'node:fs\/promises'/u);
+  assert.match(smokeRunner, /packageProcessEnded = true;\s*await restorePackageOwnerMarker\(\);/u,
+    'the package operation must restore its ownership proof after packager output replacement');
+  assert.match(smokeRunner, /async function restorePackageOwnerMarker\(\)/u,
+    'marker restoration must validate the output path before writing ownership');
+});
+
+test('packaged Electron smoke rejects PowerShell and WPF runtime payloads', async () => {
+  const smokeRunner = await readFile(path.resolve('tests-node/run-packaged-electron-smoke.js'), 'utf8');
+  assert.match(smokeRunner, /legacyRuntimeEntries\s*=\s*archiveEntries\.filter/u,
+    'inspect the actual packaged ASAR entry inventory');
+  assert.ok(smokeRunner.includes('/\\.(?:ps1|psm1|psd1|xaml|cs)$/iu'),
+    'exclude PowerShell, WPF XAML and the legacy C# launcher from the delivered runtime');
+  assert.match(smokeRunner, /legacyRuntimeEntries\.length,\s*0/u,
+    'fail packaging acceptance if legacy runtime assets enter the Electron bundle');
 });
 
 test('creates a portable Electron bundle configuration with production dependencies and bounded source files', () => {

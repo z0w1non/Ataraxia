@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createJsonRepairApplication } from '../../src/application/json-repair-application.js';
+import { readFileSync } from 'node:fs';
+import { hashBytesSha256 } from '../../src/platform/node-sha256.js';
 
 function setup({ approve = async () => true, mutateDuringApproval = false, linked = false } = {}) {
   const files = new Map([['/user/config.json', Buffer.from('{\n  "enabled": true,\n  "label": "preserved",\n')]]);
@@ -29,6 +31,7 @@ function setup({ approve = async () => true, mutateDuringApproval = false, linke
     async removeFile(filePath) { calls.push(['remove', filePath]); files.delete(filePath); },
   };
   const application = createJsonRepairApplication({
+    hashBytes: hashBytesSha256,
     fileSystem,
     createId: () => 'a'.repeat(32),
     now: () => new Date('2026-12-07T00:00:00.000Z'),
@@ -45,6 +48,13 @@ function setup({ approve = async () => true, mutateDuringApproval = false, linke
   });
   return { application, calls, files };
 }
+
+test('JSON repair Application requires injected hashing and contains no Node crypto or Buffer dependency', () => {
+  const source = readFileSync(new URL('../../src/application/json-repair-application.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /node:crypto|\bBuffer\b/u);
+  assert.throws(() => createJsonRepairApplication({ fileSystem: { inspectPath() {}, readBytes() {}, writeBytesExclusive() {},
+    replaceFileAtomically() {}, removeFile() {} }, requestApproval() {}, seedFor() {}, validateDocument() {}, createId() {}, now() {} }), /SHA-256 port/u);
+});
 
 test('requires explicit approval, verifies exact backup, and atomically applies validated repair bytes', async () => {
   const { application, files, calls } = setup();

@@ -37,6 +37,8 @@ test('GUI smokeは選択中の合成Sessionで復帰点作成・取消・復元�
   assert.match(main, /data-snapshot-action="delete"/u);
   assert.match(main, /#session-snapshot-confirm-action/u);
   assert.match(main, /sessionSnapshotManagementWorks:/u);
+  assert.match(main, /renderedEntries = \[\.\.\.document\.querySelectorAll\('#conversation-entries > li'\)\][\s\S]{0,650}?conversation-markdown-body\[data-quote-primary-body="true"\]/u,
+    'Markdown描画後も会話entry種別と本文containerを復帰描画から照合してください');
   assert.match(main, /sessionSnapshotManagement: \{[\s\S]{0,1400}restoreConversationRendered/u,
     '失敗時にも復元・描画の判定値を個人情報なしで診断へ含めてください');
   assert.match(main, /createSyntheticOrphanBlob/u,
@@ -47,10 +49,32 @@ test('GUI smokeは選択中の合成Sessionで復帰点作成・取消・復元�
     'cleanup確認・実削除後の容量再読込を受け入れgateへ含めてください');
 });
 
+test('復帰点GUI smokeは保存完了後に一覧IPCを読み、書込み中manifestとの競合を避ける', async () => {
+  const main = await readFile(path.join(root, 'src/electron/main.js'), 'utf8');
+  const stage = main.indexOf("reportGuiSmokeStage('復帰点作成・復元');");
+  const click = main.indexOf("document.querySelector('#session-snapshot-create').click();", stage);
+  const saved = main.indexOf("statusElement?.dataset.operationState === 'saved'", click);
+  const list = main.indexOf('window.ataraxia.sessions.listCheckpoints(projectName, sessionId)', click);
+  assert.ok(stage >= 0 && click > stage && saved > click && list > saved,
+    '保存完了statusを確認してからcheckpoints IPCを読み込んでください');
+});
+
 test('snapshot cleanupの確認文生成はnullのcheckpointを参照しない', async () => {
   const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
   assert.ok(/sessionSnapshotConfirmMessage\.textContent = operation === 'cleanup'[\s\S]{0,600}checkpoint\.checkpoint_name/u.test(ui),
     'cleanup文とcheckpoint操作文を分岐し、null checkpointのプロパティ評価を避けてください');
+});
+
+test('復帰点管理は例外本文を表示せず機械判定可能なerror codeを状態へ保持する', async () => {
+  const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+  const catchBlock = ui.slice(ui.indexOf("sessionSnapshotCreateForm.addEventListener('submit'"),
+    ui.indexOf("sessionSnapshotCleanup.addEventListener('click'"));
+  assert.match(catchBlock, /sessionSnapshotStatus\.dataset\.errorCode = typeof error\?\.code === 'string' \? error\.code : 'UNKNOWN_ERROR'/u,
+    '復帰点保存の拒否理由をerror codeだけで合成GUIテストから観測してください');
+  assert.match(catchBlock, /sessionSnapshotStatus\.dataset\.operationState = 'failed'/u);
+  assert.match(catchBlock, /sessionSnapshotStatus\.dataset\.operationState = 'saved'/u);
+  assert.doesNotMatch(catchBlock, /error\?\.message|String\(error\)/u,
+    'IPC例外本文をUIまたはsmokeへ漏らさないでください');
 });
 
 test('snapshotの削除とcleanup結果は容量を再読込した後にstatusへ表示する', async () => {

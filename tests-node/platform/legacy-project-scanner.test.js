@@ -5,6 +5,8 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, readdir, rm, writeFile } fro
 import os from 'node:os';
 import path from 'node:path';
 import { createLegacyProjectMigrationPlanUseCase } from '../../src/application/legacy-project-migration.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { scanLegacyProjects } from '../../src/platform/legacy-project-scanner.js';
 import { copyLegacyProject, recoverIncompleteLegacyProject } from '../../src/platform/legacy-project-copy.js';
 
@@ -49,6 +51,31 @@ test('scans legacy project trees without changing them and produces deterministi
     assert.equal(first[0].byteLength, Buffer.byteLength('{"artifact_type":"project"}\n{"entries":[]}\n'));
     assert.match(first[0].sha256, /^[0-9a-f]{64}$/u);
     assert.deepEqual(await readFile(path.join(source, 'Alpha', 'project.json'), 'utf8'), '{"artifact_type":"project"}\n');
+  } finally {
+    await removeOwnedRoot(owned);
+  }
+});
+
+test('preserves POSIX filenames containing backslashes during scan and copy', async () => {
+  const posixPaths = createNodePathAdapter({ platform: 'linux' });
+  const windowsPaths = createNodePathAdapter({ platform: 'win32' });
+  assert.equal(posixPaths.isSinglePathSegment('notes\\..'), true);
+  assert.equal(windowsPaths.isSinglePathSegment('notes\\..'), false);
+  if (process.platform === 'win32') return;
+
+  const owned = await createOwnedRoot();
+  try {
+    const source = path.join(owned.root, 'source');
+    const destination = path.join(owned.root, 'destination');
+    const fileName = 'notes\\..';
+    await mkdir(path.join(source, 'ProjectOne'), { recursive: true });
+    await writeFile(path.join(source, 'ProjectOne', fileName), 'synthetic POSIX entry');
+    const [inventory] = await scanLegacyProjects(source, { platform: process.platform });
+    await copyLegacyProject({ sourceRoot: source, destinationRoot: destination, project: inventory,
+      platform: process.platform });
+    const [copied] = await scanLegacyProjects(destination, { platform: process.platform });
+    assert.deepEqual(copied, inventory);
+    assert.equal(await readFile(path.join(destination, 'ProjectOne', fileName), 'utf8'), 'synthetic POSIX entry');
   } finally {
     await removeOwnedRoot(owned);
   }
@@ -118,7 +145,7 @@ test('composes a complete read-only plan from synthetic source projects and an a
     const destination = path.join(owned.root, 'new-user-data', 'projects');
     await mkdir(path.join(source, 'ProjectOne'), { recursive: true });
     await writeFile(path.join(source, 'ProjectOne', 'project.json'), '{"artifact_type":"project"}\n');
-    const plan = await createLegacyProjectMigrationPlanUseCase({ scanProjects: scanLegacyProjects })({
+    const plan = await createLegacyProjectMigrationPlanUseCase({ scanProjects: scanLegacyProjects, pathApi: path, hashText: hashUtf8Sha256 })({
       sourceRoot: source, destinationRoot: destination,
     });
     assert.equal(plan.copyCandidateCount, 1);
@@ -198,6 +225,35 @@ test('honors migration cancellation before creating the destination root', async
     await assert.rejects(copyLegacyProject({ sourceRoot: source, destinationRoot: destination, project: inventory,
       signal: controller.signal }), /synthetic apply deadline/u);
     await assert.rejects(lstat(destination), { code: 'ENOENT' });
+  } finally {
+    await removeOwnedRoot(owned);
+  }
+});
+
+test('legacy project copy and recovery reject unsupported OS before filesystem side effects', async () => {
+  const owned = await createOwnedRoot();
+  try {
+    const source = path.join(owned.root, 'source');
+    const destination = path.join(owned.root, 'destination');
+    await mkdir(path.join(source, 'ProjectOne'), { recursive: true });
+    await writeFile(path.join(source, 'ProjectOne', 'data.json'), 'synthetic');
+    const [inventory] = await scanLegacyProjects(source);
+    await assert.rejects(copyLegacyProject({ sourceRoot: source, destinationRoot: destination, project: inventory,
+      platform: 'freebsd' }), /supported platform/u);
+    await assert.rejects(lstat(destination), { code: 'ENOENT' });
+
+    await assert.rejects(recoverIncompleteLegacyProject({ destinationRoot: destination, projectName: 'ProjectOne',
+      expectedOwnerToken: `1:${randomUUID()}`, isProcessAlive: async () => false, platform: 'freebsd' }), /supported platform/u);
+    await assert.rejects(lstat(destination), { code: 'ENOENT' });
+  } finally {
+    await removeOwnedRoot(owned);
+  }
+});
+
+test('legacy project scan rejects unsupported OS before reading its root', async () => {
+  const owned = await createOwnedRoot();
+  try {
+    await assert.rejects(scanLegacyProjects(path.join(owned.root, 'missing-root'), { platform: 'freebsd' }), /supported platform/u);
   } finally {
     await removeOwnedRoot(owned);
   }

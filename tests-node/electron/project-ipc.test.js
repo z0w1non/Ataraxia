@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerProjectIpc } from '../../src/electron/project-ipc.js';
 
-function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, relatedConversationSearchApplication: relatedSearchOverride, sessionSummaryApplication: sessionSummaryOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
+function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory = async () => '', modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, relatedConversationSearchApplication: relatedSearchOverride, sessionSummaryApplication: sessionSummaryOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
   const handlers = new Map();
   const calls = [];
   const ipcMain = {
@@ -105,10 +105,15 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     async setDisplaySettings(settings) { guiThemeCalls.push(['display', settings]); return settings; },
   };
   const conversationCalls = [];
+  const messageTokenCountCalls = [];
+  const messageTokenCountApplication = {
+    async countBody(input) { messageTokenCountCalls.push(input); return { token_count: 17 }; },
+  };
   const conversationApplication = {
     async getConversation(project, session) { conversationCalls.push(['get', project, session]); return { entries: [] }; },
     async addRequest(project, session, body) { conversationCalls.push(['add', project, session, body]); return { entries: [{ body }] }; },
     async setCandidateFavorite(...args) { conversationCalls.push(['favorite', ...args]); return { entries: [] }; },
+    async setEntryVisibility(...args) { conversationCalls.push(['visibility', ...args]); return { entries: [] }; },
   };
   conversationApplication.getConversation = async (project, session) => {
     conversationCalls.push(['get', project, session]);
@@ -269,6 +274,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     guiThemeApplication, getInterfaceLocale, promptAutocompleteApplication, followUpSuggestionsApplication, conversationApplication, conversationExportApplication,
     conversationImportApplication, conversationImportFileAdapter, clipboard,
     sessionSnapshotManagementApplication,
+    messageTokenCountApplication,
     promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter,
     mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication,
     personalMemoryApplication,
@@ -290,16 +296,31 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     koboldcppBuildSelectionApplication,
     koboldcppReleaseApplication,
     koboldcppProcessApplication,
+    openLogDirectory,
     getMainWindow: () => window });
   const event = (url = 'file:///app/src/electron/index.html', senderId = 17, parent = null) => ({
     sender: { id: senderId },
     senderFrame: { url, parent },
   });
   return { handlers, calls, sessionCalls, relatedConversationSearchCalls, modelSettingsCalls, modelParameterPresetCalls, guiThemeCalls, promptAutocompleteCalls, followUpCalls, conversationCalls, workflowCalls,
-    refinementCalls, responseCandidateSelectionCalls, workspaceArtifactPreviewCalls, sessionSnapshotManagementCalls, modelComparisonCalls, policyCalls, exportCalls, importCalls, clipboardCalls, promptComponentImportCalls, promptVersionCalls, mstyCalls, knowledgeNoteCalls, personalMemoryCalls, agentProfileCalls, profileImportCalls, translationCalls, temporaryChatCalls, sessionModelParameterPresetCalls, event, dispose,
+    refinementCalls, responseCandidateSelectionCalls, workspaceArtifactPreviewCalls, sessionSnapshotManagementCalls, modelComparisonCalls, policyCalls, exportCalls, importCalls, clipboardCalls, promptComponentImportCalls, promptVersionCalls, mstyCalls, knowledgeNoteCalls, personalMemoryCalls, agentProfileCalls, profileImportCalls, translationCalls, temporaryChatCalls, sessionModelParameterPresetCalls, messageTokenCountCalls, event, dispose,
     setImportFile(value) { importFile = value; },
     setProfileImportFailure(error) { profileImportFailure = error; } };
 }
+
+test('ログフォルダIPCは信頼済みRendererから固定Main操作だけを実行しhandlerを解除する', async () => {
+  const calls = [];
+  const { handlers, event, dispose } = setup(null, {
+    openLogDirectory: async (...args) => { calls.push(args); return ''; },
+  });
+  const open = handlers.get('ataraxia:diagnostics:open-log-directory');
+  assert.equal(typeof open, 'function');
+  assert.equal(await open(event()), '');
+  await assert.rejects(open(event('https://untrusted.test/')), { code: 'IPC_UNTRUSTED_SENDER' });
+  assert.deepEqual(calls, [[]], 'Rendererからpathを受け取らずMain側の固定ログdirectoryだけを開くこと');
+  dispose();
+  assert.equal(handlers.has('ataraxia:diagnostics:open-log-directory'), false);
+});
 
 test('routes KoboldCpp build detection through the trusted renderer only', async () => {
   const calls = [];
@@ -726,6 +747,17 @@ test('routes model parameter preset selection and persistence through trusted IP
   assert.equal(handlers.has('ataraxia:models:preview-parameter-preset-import'), false);
 });
 
+test('routes individual message token counts through trusted IPC and removes the handler on disposal', async () => {
+  const { handlers, event, dispose, messageTokenCountCalls } = setup();
+  const input = { text: 'Exact body', sourceKind: 'user_query' };
+  assert.deepEqual(await handlers.get('ataraxia:conversation:count-body-tokens')(event(), input), { token_count: 17 });
+  await assert.rejects(handlers.get('ataraxia:conversation:count-body-tokens')(event('https://untrusted.test/'), input),
+    { code: 'IPC_UNTRUSTED_SENDER' });
+  assert.deepEqual(messageTokenCountCalls, [input]);
+  dispose();
+  assert.equal(handlers.has('ataraxia:conversation:count-body-tokens'), false);
+});
+
 test('routes list and create only from the trusted main document', async () => {
   const { handlers, calls, conversationCalls, responseCandidateSelectionCalls, modelComparisonCalls,
     workflowCalls, policyCalls, event } = setup();
@@ -799,6 +831,7 @@ test('routes list and create only from the trusted main document', async () => {
     entries: [{ body: 'Help' }],
   });
   assert.deepEqual(await handlers.get('ataraxia:conversation:set-candidate-favorite')(event(), 'Sample', 'session-a', 'request', 'candidate', true), { entries: [] });
+  assert.deepEqual(await handlers.get('ataraxia:conversation:set-entry-visibility')(event(), 'Sample', 'session-a', 0, 'user_query', 'Help', false), { entries: [] });
   assert.deepEqual(await handlers.get('ataraxia:conversation:select-candidate')(event(), 'Sample', 'session-a', 2, 'request', 'candidate'), {
     status: 'selected', candidateId: 'candidate',
   });
@@ -812,7 +845,8 @@ test('routes list and create only from the trusted main document', async () => {
   assert.equal(modelComparisonCalls[0].projectName, 'Sample');
   assert.equal(typeof modelComparisonCalls[0].signal.throwIfAborted, 'function');
   assert.deepEqual(conversationCalls, [['get', 'Sample', 'session-a'], ['add', 'Sample', 'session-a', 'Help'],
-    ['favorite', 'Sample', 'session-a', 'request', 'candidate', true]]);
+    ['favorite', 'Sample', 'session-a', 'request', 'candidate', true],
+    ['visibility', 'Sample', 'session-a', 0, 'user_query', 'Help', false]]);
   const { handlers: refinementHandlers, refinementCalls: refinementEvents, event: refinementEvent } = setup();
   const refinementInput = { projectName: 'Sample', sessionId: 'session-a', entryIndex: 0,
     requestId: 'request', requestText: 'Question', sourceCandidateId: 'candidate', sourceResponse: 'Answer',

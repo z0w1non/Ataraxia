@@ -47,3 +47,17 @@ test('resolves companion setting files relative to the selected config and rejec
   assert.throws(() => resolveElectronConfiguredPath('/srv/ataraxia/configs', '../outside.json', 'fallback.json', 'linux'),
     /stay under its configuration directory/u);
 });
+
+test('rejects unsupported platforms for configuration and instance path resolution', () => {
+  assert.throws(() => resolveElectronConfigPath({ argv: [], userDataRoot: '/data', cwd: '/app', platform: 'freebsd' }),
+    /Unsupported platform/u);
+  assert.throws(() => resolveElectronInstanceLockPath({ configPath: '/data/config.json', userDataRoot: '/data', platform: 'freebsd' }),
+    /Unsupported platform/u);
+  assert.throws(() => resolveElectronConfiguredPath('/data', 'settings.json', 'fallback.json', 'freebsd'),
+    /Unsupported platform/u);
+});
+
+test('rejects a relative user-data root for the instance lock path', () => {
+  assert.throws(() => resolveElectronInstanceLockPath({ configPath: '/data/config.json',
+    userDataRoot: 'relative/user-data', platform: 'linux' }), /absolute config path and a user-data root/u);
+});

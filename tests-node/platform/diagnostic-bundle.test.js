@@ -5,6 +5,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile, utim
 import os from 'node:os';
 import path from 'node:path';
 import { collectDiagnosticBundle } from '../../src/platform/diagnostic-bundle.js';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 
 async function createOwnedTestDirectory(prefix) {
   const ownerId = randomUUID();
@@ -45,6 +46,10 @@ function readStoredZip(bytes) {
 test('直近の許可ログだけをSHA-256一覧付きZIPへ回収する', async () => {
   const { root, cleanup } = await createOwnedTestDirectory('ataraxia-diagnostics-');
   const logs = path.join(root, 'logs'); await mkdir(logs);
+  const basePaths = createNodePathAdapter({ platform: process.platform });
+  const pathCalls = [];
+  const pathApi = Object.freeze(Object.fromEntries(['resolve', 'join', 'dirname'].map((operation) => [operation,
+    (...segments) => { pathCalls.push(operation); return basePaths.pathApi[operation](...segments); }] )));
   try {
     const startup = '{"event":"application-bootstrap-failed"}\n';
     await writeFile(path.join(logs, 'ataraxia-startup.jsonl'), startup);
@@ -52,7 +57,9 @@ test('直近の許可ログだけをSHA-256一覧付きZIPへ回収する', asyn
     await writeFile(path.join(logs, 'settings.json'), 'private setting');
     await writeFile(path.join(logs, 'gui-error-old.log'), 'old');
     const old = new Date('2020-01-01T00:00:00Z'); await utimes(path.join(logs, 'gui-error-old.log'), old, old);
-    const output = await collectDiagnosticBundle({ logDirectory: logs, outputPath: path.join(root, 'bundle.zip'), now: () => new Date('2026-12-07T00:00:00Z') });
+    const output = await collectDiagnosticBundle({ logDirectory: logs, outputPath: path.join(root, 'bundle.zip'),
+      now: () => new Date('2026-12-07T00:00:00Z'), pathApi });
+    assert.deepEqual(new Set(pathCalls), new Set(['resolve', 'join', 'dirname']));
     const bytes = await readFile(output);
     assert.equal(bytes.readUInt32LE(0), 0x04034b50);
     const entries = readStoredZip(bytes);

@@ -55,6 +55,24 @@ test('builds a role request from schema-selected input and returns locally valid
   assert.equal('ignored' in JSON.parse(sent.messages[1].content), false);
 });
 
+test('places selected historical turns between the system prompt and current structured request', async () => {
+  let sent;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    sent = request;
+    return { choices: [{ message: { content: '{"result":"found","role_text":"調査しました"}' } }] };
+  }));
+  await execute({ role: role(), input: { goal: 'Current request' }, conversationMessages: [
+    { role: 'user', content: 'Prior request' }, { role: 'assistant', content: 'Prior answer' },
+  ], config: { json_retry_limit: 0 } });
+  assert.deepEqual(sent.messages.map(({ role: messageRole, content }) => ({ role: messageRole,
+    content: messageRole === 'user' && content.includes('Current request') ? 'CURRENT' : content })), [
+    { role: 'system', content: `Prompt for researcher\n\n# GUI role result\nInclude a non-empty, user-readable \`role_text\` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language.` },
+    { role: 'user', content: 'Prior request' },
+    { role: 'assistant', content: 'Prior answer' },
+    { role: 'user', content: 'CURRENT' },
+  ]);
+});
+
 test('reports read-only role input and completion inspection events only to the explicit observer', async () => {
   const events = [];
   const execute = createRoleExecutionApplication(dependencies(async () => ({
@@ -158,12 +176,14 @@ test('retries malformed or schema-invalid output with feedback without mutating 
       : '{"result":"ok","role_text":"valid"}' } }] };
   }));
   const input = { goal: 'Do research' };
-  const result = await execute({ role: role(), input, config: { json_retry_limit: 1 } });
+  const result = await execute({ role: role(), input, conversationMessages: [{ role: 'user', content: 'Prior turn' }],
+    config: { json_retry_limit: 1 } });
   assert.equal(result.role_text, 'valid');
   assert.deepEqual(input, { goal: 'Do research' });
   assert.equal(requests.length, 2);
-  assert.match(requests[1].messages[1].content, /Retry Instructions/);
-  assert.match(requests[1].messages[1].content, /role_text/);
+  assert.equal(requests[1].messages[1].content, 'Prior turn');
+  assert.match(requests[1].messages.at(-1).content, /Retry Instructions/);
+  assert.match(requests[1].messages.at(-1).content, /role_text/);
 });
 
 test('retries Executor output after workspace safety validation and includes its rejection feedback', async () => {
@@ -243,6 +263,29 @@ test('uses configured model parameters and bounds the retry policy', async () =>
   assert.equal(sent.max_tokens, 200);
   assert.deepEqual(sent.chat_template_kwargs, { enable_thinking: false });
   assert.equal(sent.reasoning_effort, 'none');
+});
+
+test('OpenAI-compatible role requests include the selected model and omit KoboldCpp-only fields', async () => {
+  let sent;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    sent = request;
+    return { choices: [{ message: { content: '{"result":"ok","role_text":"done"}' } }] };
+  }));
+  await execute({
+    role: role(), input: { goal: 'Send a local request' },
+    config: {
+      protocol: 'openai-chat-completions', model_id: 'lmstudio/qwen3', json_retry_limit: 0,
+      override: { max_tokens: 512, temperature: 0.2, top_p: 0.8, top_k: 40,
+        repetition_penalty: 1.1, chat_template_kwargs: { enable_thinking: true }, reasoning_effort: 'high' },
+    },
+  });
+  assert.equal(sent.model, 'lmstudio/qwen3');
+  assert.equal(sent.max_tokens, 512);
+  assert.equal(sent.temperature, 0.2);
+  assert.equal(sent.top_p, 0.8);
+  for (const field of ['top_k', 'repetition_penalty', 'chat_template_kwargs', 'reasoning_effort']) {
+    assert.equal(Object.hasOwn(sent, field), false, `OpenAI-compatible request must omit ${field}`);
+  }
 });
 
 function compressorRole() {

@@ -3,7 +3,6 @@ import { validatePromptComponents } from '../domain/prompt-components.js';
 import { validateResponseRefinementTemplates } from '../domain/response-refinement-templates.js';
 import { validateAgentProfile } from '../domain/agent-profile.js';
 import { LEGACY_PROJECT_MIGRATION_MARKER } from '../domain/legacy-project-migration.js';
-import path from 'node:path';
 
 const projectNamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -23,6 +22,7 @@ export function createProjectStore({ root, fileSystem, paths }) {
       || typeof fileSystem?.readJson !== 'function'
       || typeof fileSystem?.writeJsonAtomically !== 'function'
       || typeof paths?.resolveProjectPath !== 'function'
+      || typeof paths?.resolveProjectMigrationMarkerPath !== 'function'
       || typeof paths?.resolveProjectSettingsPath !== 'function'
       || typeof paths?.isWithinDirectory !== 'function') {
     throw new TypeError('Project store requires root, filesystem, and path adapters.');
@@ -50,7 +50,7 @@ export function createProjectStore({ root, fileSystem, paths }) {
     for (const entry of entries) {
       if (!entry.isDirectory || entry.isSymbolicLink || !projectNamePattern.test(entry.name)) continue;
       if (typeof fileSystem.inspectPath === 'function') {
-        const markerPath = path.join(resolveProjectPath(entry.name), LEGACY_PROJECT_MIGRATION_MARKER);
+            const markerPath = paths.resolveProjectMigrationMarkerPath(resolveProjectPath(entry.name), LEGACY_PROJECT_MIGRATION_MARKER);
         if (await fileSystem.inspectPath(markerPath) !== null) continue;
       }
       visibleNames.push(entry.name);

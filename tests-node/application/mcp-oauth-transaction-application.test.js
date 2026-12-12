@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMcpOAuthTransactionApplication } from '../../src/application/mcp-oauth-transaction-application.js';
+import { createNodeMcpOAuthCryptoAdapter } from '../../src/platform/node-mcp-oauth-crypto.js';
 
 const server = { id: 'oauth', name: 'OAuth server', enabled: true, transport: 'streamable-http',
   endpoint: 'https://resource.example.test/mcp', command_id: '', arguments: [] };
@@ -8,6 +9,7 @@ const metadata = { issuer: 'https://identity.example.test/', authorization_endpo
   token_endpoint: 'https://identity.example.test/token', response_types_supported: ['code'], code_challenge_methods_supported: ['S256'] };
 const stateBytes = Buffer.from('0123456789abcdef0123456789abcdef');
 const verifierBytes = Buffer.from('abcdef0123456789abcdef0123456789');
+const cryptoAdapter = createNodeMcpOAuthCryptoAdapter();
 
 function fixture({ callback, postResponse, now = () => new Date('2026-12-07T00:00:00.000Z') } = {}) {
   const calls = [];
@@ -29,11 +31,21 @@ function fixture({ callback, postResponse, now = () => new Date('2026-12-07T00:0
       }) };
     },
     saveCredential: async (target, clientId, record, context) => { saved.push({ target, clientId, record: structuredClone(record), context }); },
+    ...cryptoAdapter,
     createId: () => 'operation-12345678', randomBytes: (size) => size === 32 ? Buffer.from(stateBytes) : Buffer.alloc(size),
     now,
   });
   return { app, calls, saved };
 }
+
+test('OAuth transaction Application requires injected Node crypto ports', () => {
+  assert.throws(() => createMcpOAuthTransactionApplication({
+    metadataApplication: { discover: async () => ({}) },
+    listener: { start: async () => ({}), wait: async () => '', stop: async () => {} },
+    openAuthorizationPage: async () => {}, postToken: async () => ({}), saveCredential: async () => {},
+    createId: () => 'operation-12345678',
+  }), /requires metadata, callback, browser, token and credential ports/);
+});
 
 test('starts PKCE authorization only after metadata validation and callback listener readiness', async () => {
   const { app, calls } = fixture();
@@ -66,6 +78,14 @@ test('rejects forged callbacks before token exchange and always stops the listen
   await app.begin({ server, clientId: 'registered-client', scopes: ['read'] });
   await assert.rejects(app.complete('operation-12345678'), /state/i);
   assert.equal(calls.some(([name]) => name === 'token'), false);
+  assert.equal(saved.length, 0);
+  assert.equal(calls.filter(([name]) => name === 'stop').length, 1);
+});
+
+test('counts token response size as UTF-8 bytes before parsing or saving credentials', async () => {
+  const { app, calls, saved } = fixture({ postResponse: { status: 200, contentType: 'application/json', body: 'é'.repeat(32_769) } });
+  await app.begin({ server, clientId: 'registered-client' });
+  await assert.rejects(app.complete('operation-12345678'), /exceeds 64 KiB/);
   assert.equal(saved.length, 0);
   assert.equal(calls.filter(([name]) => name === 'stop').length, 1);
 });

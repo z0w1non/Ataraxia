@@ -1,4 +1,5 @@
 import { buildOpenApiRequest, parseOpenApiSpecification, validateOpenApiServerCatalog } from '../domain/openapi.js';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 
 const maxSpecificationBytes = 1_048_576;
 const maxResponseBytes = 1_048_576;
@@ -27,7 +28,7 @@ export function createOpenApiApplication({ getServers, saveServers, getSpecifica
     const response = await getSpecification(server, { timeoutMs: 20_000, maxResponseBytes: maxSpecificationBytes });
     if (!response || response.status !== 200 || typeof response.contentType !== 'string'
         || response.contentType.split(';', 1)[0].trim().toLowerCase() !== 'application/json'
-        || typeof response.body !== 'string' || Buffer.byteLength(response.body, 'utf8') > maxSpecificationBytes) {
+        || typeof response.body !== 'string' || utf8ByteLength(response.body) > maxSpecificationBytes) {
       fail('OpenAPI specification retrieval failed or returned an invalid response', 'OPENAPI_SPECIFICATION_FAILED');
     }
     return parseOpenApiSpecification(server, response.body);
@@ -64,7 +65,7 @@ export function createOpenApiApplication({ getServers, saveServers, getSpecifica
     }
     const request = buildOpenApiRequest(server, operation, argumentsValue,
       typeof readCredential === 'function' ? (_candidate, scheme) => credentials.get(scheme) : undefined);
-    if (Buffer.byteLength(request.body, 'utf8') > maxRequestBodyBytes) fail('OpenAPI request body exceeds the 512 KiB limit');
+    if (utf8ByteLength(request.body) > maxRequestBodyBytes) fail('OpenAPI request body exceeds the 512 KiB limit');
     const safeHeaders = { ...request.headers };
     for (const name of request.credential_headers) safeHeaders[name] = '[保存済み資格情報]';
     const approved = await confirmRequest({ server: { id: server.id, name: server.name }, operation: {
@@ -74,7 +75,7 @@ export function createOpenApiApplication({ getServers, saveServers, getSpecifica
     const response = await sendRequest(request, { timeoutMs: 20_000, maxResponseBytes });
     if (!response || !Number.isInteger(response.status) || response.status < 100 || response.status > 599
         || typeof response.contentType !== 'string' || response.contentType.length > 256
-        || typeof response.body !== 'string' || Buffer.byteLength(response.body, 'utf8') > maxResponseBytes
+        || typeof response.body !== 'string' || utf8ByteLength(response.body) > maxResponseBytes
         || /[\x00-\x08\x0B\x0C\x0E-\x1F]/u.test(response.body)) {
       fail('OpenAPI HTTP adapter returned an invalid or oversized response');
     }

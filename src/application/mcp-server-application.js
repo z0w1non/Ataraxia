@@ -1,7 +1,19 @@
 import { validateMcpServerCatalog } from '../domain/mcp-server.js';
 import { createMcpResourceApplication } from './mcp-resource-application.js';
 import { createMcpPromptApplication } from './mcp-prompt-application.js';
-import { isDeepStrictEqual } from 'node:util';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
+
+function deepEqualJson(left, right) {
+  if (Object.is(left, right)) return true;
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false;
+  const leftArray = Array.isArray(left);
+  if (leftArray !== Array.isArray(right)) return false;
+  if (leftArray) return left.length === right.length && left.every((value, index) => deepEqualJson(value, right[index]));
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  return leftKeys.length === rightKeys.length && leftKeys.every((key) => Object.hasOwn(right, key)
+    && deepEqualJson(left[key], right[key]));
+}
 
 function invalid(message) { return Object.assign(new TypeError(message), { code: 'MCP_SERVER_APPLICATION_INVALID' }); }
 
@@ -62,7 +74,7 @@ function parseToolCatalog(response, expectedId) {
     if (typeof title !== 'string' || title.length > 120 || typeof description !== 'string' || description.length > 4000) {
       throw invalid('MCP tool display metadata exceeds its text limits.');
     }
-    if (Buffer.byteLength(JSON.stringify(tool.inputSchema), 'utf8') > 65_536) throw invalid('MCP tool input schema exceeds 64 KiB.');
+    if (utf8ByteLength(JSON.stringify(tool.inputSchema)) > 65_536) throw invalid('MCP tool input schema exceeds 64 KiB.');
     return { name: tool.name, title, description, inputSchema: structuredClone(tool.inputSchema) };
   });
 }
@@ -80,7 +92,7 @@ export function validateMcpArguments(schema, value, label = 'arguments', depth =
             : type === 'boolean' ? typeof value === 'boolean'
               : type === 'null' ? value === null : false;
   if (!matches) throw invalid(`${label} does not match the advertised MCP input schema.`);
-  if (Array.isArray(schema.enum) && !schema.enum.some((item) => isDeepStrictEqual(item, value))) {
+  if (Array.isArray(schema.enum) && !schema.enum.some((item) => deepEqualJson(item, value))) {
     throw invalid(`${label} is not an allowed enum value.`);
   }
   if (value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -106,7 +118,7 @@ export function validateMcpArguments(schema, value, label = 'arguments', depth =
       || schema.maxItems !== undefined || schema.uniqueItems !== undefined)) {
     if (value.length > 256 || (Number.isSafeInteger(schema.minItems) && value.length < schema.minItems)
         || (Number.isSafeInteger(schema.maxItems) && value.length > schema.maxItems)) throw invalid(`${label} array length violates its schema.`);
-    if (schema.uniqueItems && value.some((item, index) => value.slice(0, index).some((previous) => isDeepStrictEqual(item, previous)))) {
+    if (schema.uniqueItems && value.some((item, index) => value.slice(0, index).some((previous) => deepEqualJson(item, previous)))) {
       throw invalid(`${label} array must contain unique items.`);
     }
     if (schema.items) value.forEach((item, index) => validateMcpArguments(schema.items, item, `${label}[${index}]`, depth + 1));
@@ -128,12 +140,12 @@ function parseToolResult(response, expectedId) {
   }
   const result = response.result;
   if (!result || typeof result !== 'object' || Array.isArray(result) || !Array.isArray(result.content)
-      || result.content.length > 128 || Buffer.byteLength(JSON.stringify(result), 'utf8') > 1_048_576) {
+      || result.content.length > 128 || utf8ByteLength(JSON.stringify(result)) > 1_048_576) {
     throw invalid('MCP tools/call result exceeds its content limits.');
   }
   for (const item of result.content) {
     if (!item || typeof item !== 'object' || Array.isArray(item) || item.type !== 'text'
-        || typeof item.text !== 'string' || Buffer.byteLength(item.text, 'utf8') > 262_144) {
+        || typeof item.text !== 'string' || utf8ByteLength(item.text) > 262_144) {
       throw invalid('MCP tools/call returned unsupported or oversized content.');
     }
   }
@@ -194,7 +206,7 @@ export function createMcpServerApplication({ getConfiguration, saveConfiguration
     const current = await getConfiguration();
     if (!current || typeof current !== 'object' || Array.isArray(current)) throw invalid('Ataraxia configuration must be an object.');
     const updated = { ...structuredClone(current), mcp_servers: servers };
-    if (Buffer.byteLength(JSON.stringify(updated), 'utf8') > 4_194_304) throw invalid('Ataraxia configuration exceeds the MCP settings copy limit.');
+    if (utf8ByteLength(JSON.stringify(updated)) > 4_194_304) throw invalid('Ataraxia configuration exceeds the MCP settings copy limit.');
     await saveConfiguration(updated);
     return structuredClone(servers);
   }
@@ -215,7 +227,7 @@ export function createMcpServerApplication({ getConfiguration, saveConfiguration
       throw invalid('MCP server ID and tool name are required.');
     }
     if (!args || typeof args !== 'object' || Array.isArray(args)
-        || Buffer.byteLength(JSON.stringify(args), 'utf8') > 65_536) throw invalid('MCP tool arguments must be a bounded JSON object.');
+        || utf8ByteLength(JSON.stringify(args)) > 65_536) throw invalid('MCP tool arguments must be a bounded JSON object.');
     const server = (await readServers()).find((candidate) => candidate.id === serverId);
     if (!server) throw Object.assign(invalid('MCP server was not found.'), { code: 'MCP_SERVER_NOT_FOUND' });
     if (!server.enabled) throw invalid('MCP server is disabled.');

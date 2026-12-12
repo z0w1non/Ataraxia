@@ -62,3 +62,13 @@ test('LibreChat recursive JSONをproject import画面から保存し選択枝を
   assert.ok(source.includes("'Synthetic LibreChat question|Synthetic LibreChat selected answer'"),
     'recursive JSONの選択leafまでの本文を読戻してください');
 });
+
+test('GUI smokeのChatGPT ZIP importはElectron picker APIと実file readerを通る', async () => {
+  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(source, /const conversationImportDialog = isGuiSmokeMode\(\) \? \{[\s\S]*?showOpenDialog:[\s\S]*?ATARAXIA_SMOKE_CHATGPT_ZIP/u,
+    'OSのダイアログを自動操作せず、smoke専用Electron Dialog API応答を注入してください');
+  assert.equal((source.match(/viaDialog: true/gu) ?? []).length, 2,
+    '取消と選択の両GUI経路でopen-file API branchを通してください');
+  assert.match(source, /dialog: conversationImportDialog, fileSystem, getMainWindow: \(\) => mainWindow/u,
+    '会話import adapterへsmoke用Dialog APIと実filesystem readerを渡してください');
+});

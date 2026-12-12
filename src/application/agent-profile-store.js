@@ -1,4 +1,5 @@
 import { createAgentProfileCatalog, validateAgentProfileCatalog } from '../domain/agent-profile.js';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 
 export function createAgentProfileStore({ filePath, fileSystem } = {}) {
   if (typeof filePath !== 'string' || !filePath.trim()
@@ -12,7 +13,7 @@ export function createAgentProfileStore({ filePath, fileSystem } = {}) {
     },
     async save(source) {
       const catalog = validateAgentProfileCatalog(source);
-      if (Buffer.byteLength(JSON.stringify(catalog), 'utf8') > 1_048_576) {
+      if (utf8ByteLength(JSON.stringify(catalog)) > 1_048_576) {
         throw Object.assign(new RangeError('Agent profile catalog JSON exceeds 1 MiB.'), { code: 'AGENT_PROFILE_SIZE_LIMIT' });
       }
       await fileSystem.writeJsonAtomically(filePath, catalog);

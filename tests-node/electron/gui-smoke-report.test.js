@@ -1,11 +1,81 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGuiSmokeSummary } from './gui-smoke-report.js';
+import { createGuiSmokeConsoleSummary, createGuiSmokeSummary } from './gui-smoke-report.js';
+
+test('端末向けGUI smoke結果は完全なevidenceを残して配列詳細を省いた要約にする', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', electronVersion: '45.6.1', nodeVersion: '24.23.0',
+    chromiumVersion: '156.0.8078.129', conversationMarkdownRendering: true,
+    messageTokenCountOperation: true, messageTokenCountDetails: { userMessageTokenCount: { resultShown: true },
+      roleResultTokenCount: { resultShown: true }, finalAnswerTokenCount: { resultShown: true }, conversationUnchanged: true },
+    operationCoverage: { controlCount: 332, unverifiedCurrentControlCount: 0,
+      visibleEnabledControlCount: 31, operatedVisibleEnabledControlCount: 31,
+      unoperatedVisibleEnabledControlCount: 0, controls: [{ id: 'private-control-detail' }] },
+    sessionHoverPreviewPassed: true });
+  const compact = createGuiSmokeConsoleSummary(summary);
+  assert.deepEqual(compact, { result: 'pass', runtime: { platform: undefined, electron: '45.6.1',
+    node: '24.23.0', chromium: '156.0.8078.129' }, checkCount: summary.checks.count,
+    failedCheckCount: 0, conversationMarkdownRendering: true,
+    messageTokenCount: { passed: true, userMessage: true, roleResult: true, finalAnswer: true, conversationUnchanged: true },
+    modelConnectionProfile: { passed: false, created: false, edited: false, selectionReadback: false,
+      mediaCapabilitiesReadback: false, endpointPathsReadback: false, connectionTest: false,
+      deleteCancelled: false, deleted: false },
+    operationCoverage: { controlCount: 332, unverifiedCurrentControlCount: 0,
+      visibleEnabledControlCount: 31, operatedVisibleEnabledControlCount: 31,
+      unoperatedVisibleEnabledControlCount: 0 } });
+  assert.equal(JSON.stringify(compact).includes('private-control-detail'), false);
+  assert.equal(summary.operationCoverage.unoperatedControls[0].id, 'private-control-detail',
+    '完全操作証跡は既存summaryで保持する');
+});
+
+test('配布smokeのstdout parser向け詳細summaryは明示trace条件でのみ出力する', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const runner = await readFile(new URL('../run-electron-gui-smoke.js', import.meta.url), 'utf8');
+  assert.match(runner, /const consoleSummary = process\.env\.ATARAXIA_STREAM_GUI_SMOKE_TRACE\s*===\s*'1'\s*\?\s*summary\s*:\s*createGuiSmokeConsoleSummary\(summary\)/u,
+    '配布smokeの親parserが必要とする完全summaryは明示capture時だけ端末出力してください');
+  assert.match(runner, /createGuiSmokeConsoleSummary\(summary\)/u,
+    '通常source smokeは配列を展開しない端末要約を使ってください');
+});
+
+test('音声なし環境は明示的な利用不可表示を完了条件として扱う', () => {
+  const result = { result: 'pass', narrationActionsRendered: true, narrationVoiceCount: 0,
+    narrationUnavailableShown: true, narrationStarted: false, narrationStopped: true };
+  const summary = createGuiSmokeSummary(result);
+  assert.equal(summary.narrationPassed, true);
+  assert.equal(summary.checks.failed.includes('narrationPassed'), false);
+  assert.deepEqual(summary.checks.failed, []);
+
+  const missingFallback = createGuiSmokeSummary({ ...result, narrationUnavailableShown: false });
+  assert.equal(missingFallback.narrationPassed, false);
+  assert.equal(missingFallback.checks.failed.includes('narrationPassed'), true);
+});
+
+test('Character Card JSONのGUI preview・取消・保存結果を個別に提出する', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass',
+    knowledgeCharacterCardJsonPreviewShown: true,
+    knowledgeCharacterCardJsonCancelPreserved: true,
+    knowledgeCharacterCardJsonPersisted: true });
+  assert.deepEqual(summary.knowledgeNotes.characterCardJson,
+    { previewShown: true, cancelPreserved: true, persisted: true });
+
+  const failed = createGuiSmokeSummary({ result: 'pass',
+    knowledgeCharacterCardJsonPreviewShown: true,
+    knowledgeCharacterCardJsonCancelPreserved: false,
+    knowledgeCharacterCardJsonPersisted: true });
+  assert.equal(failed.checks.failed.includes('knowledgeCharacterCardJsonCancelPreserved'), true);
+  assert.equal(failed.knowledgeNotes.characterCardJson.cancelPreserved, false);
+});
 
 test('GUI smoke summary exposes each conversation import readback gate', () => {
   const summary = createGuiSmokeSummary({ result: 'pass',
     relatedConversationSearchPassed: true,
     sessionSummaryPassed: true,
+    sessionHoverPreviewPassed: true,
+    sessionHoverPreviewDetails: { shown: true, focusUnchanged: true, positionedToRight: true,
+      conversationUnchanged: true, closedOnLeave: true },
+    conversationQuotePassed: true,
+    conversationQuoteDetails: { insertedWithoutSending: true, conversationUnchanged: true,
+      draftRestored: true, quoteContentVisible: true },
+    conversationMarkdownRendering: true,
     conversationImported: true, sillyTavernJsonlImportedAndReadBack: true,
     ataraxiaJsonlImportedAndReadBack: true, libreChatJsonImportedAndReadBack: true,
     chatGptZipImported: true, chatGptZipCancelPreservedSessions: true });
@@ -15,6 +85,27 @@ test('GUI smoke summary exposes each conversation import readback gate', () => {
   });
   assert.equal(summary.relatedConversationSearch, true);
   assert.equal(summary.sessionSummary, true);
+  assert.equal(summary.sessionHoverPreview, true);
+  assert.equal(summary.conversationQuoteInsertion, true);
+  assert.equal(summary.conversationMarkdownRendering, true);
+});
+
+test('GUI smoke summary preserves the measured English Renderer duration', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', englishLocaleSmoke: { passed: true, elapsedMs: 1234 } });
+  assert.equal(summary.englishLocale.elapsedMs, 1234);
+});
+
+test('GUI smoke summary reports localized model connection profile CRUD gates individually', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', modelProfileCrud: true, modelProfileCreated: true,
+    modelProfileEdited: true, modelProfileSelectionRoundTrip: true, modelProfileMediaTypesRoundTrip: true,
+    modelProfileEndpointPathsRoundTrip: true, modelConnectionTestPassed: true,
+    modelProfileDeleteCancelled: true, modelProfileDeleted: true });
+  assert.deepEqual(summary.modelConnectionProfile, { passed: true, created: true, edited: true,
+    selectionReadback: true, mediaCapabilitiesReadback: true, endpointPathsReadback: true,
+    connectionTest: true, deleteCancelled: true, deleted: true });
+  const incomplete = createGuiSmokeSummary({ result: 'pass', modelProfileCrud: false, modelProfileCreated: true });
+  assert.equal(incomplete.checks.failed.includes('modelProfileCrud'), true);
+  assert.equal(incomplete.modelConnectionProfile.passed, false);
 });
 
 test('MainとEnglish Rendererの安定操作要素を統合し、一方だけで未操作の差を残す', () => {
@@ -192,6 +283,18 @@ test('GUI smoke summary reports per-session draft isolation', () => {
 
 test('GUI smoke summary exposes the Session switch during Workflow check', () => {
   assert.equal(createGuiSmokeSummary({ result: 'pass', sessionSwitchDuringWorkflow: true }).sessionSwitchDuringWorkflow, true);
+});
+
+test('GUI smoke summary retains persistent request and answer context visibility operations', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', requestContextExcluded: true,
+    requestContextRestored: true, reportContextExcluded: true, reportContextRestored: false });
+  assert.deepEqual(summary.conversationContextVisibility, {
+    requestExcludedAndPersisted: true,
+    requestRestoredAndPersisted: true,
+    reportExcludedAndPersisted: true,
+    reportRestoredAndPersisted: false,
+  });
+  assert.deepEqual(summary.checks.failed, ['reportContextRestored']);
 });
 
 test('GUI smoke summary exposes media result isolation across Session switches', () => {
@@ -502,7 +605,7 @@ test('GUI smoke summary retains English Session classification outcomes without 
     duplicateProfileErrorStatus: 'A profile with this ID already exists. Remove the duplicate entry. The catalog was not changed.',
     duplicateProfileKeptDialogOpen: true, duplicateProfileRemovedWithoutChanges: true,
     sessionTitle: 'Synthetic private session' } });
-  assert.deepEqual(summary.englishLocale, { passed: true, language: 'en',
+  assert.deepEqual(summary.englishLocale, { passed: true, language: 'en', elapsedMs: null,
     operationCoverage: { controlCount: 2, historicalElementReferenceCount: 3, detachedControlCount: 1,
       unverifiedCurrentControlCount: 0, operatedControlCount: 2, unoperatedControlCount: 0,
       visibleEnabledControlCount: 2, operatedVisibleEnabledControlCount: 2,

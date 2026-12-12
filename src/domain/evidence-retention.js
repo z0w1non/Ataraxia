@@ -3,7 +3,13 @@ const generatedEvidencePatterns = [
   /^electron-runtime-smoke-.+\.json$/u,
   /^executor-process-smoke-.+\.json$/u,
   /^koboldcpp-process-smoke-.+\.json$/u,
+  /^koboldcpp-completion-smoke-.+\.json$/u,
+  /^koboldcpp-local-model-smoke-.+\.json$/u,
+  /^model-comparison-loopback-smoke-.+\.json$/u,
   /^command-runner-smoke-.+\.json$/u,
+  /^node-cli-smoke-.+\.json$/u,
+  /^session-execution-lock-.+\.json$/u,
+  /^node-cli-workflow-loopback-.+\.json$/u,
   /^mcp-stdio-smoke-.+\.json$/u,
   /^mcp-(?:http|oauth)-loopback-smoke-.+\.json$/u,
   /^web-research-loopback-smoke-.+\.json$/u,
@@ -11,6 +17,8 @@ const generatedEvidencePatterns = [
   /^prompt-autocomplete-loopback-.+\.json$/u,
   /^workspace-embedding-loopback-.+\.json$/u,
   /^node-test-.+\.txt$/u,
+  /^electron-node-test-.+\.json$/u,
+  /^electron-safe-storage-smoke-.+\.json$/u,
   /^electron-layout-[0-9a-f]{32}-[a-z0-9-]+\.png$/u,
   /^electron-layout-[0-9a-f]{32}-[a-z0-9-]+\.png\.owner$/u,
 ];
@@ -22,8 +30,9 @@ export function isOwnedLayoutEvidencePair(imageName, ownerName, ownerContents) {
     && typeof ownerContents === 'string' && ownerContents.trim() === match[1]);
 }
 
-export function planEvidenceRetention({ files, referencedNames, explicitlyRetainedNames = new Set() } = {}) {
-  if (!Array.isArray(files) || !(referencedNames instanceof Set) || !(explicitlyRetainedNames instanceof Set)) {
+export function planEvidenceRetention({ files, pathApi, referencedNames, explicitlyRetainedNames = new Set() } = {}) {
+  if (!Array.isArray(files) || typeof pathApi?.basename !== 'function'
+      || !(referencedNames instanceof Set) || !(explicitlyRetainedNames instanceof Set)) {
     throw new TypeError('Evidence retention planning requires file entries and name sets.');
   }
   const removable = [];
@@ -31,7 +40,7 @@ export function planEvidenceRetention({ files, referencedNames, explicitlyRetain
   const retainedExplicit = [];
   const retainedUnclassified = [];
   for (const entry of files) {
-    if (!entry || typeof entry.name !== 'string' || !entry.name || entry.name !== entry.name.split(/[\\/]/u).at(-1)
+    if (!entry || typeof entry.name !== 'string' || !entry.name || entry.name !== pathApi.basename(entry.name)
         || entry.isFile !== true || entry.isSymbolicLink === true) continue;
     const { name } = entry;
     if (explicitlyRetainedNames.has(name)) retainedExplicit.push(name);

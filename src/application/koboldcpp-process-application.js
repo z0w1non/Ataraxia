@@ -1,47 +1,112 @@
 import { createKoboldCppLaunchPlan } from '../domain/koboldcpp-launch.js';
 
-export function createKoboldCppProcessApplication({ getInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, writeLog } = {}) {
+export function createKoboldCppProcessApplication({ getInstallation, ensureInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, writeLog, pathApi } = {}) {
   for (const [name, port] of Object.entries({ getInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, writeLog })) {
     if (typeof port !== 'function') throw new TypeError(`KoboldCpp process application requires ${name}.`);
   }
+  if (ensureInstallation !== undefined && typeof ensureInstallation !== 'function') {
+    throw new TypeError('KoboldCpp process application requires ensureInstallation to be a function when provided.');
+  }
+  if (!pathApi || typeof pathApi.isAbsolute !== 'function') throw new TypeError('KoboldCpp process application requires the platform path adapter.');
   let active = null;
+  let startup = null;
   let transition = Promise.resolve();
   const serialize = (operation) => {
     const result = transition.then(operation);
     transition = result.catch(() => undefined);
     return result;
   };
+  const stopStartupProcess = (request) => {
+    if (!request.child) return Promise.resolve();
+    if (!request.stopProcessPromise) {
+      request.stopProcessPromise = Promise.resolve().then(() => stopProcess(request.child)).then(() => {
+        request.processStopped = true;
+        if (active === request.child) active = null;
+      }, async (error) => {
+        request.stopError = error;
+        await writeLog({ event: 'koboldcpp-stop-failed', pid: request.child.pid,
+          errorCode: typeof error?.code === 'string' ? error.code : null });
+        throw error;
+      });
+      void request.stopProcessPromise.catch(() => {});
+    }
+    return request.stopProcessPromise;
+  };
   return Object.freeze({
-    getStatus: () => active ? { state: 'running', pid: active.pid } : { state: 'stopped' },
-    start: () => serialize(async () => {
-      if (active) return { state: 'running', pid: active.pid };
-      let child;
-      try {
-        const installation = await getInstallation();
-        if (!installation || typeof installation.executablePath !== 'string') throw new Error('KoboldCpp has not been installed.');
-        const settings = await getSettings();
-        const plan = createKoboldCppLaunchPlan({ settings, executablePath: installation.executablePath, modelDirectory: await getModelDirectory() });
-        child = await startProcess(plan);
-        if (!child || !Number.isSafeInteger(child.pid)) throw new Error('KoboldCpp process did not start.');
-        active = child;
-        child.onExit?.((code, signal) => {
-          if (active === child) active = null;
-          void writeLog({ event: 'koboldcpp-exit', pid: child.pid, exitCode: Number.isSafeInteger(code) ? code : null, signal: typeof signal === 'string' ? signal : null }).catch(() => {});
-        });
-        await waitUntilReady({ host: plan.host, port: plan.port, child, timeoutMs: 180_000 });
-        if (active !== child) throw new Error('KoboldCpp exited before startup completed.');
-        await writeLog({ event: 'koboldcpp-ready', pid: child.pid, port: plan.port });
-        return { state: 'running', pid: child.pid, port: plan.port };
-      } catch (error) {
-        if (child) {
-          try { await stopProcess(child); } catch {}
-          if (active === child) active = null;
+    getStatus: () => startup ? { state: 'starting', pid: startup.child?.pid ?? null }
+      : active ? { state: 'running', pid: active.pid } : { state: 'stopped' },
+    start: () => {
+      if (startup) return startup.operation;
+      if (active) return Promise.resolve({ state: 'running', pid: active.pid });
+      const request = { controller: new AbortController(), child: null, operation: null,
+        stopRequested: false, stopProcessPromise: null, processStopped: false, stopError: null };
+      startup = request;
+      request.operation = serialize(async () => {
+        let child;
+        const cancelStartup = async () => {
+          if (child && !request.stopProcessPromise) stopStartupProcess(request);
+          if (request.stopProcessPromise) {
+            try { await request.stopProcessPromise; }
+            catch (error) { request.stopError = error; }
+          }
+          await writeLog({ event: 'koboldcpp-start-cancelled', pid: child?.pid ?? null });
+          if (child && !request.stopError) await writeLog({ event: 'koboldcpp-stopped', pid: child.pid });
+          if (request.stopError) throw new Error('KoboldCpp could not be stopped. See the application log.');
+          return { state: 'stopped', cancelled: true };
+        };
+        try {
+          let installation = await getInstallation();
+          if (request.controller.signal.aborted) return await cancelStartup();
+          if (!installation && ensureInstallation) installation = await ensureInstallation({ signal: request.controller.signal });
+          if (request.controller.signal.aborted) return await cancelStartup();
+          if (!installation || typeof installation.executablePath !== 'string') throw new Error('KoboldCpp has not been installed.');
+          const settings = await getSettings();
+          if (request.controller.signal.aborted) return await cancelStartup();
+          const modelDirectory = await getModelDirectory();
+          if (request.controller.signal.aborted) return await cancelStartup();
+          const plan = createKoboldCppLaunchPlan({ settings, executablePath: installation.executablePath, modelDirectory, pathApi });
+          child = await startProcess(plan);
+          request.child = child;
+          if (!child || !Number.isSafeInteger(child.pid)) throw new Error('KoboldCpp process did not start.');
+          active = child;
+          child.onExit?.((code, signal) => {
+            if (active === child) active = null;
+            void writeLog({ event: 'koboldcpp-exit', pid: child.pid, exitCode: Number.isSafeInteger(code) ? code : null, signal: typeof signal === 'string' ? signal : null }).catch(() => {});
+          });
+          if (request.controller.signal.aborted) return await cancelStartup();
+          await waitUntilReady({ host: plan.host, port: plan.port, child, timeoutMs: 180_000,
+            signal: request.controller.signal });
+          if (request.controller.signal.aborted) return await cancelStartup();
+          if (active !== child) throw new Error('KoboldCpp exited before startup completed.');
+          await writeLog({ event: 'koboldcpp-ready', pid: child.pid, port: plan.port });
+          if (request.controller.signal.aborted) return await cancelStartup();
+          return { state: 'running', pid: child.pid, port: plan.port };
+        } catch (error) {
+          if (request.stopRequested || request.controller.signal.aborted) return await cancelStartup();
+          if (child) {
+            try { await stopProcess(child); } catch {}
+            if (active === child) active = null;
+          }
+          await writeLog({ event: 'koboldcpp-start-failed', pid: child?.pid ?? null, errorCode: typeof error?.code === 'string' ? error.code : null });
+          throw new Error('KoboldCpp could not be started or did not become ready. See the application log.');
+        } finally {
+          if (startup === request) startup = null;
         }
-        await writeLog({ event: 'koboldcpp-start-failed', pid: child?.pid ?? null, errorCode: typeof error?.code === 'string' ? error.code : null });
-        throw new Error('KoboldCpp could not be started or did not become ready. See the application log.');
+      });
+      return request.operation;
+    },
+    stop: () => {
+      const request = startup;
+      if (request) {
+        request.stopRequested = true;
+        request.controller.abort();
+        if (request.child) stopStartupProcess(request);
+        return request.operation.then((result) => {
+          if (request.stopError) throw new Error('KoboldCpp could not be stopped. See the application log.');
+          return result.state === 'stopped' ? { state: 'stopped' } : serialize(async () => ({ state: 'stopped' }));
+        });
       }
-    }),
-    stop: () => serialize(async () => {
+      return serialize(async () => {
       if (!active) return { state: 'stopped' };
       const child = active;
       try {
@@ -53,6 +118,7 @@ export function createKoboldCppProcessApplication({ getInstallation, getSettings
         await writeLog({ event: 'koboldcpp-stop-failed', pid: child.pid, errorCode: typeof error?.code === 'string' ? error.code : null });
         throw new Error('KoboldCpp could not be stopped. See the application log.');
       }
-    }),
+      });
+    },
   });
 }

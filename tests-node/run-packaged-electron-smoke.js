@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
 import assert from 'node:assert/strict';
 import { listPackage } from '@electron/asar';
 import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -15,19 +16,37 @@ const distributionRoot = path.resolve(repositoryRoot, 'dist');
 const ownerId = randomUUID().replaceAll('-', '');
 const packageOutputDirectory = path.join(distributionRoot, `.packaged-smoke-${ownerId}`);
 const ownerMarkerPath = path.join(packageOutputDirectory, '.ataraxia-package-smoke-owner');
-const PACKAGING_TIMEOUT_MS = 240_000;
-const PACKAGED_GUI_TIMEOUT_MS = 180_000;
+const PACKAGING_TIMEOUT_MS = 15_000;
+const PACKAGED_GUI_TIMEOUT_MS = 125_000;
 const terminateProcessTree = createProcessTreeTerminator();
 let packageProcessEnded = false;
 let guiProcessEnded = false;
 let guiProcessStarted = false;
 let failure;
 
+async function findBundleLicense(bundleDirectory, fileName, predicate) {
+  const pending = [{ directory: bundleDirectory, depth: 0 }];
+  let visitedDirectories = 0;
+  while (pending.length > 0) {
+    const { directory, depth } = pending.pop();
+    visitedDirectories += 1;
+    if (visitedDirectories > 10_000) throw new RangeError('Packaged runtime license search exceeded its directory bound.');
+    const entries = await readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      const candidate = path.join(directory, entry.name);
+      if (entry.isFile() && entry.name === fileName && predicate(await readFile(candidate, 'utf8'))) return candidate;
+      if (entry.isDirectory() && depth < 12) pending.push({ directory: candidate, depth: depth + 1 });
+    }
+  }
+  throw new Error(`Packaged Electron runtime is missing ${fileName}.`);
+}
+
 function run(executable, args, env, { captureOutput = false, timeoutMs, label } = {}) {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || typeof label !== 'string' || !label) {
     throw new TypeError('Packaged smoke commands require a finite timeout and diagnostic label.');
   }
   return new Promise((resolve, reject) => {
+    const startedAt = performance.now();
     const child = spawn(executable, args, { cwd: repositoryRoot, env, shell: false,
       detached: process.platform !== 'win32', windowsHide: false,
       stdio: captureOutput ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
@@ -39,7 +58,8 @@ function run(executable, args, env, { captureOutput = false, timeoutMs, label } 
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      callback(result);
+      callback(callback === resolve && result && typeof result === 'object'
+        ? { ...result, elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)) } : result);
     };
     const timer = setTimeout(async () => {
       timedOut = true;
@@ -96,6 +116,30 @@ async function cleanupOwnedPackage() {
   await rm(actualPath, { recursive: true, force: false });
 }
 
+async function restorePackageOwnerMarker() {
+  const distributionInfo = await lstat(distributionRoot);
+  const outputInfo = await lstat(packageOutputDirectory);
+  const actualRoot = await realpath(distributionRoot);
+  const actualOutput = await realpath(packageOutputDirectory);
+  if (!distributionInfo.isDirectory() || distributionInfo.isSymbolicLink()
+      || !outputInfo.isDirectory() || outputInfo.isSymbolicLink()
+      || actualRoot !== path.resolve(distributionRoot)
+      || path.dirname(actualOutput) !== actualRoot
+      || path.basename(packageOutputDirectory) !== `.packaged-smoke-${ownerId}`) {
+    throw new Error('Packaged smoke cannot restore ownership outside its original GUID directory.');
+  }
+  try {
+    const markerInfo = await lstat(ownerMarkerPath);
+    if (!markerInfo.isFile() || markerInfo.isSymbolicLink()
+        || await readFile(ownerMarkerPath, 'utf8') !== ownerId) {
+      throw new Error('Packaged smoke ownership marker changed during packaging.');
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+    await writeFile(ownerMarkerPath, ownerId, { encoding: 'utf8', flag: 'wx' });
+  }
+}
+
 try {
   await mkdir(distributionRoot, { recursive: true });
   const distributionInfo = await lstat(distributionRoot);
@@ -111,6 +155,7 @@ try {
     ATARAXIA_PACKAGED_SMOKE: '1',
   }, { timeoutMs: PACKAGING_TIMEOUT_MS, label: 'Electron packaging' });
   packageProcessEnded = true;
+  await restorePackageOwnerMarker();
   if (packageResult.timedOut) throw new Error(`Electron packaging timed out after ${packageResult.timeoutMs} ms.`);
   if (packageResult.signal || packageResult.code !== 0) throw new Error(`Electron packaging failed (exit=${packageResult.code}, signal=${packageResult.signal ?? 'none'}).`);
 
@@ -124,6 +169,9 @@ try {
   await lstat(archivePath);
   const archiveEntries = listPackage(archivePath, { isPack: false })
     .map((entry) => entry.replaceAll('\\', '/').replace(/^\/+/, ''));
+  const legacyRuntimeEntries = archiveEntries.filter((entry) => /\.(?:ps1|psm1|psd1|xaml|cs)$/iu.test(entry));
+  assert.equal(legacyRuntimeEntries.length, 0,
+    `Packaged ASAR must not include PowerShell/WPF or C# GUI runtime assets: ${legacyRuntimeEntries.slice(0, 20).join(', ')}`);
   const forbiddenRoots = ['.agents', '.codex', '.github', '.git', 'launcher', 'models', 'projects', 'runtime',
     'scripts', 'tests', 'tests-node', 'tools', 'AGENTS.md', '.gitattributes'];
   for (const root of forbiddenRoots) {
@@ -133,9 +181,15 @@ try {
   assert.equal(archiveEntries.some((entry) => entry.startsWith('node_modules/.bin/')), false,
     'Packaged ASAR must omit development command shims.');
   assert.ok(archiveEntries.includes('docs/THIRD_PARTY_NOTICES.md'), 'Packaged ASAR must include third-party notices.');
-  assert.ok(archiveEntries.includes('licenses/electron-asar-4.3.4-LICENSE.txt'));
-  assert.ok(archiveEntries.includes('licenses/electron-packager-20.3.1-LICENSE.txt'));
-  assert.ok(archiveEntries.includes('licenses/pdfjs-dist-6.5.438-LICENSE.txt'));
+  const noticeText = await readFile(path.join(repositoryRoot, 'docs', 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  for (const [, licenseFile] of noticeText.matchAll(/\]\(\.\.\/licenses\/([^)]*)\)/gu)) {
+    assert.ok(archiveEntries.includes(`licenses/${licenseFile}`),
+      `Packaged ASAR must include the referenced license ${licenseFile}.`);
+  }
+  const electronLicensePath = await findBundleLicense(bundleDirectory, 'LICENSE', (text) => /Electron contributors/u.test(text));
+  const chromiumLicensesPath = await findBundleLicense(bundleDirectory, 'LICENSES.chromium.html', (text) => /Chromium/u.test(text));
+  const chromiumLicenses = await readFile(chromiumLicensesPath, 'utf8');
+  assert.match(chromiumLicenses, /Node\.js/u, 'The packaged Chromium notice must cover the bundled Node.js components.');
   assert.ok(archiveEntries.includes('src/platform/diagnostic-bundle.js'));
   assert.ok(archiveEntries.includes('src/electron/diagnostics-mode.js'));
   assert.ok(archiveEntries.includes('src/electron/workflow-diagnosis-mode.js'));
@@ -148,19 +202,31 @@ try {
     ATARAXIA_PACKAGED_APP_PATH: executablePath,
     ATARAXIA_PACKAGED_SMOKE: '1',
     ATARAXIA_GUI_SMOKE_TRACE: '1',
+    ATARAXIA_STREAM_GUI_SMOKE_TRACE: '1',
   }, { captureOutput: true, timeoutMs: PACKAGED_GUI_TIMEOUT_MS, label: 'Packaged Electron GUI smoke' });
   guiProcessEnded = true;
-  if (guiResult.timedOut) throw new Error(`Packaged Electron GUI smoke timed out after ${guiResult.timeoutMs} ms.`);
+  const failedStages = guiResult.stdout.split(/\r?\n/u)
+    .filter((line) => /^GUI (?:smoke|locale) stage:/u.test(line)).slice(-12);
+  if (guiResult.timedOut) {
+    if (failedStages.length > 0) process.stderr.write(`Packaged GUI stage trace:\n${failedStages.join('\n')}\n`);
+    throw new Error(`Packaged Electron GUI smoke timed out after ${guiResult.timeoutMs} ms.`);
+  }
   if (guiResult.signal || guiResult.code !== 0) {
     const failedChecks = summarizeGuiSmokeFailure(guiResult.stderr);
     if (failedChecks) process.stderr.write(`${failedChecks}\n`);
+    if (failedStages.length > 0) process.stderr.write(`Packaged GUI stage trace:\n${failedStages.join('\n')}\n`);
     throw new Error(`Packaged Electron GUI smoke failed (exit=${guiResult.code}, signal=${guiResult.signal ?? 'none'}).`);
   }
   const packagedGuiEvidence = summarizePackagedGuiSmokeOutput(guiResult.stdout);
   const packagedGuiSummary = {
     checkCount: packagedGuiEvidence.checkCount,
+    operationCoverage: packagedGuiEvidence.operationCoverage,
+    timings: { packagingElapsedMs: packageResult.elapsedMs, guiElapsedMs: guiResult.elapsedMs,
+      englishLocaleElapsedMs: packagedGuiEvidence.englishLocale.elapsedMs },
     startupFailureLogged: packagedGuiEvidence.startupFailureLogged,
     startupFailureExitCode: packagedGuiEvidence.startupFailureExitCode,
+    startupFailureDefaultPathUsed: packagedGuiEvidence.startupFailureDefaultPathUsed,
+    startupFailureLogPath: packagedGuiEvidence.startupFailureLogPath,
     accessibility: {
       dialogs: { expected: packagedGuiEvidence.accessibility.dialogs.expectedCount,
         observed: packagedGuiEvidence.accessibility.dialogs.observedCount,
@@ -182,11 +248,14 @@ try {
       expected: packagedGuiEvidence.zoomedDialogs.expected,
       distinct: packagedGuiEvidence.zoomedDialogs.distinct,
       observations: packagedGuiEvidence.zoomedDialogs.observations },
+    knowledgeNotes: packagedGuiEvidence.knowledgeNotes,
   };
   process.stdout.write(`${JSON.stringify({ result: 'pass', platform: process.platform, architecture: process.arch,
     packagedExecutableStarted: true, packagedGuiSmoke: true, packagedDiagnosticsBundle: true,
     packagedWorkflowDiagnosis: true,
     packagedGuiEvidence: packagedGuiSummary,
+    conversationContextVisibility: packagedGuiEvidence.conversationContextVisibility,
+    conversationMarkdownRendering: packagedGuiEvidence.conversationMarkdownRendering,
     archiveEntryCount: archiveEntries.length,
     packagedThirdPartyNotices: true, packagedUserModelsExcluded: true, packagedDevelopmentToolsExcluded: true })}\n`);
 } catch (error) {

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { createMstyPromptLibraryFileAdapter } from '../../src/electron/msty-prompt-library-file-adapter.js';
+
+const paths = createNodePathAdapter();
 
 function fakeTree(entries) {
   const calls = [];
@@ -24,16 +27,29 @@ test('選択したMsty folderの対象Markdownだけを読み、未知file本文
     '/library/Research/system.md': { isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false, size: 4, bytes: Buffer.from('Plan') },
     '/library/Research/notes.txt': { isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false, size: 6, bytes: Buffer.from('secret') },
   });
-  const adapter = createMstyPromptLibraryFileAdapter({ fs, dialog: { async showOpenDialog() { return { canceled: false, filePaths: ['/library'] }; } } });
+  const adapter = createMstyPromptLibraryFileAdapter({ fs, paths, dialog: { async showOpenDialog() { return { canceled: false, filePaths: ['/library'] }; } } });
   assert.deepEqual(await adapter.selectAndRead(), { files: [
     { relative_path: 'Research/system.md', content: 'Plan' }, { relative_path: 'Research/notes.txt', content: '' },
   ] });
   assert.deepEqual(fs.calls, ['/library/Research/system.md']);
 });
 
+test('Msty importはNode Buffer以外のUint8Arrayも読み込める', async () => {
+  const bytes = new TextEncoder().encode('Portable Msty text');
+  const fs = fakeTree({
+    '/library': { isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false },
+    '/library/children': ['Research'],
+    '/library/Research': { isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false },
+    '/library/Research/children': ['system.md'],
+    '/library/Research/system.md': { isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false, size: bytes.length, bytes },
+  });
+  const adapter = createMstyPromptLibraryFileAdapter({ fs, paths, dialog: { async showOpenDialog() { return { canceled: false, filePaths: ['/library'] }; } } });
+  assert.deepEqual(await adapter.selectAndRead(), { files: [{ relative_path: 'Research/system.md', content: 'Portable Msty text' }] });
+});
+
 test('Msty folder adapterはsymlink、入れ子、過大file、不正UTF-8を拒否する', async () => {
   async function run(entries) {
-    return createMstyPromptLibraryFileAdapter({ fs: fakeTree(entries), dialog: { async showOpenDialog() { return { canceled: false, filePaths: ['/library'] }; } } }).selectAndRead();
+    return createMstyPromptLibraryFileAdapter({ fs: fakeTree(entries), paths, dialog: { async showOpenDialog() { return { canceled: false, filePaths: ['/library'] }; } } }).selectAndRead();
   }
   const folder = { isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false };
   const file = (bytes) => ({ isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false, size: bytes.length, bytes });

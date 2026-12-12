@@ -1,13 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { createConversationImportFileAdapter } from '../../src/electron/conversation-import-file-adapter.js';
 import { getConversationImportChoices, importConversation } from '../../src/domain/conversation-import.js';
 import { createStoredZip } from '../fixtures/stored-zip.js';
+
+const paths = createNodePathAdapter();
 
 test('JSON/JSONLファイルだけを読み、取消時は読み込まない', async () => {
   const calls = [];
   let selection = { canceled: false, filePaths: ['C:/imports/history.jsonl'] };
   const adapter = createConversationImportFileAdapter({
+    paths,
     dialog: { async showOpenDialog(_window, options) { calls.push(options); return selection; } },
     fileSystem: { async readUtf8Text(path, limit) { calls.push([path, limit]); return '{"record_type":"session"}'; }, async readFileBytes() { throw new Error('unexpected byte read'); } },
     getMainWindow: () => ({}),
@@ -22,6 +26,7 @@ test('JSON/JSONLファイルだけを読み、取消時は読み込まない', a
 test('unsupported extensionをファイル読込前に拒否する', async () => {
   let reads = 0;
   const adapter = createConversationImportFileAdapter({
+    paths,
     dialog: { async showOpenDialog() { return { canceled: false, filePaths: ['C:/imports/unsafe.exe'] }; } },
     fileSystem: { async readUtf8Text() { reads += 1; return ''; }, async readFileBytes() { reads += 1; return Buffer.alloc(0); } }, getMainWindow: () => ({}),
   });
@@ -38,6 +43,7 @@ test('ChatGPT ZIPだけを上限付きで読み、conversations.jsonをJSON impo
   } }]);
   const archive = createStoredZip('user/conversations.json', exportContent);
   const adapter = createConversationImportFileAdapter({
+    paths,
     dialog: { async showOpenDialog(_window, options) { calls.push(options); return { canceled: false, filePaths: ['C:/imports/chatgpt.zip'] }; } },
     fileSystem: { async readUtf8Text() { throw new Error('unexpected text read'); }, async readFileBytes(filePath, limit) { calls.push([filePath, limit]); return archive; } },
     getMainWindow: () => ({}),
@@ -62,6 +68,7 @@ test('GUI smoke fixture列はJSON入力後に合成ZIPを本番reader経路で�
   const archive = createStoredZip('conversations.json', content);
   const reads = [];
   const adapter = createConversationImportFileAdapter({
+    paths,
     smokeInputs: [{ format: 'json', content: '[]' }, { filePath: 'C:/owned/chatgpt.zip' }, { filePath: 'C:/owned/chatgpt.zip' }],
     fileSystem: {
       async readUtf8Text() { throw new Error('unexpected text read'); },
@@ -90,6 +97,7 @@ test('複数会話ChatGPT ZIPでは選択IDの会話だけをimportする', asyn
   ]);
   const archive = createStoredZip('conversations.json', exportContent);
   const adapter = createConversationImportFileAdapter({
+    paths,
     dialog: { async showOpenDialog() { return { canceled: false, filePaths: ['C:/imports/multiple-chatgpt.zip'] }; } },
     fileSystem: { async readUtf8Text() { throw new Error('unexpected text read'); }, async readFileBytes() { return archive; } },
     getMainWindow: () => ({}),
@@ -104,4 +112,22 @@ test('複数会話ChatGPT ZIPでは選択IDの会話だけをimportする', asyn
     createId: () => `00000000-0000-4000-8000-${String(sequence++).padStart(12, '0')}` });
   assert.equal(imported.session_title, 'Selected ZIP chat');
   assert.deepEqual(imported.conversation.entries.map((entry) => entry.body), ['selected question', 'selected answer']);
+});
+
+test('GUI smokeの会話importはElectron open-file APIを通して合成ZIPを選択する', async () => {
+  const dialogCalls = [];
+  const reads = [];
+  const adapter = createConversationImportFileAdapter({
+    paths,
+    dialog: { async showOpenDialog(window, options) { dialogCalls.push({ window, options }); return { canceled: false, filePaths: ['C:/owned/chatgpt.zip'] }; } },
+    smokeInputs: [{ filePath: 'C:/owned/chatgpt.zip', viaDialog: true }],
+    fileSystem: { async readUtf8Text() { throw new Error('unexpected text read'); }, async readFileBytes(filePath, limit) { reads.push([filePath, limit]); return createStoredZip('conversations.json', '[]'); } },
+    getMainWindow: () => ({ id: 'main' }),
+  });
+  assert.deepEqual(await adapter.selectAndRead(), { content: '[]', format: 'json' });
+  assert.equal(dialogCalls.length, 1);
+  assert.deepEqual(dialogCalls[0].window, { id: 'main' });
+  assert.deepEqual(dialogCalls[0].options.properties, ['openFile']);
+  assert.deepEqual(dialogCalls[0].options.filters[0].extensions, ['json', 'jsonl', 'zip']);
+  assert.deepEqual(reads, [['C:/owned/chatgpt.zip', 268_435_456]]);
 });

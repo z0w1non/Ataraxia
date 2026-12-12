@@ -11,6 +11,7 @@ import { createTaskCommandApprovals, validateCommandPolicy } from '../src/domain
 import { createNodeFileSystemAdapter } from '../src/platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { createNodeProcessRunner } from '../src/platform/node-process-runner.js';
+import { createNodeCommandRegexMatcher } from '../src/platform/node-command-regex-matcher.js';
 import { createSessionWorkspaceResolver } from '../src/platform/session-workspace-resolver.js';
 import { createWorkspaceChangeAdapter } from '../src/platform/workspace-change-adapter.js';
 import { hashUtf8Sha256 } from '../src/platform/node-sha256.js';
@@ -90,6 +91,7 @@ try {
     settings: commandSettings,
     task: { approved_command_ids: [], approved_command_policy_hashes: {} },
     commandIds: [rule.id],
+    hashText: hashUtf8Sha256,
     saveTask: async () => {},
   });
 
@@ -106,6 +108,7 @@ try {
       extractEpubText: createEpubTextExtractor() }),
     workspaceSettings: configuration.workspace,
     commandSettings,
+    testCommandRegex: createNodeCommandRegexMatcher(),
     hashText: hashUtf8Sha256,
     processRunner: {
       async run(command, cwd) {
@@ -181,6 +184,7 @@ try {
     sessionExecutionStore,
     executeRole,
     maxWorkflowRoles: workflowSettings.max_workflow_roles,
+    hashText: hashUtf8Sha256,
     createRequestId: () => ownerId.replaceAll('-', '').slice(0, 32),
     now: () => new Date(),
     ...workspaceExecution,

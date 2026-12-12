@@ -15,6 +15,13 @@ test('user data roots follow the platform application-data conventions', () => {
     '/home/sample/.config/Ataraxia');
 });
 
+test('ignores relative platform data environment paths and uses absolute defaults', () => {
+  assert.equal(resolveNodeUserDataRoot({ platform: 'win32', homeDirectory: 'C:\\Users\\sample',
+    env: { LOCALAPPDATA: 'relative\\local' } }), 'C:\\Users\\sample\\AppData\\Local\\Ataraxia');
+  assert.equal(resolveNodeUserDataRoot({ platform: 'linux', homeDirectory: '/home/sample',
+    env: { XDG_CONFIG_HOME: 'relative/config' } }), '/home/sample/.config/Ataraxia');
+});
+
 test('user data root rejects unsupported platform and incomplete environment', () => {
   assert.throws(() => resolveNodeUserDataRoot({ platform: 'freebsd', homeDirectory: '/home/sample' }), { code: 'PLATFORM_UNSUPPORTED' });
   assert.throws(() => resolveNodeUserDataRoot({ platform: 'linux' }), /home directory/u);

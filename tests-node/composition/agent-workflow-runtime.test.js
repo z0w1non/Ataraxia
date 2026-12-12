@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentWorkflowRuntime } from '../../src/composition/agent-workflow-runtime.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 
 test('composes the shared Session workflow with stored prompts, model preset, workspace and diagnostics', async () => {
   const calls = [];
   const diagnostics = [];
+  const workflowDiagnostics = [];
+  const lockCalls = [];
   let persisted;
   const task = { name: 'session-a', goal: '', context: '', constraints: [],
     roles: [{ id: 'researcher', purpose: 'Research' }, { id: 'reporter', purpose: 'Report' }],
@@ -19,6 +22,8 @@ test('composes the shared Session workflow with stored prompts, model preset, wo
     },
     sessionStore: {
       async listSessions() { return [{ id: 'session-a', title: '調査' }]; },
+      async getSessionNamingState() { return { title_generated: true }; },
+      async setGeneratedSessionTitle() { return true; },
       async getPromptComponents() { return [{ id: 'session-prompt' }]; },
     },
     projectStore: { async getPromptComponents() { return [{ id: 'project-prompt' }]; } },
@@ -32,11 +37,17 @@ test('composes the shared Session workflow with stored prompts, model preset, wo
         : { result: 'findings', role_text: '調査結果' };
     }, maxWorkflowRoles: 5,
     createRequestId: () => 'request-id', createWorkflowRunId: () => 'run-id',
+    hashText: hashUtf8Sha256,
+    acquireSessionExecutionLock: async (identity) => {
+      lockCalls.push(['acquire', identity]);
+      return async () => lockCalls.push(['release', identity]);
+    },
     now: () => new Date('2026-12-10T00:00:00.000Z'), countTokens: async () => 0,
     validateModelParameters: (value) => value,
     commandSettings: { allowed_commands: [] },
     workspaceExecution: { prepareRoleInput: async () => ({}) },
     logger: { write: (...args) => diagnostics.push(args) },
+    workflowLogger: { write: (...args) => workflowDiagnostics.push(args) },
   });
   assert.equal(typeof runtime, 'function');
   const result = await runtime({ projectName: 'Research', sessionId: 'session-a', request: '依頼', config: {} });
@@ -45,6 +56,11 @@ test('composes the shared Session workflow with stored prompts, model preset, wo
   assert.deepEqual(calls[0].config.override, { context_size: 4096, temperature: 0.2 });
   assert.deepEqual(calls[0].config.prompt_components.map(({ id }) => id), ['project-prompt', 'session-prompt']);
   assert.equal(calls[0].config.agent_profile_prompt, 'profile prompt');
-  assert.equal(diagnostics[0][0], 'workflow-run-started');
-  assert.equal(diagnostics.at(-1)[0], 'workflow-run-completed');
+  assert.equal(diagnostics.length, 0, 'explicit workflow logger must isolate workflow events from the application logger');
+  assert.equal(workflowDiagnostics[0][0], 'workflow-run-started');
+  assert.equal(workflowDiagnostics.at(-1)[0], 'workflow-run-completed');
+  assert.deepEqual(lockCalls, [
+    ['acquire', { projectName: 'Research', sessionId: 'session-a' }],
+    ['release', { projectName: 'Research', sessionId: 'session-a' }],
+  ]);
 });

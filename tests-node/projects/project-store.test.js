@@ -83,6 +83,7 @@ function createMemoryProjectDependencies() {
   };
   const paths = {
     resolveProjectPath: (root, name) => `${root}/${name}`,
+    resolveProjectMigrationMarkerPath: (projectPath, fileName) => `${projectPath}/${fileName}`,
     resolveProjectSettingsPath: (root, name) => `${root}/${name}/project.json`,
     isWithinDirectory: (root, candidate) => candidate.startsWith(`${root}/`)
       && !candidate.slice(root.length + 1).includes('/'),
@@ -100,7 +101,7 @@ test('lists valid project folders without following links or exposing invalid na
 test('hides a project while its explicit migration progress marker exists and reveals it after publication', async () => {
   const dependencies = createMemoryProjectDependencies();
   const store = createProjectStore({ root: '/data/projects', ...dependencies });
-  const marker = path.join('/data/projects/Beta', '.ataraxia-migration-in-progress');
+  const marker = dependencies.paths.resolveProjectMigrationMarkerPath('/data/projects/Beta', '.ataraxia-migration-in-progress');
   dependencies.migrationMarkers.add(marker);
 
   assert.deepEqual(await store.listProjectNames(), ['alpha']);
@@ -164,6 +165,7 @@ test('rejects an adapter-resolved path outside the root before filesystem effect
     ...dependencies,
     paths: {
       resolveProjectPath: () => '/data/projects-outside/Escape',
+      resolveProjectMigrationMarkerPath: (projectPath, fileName) => `${projectPath}/${fileName}`,
       resolveProjectSettingsPath: (root, name) => `${root}/${name}/project.json`,
       isWithinDirectory: () => false,
     },

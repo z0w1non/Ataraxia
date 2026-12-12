@@ -1,14 +1,37 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, rmdir, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { lstat, mkdir, readFile, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
+import { discoverNodeTestFiles, parseNodeTestArguments, selectNodeTestFiles, selectNodeTestFilesForChangedPaths, selectNodeTestSuitesForChangedPaths } from './node-test-suite-selection.js';
+import { summarizeTapFailures } from './tap-failure-summary.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
-const TEST_SUITE_TIMEOUT_MS = 60_000;
-const EVIDENCE_PRUNE_TIMEOUT_MS = 30_000;
+const TEST_SUITE_TIMEOUT_MS = 20_000;
+const EVIDENCE_PRUNE_TIMEOUT_MS = 2_500;
 const runChild = createSmokeChildRunner();
+const suiteCatalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node', 'test-suites.json'), 'utf8'));
+const parsedArguments = parseNodeTestArguments(process.argv.slice(2));
+const testFiles = await discoverNodeTestFiles(path.join(repositoryRoot, 'tests-node'));
+const changedPaths = parsedArguments.changedPaths.length ? parsedArguments.changedPaths
+  : parsedArguments.suiteId === 'all' && !parsedArguments.suiteExplicit ? [
+    ...execFileSync('git', ['diff', '--name-only', 'HEAD'], { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u),
+    ...execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u),
+  ].filter(Boolean) : [];
+const suiteIds = changedPaths.length
+  ? selectNodeTestSuitesForChangedPaths({ catalog: suiteCatalog, repositoryRoot, changedPaths })
+  : parsedArguments.suiteId === 'all' ? ['all'] : [parsedArguments.suiteId];
+const selectedTestFiles = changedPaths.length
+  ? selectNodeTestFilesForChangedPaths({ catalog: suiteCatalog, testFiles, repositoryRoot, changedPaths })
+  : [...new Set(suiteIds.flatMap((id) => selectNodeTestFiles({ catalog: suiteCatalog, testFiles, suiteId: id })))].sort();
+if (selectedTestFiles.length === 0) {
+  process.stdout.write('NODE_SUITE_RESULT:{"suite_id":"none","test_file_count":0,"tests":0,"pass":0,"fail":0,"skipped":0,"exit_code":0,"timed_out":false,"output_truncated":false}\n');
+  process.stdout.write('変更内容に対応するNode.jsテストはありません。\n');
+  process.exit(0);
+}
+const suiteId = suiteIds.join(',');
 
 await mkdir(evidenceDirectory, { recursive: true });
 const evidenceRootInfo = await lstat(evidenceDirectory);
@@ -16,9 +39,9 @@ if (!evidenceRootInfo.isDirectory() || evidenceRootInfo.isSymbolicLink()) throw 
 
 function run(executable, args) {
   return runChild(executable, args, { cwd: repositoryRoot, label: path.basename(args[0] ?? executable),
-    timeoutMs: EVIDENCE_PRUNE_TIMEOUT_MS }).then((result) => result.code).catch((error) => {
+    timeoutMs: EVIDENCE_PRUNE_TIMEOUT_MS }).catch((error) => {
     process.stderr.write(`Could not complete ${path.basename(executable)}: ${error.message}\n`);
-    return 1;
+    return { code: 1, elapsedMs: null, timedOut: false };
   });
 }
 
@@ -34,10 +57,10 @@ let testExitCode = 1;
 let testSignal = null;
 let spawnErrorCode = null;
 let testTimedOut = false;
+let testElapsedMs = null;
 
-function capture(stream, chunks, destination) {
+function capture(stream, chunks) {
   stream.on('data', (chunk) => {
-    destination.write(chunk);
     const remaining = outputLimit - capturedBytes;
     if (remaining > 0) {
       const captured = chunk.subarray(0, remaining);
@@ -49,16 +72,20 @@ function capture(stream, chunks, destination) {
 }
 
 try {
-  const result = await runChild(process.execPath, ['--test', 'tests-node/**/*.test.js'], {
-    cwd: repositoryRoot, label: 'Node.js test suite', timeoutMs: TEST_SUITE_TIMEOUT_MS,
+  const testArguments = suiteId === 'all'
+    ? ['--test', 'tests-node/**/*.test.js']
+    : ['--test', ...selectedTestFiles.map((file) => path.join(repositoryRoot, 'tests-node', file))];
+  const result = await runChild(process.execPath, testArguments, {
+    cwd: repositoryRoot, label: `Node.js ${suiteId} suite`, timeoutMs: TEST_SUITE_TIMEOUT_MS,
     stdio: ['ignore', 'pipe', 'pipe'], onSpawn(child) {
-      capture(child.stdout, stdoutChunks, process.stdout);
-      capture(child.stderr, stderrChunks, process.stderr);
+      capture(child.stdout, stdoutChunks);
+      capture(child.stderr, stderrChunks);
     },
   });
   testExitCode = result.code;
   testSignal = result.signal;
   testTimedOut = result.timedOut;
+  testElapsedMs = result.elapsedMs;
   if (testTimedOut) process.stderr.write(`Node.js test suite timed out after ${TEST_SUITE_TIMEOUT_MS} ms; its process tree was stopped.\n`);
 } catch (error) {
   spawnErrorCode = typeof error?.code === 'string' ? error.code : 'SPAWN_FAILED';
@@ -67,7 +94,23 @@ try {
 
 const stdout = Buffer.concat(stdoutChunks);
 const stderr = Buffer.concat(stderrChunks);
-const metadata = Buffer.from(`\n# Ataraxia test evidence\n# started_at: ${startedAt.toISOString()}\n# node: ${process.version}\n# exit_code: ${testExitCode}\n# timed_out: ${testTimedOut}\n# signal: ${testSignal ?? 'none'}\n# spawn_error: ${spawnErrorCode ?? 'none'}\n# output_truncated: ${outputTruncated}\n# stderr_bytes: ${stderr.length}\n`, 'utf8');
+const stdoutText = stdout.toString('utf8');
+const tapTotals = Object.fromEntries(['tests', 'pass', 'fail', 'skipped'].map((key) => [
+  key, Number(stdoutText.match(new RegExp(`^# ${key} (\\d+)$`, 'mu'))?.[1] ?? NaN),
+]));
+if (Object.values(tapTotals).some((value) => !Number.isSafeInteger(value))) {
+  for (const key of Object.keys(tapTotals)) if (!Number.isSafeInteger(tapTotals[key])) tapTotals[key] = null;
+}
+process.stdout.write(`NODE_SUITE_RESULT:${JSON.stringify({ suite_id: suiteId, test_file_count: selectedTestFiles.length,
+  ...tapTotals, exit_code: testExitCode,
+  timed_out: testTimedOut, output_truncated: outputTruncated })}\n`);
+if (testExitCode !== 0) {
+  const failures = summarizeTapFailures(stdoutText);
+  process.stderr.write(`NODE_SUITE_FAILURES:${JSON.stringify(failures)}\n`);
+}
+const metadata = Buffer.from(`\n# Ataraxia test evidence\n# suite_id: ${suiteId}\n# test_file_count: ${selectedTestFiles.length}\n# started_at: ${startedAt.toISOString()}\n# node: ${process.version}\n# elapsed_ms: ${testElapsedMs ?? 'unknown'}\n# timeout_ms: ${TEST_SUITE_TIMEOUT_MS}\n# exit_code: ${testExitCode}\n# timed_out: ${testTimedOut}\n# signal: ${testSignal ?? 'none'}\n# spawn_error: ${spawnErrorCode ?? 'none'}\n# output_truncated: ${outputTruncated}\n# stderr_bytes: ${stderr.length}\n`, 'utf8');
+process.stdout.write(`NODE_SUITE_TIMING:${JSON.stringify({ suite_id: suiteId, elapsed_ms: testElapsedMs, timeout_ms: TEST_SUITE_TIMEOUT_MS,
+  timed_out: testTimedOut, exit_code: testExitCode })}\n`);
 let evidenceExitCode = 0;
 try {
   await writeFile(evidencePath, Buffer.concat([stdout, metadata, stderr]), { flag: 'wx' });
@@ -76,7 +119,10 @@ try {
   process.stderr.write(`Could not persist Node.js test evidence (${typeof error?.code === 'string' ? error.code : 'WRITE_FAILED'}).\n`);
 }
 const pruneArgs = [path.join(repositoryRoot, 'tests-node', 'prune-evidence.js'), '--apply'];
-const pruneExitCode = await run(process.execPath, pruneArgs);
+const pruneResult = await run(process.execPath, pruneArgs);
+const pruneExitCode = pruneResult.code;
+process.stdout.write(`EVIDENCE_PRUNE_TIMING:${JSON.stringify({ elapsed_ms: pruneResult.elapsedMs,
+  timeout_ms: EVIDENCE_PRUNE_TIMEOUT_MS, timed_out: pruneResult.timedOut, exit_code: pruneExitCode })}\n`);
 if (pruneExitCode !== 0) process.stderr.write(`Evidence pruning failed with exit code ${pruneExitCode}.\n`);
 if (process.env.ATARAXIA_KEEP_TEST_EVIDENCE !== '1') {
   try { await rmdir(evidenceDirectory); }

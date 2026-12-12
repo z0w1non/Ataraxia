@@ -31,6 +31,7 @@ function createHarness(overrides = {}) {
       calls.push(['send', request]);
       return { choices: [{ finish_reason: 'stop', message: { content: 'Revised answer' } }] };
     },
+    createPreviewId: () => '12345678-90ab-cdef-1234-567890abcdef',
     ...overrides,
   });
   return { application, calls, current };
@@ -122,6 +123,7 @@ test('discards a generated preview if a new turn changes the source while comple
     },
     getCompletionConfig: async () => config,
     sendCompletion: async () => ({ choices: [{ finish_reason: 'stop', message: { content: 'Revised' } }] }),
+    createPreviewId: () => '12345678-90ab-cdef-1234-567890abcdef',
   });
   await assert.rejects(application.preview({
     projectName: 'Demo', sessionId: 'session-a', entryIndex: 0,

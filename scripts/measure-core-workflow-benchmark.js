@@ -1,23 +1,44 @@
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { measureCoreWorkflowBenchmark } from '../src/domain/core-workflow-benchmark.js';
 
 function parseArguments(args) {
   let json = false;
   let minimum = 100;
+  let benchmarkFile = 'core-workflow-benchmark.json';
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === '--json') json = true;
+    else if (args[index] === '--benchmark-file') benchmarkFile = args[++index];
     else if (args[index] === '--minimum-accuracy-percent') {
       const value = Number(args[++index]);
       if (!Number.isInteger(value) || value < 0 || value > 100) throw new Error('--minimum-accuracy-percent は0から100の整数を指定してください。');
       minimum = value;
     } else throw new Error(`不明な引数です: ${args[index]}`);
   }
-  return { json, minimum };
+  return { json, minimum, benchmarkFile };
+}
+
+export function resolveBenchmarkFilePath(repositoryRoot, fileName) {
+  if (typeof repositoryRoot !== 'string' || !repositoryRoot.trim()
+      || typeof fileName !== 'string' || !fileName.trim()
+      || path.basename(fileName) !== fileName || path.extname(fileName).toLowerCase() !== '.json') {
+    throw new TypeError('--benchmark-file は tests/data 直下にあるJSONファイル名を指定してください。');
+  }
+  const dataDirectory = path.resolve(repositoryRoot, 'tests', 'data');
+  const benchmarkPath = path.resolve(dataDirectory, fileName);
+  const relative = path.relative(dataDirectory, benchmarkPath);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new TypeError('benchmark file path escaped tests/data.');
+  }
+  return benchmarkPath;
 }
 
 try {
   const options = parseArguments(process.argv.slice(2));
-  const source = await readFile(new URL('../tests/data/core-workflow-benchmark.json', import.meta.url), 'utf8');
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const benchmarkPath = resolveBenchmarkFilePath(repositoryRoot, options.benchmarkFile);
+  const source = await readFile(benchmarkPath, 'utf8');
   const report = measureCoreWorkflowBenchmark(JSON.parse(source.replace(/^\uFEFF/u, '')));
   if (options.json) console.log(JSON.stringify(report, null, 2));
   else {

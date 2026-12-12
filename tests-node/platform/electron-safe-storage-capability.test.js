@@ -30,3 +30,9 @@ test('storage capability failures fail closed instead of escaping into startup',
   const safeStorage = { isAsyncEncryptionAvailable: async () => { throw new Error('synthetic backend failure'); } };
   assert.equal(await isOsBackedSafeStorageAvailable({ safeStorage, platform: 'linux' }), false);
 });
+
+test('unsupported platforms fail closed instead of inheriting Windows/macOS assumptions', async () => {
+  for (const platform of ['freebsd', 'aix', '', null, undefined]) {
+    assert.equal(await isOsBackedSafeStorageAvailable({ safeStorage: storage(), platform }), false);
+  }
+});

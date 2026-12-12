@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 const OPEN_WEBUI_FIELDS = new Set(['temperature', 'top_p', 'top_k', 'max_tokens', 'seed', 'stop', 'presence_penalty', 'frequency_penalty']);
 const LM_STUDIO_FIELDS = new Map([
   ['llm.prediction.temperature', 'temperature'], ['llm.prediction.topPSampling', 'top_p'],
@@ -10,8 +8,12 @@ const LM_STUDIO_FIELDS = new Map([
 ]);
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/u;
 
-function sha256(value) {
-  return createHash('sha256').update(value, 'utf8').digest('hex');
+function sha256(value, hashText) {
+  const digest = hashText(value);
+  if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/u.test(digest)) {
+    throw new TypeError('External model preset SHA-256 port returned an invalid digest.');
+  }
+  return digest;
 }
 
 function cleanName(value) {
@@ -28,7 +30,7 @@ function assertSourceName(value) {
 }
 
 function parseDocument(source) {
-  if (typeof source !== 'string' || !source.length || Buffer.byteLength(source, 'utf8') > 4_194_304) {
+  if (typeof source !== 'string' || !source.length || new TextEncoder().encode(source).byteLength > 4_194_304) {
     throw new RangeError('External model preset JSON is empty or exceeds the 4 MiB limit.');
   }
   const json = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
@@ -36,7 +38,7 @@ function parseDocument(source) {
   catch (cause) { throw Object.assign(new TypeError('External model preset JSON is invalid.', { cause }), { code: 'MODEL_PRESET_IMPORT_INVALID_JSON' }); }
 }
 
-function normalizeOpenWebUi(document, validateParameters) {
+function normalizeOpenWebUi(document, validateParameters, hashText) {
   const entries = Array.isArray(document) ? document : [document];
   if (entries.length > 64) throw new RangeError('Open WebUI model JSON contains more than 64 models.');
   const ids = new Set();
@@ -72,13 +74,13 @@ function normalizeOpenWebUi(document, validateParameters) {
       name = `${originalName.slice(0, Math.max(0, 64 - tail.length)).trimEnd()}${tail}`;
     }
     names.add(name.toLocaleLowerCase('en-US'));
-    presets.push({ id: `openwebui-${sha256(entry.id.toLocaleLowerCase('en-US')).slice(0, 24)}`, name,
+    presets.push({ id: `openwebui-${sha256(entry.id.toLocaleLowerCase('en-US'), hashText).slice(0, 24)}`, name,
       request_parameters: validateParameters(values) });
   }
   return { presets, ignored_fields: [...ignored].sort((a, b) => a.localeCompare(b, 'en-US')) };
 }
 
-function normalizeLmStudio(document, validateParameters) {
+function normalizeLmStudio(document, validateParameters, hashText) {
   if (!document || typeof document !== 'object' || Array.isArray(document)) throw new TypeError('LM Studio preset must be an object.');
   assertSourceName(document.name);
   if (!document.operation || typeof document.operation !== 'object' || Array.isArray(document.operation)
@@ -111,20 +113,21 @@ function normalizeLmStudio(document, validateParameters) {
   const name = cleanName(document.name);
   if (!Object.keys(values).length) return { presets: [], ignored_fields: [...ignored].sort((a, b) => a.localeCompare(b, 'en-US')) };
   const stableIdentity = typeof document.identifier === 'string' && document.identifier.trim() ? document.identifier : document.name;
-  return { presets: [{ id: `lmstudio-${sha256(stableIdentity.trim().toLocaleLowerCase('en-US')).slice(0, 24)}`, name,
+  return { presets: [{ id: `lmstudio-${sha256(stableIdentity.trim().toLocaleLowerCase('en-US'), hashText).slice(0, 24)}`, name,
     request_parameters: validateParameters(values) }], ignored_fields: [...ignored].sort((a, b) => a.localeCompare(b, 'en-US')) };
 }
 
-export function convertExternalModelParameterPresets(source, { validateParameters } = {}) {
+export function convertExternalModelParameterPresets(source, { validateParameters, hashText } = {}) {
   if (typeof validateParameters !== 'function') throw new TypeError('External model preset converter requires a parameter validator.');
+  if (typeof hashText !== 'function') throw new TypeError('External model preset converter requires a SHA-256 port.');
   const document = parseDocument(source);
   if (document && !Array.isArray(document) && typeof document === 'object' && Object.hasOwn(document, 'operation')) {
-    return normalizeLmStudio(document, validateParameters);
+    return normalizeLmStudio(document, validateParameters, hashText);
   }
   if (!Array.isArray(document) && (!document || typeof document !== 'object')) {
     throw new TypeError('Open WebUI model JSON root must be a model object or an array of model objects.');
   }
-  return normalizeOpenWebUi(document, validateParameters);
+  return normalizeOpenWebUi(document, validateParameters, hashText);
 }
 
 export function validateReviewedExternalModelPresets(reviewed, candidates, existingPresets, { validateParameters } = {}) {

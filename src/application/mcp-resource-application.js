@@ -1,4 +1,5 @@
 import { validateMcpServerCatalog } from '../domain/mcp-server.js';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 
 const uriPattern = /^[A-Za-z][A-Za-z0-9+.-]{0,63}:.{1,2048}$/u;
 function invalid(message) { return Object.assign(new TypeError(message), { code: 'MCP_RESOURCE_INVALID' }); }
@@ -103,7 +104,7 @@ function parseResourceRead(response, id, uri) {
     if (!entry || entry.uri !== uri || typeof entry.text !== 'string' || Object.hasOwn(entry, 'blob')) {
       throw invalid('MCP resource response must contain text attributed to the requested URI.');
     }
-    const size = Buffer.byteLength(entry.text, 'utf8');
+  const size = utf8ByteLength(entry.text);
     if (size > 262_144) throw invalid('MCP resource text exceeds 256 KiB.');
     bytes += size;
     if (bytes > 524_288) throw invalid('MCP resource text exceeds 512 KiB.');

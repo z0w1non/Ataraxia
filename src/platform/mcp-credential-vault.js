@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import path from 'node:path';
 import { isOsBackedSafeStorageAvailable } from './electron-safe-storage-capability.js';
+import { createNodePathAdapter } from './node-path-adapter.js';
 
 const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const tokenPattern = /^[^\0-\x1f\x7f]+$/u;
@@ -26,7 +26,8 @@ function identityFor(server) {
 
 function digest(text) { return createHash('sha256').update(text, 'utf8').digest('hex'); }
 
-export function createMcpCredentialVault({ safeStorage, fileSystem, credentialsDirectory, platform = process.platform } = {}) {
+export function createMcpCredentialVault({ safeStorage, fileSystem, credentialsDirectory, platform = process.platform,
+  pathApi = createNodePathAdapter({ platform }).pathApi } = {}) {
   if (!safeStorage || typeof safeStorage.isAsyncEncryptionAvailable !== 'function'
       || typeof safeStorage.encryptStringAsync !== 'function' || typeof safeStorage.decryptStringAsync !== 'function'
       || !fileSystem || typeof fileSystem.inspectPath !== 'function' || typeof fileSystem.readJson !== 'function'
@@ -35,6 +36,7 @@ export function createMcpCredentialVault({ safeStorage, fileSystem, credentialsD
       || typeof credentialsDirectory !== 'string' || !credentialsDirectory) {
     throw new TypeError('MCP credential vault requires safe storage and file system ports.');
   }
+  if (typeof pathApi?.join !== 'function') throw new TypeError('MCP credential vault requires a Node path API.');
 
   async function assertEncryptionAvailable() {
     if (!await isOsBackedSafeStorageAvailable({ safeStorage, platform })) throw invalid('OS-backed credential encryption is unavailable.', 'MCP_CREDENTIAL_ENCRYPTION_UNAVAILABLE');
@@ -43,7 +45,7 @@ export function createMcpCredentialVault({ safeStorage, fileSystem, credentialsD
   function location(server) {
     const identity = identityFor(server);
     const key = digest(identity);
-    return { identityHash: key, file: path.join(credentialsDirectory, `${key}.json`) };
+    return { identityHash: key, file: pathApi.join(credentialsDirectory, `${key}.json`) };
   }
 
   function oauthLocation(server, clientId) {
@@ -52,7 +54,7 @@ export function createMcpCredentialVault({ safeStorage, fileSystem, credentialsD
       throw invalid('MCP OAuth client ID is invalid.');
     }
     const identityHash = digest(`oauth\n${identity}\n${clientId}`);
-    return { identityHash, file: path.join(credentialsDirectory, `${identityHash}.json`) };
+    return { identityHash, file: pathApi.join(credentialsDirectory, `${identityHash}.json`) };
   }
 
   function validateOAuthCredential(record, metadata) {

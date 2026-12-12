@@ -40,3 +40,25 @@ test('audio transcription application validates a local KoboldCpp profile, media
     transcribe: async () => ({ text: '  ' }) });
   await assert.rejects(malformed.transcribe({ media: audio }));
 });
+
+test('audio transcription accepts bounded FLAC and rejects unsafe media or remote profiles before sending', async () => {
+  const bytes = Buffer.from('664c614300000000', 'hex');
+  const flac = { path: 'audio/sample.flac', mime_type: 'audio/flac',
+    data_base64: bytes.toString('base64'), byte_length: bytes.length };
+  const requests = [];
+  const app = createAudioTranscriptionApplication({ getProfile: async () => kobold,
+    transcribe: async (_config, media) => { requests.push(media); return { text: '  FLAC transcript  ' }; } });
+  assert.deepEqual(await app.transcribe({ media: flac, language: 'en-US' }), {
+    audio_path: 'audio/sample.flac', transcript: 'FLAC transcript', language: 'en-US',
+  });
+  for (const media of [
+    { ...flac, path: '../sample.flac' },
+    { ...flac, path: 'audio/sample.wav' },
+    { ...flac, path: 'audio/safe\r\nX.flac' },
+    { ...flac, byte_length: 10_485_761 },
+  ]) await assert.rejects(app.transcribe({ media }));
+  const remote = createAudioTranscriptionApplication({ getProfile: async () => ({ ...kobold, api_server: 'http://192.168.1.2:5001' }),
+    transcribe: async () => { throw new Error('remote profile must not be sent'); } });
+  await assert.rejects(remote.transcribe({ media: flac }), /loopback/u);
+  assert.equal(requests.length, 1);
+});

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import path from 'node:path';
 import process from 'node:process';
 import { TextDecoder } from 'node:util';
+import { createNodePathAdapter } from './node-path-adapter.js';
 import { createProcessTreeTerminator } from './process-tree-termination.js';
 
 const maximumLineBytes = 1_048_576;
@@ -50,17 +50,18 @@ function waitForClose(child, timeoutMs) {
 }
 
 export function createMcpStdioProcessPort({ spawnProcess = spawn, readEnvironment = (name) => process.env[name],
-  platform = process.platform, killProcessTree } = {}) {
+  platform = process.platform, pathApi = createNodePathAdapter({ platform }).pathApi, killProcessTree } = {}) {
   if (typeof spawnProcess !== 'function' || typeof readEnvironment !== 'function'
-      || typeof platform !== 'string' || (killProcessTree !== undefined && typeof killProcessTree !== 'function')) {
-    throw new TypeError('MCP stdio process adapter requires spawn, environment, platform, and termination ports.');
+      || !['win32', 'darwin', 'linux'].includes(platform) || typeof pathApi?.isAbsolute !== 'function'
+      || (killProcessTree !== undefined && typeof killProcessTree !== 'function')) {
+    throw new TypeError(`MCP stdio process adapter requires a supported platform, spawn, environment, and termination ports. (platform: ${platform})`);
   }
   const terminate = killProcessTree ?? createProcessTreeTerminator({ platform, spawnProcess, readEnvironment });
 
   async function start(command, workingDirectory, additionalEnvironment, signal) {
     if (!command || typeof command.executable !== 'string' || !Array.isArray(command.arguments)
         || !Number.isSafeInteger(command.timeout_seconds) || command.timeout_seconds < 1 || command.timeout_seconds > 3600
-        || typeof workingDirectory !== 'string' || !path.isAbsolute(workingDirectory)) {
+        || typeof workingDirectory !== 'string' || !pathApi.isAbsolute(workingDirectory)) {
       throw makeLineFailure('MCP stdio process start information is invalid.');
     }
     if (signal?.aborted) throw abortError();

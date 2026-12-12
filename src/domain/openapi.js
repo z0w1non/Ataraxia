@@ -1,4 +1,4 @@
-import { isIP } from 'node:net';
+import { getIpAddressFamily } from './ip-address.js';
 import { assertJsonSchema } from './json-schema-validation.js';
 
 const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options']);
@@ -18,7 +18,7 @@ export function validateOpenApiHttpUrl(value, label = 'OpenAPI URL', { allowQuer
       || authority.includes('@') || (!allowQuery && value.includes('?')) || value.includes('#')) throw new TypeError(`${label} must be an HTTP(S) URL without credentials, query, or fragment`);
   if (url.protocol === 'http:') {
     const host = url.hostname.toLowerCase().replace(/^\[|\]$/gu, '');
-    const ipVersion = isIP(host);
+    const ipVersion = getIpAddressFamily(host);
     const loopback = host === 'localhost' || host.endsWith('.localhost') || (ipVersion === 4 && host.startsWith('127.'))
       || (ipVersion === 6 && (host === '::1' || host.startsWith('::ffff:127.')));
     if (!loopback) throw new TypeError(`${label} must use HTTPS unless it targets loopback`);
@@ -68,16 +68,20 @@ function expandSchema(schema, components, refs = new Set(), depth = 0) {
     const next = new Set(refs); next.add(reference);
     return expandSchema(target, components, next, depth + 1);
   }
-  for (const key of ['allOf', 'oneOf', 'anyOf', 'not']) if (Object.hasOwn(schema, key)) throw new TypeError(`OpenAPI schema keyword ${key} is not supported`);
   const copy = {};
   for (const [key, value] of Object.entries(schema)) {
-    if (key === 'properties') {
+    if (['allOf', 'oneOf', 'anyOf'].includes(key)) {
+      if (!Array.isArray(value) || value.length === 0 || value.length > 16) throw new TypeError(`OpenAPI schema ${key} must contain between 1 and 16 entries`);
+      copy[key] = value.map((child) => expandSchema(child, components, refs, depth + 1));
+    } else if (key === 'not') {
+      copy.not = expandSchema(value, components, refs, depth + 1);
+    } else if (key === 'properties') {
       if (!record(value)) throw new TypeError('OpenAPI schema properties must be an object');
       copy.properties = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, expandSchema(child, components, refs, depth + 1)]));
     } else if ((key === 'items' || key === 'additionalProperties') && record(value)) copy[key] = expandSchema(value, components, refs, depth + 1);
     else copy[key] = value;
   }
-  if (typeof copy.type !== 'string') throw new TypeError('OpenAPI input schema requires an explicit JSON Schema type');
+  if (copy.type !== undefined && typeof copy.type !== 'string') throw new TypeError('OpenAPI input schema type must be a string');
   return copy;
 }
 

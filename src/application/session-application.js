@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { normalizeSessionTags } from '../domain/session-tags.js';
 import { normalizeSessionPriority, normalizeSessionStatus } from '../domain/session-classification.js';
 import { normalizeSessionFlag } from '../domain/session-flags.js';
@@ -22,7 +21,7 @@ function toSessionView(session) {
   };
 }
 
-export function createSessionApplication(sessionStore, { createBranchId = randomUUID } = {}) {
+export function createSessionApplication(sessionStore, { createBranchId } = {}) {
   if (typeof sessionStore?.listSessions !== 'function'
       || typeof sessionStore?.createSession !== 'function'
       || typeof sessionStore?.createSessionBranch !== 'function'

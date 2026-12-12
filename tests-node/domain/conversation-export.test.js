@@ -47,6 +47,14 @@ test('学習用JSONLは完了依頼とactive candidateのuser/assistant対のみ
   ] }]);
 });
 
+test('学習用JSONLは未完了turnと未回答依頼を出力しない', () => {
+  const incomplete = structuredClone(conversation);
+  incomplete.entries[1].turn_status = 'running';
+  incomplete.entries[1].active_candidate_id = '';
+  incomplete.entries[1].response_candidates = [];
+  assert.equal(exportConversation({ session, conversation: incomplete, state, format: 'training_jsonl' }), '');
+});
+
 test('テキストとMarkdownは依頼、選択中候補、role resultを含み、非表示contextを除く', () => {
   for (const format of ['text', 'markdown']) {
     const output = exportConversation({ session, conversation, state, format });
@@ -75,6 +83,20 @@ test('CSVは表計算式として実行される本文をテキスト化する',
   unsafe.entries[1].body = '=HYPERLINK("https://example.invalid")';
   const output = exportConversation({ session, conversation: unsafe, state, format: 'csv' });
   assert.match(output, /"'=HYPERLINK\(""https:\/\/example\.invalid""\)"/u);
+});
+
+test('空のCSVでも列見出しだけを出し、空会話の行を捏造しない', () => {
+  const output = exportConversation({ session, conversation: { schema_version: 1, artifact_type: 'conversation', entries: [] },
+    state: null, format: 'csv' });
+  assert.match(output, /^"session_id","session_title","record_type"/u);
+  assert.equal(output.split('\n').length, 1);
+});
+
+test('Markdownのセッション識別情報は改行による見出し・行注入を防ぐ', () => {
+  const output = exportConversation({ session: { id: 'session-source\n偽装行', title: '# Unsafe\nTitle' },
+    conversation: { schema_version: 1, artifact_type: 'conversation', entries: [] }, state: null, format: 'markdown' });
+  assert.ok(output.startsWith('# \\# Unsafe Title\n\n_Session ID: `session-source 偽装行`_\n\n## 会話\n'));
+  assert.equal(output.split('\n').filter((line) => line.startsWith('#')).length, 2);
 });
 
 test('未知形式、無効会話、active candidate不在を拒否する', () => {

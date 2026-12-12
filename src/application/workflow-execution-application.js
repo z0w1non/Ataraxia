@@ -4,17 +4,19 @@ import {
   nextWorkflowState,
 } from '../domain/workflow-model.js';
 import { assertCoreWorkflowMatchesRequest, getExpectedCoreWorkflowRoles } from '../domain/core-workflow-intent.js';
+import { createExecutorOutputSchema } from '../domain/executor-output-schema.js';
 import { enterReporterContinuation } from '../domain/reporter-continuation.js';
 import { createPromptInspectionTokenCounter } from './prompt-inspection-application.js';
 
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
 
-function validateDependencies({ executeRole, saveTask, saveState, maxWorkflowRoles, createRequestId, now }) {
+function validateDependencies({ executeRole, saveTask, saveState, maxWorkflowRoles, getMaxWorkflowRoles, createRequestId, now }) {
   if (typeof executeRole !== 'function') throw new TypeError('Workflow execution requires an executeRole port.');
   if (typeof saveTask !== 'function') throw new TypeError('Workflow execution requires a saveTask port.');
   if (typeof saveState !== 'function') throw new TypeError('Workflow execution requires a saveState port.');
-  if (!Number.isSafeInteger(maxWorkflowRoles) || maxWorkflowRoles < 1) {
+  if ((getMaxWorkflowRoles !== undefined && typeof getMaxWorkflowRoles !== 'function')
+      || (getMaxWorkflowRoles === undefined && (!Number.isSafeInteger(maxWorkflowRoles) || maxWorkflowRoles < 1))) {
     throw new RangeError('Workflow execution requires a positive maximum role count.');
   }
   if (typeof createRequestId !== 'function') throw new TypeError('Workflow execution requires a request ID provider.');
@@ -80,7 +82,7 @@ function initialState(previousState, workflow, continueReporter = false, resume 
   return base;
 }
 
-function getPhaseInput(task, state, phase) {
+function getPhaseInput(task, state, phase, roleId) {
   const completed = state.history.filter((entry) => entry.status !== 'running' && entry.status !== 'failed');
   const latest = completed.at(-1) ?? null;
   let phaseData = latest?.result ?? null;
@@ -98,6 +100,11 @@ function getPhaseInput(task, state, phase) {
     cycle: state.cycle,
     phase,
     phase_data: phaseData,
+    ...(roleId === 'executor' ? {
+      required_artifact_headings: [],
+      required_artifact_paths: [],
+      required_artifact_max_lines: 0,
+    } : {}),
     latest_stage: latest?.phase ?? '',
     results: structuredClone(state.results),
     workspace_root: '.',
@@ -134,11 +141,11 @@ function writeDiagnostic(writer, event, workflowRunId, details) {
 
 export function createWorkflowExecutionApplication(dependencies) {
   validateDependencies(dependencies ?? {});
-  const { executeRole, saveTask, saveState, commitStageResult, maxWorkflowRoles, createRequestId, now, countTokens } = dependencies;
+  const { executeRole, saveTask, saveState, commitStageResult, maxWorkflowRoles, getMaxWorkflowRoles, createRequestId, now, countTokens } = dependencies;
   const activeSessions = new Set();
 
   return async function executeWorkflow({ projectName = '', sessionId, task, state: priorState, request, config = {}, referenceAttachments,
-    workflowRunId, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent } = {}) {
+    conversationMessages = [], workflowRunId, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent } = {}) {
     if (typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)) throw new TypeError('Workflow session ID is invalid.');
     if (task === null || typeof task !== 'object' || Array.isArray(task)
         || !Array.isArray(task.roles) || !task.workflow || !Array.isArray(task.workflow.stages)) {
@@ -150,9 +157,17 @@ export function createWorkflowExecutionApplication(dependencies) {
     if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
       throw new TypeError('Prompt inspection observer must be a function.');
     }
-    const stepLimit = maxSteps ?? maxWorkflowRoles + 2;
-    if (!Number.isSafeInteger(stepLimit) || stepLimit < 1 || stepLimit > maxWorkflowRoles + 2) {
-      throw new RangeError(`Workflow maxSteps must be an integer from 1 to ${maxWorkflowRoles + 2}.`);
+    if (!Array.isArray(conversationMessages) || conversationMessages.some((message) => !message
+        || !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string')) {
+      throw new TypeError('Workflow conversation messages are invalid.');
+    }
+    const effectiveMaxWorkflowRoles = getMaxWorkflowRoles ? await getMaxWorkflowRoles() : maxWorkflowRoles;
+    if (!Number.isSafeInteger(effectiveMaxWorkflowRoles) || effectiveMaxWorkflowRoles < 1) {
+      throw new RangeError('Workflow settings must define a positive maximum role count.');
+    }
+    const stepLimit = maxSteps ?? effectiveMaxWorkflowRoles + 2;
+    if (!Number.isSafeInteger(stepLimit) || stepLimit < 1 || stepLimit > effectiveMaxWorkflowRoles + 2) {
+      throw new RangeError(`Workflow maxSteps must be an integer from 1 to ${effectiveMaxWorkflowRoles + 2}.`);
     }
     if (config === null || typeof config !== 'object' || Array.isArray(config)) throw new TypeError('Workflow configuration must be an object.');
     const sessionKey = `${projectName.toLowerCase()}\0${sessionId}`;
@@ -167,6 +182,10 @@ export function createWorkflowExecutionApplication(dependencies) {
         throw Object.assign(new Error('A resumed workflow must use the request persisted in its task.'), { code: 'WORKFLOW_RESUME_REQUEST_MISMATCH' });
       }
       let currentState = initialState(priorState, currentTask.workflow, continueReporter, resume);
+      if (continueReporter) {
+        writeDiagnostic(dependencies.writeDiagnostic, 'reporter_continuation_started', workflowRunId,
+          { phase: currentState.phase, cycle: currentState.cycle });
+      }
       let stepsCompletedThisCall = 0;
       await saveTask(structuredClone(currentTask), saveContext);
       await saveState(structuredClone(currentState), saveContext);
@@ -199,10 +218,12 @@ export function createWorkflowExecutionApplication(dependencies) {
             countTokens: inspectTokens ? (countConfig, value) => inspectTokens(countConfig, value,
               { phase: stage.id, role: stage.role }) : undefined,
             saveState, saveContext });
-          const baseInput = getPhaseInput(currentTask, currentState, stage.id);
-          if (stage.role === 'executor' && typeof dependencies.getAllowedCommands === 'function') {
-            baseInput.allowed_commands = await dependencies.getAllowedCommands(structuredClone(currentTask));
-          }
+          const baseInput = getPhaseInput(currentTask, currentState, stage.id, stage.role);
+          const allowedCommands = stage.role === 'executor'
+            ? (typeof dependencies.getAllowedCommands === 'function'
+              ? await dependencies.getAllowedCommands(structuredClone(currentTask)) : [])
+            : [];
+          if (stage.role === 'executor') baseInput.allowed_commands = structuredClone(allowedCommands);
           const input = typeof dependencies.prepareRoleInput === 'function'
             ? await dependencies.prepareRoleInput({ projectName, sessionId, task: structuredClone(currentTask),
               state: structuredClone(currentState), stage: structuredClone(stage), input: baseInput,
@@ -213,21 +234,37 @@ export function createWorkflowExecutionApplication(dependencies) {
               task: structuredClone(currentTask), stage: structuredClone(stage), result: structuredClone(candidate),
               state: structuredClone(currentState) })
             : undefined;
-          let result = await executeRole({ role: structuredClone(role), availableRoles: structuredClone(currentTask.roles), input, config: structuredClone(config),
+          let result = await executeRole({ role: structuredClone(role), availableRoles: structuredClone(currentTask.roles), input,
+            conversationMessages: structuredClone(conversationMessages), config: structuredClone(config),
             phase: stage.id, ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
             ...(validateExecutorOutput ? { validateResult: validateExecutorOutput } : {}),
-            ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, maxWorkflowRoles) } : {}) });
+            ...(stage.role === 'executor' ? { outputSchema: createExecutorOutputSchema(role.output_schema, allowedCommands) } : {}),
+            ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, effectiveMaxWorkflowRoles) } : {}) });
           let stageCommit = { files_changed: [], commands_run: [] };
           if (stage.role === 'core') {
             assertCoreWorkflowMatchesRequest(currentTask.goal, result,
               currentTask.roles.filter((candidate) => !internalRoleIds.has(candidate.id)).map((candidate) => candidate.id));
-            currentTask = installDesignedWorkflow(currentTask, result, {
-              maxWorkflowRoles,
-              state: currentState,
-              createRequestId,
-            });
+            const plannedRoles = result.workflow.roles.map((item) => item.role);
+            writeDiagnostic(dependencies.writeDiagnostic, 'core_workflow_install_started', workflowRunId,
+              { planned_role_count: plannedRoles.length, planned_roles: plannedRoles });
+            try {
+              currentTask = installDesignedWorkflow(currentTask, result, {
+                maxWorkflowRoles: effectiveMaxWorkflowRoles,
+                state: currentState,
+                createRequestId,
+              });
+            } catch (error) {
+              writeDiagnostic(dependencies.writeDiagnostic, 'core_workflow_install_failed', workflowRunId,
+                { error_code: errorCode(error) });
+              throw error;
+            }
             currentState.core_request_id = currentTask.workflow.core_request_id;
             await saveTask(structuredClone(currentTask), saveContext);
+            const nextStage = currentTask.workflow.stages.find((candidate) => candidate.id === stage.id);
+            writeDiagnostic(dependencies.writeDiagnostic, 'core_workflow_installed', workflowRunId,
+              { stage_count: currentTask.workflow.stages.length,
+                stage_ids: currentTask.workflow.stages.map((candidate) => candidate.id),
+                next_stage: nextStage?.default_next ?? '' });
           }
           if (stage.role === 'executor') {
             const validation = await dependencies.validateStageResult({ projectName, sessionId,

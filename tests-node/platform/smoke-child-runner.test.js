@@ -24,17 +24,19 @@ test('smoke child timeout stops and awaits the process tree before reporting cod
   const child = createChild();
   const calls = [];
   const timers = createTimerPort();
+  let now = 100;
   const run = createSmokeChildRunner({ platform: 'linux', spawnProcess: (...args) => { calls.push(['spawn', ...args]); return child; },
     terminateProcessTree: async (target) => {
       calls.push(['terminate', target]);
       target.exitCode = 1;
       target.emit('close', 1, null);
-    }, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+    }, setTimer: timers.setTimer, clearTimer: timers.clearTimer, now: () => now });
   const pending = run('node', ['slow-smoke.js'], { timeoutMs: 50, label: 'synthetic smoke' });
   const timer = timers.calls[0][1];
+  now = 155;
   await timer.callback();
   const result = await pending;
-  assert.deepEqual(result, { code: 124, signal: null, timedOut: true, timeoutMs: 50, label: 'synthetic smoke', child });
+  assert.deepEqual(result, { code: 124, signal: null, timedOut: true, timeoutMs: 50, elapsedMs: 55, label: 'synthetic smoke', child });
   assert.equal(calls[0][3].detached, true);
   assert.deepEqual(calls.at(-1), ['terminate', child]);
   assert.deepEqual(timers.calls.map(([kind]) => kind), ['set', 'clear']);
@@ -43,13 +45,17 @@ test('smoke child timeout stops and awaits the process tree before reporting cod
 test('smoke child normal completion cancels its deadline without terminating the tree', async () => {
   const child = createChild();
   const timers = createTimerPort();
+  let now = 500;
   let terminated = false;
   const run = createSmokeChildRunner({ platform: 'win32', spawnProcess: () => child,
-    terminateProcessTree: async () => { terminated = true; }, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+    terminateProcessTree: async () => { terminated = true; }, setTimer: timers.setTimer, clearTimer: timers.clearTimer,
+    now: () => now });
   const pending = run('node', ['fast-smoke.js'], { timeoutMs: 500, label: 'synthetic smoke' });
+  now = 525;
   child.emit('close', 0, null);
   const result = await pending;
   assert.equal(result.code, 0);
+  assert.equal(result.elapsedMs, 25);
   assert.equal(result.timedOut, false);
   assert.equal(terminated, false);
   assert.deepEqual(timers.calls.map(([kind]) => kind), ['set', 'clear']);
@@ -78,4 +84,17 @@ test('smoke child does not report timeout success when the process tree survives
   await timers.calls[0][1].callback();
   await assert.rejects(pending, /not confirmed/u);
   assert.deepEqual(timers.calls.map(([kind]) => kind), ['set', 'clear']);
+});
+
+test('smoke child receives an explicit isolated environment without mutating the runner environment', async () => {
+  const child = createChild();
+  const timers = createTimerPort();
+  let launchOptions;
+  const isolatedEnvironment = { LOCALAPPDATA: 'C:\\synthetic-root', XDG_CONFIG_HOME: '/tmp/synthetic-config' };
+  const run = createSmokeChildRunner({ spawnProcess: (...args) => { launchOptions = args[2]; return child; },
+    terminateProcessTree: async () => {}, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  const pending = run('node', ['cli.js'], { timeoutMs: 100, label: 'isolated cli', env: isolatedEnvironment });
+  assert.equal(launchOptions.env, isolatedEnvironment);
+  child.emit('close', 0, null);
+  assert.equal((await pending).code, 0);
 });

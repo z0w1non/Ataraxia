@@ -1,4 +1,3 @@
-import { randomUUID, randomBytes as secureRandomBytes } from 'node:crypto';
 import { createMcpOAuthAuthorizationRequest, parseMcpOAuthCallback, validateMcpOAuthClientId, validateMcpOAuthScopes } from '../domain/mcp-oauth-pkce.js';
 import { createMcpOAuthTokenRequest, parseMcpOAuthTokenResponse } from '../domain/mcp-oauth-token.js';
 import { validateMcpAuthorizationServerMetadata } from '../domain/mcp-oauth-metadata.js';
@@ -7,11 +6,12 @@ import { validateMcpServer } from '../domain/mcp-server.js';
 function invalid(message) { return Object.assign(new TypeError(message), { code: 'MCP_OAUTH_TRANSACTION_INVALID' }); }
 
 export function createMcpOAuthTransactionApplication({ metadataApplication, listener, openAuthorizationPage, postToken,
-  saveCredential, createId = randomUUID, randomBytes = secureRandomBytes, now = () => new Date(), lifetimeMs = 300_000 } = {}) {
+  saveCredential, createId, randomBytes, hashBase64Url, secureEqual, now = () => new Date(), lifetimeMs = 300_000 } = {}) {
   if (typeof metadataApplication?.discover !== 'function' || typeof listener?.start !== 'function'
       || typeof listener?.wait !== 'function' || typeof listener?.stop !== 'function'
       || typeof openAuthorizationPage !== 'function' || typeof postToken !== 'function'
       || typeof saveCredential !== 'function' || typeof createId !== 'function' || typeof randomBytes !== 'function'
+      || typeof hashBase64Url !== 'function' || typeof secureEqual !== 'function'
       || typeof now !== 'function' || !Number.isSafeInteger(lifetimeMs) || lifetimeMs < 30_000 || lifetimeMs > 600_000) {
     throw new TypeError('MCP OAuth transaction application requires metadata, callback, browser, token and credential ports.');
   }
@@ -64,6 +64,7 @@ export function createMcpOAuthTransactionApplication({ metadataApplication, list
           resourceUri: server.endpoint,
           scopes: requestedScopes,
           randomBytes,
+          hashBase64Url,
         });
         operation = {
           id: createId(), server, clientId, issuer: discovery.issuer, tokenEndpoint: metadata.token_endpoint,
@@ -100,7 +101,7 @@ export function createMcpOAuthTransactionApplication({ metadataApplication, list
         });
         if (typeof callbackUrl !== 'string') throw invalid('MCP OAuth callback listener returned an invalid URL.');
         const callback = parseMcpOAuthCallback({ callbackUrl, redirectUri: operation.authorization.redirectUri,
-          expectedState: operation.authorization.state, expectedIssuer: operation.issuer, issuerRequired: true });
+          expectedState: operation.authorization.state, expectedIssuer: operation.issuer, issuerRequired: true, secureEqual });
         if (callback.error) throw invalid('MCP OAuth authorization was declined by the provider.');
         const request = createMcpOAuthTokenRequest({ tokenEndpoint: operation.tokenEndpoint, clientId: operation.clientId,
           grantType: 'authorization_code', grantValues: { code: callback.code,
@@ -111,7 +112,7 @@ export function createMcpOAuthTransactionApplication({ metadataApplication, list
         });
         if (!response || !Number.isSafeInteger(response.status) || typeof response.contentType !== 'string'
             || typeof response.body !== 'string') throw invalid('MCP OAuth token port returned an invalid response envelope.');
-        if (Buffer.byteLength(response.body, 'utf8') > 65_536) throw invalid('MCP OAuth token response exceeds 64 KiB.');
+        if (new TextEncoder().encode(response.body).byteLength > 65_536) throw invalid('MCP OAuth token response exceeds 64 KiB.');
         if (response.status !== 200) throw invalid(`MCP OAuth token endpoint returned HTTP ${response.status}.`);
         if (response.contentType.split(';', 1)[0].trim().toLowerCase() !== 'application/json') throw invalid('MCP OAuth token endpoint returned a non-JSON response.');
         tokenRecord = parseMcpOAuthTokenResponse(response.body, operation.authorization.scopes, readNow());

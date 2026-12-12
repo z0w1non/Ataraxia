@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMcpServerApplication } from '../../src/application/mcp-server-application.js';
+import { createMcpServerApplication, validateMcpArguments } from '../../src/application/mcp-server-application.js';
+
+test('MCP JSON schema equality ignores object key order for enum and uniqueItems', () => {
+  assert.doesNotThrow(() => validateMcpArguments({ type: 'object', enum: [{ first: 1, second: { value: true } }] },
+    { second: { value: true }, first: 1 }));
+  assert.throws(() => validateMcpArguments({ type: 'array', uniqueItems: true }, [
+    { first: 1, second: 2 }, { second: 2, first: 1 },
+  ]), /unique items/u);
+});
 
 const server = { id: 'tools', name: 'Tools', endpoint: '', enabled: true, transport: 'stdio', command_id: 'mcp_tools',
   arguments: ['server.js'], environment_variable_names: [] };

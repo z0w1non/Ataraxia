@@ -75,6 +75,26 @@ test('intercepts quit until the managed local process stops, then permits the re
   assert.equal(stopCalls, 1);
 });
 
+test('waits for runtime adapter disposal before allowing a normal application quit', async () => {
+  const app = createApp();
+  const calls = [];
+  let resolveDispose;
+  const disposed = new Promise((resolve) => { resolveDispose = resolve; });
+  registerElectronApplicationLifecycle({ app, BrowserWindow: { getAllWindows: () => [] }, platform: 'win32',
+    ready: Promise.resolve(), start: async () => {}, stopOwnedProcess: async () => { calls.push('stop'); },
+    disposeRuntimeResources: () => { calls.push('dispose-start'); return disposed.then(() => calls.push('dispose-finish')); },
+    disposeWindowResources: () => {}, logger: { writeError() {} } });
+  await flushAsyncCallbacks();
+  app.emit('before-quit', { preventDefault() {} });
+  await flushAsyncCallbacks();
+  assert.deepEqual(calls, ['stop', 'dispose-start']);
+  assert.equal(app.quitCalls, 0);
+  resolveDispose();
+  await flushAsyncCallbacks();
+  assert.deepEqual(calls, ['stop', 'dispose-start', 'dispose-finish']);
+  assert.equal(app.quitCalls, 1);
+});
+
 test('logs a process shutdown failure and still allows the application to exit', async () => {
   const app = createApp();
   const failure = new Error('process stop failed');
@@ -93,12 +113,16 @@ test('disposes window-scoped resources on close and quits only off macOS', async
   for (const [platform, expectedQuitCalls] of [['win32', 1], ['linux', 1], ['darwin', 0]]) {
     const app = createApp();
     const disposed = [];
+    const runtimeDisposed = [];
     registerElectronApplicationLifecycle({ app, BrowserWindow: { getAllWindows: () => [] }, platform,
       ready: Promise.resolve(), start: async () => {}, stopOwnedProcess: async () => {},
-      disposeWindowResources: () => disposed.push('disposed'), logger: { writeError() {} } });
+      disposeWindowResources: () => disposed.push('disposed'),
+      disposeRuntimeResources: () => runtimeDisposed.push('disposed'), logger: { writeError() {} } });
     await flushAsyncCallbacks();
     app.emit('window-all-closed');
+    await flushAsyncCallbacks();
     assert.deepEqual(disposed, ['disposed'], `${platform} disposes window resources`);
+    assert.deepEqual(runtimeDisposed, ['disposed'], `${platform} disposes runtime resources`);
     assert.equal(app.quitCalls, expectedQuitCalls, `${platform} applies its window-close policy`);
   }
 });

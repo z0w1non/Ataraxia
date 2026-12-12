@@ -51,6 +51,46 @@ test('records a request, executes the workflow, and persists the Reporter answer
   assert.deepEqual(calls[2][5], { task: { name: 'session-a' }, state: { phase: 'Complete' } });
 });
 
+test('resumes the existing running conversation request and appends its report only after workflow completion', async () => {
+  const calls = [];
+  let conversation = { entries: [] };
+  const conversationApplication = {
+    async getConversation() { return structuredClone(conversation); },
+    async addRequest(_project, _session, body) {
+      const entry = { entry_id: 'request-existing', kind: 'user_query', body, turn_status: 'running' };
+      conversation = { entries: [entry] }; calls.push(['request', body]); return structuredClone(conversation);
+    },
+    async updateRequestStatus(_project, _session, requestId, status) {
+      calls.push(['status', requestId, status]);
+      const entry = conversation.entries.find((item) => item.entry_id === requestId); entry.turn_status = status;
+      return structuredClone(conversation);
+    },
+    async addAssistantReport(_project, _session, requestId, responseText) {
+      calls.push(['report', requestId, responseText]);
+      conversation.entries[0].turn_status = 'completed';
+      conversation.entries.push({ entry_id: 'report-final', parent_entry_id: requestId, kind: 'assistant_report', body: responseText });
+      return structuredClone(conversation);
+    },
+  };
+  let executionCount = 0;
+  const execute = createConversationWorkflowApplication({ conversationApplication,
+    executeWorkflow: async (input) => {
+      calls.push(['workflow', input.request, input.resume, input.maxSteps]);
+      executionCount += 1;
+      return executionCount === 1 ? { complete: false, steps_completed: 1, state: { phase: 'Worker' }, task: { goal: input.request } }
+        : { complete: true, steps_completed: 2, response_text: 'Final answer', state: { phase: 'Complete' }, task: { goal: input.request } };
+    } });
+  const first = await execute({ projectName: 'Research', sessionId: 'session-a', request: 'Original request', maxSteps: 1 });
+  assert.equal(first.complete, false);
+  assert.deepEqual(conversation.entries.map((entry) => entry.kind), ['user_query']);
+  const resumed = await execute({ projectName: 'Research', sessionId: 'session-a', request: 'Original request', resume: true, maxSteps: 2 });
+  assert.equal(resumed.response_text, 'Final answer');
+  assert.deepEqual(calls.filter(([kind]) => kind === 'workflow'), [
+    ['workflow', 'Original request', undefined, 1], ['workflow', 'Original request', true, 2],
+  ]);
+  assert.deepEqual(conversation.entries.map((entry) => entry.kind), ['user_query', 'assistant_report']);
+});
+
 test('rejects Reporter continuation before adding conversation data unless the completed state is eligible', async () => {
   const { calls, execute } = setup(async () => { throw new Error('workflow must not run'); }, {
     canContinueReporter: async () => false,

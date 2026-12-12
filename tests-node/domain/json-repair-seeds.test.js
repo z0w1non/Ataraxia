@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createJsonRepairSeed } from '../../src/domain/json-repair-seeds.js';
 
 test('session metadata seed matches the session directory and task filename contract', () => {
-  const value = createJsonRepairSeed('session', '/data/projects/P/sessions/session-abc/session.json', {
+  const value = createJsonRepairSeed('session', { identity: 'session-abc',
     now: () => new Date('2026-12-07T00:00:00.000Z'),
   });
   assert.deepEqual(value, {
@@ -15,7 +15,7 @@ test('session metadata seed matches the session directory and task filename cont
 });
 
 test('task seed contains the relative workspace and workflow structure expected by execution', () => {
-  const value = createJsonRepairSeed('task', '/data/projects/P/sessions/session-abc.task.json');
+  const value = createJsonRepairSeed('task', { identity: 'session-abc.task.json' });
   assert.equal(value.name, 'session-abc');
   assert.equal(value.working_directory, 'workspace');
   assert.deepEqual(value.workflow, {
@@ -24,4 +24,13 @@ test('task seed contains the relative workspace and workflow structure expected 
   });
   assert.deepEqual(value.roles, []);
   assert.deepEqual(value.constraints, []);
+});
+
+test('Domain seed generation accepts template values without filesystem or path modules', async () => {
+  const templateSeed = { version: 1, nested: { value: true } };
+  const value = createJsonRepairSeed('config', { templateSeed });
+  assert.deepEqual(value, templateSeed);
+  assert.notEqual(value, templateSeed);
+  const source = await (await import('node:fs/promises')).readFile(new URL('../../src/domain/json-repair-seeds.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /from\s+['"]node:(?:fs|path)/u);
 });

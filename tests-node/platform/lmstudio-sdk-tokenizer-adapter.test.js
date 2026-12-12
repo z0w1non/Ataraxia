@@ -32,17 +32,41 @@ function fakeSdk({ loaded = ['publisher/model'], tokens = 12, gates = {} } = {})
 
 const profile = { host: '127.0.0.1', port: 1234, protocol: 'openai-chat-completions', model_id: 'publisher/model' };
 
-test('counts templated chat only after confirming the selected model is already loaded, then disposes the client', async () => {
+test('reuses one SDK client and model for chat and text counts, then disposes the runtime explicitly', async () => {
   const fake = fakeSdk();
   const countTokens = createLmStudioSdkTokenizerAdapter({ loadSdk: async () => fake.sdk });
   const messages = [{ role: 'system', content: 'System' }, { role: 'user', content: 'Question' }];
   assert.equal(await countTokens(profile, messages), 12);
+  assert.equal(await countTokens(profile, 'Direct text'), 12);
   assert.deepEqual(fake.events.map(([event]) => event), [
-    'client', 'list-loaded', 'model', 'chat-from', 'template', 'count', 'disposed',
+    'client', 'list-loaded', 'model', 'chat-from', 'template', 'count', 'count',
   ]);
   assert.deepEqual(fake.events[0], ['client', 'ws://127.0.0.1:1234']);
   assert.deepEqual(fake.events[3], ['chat-from', messages]);
   assert.deepEqual(fake.events[5], ['count', 'templated:2']);
+  await countTokens.dispose();
+  assert.equal(fake.events.filter(([event]) => event === 'disposed').length, 1);
+  await assert.rejects(countTokens(profile, 'After dispose'), /disposed/i);
+});
+
+test('concurrent dispose calls share completion and dispose each client only once', async () => {
+  let finishDispose;
+  const disposeGate = new Promise((resolve) => { finishDispose = resolve; });
+  const fake = fakeSdk({ gates: { dispose: disposeGate } });
+  const countTokens = createLmStudioSdkTokenizerAdapter({ loadSdk: async () => fake.sdk });
+  await countTokens(profile, 'Question');
+  const first = countTokens.dispose();
+  const second = countTokens.dispose();
+  let secondCompleted = false;
+  second.then(() => { secondCompleted = true; });
+  await Promise.resolve();
+  assert.equal(secondCompleted, false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fake.events.filter(([event]) => event === 'disposed').length, 1);
+  finishDispose();
+  await Promise.all([first, second]);
+  assert.equal(secondCompleted, true);
+  assert.equal(fake.events.filter(([event]) => event === 'disposed').length, 1);
 });
 
 test('rejects unloaded models and non-loopback endpoints without counting tokens', async () => {
@@ -50,6 +74,8 @@ test('rejects unloaded models and non-loopback endpoints without counting tokens
   const countTokens = createLmStudioSdkTokenizerAdapter({ loadSdk: async () => fake.sdk });
   await assert.rejects(countTokens(profile, [{ role: 'user', content: 'Question' }]), /not loaded/i);
   assert.equal(fake.events.some(([event]) => event === 'model' || event === 'count'), false);
+  assert.equal(fake.events.some(([event]) => event === 'disposed'), false);
+  await countTokens.dispose();
   assert.equal(fake.events.at(-1)[0], 'disposed');
 
   let loads = 0;
@@ -82,6 +108,7 @@ test('loads the configured SDK module root and removes only its marked temporary
   const root = path.join(tempRoot, `ataraxia-lmstudio-sdk-test-${ownerId}`);
   const markerPath = path.join(root, '.ataraxia-test-owner');
   let owned = false;
+  let countTokens;
   try {
     await mkdir(root, { recursive: false });
     await writeFile(markerPath, ownerId, { encoding: 'utf8', flag: 'wx' });
@@ -102,9 +129,17 @@ test('loads the configured SDK module root and removes only its marked temporary
       module.exports = { Chat, LMStudioClient };
     `, { flag: 'wx' });
 
-    const countTokens = createLmStudioSdkTokenizerAdapter({ sdkRoot });
+    const pathCalls = [];
+    const pathApi = {
+      resolve: (...segments) => { pathCalls.push(['resolve', ...segments]); return path.resolve(...segments); },
+      join: (...segments) => { pathCalls.push(['join', ...segments]); return path.join(...segments); },
+    };
+    countTokens = createLmStudioSdkTokenizerAdapter({ sdkRoot, pathApi });
+    assert.ok(pathCalls.some(([operation]) => operation === 'resolve'));
+    assert.ok(pathCalls.some(([operation]) => operation === 'join'));
     assert.equal(await countTokens(profile, [{ role: 'user', content: 'Question' }]), 8);
   } finally {
+    await countTokens?.dispose();
     if (owned) {
       const actualTempRoot = await realpath(tmpdir());
       const actualRoot = await realpath(root);

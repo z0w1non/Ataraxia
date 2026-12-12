@@ -1,6 +1,6 @@
 export function createConversationWorkflowApplication({ conversationApplication, executeWorkflow, getCommandApprovals, updateCommandApprovals,
   canContinueReporter,
-  captureBaseSnapshot, captureCompletedSnapshot, restoreFailedExecution, onSnapshotWarning = () => undefined,
+  captureBaseSnapshot, hasBaseSnapshot, captureCompletedSnapshot, restoreFailedExecution, onSnapshotWarning = () => undefined,
   activeSessionRegistry = new Set() } = {}) {
   if (typeof conversationApplication?.addRequest !== 'function'
       || typeof conversationApplication?.updateRequestStatus !== 'function'
@@ -10,6 +10,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
   if (typeof executeWorkflow !== 'function') throw new TypeError('Conversation workflow requires a workflow runner.');
   if (canContinueReporter !== undefined && typeof canContinueReporter !== 'function') throw new TypeError('Reporter continuation check must be a function.');
   if (captureBaseSnapshot !== undefined && typeof captureBaseSnapshot !== 'function') throw new TypeError('Base snapshot hook must be a function.');
+  if (hasBaseSnapshot !== undefined && typeof hasBaseSnapshot !== 'function') throw new TypeError('Base snapshot check must be a function.');
   if (captureCompletedSnapshot !== undefined && typeof captureCompletedSnapshot !== 'function') throw new TypeError('Completed snapshot hook must be a function.');
   if (restoreFailedExecution !== undefined && typeof restoreFailedExecution !== 'function') throw new TypeError('Failed execution recovery hook must be a function.');
   if (typeof onSnapshotWarning !== 'function') throw new TypeError('Snapshot warning hook must be a function.');
@@ -18,13 +19,17 @@ export function createConversationWorkflowApplication({ conversationApplication,
   const activeSessions = activeSessionRegistry;
   const projectsBeingDeleted = new Set();
   const runConversationWorkflow = async function runConversationWorkflow({ projectName, sessionId, request, config = {},
-    referenceAttachments, referenceAttachmentHashes, continueReporter = false, onPromptInspectionEvent } = {}) {
+    referenceAttachments, referenceAttachmentHashes, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent } = {}) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()
         || typeof request !== 'string' || !request.trim()) {
       throw new TypeError('Conversation workflow requires a project, session, and request.');
     }
     if (typeof continueReporter !== 'boolean') throw new TypeError('Reporter continuation flag must be boolean.');
+    if (typeof resume !== 'boolean') throw new TypeError('Conversation resume flag must be boolean.');
+    if (maxSteps !== undefined && (!Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 9999)) {
+      throw Object.assign(new RangeError('Conversation workflow step limit must be from 1 to 9999.'), { code: 'WORKFLOW_STEPS_INVALID' });
+    }
     if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
       throw new TypeError('Prompt inspection observer must be a function.');
     }
@@ -57,17 +62,45 @@ export function createConversationWorkflowApplication({ conversationApplication,
     let reportSaved = false;
     let baseSnapshotCaptured = false;
     let workflowExecutionError;
+    let executionRequest = request;
     try {
-      const started = await conversationApplication.addRequest(projectName, sessionId, request, {
-        ...(referenceAttachments === undefined ? {} : { referenceAttachments }),
-        ...(referenceAttachmentHashes === undefined ? {} : { referenceAttachmentHashes }),
-      });
-      requestId = started.entries?.at(-1)?.entry_id;
-      if (typeof requestId !== 'string') throw new TypeError('Saved conversation request has no stable ID.');
-      requestIndex = started.entries.length - 1;
-      if (captureBaseSnapshot) {
+      let started;
+      let resumedRequest;
+      if (resume && !continueReporter) {
+        if (typeof conversationApplication.getConversation !== 'function') throw new TypeError('Conversation resume requires conversation reading.');
+        const saved = await conversationApplication.getConversation(projectName, sessionId);
+        const entries = saved?.entries;
+        if (!Array.isArray(entries)) throw new TypeError('Saved conversation is invalid.');
+        for (let index = entries.length - 1; index >= 0; index -= 1) {
+          const entry = entries[index];
+          if (entry?.kind === 'user_query' && ['running', 'failed', 'stopped', 'interrupted'].includes(entry.turn_status)) {
+            resumedRequest = { entry, index };
+            break;
+          }
+        }
+      }
+      if (resumedRequest) {
+        requestId = resumedRequest.entry.entry_id;
+        requestIndex = resumedRequest.index;
+        executionRequest = resumedRequest.entry.body;
+        if (resumedRequest.entry.turn_status !== 'running') {
+          await conversationApplication.updateRequestStatus(projectName, sessionId, requestId, 'running', {
+            expectedStatus: resumedRequest.entry.turn_status,
+          });
+        }
+        baseSnapshotCaptured = hasBaseSnapshot ? await hasBaseSnapshot({ projectName, sessionId, requestId, requestIndex }) : false;
+      } else {
+        started = await conversationApplication.addRequest(projectName, sessionId, request, {
+          ...(referenceAttachments === undefined ? {} : { referenceAttachments }),
+          ...(referenceAttachmentHashes === undefined ? {} : { referenceAttachmentHashes }),
+        });
+        requestId = started.entries?.at(-1)?.entry_id;
+        if (typeof requestId !== 'string') throw new TypeError('Saved conversation request has no stable ID.');
+        requestIndex = started.entries.length - 1;
+      }
+      if (!resumedRequest && captureBaseSnapshot) {
         try {
-          await captureBaseSnapshot({ projectName, sessionId, request, requestId, requestIndex });
+          await captureBaseSnapshot({ projectName, sessionId, request: executionRequest, requestId, requestIndex });
           baseSnapshotCaptured = true;
         }
         catch (warning) {
@@ -77,7 +110,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
       }
       let result;
       try {
-        result = await executeWorkflow({ projectName, sessionId, request, config,
+        result = await executeWorkflow({ projectName, sessionId, request: executionRequest, config,
+          ...(resume ? { resume: true } : {}), ...(maxSteps === undefined ? {} : { maxSteps }),
           ...(continueReporter ? { continueReporter: true } : {}),
           ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
           ...(referenceAttachments === undefined ? {} : { referenceAttachments: {
@@ -86,6 +120,12 @@ export function createConversationWorkflowApplication({ conversationApplication,
       } catch (error) {
         workflowExecutionError = error;
         throw error;
+      }
+      if (result.complete === false) {
+        if (typeof conversationApplication.getConversation !== 'function') {
+          throw new TypeError('Incomplete conversation workflow requires conversation reading.');
+        }
+        return { ...result, conversation: await conversationApplication.getConversation(projectName, sessionId) };
       }
       let conversation = await conversationApplication.addAssistantReport(
         projectName, sessionId, requestId, result.response_text,
@@ -97,7 +137,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
         try {
           const requestEntry = conversation.entries.find((entry) => entry.entry_id === requestId);
           const candidateId = requestEntry?.active_candidate_id;
-          const snapshot = await captureCompletedSnapshot({ projectName, sessionId, request, requestId,
+          const snapshot = await captureCompletedSnapshot({ projectName, sessionId, request: executionRequest, requestId,
             requestIndex, responseCandidateId: candidateId });
           if (snapshot && typeof candidateId === 'string') {
             conversation = await conversationApplication.setCandidateSnapshot(projectName, sessionId, requestId,
@@ -109,7 +149,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
           onSnapshotWarning({ projectName, sessionId, requestId, warning });
         }
       }
-      return { response_text: result.response_text, conversation, task: result.task, state: result.state,
+      return { ...result, conversation,
         ...(snapshotSaved === undefined ? {} : { snapshot_saved: snapshotSaved }) };
     } catch (error) {
       const recoveryErrors = [];
@@ -121,7 +161,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
         }
       }
       if (workflowExecutionError && baseSnapshotCaptured && restoreFailedExecution) {
-        try { await restoreFailedExecution({ projectName, sessionId, request, requestId, requestIndex }); }
+        try { await restoreFailedExecution({ projectName, sessionId, request: executionRequest, requestId, requestIndex }); }
         catch (recoveryError) { recoveryErrors.push(recoveryError); }
       }
       if (recoveryErrors.length) {

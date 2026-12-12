@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import path from 'node:path';
 
 const maximumFiles = 100;
 const maximumOperations = 5000;
@@ -78,18 +77,23 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
       || typeof fileSystem?.writeBytesAtomically !== 'function' || typeof fileSystem?.deleteFile !== 'function'
       || typeof fileSystem?.ensureDirectory !== 'function' || typeof fileSystem?.listEntries !== 'function'
       || typeof fileSystem?.writeJsonAtomically !== 'function' || typeof fileSystem?.readJson !== 'function'
+      || typeof paths?.pathApi?.join !== 'function' || typeof paths?.pathApi?.resolve !== 'function'
+      || typeof paths?.pathApi?.relative !== 'function' || typeof paths?.pathApi?.isAbsolute !== 'function'
+      || typeof paths?.pathApi?.extname !== 'function' || typeof paths?.pathApi?.dirname !== 'function'
+      || typeof paths?.pathApi?.sep !== 'string'
       || typeof paths?.resolveWorkspaceFilePath !== 'function'
       || typeof paths?.isWithinDirectory !== 'function'
       || (extractPdfText !== undefined && typeof extractPdfText !== 'function')
       || (extractEpubText !== undefined && typeof extractEpubText !== 'function')) throw new TypeError('Workspace change adapter requires filesystem and path ports.');
+  const pathApi = paths.pathApi;
 
   async function inspectSafeTarget(workspaceRoot, relativePath) {
     const normalized = normalizeRelativePath(relativePath);
-    const targetPath = paths.resolveWorkspaceFilePath(workspaceRoot, normalized.split('/').join(path.sep));
+    const targetPath = paths.resolveWorkspaceFilePath(workspaceRoot, normalized.split('/').join(pathApi.sep));
     if (!paths.isWithinDirectory(workspaceRoot, targetPath)) throw invalid('UNSAFE_WORKSPACE_PATH', 'Workspace target is outside the assigned workspace.');
     let parentPath = workspaceRoot;
     for (const segment of normalized.split('/').slice(0, -1)) {
-      parentPath = path.join(parentPath, segment);
+      parentPath = pathApi.join(parentPath, segment);
       const parent = await fileSystem.inspectPath(parentPath);
       if (parent && (!parent.isDirectory || parent.isSymbolicLink)) throw invalid('UNSAFE_WORKSPACE_PATH', 'Workspace path traverses a symbolic link or non-directory.');
     }
@@ -99,7 +103,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
   }
 
   async function prepareChanges(workspaceRoot, changes) {
-    if (typeof workspaceRoot !== 'string' || !path.isAbsolute(workspaceRoot)) throw new TypeError('Workspace root must be an absolute path.');
+    if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)) throw new TypeError('Workspace root must be an absolute path.');
     const rootInfo = await fileSystem.inspectPath(workspaceRoot);
     if (!rootInfo?.isDirectory || rootInfo.isSymbolicLink) throw invalid('UNSAFE_WORKSPACE_PATH', 'Assigned workspace must be a real directory.');
     await recoverChanges(workspaceRoot);
@@ -138,13 +142,13 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
         throw invalid('WORKSPACE_CHANGED_AFTER_VALIDATION', 'Workspace files changed after validation; no changes were applied.');
       }
     }
-    const journalPath = path.join(workspaceRoot, journalName);
+    const journalPath = pathApi.join(workspaceRoot, journalName);
     const journalInfo = await fileSystem.inspectPath(journalPath);
     if (journalInfo) throw invalid('WORKSPACE_RECOVERY_REQUIRED', 'An unfinished workspace journal must be recovered before applying changes.');
     const journal = {
       schema_version: 1,
       status: 'active',
-      workspace_root: path.resolve(workspaceRoot),
+      workspace_root: pathApi.resolve(workspaceRoot),
       entries: plan.map((item) => ({ path: item.relativePath, before_exists: item.beforeExists,
         before_base64: item.beforeBytes.toString('base64'), before_hash: item.beforeExists ? item.beforeHash : '',
         after_exists: item.afterExists, after_hash: item.afterHash })),
@@ -153,7 +157,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
     await fileSystem.writeJsonAtomically(journalPath, journal);
     try {
       for (const item of plan) {
-        await fileSystem.ensureDirectory(path.dirname(item.targetPath));
+        await fileSystem.ensureDirectory(pathApi.dirname(item.targetPath));
         if (item.afterExists) await fileSystem.writeBytesAtomically(item.targetPath, item.afterBytes);
         else if (item.beforeExists) await fileSystem.deleteFile(item.targetPath);
       }
@@ -167,7 +171,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
   }
 
   async function finalizeChanges(workspaceRoot) {
-    const journalPath = path.join(workspaceRoot, journalName);
+    const journalPath = pathApi.join(workspaceRoot, journalName);
     const info = await fileSystem.inspectPath(journalPath);
     if (!info) return { finalized: false };
     if (!info.isFile || info.isSymbolicLink || info.size > maximumJournalBytes) throw invalid('WORKSPACE_JOURNAL_INVALID', 'Workspace journal cannot be finalized safely.');
@@ -176,14 +180,14 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
   }
 
   async function recoverChanges(workspaceRoot) {
-    if (typeof workspaceRoot !== 'string' || !path.isAbsolute(workspaceRoot)) throw new TypeError('Workspace root must be an absolute path.');
-    const journalPath = path.join(workspaceRoot, journalName);
+    if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)) throw new TypeError('Workspace root must be an absolute path.');
+    const journalPath = pathApi.join(workspaceRoot, journalName);
     const info = await fileSystem.inspectPath(journalPath);
     if (!info) return { recovered: false, files_restored: [] };
     if (!info.isFile || info.isSymbolicLink || info.size > maximumJournalBytes) throw invalid('WORKSPACE_JOURNAL_INVALID', 'Workspace recovery journal is linked, oversized, or not a regular file.');
     const journal = await fileSystem.readJson(journalPath);
     if (!journal || journal.schema_version !== 1 || journal.status !== 'active'
-        || typeof journal.workspace_root !== 'string' || path.resolve(journal.workspace_root) !== path.resolve(workspaceRoot)
+        || typeof journal.workspace_root !== 'string' || pathApi.resolve(journal.workspace_root) !== pathApi.resolve(workspaceRoot)
         || !Array.isArray(journal.entries) || journal.entries.length > maximumFiles) {
       throw invalid('WORKSPACE_JOURNAL_INVALID', 'Workspace recovery journal does not match this workspace.');
     }
@@ -231,7 +235,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
     ignoredDirectories = ['.git', '.svn'],
     snapshotFiles = [],
   } = {}) {
-    if (typeof workspaceRoot !== 'string' || !path.isAbsolute(workspaceRoot)) {
+    if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)) {
       throw new TypeError('Workspace reference root must be an absolute path.');
     }
     if (!Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1024 || maxFileBytes > 4_194_304
@@ -239,7 +243,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
         || !Number.isSafeInteger(maxFiles) || maxFiles < 1 || maxFiles > 2048
         || !Array.isArray(ignoredDirectories) || ignoredDirectories.some((entry) => typeof entry !== 'string')
         || !Array.isArray(snapshotFiles)) throw new RangeError('Workspace reference source limits are invalid.');
-    const root = path.resolve(workspaceRoot);
+    const root = pathApi.resolve(workspaceRoot);
     const rootInfo = await fileSystem.inspectPath(root);
     if (!rootInfo?.isDirectory || rootInfo.isSymbolicLink) throw invalid('UNSAFE_WORKSPACE_PATH', 'Assigned workspace must be a real directory.');
     await recoverChanges(root);
@@ -252,14 +256,14 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
         visitedEntries += 1;
         if (visitedEntries > 100_000) throw new RangeError('Workspace reference traversal exceeds 100,000 entries.');
         if (entry.isSymbolicLink) continue;
-        const absolutePath = path.join(current, entry.name);
+        const absolutePath = pathApi.join(current, entry.name);
         if (entry.isDirectory) {
           if (!ignoredDirectories.includes(entry.name)) directories.push(absolutePath);
         } else if (entry.isFile) {
-          const relativePath = path.relative(root, absolutePath).split(path.sep).join('/');
+          const relativePath = pathApi.relative(root, absolutePath).split(pathApi.sep).join('/');
           try { normalizeRelativePath(relativePath); } catch { continue; }
           listedFiles.push({ absolutePath, relativePath, byteLength: entry.size,
-            extension: path.extname(entry.name).toLowerCase() });
+            extension: pathApi.extname(entry.name).toLowerCase() });
         }
       }
     }
@@ -285,12 +289,12 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
       if (documents.length >= maxFiles || listed.byteLength < 1 || listed.byteLength > maxFileBytes
           || totalSourceBytes + listed.byteLength > maxTotalBytes) continue;
       const normalized = normalizeRelativePath(listed.relativePath);
-      const targetPath = paths.resolveWorkspaceFilePath(root, normalized.split('/').join(path.sep));
+      const targetPath = paths.resolveWorkspaceFilePath(root, normalized.split('/').join(pathApi.sep));
       if (!paths.isWithinDirectory(root, targetPath)) continue;
       let parentPath = root;
       let pathIsSafe = true;
       for (const segment of normalized.split('/').slice(0, -1)) {
-        parentPath = path.join(parentPath, segment);
+        parentPath = pathApi.join(parentPath, segment);
         const parent = await fileSystem.inspectPath(parentPath);
         if (!parent?.isDirectory || parent.isSymbolicLink) { pathIsSafe = false; break; }
       }
@@ -371,14 +375,14 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
     paths: selectedPaths, expectedSourceHashes, maxFileBytes = 262_144, maxTotalBytes = 2_097_152,
     maxContextBytes = 16_384,
   } = {}) {
-    if (typeof workspaceRoot !== 'string' || !path.isAbsolute(workspaceRoot)
+    if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)
         || !Array.isArray(selectedPaths) || selectedPaths.length > 16
         || !Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1 || maxFileBytes > 4_194_304
         || !Number.isSafeInteger(maxTotalBytes) || maxTotalBytes < maxFileBytes || maxTotalBytes > 16_777_216
         || !Number.isSafeInteger(maxContextBytes) || maxContextBytes < 1 || maxContextBytes > 262_144) {
       throw new RangeError('Explicit workspace attachment limits or paths are invalid.');
     }
-    const root = path.resolve(workspaceRoot);
+    const root = pathApi.resolve(workspaceRoot);
     const rootInfo = await fileSystem.inspectPath(root);
     if (!rootInfo?.isDirectory || rootInfo.isSymbolicLink) throw invalid('UNSAFE_WORKSPACE_PATH', 'Assigned workspace must be a real directory.');
     await recoverChanges(root);
@@ -420,7 +424,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
       if (!selection || selection.path.toLowerCase() !== normalized.toLowerCase()) {
         throw new TypeError('Selected document has no matching source hash from selection.');
       }
-      if (normalized.length > 1024 || !extensions.has(path.posix.extname(normalized).toLowerCase())) {
+      if (normalized.length > 1024 || !extensions.has(pathApi.extname(normalized).toLowerCase())) {
         throw new TypeError('Selected document has an unsupported text extension.');
       }
       const { targetPath } = await inspectSafeTarget(root, normalized);
@@ -436,7 +440,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
       const sourceHash = fileHash(bytes);
       if (sourceHash !== selection.hash) throw invalid('WORKSPACE_REFERENCE_CHANGED', 'Selected document changed since selection.');
 
-      const extension = path.posix.extname(normalized).toLowerCase();
+      const extension = pathApi.extname(normalized).toLowerCase();
       let content;
       let sourcePages = [];
       let sourceMembers = [];
@@ -515,7 +519,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
         visitedEntries += 1;
         if (visitedEntries > maximumEntries) throw new RangeError(`Workspace snapshot exceeds ${maximumEntries} entries.`);
         if (entry.isSymbolicLink) continue;
-        const absolutePath = path.join(current, entry.name);
+        const absolutePath = pathApi.join(current, entry.name);
         if (entry.isDirectory) {
           if (!ignoredDirectories.includes(entry.name)) directories.push(absolutePath);
           continue;
@@ -527,7 +531,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
     let totalBytes = 0;
     const snapshot = [];
     for (const file of files) {
-      const relativePath = path.relative(workspaceRoot, file.absolutePath).split(path.sep).join('/');
+      const relativePath = pathApi.relative(workspaceRoot, file.absolutePath).split(pathApi.sep).join('/');
       const available = file.byteLength <= maxFileBytes && totalBytes + file.byteLength <= maxTotalBytes;
       let content = '';
       const hash = await fileSystem.hashFile(file.absolutePath);

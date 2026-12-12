@@ -65,6 +65,7 @@ if (process.env.ATARAXIA_KEEP_TEST_EVIDENCE === '1') {
 }
 const plan = planEvidenceRetention({
   files: entries.map((entry) => ({ name: entry.name, isFile: entry.isFile(), isSymbolicLink: entry.isSymbolicLink() })),
+  pathApi: path,
   referencedNames,
   explicitlyRetainedNames,
 });

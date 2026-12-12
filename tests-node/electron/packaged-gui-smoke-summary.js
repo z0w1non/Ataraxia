@@ -54,14 +54,28 @@ export function summarizePackagedGuiSmokeOutput(output) {
 
   requireCondition(summary.result === 'pass' && Number.isInteger(summary.checks?.count)
     && summary.checks.failed?.length === 0, 'successful GUI interaction checks');
+  requireCondition(summary.narrationPassed === true, 'narration start/stop or explicit unavailable state');
   const conversationImports = summary.conversationImports;
   requireCondition(['openWebUiJson', 'sillyTavernJsonl', 'ataraxiaJsonl', 'libreChatJson',
     'chatGptZip', 'chatGptZipCancelPreservedSessions'].every((name) => conversationImports?.[name] === true),
   'conversation import readback checks');
+  const conversationContextVisibility = summary.conversationContextVisibility;
+  requireCondition(['requestExcludedAndPersisted', 'requestRestoredAndPersisted',
+    'reportExcludedAndPersisted', 'reportRestoredAndPersisted'].every((name) => conversationContextVisibility?.[name] === true),
+  'all persisted conversation context visibility actions');
+  const characterCardJson = summary.knowledgeNotes?.characterCardJson;
+  requireCondition(['previewShown', 'cancelPreserved', 'persisted'].every((name) => characterCardJson?.[name] === true),
+    'JSON Character Card Lorebook GUI evidence');
   requireCondition(summary.relatedConversationSearch === true, 'read only related conversation search GUI readback');
   requireCondition(summary.sessionSummary === true, 'session summary edit, cancellation, local generation, save, and restore readback');
-  requireCondition(summary.startupFailureLogged === true && summary.startupFailureExitCode === 1,
-    'startup failure log and nonzero process exit evidence');
+  requireCondition(summary.sessionHoverPreview === true, 'session hover preview request/response, right placement, cancel-on-leave, and no conversation mutation');
+  requireCondition(summary.conversationQuoteInsertion === true,
+    'conversation quote selection, composer insertion, preserved draft, and no conversation mutation');
+  requireCondition(summary.conversationMarkdownRendering === true,
+    'Chromium Markdown block rendering, SVG/MathML alternatives, inert HTML/links, and unchanged conversation storage');
+  requireCondition(summary.startupFailureLogged === true && summary.startupFailureExitCode === 1
+    && summary.startupFailureDefaultPathUsed === true && typeof summary.startupFailureLogPath === 'string',
+    'LOCALAPPDATA startup failure log path and nonzero process exit evidence');
   const dialogAccessibility = summary.accessibility?.dialogs;
   requireCondition(Number.isInteger(dialogAccessibility?.expectedCount) && dialogAccessibility.expectedCount > 0
     && dialogAccessibility.observedCount === dialogAccessibility.expectedCount
@@ -130,6 +144,12 @@ export function summarizePackagedGuiSmokeOutput(output) {
   `English locale profile operations: ${JSON.stringify({ passed: summary.englishLocale?.passed,
     language: summary.englishLocale?.language, connectionProfile: summary.englishLocale?.connectionProfile,
     agentProfileImport: summary.englishLocale?.agentProfileImport })}`);
+  const crossLocaleCoverage = summary.crossLocaleOperationCoverage;
+  requireCondition(summary.operationCoverage?.unverifiedCurrentControlCount === 0
+    && crossLocaleCoverage?.unoperatedInteractiveStableControlCount === 0
+    && crossLocaleCoverage?.unoperatedUnkeyedControlCount === 0
+    && crossLocaleCoverage?.ambiguousStableKeyCount === 0,
+  'complete source and cross-locale interactive operation coverage');
   requireCondition(summary.layout?.valid === true && Array.isArray(summary.layout.samples), 'valid layout geometry evidence');
   const layoutSamples = summary.layout.samples;
   for (const name of requiredLayoutSamples) {
@@ -199,8 +219,19 @@ export function summarizePackagedGuiSmokeOutput(output) {
   return {
     checkCount: summary.checks.count,
     conversationImports,
+    conversationContextVisibility,
+    knowledgeNotes: { characterCardJson },
+    conversationMarkdownRendering: summary.conversationMarkdownRendering,
+    operationCoverage: {
+      sourceUnverified: summary.operationCoverage.unverifiedCurrentControlCount,
+      crossLocaleUnoperatedInteractive: crossLocaleCoverage.unoperatedInteractiveStableControlCount,
+      crossLocaleUnkeyed: crossLocaleCoverage.unoperatedUnkeyedControlCount,
+      crossLocaleAmbiguous: crossLocaleCoverage.ambiguousStableKeyCount,
+    },
     startupFailureLogged: summary.startupFailureLogged,
     startupFailureExitCode: summary.startupFailureExitCode,
+    startupFailureDefaultPathUsed: summary.startupFailureDefaultPathUsed,
+    startupFailureLogPath: summary.startupFailureLogPath,
     accessibility: {
       dialogs: dialogAccessibility,
       confirmations: confirmationAccessibility,

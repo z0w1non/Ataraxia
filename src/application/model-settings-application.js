@@ -1,21 +1,12 @@
 import { resolveKoboldCppModelFile } from '../domain/koboldcpp-model-file.js';
-import path from 'node:path';
+import { validateModelRequestParameters } from '../domain/model-request-parameters.js';
+
+export { validateModelRequestParameters };
 
 const profileIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const tokenResponseFields = new Set(['value', 'count', 'tokens']);
 const tokenRequestFormats = new Set(['messages', 'lmstudio-sdk']);
 const mediaTypes = new Set(['image', 'audio']);
-const parameterRules = Object.freeze({
-  context_size: { min: 1024, max: 16384, step: 256 },
-  max_tokens: { min: 256, max: 16384, step: 256 },
-  temperature: { min: 0, max: 2, step: 0.01 },
-  top_p: { min: 0, max: 1, step: 0.01 },
-  top_k: { min: 0, max: 200, step: 1 },
-  presence_penalty: { min: -2, max: 2, step: 0.01 },
-  frequency_penalty: { min: -2, max: 2, step: 0.01 },
-  repetition_penalty: { min: 0, max: 2, step: 0.01 },
-  seed: { min: -1, max: 2_147_483_647, step: 1 },
-});
 
 function isLoopback(host) {
   const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
@@ -29,7 +20,7 @@ function normalizeProfiles(settings) {
   if (settings.connection_profiles === undefined) {
     const server = settings.server;
     if (!server || typeof server !== 'object') throw new TypeError('A local model profile is required.');
-    return [{ ...structuredClone(server), id: 'legacy-default', name: '既定のローカル接続' }];
+    return [normalizeProfile({ ...structuredClone(server), id: 'legacy-default', name: '既定のローカル接続' })];
   }
   if (!Array.isArray(settings.connection_profiles) || settings.connection_profiles.length < 1
       || settings.connection_profiles.length > 64) {
@@ -75,9 +66,9 @@ function normalizeProfile(profile) {
       || normalized.port < 1 || normalized.port > 65_535
       || !['koboldcpp', 'openai-chat-completions'].includes(normalized.protocol)
       || typeof normalized.model_id !== 'string' || normalized.model_id.length > 256
-      || /[\u0000-\u001f\u007f]/u.test(normalized.model_id)
+      || /[\s\u0000-\u001f\u007f]/u.test(normalized.model_id)
       || typeof normalized.embedding_model_id !== 'string' || normalized.embedding_model_id.length > 256
-      || /[\u0000-\u001f\u007f]/u.test(normalized.embedding_model_id)) {
+      || /[\s\u0000-\u001f\u007f]/u.test(normalized.embedding_model_id)) {
     throw new TypeError('Model profile ID, name, loopback host, port, protocol, or model ID is invalid.');
   }
   safeEndpointPath(normalized.generate_path, 'completion path');
@@ -100,39 +91,18 @@ function normalizeProfile(profile) {
   return normalized;
 }
 
-export function validateModelRequestParameters(parameters) {
-  if (parameters === null || typeof parameters !== 'object' || Array.isArray(parameters)) {
-    throw new TypeError('Model request parameters must be an object.');
-  }
-  for (const [name, value] of Object.entries(parameters)) {
-    if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name)
-        || !(value === null || ['string', 'number', 'boolean'].includes(typeof value)
-          || (name === 'stop' && Array.isArray(value) && value.every((item) => typeof item === 'string')))) {
-      throw new TypeError('Model request parameter values must be scalar or a string stop array.');
-    }
-    if (typeof value === 'number' && !Number.isFinite(value)) {
-      throw new TypeError('Model request parameter numbers must be finite.');
-    }
-    const rule = parameterRules[name];
-    if (rule) {
-      if (typeof value !== 'number' || value < rule.min || value > rule.max
-          || (rule.step === 1 && !Number.isInteger(value))
-          || Math.abs((value - rule.min) / rule.step
-            - Math.round((value - rule.min) / rule.step)) > 0.000001) {
-        throw new RangeError(`Model parameter ${name} is outside its supported range or step.`);
-      }
-    }
-  }
-  return structuredClone(parameters);
-}
-
 export function createModelSettingsApplication({ settings, resolveCompletionConfig, saveSettings, createId, diagnoseProfile, chooseModelFile,
-  inspectModelFile, resolveModelDirectory, listModelFiles, pathsEqual = (left, right) => path.resolve(left) === path.resolve(right) } = {}) {
+  inspectModelFile, resolveModelDirectory, listModelFiles, pathApi, pathsEqual } = {}) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)
       || typeof resolveCompletionConfig !== 'function'
+      || !pathApi || typeof pathApi.resolve !== 'function' || typeof pathApi.isAbsolute !== 'function'
+      || typeof pathApi.relative !== 'function' || typeof pathApi.extname !== 'function'
+      || typeof pathApi.basename !== 'function'
+      || typeof pathApi.sep !== 'string'
       || typeof saveSettings !== 'function' || typeof createId !== 'function') {
     throw new TypeError('Model settings application requires current settings and validation/save ports.');
   }
+  const arePathsEqual = pathsEqual ?? ((left, right) => pathApi.resolve(left) === pathApi.resolve(right));
   let current = structuredClone(settings);
   let queue = Promise.resolve();
 
@@ -229,22 +199,23 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     const configuredDirectory = current.paths?.model_directory;
     const sharedDirectory = typeof resolveModelDirectory === 'function'
       ? resolveModelDirectory(structuredClone(current)) : configuredDirectory;
-    if (kind !== 'main' && (typeof sharedDirectory !== 'string' || !path.isAbsolute(sharedDirectory))) {
+    if (kind !== 'main' && (typeof sharedDirectory !== 'string' || !pathApi.isAbsolute(sharedDirectory))) {
       throw new TypeError('KoboldCpp companion model shared directory cannot be resolved.');
     }
     const selection = resolveKoboldCppModelFile(selectedPath, {
-      kind, modelDirectory: typeof sharedDirectory === 'string' && path.isAbsolute(sharedDirectory) ? sharedDirectory : undefined,
+      kind, modelDirectory: typeof sharedDirectory === 'string' && pathApi.isAbsolute(sharedDirectory) ? sharedDirectory : undefined,
+      pathApi,
     });
     if (kind === 'main') {
       const oldDirectory = sharedDirectory;
-      const comparableOld = typeof oldDirectory === 'string' && path.isAbsolute(oldDirectory)
-        ? path.resolve(oldDirectory) : null;
-      const sameDirectory = comparableOld && pathsEqual(comparableOld, selection.modelDirectory);
+      const comparableOld = typeof oldDirectory === 'string' && pathApi.isAbsolute(oldDirectory)
+        ? pathApi.resolve(oldDirectory) : null;
+      const sameDirectory = comparableOld && arePathsEqual(comparableOld, selection.modelDirectory);
       if (comparableOld && !sameDirectory) {
         for (const field of ['transcription_model_file', 'embedding_model_file']) {
           const companion = current.paths?.[field];
           if (typeof companion !== 'string' || !companion) continue;
-          const companionPath = path.resolve(selection.modelDirectory, companion);
+          const companionPath = pathApi.resolve(selection.modelDirectory, companion);
           let companionInfo;
           try { companionInfo = await inspectModelFile(companionPath); }
           catch { throw new TypeError(`Configured KoboldCpp companion model ${field} is unavailable in the selected model directory.`); }
@@ -285,12 +256,12 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       });
       return { status: 'cleared', kind };
     }
-    if (typeof selectedPath !== 'string' || !path.isAbsolute(selectedPath)) {
+    if (typeof selectedPath !== 'string' || !pathApi.isAbsolute(selectedPath)) {
       throw new TypeError('Installed model selection requires an absolute path.');
     }
     const available = await listInstalledModelFiles(kind);
-    const requested = path.resolve(selectedPath);
-    const existsInInventory = available.some((entry) => pathsEqual(entry.path, requested));
+    const requested = pathApi.resolve(selectedPath);
+    const existsInInventory = available.some((entry) => arePathsEqual(entry.path, requested));
     if (!existsInInventory) throw new RangeError('Selected model is no longer present in the configured model inventory.');
     return applyModelFileSelection(kind, selectedPath);
   }
@@ -302,19 +273,20 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     if (!extensions) throw new TypeError('KoboldCpp model inventory kind is invalid.');
     const directory = typeof resolveModelDirectory === 'function'
       ? resolveModelDirectory(structuredClone(current)) : current.paths?.model_directory;
-    if (typeof directory !== 'string' || !path.isAbsolute(directory)) throw new TypeError('KoboldCpp model directory cannot be resolved.');
+    if (typeof directory !== 'string' || !pathApi.isAbsolute(directory)) throw new TypeError('KoboldCpp model directory cannot be resolved.');
     const entries = await listModelFiles(directory, extensions);
     if (!Array.isArray(entries) || entries.length > 4096) throw new TypeError('KoboldCpp model inventory is invalid or exceeds 4096 files.');
-    const root = path.resolve(directory);
+    const root = pathApi.resolve(directory);
     return entries.map((entry) => {
       if (!entry || typeof entry.name !== 'string' || typeof entry.path !== 'string'
-          || path.isAbsolute(entry.name) || entry.name.split(/[\\/]/u).some((part) => !part || part === '.' || part === '..')) {
+          || pathApi.isAbsolute(entry.name)
+          || entry.name.split('/').some((part) => !part || part === '.' || part === '..' || pathApi.basename(part) !== part)) {
         throw new TypeError('KoboldCpp model inventory entry is invalid.');
       }
-      const absolutePath = path.resolve(entry.path);
-      const relativePath = path.relative(root, absolutePath);
-      if (!relativePath || relativePath === '..' || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)
-          || relativePath.split(path.sep).join('/') !== entry.name || !extensions.includes(path.extname(entry.name).toLowerCase())) {
+      const absolutePath = pathApi.resolve(entry.path);
+      const relativePath = pathApi.relative(root, absolutePath);
+      if (!relativePath || relativePath === '..' || relativePath.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(relativePath)
+          || relativePath.split(pathApi.sep).join('/') !== entry.name || !extensions.includes(pathApi.extname(entry.name).toLowerCase())) {
         throw new TypeError('KoboldCpp model inventory entry escapes its configured directory.');
       }
       return { name: entry.name, path: absolutePath };

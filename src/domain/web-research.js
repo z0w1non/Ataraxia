@@ -1,4 +1,4 @@
-import { isIP } from 'node:net';
+import { getIpAddressFamily } from './ip-address.js';
 export { formatWebPageContext, formatWebSearchContext } from './web-research-context.js';
 
 const ACTIVE_TAGS = /<(script|style|noscript|svg|template|iframe|object)\b[^>]*>[\s\S]*?<\/\1\s*>/giu;
@@ -13,7 +13,7 @@ export function validateWebSearchEndpoint(value) {
   if (url.protocol === 'http:') {
     const host = url.hostname.toLowerCase().replace(/^\[|\]$/gu, '');
     const loopback = host === 'localhost' || host.endsWith('.localhost')
-      || (isIP(host) === 4 && host.startsWith('127.')) || host === '::1';
+      || (getIpAddressFamily(host) === 4 && host.startsWith('127.')) || host === '::1';
     if (!loopback) throw new TypeError('Non-loopback web search endpoints must use HTTPS');
   }
   return url.href;
@@ -66,8 +66,8 @@ export function normalizeSearxngResults(payload, maximumResults = 5, maximumTitl
 
 function ipBytes(address) {
   const value = address.toLowerCase().replace(/^\[|\]$/gu, '').split('%', 1)[0];
-  if (isIP(value) === 4) return { version: 4, bytes: value.split('.').map(Number) };
-  if (isIP(value) !== 6) return null;
+  if (getIpAddressFamily(value) === 4) return { version: 4, bytes: value.split('.').map(Number) };
+  if (getIpAddressFamily(value) !== 6) return null;
   let groups = value.split('::');
   if (groups.length > 2) return null;
   const left = groups[0] ? groups[0].split(':') : [];
@@ -116,7 +116,7 @@ export function validatePublicHttpsPageUrl(value) {
   const authority = value.trim().match(/^https:\/\/([^/?#]*)/iu)?.[1] ?? '';
   if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || authority.includes('@')) throw new TypeError('Webpage source must be an absolute public HTTPS URL without credentials');
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/gu, '');
-  if (isIP(hostname)) {
+  if (getIpAddressFamily(hostname)) {
     if (!isPublicInternetIp(hostname)) throw new TypeError('Webpage source cannot target a local or non-public IP address');
   } else if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local')
       || hostname.endsWith('.internal') || !hostname.includes('.')) {

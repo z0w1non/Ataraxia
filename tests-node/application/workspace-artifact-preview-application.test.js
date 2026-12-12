@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { hashBytesSha256 } from '../../src/platform/node-sha256.js';
 import { createWorkspaceArtifactPreviewApplication } from '../../src/application/workspace-artifact-preview-application.js';
 
 const hash = (text) => createHash('sha256').update(text).digest('hex');
@@ -17,6 +19,8 @@ test('lists verified changes from the selected completed response and reads cont
   const completed = snapshot('completed', [{ path: 'result.md', text: 'after' }, { path: 'new.json', text: '{}' }], 'b'.repeat(32));
   const calls = [];
   const app = createWorkspaceArtifactPreviewApplication({
+    pathApi: path.posix,
+    hashBytes: hashBytesSha256,
     resolveSessionPath: (projectName, sessionId) => { calls.push(['path', projectName, sessionId]); return 'C:\\synthetic\\session'; },
     getTurnSnapshot: async (input) => { calls.push(['snapshot', input.stage, input.candidateId]); return input.stage === 'base' ? base : completed; },
     readArtifactBytes: async (sourcePath, maximumBytes) => { calls.push(['read', sourcePath, maximumBytes]); return Buffer.from('after'); },
@@ -41,6 +45,8 @@ test('refuses stale, missing, or unavailable artifact before reading a blob', as
   const completed = snapshot('completed', [{ path: 'image.png', text: 'not an image' }], 'c'.repeat(32));
   let reads = 0;
   const app = createWorkspaceArtifactPreviewApplication({
+    pathApi: path.posix,
+    hashBytes: hashBytesSha256,
     resolveSessionPath: () => 'C:\\synthetic\\session',
     getTurnSnapshot: async ({ stage }) => stage === 'base' ? base : completed,
     readArtifactBytes: async () => { reads += 1; return Buffer.from('not an image'); },
@@ -55,10 +61,17 @@ test('refuses stale, missing, or unavailable artifact before reading a blob', as
 test('validates project, session, entry, candidate, and read port before doing storage work', async () => {
   let resolved = 0;
   const app = createWorkspaceArtifactPreviewApplication({
+    pathApi: path.posix,
+    hashBytes: hashBytesSha256,
     resolveSessionPath: () => { resolved += 1; return 'session'; },
     getTurnSnapshot: async () => null,
     readArtifactBytes: async () => Buffer.alloc(0),
+    hashBytes: hashBytesSha256,
   });
+  assert.throws(() => createWorkspaceArtifactPreviewApplication({
+    resolveSessionPath: () => '', getTurnSnapshot: async () => null,
+    readArtifactBytes: async () => Buffer.alloc(0), pathApi: path.posix,
+  }), /SHA-256 byte port/i);
   await assert.rejects(app.list({ projectName: '', sessionId: 'session-1', queryEntryIndex: 0, candidateId: 'a'.repeat(32) }));
   await assert.rejects(app.list({ projectName: 'P', sessionId: '../bad', queryEntryIndex: 0, candidateId: 'a'.repeat(32) }));
   await assert.rejects(app.list({ projectName: 'P', sessionId: 'session-1', queryEntryIndex: -1, candidateId: 'a'.repeat(32) }));

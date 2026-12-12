@@ -19,6 +19,7 @@ test('Node Core benchmark preserves sample-level results and separate coverage s
   assert.equal(report.by_intent.length, 23);
   assert.deepEqual(report.mismatches, []);
   assert.equal(report.cases.length, 86);
+  assert.equal(report.delegated_to_core.count, report.delegated_to_core.cases.length);
 });
 
 test('benchmark group reports use locale-independent ordering', () => {

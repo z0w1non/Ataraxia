@@ -1,4 +1,5 @@
 import { createMcpOAuthRevocationRequest, createMcpOAuthTokenRequest, parseMcpOAuthTokenResponse } from '../domain/mcp-oauth-token.js';
+import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 
 function invalid(message, code = 'MCP_OAUTH_CREDENTIAL_APPLICATION_INVALID') {
   return Object.assign(new TypeError(message), { code });
@@ -31,7 +32,7 @@ export function createMcpOAuthCredentialApplication({ vault, postToken, revokeTo
         { timeoutMs: 15_000, maxResponseBytes: 65_536 });
       if (!response || response.status !== 200 || typeof response.contentType !== 'string'
           || response.contentType.split(';', 1)[0].trim().toLowerCase() !== 'application/json'
-          || typeof response.body !== 'string' || Buffer.byteLength(response.body, 'utf8') > 65_536) {
+          || typeof response.body !== 'string' || utf8ByteLength(response.body) > 65_536) {
         throw invalid('MCP OAuth token refresh failed or returned an invalid response.', 'MCP_OAUTH_REFRESH_FAILED');
       }
       const rotated = parseMcpOAuthTokenResponse(response.body, credential.grantedScopes, clock());
