@@ -173,7 +173,8 @@ test('英語locale画面で表示中の操作要素を実操作し未操作を�
   const localeFlow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
   assert.match(localeFlow, /skipNavigationLink\?\.click\(\)/u);
   assert.match(localeFlow, /shortcutsDialog\.showModal\(\)/u, 'ショートカットをモーダルで表示してください');
-  assert.match(localeFlow, /syntaxTrigger\.focus\(\)/u, '検索構文のtooltipをfocus操作で表示してください');
+  assert.match(localeFlow, /syntaxTrigger\.dispatchEvent\(new PointerEvent\('pointerover'[\s\S]{0,300}shared-tooltip/u,
+    '検索構文のtooltipを検索入力のpointer操作で表示してください');
   for (const detailsId of ['reference-tools-details', 'media-tools-details']) {
     assert.ok(localeFlow.includes(`toggleDisclosureAndRestore('${detailsId}')`), `${detailsId}を英語画面で操作してください`);
   }

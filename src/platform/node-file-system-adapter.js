@@ -276,6 +276,44 @@ export function createNodeFileSystemAdapter({
       await removePath(normalizedDirectory, { recursive: true, force: false });
     },
 
+    async removeSessionDirectory(rootPath, directoryPath) {
+      const normalizedRoot = path.resolve(rootPath);
+      const normalizedDirectory = path.resolve(directoryPath);
+      const relative = path.relative(normalizedRoot, normalizedDirectory);
+      if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`)
+          || path.isAbsolute(relative) || relative.includes(path.sep)
+          || !/^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u.test(relative)) {
+        throw Object.assign(new Error('Session deletion target must be a direct child with a valid session ID.'), {
+          code: 'UNSAFE_SESSION_PATH',
+        });
+      }
+      const rootInfo = await inspectDirectory(normalizedRoot);
+      const sessionInfo = await inspectDirectory(normalizedDirectory);
+      if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()
+          || !sessionInfo.isDirectory() || sessionInfo.isSymbolicLink()) {
+        throw Object.assign(new Error('Session deletion refuses a linked or invalid directory.'), { code: 'UNSAFE_DIRECTORY' });
+      }
+      const activeMarkers = new Set(['.ataraxia-run.lock', 'request-transaction.json', 'run-changes.json']);
+      async function assertDeletableTree(currentPath) {
+        for (const entry of await readDirectory(currentPath, { withFileTypes: true })) {
+          if (activeMarkers.has(entry.name)) {
+            throw Object.assign(new Error('Session contains an active or unrecovered operation.'), { code: 'SESSION_BUSY' });
+          }
+          const entryPath = path.join(currentPath, entry.name);
+          const info = await inspectDirectory(entryPath);
+          if (info.isSymbolicLink()) {
+            throw Object.assign(new Error('Session deletion refuses reparse points.'), { code: 'UNSAFE_DIRECTORY' });
+          }
+          if (info.isDirectory()) await assertDeletableTree(entryPath);
+          else if (!info.isFile()) {
+            throw Object.assign(new Error('Session deletion refuses special files.'), { code: 'UNSAFE_FILE' });
+          }
+        }
+      }
+      await assertDeletableTree(normalizedDirectory);
+      await removePath(normalizedDirectory, { recursive: true, force: false });
+    },
+
     async removeOwnedDirectory(rootPath, directoryPath, markerName, ownerId) {
       const normalizedRoot = path.resolve(rootPath);
       const normalizedDirectory = path.resolve(directoryPath);

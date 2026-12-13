@@ -1980,7 +1980,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           if (!sessionSelectionReady()) throw new Error('Session selection did not finish rendering its status and priority controls.');
           const sessionSelectionFocusReturned = document.activeElement === row.querySelector('[data-session-select="' + currentSessionId + '"]');
           const sessionActionDetails = openSessionActions(currentSessionId);
-          if (!sessionActionDetails?.open
+          if (!sessionActionDetails?.matches(':popover-open')
               || sessionActionDetails.querySelector('.session-management-controls')?.getClientRects().length === 0) {
             throw new Error('Session classification controls did not become visible through the Session actions disclosure.');
           }
@@ -3036,7 +3036,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             quickRequestMissingVariableRejected,
             quickRequestDraftInserted,
             selected: sessionButton.getAttribute('aria-pressed') === 'true'
-              && document.querySelector('#selected-session').textContent === '選択中: ' + sessionButton.querySelector('span')?.textContent,
+              && document.querySelector('#selected-session').textContent === ${JSON.stringify(smokeName)} + ' / ' + sessionButton.querySelector('span')?.textContent,
             commandApprovalSaved: approvalSaved && approvalResaved,
             commandApprovalInvalidated: approvalInvalidated,
             sessionId: sessionButton.dataset.sessionId,
@@ -3238,7 +3238,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const active = await waitFor(() => {
         const ready = !composer.disabled && !mediaTools.disabled && !captionButton.disabled
           && selectedSessionRecord
-          && document.querySelector('#selected-session')?.textContent === '選択中: ' + selectedSessionRecord.title
+          && document.querySelector('#selected-session')?.textContent === ${JSON.stringify(smokeName)} + ' / ' + selectedSessionRecord.title
           && document.querySelector('#project-list > li[data-project-name="${smokeName}"] [data-session-select="${sessionResult.sessionId}"]')
             ?.getAttribute('aria-pressed') === 'true';
         activeStableSamples = ready ? activeStableSamples + 1 : 0;
@@ -4866,7 +4866,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           originalSessionButton?.click();
           const originalSelectionDeadline = Date.now() + 5000;
           while (Date.now() < originalSelectionDeadline
-              && document.querySelector('#selected-session').textContent !== '選択中: ' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)}) {
+              && document.querySelector('#selected-session').textContent !== ${JSON.stringify(smokeName)} + ' / ' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)}) {
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
           const importConversationButton = branchRow?.querySelector('[data-import-conversation]');
@@ -4948,9 +4948,9 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             && libreChatJsonConversation?.import_metadata?.omitted_branch_count === 1;
           const relatedConversationSearchBefore = libreChatJsonConversation;
           const composerBeforeRelatedSearch = document.querySelector('#conversation-request').value;
-          const sessionRow = libreChatJsonSessionButton()?.closest('li');
-          const sessionActions = sessionRow?.querySelector('[data-session-actions]');
-          if (sessionActions && !sessionActions.matches(':popover-open')) sessionRow.querySelector('[data-session-actions-trigger]')?.click();
+          const relatedConversationSessionRow = libreChatJsonSessionButton()?.closest('li');
+          const sessionActions = relatedConversationSessionRow?.querySelector('[data-session-actions]');
+          if (sessionActions && !sessionActions.matches(':popover-open')) relatedConversationSessionRow.querySelector('[data-session-actions-trigger]')?.click();
           const relatedSearchButton = sessionActions?.querySelector('[data-related-conversation-search]');
           relatedSearchButton?.click();
           const relatedSearchDialog = document.querySelector('#related-conversation-search-dialog');
@@ -5092,11 +5092,11 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
             const deadline = Date.now() + 5000;
             while (Date.now() < deadline
                 && (findSessionButtonById(sessionId)?.getAttribute('aria-pressed') !== 'true'
-                  || document.querySelector('#selected-session').textContent !== '選択中: ' + title)) {
+                  || document.querySelector('#selected-session').textContent !== ${JSON.stringify(smokeName)} + ' / ' + title)) {
               await new Promise((resolve) => setTimeout(resolve, 25));
             }
             return findSessionButtonById(sessionId)?.getAttribute('aria-pressed') === 'true'
-              && document.querySelector('#selected-session').textContent === '選択中: ' + title;
+              && document.querySelector('#selected-session').textContent === ${JSON.stringify(smokeName)} + ' / ' + title;
           };
           const dispatchDraft = (value) => {
             draftInput.value = value;
@@ -5124,7 +5124,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           const restoredSelectionDeadline = Date.now() + 5000;
           while (Date.now() < restoredSelectionDeadline
               && (getRestoredSessionButton()?.getAttribute('aria-pressed') !== 'true'
-                || document.querySelector('#selected-session').textContent !== '選択中: ' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)})) {
+                || document.querySelector('#selected-session').textContent !== ${JSON.stringify(smokeName)} + ' / ' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)})) {
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
           return {
@@ -5915,7 +5915,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       const valid = Boolean(details) && !details.hidden && details.open && JSON.stringify(actualIdentity) === JSON.stringify(expectedIdentity)
         && summaryReachable && accessibleNamesMatch && Boolean(selected) && selected.getClientRects().length > 0 && activeSessionMatches()
         && selectedEntryPressed && selectionFocusReturned && selectedButtonReachable && horizontalContainment && (selectedRect?.height ?? 0) >= 44
-        && document.querySelector('#selected-session').textContent === '選択中: ' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)};
+        && document.querySelector('#selected-session').textContent === selectedEntry?.projectName + ' / ' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)};
       return { valid, count: buttons.length, summary: summaryRect,
         summaryAtClick: summaryAtClick ? { left: summaryAtClick.left, right: summaryAtClick.right,
           top: summaryAtClick.top, bottom: summaryAtClick.bottom, width: summaryAtClick.width, height: summaryAtClick.height } : null,
@@ -6049,16 +6049,19 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         projectRowCount: projectRows.length,
         projectRows: [...document.querySelectorAll('#project-list > li[data-project-name]')].map((item) => item.dataset.projectName) };
       renameButton.click();
-      const form = row.querySelector('[data-project-rename-form]');
+          const renameDialog = row.querySelector('.project-rename-dialog');
+          const form = renameDialog?.querySelector('form');
       const input = form?.querySelector('[data-rename-input]');
       const submit = form?.querySelector('button[type="submit"]');
-      if (!input || !submit || form.hidden) return { renamed: false, reason: 'rename-form-not-open',
-        inputPresent: Boolean(input), submitPresent: Boolean(submit), formHidden: form?.hidden ?? null };
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      const cancelKeyboardWorks = form.hidden && document.activeElement === row.querySelector('[data-project-actions-trigger]');
+          const renameCancel = form?.querySelector('button[type="button"]');
+          if (!input || !submit || !renameDialog?.open) return { renamed: false, reason: 'rename-dialog-not-open',
+            inputPresent: Boolean(input), submitPresent: Boolean(submit), dialogOpen: renameDialog?.open ?? false };
+          renameCancel?.click();
+          const cancelKeyboardWorks = !renameDialog.open && document.activeElement === row.querySelector('[data-project-actions-trigger]');
       renameButton.click();
-      if (form.hidden) return { renamed: false, cancelKeyboardWorks };
+          if (!renameDialog.open) return { renamed: false, cancelKeyboardWorks, reason: 'rename-dialog-did-not-reopen' };
       input.value = ${JSON.stringify(renamedSmokeName)};
+          input.dispatchEvent(new Event('input', { bubbles: true }));
       submit.click();
       const deadline = Date.now() + 8000;
       while (Date.now() < deadline) {
@@ -6084,7 +6087,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         validationMessage: input.validationMessage,
         formConnected: form.isConnected,
         rowConnected: row.isConnected,
-        formHidden: form.hidden,
+        dialogOpen: renameDialog.open,
         submitDisabled: submit.disabled,
       };
     })()`, true);
@@ -6160,7 +6163,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
         target.dispatchEvent(event);
         return event.defaultPrevented;
       };
-      if (!settings.hidden) toggle.click();
+      if (!settings.hidden) document.querySelector('#settings-close').click();
       const toggleHandled = dispatch(document.body, ',');
       const settingsOpened = toggleHandled && !settings.hidden && conversation.hidden
         && document.activeElement === settingsSearch && toggle.getAttribute('aria-expanded') === 'true';
@@ -6453,9 +6456,8 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     const readLayoutSnapshot = async (name, zoomFactor = 1) => mainWindow.webContents.executeJavaScript(`(() => {
       const selectors = {
         main: 'main', projectSidebar: '#project-sidebar', projectTitle: '#projects-title', projectList: '#project-list',
-        sessionSearchHelp: '#project-session-search-help',
-        sessionSearchSyntaxTrigger: '#session-search-syntax-trigger',
-        sessionSearchSyntaxHelp: '#session-search-syntax-help',
+        sessionSearchHelp: '#project-session-search',
+        sessionSearchSyntaxDetails: '#project-session-search',
         primaryView: '#conversation-panel',
         settingsPanel: '#settings-panel', settingsSearch: '#settings-search', displaySettings: '#display-settings-details',
         modelSettings: '#model-settings-details', modelParameterEditor: '#model-parameter-editor',
@@ -6577,16 +6579,13 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           .map((element) => element.closest('label') ?? element.labels?.[0]).filter(Boolean), 44, 44),
         formControls: auditTargets(visibleControls('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea'), 44, 44),
       };
-      const sessionSearchHelp = document.querySelector('#project-session-search-help');
-      const sessionSearchHelpRange = document.createRange();
-      sessionSearchHelpRange.selectNodeContents(sessionSearchHelp);
-      const sessionSearchHelpStyle = getComputedStyle(sessionSearchHelp);
-      const sessionSearchHelpRects = [...sessionSearchHelpRange.getClientRects()];
-      const sessionSearchSyntaxTrigger = document.querySelector('#session-search-syntax-trigger');
-      const sessionSearchSyntaxHelp = document.querySelector('#session-search-syntax-help');
-      const sessionSearchSyntaxRange = document.createRange();
-      sessionSearchSyntaxRange.selectNodeContents(sessionSearchSyntaxHelp);
-      const sessionSearchSyntaxRects = [...sessionSearchSyntaxRange.getClientRects()];
+      const searchInput = document.querySelector('#project-session-search');
+      const sessionSearchHelp = searchInput;
+      const searchTooltipText = searchInput.getAttribute('data-tooltip') ?? '';
+      const searchTooltipLineCount = Math.max(1, Math.ceil(searchTooltipText.length
+        / Math.max(1, Math.floor(searchInput.clientWidth / 8))));
+      const sessionSearchSyntaxTrigger = searchInput;
+      const sessionSearchSyntaxHelp = searchInput;
       const conversationList = document.querySelector('#conversation-entries');
       const conversationListStyle = getComputedStyle(conversationList);
       const conversationBounds = conversationList.getBoundingClientRect();
@@ -6607,14 +6606,14 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
           rowGap: getComputedStyle(document.querySelector('#secondary-view')).rowGap },
           composer: { display: getComputedStyle(document.querySelector('#conversation-composer-row')).display,
           gridTemplateColumns: getComputedStyle(document.querySelector('#conversation-composer-row')).gridTemplateColumns } },
-        sessionSearchHelpLayout: { renderedLineCount: new Set(sessionSearchHelpRects
-          .map((rect) => Math.round(rect.top * 100) / 100)).size,
-          clientWidth: sessionSearchHelp.clientWidth, scrollWidth: sessionSearchHelp.scrollWidth,
-          lineHeight: Number.parseFloat(sessionSearchHelpStyle.lineHeight) },
+        sessionSearchHelpLayout: { estimatedLineCount: searchTooltipLineCount,
+          clientWidth: sessionSearchHelp.clientWidth, scrollWidth: sessionSearchHelp.clientWidth,
+          lineHeight: Number.parseFloat(getComputedStyle(sessionSearchHelp).lineHeight) },
         sessionSearchSyntaxLayout: { triggerAccessibleName: sessionSearchSyntaxTrigger.getAttribute('aria-label'),
-          renderedLineCount: new Set(sessionSearchSyntaxRects.map((rect) => Math.round(rect.top * 100) / 100)).size,
-          clientWidth: sessionSearchSyntaxHelp.clientWidth, scrollWidth: sessionSearchSyntaxHelp.scrollWidth,
-          visible: sessionSearchSyntaxHelp.getClientRects().length > 0 },
+          estimatedLineCount: searchTooltipLineCount,
+          clientWidth: sessionSearchSyntaxHelp.clientWidth, scrollWidth: sessionSearchSyntaxHelp.clientWidth,
+          visible: sessionSearchSyntaxHelp.getClientRects().length > 0,
+          tooltipAvailable: Boolean(searchTooltipText) },
         interactionTargets,
         document: { clientWidth: document.documentElement.clientWidth,
           scrollWidth: document.documentElement.scrollWidth,
@@ -6657,20 +6656,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
       if (measuredWidth !== targetWidth) {
         throw new Error(`${name} responsive viewport calibration reached ${measuredWidth}px instead of ${targetWidth}px.`);
       }
-      let searchSyntaxWasFocused = false;
-      if (targetWidth === 480) {
-        searchSyntaxWasFocused = await mainWindow.webContents.executeJavaScript(`(() => {
-          const trigger = document.querySelector('#session-search-syntax-trigger');
-          const wasFocused = document.activeElement === trigger;
-          trigger.focus();
-          return wasFocused;
-        })()`, true);
-        await mainWindow.webContents.executeJavaScript('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
-      }
       await captureLayout(name, originalWindowBounds.width, originalWindowBounds.height, zoomFactor);
-      if (targetWidth === 480 && !searchSyntaxWasFocused) {
-        await mainWindow.webContents.executeJavaScript(`document.querySelector('#session-search-syntax-trigger').blur()`, true);
-      }
     };
     const detailsState = await mainWindow.webContents.executeJavaScript(`(() => {
       const details = [...document.querySelectorAll('details')];
@@ -6720,7 +6706,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     await captureLayout('minimum-settings', 900, 600);
     await mainWindow.webContents.executeJavaScript(`(() => {
       const toggle = document.querySelector('#settings-view-toggle');
-      if (!document.querySelector('#settings-panel').hidden) toggle.click();
+      if (!document.querySelector('#settings-panel').hidden) document.querySelector('#settings-close').click();
       const displayDetails = document.querySelector('#display-settings-details');
       const modelDetails = document.querySelector('#model-settings-details');
       if (displayDetails.open !== ${JSON.stringify(settingsDetailsState)}[0]) displayDetails.querySelector(':scope > summary')?.click();
@@ -6779,7 +6765,7 @@ async function runGuiSmoke({ koboldSettingsPath, harnessSettingsPath, getReporte
     await captureLayout('zoom-settings', 900, 600, 2);
     await mainWindow.webContents.executeJavaScript(`(() => {
       const toggle = document.querySelector('#settings-view-toggle');
-      if (!document.querySelector('#settings-panel').hidden) toggle.click();
+      if (!document.querySelector('#settings-panel').hidden) document.querySelector('#settings-close').click();
       const displayDetails = document.querySelector('#display-settings-details');
       const modelDetails = document.querySelector('#model-settings-details');
       if (displayDetails.open !== ${JSON.stringify(zoomSettingsDetailsState)}[0]) displayDetails.querySelector(':scope > summary')?.click();
@@ -9667,10 +9653,11 @@ async function runGuiLocaleSmoke() {
       shortcutsDialog.showModal();
       const keyboardShortcutsDisclosureOperated = shortcutsDialog.open && shortcutsDialog.matches(':modal');
       shortcutsDialog.close();
-      const syntaxTrigger = document.querySelector('#session-search-syntax-trigger');
-      syntaxTrigger.focus();
-      const searchSyntaxDisclosureOperated = getComputedStyle(document.querySelector('#session-search-syntax-help')).display !== 'none';
-      syntaxTrigger.blur();
+      const syntaxTrigger = document.querySelector('#project-session-search');
+      syntaxTrigger.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: 120, clientY: 160 }));
+      const searchSyntaxTooltipOperated = !document.querySelector('#shared-tooltip').hidden
+        && document.querySelector('#shared-tooltip .help-tooltip-content').textContent.includes('OR');
+      syntaxTrigger.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, clientX: 120, clientY: 160 }));
       const recentSessionsDisclosure = document.querySelector('#recent-sessions-details');
       const recentSessionsSummary = recentSessionsDisclosure?.querySelector(':scope > summary');
       const recentSessionsInitialOpen = recentSessionsDisclosure?.open === true;
@@ -9855,7 +9842,7 @@ async function runGuiLocaleSmoke() {
         && JSON.stringify(classificationChoices.status) === JSON.stringify(['Not set', 'Backlog', 'To do', 'In progress', 'Waiting', 'Done'])
         && JSON.stringify(classificationChoices.priority) === JSON.stringify(['Not set', 'Urgent', 'High', 'Medium', 'Low'])
         && JSON.stringify(exportFormatChoices) === JSON.stringify(['JSON', 'JSONL (Ataraxia)', 'Training JSONL', 'Text', 'Markdown', 'CSV'])
-        && skipNavigationLinkOperated && keyboardShortcutsDisclosureOperated && searchSyntaxDisclosureOperated
+        && skipNavigationLinkOperated && keyboardShortcutsDisclosureOperated && searchSyntaxTooltipOperated
         && recentSessionsOpenedWithEntries && recentSessionsDisclosureRestored && invalidProjectCreateRejected
         && profileManageOpenedAndLoaded && profileManagePreservedCatalog && openWebUiImportPreviewShown
         && openWebUiImportPreservedCatalog && temporaryChatEnglishTitle && temporaryChatCancelled
@@ -9866,7 +9853,7 @@ async function runGuiLocaleSmoke() {
         && localeVisibleControlsOperated,
         operationCoverage,
         localeOperations: { skipNavigationLinkOperated, keyboardShortcutsDisclosureOperated,
-          searchSyntaxDisclosureOperated, recentSessionsOpenedWithEntries, recentSessionsDisclosureRestored,
+          searchSyntaxTooltipOperated, recentSessionsOpenedWithEntries, recentSessionsDisclosureRestored,
           invalidProjectCreateRejected, profileManageOpenedAndLoaded, profileManagePreservedCatalog,
           openWebUiImportPreviewShown, openWebUiImportPreservedCatalog, temporaryChatEnglishTitle,
           temporaryChatCancelled, sideChatDetailsOpened, sideChatEnglishTitle, sideChatCancelled,

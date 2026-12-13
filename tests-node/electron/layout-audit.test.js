@@ -381,10 +381,10 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
       scrollHeight: Math.max(projectsBottom + 2, elements.projectList.bottom), scrollTop: 0 }]
     : [];
   return { name, zoomFactor: name.startsWith('zoom-') ? 2 : 1,
-    sessionSearchHelpLayout: { renderedLineCount: 1,
+    sessionSearchHelpLayout: { estimatedLineCount: 1,
       clientWidth: projectRight - projectLeft, scrollWidth: projectRight - projectLeft },
-    sessionSearchSyntaxLayout: { open: name === 'breakpoint-composer-narrow',
-      renderedLineCount: name === 'breakpoint-composer-narrow' ? 4 : 0,
+    sessionSearchSyntaxLayout: { tooltipAvailable: true,
+      estimatedLineCount: name === 'breakpoint-composer-narrow' ? 4 : 0,
       clientWidth: projectRight - projectLeft, scrollWidth: projectRight - projectLeft,
       visible: name === 'breakpoint-composer-narrow' },
     conversationFontScalePercent: name === 'zoom-main-max-conversation-text' ? 140 : 100,
@@ -938,18 +938,18 @@ test('responsive境界では実DOM操作標的の最小寸法を測り小さい�
   assert.ok(invalid.failures.includes('breakpoint-composer-narrow layout buttons includes targets below the 44 CSS px minimum.'));
 });
 
-test('480 CSS pxでは短いSession検索ヒントと展開した構文説明が領域内に収まる', () => {
+test('480 CSS pxでは検索構文tooltipが測定できる範囲で表示される', () => {
   const samples = completeSnapshots();
   const sample = samples.find((item) => item.name === 'breakpoint-composer-narrow');
   assert.equal(assessLayoutSamples(samples).valid, true);
-  sample.sessionSearchHelpLayout.renderedLineCount = 0;
+  sample.sessionSearchHelpLayout.estimatedLineCount = 0;
   assert.ok(assessLayoutSamples(samples).failures.includes(
     'breakpoint-composer-narrow layout concise Session search help must fit its measured width without horizontal overflow.'));
-  sample.sessionSearchHelpLayout.renderedLineCount = 1;
-  sample.sessionSearchSyntaxLayout.open = false;
+  sample.sessionSearchHelpLayout.estimatedLineCount = 1;
+  sample.sessionSearchSyntaxLayout.tooltipAvailable = false;
   assert.ok(assessLayoutSamples(samples).failures.includes(
     'breakpoint-composer-narrow layout expanded Session search syntax must remain reachable within the sidebar without horizontal overflow.'));
-  sample.sessionSearchSyntaxLayout.open = true;
+  sample.sessionSearchSyntaxLayout.tooltipAvailable = true;
   sample.sessionSearchSyntaxLayout.scrollWidth = sample.sessionSearchSyntaxLayout.clientWidth + 10;
   assert.ok(assessLayoutSamples(samples).failures.includes(
     'breakpoint-composer-narrow layout expanded Session search syntax must remain reachable within the sidebar without horizontal overflow.'));

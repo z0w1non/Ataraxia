@@ -35,6 +35,30 @@ for (const { platform, root, project, sibling } of [
   });
 }
 
+test('session directory deletion is restricted to valid direct children and refuses active markers', async () => {
+  const inspected = [];
+  const removed = [];
+  let entries = [];
+  const adapter = createNodeFileSystemAdapter({
+    pathApi: createNodePathAdapter({ platform: 'linux' }).pathApi,
+    inspectDirectory: async (target) => {
+      inspected.push(target);
+      return { isDirectory: () => true, isSymbolicLink: () => false, isFile: () => false };
+    },
+    readDirectory: async () => entries,
+    removePath: async (target, options) => removed.push([target, options]),
+  });
+  const root = '/synthetic/projects/Alpha/sessions';
+  const session = `${root}/session-20261213-120000-12345678`;
+  await adapter.removeSessionDirectory(root, session);
+  assert.deepEqual(removed, [[session, { recursive: true, force: false }]]);
+  await assert.rejects(adapter.removeSessionDirectory(root, `${root}/nested/session-20261213-120000-12345678`), { code: 'UNSAFE_SESSION_PATH' });
+  entries = [{ name: '.ataraxia-run.lock' }];
+  await assert.rejects(adapter.removeSessionDirectory(root, session), { code: 'SESSION_BUSY' });
+  assert.equal(removed.length, 1);
+  assert.deepEqual(inspected.slice(0, 2), [root, session]);
+});
+
 for (const { platform, filePath, temporaryPath } of [
   { platform: 'win32', filePath: 'C:\\synthetic\\project.json', temporaryPath: 'C:\\synthetic\\.project.json.path-id.tmp' },
   { platform: 'darwin', filePath: '/synthetic/project.json', temporaryPath: '/synthetic/.project.json.path-id.tmp' },

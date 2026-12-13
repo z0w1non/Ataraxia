@@ -29,6 +29,22 @@ test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナ�
     '検索欄はページ切替対象の外で上部に固定してください');
   assert.doesNotMatch(html, /<label for="settings-search">/u, '検索入力へ重複ラベルを付けないでください');
   assert.doesNotMatch(html, /id="app-title"|id="app-description"/u);
+  const tabIcons = ['dialog-text', 'settings', 'side-chat', 'run-task', 'menu', 'checkbox-checked', 'import', 'search'];
+  const tabs = [...html.matchAll(/<button id="settings-tab-[^"]+"[^>]*>/gu)].map(([tag]) => tag);
+  assert.equal(tabs.length, tabIcons.length, '設定タブの一覧を維持してください');
+  for (const [index, icon] of tabIcons.entries()) assert.match(tabs[index], new RegExp(`data-icon="${icon}"`, 'u'));
+  assert.match(styles, /#settings-navigation \[role="tab"\]\[data-icon\]::before\s*\{[^}]*background-color:\s*currentColor;[^}]*mask-size:\s*contain;/u,
+    '設定タブのアイコンを共有SVGスタイルで描画してください');
+  for (const icon of tabIcons) assert.match(styles, new RegExp(`settings-navigation \\[role="tab"\\]\\[data-icon="${icon}"\\]::before[^}]*ui-icons/${icon}\\.svg`, 'u'));
+});
+
+test('設定検索と状態表示の領域は背景を透過する', () => {
+  assert.equal(/#settings-search-area\s*\{[^}]*background:\s*transparent;/su.test(styles), true,
+    '設定検索領域の面を透過する');
+  assert.equal(/\.search-input:has\(>\s*input#settings-search\)\s*\{[^}]*background:\s*transparent;/su.test(styles), true,
+    '設定検索入力の外枠だけ背景を透過する');
+  assert.equal(/#settings-search-status,\s*#model-settings-status,\s*#application-config-status\s*\{[^}]*background:\s*transparent;/su.test(styles), true,
+    '設定の検索・モデル・全設定状態表示を透過する');
 });
 
 test('ショートカットはローカライズされたHelpメニューからモーダル表示する', () => {

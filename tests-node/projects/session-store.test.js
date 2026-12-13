@@ -106,6 +106,13 @@ function createSessionDependencies() {
       directories.set(root, directories.get(root).filter((entry) => entry.name !== directory.slice(directory.lastIndexOf('/') + 1)));
       for (const entry of [...files.keys()].filter((file) => file.startsWith(`${directory}/`))) files.delete(entry);
     },
+    async removeSessionDirectory(root, directory) {
+      assert.equal(directory.slice(0, directory.lastIndexOf('/')), root);
+      const dirs = [...directories.keys()].filter((entry) => entry === directory || entry.startsWith(`${directory}/`));
+      for (const entry of dirs) directories.delete(entry);
+      directories.set(root, directories.get(root).filter((entry) => entry.name !== directory.slice(directory.lastIndexOf('/') + 1)));
+      for (const entry of [...files.keys()].filter((file) => file.startsWith(`${directory}/`))) files.delete(entry);
+    },
   };
   let failSessionMetadataWrite = false;
   const paths = {
@@ -358,6 +365,29 @@ test('creates a complete session through a hidden staging directory', async () =
   });
   assert.equal([...dependencies.directories.keys()].some((entry) => entry.includes('.pending-')), false);
   assert.equal([...dependencies.files.keys()].some((entry) => entry.endsWith('.ataraxia-session-owner')), false);
+});
+
+test('renames a session title and deletes only the requested inactive session', async () => {
+  const dependencies = createSessionDependencies();
+  const store = createTestStore(dependencies);
+  const session = await store.createSession('Alpha', 'Original title');
+  const renamed = await store.renameSession('Alpha', session.id, '  New   title  ');
+  assert.equal(renamed.title, 'New title');
+  const metadata = dependencies.files.get(`/data/projects/Alpha/sessions/${session.id}/session.json`);
+  assert.equal(metadata.title_source, 'user');
+  assert.equal(metadata.extension_data, undefined);
+  await store.deleteSession('Alpha', session.id);
+  assert.deepEqual(await store.listSessions('Alpha'), []);
+});
+
+test('refuses to delete a session owned by an active workflow', async () => {
+  const dependencies = createSessionDependencies();
+  const activeSessionRegistry = new Set();
+  const store = createTestStore(dependencies, { activeSessionRegistry });
+  const session = await store.createSession('Alpha', 'Active session');
+  activeSessionRegistry.add(`alpha\0${session.id}`);
+  await assert.rejects(store.deleteSession('Alpha', session.id), { code: 'SESSION_ACTIVITY_ACTIVE' });
+  assert.equal((await store.listSessions('Alpha')).length, 1);
 });
 
 test('generated Session title is saved once with agent provenance and preserves unrelated metadata', async () => {

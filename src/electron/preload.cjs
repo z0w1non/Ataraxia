@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld(
       search: (query) => ipcRenderer.invoke('ataraxia:sessions:search', query),
       recent: () => ipcRenderer.invoke('ataraxia:sessions:recent'),
       create: (projectName, title) => ipcRenderer.invoke('ataraxia:sessions:create', projectName, title),
+      rename: (projectName, sessionId, title) => ipcRenderer.invoke('ataraxia:sessions:rename', projectName, sessionId, title),
+      delete: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:sessions:delete', projectName, sessionId),
       branch: (projectName, sessionId, entryIndex) => ipcRenderer.invoke(
         'ataraxia:sessions:branch', projectName, sessionId, entryIndex,
       ),

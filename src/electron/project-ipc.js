@@ -20,6 +20,8 @@ const cancelSessionSummaryChannel = 'ataraxia:sessions:summary:cancel';
 const restoreSessionSummaryChannel = 'ataraxia:sessions:summary:restore-previous';
 const recentSessionsChannel = 'ataraxia:sessions:recent';
 const createSessionChannel = 'ataraxia:sessions:create';
+const renameSessionChannel = 'ataraxia:sessions:rename';
+const deleteSessionChannel = 'ataraxia:sessions:delete';
 const branchSessionChannel = 'ataraxia:sessions:branch';
 const setSessionTagsChannel = 'ataraxia:sessions:set-tags';
 const setSessionStatusChannel = 'ataraxia:sessions:set-status';
@@ -625,6 +627,14 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
   ipcMain.handle(createSessionChannel, async (event, projectName, title) => {
     assertTrustedSender(event);
     return sessionApplication.createSession(projectName, title);
+  });
+  ipcMain.handle(renameSessionChannel, async (event, projectName, sessionId, title) => {
+    assertTrustedSender(event);
+    return sessionApplication.renameSession(projectName, sessionId, title);
+  });
+  ipcMain.handle(deleteSessionChannel, async (event, projectName, sessionId) => {
+    assertTrustedSender(event);
+    return sessionApplication.deleteSession(projectName, sessionId);
   });
   ipcMain.handle(branchSessionChannel, async (event, projectName, sessionId, entryIndex) => {
     assertTrustedSender(event);
@@ -1245,6 +1255,8 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     if (relatedConversationSearchApplication) ipcMain.removeHandler(searchRelatedConversationChannel);
     ipcMain.removeHandler(recentSessionsChannel);
     ipcMain.removeHandler(createSessionChannel);
+    ipcMain.removeHandler(renameSessionChannel);
+    ipcMain.removeHandler(deleteSessionChannel);
     ipcMain.removeHandler(branchSessionChannel);
     ipcMain.removeHandler(setSessionTagsChannel);
     ipcMain.removeHandler(setSessionStatusChannel);

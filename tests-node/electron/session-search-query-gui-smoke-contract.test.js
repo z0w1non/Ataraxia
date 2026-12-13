@@ -24,8 +24,12 @@ test('可視GUI smokeは説明文にある検索構文を実入力し対象Sessi
     '検索完了後に両結果一覧のbusy解除を可視smokeで確認してください');
   assert.match(source, /sessionSearchHelpLayout/u,
     '狭幅WindowのSession検索ヘルプ実配置をElectron DOMから計測してください');
-  assert.match(source, /sessionSearchSyntaxLayout[\s\S]{0,220}sessionSearchSyntaxRects/u,
-    '長い検索構文は狭幅smokeでDisclosureを開き実際に計測してください');
+  assert.match(source, /sessionSearchSyntaxLayout[\s\S]{0,600}tooltipAvailable/u,
+    '検索入力に構文tooltipが提供されていることを測定してください');
+  assert.match(source, /syntaxTrigger\.dispatchEvent\(new PointerEvent\('pointerover'[\s\S]{0,500}shared-tooltip/u,
+    '削除済みのヘルプDisclosureではなく、検索入力から共有tooltipを表示してください');
+  assert.doesNotMatch(source, /document\.querySelector\('#session-search-syntax-trigger'\)/u,
+    '廃止済みの検索構文triggerをsmokeで参照しないでください');
   assert.match(source, /createRange\(\)[\s\S]{0,400}getClientRects\(\)/u,
     '検索ヘルプの描画行数をtext Rangeの実矩形から数えてください');
 });

@@ -65,6 +65,20 @@ test('通常・主操作・破壊操作それぞれにhoverと押下の完成色
   assert.match(declarations('#model-profile-delete-confirm:active,\nbutton.danger:active'), /background:\s*#76262d/iu);
 });
 
+test('設定と回答の続きボタンは共通の無効ボタン配色を使う', async () => {
+  const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
+  for (const id of ['settings-view-toggle', 'continue-reporter']) {
+    const button = new RegExp(`<button[^>]*id="${id}"[^>]*>`, 'u').exec(html)?.[0] ?? '';
+    assert.match(button, /class="[^"]*icon-button-standard-tone/u, `${id}は共通トーンを使う`);
+  }
+
+  const disabled = declarationsContaining('button:disabled,');
+  assert.match(disabled, /background:\s*transparent/u);
+  assert.match(disabled, /color:\s*var\(--secondary-text/u);
+  assert.doesNotMatch(styles, /button\.icon-button-standard-tone:disabled/u,
+    '共通トーンが無効時の意味色を上書きしない');
+});
+
 test('select本体と選択肢は共有テーマの通常・hover・選択・無効状態を持つ', async () => {
   const selectHover = declarations('select:hover');
   assert.match(selectHover, /background:\s*var\(--icon-hover/u);
@@ -129,12 +143,16 @@ test('共有プルダウンは選択文字列と展開アイコンを同じ領�
   assert.match(pickerIcon, /margin-block:\s*auto\s*;/u);
 });
 
-test('テキスト入力・textarea・検索欄はhover/focusで控えめなテーマ境界を示す', async () => {
+test('テキスト入力と検索欄はhover/focus、textareaはhover時だけテーマ境界を示す', async () => {
   const textFieldState = declarationsContaining('input:not([type="checkbox"]):not([type="radio"])');
   assert.match(textFieldState, /border-color:\s*var\(--accent/u);
-  assert.match(declarationsContaining('.search-input:has(input[type="search"]:hover)'),
+  assert.match(declarationsContaining('.search-input:has(input[type="search"]:hover:not(:focus))'),
     /border-color:\s*var\(--accent/u);
-  assert.match(declarations('.search-input:focus-within'), /border-color:\s*var\(--accent/u);
+  assert.doesNotMatch(styles, /\.search-input:focus-within\s*\{[^}]*border-color:\s*var\(--accent/u,
+    '検索欄の入力中に枠線色を強調しない');
+  assert.match(declarationsContaining('textarea:not(:disabled):hover'), /border-color:\s*var\(--accent/u);
+  assert.doesNotMatch(styles, /textarea:not\(:disabled\):focus/u,
+    'textareaのfocusだけで境界色を変えない');
 
   const themeSource = (await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
   const { themes } = JSON.parse(themeSource);
@@ -175,7 +193,7 @@ test('無効状態は全コントロールで可読性を保ち、hoverやactive
     '.project-sessions button[aria-pressed="true"]:disabled,', '.project-sessions button[aria-pressed="true"]:disabled:hover']) {
     assert.ok(styles.includes(selector), `disabled style does not cover ${selector}`);
   }
-  assert.match(disabledButtons, /background:\s*var\(--panel/u);
+  assert.match(disabledButtons, /background:\s*transparent/u);
   assert.match(disabledButtons, /color:\s*var\(--secondary-text/u);
   assert.match(disabledButtons, /border-style:\s*dashed/u);
   assert.doesNotMatch(styles, /textarea:disabled,\s*button:disabled\s*\{[^}]*opacity:\s*0\.55/u);
@@ -203,7 +221,7 @@ test('選択中Session行の押下状態はテーマの押下色を使い、無�
   assert.match(selectedActive, /background:\s*var\(--accent-pressed/u);
   assert.match(selectedActive, /color:\s*var\(--accent-text/u);
   assert.match(declarationsContaining('.project-sessions button[aria-pressed="true"]:disabled:hover'),
-    /background:\s*var\(--panel/u);
+    /background:\s*transparent/u);
 });
 
 test('keyboard focus-visibleは共有accent色の3px輪郭と外側offsetで見分けられる', () => {

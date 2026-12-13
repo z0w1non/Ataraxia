@@ -50,6 +50,14 @@ export function createSessionApplication(sessionStore, { createBranchId } = {}) 
       const branchId = `branch-${String(createBranchId()).replaceAll('-', '').toLowerCase()}`;
       return toSessionView(await sessionStore.createSessionBranch(projectName, sourceSessionId, entryIndex, branchId));
     },
+    async renameSession(projectName, sessionId, title) {
+      if (typeof sessionStore.renameSession !== 'function') throw new TypeError('Session store does not support renaming.');
+      return toSessionView(await sessionStore.renameSession(projectName, sessionId, title));
+    },
+    async deleteSession(projectName, sessionId) {
+      if (typeof sessionStore.deleteSession !== 'function') throw new TypeError('Session store does not support deletion.');
+      return sessionStore.deleteSession(projectName, sessionId);
+    },
     async setTags(projectName, sessionId, input) {
       if (typeof sessionStore.setSessionTags !== 'function') throw new TypeError('Session store does not support tag updates.');
       const tags = normalizeSessionTags(input);

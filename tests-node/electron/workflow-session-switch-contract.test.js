@@ -28,4 +28,8 @@ test('実行中Sessionから移動しても新しいComposerや会話表示を�
     '失敗したReporter継続は空Composerを維持し、同じ完了Reporter状態から再実行できるようにしてください');
   assert.match(submit, /activeWorkflowSessionKeys\.delete\(sessionKey\(submittedSession\)\)/u,
     '成功・失敗いずれでも実行中状態を解除してください');
+  assert.match(submit, /let restoreFocus = false;/u,
+    'Composerの送信処理内でフォーカス復帰状態を宣言してください');
+  assert.match(submit, /finally\s*\{[\s\S]*?if\s*\(restoreFocus\)\s*conversationRequest\.focus\(\)/u,
+    'Composerのフォーカス復帰状態を同じ送信処理内で利用してください');
 });

@@ -62,6 +62,28 @@
           <button id="project-delete-confirm" class="danger" type="button">プロジェクトを削除する</button>
         </div>
       </dialog>
+      <dialog id="session-rename-dialog" aria-labelledby="session-rename-title" aria-describedby="session-rename-message">
+        <h2 id="session-rename-title">セッション名を変更</h2>
+        <p id="session-rename-message"></p>
+        <form id="session-rename-form">
+          <label for="session-rename-input">新しいセッション名</label>
+          <input id="session-rename-input" required maxlength="64" autocomplete="off">
+          <div class="quick-request-actions">
+            <button id="session-rename-cancel" type="button" autofocus>キャンセル</button>
+            <button id="session-rename-save" type="submit">変更する</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="session-delete-dialog" class="confirmation-dialog" aria-labelledby="session-delete-title" aria-describedby="session-delete-description session-delete-message">
+        <h2 id="session-delete-title">セッションを削除しますか？</h2>
+        <p id="session-delete-description">セッションと保存された会話・作業データを削除します。この操作は元に戻せません。</p>
+        <p id="session-delete-message"></p>
+        <p id="session-delete-status" role="status" aria-live="polite"></p>
+        <div class="quick-request-actions">
+          <button id="session-delete-cancel" type="button" autofocus>キャンセル</button>
+          <button id="session-delete-confirm" class="danger" type="button">セッションを削除する</button>
+        </div>
+      </dialog>
       <div id="app-workspace">
       <p id="project-status" class="operation-toast" role="status" aria-live="polite" aria-atomic="true" hidden></p>
       <div id="primary-view" role="region" aria-label="主作業領域" tabindex="-1">
@@ -85,9 +107,11 @@
       </nav>
       <section id="conversation-panel" aria-label="会話">
         <header>
-          <button id="settings-view-toggle" class="icon-button" data-icon="settings" type="button" aria-label="設定を開く" data-tooltip="設定を開く (Ctrl+,)" aria-keyshortcuts="Control+," aria-expanded="false" aria-controls="settings-panel"></button>
+          <div id="conversation-header-row">
+            <p id="selected-session" data-persistent-status="true" role="status" aria-live="polite">セッションを選択していません。</p>
+            <button id="settings-view-toggle" class="icon-button icon-button-standard-tone" data-icon="settings" type="button" aria-label="設定を開く" data-tooltip="設定を開く (Ctrl+,)" aria-keyshortcuts="Control+," aria-expanded="false" aria-controls="settings-panel"></button>
+          </div>
         </header>
-        <p id="selected-session" data-persistent-status="true" role="status" aria-live="polite">セッションを選択していません。</p>
         <div id="conversation-session-controls" role="group" aria-label="セッション操作" hidden>
         <p id="workflow-status" data-persistent-status="true" role="status" aria-live="polite" aria-atomic="true"></p>
         <div class="conversation-header-actions">
@@ -110,9 +134,9 @@
         <ol id="conversation-entries" aria-label="会話履歴"></ol>
         <form id="conversation-form" novalidate>
           <div id="conversation-composer-tools" class="conversation-header-actions" role="group" aria-label="依頼入力の補助操作">
-            <button id="expand-composer" type="button" hidden>入力欄を拡大</button>
-            <button id="compare-text-revision" type="button" data-tooltip="現在の依頼文と変更案を左右で比較します。比較だけでは送信・保存せず、選んだ変更案だけを入力欄へ反映できます。" disabled>文章を比較</button>
-            <button id="prompt-autocomplete" type="button" disabled>文章を補完</button>
+            <button id="expand-composer" class="icon-button" data-icon="dialog-up" type="button" aria-label="入力欄を拡大" data-tooltip="入力欄を拡大" hidden></button>
+            <button id="compare-text-revision" class="icon-button" data-icon="compare-text" type="button" aria-label="文章を比較" data-tooltip="現在の依頼文と変更案を左右で比較します。比較だけでは送信・保存せず、選んだ変更案だけを入力欄へ反映できます。" disabled></button>
+            <button id="prompt-autocomplete" class="icon-button" data-icon="continue-response" type="button" aria-label="文章を補完" data-tooltip="文章を補完" disabled></button>
             <button id="emoji-picker-open" class="icon-button" data-icon="emoji-picker" type="button" aria-label="絵文字を挿入" data-tooltip="絵文字を挿入" disabled></button>
           </div>
           <div id="conversation-composer-row">
@@ -126,7 +150,7 @@
             <p id="request-queue-status" data-persistent-status="true" role="status" aria-live="polite"></p>
             <ol id="request-queue-list" aria-label="順番待ちの依頼"></ol>
           </section>
-          <button id="continue-reporter" class="icon-button" data-icon="continue-response" type="submit" formnovalidate aria-label="回答の続きを生成" data-tooltip="回答の続きを生成" disabled></button>
+          <button id="continue-reporter" class="icon-button icon-button-standard-tone" data-icon="continue-response" type="submit" formnovalidate aria-label="回答の続きを生成" data-tooltip="回答の続きを生成" disabled></button>
           <fieldset id="workspace-reference-tools" disabled>
             <legend>参考文書の添付</legend>
           <button id="workspace-reference-pick" class="icon-button" data-icon="attach-file" type="button" aria-label="workspace文書を選択" data-tooltip="workspace文書を選択"></button>
@@ -526,14 +550,14 @@
           <button id="settings-close" class="icon-button" data-icon="dialog-close" type="button" aria-label="生成画面に戻る" data-tooltip="生成画面に戻る" hidden></button>
         </div>
         <nav id="settings-navigation" role="tablist" aria-label="設定項目" aria-orientation="vertical">
-          <button id="settings-tab-display" role="tab" aria-selected="true" aria-controls="settings-page-display" data-settings-page="display">表示設定</button>
-          <button id="settings-tab-application" role="tab" aria-selected="false" aria-controls="settings-page-application" data-settings-page="application" tabindex="-1">アプリケーション</button>
-          <button id="settings-tab-model-connection" role="tab" aria-selected="false" aria-controls="settings-page-model-connection" data-settings-page="model-connection" tabindex="-1">モデル接続</button>
-          <button id="settings-tab-generation" role="tab" aria-selected="false" aria-controls="settings-page-generation" data-settings-page="generation" tabindex="-1">生成設定</button>
-          <button id="settings-tab-mcp" role="tab" aria-selected="false" aria-controls="settings-page-mcp" data-settings-page="mcp" tabindex="-1">MCPサーバー連携</button>
-          <button id="settings-tab-command-policy" role="tab" aria-selected="false" aria-controls="settings-page-command-policy" data-settings-page="command-policy" tabindex="-1">グローバルなコマンド許可規則</button>
-          <button id="settings-tab-openapi" role="tab" aria-selected="false" aria-controls="settings-page-openapi" data-settings-page="openapi" tabindex="-1">OpenAPI連携</button>
-          <button id="settings-tab-web-search" role="tab" aria-selected="false" aria-controls="settings-page-web-search" data-settings-page="web-search" tabindex="-1">Web検索設定</button>
+          <button id="settings-tab-display" role="tab" aria-selected="true" aria-controls="settings-page-display" data-settings-page="display" data-icon="dialog-text">表示設定</button>
+          <button id="settings-tab-application" role="tab" aria-selected="false" aria-controls="settings-page-application" data-settings-page="application" data-icon="settings" tabindex="-1">アプリケーション</button>
+          <button id="settings-tab-model-connection" role="tab" aria-selected="false" aria-controls="settings-page-model-connection" data-settings-page="model-connection" data-icon="side-chat" tabindex="-1">モデル接続</button>
+          <button id="settings-tab-generation" role="tab" aria-selected="false" aria-controls="settings-page-generation" data-settings-page="generation" data-icon="run-task" tabindex="-1">生成設定</button>
+          <button id="settings-tab-mcp" role="tab" aria-selected="false" aria-controls="settings-page-mcp" data-settings-page="mcp" data-icon="menu" tabindex="-1">MCPサーバー連携</button>
+          <button id="settings-tab-command-policy" role="tab" aria-selected="false" aria-controls="settings-page-command-policy" data-settings-page="command-policy" data-icon="checkbox-checked" tabindex="-1">グローバルなコマンド許可規則</button>
+          <button id="settings-tab-openapi" role="tab" aria-selected="false" aria-controls="settings-page-openapi" data-settings-page="openapi" data-icon="import" tabindex="-1">OpenAPI連携</button>
+          <button id="settings-tab-web-search" role="tab" aria-selected="false" aria-controls="settings-page-web-search" data-settings-page="web-search" data-icon="search" tabindex="-1">Web検索設定</button>
         </nav>
         <div id="settings-content">
         <div id="settings-search-area">

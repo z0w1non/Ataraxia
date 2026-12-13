@@ -19,6 +19,7 @@ test('Quick Request編集はmenu内のボタンからdialogとして開き、Exp
   const ui = await read('../../src/electron/project-ui.js');
   assert.ok(/createQuickRequestManager\(projectName,\s*openButton,\s*returnFocus\)/u.test(ui), '管理dialogを起動buttonへ関連付けてください');
   assert.ok(/document\.createElement\('dialog'\)[\s\S]{0,160}quick-request-manager/u.test(ui), 'Quick Request管理をdialogにしてください');
+  assert.ok(/dialog\.id = `quick-request-manager-\$\{projectName\}`/u.test(ui), '管理dialogをアクセシビリティ監査で識別してください');
   assert.ok(!/document\.createElement\('details'\)[\s\S]{0,100}quick-request-manager/u.test(ui), 'Quick RequestにExpanderを使わないでください');
   assert.ok(/quickRequestManageButton\.textContent\s*=\s*translate\('クイックリクエストを管理'\)/u.test(ui), '明示的な管理buttonを設けてください');
   assert.ok(/openButton\?\.addEventListener\('click',[\s\S]{0,180}dialog\.showModal\(\)/u.test(ui), '管理buttonからmodalを開いてください');
@@ -49,18 +50,44 @@ test('Composer、emoji、Session名の配置を共通規則で明示する', asy
 test('Projectのrenameはdetailsや行内フォームではなくdialogで完結する', async () => {
   const ui = await read('../../src/electron/project-ui.js');
   assert.ok(/const renameDialog = document\.createElement\('dialog'\)/u.test(ui), '名前変更dialogを生成してください');
+  assert.ok(/renameDialog\.id = `project-rename-dialog-\$\{name\}`/u.test(ui), 'smoke・アクセシビリティ監査用にdialogを識別してください');
   assert.ok(/renameButton\.addEventListener\('click',[\s\S]{0,180}renameDialog\.showModal\(\)/u.test(ui), 'menu項目からmodalを開いてください');
   assert.ok(/renameDialog\.append\(renameTitle,\s*renameForm\)/u.test(ui), '入力フォームをdialogに帰属させてください');
   assert.doesNotMatch(ui, /item\.append\([^;]*renameForm/u, '名前変更フォームをProject行へ折りたたみ配置しないでください');
   assert.match(ui, /renameCancel\.addEventListener\('click',[\s\S]{0,100}renameDialog\.close/u);
 });
 
+test('GUI smokeのProject renameはdialogを開閉してから保存する', async () => {
+  const main = await read('../../src/electron/main.js');
+  const start = main.indexOf('const renameResult = await mainWindow.webContents.executeJavaScript');
+  const end = main.indexOf("reportGuiSmokeStage('Project名称変更')", start);
+  const flow = main.slice(start, end);
+  assert.match(flow, /const renameDialog = row\.querySelector\('\.project-rename-dialog'\)/u);
+  assert.match(flow, /renameButton\.click\(\)[\s\S]{0,400}renameDialog\?\.open/u);
+  assert.match(flow, /renameCancel\?\.click\(\)[\s\S]{0,240}!renameDialog\.open/u);
+  assert.doesNotMatch(flow, /form\.hidden/u, 'dialogの状態はhiddenではなくopenで検査してください');
+});
+
 test('プロジェクトmenu内の操作は枠線なしで中央揃えし、アイコンを読みやすい大きさにする', async () => {
   const css = await read('../../src/electron/styles.css');
-  assert.match(css, /\.project-context-menu\[popover\] > button\s*\{[^}]*align-items:\s*center;[^}]*border:\s*0/su);
+  assert.match(css, /\.project-context-menu\[popover\] > button,\s*\.project-context-menu\[popover\] \.context-submenu-items > button,\s*\.project-context-menu\[popover\] \.session-menu-group > button,\s*\.project-context-menu\[popover\] \.session-flag-actions > button\s*\{[^}]*align-items:\s*center;[^}]*border:\s*0/su);
   assert.match(css, /\.project-context-menu button\[data-icon\]::before\s*\{[^}]*height:\s*1\.35rem;[^}]*width:\s*1\.35rem/su);
   assert.doesNotMatch(css, /\.project-context-menu[^\{]*details|\.project-context-menu[^\{]*summary/u,
     'menu階層にdisclosureを使わないでください');
+});
+
+test('Projectコンテキストメニューの操作は意味に合う左側SVGアイコンを持つ', async () => {
+  const renderer = await read('../../src/electron/project-ui.js');
+  for (const [control, icon] of [
+    ['deleteProjectButton', 'trash'], ['renameButton', 'rename-project'], ['createSessionButton', 'new-session'],
+    ['importConversationButton', 'import'], ['importPromptPresetsButton', 'import'],
+    ['promptVersionsButton', 'side-chat'], ['importMstyButton', 'import'],
+    ['editKnowledgeNotesButton', 'dialog-text'], ['importKnowledgeNotesButton', 'import'],
+    ['quickRequestManageButton', 'session-prompt-button'],
+  ]) {
+    assert.match(renderer, new RegExp(`${control}\\.dataset\\.icon\\s*=\\s*'${icon}'`, 'u'), `${control}に${icon}アイコンを付与してください`);
+  }
+  assert.match(await read('../../src/electron/styles.css'), /project-context-menu button\[data-icon="session-prompt-button"\]::before[^}]*session-prompt-button\.svg/su);
 });
 
 test('Composer実行ボタンはQueue状態を含め可視テキストを一切持たない', async () => {

@@ -13,14 +13,31 @@ function deferred() {
 }
 
 function element(tagName = 'div') {
+  const listeners = new Map();
+  const styleValues = new Map();
   return {
     tagName: tagName.toUpperCase(), open: false,
-    children: [], dataset: {}, attributes: {},
+    children: [], dataset: {}, attributes: {}, listeners, style: {
+      set position(value) { styleValues.set('position', value); },
+      set positionArea(value) { styleValues.set('position-area', value); },
+      set left(value) { styleValues.set('left', value); },
+      set top(value) { styleValues.set('top', value); },
+      set visibility(value) { styleValues.set('visibility', value); },
+      removeProperty(name) { styleValues.delete(name); },
+      getPropertyValue(name) { return styleValues.get(name) ?? ''; },
+    },
+    showPopoverCalls: 0,
+    focusCalls: 0,
+    popoverOpen: false,
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = [...children]; },
     setAttribute(name, value) { this.attributes[name] = value; },
     getAttribute(name) { return this.attributes[name] ?? null; },
-    addEventListener() {},
+    addEventListener(name, listener) { listeners.set(name, listener); },
+    showPopover() { this.showPopoverCalls += 1; this.popoverOpen = true; },
+    matches(selector) { return selector === ':popover-open' && this.popoverOpen; },
+    getBoundingClientRect() { return { width: 240, height: 180 }; },
+    focus() { this.focusCalls += 1; },
     closest() { return { querySelector: () => this.archivedList }; },
     archivedList: { children: [], replaceChildren(...children) { this.children = [...children]; } },
   };
@@ -33,7 +50,9 @@ async function createRendererHarness() {
   const pending = [];
   const list = element();
   const sandbox = {
-    window: { ataraxia: { sessions: { list: () => {
+    innerWidth: 800,
+    innerHeight: 600,
+    window: { innerWidth: 800, innerHeight: 600, ataraxia: { sessions: { list: () => {
       const request = deferred(); pending.push(request); return request.promise;
     } } } },
     document: { createElement: (tagName) => element(tagName) },
@@ -170,9 +189,37 @@ test('頻繁なSession選択は常時表示し、状態と優先度は閉じたP
   assert.equal(actionsTrigger.getAttribute('popovertarget'), actions.id);
   assert.equal(actions.getAttribute('popover'), 'auto');
   const controls = actions.children[0];
-  const classificationLabels = controls.children.filter((child) =>
+  const identityGroup = controls.children.find((child) => child.dataset.sessionMenuGroup === 'identity');
+  const classificationLabels = identityGroup.children.filter((child) =>
     child.className === 'session-classification-control');
   assert.equal(classificationLabels.length, 2, '状態と優先度の両方を操作内で利用できる');
-  assert.equal(classificationLabels[0].children[0].dataset.sessionStatus, 'session-1');
-  assert.equal(classificationLabels[1].children[0].dataset.sessionPriority, 'session-1');
+  assert.equal(classificationLabels[0].children.find((child) => child.dataset.sessionStatus)?.dataset.sessionStatus, 'session-1');
+  assert.equal(classificationLabels[1].children.find((child) => child.dataset.sessionPriority)?.dataset.sessionPriority, 'session-1');
+});
+
+test('Session行の右クリックは親Projectへ伝播せず、同じ操作Popoverを画面内に開く', async () => {
+  const harness = await createRendererHarness();
+  const refresh = harness.refresh('Project', harness.list);
+  harness.pending[0].resolve(session('session-context', '操作対象'));
+  await refresh;
+
+  const row = harness.list.children[0];
+  const [ , trigger, actions] = row.children;
+  let prevented = false;
+  let stopped = false;
+  row.listeners.get('contextmenu')({
+    clientX: 790,
+    clientY: 590,
+    preventDefault() { prevented = true; },
+    stopPropagation() { stopped = true; },
+  });
+
+  assert.equal(prevented, true, 'ブラウザーとProjectの右クリックメニューを抑止する');
+  assert.equal(stopped, true, '右クリックが親Project操作へ伝播しない');
+  assert.equal(actions.showPopoverCalls, 1, '右クリックからSessionの共有Popoverを開く');
+  assert.equal(actions.style.getPropertyValue('position-area'), 'none');
+  assert.equal(actions.style.getPropertyValue('left'), '552px', '右端で画面内へ戻す');
+  assert.equal(actions.style.getPropertyValue('top'), '412px', '下端で画面内へ戻す');
+  assert.equal(actions.style.getPropertyValue('visibility'), '');
+  assert.equal(trigger.focusCalls, 1, '開いたメニューの操作トリガーへフォーカスする');
 });

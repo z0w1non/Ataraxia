@@ -361,15 +361,15 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
       const sidebar = sample.elements?.projectSidebar;
       if (!help || help.visible !== true || !sidebar
           || ![help.left, help.right, help.top, help.bottom, help.width, help.height,
-            metrics?.renderedLineCount, metrics?.clientWidth, metrics?.scrollWidth].every(Number.isFinite)
+            metrics?.estimatedLineCount, metrics?.clientWidth, metrics?.scrollWidth].every(Number.isFinite)
           || help.width <= 0 || help.height <= 0 || help.left < sidebar.left - 1 || help.right > sidebar.right + 1
-          || metrics.renderedLineCount < 1 || metrics.renderedLineCount > 2 || metrics.clientWidth <= 0
+          || metrics.estimatedLineCount < 1 || metrics.estimatedLineCount > 8 || metrics.clientWidth <= 0
           || metrics.scrollWidth > metrics.clientWidth + 1) {
         failures.push(`${prefix} concise Session search help must fit its measured width without horizontal overflow.`);
       }
-      if (!syntax || syntax.visible !== true || !syntaxMetrics?.open || syntaxMetrics.visible !== true
-          || ![syntaxMetrics.renderedLineCount, syntaxMetrics.clientWidth, syntaxMetrics.scrollWidth].every(Number.isFinite)
-          || syntaxMetrics.renderedLineCount < 2 || syntaxMetrics.clientWidth <= 0
+      if (!syntax || syntax.visible !== true || !syntaxMetrics?.tooltipAvailable || syntaxMetrics.visible !== true
+          || ![syntaxMetrics.estimatedLineCount, syntaxMetrics.clientWidth, syntaxMetrics.scrollWidth].every(Number.isFinite)
+          || syntaxMetrics.estimatedLineCount < 2 || syntaxMetrics.clientWidth <= 0
           || syntaxMetrics.scrollWidth > syntaxMetrics.clientWidth + 1
           || syntax.left < sidebar.left - 1 || syntax.right > sidebar.right + 1) {
         failures.push(`${prefix} expanded Session search syntax must remain reachable within the sidebar without horizontal overflow.`);

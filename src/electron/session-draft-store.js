@@ -18,6 +18,9 @@ export function createSessionDraftStore() {
       if (value) drafts.set(key, value);
       else drafts.delete(key);
     },
+    deleteSession(projectName, sessionId) {
+      return drafts.delete(sessionKey(projectName, sessionId));
+    },
     deleteProject(projectName) {
       if (typeof projectName !== 'string' || !projectName.trim()) throw new TypeError('Project draft identity is invalid.');
       let deleted = 0;

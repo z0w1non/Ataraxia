@@ -26,3 +26,12 @@ test('空の下書きを消し、Project削除時はそのProjectの下書きだ
   assert.equal(drafts.get('Research', 'session-b'), '');
   assert.equal(drafts.get('Writing', 'session-a'), 'draft C');
 });
+
+test('Session削除時はそのSessionの未送信下書きだけ破棄する', () => {
+  const drafts = createSessionDraftStore();
+  drafts.set('Research', 'session-a', 'to discard');
+  drafts.set('Research', 'session-b', 'keep');
+  assert.equal(drafts.deleteSession('Research', 'session-a'), true);
+  assert.equal(drafts.get('Research', 'session-a'), '');
+  assert.equal(drafts.get('Research', 'session-b'), 'keep');
+});

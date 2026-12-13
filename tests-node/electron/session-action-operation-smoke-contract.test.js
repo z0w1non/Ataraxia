@@ -13,6 +13,15 @@ test('Session管理操作の可視smokeは開示summaryを操作してから子�
     '非表示の管理操作をプログラムで直接展開しないでください');
 });
 
+test('Session状態smokeはdetailsではなく共有Popoverの表示状態を確認する', async () => {
+  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const flow = source.match(/const sessionActionDetails = openSessionActions\(currentSessionId\);[\s\S]*?Session classification controls did not become visible/u)?.[0] ?? '';
+  assert.match(flow, /sessionActionDetails\?\.matches\(':popover-open'\)/u,
+    '操作メニューの表示確認はnative Popover状態から行ってください');
+  assert.doesNotMatch(flow, /sessionActionDetails\?\.open/u,
+    'Popoverに存在しないdetails.openを参照しないでください');
+});
+
 test('英語localeの操作名・export smokeもSessionの親menuと横展開menuを操作する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const localeFlow = source.match(/const localeProjectRow = \[\.\.\.document\.querySelectorAll\('#project-list > li\[data-project-name\]'\)\][\s\S]*?const projectRow = currentProjectRow/u)?.[0] ?? '';

@@ -219,6 +219,16 @@ const projectDeleteMessage = document.querySelector('#project-delete-message');
 const projectDeleteStatus = document.querySelector('#project-delete-status');
 const projectDeleteCancel = document.querySelector('#project-delete-cancel');
 const projectDeleteConfirm = document.querySelector('#project-delete-confirm');
+const sessionRenameDialog = document.querySelector('#session-rename-dialog');
+const sessionRenameForm = document.querySelector('#session-rename-form');
+const sessionRenameInput = document.querySelector('#session-rename-input');
+const sessionRenameMessage = document.querySelector('#session-rename-message');
+const sessionRenameCancel = document.querySelector('#session-rename-cancel');
+const sessionDeleteDialog = document.querySelector('#session-delete-dialog');
+const sessionDeleteMessage = document.querySelector('#session-delete-message');
+const sessionDeleteStatus = document.querySelector('#session-delete-status');
+const sessionDeleteCancel = document.querySelector('#session-delete-cancel');
+const sessionDeleteConfirm = document.querySelector('#session-delete-confirm');
 const agentProfileManageOpen = document.querySelector('#agent-profile-manage-open');
 const agentProfileManageDialog = document.querySelector('#agent-profile-manage-dialog');
 const agentProfileManageForm = document.querySelector('#agent-profile-manage-form');
@@ -918,6 +928,7 @@ let pendingSessionBranchMap;
 let discardDraftDecision;
 let discardDraftReturnFocus;
 let pendingProjectDeletion;
+let pendingSessionManagement;
 
 function setPrimaryView(view) {
   const settingsVisible = view === 'settings';
@@ -1131,6 +1142,102 @@ projectDeleteConfirm.addEventListener('click', async () => {
         : translate('プロジェクトを削除できませんでした。プロジェクトの状態を確認してください。');
     projectDeleteConfirm.disabled = false;
     projectDeleteCancel.disabled = false;
+  }
+});
+
+function openSessionRename(projectName, session, trigger, list) {
+  pendingSessionManagement = { projectName, session, trigger, list };
+  sessionRenameDialog.returnValue = '';
+  sessionRenameMessage.textContent = formatUi`対象: ${projectName} / ${session.title}`;
+  sessionRenameInput.value = session.title;
+  sessionRenameDialog.showModal();
+  sessionRenameInput.focus();
+  sessionRenameInput.select();
+}
+
+function openSessionDelete(projectName, session, trigger, list) {
+  pendingSessionManagement = { projectName, session, trigger, list };
+  sessionDeleteDialog.returnValue = '';
+  sessionDeleteMessage.textContent = formatUi`対象: ${projectName} / ${session.title}`;
+  sessionDeleteStatus.textContent = '';
+  sessionDeleteConfirm.disabled = false;
+  sessionDeleteCancel.disabled = false;
+  sessionDeleteDialog.showModal();
+  sessionDeleteCancel.focus();
+}
+
+sessionRenameCancel.addEventListener('click', () => sessionRenameDialog.close('cancelled'));
+sessionRenameDialog.addEventListener('close', () => {
+  const renamed = sessionRenameDialog.returnValue === 'renamed';
+  const target = pendingSessionManagement;
+  if (!renamed && target?.trigger?.isConnected) target.trigger.focus();
+  if (!sessionDeleteDialog.open) pendingSessionManagement = undefined;
+});
+sessionRenameForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!pendingSessionManagement) return;
+  const { projectName, session, list, trigger } = pendingSessionManagement;
+  const save = sessionRenameForm.querySelector('[type="submit"]');
+  save.disabled = true;
+  try {
+    const renamed = await window.ataraxia.sessions.rename(projectName, session.id, sessionRenameInput.value);
+    if (selectedSession?.projectName === projectName && selectedSession.id === session.id) {
+      selectedSession.title = renamed.title;
+      selectedSessionStatus.textContent = formatUi`${projectName} / ${renamed.title}`;
+    }
+    sessionRenameDialog.close('renamed');
+    await Promise.all([refreshSessions(projectName, list), refreshRecentSessions()]);
+    projectStatus.textContent = translate('セッション名を変更しました。');
+    if (trigger?.isConnected) trigger.focus();
+  } catch (error) {
+    projectStatus.textContent = error?.code === 'SESSION_TITLE_INVALID'
+      ? translate('セッション名は1～64文字で入力してください。')
+      : translate('セッション名を変更できませんでした。');
+  } finally { save.disabled = false; }
+});
+
+sessionDeleteCancel.addEventListener('click', () => sessionDeleteDialog.close('cancelled'));
+sessionDeleteDialog.addEventListener('cancel', (event) => {
+  if (sessionDeleteConfirm.disabled) event.preventDefault();
+});
+sessionDeleteDialog.addEventListener('close', () => {
+  const deleted = sessionDeleteDialog.returnValue === 'deleted';
+  const target = pendingSessionManagement;
+  if (!deleted && target?.trigger?.isConnected) target.trigger.focus();
+  pendingSessionManagement = undefined;
+});
+sessionDeleteConfirm.addEventListener('click', async () => {
+  if (!pendingSessionManagement || sessionDeleteConfirm.disabled) return;
+  const { projectName, session, list } = pendingSessionManagement;
+  sessionDeleteConfirm.disabled = true;
+  sessionDeleteCancel.disabled = true;
+  try {
+    await window.ataraxia.sessions.delete(projectName, session.id);
+    sessionDraftStore.deleteSession(projectName, session.id);
+    if (selectedSession?.projectName === projectName && selectedSession.id === session.id) {
+      sessionSelectionRevision += 1;
+      clearPromptInspection();
+      selectedSession = undefined;
+      conversationSessionControls.hidden = true;
+      conversationRequest.value = '';
+      conversationRequest.disabled = true;
+      conversationSubmit.disabled = true;
+      selectedSessionStatus.textContent = translate('セッションが選択されていません。');
+      renderConversation({ entries: [] });
+      updatePromptAutocompleteAvailability();
+      expandedComposerController.updateVisibility();
+    }
+    sessionDeleteDialog.close('deleted');
+    await Promise.all([refreshSessions(projectName, list), refreshRecentSessions()]);
+    projectStatus.textContent = translate('セッションを削除しました。');
+  } catch (error) {
+    sessionDeleteStatus.textContent = error?.code === 'SESSION_ACTIVITY_ACTIVE'
+      ? translate('Workflow実行中のセッションは削除できません。')
+      : error?.code === 'SESSION_BUSY'
+        ? translate('復旧が必要な処理データがあるため削除できません。')
+        : translate('セッションを削除できませんでした。セッションの状態を確認してください。');
+    sessionDeleteConfirm.disabled = false;
+    sessionDeleteCancel.disabled = false;
   }
 });
 
@@ -1877,6 +1984,7 @@ function appendCodeCopyAction(container, text, entryIndex, candidateId = '') {
 function createQuickRequestManager(projectName, openButton, returnFocus) {
   const dialog = document.createElement('dialog');
   dialog.className = 'quick-request-manager';
+  dialog.id = `quick-request-manager-${projectName}`;
   const titleId = `quick-request-manager-title-${projectName}`;
   dialog.setAttribute('aria-labelledby', titleId);
   const heading = document.createElement('h2');
@@ -3937,7 +4045,9 @@ async function refreshSessions(projectName, list) {
     button.addEventListener('click', () => selectSession(projectName, session));
     const statusLabel = document.createElement('label');
     statusLabel.className = 'session-classification-control';
-    statusLabel.textContent = translate('状態');
+    statusLabel.dataset.icon = 'dialog-info';
+    const statusCaption = document.createElement('span');
+    statusCaption.textContent = translate('状態');
     const statusSelect = document.createElement('select');
     statusSelect.dataset.sessionStatus = session.id;
     statusSelect.setAttribute('aria-label', formatUi`${session.title}の状態`);
@@ -3954,10 +4064,12 @@ async function refreshSessions(projectName, list) {
       save: (value) => window.ataraxia.sessions.setStatus(projectName, session.id, value),
       success: 'セッション状態を保存しました。',
     }));
-    statusLabel.append(statusSelect);
+    statusLabel.append(statusCaption, statusSelect);
     const priorityLabel = document.createElement('label');
     priorityLabel.className = 'session-classification-control';
-    priorityLabel.textContent = translate('優先度');
+    priorityLabel.dataset.icon = 'dialog-warning';
+    const priorityCaption = document.createElement('span');
+    priorityCaption.textContent = translate('優先度');
     const prioritySelect = document.createElement('select');
     prioritySelect.dataset.sessionPriority = session.id;
     prioritySelect.setAttribute('aria-label', formatUi`${session.title}の優先度`);
@@ -3974,25 +4086,29 @@ async function refreshSessions(projectName, list) {
       save: (value) => window.ataraxia.sessions.setPriority(projectName, session.id, value),
       success: 'セッション優先度を保存しました。',
     }));
-    priorityLabel.append(prioritySelect);
+    priorityLabel.append(priorityCaption, prioritySelect);
     const createSessionSubmenu = (kind, label) => {
       const submenuId = `session-submenu-${kind}-${session.id.replace(/[^A-Za-z0-9_-]/gu, '-')}`;
       const trigger = document.createElement('button');
       trigger.type = 'button';
       trigger.className = 'session-submenu-trigger';
       trigger.dataset.sessionSubmenuTrigger = kind;
+      trigger.dataset.icon = kind === 'export' ? 'save-as' : 'settings';
       trigger.textContent = label;
       trigger.setAttribute('aria-haspopup', 'true');
       trigger.setAttribute('aria-expanded', 'false');
       const popover = document.createElement('div');
       const kindClass = kind === 'agent-profile' ? 'session-agent-profile'
         : kind === 'model-parameter-preset' ? 'session-model-parameter-preset' : 'session-export-menu';
-      popover.className = `session-submenu ${kindClass}`;
+      popover.className = `project-context-menu context-submenu session-submenu ${kindClass}`;
       popover.id = submenuId;
       popover.setAttribute('popover', 'auto');
       popover.setAttribute('role', 'group');
       popover.setAttribute('aria-label', formatUi`${session.title}: ${label}`);
       popover.dataset.sessionSubmenu = kind;
+      const items = document.createElement('div');
+      items.className = 'context-submenu-items';
+      popover.append(items);
       popover.addEventListener('toggle', (event) => {
         trigger.setAttribute('aria-expanded', String(event.newState === 'open'));
       });
@@ -4034,11 +4150,9 @@ async function refreshSessions(projectName, list) {
       trigger.addEventListener('blur', scheduleClose);
       popover.addEventListener('pointerenter', openSubmenu);
       popover.addEventListener('pointerleave', scheduleClose);
-      return { trigger, popover };
+      return { trigger, popover, items };
     };
-    const { trigger: exportMenuTrigger, popover: exportMenu } = createSessionSubmenu('export', translate('会話を書き出す'));
-    const exportActions = document.createElement('div');
-    exportActions.className = 'session-export-actions';
+    const { trigger: exportMenuTrigger, popover: exportMenu, items: exportActions } = createSessionSubmenu('export', translate('会話を書き出す'));
     for (const [format, label] of [
       ['json', translate('JSON')], ['jsonl', translate('JSONL（Ataraxia）')], ['training_jsonl', translate('学習用JSONL')],
       ['text', translate('テキスト')], ['markdown', translate('Markdown')], ['csv', translate('CSV')],
@@ -4088,9 +4202,9 @@ async function refreshSessions(projectName, list) {
       });
       exportActions.append(saveButton);
     }
-    exportMenu.append(exportActions);
     const importPromptsButton = document.createElement('button');
     importPromptsButton.type = 'button';
+    importPromptsButton.dataset.icon = 'import';
     importPromptsButton.dataset.importPromptPreset = '';
     importPromptsButton.dataset.sessionId = session.id;
     importPromptsButton.textContent = translate('プロンプトを取り込む');
@@ -4100,6 +4214,8 @@ async function refreshSessions(projectName, list) {
     }, importPromptsButton));
     const promptVersionsButton = document.createElement('button');
     promptVersionsButton.type = 'button';
+    promptVersionsButton.dataset.icon = 'side-chat';
+    promptVersionsButton.dataset.icon = 'side-chat';
     promptVersionsButton.dataset.promptVersions = 'session';
     promptVersionsButton.dataset.promptVersionSessionId = session.id;
     promptVersionsButton.textContent = translate('共通プロンプトの履歴');
@@ -4109,17 +4225,20 @@ async function refreshSessions(projectName, list) {
     }, promptVersionsButton));
     const managePersonalMemoriesButton = document.createElement('button');
     managePersonalMemoriesButton.type = 'button';
+    managePersonalMemoriesButton.dataset.icon = 'project-prompt-button';
+    managePersonalMemoriesButton.dataset.icon = 'project-prompt-button';
     managePersonalMemoriesButton.dataset.managePersonalMemories = '';
     managePersonalMemoriesButton.textContent = translate('個人メモリを管理');
     managePersonalMemoriesButton.setAttribute('aria-label', formatUi`${session.title}から個人メモリを管理する`);
     managePersonalMemoriesButton.addEventListener('click', () => openPersonalMemoryManagement(managePersonalMemoriesButton));
-    const { trigger: agentProfileTrigger, popover: agentProfileDetails } = createSessionSubmenu('agent-profile', translate('作業プロフィールを選択'));
+    const { trigger: agentProfileTrigger, popover: agentProfileDetails, items: agentProfileItems } = createSessionSubmenu('agent-profile', translate('作業プロフィールを選択'));
     const agentProfileSelect = document.createElement('select');
     agentProfileSelect.setAttribute('aria-label', formatUi`${session.title}の作業プロフィール`);
     const agentProfileStatus = document.createElement('span');
     agentProfileStatus.setAttribute('role', 'status');
     const agentProfileSave = document.createElement('button');
     agentProfileSave.type = 'button';
+    agentProfileSave.dataset.icon = 'save';
     agentProfileSave.textContent = translate('選択を保存');
     agentProfileDetails.addEventListener('toggle', async (event) => {
       if (event.newState !== 'open' || agentProfileSelect.options.length) return;
@@ -4152,14 +4271,15 @@ async function refreshSessions(projectName, list) {
       } catch { agentProfileStatus.textContent = translate('選択を保存できませんでした。プロフィールの存在を確認してください。'); }
       finally { agentProfileSave.disabled = false; }
     });
-    agentProfileDetails.append(agentProfileSelect, agentProfileSave, agentProfileStatus);
-    const { trigger: parameterPresetTrigger, popover: parameterPresetDetails } = createSessionSubmenu('model-parameter-preset', translate('モデルパラメータを選択'));
+    agentProfileItems.append(agentProfileSelect, agentProfileSave, agentProfileStatus);
+    const { trigger: parameterPresetTrigger, popover: parameterPresetDetails, items: parameterPresetItems } = createSessionSubmenu('model-parameter-preset', translate('モデルパラメータを選択'));
     const parameterPresetSelect = document.createElement('select');
     parameterPresetSelect.setAttribute('aria-label', formatUi`${session.title}のモデルパラメータプリセット`);
     const parameterPresetStatus = document.createElement('span');
     parameterPresetStatus.setAttribute('role', 'status');
     const parameterPresetSave = document.createElement('button');
     parameterPresetSave.type = 'button';
+    parameterPresetSave.dataset.icon = 'save';
     parameterPresetSave.textContent = translate('選択を保存');
     parameterPresetDetails.addEventListener('toggle', async (event) => {
       if (event.newState !== 'open' || parameterPresetSelect.options.length) return;
@@ -4183,19 +4303,22 @@ async function refreshSessions(projectName, list) {
       } catch { parameterPresetStatus.textContent = translate('選択を保存できませんでした。セッションの状態を確認してください。'); }
       finally { parameterPresetSave.disabled = false; }
     });
-    parameterPresetDetails.append(parameterPresetSelect, parameterPresetSave, parameterPresetStatus);
+    parameterPresetItems.append(parameterPresetSelect, parameterPresetSave, parameterPresetStatus);
     const editTagsButton = document.createElement('button');
     editTagsButton.type = 'button';
+    editTagsButton.dataset.icon = 'edit-last';
     editTagsButton.dataset.editSessionTags = session.id;
     editTagsButton.textContent = translate('タグを編集');
     editTagsButton.addEventListener('click', () => openSessionTags(projectName, session, editTagsButton, list));
     const manageSnapshotsButton = document.createElement('button');
     manageSnapshotsButton.type = 'button';
+    manageSnapshotsButton.dataset.icon = 'save-as';
     manageSnapshotsButton.dataset.manageSessionSnapshots = session.id;
     manageSnapshotsButton.textContent = translate('復帰点を管理');
     manageSnapshotsButton.addEventListener('click', () => openSessionSnapshotManagement(projectName, session, manageSnapshotsButton));
     const relatedConversationSearchButton = document.createElement('button');
     relatedConversationSearchButton.type = 'button';
+    relatedConversationSearchButton.dataset.icon = 'search';
     relatedConversationSearchButton.dataset.relatedConversationSearch = session.id;
     relatedConversationSearchButton.textContent = translate('関連する会話を意味検索');
     relatedConversationSearchButton.setAttribute('aria-label', formatUi`${session.title}の関連する会話を意味検索`);
@@ -4203,11 +4326,13 @@ async function refreshSessions(projectName, list) {
       openRelatedConversationSearch(projectName, session, relatedConversationSearchButton));
     const editSummaryButton = document.createElement('button');
     editSummaryButton.type = 'button';
+    editSummaryButton.dataset.icon = 'edit-last';
     editSummaryButton.dataset.editSessionSummary = session.id;
     editSummaryButton.textContent = translate('会話要約を編集');
     editSummaryButton.addEventListener('click', () => openSessionSummary(projectName, session, editSummaryButton));
     const restoreSummaryButton = document.createElement('button');
     restoreSummaryButton.type = 'button';
+    restoreSummaryButton.dataset.icon = 'continue-response';
     restoreSummaryButton.dataset.restoreSessionSummary = session.id;
     restoreSummaryButton.textContent = translate('直前の要約に戻す');
     restoreSummaryButton.addEventListener('click', () => restorePreviousSessionSummary(projectName, session, restoreSummaryButton));
@@ -4221,6 +4346,8 @@ async function refreshSessions(projectName, list) {
       const flagButton = document.createElement('button');
       flagButton.type = 'button';
       flagButton.dataset.sessionFlag = flag;
+      flagButton.dataset.icon = flag === 'pinned' ? (value ? 'checkbox-checked' : 'checkbox-unchecked')
+        : flag === 'unread' ? 'dialog-info' : 'folder-open';
       flagButton.dataset.sessionId = session.id;
       flagButton.textContent = label;
       flagButton.addEventListener('click', async () => {
@@ -4240,7 +4367,7 @@ async function refreshSessions(projectName, list) {
       sessionFlags.append(flagButton);
     }
     const sessionActions = document.createElement('div');
-    sessionActions.className = 'session-management-menu';
+    sessionActions.className = 'project-context-menu session-management-menu';
     sessionActions.id = `session-actions-${session.id}`;
     sessionActions.setAttribute('popover', 'auto');
     sessionActions.dataset.sessionActions = session.id;
@@ -4258,13 +4385,69 @@ async function refreshSessions(projectName, list) {
     sessionActionsSummary.setAttribute('popovertarget', sessionActions.id);
     sessionActions.addEventListener('toggle', (event) => {
       sessionActionsSummary.setAttribute('aria-expanded', String(event.newState === 'open'));
+      if (event.newState === 'closed') {
+        sessionActions.style.removeProperty('left');
+        sessionActions.style.removeProperty('top');
+        sessionActions.style.removeProperty('position-area');
+        sessionActions.style.removeProperty('visibility');
+      }
+    });
+    item.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (sessionActions.matches(':popover-open')) return;
+
+      sessionActions.style.position = 'fixed';
+      sessionActions.style.positionArea = 'none';
+      sessionActions.style.left = `${event.clientX}px`;
+      sessionActions.style.top = `${event.clientY}px`;
+      sessionActions.style.visibility = 'hidden';
+      sessionActions.showPopover();
+      const bounds = sessionActions.getBoundingClientRect();
+      sessionActions.style.left = `${Math.max(8, Math.min(event.clientX, innerWidth - bounds.width - 8))}px`;
+      sessionActions.style.top = `${Math.max(8, Math.min(event.clientY, innerHeight - bounds.height - 8))}px`;
+      sessionActions.style.visibility = '';
+      sessionActionsSummary.focus();
     });
     const sessionActionControls = document.createElement('div');
     sessionActionControls.className = 'session-management-controls';
-    sessionActionControls.append(statusLabel, priorityLabel, sessionFlags, manageSnapshotsButton, relatedConversationSearchButton, editSummaryButton, restoreSummaryButton, editTagsButton, importPromptsButton, promptVersionsButton,
-      managePersonalMemoriesButton, agentProfileTrigger, parameterPresetTrigger, exportMenuTrigger);
+    const createSessionMenuGroup = (name) => {
+      const group = document.createElement('div');
+      group.className = 'session-menu-group';
+      group.dataset.sessionMenuGroup = name;
+      group.setAttribute('role', 'group');
+      return group;
+    };
+    const identityGroup = createSessionMenuGroup('identity');
+    const conversationGroup = createSessionMenuGroup('conversation');
+    const checkpointGroup = createSessionMenuGroup('checkpoints');
+    const promptGroup = createSessionMenuGroup('prompts');
+    const configurationGroup = createSessionMenuGroup('configuration');
+    const destructiveGroup = createSessionMenuGroup('danger');
+    const renameSessionButton = document.createElement('button');
+    renameSessionButton.type = 'button';
+    renameSessionButton.className = 'button-with-icon';
+    renameSessionButton.dataset.icon = 'rename-session';
+    renameSessionButton.dataset.renameSession = '';
+    renameSessionButton.textContent = translate('名前変更');
+    renameSessionButton.addEventListener('click', () => openSessionRename(projectName, session, sessionActionsSummary, list));
+    const deleteSessionButton = document.createElement('button');
+    deleteSessionButton.type = 'button';
+    deleteSessionButton.className = 'button-with-icon';
+    deleteSessionButton.dataset.icon = 'trash';
+    deleteSessionButton.dataset.deleteSession = '';
+    deleteSessionButton.textContent = translate('セッションを削除する');
+    deleteSessionButton.addEventListener('click', () => openSessionDelete(projectName, session, sessionActionsSummary, list));
+    identityGroup.append(renameSessionButton, statusLabel, priorityLabel, sessionFlags);
+    conversationGroup.append(relatedConversationSearchButton, editSummaryButton, restoreSummaryButton, editTagsButton, exportMenuTrigger);
+    checkpointGroup.append(manageSnapshotsButton);
+    promptGroup.append(importPromptsButton, promptVersionsButton);
+    configurationGroup.append(managePersonalMemoriesButton, agentProfileTrigger, parameterPresetTrigger);
+    destructiveGroup.append(deleteSessionButton);
+    sessionActionControls.append(identityGroup, conversationGroup, checkpointGroup, promptGroup, configurationGroup, destructiveGroup);
     const sessionCommandApprovalsButton = document.createElement('button');
     sessionCommandApprovalsButton.type = 'button';
+    sessionCommandApprovalsButton.dataset.icon = 'checkbox-checked';
     sessionCommandApprovalsButton.dataset.sessionCommandApprovals = '';
     sessionCommandApprovalsButton.textContent = translate('このセッションのコマンド承認');
     sessionCommandApprovalsButton.addEventListener('click', async () => {
@@ -4272,7 +4455,8 @@ async function refreshSessions(projectName, list) {
       commandApprovalDialog.showModal();
       await refreshCommandApprovals(undefined, { ...session, projectName });
     });
-    sessionActions.append(sessionActionControls, sessionCommandApprovalsButton, agentProfileDetails, parameterPresetDetails, exportMenu);
+    configurationGroup.append(sessionCommandApprovalsButton);
+    sessionActions.append(sessionActionControls, agentProfileDetails, parameterPresetDetails, exportMenu);
     sessionActions.addEventListener('click', (event) => {
       const button = event.target.closest('button');
       if (button?.matches('[data-session-submenu-trigger]')) return;
@@ -4956,6 +5140,7 @@ async function renderProjects(names, refreshRevision) {
     renameButton.textContent = translate('名前変更');
     const renameDialog = document.createElement('dialog');
     renameDialog.className = 'project-rename-dialog';
+    renameDialog.id = `project-rename-dialog-${name}`;
     const renameTitle = document.createElement('h2');
     renameTitle.id = `project-rename-title-${name}`;
     renameTitle.textContent = translate('プロジェクト名を変更');
@@ -5031,35 +5216,42 @@ async function renderProjects(names, refreshRevision) {
     projectActionsMenu.append(createSessionButton);
     const importConversationButton = document.createElement('button');
     importConversationButton.type = 'button';
+    importConversationButton.dataset.icon = 'import';
     importConversationButton.dataset.importConversation = '';
     importConversationButton.textContent = translate('会話をインポート');
     const importPromptPresetsButton = document.createElement('button');
     importPromptPresetsButton.type = 'button';
+    importPromptPresetsButton.dataset.icon = 'import';
     importPromptPresetsButton.dataset.importPromptPreset = '';
     importPromptPresetsButton.textContent = translate('プロンプトを取り込む');
     importPromptPresetsButton.addEventListener('click', () => openPromptComponentImport('project', name, importPromptPresetsButton));
     const promptVersionsButton = document.createElement('button');
     promptVersionsButton.type = 'button';
+    promptVersionsButton.dataset.icon = 'side-chat';
     promptVersionsButton.dataset.promptVersions = 'project';
     promptVersionsButton.textContent = translate('共通プロンプトの履歴');
     promptVersionsButton.addEventListener('click', () => openPromptVersionManager('project', name, promptVersionsButton));
     const importMstyButton = document.createElement('button');
     importMstyButton.type = 'button';
+    importMstyButton.dataset.icon = 'import';
     importMstyButton.dataset.importMstyPrompts = '';
     importMstyButton.textContent = translate('Msty Prompt Libraryを取り込む');
     importMstyButton.addEventListener('click', () => openMstyPromptImport(name, importMstyButton));
     const editKnowledgeNotesButton = document.createElement('button');
     editKnowledgeNotesButton.type = 'button';
+    editKnowledgeNotesButton.dataset.icon = 'dialog-text';
     editKnowledgeNotesButton.dataset.editKnowledgeNotes = '';
     editKnowledgeNotesButton.textContent = translate('知識メモを編集');
     editKnowledgeNotesButton.addEventListener('click', () => openKnowledgeNoteCatalog(name, editKnowledgeNotesButton, false));
     const importKnowledgeNotesButton = document.createElement('button');
     importKnowledgeNotesButton.type = 'button';
+    importKnowledgeNotesButton.dataset.icon = 'import';
     importKnowledgeNotesButton.dataset.importKnowledgeNotes = '';
     importKnowledgeNotesButton.textContent = translate('知識メモを取り込む');
     importKnowledgeNotesButton.addEventListener('click', () => openKnowledgeNoteCatalog(name, importKnowledgeNotesButton, true));
     const quickRequestManageButton = document.createElement('button');
     quickRequestManageButton.type = 'button';
+    quickRequestManageButton.dataset.icon = 'session-prompt-button';
     quickRequestManageButton.dataset.quickRequestManage = '';
     quickRequestManageButton.textContent = translate('クイックリクエストを管理');
     const quickRequestManager = createQuickRequestManager(name, quickRequestManageButton, projectActionsTrigger);
@@ -5208,6 +5400,7 @@ conversationForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const continueReporter = event.submitter === continueReporterButton;
   if (!selectedSession) return;
+  let restoreFocus = false;
   const capturePromptInspection = promptInspectionEnabled.checked;
   clearPromptInspection();
   const submittedSession = { ...selectedSession };
@@ -5405,7 +5598,6 @@ projectForm.addEventListener('submit', async (event) => {
 
   projectNameInput.disabled = true;
   projectForm.querySelector('button[type="submit"]').disabled = true;
-  let restoreFocus = false;
   try {
     await window.ataraxia.projects.create(projectNameInput.value);
     projectNameInput.value = '';

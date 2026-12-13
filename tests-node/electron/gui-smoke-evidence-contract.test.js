@@ -387,8 +387,8 @@ test('Session分類操作は一覧の再描画と選択完了を待ってから�
   '選択後focus復帰を記録するだけでなく、GUI smokeの受入れ条件へ接続してください');
   const classificationFlow = sessionFlow.slice(sessionFlow.indexOf('const sessionActionDetails = openSessionActions'),
     sessionFlow.indexOf('const statusSelect = row.querySelector'));
-  assert.match(classificationFlow, /sessionActionDetails\?\.open[\s\S]*?getClientRects\(\)\.length === 0/u,
-    '低頻度の分類操作はDisclosureを開き、実表示を確認してから使ってください');
+  assert.match(classificationFlow, /sessionActionDetails\?\.matches\(':popover-open'\)[\s\S]*?getClientRects\(\)\.length === 0/u,
+    '分類操作は共有Popoverを開き、実表示を確認してから使ってください');
   assert.match(main, /currentSessionDetails\?\.querySelector\('\[data-session-status\]'\)/u,
     '英語smokeもSession行直下ではなく操作Disclosureから状態selectを取得してください');
 });
@@ -481,6 +481,16 @@ test('Sessionプリセットsmokeは一覧取得だけでなく保存buttonの�
   assert.ok(flow.includes('const sessionPresetButton = [...(selectedSessionRow?.querySelectorAll(\'[data-session-select]\') ?? [])]'),
     'プリセット操作は対象Sessionの選択ボタンから同じSession行へ結び付けること');
   assert.ok(flow.includes('const sessionPresetRow = sessionPresetButton?.closest(\'li\')'));
+});
+
+test('会話smokeのrenderer script内でsessionRowを重複宣言しない', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf('const conversationResult = await mainWindow.webContents.executeJavaScript');
+  const end = main.indexOf('const reporterContinuationState', start);
+  const script = main.slice(start, end);
+  const declarations = script.match(/const sessionRow\s*=/gu) ?? [];
+  assert.equal(declarations.length, 1,
+    '同じrenderer scriptでconstを再宣言すると、会話smoke全体がSyntaxErrorで停止します');
 });
 
 test('MCP resource／prompt smokeは各読込・挿入後に段階を記録して失敗位置を特定する', async () => {

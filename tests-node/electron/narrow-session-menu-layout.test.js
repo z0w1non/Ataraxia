@@ -13,8 +13,8 @@ test('expanded Session controls can shrink within the sidebar at narrow viewport
     ['Project row', /#project-list\s+li\s*\{[^}]*min-width:\s*0/u],
     ['Project Session section', /\.project-sessions\s*\{[^}]*min-width:\s*0/u],
     ['Project Session list', /\.project-sessions\s+ul\s*\{[^}]*min-width:\s*0/u],
-    ['Session submenu', /\.session-submenu\[popover\]:popover-open\s*\{[^}]*max-inline-size:\s*min\(/u],
-    ['Session submenu', /\.session-submenu\[popover\]:popover-open\s*\{[^}]*min-inline-size:\s*min\(/u],
+    ['Session submenu', /\.context-submenu\[popover\]:popover-open\s*\{[^}]*max-inline-size:\s*min\(/u],
+    ['Session submenu', /\.context-submenu\[popover\]:popover-open\s*\{[^}]*min-inline-size:\s*min\(/u],
   ];
   for (const [region, expression] of rules) assert.match(source, expression, `${region} must shrink inside its assigned region`);
 });

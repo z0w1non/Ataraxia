@@ -18,7 +18,7 @@ test('related conversation search is wired as a read-only session action with an
   assert.ok(main.includes('relatedConversationSearchPassed'), 'GUI operation readback gate is missing');
   assert.ok(main.includes('relatedConversationSearchPassed: checks.relatedConversationSearch'),
     'successful GUI smoke output omits the related search gate');
-  assert.ok(main.includes("const sessionActions = sessionRow?.querySelector('[data-session-actions]')"),
+  assert.ok(main.includes("const sessionActions = relatedConversationSessionRow?.querySelector('[data-session-actions]')"),
     'smoke must find the session actions sibling within the same session row');
   assert.ok(main.includes("document.querySelector('#related-conversation-search-submit')?.click()"),
     'smoke must submit through the visible submit control');

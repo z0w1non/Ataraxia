@@ -128,6 +128,7 @@ export function createSessionStore({
       || typeof fileSystem?.writeTextExclusive !== 'function'
       || typeof fileSystem?.deleteFile !== 'function'
       || typeof fileSystem?.removeOwnedDirectory !== 'function'
+      || typeof fileSystem?.removeSessionDirectory !== 'function'
       || typeof paths?.resolveProjectPath !== 'function'
       || typeof paths?.resolveSessionRoot !== 'function'
       || typeof paths?.resolveSessionPath !== 'function'
@@ -538,6 +539,40 @@ export function createSessionStore({
     });
   }
 
+  function renameSession(projectName, sessionId, title) {
+    return enqueueMetadataMutation(async () => {
+      const normalized = typeof title === 'string' ? title.replace(/\s+/gu, ' ').trim() : '';
+      if (!normalized || normalized.length > 64 || /[\u0000-\u001f\u007f]/u.test(normalized)) {
+        throw Object.assign(new TypeError('Session title must contain 1 to 64 printable characters.'), { code: 'SESSION_TITLE_INVALID' });
+      }
+      const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
+      const updated = { ...metadata, title: normalized, title_generated: true, title_source: 'user',
+        updated_at: normalizeTimestamp(now()).toISOString() };
+      await fileSystem.writeJsonAtomically(metadataPath, updated);
+      return normalizeSessionMetadata(updated, sessionId, paths.pathApi);
+    });
+  }
+
+  function deleteSession(projectName, sessionId) {
+    return enqueueMetadataMutation(async () => {
+      const activeKey = `${String(projectName).toLowerCase()}\0${sessionId}`;
+      if (activeSessionRegistry.has(activeKey)) {
+        throw Object.assign(new Error('Cannot delete a session while its workflow is active.'), { code: 'SESSION_ACTIVITY_ACTIVE' });
+      }
+      activeSessionRegistry.add(activeKey);
+      try {
+        const { sessionPath } = await resolveSessionMetadata(projectName, sessionId);
+        const project = await resolveExistingProject(projectName);
+        const sessionsRoot = paths.resolveSessionRoot(project.path);
+        if (!paths.isWithinDirectory(project.path, sessionsRoot) || !paths.isWithinDirectory(sessionsRoot, sessionPath)) {
+          throw Object.assign(new RangeError('Session deletion target is outside its sessions directory.'), { code: 'UNSAFE_SESSION_PATH' });
+        }
+        await fileSystem.removeSessionDirectory(sessionsRoot, sessionPath);
+        return { id: sessionId };
+      } finally { activeSessionRegistry.delete(activeKey); }
+    });
+  }
+
   async function resolveSessionSummaryPath(projectName, sessionId) {
     const resolved = await resolveSessionMetadata(projectName, sessionId);
     const summaryPath = paths.resolveSessionFilePath(resolved.sessionPath, 'summary.json');
@@ -796,7 +831,7 @@ export function createSessionStore({
     return operation;
   }
 
-  return Object.freeze({ listSessions, createSession, createSessionBranch,
+  return Object.freeze({ listSessions, createSession, createSessionBranch, renameSession, deleteSession,
     getSessionNamingState, setGeneratedSessionTitle,
     getPromptComponents: getSessionPromptComponents, setPromptComponents: setSessionPromptComponents,
     getPromptComponentRoleIds, getAgentProfileSelection, setAgentProfileSelection,

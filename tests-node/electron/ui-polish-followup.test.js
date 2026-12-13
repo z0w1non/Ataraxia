@@ -17,6 +17,24 @@ test('ツールチップは吹き出し尾を表示せず、内容をスクロ�
   assert.doesNotMatch(tooltip, /data-tail-position/u);
 });
 
+test('プロジェクト行がhover面を所有し、子ボタンは透過、操作ボタンはhover時だけ表示する', () => {
+  has(css, /\.project-row\s*\{[^}]*background:\s*transparent/su);
+  has(css, /\.project-row:hover\s*\{[^}]*background:\s*var\(--icon-hover/su);
+  has(css, /\.project-accordion-trigger\s*\{[^}]*background:\s*transparent/su);
+  has(css, /\.project-row\s+\.project-accordion-trigger:hover\s*\{[^}]*background:\s*transparent/su);
+  has(css, /\.project-row\s+\.project-actions-trigger\s*\{[^}]*background:\s*transparent/su);
+  has(css, /\.project-row:hover\s+\.project-actions-trigger\s*\{[^}]*opacity:\s*1/su);
+  assert.doesNotMatch(css, /\.project-row:focus-within\s+\.project-actions-trigger|\.project-actions-trigger\[aria-expanded="true"\]\s*\{[^}]*opacity:\s*1/u);
+  has(css, /\.icon-button\.project-create-icon:hover\s*\{[^}]*background:\s*var\(--icon-hover/su);
+});
+
+test('textareaのfocus枠を廃止し、設定面を会話面と同じ背景tokenにする', () => {
+  assert.doesNotMatch(css, /textarea:not\(:disabled\):focus/u);
+  has(css, /textarea:focus-visible\s*\{[^}]*outline:\s*0/su);
+  has(css, /#settings-panel\s*\{[^}]*background:\s*var\(--surface,/su);
+  has(css, /section\s*\{[^}]*background:\s*var\(--surface,/su);
+});
+
 test('選択中Sessionの文字色と面色は選択状態で同時に指定する', () => {
   has(css, /\.project-sessions button\[data-session-select\]\[aria-pressed="true"\][\s\S]*?background:\s*var\(--accent-icon-hover[^;]*;[\s\S]*?color:\s*var\(--accent-text/su);
 });
@@ -31,11 +49,13 @@ test('Project行は枠線なし、内側のProjectボタンとSessionボタン�
   has(css, /#project-list li\s*\{[^}]*background:\s*transparent/su);
   has(css, /\.project-sessions button\[data-session-select\]\s*\{[^}]*background:\s*transparent/su);
   has(css, /\.project-accordion-trigger\s*\{[^}]*background:\s*transparent/su);
-  has(css, /\.project-accordion-trigger:hover\s*\{[^}]*background:\s*var\(--icon-hover/su);
+  has(css, /\.project-row:hover\s*\{[^}]*background:\s*var\(--icon-hover/su);
+  has(css, /\.project-row\s+\.project-accordion-trigger:hover\s*\{[^}]*background:\s*transparent/su);
   has(css, /\.project-accordion-trigger\[aria-expanded="false"\]::before[^}]*dialog-folder\.svg/su);
   has(css, /\.project-accordion-trigger\[aria-expanded="true"\]::before[^}]*folder-open\.svg/su);
   has(css, /\.project-row:hover \.project-actions-trigger[^}]*opacity:\s*1/su);
-  assert.ok(css.includes('.project-actions-trigger[aria-expanded="true"] { background: transparent; }'));
+  assert.doesNotMatch(css, /\.project-row:focus-within\s+\.project-actions-trigger|\.project-actions-trigger\[aria-expanded="true"\]\s*\{[^}]*opacity:\s*1/u);
+  assert.doesNotMatch(css, /\.project-row\s+\.project-actions-trigger\s*\{[^}]*opacity:\s*1/su);
   assert.ok(css.includes('.session-actions-trigger[aria-expanded="true"] { background: transparent; color: inherit; }'));
   has(css, /#project-list \.project-sessions > ul > li:has\(> button\[data-session-select\]\[aria-pressed="true"\]\)[^}]*color:\s*var\(--accent-text/su);
   has(css, /\.project-sessions button\[data-session-select\]\s*\{[^}]*padding:[^}]*1\.75rem/su);
@@ -50,7 +70,7 @@ test('検索入力クリアは共有SVGアイコンを使う', () => {
 });
 
 test('SettingsとProject欄は共有面色トークン、設定グループは共通角丸と通常太さ', () => {
-  has(css, /#settings-panel\s*\{[^}]*background:\s*var\(--sidebar-surface,/su);
+  has(css, /#settings-panel\s*\{[^}]*background:\s*var\(--surface,/su);
   has(css, /#project-sidebar\s*\{[^}]*background:\s*var\(--sidebar-surface,/su);
   has(css, /:root\s*\{[^}]*--sidebar-surface:\s*var\(--drawer/su);
   has(css, /\.settings-group\s*\{[^}]*border-radius:\s*var\(--group-radius,/su);
@@ -71,8 +91,7 @@ test('Sessionサブメニューはhover/focusで開き、クリックなしで�
   assert.ok(!js.includes("trigger.setAttribute('popovertarget', submenuId)"));
   assert.ok(js.includes('resolveSessionSubmenuPosition(trigger.getBoundingClientRect(), popover.getBoundingClientRect()'));
   assert.ok(submenuPosition.includes('anchorRect.right + gap + popupRect.width'));
-  has(css, /\.session-submenu\[popover\]:popover-open\s*\{[^}]*position:\s*fixed/su);
-  assert.doesNotMatch(css.slice(css.indexOf('.session-submenu[popover]:popover-open'), css.indexOf('.session-submenu[popover]::backdrop')), /position-area|position-try/u);
+  has(css, /\.context-submenu\[popover\]:popover-open\s*\{[^}]*position:\s*fixed;[^}]*position-area:\s*none/su);
 });
 
 test('共通のアイコンボタンは枠線なし', () => {

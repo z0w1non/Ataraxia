@@ -119,6 +119,24 @@ test('session application rejects an incomplete store at composition time', () =
   assert.throws(() => createSessionApplication({}), /session store/i);
 });
 
+test('session rename returns a path-free view and deletion forwards the selected identifier', async () => {
+  const calls = [];
+  const application = createSessionApplication({
+    async listSessions() { return []; }, async createSession() { return {}; }, async createSessionBranch() { return {}; },
+    async renameSession(projectName, sessionId, title) {
+      calls.push(['rename', projectName, sessionId, title]);
+      return { id: sessionId, title, path: 'C:/private/session' };
+    },
+    async deleteSession(projectName, sessionId) { calls.push(['delete', projectName, sessionId]); return { id: sessionId }; },
+  });
+  assert.deepEqual(await application.renameSession('Alpha', 'session-a', 'Updated'), {
+    id: 'session-a', title: 'Updated', created_at: '', updated_at: '', pinned: false, archived: false,
+    unread: false, tags: [], status: '', priority: '',
+  });
+  assert.deepEqual(await application.deleteSession('Alpha', 'session-a'), { id: 'session-a' });
+  assert.deepEqual(calls, [['rename', 'Alpha', 'session-a', 'Updated'], ['delete', 'Alpha', 'session-a']]);
+});
+
 test('imported conversation is seeded atomically with the new Session', async () => {
   let call;
   const store = {

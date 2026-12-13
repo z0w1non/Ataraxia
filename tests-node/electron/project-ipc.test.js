@@ -31,6 +31,8 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
       return { current_id: currentSessionId, can_navigate: false, sessions: [] };
     },
     async createSession(name, title) { sessionCalls.push(['create', name, title]); return { id: 'session-new', title }; },
+    async renameSession(name, sessionId, title) { sessionCalls.push(['rename', name, sessionId, title]); return { id: sessionId, title }; },
+    async deleteSession(name, sessionId) { sessionCalls.push(['delete', name, sessionId]); return { id: sessionId }; },
     async createSessionBranch(name, sessionId, entryIndex) {
       sessionCalls.push(['branch', name, sessionId, entryIndex]); return { id: 'session-branch' };
     },
@@ -831,11 +833,16 @@ test('routes list and create only from the trusted main document', async () => {
   assert.deepEqual(await sessionHandlers.get('ataraxia:sessions:create')(trustedEvent(), 'Sample', 'New session'), {
     id: 'session-new', title: 'New session',
   });
+  assert.deepEqual(await sessionHandlers.get('ataraxia:sessions:rename')(trustedEvent(), 'Sample', 'session-a', 'Renamed'), {
+    id: 'session-a', title: 'Renamed',
+  });
+  assert.deepEqual(await sessionHandlers.get('ataraxia:sessions:delete')(trustedEvent(), 'Sample', 'session-a'), { id: 'session-a' });
   assert.deepEqual(await sessionHandlers.get('ataraxia:sessions:branch')(trustedEvent(), 'Sample', 'session-a', 2), {
     id: 'session-branch',
   });
   assert.deepEqual(sessionCalls, [['list', 'Sample'], ['branch-navigation', 'Sample', 'session-a'],
     ['search', 'hello'], ['create', 'Sample', 'New session'],
+    ['rename', 'Sample', 'session-a', 'Renamed'], ['delete', 'Sample', 'session-a'],
     ['branch', 'Sample', 'session-a', 2]]);
   assert.deepEqual(await handlers.get('ataraxia:conversation:get')(event(), 'Sample', 'session-a'), { entries: [] });
   assert.deepEqual(await handlers.get('ataraxia:conversation:add-request')(event(), 'Sample', 'session-a', 'Help'), {

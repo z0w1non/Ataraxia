@@ -12,8 +12,8 @@ test('セッション操作は文字ラベルのないPopoverコンテキスト�
   assert.ok(/sessionActionsSummary\.dataset\.icon\s*=\s*'more'/u.test(renderer), '操作メニューをアイコン化してください');
   assert.ok(/sessionActionsSummary\.dataset\.tooltip\s*=\s*translate\('その他の操作'\)/u.test(renderer), '操作アイコンに説明を付けてください');
   assert.doesNotMatch(renderer, /sessionActionsSummary\.textContent\s*=\s*translate\('その他の操作'\)/u);
-  assert.ok(/\.session-management-menu\[popover\][\s\S]{0,1200}position-area:/u.test(css), 'Popoverをアンカー位置へ重ねてください');
-  assert.ok(/\.session-management-menu\[popover\]\s*\{[^}]*position:\s*fixed/u.test(css), 'Popoverを通常レイアウトから分離してください');
+  assert.ok(/\.project-context-menu\[popover\]:popover-open\s*\{[\s\S]{0,1200}position-area:/u.test(css), 'Project共通のPopoverをアンカー位置へ重ねてください');
+  assert.ok(/\.project-context-menu\[popover\]:popover-open\s*\{[^}]*position:\s*fixed/u.test(css), 'Project共通のPopoverを通常レイアウトから分離してください');
   assert.ok(!/deleteProjectButton\.className\s*=\s*'danger'/u.test(renderer), '破壊色は確認ダイアログに限定してください');
 });
 
@@ -34,7 +34,7 @@ test('Composerの補助操作は役割を説明し、空欄の依頼入力だけ
   assert.match(html, /id="conversation-request"[^>]*placeholder="[^"]+"/u);
   assert.match(html, /id="prompt-inspection-enabled"[^>]*data-tooltip="[^"]+"/u);
   assert.match(html, /id="compare-text-revision"[^>]*data-tooltip="[^"]+"/u);
-  assert.match(html, /id="continue-reporter"[^>]*class="icon-button"[^>]*data-icon="continue-response"/u);
+  assert.match(html, /id="continue-reporter"[^>]*class="icon-button icon-button-standard-tone"[^>]*data-icon="continue-response"/u);
   assert.match(html, /id="emoji-picker-open"[^>]*data-icon="emoji-picker"/u);
 });
 

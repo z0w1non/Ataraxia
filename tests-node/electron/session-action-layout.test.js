@@ -10,13 +10,56 @@ test('SessionメニューはProfile・Preset・Exportを横展開するPopover�
     readFile(path.join(repositoryRoot, 'src', 'electron', 'styles.css'), 'utf8'),
     readFile(path.join(repositoryRoot, 'src', 'electron', 'project-ui.js'), 'utf8'),
   ]);
-  assert.ok(/\.session-management-menu\[popover\]\s*\{[^}]*position:\s*fixed/su.test(css), 'Session操作は行レイアウトから独立してください');
+  assert.ok(/\.project-context-menu\[popover\]:popover-open\s*\{[^}]*position:\s*fixed/su.test(css), 'Session操作はProject共通の固定Popover配置を使ってください');
   assert.ok(/\.session-management-controls\s*\{[^}]*display:\s*grid\s*;/su.test(css), 'Popover内の操作を共有Gridにしてください');
   assert.match(renderer, /data-session-submenu-trigger/u, '階層遷移用のPopover起動buttonを使ってください');
-  assert.match(renderer, /popover\.className = `session-submenu[\s\S]{0,220}popover\.setAttribute\('popover', 'auto'\)/u, '各階層の内容をPopoverにしてください');
+  assert.match(renderer, /popover\.className = `project-context-menu context-submenu session-submenu[\s\S]{0,220}popover\.setAttribute\('popover', 'auto'\)/u, '各階層の内容を共通サブメニューPopoverにしてください');
   assert.doesNotMatch(renderer, /document\.createElement\('details'\)[\s\S]{0,120}session-(?:agent-profile|model-parameter-preset|export-menu)/u,
     'Profile、Preset、Exportの階層にdetailsを使わないでください');
   assert.doesNotMatch(css, /session-agent-profile:not\(\[open\]\)|session-model-parameter-preset:not\(\[open\]\)|session-export-menu:not\(\[open\]\)/u);
+});
+
+test('Session操作メニューはProjectと同じ共有メニュースタイルを使い、関連操作を順序付きグループにまとめる', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const [css, renderer] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'src', 'electron', 'styles.css'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'src', 'electron', 'project-ui.js'), 'utf8'),
+  ]);
+  assert.match(renderer, /sessionActions\.className\s*=\s*'project-context-menu session-management-menu'/u,
+    'Projectと同じメニュー外観をSessionにも適用してください');
+  assert.match(renderer, /identityGroup\.append\(renameSessionButton,[\s\S]*?conversationGroup\.append\(relatedConversationSearchButton,[\s\S]*?checkpointGroup\.append\(manageSnapshotsButton\)[\s\S]*?promptGroup\.append\(importPromptsButton,[\s\S]*?configurationGroup\.append\(managePersonalMemoriesButton,[\s\S]*?destructiveGroup\.append\(deleteSessionButton\)[\s\S]*?sessionActionControls\.append\(identityGroup, conversationGroup, checkpointGroup, promptGroup, configurationGroup, destructiveGroup\)[\s\S]*?configurationGroup\.append\(sessionCommandApprovalsButton\)/u,
+    'メニュー項目は身元・会話・復帰点・プロンプト・設定・削除の順でグループ化してください');
+  assert.match(css, /\.project-context-menu\.session-management-menu\[popover\]:popover-open\s*\{[^}]*max-inline-size:\s*min\(24rem/su,
+    'Sessionの外枠をProjectと同じ寸法・パネル規則にしてください');
+  assert.match(css, /\.project-context-menu\[popover\]\s+\.session-menu-group\s*>\s*button/u,
+    'グループ内操作にもProject共通の枠線なしボタン規則を適用してください');
+});
+
+test('Sessionサブメニューは共通の一列コントロールを使い、操作へ意味の合うSVGアイコンを付ける', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const [css, renderer] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'src', 'electron', 'styles.css'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'src', 'electron', 'project-ui.js'), 'utf8'),
+  ]);
+  assert.match(renderer, /items\.className\s*=\s*'context-submenu-items'/u,
+    'プロフィール、生成設定、書き出しの内容を共通サブメニュー領域へ入れてください');
+  assert.match(css, /\.context-submenu-items\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/su,
+    '共通サブメニュー項目を縦一列に並べてください');
+  assert.match(css, /\.project-context-menu\[popover\]\s+\.context-submenu-items\s*>\s*button/u,
+    'サブメニューのボタンにコンテキストメニュー共通外観を適用してください');
+  for (const [control, icon] of [
+    ['renameSessionButton', 'rename-session'], ['deleteSessionButton', 'trash'],
+    ['relatedConversationSearchButton', 'search'], ['manageSnapshotsButton', 'save-as'],
+    ['importPromptsButton', 'import'], ['sessionCommandApprovalsButton', 'checkbox-checked'],
+  ]) {
+    assert.match(renderer, new RegExp(`${control}\\.dataset\\.icon\\s*=\\s*'${icon}'`, 'u'), `${control}に${icon}アイコンを付与してください`);
+  }
+  assert.match(renderer, /trigger\.dataset\.icon\s*=\s*kind === 'export' \? 'save-as' : 'settings'/u,
+    'サブメニュー種別に対応したアイコンを表示してください');
+  assert.match(renderer, /statusLabel\.dataset\.icon\s*=\s*'dialog-info'[\s\S]*?priorityLabel\.dataset\.icon\s*=\s*'dialog-warning'/u,
+    '状態と優先度にもラベル左側の意味アイコンを付けてください');
+  assert.match(css, /button\[data-icon="search"\]::before\s*\{[^}]*mask-image:\s*url\([^)]*search\.svg/u,
+    '検索アイコンを共通SVGルールへ登録してください');
 });
 
 test('Sessionのその他操作はアイコンと即時ツールチップで示し、Project操作群はProjectメニューへ置く', async () => {

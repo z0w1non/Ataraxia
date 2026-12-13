@@ -25,9 +25,12 @@ test('会話見出しを外し、未選択時は選択後の操作と表示を�
   const groupTag = html.match(/<div\b(?=[^>]*\bid="conversation-session-controls")[^>]*>/u)?.[0] ?? '';
   assert.match(groupTag, /role="group"/u);
   assert.match(groupTag, /\bhidden\b/u);
+  const headerStart = html.indexOf('<header>', html.indexOf('id="conversation-panel"'));
+  const headerEnd = html.indexOf('</header>', headerStart) + '</header>'.length;
+  assert.ok(html.slice(headerStart, headerEnd).includes('id="selected-session"'), '状態と選択中Project/Session名を同じheaderに置いてください');
+  assert.ok(html.slice(headerStart, headerEnd).includes('id="settings-view-toggle"'), '設定ボタンを同じheaderに置いてください');
   const groupStart = html.indexOf(groupTag);
-  const statusEnd = html.indexOf('</p>', html.indexOf('id="selected-session"')) + '</p>'.length;
-  assert.equal(groupStart, html.indexOf('<div id="conversation-session-controls"', statusEnd));
+  assert.equal(groupStart, html.indexOf('<div id="conversation-session-controls"', headerEnd));
   const group = html.slice(groupStart, html.indexOf('id="settings-panel"'));
   for (const id of ['workflow-status', 'temporary-chat-open', 'conversation-entries', 'conversation-form', 'session-summary-dialog']) {
     assert.ok(group.includes(`id="${id}"`), `${id}を同じグループへ入れてください`);
