@@ -25,12 +25,12 @@ test('GUI smokeはProject削除の取消buttonをclickし、取消後の不変�
   const flow = main.slice(flowStart, flowEnd);
   assert.match(flow, /const cancel = document\.querySelector\('#project-delete-cancel'\);\s*cancel\?\.click\(\)/u,
     '取消buttonの実クリックで取消経路を通してください');
-  assert.match(flow, /const focusDeadline = Date\.now\(\) \+ 1000;[\s\S]{0,220}document\.activeElement !== trigger[\s\S]{0,180}setTimeout\(resolve, 20\)/u,
-    'native dialog focus復元の遅延を許容し、triggerへの復帰を待ってから判定してください');
+  assert.match(flow, /const focusDeadline = Date\.now\(\) \+ 1000;[\s\S]{0,240}document\.activeElement !== focusTarget\(\)[\s\S]{0,180}setTimeout\(resolve, 20\)/u,
+    'native dialog focus復元の遅延を許容し、可視の起点へ復帰してから判定してください');
   assert.match(flow, /cancelButtonClicked\s*:\s*!dialog\?\.open/u,
     'click後にdialogが閉じたことを確認してください');
-  assert.match(flow, /focusReturned\s*:\s*document\.activeElement\s*===\s*trigger/u,
-    '取消後に削除triggerへfocusが戻ることを確認してください');
+  assert.match(flow, /focusReturned\s*:\s*document\.activeElement\s*===\s*focusTarget\(\)/u,
+    '取消後に可視のProject操作起点へfocusが戻ることを確認してください');
   assert.match(flow, /preservedProjectAndSession\s*:[\s\S]*projectsAfterCancel\.includes\(targetName\)[\s\S]*projectsAfterCancel\.includes\(siblingName\)/u,
     '取消で対象Projectと隣接Project・選択Sessionが保たれることを確認してください');
   assert.match(main, /checks\.projectDeleteCancelButtonClickedAndPreservedState\s*=\s*projectDeleteInitialCancelClosed\.cancelButtonClicked\s*&&\s*projectDeleteInitialCancelClosed\.preservedProjectAndSession/u,
@@ -48,15 +48,25 @@ test('GUI smokeは削除確認dialogのcancel focusが復帰するまで削除�
 });
 
 test('Project削除dialogはnative focus復帰後にも可視起点へfocusを戻す', () => {
-  assert.match(ui, /connectDialogFocusReturn\(projectDeleteDialog,\s*\(\)\s*=>\s*\{[\s\S]*?projectDeleteFocusReturnTarget[\s\S]*?checkVisibility[\s\S]*?\[data-project-accordion\][\s\S]*?\}\)/u,
-    'hoverで隠れる操作Popover起点へ戻せない場合は、可視のProjectアコーディオンへfocusを戻してください');
+  assert.match(ui, /connectDialogFocusReturn\(projectDeleteDialog,\s*\(\)\s*=>\s*\{[\s\S]*?projectDeleteFocusReturnTarget[\s\S]*?\[data-project-accordion\][\s\S]*?isConnected[\s\S]*?\}\)/u,
+    'hoverで隠れる操作Popover起点ではなく、同じProjectの常設アコーディオンへfocusを戻してください');
   assert.match(ui, /projectDeleteFocusReturnTarget\s*=\s*trigger/u);
   const openStart = ui.indexOf('function openProjectDeleteConfirmation');
   const openEnd = ui.indexOf('projectDeleteCancel.addEventListener', openStart);
   assert.match(ui.slice(openStart, openEnd), /trigger\?\.getAttribute\('popovertarget'\)[\s\S]{0,220}hidePopover\(\)[\s\S]{0,180}projectDeleteDialog\.showModal\(\)/u,
     'modalを開く前に起点を覆うProject操作Popoverを閉じてfocus復帰可能にしてください');
-  assert.match(ui, /setTimeout\(\(\)\s*=>\s*\{\s*if\s*\(projectDeleteFocusReturnTarget === trigger\) projectDeleteFocusReturnTarget = undefined;\s*\},\s*150\)/u,
+  assert.match(ui, /setTimeout\(\(\)\s*=>\s*\{\s*if\s*\(projectDeleteFocusReturnTarget === trigger\) projectDeleteFocusReturnTarget = undefined;\s*\},\s*900\)/u,
     '共有focus復帰Adapterが非同期に起点を解決するまで参照を保持してください');
+});
+
+test('English GUI smokeはProject削除取消後に常時表示のアコーディオンへfocusを確認する', () => {
+  const start = main.indexOf('const projectDeletionCompletion = await mainWindow.webContents.executeJavaScript');
+  const end = main.indexOf('const projectDeleteDirectoryAbsent', start);
+  const flow = main.slice(start, end);
+  assert.match(flow, /const focusTarget = projectRow\?\.querySelector\('\[data-project-accordion\]'\)/u);
+  assert.match(flow, /const focusDeadline = Date\.now\(\) \+ 1000;[\s\S]{0,220}document\.activeElement !== focusTarget[\s\S]{0,180}setTimeout\(resolve, 20\)/u,
+    'English GUI smokeもnative dialogの遅延focus復帰を待ってから結果を判定してください');
+  assert.match(flow, /const cancelRestoredFocus = !dialog\?\.open && document\.activeElement === focusTarget/u);
 });
 
 test('GUI smokeは一時通知を削除前から監視し、通知が消えた後も成功を検出する', () => {

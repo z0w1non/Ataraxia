@@ -1,9 +1,13 @@
-export function createMainWindowOptions(preloadPath, { guiSmoke = false } = {}) {
+export function createMainWindowOptions(preloadPath, { guiSmoke = false, bounds,
+  minWidth = 900, minHeight = 600 } = {}) {
+  const windowBounds = bounds ?? { width: 1280, height: 850 };
   return {
-    width: 1280,
-    height: 850,
-    minWidth: 900,
-    minHeight: 600,
+    ...(Number.isFinite(windowBounds.x) ? { x: windowBounds.x } : {}),
+    ...(Number.isFinite(windowBounds.y) ? { y: windowBounds.y } : {}),
+    width: windowBounds.width,
+    height: windowBounds.height,
+    minWidth,
+    minHeight,
     show: false,
     webPreferences: {
       preload: preloadPath,

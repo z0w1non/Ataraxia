@@ -1,6 +1,6 @@
 # 複雑な依頼に対するCoreの実効性計画
 
-広い測定条件・安定性基準は[Coreの安定性・汎用性の検証計画](CORE_RELIABILITY_PLAN.md)を参照する。
+広い測定条件・安定性基準は[Coreの安定性・汎用性の検証計画](CORE_RELIABILITY_PLAN.md)に記録した。両資料の未完了作業は[`統合開発計画`](DEVELOPMENT_PLAN.md)に集約し、本資料は測定履歴として扱う。
 
 ## 目的と根拠
 

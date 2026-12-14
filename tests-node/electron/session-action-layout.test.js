@@ -74,8 +74,11 @@ test('Sessionのその他操作はアイコンと即時ツールチップで示�
   assert.match(renderer, /sessionActionsSummary\.dataset\.tooltip\s*=\s*translate\('その他の操作'\)/u);
   assert.doesNotMatch(renderer, /sessionActionsSummary\.textContent\s*=\s*translate\('その他の操作'\)/u);
   assert.ok(/\.icon-button\[data-icon="more"\][\s\S]{0,180}mask-image:\s*url\(["']?\.\.\/\.\.\/assets\/ui-icons\/more\.svg/u.test(css), '共有SVGアイコンを描画してください');
-  assert.match(renderer, /projectActionsMenu\.append\(archivedSessionsButton,\s*importConversationButton,\s*importPromptPresetsButton,\s*promptVersionsButton,[\s\S]{0,160}quickRequestManageButton\)/u);
-  assert.match(renderer, /sessionsSection\.append\(sessionList,\s*projectProfileDetails\)/u);
+  assert.match(renderer, /projectActionsMenu\.append\(archivedSessionsButton,\s*importConversationButton,\s*importPromptPresetsButton,\s*promptVersionsButton,[\s\S]{0,220}quickRequestManageButton\)/u);
+  assert.match(renderer, /projectActionsMenu\.insertBefore\(projectProfileButton,\s*archivedSessionsButton\)/u);
+  assert.match(renderer, /sessionsSection\.append\(sessionList\)/u);
+  assert.match(renderer, /projectActionsMenu\.insertBefore\(projectProfileButton,\s*archivedSessionsButton\)/u);
+  assert.match(renderer, /dialogLayer\.append\(projectProfileDialog\)/u);
   assert.match(renderer, /archivedSessionsDialog\.classList\.add\('archived-session-dialog'\)/u);
   assert.match(renderer, /archivedSessionsButton\.dataset\.viewArchivedSessions\s*=\s*''/u);
 });

@@ -27,13 +27,16 @@ test('プロジェクトとセッションの動的行ボタンは共通ui-butto
 
 test('プロジェクト行がhover面を持ち、全幅アコーディオンとhover表示の操作buttonを配置する', () => {
   has(styles, /#project-list li\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0/su, 'project liは透過・枠線なしにする');
-  has(styles, /\.project-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;[^}]*width:\s*100%/su, 'project rowを1fr/autoで全幅にする');
+  has(styles, /\.project-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*position:\s*relative;[^}]*width:\s*100%/su, 'project rowを単一の全幅列にする');
   has(styles, /\.project-row:hover\s*\{[^}]*background:\s*var\(--icon-hover/su, 'hover面をproject rowが受ける');
   has(styles, /\.project-accordion-trigger\s*\{[^}]*background:\s*transparent;[^}]*[\s\S]*?width:\s*100%/su, 'project accordionを透過・全幅にする');
   has(styles, /\.project-accordion-trigger\[aria-expanded="false"\]::before[^}]*dialog-folder\.svg/su, '閉じたprojectは閉じたfolder iconを使う');
   has(styles, /\.project-accordion-trigger\[aria-expanded="true"\]::before[^}]*folder-open\.svg/su, '開いたprojectは開いたfolder iconを使う');
   has(styles, /\.project-row \.project-actions-trigger\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/su, 'project操作は通常時に隠す');
   has(styles, /\.project-row:hover \.project-actions-trigger\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/su, 'project hover時に操作を表示する');
+  has(styles, /\.project-actions\s*\{[^}]*position:\s*absolute;/su, '操作ボタンを全幅アコーディオン上へ重ねる');
+  has(styles, /\.icon-button\s*\{[^}]*border:\s*0;/su, '共通アイコンbuttonから枠線を除去する');
+  has(styles, /button\.ui-button\.icon-button:hover\s*\{[^}]*background:\s*var\(--icon-hover/su, 'アイコンbuttonのhoverは共通背景色で示す');
   assert.ok(!/\.project-actions-trigger\[aria-expanded="true"\]\s*\{[^}]*opacity:\s*1/u.test(styles), 'menuを開いてもhoverなしで操作を常時表示しない');
 });
 
@@ -53,12 +56,13 @@ test('セッションの「…」buttonは行上に重ね、通常は隠してho
   has(styles, /\.project-row \.project-actions-trigger\s*\{[^}]*min-height:\s*2\.75rem;[^}]*min-width:\s*2\.75rem/su, 'プロジェクト操作アイコンに44 CSS px以上の操作領域を確保する');
   has(styles, /\.session-actions-trigger\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/su, 'session操作は通常時に隠す');
   has(styles, /\.project-sessions li:hover\s*>\s*\.session-actions-trigger,[\s\S]{0,240}\.session-actions-trigger:focus-visible[\s\S]{0,100}opacity:\s*1/su, 'hoverまたはfocusでsession操作を表示する');
-  has(styles, /\.session-actions-trigger,\s*\.session-actions-trigger:hover,\s*\.session-actions-trigger:active,\s*\.session-actions-trigger\[aria-expanded="true"\]\s*\{[^}]*background:\s*transparent;[^}]*color:\s*inherit/su, 'session操作の面を透過し前景色を継承する');
+  has(styles, /\.session-actions-trigger\s*\{[^}]*background:\s*transparent;[^}]*color:\s*inherit/su, 'session操作の通常面を透過し前景色を継承する');
+  has(styles, /button\.ui-button\.icon-button:hover\s*\{[^}]*background:\s*var\(--icon-hover/su, 'session操作iconのhover背景は共通icon規則を使う');
 });
 
 test('プロジェクトとセッション一覧の縦余白を詰めつつ文字サイズを維持する', () => {
   has(styles, /#project-list li\s*\{[^}]*gap:\s*0;/su, 'プロジェクト項目内の不要な縦gapをなくす');
-  has(styles, /\.project-row \.project-accordion-trigger\s*\{[^}]*min-height:\s*2\.75rem;[^}]*padding-block:\s*0\.25rem/su, 'プロジェクト行の開閉操作に44 CSS px以上を確保する');
+  has(styles, /\.project-row \.project-accordion-trigger\s*\{[^}]*min-height:\s*2\.75rem;[^}]*padding:\s*0\.25rem 3\.5rem 0\.25rem 0\.75rem/su, '全幅アコーディオン内に操作アイコン領域と44 CSS px以上の高さを確保する');
   has(styles, /\.project-row \.project-actions-trigger\s*\{[^}]*min-height:\s*2\.75rem;[^}]*min-width:\s*2\.75rem/su, 'プロジェクト操作アイコンに44 CSS px以上の操作領域を確保する');
   has(styles, /\.project-sessions\s*\{[^}]*row-gap:\s*0\.25rem;[^}]*padding-top:\s*0\.25rem/su, 'プロジェクト名からセッション一覧までの間隔を詰める');
   has(styles, /\.project-sessions ul\s*\{[^}]*row-gap:\s*0\.2rem/su, 'セッション項目間の縦間隔を小さくする');
@@ -81,8 +85,12 @@ test('アーカイブ済みセッションは通常一覧の外に置き、プ�
   has(ui, /const targetList = session\.archived === true[\s\S]{0,100}targetList\?\.append\(item\)/u,
     'アーカイブ状態に応じて描画先を明示的に分ける');
   has(ui, /item\.dataset\.projectRow\s*=\s*''/u, '描画先を所属プロジェクトに結び付ける');
-  has(renderProjects, /sessionsSection\.append\(sessionList,\s*projectProfileDetails\)/u,
+  has(renderProjects, /sessionsSection\.append\(sessionList\)/u,
     'Project配下の通常セッション領域には通常一覧だけを置く');
+  has(renderProjects, /projectActionsMenu\.insertBefore\(projectProfileButton,\s*archivedSessionsButton\)/u,
+    '既定プロフィール操作をProjectコンテキストメニュー上部へ置く');
+  assert.doesNotMatch(renderProjects, /sessionsSection\.append\(sessionList,\s*projectProfileDetails\)/u,
+    'Project panel内にプロフィール操作を常設しない');
   has(renderProjects, /archivedSessionList\.dataset\.archivedSessionList\s*=\s*''/u,
     'アーカイブ参照先を別の識別可能な一覧にする');
   has(renderProjects, /archivedSessionsContent\.append\(archivedSessionList\)/u,

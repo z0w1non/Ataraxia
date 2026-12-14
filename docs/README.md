@@ -1,6 +1,6 @@
 # 資料案内
 
-このページは、Ataraxia の資料を役割ごとに探すための索引である。各資料の本文や既存の記録は移動・統合せず、相互の役割と参照先を示す。
+このページは、Ataraxia の資料を役割ごとに探すための索引である。要求・仕様・設計・証拠の正本は役割ごとに保ち、未完了の開発計画は [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) に集約する。旧計画と日付付き計画は履歴・根拠資料として残す。
 
 ## 正本と基本資料
 
@@ -27,18 +27,19 @@
 
 | 資料 | 役割 |
 |---|---|
-| [`ELECTRON_GUI_IMPROVEMENT_PLAN.md`](ELECTRON_GUI_IMPROVEMENT_PLAN.md) | Electron GUIの改善項目、順序、受け入れ確認、進捗。 |
-| [`tasks/2026-12-14-quality-improvements.md`](tasks/2026-12-14-quality-improvements.md) | 資料、診断ログ、文字サイズ、復帰点UXの今回の実施計画と受け入れ結果。 |
-| [`CORE_COMPLEX_QUERY_PLAN.md`](CORE_COMPLEX_QUERY_PLAN.md) | 複雑な依頼に対するCoreの実効性を改善・確認する計画。 |
-| [`CORE_RELIABILITY_PLAN.md`](CORE_RELIABILITY_PLAN.md) | Coreの安定性・汎用性の評価方法、測定記録、残る制約。 |
-| [`CORE_WORKFLOW_VALIDATION_PLAN.md`](CORE_WORKFLOW_VALIDATION_PLAN.md) | Coreワークフローの検証対象、実施順、結果。 |
-| [`GUI_HEADLESS_VALIDATION_PLAN.md`](GUI_HEADLESS_VALIDATION_PLAN.md) | GUI操作をヘッドレス環境で検証する方針と未解決範囲。 |
-| [`MCP_STDIO_PLAN.md`](MCP_STDIO_PLAN.md) | MCP stdio導入の境界、実施順、統合確認。 |
-| [`MODEL_PARAMETER_PRESETS_PLAN.md`](MODEL_PARAMETER_PRESETS_PLAN.md) | モデルパラメータプリセット移行の設計と進捗。 |
+| [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) | 未完了作業の唯一の正本。優先順位、承認範囲、依存関係、進捗、受け入れ証拠を管理する。 |
+| [`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md) | 再設計のアーキテクチャ判断と安定ID付き移行段階。未完了作業の進捗は統合開発計画と対応付ける。 |
+
+既存の計画書は実装・測定の経緯を保持する履歴資料である。残件が現行でも有効な場合は、開始前に再監査して統合開発計画へ移す。
+
+## 調査資料
+
+| 資料 | 役割 |
+|---|---|
 | [`LOCAL_AGENT_FRONTEND_RESEARCH.md`](LOCAL_AGENT_FRONTEND_RESEARCH.md) | ローカルエージェント対話フロントエンドの調査・適合判断・計画。 |
 | [`LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md`](LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md) | SillyTavern以外の製品調査と機能導入候補の記録。 |
 
-計画資料は作業の根拠・進捗を追うための記録であり、製品要求を追加したり、現在の仕様を上書きしたりしない。調査資料の採否や提案も、受け入れ済み要求とは区別する。
+調査資料の採否や提案は受け入れ済み要求とは区別する。過去の計画・調査記録は製品要求を追加したり、現在の仕様を上書きしたりしない。
 
 ## 検証・障害・運用記録
 

@@ -137,6 +137,15 @@ test('GUI smokeはsource/Englishの現行未確認操作が残る場合に失敗
     '複数controlへ衝突したstable keyを受け入れないでください');
 });
 
+test('GUI smokeは動的なProjectアコーディオンを実クリックして展開状態を往復確認する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf("const accordion = [...document.querySelectorAll('#project-list [data-project-accordion]')]");
+  const end = main.indexOf('const guiOperationCoverage = await mainWindow.webContents.executeJavaScript', start);
+  const operation = main.slice(start, end);
+  assert.match(operation, /accordion\.click\(\);[\s\S]{0,160}accordion\.getAttribute\('aria-expanded'\) === original/u,
+    '最後に残った動的accordionを実際に開閉して、操作ledgerを記録してください');
+});
+
 test('cross-locale operation ledgerは動的emojiと固定media checkboxをstable IDで対応付ける', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const keyDeclarations = [...main.matchAll(/const stableKeyFor\s*=\s*\(element\)([\s\S]{0,800}?);/gu)];

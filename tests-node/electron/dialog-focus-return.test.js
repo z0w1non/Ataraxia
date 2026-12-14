@@ -120,6 +120,41 @@ test('dialog close retries focus when the native dialog restores focus after the
     '遅れて届いたnative focus復元後にも利用者操作がなければ起点へ復帰してください');
 });
 
+test('dialog close restores focus again when native focus restoration is delayed beyond 350ms', async () => {
+  const document = { activeElement: null, addEventListener() {}, removeEventListener() {} };
+  const dialog = control(); dialog.ownerDocument = document;
+  const opener = control(); opener.ownerDocument = document;
+  const target = control(); target.ownerDocument = document;
+  connectDialogFocusReturn(dialog, () => target);
+  dialog.dispatch('close');
+  setTimeout(() => { document.activeElement = opener; }, 650);
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  assert.equal(document.activeElement, target,
+    'native focus復帰が遅れても、利用者操作がなければ安定した画面起点へ戻してください');
+});
+
+test('後から閉じたdialogのfocus復帰が先行dialogの遅延再試行に上書きされない', async () => {
+  const document = { activeElement: null, dialogs: [], addEventListener() {}, removeEventListener() {},
+    querySelectorAll() { return this.dialogs.filter((dialog) => dialog.open); } };
+  const firstDialog = control(); firstDialog.ownerDocument = document; firstDialog.open = false;
+  const secondDialog = control(); secondDialog.ownerDocument = document; secondDialog.open = false;
+  document.dialogs = [firstDialog, secondDialog];
+  const firstTarget = control(); firstTarget.ownerDocument = document;
+  const secondTarget = control(); secondTarget.ownerDocument = document;
+  connectDialogFocusReturn(firstDialog, () => firstTarget);
+  connectDialogFocusReturn(secondDialog, () => secondTarget);
+  firstDialog.dispatch('close');
+  setTimeout(() => {
+    secondDialog.open = true;
+    secondDialog.dispatch('close');
+    secondDialog.open = false;
+    document.activeElement = firstTarget;
+  }, 120);
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  assert.equal(document.activeElement, secondTarget,
+    '新しいdialogの復帰先を、前のdialogに残ったtimerが取り戻してはいけません');
+});
+
 test('dialog close ignores a trailing pointer event from the dialog control that just closed it', async () => {
   const handlers = new Map();
   const document = { activeElement: null, addEventListener(name, handler) { handlers.set(name, handler); },

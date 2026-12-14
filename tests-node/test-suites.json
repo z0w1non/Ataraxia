@@ -275,6 +275,7 @@
         "node-test-suite-selection.test.js",
         "node-test-execution-partitions.test.js",
         "legacy-test-crosswalk.test.js",
+        "test-infrastructure/documentation-contracts.test.js",
         "tap-failure-summary.test.js",
         "platform/electron-safe-storage-smoke-contract.test.js",
         "platform/koboldcpp-completion-smoke-contract.test.js",
@@ -337,7 +338,8 @@
         "electron/single-instance-lock.test.js",
         "electron/smoke-electron-executable.test.js",
         "electron/startup-failure-gui-smoke-contract.test.js",
-        "electron/window-options.test.js"
+        "electron/window-options.test.js",
+        "electron/window-state.test.js"
       ],
       "source_roots": [],
       "source_tests": [
@@ -403,6 +405,12 @@
           "path": "src/electron/window-options.js",
           "tests": [
             "electron/window-options.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/window-state.js",
+          "tests": [
+            "electron/window-state.test.js"
           ]
         },
         {

@@ -260,6 +260,8 @@ GUIの有効設定ファイルは、起動引数`--config <path>`（互換引数
 
 GUIインスタンスは、設定ファイルの絶対pathを正規化した値ごとに、OSユーザーセッション内で一つだけ許可する。Windowsではpathの大文字小文字を同一視し、macOS/Linuxでは区別する。同じ設定ファイルで再度起動したprocessは新しい画面を作らず、既存instanceへElectronの`second-instance`通知を送り、正常終了する。既存画面は最小化されていれば復元し、表示してfocusする。通知はprimaryの初期化中も保持し、Windowが表示可能になってから処理する。異なる設定ファイルは別のElectron/Chromium profileとWindowで同時起動できる。二次起動で渡された設定や起動optionは既存instanceへ適用しない。native instance lockとprofileはElectron processの寿命に合わせて管理し、異常終了時はOSの解放後に再起動を許可する。
 
+Main Windowの通常時の位置と大きさ、および最大化状態は、user data内の`ui-state/<設定ファイル絶対pathのSHA-256>.json`へ保存し、同じ設定ファイルでの起動時に復元する。位置・サイズの変更は250 msの間隔でまとめて原子的に保存し、閉じるときにも保存する。保存形式は`schema_version=1`、通常時の`bounds`（Electron DIP座標）、`maximized` booleanとする。読込時は数値の有限性、寸法範囲、スキーマ、接続中displayの`workArea`を検証する。無効値や、タイトルバーを操作できる幅・高さでどのdisplayにも見えない位置は復元せず、primary display内の中央へ既定サイズで配置する。画面内に一部表示されている有効なboundsは該当displayのwork area内へ収め、画面より大きい寸法はwork areaまで縮める。小さい画面ではWindowの最小寸法もwork areaに合わせる。保存状態が壊れている・読めない・旧版である場合は起動を妨げず、既定位置・大きさから開始する。Window状態は製品設定`config.json`へ混在させない。
+
 ## 設計原則と段階的再設計
 
 実装・レビューに適用する設計原則は [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md) を正本とする。本節以降は現行アーキテクチャの構成、責務分担、移行状況を記録し、共通方針を重複して定義しない。

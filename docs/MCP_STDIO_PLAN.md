@@ -1,5 +1,7 @@
 # MCP stdio導入計画
 
+> **計画状態:** 現行の未完了作業は[`統合開発計画`](DEVELOPMENT_PLAN.md)で管理する。以下は導入方針と実施履歴の記録であり、残件は現状を再監査してから統合計画へ反映する。
+
 ## 目的
 
 JanとLibreChatが対応し、ローカルMCPサーバーで一般的なstdio transportを、Ataraxiaの既存の明示実行・コマンド許可境界を保って導入する。Open WebUIはnative接続でStreamable HTTPを使い、stdioは別プロキシまたはTetherへ委ねている。

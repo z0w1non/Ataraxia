@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRoleExecutionApplication } from '../../src/application/role-execution-application.js';
+import { getConversationContextMessages } from '../../src/domain/conversation-context.js';
 
 function role(overrides = {}) {
   return {
@@ -71,6 +72,32 @@ test('places selected historical turns between the system prompt and current str
     { role: 'assistant', content: 'Prior answer' },
     { role: 'user', content: 'CURRENT' },
   ]);
+});
+
+test('conversation context filtering excludes hidden entries from the captured Completion payload', async () => {
+  let sent;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    sent = request;
+    return { choices: [{ message: { content: '{"result":"found","role_text":"調査しました"}' } }] };
+  }));
+  const conversationMessages = getConversationContextMessages({ entries: [
+    { kind: 'user_query', body: 'EXCLUDED_QUERY_SENTINEL', included_in_context: false,
+      timestamp: '2026-01-01T00:00:00Z', response_candidates: [{ response_text: 'EXCLUDED_ANSWER_SENTINEL' }] },
+    { kind: 'assistant_report', body: 'EXCLUDED_ANSWER_SENTINEL', included_in_context: false,
+      timestamp: '2026-01-01T00:00:01Z' },
+    { kind: 'user_query', body: 'Included earlier request', timestamp: '2026-01-01T00:00:02Z' },
+    { kind: 'assistant_report', body: 'Included earlier answer', timestamp: '2026-01-01T00:00:03Z' },
+    { kind: 'user_query', body: 'Current structured request', timestamp: '2026-01-01T00:00:04Z' },
+  ] }, { history: [
+    { role: 'reporter', timestamp: '2026-01-01T00:00:01Z', result: { response_text: 'EXCLUDED_ANSWER_SENTINEL' } },
+  ] });
+  await execute({ role: role(), input: { goal: 'Current structured request' }, conversationMessages,
+    config: { json_retry_limit: 0 } });
+  const payload = JSON.stringify(sent.messages);
+  assert.doesNotMatch(payload, /EXCLUDED_(QUERY|ANSWER)_SENTINEL/u);
+  assert.match(payload, /Included earlier request/u);
+  assert.match(payload, /Included earlier answer/u);
+  assert.match(payload, /Current structured request/u);
 });
 
 test('reports read-only role input and completion inspection events only to the explicit observer', async () => {

@@ -74,29 +74,26 @@
 - GUIレイアウト監査で、Projectのrename・アーカイブ済みSession・Quick Request管理dialogがProject一覧行内に生成されていることを検出した。共有dialog layer直下へ移し、Project項目のレイアウト・スクロール・開閉状態の影響を受けない構造に修正した。dialog配置の回帰テストを追加した。
 - 共有dialog layer修正後の通常GUIスモークを再実行したが、2回とも画面操作開始前にElectron子プロセスが終了コード`2147483651`で終了した。startup log、stdout、stderr、Chromium logは空で、残存Electron/Ataraxiaプロセスもなかった。これはアプリ内のダイアログ監査失敗とは別の起動時障害として扱い、原因未確定とする。
 - 直近の完全GUIスモーク（`2026-12-14T02:01:14Z`）では、日本語locale側を通過した後、英語locale側の`temporaryChatCancelled`、`mcpResourceBrowser.closeReturnedFocus`、`mcpPromptBrowser.closeReturnedFocus`が未達だった。英語localeで表示中コントロールの未操作数は0。画面遷移が非表示状態を使っていた問題は修正済みだが、この3つのclose後focus契約はまだ通過していない。安全なfocus状態診断を追加した再試行は`02:06:06Z`に英語locale開始前のGUI gateで終了し、その実行ではlocale用focus診断が得られなかった。製品不具合か実行経路かは未確定とする。
+- 12月14日後半の再現では、共有dialogの遅延focus復帰timerが、後から閉じたdialogのfocus先を上書きしていた。dialog close世代をdocument単位で管理し、別modalが開いている間や後続dialogが閉じた後は古いtimerを無効化した。Windows native dialogの遅延復帰と複数dialog間の競合を再現するテストを追加した。プロジェクト削除後は隠れる「…」ではなくProjectアコーディオンへfocusを戻し、日本語・英語両localeの実操作で確認した。
+- 最終GUIスモーク直前の操作カバレッジで、後から追加されたProjectアコーディオンが操作ledgerに登録されていないケースを検出した。スモーク終端で実際に開閉し元状態へ戻す確認を加えた。全体設定`core_workflow_enabled`の確認元も、Project設定ではなくアプリケーション`config.json`へ修正した。nested diagnostic objectをboolean値として誤判定していたSession preview gateも構造検査へ直した。
 
 ### 検証記録
 
 | 確認 | 結果 |
 |---|---|
-| 対象単体テスト | 関連するロガー、snapshot管理、表示レイアウト、エラー表示のテストを含むNode通常suiteで確認済み |
-| Node通常suite | `npm run test:all`: 401ファイル、2,003テスト、成功1,998、失敗0、skip 5 |
+| 対象単体テスト | ロガー、snapshot管理、表示レイアウト、エラー表示、設定保存、GUI操作、dialog focus競合の回帰を含むNode通常suiteで確認済み |
+| Node通常suite | `npm run test:all`: 401ファイル、2,009テスト、成功2,004、失敗0、skip 5 |
 | Nodeリンク操作専用suite | `npm run test:all:links`: 4ファイル、5テストすべて成功。通常suiteと分けて昇格実行 |
-| GUI関連回帰 | `project-context-menu-dialog.test.js`: 11/11成功。`project-session-list-render-race-contract.test.js`: 9/9成功。前者はpopoverからの名前変更ダイアログ操作、後者は別dialog layerに移したアーカイブ一覧を模擬DOMで検証 |
-| GUI統合スモーク | 通常権限ではElectronがAppContainerの一時領域で初期化前に終了するため実行不可。承認済み昇格実行では複数回、会話・設定・Session操作・プレビュー・操作群を通過したが、最新試行はSessionプレビュー対象の描画待ち（Project展開後1秒で要素に矩形なし）で停止。別試行ではプレビューまで通過した後、Project renameのクリックは対象Popoverへ配送され、Popoverは閉じたがdialogは開かなかった。失敗が間欠的である |
-| 回帰診断の最新状態 | rename経路にクリックtarget、menu一致、`showModal`呼出しの診断を追加したが、最後のGUI試行はrenameへ到達しなかったため新診断値は未取得。popover閉鎖とmodal表示の順序変更だけでは解決を確認できていない |
-| GUI統合スモーク結果 | 未達。実画面経路の失敗が残るため、GUI変更を受け入れ済みとは扱わない |
-| 配布ビルド | 未実施。GUI統合スモークが成功条件を満たしていないため、AGENTS.mdに従い作成しなかった |
+| GUI統合スモーク | Windows x64／Electron 45.6.1で昇格実行し、387チェック、失敗0。実行時間83,944ms。表示・有効25操作は25件すべて操作済み、現行source controlの未確認0、英語localeの表示・有効操作もすべて確認。会話、設定、Project/Session、dialog、Model、MCP、OpenAPI、Web検索、会話補助と診断経路を通過し、合成データcleanupも成功 |
+| GUI回帰の根本原因 | 全体設定をProject設定から読むスモークの誤り、前dialogの遅延focus timer、英語locale側の復帰待ち不足、動的Projectアコーディオンの操作漏れを修正し、それぞれ回帰テストまたは同じ実GUI経路で確認 |
+| 配布ビルド | `ATARAXIA_PACKAGE_OVERWRITE=1 npm run package:desktop` 成功。Windows x64／Electron 45.6.1を標準出力先`dist/electron-windows-x64/Ataraxia-win32-x64`へ更新 |
+| 実行環境制約 | 通常権限のGUI smokeはElectronのAppContainer初期化で終了コード`2147483651`となった。Windows対話デスクトップで承認済み昇格実行した同じsmokeは成功。通常権限経路の成功は確認していない。Package初回のGitHub DNS失敗はネットワーク許可後の再実行で解消 |
 
 ### 残作業
 
-- Electron通常権限実行のAppContainer一時領域制約を切り分け、許可された実行環境からGUI統合スモークを再実行する。
-- Sessionプレビュー対象のProject展開・表示待ちを安定させ、実画面のrename操作でmenu click targetと`showModal`の実呼出しを採取して根本原因を修正する。
-- 修正後のスモークで共有dialog layer配置、全dialogの実computed style・操作標的・重なり、各GUI受け入れ経路を再確認する。
-- GUIスモークが成功するまではGUI変更の受け入れと`dist/`配布物の更新を保留する。
+この計画に含めた受け入れ条件は、Node通常・リンク操作専用suite、Windows GUI統合スモーク、標準配布ビルドのすべてで確認した。今回のscope内に未完了の実装・検証項目はない。将来のOS別CI実行はこのローカル作業の受け入れ範囲外であり、CI結果が未取得のOSを合格扱いにしない。
 
 ## リスクと境界
 
-- ログは一つのJSONL名 `ataraxia-startup.jsonl` を維持する。
-- 診断の相関情報はプロセス・操作の識別に限り、利用者データを追加収集しない。
-- GUI変更の実描画確認ができない場合は未確認とし、テスト結果から画面表示を推定しない。
+- 通常権限のGUI smokeはこの実行環境で確認できていない。昇格実行で確認できた範囲と通常権限のAppContainer制約を区別し、OS別CI結果が未取得の環境は合格扱いにしない。
+- ログは一つのJSONL名`ataraxia-startup.jsonl`を維持し、診断相関情報へ利用者の依頼本文やProject/Session識別情報を含めない。

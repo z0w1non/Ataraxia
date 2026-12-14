@@ -114,6 +114,27 @@ test('executes Core, ordered work roles, and Reporter while persisting each stat
   assert.deepEqual(task, original);
 });
 
+test('empty workspace collections remain arrays at every role schema boundary', async () => {
+  const observed = [];
+  const { app } = setup(async ({ role, input }) => {
+    observed.push({ role: role.id, workspaceFiles: input.workspace_files, workspaceMedia: input.workspace_media });
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' }, { role: 'executor', display_name: '実行' },
+    ] } };
+    if (role.id === 'reporter') return { result: 'summary', role_text: '完了', response_text: '回答です' };
+    return { result: role.id, role_text: `${role.id} 完了` };
+  });
+
+  await app({ sessionId: 'session-a', task: fixture(), state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: '調査して実行してください', config: { user_output_language: 'Japanese' } });
+
+  assert.ok(observed.length > 0);
+  for (const input of observed) {
+    assert.deepEqual(input.workspaceFiles, [], `${input.role}のworkspace_filesは空配列でなければなりません`);
+    assert.deepEqual(input.workspaceMedia, [], `${input.role}のworkspace_mediaは空配列でなければなりません`);
+  }
+});
+
 test('restricts Executor generation schema to the exact task-approved command identifiers', async () => {
   const allowed = [{ id: 'git_status', executable: 'git', arguments_regex: '^status$', timeout_seconds: 15 },
     { id: 'git_diff_check', executable: 'git', arguments_regex: '^diff --check$', timeout_seconds: 15 }];

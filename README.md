@@ -185,6 +185,8 @@ MCP OAuth PKCEの乱数生成、S256 challenge、callback stateの定時間比�
 
 Electronのpackage entryは`src/electron/bootstrap.js`です。Main依存の評価前に起動診断ログを準備し、Main module import失敗・未処理例外・Promise拒否をWindowsでは`%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl`へ、他OSではElectron userData配下へ記録します。起動例外のdialog表示は行いません。Windows実Runtimeおよび可視GUI smokeを反復テストへ含めています。
 
+GUI Windowの通常位置・大きさと最大化状態は、設定ファイルごとに識別したuser-data内のUI状態ファイルへ保存し、次回起動時に復元します。接続中displayの作業領域から外れた位置や操作できないサイズは補正し、状態ファイルが無効でも既定位置から起動します。設定値は`config.json`に混在させません。
+
 成果物プレビュー、外部モデルparameter preset、Msty/SillyTavern prompt、Agent profile、Knowledge import、複数モデル比較、JSON repairのDomain/ApplicationはSHA-256計算を実行基盤へ委譲し、Node.jsの暗号APIを直接参照しません。Electron Main CompositionがNode SHA-256 Adapterを注入します。JSON repairは元・backup・staged・final bytesの同一性を同じbyte hash Portで検証し、候補JSONは共通Web `TextEncoder`で符号化します。SillyTavern PNG profile importは`Uint8Array`とWeb binary APIsを使います。stable ID、review fingerprint、比較prompt hash、JSON repairの原本検証を維持します。
 
 Knowledge Base ZIPのDomainはraw-deflate展開を上限付きPortへ委譲し、Node Platform Adapterが`node:zlib`を使って16,385 byte以下で展開します。Domainで16 KiBのentry上限、長さ、CRCを検証し、Node圧縮APIをDomainへ持ち込みません。

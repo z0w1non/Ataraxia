@@ -41,6 +41,25 @@ test('共通コントロール層は名前付き寸法トークンと要素・�
   }
 });
 
+test('共通コントロールの余白は少し詰めつつ操作領域の高さを保つ', () => {
+  const expectedTokens = new Map([
+    ['--control-padding-inline', '1.125rem'],
+    ['--control-padding-block', '0.45rem'],
+    ['--control-input-padding-inline', '0.7rem'],
+    ['--control-textarea-padding', '0.7rem'],
+    ['--control-group-padding', '0.9rem'],
+    ['--control-dialog-padding', '1.125rem'],
+  ]);
+  for (const [token, value] of expectedTokens) {
+    assert.match(css, new RegExp(`${token}\\s*:\\s*${value.replace('.', '\\.')}\\s*;`, 'u'),
+      `${token}を${value}に揃えて共通余白を少し縮小してください`);
+  }
+  assert.match(css, /--control-height:\s*2\.75rem/u,
+    '余白を縮めてもボタン・入力欄の最小操作高44pxは維持してください');
+  assert.match(css, /button\.ui-button\.icon-button\s*\{[^}]*padding:\s*0\s*;/u,
+    'アイコンボタン固有のゼロ余白は維持してください');
+});
+
 test('チェックボックス、ラジオ、範囲入力はテキスト入力の最小高さを継承しない', () => {
   assert.match(css, /input\.ui-input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="range"\]\)[\s\S]{0,300}min-height:\s*var\(--control-height\)/u);
   assert.doesNotMatch(css, /button\.ui-button,\s*input\.ui-input,\s*select\.ui-select,\s*textarea\.ui-textarea\s*\{[^}]*min-height:\s*var\(--control-height\)/u);

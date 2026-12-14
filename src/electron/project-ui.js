@@ -943,9 +943,8 @@ let pendingProjectDeletion;
 let projectDeleteFocusReturnTarget;
 connectDialogFocusReturn(projectDeleteDialog, () => {
   const target = projectDeleteFocusReturnTarget;
-  if (target?.isConnected && target.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return target;
   const projectAccordion = target?.closest('.project-row')?.querySelector('[data-project-accordion]');
-  if (projectAccordion?.isConnected && projectAccordion.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+  if (projectAccordion?.isConnected) {
     return projectAccordion;
   }
   return document.querySelector('#project-list [data-project-accordion]');
@@ -1111,13 +1110,11 @@ projectDeleteDialog.addEventListener('cancel', (event) => {
   if (projectDeleteConfirm.disabled) event.preventDefault();
 });
 projectDeleteDialog.addEventListener('close', () => {
-  const deleted = projectDeleteDialog.returnValue === 'deleted';
   const trigger = pendingProjectDeletion?.trigger;
   pendingProjectDeletion = undefined;
-  if (!deleted && trigger?.isConnected) trigger.focus();
   setTimeout(() => {
     if (projectDeleteFocusReturnTarget === trigger) projectDeleteFocusReturnTarget = undefined;
-  }, 150);
+  }, 900);
 });
 projectDeleteConfirm.addEventListener('click', async () => {
   if (!pendingProjectDeletion || projectDeleteConfirm.disabled) return;
@@ -5031,7 +5028,7 @@ personalMemoryInsertConfirm.addEventListener('click', async () => {
 });
 
 async function renderProjects(names, refreshRevision) {
-  for (const dialog of dialogLayer.querySelectorAll('.project-rename-dialog, .archived-session-dialog, .quick-request-manager')) {
+  for (const dialog of dialogLayer.querySelectorAll('.project-rename-dialog, .archived-session-dialog, .quick-request-manager, .project-agent-profile-dialog')) {
     if (!dialog.open) dialog.remove();
   }
   projectList.replaceChildren();
@@ -5231,16 +5228,54 @@ async function renderProjects(names, refreshRevision) {
     quickRequestManageButton.dataset.quickRequestManage = '';
     quickRequestManageButton.textContent = translate('クイックリクエストを管理');
     const quickRequestManager = createQuickRequestManager(name, quickRequestManageButton, projectActionsTrigger);
-    const projectProfileDetails = createUiControlElement(document, 'details');
-    const projectProfileSummary = createUiControlElement(document, 'summary');
-    projectProfileSummary.textContent = translate('プロジェクト内の既定作業プロフィール');
-    projectProfileSummary.dataset.tooltip = translate('これはプロンプトに追加する作業上の指示（プロフィール名・説明・指示本文）です。プロフィール管理で追加・取り込み済みのものが候補に並び、未登録なら「利用者の既定に従う」のみ表示されます。Sessionごとの指定があればそちらを優先します。');
+    const projectProfileButton = createUiControlElement(document, 'button');
+    projectProfileButton.type = 'button';
+    projectProfileButton.dataset.icon = 'settings';
+    projectProfileButton.dataset.projectAgentProfile = '';
+    projectProfileButton.textContent = translate('プロジェクト既定の作業プロフィール');
+    const projectProfileDialog = createUiControlElement(document, 'dialog');
+    projectProfileDialog.classList.add('project-agent-profile-dialog');
+    projectProfileDialog.id = `project-agent-profile-${name}-${window.crypto.randomUUID()}`;
+    const projectProfileTitle = document.createElement('h2');
+    projectProfileTitle.id = `project-agent-profile-title-${name}-${window.crypto.randomUUID()}`;
+    projectProfileTitle.textContent = translate('プロジェクト内の既定作業プロフィール');
+    projectProfileDialog.setAttribute('aria-labelledby', projectProfileTitle.id);
+    const projectProfileDescription = document.createElement('p');
+    projectProfileDescription.textContent = translate('これはプロンプトに追加する作業上の指示（プロフィール名・説明・指示本文）です。プロフィール管理で追加・取り込み済みのものが候補に並び、未登録なら「利用者の既定に従う」のみ表示されます。Sessionごとの指定があればそちらを優先します。');
+    const projectProfileLabel = createUiControlElement(document, 'label');
+    projectProfileLabel.textContent = translate('プロジェクト既定の作業プロフィール');
     const projectProfileSelect = createUiControlElement(document, 'select');
     projectProfileSelect.setAttribute('aria-label', formatUi`${name}の既定作業プロフィール`);
-    const projectProfileStatus = projectStatus;
+    projectProfileLabel.append(projectProfileSelect);
+    const projectProfileStatus = document.createElement('p');
+    projectProfileStatus.setAttribute('role', 'status');
+    projectProfileStatus.setAttribute('aria-live', 'polite');
     const projectProfileSave = createUiControlElement(document, 'button');
+    projectProfileSave.dataset.projectProfileSave = '';
     projectProfileSave.type = 'button'; projectProfileSave.textContent = translate('既定を保存');
     projectProfileSave.disabled = true;
+    const projectProfileCancel = createUiControlElement(document, 'button');
+    projectProfileCancel.type = 'button'; projectProfileCancel.textContent = translate('キャンセル');
+    const projectProfileActions = document.createElement('div');
+    projectProfileActions.className = 'project-agent-profile-actions';
+    projectProfileActions.append(projectProfileSave, projectProfileCancel);
+    projectProfileDialog.append(projectProfileTitle, projectProfileDescription, projectProfileLabel,
+      projectProfileStatus, projectProfileActions);
+    dialogLayer.append(projectProfileDialog);
+    projectProfileButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeProjectContextMenu(projectActionsMenu);
+      window.setTimeout(() => {
+        if (!projectProfileDialog.isConnected || projectProfileDialog.open) return;
+        projectProfileDialog.showModal();
+        projectProfileSelect.focus();
+      }, 0);
+    });
+    projectProfileCancel.addEventListener('click', () => projectProfileDialog.close('cancelled'));
+    projectProfileDialog.addEventListener('close', () => {
+      if (projectActionsTrigger.isConnected) projectActionsTrigger.focus();
+    });
     void Promise.all([window.ataraxia.agentProfiles.list(), window.ataraxia.projects.getSettings(name)]).then(([catalog, settings]) => {
       if (refreshRevision !== projectListRefreshRevision) return;
       const useUserDefault = createUiControlElement(document, 'option'); useUserDefault.value = '@default'; useUserDefault.textContent = translate('利用者の既定に従う');
@@ -5253,7 +5288,8 @@ async function renderProjects(names, refreshRevision) {
         projectProfileSave.disabled = true;
         try {
           await window.ataraxia.agentProfiles.setProject(name, projectProfileSelect.value === '@default' ? '' : projectProfileSelect.value);
-          projectProfileStatus.textContent = translate('プロジェクト既定を保存しました。');
+          projectProfileDialog.close('saved');
+          projectStatus.textContent = translate('プロジェクト既定を保存しました。');
         } catch { projectProfileStatus.textContent = translate('既定を保存できませんでした。プロフィールを確認してください。'); }
         finally { projectProfileSave.disabled = false; }
       });
@@ -5263,12 +5299,12 @@ async function renderProjects(names, refreshRevision) {
       projectProfileStatus.textContent = translate('プロフィールカタログを読み込めませんでした。');
       projectProfileSave.disabled = true;
     });
-    projectProfileDetails.append(projectProfileSummary, projectProfileSelect, projectProfileSave);
     const sessionList = document.createElement('ul');
     sessionList.setAttribute('aria-label', formatUi`${name}のセッション一覧`);
     projectActionsMenu.append(archivedSessionsButton, importConversationButton, importPromptPresetsButton, promptVersionsButton,
       importMstyButton, editKnowledgeNotesButton, importKnowledgeNotesButton, quickRequestManageButton);
-    sessionsSection.append(sessionList, projectProfileDetails);
+    projectActionsMenu.insertBefore(projectProfileButton, archivedSessionsButton);
+    sessionsSection.append(sessionList);
     item.append(projectRow, sessionsSection);
     item.addEventListener('contextmenu', (event) => {
       event.preventDefault();

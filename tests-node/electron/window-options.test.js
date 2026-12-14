@@ -18,3 +18,12 @@ test('GUI smokeだけがpreloadへdialog配置計測フラグを渡す', () => {
   assert.equal(product.webPreferences.additionalArguments, undefined);
   assert.deepEqual(smoke.webPreferences.additionalArguments, ['--ataraxia-gui-smoke']);
 });
+
+test('main window accepts validated display bounds while preserving minimum hit dimensions', () => {
+  const options = createMainWindowOptions('/app/preload.js', {
+    bounds: { x: -1200, y: 60, width: 1100, height: 760 }, minWidth: 900, minHeight: 600,
+  });
+  assert.deepEqual({ x: options.x, y: options.y, width: options.width, height: options.height,
+    minWidth: options.minWidth, minHeight: options.minHeight },
+  { x: -1200, y: 60, width: 1100, height: 760, minWidth: 900, minHeight: 600 });
+});

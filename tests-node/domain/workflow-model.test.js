@@ -158,12 +158,15 @@ test('resolves declared dynamic and conditional transitions without inventing a 
   assert.throws(() => resolveWorkflowTransition(workflow, {
     id: 'Router', dynamic_transition_field: 'next_stage', allowed_next_stages: ['Research'],
   }, { next_stage: 'Execute' }), /unmatched/i);
-  assert.equal(resolveWorkflowTransition(workflow, {
-    id: 'Review', transitions: [
+  const conditional = { id: 'Review', transitions: [
       { field: 'approved', equals: true, next: 'Complete' },
       { next: 'ReplanCore' },
-    ],
-  }, { approved: true }), 'Complete');
+    ], default_next: 'Research' };
+  assert.equal(resolveWorkflowTransition(workflow, conditional, { approved: true }), 'Complete');
+  assert.equal(resolveWorkflowTransition(workflow, conditional, { approved: false }), 'ReplanCore');
+  assert.equal(resolveWorkflowTransition(workflow, { id: 'Fallback', transitions: [
+    { field: 'approved', equals: true, next: 'Complete' },
+  ], default_next: 'Research' }, { approved: false }), 'Research');
 });
 
 test('records results by stage ID, increments configured cycles, and ends after Reporter', () => {

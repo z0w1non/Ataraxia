@@ -38,10 +38,24 @@ test('プロジェクト行から開くdialogは全て共有dialog layer直下�
   }
 });
 
-test('プロフィール候補と継承条件を説明し、プロジェクト設定をセッション一覧より下へ置く', async () => {
+test('プロジェクト既定プロフィールは操作メニューからdialogで開き、一覧へ常設しない', async () => {
   const ui = await read('../../src/electron/project-ui.js');
   assert.ok(/プロンプトに追加する作業上の指示[\s\S]{0,80}プロフィール管理で追加・取り込み済み/u.test(ui), '候補条件とプロフィールの内容を説明してください');
-  assert.ok(/sessionsSection\.append\(sessionList,\s*projectProfileDetails\)/u.test(ui), 'Project既定を通常Session項目より下へ移動してください');
+  assert.ok(/projectActionsMenu\.insertBefore\(projectProfileButton,\s*archivedSessionsButton\)/u.test(ui), 'プロフィール操作をProjectコンテキストメニューの上部へ置いてください');
+  assert.ok(/dialogLayer\.append\(projectProfileDialog\)/u.test(ui), 'プロフィール選択UIを画面外の共通dialog layerに置いてください');
+  assert.ok(/sessionsSection\.append\(sessionList\)/u.test(ui), 'Project配下にはSession一覧だけを置いてください');
+  assert.ok(!/sessionsSection\.append\(sessionList,\s*projectProfileDetails\)/u.test(ui), 'プロフィール設定をProject一覧へ常設しないでください');
+  assert.ok(/projectProfileDialog\.showModal\(\)/u.test(ui), 'コンテキストメニュー操作でプロフィールdialogを開いてください');
+});
+
+test('閉じたプロジェクトプロフィールdialogは固有display指定があっても画面へ描画しない', async () => {
+  const css = await read('../../src/electron/styles.css');
+  assert.match(css, /dialog\.ui-dialog:not\(\[open\]\)\s*\{[^}]*display:\s*none\s*;/u,
+    '共有dialog規則でclosed状態を明示的に非表示にしてください');
+  assert.match(css, /\.project-agent-profile-dialog:not\(\[open\]\)\s*\{[^}]*display:\s*none\s*;/u,
+    'プロフィール固有のgrid規則より優先されるclosed状態を指定してください');
+  assert.match(css, /\.project-agent-profile-dialog\s*\{[^}]*display:\s*grid/su,
+    '開いたプロフィールdialogは固有のgrid layoutを維持してください');
 });
 
 test('ツールチップはpointerover位置に固定し、入力開始後のtextareaから消す', async () => {

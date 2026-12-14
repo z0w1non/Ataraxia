@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { readFileSync, lstatSync, realpathSync } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, safeStorage, screen, session, shell } from 'electron';
 import { summarizeAccessibilityTree, summarizeDialogAccessibilityTree, summarizeNavigationLandmarks } from './accessibility-tree-audit.js';
 import { createGuiSmokeFailureDiagnostics } from './gui-smoke-failure-diagnostics.js';
 import { createProjectApplication } from '../application/project-application.js';
@@ -124,6 +124,7 @@ import { isAllowedMainDocument, registerMainFrameMicrophonePermissionHandlers } 
 import { inspectMicrophoneWaveMedia } from './microphone-wave-diagnostics.js';
 import { registerProjectIpc } from './project-ipc.js';
 import { createMainWindowOptions } from './window-options.js';
+import { createWindowStatePersistence, resolveWindowState } from './window-state.js';
 import { createJsonRepairDialogAdapter } from './json-repair-dialog-adapter.js';
 import { registerElectronApplicationLifecycle } from './app-lifecycle.js';
 import { resolveElectronConfigPath, resolveElectronConfiguredPath } from './config-path.js';
@@ -154,6 +155,9 @@ const userDataRoot = isGuiSmokeMode()
   });
 const applicationConfigPath = resolveElectronConfigPath({ argv: process.argv, userDataRoot, platform: process.platform });
 const configurationRoot = nodePaths.dirname(applicationConfigPath);
+const windowStateIdentity = createHash('sha256')
+  .update(process.platform === 'win32' ? applicationConfigPath.toLowerCase() : applicationConfigPath).digest('hex');
+const windowStatePath = nodePaths.join(userDataRoot, 'ui-state', `${windowStateIdentity}.json`);
 const logDirectory = nodePaths.join(userDataRoot, 'logs');
 const logger = createDiagnosticLogger({ logDirectory, pathApi: nodePaths });
 let guiSmokeLogDirectoryOpened = false;
@@ -2838,11 +2842,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             }
             control.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            const parentMenu = control.closest('.session-management-menu');
+            const parentMenu = control.closest('.session-management-menu, .project-context-menu');
             let rect = control.getBoundingClientRect();
             if (parentMenu && parentMenu.scrollHeight > parentMenu.clientHeight) {
-              if (rect.bottom > window.innerHeight) parentMenu.scrollTop += rect.bottom - window.innerHeight;
-              else if (rect.top < 0) parentMenu.scrollTop -= -rect.top;
+              const menuRect = parentMenu.getBoundingClientRect();
+              if (rect.bottom > menuRect.bottom) parentMenu.scrollTop += rect.bottom - menuRect.bottom;
+              else if (rect.top < menuRect.top) parentMenu.scrollTop -= menuRect.top - rect.top;
               await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
               rect = control.getBoundingClientRect();
             }
@@ -2863,41 +2868,48 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             return placement;
           };
           const projectProfileReadyDeadline = Date.now() + 5000;
+          let projectProfileButton;
           while (Date.now() < projectProfileReadyDeadline) {
             profileRow = document.querySelector('#project-list > li[data-project-name="${smokeName}"]');
-            projectProfilePanel = profileRow?.querySelector('.project-sessions details');
-            const projectProfileSummary = projectProfilePanel?.querySelector(':scope > summary');
-            if (projectProfileSummary && !projectProfilePanel.open
+            const projectActionsTrigger = profileRow?.querySelector('[data-project-actions-trigger]');
+            const projectActionsMenu = profileRow?.querySelector('.project-context-menu');
+            if (projectActionsTrigger && projectActionsMenu && !projectActionsMenu.matches(':popover-open')
                 && !projectProfilePlacements.some((placement) => placement.name === 'summary')) {
-              const summaryPlacement = await revealSidebarControl(projectProfileSummary, 'summary', projectProfilePlacements);
-              if (summaryPlacement.reachable) projectProfileSummary.click();
+              const menuPlacement = await revealSidebarControl(projectActionsTrigger, 'summary', projectProfilePlacements);
+              if (menuPlacement.reachable) projectActionsTrigger.click();
             }
-            if (projectProfilePanel?.open && projectProfilePanel.querySelector('select option[value="smoke-agent"]')) break;
+            projectProfileButton = projectActionsMenu?.querySelector('[data-project-agent-profile]');
+            if (projectProfileButton && projectActionsMenu.matches(':popover-open')
+                && !projectProfilePlacements.some((placement) => placement.name === 'menu-action')) {
+              const menuActionPlacement = await measureOverlayControl(projectProfileButton, 'menu-action', projectProfilePlacements);
+              if (menuActionPlacement.reachable) projectProfileButton.click();
+            }
+            projectProfilePanel = document.querySelector('.project-agent-profile-dialog[open]');
+            if (projectProfilePanel?.querySelector('select option[value="smoke-agent"]')) break;
             await new Promise((resolve) => setTimeout(resolve, 20));
           }
           const projectProfileSelect = projectProfilePanel?.querySelector('select');
-          const projectProfileSave = projectProfilePanel?.querySelector('button');
-          const projectProfileSelectPlacement = await revealSidebarControl(projectProfileSelect, 'select', projectProfilePlacements);
+          const projectProfileSave = projectProfilePanel?.querySelector('[data-project-profile-save]');
+          const projectProfileSelectPlacement = await measureOverlayControl(projectProfileSelect, 'select', projectProfilePlacements);
           if (projectProfileSelectPlacement.reachable && projectProfileSelect) {
             projectProfileSelect.focus();
             projectProfileSelect.value = 'smoke-agent';
             projectProfileSelect.dispatchEvent(new Event('change', { bubbles: true }));
           }
-          await revealSidebarControl(projectProfileSave, 'save', projectProfilePlacements);
-          const projectProfileControlsReachable = projectProfilePlacements.length === 3
+          await measureOverlayControl(projectProfileSave, 'save', projectProfilePlacements);
+          const projectProfileControlsReachable = projectProfilePlacements.length === 4
             && projectProfilePlacements.every((placement) => placement.reachable);
+          const profileRect = projectProfilePanel?.getBoundingClientRect();
+          const profileSummaryRect = projectProfileButton?.getBoundingClientRect();
+          const profileSelectRect = projectProfileSelect?.getBoundingClientRect();
+          const profileSaveRect = projectProfileSave?.getBoundingClientRect();
           if (projectProfileControlsReachable) {
             projectProfileSave.click();
           }
           const projectProfileSaveDeadline = Date.now() + 5000;
-          while (Date.now() < projectProfileSaveDeadline && !projectProfilePanel?.querySelector('[role="status"]')?.textContent.includes('保存')) await new Promise((resolve) => setTimeout(resolve, 20));
+          while (Date.now() < projectProfileSaveDeadline && projectProfilePanel?.open
+              && !document.querySelector('#project-status')?.textContent.includes('保存')) await new Promise((resolve) => setTimeout(resolve, 20));
           traceSessionSmoke('Project Agent Profileを保存');
-          profileSidebar.scrollTop = profileSidebarScrollTopBefore;
-          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          const profileRect = projectProfilePanel?.getBoundingClientRect();
-          const profileSummaryRect = projectProfilePanel?.querySelector(':scope > summary')?.getBoundingClientRect();
-          const profileSelectRect = projectProfileSelect?.getBoundingClientRect();
-          const profileSaveRect = projectProfileSave?.getBoundingClientRect();
           const projectProfileContainsControls = Boolean(profileRect && profileSummaryRect && profileSelectRect && profileSaveRect
             && profileSelectRect.left >= profileRect.left && profileSelectRect.right <= profileRect.right
             && profileSelectRect.top >= profileRect.top && profileSelectRect.bottom <= profileRect.bottom
@@ -2917,10 +2929,17 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
               bottom: profileSelectRect.bottom, width: profileSelectRect.width, height: profileSelectRect.height },
             save: profileSaveRect && { left: profileSaveRect.left, right: profileSaveRect.right, top: profileSaveRect.top,
               bottom: profileSaveRect.bottom, width: profileSaveRect.width, height: profileSaveRect.height },
-            scrollport: profileSidebar && { clientWidth: profileSidebar.clientWidth, clientHeight: profileSidebar.clientHeight,
-              scrollHeight: profileSidebar.scrollHeight, restoredScrollTop: profileSidebar.scrollTop },
+            scrollport: projectProfilePanel && { clientWidth: projectProfilePanel.clientWidth, clientHeight: projectProfilePanel.clientHeight,
+              scrollHeight: projectProfilePanel.scrollHeight, restoredScrollTop: projectProfilePanel.scrollTop },
             placements: projectProfilePlacements, containsControls: projectProfileContainsControls,
             controlsDoNotOverlap: projectProfileControlsDoNotOverlap, valid: projectProfileLayoutValid };
+          const projectAgentProfileSaved = (await window.ataraxia.projects.getSettings(${JSON.stringify(smokeName)})).default_agent_profile_id === 'smoke-agent';
+          console.log("GUI smoke Project profile dialog result: " + JSON.stringify({ controlsReachable: projectProfileControlsReachable,
+            layoutValid: projectProfileLayoutValid, saved: projectAgentProfileSaved, dialogClosed: !projectProfilePanel?.open,
+            placements: projectProfilePlacements }));
+          if (!projectProfileControlsReachable || !projectProfileLayoutValid || !projectAgentProfileSaved) {
+            throw new Error('Project default profile menu dialog acceptance failed.');
+          }
           profileRow = document.querySelector('#project-list > li[data-project-name="${smokeName}"]');
           const sessionProfilePlacements = [];
           const sessionProfileSidebarScrollTopBefore = profileSidebar.scrollTop;
@@ -3205,7 +3224,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             projectProfileControlsReachable,
             projectProfilePlacements,
             projectProfileLayout,
-            projectAgentProfileSaved: (await window.ataraxia.projects.getSettings(${JSON.stringify(smokeName)})).default_agent_profile_id === 'smoke-agent',
+            projectAgentProfileSaved,
             sessionProfileControlsReachable,
             sessionProfileLayout,
             sessionProfileSelected,
@@ -8463,8 +8482,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const expectedSelectedSessionId = ${JSON.stringify(projectDeleteUiResult.preservedSelectedSessionId)};
       const trigger = [...document.querySelectorAll('#project-list > li[data-project-name]')]
         .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-project-actions-trigger]');
-      const focusTarget = () => trigger?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-        ? trigger : trigger?.closest('.project-row')?.querySelector('[data-project-accordion]');
+      const focusTarget = () => trigger?.closest('.project-row')?.querySelector('[data-project-accordion]');
       const cancel = document.querySelector('#project-delete-cancel');
       cancel?.click();
       const deadline = Date.now() + 3000;
@@ -8477,8 +8495,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         focusEvidence: { activeElementTag: document.activeElement?.tagName ?? null,
           activeElementConnected: document.activeElement?.isConnected ?? false, targetConnected: focusTarget()?.isConnected ?? false,
           documentFocused: document.hasFocus(), visibility: document.visibilityState,
-          focusStates: window.__ataraxiaGuiSmokeDialogFocusEvents.map(({ state, targetId, activeId }) => ({
-            state, targetMatches: targetId === trigger?.id, activeMatches: activeId === trigger?.id })) },
+          focusStates: window.__ataraxiaGuiSmokeDialogFocusEvents.map(({ dialogId, state, targetId, activeId,
+            targetDataAttributes, activeDataAttributes, targetClassNames, activeClassNames }) => ({ dialogId, state,
+            targetMatches: targetId === trigger?.id, activeMatches: activeId === trigger?.id,
+            targetDataAttributes, activeDataAttributes, targetClassNames, activeClassNames })) },
+        activeDataAttributes: [...(document.activeElement?.attributes ?? [])].map((attribute) => attribute.name)
+          .filter((name) => name.startsWith('data-')).sort(),
+        activeClassNames: [...(document.activeElement?.classList ?? [])].filter((name) => /^[a-z0-9_-]{1,48}$/iu.test(name)).sort(),
         preservedProjectAndSession: projectsAfterCancel.includes(targetName) && projectsAfterCancel.includes(siblingName)
           && selectedSessionId === expectedSelectedSessionId };
     })()`, true);
@@ -8531,8 +8554,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const targetName = ${JSON.stringify(projectDeleteSiblingName)};
       const trigger = [...document.querySelectorAll('#project-list > li[data-project-name]')]
         .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-project-actions-trigger]');
-      const focusTarget = () => trigger?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-        ? trigger : trigger?.closest('.project-row')?.querySelector('[data-project-accordion]');
+      const focusTarget = () => trigger?.closest('.project-row')?.querySelector('[data-project-accordion]');
       const deadline = Date.now() + 3000;
       while (Date.now() < deadline && dialog?.open) await new Promise((resolve) => setTimeout(resolve, 20));
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -8549,8 +8571,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const dialog = document.querySelector('#project-delete-dialog');
       const trigger = [...document.querySelectorAll('#project-list > li[data-project-name]')]
         .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-project-actions-trigger]');
-      const focusTarget = () => trigger?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-        ? trigger : trigger?.closest('.project-row')?.querySelector('[data-project-accordion]');
+      const focusTarget = () => trigger?.closest('.project-row')?.querySelector('[data-project-accordion]');
       const deadline = Date.now() + 3000;
       while (Date.now() < deadline && dialog?.open) await new Promise((resolve) => setTimeout(resolve, 20));
       const projectsAfterCancel = await window.ataraxia.projects.list();
@@ -8934,6 +8955,17 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       if (details.open === original) throw new Error('Recent sessions disclosure did not toggle open.');
       summary.click();
       if (details.open !== original) throw new Error('Recent sessions disclosure did not restore its original state.');
+      return true;
+    })()`, true);
+    await mainWindow.webContents.executeJavaScript(`(() => {
+      const accordion = [...document.querySelectorAll('#project-list [data-project-accordion]')]
+        .find((button) => !button.disabled && button.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
+      if (!accordion) throw new Error('No visible Project accordion is available for the operation check.');
+      const original = accordion.getAttribute('aria-expanded');
+      accordion.click();
+      if (accordion.getAttribute('aria-expanded') === original) throw new Error('Project accordion did not toggle.');
+      accordion.click();
+      if (accordion.getAttribute('aria-expanded') !== original) throw new Error('Project accordion did not restore its original state.');
       return true;
     })()`, true);
     const guiOperationCoverage = await mainWindow.webContents.executeJavaScript(
@@ -10602,15 +10634,20 @@ async function runGuiLocaleSmoke() {
       const projectRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
         .find((row) => row.dataset.projectName === targetName);
       const trigger = projectRow?.querySelector('[data-project-actions-trigger]');
+      const focusTarget = projectRow?.querySelector('[data-project-accordion]');
       const cancelDeadline = Date.now() + 3000;
       while (Date.now() < cancelDeadline && dialog?.open) await new Promise((resolve) => setTimeout(resolve, 20));
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const focusDeadline = Date.now() + 1000;
+      while (Date.now() < focusDeadline && document.activeElement !== focusTarget) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
       const projectsAfterCancel = await window.ataraxia.projects.list();
       const cancelPreservedProjectAndSession = projectsAfterCancel.includes(targetName)
         && projectsAfterCancel.includes(siblingName)
         && document.querySelector('#conversation-request').disabled === false
         && document.querySelector('#project-list [data-session-select][aria-pressed="true"]');
-      const cancelRestoredFocus = !dialog?.open && document.activeElement === trigger;
+      const cancelRestoredFocus = !dialog?.open && document.activeElement === focusTarget;
       const projectActionsMenu = projectRow?.querySelector('.project-context-menu[popover]');
       if (projectActionsMenu && !projectActionsMenu.matches(':popover-open')) trigger?.click();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -11907,11 +11944,29 @@ async function start() {
     getMainWindow: () => mainWindow,
   });
 
-  mainWindow = new BrowserWindow(
-    createMainWindowOptions(nodePaths.join(currentDirectory, 'preload.cjs'), {
-      guiSmoke: process.argv.includes('--ataraxia-gui-smoke'),
-    }),
-  );
+  let savedWindowState;
+  try { savedWindowState = JSON.parse(await fsPromises.readFile(windowStatePath, 'utf8')); }
+  catch (error) {
+    if (error?.code !== 'ENOENT') logger.writeError('window-state-load-failed', error);
+  }
+  const windowGeometry = resolveWindowState(savedWindowState, screen.getAllDisplays(),
+    { x: 0, y: 0, width: 1280, height: 850 });
+  const guiSmoke = process.argv.includes('--ataraxia-gui-smoke');
+  mainWindow = new BrowserWindow(createMainWindowOptions(nodePaths.join(currentDirectory, 'preload.cjs'), {
+    guiSmoke,
+    bounds: windowGeometry.bounds,
+    minWidth: windowGeometry.minWidth,
+    minHeight: windowGeometry.minHeight,
+  }));
+  const windowStatePersistence = guiSmoke ? undefined : createWindowStatePersistence({
+    window: mainWindow,
+    onError: (error) => logger.writeError('window-state-save-failed', error),
+    save: async (state) => {
+      await fileSystem.ensureDirectory(nodePaths.dirname(windowStatePath));
+      await fileSystem.writeJsonAtomically(windowStatePath, state);
+    },
+  });
+  if (windowGeometry.maximized) mainWindow.maximize();
   const englishMenu = interfaceLocaleName === 'en';
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: englishMenu ? 'File' : 'ファイル', submenu: [{ role: 'quit', label: englishMenu ? 'Quit' : '終了' }] },

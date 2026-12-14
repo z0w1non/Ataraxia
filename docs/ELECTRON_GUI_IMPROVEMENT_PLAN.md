@@ -1,5 +1,7 @@
 # Electron移行版GUIの改善計画
 
+> **計画状態:** 未完了作業の管理先は[`統合開発計画`](DEVELOPMENT_PLAN.md)。以下はGUI操作・配置監査の実施履歴であり、古い残件は現状を再監査してから統合計画へ反映する。
+
 ## 目的と基準
 
 Electron移行版GUIの既存操作を棚卸しし、利用者の操作から画面・アクセシビリティ上の最終状態、保存状態、副作用までを確認して問題を修正する。製品要求は [`REQUIREMENTS.md`](REQUIREMENTS.md)、設計方針は [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md)、移行範囲は [`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md) の `MIG-08`～`MIG-19`、操作一覧は [`GUI_OPERATION_VERIFICATION.md`](GUI_OPERATION_VERIFICATION.md) を基準にする。

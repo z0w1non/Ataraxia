@@ -1,5 +1,7 @@
 # 会話Markdown表示の移行計画
 
+> **計画状態:** 未完了作業の管理先は[`統合開発計画`](DEVELOPMENT_PLAN.md)。以下は移行検査と比較結果の履歴資料であり、未照合項目は再監査後に統合計画へ反映する。
+
 ## 範囲
 
 旧`GuiMarkdownModel.ps1`が定義するMarkdown ASTと、`WpfGuiViewAdapter.ps1`が描画する会話本文の機能をElectron/Chromiumへ移す。製品仕様の正本は`SPECIFICATION.md`の「会話Markdown表示」であり、本資料は作業計画と移行状態だけを記録する。

@@ -9,12 +9,12 @@
   --sidebar-surface: var(--drawer, #1d1d1d);
   --control-height: 2.75rem;
   --control-radius: 0.4rem;
-  --control-padding-inline: 1.25rem;
-  --control-padding-block: 0.5rem;
-  --control-input-padding-inline: 0.75rem;
-  --control-textarea-padding: 0.75rem;
-  --control-group-padding: 1rem;
-  --control-dialog-padding: 1.25rem;
+  --control-padding-inline: 1.125rem;
+  --control-padding-block: 0.45rem;
+  --control-input-padding-inline: 0.7rem;
+  --control-textarea-padding: 0.7rem;
+  --control-group-padding: 0.9rem;
+  --control-dialog-padding: 1.125rem;
 }
 
 button.ui-button,
@@ -60,7 +60,8 @@ button.ui-button.icon-button-standard-tone { background: var(--surface, #242424)
 button.ui-button.icon-button-standard-tone:hover { background: var(--icon-hover, #323232); color: var(--primary-text, #f5f5f5); }
 button.ui-button.icon-button-standard-tone:active { background: var(--panel, #303030); color: var(--primary-text, #f5f5f5); }
 
-button.ui-button.icon-button { padding: 0; }
+button.ui-button.icon-button { border: 0; padding: 0; }
+button.ui-button.icon-button:hover { background: var(--icon-hover, #323232); }
 
 input.ui-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 select.ui-select {
@@ -243,6 +244,8 @@ dialog.ui-dialog {
   font: inherit;
 }
 
+dialog.ui-dialog:not([open]) { display: none; }
+
 dialog.ui-dialog::backdrop {
   background: var(--dialog-backdrop);
 }
@@ -298,7 +301,18 @@ header { display: flex; justify-content: flex-end; }
 .settings-group legend { font-weight: 400; }
 #settings-navigation { align-self: start; position: sticky; top: 1rem; }
 #settings-navigation [role="tablist"] { display: grid; align-content: start; gap: 0.25rem; }
-#settings-navigation [role="tab"] { align-items: center; border: 1px solid transparent; display: flex; gap: 0.65rem; text-align: left; }
+#settings-navigation [role="tab"] {
+  align-items: center;
+  border: 1px solid transparent;
+  display: flex;
+  gap: 0.65rem;
+  text-align: left;
+  transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease;
+}
+#settings-navigation [role="tab"]:hover:not([aria-selected="true"]) {
+  background: var(--icon-hover, #323232);
+  color: var(--primary-text, #f5f5f5);
+}
 #settings-navigation [role="tab"][data-icon]::before {
   background-color: currentColor;
   content: "";
@@ -1585,8 +1599,9 @@ button.ui-button.danger:active {
   border-radius: 0.4rem;
   display: grid;
   gap: 0;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
+  position: relative;
   transition: background-color 200ms ease;
   width: 100%;
 }
@@ -1605,7 +1620,7 @@ button.ui-button.danger:active {
 }
 .project-row .project-accordion-trigger {
   min-height: 2.75rem;
-  padding-block: 0.25rem;
+  padding: 0.25rem 3.5rem 0.25rem 0.75rem;
 }
 .project-accordion-trigger::before {
   background-color: currentColor;
@@ -1621,7 +1636,14 @@ button.ui-button.danger:active {
 .project-accordion-trigger[aria-expanded="true"]::before { mask-image: url("../../assets/ui-icons/folder-open.svg"); }
 .project-accordion-trigger[aria-expanded="false"]::before { mask-image: url("../../assets/ui-icons/dialog-folder.svg"); }
 .project-row .project-accordion-trigger:hover { background: transparent; }
-.project-actions { align-items: center; display: flex; gap: 0; }
+.project-actions {
+  align-items: center;
+  display: flex;
+  gap: 0;
+  inset-block: 0;
+  inset-inline-end: 0;
+  position: absolute;
+}
 .project-actions-trigger, .session-actions-trigger { border: 0; }
 .project-row .project-actions-trigger {
   background: transparent;
@@ -1632,11 +1654,6 @@ button.ui-button.danger:active {
   transition: opacity 120ms ease;
 }
 .project-row:hover .project-actions-trigger { opacity: 1; pointer-events: auto; }
-.project-row .project-actions-trigger:hover,
-.project-row .project-actions-trigger:active,
-.project-row .project-actions-trigger[aria-expanded="true"],
-.project-row .project-actions-trigger:focus-visible,
-.project-actions-trigger[aria-expanded="true"] { background: transparent; }
 
 .quick-request-manager {
   max-height: min(82vh, 48rem);
@@ -1673,6 +1690,20 @@ button.ui-button.danger:active {
 .project-rename-dialog {
   width: min(28rem, calc(100vw - 2rem));
 }
+
+.project-agent-profile-dialog {
+  display: grid;
+  gap: 0.75rem;
+  width: min(30rem, calc(100vw - 2rem));
+}
+.project-agent-profile-dialog:not([open]) { display: none; }
+
+.project-agent-profile-dialog > h2,
+.project-agent-profile-dialog > p { margin: 0; }
+.project-agent-profile-dialog > p { color: var(--secondary-text, #c2c2c2); }
+.project-agent-profile-dialog label.ui-label { align-items: stretch; flex-direction: column; }
+.project-agent-profile-dialog select.ui-select { width: 100%; }
+.project-agent-profile-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
 
 .project-rename-dialog form {
   display: flex;
@@ -1847,10 +1878,7 @@ button.ui-button.danger:active {
 .project-sessions li:has(> [data-session-select]:focus-visible) > .session-actions-trigger,
 .session-actions-trigger:focus-visible,
 .session-actions-trigger[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
-.session-actions-trigger,
-.session-actions-trigger:hover,
-.session-actions-trigger:active,
-.session-actions-trigger[aria-expanded="true"] { background: transparent; color: inherit; }
+.session-actions-trigger { background: transparent; color: inherit; }
 .project-context-menu.session-management-menu[popover]:popover-open {
   max-inline-size: min(24rem, calc(100vw - 1rem));
   min-inline-size: min(16rem, calc(100vw - 1rem));

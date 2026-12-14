@@ -93,23 +93,33 @@ test('状態保存中にmetadata一覧をpollせず、画面の完了status後�
     '優先度の書込み中にsession.jsonを一覧pollしないでください');
 });
 
-test('Project既定プロフィールsmokeはdetailsを開き表示されたselectと保存操作を使う', async () => {
+test('Project既定プロフィールsmokeは操作menuからdialogを開き、表示されたselectと保存操作を使う', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(source, /const parentMenu = control\.closest\('\.session-management-menu, \.project-context-menu'\)/u,
+    'Project・Session menuにある操作を同じoverlay測定で扱ってください');
+  assert.match(source, /const menuRect = parentMenu\.getBoundingClientRect\(\)[\s\S]{0,220}rect\.bottom > menuRect\.bottom/u,
+    'メニューの表示領域に合わせて縦スクロールしてください');
   const profileFlow = source.match(/let profileRow;\s*let projectProfilePanel;[\s\S]*?const sessionProfilePanel =/u)?.[0] ?? '';
-  assert.match(profileFlow, /projectProfileSummary\.click\(\)/u,
-    'Project既定プロフィールのsummaryを使ってdetailsを開いてください');
+  assert.match(profileFlow, /projectActionsTrigger\.click\(\)/u,
+    'Projectの操作menuを実操作で開いてください');
+  assert.match(profileFlow, /projectProfileButton\.click\(\)/u,
+    '操作menuから既定プロフィールdialogを開いてください');
   assert.match(profileFlow, /projectProfilePanel\?\.open/u,
-    'プロフィール操作前に開示状態を確認してください');
-  assert.match(profileFlow, /revealSidebarControl\(projectProfileSelect, 'select', projectProfilePlacements\)/u,
-    'プロフィールselectのscrollport到達性を実測してください');
-  assert.match(profileFlow, /revealSidebarControl\(projectProfileSave, 'save', projectProfilePlacements\)/u,
-    '保存buttonのscrollport到達性を実測してください');
+    'プロフィールdialogの表示状態を確認してください');
+  assert.match(profileFlow, /measureOverlayControl\(projectProfileSelect, 'select', projectProfilePlacements\)/u,
+    'dialog内のプロフィールselectが画面上に到達できることを測定してください');
+  assert.match(profileFlow, /measureOverlayControl\(projectProfileSave, 'save', projectProfilePlacements\)/u,
+    'dialog内の保存buttonが画面上に到達できることを測定してください');
   assert.match(profileFlow, /const revealSidebarControl = async \(control, name, placements\)/u,
     '操作対象ごとのProject sidebar scroll到達性を計測してください');
-  assert.match(profileFlow, /projectProfilePlacements\.every\(\(placement\) => placement\.reachable\)/u,
-    'summary/select/saveの全到達位置がscrollport内にあることを受入れ条件にしてください');
+  assert.match(profileFlow, /projectProfilePlacements\.length === 4[\s\S]{0,100}projectProfilePlacements\.every\(\(placement\) => placement\.reachable\)/u,
+    'Project操作menu・プロフィール操作・select・saveの全到達位置を受入れ条件にしてください');
   assert.match(profileFlow, /projectProfileLayoutValid/u,
-    'detailsへの包含とselect/save矩形の非重複を配置受入れ条件にしてください');
+    'dialogへの包含とselect/save矩形の非重複を配置受入れ条件にしてください');
+  assert.match(profileFlow, /GUI smoke Project profile dialog result:[\s\S]{0,350}projectProfileLayoutValid[\s\S]{0,220}projectAgentProfileSaved/u,
+    'Project既定プロフィールの実画面配置と保存結果を段階直後に証跡化してください');
+  assert.match(profileFlow, /if \(!projectProfileControlsReachable \|\| !projectProfileLayoutValid \|\| !projectAgentProfileSaved\)[\s\S]{0,180}Project default profile menu dialog acceptance failed/u,
+    'プロフィールの失敗を後続GUI操作まで持ち越さず、該当stageで受入れ拒否してください');
   assert.match(profileFlow, /projectProfileSave\.click\(\)/u,
     '表示中の保存buttonからProject既定プロフィールを保存してください');
 });
@@ -149,8 +159,8 @@ test('Sessionプロフィールsmokeは親menuと横展開Popoverを開き各操
     '親summaryのProject sidebar scroll到達性を実測してください');
   assert.match(source, /const measureOverlayControl = async \(control, name, placements\)/u,
     'Popover内のコントロールは画面内のオーバーレイ配置で測定してください');
-  assert.match(source, /const parentMenu = control\.closest\('\.session-management-menu'\)[\s\S]{0,450}parentMenu\.scrollTop \+= rect\.bottom - window\.innerHeight/u,
-    '画面端からはみ出したメニュー項目は親メニューのスクロール領域で到達可能にしてください');
+  assert.match(source, /const parentMenu = control\.closest\('\.session-management-menu, \.project-context-menu'\)[\s\S]{0,450}parentMenu\.scrollTop \+= rect\.bottom - menuRect\.bottom/u,
+    'Project／Sessionメニュー内で表示領域からはみ出した項目を内部スクロールで到達可能にしてください');
   assert.match(source, /control\.scrollIntoView\(\{ block: 'nearest', inline: 'nearest' \}\)/u,
     '画面下端にある親メニュー項目を測定する前に、メニュー内部で可視化してください');
   assert.match(source, /const viewportRoundingTolerance = 8;[\s\S]{0,500}rect\.bottom <= viewport\.bottom \+ viewportRoundingTolerance/u,

@@ -53,5 +53,6 @@ test('表示設定の範囲入力とモデル選択行に領域と余白を定�
 test('選択Session表示にプロジェクト名を含め、プロジェクト既定プロフィールを説明する', async () => {
   const renderer = await read('../../src/electron/project-ui.js');
   assert.match(renderer, /selectedSessionStatus\.textContent\s*=\s*formatUi`\$\{projectName\} \/ \$\{session\.title\}`/u);
-  assert.match(renderer, /projectProfileSummary\.dataset\.tooltip\s*=\s*translate\('[^']+'\)/u);
+  assert.match(renderer, /projectProfileDescription\.textContent\s*=\s*translate\('[^']+'\)/u);
+  assert.match(renderer, /projectProfileDialog\.append\(projectProfileTitle,\s*projectProfileDescription/u);
 });

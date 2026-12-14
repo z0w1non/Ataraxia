@@ -87,6 +87,32 @@ test('Core workflow設定は全体設定に保存し、プロジェクト右ク�
   assert.doesNotMatch(ui, /setCoreWorkflowEnabled\(name,/u);
 });
 
+test('Core workflowの有効状態は日本語・英語で機能を明示する', async () => {
+  const repositoryRoot = new URL('../..', import.meta.url);
+  const [jaText, enText] = await Promise.all([
+    readFile(new URL('locales/ja.json', repositoryRoot), 'utf8'),
+    readFile(new URL('locales/en.json', repositoryRoot), 'utf8'),
+  ]);
+  const ja = JSON.parse(jaText.charCodeAt(0) === 0xfeff ? jaText.slice(1) : jaText);
+  const en = JSON.parse(enText.charCodeAt(0) === 0xfeff ? enText.slice(1) : enText);
+  assert.equal(ja.gui_core_workflow, 'Coreワークフローを有効にする');
+  assert.equal(en.gui_core_workflow, 'Enable Core workflow');
+  assert.match(html, /id="core-workflow-enabled"[^>]*aria-label="Coreワークフローを有効にする"/u);
+});
+
+test('設定タブは共通の丸みを使い、hover状態は完成色で200ms以上遷移する', () => {
+  assert.match(html, /<button id="settings-tab-[^"]+"[^>]*class="ui-button"/u,
+    '各設定タブを共通buttonテンプレートへ接続してください');
+  assert.match(styles, /button\.ui-button\s*\{[^}]*border-radius:\s*var\(--control-radius\)/su,
+    '選択中を含む設定タブの角丸を共通コントロールへ委ねてください');
+  assert.match(styles, /#settings-navigation \[role="tab"\]\s*\{[^}]*transition:[^;]*(?:2[0-9]{2}|[3-9][0-9]{2})ms/su,
+    '設定タブの状態遷移は200ms以上にしてください');
+  assert.match(styles, /#settings-navigation \[role="tab"\]:hover:not\(\[aria-selected="true"\]\)\s*\{[^}]*background:\s*var\(--icon-hover,/su,
+    '非選択タブhoverは半透明overlayを重ねず完成色を使ってください');
+  assert.match(styles, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]\s*\{[^}]*background:\s*var\(--accent,/su,
+    '選択状態はhoverより優先しaccent色を維持してください');
+});
+
 test('検索構文の説明は検索入力欄の自前tooltipになる', () => {
   assert.match(html, /id="project-session-search"[^>]*data-tooltip="語句はすべて一致します/u);
   assert.doesNotMatch(html, /session-search-syntax-trigger|session-search-syntax-help|session-search-syntax-details/u);
