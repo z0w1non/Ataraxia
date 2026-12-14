@@ -1,6 +1,5 @@
 {
   "api_type": "koboldcpp",
-  "koboldcpp_settings_path": "koboldcpp-settings.json",
   "role_contracts_path": "role-contracts.json",
   "workflow_settings_path": "workflow-settings.json",
   "agent_harness_path": "agent-harness.json",
@@ -18,21 +17,101 @@
   "json_pretty": true,
   "json_indent": 2,
   "interface_language": "Japanese",
-  "gui_theme": "system",
-  "gui_font_scale": 100,
-  "gui_conversation_width": 100,
-  "gui_reduce_motion": false,
-  "gui_auto_scroll": true,
   "gui": {
+    "theme": "system",
+    "font_scale": 100,
+    "conversation_width": 100,
+    "reduce_motion": false,
+    "auto_scroll": true,
     "recent_sessions_max": 5
   },
-  "web_search": {
-    "enabled": false,
-    "endpoint": "",
-    "maximum_results": 5
+  "integrations": {
+    "web_search": {
+      "enabled": false,
+      "endpoint": "",
+      "maximum_results": 5
+    },
+    "mcp_servers": [],
+    "openapi_servers": []
   },
-  "mcp_servers": [],
-  "openapi_servers": [],
   "user_output_language": "Japanese",
-  "core_workflow_enabled": true
+  "core_workflow_enabled": true,
+  "koboldcpp": {
+    "server": {
+      "host": "127.0.0.1",
+      "port": 5001,
+      "generate_path": "/v1/chat/completions",
+      "protocol": "koboldcpp",
+      "model_id": "",
+      "token_count_path": "/api/extra/tokencount",
+      "token_count_request_format": "messages",
+      "token_count_response_field": "value",
+      "embedding_model_id": "",
+      "embedding_path": "/v1/embeddings",
+      "input_media_types": []
+    },
+    "paths": {
+      "install_directory": "runtime/koboldcpp",
+      "model_directory": "models",
+      "model_file": "gemma-4-12B-it-abliterated-uncensored.Q4_K_M.gguf",
+      "transcription_model_file": "",
+      "embedding_model_file": "",
+      "executable": "runtime/koboldcpp/koboldcpp.exe"
+    },
+    "startup_parameters": [
+      {
+        "name": "threads",
+        "value": 0
+      },
+      {
+        "name": "gpulayers",
+        "value": -1
+      },
+      {
+        "name": "batchsize",
+        "value": 256
+      },
+      {
+        "name": "ubatchsize",
+        "value": 128
+      },
+      {
+        "name": "quantkv",
+        "value": "q8_0"
+      }
+    ],
+    "release_tag": "",
+    "sha256": "",
+    "thinking_enabled": true,
+    "connection_profiles": [
+      {
+        "id": "local-default",
+        "name": "既定のローカル接続",
+        "host": "127.0.0.1",
+        "port": 5001,
+        "generate_path": "/v1/chat/completions",
+        "protocol": "koboldcpp",
+        "model_id": "",
+        "token_count_path": "/api/extra/tokencount",
+        "token_count_request_format": "messages",
+        "token_count_response_field": "value",
+        "embedding_model_id": "",
+        "embedding_path": "/v1/embeddings",
+        "input_media_types": []
+      }
+    ],
+    "active_connection_profile_id": "local-default",
+    "request_parameters": {
+      "context_size": 8192,
+      "max_tokens": 2048,
+      "temperature": 1,
+      "top_p": 0.95,
+      "top_k": 64,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "repetition_penalty": 1,
+      "seed": -1,
+      "stop": []
+    }
+  }
 }

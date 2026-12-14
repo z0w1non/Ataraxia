@@ -21,6 +21,6 @@ test('Web検索GUI smokeは実際のARIA statusを読み取り、存在しない
     '閉鎖中検索の再試行失敗をElectron GUI smokeの受入れgateへ含めてください');
   assert.match(styles, /#web-search-results\s*\{[^}]*display:\s*grid;[^}]*gap:\s*0\.5rem;/u,
     '検索結果を一定間隔のGrid領域へ並べてください');
-  assert.match(styles, /#web-search-results label\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1\.25rem minmax\(0, 1fr\);[^}]*min-height:\s*44px;/u,
+  assert.match(styles, /#web-search-results label\.ui-label\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1\.25rem minmax\(0, 1fr\);[^}]*min-height:\s*44px;/u,
     '検索結果のラベルを折返し可能な44 CSS px以上のクリック領域にしてください');
 });

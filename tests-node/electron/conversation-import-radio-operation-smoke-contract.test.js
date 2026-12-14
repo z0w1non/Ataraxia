@@ -21,6 +21,22 @@ test('会話取込smokeはradioのchecked値を直書きせず実コントロー
     'radio groupで同時選択が起きないことを検査してください');
 });
 
+test('アーカイブ済み会話の取込結果は通常一覧buttonではなく保存sessionから確認する', async () => {
+  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = source.indexOf('const importedSessionDeadline = Date.now() + 5000;');
+  const end = source.indexOf('const sillyTavernJsonlImportButton', start);
+  assert.ok(start >= 0 && end > start, 'Open WebUIの取込直後に保存Sessionを確認してください');
+  const flow = source.slice(start, end);
+  assert.match(flow, /window\.ataraxia\.sessions\.list\(\$\{JSON\.stringify\(smokeName\)\}\)/u,
+    'archived:trueのSessionは通常一覧に表示されないため、保存済みSessionの一覧から確認してください');
+  assert.match(flow, /\.find\(\(session\) => session\.title === 'Imported smoke' && session\.archived === true\)/u,
+    'タイトルとarchived flagを保存metadataから照合してください');
+  assert.match(flow, /importedSessionAbsentFromActiveList/u,
+    'archived sessionがproject通常一覧から除外されていることも確認してください');
+  assert.doesNotMatch(flow, /const importedSessionButton = \[\.\.\.\(branchRow\?\.querySelectorAll/u,
+    '通常Sessionボタンへの出現をarchive済みimportの成立条件にしないでください');
+});
+
 test('SillyTavern JSONLをprojectの会話import画面から保存し読戻す', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   assert.ok(source.includes("format: 'jsonl', content: [JSON.stringify({ user_name: 'Smoke User', character_name: 'Smoke Character' })"),

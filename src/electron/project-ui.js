@@ -1,5 +1,6 @@
 ﻿import { applyGuiTheme } from './gui-theme-renderer.js';
 import { convertNarrationText } from '../domain/narration.js';
+import { createUiControlElement } from './ui-control-catalog.js';
 import { getConversationReadingLayout } from './conversation-layout.js';
 import { createChromiumNarrationAdapter } from './narration-renderer.js';
 import { createTemporaryChatState, createTemporaryChatStateFromConversation } from '../domain/temporary-chat.js';
@@ -14,7 +15,7 @@ import { createConversationQuoteInsertion } from '../domain/conversation-quote.j
 import { connectDialogFocusReturn } from './dialog-focus-return.js';
 import { setSessionWorkflowIndicator } from './session-workflow-indicator.js';
 import { completePromptAutocompleteReview } from '../domain/prompt-autocomplete.js';
-import { formatSnapshotCapacityFailure } from '../presentation/snapshot-capacity-status.js';
+import { formatSnapshotCapacityFailure, formatSnapshotManagementFailure } from '../presentation/snapshot-capacity-status.js';
 import { extractMarkdownCodeBlocks } from '../domain/markdown-code-copy.js';
 import { applyMarkdownShortcut, resolveMarkdownShortcut, resolveWindowShortcut, shouldSuppressWindowShortcut } from '../domain/keyboard-shortcuts.js';
 import { getEmojiCategories, insertCatalogEmoji } from '../domain/emoji-picker.js';
@@ -27,6 +28,7 @@ import { connectTextComparisonDialog } from './text-comparison-dialog.js';
 import { connectSessionHoverPreview } from './session-hover-preview.js';
 import { connectProjectAccordion } from './project-accordion.js';
 import { resolveSessionSubmenuPosition } from './session-submenu-position.js';
+import { renderConversationEntries } from './conversation-entry-renderer.js';
 import { createModelParameterFields } from './model-parameter-fields.js';
 import { renderMarkdown } from './markdown-renderer.js';
 import { initializeTooltipLayer } from './tooltip-layer.js';
@@ -161,6 +163,7 @@ const requestQueueApplication = createRequestQueueApplication({
 const projectForm = document.querySelector('#project-create-form');
 const projectCreateDialog = document.querySelector('#project-create-dialog');
 const projectCreateOpen = document.querySelector('#project-create-open');
+connectDialogFocusReturn(projectCreateDialog, () => projectCreateOpen);
 const projectCreateCancel = document.querySelector('#project-create-cancel');
 const keyboardShortcutsDialog = document.querySelector('#keyboard-shortcuts-dialog');
 const keyboardShortcutsClose = document.querySelector('#keyboard-shortcuts-close');
@@ -231,6 +234,7 @@ const sessionDeleteCancel = document.querySelector('#session-delete-cancel');
 const sessionDeleteConfirm = document.querySelector('#session-delete-confirm');
 const agentProfileManageOpen = document.querySelector('#agent-profile-manage-open');
 const agentProfileManageDialog = document.querySelector('#agent-profile-manage-dialog');
+connectDialogFocusReturn(agentProfileManageDialog, () => agentProfileManageOpen);
 const agentProfileManageForm = document.querySelector('#agent-profile-manage-form');
 const agentProfileCatalogJson = document.querySelector('#agent-profile-catalog-json');
 const agentProfileManageStatus = document.querySelector('#agent-profile-manage-status');
@@ -239,6 +243,8 @@ const agentProfileManageSave = document.querySelector('#agent-profile-manage-sav
 const agentProfileImportSillyTavernButton = document.querySelector('#agent-profile-import-sillytavern');
 const agentProfileImportOpenWebUiButton = document.querySelector('#agent-profile-import-openwebui');
 const agentProfileImportDialog = document.querySelector('#agent-profile-import-dialog');
+let agentProfileImportFocusTarget;
+connectDialogFocusReturn(agentProfileImportDialog, () => agentProfileImportFocusTarget);
 const agentProfileImportForm = document.querySelector('#agent-profile-import-form');
 const agentProfileImportJson = document.querySelector('#agent-profile-import-json');
 const agentProfileImportSummary = document.querySelector('#agent-profile-import-summary');
@@ -286,6 +292,7 @@ connectSettingsSearch({
 });
 const quickRequestPicker = document.querySelector('#quick-request-picker');
 const quickRequestVariablesDialog = document.querySelector('#quick-request-variables-dialog');
+connectDialogFocusReturn(quickRequestVariablesDialog, () => conversationRequest);
 const quickRequestVariablesForm = document.querySelector('#quick-request-variables-form');
 const quickRequestVariableFields = document.querySelector('#quick-request-variable-fields');
 const quickRequestVariablesCancel = document.querySelector('#quick-request-variables-cancel');
@@ -313,12 +320,15 @@ const promptVersionClose = document.querySelector('#prompt-version-close');
 const promptVersionRestore = document.querySelector('#prompt-version-restore');
 const personalMemoryInsertButton = document.querySelector('#personal-memory-insert');
 const personalMemoryManageDialog = document.querySelector('#personal-memory-manage-dialog');
+let personalMemoryManageFocusTarget;
+connectDialogFocusReturn(personalMemoryManageDialog, () => personalMemoryManageFocusTarget);
 const personalMemoryManageForm = document.querySelector('#personal-memory-manage-form');
 const personalMemoryCatalogJson = document.querySelector('#personal-memory-catalog-json');
 const personalMemoryManageStatus = document.querySelector('#personal-memory-manage-status');
 const personalMemoryManageCancel = document.querySelector('#personal-memory-manage-cancel');
 const personalMemoryManageSave = document.querySelector('#personal-memory-manage-save');
 const personalMemoryInsertDialog = document.querySelector('#personal-memory-insert-dialog');
+connectDialogFocusReturn(personalMemoryInsertDialog, () => conversationRequest);
 const personalMemoryInsertForm = document.querySelector('#personal-memory-insert-form');
 const personalMemorySearchQuery = document.querySelector('#personal-memory-search-query');
 const personalMemorySearchPath = document.querySelector('#personal-memory-search-path');
@@ -370,6 +380,8 @@ const koboldcppBuildStatus = document.querySelector('#koboldcpp-build-status');
 const koboldcppStart = document.querySelector('#koboldcpp-start');
 const koboldcppStop = document.querySelector('#koboldcpp-stop');
 const koboldcppProcessStatus = document.querySelector('#koboldcpp-process-status');
+const koboldcppConnectionIndicator = document.querySelector('#koboldcpp-connection-indicator');
+const koboldcppProcessStatusText = document.querySelector('#koboldcpp-process-status-text');
 const koboldcppOpenLogs = document.querySelector('#koboldcpp-open-logs');
 const koboldcppLogsStatus = document.querySelector('#koboldcpp-logs-status');
 const modelParameterPresetSelect = document.querySelector('#model-parameter-preset-select');
@@ -456,7 +468,7 @@ for (const category of getEmojiCategories()) {
   const options = document.createElement('div');
   options.className = 'emoji-picker-options';
   for (const emoji of category.emojis) {
-    const option = document.createElement('button');
+    const option = createUiControlElement(document, 'button');
     option.type = 'button';
     option.dataset.emoji = emoji;
     option.textContent = emoji;
@@ -799,11 +811,11 @@ function updateRequestQueuePresentation({ status } = {}) {
     row.dataset.queuedRequestId = queued.id;
     const summary = document.createElement('span');
     summary.textContent = formatUi`${index + 1}. ${queued.request}`;
-    const edit = document.createElement('button');
+    const edit = createUiControlElement(document, 'button');
     edit.type = 'button'; edit.dataset.requestQueueAction = 'edit'; edit.dataset.queuedRequestId = queued.id;
     edit.textContent = translate('順番待ちを編集');
     edit.setAttribute('aria-label', formatUi`順番待ちの依頼を編集: ${queued.request.slice(0, 80)}`);
-    const remove = document.createElement('button');
+    const remove = createUiControlElement(document, 'button');
     remove.type = 'button'; remove.dataset.requestQueueAction = 'remove'; remove.dataset.queuedRequestId = queued.id;
     remove.textContent = translate('順番待ちから削除');
     remove.setAttribute('aria-label', formatUi`順番待ちの依頼を削除: ${queued.request.slice(0, 80)}`);
@@ -928,6 +940,16 @@ let pendingSessionBranchMap;
 let discardDraftDecision;
 let discardDraftReturnFocus;
 let pendingProjectDeletion;
+let projectDeleteFocusReturnTarget;
+connectDialogFocusReturn(projectDeleteDialog, () => {
+  const target = projectDeleteFocusReturnTarget;
+  if (target?.isConnected && target.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return target;
+  const projectAccordion = target?.closest('.project-row')?.querySelector('[data-project-accordion]');
+  if (projectAccordion?.isConnected && projectAccordion.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+    return projectAccordion;
+  }
+  return document.querySelector('#project-list [data-project-accordion]');
+});
 let pendingSessionManagement;
 
 function setPrimaryView(view) {
@@ -1069,6 +1091,7 @@ function confirmDraftDiscard(projectName) {
 
 function openProjectDeleteConfirmation(projectName, trigger) {
   pendingProjectDeletion = { projectName, trigger };
+  projectDeleteFocusReturnTarget = trigger;
   const alsoDiscardsDraft = selectedSession?.projectName === projectName && conversationRequest.value.trim().length > 0;
   projectDeleteMessage.textContent = alsoDiscardsDraft
     ? formatUi`対象: 「${projectName}」。未送信の依頼も破棄されます。`
@@ -1076,6 +1099,9 @@ function openProjectDeleteConfirmation(projectName, trigger) {
   projectDeleteStatus.textContent = '';
   projectDeleteConfirm.disabled = false;
   projectDeleteCancel.disabled = false;
+  const projectActionsMenuId = trigger?.getAttribute('popovertarget');
+  const projectActionsMenu = projectActionsMenuId ? document.getElementById(projectActionsMenuId) : null;
+  if (projectActionsMenu?.matches(':popover-open')) projectActionsMenu.hidePopover();
   projectDeleteDialog.showModal();
   projectDeleteCancel.focus();
 }
@@ -1089,6 +1115,9 @@ projectDeleteDialog.addEventListener('close', () => {
   const trigger = pendingProjectDeletion?.trigger;
   pendingProjectDeletion = undefined;
   if (!deleted && trigger?.isConnected) trigger.focus();
+  setTimeout(() => {
+    if (projectDeleteFocusReturnTarget === trigger) projectDeleteFocusReturnTarget = undefined;
+  }, 150);
 });
 projectDeleteConfirm.addEventListener('click', async () => {
   if (!pendingProjectDeletion || projectDeleteConfirm.disabled) return;
@@ -1380,8 +1409,8 @@ function chooseConversationImport(choices) {
   conversationImportChoiceOptions.replaceChildren();
   conversationImportChoiceStatus.textContent = '';
   choices.forEach((choice, index) => {
-    const label = document.createElement('label');
-    const radio = document.createElement('input');
+    const label = createUiControlElement(document, 'label');
+    const radio = createUiControlElement(document, 'input');
     radio.type = 'radio';
     radio.name = 'conversation-import-choice';
     radio.value = choice.id;
@@ -1424,6 +1453,7 @@ let pendingConversationQuoteSelection;
 let temporaryChatState = createTemporaryChatState();
 let pendingTemporaryChatTurn;
 let temporaryChatReturnFocusTarget;
+connectDialogFocusReturn(temporaryChatDialog, () => temporaryChatReturnFocusTarget);
 let quickRequestCatalogs = new Map();
 let pendingQuickRequest;
 let pendingResponseRefinement;
@@ -1440,7 +1470,7 @@ async function openPromptVersionManager(scope, target, trigger) {
     promptVersionStatus.textContent = versions.length === 0 ? translate('履歴はありません。現在の内容に版名を付けて保存できます。') : '';
     promptVersionSelect.replaceChildren();
     for (const version of versions) {
-      const option = document.createElement('option');
+      const option = createUiControlElement(document, 'option');
       option.value = version.name;
       option.textContent = formatUi`${version.name}  [${version.created_at}]`;
       promptVersionSelect.append(option);
@@ -1477,7 +1507,7 @@ async function openPromptVersionManager(scope, target, trigger) {
         promptVersionSave.disabled = true;
         try {
           const saved = await window.ataraxia.promptVersions.save({ ...request, name });
-          const option = document.createElement('option'); option.value = saved.name;
+          const option = createUiControlElement(document, 'option'); option.value = saved.name;
           option.textContent = formatUi`${saved.name}  [${saved.created_at}]`;
           promptVersionSelect.append(option); promptVersionSelect.value = saved.name;
           promptVersionName.value = ''; promptVersionConfirmOverwrite.checked = false; updateRestoreState();
@@ -1613,9 +1643,13 @@ async function applyProjectSessionFilter(query = projectSessionSearch.value, rev
     for (const projectRow of getProjectRows()) {
       const projectName = projectRow.dataset.projectName;
       const sessionButtons = [...projectRow.querySelectorAll('[data-session-select]')];
+      const loadedSessionIds = new Set(sessionButtons.map((button) => button.dataset.sessionId));
+      const archivedMatches = matches.filter(({ projectName: matchProject, session }) =>
+        matchProject === projectName && session.archived === true && !loadedSessionIds.has(session.id));
       const projectNameMatch = query.trim() && !query.includes(':')
         && projectName.toLowerCase().includes(query.trim().toLowerCase());
-      let projectVisible = Boolean(projectNameMatch);
+      let projectVisible = Boolean(projectNameMatch || archivedMatches.length);
+      visibleSessions += archivedMatches.length;
       for (const button of sessionButtons) {
         const visible = projectNameMatch || keys.has(`${projectName}::${button.dataset.sessionId}`);
         button.closest('li').hidden = !visible;
@@ -1652,7 +1686,7 @@ function createConversationQuoteSource(text, sourceId, primaryBody = false) {
   body.dataset.quoteSourceId = sourceId;
   if (primaryBody) body.dataset.quotePrimaryBody = 'true';
   renderMarkdown(document, body, text);
-  const action = document.createElement('button');
+  const action = createUiControlElement(document, 'button');
   action.type = 'button';
   action.id = `conversation-quote-${sourceId}`;
   action.dataset.action = 'conversation-quote';
@@ -1678,172 +1712,11 @@ function createConversationQuoteSource(text, sourceId, primaryBody = false) {
 function renderConversation(conversation) {
   currentConversation = conversation;
   void refreshReporterContinuationAvailability();
-  conversationList.replaceChildren();
-  let latestRequestIndex = -1;
-  let quoteSourceIndex = 0;
-  for (let index = conversation.entries.length - 1; index >= 0; index -= 1) {
-    if (conversation.entries[index].kind === 'user_query') { latestRequestIndex = index; break; }
-  }
-  for (const [entryIndex, entry] of conversation.entries.entries()) {
-    const item = document.createElement('li');
-    item.dataset.entryKind = entry.kind;
-    item.dataset.entryIndex = String(entryIndex);
-    if (entry.kind === 'user_query' || entry.kind === 'assistant_report') {
-      item.dataset.tokenCountBody = entry.body;
-      item.dataset.tokenCountSourceKind = entry.kind === 'user_query' ? 'user_query' : 'final_answer';
-    }
-    item.tabIndex = 0;
-    const kind = document.createElement('strong');
-    kind.textContent = entry.kind === 'user_query' ? translate('依頼') : entry.kind === 'assistant_report' ? translate('回答') : entry.kind;
-    item.append(kind);
-    if (entry.kind === 'user_query' || entry.kind === 'assistant_report') {
-      const includedInContext = entry.included_in_context !== false;
-      const visibility = document.createElement('button');
-      visibility.type = 'button';
-      visibility.dataset.setContextVisibilityIndex = String(entryIndex);
-      visibility.dataset.setContextVisibilityKind = entry.kind;
-      visibility.dataset.setContextVisibilityBody = entry.body;
-      visibility.dataset.setContextVisibilityValue = String(!includedInContext);
-      visibility.setAttribute('aria-pressed', String(includedInContext));
-      visibility.textContent = includedInContext ? translate('エージェント文脈から除外') : translate('エージェント文脈に含める');
-      item.append(visibility);
-    }
-    if (entry.kind === 'user_query' || entry.kind === 'assistant_report') {
-      item.append(createConversationQuoteSource(entry.body, `${entryIndex}-${quoteSourceIndex++}`, true));
-    } else {
-      const body = document.createElement('p');
-      body.textContent = entry.body;
-      item.append(body);
-    }
-    if (entry.kind === 'user_query' && Array.isArray(entry.reference_attachments) && entry.reference_attachments.length) {
-      const references = document.createElement('ul');
-      references.setAttribute('aria-label', translate('依頼に添付した参考文書'));
-      for (const referencePath of entry.reference_attachments) {
-        const reference = document.createElement('li');
-        reference.textContent = formatUi`参考文書: ${referencePath}`;
-        references.append(reference);
-      }
-      item.append(references);
-    }
-    if (entry.kind === 'user_query' || entry.kind === 'assistant_report') {
-      const translateButton = document.createElement('button');
-      translateButton.type = 'button';
-      translateButton.dataset.translateEntryIndex = String(entryIndex);
-      translateButton.textContent = translate('ローカルモデルで翻訳');
-      item.append(translateButton);
-    }
-    if (entry.kind === 'user_query') {
-      const branch = document.createElement('button');
-      branch.type = 'button';
-      branch.dataset.branchEntryIndex = String(entryIndex);
-      branch.setAttribute('aria-label', formatUi`この依頼から新しいセッションへ分岐: ${entry.body.slice(0, 80)}`);
-      branch.textContent = translate('この依頼から分岐');
-      item.append(branch);
-    }
-    if (entry.kind === 'user_query' && Array.isArray(entry.response_candidates)) {
-      for (const candidate of entry.response_candidates) {
-        const candidateRow = document.createElement('div');
-        candidateRow.className = 'conversation-candidate';
-        const candidateText = createConversationQuoteSource(candidate.body ?? candidate.response_text ?? '',
-          `${entryIndex}-${quoteSourceIndex++}`);
-        if (candidate.generation_metadata) {
-          const metadata = document.createElement('small');
-          const details = candidate.generation_metadata;
-          metadata.textContent = formatUi`${details.profile_name ?? translate('接続profile')} · ${details.model_id || translate('モデルID未指定')} · ${details.protocol} · ${details.elapsed_ms} ms`;
-          candidateRow.append(candidateText, metadata);
-        } else candidateRow.append(candidateText);
-        const favorite = document.createElement('button');
-        favorite.type = 'button';
-        favorite.dataset.favoriteRequestId = entry.entry_id;
-        favorite.dataset.favoriteCandidateId = candidate.id;
-        favorite.setAttribute('aria-pressed', String(candidate.is_favorite === true));
-        favorite.setAttribute('aria-label', formatUi`${candidate.is_favorite === true ? translate('お気に入りを解除') : translate('お気に入りに追加')}: 回答候補`);
-        favorite.textContent = candidate.is_favorite === true ? translate('お気に入りを解除') : translate('お気に入りに追加');
-        candidateRow.append(favorite);
-        appendCodeCopyAction(candidateRow, candidate.body ?? candidate.response_text ?? '', entryIndex, candidate.id);
-        if (entryIndex === latestRequestIndex && entry.turn_status === 'completed'
-            && typeof candidate.manifest === 'string' && candidate.manifest
-            && Number.isSafeInteger(candidate.snapshot_revision) && candidate.snapshot_revision > 0) {
-          const selectCandidate = document.createElement('button');
-          selectCandidate.type = 'button';
-          selectCandidate.dataset.selectCandidateRequestId = entry.entry_id;
-          selectCandidate.dataset.selectCandidateId = candidate.id;
-          selectCandidate.dataset.selectCandidateEntryIndex = String(entryIndex);
-          selectCandidate.disabled = entry.active_candidate_id === candidate.id;
-          selectCandidate.textContent = selectCandidate.disabled ? translate('選択中の回答') : translate('この回答を選択');
-          selectCandidate.setAttribute('aria-pressed', String(selectCandidate.disabled));
-          candidateRow.append(selectCandidate);
-          const previewArtifacts = document.createElement('button');
-          previewArtifacts.type = 'button';
-          previewArtifacts.dataset.previewArtifactsEntryIndex = String(entryIndex);
-          previewArtifacts.dataset.previewArtifactsCandidateId = candidate.id;
-          previewArtifacts.textContent = translate('成果物をプレビュー');
-          candidateRow.append(previewArtifacts);
-        }
-        if (entryIndex === latestRequestIndex && entry.turn_status === 'completed'
-            && entry.active_candidate_id === candidate.id) {
-          const followUp = document.createElement('button');
-          followUp.type = 'button';
-          followUp.dataset.followUpEntryIndex = String(entryIndex);
-          followUp.dataset.followUpRequestId = entry.entry_id;
-          followUp.dataset.followUpCandidateId = candidate.id;
-          followUp.textContent = translate('追加の質問を提案');
-          candidateRow.append(followUp);
-          const refine = document.createElement('button');
-          refine.type = 'button';
-          refine.className = 'button-with-icon';
-          refine.dataset.icon = 'edit-last';
-          refine.dataset.refineRequestId = entry.entry_id;
-          refine.dataset.refineCandidateId = candidate.id;
-          refine.dataset.refineEntryIndex = String(entryIndex);
-          refine.textContent = translate('この回答を改訂');
-          refine.setAttribute('aria-label', translate('最新の選択中回答を改訂'));
-          candidateRow.append(refine);
-        }
-        item.append(candidateRow);
-      }
-      if (entryIndex === latestRequestIndex && entry.turn_status === 'completed'
-          && entry.response_candidates.some((candidate) => candidate.id === entry.active_candidate_id
-            && typeof candidate.response_text === 'string' && candidate.response_text.trim())) {
-        const compare = document.createElement('button');
-        compare.type = 'button';
-        compare.dataset.compareModelsEntryIndex = String(entryIndex);
-        compare.dataset.compareModelsRequestId = entry.entry_id;
-        compare.textContent = translate('ローカルモデルの回答を比較');
-        item.append(compare);
-      }
-    }
-    if (entry.kind === 'assistant_report') {
-      const narrationActions = document.createElement('div');
-      narrationActions.className = 'conversation-actions';
-      const readAloud = document.createElement('button');
-      readAloud.type = 'button';
-      readAloud.dataset.narrateEntryIndex = String(entryIndex);
-      readAloud.textContent = translate('読み上げ');
-      const stopReading = document.createElement('button');
-      stopReading.type = 'button';
-      stopReading.dataset.stopNarration = 'true';
-      stopReading.textContent = translate('読み上げを停止');
-      narrationActions.append(readAloud, stopReading);
-      appendCodeCopyAction(narrationActions, entry.body, entryIndex);
-      item.append(narrationActions);
-      const roleResults = entry.workflow_result?.state?.history ?? [];
-      for (const roleResult of roleResults) {
-        if (roleResult.status !== 'complete' || typeof roleResult.result?.role_text !== 'string') continue;
-        const details = document.createElement('details');
-        const summary = document.createElement('summary');
-        summary.textContent = formatUi`${roleResult.phase} · ${roleResult.role}`;
-        const resultText = createConversationQuoteSource(roleResult.result.role_text,
-          `${entryIndex}-${quoteSourceIndex++}`);
-        resultText.dataset.tokenCountBody = roleResult.result.role_text;
-        resultText.dataset.tokenCountSourceKind = 'role_result';
-        details.append(summary, resultText);
-        item.append(details);
-      }
-    }
-    conversationList.append(item);
-  }
-  if (guiDisplaySettings.autoScroll) conversationList.lastElementChild?.scrollIntoView({ block: 'end', behavior: guiDisplaySettings.reduceMotion ? 'instant' : 'smooth' });
+  renderConversationEntries({
+    documentRef: document, listElement: conversationList, conversation, translate, formatUi, createUiControlElement,
+    createConversationQuoteSource, appendCodeCopyAction, autoScroll: guiDisplaySettings.autoScroll,
+    reduceMotion: guiDisplaySettings.reduceMotion,
+  });
 }
 
 async function refreshReporterContinuationAvailability() {
@@ -1890,7 +1763,7 @@ async function requestFollowUpSuggestions(button) {
     followUpStatus.textContent = '';
     followUpInsert.disabled = true;
     for (const text of result.suggestions) {
-      const option = document.createElement('button');
+      const option = createUiControlElement(document, 'button');
       option.type = 'button';
       option.textContent = text;
       option.setAttribute('aria-pressed', 'false');
@@ -1969,7 +1842,7 @@ function appendCodeCopyAction(container, text, entryIndex, candidateId = '') {
   try {
     if (extractMarkdownCodeBlocks(text).length === 0) return;
   } catch { return; }
-  const button = document.createElement('button');
+  const button = createUiControlElement(document, 'button');
   button.type = 'button';
   button.dataset.icon = 'copy';
   button.className = 'button-with-icon';
@@ -1982,8 +1855,9 @@ function appendCodeCopyAction(container, text, entryIndex, candidateId = '') {
 }
 
 function createQuickRequestManager(projectName, openButton, returnFocus) {
-  const dialog = document.createElement('dialog');
-  dialog.className = 'quick-request-manager';
+  const dialog = createUiControlElement(document, 'dialog');
+  dialogLayer.append(dialog);
+  dialog.classList.add('quick-request-manager');
   dialog.id = `quick-request-manager-${projectName}`;
   const titleId = `quick-request-manager-title-${projectName}`;
   dialog.setAttribute('aria-labelledby', titleId);
@@ -1991,8 +1865,8 @@ function createQuickRequestManager(projectName, openButton, returnFocus) {
   heading.id = titleId;
   heading.textContent = translate('クイックリクエストを管理');
   const form = document.createElement('form');
-  const catalogLabel = document.createElement('label');
-  const catalogInput = document.createElement('textarea');
+  const catalogLabel = createUiControlElement(document, 'label');
+  const catalogInput = createUiControlElement(document, 'textarea');
   catalogInput.dataset.quickRequestCatalog = '';
   catalogInput.required = true;
   catalogInput.maxLength = 1_048_576;
@@ -2000,7 +1874,7 @@ function createQuickRequestManager(projectName, openButton, returnFocus) {
   catalogInput.spellcheck = false;
   catalogLabel.textContent = translate('保存するテンプレートのJSON配列');
   catalogLabel.append(catalogInput);
-  const save = document.createElement('button');
+  const save = createUiControlElement(document, 'button');
   save.type = 'submit';
   save.textContent = translate('クイックリクエストを保存');
   const status = document.createElement('p');
@@ -2008,8 +1882,8 @@ function createQuickRequestManager(projectName, openButton, returnFocus) {
   status.setAttribute('aria-live', 'polite');
   form.append(catalogLabel, save, status);
 
-  const importLabel = document.createElement('label');
-  const importInput = document.createElement('textarea');
+  const importLabel = createUiControlElement(document, 'label');
+  const importInput = createUiControlElement(document, 'textarea');
   importInput.dataset.quickRequestImport = '';
   importInput.maxLength = 4_194_304;
   importInput.rows = 4;
@@ -2018,14 +1892,14 @@ function createQuickRequestManager(projectName, openButton, returnFocus) {
   importLabel.append(importInput);
   const importActions = document.createElement('div');
   importActions.className = 'quick-request-actions';
-  const preview = document.createElement('button');
+  const preview = createUiControlElement(document, 'button');
   preview.type = 'button';
   preview.textContent = translate('取込内容を統合して確認');
-  const cancelPreview = document.createElement('button');
+  const cancelPreview = createUiControlElement(document, 'button');
   cancelPreview.type = 'button';
   cancelPreview.textContent = translate('取込プレビューを取消');
   importActions.append(preview, cancelPreview);
-  const closeButton = document.createElement('button');
+  const closeButton = createUiControlElement(document, 'button');
   closeButton.type = 'button';
   closeButton.textContent = translate('閉じる');
   const dialogActions = document.createElement('div');
@@ -2111,20 +1985,20 @@ function localQuickRequestContext() {
 function clearQuickRequestVariableForm() {
   quickRequestVariableFields.replaceChildren();
   for (const field of pendingQuickRequest?.fields ?? []) {
-    const label = document.createElement('label');
-    const control = field.type === 'textarea' ? document.createElement('textarea')
-      : field.type === 'select' ? document.createElement('select') : document.createElement('input');
+    const label = createUiControlElement(document, 'label');
+    const control = field.type === 'textarea' ? createUiControlElement(document, 'textarea')
+      : field.type === 'select' ? createUiControlElement(document, 'select') : createUiControlElement(document, 'input');
     if (control.tagName === 'INPUT') control.type = field.type;
     control.dataset.variableName = field.name;
     control.required = field.required;
     if (field.placeholder && control.tagName !== 'SELECT') control.placeholder = field.placeholder;
     if (field.type === 'select') {
-      const empty = document.createElement('option');
+      const empty = createUiControlElement(document, 'option');
       empty.value = '';
       empty.textContent = translate('選択してください');
       control.append(empty);
       for (const value of field.options) {
-        const option = document.createElement('option');
+        const option = createUiControlElement(document, 'option');
         option.value = value;
         option.textContent = value;
         control.append(option);
@@ -2163,12 +2037,12 @@ conversationRequest.addEventListener('keydown', (event) => {
   if (templates.length === 0) return;
   event.preventDefault();
   quickRequestPicker.replaceChildren();
-  const placeholder = document.createElement('option');
+  const placeholder = createUiControlElement(document, 'option');
   placeholder.value = '';
   placeholder.textContent = translate('クイックリクエストを選択');
   quickRequestPicker.append(placeholder);
   for (const template of templates) {
-    const option = document.createElement('option');
+    const option = createUiControlElement(document, 'option');
     option.value = template.id;
     option.textContent = template.name;
     quickRequestPicker.append(option);
@@ -2276,8 +2150,8 @@ async function openModelComparison(button) {
   try {
     const settings = await window.ataraxia.models.getSettings();
     for (const profile of settings.connection_profiles ?? []) {
-      const label = document.createElement('label');
-      const checkbox = document.createElement('input');
+      const label = createUiControlElement(document, 'label');
+      const checkbox = createUiControlElement(document, 'input');
       checkbox.type = 'checkbox';
       checkbox.value = profile.id;
       checkbox.dataset.modelComparisonProfileId = profile.id;
@@ -2520,7 +2394,7 @@ conversationList.addEventListener('click', async (event) => {
         name.textContent = item.relative_path;
         row.append(name);
         if (item.previewable) {
-          const open = document.createElement('button');
+          const open = createUiControlElement(document, 'button');
           open.type = 'button';
           open.dataset.readWorkspaceArtifactPath = item.relative_path;
           open.textContent = translate('成果物を読み取り専用で開く');
@@ -2721,7 +2595,7 @@ function openConversationEntryContextMenu(event, item) {
   menu.className = 'conversation-entry-context-menu';
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', translate('会話項目の操作'));
-  const action = document.createElement('button');
+  const action = createUiControlElement(document, 'button');
   action.type = 'button';
   action.setAttribute('role', 'menuitem');
   for (const [name, value] of Object.entries(toggle.dataset)) action.dataset[name] = value;
@@ -2732,7 +2606,7 @@ function openConversationEntryContextMenu(event, item) {
   const tokenBody = tokenSource.dataset.tokenCountBody;
   const sourceKind = tokenSource.dataset.tokenCountSourceKind;
   if (typeof tokenBody === 'string' && typeof sourceKind === 'string') {
-    const count = document.createElement('button');
+    const count = createUiControlElement(document, 'button');
     count.type = 'button';
     count.setAttribute('role', 'menuitem');
     count.dataset.countConversationBodyTokens = 'true';
@@ -2928,8 +2802,10 @@ async function closeTemporaryChat() {
   pendingTemporaryChatTurn = undefined;
   if (temporaryChatDialog.open) temporaryChatDialog.close();
   const returnFocusTarget = temporaryChatReturnFocusTarget;
-  temporaryChatReturnFocusTarget = undefined;
   if (returnFocusTarget?.isConnected && !returnFocusTarget.disabled) returnFocusTarget.focus();
+  setTimeout(() => {
+    if (temporaryChatReturnFocusTarget === returnFocusTarget) temporaryChatReturnFocusTarget = undefined;
+  }, 75);
   temporaryChatState = createTemporaryChatState();
   temporaryChatRequest.value = '';
   temporaryChatRequest.disabled = false;
@@ -3177,7 +3053,7 @@ function renderSessionBranchMap(navigation) {
   const render = (nodes, list) => {
     for (const node of nodes) {
       const item = document.createElement('li');
-      const button = document.createElement('button');
+      const button = createUiControlElement(document, 'button');
       button.type = 'button';
       button.dataset.sessionBranchChoice = node.session.id;
       button.setAttribute('aria-pressed', String(node.session.id.toLocaleLowerCase('en-US') === selectedId));
@@ -3354,7 +3230,7 @@ function renderWorkspaceReferenceAttachments() {
     const item = document.createElement('li');
     const name = document.createElement('span');
     name.textContent = attachment.path;
-    const remove = document.createElement('button');
+    const remove = createUiControlElement(document, 'button');
     remove.type = 'button';
     remove.dataset.removeReferencePath = attachment.path;
     remove.setAttribute('aria-label', formatUi`参考文書を外す: ${attachment.path}`);
@@ -3419,8 +3295,8 @@ async function refreshCommandApprovals(expectedSelectionRevision = sessionSelect
     const legend = commandApprovalList.querySelector('legend');
     commandApprovalList.replaceChildren(legend);
     for (const command of current.commands) {
-      const label = document.createElement('label');
-      const checkbox = document.createElement('input');
+      const label = createUiControlElement(document, 'label');
+      const checkbox = createUiControlElement(document, 'input');
       checkbox.type = 'checkbox';
       checkbox.value = command.id;
       checkbox.dataset.commandApproval = '';
@@ -3480,6 +3356,8 @@ async function loadModelSettings() {
     renderModelSettings(settings);
     await refreshKoboldCppModelInventory(settings);
     renderModelParameterPresets(catalog);
+    try { applyKoboldCppProcessStatus(await window.ataraxia.models.getKoboldCppStatus()); }
+    catch { setKoboldCppProcessStatus('disconnected', translate('gui_kobold_disconnected')); }
     modelSettingsStatus.textContent = '';
   } catch {
     modelSettingsStatus.textContent = translate('モデル設定を読み込めませんでした。設定ファイルと接続プロファイルを確認してください。');
@@ -3522,28 +3400,34 @@ koboldcppInstall.addEventListener('click', async () => {
 function applyKoboldCppProcessStatus(status) {
     const running = status.state === 'running';
     const starting = status.state === 'starting';
-    koboldcppProcessStatus.textContent = running ? formatUi`起動中（PID ${status.pid}）`
-      : starting ? translate('起動して接続準備を確認しています。') : translate('停止中');
+    setKoboldCppProcessStatus(running ? 'connected' : starting ? 'starting' : 'disconnected',
+      running ? formatUi`${translate('gui_kobold_connected')}（PID ${status.pid}）`
+        : starting ? translate('gui_kobold_starting') : translate('gui_kobold_disconnected'));
     koboldcppStart.disabled = running || starting;
     koboldcppStop.disabled = !(running || starting);
+}
+
+function setKoboldCppProcessStatus(state, message) {
+  koboldcppConnectionIndicator.dataset.state = state;
+  koboldcppProcessStatusText.textContent = message;
 }
 
 async function startKoboldCppFromUi() {
   koboldcppStart.disabled = true;
   koboldcppStop.disabled = false;
-  koboldcppProcessStatus.textContent = translate('起動して接続準備を確認しています。');
+  setKoboldCppProcessStatus('starting', translate('gui_kobold_starting'));
   try {
     const status = await window.ataraxia.models.startKoboldCpp();
     if (status.state === 'stopped') {
-      koboldcppProcessStatus.textContent = translate('停止中');
+      setKoboldCppProcessStatus('disconnected', translate('gui_kobold_disconnected'));
       koboldcppStart.disabled = false;
       koboldcppStop.disabled = true;
       return;
     }
-    koboldcppProcessStatus.textContent = formatUi`起動中（PID ${status.pid}、port ${status.port}）`;
+    setKoboldCppProcessStatus('connected', formatUi`${translate('gui_kobold_connected')}（PID ${status.pid}、port ${status.port}）`);
     koboldcppStop.disabled = false;
   } catch {
-    koboldcppProcessStatus.textContent = translate('起動できませんでした。Ataraxiaログを確認してください。');
+    setKoboldCppProcessStatus('disconnected', translate('起動できませんでした。Ataraxiaログを確認してください。'));
     try { applyKoboldCppProcessStatus(await window.ataraxia.models.getKoboldCppStatus()); }
     catch { koboldcppStart.disabled = false; koboldcppStop.disabled = true; }
   }
@@ -3553,13 +3437,13 @@ koboldcppStart.addEventListener('click', () => void startKoboldCppFromUi());
 
 koboldcppStop.addEventListener('click', async () => {
   koboldcppStop.disabled = true;
-  koboldcppProcessStatus.textContent = translate('停止しています。');
+  setKoboldCppProcessStatus('stopping', translate('gui_kobold_stopping'));
   try {
     await window.ataraxia.models.stopKoboldCpp();
-    koboldcppProcessStatus.textContent = translate('停止中');
+    setKoboldCppProcessStatus('disconnected', translate('gui_kobold_disconnected'));
     koboldcppStart.disabled = false;
   } catch {
-    koboldcppProcessStatus.textContent = translate('停止できませんでした。Ataraxiaログを確認してください。');
+    setKoboldCppProcessStatus('stop_unconfirmed', translate('停止できませんでした。Ataraxiaログを確認してください。'));
     koboldcppStop.disabled = false;
   }
 });
@@ -3581,7 +3465,7 @@ koboldcppOpenLogs.addEventListener('click', async () => {
 void startKoboldCppFromUi();
 
 function profileOption(profile) {
-      const option = document.createElement('option');
+      const option = createUiControlElement(document, 'option');
       option.value = profile.id;
       option.textContent = formatUi`${profile.name} · ${profile.protocol} · ${profile.host}:${profile.port}`;
       return option;
@@ -3599,7 +3483,7 @@ function renderModelSettings(settings, preferredManagerId = modelProfileManageSe
     modelThinkingEnabled.checked = settings.thinking_enabled;
     modelParameterFields.render(settings.request_parameters);
     modelRequestParameters.value = JSON.stringify(settings.request_parameters, null, 2);
-    const placeholder = document.createElement('option');
+    const placeholder = createUiControlElement(document, 'option');
     placeholder.value = '';
     placeholder.textContent = translate('profileを選択');
     modelProfileManageSelect.replaceChildren(placeholder,
@@ -3625,11 +3509,11 @@ async function refreshKoboldCppModelInventory(settings = modelSettingsSnapshot) 
     const statuses = [koboldCppModelFileCurrent, koboldCppTranscriptionModelCurrent, koboldCppEmbeddingModelCurrent];
     for (let index = 0; index < selectors.length; index += 1) {
       const selector = selectors[index]; const kind = kinds[index]; const field = fields[index];
-      const placeholder = document.createElement('option'); placeholder.value = '';
+      const placeholder = createUiControlElement(document, 'option'); placeholder.value = '';
       placeholder.textContent = kind === 'main' ? translate('GGUFモデルを選択') : kind === 'transcription' ? translate('音声認識モデルなし') : translate('Embeddingモデルなし');
       selector.replaceChildren(placeholder);
       for (const model of inventories[index]) {
-        const option = document.createElement('option'); option.value = model.path; option.textContent = model.name;
+        const option = createUiControlElement(document, 'option'); option.value = model.path; option.textContent = model.name;
         option.dataset.modelName = model.name; selector.append(option);
       }
       const selected = selector.options.length > 1
@@ -3702,7 +3586,7 @@ function renderModelParameterPresets(catalog = modelParameterPresetCatalog) {
   const activeChanged = catalog.active_preset_id !== renderedModelParameterPresetActiveId;
   modelParameterPresetSelect.replaceChildren();
   for (const preset of catalog.presets) {
-    const option = document.createElement('option'); option.value = preset.id;
+    const option = createUiControlElement(document, 'option'); option.value = preset.id;
     option.textContent = formatUi`${preset.name}${preset.origin === 'user' ? translate('（個人）') : translate('（内蔵）')}`;
     modelParameterPresetSelect.append(option);
   }
@@ -3999,7 +3883,7 @@ modelProfileDeleteConfirm.addEventListener('click', async () => {
   }
 });
 
-async function refreshSessions(projectName, list) {
+async function refreshSessions(projectName, list, { includeArchived = false } = {}) {
   const refreshRevision = (sessionListRefreshRevisions.get(list) ?? 0) + 1;
   sessionListRefreshRevisions.set(list, refreshRevision);
   let sessions;
@@ -4010,12 +3894,15 @@ async function refreshSessions(projectName, list) {
     throw error;
   }
   if (sessionListRefreshRevisions.get(list) !== refreshRevision) return;
-  const archivedList = list.closest('.project-sessions')?.querySelector('.project-archived-sessions ul');
+  const projectRow = list.closest('[data-project-row]');
+  const archivedSessionsDialog = document.getElementById(`archived-sessions-dialog-${projectName}`);
+  const archivedList = archivedSessionsDialog?.querySelector('[data-archived-session-list]');
+  const showArchived = includeArchived || archivedSessionsDialog?.open === true;
   list.replaceChildren();
   archivedList?.replaceChildren();
   for (const session of sessions) {
     const item = document.createElement('li');
-    const button = document.createElement('button');
+    const button = createUiControlElement(document, 'button');
     button.type = 'button';
     button.dataset.sessionId = session.id;
     button.dataset.sessionSelect = session.id;
@@ -4043,17 +3930,17 @@ async function refreshSessions(projectName, list) {
     button.setAttribute('aria-pressed', String(selectedSession?.projectName === projectName
       && selectedSession.id === session.id));
     button.addEventListener('click', () => selectSession(projectName, session));
-    const statusLabel = document.createElement('label');
+    const statusLabel = createUiControlElement(document, 'label');
     statusLabel.className = 'session-classification-control';
     statusLabel.dataset.icon = 'dialog-info';
     const statusCaption = document.createElement('span');
     statusCaption.textContent = translate('状態');
-    const statusSelect = document.createElement('select');
+    const statusSelect = createUiControlElement(document, 'select');
     statusSelect.dataset.sessionStatus = session.id;
     statusSelect.setAttribute('aria-label', formatUi`${session.title}の状態`);
     for (const [value, label] of [['', translate('未設定')], ['backlog', translate('未着手')], ['todo', translate('着手予定')],
       ['in_progress', translate('進行中')], ['waiting', translate('待機中')], ['done', translate('完了')]]) {
-      const option = document.createElement('option');
+      const option = createUiControlElement(document, 'option');
       option.value = value;
       option.textContent = label;
       statusSelect.append(option);
@@ -4065,17 +3952,17 @@ async function refreshSessions(projectName, list) {
       success: 'セッション状態を保存しました。',
     }));
     statusLabel.append(statusCaption, statusSelect);
-    const priorityLabel = document.createElement('label');
+    const priorityLabel = createUiControlElement(document, 'label');
     priorityLabel.className = 'session-classification-control';
     priorityLabel.dataset.icon = 'dialog-warning';
     const priorityCaption = document.createElement('span');
     priorityCaption.textContent = translate('優先度');
-    const prioritySelect = document.createElement('select');
+    const prioritySelect = createUiControlElement(document, 'select');
     prioritySelect.dataset.sessionPriority = session.id;
     prioritySelect.setAttribute('aria-label', formatUi`${session.title}の優先度`);
     for (const [value, label] of [['', translate('未設定')], ['urgent', translate('緊急')], ['high', translate('高')],
       ['medium', translate('中')], ['low', translate('低')]]) {
-      const option = document.createElement('option');
+      const option = createUiControlElement(document, 'option');
       option.value = value;
       option.textContent = label;
       prioritySelect.append(option);
@@ -4089,9 +3976,9 @@ async function refreshSessions(projectName, list) {
     priorityLabel.append(priorityCaption, prioritySelect);
     const createSessionSubmenu = (kind, label) => {
       const submenuId = `session-submenu-${kind}-${session.id.replace(/[^A-Za-z0-9_-]/gu, '-')}`;
-      const trigger = document.createElement('button');
+      const trigger = createUiControlElement(document, 'button');
       trigger.type = 'button';
-      trigger.className = 'session-submenu-trigger';
+      trigger.classList.add('session-submenu-trigger');
       trigger.dataset.sessionSubmenuTrigger = kind;
       trigger.dataset.icon = kind === 'export' ? 'save-as' : 'settings';
       trigger.textContent = label;
@@ -4157,9 +4044,9 @@ async function refreshSessions(projectName, list) {
       ['json', translate('JSON')], ['jsonl', translate('JSONL（Ataraxia）')], ['training_jsonl', translate('学習用JSONL')],
       ['text', translate('テキスト')], ['markdown', translate('Markdown')], ['csv', translate('CSV')],
     ]) {
-      const exportButton = document.createElement('button');
+      const exportButton = createUiControlElement(document, 'button');
       exportButton.type = 'button';
-      exportButton.className = 'button-with-icon';
+      exportButton.classList.add('button-with-icon');
       exportButton.dataset.icon = 'copy';
       exportButton.dataset.exportFormat = format;
       exportButton.dataset.exportAction = 'copy';
@@ -4178,9 +4065,9 @@ async function refreshSessions(projectName, list) {
         }
       });
       exportActions.append(exportButton);
-      const saveButton = document.createElement('button');
+      const saveButton = createUiControlElement(document, 'button');
       saveButton.type = 'button';
-      saveButton.className = 'button-with-icon';
+      saveButton.classList.add('button-with-icon');
       saveButton.dataset.icon = 'save-as';
       saveButton.dataset.exportFormat = format;
       saveButton.dataset.exportAction = 'save';
@@ -4202,7 +4089,7 @@ async function refreshSessions(projectName, list) {
       });
       exportActions.append(saveButton);
     }
-    const importPromptsButton = document.createElement('button');
+    const importPromptsButton = createUiControlElement(document, 'button');
     importPromptsButton.type = 'button';
     importPromptsButton.dataset.icon = 'import';
     importPromptsButton.dataset.importPromptPreset = '';
@@ -4212,7 +4099,7 @@ async function refreshSessions(projectName, list) {
     importPromptsButton.addEventListener('click', () => openPromptComponentImport('session', {
       projectName, sessionId: session.id,
     }, importPromptsButton));
-    const promptVersionsButton = document.createElement('button');
+    const promptVersionsButton = createUiControlElement(document, 'button');
     promptVersionsButton.type = 'button';
     promptVersionsButton.dataset.icon = 'side-chat';
     promptVersionsButton.dataset.icon = 'side-chat';
@@ -4223,20 +4110,20 @@ async function refreshSessions(projectName, list) {
     promptVersionsButton.addEventListener('click', () => openPromptVersionManager('session', {
       projectName, sessionId: session.id, sessionTitle: session.title,
     }, promptVersionsButton));
-    const managePersonalMemoriesButton = document.createElement('button');
+    const managePersonalMemoriesButton = createUiControlElement(document, 'button');
     managePersonalMemoriesButton.type = 'button';
     managePersonalMemoriesButton.dataset.icon = 'project-prompt-button';
     managePersonalMemoriesButton.dataset.icon = 'project-prompt-button';
     managePersonalMemoriesButton.dataset.managePersonalMemories = '';
     managePersonalMemoriesButton.textContent = translate('個人メモリを管理');
     managePersonalMemoriesButton.setAttribute('aria-label', formatUi`${session.title}から個人メモリを管理する`);
-    managePersonalMemoriesButton.addEventListener('click', () => openPersonalMemoryManagement(managePersonalMemoriesButton));
+    managePersonalMemoriesButton.addEventListener('click', () => openPersonalMemoryManagement(managePersonalMemoriesButton, sessionActionsSummary));
     const { trigger: agentProfileTrigger, popover: agentProfileDetails, items: agentProfileItems } = createSessionSubmenu('agent-profile', translate('作業プロフィールを選択'));
-    const agentProfileSelect = document.createElement('select');
+    const agentProfileSelect = createUiControlElement(document, 'select');
     agentProfileSelect.setAttribute('aria-label', formatUi`${session.title}の作業プロフィール`);
     const agentProfileStatus = document.createElement('span');
     agentProfileStatus.setAttribute('role', 'status');
-    const agentProfileSave = document.createElement('button');
+    const agentProfileSave = createUiControlElement(document, 'button');
     agentProfileSave.type = 'button';
     agentProfileSave.dataset.icon = 'save';
     agentProfileSave.textContent = translate('選択を保存');
@@ -4248,11 +4135,11 @@ async function refreshSessions(projectName, list) {
           window.ataraxia.agentProfiles.list(),
           window.ataraxia.agentProfiles.getSessionSelection(projectName, session.id),
         ]);
-        const inherited = document.createElement('option'); inherited.value = '@inherit'; inherited.textContent = translate('プロジェクト／利用者の既定に従う');
-        const none = document.createElement('option'); none.value = '@none'; none.textContent = translate('プロフィールを適用しない');
+        const inherited = createUiControlElement(document, 'option'); inherited.value = '@inherit'; inherited.textContent = translate('プロジェクト／利用者の既定に従う');
+        const none = createUiControlElement(document, 'option'); none.value = '@none'; none.textContent = translate('プロフィールを適用しない');
         agentProfileSelect.append(inherited, none);
         for (const profile of catalog.profiles) {
-          const option = document.createElement('option'); option.value = profile.id; option.textContent = profile.name;
+          const option = createUiControlElement(document, 'option'); option.value = profile.id; option.textContent = profile.name;
           agentProfileSelect.append(option);
         }
         agentProfileSelect.value = Object.hasOwn(selection, 'active_agent_profile_id')
@@ -4273,11 +4160,11 @@ async function refreshSessions(projectName, list) {
     });
     agentProfileItems.append(agentProfileSelect, agentProfileSave, agentProfileStatus);
     const { trigger: parameterPresetTrigger, popover: parameterPresetDetails, items: parameterPresetItems } = createSessionSubmenu('model-parameter-preset', translate('モデルパラメータを選択'));
-    const parameterPresetSelect = document.createElement('select');
+    const parameterPresetSelect = createUiControlElement(document, 'select');
     parameterPresetSelect.setAttribute('aria-label', formatUi`${session.title}のモデルパラメータプリセット`);
     const parameterPresetStatus = document.createElement('span');
     parameterPresetStatus.setAttribute('role', 'status');
-    const parameterPresetSave = document.createElement('button');
+    const parameterPresetSave = createUiControlElement(document, 'button');
     parameterPresetSave.type = 'button';
     parameterPresetSave.dataset.icon = 'save';
     parameterPresetSave.textContent = translate('選択を保存');
@@ -4287,7 +4174,7 @@ async function refreshSessions(projectName, list) {
       try {
         const selection = await window.ataraxia.models.getSessionParameterPreset(projectName, session.id);
         for (const preset of selection.presets) {
-          const option = document.createElement('option'); option.value = preset.id;
+          const option = createUiControlElement(document, 'option'); option.value = preset.id;
           option.textContent = formatUi`${preset.name}${preset.origin === 'session-snapshot' ? translate('（保存済みsnapshot）') : ''}`;
           parameterPresetSelect.append(option);
         }
@@ -4304,19 +4191,19 @@ async function refreshSessions(projectName, list) {
       finally { parameterPresetSave.disabled = false; }
     });
     parameterPresetItems.append(parameterPresetSelect, parameterPresetSave, parameterPresetStatus);
-    const editTagsButton = document.createElement('button');
+    const editTagsButton = createUiControlElement(document, 'button');
     editTagsButton.type = 'button';
     editTagsButton.dataset.icon = 'edit-last';
     editTagsButton.dataset.editSessionTags = session.id;
     editTagsButton.textContent = translate('タグを編集');
     editTagsButton.addEventListener('click', () => openSessionTags(projectName, session, editTagsButton, list));
-    const manageSnapshotsButton = document.createElement('button');
+    const manageSnapshotsButton = createUiControlElement(document, 'button');
     manageSnapshotsButton.type = 'button';
     manageSnapshotsButton.dataset.icon = 'save-as';
     manageSnapshotsButton.dataset.manageSessionSnapshots = session.id;
     manageSnapshotsButton.textContent = translate('復帰点を管理');
     manageSnapshotsButton.addEventListener('click', () => openSessionSnapshotManagement(projectName, session, manageSnapshotsButton));
-    const relatedConversationSearchButton = document.createElement('button');
+    const relatedConversationSearchButton = createUiControlElement(document, 'button');
     relatedConversationSearchButton.type = 'button';
     relatedConversationSearchButton.dataset.icon = 'search';
     relatedConversationSearchButton.dataset.relatedConversationSearch = session.id;
@@ -4324,13 +4211,13 @@ async function refreshSessions(projectName, list) {
     relatedConversationSearchButton.setAttribute('aria-label', formatUi`${session.title}の関連する会話を意味検索`);
     relatedConversationSearchButton.addEventListener('click', () =>
       openRelatedConversationSearch(projectName, session, relatedConversationSearchButton));
-    const editSummaryButton = document.createElement('button');
+    const editSummaryButton = createUiControlElement(document, 'button');
     editSummaryButton.type = 'button';
     editSummaryButton.dataset.icon = 'edit-last';
     editSummaryButton.dataset.editSessionSummary = session.id;
     editSummaryButton.textContent = translate('会話要約を編集');
     editSummaryButton.addEventListener('click', () => openSessionSummary(projectName, session, editSummaryButton));
-    const restoreSummaryButton = document.createElement('button');
+    const restoreSummaryButton = createUiControlElement(document, 'button');
     restoreSummaryButton.type = 'button';
     restoreSummaryButton.dataset.icon = 'continue-response';
     restoreSummaryButton.dataset.restoreSessionSummary = session.id;
@@ -4343,7 +4230,7 @@ async function refreshSessions(projectName, list) {
       ['unread', !session.unread, translate(session.unread ? '既読にする' : '未読にする')],
       ['archived', !session.archived, translate(session.archived ? 'アーカイブから復元' : 'アーカイブ')],
     ]) {
-      const flagButton = document.createElement('button');
+      const flagButton = createUiControlElement(document, 'button');
       flagButton.type = 'button';
       flagButton.dataset.sessionFlag = flag;
       flagButton.dataset.icon = flag === 'pinned' ? (value ? 'checkbox-checked' : 'checkbox-unchecked')
@@ -4373,9 +4260,9 @@ async function refreshSessions(projectName, list) {
     sessionActions.dataset.sessionActions = session.id;
     sessionActions.setAttribute('role', 'group');
     sessionActions.setAttribute('aria-label', formatUi`${session.title}のその他の操作`);
-    const sessionActionsSummary = document.createElement('button');
+    const sessionActionsSummary = createUiControlElement(document, 'button');
     sessionActionsSummary.type = 'button';
-    sessionActionsSummary.className = 'icon-button session-actions-trigger';
+    sessionActionsSummary.classList.add('icon-button', 'session-actions-trigger');
     sessionActionsSummary.dataset.sessionActionsTrigger = session.id;
     sessionActionsSummary.dataset.icon = 'more';
     sessionActionsSummary.dataset.tooltip = translate('その他の操作');
@@ -4383,13 +4270,38 @@ async function refreshSessions(projectName, list) {
     sessionActionsSummary.setAttribute('aria-haspopup', 'true');
     sessionActionsSummary.setAttribute('aria-expanded', 'false');
     sessionActionsSummary.setAttribute('popovertarget', sessionActions.id);
+    let sessionActionsAnchorRect;
+    const positionSessionActions = (anchorRect) => {
+      sessionActions.style.position = 'fixed';
+      sessionActions.style.setProperty('position-area', 'none');
+      sessionActions.style.visibility = 'hidden';
+      const position = resolveSessionSubmenuPosition(anchorRect, sessionActions.getBoundingClientRect(), {
+        width: window.innerWidth, height: window.innerHeight,
+      });
+      sessionActions.style.left = `${Math.round(position.left)}px`;
+      sessionActions.style.top = `${Math.round(position.top)}px`;
+      sessionActions.dataset.positionSide = position.side;
+      sessionActions.style.visibility = '';
+    };
     sessionActions.addEventListener('toggle', (event) => {
       sessionActionsSummary.setAttribute('aria-expanded', String(event.newState === 'open'));
-      if (event.newState === 'closed') {
+      if (event.newState === 'open') {
+        sessionActions.style.position = 'fixed';
+        sessionActions.style.setProperty('position-area', 'none');
+        sessionActions.style.visibility = 'hidden';
+        window.requestAnimationFrame(() => {
+          if (sessionActions.matches(':popover-open')) {
+            positionSessionActions(sessionActionsAnchorRect ?? sessionActionsSummary.getBoundingClientRect());
+          }
+        });
+      } else {
         sessionActions.style.removeProperty('left');
         sessionActions.style.removeProperty('top');
         sessionActions.style.removeProperty('position-area');
+        sessionActions.style.removeProperty('position');
         sessionActions.style.removeProperty('visibility');
+        sessionActions.removeAttribute('data-position-side');
+        sessionActionsAnchorRect = undefined;
       }
     });
     item.addEventListener('contextmenu', (event) => {
@@ -4397,16 +4309,10 @@ async function refreshSessions(projectName, list) {
       event.stopPropagation();
       if (sessionActions.matches(':popover-open')) return;
 
-      sessionActions.style.position = 'fixed';
-      sessionActions.style.positionArea = 'none';
-      sessionActions.style.left = `${event.clientX}px`;
-      sessionActions.style.top = `${event.clientY}px`;
-      sessionActions.style.visibility = 'hidden';
+      sessionActionsAnchorRect = { left: event.clientX, right: event.clientX,
+        top: event.clientY, bottom: event.clientY };
+      positionSessionActions(sessionActionsAnchorRect);
       sessionActions.showPopover();
-      const bounds = sessionActions.getBoundingClientRect();
-      sessionActions.style.left = `${Math.max(8, Math.min(event.clientX, innerWidth - bounds.width - 8))}px`;
-      sessionActions.style.top = `${Math.max(8, Math.min(event.clientY, innerHeight - bounds.height - 8))}px`;
-      sessionActions.style.visibility = '';
       sessionActionsSummary.focus();
     });
     const sessionActionControls = document.createElement('div');
@@ -4424,14 +4330,14 @@ async function refreshSessions(projectName, list) {
     const promptGroup = createSessionMenuGroup('prompts');
     const configurationGroup = createSessionMenuGroup('configuration');
     const destructiveGroup = createSessionMenuGroup('danger');
-    const renameSessionButton = document.createElement('button');
+    const renameSessionButton = createUiControlElement(document, 'button');
     renameSessionButton.type = 'button';
     renameSessionButton.className = 'button-with-icon';
     renameSessionButton.dataset.icon = 'rename-session';
     renameSessionButton.dataset.renameSession = '';
     renameSessionButton.textContent = translate('名前変更');
     renameSessionButton.addEventListener('click', () => openSessionRename(projectName, session, sessionActionsSummary, list));
-    const deleteSessionButton = document.createElement('button');
+    const deleteSessionButton = createUiControlElement(document, 'button');
     deleteSessionButton.type = 'button';
     deleteSessionButton.className = 'button-with-icon';
     deleteSessionButton.dataset.icon = 'trash';
@@ -4445,7 +4351,7 @@ async function refreshSessions(projectName, list) {
     configurationGroup.append(managePersonalMemoriesButton, agentProfileTrigger, parameterPresetTrigger);
     destructiveGroup.append(deleteSessionButton);
     sessionActionControls.append(identityGroup, conversationGroup, checkpointGroup, promptGroup, configurationGroup, destructiveGroup);
-    const sessionCommandApprovalsButton = document.createElement('button');
+    const sessionCommandApprovalsButton = createUiControlElement(document, 'button');
     sessionCommandApprovalsButton.type = 'button';
     sessionCommandApprovalsButton.dataset.icon = 'checkbox-checked';
     sessionCommandApprovalsButton.dataset.sessionCommandApprovals = '';
@@ -4467,8 +4373,10 @@ async function refreshSessions(projectName, list) {
           && sessionActions.matches(':popover-open')) sessionActions.hidePopover();
     });
     item.append(button, sessionActionsSummary, sessionActions);
-    if (session.archived === true && archivedList) archivedList.append(item);
-    else list.append(item);
+    const targetList = session.archived === true
+      ? (showArchived ? archivedList : null)
+      : list;
+    targetList?.append(item);
   }
   applyProjectSessionFilter();
   return sessions;
@@ -4499,7 +4407,7 @@ async function refreshRecentSessions() {
     recentSessionList.replaceChildren();
     for (const entry of sessions) {
       const item = document.createElement('li');
-      const button = document.createElement('button');
+      const button = createUiControlElement(document, 'button');
       button.type = 'button';
       button.dataset.recentSessionSelect = entry.session.id;
       button.dataset.sessionId = entry.session.id;
@@ -4600,7 +4508,7 @@ async function refreshSessionSnapshotManagement() {
       const actions = document.createElement('div');
       actions.className = 'session-snapshot-item-actions';
       for (const [operation, label] of [['restore', '復元'], ['delete', '削除']]) {
-        const action = document.createElement('button');
+        const action = createUiControlElement(document, 'button');
         action.type = 'button';
         action.dataset.snapshotAction = operation;
         action.textContent = translate(label);
@@ -4621,9 +4529,7 @@ async function refreshSessionSnapshotManagement() {
     sessionSnapshotCleanup.disabled = storage.orphan_blob_count < 1;
     pending.storage = storage;
   } catch (error) {
-    sessionSnapshotStatus.textContent = error?.code === 'SESSION_BUSY'
-      ? translate('セッション実行中は復帰点を管理できません。')
-      : translate('復帰点または保存容量を読み込めませんでした。セッションのsnapshotデータを確認してください。');
+    sessionSnapshotStatus.textContent = formatSnapshotManagementFailure(error, translate);
   } finally {
     if (pendingSessionSnapshotManagement === pending) sessionSnapshotCreate.disabled = false;
     if (pendingSessionSnapshotManagement === pending && pending.storage?.orphan_blob_count > 0) sessionSnapshotCleanup.disabled = false;
@@ -4904,7 +4810,8 @@ async function openKnowledgeNoteCatalog(projectName, trigger, importing) {
   } finally { trigger.disabled = false; }
 }
 
-async function openPersonalMemoryManagement(trigger) {
+async function openPersonalMemoryManagement(trigger, returnFocus = trigger) {
+  personalMemoryManageFocusTarget = returnFocus;
   trigger.disabled = true;
   try {
     const preview = await window.ataraxia.personalMemories.preview();
@@ -4918,7 +4825,8 @@ async function openPersonalMemoryManagement(trigger) {
         personalMemoryManageCancel.removeEventListener('click', cancel);
         personalMemoryManageDialog.removeEventListener('cancel', cancelEvent);
             trigger.disabled = false;
-            trigger.focus(); resolve();
+            if (returnFocus.isConnected && !returnFocus.disabled) returnFocus.focus();
+            resolve();
       };
       const cancel = () => {
         if (personalMemoryManageDialog.open) personalMemoryManageDialog.close('cancelled');
@@ -5004,6 +4912,7 @@ async function openAgentProfileImport(kind, trigger) {
     if (preview.character_book) excluded.push('Character Book（Lorebook）は取り込みません');
     agentProfileImportSummary.textContent = formatUi`${preview.source_format} · ${preview.profiles.length}件。除外: ${excluded.length ? excluded.join('、') : translate('なし')}`;
     agentProfileImportStatus.textContent = '';
+    agentProfileImportFocusTarget = trigger;
     agentProfileImportDialog.showModal();
     agentProfileImportJson.focus();
     await new Promise((resolve) => {
@@ -5045,6 +4954,9 @@ async function openAgentProfileImport(kind, trigger) {
   finally {
     trigger.disabled = false;
     if (restoreFocus) trigger.focus();
+    setTimeout(() => {
+      if (agentProfileImportFocusTarget === trigger) agentProfileImportFocusTarget = undefined;
+    }, 150);
   }
 }
 
@@ -5060,7 +4972,7 @@ async function searchPersonalMemoryCandidates() {
     if (revision !== personalMemorySearchRevision || !personalMemoryInsertDialog.open) return;
     personalMemoryResultSelect.replaceChildren();
     for (const entry of result.entries) {
-      const option = document.createElement('option');
+      const option = createUiControlElement(document, 'option');
       option.value = entry.id;
       option.textContent = formatUi`${entry.type}${entry.path ? ` / ${entry.path}` : ''} · ${entry.text.slice(0, 120)}`;
       personalMemoryResultSelect.append(option);
@@ -5119,45 +5031,51 @@ personalMemoryInsertConfirm.addEventListener('click', async () => {
 });
 
 async function renderProjects(names, refreshRevision) {
+  for (const dialog of dialogLayer.querySelectorAll('.project-rename-dialog, .archived-session-dialog, .quick-request-manager')) {
+    if (!dialog.open) dialog.remove();
+  }
   projectList.replaceChildren();
   for (const name of names) {
     const item = document.createElement('li');
     item.dataset.projectName = name;
+    item.dataset.projectRow = '';
     const title = document.createElement('span');
     title.dataset.projectLabel = '';
     title.textContent = name;
-    const projectAccordion = document.createElement('button');
+    const projectAccordion = createUiControlElement(document, 'button');
     projectAccordion.type = 'button';
-    projectAccordion.className = 'project-accordion-trigger';
+    projectAccordion.classList.add('project-accordion-trigger');
     projectAccordion.dataset.projectAccordion = '';
     projectAccordion.setAttribute('aria-expanded', 'true');
     projectAccordion.setAttribute('aria-controls', `project-sessions-${name}`);
     projectAccordion.append(title);
-    const renameButton = document.createElement('button');
+    const renameButton = createUiControlElement(document, 'button');
     renameButton.type = 'button';
     renameButton.dataset.icon = 'rename-project';
     renameButton.dataset.renameProject = '';
     renameButton.textContent = translate('名前変更');
-    const renameDialog = document.createElement('dialog');
-    renameDialog.className = 'project-rename-dialog';
-    renameDialog.id = `project-rename-dialog-${name}`;
+    const renameDialog = createUiControlElement(document, 'dialog');
+    dialogLayer.append(renameDialog);
+    renameDialog.classList.add('project-rename-dialog');
+    renameDialog.id = `project-rename-dialog-${name}-${window.crypto.randomUUID()}`;
+    renameButton.dataset.renameDialogId = renameDialog.id;
     const renameTitle = document.createElement('h2');
     renameTitle.id = `project-rename-title-${name}`;
     renameTitle.textContent = translate('プロジェクト名を変更');
     renameDialog.setAttribute('aria-labelledby', renameTitle.id);
     const renameForm = document.createElement('form');
-    const renameLabel = document.createElement('label');
-    const renameInput = document.createElement('input');
+    const renameLabel = createUiControlElement(document, 'label');
+    const renameInput = createUiControlElement(document, 'input');
     renameInput.dataset.renameInput = '';
     renameInput.required = true;
     renameInput.maxLength = 64;
     renameInput.pattern = '[A-Za-z0-9][A-Za-z0-9_\\-]{0,63}';
     renameLabel.textContent = formatUi`${name}の新しい名前`;
     renameLabel.append(renameInput);
-    const renameSubmit = document.createElement('button');
+    const renameSubmit = createUiControlElement(document, 'button');
     renameSubmit.type = 'submit';
     renameSubmit.textContent = translate('変更する');
-    const renameCancel = document.createElement('button');
+    const renameCancel = createUiControlElement(document, 'button');
     renameCancel.type = 'button';
     renameCancel.textContent = translate('キャンセル');
     renameForm.append(renameLabel, renameSubmit, renameCancel);
@@ -5172,9 +5090,21 @@ async function renderProjects(names, refreshRevision) {
     projectActionsMenu.setAttribute('popover', 'auto');
     projectActionsMenu.setAttribute('role', 'group');
     projectActionsMenu.setAttribute('aria-label', formatUi`${name}のプロジェクト操作`);
-    const projectActionsTrigger = document.createElement('button');
+    renameButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      renameInput.value = name;
+      closeProjectContextMenu(projectActionsMenu);
+      window.setTimeout(() => {
+        if (!renameDialog.isConnected || renameDialog.open) return;
+        renameDialog.showModal();
+        renameInput.focus();
+        renameInput.select();
+      }, 0);
+    });
+    const projectActionsTrigger = createUiControlElement(document, 'button');
     projectActionsTrigger.type = 'button';
-    projectActionsTrigger.className = 'icon-button project-actions-trigger';
+    projectActionsTrigger.classList.add('icon-button', 'project-actions-trigger');
     projectActionsTrigger.dataset.icon = 'more';
     projectActionsTrigger.dataset.projectActionsTrigger = '';
     projectActionsTrigger.dataset.tooltip = translate('プロジェクトの操作');
@@ -5190,7 +5120,7 @@ async function renderProjects(names, refreshRevision) {
     projectActionsMenu.addEventListener('toggle', (event) => {
       projectActionsTrigger.setAttribute('aria-expanded', String(event.newState === 'open'));
     });
-    const deleteProjectButton = document.createElement('button');
+    const deleteProjectButton = createUiControlElement(document, 'button');
     deleteProjectButton.type = 'button';
     deleteProjectButton.dataset.icon = 'trash';
     deleteProjectButton.dataset.deleteProject = '';
@@ -5198,8 +5128,54 @@ async function renderProjects(names, refreshRevision) {
     deleteProjectButton.addEventListener('click', () => openProjectDeleteConfirmation(name, projectActionsTrigger));
     projectActionsMenu.append(deleteProjectButton);
     projectActionsMenu.append(renameButton);
+    const archivedSessionsButton = createUiControlElement(document, 'button');
+    archivedSessionsButton.type = 'button';
+    archivedSessionsButton.dataset.icon = 'folder-open';
+    archivedSessionsButton.dataset.viewArchivedSessions = '';
+    archivedSessionsButton.textContent = translate('アーカイブ済みセッション');
+    const archivedSessionsDialog = createUiControlElement(document, 'dialog');
+    dialogLayer.append(archivedSessionsDialog);
+    archivedSessionsDialog.classList.add('archived-session-dialog');
+    archivedSessionsDialog.id = `archived-sessions-dialog-${name}`;
+    const archivedSessionsTitle = document.createElement('h2');
+    archivedSessionsTitle.id = `archived-sessions-title-${name}`;
+    archivedSessionsTitle.textContent = translate('アーカイブ済みセッション');
+    archivedSessionsDialog.setAttribute('aria-labelledby', archivedSessionsTitle.id);
+    const archivedSessionsHeader = document.createElement('div');
+    archivedSessionsHeader.className = 'archived-session-dialog-header';
+    const archivedSessionsClose = createUiControlElement(document, 'button');
+    archivedSessionsClose.type = 'button';
+    archivedSessionsClose.classList.add('icon-button');
+    archivedSessionsClose.dataset.icon = 'dialog-close';
+    archivedSessionsClose.setAttribute('aria-label', translate('閉じる'));
+    archivedSessionsClose.addEventListener('click', () => archivedSessionsDialog.close('cancel'));
+    archivedSessionsHeader.append(archivedSessionsTitle, archivedSessionsClose);
+    const archivedSessionsContent = document.createElement('div');
+    archivedSessionsContent.className = 'project-sessions archived-session-browser';
+    const archivedSessionList = document.createElement('ul');
+    archivedSessionList.dataset.archivedSessionList = '';
+    archivedSessionList.setAttribute('aria-label', formatUi`${name}のアーカイブ済みセッション一覧`);
+    archivedSessionList.setAttribute('aria-live', 'polite');
+    archivedSessionList.setAttribute('aria-relevant', 'additions removals');
+    archivedSessionList.tabIndex = -1;
+    archivedSessionsContent.append(archivedSessionList);
+    archivedSessionsDialog.append(archivedSessionsHeader, archivedSessionsContent);
+    archivedSessionsDialog.addEventListener('close', () => {
+      if (archivedSessionsButton.isConnected) archivedSessionsButton.focus();
+    });
+    archivedSessionsButton.addEventListener('click', async () => {
+      archivedSessionsButton.disabled = true;
+      try {
+        const sessions = await refreshSessions(name, sessionList, { includeArchived: true });
+        if (sessions?.some((session) => session.archived === true)) archivedSessionsDialog.showModal();
+        else projectStatus.textContent = translate('アーカイブ済みのセッションはありません。');
+      } catch {
+        projectStatus.textContent = translate('セッション一覧を読み込めませんでした。');
+      } finally { archivedSessionsButton.disabled = false; }
+    });
     projectActionsMenu.addEventListener('click', (event) => {
-      if (!event.target.closest('button')) return;
+      const actionButton = event.target.closest('button');
+      if (!actionButton) return;
       closeProjectContextMenu(projectActionsMenu);
     });
     actions.append(projectActionsTrigger, projectActionsMenu);
@@ -5208,69 +5184,69 @@ async function renderProjects(names, refreshRevision) {
     sessionsSection.className = 'project-sessions';
     sessionsSection.id = `project-sessions-${name}`;
     connectProjectAccordion(projectAccordion, sessionsSection, true);
-    const createSessionButton = document.createElement('button');
+    const createSessionButton = createUiControlElement(document, 'button');
     createSessionButton.type = 'button';
     createSessionButton.dataset.icon = 'new-session';
     createSessionButton.dataset.createSession = '';
     createSessionButton.textContent = translate('新しいセッション');
     projectActionsMenu.append(createSessionButton);
-    const importConversationButton = document.createElement('button');
+    const importConversationButton = createUiControlElement(document, 'button');
     importConversationButton.type = 'button';
     importConversationButton.dataset.icon = 'import';
     importConversationButton.dataset.importConversation = '';
     importConversationButton.textContent = translate('会話をインポート');
-    const importPromptPresetsButton = document.createElement('button');
+    const importPromptPresetsButton = createUiControlElement(document, 'button');
     importPromptPresetsButton.type = 'button';
     importPromptPresetsButton.dataset.icon = 'import';
     importPromptPresetsButton.dataset.importPromptPreset = '';
     importPromptPresetsButton.textContent = translate('プロンプトを取り込む');
     importPromptPresetsButton.addEventListener('click', () => openPromptComponentImport('project', name, importPromptPresetsButton));
-    const promptVersionsButton = document.createElement('button');
+    const promptVersionsButton = createUiControlElement(document, 'button');
     promptVersionsButton.type = 'button';
     promptVersionsButton.dataset.icon = 'side-chat';
     promptVersionsButton.dataset.promptVersions = 'project';
     promptVersionsButton.textContent = translate('共通プロンプトの履歴');
     promptVersionsButton.addEventListener('click', () => openPromptVersionManager('project', name, promptVersionsButton));
-    const importMstyButton = document.createElement('button');
+    const importMstyButton = createUiControlElement(document, 'button');
     importMstyButton.type = 'button';
     importMstyButton.dataset.icon = 'import';
     importMstyButton.dataset.importMstyPrompts = '';
     importMstyButton.textContent = translate('Msty Prompt Libraryを取り込む');
     importMstyButton.addEventListener('click', () => openMstyPromptImport(name, importMstyButton));
-    const editKnowledgeNotesButton = document.createElement('button');
+    const editKnowledgeNotesButton = createUiControlElement(document, 'button');
     editKnowledgeNotesButton.type = 'button';
     editKnowledgeNotesButton.dataset.icon = 'dialog-text';
     editKnowledgeNotesButton.dataset.editKnowledgeNotes = '';
     editKnowledgeNotesButton.textContent = translate('知識メモを編集');
     editKnowledgeNotesButton.addEventListener('click', () => openKnowledgeNoteCatalog(name, editKnowledgeNotesButton, false));
-    const importKnowledgeNotesButton = document.createElement('button');
+    const importKnowledgeNotesButton = createUiControlElement(document, 'button');
     importKnowledgeNotesButton.type = 'button';
     importKnowledgeNotesButton.dataset.icon = 'import';
     importKnowledgeNotesButton.dataset.importKnowledgeNotes = '';
     importKnowledgeNotesButton.textContent = translate('知識メモを取り込む');
     importKnowledgeNotesButton.addEventListener('click', () => openKnowledgeNoteCatalog(name, importKnowledgeNotesButton, true));
-    const quickRequestManageButton = document.createElement('button');
+    const quickRequestManageButton = createUiControlElement(document, 'button');
     quickRequestManageButton.type = 'button';
     quickRequestManageButton.dataset.icon = 'session-prompt-button';
     quickRequestManageButton.dataset.quickRequestManage = '';
     quickRequestManageButton.textContent = translate('クイックリクエストを管理');
     const quickRequestManager = createQuickRequestManager(name, quickRequestManageButton, projectActionsTrigger);
-    const projectProfileDetails = document.createElement('details');
-    const projectProfileSummary = document.createElement('summary');
+    const projectProfileDetails = createUiControlElement(document, 'details');
+    const projectProfileSummary = createUiControlElement(document, 'summary');
     projectProfileSummary.textContent = translate('プロジェクト内の既定作業プロフィール');
     projectProfileSummary.dataset.tooltip = translate('これはプロンプトに追加する作業上の指示（プロフィール名・説明・指示本文）です。プロフィール管理で追加・取り込み済みのものが候補に並び、未登録なら「利用者の既定に従う」のみ表示されます。Sessionごとの指定があればそちらを優先します。');
-    const projectProfileSelect = document.createElement('select');
+    const projectProfileSelect = createUiControlElement(document, 'select');
     projectProfileSelect.setAttribute('aria-label', formatUi`${name}の既定作業プロフィール`);
     const projectProfileStatus = projectStatus;
-    const projectProfileSave = document.createElement('button');
+    const projectProfileSave = createUiControlElement(document, 'button');
     projectProfileSave.type = 'button'; projectProfileSave.textContent = translate('既定を保存');
     projectProfileSave.disabled = true;
     void Promise.all([window.ataraxia.agentProfiles.list(), window.ataraxia.projects.getSettings(name)]).then(([catalog, settings]) => {
       if (refreshRevision !== projectListRefreshRevision) return;
-      const useUserDefault = document.createElement('option'); useUserDefault.value = '@default'; useUserDefault.textContent = translate('利用者の既定に従う');
+      const useUserDefault = createUiControlElement(document, 'option'); useUserDefault.value = '@default'; useUserDefault.textContent = translate('利用者の既定に従う');
       projectProfileSelect.append(useUserDefault);
       for (const profile of catalog.profiles) {
-        const option = document.createElement('option'); option.value = profile.id; option.textContent = profile.name; projectProfileSelect.append(option);
+        const option = createUiControlElement(document, 'option'); option.value = profile.id; option.textContent = profile.name; projectProfileSelect.append(option);
       }
       projectProfileSelect.value = settings.default_agent_profile_id || '@default';
       projectProfileSave.addEventListener('click', async () => {
@@ -5290,18 +5266,10 @@ async function renderProjects(names, refreshRevision) {
     projectProfileDetails.append(projectProfileSummary, projectProfileSelect, projectProfileSave);
     const sessionList = document.createElement('ul');
     sessionList.setAttribute('aria-label', formatUi`${name}のセッション一覧`);
-    const archivedSessions = document.createElement('details');
-    archivedSessions.className = 'project-archived-sessions';
-    const archivedSummary = document.createElement('summary');
-    archivedSummary.textContent = translate('アーカイブ済みセッション');
-    archivedSummary.setAttribute('aria-label', formatUi`${name}のアーカイブ済みセッション一覧`);
-    const archivedSessionList = document.createElement('ul');
-    archivedSessionList.setAttribute('aria-label', formatUi`${name}のアーカイブ済みセッション一覧`);
-    archivedSessions.append(archivedSummary, archivedSessionList);
-    projectActionsMenu.append(importConversationButton, importPromptPresetsButton, promptVersionsButton,
+    projectActionsMenu.append(archivedSessionsButton, importConversationButton, importPromptPresetsButton, promptVersionsButton,
       importMstyButton, editKnowledgeNotesButton, importKnowledgeNotesButton, quickRequestManageButton);
-    sessionsSection.append(sessionList, archivedSessions, projectProfileDetails);
-    item.append(projectRow, sessionsSection, quickRequestManager.element, renameDialog);
+    sessionsSection.append(sessionList, projectProfileDetails);
+    item.append(projectRow, sessionsSection);
     item.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       for (const menu of projectList.querySelectorAll('.project-context-menu:popover-open')) closeProjectContextMenu(menu);
@@ -5345,12 +5313,6 @@ async function renderProjects(names, refreshRevision) {
       if (refreshRevision === projectListRefreshRevision) projectStatus.textContent = translate('セッション一覧を読み込めませんでした。');
     });
 
-    renameButton.addEventListener('click', () => {
-      renameInput.value = name;
-      renameDialog.showModal();
-      renameInput.focus();
-      renameInput.select();
-    });
     renameCancel.addEventListener('click', () => renameDialog.close('cancel'));
     renameDialog.addEventListener('close', () => {
       if (projectActionsTrigger.isConnected) projectActionsTrigger.focus();
@@ -5366,6 +5328,7 @@ async function renderProjects(names, refreshRevision) {
           sessionSelectionRevision += 1;
           selectedSession = { ...selectedSession, projectName: renamed.name };
         }
+        renameDialog.close('renamed');
         await refreshProjects();
         projectStatus.textContent = translate('プロジェクト名を変更しました。');
         getProjectRows().find((row) => row.dataset.projectName === renamed.name)
@@ -5847,8 +5810,8 @@ webSearchForm.addEventListener('submit', async (event) => {
     if (revision !== webResearchRequestRevision || !webSearchDialog.open) return;
     currentWebResults = results;
     for (const result of results) {
-      const label = document.createElement('label');
-      const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.value = result.id;
+      const label = createUiControlElement(document, 'label');
+      const checkbox = createUiControlElement(document, 'input'); checkbox.type = 'checkbox'; checkbox.value = result.id;
       checkbox.addEventListener('change', updateWebActions);
       const description = document.createElement('span');
       description.textContent = formatUi`${result.title} — ${result.url}${result.published_date ? ` (${result.published_date})` : ''}${result.snippet ? `\n${result.snippet}` : ''}`;

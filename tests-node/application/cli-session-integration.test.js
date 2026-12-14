@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { shouldRunNodeLinkOperationCase } from '../node-test-execution-partitions.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -91,7 +92,8 @@ test('Node CLI creates a real project/session through existing stores and preser
   }
 });
 
-test('Node CLI runs a persisted Session through the shared Role, Workflow and Workspace Applications', async () => {
+test('Node CLI runs a persisted Session through the shared Role, Workflow and Workspace Applications',
+  { skip: !shouldRunNodeLinkOperationCase() }, async () => {
   const owner = randomUUID();
   const ownedRuntimePath = path.join(tempRoot, `cli-runtime-${owner}`);
   await mkdir(tempRoot, { recursive: true });

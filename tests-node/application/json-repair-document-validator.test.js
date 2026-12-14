@@ -13,13 +13,13 @@ import { createJsonRepairSeed } from '../../src/domain/json-repair-seeds.js';
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const templateSeeds = {
   config: JSON.parse(readFileSync(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8')),
-  kobold_settings: JSON.parse(readFileSync(path.join(repositoryRoot, 'configs', 'koboldcpp-settings.json'), 'utf8')),
+  kobold_settings: JSON.parse(readFileSync(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8')).koboldcpp,
 };
 const validator = createJsonRepairDocumentValidator({ templateSeeds, validateParameters: validateModelRequestParameters, pathApi: path });
 const template = async (name) => JSON.parse(await readFile(path.join(repositoryRoot, 'configs', name), 'utf8'));
 
 test('validates every explicitly repairable user document kind and rejects malformed nested candidates', async () => {
-  const settings = await template('koboldcpp-settings.json');
+  const settings = (await template('config.defaults.json')).koboldcpp;
   const config = await template('config.defaults.json');
   const harness = await template('agent-harness.json');
   const sessionPath = 'C:/projects/P/sessions/session-a/session.json';
@@ -47,7 +47,7 @@ test('validates every explicitly repairable user document kind and rejects malfo
     ['task', { ...createJsonRepairSeed('task', { identity: 'session-a.task.json' }), workflow: { terminal_state: [], stages: [] } }, taskPath],
     ['state', { cycle: 0, phase: 'Core', history: [{ status: 'unknown' }], results: {} }, ''],
     ['project', { schema_version: 1, artifact_type: 'project', core_workflow_enabled: 1 }, ''],
-    ['config', { ...config, mcp_servers: [{}] }, 'C:/user/config.json'],
+    ['config', { ...config, integrations: { ...config.integrations, mcp_servers: [{}] } }, 'C:/user/config.json'],
     ['kobold_settings', { ...settings, server: { ...settings.server, port: 90000 } }, 'C:/user/koboldcpp-settings.json'],
     ['harness', { allowed_commands: [{ id: 'bad', arguments_regex: '(.*)', timeout_seconds: 0 }] }, 'C:/user/agent-harness.json'],
   ];

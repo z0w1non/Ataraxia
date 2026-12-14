@@ -17,6 +17,15 @@ function hasControlOperation(control) {
   return Array.isArray(control?.events) && control.events.some((event) => ['click', 'input', 'change'].includes(event));
 }
 
+function passesBooleanDetails(details) {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return false;
+  const { diagnostics, ...checks } = details;
+  if (Object.keys(checks).length === 0 || Object.values(checks).some((value) => value !== true)) return false;
+  if (diagnostics === undefined) return true;
+  return diagnostics && Number.isSafeInteger(diagnostics.previewQueryCount) && diagnostics.previewQueryCount > 0
+    && diagnostics.expectedResponseExists === true && diagnostics.expectedResponseInLatestTwoQueries === true;
+}
+
 function summarizeOperationPath(path) {
   return (Array.isArray(path) ? path : []).slice(0, 8).map((node) => ({
     tag: typeof node?.tag === 'string' ? node.tag : null,
@@ -35,9 +44,10 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
   for (const [locale, coverage] of [['main', mainCoverage], ['english', englishCoverage]]) {
     for (const control of coverage?.controls ?? []) {
       const operated = hasControlOperation(control);
+      const verifiedByInspection = Array.isArray(control.inspections) && control.inspections.length > 0;
       if (typeof control.stableKey !== 'string' || !control.stableKey) {
         const operationPath = summarizeOperationPath(control.operationPath);
-        unkeyedControls.push({ locale, operated, tag: control.tag ?? null, operationState: control.operationState ?? 'unknown',
+        unkeyedControls.push({ locale, operated, verifiedByInspection, tag: control.tag ?? null, operationState: control.operationState ?? 'unknown',
           operationContext: control.operationContext ?? null, role: operationPath[0]?.role ?? null,
           action: operationPath[0]?.action ?? null, classes: operationPath[0]?.classes ?? [],
           dataAttributes: operationPath[0]?.dataAttributes ?? [], ancestors: operationPath,
@@ -49,7 +59,7 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
         record = { main: [], english: [] };
         stableControls.set(control.stableKey, record);
       }
-      record[locale].push({ operated, readOnly: control.readOnly === true,
+      record[locale].push({ operated, verifiedByInspection, readOnly: control.readOnly === true,
         tag: control.tag ?? null, operationState: control.operationState ?? 'unknown' });
     }
   }
@@ -68,6 +78,8 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
     records.push([key, { main: record.main[0] ?? null, english: record.english[0] ?? null }]);
   }
   const operatedInEitherLocale = (record) => record.main?.operated === true || record.english?.operated === true;
+  const verifiedInEitherLocale = (record) => operatedInEitherLocale(record)
+    || record.main?.verifiedByInspection === true || record.english?.verifiedByInspection === true;
   const displayOnlyStableKeys = records.filter(([, record]) => {
     const observations = [record.main, record.english].filter((observation) => observation !== null);
     return observations.length > 0 && observations.every((observation) => observation.readOnly);
@@ -77,6 +89,10 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
     .map(([key]) => key).sort();
   const unoperatedDisplayOnlyStableKeys = unoperatedStableKeys.filter((key) => displayOnlyStableKeySet.has(key));
   const unoperatedInteractiveStableKeys = unoperatedStableKeys.filter((key) => !displayOnlyStableKeySet.has(key));
+  const unverifiedStableKeys = records.filter(([, record]) => !verifiedInEitherLocale(record))
+    .map(([key]) => key).sort();
+  const unverifiedInteractiveStableKeys = unverifiedStableKeys.filter((key) => !displayOnlyStableKeySet.has(key));
+  const unverifiedUnkeyedControls = unkeyedControls.filter((control) => !control.operated && !control.verifiedByInspection);
   return {
     stableControlCount: records.length,
     operatedStableControlCount: records.length - unoperatedStableKeys.length,
@@ -88,12 +104,24 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
     unoperatedDisplayOnlyStableKeys,
     unoperatedInteractiveStableControlCount: unoperatedInteractiveStableKeys.length,
     unoperatedInteractiveStableKeys,
+    ...(records.some(([, record]) => record.main?.verifiedByInspection || record.english?.verifiedByInspection)
+      ? { verifiedByInspectionStableControlCount: records.filter(([, record]) => !operatedInEitherLocale(record)
+        && verifiedInEitherLocale(record)).length,
+      unverifiedStableControlCount: unverifiedStableKeys.length,
+      unverifiedStableKeys,
+      unverifiedInteractiveStableControlCount: unverifiedInteractiveStableKeys.length,
+      unverifiedInteractiveStableKeys } : {}),
     ambiguousStableKeyCount: ambiguousStableKeys.length,
     ambiguousStableKeys: ambiguousStableKeys.sort(),
     unkeyedControlCount: unkeyedControls.length,
     operatedUnkeyedControlCount: unkeyedControls.filter((control) => control.operated).length,
     unoperatedUnkeyedControlCount: unkeyedControls.filter((control) => !control.operated).length,
-    unoperatedUnkeyedControlEvidence: unkeyedControls.filter((control) => !control.operated).map(({ operated, ...control }) => control),
+    unoperatedUnkeyedControlEvidence: unkeyedControls.filter((control) => !control.operated)
+      .map(({ operated, verifiedByInspection, ...control }) => verifiedByInspection ? { ...control, verifiedByInspection } : control),
+    ...(unkeyedControls.some((control) => control.verifiedByInspection)
+      ? { verifiedByInspectionUnkeyedControlCount: unkeyedControls.filter((control) => !control.operated && control.verifiedByInspection).length,
+      unverifiedUnkeyedControlCount: unverifiedUnkeyedControls.length,
+      unverifiedUnkeyedControlEvidence: unverifiedUnkeyedControls.map(({ operated, verifiedByInspection, ...control }) => control) } : {}),
   };
 }
 
@@ -361,9 +389,9 @@ export function createGuiSmokeSummary(result) {
     relatedConversationSearch: result.relatedConversationSearchPassed === true,
     sessionSummary: result.sessionSummaryPassed === true,
     sessionHoverPreview: result.sessionHoverPreviewPassed === true
-      && Object.values(result.sessionHoverPreviewDetails ?? {}).every((value) => value === true),
+      && passesBooleanDetails(result.sessionHoverPreviewDetails),
     conversationQuoteInsertion: result.conversationQuotePassed === true
-      && Object.values(result.conversationQuoteDetails ?? {}).every((value) => value === true),
+      && passesBooleanDetails(result.conversationQuoteDetails),
     conversationMarkdownRendering: result.conversationMarkdownRendering === true,
     messageTokenCount: {
       passed: result.messageTokenCountOperation === true,

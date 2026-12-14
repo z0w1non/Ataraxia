@@ -7,7 +7,7 @@ export function getConversationReadingLayout({ fontScalePercent = 100, conversat
     throw new TypeError('Conversation reading layout settings are invalid.');
   }
   return {
-    fontSizePx: Math.round(fontScalePercent * 0.16 * 10) / 10,
+    fontSizePx: Math.round(fontScalePercent * 0.14 * 10) / 10,
     widthPercent: conversationWidthPercent,
     maxWidthCh: maximumConversationLineLengthCh * conversationWidthPercent / 100,
   };

@@ -8,6 +8,20 @@ test('保存済み設定が欠けていても初期値を補完し、利用者�
   { gui: { recent_sessions_max: 8 }, context_compression: { enabled: false, target_tokens: 512 } });
 });
 
+test('旧configの画面設定と連携設定を新しい意味別階層へ移し、既存値を保つ', () => {
+  const defaults = { gui: { theme: 'system', font_scale: 100, recent_sessions_max: 5 },
+    integrations: { web_search: { enabled: false, endpoint: '', maximum_results: 5 }, mcp_servers: [], openapi_servers: [] } };
+  const migrated = mergeApplicationConfig(defaults, { gui_theme: 'dark', gui_font_scale: 120,
+    web_search: { enabled: true, endpoint: 'https://search.example.test', maximum_results: 3 },
+    mcp_servers: [{ id: 'local' }] });
+  assert.deepEqual(migrated.gui, { theme: 'dark', font_scale: 120, recent_sessions_max: 5 });
+  assert.equal(migrated.integrations.web_search.enabled, true);
+  assert.equal(migrated.integrations.web_search.maximum_results, 3);
+  assert.deepEqual(migrated.integrations.mcp_servers, [{ id: 'local' }]);
+  assert.equal(Object.hasOwn(migrated, 'gui_theme'), false);
+  assert.equal(Object.hasOwn(migrated, 'web_search'), false);
+});
+
 test('設定値を複製して読み取り、単一設定を保存する', async () => {
   let persisted;
   const settings = createConfigurationSettings({
@@ -19,6 +33,21 @@ test('設定値を複製して読み取り、単一設定を保存する', async
   assert.equal(changed.context_compression.trigger_tokens, 4200);
   assert.equal(persisted.context_compression.trigger_tokens, 4200);
   assert.equal(settings.get().context_compression.trigger_tokens, 4200);
+});
+
+test('専用設定画面で保存した値を汎用設定画面の再読込でも返す', async () => {
+  let persisted = { gui: { theme: 'system' }, koboldcpp: { server: { port: 5001 } } };
+  const defaults = { gui: { theme: 'system' }, koboldcpp: { server: { port: 5001 } }, core_workflow_enabled: true };
+  const settings = createConfigurationSettings({ initial: structuredClone(persisted), defaults,
+    readCurrent: () => persisted,
+    save: async (candidate) => { persisted = structuredClone(candidate); } });
+
+  persisted = { ...persisted, gui: { theme: 'dark' }, koboldcpp: { server: { port: 7070 } } };
+  assert.equal(settings.get().gui.theme, 'dark');
+  assert.equal(settings.get().koboldcpp.server.port, 7070);
+  await settings.set('gui.theme', 'light');
+  assert.equal(persisted.gui.theme, 'light');
+  assert.equal(persisted.koboldcpp.server.port, 7070);
 });
 
 test('初期化は正本の既定全体とCore初期値を保存する', async () => {

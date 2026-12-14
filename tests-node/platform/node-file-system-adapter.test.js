@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { shouldRunNodeLinkOperationCase } from '../node-test-execution-partitions.js';
 import path from 'node:path';
 import { lstat, mkdir, mkdtemp, readFile, realpath, readdir, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -527,7 +528,8 @@ test('lists, hashes, reads, and atomically writes only regular workspace files',
   assert.equal(await lstat(directory).then(() => true, () => false), false);
 });
 
-test('copies snapshot blobs atomically with a byte ceiling and removes partial files on failure', async () => {
+test('copies snapshot blobs atomically with a byte ceiling and removes partial files on failure',
+  { skip: !shouldRunNodeLinkOperationCase() }, async () => {
   const ownerId = randomUUID().replaceAll('-', '');
   const tempRoot = await realpath(tmpdir());
   const directory = await mkdtemp(path.join(tempRoot, `ataraxia-snapshot-copy-${ownerId}-`));

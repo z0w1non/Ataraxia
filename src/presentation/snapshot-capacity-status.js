@@ -1,5 +1,12 @@
 const diagnosticLogFallback = 'logs/ataraxia-startup.jsonl';
 
+export function formatSnapshotManagementFailure(error, translate = (value) => value) {
+  if (error?.code === 'SESSION_BUSY') return translate('セッション実行中は復帰点を管理できません。');
+  const message = translate('復帰点または保存容量を読み込めませんでした。セッションのsnapshotデータを確認してください。');
+  const code = typeof error?.code === 'string' && /^[A-Z0-9_-]{1,64}$/u.test(error.code) ? error.code : '';
+  return code ? `${message} [${code}]` : message;
+}
+
 export function formatSnapshotCapacityFailure(error) {
   if (typeof error?.message !== 'string') return null;
   const lines = error.message.split('\n');

@@ -42,7 +42,7 @@ export async function runAtaraxiaCli({ args = process.argv.slice(2), env = proce
   try { appConfig = parseJson(await readFile(configPath, 'utf8'), 'Application config'); }
   catch (error) {
     if (error?.code !== 'ENOENT' || command.configPath) throw error;
-    appConfig = parseJson(await readFile(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8'), 'Example config');
+    appConfig = {};
   }
   const localeName = resolveInterfaceLocaleName(appConfig.interface_language ?? 'Japanese');
   const [roleContracts, locale] = await Promise.all([
@@ -62,7 +62,7 @@ export async function runAtaraxiaCli({ args = process.argv.slice(2), env = proce
   const workflowLogger = logger;
   let runtime;
   try {
-    logger.write('node-cli-started', { command: command.command, project: command.projectName ?? appConfig.project_name ?? '' });
+    logger.write('node-cli-started', { command: command.command, project: command.projectName ?? appConfig.project_name ?? 'Ataraxia' });
     runtime = ['new', 'history'].includes(command.command) ? null : await createNodeAgentRuntime({ userDataRoot, repositoryRoot,
       configurationPath: configPath, applicationConfig: appConfig, fileSystem, paths, logger, workflowLogger, platform, ...runtimeOptions });
     const conversationExportApplication = runtime ? createConversationExportApplication({
@@ -76,7 +76,7 @@ export async function runAtaraxiaCli({ args = process.argv.slice(2), env = proce
       hashText: hashUtf8Sha256,
     }) : undefined;
     const conversationImportFileReader = command.command === 'import' ? createConversationImportFileReader({ fileSystem }) : undefined;
-    const result = await runCliCommand({ args, defaultProjectName: appConfig.project_name,
+    const result = await runCliCommand({ args, defaultProjectName: appConfig.project_name ?? 'Ataraxia',
       sessionApplication, conversationApplication, ...(runtime ? { conversationExportApplication,
         snapshotManagementApplication: runtime.snapshotManagementApplication,
         sessionRecoveryApplication: runtime.sessionRecoveryApplication,

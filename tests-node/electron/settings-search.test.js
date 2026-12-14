@@ -232,9 +232,42 @@ test('設定検索のElectron smokeはTokenizer API pathの表示領域も実測
   assert.match(main, /settingsSearchLabelRoutesPassed/u);
   assert.match(main, /settingsSearchPlacements\.length\s*===\s*42/u);
   assert.match(main, /targetControlId/u, '実ラベルの検索先コントロール矩形を回収してください');
+  assert.match(main, /const settingsSearchGroupTabs = \{/u, 'group検索は可視の設定タブを位置検査してください');
+  assert.match(main, /const measuredTarget = control \?\? document\.querySelector\('#settings-tab-' \+ settingsSearchGroupTabs\[target\]\)/u);
   assert.match(main, /control:\s*'openapi-credential-secret'/u);
   assert.match(main, /keyboardTargetFocused/u, 'GUI smokeではEnter後の実コントロールfocusも確認してください');
   assert.match(main, /ambiguousSearchKeepsFocus/u, '曖昧検索では暗黙のfocus移動を拒否してください');
+});
+
+test('設定詳細のレイアウトsmokeは現在の全13詳細グループを検査する', () => {
+  assert.match(main, /details\.length !== 13/u);
+  assert.match(main, /sections\.length === details\.length/u);
+  assert.match(main, /const hasNestedDetails = detail\.querySelectorAll\('details'\)\.length > 0/u);
+  assert.match(main, /section\.targetCount > 0\s*\|\|\s*section\.hasNestedDetails/u);
+  assert.match(main, /pageState: placements\.length === 0 \? \{ id: page\?\.dataset\.settingsContent, hidden: page\?\.hidden,\s*rectCount: page\?\.getClientRects\(\)\.length/u,
+    '設定詳細の操作対象がない場合に親tabpanelの選択・可視状態を記録してください');
+  assert.match(main, /let activeSettingsPage = selectedPage/u);
+  assert.match(main, /page\.dataset\.settingsContent !== activeSettingsPage/u,
+    '監査ループ内のタブ変更を現在選択中のtabpanelへ追従させてください');
+  assert.match(main, /activeSettingsPage = pageId/u);
+  assert.match(main, /settingsDetailLayoutResult\s*=\s*\{[\s\S]*?\n\s*const settingsReturnedToConversationAfterDetailAudit/u);
+  assert.match(main, /if \(!panel\.hidden\) document\.querySelector\('#settings-close'\)\.click\(\)/u);
+});
+
+test('設定関連のElectron smokeは設定画面を開いてから操作する', () => {
+  const audit = main.slice(main.indexOf('const settingsSearchResult'), main.indexOf('const settingsAuditOriginalWindowBounds'));
+  const setup = main.slice(main.indexOf("reportGuiSmokeStage('画面初期化')"), main.indexOf('const modelSettingsResult'));
+  assert.match(setup, /const policySettingsView = await mainWindow\.webContents\.executeJavaScript/u);
+  assert.match(setup, /if \(panel\.hidden\) document\.querySelector\('#settings-view-toggle'\)\.click\(\)/u);
+  assert.match(setup, /if \(!policySettingsView\.visible\) throw new Error/u);
+  assert.match(audit, /const settingsViewVisible = !document\.querySelector\('#settings-panel'\)\?\.hidden/u);
+  assert.match(audit, /if \(!settingsViewVisible\) return \{ available: false, settingsViewVisible \}/u);
+});
+
+test('設定drawerのsmokeはGeneration tab自身と実表示領域を検査する', () => {
+  assert.match(main, /const pageId = tab\.dataset\.settingsPage/u);
+  assert.match(main, /document\.querySelector\('#model-parameter-editor'\)\.getClientRects\(\)\.length > 0/u);
+  assert.match(main, /document\.querySelector\('#koboldcpp-model-file-selection'\)\.getClientRects\(\)\.length === 0/u);
 });
 
 test('8つの実設定見出しはそれぞれ対応する検索グループへ解決される', () => {

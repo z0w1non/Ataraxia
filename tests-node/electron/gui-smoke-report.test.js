@@ -27,6 +27,20 @@ test('端末向けGUI smoke結果は完全なevidenceを残して配列詳細を
     '完全操作証跡は既存summaryで保持する');
 });
 
+test('session preview gate accepts structured query diagnostics when every behavioral check passes', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', sessionHoverPreviewPassed: true,
+    sessionHoverPreviewDetails: { shown: true, focusUnchanged: true, positionedToRight: true,
+      stateReady: true, tooltipVisible: true, requestVisible: true, responseVisible: true,
+      targetHovered: true, targetTopmostAtSample: true, documentFocused: true,
+      diagnostics: { previewQueryCount: 1, expectedResponseExists: true, expectedResponseInLatestTwoQueries: true },
+      hiddenOnLeave: true, contentClearedOnLeave: true, conversationUnchanged: true } });
+  assert.equal(summary.sessionHoverPreview, true);
+  const failed = createGuiSmokeSummary({ result: 'pass', sessionHoverPreviewPassed: true,
+    sessionHoverPreviewDetails: { shown: true, diagnostics: { previewQueryCount: 0,
+      expectedResponseExists: false, expectedResponseInLatestTwoQueries: false } } });
+  assert.equal(failed.sessionHoverPreview, false);
+});
+
 test('配布smokeのstdout parser向け詳細summaryは明示trace条件でのみ出力する', async () => {
   const { readFile } = await import('node:fs/promises');
   const runner = await readFile(new URL('../run-electron-gui-smoke.js', import.meta.url), 'utf8');
@@ -138,6 +152,23 @@ test('MainとEnglish Rendererの安定操作要素を統合し、一方だけで
         visible: true, ambiguousKey: 'path:ambiguous' },
     ],
   });
+});
+
+test('折りたたみ・非表示・閉じたdialogの状態検査を操作イベントと区別して集計する', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', operationCoverage: { controls: [
+    { id: 'visible-action', stableKey: 'id:visible-action', tag: 'button', events: [], inspections: [],
+      readOnly: false, operationState: 'visible' },
+  ] }, englishLocaleSmoke: { operationCoverage: { controls: [
+    { id: 'visible-action', stableKey: 'id:visible-action', tag: 'button', events: [], inspections: [],
+      readOnly: false, operationState: 'visible' },
+    { id: 'hidden-settings', stableKey: 'id:hidden-settings', tag: 'input', events: [],
+      inspections: ['gui-smoke-hidden-by-inactive-view'], readOnly: false, operationState: 'hidden-attribute' },
+  ] } } });
+  const coverage = summary.crossLocaleOperationCoverage;
+  assert.equal(coverage.unverifiedInteractiveStableControlCount, 1);
+  assert.deepEqual(coverage.unverifiedInteractiveStableKeys, ['id:visible-action']);
+  assert.equal(coverage.verifiedByInspectionStableControlCount, 1);
+  assert.equal(coverage.unverifiedUnkeyedControlCount ?? 0, 0);
 });
 
 test('cross-locale未識別要素の操作証跡は表示値を含めず構造と状態を保存する', () => {

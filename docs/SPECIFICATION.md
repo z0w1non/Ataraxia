@@ -41,6 +41,8 @@ AtaraxiaはElectron/Node.js/Chromiumを現行製品基盤とするローカル�
 | 報告者 | ワークフローの最終ロール。通常のロール結果を出すことに加え、最終回答用テキストを生成する。 | `reporter`、`response_text` |
 | 最終回答 | 報告者出力の `response_text` を用い、ロール結果とは別の選択可能な単純テキストとしてGUIに表示する。 | `response_text` |
 
+ワークフロー完了時は、生成された`response_text`を依頼の選択可能な回答候補と回答履歴へ保存し、会話再取得後も回答本文として表示する。Reporterを含む完了済みロールの`role_text`は実行順に表示し、実行中・未完了のロール結果は完了扱いで表示しない。ワークフローが未完了なら依頼と進捗だけを表示し、失敗時は依頼を失敗状態にして未生成の回答を作らない。別セッションを描画するときは、以前のセッションの回答DOMを残さない。
+
 会話領域左上には、選択中セッションの `session.json` にある `title` を表示する。タイトルがない旧形式のセッションではタスク名を使い、セッションを選択していない場合は空欄にする。選択中セッションを名前変更した場合も表示を更新する。「会話履歴」の固定見出しは表示しない。ユーザー依頼、ロール結果、最終回答の読み取り専用本文はTabキーでフォーカスでき、カーソル移動とテキスト選択・コピーを行える。キーボードフォーカス時は視認できるフォーカス枠を表示する。最終回答はローカライズされた見出しと読み取り専用の選択可能テキストを持つ独立項目にする。下部の進捗表示はエージェントプロセスの起動から終了・停止まで不確定進捗のアニメーションを表示し、アイドル時は停止する。
 
 ユーザー依頼、ロール結果、独立表示された最終回答は、選択範囲を会話メニューからComposerへ引用挿入できる。挿入は最大1500文字で、改行ごとにMarkdownの引用記号を付ける。下書きの選択範囲だけを置き換え、前後のテキストを保持する。空選択と上限超過は拒否し、選択だけでは何も挿入しない。挿入後も送信・保存・エージェント実行は行わず、利用者が内容を確認して送信する。
@@ -75,7 +77,13 @@ Session作成の保存結果と選択・一覧表示の結果を区別する。S
 
 選択中Session行は通常・hover時の選択色と、押下時の押下色を使う。処理中に無効化された行は共有の無効色へ切り替わり、押下色を表示しない。
 
-Session行は会話選択、状態、優先度を一覧上の主操作として表示する。固定・未読・アーカイブ、タグ編集、prompt importと履歴、個人メモリ、作業profile、parameter preset、会話exportは「その他の操作」開示領域にまとめ、初期一覧では閉じる。標準`details`のsummaryで開閉し、キーボードからも操作できる。開いた後も各操作は同じSession行に属し、検索・再描画後の対象Sessionを維持する。
+プロジェクト一覧の各行は透過・枠線なしの行を使い、行全体がhover背景を受ける。行内は`minmax(0, 1fr) auto`列とし、プロジェクトアコーディオンbuttonを左列いっぱいへ伸ばす。アコーディオンbuttonと右側の「…」操作buttonは透過面とし、開閉状態に応じて閉じた／開いたfolder SVGを表示する。プロジェクト操作buttonは通常時に隠し、行hover時に表示する。
+
+セッション行は余白のない全幅単列Gridとし、セッション選択buttonが行幅いっぱいに伸びる。通常状態ではbutton面を透過し、hover時は行全体へhover色を付け、選択中は前景と背景をテーマ選択色の組で表示する。名前と補助情報の子要素は透過とし、選択中の補助情報は選択前景色を継承する。名前の左paddingはプロジェクトfolder iconの幅と揃え、右paddingは「…」操作button用に確保する。「…」buttonは選択buttonと同じGrid cellの右端へ重ねて通常時に隠し、行hover時またはキーボードfocus時だけ表示する。操作Popoverが開いていても、行hoverが外れた後にbuttonを常時表示しない。これらの動的buttonは共通UIコントロールの`ui-button` classを保持し、行固有classを追加する。
+
+セッション行は選択buttonを一覧上の主操作として表示する。状態、優先度、固定、未読、アーカイブ、タグ、prompt importと履歴、個人メモリ、作業profile、parameter preset、会話exportなどは「…」から開く同じPopoverへまとめる。セッション行の右クリックも同じPopoverを開く。メニュー内の階層はhover/focusで開くサブメニューとして表示し、通常の行レイアウトを変えない。検索・再描画後も各操作の対象Sessionを維持する。
+
+プロジェクト一覧の後に「最近のセッション」を配置する。会話履歴では送信済みユーザークエリのパネルを右側、エージェント回答のパネルを左側へ配置する。回答パネルの「回答」ラベルは常に左揃えにする。ユーザークエリへ可視の「依頼」ラベルを付けず、依頼入力欄は空欄時に「入力してください」と案内する。エージェント文脈の包含切替、ローカルモデル翻訳、依頼からの分岐は、共通アイコンbuttonとして表示し、アクセシブル名と共通ツールチップを保持する。セッションの「会話を書き出す」サブメニューtriggerは、同じコンテキストメニュー内のbuttonと共通の前景色・背景色状態を使う。
 
 Sessionを連続して選択した場合、最後に選択したSessionの会話とコマンド許可だけを表示する。遅れて完了した古いSessionの読み込み結果で、会話や操作状態を上書きしない。
 
@@ -89,9 +97,11 @@ Composerの未送信下書きはProject・SessionごとにRendererメモリー�
 
 モデル接続行のモデル再読込、接続状態、接続開始・停止アイコンは、同じ幅の隣接セルに配置し、それぞれセル中央に揃える。
 
-表示設定は会話文字サイズを80〜140%（10%刻み）、会話幅を25〜100%（5%刻み）で変更できる。動きを減らす設定はアニメーション・遷移・スクロール動作を抑え、設定検索によるグループ移動も即時に行う。通常時の設定検索は該当グループまで滑らかに移動する。自動追従設定は会話更新後に末尾へ移動する。各設定は実行設定へ保存し、次回起動後も適用する。
+表示設定は会話文字サイズを80〜140%（10%刻み）、会話幅を25〜100%（5%刻み）で変更できる。本文の基準サイズは共有CSS変数`--font-size-body`の14pxとし、会話文字倍率100%も14pxで描画する。動きを減らす設定はアニメーション・遷移・スクロール動作を抑え、設定検索によるグループ移動も即時に行う。通常時の設定検索は該当グループまで滑らかに移動する。自動追従設定は会話更新後に末尾へ移動する。各設定は実行設定へ保存し、次回起動後も適用する。
 
 設定検索とセッション検索は同じ先頭検索アイコン付き入力テンプレートを使う。アイコン列と入力列はテンプレート内のGridで分け、テキスト開始位置は列幅とPaddingで決める。設定検索の案内は「設定を検索」とし、検索後の画面移動など実装都合を表示しない。セッション検索は連続入力の間に毎回全件検索を発行せず、入力が落ち着いた後の最新queryだけを実行して結果へ反映する。検索語を消した場合は待機せず一覧を戻す。新しいqueryが入力された時点で進行中の古い結果を無効にする。モデルパラメータの数値項目（コンテキストサイズからシード値まで）は利用可能幅に応じて折り返す領域にまとめる。複数行の停止文字列はその下の全幅ブロックへ分離し、シード値など隣接する数値欄の高さを変えない。プルダウンと候補項目は選択状態を含むテーマ色でホバーを示す。設定タブのホバー背景は通常時・選択時それぞれの完成済みテーマ色へ切り替え、半透明の色レイヤーを重ねない。独立した下線インジケーターだけを200 ms以上でフェード表示し、選択状態が変わっても背景色・文字色・下線色を一組として更新する。入力・選択・複数行入力・buttonの無効状態は透明度で全体を薄くせず、`panel`背景と`secondary_text`前景を使う。無効buttonは点線境界と操作不可cursorを表示し、hover・押下・選択・主操作・破壊操作の各規則より優先する。checkboxの無効状態は`secondary_text`をaccent色に使う。`secondary_text`と`panel`の文字コントラストは4.5:1以上とする。テンプレート内の文字色は親の暗黙継承に任せず、`TemplateBinding Foreground` または意味色リソースを明示して背景色とのコントラストを保つ。
+
+設定画面の検索入力はページをスクロールしても上部に固定表示する。固定領域には設定画面と同じ不透明な背景面を描画し、スクロール中の設定内容が検索入力の背後に見えたり重なって見えたりしないようにする。
 
 Coreのロール結果表示名はCoreのロール定義から得る。Core以外の各ロール表示名はワークフローに保持する。全ロールの出力スキーマは共通で `result:string` とGUI用の空でない `role_text:string` を必須とする。`role_text` が欠落、空文字、空白だけ、または文字列以外の場合、スキーマ不一致として `json_retry_limit` の回数まで検証内容を添えてモデルへ再生成を依頼する。上限までに有効な応答を得られない場合はロールを失敗させ、無効な結果を状態へ確定したり後続ロールへ渡したりしない。報告者出力スキーマはこれらに加えて `response_text:string` を必須とする。通常のロール結果表示には構造化出力全体や未パースのモデル応答を使わない。JSON解析・スキーマ検証の再試行を使い切った場合に限り、最後に返されたモデル応答をエラー表示へ含め、GUIのステータス欄で全文をコピーできるようにする。診断ログにはこの応答本文を記録しない。
 
@@ -240,13 +250,13 @@ Electronの起動入口は`package.json`の`src/electron/bootstrap.js`である�
 
 共通スクリプトは `scripts/`、共有設定は `configs/`、表示言語の定義は `locales/` に置く。利用者データはソース管理から除外する。
 
-現行のElectron版は起動失敗とWorkflowの開始・Role開始・成功・失敗・完了を `%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl`（Windows）へ記録し、macOS/LinuxではElectronのユーザーデータ領域配下へ保存する。Workflow診断イベントはprocess IDと実行ごとの識別子を持ち、Role・phase・固定error codeだけを記録する。依頼本文、Role出力、例外メッセージは含めない。配布アプリへ `--diagnose-workflow` を渡すと、Main GUI moduleを読み込まず、最新のWorkflowを要約したJSONをログ領域へ作成しExplorer/Finder相当で表示して終了する。`npm run workflow:diagnose` は同じ要約を標準出力する。別名のログへの切替は行わない。配布アプリへ `--collect-diagnostics` を渡すと、統合JSONLだけをZIPへまとめる。ソース作業環境の `npm run diagnostics:collect` も同じ回収処理を使い、`-- --output <path>`、`-- --log-directory <path>`、`-- --since-days <days>` を指定できる。既定ログdirectoryは共有Node user-data path Adapterから解決し、相対`LOCALAPPDATA`と`XDG_CONFIG_HOME`を保存rootに採用しない。user-data、起動失敗、Workflow、診断bundleの保存先、Process Runnerのworkspace検証とProcess Treeの終了tool pathは共有Node Path Adapterで解決し、OS別path規則を一元化する。ZIPのマニフェストには日時、サイズ、SHA-256、Node.js版を記録する。設定、会話、プロジェクトデータ、シンボリックリンクは含めず、自動送信もしない。共有前に利用者が内容を確認する。
+現行のElectron版は起動失敗とWorkflowの開始・Role開始・成功・失敗・完了を `%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl`（Windows）へ記録し、macOS/LinuxではElectronのユーザーデータ領域配下へ保存する。Workflow診断イベントはprocess IDと実行ごとの識別子を持ち、Role・phase・固定error codeだけを記録する。依頼本文、Role出力、例外メッセージは含めない。各JSONLイベントには`process_id`、`logger_instance_id`、ロガー内の`event_sequence`を付ける。復帰点の一覧・作成・復元・削除・容量確認・未参照データ整理は、Project名やSession IDを記録せず、操作ID付きの開始・成功・失敗イベントとして同じJSONLへ記録する。失敗イベントには固定error codeと制限済みstackを含める。配布アプリへ `--diagnose-workflow` を渡すと、Main GUI moduleを読み込まず、最新のWorkflowを要約したJSONをログ領域へ作成しExplorer/Finder相当で表示して終了する。`npm run workflow:diagnose` は同じ要約を標準出力する。別名のログへの切替は行わない。配布アプリへ `--collect-diagnostics` を渡すと、統合JSONLだけをZIPへまとめる。ソース作業環境の `npm run diagnostics:collect` も同じ回収処理を使い、`-- --output <path>`、`-- --log-directory <path>`、`-- --since-days <days>` を指定できる。既定ログdirectoryは共有Node user-data path Adapterから解決し、相対`LOCALAPPDATA`と`XDG_CONFIG_HOME`を保存rootに採用しない。user-data、起動失敗、Workflow、診断bundleの保存先、Process Runnerのworkspace検証とProcess Treeの終了tool pathは共有Node Path Adapterで解決し、OS別path規則を一元化する。ZIPのマニフェストには日時、サイズ、SHA-256、Node.js版を記録する。設定、会話、プロジェクトデータ、シンボリックリンクは含めず、自動送信もしない。共有前に利用者が内容を確認する。
 
 Electron GUIのWorkflow診断は統合JSONLの読み取りのみを行う。診断対象となる別名ログへの切替はしない。現在のNode Workflowは固定error code、Role、phaseを記録し、自由文や会話データは記録しない。
 
 画面下部右側のステータス欄は、操作ボタンと進捗表示を除いた利用可能な横幅まで伸長し、そのレイアウト幅を表示領域として使う。テキストは右端に揃え、幅を超えた場合は左側を見切れさせて末尾を表示する。ステータス欄の右隣には欄と同じ高さ・幅の正方形コピーアイコンを置く。クリック時は画面で見えている部分だけでなく、ステータス欄のテキスト全体をクリップボードへコピーする。処理内で捕捉した例外は例外内容・呼び出し位置・スタックトレースを含めてログへ記録し、同じ診断情報とログ保存先をステータス欄へ表示する。未処理例外によってウィンドウが終了する場合も終了前に例外情報をログへ記録する。例外ダイアログは表示せず、捕捉した例外情報はコピーアイコンから取得できる。状態欄はUI AutomationのPolite LiveRegionとして公開し、状態テキストを変更した後にLiveRegionChangedイベントを発生させてスクリーンリーダーへ更新を通知する。同じテキストを再設定したときは重複通知しない。
 
-GUIの有効設定ファイルは、起動引数`--config <path>`（互換引数`-ConfigPath <path>`）で指定できる。省略時はWindowsの`%LOCALAPPDATA%\Ataraxia\config.json`、他OSではAtaraxiaのuser data配下にある`config.json`を使う。設定ファイル内の相対`koboldcpp_settings_path`と`agent_harness_path`は、その設定ファイルがあるディレクトリを基準に解決する。設定以外のプロジェクト・セッション・資格情報等のアプリケーションデータは共有user data rootに保存し、各設定pathに対応するElectron/Chromium profileだけを分離する。
+GUIの有効設定ファイルは、起動引数`--config <path>`（互換引数`-ConfigPath <path>`）で指定できる。省略時はWindowsの`%LOCALAPPDATA%\Ataraxia\config.json`、他OSではAtaraxiaのuser data配下にある`config.json`を使う。`agent_harness_path`などの相対pathは、その設定ファイルがあるディレクトリを基準に解決する。KoboldCpp設定は`config.json`の`koboldcpp`項目に含める。旧`koboldcpp_settings_path`と旧JSONは初回起動時に統合し、既定のuser data直下にある通常ファイルに限って移行完了後に削除する。設定以外のプロジェクト・セッション・資格情報等のアプリケーションデータは共有user data rootに保存し、各設定pathに対応するElectron/Chromium profileだけを分離する。
 
 GUIインスタンスは、設定ファイルの絶対pathを正規化した値ごとに、OSユーザーセッション内で一つだけ許可する。Windowsではpathの大文字小文字を同一視し、macOS/Linuxでは区別する。同じ設定ファイルで再度起動したprocessは新しい画面を作らず、既存instanceへElectronの`second-instance`通知を送り、正常終了する。既存画面は最小化されていれば復元し、表示してfocusする。通知はprimaryの初期化中も保持し、Windowが表示可能になってから処理する。異なる設定ファイルは別のElectron/Chromium profileとWindowで同時起動できる。二次起動で渡された設定や起動optionは既存instanceへ適用しない。native instance lockとprofileはElectron processの寿命に合わせて管理し、異常終了時はOSの解放後に再起動を許可する。
 
@@ -299,7 +309,7 @@ Node.js移行の現状では、Sessionの相対working_directory解決、Role入
 
 ## 設定と依存関係
 
-`configs/config.json` は `koboldcpp-settings.json`、`role-contracts.json`、`agent-harness.json` を参照する。モデルの選択と配置はユーザーが行う。任意の初期化スクリプトは KoboldCpp を別途取得し、公開されている場合は SHA-256 ダイジェストを検証する。Ataraxia はモデルの重みを同梱またはダウンロードしない。
+`config.json` は、GUI設定を`gui`、外部サービス設定を`integrations`、KoboldCpp設定を`koboldcpp`へまとめる。その他の実行・ワークフロー設定はルートに置き、各項目を意味・責任・影響範囲に沿った設定画面へ対応させる。旧形式のGUI・連携設定キーは起動時に新しい階層へ移し、同名の新形式値がある場合は新形式を優先する。移行後に保存すると旧キーを含まない形式で永続化する。モデルの選択と配置はユーザーが行う。任意の初期化スクリプトは KoboldCpp を別途取得し、公開されている場合は SHA-256 ダイジェストを検証する。Ataraxia はモデルの重みを同梱またはダウンロードしない。
 
 Electron配布物は`package-lock.json`で固定された本番npm依存のライセンス通知・本文をASAR内へ含める。Electron runtimeの`LICENSE`と`LICENSES.chromium.html`はASAR外にある上流通知を改変せず保持し、Chromium、同梱Node.js/V8の通知を収録する。依存ごとの版、用途、ライセンス本文および任意依存の配置条件は[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)を正本とし、Nodeテストはlockfile本番依存closureと通知表を照合する。Windows配布smokeはASARとruntime外側の両方を検査する。
 
@@ -312,8 +322,8 @@ Electron配布物は`package-lock.json`で固定された本番npm依存のラ�
 
 | ファイル・場所 | ルート型 | 用途・対応する構造 |
 |---|---|---|
-| `configs/config.json`、`config.defaults.json`、利用者指定設定 | object | 実行設定。下記「実行設定」 |
-| `configs/koboldcpp-settings.json`、`koboldcpp_settings_path` の参照先 | object | KoboldCppの共有起動・生成設定。下記「KoboldCpp設定」 |
+| `config.defaults.json`、利用者指定 `config.json` | object | 実行設定。下記「実行設定」 |
+
 | `configs/model-parameter-presets.json` | object | Git管理する内蔵モデル系列プリセット。下記「モデルパラメータプリセット」 |
 | `%LOCALAPPDATA%/Ataraxia/model-parameter-presets.json` | object | 利用者が作成・変更するプリセットと選択状態。Git管理外 |
 | `projects/<project>/project.json` | object | プロジェクト共通プロンプト、Core役割連鎖の有効状態、任意の再利用プロンプト部品、既定エージェントプロファイル |
@@ -362,7 +372,7 @@ Electron配布物は`package-lock.json`で固定された本番npm依存のラ�
 
 ユーザー依頼と保存済みアシスタント回答には任意の `included_in_context` booleanを保持でき、省略時は `true` とする。会話項目のコンテキストメニューから状態を切り替え、セッション実行ロック中に会話へ保存する。`false` の履歴項目は次のユーザー依頼でモデルへ渡す会話文脈から除く。通常の完了済みターンはユーザー依頼entryの応答候補へ回答本文を保存するため、除外された依頼に対応するReporter回答も履歴から除く。同じ回答本文が別の包含済み依頼にも存在する場合は、その包含済み履歴を保持する。現在送信するユーザー依頼は引き続き構造化タスク入力として処理され、この設定は後続ターンの履歴表示範囲を制御する。非boolean値は会話読込時に拒否する。
 
-プロジェクトドロワーの検索欄はセッション名、セッションタグ、ユーザー依頼、保存済み応答候補、各ロールの要約・最終回答を大文字小文字を区別しない部分一致で検索する。空白のみの入力では検索を行わない。`tag:<name>`はタグ名の完全一致（大文字小文字は区別しない）、`tag:none`はタグを持たないセッションの絞り込みとして解釈し、タイトルや本文との部分一致検索は行わない。タグ指定検索は会話本文・状態ファイルを読まず、タグ配列だけで決定する。通常検索でタイトルまたはタグに一致した場合も会話本文を読まず、該当タグまたはタイトルを検索抜粋にする。結果にはセッション名、所属プロジェクト、最初に見つかった一致箇所の抜粋を表示し、選択すると元のプロジェクトとセッションを開く。検索はローカル保存データに対する決定的な文字列照合であり、モデル要求を発生させない。セッション行の「タグを編集」操作からdialogを開き、カンマまたは改行で区切ったタグを編集できる。最大16個、各32文字までとし、前後空白を除去して大文字小文字を区別せず重複をまとめる。空欄でタグをすべて解除できる。保存値は`session.json`に保持し、既存メタデータを維持する。 `status`は空文字列または`backlog`、`todo`、`in_progress`、`waiting`、`done`のいずれかを、`priority`は空文字列または`urgent`、`high`、`medium`、`low`のいずれかを保持する。旧データでフィールドがない場合は未設定とする。不正値を持つメタデータは一覧から拒否する。セッション行の状態selectでは未設定、`backlog`、`todo`、`in_progress`、`waiting`、`done`を、優先度selectでは未設定、`urgent`、`high`、`medium`、`low`を選択できる。現在値を一覧へ表示し、変更を`session.json`へ保存する。状態・優先度の変更は`updated_at`を変更せず、モデル入力やCore workflowへ渡さない。 セッションは`pinned`をJSON booleanとして保存できる。セッションメニューから固定・解除でき、固定済みの有効な会話セッションは「最近のセッション」件数上限とは独立して先頭に表示する。固定・解除は`updated_at`や最終依頼時刻を変更せず、利用頻度の順序を変えない。 セッションは`archived`をJSON booleanとして保存できる。通常のプロジェクト一覧と最近一覧から除外し、専用のアーカイブ一覧にプロジェクト名と共に表示する。アーカイブ一覧からセッションを開き、メニューで復元できる。アーカイブと復元では会話・タスク・成果物を削除せず、更新時刻を活動日時として変更しない。 セッションは`unread`をJSON booleanとして保存できる。メニューから手動で未読・既読を切り替え、未読行は印とアクセシブル名で識別する。最近一覧ではピン留め群の中および通常群の中で未読を先に並べ、通常の未読セッションは件数上限の対象外とする。開いたセッションは既読へ戻す。未読状態の変更・既読化では`updated_at`と最終依頼時刻を変更しない。旧データで省略された値は`false`として扱い、不正型は一覧から拒否する。
+プロジェクトドロワーの検索欄はセッション名、セッションタグ、ユーザー依頼、保存済み応答候補、各ロールの要約・最終回答を大文字小文字を区別しない部分一致で検索する。空白のみの入力では検索を行わない。`tag:<name>`はタグ名の完全一致（大文字小文字は区別しない）、`tag:none`はタグを持たないセッションの絞り込みとして解釈し、タイトルや本文との部分一致検索は行わない。タグ指定検索は会話本文・状態ファイルを読まず、タグ配列だけで決定する。通常検索でタイトルまたはタグに一致した場合も会話本文を読まず、該当タグまたはタイトルを検索抜粋にする。結果にはセッション名、所属プロジェクト、最初に見つかった一致箇所の抜粋を表示し、選択すると元のプロジェクトとセッションを開く。検索はローカル保存データに対する決定的な文字列照合であり、モデル要求を発生させない。セッション行の「タグを編集」操作からdialogを開き、カンマまたは改行で区切ったタグを編集できる。最大16個、各32文字までとし、前後空白を除去して大文字小文字を区別せず重複をまとめる。空欄でタグをすべて解除できる。保存値は`session.json`に保持し、既存メタデータを維持する。 `status`は空文字列または`backlog`、`todo`、`in_progress`、`waiting`、`done`のいずれかを、`priority`は空文字列または`urgent`、`high`、`medium`、`low`のいずれかを保持する。旧データでフィールドがない場合は未設定とする。不正値を持つメタデータは一覧から拒否する。セッション行の状態selectでは未設定、`backlog`、`todo`、`in_progress`、`waiting`、`done`を、優先度selectでは未設定、`urgent`、`high`、`medium`、`low`を選択できる。現在値を一覧へ表示し、変更を`session.json`へ保存する。状態・優先度の変更は`updated_at`を変更せず、モデル入力やCore workflowへ渡さない。 セッションは`pinned`をJSON booleanとして保存できる。セッションメニューから固定・解除でき、固定済みの有効な会話セッションは「最近のセッション」件数上限とは独立して先頭に表示する。固定・解除は`updated_at`や最終依頼時刻を変更せず、利用頻度の順序を変えない。 セッションは`archived`をJSON booleanとして保存できる。アーカイブ済みセッションは通常のプロジェクト配下のセッション一覧と最近一覧から除外する。プロジェクト操作メニューから専用ダイアログを明示的に開いたときだけ、該当プロジェクトのアーカイブ済みセッションを参照できる。ダイアログ内からセッションを開き、セッション操作から復元できる。アーカイブと復元では会話・タスク・成果物を削除せず、更新時刻を活動日時として変更しない。 セッションは`unread`をJSON booleanとして保存できる。メニューから手動で未読・既読を切り替え、未読行は印とアクセシブル名で識別する。最近一覧ではピン留め群の中および通常群の中で未読を先に並べ、通常の未読セッションは件数上限の対象外とする。開いたセッションは既読へ戻す。未読状態の変更・既読化では`updated_at`と最終依頼時刻を変更しない。旧データで省略された値は`false`として扱い、不正型は一覧から拒否する。
 
 プロジェクトドロワーの「会話をインポート」は、`.json` または `.jsonl` のSillyTavern会話と、AtaraxiaのJSON・JSONL会話エクスポートを選択中のプロジェクトに新しいセッションとして取り込む。ChatGPTとClaudeの`conversations.json`、ChatbotUI v1 JSON、LibreChat会話JSON、Open WebUI会話JSONも読み込み、複数会話を含む場合は共通ダイアログで1件を選択する。ChatGPT形式では`current_node`から親方向へたどったアクティブ枝だけを保存し、他の分岐、tool宛て出力、非テキスト添付は履歴へ採用しない。Claude形式は`chat_messages`の順序で`sender`と時刻を変換し、content配列のtext block、またはcontentがない場合のflat `text`だけを採用する。thinking/tool block、添付ファイル、file参照は取り込まない。このClaude形式はAnthropicがschemaを公開していない観測形式へのベストエフォート対応である。ChatbotUI形式では`version: 4`の`history[]`内にある`id`、`name`、`messages[]`を読み取り、user／assistant／systemの文字列本文のみを採用する。tool等の不明role、model設定、folder、promptは取り込まない。このChatbotUI形式は公開schemaのない観測形状に限定した対応である。LibreChat形式では`conversationId`と逐次`messages`または再帰`messagesTree`を認識し、ID・親参照を検証して入力順の最後の終端枝を1本だけ取り込む。その他の枝、model／endpoint設定、attachment、実行状態は除外し、省略枝数をimport metadataに記録する。Open WebUI標準／legacy形式では`chat.history.messages`のnode mapを検証し、`currentId`から親をたどったアクティブ枝を保存する。options、models、folder、files、message contextは会話本文へ移さない。標準exportの`meta.tags`は16個以下・各32文字以下の一意なタグとしてセッションへ移す。`pinned`と`archived`はbooleanだけを同じセッション状態へ移す。これらの値は指示や権限として適用せず、範囲外・不正型はセッション作成前に拒否する。選択前に全入力と枝の連鎖を検証し、未知形式・複数形式混在・欠落node・循環・上限超過を拒否する。SillyTavernの `user_name`、`character_name`、`chat_metadata`、`is_user`、`is_system`、`mes`、`send_date`、`swipes`、`swipe_id` を読み取り、通常のユーザー／アシスタント履歴として画面表示し、次のエージェント要求に文脈として渡す。`is_user`と`is_system`が存在する場合はJSON boolean型を必須とし、文字列や数値から真偽値への暗黙変換を行わない。不正型は新規セッション作成前に拒否する。アシスタント応答の候補と選択中応答を保持し、応答項目のコンテキストメニューから候補を切り替える。切替は履歴本文と選択中候補を保存し、作業状態のスナップショット復元は行わない。外部システムメッセージは「指示として適用しない参考文脈」として表示し、エージェント入力には含めない。添付ファイルとメッセージ付随の任意メタデータは取り込まず、ヘッダーのチャットメタデータは保管するが指示や権限として適用しない。タスク状態、ファイル変更、実行コマンド、権限は取り込まない。UTF-8の入力を最大16 MiB、最大20,000件、メッセージ本文最大1 MiB、1メッセージ32応答候補までに制限する。全行を検証してから新規セッションを作成する。Ataraxia形式の候補は配列、各候補IDと本文は有効な文字列でIDは一意とし、`active_candidate_id`は候補配列内を参照しなければならない。不正な候補型・重複ID・存在しない選択参照は先頭候補へ暗黙置換せず拒否する。保存に失敗した場合は今回作成した空のセッションだけを削除する。取り込んだ過去依頼は参照用であり、ローカルのターンスナップショットを持たないため編集・分岐・再生成できない。
 
@@ -394,7 +404,7 @@ Open WebUI Workspace Notesから書き出したMarkdown（`.md`）、プレー�
 
 Electron GUIはProject/Session領域と作業領域を画面幅に応じて配置する。広い表示幅では両領域を同時に見せ、狭い表示幅ではProject/Session領域の後に作業領域を置く。長い一覧は到達可能なスクロール領域を持つ。設定画面は会話画面と同じ作業領域を使う。設定検索は表示、モデル接続、nested接続profile、MCP、コマンド許可規則、OpenAPI、Web検索の各該当sectionを展開し、nested sectionには親detailsも展開して移動する。複数の用語が含まれる場合は最も具体的な語を優先し、「settings／設定」のようなgeneric語は他の一致がないときの既定移動先にする。設定検索は項目単位の絞り込みではなく対応sectionへの移動である。通常・最小対応Windowの両方で、設定検索、表示設定、モデル設定、生成parameter入力が見えて操作可能な幅に収まり、順序が保たれる。レイアウト受入れではCSS宣言だけで判断せず、実Window・viewport・document寸法と対象要素の実矩形を採取してoverflow、順序、包含、操作領域の重なりを検査する。生成parameterはJSON object入力であり、この画面に独立したstop-sequence入力欄はない。
 
-`configs/gui-themes.json` はテーマ色を提供するソース管理対象の静的データであり、利用者設定の `gui_theme` は選択状態だけを保持する。ルートobjectの全構造は次のとおり。`schema_version` は整数 `1` 固定、`themes` は `light` と `dark` の両方を必須とする。各パレットは次の13キーを過不足なく持ち、色は `#RRGGBB` 形式の6桁16進数とする。未知のキー、欠落、形式不正、未対応schema versionは拒否する。
+`configs/gui-themes.json` はテーマ色を提供するソース管理対象の静的データであり、利用者設定の `gui.theme` は選択状態だけを保持する。ルートobjectの全構造は次のとおり。`schema_version` は整数 `1` 固定、`themes` は `light` と `dark` の両方を必須とする。各パレットは次の13キーを過不足なく持ち、色は `#RRGGBB` 形式の6桁16進数とする。未知のキー、欠落、形式不正、未対応schema versionは拒否する。
 
 ```json
 {
@@ -422,7 +432,7 @@ Electron GUIはProject/Session領域と作業領域を画面幅に応じて配�
 }
 ```
 
-GUIは`gui_theme`に`system`、`light`、`dark`を保存できる。`system`ではOSの配色変更に追従し、`light`または`dark`では選択した配色を使用する。Composition rootはversioned paletteを読み込み、全キー・色形式・文字・操作境界コントラストを検証してからRendererへ渡す。色は共有CSS変数へ適用し、通常文字と背景は輝度比7以上、入力欄の副次文字と背景は4.5以上、操作境界色とアプリ背景・surface・panel・drawerの各色は3以上を満たす。共通`:focus-visible`輪郭に用いるaccent色も、アプリ背景・surface・panel・drawerとのコントラスト比3以上を満たす。通常buttonはsurface/primary text、通常hoverはicon_hover/primary text、通常押下はpanel/primary textを使う。submitと明示CTAはaccent/accent_text、hoverはaccent_icon_hover、押下はaccent_pressedを組として使う。選択中Sessionもアクセントhover背景とaccent_textを組にする。これら操作状態の前景・背景は4.5以上の輝度比を満たし、pressed accentは通常・hover色から区別する。`icon_hover`・`accent_icon_hover`・`accent_pressed`は完成済み状態色として適用し、GUI実行中に混色しない。破壊操作は専用の警告背景、hover色、押下色、白文字を使う。
+GUIは`gui.theme`に`system`、`light`、`dark`を保存できる。`system`ではOSの配色変更に追従し、`light`または`dark`では選択した配色を使用する。Composition rootはversioned paletteを読み込み、全キー・色形式・文字・操作境界コントラストを検証してからRendererへ渡す。色は共有CSS変数へ適用し、通常文字と背景は輝度比7以上、入力欄の副次文字と背景は4.5以上、操作境界色とアプリ背景・surface・panel・drawerの各色は3以上を満たす。共通`:focus-visible`輪郭に用いるaccent色も、アプリ背景・surface・panel・drawerとのコントラスト比3以上を満たす。通常buttonはsurface/primary text、通常hoverはicon_hover/primary text、通常押下はpanel/primary textを使う。submitと明示CTAはaccent/accent_text、hoverはaccent_icon_hover、押下はaccent_pressedを組として使う。選択中Sessionもアクセントhover背景とaccent_textを組にする。これら操作状態の前景・背景は4.5以上の輝度比を満たし、pressed accentは通常・hover色から区別する。`icon_hover`・`accent_icon_hover`・`accent_pressed`は完成済み状態色として適用し、GUI実行中に混色しない。破壊操作は専用の警告背景、hover色、押下色、白文字を使う。
 
 
 #### 実行設定
@@ -435,8 +445,7 @@ GUIは`gui_theme`に`system`、`light`、`dark`を保存できる。`system`で�
 | `api_server` | string? | 旧形式互換の絶対HTTP(S) URI |
 | `generate_path` | string? | 旧形式互換の生成APIパス |
 | `override` | object? | 旧形式の生成パラメータ。指定時は正の整数 `context_size` と `max_tokens` または `max_completion_tokens` が必要。その他のKoboldCpp要求パラメータも保持する |
-| `koboldcpp` | object? | 旧形式のKoboldCppパス設定 |
-| `koboldcpp_settings_path` | string | KoboldCpp設定ファイルへの絶対パス、またはこの設定ファイルのディレクトリからの相対パス |
+| `koboldcpp` | object | KoboldCppの接続・配置・起動・生成設定。下記「KoboldCpp設定」 |
 | `role_contracts_path` | string | ロール契約ファイルへの絶対パス、または設定ファイルからの相対パス |
 | `workflow_settings_path` | string? | ワークフロー設定ファイルへの絶対パス、または設定ファイルからの相対パス。省略時は `configs/workflow-settings.json` |
 | `agent_harness_path` | string | ハーネス設定ファイルへの絶対パス、または設定ファイルからの相対パス |
@@ -449,15 +458,11 @@ GUIは`gui_theme`に`system`、`light`、`dark`を保存できる。`system`で�
 | `json_pretty` | boolean | モデル入力JSONの字下げを有効化 |
 | `json_indent` | integer | 0から8までの字下げ幅 |
 | `interface_language` | string | GUI言語。`Japanese` または `English`。Electron Mainは設定値に対応する `locales/ja.json` または `locales/en.json` を選択し、Session作成時のロール表示名へ渡す。HTML/Renderer全体への適用は移行中であり、完了扱いにしない |
-| `gui_theme` | string | `system`、`light`、`dark` |
-| `gui_font_scale` | integer | 会話本文の文字倍率。80〜140の範囲を10刻みで指定し、省略時は100。GUIは変更を現在の実行設定ファイルへ保存し、失敗時は直前の選択値へ戻す |
-| `gui_conversation_width` | integer | 会話カードの表示幅。会話領域に対する25〜100%を5刻みで指定し、省略時は100。画面領域の変更時と会話再描画時に幅を再計算する |
-| `gui_reduce_motion` | boolean | GUIアニメーションを抑える設定。省略時はfalse。実行中は不定進捗アニメーションを停止し、展開・折りたたみは即時に反映する。進行中の状態はステータス欄で引き続き示す |
-| `gui_auto_scroll` | boolean | 会話内容の再描画後に自動で最新位置へ追従する。省略時はtrue。falseでは現在の読書位置を保ち、末尾ボタンから明示的に最新位置へ移動できる |
-| `gui` | object | `recent_sessions_max:integer`（0以上） |
+| `gui` | object | `theme:string`（`system`、`light`、`dark`）、`font_scale:integer`（80〜140を10刻み。100%時の会話本文は既定14px）、`conversation_width:integer`（25〜100%を5刻み）、`reduce_motion:boolean`、`auto_scroll:boolean`、`recent_sessions_max:integer`（0以上）。表示設定と最近のセッション表示数をまとめる |
 | `core_workflow_enabled` | boolean | Coreによるワークフロー設計の有効・無効。既定はtrue。設定画面の生成設定から変更する |
-| `mcp_servers` | array | MCP接続先の許可リスト。最大32件。共通項目は`id`、`name`、`enabled`、`transport`、`oauth_client_id`。stdioは`command_id`、`arguments`、`environment_variable_names`を使い、HTTP endpointを持たない。Streamable HTTPは`endpoint`を使い、process launch/environment項目を持たない。未知field、transport間のfield混在、ID重複を拒否する。HTTP endpointはloopback HTTPまたはHTTPSに限定し、query、fragment、userinfoを拒否する。既定は空配列 |
-| `openapi_servers` | array | OpenAPI Tool接続先。最大32件。各要素は`id`、`name`、`spec_url`、`enabled`を持ち、ID重複・未知フィールド・無効なURLを拒否する。HTTPはloopback限定、その他はHTTPSとし、userinfo・query・fragmentを拒否する。既定は空配列 |
+| `integrations.web_search` | object | `enabled:boolean`、`endpoint:string`、`maximum_results:integer`（1〜20）。Web検索の接続・取得範囲をまとめる |
+| `integrations.mcp_servers` | array | MCP接続先の許可リスト。最大32件。共通項目は`id`、`name`、`enabled`、`transport`、`oauth_client_id`。stdioは`command_id`、`arguments`、`environment_variable_names`を使い、HTTP endpointを持たない。Streamable HTTPは`endpoint`を使い、process launch/environment項目を持たない。未知field、transport間のfield混在、ID重複を拒否する。HTTP endpointはloopback HTTPまたはHTTPSに限定し、query、fragment、userinfoを拒否する。既定は空配列 |
+| `integrations.openapi_servers` | array | OpenAPI Tool接続先。最大32件。各要素は`id`、`name`、`spec_url`、`enabled`を持ち、ID重複・未知フィールド・無効なURLを拒否する。HTTPはloopback限定、その他はHTTPSとし、userinfo・query・fragmentを拒否する。既定は空配列 |
 | `user_output_language` | string | ユーザー向け出力言語 |
 
 設定画面の「ツール」タブからMCPサーバーを登録し、利用者が明示してツール一覧を取得する。Streamable HTTPとstdioのJSON-RPC 2.0（protocol version `2026-07-28`）を使い、ツール一覧のページングと入力JSON Schema検証を行う。stdioはHarness許可コマンドIDと正規表現に適合する引数配列でのみ起動する。子プロセスへはPATH等の起動に必要な固定allowlistだけを渡し、親プロセスの残りの環境変数は継承しない。サーバー設定には環境変数の名前だけを最大16個まで登録できる。値はAtaraxia起動時の環境から読み、設定されたstdioサーバーの子プロセスだけへ渡す。値は最大4 KiB、合計16 KiBに制限し、未設定値・予約名・過大値は起動前に拒否する。親環境の他の値は継承せず、設定ファイルに秘密値を保存しない。シェル実行は行わず、各ツール呼出しの共有確認を省略しない。各探索またはツール呼出しで初期化したstdioプロセスは処理完了時に停止する。Bearer認証情報またはOAuth tokenはOSが保護する資格情報vaultへ保存し、OS保護暗号化を利用できない場合は平文へfallbackせず保存・利用を拒否する。Bearer tokenは設定画面から登録・削除でき、サーバーIDと正規化したendpointに束縛する。OAuth接続はHTTP serverに対し、利用者が公開client IDと任意のscopeを指定して開始し、Protected Resource MetadataとAuthorization Server Metadataを検証してからブラウザーでAuthorization Code＋PKCE S256を行う。callbackは短命loopback listenerで一度だけ受け付け、state・issuer・redirect先を検証する。公開client IDはサーバー設定に保存し、token・refresh tokenはサーバーURLとclient IDに束縛した資格情報vaultへ保存する。tokenは有効期限前に更新し、MCP Authorizationヘッダーだけへ渡す。保存済みOAuth grantがある場合に限って「OAuth接続を解除」を表示し、明示確認後に認可サーバーへrefresh tokenとaccess tokenの失効を要求する。両方の失効が成功した場合だけ資格情報を削除し、処理はGUIを塞がない。失効に失敗した場合はローカル資格情報とclient ID設定を保持する。BearerとOAuthの認証情報を同時に使用しない。資格情報はリクエスト本文やデバッグログへ保存しない。リダイレクトは拒否する。各ツール呼出し前にはサーバー名、ツール名、全引数を共有確認ダイアログへ示して個別承認を求める。サーバー提供のread-only／destructive等のヒントは参考表示であり、安全性の保証には使わない。MCPの探索・実行通信はGUIを塞がず、ダイアログ終了時に保留中の処理を停止する。タイムアウト、要求・応答サイズ、一覧件数とページ数に上限を持つ。ツール結果は別欄で確認し、利用者が挿入を選んだときだけ「未検証の外部データ」として入力欄へ加える。通常の依頼送信やモデル応答からMCPを自動起動しない。引数と結果本文は監査ログへ含めない。
@@ -665,16 +670,26 @@ Reporterの最終回答はChromiumの`SpeechSynthesis`で手動読み上げで�
 
 ### GUI の抽象化とテスト
 
+#### Electron 共通コントロールカタログ
+
+Electron/Chromium GUIは標準HTML要素の意味、キーボード操作、フォーカス、フォーム送信、アクセシビリティを維持し、その表示はAtaraxiaの共通コントロールクラスとCSSで定義する。コントロールの既定外観は要素と名前付きクラスの組で指定する。`button.ui-button`、`input.ui-input`、`select.ui-select`、`textarea.ui-textarea`、`dialog.ui-dialog`、`fieldset.ui-group`を共通カタログの基本要素とし、アイコン、主操作、破壊的操作、チェック、ラジオ、範囲入力、開閉部品など意味のある差は専用クラスまたは要素属性で表す。状態表示は`span.ui-status-indicator`など状態専用要素を使い、色だけで意味を表さず、文字またはアクセシビリティ情報も提供する。
+
+コントロール外観は三層で管理する。テーマと共通寸法の名前付きCSS変数、要素・クラスごとのコントロール既定スタイル、画面固有の領域配置を分ける。色、間隔、最小高さ、内側余白、角丸、枠線を共有トークンとして定義する。通常・ホバー・押下・キーボードフォーカス・無効の各状態は、背景と前景の組を含む名前付き意味規則で表す。画面レイアウトは配置・伸縮・領域間隔を担当し、ボタンや入力欄の共通外観を個別に再定義しない。画面固有の差は意味が説明できるバリアントとしてカタログへ追加する。
+
+静的HTMLとJavaScriptで動的生成するコントロールは同じカタログクラスを持つ。動的要素は共有UI Control Adapterで生成し、HTML要素の意味に対応するクラスを必ず付ける。テストは静的HTML、動的生成経路、要素・クラス別スタイル、状態規則の対応を検査する。新しいコントロール型や例外を追加する場合はカタログ、スタイル、回帰テストを同時に更新する。アイコンの形状は`assets/ui-icons/`を正本とし、共通SVG描画規則から使用する。
+
+このElectronカタログが現行GUIの基準である。後続に残るWPFの`Style`、`ControlTemplate`、STAテストの記述はPowerShell/WPF移行元の実装記録を指し、Electron画面の実装手順や受け入れ基準には適用しない。Electron GUI変更はDOM上の実要素と配布版GUIスモークで確認する。
+
 #### 現行Electronキーボード操作
 
 Electron/ChromiumのComposerは複数行入力とし、Ctrl+Enterで送信する。EnterとShift+Enterは改行入力に使う。依頼欄ではCtrl+B、Ctrl+I、Ctrl+Kで選択文字をMarkdownの太字、斜体、インラインコードとして囲み、同じキー操作で囲み記号を解除する。未選択なら記号をカーソル位置へ挿入し、挿入した記号の内側へカーソルを移す。依頼欄にフォーカス中のCtrl+Kはインラインコードとして処理し、セッション検索へ伝播させない。標準Markdownで表せない下線のショートカットは提供しない。Ctrl+Nで選択中プロジェクトにSessionを作成し、未送信依頼がある場合は破棄前に確認dialogを表示する。取消時は下書きを保持する。設定画面から確認を開いて取り消した場合は、設定画面と元のfocusを維持する。承認後に会話画面へ移り、Session作成が成功した場合だけ下書きを消去する。依頼欄以外からCtrl+Kでセッション検索欄へフォーカスし、Ctrl+Lで会話画面に戻って依頼入力欄へフォーカスする。Ctrl+,で設定画面と会話画面を切り替える。キー操作の説明を画面上に表示する。これらの操作はElectron Rendererの状態・focusとDomainのキー判定で実装し、WPF HelpTextやWPF型には依存しない。後続のWPF型・PowerShell経路の技術記述は移行元の実装記録とし、現行Electronの操作はこの節と移行台帳を基準にする。
 
 最新の完了turnにある選択中回答から、ローカルモデルへ追加の質問候補を要求できる。依頼と回答は未信頼の参照文脈として扱い、loopback HTTP接続だけを許可する。応答は1〜5件の単一行候補として検証し、候補一覧から利用者が選択して「選択した候補を挿入」を実行した場合だけ依頼欄へ追加する。キャンセル、セッション切替、候補元turnまたは選択回答の変更では候補を破棄し、会話履歴への追加・自動送信は行わない。
-GUIで利用者に見える全コントロールは、Ataraxiaの名前付き `Style` と `ControlTemplate` で外観を定義する。WPF標準の既定外観をユーザー表示として使わず、標準コントロールは操作・状態・アクセシビリティの意味だけに使う。共有カタログには `Menu`、`ContextMenu`、`MenuItem`、`Separator`、`RadioButton`、`ListBox`、`ListBoxItem`、`TreeView`、`TreeViewItem`を含む。別ビジュアルツリーに表示するPopupとContextMenuには、所有Windowの共有ResourceDictionaryと明示Styleを接続し、生成した子MenuItemも同じStyleへ再帰的に割り当てる。ダイアログは所有Windowと同じ共有ResourceDictionaryを使う。新しいGUI要素またはPopupを追加するときはカタログ・Adapter割当・非表示WPF回帰テストを同時に更新する。
+旧PowerShell/WPF版では、名前付き`Style`と`ControlTemplate`、ResourceDictionary、および非表示STAテストを用いていた。これは移行元の記録として残し、現行Electron GUIの共通スタイルと受け入れ基準には適用しない。現行の要素・クラス対応、トークン、動的生成Adapter、検証方法は「Electron 共通コントロールカタログ」に従う。
 
 Electron/ChromiumのHTML `dialog` は、拡大Composerを除き、Window内で利用できる幅と高さに上限を設け、内容が上限を越えたときdialog自身をスクロール可能にする。拡大Composerは独自の編集領域を持つため別個の高さ設計を維持する。画面適合の受け入れでは、通常寸法と最小対応寸法で実際に開いたdialogのDOM矩形、viewport境界、内容のscroll寸法、主要な確定・取消操作の可視性と到達経路を測定する。CSS規則や静的なHTML検査だけで実配置を合格扱いにしない。
 
-通常の回帰テストは外部副作用をFake Portへ注入して操作結果を確認し、STAの非表示WPFテストはXAMLと実コントロールの状態・イベント伝播を確認する。`tests/WpfInteractionEventContract.ps1` は共通View Portのイベント結線を実コントロールから発火し、キー入力はFakeコントロールで修飾キーを注入してHandlerまで配送する。KoboldCppや実モデル生成、表示Windowを使う確認は高速ヘッドレスレーンに含めない。
+通常の回帰テストは外部副作用をFake Portへ注入して操作結果を確認する。Electron GUIではDOM契約テストで静的要素、動的生成Adapter、カタログクラス、状態スタイルの対応を確認し、利用者操作後の画面表示は明示実行のElectron GUI統合スモークで確認する。GUI実行ファイルや実モデル生成は高速ヘッドレスレーンに含めない。STA/WPFテストは旧実装を変更する作業に限り用いる。
 
 ツールチップは同じ共有外観を使い、対象要素の右側に10 DIPの間隔を空けて配置する。初期遅延と連続表示遅延は0で、マウスオーバー検知時に表示する。画面端ではWPFのPlacement処理で反対側へ移る場合があるが、対象矩形に重ねない。個別部品が配置や表示遅延を独自に上書きしない。可視ラベルで操作内容が明確な場合は重複ツールチップを付けない。
 
@@ -767,7 +782,7 @@ Core評価用ハーネスは、空の`hint_roles`でワークフロー選択を�
 
 各プロファイルの任意`input_media_types`は、選択モデルが受け付ける画像・音声の種類を`image`、`audio`の配列で宣言する。省略時は空配列であり、添付メディアがあるときは一致する能力が明示されるまでcompletion要求を送らず失敗する。GUIの追加・編集でカンマ区切りの種類を設定し、未知値や重複値を保存時に拒否する。既存のテキスト専用プロファイルは変更なしで読み込み、メディア送信だけを拒否する。
 
-`configs/koboldcpp-settings.json` は任意の `connection_profiles` 配列と `active_connection_profile_id` を保持できる。各プロファイルは一意の `id` と `name`、ループバック接続先の `host`、`port`、OpenAI Chat Completions形式の `generate_path` と `protocol`（`koboldcpp` / `openai-chat-completions`）を持つ。任意の `model_id` はcompletion本文の `model` へ設定する。KoboldCppプロトコルではモデル固有のテンプレート設定と生成パラメータを含める。OpenAI Chat Completionsプロトコルでは`messages`、`stream`、`response_format`と標準生成パラメータ（`max_tokens` / `max_completion_tokens`、`temperature`、`top_p`、`presence_penalty`、`frequency_penalty`、`stop`）だけを送信し、KoboldCpp固有フィールドは送らない。`token_count_path`、`token_count_request_format`（`messages` / `lmstudio-sdk`）、`token_count_response_field`（数値の `value` / `count` または配列の `tokens`）でローカルトークナイザー契約を指定する。`messages`は元のChat messagesをHTTP Tokenizerへ渡し、テンプレート適用をサーバーへ委ねる。省略時はKoboldCppの `/api/extra/tokencount`、`messages`、`value`を使う。`lmstudio-sdk`は`openai-chat-completions`と明示的な`model_id`が必須で、Node.jsと外部配置された`@lmstudio/sdk`を使う。`scripts/lmstudio-tokenizer-bridge.mjs`はプロセス標準入出力のJSON Linesで処理し、`LMStudioClient`をセッション内で再利用し、SDKで既にロード済みと確認したモデルだけを参照して暗黙のモデルロードを起こさない。メッセージ入力にはSDKの`Chat.from()`と`model.applyPromptTemplate()`を適用してから`model.countTokens()`を呼び、文字列入力はそのまま数える。SDK呼出し失敗時は概算へフォールバックせず、ロールを失敗させる。接続テストは選択モデルへ合成messagesを渡し、同じTokenizer契約を実行する。任意の`embedding_model_id`と`embedding_path`はローカル文書の意味検索用で、既定IDは空、既定パスは`/v1/embeddings`とする。`embedding_model_id`は両プロトコルのループバック接続プロファイルで任意設定でき、KoboldCppを含むOpenAI互換`/v1/embeddings`へ直接送る。空の場合は埋め込みAPIを呼ばずBM25を使う。接続プロファイル選択は生成・Tokenizer・埋め込みの設定を同じループバック先からまとめて適用する。GUIの接続プロファイル選択は、保存前に全候補を検証し、選択したプロトコル・API・モデルID・Tokenizer契約を実効ランタイム設定へ同時に適用する。接続テストは選択プロファイルのループバックホストに対して`GET /v1/models`を最大5秒で実行し、OpenAI形式の`data[].id`配列と、モデルIDが設定されている場合はその完全一致を確認する。無効JSON、空一覧、モデル不一致、HTTP失敗は成功扱いしない。Tokenizer APIにも合成`messages`を1件送信し、設定済み応答項目から非負トークン数を取得する。モデル一覧またはTokenizer計測のどちらかが失敗すれば接続テストを失敗させる。テストはモデル生成や外部プロセス起動を行わない。プロファイル切替ではモデルファイルパスや生成パラメータを変更しない。GUIでは接続先の追加・編集・削除ができ、変更は全候補のループバック境界・ID・表示名・ポート・APIパス・モデルID・Tokenizer契約・埋め込みモデルIDの検証後に保存する。追加したプロファイルを選択し、アクティブプロファイルを削除する場合は残存先を決定的に選び直す。最後のプロファイルは削除できず、削除には対象を明記した確認が必要である。配列を省略した既存設定は従来の単一接続先として扱う。
+`config.json` の `koboldcpp` object は任意の `connection_profiles` 配列と `active_connection_profile_id` を保持できる。各プロファイルは一意の `id` と `name`、ループバック接続先の `host`、`port`、OpenAI Chat Completions形式の `generate_path` と `protocol`（`koboldcpp` / `openai-chat-completions`）を持つ。任意の `model_id` はcompletion本文の `model` へ設定する。KoboldCppプロトコルではモデル固有のテンプレート設定と生成パラメータを含める。OpenAI Chat Completionsプロトコルでは`messages`、`stream`、`response_format`と標準生成パラメータ（`max_tokens` / `max_completion_tokens`、`temperature`、`top_p`、`presence_penalty`、`frequency_penalty`、`stop`）だけを送信し、KoboldCpp固有フィールドは送らない。`token_count_path`、`token_count_request_format`（`messages` / `lmstudio-sdk`）、`token_count_response_field`（数値の `value` / `count` または配列の `tokens`）でローカルトークナイザー契約を指定する。`messages`は元のChat messagesをHTTP Tokenizerへ渡し、テンプレート適用をサーバーへ委ねる。省略時はKoboldCppの `/api/extra/tokencount`、`messages`、`value`を使う。`lmstudio-sdk`は`openai-chat-completions`と明示的な`model_id`が必須で、Node.jsと外部配置された`@lmstudio/sdk`を使う。`scripts/lmstudio-tokenizer-bridge.mjs`はプロセス標準入出力のJSON Linesで処理し、`LMStudioClient`をセッション内で再利用し、SDKで既にロード済みと確認したモデルだけを参照して暗黙のモデルロードを起こさない。メッセージ入力にはSDKの`Chat.from()`と`model.applyPromptTemplate()`を適用してから`model.countTokens()`を呼び、文字列入力はそのまま数える。SDK呼出し失敗時は概算へフォールバックせず、ロールを失敗させる。接続テストは選択モデルへ合成messagesを渡し、同じTokenizer契約を実行する。任意の`embedding_model_id`と`embedding_path`はローカル文書の意味検索用で、既定IDは空、既定パスは`/v1/embeddings`とする。`embedding_model_id`は両プロトコルのループバック接続プロファイルで任意設定でき、KoboldCppを含むOpenAI互換`/v1/embeddings`へ直接送る。空の場合は埋め込みAPIを呼ばずBM25を使う。接続プロファイル選択は生成・Tokenizer・埋め込みの設定を同じループバック先からまとめて適用する。GUIの接続プロファイル選択は、保存前に全候補を検証し、選択したプロトコル・API・モデルID・Tokenizer契約を実効ランタイム設定へ同時に適用する。接続テストは選択プロファイルのループバックホストに対して`GET /v1/models`を最大5秒で実行し、OpenAI形式の`data[].id`配列と、モデルIDが設定されている場合はその完全一致を確認する。無効JSON、空一覧、モデル不一致、HTTP失敗は成功扱いしない。Tokenizer APIにも合成`messages`を1件送信し、設定済み応答項目から非負トークン数を取得する。モデル一覧またはTokenizer計測のどちらかが失敗すれば接続テストを失敗させる。テストはモデル生成や外部プロセス起動を行わない。プロファイル切替ではモデルファイルパスや生成パラメータを変更しない。GUIでは接続先の追加・編集・削除ができ、変更は全候補のループバック境界・ID・表示名・ポート・APIパス・モデルID・Tokenizer契約・埋め込みモデルIDの検証後に保存する。追加したプロファイルを選択し、アクティブプロファイルを削除する場合は残存先を決定的に選び直す。最後のプロファイルは削除できず、削除には対象を明記した確認が必要である。配列を省略した既存設定は従来の単一接続先として扱う。
 
 ## 会話依頼Queue
 

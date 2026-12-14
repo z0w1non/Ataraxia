@@ -10,7 +10,7 @@ test('Project操作は常設アイコンからレイアウト外Popoverを開き
   assert.ok(/projectActionsTrigger\.dataset\.icon\s*=\s*'more'/u.test(ui), '常設menuアイコンを使ってください');
   assert.ok(/projectActionsTrigger\.dataset\.tooltip\s*=\s*translate\('プロジェクトの操作'\)/u.test(ui), 'アイコンに補足を付けてください');
   assert.ok(!/projectActionsSummary\.textContent\s*=\s*translate\('その他の操作'\)/u.test(ui), '可視ラベルを残さないでください');
-  assert.ok(/projectActionsMenu\.append\([\s\S]{0,1200}importConversationButton[\s\S]{0,900}quickRequestManageButton/u.test(ui), '会話取込とQuick Requestをmenuへ置いてください');
+  assert.ok(/projectActionsMenu\.append\(archivedSessionsButton,\s*importConversationButton[\s\S]{0,900}quickRequestManageButton/u.test(ui), 'アーカイブ参照・会話取込・Quick Requestをmenuへ置いてください');
   assert.ok(/\.project-context-menu\[popover\][\s\S]{0,1000}position:\s*fixed/su.test(css), 'Popoverを通常配置から分離してください');
   assert.ok(/projectActionsMenu\.addEventListener\('toggle',[\s\S]{0,180}projectActionsTrigger\.setAttribute\('aria-expanded'/u.test(ui), 'menuの開閉状態をアイコンへ反映してください');
 });
@@ -18,17 +18,30 @@ test('Project操作は常設アイコンからレイアウト外Popoverを開き
 test('Quick Request編集はmenu内のボタンからdialogとして開き、Expanderを使わない', async () => {
   const ui = await read('../../src/electron/project-ui.js');
   assert.ok(/createQuickRequestManager\(projectName,\s*openButton,\s*returnFocus\)/u.test(ui), '管理dialogを起動buttonへ関連付けてください');
-  assert.ok(/document\.createElement\('dialog'\)[\s\S]{0,160}quick-request-manager/u.test(ui), 'Quick Request管理をdialogにしてください');
+  assert.ok(/createUiControlElement\(document,\s*'dialog'\)[\s\S]{0,160}quick-request-manager/u.test(ui), 'Quick Request管理をdialogにしてください');
   assert.ok(/dialog\.id = `quick-request-manager-\$\{projectName\}`/u.test(ui), '管理dialogをアクセシビリティ監査で識別してください');
+  assert.match(ui, /dialog\.classList\.add\('quick-request-manager'\)/u,
+    '管理dialogの共有ui-dialog classを保持して固有classを追加してください');
+  assert.match(ui, /renameDialog\.classList\.add\('project-rename-dialog'\)/u,
+    'rename dialogの共有ui-dialog classを上書きしないでください');
   assert.ok(!/document\.createElement\('details'\)[\s\S]{0,100}quick-request-manager/u.test(ui), 'Quick RequestにExpanderを使わないでください');
   assert.ok(/quickRequestManageButton\.textContent\s*=\s*translate\('クイックリクエストを管理'\)/u.test(ui), '明示的な管理buttonを設けてください');
   assert.ok(/openButton\?\.addEventListener\('click',[\s\S]{0,180}dialog\.showModal\(\)/u.test(ui), '管理buttonからmodalを開いてください');
+  assert.ok(/dialogLayer\.append\(dialog\)/u.test(ui), 'Quick Request dialogを共有dialog layer直下に配置してください');
+});
+
+test('プロジェクト行から開くdialogは全て共有dialog layer直下に配置する', async () => {
+  const ui = await read('../../src/electron/project-ui.js');
+  for (const name of ['renameDialog', 'archivedSessionsDialog']) {
+    assert.ok(new RegExp(`dialogLayer\\.append\\(${name}\\)`, 'u').test(ui), `${name}を共有dialog layerへ移してください`);
+    assert.ok(!new RegExp(`item\\.append\\([\\s\\S]{0,160}${name}`, 'u').test(ui), `${name}をproject item内へ配置しないでください`);
+  }
 });
 
 test('プロフィール候補と継承条件を説明し、プロジェクト設定をセッション一覧より下へ置く', async () => {
   const ui = await read('../../src/electron/project-ui.js');
   assert.ok(/プロンプトに追加する作業上の指示[\s\S]{0,80}プロフィール管理で追加・取り込み済み/u.test(ui), '候補条件とプロフィールの内容を説明してください');
-  assert.ok(/sessionsSection\.append\(sessionList,\s*archivedSessions,\s*projectProfileDetails\)/u.test(ui), 'Project既定をSession項目より下へ移動してください');
+  assert.ok(/sessionsSection\.append\(sessionList,\s*projectProfileDetails\)/u.test(ui), 'Project既定を通常Session項目より下へ移動してください');
 });
 
 test('ツールチップはpointerover位置に固定し、入力開始後のtextareaから消す', async () => {
@@ -43,18 +56,30 @@ test('Composer、emoji、Session名の配置を共通規則で明示する', asy
   const submit = html.match(/<button\b(?=[^>]*\bid="conversation-submit")[^>]*>([\s\S]*?)<\/button>/u)?.[0] ?? '';
   assert.match(submit, /aria-label="依頼を送信"[^>]*><\/button>/u);
   assert.ok(!/\b実行\b/u.test(submit), 'submitに実行の文字ラベルを付けないでください');
-  assert.ok(/\.project-sessions button\[data-session-select\]\s*\{[^}]*justify-self:\s*stretch;[^}]*width:\s*100%/su.test(css), 'Session名buttonを行方向へ伸長してください');
-  assert.ok(/\.emoji-picker-options button\s*\{[^}]*display:\s*grid;[^}]*padding:\s*0;[^}]*place-items:\s*center/su.test(css), '絵文字を矩形中央に揃えてください');
+  assert.ok(/\.project-sessions button\.ui-button\[data-session-select\]\s*\{[^}]*justify-self:\s*stretch;[^}]*width:\s*100%/su.test(css), 'Session名buttonを行方向へ伸長してください');
+  assert.ok(/\.emoji-picker-options button\.ui-button\s*\{[^}]*display:\s*grid;[^}]*padding:\s*0;[^}]*place-items:\s*center/su.test(css), '絵文字を矩形中央に揃えてください');
 });
 
 test('Projectのrenameはdetailsや行内フォームではなくdialogで完結する', async () => {
   const ui = await read('../../src/electron/project-ui.js');
-  assert.ok(/const renameDialog = document\.createElement\('dialog'\)/u.test(ui), '名前変更dialogを生成してください');
-  assert.ok(/renameDialog\.id = `project-rename-dialog-\$\{name\}`/u.test(ui), 'smoke・アクセシビリティ監査用にdialogを識別してください');
-  assert.ok(/renameButton\.addEventListener\('click',[\s\S]{0,180}renameDialog\.showModal\(\)/u.test(ui), 'menu項目からmodalを開いてください');
+  assert.ok(/const renameDialog = createUiControlElement\(document,\s*'dialog'\)/u.test(ui), '名前変更dialogを生成してください');
+  assert.ok(/renameDialog\.id = `project-rename-dialog-\$\{name\}-\$\{window\.crypto\.randomUUID\(\)\}`/u.test(ui),
+    '再描画で同名Projectのdialog IDが重複しないよう一意にしてください');
+  assert.ok(/renameButton\.dataset\.renameDialogId = renameDialog\.id/u.test(ui), '操作ボタンから現在のdialogを特定してください');
+  const renameButtonHandler = ui.slice(ui.indexOf("renameButton.addEventListener('click'"), ui.indexOf("projectActionsMenu.addEventListener('click'"));
+  assert.ok(renameButtonHandler.includes('renameDialog.showModal()'), 'rename dialogを実際の操作ボタン自身から開いてください');
+  const showModalIndex = renameButtonHandler.indexOf('renameDialog.showModal()');
+  const parentPopoverCloseIndex = renameButtonHandler.indexOf('closeProjectContextMenu(projectActionsMenu)');
+  assert.ok(parentPopoverCloseIndex >= 0 && showModalIndex > parentPopoverCloseIndex
+    && renameButtonHandler.includes('setTimeout'),
+  '親Popoverを閉じた後の次のtaskでmodalを開いてください');
   assert.ok(/renameDialog\.append\(renameTitle,\s*renameForm\)/u.test(ui), '入力フォームをdialogに帰属させてください');
   assert.doesNotMatch(ui, /item\.append\([^;]*renameForm/u, '名前変更フォームをProject行へ折りたたみ配置しないでください');
   assert.match(ui, /renameCancel\.addEventListener\('click',[\s\S]{0,100}renameDialog\.close/u);
+  assert.match(ui, /for \(const dialog of dialogLayer\.querySelectorAll\([\s\S]{0,240}!dialog\.open\) dialog\.remove\(\)/u,
+    '再描画後に閉じたProject dialogを残さないでください');
+  assert.match(ui, /renameDialog\.close\('renamed'\)[\s\S]{0,100}await refreshProjects\(\)/u,
+    '名前変更成功時に古いmodalを閉じてからProject行を再描画してください');
 });
 
 test('GUI smokeのProject renameはdialogを開閉してから保存する', async () => {
@@ -62,7 +87,10 @@ test('GUI smokeのProject renameはdialogを開閉してから保存する', asy
   const start = main.indexOf('const renameResult = await mainWindow.webContents.executeJavaScript');
   const end = main.indexOf("reportGuiSmokeStage('Project名称変更')", start);
   const flow = main.slice(start, end);
-  assert.match(flow, /const renameDialog = row\.querySelector\('\.project-rename-dialog'\)/u);
+  assert.match(flow, /const renameDialog = document\.getElementById\(renameButton\.dataset\.renameDialogId\)/u,
+    '再描画後の重複DOM IDを避け、操作ボタンが参照するdialogを取得してください');
+  assert.match(flow, /renameClickObserved[\s\S]{0,350}renameDialogCloseObserved[\s\S]{0,250}projectMenuOpenBeforeRename/u,
+    'rename action配送とdialog・Popover開閉を判別できる受け入れ証跡を採取してください');
   assert.match(flow, /renameButton\.click\(\)[\s\S]{0,400}renameDialog\?\.open/u);
   assert.match(flow, /renameCancel\?\.click\(\)[\s\S]{0,240}!renameDialog\.open/u);
   assert.doesNotMatch(flow, /form\.hidden/u, 'dialogの状態はhiddenではなくopenで検査してください');

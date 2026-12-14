@@ -46,8 +46,10 @@ test('CIのNode test、GUI smoke、package smoke、旧基盤laneに工程別上�
   const workflow = await readFile(workflowPath, 'utf8');
   assert.match(workflow, /node-tests:[\s\S]*?timeout-minutes:\s*30/u,
     'platform job全体が30分以内に終わる上限を設定してください');
-  assert.match(workflow, /- name: Run platform-independent contracts\s+run: npm run test:all\s+timeout-minutes:\s*1/u,
+  assert.match(workflow, /- name: Run filesystem contracts without link creation\s+run: npm run test:all\s+timeout-minutes:\s*1/u,
     '実測で調整したNode suite上限と証拠整理期限に対し、CI待機を1分以内にしてください');
+  assert.match(workflow, /- name: Run isolated link boundary cases\s+run: npm run test:all:links\s+timeout-minutes:\s*1/u,
+    '権限境界のtestを通常契約suiteから分離したままCIで反復してください');
   assert.match(workflow, /- name: Run approved command process integration\s+run: npm run smoke:command\s+timeout-minutes:\s*1/u,
     '30秒の通常smoke上限と証拠整理10秒に合わせてCI待機を1分以内にしてください');
   assert.match(workflow, /- name: Install locked dependencies\s+run: npm ci\s+timeout-minutes:\s*10/u,

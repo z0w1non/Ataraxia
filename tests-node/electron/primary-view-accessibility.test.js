@@ -124,7 +124,7 @@ test('Project／Session選択領域を名前付きnavigation landmarkとして�
 });
 
 test('低頻度のプロフィール管理・取込操作を閉じたnavigation disclosureへまとめる', async () => {
-  assert.match(html, /<details id="agent-profile-tools-details" class="settings-profile-tools">\s*<summary>作業プロフィール<\/summary>/u);
+  assert.match(html, /<details id="agent-profile-tools-details" class="settings-profile-tools ui-disclosure">\s*<summary class="ui-disclosure-trigger">作業プロフィール<\/summary>/u);
   const disclosure = html.match(/<details id="agent-profile-tools-details"[^>]*>([\s\S]*?)<\/details>/u)?.[1] ?? '';
   for (const control of ['agent-profile-manage-open', 'agent-profile-import-sillytavern', 'agent-profile-import-openwebui']) {
     assert.ok(disclosure.includes(`id="${control}"`), `${control}を同じ段階表示へまとめてください`);

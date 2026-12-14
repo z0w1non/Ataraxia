@@ -1,4 +1,5 @@
 import { MODEL_REQUEST_PARAMETER_RULES } from '../domain/model-request-parameters.js';
+import { createUiControlElement } from './ui-control-catalog.js';
 
 const fields = Object.freeze([
   ['context_size', 'context_size', 256], ['max_tokens', 'max_tokens', 1],
@@ -17,8 +18,8 @@ export function createModelParameterFields({ document, grid, stopInput, translat
     const rule = MODEL_REQUEST_PARAMETER_RULES[name];
     const wrapper = document.createElement('div');
     wrapper.className = 'model-parameter-field';
-    const label = document.createElement('label');
-    const input = document.createElement('input');
+    const label = createUiControlElement(document, 'label');
+    const input = createUiControlElement(document, 'input');
     const id = `model-parameter-${name}`;
     label.htmlFor = id;
     label.textContent = translate(messages[`gui_param_${labelKey}`]);
@@ -34,7 +35,7 @@ export function createModelParameterFields({ document, grid, stopInput, translat
     input.setAttribute('data-tooltip', translate(messages[`gui_param_help_${labelKey}`]));
     wrapper.append(label, input);
     if (sliderStep !== null) {
-      const slider = document.createElement('input');
+      const slider = createUiControlElement(document, 'input');
       slider.id = `${id}-range`;
       slider.type = 'range'; slider.min = String(rule.min); slider.max = String(rule.max);
       slider.step = String(sliderStep); slider.setAttribute('aria-label', translate(messages[`gui_param_${labelKey}`]));
@@ -43,7 +44,7 @@ export function createModelParameterFields({ document, grid, stopInput, translat
       wrapper.append(slider);
       controls.set(name, { input, slider });
     } else {
-      const automaticButton = document.createElement('button');
+      const automaticButton = createUiControlElement(document, 'button');
       automaticButton.id = 'model-parameter-seed-auto';
       automaticButton.type = 'button';
       automaticButton.className = 'button-with-icon';
@@ -58,7 +59,7 @@ export function createModelParameterFields({ document, grid, stopInput, translat
     }
     grid.append(wrapper);
   }
-  const stopLabel = document.createElement('label');
+  const stopLabel = createUiControlElement(document, 'label');
   stopLabel.htmlFor = stopInput.id;
   stopLabel.textContent = translate(messages.gui_param_stop);
   stopInput.setAttribute('aria-label', translate(messages.gui_param_stop));

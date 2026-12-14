@@ -1,7 +1,7 @@
 export function createGuiSmokeWindowController(window, enabled, {
   schedule = setTimeout,
   cancel = clearTimeout,
-  inputVisibilityMs = 1000,
+  inputVisibilityMs = 180_000,
 } = {}) {
   let minimizeTimer;
   const cancelScheduledMinimize = () => {
@@ -23,6 +23,7 @@ export function createGuiSmokeWindowController(window, enabled, {
     prepareForInput({ minimizeAfterMs = inputVisibilityMs } = {}) {
       if (!enabled || window.isDestroyed()) return;
       this.prepareForDisplay();
+      window.show?.();
       window.focus();
       minimizeTimer = schedule(() => {
         minimizeTimer = undefined;

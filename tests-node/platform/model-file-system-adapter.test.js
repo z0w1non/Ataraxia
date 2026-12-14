@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { shouldRunNodeLinkOperationCase } from '../node-test-execution-partitions.js';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -52,7 +53,8 @@ test('model filesystem adapter lists supported files recursively, sorts paths, a
   ]);
 });
 
-test('model inventory skips a real directory symlink or junction without traversing it', async () => {
+test('model inventory skips a real directory symlink or junction without traversing it',
+  { skip: !shouldRunNodeLinkOperationCase() }, async () => {
   const ownerId = randomUUID().replaceAll('-', '');
   const tempRoot = await realpath(os.tmpdir());
   const ownedRoot = await mkdtemp(path.join(tempRoot, `ataraxia-model-discovery-${ownerId}-`));

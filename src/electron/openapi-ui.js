@@ -1,3 +1,6 @@
+import { createUiControlElement } from './ui-control-catalog.js';
+import { connectDialogFocusReturn } from './dialog-focus-return.js';
+
 export async function initializeOpenApiUi(document, bridge, translate = (value) => value) {
   const form = document.querySelector('#openapi-settings-form');
   const settingsInput = document.querySelector('#openapi-settings-json');
@@ -12,6 +15,7 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
   const deleteStatus = document.querySelector('#openapi-credential-delete-status');
   const deleteCancel = document.querySelector('#openapi-credential-delete-cancel');
   const deleteConfirm = document.querySelector('#openapi-credential-delete-confirm');
+  connectDialogFocusReturn(deleteDialog, () => credentialDelete.disabled ? schemeInput : credentialDelete);
   const discoverButton = document.querySelector('#openapi-discover');
   const operationSelect = document.querySelector('#openapi-operation-select');
   const schemaDisplay = document.querySelector('#openapi-operation-schema');
@@ -47,7 +51,7 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
     settingsInput.value = JSON.stringify(servers, null, 2);
     serverSelect.replaceChildren();
     for (const server of servers) {
-      const option = document.createElement('option'); option.value = server.id;
+      const option = createUiControlElement(document, 'option'); option.value = server.id;
       option.textContent = `${server.name}${server.enabled ? '' : translate('（無効）')}`; option.disabled = !server.enabled; serverSelect.append(option);
     }
     if (servers.some((server) => server.id === preferred && server.enabled)) serverSelect.value = preferred;
@@ -109,7 +113,7 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
     try {
       const result = await bridge.openApi.discover(server.id); operations = result.operations;
       operationSelect.replaceChildren(...operations.map((operation) => {
-        const option = document.createElement('option'); option.value = operation.operationId;
+        const option = createUiControlElement(document, 'option'); option.value = operation.operationId;
         option.textContent = `${operation.method} ${operation.path} — ${operation.title}`; return option;
       }));
       operationSelect.disabled = operations.length === 0; runButton.disabled = operations.length === 0;

@@ -24,7 +24,7 @@ test('Projectから知識メモ編集・各対応形式の取込を開き、revi
   assert.match(fileAdapter, /extensions: \['md', 'txt', 'pdf', 'zip', 'json', 'png'\]/u);
   assert.match(renderer, /knowledgeNoteImportCancel\.addEventListener\('click', cancel\)/u);
   assert.match(renderer, /knowledgeNoteImportForm\.addEventListener\('submit', submit\)/u);
-  assert.match(html, /<dialog id="knowledge-note-import-dialog" aria-labelledby="knowledge-note-import-title">/u);
+  assert.match(html, /<dialog id="knowledge-note-import-dialog" aria-labelledby="knowledge-note-import-title" class="ui-dialog">/u);
   assert.match(html, /id="knowledge-note-import-cancel" type="button" autofocus/u);
   assert.match(html, /id="knowledge-note-import-save" type="submit"/u);
 });

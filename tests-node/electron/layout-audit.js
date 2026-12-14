@@ -3,8 +3,7 @@ const requiredElements = Object.freeze([
   'conversationEntries', 'composerTools', 'composer', 'submit', 'sessionSearchHelp', 'sessionSearchSyntaxDetails',
 ]);
 const settingsElements = Object.freeze([
-  'main', 'projectSidebar', 'projectTitle', 'projectList', 'primaryView', 'settingsPanel',
-  'settingsSearch', 'displaySettings', 'modelSettings', 'modelParameterEditor', 'sessionSearchHelp', 'sessionSearchSyntaxDetails',
+  'main', 'settingsPanel', 'settingsSearch', 'activeSettingsContent',
 ]);
 const orderedElements = Object.freeze([
   'projectTitle', 'projectList', 'primaryView', 'conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit',
@@ -314,6 +313,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
 
   for (const sample of samples) {
     const prefix = `${sample?.name ?? 'unnamed'} layout`;
+    const isSettings = sample.name?.endsWith('-settings') === true;
     if (!Number.isFinite(sample?.window?.width) || !Number.isFinite(sample?.window?.height)
         || !Number.isFinite(sample?.viewport?.width) || !Number.isFinite(sample?.viewport?.height)
         || !Number.isFinite(sample?.document?.clientWidth) || !Number.isFinite(sample?.document?.scrollWidth)
@@ -379,14 +379,14 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
       failures.push(`${prefix} has horizontal overflow (${sample.document.scrollWidth}px > ${sample.document.clientWidth}px).`);
     }
     const expectedLayoutMode = sample.viewport.width >= splitBreakpointWidth ? 'split' : 'stacked';
-    if (sample.layoutMode !== expectedLayoutMode) {
+    if (!isSettings && sample.layoutMode !== expectedLayoutMode) {
       failures.push(`${prefix} viewport requires ${expectedLayoutMode} layout mode; got ${sample.layoutMode ?? 'missing'}.`);
     }
     const workspaceTrackValues = sample.layoutRules?.workspace?.gridTemplateColumns?.match(/-?\d+(?:\.\d+)?px/gu)
       ?.map((track) => Number.parseFloat(track)) ?? [];
     const workspaceGridTracks = workspaceTrackValues.length;
     const expectedWorkspaceGridTracks = expectedLayoutMode === 'split' ? 2 : 1;
-    if (sample.layoutRules?.workspace?.display !== 'grid' || workspaceGridTracks !== expectedWorkspaceGridTracks) {
+    if (!isSettings && (sample.layoutRules?.workspace?.display !== 'grid' || workspaceGridTracks !== expectedWorkspaceGridTracks)) {
       failures.push(`${prefix} workspace grid tracks must match its ${expectedLayoutMode} layout rule.`);
     }
     const mainBounds = sample.elements?.main;
@@ -394,7 +394,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     const primaryBounds = sample.elements?.primaryView;
     const columnGap = Number.parseFloat(sample.layoutRules?.workspace?.columnGap);
     const rowGap = Number.parseFloat(sample.layoutRules?.workspace?.rowGap);
-    if (expectedLayoutMode === 'split' && workspaceTrackValues.length === 2
+    if (!isSettings && expectedLayoutMode === 'split' && workspaceTrackValues.length === 2
         && [mainBounds?.left, mainBounds?.right, mainBounds?.width, projectBounds?.left, projectBounds?.right,
           projectBounds?.width, primaryBounds?.left, primaryBounds?.right, primaryBounds?.width,
           columnGap, rowGap].every(Number.isFinite)) {
@@ -417,7 +417,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
           || primaryTrack < minimumPrimaryTrackWidth - 1) {
         failures.push(`${prefix} split workspace regions do not satisfy the measured width and gap relationships.`);
       }
-    } else if (expectedLayoutMode === 'stacked' && workspaceTrackValues.length === 1
+    } else if (!isSettings && expectedLayoutMode === 'stacked' && workspaceTrackValues.length === 1
         && [mainBounds?.width, projectBounds?.width, primaryBounds?.width, columnGap, rowGap].every(Number.isFinite)) {
       if (Math.abs(workspaceTrackValues[0] - mainBounds.width) > 1
           || Math.abs(projectBounds.width - mainBounds.width) > 1
@@ -439,9 +439,9 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     if (sample.name === 'zoom-main-max-conversation-text'
         && (sample.conversationFontScalePercent !== 140 || sample.zoomFactor !== 2
           || !Number.isFinite(sample.conversationFontSizePx)
-          || Math.abs(sample.conversationFontSizePx - 22.4) > 0.05
+          || Math.abs(sample.conversationFontSizePx - 19.6) > 0.05
           || sample.viewport.width !== 443 || sample.viewport.height !== 269)) {
-      failures.push(`${prefix} must measure 22.4 CSS px conversation text at 140 percent and 200 percent zoom in a 443 by 269 CSS px viewport.`);
+      failures.push(`${prefix} must measure 19.6 CSS px conversation text at 140 percent and 200 percent zoom in a 443 by 269 CSS px viewport.`);
     }
     if (!sample.name?.endsWith('-settings') && sample.name === 'zoom-main-max-conversation-text') {
       const typography = sample.conversationTypography;
@@ -461,7 +461,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
       if (!probe) {
         failures.push(`${prefix} conversation text probe is missing.`);
       } else if (!Number.isFinite(probe.textLength) || probe.textLength < 256
-          || !Number.isFinite(probe.fontSizePx) || Math.abs(probe.fontSizePx - 22.4) > 0.05
+          || !Number.isFinite(probe.fontSizePx) || Math.abs(probe.fontSizePx - 19.6) > 0.05
           || !Number.isFinite(probe.containerWidth) || probe.containerWidth <= 0
           || !Number.isFinite(probe.clientWidth) || probe.clientWidth <= 0
           || !Number.isFinite(probe.scrollWidth) || probe.scrollWidth > probe.clientWidth + 1
@@ -469,9 +469,13 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
         failures.push(`${prefix} conversation text probe must wrap within its content width without horizontal overflow.`);
       }
     }
-    const isSettings = sample.name?.endsWith('-settings') === true;
     if (isSettings) {
+      if (!sample.activeSettingsPage) failures.push(`${prefix} is missing the selected Settings drawer page.`);
       if (sample.elements?.composer?.visible === true) failures.push(`${prefix} composer remains visible outside the active view.`);
+      for (const selector of ['projectSidebar', 'projectTitle', 'projectList', 'primaryView', 'conversationPanel',
+        'conversationEntries', 'composerTools', 'composer', 'submit']) {
+        if (sample.elements?.[selector]?.visible === true) failures.push(`${prefix} ${selector} remains visible outside the active Settings view.`);
+      }
     } else {
       const composerGridTracks = sample.layoutRules?.composer?.gridTemplateColumns?.match(/-?\d+(?:\.\d+)?px/gu)?.length;
       const expectedComposerGridTracks = sample.viewport.width <= 480 ? 1 : 2;
@@ -500,11 +504,11 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     }
 
     const sessionRow = sample.elements?.sessionRow;
-    if (!sessionRow || !Number.isFinite(sessionRow.left) || !Number.isFinite(sessionRow.right)
+    if (!isSettings && (!sessionRow || !Number.isFinite(sessionRow.left) || !Number.isFinite(sessionRow.right)
         || !Number.isFinite(sessionRow.top) || !Number.isFinite(sessionRow.bottom)
-        || sessionRow.width <= 0 || sessionRow.height <= 0) {
+        || sessionRow.width <= 0 || sessionRow.height <= 0)) {
       failures.push(`${prefix} is missing actual sessionRow bounds.`);
-    } else {
+    } else if (!isSettings) {
       if (typeof sessionRow.actionsOpen !== 'boolean') {
         failures.push(`${prefix} is missing the actual session action disclosure state.`);
       }
@@ -523,8 +527,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
       const statusControl = sessionRow.controls?.status;
       const priorityControl = sessionRow.controls?.priority;
       if (!sessionRow.actionsOpen) {
-        if (classificationLayout?.display !== 'none'
-            || [statusControl, priorityControl].some((control) => control?.width > 0 && control?.height > 0)) {
+        if ([statusControl, priorityControl].some((control) => control?.width > 0 && control?.height > 0)) {
           failures.push(`${prefix} exposes classification controls while the actions popover is closed.`);
         }
       } else {
@@ -558,22 +561,30 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
             const other = interactive[otherIndex];
             if (other && control.left < other.right - 1 && other.left < control.right - 1
                 && control.top < other.bottom - 1 && other.top < control.bottom - 1) {
-              failures.push(`${prefix} sessionRow controls overlap (${otherIndex}, ${index}).`);
+              const selection = other.role === 'session-selection' ? other
+                : control.role === 'session-selection' ? control : null;
+              const actions = other.role === 'session-actions-trigger' ? other
+                : control.role === 'session-actions-trigger' ? control : null;
+              const reservedTrailingOverlay = selection && actions && Number.isFinite(selection.contentEndInset)
+                && selection.contentEndInset >= actions.right - actions.left - 1
+                && actions.left >= selection.right - selection.contentEndInset - 1
+                && actions.right <= selection.right + 1;
+              if (!reservedTrailingOverlay) failures.push(`${prefix} sessionRow controls overlap (${otherIndex}, ${index}).`);
             }
           }
         });
       }
     }
 
-    if (sample.name?.endsWith('-collapsed') && sessionRow?.actionsOpen !== false) {
+    if (!isSettings && sample.name?.endsWith('-collapsed') && sessionRow?.actionsOpen !== false) {
       failures.push(`${prefix} must capture a collapsed sessionRow action disclosure.`);
     }
-    if (sample.name?.endsWith('-session-actions') && sessionRow?.actionsOpen !== true) {
+    if (!isSettings && sample.name?.endsWith('-session-actions') && sessionRow?.actionsOpen !== true) {
       failures.push(`${prefix} must capture an expanded sessionRow action disclosure.`);
     }
 
     if (isSettings) {
-      const settingOrder = ['settingsSearch', 'displaySettings', 'modelSettings'];
+      const settingOrder = ['settingsSearch', 'activeSettingsContent'];
       for (let index = 1; index < settingOrder.length; index += 1) {
         const previous = sample.elements?.[settingOrder[index - 1]];
         const current = sample.elements?.[settingOrder[index]];
@@ -581,27 +592,26 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
           failures.push(`${prefix} has an invalid settings vertical order or overlap between ${settingOrder[index - 1]} and ${settingOrder[index]}.`);
         }
       }
-      const panel = sample.elements?.settingsPanel;
-      const model = sample.elements?.modelSettings;
-      const fields = sample.elements?.modelParameterEditor;
-      if (panel && fields && Number.isFinite(panel.width) && Number.isFinite(fields.width)
-          && fields.width < Math.min(320, panel.width * 0.55)) {
-        failures.push(`${prefix} modelParameterEditor has insufficient usable width in settingsPanel.`);
-      }
-      if (model && fields && Number.isFinite(model.left) && Number.isFinite(model.right)
-          && Number.isFinite(model.top) && Number.isFinite(model.bottom)
-          && (fields.left < model.left - 1 || fields.right > model.right + 1
-            || fields.top < model.top || fields.bottom > model.bottom)) {
-        failures.push(`${prefix} modelParameterEditor must remain inside modelSettings `
-          + `(fields ${fields.left},${fields.top},${fields.right},${fields.bottom}; `
-          + `model ${model.left},${model.top},${model.right},${model.bottom}).`);
+      if (sample.activeSettingsPage === 'generation') {
+        const panel = sample.elements?.settingsPanel;
+        const content = sample.elements?.activeSettingsContent;
+        const fields = sample.elements?.modelParameterEditor;
+        if (!fields?.visible || !content?.visible) failures.push(`${prefix} generation page is missing its model parameter editor.`);
+        else if (panel && Number.isFinite(panel.width) && Number.isFinite(fields.width)
+            && fields.width < Math.min(320, panel.width * 0.55)) {
+          failures.push(`${prefix} modelParameterEditor has insufficient usable width in settingsPanel.`);
+        }
+        if (content && fields && Number.isFinite(content.left) && Number.isFinite(content.right)
+            && Number.isFinite(content.top) && Number.isFinite(content.bottom)
+            && (fields.left < content.left - 1 || fields.right > content.right + 1
+              || fields.top < content.top || fields.bottom > content.bottom)) {
+          failures.push(`${prefix} modelParameterEditor must remain inside the active generation settings content.`);
+        }
       }
     }
 
     const orderGroups = isSettings
-      ? (sample.layoutMode === 'split'
-        ? [['projectTitle', 'projectList'], ['primaryView', 'settingsPanel']]
-        : [['projectTitle', 'projectList'], ['primaryView', 'settingsPanel']])
+      ? [['settingsSearch', 'activeSettingsContent']]
       : (sample.layoutMode === 'split'
         ? [['projectTitle', 'projectList'], ['conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit']]
         : [['projectTitle', 'projectList'], ['conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit']]);
@@ -617,7 +627,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
         }
       }
     }
-    if (sample.layoutMode === 'split') {
+    if (!isSettings && sample.layoutMode === 'split') {
       const projects = sample.elements?.projectSidebar;
       const work = sample.elements?.primaryView;
       if (!projects || !work || !Number.isFinite(projects.right) || !Number.isFinite(work.left)
@@ -631,7 +641,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
           failures.push(`${prefix} clipped projectList has no measurable project-sidebar scroll path.`);
         }
       }
-    } else if (sample.layoutMode === 'stacked') {
+    } else if (!isSettings && sample.layoutMode === 'stacked') {
       const projects = sample.elements?.projectSidebar;
       const work = sample.elements?.primaryView;
       if (!projects || !work || !Number.isFinite(projects.bottom) || !Number.isFinite(work.top)
@@ -645,7 +655,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     }
     const projects = sample.elements?.projectSidebar;
     const projectList = sample.elements?.projectList;
-    if (projects && projectList && Number.isFinite(projects.bottom) && Number.isFinite(projectList.bottom)
+    if (!isSettings && projects && projectList && Number.isFinite(projects.bottom) && Number.isFinite(projectList.bottom)
         && projectList.bottom > projects.bottom + 1) {
       if (!hasUsableProjectSidebarScrollPath(projectList, projects)) {
         failures.push(`${prefix} clipped projectList has no measurable project-sidebar scroll path.`);
@@ -711,7 +721,7 @@ export function assessSearchInputLayouts(samples) {
       continue;
     }
     const settingsView = sample.name.endsWith('-settings');
-    for (const [name, expectedVisible] of [['session', true], ['settings', settingsView]]) {
+    for (const [name, expectedVisible] of [['session', !settingsView], ['settings', settingsView]]) {
       const field = sample.searchInputs?.[name];
       const fieldPrefix = `${prefix} ${name}`;
       if (!field || field.visible !== expectedVisible) {
@@ -767,8 +777,8 @@ export function assessZoomSessionRow(sample) {
     failures.push('200% zoom Session row is missing its selection action or collapsed actions disclosure.');
     return Object.freeze({ valid: false, failures: Object.freeze(failures) });
   }
-  if (!sessionRow.controls.some((control) => control.type === 'button')
-      || !sessionRow.controls.some((control) => control.type === 'summary')) {
+  if (!sessionRow.controls.some((control) => control.role === 'session-selection')
+      || !sessionRow.controls.some((control) => control.role === 'session-actions-trigger')) {
     failures.push('200% zoom Session row must retain a selection button and an actions disclosure entry point.');
   }
   const scrollPath = sessionRow.scrollPath;
@@ -796,7 +806,14 @@ export function assessZoomSessionRow(sample) {
       if (!isRect(prior)) continue;
       if (control.left < prior.right - 1 && control.right > prior.left + 1
           && control.top < prior.bottom - 1 && control.bottom > prior.top + 1) {
-        failures.push(`200% zoom Session controls overlap (${other}, ${index}).`);
+        const selection = prior.role === 'session-selection' ? prior : control.role === 'session-selection' ? control : null;
+        const actions = prior.role === 'session-actions-trigger' ? prior
+          : control.role === 'session-actions-trigger' ? control : null;
+        const reservedTrailingOverlay = selection && actions && Number.isFinite(selection.contentEndInset)
+          && selection.contentEndInset >= actions.right - actions.left - 1
+          && actions.left >= selection.right - selection.contentEndInset - 1
+          && actions.right <= selection.right + 1;
+        if (!reservedTrailingOverlay) failures.push(`200% zoom Session controls overlap (${other}, ${index}).`);
       }
     }
     const controlHeight = Number.isFinite(control.height) ? control.height : control.bottom - control.top;

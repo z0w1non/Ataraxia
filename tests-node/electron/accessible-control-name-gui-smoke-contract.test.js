@@ -6,6 +6,8 @@ test('可視Electron smokeは表示中の操作コントロールのアクセシ
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   assert.ok(source.includes('const accessibleNameAudit = await mainWindow.webContents.executeJavaScript'),
     '実Renderer DOMを調べるアクセシブル名監査を実行してください');
+  assert.match(source, /if \(!settingsPanel\.hidden\)[\s\S]{0,200}settings-close[\s\S]{0,300}const mainView = inspect\(true\)/u,
+    '前のsmoke操作が設定画面に残しても、生成画面へ戻してからmainViewを測定してください');
   assert.ok(source.includes("button, input, select, textarea, summary, a, [role=button], [role=tab]"),
     '標準操作要素と明示的roleを監査対象にしてください');
   assert.ok(source.includes('[role=option]') && source.includes('[role=treeitem]'),

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
+import { resolveSessionSubmenuPosition } from '../../src/electron/session-submenu-position.js';
 
 const rendererPath = new URL('../../src/electron/project-ui.js', import.meta.url);
 
@@ -15,14 +16,20 @@ function deferred() {
 function element(tagName = 'div') {
   const listeners = new Map();
   const styleValues = new Map();
+  const archivedList = { children: [], append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = [...children]; } };
+  const archivedDialog = { open: false, querySelector(selector) {
+    return selector === '[data-archived-session-list]' ? archivedList : null;
+  } };
   return {
-    tagName: tagName.toUpperCase(), open: false,
+    tagName: tagName.toUpperCase(), open: false, classList: { add() {} },
     children: [], dataset: {}, attributes: {}, listeners, style: {
       set position(value) { styleValues.set('position', value); },
       set positionArea(value) { styleValues.set('position-area', value); },
       set left(value) { styleValues.set('left', value); },
       set top(value) { styleValues.set('top', value); },
       set visibility(value) { styleValues.set('visibility', value); },
+      setProperty(name, value) { styleValues.set(name, value); },
       removeProperty(name) { styleValues.delete(name); },
       getPropertyValue(name) { return styleValues.get(name) ?? ''; },
     },
@@ -38,14 +45,18 @@ function element(tagName = 'div') {
     matches(selector) { return selector === ':popover-open' && this.popoverOpen; },
     getBoundingClientRect() { return { width: 240, height: 180 }; },
     focus() { this.focusCalls += 1; },
-    closest() { return { querySelector: () => this.archivedList }; },
-    archivedList: { children: [], replaceChildren(...children) { this.children = [...children]; } },
+    closest() { return this.projectRow; },
+    projectRow: { querySelector(selector) {
+      if (selector === '[data-archived-session-list]') return archivedList;
+      if (selector === '.archived-session-dialog') return this.archivedDialog;
+      return null;
+    }, archivedDialog, archivedList },
   };
 }
 
 async function createRendererHarness() {
   const source = await readFile(rendererPath, 'utf8');
-  const refreshFunction = source.match(/async function refreshSessions\(projectName, list\) \{[\s\S]*?\n\}/u)?.[0];
+  const refreshFunction = source.match(/async function refreshSessions\(projectName, list[\s\S]*?\) \{[\s\S]*?\n\}/u)?.[0];
   assert.ok(refreshFunction, '実RendererのProject Session一覧更新関数を読み取れること');
   const pending = [];
   const list = element();
@@ -55,7 +66,9 @@ async function createRendererHarness() {
     window: { innerWidth: 800, innerHeight: 600, ataraxia: { sessions: { list: () => {
       const request = deferred(); pending.push(request); return request.promise;
     } } } },
-    document: { createElement: (tagName) => element(tagName) },
+    document: { createElement: (tagName) => element(tagName),
+      getElementById: (id) => id.startsWith('archived-sessions-dialog-') ? list.projectRow.archivedDialog : null },
+    createUiControlElement: (documentRef, tagName) => { const control = documentRef.createElement(tagName); control.classList.add(`ui-${tagName}`); return control; },
     list,
     selectedSession: null,
     translate: (value) => value,
@@ -65,10 +78,11 @@ async function createRendererHarness() {
     applyProjectSessionFilter() {},
     setSessionWorkflowIndicator() {},
     isSessionWorkflowActive() { return false; },
+    resolveSessionSubmenuPosition,
     sessionListRefreshRevisions: new WeakMap(),
   };
   vm.runInNewContext(`${refreshFunction}\nglobalThis.refreshSessions = refreshSessions;`, sandbox);
-  return { refresh: sandbox.refreshSessions, pending, list };
+  return { refresh: sandbox.refreshSessions, pending, list, archivedList: list.projectRow.archivedList };
 }
 
 function session(id, title) {
@@ -120,13 +134,36 @@ test('遅れて完了した古いProject Session一覧更新は現在の行を�
   assert.equal(harness.list.children[0].children[0].children[0].textContent, '新しいSession');
 });
 
+test('プロジェクト行のセッション一覧には未アーカイブだけを置き、明示参照後に別dialogへ表示する', async () => {
+  const harness = await createRendererHarness();
+  const refresh = harness.refresh('Project', harness.list);
+  harness.pending[0].resolve([
+    { ...session('active-1', '通常セッション')[0], archived: false },
+    { ...session('archived-1', '保管セッション')[0], archived: true },
+  ]);
+  await refresh;
+
+  assert.deepEqual(harness.list.children.map((row) => row.children[0].dataset.sessionId), ['active-1'],
+    'プロジェクト行の一覧には通常セッションだけを描画する');
+  assert.deepEqual(harness.archivedList.children, [], '通常の一覧更新ではアーカイブ行を生成しない');
+
+  const showArchived = harness.refresh('Project', harness.list, { includeArchived: true });
+  harness.pending[1].resolve([
+    { ...session('active-1', '通常セッション')[0], archived: false },
+    { ...session('archived-1', '保管セッション')[0], archived: true },
+  ]);
+  await showArchived;
+  assert.deepEqual(harness.archivedList.children.map((row) => row.children[0].dataset.sessionId), ['archived-1'],
+    'アーカイブ済みセッションは別の参照先だけに描画する');
+});
+
 test('Project行は遅いプロフィール・Quick Request・Session取得を待たずに一覧へ表示する', async () => {
   const source = await readFile(rendererPath, 'utf8');
   const renderProjects = source.match(/async function renderProjects\(names, refreshRevision\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
   const clear = renderProjects.indexOf('projectList.replaceChildren()');
   const loop = renderProjects.indexOf('for (const name of names)');
   const mount = renderProjects.indexOf('projectList.append(item)');
-  const sessionsLoad = renderProjects.indexOf('refreshSessions(name, sessionList)');
+  const sessionsLoad = renderProjects.indexOf('void refreshSessions(name, sessionList)');
   assert.ok(clear >= 0 && clear < loop, '更新開始時に古い一覧を外してからProject行を作る');
   assert.ok(mount > loop && mount < sessionsLoad,
     'Session一覧取得を待たずProject名と行を一覧へ追加する');
@@ -162,6 +199,17 @@ test('検索中は一致したProject・Sessionだけを表示し、検索結果
   assert.equal(harness.projectRows[1].row.hidden, true);
   assert.equal(harness.recentEntries[0].row.hidden, true);
   assert.equal(harness.recentEntries[1].row.hidden, false);
+});
+
+test('アーカイブ済みSessionだけが検索一致した場合もProjectの参照操作を残す', async () => {
+  const harness = await createFilterHarness({ query: 'archived:true', matches: [
+    { projectName: 'Alpha', session: { id: 'archived-a1', archived: true } },
+  ] });
+  await harness.filter('archived:true', 1);
+  assert.equal(harness.projectRows[0].row.hidden, false,
+    'Sessionボタンがまだ描画されていなくても、該当Projectのアーカイブ参照経路を表示する');
+  assert.equal(harness.projectRows[0].entries.every(({ row }) => row.hidden), true,
+    'アーカイブ済みの検索一致で通常Session行を誤表示しない');
 });
 
 test('古いProject Session一覧取得の失敗を最新DOMへ反映しない', async () => {
@@ -218,7 +266,7 @@ test('Session行の右クリックは親Projectへ伝播せず、同じ操作Pop
   assert.equal(stopped, true, '右クリックが親Project操作へ伝播しない');
   assert.equal(actions.showPopoverCalls, 1, '右クリックからSessionの共有Popoverを開く');
   assert.equal(actions.style.getPropertyValue('position-area'), 'none');
-  assert.equal(actions.style.getPropertyValue('left'), '552px', '右端で画面内へ戻す');
+  assert.equal(actions.style.getPropertyValue('left'), '542px', '右端で画面内へ戻す');
   assert.equal(actions.style.getPropertyValue('top'), '412px', '下端で画面内へ戻す');
   assert.equal(actions.style.getPropertyValue('visibility'), '');
   assert.equal(trigger.focusCalls, 1, '開いたメニューの操作トリガーへフォーカスする');

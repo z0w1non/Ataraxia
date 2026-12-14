@@ -36,7 +36,7 @@ test('textareaのfocus枠を廃止し、設定面を会話面と同じ背景toke
 });
 
 test('選択中Sessionの文字色と面色は選択状態で同時に指定する', () => {
-  has(css, /\.project-sessions button\[data-session-select\]\[aria-pressed="true"\][\s\S]*?background:\s*var\(--accent-icon-hover[^;]*;[\s\S]*?color:\s*var\(--accent-text/su);
+  has(css, /\.project-sessions button\.ui-button\[data-session-select\]\[aria-pressed="true"\][\s\S]*?background:\s*var\(--accent-icon-hover[^;]*;[\s\S]*?color:\s*var\(--accent-text/su);
 });
 
 test('Project行は枠線なし、内側のProjectボタンとSessionボタンは全幅', () => {
@@ -47,7 +47,7 @@ test('Project行は枠線なし、内側のProjectボタンとSessionボタン�
   assert.ok(accordion.includes('panel.hidden = !expanded'));
   has(css, /#project-list li\s*\{[^}]*border:\s*0/su);
   has(css, /#project-list li\s*\{[^}]*background:\s*transparent/su);
-  has(css, /\.project-sessions button\[data-session-select\]\s*\{[^}]*background:\s*transparent/su);
+  has(css, /\.project-sessions button\.ui-button\[data-session-select\]\s*\{[^}]*background:\s*transparent/su);
   has(css, /\.project-accordion-trigger\s*\{[^}]*background:\s*transparent/su);
   has(css, /\.project-row:hover\s*\{[^}]*background:\s*var\(--icon-hover/su);
   has(css, /\.project-row\s+\.project-accordion-trigger:hover\s*\{[^}]*background:\s*transparent/su);
@@ -57,10 +57,10 @@ test('Project行は枠線なし、内側のProjectボタンとSessionボタン�
   assert.doesNotMatch(css, /\.project-row:focus-within\s+\.project-actions-trigger|\.project-actions-trigger\[aria-expanded="true"\]\s*\{[^}]*opacity:\s*1/u);
   assert.doesNotMatch(css, /\.project-row\s+\.project-actions-trigger\s*\{[^}]*opacity:\s*1/su);
   assert.ok(css.includes('.session-actions-trigger[aria-expanded="true"] { background: transparent; color: inherit; }'));
-  has(css, /#project-list \.project-sessions > ul > li:has\(> button\[data-session-select\]\[aria-pressed="true"\]\)[^}]*color:\s*var\(--accent-text/su);
-  has(css, /\.project-sessions button\[data-session-select\]\s*\{[^}]*padding:[^}]*1\.75rem/su);
+  has(css, /#project-list \.project-sessions > ul > li:has\(> button\.ui-button\[data-session-select\]\[aria-pressed="true"\]\)[^}]*color:\s*var\(--accent-text/su);
+  has(css, /\.project-sessions button\.ui-button\[data-session-select\]\s*\{[^}]*padding:[^}]*1\.75rem/su);
   has(css, /\.project-accordion-trigger[^}]*width:\s*100%/su);
-  has(css, /\.project-sessions button\[data-session-select\][^}]*width:\s*100%/su);
+  has(css, /\.project-sessions button\.ui-button\[data-session-select\][^}]*width:\s*100%/su);
   has(css, /\.icon-button\.project-create-icon\s*\{[^}]*border:\s*0/su);
   has(css, /\.project-actions-trigger, \.session-actions-trigger\s*\{[^}]*border:\s*0/su);
 });

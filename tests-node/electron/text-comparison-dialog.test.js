@@ -19,7 +19,7 @@ class FakeElement {
   append(child) { this.children.push(child); }
   replaceChildren(...children) { this.children = children; }
   showModal() { this.open = true; }
-  close() { this.open = false; void this.emit('close'); }
+  close(returnValue = '') { this.returnValue = returnValue; this.open = false; void this.emit('close'); }
   focus() { this.ownerDocument.activeElement = this; }
   setSelectionRange(start, end) { this.selection = [start, end]; }
   dispatchEvent(event) { void this.emit(event.type, event); }
@@ -56,6 +56,8 @@ test('compares edits without changing the draft, then applies only after explici
   assert.deepEqual(elements.draft.selection, [5, 5]);
   assert.equal(document.activeElement, elements.draft);
   assert.equal(elements.dialog.open, false);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(document.activeElement, elements.draft);
 });
 
 test('invalidates stale comparison after an edit and cancellation preserves the draft', async () => {

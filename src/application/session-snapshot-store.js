@@ -988,6 +988,16 @@ export function createSessionSnapshotStore({
     return serializeSessionMutation(input.sessionPath, () => cleanupOrphanBlobsCore(input));
   }
 
+  function listCheckpoints(input = {}) {
+    if (!input || typeof input.sessionPath !== 'string' || !input.sessionPath) return Promise.reject(new TypeError('Session path is required.'));
+    return serializeSessionMutation(input.sessionPath, () => listCheckpointsCore(input));
+  }
+
+  function getStorageUsage(input = {}) {
+    if (!input || typeof input.sessionPath !== 'string' || !input.sessionPath) return Promise.reject(new TypeError('Session path is required.'));
+    return serializeSessionMutation(input.sessionPath, () => getStorageUsageCore(input));
+  }
+
   return Object.freeze({ captureWorkspace, saveTurnSnapshot, getTurnSnapshot, restoreTurnSnapshot,
-    listCheckpoints: listCheckpointsCore, getStorageUsage: getStorageUsageCore, deleteCheckpoint, cleanupOrphanBlobs });
+    listCheckpoints, getStorageUsage, deleteCheckpoint, cleanupOrphanBlobs });
 }

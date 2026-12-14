@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSessionSnapshotManagementApplication } from '../../src/application/session-snapshot-management.js';
 
-function setup({ busy = false } = {}) {
+function setup({ busy = false, diagnostics = [], failures = [] } = {}) {
   const calls = [];
   const checkpoints = [{ checkpoint_name: 'Before release', query_entry_index: 4 }];
   const snapshotStore = {
@@ -17,8 +17,11 @@ function setup({ busy = false } = {}) {
     resolveSessionPath: (projectName, sessionId) => `/${projectName}/sessions/${sessionId}`,
     snapshotStore,
     isSessionBusy: () => busy,
+    createOperationId: () => `snapshot-operation-${diagnostics.length + failures.length + 1}`,
+    onDiagnostic: (event) => diagnostics.push(event),
+    onDiagnosticError: (event) => failures.push(event),
   });
-  return { application, calls };
+  return { application, calls, diagnostics, failures };
 }
 
 test('creates a named checkpoint only for an idle valid session and returns its inventory', async () => {
@@ -62,4 +65,33 @@ test('binds orphan cleanup to the count and byte total displayed for confirmatio
     expectedOrphanBlobCount: 2, expectedOrphanBlobBytes: 9 }]);
   await assert.rejects(application.cleanupOrphans({ projectName: 'Project', sessionId: 'session-a',
     expectedOrphanBlobCount: 2, expectedOrphanBlobBytes: -1 }), /confirmed orphan count/u);
+});
+
+test('correlates snapshot operation outcomes without including project or session identifiers', async () => {
+  const { application, diagnostics } = setup();
+  await application.list({ projectName: 'PrivateProject', sessionId: 'session-private' });
+  assert.deepEqual(diagnostics.map(({ operation, operationId, state }) => [operation, operationId, state]), [
+    ['list', 'snapshot-operation-1', 'started'], ['list', 'snapshot-operation-1', 'succeeded'],
+  ]);
+  assert.equal(JSON.stringify(diagnostics).includes('PrivateProject'), false);
+  assert.equal(JSON.stringify(diagnostics).includes('session-private'), false);
+});
+
+test('reports a stable error code with operation correlation and preserves the original rejection', async () => {
+  const diagnostics = [];
+  const failures = [];
+  const error = Object.assign(new Error('private file path'), { code: 'EPERM' });
+  const rejectingApp = createSessionSnapshotManagementApplication({
+    resolveSessionPath: () => '/private/path',
+    snapshotStore: { async listCheckpoints() { throw error; }, async saveTurnSnapshot() {}, async restoreTurnSnapshot() {},
+      async deleteCheckpoint() {}, async getStorageUsage() {}, async cleanupOrphanBlobs() {} },
+    createOperationId: () => 'op-eperm', onDiagnostic: (event) => diagnostics.push(event),
+    onDiagnosticError: (event) => failures.push(event),
+  });
+  await assert.rejects(rejectingApp.list({ projectName: 'PrivateProject', sessionId: 'session-private' }), (actual) => actual === error);
+  assert.equal(diagnostics.at(-1).state, 'failed');
+  assert.equal(diagnostics.at(-1).errorCode, 'EPERM');
+  assert.deepEqual(failures.map(({ operation, operationId, error: actual }) => [operation, operationId, actual]), [['list', 'op-eperm', error]]);
+  assert.equal(JSON.stringify(diagnostics).includes('private/path'), false);
+  assert.equal(JSON.stringify(diagnostics).includes('private file path'), false);
 });

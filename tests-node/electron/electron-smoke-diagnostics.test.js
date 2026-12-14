@@ -12,6 +12,12 @@ test('runtime diagnostics keep secure defaults and apply only explicitly request
     ['--enable-logging=stderr', '--js-flags=--jitless', 'app']);
 });
 
+test('GUIスモークは大きい失敗証跡を切らずに末尾ログから読み取る', async () => {
+  const source = await readFile(new URL('../run-electron-gui-smoke.js', import.meta.url), 'utf8');
+  assert.ok(source.includes("startupLog = (await readFile(path.join(userDataDirectory, 'logs', 'ataraxia-startup.jsonl'), 'utf8')).slice(-262144);"),
+    '最後の診断イベント全体を読み取れるようJSONL tailを256 KiB確保してください');
+});
+
 test('runtime smoke minimizes its window after recording visibility and restores it for second-instance activation', async () => {
   const source = await readFile(new URL('../run-electron-runtime-smoke.js', import.meta.url), 'utf8');
   assert.match(source, /window\.showInactive\(\);\s*console\.log\(JSON\.stringify\(\{ runtimeSmoke: 'ready',[\s\S]*?window\.minimize\(\);/u,
@@ -88,9 +94,11 @@ test('extracts Markdown DOM acceptance diagnostics from application logs on a GU
 test('extracts failed interaction names from the structured GUI failure event', () => {
   const log = JSON.stringify({ event: 'gui-smoke-check-failed', details: { failedChecks: {
     modelSettingsSaved: false, sessionCreated: true, modelFieldsPersisted: false,
-  } } });
+  }, focusDiagnostics: { resource: { openerFocusedBeforeOpen: false, dialogClosed: true,
+    composerUnchanged: true, focusReturned: false } } } });
   const detail = formatElectronSmokeFailure({ code: 1, startupLog: log });
   assert.ok(detail.includes('GUI smoke failed checks: modelSettingsSaved, modelFieldsPersisted'));
+  assert.match(detail, /Dialog focus diagnostic:.*"openerFocusedBeforeOpen":false.*"focusReturned":false/u);
 });
 
 test('keeps Project and Session profile geometry when a GUI acceptance gate fails', () => {
@@ -102,6 +110,63 @@ test('keeps Project and Session profile geometry when a GUI acceptance gate fail
   const detail = formatElectronSmokeFailure({ code: 1, startupLog: log });
   assert.match(detail, /Project Agent Profile diagnostic:.*"height":0/u);
   assert.match(detail, /Session Agent Profile diagnostic:.*"controlsDoNotOverlap":false/u);
+});
+
+test('extracts settings search, focus, and notification evidence from failed GUI acceptance logs', () => {
+  const log = JSON.stringify({ event: 'gui-smoke-check-failed', details: {
+    failedChecks: { settingsSearchWorks: false, viewTransitionFocusValid: false, projectDeleteSuccessAnnounced: false },
+    accessibleNameAudit: { projectSidebarHiddenInSettings: true, settingsDrawersOperated: false,
+      settingsDrawerStates: [{ pageId: 'generation', selected: true, pageVisible: true,
+        searchAlwaysVisible: true, generationVisible: false }], viewTransitionFocus: {
+      settings: { expectedId: 'settings-search', actualId: 'settings-close', focused: false },
+      conversation: { expectedId: 'conversation-request', actualId: 'project-session-search', focused: false },
+    } },
+    settingsSearch: { settingsViewVisible: true, valid: false, labelRoutesPassed: false,
+      labelRoutes: [{ name: 'theme', opened: true, competingGroupClosed: true, keyboardTargetFocused: false }],
+      scrollRestored: true, placements: [{ name: 'theme', reachable: false, rect: { top: -20 }, scrollTop: 400, maxScrollTop: 800 }] },
+    settingsDetailLayout: { available: false, valid: false, samples: [{ name: 'regular', viewport: { width: 1200 },
+      available: false, panelPresent: true, panelHidden: true, scrollportPresent: true, detailCount: 13,
+      valid: false, sections: [{ id: 'mcp', targetCount: 4, reachableCount: 3,
+        unreachableTargets: ['mcp-settings-json'] }, { id: '', targetCount: 0, hasNestedDetails: false,
+        pageState: { id: 'model-connection', hidden: true, rectCount: 0, activeTab: 'display' },
+        candidateTargets: [{ id: 'config-api-type', tag: 'SELECT', hidden: false, display: 'none', rectCount: 0 }] }] }] },
+    projectDeleteUiEvidence: { successAnnounced: false, selectionDiagnostics: {
+      projectStatusVisible: true, projectStatusContainsSuccess: true,
+    } },
+  } });
+  const detail = formatElectronSmokeFailure({ code: 1, startupLog: log });
+  assert.match(detail, /Settings search diagnostic:.*"settingsViewVisible":true.*"failedLabelRoutes":\["theme"\]/u);
+  assert.match(detail, /Settings detail layout diagnostic:.*"panelHidden":true.*"detailCount":13/u);
+  assert.match(detail, /Settings detail layout diagnostic:.*"unreachableTargets":\["mcp-settings-json"\]/u);
+  assert.match(detail, /Settings detail layout diagnostic:.*"candidateTargets":\[\{"id":"config-api-type"/u);
+  assert.match(detail, /Settings detail layout diagnostic:.*"pageState":\{"id":"model-connection","hidden":true,"rectCount":0,"activeTab":"display"\}/u);
+  assert.match(detail, /View transition focus diagnostic:.*"actualId":"settings-close"/u);
+  assert.match(detail, /View transition details diagnostic:.*"settingsDrawersOperated":false.*"generationVisible":false/u);
+  assert.match(detail, /Project deletion notification diagnostic:.*"successAnnounced":false.*"projectStatusVisible":true/u);
+});
+
+test('summarizes the session state behind conversation and preset GUI smoke failures', () => {
+  const log = JSON.stringify({ event: 'gui-smoke-check-failed', details: {
+    failedChecks: { sessionFlagsUpdated: false, recentSessionListRendered: false,
+      sessionParameterPresetSaved: false, conversationImported: false },
+    sessionFlags: { pinnedRendered: true, pinnedTimestampPreserved: true,
+      unreadRendered: false, unreadClearedOnOpen: false, activeListHasNoArchivedSession: true,
+      archiveSectionShowsSession: false, restoredToActiveList: true },
+    recentSessionNavigation: { rowCount: 0, selectedRowVisible: false },
+    sessionParameterPreset: { saved: false, expectedId: 'preset-a', selectedId: '@default',
+      roleOverrides: [{ role: 'Core' }], snapshot: null, persisted: null,
+      branchSelection: { selected_id: null } },
+    sessionPresetOptionFound: false, sessionPresetSaveEnabled: false, sessionPresetStatus: '',
+    conversationImport: { choiceShown: true, choiceSelected: true, metadata: { source_format: 'openwebui_export_json' },
+      entryBodies: ['Synthetic imported conversation'], sillyTavernJsonl: { uiImported: false },
+      ataraxiaJsonl: { uiImported: false }, libreChatJson: { uiImported: false } },
+    importedSessionTags: ['smoke', 'imported'], importedSessionPinned: true, importedSessionArchived: true,
+  } });
+  const detail = formatElectronSmokeFailure({ code: 1, startupLog: log });
+  assert.match(detail, /Session flags diagnostic:.*"unreadRendered":false/u);
+  assert.match(detail, /Recent session diagnostic:.*"rowCount":0/u);
+  assert.match(detail, /Session preset diagnostic:.*"saved":false.*"expectedSelected":false.*"roleOverrideCount":1/u);
+  assert.match(detail, /Conversation import diagnostic:.*"openWebUiSource":"openwebui_export_json".*"sillyTavernJsonlImported":false/u);
 });
 
 test('extracts concise failed interaction names from GUI smoke diagnostics', () => {

@@ -37,8 +37,11 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
         timeout-minutes: 10
-      - name: Run platform-independent contracts
+      - name: Run filesystem contracts without link creation
         run: npm run test:all
+        timeout-minutes: 1
+      - name: Run isolated link boundary cases
+        run: npm run test:all:links
         timeout-minutes: 1
       - name: Run complete suite in the Electron Node runtime
         run: npm run test:electron-node

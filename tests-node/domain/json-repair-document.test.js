@@ -14,17 +14,20 @@ test('accepts shipped settings templates while rejecting semantically invalid re
   assert.equal(validateJsonRepairSettingsDocument('config', config, config), true);
   assert.equal(validateJsonRepairSettingsDocument('config', { ...config, project_name: '../outside' }, config), false);
   assert.equal(validateJsonRepairSettingsDocument('config', { ...config, api_type: 'unknown' }, config), false);
-  assert.equal(validateJsonRepairSettingsDocument('config', { ...config, gui_font_scale: 1000 }, config), false);
-  assert.equal(validateJsonRepairSettingsDocument('config', { ...config, gui_font_scale: 85 }, config), false);
-  assert.equal(validateJsonRepairSettingsDocument('config', { ...config, gui_conversation_width: 26 }, config), false);
+  assert.equal(validateJsonRepairSettingsDocument('config', { ...config, gui: { ...config.gui, font_scale: 1000 } }, config), false);
+  assert.equal(validateJsonRepairSettingsDocument('config', { ...config, gui: { ...config.gui, font_scale: 85 } }, config), false);
+  assert.equal(validateJsonRepairSettingsDocument('config', { ...config, gui: { ...config.gui, conversation_width: 26 } }, config), false);
   assert.equal(validateJsonRepairSettingsDocument('config', { ...config, context_compression: {
     ...config.context_compression, trigger_tokens: 0,
   } }, config), false);
-  assert.equal(validateJsonRepairSettingsDocument('config', { ...config, mcp_servers: [{}] }, config), false);
+  assert.equal(validateJsonRepairSettingsDocument('config', { ...config, integrations: { ...config.integrations, mcp_servers: [{}] } }, config), false);
+  assert.equal(validateJsonRepairSettingsDocument('config', { ...config, koboldcpp: {
+    ...config.koboldcpp, server: { ...config.koboldcpp.server, port: 70000 },
+  } }, config, { validateParameters: validateModelRequestParameters }), false);
 });
 
 test('validates KoboldCpp endpoint, startup arguments, and numeric parameter invariants', async () => {
-  const settings = await readTemplate('koboldcpp-settings.json');
+  const settings = (await readTemplate('config.defaults.json')).koboldcpp;
   const validateSettings = (candidate) => validateJsonRepairSettingsDocument('kobold_settings', candidate, settings,
     { validateParameters: validateModelRequestParameters });
   assert.equal(validateSettings(settings), true);

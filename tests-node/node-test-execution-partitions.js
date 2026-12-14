@@ -1,0 +1,36 @@
+const linkOperationTests = Object.freeze([
+  Object.freeze({ file: 'application/cli-session-integration.test.js',
+    title: 'Node CLI runs a persisted Session through the shared Role, Workflow and Workspace Applications' }),
+  Object.freeze({ file: 'application/session-snapshot-store.test.js',
+    title: 'persists base and completed manifests with verified task, state, and workspace blob references' }),
+  Object.freeze({ file: 'application/session-snapshot-store.test.js',
+    title: 'restores a legacy absolute Windows workspace path from a verified snapshot as a portable relative path' }),
+  Object.freeze({ file: 'platform/model-file-system-adapter.test.js',
+    title: 'model inventory skips a real directory symlink or junction without traversing it' }),
+  Object.freeze({ file: 'platform/node-file-system-adapter.test.js',
+    title: 'copies snapshot blobs atomically with a byte ceiling and removes partial files on failure' }),
+]);
+
+function escapeRegex(value) { return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'); }
+
+export function selectNodeTestsForExecutionPartition({ partition = 'regular', testFiles } = {}) {
+  if (!['regular', 'links'].includes(partition)) throw new TypeError(`Unknown Node test execution partition: ${partition}`);
+  if (!Array.isArray(testFiles) || testFiles.some((file) => typeof file !== 'string')) {
+    throw new TypeError('Node test execution partition requires a test file list.');
+  }
+  const selectedLinks = linkOperationTests.filter(({ file }) => testFiles.includes(file));
+  const titles = selectedLinks.map(({ title }) => escapeRegex(title));
+  if (partition === 'links') {
+    return Object.freeze({ files: [...new Set(selectedLinks.map(({ file }) => file))].sort(),
+      namePattern: titles.length ? `(?:${titles.join('|')})$` : '(?!)', selectedTestCount: selectedLinks.length });
+  }
+  return Object.freeze({ files: [...testFiles],
+    namePattern: null,
+    selectedTestCount: null });
+}
+
+export function shouldRunNodeLinkOperationCase(environment = process.env) {
+  return environment?.ATARAXIA_TEST_EXECUTION_PARTITION === 'links';
+}
+
+export const NODE_TEST_LINK_OPERATION_CASES = linkOperationTests;

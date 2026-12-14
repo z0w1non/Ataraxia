@@ -2,15 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-test('Session管理操作の可視smokeは開示summaryを操作してから子操作を実行する', async () => {
+test('アーカイブ済みSessionの可視smokeはProject操作menuから専用dialogを開く', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const helper = source.match(/const openSessionActions = \(sessionId, list = row, open = true\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';
-  assert.match(helper, /trigger\?\.click\(\)/u,
-    'Popoverは利用者が使うアイコン操作でSession操作を開閉してください');
-  assert.match(helper, /\.project-archived-sessions[\s\S]{0,220}querySelector\(':scope > summary'\)\?\.click\(\)/u,
-    'アーカイブ一覧からの操作では親開示も操作してSession行へ到達してください');
-  assert.doesNotMatch(helper, /details\.open\s*=\s*true/u,
-    '非表示の管理操作をプログラムで直接展開しないでください');
+  const flow = source.match(/const archivedSessionsDialog = document\.querySelector\('#archived-sessions-dialog-\$\{smokeName\}'\)[\s\S]*?const archivedSessionSearchable/u)?.[0] ?? '';
+  assert.match(flow, /const archivedSessionsDialog = document\.querySelector\('#archived-sessions-dialog-\$\{smokeName\}'\)[\s\S]{0,180}const archivedList = archivedSessionsDialog\?\.querySelector\('\[data-archived-session-list\]'\)/u,
+    '共有dialog layerへ移した専用dialogと一覧をdocumentから特定してください');
+  assert.match(flow, /data-view-archived-sessions[\s\S]{0,300}archivedSessionsDialog\?\.open\s*===\s*true/u,
+    '利用者がプロジェクト操作から選んだときだけアーカイブ参照dialogを開いてください');
+  assert.match(flow, /activeListHasNoArchivedSession/u, '通常一覧からアーカイブ済みSessionが消えたことを確かめてください');
+  assert.match(flow, /archivedList\?\.querySelector/u, 'アーカイブSessionはdialog内の別一覧から操作してください');
+  assert.doesNotMatch(flow, /project-archived-sessions/u, '折りたたみ一覧を残さないでください');
+});
+
+test('アーカイブSession確認後にmodalを閉じてから他のfocus検査へ進む', async () => {
+  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = source.indexOf('const restoredToActiveList =');
+  const end = source.indexOf('const resourceOpenButton =', start);
+  const flow = source.slice(start, end);
+  assert.match(flow, /archivedSessionsDialog\.querySelector\('\[data-icon="dialog-close"\]'\)\.click\(\)/u,
+    'archive専用dialogの共通閉じるbuttonを実際に操作してください');
+  assert.match(flow, /await waitFor\(\(\) => !archivedSessionsDialog\.open\)/u,
+    'modalが閉じ切った後にMCPのfocus検査へ進んでください');
+  assert.match(flow, /const archiveDialogClosed = !archivedSessionsDialog\.open/u,
+    'アーカイブdialogの終了状態を受け入れ条件へ含めてください');
+  assert.match(flow, /const sessionFlagsUpdated[\s\S]*archiveDialogClosed/u,
+    'アーカイブ表示・検索・復元・modal終了をSession状態の合否へ含めてください');
 });
 
 test('Session状態smokeはdetailsではなく共有Popoverの表示状態を確認する', async () => {
@@ -123,14 +139,28 @@ test('Sessionプロフィールsmokeは親menuと横展開Popoverを開き各操
   const profileFlow = source.match(/const sessionProfilePlacements = \[\];[\s\S]*?const profileImportButton =/u)?.[0] ?? '';
   assert.match(profileFlow, /sessionActionsSummary\.click\(\)/u,
     'Sessionプロフィールの前に親「その他の操作」summaryを開いてください');
-  assert.match(profileFlow, /data-session-submenu-trigger="agent-profile"[\s\S]{0,500}sessionProfileTrigger\.click\(\)/u,
-    'Sessionプロフィールを右側のサブメニューから開いてください');
+  assert.match(profileFlow, /data-session-submenu-trigger="agent-profile"[\s\S]{0,500}sessionProfileTrigger\.focus\(\)/u,
+    'Sessionプロフィールは親Popover項目へのフォーカス・ホバー操作で開いてください');
+  assert.match(profileFlow, /sessionProfileTrigger\.dispatchEvent\(new PointerEvent\('pointerenter'/u,
+    '既にフォーカス済みのtriggerでも、利用者のhover経路からsubmenuを開いてください');
+  assert.doesNotMatch(profileFlow, /if\s*\(!sessionProfilePanel\.matches\(':popover-open'\)\)\s*sessionProfileTrigger\.click\(\)/u,
+    '親Popover配下のsubmenuをクリック開閉扱いにしないでください');
   assert.match(profileFlow, /revealSidebarControl\([\s\S]{0,100}sessionActionsSummary, 'session-actions-summary', sessionProfilePlacements\)/u,
     '親summaryのProject sidebar scroll到達性を実測してください');
-  assert.match(profileFlow, /revealSidebarControl\([\s\S]{0,120}sessionProfileSelect, 'select-' \+ name, sessionProfilePlacements\)/u,
-    'Sessionプロフィールselectのscroll到達性を実測してください');
-  assert.match(profileFlow, /revealSidebarControl\([\s\S]{0,120}sessionProfileSave, 'save-' \+ name, sessionProfilePlacements\)/u,
-    'Sessionプロフィール保存buttonのscroll到達性を実測してください');
+  assert.match(source, /const measureOverlayControl = async \(control, name, placements\)/u,
+    'Popover内のコントロールは画面内のオーバーレイ配置で測定してください');
+  assert.match(source, /const parentMenu = control\.closest\('\.session-management-menu'\)[\s\S]{0,450}parentMenu\.scrollTop \+= rect\.bottom - window\.innerHeight/u,
+    '画面端からはみ出したメニュー項目は親メニューのスクロール領域で到達可能にしてください');
+  assert.match(source, /control\.scrollIntoView\(\{ block: 'nearest', inline: 'nearest' \}\)/u,
+    '画面下端にある親メニュー項目を測定する前に、メニュー内部で可視化してください');
+  assert.match(source, /const viewportRoundingTolerance = 8;[\s\S]{0,500}rect\.bottom <= viewport\.bottom \+ viewportRoundingTolerance/u,
+    'ウィンドウ境界のDIP丸め誤差を測定許容幅として明示してください');
+  assert.match(profileFlow, /measureOverlayControl\([\s\S]{0,120}sessionProfileTrigger, 'session-profile-trigger', sessionProfilePlacements\)/u,
+    'Sessionプロフィールのsubmenu triggerをsidebar scrollportで測らないでください');
+  assert.match(profileFlow, /measureOverlayControl\([\s\S]{0,120}sessionProfileSelect, 'select-' \+ name, sessionProfilePlacements\)/u,
+    'SessionプロフィールselectをPopoverの表示配置で測定してください');
+  assert.match(profileFlow, /measureOverlayControl\([\s\S]{0,120}sessionProfileSave, 'save-' \+ name, sessionProfilePlacements\)/u,
+    'Sessionプロフィール保存buttonをPopoverの表示配置で測定してください');
   assert.match(profileFlow, /sessionProfilePlacements\.every\(\(placement\) => placement\.reachable\)/u,
     'Sessionプロフィールの親・子Popover triggerとselect/saveがscrollport内で到達可能か確認してください');
   assert.match(profileFlow, /sessionProfileLayoutValid/u,

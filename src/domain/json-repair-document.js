@@ -20,7 +20,7 @@ function matchesSeedShape(seed, value, prefix = 'settings') {
   return true;
 }
 
-function validateConfig(value) {
+function validateConfig(value, validateParameters) {
   if (value.api_type !== 'koboldcpp' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value.project_name)
       || typeof value.interface_language !== 'string' || !value.interface_language.trim()
       || typeof value.user_output_language !== 'string' || !value.user_output_language.trim()) return false;
@@ -28,10 +28,10 @@ function validateConfig(value) {
   if (!Number.isSafeInteger(value.json_indent) || value.json_indent < 0 || value.json_indent > 8
       || !Number.isSafeInteger(value.json_retry_limit) || value.json_retry_limit < -1
       || typeof value.json_pretty !== 'boolean'
-      || !['system', 'light', 'dark'].includes(value.gui_theme)
-      || !Number.isSafeInteger(value.gui_font_scale) || value.gui_font_scale < 80 || value.gui_font_scale > 140 || value.gui_font_scale % 10 !== 0
-      || !Number.isSafeInteger(value.gui_conversation_width) || value.gui_conversation_width < 25 || value.gui_conversation_width > 100 || value.gui_conversation_width % 5 !== 0
-      || typeof value.gui_reduce_motion !== 'boolean' || typeof value.gui_auto_scroll !== 'boolean'
+      || !record(value.gui) || !['system', 'light', 'dark'].includes(value.gui.theme)
+      || !Number.isSafeInteger(value.gui.font_scale) || value.gui.font_scale < 80 || value.gui.font_scale > 140 || value.gui.font_scale % 10 !== 0
+      || !Number.isSafeInteger(value.gui.conversation_width) || value.gui.conversation_width < 25 || value.gui.conversation_width > 100 || value.gui.conversation_width % 5 !== 0
+      || typeof value.gui.reduce_motion !== 'boolean' || typeof value.gui.auto_scroll !== 'boolean'
       || !record(value.gui) || !Number.isSafeInteger(value.gui.recent_sessions_max)
       || value.gui.recent_sessions_max < 0) return false;
   const compression = value.context_compression;
@@ -39,14 +39,14 @@ function validateConfig(value) {
   if (compression.enabled && (!Number.isSafeInteger(compression.trigger_tokens) || compression.trigger_tokens < 1
       || !Number.isSafeInteger(compression.target_tokens) || compression.target_tokens < 1
       || typeof compression.role !== 'string' || !compression.role.trim())) return false;
-  if (!record(value.web_search) || typeof value.web_search.enabled !== 'boolean'
-      || typeof value.web_search.endpoint !== 'string' || !Number.isSafeInteger(value.web_search.maximum_results)
-      || value.web_search.maximum_results < 1 || value.web_search.maximum_results > 20) return false;
+  if (!record(value.integrations) || !record(value.integrations.web_search) || typeof value.integrations.web_search.enabled !== 'boolean'
+      || typeof value.integrations.web_search.endpoint !== 'string' || !Number.isSafeInteger(value.integrations.web_search.maximum_results)
+      || value.integrations.web_search.maximum_results < 1 || value.integrations.web_search.maximum_results > 20) return false;
   try {
-    validateMcpServerCatalog(value.mcp_servers);
-    validateOpenApiServerCatalog(value.openapi_servers);
+    validateMcpServerCatalog(value.integrations.mcp_servers);
+    validateOpenApiServerCatalog(value.integrations.openapi_servers);
   } catch { return false; }
-  return true;
+  return validateKoboldSettings(value.koboldcpp, validateParameters);
 }
 
 function validateKoboldSettings(value, validateParameters) {
@@ -88,6 +88,6 @@ function validateKoboldSettings(value, validateParameters) {
 
 export function validateJsonRepairSettingsDocument(kind, value, seed, { validateParameters } = {}) {
   if (!['config', 'kobold_settings'].includes(kind) || !matchesSeedShape(seed, value)) return false;
-  if (kind === 'config') return validateConfig(value);
+  if (kind === 'config') return validateConfig(value, validateParameters);
   return validateKoboldSettings(value, validateParameters);
 }

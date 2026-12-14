@@ -12,6 +12,7 @@ import { createSessionSnapshotStore } from '../application/session-snapshot-stor
 import { createSessionSnapshotManagementApplication } from '../application/session-snapshot-management.js';
 import { createSessionRecoveryManagementApplication } from '../application/session-recovery-management.js';
 import { createModelSettingsApplication, validateModelRequestParameters } from '../application/model-settings-application.js';
+import { migrateKoboldCppConfig } from '../application/koboldcpp-config-migration.js';
 import { createModelParameterPresetApplication } from '../application/model-parameter-preset-application.js';
 import { createSessionModelParameterPresetApplication } from '../application/session-model-parameter-preset-application.js';
 import { createAgentProfileApplication } from '../application/agent-profile-application.js';
@@ -107,9 +108,30 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     hashText: hashUtf8Sha256, testRegex: createNodeBoundedRegexMatcher(),
   });
 
-  const modelSettingsPath = resolveConfiguredPath(pathApi, configurationRoot, applicationConfig.koboldcpp_settings_path, 'koboldcpp-settings.json');
-  const modelSettings = await readOrFallback(fileSystem, modelSettingsPath,
-    pathApi.join(repositoryRoot, 'configs', 'koboldcpp-settings.json'));
+  const defaults = await fileSystem.readJson(pathApi.join(repositoryRoot, 'configs', 'config.defaults.json'));
+  const legacyModelSettingsPath = resolveConfiguredPath(pathApi, configurationRoot,
+    applicationConfig.koboldcpp_settings_path, 'koboldcpp-settings.json');
+  let legacyModelSettings;
+  if (!Object.hasOwn(applicationConfig, 'koboldcpp')) {
+    try { legacyModelSettings = await fileSystem.readJson(legacyModelSettingsPath); }
+    catch (error) { if (error?.code !== 'ENOENT') throw error; }
+  }
+  const configMigration = migrateKoboldCppConfig({ defaults, savedConfiguration: applicationConfig,
+    legacySettings: legacyModelSettings });
+  for (const key of Object.keys(applicationConfig)) delete applicationConfig[key];
+  Object.assign(applicationConfig, configMigration.configuration);
+  if (configMigration.needsPersist) {
+    await fileSystem.ensureDirectory(configurationRoot);
+    await fileSystem.writeJsonAtomically(configurationPath, applicationConfig);
+    if (configMigration.importedLegacySettings || configMigration.removedLegacyPath) {
+      const defaultLegacySettingsPath = pathApi.resolve(userDataRoot, 'koboldcpp-settings.json');
+      if (pathApi.resolve(legacyModelSettingsPath) === defaultLegacySettingsPath) {
+        const legacyFile = await fileSystem.inspectPath(legacyModelSettingsPath);
+        if (legacyFile?.isFile && !legacyFile.isSymbolicLink) await fileSystem.deleteFile(legacyModelSettingsPath);
+      }
+    }
+  }
+  const modelSettings = applicationConfig.koboldcpp;
   const modelSettingsApplication = createModelSettingsApplication({
     settings: modelSettings,
     pathApi: paths.pathApi,
@@ -117,8 +139,10 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     createId,
     resolveCompletionConfig: (candidate) => createModelCompletionConfig(applicationConfig, candidate),
     saveSettings: async (candidate) => {
-      await fileSystem.ensureDirectory(pathApi.dirname(modelSettingsPath));
-      await fileSystem.writeJsonAtomically(modelSettingsPath, candidate);
+      const updatedConfig = { ...applicationConfig, koboldcpp: candidate };
+      await fileSystem.writeJsonAtomically(configurationPath, updatedConfig);
+      for (const key of Object.keys(applicationConfig)) delete applicationConfig[key];
+      Object.assign(applicationConfig, updatedConfig);
     },
   });
   const parameterPresetCatalog = await fileSystem.readJson(pathApi.join(repositoryRoot, 'configs', 'model-parameter-presets.json'));

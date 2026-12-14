@@ -5,11 +5,12 @@ import { readFile } from 'node:fs/promises';
 const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
 const projectUi = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+const conversationEntryRenderer = await readFile(new URL('../../src/electron/conversation-entry-renderer.js', import.meta.url), 'utf8');
 const runTaskIcon = await readFile(new URL('../../assets/ui-icons/run-task.svg', import.meta.url), 'utf8');
 const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 
 test('ショートカットはHelpメニューから開くモーダルにまとめ、初期画面のProject/Session導線を優先する', () => {
-  assert.match(html, /<dialog id="keyboard-shortcuts-dialog"[^>]*aria-labelledby="keyboard-shortcuts-title">/u);
+  assert.match(html, /<dialog id="keyboard-shortcuts-dialog"[^>]*aria-labelledby="keyboard-shortcuts-title"[^>]*class="ui-dialog">/u);
   assert.match(html, /id="keyboard-shortcuts-help"/u);
   assert.match(styles, /#project-sidebar\s*\{[^}]*max-height:\s*min\(40vh,\s*28rem\);[^}]*overflow-y:\s*auto;/su);
 });
@@ -53,7 +54,7 @@ test('不要な見出しとProject/Sessionの導入案内を画面から除く',
 });
 
 test('送信buttonを依頼入力欄と同じComposer領域に置き、補助UIが押し下げない', () => {
-  assert.match(html, /<form id="conversation-form" novalidate>[\s\S]*?<div id="conversation-composer-row">\s*<textarea id="conversation-request"[\s\S]*?<button id="conversation-submit" class="icon-button" data-icon="run-task" type="submit" aria-label="依頼を送信" data-tooltip="依頼を送信して処理を開始します" disabled><\/button>\s*<\/div>\s*<label id="prompt-inspection-option">[\s\S]*?<button id="prompt-inspection-open"[^>]*>今回の検査内容を表示<\/button>\s*<section id="request-queue-panel"[\s\S]*?<\/section>\s*<button id="continue-reporter" class="icon-button icon-button-standard-tone" data-icon="continue-response" type="submit" formnovalidate[^>]*><\/button>\s*<fieldset id="workspace-reference-tools"/u);
+  assert.match(html, /<form id="conversation-form" novalidate>[\s\S]*?<div id="conversation-composer-row">\s*<textarea id="conversation-request"[\s\S]*?<button id="conversation-submit" class="icon-button ui-button" data-icon="run-task" type="submit" aria-label="依頼を送信" data-tooltip="依頼を送信して処理を開始します" disabled><\/button>\s*<\/div>\s*<label id="prompt-inspection-option" class="ui-label">[\s\S]*?<button id="prompt-inspection-open"[^>]*>今回の検査内容を表示<\/button>\s*<section id="request-queue-panel"[\s\S]*?<\/section>\s*<button id="continue-reporter" class="icon-button icon-button-standard-tone ui-button" data-icon="continue-response" type="submit" formnovalidate[^>]*><\/button>\s*<fieldset id="workspace-reference-tools"/u);
   assert.match(projectUi, /canContinueReporter\(session\.projectName, session\.id\)/u);
   assert.match(projectUi, /continueReporter \? translate\('回答の続きを作成してください。'\)/u);
   assert.match(projectUi, /event\.submitter === continueReporterButton/u);
@@ -78,10 +79,10 @@ test('送信SVGの描画形状をviewBox中央へ移動し、送信button内の�
 });
 
 test('textareaと数値入力はフォーカス時に枠線やoutlineを強調しない', () => {
-  assert.match(styles, /input\[type="number"\]:focus-visible,\s*textarea:focus-visible\s*\{[^}]*outline:\s*0;/su);
-  assert.match(styles, /input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="range"\]\):not\(:disabled\):focus:not\(\[type="number"\]\)/u);
-  assert.match(styles, /\.search-input:focus-within,\s*textarea:focus:not\(:disabled\),\s*input\[type="number"\]:focus:not\(:disabled\)\s*\{[^}]*border-color:\s*var\(--border/u);
-  assert.match(styles, /\.search-input:focus-within,\s*textarea:focus:not\(:disabled\),\s*input\[type="number"\]:focus:not\(:disabled\)\s*\{[^}]*border-color:\s*var\(--border/u,
+  assert.match(styles, /input\.ui-input\[type="number"\]:focus-visible,\s*textarea\.ui-textarea:focus-visible\s*\{[^}]*outline:\s*0;/su);
+  assert.match(styles, /input\.ui-input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="range"\]\):not\(:disabled\):focus:not\(\[type="number"\]\)/u);
+  assert.match(styles, /\.search-input:focus-within,\s*textarea\.ui-textarea:focus:not\(:disabled\),\s*input\.ui-input\[type="number"\]:focus:not\(:disabled\)\s*\{[^}]*border-color:\s*var\(--border/u);
+  assert.match(styles, /\.search-input:focus-within,\s*textarea\.ui-textarea:focus:not\(:disabled\),\s*input\.ui-input\[type="number"\]:focus:not\(:disabled\)\s*\{[^}]*border-color:\s*var\(--border/u,
     '検索バーとテキストエリアに同じ中立フォーカス境界を適用してください');
 });
 
@@ -97,9 +98,9 @@ test('Composerの補助操作はラベルを隠してアクセシブルなSVGア
     assert.match(button[0], new RegExp(`aria-label="${label}"`, 'u'));
     assert.equal(button[1], '', `${label}は可視文字ではなくアイコンにしてください`);
   }
-  assert.match(html, /id="settings-view-toggle" class="icon-button icon-button-standard-tone"/u,
+  assert.match(html, /id="settings-view-toggle" class="icon-button icon-button-standard-tone ui-button"/u,
     '設定ボタンも標準配色の共通アイコンボタンを使ってください');
-  assert.match(styles, /button\.icon-button-standard-tone\s*\{[^}]*background:\s*var\(--surface/u,
+  assert.match(styles, /button\.ui-button\.icon-button-standard-tone\s*\{[^}]*background:\s*var\(--surface/u,
     '続き生成ボタンの通常色を設定ボタンと揃えてください');
 });
 
@@ -109,7 +110,7 @@ test('GUI smokeは選択SessionをProject名 / Session名の形式で確認す�
 });
 
 test('動きを減らす設定時は新しい回答への自動追従も瞬間移動へ切り替える', () => {
-  assert.match(projectUi, /guiDisplaySettings\.autoScroll\)\s*conversationList\.lastElementChild\?\.scrollIntoView\(\{\s*block:\s*'end',\s*behavior:\s*guiDisplaySettings\.reduceMotion\s*\?\s*'instant'\s*:\s*'smooth'/u);
+  assert.match(conversationEntryRenderer, /autoScroll\)\s*conversationList\.lastElementChild\?\.scrollIntoView\(\{\s*block:\s*'end',\s*behavior:\s*reduceMotion\s*\?\s*'instant'\s*:\s*'smooth'/u);
   assert.match(styles, /html\[data-reduce-motion="true"\]\s+\*,\s*html\[data-reduce-motion="true"\]\s+\*::before,\s*html\[data-reduce-motion="true"\]\s+\*::after\s*\{[^}]*scroll-behavior:\s*auto\s*!important/su);
   assert.match(styles, /transition-duration:\s*0s\s*!important/u,
     '動きを減らす設定では1フレーム未満の遷移も作らず、状態色を瞬時に反映してください');

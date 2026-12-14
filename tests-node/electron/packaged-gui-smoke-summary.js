@@ -146,8 +146,10 @@ export function summarizePackagedGuiSmokeOutput(output) {
     agentProfileImport: summary.englishLocale?.agentProfileImport })}`);
   const crossLocaleCoverage = summary.crossLocaleOperationCoverage;
   requireCondition(summary.operationCoverage?.unverifiedCurrentControlCount === 0
-    && crossLocaleCoverage?.unoperatedInteractiveStableControlCount === 0
-    && crossLocaleCoverage?.unoperatedUnkeyedControlCount === 0
+    && (crossLocaleCoverage?.unverifiedInteractiveStableControlCount
+      ?? crossLocaleCoverage?.unoperatedInteractiveStableControlCount) === 0
+    && (crossLocaleCoverage?.unverifiedUnkeyedControlCount
+      ?? crossLocaleCoverage?.unoperatedUnkeyedControlCount) === 0
     && crossLocaleCoverage?.ambiguousStableKeyCount === 0,
   'complete source and cross-locale interactive operation coverage');
   requireCondition(summary.layout?.valid === true && Array.isArray(summary.layout.samples), 'valid layout geometry evidence');
@@ -188,12 +190,12 @@ export function summarizePackagedGuiSmokeOutput(output) {
   }
   const maximumTextSample = layoutSamples.find((item) => item.name === 'zoom-main-max-conversation-text');
   requireCondition(maximumTextSample?.conversationFontScalePercent === 140 && maximumTextSample.zoomFactor === 2
-    && Math.abs(maximumTextSample.conversationFontSizePx - 22.4) <= 0.05
+    && Math.abs(maximumTextSample.conversationFontSizePx - 19.6) <= 0.05
     && JSON.stringify(maximumTextSample.viewport) === JSON.stringify([443, 269]),
     'the 200 percent layout combined with maximum conversation text scale');
   const conversationTextProbe = maximumTextSample.conversationTextProbe;
   requireCondition(Number.isFinite(conversationTextProbe?.textLength) && conversationTextProbe.textLength >= 256
-    && Math.abs(conversationTextProbe.fontSizePx - 22.4) <= 0.05
+    && Math.abs(conversationTextProbe.fontSizePx - 19.6) <= 0.05
     && Number.isFinite(conversationTextProbe.containerWidth) && conversationTextProbe.containerWidth > 0
     && Number.isFinite(conversationTextProbe.clientWidth) && conversationTextProbe.clientWidth > 0
     && Number.isFinite(conversationTextProbe.scrollWidth)

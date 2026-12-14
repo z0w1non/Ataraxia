@@ -62,7 +62,8 @@ test('ordinary Electron startup acquires the native lock before importing the GU
   assert.ok(bootstrap.indexOf("process.argv.includes('--collect-diagnostics')") < lockPosition);
   assert.match(bootstrap, /if \(!lock\.acquired\)[\s\S]*?application-secondary-instance-exit[\s\S]*?return;/u);
   assert.match(bootstrap, /resolveElectronConfigPath\(\{ argv: process\.argv, userDataRoot/u);
-  assert.match(main, /readJsonFallback\(fileSystem, applicationConfigPath/u);
+  assert.match(main, /fileSystem\.readJson\(applicationConfigPath\)/u);
+  assert.match(main, /migrateKoboldCppConfig\(\{ defaults: jsonRepairTemplateSeeds\.config/u);
   assert.match(main, /writeJsonAtomically\(applicationConfigPath,/u);
   assert.doesNotMatch(main, /path\.join\(userDataRoot, 'config\.json'\)/u,
     '外部指定された設定pathの読込・保存をuserData既定pathへ戻さないでください');
@@ -164,6 +165,7 @@ test('every packaged smoke lane and the full test suite run in the recurring cro
   assert.match(workflow, /macos-latest/u);
   assert.match(workflow, /ubuntu-latest/u);
   assert.match(workflow, /npm run test:all/u);
+  assert.match(workflow, /npm run test:all:links/u);
   assert.match(workflow, /smoke:workspace-embedding-loopback/u);
   assert.match(workflow, /smoke:packaged-electron/u);
   assert.match(workflow, /ATARAXIA_KEEP_TEST_EVIDENCE: '1'/u);

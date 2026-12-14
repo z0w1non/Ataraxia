@@ -14,9 +14,9 @@ test('Session行は名称とアイコンを横並びにし、Popover内の状態
   assert.match(styles, /\.project-sessions ul\s*\{[^}]*display:\s*flex/su);
   assert.match(styles, /#project-list\s+\.project-sessions\s*>\s*ul\s*>\s*li\s*>\s*\[data-session-select\][\s\S]{0,120}grid-column:\s*1\s*;/su);
   assert.match(styles, /\.session-actions-trigger\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/su);
-  assert.match(styles, /\.project-sessions button\[data-session-select\]:hover\s*\{[^}]*background:\s*var\(--icon-hover/u);
-  assert.match(styles, /\.project-sessions button\[data-session-select\]\[aria-pressed="true"\]:hover\s*\{[^}]*background:\s*var\(--accent-pressed/u);
-  assert.match(styles, /button\[data-session-select\]\s*>\s*span,[\s\S]{0,160}background:\s*transparent/su);
+  assert.match(styles, /\.project-sessions button\.ui-button\[data-session-select\]:hover\s*\{[^}]*background:\s*var\(--icon-hover/u);
+  assert.match(styles, /\.project-sessions button\.ui-button\[data-session-select\]\[aria-pressed="true"\]:hover\s*\{[^}]*background:\s*var\(--accent-pressed/u);
+  assert.match(styles, /button\.ui-button\[data-session-select\]\s*>\s*span,[\s\S]{0,160}background:\s*transparent/su);
   assert.match(styles, /\.session-management-menu\[popover\][\s\S]{0,1000}position:\s*fixed/su);
 });
 
@@ -25,7 +25,11 @@ test('右クリックとその他の操作ボタンは同じセッションPopov
   assert.match(renderer, /item\.addEventListener\('contextmenu',[\s\S]{0,300}event\.preventDefault\(\)[\s\S]{0,160}event\.stopPropagation\(\)[\s\S]{0,500}sessionActions\.showPopover\(\)/u);
   assert.match(renderer, /sessionActionsSummary\.setAttribute\('popovertarget',\s*sessionActions\.id\)/u);
   assert.match(renderer, /sessionActions\.addEventListener\('toggle',[\s\S]{0,140}sessionActionsSummary\.setAttribute\('aria-expanded'/u);
-  assert.match(renderer, /sessionActions\.style\.positionArea\s*=\s*'none'[\s\S]{0,500}sessionActions\.showPopover\(\)/u);
+  assert.match(renderer, /sessionActionsAnchorRect\s*=\s*\{ left: event\.clientX,[\s\S]{0,180}sessionActions\.showPopover\(\)/u);
+  assert.match(renderer, /const positionSessionActions\s*=\s*\(anchorRect\)\s*=>\s*\{[\s\S]{0,300}resolveSessionSubmenuPosition\(anchorRect,\s*sessionActions\.getBoundingClientRect\(\)/u,
+    'Sessionメニューを画面境界に収める共有配置関数を使ってください');
+  assert.match(renderer, /sessionActions\.addEventListener\('toggle',[\s\S]{0,900}positionSessionActions\(sessionActionsAnchorRect\s*\?\?\s*sessionActionsSummary\.getBoundingClientRect\(\)\)/u,
+    'ボタン操作で開くSessionメニューを起点とviewportに合わせて配置してください');
   assert.ok(renderer.includes('dataset.renameSession'), 'セッション名変更操作をメニューへ復元してください');
   assert.ok(renderer.includes('dataset.deleteSession'), 'セッション削除操作をメニューへ復元してください');
   assert.match(styles, /button-with-icon\[data-icon="rename-session"\]::before\s*\{[^}]*rename-session\.svg/u);

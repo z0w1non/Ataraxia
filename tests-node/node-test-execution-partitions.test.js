@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { NODE_TEST_LINK_OPERATION_CASES, selectNodeTestsForExecutionPartition,
+  shouldRunNodeLinkOperationCase } from './node-test-execution-partitions.js';
+
+const files = [
+  'application/cli-session-integration.test.js',
+  'application/session-snapshot-store.test.js',
+  'platform/model-file-system-adapter.test.js',
+  'platform/node-file-system-adapter.test.js',
+  'application/ordinary.test.js',
+];
+
+test('通常partitionからリンク操作ケースだけを除外し、専用partitionへ限定する', () => {
+  const regular = selectNodeTestsForExecutionPartition({ partition: 'regular', testFiles: files });
+  const links = selectNodeTestsForExecutionPartition({ partition: 'links', testFiles: files });
+  assert.deepEqual(links.files, files.slice(0, 4));
+  assert.equal(regular.namePattern, null);
+  assert.match(links.namePattern, /\)\$$/u);
+});
+
+test('専用partitionは実ファイルシステムでリンクを作る5ケースだけを指定する', () => {
+  const { namePattern } = selectNodeTestsForExecutionPartition({ partition: 'links', testFiles: files });
+  const matched = [
+    'Node CLI runs a persisted Session through the shared Role, Workflow and Workspace Applications',
+    'persists base and completed manifests with verified task, state, and workspace blob references',
+    'restores a legacy absolute Windows workspace path from a verified snapshot as a portable relative path',
+    'model inventory skips a real directory symlink or junction without traversing it',
+    'copies snapshot blobs atomically with a byte ceiling and removes partial files on failure',
+  ];
+  for (const title of matched) assert.equal(new RegExp(namePattern, 'u').test(title), true, title);
+  assert.equal(new RegExp(namePattern, 'u').test('ordinary deterministic test'), false);
+});
+
+test('未知partitionを拒否する', () => {
+  assert.throws(() => selectNodeTestsForExecutionPartition({ partition: 'elevated-everything', testFiles: files }), /partition/u);
+});
+
+test('リンク操作は専用partitionが明示された場合だけ有効にする', () => {
+  assert.equal(shouldRunNodeLinkOperationCase({}), false);
+  assert.equal(shouldRunNodeLinkOperationCase({ ATARAXIA_TEST_EXECUTION_PARTITION: 'regular' }), false);
+  assert.equal(shouldRunNodeLinkOperationCase({ ATARAXIA_TEST_EXECUTION_PARTITION: 'links' }), true);
+});
+
+test('リンクpartitionの各ケース名は実在するtest declarationと一致する', async () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  for (const { file, title } of NODE_TEST_LINK_OPERATION_CASES) {
+    const source = await readFile(path.join(root, file), 'utf8');
+    assert.ok(source.includes(`test('${title}'`), `Missing link test case: ${title}`);
+  }
+});
+
+test('開発手順は通常suiteとリンク操作suiteを別々の権限で実行する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const [instructions, policy] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'AGENTS.md'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'tests-node', 'EVIDENCE_RETENTION.md'), 'utf8'),
+  ]);
+  assert.match(instructions, /npm run test:all[\s\S]{0,100}npm run test:all:links/u);
+  assert.match(instructions, /後者だけ `require_escalated`/u);
+  assert.match(policy, /GUID付きtest fixture内にhardlink/u);
+  assert.match(policy, /npm run test:all:links/u);
+  assert.match(policy, /通常suite全体を昇格しない/u);
+});

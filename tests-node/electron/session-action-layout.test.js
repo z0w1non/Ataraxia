@@ -31,6 +31,8 @@ test('Session操作メニューはProjectと同じ共有メニュースタイル
     'メニュー項目は身元・会話・復帰点・プロンプト・設定・削除の順でグループ化してください');
   assert.match(css, /\.project-context-menu\.session-management-menu\[popover\]:popover-open\s*\{[^}]*max-inline-size:\s*min\(24rem/su,
     'Sessionの外枠をProjectと同じ寸法・パネル規則にしてください');
+  assert.match(css, /\.project-context-menu\.session-management-menu\[popover\]:popover-open\s*\{[^}]*max-block-size:\s*min\(72vh,[^}]*overflow-y:\s*auto/su,
+    '画面下端に開いたSessionコンテキストメニューは内部スクロールで全項目へ到達できるようにしてください');
   assert.match(css, /\.project-context-menu\[popover\]\s+\.session-menu-group\s*>\s*button/u,
     'グループ内操作にもProject共通の枠線なしボタン規則を適用してください');
 });
@@ -72,6 +74,8 @@ test('Sessionのその他操作はアイコンと即時ツールチップで示�
   assert.match(renderer, /sessionActionsSummary\.dataset\.tooltip\s*=\s*translate\('その他の操作'\)/u);
   assert.doesNotMatch(renderer, /sessionActionsSummary\.textContent\s*=\s*translate\('その他の操作'\)/u);
   assert.ok(/\.icon-button\[data-icon="more"\][\s\S]{0,180}mask-image:\s*url\(["']?\.\.\/\.\.\/assets\/ui-icons\/more\.svg/u.test(css), '共有SVGアイコンを描画してください');
-  assert.match(renderer, /projectActionsMenu\.append\(importConversationButton,\s*importPromptPresetsButton,\s*promptVersionsButton,[\s\S]{0,160}quickRequestManageButton\)/u);
-  assert.match(renderer, /sessionsSection\.append\(sessionList,\s*archivedSessions,\s*projectProfileDetails\)/u);
+  assert.match(renderer, /projectActionsMenu\.append\(archivedSessionsButton,\s*importConversationButton,\s*importPromptPresetsButton,\s*promptVersionsButton,[\s\S]{0,160}quickRequestManageButton\)/u);
+  assert.match(renderer, /sessionsSection\.append\(sessionList,\s*projectProfileDetails\)/u);
+  assert.match(renderer, /archivedSessionsDialog\.classList\.add\('archived-session-dialog'\)/u);
+  assert.match(renderer, /archivedSessionsButton\.dataset\.viewArchivedSessions\s*=\s*''/u);
 });

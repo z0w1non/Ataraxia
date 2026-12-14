@@ -195,7 +195,7 @@ async function writeArtifact(outputPath, artifact) {
 }
 
 async function createSettings({ executable, model, port, options, startupParameters }) {
-  const settings = parseJson(await readFile(path.join(repositoryRoot, 'configs', 'koboldcpp-settings.json'), 'utf8'), 'KoboldCpp settings');
+  const settings = parseJson(await readFile(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8'), 'Application config').koboldcpp;
   settings.server.host = '127.0.0.1';
   settings.server.port = port;
   settings.server.model_id = 'ataraxia-live-workflow-e2e';
@@ -272,7 +272,6 @@ async function main() {
   let logger;
   let port;
   let settings;
-  let settingsPath;
   let workflowSettingsPath;
   let configPath;
   let applicationConfig;
@@ -284,15 +283,14 @@ async function main() {
     logger = createDiagnosticLogger({ logDirectory: path.join(userDataRoot, 'logs'), pathApi: platformPaths.pathApi });
     port = await choosePort();
     settings = await createSettings({ executable, model, port, options, startupParameters });
-    settingsPath = path.join(userDataRoot, 'koboldcpp-settings.json');
     workflowSettingsPath = path.join(userDataRoot, 'workflow-settings.json');
     configPath = path.join(userDataRoot, 'config.json');
     await mkdir(userDataRoot, { recursive: true });
-    await writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
     await writeFile(workflowSettingsPath, await readFile(path.join(repositoryRoot, 'configs', 'workflow-settings.json')),
       { flag: 'wx' });
     applicationConfig = {
-      api_type: 'koboldcpp', koboldcpp_settings_path: settingsPath,
+      ...parseJson(await readFile(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8'), 'Application config'),
+      api_type: 'koboldcpp', koboldcpp: settings,
       workflow_settings_path: workflowSettingsPath, agent_harness_path: path.join(repositoryRoot, 'configs', 'agent-harness.json'),
       project_name: projectName, resources_root: path.join(repositoryRoot, 'data'), resources_user: 'default-user',
       json_retry_limit: 1, context_compression: { enabled: false }, llm_input_format: 'json',

@@ -5,13 +5,15 @@ import { readFile } from 'node:fs/promises';
 const read = (relative) => readFile(new URL(relative, import.meta.url), 'utf8');
 
 test('conversation body menu sends the exact selected body and distinguishes user, final answer and role result', async () => {
-  const source = await read('../../src/electron/project-ui.js');
-  assert.match(source, /item\.dataset\.tokenCountBody\s*=\s*entry\.body/u);
-  assert.match(source, /entry\.kind\s*===\s*'user_query'\s*\?\s*'user_query'\s*:\s*'final_answer'/u);
-  assert.match(source, /resultText\.dataset\.tokenCountBody\s*=\s*roleResult\.result\.role_text/u);
-  assert.match(source, /resultText\.dataset\.tokenCountSourceKind\s*=\s*'role_result'/u);
-  assert.match(source, /countConversationBodyTokens\(count,\s*tokenBody,\s*sourceKind\)/u);
-  assert.match(source, /countBodyTokens\(\{\s*text,\s*sourceKind\s*\}\)/u);
+  const [entryRenderer, renderer] = await Promise.all([
+    read('../../src/electron/conversation-entry-renderer.js'), read('../../src/electron/project-ui.js'),
+  ]);
+  assert.match(entryRenderer, /item\.dataset\.tokenCountBody\s*=\s*entry\.body/u);
+  assert.match(entryRenderer, /entry\.kind\s*===\s*'user_query'\s*\?\s*'user_query'\s*:\s*'final_answer'/u);
+  assert.match(entryRenderer, /resultText\.dataset\.tokenCountBody\s*=\s*roleResult\.result\.role_text/u);
+  assert.match(entryRenderer, /resultText\.dataset\.tokenCountSourceKind\s*=\s*'role_result'/u);
+  assert.match(renderer, /countConversationBodyTokens\(count,\s*tokenBody,\s*sourceKind\)/u);
+  assert.match(renderer, /countBodyTokens\(\{\s*text,\s*sourceKind\s*\}\)/u);
 });
 
 test('message token count reports running, busy, success and failure without generation or conversation writes', async () => {

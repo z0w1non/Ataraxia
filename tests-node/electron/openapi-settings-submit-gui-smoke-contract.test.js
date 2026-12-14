@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 test('OpenAPI設定の可視smokeは実保存buttonを操作して最終statusを確認する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const start = source.indexOf("const settings = document.querySelector('#openapi-settings-json')");
-  const end = source.indexOf('return { controlsPresent: true, settingsRequiredFieldRejected', start);
+  const end = source.indexOf('return { controlsPresent: true, settingsPanelVisible', start);
   const operation = source.slice(start, end);
   assert.ok(start >= 0 && end > start, 'OpenAPI設定smoke操作を特定してください');
   assert.ok(operation.includes("document.querySelector('#openapi-settings-save')") && operation.includes('settingsSave.click()'),

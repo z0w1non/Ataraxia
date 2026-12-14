@@ -39,7 +39,8 @@ function createHarness() {
     isSessionWorkflowActive: () => false,
     translate: (text) => text,
     formatUi: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
-    document: { createElement: (tagName) => ({ tagName, dataset: {}, children: [], append(...children) { this.children.push(...children); } }) },
+    document: { createElement: (tagName) => ({ tagName, dataset: {}, children: [], classList: { add() {} }, append(...children) { this.children.push(...children); } }) },
+    createUiControlElement: (documentRef, tagName) => { const element = documentRef.createElement(tagName); element.classList.add(`ui-${tagName}`); return element; },
     window: { ataraxia: { sessions: { getCommandApprovals: () => { const item = deferred(); pending.push(item); return item.promise; } } } },
   };
   vm.runInNewContext(`${loadingSource}\n${refreshSource}\nglobalThis.refresh = refreshCommandApprovals;`, sandbox);

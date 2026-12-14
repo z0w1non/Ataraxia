@@ -21,6 +21,30 @@ test('Session一覧の各表示経路が遅延会話読込のread-only GUI受入
   assert.ok(main.includes('sessionHoverPreviewResult') && main.includes('conversationUnchanged')
     && main.includes("sendInputEvent({ type: 'mouseMove'"));
   assert.ok(main.includes('positionedToRight') && main.includes('hiddenOnLeave') && main.includes('contentClearedOnLeave'));
+  assert.ok(main.includes('stateReady') && main.includes('requestVisible') && main.includes('responseVisible'),
+    'プレビュー本文が未表示のとき状態・依頼・回答のどこで失敗したか記録してください');
+  assert.ok(main.includes('previewQueryCount') && main.includes('expectedResponseExists'),
+    '合成会話で期待回答がプレビュー対象に残っているか本文なしで診断してください');
+  assert.ok(main.includes('targetHovered') && main.includes('targetTopmostAtSample') && main.includes('documentFocused'),
+    'native pointerを送った後のtarget hover・前面要素・Window focusを診断してください');
+  assert.match(main, /const sessionHoverPreviewBooleanKeys = \['shown',[\s\S]{0,350}sessionHoverPreviewBooleanKeys\.every\(\(key\) => sessionHoverPreviewResult\[key\] === true\)/u,
+    '診断objectを合否フラグとして扱わず、boolean契約だけで判定してください');
+  assert.match(main, /const projectAccordion = session\.closest\('li\[data-project-name\]'\)\?\.querySelector\('\[data-project-accordion\]'\)[\s\S]{0,300}getClientRects\(\)\.length === 0/u,
+    '閉じたProjectアコーディオンを展開してからSession previewの矩形を採取してください');
+  assert.match(main, /session\.scrollIntoView\(\{ block: 'center', inline: 'nearest' \}\)[\s\S]{0,260}Date\.now\(\) \+ 8000/u,
+    '表示中のProject配下でSessionをスクロールし、レイアウト確定を十分待ってから矩形を検査してください');
+  assert.ok(main.includes('ancestorVisibility'), '対象が隠れている場合の祖先表示状態を診断してください');
+  assert.match(main, /const sessionHoverTarget = await mainWindow\.webContents\.executeJavaScript\(`\(async \(\) => \{[\s\S]{0,280}settingsPanel\.hidden[\s\S]{0,180}settings-close/u,
+    'プロジェクト欄を操作する前に設定画面を閉じ、生成画面の表示状態へ戻してください');
+  assert.match(main, /let currentSession;[\s\S]{0,500}currentSession = \[\.\.\.document\.querySelectorAll\([\s\S]{0,220}button\.dataset\.sessionId === expectedSessionId[\s\S]{0,120}button\.isConnected/u,
+    '非同期会話取得中のProject再描画後に、接続中のSession行を取り直してください');
+  assert.match(main, /document\.elementFromPoint\(\$\{sessionHoverTarget\.x\},\s*\$\{sessionHoverTarget\.y\}\)/u,
+    'main processのSession座標をRendererの診断へシリアライズしてください');
+  assert.ok(main.includes('conversationResult.chatGptZipImportedSessionId')
+    && main.includes('Question from synthetic ChatGPT ZIP') && main.includes('Answer from synthetic ChatGPT ZIP'),
+  '依頼と回答が存在する独立した合成Sessionをプレビューへ使ってください');
+  assert.match(main, /const candidates = \[\.\.\.document\.querySelectorAll\('#project-list > li\[data-project-name="\$\{smokeName\}"\] \[data-session-select\]'\)\][\s\S]{0,850}hasExpectedRequest[\s\S]{0,250}hasExpectedResponse[\s\S]{0,250}session = button/u,
+    '画面上のSessionから依頼・回答の両方を持つfixtureを選択してください');
   assert.ok(main.includes('sessionHoverPreview: sessionHoverPreviewPassed'), 'プレビュー結果をGUI smokeの必須判定へ加えてください');
   assert.match(report, /sessionHoverPreview: result\.sessionHoverPreviewPassed === true/u);
   assert.match(packageParser, /summary\.sessionHoverPreview === true/u);

@@ -11,6 +11,7 @@ test('実入力前は復元してfocusし、猶予後に自動最小化する', 
     isDestroyed: () => false,
     isMinimized: () => minimized,
     restore: () => { calls.push('restore'); minimized = false; },
+    show: () => calls.push('show'),
     minimize: () => { calls.push('minimize'); minimized = true; },
     focus: () => calls.push('focus'),
   };
@@ -20,10 +21,10 @@ test('実入力前は復元してfocusし、猶予後に自動最小化する', 
   });
   controller.prepareForDisplay();
   controller.prepareForInput();
-  assert.deepEqual(calls, ['restore', 'focus']);
-  assert.equal(timers[0].delay, 1000);
+  assert.deepEqual(calls, ['restore', 'show', 'focus']);
+  assert.equal(timers[0].delay, 180_000);
   timers[0].callback();
-  assert.deepEqual(calls, ['restore', 'focus', 'minimize']);
+  assert.deepEqual(calls, ['restore', 'show', 'focus', 'minimize']);
 });
 
 test('実表示検査を開始すると自動最小化timerを取り消す', () => {
@@ -49,6 +50,17 @@ test('複合GUI操作ではfocusを保てる可視時間を呼び出し単位で
   });
   controller.prepareForInput({ minimizeAfterMs: 30_000 });
   assert.equal(timers[0].delay, 30_000);
+});
+
+test('GUI smokeの全入力区間は長い実操作中にWindowを自動最小化しない', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(main, /prepareForInput\(\{\s*minimizeAfterMs:\s*(?:[1-9]\d{0,4}|30_000)\s*\}\)/u,
+    '長いGUI操作を含む区間に30秒以下の自動最小化猶予を設定しないでください');
+  assert.match(main, /prepareForInput\(\{ minimizeAfterMs: 180_000 \}\)/u,
+    'GUI実操作区間はsmoke全体の期限まで表示とOS focusを保ってください');
+  const source = await readFile(new URL('../../src/electron/gui-smoke-window-controller.js', import.meta.url), 'utf8');
+  assert.match(source, /inputVisibilityMs = 180_000/u,
+    '呼出し側の既定focus猶予も短時間でWindowを最小化しないよう統一してください');
 });
 
 test('可視性確認後の自動操作区間ではGUI smokeだけを最小化する', () => {
@@ -109,11 +121,21 @@ test('GUI smokeは初期可視状態を記録してから自動操作区間だ�
   assert.equal((main.match(/guiSmokeWindowController\?\.prepareForInput\(\);/gu) ?? []).length, 9,
     '手動最小化・GUIフォーカス喪失後の9つの実入力列すべてに復元処理を対応させてください');
   const conversationInput = main.indexOf('guiSmokeWindowController?.prepareForInput();', initialVisibility);
-  const conversationRestore = main.indexOf('guiSmokeWindowController?.prepareForInput({ minimizeAfterMs: 30_000 });', conversationInput);
+  const conversationRestore = main.indexOf('guiSmokeWindowController?.prepareForInput({ minimizeAfterMs: 180_000 });', conversationInput);
   const conversationOperation = main.indexOf('const conversationResult = await mainWindow.webContents.executeJavaScript', conversationRestore);
   assert.ok(conversationInput > initialVisibility && conversationRestore > conversationInput
       && conversationOperation > conversationRestore,
     '実キーボード操作後の会話dialog操作前に復元してfocusを保ってください');
+});
+
+test('GUI smokeはダイアログ・focus検証を始める前に実Windowを入力可能状態にする', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const runStart = main.indexOf('async function runGuiSmoke(');
+  const runBodyStart = main.indexOf('try {', runStart);
+  const firstRendererOperation = main.indexOf('await mainWindow.webContents.executeJavaScript', runBodyStart);
+  const prepareInput = main.indexOf('guiSmokeWindowController?.prepareForInput({ minimizeAfterMs: 180_000 })', runBodyStart);
+  assert.ok(runStart >= 0 && runBodyStart >= 0 && prepareInput > runBodyStart && prepareInput < firstRendererOperation,
+    '非アクティブ表示のまま操作を始めず、GUI smoke全体の期限まで入力可能な状態を保ってください');
 });
 
 test('会話分岐マップの実表示状態・focus検証前に手動最小化を解除する', async () => {

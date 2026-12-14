@@ -14,7 +14,7 @@ test('the local smoke wrapper has finite per-lane deadlines and terminates child
     '長時間のcommand runner smokeだけ専用期限へ分離してください');
   assert.match(wrapper, /PACKAGED_SMOKE_TIMEOUT_MS\s*=\s*150_000/u,
     '95秒の最新package laneにpackaging・cleanupの変動余裕を加え、2分を上限にしてください');
-  assert.match(wrapper, /GUI_SMOKE_TIMEOUT_MS\s*=\s*110_000/u,
+  assert.match(wrapper, /GUI_SMOKE_TIMEOUT_MS\s*=\s*190_000/u,
     '内部GUI期限にcleanup時間を加えた外側期限を使ってください');
   assert.match(wrapper, /PRUNE_TIMEOUT_MS\s*=\s*2_500/u,
     '実測1,739 msの証拠整理を完了できる2.5秒上限を使ってください');

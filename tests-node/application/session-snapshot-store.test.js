@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { shouldRunNodeLinkOperationCase } from '../node-test-execution-partitions.js';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { lstat, mkdir, mkdtemp, readFile, realpath, readdir, rm, writeFile } from 'node:fs/promises';
@@ -158,7 +159,8 @@ test('removes a newly copied blob when the filesystem reports content that fails
   assert.equal(blobs.size, 0);
 });
 
-test('persists base and completed manifests with verified task, state, and workspace blob references', async () => {
+test('persists base and completed manifests with verified task, state, and workspace blob references',
+  { skip: !shouldRunNodeLinkOperationCase() }, async () => {
   const ownerId = randomUUID().replaceAll('-', '');
   const tempRoot = await realpath(tmpdir());
   const directory = await mkdtemp(path.join(tempRoot, `ataraxia-turn-snapshot-${ownerId}-`));
@@ -187,9 +189,22 @@ test('persists base and completed manifests with verified task, state, and works
     let nextId = 0;
     const adapter = createNodeFileSystemAdapter();
     let failMetadataWrite = false;
+    let pauseCheckpointManifestRead = false;
+    let checkpointManifestReadStarted;
+    let releaseCheckpointManifestRead;
+    const checkpointManifestReadGate = new Promise((resolve) => { releaseCheckpointManifestRead = resolve; });
+    const checkpointManifestReadStartedGate = new Promise((resolve) => { checkpointManifestReadStarted = resolve; });
     let availableBytes = 64n * 1024n * 1024n;
     const fileSystem = {
       ...adapter,
+      async readJson(filePath) {
+        if (pauseCheckpointManifestRead && filePath.includes('snapshot-checkpoint-')) {
+          pauseCheckpointManifestRead = false;
+          checkpointManifestReadStarted();
+          await checkpointManifestReadGate;
+        }
+        return adapter.readJson(filePath);
+      },
       async writeJsonAtomically(filePath, value) {
         if (failMetadataWrite && filePath === path.join(sessionPath, 'session.json')) {
           failMetadataWrite = false;
@@ -324,6 +339,18 @@ test('persists base and completed manifests with verified task, state, and works
     assert.equal(typeof store.deleteCheckpoint, 'function', 'Electron needs explicit checkpoint deletion');
     assert.equal(typeof store.cleanupOrphanBlobs, 'function', 'Electron needs confirmation-bound orphan cleanup');
     assert.deepEqual((await store.listCheckpoints({ sessionPath })).map((item) => item.checkpoint_name), ['Before release']);
+    pauseCheckpointManifestRead = true;
+    const checkpointListDuringRemoval = store.listCheckpoints({ sessionPath });
+    await checkpointManifestReadStartedGate;
+    const checkpointRemovalDuringRead = store.deleteCheckpoint({ sessionPath, checkpointName: 'Before release' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal((await lstat(checkpoint.manifest_path)).isFile(), true,
+      '一覧のmanifest読取中は削除を待機させてください');
+    releaseCheckpointManifestRead();
+    assert.deepEqual((await checkpointListDuringRemoval).map((item) => item.checkpoint_name), ['Before release']);
+    await checkpointRemovalDuringRead;
+    const checkpointRecreated = await store.saveTurnSnapshot({ sessionPath, stage: 'checkpoint', checkpointName: 'Before release' });
+    assert.equal(checkpointRecreated.manifest.checkpoint_name, 'Before release');
     const selectedCheckpoint = await store.getTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'checkpoint', checkpointName: 'Before release' });
     const restoredCheckpointConversation = structuredClone(candidateConversation);
     restoredCheckpointConversation.entries[0].active_candidate_id = completed.manifest.response_candidate_id;
@@ -377,7 +404,8 @@ test('persists base and completed manifests with verified task, state, and works
   assert.equal(await lstat(directory).then(() => true, () => false), false);
 });
 
-test('restores a legacy absolute Windows workspace path from a verified snapshot as a portable relative path', async () => {
+test('restores a legacy absolute Windows workspace path from a verified snapshot as a portable relative path',
+  { skip: !shouldRunNodeLinkOperationCase() }, async () => {
   const ownerId = randomUUID().replaceAll('-', '');
   const tempRoot = await realpath(tmpdir());
   const directory = await mkdtemp(path.join(tempRoot, `ataraxia-legacy-snapshot-${ownerId}-`));

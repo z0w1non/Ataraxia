@@ -14,7 +14,7 @@ function deferred() {
 
 function element() {
   return {
-    children: [], dataset: {}, attributes: {}, listeners: {}, hidden: false, textContent: '',
+    children: [], dataset: {}, attributes: {}, listeners: {}, classList: { add() {} }, hidden: false, textContent: '',
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = [...children]; },
     setAttribute(name, value) { this.attributes[name] = value; },
@@ -38,6 +38,7 @@ async function createRendererHarness(selectedSession = null) {
       const request = deferred(); pending.push(request); return request.promise;
     } } } },
     document: { createElement: () => element() },
+    createUiControlElement: (documentRef, tagName) => { const control = documentRef.createElement(tagName); control.classList.add(`ui-${tagName}`); return control; },
     recentSessionList, recentSessionDetails, recentSessionStatus,
     selectedSession,
     recentSessionRefreshRevision: 0,

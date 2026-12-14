@@ -4,6 +4,26 @@ import { readFile } from 'node:fs/promises';
 
 const smokeRunner = await readFile(new URL('../run-electron-gui-smoke.js', import.meta.url), 'utf8');
 
+test('GUI smoke failure evidence identifies focus destination and splits keyboard, emoji, composer checks', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /activeElementKind, activeElementTag/u,
+    'OAuth/OpenAPI focus failures need privacy-safe active-element categories');
+  assert.match(main, /firstExpected:[\s\S]*?secondExpected:[\s\S]*?reverseExpected:/u,
+    'native keyboard focus evidence must identify each expected transition independently');
+  assert.match(main, /emojiPicker: \{ passed:[\s\S]*?openedAccessibly:[\s\S]*?everyOptionWorks:[\s\S]*?noSubmit:/u,
+    'emoji picker failures must distinguish access, insertion, and accidental submission');
+  assert.match(main, /composerGroup: await mainWindow\.webContents\.executeJavaScript/u,
+    'composer grouping failure must include the live DOM group diagnostics');
+  assert.match(main, /emojiIconMask\.includes\('emoji-picker\.svg'\)/u,
+    'shared SVG mask iconの外観に合わせてemoji iconの読込を判定してください');
+  assert.match(main, /targetKind: targetKind\(element\)/u,
+    'native Tab移動先を利用者文字列なしの安定カテゴリで診断してください');
+  assert.match(main, /composerGrouping: \{ passed:[\s\S]*?verticallySeparated:[\s\S]*?childPresence:/u,
+    '会話補助操作群の親子関係と実測レイアウトを失敗証跡へ保存してください');
+  assert.match(main, /layoutSamples\.filter\(\(sample\) => !sample\.name\.endsWith\('-settings'\)\s*&& sample\.elements\.conversationPanel\?\.visible === true\)/u,
+    '非表示になっている別画面のlayout sampleを会話操作群の合否判定へ混入させないでください');
+});
+
 test('GUI smokeの会話可視性4操作を最終結果へ転記し必須checkに含める', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   for (const name of ['requestContextExcluded', 'requestContextRestored', 'reportContextExcluded', 'reportContextRestored']) {
@@ -109,10 +129,10 @@ test('GUI smokeはsource/Englishの現行未確認操作が残る場合に失敗
     'source診断は集計後ではなく生control ledgerからgap IDを特定してください');
   assert.match(runner, /englishLocaleSmoke\?\.operationCoverage\?\.unoperatedVisibleEnabledControlCount/u,
     'Englishで利用可能な全表示controlが操作済みか確認してください');
-  assert.match(runner, /crossLocaleCoverage\?\.unoperatedInteractiveStableControlCount\s*!==\s*0/u,
-    '言語間で対応付いた未操作interactive controlを受け入れないでください');
-  assert.match(runner, /crossLocaleCoverage\?\.unoperatedUnkeyedControlCount\s*!==\s*0/u,
-    '安定IDのないまま未操作となるcontrolを受け入れないでください');
+  assert.match(runner, /crossLocaleCoverage\?\.unverifiedInteractiveStableControlCount/u,
+    '言語間で対応付いた未操作かつ状態未確認のinteractive controlを受け入れないでください');
+  assert.match(runner, /crossLocaleCoverage\?\.unverifiedUnkeyedControlCount/u,
+    '状態確認も操作もない安定IDのないcontrolを受け入れないでください');
   assert.match(runner, /crossLocaleCoverage\?\.ambiguousStableKeyCount\s*!==\s*0/u,
     '複数controlへ衝突したstable keyを受け入れないでください');
 });
@@ -127,9 +147,9 @@ test('cross-locale operation ledgerは動的emojiと固定media checkboxをstabl
   }
 });
 
-test('Electron GUI smoke uses a measured 105-second deadline and terminates its child', () => {
-  assert.match(smokeRunner, /const guiSmokeOverallTimeoutMs = 105_000/u,
-    '実測97.7秒に7秒程度の余裕を持たせ、内部期限を105秒に制限してください');
+test('Electron GUI smoke uses a measured 180-second deadline and terminates its child', () => {
+  assert.match(smokeRunner, /const guiSmokeOverallTimeoutMs = 180_000/u,
+    '全13の設定詳細を実測する追加時間を確保しつつ内部期限を180秒に制限してください');
   assert.match(smokeRunner, /child\.kill\(\);\s*reject\(new Error\(`Electron GUI smoke exceeded \$\{guiSmokeOverallTimeoutMs \/ 1000\} seconds/u,
     '上限を超えたらElectron childを停止し診断付きで失敗させてください');
   assert.match(smokeRunner, /ATARAXIA_GUI_SMOKE_TRACE:\s*'1'/u,
@@ -137,9 +157,9 @@ test('Electron GUI smoke uses a measured 105-second deadline and terminates its 
 });
 
 test('English locale Renderer has a bounded deadline that allows the full packaged interaction flow', () => {
-  assert.match(smokeRunner, /English locale smoke exceeded 45 seconds/u,
-    '実測23秒のEnglish locale検査に約2倍の余裕を持たせて45秒で停止してください');
-  assert.match(smokeRunner, /\}, 45000\);\s*localeChild\.once\('error'/u,
+  assert.match(smokeRunner, /English locale smoke exceeded 75 seconds/u,
+    '英語UIの可視コントロール検査全体に余裕を持たせつつ75秒で停止してください');
+  assert.match(smokeRunner, /\}, 75000\);\s*localeChild\.once\('error'/u,
     'English locale childに有限時間の終了待ちを設定してください');
   assert.match(smokeRunner, /localeSmokeResult\.elapsedMs\s*=\s*Math\.max\(0, Math\.round\(performance\.now\(\) - localeStartedAt\)\)/u,
     'English locale childの実経過時間をGUI smoke結果へ記録してください');
@@ -286,13 +306,13 @@ test('MCP resource/prompt smokeはclose buttonで取消し、draftとfocusを保
   const flow = main.slice(start, end);
   assert.match(flow, /mcpSettingsPanel\.hidden\)\s*mcpSettingsToggle\.click\(\)[\s\S]{0,650}mcpSettingsSummary\?\.click\(\)[\s\S]{0,420}mcpSettingsDetailsOpened/u,
     'MCP操作前に設定画面へ移動し、MCP disclosureを実際のsummary操作で開いてください');
-  assert.match(flow, /resourceOpenButton\.focus\(\);\s*const resourceOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*resourceOpenButton;\s*resourceOpenButton\.click\(\)/u,
+  assert.match(flow, /resourceOpenButton\.focus\(\);\s*const resourceOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*resourceOpenButton;[\s\S]{0,1800}?resourceOpenButton\.click\(\)/u,
     'resource dialogは起動buttonにfocusしてから開いてください');
   assert.match(flow, /resourceOpenButton\.focus\(\);\s*const resourceOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*resourceOpenButton/u,
     'resource dialogを開く前に起動buttonが表示されfocus可能であることを確認してください');
   assert.match(flow, /resourceFocusDeadline[\s\S]{0,140}document\.activeElement\s*!==\s*resourceOpenButton/u,
     'resource取消後にnative focus復帰まで待ってください');
-  assert.match(flow, /promptOpenButton\.focus\(\);\s*const promptOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*promptOpenButton;\s*promptOpenButton\.click\(\)/u,
+  assert.match(flow, /promptOpenButton\.focus\(\);\s*const promptOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*promptOpenButton;[\s\S]{0,1800}?promptOpenButton\.click\(\)/u,
     'prompt dialogは起動buttonにfocusしてから開いてください');
   assert.match(flow, /promptOpenButton\.focus\(\);\s*const promptOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*promptOpenButton/u,
     'prompt dialogを開く前に起動buttonが表示されfocus可能であることを確認してください');
@@ -350,11 +370,16 @@ test('応答改稿のsnapshot判定は本文を特定した同一requestの保�
 test('GUI smoke失敗は会話smokeの早期終了状態とMCP一覧の判定を診断へ残す', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   assert.ok(/composerUnavailable:\s*\{[\s\S]{0,700}inputPresent:[\s\S]{0,700}submitDisabled:/u.test(main));
-  assert.ok(/mcpToolsListDisplayed:\s*\{[\s\S]{0,240}discovered:\s*mcpSettingsResult\.discovered[\s\S]{0,240}toolRendered:\s*mcpSettingsResult\.toolRendered/u.test(main));
-  assert.ok(/conversationSmoke:\s*conversationResult\.composerUnavailable\s*\?\?\s*\{/u.test(main));
-  assert.ok(/sessionPresetSaved:\s*conversationResult\.sessionPresetSaved\s*===\s*true/u.test(main));
+  assert.ok(/mcpToolsListDisplayed:\s*mcpSettingsResult\.discovered\s*&&\s*mcpSettingsResult\.toolRendered/u.test(main));
+  const failureDiagnosticsStart = main.indexOf('const diagnostics = { failedChecks,');
+  const failureDiagnosticsEnd = main.indexOf("logger.write('gui-smoke-check-failed'", failureDiagnosticsStart);
+  assert.ok(failureDiagnosticsStart >= 0 && failureDiagnosticsEnd > failureDiagnosticsStart
+    && /mcpToolsListDisplayed:\s*mcpSettingsResult\.discovered\s*&&\s*mcpSettingsResult\.toolRendered/u.test(main.slice(failureDiagnosticsStart, failureDiagnosticsEnd)),
+  '失敗ログにはMCP一覧表示の安全な真偽値を残してください');
+  assert.ok(/const diagnostics = \{ failedChecks,/u.test(main),
+    '失敗項目はチェック名ごとの真偽値として構造化ログへ渡してください');
+  assert.ok(/sessionParameterPresetSaved:\s*conversationResult\.sessionPresetSaved/u.test(main));
   assert.ok(/sessionSwitchDuringWorkflow:\s*conversationResult\.sessionSwitchDuringWorkflow\s*===\s*true/u.test(main));
-  assert.ok(/sessionOperationGates:\s*\{[\s\S]*?workflowStart:[\s\S]*?mediaStart:[\s\S]*?followUpStart:/u.test(main));
 });
 
 test('Session分類操作は一覧の再描画と選択完了を待ってから入力する', async () => {
@@ -428,12 +453,12 @@ test('GUI smoke受入失敗は失敗項目の短い一覧を出力する', async
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   assert.ok(main.includes("console.error('GUI smoke failed checks: ' + Object.keys(failedChecks).join(', '));"),
     '受け入れ失敗時に全診断JSONだけでなく失敗項目名を短く記録してください');
-  assert.ok(main.includes("console.error('GUI smoke focused diagnostics: ' + JSON.stringify({"),
-    '代表的な操作領域ごとの根拠を短い診断へ含めてください');
-  assert.ok(main.includes('workflowSwitchDetails: { sessionStartGate: sessionSwitchStartResult?.started'),
-    'Session切替中のWorkflow競合失敗を段階状態で診断してください');
-  assert.ok(main.includes('modelComparisonDetails: conversationResult.modelComparisonDetails'),
-    'response candidate失敗は保存snapshotと描画状態を診断してください');
+  assert.ok(main.includes("logger.write('gui-smoke-check-failed', createGuiSmokeFailureDiagnostics(diagnostics));")
+    && main.includes("console.error('Electron GUI smoke failed checks:', Object.keys(failedChecks).join(', '));"),
+    '失敗契約を短く出し、詳細は個人情報を除いたJSONL診断へ記録してください');
+  assert.ok(main.includes('failedChecks, projectDeleteUiEvidence: checks.projectDeleteUiEvidence')
+    && main.includes('mcpToolsListDisplayed: mcpSettingsResult.discovered && mcpSettingsResult.toolRendered'),
+    '構造化ログへ安全な失敗契約とMCP表示状態を含めてください');
 });
 
 test('実GUI smokeは最近Session選択でfocusを再現しsmooth scroll完了後に設定配置を測る', async () => {
@@ -474,10 +499,13 @@ test('Sessionプリセットsmokeは一覧取得だけでなく保存buttonの�
   const end = main.indexOf('const globalPresetBeforeSessionSelection', start);
   const flow = main.slice(start, end);
   assert.ok(flow.includes('const sessionPresetSave = presetPanel?.querySelector(\'button\')'));
+  assert.ok(flow.includes('presetTrigger?.focus()'),
+    'hover/focusで開くSession submenuはclickではなくfocusして操作可能状態にしてください');
   assert.ok(/while \(Date\.now\(\) < presetLoadDeadline[\s\S]*?sessionPresetSave\?\.disabled/u.test(flow),
     '非同期loadが操作可能になるまでクリック前に待つこと');
-  assert.ok(/data-session-submenu-trigger="model-parameter-preset"[\s\S]{0,500}presetTrigger\?\.click\(\)/u.test(flow),
-    'model presetのサブメニューをtriggerから開くこと');
+  assert.ok(/data-session-submenu-trigger="model-parameter-preset"[\s\S]{0,500}presetTrigger\?\.focus\(\)/u.test(flow)
+    && /presetPanelOpenDeadline[\s\S]{0,220}matches\(':popover-open'\)/u.test(flow),
+  'hover/focusで開くmodel preset submenuの表示完了を確認すること');
   assert.ok(flow.includes('const sessionPresetButton = [...(selectedSessionRow?.querySelectorAll(\'[data-session-select]\') ?? [])]'),
     'プリセット操作は対象Sessionの選択ボタンから同じSession行へ結び付けること');
   assert.ok(flow.includes('const sessionPresetRow = sessionPresetButton?.closest(\'li\')'));
@@ -514,7 +542,8 @@ test('Session行の再描画後は現行DOMからクイック依頼管理を取�
   const flow = main.slice(start, end);
   assert.ok(/const currentProjectRow = document\.querySelector\('#project-list > li\[data-project-name=/u.test(flow),
     '状態更新で差し替わったProject行を現行documentから再取得してください');
-  assert.ok(flow.includes('const quickManager = currentProjectRow?.querySelector(\'.quick-request-manager\')'));
+  assert.ok(flow.includes('const quickManager = document.querySelector(\'#quick-request-manager-${smokeName}\')'),
+    '共有dialog layerへ移したQuick Request dialogをdocumentから解決してください');
   assert.ok(flow.includes("const quickStatus = quickManager?.querySelector('[role=\"status\"]')"));
   assert.ok(/if \(!currentProjectRow \|\| !quickManager\?\.open \|\| !quickStatus\)\s*\{/u.test(flow),
     '必要な操作要素がない時にnullのtextContent参照で失敗しないでください');

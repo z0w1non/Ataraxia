@@ -13,7 +13,8 @@
   "scripts": {
     "postinstall": "install-electron && node scripts/ensure-electron-windows-sandbox-access.js",
     "test": "node tests-node/run-test-and-prune.js",
-    "test:all": "node tests-node/run-test-and-prune.js --suite all",
+    "test:all": "node tests-node/run-test-and-prune.js --suite all --partition regular",
+    "test:all:links": "node tests-node/run-test-and-prune.js --suite all --partition links",
     "test:node-suite": "node tests-node/run-test-and-prune.js",
     "test:electron-node": "node tests-node/run-electron-node-suite.js",
     "smoke:electron-safe-storage": "node tests-node/run-smoke-and-prune.js run-electron-safe-storage-smoke.js",

@@ -100,12 +100,96 @@ export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr =
         }
         return null;
       };
+      const findNamedValue = (value, name, depth = 0) => {
+        if (!value || typeof value !== 'object' || depth > 8) return undefined;
+        if (Object.hasOwn(value, name)) return value[name];
+        for (const child of Object.values(value)) {
+          const result = findNamedValue(child, name, depth + 1);
+          if (result !== undefined) return result;
+        }
+        return undefined;
+      };
+      const dialogFocus = findNamedObject(JSON.parse(checkFailureLine), 'focusDiagnostics');
+      if (dialogFocus) sections.push(`Dialog focus diagnostic: ${JSON.stringify(dialogFocus).slice(0, 2400)}`);
       const snapshot = findNamedObject(JSON.parse(checkFailureLine), 'sessionSnapshotManagement');
       if (snapshot) sections.push(`Session snapshot diagnostic: ${JSON.stringify(snapshot).slice(0, 3000)}`);
       const projectProfile = findNamedObject(JSON.parse(checkFailureLine), 'projectProfileLayout');
       if (projectProfile) sections.push(`Project Agent Profile diagnostic: ${JSON.stringify(projectProfile).slice(0, 2400)}`);
       const sessionProfile = findNamedObject(JSON.parse(checkFailureLine), 'sessionProfileLayout');
       if (sessionProfile) sections.push(`Session Agent Profile diagnostic: ${JSON.stringify(sessionProfile).slice(0, 2400)}`);
+      const sessionFlags = findNamedObject(JSON.parse(checkFailureLine), 'sessionFlags');
+      if (sessionFlags) sections.push(`Session flags diagnostic: ${JSON.stringify(sessionFlags)}`);
+      const recentSessions = findNamedObject(JSON.parse(checkFailureLine), 'recentSessionNavigation');
+      if (recentSessions) sections.push(`Recent session diagnostic: ${JSON.stringify(recentSessions)}`);
+      const sessionPreset = findNamedObject(JSON.parse(checkFailureLine), 'sessionParameterPreset');
+      if (sessionPreset) sections.push(`Session preset diagnostic: ${JSON.stringify({ saved: sessionPreset.saved,
+        expectedSelected: Boolean(sessionPreset.expectedId) && sessionPreset.expectedId === sessionPreset.selectedId,
+        snapshotAvailable: Boolean(sessionPreset.snapshot),
+        snapshotMatchesSelection: sessionPreset.snapshot?.id === sessionPreset.selectedId,
+        persistedSnapshotAvailable: Boolean(sessionPreset.persisted),
+        roleOverrideCount: sessionPreset.roleOverrides?.length ?? 0,
+        roleOverridesMatchSnapshot: Boolean(sessionPreset.snapshot?.request_parameters)
+          && sessionPreset.roleOverrides?.length >= 4 && sessionPreset.roleOverrides.every(({ override }) =>
+            JSON.stringify(override) === JSON.stringify(sessionPreset.snapshot.request_parameters)),
+        branchSelectionMatchesSnapshot: sessionPreset.branchSelection?.selected_id === sessionPreset.snapshot?.id,
+        optionFound: findNamedValue(JSON.parse(checkFailureLine), 'sessionPresetOptionFound') === true,
+        saveEnabled: findNamedValue(JSON.parse(checkFailureLine), 'sessionPresetSaveEnabled') === true,
+        saveStatusPresent: Boolean(findNamedValue(JSON.parse(checkFailureLine), 'sessionPresetStatus')) })}`);
+      const conversationImport = findNamedObject(JSON.parse(checkFailureLine), 'conversationImport');
+      if (conversationImport) sections.push(`Conversation import diagnostic: ${JSON.stringify({
+        choiceShown: conversationImport.choiceShown, choiceSelected: conversationImport.choiceSelected,
+        openWebUiSource: conversationImport.metadata?.source_format,
+        openWebUiExpectedEntryPresent: conversationImport.entryBodies?.includes('Synthetic imported conversation') === true,
+        sillyTavernJsonlImported: conversationImport.sillyTavernJsonl?.uiImported,
+        ataraxiaJsonlImported: conversationImport.ataraxiaJsonl?.uiImported,
+        libreChatJsonImported: conversationImport.libreChatJson?.uiImported,
+        importedTagsMatch: JSON.stringify(findNamedValue(JSON.parse(checkFailureLine), 'importedSessionTags')) === JSON.stringify(['smoke', 'imported']),
+        importedPinned: findNamedValue(JSON.parse(checkFailureLine), 'importedSessionPinned') === true,
+        importedArchived: findNamedValue(JSON.parse(checkFailureLine), 'importedSessionArchived') === true })}`);
+      const search = findNamedObject(JSON.parse(checkFailureLine), 'settingsSearch');
+      if (search) {
+        const failedLabelRoutes = (search.labelRoutes ?? []).filter((route) => !route.opened
+          || !route.competingGroupClosed || route.keyboardTargetFocused === false).map(({ name }) => name);
+        const unreachable = (search.placements ?? []).filter((placement) => !placement.reachable).map(({ name, rect,
+          scrollTop, maxScrollTop }) => ({ name, rect, scrollTop, maxScrollTop }));
+        sections.push(`Settings search diagnostic: ${JSON.stringify({ available: search.available,
+          settingsViewVisible: search.settingsViewVisible, valid: search.valid,
+          genericTokenDisambiguated: search.genericTokenDisambiguated, mcpTokenOpened: search.mcpTokenOpened,
+          connectionProfileOpened: search.connectionProfileOpened, labelRoutesPassed: search.labelRoutesPassed,
+          failedLabelRoutes, scrollRestored: search.scrollRestored, initialScrollTop: search.initialScrollTop,
+          finalScrollTop: search.finalScrollTop, unreachable })}`);
+      }
+      const settingsLayout = findNamedObject(JSON.parse(checkFailureLine), 'settingsDetailLayout');
+      if (settingsLayout) sections.push(`Settings detail layout diagnostic: ${JSON.stringify({ available: settingsLayout.available,
+        valid: settingsLayout.valid, viewRestored: settingsLayout.viewRestored,
+        scrollRestored: settingsLayout.scrollRestored,
+        samples: (settingsLayout.samples ?? []).map(({ name, viewport, available, panelPresent, panelHidden,
+          scrollportPresent, detailCount, valid, viewRestored, scrollRestored, sections: groups }) => ({
+          name, viewport, available, panelPresent, panelHidden, scrollportPresent, detailCount, valid, viewRestored, scrollRestored,
+          unreachableGroups: (groups ?? []).filter((group) => group.unreachableTargets?.length)
+            .map(({ id, unreachableTargets }) => ({ id, unreachableTargets })),
+          emptyGroups: (groups ?? []).filter((group) => group.targetCount === 0)
+            .map(({ id, hasNestedDetails, candidateTargets, pageState }) => ({ id, hasNestedDetails, candidateTargets, pageState })),
+        })) })}`);
+      const viewFocus = findNamedObject(JSON.parse(checkFailureLine), 'viewTransitionFocus');
+      if (viewFocus) sections.push(`View transition focus diagnostic: ${JSON.stringify(viewFocus)}`);
+      const accessibility = findNamedObject(JSON.parse(checkFailureLine), 'accessibleNameAudit');
+      if (accessibility) sections.push(`View transition details diagnostic: ${JSON.stringify({
+        projectSidebarHiddenInSettings: accessibility.projectSidebarHiddenInSettings,
+        settingsDrawersOperated: accessibility.settingsDrawersOperated,
+        settingsDrawerStates: (accessibility.settingsDrawerStates ?? []).filter((state) => !state.selected
+          || !state.pageVisible || !state.searchAlwaysVisible || !state.generationVisible),
+      })}`);
+      const deleteEvidence = findNamedObject(JSON.parse(checkFailureLine), 'projectDeleteUiEvidence');
+      if (deleteEvidence) sections.push(`Project deletion notification diagnostic: ${JSON.stringify({
+        successAnnounced: deleteEvidence.successAnnounced,
+        projectDeleted: deleteEvidence.projectDeleted,
+        projectRowRemoved: deleteEvidence.projectRowRemoved,
+        statusVisible: deleteEvidence.statusVisible,
+        projectStatusVisible: deleteEvidence.selectionDiagnostics?.projectStatusVisible,
+        projectStatusContainsSuccess: deleteEvidence.selectionDiagnostics?.projectStatusContainsSuccess,
+        dialogOpen: deleteEvidence.dialogOpen,
+      })}`);
       const translation = findNamedObject(JSON.parse(checkFailureLine), 'conversationTranslationDetails');
       if (translation) sections.push(`Conversation translation detail: ${JSON.stringify(translation).slice(0, 1000)}`);
       const findUnnamed = (value, depth = 0) => {

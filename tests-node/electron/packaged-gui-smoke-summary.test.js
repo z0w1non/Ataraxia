@@ -85,9 +85,9 @@ const guiSummary = {
     zoomFactor: name.startsWith('zoom-') ? 2 : 1,
     layoutMode: name === 'zoom-main-max-conversation-text' ? 'stacked' : 'split',
     conversationFontScalePercent: name === 'zoom-main-max-conversation-text' ? 140 : 100,
-    conversationFontSizePx: name === 'zoom-main-max-conversation-text' ? 22.4 : 16,
+    conversationFontSizePx: name === 'zoom-main-max-conversation-text' ? 19.6 : 14,
     conversationTextProbe: name === 'zoom-main-max-conversation-text' ? {
-      textLength: 600, fontSizePx: 22.4, containerWidth: 350, clientWidth: 350,
+      textLength: 600, fontSizePx: 19.6, containerWidth: 350, clientWidth: 350,
       scrollWidth: 350, visualLineCount: 14,
     } : null,
     gridTracks: { workspace: { columns: '368px 830px' } },
@@ -126,7 +126,7 @@ test('packaged GUI smoke preserves measured responsive and high-zoom dialog evid
   assert.deepEqual(result.layoutSamples[0], {
     name: 'regular', viewport: [1266, 792], layoutMode: 'split',
     zoomFactor: 1,
-    conversationFontSizePx: 16,
+    conversationFontSizePx: 14,
     conversationFontScalePercent: 100,
     conversationTextProbe: null,
     workspaceColumns: '368px 830px', projectSidebar: [16, 62, 368, 758],

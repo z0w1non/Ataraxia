@@ -13,8 +13,9 @@ const [html, ui, styles, main, preload, projectIpc] = await Promise.all([
 
 test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナビを持つ', () => {
   assert.match(ui, /projectSidebar\.hidden\s*=\s*settingsVisible/u);
-  assert.match(html, /id="settings-navigation"[^>]*role="tablist"/u);
-  for (const id of ['display', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']) {
+  assert.match(html, /<nav id="settings-navigation" aria-label="設定項目">\s*<div id="settings-tab-list" role="tablist"[^>]*aria-orientation="vertical">/u,
+    '設定drawerはnavigation landmarkの中にtablistを置き、二つの意味を保ってください');
+  for (const id of ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']) {
     assert.match(html, new RegExp(`data-settings-page="${id}"`, 'u'));
   }
   assert.match(html, /id="settings-tab-generation"[^>]*aria-controls="settings-page-generation"/u);
@@ -38,10 +39,23 @@ test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナ�
   for (const icon of tabIcons) assert.match(styles, new RegExp(`settings-navigation \\[role="tab"\\]\\[data-icon="${icon}"\\]::before[^}]*ui-icons/${icon}\\.svg`, 'u'));
 });
 
-test('設定検索と状態表示の領域は背景を透過する', () => {
-  assert.equal(/#settings-search-area\s*\{[^}]*background:\s*transparent;/su.test(styles), true,
-    '設定検索領域の面を透過する');
-  assert.equal(/\.search-input:has\(>\s*input#settings-search\)\s*\{[^}]*background:\s*transparent;/su.test(styles), true,
+test('GUI smokeはアプリケーションを含むすべての設定タブを操作確認する', () => {
+  assert.ok(main.includes("const settingsTabs = [...document.querySelectorAll('#settings-navigation [role=\"tab\"]')];"),
+    '実際の設定タブ一覧を使って切替確認してください');
+  assert.ok(main.includes('settingsDrawerStates.length === settingsTabs.length'),
+    'タブ数を固定値にせず、追加されたタブも含めてすべて確認してください');
+  assert.match(html, /data-settings-page="application"/u,
+    '全設定GUIを持つアプリケーション設定drawerも操作確認の対象です');
+  assert.match(main, /coreWorkflowSettingUpdated:\s*toggleResult\.changed\s*&&\s*persistedAppConfig\.core_workflow_enabled\s*===\s*false/u,
+    'global Core workflow preference must be checked in persisted application configuration');
+});
+
+test('設定検索は固定表示を保ち、下の設定内容を隠す不透明な面を持つ', () => {
+  assert.equal(/#settings-search-area\s*\{[^}]*background:\s*var\(--surface,/su.test(styles), true,
+    '固定検索領域の背後に下の設定内容が透けない面を描画する');
+  assert.equal(/#settings-search-area\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*\d+/su.test(styles), true,
+    '設定をスクロールしても検索領域を上部に固定する');
+  assert.equal(/\.search-input:has\(>\s*input\.ui-input#settings-search\)\s*\{[^}]*background:\s*transparent;/su.test(styles), true,
     '設定検索入力の外枠だけ背景を透過する');
   assert.equal(/#settings-search-status,\s*#model-settings-status,\s*#application-config-status\s*\{[^}]*background:\s*transparent;/su.test(styles), true,
     '設定の検索・モデル・全設定状態表示を透過する');

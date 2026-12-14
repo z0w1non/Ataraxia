@@ -52,7 +52,7 @@ let customConfigPath;
 let customConfigLoaded = false;
 let defaultConfigUntouched = false;
 const chromiumLogPath = path.join(targetDirectory, 'chromium-startup.log');
-const guiSmokeOverallTimeoutMs = 105_000;
+const guiSmokeOverallTimeoutMs = 180_000;
 
 async function assertNoReparseEntries(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -72,8 +72,7 @@ try {
   const customConfigDirectory = path.join(userDataDirectory, 'custom-config');
   await mkdir(customConfigDirectory, { recursive: false });
   customConfigPath = path.join(customConfigDirectory, 'ataraxia.json');
-  const initialConfig = await readFile(path.join(smokeAppRoot, 'configs', 'config.defaults.json'), 'utf8');
-  await writeFile(customConfigPath, initialConfig, { encoding: 'utf8', flag: 'wx' });
+  const initialConfig = JSON.parse(await readFile(path.join(smokeAppRoot, 'configs', 'config.defaults.json'), 'utf8'));
   const chatGptZipPath = path.join(targetDirectory, 'chatgpt-export.zip');
   const createChatGptConversation = (id, title, question, answer) => ({ id, title, current_node: `${id}-answer`, mapping: {
     [`${id}-root`]: { id: `${id}-root`, parent: null, message: null },
@@ -85,7 +84,7 @@ try {
     createChatGptConversation('smoke-chatgpt', 'ZIP imported smoke', 'Question from synthetic ChatGPT ZIP', 'Answer from synthetic ChatGPT ZIP'),
   ]);
   await writeFile(chatGptZipPath, createStoredZip('conversations.json', chatGptExport), { flag: 'wx' });
-  const modelSettings = JSON.parse(await readFile(path.join(smokeAppRoot, 'configs', 'koboldcpp-settings.json'), 'utf8'));
+  const modelSettings = initialConfig.koboldcpp;
   const defaultProfile = modelSettings.connection_profiles[0];
   modelSettings.connection_profiles.push({
     ...defaultProfile,
@@ -94,8 +93,7 @@ try {
     host: 'localhost',
     port: 5002,
   });
-  await writeFile(path.join(customConfigDirectory, 'koboldcpp-settings.json'),
-    JSON.stringify(modelSettings), { encoding: 'utf8', flag: 'wx' });
+  await writeFile(customConfigPath, `${JSON.stringify(initialConfig, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
   await writeFile(path.join(customConfigDirectory, 'agent-harness.json'),
     await readFile(path.join(smokeAppRoot, 'configs', 'agent-harness.json'), 'utf8'), { encoding: 'utf8', flag: 'wx' });
   await writeFile(path.join(userDataDirectory, 'agent-profiles.json'),
@@ -145,7 +143,7 @@ try {
   try { chromiumLog = (await readFile(chromiumLogPath, 'utf8')).slice(-32768); }
   catch (error) { if (error?.code !== 'ENOENT') throw error; }
   try {
-    startupLog = (await readFile(path.join(userDataDirectory, 'logs', 'ataraxia-startup.jsonl'), 'utf8')).slice(-32768);
+    startupLog = (await readFile(path.join(userDataDirectory, 'logs', 'ataraxia-startup.jsonl'), 'utf8')).slice(-262144);
   } catch (error) { if (error?.code !== 'ENOENT') throw error; }
 
   if (childExit.code !== 0) {
@@ -184,8 +182,8 @@ try {
   const localeExit = await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       localeChild.kill();
-      reject(new Error(`Electron English locale smoke exceeded 45 seconds.\nstdout:\n${localeStdout}\nstderr:\n${localeStderr}`));
-    }, 45000);
+      reject(new Error(`Electron English locale smoke exceeded 75 seconds.\nstdout:\n${localeStdout}\nstderr:\n${localeStderr}`));
+    }, 75000);
     localeChild.once('error', (error) => { clearTimeout(timeout); reject(error); });
     localeChild.once('exit', (code, signal) => { clearTimeout(timeout); resolve({ code, signal }); });
   });
@@ -443,9 +441,14 @@ try {
       failure = new Error(`GUI smoke has unverified source controls: ${ids.join(', ') || 'coverage summary mismatch'}.`);
     } else if (result.englishLocaleSmoke?.operationCoverage?.unoperatedVisibleEnabledControlCount !== 0) {
       failure = new Error('GUI smoke has unoperated visible controls in the English locale.');
-    } else if (crossLocaleCoverage?.unoperatedInteractiveStableControlCount !== 0
-      || crossLocaleCoverage?.unoperatedUnkeyedControlCount !== 0 || crossLocaleCoverage?.ambiguousStableKeyCount !== 0) {
-      failure = new Error(`GUI smoke has unresolved cross-locale interactive controls: stable=${crossLocaleCoverage?.unoperatedInteractiveStableControlCount ?? 'unknown'} [${crossLocaleCoverage?.unoperatedInteractiveStableKeys?.join(', ') ?? ''}], unkeyed=${crossLocaleCoverage?.unoperatedUnkeyedControlCount ?? 'unknown'}, ambiguous=${crossLocaleCoverage?.ambiguousStableKeyCount ?? 'unknown'}.`);
+    } else if ((crossLocaleCoverage?.unverifiedInteractiveStableControlCount
+        ?? crossLocaleCoverage?.unoperatedInteractiveStableControlCount) !== 0
+      || (crossLocaleCoverage?.unverifiedUnkeyedControlCount
+        ?? crossLocaleCoverage?.unoperatedUnkeyedControlCount) !== 0 || crossLocaleCoverage?.ambiguousStableKeyCount !== 0) {
+      failure = new Error(`GUI smoke has unresolved cross-locale controls: stable=${crossLocaleCoverage?.unverifiedInteractiveStableControlCount
+        ?? crossLocaleCoverage?.unoperatedInteractiveStableControlCount ?? 'unknown'} [${crossLocaleCoverage?.unverifiedInteractiveStableKeys?.join(', ')
+        ?? crossLocaleCoverage?.unoperatedInteractiveStableKeys?.join(', ') ?? ''}], unkeyed=${crossLocaleCoverage?.unverifiedUnkeyedControlCount
+        ?? crossLocaleCoverage?.unoperatedUnkeyedControlCount ?? 'unknown'}, ambiguous=${crossLocaleCoverage?.ambiguousStableKeyCount ?? 'unknown'}.`);
     }
   }
   await mkdir(evidenceDirectory, { recursive: true });

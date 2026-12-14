@@ -217,9 +217,25 @@ export function parseNodeTestArguments(args = []) {
   if (!Array.isArray(args) || args.some((argument) => typeof argument !== 'string')) throw new TypeError('Test runner arguments are invalid.');
   const changedPaths = [];
   const suiteArgs = [];
+  let executionPartition = 'regular';
+  let partitionExplicit = false;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
-    if (argument === '--changed-path') {
+    if (argument === '--partition') {
+      const value = args[++index];
+      if (!value || value.startsWith('--') || partitionExplicit || !['regular', 'links'].includes(value)) {
+        throw new TypeError('Node test runner requires exactly one supported --partition value: regular or links.');
+      }
+      executionPartition = value;
+      partitionExplicit = true;
+    } else if (argument.startsWith('--partition=')) {
+      const value = argument.slice('--partition='.length);
+      if (!value || partitionExplicit || !['regular', 'links'].includes(value)) {
+        throw new TypeError('Node test runner requires exactly one supported --partition value: regular or links.');
+      }
+      executionPartition = value;
+      partitionExplicit = true;
+    } else if (argument === '--changed-path') {
       const value = args[++index];
       if (!value || value.startsWith('--')) throw new TypeError('--changed-path requires a path.');
       changedPaths.push(value);
@@ -234,7 +250,8 @@ export function parseNodeTestArguments(args = []) {
     } else suiteArgs.push(argument);
   }
   if (changedPaths.length && suiteArgs.length) throw new TypeError('--changed-path cannot be combined with a suite selector.');
-  return { suiteId: parseNodeTestSuiteArguments(suiteArgs), changedPaths, suiteExplicit: suiteArgs.length > 0 };
+  return { suiteId: parseNodeTestSuiteArguments(suiteArgs), changedPaths, suiteExplicit: suiteArgs.length > 0,
+    executionPartition, partitionExplicit };
 }
 
 export async function discoverNodeTestFiles(testRoot) {

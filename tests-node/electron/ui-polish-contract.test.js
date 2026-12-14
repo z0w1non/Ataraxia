@@ -80,8 +80,8 @@ test('共通アイコンボタンは通常・hover・押下でglyphの前景色�
   assert.doesNotMatch(close, /settings-close-button/u, '個別ボタン用の色スタイルを使わない');
   assert.match(styles, /\.icon-button\[data-icon\]::before[^}]*background-color:\s*currentColor/su);
   assert.match(styles, /\.icon-button\[data-icon="dialog-close"\]::before[^}]*dialog-close\.svg/su);
-  const hover = styles.match(/^button:hover\s*\{([^}]*)\}/mu)?.[1] ?? '';
-  const active = styles.match(/^button:active\s*\{([^}]*)\}/mu)?.[1] ?? '';
+  const hover = styles.match(/^button\.ui-button:hover\s*\{([^}]*)\}/mu)?.[1] ?? '';
+  const active = styles.match(/^button\.ui-button:active\s*\{([^}]*)\}/mu)?.[1] ?? '';
   assert.match(hover, /background:/u);
   assert.match(active, /background:/u);
   assert.doesNotMatch(`${hover}\n${active}`, /\bcolor\s*:/u,

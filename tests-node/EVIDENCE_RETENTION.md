@@ -22,9 +22,9 @@
 - 整理対象は`tests-node/evidence/`直下の既知のテスト生成ファイルに限る。未知の名前、directory、再解析ポイント、owner marker不一致の画像は削除しない。
 - 整理処理は製品データ、`projects/`、`runtime/`、他の作業領域を列挙・変更しない。
 
-## Windows snapshot testの一時hardlink
+## test内のhardlink・symlink境界操作
 
-Windowsのsnapshot Blob確定testは、完成済みの合成一時ファイルから同じGUID付きtest用一時領域内のcontent-addressed Blobへhardlinkを作り、非上書きの原子的確定を検査する。この限定したtest実行について、ユーザーは2026-12-10に一時hardlink作成を明示許可した。Windowsで`npm test`を実行するときは、初回からhardlink作成が許可されたfilesystem実行権限を使う。sandbox制限による`EPERM`を起こす実行環境では開始せず、許可された実行環境を確保できない結果は未確認として報告する。許可はtestが作成したGUID付き一時領域内のhardlinkだけに適用し、symlink、製品・ユーザーデータ、任意の既存pathには適用しない。test終了後は生成したhardlink、Blob、一時ファイル・directoryをtest runnerのcleanupで整理し、`tests-node/evidence/`も残さない。cleanupが確認できない実行は成功扱いにしない。
+Windowsのsnapshot testはGUID付きtest fixture内にhardlinkを作り、model inventory testは同じ所有fixture内にdirectory symlink／junctionを作る。これら5ケースは`npm run test:all:links`に分離し、残りのケースは`npm run test:all`で通常権限のまま実行する。Codexから実行するときは通常suiteを先に実行し、リンク操作suiteだけへ昇格実行権限を要求する。許可範囲はここに列挙したtestが作成・所有するGUID付き一時fixture内のlinkに限り、製品・利用者データや任意の既存pathには広げない。承認を得られない場合はリンクsuiteを未確認として扱い、通常suite全体を昇格しない。各testは所有マーカー、絶対path、再解析ポイントを確認してfixtureをcleanupする。cleanupを確認できない実行は成功扱いにしない。
 
 ## Windows GUI smokeのウィンドウ表示
 

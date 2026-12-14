@@ -28,6 +28,7 @@
 | 資料 | 役割 |
 |---|---|
 | [`ELECTRON_GUI_IMPROVEMENT_PLAN.md`](ELECTRON_GUI_IMPROVEMENT_PLAN.md) | Electron GUIの改善項目、順序、受け入れ確認、進捗。 |
+| [`tasks/2026-12-14-quality-improvements.md`](tasks/2026-12-14-quality-improvements.md) | 資料、診断ログ、文字サイズ、復帰点UXの今回の実施計画と受け入れ結果。 |
 | [`CORE_COMPLEX_QUERY_PLAN.md`](CORE_COMPLEX_QUERY_PLAN.md) | 複雑な依頼に対するCoreの実効性を改善・確認する計画。 |
 | [`CORE_RELIABILITY_PLAN.md`](CORE_RELIABILITY_PLAN.md) | Coreの安定性・汎用性の評価方法、測定記録、残る制約。 |
 | [`CORE_WORKFLOW_VALIDATION_PLAN.md`](CORE_WORKFLOW_VALIDATION_PLAN.md) | Coreワークフローの検証対象、実施順、結果。 |

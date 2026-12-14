@@ -9,6 +9,10 @@ test('実Electron入力でのTab順・focus-visibleと到達矩形をGUI smoke�
   assert.ok(/nativeKeyboardFocusResult/u.test(main), 'Tab移動の実Window結果をGUI smokeへ接続してください');
   assert.ok(/nativeKeyboardFocusWorks/u.test(main), '順序・focus-visible・矩形をGUI smokeの受入れ条件にしてください');
   assert.ok(/nativeTabSecond\?\.focusVisible/u.test(main), 'Tabイベント欠落時もfocus-visibleの結果を安全に記録してください');
+  assert.match(main, /nativeTabBack\?\.id === nativeTabFirst\?\.id && nativeTabBack\?\.tag === nativeTabFirst\?\.tag/u,
+    '逆方向Tabが直前の実focus対象へ戻ることを確認してください');
+  assert.doesNotMatch(main, /nativeTabFirst\?\.id === 'project-create-open'[\s\S]{0,120}nativeTabSecond\?\.id === 'project-session-search'/u,
+    'DOM順序に根拠のない固定IDの並びを要求しないでください');
   const report = await readFile(new URL('./gui-smoke-report.js', import.meta.url), 'utf8');
   assert.ok(/nativeKeyboardFocus/u.test(report), '実キー入力とfocus-visibleの結果を要約レポートへ保存してください');
 });

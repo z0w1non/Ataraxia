@@ -1,4 +1,4 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 
 function ConvertFrom-AgentJsonText([string]$Text,[string]$Source='JSON input',[long]$MaximumBytes=4194304) {
     if($null -eq $Text){throw "$Source is empty."}
@@ -101,7 +101,7 @@ function Get-AgentJsonRepairSeed([string]$Kind,[string]$Path) {
         }
         'project'{return [pscustomobject][ordered]@{schema_version=1;artifact_type='project';common_prompt=''}}
         'config'{$template=Join-Path (Join-Path $root 'configs') 'config.defaults.json';if(Test-Path -LiteralPath $template){try{return [IO.File]::ReadAllText($template)|ConvertFrom-Json -ErrorAction Stop}catch{}};return [pscustomobject][ordered]@{api_type='koboldcpp';project_name='Ataraxia';interface_language='Japanese'}}
-        'kobold_settings'{$template=Join-Path (Join-Path $root 'configs') 'koboldcpp-settings.json';if(Test-Path -LiteralPath $template){try{return [IO.File]::ReadAllText($template)|ConvertFrom-Json -ErrorAction Stop}catch{}};return [pscustomobject][ordered]@{server=[pscustomobject]@{host='127.0.0.1';port=5001;generate_path='/v1/chat/completions'};paths=[pscustomobject]@{install_directory='runtime/koboldcpp';model_directory='models';model_file='';transcription_model_file='';embedding_model_file='';executable='runtime/koboldcpp/koboldcpp.exe'};request_parameters=[pscustomobject]@{context_size=8192;max_tokens=1024};startup_parameters=@()}}
+        'kobold_settings'{$template=Join-Path (Join-Path $root 'configs') 'config.defaults.json';if(Test-Path -LiteralPath $template){try{return (([IO.File]::ReadAllText($template)|ConvertFrom-Json -ErrorAction Stop).koboldcpp)}catch{}};return [pscustomobject][ordered]@{server=[pscustomobject]@{host='127.0.0.1';port=5001;generate_path='/v1/chat/completions'};paths=[pscustomobject]@{install_directory='runtime/koboldcpp';model_directory='models';model_file='';transcription_model_file='';embedding_model_file='';executable='runtime/koboldcpp/koboldcpp.exe'};request_parameters=[pscustomobject]@{context_size=8192;max_tokens=1024};startup_parameters=@()}}
         'model_parameter_presets'{return [pscustomobject][ordered]@{schema_version=1;active_preset_id='';presets=@();overrides=@()}}
         'task'{return [pscustomobject][ordered]@{name=[IO.Path]::GetFileNameWithoutExtension([IO.Path]::GetFileNameWithoutExtension($Path));goal='';context='';constraints=@();working_directory=(Join-Path (Split-Path -Parent $Path) 'workspace');roles=@();workflow=[pscustomobject][ordered]@{terminal_state='Complete';stages=@()}}}
         'object'{return [pscustomobject][ordered]@{}}

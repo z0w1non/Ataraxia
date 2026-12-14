@@ -3,14 +3,23 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const styles = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+const controlClass = Object.freeze({ button: 'ui-button', input: 'ui-input', select: 'ui-select', textarea: 'ui-textarea',
+  dialog: 'ui-dialog', fieldset: 'ui-group', details: 'ui-disclosure', summary: 'ui-disclosure-trigger', option: 'ui-option' });
+
+function controlSelector(selector) {
+  return selector.replace(/(?<![\w.-])\b(button|input|select|textarea|dialog|fieldset|details|summary|option)\b(?!\.ui-(?:button|input|select|textarea|dialog|group|disclosure|disclosure-trigger|option))/gu,
+    (tagName) => `${tagName}.${controlClass[tagName]}`);
+}
 
 function declarations(selector) {
+  selector = controlSelector(selector);
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const match = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`, 'u').exec(styles);
   return match?.[1] ?? '';
 }
 
 function declarationsContaining(selectorFragment) {
+  selectorFragment = controlSelector(selectorFragment);
   const selectorIndex = styles.indexOf(selectorFragment);
   if (selectorIndex < 0) return '';
   const openingBrace = styles.indexOf('{', selectorIndex);
@@ -88,28 +97,28 @@ test('select本体と選択肢は共有テーマの通常・hover・選択・無
   const options = declarations('option');
   assert.match(options, /background:\s*var\(--drawer/u);
   assert.match(options, /color:\s*var\(--primary-text/u);
-  assert.match(styles, /select:not\(\[size\]\),\s*select\[size="1"\]\s*\{[^}]*appearance:\s*base-select;/u,
+  assert.match(styles, /select\.ui-select:not\(\[size\]\),\s*select\.ui-select\[size="1"\]\s*\{[^}]*appearance:\s*base-select;/u,
     '単一値selectはChromiumの意味・keyboard操作を保つCSS customizable selectを有効にしてください');
-  assert.match(styles, /select:not\(\[size\]\)::picker\(select\),\s*select\[size="1"\]::picker\(select\)\s*\{[^}]*appearance:\s*base-select;/u,
+  assert.match(styles, /select\.ui-select:not\(\[size\]\)::picker\(select\),\s*select\.ui-select\[size="1"\]::picker\(select\)\s*\{[^}]*appearance:\s*base-select;/u,
     '候補Popupもstyle可能なpickerにしてください');
-  assert.match(styles, /select:not\(\[size\]\)::picker\(select\),\s*select\[size="1"\]::picker\(select\)\s*\{[^}]*background:\s*var\(--drawer/u,
+  assert.match(styles, /select\.ui-select:not\(\[size\]\)::picker\(select\),\s*select\.ui-select\[size="1"\]::picker\(select\)\s*\{[^}]*background:\s*var\(--drawer/u,
     '候補Popupのsurfaceを共有themeに結び付けてください');
-  assert.match(styles, /select:not\(\[size\]\)::picker-icon,\s*select\[size="1"\]::picker-icon\s*\{[^}]*mask-image:\s*url\("\.\.\/\.\.\/assets\/ui-icons\/chevron-down\.svg"\)/u,
+  assert.match(styles, /select\.ui-select:not\(\[size\]\)::picker-icon,\s*select\.ui-select\[size="1"\]::picker-icon\s*\{[^}]*mask-image:\s*url\("\.\.\/\.\.\/assets\/ui-icons\/chevron-down\.svg"\)/u,
     '矢印は共有SVG資産を使い、画面別の図形を描かないでください');
-  assert.match(styles, /select:not\(\[size\]\) option,\s*select\[size="1"\] option\s*\{[^}]*min-height:\s*2\.75rem/u,
+  assert.match(styles, /select\.ui-select:not\(\[size\]\) option\.ui-option,\s*select\.ui-select\[size="1"\] option\.ui-option\s*\{[^}]*min-height:\s*2\.75rem/u,
     'style可能な選択肢に操作しやすい縦方向余白を与えてください');
-  assert.match(styles, /select:not\(\[size\]\)::picker-icon,\s*select\[size="1"\]::picker-icon\s*\{[^}]*transition:\s*transform\s+200ms/u,
+  assert.match(styles, /select\.ui-select:not\(\[size\]\)::picker-icon,\s*select\.ui-select\[size="1"\]::picker-icon\s*\{[^}]*transition:\s*transform\s+200ms/u,
     '開閉状態を矢印の遷移で示し、200msの規則へ合わせてください');
-  assert.match(styles, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?select:not\(\[size\]\)::picker-icon[\s\S]*?transition-duration:\s*0s/u,
+  assert.match(styles, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?select\.ui-select:not\(\[size\]\)::picker-icon[\s\S]*?transition-duration:\s*0s/u,
     'OSの動きを減らす設定を尊重してください');
   const forcedColors = blockBody(styles, '@media (forced-colors: active)');
-  assert.match(forcedColors, /select:not\(\[size\]\),\s*select\[size="1"\],[\s\S]*?appearance:\s*auto/u,
+  assert.match(forcedColors, /select\.ui-select:not\(\[size\]\),\s*select\.ui-select\[size="1"\],[\s\S]*?appearance:\s*auto/u,
     'Windows高コントラストではOSのselect/picker描画へ戻してください');
-  assert.match(forcedColors, /option\s*\{\s*background:\s*Canvas;\s*color:\s*CanvasText;\s*\}/u);
-  assert.match(forcedColors, /option:disabled\s*\{\s*color:\s*GrayText;\s*\}/u);
-  assert.match(forcedColors, /option:hover,\s*option:checked\s*\{\s*background:\s*Highlight;\s*color:\s*HighlightText;\s*\}/u);
+  assert.match(forcedColors, /option\.ui-option\s*\{\s*background:\s*Canvas;\s*color:\s*CanvasText;\s*\}/u);
+  assert.match(forcedColors, /option\.ui-option:disabled\s*\{\s*color:\s*GrayText;\s*\}/u);
+  assert.match(forcedColors, /option\.ui-option:hover,\s*option\.ui-option:checked\s*\{\s*background:\s*Highlight;\s*color:\s*HighlightText;\s*\}/u);
   const selectedOrHoveredOption = declarationsContaining('option:hover,');
-  assert.match(styles, /option:hover,\s*option:checked\s*\{/u);
+  assert.match(styles, /option\.ui-option:hover,\s*option\.ui-option:checked\s*\{/u);
   assert.match(selectedOrHoveredOption, /background:\s*var\(--accent-icon-hover/u);
   assert.match(selectedOrHoveredOption, /color:\s*var\(--accent-text/u);
   const disabledOption = declarations('option:disabled');
@@ -131,26 +140,26 @@ test('select本体と選択肢は共有テーマの通常・hover・選択・無
 });
 
 test('共有プルダウンは選択文字列と展開アイコンを同じ領域の垂直中央へ配置する', () => {
-  const baseSelect = /@supports\s*\(appearance:\s*base-select\)[\s\S]*?select:not\(\[size\]\),\s*select\[size="1"\]\s*\{([^}]*)\}/u.exec(styles)?.[1] ?? '';
+  const baseSelect = /@supports\s*\(appearance:\s*base-select\)[\s\S]*?select\.ui-select:not\(\[size\]\),\s*select\.ui-select\[size="1"\]\s*\{([^}]*)\}/u.exec(styles)?.[1] ?? '';
   assert.match(baseSelect, /display:\s*flex\s*;/u);
   assert.match(baseSelect, /align-items:\s*center\s*;/u);
   assert.match(baseSelect, /padding-block:\s*0\s*;/u);
-  const selectedContent = /select:not\(\[size\]\)\s*>\s*selectedcontent\s*\{([^}]*)\}/u.exec(styles)?.[1] ?? '';
+  const selectedContent = /select\.ui-select:not\(\[size\]\)\s*>\s*selectedcontent\s*\{([^}]*)\}/u.exec(styles)?.[1] ?? '';
   assert.match(selectedContent, /align-items:\s*center\s*;/u);
   assert.match(selectedContent, /align-self:\s*center\s*;/u);
-  const pickerIcon = /select:not\(\[size\]\)::picker-icon,\s*select\[size="1"\]::picker-icon\s*\{([^}]*)\}/u.exec(styles)?.[1] ?? '';
+  const pickerIcon = /select\.ui-select:not\(\[size\]\)::picker-icon,\s*select\.ui-select\[size="1"\]::picker-icon\s*\{([^}]*)\}/u.exec(styles)?.[1] ?? '';
   assert.match(pickerIcon, /align-self:\s*center\s*;/u);
   assert.match(pickerIcon, /margin-block:\s*auto\s*;/u);
 });
 
 test('テキスト入力と検索欄はhover/focus、textareaはhover時だけテーマ境界を示す', async () => {
-  const textFieldState = declarationsContaining('input:not([type="checkbox"]):not([type="radio"])');
+  const textFieldState = declarationsContaining('input.ui-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:disabled):hover:not(:focus)');
   assert.match(textFieldState, /border-color:\s*var\(--accent/u);
-  assert.match(declarationsContaining('.search-input:has(input[type="search"]:hover:not(:focus))'),
+  assert.match(declarationsContaining('.search-input:has(input.ui-input[type="search"]:hover:not(:focus))'),
     /border-color:\s*var\(--accent/u);
   assert.doesNotMatch(styles, /\.search-input:focus-within\s*\{[^}]*border-color:\s*var\(--accent/u,
     '検索欄の入力中に枠線色を強調しない');
-  assert.match(declarationsContaining('textarea:not(:disabled):hover'), /border-color:\s*var\(--accent/u);
+  assert.match(declarationsContaining('textarea.ui-textarea:not(:disabled):hover:not(:focus)'), /border-color:\s*var\(--accent/u);
   assert.doesNotMatch(styles, /textarea:not\(:disabled\):focus/u,
     'textareaのfocusだけで境界色を変えない');
 
@@ -185,12 +194,12 @@ test('無効状態は全コントロールで可読性を保ち、hoverやactive
   assert.match(disabledFields, /color:\s*var\(--secondary-text/u);
   assert.match(declarations('input[type="checkbox"]:disabled'), /background-color:\s*var\(--secondary-text/u);
   const disabledButtons = declarationsContaining('button.danger:disabled:hover');
-  for (const selector of ['button:disabled,', 'button:disabled:hover', 'button:disabled:active',
-    'button[type="submit"]:disabled,', 'button[type="submit"]:disabled:hover', 'button.primary-action:disabled,',
-    'button.primary-action:disabled:hover', 'button.danger:disabled,', 'button.danger:disabled:hover',
+  for (const selector of ['button.ui-button:disabled,', 'button.ui-button:disabled:hover', 'button.ui-button:disabled:active',
+    'button.ui-button[type="submit"]:disabled,', 'button.ui-button[type="submit"]:disabled:hover', 'button.ui-button.primary-action:disabled,',
+    'button.ui-button.primary-action:disabled:hover', 'button.ui-button.danger:disabled,', 'button.ui-button.danger:disabled:hover',
     '#model-profile-delete-confirm:disabled,', '#model-profile-delete-confirm:disabled:hover',
-    '#json-repair-dialog button:disabled,', '#json-repair-dialog button:disabled:hover',
-    '.project-sessions button[aria-pressed="true"]:disabled,', '.project-sessions button[aria-pressed="true"]:disabled:hover']) {
+    '#json-repair-dialog button.ui-button:disabled,', '#json-repair-dialog button.ui-button:disabled:hover',
+    '.project-sessions button.ui-button[aria-pressed="true"]:disabled,', '.project-sessions button.ui-button[aria-pressed="true"]:disabled:hover']) {
     assert.ok(styles.includes(selector), `disabled style does not cover ${selector}`);
   }
   assert.match(disabledButtons, /background:\s*transparent/u);
@@ -291,7 +300,7 @@ test('checkboxは共有SVG状態描画と高コントラスト時のネイティ
   assert.match(forcedColors, /appearance:\s*auto/u,
     'Windows高コントラスト時はOSの意味付き描画へ戻してください');
   assert.match(forcedColors, /accent-color:\s*Highlight/u);
-  assert.match(forcedColors, /input\[type="checkbox"\],\s*input\[type="checkbox"\]:checked[\s\S]*?input\[type="checkbox"\]:disabled/u,
+  assert.match(forcedColors, /input\.ui-input\[type="checkbox"\],\s*input\.ui-input\[type="checkbox"\]:checked[\s\S]*?input\.ui-input\[type="checkbox"\]:disabled/u,
     'checked・hover・押下・無効状態すべてを高コントラスト描画へ戻してください');
 });
 
@@ -327,7 +336,7 @@ test('radioは共有SVG状態描画を使いChromium既定の外観と余白に�
   assert.match(declarations('input[type="radio"]:hover'), /background-color:\s*var\(--accent-icon-hover/u);
   assert.match(declarations('input[type="radio"]:active'), /background-color:\s*var\(--accent-pressed/u);
   assert.match(declarations('input[type="radio"]:disabled'), /background-color:\s*var\(--secondary-text/u);
-  assert.match(styles, /input\[type="radio"\],\s*input\[type="radio"\]:checked,\s*input\[type="radio"\]:hover,\s*input\[type="radio"\]:active,\s*input\[type="radio"\]:disabled\s*\{[^}]*accent-color:\s*Highlight;[^}]*appearance:\s*auto;/u);
+  assert.match(styles, /input\.ui-input\[type="radio"\],\s*input\.ui-input\[type="radio"\]:checked,\s*input\.ui-input\[type="radio"\]:hover,\s*input\.ui-input\[type="radio"\]:active,\s*input\.ui-input\[type="radio"\]:disabled\s*\{[^}]*accent-color:\s*Highlight;[^}]*appearance:\s*auto;/u);
 });
 
 test('radioの各テーマ描画状態は隣接するsurface/panelから3対1以上で識別できる', async () => {

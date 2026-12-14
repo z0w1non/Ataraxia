@@ -18,7 +18,26 @@ function setPath(target, path, value) {
 
 export function mergeApplicationConfig(defaults, saved) {
   if (!defaults || typeof defaults !== 'object' || Array.isArray(defaults)) throw new TypeError('Configuration defaults must be an object.');
-  const source = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  const source = saved && typeof saved === 'object' && !Array.isArray(saved) ? clone(saved) : {};
+  const moveLegacy = (oldPath, newPath) => {
+    const oldParts = oldPath.split('.');
+    const newParts = newPath.split('.');
+    let oldParent = source;
+    for (const key of oldParts.slice(0, -1)) oldParent = oldParent?.[key];
+    const oldKey = oldParts.at(-1);
+    if (!oldParent || !Object.hasOwn(oldParent, oldKey)) return;
+    const value = oldParent[oldKey];
+    let newParent = source;
+    for (const key of newParts.slice(0, -1)) newParent = newParent[key] ??= {};
+    const newKey = newParts.at(-1);
+    if (!Object.hasOwn(newParent, newKey)) newParent[newKey] = value;
+    if (oldParts.length === 1) delete source[oldKey];
+    else { oldParent = source; for (const key of oldParts.slice(0, -1)) oldParent = oldParent[key]; delete oldParent[oldKey]; }
+  };
+  for (const [oldKey, newKey] of [['gui_theme', 'gui.theme'], ['gui_font_scale', 'gui.font_scale'],
+    ['gui_conversation_width','gui.conversation_width'], ['gui_reduce_motion','gui.reduce_motion'],
+    ['gui_auto_scroll','gui.auto_scroll'], ['web_search','integrations.web_search'],
+    ['mcp_servers','integrations.mcp_servers'], ['openapi_servers','integrations.openapi_servers']]) moveLegacy(oldKey, newKey);
   const merge = (base, override) => {
     const result = clone(base);
     for (const [key, value] of Object.entries(override)) {
@@ -39,7 +58,7 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
   const schema = collectLeaves(defaults);
   let current = clone(initial);
   return Object.freeze({
-    get() { return clone(current); },
+    get() { return clone(typeof readCurrent === 'function' ? readCurrent() : current); },
     async set(path, value) {
       if (typeof path !== 'string' || !schema.has(path)) throw new TypeError(`Configuration path is unsupported: ${path}`);
       const expected = schema.get(path);

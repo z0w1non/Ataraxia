@@ -13,12 +13,12 @@ const catalog = {
     { id: 'application', roots: ['application', 'composition', 'projects'] },
     { id: 'electron', roots: ['electron', 'presentation'] },
     { id: 'platform', roots: ['platform'], excluded_roots: ['platform/infra.test.js'] },
-    { id: 'test-infrastructure', roots: ['node-test-suite-selection.test.js', 'tap-failure-summary.test.js', 'platform/infra.test.js'] },
+    { id: 'test-infrastructure', roots: ['node-test-suite-selection.test.js', 'node-test-execution-partitions.test.js', 'tap-failure-summary.test.js', 'platform/infra.test.js'] },
   ],
 };
 const files = [
   'application/project.test.js', 'composition/root.test.js', 'conversation/store.test.js',
-  'domain/rules.test.js', 'electron/ipc.test.js', 'electron/settings-search.test.js',
+  'domain/rules.test.js', 'electron/ipc.test.js', 'electron/settings-search.test.js', 'node-test-execution-partitions.test.js',
   'electron/search-accessibility.test.js', 'electron/session-search-input.test.js', 'node-test-suite-selection.test.js',
   'platform/infra.test.js', 'platform/process.test.js', 'presentation/render.test.js', 'projects/data.test.js',
   'tap-failure-summary.test.js',
@@ -101,7 +101,8 @@ test('default and focused Node suite commands both use the guarded runner', asyn
   const manifest = JSON.parse(await readFile(path.join(repositoryRoot, 'package.json'), 'utf8'));
   const workflow = await readFile(path.join(repositoryRoot, '.github/workflows/node-platform-tests.yml'), 'utf8');
   assert.equal(manifest.scripts.test, 'node tests-node/run-test-and-prune.js');
-  assert.equal(manifest.scripts['test:all'], `${manifest.scripts.test} --suite all`);
+  assert.equal(manifest.scripts['test:all'], `${manifest.scripts.test} --suite all --partition regular`);
+  assert.equal(manifest.scripts['test:all:links'], `${manifest.scripts.test} --suite all --partition links`);
   assert.equal(manifest.scripts['test:node-suite'], manifest.scripts.test);
   assert.match(workflow, /run: npm run test:all\s/u, 'CI must retain the all-suite Node run');
   assert.match(workflow, /run: npm run test:electron-node\s/u,
@@ -114,13 +115,17 @@ test('selects a complete responsibility group and validates suite identifiers', 
       'electron/settings-search.test.js', 'presentation/render.test.js']);
   assert.deepEqual(selectNodeTestFiles({ catalog, testFiles: files, suiteId: 'platform' }), ['platform/process.test.js']);
   assert.deepEqual(selectNodeTestFiles({ catalog, testFiles: files, suiteId: 'test-infrastructure' }),
-    ['node-test-suite-selection.test.js', 'platform/infra.test.js', 'tap-failure-summary.test.js']);
+    ['node-test-execution-partitions.test.js', 'node-test-suite-selection.test.js', 'platform/infra.test.js', 'tap-failure-summary.test.js']);
   assert.throws(() => selectNodeTestFiles({ catalog, testFiles: files, suiteId: 'unknown' }), /unknown suite/i);
 });
 
 test('parses only one explicit suite selector and rejects malformed arguments', () => {
-  assert.deepEqual(parseNodeTestArguments([]), { suiteId: 'all', changedPaths: [], suiteExplicit: false });
-  assert.deepEqual(parseNodeTestArguments(['--suite', 'all']), { suiteId: 'all', changedPaths: [], suiteExplicit: true });
+  assert.deepEqual(parseNodeTestArguments([]), { suiteId: 'all', changedPaths: [], suiteExplicit: false,
+    executionPartition: 'regular', partitionExplicit: false });
+  assert.deepEqual(parseNodeTestArguments(['--suite', 'all']), { suiteId: 'all', changedPaths: [], suiteExplicit: true,
+    executionPartition: 'regular', partitionExplicit: false });
+  assert.deepEqual(parseNodeTestArguments(['--suite', 'all', '--partition', 'links']), { suiteId: 'all', changedPaths: [],
+    suiteExplicit: true, executionPartition: 'links', partitionExplicit: true });
   assert.equal(parseNodeTestSuiteArguments([]), 'all');
   assert.equal(parseNodeTestSuiteArguments(['electron']), 'electron');
   assert.equal(parseNodeTestSuiteArguments(['--suite', 'domain']), 'domain');
@@ -140,10 +145,15 @@ test('selects suites affected by changed product paths and rejects unmapped path
   assert.throws(() => selectNodeTestSuitesForChangedPaths({ catalog: mapped, repositoryRoot: root, changedPaths: ['../outside.js'] }), /unsafe/i);
   assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog: mapped, repositoryRoot: root, changedPaths: ['README.md'] }), []);
   assert.deepEqual(parseNodeTestArguments(['--changed-path', 'src/domain/rules.js']),
-    { suiteId: 'all', changedPaths: ['src/domain/rules.js'], suiteExplicit: false });
+    { suiteId: 'all', changedPaths: ['src/domain/rules.js'], suiteExplicit: false,
+      executionPartition: 'regular', partitionExplicit: false });
   assert.deepEqual(parseNodeTestArguments(['changed-path=src/domain/rules.js']),
-    { suiteId: 'all', changedPaths: ['src/domain/rules.js'], suiteExplicit: false });
+    { suiteId: 'all', changedPaths: ['src/domain/rules.js'], suiteExplicit: false,
+      executionPartition: 'regular', partitionExplicit: false });
   assert.throws(() => parseNodeTestArguments(['--changed-path', 'src/domain/a.js', 'domain']), /combined/i);
+  assert.throws(() => parseNodeTestArguments(['--partition', 'all', '--partition', 'links']), /exactly one/i);
+  assert.throws(() => parseNodeTestArguments(['--partition', 'all']), /partition/i);
+  assert.throws(() => parseNodeTestArguments(['--partition', 'everything']), /partition/i);
 });
 
 test('maps Domain, Application, and Platform source files to same-responsibility test files', () => {

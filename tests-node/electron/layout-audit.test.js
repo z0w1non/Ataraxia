@@ -325,7 +325,7 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
   const primaryRight = mainRight;
   const conversationLeft = primaryLeft;
   const conversationRight = primaryRight;
-  const conversationTypographyFontSize = name === 'zoom-main-max-conversation-text' ? 22.4 : 16;
+  const conversationTypographyFontSize = name === 'zoom-main-max-conversation-text' ? 19.6 : 14;
   const conversationContainerWidth = conversationRight - conversationLeft - 40;
   const conversationMaxWidthPx = 72 * conversationTypographyFontSize * 0.5;
   const projectsBottom = split ? viewportHeight - 32 : viewportHeight * 0.4;
@@ -362,25 +362,33 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
       top: 158, bottom: 216 } }, controls: {
     select: element(projectLeft + 8, projectRight - 56, 118, 154), status: popoverStatus, priority: popoverPriority,
   }, interactive: [
-    element(projectLeft + 8, projectRight - 56, 118, 154),
-    element(projectRight - 48, projectRight - 8, 118, 162),
+    { ...element(projectLeft, projectRight, 118, 154), type: 'button', role: 'session-selection', contentEndInset: 48 },
+    { ...element(projectRight - 48, projectRight - 4, 118, 162), type: 'button', role: 'session-actions-trigger' },
   ] };
   const settingsView = name.endsWith('-settings');
   if (settingsView) {
+    for (const selector of ['projectSidebar', 'projectTitle', 'projectList', 'primaryView', 'conversationPanel',
+      'conversationEntries', 'composerTools', 'composer', 'submit']) {
+      elements[selector].visible = false;
+      elements[selector] = { ...elements[selector], left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
+    }
     elements.composerTools.visible = false;
     elements.composer.visible = false;
     elements.submit.visible = false;
-    elements.settingsPanel = element(conversationLeft, conversationRight, split ? 0 : projectsBottom + 20, 1200);
-    elements.settingsSearch = element(conversationLeft + 16, conversationRight - 16, split ? 24 : projectsBottom + 44, split ? 64 : projectsBottom + 84);
-    elements.displaySettings = element(conversationLeft + 16, conversationRight - 16, split ? 80 : projectsBottom + 100, split ? 240 : projectsBottom + 260);
-    elements.modelSettings = element(conversationLeft + 16, conversationRight - 16, split ? 256 : projectsBottom + 276, 1180);
-    elements.modelParameterEditor = element(conversationLeft + 32, conversationRight - 32, split ? 700 : projectsBottom + 720, split ? 880 : projectsBottom + 900);
+    elements.settingsPanel = element(mainLeft, mainRight, 32, 1200);
+    elements.settingsSearch = element(mainLeft + 16, mainRight - 16, 56, 96);
+    elements.activeSettingsContent = element(mainLeft + 16, mainRight - 16, 112, 1180);
+    elements.displaySettings = element(mainLeft + 16, mainRight - 16, 112, 260);
+    elements.modelSettings = element(mainLeft + 16, mainRight - 16, 276, 1180);
+    elements.modelParameterEditor = element(mainLeft + 32, mainRight - 32, 700, 880);
+    elements.modelSettings.visible = false;
+    elements.modelParameterEditor.visible = false;
   }
   elements.projectList.scrollContainers = elements.projectList.bottom > projectsBottom
     ? [{ id: 'project-sidebar', clientHeight: projectsBottom,
       scrollHeight: Math.max(projectsBottom + 2, elements.projectList.bottom), scrollTop: 0 }]
     : [];
-  return { name, zoomFactor: name.startsWith('zoom-') ? 2 : 1,
+  return { name, activeSettingsPage: name.endsWith('-settings') ? 'display' : undefined, zoomFactor: name.startsWith('zoom-') ? 2 : 1,
     sessionSearchHelpLayout: { estimatedLineCount: 1,
       clientWidth: projectRight - projectLeft, scrollWidth: projectRight - projectLeft },
     sessionSearchSyntaxLayout: { tooltipAvailable: true,
@@ -388,13 +396,13 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
       clientWidth: projectRight - projectLeft, scrollWidth: projectRight - projectLeft,
       visible: name === 'breakpoint-composer-narrow' },
     conversationFontScalePercent: name === 'zoom-main-max-conversation-text' ? 140 : 100,
-    conversationFontSizePx: name === 'zoom-main-max-conversation-text' ? 22.4 : 16,
+    conversationFontSizePx: name === 'zoom-main-max-conversation-text' ? 19.6 : 14,
     conversationTypography: { fontSizePx: conversationTypographyFontSize, widthPercent: 100,
       maxWidthCssValue: '72ch', maxWidthPx: conversationMaxWidthPx,
       containerWidthPx: conversationContainerWidth,
       renderedWidthPx: Math.min(conversationContainerWidth, conversationMaxWidthPx) },
     conversationTextProbe: name === 'zoom-main-max-conversation-text' ? {
-      textLength: 600, fontSizePx: 22.4, containerWidth: 350, clientWidth: 350,
+      textLength: 600, fontSizePx: 19.6, containerWidth: 350, clientWidth: 350,
       scrollWidth: 350, visualLineCount: 14,
     } : null,
     requestedWindow: { width: windowWidth, height: windowHeight }, window: { width: windowWidth, height: windowHeight },
@@ -464,6 +472,28 @@ test('200 percent表示の主画面と設定画面を実Window配置監査へ必
   assert.ok(!missing.failures.includes('zoom-settings Window layout sample is missing.'));
 });
 
+test('設定画面は選択中のdrawer内容だけを監査しProjectと会話を表示必須にしない', () => {
+  const samples = completeSnapshots();
+  const displaySample = samples.find((sample) => sample.name === 'regular-settings');
+  assert.equal(displaySample.activeSettingsPage, 'display');
+  assert.equal(assessLayoutSamples(samples).valid, true);
+  const modelSample = structuredClone(displaySample);
+  modelSample.activeSettingsPage = 'model-connection';
+  modelSample.elements.activeSettingsContent.visible = true;
+  modelSample.elements.displaySettings.visible = false;
+  modelSample.elements.modelSettings.visible = true;
+  samples[samples.indexOf(displaySample)] = modelSample;
+  assert.equal(assessLayoutSamples(samples).valid, true,
+    assessLayoutSamples(samples).failures.join('\n'));
+  modelSample.activeSettingsPage = 'generation';
+  modelSample.elements.modelSettings.visible = false;
+  modelSample.elements.modelParameterEditor.visible = true;
+  assert.equal(assessLayoutSamples(samples).valid, true,
+    assessLayoutSamples(samples).failures.join('\n'));
+  modelSample.elements.projectSidebar.visible = true;
+  assert.ok(assessLayoutSamples(samples).failures.some((failure) => failure.includes('projectSidebar remains visible')));
+});
+
 test('200 percent layout audit rejects a wide or incorrectly recorded zoom sample', () => {
   const samples = completeSnapshots();
   const zoom = samples.find((sample) => sample.name === 'zoom-main');
@@ -479,10 +509,10 @@ test('200%配置は最大許可会話文字サイズ140%の実測も必須にす
   const typography = samples.find((sample) => sample.name === 'zoom-main-max-conversation-text');
   assert.ok(typography, '200%表示と最大文字サイズの組合せを採取してください');
   assert.equal(typography.conversationFontScalePercent, 140);
-  assert.equal(typography.conversationFontSizePx, 22.4);
+  assert.equal(typography.conversationFontSizePx, 19.6);
   typography.conversationFontScalePercent = 100;
   assert.ok(assessLayoutSamples(samples).failures
-    .includes('zoom-main-max-conversation-text layout must measure 22.4 CSS px conversation text at 140 percent and 200 percent zoom in a 443 by 269 CSS px viewport.'));
+    .includes('zoom-main-max-conversation-text layout must measure 19.6 CSS px conversation text at 140 percent and 200 percent zoom in a 443 by 269 CSS px viewport.'));
   assert.ok(assessLayoutSamples(samples.filter((sample) => sample.name !== 'zoom-main-max-conversation-text')).failures
     .includes('zoom-main-max-conversation-text Window layout sample is missing.'));
 });
@@ -714,8 +744,8 @@ test('閉じたSession行は内部sidebarで一覧できる高さに収める', 
 test('200%表示で常時操作と折りたたみ操作への入口がsidebar内に収まる', () => {
   const zoom = { sidebar: { left: 20, right: 415, top: 0, bottom: 600 }, projectRow: { left: 40, right: 385, top: 200, bottom: 580 },
     sessionRow: { left: 42, right: 383, top: 300, bottom: 520, controls: [
-      { type: 'button', left: 42, right: 383, top: 300, bottom: 360 },
-      { type: 'summary', left: 42, right: 383, top: 368, bottom: 430 },
+      { type: 'button', role: 'session-selection', left: 42, right: 383, top: 300, bottom: 360 },
+      { type: 'button', role: 'session-actions-trigger', left: 42, right: 383, top: 368, bottom: 430 },
     ], reachability: [
       { controlIndex: 0, scrollTop: 280, maxScrollTop: 600, scrollport: { left: 20, right: 415, top: 0, bottom: 100 },
         control: { left: 42, right: 383, top: 20, bottom: 80 } },
@@ -724,11 +754,19 @@ test('200%表示で常時操作と折りたたみ操作への入口がsidebar内
     ], scrollPath: { scrollport: { left: 20, right: 415, top: 0, bottom: 100 }, scrollTop: 0, maxScrollTop: 600 } } };
   const valid = assessZoomSessionRow(zoom);
   assert.equal(valid.valid, true, valid.failures.join('\n'));
-  zoom.sessionRow.controls[1].type = 'button';
+  const reservedActionOverlay = structuredClone(zoom);
+  reservedActionOverlay.sessionRow.controls[0].contentEndInset = 44;
+  reservedActionOverlay.sessionRow.controls[1] = { type: 'button', role: 'session-actions-trigger',
+    left: 339, right: 383, top: 300, bottom: 344 };
+  reservedActionOverlay.sessionRow.reachability[1] = { controlIndex: 1, scrollTop: 280, maxScrollTop: 600,
+    scrollport: { left: 20, right: 415, top: 0, bottom: 100 }, control: { left: 339, right: 383, top: 20, bottom: 64 } };
+  const permittedOverlay = assessZoomSessionRow(reservedActionOverlay);
+  assert.equal(permittedOverlay.valid, true, permittedOverlay.failures.join('\n'));
+  zoom.sessionRow.controls[1].role = 'session-selection';
   const missingDisclosure = assessZoomSessionRow(zoom);
   assert.equal(missingDisclosure.valid, false);
   assert.match(missingDisclosure.failures.join('\n'), /actions disclosure entry point/u);
-  zoom.sessionRow.controls[1].type = 'summary';
+  zoom.sessionRow.controls[1].role = 'session-actions-trigger';
 
   zoom.sessionRow.reachability[1].control.top = 101;
   zoom.sessionRow.reachability[1].control.bottom = 120;
@@ -902,13 +940,13 @@ test('設定画面の通常・最小Window実寸を必須とし入力領域の�
   assert.equal(missing.valid, false);
   assert.match(missing.failures.join('\n'), /settings layout sample/u);
   const minimumSettings = samples.find((sample) => sample.name === 'minimum-settings');
-  minimumSettings.elements.modelSettings.left = minimumSettings.viewport.width - 100;
-  minimumSettings.elements.modelSettings.right = minimumSettings.viewport.width + 12;
-  minimumSettings.elements.modelSettings.top = minimumSettings.elements.displaySettings.top;
+  minimumSettings.elements.activeSettingsContent.left = minimumSettings.viewport.width - 100;
+  minimumSettings.elements.activeSettingsContent.right = minimumSettings.viewport.width + 12;
+  minimumSettings.elements.activeSettingsContent.top = minimumSettings.elements.settingsSearch.top;
   const invalid = assessLayoutSamples(samples);
   assert.equal(invalid.valid, false);
-  assert.match(invalid.failures.join('\n'), /modelSettings extends beyond the horizontal viewport/u);
-  assert.match(invalid.failures.join('\n'), /settings.*vertical order/u);
+  assert.match(invalid.failures.join('\n'), /activeSettingsContent extends beyond the horizontal viewport/u);
+  assert.match(invalid.failures.join('\n'), /invalid settings vertical order or overlap between settingsSearch and activeSettingsContent/u);
 });
 
 test('responsive breakpoint監査にはGrid配置が切り替わる両側の実Window幅を要求する', () => {
@@ -968,7 +1006,7 @@ test('共有検索入力の通常・最小・200% viewportで入力と先頭icon
     const settings = name.endsWith('settings');
     return { name, viewport: { width, height: name.startsWith('zoom-') ? 269 : 538 },
       document: { clientWidth: width, scrollWidth: width, scrollHeight: 2000 }, searchInputs: {
-        session: field(true, 32, 120, Math.min(318, width - 48)),
+        session: field(!settings, 32, 120, Math.min(318, width - 48)),
         settings: field(settings, width >= 880 ? 404 : 16, 400, width >= 880 ? 356 : width - 32),
       } };
   });
@@ -987,6 +1025,10 @@ test('共有検索入力の通常・最小・200% viewportで入力と先頭icon
   const missing = structuredClone(samples);
   missing.find((sample) => sample.name === 'minimum-settings').searchInputs.settings.visible = false;
   assert.ok(assessSearchInputLayouts(missing).failures.some((failure) => failure.includes('must be visible')));
+
+  const leakedProjectSearch = structuredClone(samples);
+  leakedProjectSearch.find((sample) => sample.name === 'regular-settings').searchInputs.session.visible = true;
+  assert.ok(assessSearchInputLayouts(leakedProjectSearch).failures.some((failure) => failure.includes('session must be hidden')));
 
   const verticallyMisaligned = structuredClone(samples);
   const zoomSearch = verticallyMisaligned.find((sample) => sample.name === 'zoom-settings').searchInputs.settings;

@@ -39,8 +39,10 @@ test('GUI smokeは選択中の合成Sessionで復帰点作成・取消・復元�
   assert.match(main, /sessionSnapshotManagementWorks:/u);
   assert.match(main, /renderedEntries = \[\.\.\.document\.querySelectorAll\('#conversation-entries > li'\)\][\s\S]{0,650}?conversation-markdown-body\[data-quote-primary-body="true"\]/u,
     'Markdown描画後も会話entry種別と本文containerを復帰描画から照合してください');
-  assert.match(main, /sessionSnapshotManagement: \{[\s\S]{0,1400}restoreConversationRendered/u,
-    '失敗時にも復元・描画の判定値を個人情報なしで診断へ含めてください');
+  assert.match(main, /sessionSnapshotManagement: sessionSnapshotManagementResult/u,
+    '構造化smoke結果に復帰点管理の安全な判定値を含めてください');
+  assert.match(main, /restoreConversationRendered/u,
+    '復元後の会話再描画を結果値へ反映してください');
   assert.match(main, /createSyntheticOrphanBlob/u,
     '所有する合成Sessionにhash検証可能な孤立blobを作る専用Portを注入してください');
   assert.match(main, /orphanCleanupCancelPreserved/u);

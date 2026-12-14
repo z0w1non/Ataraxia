@@ -252,22 +252,19 @@ try {
   port = address.port;
 
   const configPath = path.join(ownedRoot, 'config.json');
-  const settingsPath = path.join(ownedRoot, 'koboldcpp-settings.json');
   const workflowSettingsPath = path.join(ownedRoot, 'workflow-settings.json');
   const config = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8'));
   config.project_name = `CliWorkflow${ownerId.slice(0, 8)}`;
-  config.koboldcpp_settings_path = settingsPath;
   config.workflow_settings_path = workflowSettingsPath;
   config.json_retry_limit = 0;
   config.context_compression.enabled = false;
-  const settings = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'koboldcpp-settings.json'), 'utf8'));
+  const settings = config.koboldcpp;
   const workflowSettings = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'workflow-settings.json'), 'utf8'));
   const profile = { ...settings.connection_profiles[0], id: 'cli-workflow-loopback', name: 'Synthetic CLI loopback',
     host: '127.0.0.1', port, generate_path: '/v1/chat/completions', protocol: 'koboldcpp', model_id: 'synthetic-cli-workflow' };
   settings.connection_profiles = [profile];
   settings.active_connection_profile_id = profile.id;
   await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
-  await writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
   await writeFile(workflowSettingsPath, `${JSON.stringify(workflowSettings, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
   const environment = { ...process.env, HOME: homeDirectory, LOCALAPPDATA: localAppData, XDG_CONFIG_HOME: xdgConfigHome };
   const projectName = config.project_name;

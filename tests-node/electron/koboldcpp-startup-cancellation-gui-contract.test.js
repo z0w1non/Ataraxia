@@ -14,7 +14,7 @@ test('Electron KoboldCpp start and stop controls expose cancellation while start
     '起動途中の停止結果で操作状態を停止へ戻してください');
   assert.match(startAction, /applyKoboldCppProcessStatus\(await window\.ataraxia\.models\.getKoboldCppStatus\(\)\)/u,
     '起動失敗時にはMainの実状態を照会してstop buttonを誤って残さないでください');
-  assert.match(projectUi, /const starting\s*=\s*status\.state\s*===\s*'starting'[\s\S]{0,300}koboldcppStop\.disabled\s*=\s*!\(running\s*\|\|\s*starting\)/u,
+  assert.match(projectUi, /const starting\s*=\s*status\.state\s*===\s*'starting'[\s\S]{0,600}koboldcppStop\.disabled\s*=\s*!\(running\s*\|\|\s*starting\)/u,
     'status照会も起動中に停止操作を利用可能にしてください');
 });
 
@@ -36,4 +36,17 @@ test('Electron startup follows the legacy automatic KoboldCpp acquire-and-start 
     '未導入時は公式release取得Applicationをauto buildで呼び出してください');
   assert.match(main, /if \(error\?\.code === 'ENOENT'\) return null/u,
     'manifest欠損だけを未導入として扱い、破損・I/O失敗は隠さないでください');
+});
+
+test('KoboldCpp起動は設定画面と同じ既定設定フォールバックを使う', () => {
+  assert.match(main, /const modelSettings = appConfig\.koboldcpp/u,
+    '画面初期化はconfig.json内の統合モデル設定を使ってください');
+  assert.match(main, /getSettings:\s*async \(\) => structuredClone\(appConfig\.koboldcpp\)/u,
+    '起動処理は画面設定と同じconfig内のモデル設定を使ってください');
+  const processStart = main.indexOf('koboldcppProcessApplication = createKoboldCppProcessApplication(');
+  const processComposition = main.slice(processStart, processStart + 2600);
+  assert.match(processComposition, /getSettings:\s*async \(\) => structuredClone\(appConfig\.koboldcpp\)/u,
+    '起動処理は利用者設定が未作成でも統合済み既定設定を使う必要があります');
+  assert.match(processComposition, /nodePaths\.resolve\(configurationRoot, appConfig\.koboldcpp\.paths\?\.model_directory/u,
+    'モデルdirectoryはconfig.jsonの保存場所を基準に解決する必要があります');
 });

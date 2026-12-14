@@ -19,3 +19,21 @@ for (const [name, startMarker, endMarker, trigger] of [
       'disabled状態のtriggerへfocusを送らず、再有効化後に復帰してください');
   });
 }
+
+test('作業プロフィール管理dialogはnative focus復元完了後にも起点へfocusを戻す', () => {
+  assert.match(projectUi, /connectDialogFocusReturn\(agentProfileManageDialog,\s*\(\)\s*=>\s*agentProfileManageOpen\)/u,
+    'close直後のnative focus restoreが起点buttonへの復帰を上書きしないよう共有dialog契約を使ってください');
+});
+
+test('作業プロフィール取込dialogはnative focus復元完了後にも種類別の起点へfocusを戻す', () => {
+  const start = projectUi.indexOf('async function openAgentProfileImport(');
+  const end = projectUi.indexOf('\nagentProfileImportSillyTavernButton.addEventListener', start);
+  const implementation = projectUi.slice(start, end);
+  assert.match(projectUi, /let agentProfileImportFocusTarget;[\s\S]{0,140}connectDialogFocusReturn\(agentProfileImportDialog,\s*\(\)\s*=>\s*agentProfileImportFocusTarget\)/u,
+    'close eventが発火する前に破棄されない共有focus復帰Adapterを使ってください');
+  assert.match(implementation, /agentProfileImportFocusTarget\s*=\s*trigger/u);
+  assert.doesNotMatch(implementation, /focusReturnAdapter|connectDialogFocusReturn|\.dispose\(\)/u,
+    'dialogのclose eventが配送される前に一時Adapterを破棄しないでください');
+  assert.match(implementation, /setTimeout\(\(\)\s*=>\s*\{\s*if\s*\(agentProfileImportFocusTarget === trigger\)\s*agentProfileImportFocusTarget\s*=\s*undefined;\s*\},\s*150\)/u,
+    'native focus復元後に起点参照を消してください');
+});

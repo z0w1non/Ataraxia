@@ -285,12 +285,13 @@ function hasRendererOperationConnection(control, sources) {
 
 function hasDelegatedButtonRoute({ variable, dataProperty, owner, sources }) {
   const attribute = dataProperty.replace(/[A-Z]/gu, (character) => `-${character.toLowerCase()}`);
-  const creator = new RegExp(`const\\s+${variable}\\s*=\\s*document\\.createElement\\(['"]button['"]\\)`, 'u');
+  const creator = new RegExp(`const\\s+${variable}\\s*=\\s*(?:document\\.createElement\\(['"]button['"]\\)|createUiControlElement\\(document,\\s*['"]button['"]\\))`, 'u');
   const dataAssignment = new RegExp(`\\b${variable}\\.dataset\\.${dataProperty}\\s*=`, 'u');
   const delegatedSelector = new RegExp(`event\\.target\\.closest\\(['"]button\\[data-${attribute}(?:[\\]"'])`, 'u');
-  return sources.some(({ source }) => creator.test(source) && dataAssignment.test(source)
-    && new RegExp(`\\b${owner}\\.addEventListener\\(['"]click['"]`, 'u').test(source)
-    && delegatedSelector.test(source));
+  const controlIsCreatedAndTagged = sources.some(({ source }) => creator.test(source) && dataAssignment.test(source));
+  const ownerDelegatesMatchingAction = sources.some(({ source }) =>
+    new RegExp(`\\b${owner}\\.addEventListener\\(['"]click['"]`, 'u').test(source) && delegatedSelector.test(source));
+  return controlIsCreatedAndTagged && ownerDelegatesMatchingAction;
 }
 
 function getDynamicButtonTypeViolations(sources) {
@@ -421,7 +422,7 @@ test('静的GUI操作要素は個別Renderer、native disclosure、または所�
 });
 
 test('動的buttonの委譲操作は生成時data属性と実際の親click selectorを対応付ける', () => {
-  const delegatedSources = rendererSources.filter(({ name }) => name === 'project-ui.js');
+  const delegatedSources = rendererSources.filter(({ name }) => ['project-ui.js', 'conversation-entry-renderer.js'].includes(name));
   const fixture = [{ source: `const choose = document.createElement('button');
     choose.dataset.chooseEntryId = 'entry-1';
     list.addEventListener('click', (event) => { const target = event.target.closest('button[data-choose-entry-id]'); });` }];

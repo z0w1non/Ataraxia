@@ -1,5 +1,6 @@
 import { createLocalizedTemplateTag } from './ui-localization.js';
 import { connectDialogFocusReturn } from './dialog-focus-return.js';
+import { createUiControlElement } from './ui-control-catalog.js';
 
 export function initializeMcpSettingsUi(document, bridge, translate = (value) => value) {
   const formatUi = createLocalizedTemplateTag(translate);
@@ -19,6 +20,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   const oauthStatus = document.querySelector('#mcp-oauth-status');
   const oauthDisconnect = document.querySelector('#mcp-oauth-disconnect');
   const oauthDisconnectDialog = document.querySelector('#mcp-oauth-disconnect-dialog');
+  connectDialogFocusReturn(oauthDisconnectDialog, () => oauthConnected ? oauthDisconnect : select);
   const oauthDisconnectStatus = document.querySelector('#mcp-oauth-disconnect-status');
   const oauthDisconnectCancel = document.querySelector('#mcp-oauth-disconnect-cancel');
   const oauthDisconnectConfirm = document.querySelector('#mcp-oauth-disconnect-confirm');
@@ -85,7 +87,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     const selectedServerId = select.value;
     select.replaceChildren();
     for (const server of servers) {
-      const option = document.createElement('option');
+      const option = createUiControlElement(document, 'option');
       option.value = server.id;
       option.textContent = `${server.name}${server.enabled ? '' : translate('（無効）')}`;
       option.disabled = !server.enabled || !['stdio', 'streamable-http'].includes(server.transport);
@@ -312,7 +314,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
       result.textContent = JSON.stringify(tools, null, 2);
       toolSelect.replaceChildren();
       for (const tool of tools) {
-        const option = document.createElement('option');
+        const option = createUiControlElement(document, 'option');
         option.value = tool.name;
         option.textContent = `${tool.title} (${tool.name})`;
         toolSelect.append(option);
@@ -394,9 +396,9 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     const item = resourceEntries[Number(resourceSelect.value)];
     if (item?.template) {
       for (const name of item.value.variables) {
-        const label = document.createElement('label');
+        const label = createUiControlElement(document, 'label');
         label.textContent = name;
-        const input = document.createElement('input');
+        const input = createUiControlElement(document, 'input');
         input.maxLength = 512;
         input.dataset.templateVariable = name;
         input.autocomplete = 'off';
@@ -451,7 +453,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
         ...catalog.templates.map((value) => ({ template: true, value })),
       ];
       resourceEntries.forEach((item, index) => {
-        const option = document.createElement('option');
+        const option = createUiControlElement(document, 'option');
         option.value = String(index);
         option.textContent = item.template ? `${item.value.title}（template）` : item.value.title;
         resourceSelect.append(option);
@@ -564,7 +566,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
       const entries = await bridge.mcpServers.discoverPrompts(operationId, serverId);
       if (promptOperationId !== operationId || !promptDialog.open || select.value !== serverId) return;
       promptEntries = entries; promptServerId = serverId;
-      entries.forEach((entry, index) => { const option = document.createElement('option'); option.value = String(index); option.textContent = `${entry.title} (${entry.name})`; promptSelect.append(option); });
+      entries.forEach((entry, index) => { const option = createUiControlElement(document, 'option'); option.value = String(index); option.textContent = `${entry.title} (${entry.name})`; promptSelect.append(option); });
       promptSelect.disabled = entries.length === 0; promptStatus.textContent = translate('{count}件のpromptを取得しました。').replace('{count}', String(entries.length)); renderPromptSelection();
     } catch {
       if (promptOperationId === operationId && select.value === serverId) {

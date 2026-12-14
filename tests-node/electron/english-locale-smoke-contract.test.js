@@ -39,8 +39,12 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
   assert.match(main, /bounds\.document\.scrollWidth\s*<=\s*bounds\.document\.clientWidth/u);
   assert.match(main, /matchedProjectCount\s*===\s*expectedProjectCount/u);
   assert.match(main, /accessibleNames\.sessionStatus\s*===\s*currentSessionTitle\s*\+\s*' status'/u);
-  assert.match(main, /accessibleNames\.workflow\s*===\s*'Enable the Core workflow for '\s*\+\s*projectName/u);
-  assert.match(main, /sessionActionsAccessibleName\s*=\s*currentSessionDetails\?\.querySelector\('\[data-session-actions-trigger\]'\)/u);
+  assert.match(main, /accessibleNames\.workflow\s*===\s*'Enable the Core workflow'/u,
+    'Core workflowはProject固有ではなく全体設定のアクセシブル名として確認してください');
+  assert.match(main, /workflowAccessibleName\s*=\s*document\.querySelector\('#core-workflow-enabled'\)\?\.getAttribute\('aria-label'\)/u,
+    'Core workflowのglobal settingからARIA名を取得してください');
+  assert.match(main, /const refreshedSessionActionsTrigger\s*=\s*refreshedSessionSelect\?\.parentElement\.querySelector\('\[data-session-actions-trigger\]'\)/u);
+  assert.match(main, /sessionActionsAccessibleName\s*=\s*refreshedSessionActionsTrigger\?\.getAttribute\('aria-label'\)/u);
   assert.match(main, /accessibleNames\.sessionActions\s*===\s*'More actions for '\s*\+\s*currentSessionTitle/u);
   assert.match(main, /accessibleNames\.archivedSessions\s*===\s*projectName\s*\+\s*' archived sessions'/u);
   assert.ok(main.includes("!/[ぁ-んァ-ン一-龯]/u.test(accessibleNames.session)"));
@@ -56,7 +60,7 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
     '英語locale画面でタグ検証エラーと保存成功の最終statusを確認してください');
   assert.ok(main.includes('tagValidationStatus, tagValidationKeptDialogOpen, tagSaveStatus'),
     'タグの英語status両方をlocale smoke結果へ残してください');
-  assert.ok(main.includes("const currentSessionSelect = [...document.querySelectorAll('[data-session-select]')]")
+  assert.ok(main.includes("let currentSessionSelect = [...document.querySelectorAll('[data-session-select]')]")
     && main.includes('element.dataset.sessionId === sessionSelect.dataset.sessionId'),
     'タグ保存によるSession行の再描画後は同じSession IDの現行DOMを取り直してください');
   assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(priorityControl, 'high'\)/u,
@@ -90,8 +94,8 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
     '重複拒否後にdialogを保ち、重複項目の除去後はcatalogが変わらないことを検査してください');
   assert.match(main, /duplicateProfileRemovalStatus\s*===\s*'There are no profiles to save\.'/u,
     '重複候補を取り除いた後の空取込statusを確認してください');
-  assert.match(main, /let exportMenuElement = document\.querySelector\('\.session-export-menu:popover-open'\);\s*if \(!exportMenuElement\)\s*\{[\s\S]{0,800}exportTrigger\?\.click\(\)/u,
-    '実際に開いたエクスポートサブメニューの配置を計測してください');
+  assert.match(main, /let exportMenuElement = targetSessionRow\?\.querySelector\('\.session-export-menu:popover-open'\);\s*if \(!exportMenuElement\)\s*\{[\s\S]{0,800}exportTrigger\?\.dispatchEvent\(new PointerEvent\('pointerenter', \{ bubbles: false \}\)\)/u,
+    '共通サブメニューのpointerenter操作で開いた状態を計測してください');
   assert.match(projectUi, /agentProfileImportDialog\.close\('saved'\); finish\(\); await refreshProjects\(\); projectStatus\.textContent\s*=\s*savedStatus/u,
     'profile catalogを再描画しても取込結果の成功statusを消さないでください');
   assert.match(main, /\['Not set', 'Backlog', 'To do', 'In progress', 'Waiting', 'Done'\]/u);
@@ -148,6 +152,95 @@ test('英語locale smokeの各画面待機は個別の期限を持つ', async ()
   const waitFor = main.slice(start).match(/const waitFor = async \(predicate\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';
   assert.match(waitFor, /const deadline = Date\.now\(\) \+ 12000/u,
     'MCP resource/promptなど前の操作時間を後続画面の待機期限に累積させないでください');
+});
+
+test('設定ボタンの英語名は実際のaria-labelで検証する', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  const localeFlow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
+  assert.match(localeFlow, /getAttribute\('aria-label'\)\?\.trim\(\)\s*\?\?\s*''/u,
+    '設定ボタンの操作名をaria-labelから検証してください');
+  assert.doesNotMatch(localeFlow, /getAttribute\('title'\)\?\.trim\(\)\s*\?\?\s*''/u,
+    '存在しないtitle属性をアクセシブル名の根拠にしないでください');
+  assert.match(localeFlow, /settingsLabel\s*===\s*'Open settings'/u,
+    '設定ボタンのaria-labelとtooltip上のショートカットを混同しないでください');
+});
+
+test('左右分割の受け入れ測定はproject sidebarとconversation panelを比較する', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  const localeFlow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
+  assert.match(localeFlow, /const sidebar = document\.querySelector\('#project-sidebar'\)\.getBoundingClientRect\(\);\s*const primary = document\.querySelector\('#conversation-panel'\)\.getBoundingClientRect\(\)/u,
+    '現在のsecondary-view分割でproject sidebarと会話paneの境界を検証してください');
+  assert.doesNotMatch(localeFlow, /const primary = document\.querySelector\('#primary-view'\)\.getBoundingClientRect\(\)/u,
+    'primary-view全体の矩形を左右の会話paneとして扱わないでください');
+});
+
+test('英語locale smokeはMCPと一時チャットの起点画面を表示してから操作する', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  const localeFlow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
+  const mcpSetup = localeFlow.slice(localeFlow.indexOf('const mcpSettingsDetails ='),
+    localeFlow.indexOf('const localeResourceDialog ='));
+  assert.match(mcpSetup, /settings-tab-mcp[\s\S]*?await waitFor\(\(\) => document\.querySelector\('#settings-page-mcp'\)\?\.hidden === false\)/u,
+    'MCP resource/promptの起点ボタンがある設定drawerを表示してから操作してください');
+  const temporaryChatFlow = localeFlow.slice(localeFlow.indexOf('const temporaryChatSession ='),
+    localeFlow.indexOf('const sideChatSessionSelect ='));
+  assert.match(temporaryChatFlow, /data-session-select[\s\S]*?\.click\(\)[\s\S]*?await waitFor[\s\S]*?temporaryChatOpen\?\.getClientRects\(\)\.length > 0/u,
+    '一時チャットはセッション操作群と起点ボタンが表示されてから開いてください');
+});
+
+test('英語locale smokeはセッション復帰後にアーカイブ一覧dialogを閉じてから設定へ進む', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  const localeFlow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
+  const archiveRestore = localeFlow.indexOf("await applyEnglishSessionFlag('archived', false");
+  const archiveClose = localeFlow.indexOf('const archivedSessionsDialogClosed', archiveRestore);
+  const mcpOpen = localeFlow.indexOf('const mcpSettingsTab', archiveClose);
+  assert.ok(archiveRestore >= 0 && archiveClose > archiveRestore && mcpOpen > archiveClose,
+    'アーカイブ一覧dialogはセッション復帰後、MCP操作より前に閉じてください');
+  assert.match(localeFlow.slice(archiveRestore, mcpOpen), /localeArchivedSessionsDialog[\s\S]*?\.click\(\)[\s\S]*?await waitFor\(\(\) => !localeArchivedSessionsDialog\?\.open\)/u,
+    '表示中dialogの閉じる操作後に閉鎖状態を待ってください');
+  assert.match(localeFlow, /const liveProjectRow = \[\.\.\.document\.querySelectorAll\('#project-list > li\[data-project-name\]'\)\][\s\S]{0,220}dataset\.projectName === projectName[\s\S]{0,280}getElementById\('archived-sessions-dialog-' \+ projectName\)/u,
+    '再描画後のProject行とdialog layer上のアーカイブ一覧を現在のDOMから取得してください');
+  assert.ok(localeFlow.includes("const archivedSessionSelect = [...document.querySelectorAll('[data-archived-session-list] [data-session-select]')]"),
+    'dialog layerへ移したアーカイブ済みSessionをProject一覧の外から検索してください');
+  assert.match(localeFlow, /return value === expectedMatchStatus \? value : null/u,
+    '英語検索結果は古い件数の表示を受け入れず、操作後の期待件数一致を待ってください');
+  assert.ok(localeFlow.includes('const searchMatches = await window.ataraxia.sessions.search(search.value)')
+    && localeFlow.includes('const archivedSearchCount = searchMatches.filter('),
+    'Project行に通常表示されないアーカイブ一致も検索件数の期待値へ含めてください');
+  assert.match(localeFlow, /archivedSessionsDialogClosed[\s\S]{0,700}refreshedSessionSelect[\s\S]{0,250}refreshedSessionActions/u,
+    'アーカイブ復帰で再描画されたセッション操作要素を現在のDOMから再取得してください');
+  assert.match(localeFlow, /const accessibleNames\s*=\s*\{\s*session:\s*refreshedSessionSelect/u,
+    'ARIA名はdetachedな旧行ではなく、再取得した操作対象から検証してください');
+});
+
+test('英語localeの作業プロフィール操作は設定画面の表示中に実操作する', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  const localeFlow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
+  const profileFlow = localeFlow.slice(localeFlow.indexOf("const localeSettingsPanel = document.querySelector('#settings-panel')"),
+    localeFlow.indexOf('const temporaryChatOpen ='));
+  assert.match(profileFlow, /if \(localeSettingsPanel\.hidden\) localeSettingsToggle\.click\(\)/u);
+  assert.match(profileFlow, /localeSettingsTab\.click\(\)/u);
+  assert.match(profileFlow, /await waitFor\(\(\) => !localeSettingsPanel\.hidden[\s\S]{0,220}localeSettingsPage\.hidden === false/u);
+  assert.match(profileFlow, /if \(!agentProfileToolsDetails\.open\) agentProfileToolsDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u);
+  assert.match(profileFlow, /const openWebUiImportClosed = await waitFor\(\(\) => !agentProfileImportDialog\?\.open\)/u);
+  assert.match(profileFlow, /openWebUiImportFocusDiagnostics/u,
+    '取込dialog close後のfocus先とtrigger到達状態を安全な分類で残してください');
+  assert.match(profileFlow, /localeSettingsPanel\.hidden\) document\.querySelector\('#settings-close'\)\.click\(\)[\s\S]{0,180}await waitFor\(\(\) => localeSettingsPanel\.hidden\)/u,
+    '会話画面の一時チャットを設定画面を閉じた可視状態で操作してください');
+  assert.match(localeFlow, /const temporaryChatClosed = await waitFor\(\(\) => !temporaryChatDialog\?\.open\)/u);
+  assert.match(localeFlow, /temporaryChatFocusDiagnostics/u,
+    'dialog閉鎖と起点focusを分け、focus先・表示状態を診断してください');
+  assert.match(localeFlow, /const localeTextComparisonClosed = await waitFor\(\(\) => !localeTextComparisonDialog\?\.open\)/u);
+  assert.match(localeFlow, /localeTextComparisonFocusDiagnostics/u,
+    '英語localeでの文章比較適用後にcomposer focusと表示状態を記録してください');
+  assert.match(localeFlow, /const localeTextComparisonCancelClosed = await waitFor\(\(\) => !localeTextComparisonDialog\?\.open\)/u);
+  assert.match(localeFlow, /localeTextComparisonCancelFocusDiagnostics/u,
+    '文章比較の取消後にfocus先と起点の到達状態を記録してください');
+  assert.match(localeFlow, /invalidProjectCreateRejected[\s\S]{0,320}project-create-cancel[\s\S]{0,180}projectCreateDialogClosed/u,
+    '必須項目拒否を検証した後は作成dialogを利用者のcancel操作で閉じてから別dialogへ進んでください');
+  assert.match(localeFlow, /duplicateProfileRemovedWithoutChanges[\s\S]{0,500}await waitFor\(\(\) => localeSettingsPanel\.hidden\)[\s\S]{0,220}const sidebar =/u,
+    'Project sidebarと会話の確認は設定画面を閉じてから実操作してください');
+  assert.match(localeFlow, /projectCreateDialogClosed[\s\S]{0,300}if \(localeSettingsPanel\.hidden\) localeSettingsToggle\.click\(\)/u,
+    '作業プロフィール管理前に設定画面を表示状態へ戻してください');
 });
 
 test('英語locale renderer reload後の実操作も独立した操作台帳へ記録する', async () => {

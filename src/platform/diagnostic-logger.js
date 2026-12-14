@@ -1,4 +1,5 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { createNodePathAdapter } from './node-path-adapter.js';
 
 export function createDiagnosticLogger({
@@ -6,6 +7,8 @@ export function createDiagnosticLogger({
   fileName = 'ataraxia-startup.jsonl',
   pathApi = createNodePathAdapter().pathApi,
   now = () => new Date(),
+  processId = process.pid,
+  createId = randomUUID,
   makeDirectory = mkdirSync,
   appendFile = appendFileSync,
 }) {
@@ -14,14 +17,17 @@ export function createDiagnosticLogger({
   }
   if (!pathApi || typeof pathApi.join !== 'function') throw new TypeError('Diagnostic logger requires a Node path API.');
   const logPath = pathApi.join(logDirectory, fileName);
+  const loggerInstanceId = createId();
+  let eventSequence = 0;
 
   function write(event, details = {}) {
-    const record = { timestamp: now().toISOString(), event, ...details };
+    const record = { ...details, timestamp: now().toISOString(), event,
+      process_id: processId, logger_instance_id: loggerInstanceId, event_sequence: ++eventSequence };
     makeDirectory(logDirectory, { recursive: true });
     appendFile(logPath, `${JSON.stringify(record)}\n`, { encoding: 'utf8' });
   }
 
-  function writeError(event, error) {
+  function writeError(event, error, details = {}) {
     const rawStack = typeof error?.stack === 'string' ? error.stack : '';
     const frames = rawStack.split('\n').slice(1, 33).join('\n').slice(0, 12000);
     const rawCode = error?.code;
@@ -39,7 +45,7 @@ export function createDiagnosticLogger({
       });
       cause = cause.cause;
     }
-    write(event, {
+    write(event, { ...details,
       error: {
         name: typeof error?.name === 'string' ? error.name.slice(0, 80) : 'Error',
         ...(typeof rawCode === 'string' || typeof rawCode === 'number'

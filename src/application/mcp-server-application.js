@@ -196,7 +196,7 @@ export function createMcpServerApplication({ getConfiguration, saveConfiguration
     if (!configuration || typeof configuration !== 'object' || Array.isArray(configuration)) {
       throw invalid('Ataraxia configuration must be an object.');
     }
-    return validateMcpServerCatalog(configuration.mcp_servers ?? []);
+    return validateMcpServerCatalog(configuration.integrations?.mcp_servers ?? configuration.mcp_servers ?? []);
   }
 
   async function listServers() { return readServers(); }
@@ -205,7 +205,7 @@ export function createMcpServerApplication({ getConfiguration, saveConfiguration
     const servers = validateMcpServerCatalog(candidates);
     const current = await getConfiguration();
     if (!current || typeof current !== 'object' || Array.isArray(current)) throw invalid('Ataraxia configuration must be an object.');
-    const updated = { ...structuredClone(current), mcp_servers: servers };
+    const updated = { ...structuredClone(current), integrations: { ...(current.integrations ?? {}), mcp_servers: servers } };
     if (utf8ByteLength(JSON.stringify(updated)) > 4_194_304) throw invalid('Ataraxia configuration exceeds the MCP settings copy limit.');
     await saveConfiguration(updated);
     return structuredClone(servers);

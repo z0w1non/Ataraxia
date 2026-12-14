@@ -13,7 +13,7 @@ test('MCP JSON schema equality ignores object key order for enum and uniqueItems
 const server = { id: 'tools', name: 'Tools', endpoint: '', enabled: true, transport: 'stdio', command_id: 'mcp_tools',
   arguments: ['server.js'], environment_variable_names: [] };
 
-function setup(configuration = { app_name: 'Ataraxia', mcp_servers: [] }, adapters = {}) {
+function setup(configuration = { app_name: 'Ataraxia', integrations: { mcp_servers: [] } }, adapters = {}) {
   let saved;
   const state = { requests: [] };
   const application = createMcpServerApplication({
@@ -36,7 +36,7 @@ test('lists and atomically updates validated MCP server settings while preservin
   assert.deepEqual(await application.listServers(), []);
   const normalized = { ...server, oauth_client_id: '' };
   assert.deepEqual(await application.updateServers([server]), [normalized]);
-  assert.deepEqual(getSaved(), { app_name: 'Ataraxia', mcp_servers: [normalized] });
+  assert.deepEqual(getSaved(), { app_name: 'Ataraxia', integrations: { mcp_servers: [normalized] } });
 });
 
 test('rejects invalid MCP catalogs before calling the configuration save port', async () => {

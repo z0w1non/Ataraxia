@@ -8,7 +8,7 @@ export function connectTextComparisonDialog({ document, draft, openButton, dialo
       || typeof translate !== 'function') throw new TypeError('Text comparison dialog dependencies are incomplete.');
   let originalText = '';
   let compared = false;
-  connectDialogFocusReturn(dialog, () => openButton);
+  connectDialogFocusReturn(dialog, () => dialog.returnValue === 'applied' ? draft : openButton);
 
   const clearRows = () => {
     originalResult.replaceChildren();

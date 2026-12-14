@@ -14,20 +14,42 @@ test('GUI smoke measures responsive regions and composer at 200 percent zoom', a
   assert.match(main, /mainWindow\.webContents\.setZoomFactor\(2\)/u);
   assert.match(main, /setZoomFactor\(2\);\s*await mainWindow\.webContents\.executeJavaScript\(['"]new Promise\(resolve => requestAnimationFrame\(\(\) => requestAnimationFrame\(resolve\)\)\)['"]\);/u,
     'zoom後にChromiumのlayout/reflowを2 frame待ってからDOM実測する必要があります');
+  assert.match(main, /const sessionSearch = document\.querySelector\('#project-session-search'\)[\s\S]{0,220}sessionSearch\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u,
+    'ズーム監査前に検索絞り込みを解除して通常Session一覧を描画してください');
   assert.match(main, /zoomEvaluation\.layoutMode\s*===\s*'stacked'/u);
+  assert.match(main, /const primary = rect\(document\.querySelector\('#conversation-panel'\)\)/u,
+    '200% zoomで上下に並ぶ会話paneの実領域を測ってください');
+  assert.match(main, /const targetSessionSelect = document\.querySelector\('#project-list \.project-sessions:not\(\.archived-session-browser\) \[data-session-select\]\[aria-pressed="true"\]'\)/u,
+    'Export submenuの実測対象は現在選択中のSession行から取得してください');
+  assert.ok(main.includes('window.__ataraxiaGuiSmokeZoomTarget = { projectName, sessionId: currentSessionSelect?.dataset.sessionId ?? sessionId }'),
+    'English locale操作で確認した実Sessionをズーム監査まで引き継いでください');
+  assert.match(main, /let availableSessionSelect = document\.querySelector\('#project-list \.project-sessions:not\(\.archived-session-browser\) \[data-session-select\]'\)/u,
+    '選択中Sessionがない場合は通常セッションから測定対象を選んでください');
+  assert.match(main, /const zoomSessionSelect = targetSessionSelect \?\? availableSessionSelect/u,
+    'ズーム測定がセッション未選択だけで失敗しないようにしてください');
+  assert.match(main, /const sessions = await window\.ataraxia\.sessions\.list\(project\.dataset\.projectName\)/u,
+    'セッションDOMが未展開なら合成smokeプロジェクトの保存済みsessionから行を展開してください');
+  assert.match(main, /projectSessionInventory = await Promise\.all/u,
+    'DOMにSessionがない場合も保存済み一覧との不整合をevidenceへ記録してください');
+  assert.match(main, /sessionActionsTrigger\?\.click\(\);\s*await new Promise\(resolve => requestAnimationFrame\(\(\) => requestAnimationFrame\(resolve\)\)\);[\s\S]{0,300}exportTrigger\?\.dispatchEvent\(new PointerEvent\('pointerenter', \{ bubbles: false \}\)\);\s*await new Promise\(resolve => requestAnimationFrame\(\(\) => requestAnimationFrame\(resolve\)\)\)/u,
+    'Popoverとpointerenter起動のsubmenuが開くまでframeを待ってから実測してください');
+  assert.match(main, /sessionMenuDiagnostics: \{ selectedId: zoomSessionSelect\?\.dataset\.sessionId/u,
+    '選択行と各PopoverのDOM/open状態をGUI失敗evidenceに含めてください');
   assert.match(main, /zoomEvaluation\.document\.scrollWidth\s*<=\s*zoomEvaluation\.document\.clientWidth/u);
   assert.match(main, /zoomEvaluation\.sidebar\.scrollHeight\s*>\s*zoomEvaluation\.sidebar\.clientHeight/u);
   assert.match(main, /zoomEvaluation\.sidebar\.overflowY/u);
-  assert.match(main, /sessionControlElements\.map\(\(element\)\s*=>\s*\(\{\s*\.\.\.rect\(element\),\s*type:\s*element\.tagName\.toLowerCase\(\)/u,
-    '200% zoom auditへ操作型を渡し、選択操作と階層menu導線の両方を確認してください');
+  assert.match(main, /querySelectorAll\('\[data-session-select\], \[data-session-actions-trigger\]'\)/u,
+    '200% zoom row auditはinlineの選択と操作起点だけをpopover内actionから分離して計測してください');
+  assert.match(main, /role: element\.matches\('\[data-session-select\]'\) \? 'session-selection' : 'session-actions-trigger'/u,
+    '実ボタンの属性から選択・その他操作の意味的役割を測定値へ渡してください');
   assert.match(main, /zoomEvaluation\.sidebar\.bottom\s*<=\s*zoomEvaluation\.primary\.top/u);
   assert.match(main, /zoomEvaluation\.projectList\.right\s*>\s*zoomEvaluation\.sidebar\.right/u);
   assert.match(main, /zoomEvaluation\.projectRow\.right\s*>\s*zoomEvaluation\.sidebar\.right/u);
   assert.match(main, /zoomEvaluation\.exportMenu\.right\s*>\s*zoomEvaluation\.projectRow\.right/u);
   assert.match(main, /const sessionRowElement = exportMenuElement\?\.closest\('li'\)/u,
     '開いたexport submenuの属するSession行を測定してください');
-  assert.match(main, /sessionRowElement\.querySelectorAll\('button, select'\)/u,
-    '200%表示でSession行の実操作だけを採取してください');
+  assert.match(main, /sessionRowElement\.querySelectorAll\('\[data-session-select\], \[data-session-actions-trigger\]'\)/u,
+    'popover内の階層操作ではなく行内の操作起点だけを採取してください');
   assert.match(main, /const sessionRow\s*=\s*sessionRowElement\s*\?\s*\{\s*\.\.\.rect\(sessionRowElement\),\s*controls:\s*sessionControls\s*\}\s*:\s*null/u);
   assert.match(main, /sessionRow\.scrollPath\s*=\s*\{\s*scrollport:\s*scrollportRect\(\),\s*scrollTop:\s*originalScrollTop,\s*maxScrollTop\s*\}/u,
     'sidebarの実scroll範囲とscrollportを回収してください');
@@ -62,4 +84,19 @@ test('全dialogの200%配置auditは高ズーム中に開いた同一dialogの�
     '高ズームprobeの実測sampleをElectron smoke結果へ渡してください');
   assert.match(runner, /result\.zoomDialogOpenSamples\s*=\s*result\.zoomedDialogProbe\.samples/u,
     '全dialog実測を集めた共有storeからviewportだけで抽出せず、probeが返すsampleを監査してください');
+});
+
+test('最大会話文字サイズのzoom監査は設定close操作で会話画面へ戻ってから測る', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  const start = main.indexOf('const maximumConversationTextReached');
+  const end = main.indexOf('const conversationTextProbe', start);
+  assert.ok(start >= 0 && end > start);
+  const transition = main.slice(start, end);
+  assert.match(transition, /document\.querySelector\('#settings-close'\)\?\.click\(\)/u,
+    'Settings viewへ移動するbuttonを再クリックせず専用のclose controlで会話表示へ戻してください');
+  const cleanupStart = main.indexOf('} finally {', end);
+  const cleanupEnd = main.indexOf('await captureResponsiveViewportWidth', cleanupStart);
+  const cleanup = main.slice(cleanupStart, cleanupEnd);
+  assert.match(cleanup, /document\.querySelector\('#settings-close'\)\?\.click\(\)/u,
+    '測定後の設定復元でもsettings toggleを会話へ戻るbuttonとして誤用しないでください');
 });

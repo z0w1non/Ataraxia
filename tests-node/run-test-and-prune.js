@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
 import { discoverNodeTestFiles, parseNodeTestArguments, selectNodeTestFiles, selectNodeTestFilesForChangedPaths, selectNodeTestSuitesForChangedPaths } from './node-test-suite-selection.js';
 import { summarizeTapFailures } from './tap-failure-summary.js';
+import { selectNodeTestsForExecutionPartition } from './node-test-execution-partitions.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
@@ -23,15 +24,20 @@ const changedPaths = parsedArguments.changedPaths.length ? parsedArguments.chang
 const suiteIds = changedPaths.length
   ? selectNodeTestSuitesForChangedPaths({ catalog: suiteCatalog, repositoryRoot, changedPaths })
   : parsedArguments.suiteId === 'all' ? ['all'] : [parsedArguments.suiteId];
-const selectedTestFiles = changedPaths.length
+const suiteSelectedTestFiles = changedPaths.length
   ? selectNodeTestFilesForChangedPaths({ catalog: suiteCatalog, testFiles, repositoryRoot, changedPaths })
   : [...new Set(suiteIds.flatMap((id) => selectNodeTestFiles({ catalog: suiteCatalog, testFiles, suiteId: id })))].sort();
+const partitionSelection = selectNodeTestsForExecutionPartition({ partition: parsedArguments.executionPartition,
+  testFiles: suiteSelectedTestFiles });
+const selectedTestFiles = partitionSelection.files;
 if (selectedTestFiles.length === 0) {
-  process.stdout.write('NODE_SUITE_RESULT:{"suite_id":"none","test_file_count":0,"tests":0,"pass":0,"fail":0,"skipped":0,"exit_code":0,"timed_out":false,"output_truncated":false}\n');
-  process.stdout.write('変更内容に対応するNode.jsテストはありません。\n');
+  process.stdout.write(`NODE_SUITE_RESULT:${JSON.stringify({ suite_id: `${suiteIds.join(',')}:${parsedArguments.executionPartition}`,
+    test_file_count: 0, tests: 0, pass: 0, fail: 0, skipped: 0, exit_code: 0,
+    timed_out: false, output_truncated: false })}\n`);
+  process.stdout.write('この実行partitionに該当するNode.jsテストはありません。\n');
   process.exit(0);
 }
-const suiteId = suiteIds.join(',');
+const suiteId = `${suiteIds.join(',')}:${parsedArguments.executionPartition}`;
 
 await mkdir(evidenceDirectory, { recursive: true });
 const evidenceRootInfo = await lstat(evidenceDirectory);
@@ -72,11 +78,11 @@ function capture(stream, chunks) {
 }
 
 try {
-  const testArguments = suiteId === 'all'
-    ? ['--test', 'tests-node/**/*.test.js']
-    : ['--test', ...selectedTestFiles.map((file) => path.join(repositoryRoot, 'tests-node', file))];
+  const testArguments = ['--test', ...(partitionSelection.namePattern ? [`--test-name-pattern=${partitionSelection.namePattern}`] : []),
+    ...selectedTestFiles.map((file) => path.join(repositoryRoot, 'tests-node', file))];
   const result = await runChild(process.execPath, testArguments, {
     cwd: repositoryRoot, label: `Node.js ${suiteId} suite`, timeoutMs: TEST_SUITE_TIMEOUT_MS,
+    env: { ...process.env, ATARAXIA_TEST_EXECUTION_PARTITION: parsedArguments.executionPartition },
     stdio: ['ignore', 'pipe', 'pipe'], onSpawn(child) {
       capture(child.stdout, stdoutChunks);
       capture(child.stderr, stderrChunks);
@@ -100,6 +106,11 @@ const tapTotals = Object.fromEntries(['tests', 'pass', 'fail', 'skipped'].map((k
 ]));
 if (Object.values(tapTotals).some((value) => !Number.isSafeInteger(value))) {
   for (const key of Object.keys(tapTotals)) if (!Number.isSafeInteger(tapTotals[key])) tapTotals[key] = null;
+}
+if (parsedArguments.executionPartition === 'links'
+    && tapTotals.pass !== partitionSelection.selectedTestCount) {
+  testExitCode = 1;
+  process.stderr.write(`Link-operation partition expected ${partitionSelection.selectedTestCount} passing tests, got ${tapTotals.pass ?? 'unknown'}.\n`);
 }
 process.stdout.write(`NODE_SUITE_RESULT:${JSON.stringify({ suite_id: suiteId, test_file_count: selectedTestFiles.length,
   ...tapTotals, exit_code: testExitCode,
