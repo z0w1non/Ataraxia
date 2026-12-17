@@ -4,8 +4,13 @@ import { readFile } from 'node:fs/promises';
 import { createConversationApplication } from '../../src/application/conversation-application.js';
 import { createConversationWorkflowApplication } from '../../src/application/conversation-workflow-application.js';
 import { appendAssistantReport, createRequestConversation, setConversationRequestStatus } from '../../src/domain/conversation-model.js';
-import { renderConversationEntries } from '../../src/electron/conversation-entry-renderer.js';
+import { getConversationDisplayPage, projectConversationRoleHistory, renderConversationEntries } from '../../src/electron/conversation-entry-renderer.js';
 import { createUiControlElement } from '../../src/electron/ui-control-catalog.js';
+import { inspectConversationExchange } from '../../src/electron/gui-smoke-conversation-checks.js';
+
+const projectUiSource = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+const conversationStyleSource = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+const electronMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 
 class FakeElement {
   constructor(tagName) {
@@ -18,6 +23,7 @@ class FakeElement {
     this.hidden = false;
     this.disabled = false;
     this._textContent = '';
+    this.scrollIntoViewCalls = [];
   }
   set className(value) { this.classNames = new Set(String(value).split(/\s+/u).filter(Boolean)); }
   get className() { return [...this.classNames].join(' '); }
@@ -28,21 +34,46 @@ class FakeElement {
   addEventListener() {}
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   get lastElementChild() { return this.children.at(-1); }
-  scrollIntoView() {}
+  scrollIntoView(options) { this.scrollIntoViewCalls.push(options); }
 }
 
 function formatUi(strings, ...values) {
   return strings.reduce((result, part, index) => result + part + (values[index] ?? ''), '');
 }
 
-function createView(conversation, listElement = new FakeElement('ol')) {
+test('キーボード操作可能な会話項目には種別と順番を含む名前を付ける', () => {
+  const view = createView({ entries: [
+    { kind: 'user_query', body: '質問', response_candidates: [] },
+    { kind: 'assistant_report', body: '回答文', response_candidates: [] },
+  ] }, new FakeElement('ol'), { translate: (text) => ({ '依頼': 'Request', '回答': 'Answer' })[text] ?? text });
+  assert.deepEqual(view.children.map((item) => item.attributes.get('aria-label')), ['Request 1', 'Answer 2']);
+  assert.ok(view.children.every((item) => item.tabIndex === 0));
+});
+
+test('組み込みロールの見出しは対応するSVGアイコンを表示し未知のロールは表示しない', async () => {
+  const contracts = JSON.parse(await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8'));
+  const roles = contracts.generic_agent.roles.map(({ id }) => id);
+  const view = createView({ entries: [{ kind: 'assistant_report', body: '回答', workflow_result: {
+    state: { history: [...roles, 'custom_role'].map((role) => ({ status: 'complete', role, result: { role_text: role } })) },
+  } }] });
+  const summaries = view.children[0].children.filter((element) => element.tagName === 'DETAILS')
+    .map((details) => details.children[0]);
+  assert.deepEqual(summaries.map((summary) => summary.dataset.roleIcon ?? null), [...roles, null]);
+  for (const role of roles) {
+    assert.match(await readFile(new URL(`../../assets/role-icons/${role}.svg`, import.meta.url), 'utf8'), /<svg\b/u);
+    assert.ok(conversationStyleSource.includes(`[data-role-icon="${role}"]`), `${role} のSVG描画規則が必要です`);
+  }
+  assert.match(electronMainSource, /roleIconsLoaded\.every\(Boolean\)/u);
+});
+
+function createView(conversation, listElement = new FakeElement('ol'), displaySettings = {}) {
   const documentRef = { createElement: (tagName) => new FakeElement(tagName) };
   renderConversationEntries({
     documentRef,
     listElement,
     conversation,
     createUiControlElement,
-    translate: (text) => text,
+    translate: displaySettings.translate ?? ((text) => text),
     formatUi,
     createConversationQuoteSource: (text) => {
       const body = documentRef.createElement('p');
@@ -51,11 +82,186 @@ function createView(conversation, listElement = new FakeElement('ol')) {
       return body;
     },
     appendCodeCopyAction: () => undefined,
-    autoScroll: false,
-    reduceMotion: true,
+    locale: displaySettings.locale,
+    timeZone: displaySettings.timeZone,
+    autoScroll: displaySettings.autoScroll ?? false,
+    reduceMotion: displaySettings.reduceMotion ?? true,
+    visibleCount: displaySettings.visibleCount,
   });
   return listElement;
 }
+
+test('取り込んだ過去の回答候補はsnapshotなしで選択でき、通常の回答には操作を追加しない', () => {
+  const view = createView({ entries: [
+    { entry_id: 'imported', kind: 'assistant_report', imported: true, body: 'First',
+      active_candidate_id: 'first', response_candidates: [
+        { id: 'first', response_text: 'First' }, { id: 'second', response_text: 'Second' },
+      ] },
+    { entry_id: 'local', kind: 'assistant_report', body: 'Local' },
+  ] });
+  assert.equal(view.children[0].children.some((child) => child.classNames.has('conversation-candidate-options')), false);
+  assert.equal(view.children[1].children.some((child) => child.classNames.has('conversation-candidate-options')), false);
+});
+
+test('取り込み回答候補は会話項目のコンテキストメニューから選択する', async () => {
+  const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+  const start = ui.indexOf('function openConversationEntryContextMenu');
+  const end = ui.indexOf('function openConversationUserQueryEditor', start);
+  const menu = ui.slice(start, end);
+  assert.match(menu, /entry\?\.imported === true/u);
+  assert.match(menu, /selectCandidateId = candidate\.id/u);
+  assert.match(menu, /selectCandidateRequestId = entry\.entry_id/u);
+  assert.match(menu, /role', 'menuitem'/u);
+});
+
+test('回答候補の選択はsnapshot付きの場合だけセッション全体を再読込する', () => {
+  const start = projectUiSource.indexOf("const selectionButton = event.target.closest");
+  const end = projectUiSource.indexOf('const translateButton =', start);
+  const flow = projectUiSource.slice(start, end);
+  assert.match(flow, /await selectConversationCandidate\(/u);
+  const functionStart = projectUiSource.indexOf('async function selectConversationCandidate(');
+  const selectionFlow = projectUiSource.slice(functionStart, projectUiSource.indexOf('conversationList.addEventListener', functionStart));
+  assert.match(selectionFlow, /if \(selection\.snapshot_stage === 'completed'\) \{\s*await selectSession\(/u);
+  const transcriptOnly = selectionFlow.split('} else {')[1];
+  assert.match(transcriptOnly, /conversation\.get\(/u);
+  assert.match(transcriptOnly, /renderConversation\(conversation, false\)/u);
+  assert.doesNotMatch(transcriptOnly, /selectSession\(/u);
+});
+
+test('会話の表示範囲を前へ広げても操作は元のentry indexを参照する', () => {
+  const conversation = { entries: Array.from({ length: 105 }, (_, index) => ({
+    entry_id: `q${index}`, kind: 'user_query', body: `Message ${index}`, response_candidates: [],
+  })) };
+  const initial = createView(conversation, undefined, { visibleCount: 40 });
+  assert.equal(initial.children.length, 40);
+  assert.equal(initial.children[0].dataset.entryIndex, '65');
+  assert.equal(initial.children[0].children.find((child) => child.dataset.branchEntryIndex)?.dataset.branchEntryIndex, '65');
+  const expanded = createView(conversation, undefined, { visibleCount: 60 });
+  assert.equal(expanded.children.length, 60);
+  assert.equal(expanded.children[0].dataset.entryIndex, '45');
+  assert.equal(expanded.children.at(-1).dataset.entryIndex, '104');
+});
+
+test('複数の回答では最後のロール結果だけを展開し、過去の回答は閉じる', () => {
+  const report = (label) => ({ kind: 'assistant_report', body: label, workflow_result: { state: { history: [
+    { status: 'complete', role: 'researcher', result: { role_text: label + ' research' } },
+    { status: 'complete', role: 'reporter', result: { role_text: label + ' report', response_text: label } },
+  ] } } });
+  const view = createView({ entries: [
+    { kind: 'user_query', body: 'First question', response_candidates: [] }, report('First'),
+    { kind: 'user_query', body: 'Second question', response_candidates: [] }, report('Second'),
+  ] });
+  assert.equal(view.children[0].children.some((child) => child.tagName === 'STRONG'), false);
+  assert.deepEqual(view.children[1].children.filter((child) => child.tagName === 'DETAILS').map((child) => child.open), [false, false]);
+  assert.deepEqual(view.children[3].children.filter((child) => child.tagName === 'DETAILS').map((child) => child.open), [false, true]);
+});
+
+test('会話の表示ページは空・全件・不正な件数を扱う', () => {
+  assert.deepEqual(getConversationDisplayPage(0, 40), { startIndex: 0, visibleCount: 0, hiddenCount: 0, nextVisibleCount: 0 });
+  assert.deepEqual(getConversationDisplayPage(105, 40), { startIndex: 65, visibleCount: 40, hiddenCount: 65, nextVisibleCount: 60 });
+  assert.deepEqual(getConversationDisplayPage(105, 100), { startIndex: 5, visibleCount: 100, hiddenCount: 5, nextVisibleCount: 105 });
+  assert.throws(() => getConversationDisplayPage(105, -1), RangeError);
+  assert.throws(() => getConversationDisplayPage(-1, 40), RangeError);
+});
+
+test('ロール履歴は旧形式の見出しとCoreの役割名へフォールバックする', () => {
+  const projected = projectConversationRoleHistory({ task: { roles: [{ id: 'core', display_name: '計画担当' }],
+    workflow: { stages: [{ id: 'Core', role: 'core', display_name: '段階名' }] } }, state: { history: [
+    { status: 'complete', role: 'core', phase: 'Core', result: { role_text: '計画' } },
+    { status: 'complete', role: 'reviewer', phase: 'Old', report: { heading: '旧レビュー', body: '確認' } },
+    { status: 'running', role: 'reporter', result: { role_text: '未完了' } },
+  ] } });
+  assert.deepEqual(projected.map(({ heading, body, expanded }) => ({ heading, body, expanded })), [
+    { heading: '計画担当', body: '計画', expanded: false }, { heading: '旧レビュー', body: '確認', expanded: true },
+  ]);
+});
+
+test('履歴の各依頼にローカライズされた分岐アイコンをentry index付きで表示する', () => {
+  const conversation = { entries: [
+    { entry_id: 'q1', kind: 'user_query', body: '最初の依頼', response_candidates: [] },
+    { entry_id: 'a1', kind: 'assistant_report', body: '回答', response_candidates: [] },
+    { entry_id: 'q2', kind: 'user_query', body: '次の依頼', response_candidates: [] },
+  ] };
+  const view = createView(conversation, new FakeElement('ol'), {
+    translate: (text) => text === 'この依頼から分岐' ? 'Branch from this request' : text,
+  });
+  const branchButtons = view.children.flatMap((entry) => entry.children)
+    .filter((element) => element.dataset.branchEntryIndex !== undefined);
+  assert.equal(branchButtons.length, 2, '履歴内のユーザー依頼ごとに分岐操作を表示する');
+  assert.deepEqual(branchButtons.map((button) => button.dataset.branchEntryIndex), ['0', '2'],
+    '分岐操作は会話entryの正確なindexを保持する');
+  assert.ok(branchButtons.every((button) => button.dataset.icon === 'new-session'
+    && button.textContent === ''
+    && button.attributes.get('aria-label') === 'Branch from this request'
+    && button.dataset.tooltip === 'Branch from this request'),
+  '分岐操作を文字なしのアイコンとしてローカライズする');
+});
+
+test('表示設定に応じて応答後の自動追従を止め、動きを減らす場合は瞬間移動にする', () => {
+  const conversation = { entries: [{ entry_id: 'q1', kind: 'user_query', body: '内容を確認', response_candidates: [] }] };
+  const notFollowing = createView(conversation, new FakeElement('ol'), { autoScroll: false, reduceMotion: false });
+  const reducedMotion = createView(conversation, new FakeElement('ol'), { autoScroll: true, reduceMotion: true });
+  const normalMotion = createView(conversation, new FakeElement('ol'), { autoScroll: true, reduceMotion: false });
+  const noEntries = createView({ entries: [] }, new FakeElement('ol'), { autoScroll: true, reduceMotion: false });
+  assert.deepEqual(notFollowing.lastElementChild.scrollIntoViewCalls, [], '自動追従が無効ならスクロールしない');
+  assert.deepEqual(reducedMotion.lastElementChild.scrollIntoViewCalls, [{ block: 'end', behavior: 'instant' }],
+    '動き軽減時は即時に最新項目へ移動する');
+  assert.deepEqual(normalMotion.lastElementChild.scrollIntoViewCalls, [{ block: 'end', behavior: 'smooth' }],
+    '通常時は滑らかに最新項目へ移動する');
+  assert.deepEqual(noEntries.scrollIntoViewCalls, [], '会話項目がない場合はスクロール先がない');
+});
+
+test('ユーザー依頼と回答のtimestampは端末timezoneで表示し、保存UTC文字列をそのまま保持する', async () => {
+  const { formatConversationTimestamp } = await import('../../src/presentation/conversation-timestamp.js');
+  const timestamp = '2026-12-04T10:00:00Z';
+  const conversation = { entries: [
+    { entry_id: 'request', kind: 'user_query', body: '質問', timestamp },
+    { entry_id: 'report', kind: 'assistant_report', body: '回答', timestamp },
+  ] };
+  const view = createView(conversation, new FakeElement('ol'), { locale: 'en-GB', timeZone: 'Asia/Tokyo' });
+  const times = view.children.map((entry) => entry.children.find((child) => child.tagName === 'TIME'));
+  assert.equal(times.length, 2);
+  assert.ok(times.every((time) => time.dateTime === timestamp && time.textContent === formatConversationTimestamp(timestamp,
+    { locale: 'en-GB', timeZone: 'Asia/Tokyo' }) && time.textContent.includes('19:00')));
+  assert.ok(conversation.entries.every((entry) => entry.timestamp === timestamp));
+});
+
+test('展開したロール結果は個別のUTC保存時刻を端末timezoneで表示する', async () => {
+  const { formatConversationTimestamp } = await import('../../src/presentation/conversation-timestamp.js');
+  const roleTimestamp = '2026-12-04T10:30:00Z';
+  const conversation = { entries: [{ entry_id: 'report', kind: 'assistant_report', body: '回答',
+    timestamp: '2026-12-04T11:00:00Z', workflow_result: { state: { history: [{ phase: 'research', role: 'Researcher',
+      status: 'complete', timestamp: roleTimestamp, result: { role_text: '根拠' } }] } } }] };
+  const view = createView(conversation, new FakeElement('ol'), { locale: 'en-GB', timeZone: 'Asia/Tokyo' });
+  const roleDetails = view.children[0].children.find((child) => child.tagName === 'DETAILS');
+  const roleTime = roleDetails?.children.find((child) => child.tagName === 'TIME');
+  assert.ok(roleTime, 'ロール結果の保存時刻を表示する');
+  assert.equal(roleTime.dateTime, roleTimestamp);
+  assert.equal(roleTime.textContent, formatConversationTimestamp(roleTimestamp,
+    { locale: 'en-GB', timeZone: 'Asia/Tokyo' }));
+  assert.equal(conversation.entries[0].workflow_result.state.history[0].timestamp, roleTimestamp,
+    '保存されたロール結果時刻を変更しない');
+});
+
+test('会話コンテキストメニューは最新完了依頼の回答snapshotがある場合だけ再生成を実行する', () => {
+  const menuStart = projectUiSource.indexOf('const latestQueryIndex = currentConversation.entries.findLastIndex');
+  const menuEnd = projectUiSource.indexOf('const action = createUiControlElement(document, \'button\')', menuStart);
+  const menu = projectUiSource.slice(menuStart, menuEnd);
+  assert.ok(/index === latestQueryIndex && entry\.turn_status === 'completed'/u.test(menu), '最新完了依頼以外に再生成を出さない');
+  assert.ok(/activeCandidate\?\.manifest[\s\S]{0,120}activeCandidate\.snapshot_revision/u.test(menu), '直前回答のsnapshotがない場合に再生成を出さない');
+  assert.ok(menu.includes('pendingConversationRegeneration = { entryIndex: index, requestId: entry.entry_id')
+    && menu.includes('conversationForm.requestSubmit()'), '同じ依頼IDを指定して再生成する');
+  assert.ok(menu.includes("regenerate.closest('[data-conversation-entry-context-menu=\"true\"]')?.remove()"),
+    '再生成を選択したら重なったままのコンテキストメニューを閉じる');
+  assert.ok(/regeneration \? \{ entryIndex: regeneration\.entryIndex, requestId: regeneration\.requestId,[\s\S]{0,180}expectedBody: regeneration\.expectedBody/u.test(projectUiSource), '再生成識別子をworkflow IPCに渡す');
+  assert.ok(projectUiSource.includes('if (!regeneration && conversationRequest.value === body)')
+    && projectUiSource.includes('draft: conversationRequest.value'), '再生成は既存の未送信Composer下書きを消さない');
+  assert.ok(/\.conversation-entry-context-menu button\[data-icon="refresh"\]::before\s*\{[^}]*refresh\.svg/u.test(conversationStyleSource), '再生成メニューに共有SVGを使う');
+  const rollbackPort = electronMainSource.slice(electronMainSource.indexOf('restoreRegeneratedExecution:'), electronMainSource.indexOf('onSnapshotWarning:', electronMainSource.indexOf('restoreRegeneratedExecution:')));
+  assert.ok(rollbackPort.includes('conversationApplication.restoreConversation')
+    && rollbackPort.includes("stage: 'completed'") && rollbackPort.includes('previousCandidateId'),
+  'Electron Composition rootは会話全体と直前の回答snapshotを復元する');
+});
 
 function setupConversation(runWorkflow) {
   let sequence = 1;
@@ -84,9 +290,18 @@ function setupConversation(runWorkflow) {
     async setCandidateFavorite(projectName, sessionId) { return getSaved(projectName, sessionId); },
     async setCandidateSnapshot(projectName, sessionId) { return getSaved(projectName, sessionId); },
     async setEntryVisibility(projectName, sessionId) { return getSaved(projectName, sessionId); },
+    async setUserQuery(projectName, sessionId, entryIndex, expectedBody, body) {
+      const conversation = structuredClone(getSaved(projectName, sessionId));
+      const entry = conversation.entries[entryIndex];
+      if (entry?.kind !== 'user_query' || entry.body !== expectedBody) {
+        throw Object.assign(new Error('Conversation entry changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+      }
+      entry.body = body;
+      return save(projectName, sessionId, conversation);
+    },
   };
   const conversationApplication = createConversationApplication(store);
-  const workflow = createConversationWorkflowApplication({ conversationApplication, executeWorkflow: runWorkflow });
+  const workflow = createConversationWorkflowApplication({ conversationApplication, executeWorkflow: runWorkflow, now: () => 0 });
   return { workflow, getSaved };
 }
 
@@ -96,12 +311,16 @@ test('バックエンド生成回答とReporterを含む各role結果を会話DO
     { phase: 'Research', role: 'researcher', status: 'complete', result: { role_text: '根拠を調査しました。' } },
     { phase: 'Planning', role: 'planner', status: 'running', result: { role_text: '未完了の段階です。' } },
     { phase: 'Review', role: 'reviewer', status: 'complete', result: { role_text: '内容を検証しました。' } },
-    { phase: 'Report', role: 'reporter', status: 'complete', result: { role_text: '最終結果をまとめました。' } },
+    { phase: 'Report', role: 'reporter', status: 'complete', result: { role_text: '最終結果をまとめました。', response_text: generatedAnswer } },
   ];
   const { workflow } = setupConversation(async () => ({
     complete: true,
     response_text: generatedAnswer,
-    task: { goal: '結果を生成する' },
+    task: { goal: '結果を生成する', roles: [{ id: 'reporter', display_name: '報告者' }], workflow: { stages: [
+      { id: 'Research', role: 'researcher', display_name: '根拠を調査しています' },
+      { id: 'Review', role: 'reviewer', display_name: '変更を確認しています' },
+      { id: 'Report', role: 'reporter', display_name: '回答をまとめています' },
+    ] } },
     state: { phase: 'Complete', history: roleHistory },
   }));
 
@@ -123,10 +342,60 @@ test('バックエンド生成回答とReporterを含む各role結果を会話DO
   assert.ok(candidateRow?.textContent.includes(generatedAnswer), '生成回答を選択可能な候補として依頼項目にも表示してください');
   const roleDetails = report.children.filter((child) => child.tagName === 'DETAILS');
   assert.deepEqual(roleDetails.map((details) => details.children[0].textContent),
-    ['Research · researcher', 'Review · reviewer', 'Report · reporter'], '完了したrole結果を実行順に並べてください');
+    ['根拠を調査しています', '変更を確認しています', '回答をまとめています'], '完了したrole結果を段階名で実行順に並べてください');
   assert.deepEqual(roleDetails.map((details) => details.children[1].textContent),
-    roleHistory.filter((role) => role.status === 'complete').map((role) => role.result.role_text),
+    ['根拠を調査しました。', '内容を検証しました。', `最終結果をまとめました。\n\n${generatedAnswer}`],
     '各roleのrole_textを対応する展開項目に描画してください');
+  assert.deepEqual(roleDetails.map((details) => details.open), [false, false, true], '最後のロール結果を展開してください');
+  assert.deepEqual(roleDetails.map((details) => details.children[1].dataset.tokenCountBody),
+    roleDetails.map((details) => details.children[1].textContent), '表示したロール本文をトークン計測へ渡してください');
+});
+
+test('会話項目メニューから開く依頼編集dialogは保存済み本文をIPC経由で更新する', async () => {
+  const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+  const editor = ui.slice(ui.indexOf('function openConversationUserQueryEditor('), ui.indexOf('let messageTokenCountBusy'));
+  const menu = ui.slice(ui.indexOf('function openConversationEntryContextMenu('), ui.indexOf('function openConversationUserQueryEditor('));
+  assert.match(menu, /entryKind === 'user_query' && !currentConversation\?\.import_metadata/u,
+    '通常のuser queryだけをmenuから編集可能にしてください');
+  assert.match(menu, /openConversationUserQueryEditor\(item, index, item\.dataset\.tokenCountBody \?\? '', editQuery\)/u,
+    '編集操作に実対象と読み込み時の本文を渡してください');
+  assert.ok(editor.indexOf('dialogLayer.append(dialog)') >= 0
+    && editor.indexOf('dialog.showModal()') > editor.indexOf('dialogLayer.append(dialog)'),
+  '編集フォームを共有dialog layerのmodalとして表示してください');
+  assert.match(editor, /window\.ataraxia\.conversation\.setUserQuery\(session\.projectName, session\.id,[\s\S]{0,120}entryIndex, expectedBody, editor\.value\)/u,
+    '対象indexと読込時本文を伴ってIPCへ保存してください');
+  assert.match(editor, /currentConversation = updated;\s*renderConversation\(updated\)/u,
+    '保存後に返却された永続会話を画面へ再描画してください');
+  assert.match(editor, /dialog\.addEventListener\('close',[\s\S]{0,100}dialog\.remove\(\)/u,
+    'dialogを閉じたらDOMから除去してください');
+});
+
+test('候補ごとの生成時間は選択中の回答候補だけに表示し、切替時に追従する', () => {
+  const first = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const second = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  const conversation = { entries: [{ entry_id: 'request', kind: 'user_query', body: '質問', timestamp: '2026-12-13T00:00:00Z',
+    active_candidate_id: second, response_candidates: [
+      { id: first, response_text: '先の回答', generation_metadata: { elapsed_ms: 11 } },
+      { id: second, response_text: '現在の回答', generation_metadata: { elapsed_ms: 22 } },
+    ] }] };
+  const renderDurations = (value) => createView(value).children[0].children
+    .filter((child) => child.classNames.has('conversation-candidate'))
+    .map((row) => row.children.find((child) => child.tagName === 'SMALL')?.textContent ?? '');
+  const selectedSecond = renderDurations(conversation);
+  assert.equal(selectedSecond[0].includes('11 ms'), false);
+  assert.equal(selectedSecond[1].includes('22 ms'), true);
+  conversation.entries[0].active_candidate_id = first;
+  const selectedFirst = renderDurations(conversation);
+  assert.equal(selectedFirst[0].includes('11 ms'), true);
+  assert.equal(selectedFirst[1].includes('22 ms'), false);
+});
+
+test('完了snapshot receives the same generation metadata that is saved to its response candidate', async () => {
+  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const capture = source.match(/captureCompletedSnapshot:\s*async\s*\(\{[^}]*generationMetadata[^}]*\}\)\s*=>\s*\{[\s\S]*?\n\s*\},\n\s*restoreFailedExecution/u)?.[0] ?? '';
+  assert.match(capture, /generationMetadata/u, 'completed snapshot callback must receive the candidate metadata');
+  assert.match(capture, /saveTurnSnapshot\(\{[^}]*stage:\s*'completed'[\s\S]*?generationMetadata\s*\}/u,
+    'completed snapshot store must persist the same duration metadata');
 });
 
 test('workflowが未完了なら依頼だけを描画し、回答やReporter結果を先行表示しない', async () => {
@@ -197,16 +466,45 @@ test('別会話を描画すると以前の回答DOMを破棄して新しい履�
   assert.equal(list.textContent.includes('別セッションの依頼'), true);
 });
 
-test('Rendererの会話表示関数は実際の会話entry rendererへ全履歴を渡す', async () => {
+test('依頼に添付した画像・音声のworkspaceパスを会話履歴へ表示する', () => {
+  const view = createView({ entries: [{ entry_id: 'q1', kind: 'user_query', body: '内容を確認',
+    attachments: ['images/cover.png', 'audio/clip.wav'] }] });
+  const item = view.children[0];
+  const mediaList = item.children.find((child) => child.tagName === 'UL'
+    && child.attributes.get('aria-label') === '依頼に添付したメディア');
+  assert.ok(mediaList);
+  assert.deepEqual(mediaList.children.map((entry) => entry.textContent), ['メディア: images/cover.png', 'メディア: audio/clip.wav']);
+});
+
+test('Composerはprofile対応形式だけを選択し、選択したメディアをWorkflowと順番待ちへ渡す', async () => {
+  const [html, source] = await Promise.all([
+    readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8'),
+  ]);
+  assert.match(html, /id="workspace-image-pick"/u);
+  assert.match(html, /id="workspace-audio-pick"/u);
+  assert.match(source, /activeModelInputMediaTypes.includes\(kind\)/u);
+  assert.ok(source.includes('mediaPaths: selectedWorkspaceMediaAttachments.map'));
+  assert.ok(source.includes('submittedMediaPaths.length ? submittedMediaPaths'));
+  assert.match(source, /selectedWorkspaceMediaAttachments.push\(\{ path: media.path, mime_type: media.mime_type, byte_length: media.byte_length \}\)/u,
+    'Rendererには選択パスと型情報だけを保持してください');
+});
+
+test('Rendererの会話表示関数は元の履歴と表示件数をentry rendererへ渡す', async () => {
   const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
-  const render = source.match(/function renderConversation\(conversation\)\s*\{[\s\S]*?\n\}/u)?.[0] ?? '';
+  const render = source.match(/function renderConversation\(conversation,[^)]*\)\s*\{[\s\S]*?\n\}/u)?.[0] ?? '';
   assert.match(render, /currentConversation\s*=\s*conversation/u);
   assert.match(render, /renderConversationEntries\(\{[\s\S]*?listElement:\s*conversationList[\s\S]*?conversation,/u,
     '保存結果を受け取った会話履歴をDOM rendererへ渡してください');
+  assert.match(render, /visibleCount:\s*page.visibleCount/u);
+  assert.match(render, /conversationLoadEarlier.hidden\s*=\s*page.hiddenCount === 0/u);
 });
 
 test('送信済みユーザークエリパネルは右寄せ、エージェントの各回答パネルは左寄せにする', async () => {
   const styles = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+  const list = styles.match(/#conversation-entries\s*\{([^}]*)\}/u)?.[1] ?? '';
+  assert.doesNotMatch(list, /margin-inline:\s*auto| max-width:\s*72ch/u,
+    '会話一覧はパネル全幅を使い、各メッセージの幅だけを制限する');
   const entryPanel = styles.match(/#conversation-entries li\s*\{([^}]*)\}/u)?.[1] ?? '';
   const userPanel = styles.match(/#conversation-entries li\[data-entry-kind="user_query"\]\s*\{([^}]*)\}/u)?.[1] ?? '';
   const assistantReport = styles.match(/#conversation-entries li\[data-entry-kind="assistant_report"\]\s*\{([^}]*)\}/u)?.[1] ?? '';
@@ -217,4 +515,30 @@ test('送信済みユーザークエリパネルは右寄せ、エージェン�
   assert.match(userPanel, /width:\s*fit-content;/u, 'ユーザーパネルは内容に合わせた幅を使って右端へ寄せてください');
   assert.match(assistantReport, /justify-self:\s*start;/u, 'Reporter回答パネルを左端へ配置してください');
   assert.match(assistantReport, /align-items:\s*flex-start;/u, '回答ラベルと本文もパネル内で左揃えにしてください');
+});
+
+test('会話一覧が中央に縮んでいる場合はパネルの配置検査を失敗させる', () => {
+  const originalDocument = globalThis.document;
+  const originalStyle = globalThis.getComputedStyle;
+  const rect = (left, right, top = 0) => ({ left, right, top, width: right - left, height: 30 });
+  const entry = (kind, text, bounds) => ({ dataset: { entryKind: kind }, textContent: text,
+    getBoundingClientRect: () => bounds, getClientRects: () => [bounds] });
+  const entries = [entry('user_query', 'request', rect(500, 800)), entry('assistant_report', 'answer', rect(200, 800, 40))];
+  let listBounds = rect(200, 800);
+  const panel = { getBoundingClientRect: () => rect(0, 1000) };
+  try {
+    globalThis.document = { querySelectorAll: () => entries, querySelector: (selector) => selector === '#conversation-panel'
+      ? panel : { getBoundingClientRect: () => listBounds } };
+    globalThis.getComputedStyle = () => ({ paddingLeft: '10px', paddingRight: '10px', borderLeftWidth: '1px', borderRightWidth: '1px' });
+    assert.equal(inspectConversationExchange('request', 'answer').requestAligned, false);
+    assert.equal(inspectConversationExchange('request', 'answer').answerAligned, false);
+    listBounds = rect(11, 989);
+    entries[0].getBoundingClientRect = () => rect(500, 989);
+    entries[1].getBoundingClientRect = () => rect(11, 800, 40);
+    assert.equal(inspectConversationExchange('request', 'answer').requestAligned, true);
+    assert.equal(inspectConversationExchange('request', 'answer').answerAligned, true);
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.getComputedStyle = originalStyle;
+  }
 });

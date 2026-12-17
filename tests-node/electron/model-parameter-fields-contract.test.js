@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createModelParameterFields } from '../../src/electron/model-parameter-fields.js';
+import { MODEL_REQUEST_PARAMETER_RULES } from '../../src/domain/model-request-parameters.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (file) => readFile(new URL(file, root), 'utf8');
@@ -37,4 +39,41 @@ test('numeric field metadata covers supported bounds and the project UI reads th
   const englishSmoke = main.slice(main.indexOf('const localeSettingsToggle'));
   assert.match(englishSmoke, /localeParameterFields[\s\S]*model-parameter-' \+ name[\s\S]*model-parameter-mirror/u);
   assert.match(main, /model-parameter-seed-auto'\)\.click\(\)/u);
+});
+
+test('GUIの全数値欄と停止文字列が編集後に同じ値へ往復する', () => {
+  class Element {
+    constructor(tagName) {
+      this.tagName = tagName;
+      this.classList = { add() {} };
+      this.dataset = {};
+      this.attributes = new Map();
+      this.listeners = new Map();
+      this.children = [];
+      this.value = '';
+    }
+    setAttribute(name, value) { this.attributes.set(name, value); }
+    addEventListener(name, handler) { this.listeners.set(name, handler); }
+    append(...items) { this.children.push(...items); }
+    before() {}
+    dispatchEvent(event) { this.listeners.get(event.type)?.(event); return true; }
+  }
+  const document = { createElement: (tagName) => new Element(tagName) };
+  const grid = new Element('div');
+  const stopInput = new Element('textarea');
+  stopInput.id = 'model-parameter-stop';
+  const fields = createModelParameterFields({
+    document, grid, stopInput, translate: (key) => key, messages: Object.fromEntries(
+      Object.keys(MODEL_REQUEST_PARAMETER_RULES).flatMap((name) => [
+        [`gui_param_${name}`, name], [`gui_param_help_${name}`, `${name} help`],
+      ]).concat([['gui_param_stop', 'stop'], ['gui_param_seed_auto', 'automatic']]),
+    ),
+  });
+  const values = {
+    context_size: 12288, max_tokens: 2048, temperature: 0.73, top_p: 0.85, top_k: 40,
+    presence_penalty: -0.25, frequency_penalty: 0.35, repetition_penalty: 1.15,
+    seed: 12345, stop: ['END', 'HALT'], custom_vendor_flag: true,
+  };
+  fields.render(values);
+  assert.deepEqual(fields.read(), values);
 });

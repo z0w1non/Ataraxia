@@ -6,7 +6,7 @@ import { validateMcpServer } from '../domain/mcp-server.js';
 function invalid(message) { return Object.assign(new TypeError(message), { code: 'MCP_OAUTH_TRANSACTION_INVALID' }); }
 
 export function createMcpOAuthTransactionApplication({ metadataApplication, listener, openAuthorizationPage, postToken,
-  saveCredential, createId, randomBytes, hashBase64Url, secureEqual, now = () => new Date(), lifetimeMs = 300_000 } = {}) {
+  saveCredential, createId, randomBytes, hashBase64Url, secureEqual, now, lifetimeMs = 300_000 } = {}) {
   if (typeof metadataApplication?.discover !== 'function' || typeof listener?.start !== 'function'
       || typeof listener?.wait !== 'function' || typeof listener?.stop !== 'function'
       || typeof openAuthorizationPage !== 'function' || typeof postToken !== 'function'

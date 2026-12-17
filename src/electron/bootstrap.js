@@ -87,9 +87,26 @@ try {
       import('./config-path.js'),
     ]);
     const applicationConfigPath = resolveElectronConfigPath({ argv: process.argv, userDataRoot, platform: process.platform });
+    const isolatedGuiSmoke = process.argv.includes('--ataraxia-gui-smoke');
+    if (isolatedGuiSmoke) app.setPath('userData', userDataRoot);
     const lock = requestElectronSingleInstanceLock({ app, configPath: applicationConfigPath, userDataRoot,
       platform: process.platform });
-    if (!lock.acquired) {
+    let lockPathIsDirectory = false;
+    let lockPathMatchesUserData = false;
+    if (!lock.skipped) {
+      try {
+        const lockPathMetadata = lstatSync(lock.lockUserDataRoot);
+        lockPathIsDirectory = lockPathMetadata.isDirectory() && !lockPathMetadata.isSymbolicLink();
+      } catch {}
+      try { lockPathMatchesUserData = app.getPath('userData') === lock.lockUserDataRoot; } catch {}
+    }
+    logger.write('application-single-instance-lock-result', {
+      acquired: lock.acquired,
+      skipped: lock.skipped,
+      lock_path_is_directory: lockPathIsDirectory,
+      lock_path_matches_user_data: lockPathMatchesUserData,
+    });
+    if (!lock.acquired && !lock.skipped) {
       logger.write('application-secondary-instance-exit');
       return;
     }

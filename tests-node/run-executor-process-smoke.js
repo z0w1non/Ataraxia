@@ -14,6 +14,7 @@ import { createNodeProcessRunner } from '../src/platform/node-process-runner.js'
 import { createNodeCommandRegexMatcher } from '../src/platform/node-command-regex-matcher.js';
 import { createSessionWorkspaceResolver } from '../src/platform/session-workspace-resolver.js';
 import { createWorkspaceChangeAdapter } from '../src/platform/workspace-change-adapter.js';
+import { createWorkspaceMediaFilePort } from '../src/platform/workspace-media-file-port.js';
 import { hashUtf8Sha256 } from '../src/platform/node-sha256.js';
 import { createPdfTextExtractor } from '../src/platform/pdf-text-extractor.js';
 import { createEpubTextExtractor } from '../src/platform/epub-text-extractor.js';
@@ -68,7 +69,7 @@ async function cleanupOwnedFixture() {
   await verifyNoLinks(ownedReal);
   const marker = JSON.parse(await readFile(path.join(ownedReal, markerName), 'utf8'));
   assert.deepEqual(marker, { schema_version: 1, owner_id: ownerId });
-  await rm(ownedReal, { recursive: true, force: false });
+  await rm(ownedReal, { recursive: true, force: false, maxRetries: 8, retryDelay: 150 });
 }
 
 let fixtureCreated = false;
@@ -84,6 +85,9 @@ try {
 
   const configuration = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'agent-harness.json'), 'utf8'));
   const workflowSettings = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'workflow-settings.json'), 'utf8'));
+  const roleContracts = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'role-contracts.json'), 'utf8'));
+  const executorOutputSchema = roleContracts.schemas.agent_executor_output;
+  assert.ok(executorOutputSchema, 'the process integration smoke requires the production Executor output contract');
   const commandSettings = validateCommandPolicy(configuration);
   const rule = commandSettings.allowed_commands.find((candidate) => candidate.id === 'git_status');
   assert.ok(rule, 'the integration smoke requires the existing git_status policy');
@@ -98,6 +102,7 @@ try {
   const fileSystem = createNodeFileSystemAdapter();
   const paths = createNodePathAdapter();
   const processResults = [];
+  let modifiedBytesObservedBeforeFailure = false;
   const sessionPath = path.join(projectRoot, 'project-a', 'sessions', 'session-smoke');
   await writeFile(path.join(sessionPath, 'session.json'), JSON.stringify({
     artifact_type: 'session', id: 'session-smoke', task_file: 'session.task.json',
@@ -106,12 +111,19 @@ try {
     resolveWorkspace: createSessionWorkspaceResolver({ root: projectRoot, fileSystem, paths }),
     workspaceChanges: createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText: createPdfTextExtractor(),
       extractEpubText: createEpubTextExtractor() }),
+    workspaceMediaFilePort: createWorkspaceMediaFilePort({ paths,
+      fileSystem: { realpath, lstat, readFile, listEntries: (directory) => fileSystem.listEntries(directory) },
+      showOpenDialog: async () => { throw new Error('Synthetic smoke must not open a dialog.'); } }),
     workspaceSettings: configuration.workspace,
     commandSettings,
     testCommandRegex: createNodeCommandRegexMatcher(),
     hashText: hashUtf8Sha256,
     processRunner: {
       async run(command, cwd) {
+        if (processResults.length === 1) {
+          const modified = await readFile(path.join(cwd, 'existing.txt'), 'utf8');
+          modifiedBytesObservedBeforeFailure = modified.includes('temporary modified content');
+        }
         const result = await createNodeProcessRunner().run(command, cwd);
         processResults.push({ command_id: result.command_id, exit_code: result.exit_code, timed_out: result.timed_out });
         return result;
@@ -131,7 +143,7 @@ try {
       properties: { ...structuredClone(roleOutputSchema.properties), workflow: { type: 'object',
         required: ['roles'], properties: { roles: { type: 'array' } } } },
     } },
-    { id: 'executor', display_name: 'Executor', purpose: 'Apply a synthetic workspace change', output_schema: roleOutputSchema },
+    { id: 'executor', display_name: 'Executor', purpose: 'Apply a synthetic workspace change', output_schema: executorOutputSchema },
     { id: 'reporter', display_name: 'Reporter', purpose: 'Report verified process output', output_schema: {
       ...structuredClone(roleOutputSchema),
       required: ['result', 'role_text', 'response_text'],
@@ -149,6 +161,7 @@ try {
   let referenceContextObserved = false;
   let pdfPageProvenanceObserved = false;
   let epubSectionProvenanceObserved = false;
+  const originalBytes = Buffer.from('\uFEFForiginal\r\nsecond line\r\n', 'utf8');
   const executeRole = async ({ role, input }) => {
     if (role.id === 'core') return { result: 'one-step plan', role_text: 'Executorを実行', workflow: { roles: [
       { role: 'executor', display_name: '実行' },
@@ -164,7 +177,11 @@ try {
       return {
       result: 'synthetic change and status command', role_text: '合成workspaceを変更してgit statusを実行',
       file_changes: [{ path: 'synthetic.txt', action: 'create', base_hash: createHash('sha256').update(Buffer.alloc(0)).digest('hex'),
-        operations: [{ op: 'replace', count: 0, lines: ['synthetic integration fixture'] }] }],
+        operations: [{ op: 'replace', count: 0, lines: ['synthetic integration fixture'] }] },
+        ...(input.goal === 'synthetic rollback verification' ? [{
+          path: 'existing.txt', action: 'modify', base_hash: createHash('sha256').update(originalBytes).digest('hex'),
+          operations: [{ op: 'replace', count: 0, lines: ['temporary modified content'] }],
+        }] : [])],
       commands: [{ command_id: 'git_status', arguments: ['status', '--short'] }],
       };
     }
@@ -219,12 +236,13 @@ try {
     artifact_type: 'session', id: failureSessionId, task_file: 'session.task.json',
   }), 'utf8');
   await writeFile(path.join(failureSessionPath, 'session.task.json'), JSON.stringify({
-    ...structuredClone(taskDefinition), name: failureSessionId,
+    ...structuredClone(taskDefinition), name: failureSessionId, goal: 'synthetic rollback verification',
   }), 'utf8');
+  await writeFile(path.join(failureWorkspacePath, 'existing.txt'), originalBytes);
   // This invalid .git file prevents Git from discovering the parent repository.
   await writeFile(path.join(failureWorkspacePath, '.git'), 'synthetic-invalid-git-marker', 'utf8');
   await assert.rejects(executeWorkflow({ projectName: 'project-a', sessionId: failureSessionId,
-    request: '失敗する許可済みProcessのWorkspace復旧を確認する', config: {} }), { code: 'PROCESS_EXIT_UNSUCCESSFUL' });
+    request: 'synthetic rollback verification', config: {} }), { code: 'PROCESS_EXIT_UNSUCCESSFUL' });
   const failedPersisted = await createSessionExecutionStore({ root: projectRoot, fileSystem, paths })
     .getExecutionData('project-a', failureSessionId);
   assert.equal(failedPersisted.state.history.at(-1)?.role, 'executor');
@@ -233,7 +251,10 @@ try {
   assert.equal(processResults.length, 2);
   assert.equal(processResults[0].exit_code, 0);
   assert.equal(processResults[1].exit_code !== 0, true);
+  assert.equal(modifiedBytesObservedBeforeFailure, true, 'the failed command must follow a real file modification');
   assert.equal(await fileSystem.inspectPath(path.join(failureWorkspacePath, 'synthetic.txt')), null);
+  assert.deepEqual(await readFile(path.join(failureWorkspacePath, 'existing.txt')), originalBytes,
+    'failed command must restore the original bytes of modified files');
   assert.equal(await fileSystem.inspectPath(path.join(failureWorkspacePath, '.ataraxia-run-journal.json')), null);
 
   evidence = {
@@ -259,7 +280,10 @@ try {
       && failedPersisted.state.history.at(-1)?.error_code === 'PROCESS_EXIT_UNSUCCESSFUL',
     failed_process_exit_code: processResults[1].exit_code,
     failed_process_timed_out: processResults[1].timed_out,
+    failed_process_modified_bytes_observed: modifiedBytesObservedBeforeFailure,
+    failed_process_original_bytes_restored: (await readFile(path.join(failureWorkspacePath, 'existing.txt'))).equals(originalBytes),
     failed_process_workspace_rolled_back: await fileSystem.inspectPath(path.join(failureWorkspacePath, 'synthetic.txt')) === null
+      && (await readFile(path.join(failureWorkspacePath, 'existing.txt'))).equals(originalBytes)
       && await fileSystem.inspectPath(path.join(failureWorkspacePath, '.ataraxia-run-journal.json')) === null,
   };
 } finally {

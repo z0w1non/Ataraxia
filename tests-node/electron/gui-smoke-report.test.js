@@ -1,6 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGuiSmokeConsoleSummary, createGuiSmokeSummary } from './gui-smoke-report.js';
+import { assessWindowsStandardUserToken, extractWindowsStandardUserToken } from './windows-standard-user-attestation.js';
+
+test('通常権限GUI検証は起動したPIDの中整合性・非昇格・対話セッションを要求する', () => {
+  const token = { processId: 123, sessionId: 1, observerSessionId: 1, elevated: false, integrityRid: 8192 };
+  assert.equal(assessWindowsStandardUserToken(token, 123), true);
+  for (const change of [{ processId: 456 }, { sessionId: 0 }, { observerSessionId: 2 },
+    { elevated: true }, { integrityRid: 4096 }, { integrityRid: 12288 }, { elevated: undefined }]) {
+    assert.equal(assessWindowsStandardUserToken({ ...token, ...change }, 123), false);
+  }
+});
+
+test('配布GUIの通常権限証拠は一意で検証可能な記録を要求する', () => {
+  const token = { processId: 123, sessionId: 1, observerSessionId: 1, elevated: false, integrityRid: 8192 };
+  const line = `WINDOWS_STANDARD_USER_TOKEN:${JSON.stringify(token)}`;
+  assert.deepEqual(extractWindowsStandardUserToken(`other\n${line}\n`), token);
+  for (const output of ['', `${line}\n${line}`, 'WINDOWS_STANDARD_USER_TOKEN:{',
+    `WINDOWS_STANDARD_USER_TOKEN:${JSON.stringify({ ...token, elevated: true })}`]) {
+    assert.throws(() => extractWindowsStandardUserToken(output));
+  }
+});
 
 test('端末向けGUI smoke結果は完全なevidenceを残して配列詳細を省いた要約にする', () => {
   const summary = createGuiSmokeSummary({ result: 'pass', electronVersion: '45.6.1', nodeVersion: '24.23.0',
@@ -12,7 +32,8 @@ test('端末向けGUI smoke結果は完全なevidenceを残して配列詳細を
       unoperatedVisibleEnabledControlCount: 0, controls: [{ id: 'private-control-detail' }] },
     sessionHoverPreviewPassed: true });
   const compact = createGuiSmokeConsoleSummary(summary);
-  assert.deepEqual(compact, { result: 'pass', runtime: { platform: undefined, electron: '45.6.1',
+  assert.deepEqual(compact, { result: 'pass', configResetVerified: false, coldStartSavedModelVerified: false, coldStartNoProjectsVerified: false,
+    coldStartWindowReadyVerified: false, coldStartRelaunchVerified: false, coldStartSplashVerified: false, coldStartCloseGuardVerified: false, runtime: { platform: undefined, electron: '45.6.1',
     node: '24.23.0', chromium: '156.0.8078.129' }, checkCount: summary.checks.count,
     failedCheckCount: 0, conversationMarkdownRendering: true,
     messageTokenCount: { passed: true, userMessage: true, roleResult: true, finalAnswer: true, conversationUnchanged: true },
@@ -82,6 +103,9 @@ test('Character Card JSONのGUI preview・取消・保存結果を個別に提�
 test('GUI smoke summary exposes each conversation import readback gate', () => {
   const summary = createGuiSmokeSummary({ result: 'pass',
     relatedConversationSearchPassed: true,
+    relatedConversationSearchCancellationPassed: true,
+    promptComponentEditorVerified: true,
+    refinementCatalogSaved: true,
     sessionSummaryPassed: true,
     sessionHoverPreviewPassed: true,
     sessionHoverPreviewDetails: { shown: true, focusUnchanged: true, positionedToRight: true,
@@ -98,6 +122,9 @@ test('GUI smoke summary exposes each conversation import readback gate', () => {
     libreChatJson: true, chatGptZip: true, chatGptZipCancelPreservedSessions: true,
   });
   assert.equal(summary.relatedConversationSearch, true);
+  assert.equal(summary.relatedConversationSearchCancellation, true);
+  assert.equal(summary.promptComponentEditorVerified, true);
+  assert.equal(summary.refinementCatalogSaved, true);
   assert.equal(summary.sessionSummary, true);
   assert.equal(summary.sessionHoverPreview, true);
   assert.equal(summary.conversationQuoteInsertion, true);
@@ -162,12 +189,14 @@ test('折りたたみ・非表示・閉じたdialogの状態検査を操作イ�
     { id: 'visible-action', stableKey: 'id:visible-action', tag: 'button', events: [], inspections: [],
       readOnly: false, operationState: 'visible' },
     { id: 'hidden-settings', stableKey: 'id:hidden-settings', tag: 'input', events: [],
-      inspections: ['gui-smoke-hidden-by-inactive-view'], readOnly: false, operationState: 'hidden-attribute' },
+      inspections: ['gui-smoke-hidden-attribute'], readOnly: false, operationState: 'hidden-attribute' },
   ] } } });
   const coverage = summary.crossLocaleOperationCoverage;
   assert.equal(coverage.unverifiedInteractiveStableControlCount, 1);
   assert.deepEqual(coverage.unverifiedInteractiveStableKeys, ['id:visible-action']);
   assert.equal(coverage.verifiedByInspectionStableControlCount, 1);
+  assert.equal(coverage.stateOnlyStableControlCount, 1);
+  assert.deepEqual(coverage.stateOnlyStableKeys, ['id:hidden-settings']);
   assert.equal(coverage.unverifiedUnkeyedControlCount ?? 0, 0);
 });
 
@@ -633,6 +662,10 @@ test('GUI smoke summary retains English Session classification outcomes without 
       schemaReadOnly: true, read: true, previewReadOnly: true, initialFocusClose: true, closeReturnedFocus: true },
     agentProfileImportedStatus: 'Imported 1 work profiles. They will not apply until selected in a session.',
     agentProfileImported: true,
+    englishProjectProfileMenuOperations: { labelsLocalized: true, selectionSaved: true,
+      selectionPersisted: true, restoredThroughMenu: true, restored: true },
+    englishSessionProfileMenuOperations: { menuShown: true, labelsLocalized: true, selectionSaved: true,
+      selectionPersisted: true, restoredThroughMenu: true, restored: true },
     duplicateProfileErrorStatus: 'A profile with this ID already exists. Remove the duplicate entry. The catalog was not changed.',
     duplicateProfileKeptDialogOpen: true, duplicateProfileRemovedWithoutChanges: true,
     sessionTitle: 'Synthetic private session' } });
@@ -659,7 +692,11 @@ test('GUI smoke summary retains English Session classification outcomes without 
       schemaReadOnly: true, read: true, previewReadOnly: true, initialFocusClose: true, closeReturnedFocus: true },
     connectionProfile: { added: true, saved: true, validationRejected: true, persistedUnchanged: true },
     agentProfileImport: { imported: true, duplicateRejected: true, duplicateKeptDialogOpen: true,
-      duplicateRemovedWithoutChanges: true } });
+      duplicateRemovedWithoutChanges: true },
+    projectProfileMenu: { labelsLocalized: true, selectionSaved: true, selectionPersisted: true,
+      restoredThroughMenu: true, restored: true },
+    sessionProfileMenu: { menuShown: true, labelsLocalized: true, selectionSaved: true,
+      selectionPersisted: true, restoredThroughMenu: true, restored: true } });
   assert.equal(JSON.stringify(summary).includes('Synthetic private session'), false);
 });
 

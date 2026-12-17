@@ -1,6 +1,12 @@
 import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
+// Windowsのプロセス引数長を抑えるため、起動時の作業ディレクトリを基準にする。
+export function buildNodeTestArguments(files, namePattern) {
+  return ['--test', ...(namePattern ? [`--test-name-pattern=${namePattern}`] : []),
+    ...files.map((file) => `tests-node/${file}`)];
+}
+
 const suiteIdPattern = /^[a-z][a-z0-9-]{0,63}$/u;
 
 function validateCatalog(catalog) {
@@ -34,6 +40,18 @@ function validateCatalog(catalog) {
     const nonTestRoots = suite.non_test_roots === undefined ? []
       : Array.isArray(suite.non_test_roots) ? suite.non_test_roots.map(validateRoot) : null;
     if (nonTestRoots === null) throw new TypeError('Node non-test paths are invalid.');
+    const nonTestSourceRules = suite.non_test_source_rules === undefined ? []
+      : Array.isArray(suite.non_test_source_rules) ? suite.non_test_source_rules.map((rule) => {
+        if (!rule || typeof rule !== 'object' || Array.isArray(rule) || !Array.isArray(rule.extensions)
+            || rule.extensions.length === 0 || rule.extensions.some((extension) =>
+              typeof extension !== 'string' || !/^\.[a-z\d]+$/iu.test(extension))) {
+          throw new TypeError('Node non-test source rules are invalid.');
+        }
+        const extensions = rule.extensions.map((extension) => extension.toLowerCase());
+        if (new Set(extensions).size !== extensions.length) throw new TypeError('Node non-test source rules contain duplicate extensions.');
+        return { root: validateRoot(rule.root), extensions };
+      }) : null;
+    if (nonTestSourceRules === null) throw new TypeError('Node non-test source rules are invalid.');
     const sourceTests = suite.source_tests === undefined ? [] : Array.isArray(suite.source_tests)
       ? suite.source_tests.map((mapping) => {
         if (!mapping || typeof mapping.path !== 'string' || !Array.isArray(mapping.tests) || mapping.tests.length === 0) {
@@ -45,6 +63,12 @@ function validateCatalog(catalog) {
         }) };
       }) : null;
     if (sourceTests === null) throw new TypeError('Node source-to-test mappings are invalid.');
+    if (new Set(sourceTests.map((mapping) => mapping.path)).size !== sourceTests.length) {
+      throw new TypeError('Node test suite contains duplicate source mappings.');
+    }
+    if (sourceTests.some((mapping) => new Set(mapping.tests).size !== mapping.tests.length)) {
+      throw new TypeError('Node source-to-test mapping contains duplicate tests.');
+    }
     const sourceTestRoots = suite.source_test_roots === undefined ? [] : Array.isArray(suite.source_test_roots)
       ? suite.source_test_roots.map((mapping) => {
         if (!mapping || typeof mapping.source !== 'string' || typeof mapping.tests !== 'string') {
@@ -53,7 +77,7 @@ function validateCatalog(catalog) {
         return { source: validateRoot(mapping.source), tests: validateRoot(mapping.tests) };
       }) : null;
     if (sourceTestRoots === null) throw new TypeError('Node source-to-test root mappings are invalid.');
-    return { id: suite.id, roots, excludedRoots, sourceRoots, nonTestRoots, sourceTests, sourceTestRoots };
+    return { id: suite.id, roots, excludedRoots, sourceRoots, nonTestRoots, nonTestSourceRules, sourceTests, sourceTestRoots };
   });
   const allSuites = suites.filter((suite) => suite.id === 'all');
   if (allSuites.length !== 1 || allSuites[0].roots.length !== 1 || allSuites[0].roots[0] !== '.'
@@ -72,8 +96,44 @@ function matchesSuite(file, suite) {
     && !suite.excludedRoots.some((root) => matchesRoot(file, root));
 }
 
+function isExplicitlyOutsideNodeSuites(file, suites) {
+  if (suites.some((suite) => suite.sourceTests.some((mapping) => mapping.path === file))) return false;
+  return suites.some((suite) => suite.nonTestRoots.some((root) => file === root || file.startsWith(`${root}/`))
+    || suite.nonTestSourceRules.some(({ root, extensions }) => file.startsWith(`${root}/`)
+      && extensions.includes(path.posix.extname(file).toLowerCase())));
+}
+
+function validateTestFilePath(testFile) {
+  if (typeof testFile !== 'string' || testFile.startsWith('/') || testFile.includes('\\')
+      || /[:<>"|?*\u0000-\u001f]/u.test(testFile)
+      || testFile.split('/').some((segment) => !segment || segment === '.' || segment === '..')
+      || !testFile.endsWith('.test.js')) {
+    throw new TypeError('Node test file path is invalid.');
+  }
+  return testFile;
+}
+
+function suiteOwners(suites, testFile) {
+  validateTestFilePath(testFile);
+  return suites.filter((suite) => matchesSuite(testFile, suite)).map(({ id }) => id).sort();
+}
+
+function changedPathRelativeToRoot(root, candidate) {
+  if (typeof candidate !== 'string' || !candidate.trim()) throw new TypeError('Changed path is invalid.');
+  const relative = path.relative(root, path.resolve(root, candidate));
+  if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new TypeError(`Unsafe changed path: ${candidate}`);
+  }
+  return relative.split(path.sep).join('/');
+}
+
+export function getNodeTestSuiteOwners({ catalog, testFile } = {}) {
+  return suiteOwners(validateCatalog(catalog).filter((suite) => suite.id !== 'all'), testFile);
+}
+
 export function selectNodeTestFiles({ catalog, testFiles, suiteId = 'all' } = {}) {
   const suites = validateCatalog(catalog);
+  const focusedSuites = suites.filter((suite) => suite.id !== 'all');
   if (!Array.isArray(testFiles) || testFiles.length === 0) throw new TypeError('Node test file inventory is empty.');
   const normalized = testFiles.map((file) => {
     if (typeof file !== 'string' || file.startsWith('/') || file.includes('\\')
@@ -86,7 +146,7 @@ export function selectNodeTestFiles({ catalog, testFiles, suiteId = 'all' } = {}
   });
   if (new Set(normalized).size !== normalized.length) throw new TypeError('Node test file inventory contains duplicates.');
   for (const file of normalized) {
-    const owners = suites.filter((suite) => suite.id !== 'all' && matchesSuite(file, suite));
+    const owners = suiteOwners(focusedSuites, file);
     if (owners.length === 0) throw new TypeError(`Node test file is unassigned: ${file}`);
     if (owners.length > 1) throw new TypeError(`Node test file belongs to multiple suites: ${file}`);
   }
@@ -98,14 +158,10 @@ export function selectNodeTestFiles({ catalog, testFiles, suiteId = 'all' } = {}
 export function selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot, changedPaths } = {}) {
   const suites = validateCatalog(catalog).filter((suite) => suite.id !== 'all');
   const root = path.resolve(repositoryRoot);
-  const rootPrefix = `${root}${path.sep}`;
   const selected = new Set();
   for (const candidate of changedPaths ?? []) {
-    if (typeof candidate !== 'string' || !candidate.trim()) throw new TypeError('Changed path is invalid.');
-    const fullPath = path.resolve(root, candidate);
-    if (fullPath !== root && !fullPath.startsWith(rootPrefix)) throw new TypeError(`Unsafe changed path: ${candidate}`);
-    const relative = path.relative(root, fullPath).split(path.sep).join('/');
-    if (suites.some((suite) => suite.nonTestRoots.some((ignored) => relative === ignored || relative.startsWith(`${ignored}/`)))) continue;
+    const relative = changedPathRelativeToRoot(root, candidate);
+    if (isExplicitlyOutsideNodeSuites(relative, suites)) continue;
     const testRelative = relative.startsWith('tests-node/') ? relative.slice('tests-node/'.length) : null;
     let matched = false;
     if (testRelative?.endsWith('.test.js')) {
@@ -129,16 +185,12 @@ export function selectNodeTestFilesForChangedPaths({ catalog, testFiles, reposit
   const suites = validateCatalog(catalog).filter((suite) => suite.id !== 'all');
   const inventory = new Set(testFiles ?? []);
   const root = path.resolve(repositoryRoot);
-  const rootPrefix = `${root}${path.sep}`;
   const selectedFiles = new Set();
   const broadSuites = new Set();
   const broadTestRoots = new Map();
   for (const candidate of changedPaths ?? []) {
-    if (typeof candidate !== 'string' || !candidate.trim()) throw new TypeError('Changed path is invalid.');
-    const fullPath = path.resolve(root, candidate);
-    if (fullPath !== root && !fullPath.startsWith(rootPrefix)) throw new TypeError(`Unsafe changed path: ${candidate}`);
-    const relative = path.relative(root, fullPath).split(path.sep).join('/');
-    if (suites.some((suite) => suite.nonTestRoots.some((ignored) => relative === ignored || relative.startsWith(`${ignored}/`)))) continue;
+    const relative = changedPathRelativeToRoot(root, candidate);
+    if (isExplicitlyOutsideNodeSuites(relative, suites)) continue;
     const testRelative = relative.startsWith('tests-node/') ? relative.slice('tests-node/'.length) : null;
     let matched = false;
     if (testRelative?.endsWith('.test.js')) {

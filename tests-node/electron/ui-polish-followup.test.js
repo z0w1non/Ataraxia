@@ -45,8 +45,8 @@ test('Project行は枠線なし、内側のProjectボタンとSessionボタン�
   assert.ok(js.includes('connectProjectAccordion(projectAccordion, sessionsSection, true)'));
   assert.ok(accordion.includes("trigger.addEventListener('click'"));
   assert.ok(accordion.includes('panel.hidden = !expanded'));
-  has(css, /#project-list li\s*\{[^}]*border:\s*0/su);
-  has(css, /#project-list li\s*\{[^}]*background:\s*transparent/su);
+  has(css, /#project-list > li\s*\{[^}]*border:\s*0/su);
+  has(css, /#project-list > li\s*\{[^}]*background:\s*transparent/su);
   has(css, /\.project-sessions button\.ui-button\[data-session-select\]\s*\{[^}]*background:\s*transparent/su);
   has(css, /\.project-accordion-trigger\s*\{[^}]*background:\s*transparent/su);
   has(css, /\.project-row:hover\s*\{[^}]*background:\s*var\(--icon-hover/su);
@@ -66,6 +66,7 @@ test('Project行は枠線なし、内側のProjectボタンとSessionボタン�
   has(css, /\.project-sessions button\.ui-button\[data-session-select\][^}]*width:\s*100%/su);
   has(css, /\.icon-button\.project-create-icon\s*\{[^}]*border:\s*0/su);
   has(css, /\.project-actions-trigger, \.session-actions-trigger\s*\{[^}]*border:\s*0/su);
+  has(css, /#project-sidebar \.project-row > button\.ui-button\.project-accordion-trigger\s*\{[^}]*border:\s*0;[^}]*border-style:\s*none;[^}]*border-width:\s*0;[^}]*border-color:\s*transparent;[^}]*outline:\s*0;[^}]*box-shadow:\s*none;/su);
 });
 
 test('検索入力クリアは共有SVGアイコンを使う', () => {

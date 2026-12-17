@@ -1,32 +1,54 @@
 export function createConversationWorkflowApplication({ conversationApplication, executeWorkflow, getCommandApprovals, updateCommandApprovals,
   canContinueReporter,
-  captureBaseSnapshot, hasBaseSnapshot, captureCompletedSnapshot, restoreFailedExecution, onSnapshotWarning = () => undefined,
-  activeSessionRegistry = new Set() } = {}) {
+  captureBaseSnapshot, hasBaseSnapshot, isAtBaseSnapshot, captureCompletedSnapshot, restoreFailedExecution, restoreRegeneratedExecution,
+  hasRegeneratedCandidateSnapshot, onSnapshotWarning = () => undefined, acquireSessionExecutionLock,
+  activeSessionRegistry = new Set(), now } = {}) {
   if (typeof conversationApplication?.addRequest !== 'function'
       || typeof conversationApplication?.updateRequestStatus !== 'function'
       || typeof conversationApplication?.addAssistantReport !== 'function') {
     throw new TypeError('Conversation workflow requires a complete conversation application.');
   }
   if (typeof executeWorkflow !== 'function') throw new TypeError('Conversation workflow requires a workflow runner.');
+  if (typeof now !== 'function') throw new TypeError('Conversation workflow requires a monotonic clock.');
   if (canContinueReporter !== undefined && typeof canContinueReporter !== 'function') throw new TypeError('Reporter continuation check must be a function.');
   if (captureBaseSnapshot !== undefined && typeof captureBaseSnapshot !== 'function') throw new TypeError('Base snapshot hook must be a function.');
   if (hasBaseSnapshot !== undefined && typeof hasBaseSnapshot !== 'function') throw new TypeError('Base snapshot check must be a function.');
+  if (isAtBaseSnapshot !== undefined && typeof isAtBaseSnapshot !== 'function') throw new TypeError('Base snapshot comparison must be a function.');
   if (captureCompletedSnapshot !== undefined && typeof captureCompletedSnapshot !== 'function') throw new TypeError('Completed snapshot hook must be a function.');
   if (restoreFailedExecution !== undefined && typeof restoreFailedExecution !== 'function') throw new TypeError('Failed execution recovery hook must be a function.');
+  if (restoreRegeneratedExecution !== undefined && typeof restoreRegeneratedExecution !== 'function') throw new TypeError('Regeneration recovery hook must be a function.');
+  if (hasRegeneratedCandidateSnapshot !== undefined && typeof hasRegeneratedCandidateSnapshot !== 'function') throw new TypeError('Regeneration snapshot check must be a function.');
   if (typeof onSnapshotWarning !== 'function') throw new TypeError('Snapshot warning hook must be a function.');
+  if (acquireSessionExecutionLock !== undefined && typeof acquireSessionExecutionLock !== 'function') throw new TypeError('Session lock must be a function.');
   if (!(activeSessionRegistry instanceof Set)) throw new TypeError('Conversation workflow requires a shared active-session registry.');
 
   const activeSessions = activeSessionRegistry;
-  const projectsBeingDeleted = new Set();
-  const runConversationWorkflow = async function runConversationWorkflow({ projectName, sessionId, request, config = {},
-    referenceAttachments, referenceAttachmentHashes, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent } = {}) {
+  const projectsBeingMutated = new Set();
+  const runConversationWorkflow = async function runConversationWorkflow({ projectName, sessionId, request, config = {}, regenerate, retryRequest,
+    referenceAttachments, referenceAttachmentHashes, mediaAttachments, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent, signal } = {}) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()
         || typeof request !== 'string' || !request.trim()) {
       throw new TypeError('Conversation workflow requires a project, session, and request.');
     }
     if (typeof continueReporter !== 'boolean') throw new TypeError('Reporter continuation flag must be boolean.');
+    if (mediaAttachments !== undefined && (!Array.isArray(mediaAttachments) || mediaAttachments.length > 16
+        || mediaAttachments.some((path) => typeof path !== 'string' || !path.trim()))) {
+      throw Object.assign(new TypeError('Conversation media attachment paths are invalid.'), { code: 'WORKSPACE_MEDIA_PATHS_INVALID' });
+    }
     if (typeof resume !== 'boolean') throw new TypeError('Conversation resume flag must be boolean.');
+    if (retryRequest !== undefined) {
+      if (!retryRequest || typeof retryRequest !== 'object' || Array.isArray(retryRequest)
+          || !Number.isSafeInteger(retryRequest.entryIndex) || retryRequest.entryIndex < 0
+          || typeof retryRequest.requestId !== 'string' || !retryRequest.requestId
+          || retryRequest.expectedBody !== request || regenerate !== undefined || continueReporter || resume
+          || referenceAttachments !== undefined || referenceAttachmentHashes !== undefined || mediaAttachments !== undefined) {
+        throw Object.assign(new TypeError('Conversation retry identity is invalid.'), { code: 'CONVERSATION_RETRY_INVALID' });
+      }
+      resume = true;
+    }
+    if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('Workflow signal must be an AbortSignal.');
+    signal?.throwIfAborted();
     if (maxSteps !== undefined && (!Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 9999)) {
       throw Object.assign(new RangeError('Conversation workflow step limit must be from 1 to 9999.'), { code: 'WORKFLOW_STEPS_INVALID' });
     }
@@ -34,13 +56,24 @@ export function createConversationWorkflowApplication({ conversationApplication,
       throw new TypeError('Prompt inspection observer must be a function.');
     }
     if (continueReporter) {
-      if (referenceAttachments !== undefined || referenceAttachmentHashes !== undefined) {
+      if (referenceAttachments !== undefined || referenceAttachmentHashes !== undefined || mediaAttachments?.length) {
         throw Object.assign(new Error('Reporter continuation does not accept attachments.'), { code: 'REPORTER_CONTINUATION_ATTACHMENTS_FORBIDDEN' });
       }
       if (typeof canContinueReporter !== 'function'
           || !await canContinueReporter({ projectName, sessionId })) {
         throw Object.assign(new Error('Reporter continuation is unavailable for this session.'), { code: 'REPORTER_CONTINUATION_UNAVAILABLE' });
       }
+    }
+    if (regenerate !== undefined && (!regenerate || typeof regenerate !== 'object' || Array.isArray(regenerate)
+        || !Number.isSafeInteger(regenerate.entryIndex) || regenerate.entryIndex < 0
+        || typeof regenerate.requestId !== 'string' || !regenerate.requestId
+        || typeof regenerate.expectedBody !== 'string' || regenerate.expectedBody !== request
+        || resume || continueReporter)) {
+      throw Object.assign(new TypeError('Conversation regeneration identity is invalid.'), { code: 'CONVERSATION_REGENERATION_INVALID' });
+    }
+    if (regenerate && (typeof conversationApplication.getConversation !== 'function'
+        || typeof restoreRegeneratedExecution !== 'function' || typeof hasRegeneratedCandidateSnapshot !== 'function')) {
+      throw Object.assign(new Error('Conversation regeneration requires transactional snapshot recovery.'), { code: 'CONVERSATION_REGENERATION_UNAVAILABLE' });
     }
     if ((referenceAttachments !== undefined && (!Array.isArray(referenceAttachments) || referenceAttachments.length > 16
         || referenceAttachments.some((item) => typeof item !== 'string')))
@@ -52,8 +85,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
       throw new TypeError('Conversation reference attachment hashes require selected paths.');
     }
     const key = `${projectName.toLowerCase()}\0${sessionId}`;
-    if (projectsBeingDeleted.has(projectName.toLowerCase())) {
-      throw Object.assign(new Error('A project deletion is in progress.'), { code: 'PROJECT_BUSY' });
+    if (projectsBeingMutated.has(projectName.toLowerCase())) {
+      throw Object.assign(new Error('A project operation is in progress.'), { code: 'PROJECT_BUSY' });
     }
     if (activeSessions.has(key)) throw Object.assign(new Error('A workflow is already running for this session.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
     activeSessions.add(key);
@@ -62,11 +95,83 @@ export function createConversationWorkflowApplication({ conversationApplication,
     let reportSaved = false;
     let baseSnapshotCaptured = false;
     let workflowExecutionError;
+    let restartFromBase = false;
     let executionRequest = request;
+    let previousRegenerationConversation;
+    let previousCandidateId;
+    let releaseSessionExecutionLock;
+    async function captureBase(identity) {
+      if (!captureBaseSnapshot) return;
+      try {
+        await captureBaseSnapshot({ projectName, sessionId, request: executionRequest, ...identity });
+        baseSnapshotCaptured = true;
+      } catch (warning) {
+        onSnapshotWarning({ projectName, sessionId, ...identity, warning });
+        throw warning;
+      }
+    }
+    async function submit(body, options) {
+      if (typeof conversationApplication.submitRequest === 'function') {
+        return conversationApplication.submitRequest(projectName, sessionId, body, options, captureBase);
+      }
+      return conversationApplication.addRequest(projectName, sessionId, body, options);
+    }
     try {
+      if (acquireSessionExecutionLock) {
+        releaseSessionExecutionLock = await acquireSessionExecutionLock({ projectName, sessionId });
+        if (typeof releaseSessionExecutionLock !== 'function') throw new TypeError('Session lock must return a release function.');
+      }
+      if (acquireSessionExecutionLock && typeof conversationApplication.recoverRequestTransaction === 'function') {
+        await conversationApplication.recoverRequestTransaction(projectName, sessionId);
+      }
       let started;
       let resumedRequest;
-      if (resume && !continueReporter) {
+      if (regenerate) {
+        previousRegenerationConversation = await conversationApplication.getConversation(projectName, sessionId);
+        const entries = previousRegenerationConversation?.entries;
+        if (!Array.isArray(entries)) throw new TypeError('Saved conversation is invalid.');
+        const latestQueryIndex = entries.findLastIndex((entry) => entry?.kind === 'user_query');
+        const prior = entries[regenerate.entryIndex];
+        if (latestQueryIndex !== regenerate.entryIndex || prior?.kind !== 'user_query'
+            || prior.entry_id !== regenerate.requestId || prior.body !== regenerate.expectedBody
+            || prior.turn_status !== 'completed') {
+          throw Object.assign(new Error('Conversation regeneration is stale or is not the latest completed query.'), {
+            code: 'CONVERSATION_REGENERATION_STALE',
+          });
+        }
+        previousCandidateId = prior.active_candidate_id;
+        const previousCandidate = prior.response_candidates?.find((candidate) => candidate.id === previousCandidateId);
+        if (!previousCandidate || typeof previousCandidate.manifest !== 'string'
+            || !Number.isSafeInteger(previousCandidate.snapshot_revision)) {
+          throw Object.assign(new Error('Conversation regeneration requires a restorable previous response snapshot.'), {
+            code: 'CONVERSATION_REGENERATION_SNAPSHOT_MISSING',
+          });
+        }
+        const previousSnapshot = await hasRegeneratedCandidateSnapshot({ projectName, sessionId,
+          requestIndex: regenerate.entryIndex, candidateId: previousCandidateId,
+          manifestName: previousCandidate.manifest, snapshotRevision: previousCandidate.snapshot_revision });
+        if (!previousSnapshot) {
+          throw Object.assign(new Error('Conversation regeneration requires an available verified response snapshot.'), {
+            code: 'CONVERSATION_REGENERATION_SNAPSHOT_MISSING',
+          });
+        }
+        requestIndex = regenerate.entryIndex;
+        executionRequest = prior.body;
+        if (mediaAttachments === undefined && Array.isArray(prior.attachments)) {
+          mediaAttachments = structuredClone(prior.attachments);
+        }
+        const replacementOptions = { replaceLatest: true,
+          ...(Array.isArray(prior.attachments) ? { attachments: structuredClone(prior.attachments) } : {}),
+          ...(Array.isArray(prior.reference_attachments) ? { referenceAttachments: structuredClone(prior.reference_attachments) } : {}),
+          ...(prior.reference_attachment_hashes && typeof prior.reference_attachment_hashes === 'object'
+            ? { referenceAttachmentHashes: structuredClone(prior.reference_attachment_hashes) } : {}),
+        };
+        started = await submit(executionRequest, replacementOptions);
+        requestId = prior.entry_id;
+        if (started.entries?.[requestIndex]?.entry_id !== requestId) {
+          throw new TypeError('Regenerated conversation request did not preserve its stable identity.');
+        }
+      } else if (resume && !continueReporter) {
         if (typeof conversationApplication.getConversation !== 'function') throw new TypeError('Conversation resume requires conversation reading.');
         const saved = await conversationApplication.getConversation(projectName, sessionId);
         const entries = saved?.entries;
@@ -78,19 +183,46 @@ export function createConversationWorkflowApplication({ conversationApplication,
             break;
           }
         }
+        if (retryRequest && (!resumedRequest || resumedRequest.index !== retryRequest.entryIndex
+            || resumedRequest.entry.entry_id !== retryRequest.requestId || resumedRequest.entry.body !== request
+            || resumedRequest.entry.turn_status === 'running'
+            || entries.findLastIndex((entry) => entry?.kind === 'user_query') !== retryRequest.entryIndex)) {
+          throw Object.assign(new Error('The conversation retry identity is no longer current.'), {
+            code: 'CONVERSATION_RETRY_IDENTITY_MISMATCH',
+          });
+        }
       }
       if (resumedRequest) {
+        if (resumedRequest.entry.turn_status !== 'running') {
+          const identity = { projectName, sessionId, requestId: resumedRequest.entry.entry_id, requestIndex: resumedRequest.index };
+          if (!hasBaseSnapshot || !isAtBaseSnapshot || !await hasBaseSnapshot(identity) || !await isAtBaseSnapshot(identity)) {
+            throw Object.assign(new Error('The failed request cannot restart because its base snapshot does not match the current workspace and state.'), {
+              code: 'CONVERSATION_RETRY_BASE_MISMATCH',
+            });
+          }
+          restartFromBase = true;
+          baseSnapshotCaptured = true;
+          if (referenceAttachments === undefined && Array.isArray(resumedRequest.entry.reference_attachments)) {
+            referenceAttachments = structuredClone(resumedRequest.entry.reference_attachments);
+            referenceAttachmentHashes = structuredClone(resumedRequest.entry.reference_attachment_hashes ?? {});
+          }
+        }
         requestId = resumedRequest.entry.entry_id;
         requestIndex = resumedRequest.index;
         executionRequest = resumedRequest.entry.body;
+        if (mediaAttachments === undefined && Array.isArray(resumedRequest.entry.attachments)) {
+          mediaAttachments = structuredClone(resumedRequest.entry.attachments);
+        }
         if (resumedRequest.entry.turn_status !== 'running') {
           await conversationApplication.updateRequestStatus(projectName, sessionId, requestId, 'running', {
             expectedStatus: resumedRequest.entry.turn_status,
           });
         }
-        baseSnapshotCaptured = hasBaseSnapshot ? await hasBaseSnapshot({ projectName, sessionId, requestId, requestIndex }) : false;
-      } else {
-        started = await conversationApplication.addRequest(projectName, sessionId, request, {
+        if (!restartFromBase) baseSnapshotCaptured = hasBaseSnapshot ? await hasBaseSnapshot({ projectName, sessionId, requestId, requestIndex }) : false;
+      } else if (!regenerate) {
+        started = await submit(request, {
+          ...(continueReporter ? { preserveTaskGoal: true } : {}),
+          ...(mediaAttachments === undefined ? {} : { attachments: structuredClone(mediaAttachments) }),
           ...(referenceAttachments === undefined ? {} : { referenceAttachments }),
           ...(referenceAttachmentHashes === undefined ? {} : { referenceAttachmentHashes }),
         });
@@ -98,38 +230,43 @@ export function createConversationWorkflowApplication({ conversationApplication,
         if (typeof requestId !== 'string') throw new TypeError('Saved conversation request has no stable ID.');
         requestIndex = started.entries.length - 1;
       }
-      if (!resumedRequest && captureBaseSnapshot) {
-        try {
-          await captureBaseSnapshot({ projectName, sessionId, request: executionRequest, requestId, requestIndex });
-          baseSnapshotCaptured = true;
-        }
-        catch (warning) {
-          onSnapshotWarning({ projectName, sessionId, requestId, requestIndex, warning });
-          throw warning;
-        }
+      if (!resumedRequest && !baseSnapshotCaptured && captureBaseSnapshot) {
+        await captureBase({ requestId, requestIndex });
       }
       let result;
+      const workflowStartedAt = now();
       try {
+        signal?.throwIfAborted();
         result = await executeWorkflow({ projectName, sessionId, request: executionRequest, config,
-          ...(resume ? { resume: true } : {}), ...(maxSteps === undefined ? {} : { maxSteps }),
+          ...(signal ? { signal } : {}),
+          ...(mediaAttachments === undefined ? {} : { mediaAttachments: structuredClone(mediaAttachments) }),
+          ...(resume && !restartFromBase ? { resume: true } : {}), ...(maxSteps === undefined ? {} : { maxSteps }),
           ...(continueReporter ? { continueReporter: true } : {}),
           ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
           ...(referenceAttachments === undefined ? {} : { referenceAttachments: {
             paths: structuredClone(referenceAttachments), expectedSourceHashes: structuredClone(referenceAttachmentHashes ?? {}),
-          } }) });
+          } }) }, Boolean(releaseSessionExecutionLock));
+        signal?.throwIfAborted();
       } catch (error) {
         workflowExecutionError = error;
         throw error;
       }
       if (result.complete === false) {
+        if (regenerate) {
+          throw Object.assign(new Error('A regenerated response cannot commit until the workflow is complete.'), {
+            code: 'CONVERSATION_REGENERATION_INCOMPLETE',
+          });
+        }
         if (typeof conversationApplication.getConversation !== 'function') {
           throw new TypeError('Incomplete conversation workflow requires conversation reading.');
         }
         return { ...result, conversation: await conversationApplication.getConversation(projectName, sessionId) };
       }
+      const elapsed = Math.round(now() - workflowStartedAt);
+      const generationMetadata = { elapsed_ms: Number.isFinite(elapsed) ? Math.max(0, Math.min(604_800_000, elapsed)) : 0 };
       let conversation = await conversationApplication.addAssistantReport(
         projectName, sessionId, requestId, result.response_text,
-        { task: result.task, state: result.state },
+        { task: result.task, state: result.state }, generationMetadata,
       );
       reportSaved = true;
       let snapshotSaved;
@@ -138,7 +275,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
           const requestEntry = conversation.entries.find((entry) => entry.entry_id === requestId);
           const candidateId = requestEntry?.active_candidate_id;
           const snapshot = await captureCompletedSnapshot({ projectName, sessionId, request: executionRequest, requestId,
-            requestIndex, responseCandidateId: candidateId });
+            requestIndex, responseCandidateId: candidateId, generationMetadata });
           if (snapshot && typeof candidateId === 'string') {
             conversation = await conversationApplication.setCandidateSnapshot(projectName, sessionId, requestId,
               candidateId, snapshot.manifest_name, snapshot.snapshot_revision);
@@ -153,14 +290,22 @@ export function createConversationWorkflowApplication({ conversationApplication,
         ...(snapshotSaved === undefined ? {} : { snapshot_saved: snapshotSaved }) };
     } catch (error) {
       const recoveryErrors = [];
-      if (requestId && !reportSaved) {
+      const terminationUnconfirmed = error?.code === 'PROCESS_TERMINATION_UNCONFIRMED';
+      if (regenerate && requestId && !reportSaved && !terminationUnconfirmed) {
         try {
-          await conversationApplication.updateRequestStatus(projectName, sessionId, requestId, 'failed', { expectedStatus: 'running' });
+          await restoreRegeneratedExecution({ projectName, sessionId, request: executionRequest, requestId, requestIndex,
+            previousConversation: structuredClone(previousRegenerationConversation), previousCandidateId,
+            baseSnapshotCaptured, workflowExecutionFailed: Boolean(workflowExecutionError) });
+        } catch (recoveryError) { recoveryErrors.push(recoveryError); }
+      } else if (requestId && !reportSaved) {
+        try {
+          await conversationApplication.updateRequestStatus(projectName, sessionId, requestId,
+            signal?.aborted && workflowExecutionError && !terminationUnconfirmed ? 'stopped' : 'failed', { expectedStatus: 'running' });
         } catch (statusError) {
           recoveryErrors.push(statusError);
         }
       }
-      if (workflowExecutionError && baseSnapshotCaptured && restoreFailedExecution) {
+      if (!regenerate && workflowExecutionError && baseSnapshotCaptured && restoreFailedExecution && !terminationUnconfirmed) {
         try { await restoreFailedExecution({ projectName, sessionId, request: executionRequest, requestId, requestIndex }); }
         catch (recoveryError) { recoveryErrors.push(recoveryError); }
       }
@@ -169,7 +314,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
       }
       throw error;
     } finally {
-      activeSessions.delete(key);
+      try { if (typeof releaseSessionExecutionLock === 'function') await releaseSessionExecutionLock(); }
+      finally { activeSessions.delete(key); }
     }
   };
   if (typeof getCommandApprovals === 'function') runConversationWorkflow.getCommandApprovals = getCommandApprovals;
@@ -180,7 +326,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
     if (typeof canContinueReporter !== 'function' || typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()
         || activeSessions.has(`${projectName.toLowerCase()}\0${sessionId}`)
-        || projectsBeingDeleted.has(projectName.toLowerCase())) return false;
+        || projectsBeingMutated.has(projectName.toLowerCase())) return false;
     return Boolean(await canContinueReporter({ projectName, sessionId }));
   };
   runConversationWorkflow.withProjectQuiesced = async (projectName, operation) => {
@@ -188,13 +334,13 @@ export function createConversationWorkflowApplication({ conversationApplication,
       throw new TypeError('Project quiescence requires a project name and operation.');
     }
     const projectKey = projectName.toLowerCase();
-    if (projectsBeingDeleted.has(projectKey)
+    if (projectsBeingMutated.has(projectKey)
         || [...activeSessions].some((sessionKey) => sessionKey.startsWith(`${projectKey}\0`))) {
       throw Object.assign(new Error('Project has an active workflow.'), { code: 'PROJECT_BUSY' });
     }
-    projectsBeingDeleted.add(projectKey);
+    projectsBeingMutated.add(projectKey);
     try { return await operation(); }
-    finally { projectsBeingDeleted.delete(projectKey); }
+    finally { projectsBeingMutated.delete(projectKey); }
   };
   return Object.freeze(runConversationWorkflow);
 }

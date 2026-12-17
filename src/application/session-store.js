@@ -111,10 +111,12 @@ export function createSessionStore({
   paths,
   roleContracts,
   locale,
-  now = () => new Date(),
+  now,
   createId,
   snapshotStore,
   validateParameterPreset,
+  acquireSessionExecutionLock,
+  acquireProjectMutationLock,
   activeSessionRegistry = new Set(),
   onCleanupWarning = () => undefined,
 }) {
@@ -144,14 +146,53 @@ export function createSessionStore({
       || typeof validateParameterPreset !== 'function') {
     throw new TypeError('Session store requires valid project, filesystem, path, role, locale, and clock ports.');
   }
+  if (typeof acquireSessionExecutionLock !== 'function') throw new TypeError('Session store requires an execution lock port.');
+  if (typeof acquireProjectMutationLock !== 'function') throw new TypeError('Session store requires a project mutation lock port.');
   if (!(activeSessionRegistry instanceof Set)) throw new TypeError('Session store requires a shared active-session registry.');
 
   let createQueue = Promise.resolve();
+
+  async function withProjectMutationLock(operation) {
+    const release = await acquireProjectMutationLock();
+    if (typeof release !== 'function') throw new TypeError('Project mutation lock must return a release function.');
+    let failure;
+    try { return await operation(); }
+    catch (error) { failure = error; throw error; }
+    finally {
+      try { await release(); }
+      catch (error) {
+        if (failure) throw new AggregateError([failure, error], 'Session creation and project lock release failed.');
+        throw error;
+      }
+    }
+  }
 
   function enqueueMetadataMutation(operation) {
     const result = createQueue.then(operation);
     createQueue = result.catch(() => undefined);
     return result;
+  }
+
+  function enqueueIdleSessionMutation(projectName, sessionId, operation) {
+    return enqueueMetadataMutation(async () => {
+      const key = `${String(projectName).toLowerCase()}\0${sessionId}`;
+      const busy = () => Object.assign(new Error('Cannot change a session while its workflow is active.'), {
+        code: 'SESSION_ACTIVITY_ACTIVE',
+      });
+      if (activeSessionRegistry.has(key)) throw busy();
+      activeSessionRegistry.add(key);
+      let release;
+      try {
+        await resolveSessionMetadata(projectName, sessionId);
+        try { release = await acquireSessionExecutionLock({ projectName, sessionId }); }
+        catch (error) { if (error?.code === 'WORKFLOW_ALREADY_RUNNING') throw busy(); throw error; }
+        if (typeof release !== 'function') throw new TypeError('Session execution lock must return a release function.');
+        return await operation();
+      } finally {
+        try { if (typeof release === 'function') await release(); }
+        finally { activeSessionRegistry.delete(key); }
+      }
+    });
   }
 
   async function resolveExistingProject(projectName) {
@@ -322,12 +363,13 @@ export function createSessionStore({
       seed = { conversation: validateConversation(initialData.conversation),
         ...(Object.hasOwn(initialData, 'metadata') ? { metadata: validateImportedSessionMetadata(initialData.metadata) } : {}) };
     }
-    const result = createQueue.then(() => createSessionExclusive(projectName, title, async () => structuredClone(seed)));
+    const result = createQueue.then(() => withProjectMutationLock(
+      () => createSessionExclusive(projectName, title, async () => structuredClone(seed))));
     createQueue = result.catch(() => undefined);
     return result;
   }
 
-  async function resolveBranchSource(projectName, sourceSessionId) {
+  async function resolveBranchSource(projectName, sourceSessionId, { sessionExecutionLockHeld = false } = {}) {
     if (typeof fileSystem.inspectPath !== 'function') throw new TypeError('Session branch requires path inspection.');
     const project = await resolveExistingProject(projectName);
     if (typeof sourceSessionId !== 'string' || !sessionIdPattern.test(sourceSessionId)) {
@@ -348,7 +390,12 @@ export function createSessionStore({
       throw Object.assign(new Error('Source session metadata is invalid.'), { code: 'SESSION_METADATA_INVALID' });
     }
     for (const journal of ['request-transaction.json', 'run-changes.json', '.ataraxia-run.lock']) {
-      if (await fileSystem.inspectPath(paths.resolveSessionFilePath(sessionPath, journal))) {
+      const journalPath = paths.resolveSessionFilePath(sessionPath, journal);
+      const info = await fileSystem.inspectPath(journalPath);
+      if (info && journal === '.ataraxia-run.lock' && sessionExecutionLockHeld
+          && info.isDirectory && !info.isSymbolicLink && typeof fileSystem.listEntries === 'function'
+          && (await fileSystem.listEntries(journalPath)).length === 0) continue;
+      if (info) {
         throw Object.assign(new Error(`Cannot branch a session with active activity: ${journal}`), { code: 'SESSION_ACTIVITY_ACTIVE' });
       }
     }
@@ -405,7 +452,7 @@ export function createSessionStore({
   }
 
   async function createSessionBranchExclusive(projectName, sourceSessionId, entryIndex, branchId) {
-      const source = await resolveBranchSource(projectName, sourceSessionId);
+      const source = await resolveBranchSource(projectName, sourceSessionId, { sessionExecutionLockHeld: true });
       const branchedConversation = createConversationBranch(source.conversation, entryIndex, branchId,
         normalizeTimestamp(now()).toISOString(), { createId });
       const selectedQuery = branchedConversation.entries[entryIndex];
@@ -540,7 +587,7 @@ export function createSessionStore({
   }
 
   function renameSession(projectName, sessionId, title) {
-    return enqueueMetadataMutation(async () => {
+    return enqueueIdleSessionMutation(projectName, sessionId, async () => {
       const normalized = typeof title === 'string' ? title.replace(/\s+/gu, ' ').trim() : '';
       if (!normalized || normalized.length > 64 || /[\u0000-\u001f\u007f]/u.test(normalized)) {
         throw Object.assign(new TypeError('Session title must contain 1 to 64 printable characters.'), { code: 'SESSION_TITLE_INVALID' });
@@ -560,16 +607,28 @@ export function createSessionStore({
         throw Object.assign(new Error('Cannot delete a session while its workflow is active.'), { code: 'SESSION_ACTIVITY_ACTIVE' });
       }
       activeSessionRegistry.add(activeKey);
+      let release;
       try {
         const { sessionPath } = await resolveSessionMetadata(projectName, sessionId);
+        try { release = await acquireSessionExecutionLock({ projectName, sessionId }); }
+        catch (error) {
+          if (error?.code === 'WORKFLOW_ALREADY_RUNNING') {
+            throw Object.assign(new Error('Cannot delete a session while its workflow is active.'), { code: 'SESSION_ACTIVITY_ACTIVE' });
+          }
+          throw error;
+        }
+        if (typeof release !== 'function') throw new TypeError('Session execution lock must return a release function.');
         const project = await resolveExistingProject(projectName);
         const sessionsRoot = paths.resolveSessionRoot(project.path);
         if (!paths.isWithinDirectory(project.path, sessionsRoot) || !paths.isWithinDirectory(sessionsRoot, sessionPath)) {
           throw Object.assign(new RangeError('Session deletion target is outside its sessions directory.'), { code: 'UNSAFE_SESSION_PATH' });
         }
-        await fileSystem.removeSessionDirectory(sessionsRoot, sessionPath);
+        await fileSystem.removeSessionDirectory(sessionsRoot, sessionPath, { sessionExecutionLockHeld: true });
         return { id: sessionId };
-      } finally { activeSessionRegistry.delete(activeKey); }
+      } finally {
+        try { if (typeof release === 'function') await release(); }
+        finally { activeSessionRegistry.delete(activeKey); }
+      }
     });
   }
 
@@ -596,13 +655,7 @@ export function createSessionStore({
   }
 
   function mutateSessionSummary(projectName, sessionId, mutate) {
-    return enqueueMetadataMutation(async () => {
-      const activeKey = `${String(projectName).toLowerCase()}\0${sessionId}`;
-      if (activeSessionRegistry.has(activeKey)) {
-        throw Object.assign(new Error('Cannot change a session summary while its workflow is active.'), { code: 'SESSION_ACTIVITY_ACTIVE' });
-      }
-      activeSessionRegistry.add(activeKey);
-      try {
+    return enqueueIdleSessionMutation(projectName, sessionId, async () => {
         const summaryPath = await resolveSessionSummaryPath(projectName, sessionId);
         const info = await fileSystem.inspectPath?.(summaryPath);
         if (info && (!info.isFile || info.isSymbolicLink || info.size > 1_048_576)) {
@@ -614,7 +667,6 @@ export function createSessionStore({
         const updated = mutate(current, now().toISOString());
         await fileSystem.writeJsonAtomically(summaryPath, updated);
         return validateSessionSummary(updated);
-      } finally { activeSessionRegistry.delete(activeKey); }
     });
   }
 
@@ -634,19 +686,12 @@ export function createSessionStore({
 
   function mutatePromptVersionMetadata(projectName, sessionId, mutate) {
     if (typeof mutate !== 'function') throw new TypeError('Prompt version mutation must be a function.');
-    return enqueueMetadataMutation(async () => {
-      const activeKey = `${String(projectName).toLowerCase()}\0${sessionId}`;
-      if (activeSessionRegistry.has(activeKey)) {
-        throw Object.assign(new Error('Cannot change prompt history while the session workflow is active.'), { code: 'SESSION_ACTIVITY_ACTIVE' });
-      }
-      activeSessionRegistry.add(activeKey);
-      try {
+    return enqueueIdleSessionMutation(projectName, sessionId, async () => {
         const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
         const updated = await mutate(structuredClone(metadata));
         if (!updated || typeof updated !== 'object' || Array.isArray(updated)) throw new TypeError('Prompt version metadata mutation returned an invalid object.');
         await fileSystem.writeJsonAtomically(metadataPath, updated);
         return structuredClone(updated);
-      } finally { activeSessionRegistry.delete(activeKey); }
     });
   }
 
@@ -681,7 +726,7 @@ export function createSessionStore({
 
   function setSessionPromptComponents(projectName, sessionId, components, availableRoleIds) {
     const validated = validatePromptComponents(components, availableRoleIds);
-    return enqueueMetadataMutation(async () => {
+    return enqueueIdleSessionMutation(projectName, sessionId, async () => {
       const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
       await fileSystem.writeJsonAtomically(metadataPath, { ...metadata, prompt_components: validated });
       return { component_count: validated.length };
@@ -734,7 +779,7 @@ export function createSessionStore({
 
   function setAgentProfileSelection(projectName, sessionId, profile) {
     if (profile !== null && profile !== undefined) validateAgentProfile(profile);
-    return enqueueMetadataMutation(async () => {
+    return enqueueIdleSessionMutation(projectName, sessionId, async () => {
       const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
       const updated = profile === undefined
         ? (() => { const inherited = { ...metadata }; delete inherited.active_agent_profile_id; delete inherited.agent_profile_snapshot; return inherited; })()
@@ -751,18 +796,11 @@ export function createSessionStore({
   }
 
   function setModelParameterPresetSelection(projectName, sessionId, preset) {
-    return enqueueMetadataMutation(async () => {
-      const activeKey = `${String(projectName).toLowerCase()}\0${sessionId}`;
-      if (activeSessionRegistry.has(activeKey)) {
-        throw Object.assign(new Error('Cannot change model preset selection while the session workflow is active.'), { code: 'SESSION_ACTIVITY_ACTIVE' });
-      }
-      activeSessionRegistry.add(activeKey);
-      try {
+    return enqueueIdleSessionMutation(projectName, sessionId, async () => {
         const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
         const updated = setSessionModelParameterPreset(metadata, preset, { validateParameters: validateParameterPreset });
         await fileSystem.writeJsonAtomically(metadataPath, updated);
         return preset === null || preset === undefined ? null : structuredClone(updated.parameter_preset_snapshot);
-      } finally { activeSessionRegistry.delete(activeKey); }
     });
   }
 
@@ -824,8 +862,22 @@ export function createSessionStore({
         throw Object.assign(new Error('Cannot branch a session while its workflow is active.'), { code: 'SESSION_ACTIVITY_ACTIVE' });
       }
       activeSessionRegistry.add(activeKey);
-      try { return await createSessionBranchExclusive(projectName, sourceSessionId, entryIndex, branchId); }
-      finally { activeSessionRegistry.delete(activeKey); }
+      let release;
+      try {
+        await resolveSessionMetadata(projectName, sourceSessionId);
+        try { release = await acquireSessionExecutionLock({ projectName, sessionId: sourceSessionId }); }
+        catch (error) {
+          if (error?.code === 'WORKFLOW_ALREADY_RUNNING') {
+            throw Object.assign(new Error('Cannot branch a session while its workflow is active.'), { code: 'SESSION_ACTIVITY_ACTIVE' });
+          }
+          throw error;
+        }
+        if (typeof release !== 'function') throw new TypeError('Session execution lock must return a release function.');
+        return await withProjectMutationLock(() => createSessionBranchExclusive(projectName, sourceSessionId, entryIndex, branchId));
+      } finally {
+        try { if (typeof release === 'function') await release(); }
+        finally { activeSessionRegistry.delete(activeKey); }
+      }
     });
     createQueue = operation.catch(() => undefined);
     return operation;

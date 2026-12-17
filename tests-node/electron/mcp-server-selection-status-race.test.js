@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
+import { initializeMcpSettingsUi } from '../../src/electron/mcp-ui.js';
 
 const sourceUrl = new URL('../../src/electron/mcp-ui.js', import.meta.url);
 
@@ -91,4 +92,79 @@ test('MCP Server選択の変更はcredentialとOAuthの両状態を更新する'
   const source = await readFile(sourceUrl, 'utf8');
   assert.match(source, /select\.addEventListener\('change',\s*\(\)\s*=>\s*\{[\s\S]*?refreshCredentialStatus\(\);[\s\S]*?refreshOAuthStatus\(\);[\s\S]*?\}\);/u,
     'Server切替時にOAuth状態も選択中Serverから再取得すること');
+});
+
+async function createCredentialUiHarness() {
+  const elements = new Map();
+  const document = {
+    querySelector(selector) {
+      if (!elements.has(selector)) elements.set(selector, this.createElement());
+      return elements.get(selector);
+    },
+    createElement() {
+      const listeners = new Map();
+      return { value: '', textContent: '', disabled: false, classList: { add() {} },
+        addEventListener(type, callback) { listeners.set(type, [...(listeners.get(type) ?? []), callback]); },
+        dispatch(type) { return (listeners.get(type) ?? []).map((callback) => callback({ target: this, preventDefault() {} })).at(-1); },
+        replaceChildren() {}, append() {} };
+    },
+  };
+  const pending = deferred();
+  const writes = [];
+  await initializeMcpSettingsUi(document, { mcpServers: {
+    list: async () => ['alpha', 'beta'].map((id) => ({ id, name: id, enabled: true, transport: 'streamable-http' })),
+    getCredentialStatus: async () => ({ stored: false }),
+    getOAuthStatus: async () => ({ connected: false }),
+    setCredential: (id, token) => { writes.push([id, token]); return pending.promise; },
+    deleteCredential: (id) => { writes.push([id]); return pending.promise; },
+  } });
+  const get = (id) => document.querySelector('#' + id);
+  const select = get('mcp-server-select');
+  select.value = 'alpha';
+  select.dispatch('change');
+  await new Promise((resolve) => setImmediate(resolve));
+  return { get, select, pending, writes };
+}
+
+test('MCP資格情報の保存中にサーバーを切り替えても新しい入力と状態を上書きしない', async () => {
+  const { get, select, pending, writes } = await createCredentialUiHarness();
+  get('mcp-bearer-token').value = 'alpha-secret';
+  const saving = get('mcp-bearer-save').dispatch('click');
+  select.value = 'beta';
+  select.dispatch('change');
+  await new Promise((resolve) => setImmediate(resolve));
+  get('mcp-bearer-token').value = 'beta-draft';
+  const status = get('mcp-bearer-status').textContent;
+  pending.resolve();
+  await saving;
+  assert.deepEqual(writes, [['alpha', 'alpha-secret']]);
+  assert.equal(get('mcp-bearer-token').value, 'beta-draft');
+  assert.equal(get('mcp-bearer-status').textContent, status);
+});
+
+test('MCP資格情報の削除失敗が切替先や再選択したサーバーの状態を上書きしない', async () => {
+  const { get, select, pending, writes } = await createCredentialUiHarness();
+  const deleting = get('mcp-bearer-delete').dispatch('click');
+  select.value = 'beta';
+  select.dispatch('change');
+  select.value = 'alpha';
+  select.dispatch('change');
+  await new Promise((resolve) => setImmediate(resolve));
+  const status = get('mcp-bearer-status').textContent;
+  assert.equal(status, 'Bearer tokenは未登録です。');
+  pending.reject(new Error('synthetic deletion failure'));
+  await deleting;
+  assert.deepEqual(writes, [['alpha']]);
+  assert.equal(get('mcp-bearer-status').textContent, status);
+});
+
+test('MCP資格情報の保存失敗でも入力を消去し再入力できる', async () => {
+  const { get, pending } = await createCredentialUiHarness();
+  get('mcp-bearer-token').value = 'synthetic-secret';
+  const saving = get('mcp-bearer-save').dispatch('click');
+  assert.equal(get('mcp-bearer-token').value, '');
+  pending.reject(new Error('synthetic save failure'));
+  await saving;
+  assert.match(get('mcp-bearer-status').textContent, /保存できませんでした/u);
+  assert.equal(get('mcp-bearer-save').disabled, false);
 });

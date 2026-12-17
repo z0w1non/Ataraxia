@@ -13,24 +13,39 @@ export function validateProjectName(name) {
   return name;
 }
 
-export function createProjectStore({ root, fileSystem, paths }) {
+export function createProjectStore({ root, fileSystem, paths, acquireProjectMutationLock }) {
   if (typeof root !== 'string' || !root || typeof fileSystem?.listDirectories !== 'function'
       || typeof fileSystem?.createDirectory !== 'function'
       || typeof fileSystem?.ensureDirectory !== 'function'
-      || typeof fileSystem?.renameDirectory !== 'function'
+      || typeof fileSystem?.renameProjectDirectory !== 'function'
       || typeof fileSystem?.removeProjectDirectory !== 'function'
       || typeof fileSystem?.readJson !== 'function'
       || typeof fileSystem?.writeJsonAtomically !== 'function'
       || typeof paths?.resolveProjectPath !== 'function'
       || typeof paths?.resolveProjectMigrationMarkerPath !== 'function'
       || typeof paths?.resolveProjectSettingsPath !== 'function'
-      || typeof paths?.isWithinDirectory !== 'function') {
+      || typeof paths?.isWithinDirectory !== 'function'
+      || typeof acquireProjectMutationLock !== 'function') {
     throw new TypeError('Project store requires root, filesystem, and path adapters.');
   }
   let mutationQueue = Promise.resolve();
 
-  function enqueueMutation(operation) {
-    const result = mutationQueue.then(operation);
+  function enqueueMutation(operation, prepare = async () => {}) {
+    const result = mutationQueue.then(async () => {
+      await prepare();
+      const release = await acquireProjectMutationLock();
+      if (typeof release !== 'function') throw new TypeError('Project mutation lock did not return a release function.');
+      let failure;
+      try { return await operation(); }
+      catch (error) { failure = error; throw error; }
+      finally {
+        try { await release(); }
+        catch (error) {
+          if (failure) throw new AggregateError([failure, error], 'Project mutation and lock release failed.');
+          throw error;
+        }
+      }
+    });
     mutationQueue = result.catch(() => undefined);
     return result;
   }
@@ -70,13 +85,15 @@ export function createProjectStore({ root, fileSystem, paths }) {
     if (existingNames.some((existing) => existing.toLowerCase() === name.toLowerCase())) {
       throw Object.assign(new Error('Project already exists.'), { code: 'PROJECT_EXISTS' });
     }
-    await fileSystem.ensureDirectory(root);
     await fileSystem.createDirectory(projectPath);
     return { name, path: projectPath };
   }
 
   function createProject(name) {
-    return enqueueMutation(() => createProjectExclusive(name));
+    return enqueueMutation(() => createProjectExclusive(name), async () => {
+      resolveProjectPath(name);
+      await fileSystem.ensureDirectory(root);
+    });
   }
 
   async function findExistingProjectName(name) {
@@ -168,6 +185,24 @@ export function createProjectStore({ root, fileSystem, paths }) {
     }
   }
 
+  async function getProjectResponseRefinements(projectName) {
+    const settings = await readProjectSettings(projectName);
+    return validateResponseRefinementTemplates(Object.hasOwn(settings, 'response_refinements') ? settings.response_refinements : []);
+  }
+
+  function setProjectResponseRefinements(projectName, templates) {
+    const validated = validateResponseRefinementTemplates(templates);
+    return enqueueMutation(async () => {
+      const current = await readProjectSettings(projectName);
+      const existingName = await findExistingProjectName(projectName);
+      const projectPath = resolveProjectPath(existingName);
+      const settingsPath = paths.resolveProjectSettingsPath(root, existingName);
+      if (!paths.isWithinDirectory(projectPath, settingsPath)) throw new RangeError('Project settings path is outside the project directory.');
+      await fileSystem.writeJsonAtomically(settingsPath, { ...current, response_refinements: validated });
+      return validated;
+    });
+  }
+
   function setProjectQuickRequests(projectName, templates) {
     const validated = validateQuickRequestTemplates(templates);
     return enqueueMutation(async () => {
@@ -235,7 +270,7 @@ export function createProjectStore({ root, fileSystem, paths }) {
     }
     const sourcePath = resolveProjectPath(existingOldName);
     const targetPath = resolveProjectPath(newName);
-    await fileSystem.renameDirectory(sourcePath, targetPath);
+    await fileSystem.renameProjectDirectory(root, sourcePath, targetPath);
     return { previousName: existingOldName, name: newName, path: targetPath };
   }
 
@@ -252,14 +287,27 @@ export function createProjectStore({ root, fileSystem, paths }) {
     });
   }
 
+  function removeEmptyProject(projectName) {
+    return enqueueMutation(async () => {
+      if (typeof fileSystem.removeEmptyProjectDirectory !== 'function') {
+        throw new TypeError('Empty project cleanup is unavailable.');
+      }
+      const existingName = await findExistingProjectName(projectName);
+      await fileSystem.removeEmptyProjectDirectory(root, resolveProjectPath(existingName));
+    });
+  }
+
   return Object.freeze({
     listProjectNames,
     createProject,
     renameProject,
     deleteProject,
+    removeEmptyProject,
     getProjectSettings: readProjectSettings,
     getProjectQuickRequests,
     setProjectQuickRequests,
+    getProjectResponseRefinements,
+    setProjectResponseRefinements,
     getPromptComponents: getProjectPromptComponents,
     setPromptComponents: setProjectPromptComponents,
     setPromptCatalog: setProjectPromptCatalog,

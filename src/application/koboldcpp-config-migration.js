@@ -22,8 +22,19 @@ export function migrateKoboldCppConfig({ defaults, savedConfiguration = {}, lega
   const importedLegacySettings = !hasIntegratedSettings && isRecord(legacySettings);
   const sourceSettings = hasIntegratedSettings ? savedConfiguration.koboldcpp
     : importedLegacySettings ? legacySettings : {};
+  const hasLegacyPresetData = Object.hasOwn(sourceSettings, 'parameter_presets')
+    || Object.hasOwn(sourceSettings, 'active_parameter_preset_id');
+  const legacyModelParameterPresetData = hasLegacyPresetData
+    ? { presets: Object.hasOwn(sourceSettings, 'parameter_presets')
+      ? structuredClone(sourceSettings.parameter_presets) : [],
+    ...(typeof sourceSettings.active_parameter_preset_id === 'string'
+      ? { active_preset_id: sourceSettings.active_parameter_preset_id } : {}) }
+    : null;
+  const integratedSettings = structuredClone(sourceSettings);
+  delete integratedSettings.parameter_presets;
+  delete integratedSettings.active_parameter_preset_id;
   const configuration = mergeApplicationConfig(defaults, savedConfiguration);
-  configuration.koboldcpp = mergeRecords(defaults.koboldcpp, sourceSettings);
+  configuration.koboldcpp = mergeRecords(defaults.koboldcpp, integratedSettings);
   const hasLegacyPath = Object.hasOwn(savedConfiguration, 'koboldcpp_settings_path');
   const hasLegacyPresentationSettings = ['gui_theme', 'gui_font_scale', 'gui_conversation_width', 'gui_reduce_motion',
     'gui_auto_scroll', 'web_search', 'mcp_servers', 'openapi_servers'].some((key) => Object.hasOwn(savedConfiguration, key));
@@ -31,6 +42,7 @@ export function migrateKoboldCppConfig({ defaults, savedConfiguration = {}, lega
     ? savedConfiguration.koboldcpp_settings_path : null;
   delete configuration.koboldcpp_settings_path;
   return Object.freeze({ configuration, importedLegacySettings, removedLegacyPath,
-    needsPersist: importedLegacySettings || hasLegacyPath || hasLegacyPresentationSettings });
+    legacyModelParameterPresetData,
+    needsPersist: importedLegacySettings || hasLegacyPath || hasLegacyPresentationSettings || legacyModelParameterPresetData !== null });
 }
 

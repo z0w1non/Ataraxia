@@ -1,0 +1,183 @@
+import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
+import { createSmokeChildRunner } from './smoke-child-runner.js';
+import { assessSettingsSearchSmoke } from '../src/electron/gui-smoke-settings-search.js';
+import { assessProjectDuplicateRejection } from '../src/electron/gui-smoke-project-accordion.js';
+import { buildElectronSmokeArguments } from './electron-smoke-diagnostics.js';
+import { createChatGptSmokeZip } from './fixtures/stored-zip.js';
+
+const require = createRequire(import.meta.url);
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const temporaryRoot = await realpath(tmpdir());
+const id = randomUUID().replaceAll('-', '');
+const root = path.join(temporaryRoot, `ataraxia-electron-smoke-${id}`);
+const marker = path.join(root, '.ataraxia-test-owner');
+let stopped = true;
+let created = false;
+
+async function verifyTree(directory) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const child = path.join(directory, entry.name);
+    const info = await lstat(child);
+    if (info.isSymbolicLink() || (typeof info.attributes === 'number' && (info.attributes & 0x400))) {
+      throw new Error('Cleanup refused a reparse point.');
+    }
+    if (info.isDirectory()) await verifyTree(child);
+  }
+}
+
+try {
+  await mkdir(root);
+  await writeFile(marker, id, { flag: 'wx' });
+  created = true;
+  const userData = path.join(root, 'user-data');
+  await mkdir(userData);
+  const chatGptZipPath = path.join(root, 'chatgpt-export.zip');
+  await writeFile(chatGptZipPath, createChatGptSmokeZip(), { flag: 'wx' });
+  const config = JSON.parse(await readFile(path.join(repo, 'configs', 'config.defaults.json'), 'utf8'));
+  const defaultProfile = config.koboldcpp.connection_profiles[0];
+  defaultProfile.input_media_types = ['image', 'audio'];
+  config.koboldcpp.connection_profiles.push({ ...defaultProfile, id: 'smoke-alt',
+    name: '合成スモーク用接続', host: 'localhost', port: 5002 });
+  await writeFile(path.join(userData, 'config.json'), JSON.stringify(config), { encoding: 'utf8', flag: 'wx' });
+  if (process.platform === 'win32') {
+    for (const [directory, rights] of [[root, 'RX'], [userData, 'M']]) {
+      grantWindowsAppContainerAccess({ platform: process.platform, directory, rights,
+        run: (command, args) => spawnSync(command, args, { encoding: 'utf8', windowsHide: true }) });
+    }
+  }
+  let output = '';
+  let errors = '';
+  stopped = false;
+  const completion = await createSmokeChildRunner()(require('electron'), buildElectronSmokeArguments(['--enable-logging=stderr', repo,
+    '--ataraxia-gui-smoke', id, '--ataraxia-hidden-ui-smoke']), {
+    cwd: repo, timeoutMs: 120000, label: 'Hidden UI smoke', stdio: 'pipe',
+    env: { ...process.env, ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
+    onSpawn: (child) => {
+      child.stdout.setEncoding('utf8').on('data', (chunk) => { output = (output + chunk).slice(-65536); });
+      child.stderr.setEncoding('utf8').on('data', (chunk) => { errors = (errors + chunk).slice(-4096); });
+    },
+  });
+  stopped = true;
+  const line = output.split(/\r?\n/u).find((item) => item.startsWith('ATARAXIA_HIDDEN_UI_RESULT:'));
+  if (completion.code !== 0 || !line) throw new Error(`Hidden UI smoke failed (${completion.code}): ${output}\n${errors}`);
+  const result = JSON.parse(line.slice('ATARAXIA_HIDDEN_UI_RESULT:'.length));
+  if (!result.dialogAccessibilityAudit?.passed || result.dialogAccessibilityAudit.dialogCount < 1
+      || result.dialogAccessibilityAudit.confirmationCount < 1) throw new Error('Hidden dialog accessibility audit is missing.');
+  if (!result.commandPolicy?.passed) throw new Error('Hidden command policy failed: ' + JSON.stringify(result.commandPolicy));
+  if (!result.conversationImports?.passed) throw new Error('Hidden conversation import failed: ' + JSON.stringify(result.conversationImports));
+  if (!result.conversationContextVisibility?.passed) throw new Error('Hidden conversation context visibility failed: ' + JSON.stringify(result.conversationContextVisibility));
+  if (!result.messageTranslation?.passed) throw new Error('Hidden message translation failed: ' + JSON.stringify(result.messageTranslation));
+  if (!result.conversationMarkdown?.passed) throw new Error('Hidden Markdown rendering failed: ' + JSON.stringify(result.conversationMarkdown));
+  if (!result.conversationQuote?.passed) throw new Error('Hidden conversation quote failed: ' + JSON.stringify(result.conversationQuote));
+  if (!result.orphanCleanup?.enabledWithOrphans || !result.orphanCleanup.orphanCleanupConfirmationShown
+      || !result.orphanCleanup.orphanCleanupCancelPreserved || !result.orphanCleanup.orphanCleanupConfirmed
+      || !result.orphanCleanup.orphanCleanupReadback || !result.orphanCleanup.blobFileAbsent || !result.orphanCleanup.dialogClosed) {
+    throw new Error('Hidden orphan cleanup failed: ' + JSON.stringify(result.orphanCleanup));
+  }
+  if (!result.conversationCopy?.visible || !result.conversationCopy.copied || !result.conversationCopy.originalSessionSelected
+      || !result.conversationCopy.clipboardMatches || !result.conversationCopy.statusCopied) {
+    throw new Error('Hidden conversation copy failed: ' + JSON.stringify(result.conversationCopy));
+  }
+  if (!result.temporaryChat?.passed) throw new Error('Hidden temporary chat failed: ' + JSON.stringify(result.temporaryChat));
+  if (!result.sessionBranchNavigation?.passed) throw new Error('Hidden branch navigation failed: ' + JSON.stringify(result.sessionBranchNavigation));
+  if (!result.relatedConversation?.passed) throw new Error('Hidden related conversation or summary failed: ' + JSON.stringify(result.relatedConversation));
+  if (!result.chatGptZipImport?.passed) throw new Error('Hidden ChatGPT ZIP import failed: ' + JSON.stringify(result.chatGptZipImport));
+  if (!result.modelComparison || !Object.values(result.modelComparison).every((value) => value === true)) {
+    const stage = output.split(/\r?\n/u).find((item) => item.startsWith('ATARAXIA_HIDDEN_UI_STAGE:model-comparison-complete'));
+    throw new Error('Hidden model comparison failed: ' + (stage ?? JSON.stringify(result.modelComparison)));
+  }
+  if (!result.sessionSearchTooltip?.shown || !result.sessionSearchTooltip?.restored
+      || !result.modalTooltip?.modalTooltipTopLayer || !result.modalTooltip?.modalTooltipRestored || !result.modalTooltip?.dialogOperated
+      || !result.displaySettings?.changedAndRendered || !result.displaySettings?.restoredAndRendered
+      || !result.settingsSearchStickyZoom?.passed || !result.expandedComposerZoom?.close?.reachable || !result.expandedComposerZoom.focusReturned
+      || !result.expandedComposerZoom.draftRestored || result.expandedComposerZoom.zoomFactor !== 2
+      || !assessProjectDuplicateRejection(result.projectDuplicateRejected)
+      || !result.projectDeletion?.cancelFocused || !result.projectDeletion.cancelPreserved || !result.projectDeletion.deleted
+      || !result.recentSessionLimit?.passed
+      || !result.configurationOperations?.passed || !result.configurationOperations.persisted
+      || !result.modelParameterMirror?.passed || !result.modelParameterMirror.restored
+      || !result.modelPresetManagement?.passed
+      || !result.modelPresetImport?.passed
+      || !result.modelProfileManagement?.passed
+      || !result.mcpResourcePrompt?.passed
+      || !result.mcpToolApproval?.passed
+      || !result.mcpBearer?.passed || !result.mcpBearer.ciphertextNoPlaintext
+      || !result.openapi?.passed || !result.openapi.encrypted || !result.openapi.deleted
+      || !result.webResearch?.passed || !result.webResearch.persisted
+      || !result.mediaTools?.passed || !result.mediaTools.chromiumWaveValidated
+      || !result.koboldcppLifecycle?.processStartedVisible || !result.koboldcppLifecycle.processStoppedVisible
+      || !result.koboldcppLifecycle.processStartupStopEnabled || !result.koboldcppLifecycle.processStartupStoppedVisible
+      || !result.koboldcppLifecycle.processUnexpectedExitVisible || !result.koboldcppLifecycle.processStartupFailureVisible
+      || !result.projectDeletion.selectionRetained || !result.projectRename?.restored
+      || !result.projectRename.renameCancelled || !result.projectRename.selectionRetained
+      || !result.conversationBranch?.branchCreated || !result.conversationBranch.originalSelectionRestored
+      || !result.regeneration?.conversationQueryRegenerationOperation
+      || !result.queryEdit?.saved || !result.queryEdit.restored || !result.queryEdit.reportsUnchanged
+      || !result.sessionManagement?.renameOpened || !result.sessionManagement.renameCancelled || !result.sessionManagement.renameSaved
+      || !result.sessionManagement.tagsCancelled || !result.sessionManagement.tagsInvalidRejected || !result.sessionManagement.tagsSaved
+      || !result.sessionManagement.statusSaved || !result.sessionManagement.prioritySaved || !result.sessionManagement.pinnedSaved
+      || !result.sessionManagement.unreadSaved || !result.sessionManagement.classificationRestored
+      || !result.sessionSummary || !result.sessionSummary.cancelPreserved || !result.sessionSummary.generatedUnsaved
+      || !result.sessionSummary.saved || !result.sessionSummary.restored
+      || !result.knowledgeNotes || !result.knowledgeNotes.cancelPreserved || !result.knowledgeNotes.invalidRejected
+      || !result.knowledgeNotes.imported || !result.knowledgeNotes.edited
+      || !result.knowledgeNotes.knowledgeEditPreviewShown || !result.knowledgeNotes.knowledgeNoteSavedInUi
+      || !result.knowledgeNotes.knowledgeWorldInfoPreviewShown || !result.knowledgeNotes.knowledgeWorldInfoPersisted
+      || !result.knowledgeNotes.knowledgeCharacterCardJsonPreviewShown || !result.knowledgeNotes.knowledgeCharacterCardJsonCancelPreserved
+      || !result.knowledgeNotes.knowledgeCharacterCardJsonPersisted || !result.knowledgeNotes.knowledgePdfPreviewShown
+      || !result.knowledgeNotes.knowledgePdfPersisted || !result.knowledgeNotes.knowledgeCharacterBookPreviewShown
+      || !result.knowledgeNotes.knowledgeCharacterBookPersisted
+      || !result.quickRequests?.importPreviewShown || !result.quickRequests.importPreviewCancelled
+      || !result.quickRequests.quickRequestPersisted
+      || !result.sessionSnapshot?.createdAndRendered || !result.sessionSnapshot.restoreConfirmationShown
+      || !result.sessionSnapshot.restoreCancelPreservedConversation || !result.sessionSnapshot.restoreConfirmationReopened
+      || !result.sessionSnapshot.restoreDialogClosed || !result.sessionSnapshot.restoreStatusMatches
+      || !result.sessionSnapshot.restoreEntriesMatch || !result.sessionSnapshot.restoredAndRendered
+      || !result.sessionSnapshot.deleteConfirmationShown || !result.sessionSnapshot.deletedAndRendered
+      || !result.sessionSnapshot.sessionSnapshotCleanup?.disabledMatchesStorage || !result.sessionSnapshot.dialogClosed
+      || !result.sessionManagement.deleteCancelFocused || !result.sessionManagement.deleteCancelled || !result.sessionManagement.deleted
+      || !result.sessionArchive?.activeListHasNoArchivedSession || !result.sessionArchive.archiveSectionShowsSession || !result.sessionArchive.restored
+      || !result.conversationExchange?.requestRendered || !result.conversationExchange.answerRendered
+      || !result.conversationExchange.persisted || !result.conversationExchange.draftCleared
+      || !result.conversationExchange.composerPassed || !result.conversationExchange.comparisonPassed
+      || !result.promptComponentEditor?.passed
+      || !result.responseRefinement?.passed
+      || !result.sessionSearchSyntax?.sessionSearchSyntaxPassed
+      || !result.conversationExport?.passed
+      || !result.conversationImports?.passed
+      || !result.conversationContextVisibility?.passed
+      || !result.messageTranslation?.passed
+      || !result.conversationMarkdown?.passed
+      || !result.conversationQuote?.passed
+      || !result.temporaryChat?.passed
+      || !result.sessionBranchNavigation?.passed
+      || !result.relatedConversation?.passed
+      || !result.modelComparison?.candidatesSaved || !result.modelComparison.cancelPreservedState
+      || !result.modelComparison.snapshotSelectedAndRestored || !result.modelComparison.originalReselected
+      || !result.shortcutsDialog || !result.projectAccordion || !result.settingsDrawers?.settingsDrawersOperated || !assessSettingsSearchSmoke(result.settingsSearch) || !result.rendered || !result.searchOperated || !result.searchCleared || !result.captured
+      || !result.settingsLoaded || !result.returned) throw new Error('Hidden UI checks failed.');
+  console.log(JSON.stringify({ result: 'pass', rendered: result.rendered, searchOperated: result.searchOperated,
+    searchCleared: result.searchCleared, captured: result.captured, settingsLoaded: result.settingsLoaded,
+    returned: result.returned, projectDeletionPassed: true, projectRenamePassed: true, conversationBranchPassed: true, regenerationPassed: true, queryEditPassed: true, sessionManagementPassed: true, sessionArchivePassed: true,
+    expandedComposerPassed: true, textComparisonPassed: true, configurationOperationsPassed: true, modelParameterMirrorPassed: true, modelPresetManagementPassed: true, modelPresetImportPassed: true, modelProfileManagementPassed: true, mcpResourcePromptPassed: true, mcpToolApprovalPassed: true, displaySettingsPassed: true, modalTooltipPassed: true, sessionSearchTooltipPassed: true, recentSessionLimitPassed: true,
+    conversationExchangePassed: true, conversationExportPassed: true, conversationImportsPassed: true, chatGptZipImportPassed: true, promptComponentEditorPassed: true, responseRefinementPassed: true, sessionSearchSyntaxPassed: true, modelComparisonPassed: true, koboldcppLifecyclePassed: true, shortcutsDialogPassed: true, projectAccordionPassed: true, settingsDrawersPassed: true, settingsSearchPassed: true,
+    settingsSearchPlacements: result.settingsSearch.settingsSearchPlacements.length,
+    settingsSearchLabelRoutes: result.settingsSearch.settingsSearchLabelRoutes.length }));
+} finally {
+  if (created && stopped) {
+    const info = await lstat(root);
+    const owner = await lstat(marker);
+    if (path.dirname(root) !== temporaryRoot || await realpath(root) !== root || !info.isDirectory()
+        || info.isSymbolicLink() || !owner.isFile() || owner.isSymbolicLink() || owner.nlink !== 1
+        || await readFile(marker, 'utf8') !== id) throw new Error('Cleanup ownership mismatch.');
+    await verifyTree(root);
+    await rm(root, { recursive: true });
+  }
+}

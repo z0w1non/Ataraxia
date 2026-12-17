@@ -21,7 +21,8 @@ test('操作結果と表示設定の保存結果は共通の画面上部Toastへ
   const [html, renderer, css] = await Promise.all([
     read('../../src/electron/index.html'), read('../../src/electron/project-ui.js'), read('../../src/electron/styles.css'),
   ]);
-  assert.match(html, /id="project-status"[^>]*class="operation-toast"/u);
+  assert.match(html, /id="operation-toast-container" class="operation-toast"/u);
+  assert.match(html, /id="project-status"[^>]*role="status"/u);
   assert.doesNotMatch(html, /id="gui-display-status"|id="gui-theme-status"/u);
   assert.match(renderer, /guiDisplayStatus\s*=\s*projectStatus/u);
   assert.match(renderer, /guiThemeStatus\s*=\s*projectStatus/u);

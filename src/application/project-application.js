@@ -2,7 +2,7 @@ import {
   expandQuickRequestTemplate, getQuickRequestVariables, mergeQuickRequestImports, parseOpenWebUiQuickRequests,
 } from '../domain/quick-request.js';
 
-export function createProjectApplication(projectStore, { hashText } = {}) {
+export function createProjectApplication(projectStore, { hashText, renameProjectReference = async () => {} } = {}) {
   if (typeof projectStore?.listProjectNames !== 'function'
       || typeof projectStore?.createProject !== 'function'
       || typeof projectStore?.renameProject !== 'function'
@@ -13,6 +13,7 @@ export function createProjectApplication(projectStore, { hashText } = {}) {
     throw new TypeError('Project application requires a project store.');
   }
   if (typeof hashText !== 'function') throw new TypeError('Project application requires a SHA-256 port.');
+  if (typeof renameProjectReference !== 'function') throw new TypeError('Project reference update must be a function.');
 
   return Object.freeze({
     listProjects: () => projectStore.listProjectNames(),
@@ -22,6 +23,18 @@ export function createProjectApplication(projectStore, { hashText } = {}) {
     },
     async renameProject(oldName, newName) {
       const renamed = await projectStore.renameProject(oldName, newName);
+      try {
+        await renameProjectReference(renamed.previousName, renamed.name);
+      } catch (error) {
+        try { await projectStore.renameProject(renamed.name, renamed.previousName); }
+        catch (rollbackError) {
+          throw Object.assign(new AggregateError([error, rollbackError],
+            `PROJECT_RENAME_COMPENSATION_FAILED: Reference update failed: ${error.message}. Name restoration failed: ${rollbackError.message}.`), {
+            code: 'PROJECT_RENAME_COMPENSATION_FAILED',
+          });
+        }
+        throw error;
+      }
       return { previousName: renamed.previousName, name: renamed.name };
     },
     async deleteProject(name) {
@@ -41,6 +54,8 @@ export function createProjectApplication(projectStore, { hashText } = {}) {
     setQuickRequests(name, templates) {
       return projectStore.setProjectQuickRequests(name, templates);
     },
+    getResponseRefinements: (name) => projectStore.getProjectResponseRefinements(name),
+    setResponseRefinements: (name, templates) => projectStore.setProjectResponseRefinements(name, templates),
     async previewOpenWebUiQuickRequestImport(name, jsonText) {
       const imported = parseOpenWebUiQuickRequests(jsonText, hashText);
       const existing = await projectStore.getProjectQuickRequests(name);

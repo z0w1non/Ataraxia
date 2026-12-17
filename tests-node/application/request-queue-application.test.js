@@ -29,3 +29,12 @@ test('editing and removing queued requests require the owning session identity',
   assert.equal(app.update({ projectName: 'Research', sessionId: 'session-1', id: item.id, request: 'edited' }).request, 'edited');
   assert.equal(app.remove({ projectName: 'Research', sessionId: 'session-1', id: item.id }).request, 'edited');
 });
+test('終了確認用の件数は全セッションの未実行依頼を数え、削除後に減る', () => {
+  let id = 0;
+  const queue = createRequestQueueApplication({ newId: () => String(++id), now: () => new Date('2026-01-01T00:00:00Z') });
+  const first = queue.enqueue({ projectName: 'A', sessionId: 'one', request: 'first' });
+  queue.enqueue({ projectName: 'B', sessionId: 'two', request: 'second' });
+  assert.equal(queue.pendingCount(), 2);
+  queue.remove({ projectName: 'A', sessionId: 'one', id: first.id });
+  assert.equal(queue.pendingCount(), 1);
+});

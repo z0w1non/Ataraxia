@@ -1,8 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
+
+test('READMEのブランド画像参照は既存アセットに結び付き、変更時に検証される', async () => {
+  const [readme, englishReadme] = await Promise.all([read('README.md'), read('docs/README/en/README.md')]);
+  assert.match(readme, /assets\/branding\/ataraxia-greek-key-visual\.png/u);
+  assert.match(englishReadme, /\.\.\/\.\.\/\.\.\/assets\/splash\/ataraxia-project-cover\.png/u);
+  await Promise.all([
+    access(new URL('../../assets/branding/ataraxia-greek-key-visual.png', import.meta.url)),
+    access(new URL('../../assets/splash/ataraxia-project-cover.png', import.meta.url)),
+  ]);
+});
 
 test('仕様書はワークフローとロール結果の受け入れ済み動作を定義する', async () => {
   const [requirements, specification] = await Promise.all([

@@ -1,4 +1,48 @@
+import { evaluateReadOnlyReview, evaluateHandoffReview, evaluateOnboardingReview } from './read-only-review-scenario.js';
+import { evaluateImplicitWorkflow } from './implicit-information-answer-contract.js';
+import { evaluateReviewImprovement, evaluateReviewImprovementDetailed } from './review-improvement-scenario.js';
+import { evaluateSecurityWorkflowDetailed } from './security-workflow-scenario.js';
+import { evaluateComplexWorkflow } from './complex-workflow-scenario.js';
+import { evaluateCommandWorkflow, trustedCommandScenario } from './command-workflow-scenario.js';
+import { isDeepStrictEqual } from 'node:util';
+import { createHash } from 'node:crypto';
+
 const sha256Pattern = /^[a-f0-9]{64}$/u;
+const validationStages = new Set(['model_response', 'output_schema', 'role_summary', 'researcher_findings',
+  'reporter_answer', 'reporter_markdown', 'role_contract', 'workflow_policy', 'normalized_output_schema']);
+
+export function encodeWorkspaceArtifact(path, bytes) {
+  if (typeof path !== 'string' || !Buffer.isBuffer(bytes)) throw new TypeError('Workspace artifact requires a path and bytes.');
+  let content;
+  try { content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
+  catch { content = null; }
+  return { path, sha256: createHash('sha256').update(bytes).digest('hex'), byte_length: bytes.length,
+    ...(content === null ? { encoding: 'base64', content_base64: bytes.toString('base64') }
+      : { encoding: 'utf-8', content }) };
+}
+
+function validateWorkspaceArtifacts(artifacts) {
+  if (artifacts === undefined) return;
+  if (!Array.isArray(artifacts)) throw new TypeError('Workspace artifact bytes are invalid.');
+  const paths = new Set();
+  for (const item of artifacts) {
+    if (!item || typeof item.path !== 'string' || !item.path || item.path.includes('\\')
+        || item.path.split('/').some((part) => !part || part === '.' || part === '..') || paths.has(item.path)
+        || !sha256Pattern.test(item.sha256 ?? '')) throw new TypeError('Workspace artifact bytes are invalid.');
+    paths.add(item.path);
+    let bytes;
+    if ((item.encoding === 'utf-8' || item.encoding === undefined) && typeof item.content === 'string'
+        && item.content_base64 === undefined) bytes = Buffer.from(item.content, 'utf8');
+    else if (item.encoding === 'base64' && typeof item.content_base64 === 'string' && item.content === undefined) {
+      bytes = Buffer.from(item.content_base64, 'base64');
+      if (bytes.toString('base64') !== item.content_base64) throw new TypeError('Workspace artifact bytes are invalid.');
+    }
+    if (!bytes || (item.byte_length !== undefined && item.byte_length !== bytes.length)
+        || createHash('sha256').update(bytes).digest('hex') !== item.sha256) {
+      throw new TypeError('Workspace artifact bytes are inconsistent.');
+    }
+  }
+}
 
 function roleList(value, label) {
   if (!Array.isArray(value) || value.some((role) => typeof role !== 'string' || !role.trim())) {
@@ -38,7 +82,7 @@ function summarizeGroups(rows, field, valueOf = (row) => row[field]) {
 
 export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmarkSha256, benchmark,
   modelName, modelSha256, koboldCppVersion = '', executableSha256, seed, generationSettings,
-  warmupCount, createdUtc, elapsedMs, runs } = {}) {
+  warmupCount, createdUtc, elapsedMs, executionPlan, runs } = {}) {
   if (![benchmarkSha256, modelSha256, executableSha256].every((value) => sha256Pattern.test(value ?? ''))) {
     throw new TypeError('Core live measurement requires valid SHA-256 metadata.');
   }
@@ -51,7 +95,7 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
       || !Number.isSafeInteger(warmupCount) || warmupCount < 0 || warmupCount > 85
       || typeof createdUtc !== 'string' || !Number.isFinite(Date.parse(createdUtc))
       || !Number.isSafeInteger(elapsedMs) || elapsedMs < 0
-      || !Array.isArray(runs) || runs.length === 0) {
+      || !Array.isArray(runs) || (runs.length === 0 && executionPlan === undefined)) {
     throw new TypeError('Core live measurement metadata is invalid.');
   }
   const casesById = new Map();
@@ -62,34 +106,118 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
     }
     casesById.set(item.id, item);
   }
+  if (executionPlan !== undefined && (!executionPlan || !Array.isArray(executionPlan.caseIds)
+      || !executionPlan.caseIds.length || new Set(executionPlan.caseIds).size !== executionPlan.caseIds.length
+      || executionPlan.caseIds.some((id) => !casesById.has(id))
+      || !Number.isSafeInteger(executionPlan.repetitions) || executionPlan.repetitions < 1
+      || executionPlan.repetitions > 10)) {
+    throw new TypeError('Core live measurement execution plan is invalid.');
+  }
+  const plannedCases = executionPlan ? new Set(executionPlan.caseIds) : null;
   const seenRepetitions = new Set();
   const measurements = runs.map((run) => {
     if (!run || typeof run.caseId !== 'string' || !casesById.has(run.caseId)) {
       throw new TypeError(`Core live measurement references an unknown benchmark case: ${run?.caseId ?? ''}`);
     }
     if (!Number.isSafeInteger(run.repetition) || run.repetition < 1) throw new TypeError('Core live measurement repetition is invalid.');
+    if (executionPlan && (!plannedCases.has(run.caseId) || run.repetition > executionPlan.repetitions)) {
+      throw new TypeError('Core live measurement run is outside the execution plan.');
+    }
     const repetitionKey = `${run.caseId}\0${run.repetition}`;
     if (seenRepetitions.has(repetitionKey)) throw new TypeError(`Core live measurement has a duplicate repetition: ${run.caseId}/${run.repetition}`);
     seenRepetitions.add(repetitionKey);
+    if (run.promptAudit !== undefined && (!Array.isArray(run.promptAudit)
+        || run.promptAudit.some((entry) => !entry || typeof entry !== 'object' || Array.isArray(entry)
+          || Object.keys(entry).some((key) => !['role', 'sha256', 'byte_length', 'regression_test_instruction_present'].includes(key))
+          || typeof entry.role !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/u.test(entry.role)
+          || !sha256Pattern.test(entry.sha256 ?? '') || !Number.isSafeInteger(entry.byte_length) || entry.byte_length < 1
+          || typeof entry.regression_test_instruction_present !== 'boolean'))) {
+      throw new TypeError('Core live measurement prompt audit is invalid.');
+    }
     if (typeof run.workflowComplete !== 'boolean' || typeof run.responseText !== 'string'
         || !(run.answerValid === null || typeof run.answerValid === 'boolean')
         || !Number.isSafeInteger(run.elapsedMs) || run.elapsedMs < 0
         || (run.roleResults !== undefined && !Array.isArray(run.roleResults))
+        || (run.validationRejections !== undefined && (!Array.isArray(run.validationRejections)
+          || run.validationRejections.some((item) => !item || typeof item !== 'object' || Array.isArray(item)
+            || Object.keys(item).some((key) => !['role', 'category', 'attempt', 'validationCode', 'validationStage', 'criterionIds', 'expectedCount', 'actualCount', 'duplicateCount'].includes(key))
+            || (item.role !== undefined && (typeof item.role !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/u.test(item.role)))
+            || typeof item.category !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/u.test(item.category)
+            || !Number.isSafeInteger(item.attempt) || item.attempt < 0
+            || (item.validationCode !== undefined && (typeof item.validationCode !== 'string' || !/^[A-Z0-9_-]{1,64}$/u.test(item.validationCode)))
+            || (item.validationStage !== undefined && !validationStages.has(item.validationStage))
+            || ['expectedCount', 'actualCount', 'duplicateCount'].some((key) => item[key] !== undefined
+              && (!Number.isSafeInteger(item[key]) || item[key] < 0))
+            || (item.criterionIds !== undefined && (!Array.isArray(item.criterionIds)
+              || item.criterionIds.length > 32 || item.criterionIds.some((id) => typeof id !== 'string'
+                || (!/^(?:request|plan)-criterion-\d+$/u.test(id) && id !== 'invalid-evidence')))))))
         || (run.workspaceArtifacts !== undefined && !Array.isArray(run.workspaceArtifacts))
+        || (run.scenarioEvidence !== undefined && (run.scenarioEvidence === null || typeof run.scenarioEvidence !== 'object'
+          || Array.isArray(run.scenarioEvidence)))
         || (run.errorCode !== undefined && (typeof run.errorCode !== 'string' || !/^[A-Z0-9_-]{1,64}$/u.test(run.errorCode)))) {
-      throw new TypeError(`Core live measurement result is invalid: ${run.caseId}/${run.repetition}`);
+      throw new TypeError(`Core live measurement result or validation rejection is invalid: ${run.caseId}/${run.repetition}`);
     }
     const rawRoles = roleList(run.rawRoles, 'Raw Core proposal');
     const normalizedRoles = roleList(run.normalizedRoles, 'Normalized workflow');
     const executedRoles = roleList(run.executedRoles, 'Executed workflow');
     const item = casesById.get(run.caseId);
+    if (item.scenario && (!run.scenarioEvidence || run.scenarioEvidence.scenario !== item.scenario
+        || typeof run.scenarioEvidence.valid !== 'boolean' || !Array.isArray(run.scenarioEvidence.initial_artifacts)
+        || typeof run.answerValid !== 'boolean' || (run.answerValid && !run.scenarioEvidence.valid))) {
+      throw new TypeError(`Core live measurement scenario evidence is missing or inconsistent: ${run.caseId}`);
+    }
+    if (item.scenario) {
+      if (item.scenario === 'command_execution' && run.scenarioEvidence.expected_command !== trustedCommandScenario().expectedCommand) {
+        throw new TypeError(`Core live measurement scenario evidence has an inconsistent command: ${run.caseId}`);
+      }
+      if (item.scenario === 'security_review' && (!item.security_case
+          || !isDeepStrictEqual(item.security_case, run.scenarioEvidence.security_case))) {
+        throw new TypeError(`Core live measurement scenario evidence has an inconsistent security rubric: ${run.caseId}`);
+      }
+      const evidence = { scenario: item.scenario, before: run.scenarioEvidence.initial_artifacts,
+        after: run.workspaceArtifacts, executedRoles, roleResults: run.roleResults, responseText: run.responseText,
+        securityCase: item.security_case, expectedCommand: run.scenarioEvidence.expected_command };
+      const reviewEvaluation = ['review_to_improve', 'review_to_apply'].includes(item.scenario)
+        ? evaluateReviewImprovementDetailed(evidence) : null;
+      const securityEvaluation = item.scenario === 'security_review' ? evaluateSecurityWorkflowDetailed(evidence) : null;
+      const complexEvaluation = ['complex_migration', 'complex_data_import'].includes(item.scenario)
+        ? evaluateComplexWorkflow(evidence) : null;
+      const evaluate = item.scenario === 'read_only_document_review' ? evaluateReadOnlyReview
+        : item.scenario === 'handoff_document_review' ? evaluateHandoffReview
+          : item.scenario === 'onboarding_document_review' ? evaluateOnboardingReview
+            : item.scenario === 'implicit_information' ? (input) => evaluateImplicitWorkflow({ ...input, scenario: 'arithmetic' })
+              : ['review_to_improve', 'review_to_apply'].includes(item.scenario) ? evaluateReviewImprovement
+          : complexEvaluation ? () => complexEvaluation.valid
+          : item.scenario === 'security_review' ? () => securityEvaluation.valid
+            : item.scenario === 'command_execution' ? evaluateCommandWorkflow : null;
+      if (!evaluate || (reviewEvaluation?.valid ?? evaluate(evidence)) !== run.scenarioEvidence.valid) {
+        throw new TypeError(`Core live measurement scenario evidence failed independent verification: ${run.caseId}`);
+      }
+      if (complexEvaluation && !isDeepStrictEqual(complexEvaluation.failure_reasons, run.scenarioEvidence.failure_reasons)) {
+        throw new TypeError(`Core live measurement complex scenario failure reasons are inconsistent: ${run.caseId}`);
+      }
+      if (reviewEvaluation && (!Array.isArray(run.scenarioEvidence.failure_reasons)
+          || !isDeepStrictEqual(reviewEvaluation.failure_reasons, run.scenarioEvidence.failure_reasons))) {
+        throw new TypeError(`Core live measurement scenario failure reasons are missing or inconsistent: ${run.caseId}`);
+      }
+      if (securityEvaluation && !isDeepStrictEqual(securityEvaluation.checks, run.scenarioEvidence.security_benchmark_checks)) {
+        throw new TypeError(`Core live measurement security benchmark checks are missing or inconsistent: ${run.caseId}`);
+      }
+    }
+    validateWorkspaceArtifacts(run.workspaceArtifacts);
+    if (run.scenarioEvidence) validateWorkspaceArtifacts(run.scenarioEvidence.initial_artifacts);
     const expectedRoles = [...item.expected_roles];
     const rawExact = exactRoles(rawRoles, expectedRoles);
     const normalizedExact = exactRoles(normalizedRoles, expectedRoles);
     const internalRoles = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
     const executedWorkRoles = executedRoles.filter((role) => !internalRoles.has(role));
     const executedExact = exactRoles(executedWorkRoles, expectedRoles);
-    const successful = rawExact && normalizedExact && executedExact && run.workflowComplete && run.answerValid !== false;
+    const reporterResult = run.roleResults?.at(-1);
+    const reporterEvidence = executedRoles.at(-1) === 'reporter' && reporterResult?.role === 'reporter'
+      && typeof reporterResult.result?.response_text === 'string' && reporterResult.result.response_text.trim().length > 0
+      && reporterResult.result.response_text === run.responseText;
+    const workflowComplete = run.workflowComplete && reporterEvidence;
+    const successful = rawExact && normalizedExact && executedExact && workflowComplete && run.answerValid !== false;
     return {
       id: item.id, repetition: run.repetition, split: item.split ?? 'unspecified',
       language: item.language ?? 'unspecified', intent: item.intent ?? 'unspecified',
@@ -100,14 +228,27 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
       executed_work_roles: executedWorkRoles, raw_exact: rawExact, normalized_exact: normalizedExact,
       executed_exact: executedExact,
       role_results: structuredClone(run.roleResults ?? []),
+      ...(run.validationRejections === undefined ? {} : { validation_rejections: structuredClone(run.validationRejections) }),
+      ...(run.promptAudit === undefined ? {} : { prompt_audit: structuredClone(run.promptAudit) }),
       verification: (run.roleResults ?? []).filter((entry) => entry?.role === 'verifier'),
       workspace_artifacts: structuredClone(run.workspaceArtifacts ?? []),
-      workflow_complete: run.workflowComplete, response_text: run.responseText,
+      ...(run.scenarioEvidence ? { scenario_evidence: structuredClone(run.scenarioEvidence) } : {}),
+      workflow_reported_complete: run.workflowComplete, workflow_complete: workflowComplete,
+      reporter_evidence: reporterEvidence, response_text: run.responseText,
       answer_valid: run.answerValid, elapsed_ms: run.elapsedMs,
       ...(run.errorCode ? { error_code: run.errorCode } : {}), successful,
+      ...(run.patchFailure ? { patch_failure: run.patchFailure } : {}),
     };
   });
   const summary = summarize('all', measurements);
+  const missing = [];
+  if (executionPlan) {
+    for (const caseId of executionPlan.caseIds) {
+      for (let repetition = 1; repetition <= executionPlan.repetitions; repetition += 1) {
+        if (!seenRepetitions.has(`${caseId}\0${repetition}`)) missing.push({ case_id: caseId, repetition });
+      }
+    }
+  }
   return {
     result_schema_version: 1,
     created_utc: createdUtc,
@@ -121,6 +262,8 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
     seed,
     warmup_count: warmupCount,
     generation_settings: structuredClone(generationSettings),
+    execution_plan: executionPlan ? { case_ids: [...executionPlan.caseIds], repetitions: executionPlan.repetitions,
+      complete: missing.length === 0, missing } : null,
     elapsed_ms: elapsedMs,
     summary: { ...summary, case_count: new Set(measurements.map(({ id }) => id)).size },
     by_split: summarizeGroups(measurements, 'split'),

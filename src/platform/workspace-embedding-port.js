@@ -89,8 +89,13 @@ export function createWorkspaceEmbeddingPort({ fetchImpl = globalThis.fetch, tim
       || !Number.isSafeInteger(maximumResponseBytes) || maximumResponseBytes < 1 || maximumResponseBytes > 16_777_216) {
     throw new RangeError('Workspace embedding transport limits are invalid.');
   }
-  return async function embedWorkspaceTexts(profile, texts) {
+  return async function embedWorkspaceTexts(profile, texts, { signal } = {}) {
     const url = validateProfile(profile);
+    if (signal !== undefined && (typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function'
+        || typeof signal.throwIfAborted !== 'function')) {
+      throw new TypeError('Workspace embedding cancellation signal is invalid.');
+    }
+    signal?.throwIfAborted();
     if (!Array.isArray(texts) || texts.length < 1 || texts.length > 4097
         || texts.some((text) => typeof text !== 'string' || !text.trim() || text.length > 16_384)) {
       throw new RangeError('Workspace embedding inputs must contain 1 to 4,097 nonempty texts of at most 16,384 characters.');
@@ -98,13 +103,17 @@ export function createWorkspaceEmbeddingPort({ fetchImpl = globalThis.fetch, tim
     const vectors = [];
     let dimension;
     for (let offset = 0; offset < texts.length; offset += 32) {
+      signal?.throwIfAborted();
       const batch = texts.slice(offset, offset + 32);
+      const timeoutSignal = AbortSignal.timeout(timeoutMs);
       const response = await fetchImpl(url, {
         method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8', accept: 'application/json' },
         body: JSON.stringify({ model: profile.embedding_model_id, input: batch }), redirect: 'error',
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal,
       });
+      signal?.throwIfAborted();
       const result = validateBatch(await readJson(response, maximumResponseBytes), batch.length);
+      signal?.throwIfAborted();
       dimension ??= result[0].length;
       if (result.some((vector) => vector.length !== dimension)) {
         throw new TypeError('Workspace embedding endpoint changed vector dimensions between batches.');

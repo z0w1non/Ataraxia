@@ -1,4 +1,4 @@
-
+﻿
 Test-Case 'Optional GUI integration: repeated launch reuses the window for the same config' {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
     $ownerGuid=[Guid]::NewGuid().ToString('N')

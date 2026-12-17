@@ -16,7 +16,7 @@ test('KoboldCppビルド選択UI smokeは明示4状態を操作して候補表�
     'KoboldCppのビルド選択は実UIへchangeを通知してから判定してください');
   assert.doesNotThrow(() => new Function(`return (async () => {${flow}})`),
     'Electronへ渡す埋め込みJavaScript自体が構文解析できる必要があります');
-  const installFlow = source.match(/const installButton = document\.querySelector\('#koboldcpp-install'\)[\s\S]*?(?=const processStatus)/u)?.[0] ?? '';
+  const installFlow = source.match(/const installButton = document\.querySelector\('#koboldcpp-install'\)[\s\S]*?(?=const \{ processStartedVisible)/u)?.[0] ?? '';
   assert.match(installFlow, /const expectedAsset = '（' \+ assetName \+ '）'/u,
     '日本語GUIが表示する全角括弧付き資産名をそのまま照合してください');
   for (const [requested, asset] of [['cuda', 'koboldcpp.exe'], ['nocuda', 'koboldcpp-nocuda.exe'], ['oldpc', 'koboldcpp-oldpc.exe']]) {

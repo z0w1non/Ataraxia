@@ -11,7 +11,9 @@ const settingsGroups = [
   { id: 'generation', terms: ['generation and context', 'json response retries', 'context compression', 'compression trigger tokens', 'target tokens after compression', 'context compression role id', 'model input format', 'json indentation width', 'workflow role definitions file', 'workflow settings file', 'generation settings', 'generation parameter', 'model parameter', 'request parameter', 'max tokens',
     'temperature', 'top_p', 'top_k', 'presence penalty', 'frequency penalty', 'repetition penalty', 'stop sequence', 'stop strings',
     'thinking mode', 'thinking', 'workflow', 'ワークフロー', '生成設定', '生成パラメータ', 'パラメータ', '温度', '思考モード', '思考', '停止文字列', '停止語'] },
-  { id: 'model', terms: ['connection type', 'model api type', 'model settings file', 'local connection profiles', 'ローカル接続プロファイル', 'automatic detection', 'explicit selection',
+  { id: 'model', terms: ['connection type', 'model api type', 'model settings file', 'local connection profiles', 'installation directory', 'executable path',
+    'additional launch arguments', 'installed build release tag', 'installed executable sha-256', 'インストール先ディレクトリ', '実行ファイルのパス',
+    '追加の起動引数', '導入済みビルド', '導入済み実行ファイル', 'ローカル接続プロファイル', 'automatic detection', 'explicit selection',
     '自動判定', 'モデル', 'model', 'kobold', 'connection', '接続', 'token', 'トークン', '画像', 'image', '音声', 'audio', '音声認識', 'transcription', 'embedding', '埋め込み', 'gguf', 'ビルド', 'build'] },
   { id: 'tools', terms: ['read only retrieval result', 'read only content', 'arguments json', '読み取り専用の取得結果', '読み取り専用の本文', '引数JSON', 'mcp', 'tool', 'tools', 'ツール', 'サーバー', 'server', 'resource', 'リソース', 'prompt', 'oauth', 'bearer', 'token'] },
   { id: 'command', terms: ['command policy file', 'allow rules json array', '許可規則のJSON配列', 'allow rules', 'command', 'コマンド', 'permission', '権限', '許可規則', 'allowlist', 'harness'] },
@@ -68,6 +70,11 @@ const settingsSearchTargets = [
   ['conversation text size', 'gui-font-scale'], ['会話の文字サイズ', 'gui-font-scale'],
   ['conversation width', 'gui-conversation-width'], ['会話の幅', 'gui-conversation-width'],
   ['automatic detection or explicit selection', 'koboldcpp-build-request'], ['自動判定または明示選択', 'koboldcpp-build-request'],
+  ['installation directory', 'koboldcpp-install-directory'], ['インストール先ディレクトリ', 'koboldcpp-install-directory'],
+  ['executable path', 'koboldcpp-executable'], ['実行ファイルのパス', 'koboldcpp-executable'],
+  ['additional launch arguments', 'koboldcpp-startup-parameters'], ['追加の起動引数', 'koboldcpp-startup-parameters'],
+  ['installed build release tag', 'koboldcpp-release-tag'], ['導入済みビルドのrelease tag', 'koboldcpp-release-tag'],
+  ['installed executable sha-256', 'koboldcpp-sha256'], ['導入済み実行ファイルのsha-256', 'koboldcpp-sha256'],
   ['local connection profiles', 'model-profile-select'], ['ローカル接続プロファイル', 'model-profile-select'],
   ['loopback host', 'model-profile-host'], ['port', 'model-profile-port'], ['protocol', 'model-profile-protocol'],
   ['arguments json', 'mcp-prompts-open'], ['引数json', 'mcp-prompts-open'],
@@ -96,9 +103,37 @@ export function resolveSettingsSearchTarget(query) {
   return settingsSearchTargets.find(([term]) => text.includes(term))?.[1] ?? null;
 }
 
+export function scheduleSettingsFrame(callback, { requestFrame, schedule, cancel }) {
+  let completed = false;
+  const run = () => {
+    if (completed) return;
+    completed = true;
+    cancel(timer);
+    callback();
+  };
+  const timer = schedule(run, 100);
+  requestFrame(run);
+}
+
+export function connectSettingsSearchInset({ searchArea, content, ResizeObserverClass = globalThis.ResizeObserver }) {
+  if (!searchArea || !content || typeof ResizeObserverClass !== 'function') {
+    throw new TypeError('設定検索の固定領域が不足しています。');
+  }
+  const update = () => {
+    const height = searchArea.getBoundingClientRect().height;
+    if (Number.isFinite(height) && height > 0) {
+      content.style.setProperty('--settings-search-inset', `${Math.ceil(height)}px`);
+    }
+  };
+  const observer = new ResizeObserverClass(update);
+  observer.observe(searchArea);
+  update();
+  return { refresh: update, disconnect: () => observer.disconnect() };
+}
+
 export function connectSettingsSearch({ input, status, groups, scrollContainer = null,
   targets = {}, requestFrame = (callback) => callback(), translate = (text) => text, reduceMotion = () => false,
-  onGroupSelected = () => {} }) {
+  onGroupSelected = () => {}, refreshScrollInset = () => {} }) {
   if (!input || !status || !groups || typeof groups !== 'object') throw new TypeError('設定検索の要素が不足しています。');
   if (typeof translate !== 'function') throw new TypeError('設定検索の翻訳関数が不正です。');
   if (typeof reduceMotion !== 'function') throw new TypeError('動きの設定取得関数が不正です。');
@@ -162,6 +197,7 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
       const target = targetId ? targets[targetId] : null;
       const scroll = () => {
         if (revision !== searchRevision) return;
+        refreshScrollInset();
         (target ?? groups[navigationTarget])?.scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'instant' : 'smooth' });
       };
       if (target) requestFrame(scroll);

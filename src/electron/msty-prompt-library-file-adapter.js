@@ -1,19 +1,20 @@
 function fail(code, message) { throw Object.assign(new Error(message), { code }); }
 function samePath(pathApi, left, right) { return pathApi.relative(pathApi.resolve(left), pathApi.resolve(right)) === ''; }
 
-export function createMstyPromptLibraryFileAdapter({ fs, dialog, paths, smokeFiles } = {}) {
+export function createMstyPromptLibraryFileAdapter({ fs, dialog, paths, getMainWindow, smokeFiles } = {}) {
   if (typeof fs?.realpath !== 'function' || typeof fs?.lstat !== 'function'
       || typeof fs?.readdir !== 'function' || typeof fs?.readFile !== 'function'
       || typeof paths?.pathApi?.resolve !== 'function' || typeof paths?.pathApi?.relative !== 'function'
       || typeof paths?.pathApi?.join !== 'function' || typeof paths?.pathApi?.extname !== 'function'
       || typeof paths?.pathApi?.basename !== 'function'
+      || typeof getMainWindow !== 'function'
       || typeof dialog?.showOpenDialog !== 'function') throw new TypeError('Msty folder reader dependencies are incomplete.');
   const pathApi = paths.pathApi;
 
   return Object.freeze({
     async selectAndRead() {
       if (smokeFiles !== undefined) return { files: structuredClone(smokeFiles) };
-      const selection = await dialog.showOpenDialog({
+      const selection = await dialog.showOpenDialog(getMainWindow(), {
         title: 'Msty Prompt Libraryを取り込む', properties: ['openDirectory'],
       });
       if (selection.canceled || selection.filePaths.length !== 1) return null;

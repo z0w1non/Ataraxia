@@ -1,3 +1,5 @@
+import { createTokenizerHttpBody } from '../domain/tokenizer-request.js';
+
 function tokenizerEndpoint(config) {
   try {
     const endpoint = new URL(config.api_server);
@@ -17,8 +19,9 @@ function tokenizerEndpoint(config) {
   } catch { return ''; }
 }
 
-export function createPromptInspectionTokenCounter({ countTokens, onPromptInspectionEvent } = {}) {
+export function createPromptInspectionTokenCounter({ countTokens, onPromptInspectionEvent, now } = {}) {
   if (typeof countTokens !== 'function') throw new TypeError('Prompt inspection token counter requires a counting port.');
+  if (typeof now !== 'function') throw new TypeError('Prompt inspection token counter requires a monotonic clock.');
   if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
     throw new TypeError('Prompt inspection token counter observer must be a function.');
   }
@@ -33,13 +36,16 @@ export function createPromptInspectionTokenCounter({ countTokens, onPromptInspec
     }
     const endpoint = tokenizerEndpoint(config);
     const kind = Array.isArray(value) ? 'messages' : 'prompt';
+    const sdk = config.token_count_request_format === 'lmstudio-sdk';
     if (endpoint) emit({ schema_version: 1, event_kind: 'tokenizer_request', phase, role,
       protocol: typeof config.protocol === 'string' && config.protocol ? config.protocol : 'koboldcpp', endpoint,
-      request: { model_id: typeof config.model_id === 'string' ? config.model_id : '', kind, input: structuredClone(value) } });
-    const startedAt = performance.now();
+      transport: sdk ? 'lmstudio-sdk' : 'http', input_kind: kind,
+      request: sdk ? { model_id: typeof config.model_id === 'string' ? config.model_id : '', input: value }
+        : createTokenizerHttpBody(value) });
+    const startedAt = now();
     const tokenCount = await countTokens(config, value);
     if (endpoint) emit({ schema_version: 1, event_kind: 'tokenizer_result', phase, role, kind,
-      token_count: tokenCount, duration_ms: Math.max(0, Math.round(performance.now() - startedAt)) });
+      token_count: tokenCount, duration_ms: Math.max(0, Math.round(now() - startedAt)) });
     return tokenCount;
   };
 }

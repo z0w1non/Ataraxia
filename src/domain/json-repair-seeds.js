@@ -1,4 +1,4 @@
-export function createJsonRepairSeed(kind, { identity = '', templateSeed, now = () => new Date() } = {}) {
+export function createJsonRepairSeed(kind, { identity = '', templateSeed, now } = {}) {
   if (kind === 'config' || kind === 'kobold_settings' || kind === 'harness') {
     if (!templateSeed || typeof templateSeed !== 'object' || Array.isArray(templateSeed)) {
       throw new TypeError('JSON repair template seed is required.');
@@ -14,6 +14,7 @@ export function createJsonRepairSeed(kind, { identity = '', templateSeed, now = 
     state: { cycle: 0, phase: 'Core', history: [], results: {} },
   };
   if (kind === 'session') {
+    if (typeof now !== 'function') throw new TypeError('JSON repair session seed requires a clock.');
     const id = identity;
     const instant = now();
     const timestamp = (instant instanceof Date ? instant : new Date(instant)).toISOString();

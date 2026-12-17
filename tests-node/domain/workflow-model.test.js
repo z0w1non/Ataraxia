@@ -55,6 +55,22 @@ test('installs a role array as ordered internal stages followed by Reporter', ()
   assert.equal(task.workflow.stages.length, 1);
 });
 
+test('同じroleの反復にも一意なstage IDを割り当てdisplay_nameを変更せず保存する', () => {
+  const repeatedName = `${'長い表示名\n'.repeat(2048)}末尾\0識別子`;
+  const task = taskFixture();
+  const planned = installDesignedWorkflow(task, {
+    workflow: { roles: [
+      { role: 'researcher', display_name: repeatedName },
+      { role: 'researcher', display_name: '別の調査段階' },
+    ] },
+  }, { maxWorkflowRoles: 2, createRequestId: () => '9'.repeat(32) });
+
+  const repeatedStages = planned.workflow.stages.filter((stage) => stage.role === 'researcher');
+  assert.deepEqual(repeatedStages.map((stage) => stage.id), ['Q1_Role01', 'Q1_Role02']);
+  assert.deepEqual(repeatedStages.map((stage) => stage.display_name), [repeatedName, '別の調査段階']);
+  assert.deepEqual(JSON.parse(JSON.stringify(repeatedStages)), repeatedStages);
+});
+
 test('increases request identity monotonically and makes only the newest Core plan current', () => {
   const task = taskFixture();
   task.workflow.request_count = 4;

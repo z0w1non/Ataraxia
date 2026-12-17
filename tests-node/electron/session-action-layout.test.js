@@ -27,7 +27,7 @@ test('Session操作メニューはProjectと同じ共有メニュースタイル
   ]);
   assert.match(renderer, /sessionActions\.className\s*=\s*'project-context-menu session-management-menu'/u,
     'Projectと同じメニュー外観をSessionにも適用してください');
-  assert.match(renderer, /identityGroup\.append\(renameSessionButton,[\s\S]*?conversationGroup\.append\(relatedConversationSearchButton,[\s\S]*?checkpointGroup\.append\(manageSnapshotsButton\)[\s\S]*?promptGroup\.append\(importPromptsButton,[\s\S]*?configurationGroup\.append\(managePersonalMemoriesButton,[\s\S]*?destructiveGroup\.append\(deleteSessionButton\)[\s\S]*?sessionActionControls\.append\(identityGroup, conversationGroup, checkpointGroup, promptGroup, configurationGroup, destructiveGroup\)[\s\S]*?configurationGroup\.append\(sessionCommandApprovalsButton\)/u,
+  assert.match(renderer, /identityGroup\.append\(renameSessionButton,[\s\S]*?conversationGroup\.append\(relatedConversationSearchButton,[\s\S]*?checkpointGroup\.append\(manageSnapshotsButton\)[\s\S]*?promptGroup\.append\(editPromptsButton, importPromptsButton,[\s\S]*?configurationGroup\.append\(managePersonalMemoriesButton,[\s\S]*?destructiveGroup\.append\(deleteSessionButton\)[\s\S]*?sessionActionControls\.append\(identityGroup, conversationGroup, checkpointGroup, promptGroup, configurationGroup, destructiveGroup\)[\s\S]*?configurationGroup\.append\(sessionCommandApprovalsButton\)/u,
     'メニュー項目は身元・会話・復帰点・プロンプト・設定・削除の順でグループ化してください');
   assert.match(css, /\.project-context-menu\.session-management-menu\[popover\]:popover-open\s*\{[^}]*max-inline-size:\s*min\(24rem/su,
     'Sessionの外枠をProjectと同じ寸法・パネル規則にしてください');
@@ -74,7 +74,7 @@ test('Sessionのその他操作はアイコンと即時ツールチップで示�
   assert.match(renderer, /sessionActionsSummary\.dataset\.tooltip\s*=\s*translate\('その他の操作'\)/u);
   assert.doesNotMatch(renderer, /sessionActionsSummary\.textContent\s*=\s*translate\('その他の操作'\)/u);
   assert.ok(/\.icon-button\[data-icon="more"\][\s\S]{0,180}mask-image:\s*url\(["']?\.\.\/\.\.\/assets\/ui-icons\/more\.svg/u.test(css), '共有SVGアイコンを描画してください');
-  assert.match(renderer, /projectActionsMenu\.append\(archivedSessionsButton,\s*importConversationButton,\s*importPromptPresetsButton,\s*promptVersionsButton,[\s\S]{0,220}quickRequestManageButton\)/u);
+  assert.match(renderer, /projectActionsMenu\.append\(archivedSessionsButton,\s*importConversationButton,\s*editPromptComponentsButton,\s*importPromptPresetsButton,\s*promptVersionsButton,[\s\S]{0,220}quickRequestManageButton,\s*refinementManageButton\)/u);
   assert.match(renderer, /projectActionsMenu\.insertBefore\(projectProfileButton,\s*archivedSessionsButton\)/u);
   assert.match(renderer, /sessionsSection\.append\(sessionList\)/u);
   assert.match(renderer, /projectActionsMenu\.insertBefore\(projectProfileButton,\s*archivedSessionsButton\)/u);

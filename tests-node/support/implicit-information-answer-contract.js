@@ -21,3 +21,14 @@ export function satisfiesImplicitInformationAnswer(answer, scenario) {
   return contract.outcome.test(answer) && hasReason && !contract.prohibited?.test(answer) && !processRecap
     && /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(answer);
 }
+
+export function evaluateImplicitWorkflow({ scenario, before, after, executedRoles, roleResults, responseText } = {}) {
+  const internal = new Set(['core', 'router', 'session_namer', 'context_compressor']);
+  const roles = Array.isArray(executedRoles) ? executedRoles.filter((role) => !internal.has(role)) : [];
+  const results = Array.isArray(roleResults) ? roleResults.filter((entry) => !internal.has(entry?.role)) : [];
+  return Array.isArray(before) && before.length === 0 && Array.isArray(after) && after.length === 0
+    && roles.length === 2 && roles[0] === 'researcher' && roles[1] === 'reporter'
+    && results.length === 2 && results.every((entry, index) => entry.role === roles[index])
+    && roleResults.every((entry) => !entry.commands_run?.length && !entry.files_changed?.length)
+    && results[1].result?.response_text === responseText && satisfiesImplicitInformationAnswer(responseText, scenario);
+}

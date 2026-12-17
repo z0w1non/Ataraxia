@@ -5,9 +5,7 @@ import { readFile } from 'node:fs/promises';
 const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 const runner = await readFile(new URL('../run-electron-gui-smoke.js', import.meta.url), 'utf8');
 const report = await readFile(new URL('../electron/gui-smoke-report.js', import.meta.url), 'utf8');
-const start = source.indexOf("const manager = document.querySelector('#model-profile-manager');");
-const end = source.indexOf("return {\n            loaded: true, saved: true, profileSwitched:", start);
-const flow = source.slice(start, end);
+const flow = await readFile(new URL('../../src/electron/gui-smoke-model-profiles.js', import.meta.url), 'utf8');
 
 test('モデル接続profileのendpoint項目はGUIから保存・読戻しされsmoke gateへ届く', () => {
   assert.match(flow, /#model-profile-generate-path/u, '生成endpoint pathを実GUIから操作してください');

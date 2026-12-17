@@ -147,6 +147,16 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     });
   }
 
+  function syncLegacyServerFallback(candidate, state) {
+    if (!candidate.server || typeof candidate.server !== 'object' || Array.isArray(candidate.server)) return;
+    const active = state.profiles.find((profile) => profile.id === state.activeId);
+    if (!active) return;
+    const fields = ['host', 'port', 'generate_path', 'protocol', 'model_id', 'token_count_path',
+      'token_count_request_format', 'token_count_response_field', 'embedding_model_id', 'embedding_path', 'input_media_types'];
+    candidate.server = { ...candidate.server,
+      ...Object.fromEntries(fields.map((field) => [field, structuredClone(active[field])])) };
+  }
+
   function getCompletionConfig() {
     resolveState(current);
     return resolveCompletionConfig(current);
@@ -176,7 +186,8 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
   function commit(update) {
     const operation = queue.then(async () => {
       const candidate = update(structuredClone(current));
-      resolveState(candidate);
+      const state = resolveState(candidate);
+      syncLegacyServerFallback(candidate, state);
       await saveSettings(structuredClone(candidate));
       current = candidate;
       return getSettings();

@@ -167,7 +167,7 @@ export function parseCliCommand(args) {
 export async function runCliCommand({ args, defaultProjectName, sessionApplication, executionStore,
   conversationApplication, conversationExportApplication, snapshotManagementApplication, workflowApplication,
   conversationImportApplication, conversationImportFileReader, sessionRecoveryApplication,
-  getCompletionConfig = () => ({}), writeOutput = () => {} } = {}) {
+  getCompletionConfig = () => ({}), writeOutput = () => {}, signal } = {}) {
   if (typeof writeOutput !== 'function') throw new TypeError('CLI command requires an output port.');
   const command = parseCliCommand(args);
   const projectName = command.projectName ?? defaultProjectName;
@@ -246,6 +246,7 @@ export async function runCliCommand({ args, defaultProjectName, sessionApplicati
     || command.command === 'step' && current.state.history.some((entry) => entry.status === 'complete');
   const result = await workflowApplication({ projectName, sessionId: command.sessionId, request,
     config: getCompletionConfig(), ...(resume ? { resume: true } : {}),
+    ...(signal ? { signal } : {}),
     ...(command.continueReporter ? { continueReporter: true } : {}),
     ...(command.capturePromptInspection ? { capturePromptInspection: true } : {}),
     ...(command.maxSteps === undefined ? {} : { maxSteps: command.maxSteps }) });

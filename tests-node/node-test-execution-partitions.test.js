@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NODE_TEST_LINK_OPERATION_CASES, selectNodeTestsForExecutionPartition,
-  shouldRunNodeLinkOperationCase } from './node-test-execution-partitions.js';
+  shouldRunNodeLinkOperationCase, createNodeTestExecutionEnvironment } from './node-test-execution-partitions.js';
 
 const files = [
   'application/cli-session-integration.test.js',
@@ -43,6 +43,24 @@ test('リンク操作は専用partitionが明示された場合だけ有効に�
   assert.equal(shouldRunNodeLinkOperationCase({}), false);
   assert.equal(shouldRunNodeLinkOperationCase({ ATARAXIA_TEST_EXECUTION_PARTITION: 'regular' }), false);
   assert.equal(shouldRunNodeLinkOperationCase({ ATARAXIA_TEST_EXECUTION_PARTITION: 'links' }), true);
+});
+
+test('子テスト環境は継承されたリンク許可を通常partitionへ持ち込まない', () => {
+  const inherited = { ATARAXIA_TEST_EXECUTION_PARTITION: 'links', OTHER: 'retained' };
+  assert.deepEqual(createNodeTestExecutionEnvironment(inherited, 'regular'), {
+    ATARAXIA_TEST_EXECUTION_PARTITION: 'regular', OTHER: 'retained',
+  });
+  assert.equal(inherited.ATARAXIA_TEST_EXECUTION_PARTITION, 'links');
+  assert.equal(createNodeTestExecutionEnvironment({}, 'links').ATARAXIA_TEST_EXECUTION_PARTITION, 'links');
+  assert.throws(() => createNodeTestExecutionEnvironment({}, 'unknown'), /partition/u);
+});
+
+test('Electron Node suiteは継承環境を通常partitionに固定して子テストを起動する', async () => {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const runner = await readFile(path.join(root, 'run-electron-node-suite.js'), 'utf8');
+  assert.match(runner, /createNodeTestExecutionEnvironment\(process\.env, 'regular'\)/u);
+  assert.equal([...runner.matchAll(/env: electronTestEnvironment/gu)].length, 2,
+    'runtime確認と全batchに同じ制限を適用する');
 });
 
 test('リンクpartitionの各ケース名は実在するtest declarationと一致する', async () => {

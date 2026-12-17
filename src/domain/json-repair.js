@@ -111,6 +111,39 @@ function mergeSeed(seed, recovered) {
   return merged;
 }
 
+function isValidCandidate(value, validate) {
+  try {
+    const result = validate(value);
+    return result !== false && !(typeof result === 'string' && result.length > 0);
+  } catch { return false; }
+}
+
+function retainValidPresetEntries(value, validate) {
+  const normalized = clone(value);
+  const requestedActivePresetId = normalized.active_preset_id;
+  normalized.active_preset_id = '';
+  normalized.presets = [];
+  normalized.overrides = [];
+  for (const preset of Array.isArray(value.presets) ? value.presets : []) {
+    const candidatePresets = [...normalized.presets, clone(preset)];
+    if (isValidCandidate({ ...normalized, presets: candidatePresets }, validate)) {
+      normalized.presets = candidatePresets;
+    }
+  }
+  for (const override of Array.isArray(value.overrides) ? value.overrides : []) {
+    const candidateOverrides = [...normalized.overrides, clone(override)];
+    if (isValidCandidate({ ...normalized, overrides: candidateOverrides }, validate)) {
+      normalized.overrides = candidateOverrides;
+    }
+  }
+  if (typeof requestedActivePresetId === 'string'
+      && normalized.presets.some((preset) => typeof preset.id === 'string'
+        && preset.id.toLowerCase() === requestedActivePresetId.toLowerCase())) {
+    normalized.active_preset_id = requestedActivePresetId;
+  }
+  return normalized;
+}
+
 function unavailable({ kind, path, originalHash, reason }) {
   return { repairable: false, kind, path, reason, original_hash: originalHash,
     backup_path: '', value: null, json: '', recovered: [], defaulted: [] };
@@ -146,7 +179,8 @@ export function createJsonRepairProposal({ path, originalBytes, maximumBytes = 4
   } catch {
     recovered = recoverProperties(text);
   }
-  const value = mergeSeed(seed, recovered);
+  let value = mergeSeed(seed, recovered);
+  if (normalizedKind === 'model_parameter_presets') value = retainValidPresetEntries(value, validate);
   let reason = '';
   let json;
   try {

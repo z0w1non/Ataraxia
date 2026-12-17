@@ -1,10 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getConversationImportChoices as getChoices, importConversation as importRaw } from '../../src/domain/conversation-import.js';
+import { exportConversation } from '../../src/domain/conversation-export.js';
+import { createConversationBranch, createRequestConversation, setConversationUserQuery } from '../../src/domain/conversation-model.js';
 import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 
-const getConversationImportChoices = (input) => getChoices({ ...input, hashText: hashUtf8Sha256 });
-const importConversation = (input) => importRaw({ ...input, hashText: hashUtf8Sha256 });
+const now = () => new Date('2026-12-04T00:00:00Z');
+const getConversationImportChoices = (input) => getChoices({ now, ...input, hashText: hashUtf8Sha256 });
+const importConversation = (input) => importRaw({ now, ...input, hashText: hashUtf8Sha256 });
+
+test('Claudeの不正な作成日時は選択一覧でも注入時計を使用する', () => {
+  const content = JSON.stringify([{ uuid: 'claude-one', name: 'One', created_at: 'invalid',
+    chat_messages: [{ sender: 'human', text: 'hello' }] }]);
+  assert.equal(getConversationImportChoices({ content, format: 'json' })[0].create_time, now().toISOString());
+});
 
 function createIds() {
   let index = 1;
@@ -20,15 +29,51 @@ const source = {
   ] },
 };
 
-test('Ataraxia JSONを新しいentry IDで取り込み、会話と候補を保つ', () => {
+test('Ataraxia JSONを取り込み、会話と候補を保つ', () => {
   const imported = importConversation({ content: JSON.stringify(source), format: 'json', createId: createIds() });
   assert.equal(imported.session_title, '移行元 会話');
   assert.equal(imported.source_format, 'ataraxia_json');
   assert.equal(imported.conversation.entries[0].body, '質問');
-  assert.notEqual(imported.conversation.entries[0].entry_id, source.conversation.entries[0].entry_id);
+  assert.equal(imported.conversation.entries[0].entry_id, source.conversation.entries[0].entry_id);
   assert.equal(imported.conversation.entries[1].parent_entry_id, imported.conversation.entries[0].entry_id);
   assert.deepEqual(imported.conversation.entries[0].response_candidates, [{ id: 'candidate-a', response_text: '回答' }]);
   assert.equal(imported.conversation.entries[0].active_candidate_id, 'candidate-a');
+});
+
+test('編集と分岐を経た会話のIDと親参照をJSONとJSONLの往復で保持する', () => {
+  const ids = createIds();
+  const empty = { schema_version: 1, artifact_type: 'conversation', entries: [] };
+  const first = createRequestConversation(empty, '最初の依頼', '2026-12-06T00:00:00Z', { createId: ids });
+  first.entries.push({ entry_id: ids(), parent_entry_id: first.entries[0].entry_id, kind: 'assistant_report',
+    body: '回答', timestamp: '2026-12-06T00:00:30Z' });
+  const second = createRequestConversation(first, '次の依頼', '2026-12-06T00:01:00Z', { createId: ids });
+  const edited = setConversationUserQuery(second, 0, '最初の依頼', '編集した依頼');
+  const branch = createConversationBranch(edited, 2, 'branch-one', '2026-12-06T00:02:00Z');
+  for (const conversation of [edited, branch]) {
+    const original = structuredClone(conversation);
+    for (const format of ['json', 'jsonl']) {
+      const content = exportConversation({ session: source.session, conversation, format });
+      const imported = importConversation({ content, format, createId: () => { throw Error('ID should be retained'); } }).conversation;
+      assert.deepEqual(imported.entries.map(({ entry_id, parent_entry_id, body }) => ({ entry_id, parent_entry_id, body })),
+        conversation.entries.map(({ entry_id, parent_entry_id, body }) => ({ entry_id, parent_entry_id, body })));
+      for (const key of ['branch_id', 'parent_branch_id', 'fork_entry_index', 'fork_entry_id', 'created_at']) {
+        assert.equal(imported[key], conversation[key], `${format}: ${key}`);
+      }
+    }
+    assert.deepEqual(conversation, original);
+  }
+});
+
+test('分岐参照の不一致と不正な分岐情報は取り込まない', () => {
+  const branch = createConversationBranch(source.conversation, 0, 'branch-one', '2026-12-06T00:02:00Z');
+  const content = exportConversation({ session: source.session, conversation: branch, format: 'jsonl' });
+  const records = content.trimEnd().split('\n').map(JSON.parse);
+  records[0].conversation_branch.fork_entry_id = source.conversation.entries[1].entry_id;
+  assert.throws(() => importConversation({ content: records.map(JSON.stringify).join('\n'), format: 'jsonl', createId: createIds() }),
+    { code: 'CONVERSATION_IMPORT_INVALID' });
+  records[0].conversation_branch = 'invalid';
+  assert.throws(() => importConversation({ content: records.map(JSON.stringify).join('\n'), format: 'jsonl', createId: createIds() }),
+    { code: 'CONVERSATION_IMPORT_INVALID' });
 });
 
 test('Ataraxia JSONL exportから会話entryを取り込み、role stateは実行状態として復元しない', () => {
@@ -43,6 +88,21 @@ test('Ataraxia JSONL exportから会話entryを取り込み、role stateは実�
   assert.equal(imported.conversation.entries[0].body, '質問');
   assert.equal(imported.conversation.entries[1].body, 'Reporter answer');
   assert.equal(imported.conversation.import_metadata.source_format, 'ataraxia_jsonl');
+});
+
+test('Reporter回答を含むAtaraxia JSONとJSONLの往復で回答entryを重複させない', () => {
+  const state = { history: [{ role: 'reporter', phase: 'report', status: 'complete',
+    timestamp: source.conversation.entries[1].timestamp,
+    result: { response_text: source.conversation.entries[1].body } }] };
+  for (const format of ['json', 'jsonl']) {
+    const content = exportConversation({ session: source.session, conversation: source.conversation, state, format });
+    const imported = importConversation({ content, format, createId: createIds() });
+    const reporterAnswers = imported.conversation.entries.filter((entry) => entry.kind === 'assistant_report'
+      && entry.body === '回答');
+    assert.equal(reporterAnswers.length, 1, `${format} importはReporter回答を1つだけ保持する`);
+    assert.equal(imported.conversation.entries.filter((entry) => entry.kind === 'user_query').length, 1);
+    assert.equal(imported.conversation.entries[1].parent_entry_id, imported.conversation.entries[0].entry_id);
+  }
 });
 
 test('形式不明、破損、重複candidate参照、サイズ超過を拒否する', () => {

@@ -1,8 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isOwnedLayoutEvidencePair, planEvidenceRetention } from '../../src/domain/evidence-retention.js';
+import { collectEvidenceReferences } from '../evidence-reference-scan.js';
 
 const posixPathApi = { basename: (value) => value.split('/').at(-1) };
+
+test('証跡参照の並行読込は上限を守り、リンクと大きなファイルを除外する', async () => {
+  let active = 0;
+  let peak = 0;
+  const read = [];
+  const references = await collectEvidenceReferences(['a', 'b', 'link', 'large', 'c'], ['kept', 'other'], {
+    concurrency: 2,
+    inspect: async (name) => ({ isFile: () => true, isSymbolicLink: () => name === 'link', size: name === 'large' ? 9_000_000 : 10 }),
+    read: async (name) => {
+      active += 1; peak = Math.max(peak, active);
+      await new Promise((resolve) => setImmediate(resolve));
+      active -= 1; read.push(name);
+      return name === 'a' ? 'kept' : name === 'c' ? 'other' : '';
+    },
+  });
+  assert.deepEqual([...references].sort(), ['kept', 'other']);
+  assert.deepEqual(read.sort(), ['a', 'b', 'c']);
+  assert.equal(peak, 2);
+});
+
+test('CIレーン台帳は生成名だけを識別し参照済みの結果を保持する', () => {
+  const name = 'ci-lanes-12345-2-Linux-matrix-24.x.json';
+  const other = 'ci-lanes-user-notes.json';
+  const files = [name, other].map((entry) => ({ name: entry, isFile: true, isSymbolicLink: false }));
+  const result = planEvidenceRetention({ files, pathApi: posixPathApi, referencedNames: new Set([name]) });
+  assert.deepEqual(result.retainedReferenced, [name]);
+  assert.deepEqual(result.retainedUnclassified, [other]);
+  assert.deepEqual(planEvidenceRetention({ files, pathApi: posixPathApi, referencedNames: new Set() }).removable, [name]);
+});
 
 test('retains referenced evidence and identifies only known generated artifacts as removable', () => {
   const result = planEvidenceRetention({

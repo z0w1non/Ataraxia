@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
+import { loadCoreWorkflowCorpus } from '../support/core-workflow-corpus.js';
+import { coreWorkflowReviewPayload, validateCoreWorkflowCorpus } from '../../src/domain/core-workflow-benchmark.js';
 
 const readDataset = async (name) => JSON.parse((await readFile(
   new URL(`../../tests/data/${name}`, import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
@@ -9,6 +12,32 @@ const availableRoles = ['researcher', 'planner', 'impact_reviewer', 'reviewer', 
 const unique = (values) => new Set(values).size === values.length;
 const goals = (dataset) => dataset.cases.map(({ goal }) => goal);
 const rolesFor = (goal) => getExpectedCoreWorkflowRoles(goal, availableRoles);
+
+test('保留集合の読み込みはレビュー索引と内容の一致を必須にする', async () => {
+  const item = { id: 'held', split: 'held_out', language: 'ja', intent: 'review', goal: '文書を確認する',
+    expected_roles: ['reviewer'], semantic_category: 'document', author: 'author',
+    independent_review: { reviewer: 'reviewer', evidence: 'review-1' } };
+  const review = { id: 'review-1', case_id: 'held', author: 'author', reviewer: 'reviewer', decision: 'approved',
+    reviewed_at: '2026-12-17T00:00:00Z', case_sha256: createHash('sha256').update(coreWorkflowReviewPayload(item)).digest('hex') };
+  const index = { schema_version: 1, reviews: [review] };
+  const io = {
+    readdir: async () => [{ name: 'core-workflow-held.json', isFile: () => true }],
+    readFile: async (url) => JSON.stringify(url.pathname.endsWith('index.json') ? index : { schema_version: 1, cases: [item] }),
+  };
+  const directory = new URL('file:///synthetic/');
+  assert.equal((await loadCoreWorkflowCorpus(directory, io)).length, 1);
+  item.goal = '変更した文書を確認する';
+  await assert.rejects(() => loadCoreWorkflowCorpus(directory, io), /review/u);
+  index.reviews = [];
+  await assert.rejects(() => loadCoreWorkflowCorpus(directory, io), /review/u);
+});
+
+test('Core評価集合の全ファイルを保留集合の独立性検査に含める', async () => {
+  const corpus = await loadCoreWorkflowCorpus();
+  assert.ok(corpus.some(({ name }) => name === 'core-workflow-benchmark.json'));
+  assert.ok(corpus.some(({ name }) => name === 'core-workflow-initial-holdout-2026-12.json'));
+  assert.doesNotThrow(() => validateCoreWorkflowCorpus(corpus));
+});
 
 test('Core challenge datasets preserve their provisional metadata, exact role hints, and split boundaries', async () => {
   const contracts = [
@@ -89,8 +118,9 @@ test('Core development challenges stay disjoint from consumed benchmark text', a
   }
   const baseline = datasets[0];
   assert.equal(baseline.cases.length, 86);
-  assert.equal(baseline.cases.filter(({ split }) => split === 'development').length, 45);
-  assert.equal(baseline.cases.filter(({ split }) => split === 'held_out').length, 41);
+  assert.equal(baseline.cases.filter(({ split }) => split === 'development').length, 86);
+  assert.equal(baseline.cases.filter(({ split }) => split === 'held_out').length, 0);
+  assert.equal(baseline.cases.filter(({ original_split }) => original_split === 'held_out').length, 41);
 });
 
 test('the initial Core holdout remains consumed development data with isolated exact hints', async () => {

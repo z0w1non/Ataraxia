@@ -1,0 +1,82 @@
+[
+  {
+    "adapter": "WpfDialogAdapter.ps1",
+    "responsibility": "確認・ダイアログのフォーカス",
+    "owner": "src/electron/dialog-focus-return.js",
+    "test": "tests-node/electron/dialog-focus-return.test.js",
+    "title": "dialog close resolves and focuses the intended connected control after native focus restoration",
+    "disposition": "retained_reference",
+    "removal_condition": "旧GUIの確認・ファイル選択・フォーカス経路の置換を個別に確認する",
+    "restore": "削除前の保全済みコミットからアダプターと呼出し元を復元し旧GUI検査を再実行する"
+  },
+  {
+    "adapter": "WpfIconAssetAdapter.ps1",
+    "responsibility": "SVGアイコンの描画と操作状態",
+    "owner": "src/electron/index.html",
+    "test": "tests-node/electron/ui-polish-contract.test.js",
+    "title": "共通アイコンボタンは通常・hover・押下でglyphの前景色を保つ",
+    "disposition": "retained_reference",
+    "removal_condition": "旧アイコン資産読込と全状態描画の置換を照合する",
+    "restore": "削除前の保全済みコミットからアダプターと呼出し元を復元し旧GUI検査を再実行する"
+  },
+  {
+    "adapter": "WpfMediaAttachmentAdapter.ps1",
+    "responsibility": "画像・音声の添付と処理",
+    "owner": "src/application/media-tools-application.js",
+    "test": "tests-node/application/media-tools-application.test.js",
+    "title": "caption application requires a declared loopback vision profile and returns bounded editable text",
+    "disposition": "retained_reference",
+    "removal_condition": "添付選択・プレビュー・取消・保存の全経路を照合する",
+    "restore": "削除前の保全済みコミットからアダプターと呼出し元を復元し旧GUI検査を再実行する"
+  },
+  {
+    "adapter": "WpfProjectDrawerAdapter.ps1",
+    "responsibility": "プロジェクトとセッション一覧",
+    "owner": "src/electron/project-ui.js",
+    "test": "tests-node/electron/project-session-row-contract.test.js",
+    "title": "セッション一覧は非アーカイブの親子順と深さを行へ反映する",
+    "disposition": "retained_reference",
+    "removal_condition": "旧一覧の開閉・選択・操作・アーカイブ参照を照合する",
+    "restore": "削除前の保全済みコミットからアダプターと呼出し元を復元し旧GUI検査を再実行する"
+  },
+  {
+    "adapter": "WpfSettingsSearchAdapter.ps1",
+    "responsibility": "設定検索と対象への移動",
+    "owner": "src/electron/settings-search.js",
+    "test": "tests-node/electron/settings-search.test.js",
+    "title": "個別設定検索は親Disclosureを開いてから対象コントロールへ移動する",
+    "disposition": "retained_reference",
+    "removal_condition": "検索語・階層移動・日本語英語表示の置換を照合する",
+    "restore": "削除前の保全済みコミットからアダプターと呼出し元を復元し旧GUI検査を再実行する"
+  },
+  {
+    "adapter": "WpfSharedPresentationAdapter.ps1",
+    "responsibility": "共通メニューとツールチップ",
+    "owner": "src/electron/tooltip-layer.js",
+    "test": "tests-node/electron/ui-polish-contract.test.js",
+    "title": "モーダル内のツールチップは最上位レイヤーに表示し閉じたら元の領域へ戻す",
+    "disposition": "retained_reference",
+    "removal_condition": "共通メニューとツールチップの全状態・アクセシビリティを照合する",
+    "restore": "削除前の保全済みコミットからアダプターと呼出し元を復元し旧GUI検査を再実行する"
+  },
+  {
+    "adapter": "WpfThemeAdapter.ps1",
+    "responsibility": "テーマと表示設定",
+    "owner": "src/electron/gui-theme-renderer.js",
+    "test": "tests-node/electron/gui-theme-renderer.test.js",
+    "title": "renderer applies the complete resolved palette and color scheme through CSS variables",
+    "disposition": "retained_reference",
+    "removal_condition": "テーマ・文字サイズ・幅・動きの全状態の置換を照合する",
+    "restore": "削除前の保全済みコミットからアダプターと呼出し元を復元し旧GUI検査を再実行する"
+  },
+  {
+    "adapter": "WpfWindowCaptionAdapter.ps1",
+    "responsibility": "ウィンドウ装飾とタイトルバー",
+    "owner": "src/electron/window-options.js",
+    "test": "tests-node/electron/window-options.test.js",
+    "title": "メインウィンドウはOS標準のタイトルバーと枠を維持する",
+    "disposition": "retained_reference",
+    "removal_condition": "OS標準装飾とテーマ連携の差異をWindows実環境で確認する",
+    "restore": "削除前の保全済みコミットからアダプターと呼出し元を復元し旧GUI検査を再実行する"
+  }
+]

@@ -69,7 +69,7 @@ export function validatePromptVersions(versions, scope) {
   });
 }
 
-export function savePromptVersion({ scope, metadata, versions, name, now = () => new Date().toISOString() } = {}) {
+export function savePromptVersion({ scope, metadata, versions, name, now } = {}) {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) throw invalid('Prompt version target metadata is invalid.');
   if (typeof name !== 'string' || !name.trim() || name.length > 80 || /[\\/:*?"<>|]/u.test(name)) throw invalid('Prompt version name is invalid.');
   const currentVersions = validatePromptVersions(versions ?? [], scope);
@@ -81,6 +81,7 @@ export function savePromptVersion({ scope, metadata, versions, name, now = () =>
   const common_prompt = Object.hasOwn(metadata, 'common_prompt') ? metadata.common_prompt : '';
   const prompt_components = Object.hasOwn(metadata, 'prompt_components') ? metadata.prompt_components : [];
   if (typeof common_prompt !== 'string') throw invalid('Current common prompt is invalid.');
+  if (typeof now !== 'function') throw invalid('Prompt version clock is required.');
   const timestamp = now();
   const [version] = validatePromptVersions([{ name: normalizedName, scope, created_at: timestamp,
     common_prompt, prompt_components }], scope);

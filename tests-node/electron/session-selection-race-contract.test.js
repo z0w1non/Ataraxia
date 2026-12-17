@@ -11,7 +11,7 @@ test('古い非同期Session選択は新しい選択の表示状態を上書き�
     '選択要求ごとに世代を更新してください');
   assert.match(selection, /const isCurrentSelection\s*=\s*\(\)\s*=>\s*selectionRevision\s*===\s*sessionSelectionRevision/u,
     '現在の選択要求を判定してください');
-  assert.match(selection, /const conversation\s*=\s*await window\.ataraxia\.conversation\.get\(projectName, session\.id\);\s*if\s*\(!isCurrentSelection\(\)\)\s*return;\s*renderConversation\(conversation\)/u,
+  assert.match(selection, /sessionHistoryLoader\.load\(historyToken,\s*\(\)\s*=>\s*window\.ataraxia\.conversation\.get\(projectName, session\.id\), isCurrentSelection\)/u,
     '会話取得完了後、現行選択だけが会話DOMを更新できるようにしてください');
   assert.match(selection, /await refreshCommandApprovals\(selectionRevision\)/u,
     '選択Sessionのコマンド承認読込にも同じ世代を渡してください');

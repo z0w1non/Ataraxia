@@ -2,9 +2,9 @@ import { createSessionWorkflowApplication } from '../application/session-workflo
 
 const noopLogger = Object.freeze({ write() {} });
 
-export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionStore, projectStore, conversationApplication,
+export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionTaskRoleDefinitions, sessionStore, projectStore, conversationApplication,
   sessionModelParameterPresetApplication, agentProfileApplication, executeRole, maxWorkflowRoles, getMaxWorkflowRoles,
-  createRequestId, createWorkflowRunId, now = () => new Date(), countTokens, validateModelParameters,
+  createRequestId, createWorkflowRunId, now = () => new Date(), monotonicNow, countTokens, validateModelParameters,
   commandSettings, hashText, workspaceExecution = {}, logger = noopLogger, workflowLogger = logger, activeSessionRegistry, acquireSessionExecutionLock,
   onAgentProfilePrompt = () => undefined } = {}) {
   if (typeof sessionStore?.listSessions !== 'function'
@@ -29,6 +29,7 @@ export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionStore
 
   return createSessionWorkflowApplication({
     sessionExecutionStore,
+    sessionTaskRoleDefinitions,
     ...(conversationApplication?.getConversation ? {
       getConversation: (...args) => conversationApplication.getConversation(...args),
     } : {}),
@@ -61,6 +62,7 @@ export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionStore
     createWorkflowRunId,
     writeDiagnostic: (event, details) => workflowLogger.write(event, { process_id: process.pid, ...details }),
     now,
+    monotonicNow,
     ...(countTokens ? { countTokens } : {}),
     commandSettings,
     hashText,

@@ -1,0 +1,222 @@
+export async function inspectSessionManagement(projectName) {
+  const waitFor = async (predicate, description = 'session management') => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const value = await predicate();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Synthetic session management did not reach the expected state: ' + description);
+  };
+  const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+    .find((item) => item.dataset.projectName === projectName);
+  if (!row) throw new Error('Synthetic project is missing.');
+  const previousId = row.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId;
+  const existing = new Set((await window.ataraxia.sessions.list(projectName)).map((session) => session.id));
+  row.querySelector('[data-create-session]').click();
+  const created = await waitFor(async () => (await window.ataraxia.sessions.list(projectName))
+    .find((session) => !existing.has(session.id)));
+  const sessionId = created.id;
+  const sessionButton = () => [...row.querySelectorAll('[data-session-select]')]
+    .find((button) => button.dataset.sessionId === sessionId);
+  await waitFor(sessionButton);
+  const openAction = async (selector) => {
+    await waitFor(sessionButton);
+    const trigger = [...row.querySelectorAll('[data-session-actions-trigger]')]
+      .find((item) => item.dataset.sessionActionsTrigger === sessionId);
+    const menu = [...row.querySelectorAll('[data-session-actions]')]
+      .find((item) => item.dataset.sessionActions === sessionId);
+    if (!menu?.matches(':popover-open')) trigger?.click();
+    const action = menu?.querySelector(selector);
+    if (!action) throw new Error('Synthetic session action is missing.');
+    action.click();
+  };
+  const stored = async () => (await window.ataraxia.sessions.list(projectName)).find((session) => session.id === sessionId);
+  await openAction('[data-rename-session]');
+  const renameDialog = document.querySelector('#session-rename-dialog');
+  const renameInput = document.querySelector('#session-rename-input');
+  const renameOpened = renameDialog.open && renameInput.value === created.title;
+  renameInput.value = '   ';
+  renameInput.dispatchEvent(new Event('input', { bubbles: true }));
+  document.querySelector('#session-rename-save').click();
+  await waitFor(() => document.querySelector('#session-rename-error')?.textContent
+    && !document.querySelector('#session-rename-save').disabled);
+  const renameInvalidRejected = renameDialog.open && (await stored())?.title === created.title
+    && document.querySelector('#session-rename-error').textContent.includes('1～64文字');
+  renameInput.value = 'Synthetic cancelled rename';
+  renameInput.dispatchEvent(new Event('input', { bubbles: true }));
+  document.querySelector('#session-rename-cancel').click();
+  await waitFor(() => !renameDialog.open);
+  const renameCancelled = (await stored())?.title === created.title;
+  await openAction('[data-rename-session]');
+  renameInput.value = 'Synthetic renamed session';
+  renameInput.dispatchEvent(new Event('input', { bubbles: true }));
+  document.querySelector('#session-rename-save').click();
+  await waitFor(async () => !renameDialog.open && (await stored())?.title === 'Synthetic renamed session');
+  await waitFor(() => sessionButton()?.textContent.includes('Synthetic renamed session'));
+  const renameSaved = true;
+  const originalClassification = await stored();
+  const getMenu = async () => {
+    await waitFor(sessionButton, 'classification session row');
+    const trigger = [...row.querySelectorAll('[data-session-actions-trigger]')]
+      .find((item) => item.dataset.sessionActionsTrigger === sessionId);
+    const menu = [...row.querySelectorAll('[data-session-actions]')]
+      .find((item) => item.dataset.sessionActions === sessionId);
+    if (!menu?.matches(':popover-open')) trigger?.click();
+    if (!menu?.matches(':popover-open')) throw new Error('Synthetic session menu did not open.');
+    return menu;
+  };
+  const setClassification = async (selector, field, value) => {
+    const select = (await getMenu()).querySelector(selector);
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(async () => !select.disabled && ((await stored())?.[field] ?? '') === value, field + ' save');
+  };
+  const setFlag = async (flag, value) => {
+    const current = Boolean((await stored())?.[flag]);
+    if (current !== value) {
+      const button = (await getMenu()).querySelector('[data-session-flag="' + flag + '"]');
+      button.click();
+      await waitFor(async () => Boolean((await stored())?.[flag]) === value && !button.isConnected, flag + ' save');
+    }
+  };
+  await setClassification('[data-session-status]', 'status', originalClassification.status === 'in_progress' ? 'todo' : 'in_progress');
+  const statusSaved = true;
+  await setClassification('[data-session-priority]', 'priority', originalClassification.priority === 'high' ? 'low' : 'high');
+  const prioritySaved = true;
+  await setFlag('pinned', !Boolean(originalClassification.pinned));
+  const pinnedSaved = true;
+  await setFlag('unread', !Boolean(originalClassification.unread));
+  const unreadSaved = true;
+  await setFlag('unread', Boolean(originalClassification.unread));
+  await setFlag('pinned', Boolean(originalClassification.pinned));
+  await setClassification('[data-session-priority]', 'priority', originalClassification.priority ?? '');
+  await setClassification('[data-session-status]', 'status', originalClassification.status ?? '');
+  const restoredClassification = await stored();
+  const classificationRestored = (restoredClassification.status ?? '') === (originalClassification.status ?? '')
+    && (restoredClassification.priority ?? '') === (originalClassification.priority ?? '')
+    && Boolean(restoredClassification.pinned) === Boolean(originalClassification.pinned)
+    && Boolean(restoredClassification.unread) === Boolean(originalClassification.unread);
+  await openAction('[data-edit-session-tags]');
+  const tagsDialog = document.querySelector('#session-tags-dialog');
+  const tagsInput = document.querySelector('#session-tags-input');
+  const tagsSave = document.querySelector('#session-tags-save');
+  const tagsCancel = document.querySelector('#session-tags-cancel');
+  const writeTags = (value) => {
+    tagsInput.value = value;
+    tagsInput.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  await waitFor(() => tagsDialog.open, 'open tags');
+  const originalTags = (await stored())?.tags ?? [];
+  writeTags('cancelled-tag');
+  const tagsClosed = new Promise((resolve) => tagsDialog.addEventListener('close', resolve, { once: true }));
+  tagsCancel.click();
+  await tagsClosed;
+  const tagsCancelled = JSON.stringify((await stored())?.tags ?? []) === JSON.stringify(originalTags);
+  await openAction('[data-edit-session-tags]');
+  await waitFor(() => tagsDialog.open, 'reopen tags');
+  writeTags(Array.from({ length: 17 }, (_, index) => 'tag-' + index).join(', '));
+  tagsSave.click();
+  await waitFor(() => !tagsSave.disabled && document.querySelector('#session-tags-status').textContent.trim(), 'reject tags');
+  const tagsInvalidRejected = tagsDialog.open && JSON.stringify((await stored())?.tags ?? []) === JSON.stringify(originalTags);
+  writeTags('smoke, Review\nSMOKE');
+  tagsSave.click();
+  await waitFor(async () => !tagsDialog.open && JSON.stringify((await stored())?.tags) === JSON.stringify(['smoke', 'Review'])
+    && row.textContent.includes('smoke') && row.textContent.includes('Review'), 'save tags');
+  const tagsSaved = row.textContent.includes('smoke') && row.textContent.includes('Review');
+  await openAction('[data-delete-session]');
+  const deleteDialog = document.querySelector('#session-delete-dialog');
+  const deleteCancelFocused = deleteDialog.open && document.activeElement === document.querySelector('#session-delete-cancel');
+  document.querySelector('#session-delete-cancel').click();
+  await waitFor(() => !deleteDialog.open);
+  const deleteCancelled = Boolean(await stored());
+  await openAction('[data-delete-session]');
+  document.querySelector('#session-delete-confirm').click();
+  await waitFor(async () => !deleteDialog.open && !(await stored()));
+  await waitFor(() => !sessionButton());
+  const deleted = !sessionButton();
+  if (previousId) {
+    const previous = [...row.querySelectorAll('[data-session-select]')]
+      .find((button) => button.dataset.sessionId === previousId);
+    if (!previous) throw new Error('Original synthetic session is missing.');
+    previous.click();
+    await waitFor(() => [...row.querySelectorAll('[data-session-select][aria-pressed="true"]')]
+      .some((button) => button.dataset.sessionId === previousId));
+  }
+  return { renameOpened, renameInvalidRejected, renameCancelled, renameSaved, statusSaved, prioritySaved, pinnedSaved, unreadSaved,
+    classificationRestored, tagsCancelled, tagsInvalidRejected, tagsSaved,
+    deleteCancelFocused, deleteCancelled, deleted };
+}
+
+export async function inspectSessionSummaryRoundTrip(projectName, sessionId) {
+  const waitFor = async (predicate, description) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const result = await predicate();
+      if (result) return result;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Synthetic session summary did not reach the expected state: ' + description);
+  };
+  const dialog = document.querySelector('#session-summary-dialog');
+  const editor = document.querySelector('#session-summary-editor');
+  const summary = () => window.ataraxia.sessions.getSummary(projectName, sessionId);
+  const action = async (selector) => {
+    const row = await waitFor(() => [...document.querySelectorAll('#project-list [data-session-select]')]
+      .find((button) => button.dataset.sessionId === sessionId)?.closest('li'), 'session row');
+    const menu = row.querySelector('[data-session-actions]');
+    if (!menu?.matches(':popover-open')) row.querySelector('[data-session-actions-trigger]')?.click();
+    const button = row.querySelector(selector);
+    if (!button) throw new Error('Synthetic summary action is missing.');
+    button.click();
+  };
+  const closeWith = async (selector) => {
+    const closed = new Promise((resolve, reject) => {
+      const onClose = () => { clearTimeout(timer); resolve(); };
+      const timer = setTimeout(() => {
+        dialog.removeEventListener('close', onClose);
+        reject(new Error('Synthetic summary dialog did not close.'));
+      }, 8000);
+      dialog.addEventListener('close', onClose, { once: true });
+    });
+    document.querySelector(selector).click();
+    await closed;
+  };
+  const open = async () => {
+    await action('[data-edit-session-summary]');
+    await waitFor(() => dialog.open && document.activeElement === editor, 'open');
+  };
+  const write = (value) => {
+    editor.value = value;
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const original = await summary();
+  await open();
+  const summaryEditOpened = dialog.open && document.activeElement === editor;
+  write('Synthetic cancelled summary');
+  await closeWith('#session-summary-close');
+  const cancelPreserved = JSON.stringify(await summary()) === JSON.stringify(original);
+  await open();
+  document.querySelector('#session-summary-generate').click();
+  await waitFor(() => editor.value === 'Synthetic generated handover'
+    && !document.querySelector('#session-summary-save').disabled, 'generate');
+  const generatedSummaryCandidate = editor.value;
+  const summaryGenerationStatus = document.querySelector('#session-summary-status').textContent;
+  const generatedUnsaved = JSON.stringify(await summary()) === JSON.stringify(original);
+  await closeWith('#session-summary-save');
+  const saved = await waitFor(async () => (await summary()).summary === 'Synthetic generated handover', 'save generated');
+  await open();
+  write('Synthetic manual replacement');
+  await closeWith('#session-summary-save');
+  await waitFor(async () => (await summary()).summary === 'Synthetic manual replacement', 'save replacement');
+  await action('[data-restore-session-summary]');
+  const restored = await waitFor(async () => {
+    const state = await summary();
+    return state.summary === 'Synthetic generated handover' && !state.history.some((entry) => entry.summary === 'Synthetic manual replacement');
+  }, 'restore previous');
+  const finalState = await summary();
+  return { cancelPreserved, generatedUnsaved, saved, restored,
+    details: { summaryEditOpened, cancelSummaryUnchanged: cancelPreserved, generatedSummaryCandidate,
+      summaryGenerationStatus, generatedSummaryWasNotSaved: generatedUnsaved, generatedSummarySaved: saved,
+      restoredSummary: finalState.summary, restoredHistoryCount: finalState.history.length } };
+}

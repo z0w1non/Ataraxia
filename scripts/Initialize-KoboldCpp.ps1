@@ -26,8 +26,7 @@ $buildSelection=Get-KoboldCppBuildSelection $Build $hardwareInfo.get_video_contr
 $Build=$buildSelection.build
 Write-Output (Get-AppText 'kobold_build_selected' @($Build,$buildSelection.requested_build))
 $settings = Import-KoboldCppSettings $config $configFullPath $jsonStore
-$settingsPath = [string]$config.koboldcpp_settings_path
-if (-not [IO.Path]::IsPathRooted($settingsPath)) { $settingsPath = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $configFullPath) $settingsPath)) }
+$settingsPath = Get-KoboldCppSettingsPath $config $configFullPath
 $paths = $settings.paths
 $installDirectory = [string]$paths.install_directory
 $modelDirectory = [string]$paths.model_directory

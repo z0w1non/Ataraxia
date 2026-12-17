@@ -75,9 +75,10 @@ contextBridge.exposeInMainWorld(
     conversation: Object.freeze({
       get: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:conversation:get', projectName, sessionId),
       countBodyTokens: (input) => ipcRenderer.invoke('ataraxia:conversation:count-body-tokens', input),
-      searchRelated: (projectName, sessionId, query) => ipcRenderer.invoke(
-        'ataraxia:conversation:search-related', projectName, sessionId, query,
+      searchRelated: (operationId, projectName, sessionId, query) => ipcRenderer.invoke(
+        'ataraxia:conversation:search-related', operationId, projectName, sessionId, query,
       ),
+      cancelRelatedSearch: (operationId) => ipcRenderer.invoke('ataraxia:conversation:cancel-search-related', operationId),
       canContinueReporter: (projectName, sessionId) => ipcRenderer.invoke(
         'ataraxia:conversation:can-continue-reporter', projectName, sessionId,
       ),
@@ -102,6 +103,9 @@ contextBridge.exposeInMainWorld(
       setEntryVisibility: (projectName, sessionId, entryIndex, expectedKind, expectedBody, includedInContext) => ipcRenderer.invoke(
         'ataraxia:conversation:set-entry-visibility', projectName, sessionId, entryIndex, expectedKind, expectedBody, includedInContext,
       ),
+      setUserQuery: (projectName, sessionId, entryIndex, expectedBody, body) => ipcRenderer.invoke(
+        'ataraxia:conversation:set-user-query', projectName, sessionId, entryIndex, expectedBody, body,
+      ),
       selectCandidate: (projectName, sessionId, entryIndex, requestId, candidateId) => ipcRenderer.invoke(
         'ataraxia:conversation:select-candidate', projectName, sessionId, entryIndex, requestId, candidateId,
       ),
@@ -124,11 +128,24 @@ contextBridge.exposeInMainWorld(
         'ataraxia:conversation:cancel-translation', operationId,
       ),
       runWorkflow: (projectName, sessionId, request, referenceAttachments, referenceAttachmentHashes,
-        continueReporter = false, capturePromptInspection = false) => continueReporter || capturePromptInspection
+        continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest) => retryRequest !== undefined
         ? ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
-          referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection)
-        : ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
-          referenceAttachments, referenceAttachmentHashes),
+          referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection, mediaAttachments, regenerate, operationId, retryRequest)
+        : operationId !== undefined
+        ? ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
+          referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection, mediaAttachments, regenerate, operationId)
+        : regenerate !== undefined
+        ? ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
+          referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection, mediaAttachments, regenerate)
+        : mediaAttachments !== undefined
+        ? ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
+          referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection, mediaAttachments)
+        : continueReporter || capturePromptInspection
+          ? ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
+            referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection)
+          : ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
+            referenceAttachments, referenceAttachmentHashes),
+      stopWorkflow: (operationId) => ipcRenderer.invoke('ataraxia:conversation:stop-workflow', operationId),
       previewRefinement: (input) => ipcRenderer.invoke('ataraxia:conversation:refinement-preview', input),
       acceptRefinement: (preview, revisedText) => ipcRenderer.invoke(
         'ataraxia:conversation:refinement-accept', preview, revisedText,
@@ -156,6 +173,12 @@ contextBridge.exposeInMainWorld(
       startKoboldCpp: () => ipcRenderer.invoke('ataraxia:models:start-koboldcpp'),
       stopKoboldCpp: () => ipcRenderer.invoke('ataraxia:models:stop-koboldcpp'),
       getKoboldCppStatus: () => ipcRenderer.invoke('ataraxia:models:koboldcpp-status'),
+      onKoboldCppStatusChanged: (callback) => {
+        if (typeof callback !== 'function') throw new TypeError('KoboldCpp status callback must be a function.');
+        const listener = (_event, status) => callback(status);
+        ipcRenderer.on('ataraxia:models:koboldcpp-status-changed', listener);
+        return () => ipcRenderer.removeListener('ataraxia:models:koboldcpp-status-changed', listener);
+      },
       selectKoboldCppModelFile: (kind = 'main') => ipcRenderer.invoke('ataraxia:models:select-koboldcpp-model-file', kind),
       listKoboldCppModelFiles: (kind = 'main') => ipcRenderer.invoke('ataraxia:models:list-koboldcpp-model-files', kind),
       selectInstalledKoboldCppModelFile: (kind, modelPath) => ipcRenderer.invoke('ataraxia:models:select-installed-koboldcpp-model-file', kind, modelPath),
@@ -247,6 +270,7 @@ contextBridge.exposeInMainWorld(
     }),
     ui: Object.freeze({
       getLocale: () => ipcRenderer.invoke('ataraxia:ui:get-locale'),
+      copyStatus: (text) => ipcRenderer.invoke('ataraxia:ui:copy-status', text),
       getCoreWorkflowEnabled: () => ipcRenderer.invoke('ataraxia:ui:core-workflow:get'),
       setCoreWorkflowEnabled: (enabled) => ipcRenderer.invoke('ataraxia:ui:core-workflow:set', enabled),
       onMenuKeyboardShortcuts: (callback) => {
@@ -269,6 +293,10 @@ contextBridge.exposeInMainWorld(
       ),
       cancel: (operationId) => ipcRenderer.invoke('ataraxia:conversation:cancel-follow-ups', operationId),
     }),
+    responseRefinements: Object.freeze({
+      get: (projectName) => ipcRenderer.invoke('ataraxia:response-refinements:get', projectName),
+      set: (projectName, templates) => ipcRenderer.invoke('ataraxia:response-refinements:set', projectName, templates),
+    }),
     quickRequests: Object.freeze({
       get: (projectName) => ipcRenderer.invoke('ataraxia:quick-requests:get', projectName),
       set: (projectName, templates) => ipcRenderer.invoke('ataraxia:quick-requests:set', projectName, templates),
@@ -277,6 +305,7 @@ contextBridge.exposeInMainWorld(
       expand: (text, context, values) => ipcRenderer.invoke('ataraxia:quick-requests:expand', text, context, values),
     }),
     promptComponents: Object.freeze({
+      prepareEdit: (input) => ipcRenderer.invoke('ataraxia:prompt-components:prepare-edit', input),
       previewImport: (scope, target) => ipcRenderer.invoke('ataraxia:prompt-components:preview-import', scope, target),
       saveImport: (input) => ipcRenderer.invoke('ataraxia:prompt-components:save-import', input),
     }),
@@ -340,6 +369,7 @@ if (process.argv.includes('--ataraxia-gui-smoke')) {
   const openedDialogObservations = [];
   const artifactPreviewReadFailures = [];
   contextBridge.exposeInMainWorld('ataraxiaGuiSmoke', Object.freeze({
+    getTemporaryChatBoundary: (sessionId) => ipcRenderer.invoke('ataraxia:gui-smoke:temporary-chat-boundary', sessionId),
     recordOpenedDialog: (observation) => {
       if (openedDialogObservations.length < 512 && observation && typeof observation === 'object') {
         openedDialogObservations.push(observation);

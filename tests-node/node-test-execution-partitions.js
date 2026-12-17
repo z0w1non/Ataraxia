@@ -33,4 +33,11 @@ export function shouldRunNodeLinkOperationCase(environment = process.env) {
   return environment?.ATARAXIA_TEST_EXECUTION_PARTITION === 'links';
 }
 
+export function createNodeTestExecutionEnvironment(environment, partition) {
+  if (!environment || typeof environment !== 'object' || !['regular', 'links'].includes(partition)) {
+    throw new TypeError('A test environment and valid execution partition are required.');
+  }
+  return { ...environment, ATARAXIA_TEST_EXECUTION_PARTITION: partition };
+}
+
 export const NODE_TEST_LINK_OPERATION_CASES = linkOperationTests;

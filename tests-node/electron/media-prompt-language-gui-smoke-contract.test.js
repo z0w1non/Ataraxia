@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-const start = source.indexOf('const mediaToolsGuiResult = await');
-const end = source.indexOf('const expandedComposerEscapeOpen =', start);
-const flow = source.slice(start, end);
+const flow = await readFile(new URL('../../src/electron/gui-smoke-media.js', import.meta.url), 'utf8');
 
 test('メディア補助入力は実GUIからcaption・transcription adapterまで届く', () => {
   assert.match(flow, /#media-caption-prompt[\s\S]*?Synthetic GUI caption instruction/u,

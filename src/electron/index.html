@@ -62,12 +62,13 @@
           <button id="project-delete-confirm" class="danger ui-button" type="button">プロジェクトを削除する</button>
         </div>
       </dialog>
-      <dialog id="session-rename-dialog" aria-labelledby="session-rename-title" aria-describedby="session-rename-message" class="ui-dialog">
+      <dialog id="session-rename-dialog" aria-labelledby="session-rename-title" aria-describedby="session-rename-message session-rename-error" class="ui-dialog">
         <h2 id="session-rename-title">セッション名を変更</h2>
         <p id="session-rename-message"></p>
         <form id="session-rename-form">
           <label for="session-rename-input" class="ui-label">新しいセッション名</label>
           <input id="session-rename-input" required maxlength="64" autocomplete="off" class="ui-input">
+          <p id="session-rename-error" class="dialog-error" role="alert"></p>
           <div class="quick-request-actions">
             <button id="session-rename-cancel" type="button" autofocus class="ui-button">キャンセル</button>
             <button id="session-rename-save" type="submit" class="ui-button">変更する</button>
@@ -85,19 +86,24 @@
         </div>
       </dialog>
       <div id="app-workspace">
-      <p id="project-status" class="operation-toast" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+      <div id="operation-toast-container" class="operation-toast" hidden>
+        <p id="project-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+        <button id="operation-toast-copy" class="icon-button ui-button" data-icon="copy" type="button" aria-label="ステータスをコピー" data-tooltip="ステータスをコピー"></button>
+      </div>
       <div id="primary-view" role="region" aria-label="主作業領域" tabindex="-1">
       <div id="secondary-view">
       <nav id="project-sidebar" aria-label="プロジェクトとセッション">
       <section aria-labelledby="projects-title">
         <h2 id="projects-title">プロジェクト</h2>
         <button id="project-create-open" class="icon-button project-create-icon ui-button" data-icon="new-project" type="button">新しいプロジェクト</button>
+        <div class="project-search-results">
         <div class="search-input project-session-search-input">
           <span class="search-input-icon" aria-hidden="true"></span>
-          <input id="project-session-search" type="search" maxlength="256" autocomplete="off" aria-label="セッションを検索" aria-keyshortcuts="Control+K" placeholder="セッション名・本文を検索" data-tooltip="語句はすべて一致します。ORで代替語、『複数語』で句、末尾*で前方一致します。tag:名前、tag:none、project:名前、pinned:true|false、archived:true|falseで絞り込めます。case:で本文の大文字小文字を区別します。"  class="ui-input"/>
+          <input id="project-session-search" type="search" maxlength="256" autocomplete="off" aria-label="セッションを検索" aria-keyshortcuts="Control+K" placeholder="セッション名・本文を検索" data-tooltip='複数の語はすべて一致します。ORで候補を分け、引用符で句を検索し、語末の*で前方一致します。tag:&lt;名前&gt;、tag:none、project:&lt;名前&gt;（空白は_）、pinned:true/false、archived:true/falseを検索語と組み合わせられます。case:&lt;語&gt;は本文を大文字小文字を区別して検索します。例: report OR summary、"local model"、chat*、case:Token、tag:research pinned:true。' class="ui-input"/>
         </div>
-        <p id="project-session-search-status" data-persistent-status="true" role="status" aria-live="polite"></p>
         <ul id="project-list" aria-label="プロジェクト一覧" aria-busy="false"></ul>
+        <p id="project-session-search-status" data-persistent-status="true" role="status" aria-live="polite"></p>
+        </div>
         <details id="recent-sessions-details" open class="ui-disclosure">
           <summary class="ui-disclosure-trigger">最近のセッション</summary>
           <ul id="recent-session-list" aria-label="最近のセッション一覧" aria-busy="false"></ul>
@@ -121,7 +127,7 @@
         <dialog id="session-branch-map-dialog" class="review-dialog session-branch-map-dialog ui-dialog" aria-labelledby="session-branch-map-title" aria-describedby="session-branch-map-description">
           <h3 id="session-branch-map-title">会話の分岐</h3>
           <p id="session-branch-map-description">分岐を選ぶと、そのセッションに切り替わります。現在のセッションを確認して選択してください。</p>
-          <ul id="session-branch-map-list" aria-label="セッションの分岐一覧"></ul>
+          <ul id="session-branch-map-list" class="session-branch-map-list" aria-label="セッションの分岐一覧"></ul>
           <div class="dialog-actions">
             <button id="session-branch-map-cancel" type="button" autofocus class="ui-button">キャンセル</button>
             <button id="session-branch-map-select" class="primary-action ui-button" type="button" disabled>選択したセッションを開く</button>
@@ -131,7 +137,11 @@
           <summary class="ui-disclosure-trigger">追加の会話</summary>
           <button id="side-chat-open" type="button" disabled class="ui-button">選択中の会話でサイドチャット</button>
         </details>
-        <ol id="conversation-entries" aria-label="会話履歴"></ol>
+        <div class="conversation-latest-action">
+          <button id="conversation-scroll-latest" class="icon-button ui-button" data-icon="scroll-to-latest" type="button" aria-label="会話の末尾へ移動" data-tooltip="会話の末尾へ移動" hidden></button>
+        </div>
+        <button id="conversation-load-earlier" class="ui-button" type="button" hidden>以前の会話を読み込む</button>
+        <ol id="conversation-entries" aria-label="会話履歴" aria-busy="false"></ol>
         <form id="conversation-form" novalidate>
           <div id="conversation-composer-tools" class="conversation-header-actions" role="group" aria-label="依頼入力の補助操作">
             <button id="expand-composer" class="icon-button ui-button" data-icon="dialog-up" type="button" aria-label="入力欄を拡大" data-tooltip="入力欄を拡大" hidden></button>
@@ -142,6 +152,7 @@
           <div id="conversation-composer-row">
             <textarea id="conversation-request" name="request" required maxlength="32768" rows="4" disabled aria-label="依頼" placeholder="入力してください" aria-keyshortcuts="Control+Enter Control+B Control+I Control+K" class="ui-textarea"></textarea>
             <button id="conversation-submit" class="icon-button ui-button" data-icon="run-task" type="submit" aria-label="依頼を送信" data-tooltip="依頼を送信して処理を開始します" disabled></button>
+            <button id="conversation-stop" class="icon-button ui-button" data-icon="stop" type="button" aria-label="実行を停止" data-tooltip="実行を停止" hidden></button>
           </div>
           <label id="prompt-inspection-option" class="ui-label"><input id="prompt-inspection-enabled" type="checkbox" data-tooltip="この実行で各ロールへ渡したプロンプトとTokenizer計測を記録し、完了後に確認できるようにします。内容はこの実行中だけ保持されます。" disabled class="ui-input">実行後にプロンプトを確認する</label>
           <button id="prompt-inspection-open" type="button" hidden disabled class="ui-button">今回の検査内容を表示</button>
@@ -156,6 +167,15 @@
           <button id="workspace-reference-pick" class="icon-button ui-button" data-icon="attach-file" type="button" aria-label="workspace文書を選択" data-tooltip="workspace文書を選択"></button>
             <ul id="workspace-reference-list" aria-label="選択中の参考文書"></ul>
             <p id="workspace-reference-status" data-persistent-status="true" role="status" aria-live="polite"></p>
+          </fieldset>
+          <fieldset id="workspace-media-attachments" disabled class="ui-group">
+            <legend>会話へのメディア添付</legend>
+            <div class="conversation-header-actions">
+              <button id="workspace-image-pick" class="icon-button ui-button" data-icon="image-caption" type="button" aria-label="画像を依頼に添付" data-tooltip="画像を依頼に添付"></button>
+              <button id="workspace-audio-pick" class="icon-button ui-button" data-icon="audio-transcribe" type="button" aria-label="音声を依頼に添付" data-tooltip="音声を依頼に添付"></button>
+            </div>
+            <ul id="workspace-media-attachment-list" aria-label="選択中の会話メディア"></ul>
+            <p id="workspace-media-attachment-status" role="status" aria-live="polite"></p>
           </fieldset>
           <details id="reference-tools-details" class="composer-secondary-tools ui-disclosure">
             <summary class="ui-disclosure-trigger">参考情報</summary>
@@ -209,6 +229,21 @@
           <div class="quick-request-actions">
             <button id="text-comparison-close" type="button" autofocus class="ui-button">キャンセル</button>
             <button id="text-comparison-apply" class="primary-action ui-button" type="button" disabled>変更案を入力欄に使う</button>
+          </div>
+        </dialog>
+        <dialog id="saved-response-comparison" class="review-dialog ui-dialog" aria-labelledby="saved-response-comparison-title" aria-describedby="saved-response-comparison-description">
+          <h3 id="saved-response-comparison-title">保存済み回答を比較</h3>
+          <p id="saved-response-comparison-description">回答を比較し、使用する回答を確定してください。キャンセルすると選択は変わりません。</p>
+          <label for="saved-response-choice" class="ui-label">比較する回答</label>
+          <select id="saved-response-choice" class="ui-select"></select>
+          <div class="text-comparison-columns">
+            <section aria-labelledby="saved-response-active-title"><h4 id="saved-response-active-title">選択中の回答</h4><pre id="saved-response-active" tabindex="0" aria-labelledby="saved-response-active-title"></pre></section>
+            <section aria-labelledby="saved-response-alternative-title"><h4 id="saved-response-alternative-title">比較する回答</h4><pre id="saved-response-alternative" tabindex="0" aria-labelledby="saved-response-alternative-title"></pre></section>
+          </div>
+          <p id="saved-response-status" role="status" aria-live="polite"></p>
+          <div class="quick-request-actions">
+            <button id="saved-response-cancel" type="button" autofocus class="ui-button">キャンセル</button>
+            <button id="saved-response-confirm" type="button" class="primary-action ui-button">選択を確定</button>
           </div>
         </dialog>
         <dialog id="emoji-picker-dialog" class="review-dialog ui-dialog" aria-labelledby="emoji-picker-title">
@@ -449,8 +484,10 @@
         <dialog id="response-refinement-dialog" aria-labelledby="response-refinement-title" class="ui-dialog">
           <h3 id="response-refinement-title">回答を改訂</h3>
           <form id="response-refinement-form">
+            <label for="response-refinement-template" class="ui-label">改訂テンプレート</label>
+            <select id="response-refinement-template" class="ui-select"><option value="" class="ui-option">独自の指示</option></select>
             <label for="response-refinement-instruction" class="ui-label">改訂指示</label>
-            <textarea id="response-refinement-instruction" required maxlength="8192" rows="4" class="ui-textarea"></textarea>
+            <textarea id="response-refinement-instruction" required maxlength="16384" rows="4" class="ui-textarea"></textarea>
             <p id="response-refinement-status" role="status" aria-live="polite"></p>
             <button id="response-refinement-generate" type="button" class="ui-button">改訂候補を生成</button>
             <div id="response-refinement-preview" hidden>
@@ -459,6 +496,18 @@
               <button id="response-refinement-accept" class="primary-action ui-button" type="button">この回答候補を保存する</button>
             </div>
             <button id="response-refinement-cancel" type="button" autofocus class="ui-button">キャンセル</button>
+          </form>
+        </dialog>
+        <dialog id="response-refinement-manager" aria-labelledby="response-refinement-manager-title" class="ui-dialog">
+          <h3 id="response-refinement-manager-title">改訂テンプレートを管理</h3>
+          <form id="response-refinement-manager-form">
+            <label for="response-refinement-catalog" class="ui-label">保存するテンプレートのJSON配列</label>
+            <textarea id="response-refinement-catalog" class="ui-textarea" rows="8" maxlength="131072" required spellcheck="false"></textarea>
+            <p id="response-refinement-manager-status" role="status" aria-live="polite"></p>
+            <div class="dialog-actions">
+              <button id="response-refinement-manager-save" type="submit" class="primary-action ui-button">改訂テンプレートを保存</button>
+              <button id="response-refinement-manager-close" type="button" autofocus class="ui-button">閉じる</button>
+            </div>
           </form>
         </dialog>
         <dialog id="model-comparison-dialog" aria-labelledby="model-comparison-title" class="ui-dialog">
@@ -551,14 +600,14 @@
         </div>
         <nav id="settings-navigation" aria-label="設定項目">
           <div id="settings-tab-list" role="tablist" aria-label="設定タブ" aria-orientation="vertical">
-          <button id="settings-tab-display" role="tab" aria-selected="true" aria-controls="settings-page-display" data-settings-page="display" data-icon="dialog-text" class="ui-button">表示設定</button>
-          <button id="settings-tab-application" role="tab" aria-selected="false" aria-controls="settings-page-application" data-settings-page="application" data-icon="settings" tabindex="-1" class="ui-button">アプリケーション</button>
-          <button id="settings-tab-model-connection" role="tab" aria-selected="false" aria-controls="settings-page-model-connection" data-settings-page="model-connection" data-icon="side-chat" tabindex="-1" class="ui-button">モデル接続</button>
-          <button id="settings-tab-generation" role="tab" aria-selected="false" aria-controls="settings-page-generation" data-settings-page="generation" data-icon="run-task" tabindex="-1" class="ui-button">生成設定</button>
-          <button id="settings-tab-mcp" role="tab" aria-selected="false" aria-controls="settings-page-mcp" data-settings-page="mcp" data-icon="menu" tabindex="-1" class="ui-button">MCPサーバー連携</button>
-          <button id="settings-tab-command-policy" role="tab" aria-selected="false" aria-controls="settings-page-command-policy" data-settings-page="command-policy" data-icon="checkbox-checked" tabindex="-1" class="ui-button">グローバルなコマンド許可規則</button>
-          <button id="settings-tab-openapi" role="tab" aria-selected="false" aria-controls="settings-page-openapi" data-settings-page="openapi" data-icon="import" tabindex="-1" class="ui-button">OpenAPI連携</button>
-          <button id="settings-tab-web-search" role="tab" aria-selected="false" aria-controls="settings-page-web-search" data-settings-page="web-search" data-icon="search" tabindex="-1" class="ui-button">Web検索設定</button>
+          <button id="settings-tab-display" data-i18n="gui_settings_tab_display" role="tab" aria-selected="true" aria-controls="settings-page-display" data-settings-page="display" data-icon="dialog-text" class="ui-button">表示設定</button>
+          <button id="settings-tab-application" data-i18n="gui_settings_tab_application" role="tab" aria-selected="false" aria-controls="settings-page-application" data-settings-page="application" data-icon="settings" tabindex="-1" class="ui-button">アプリケーション</button>
+          <button id="settings-tab-model-connection" data-i18n="gui_settings_tab_model_connection" role="tab" aria-selected="false" aria-controls="settings-page-model-connection" data-settings-page="model-connection" data-icon="side-chat" tabindex="-1" class="ui-button">モデル接続</button>
+          <button id="settings-tab-generation" data-i18n="gui_settings_tab_generation" role="tab" aria-selected="false" aria-controls="settings-page-generation" data-settings-page="generation" data-icon="run-task" tabindex="-1" class="ui-button">生成設定</button>
+          <button id="settings-tab-mcp" data-i18n="gui_settings_tab_mcp" role="tab" aria-selected="false" aria-controls="settings-page-mcp" data-settings-page="mcp" data-icon="menu" tabindex="-1" class="ui-button">MCPサーバー連携</button>
+          <button id="settings-tab-command-policy" data-i18n="gui_settings_tab_command_policy" role="tab" aria-selected="false" aria-controls="settings-page-command-policy" data-settings-page="command-policy" data-icon="checkbox-checked" tabindex="-1" class="ui-button">グローバルなコマンド許可規則</button>
+          <button id="settings-tab-openapi" data-i18n="gui_settings_tab_openapi" role="tab" aria-selected="false" aria-controls="settings-page-openapi" data-settings-page="openapi" data-icon="import" tabindex="-1" class="ui-button">OpenAPI連携</button>
+          <button id="settings-tab-web-search" data-i18n="gui_settings_tab_web_search" role="tab" aria-selected="false" aria-controls="settings-page-web-search" data-settings-page="web-search" data-icon="search" tabindex="-1" class="ui-button">Web検索設定</button>
           </div>
         </nav>
         <div id="settings-content">
@@ -616,9 +665,10 @@
           <summary class="ui-disclosure-trigger">設定ファイルの場所</summary>
           <button id="config-reset-open" type="button" class="ui-button">全設定を初期化</button>
         </details>
-        <dialog id="config-reset-dialog" aria-labelledby="config-reset-title" aria-describedby="config-reset-description" class="ui-dialog">
+      <dialog id="config-reset-dialog" aria-labelledby="config-reset-title" aria-describedby="config-reset-description config-reset-error" class="ui-dialog">
           <h2 id="config-reset-title">全設定を初期化</h2>
           <p id="config-reset-description">config.jsonの全項目を初期値へ戻し、保存後にアプリを再起動します。Coreワークフローも初期状態に戻ります。この操作は取り消せません。</p>
+        <p id="config-reset-error" class="dialog-error" role="alert"></p>
           <div class="dialog-actions"><button id="config-reset-cancel" type="button" autofocus class="ui-button">キャンセル</button><button id="config-reset-confirm" class="danger ui-button" type="button">初期化する</button></div>
         </dialog>
       </section>
@@ -664,6 +714,19 @@
               <button id="koboldcpp-open-logs" type="button" class="ui-button">Ataraxiaログフォルダを開く</button>
               <p id="koboldcpp-logs-status" role="status" aria-live="polite"></p>
               <p id="koboldcpp-build-status" role="status" aria-live="polite"></p>
+              <fieldset class="settings-group ui-group">
+                <legend>実行環境と起動引数</legend>
+                <label for="koboldcpp-install-directory" class="ui-label">インストール先ディレクトリ</label>
+                <input id="koboldcpp-install-directory" data-config-path="koboldcpp.paths.install_directory" type="text" class="ui-input" autocomplete="off" />
+                <label for="koboldcpp-executable" class="ui-label">実行ファイルのパス</label>
+                <input id="koboldcpp-executable" data-config-path="koboldcpp.paths.executable" type="text" class="ui-input" autocomplete="off" />
+                <label for="koboldcpp-startup-parameters" class="ui-label">追加の起動引数（JSON配列）</label>
+                <textarea id="koboldcpp-startup-parameters" data-config-path="koboldcpp.startup_parameters" data-config-format="json" rows="6" spellcheck="false" class="ui-textarea"></textarea>
+                <label for="koboldcpp-release-tag" class="ui-label">導入済みビルドのrelease tag</label>
+                <input id="koboldcpp-release-tag" data-config-path="koboldcpp.release_tag" type="text" class="ui-input" autocomplete="off" />
+                <label for="koboldcpp-sha256" class="ui-label">導入済み実行ファイルのSHA-256</label>
+                <input id="koboldcpp-sha256" data-config-path="koboldcpp.sha256" type="text" class="ui-input" autocomplete="off" />
+              </fieldset>
             </fieldset>
             <label for="model-profile-select" class="ui-label">ローカル接続プロファイル</label>
             <select id="model-profile-select" name="active_connection_profile_id" class="ui-select"></select>

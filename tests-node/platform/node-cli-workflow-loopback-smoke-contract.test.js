@@ -18,7 +18,7 @@ test('Node CLI Workflow loopback smoke is isolated, bounded, and repeated in pla
     'node tests-node/run-smoke-and-prune.js run-node-cli-workflow-loopback-smoke.js');
   assert.match(runner, /'run-node-cli-workflow-loopback-smoke\.js'/u);
   assert.match(retention, /\^node-cli-workflow-loopback-\.\+\\\.json\$/u);
-  assert.match(workflow, /- name: Run Node CLI Workflow loopback integration\s+run: npm run smoke:node-cli-workflow-loopback\s+timeout-minutes:\s*1/u);
+  assert.match(workflow, /- name: Run Node CLI Workflow loopback integration\s+if: \$\{\{ !cancelled\(\) && steps\.install\.outcome == 'success' \}\}\s+run: npm run smoke:node-cli-workflow-loopback\s+timeout-minutes:\s*1/u);
   assert.match(smoke, /listen\(0,\s*'127\.0\.0\.1'/u);
   assert.match(smoke, /scripts',\s*'ataraxia-cli\.js'/u);
   assert.match(smoke, /'run'/u);

@@ -133,7 +133,7 @@ test('renderer implementation uses no HTML parsing or markup assignment APIs', a
 
 test('GUI translation smoke compares the untranslated dialog source with persisted message text', async () => {
   const [smokeSource, uiSource] = await Promise.all([
-    readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/electron/gui-smoke-message-translation.js', import.meta.url), 'utf8'),
     readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8'),
   ]);
   assert.match(smokeSource, /message-translation-source'\)\.textContent\s*===\s*entriesBeforeTranslation\.entries\[entryIndex\]\?\.body/u);

@@ -58,11 +58,13 @@ function clampToWorkArea(bounds, area) {
   };
 }
 
-export function resolveWindowState(saved, displays, defaultBounds) {
+export function resolveWindowState(saved, displays, defaultBounds, primaryDisplayId) {
   if (!isValidBounds(defaultBounds)) throw new TypeError('Default Electron window bounds are invalid.');
   const validDisplays = (Array.isArray(displays) ? displays : [])
     .map((display) => ({ display, area: getWorkArea(display) })).filter(({ area }) => area);
-  const primary = validDisplays.find(({ display }) => display.isPrimary) ?? validDisplays[0];
+  const primary = (primaryDisplayId === undefined ? undefined
+    : validDisplays.find(({ display }) => display.id === primaryDisplayId))
+    ?? validDisplays.find(({ display }) => display.isPrimary) ?? validDisplays[0];
   if (!primary) return { bounds: { ...defaultBounds }, maximized: false, minWidth: 900, minHeight: 600 };
 
   const safeDefault = getSafeDefault(primary.display, defaultBounds);

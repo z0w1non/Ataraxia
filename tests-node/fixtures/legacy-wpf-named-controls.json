@@ -1,0 +1,701 @@
+[
+  {
+    "name": "ExpandToggle",
+    "type": "ToggleButton",
+    "template_owner": "Expander",
+    "gap": "Expanderテンプレート内部の開閉ボタン。現行ではdetailsが開閉を担当する。単独の操作要素ではない。",
+    "replacement": {
+      "owner": "src/electron/conversation-entry-renderer.js",
+      "token": "createUiControlElement(document, 'details')",
+      "test": "tests-node/electron/conversation-rendering.test.js",
+      "title": "複数の回答では最後のロール結果だけを展開し、過去の回答は閉じる"
+    }
+  },
+  {
+    "name": "Expander",
+    "type": "ToggleButton",
+    "template_owner": "TreeViewItem",
+    "gap": "TreeViewItemテンプレート内部の開閉要素。現行は会話分岐一覧の親ごとに子を開閉する。",
+    "replacement": {
+      "owner": "src/electron/session-branch-map-renderer.js",
+      "token": "session-branch-map-toggle",
+      "test": "tests-node/electron/session-branch-map-renderer.test.js",
+      "title": "分岐マップの親は選択と独立して子だけを折りたたみ、再展開できる"
+    }
+  },
+  {
+    "name": "NewProject",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"project-create-open\""
+    }
+  },
+  {
+    "name": "ImportConversation",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/project-ui.js",
+      "token": "dataset.importConversation"
+    }
+  },
+  {
+    "name": "SessionSearchBox",
+    "type": "TextBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"project-session-search\""
+    }
+  },
+  {
+    "name": "RecentSessionsExpander",
+    "type": "Expander",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"recent-sessions-details\""
+    }
+  },
+  {
+    "name": "ArchivedSessionsExpander",
+    "type": "Expander",
+    "target": {
+      "file": "src/electron/project-ui.js",
+      "token": "dataset.viewArchivedSessions"
+    }
+  },
+  {
+    "name": "InspectPrompt",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"prompt-inspection-open\""
+    }
+  },
+  {
+    "name": "SettingsToggle",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"settings-view-toggle\""
+    }
+  },
+  {
+    "name": "BranchOverview",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"session-branch-map-open\""
+    }
+  },
+  {
+    "name": "BranchNavigationSelector",
+    "type": "ComboBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"session-branch-map-select\""
+    }
+  },
+  {
+    "name": "SideChat",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"side-chat-open\""
+    }
+  },
+  {
+    "name": "TemporaryChat",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"temporary-chat-open\""
+    }
+  },
+  {
+    "name": "LoadEarlierMessages",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"conversation-load-earlier\""
+    }
+  },
+  {
+    "name": "ReportExpander",
+    "type": "Expander",
+    "target": {
+      "file": "src/electron/conversation-entry-renderer.js",
+      "token": "createUiControlElement(document, 'details')"
+    }
+  },
+  {
+    "name": "ConversationHeading",
+    "type": "TextBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"session-rename-input\""
+    }
+  },
+  {
+    "name": "ScrollToLatest",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"conversation-scroll-latest\""
+    }
+  },
+  {
+    "name": "SelectedMediaSelector",
+    "type": "ComboBox",
+    "target": {
+      "file": "src/electron/project-ui.js",
+      "token": "async function runWorkspaceMediaTool(kind)"
+    },
+    "gap": "旧版の添付一覧からの選択は、現行では画像・音声操作ごとの作業領域ファイル選択に置き換わる。取消と選択セッションの変更を確認する。"
+  },
+  {
+    "name": "TranscribeAudio",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"media-transcription-run\""
+    }
+  },
+  {
+    "name": "CaptionImage",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"media-caption-run\""
+    }
+  },
+  {
+    "name": "EmojiPicker",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"emoji-picker-open\""
+    }
+  },
+  {
+    "name": "MicrophoneCapture",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"media-microphone-start\""
+    }
+  },
+  {
+    "name": "AttachMedia",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"workspace-image-pick\""
+    }
+  },
+  {
+    "name": "CompareText",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"compare-text-revision\""
+    }
+  },
+  {
+    "name": "ExpandComposer",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"expand-composer\""
+    }
+  },
+  {
+    "name": "SuggestPromptCompletion",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"prompt-autocomplete\""
+    }
+  },
+  {
+    "name": "ManageQuickRequests",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/project-ui.js",
+      "token": "dataset.quickRequestManage"
+    }
+  },
+  {
+    "name": "QuickRequestSelector",
+    "type": "ComboBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"quick-request-picker\""
+    }
+  },
+  {
+    "name": "Goal",
+    "type": "TextBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"conversation-request\""
+    }
+  },
+  {
+    "name": "EditQueuedRequest",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/project-ui.js",
+      "token": "edit.dataset.requestQueueAction = 'edit'"
+    }
+  },
+  {
+    "name": "RemoveQueuedRequest",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/project-ui.js",
+      "token": "remove.dataset.requestQueueAction = 'remove'"
+    }
+  },
+  {
+    "name": "QueueList",
+    "type": "ListBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"request-queue-list\""
+    }
+  },
+  {
+    "name": "RunTask",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"conversation-submit\""
+    }
+  },
+  {
+    "name": "ContinueAnswer",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"continue-reporter\""
+    }
+  },
+  {
+    "name": "QueueRequest",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"conversation-submit\""
+    }
+  },
+  {
+    "name": "CopyStatus",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"operation-toast-copy\""
+    }
+  },
+  {
+    "name": "CloseSettings",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"settings-close\""
+    }
+  },
+  {
+    "name": "SettingsSearchBox",
+    "type": "TextBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"settings-search\""
+    }
+  },
+  {
+    "name": "GeneralSettingsTab",
+    "type": "TabItem",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"settings-tab-display\""
+    }
+  },
+  {
+    "name": "RuntimeConfig",
+    "type": "TextBox",
+    "gap": "現行では起動引数で設定パスを指定する。設定画面から実行中の設定ファイルを切り替える操作はない。",
+    "replacement": {
+      "owner": "src/electron/config-path.js",
+      "token": "export function resolveElectronConfigPath",
+      "test": "tests-node/electron/config-path.test.js",
+      "title": "uses the user-data config as the default and resolves the legacy ConfigPath argument"
+    }
+  },
+  {
+    "name": "BrowseConfig",
+    "type": "Button",
+    "gap": "現行では起動時に設定パスを指定する。実行中のファイル選択ダイアログは提供しない。",
+    "replacement": {
+      "owner": "src/electron/config-path.js",
+      "token": "configSwitches",
+      "test": "tests-node/electron/config-path.test.js",
+      "title": "accepts explicit config switches with either separated or equals values"
+    }
+  },
+  {
+    "name": "ThemeSelector",
+    "type": "ComboBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"gui-theme-select\""
+    }
+  },
+  {
+    "name": "ConversationFontScaleSlider",
+    "type": "Slider",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"gui-font-scale\""
+    }
+  },
+  {
+    "name": "ConversationWidthSlider",
+    "type": "Slider",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"gui-conversation-width\""
+    }
+  },
+  {
+    "name": "ReduceMotionToggle",
+    "type": "CheckBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"gui-reduce-motion\""
+    }
+  },
+  {
+    "name": "AutoScrollToggle",
+    "type": "CheckBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"gui-auto-scroll\""
+    }
+  },
+  {
+    "name": "TaskName",
+    "type": "TextBox",
+    "gap": "旧表示はセッション名として扱われていた。現行ではセッションのタイトルを作成・変更し、内部タスクIDと分離する。",
+    "replacement": {
+      "owner": "src/application/session-store.js",
+      "token": "function renameSession",
+      "test": "tests-node/projects/session-store.test.js",
+      "title": "renames a session title and deletes only the requested inactive session"
+    }
+  },
+  {
+    "name": "Workspace",
+    "type": "TextBox",
+    "gap": "現行の作業領域はセッション配下の相対パスに制限する。旧絶対パスは対応する移行形式だけを正規化する。",
+    "replacement": {
+      "owner": "src/platform/session-workspace-resolver.js",
+      "token": "createSessionWorkspaceResolver",
+      "test": "tests-node/platform/session-workspace-resolver.test.js",
+      "title": "maps legacy PowerShell absolute workspace paths to the current Session workspace after relocation"
+    }
+  },
+  {
+    "name": "BrowseTask",
+    "type": "Button",
+    "gap": "現行では管理されたセッション一覧から選択する。任意のタスクファイルを開く操作はない。",
+    "replacement": {
+      "owner": "src/application/session-store.js",
+      "token": "function listSessions",
+      "test": "tests-node/projects/session-store.test.js",
+      "title": "lists only safe valid sessions and omits local filesystem paths"
+    }
+  },
+  {
+    "name": "BrowseWorkspace",
+    "type": "Button",
+    "gap": "現行では作成時にセッション専用の作業領域を用意する。任意の外部フォルダー選択は提供しない。",
+    "replacement": {
+      "owner": "src/application/session-store.js",
+      "token": "workspaceDirectory: 'workspace'",
+      "test": "tests-node/projects/session-store.test.js",
+      "title": "creates a complete session through a hidden staging directory"
+    }
+  },
+  {
+    "name": "EditCommandPolicy",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"command-policy-details\""
+    }
+  },
+  {
+    "name": "ApproveTaskCommands",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"command-approval-save\""
+    }
+  },
+  {
+    "name": "ModelSettingsTab",
+    "type": "TabItem",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"settings-tab-model-connection\""
+    }
+  },
+  {
+    "name": "ModelFileSelector",
+    "type": "ComboBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"koboldcpp-model-file-list\""
+    }
+  },
+  {
+    "name": "RefreshModels",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"koboldcpp-models-refresh\""
+    }
+  },
+  {
+    "name": "KoboldToggle",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"koboldcpp-start\""
+    }
+  },
+  {
+    "name": "ConnectionProfileSelector",
+    "type": "ComboBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-profile-select\""
+    }
+  },
+  {
+    "name": "ConnectionProfileTest",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-profile-test-connection\""
+    }
+  },
+  {
+    "name": "ConnectionProfileAdd",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-profile-new\""
+    }
+  },
+  {
+    "name": "ConnectionProfileEdit",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-profile-manage-select\""
+    }
+  },
+  {
+    "name": "ConnectionProfileDelete",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-profile-delete\""
+    }
+  },
+  {
+    "name": "TranscriptionModelSelector",
+    "type": "ComboBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"koboldcpp-transcription-model-list\""
+    }
+  },
+  {
+    "name": "EmbeddingModelSelector",
+    "type": "ComboBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"koboldcpp-embedding-model-list\""
+    }
+  },
+  {
+    "name": "ParameterPresetSelector",
+    "type": "ComboBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-parameter-preset-select\""
+    }
+  },
+  {
+    "name": "SaveParameterPreset",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-parameter-preset-save\""
+    }
+  },
+  {
+    "name": "SaveAsParameterPreset",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-parameter-preset-create\""
+    }
+  },
+  {
+    "name": "RenameParameterPreset",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-parameter-preset-rename\""
+    }
+  },
+  {
+    "name": "ReloadParameterPreset",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-parameter-preset-apply\""
+    }
+  },
+  {
+    "name": "DeleteParameterPreset",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-parameter-preset-delete\""
+    }
+  },
+  {
+    "name": "ImportModelParameterPresets",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-parameter-preset-import\""
+    }
+  },
+  {
+    "name": "ThinkingModeToggle",
+    "type": "CheckBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"model-thinking-enabled\""
+    }
+  },
+  {
+    "name": "CoreWorkflowToggle",
+    "type": "CheckBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"core-workflow-enabled\""
+    }
+  },
+  {
+    "name": "WebSearchEnabled",
+    "type": "CheckBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"web-search-enabled\""
+    }
+  },
+  {
+    "name": "WebSearchEndpoint",
+    "type": "TextBox",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"web-search-endpoint\""
+    }
+  },
+  {
+    "name": "ToolsSettingsTab",
+    "type": "TabItem",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"settings-tab-mcp\""
+    }
+  },
+  {
+    "name": "ManageMcpServers",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"mcp-settings-json\""
+    }
+  },
+  {
+    "name": "ManageMcpCredentials",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"mcp-bearer-save\""
+    }
+  },
+  {
+    "name": "ConnectMcpOAuth",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"mcp-oauth-connect\""
+    }
+  },
+  {
+    "name": "RunMcpTool",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"mcp-tool-review\""
+    }
+  },
+  {
+    "name": "ReadMcpResource",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"mcp-resource-read\""
+    }
+  },
+  {
+    "name": "UseMcpPrompt",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"mcp-prompt-get\""
+    }
+  },
+  {
+    "name": "ManageOpenApiServers",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"openapi-settings-json\""
+    }
+  },
+  {
+    "name": "ManageOpenApiCredentials",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"openapi-credential-save\""
+    }
+  },
+  {
+    "name": "RunOpenApiTool",
+    "type": "Button",
+    "target": {
+      "file": "src/electron/index.html",
+      "token": "id=\"openapi-run\""
+    }
+  }
+]

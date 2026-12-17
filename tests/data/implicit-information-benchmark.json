@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "implicit-arithmetic",
+      "split": "development",
+      "language": "en",
+      "intent": "information",
+      "scenario": "implicit_information",
+      "goal": "I keep circling back to why adding two and two gives four, and how the two quantities combine. Explain briefly.",
+      "expected_roles": ["researcher"]
+    }
+  ]
+}

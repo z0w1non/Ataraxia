@@ -41,3 +41,21 @@ test('rejects empty or malformed identity and propagates dependency failure with
   await assert.rejects(application.search({ projectName: '', sessionId: 'S', query: 'query' }), /identity/u);
   assert.equal(calls.some(([kind]) => kind === 'write' || kind === 'run-agent'), false);
 });
+
+test('passes caller cancellation to embedding and does not rank results after cancellation', async () => {
+  const controller = new AbortController();
+  let receivedSignal;
+  const application = createRelatedConversationSearchApplication({
+    conversationApplication: { async getConversation() { return { entries: [{ kind: 'user_query', body: 'saved query' }] }; } },
+    async getEmbeddingProfile() { return { host: '127.0.0.1', port: 5001, embedding_model_id: 'embed-local' }; },
+    async embedTexts(_profile, _texts, { signal }) {
+      receivedSignal = signal;
+      return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    },
+  });
+  const pending = application.search({ projectName: 'P', sessionId: 'S', query: 'query', signal: controller.signal });
+  await new Promise((resolve) => setImmediate(resolve));
+  controller.abort(new DOMException('Search cancelled.', 'AbortError'));
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(receivedSignal, controller.signal);
+});

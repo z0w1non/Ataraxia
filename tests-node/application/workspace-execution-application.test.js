@@ -7,13 +7,16 @@ import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 const testCommandRegex = (pattern, input) => new RegExp(pattern).test(input);
 const hashText = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
-function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_out: false }, onUnsupportedReferenceExtensions = () => {},
+function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_out: false }, runnerError, onUnsupportedReferenceExtensions = () => {},
   onReferenceExtractionFailures = () => {}, getEmbeddingProfile, embedWorkspaceTexts, referenceFile, explicitReferences,
-  paths = createNodePathAdapter() } = {}) {
+  proposedFiles = {}, workspaceFiles = [{ path: 'a.txt', content: 'old' }], paths = createNodePathAdapter() } = {}) {
   const calls = [];
   const resolveWorkspace = async (input) => { calls.push(['resolve', input.projectName, input.sessionId]); return '/synthetic/session/workspace'; };
   const workspaceChanges = {
-    async readWorkspaceFiles(root, limits) { calls.push(['read', root, limits]); return [{ path: 'a.txt', content: 'old' }]; },
+    async readWorkspaceFiles(root, limits) { calls.push(['read', root, limits]); return structuredClone(workspaceFiles); },
+    async inspectWorkspacePaths(_root, paths) {
+      return paths.map((path) => ({ path, exists: workspaceFiles.some((file) => file.path.toLowerCase() === path.toLowerCase()) }));
+    },
     async readWorkspaceReferenceFiles(root, limits) {
       calls.push(['read_references', root, limits]);
       const file = referenceFile ? referenceFile() : { path: 'docs/checklist.md', sha256: 'a'.repeat(64), content_available: true,
@@ -28,7 +31,10 @@ function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_
         content: 'Attach this selected document.', already_in_workspace_snapshot: false, matched_terms: [],
         retrieval_mode: 'explicit_attachment', is_explicit_attachment: true }];
     },
-    async prepareChanges(root, changes) { calls.push(['prepare', root, changes]); return [{ relativePath: changes[0]?.path ?? '' }]; },
+    async prepareChanges(root, changes) { calls.push(['prepare', root, changes]); return changes.map((change) => ({
+      relativePath: change.path, beforeExists: change.action !== 'create', afterExists: change.action !== 'delete',
+      afterBytes: change.action === 'delete' ? null : Buffer.from(proposedFiles[change.path] ?? '', 'utf8'),
+    })); },
     async commitChanges(root, plan, options) { calls.push(['commit', root, plan, options]); return { files_changed: ['a.txt'] }; },
     async finalizeChanges(root) { calls.push(['finalize', root]); },
     async recoverChanges(root) { calls.push(['recover', root]); },
@@ -39,7 +45,8 @@ function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_
     resolveWorkspace, workspaceChanges, paths,
     commandSettings,
     testCommandRegex,
-    processRunner: { async run(command, cwd) { calls.push(['run', cwd, command]); return structuredClone(runnerResult); } },
+    processRunner: { async run(command, cwd, options) { calls.push(['run', cwd, command, options]);
+      if (runnerError) throw runnerError; return structuredClone(runnerResult); } },
     getEmbeddingProfile, embedWorkspaceTexts,
     workspaceSettings: { max_file_bytes: 64, max_total_bytes: 128, reference_max_file_bytes: 1024,
       reference_max_total_bytes: 2048, reference_max_files: 10, ignored_directories: ['.git'] },
@@ -109,8 +116,258 @@ test('projects current workspace evidence into role input and commits a validate
     file_changes: [{ path: 'a.txt' }], commands: [],
   } });
   const committed = await application.commitStageResult({ validation, task: {} });
-  assert.deepEqual(committed, { files_changed: ['a.txt'], commands_run: [] });
+  assert.deepEqual(committed, { files_changed: ['a.txt'], file_operations: [{ path: 'a.txt', action: 'modify' }], commands_run: [] });
   assert.deepEqual(calls.map(([kind]) => kind), ['resolve', 'read', 'resolve', 'prepare', 'commit']);
+});
+
+test('rejects an Executor plan with missing requested headings before commit and accepts complete ordered content', async () => {
+  const task = { goal: 'Create brief.md with the exact headings "Scope", "Risks", and "Recovery" in this order.' };
+  const proposal = { file_changes: [{ path: 'brief.md', action: 'create' }], commands: [] };
+  const rejected = setup({ proposedFiles: { 'brief.md': '# Scope\nText.\n# Recovery\nRollback.' } });
+  await assert.rejects(rejected.application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task, result: proposal }),
+    { code: 'ARTIFACT_HEADINGS_MISSING' });
+  assert.equal(rejected.calls.some(([kind]) => kind === 'commit'), false,
+    '見出し検証に失敗したplanをcommitしてはいけません');
+
+  const accepted = setup({ proposedFiles: { 'brief.md': '# Scope\nText.\n# Risks\nRisk.\n# Recovery\nRollback.' } });
+  const validation = await accepted.application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task, result: proposal });
+  assert.equal(validation.plan[0].relativePath, 'brief.md');
+  assert.equal(accepted.calls.some(([kind]) => kind === 'commit'), false, '検証はcommit前に完了します');
+});
+
+test('validates structured artifact sections by converting them to the exact workspace create diff', async () => {
+  const task = { goal: 'Create brief.md with the headings "Scope" and "Risks" in this order.',
+    constraints: ['Put exactly one bullet under each heading.'] };
+  const proposal = { result: 'prepared', role_text: '作成しました', commands: [],
+    artifact_sections: { Scope: '- Known scope', Risks: '- Unknown risk' } };
+  const { calls, application } = setup({ proposedFiles: { 'brief.md': 'Scope\n- Known scope\nRisks\n- Unknown risk' } });
+  const validation = await application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task, result: proposal });
+  assert.deepEqual(validation.normalizedResult.file_changes[0], {
+    path: 'brief.md', action: 'create', base_hash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    operations: [{ op: 'insert', count: 0, lines: ['Scope', '- Known scope', 'Risks', '- Unknown risk'] }],
+  });
+  assert.deepEqual(calls.find(([kind]) => kind === 'prepare')[2], validation.normalizedResult.file_changes);
+  assert.equal(calls.some(([kind]) => kind === 'commit'), false);
+});
+
+test('rejects missing paths, excess lines, and unlabeled bullets before workspace commit', async () => {
+  const proposal = { file_changes: [{ path: 'brief.md', action: 'create' }], commands: [] };
+  const cases = [
+    { task: { goal: 'Create docs/required.md.' }, content: 'content', code: 'ARTIFACT_PATH_MISSING' },
+    { task: { goal: 'Create brief.md with at most 2 lines.' }, content: 'one\ntwo\nthree', code: 'ARTIFACT_LINE_LIMIT_EXCEEDED' },
+    { task: { goal: 'Create brief.md and prefix every bullet with "Finding:".' }, content: '- unlabeled', code: 'ARTIFACT_BULLET_LABEL_INVALID' },
+    { task: { goal: 'Create brief.md with exactly 2 bullets.' }, content: '- one\n- two\n- three', code: 'ARTIFACT_BULLET_COUNT_INVALID' },
+    { task: { goal: 'Create brief.md.' }, content: 'content', action: 'modify', code: 'ARTIFACT_ACTION_INVALID' },
+  ];
+  for (const item of cases) {
+    const setupResult = setup({ proposedFiles: { 'brief.md': item.content } });
+    const candidate = item.action ? { ...proposal, file_changes: [{ path: 'brief.md', action: item.action }] } : proposal;
+    await assert.rejects(setupResult.application.validateStageResult({ projectName: 'Research',
+      sessionId: 'session-a', task: item.task, result: candidate }), { code: item.code });
+    assert.equal(setupResult.calls.some(([kind]) => kind === 'commit'), false, `${item.code}後にcommitしない`);
+    if (item.code === 'ARTIFACT_ACTION_INVALID') assert.equal(setupResult.calls.some(([kind]) => kind === 'prepare'), false);
+  }
+});
+
+test('参照ファイルの変更を要求せず明示された作成だけをcommit前に検証する', async () => {
+  const task = { goal: 'Create docs/summary.md using docs/source.md as a reference.' };
+  const proposal = { file_changes: [{ path: 'docs/summary.md', action: 'create' }], commands: [] };
+  const accepted = setup({ proposedFiles: { 'docs/summary.md': 'Summary' } });
+  const validation = await accepted.application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task, result: proposal });
+  assert.equal(validation.plan[0].relativePath, 'docs/summary.md');
+  assert.equal(accepted.calls.some(([kind]) => kind === 'commit'), false);
+
+  for (const changes of [[], [{ path: 'docs/summary.md', action: 'modify' }],
+    [...proposal.file_changes, { path: 'docs/source.md', action: 'modify' }]]) {
+    const rejected = setup();
+    await assert.rejects(rejected.application.validateStageResult({ projectName: 'Research', sessionId: 'session-a',
+      task, result: { file_changes: changes, commands: [] } }),
+    (error) => ['ARTIFACT_CHANGE_COUNT_INVALID', 'ARTIFACT_ACTION_INVALID'].includes(error.code));
+    assert.equal(rejected.calls.some(([kind]) => kind === 'prepare' || kind === 'commit'), false);
+  }
+});
+
+test('変更禁止ファイルへの操作はworkspace準備前に拒否する', async () => {
+  const { application, calls } = setup();
+  await assert.rejects(application.validateStageResult({ projectName: 'Research', sessionId: 'session-a',
+    task: { goal: 'Do not modify README.md.' },
+    result: { file_changes: [{ path: 'README.md', action: 'modify' }], commands: [] } }),
+  { code: 'ARTIFACT_ACTION_FORBIDDEN' });
+  assert.deepEqual(calls, []);
+});
+
+test('指定範囲の箇条書きラベル違反を適用前と再検証時に拒否する', async () => {
+  const task = { goal: 'Create brief.md with headings "Scope", "Risks", and "Plan".',
+    constraints: ['Put exactly one bullet under each heading.', '第1〜第2見出しの箇条書きの冒頭に「提案:」を付ける。'] };
+  const content = '# Scope\n- 提案: 範囲\n# Risks\n- リスク\n# Plan\n- 計画';
+  const { application, calls } = setup({ proposedFiles: { 'brief.md': content },
+    workspaceFiles: [{ path: 'brief.md', content_available: true, content }] });
+  await assert.rejects(application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task,
+    result: { file_changes: [{ path: 'brief.md', action: 'create' }], commands: [] } }),
+  { code: 'ARTIFACT_BULLET_LABEL_INVALID' });
+  assert.equal(calls.some(([kind]) => kind === 'commit'), false);
+  const verified = await application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a', task,
+    state: { history: [{ role: 'executor', status: 'complete', files_changed: ['brief.md'],
+      file_operations: [{ path: 'brief.md', action: 'create' }] }] },
+    result: { verified: true, findings: [], evidence: ['[request-criterion-1] checked brief.md',
+      '[request-criterion-2] checked heading bullet labels', '[request-criterion-3] checked scope'] } });
+  assert.equal(verified.verified, false);
+  assert.match(verified.findings.join(' '), /Risks/u);
+});
+
+test('日本語の検証証拠に隣接する要求ファイル名を実ファイルと照合する', async () => {
+  const task = { goal: 'Fix discount_pricing.py. Add test_discount_pricing.py with a regression assertion.' };
+  const { application } = setup({ workspaceFiles: [
+    { path: 'discount_pricing.py', content_available: true, content: 'return subtotal_cents - subtotal_cents * discount_percent // 100' },
+    { path: 'test_discount_pricing.py', content_available: true, content: 'assert discounted_cents(200, 10) == 180' },
+  ] });
+  const result = await application.validateVerifierResult({ task, state: { history: [{ role: 'executor', status: 'complete',
+    files_changed: ['discount_pricing.py', 'test_discount_pricing.py'], file_operations: [
+      { path: 'discount_pricing.py', action: 'modify' }, { path: 'test_discount_pricing.py', action: 'create' },
+    ] }] }, result: { verified: true, findings: [], evidence: [
+      "[request-criterion-1] discount_pricing.py内の計算式が修正され、test_discount_pricing.py内の 'assert discounted_cents(200, 10) == 180' を確認した。",
+      '[request-criterion-2] test_discount_pricing.pyに回帰アサーションを追加した。',
+    ] } });
+  assert.equal(result.verified, true, JSON.stringify(result.findings));
+  assert.ok(result.evidence.some((entry) => entry.includes('test_discount_pricing.py')));
+});
+
+test('verifier local checks normalize unsupported success and append current artifact evidence', async () => {
+  const committed = (path, action) => ({ history: [{ role: 'executor', status: 'complete',
+    files_changed: [path], file_operations: [{ path, action }] }] });
+  const task = { goal: 'Update docs/report.md with the exact heading "Summary" and at most 3 lines.' };
+  const { application } = setup({ workspaceFiles: [{ path: 'docs/report.md', content_available: true,
+    content: '# Summary\nResult.\n' }] });
+  const verified = await application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a', task,
+    state: committed('docs/report.md', 'modify'),
+    input: { phase_data: { files_changed: ['docs/report.md'], file_operations: [{ path: 'docs/report.md', action: 'modify' }] } },
+    result: { verified: true, findings: [], evidence: ['[request-criterion-1] docs/report.md contains Summary in 2 lines'] } });
+  assert.equal(verified.verified, true);
+  assert.ok(verified.evidence.some((entry) => entry.includes('docs/report.md')));
+  assert.ok(verified.evidence.some((entry) => entry.includes('Summary') && entry.includes('line 1')));
+  assert.ok(verified.evidence.some((entry) => entry.startsWith('[artifact-path-1] docs/report.md:')));
+  assert.ok(verified.evidence.some((entry) => entry.startsWith('[artifact-heading-1] docs/report.md:')));
+  assert.ok(verified.evidence.some((entry) => entry.startsWith('[artifact-line-limit] docs/report.md:')));
+
+  const invalid = setup({ workspaceFiles: [{ path: 'docs/report.md', content_available: true, content: '# Other\n' }] });
+  const rejected = await invalid.application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a', task,
+    state: committed('docs/report.md', 'modify'),
+    input: { phase_data: { files_changed: ['docs/report.md'], file_operations: [{ path: 'docs/report.md', action: 'modify' }] } },
+    result: { verified: true, findings: [], evidence: ['[request-criterion-1] docs/report.md contains Summary in 2 lines'] } });
+  assert.equal(rejected.verified, false);
+  assert.match(rejected.findings.join(' '), /Summary/u);
+
+  const wrongOperation = setup({ workspaceFiles: [{ path: 'docs/report.md', content_available: true, content: '# Summary\nResult.\n' }] });
+  const operationRejected = await wrongOperation.application.validateVerifierResult({ projectName: 'Research',
+    state: committed('docs/report.md', 'create'),
+    sessionId: 'session-a', task, input: { phase_data: { files_changed: ['docs/report.md'],
+      file_operations: [{ path: 'docs/report.md', action: 'create' }] } },
+    result: { verified: true, findings: [], evidence: ['[request-criterion-1] docs/report.md contains Summary in 2 lines'] } });
+  assert.equal(operationRejected.verified, false);
+  assert.match(operationRejected.findings.join(' '), /modify/u);
+
+  const deleted = setup({ workspaceFiles: [] });
+  const deletionVerified = await deleted.application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a',
+    state: committed('docs/obsolete.md', 'delete'),
+    task: { goal: 'Delete docs/obsolete.md.' },
+    input: { phase_data: { files_changed: ['docs/obsolete.md'],
+      file_operations: [{ path: 'docs/obsolete.md', action: 'delete' }] } },
+    result: { verified: true, findings: [], evidence: ['[request-criterion-1] docs/obsolete.md no longer exists'] } });
+  assert.equal(deletionVerified.verified, true);
+  assert.ok(deletionVerified.evidence.some((item) => item.startsWith('[artifact-operation-1] docs/obsolete.md: committed delete')));
+});
+
+test('Verifierの証拠が別ファイルだけを指す場合は実ファイルがあっても肯定しない', async () => {
+  const { application } = setup({ workspaceFiles: [{ path: 'brief.md', content_available: true, content: '# Scope\n' }] });
+  const result = await application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a',
+    task: { goal: 'Create brief.md with heading "Scope".' },
+    state: { history: [{ role: 'executor', status: 'complete', files_changed: ['brief.md'],
+      file_operations: [{ path: 'brief.md', action: 'create' }] }] },
+    result: { verified: true, findings: [], evidence: ['[request-criterion-1] other.md contains Scope.'] } });
+  assert.equal(result.verified, false);
+  assert.match(result.findings.join(' '), /brief\.md/u);
+});
+
+test('Verifierの成果物証拠は同名の別パスや拡張子の追加を許可しない', async () => {
+  const { application } = setup({ workspaceFiles: [{ path: 'docs/brief.md', content_available: true, content: '# Scope\n' }] });
+  const task = { goal: 'Create docs/brief.md with heading "Scope".' };
+  const state = { history: [{ role: 'executor', status: 'complete', files_changed: ['docs/brief.md'],
+    file_operations: [{ path: 'docs/brief.md', action: 'create' }] }] };
+  for (const path of ['other/docs/brief.md', 'docs/brief.md.bak', 'docs/brief.md/child', '../docs/brief.md', 'docs/brief.md2']) {
+    const result = await application.validateVerifierResult({ task, state,
+      result: { verified: true, findings: [], evidence: ['[request-criterion-1] ' + path + ' contains Scope'] } });
+    assert.equal(result.verified, false, path);
+  }
+  for (const path of ['docs/brief.md.', '`./docs/brief.md`', '「docs/brief.md」', 'docs\\brief.md:']) {
+    const result = await application.validateVerifierResult({ task, state,
+      result: { verified: true, findings: [], evidence: ['[request-criterion-1] ' + path + ' contains Scope'] } });
+    assert.equal(result.verified, true, path);
+  }
+});
+
+test('Verifierは途中のReviewerを越えて同じCore実行の確定済み変更を検査する', async () => {
+  const { application } = setup({ workspaceFiles: [{ path: 'docs/report.md', content_available: true, content: '# Summary\n' }] });
+  const task = { goal: 'Update docs/report.md with the exact heading "Summary".' };
+  const result = { verified: true, findings: [], evidence: ['[request-criterion-1] docs/report.md contains Summary'] };
+  const executor = { role: 'executor', status: 'complete', files_changed: ['docs/report.md'],
+    file_operations: [{ path: 'docs/report.md', action: 'modify' }] };
+  const reviewer = { role: 'reviewer', status: 'complete', files_changed: [], file_operations: [] };
+  const verified = await application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a', task,
+    state: { history: [{ role: 'core', status: 'complete' }, executor, reviewer] },
+    input: { phase_data: { files_changed: [], file_operations: [] } }, result });
+  assert.equal(verified.verified, true);
+  assert.ok(verified.evidence.some((item) => item.startsWith('[artifact-operation-1] docs/report.md: committed modify')));
+  const stale = await application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a', task,
+    state: { history: [executor, { role: 'core', status: 'complete' }, reviewer] },
+    input: { phase_data: { files_changed: ['docs/report.md'], file_operations: executor.file_operations } }, result });
+  assert.equal(stale.verified, false, '前のCore実行の変更を流用しない');
+});
+
+test('削除後に再作成されたファイルを削除済みとして検証しない', async () => {
+  const { application } = setup({ workspaceFiles: [{ path: 'docs/obsolete.md', content_available: true, content: 'recreated' }] });
+  const state = { history: [{ role: 'executor', status: 'complete', files_changed: ['docs/obsolete.md'],
+    file_operations: [{ path: 'docs/obsolete.md', action: 'delete' }] }] };
+  const result = await application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a',
+    task: { goal: 'Delete docs/obsolete.md.' }, state, result: { verified: true, findings: [],
+      evidence: ['[request-criterion-1] docs/obsolete.md was deleted'] } });
+  assert.equal(result.verified, false);
+  assert.match(result.findings.join(' '), /docs\/obsolete\.md/u);
+});
+
+test('verifier cannot accept success without evidence for every supplied planner criterion', async () => {
+  const { application, calls } = setup();
+  const state = { history: [{ role: 'planner', status: 'complete',
+    result: { success_criteria: ['Check the result', 'Check the test outcome'] } }] };
+  const task = { goal: 'Review the result', constraints: ['Include sources'] };
+  const rejected = await application.validateVerifierResult({ task, state,
+    result: { verified: true, findings: [], evidence: ['[plan-criterion-1] inspected result'] } });
+  assert.equal(rejected.verified, false);
+  assert.match(rejected.findings.join(' '), /plan-criterion-2/u);
+  assert.equal(calls.length, 0, 'missing criterion evidence must be rejected before workspace access');
+  const incomplete = await application.validateVerifierResult({ task, state,
+    result: { verified: true, findings: [], evidence: ['[plan-criterion-1] inspected result', '[plan-criterion-2] exit 0'] } });
+  assert.equal(incomplete.verified, false);
+  assert.match(incomplete.findings.join(' '), /request-criterion-2/u);
+  assert.deepEqual(calls, []);
+  const accepted = await application.validateVerifierResult({ task, state,
+    result: { verified: true, findings: [], evidence: ['[plan-criterion-1] inspected result', '[plan-criterion-2] exit 0',
+      '[request-criterion-1] reviewed result', '[request-criterion-2] sources present'] } });
+  assert.equal(accepted.verified, true);
+});
+
+test('verifier without a planner must cover the request and each explicit constraint', async () => {
+  const { application, calls } = setup();
+  const task = { goal: 'Write a report', constraints: ['Include sources'] };
+  const state = { history: [{ role: 'core', status: 'complete' }] };
+  const rejected = await application.validateVerifierResult({ task, state,
+    result: { verified: true, findings: [], evidence: ['[request-criterion-1] report exists'] } });
+  assert.equal(rejected.verified, false);
+  assert.match(rejected.findings.join(' '), /request-criterion-2/u);
+  assert.deepEqual(calls, []);
+  const accepted = await application.validateVerifierResult({ task, state,
+    result: { verified: true, findings: [], evidence: ['[request-criterion-1] report exists',
+      '[request-criterion-2] sources section exists'] } });
+  assert.equal(accepted.verified, true);
 });
 
 test('adds persisted knowledge evidence only to eligible role input and propagates retrieval failures', async () => {
@@ -229,7 +486,8 @@ test('validates commands before file changes and executes them under the retaine
     file_changes: [{ path: 'a.txt' }], commands: [{ command_id: 'git_status', arguments: ['status'] }],
   } });
   const committed = await application.commitStageResult({ validation, task });
-  assert.deepEqual(committed, { files_changed: ['a.txt'], commands_run: [{ command_id: 'git_status', exit_code: 0, timed_out: false }] });
+  assert.deepEqual(committed, { files_changed: ['a.txt'], file_operations: [{ path: 'a.txt', action: 'modify' }],
+    commands_run: [{ command_id: 'git_status', exit_code: 0, timed_out: false }] });
   assert.deepEqual(calls.map(([kind]) => kind), ['resolve', 'prepare', 'commit', 'run', 'finalize']);
   assert.deepEqual(calls[2][3], { retainJournal: true });
 });
@@ -249,6 +507,20 @@ test('recovers the workspace journal and fails when an approved process exits un
 
   await assert.rejects(application.commitStageResult({ validation, task }), { code: 'PROCESS_EXIT_UNSUCCESSFUL' });
   assert.deepEqual(calls.map(([kind]) => kind), ['resolve', 'prepare', 'commit', 'run', 'recover']);
+});
+
+test('停止信号を承認済みコマンドへ渡し、終了を確認できない場合は復元を開始しない', async () => {
+  const error = Object.assign(new Error('Process tree did not close.'), { code: 'PROCESS_TERMINATION_UNCONFIRMED' });
+  const { calls, application } = setup({ runnerError: error });
+  const task = { approved_command_ids: ['git_status'], approved_command_policy_hashes: {
+    git_status: hashText(JSON.stringify({ id: 'git_status', executable: 'git', arguments_regex: '^status$', timeout_seconds: 5 })),
+  } };
+  const validation = await application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task,
+    result: { file_changes: [{ path: 'a.txt' }], commands: [{ command_id: 'git_status', arguments: ['status'] }] } });
+  const controller = new AbortController();
+  await assert.rejects(application.commitStageResult({ validation, task, signal: controller.signal }), error);
+  assert.equal(calls.find(([kind]) => kind === 'run')[3].signal, controller.signal);
+  assert.equal(calls.some(([kind]) => kind === 'recover'), false);
 });
 
 test('recovers the workspace journal and fails when an approved process times out', async () => {

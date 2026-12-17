@@ -15,6 +15,7 @@ export function createConversationApplication(conversationStore, { activeSession
       || typeof conversationStore?.setCandidateFavorite !== 'function'
       || typeof conversationStore?.setCandidateSnapshot !== 'function'
       || typeof conversationStore?.setEntryVisibility !== 'function'
+      || typeof conversationStore?.setUserQuery !== 'function'
       || typeof conversationStore?.addAssistantReport !== 'function') {
     throw new TypeError('Conversation application requires a conversation store.');
   }
@@ -23,6 +24,26 @@ export function createConversationApplication(conversationStore, { activeSession
     throw new TypeError('Conversation visibility requires a session lock port.');
   }
   const activeSessions = activeSessionRegistry;
+  async function selectImportedCandidate(projectName, sessionId, entryIndex, entryId, expectedBody, candidateId) {
+    const key = `${String(projectName).toLowerCase()}\0${sessionId}`;
+    if (activeSessions.has(key)) {
+      throw Object.assign(new Error('Imported response cannot change during a session workflow.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
+    }
+    activeSessions.add(key);
+    let release;
+    try {
+      if (acquireSessionExecutionLock) {
+        release = await acquireSessionExecutionLock({ projectName, sessionId });
+        if (typeof release !== 'function') throw new TypeError('Session lock port must return a release function.');
+      }
+      return toConversationView(await conversationStore.selectImportedCandidate(
+        projectName, sessionId, entryIndex, entryId, expectedBody, candidateId,
+      ));
+    } finally {
+      try { if (release) await release(); }
+      finally { activeSessions.delete(key); }
+    }
+  }
   async function setEntryVisibility(projectName, sessionId, entryIndex, expectedKind, expectedBody, includedInContext) {
     const key = `${String(projectName).toLowerCase()}\0${sessionId}`;
     if (activeSessions.has(key)) {
@@ -42,17 +63,51 @@ export function createConversationApplication(conversationStore, { activeSession
       finally { activeSessions.delete(key); }
     }
   }
+  async function setUserQuery(projectName, sessionId, entryIndex, expectedBody, body) {
+    const key = `${String(projectName).toLowerCase()}\0${sessionId}`;
+    if (activeSessions.has(key)) {
+      throw Object.assign(new Error('A user query cannot change during a session workflow.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
+    }
+    activeSessions.add(key);
+    let release;
+    try {
+      if (acquireSessionExecutionLock) {
+        release = await acquireSessionExecutionLock({ projectName, sessionId });
+        if (typeof release !== 'function') throw new TypeError('Session lock port must return a release function.');
+      }
+      return toConversationView(await conversationStore.setUserQuery(projectName, sessionId, entryIndex, expectedBody, body));
+    } finally {
+      try { if (release) await release(); }
+      finally { activeSessions.delete(key); }
+    }
+  }
   return Object.freeze({
     async getConversation(projectName, sessionId) {
       return toConversationView(await conversationStore.getConversation(projectName, sessionId));
     },
+    async restoreConversation(projectName, sessionId, conversation) {
+      if (typeof conversationStore.restoreConversation !== 'function') {
+        throw new TypeError('Conversation store does not support transactional conversation restoration.');
+      }
+      return toConversationView(await conversationStore.restoreConversation(projectName, sessionId, conversation));
+    },
     async addRequest(projectName, sessionId, body, options) {
       return toConversationView(await conversationStore.addRequest(projectName, sessionId, body, options));
     },
+    ...(typeof conversationStore.submitRequest === 'function' ? {
+      async submitRequest(projectName, sessionId, body, options, beforeCommit) {
+        return toConversationView(await conversationStore.submitRequest(projectName, sessionId, body, options, beforeCommit));
+      },
+    } : {}),
+    ...(typeof conversationStore.recoverRequestTransaction === 'function' ? {
+      recoverRequestTransaction: (...args) => conversationStore.recoverRequestTransaction(...args),
+    } : {}),
     async updateRequestStatus(projectName, sessionId, requestId, status, options) {
       return toConversationView(await conversationStore.updateRequestStatus(projectName, sessionId, requestId, status, options));
     },
     setEntryVisibility,
+    selectImportedCandidate,
+    setUserQuery,
     async setCandidateFavorite(projectName, sessionId, requestId, candidateId, isFavorite) {
       return toConversationView(await conversationStore.setCandidateFavorite(
         projectName, sessionId, requestId, candidateId, isFavorite,
@@ -63,8 +118,9 @@ export function createConversationApplication(conversationStore, { activeSession
         projectName, sessionId, requestId, candidateId, manifestName, snapshotRevision,
       ));
     },
-    async addAssistantReport(projectName, sessionId, requestId, responseText, workflowResult) {
-      return toConversationView(await conversationStore.addAssistantReport(projectName, sessionId, requestId, responseText, workflowResult));
+    async addAssistantReport(projectName, sessionId, requestId, responseText, workflowResult, generationMetadata) {
+      return toConversationView(await conversationStore.addAssistantReport(projectName, sessionId, requestId, responseText,
+        workflowResult, generationMetadata));
     },
     async addComparedCandidate(projectName, sessionId, requestId, sourceCandidateId, responseText, generationMetadata,
       candidateId, snapshotReference) {

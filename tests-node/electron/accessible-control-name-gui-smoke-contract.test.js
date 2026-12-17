@@ -28,9 +28,11 @@ test('可視Electron smokeは表示中の操作コントロールのアクセシ
     && source.includes('mountedDom.unnamed.length === 0'),
     '閉じたdetailsとdialogを含むDOM内全操作要素も監査してください');
   assert.ok(source.includes('accessibleNameAudit'), '失敗診断へ監査結果を含めてください');
-  assert.ok(source.includes('Accessibility.getFullAXTree') && source.includes('summarizeAccessibilityTree'),
+  const capture = await readFile(new URL('../../src/electron/gui-smoke-accessibility.js', import.meta.url), 'utf8');
+  assert.ok(capture.includes('Accessibility.getFullAXTree') && capture.includes('summarizeAccessibilityTree')
+    && source.includes('captureGuiAccessibilityAudit(mainWindow.webContents)'),
     'Chromiumが公開する実Accessibility Treeを監査してください');
-  assert.ok(source.includes('summarizeNavigationLandmarks')
+  assert.ok(capture.includes('summarizeNavigationLandmarks')
     && source.includes('mainView.navigationLandmarks.count === 1')
     && source.includes('mainView.navigationLandmarks.unnamedCount === 0')
     && source.includes('settingsView.navigationLandmarks.count === 1')
@@ -39,6 +41,8 @@ test('可視Electron smokeは表示中の操作コントロールのアクセシ
   assert.ok(source.includes('chromiumAccessibilityAudit.mainView.unnamed.length === 0')
     && source.includes('chromiumAccessibilityAudit.settingsView.unnamed.length === 0'),
     '主画面と設定画面の実アクセシブル名を受け入れ判定へ含めてください');
+  assert.ok(source.includes('assessGuiAccessibilityAudit(result.accessibilityAudit)'),
+    '非表示版でも実Accessibility Treeの判定を必須にしてください');
   assert.ok(source.includes('chromiumAccessibilityAudit.dialogs.length === chromiumAccessibilityAudit.expectedDialogIds.length')
     && source.includes('dialog.interactive.unnamed.length === 0')
     && source.includes('dialog.dialogNames.length === 1'),

@@ -41,7 +41,7 @@ test('GUI smokeは削除確認dialogのcancel focusが復帰するまで削除�
   const start = main.indexOf('const projectDeletionCompletion = await mainWindow.webContents.executeJavaScript');
   const end = main.indexOf('const projectDeleteDirectoryAbsent', start);
   const flow = main.slice(start, end);
-  assert.match(flow, /if \(projectActionsMenu && !projectActionsMenu\.matches\(':popover-open'\)\) trigger\?\.click\(\);[\s\S]{0,300}deleteAction\?\.click\(\);[\s\S]{0,250}const confirmationFocusDeadline = Date\.now\(\) \+ 1000;[\s\S]{0,260}document\.activeElement !== document\.querySelector\('#project-delete-cancel'\)/u,
+  assert.match(flow, /if \(projectActionsMenu && !projectActionsMenu\.matches\(':popover-open'\)\) trigger\?\.click\(\);[\s\S]{0,1000}deleteAction\?\.click\(\);[\s\S]{0,250}const confirmationFocusDeadline = Date\.now\(\) \+ 1000;[\s\S]{0,260}document\.activeElement !== document\.querySelector\('#project-delete-cancel'\)/u,
     '取消後にProject操作menuを再度開いて削除actionを選び、native autofocusを待ってください');
   assert.match(flow, /if \(confirmationRefocusedCancel\) document\.querySelector\('#project-delete-confirm'\)\.click\(\)/u,
     'cancelにfocusできない確認dialogでは破壊操作を続行しないでください');

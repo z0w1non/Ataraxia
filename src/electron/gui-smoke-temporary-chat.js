@@ -1,0 +1,64 @@
+export async function inspectTemporaryChat(projectName, sessionId) {
+  const selectedConversationBeforeTemporaryChat = await window.ataraxia.conversation.get(projectName, sessionId);
+  const setValue = (selector, value) => {
+    const input = document.querySelector(selector);
+    if (!input || input.disabled || input.readOnly) throw new Error('GUI smoke input is unavailable: ' + selector);
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+          const temporaryBoundaryBefore = await window.ataraxiaGuiSmoke.getTemporaryChatBoundary(sessionId);
+          const temporaryDialog = document.querySelector('#temporary-chat-dialog');
+          document.querySelector('#temporary-chat-open').click();
+          const temporaryOpenDeadline = Date.now() + 3000;
+          while (Date.now() < temporaryOpenDeadline && !temporaryDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const temporaryStartsEmpty = temporaryDialog.open && document.querySelector('#temporary-chat-messages').children.length === 0;
+          setValue('#temporary-chat-request', 'Temporary chat smoke request');
+          document.querySelector('#temporary-chat-send').click();
+          const temporaryReplyDeadline = Date.now() + 5000;
+          while (Date.now() < temporaryReplyDeadline && document.querySelector('#temporary-chat-messages').children.length < 2) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const temporaryReplyShown = document.querySelector('#temporary-chat-messages').textContent.includes('Synthetic temporary chat reply 1');
+          document.querySelector('#temporary-chat-close').click();
+          const temporaryCloseDeadline = Date.now() + 3000;
+          while (Date.now() < temporaryCloseDeadline && temporaryDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const temporaryBoundaryAfter = await window.ataraxiaGuiSmoke.getTemporaryChatBoundary(sessionId);
+          const sideButton = document.querySelector('#side-chat-open');
+          const sideButtonEnabled = !sideButton.disabled;
+          const sideDetails = document.querySelector('#side-chat-details');
+          if (!sideDetails.open) sideDetails.querySelector(':scope > summary')?.click();
+          sideButton.click();
+          const sideOpenDeadline = Date.now() + 3000;
+          while (Date.now() < sideOpenDeadline && !temporaryDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const sideChatSeeded = temporaryDialog.open
+            && document.querySelector('#temporary-chat-title').textContent === 'サイドチャット'
+            && document.querySelector('#temporary-chat-messages').textContent.includes('Synthetic GUI conversation request')
+            && document.querySelector('#temporary-chat-messages').textContent.includes('合成GUIスモークの最終回答');
+          setValue('#temporary-chat-request', 'Side chat follow-up');
+          document.querySelector('#temporary-chat-send').click();
+          const sideReplyDeadline = Date.now() + 5000;
+          while (Date.now() < sideReplyDeadline && !document.querySelector('#temporary-chat-messages').textContent.includes('Synthetic temporary chat reply 2')) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const sideChatReplyShown = document.querySelector('#temporary-chat-messages').textContent.includes('Synthetic temporary chat reply 2');
+          document.querySelector('#temporary-chat-close').click();
+          const sideCloseDeadline = Date.now() + 3000;
+          while (Date.now() < sideCloseDeadline && temporaryDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+          const sideBoundaryAfter = await window.ataraxiaGuiSmoke.getTemporaryChatBoundary(sessionId);
+          const temporaryChatPreservedSessionState = JSON.stringify(temporaryBoundaryBefore.hashes)
+            === JSON.stringify(temporaryBoundaryAfter.hashes)
+            && JSON.stringify(temporaryBoundaryBefore.hashes) === JSON.stringify(sideBoundaryAfter.hashes);
+          const temporaryChatDidNotStartWorkflow = temporaryBoundaryBefore.workflowExecutions === temporaryBoundaryAfter.workflowExecutions
+            && temporaryBoundaryBefore.workflowExecutions === sideBoundaryAfter.workflowExecutions;
+          const selectedConversationAfterTemporaryChat = await window.ataraxia.conversation.get(
+            projectName, sessionId,
+          );
+          const temporaryChatPreservedConversation = JSON.stringify(selectedConversationAfterTemporaryChat.entries)
+            === JSON.stringify(selectedConversationBeforeTemporaryChat.entries);
+  const temporaryChatVisible = temporaryStartsEmpty && temporaryReplyShown && !temporaryDialog.open;
+  const sideChatVisible = sideButtonEnabled && sideChatSeeded && sideChatReplyShown && !temporaryDialog.open;
+  return { temporaryChatVisible, sideChatVisible, temporaryChatPreservedConversation, temporaryChatPreservedSessionState,
+    temporaryChatDidNotStartWorkflow, temporaryChatContextReachedLocalModel: sideChatReplyShown,
+    passed: Boolean(temporaryChatVisible && sideChatVisible && temporaryChatPreservedConversation
+      && temporaryChatPreservedSessionState && temporaryChatDidNotStartWorkflow) };
+}

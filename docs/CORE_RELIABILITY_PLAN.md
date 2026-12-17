@@ -2,6 +2,8 @@
 
 > **計画状態:** 未完了作業の管理先は[`統合開発計画`](DEVELOPMENT_PLAN.md)。以下は測定条件・結果を保持する履歴資料であり、残件は現状を再監査してから統合計画へ反映する。
 
+2026-12-15再監査で、旧保留集合の設定タイムアウト変更（hold-014）と開発集合（dev-015）、互換性評価後の変更（hold-018）と開発集合（dev-019）などの意味上の重複を確認した。旧保留41件を開発集合へ移し、`original_split` に元の区分を残した。現行86件はすべて開発用であり、独立した保留評価の根拠には使わない。新しい保留集合には意味カテゴリの重複検査と独立レビューが必要となる。以下の過去の測定値は当時の区分による履歴である。
+
 ## 目的
 
 Coreが依頼に合うロール列を生成し、構造的に安全な実行へつなげる安定性と、表現・言語・分野が変わっても機能する汎用性を測定し、確認できた範囲を明示する。対象要求は `REQ-012`、`REQ-013`、`REQ-015`。要求資料は変更しない。
@@ -759,3 +761,10 @@ Security Reviewer用の開発集合 `tests/data/security-review-benchmark-2026-1
 #### Node実モデルWorkflow E2E runner
 
 `tests-node/run-koboldcpp-workflow-e2e.js`はNode Core Workflow ApplicationからKoboldCpp process、実completion HTTP、role executionまでを接続する明示実行runnerである。期待role列に対し、生提案・正規化後のrole列・実行済みwork role列を別々に保存し、Workflow完走、Reporter回答、指定された日本語回答gate、Verifier結果を測定artifactへ保存する。測定artifactはmodel・KoboldCpp executable・benchmarkのSHA-256、seed、生成設定、case単位の時間、role結果および合成workspace生成物の内容とhashを含む。実行には絶対pathの `ATARAXIA_KOBOLDCPP_EXECUTABLE` と `ATARAXIA_KOBOLDCPP_MODEL` が必要であり、通常suiteからは起動しない。Windows NodeでのCLI・契約・全suiteは確認済みだが、この時点で実model実行とartifact生成、macOS/Linux、remote CIは未確認。
+### 保留評価のレビュー証拠形式
+
+保留ケースを実測するときは `tests/data/core-reviews/index.json` に `schema_version: 1` と `reviews` 配列を用意する。各記録は `id`、`case_id`、`author`、`reviewer`、`decision`、`reviewed_at`、`case_sha256` を持つ。ケースの `independent_review.evidence` は記録の `id` を参照する。承認済み記録の `decision` は `approved`、日時はUTCのISO形式とする。
+
+`case_sha256` は `coreWorkflowReviewPayload` が返すUTF-8文字列のSHA-256小文字16進表記とする。対象はID、分割、言語、意図、依頼文、期待ロール、ヒント、意味分類、作成者である。変更後は再レビューが必要となる。読み込み時に記録の欠落、重複参照、作成者とレビュー者の一致、内容の不一致を拒否する。
+
+記録の整合性はレビュー者の本人性や意味上の独立性を証明しない。実際の独立レビューと意味分類の確認を経て記録する。現時点の既存集合は開発用のままとする。

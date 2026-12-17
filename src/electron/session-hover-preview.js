@@ -50,6 +50,7 @@ export function connectSessionHoverPreview({ root, tooltip, loadConversation, la
         if (currentRevision !== revision) return;
         tooltip.dataset.state = 'unavailable';
         tooltip.textContent = stateLabels.unavailable;
+        position(target);
         return;
       }
       if (currentRevision !== revision || tooltip.hidden) return;
@@ -57,16 +58,19 @@ export function connectSessionHoverPreview({ root, tooltip, loadConversation, la
       try { preview = getSessionPreview(conversation); } catch {
         tooltip.dataset.state = 'unavailable';
         tooltip.textContent = stateLabels.unavailable;
+        position(target);
         return;
       }
       if (preview.items.length === 0) {
         tooltip.dataset.state = 'empty';
         tooltip.textContent = stateLabels.empty;
+        position(target);
         return;
       }
       tooltip.dataset.state = 'ready';
       tooltip.textContent = preview.items.map(({ kind, text }) =>
         `${kind === 'user' ? stateLabels.request : stateLabels.response}: ${text}`).join('\n');
+      position(target);
     }, 0);
   }
 

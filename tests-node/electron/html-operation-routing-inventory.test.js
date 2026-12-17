@@ -197,6 +197,27 @@ function hasTextComparisonAdapterBinding(controlId, sources) {
 }
 
 function hasSharedInputAdapterBinding(controlId, sources) {
+  if (controlId === 'operation-toast-copy') {
+    const caller = sources.some(({ name, source }) => name === 'project-ui.js'
+      && /initializeOperationToast\(projectStatus,\s*window,\s*\{[\s\S]{0,300}copyButton:\s*document\.querySelector\('#operation-toast-copy'\)/u.test(source));
+    const adapter = sources.some(({ name, source }) => name === 'operation-toast.js'
+      && /copyButton\.addEventListener\('click',\s*copy\)/u.test(source));
+    return caller && adapter;
+  }
+  if (controlId === 'conversation-scroll-latest') {
+    const caller = sources.some(({ name, source }) => name === 'project-ui.js'
+      && /connectConversationLatestAction\(\{[\s\S]{0,200}button:\s*document\.querySelector\('#conversation-scroll-latest'\)/u.test(source));
+    const adapter = sources.some(({ name, source }) => name === 'conversation-latest-action.js'
+      && /button\.addEventListener\('click',\s*scrollToLatest\)/u.test(source));
+    return caller && adapter;
+  }
+  if (controlId === 'gui-theme-select') {
+    const caller = sources.some(({ source }) => /const\s+guiThemeSelect\s*=\s*document\.querySelector\('#gui-theme-select'\)/u.test(source)
+      && /connectGuiThemeSelection\(\{\s*select:\s*guiThemeSelect\b/u.test(source));
+    const adapter = sources.some(({ name, source }) => name === 'gui-theme-selection.js'
+      && /select\.addEventListener\('change'/u.test(source) && /await save\(candidate\)/u.test(source));
+    return caller && adapter;
+  }
   const adapters = {
     'project-session-search': ['connectSessionSearchInput', 'input'],
     'settings-search': ['connectSettingsSearch', 'input'],
@@ -265,6 +286,7 @@ function hasRendererOperationConnection(control, sources) {
     return Boolean(formId && hasSubmitListenerForForm(formId, sources));
   }
   if (control.tag === 'button') return hasDirectInteractionListener(control.id, ['click'], sources)
+    || hasSharedInputAdapterBinding(control.id, sources)
     || hasExpandedComposerAdapterBinding(control.id, sources)
     || hasTextComparisonAdapterBinding(control.id, sources);
   if (control.tag === 'input' && /\btype="(?:submit|button|reset)"/iu.test(control.markup)) {
@@ -363,6 +385,12 @@ test('submit操作の接続判定は所有form自身のsubmit listenerを要求�
 });
 
 test('操作要素のselector参照だけではイベント操作との接続と判定しない', () => {
+  const themeBinding = [
+    { name: 'project-ui.js', source: "const guiThemeSelect = document.querySelector('#gui-theme-select'); connectGuiThemeSelection({ select: guiThemeSelect });" },
+    { name: 'gui-theme-selection.js', source: "select.addEventListener('change', async () => { await save(candidate); });" },
+  ];
+  assert.equal(hasSharedInputAdapterBinding('gui-theme-select', themeBinding), true);
+  assert.equal(hasSharedInputAdapterBinding('gui-theme-select', themeBinding.slice(0, 1)), false);
   const control = { id: 'target-button', tag: 'button', markup: '<button id="target-button" type="button">保存</button>' };
   const textControl = { id: 'target-input', tag: 'input', markup: '<input id="target-input" type="text">' };
   assert.equal(hasRendererOperationConnection(control, [{ source: `const target = document.querySelector('#target-button'); render(target);` }]), false);

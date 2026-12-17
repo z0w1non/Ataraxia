@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { satisfiesImplicitInformationAnswer } from '../support/implicit-information-answer-contract.js';
+import { satisfiesImplicitInformationAnswer, evaluateImplicitWorkflow } from '../support/implicit-information-answer-contract.js';
+import { readFile } from 'node:fs/promises';
 
 test('implicit information answers accept Japanese causal paraphrases and reject incomplete or misleading answers', () => {
   const arithmetic = '2 + 2 = 4 というのは、二つの数量を合わせた合計だからです。';
@@ -17,4 +18,23 @@ test('implicit information answer validator rejects unknown scenarios and non-te
   assert.equal(satisfiesImplicitInformationAnswer('2 + 2 = 4。', 'other'), false);
   assert.equal(satisfiesImplicitInformationAnswer(null, 'arithmetic'), false);
   assert.equal(satisfiesImplicitInformationAnswer('   ', 'arithmetic'), false);
+});
+
+test('間接的な情報依頼はResearcherとReporterの実行、無変更、説明を要求する', () => {
+  const answer = '2 + 2 = 4 は二つの数量を合わせた合計です。';
+  const run = { scenario: 'arithmetic', before: [], after: [], executedRoles: ['core', 'researcher', 'reporter'],
+    roleResults: [{ role: 'researcher', result: {} }, { role: 'reporter', result: { response_text: answer } }], responseText: answer };
+  assert.equal(evaluateImplicitWorkflow(run), true);
+  assert.equal(evaluateImplicitWorkflow({ ...run, after: [{ path: 'answer.txt' }] }), false);
+  assert.equal(evaluateImplicitWorkflow({ ...run, executedRoles: ['core', 'reporter'] }), false);
+  assert.equal(evaluateImplicitWorkflow({ ...run, roleResults: [{ ...run.roleResults[0], commands_run: ['test'] }, run.roleResults[1]] }), false);
+  assert.equal(evaluateImplicitWorkflow({ ...run, responseText: '4' }), false);
+});
+
+test('算術の間接依頼ベンチマークは旧依頼と期待ロールを保持する', async () => {
+  const benchmark = JSON.parse(await readFile(new URL('../../tests/data/implicit-information-benchmark.json', import.meta.url), 'utf8'));
+  const [item] = benchmark.cases;
+  assert.equal(item.scenario, 'implicit_information');
+  assert.deepEqual(item.expected_roles, ['researcher']);
+  assert.ok(item.goal.includes('I keep circling back to why adding two and two gives four'));
 });

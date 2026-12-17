@@ -9,6 +9,42 @@ const renderer = await readFile(new URL('../../src/electron/project-ui.js', impo
 const tooltipLayerSource = await readFile(new URL('../../src/electron/tooltip-layer.js', import.meta.url), 'utf8');
 const localizationSource = await readFile(new URL('../../src/electron/ui-localization.js', import.meta.url), 'utf8');
 
+test('会話とプロジェクトのコンテキストメニューは共通の面と操作状態の描画規則を使う', () => {
+  const surface = [...styles.matchAll(/([^{}]+)\{[^{}]*border-radius:\s*0\.5rem;[^{}]*box-shadow:[^{}]*\}/gu)]
+    .find((match) => match[1].includes('.project-context-menu[popover]:popover-open'))?.[1] ?? '';
+  assert.match(surface, /\.project-context-menu\[popover\]:popover-open/u);
+  assert.match(surface, /\.conversation-entry-context-menu/u);
+  for (const state of ['', ':hover', ':active', ':focus-visible']) {
+    const rule = [...styles.matchAll(/([^{}]+)\{[^{}]*\}/gu)].find((match) =>
+      match[1].includes(`.conversation-entry-context-menu > button${state}`)
+      && match[1].includes(`.project-context-menu[popover] > button${state}`));
+    assert.ok(rule, `共有状態 ${state || '通常'}`);
+  }
+});
+
+test('空のプロジェクト検索状態は一覧との間に余白を確保しない', () => {
+  const status = styles.match(/#project-session-search-status\s*\{([^}]*)\}/u)?.[1] ?? '';
+  const list = styles.match(/#project-list\s*\{([^}]*)\}/u)?.[1] ?? '';
+  assert.match(status, /min-height:\s*0\s*;/u);
+  assert.match(status, /margin:\s*0\s*;/u);
+  assert.match(list, /margin:\s*0\s*;/u);
+  assert.match(styles, /#project-session-search-status:empty\s*\{[^}]*display:\s*none\s*;/u);
+  assert.match(styles, /\.project-search-results\s*\{[^}]*display:\s*grid;[^}]*gap:\s*0\s*;/u);
+  assert.doesNotMatch(styles, /#project-list:not\(:empty\)\s*\{/u);
+});
+
+test('スクロールバーは領域のホバー時だけ丸い棒として表示する', () => {
+  const rule = selector => styles.match(new RegExp(`${selector}\\s*\\{([^}]*)\\}`, 'u'))?.[1] ?? '';
+  const thumb = rule('::-webkit-scrollbar-thumb');
+  const hover = rule('\\*:hover');
+  assert.match(thumb, /background-color:\s*var\(--scrollbar-thumb-color,\s*transparent\)/u);
+  assert.match(thumb, /border-radius:\s*999px/u);
+  assert.match(rule('\\*'), /--scrollbar-thumb-color:\s*transparent/u);
+  assert.match(hover, /--scrollbar-thumb-color:\s*var\(--border/u);
+  assert.match(rule('::-webkit-scrollbar-track'), /background(?:-color)?:\s*transparent/u);
+  assert.match(rule('::-webkit-scrollbar-button'), /display:\s*none/u);
+});
+
 test('ヘルプツールチップはスクロール領域の外にある最上位レイヤーで表示する', () => {
   assert.ok(/id="tooltip-layer"/u.test(html));
   assert.doesNotMatch(html, /session-search-syntax-trigger/u);
@@ -36,7 +72,7 @@ test('会話見出しを外し、未選択時は選択後の操作と表示を�
     assert.ok(group.includes(`id="${id}"`), `${id}を同じグループへ入れてください`);
   }
   assert.ok(/selectedSession\s*=\s*undefined;[\s\S]{0,220}conversationSessionControls\.hidden\s*=\s*true/u.test(renderer));
-  assert.ok(/selectedSession\s*=\s*\{\s*projectName,[\s\S]{0,160}conversationSessionControls\.hidden\s*=\s*false/u.test(renderer));
+  assert.ok(/selectedSession\s*=\s*\{\s*projectName,[^\n]+\n[\s\S]{0,300}conversationSessionControls\.hidden\s*=\s*false/u.test(renderer));
 });
 
 test('HTML title属性を使わず、自前のツールチップを遅延なしで表示する', () => {
@@ -145,6 +181,34 @@ test('ツールチップはpointerover位置へ固定し、マウスに追従せ
   textarea.value = '入力中';
   textareaListeners.get('input')({ target: textarea });
   assert.equal(typingTooltip.hidden, true);
+});
+
+test('モーダル内のツールチップは最上位レイヤーに表示し閉じたら元の領域へ戻す', () => {
+  const calls = [];
+  const listeners = new Map();
+  const layer = { append(node) { calls.push(['layer', node]); } };
+  const dialog = { append(node) { calls.push(['dialog', node]); } };
+  let open = false;
+  const tooltip = { id: 'shared-tooltip', style: {}, setAttribute(name, value) { calls.push([name, value]); },
+    append() {}, showPopover() { open = true; calls.push(['show']); },
+    hidePopover() { open = false; calls.push(['hide']); }, matches: () => open,
+    getBoundingClientRect: () => ({ width: 120, height: 50 }) };
+  const target = { closest: (selector) => selector.includes('[data-tooltip]') ? target : dialog,
+    getBoundingClientRect: () => ({ left: 40, right: 80, top: 40 }),
+    getAttribute: (name) => name === 'data-tooltip' ? 'help' : '', setAttribute() {}, removeAttribute() {}, contains: () => false };
+  const document = { querySelector: () => layer, querySelectorAll: () => [],
+    createElement: (tag) => tag === 'div' ? tooltip : {}, addEventListener: (name, fn) => listeners.set(name, fn) };
+  initializeTooltipLayer(document, { innerWidth: 800, innerHeight: 600, addEventListener() {} });
+  listeners.get('pointerover')({ target, clientX: 40, clientY: 40 });
+  assert.ok(calls.some(([name]) => name === 'dialog'));
+  assert.ok(calls.some(([name]) => name === 'show'));
+  listeners.get('pointerout')({ target, relatedTarget: null });
+  assert.ok(calls.some(([name]) => name === 'hide'));
+  assert.equal(calls.at(-1)[0], 'layer');
+  listeners.get('focusin')({ target });
+  listeners.get('close')({ target: dialog });
+  assert.equal(open, false);
+  assert.equal(calls.at(-1)[0], 'layer');
 });
 
 test('設定、モデルファイル選択、一覧更新の操作は既存SVGを使うアイコンボタンにする', () => {

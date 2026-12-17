@@ -80,3 +80,12 @@ test('Windows GUI smoke completes one request and verifies its queued successor 
   includesPattern(main, /requestQueueAutoDispatch:\s*checks\.requestQueueAutoDispatch/u,
     'The GUI acceptance result must report the automatic dispatch outcome.');
 });
+
+test('順番待ちの実GUIは別セッションへの切替と両回答の画面表示・順序を検証する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const flow = main.slice(main.indexOf('const requestQueueAutoDispatchGate'), main.indexOf('const mediaSessionSwitchGate'));
+  for (const marker of ['queueHiddenInOtherSession', 'queueRestoredOnReturn', 'triggerAnswerRendered',
+    'queuedAnswerRendered', 'savedOrderVerified', 'pendingClosePrevented']) assert.ok(flow.includes(marker), marker);
+  assert.match(flow, /data-entry-kind="assistant_report"/u);
+  assert.match(flow, /requestQueueAutoDispatchResult[\s\S]{0,1200}queuedAnswerRendered/u);
+});

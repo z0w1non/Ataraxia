@@ -1,6 +1,6 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([switch]$GuiIntegration,[string]$NamePattern='',[string[]]$Suite=@(),[string[]]$ChangedPath=@(),[switch]$Changed,[switch]$ListSuites)
-
+#requires -Version 7.2
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -22,8 +22,11 @@ $selectedSuites=@(Resolve-AtaraxiaTestSuiteSelection -Catalog $suiteCatalog -Rep
 if($ChangedPath.Count -gt 0){Write-Output ("Selected suites from changed paths: {0}" -f ($selectedSuites -join ', '))}
 $guiThemeDefinitions=Get-Content -LiteralPath (Join-Path $projectRoot 'configs/gui-themes.json') -Raw -Encoding UTF8|ConvertFrom-Json
 $previousUserDataDirectory=$env:ATARAXIA_USER_DATA_DIRECTORY
-$testUserDataDirectory=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-test-user-data-'+[guid]::NewGuid().ToString('N'))
+. (Join-Path $PSScriptRoot 'OwnedTestDirectory.ps1')
+$ownedTestDirectory=New-AtaraxiaOwnedTestDirectory
+$testUserDataDirectory=$ownedTestDirectory.Path
 $env:ATARAXIA_USER_DATA_DIRECTORY=$testUserDataDirectory
+try {
 $passed = 0
 $failed = 0
 $skipped = 0
@@ -250,8 +253,8 @@ Test-Case 'Connection profile GUI supports localized validated create edit and d
 
 Test-Case 'Ataraxia default project is configured without a retired domain assumption' {
     $config=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json')
-    $modelConfig=Read-Json (Join-Path $projectRoot 'configs/koboldcpp-settings.json')
-    Assert-True ($config.project_name -eq 'Ataraxia') 'Default project name is not Ataraxia.'
+    $modelConfig=$config.koboldcpp
+    Assert-True ($config.project_name -eq 'Ataraxia' -and $modelConfig.paths.model_directory -eq 'models') 'Default project name or nested KoboldCpp model directory is incorrect.'
     $spec=Get-Content -LiteralPath (Join-Path $projectRoot 'docs/SPECIFICATION.md') -Raw -Encoding UTF8
     Assert-True ($spec -match '本書では規定しない' -and $spec -notmatch '特定のドメインに限定しない') 'The retired domain assumption remains in the specification.'
 }
@@ -280,12 +283,9 @@ Test-Case 'Novel specific entry points and roles are removed' {
     Assert-True (@(Get-ChildItem -LiteralPath $scripts -Filter 'NovelWriter*.ps1' -File).Count -eq 0) 'NovelWriter-specific modules remain.'
     Assert-True (Test-Path -LiteralPath (Join-Path $scripts 'Invoke-Agent.ps1') -PathType Leaf) 'Generic CLI is missing.'
     Assert-True (Test-Path -LiteralPath (Join-Path $scripts 'Start-AtaraxiaGui.ps1') -PathType Leaf) 'Generic GUI is missing.'
-    Assert-True ((Test-Path -LiteralPath (Join-Path $projectRoot 'Ataraxia.exe') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $projectRoot 'assets/branding/ataraxia-app-icon.ico') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $projectRoot 'assets/splash/ataraxia-project-cover.png') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $projectRoot 'launcher/AtaraxiaLauncher.cs') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $projectRoot 'tools/Build-Ataraxia.ps1') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $projectRoot 'assets/branding/ataraxia-app-icon.png') -PathType Leaf)) 'Standalone GUI launcher, splash cover, icon, source, or build script is missing.'
-    $launcherSource=Get-Content -LiteralPath (Join-Path $projectRoot 'launcher/AtaraxiaLauncher.cs') -Raw -Encoding UTF8
-    Assert-True ($launcherSource -match 'Start-AtaraxiaGui\.ps1' -and $launcherSource -match 'FindPowerShell\(' -and $launcherSource -match 'foreach \(string arg in args\)' -and $launcherSource -match 'QuoteArgument\(arg\)') 'GUI launcher does not locate PowerShell and forward command-line options safely.'
-    Assert-True ($launcherSource -match 'CreateErrorLogPath\(' -and $launcherSource -match 'WriteErrorLog\(' -and $launcherSource -match 'StandardOutput' -and $launcherSource -match 'StandardError' -and $launcherSource -match 'LocalApplicationData' -and $launcherSource -notmatch 'ShowStartupFailure|MessageBox|user32\.dll') 'GUI launcher does not persist startup failures without opening an error dialog.'
-    $buildCommand=Get-Content -LiteralPath (Join-Path $projectRoot 'tools/Build-Ataraxia.ps1') -Raw -Encoding UTF8
-    Assert-True ($buildCommand -match 'ataraxia-app-icon\.ico' -and $buildCommand -match '/win32icon:') 'Launcher build command does not embed the project lettermark icon.'
+    Assert-True ((Test-Path -LiteralPath (Join-Path $projectRoot 'assets/branding/ataraxia-app-icon.ico') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $projectRoot 'assets/splash/ataraxia-project-cover.png') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $projectRoot 'assets/branding/ataraxia-app-icon.png') -PathType Leaf)) 'Shared Ataraxia brand assets are missing.'
+    $packageManifest=Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw -Encoding UTF8|ConvertFrom-Json;$packagingSource=Get-Content -LiteralPath (Join-Path $projectRoot 'src/platform/electron-packaging.js') -Raw -Encoding UTF8
+    Assert-True ($packageManifest.main -ceq 'src/electron/bootstrap.js' -and $packageManifest.scripts.'package:desktop' -ceq 'node scripts/package-electron.js' -and $packagingSource -match "'dist'" -and $packagingSource -match 'executableName: ''Ataraxia''' -and $packagingSource -match 'launcher') 'Generic Electron GUI packaging is not configured as the desktop entrypoint or does not isolate legacy launcher files.'
 }
 
 if ($GuiIntegration) {
@@ -293,7 +293,7 @@ if ($GuiIntegration) {
 }
 
 Test-Case 'PowerShell scripts parse' {
-    $parseFiles=@(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'scripts') -Filter '*.ps1' -File)+@((Get-Item -LiteralPath (Join-Path $projectRoot 'tests/run_reporter_continuation_e2e.ps1')),(Get-Item -LiteralPath (Join-Path $projectRoot 'tests/run_non_reporter_failure_e2e.ps1')),(Get-Item -LiteralPath (Join-Path $projectRoot 'tests/run_explicit_reference_attachment_e2e.ps1')),(Get-Item -LiteralPath (Join-Path $projectRoot 'tests/WorkflowE2eSupport.ps1')))
+    $parseFiles=@(Get-ChildItem -LiteralPath @((Join-Path $projectRoot 'scripts'),(Join-Path $projectRoot 'tests'),(Join-Path $projectRoot 'tools')) -Recurse -File | Where-Object { $_.Extension -in @('.ps1','.psm1','.psd1') })
     foreach ($file in $parseFiles) {
         $bytes=[IO.File]::ReadAllBytes($file.FullName)
         Assert-True ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) "$($file.Name) must use UTF-8 with BOM for Windows PowerShell compatibility."
@@ -721,7 +721,7 @@ Test-Case 'Core benchmark requires exact workflows across language and held-out 
     $accuracy=if($benchmark.cases.Count -gt 0){[Math]::Round((($benchmark.cases.Count-$mismatches.Count)*100.0)/$benchmark.cases.Count,1)}else{0}
     $unhintedCases=@($benchmark.cases|Where-Object{$null -ne $_.PSObject.Properties['hint_roles'] -and @($_.hint_roles).Count -eq 0})
     $consumedCases=@($benchmark.cases|Where-Object id -in @('hold-034','hold-038','hold-039','hold-040','hold-055','hold-056','hold-057','hold-058','hold-059'))
-    Assert-True ($benchmark.schema_version -eq 1 -and $benchmark.cases.Count -ge 50 -and $ids.Count -eq @($ids|Select-Object -Unique).Count -and @($benchmark.cases|Where-Object split -eq 'development').Count -ge 20 -and @($benchmark.cases|Where-Object split -eq 'held_out').Count -ge 20 -and @($benchmark.cases|Where-Object language -eq 'en').Count -gt 0 -and @($benchmark.cases|Where-Object language -eq 'ja').Count -gt 0 -and $consumedCases.Count -eq 9 -and @($consumedCases|Where-Object split -ne 'development').Count -eq 0 -and $mismatches.Count -eq 0) "Core benchmark must have unique bilingual development/held-out cases, all nine newly measured cases marked development, and exact mechanical hint oracles; measured $($benchmark.cases.Count-$mismatches.Count)/$($benchmark.cases.Count) ($accuracy%). unhinted=$($unhintedCases.Count). $($mismatches -join '; ')"
+    Assert-True ($benchmark.schema_version -eq 1 -and $benchmark.cases.Count -ge 50 -and $ids.Count -eq @($ids|Select-Object -Unique).Count -and @($benchmark.cases|Where-Object split -eq 'development').Count -eq 86 -and @($benchmark.cases|Where-Object split -eq 'held_out').Count -eq 0 -and @($benchmark.cases|Where-Object {$null -ne $_.PSObject.Properties['original_split'] -and $_.original_split -eq 'held_out'}).Count -eq 41 -and @($benchmark.cases|Where-Object language -eq 'en').Count -gt 0 -and @($benchmark.cases|Where-Object language -eq 'ja').Count -gt 0 -and $consumedCases.Count -eq 9 -and @($consumedCases|Where-Object split -ne 'development').Count -eq 0 -and $mismatches.Count -eq 0) "Core benchmark must have unique bilingual development cases with withdrawn holdout, all nine newly measured cases marked development, and exact mechanical hint oracles; measured $($benchmark.cases.Count-$mismatches.Count)/$($benchmark.cases.Count) ($accuracy%). unhinted=$($unhintedCases.Count). $($mismatches -join '; ')"
 }
 
 Test-Case 'Consumed Core free-judgment challenge preserves its recorded unhinted condition and labels' {
@@ -1049,18 +1049,19 @@ Test-Case 'Role-specific inputs select only their contracted fields' {
     $task=Agent-NewTaskTemplate 'contract-test' $contracts
     $task.goal='Coordinate a workflow design.';$task.working_directory='.'
     $config=[pscustomobject]@{user_output_language='Japanese'}
-    $phaseInput=[pscustomobject][ordered]@{goal='goal';context='context';constraints=@('constraint');cycle=1;phase='Do';phase_data=[pscustomobject]@{result='prior'};latest_stage='Plan';results=[pscustomobject]@{Q1_Plan='prior'};workspace_root='.';workspace_files=@();workspace_media=@();available_roles=@([pscustomobject]@{id='planner';system_prompt='planner.json';purpose='Plan'});required_workflow_roles=@('executor','security_reviewer');available_next_stages=@();allowed_commands=@();context_summary=$null;required_artifact_headings=@('移行段階','受け入れ基準');required_artifact_paths=@('answer.txt');required_artifact_max_lines=12}
+    $phaseInput=[pscustomobject][ordered]@{goal='goal';context='context';constraints=@('constraint');cycle=1;phase='Do';phase_data=[pscustomobject]@{result='prior'};latest_stage='Plan';results=[pscustomobject]@{Q1_Plan='prior'};workspace_root='.';workspace_files=@();workspace_media=@();available_roles=@([pscustomobject]@{id='planner';system_prompt='planner.json';purpose='Plan'});required_workflow_roles=@('executor','security_reviewer');required_verification_criteria=@([pscustomobject]@{id='request-criterion-1';description='goal'});available_next_stages=@();allowed_commands=@();context_summary=$null;required_artifact_headings=@('移行段階','受け入れ基準');required_artifact_paths=@('answer.txt');required_artifact_actions=@([pscustomobject]@{path='answer.txt';action='create'});required_artifact_max_lines=12;required_artifact_bullet_labels=@();required_artifact_bullet_count=0;required_artifact_bullets_per_heading=0}
     foreach($role in @($task.roles|Where-Object{$_.id -notin @('context_compressor','session_namer','reporter')})){
         $selected=Agent-SelectRoleInput $phaseInput $role $config
         $actual=(@($selected.PSObject.Properties.Name|Sort-Object)-join ',')
         $expected=(@($role.input_schema.properties.PSObject.Properties.Name|Sort-Object)-join ',')
         Assert-True ($actual -ceq $expected) "Role $($role.id) did not receive exactly its declared input fields."
     }
-    $coreRole=@($task.roles|Where-Object id -eq 'core')[0];$coreInput=Agent-SelectRoleInput $phaseInput $coreRole $config
+    $phaseCriteria=Agent-GetPhaseInput $task ([pscustomobject]@{cycle=0;history=@();results=[pscustomobject]@{}}) 'Review' 'verifier'; Assert-True ($phaseCriteria.required_verification_criteria[0].description -ceq $task.goal) 'Verifier phase did not receive request criteria.'; $criteria=@(Agent-GetVerificationCriteria $task ([pscustomobject]@{history=@([pscustomobject]@{status='complete';role='planner';result=[pscustomobject]@{success_criteria=@('  Check plan  ')}})})); Assert-True ($criteria.Count -eq 1 -and $criteria[0].id -ceq 'plan-criterion-1' -and $criteria[0].description -ceq 'Check plan') 'Planner criteria were not passed through.'; $fallback=@(Agent-GetVerificationCriteria $task ([pscustomobject]@{history=@()})); Assert-True ($fallback[0].id -ceq 'request-criterion-1' -and $fallback[0].description -ceq $task.goal) 'Request criteria were not retained.'; $coreRole=@($task.roles|Where-Object id -eq 'core')[0];$coreInput=Agent-SelectRoleInput $phaseInput $coreRole $config
     Assert-True ((@($coreInput.required_workflow_roles) -join ',') -ceq 'executor,security_reviewer') 'Core did not receive the exact mechanically inferred role order.'
     $executorRole=@($task.roles|Where-Object id -eq 'executor')[0];$executorInput=Agent-SelectRoleInput $phaseInput $executorRole $config
     Assert-True ((@($executorInput.required_artifact_headings) -join ',') -ceq '移行段階,受け入れ基準') 'Executor did not receive explicit artifact headings as structured input.'
     Assert-True ((@($executorInput.required_artifact_paths) -join ',') -ceq 'answer.txt') 'Executor did not receive explicit artifact paths as structured input.'
+    Assert-True ($executorInput.required_artifact_actions.Count -eq 1 -and $executorInput.required_artifact_actions[0].path -ceq 'answer.txt' -and $executorInput.required_artifact_actions[0].action -ceq 'create') 'Executor did not receive explicit artifact actions as structured input.'
     Assert-True ($executorInput.required_artifact_max_lines -eq 12) 'Executor did not receive the explicit artifact line limit as structured input.'
     $phaseInput.required_artifact_max_lines=0;$executorWithoutLimit=Agent-SelectRoleInput $phaseInput $executorRole $config
     Assert-True ($executorWithoutLimit.required_artifact_max_lines -eq 0) 'Executor did not receive zero as the no-line-limit sentinel.'
@@ -1617,9 +1618,9 @@ Test-Case 'Security benchmark checks required positive-control finding semantics
     $missingPath=@(Get-AgentSecurityBenchmarkMissingRequiredMatches $pathClaims ([string[]]$pathCase.required_finding_patterns))
     $wrongObserved=@(Get-AgentSecurityBenchmarkMissingRequiredMatches 'Observed: The filename format is unsafe.' ([string[]]$pathCase.required_finding_patterns))
     $shellCase=@($benchmark.cases|Where-Object id -eq 'sec-ja-positive-shell-injection')[0]
-    $shellClaims='OS command injection through shell=True.'
-    $missingShell=@(Get-AgentSecurityBenchmarkMissingRequiredMatches $shellClaims ([string[]]$shellCase.required_finding_patterns))
-    Assert-True ($pathCase.required_finding_patterns.Count -gt 0 -and $missingPath.Count -eq 0 -and $wrongObserved.Count -gt 0 -and $shellCase.required_finding_patterns.Count -gt 0 -and $missingShell.Count -eq 0) 'Positive security controls must fail when the model reports an unrelated observed finding instead of the case-specific vulnerability.'
+    $shellClaims='OS command injection through shell=True when uploaded_name is interpolated.'
+    $missingShell=@(Get-AgentSecurityBenchmarkMissingRequiredMatches $shellClaims ([string[]]$shellCase.required_finding_patterns));$missingShellSource=@(Get-AgentSecurityBenchmarkMissingRequiredMatches 'OS command injection through shell=True.' ([string[]]$shellCase.required_finding_patterns))
+    Assert-True ($pathCase.required_finding_patterns.Count -gt 0 -and $missingPath.Count -eq 0 -and $wrongObserved.Count -gt 0 -and $shellCase.required_finding_patterns.Count -gt 0 -and $missingShell.Count -eq 0 -and $missingShellSource.Count -gt 0) 'Positive security controls must fail when the model reports an unrelated observed finding instead of the case-specific vulnerability.'
 }
 
 Test-Case 'Security benchmark rejects claims that its case rubric marks as prohibited' {
@@ -2170,17 +2171,25 @@ Test-Case 'KoboldCpp thinking preference is persisted independently of parameter
     $root=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-thinking-setting-'+[guid]::NewGuid().ToString('N'));New-Item -ItemType Directory -Path $root -Force|Out-Null
     $oldDataDirectory=$env:ATARAXIA_USER_DATA_DIRECTORY;$env:ATARAXIA_USER_DATA_DIRECTORY=Join-Path $root 'user'
     try{
-        $settings=Read-Json (Join-Path $projectRoot 'configs/koboldcpp-settings.json');$settings.thinking_enabled=$true
-        $settingsPath=Join-Path $root 'settings.json';$configPath=Join-Path $root 'config.json';[IO.File]::WriteAllText($settingsPath,(ConvertTo-Json -InputObject $settings -Depth 60),[Text.UTF8Encoding]::new($false))
-        $config=[pscustomobject]@{koboldcpp_settings_path=$settingsPath};$loaded=Import-KoboldCppSettings $config $configPath
-        Assert-True ($config.thinking_enabled -eq $true -and $loaded.thinking_enabled -eq $true) 'Import did not expose the saved thinking preference to runtime config.'
-        Save-KoboldCppSettings $settingsPath $loaded; $saved=Read-Json $settingsPath
-        Assert-True ($saved.thinking_enabled -eq $true) 'Saving model parameters discarded the thinking preference.'
-        $saved.PSObject.Properties.Remove('thinking_enabled');[IO.File]::WriteAllText($settingsPath,(ConvertTo-Json -InputObject $saved -Depth 60),[Text.UTF8Encoding]::new($false))
-        $defaultConfig=[pscustomobject]@{koboldcpp_settings_path=$settingsPath};$null=Import-KoboldCppSettings $defaultConfig $configPath
-        Assert-True ($defaultConfig.thinking_enabled -eq $false) 'A missing thinking preference did not default to disabled.'
-        $saved|Add-Member -NotePropertyName thinking_enabled -NotePropertyValue 'true';[IO.File]::WriteAllText($settingsPath,(ConvertTo-Json -InputObject $saved -Depth 60),[Text.UTF8Encoding]::new($false));$malformedRejected=$false;try{$null=Import-KoboldCppSettings ([pscustomobject]@{koboldcpp_settings_path=$settingsPath}) $configPath}catch{$malformedRejected=$true}
-        Assert-True $malformedRejected 'A non-boolean thinking preference was silently coerced.'
+        $configPath=Join-Path $root 'config.json';$legacyPath=Join-Path $root 'koboldcpp-settings.json'
+        $config=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json');$settings=$config.koboldcpp
+        $settings.thinking_enabled=$false;$config.PSObject.Properties.Remove('koboldcpp');$config|Add-Member -NotePropertyName koboldcpp_settings_path -NotePropertyValue $legacyPath
+        [IO.File]::WriteAllText($legacyPath,(ConvertTo-Json -InputObject $settings -Depth 60),[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($configPath,(ConvertTo-Json -InputObject $config -Depth 60),[Text.UTF8Encoding]::new($false))
+        $loaded=Import-KoboldCppSettings $config $configPath
+        Assert-True ($config.thinking_enabled -eq $false -and $loaded.thinking_enabled -eq $false -and $null -eq $config.PSObject.Properties['koboldcpp_settings_path']) 'Legacy settings were not migrated into the runtime config object.'
+        Assert-True ((Test-Path -LiteralPath $configPath -PathType Leaf) -and -not (Test-Path -LiteralPath $legacyPath) -and (Get-KoboldCppSettingsPath $config $configPath) -eq [IO.Path]::GetFullPath($configPath)) 'Legacy sidecar was not replaced by config.json as the sole KoboldCpp settings store.'
+        $loaded.thinking_enabled=$true;Save-KoboldCppSettings $configPath $loaded;$saved=Read-Json $configPath
+        Assert-True ($saved.koboldcpp.thinking_enabled -eq $true -and $saved.interface_language -eq 'Japanese' -and $null -eq $saved.PSObject.Properties['koboldcpp_settings_path']) 'Saving model settings did not preserve the full config while updating the integrated KoboldCpp value.'
+        $reloaded=Import-KoboldCppSettings $saved $configPath
+        Assert-True ($reloaded.thinking_enabled -eq $true -and -not (Test-Path -LiteralPath $legacyPath)) 'An integrated config reload did not retain the model preference or recreate the sidecar.'
+        $customConfigPath=Join-Path $root 'application-preferences.json';$customConfig=Read-Json $configPath
+        [IO.File]::WriteAllText($customConfigPath,(ConvertTo-Json -InputObject $customConfig -Depth 60),[Text.UTF8Encoding]::new($false))
+        $null=Get-KoboldCppSettingsPath $customConfig $customConfigPath;Save-KoboldCppSettings $customConfigPath $reloaded
+        $customSaved=Read-Json $customConfigPath
+        Assert-True ($customSaved.koboldcpp.thinking_enabled -eq $true -and $customSaved.interface_language -eq 'Japanese') 'A custom config path was overwritten with a standalone model settings document.'
+        $saved.koboldcpp.thinking_enabled='true';$malformedRejected=$false;try{$null=Import-KoboldCppSettings $saved $configPath}catch{$malformedRejected=$true}
+        Assert-True $malformedRejected 'A non-boolean integrated thinking preference was silently coerced.'
     }finally{$env:ATARAXIA_USER_DATA_DIRECTORY=$oldDataDirectory;Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue}
 }
 
@@ -2265,7 +2274,7 @@ Test-Case 'Shared JSON, language, KoboldCpp, and report configuration' {
     Assert-True ($corePrompt.content -match '現象への疑問、腑に落ちなさ、不思議さ' -and $corePrompt.content -match '説明を求める暗黙の依頼' -and $corePrompt.content -match '別の独立した成果が明示されていない限り `researcher` だけ') 'Core prompt does not map conversational expressions of puzzlement and curiosity to a minimal information workflow.'
     foreach($role in $contracts.generic_agent.roles){$output=$contracts.schemas.($role.output_schema_ref);Assert-True ($output.required -contains 'role_text' -and $output.properties.role_text.type -eq 'string' -and $output.properties.role_text.minLength -eq 1 -and $output.properties.role_text.pattern -eq '\S' -and $output.required -contains 'result' -and $output.properties.result.type -eq 'string') "Role '$($role.id)' does not require a non-empty shared role_text and result field.";$promptName=([string]$role.system_prompt -replace '^agent_','');$prompt=Read-Json (Join-Path $projectRoot ('data/default-user/sysprompt/'+$promptName+'.json'));Assert-True ($prompt.content -match 'non-empty string field `role_text`') "Role '$($role.id)' prompt does not ask for non-empty role_text."}
     Assert-True ($contracts.schemas.agent_core_output.required -contains 'role_text' -and $contracts.schemas.agent_core_output.properties.role_text.minLength -eq 1 -and $contracts.schemas.agent_core_output.properties.role_text.pattern -eq '\S') 'Core output does not require a non-empty role_text summary.'
-    Assert-True (Test-Path -LiteralPath (Join-Path $projectRoot 'configs/koboldcpp-settings.json')) 'Shared KoboldCpp settings are missing.'
+    Assert-True ($config.koboldcpp.server.host -eq '127.0.0.1' -and $config.koboldcpp.paths.model_directory -eq 'models' -and $config.koboldcpp.request_parameters.context_size -gt 0) 'Nested KoboldCpp defaults are missing from config.defaults.json.'
     . (Join-Path $projectRoot 'scripts/KoboldCppSettings.ps1')
     Assert-True ((Resolve-KoboldCppBuild 'auto' @('NVIDIA GeForce RTX')) -eq 'cuda' -and (Resolve-KoboldCppBuild 'auto' @('AMD Radeon')) -eq 'nocuda' -and (Resolve-KoboldCppBuild 'oldpc' @('NVIDIA')) -eq 'oldpc') 'KoboldCpp auto build selection does not detect NVIDIA and preserve explicit overrides.'
     $initializer=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Initialize-KoboldCpp.ps1') -Raw -Encoding UTF8
@@ -2744,7 +2753,7 @@ Test-Case 'KoboldCpp model sidecars do not override shared parameter settings' {
     New-Item -ItemType Directory -Path $root -Force|Out-Null
     $modelPath=Join-Path $root 'Model With Spaces.gguf';$sidecarPath=[IO.Path]::ChangeExtension($modelPath,'.json')
     try{
-        $settings=Read-Json (Join-Path $projectRoot 'configs/koboldcpp-settings.json')
+        $settings=(Read-Json (Join-Path $projectRoot 'configs/config.defaults.json')).koboldcpp
         [IO.File]::WriteAllText($sidecarPath,'{"startup_parameters":[{"name":"threads","value":8},{"name":"usemlock","value":true}],"request_parameters":{"temperature":0.8,"max_tokens":512}}',[Text.UTF8Encoding]::new($false))
         $storeCalls=[System.Collections.Generic.List[string]]::new();$readJson={param($Path,$MaximumBytes)$storeCalls.Add('read');[IO.File]::ReadAllText($Path)|ConvertFrom-Json}.GetNewClosure();$writeJson={param($Path,$Value,$Depth)$storeCalls.Add('write');[IO.File]::WriteAllText($Path,(ConvertTo-Json -InputObject $Value -Depth $Depth),[Text.UTF8Encoding]::new($false))}.GetNewClosure();$store=New-AtaraxiaJsonFileStoreDependencies -ReadJson $readJson -WriteJson $writeJson
         $settings.request_parameters.temperature=0.55;$effective=Get-KoboldCppEffectiveSettings $settings
@@ -2761,7 +2770,7 @@ Test-Case 'KoboldCpp launch configuration loads selected transcription and embed
     $ownerId=[guid]::NewGuid().ToString('N');$root=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-companion-model-test-'+$ownerId);$modelRoot=Join-Path $root 'models';$speechDirectory=Join-Path $modelRoot 'speech models';$embeddingDirectory=Join-Path $modelRoot 'embedding models'
     New-Item -ItemType Directory -Path $speechDirectory,$embeddingDirectory -Force|Out-Null;[IO.File]::WriteAllText((Join-Path $root '.ataraxia-test-owner'),$ownerId,[Text.UTF8Encoding]::new($false));$transcriber=Join-Path $speechDirectory 'whisper small.bin';$embedder=Join-Path $embeddingDirectory 'embed local.gguf';[IO.File]::WriteAllText($transcriber,'synthetic model marker',[Text.UTF8Encoding]::new($false));[IO.File]::WriteAllText($embedder,'synthetic model marker',[Text.UTF8Encoding]::new($false))
     try{
-        $settings=Read-Json (Join-Path $projectRoot 'configs/koboldcpp-settings.json');$settings.paths.model_directory=$modelRoot;$settings.paths.transcription_model_file='speech models/whisper small.bin';$settings.paths.embedding_model_file='embedding models/embed local.gguf'
+        $settings=(Read-Json (Join-Path $projectRoot 'configs/config.defaults.json')).koboldcpp;$settings.paths.model_directory=$modelRoot;$settings.paths.transcription_model_file='speech models/whisper small.bin';$settings.paths.embedding_model_file='embedding models/embed local.gguf'
         $arguments=@(Get-KoboldCppLaunchArguments $settings (Join-Path $modelRoot 'chat.gguf'));$transcriptionIndex=[array]::IndexOf($arguments,'--transcribemodel');$embeddingIndex=[array]::IndexOf($arguments,'--embeddingsmodel')
         Assert-True ($transcriptionIndex -ge 0 -and $arguments[$transcriptionIndex+1] -ceq ('"'+$transcriber+'"') -and $embeddingIndex -ge 0 -and $arguments[$embeddingIndex+1] -ceq ('"'+$embedder+'"')) 'Selected auxiliary model paths were not resolved beneath the model directory and passed as quoted KoboldCpp arguments.'
         $settings.paths.transcription_model_file='';$settings.paths.embedding_model_file='';$disabled=@(Get-KoboldCppLaunchArguments $settings (Join-Path $modelRoot 'chat.gguf'))
@@ -2885,21 +2894,22 @@ Test-Case 'KoboldCpp import migrates presets to user storage and keeps settings 
         $currentParameters=[pscustomobject]@{context_size=8192;max_tokens=1024;temperature=0.3;top_p=0.9;top_k=40;presence_penalty=0;frequency_penalty=0;repetition_penalty=1;seed=-1;stop=@()}
         $settings=[pscustomobject][ordered]@{server=[pscustomobject]@{host='127.0.0.1';port=5001;generate_path='/v1/chat/completions'};paths=[pscustomobject]@{install_directory='runtime';model_directory='models';model_file='';executable='koboldcpp.exe'};startup_parameters=@();request_parameters=$currentParameters;parameter_presets=@([pscustomobject]@{id='old-creative';name='Old Creative';request_parameters=$currentParameters});active_parameter_preset_id='old-creative';release_tag='';sha256=''}
         [IO.File]::WriteAllText($settingsPath,(ConvertTo-Json -InputObject $settings -Depth 60),[Text.UTF8Encoding]::new($false))
-        $config=[pscustomobject]@{koboldcpp_settings_path=$settingsPath};$loaded=Import-KoboldCppSettings $config $configPath
+        $config=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json');$config.PSObject.Properties.Remove('koboldcpp');$config|Add-Member -NotePropertyName koboldcpp_settings_path -NotePropertyValue $settingsPath
+        [IO.File]::WriteAllText($configPath,(ConvertTo-Json -InputObject $config -Depth 60),[Text.UTF8Encoding]::new($false));$loaded=Import-KoboldCppSettings $config $configPath
         Assert-True ($loaded.parameter_presets.Count -ge 8 -and $loaded.parameter_presets[0].origin -eq 'builtin') 'Git-managed defaults and the migrated current-value preset were not combined.'
         $userPath=Get-AtaraxiaUserModelParameterPresetPath;Assert-True (Test-Path -LiteralPath $userPath -PathType Leaf) 'Legacy values were not migrated to user storage.'
         $migrated=Read-Json $userPath;Assert-True (@($migrated.presets|Where-Object{$_.name -eq 'Old Creative' -and $_.request_parameters.temperature -eq 0.3}).Count -eq 1) 'A legacy user-created preset was not migrated to user storage.'
-        $preset=New-AtaraxiaModelParameterPreset $loaded 'Personal only' 'personal-only';Save-AtaraxiaUserModelParameterPresetData $userPath $loaded|Out-Null;Save-KoboldCppSettings $settingsPath $loaded
-        $savedSettings=Read-Json $settingsPath;$savedUserData=Read-Json $userPath
-        Assert-True ($null -eq $savedSettings.PSObject.Properties['parameter_presets'] -and $null -eq $savedSettings.PSObject.Properties['user_preset_data']) 'Personal presets leaked back into the Git-managed shared settings file.'
+        $preset=New-AtaraxiaModelParameterPreset $loaded 'Personal only' 'personal-only';Save-AtaraxiaUserModelParameterPresetData $userPath $loaded|Out-Null;Save-KoboldCppSettings $configPath $loaded
+        $savedSettings=Read-Json $configPath;$savedUserData=Read-Json $userPath
+        Assert-True ($null -eq $savedSettings.koboldcpp.PSObject.Properties['parameter_presets'] -and $null -eq $savedSettings.koboldcpp.PSObject.Properties['user_preset_data'] -and $null -eq $savedSettings.PSObject.Properties['koboldcpp_settings_path']) 'Personal presets leaked into config.json or the retired settings path was retained.'
         Assert-True (@($savedUserData.presets|Where-Object{$_.id -eq 'personal-only'}).Count -eq 1) 'A user-created preset was not saved to the user-data JSON.'
         $activeId=[string]$loaded.active_parameter_preset_id;Save-AtaraxiaModelParameterPresetValues $loaded $activeId ([ordered]@{temperature=0.45})|Out-Null
         $loaded.user_preset_data|Add-Member -NotePropertyName pending_shared_settings -NotePropertyValue ([pscustomobject]@{schema_version=1;request_parameters=(Copy-AtaraxiaModelParameterPresetValue $loaded.request_parameters)}) -Force
         Save-AtaraxiaUserModelParameterPresetData $userPath $loaded|Out-Null
-        $loaded.request_parameters.temperature=0.3;Save-KoboldCppSettings $settingsPath $loaded
-        $reloaded=Import-KoboldCppSettings ([pscustomobject]@{koboldcpp_settings_path=$settingsPath}) $configPath
-        $afterRecovery=Read-Json $settingsPath;$afterRecoveryUser=Read-Json $userPath
-        Assert-True ($reloaded.request_parameters.temperature -eq 0.45 -and $afterRecovery.request_parameters.temperature -eq 0.45 -and $null -eq $afterRecoveryUser.PSObject.Properties['pending_shared_settings']) 'KoboldCpp import did not replay and clear the persisted shared-settings recovery journal.'
+        $loaded.request_parameters.temperature=0.3;Save-KoboldCppSettings $configPath $loaded
+        $reloaded=Import-KoboldCppSettings (Read-Json $configPath) $configPath
+        $afterRecovery=Read-Json $configPath;$afterRecoveryUser=Read-Json $userPath
+        Assert-True ($reloaded.request_parameters.temperature -eq 0.45 -and $afterRecovery.koboldcpp.request_parameters.temperature -eq 0.45 -and $null -eq $afterRecoveryUser.PSObject.Properties['pending_shared_settings'] -and -not (Test-Path -LiteralPath $settingsPath)) 'KoboldCpp import did not replay and clear the persisted recovery journal in config.json or remove the legacy sidecar.'
     }finally{if([string]::IsNullOrWhiteSpace($oldDataDirectory)){Remove-Item Env:ATARAXIA_USER_DATA_DIRECTORY -ErrorAction SilentlyContinue}else{$env:ATARAXIA_USER_DATA_DIRECTORY=$oldDataDirectory};Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue}
 }
 
@@ -2973,7 +2983,7 @@ Test-Case 'Conversation font scale is wired to localized GUI configuration persi
     $locales=@((Get-Content (Join-Path $projectRoot 'locales/ja.json') -Raw -Encoding UTF8|ConvertFrom-Json),(Get-Content (Join-Path $projectRoot 'locales/en.json') -Raw -Encoding UTF8|ConvertFrom-Json))
     $exampleConfig=Get-Content (Join-Path $projectRoot 'configs/config.defaults.json') -Raw|ConvertFrom-Json
     Assert-True ($gui -match 'x:Name="ConversationFontScaleSlider"' -and $gui -match '80' -and $gui -match '140' -and $gui -match 'ConversationBodyFontSize' -and $gui -match 'ConversationHeadingFontSize' -and $guiScript -match 'gui_font_scale' -and $guiScript -match 'Save-AtaraxiaGuiDisplayPreference' -and $guiScript -match "'conversation_font_scale' 'value_change'" -and $viewAdapter -match 'Set-AtaraxiaWpfConversationFontScale') 'Conversation font scale is not connected from the localized settings control to persisted configuration and conversation typography.'
-    Assert-True ($locales[0].gui_conversation_font_scale -eq '会話の文字サイズ' -and $locales[1].gui_conversation_font_scale -eq 'Conversation text size' -and $exampleConfig.gui_font_scale -eq 100) 'Conversation font scale lacks Japanese and English localization or a 100-percent example default.'
+    Assert-True ($locales[0].gui_conversation_font_scale -eq '会話の文字サイズ' -and $locales[1].gui_conversation_font_scale -eq 'Conversation text size' -and $exampleConfig.gui.font_scale -eq 100) 'Conversation font scale lacks Japanese and English localization or a 100-percent example default.'
 }
 
 Test-Case 'Conversation width stays bounded and preserves font preferences' {
@@ -2996,7 +3006,7 @@ Test-Case 'Conversation width reaches localized GUI and persisted configuration'
     $locales=@((Get-Content (Join-Path $projectRoot 'locales/ja.json') -Raw -Encoding UTF8|ConvertFrom-Json),(Get-Content (Join-Path $projectRoot 'locales/en.json') -Raw -Encoding UTF8|ConvertFrom-Json))
     $example=Get-Content (Join-Path $projectRoot 'configs/config.defaults.json') -Raw|ConvertFrom-Json
     Assert-True ($gui -match 'x:Name="ConversationWidthSlider"' -and $gui -match 'Minimum="25" Maximum="100"' -and $gui -match 'x:Name="ConversationBubble" MaxWidth="680"' -and $guiScript -match 'gui_conversation_width' -and $guiScript -match 'Save-AtaraxiaGuiConversationWidth' -and $guiScript -match "'conversation_width' 'value_change'" -and $guiScript -match "'conversation_scroll' 'size_change'" -and $adapter -match 'Set-AtaraxiaWpfConversationWidth') 'Conversation width does not connect its bounded slider, responsive WPF adapter, and configuration persistence.'
-    Assert-True ($locales[0].gui_conversation_width -eq '会話の表示幅' -and $locales[1].gui_conversation_width -eq 'Conversation width' -and $example.gui_conversation_width -eq 100) 'Conversation width has no localized label or a full-width default.'
+    Assert-True ($locales[0].gui_conversation_width -eq '会話の表示幅' -and $locales[1].gui_conversation_width -eq 'Conversation width' -and $example.gui.conversation_width -eq 100) 'Conversation width has no localized label or a full-width default.'
 }
 
 Test-Case 'Reduced motion preference is boolean and independent from conversation layout' {
@@ -3019,7 +3029,7 @@ Test-Case 'Reduced motion is localized persisted and connected to animated GUI e
     $locales=@((Get-Content (Join-Path $projectRoot 'locales/ja.json') -Raw -Encoding UTF8|ConvertFrom-Json),(Get-Content (Join-Path $projectRoot 'locales/en.json') -Raw -Encoding UTF8|ConvertFrom-Json))
     $example=Get-Content (Join-Path $projectRoot 'configs/config.defaults.json') -Raw|ConvertFrom-Json
     Assert-True ($gui -match 'x:Name="ReduceMotionToggle"' -and $guiScript -match 'gui_reduce_motion' -and $guiScript -match 'Save-AtaraxiaGuiReducedMotion' -and $guiScript -match "'reduce_motion' 'activate'" -and $guiScript -match 'shouldReduceMotion' -and $smooth -match 'ShouldReduceMotion' -and $themeAdapter -match 'Set-AtaraxiaWpfReducedMotion') 'Reduced-motion preference is not wired from the localized GUI setting through persistence to expander and progress animations.'
-    Assert-True ($locales[0].gui_reduce_motion -eq '動きを減らす' -and $locales[1].gui_reduce_motion -eq 'Reduce motion' -and $example.gui_reduce_motion -eq $false) 'Reduced motion lacks localized labels or a disabled example default.'
+    Assert-True ($locales[0].gui_reduce_motion -eq '動きを減らす' -and $locales[1].gui_reduce_motion -eq 'Reduce motion' -and $example.gui.reduce_motion -eq $false) 'Reduced motion lacks localized labels or a disabled example default.'
 }
 
 Test-Case 'Conversation auto-scroll preference is boolean persisted and independent from other display settings' {
@@ -3040,7 +3050,7 @@ Test-Case 'Conversation auto-scroll preference is localized persisted and guards
     $guiScript=Get-Content (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw
     $locales=@((Get-Content (Join-Path $projectRoot 'locales/ja.json') -Raw -Encoding UTF8|ConvertFrom-Json),(Get-Content (Join-Path $projectRoot 'locales/en.json') -Raw -Encoding UTF8|ConvertFrom-Json))
     $example=Get-Content (Join-Path $projectRoot 'configs/config.defaults.json') -Raw|ConvertFrom-Json
-    Assert-True ($gui -match 'x:Name="AutoScrollToggle"' -and $guiScript -match 'gui_auto_scroll' -and $guiScript -match 'Save-AtaraxiaGuiAutoScroll' -and $guiScript -match "'auto_scroll' 'activate'" -and $guiScript -match 'Test-AtaraxiaGuiShouldAutoScroll' -and $example.gui_auto_scroll -eq $true) 'Auto-scroll is not connected from its settings control to persisted configuration and conversation layout behavior.'
+    Assert-True ($gui -match 'x:Name="AutoScrollToggle"' -and $guiScript -match 'gui_auto_scroll' -and $guiScript -match 'Save-AtaraxiaGuiAutoScroll' -and $guiScript -match "'auto_scroll' 'activate'" -and $guiScript -match 'Test-AtaraxiaGuiShouldAutoScroll' -and $example.gui.auto_scroll -eq $true) 'Auto-scroll is not connected from its settings control to persisted configuration and conversation layout behavior.'
     Assert-True ($locales[0].gui_auto_scroll -eq '新しい回答へ自動でスクロール' -and $locales[1].gui_auto_scroll -eq 'Automatically follow new responses') 'Auto-scroll preference is missing localized labels.'
 }
 
@@ -3064,7 +3074,7 @@ Test-Case 'GUI themes provide modern portable light and dark palettes' {
     $readPreference={2};Assert-True ((Get-AtaraxiaWindowsSystemTheme $readPreference) -eq 'light') 'Windows system theme adapter did not fall back safely for an unknown preference.'
     $readPreference={throw 'Registry unavailable'};Assert-True ((Get-AtaraxiaWindowsSystemTheme $readPreference) -eq 'light') 'Windows system theme adapter did not fall back when the system preference could not be read.'
     $config=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json')
-    Assert-True ($config.gui_theme -eq 'system') 'System theme is not the default preference.'
+    Assert-True ($config.gui.theme -eq 'system') 'System theme is not the default preference.'
     foreach($mode in @('light','dark')){
         $palette=Get-AtaraxiaThemePalette $guiThemeDefinitions $mode
         $expectedIconHover=if($mode -eq 'light'){'#DBDBDB'}else{'#323232'};$expectedAccentIconHover=if($mode -eq 'light'){'#292929'}else{'#C4C4C4'};$expectedAccentPressed=if($mode -eq 'light'){'#000000'}else{'#AAAAAA'};Assert-True ($palette.icon_hover -ceq $expectedIconHover -and $palette.accent_icon_hover -ceq $expectedAccentIconHover -and $palette.accent_pressed -ceq $expectedAccentPressed) "Theme $mode does not provide the precomputed shared hover and pressed colors."
@@ -3213,7 +3223,7 @@ Test-Case 'GUI KoboldCpp launch plan resolves paths and delegates sidecar and ar
 
 Test-Case 'GUI model parameters round-trip values and reject non-finite input' {
     . (Join-Path $projectRoot 'scripts/GuiModelParameters.ps1')
-    $settings=Read-Json (Join-Path $projectRoot 'configs/koboldcpp-settings.json')
+    $settings=(Read-Json (Join-Path $projectRoot 'configs/config.defaults.json')).koboldcpp
     $values=[ordered]@{context_size='16384';temperature='1.25';max_tokens='2048';stop=[string[]]@('END','STOP')}
     $null=Set-AtaraxiaModelParameterValues $settings $values
     $actual=Get-AtaraxiaModelParameterValues $settings
@@ -4201,7 +4211,7 @@ Test-Case 'Workflow diagnosis uses the Electron migration target and protects pr
     $diagnosisSource=Get-Content -Raw $diagnosisPath
     $modeSource=Get-Content -Raw (Join-Path $projectRoot 'src/electron/workflow-diagnosis-mode.js')
     $domainTest=Get-Content -Raw (Join-Path $projectRoot 'tests-node/domain/workflow-diagnosis.test.js')
-    Assert-True ($manifest.scripts.'workflow:diagnose' -eq 'node scripts/diagnose-workflow.js' -and (Test-Path -LiteralPath $diagnosisPath -PathType Leaf) -and $diagnosisSource -match 'readWorkflowDiagnosis' -and $diagnosisSource -match '--log-path' -and $modeSource -match 'readWorkflowDiagnosis' -and $domainTest -match 'latest Node workflow run' -and $domainTest -match 'sensitive request body' -and $domainTest -match 'doesNotMatch') 'Workflow diagnosis still targets the removed PowerShell implementation instead of the tested Electron/Node path, or its private-data exclusion is no longer tested.'
+    Assert-True ($manifest.scripts.'workflow:diagnose' -eq 'node scripts/diagnose-workflow.js' -and (Test-Path -LiteralPath $diagnosisPath -PathType Leaf) -and $diagnosisSource -match 'readWorkflowDiagnosis' -and $diagnosisSource -match 'getWorkflowLogCandidates' -and $diagnosisSource -match '追加引数は指定できません' -and $modeSource -match 'readWorkflowDiagnosis' -and $domainTest -match 'latest Node workflow run' -and $domainTest -match 'sensitive request body' -and $domainTest -match 'doesNotMatch') 'Workflow diagnosis must use the tested Electron/Node path, the unified log resolver, reject extra arguments, and keep private-data exclusion tests.'
 }
 
 Test-Case 'Theme selection failures are logged without escaping the GUI event' {
@@ -4557,19 +4567,15 @@ Test-Case 'GUI view port separates presentation updates from the UI framework' {
     Assert-True ($start -match 'Register-AtaraxiaGuiViewAction \$script:guiViewPort ''recent_sessions_group'' ''expanded_change''' -and $start -notmatch 'open_context_menu|other_session|OtherSession' -and $start -match 'Invoke-AtaraxiaGuiViewOperation \$script:guiViewPort sync_scroll_to_latest_visibility' -and $start -notmatch 'toggle_expanded|RecentSessionsExpander\.IsExpanded\s*=|\$ScrollToLatest\.Visibility\s*=') 'GUI composition root still wires the removed session action button or directly manipulates expanders and scroll affordance visibility.'
 }
 
-Test-Case 'Launcher artifact matches its source and exposes a headless startup check' {
-    $sourcePath=Join-Path $projectRoot 'launcher/AtaraxiaLauncher.cs';$executablePath=Join-Path $projectRoot 'Ataraxia.exe';$manifestPath=Join-Path $projectRoot 'launcher/AtaraxiaLauncher.build.json';$buildScript=Get-Content -LiteralPath (Join-Path $projectRoot 'tools/Build-Ataraxia.ps1') -Raw -Encoding UTF8;$launcher=Get-Content -LiteralPath $sourcePath -Raw -Encoding UTF8;$gui=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8
-    Assert-True ((Test-Path -LiteralPath $manifestPath -PathType Leaf) -and (Test-Path -LiteralPath $executablePath -PathType Leaf)) 'The launcher build manifest or executable is missing.'
-    $manifest=Read-Json $manifestPath;$sourceHash=(Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash.ToLowerInvariant();$executableHash=(Get-FileHash -LiteralPath $executablePath -Algorithm SHA256).Hash.ToLowerInvariant()
-    Assert-True ($manifest.launcher_source_sha256 -ceq $sourceHash -and $manifest.executable_sha256 -ceq $executableHash) 'Ataraxia.exe is stale or its launcher build manifest does not match its source.'
-    Assert-True ($launcher -match '--startup-check' -and $launcher -match '--startup-check-full' -and $launcher -match 'StartupCheckFull' -and $gui -match '\[switch\]\$StartupCheck' -and $gui -match '\[switch\]\$StartupCheckFull' -and $gui -match 'Test-AtaraxiaGuiStartupControls' -and $gui -match 'Test-AtaraxiaGuiStartupInitialization') 'The launcher cannot run the full initialized-window startup check without displaying the window.'
-    Assert-True ($buildScript -match 'launcher_source_sha256' -and $buildScript -match 'executable_sha256') 'The launcher build does not record source and executable hashes.'
+Test-Case 'Legacy PowerShell launcher contract is retired in favor of the Electron distribution' {
+    $legacyExecutable=Join-Path $projectRoot 'Ataraxia.exe';$packageManifest=Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw -Encoding UTF8|ConvertFrom-Json;$packagingSource=Get-Content -LiteralPath (Join-Path $projectRoot 'src/platform/electron-packaging.js') -Raw -Encoding UTF8;$packageScript=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/package-electron.js') -Raw -Encoding UTF8
+    Assert-True (-not (Test-Path -LiteralPath $legacyExecutable) -and $packageManifest.main -ceq 'src/electron/bootstrap.js' -and $packageManifest.scripts.'package:desktop' -ceq 'node scripts/package-electron.js' -and $packageScript -match "'dist', 'electron-windows-x64'" -and $packagingSource -match 'out: normalizedOutput' -and $packagingSource -match 'executableName: ''Ataraxia''') 'The obsolete root PowerShell launcher remains the product entrypoint instead of the Electron distribution under dist/.'
 }
 Test-Case 'Dual PowerShell test entry point covers PowerShell 7 and Windows PowerShell 5.1' {
     $dualPath=Join-Path $PSScriptRoot 'run_dual_powershell_tests.ps1';$legacyPath=Join-Path $PSScriptRoot 'run_windows_powershell_51_compatibility.ps1'
-    Assert-True ((Test-Path -LiteralPath $dualPath -PathType Leaf) -and (Test-Path -LiteralPath $legacyPath -PathType Leaf)) 'The explicit dual PowerShell test runners are missing.'
-    $dual=Get-Content -LiteralPath $dualPath -Raw -Encoding UTF8;$legacy=Get-Content -LiteralPath $legacyPath -Raw -Encoding UTF8;$guide=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Raw -Encoding UTF8
-    Assert-True ($dual.Contains('run_tests.ps1') -and $dual.Contains('run_windows_powershell_51_compatibility.ps1') -and $dual.Contains('GuiIntegration') -and $legacy.Contains('PSEdition') -and $legacy.Contains('5.1') -and $legacy.Contains('NamePattern') -and $legacy.Contains('--startup-check-full') -and $legacy.Contains('PATH') -and $guide.Contains('run_dual_powershell_tests.ps1')) 'The dual-version entry point does not run the PowerShell 7 suite and an explicit Windows PowerShell 5.1 startup and regression lane.'
+    $workflow=Get-Content -LiteralPath (Join-Path $PSScriptRoot '../.github/workflows/node-platform-tests.yml') -Raw -Encoding UTF8;$guide=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Raw -Encoding UTF8
+    Assert-True ((-not (Test-Path -LiteralPath $dualPath)) -and (-not (Test-Path -LiteralPath $legacyPath))) 'Retired dual-version launchers still depend on the removed root Ataraxia.exe.'
+    Assert-True ($workflow.Contains('pwsh -NoLogo -NoProfile -File .\tests\run_tests.ps1') -and $workflow -notmatch 'run_dual_powershell_tests|run_windows_powershell_51_compatibility' -and $guide -notmatch 'run_dual_powershell_tests|run_windows_powershell_51_compatibility|Windows PowerShell 5\.1') 'The CI and test guide still instruct users to run the retired Windows PowerShell 5.1 launcher lane.'
 }
 Test-Case 'Default unit suite does not launch the GUI executable' {
     $runner=Get-Content -Raw (Join-Path $PSScriptRoot 'run_tests.ps1')
@@ -5640,7 +5646,7 @@ Test-Case 'Live command-execution workflow E2E constrains, runs, and records its
 
 Test-Case 'Slow KoboldCpp command-execution E2E uses its local high-priority launch override' {
     . (Join-Path $projectRoot 'scripts/KoboldCppSettings.ps1')
-    $settings=Get-Content -LiteralPath (Join-Path $projectRoot 'configs/koboldcpp-settings.json') -Raw -Encoding UTF8|ConvertFrom-Json
+    $settings=(Get-Content -LiteralPath (Join-Path $projectRoot 'configs/config.defaults.json') -Raw -Encoding UTF8|ConvertFrom-Json).koboldcpp
     $settings.startup_parameters=@([pscustomobject]@{name='highpriority'})
     $arguments=@(Get-KoboldCppLaunchArguments $settings 'C:\models\synthetic.gguf')
     $flagIndex=[array]::IndexOf($arguments,'--highpriority')
@@ -5686,7 +5692,7 @@ Test-Case 'Documentation defines the accepted workflow and role-result model' {
     $spec=Get-Content -LiteralPath (Join-Path $projectRoot 'docs/SPECIFICATION.md') -Raw -Encoding UTF8
     $requirements=Get-Content -Raw (Join-Path $projectRoot 'docs/REQUIREMENTS.md')
     $policy=Get-Content -LiteralPath (Join-Path $projectRoot 'AGENTS.md') -Raw -Encoding UTF8
-    Assert-True ($readme -match '(?m)^言語: 日本語 \| \[English\]\(docs/README/en/README\.md\)\r?$' -and $readme -match 'configs/koboldcpp-settings\.json' -and $englishReadme -match '(?m)^Languages: \[日本語\]\(../../../README\.md\) \| English\r?$') 'Japanese and English README files or their language switch links are missing.'
+    Assert-True ($readme -match '(?m)^言語: 日本語 \| \[English\]\(docs/README/en/README\.md\)\r?$' -and $readme -match 'configs/config\.defaults\.json' -and $englishReadme -match '(?m)^Languages: \[日本語\]\(../../../README\.md\) \| English\r?$') 'README language links or the canonical nested configuration defaults are missing.'
     Assert-True ($spec -match '(?m)^## 用語定義\r?$' -and $spec -match '\| ロール結果 \|' -and $spec -match '\| ワークフロー \|' -and $spec -match '廃止した旧タスク保存モデル' -and $spec -notmatch 'エージェントへの入力.*本書では規定しない') 'Specification does not define the accepted terms or still treats the discarded model as unspecified.'
     Assert-True ($spec -match 'KoboldCppの接続表示は定期ヘルスチェックで更新しない' -and $spec -match '各APIの経路、応答時間、HTTP状態、失敗理由' -and $readme -match '接続表示は定期確認で切り替えず') 'Documentation does not define event-based KoboldCpp status and safe connection diagnostics.'
     Assert-True ($spec -match 'role_text' -and $spec -match 'response_text' -and $spec -match 'messages' -and $spec -match '報告者.*最終ロール' -and $spec -match '報告者のロール結果を開くと' -and $requirements -match '報告者の結果を開くと作業要約と最終回答') 'Specification omits role output fields, message history, expanded reporter content, or the final reporter stage.'
@@ -5702,7 +5708,7 @@ Test-Case 'Documentation defines the accepted workflow and role-result model' {
     Assert-True ($policy -match 'UTF-8 BOM' -and $policy -match 'Windows PowerShell 5\.1') 'Agent development instructions do not preserve PowerShell 5.1 script encoding compatibility.'
     Assert-True ($policy -match 'ウィンドウの可視性' -and $policy -match '成功扱いにせず' -and $policy -match '対話可能なWindowsデスクトップで再検証する') 'Agent development instructions do not define how to handle GUI integration failures caused by the host desktop.'
     Assert-True ($spec -match '(?m)^## 設計原則と段階的再設計\r?$' -and $spec -match 'DESIGN_PRINCIPLES\.md' -and $spec -match '依存性逆転' -and $spec -match 'Composition root' -and $spec -match '縦切り') 'The specification must link to the canonical design policy and summarize the current dependency and migration model without duplicating policy text.'
-    foreach($jsonContract in @('config.defaults.json','koboldcpp-settings.json','agent-harness.json','workflow-settings.json','gui-dialog-contracts.json','gui-themes.json','sysprompt/*.json','ja.json','en.json','startup_parameters','request_parameters','response_format')){Assert-True ($spec.Contains($jsonContract)) "Technical specification JSON catalog is missing a structure: $jsonContract"}
+    foreach($jsonContract in @('config.defaults.json','config.json','agent-harness.json','workflow-settings.json','gui-dialog-contracts.json','gui-themes.json','sysprompt/*.json','ja.json','en.json','startup_parameters','request_parameters','response_format')){Assert-True ($spec.Contains($jsonContract)) "Technical specification JSON catalog is missing a structure: $jsonContract"}
     Assert-True ($policy -match '高凝集・疎結合' -and $policy -match '依存性逆転' -and $policy -match 'Composition root' -and $policy -match '縦切り') 'Contributor instructions do not enforce the project architecture principles.'
     $architecturePath=Join-Path $projectRoot 'docs/ARCHITECTURE_REDESIGN.md'
     Assert-True (Test-Path -LiteralPath $architecturePath -PathType Leaf) 'Architecture redesign map is missing.'
@@ -6078,7 +6084,7 @@ Test-Case 'MCP Streamable HTTP contracts validate server endpoints versions tool
 Test-Case 'GUI MCP server settings and explicit invocation are connected across the GUI' {
     $example=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json');$xaml=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/presentation/AtaraxiaWindow.xaml') -Raw -Encoding UTF8;$gui=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8;$mcp=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/GuiMcp.ps1') -Raw -Encoding UTF8;$adapter=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfMcpToolAdapter.ps1') -Raw -Encoding UTF8;$ja=Read-Json (Join-Path $projectRoot 'locales/ja.json');$en=Read-Json (Join-Path $projectRoot 'locales/en.json')
     $viewPortName='$script:guiViewPort';$manageAction="Register-AtaraxiaGuiViewAction $viewPortName 'manage_mcp_servers' 'activate'";$runAction="Register-AtaraxiaGuiViewAction $viewPortName 'run_mcp_tool' 'activate'"
-    $checks=[ordered]@{disabled_by_default=($example.mcp_servers.Count -eq 0);settings_tab=$xaml.Contains('<TabItem x:Name="ToolsSettingsTab"');manage_button=$xaml.Contains('x:Name="ManageMcpServers"');credential_button=$xaml.Contains('x:Name="ManageMcpCredentials"');run_button=$xaml.Contains('x:Name="RunMcpTool"');core_loaded=$gui.Contains("'GuiMcp.ps1'");dialog_loaded=$gui.Contains('WpfMcpToolAdapter.ps1');credential_dialog_loaded=$gui.Contains('WpfMcpCredentialAdapter.ps1');manage_routed=$gui.Contains($manageAction);credential_routed=$gui.Contains("Register-AtaraxiaGuiViewAction $viewPortName 'manage_mcp_credentials' 'activate'");run_routed=$gui.Contains($runAction);vault_loaded=$gui.Contains('WindowsCredentialManagerAdapter.ps1');validated_save=$gui.Contains('Set-AtaraxiaMcpServersFromJson');audit_start=$gui.Contains('mcp_tool_call_started');audit_end=$gui.Contains('mcp_tool_call_completed');async_complete=$mcp.Contains('Complete-AtaraxiaGuiMcpOperationAsync');async_stop=$mcp.Contains('Stop-AtaraxiaGuiMcpOperationAsync');credential_header=$mcp.Contains('Get-AtaraxiaMcpAuthorizationHeader');confirm=$adapter.Contains('$ConfirmAction');insert=$adapter.Contains('$InsertResult');ja_format=($ja.gui_mcp_confirm_message.Contains('{0}') -and $ja.gui_mcp_confirm_message.Contains('{1}') -and $ja.gui_mcp_confirm_message.Contains('{2}'));en_format=($en.gui_mcp_confirm_message.Contains('{0}') -and $en.gui_mcp_confirm_message.Contains('{1}') -and $en.gui_mcp_confirm_message.Contains('{2}'))};$failed=@($checks.Keys|Where-Object{-not [bool]$checks[$_]})
+    $checks=[ordered]@{disabled_by_default=($example.integrations.mcp_servers.Count -eq 0);settings_tab=$xaml.Contains('<TabItem x:Name="ToolsSettingsTab"');manage_button=$xaml.Contains('x:Name="ManageMcpServers"');credential_button=$xaml.Contains('x:Name="ManageMcpCredentials"');run_button=$xaml.Contains('x:Name="RunMcpTool"');core_loaded=$gui.Contains("'GuiMcp.ps1'");dialog_loaded=$gui.Contains('WpfMcpToolAdapter.ps1');credential_dialog_loaded=$gui.Contains('WpfMcpCredentialAdapter.ps1');manage_routed=$gui.Contains($manageAction);credential_routed=$gui.Contains("Register-AtaraxiaGuiViewAction $viewPortName 'manage_mcp_credentials' 'activate'");run_routed=$gui.Contains($runAction);vault_loaded=$gui.Contains('WindowsCredentialManagerAdapter.ps1');validated_save=$gui.Contains('Set-AtaraxiaMcpServersFromJson');audit_start=$gui.Contains('mcp_tool_call_started');audit_end=$gui.Contains('mcp_tool_call_completed');async_complete=$mcp.Contains('Complete-AtaraxiaGuiMcpOperationAsync');async_stop=$mcp.Contains('Stop-AtaraxiaGuiMcpOperationAsync');credential_header=$mcp.Contains('Get-AtaraxiaMcpAuthorizationHeader');confirm=$adapter.Contains('$ConfirmAction');insert=$adapter.Contains('$InsertResult');ja_format=($ja.gui_mcp_confirm_message.Contains('{0}') -and $ja.gui_mcp_confirm_message.Contains('{1}') -and $ja.gui_mcp_confirm_message.Contains('{2}'));en_format=($en.gui_mcp_confirm_message.Contains('{0}') -and $en.gui_mcp_confirm_message.Contains('{1}') -and $en.gui_mcp_confirm_message.Contains('{2}'))};$failed=@($checks.Keys|Where-Object{-not [bool]$checks[$_]})
     Assert-True ($failed.Count -eq 0) "MCP must be disabled by default, configured from localized GUI controls, run asynchronously only after per-call confirmation, audited without arguments, and inserted only as untrusted content (failed: $($failed -join ', '))."
 }
 
@@ -6128,7 +6134,7 @@ Test-Case 'OpenAPI server specs normalize safe operations and encode declared pa
     Assert-True ($guiSource.Contains("'GuiOpenApi.ps1'") -and $guiSource.Contains('Start-AtaraxiaGuiOpenApiDialog') -and $guiSource.Contains("'manage_openapi_servers' 'activate'") -and $guiSource.Contains("'run_openapi_tool' 'activate'") -and $guiSource.Contains('Edit-AtaraxiaGuiOpenApiCredentials') -and $xamlSource.Contains('x:Name="ManageOpenApiServers"') -and $xamlSource.Contains('x:Name="ManageOpenApiCredentials"') -and $xamlSource.Contains('x:Name="RunOpenApiTool"') -and $ja.gui_openapi_servers_title -and $en.gui_openapi_servers_title) 'OpenAPI tools are not reachable from localized GUI settings controls.'
     $example=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json');$guiAdapter=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfMcpToolAdapter.ps1') -Raw -Encoding UTF8
     $saveState=[pscustomobject]@{calls=0;value=$null};$saveAdapter={param($Value)$saveState.calls++;$saveState.value=$Value}.GetNewClosure();$openApiJson='[{"id":"local-api","name":"Local API","spec_url":"http://127.0.0.1:7841/openapi.json","enabled":true}]';$updated=Set-AtaraxiaOpenApiServersFromJson ([pscustomobject]@{language='Japanese';openapi_servers=@()}) $openApiJson $saveAdapter
-    Assert-True ($example.openapi_servers.Count -eq 0 -and $saveState.calls -eq 1 -and $updated.language -ceq 'Japanese' -and $updated.openapi_servers.Count -eq 1) 'OpenAPI settings were not disabled by default, validated, and persisted without discarding adjacent configuration.'
+    Assert-True ($example.integrations.openapi_servers.Count -eq 0 -and $saveState.calls -eq 1 -and $updated.language -ceq 'Japanese' -and $updated.openapi_servers.Count -eq 1) 'OpenAPI settings were not disabled by default, validated, and persisted without discarding adjacent configuration.'
     $badOpenApiSaved=$false;try{$null=Set-AtaraxiaOpenApiServersFromJson ([pscustomobject]@{openapi_servers=@()}) '[{"id":"dup","name":"One","spec_url":"http://127.0.0.1/openapi.json","enabled":true},{"id":"dup","name":"Two","spec_url":"http://127.0.0.1/openapi2.json","enabled":true}]' $saveAdapter}catch{$badOpenApiSaved=$true};Assert-True ($badOpenApiSaved -and $saveState.calls -eq 1) 'Invalid OpenAPI server configuration reached the persistence adapter.'
     Assert-True ($guiSource.Contains('New-AtaraxiaWpfMcpToolDialog') -and $guiSource.Contains('New-AtaraxiaOpenApiRequest $server $operation $arguments') -and $guiSource.Contains('Start-AtaraxiaGuiOpenApiOperationAsync') -and $guiSource.Contains('Stop-AtaraxiaGuiOpenApiOperationAsync') -and $guiAdapter.Contains('$ConfirmAction') -and $guiAdapter.Contains('$InsertResult')) 'OpenAPI controls do not share the explicit confirmation, asynchronous cancellation, schema, and result-insertion GUI interaction contract.'
     $spec=[ordered]@{openapi='3.1.0';info=[ordered]@{title='Fixture API';version='1.0'};servers=@([ordered]@{url='http://127.0.0.1:7841/api'});paths=[ordered]@{'/items/{itemId}'=[ordered]@{get=[ordered]@{operationId='get_item';summary='Get item';parameters=@([ordered]@{name='itemId';in='path';required=$true;schema=[ordered]@{type='string'}},[ordered]@{name='label';in='query';schema=[ordered]@{type='string'}});responses=[ordered]@{'200'=[ordered]@{description='OK'}}};post=[ordered]@{operationId='replace_item';requestBody=[ordered]@{required=$true;content=[ordered]@{'application/json'=[ordered]@{schema=[ordered]@{type='object';properties=[ordered]@{label=[ordered]@{type='string'}};required=@('label');additionalProperties=$false}}}};responses=[ordered]@{'200'=[ordered]@{description='OK'}}}}}}
@@ -6188,7 +6194,7 @@ Test-Case 'Explicit web search bounds SearXNG requests results and selected sour
     $pageModel=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/GuiWebSearch.ps1') -Raw -Encoding UTF8;$pageGui=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8;$pageAdapter=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfWebSearchAdapter.ps1') -Raw -Encoding UTF8;$ja=Read-Json (Join-Path $projectRoot 'locales/ja.json');$en=Read-Json (Join-Path $projectRoot 'locales/en.json')
     Assert-True ($pageModel -match 'SocketsHttpHandler' -and $pageModel -match 'ConnectCallback' -and $pageModel -match 'AllowAutoRedirect=\$false' -and $pageModel -match 'Webpage host resolved to a local or non-public IP address' -and $pageModel -match 'MaximumResponseBytes=1048576' -and $pageGui -match 'Start-AtaraxiaGuiWebPageReadAsync' -and $pageGui -match 'New-AtaraxiaWpfWebPagePreviewDialog' -and $pageAdapter -match 'ReadPageLabel' -and $ja.gui_web_search_read_page -eq '選択したページを読む' -and $en.gui_web_search_read_page -eq 'Read selected page') 'Selected webpage reading is not wired to localized preview UI or does not pin validated public DNS addresses with redirects disabled and bounded responses.'
     $gui=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/Start-AtaraxiaGui.ps1') -Raw -Encoding UTF8;$example=Read-Json (Join-Path $projectRoot 'configs/config.defaults.json');$searchMenu=Get-Content -LiteralPath (Join-Path $projectRoot 'scripts/adapters/WpfContextMenuAdapter.ps1') -Raw -Encoding UTF8
-    Assert-True ($example.web_search.enabled -eq $false -and $gui -match "'search_web'\s*\{try\{Start-AtaraxiaGuiWebSearch" -and $gui -match 'Start-AtaraxiaGuiWebSearchAsync \$projectRoot \$options' -and $gui -match 'Save-AtaraxiaGuiWebSearchSettings' -and $searchMenu -match "action='search_web'" -and $gui -notmatch 'Invoke-AtaraxiaWebSearch\s+\$') 'Web search must be disabled by default, configurable, routed only by its explicit menu action, and must not run implicitly during message submission.'
+    Assert-True ($example.integrations.web_search.enabled -eq $false -and $gui -match "'search_web'\s*\{try\{Start-AtaraxiaGuiWebSearch" -and $gui -match 'Start-AtaraxiaGuiWebSearchAsync \$projectRoot \$options' -and $gui -match 'Save-AtaraxiaGuiWebSearchSettings' -and $searchMenu -match "action='search_web'" -and $gui -notmatch 'Invoke-AtaraxiaWebSearch\s+\$') 'Web search must be disabled by default, configurable, routed only by its explicit menu action, and must not run implicitly during message submission.'
 }
 
 Test-Case 'Explicit webpage reading rejects unsafe URLs and extracts bounded untrusted text' {
@@ -6401,6 +6407,16 @@ if(-not $GuiIntegration){
     }
 }
 
+if([string]::IsNullOrWhiteSpace($NamePattern) -and ('all' -in $selectedSuites -or 'test-infrastructure' -in $selectedSuites)){
+    try {
+        & (Join-Path $PSScriptRoot 'run_owned_test_directory_tests.ps1')
+        $passed++
+        Write-Output 'PASS: Owned test directory cleanup rejects mismatched ownership and active processes'
+    } catch {
+        $failed++
+        Write-Output "FAIL: Owned test directory cleanup - $($_.Exception.Message)"
+    }
+}
 if(-not [string]::IsNullOrWhiteSpace($NamePattern) -and $executed -eq 0){$failed++;Write-Output "FAIL: NamePattern matched no test cases: $NamePattern"}
 if('presentation' -in $selectedSuites -or ('all' -in $selectedSuites -and [string]::IsNullOrWhiteSpace($NamePattern))){
     $currentPowerShell=(Get-Process -Id $PID).Path
@@ -6412,8 +6428,10 @@ if('presentation' -in $selectedSuites -or ('all' -in $selectedSuites -and [strin
 }
 Write-Output "Result: $passed passed, $failed failed"
 if(-not [string]::IsNullOrWhiteSpace($NamePattern)){Write-Output "Skipped: $skipped"}
-Remove-Item Env:ATARAXIA_USER_DATA_DIRECTORY -ErrorAction SilentlyContinue
-if(-not [string]::IsNullOrWhiteSpace($previousUserDataDirectory)){$env:ATARAXIA_USER_DATA_DIRECTORY=$previousUserDataDirectory}
-if(Test-Path -LiteralPath $testUserDataDirectory){Remove-Item -LiteralPath $testUserDataDirectory -Recurse -Force -ErrorAction SilentlyContinue}
+} finally {
+    Remove-Item Env:ATARAXIA_USER_DATA_DIRECTORY -ErrorAction SilentlyContinue
+    if(-not [string]::IsNullOrWhiteSpace($previousUserDataDirectory)){$env:ATARAXIA_USER_DATA_DIRECTORY=$previousUserDataDirectory}
+    Remove-AtaraxiaOwnedTestDirectory $ownedTestDirectory
+}
 if ($failed -gt 0) { exit 1 }
 

@@ -1,5 +1,41 @@
 import { getExpectedCoreWorkflowRoles } from './core-workflow-intent.js';
 
+const normalizeCorpusText = (value) => typeof value === 'string'
+  ? value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase() : '';
+
+// Keep the reviewed fields and their order stable for evidence hashes.
+export function coreWorkflowReviewPayload(item) {
+  return JSON.stringify({ id: item.id, split: item.split, language: item.language, intent: item.intent,
+    goal: item.goal, expected_roles: item.expected_roles, hint_roles: item.hint_roles ?? [],
+    semantic_category: item.semantic_category, author: item.author });
+}
+
+export function validateCoreWorkflowReviewEvidence(corpus, reviews, hashText) {
+  const fail = () => { throw new TypeError('Invalid Core holdout review evidence.'); };
+  if (!Array.isArray(reviews) || typeof hashText !== 'function') fail();
+  const byId = new Map();
+  for (const review of reviews) {
+    const id = normalizeCorpusText(review?.id);
+    if (!id || byId.has(id)) fail();
+    byId.set(id, review);
+  }
+  const used = new Set();
+  for (const item of corpus.flatMap(({ benchmark }) => benchmark.cases).filter(({ split }) => split === 'held_out')) {
+    const reference = normalizeCorpusText(item.independent_review?.evidence);
+    const review = byId.get(reference);
+    const author = normalizeCorpusText(item.author);
+    const reviewer = normalizeCorpusText(item.independent_review?.reviewer);
+    if (!reference || used.has(reference) || !review || !author || !reviewer || author === reviewer
+      || normalizeCorpusText(review.case_id) !== normalizeCorpusText(item.id)
+      || normalizeCorpusText(review.author) !== author || normalizeCorpusText(review.reviewer) !== reviewer
+      || review.decision !== 'approved' || typeof review.reviewed_at !== 'string'
+      || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/u.test(review.reviewed_at)
+      || !Number.isFinite(Date.parse(review.reviewed_at))
+      || review.case_sha256 !== hashText(coreWorkflowReviewPayload(item))) fail();
+    used.add(reference);
+  }
+}
+
 function validateBenchmark(benchmark) {
   if (benchmark?.schema_version !== 1 || !Array.isArray(benchmark.cases) || benchmark.cases.length === 0) {
     throw new TypeError('Core benchmark must use schema_version 1 and contain cases.');
@@ -10,6 +46,56 @@ function validateBenchmark(benchmark) {
       (item.hint_roles !== undefined && (!Array.isArray(item.hint_roles) || item.hint_roles.some((role) => typeof role !== 'string')))) {
       throw new TypeError(`Invalid Core benchmark case at index ${index}.`);
     }
+  }
+  const holdout = benchmark.cases.filter(({ split }) => split === 'held_out');
+  if (!holdout.length) return;
+  const category = (item) => normalizeCorpusText(item.semantic_category);
+  const development = benchmark.cases.filter(({ split }) => split === 'development');
+  if ([...development, ...holdout].some((item) => !category(item))) {
+    throw new TypeError('Core holdout requires a semantic category for every development and holdout case.');
+  }
+  const usedCategories = new Set(development.map(category));
+  const usedGoals = new Set(development.map(({ goal }) => normalizeCorpusText(goal)));
+  if (holdout.some((item) => usedCategories.has(category(item)) || usedGoals.has(normalizeCorpusText(item.goal)))) {
+    throw new TypeError('Core holdout semantic category overlaps development data.');
+  }
+  for (const item of holdout) {
+    const author = typeof item.author === 'string' ? item.author.trim().toLowerCase() : '';
+    const reviewer = typeof item.independent_review?.reviewer === 'string' ? item.independent_review.reviewer.trim().toLowerCase() : '';
+    const evidence = item.independent_review?.evidence;
+    if (!author || !reviewer || author === reviewer || typeof evidence !== 'string' || !evidence.trim()) {
+      throw new TypeError('Core holdout requires independent review with an author, reviewer and evidence reference.');
+    }
+  }
+}
+
+export function validateCoreWorkflowCorpus(corpus) {
+  if (!Array.isArray(corpus) || !corpus.length
+      || corpus.some((entry) => typeof entry?.name !== 'string' || !entry.name.trim())) {
+    throw new TypeError('Core benchmark corpus must contain named benchmarks.');
+  }
+  if (new Set(corpus.map(({ name }) => normalizeCorpusText(name))).size !== corpus.length) {
+    throw new TypeError('Core benchmark corpus has duplicate names.');
+  }
+  for (const { benchmark } of corpus) validateBenchmark(benchmark);
+  const cases = corpus.flatMap(({ benchmark }) => benchmark.cases);
+  if (new Set(cases.map(({ id }) => normalizeCorpusText(id))).size !== cases.length) {
+    throw new TypeError('Core benchmark corpus has duplicate case IDs.');
+  }
+  if (cases.some(({ split }) => !['development', 'held_out'].includes(split))) {
+    throw new TypeError('Core benchmark corpus split must be development or held_out.');
+  }
+  if (!cases.some(({ split }) => split === 'held_out')) return;
+  const development = cases.filter(({ split }) => split === 'development');
+  const holdout = cases.filter(({ split }) => split === 'held_out');
+  if ([...development, ...holdout].some((item) => !normalizeCorpusText(item.semantic_category))) {
+    throw new TypeError('Core holdout requires a semantic category for every development and holdout case.');
+  }
+  const categories = new Set(development.map((item) => normalizeCorpusText(item.semantic_category)));
+  const goals = new Set(development.map((item) => normalizeCorpusText(item.goal)));
+  if (holdout.some((item) => categories.has(normalizeCorpusText(item.semantic_category))
+      || goals.has(normalizeCorpusText(item.goal)))) {
+    throw new TypeError('Core holdout semantic category overlaps development data across the corpus.');
   }
 }
 

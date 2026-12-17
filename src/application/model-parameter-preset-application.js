@@ -1,14 +1,20 @@
-import { applyModelParameterPresetOperation, initializeModelParameterPresetCatalog } from '../domain/model-parameter-presets.js';
+import { applyModelParameterPresetOperation, initializeModelParameterPresetCatalog,
+  migrateLegacyModelParameterPresets } from '../domain/model-parameter-presets.js';
 import { convertExternalModelParameterPresets, validateReviewedExternalModelPresets } from '../domain/external-model-parameter-presets.js';
 
-export function createModelParameterPresetApplication({ settings, builtIns, userData, validateParameters,
+export function createModelParameterPresetApplication({ settings, builtIns, userData, legacyPresetData, validateParameters,
   saveUserData, saveSettings, createId, createReviewId, hashText } = {}) {
   if (!settings || !Array.isArray(builtIns) || typeof validateParameters !== 'function'
       || typeof saveUserData !== 'function' || typeof saveSettings !== 'function' || typeof createId !== 'function') {
     throw new TypeError('Model parameter preset application ports are incomplete.');
   }
   if (typeof hashText !== 'function') throw new TypeError('Model parameter preset application requires a SHA-256 port.');
-  let state = initializeModelParameterPresetCatalog({ settings, builtIns, userData, validateParameters });
+  const legacyMigration = migrateLegacyModelParameterPresets({ legacyPresetData, userData, builtIns, validateParameters });
+  let state = initializeModelParameterPresetCatalog({ settings, builtIns,
+    userData: legacyMigration.userData, validateParameters });
+  const initialization = legacyMigration.changed
+    ? Promise.resolve().then(() => saveUserData(structuredClone(state.userData)))
+    : Promise.resolve();
   let queue = Promise.resolve();
   const pendingImports = new Map();
 
@@ -18,6 +24,7 @@ export function createModelParameterPresetApplication({ settings, builtIns, user
   }
   function commit(operation) {
     const pending = queue.then(async () => {
+      await initialization;
       const previous = state;
       const next = applyModelParameterPresetOperation(previous, operation, { validateParameters, createId });
       await saveUserData(structuredClone(next.userData));
@@ -95,7 +102,7 @@ export function createModelParameterPresetApplication({ settings, builtIns, user
     queue = pending.catch(() => undefined);
     return pending;
   }
-  return Object.freeze({ getCatalog,
+  return Object.freeze({ getCatalog, ready: () => initialization,
     select: (id) => commit({ type: 'select', id }),
     create: (name, requestParameters) => commit({ type: 'create', name,
       ...(requestParameters === undefined ? {} : { requestParameters }) }),

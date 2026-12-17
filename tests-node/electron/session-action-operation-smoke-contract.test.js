@@ -1,31 +1,98 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { settingsSearchSmokeScript } from '../../src/electron/gui-smoke-settings-search.js';
+import { inspectSessionSnapshotRoundTrip } from '../../src/electron/gui-smoke-session-snapshot.js';
+
+test('拡大入力の高倍率配置は表示・非表示の両方で同じ操作と復元を検査する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const probe = await readFile(new URL('../../src/electron/gui-smoke-expanded-composer-layout.js', import.meta.url), 'utf8');
+  const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
+  assert.equal((main.match(/inspectExpandedComposerZoomLayout\.toString\(\)/gu) ?? []).length, 2);
+  assert.match(probe, /dialog\.getBoundingClientRect\(\)/u);
+  assert.match(probe, /focusReturned/u);
+  assert.match(probe, /draftRestored/u);
+  assert.match(runner, /expandedComposerZoom/u);
+});
+
+test('失敗ターンのGUI検査は送信可能状態と保存済み依頼を確認してから復帰点を読む', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf('guiSmokeFailedTurnScenario = scenario;');
+  const end = main.indexOf('const baseSnapshot = await guiSmokeSnapshotStore.getTurnSnapshot', start);
+  const flow = main.slice(start, end);
+  assert.match(flow, /!input\.disabled && !submit\.disabled/u);
+  assert.match(flow, /failedConversation\s*=\s*await conversationApplication\.getConversation[\s\S]*?failedEntry\s*=\s*failedConversation\.entries\.find/u);
+  assert.match(flow, /baseIndex < 0/u);
+});
+
+test('非表示GUIはセッション要約の生成候補・取消・保存・前版復元を照合する', async () => {
+  const flow = await readFile(new URL('../../src/electron/gui-smoke-session-management.js', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
+  for (const field of ['cancelPreserved', 'generatedUnsaved', 'saved', 'restored']) {
+    assert.ok(flow.includes(field) && main.includes(`sessionSummary.${field}`) && runner.includes(`sessionSummary.${field}`), field);
+  }
+  assert.match(flow, /session-summary-generate/u);
+});
+
+test('非表示Session操作は状態・優先度・固定・未読を保存先と照合する', async () => {
+  const flow = await readFile(new URL('../../src/electron/gui-smoke-session-management.js', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
+  for (const field of ['statusSaved', 'prioritySaved', 'pinnedSaved', 'unreadSaved', 'classificationRestored']) {
+    assert.ok(flow.includes(field) && main.includes(`sessionManagement.${field}`) && runner.includes(`sessionManagement.${field}`), field);
+  }
+  assert.match(flow, /data-session-status/u);
+  assert.match(flow, /data-session-priority/u);
+  assert.match(flow, /data-session-flag/u);
+});
+
+test('非表示GUIは復帰点の作成・復元取消・復元・削除を保存状態と照合する', async () => {
+  assert.equal(typeof inspectSessionSnapshotRoundTrip, 'function');
+  const flow = await readFile(new URL('../../src/electron/gui-smoke-session-snapshot.js', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  for (const field of ['createdAndRendered', 'restoreCancelPreservedConversation', 'restoredAndRendered', 'deletedAndRendered']) {
+    assert.ok(flow.includes(field) && main.includes(`sessionSnapshot.${field}`), field);
+  }
+  assert.ok((main.match(/inspectSessionSnapshotRoundTrip\.toString\(\)/gu) ?? []).length >= 2);
+  assert.ok(flow.includes('listCheckpoints') && flow.includes('conversation.get'));
+});
+
+test('非表示Session操作はタグの取消・拒否・保存を実操作して結果を検査する', async () => {
+  const flow = await readFile(new URL('../../src/electron/gui-smoke-session-management.js', import.meta.url), 'utf8');
+  const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
+  assert.match(flow, /data-edit-session-tags/u);
+  assert.match(flow, /session-tags-cancel/u);
+  assert.match(flow, /session-tags-save/u);
+  for (const field of ['tagsCancelled', 'tagsInvalidRejected', 'tagsSaved']) {
+    assert.ok(flow.includes(field) && runner.includes(`sessionManagement.${field}`), field);
+  }
+});
 
 test('アーカイブ済みSessionの可視smokeはProject操作menuから専用dialogを開く', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const flow = source.match(/const archivedSessionsDialog = document\.querySelector\('#archived-sessions-dialog-\$\{smokeName\}'\)[\s\S]*?const archivedSessionSearchable/u)?.[0] ?? '';
-  assert.match(flow, /const archivedSessionsDialog = document\.querySelector\('#archived-sessions-dialog-\$\{smokeName\}'\)[\s\S]{0,180}const archivedList = archivedSessionsDialog\?\.querySelector\('\[data-archived-session-list\]'\)/u,
+  const flow = await readFile(new URL('../../src/electron/gui-smoke-project-accordion.js', import.meta.url), 'utf8');
+  assert.match(flow, /const dialog = document\.getElementById\('archived-sessions-dialog-' \+ projectName\)[\s\S]*?const list = dialog\.querySelector\('\[data-archived-session-list\]'\)/u,
     '共有dialog layerへ移した専用dialogと一覧をdocumentから特定してください');
-  assert.match(flow, /data-view-archived-sessions[\s\S]{0,300}archivedSessionsDialog\?\.open\s*===\s*true/u,
+  assert.match(flow, /data-view-archived-sessions[\s\S]{0,150}waitFor\(\(\) => dialog\.open\)/u,
     '利用者がプロジェクト操作から選んだときだけアーカイブ参照dialogを開いてください');
-  assert.match(flow, /activeListHasNoArchivedSession/u, '通常一覧からアーカイブ済みSessionが消えたことを確かめてください');
-  assert.match(flow, /archivedList\?\.querySelector/u, 'アーカイブSessionはdialog内の別一覧から操作してください');
+  assert.match(flow, /inspectVisibility\(row, list, sessionId\)/u, '通常一覧からアーカイブ済みSessionが消えたことを確かめてください');
+  assert.match(source, /inspectSessionArchiveVisibility\.toString\(\)/u, '共有アーカイブ検査を使用してください');
+  const probe = await readFile(new URL('../../src/electron/gui-smoke-project-accordion.js', import.meta.url), 'utf8');
+  assert.match(probe, /archivedList\?\.querySelectorAll\('\[data-session-select\]'\)/u, 'アーカイブSessionはdialog内の別一覧から操作してください');
   assert.doesNotMatch(flow, /project-archived-sessions/u, '折りたたみ一覧を残さないでください');
 });
 
 test('アーカイブSession確認後にmodalを閉じてから他のfocus検査へ進む', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const start = source.indexOf('const restoredToActiveList =');
-  const end = source.indexOf('const resourceOpenButton =', start);
-  const flow = source.slice(start, end);
-  assert.match(flow, /archivedSessionsDialog\.querySelector\('\[data-icon="dialog-close"\]'\)\.click\(\)/u,
+  const flow = await readFile(new URL('../../src/electron/gui-smoke-project-accordion.js', import.meta.url), 'utf8');
+  assert.match(flow, /dialog\.querySelector\('\[data-icon="dialog-close"\]'\)\.click\(\)/u,
     'archive専用dialogの共通閉じるbuttonを実際に操作してください');
-  assert.match(flow, /await waitFor\(\(\) => !archivedSessionsDialog\.open\)/u,
+  assert.match(flow, /await waitFor\(\(\) => !dialog\.open\)/u,
     'modalが閉じ切った後にMCPのfocus検査へ進んでください');
-  assert.match(flow, /const archiveDialogClosed = !archivedSessionsDialog\.open/u,
+  assert.match(flow, /archiveDialogClosed: !dialog\.open/u,
     'アーカイブdialogの終了状態を受け入れ条件へ含めてください');
-  assert.match(flow, /const sessionFlagsUpdated[\s\S]*archiveDialogClosed/u,
+  assert.match(source, /const sessionFlagsUpdated[\s\S]{0,300}archiveDialogClosed/u,
     'アーカイブ表示・検索・復元・modal終了をSession状態の合否へ含めてください');
 });
 
@@ -118,7 +185,7 @@ test('Project既定プロフィールsmokeは操作menuからdialogを開き、�
     'dialogへの包含とselect/save矩形の非重複を配置受入れ条件にしてください');
   assert.match(profileFlow, /GUI smoke Project profile dialog result:[\s\S]{0,350}projectProfileLayoutValid[\s\S]{0,220}projectAgentProfileSaved/u,
     'Project既定プロフィールの実画面配置と保存結果を段階直後に証跡化してください');
-  assert.match(profileFlow, /if \(!projectProfileControlsReachable \|\| !projectProfileLayoutValid \|\| !projectAgentProfileSaved\)[\s\S]{0,180}Project default profile menu dialog acceptance failed/u,
+  assert.match(profileFlow, /if \(!projectProfileInitiallyHidden \|\| !projectProfileControlsReachable \|\| !projectProfileLayoutValid \|\| !projectAgentProfileSaved\)[\s\S]{0,180}Project default profile menu dialog acceptance failed/u,
     'プロフィールの失敗を後続GUI操作まで持ち越さず、該当stageで受入れ拒否してください');
   assert.match(profileFlow, /projectProfileSave\.click\(\)/u,
     '表示中の保存buttonからProject既定プロフィールを保存してください');
@@ -183,19 +250,25 @@ test('設定smokeはコマンド・モデル・MCP・接続profile・OpenAPIのs
     '設定detailsの直接展開を禁止し、summaryによる利用者の状態遷移を通してください');
   assert.doesNotMatch(source, /document\.querySelector\('#(?:openapi|web-search)-settings-details'\)\.open\s*=\s*true/u,
     'OpenAPI・Web検索設定もdetails.openを書き換えず、利用者が押すsummaryから開いてください');
-  assert.match(source, /const openApiDetails = document\.querySelector\('#openapi-settings-details'\);\s*if \(openApiDetails && !openApiDetails\.open\) openApiDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u);
-  assert.match(source, /const webSearchDetails = document\.querySelector\('#web-search-settings-details'\);\s*if \(webSearchDetails && !webSearchDetails\.open\) webSearchDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u);
+  const openapi = await readFile(new URL('../../src/electron/gui-smoke-openapi.js', import.meta.url), 'utf8');
+  assert.match(source, /inspectOpenApiSettings\.toString\(\)/u);
+  assert.match(openapi, /const openApiDetails = document\.querySelector\('#openapi-settings-details'\);\s*if \(openApiDetails && !openApiDetails\.open\) openApiDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u);
+  const web = await readFile(new URL('../../src/electron/gui-smoke-web-research.js', import.meta.url), 'utf8');
+  assert.match(source, /inspectWebResearch\.toString\(\)/u);
+  assert.match(web, /const webSearchDetails = document\.querySelector\('#web-search-settings-details'\);\s*if \(webSearchDetails && !webSearchDetails\.open\) webSearchDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u);
   assert.match(source, /details\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
     '設定smokeでsummaryの実操作を行ってください');
-  assert.match(source, /manager\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
+  const profiles = await readFile(new URL('../../src/electron/gui-smoke-model-profiles.js', import.meta.url), 'utf8');
+  assert.match(profiles, /manager\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
     '接続profile管理をsummaryの実操作で開いてください');
-  assert.match(source, /openapi-settings-details[\s\S]{0,160}querySelector\(':scope > summary'\)\?\.click\(\)/u,
+  assert.match(openapi, /openapi-settings-details[\s\S]{0,160}querySelector\(':scope > summary'\)\?\.click\(\)/u,
     'OpenAPI設定をsummaryの実操作で開いてください');
 });
 
 test('設定検索smokeは各遷移先summaryを画面内へ移動して実寸を検査する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const flow = source.match(/const settingsSearchResult = await mainWindow\.webContents\.executeJavaScript\([\s\S]*?const mcpSettingsResult/u)?.[0] ?? '';
+  assert.match(source, /executeJavaScript\(settingsSearchSmokeScript, true\)/u);
+  const flow = settingsSearchSmokeScript;
   assert.match(flow, /settingsSearchPlacements/u,
     '設定検索で選んだSection summaryの実測値を採取してください');
   assert.match(flow, /getBoundingClientRect\(\)/u,
@@ -216,7 +289,8 @@ test('設定検索smokeは各遷移先summaryを画面内へ移動して実寸�
 
 test('設定検索smokeは検索解除後に開始時の開閉状態を復元したことを検査する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const flow = source.match(/const settingsSearchResult = await mainWindow\.webContents\.executeJavaScript\([\s\S]*?const mcpSettingsResult/u)?.[0] ?? '';
+  assert.match(source, /executeJavaScript\(settingsSearchSmokeScript, true\)/u);
+  const flow = settingsSearchSmokeScript;
   assert.match(flow, /initialOpenStates/u, '検索開始時のdetails開閉状態を記録してください');
   assert.match(flow, /initialScrollTop/u, '検索開始時の文書スクロール位置を記録してください');
   assert.match(flow, /Object\.entries\(groups\)\.every\(\(\[id, group\]\) => group\.open === initialOpenStates\[id\]/u,

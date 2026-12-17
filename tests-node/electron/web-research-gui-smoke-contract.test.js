@@ -10,7 +10,8 @@ test('Web検索GUI smokeは実際のARIA statusを読み取り、存在しない
   ]);
   assert.match(html, /id="web-research-status"/u);
   assert.doesNotMatch(html, /id="web-search-status"|id="web-page-status"/u);
-  const webSmoke = main.slice(main.indexOf('const webResearchGuiResult ='), main.indexOf('const mediaToolsGuiResult ='));
+  const webSmoke = await readFile(new URL('../../src/electron/gui-smoke-web-research.js', import.meta.url), 'utf8');
+  assert.match(main, /inspectWebResearch\.toString\(\)/u);
   assert.match(webSmoke, /#web-research-status/u);
   assert.doesNotMatch(webSmoke, /#web-search-status|#web-page-status/u);
   assert.match(webSmoke, /const open = document\.querySelector\('#web-search-open'\); open\.click\(\);\s*const dialog = document\.querySelector\('#web-search-dialog'\);\s*const dialogOpenDeadline[\s\S]*?while \(Date\.now\(\) < dialogOpenDeadline && !dialog\.open\)/u,

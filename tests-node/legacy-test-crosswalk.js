@@ -66,7 +66,8 @@ export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRo
       }
     }
     for (const reference of smokeReferences) {
-      const command = typeof reference?.command === 'string' ? /^npm run (smoke:[a-z0-9-]+)$/u.exec(reference.command) : null;
+      const command = typeof reference?.command === 'string'
+        ? /^npm run (smoke:[a-z0-9-]+|integration:native-(?:picker|confirmation))$/u.exec(reference.command) : null;
       if (!command || typeof reference.path !== 'string' || reference.path.startsWith('/')
           || reference.path.includes('\\') || typeof reference.gate !== 'string' || !reference.gate.trim()) {
         throw new TypeError(`${expectedId} has an invalid integration smoke reference.`);

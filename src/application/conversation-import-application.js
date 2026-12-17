@@ -1,12 +1,12 @@
 import { getConversationImportChoices, importConversation } from '../domain/conversation-import.js';
 
-export function createConversationImportApplication({ createImportedSession, createId, hashText, now = () => new Date() } = {}) {
+export function createConversationImportApplication({ createImportedSession, createId, hashText, now } = {}) {
   if (typeof createImportedSession !== 'function' || typeof createId !== 'function' || typeof hashText !== 'function' || typeof now !== 'function') {
     throw new TypeError('Conversation import application requires session creation, ID, hash, and clock ports.');
   }
   return Object.freeze({
     getImportChoices(content, format) {
-      return getConversationImportChoices({ content, format, hashText });
+      return getConversationImportChoices({ content, format, hashText, now });
     },
     async importIntoProject(projectName, content, format, conversationId = '') {
       if (typeof projectName !== 'string' || !projectName.trim()) {

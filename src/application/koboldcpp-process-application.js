@@ -1,12 +1,40 @@
 import { createKoboldCppLaunchPlan } from '../domain/koboldcpp-launch.js';
+import { isKoboldCppStartupStage } from '../domain/koboldcpp-startup-diagnostics.js';
 
-export function createKoboldCppProcessApplication({ getInstallation, ensureInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, writeLog, pathApi } = {}) {
+const startupFailureReasons = new Set(['out_of_memory', 'address_in_use', 'model_unavailable',
+  'permission_denied', 'executable_missing', 'local_socket_denied', 'dependency_missing', 'invalid_image',
+  'access_violation', 'illegal_instruction', 'startup_timeout', 'unknown']);
+
+function getStartupFailure(child, error, phase) {
+  const diagnostics = child?.getStartupDiagnostics?.();
+  const codeReason = phase === 'spawn'
+    ? { ENOENT: 'executable_missing', EACCES: 'permission_denied', EPERM: 'permission_denied', ENOEXEC: 'invalid_image' }[error?.code]
+    : phase === 'readiness' && error?.code === 'LOCAL_SOCKET_PERMISSION_DENIED' ? 'local_socket_denied' : undefined;
+  const reason = codeReason ?? (diagnostics?.reason && diagnostics.reason !== 'unknown' ? diagnostics.reason
+    : error?.code === 'KOBOLDCPP_READINESS_TIMEOUT' ? 'startup_timeout' : diagnostics?.reason);
+  const signal = reason === 'unknown' && ['SIGSEGV', 'SIGABRT', 'SIGILL', 'SIGBUS', 'SIGFPE', 'SIGKILL', 'SIGTERM', 'SIGINT'].includes(diagnostics?.signal)
+    ? diagnostics.signal : null;
+  const observedOutput = reason === 'unknown' && ['stdout', 'stderr', 'both'].includes(diagnostics?.observedOutput)
+    ? diagnostics.observedOutput : null;
+  const windowsStatus = reason === 'unknown' && Number.isSafeInteger(diagnostics?.windowsStatus)
+    && diagnostics.windowsStatus >= 0xc0000000 && diagnostics.windowsStatus <= 0xffffffff
+    && Number.isSafeInteger(diagnostics.exitCode) && (diagnostics.exitCode >>> 0) === diagnostics.windowsStatus
+    ? diagnostics.windowsStatus : null;
+  return { reason: startupFailureReasons.has(reason) ? reason : 'unknown',
+    exitCode: Number.isSafeInteger(diagnostics?.exitCode) ? diagnostics.exitCode : null,
+    ...(signal ? { signal } : {}), ...(observedOutput ? { observedOutput } : {}),
+    ...(isKoboldCppStartupStage(diagnostics?.lastStage) ? { lastStage: diagnostics.lastStage } : {}),
+    ...(windowsStatus !== null ? { windowsStatus } : {}) };
+}
+
+export function createKoboldCppProcessApplication({ getInstallation, ensureInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, writeLog, pathApi, onStatusChanged } = {}) {
   for (const [name, port] of Object.entries({ getInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, writeLog })) {
     if (typeof port !== 'function') throw new TypeError(`KoboldCpp process application requires ${name}.`);
   }
   if (ensureInstallation !== undefined && typeof ensureInstallation !== 'function') {
     throw new TypeError('KoboldCpp process application requires ensureInstallation to be a function when provided.');
   }
+  if (onStatusChanged !== undefined && typeof onStatusChanged !== 'function') throw new TypeError('Status listener must be a function.');
   if (!pathApi || typeof pathApi.isAbsolute !== 'function') throw new TypeError('KoboldCpp process application requires the platform path adapter.');
   let active = null;
   let startup = null;
@@ -43,6 +71,7 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
       startup = request;
       request.operation = serialize(async () => {
         let child;
+        let phase = 'preparation';
         const cancelStartup = async () => {
           if (child && !request.stopProcessPromise) stopStartupProcess(request);
           if (request.stopProcessPromise) {
@@ -65,12 +94,19 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
           const modelDirectory = await getModelDirectory();
           if (request.controller.signal.aborted) return await cancelStartup();
           const plan = createKoboldCppLaunchPlan({ settings, executablePath: installation.executablePath, modelDirectory, pathApi });
+          phase = 'spawn';
           child = await startProcess(plan);
           request.child = child;
           if (!child || !Number.isSafeInteger(child.pid)) throw new Error('KoboldCpp process did not start.');
+          phase = 'readiness';
           active = child;
           child.onExit?.((code, signal) => {
-            if (active === child) active = null;
+            if (active === child) {
+              active = null;
+              if (!startup) {
+                try { onStatusChanged?.({ state: 'stopped' }); } catch { /* Observers cannot change process state. */ }
+              }
+            }
             void writeLog({ event: 'koboldcpp-exit', pid: child.pid, exitCode: Number.isSafeInteger(code) ? code : null, signal: typeof signal === 'string' ? signal : null }).catch(() => {});
           });
           if (request.controller.signal.aborted) return await cancelStartup();
@@ -79,16 +115,20 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
           if (request.controller.signal.aborted) return await cancelStartup();
           if (active !== child) throw new Error('KoboldCpp exited before startup completed.');
           await writeLog({ event: 'koboldcpp-ready', pid: child.pid, port: plan.port });
+          child.clearStartupDiagnostics?.();
           if (request.controller.signal.aborted) return await cancelStartup();
           return { state: 'running', pid: child.pid, port: plan.port };
         } catch (error) {
           if (request.stopRequested || request.controller.signal.aborted) return await cancelStartup();
+          const startupFailure = getStartupFailure(child, error, phase);
           if (child) {
             try { await stopProcess(child); } catch {}
             if (active === child) active = null;
           }
-          await writeLog({ event: 'koboldcpp-start-failed', pid: child?.pid ?? null, errorCode: typeof error?.code === 'string' ? error.code : null });
-          throw new Error('KoboldCpp could not be started or did not become ready. See the application log.');
+          child?.clearStartupDiagnostics?.();
+          await writeLog({ event: 'koboldcpp-start-failed', pid: child?.pid ?? null,
+            errorCode: typeof error?.code === 'string' && /^[A-Z_]{1,64}$/u.test(error.code) ? error.code : null, startupFailure });
+          throw Object.assign(new Error('KoboldCpp could not be started or did not become ready. See the application log.'), { startupFailure });
         } finally {
           if (startup === request) startup = null;
         }

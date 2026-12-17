@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
 const renderer = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+const preload = await readFile(new URL('../../src/electron/preload.cjs', import.meta.url), 'utf8');
+const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 
 test('KoboldCpp status has an accessible colored indicator for connection and lifecycle states', () => {
   assert.match(html, /id="koboldcpp-process-status"[^>]*>[\s\S]*?id="koboldcpp-connection-indicator"[^>]*aria-hidden="true"/u,
@@ -21,4 +23,11 @@ test('KoboldCpp status has an accessible colored indicator for connection and li
     'readinessを通過した起動状態は接続中として表示してください');
   assert.match(renderer, /setKoboldCppProcessStatus\('disconnected'/u,
     '停止状態は未接続として表示してください');
+});
+
+test('子プロセスの自発終了を画面へ通知し、実GUIで切断表示を確認する', () => {
+  assert.match(main, /onStatusChanged:[\s\S]{0,300}webContents\.send\('ataraxia:models:koboldcpp-status-changed', status\)/u);
+  assert.match(preload, /ipcRenderer\.on\('ataraxia:models:koboldcpp-status-changed', listener\)/u);
+  assert.match(renderer, /onKoboldCppStatusChanged\(\(status\) => applyKoboldCppProcessStatus\(status\)\)/u);
+  assert.match(main, /koboldcppUnexpectedExitVisible:\s*checks\.koboldcppUnexpectedExitVisible/u);
 });

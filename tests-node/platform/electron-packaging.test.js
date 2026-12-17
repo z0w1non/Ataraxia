@@ -89,6 +89,7 @@ test('creates a portable Electron bundle configuration with production dependenc
   }
   for (const relative of ['scripts/Start-AtaraxiaGui.ps1', 'tests/run_tests.ps1', 'tests-node/evidence/run.json',
     'projects/private/project.json', 'models/example.gguf', 'runtime/koboldcpp.exe', 'docs/SPECIFICATION.md',
+    'configs/koboldcpp-settings.json.tmp', 'assets/branding/ataraxia-logo.png',
     'launcher/AtaraxiaLauncher.cs', 'tools/Build-Ataraxia.ps1', '.github/workflows/node-platform-tests.yml',
     'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'AGENTS.md', '.gitattributes',
     'node_modules/.bin/electron-packager.cmd']) {
@@ -96,6 +97,7 @@ test('creates a portable Electron bundle configuration with production dependenc
   }
   for (const relative of ['/models/Gemma-4-E4B-Uncensored.gguf', '/projects/private/project.json',
     '/tests-node/evidence/run.json', '/docs/SPECIFICATION.md', '/AGENTS.md', '/.gitattributes',
+    '/configs/koboldcpp-settings.json.tmp', '/assets/branding/ataraxia-logo.png',
     '/node_modules/.bin/electron-packager.cmd']) {
     assert.equal(options.ignore(relative), true, `${relative} must be excluded when Packager passes its root-relative path`);
   }

@@ -35,6 +35,24 @@ test('selects and persists a preset to user data and shared settings before publ
   assert.equal(app.getCatalog().active_preset_id, 'builtin:default');
 });
 
+test('legacy preset migration is durably saved before the application becomes ready', async () => {
+  let persisted;
+  const { app } = setup({
+    userData: { schema_version: 1, active_preset_id: '', presets: [], overrides: [] },
+    legacyPresetData: { active_preset_id: 'old-creative', presets: [
+      { id: 'old-creative', name: 'Old Creative', origin: 'user',
+        request_parameters: { context_size: 8192, temperature: 0.3 } },
+    ] },
+    saveUserData: async (value) => { persisted = structuredClone(value); },
+  });
+  await app.ready();
+  assert.equal(persisted.active_preset_id, 'old-creative');
+  assert.deepEqual(persisted.presets, [{ id: 'old-creative', name: 'Old Creative',
+    request_parameters: { context_size: 8192, temperature: 0.3 } }]);
+  assert.equal(app.getCatalog().active_preset_id, 'old-creative');
+  assert.equal(app.getCatalog().request_parameters.temperature, 0.3);
+});
+
 test('compensates user-data write when shared settings persistence fails and keeps in-memory state unchanged', async () => {
   let failures = 0; const { app, calls } = setup({ saveSettings: async (value) => {
     if (failures++ === 0) throw new Error('settings disk full');

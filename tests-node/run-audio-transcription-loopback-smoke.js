@@ -5,10 +5,12 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAudioTranscriptionHttpPort } from '../src/platform/audio-transcription-http-port.js';
+import { runWhisperLocalEvaluation } from './support/whisper-local-evaluation.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const server = createServer();
 let redirectMode = false;
+let whisperEvaluation;
 let requests = [];
 server.on('request', (request, response) => {
   const chunks = [];
@@ -23,7 +25,7 @@ server.on('request', (request, response) => {
       return;
     }
     response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-    response.end('{"text":"loopback words"}');
+    response.end(requests.length >= 3 ? '{"text":"Turn left at the next street."}' : '{"text":"loopback words"}');
   });
 });
 
@@ -56,6 +58,14 @@ try {
   redirectMode = true;
   await assert.rejects(port(config, media), /fetch failed|redirect/u);
   assert.equal(requests.length, 2, 'redirect was not followed');
+  redirectMode = false;
+  const wav = Buffer.alloc(44);
+  wav.write('RIFF', 0, 'ascii');
+  wav.write('WAVEfmt ', 8, 'ascii');
+  whisperEvaluation = await runWhisperLocalEvaluation({ apiServer: config.api_server, synthesize: async () => wav, transcribe: port });
+  assert.equal(whisperEvaluation.passed, true);
+  assert.equal(whisperEvaluation.transcript_content_recorded, false);
+  assert.equal(requests.length, 3);
   result = 'pass';
 } catch (error) {
   failure = error;
@@ -72,7 +82,9 @@ const evidence = {
   route: requests[0]?.url ?? null,
   multipart_verified: Boolean(requests[0]?.contentType.startsWith('multipart/form-data; boundary=')),
   transcript_verified: result === 'pass',
-  redirect_not_followed: requests.length === 2,
+  redirect_not_followed: requests.length === 3,
+  whisper_evaluation_passed: whisperEvaluation?.passed === true,
+  transcript_content_recorded: false,
   credentials_absent: requests.every((entry) => entry.authorization === null && entry.cookie === null),
   listener_closed: !server.listening,
   failure: failure ? String(failure) : null,

@@ -71,9 +71,11 @@ test('会話と設定の切替後に表示先の主要操作へキーボードfo
   const document = { querySelector: () => workspace };
   const settingsViewToggle = { ...createElement(), setAttribute(name, value) { this.attributes[name] = value; } };
   const settingsClose = createElement(true);
+  let latestRefreshCount = 0;
+  const conversationLatestAction = { refresh: () => { latestRefreshCount += 1; } };
   const setPrimaryView = new Function('document', 'settingsPanel', 'secondaryView', 'conversationPanel', 'projectSidebar', 'settingsSearch', 'conversationRequest',
-    'projectSessionSearch', 'settingsViewToggle', 'settingsClose', 'translate', `${declaration}; return setPrimaryView;`)(document, settingsPanel,
-    secondaryView, conversationPanel, projectSidebar, settingsSearch, conversationRequest, projectSessionSearch, settingsViewToggle, settingsClose, (value) => value);
+    'projectSessionSearch', 'settingsViewToggle', 'settingsClose', 'conversationLatestAction', 'translate', `${declaration}; return setPrimaryView;`)(document, settingsPanel,
+    secondaryView, conversationPanel, projectSidebar, settingsSearch, conversationRequest, projectSessionSearch, settingsViewToggle, settingsClose, conversationLatestAction, (value) => value);
 
   setPrimaryView('settings');
   assert.equal(settingsPanel.hidden, false);
@@ -88,6 +90,7 @@ test('会話と設定の切替後に表示先の主要操作へキーボードfo
   assert.equal(conversationRequest.focusCount, 0);
 
   setPrimaryView('conversation');
+  assert.equal(latestRefreshCount, 2, '画面切替時に末尾操作の表示状態を更新してください');
   assert.equal(settingsPanel.hidden, true);
   assert.equal(secondaryView.hidden, false);
   assert.equal(conversationPanel.hidden, false);
@@ -172,7 +175,7 @@ test('English localeでnavigation landmarkとskip linkのaccessible nameを翻�
       if (textVisited) return null;
       textVisited = true;
       return skipLinkText;
-    } }), querySelectorAll: () => [navigation, workArea] };
+    } }), querySelectorAll: (selector) => selector === '[data-i18n]' ? [] : [navigation, workArea] };
   localizeStaticDocument(document, 'en', {}, {}, englishStaticLabels);
   assert.equal(document.documentElement.lang, 'en');
   assert.equal(attributes.get('aria-label'), 'Projects and sessions');

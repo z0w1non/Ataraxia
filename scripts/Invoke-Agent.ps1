@@ -197,7 +197,7 @@ for ($i = 0; $i -lt $steps; $i++) {
         }
     }
     $system = Agent-GetRoleSystemPrompt $config $roleConfig ([string]$roleConfig.purpose)
-    $phaseInput = Agent-GetPhaseInput $task $state $phase
+    $phaseInput = Agent-GetPhaseInput $task $state $phase $role
     $mediaSelection=$task.PSObject.Properties['request_media_paths'];$referenceSelection=$task.PSObject.Properties['request_reference_paths'];$referenceHashSelection=$task.PSObject.Properties['request_reference_hashes'];$workspaceArguments=@{WorkspaceDirectory=$workspaceDirectory;Settings=$harnessSettings;Dependencies=$workspaceReaderDependencies;Query=[string]$task.goal;ReferenceCache=$workspaceReferenceCache}
     if($null -ne $mediaSelection){$workspaceArguments.MediaPaths=@($mediaSelection.Value);$workspaceArguments.OnlySelectedMedia=$true};if($null -ne $referenceSelection){$workspaceArguments.ReferencePaths=@($referenceSelection.Value)};if($null -ne $referenceHashSelection){$workspaceArguments.ExpectedSourceHashes=$referenceHashSelection.Value}
     $workspaceContext=Get-AgentWorkspaceContext @workspaceArguments

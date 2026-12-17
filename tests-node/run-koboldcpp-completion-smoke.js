@@ -61,7 +61,8 @@ const server = createServer(async (request, response) => {
     }
     const userMessage = body.messages?.find((message) => message.role === 'user')?.content ?? '';
     const parsedInput = JSON.parse(userMessage);
-    const completionText = JSON.stringify({ result: `received:${parsedInput.goal}`, role_text: '合成KoboldCpp API経由で実行しました。' });
+    const completionText = JSON.stringify({ result: `received:${parsedInput.goal}`, role_text: '合成KoboldCpp API経由で実行しました。',
+      findings: ['The local completion endpoint received the synthetic request.'] });
     response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
     response.end(JSON.stringify({ choices: [{ message: { content: completionText } }] }));
   } catch {
@@ -77,8 +78,9 @@ const role = {
   input_schema: { type: 'object', required: ['goal', 'user_output_language', 'internal_language'],
     properties: { goal: { type: 'string' }, user_output_language: { type: 'string' },
       internal_language: { type: 'string' } }, additionalProperties: false },
-  output_schema: { type: 'object', required: ['result', 'role_text'],
-    properties: { result: { type: 'string' }, role_text: { type: 'string', minLength: 1 } }, additionalProperties: false },
+  output_schema: { type: 'object', required: ['result', 'role_text', 'findings'],
+    properties: { result: { type: 'string' }, role_text: { type: 'string', minLength: 1 },
+      findings: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } } }, additionalProperties: false },
 };
 
 try {
@@ -107,6 +109,7 @@ try {
   assert.deepEqual(roleResult, {
     result: 'received:verify local completion boundary',
     role_text: '合成KoboldCpp API経由で実行しました。',
+    findings: ['The local completion endpoint received the synthetic request.'],
   });
   assert.equal(requests.length, 1);
   assert.equal(requests[0].method, 'POST');

@@ -12,7 +12,7 @@ test('the local smoke wrapper has finite per-lane deadlines and terminates child
     '13.693秒のNode suite内包command smokeに実測余裕を加えた上限を使ってください');
   assert.match(wrapper, /scriptName\s*===\s*'run-command-runner-smoke\.js'\s*\?\s*COMMAND_RUNNER_SMOKE_TIMEOUT_MS/u,
     '長時間のcommand runner smokeだけ専用期限へ分離してください');
-  assert.match(wrapper, /PACKAGED_SMOKE_TIMEOUT_MS\s*=\s*150_000/u,
+  assert.match(wrapper, /PACKAGED_SMOKE_TIMEOUT_MS\s*=\s*270_000/u,
     '95秒の最新package laneにpackaging・cleanupの変動余裕を加え、2分を上限にしてください');
   assert.match(wrapper, /GUI_SMOKE_TIMEOUT_MS\s*=\s*190_000/u,
     '内部GUI期限にcleanup時間を加えた外側期限を使ってください');

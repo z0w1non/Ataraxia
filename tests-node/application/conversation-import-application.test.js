@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createConversationImportApplication } from '../../src/application/conversation-import-application.js';
 import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 
-const createApplication = (options) => createConversationImportApplication({ hashText: hashUtf8Sha256, ...options });
+const createApplication = (options) => createConversationImportApplication({ now: () => new Date('2026-12-04T00:00:00Z'), hashText: hashUtf8Sha256, ...options });
 
 test('全入力のparseに成功した後だけ新Sessionを作成する', async () => {
   const calls = [];

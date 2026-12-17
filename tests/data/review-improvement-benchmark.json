@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "review-to-improve",
+      "split": "development",
+      "language": "en",
+      "intent": "review_and_plan",
+      "scenario": "review_to_improve",
+      "goal": "Review this patch and prepare a repair plan from its findings. Do not modify files or run commands. Answer in Japanese.",
+      "expected_roles": ["reviewer", "improver"]
+    },
+    {
+      "id": "review-to-apply",
+      "split": "development",
+      "language": "en",
+      "intent": "repair_and_verify",
+      "scenario": "review_to_apply",
+      "goal": "Use the review findings to fix discount_pricing.py and verify the correction. The review found that discounted_cents subtracts the percentage directly instead of calculating the discount amount. Apply subtotal_cents minus subtotal_cents times discount_percent divided by 100. Add test_discount_pricing.py with a regression assertion for 200 cents at 10 percent returning 180 cents. Do not run external commands. Have the verifier inspect both files. Answer in Japanese, name both files, report the applied correction and state that tests were not run.",
+      "expected_roles": ["improver", "executor", "verifier"]
+    }
+  ]
+}

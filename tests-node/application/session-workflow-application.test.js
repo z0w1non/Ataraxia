@@ -19,10 +19,13 @@ function taskFixture() {
   const reporterSchema = structuredClone(baseSchema);
   reporterSchema.required.push('response_text');
   reporterSchema.properties.response_text = { type: 'string' };
+  const researcherSchema = structuredClone(baseSchema);
+  researcherSchema.required.push('findings');
+  researcherSchema.properties.findings = { type: 'array', items: { type: 'string' } };
   return {
-    name: 'session-a', goal: '', context: '', constraints: [], roles: [
+    name: 'session-a', goal: '', request_media_paths: [], context: '', constraints: [], roles: [
       { id: 'core', purpose: 'Plan', input_schema: { type: 'object', properties: {} }, output_schema: coreSchema },
-      { id: 'researcher', display_name: '調査', purpose: 'Research', input_schema: { type: 'object', properties: { goal: { type: 'string' } } }, output_schema: baseSchema },
+      { id: 'researcher', display_name: '調査', purpose: 'Research', input_schema: { type: 'object', properties: { goal: { type: 'string' } } }, output_schema: researcherSchema },
       { id: 'session_namer', purpose: 'Name the Session', input_schema: { type: 'object', properties: { first_prompt: { type: 'string' } } },
         output_schema: { type: 'object', required: ['result', 'role_text', 'title'], properties: {
           result: { type: 'string' }, role_text: { type: 'string' }, title: { type: 'string', minLength: 1, maxLength: 48 },
@@ -100,6 +103,27 @@ test('loads persisted conversation context and passes the selected history to ea
   assert.deepEqual(seen.map(({ conversationMessages: messages }) => messages), Array(3).fill([
     { role: 'user', content: 'Prior request' }, { role: 'assistant', content: 'Prior answer' },
   ]));
+});
+
+test('passes selected media attachment paths from the Session workflow to role media preparation', async () => {
+  const preparedPaths = [];
+  const observedMedia = [];
+  const { run } = setup(async ({ role, workspaceMedia = [] }) => {
+    observedMedia.push({ role: role.id, paths: workspaceMedia.map(({ path }) => path) });
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' },
+    ] } };
+    if (role.id === 'reporter') return { result: 'summary', role_text: '回答', response_text: '最終回答' };
+    return { result: 'research', role_text: '調査結果' };
+  }, { prepareRoleMedia: async ({ paths }) => {
+    preparedPaths.push(...paths);
+    return paths.map((path) => ({ path, mime_type: 'image/png', sha256: 'a'.repeat(64), byte_length: 12,
+      data_base64: 'iVBORw0KGgoAAAAA' }));
+  } });
+  await run({ projectName: 'Research', sessionId: 'session-a', request: '画像を確認してください',
+    mediaAttachments: ['media-smoke.png'] });
+  assert.deepEqual(preparedPaths, ['media-smoke.png']);
+  assert.ok(observedMedia.some(({ role, paths }) => role === 'researcher' && paths.includes('media-smoke.png')));
 });
 
 test('uses the injected cross-process session lock across independent Application instances', async () => {
@@ -221,6 +245,53 @@ test('forwards Reporter continuation to execution while preserving the persisted
   assert.equal(getData().state.results.Q1_Report.response_text, '続きの回答');
 });
 
+test('Reporter continuation reaches Completion once after selected history and excludes hidden conversation turns', async () => {
+  const sent = [];
+  let reporterCalls = 0;
+  const executeRole = createRoleExecutionApplication({
+    resolveSystemPrompt: async (definition) => `Prompt for ${definition.id}`,
+    sendCompletion: async (_config, completion) => {
+      sent.push(structuredClone(completion));
+      const roleId = completion.response_format.json_schema.name.replace(/_response$/u, '');
+      let value;
+      if (roleId === 'core') value = { result: 'plan', role_text: 'planned',
+        workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
+      else if (roleId === 'reporter') {
+        reporterCalls += 1;
+        value = reporterCalls === 1
+          ? { result: 'first', role_text: 'reported', response_text: 'Prior answer: 42.' }
+          : { result: 'continued', role_text: 'continued', response_text: 'Continued answer: 42.' };
+      } else value = { result: 'research', role_text: 'researched', findings: ['The requested value is 42.'] };
+      return { choices: [{ message: { content: JSON.stringify(value) } }] };
+    },
+  });
+  const priorAnswer = 'Prior answer: 42.';
+  const conversation = { entries: [
+    { kind: 'user_query', body: 'Hidden query sentinel', included_in_context: false,
+      timestamp: '2026-01-01T00:00:00Z', response_candidates: [{ response_text: 'Hidden answer sentinel' }] },
+    { kind: 'assistant_report', body: 'Hidden answer sentinel', included_in_context: false, timestamp: '2026-01-01T00:00:00Z' },
+    { kind: 'user_query', body: 'Included earlier question', included_in_context: true,
+      timestamp: '2026-01-01T00:00:01Z', response_candidates: [{ response_text: priorAnswer }] },
+    { kind: 'assistant_report', body: priorAnswer, included_in_context: true, timestamp: '2026-01-01T00:00:02Z' },
+    { kind: 'user_query', body: 'Original request', timestamp: '2026-01-01T00:00:03Z', response_candidates: [] },
+  ] };
+  const { run } = setup(executeRole, { getConversation: async () => structuredClone(conversation) });
+  const config = { api_server: 'http://127.0.0.1:5001', generate_path: '/v1/chat/completions',
+    model_id: 'synthetic', user_output_language: 'Japanese', json_retry_limit: 0 };
+  await run({ projectName: 'Research', sessionId: 'session-a', request: 'Original request', config });
+  conversation.entries.push({ kind: 'user_query', body: 'Continue the last answer', timestamp: '2026-01-01T00:00:04Z', response_candidates: [] });
+  const continuation = await run({ projectName: 'Research', sessionId: 'session-a', request: 'Continue the last answer',
+    continueReporter: true, config });
+
+  assert.equal(continuation.response_text, 'Continued answer: 42.');
+  const messages = sent.at(-1).messages;
+  assert.equal(messages.at(-1).role, 'user');
+  assert.equal(messages.at(-1).content, 'Continue the last answer');
+  assert.equal(messages.filter((message) => message.content === priorAnswer).length, 1);
+  assert.ok(messages.some((message) => message.content === 'Included earlier question'));
+  assert.doesNotMatch(JSON.stringify(messages), /Hidden (query|answer) sentinel/u);
+});
+
 test('creates a transient macro context from project, session, request, and the injected clock', async () => {
   const observed = [];
   const clock = new Date('2026-12-06T00:00:00Z');
@@ -253,7 +324,7 @@ test('expands workflow macro values into real Completion messages without callin
       const value = roleId === 'core'
         ? { result: 'plan', role_text: 'planned', workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } }
         : roleId === 'reporter' ? { result: 'summary', role_text: 'reported', response_text: '完了' }
-          : { result: 'research', role_text: 'researched' };
+          : { result: 'research', role_text: 'researched', findings: ['The change was reviewed.'] };
       return { choices: [{ message: { content: JSON.stringify(value) } }] };
     },
   });

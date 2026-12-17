@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createJsonRepairProposal } from '../../src/domain/json-repair.js';
+import { createJsonRepairSeed } from '../../src/domain/json-repair-seeds.js';
+import { validateJsonRepairRecord } from '../../src/domain/json-repair-records.js';
+import { validateModelRequestParameters } from '../../src/application/model-settings-application.js';
 import { hashBytesSha256 } from '../../src/platform/node-sha256.js';
 import { readFileSync } from 'node:fs';
 
@@ -78,6 +81,26 @@ test('reports nested defaulted paths when recovered values have invalid types or
   assert.deepEqual(proposal.value.server, { host: '127.0.0.1', port: 5001 });
   assert.deepEqual(proposal.recovered, ['enabled']);
   assert.deepEqual(proposal.defaulted, ['server.host', 'server.port']);
+});
+
+test('repairs personal preset catalogs by restoring schema and retaining each valid entry and pending settings', () => {
+  const text = JSON.stringify({ schema_version: 'bad', active_preset_id: 7, presets: [
+    { id: 'keep', name: 'Keep', request_parameters: { temperature: 0.5 } },
+    { id: 'drop', name: 7, request_parameters: [] },
+  ], overrides: 'broken', pending_shared_settings: { schema_version: 1,
+    request_parameters: { temperature: 0.8 } } });
+  const proposal = createProposal({ path: 'model-parameter-presets.json', originalBytes: Buffer.from(text),
+    maximumBytes: 4096, backupPath: 'model-parameter-presets.json.corrupt.bak', kind: 'model_parameter_presets',
+    seed: createJsonRepairSeed('model_parameter_presets'),
+    validate: (value) => validateJsonRepairRecord('model_parameter_presets', value, {}, {
+      validateParameters: validateModelRequestParameters,
+    }) });
+
+  assert.equal(proposal.repairable, true);
+  assert.deepEqual(proposal.value, { schema_version: 1, active_preset_id: '',
+    presets: [{ id: 'keep', name: 'Keep', request_parameters: { temperature: 0.5 } }], overrides: [],
+    pending_shared_settings: { schema_version: 1, request_parameters: { temperature: 0.8 } } });
+  assert.deepEqual(JSON.parse(proposal.json), proposal.value);
 });
 
 test('JSON repair Domain requires a byte hash port and has no Node crypto or Buffer dependency', () => {

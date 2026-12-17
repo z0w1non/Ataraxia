@@ -1,11 +1,12 @@
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
 
 export function createSessionRecoveryManagementApplication({ getExecutionData, resolveWorkspace, recoverWorkspaceChanges,
-  conversationApplication, hasBaseSnapshot, restoreBaseSnapshot,
+  conversationApplication, hasBaseSnapshot, restoreBaseSnapshot, recoverRequestTransaction,
   activeSessionRegistry = new Set(), isSessionBusy = () => false, acquireSessionExecutionLock } = {}) {
   if (typeof getExecutionData !== 'function' || typeof resolveWorkspace !== 'function'
       || typeof recoverWorkspaceChanges !== 'function' || !(activeSessionRegistry instanceof Set)
       || typeof isSessionBusy !== 'function'
+      || (recoverRequestTransaction !== undefined && typeof recoverRequestTransaction !== 'function')
       || (acquireSessionExecutionLock !== undefined && typeof acquireSessionExecutionLock !== 'function')) {
     throw new TypeError('Session recovery requires execution, workspace, and activity ports.');
   }
@@ -41,6 +42,7 @@ export function createSessionRecoveryManagementApplication({ getExecutionData, r
             throw new TypeError('Session execution lock port must return a release function.');
           }
         }
+        const requestRecovery = recoverRequestTransaction ? await recoverRequestTransaction(projectName, sessionId) : null;
         const execution = await getExecutionData(projectName, sessionId);
         if (!execution?.task || typeof execution.task !== 'object') {
           throw Object.assign(new Error('Session task is unavailable for rollback.'), { code: 'SESSION_TASK_NOT_FOUND' });
@@ -69,7 +71,7 @@ export function createSessionRecoveryManagementApplication({ getExecutionData, r
           }
         }
         return { status: 'rolled-back', files_restored: recovery.files_restored ?? [],
-          state_restored: interruptedRequestRestored, journal_recovered: recovery.recovered === true,
+          state_restored: interruptedRequestRestored, journal_recovered: recovery.recovered === true || requestRecovery?.recovered === true,
           ...(conversationApplication ? { interrupted_request_restored: interruptedRequestRestored } : {}) };
       } finally {
         try {

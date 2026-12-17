@@ -4,29 +4,45 @@ import { createPromptInspectionTokenCounter } from '../../src/application/prompt
 
 test('wraps token counting with request and measured result events while sanitizing endpoint details', async () => {
   const events = [];
-  const counter = createPromptInspectionTokenCounter({ countTokens: async () => 17,
+  const ticks = [100, 117];
+  const counter = createPromptInspectionTokenCounter({ now: () => ticks.shift(), countTokens: async () => 17,
     onPromptInspectionEvent: (event) => events.push(event) });
   assert.equal(await counter({ api_server: 'http://user:pass@127.0.0.1:5001/?key=secret',
     token_count_path: '/api/tokenize', protocol: 'koboldcpp', model_id: 'model-a' },
   [{ role: 'user', content: 'prompt' }], { phase: 'Research', role: 'researcher' }), 17);
   assert.deepEqual(events.map((event) => event.event_kind), ['tokenizer_request', 'tokenizer_result']);
   assert.equal(events[0].endpoint, 'http://127.0.0.1:5001/api/tokenize');
-  assert.equal(events[0].request.kind, 'messages');
+  assert.equal(events[0].input_kind, 'messages');
+  assert.equal(events[0].transport, 'http');
+  assert.deepEqual(events[0].request, { messages: [{ role: 'user', content: 'prompt' }] });
   assert.equal(events[0].phase, 'Research');
   assert.equal(events[0].role, 'researcher');
   assert.equal(events[1].token_count, 17);
-  assert.ok(events[1].duration_ms >= 0);
+  assert.equal(events[1].duration_ms, 17);
   assert.doesNotMatch(JSON.stringify(events), /user:pass|secret/u);
+});
+
+test('inspection distinguishes text HTTP bodies from LM Studio SDK inputs', async () => {
+  const events = [];
+  const counter = createPromptInspectionTokenCounter({ now: () => 0, countTokens: async () => 3,
+    onPromptInspectionEvent: (event) => events.push(event) });
+  await counter({ api_server: 'http://127.0.0.1:5001' }, 'text', { phase: 'Research', role: 'researcher' });
+  await counter({ api_server: 'http://127.0.0.1:1234', protocol: 'openai-chat-completions',
+    token_count_request_format: 'lmstudio-sdk', model_id: 'local-model' }, 'text', { phase: 'Research', role: 'researcher' });
+  assert.deepEqual(events[0].request, { prompt: 'text' });
+  assert.equal(events[2].transport, 'lmstudio-sdk');
+  assert.equal(events[2].endpoint, 'ws://127.0.0.1:1234/');
+  assert.deepEqual(events[2].request, { model_id: 'local-model', input: 'text' });
 });
 
 test('preserves tokenizer failure and isolates observer errors from workflow behavior', async () => {
   const expected = Object.assign(new Error('token service failed'), { code: 'TOKEN_FAILED' });
-  const failing = createPromptInspectionTokenCounter({ countTokens: async () => { throw expected; },
+  const failing = createPromptInspectionTokenCounter({ now: () => 0, countTokens: async () => { throw expected; },
     onPromptInspectionEvent() {} });
   await assert.rejects(failing({ api_server: 'http://127.0.0.1:5001' }, 'prompt', { phase: 'Research', role: 'researcher' }),
     (error) => error === expected);
 
-  const successful = createPromptInspectionTokenCounter({ countTokens: async () => 3,
+  const successful = createPromptInspectionTokenCounter({ now: () => 0, countTokens: async () => 3,
     onPromptInspectionEvent() { throw new Error('inspection view unavailable'); } });
   assert.equal(await successful({ api_server: 'http://127.0.0.1:5001' }, 'prompt', { phase: 'Research', role: 'researcher' }), 3);
 });

@@ -9,11 +9,14 @@ test('details summaryと可視buttonの44 CSS px最低高をGUI smokeが実矩�
   assert.ok(/button\.ui-button,\s*input\.ui-input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="range"\]\),\s*select\.ui-select,\s*textarea\.ui-textarea\s*\{[^}]*min-height:\s*var\(--control-height\);/u.test(styles),
     '共有buttonの最低高44 CSS pxを保ってください');
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const audit = await readFile(new URL('../../src/electron/gui-smoke-target-audit.js', import.meta.url), 'utf8');
   assert.ok(/disclosureTargetAudit/u.test(main), '実DOM上のDisclosure操作領域を計測してください');
-  assert.ok(/getBoundingClientRect\(\)\.height/u.test(main), 'CSS規則だけでなく描画後の矩形高を測定してください');
-  assert.match(main, /querySelectorAll\('summary, button\[aria-expanded\], \[role="button"\]\[aria-expanded\]'\)/u,
+  assert.match(main, /inspectGuiTargetView\.toString\(\)/u, '表示版と非表示版は共有監査を使ってください');
+  assert.match(main, /assessGuiTargetAudit\(result\.targetAudit\)/u, '非表示版の合否にも反映してください');
+  assert.match(audit, /\{ width, height \} = element\.getBoundingClientRect\(\)/u, '描画後の矩形を測定してください');
+  assert.match(audit, /querySelectorAll\('summary, button\[aria-expanded\], \[role="button"\]\[aria-expanded\]'\)/u,
     'native summaryとARIA disclosure buttonの両方を実DOM監査してください');
-  assert.match(main, /candidateCount:\s*candidates\.length[\s\S]{0,180}count:\s*targets\.length/u,
+  assert.match(audit, /candidateCount:\s*candidates\.length, count:\s*disclosures\.length/u,
     '開示候補が存在しない場合と候補が画面上で見えていない場合を分けてください');
   assert.ok(/disclosureTargetsMeetMinimumSize/u.test(main), '小さすぎる標的をGUI smokeの合否へ含めてください');
   assert.match(main, /disclosureTargetsMeetMinimumSize:\s*accessibleNameAudit\.disclosureTargetAudit\.mainView\.count\s*>\s*0[\s\S]{0,300}mainView\.undersizedCount\s*===\s*0[\s\S]{0,160}settingsView\.undersizedCount\s*===\s*0/u,

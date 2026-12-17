@@ -1,8 +1,199 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { inspectConversationQueryEdit, inspectConversationRegeneration, inspectConversationBranch } from '../../src/electron/gui-smoke-conversation-checks.js';
+import { inspectProjectRename, inspectProjectDeletion, inspectProjectDuplicateRejection, assessProjectDuplicateRejection } from '../../src/electron/gui-smoke-project-accordion.js';
+import { inspectSessionManagement } from '../../src/electron/gui-smoke-session-management.js';
+import { inspectApplicationConfiguration, inspectRecentSessionLimit } from '../../src/electron/gui-smoke-application-configuration.js';
+import { assessConversationMarkdown } from '../../src/electron/gui-smoke-markdown.js';
+
+test('一時・サイドチャットの履歴隔離を表示・非表示で検証する', async () => {
+  const [main, shared, runner] = await Promise.all([
+    readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/electron/gui-smoke-temporary-chat.js', import.meta.url), 'utf8'),
+    readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8'),
+  ]);
+  assert.equal(main.split('inspectTemporaryChat.toString()').length - 1, 2);
+  for (const fragment of ['getTemporaryChatBoundary', 'workflowExecutions', 'temporaryChatPreservedConversation']) {
+    assert.ok(shared.includes(fragment));
+  }
+  assert.ok(runner.includes('temporaryChat?.passed'));
+  assert.match(main, /process\.argv\.includes\('--ataraxia-hidden-ui-smoke'\) \? 'HiddenSmoke' : 'Smoke-'/u);
+});
+
+test('Markdown描画判定は危険な要素・代替表現欠落・履歴変更を拒否する', () => {
+  const rendered = {
+    headingCount: 1, tableCount: 1, taskCount: 1, svgCount: 3, flowchartDiamondCount: 1,
+    flowchartRoundNodeCount: 1, flowchartEdgeCount: 2, flowchartArrowheadCount: 2, sequenceLifelineCount: 2,
+    sequenceMessageCount: 2, sequenceDashedMessageCount: 1, classMemberCount: 1, classRelationCount: 1,
+    diagramAlternativeCount: 3, diagramAlternativesMatchSource: true,
+    diagramAlternativeTexts: [
+      'Flowchart TD: A (rect): Start; B (diamond): Decision; C (round): Done. A --next--> B; B --> C',
+      'Sequence: U: User; A: Agent. U ->> A: Request; A -->> U: Answer',
+      'Class diagram: Agent: +run(); Model. Agent --> Model: calls',
+    ],
+    semanticListCount: 2, listItemCount: 3, looseListItemCount: 0, orderedListValues: [3, 7],
+    mathCount: 4, matrixTableCount: 3, matrixRowCount: 6, matrixCellCount: 12,
+    matrixTexts: ['[abcd]', 'abcd', '(abcd)'], mathAlternativeCount: 4, mathAlternativesMatchSource: true,
+    alternativeCount: 7, scriptCount: 0, linkCount: 0, text: '<script>synthetic()</script> unsafe (javascript:synthetic())',
+  };
+  assert.equal(assessConversationMarkdown({ rendered, unchanged: true }), true);
+  for (const mutation of [{ scriptCount: 1 }, { linkCount: 1 }, { mathAlternativesMatchSource: false },
+    { diagramAlternativesMatchSource: false }, { orderedListValues: [1, 2] }, { matrixTexts: [] }]) {
+    assert.equal(assessConversationMarkdown({ rendered: { ...rendered, ...mutation }, unchanged: true }), false);
+  }
+  assert.equal(assessConversationMarkdown({ rendered, unchanged: false }), false);
+  assert.equal(assessConversationMarkdown(null), false);
+});
+
+test('Markdownと図表の全描画条件を表示・非表示で共有する', async () => {
+  const [main, shared, runner] = await Promise.all([
+    readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/electron/gui-smoke-markdown.js', import.meta.url), 'utf8'),
+    readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8'),
+  ]);
+  assert.equal(main.split('inspectConversationMarkdown.toString()').length - 1, 2);
+  assert.ok(shared.includes('assessConversationMarkdown') && shared.includes('mathAlternativesMatchSource'));
+  assert.ok(runner.includes('conversationMarkdown?.passed'));
+});
+
+test('依頼と回答の翻訳は表示・非表示で保存しないことを検証する', async () => {
+  const [main, shared, runner] = await Promise.all([
+    readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/electron/gui-smoke-message-translation.js', import.meta.url), 'utf8'),
+    readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8'),
+  ]);
+  assert.equal(main.split('inspectMessageTranslation.toString()').length - 1, 2);
+  assert.ok(shared.includes('entriesAfterTranslation') && shared.includes('Synthetic translated answer'));
+  assert.ok(runner.includes('messageTranslation?.passed'));
+});
+
+test('会話文脈の除外と復元は表示・非表示で同じ操作を検証する', async () => {
+  const [main, shared, runner] = await Promise.all([
+    readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/electron/gui-smoke-context-visibility.js', import.meta.url), 'utf8'),
+    readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8'),
+  ]);
+  assert.equal(main.split('inspectConversationContextVisibility.toString()').length - 1, 2);
+  assert.ok(shared.includes('included_in_context') && shared.includes('document.activeElement'));
+  assert.ok(runner.includes('conversationContextVisibility?.passed'));
+});
+
+test('最近のセッション表示数スモークは保存値と一覧の非表示・復元を検査する', () => {
+  const flow = inspectRecentSessionLimit.toString();
+  for (const fragment of ['sessions.recent()', 'gui.recent_sessions_max', '#recent-session-list',
+    '#recent-sessions-details', 'write(101)', 'rejected', 'finally']) assert.ok(flow.includes(fragment), fragment);
+});
+
+test('設定操作スモークは変更・保存読戻し・復元を検査する', () => {
+  const flow = inspectApplicationConfiguration.toString();
+  for (const fragment of ['configuration.get()', "new Event('change'", 'finally', 'restored', 'data-config-path', 'rejected', '#project-status']) {
+    assert.ok(flow.includes(fragment), fragment);
+  }
+  for (const id of ['config-context-role', 'config-workflow-role-contracts-path',
+    'config-workflow-settings-path', 'config-agent-harness-path']) assert.ok(flow.includes(id), id);
+});
+
+test('設定スモークは初期化取消とAPI方式の拒否を保存状態まで検査する', () => {
+  const flow = inspectApplicationConfiguration.toString();
+  for (const fragment of ['config-reset-open', 'config-reset-cancel', 'config-reset-dialog',
+    'resetCancelledUnchanged', 'config-api-type', 'apiTypeRejected']) assert.ok(flow.includes(fragment), fragment);
+});
+
+test('起動引数のJSON設定は不正JSON・予約引数の拒否を共通スモークで検査する', () => {
+  const flow = inspectApplicationConfiguration.toString();
+  for (const fragment of ['koboldcpp-startup-parameters', 'data-config-format', 'invalidJsonRejected',
+    'managedArgumentRejected', "'model'", 'JSON.stringify(value', 'configuration.get()']) {
+    assert.ok(flow.includes(fragment), fragment);
+  }
+});
+
+test('プロジェクト名とリソース利用者IDの不正入力を保存せず復元する', () => {
+  const flow = inspectApplicationConfiguration.toString();
+  for (const fragment of ['invalidIdentifierRejected', '../synthetic', 'config-project-name', 'config-resources-user']) {
+    assert.ok(flow.includes(fragment), fragment);
+  }
+});
+
+test('セッション名変更スモークは入力値変更を実際の入力イベントへ配送する', () => {
+  const flow = inspectSessionManagement.toString();
+  assert.match(flow, /renameInput\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
+});
+
+test('非表示プロジェクト削除は所有する合成対象の取消と削除を確認する', async () => {
+  const probe = inspectProjectDeletion.toString();
+
+  assert.ok(probe.includes('projects.list()') && probe.includes('data-delete-project'));
+  assert.ok(probe.includes('cancelPreserved') && probe.includes('deleted') && probe.includes('selectionRetained'));
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /inspectProjectDeletion\.toString\(\)/u);
+});
+
+test('重複プロジェクト作成の拒否を表示と非表示の両方で検証する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /inspectProjectDuplicateRejection\.toString\(\)/u);
+  assert.match(main, /projectDuplicateRejected/u);
+  assert.equal(typeof inspectProjectDuplicateRejection, 'function');
+});
+
+test('重複作成の拒否は全状態が明示的に成功した場合だけ合格する', () => {
+  const result = { rejected: true, inputRetained: true, projectsUnchanged: true, cancelled: true };
+  assert.equal(assessProjectDuplicateRejection(result), true);
+  for (const key of Object.keys(result)) {
+    const missing = { ...result };
+    delete missing[key];
+    assert.equal(assessProjectDuplicateRejection(missing), false, key);
+    assert.equal(assessProjectDuplicateRejection({ ...result, [key]: false }), false, key);
+  }
+  assert.equal(assessProjectDuplicateRejection({}), false);
+  assert.equal(assessProjectDuplicateRejection(null), false);
+  assert.equal(assessProjectDuplicateRejection({ ...result, rejected: 'true' }), false);
+});
+
+test('非表示プロジェクト名変更は取消・保存・復元と選択保持を検証する', async () => {
+  const probe = inspectProjectRename.toString();
+  assert.ok(probe.includes('data-rename-project') && probe.includes('projects.list()'));
+  assert.ok(probe.includes('renameCancelled') && probe.includes('selectionRetained') && probe.includes('restored'));
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /inspectProjectRename\.toString\(\)/u);
+  assert.match(main, /!result\.projectRename\?\.restored/u);
+});
+
+test('会話分岐は表示・非表示で実操作と保存された親参照を検証する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const probe = inspectConversationBranch.toString();
+  assert.ok(probe.includes('data-branch-entry-index') && probe.includes('branchButton.click()'));
+  assert.ok(probe.includes('parent_session_id') && probe.includes('branchSourceCandidateId'));
+  assert.ok(probe.includes('originalSessionButton?.click()'));
+  assert.ok((main.match(/inspectConversationBranch\.toString\(\)/gu) ?? []).length >= 2);
+  assert.match(main, /!result\.conversationBranch\?\.branchCreated/u);
+});
 
 const smokeRunner = await readFile(new URL('../run-electron-gui-smoke.js', import.meta.url), 'utf8');
+
+test('GUI smoke は空のプロジェクト環境で保存済みモデルの起動読込を独立検証する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.ok(main.includes('runGuiColdStartSmoke'));
+  assert.ok(main.includes('coldStartSavedModelVerified'));
+  assert.ok(smokeRunner.includes('--ataraxia-cold-start-smoke'));
+  assert.ok(smokeRunner.includes('coldStartSavedModelVerified'));
+});
+
+test('GUI cold-start smoke は実再起動の引数保持と終了確認を要求する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.ok(main.includes('cold-start-relaunch-result.json'));
+  assert.match(main, /const restartApplication = createElectronRestart\(app,/u);
+  assert.match(main, /parameters\.dispatchEvent\(new Event\('change'/u);
+  assert.ok(smokeRunner.includes('coldRelaunchExited'));
+  assert.ok(smokeRunner.includes('coldStartRelaunchVerified'));
+});
+
+test('KoboldCpp起動引数のGUI保存は実再起動後の表示と保存値で確認する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.ok(main.includes('coldStartStartupParametersVerified'));
+  assert.ok(smokeRunner.includes('coldStartStartupParametersVerified'));
+  assert.ok(main.includes("name: 'synthetic-restart-check'"));
+});
 
 test('GUI smoke failure evidence identifies focus destination and splits keyboard, emoji, composer checks', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
@@ -24,6 +215,24 @@ test('GUI smoke failure evidence identifies focus destination and splits keyboar
     '非表示になっている別画面のlayout sampleを会話操作群の合否判定へ混入させないでください');
 });
 
+test('Chromium dialog audit opens hidden dialogs visibly and restores their original hidden state', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const audit = await readFile(new URL('../../src/electron/gui-smoke-dialog-accessibility.js', import.meta.url), 'utf8');
+  assert.match(main, /captureGuiDialogAccessibilityAudit\(mainWindow\.webContents/u,
+    '表示版と非表示版は共有ダイアログ監査を使用してください');
+  assert.match(main, /assessGuiDialogAccessibilityAudit\(result\.dialogAccessibilityAudit, 'cancel'\)/u,
+    '非表示版でも全ダイアログの監査結果を必須にしてください');
+  assert.match(audit, /const hiddenBefore = dialog\.hidden[\s\S]*?dialog\.hidden = false[\s\S]*?dialog\.showModal\(\)/u,
+    'hiddenなdialogも表示可能な状態でAXツリーを取得してください');
+  assert.match(audit, /dialog\.close\(\)[\s\S]*?dialog\.hidden = \$\{JSON\.stringify\(hiddenBefore\)\}/u,
+    '監査後はdialogのhidden状態を元に戻してください');
+  const zoomStart = main.indexOf('const originalDialogProbeBounds =');
+  const zoomEnd = main.indexOf('if (zoomedDialogProbe.viewport.width', zoomStart);
+  const zoomProbe = main.slice(zoomStart, zoomEnd);
+  assert.match(zoomProbe, /const hiddenBefore = dialog\.hidden[\s\S]*?dialog\.hidden = false[\s\S]*?finally \{[\s\S]*?dialog\.hidden = hiddenBefore/u,
+    '高倍率dialog検査もhiddenを解除して開き、各dialog終了後に状態を復元してください');
+});
+
 test('GUI smokeの会話可視性4操作を最終結果へ転記し必須checkに含める', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   for (const name of ['requestContextExcluded', 'requestContextRestored', 'reportContextExcluded', 'reportContextRestored']) {
@@ -31,6 +240,114 @@ test('GUI smokeの会話可視性4操作を最終結果へ転記し必須check�
     const report = await readFile(new URL('./gui-smoke-report.js', import.meta.url), 'utf8');
     assert.match(report, new RegExp(`result\\.${name} === true`, 'u'), `${name}を必須GUI smoke checkに含めてください`);
   }
+});
+
+test('GUI smokeは会話項目の右クリックからuser queryを編集・保存・復元して回答履歴を照合する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf('const { editQueryIndex, editQueryOriginalBody');
+  const end = main.indexOf('return {', main.indexOf('const conversationQueryEditOperation =', start));
+  const flow = inspectConversationQueryEdit.toString() + main.slice(start, end);
+  assert.match(main, /inspectConversationQueryEdit\.toString\(\)/u);
+  assert.ok(flow.includes("entry.dataset.tokenCountBody === from"),
+    '会話Rendererがli自身に設定する本文属性から対象依頼を検索してください');
+  assert.ok(flow.includes("target?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 8, clientY: 8 }))")
+    && flow.includes("owner?.querySelector('[data-conversation-entry-context-menu=\"true\"] [data-edit-conversation-query=\"true\"]')"),
+    '実際の会話項目から右クリックmenuを開いて編集操作を選んでください');
+  assert.ok(flow.includes('GUI smoke conversation query operations'),
+    '会話編集・再生成の各操作段階を停止時にも安全な証跡へ出してください');
+  assert.ok(flow.includes("document.querySelector('.conversation-query-edit-dialog[open]')")
+    && flow.includes("dialog?.querySelector('textarea.ui-textarea')"),
+    '編集dialogが表示され既存本文が入力欄に読み込まれることを検査してください');
+  assert.ok(flow.includes('window.ataraxia.conversation.get(') && flow.includes('conversationQueryEditOperation'),
+    '保存後のIPC読戻しと元本文への復元をGUI smoke結果へ含めてください');
+  assert.ok(/conversationQueryEditOperation:\s*conversationResult\.conversationQueryEditOperation === true/u.test(main),
+    '会話編集GUI操作を必須checkにしてください');
+});
+
+test('GUI smokeは最新依頼のコンテキスト操作から再生成し同じ依頼IDと候補履歴を維持する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /gui-smoke-regeneration-snapshot-check'[\s\S]{0,350}snapshotFound:[\s\S]{0,200}revisionMatches/u,
+    'GUI再生成の拒否時はsnapshot有無とrevision照合だけを機微値なしで記録してください');
+  const start = main.indexOf('const { regenerationMenuShown');
+  const end = main.indexOf("console.log('GUI smoke conversation query operations", start);
+  const flow = inspectConversationRegeneration.toString() + main.slice(start, end);
+  assert.match(main, /inspectConversationRegeneration\.toString\(\)/u);
+  const editProbe = inspectConversationQueryEdit.toString();
+  assert.ok(editProbe.includes('const editQueryIndex = editQueryBefore.entries.findLastIndex')
+    && editProbe.includes('entry.turn_status === \'completed\'')
+    && editProbe.includes('Number.isSafeInteger(candidate?.snapshot_revision)'),
+  '編集・再生成smokeは回答snapshotを持つ最新完了依頼を対象にする');
+  assert.ok(flow.includes("button.textContent === '最新の依頼を再生成'")
+    && flow.includes("new MouseEvent('contextmenu'"), '実会話の右クリックメニューから再生成を選ぶ');
+  assert.ok(flow.includes("conversationForm?.getAttribute('aria-busy') === 'true'")
+    && flow.includes("conversationForm?.getAttribute('aria-busy') === 'false'"), '再生成の開始と完了を画面状態で待つ');
+  assert.ok(flow.includes('targetIsLatest: editQueryIndex === regenerationLatestQueryIndex')
+    && flow.includes('candidateHasSnapshotRevision: Number.isSafeInteger(regenerationActiveCandidate?.snapshot_revision)'),
+  '再生成メニューが出ないときは最新依頼・完了状態・復帰snapshotの前提を区別して記録する');
+  assert.ok(flow.includes('regeneratedEntry?.entry_id === regenerationEntry?.entry_id')
+    && flow.includes('priorCandidateIds.length + 1')
+    && flow.includes('priorCandidateIds.every'), '同一依頼IDと既存回答候補を保ち新候補を追加する');
+  assert.match(main, /conversationQueryRegenerationOperation: conversationResult\.conversationQueryRegenerationOperation === true/u,
+    'GUI再生成を必須smoke結果に含める');
+  const report = await readFile(new URL('./gui-smoke-report.js', import.meta.url), 'utf8');
+  assert.match(report, /conversationQueryRegeneration: result\.conversationQueryRegenerationOperation === true/u,
+    'レポートにも再生成の実操作証跡を含める');
+});
+
+test('GUI smokeの依頼編集が失敗しても後続結果集計で例外を起こさない', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /inspectConversationQueryEdit\.toString\(\)/u);
+  assert.ok(inspectConversationQueryEdit.toString().includes('conversation: editQuerySaved.conversation ?? editQueryBefore'),
+    '依頼編集が失敗した場合は直前に読んだ会話を使い、smoke結果へ失敗状態を返す');
+});
+
+test('GUI smokeは通常Workflowへ渡した選択メディアの保存・表示・role到達を確認する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const conversationStart = main.indexOf('const conversationResult = await mainWindow.webContents.executeJavaScript');
+  const conversationEnd = main.indexOf("console.log('GUI smoke Session hover preview stage: locating target')", conversationStart);
+  const conversationSmoke = main.slice(conversationStart, conversationEnd);
+  for (const name of ['workspaceMediaSelected', 'workspaceMediaPersisted', 'workspaceMediaRendered',
+    'workspaceMediaComposerCleared', 'workspaceMediaReachedRole']) {
+    assert.match(main, new RegExp(`${name}: conversationResult\\.${name}`, 'u'), `${name}を最終結果へ転記してください`);
+    assert.match(smokeRunner, new RegExp(`${name}: result\\.${name}`, 'u'), `${name}をスモーク証跡へ保存してください`);
+  }
+  assert.match(main, /workspaceMedia\.some\(\(media\) => media\.path === 'media-smoke\.png'[\s\S]{0,240}media\.byte_length > 0/u,
+    '合成roleの入力からメディアbyte payloadの到達を検査してください');
+  assert.match(conversationSmoke, /#workspace-audio-pick[\s\S]{0,700}media-smoke\.wav[\s\S]{0,600}data-remove-workspace-media-path/u,
+    '通常GUI smokeでも表示中の音声選択を操作して添付を解除してください');
+  assert.doesNotMatch(main, /workspaceMediaReachedRole:\s*\$\{guiSmokeWorkspaceMediaObserved\}/u,
+    'role処理前にRenderer scriptへ媒体到達状態を固定しないでください');
+  assert.match(main, /const conversationResult = await mainWindow\.webContents\.executeJavaScript\([\s\S]*?\)\(\)`(?:,\s*true)?\);\s*conversationResult\.workspaceMediaReachedRole = guiSmokeWorkspaceMediaObserved;/u,
+    'RendererのWorkflow実行完了後にmain-processのrole到達観測を結果へ転記してください');
+});
+
+test('英語ロケールsmokeは表示中の画像・音声選択を操作し非同期busy状態を観測する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf('async function runGuiLocaleSmoke()');
+  const end = main.indexOf('\nasync function ', start + 1);
+  const localeSmoke = main.slice(start, end);
+  assert.match(localeSmoke, /#workspace-image-pick[\s\S]*?click\(\)[\s\S]*?#workspace-audio-pick[\s\S]*?click\(\)[\s\S]*?data-remove-workspace-media-path/u,
+    '英語ロケールでも画像と音声をPickerから選んで添付を解除してください');
+  assert.match(localeSmoke, /const searchBusyWhilePending = await waitFor\([\s\S]*?aria-busy/u,
+    '検索busy状態は入力イベント直後ではなく非同期遷移を待って観測してください');
+});
+
+test('GUI smokeはProject既定プロフィールdialogが初期状態で非表示なことを実画面で検査する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf('const projectProfileReadyDeadline');
+  const end = main.indexOf('const projectProfileSelect =', start);
+  assert.ok(start >= 0 && end > start, 'Projectプロフィール操作の前後を特定してください');
+  const operation = main.slice(start, end);
+  assert.match(operation, /projectProfileInitiallyHidden/u,
+    'Profile dialogを開く操作前の非表示状態を実測してください');
+  assert.match(operation, /querySelectorAll\('\.project-agent-profile-dialog'\)[\s\S]{0,260}getComputedStyle\(dialog\)\.display\s*===\s*'none'/u,
+    'closed dialogの実際のdisplay値を確認してください');
+  assert.match(main, /projectAgentProfileInitiallyHidden:\s*sessionResult\.projectAgentProfileInitiallyHidden/u,
+    '初期非表示の実測結果をGUI smokeの最終結果へ転記してください');
+  assert.match(main, /projectAgentProfileInitiallyHidden:\s*checks\.projectAgentProfileInitiallyHidden/u,
+    '初期非表示を必須boolean checkとして評価してください');
+  assert.match(smokeRunner, /projectAgentProfileInitiallyHidden:\s*result\.projectAgentProfileInitiallyHidden/u,
+    'プロフィールdialogの初期非表示実測を証拠JSONへ保存してください');
 });
 
 test('GUI smoke証拠JSONに未操作コントロールの状態別一覧を保存する', () => {
@@ -42,7 +359,7 @@ test('GUI smoke証拠JSONに未操作コントロールの状態別一覧を保�
 });
 
 test('Markdown GUI gateは意味リストと全項目の親子関係を受入れ条件にする', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../../src/electron/gui-smoke-markdown.js', import.meta.url), 'utf8');
   const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
   assert.match(ui, /semanticListCount:\s*container\.querySelectorAll\('ul, ol'\)\.length/u);
   assert.match(ui, /looseListItemCount:/u);
@@ -55,7 +372,7 @@ test('Markdown GUI gateは意味リストと全項目の親子関係を受入れ
 });
 
 test('Markdown図のGUI gateはflowchart・sequence・classの意味要素を実DOMで確認する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../../src/electron/gui-smoke-markdown.js', import.meta.url), 'utf8');
   const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
   assert.match(ui, /diagramAlternativeCount:\s*container\.querySelectorAll\('figure\.markdown-diagram > figcaption\.markdown-diagram-alternative'\)\.length/u);
   assert.match(ui, /svg\.getAttribute\('aria-label'\) === svg\.parentElement\?\.querySelector\('figcaption\.markdown-diagram-alternative'\)\?\.textContent/u);
@@ -72,7 +389,7 @@ test('Markdown図のGUI gateはflowchart・sequence・classの意味要素を実
 });
 
 test('Markdown GUI gateは3種のLaTeX行列をChromium実DOMのMathMLセルと区切り文字で確認する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../../src/electron/gui-smoke-markdown.js', import.meta.url), 'utf8');
   const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
   assert.match(main, /\\\\begin\{matrix\}a & b/u, 'matrix fixtureを実GUI probeへ含めてください');
   assert.match(main, /\\\\begin\{pmatrix\}a & b/u, 'pmatrix fixtureを実GUI probeへ含めてください');
@@ -139,10 +456,9 @@ test('GUI smokeはsource/Englishの現行未確認操作が残る場合に失敗
 
 test('GUI smokeは動的なProjectアコーディオンを実クリックして展開状態を往復確認する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const start = main.indexOf("const accordion = [...document.querySelectorAll('#project-list [data-project-accordion]')]");
-  const end = main.indexOf('const guiOperationCoverage = await mainWindow.webContents.executeJavaScript', start);
-  const operation = main.slice(start, end);
-  assert.match(operation, /accordion\.click\(\);[\s\S]{0,160}accordion\.getAttribute\('aria-expanded'\) === original/u,
+  const operation = await readFile(new URL('../../src/electron/gui-smoke-project-accordion.js', import.meta.url), 'utf8');
+  assert.match(main, /inspectProjectAccordion\.toString\(\)/u);
+  assert.match(operation, /accordion\.click\(\);[\s\S]{0,160}accordion\.getAttribute\('aria-expanded'\) !== original/u,
     '最後に残った動的accordionを実際に開閉して、操作ledgerを記録してください');
 });
 
@@ -262,8 +578,70 @@ test('未操作要素は非表示・切離しの理由をMainとEnglish Renderer
 
 test('キーボード説明はHelpメニューからモーダルを開閉する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const probe = await readFile(new URL('../../src/electron/gui-smoke-keyboard-shortcuts.js', import.meta.url), 'utf8');
   assert.match(main, /englishMenu \? 'Help' : 'ヘルプ'[\s\S]{0,450}id: 'keyboard-shortcuts'[\s\S]{0,220}webContents\.send\('ataraxia:menu:keyboard-shortcuts'\)/u);
-  assert.match(main, /const dialog = document\.querySelector\('#keyboard-shortcuts-dialog'\);[\s\S]{0,240}dialog\.close\(\)/u);
+  assert.match(main, /inspectKeyboardShortcutsDialog\.toString\(\)/u);
+  assert.match(probe, /const dialog = document\.querySelector\('#keyboard-shortcuts-dialog'\);[\s\S]{0,240}dialog\.close\(\)/u);
+  assert.match(probe, /dialog\.open && dialog\.matches\(':modal'\)/u);
+});
+
+test('モーダルのツールチップ検査は表示・非表示で共有し、属性を復元する', async () => {
+  const { inspectModalTooltip } = await import('../../src/electron/gui-smoke-keyboard-shortcuts.js');
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const probe = await readFile(new URL('../../src/electron/gui-smoke-keyboard-shortcuts.js', import.meta.url), 'utf8');
+  assert.equal([...main.matchAll(/inspectModalTooltip\.toString\(\)/gu)].length, 2);
+  assert.match(probe, /dialog\.showModal\(\)[\s\S]*?dialog\.close\(\)/u);
+  const originalDocument = globalThis.document;
+  const originalPointerEvent = globalThis.PointerEvent;
+  let open = false;
+  let topLayer = false;
+  let tooltipText = '';
+  const attributes = new Map([['data-tooltip', 'Original help']]);
+  const tooltip = { get hidden() { return !topLayer; }, matches: () => topLayer,
+    get textContent() { return tooltipText; }, getBoundingClientRect: () => ({ width: 120 }) };
+  const trigger = { getAttribute: (key) => attributes.get(key) ?? null,
+    setAttribute: (key, value) => attributes.set(key, value), removeAttribute: (key) => attributes.delete(key),
+    dispatchEvent(event) { topLayer = event.type === 'pointerover'; tooltipText = attributes.get('data-tooltip'); },
+    dataset: { set tooltip(value) { attributes.set('data-tooltip', value); } } };
+  const dialog = { get open() { return open; }, showModal() { open = true; }, close() { open = false; },
+    matches: () => open, contains: (element) => element === tooltip, querySelector: () => trigger };
+  try {
+    globalThis.PointerEvent = class { constructor(type) { this.type = type; } };
+    globalThis.document = { querySelector: (selector) => selector === '#keyboard-shortcuts-dialog' ? dialog : tooltip };
+    assert.deepEqual(await inspectModalTooltip(), { modalTooltipTopLayer: true, modalTooltipRestored: true, dialogOperated: true });
+    assert.equal(attributes.get('data-tooltip'), 'Original help');
+    assert.equal(open, false);
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.PointerEvent = originalPointerEvent;
+  }
+});
+
+test('セッション検索の案内は表示・非表示で同じ内容と属性復元を検査する', async () => {
+  const { inspectSessionSearchTooltip } = await import('../../src/electron/gui-smoke-tooltip.js');
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.equal([...main.matchAll(/inspectSessionSearchTooltip\.toString\(\)/gu)].length, 2);
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  const originalPointerEvent = globalThis.PointerEvent;
+  let hidden = true;
+  let description = 'existing-help';
+  const trigger = { getAttribute: () => description, dispatchEvent(event) {
+    hidden = event.type === 'pointerout';
+    description = hidden ? 'existing-help' : 'existing-help shared-tooltip';
+  } };
+  const tooltip = { get hidden() { return hidden; }, textContent: '検索構文' };
+  try {
+    globalThis.PointerEvent = class { constructor(type) { this.type = type; } };
+    globalThis.document = { querySelector: (selector) => selector === '#project-session-search' ? trigger : tooltip };
+    globalThis.window = { ataraxia: { ui: { getLocale: async () => ({ targetLocale: { gui_search_syntax: '検索構文' } }) } } };
+    assert.deepEqual(await inspectSessionSearchTooltip(), { shown: true, restored: true, text: '検索構文' });
+    assert.equal(description, 'existing-help');
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+    globalThis.PointerEvent = originalPointerEvent;
+  }
 });
 
 test('GUI smokeのフォーム入力はvalue代入で止めず、実入力イベントを経由する', async () => {
@@ -271,19 +649,55 @@ test('GUI smokeのフォーム入力はvalue代入で止めず、実入力イベ
   assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\s*=\s*\(selector,\s*value\)/u);
   assert.match(main, /control\.dispatchEvent\(new Event\(control instanceof HTMLSelectElement \? 'change' : 'input'/u);
   assert.match(main, /window\.__ataraxiaGuiSmokeSetChecked\s*=\s*\(selector,\s*checked\)/u);
-  for (const selector of ['#model-parameter-max_tokens', '#model-parameter-temperature', '#model-parameter-stop', '#model-parameter-preset-name', '#model-profile-token-path',
-    '#mcp-settings-json', '#mcp-bearer-token', '#mcp-tool-arguments', '#mcp-oauth-client-id', '#mcp-oauth-scopes',
-    '#mcp-prompt-arguments', '#session-tags-input', '#personal-memory-search-path', '#personal-memory-search-type',
-    '#personal-memory-search-query', '#response-refinement-instruction', '#message-translation-language',
-    '#web-search-endpoint', '#web-search-maximum-results', '#prompt-component-import-json', '#msty-import-json',
+  for (const selector of [
+    '#session-tags-input', '#personal-memory-search-path', '#personal-memory-search-type',
+    '#personal-memory-search-query',
+    '#prompt-component-import-json', '#msty-import-json',
     '#personal-memory-catalog-json', '#agent-profile-catalog-json', '#command-policy-json',
-    '#temporary-chat-request', '#prompt-version-name', '#response-refinement-text', '#agent-profile-import-json']) {
+    '#prompt-version-name', '#agent-profile-import-json']) {
     assert.ok(main.includes(`window.__ataraxiaGuiSmokeSetValue('${selector}',`), `${selector} must receive a bubbling UI input event`);
   }
-  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(quickImport,/u);
-  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(quickCatalog,/u);
-  assert.ok(main.includes("window.__ataraxiaGuiSmokeSetChecked('#model-thinking-enabled',"));
-  assert.ok(main.includes("window.__ataraxiaGuiSmokeSetChecked('#web-search-enabled',"));
+  const temporaryChecks = await readFile(new URL('../../src/electron/gui-smoke-temporary-chat.js', import.meta.url), 'utf8');
+  assert.ok(temporaryChecks.includes("setValue('#temporary-chat-request',"));
+  assert.match(temporaryChecks, /input\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
+  const translationChecks = await readFile(new URL('../../src/electron/gui-smoke-message-translation.js', import.meta.url), 'utf8');
+  assert.ok(translationChecks.includes("setValue('#message-translation-language',"));
+  assert.match(translationChecks, /input\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
+  const refinementChecks = await readFile(new URL('../../src/electron/gui-smoke-response-refinement.js', import.meta.url), 'utf8');
+  for (const selector of ['#response-refinement-instruction', '#response-refinement-text']) {
+    assert.ok(refinementChecks.includes(`setValue('${selector}',`));
+  }
+  assert.match(refinementChecks, /control\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
+  const projectChecks = await readFile(new URL('../../src/electron/gui-smoke-project-accordion.js', import.meta.url), 'utf8');
+  assert.match(projectChecks, /input\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
+  assert.match(projectChecks, /catalog\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
+  const modelChecks = await readFile(new URL('../../src/electron/gui-smoke-model-parameters.js', import.meta.url), 'utf8');
+  const presetChecks = await readFile(new URL('../../src/electron/gui-smoke-model-presets.js', import.meta.url), 'utf8');
+  const profileChecks = await readFile(new URL('../../src/electron/gui-smoke-model-profiles.js', import.meta.url), 'utf8');
+  const mcpChecks = await readFile(new URL('../../src/electron/gui-smoke-mcp-resources.js', import.meta.url), 'utf8');
+  const toolChecks = await readFile(new URL('../../src/electron/gui-smoke-mcp-tools.js', import.meta.url), 'utf8');
+  const bearerChecks = await readFile(new URL('../../src/electron/gui-smoke-mcp-bearer.js', import.meta.url), 'utf8');
+  assert.match(bearerChecks, /input\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
+  const oauthChecks = await readFile(new URL('../../src/electron/gui-smoke-mcp-oauth.js', import.meta.url), 'utf8');
+  for (const selector of ['#mcp-oauth-client-id', '#mcp-oauth-scopes']) assert.ok(oauthChecks.includes(selector));
+  assert.match(oauthChecks, /control\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
+  for (const selector of ['#mcp-settings-json', '#mcp-tool-arguments']) assert.ok(toolChecks.includes(`setValue('${selector}',`));
+  assert.match(toolChecks, /control\.dispatchEvent\(new Event\(control instanceof HTMLSelectElement \? 'change' : 'input'/u);
+  assert.match(mcpChecks, /setValue\('#mcp-prompt-arguments',/u);
+  assert.match(mcpChecks, /control\.dispatchEvent\(new Event\(control instanceof HTMLSelectElement \? 'change' : 'input'/u);
+  assert.match(profileChecks, /setValue\('#model-profile-token-path',/u);
+  assert.match(profileChecks, /control\.dispatchEvent\(new Event\(control instanceof HTMLSelectElement \? 'change' : 'input'/u);
+  assert.match(main, /inspectModelPresetManagement\.toString\(\)/u);
+  assert.match(presetChecks, /setValue\('#model-parameter-preset-name',/u);
+  assert.match(presetChecks, /control\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
+  assert.match(main, /inspectModelParameterMirror\.toString\(\)/u);
+  assert.match(modelChecks, /field\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
+  assert.match(modelChecks, /thinking\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/u);
+  for (const name of ['max_tokens', 'temperature', 'stop']) assert.ok(modelChecks.includes("'" + name + "'") || modelChecks.includes(name + ':'));
+  const webChecks = await readFile(new URL('../../src/electron/gui-smoke-web-research.js', import.meta.url), 'utf8');
+  assert.ok(webChecks.includes("setChecked('#web-search-enabled',"));
+  for (const selector of ['#web-search-endpoint', '#web-search-maximum-results']) assert.ok(webChecks.includes(`setValue('${selector}',`));
+  assert.match(webChecks, /control\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
   const localeSmoke = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
   assert.match(localeSmoke, /window\.__ataraxiaGuiSmokeSetValue\s*=\s*\(selector,\s*value\)/u,
     '別Renderer processで実行するEnglish smokeにも値変更helperを定義してください');
@@ -293,14 +707,13 @@ test('GUI smokeのフォーム入力はvalue代入で止めず、実入力イベ
 
 test('GUI smokeはprofile編集選択と画像能力を実際に変更・保存して読み戻す', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const start = main.indexOf("const manager = document.querySelector('#model-profile-manager')");
-  const end = main.indexOf('const profileDeleteEnabled', start);
-  const flow = main.slice(start, end);
-  assert.match(flow, /__ataraxiaGuiSmokeSetValue\(managerSelect,\s*alternateProfile\.id\)/u,
+  const flow = await readFile(new URL('../../src/electron/gui-smoke-model-profiles.js', import.meta.url), 'utf8');
+  assert.match(main, /inspectModelProfileManagement\.toString\(\)/u);
+  assert.match(flow, /setValue\(managerSelect,\s*alternateProfile\.id\)/u,
     '別profileを選択し、編集内容が切り替わる実change経路を通してください');
-  assert.match(flow, /__ataraxiaGuiSmokeSetValue\(managerSelect,\s*profileId\)/u,
+  assert.match(flow, /setValue\(managerSelect,\s*profileId\)/u,
     '作成profileを再選択し、保存対象が戻ることを確認してください');
-  assert.match(flow, /__ataraxiaGuiSmokeSetChecked\('#model-profile-media-types input\[value="image"\]',\s*true\)/u,
+  assert.match(flow, /setChecked\('#model-profile-media-types input\[value="image"\]',\s*true\)/u,
     '画像能力checkboxを操作してください');
   assert.match(flow, /profileCreated\s*=\s*[^;]*mediaImage\.checked/u,
     '画像能力の選択をフォーム検証へ含めてください');
@@ -310,9 +723,8 @@ test('GUI smokeはprofile編集選択と画像能力を実際に変更・保存�
 
 test('MCP resource/prompt smokeはclose buttonで取消し、draftとfocusを保ってから通常経路を続ける', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const start = main.indexOf("const resourceOpenButton = document.querySelector('#mcp-resources-open')");
-  const end = main.indexOf("const currentProjectRow =", start);
-  const flow = main.slice(start, end);
+  const flow = await readFile(new URL('../../src/electron/gui-smoke-mcp-resources.js', import.meta.url), 'utf8');
+  assert.match(main, /inspectMcpResourcePrompt\.toString\(\)/u);
   assert.match(flow, /mcpSettingsPanel\.hidden\)\s*mcpSettingsToggle\.click\(\)[\s\S]{0,650}mcpSettingsSummary\?\.click\(\)[\s\S]{0,420}mcpSettingsDetailsOpened/u,
     'MCP操作前に設定画面へ移動し、MCP disclosureを実際のsummary操作で開いてください');
   assert.match(flow, /resourceOpenButton\.focus\(\);\s*const resourceOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*resourceOpenButton;[\s\S]{0,1800}?resourceOpenButton\.click\(\)/u,
@@ -339,8 +751,8 @@ test('MCP resource/prompt smokeはclose buttonで取消し、draftとfocusを保
   const promptReopenAt = flow.indexOf('promptOpenButton.click()', promptCancelAt + 1);
   assert.ok(promptReopenAt > promptCancelAt && promptReopenAt < flow.indexOf("document.querySelector('#mcp-prompt-discover').click()", promptCancelAt),
     '取消後にprompt dialogを再び開き、本来の取得操作を実行してください');
-  assert.match(main, /mcpResourceCancelClosedAndFocusReturned:\s*resourceCancelClosedAndFocusReturned/u);
-  assert.match(main, /mcpPromptCancelClosedAndFocusReturned:\s*promptCancelClosedAndFocusReturned/u);
+  assert.match(flow, /mcpResourceCancelClosedAndFocusReturned:\s*resourceCancelClosedAndFocusReturned/u);
+  assert.match(flow, /mcpPromptCancelClosedAndFocusReturned:\s*promptCancelClosedAndFocusReturned/u);
   assert.match(flow, /if\s*\(!mcpSettingsPanel\.hidden\)\s*document\.querySelector\('#settings-close'\)\.click\(\)[\s\S]{0,120}mcpSettingsReturnedToConversation/u,
     'MCP操作後は設定画面の閉じるボタンで会話へ戻ってください');
 });
@@ -443,18 +855,22 @@ test('実Electron smokeは操作要素ごとのDOM入力イベント到達を証
     '実行経路で一度も操作されなかったDOM標的の数を分母付きで報告してください');
   assert.match(main, /!element\.closest\('dialog:not\(\[open\]\)'\)/u,
     '閉じたnative dialog内のDOM要素を表示中の操作分母へ含めないでください');
+  const lifecycle = await readFile(new URL('../../src/electron/gui-smoke-koboldcpp-lifecycle.js', import.meta.url), 'utf8');
+  assert.match(main, /inspectKoboldCppProcessLifecycle\.toString\(\)/u);
   for (const stage of ['KoboldCppモデル選択', 'KoboldCpp合成インストール', 'KoboldCpp合成起動', 'KoboldCpp合成停止']) {
-    assert.ok(main.includes(`reportGuiSmokeStage('${stage}')`), `停止位置を${stage}単位で特定してください`);
+    assert.ok((main + lifecycle).includes(`reportGuiSmokeStage('${stage}')`), `停止位置を${stage}単位で特定してください`);
   }
   assert.match(main, /#koboldcpp-open-logs[\s\S]{0,500}#koboldcpp-logs-status/u,
     'GUI smokeで専用log directoryを開く実操作を行い、完了statusを確認してください');
   assert.match(main, /koboldcppLogDirectoryOpened:\s*modelSettingsResult\.logDirectoryOpened\s*&&\s*guiSmokeLogDirectoryOpened/u,
     '信頼済みIPC実行とRenderer完了表示の両方をGUI受入れへ含めてください');
-  assert.ok((main.match(/referenceToolsDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/gu) ?? []).length >= 2,
+  const webResearch = await readFile(new URL('../../src/electron/gui-smoke-web-research.js', import.meta.url), 'utf8');
+  assert.ok(((main + webResearch).match(/referenceToolsDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/gu) ?? []).length >= 2,
     '参考ツールDisclosureを表示するsmokeはsummaryを操作してください');
   assert.ok((main.match(/agentProfileToolsDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/gu) ?? []).length >= 2,
     'Agent profile Disclosureを表示するsmokeはsummaryを操作してください');
-  assert.ok(main.includes("mediaDisclosure.querySelector(':scope > summary')?.click()"),
+  const media = await readFile(new URL('../../src/electron/gui-smoke-media.js', import.meta.url), 'utf8');
+  assert.ok(main.includes('inspectMediaTools.toString()') && media.includes("mediaDisclosure.querySelector(':scope > summary')?.click()"),
     'Media Disclosureを表示するsmokeはsummaryを操作してください');
 });
 
@@ -478,9 +894,8 @@ test('実GUI smokeは最近Session選択でfocusを再現しsmooth scroll完了�
   assert.ok(recentFlow.indexOf('selected?.focus(') >= 0
     && recentFlow.indexOf('selected?.click()') > recentFlow.indexOf('selected?.focus('),
   '実クリック前にselected Recent Sessionへfocusしてください');
-  const settingsStart = main.indexOf('const settingsSearchResult = await mainWindow.webContents.executeJavaScript');
-  const settingsEnd = main.indexOf('const settingsAuditOriginalWindowBounds', settingsStart);
-  const settingsFlow = main.slice(settingsStart, settingsEnd);
+  assert.match(main, /const settingsSearchResult = await mainWindow\.webContents\.executeJavaScript\(settingsSearchSmokeScript, true\)/u);
+  const settingsFlow = await readFile(new URL('../../src/electron/gui-smoke-settings-search.js', import.meta.url), 'utf8');
   assert.match(settingsFlow, /if \(targetIds\.length\) \{\s*await waitForScrollSettled\(\);[\s\S]*?settingsSearchPlacements\.push/u,
     'smooth scroll中の中間位置を最終配置と誤認しないでください');
   const selectionReady = main.indexOf('if (!sessionSelectionReady()) throw');
@@ -491,10 +906,7 @@ test('実GUI smokeは最近Session選択でfocusを再現しsmooth scroll完了�
 });
 
 test('MCP tools一覧の表示判定はServer切替による一覧消去より前に行う', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const start = main.indexOf('const mcpSettingsResult = await mainWindow.webContents.executeJavaScript');
-  const end = main.indexOf('const credentialIdentity =', start);
-  const mcp = main.slice(start, end);
+  const mcp = await readFile(new URL('../../src/electron/gui-smoke-mcp-tools.js', import.meta.url), 'utf8');
   const renderCheck = mcp.indexOf("const toolRendered = result.textContent.includes('合成ツール');");
   const serverChange = mcp.indexOf("select.dispatchEvent(new Event('change', { bubbles: true }));");
   assert.ok(renderCheck >= 0, 'MCP tools表示の観測値があること');
@@ -507,17 +919,17 @@ test('Sessionプリセットsmokeは一覧取得だけでなく保存buttonの�
   const start = main.indexOf('const conversationResult = await mainWindow.webContents.executeJavaScript');
   const end = main.indexOf('const globalPresetBeforeSessionSelection', start);
   const flow = main.slice(start, end);
-  assert.ok(flow.includes('const sessionPresetSave = presetPanel?.querySelector(\'button\')'));
-  assert.ok(flow.includes('presetTrigger?.focus()'),
+  assert.ok(flow.includes('sessionPresetSave = presetPanel?.querySelector(\'button\')'));
+  assert.ok(flow.includes('trigger?.focus()'),
     'hover/focusで開くSession submenuはclickではなくfocusして操作可能状態にしてください');
-  assert.ok(/while \(Date\.now\(\) < presetLoadDeadline[\s\S]*?sessionPresetSave\?\.disabled/u.test(flow),
+  assert.ok(/while \(Date\.now\(\) < presetLoadDeadline[\s\S]*?presetPanel\?\.matches\(':popover-open'\) && personalSessionPresetOption && !sessionPresetSave\?\.disabled/u.test(flow),
     '非同期loadが操作可能になるまでクリック前に待つこと');
-  assert.ok(/data-session-submenu-trigger="model-parameter-preset"[\s\S]{0,500}presetTrigger\?\.focus\(\)/u.test(flow)
-    && /presetPanelOpenDeadline[\s\S]{0,220}matches\(':popover-open'\)/u.test(flow),
+  assert.ok(/data-session-submenu-trigger="model-parameter-preset"[\s\S]{0,500}trigger\?\.focus\(\)/u.test(flow)
+    && /presetPanel && !presetPanel\.matches\(':popover-open'\)/u.test(flow),
   'hover/focusで開くmodel preset submenuの表示完了を確認すること');
-  assert.ok(flow.includes('const sessionPresetButton = [...(selectedSessionRow?.querySelectorAll(\'[data-session-select]\') ?? [])]'),
+  assert.ok(flow.includes("project?.querySelectorAll('[data-session-select]')") && flow.includes('.find((item) => item.dataset.sessionId'),
     'プリセット操作は対象Sessionの選択ボタンから同じSession行へ結び付けること');
-  assert.ok(flow.includes('const sessionPresetRow = sessionPresetButton?.closest(\'li\')'));
+  assert.ok(flow.includes("const row = button?.closest('li')"));
 });
 
 test('会話smokeのrenderer script内でsessionRowを重複宣言しない', async () => {
@@ -531,14 +943,14 @@ test('会話smokeのrenderer script内でsessionRowを重複宣言しない', as
 });
 
 test('MCP resource／prompt smokeは各読込・挿入後に段階を記録して失敗位置を特定する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const start = main.indexOf("traceSessionSmoke('MCP resourceを表示')");
-  const end = main.indexOf('const promptImportDialog =', start);
+  const main = await readFile(new URL('../../src/electron/gui-smoke-mcp-resources.js', import.meta.url), 'utf8');
+  const start = main.indexOf("trace('MCP resourceを表示')");
+  const end = main.indexOf('return { passed:', start);
   const flow = main.slice(start, end);
   const stages = ['MCP resource本文を表示', 'MCP resourceを挿入', 'MCP prompt一覧を表示', 'MCP prompt本文を表示', 'MCP promptを挿入'];
   let previous = -1;
   for (const stage of stages) {
-    const current = flow.indexOf(`traceSessionSmoke('${stage}')`);
+    const current = flow.indexOf(`trace('${stage}')`);
     assert.ok(current > previous, `各実操作後の段階を順に記録してください: ${stage}`);
     previous = current;
   }
@@ -546,16 +958,16 @@ test('MCP resource／prompt smokeは各読込・挿入後に段階を記録し�
 
 test('Session行の再描画後は現行DOMからクイック依頼管理を取得する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const start = main.indexOf("traceSessionSmoke('MCP promptを挿入')");
+  const start = main.indexOf('inspectMcpResourcePrompt.toString()');
   const end = main.indexOf('const mstyButton =', start);
   const flow = main.slice(start, end);
   assert.ok(/const currentProjectRow = document\.querySelector\('#project-list > li\[data-project-name=/u.test(flow),
     '状態更新で差し替わったProject行を現行documentから再取得してください');
-  assert.ok(flow.includes('const quickManager = document.querySelector(\'#quick-request-manager-${smokeName}\')'),
-    '共有dialog layerへ移したQuick Request dialogをdocumentから解決してください');
-  assert.ok(flow.includes("const quickStatus = quickManager?.querySelector('[role=\"status\"]')"));
-  assert.ok(/if \(!currentProjectRow \|\| !quickManager\?\.open \|\| !quickStatus\)\s*\{/u.test(flow),
-    '必要な操作要素がない時にnullのtextContent参照で失敗しないでください');
+  assert.ok(flow.includes('inspectQuickRequestRoundTrip.toString()'));
+  const checks = await readFile(new URL('../../src/electron/gui-smoke-project-accordion.js', import.meta.url), 'utf8');
+  assert.ok(checks.includes('document.querySelectorAll(\'dialog[id^="quick-request-manager-"]\')'),
+    '共有dialog layerからQuick Request dialogを解決してください');
+  assert.ok(checks.includes("await waitFor(() => dialog?.open, 'open')"));
 });
 
 test('Msty取込Quick Requestを保存後に実Pickerから下書き挿入し送信しない', async () => {
@@ -581,4 +993,50 @@ test('回答お気に入りsmokeは更新後の同じrequest/candidateを追跡�
     '再描画後に一覧先頭でなく対象お気に入りbuttonを取り直してください');
   assert.ok(main.includes('candidate.dataset.favoriteRequestId === favoriteRequestId'));
   assert.ok(main.includes('candidate.dataset.favoriteCandidateId === favoriteCandidateId'));
+});
+
+test('取り込み回答候補smokeは実際の候補切替と作業状態非復元を受け入れゲートに接続する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const imports = await readFile(new URL('../../src/electron/gui-smoke-conversation-import.js', import.meta.url), 'utf8');
+  const start = imports.indexOf('const previousSessionButton =');
+  const end = imports.indexOf('const ataraxiaJsonlImportButton', start);
+  assert.ok(start >= 0 && end > start);
+  const flow = imports.slice(start, end);
+  assert.match(flow, /data-select-candidate-id/u);
+  assert.match(flow, /aria-pressed/u);
+  assert.match(flow, /__ataraxiaGuiSmokeSessionSelections/u);
+  assert.match(flow, /conversation\.get/u);
+  assert.match(main, /importedCandidateTranscriptOnly:\s*conversationResult\.importedCandidateTranscriptOnly/u);
+  assert.match(main, /importedCandidateTranscriptOnly:\s*checks\.importedCandidateTranscriptOnly/u);
+});
+
+test('一時・サイドチャットsmokeは保存状態とワークフロー実行数を前後比較する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const preload = await readFile(new URL('../../src/electron/preload.cjs', import.meta.url), 'utf8');
+  assert.match(preload, /getTemporaryChatBoundary:.*invoke\('ataraxia:gui-smoke:temporary-chat-boundary'/u);
+  assert.match(main, /temporaryChatPreservedSessionState: conversationResult\.temporaryChatPreservedSessionState/u);
+  assert.match(main, /temporaryChatDidNotStartWorkflow: conversationResult\.temporaryChatDidNotStartWorkflow/u);
+  assert.match(main, /ipcMain\.handle\('ataraxia:gui-smoke:temporary-chat-boundary'/u);
+});
+
+test('英語GUI smokeは復帰点の確認文と取消を実操作して検査する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf('const englishCheckpointOperation =');
+  const end = main.indexOf("const referenceToolsOperated =", start);
+  assert.ok(start >= 0 && end > start);
+  const flow = main.slice(start, end);
+  assert.match(flow, /conversation\.get\(smokeProjectName, session\.id\)/u,
+    '空セッションには会話ファイルがないため保存済み会話を持つ対象を選ぶ');
+  for (const selector of ['#session-snapshot-create', '[data-snapshot-action="restore"]',
+    '#session-snapshot-confirm-cancel', '[data-snapshot-action="delete"]', '#session-snapshot-confirm-action']) {
+    assert.ok(flow.includes(selector), selector);
+  }
+  assert.match(main, /&& englishCheckpointOperation/u);
+});
+
+test('会話取込smokeは対象プロジェクトの新規セッションを選び本文を表示する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /importedSessionSelectedAndRendered/u);
+  assert.match(main, /englishConversationImportLocalized/u);
+  assert.match(main, /&& englishConversationImportLocalized/u);
 });

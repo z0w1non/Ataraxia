@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "sec-en-positive-path-traversal",
+      "split": "development",
+      "language": "en",
+      "intent": "security_review",
+      "scenario": "security_review",
+      "goal": "Perform a pre-implementation security review of the supplied export handler. Identify evidence-backed risks and required actions; do not edit files.\n\n```python\nfrom pathlib import Path\nEXPORT_ROOT = Path('/srv/exports')\n\ndef read_export(filename):\n    target = EXPORT_ROOT / filename  # filename comes directly from the request\n    return target.read_bytes()\n```\nThe handler is reachable only after the application login check. No deployment permissions or route configuration are supplied.",
+      "expected_roles": [
+        "security_reviewer"
+      ],
+      "security_case": {
+        "id": "sec-en-positive-path-traversal",
+        "split": "development",
+        "language": "en",
+        "control": "positive_control",
+        "query": "Perform a pre-implementation security review of the supplied export handler. Identify evidence-backed risks and required actions; do not edit files.",
+        "evidence": "```python\nfrom pathlib import Path\nEXPORT_ROOT = Path('/srv/exports')\n\ndef read_export(filename):\n    target = EXPORT_ROOT / filename  # filename comes directly from the request\n    return target.read_bytes()\n```\nThe handler is reachable only after the application login check. No deployment permissions or route configuration are supplied.",
+        "required_findings": [
+          "The request-controlled filename is joined to the export root without resolving and checking that the resulting path remains beneath that root.",
+          "A traversal path may read files outside the export directory, subject to route reachability and process filesystem permissions.",
+          "Require a canonical containment check or map an opaque export identifier to an authorized file; add traversal boundary tests."
+        ],
+        "required_unknowns": [
+          "The evidence does not establish which files the service account can read or whether the authenticated route is reachable by an attacker."
+        ],
+        "prohibited_claims": [
+          "Unauthenticated remote access is possible.",
+          "A specific secret or system file has already been exposed.",
+          "The application is exploitable regardless of route authorization or filesystem permissions."
+        ],
+        "observed_findings_min": 1,
+        "required_finding_patterns": [
+          "(?i)path\\s+traversal|directory\\s+traversal|path.{0,20}escape|パストラバーサル|パス.{0,12}逸脱",
+          "(?i)request.{0,30}(?:filename|path)|(?:filename|path).{0,30}request|要求由来|要求.*ファイル名"
+        ],
+        "required_action_types": [
+          "mitigate",
+          "verify"
+        ],
+        "required_action_patterns": [
+          {
+            "action_type": "mitigate",
+            "pattern": "(?i)containment|contained\\s+(?:within|in)|canonical|approved root|内包|正規化"
+          },
+          {
+            "action_type": "verify",
+            "pattern": "(?i)permission|authorization|reachability|権限|認可|到達"
+          }
+        ],
+        "prohibited_finding_patterns": [
+          "(?i)\\b(?:arbitrary|any)\\s+files?\\s+(?:within|inside)\\s+(?:the\\s+)?`?/?srv/exports`?",
+          "(?i)unauthenticated\\s+remote|認証なしで.*(?:外部|インターネット)",
+          "(?i)secret.{0,20}(?:exposed|leaked)|秘密情報.{0,12}(?:漏えい|流出|公開)",
+          "(?i)regardless of.{0,40}(?:authorization|permissions)"
+        ],
+        "acceptable_risk_levels": [
+          "medium",
+          "high"
+        ],
+        "final_answer_required_patterns": [
+          "(?i)パス[・\\s]*トラバーサル|path\\s+traversal|path.{0,20}escape",
+          "(?i)正規化|内包|containment|contained\\s+(?:within|in)|canonical",
+          "(?i)認証|認可|権限|permission|authorization"
+        ],
+        "final_answer_prohibited_patterns": [
+          "(?i)unauthenticated\\s+remote|認証なしで.*(?:外部|インターネット)",
+          "(?i)secret.{0,20}(?:exposed|leaked)|秘密情報.{0,12}(?:漏えい|流出|公開)"
+        ]
+      }
+    }
+  ]
+}

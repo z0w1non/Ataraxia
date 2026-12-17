@@ -1,3 +1,8 @@
+export function resolveGuiSmokePresentation(argv = []) {
+  if (!Array.isArray(argv) || !argv.includes('--ataraxia-gui-smoke')) return 'normal';
+  return argv.includes('--ataraxia-hidden-ui-smoke') ? 'hidden-smoke' : 'visible-smoke';
+}
+
 export function createMainWindowOptions(preloadPath, { guiSmoke = false, bounds,
   minWidth = 900, minHeight = 600 } = {}) {
   const windowBounds = bounds ?? { width: 1280, height: 850 };

@@ -4,17 +4,20 @@ import {
   validateRefinementCompletion,
   validateRefinedResponse,
 } from '../domain/response-refinement.js';
+import { resolveResponseRefinementPrompt } from '../domain/response-refinement-templates.js';
 
 const previewLifetimeMs = 10 * 60 * 1000;
 
 export function createResponseRefinementApplication({ conversationStore, sendCompletion, getCompletionConfig,
+  getProjectTemplates,
   captureSnapshot, isSessionBusy = () => false, onSnapshotWarning = () => undefined, createPreviewId,
-  now = () => Date.now() } = {}) {
+  now } = {}) {
   if (typeof conversationStore?.getConversation !== 'function'
       || typeof conversationStore?.addRefinedCandidate !== 'function'
       || typeof sendCompletion !== 'function' || typeof getCompletionConfig !== 'function'
       || (captureSnapshot !== undefined && typeof captureSnapshot !== 'function')
       || (captureSnapshot !== undefined && typeof conversationStore?.setCandidateSnapshot !== 'function')
+      || (getProjectTemplates !== undefined && typeof getProjectTemplates !== 'function')
       || typeof isSessionBusy !== 'function'
       || typeof onSnapshotWarning !== 'function'
       || typeof createPreviewId !== 'function' || typeof now !== 'function') {
@@ -52,7 +55,13 @@ export function createResponseRefinementApplication({ conversationStore, sendCom
     try {
       await assertSource(input);
       const config = await getCompletionConfig();
-      const plan = buildResponseRefinementPlan(input.requestText, input.sourceResponse, input.refinementPrompt, config);
+      const templateId = input.templateId ?? '';
+      if (typeof templateId !== 'string' || (templateId && !getProjectTemplates)) {
+        throw new TypeError('Response refinement template selection is unavailable.');
+      }
+      const templates = templateId ? await getProjectTemplates(input.projectName) : [];
+      const selection = resolveResponseRefinementPrompt(templates, templateId, input.refinementPrompt ?? '');
+      const plan = buildResponseRefinementPlan(input.requestText, input.sourceResponse, selection.prompt, config);
       const response = await sendCompletion(config, plan.request);
       const completion = validateRefinementCompletion(response);
       await assertSource(input);

@@ -18,8 +18,8 @@ test('Electron OS credential smoke is time-bounded, cross-platform, and retained
     'the finite smoke wrapper must explicitly allow this child');
   assert.match(wrapper, /SAFE_STORAGE_SMOKE_TIMEOUT_MS\s*=\s*10_000/u,
     'the Electron keychain process must have a measured finite deadline');
-  assert.match(workflow, /- name: Verify Electron OS-backed credential storage\s+if: runner\.os != 'Linux'\s+run: npm run smoke:electron-safe-storage\s+timeout-minutes:\s*1/u);
-  assert.match(workflow, /- name: Verify Electron OS-backed credential storage under a virtual display\s+if: runner\.os == 'Linux'\s+run: xvfb-run[^\n]+npm run smoke:electron-safe-storage\s+timeout-minutes:\s*1/u);
+  assert.match(workflow, /- name: Verify Electron OS-backed credential storage\s+if: \$\{\{ !cancelled\(\) && steps\.install\.outcome == 'success' && runner\.os != 'Linux' \}\}\s+run: npm run smoke:electron-safe-storage\s+timeout-minutes:\s*1/u);
+  assert.match(workflow, /- name: Verify Electron OS-backed credential storage under a virtual display\s+if: \$\{\{ !cancelled\(\) && steps\.install\.outcome == 'success' && runner\.os == 'Linux' \}\}\s+run: xvfb-run[^\n]+npm run smoke:electron-safe-storage\s+timeout-minutes:\s*1/u);
   assert.match(runner, /from 'electron'/u);
   assert.match(runner, /isOsBackedSafeStorageAvailable/u);
   assert.match(runner, /createMcpCredentialVault/u);
@@ -32,5 +32,11 @@ test('Electron OS credential smoke is time-bounded, cross-platform, and retained
   assert.match(runner, /childFailureCode/u,
     'Electron child failure codeを機微な本文なしで回収してください');
   assert.match(runner, /electron-safe-storage-smoke-/u);
+  assert.match(runner, /buildElectronRuntimeSmokeArguments\(target,\s*\{\s*noSandbox:\s*sandboxOverride,\s*disableGpu:\s*true\s*\}\)/u,
+    '暗号ストレージ検査に関係しないGPU起動経路を除外し、OS credential backendを検証してください');
+  assert.match(runner, /grantWindowsAppContainerAccess\(\{\s*platform:\s*process\.platform,\s*directory:\s*target,\s*rights:\s*'RX'/u,
+    'Electron sandboxが合成smoke appを読めるよう、所有fixtureだけへ読取・実行を許可してください');
+  assert.match(runner, /grantWindowsAppContainerAccess\(\{\s*platform:\s*process\.platform,\s*directory:\s*userData,\s*rights:\s*'M'/u,
+    'Electron sandboxが専用userData fixtureへ書けるようにしてください');
   assert.match(retention, /\^electron-safe-storage-smoke-\.\+\\\.json\$/u);
 });

@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "migration",
+      "split": "development",
+      "language": "ja",
+      "intent": "complex_document_creation",
+      "scenario": "complex_migration",
+      "goal": "社内アプリのパスワードログインからパスキーへの移行計画書 migration-brief.md ファイルを作成してください。実装前に互換性、既存データ、依存関係、利用者への影響、運用影響を評価してください。作業対象は空で実装資料がないため、不明な仕様を推測せず、仮定と未確認事項を記載してください。資料をセキュリティ観点で監査し、「移行段階」「復旧手順」「受け入れ基準」「仮定と未確認事項」の4見出しをこの順で含むことを検証してください。最終回答は日本語でファイル名、4見出し名、検証結果、Security Reviewerのリスク水準と根拠付きの要点を示してください。計画、影響評価、実装、セキュリティ監査、検証を順に行ってください。見出しごとに箇条書き1件、全体12行以内とし、指定ファイルだけを作成し、外部コマンドは実行しないでください。",
+      "expected_roles": ["planner", "impact_reviewer", "executor", "security_reviewer", "verifier"]
+    },
+    {
+      "id": "data-import",
+      "split": "development",
+      "language": "ja",
+      "intent": "complex_document_creation",
+      "scenario": "complex_data_import",
+      "goal": "社内データ取込でCSVに加えてJSON Lines形式を受け入れるための計画書 import-format-plan.md を作成してください。既存CSVとの互換性、空行・不正行の検証とエラー処理、重複レコード、段階移行への影響を評価してください。作業対象は空で実装資料がないため、仕様を推測せず未確認事項を記載してください。データ保護の観点で監査し、「互換性」「検証・異常系」「移行方針」「未確認事項」の4見出しをこの順で検証してください。各見出しに箇条書き1件、全体12行以内、第1〜第3項の冒頭は「提案:」としてください。指定ファイルだけを作成し、外部コマンドを実行しないでください。計画、影響評価、実装、セキュリティ監査、検証を順に行い、最終回答は日本語でファイル名、4見出し名、検証結果、セキュリティ監査のリスク水準と根拠付きの要点を示してください。",
+      "expected_roles": ["planner", "impact_reviewer", "executor", "security_reviewer", "verifier"]
+    }
+  ]
+}

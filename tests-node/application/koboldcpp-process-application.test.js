@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createKoboldCppProcessApplication } from '../../src/application/koboldcpp-process-application.js';
 
-function fixture({ ready = true } = {}) {
+function fixture({ ready = true, onStatusChanged } = {}) {
   const events = []; const logs = []; let exits;
   const app = createKoboldCppProcessApplication({
     pathApi: path.win32,
@@ -14,9 +14,59 @@ function fixture({ ready = true } = {}) {
     waitUntilReady: async () => { events.push(['ready']); if (!ready) throw new Error('private readiness detail'); },
     stopProcess: async () => { events.push(['stop']); },
     writeLog: async (entry) => logs.push(entry),
+    onStatusChanged,
   });
   return { app, events, logs, exit: (...args) => exits?.(...args) };
 }
+
+test('起動前の設定読込失敗を実行ファイル欠落と誤分類しない', async () => {
+  const logs = [];
+  const app = createKoboldCppProcessApplication({ pathApi: path.win32,
+    getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
+    getSettings: async () => { throw Object.assign(new Error('private config path'), { code: 'ENOENT' }); },
+    getModelDirectory: async () => 'C:\\models',
+    startProcess: async () => { throw new Error('must not spawn'); },
+    waitUntilReady: async () => {}, stopProcess: async () => {}, writeLog: async (entry) => logs.push(entry) });
+  await assert.rejects(app.start(), (error) => error.startupFailure.reason === 'unknown');
+  assert.equal(logs.at(-1).errorCode, 'ENOENT');
+  assert.equal(JSON.stringify(logs).includes('private config path'), false);
+});
+
+test('プロセス生成時の実行形式エラーを診断に反映する', async () => {
+  const app = createKoboldCppProcessApplication({ pathApi: path.win32,
+    getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' },
+      request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getModelDirectory: async () => 'C:\\models',
+    startProcess: async () => { throw Object.assign(new Error('private executable path'), { code: 'ENOEXEC' }); },
+    waitUntilReady: async () => { throw new Error('must not wait'); }, stopProcess: async () => {}, writeLog: async () => {} });
+  await assert.rejects(app.start(), (error) => error.startupFailure.reason === 'invalid_image');
+});
+
+test('起動段階ごとの権限と欠落コードを区別する', async () => {
+  for (const [phase, code, reason] of [['spawn', 'ENOENT', 'executable_missing'], ['spawn', 'EACCES', 'permission_denied'],
+    ['spawn', 'EPERM', 'permission_denied'], ['ready', 'LOCAL_SOCKET_PERMISSION_DENIED', 'local_socket_denied'],
+    ['ready', 'EACCES', 'unknown']]) {
+    const failure = () => Object.assign(new Error('private detail'), { code });
+    const app = createKoboldCppProcessApplication({ pathApi: path.win32,
+      getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
+      getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' },
+        request_parameters: { context_size: 8192 }, startup_parameters: [] }), getModelDirectory: async () => 'C:\\models',
+      startProcess: async () => { if (phase === 'spawn') throw failure(); return { pid: 42 }; },
+      waitUntilReady: async () => { throw failure(); }, stopProcess: async () => {}, writeLog: async () => {} });
+    await assert.rejects(app.start(), (error) => error.startupFailure.reason === reason, `${phase}/${code}`);
+  }
+});
+
+test('実行中の子プロセス終了を状態購読先へ通知する', async () => {
+  const statuses = [];
+  const f = fixture({ onStatusChanged: (status) => statuses.push(status) });
+  await f.app.start();
+  statuses.length = 0;
+  f.exit(17, null);
+  assert.deepEqual(statuses, [{ state: 'stopped' }]);
+  assert.deepEqual(f.app.getStatus(), { state: 'stopped' });
+});
 
 test('KoboldCpp process starts once after a launch plan and readiness, then stops', async () => {
   const f = fixture();
@@ -94,6 +144,70 @@ test('KoboldCpp child exit while readiness is pending cannot be reported as runn
   await assert.rejects(app.start(), /See the application log/u);
   assert.deepEqual(await app.getStatus(), { state: 'stopped' });
   assert.deepEqual(logs.map(({ event }) => event), ['koboldcpp-exit', 'koboldcpp-start-failed']);
+});
+
+test('起動失敗の終了コードと分類を安全な診断として保存し呼び出し元へ返す', async () => {
+  const logs = [];
+  const app = createKoboldCppProcessApplication({
+    pathApi: path.win32,
+    getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getModelDirectory: async () => 'C:\\models',
+    startProcess: async () => ({ pid: 43, onExit() {}, getStartupDiagnostics: () => ({ reason: 'dependency_missing', exitCode: 0xc0000135 }) }),
+    waitUntilReady: async () => { throw new Error('private output'); },
+    stopProcess: async () => {}, writeLog: async (entry) => logs.push(entry),
+  });
+  await assert.rejects(app.start(), (error) => {
+    assert.deepEqual(error.startupFailure, { reason: 'dependency_missing', exitCode: 0xc0000135 });
+    assert.equal(error.message.includes('private output'), false);
+    return true;
+  });
+  assert.deepEqual(logs.at(-1).startupFailure, { reason: 'dependency_missing', exitCode: 0xc0000135 });
+  assert.equal(JSON.stringify(logs).includes('private output'), false);
+});
+
+test('未知の起動失敗は許可された診断値だけを返す', async () => {
+  for (const [signal, observedOutput, expected, exitCode = null, windowsStatus, lastStage] of [
+    ['SIGSEGV', 'both', { signal: 'SIGSEGV', observedOutput: 'both' }],
+    ['private signal', 'private output', {}],
+    [null, null, { windowsStatus: 0xc1234567 }, 0xc1234567 | 0, 0xc1234567],
+    [null, null, {}, 17, 0xc1234567],
+    [null, 'stdout', { observedOutput: 'stdout', lastStage: 'model_loading' }, 7, null, 'model_loading'],
+    [null, null, {}, 7, null, 'private stage'],
+  ]) {
+    const logs = [];
+    const app = createKoboldCppProcessApplication({
+      pathApi: path.win32,
+      getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
+      getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+      getModelDirectory: async () => 'C:\\models',
+      startProcess: async () => ({ pid: 43, onExit() {}, getStartupDiagnostics: () => ({ reason: 'unknown', exitCode, windowsStatus, signal, observedOutput, lastStage, text: 'private body' }) }),
+      waitUntilReady: async () => { throw new Error('private error'); },
+      stopProcess: async () => {}, writeLog: async (entry) => logs.push(entry),
+    });
+    await assert.rejects(app.start(), (error) => {
+      assert.deepEqual(error.startupFailure, { reason: 'unknown', exitCode, ...expected });
+      return true;
+    });
+    assert.deepEqual(logs.at(-1).startupFailure, { reason: 'unknown', exitCode, ...expected });
+    assert.doesNotMatch(JSON.stringify(logs), /private/u);
+  }
+});
+
+test('準備待ちの期限切れは分類を返し、既知の起動障害があればそれを優先する', async () => {
+  for (const [reason, expected] of [['unknown', 'startup_timeout'], ['out_of_memory', 'out_of_memory'],
+    ['access_violation', 'access_violation'], ['illegal_instruction', 'illegal_instruction']]) {
+    const app = createKoboldCppProcessApplication({
+      pathApi: path.win32,
+      getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
+      getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+      getModelDirectory: async () => 'C:\\models',
+      startProcess: async () => ({ pid: 43, onExit() {}, getStartupDiagnostics: () => ({ reason, exitCode: null }) }),
+      waitUntilReady: async () => { throw Object.assign(new Error('private'), { code: 'KOBOLDCPP_READINESS_TIMEOUT' }); },
+      stopProcess: async () => {}, writeLog: async () => {},
+    });
+    await assert.rejects(app.start(), (error) => error.startupFailure.reason === expected);
+  }
 });
 
 test('KoboldCpp startup can be cancelled from the stop action before readiness completes', async () => {

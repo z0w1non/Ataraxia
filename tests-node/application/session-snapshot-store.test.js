@@ -100,7 +100,7 @@ function setup({ files = {}, links = [], maxFiles, maxBytes, copyResultMismatch 
     },
   };
   return {
-    store: createSessionSnapshotStore({ fileSystem, paths, maxFiles, maxBytes, hashText: hashUtf8Sha256, createId: randomUUID }),
+    store: createSessionSnapshotStore({ fileSystem, paths, now: () => new Date('2026-12-06T10:00:00Z'), maxFiles, maxBytes, hashText: hashUtf8Sha256, createId: randomUUID }),
     fileSystem, paths, blobs, copies,
   };
 }
@@ -146,7 +146,7 @@ test('rejects a workspace entry whose resolved path escapes the workspace', asyn
     ...unsafe.paths,
     resolveWorkspaceFilePath: (_root, relative) => relative === 'outside.txt' ? '/session/outside.txt' : path.posix.resolve('/session/workspace', relative),
   };
-  const unsafeStore = createSessionSnapshotStore({ fileSystem: unsafe.fileSystem, paths, hashText: hashUtf8Sha256, createId: randomUUID });
+  const unsafeStore = createSessionSnapshotStore({ fileSystem: unsafe.fileSystem, paths, now: () => new Date('2026-12-06T10:00:00Z'), hashText: hashUtf8Sha256, createId: randomUUID });
 
   await assert.rejects(unsafeStore.captureWorkspace({ sessionPath: '/session' }), /escaped/i);
   assert.deepEqual(unsafe.copies, []);
@@ -174,10 +174,18 @@ test('persists base and completed manifests with verified task, state, and works
     await writeFile(path.join(workspacePath, 'notes.txt'), 'workspace bytes', { encoding: 'utf8', flag: 'wx' });
     await writeFile(path.join(projectPath, 'project.json'), JSON.stringify({
       artifact_type: 'project', common_prompt: 'Project prompt', prompt_components: [{ id: 'p1', content: 'Keep this.' }],
+      default_agent_profile_id: 'project-profile-at-turn',
+      default_agent_profile_snapshot: { id: 'project-profile-at-turn', name: 'Project profile at turn' },
     }), { encoding: 'utf8', flag: 'wx' });
     const sessionMetadata = {
       artifact_type: 'session', id: 'session-1', task_file: 'session-1.task.json',
       common_prompt: 'Session prompt', prompt_components: [{ id: 's1', content: 'Also keep this.' }],
+      knowledge_evidence_query_sha256: 'a'.repeat(64),
+      knowledge_evidence_snapshot: [{ id: 'knowledge-at-turn', text: 'Historical evidence' }],
+      active_parameter_preset_id: 'user:historical', parameter_preset_snapshot: {
+        id: 'user:historical', name: 'Historical parameters',
+        request_parameters: { context_size: 8192, max_tokens: 1024, temperature: 0.4 },
+      },
     };
     await writeFile(path.join(sessionPath, 'session.json'), JSON.stringify(sessionMetadata), { encoding: 'utf8', flag: 'wx' });
     const task = { name: 'session-1', working_directory: 'workspace', goal: 'old goal', roles: [], workflow: { stages: [{ id: 'Core', role: 'core' }] } };
@@ -221,6 +229,7 @@ test('persists base and completed manifests with verified task, state, and works
     });
     const baseSnapshot = await store.saveTurnSnapshot({ sessionPath, stage: 'base', queryBody: 'request', queryEntryIndex: 0 });
     assert.equal(baseSnapshot.manifest.snapshot_stage, 'base');
+    assert.equal(baseSnapshot.manifest.project_agent_profile_id, 'project-profile-at-turn');
     assert.equal(baseSnapshot.manifest.task_sha256, createHash('sha256').update(JSON.stringify(task)).digest('hex'));
     assert.equal(baseSnapshot.manifest.state_sha256, null);
     assert.equal(baseSnapshot.manifest.workspace_files[0].path, 'notes.txt');
@@ -256,17 +265,45 @@ test('persists base and completed manifests with verified task, state, and works
       entries: [{ kind: 'user_query', body: 'request', timestamp: '2026-12-06T10:01:00.000Z', entry_id: '00000000-0000-4000-8000-000000000001' }],
     };
     await adapter.writeJsonAtomically(conversationPath, conversation);
+    assert.equal(await store.isAtBaseSnapshot({ sessionPath, queryEntryIndex: 0 }), true);
+    await adapter.writeBytesAtomically(path.join(workspacePath, 'notes.txt'), Buffer.from('changed by user'));
+    assert.equal(await store.isAtBaseSnapshot({ sessionPath, queryEntryIndex: 0 }), false);
+    assert.equal(await readFile(path.join(workspacePath, 'notes.txt'), 'utf8'), 'changed by user');
+    await adapter.writeBytesAtomically(path.join(workspacePath, 'notes.txt'), Buffer.from('workspace bytes'));
+    await adapter.writeJsonAtomically(path.join(sessionPath, 'state.json'), { phase: 'changed' });
+    assert.equal(await store.isAtBaseSnapshot({ sessionPath, queryEntryIndex: 0 }), false);
+    await adapter.deleteFile(path.join(sessionPath, 'state.json'));
+    assert.equal(await store.isAtBaseSnapshot({ sessionPath, queryEntryIndex: 0 }), true);
     const selectedBase = await store.getTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'base' });
     await adapter.writeJsonAtomically(taskPath, { ...task, goal: 'edited after request' });
     await adapter.writeBytesAtomically(path.join(workspacePath, 'notes.txt'), Buffer.from('edited workspace'));
     await adapter.writeJsonAtomically(path.join(sessionPath, 'state.json'), { cycle: 1, phase: 'changed', history: [], results: {} });
-    await adapter.writeJsonAtomically(path.join(sessionPath, 'session.json'), { ...sessionMetadata, common_prompt: 'changed prompt' });
+    await adapter.writeJsonAtomically(path.join(sessionPath, 'session.json'), { ...sessionMetadata, common_prompt: 'changed prompt',
+      active_agent_profile_id: 'later-session-profile',
+      knowledge_evidence_query_sha256: 'b'.repeat(64), knowledge_evidence_snapshot: [{ id: 'later-knowledge' }],
+      agent_profile_snapshot: { id: 'later-session-profile', name: 'Profile selected after turn' } });
+    await adapter.writeJsonAtomically(path.join(projectPath, 'project.json'), {
+      artifact_type: 'project', common_prompt: 'Changed project prompt', prompt_components: [{ id: 'p2', content: 'Changed project prompt.' }],
+      default_agent_profile_id: 'project-profile-later',
+      default_agent_profile_snapshot: { id: 'project-profile-later', name: 'Project profile selected later' },
+    });
     const restoredBase = await store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'base' });
     assert.equal(restoredBase.snapshot_stage, 'base');
+    assert.equal(await store.isAtBaseSnapshot({ sessionPath, queryEntryIndex: 0 }), true);
     assert.equal((await adapter.readJson(taskPath)).goal, 'old goal');
     assert.equal(await adapter.readUtf8Text(path.join(workspacePath, 'notes.txt')), 'workspace bytes');
     assert.equal(await adapter.inspectPath(path.join(sessionPath, 'state.json')), null);
     assert.equal((await adapter.readJson(path.join(sessionPath, 'session.json'))).common_prompt, 'Session prompt');
+    assert.equal((await adapter.readJson(path.join(sessionPath, 'session.json'))).active_agent_profile_id, 'project-profile-at-turn');
+    assert.deepEqual((await adapter.readJson(path.join(sessionPath, 'session.json'))).agent_profile_snapshot,
+      { id: 'project-profile-at-turn', name: 'Project profile at turn' },
+      'restoring a turn must reinstate the project profile assigned at capture time rather than the later selection');
+    assert.equal((await adapter.readJson(path.join(sessionPath, 'session.json'))).knowledge_evidence_query_sha256, 'a'.repeat(64));
+    assert.deepEqual((await adapter.readJson(path.join(sessionPath, 'session.json'))).knowledge_evidence_snapshot,
+      [{ id: 'knowledge-at-turn', text: 'Historical evidence' }]);
+    assert.equal((await adapter.readJson(path.join(sessionPath, 'session.json'))).active_parameter_preset_id, 'user:historical');
+    assert.deepEqual((await adapter.readJson(path.join(sessionPath, 'session.json'))).parameter_preset_snapshot.request_parameters,
+      { context_size: 8192, max_tokens: 1024, temperature: 0.4 });
     const executionLockPath = path.join(sessionPath, '.ataraxia-run.lock');
     await mkdir(executionLockPath);
     try {
@@ -294,11 +331,12 @@ test('persists base and completed manifests with verified task, state, and works
     const state = { cycle: 1, phase: 'complete', history: [{ role: 'reporter', status: 'complete', result: { response_text: 'final answer', role_text: 'summary' } }], results: {} };
     await adapter.writeJsonAtomically(path.join(sessionPath, 'state.json'), state);
     const completed = await store.saveTurnSnapshot({ sessionPath, stage: 'completed',
-      responseCandidateId: String(8).padStart(32, '0') });
+      responseCandidateId: String(8).padStart(32, '0'), generationMetadata: { elapsed_ms: 1_234 } });
     assert.equal(completed.manifest.snapshot_stage, 'completed');
     assert.equal(completed.manifest.query_entry_index, 0);
     assert.equal(completed.manifest.response_text, 'final answer');
     assert.equal(completed.manifest.response_candidate_id, String(8).padStart(32, '0'));
+    assert.deepEqual(completed.manifest.generation_metadata, { elapsed_ms: 1_234 });
     assert.deepEqual(await adapter.readJson(completed.manifest_path), completed.manifest);
     await assert.rejects(store.saveTurnSnapshot({ sessionPath, stage: 'completed', responseTextOverride: 'unbound' }), /candidate ID/u);
     await assert.rejects(store.saveTurnSnapshot({ sessionPath, stage: 'base', responseCandidateId: String(9).padStart(32, '0'),
@@ -427,6 +465,7 @@ test('restores a legacy absolute Windows workspace path from a verified snapshot
 
     const adapter = createNodeFileSystemAdapter();
     const store = createSessionSnapshotStore({ fileSystem: adapter, paths: createNodePathAdapter(), hashText: hashUtf8Sha256,
+      now: () => new Date('2026-12-06T10:00:00Z'),
       createId: () => randomUUID().replaceAll('-', '') });
     const saved = await store.saveTurnSnapshot({ sessionPath, stage: 'base', queryBody: 'request', queryEntryIndex: 0 });
     const legacyTask = { name: 'session-1', working_directory: 'F:\\ChatGPT\\Ataraxia\\projects\\OldProject\\sessions\\session-1\\workspace',

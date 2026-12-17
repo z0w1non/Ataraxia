@@ -39,6 +39,56 @@ function normalizeUserData(value, builtIns, validateParameters) {
   return { schema_version: 1, active_preset_id: typeof data.active_preset_id === 'string' ? data.active_preset_id : '', presets: users, overrides };
 }
 
+export function migrateLegacyModelParameterPresets({ legacyPresetData, userData, builtIns, validateParameters } = {}) {
+  if (!Array.isArray(builtIns) || typeof validateParameters !== 'function') {
+    throw invalid('Legacy model parameter preset migration requires built-ins and parameter validation.');
+  }
+  const normalizedBuiltIns = builtIns.map((preset) => ({
+    id: normalizeId(preset?.id), name: normalizeName(preset?.name),
+    request_parameters: validateParameters(requireObject(preset?.request_parameters, 'Built-in preset parameters')),
+  }));
+  const normalized = normalizeUserData(userData, normalizedBuiltIns, validateParameters);
+  if (legacyPresetData === undefined || legacyPresetData === null) return { userData: normalized, changed: false };
+  if (!legacyPresetData || typeof legacyPresetData !== 'object' || Array.isArray(legacyPresetData)
+      || !Array.isArray(legacyPresetData.presets) || legacyPresetData.presets.length > 256
+      || (legacyPresetData.active_preset_id !== undefined && typeof legacyPresetData.active_preset_id !== 'string')) {
+    throw invalid('Legacy model parameter preset data is malformed.');
+  }
+
+  const allBuiltInIds = new Set(normalizedBuiltIns.map(({ id }) => id.toLocaleLowerCase('en-US')));
+  const ids = new Set(normalized.presets.map(({ id }) => id.toLocaleLowerCase('en-US')));
+  const names = new Set([...normalizedBuiltIns, ...normalized.presets].map(({ name }) => name.toLocaleLowerCase('en-US')));
+  let changed = false;
+  for (const legacy of legacyPresetData.presets) {
+    if (!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) throw invalid('Legacy model preset is malformed.');
+    if (legacy.origin === 'builtin' || allBuiltInIds.has(String(legacy.id ?? '').toLocaleLowerCase('en-US'))) continue;
+    const id = normalizeId(legacy.id, { user: true });
+    const normalizedId = id.toLocaleLowerCase('en-US');
+    if (ids.has(normalizedId)) continue;
+    let name = normalizeName(legacy.name);
+    const baseName = name;
+    let suffix = 2;
+    while (names.has(name.toLocaleLowerCase('en-US'))) {
+      const tail = ` (${suffix++})`;
+      name = `${baseName.slice(0, Math.max(0, presetNameLimit - tail.length)).trimEnd()}${tail}`;
+    }
+    const requestParameters = validateParameters(requireObject(legacy.request_parameters, 'Legacy preset parameters'));
+    normalized.presets.push({ id, name, request_parameters: requestParameters });
+    ids.add(normalizedId);
+    names.add(name.toLocaleLowerCase('en-US'));
+    changed = true;
+  }
+
+  const activePresetId = legacyPresetData.active_preset_id;
+  const activeIdExists = typeof activePresetId === 'string'
+    && (ids.has(activePresetId.toLocaleLowerCase('en-US')) || allBuiltInIds.has(activePresetId.toLocaleLowerCase('en-US')));
+  if (!normalized.active_preset_id && activeIdExists) {
+    normalized.active_preset_id = activePresetId;
+    changed = true;
+  }
+  return { userData: normalized, changed };
+}
+
 export function initializeModelParameterPresetCatalog({ settings, builtIns, userData, validateParameters } = {}) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings) || typeof validateParameters !== 'function'
       || !Array.isArray(builtIns) || !builtIns.length || builtIns.length > 256) throw invalid('Model parameter preset initialization inputs are incomplete.');

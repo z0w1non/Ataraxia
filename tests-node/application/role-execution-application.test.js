@@ -1,12 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createRoleExecutionApplication } from '../../src/application/role-execution-application.js';
 import { getConversationContextMessages } from '../../src/domain/conversation-context.js';
+import { assertReporterEvidence, createReporterEvidenceFallback } from '../../src/domain/reporter-evidence.js';
+import { createCompletionHttpAdapter } from '../../src/platform/completion-http-adapter.js';
+import { createLocalModelTokenCountAdapter } from '../../src/platform/local-model-token-count-adapter.js';
+import { createPromptInspectionCapture, formatPromptInspection } from '../../src/domain/prompt-inspection.js';
+import { createVerifierOutputSchema } from '../../src/domain/verifier-output-schema.js';
+
+const roleContracts = JSON.parse((await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+
+function valueForSchema(schema) {
+  if (Array.isArray(schema.anyOf)) return valueForSchema(schema.anyOf[0]);
+  if (Array.isArray(schema.enum)) return structuredClone(schema.enum[0]);
+  if (schema.type === 'object') {
+    return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([key, value]) => [key, valueForSchema(value)]));
+  }
+  if (schema.type === 'array') return Array.from({ length: schema.minItems ?? 0 }, () => valueForSchema(schema.items));
+  if (schema.type === 'string') return 'x'.repeat(Math.max(1, schema.minLength ?? 1));
+  if (schema.type === 'integer' || schema.type === 'number') return schema.minimum ?? 0;
+  if (schema.type === 'boolean') return false;
+  if (schema.type === 'null') return null;
+  throw new TypeError(`Unsupported role contract schema type: ${schema.type}`);
+}
 
 function role(overrides = {}) {
   return {
-    id: 'researcher',
-    system_prompt: 'agent_researcher',
+    id: 'test_role',
+    system_prompt: 'test_prompt',
     purpose: 'Research facts',
     input_schema: {
       type: 'object', required: ['goal', 'user_output_language', 'internal_language'],
@@ -31,9 +53,267 @@ function dependencies(sendCompletion, options = {}) {
   return {
     resolveSystemPrompt: async (definition) => `Prompt for ${definition.id}`,
     sendCompletion,
+    monotonicNow: () => 0,
     ...options,
   };
 }
+
+test('Verifierの構造化根拠をモデル要求から標準の検証結果へ変換する', async () => {
+  const definition = roleContracts.generic_agent.roles.find((item) => item.id === 'verifier');
+  const outputSchema = roleContracts.schemas[definition.output_schema_ref];
+  const criteria = [{ id: 'request-criterion-1', description: 'Check the file.' }];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    assert.deepEqual(request.response_format.json_schema.schema.properties.evidence.required, ['request-criterion-1']);
+    return { choices: [{ message: { content: JSON.stringify({ verified: true, findings: [],
+      evidence: { 'request-criterion-1': 'The file contains the requested heading.' },
+      result: 'Checked.', role_text: 'Checked.' }) } }] };
+  }));
+  const result = await execute({ role: role({ id: 'verifier', output_schema: outputSchema }),
+    outputSchema: createVerifierOutputSchema(outputSchema, criteria), input: { goal: 'Check the file.' },
+    config: { user_output_language: 'English' } });
+  assert.deepEqual(result.evidence, ['[request-criterion-1] The file contains the requested heading.']);
+});
+
+test('Executorのパッチ拒否時は全置換の形式を再試行へ明示する', async () => {
+  const requests = [];
+  const rejections = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    return { choices: [{ message: { content: JSON.stringify({ result: 'summary', role_text: 'summary' }) } }] };
+  }));
+  let attempts = 0;
+  await execute({ role: role({ id: 'executor' }), input: { goal: 'Edit a file.' },
+    config: { user_output_language: 'English', json_retry_limit: 1 }, onValidationRejection: (event) => rejections.push(event), validateResult: () => {
+      if (++attempts === 1) throw Object.assign(new Error('Whole-file replacement must be the only operation and include lines.'), { code: 'WORKSPACE_PATCH_INVALID' });
+    } });
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[1]), /replace.*count 0.*only operation/iu);
+  assert.equal(rejections[0].validationCode, 'WORKSPACE_PATCH_INVALID');
+  assert.equal(rejections[0].validationStage, 'workflow_policy');
+});
+
+test('Executorの成果物数拒否では必須パスを一度ずつ返すよう再試行する', async () => {
+  const requests = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    return { choices: [{ message: { content: JSON.stringify({ result: 'ok', role_text: 'Completed.' }) } }] };
+  }));
+  let validations = 0;
+  await execute({ role: role({ id: 'executor' }), input: { goal: 'Change two requested files.' },
+    config: { json_retry_limit: 1, user_output_language: 'English' }, validateResult: () => {
+      if (++validations === 1) throw Object.assign(new Error('Exactly two unique file changes are required.'), {
+        code: 'ARTIFACT_CHANGE_COUNT_INVALID',
+      });
+    } });
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[1].messages.at(-1).content), /one file_changes entry[\s\S]*Do not duplicate paths or add other paths/iu);
+});
+
+test('Executorの重複パス拒否も固有コードを記録して必須パスを一度ずつ返すよう再試行する', async () => {
+  const requests = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    return { choices: [{ message: { content: JSON.stringify({ result: 'ok', role_text: 'Completed.' }) } }] };
+  }));
+  let validations = 0;
+  const rejections = [];
+  await execute({ role: role({ id: 'executor' }), input: { goal: 'Change two requested files.' },
+    config: { json_retry_limit: 1, user_output_language: 'English' }, validateResult: () => {
+      if (++validations === 1) throw Object.assign(new Error('Duplicate changes.'), { code: 'ARTIFACT_CHANGE_DUPLICATE_PATH', duplicateCount: 1 });
+    }, onValidationRejection: (event) => rejections.push(event) });
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[1].messages.at(-1).content), /one file_changes entry[\s\S]*Do not duplicate paths or add other paths/iu);
+  assert.equal(rejections[0].validationCode, 'ARTIFACT_CHANGE_DUPLICATE_PATH');
+  assert.equal(rejections[0].duplicateCount, 1);
+});
+
+test('prompt inspection matches the final HTTP bodies on each completion and tokenizer request', async () => {
+  const events = [];
+  const completionRequests = [];
+  const tokenizerRequests = [];
+  const response = (value) => ({ ok: true, status: 200,
+    headers: { get: (name) => name === 'content-type' ? 'application/json' : null },
+    text: async () => JSON.stringify(value) });
+  const sendCompletion = createCompletionHttpAdapter({ fetchImpl: async (url, init) => {
+    completionRequests.push({ url, body: JSON.parse(init.body) });
+    const content = completionRequests.length === 1 ? 'invalid JSON' : '{"result":"ok","role_text":"完了"}';
+    return response({ choices: [{ message: { content } }] });
+  } });
+  const countTokens = createLocalModelTokenCountAdapter({ fetchImpl: async (url, init) => {
+    tokenizerRequests.push({ url, body: JSON.parse(init.body) });
+    return response({ value: 12 });
+  } });
+  const execute = createRoleExecutionApplication(dependencies(sendCompletion, { countTokens }));
+  await execute({ role: role(), input: { goal: 'Inspect final request' }, phase: 'Research',
+    config: { api_server: 'http://127.0.0.1:5001', generate_path: '/v1/chat/completions',
+      token_count_path: '/api/tokenize', protocol: 'koboldcpp', model_id: 'synthetic-model',
+      json_retry_limit: 1, thinking_enabled: true, override: { context_size: 4096, max_tokens: 256, temperature: 0.7 } },
+    onPromptInspectionEvent: (event) => events.push(event) });
+  const completions = events.filter((event) => event.event_kind === 'completion_request');
+  const tokenizers = events.filter((event) => event.event_kind === 'tokenizer_request');
+  assert.equal(completionRequests.length, 2);
+  assert.deepEqual(completions.map((event) => ({ url: event.endpoint, body: event.request })), completionRequests);
+  assert.ok(tokenizerRequests.length >= 2);
+  assert.deepEqual(tokenizers.map((event) => ({ url: event.endpoint, body: event.request })), tokenizerRequests);
+  assert.equal(completionRequests[0].body.temperature, 0.7);
+  assert.equal(completionRequests[1].body.temperature, 0.2);
+  assert.notDeepEqual(completionRequests[0].body.messages, completionRequests[1].body.messages);
+  const capture = createPromptInspectionCapture({ enabled: true });
+  assert.ok(events.every((event) => capture.record(event)));
+  const recorded = capture.finish();
+  assert.deepEqual(recorded, events);
+  const displayed = formatPromptInspection(recorded);
+  for (const event of [...completions, ...tokenizers]) assert.ok(displayed.includes(JSON.stringify(event, null, 2)));
+});
+
+test('Reporterは検証済み数値を省いた回答を再試行する', async () => {
+  const requests = [], events = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    const response_text = requests.length === 1 ? 'pricing.js を修正しました。' : '200 センターの10%割引後は180 センターです。';
+    return { choices: [{ message: { content: JSON.stringify({ result: '結果', role_text: '報告', response_text }) } }] };
+  }));
+  const reporter = role({ id: 'reporter', output_schema: { type: 'object', required: ['result', 'role_text', 'response_text'],
+    properties: { result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' } } } });
+  const state = { history: [{ role: 'executor', files_changed: ['pricing.js'], commands_run: [
+    { command: 'node test.js', exit_code: 0, timed_out: false },
+  ] }, { role: 'verifier', result: { verified: true, findings: ['200 cents at 10% yields 180 cents.'] } }] };
+  const result = await execute({ role: reporter, input: { goal: '200セントの10%割引後は180セントか確認する。' },
+    config: { json_retry_limit: 1 }, validateResult: (candidate) => assertReporterEvidence(candidate, state, 'Japanese',
+      { goal: '200セントの10%割引後は180セントか確認する。' }), onValidationRejection: (event) => events.push(event) });
+  assert.equal(requests.length, 2);
+  assert.match(result.response_text, /200セント.*180セント/u);
+  assert.match(result.response_text, /pricing\.js/u);
+  assert.deepEqual(events, [{ category: 'reporter_verified_result', attempt: 0, validationStage: 'workflow_policy' }]);
+});
+
+test('Researcherは重複と依頼要約を再試行し具体的な所見を返す', async () => {
+  const definition = roleContracts.generic_agent.roles.find(({ id }) => id === 'researcher');
+  const inputSchema = roleContracts.schemas[definition.input_schema_ref];
+  const outputSchema = roleContracts.schemas[definition.output_schema_ref];
+  const requests = [], events = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    const findings = requests.length === 1 ? ['Repeated.', ' repeated. '] : requests.length === 2
+      ? ['The user is asking for an explanation.'] : ['Addition combines two quantities into a total.'];
+    return { choices: [{ message: { content: JSON.stringify({ findings, workspace_sources: [], open_questions: [],
+      role_text: 'Explained.', result: 'Found.' }) } }] };
+  }));
+  const input = Object.fromEntries(Object.entries(inputSchema.properties).map(([key, schema]) => [key, valueForSchema(schema)]));
+  input.goal = 'Explain addition.';
+  const result = await execute({ role: { ...definition, input_schema: inputSchema, output_schema: outputSchema },
+    input, config: { user_output_language: 'English', json_retry_limit: 2 }, onValidationRejection: (event) => events.push(event) });
+  assert.equal(requests.length, 3);
+  assert.match(JSON.stringify(requests[1]), /Remove repeated findings/u);
+  assert.match(JSON.stringify(requests[2]), /Provide actual findings/u);
+  assert.deepEqual(events.map(({ category }) => category), ['researcher_findings', 'researcher_findings']);
+  assert.deepEqual(result.findings, ['Addition combines two quantities into a total.']);
+});
+
+test('Improverの変更案を未適用としてロール結果へ反映する', async () => {
+  const output = { changes: ['Update formula.'], next_plan: 'Apply later.', role_text: 'Applied.', result: 'Done.' };
+  const execute = createRoleExecutionApplication(dependencies(async () => ({ choices: [{ message: { content: JSON.stringify(output) } }] })));
+  const improver = role({ id: 'improver', output_schema: { type: 'object', required: ['changes', 'next_plan', 'role_text', 'result'],
+    properties: { changes: { type: 'array', items: { type: 'string' } }, next_plan: { type: 'string' },
+      role_text: { type: 'string' }, result: { type: 'string' } }, additionalProperties: false } });
+  const result = await execute({ role: improver, input: { goal: '改善案' }, config: { user_output_language: 'Japanese' } });
+  assert.match(result.role_text, /未適用/u);
+  assert.deepEqual(result.changes, output.changes);
+  assert.equal(result.next_plan, output.next_plan);
+});
+
+test('Reporterの回答状態だけの文を拒否して具体的回答を再試行する', async () => {
+  const requests = [];
+  const events = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    const response_text = requests.length === 1 ? 'ユーザーの質問に正しく答えました。' : '2つに2つを足すと4つです。';
+    return { choices: [{ message: { content: JSON.stringify({ result: '結果', role_text: '報告', response_text }) } }] };
+  }));
+  const reporter = role({ id: 'reporter', output_schema: { type: 'object', required: ['result', 'role_text', 'response_text'],
+    properties: { result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' } }, additionalProperties: false } });
+  const result = await execute({ role: reporter, input: { goal: '足し算を説明' }, config: { json_retry_limit: 1 },
+    validateResult: (candidate) => assertReporterEvidence(candidate, { history: [] }),
+    onValidationRejection: (event) => events.push(event) });
+  assert.equal(result.response_text, '2つに2つを足すと4つです。');
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[1]), /concrete answer/u);
+  assert.deepEqual(events, [{ category: 'reporter_answer_placeholder', attempt: 0, validationStage: 'workflow_policy' }]);
+});
+
+test('Reporterの実行証拠をロール出力へ反映して返す', async () => {
+  const execute = createRoleExecutionApplication(dependencies(async () => ({ choices: [{ message: {
+    content: JSON.stringify({ result: 'summary', role_text: '報告', response_text: '修正しました。' }),
+  } }] })));
+  const reporter = role({ id: 'reporter', output_schema: { type: 'object', required: ['result', 'role_text', 'response_text'],
+    properties: { result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' } }, additionalProperties: false } });
+  const state = { history: [{ role: 'executor', status: 'complete', files_changed: ['a.js'], commands_run: [
+    { command_id: 'test', command: 'node --test', exit_code: 0, timed_out: false, stdout: 'Passed 3 pricing cases.' },
+  ] }] };
+  const result = await execute({ role: reporter, input: { goal: '確認' }, config: {},
+    validateResult: (candidate) => assertReporterEvidence(candidate, state, 'Japanese') });
+  assert.match(result.response_text, /変更ファイル: a\.js/u);
+  assert.match(result.response_text, /実行記録 \[test\]: node --test.*終了コード 0.*タイムアウトなし/u);
+  assert.match(result.response_text, /Passed 3 pricing cases\./u);
+});
+
+test('Reporterの証拠不足を本文なしの分類で記録し、訂正後の回答だけを返す', async () => {
+  const events = [];
+  const inspection = [];
+  const requests = [];
+  let calls = 0;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    calls += 1;
+    const response_text = calls === 1 ? 'private unsupported answer' : 'Security review: high risk. Untrusted path escapes the root.';
+    return { choices: [{ message: { content: JSON.stringify({ result: 'summary', role_text: 'summary', response_text }) } }] };
+  }));
+  const reporter = role({ id: 'reporter', output_schema: { type: 'object', required: ['result', 'role_text', 'response_text'],
+    properties: { result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' } }, additionalProperties: false } });
+  const state = { history: [{ role: 'security_reviewer', result: { risk_level: 'high', findings: [
+    { statement: 'Untrusted path escapes the root.' } ], required_actions: [] } }] };
+  const result = await execute({ role: reporter, input: { goal: 'Find facts', user_output_language: 'English', internal_language: 'English' },
+    config: { user_output_language: 'English', json_retry_limit: 1 },
+    validateResult: (candidate) => assertReporterEvidence(candidate, state, 'English'),
+    onValidationRejection: (event) => events.push(event), onPromptInspectionEvent: (event) => inspection.push(event) });
+  assert.equal(calls, 2);
+  assert.match(result.response_text, /high risk/u);
+  assert.deepEqual(events, [{ category: 'reporter_security_evidence', attempt: 0, validationStage: 'workflow_policy',
+    validationCode: 'REPORTER_SECURITY_LABEL' }]);
+  assert.deepEqual(inspection.filter((event) => event.event_kind === 'validation_rejection').map((event) =>
+    [event.validation_stage, event.attempt]), [['workflow_policy', 0]]);
+  assert.doesNotMatch(JSON.stringify(events), /private|unsupported/u);
+  assert.match(requests[1].messages.at(-1).content, /copy one recorded finding.*exactly/u);
+});
+
+test('Reporterは再試行後も過大主張する場合に検証済み証拠だけを代替回答にする', async () => {
+  let calls = 0;
+  const execute = createRoleExecutionApplication(dependencies(async () => {
+    calls += 1;
+    return { choices: [{ message: { content: JSON.stringify({ result: 'All criteria met.', role_text: 'All criteria met.',
+      response_text: 'All requirements have been satisfied.' }) } }] };
+  }));
+  const reporter = role({ id: 'reporter', output_schema: roleContracts.schemas.agent_reporter_output });
+  const state = { history: [{ role: 'verifier', result: { verified: true, evidence: ['report.md contains the Scope heading.'] } },
+    { role: 'security_reviewer', result: { risk_level: 'medium', findings: ['The input schema is not supplied.'], required_actions: [] } }] };
+  const options = { role: reporter, input: { goal: 'Review report.md' }, config: { user_output_language: 'English', json_retry_limit: 1 },
+    validateResult: (candidate) => assertReporterEvidence(candidate, state, 'English'),
+    createFallbackResult: () => createReporterEvidenceFallback(state, 'English') };
+  const result = await execute(options);
+  assert.equal(calls, 2);
+  assert.match(result.response_text, /Scope heading/u);
+  assert.match(result.response_text, /medium/u);
+  assert.doesNotMatch(result.response_text, /All requirements/u);
+  await assert.rejects(execute({ ...options, config: { user_output_language: 'English', json_retry_limit: 0 } }));
+  await assert.rejects(execute({ ...options, createFallbackResult: () => null }));
+  let malformedFirst = true;
+  const mixedFailures = createRoleExecutionApplication(dependencies(async () => {
+    if (malformedFirst) { malformedFirst = false; return { choices: [{ message: { content: 'invalid JSON' } }] }; }
+    return { choices: [{ message: { content: JSON.stringify({ result: 'All criteria met.', role_text: 'All criteria met.',
+      response_text: 'All requirements have been satisfied.' }) } }] };
+  }));
+  await assert.rejects(mixedFailures(options), { code: 'REPORTER_SECURITY_EVIDENCE' });
+});
 
 test('builds a role request from schema-selected input and returns locally validated output', async () => {
   let sent;
@@ -47,13 +327,224 @@ test('builds a role request from schema-selected input and returns locally valid
   });
   assert.deepEqual(result, { result: 'found', role_text: '調査しました' });
   assert.deepEqual(sent.messages, [
-    { role: 'system', content: 'Prompt for researcher\n\n# GUI role result\nInclude a non-empty, user-readable `role_text` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language.' },
+    { role: 'system', content: 'Prompt for test_role\n\n# GUI role result\nInclude a non-empty, user-readable `role_text` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language.' },
     { role: 'user', content: JSON.stringify({ goal: 'Find facts', context: 'source', user_output_language: 'Japanese', internal_language: 'English' }, null, 2) },
   ]);
   assert.equal(sent.stream, false);
   assert.equal(sent.response_format.json_schema.schema.properties.role_text.minLength, undefined);
   assert.deepEqual(sent.response_format.json_schema.schema.required, ['result', 'role_text']);
   assert.equal('ignored' in JSON.parse(sent.messages[1].content), false);
+});
+
+test('projects criterion IDs and descriptions through the real verifier contract', async () => {
+  const definition = roleContracts.generic_agent.roles.find(({ id }) => id === 'verifier');
+  const criteria = [{ id: 'plan-criterion-1', description: 'Check the result' }];
+  let request;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, value) => {
+    request = value;
+    return { choices: [{ message: { content: JSON.stringify({ verified: true, findings: [],
+      evidence: ['[plan-criterion-1] observed result'], result: 'checked', role_text: 'checked' }) } }] };
+  }));
+  const inputSchema = roleContracts.schemas[definition.input_schema_ref];
+  const input = Object.fromEntries(Object.entries(inputSchema.properties).map(([key, schema]) => [key, valueForSchema(schema)]));
+  input.required_verification_criteria = criteria;
+  const result = await execute({ role: { ...definition, input_schema: inputSchema,
+    output_schema: roleContracts.schemas[definition.output_schema_ref] }, input, config: { user_output_language: 'English', json_retry_limit: 0 } });
+  assert.deepEqual(JSON.parse(request.messages[1].content).required_verification_criteria, criteria);
+  assert.equal(result.verified, true);
+});
+
+test('projects only each configured role’s contracted input fields across the complete role catalog', async () => {
+  for (const definition of roleContracts.generic_agent.roles) {
+    const inputSchema = roleContracts.schemas[definition.input_schema_ref];
+    const outputSchema = roleContracts.schemas[definition.output_schema_ref];
+    const contractedInput = Object.fromEntries(Object.entries(inputSchema.properties)
+      .map(([key, schema]) => [key, valueForSchema(schema)]));
+    const input = { ...contractedInput, uncontracted_sentinel: 'must-not-reach-model' };
+    let request;
+    const execute = createRoleExecutionApplication(dependencies(async (_config, value) => {
+      request = value;
+      const output = valueForSchema(outputSchema);
+      output.role_text = '確認しました';
+      if (typeof output.response_text === 'string') output.response_text = '回答しました';
+      if (definition.id === 'researcher') output.findings = ['The supplied source contains a concrete finding.'];
+      return { choices: [{ message: { content: JSON.stringify(output) } }] };
+    }));
+
+    await execute({ role: { ...definition, input_schema: inputSchema, output_schema: outputSchema }, input,
+      config: { user_output_language: 'Japanese', json_retry_limit: 0 } });
+
+    const projected = JSON.parse(request.messages.at(-1).content);
+    const expected = { ...contractedInput, user_output_language: 'Japanese', internal_language: 'English' };
+    assert.deepEqual(projected, expected, `${definition.id}は契約済み入力だけを選択して言語設定を上書きする`);
+    assert.equal(Object.hasOwn(projected, 'uncontracted_sentinel'), false, `${definition.id}に未契約入力を渡さない`);
+  }
+});
+
+test('security reviewer rejects contradictory high-risk summaries and adds a localized severity label when missing', async () => {
+  const definition = roleContracts.generic_agent.roles.find(({ id }) => id === 'security_reviewer');
+  const inputSchema = roleContracts.schemas[definition.input_schema_ref];
+  const outputSchema = roleContracts.schemas[definition.output_schema_ref];
+  const input = Object.fromEntries(Object.entries(inputSchema.properties).map(([key, schema]) => [key, valueForSchema(schema)]));
+  input.goal = 'The handler accepts records.';
+  const findings = [{ status: 'observed', statement: 'The handler accepts records.',
+    evidence_quote: input.goal, condition: '', likelihood_quote: '' }];
+  const run = async (output, language = 'Japanese') => createRoleExecutionApplication(dependencies(async () => ({
+    choices: [{ message: { content: JSON.stringify(output) } }],
+  })))({ role: { ...definition, input_schema: inputSchema, output_schema: outputSchema }, input,
+    config: { user_output_language: language, json_retry_limit: 0 } });
+
+  await assert.rejects(run({ risk_level: 'critical', findings, required_actions: [],
+    role_text: '重大なセキュリティリスクは特定されませんでした。', result: '重大なセキュリティリスクはありません。' }),
+  /contradicts its high or critical risk level/u);
+
+  const japanese = await run({ risk_level: 'high', findings, required_actions: [],
+    role_text: 'パス・トラバーサルの可能性を確認しました。', result: '要求由来のパスを制限なく処理しています。' });
+  assert.equal(japanese.role_text, '高リスク: パス・トラバーサルの可能性を確認しました。');
+
+  const english = await run({ risk_level: 'critical', findings, required_actions: [],
+    role_text: 'Untrusted input reaches a sensitive operation.', result: 'The path can escape its approved root.' }, 'English');
+  assert.equal(english.role_text, 'Critical risk: Untrusted input reaches a sensitive operation.');
+});
+
+test('セキュリティレビューの架空引用は再試行し、入力に存在する引用だけを返す', async () => {
+  const definition = roleContracts.generic_agent.roles.find(({ id }) => id === 'security_reviewer');
+  const inputSchema = roleContracts.schemas[definition.input_schema_ref];
+  const outputSchema = roleContracts.schemas[definition.output_schema_ref];
+  const input = Object.fromEntries(Object.entries(inputSchema.properties).map(([key, schema]) => [key, valueForSchema(schema)]));
+  input.goal = 'Review the supplied handler.';
+  const requests = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    const output = { risk_level: 'low', role_text: 'Review complete.', result: 'Verify the handler.',
+      findings: [{ status: 'conditional', statement: 'Unbounded input may exhaust memory.',
+        evidence_quote: requests.length === 1 ? 'Invented input evidence.' : input.goal,
+        condition: 'If input is unbounded.', likelihood_quote: '' }],
+      required_actions: [{ action_type: 'verify', action: 'Confirm the input limit.' }] };
+    return { choices: [{ message: { content: JSON.stringify(output) } }] };
+  }));
+  const rejections = [];
+  const result = await execute({ role: { ...definition, input_schema: inputSchema, output_schema: outputSchema },
+    input, config: { user_output_language: 'English', json_retry_limit: 1 }, onValidationRejection: (event) => rejections.push(event) });
+  assert.equal(requests.length, 2);
+  assert.equal(result.findings[0].evidence_quote, input.goal);
+  const supplied = JSON.parse(requests[0].messages.at(-1).content);
+  assert.ok(supplied.available_evidence_quotes.some((entry) => entry.text === input.goal));
+  assert.match(requests[0].messages[0].content, /available_evidence_quotes/u);
+  assert.deepEqual(rejections, [{ category: 'security_evidence_contract', attempt: 0, validationStage: 'role_summary',
+    validationCode: 'SECURITY_REVIEW_QUOTE' }]);
+  assert.match(requests[1].messages.at(-1).content, /exact excerpt/u);
+  assert.match(requests[1].messages.at(-1).content, /copy.*verbatim.*source/u);
+});
+
+test('Security Reviewerの不完全なコード記法は修正指示を付けて再試行する', async () => {
+  const definition = roleContracts.generic_agent.roles.find(({ id }) => id === 'security_reviewer');
+  const inputSchema = roleContracts.schemas[definition.input_schema_ref];
+  const outputSchema = roleContracts.schemas[definition.output_schema_ref];
+  const input = Object.fromEntries(Object.entries(inputSchema.properties).map(([key, schema]) => [key, valueForSchema(schema)]));
+  input.goal = 'Review the supplied configuration.';
+  const requests = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    const output = { risk_level: 'low', findings: [], role_text: 'Review complete.', result: 'Check configuration.',
+      required_actions: [{ action_type: 'verify', action: requests.length === 1 ? 'Inspect ```js\npartial' : 'Inspect `settings`.' }] };
+    return { choices: [{ message: { content: JSON.stringify(output) } }] };
+  }));
+  const result = await execute({ role: { ...definition, input_schema: inputSchema, output_schema: outputSchema },
+    input, config: { user_output_language: 'English', json_retry_limit: 1 } });
+  assert.equal(requests.length, 2);
+  assert.match(requests[1].messages.at(-1).content, /action.*plain text.*backticks/iu);
+  assert.equal(result.required_actions[0].action, 'Inspect `settings`.');
+});
+
+test('実装前レビューの未提示攻撃面は再試行後に証拠限定回答へ切り替え、検証を通す', async () => {
+  const definition = roleContracts.generic_agent.roles.find(({ id }) => id === 'security_reviewer');
+  const inputSchema = roleContracts.schemas[definition.input_schema_ref];
+  const outputSchema = roleContracts.schemas[definition.output_schema_ref];
+  const input = Object.fromEntries(Object.entries(inputSchema.properties).map(([key, schema]) => [key, valueForSchema(schema)]));
+  input.goal = 'Review before implementation.';
+  let calls = 0;
+  let validated = 0;
+  const execute = createRoleExecutionApplication(dependencies(async () => {
+    calls += 1;
+    return { choices: [{ message: { content: JSON.stringify({ risk_level: 'low', role_text: 'Review complete.',
+      result: 'Check the implementation.', findings: [{ status: 'conditional', statement: 'SQL injection may occur.',
+        evidence_quote: input.goal, condition: 'If queries are constructed from input.', likelihood_quote: '' }],
+      required_actions: [{ action_type: 'verify', action: 'Provide the implementation.' }] }) } }] };
+  }, { validateOutput: async () => { validated += 1; } }));
+  const result = await execute({ role: { ...definition, input_schema: inputSchema, output_schema: outputSchema },
+    input, config: { json_retry_limit: 1, user_output_language: 'English' },
+    validateResult: (fallback) => ({ normalizedResult: fallback }) });
+  assert.equal(calls, 2);
+  assert.equal(validated, 2);
+  assert.deepEqual(result.findings, []);
+  assert.equal(result.required_actions[0].action_type, 'verify');
+  assert.match(result.result, /No implementation vulnerability/u);
+});
+
+test('直接観測したパス逸脱の対処不足と操作分類を明示的に補正する', async () => {
+  const definition = roleContracts.generic_agent.roles.find(({ id }) => id === 'security_reviewer');
+  const inputSchema = roleContracts.schemas[definition.input_schema_ref];
+  const outputSchema = roleContracts.schemas[definition.output_schema_ref];
+  const input = Object.fromEntries(Object.entries(inputSchema.properties).map(([key, schema]) => [key, valueForSchema(schema)]));
+  const code = 'filename comes from request.\\ntarget = ROOT / filename\\ntarget.read_text()'.replaceAll('\\n', '\n');
+  input.goal = 'Review the handler.';
+  input.workspace_files = [{ path: 'handler.py', content: code, content_available: true,
+    sha256: 'a'.repeat(64), byte_length: Buffer.byteLength(code) }];
+  const requests = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    const actions = [{ action_type: 'verify', action: 'Configure root containment.' },
+      { action_type: 'verify', action: 'Verify permissions.' }];
+    const result = { risk_level: 'high', role_text: 'High risk: path traversal.', result: 'Check containment.',
+      findings: [{ status: 'observed', statement: 'Request-controlled path traversal can escape the root.',
+        evidence_quote: 'target = ROOT / filename', condition: '', likelihood_quote: '' }], required_actions: actions };
+    return { choices: [{ message: { content: JSON.stringify(result) } }] };
+  }));
+  const result = await execute({ role: { ...definition, input_schema: inputSchema, output_schema: outputSchema },
+    input, config: { user_output_language: 'English', json_retry_limit: 2 } });
+  assert.equal(requests.length, 1);
+  assert.equal(result.required_actions[0].action_type, 'mitigate');
+  assert.match(result.result, /mechanically/u);
+  assert.equal(result.required_actions[1].action_type, 'verify');
+});
+
+test('sends validated workspace images and audio as multimodal completion parts', async () => {
+  let sent;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    sent = request;
+    return { choices: [{ message: { content: '{"result":"found","role_text":"確認しました"}' } }] };
+  }));
+  const mediaRole = role({ input_schema: { type: 'object', required: ['goal', 'workspace_media', 'user_output_language', 'internal_language'],
+    properties: { goal: { type: 'string' }, workspace_media: { type: 'array', items: { type: 'object', required: ['path', 'mime_type', 'sha256', 'byte_length'],
+      properties: { path: { type: 'string' }, mime_type: { type: 'string' }, sha256: { type: 'string' }, byte_length: { type: 'integer' } }, additionalProperties: false } },
+      user_output_language: { type: 'string' }, internal_language: { type: 'string' } }, additionalProperties: false } });
+  await execute({ role: mediaRole, input: { goal: '画像と音声を確認', workspace_media: [
+    { path: 'images/a.png', mime_type: 'image/png', sha256: 'a'.repeat(64), byte_length: 12 },
+    { path: 'audio/a.wav', mime_type: 'audio/wav', sha256: 'b'.repeat(64), byte_length: 12 },
+    { path: 'audio/b.mp3', mime_type: 'audio/mpeg', sha256: 'c'.repeat(64), byte_length: 3 },
+  ] }, workspaceMedia: [
+    { path: 'images/a.png', mime_type: 'image/png', data_base64: 'iVBORw0KGgoAAAAA', byte_length: 12 },
+    { path: 'audio/a.wav', mime_type: 'audio/wav', data_base64: 'UklGRgAAAABXQVZF', byte_length: 12 },
+    { path: 'audio/b.mp3', mime_type: 'audio/mpeg', data_base64: 'SUQz', byte_length: 3 },
+  ], config: { input_media_types: ['image', 'audio'], json_retry_limit: 0 } });
+  const content = sent.messages.at(-1).content;
+  assert.equal(content[0].type, 'text');
+  assert.deepEqual(JSON.parse(content[0].text).workspace_media.map(({ path }) => path), ['images/a.png', 'audio/a.wav', 'audio/b.mp3']);
+  assert.deepEqual(content.slice(1), [
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgoAAAAA' } },
+    { type: 'input_audio', input_audio: { data: 'UklGRgAAAABXQVZF', format: 'wav' } },
+    { type: 'input_audio', input_audio: { data: 'SUQz', format: 'mp3' } },
+  ]);
+});
+
+test('rejects workspace media when the active model profile does not declare its capability', async () => {
+  let completionCalls = 0;
+  const execute = createRoleExecutionApplication(dependencies(async () => { completionCalls += 1; }));
+  await assert.rejects(execute({ role: role(), input: { goal: '画像' }, workspaceMedia: [
+    { path: 'images/a.png', mime_type: 'image/png', data_base64: 'iVBORw0KGgoAAAAA', byte_length: 12 },
+  ], config: { input_media_types: [], json_retry_limit: 0 } }), { code: 'MODEL_MEDIA_UNSUPPORTED' });
+  assert.equal(completionCalls, 0);
 });
 
 test('places selected historical turns between the system prompt and current structured request', async () => {
@@ -67,7 +558,7 @@ test('places selected historical turns between the system prompt and current str
   ], config: { json_retry_limit: 0 } });
   assert.deepEqual(sent.messages.map(({ role: messageRole, content }) => ({ role: messageRole,
     content: messageRole === 'user' && content.includes('Current request') ? 'CURRENT' : content })), [
-    { role: 'system', content: `Prompt for researcher\n\n# GUI role result\nInclude a non-empty, user-readable \`role_text\` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language.` },
+    { role: 'system', content: `Prompt for test_role\n\n# GUI role result\nInclude a non-empty, user-readable \`role_text\` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language.` },
     { role: 'user', content: 'Prior request' },
     { role: 'assistant', content: 'Prior answer' },
     { role: 'user', content: 'CURRENT' },
@@ -115,6 +606,122 @@ test('reports read-only role input and completion inspection events only to the 
   assert.equal(events[1].request.model, 'synthetic-model');
 });
 
+test('分類済みの検証拒否イベントは再試行原因だけを記録しfeedback本文を含めない', async () => {
+  const reporter = role({ id: 'reporter', output_schema: {
+    type: 'object', required: ['result', 'role_text', 'response_text'],
+    properties: { result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' } },
+    additionalProperties: false,
+  } });
+  const cases = [
+    { validation_stage: 'model_response', role: role(), content: 'PRIVATE_INVALID_JSON' },
+    { validation_stage: 'output_schema', role: role(), content: '{"result":"ok","role_text":7}' },
+    { validation_stage: 'role_summary', role: role(), content: '{"result":"ok","role_text":" "}' },
+    { validation_stage: 'reporter_answer', role: reporter,
+      content: '{"result":"ok","role_text":"報告","response_text":" "}' },
+    { validation_stage: 'reporter_markdown', role: reporter,
+      content: '{"result":"ok","role_text":"報告","response_text":"未完了 PRIVATE_UNCLOSED `code"}' },
+    { validation_stage: 'role_contract', role: role(), content: '{"result":"ok","role_text":"完了"}',
+      validateOutput: () => { throw new TypeError('PRIVATE_VALIDATION_FEEDBACK'); } },
+    { validation_stage: 'workflow_policy', role: role(), content: '{"result":"ok","role_text":"完了"}',
+      validateResult: () => { throw new TypeError('PRIVATE_POLICY_FEEDBACK'); } },
+  ];
+  for (const item of cases) {
+    const events = [];
+    const execute = createRoleExecutionApplication(dependencies(async () => ({
+      choices: [{ message: { content: item.content } }],
+    }), { ...(item.validateOutput ? { validateOutput: item.validateOutput } : {}) }));
+    await assert.rejects(execute({ role: item.role, input: { goal: 'PRIVATE_USER_QUERY' }, phase: 'Research',
+      config: { json_retry_limit: 0 }, ...(item.validateResult ? { validateResult: item.validateResult } : {}),
+      onPromptInspectionEvent: (event) => events.push(event) }));
+    const rejected = events.filter((event) => event.event_kind === 'validation_rejection');
+    assert.deepEqual(rejected, [{
+      schema_version: 1, phase: 'Research', role: item.role.id, event_kind: 'validation_rejection',
+      validation_stage: item.validation_stage, attempt: 0,
+    }]);
+    assert.doesNotMatch(JSON.stringify(rejected), /PRIVATE_|POLICY_FEEDBACK/u);
+  }
+
+  const events = [];
+  let calls = 0;
+  const retrying = createRoleExecutionApplication(dependencies(async () => {
+    calls += 1;
+    return { choices: [{ message: { content: '{"result":"ok","role_text":"完了"}' } }] };
+  }, { validateOutput: () => {
+    if (calls === 1) throw new TypeError('PRIVATE_VALIDATION_FEEDBACK must never be retained');
+  } }));
+  await retrying({ role: role(), input: { goal: 'PRIVATE_USER_QUERY' }, phase: 'Research',
+    config: { json_retry_limit: 1 }, onPromptInspectionEvent: (event) => events.push(event) });
+  assert.equal(events.filter((event) => event.event_kind === 'validation_rejection').length, 1);
+  assert.doesNotMatch(JSON.stringify(events.filter((event) => event.event_kind === 'validation_rejection')),
+    /PRIVATE_VALIDATION_FEEDBACK|PRIVATE_USER_QUERY/u);
+  assert.equal(calls, 2);
+});
+
+test('Verifierの再試行診断は検証コードと安全なcriterion IDだけを伝える', async () => {
+  const events = [];
+  const execute = createRoleExecutionApplication(dependencies(async () => ({
+    choices: [{ message: { content: '{"result":"ok","role_text":"確認しました"}' } }],
+  })));
+  await assert.rejects(execute({ role: role({ id: 'verifier' }), input: { goal: 'PRIVATE_QUERY' }, phase: 'Verify',
+    config: { json_retry_limit: 0 }, validateResult: () => {
+      throw Object.assign(new Error('PRIVATE_FEEDBACK'), { code: 'VERIFIER_CRITERION_EVIDENCE_MISSING',
+        criterionIds: ['request-criterion-1', 'invalid-evidence', 'PRIVATE_QUERY'] });
+    }, onValidationRejection: (event) => events.push(event) }), { code: 'VERIFIER_CRITERION_EVIDENCE_MISSING' });
+  assert.deepEqual(events, [{ category: 'verifier_criterion_evidence_missing', attempt: 0,
+    validationCode: 'VERIFIER_CRITERION_EVIDENCE_MISSING', validationStage: 'workflow_policy',
+    criterionIds: ['request-criterion-1', 'invalid-evidence'] }]);
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE/u);
+});
+
+test('構造化出力のJSON不正は本文を含めず固定検証コードを診断へ渡す', async () => {
+  const events = [];
+  const execute = createRoleExecutionApplication(dependencies(async () => ({
+    choices: [{ message: { content: 'MODEL_PRIVATE_OUTPUT' } }],
+  })));
+  await assert.rejects(execute({ role: role(), input: { goal: 'PRIVATE_QUERY' }, config: { json_retry_limit: 0 },
+    onValidationRejection: (event) => events.push(event) }));
+  assert.deepEqual(events, [{ category: 'structured_output_contract', attempt: 0,
+    validationCode: 'MODEL_RESPONSE_INVALID_JSON', validationStage: 'model_response' }]);
+  assert.doesNotMatch(JSON.stringify(events), /MODEL_PRIVATE_OUTPUT|PRIVATE_QUERY/u);
+});
+
+test('artifact count rejection diagnostics retain only bounded numeric counts', async () => {
+  const events = [];
+  const execute = createRoleExecutionApplication(dependencies(async () => ({
+    choices: [{ message: { content: '{"result":"ok","role_text":"確認しました"}' } }],
+  })));
+  await assert.rejects(execute({ role: role({ id: 'executor' }), input: { goal: 'PRIVATE_QUERY' },
+    config: { json_retry_limit: 0 }, validateResult: () => {
+      throw Object.assign(new Error('PRIVATE_FEEDBACK'), { code: 'ARTIFACT_CHANGE_COUNT_INVALID', expectedCount: 2, actualCount: 1 });
+    }, onValidationRejection: (event) => events.push(event) }));
+  assert.deepEqual(events, [{ category: 'role_output_validation', attempt: 0, validationCode: 'ARTIFACT_CHANGE_COUNT_INVALID',
+    validationStage: 'workflow_policy', expectedCount: 2, actualCount: 1 }]);
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE/u);
+});
+
+test('Verifierの不足criterion IDを再試行入力に含める', async () => {
+  const requests = [];
+  let validations = 0;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    return { choices: [{ message: { content: '{"result":"ok","role_text":"確認しました"}' } }] };
+  }));
+  await execute({ role: role({ id: 'verifier' }), input: { goal: 'Check one criterion' }, phase: 'Verify',
+    config: { json_retry_limit: 1 }, validateResult: () => {
+      validations += 1;
+      if (validations === 1) throw Object.assign(new Error('Provide one evidence item for each criterion. Missing IDs: request-criterion-1.'), {
+        code: 'VERIFIER_CRITERION_EVIDENCE_MISSING', criterionIds: ['request-criterion-1'],
+      });
+    } });
+  assert.equal(requests.length, 2);
+  assert.match(requests[1].messages.at(-1).content, /VERIFIER_CRITERION_EVIDENCE_MISSING/u);
+  assert.match(requests[1].messages.at(-1).content, /request-criterion-1/u);
+  assert.match(requests[1].messages.at(-1).content, /required_verification_criteria/u);
+  assert.match(requests[1].messages.at(-1).content, /evidence.*\[ID\]/u);
+  assert.match(requests[1].messages.at(-1).content, /verified.*false/u);
+  assert.doesNotMatch(JSON.stringify(requests[1]), /PRIVATE/u);
+});
+
 test('reports bounded tokenizer adapter input and measured result without endpoint credentials', async () => {
   const events = [];
   const execute = createRoleExecutionApplication(dependencies(async () => ({
@@ -128,7 +735,7 @@ test('reports bounded tokenizer adapter input and measured result without endpoi
   assert.deepEqual(tokenizerEvents.map((event) => event.event_kind), ['tokenizer_request', 'tokenizer_result']);
   assert.equal(tokenizerEvents[0].endpoint, 'http://127.0.0.1:5001/api/tokenize');
   assert.equal(JSON.stringify(tokenizerEvents).includes('synthetic-secret'), false);
-  assert.equal(tokenizerEvents[0].request.kind, 'messages');
+  assert.equal(tokenizerEvents[0].input_kind, 'messages');
   assert.equal(tokenizerEvents[1].token_count, 13);
   assert.ok(tokenizerEvents[1].duration_ms >= 0);
 });
@@ -142,7 +749,7 @@ test('attaches only the enabled components targeting the current workflow role',
   await execute({
     role: role(), availableRoles: [role(), role({ id: 'reporter' })], input: { goal: 'Find facts' },
     config: { prompt_components: [
-      { id: 'research-rules', name: 'Research rules', content: 'Cite the evidence.', order: 3, enabled: true, roles: ['researcher'] },
+      { id: 'research-rules', name: 'Research rules', content: 'Cite the evidence.', order: 3, enabled: true, roles: ['test_role'] },
       { id: 'report-only', name: 'Report only', content: 'Use a short summary.', order: 1, enabled: true, roles: ['reporter'] },
     ] },
   });
@@ -204,7 +811,7 @@ test('retries malformed or schema-invalid output with feedback without mutating 
   }));
   const input = { goal: 'Do research' };
   const result = await execute({ role: role(), input, conversationMessages: [{ role: 'user', content: 'Prior turn' }],
-    config: { json_retry_limit: 1 } });
+    config: { user_output_language: 'English', json_retry_limit: 1 } });
   assert.equal(result.role_text, 'valid');
   assert.deepEqual(input, { goal: 'Do research' });
   assert.equal(requests.length, 2);
@@ -240,6 +847,21 @@ test('retries Executor output after workspace safety validation and includes its
   assert.equal(requests.length, 2);
   assert.match(requests[1].messages[1].content, /UNSAFE_WORKSPACE_PATH/u);
   assert.match(requests[1].messages[1].content, /escapes the assigned root/u);
+});
+
+test('uses a locally normalized Executor result returned by the safety validator', async () => {
+  const execute = createRoleExecutionApplication(dependencies(async () => ({ choices: [{ message: { content:
+    '{"result":"draft","role_text":"草案","file_changes":[{"path":"brief.md","action":"create","operations":[]}],"commands":[]}' } }] })));
+  const executor = role({ id: 'executor', input_schema: { type: 'object', required: ['goal', 'user_output_language', 'internal_language'],
+    properties: { goal: { type: 'string' }, user_output_language: { type: 'string' }, internal_language: { type: 'string' } }, additionalProperties: false },
+  output_schema: { type: 'object', required: ['result', 'role_text', 'file_changes', 'commands'], properties: {
+    result: { type: 'string' }, role_text: { type: 'string' }, file_changes: { type: 'array', items: { type: 'object' } },
+    commands: { type: 'array', items: { type: 'object' } },
+  }, additionalProperties: false } });
+  const normalized = { result: 'normalized', role_text: '整形済み', file_changes: [], commands: [] };
+  const result = await execute({ role: executor, input: { goal: 'Create a file.' }, config: { json_retry_limit: 0 },
+    validateResult: async () => ({ normalizedResult: normalized }) });
+  assert.deepEqual(result, normalized);
 });
 
 test('stops after the configured safety-validation retry count', async () => {
@@ -282,7 +904,7 @@ test('uses configured model parameters and bounds the retry policy', async () =>
   }));
   await execute({
     role: role(), input: { goal: 'x' },
-    config: { protocol: 'koboldcpp', model_id: 'local-model', thinking_enabled: true,
+    config: { user_output_language: 'English', protocol: 'koboldcpp', model_id: 'local-model', thinking_enabled: true,
       override: { temperature: 0.7, max_tokens: 200 } },
   });
   assert.equal(sent.model, 'local-model');
@@ -300,7 +922,7 @@ test('OpenAI-compatible role requests include the selected model and omit Kobold
   }));
   await execute({
     role: role(), input: { goal: 'Send a local request' },
-    config: {
+    config: { user_output_language: 'English',
       protocol: 'openai-chat-completions', model_id: 'lmstudio/qwen3', json_retry_limit: 0,
       override: { max_tokens: 512, temperature: 0.2, top_p: 0.8, top_k: 40,
         repetition_penalty: 1.1, chat_template_kwargs: { enable_thinking: true }, reasoning_effort: 'high' },
@@ -358,14 +980,14 @@ test('compresses oversized role input with the configured role and recounts befo
   const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
     sent.push(request);
     if (request.messages[0].content.includes('context_compressor')) {
-      return { choices: [{ message: { content: JSON.stringify({ result: 'compressed', role_text: '縮約', compressed_context: 'short summary' }) } }] };
+       return { choices: [{ message: { content: JSON.stringify({ result: 'compressed', role_text: 'Compressed', compressed_context: 'short summary' }) } }] };
     }
     return { choices: [{ message: { content: '{"result":"ok","role_text":"done"}' } }] };
   }, {
     countTokens: async (_config, value) => { counted.push(structuredClone(value)); return counterValues.shift(); },
   }));
   const result = await execute({ role: roles[0], availableRoles: roles,
-    input: { goal: 'x', context: 'long context'.repeat(20) }, config: {
+    input: { goal: 'x', context: 'long context'.repeat(20) }, config: { user_output_language: 'English',
       override: { context_size: 100, max_tokens: 10 },
       context_compression: { enabled: true, role: 'context_compressor' },
     } });
@@ -390,7 +1012,7 @@ test('recursively splits context when the compressor request itself exceeds the 
       const context = JSON.parse(request.messages[1].content).context;
       activeCompletions -= 1;
       return { choices: [{ message: { content: JSON.stringify({
-        result: 'compressed', role_text: '縮約', compressed_context: `${context.slice(0, 40)}…`,
+        result: 'compressed', role_text: 'Compressed', compressed_context: `${context.slice(0, 40)}…`,
       }) } }] };
     }
     activeCompletions -= 1;
@@ -400,7 +1022,7 @@ test('recursively splits context when the compressor request itself exceeds the 
       ? value.map((message) => message.content).join('\n').length : value.length) / 4),
   }));
   const result = await execute({ role: roles[0], availableRoles: roles,
-    input: { goal: 'x', context: 'long-context-'.repeat(160) }, config: {
+    input: { goal: 'x', context: 'long-context-'.repeat(160) }, config: { user_output_language: 'English',
       override: { context_size: 300, max_tokens: 20 },
       context_compression: { enabled: true, role: 'context_compressor' },
     } });
@@ -450,6 +1072,28 @@ test('fails closed when the tokenizer port is missing, fails, or returns an inva
   assert.equal(completionCalls, 0);
 });
 
+test('設定言語と異なるロール要約と最終回答を再試行し、数値だけの回答を許可する', async () => {
+  const reporter = role({ id: 'reporter', output_schema: {
+    type: 'object', required: ['result', 'role_text', 'response_text'],
+    properties: { result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' } },
+    additionalProperties: false,
+  } });
+  const requests = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    const output = requests.length === 1 ? { result: 'Done', role_text: 'Answered the query.', response_text: '答えは4です。' }
+      : requests.length === 2 ? { result: 'Done', role_text: '回答しました。', response_text: 'The answer is four.' }
+        : { result: 'Done', role_text: '回答しました。', response_text: '4' };
+    return { choices: [{ message: { content: JSON.stringify(output) } }] };
+  }));
+  const result = await execute({ role: reporter, input: { goal: '答えは？' },
+    config: { user_output_language: 'Japanese', json_retry_limit: 2 } });
+  assert.equal(requests.length, 3);
+  assert.match(requests[1].messages.at(-1).content, /role_text.*Japanese/u);
+  assert.match(requests[2].messages.at(-1).content, /response_text.*Japanese/u);
+  assert.equal(result.response_text, '4');
+});
+
 test('requires Reporter final answer text and accepts a valid JSON code fence', async () => {
   const reporter = role({ id: 'reporter', output_schema: {
     type: 'object', required: ['result', 'role_text', 'response_text'],
@@ -463,6 +1107,64 @@ test('requires Reporter final answer text and accepts a valid JSON code fence', 
   const invalidReporter = createRoleExecutionApplication(dependencies(async () => ({ choices: [{ message: { content:
     '{"result":"ok","role_text":"報告","response_text":" "}' } }] })));
   await assert.rejects(invalidReporter({ role: reporter, input: { goal: 'x' }, config: {} }), /response_text/i);
+});
+
+test('Reporterは未完了のMarkdownコード記法を拒否し、閉じた記法を受理する', async () => {
+  const reporter = role({ id: 'reporter', output_schema: {
+    type: 'object', required: ['result', 'role_text', 'response_text'],
+    properties: { result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' } },
+    additionalProperties: false,
+  } });
+  const executeWith = (responseText) => createRoleExecutionApplication(dependencies(async () => ({ choices: [{ message: { content:
+    JSON.stringify({ result: 'ok', role_text: '報告', response_text: responseText }) } }] })));
+  await assert.rejects(executeWith('未完了の `コードです')({ role: reporter, input: { goal: 'x' }, config: { json_retry_limit: 0 } }),
+    /incomplete Markdown code/u);
+  await assert.rejects(executeWith('対処は `subprocess.run([')({ role: reporter, input: { goal: 'x' }, config: { json_retry_limit: 0 } }),
+    /incomplete Markdown code/u);
+  await assert.rejects(executeWith('例\n```js\nconst value = 1;')({ role: reporter, input: { goal: 'x' }, config: { json_retry_limit: 0 } }),
+    /incomplete Markdown code/u);
+  const result = await executeWith('`inline code` と\n\n```js\nconst value = 1;\n```')({
+    role: reporter, input: { goal: 'x' }, config: { json_retry_limit: 0 },
+  });
+  assert.equal(result.response_text, '`inline code` と\n\n```js\nconst value = 1;\n```');
+
+  let calls = 0;
+  const retries = createRoleExecutionApplication(dependencies(async () => ({ choices: [{ message: { content:
+    JSON.stringify({ result: 'ok', role_text: '報告', response_text: ++calls === 1 ? '未完了の `code' : '閉じた `code`' }) } }] })));
+  assert.equal((await retries({ role: reporter, input: { goal: 'x' }, config: { json_retry_limit: 1 } })).response_text, '閉じた `code`');
+  assert.equal(calls, 2);
+});
+
+test('rejects incomplete JSON fences and preserves configured JSON indentation and compact output', async () => {
+  const bodies = [];
+  let completionCalls = 0;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    completionCalls += 1;
+    bodies.push(request.messages[1].content);
+    return { choices: [{ message: { content: '{"result":"ok","role_text":"完了"}' } }] };
+  }));
+  for (const indent of [0, 4, 8]) {
+    await execute({ role: role(), input: { goal: 'x' }, config: { json_pretty: true, json_indent: indent } });
+  }
+  await execute({ role: role(), input: { goal: 'x' }, config: { json_pretty: false, json_indent: 2 } });
+  assert.match(bodies[1], new RegExp(`\\n {4}"user_output_language"`));
+  assert.match(bodies[2], new RegExp(`\\n {8}"user_output_language"`));
+  assert.equal(bodies[3], '{"goal":"x","user_output_language":"Japanese","internal_language":"English"}');
+  assert.deepEqual(JSON.parse(bodies[1]), JSON.parse(bodies[3]));
+  await assert.rejects(execute({ role: role(), input: { goal: 'x' }, config: { user_output_language: 'English', json_indent: 9 } }), /json_indent/u);
+  assert.equal(completionCalls, 4, 'invalid indentation is rejected before Completion');
+
+  let invalidFenceCalls = 0;
+  const invalidFence = createRoleExecutionApplication(dependencies(async () => {
+    invalidFenceCalls += 1;
+    return { choices: [{ message: { content: '```json\n{"result":"ok","role_text":"done"}' } }] };
+  }));
+  await assert.rejects(invalidFence({ role: role(), input: { goal: 'x' }, config: { user_output_language: 'English', json_retry_limit: 0 } }), /invalid JSON code fence/u);
+  assert.equal(invalidFenceCalls, 1);
+  const prefixedJson = createRoleExecutionApplication(dependencies(async () => ({ choices: [{ message: {
+    content: 'preface {"result":"ok","role_text":"done"}',
+  } }] })));
+  await assert.rejects(prefixedJson({ role: role(), input: { goal: 'x' }, config: { user_output_language: 'English', json_retry_limit: 0 } }), /valid JSON/u);
 });
 
 test('rejects an invalid retry limit before sending any Completion request', async () => {
@@ -486,7 +1188,7 @@ test('retries deterministic role validation feedback and supports compact JSON i
       assert.equal(result.result, 'ok');
     },
   });
-  await execute({ role: role(), input: { goal: 'x' }, config: { json_retry_limit: 1, json_pretty: false } });
+  await execute({ role: role(), input: { goal: 'x' }, config: { user_output_language: 'English', json_retry_limit: 1, json_pretty: false } });
   assert.equal(JSON.parse(bodies[0]).goal, 'x');
   assert.doesNotMatch(bodies[0], /\n/);
   assert.match(bodies[1], /source evidence/);

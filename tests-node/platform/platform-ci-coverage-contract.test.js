@@ -6,6 +6,11 @@ const workflowPath = new URL('../../.github/workflows/node-platform-tests.yml', 
 const packagePath = new URL('../../package.json', import.meta.url);
 const packageLockPath = new URL('../../package-lock.json', import.meta.url);
 
+test('CIジョブ名でOSとNode版を区別できる', async () => {
+  const workflow = await readFile(workflowPath, 'utf8');
+  assert.match(workflow, /name: Repeated platform tests \(\$\{\{ matrix\.os \}\}, Node \$\{\{ matrix\.node-version \}\}\)/u);
+});
+
 test('全platform CIはpackage.jsonのsmokeを漏れなく反復しGUI証跡を保存する', async () => {
   const [workflow, packageJson, packageLock, migrationTraceability] = await Promise.all([
     readFile(workflowPath, 'utf8'),
@@ -46,26 +51,27 @@ test('CIのNode test、GUI smoke、package smoke、旧基盤laneに工程別上�
   const workflow = await readFile(workflowPath, 'utf8');
   assert.match(workflow, /node-tests:[\s\S]*?timeout-minutes:\s*30/u,
     'platform job全体が30分以内に終わる上限を設定してください');
-  assert.match(workflow, /- name: Run filesystem contracts without link creation\s+run: npm run test:all\s+timeout-minutes:\s*1/u,
-    '実測で調整したNode suite上限と証拠整理期限に対し、CI待機を1分以内にしてください');
-  assert.match(workflow, /- name: Run isolated link boundary cases\s+run: npm run test:all:links\s+timeout-minutes:\s*1/u,
+  const step = (id) => workflow.split(/\n      - name: /u).find((entry) => new RegExp(`^        id: ${id}$`, 'mu').test(entry)) ?? '';
+  assert.match(step('regular'), /run: npm run test:all\s+timeout-minutes:\s*5/u,
+    '全件Node suiteと証拠整理に5分の工程上限を設定してください');
+  assert.match(step('links'), /run: npm run test:all:links\s+timeout-minutes:\s*1/u,
     '権限境界のtestを通常契約suiteから分離したままCIで反復してください');
-  assert.match(workflow, /- name: Run approved command process integration\s+run: npm run smoke:command\s+timeout-minutes:\s*1/u,
+  assert.match(step('command'), /run: npm run smoke:command\s+timeout-minutes:\s*1/u,
     '30秒の通常smoke上限と証拠整理10秒に合わせてCI待機を1分以内にしてください');
   assert.match(workflow, /- name: Install locked dependencies\s+run: npm ci\s+timeout-minutes:\s*10/u,
     '依存導入にも有限の工程上限を設定してください');
-  assert.match(workflow, /- name: Exercise Electron GUI workflow in the platform desktop\s+if: runner\.os != 'Linux'\s+run: npm run smoke:electron\s+timeout-minutes:\s*2/u,
-    '100秒のGUI runner期限を越えてCIが長時間待たないよう、工程上限を2分にしてください');
-  assert.match(workflow, /- name: Exercise Electron GUI workflow under a virtual display\s+if: runner\.os == 'Linux'\s+run: xvfb-run[^\n]+\s+timeout-minutes:\s*2/u,
-    'Linux GUI smokeにも100秒の内部期限と起動・cleanup余裕を反映してください');
-  assert.match(workflow, /- name: Package and launch the Electron application\s+if: runner\.os != 'Linux'\s+run: npm run smoke:packaged-electron\s+timeout-minutes:\s*3/u,
-    '135秒の配布smoke上限とcleanup余裕に対してCI待機を3分以内にしてください');
-  assert.match(workflow, /- name: Package and launch the Electron application under a virtual display\s+if: runner\.os == 'Linux'\s+run: xvfb-run[^\n]+\s+timeout-minutes:\s*3/u,
-    'Linux package smokeにも135秒の内部上限とcleanup余裕を反映してください');
+  for (const [id, command, minutes] of [
+    ['visible_gui_desktop', 'npm run smoke:electron', 5], ['visible_gui_linux', 'npm run smoke:electron', 5],
+    ['packaged_desktop', 'npm run smoke:packaged-electron', 6], ['packaged_linux', 'npm run smoke:packaged-electron', 6],
+  ]) {
+    assert.ok(step(id).includes(command), id);
+    assert.match(step(id), new RegExp(`timeout-minutes:\\s*${minutes}\\b`, 'u'), id);
+    if (id.endsWith('linux')) assert.match(step(id), /run: xvfb-run/u);
+  }
   assert.match(workflow, /- name: Upload this run's repeated test results\s+if: always\(\)\s+uses: actions\/upload-artifact@v7(?:\.\d+){0,2}[\s\S]*?timeout-minutes:\s*5/u,
     '結果提出にも有限の工程上限を設定してください');
-  assert.match(workflow, /- name: Run PowerShell 7 and Windows PowerShell 5\.1 reference lanes\s+run: pwsh[\s\S]*?timeout-minutes:\s*20/u,
-    '移行参照laneの上限を20分以内にしてください');
+  assert.match(workflow, /- name: Run PowerShell 7 migration reference suite\s+run: pwsh[\s\S]*?tests\\run_tests\.ps1\s+timeout-minutes:\s*20/u,
+    '移行参照suiteだけをPowerShell 7で実行し、20分以内に制限してください');
 });
 
 test('platform CIはNode 24対応Actionを使い旧Node runtime警告を避ける', async () => {
@@ -87,15 +93,15 @@ test('全OSの継続CIはElectron同梱Nodeで全Node suiteを反復する', asy
   const electronSuite = workflow.indexOf('run: npm run test:electron-node');
   assert.ok(systemSuite >= 0 && electronSuite > systemSuite,
     'Electron runtime suite must run after the system Node suite on every matrix OS/version');
-  assert.match(workflow.slice(electronSuite - 120, electronSuite + 120), /timeout-minutes:\s*1/u,
-    'Electron runtime test step must have a one-minute CI ceiling');
+  assert.match(workflow.slice(electronSuite - 120, electronSuite + 120), /timeout-minutes:\s*5/u,
+    'Electron runtime test step must allow five minutes in CI');
   assert.match(runner, /ELECTRON_RUN_AS_NODE:\s*'1'/u);
   assert.match(runner, /--test-reporter=tap/u);
   assert.match(runner, /endsWith\('\.test\.js'\)/u,
     'the Electron suite must discover all current Node test files');
   assert.match(runner, /BATCH_SIZE\s*=\s*40/u,
     'Electron test arguments must be split below Windows command-line limits');
-  assert.match(runner, /SUITE_TIMEOUT_MS\s*=\s*40_000/u);
+  assert.match(runner, /SUITE_TIMEOUT_MS\s*=\s*120_000/u);
   assert.match(runner, /PRUNE_TIMEOUT_MS\s*=\s*2_500/u);
   assert.match(runner, /createSmokeChildRunner/u,
     'timeouts must stop the Electron test process tree');

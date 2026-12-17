@@ -30,3 +30,34 @@ test('共通Toastへ直接設定した操作結果も一定時間後に消える
   assert.equal(element.hidden, true);
   assert.equal(element.textContent, '');
 });
+
+test('Toastのコピーは表示中の文面だけを渡し操作中は自動消去を保留する', async () => {
+  let observerCallback;
+  let nextTimer = 0;
+  const timers = new Map();
+  const listeners = new Map();
+  const buttonListeners = new Map();
+  class Observer { constructor(callback) { observerCallback = callback; } observe() {} disconnect() {} }
+  const document = { body: {}, querySelectorAll: () => [] };
+  const element = { textContent: '', hidden: true, contains: () => false, ownerDocument: document };
+  const container = { hidden: true, addEventListener: (name, fn) => listeners.set(name, fn),
+    removeEventListener: (name) => listeners.delete(name), contains: () => false };
+  const copyButton = { addEventListener: (name, fn) => buttonListeners.set(name, fn),
+    removeEventListener: (name) => buttonListeners.delete(name) };
+  const copied = [];
+  const window = { MutationObserver: Observer, setTimeout(callback) { const id = ++nextTimer; timers.set(id, callback); return id; },
+    clearTimeout(id) { timers.delete(id); } };
+  const toast = initializeOperationToast(element, window, { document, container, copyButton,
+    writeClipboard: async (text) => { copied.push(text); } });
+  element.textContent = '保存しました。';
+  observerCallback([{ target: element, addedNodes: [] }]);
+  assert.equal(container.hidden, false);
+  listeners.get('pointerenter')();
+  assert.equal(timers.size, 0);
+  await buttonListeners.get('click')();
+  assert.deepEqual(copied, ['保存しました。']);
+  assert.equal(container.hidden, true);
+  toast.dispose();
+  assert.equal(listeners.size, 0);
+  assert.equal(buttonListeners.size, 0);
+});

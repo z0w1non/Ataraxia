@@ -1,4 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import * as fsPromises from 'node:fs/promises';
+import { createWorkspaceMediaFilePort } from '../platform/workspace-media-file-port.js';
 import { createProjectStore } from '../application/project-store.js';
 import { createSessionStore } from '../application/session-store.js';
 import { createConversationStore } from '../application/conversation-store.js';
@@ -8,7 +10,9 @@ import { createProjectKnowledgeNoteStore } from '../application/project-knowledg
 import { createKnowledgeNoteRetrievalApplication } from '../application/knowledge-note-retrieval-application.js';
 import { createSessionApplication } from '../application/session-application.js';
 import { createSessionExecutionStore } from '../application/session-execution-store.js';
+import { createSessionTaskRoleDefinitions } from '../application/session-task-template.js';
 import { createSessionSnapshotStore } from '../application/session-snapshot-store.js';
+import { matchesSessionTurnSnapshotReference } from '../domain/session-snapshot.js';
 import { createSessionSnapshotManagementApplication } from '../application/session-snapshot-management.js';
 import { createSessionRecoveryManagementApplication } from '../application/session-recovery-management.js';
 import { createModelSettingsApplication, validateModelRequestParameters } from '../application/model-settings-application.js';
@@ -37,6 +41,8 @@ import { hashUtf8Sha256 } from '../platform/node-sha256.js';
 import { createNodeBoundedRegexMatcher } from '../platform/node-bounded-regex-matcher.js';
 import { createNodeCommandRegexMatcher } from '../platform/node-command-regex-matcher.js';
 import { createNodeSessionExecutionLock } from '../platform/node-session-execution-lock.js';
+import { createNodeProjectMutationLock } from '../platform/node-project-mutation-lock.js';
+import { loadRoleContracts } from './role-contract-loader.js';
 
 async function readOrFallback(fileSystem, selectedPath, fallbackPath) {
   try { return await fileSystem.readJson(selectedPath); }
@@ -52,14 +58,14 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   applicationConfig, fileSystem, paths, logger, workflowLogger = logger, platform = process.platform,
   sendCompletion = createCompletionHttpAdapter(), tokenizeWithSdk, countTokens: countTokensAdapter,
   getMaxWorkflowRoles: getMaxWorkflowRolesAdapter,
-  now = () => new Date(), createId = randomUUID } = {}) {
+  now = () => new Date(), monotonicNow = () => performance.now(), createId = randomUUID } = {}) {
   if (typeof userDataRoot !== 'string' || !userDataRoot || typeof repositoryRoot !== 'string' || !repositoryRoot
       || typeof configurationPath !== 'string' || !configurationPath
       || !applicationConfig || typeof applicationConfig !== 'object' || Array.isArray(applicationConfig)
       || typeof fileSystem?.readJson !== 'function' || typeof fileSystem?.writeJsonAtomically !== 'function'
       || typeof paths?.resolveProjectPath !== 'function' || typeof logger?.write !== 'function'
       || typeof workflowLogger?.write !== 'function'
-      || typeof sendCompletion !== 'function' || typeof now !== 'function' || typeof createId !== 'function') {
+      || typeof sendCompletion !== 'function' || typeof now !== 'function' || typeof monotonicNow !== 'function' || typeof createId !== 'function') {
     throw new TypeError('Node agent runtime composition inputs are incomplete.');
   }
   const pathApi = paths.pathApi;
@@ -69,29 +75,35 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   }
   const configurationRoot = pathApi.dirname(configurationPath);
   const projectRoot = pathApi.join(userDataRoot, 'projects');
-  const roleContracts = await fileSystem.readJson(pathApi.join(repositoryRoot, 'configs', 'role-contracts.json'));
+  const roleContracts = await loadRoleContracts({ fileSystem, pathApi, configurationRoot, repositoryRoot,
+    configuredPath: applicationConfig.role_contracts_path });
   const localeName = resolveInterfaceLocaleName(applicationConfig.interface_language ?? 'Japanese');
   const locale = await fileSystem.readJson(pathApi.join(repositoryRoot, 'locales', `${localeName}.json`));
-  const snapshotStore = createSessionSnapshotStore({ fileSystem, paths, createId, hashText: hashUtf8Sha256 });
-  const projectStore = createProjectStore({ root: projectRoot, fileSystem, paths });
+  const snapshotStore = createSessionSnapshotStore({ fileSystem, paths, now, createId, hashText: hashUtf8Sha256 });
+  const acquireProjectMutationLock = createNodeProjectMutationLock({ root: projectRoot, pathApi });
+  const projectStore = createProjectStore({ root: projectRoot, fileSystem, paths,
+    acquireProjectMutationLock });
   const activeSessionRegistry = new Set();
   const conversationWorkflowRegistry = new Set();
   const sessionActivityKey = (projectName, sessionId) => `${projectName.toLowerCase()}\0${sessionId}`;
   const isSessionBusy = ({ projectName, sessionId }) => activeSessionRegistry.has(sessionActivityKey(projectName, sessionId))
     || conversationWorkflowRegistry.has(sessionActivityKey(projectName, sessionId));
-  const sessionStore = createSessionStore({ root: projectRoot, fileSystem, paths, roleContracts, snapshotStore,
-    validateParameterPreset: validateModelRequestParameters, activeSessionRegistry, locale, createId });
   const resolveSessionPath = (projectName, sessionId) => paths.resolveSessionPath(
     paths.resolveSessionRoot(paths.resolveProjectPath(projectRoot, projectName)), sessionId);
   const acquireSessionExecutionLock = createNodeSessionExecutionLock({
     pathApi,
     resolveSessionPath,
+    acquireProjectMutationLock,
   });
+  const sessionStore = createSessionStore({ root: projectRoot, fileSystem, paths, roleContracts, snapshotStore,
+    validateParameterPreset: validateModelRequestParameters, activeSessionRegistry, acquireSessionExecutionLock,
+    acquireProjectMutationLock, locale, now, createId });
   const snapshotManagementApplication = createSessionSnapshotManagementApplication({
     resolveSessionPath: (projectName, sessionId) => paths.resolveSessionPath(
       paths.resolveSessionRoot(paths.resolveProjectPath(projectRoot, projectName)), sessionId),
     snapshotStore,
     isSessionBusy,
+    acquireSessionExecutionLock,
   });
   const sessionApplication = createSessionApplication(sessionStore, { createBranchId: randomUUID });
   const sessionExecutionStore = createSessionExecutionStore({ root: projectRoot, fileSystem, paths });
@@ -120,7 +132,8 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     legacySettings: legacyModelSettings });
   for (const key of Object.keys(applicationConfig)) delete applicationConfig[key];
   Object.assign(applicationConfig, configMigration.configuration);
-  if (configMigration.needsPersist) {
+  const persistConfigurationMigration = async () => {
+    if (!configMigration.needsPersist) return;
     await fileSystem.ensureDirectory(configurationRoot);
     await fileSystem.writeJsonAtomically(configurationPath, applicationConfig);
     if (configMigration.importedLegacySettings || configMigration.removedLegacyPath) {
@@ -130,7 +143,8 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
         if (legacyFile?.isFile && !legacyFile.isSymbolicLink) await fileSystem.deleteFile(legacyModelSettingsPath);
       }
     }
-  }
+  };
+  if (configMigration.legacyModelParameterPresetData === null) await persistConfigurationMigration();
   const modelSettings = applicationConfig.koboldcpp;
   const modelSettingsApplication = createModelSettingsApplication({
     settings: modelSettings,
@@ -152,6 +166,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   catch (error) { if (error?.code !== 'ENOENT') throw error; userPresetData = { schema_version: 1, active_preset_id: '', presets: [], overrides: [] }; }
   const modelParameterPresetApplication = createModelParameterPresetApplication({
     settings: modelSettings, builtIns: parameterPresetCatalog.presets, userData: userPresetData,
+    legacyPresetData: configMigration.legacyModelParameterPresetData ?? undefined,
     validateParameters: validateModelRequestParameters, createId, hashText: hashUtf8Sha256,
     saveUserData: async (candidate) => {
       await fileSystem.ensureDirectory(userDataRoot);
@@ -163,6 +178,8 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
         thinking_enabled: current.thinking_enabled, request_parameters: candidate.request_parameters });
     },
   });
+  await modelParameterPresetApplication.ready();
+  if (configMigration.legacyModelParameterPresetData !== null) await persistConfigurationMigration();
   const sessionModelParameterPresetApplication = createSessionModelParameterPresetApplication({
     sessionStore, modelParameterPresetApplication, validateParameters: validateModelRequestParameters,
   });
@@ -187,7 +204,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   const sdkTokenizer = tokenizeWithSdk ?? createLmStudioSdkTokenizerAdapter({ pathApi });
   const countTokens = countTokensAdapter ?? createLocalModelTokenCountAdapter({ tokenizeWithSdk: sdkTokenizer });
   if (typeof countTokens !== 'function') throw new TypeError('Node agent runtime token counter must be a function.');
-  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion, countTokens });
+  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion, countTokens, monotonicNow });
   const workspaceSettingsPath = resolveConfiguredPath(pathApi, configurationRoot, applicationConfig.agent_harness_path, 'agent-harness.json');
   const harnessSettings = await readOrFallback(fileSystem, workspaceSettingsPath,
     pathApi.join(repositoryRoot, 'configs', 'agent-harness.json'));
@@ -196,6 +213,11 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   const workspaceChanges = createWorkspaceChangeAdapter({ fileSystem, paths,
     extractPdfText: createPdfTextExtractor(), extractEpubText: createEpubTextExtractor() });
   const workspaceExecution = createWorkspaceExecutionApplication({
+    workspaceMediaFilePort: createWorkspaceMediaFilePort({ paths,
+      showOpenDialog: async () => { throw new Error('File selection is unavailable in the CLI.'); },
+      fileSystem: { realpath: (path) => fsPromises.realpath(path), lstat: (path) => fsPromises.lstat(path),
+        readFile: (path) => fsPromises.readFile(path), listEntries: (path) => fileSystem.listEntries(path) },
+    }),
     resolveWorkspace: workspaceResolver,
     paths,
     workspaceChanges,
@@ -218,15 +240,17 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   const getMaxWorkflowRoles = getMaxWorkflowRolesAdapter ?? (async () =>
     (await readOrFallback(fileSystem, workflowSettingsPath, defaultWorkflowSettingsPath)).max_workflow_roles);
   const workflowApplication = createAgentWorkflowRuntime({
+    sessionTaskRoleDefinitions: createSessionTaskRoleDefinitions({ roleContracts, locale }),
     sessionExecutionStore, sessionStore, projectStore, conversationApplication, sessionModelParameterPresetApplication, agentProfileApplication,
     activeSessionRegistry, acquireSessionExecutionLock,
     validateModelParameters: validateModelRequestParameters, executeRole, maxWorkflowRoles: workflowSettings.max_workflow_roles,
     getMaxWorkflowRoles,
     createRequestId: () => randomBytes(16).toString('hex'), createWorkflowRunId: () => randomBytes(16).toString('hex'),
     hashText: hashUtf8Sha256,
-    now, countTokens, commandSettings, workspaceExecution, logger, workflowLogger,
+    now, monotonicNow, countTokens, commandSettings, workspaceExecution, logger, workflowLogger,
   });
   const sessionRecoveryApplication = createSessionRecoveryManagementApplication({
+    recoverRequestTransaction: (...args) => conversationStore.recoverRequestTransaction(...args),
     getExecutionData: (...args) => sessionExecutionStore.getExecutionData(...args),
     resolveWorkspace: workspaceResolver,
     recoverWorkspaceChanges: (workspaceRoot) => workspaceChanges.recoverChanges(workspaceRoot),
@@ -243,8 +267,10 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   });
   const getCompletionConfig = () => modelSettingsApplication.getCompletionConfig();
   const conversationWorkflowApplication = createConversationWorkflowApplication({
+    now: monotonicNow,
     conversationApplication,
-    executeWorkflow: (input) => workflowApplication({ ...input, config: getCompletionConfig() }),
+    acquireSessionExecutionLock,
+    executeWorkflow: (input, lockHeld) => (lockHeld ? workflowApplication.withExecutionLockHeld : workflowApplication)({ ...input, config: getCompletionConfig() }),
     canContinueReporter: workflowApplication.canContinueReporter,
     captureBaseSnapshot: ({ projectName, sessionId, request, requestIndex }) => snapshotStore.saveTurnSnapshot({
       sessionPath: resolveSessionPath(projectName, sessionId), stage: 'base', queryBody: request, queryEntryIndex: requestIndex,
@@ -252,14 +278,33 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     hasBaseSnapshot: async ({ projectName, sessionId, requestIndex }) => Boolean(await snapshotStore.getTurnSnapshot({
       sessionPath: resolveSessionPath(projectName, sessionId), queryEntryIndex: requestIndex, stage: 'base',
     })),
+    isAtBaseSnapshot: ({ projectName, sessionId, requestIndex }) => snapshotStore.isAtBaseSnapshot({
+      sessionPath: resolveSessionPath(projectName, sessionId), queryEntryIndex: requestIndex,
+    }),
     captureCompletedSnapshot: ({ projectName, sessionId, requestIndex, responseCandidateId }) => snapshotStore.saveTurnSnapshot({
       sessionPath: resolveSessionPath(projectName, sessionId), stage: 'completed', queryEntryIndex: requestIndex,
       responseCandidateId,
     }),
+    hasRegeneratedCandidateSnapshot: async ({ projectName, sessionId, requestIndex, candidateId, manifestName, snapshotRevision }) => {
+      const snapshot = await snapshotStore.getTurnSnapshot({ sessionPath: resolveSessionPath(projectName, sessionId),
+        stage: 'completed', queryEntryIndex: requestIndex, candidateId });
+      return matchesSessionTurnSnapshotReference(snapshot, manifestName, snapshotRevision);
+    },
     restoreFailedExecution: ({ projectName, sessionId, requestIndex }) => snapshotStore.restoreTurnSnapshot({
       sessionPath: resolveSessionPath(projectName, sessionId), stage: 'base', queryEntryIndex: requestIndex,
       sessionExecutionLockHeld: true,
     }),
+    restoreRegeneratedExecution: async ({ projectName, sessionId, requestIndex, previousConversation,
+      previousCandidateId, baseSnapshotCaptured }) => {
+      const sessionPath = resolveSessionPath(projectName, sessionId);
+      if (baseSnapshotCaptured) {
+        await snapshotStore.restoreTurnSnapshot({ sessionPath, stage: 'base', queryEntryIndex: requestIndex,
+          sessionExecutionLockHeld: true });
+      }
+      await conversationApplication.restoreConversation(projectName, sessionId, previousConversation);
+      await snapshotStore.restoreTurnSnapshot({ sessionPath, stage: 'completed', queryEntryIndex: requestIndex,
+        candidateId: previousCandidateId, sessionExecutionLockHeld: true });
+    },
     activeSessionRegistry: conversationWorkflowRegistry,
   });
   return Object.freeze({ projectStore, sessionStore, sessionApplication, conversationApplication, sessionExecutionStore,

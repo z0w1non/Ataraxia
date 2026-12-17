@@ -61,5 +61,6 @@ export function createModelCompletionConfig(applicationConfig = {}, settings = {
     json_pretty: applicationConfig.json_pretty !== false,
     json_indent: Number.isSafeInteger(applicationConfig.json_indent) ? applicationConfig.json_indent : 2,
     user_output_language: applicationConfig.user_output_language ?? 'Japanese',
+    input_media_types: structuredClone(profile.input_media_types ?? []),
   });
 }

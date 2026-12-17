@@ -265,23 +265,15 @@ Nodeの`workspace snapshot`は再帰一覧の合計entry数を100,000件に制�
 
 `tools/Build-Ataraxia.ps1`はC#ランチャーをコンパイルし、ソースとexeのSHA-256を`launcher/AtaraxiaLauncher.build.json`へ記録します。通常テストはこの2つのハッシュ一致とヘッドレス起動確認の配線を検証します。`pwsh -STA -File .\tests\run_launcher_smoke.ps1`は実際の`Ataraxia.exe --startup-check-full`を起動し、設定・ローカライズ・View Port・セッション状態・WPFコントロールとイベント配線まで初期化したうえで、Windowを表示せず、KoboldCppも起動しない状態で終了します。同じ設定で別インスタンスが稼働中の場合は誤って成功扱いしません。
 
-## PowerShell 7とWindows PowerShell 5.1の両対応確認
+## PowerShell移行参照suite
 
-通常suiteはPowerShell 7で全件実行します。Windows PowerShell 5.1は専用の互換性レーンで、5.1固有の文章比較回帰テストと、Ataraxia.exeが5.1を選択した状態での完全初期化を確認します。通常のヘッドレスsuiteからは外部PowerShellやAtaraxia.exeを起動せず、両環境を横断する明示実行テストだけが子プロセスを起動します。
-
-両バージョンを続けて確認する場合はPowerShell 7から実行します。
+旧PowerShell実装との契約照合が必要な場合は、Windows上でPowerShell 7から次のsuiteを実行します。
 
 ```powershell
-pwsh -File .\tests\run_dual_powershell_tests.ps1
+pwsh -File .\tests\run_tests.ps1
 ```
 
-可視GUIを含む統合スイートもPowerShell 7で実行する場合:
-
-```powershell
-pwsh -File .\tests\run_dual_powershell_tests.ps1 -GuiIntegration
-```
-
-この入口は、PowerShell 7の全件suiteが成功した後にWindows PowerShell 5.1の互換性レーンを実行します。5.1側はテスト専用の合成設定とGUID付き一時ユーザーデータを使い、`PATH`をWindows PowerShell 5.1とWindows標準ディレクトリだけに一時限定してからランチャーを起動します。起動済みユーザー設定やプロジェクトデータへテスト結果を書き込みません。
+このsuiteは移行前の契約を比較するために残しています。旧ランチャーの初期化試験は廃止済みで、製品GUIの起動・受け入れにはElectronの専用smokeを使います。
 
 GUI統合スイートには、存在しない設定ファイルを渡して起動失敗を発生させるケースがあります。終了コードと `%LOCALAPPDATA%\Ataraxia\logs` 配下のログを検査し、プロセスがダイアログ待ちで停止しないことを確認します。テストが作成した一意なログだけを、プロセス終了後に内容と保存場所を確認して削除します。
 

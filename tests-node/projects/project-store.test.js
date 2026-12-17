@@ -68,6 +68,10 @@ function createMemoryProjectDependencies() {
         projectSettings.set(`${target}${filePath.slice(source.length)}`, value);
       }
     },
+    async renameProjectDirectory(root, source, target) {
+      assert.equal(root, '/data/projects');
+      return this.renameDirectory(source, target);
+    },
     async removeProjectDirectory(root, target) {
       calls.push(['remove-project', root, target]);
       for (const directory of [...directories.keys()]) {
@@ -88,8 +92,53 @@ function createMemoryProjectDependencies() {
     isWithinDirectory: (root, candidate) => candidate.startsWith(`${root}/`)
       && !candidate.slice(root.length + 1).includes('/'),
   };
-  return { directories, calls, fileSystem, paths, projectSettings, migrationMarkers };
+  return { directories, calls, fileSystem, paths, projectSettings, migrationMarkers,
+    acquireProjectMutationLock: async () => async () => {} };
 }
+
+test('複数のProject Storeは設定の読取から保存まで同じ排他を保持する', async () => {
+  const dependencies = createMemoryProjectDependencies();
+  let tail = Promise.resolve();
+  const events = [];
+  const acquireProjectMutationLock = async () => {
+    const prior = tail;
+    let unlock;
+    tail = new Promise((resolve) => { unlock = resolve; });
+    await prior;
+    events.push('lock');
+    return async () => { events.push('release'); unlock(); };
+  };
+  const first = createProjectStore({ root: '/data/projects', ...dependencies, acquireProjectMutationLock });
+  const second = createProjectStore({ root: '/data/projects', ...dependencies, acquireProjectMutationLock });
+  await Promise.all([
+    first.mutatePromptVersionMetadata('Beta', async (value) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return { ...value, common_prompt: 'retained' };
+    }),
+    second.setProjectQuickRequests('Beta', []),
+  ]);
+  assert.deepEqual(events, ['lock', 'release', 'lock', 'release']);
+  assert.equal(dependencies.projectSettings.get('/data/projects/Beta/project.json').common_prompt, 'retained');
+  assert.deepEqual(dependencies.projectSettings.get('/data/projects/Beta/project.json').quick_requests, []);
+});
+
+test('Project設定の排他拒否では保存せず、保存失敗後も解放する', async () => {
+  const dependencies = createMemoryProjectDependencies();
+  let released = 0;
+  let deny = true;
+  const store = createProjectStore({ root: '/data/projects', ...dependencies,
+    acquireProjectMutationLock: async () => {
+      if (deny) throw Object.assign(new Error('busy'), { code: 'PROJECT_MUTATION_BUSY' });
+      return async () => { released++; };
+    } });
+  await assert.rejects(store.setProjectQuickRequests('Beta', []), { code: 'PROJECT_MUTATION_BUSY' });
+  assert.equal(dependencies.calls.some(([kind]) => kind === 'write-json'), false);
+  deny = false;
+  await assert.rejects(store.mutatePromptVersionMetadata('Beta', () => { throw new Error('synthetic failure'); }), /synthetic failure/u);
+  assert.equal(released, 1);
+  await store.setProjectQuickRequests('Beta', []);
+  assert.equal(released, 2);
+});
 
 test('lists valid project folders without following links or exposing invalid names', async () => {
   const dependencies = createMemoryProjectDependencies();
@@ -237,6 +286,22 @@ test('stores validated quick request catalogs separately while preserving other 
   assert.deepEqual(dependencies.projectSettings.get('/data/projects/Beta/project.json'), {
     owner_note: 'keep', quick_requests: templates,
   });
+});
+
+test('改訂テンプレートを検証して保存し他のプロジェクト設定を保持する', async () => {
+  const dependencies = createMemoryProjectDependencies();
+  const store = createProjectStore({ root: '/data/projects', ...dependencies });
+  const file = '/data/projects/Beta/project.json';
+  dependencies.projectSettings.set(file, { artifact_type: 'project', owner_note: 'keep' });
+  const templates = [{ id: 'concise', name: '簡潔', prompt: '重複を削除' }];
+  assert.deepEqual(await store.getProjectResponseRefinements('Beta'), []);
+  await store.setProjectResponseRefinements('Beta', templates);
+  assert.deepEqual(await store.getProjectResponseRefinements('Beta'), templates);
+  assert.deepEqual(dependencies.projectSettings.get(file), { artifact_type: 'project', owner_note: 'keep', response_refinements: templates });
+  const writes = dependencies.calls.filter(([kind]) => kind === 'write-json').length;
+  assert.throws(() => store.setProjectResponseRefinements('Beta', [...templates, ...templates]),
+    { code: 'RESPONSE_REFINEMENT_TEMPLATES_INVALID' });
+  assert.equal(dependencies.calls.filter(([kind]) => kind === 'write-json').length, writes);
 });
 
 test('invalid quick request data is isolated from other project settings and rejected before save', async () => {

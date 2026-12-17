@@ -8,10 +8,8 @@ function resolveSchema(roleContracts, reference) {
   return structuredClone(schema);
 }
 
-export function createSessionTaskTemplate({ sessionId, workspaceDirectory, roleContracts, locale }) {
-  if (typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)
-      || typeof workspaceDirectory !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(workspaceDirectory)
-      || roleContracts === null || typeof roleContracts !== 'object'
+export function createSessionTaskRoleDefinitions({ roleContracts, locale }) {
+  if (roleContracts === null || typeof roleContracts !== 'object'
       || roleContracts.schemas === null || typeof roleContracts.schemas !== 'object'
       || !Array.isArray(roleContracts.generic_agent?.roles) || roleContracts.generic_agent.roles.length === 0
       || locale === null || typeof locale !== 'object' || Array.isArray(locale)) {
@@ -31,19 +29,36 @@ export function createSessionTaskTemplate({ sessionId, workspaceDirectory, roleC
     }
     seenRoleIds.add(role.id);
     const localizedName = locale[`gui_role_${role.id}`];
+    const outputSchema = resolveSchema(roleContracts, role.output_schema_ref);
+    if (outputSchema.properties?.result?.type !== 'string'
+        || !Array.isArray(outputSchema.required) || !outputSchema.required.includes('result')) {
+      throw new TypeError(`Role '${role.id}' output schema must require a string result.`);
+    }
     return {
       id: role.id,
       display_name: typeof localizedName === 'string' && localizedName.trim() ? localizedName : role.id,
       system_prompt: role.system_prompt,
       purpose: role.purpose,
       input_schema: resolveSchema(roleContracts, role.input_schema_ref),
-      output_schema: resolveSchema(roleContracts, role.output_schema_ref),
+      output_schema: outputSchema,
     };
   });
 
+  return roles;
+}
+
+export function createSessionTaskTemplate({ sessionId, workspaceDirectory, roleContracts, locale }) {
+  if (typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)
+      || typeof workspaceDirectory !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(workspaceDirectory)) {
+    throw new TypeError('Session task creation requires a valid ID and workspace path.');
+  }
+  const roles = createSessionTaskRoleDefinitions({ roleContracts, locale });
   return {
     name: sessionId,
     goal: '',
+    request_media_paths: [],
+    request_reference_paths: [],
+    request_reference_hashes: {},
     context: '',
     constraints: [],
     working_directory: workspaceDirectory,

@@ -1,6 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { connectExpandedComposer } from '../../src/electron/expanded-composer.js';
+
+test('composer grows with content within bounds and the GUI smoke verifies growth and shrinkage', async () => {
+  const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const rule = css.match(/#conversation-request\s*\{([^}]*)\}/u)?.[1] ?? '';
+  assert.match(rule, /field-sizing:\s*content/u);
+  assert.match(rule, /min-height:\s*3rem/u);
+  assert.match(rule, /max-height:\s*10rem/u);
+  assert.match(rule, /overflow-y:\s*auto/u);
+  assert.match(main, /composerBoundedHeight/u);
+  assert.match(main, /expandedComposerOperation\s*=[\s\S]{0,350}composerBoundedHeight/u);
+});
 
 function fixture(initial = '') {
   const controls = {};

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { resolveSessionSubmenuPosition } from '../../src/electron/session-submenu-position.js';
+import { getSessionBranchTree } from '../../src/domain/session-branch-navigation.js';
 
 const rendererPath = new URL('../../src/electron/project-ui.js', import.meta.url);
 
@@ -79,6 +80,7 @@ async function createRendererHarness() {
     setSessionWorkflowIndicator() {},
     isSessionWorkflowActive() { return false; },
     resolveSessionSubmenuPosition,
+    getSessionBranchTree,
     sessionListRefreshRevisions: new WeakMap(),
   };
   vm.runInNewContext(`${refreshFunction}\nglobalThis.refreshSessions = refreshSessions;`, sandbox);
@@ -155,6 +157,21 @@ test('プロジェクト行のセッション一覧には未アーカイブだ�
   await showArchived;
   assert.deepEqual(harness.archivedList.children.map((row) => row.children[0].dataset.sessionId), ['archived-1'],
     'アーカイブ済みセッションは別の参照先だけに描画する');
+});
+
+test('一覧更新は親子順と深さを行に反映し、アーカイブした親を通常一覧へ混ぜない', async () => {
+  const harness = await createRendererHarness();
+  const refresh = harness.refresh('Project', harness.list, { includeArchived: true });
+  harness.pending[0].resolve([
+    ...session('child', '子').map((item) => ({ ...item, parent_session_id: 'root' })),
+    ...session('root', '親'), ...session('archived', '保管').map((item) => ({ ...item, archived: true })),
+    ...session('orphan', '独立').map((item) => ({ ...item, parent_session_id: 'archived' })),
+  ]);
+  await refresh;
+  assert.deepEqual(harness.list.children.map((row) => [row.children[0].dataset.sessionId, row.dataset.sessionBranchDepth]),
+    [['root', '0'], ['child', '1'], ['orphan', '0']]);
+  assert.equal(harness.list.children[1].style.getPropertyValue('--session-branch-depth'), '1');
+  assert.deepEqual(harness.archivedList.children.map((row) => row.children[0].dataset.sessionId), ['archived']);
 });
 
 test('Project行は遅いプロフィール・Quick Request・Session取得を待たずに一覧へ表示する', async () => {

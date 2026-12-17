@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { measureCoreWorkflowBenchmark } from '../src/domain/core-workflow-benchmark.js';
+import { loadCoreWorkflowCorpus } from '../tests-node/support/core-workflow-corpus.js';
 
 function parseArguments(args) {
   let json = false;
@@ -39,7 +40,14 @@ try {
   const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const benchmarkPath = resolveBenchmarkFilePath(repositoryRoot, options.benchmarkFile);
   const source = await readFile(benchmarkPath, 'utf8');
-  const report = measureCoreWorkflowBenchmark(JSON.parse(source.replace(/^\uFEFF/u, '')));
+  const benchmark = JSON.parse(source.replace(/^\uFEFF/u, ''));
+  if (benchmark.cases?.some(({ split }) => split === 'held_out')) {
+    const corpus = await loadCoreWorkflowCorpus();
+    if (!corpus.some(({ name }) => name === options.benchmarkFile)) {
+      throw new TypeError('保留集合は登録済みCore評価集合に含めてください。');
+    }
+  }
+  const report = measureCoreWorkflowBenchmark(benchmark);
   if (options.json) console.log(JSON.stringify(report, null, 2));
   else {
     const coverage = report.mechanical_hint_coverage;

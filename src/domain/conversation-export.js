@@ -63,7 +63,12 @@ function selectedCandidate(entry) {
 
 function toJsonLines({ session, conversation, state }) {
   const records = [{ schema_version: 1, artifact_type: 'ataraxia_conversation_export',
-    record_type: 'session', session }];
+    record_type: 'session', session, ...(conversation.branch_id ? { conversation_branch: {
+      branch_id: conversation.branch_id, ...(conversation.parent_branch_id ? {
+        parent_branch_id: conversation.parent_branch_id, fork_entry_index: conversation.fork_entry_index,
+        fork_entry_id: conversation.fork_entry_id, created_at: conversation.created_at,
+      } : {}),
+    } } : {}) }];
   conversation.entries.forEach((entry, entryIndex) => {
     if (!['user_query', 'assistant_report', 'imported_context'].includes(entry.kind)) return;
     records.push({ record_type: entry.kind, entry_id: entry.entry_id ?? '',

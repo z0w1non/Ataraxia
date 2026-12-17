@@ -1,0 +1,377 @@
+export function inspectProjectAccordion() {
+  const accordion = [...document.querySelectorAll('#project-list [data-project-accordion]')]
+    .find((button) => !button.disabled && button.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
+  if (!accordion) throw new Error('No visible Project accordion is available for the operation check.');
+  const original = accordion.getAttribute('aria-expanded');
+  accordion.click();
+  if (accordion.getAttribute('aria-expanded') === original) throw new Error('Project accordion did not toggle.');
+  accordion.click();
+  if (accordion.getAttribute('aria-expanded') !== original) throw new Error('Project accordion did not restore its original state.');
+  return true;
+}
+
+export async function inspectProjectDuplicateRejection(projectName) {
+  const before = await window.ataraxia.projects.list();
+  if (!before.includes(projectName)) throw new Error('Synthetic project is missing.');
+  const dialog = document.querySelector('#project-create-dialog');
+  const input = document.querySelector('#project-name');
+  const submit = document.querySelector('#project-create-button');
+  document.querySelector('#project-create-open').click();
+  input.value = projectName;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  submit.click();
+  const deadline = Date.now() + 8000;
+  let rejected = false;
+  while (Date.now() < deadline) {
+    rejected = dialog.open && !input.disabled && !submit.disabled
+      && document.querySelector('#project-create-status').textContent.includes('作成できませんでした');
+    if (rejected) break;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  const inputRetained = input.value === projectName;
+  const after = await window.ataraxia.projects.list();
+  const projectsUnchanged = JSON.stringify([...before].sort()) === JSON.stringify([...after].sort());
+  document.querySelector('#project-create-cancel').click();
+  return { rejected, inputRetained, projectsUnchanged, cancelled: !dialog.open };
+}
+
+export function assessProjectDuplicateRejection(result) {
+  return ['rejected', 'inputRetained', 'projectsUnchanged', 'cancelled']
+    .every((key) => result?.[key] === true);
+}
+
+export async function inspectProjectRename(projectName, newName) {
+  const waitFor = async (predicate) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const value = await predicate();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Synthetic project rename did not reach the expected state.');
+  };
+  const getRow = (name) => [...document.querySelectorAll('#project-list > li[data-project-name]')]
+    .find((row) => row.dataset.projectName === name);
+  const selectedId = await waitFor(async () => {
+    const row = getRow(projectName);
+    const selected = row?.querySelector('[data-session-select][aria-pressed="true"]');
+    if (selected) return selected.dataset.sessionId;
+    const first = row?.querySelector('[data-session-select]');
+    if (first && !first.dataset.renameSelectionRequested) {
+      first.dataset.renameSelectionRequested = 'true';
+      first.click();
+    }
+    return null;
+  });
+  const openRename = async (name) => {
+    const row = await waitFor(() => getRow(name));
+    row.querySelector('[data-project-actions-trigger]').click();
+    const button = row.querySelector('[data-rename-project]');
+    const dialog = document.getElementById(button.dataset.renameDialogId);
+    button.click();
+    await waitFor(() => dialog.open);
+    return dialog;
+  };
+  const rename = async (name, target) => {
+    const dialog = await openRename(name);
+    const input = dialog.querySelector('[data-rename-input]');
+    input.value = target;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    dialog.querySelector('button[type="submit"]').click();
+    await waitFor(async () => !dialog.open && (await window.ataraxia.projects.list()).includes(target) && getRow(target));
+  };
+  const dialog = await openRename(projectName);
+  dialog.querySelector('button[type="button"]').click();
+  await waitFor(() => !dialog.open);
+  const renameCancelled = (await window.ataraxia.projects.list()).includes(projectName);
+  await rename(projectName, newName);
+  const selectionRetained = Boolean(await waitFor(() => getRow(newName)
+    ?.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId === selectedId));
+  await rename(newName, projectName);
+  const restored = (await window.ataraxia.projects.list()).includes(projectName) && !getRow(newName);
+  return { renameCancelled, selectionRetained, restored };
+}
+
+export async function inspectProjectDeletion(projectName, disposableName) {
+  const waitFor = async (predicate) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const value = await predicate();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Synthetic project deletion did not reach the expected state.');
+  };
+  const getRow = (name) => [...document.querySelectorAll('#project-list > li[data-project-name]')]
+    .find((row) => row.dataset.projectName === name);
+  const existing = await window.ataraxia.projects.list();
+  if (!existing.includes(projectName) || existing.includes(disposableName)) throw new Error('Synthetic project ownership mismatch.');
+  const selectedId = getRow(projectName)?.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId;
+  document.querySelector('#project-create-open').click();
+  document.querySelector('#project-name').value = disposableName;
+  document.querySelector('#project-create-button').click();
+  await waitFor(async () => (await window.ataraxia.projects.list()).includes(disposableName) && getRow(disposableName));
+  if (selectedId) {
+    const original = [...(getRow(projectName)?.querySelectorAll('[data-session-select]') ?? [])]
+      .find((button) => button.dataset.sessionId === selectedId);
+    original?.click();
+    await waitFor(() => getRow(projectName)?.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId === selectedId);
+  }
+  const disposableRow = await waitFor(() => getRow(disposableName));
+  disposableRow.querySelector('[data-project-actions-trigger]').click();
+  const renameAction = disposableRow.querySelector('[data-rename-project]');
+  const renameDialog = document.getElementById(renameAction.dataset.renameDialogId);
+  renameAction.click();
+  await waitFor(() => renameDialog.open);
+  renameDialog.querySelector('[data-rename-input]').value = projectName;
+  renameDialog.querySelector('button[type="submit"]').click();
+  await waitFor(() => renameDialog.querySelector('[role="alert"]')?.textContent
+    && !renameDialog.querySelector('button[type="submit"]').disabled);
+  const renameCollisionRejected = renameDialog.open && (await window.ataraxia.projects.list()).includes(disposableName)
+    && renameDialog.querySelector('[data-rename-input]').value === projectName;
+  renameDialog.querySelector('button[type="button"]').click();
+  await waitFor(() => !renameDialog.open);
+  const openDelete = async () => {
+    const row = await waitFor(() => getRow(disposableName));
+    row.querySelector('[data-project-actions-trigger]').click();
+    row.querySelector('[data-delete-project]').click();
+    const dialog = document.querySelector('#project-delete-dialog');
+    await waitFor(() => dialog.open);
+    return dialog;
+  };
+  const dialog = await openDelete();
+  const cancelFocused = document.activeElement === document.querySelector('#project-delete-cancel');
+  document.querySelector('#project-delete-cancel').click();
+  await waitFor(() => !dialog.open);
+  const cancelPreserved = (await window.ataraxia.projects.list()).includes(disposableName);
+  await openDelete();
+  document.querySelector('#project-delete-confirm').click();
+  await waitFor(async () => !dialog.open && !(await window.ataraxia.projects.list()).includes(disposableName) && !getRow(disposableName));
+  const deleted = !getRow(disposableName);
+  if (selectedId) await waitFor(() => getRow(projectName)?.querySelector('[data-session-select][aria-pressed="true"]')
+    ?.dataset.sessionId === selectedId);
+  const selectionRetained = Boolean(selectedId && getRow(projectName)?.querySelector('[data-session-select][aria-pressed="true"]')
+    ?.dataset.sessionId === selectedId);
+  return { renameCollisionRejected, cancelFocused, cancelPreserved, deleted, selectionRetained };
+}
+
+export function inspectSessionArchiveVisibility(row, archivedList, sessionId) {
+  const active = [...row.querySelectorAll(':scope > .project-sessions > ul [data-session-select]')]
+    .some((button) => button.dataset.sessionId === sessionId);
+  const archived = [...(archivedList?.querySelectorAll('[data-session-select]') ?? [])]
+    .some((button) => button.dataset.sessionId === sessionId);
+  return { activeListHasNoArchivedSession: !active, archiveSectionShowsSession: archived };
+}
+
+export async function inspectSessionArchiveRoundTrip(projectName, sessionId, inspectVisibility) {
+  const waitFor = async (predicate) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const value = await predicate();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Synthetic session archive did not reach the expected state.');
+  };
+  const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+    .find((item) => item.dataset.projectName === projectName);
+  const dialog = document.getElementById('archived-sessions-dialog-' + projectName);
+  const search = document.querySelector('#project-session-search');
+  if (!row || !dialog || !search) throw new Error('Synthetic archive controls are missing.');
+  const session = async () => (await window.ataraxia.sessions.list(projectName)).find((item) => item.id === sessionId);
+  const before = await session();
+  if (!before || before.archived) throw new Error('An active synthetic session is required.');
+  const openAction = (container) => {
+    const trigger = [...container.querySelectorAll('[data-session-actions-trigger]')]
+      .find((item) => item.dataset.sessionActionsTrigger === sessionId);
+    if (!trigger) throw new Error('Synthetic archive action trigger is missing.');
+    trigger.click();
+    const action = [...container.querySelectorAll('[data-session-flag="archived"]')]
+      .find((item) => item.dataset.sessionId === sessionId);
+    if (!action) throw new Error('Synthetic archive action is missing.');
+    action.click();
+  };
+  openAction(row);
+  await waitFor(async () => (await session())?.archived === true);
+  row.querySelector('[data-view-archived-sessions]').click();
+  await waitFor(() => dialog.open);
+  const list = dialog.querySelector('[data-archived-session-list]');
+  const visibility = inspectVisibility(row, list, sessionId);
+  const archivedButton = [...(list?.querySelectorAll('[data-session-select]') ?? [])]
+    .find((button) => button.dataset.sessionId === sessionId);
+  const originalSearch = search.value;
+  const searchStatus = document.querySelector('#project-session-search-status');
+  search.value = before.title;
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  await waitFor(() => searchStatus?.textContent && searchStatus.textContent !== '検索中…'
+    && !row.hidden && archivedButton && !archivedButton.closest('li').hidden);
+  const archivedSessionSearchable = true;
+  search.value = originalSearch;
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  await waitFor(() => searchStatus?.textContent !== '検索中…');
+  openAction(list);
+  await waitFor(async () => (await session())?.archived === false);
+  const restored = await session();
+  await waitFor(() => [...row.querySelectorAll('[data-session-select]')]
+    .some((button) => button.dataset.sessionId === sessionId));
+  const classificationPreserved = ['tags', 'status', 'priority', 'updated_at']
+    .every((key) => JSON.stringify(restored?.[key]) === JSON.stringify(before[key]));
+  dialog.querySelector('[data-icon="dialog-close"]').click();
+  await waitFor(() => !dialog.open);
+  return { ...visibility,
+    archivedSessionSearchable, classificationPreserved, restored: true, archiveDialogClosed: !dialog.open };
+}
+
+export async function inspectKnowledgeNoteRoundTrip(projectName) {
+  const waitFor = async (predicate, description) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const result = await predicate();
+      if (result) return result;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Synthetic knowledge notes did not reach the expected state: ' + description);
+  };
+  const dialog = document.querySelector('#knowledge-note-import-dialog');
+  const input = document.querySelector('#knowledge-note-import-json');
+  const save = document.querySelector('#knowledge-note-import-save');
+  const status = document.querySelector('#knowledge-note-import-status');
+  const catalog = async () => (await window.ataraxia.knowledgeNotes.prepareEdit(projectName)).catalog;
+  const open = async (selector) => {
+    const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+      .find((item) => item.dataset.projectName === projectName);
+    if (!row) throw new Error('Synthetic knowledge project is missing.');
+    const menu = row.querySelector('.project-context-menu[popover]');
+    if (!menu?.matches(':popover-open')) row.querySelector('[data-project-actions-trigger]')?.click();
+    const button = row.querySelector(selector);
+    if (!button || button.disabled) throw new Error('Synthetic knowledge action is unavailable.');
+    button.click();
+    await waitFor(() => dialog.open, 'open');
+  };
+  const write = (value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const closeWith = async (button) => {
+    const closed = new Promise((resolve, reject) => {
+      const onClose = () => { clearTimeout(timer); resolve(); };
+      const timer = setTimeout(() => {
+        dialog.removeEventListener('close', onClose);
+        reject(new Error('Synthetic knowledge dialog did not close.'));
+      }, 8000);
+      dialog.addEventListener('close', onClose, { once: true });
+    });
+    button.click();
+    await closed;
+  };
+  const cancel = () => closeWith(document.querySelector('#knowledge-note-import-cancel'));
+  const original = await catalog();
+  await open('[data-edit-knowledge-notes]');
+  const knowledgeEditPreviewShown = dialog.open && JSON.parse(input.value).notes.length === original.notes.length;
+  write('{ invalid');
+  save.click();
+  await waitFor(() => !save.disabled && status.textContent.trim(), 'reject invalid JSON');
+  const invalidRejected = dialog.open && JSON.stringify(await catalog()) === JSON.stringify(original);
+  await cancel();
+  const knowledgeEditCancelPreserved = JSON.stringify(await catalog()) === JSON.stringify(original);
+  await open('[data-import-knowledge-notes]');
+  const preview = JSON.parse(input.value);
+  const note = preview.notes.find((entry) => entry.content === 'Synthetic Open WebUI knowledge note.');
+  if (!note) throw new Error('Synthetic imported knowledge note is missing.');
+  const knowledgeImportPreviewShown = dialog.open && Boolean(note);
+  note.content = 'Synthetic knowledge note reviewed in visible UI.';
+  write(JSON.stringify(preview));
+  await closeWith(save);
+  const knowledgeNoteSavedInUi = Boolean(await waitFor(() => !dialog.open
+    && document.querySelector('#project-status').textContent.includes('知識メモを保存しました'), 'save status'));
+  await waitFor(async () => !dialog.open && (await catalog()).notes.some((entry) => entry.id === note.id
+    && entry.content === note.content), 'import save');
+  const knowledgeNotePersisted = true;
+  await open('[data-edit-knowledge-notes]');
+  const editedCatalog = JSON.parse(input.value);
+  editedCatalog.notes.find((entry) => entry.id === note.id).content = 'Synthetic edited knowledge note.';
+  write(JSON.stringify(editedCatalog));
+  await closeWith(save);
+  const edited = await waitFor(async () => !dialog.open && (await catalog()).notes.some((entry) => entry.id === note.id
+    && entry.content === 'Synthetic edited knowledge note.'), 'edit save');
+  const importPreview = async (format, content) => {
+    await open('[data-import-knowledge-notes]');
+    const value = JSON.parse(input.value);
+    const shown = dialog.open && document.querySelector('#knowledge-note-import-summary').textContent.includes(format)
+      && value.notes.some((entry) => entry.content.includes(content));
+    if (!shown) throw new Error('Synthetic knowledge preview is missing: ' + format);
+    return { value, shown };
+  };
+  const confirmLast = async (value, content) => {
+    value.notes.at(-1).content = content;
+    write(JSON.stringify(value));
+    await closeWith(save);
+    return Boolean(await waitFor(async () => (await catalog()).notes.some((entry) => entry.content === content), 'format save'));
+  };
+  const world = await importPreview('sillytavern-world-info-json', 'Synthetic World Info note reviewed in visible UI.');
+  const knowledgeWorldInfoPersisted = await confirmLast(world.value, 'Synthetic World Info note confirmed in visible UI.');
+  const card = await importPreview('sillytavern-character-book', 'Synthetic Character Card JSON note reviewed in visible UI.');
+  const beforeCardCancel = JSON.stringify(await catalog());
+  await cancel();
+  const knowledgeCharacterCardJsonCancelPreserved = JSON.stringify(await catalog()) === beforeCardCancel;
+  const cardRetry = await importPreview('sillytavern-character-book', 'Synthetic Character Card JSON note reviewed in visible UI.');
+  const knowledgeCharacterCardJsonPersisted = await confirmLast(cardRetry.value, 'Synthetic Character Card JSON note confirmed in visible UI.');
+  const pdf = await importPreview('Open WebUI PDF note', 'Synthetic Open WebUI PDF note.');
+  const knowledgePdfPersisted = await confirmLast(pdf.value, 'Synthetic Open WebUI PDF note confirmed in visible UI.');
+  const book = await importPreview('sillytavern-character-book', 'Synthetic Character Book note reviewed in visible UI.');
+  const knowledgeCharacterBookPersisted = await confirmLast(book.value, 'Synthetic Character Book note confirmed in visible UI.');
+  return { cancelPreserved: knowledgeEditCancelPreserved, invalidRejected, imported: knowledgeNotePersisted, edited,
+    knowledgeEditPreviewShown, knowledgeEditCancelPreserved, knowledgeImportPreviewShown, knowledgeNoteSavedInUi,
+    knowledgeNotePersisted, knowledgeWorldInfoPreviewShown: world.shown, knowledgeWorldInfoPersisted,
+    knowledgeCharacterCardJsonPreviewShown: card.shown && cardRetry.shown, knowledgeCharacterCardJsonCancelPreserved,
+    knowledgeCharacterCardJsonPersisted, knowledgePdfPreviewShown: pdf.shown, knowledgePdfPersisted,
+    knowledgeCharacterBookPreviewShown: book.shown, knowledgeCharacterBookPersisted };
+}
+
+export async function inspectQuickRequestRoundTrip(projectName) {
+  const waitFor = async (predicate, description) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const result = await predicate();
+      if (result) return result;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Synthetic quick requests did not reach the expected state: ' + description);
+  };
+  const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+    .find((item) => item.dataset.projectName === projectName);
+  if (!row) throw new Error('Synthetic quick request project is missing.');
+  if (!row.querySelector('.project-context-menu[popover]')?.matches(':popover-open')) {
+    row.querySelector('[data-project-actions-trigger]')?.click();
+  }
+  row.querySelector('[data-quick-request-manage]')?.click();
+  const dialog = [...document.querySelectorAll('dialog[id^="quick-request-manager-"]')]
+    .find((item) => item.id === 'quick-request-manager-' + projectName);
+  await waitFor(() => dialog?.open, 'open');
+  const catalog = dialog.querySelector('[data-quick-request-catalog]');
+  const input = dialog.querySelector('[data-quick-request-import]');
+  const preview = dialog.querySelector('.quick-request-actions button:first-child');
+  const cancel = dialog.querySelector('.quick-request-actions button:last-child');
+  const stored = () => window.ataraxia.quickRequests.get(projectName);
+  const original = await stored();
+  const originalCatalog = catalog.value;
+  input.value = JSON.stringify({ command: '/draft', name: '取込候補', content: 'Draft {{request}}', meta: { ignored: true } });
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  preview.click();
+  await waitFor(() => {
+    try { return JSON.parse(catalog.value).some((item) => item.name === '取込候補'); }
+    catch { return false; }
+  }, 'preview');
+  const importPreviewShown = JSON.stringify(await stored()) === JSON.stringify(original);
+  cancel.click();
+  await waitFor(() => catalog.value === originalCatalog, 'cancel preview');
+  const importPreviewCancelled = JSON.stringify(await stored()) === JSON.stringify(original);
+  catalog.value = JSON.stringify([{ id: 'smoke-quick', name: '調査の下書き',
+    request: 'For {{project}}, inspect {{topic | text: required}}' }]);
+  catalog.dispatchEvent(new Event('input', { bubbles: true }));
+  dialog.querySelector('form button[type="submit"]').click();
+  const quickRequestPersisted = await waitFor(async () => (await stored()).some((item) => item.id === 'smoke-quick'), 'save');
+  if (dialog.open) dialog.close('cancel');
+  await waitFor(() => !dialog.open, 'close');
+  return { importPreviewShown, importPreviewCancelled, quickRequestPersisted };
+}

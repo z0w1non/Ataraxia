@@ -57,7 +57,7 @@ test('rejects a stale, nonlatest, unselected, busy, or malformed source before c
     requestId: 'request-a', requestText: 'Request', sourceCandidateId: 'other', selectedProfileIds: ['local-a', 'local-b'] }), /current/u);
   await assert.rejects(wrongSource.compare({ projectName: 'Sample', sessionId: 'session-a', entryIndex: 0,
     requestId: 'request-a', requestText: 'Request', sourceCandidateId: 'candidate-a', selectedProfileIds: ['local-a', 'unselected', 'local-b', 'extra', 'fifth'] }), /two to four/u);
-  const busy = createModelComparisonApplication({ getConversation: async () => conversation,
+  const busy = createModelComparisonApplication({ now: () => 0, getConversation: async () => conversation,
     hashText: hashUtf8Sha256,
     getSettings: async () => ({ connection_profiles: profiles }), runProfile, isSessionBusy: () => true });
   await assert.rejects(busy.compare({ projectName: 'Sample', sessionId: 'session-a', entryIndex: 0,
@@ -71,6 +71,7 @@ test('discards all generated results when the source candidate changes during pa
   changed.entries[0].response_candidates.push({ id: 'c'.repeat(32), response_text: 'Changed answer' });
   changed.entries[0].active_candidate_id = 'c'.repeat(32);
   const app = createModelComparisonApplication({
+    now: () => 0,
     hashText: hashUtf8Sha256,
     getConversation: async () => structuredClone(++reads === 1 ? conversation : changed),
     getSettings: async () => ({ connection_profiles: profiles, active_connection_profile_id: 'local-a',

@@ -32,6 +32,25 @@ test('sends bounded embedding batches only to the selected loopback profile and 
   assert.deepEqual(result[32], [1, 1]);
 });
 
+test('両方の会話protocolを持つ接続profileで同じloopback Embedding endpointを利用できる', async () => {
+  const calls = [];
+  const embed = createWorkspaceEmbeddingPort({ fetchImpl: async (url, options) => {
+    calls.push({ url: String(url), payload: JSON.parse(options.body) });
+    return response([{ index: 0, embedding: [0.25, 0.75] }]);
+  } });
+  for (const [protocol, host, port] of [
+    ['koboldcpp', '127.0.0.1', 5001],
+    ['openai-chat-completions', 'localhost', 5002],
+  ]) {
+    const result = await embed({ protocol, host, port, embedding_model_id: 'local/embed', embedding_path: '/v1/embeddings' }, ['local query']);
+    assert.deepEqual(result, [[0.25, 0.75]]);
+  }
+  assert.deepEqual(calls, [
+    { url: 'http://127.0.0.1:5001/v1/embeddings', payload: { model: 'local/embed', input: ['local query'] } },
+    { url: 'http://localhost:5002/v1/embeddings', payload: { model: 'local/embed', input: ['local query'] } },
+  ]);
+});
+
 test('rejects remote profile, invalid vectors, and overlong input without fallback', async () => {
   let calls = 0;
   const embed = createWorkspaceEmbeddingPort({ fetchImpl: async () => { calls += 1; return response([{ index: 0, embedding: [1] }]); } });
@@ -40,4 +59,22 @@ test('rejects remote profile, invalid vectors, and overlong input without fallba
   const invalid = createWorkspaceEmbeddingPort({ fetchImpl: async () => response([{ index: 0, embedding: [Number.NaN] }]) });
   await assert.rejects(invalid({ host: 'localhost', port: 5001, embedding_model_id: 'embed' }, ['query']), /vector/u);
   assert.equal(calls, 0);
+});
+
+test('cancels an active embedding fetch and does not start a later batch', async () => {
+  const controller = new AbortController();
+  let requestSignal;
+  let calls = 0;
+  const embed = createWorkspaceEmbeddingPort({ fetchImpl: async (_url, options) => {
+    calls += 1;
+    requestSignal = options.signal;
+    return new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }));
+  } });
+  const pending = embed({ host: 'localhost', port: 5001, embedding_model_id: 'embed' }, Array.from({ length: 33 }, (_, i) => `text ${i}`),
+    { signal: controller.signal });
+  await new Promise((resolve) => setImmediate(resolve));
+  controller.abort(new DOMException('Search cancelled.', 'AbortError'));
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(requestSignal.aborted, true);
+  assert.equal(calls, 1);
 });

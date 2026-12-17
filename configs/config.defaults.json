@@ -23,7 +23,7 @@
     "conversation_width": 100,
     "reduce_motion": false,
     "auto_scroll": true,
-    "recent_sessions_max": 5
+    "recent_sessions_max": 10
   },
   "integrations": {
     "web_search": {

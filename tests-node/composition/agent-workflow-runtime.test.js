@@ -9,7 +9,7 @@ test('composes the shared Session workflow with stored prompts, model preset, wo
   const workflowDiagnostics = [];
   const lockCalls = [];
   let persisted;
-  const task = { name: 'session-a', goal: '', context: '', constraints: [],
+  const task = { name: 'session-a', goal: '', request_media_paths: [], context: '', constraints: [],
     roles: [{ id: 'researcher', purpose: 'Research' }, { id: 'reporter', purpose: 'Report' }],
     workflow: { terminal_state: 'Complete', stages: [
       { id: 'Research', role: 'researcher', default_next: 'Report', transitions: [{ next: 'Report' }], allowed_next_stages: ['Report'] },

@@ -7,6 +7,25 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { createNodeFileSystemAdapter } from '../../src/platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+import { createConversationImportFileReader } from '../../src/platform/conversation-import-file-reader.js';
+import { createWorkspaceMediaFilePort } from '../../src/platform/workspace-media-file-port.js';
+
+test('新規プロジェクトの補償は直接の実ディレクトリに対する非再帰削除だけを使う', async () => {
+  const calls = [];
+  let linked = false;
+  const notEmpty = Object.assign(new Error('directory not empty'), { code: 'ENOTEMPTY' });
+  const adapter = createNodeFileSystemAdapter({
+    pathApi: createNodePathAdapter({ platform: 'linux' }).pathApi,
+    inspectDirectory: async (target) => ({ isDirectory: () => true, isSymbolicLink: () => linked && target.endsWith('/Research') }),
+    removeEmptyDirectory: async (target) => { calls.push(target); throw notEmpty; },
+    removePath: async () => { assert.fail('recursive deletion must not be used'); },
+  });
+  await assert.rejects(adapter.removeEmptyProjectDirectory('/projects', '/projects/Research'), notEmpty);
+  await assert.rejects(adapter.removeEmptyProjectDirectory('/projects', '/projects/nested/Research'), { code: 'UNSAFE_PROJECT_PATH' });
+  linked = true;
+  await assert.rejects(adapter.removeEmptyProjectDirectory('/projects', '/projects/Research'), { code: 'UNSAFE_DIRECTORY' });
+  assert.deepEqual(calls, ['/projects/Research']);
+});
 
 for (const { platform, root, project, sibling } of [
   { platform: 'win32', root: 'C:\\synthetic\\projects', project: 'C:\\synthetic\\projects\\Research', sibling: 'C:\\synthetic\\projects-old\\Research' },
@@ -58,6 +77,35 @@ test('session directory deletion is restricted to valid direct children and refu
   await assert.rejects(adapter.removeSessionDirectory(root, session), { code: 'SESSION_BUSY' });
   assert.equal(removed.length, 1);
   assert.deepEqual(inspected.slice(0, 2), [root, session]);
+});
+
+test('ロック保持中のセッション削除は検証後に退避し、他の活動記録を拒否する', async () => {
+  const operations = [];
+  let entries = [{ name: '.ataraxia-run.lock' }, { name: 'session.json' }];
+  const directory = { isDirectory: () => true, isSymbolicLink: () => false, isFile: () => false };
+  const file = { isDirectory: () => false, isSymbolicLink: () => false, isFile: () => true };
+  const adapter = createNodeFileSystemAdapter({
+    pathApi: createNodePathAdapter({ platform: 'linux' }).pathApi,
+    inspectDirectory: async (target) => {
+      if (target.includes('.deleting-')) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return target.endsWith('session.json') ? file : directory;
+    },
+    readDirectory: async (target) => target.endsWith('.ataraxia-run.lock') ? [] : entries,
+    createTemporaryId: () => '12345678-90ab-cdef-1234-567890abcdef',
+    renameDirectory: async (from, to) => operations.push(['rename', from, to]),
+    removePath: async (target) => operations.push(['remove', target]),
+  });
+  const root = '/synthetic/sessions';
+  const session = root + '/session-a';
+  await adapter.removeSessionDirectory(root, session, { sessionExecutionLockHeld: true });
+  assert.equal(operations[0][0], 'rename');
+  assert.equal(operations[0][1], session);
+  assert.deepEqual(operations[1], ['remove', operations[0][2]]);
+  assert.ok(operations[0][2].startsWith(root + '/.session-a.deleting-'));
+  operations.length = 0;
+  entries = [{ name: '.ataraxia-run.lock' }, { name: 'request-transaction.json' }];
+  await assert.rejects(adapter.removeSessionDirectory(root, session, { sessionExecutionLockHeld: true }), { code: 'SESSION_BUSY' });
+  assert.deepEqual(operations, []);
 });
 
 for (const { platform, filePath, temporaryPath } of [
@@ -222,10 +270,35 @@ test('project deletion rejects linked descendants, workflow journals, and paths 
 
   await assert.rejects(adapter.removeProjectDirectory(root, path.join(project, 'child')), { code: 'UNSAFE_PROJECT_PATH' });
   await assert.rejects(adapter.removeProjectDirectory(root, project), { code: 'UNSAFE_DIRECTORY' });
+  await assert.rejects(adapter.renameProjectDirectory(root, project, path.join(root, 'Beta')), { code: 'UNSAFE_DIRECTORY' });
   childType = 'file';
   children = [{ name: '.ataraxia-run.lock' }];
   await assert.rejects(adapter.removeProjectDirectory(root, project), { code: 'PROJECT_BUSY' });
+  await assert.rejects(adapter.renameProjectDirectory(root, project, path.join(root, 'Beta')), { code: 'PROJECT_BUSY' });
+  await assert.rejects(adapter.renameProjectDirectory(root, project, path.join(project, 'Beta')), { code: 'UNSAFE_PROJECT_PATH' });
   assert.equal(removeCalls, 0);
+});
+
+test('project rename requires a quiescent source and an unused direct-child destination', async () => {
+  const root = path.resolve('synthetic', 'projects');
+  const source = path.join(root, 'Alpha');
+  const target = path.join(root, 'Beta');
+  const calls = [];
+  let targetExists = false;
+  const adapter = createNodeFileSystemAdapter({
+    inspectDirectory: async (location) => {
+      if (location === target && !targetExists) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { isDirectory: () => true, isSymbolicLink: () => false };
+    },
+    readDirectory: async () => [],
+    renameDirectory: async (...args) => calls.push(args),
+  });
+  targetExists = true;
+  await assert.rejects(adapter.renameProjectDirectory(root, source, target), { code: 'PROJECT_EXISTS' });
+  assert.deepEqual(calls, []);
+  targetExists = false;
+  await adapter.renameProjectDirectory(root, source, target);
+  assert.deepEqual(calls, [[source, target]]);
 });
 
 test('reads UTF-8 BOM JSON and reports malformed JSON with a stable code', async () => {
@@ -283,6 +356,19 @@ test('reads bounded strict UTF-8 text and refuses links or oversized files', asy
   contents = Buffer.from([0xc3, 0x28]);
   await assert.rejects(adapter.readUtf8Text('/invalid.txt', 32), { code: 'UTF8_INVALID' });
   assert.equal(readCount, 3);
+});
+
+test('conversation import rejects a directory selection before reading its contents', async () => {
+  const reads = [];
+  const adapter = createNodeFileSystemAdapter({
+    inspectDirectory: async () => ({ isFile: () => false, isSymbolicLink: () => false,
+      isDirectory: () => true, size: 0 }),
+    readFileContents: async (target) => { reads.push(target); return Buffer.from('{}'); },
+  });
+  const reader = createConversationImportFileReader({ fileSystem: adapter });
+
+  await assert.rejects(reader.readFile('/synthetic/conversations.json'), { code: 'UNSAFE_FILE' });
+  assert.deepEqual(reads, [], 'directory contents must never reach the import parser');
 });
 
 test('atomically replaces project JSON through a unique same-directory temporary file', async () => {
@@ -511,6 +597,15 @@ test('lists, hashes, reads, and atomically writes only regular workspace files',
     await adapter.writeBytesAtomically(file, Buffer.from('after', 'utf8'));
     assert.equal((await adapter.readBytes(file)).toString('utf8'), 'after');
     assert.equal((await readdir(workspace)).some((name) => name.endsWith('.tmp')), false);
+    await mkdir(path.join(workspace, '.git'));
+    await writeFile(path.join(workspace, '.git', 'ignored.png'), Buffer.from('89504e470d0a1a0a00000000', 'hex'));
+    await writeFile(path.join(workspace, 'sample.png'), Buffer.from('89504e470d0a1a0a00000000', 'hex'));
+    await writeFile(path.join(workspace, 'sample.wav'), Buffer.from('RIFF0000WAVE'));
+    const mediaPort = createWorkspaceMediaFilePort({ paths: createNodePathAdapter(), showOpenDialog: async () => null,
+      fileSystem: { realpath, lstat, readFile, listEntries: (directoryPath) => adapter.listEntries(directoryPath) } });
+    const media = await mediaPort.discoverLegacy({ workspaceRoot: workspace, maxFileBytes: 12, maxTotalBytes: 24 });
+    assert.deepEqual(media.map(({ path: relativePath, mime_type }) => [relativePath, mime_type]),
+      [['sample.png', 'image/png'], ['sample.wav', 'audio/wav']]);
   } finally {
     const actualTempRoot = await realpath(tmpdir());
     const actualDirectory = await realpath(directory);

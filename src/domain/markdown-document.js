@@ -314,6 +314,38 @@ function addParagraph(blocks, lines) {
   lines.length = 0;
 }
 
+export function isMarkdownCodeSyntaxComplete(text) {
+  if (typeof text !== 'string') throw new TypeError('Markdown source must be text.');
+  let fence = null;
+  let inlineCodeDelimiterLength = null;
+  for (const line of text.split(/\r?\n/u)) {
+    if (fence) {
+      const closing = new RegExp(`^ {0,3}${fence.character}{${fence.length},}[\\t ]*$`, 'u');
+      if (closing.test(line)) fence = null;
+      continue;
+    }
+    if (!line.trim()) {
+      if (inlineCodeDelimiterLength !== null) return false;
+      continue;
+    }
+    const opening = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(line);
+    if (opening && !(opening[1][0] === '`' && opening[2].includes('`'))) {
+      if (inlineCodeDelimiterLength !== null) return false;
+      fence = { character: opening[1][0], length: opening[1].length };
+      continue;
+    }
+    for (let index = 0; index < line.length;) {
+      if (line[index] !== '`') { index += 1; continue; }
+      let length = 1;
+      while (line[index + length] === '`') length += 1;
+      if (inlineCodeDelimiterLength === null) inlineCodeDelimiterLength = length;
+      else if (length === inlineCodeDelimiterLength) inlineCodeDelimiterLength = null;
+      index += length;
+    }
+  }
+  return fence === null && inlineCodeDelimiterLength === null;
+}
+
 export function parseMarkdownDocument(text) {
   if (typeof text !== 'string') throw new TypeError('Markdown source must be text.');
   const blocks = [];

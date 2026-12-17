@@ -14,10 +14,19 @@ const commandSettings = { allowed_commands: [{ id: 'synthetic_mcp', executable: 
   arguments_regex: `^${fixtureName.replaceAll('.', '\\.')}\$`, timeout_seconds: 20 }] };
 const observedSessions = [];
 let stoppedSessions = 0;
+const cancellation = new AbortController();
+let cancellationRequestedDuringCall = false;
 const nativePort = createMcpStdioProcessPort();
 const processPort = {
   start: async (...args) => { const session = await nativePort.start(...args); observedSessions.push(session); return session; },
-  writeLine: (...args) => nativePort.writeLine(...args),
+  writeLine: async (...args) => {
+    await nativePort.writeLine(...args);
+    const request = JSON.parse(args[1]);
+    if (request.method === 'tools/call' && request.params?.arguments?.value === 'wait-for-cancel') {
+      cancellationRequestedDuringCall = true;
+      setImmediate(() => cancellation.abort());
+    }
+  },
   readLine: (...args) => nativePort.readLine(...args),
   stop: async (session) => { await nativePort.stop(session); stoppedSessions += 1; },
 };
@@ -36,12 +45,23 @@ const application = createMcpServerApplication({
 
 let passed = false;
 let response;
+let cancelled = false;
 try {
   const tools = await application.discoverTools('synthetic-mcp');
   const call = await application.callTool('synthetic-mcp', 'echo', { value: 'synthetic MCP response' });
   response = { listed: tools.map((tool) => tool.name), called: call.content?.[0]?.text };
   passed = response.listed?.[0] === 'echo' && response.called === 'synthetic MCP response';
   if (!passed) throw new Error('Synthetic MCP responses did not match the expected tool catalog and result.');
+  try {
+    await transport({ server: syntheticServer, signal: cancellation.signal, request: {
+      jsonrpc: '2.0', id: ++nextRequestId, method: 'tools/call',
+      params: { name: 'echo', arguments: { value: 'wait-for-cancel' } },
+    } });
+  } catch (error) {
+    if (error.name !== 'AbortError') throw error;
+    cancelled = cancellationRequestedDuringCall && cancellation.signal.aborted;
+  }
+  if (!cancelled) throw new Error('In-flight MCP cancellation did not reject with AbortError.');
 } finally {
   for (const session of observedSessions) {
     if (session.child.exitCode === null && session.child.signalCode === null) await nativePort.stop(session);
@@ -51,12 +71,12 @@ try {
 const evidence = {
   schemaVersion: 1,
   generatedAt: new Date().toISOString(),
-  passed: passed && observedSessions.length === 3 && stoppedSessions === observedSessions.length
+  passed: passed && cancelled && observedSessions.length === 4 && stoppedSessions === observedSessions.length
     && observedSessions.every((session) => session.child.exitCode !== null || session.child.signalCode !== null),
   runtime: { platform: process.platform, node: process.versions.node },
   transport: 'stdio JSON-RPC 2.0; no external network',
   observed: { toolsListed: response.listed, toolCallResult: response.called,
-    applicationCalledTool: passed, childProcessCount: observedSessions.length,
+    applicationCalledTool: passed, inFlightCallCancelled: cancelled, childProcessCount: observedSessions.length,
     stoppedProcessCount: stoppedSessions,
     childProcessesExited: observedSessions.every((session) => session.child.exitCode !== null || session.child.signalCode !== null) },
 };

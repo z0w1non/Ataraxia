@@ -1,3 +1,5 @@
+import { createTokenizerHttpBody } from '../domain/tokenizer-request.js';
+
 const tokenFields = new Set(['value', 'count', 'tokens']);
 const tokenFormats = new Set(['messages', 'lmstudio-sdk']);
 const endpointPathPattern = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/;
@@ -95,7 +97,7 @@ function sleep(milliseconds) {
 
 export function createLocalModelTokenCountAdapter({
   fetchImpl = globalThis.fetch, tokenizeWithSdk, timeoutMs = 15_000,
-  maxResponseBytes = 65_536, sleepImpl = sleep,
+  maxResponseBytes = 1_048_576, sleepImpl = sleep,
 } = {}) {
   if (typeof fetchImpl !== 'function' || typeof sleepImpl !== 'function') {
     throw new TypeError('Token count adapter requires fetch and sleep ports.');
@@ -117,7 +119,7 @@ export function createLocalModelTokenCountAdapter({
       return tokenizeWithSdk(profile, value, 60_000);
     }
     const endpoint = new URL(profile.token_count_path, config.api_server).href;
-    const body = typeof value === 'string' ? { prompt: value } : { messages: value };
+    const body = createTokenizerHttpBody(value);
     const serializedBody = JSON.stringify(body);
     if (Buffer.byteLength(serializedBody, 'utf8') > 8_388_608) throw new RangeError('Token count request exceeds 8 MiB.');
     let failure;

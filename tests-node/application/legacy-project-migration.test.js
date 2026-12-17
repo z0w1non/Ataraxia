@@ -92,3 +92,27 @@ test('migration apply copies only plan candidates and leaves conflicts untouched
   assert.deepEqual(result.copiedProjectNames, ['Alpha']);
   assert.equal(result.conflictCount, 1);
 });
+
+test('a later copy failure reports completed projects and stops before remaining projects', async () => {
+  const sourceRoot = path.resolve('old');
+  const destinationRoot = path.resolve('new');
+  const sourceProjects = ['Alpha', 'Beta', 'Gamma'].map((name) => ({
+    name, isDirectory: true, isSymbolicLink: false, fileCount: 1, byteLength: 2, sha256: 'a'.repeat(64),
+  }));
+  const scanProjects = async (root) => root === sourceRoot ? sourceProjects : [];
+  const plan = await createLegacyProjectMigrationPlanUseCase({ scanProjects })({ sourceRoot, destinationRoot });
+  const failure = Object.assign(new Error('copy failed'), { code: 'EACCES' });
+  const attempted = [];
+  const apply = createLegacyProjectMigrationApplyUseCase({ scanProjects, copyProject: async ({ project }) => {
+    attempted.push(project.name);
+    if (project.name === 'Beta') throw failure;
+  } });
+  await assert.rejects(apply({ sourceRoot, destinationRoot, expectedPlanSha256: plan.planSha256 }), (error) => {
+    assert.equal(error.code, 'MIGRATION_APPLY_INCOMPLETE');
+    assert.deepEqual(error.copiedProjectNames, ['Alpha']);
+    assert.equal(error.failedProjectName, 'Beta');
+    assert.equal(error.cause, failure);
+    return true;
+  });
+  assert.deepEqual(attempted, ['Alpha', 'Beta']);
+});

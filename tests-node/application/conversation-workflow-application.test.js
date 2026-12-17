@@ -1,19 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createConversationWorkflowApplication } from '../../src/application/conversation-workflow-application.js';
+import { createConversationWorkflowApplication as createWorkflowApplication } from '../../src/application/conversation-workflow-application.js';
+
+const createConversationWorkflowApplication = (options = {}) => createWorkflowApplication({ now: () => 0, ...options });
 
 function setup(runWorkflow, lifecycle = {}) {
   const calls = [];
   const forwardedSelections = [];
   const conversationApplication = {
+    async getConversation() { calls.push(['get-conversation']); return { entries: [] }; },
     async addRequest(projectName, sessionId, body, options) {
       calls.push(['request', projectName, sessionId, body, options]);
       return { entries: [{ entry_id: 'request-1', kind: 'user_query', body, turn_status: 'running' }] };
     },
-    async addAssistantReport(projectName, sessionId, requestId, responseText, result) {
-      calls.push(['report', projectName, sessionId, requestId, responseText, result]);
+    async addAssistantReport(projectName, sessionId, requestId, responseText, result, generationMetadata) {
+      calls.push(['report', projectName, sessionId, requestId, responseText, result, generationMetadata]);
       return { entries: [{ entry_id: 'request-1', kind: 'user_query', turn_status: 'completed',
-        response_candidates: [{ id: 'candidate-1', response_text: responseText }], active_candidate_id: 'candidate-1' },
+        response_candidates: [{ id: 'candidate-1', response_text: responseText, generation_metadata: generationMetadata }], active_candidate_id: 'candidate-1' },
         { entry_id: 'report-1', kind: 'assistant_report', body: responseText }] };
     },
     async setCandidateSnapshot(...args) {
@@ -25,7 +28,7 @@ function setup(runWorkflow, lifecycle = {}) {
     },
   };
   const executeWorkflow = async (input) => {
-    calls.push(['workflow', input.projectName, input.sessionId, input.request, input.onPromptInspectionEvent]);
+    calls.push(['workflow', input.projectName, input.sessionId, input.request, input.onPromptInspectionEvent, input.mediaAttachments]);
     forwardedSelections.push(input.referenceAttachments);
     return runWorkflow(input);
   };
@@ -49,6 +52,37 @@ test('records a request, executes the workflow, and persists the Reporter answer
   assert.deepEqual(calls.map(([kind]) => kind), ['request', 'workflow', 'report']);
   assert.equal(calls[1][4], onPromptInspectionEvent);
   assert.deepEqual(calls[2][5], { task: { name: 'session-a' }, state: { phase: 'Complete' } });
+});
+
+test('persists bounded monotonic workflow duration only after a completed run', async () => {
+  const ticks = [100, 145.6];
+  const { calls, execute } = setup(async () => ({
+    response_text: '回答', task: { name: 'session-a' }, state: { phase: 'Complete' },
+  }), { now: () => ticks.shift() });
+  const result = await execute({ projectName: 'Research', sessionId: 'session-a', request: '質問' });
+  assert.deepEqual(calls[2][6], { elapsed_ms: 46 });
+  assert.deepEqual(result.conversation.entries[0].response_candidates[0].generation_metadata, { elapsed_ms: 46 });
+});
+
+test('does not persist generation duration when workflow fails or remains incomplete', async () => {
+  const ticks = [100, 140, 200, 260];
+  const { calls, execute } = setup(async ({ request }) => request === 'failure'
+    ? Promise.reject(new Error('failed'))
+    : { complete: false, state: { phase: 'Worker' }, task: {} }, { now: () => ticks.shift() });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: 'failure' }), /failed/u);
+  await execute({ projectName: 'Research', sessionId: 'session-a', request: 'incomplete' });
+  assert.equal(calls.some(([kind]) => kind === 'report'), false);
+});
+
+test('persists selected media paths on the request and forwards them to Workflow without binary data', async () => {
+  const selected = ['images/reference.png', 'audio/sample.wav'];
+  const { calls, execute } = setup(async (input) => {
+    assert.deepEqual(input.mediaAttachments, selected);
+    return { response_text: '確認しました', task: {}, state: {} };
+  });
+  await execute({ projectName: 'Research', sessionId: 'session-a', request: '添付を確認', mediaAttachments: selected });
+  assert.deepEqual(calls[0][4].attachments, selected);
+  assert.deepEqual(calls[1][5], selected);
 });
 
 test('resumes the existing running conversation request and appends its report only after workflow completion', async () => {
@@ -131,17 +165,20 @@ test('rejects attachments on Reporter continuation before querying or saving', a
 });
 
 test('captures request and completed snapshots around the workflow and links the response candidate', async () => {
+  const ticks = [0, 8];
   const { calls, execute } = setup(async () => ({ response_text: 'Answer', task: {}, state: {} }), {
+    now: () => ticks.shift(),
     captureBaseSnapshot: async (input) => { calls.push(['base-snapshot', input.requestId, input.requestIndex]); },
     captureCompletedSnapshot: async (input) => {
-      calls.push(['completed-snapshot', input.requestId, input.requestIndex, input.responseCandidateId]);
+      calls.push(['completed-snapshot', input.requestId, input.requestIndex, input.responseCandidateId, input.generationMetadata]);
       return { manifest_name: 'snapshot-completed-00000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json', snapshot_revision: 2 };
     },
   });
   const result = await execute({ projectName: 'Research', sessionId: 'session-a', request: 'Question' });
   assert.deepEqual(calls.map(([kind]) => kind), ['request', 'base-snapshot', 'workflow', 'report', 'completed-snapshot', 'candidate-snapshot']);
   assert.deepEqual(calls[1], ['base-snapshot', 'request-1', 0]);
-  assert.deepEqual(calls[4], ['completed-snapshot', 'request-1', 0, 'candidate-1']);
+  assert.deepEqual(calls[4], ['completed-snapshot', 'request-1', 0, 'candidate-1', { elapsed_ms: 8 }]);
+  assert.deepEqual(calls[4][4], { elapsed_ms: 8 });
   assert.equal(calls[5][5], 'snapshot-completed-00000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json');
   assert.equal(result.snapshot_saved, true);
 });
@@ -179,6 +216,33 @@ test('restores the captured base snapshot after workflow failure while retaining
   assert.deepEqual(calls.at(-1), ['restore-base', 'request-1', 0]);
 });
 
+test('停止要求は実行へ伝播し、依頼を停止状態にして基準を復元する', async () => {
+  const controller = new AbortController();
+  const { calls, execute } = setup(async ({ signal }) => {
+    assert.equal(signal, controller.signal);
+    controller.abort();
+    signal.throwIfAborted();
+  }, {
+    captureBaseSnapshot: async () => { calls.push(['base-snapshot']); },
+    restoreFailedExecution: async () => { calls.push(['restore-base']); },
+  });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: '依頼', signal: controller.signal }),
+    { name: 'AbortError' });
+  assert.deepEqual(calls.map(([kind]) => kind), ['request', 'base-snapshot', 'workflow', 'status', 'restore-base']);
+  assert.equal(calls.find(([kind]) => kind === 'status').at(-1), 'stopped');
+});
+
+test('子プロセスの終了が未確認なら基準復元を開始しない', async () => {
+  const controller = new AbortController();
+  const error = Object.assign(new Error('Process tree did not close.'), { code: 'PROCESS_TERMINATION_UNCONFIRMED' });
+  const { calls, execute } = setup(async () => { controller.abort(); throw error; }, {
+    captureBaseSnapshot: async () => {}, restoreFailedExecution: async () => { calls.push(['restore-base']); },
+  });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: '依頼', signal: controller.signal }), error);
+  assert.equal(calls.find(([kind]) => kind === 'status').at(-1), 'failed');
+  assert.equal(calls.some(([kind]) => kind === 'restore-base'), false);
+});
+
 test('reports both workflow and recovery errors when base snapshot restoration fails', async () => {
   const recoveryError = new Error('synthetic recovery failure');
   const { calls, execute } = setup(async () => { throw new Error('synthetic workflow failure'); }, {
@@ -203,6 +267,108 @@ test('persists selected document paths and hashes and forwards the immutable sel
     referenceAttachments: selection, referenceAttachmentHashes: hashes });
   assert.deepEqual(calls[0][4], { referenceAttachments: selection, referenceAttachmentHashes: hashes });
   assert.deepEqual(forwardedSelections[0], { paths: selection, expectedSourceHashes: hashes });
+});
+
+test('regenerates only the latest completed query with its saved attachments and rolls back on failure', async () => {
+  const previousCandidate = { id: 'candidate-old', response_text: '前の回答',
+    manifest: 'snapshot-completed-20261215-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json', snapshot_revision: 2 };
+  const original = { entries: [
+    { entry_id: 'request-1', kind: 'user_query', body: '最新の依頼', turn_status: 'completed',
+      active_candidate_id: previousCandidate.id, response_candidates: [previousCandidate],
+      attachments: ['media/photo.png'], reference_attachments: ['docs/brief.md'],
+      reference_attachment_hashes: { 'docs/brief.md': 'a'.repeat(64) } },
+    { entry_id: 'report-1', kind: 'assistant_report', body: '前の回答' },
+  ] };
+  const calls = [];
+  const conversationApplication = {
+    async getConversation() { calls.push(['get']); return structuredClone(original); },
+    async addRequest(_project, _session, body, options) {
+      calls.push(['replace', body, options]);
+      return { entries: [{ ...original.entries[0], body, turn_status: 'running' }] };
+    },
+    async addAssistantReport() { throw new Error('report must not persist after failed regeneration'); },
+    async updateRequestStatus() { calls.push(['status']); },
+  };
+  const workflowError = new Error('workflow failed');
+  const execute = createConversationWorkflowApplication({ conversationApplication,
+    executeWorkflow: async () => { calls.push(['workflow']); throw workflowError; },
+    captureBaseSnapshot: async () => { calls.push(['capture-base']); },
+    hasRegeneratedCandidateSnapshot: async (input) => input.candidateId === previousCandidate.id
+      && input.manifestName === previousCandidate.manifest && input.snapshotRevision === previousCandidate.snapshot_revision,
+    restoreRegeneratedExecution: async (input) => { calls.push(['rollback', input]); },
+  });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: '最新の依頼',
+    regenerate: { entryIndex: 0, requestId: 'request-1', expectedBody: '最新の依頼' } }), (error) => error === workflowError);
+  assert.deepEqual(calls.map(([kind]) => kind), ['get', 'replace', 'capture-base', 'workflow', 'rollback']);
+  assert.equal(calls[1][2].replaceLatest, true);
+  assert.deepEqual(calls[1][2].attachments, ['media/photo.png']);
+  assert.deepEqual(calls[1][2].referenceAttachments, ['docs/brief.md']);
+  assert.deepEqual(calls[1][2].referenceAttachmentHashes, { 'docs/brief.md': 'a'.repeat(64) });
+  assert.equal(calls[4][1].previousConversation.entries[0].active_candidate_id, previousCandidate.id);
+  assert.equal(calls[4][1].previousConversation.entries[1].body, '前の回答');
+});
+
+test('rejects stale, nonlatest, incomplete, or nontransactional regeneration before modifying the conversation', async () => {
+  let writes = 0;
+  const current = { entries: [
+    { entry_id: 'request-old', kind: 'user_query', body: '以前', turn_status: 'completed' },
+    { entry_id: 'request-latest', kind: 'user_query', body: '最新', turn_status: 'running' },
+  ] };
+  const conversationApplication = {
+    async getConversation() { return structuredClone(current); },
+    async addRequest() { writes += 1; throw new Error('must not write'); },
+    async addAssistantReport() {}, async updateRequestStatus() { writes += 1; },
+  };
+  const execute = createConversationWorkflowApplication({ conversationApplication,
+    executeWorkflow: async () => { writes += 1; },
+    restoreRegeneratedExecution: async () => { writes += 1; },
+  });
+  for (const regenerate of [
+    { entryIndex: 0, requestId: 'request-old', expectedBody: '以前' },
+    { entryIndex: 1, requestId: 'request-latest', expectedBody: 'changed' },
+    { entryIndex: 1, requestId: 'request-latest', expectedBody: '最新' },
+  ]) {
+    await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: regenerate.expectedBody,
+      regenerate }), /regeneration|latest|completed|changed|snapshot/iu);
+  }
+  assert.equal(writes, 0);
+});
+
+test('rolls back regeneration when the workflow returns an incomplete result', async () => {
+  const calls = [];
+  const candidate = { id: 'candidate-old', manifest: 'snapshot-completed-20261215-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.json', snapshot_revision: 1 };
+  const conversation = { entries: [{ entry_id: 'request-1', kind: 'user_query', body: 'Retry', turn_status: 'completed',
+    active_candidate_id: candidate.id, response_candidates: [candidate] }] };
+  const execute = createConversationWorkflowApplication({
+    conversationApplication: {
+      async getConversation() { return structuredClone(conversation); },
+      async addRequest() { calls.push('replace'); return { entries: [{ ...conversation.entries[0] }] }; },
+      async addAssistantReport() { calls.push('report'); }, async updateRequestStatus() { calls.push('status'); },
+    },
+    captureBaseSnapshot: async () => calls.push('capture'),
+    hasRegeneratedCandidateSnapshot: async () => true,
+    executeWorkflow: async () => ({ complete: false, response_text: '', state: {}, task: {} }),
+    restoreRegeneratedExecution: async () => calls.push('rollback'),
+  });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: 'Retry',
+    regenerate: { entryIndex: 0, requestId: 'request-1', expectedBody: 'Retry' } }), { code: 'CONVERSATION_REGENERATION_INCOMPLETE' });
+  assert.deepEqual(calls, ['replace', 'capture', 'rollback']);
+});
+
+test('refuses regeneration before replacement when the prior response snapshot is missing', async () => {
+  let writes = 0;
+  const candidate = { id: 'candidate-old', manifest: 'snapshot-completed-20261215-cccccccccccccccccccccccccccccccc.json', snapshot_revision: 1 };
+  const conversationApplication = {
+    async getConversation() { return { entries: [{ entry_id: 'request-1', kind: 'user_query', body: 'Retry', turn_status: 'completed',
+      active_candidate_id: candidate.id, response_candidates: [candidate] }] }; },
+    async addRequest() { writes += 1; }, async addAssistantReport() {}, async updateRequestStatus() { writes += 1; },
+  };
+  const execute = createConversationWorkflowApplication({ conversationApplication,
+    executeWorkflow: async () => { writes += 1; }, hasRegeneratedCandidateSnapshot: async () => false,
+    restoreRegeneratedExecution: async () => { writes += 1; } });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: 'Retry',
+    regenerate: { entryIndex: 0, requestId: 'request-1', expectedBody: 'Retry' } }), { code: 'CONVERSATION_REGENERATION_SNAPSHOT_MISSING' });
+  assert.equal(writes, 0);
 });
 
 test('prevents overlapping requests for the same session while allowing other sessions', async () => {
@@ -237,4 +403,66 @@ test('project deletion waits for no workflow and blocks new workflows until its 
 test('requires conversation and workflow ports at composition time', () => {
   assert.throws(() => createConversationWorkflowApplication({}), /conversation application/i);
   assert.throws(() => createConversationWorkflowApplication({ conversationApplication: {} }), /workflow/i);
+});
+
+for (const status of ['failed', 'stopped', 'interrupted']) {
+  test(`restarts a ${status} request only from its verified base without duplicating the query`, async () => {
+    const calls = [];
+    const entry = { entry_id: 'request-existing', kind: 'user_query', body: 'Original', turn_status: status };
+    const conversationApplication = {
+      async getConversation() { return { entries: [structuredClone(entry)] }; },
+      async addRequest() { throw new Error('duplicate request'); },
+      async updateRequestStatus(_project, _session, _id, next) { entry.turn_status = next; },
+      async addAssistantReport(_project, _session, id) { calls.push(['report', id]); return { entries: [entry] }; },
+    };
+    const execute = createConversationWorkflowApplication({ conversationApplication,
+      hasBaseSnapshot: async () => true,
+      isAtBaseSnapshot: async (identity) => { calls.push(['verify', identity.requestIndex]); return true; },
+      executeWorkflow: async (input) => { calls.push(['execute', input.request, input.resume]);
+        return { complete: true, response_text: 'Answer' }; },
+    });
+    const result = await execute({ projectName: 'Research', sessionId: 'session-a', request: 'Original', resume: true });
+    assert.equal(result.response_text, 'Answer');
+    assert.deepEqual(calls, [['verify', 0], ['execute', 'Original', undefined], ['report', 'request-existing']]);
+  });
+}
+
+test('refuses to restart a failed request when the base differs or cannot be verified', async () => {
+  const entry = { entry_id: 'request-existing', kind: 'user_query', body: 'Original', turn_status: 'failed' };
+  const execute = createConversationWorkflowApplication({
+    conversationApplication: {
+      async getConversation() { return { entries: [entry] }; },
+      async addRequest() { throw new Error('duplicate request'); },
+      async updateRequestStatus() { throw new Error('status must remain unchanged'); },
+      async addAssistantReport() { throw new Error('report must not be saved'); },
+    },
+    hasBaseSnapshot: async () => true, isAtBaseSnapshot: async () => false,
+    executeWorkflow: async () => { throw new Error('workflow must not run'); },
+  });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: 'Original', resume: true }),
+    { code: 'CONVERSATION_RETRY_BASE_MISMATCH' });
+  assert.equal(entry.turn_status, 'failed');
+});
+
+test('rejects a stale retry identity before changing status or starting work', async () => {
+  const entry = { entry_id: 'current', kind: 'user_query', body: 'Original', turn_status: 'failed' };
+  const forbidden = async () => { throw new Error('unexpected side effect'); };
+  const execute = createConversationWorkflowApplication({ conversationApplication: {
+    getConversation: async () => ({ entries: [entry] }), addRequest: forbidden,
+    updateRequestStatus: forbidden, addAssistantReport: forbidden,
+  }, hasBaseSnapshot: async () => true, isAtBaseSnapshot: async () => true, executeWorkflow: forbidden });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: 'Original',
+    retryRequest: { entryIndex: 0, requestId: 'stale', expectedBody: 'Original' } }),
+  { code: 'CONVERSATION_RETRY_IDENTITY_MISMATCH' });
+  assert.equal(entry.turn_status, 'failed');
+});
+
+test('rejects retry attachment overrides before reading or changing conversation state', async () => {
+  const forbidden = async () => { throw new Error('unexpected side effect'); };
+  const execute = createConversationWorkflowApplication({ conversationApplication: {
+    getConversation: forbidden, addRequest: forbidden, updateRequestStatus: forbidden, addAssistantReport: forbidden,
+  }, executeWorkflow: forbidden });
+  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: 'Original',
+    retryRequest: { entryIndex: 0, requestId: 'current', expectedBody: 'Original' }, mediaAttachments: ['other.png'] }),
+  { code: 'CONVERSATION_RETRY_INVALID' });
 });

@@ -47,6 +47,51 @@ test('runs an approved command without a shell in the assigned workspace and bou
   assert.equal(result.stderr, 'warning');
 });
 
+test('停止信号は実行中の子ツリーを終了し、終了を待ってから拒否する', async () => {
+  const child = childFixture();
+  const controller = new AbortController();
+  const terminated = [];
+  const runner = createNodeProcessRunner({ platform: 'linux', spawnProcess: () => child,
+    terminateProcessTree: async (target) => { terminated.push(target); queueMicrotask(() => child.emit('close', null, 'SIGTERM')); } });
+  const running = runner.run({ id: 'slow', executable: 'tool', arguments: [], timeout_seconds: 5 }, '/workspace', { signal: controller.signal });
+  const rejected = assert.rejects(running, { name: 'AbortError' });
+  controller.abort();
+  await rejected;
+  assert.deepEqual(terminated, [child]);
+  let spawned = false;
+  const neverStart = createNodeProcessRunner({ platform: 'linux', spawnProcess: () => { spawned = true; return child; } });
+  await assert.rejects(neverStart.run({ id: 'slow', executable: 'tool', arguments: [], timeout_seconds: 5 }, '/workspace',
+    { signal: controller.signal }), { name: 'AbortError' });
+  assert.equal(spawned, false);
+});
+
+test('終了できない子プロセスは未確認として報告する', async () => {
+  const child = childFixture();
+  const controller = new AbortController();
+  const runner = createNodeProcessRunner({ platform: 'linux', spawnProcess: () => child,
+    terminateProcessTree: async () => { throw new Error('termination failed'); } });
+  const running = runner.run({ id: 'slow', executable: 'tool', arguments: [], timeout_seconds: 5 }, '/workspace',
+    { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(running, { code: 'PROCESS_TERMINATION_UNCONFIRMED' });
+  child.emit('close', null, 'SIGTERM');
+});
+
+test('親が先に終了しても子ツリーの停止確認を待つ', async () => {
+  const child = childFixture();
+  const controller = new AbortController();
+  let failTermination;
+  const runner = createNodeProcessRunner({ platform: 'linux', spawnProcess: () => child,
+    terminateProcessTree: () => new Promise((_, reject) => { failTermination = reject; }) });
+  const running = runner.run({ id: 'slow', executable: 'tool', arguments: [], timeout_seconds: 5 }, '/workspace',
+    { signal: controller.signal });
+  controller.abort();
+  await Promise.resolve();
+  child.emit('close', null, 'SIGTERM');
+  failTermination(new Error('descendant still running'));
+  await assert.rejects(running, { code: 'PROCESS_TERMINATION_UNCONFIRMED' });
+});
+
 test('terminates a command after its configured timeout and reports the timeout', async () => {
   const child = childFixture();
   const terminated = [];

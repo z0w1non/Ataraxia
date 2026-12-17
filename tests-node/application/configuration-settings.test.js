@@ -1,6 +1,56 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+
+test('既定プロジェクト参照の改名は最新設定を保ち、無関係な設定を書き込まない', async () => {
+  const saves = [];
+  const settings = createConfigurationSettings({ initial: { project_name: 'Alpha', gui: { theme: 'dark' } },
+    defaults: { project_name: 'Alpha', gui: { theme: 'system' } }, save: async (value) => saves.push(value) });
+  await settings.set('gui.theme', 'light');
+  await settings.renameProjectReference('alpha', 'Beta');
+  assert.deepEqual(settings.get(), { project_name: 'Beta', gui: { theme: 'light' } });
+  await settings.renameProjectReference('Other', 'Next');
+  assert.equal(saves.length, 2);
+  await assert.rejects(settings.renameProjectReference('Beta', '../unsafe'), TypeError);
+  assert.equal(saves.length, 2);
+});
 import { createConfigurationSettings, mergeApplicationConfig } from '../../src/application/configuration-settings.js';
+
+test('同時設定更新と初期化は受付順に保存し失敗後も後続を実行する', async () => {
+  const defaults = { core_workflow_enabled: true, json_retry_limit: 3 };
+  let persisted = structuredClone(defaults);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let writes = 0;
+  const settings = createConfigurationSettings({ initial: persisted, defaults, readCurrent: () => persisted,
+    save: async (candidate) => { if (++writes === 1) await gate; persisted = structuredClone(candidate); } });
+  const first = settings.set('core_workflow_enabled', false);
+  const second = settings.set('json_retry_limit', 7);
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual(persisted, { core_workflow_enabled: false, json_retry_limit: 7 });
+  await Promise.all([settings.reset(), settings.set('json_retry_limit', 9)]);
+  assert.deepEqual(persisted, { core_workflow_enabled: true, json_retry_limit: 9 });
+  const failing = createConfigurationSettings({ initial: persisted, defaults, readCurrent: () => persisted,
+    save: async (candidate) => { if (candidate.json_retry_limit === 11) throw new Error('disk failure'); persisted = structuredClone(candidate); } });
+  const failed = failing.set('json_retry_limit', 11);
+  const next = failing.set('core_workflow_enabled', false);
+  await assert.rejects(failed, /disk failure/u);
+  await next;
+  assert.deepEqual(persisted, { core_workflow_enabled: false, json_retry_limit: 9 });
+});
+
+test('専用設定の更新も汎用設定と同じ保存順を使い不正な変換は保存しない', async () => {
+  let persisted = { core_workflow_enabled: true, gui: { theme: 'system' } };
+  let writes = 0;
+  const settings = createConfigurationSettings({ initial: persisted, defaults: persisted, readCurrent: () => persisted,
+    save: async (candidate) => { writes++; await Promise.resolve(); persisted = structuredClone(candidate); } });
+  await Promise.all([settings.update((current) => ({ ...current, gui: { theme: 'dark' } })),
+    settings.set('core_workflow_enabled', false)]);
+  assert.deepEqual(persisted, { core_workflow_enabled: false, gui: { theme: 'dark' } });
+  await assert.rejects(settings.update(() => null), /object/u);
+  assert.equal(writes, 2);
+  assert.deepEqual(settings.get(), persisted);
+});
 
 test('保存済み設定が欠けていても初期値を補完し、利用者値は保持する', () => {
   assert.deepEqual(mergeApplicationConfig({ gui: { recent_sessions_max: 5 }, context_compression: { enabled: true, target_tokens: 512 } },
@@ -68,4 +118,37 @@ test('不明なキーや型不一致を保存前に拒否する', async () => {
   await assert.rejects(settings.set('gui_theme', 1), /invalid/u);
   await assert.rejects(settings.set('mcp_servers', []), /dedicated settings editor/u);
   assert.equal(writes, 0);
+});
+
+test('KoboldCpp startup_parametersだけは専用JSON設定として構造検証後に更新できる', async () => {
+  let persisted = { koboldcpp: { startup_parameters: [{ name: 'threads', value: 4 }], request_parameters: {} },
+    integrations: { mcp_servers: [] } };
+  const settings = createConfigurationSettings({ initial: structuredClone(persisted), defaults: structuredClone(persisted),
+    readCurrent: () => persisted, save: async (candidate) => { persisted = structuredClone(candidate); } });
+
+  const updated = await settings.set('koboldcpp.startup_parameters', [
+    { name: 'threads', value: 8 }, { name: 'usemlock', value: true },
+  ]);
+  assert.deepEqual(updated.koboldcpp.startup_parameters, [
+    { name: 'threads', value: 8 }, { name: 'usemlock', value: true },
+  ]);
+  await assert.rejects(settings.set('koboldcpp.startup_parameters', [{ name: 'bad flag', value: 1 }]), /invalid/u);
+  await assert.rejects(settings.set('integrations.mcp_servers', []), /dedicated settings editor/u);
+});
+
+test('最近のセッション表示数は画面と同じ0から100の整数だけを保存する', async () => {
+  let persisted = { gui: { recent_sessions_max: 10 } };
+  let writes = 0;
+  const settings = createConfigurationSettings({ initial: persisted, defaults: persisted,
+    readCurrent: () => persisted, save: async (value) => { writes++; persisted = structuredClone(value); } });
+  for (const value of [-1, 101, 1.5, null, '10', NaN]) {
+    await assert.rejects(settings.set('gui.recent_sessions_max', value), /invalid/u);
+  }
+  assert.equal(writes, 0);
+  assert.equal(persisted.gui.recent_sessions_max, 10);
+  for (const value of [0, 100]) {
+    await settings.set('gui.recent_sessions_max', value);
+    assert.equal(persisted.gui.recent_sessions_max, value);
+  }
+  assert.equal(writes, 2);
 });

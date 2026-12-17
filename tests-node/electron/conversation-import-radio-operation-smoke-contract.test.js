@@ -2,8 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
+async function readImportSmokeSources() {
+  return (await Promise.all([
+    readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/electron/gui-smoke-conversation-import.js', import.meta.url), 'utf8'),
+  ])).join('\n');
+}
+
+test('会話取込の保存と候補選択は表示版と非表示版で共通検査する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
+  assert.ok((main.match(/inspectConversationImports\.toString\(\)/gu) ?? []).length >= 2);
+  assert.match(runner, /conversationImports\?\.passed/u);
+});
+
 test('会話取込smokeはradioのchecked値を直書きせず実コントロールを操作する', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = await readImportSmokeSources();
   const start = source.indexOf('const zipChoiceInput =');
   assert.notEqual(start, -1, 'ZIP会話選択radioを取得してください');
   const end = source.indexOf(';', source.indexOf('const chatGptZipChoiceSelected', start));
@@ -22,12 +36,12 @@ test('会話取込smokeはradioのchecked値を直書きせず実コントロー
 });
 
 test('アーカイブ済み会話の取込結果は通常一覧buttonではなく保存sessionから確認する', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = await readImportSmokeSources();
   const start = source.indexOf('const importedSessionDeadline = Date.now() + 5000;');
   const end = source.indexOf('const sillyTavernJsonlImportButton', start);
   assert.ok(start >= 0 && end > start, 'Open WebUIの取込直後に保存Sessionを確認してください');
   const flow = source.slice(start, end);
-  assert.match(flow, /window\.ataraxia\.sessions\.list\(\$\{JSON\.stringify\(smokeName\)\}\)/u,
+  assert.match(flow, /window\.ataraxia\.sessions\.list\(projectName\)/u,
     'archived:trueのSessionは通常一覧に表示されないため、保存済みSessionの一覧から確認してください');
   assert.match(flow, /\.find\(\(session\) => session\.title === 'Imported smoke' && session\.archived === true\)/u,
     'タイトルとarchived flagを保存metadataから照合してください');
@@ -38,7 +52,7 @@ test('アーカイブ済み会話の取込結果は通常一覧buttonではな�
 });
 
 test('SillyTavern JSONLをprojectの会話import画面から保存し読戻す', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = await readImportSmokeSources();
   assert.ok(source.includes("format: 'jsonl', content: [JSON.stringify({ user_name: 'Smoke User', character_name: 'Smoke Character' })"),
     '合成SillyTavern JSONL入力をconversation import file adapterへ追加してください');
   assert.ok(source.includes('const sillyTavernJsonlImportButton = branchRow?.querySelector'),
@@ -52,7 +66,7 @@ test('SillyTavern JSONLをprojectの会話import画面から保存し読戻す',
 });
 
 test('Ataraxia JSONLをprojectの会話import画面から保存し読戻す', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = await readImportSmokeSources();
   assert.ok(source.includes("format: 'jsonl', content: [JSON.stringify({ schema_version: 1, artifact_type: 'ataraxia_conversation_export',"),
     'Ataraxia JSONL export fixtureをconversation import adapterへ追加してください');
   assert.ok(source.includes('const ataraxiaJsonlImportButton = branchRow?.querySelector'),
@@ -66,7 +80,7 @@ test('Ataraxia JSONLをprojectの会話import画面から保存し読戻す', as
 });
 
 test('LibreChat recursive JSONをproject import画面から保存し選択枝を読戻す', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = await readImportSmokeSources();
   assert.ok(source.includes("conversationId: 'libre-chat-smoke', title: 'LibreChat GUI smoke', recursive: true"),
     '分岐を持つ合成LibreChat exportをconversation import adapterへ追加してください');
   assert.ok(source.includes('const libreChatJsonImportButton = branchRow?.querySelector'),

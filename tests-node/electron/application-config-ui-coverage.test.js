@@ -10,6 +10,11 @@ const html = readFileSync(path.join(root, 'src/electron/index.html'), 'utf8');
 const preload = readFileSync(path.join(root, 'src/electron/preload.cjs'), 'utf8');
 const main = readFileSync(path.join(root, 'src/electron/main.js'), 'utf8');
 const ipc = readFileSync(path.join(root, 'src/electron/project-ipc.js'), 'utf8');
+const projectUi = readFileSync(path.join(root, 'src/electron/project-ui.js'), 'utf8');
+
+test('最近のセッションの既定表示数は10件', () => {
+  assert.equal(defaults.gui.recent_sessions_max, 10);
+});
 
 function leafPaths(value, prefix = '', result = []) {
   for (const [key, item] of Object.entries(value)) {
@@ -27,15 +32,56 @@ test('初期設定の全項目が意味に沿った設定画面の入力経路�
     'core_workflow_enabled']) covered.add(pathValue);
   // KoboldCppは汎用config入力ではなく、検証・保存を備える専用モデル設定フォームで編集する。
   assert.match(html, /id="model-settings-form"/u);
+  const modelFieldControls = {
+    'koboldcpp.server.host': 'model-profile-host', 'koboldcpp.server.port': 'model-profile-port',
+    'koboldcpp.server.generate_path': 'model-profile-generate-path', 'koboldcpp.server.protocol': 'model-profile-protocol',
+    'koboldcpp.server.model_id': 'model-profile-model-id', 'koboldcpp.server.token_count_path': 'model-profile-token-path',
+    'koboldcpp.server.token_count_request_format': 'model-profile-token-format',
+    'koboldcpp.server.token_count_response_field': 'model-profile-token-field',
+    'koboldcpp.server.embedding_model_id': 'model-profile-embedding-id', 'koboldcpp.server.embedding_path': 'model-profile-embedding-path',
+    'koboldcpp.server.input_media_types': 'model-profile-media-types',
+    'koboldcpp.paths.install_directory': 'koboldcpp-install-directory',
+    'koboldcpp.paths.model_directory': 'koboldcpp-model-file-select', 'koboldcpp.paths.model_file': 'koboldcpp-model-file-list',
+    'koboldcpp.paths.transcription_model_file': 'koboldcpp-transcription-model-select',
+    'koboldcpp.paths.embedding_model_file': 'koboldcpp-embedding-model-select',
+    'koboldcpp.paths.executable': 'koboldcpp-executable', 'koboldcpp.startup_parameters': 'koboldcpp-startup-parameters',
+    'koboldcpp.release_tag': 'koboldcpp-release-tag', 'koboldcpp.sha256': 'koboldcpp-sha256',
+    'koboldcpp.thinking_enabled': 'model-thinking-enabled', 'koboldcpp.connection_profiles': 'model-profile-editor-form',
+    'koboldcpp.active_connection_profile_id': 'model-profile-select',
+    'koboldcpp.request_parameters.context_size': 'model-parameter-grid',
+    'koboldcpp.request_parameters.max_tokens': 'model-parameter-grid',
+    'koboldcpp.request_parameters.temperature': 'model-parameter-grid',
+    'koboldcpp.request_parameters.top_p': 'model-parameter-grid', 'koboldcpp.request_parameters.top_k': 'model-parameter-grid',
+    'koboldcpp.request_parameters.presence_penalty': 'model-parameter-grid',
+    'koboldcpp.request_parameters.frequency_penalty': 'model-parameter-grid',
+    'koboldcpp.request_parameters.repetition_penalty': 'model-parameter-grid',
+    'koboldcpp.request_parameters.seed': 'model-parameter-grid', 'koboldcpp.request_parameters.stop': 'model-parameter-stop',
+  };
+  for (const [pathValue, controlId] of Object.entries(modelFieldControls)) {
+    assert.match(html, new RegExp(`id="${controlId}"`), `KoboldCpp setting must have a visible editor: ${pathValue}`);
+  }
+  assert.match(html, /id="koboldcpp-startup-parameters"[^>]*data-config-path="koboldcpp\.startup_parameters"[^>]*data-config-format="json"/u);
+  assert.match(projectUi, /control\.dataset\.configFormat === 'json'[\s\S]*?JSON\.parse\(control\.value\)/u);
+  assert.match(main, /resolveKoboldCppRuntimePaths\(\{ configurationRoot,[\s\S]{0,100}settings: appConfig\.koboldcpp/u);
+  assert.match(main, /resolveInstalledKoboldCppExecutable\(manifest\.assetName\)/u);
+  assert.match(main, /getSettings: async \(\) => structuredClone\(appConfig\.koboldcpp\)/u);
+  assert.match(main, /release_tag: installation\.releaseTag, sha256: installation\.sha256/u);
+  assert.match(main, /configurationSettings\.update\(\(current\) => \{[\s\S]*?koboldcpp: \{ \.\.\.current\.koboldcpp, paths: \{ \.\.\.current\.koboldcpp\.paths, \.\.\.modelPaths \}/u,
+    'モデル設定保存は同じ設定取引を使い、実行ファイル設定を保持する');
   assert.match(main, /const modelSettings = appConfig\.koboldcpp/u);
-  assert.match(main, /saveSettings: async \(candidate\) => \{\s*await saveApplicationConfig\(\{ \.\.\.appConfig, koboldcpp: candidate \}\)/u);
+  assert.match(main, /saveSettings: async \(candidate\) => \{\s*await configurationSettings\.update/u);
   assert.match(main, /selection: appConfig\.gui\.theme/u);
   assert.match(main, /integrations\.web_search/u);
   assert.match(main, /integrations\.openapi_servers/u);
   assert.match(main, /readCurrent: \(\) => appConfig/u);
   assert.match(main, /saveApplicationConfig\(candidate\)/u);
-  for (const leaf of leafPaths(defaults.koboldcpp, 'koboldcpp')) covered.add(leaf);
-  for (const leaf of leafPaths(defaults)) assert.equal(covered.has(leaf), true, `Missing GUI setting: ${leaf}`);
+  for (const leaf of leafPaths(defaults.koboldcpp, 'koboldcpp')) {
+    assert.equal(Object.hasOwn(modelFieldControls, leaf), true, `Missing explicit KoboldCpp control mapping: ${leaf}`);
+  }
+  for (const leaf of leafPaths(defaults)) {
+    if (leaf.startsWith('koboldcpp.')) continue;
+    assert.equal(covered.has(leaf), true, `Missing GUI setting: ${leaf}`);
+  }
   assert.deepEqual(Object.keys(defaults.gui).sort(), ['auto_scroll', 'conversation_width', 'font_scale', 'recent_sessions_max', 'reduce_motion', 'theme'].sort());
   assert.deepEqual(Object.keys(defaults.integrations).sort(), ['mcp_servers', 'openapi_servers', 'web_search'].sort());
   for (const legacyKey of ['gui_theme', 'gui_font_scale', 'gui_conversation_width', 'gui_reduce_motion', 'gui_auto_scroll',

@@ -48,9 +48,12 @@ test('Chromiumアクセシビリティ証跡は未命名数とdialogの失敗数
       mainView: { inspectedCount: 27, unnamed: [{ role: 'button', backendDOMNodeId: 9001 }],
         navigationLandmarks: { count: 1, unnamedCount: 0 } },
       settingsView: { inspectedCount: 31, unnamed: [], navigationLandmarks: { count: 1, unnamedCount: 0 } },
-      expectedDialogIds: ['private-dialog-id'],
+      expectedDialogIds: ['private-dialog-id', 'conversationQueryEditDialog'],
       dialogs: [{ dialogCount: 1, dialogNames: [], unnamedDialogs: [{ backendDOMNodeId: 9002 }],
-        interactive: { inspectedCount: 5, unnamed: [{ backendDOMNodeId: 9003 }] } }],
+        interactive: { inspectedCount: 5, unnamed: [{ backendDOMNodeId: 9003 }] } },
+      { dialogCount: 0, dialogNames: [], unnamedDialogs: [], interactive: { inspectedCount: 1, unnamed: [] },
+        state: { classNames: ['project-agent-profile-dialog'], hidden: false, open: true, hasAriaLabelledby: true,
+          display: 'block', visibility: 'visible', hiddenAncestor: false, ariaHiddenAncestorCount: 0 } }],
       expectedConfirmationDialogIds: ['private-confirm-id'],
       confirmationDialogs: [{ initialFocusIsCancel: false, escapeCloses: true }],
     },
@@ -58,8 +61,32 @@ test('Chromiumアクセシビリティ証跡は未命名数とdialogの失敗数
   assert.equal(summarized.chromiumAccessibilityAudit.mainView.unnamedCount, 1);
   assert.equal(summarized.chromiumAccessibilityAudit.dialogs[0].unnamedDialogCount, 1);
   assert.equal(summarized.chromiumAccessibilityAudit.dialogs[0].interactive.unnamedCount, 1);
+  assert.deepEqual(summarized.chromiumAccessibilityAudit.missingDialogIndexes, [1]);
+  assert.equal(summarized.chromiumAccessibilityAudit.invalidDialogDetails.find((dialog) => dialog.index === 1)?.classNames[0], 'project-agent-profile-dialog');
+  assert.equal(summarized.chromiumAccessibilityAudit.invalidDialogDetails.find((dialog) => dialog.index === 1)?.open, true);
+  assert.deepEqual(summarized.chromiumAccessibilityAudit.invalidDialogIndexes, [0, 1]);
   assert.equal(summarized.chromiumAccessibilityAudit.confirmationDialogs[0].initialFocusIsCancel, false);
   assert.doesNotMatch(JSON.stringify(summarized), /9001|9002|9003|private-dialog-id|private-confirm-id/u);
+});
+
+test('巨大な失敗証跡でも会話編集・再生成の操作段階を保持する', () => {
+  const largeAudit = Object.fromEntries(Array.from({ length: 96 }, (_, index) => [`audit${index}`,
+    Array.from({ length: 32 }, () => ({ left: 10, right: 20, top: 30, bottom: 40, width: 10, height: 10 }))]));
+  const summarized = createGuiSmokeFailureDiagnostics({
+    failedChecks: { conversationQueryEditOperation: false, conversationQueryRegenerationOperation: false },
+    conversationQueryOperations: {
+      edit: { requestFound: true, initial: { targetFound: true, menuCreated: true, actionFound: false,
+        opened: false, initialized: false, closed: false, saved: false },
+        restored: { opened: false, initialized: false, closed: false, saved: false } },
+      regeneration: { menuShown: false, started: false, completed: false, stableRequestId: false,
+        priorCandidatesPreserved: false, newCandidateSelected: false },
+    },
+    largeAudit,
+  });
+  assert.equal(summarized.evidenceTruncated, true);
+  assert.deepEqual(summarized.conversationQueryOperations.edit.initial,
+    { targetFound: true, menuCreated: true, actionFound: false, opened: false, initialized: false, closed: false, saved: false });
+  assert.equal(summarized.conversationQueryOperations.regeneration.menuShown, false);
 });
 
 test('GUI失敗証跡はfocus先の安全な分類とcomposerレイアウト差分を残す', () => {

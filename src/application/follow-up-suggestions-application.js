@@ -1,8 +1,8 @@
 import { buildFollowUpSuggestionsPlan, validateFollowUpSuggestionsResponse } from '../domain/follow-up-suggestions.js';
 
-export function createFollowUpSuggestionsApplication({ getCompletionConfig, sendCompletion } = {}) {
-  if (typeof getCompletionConfig !== 'function' || typeof sendCompletion !== 'function') {
-    throw new TypeError('追加候補Applicationにはモデル設定とcompletion Portが必要です。');
+export function createFollowUpSuggestionsApplication({ getCompletionConfig, sendCompletion, now } = {}) {
+  if (typeof getCompletionConfig !== 'function' || typeof sendCompletion !== 'function' || typeof now !== 'function') {
+    throw new TypeError('追加候補Applicationにはモデル設定、completion Port、単調時計が必要です。');
   }
   const active = new Set();
   let disposed = false;
@@ -14,7 +14,7 @@ export function createFollowUpSuggestionsApplication({ getCompletionConfig, send
         throw new TypeError('追加候補のcancel signalが不正です。');
       }
       const controller = new AbortController();
-      const startedAt = performance.now();
+      const startedAt = now();
       const cancel = () => controller.abort(externalSignal.reason ?? new DOMException('Canceled', 'AbortError'));
       if (externalSignal?.aborted) cancel(); else externalSignal?.addEventListener('abort', cancel, { once: true });
       active.add(controller);
@@ -26,7 +26,7 @@ export function createFollowUpSuggestionsApplication({ getCompletionConfig, send
         const response = await sendCompletion(config, plan.request, { signal: controller.signal });
         controller.signal.throwIfAborted();
         return Object.freeze({ suggestions: validateFollowUpSuggestionsResponse(response),
-          elapsed_ms: Math.max(0, Math.round(performance.now() - startedAt)),
+          elapsed_ms: Math.max(0, Math.round(now() - startedAt)),
           model_id: plan.model_id, protocol: plan.protocol });
       } finally {
         active.delete(controller);

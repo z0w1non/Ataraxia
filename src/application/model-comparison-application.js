@@ -2,7 +2,7 @@ import { createModelComparisonPlan, normalizeModelComparisonResults } from '../d
 import { isCurrentRefinementSource } from '../domain/response-refinement.js';
 
 export function createModelComparisonApplication({ getConversation, getSettings, runProfile,
-  hashText, isSessionBusy = () => false, activeSessionRegistry = new Set(), now = () => performance.now() } = {}) {
+  hashText, isSessionBusy = () => false, activeSessionRegistry = new Set(), now } = {}) {
   if (typeof getConversation !== 'function' || typeof getSettings !== 'function'
       || typeof runProfile !== 'function' || typeof isSessionBusy !== 'function'
       || typeof hashText !== 'function' || !(activeSessionRegistry instanceof Set) || typeof now !== 'function') {

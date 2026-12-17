@@ -102,6 +102,20 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
     return { normalized, targetPath, info };
   }
 
+  async function inspectWorkspacePaths(workspaceRoot, relativePaths) {
+    if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot) || !Array.isArray(relativePaths)) {
+      throw new TypeError('Workspace path inspection requires an absolute root and relative paths.');
+    }
+    const rootInfo = await fileSystem.inspectPath(workspaceRoot);
+    if (!rootInfo?.isDirectory || rootInfo.isSymbolicLink) throw invalid('UNSAFE_WORKSPACE_PATH', 'Assigned workspace must be a real directory.');
+    const results = [];
+    for (const relativePath of relativePaths) {
+      const { normalized, info } = await inspectSafeTarget(workspaceRoot, relativePath);
+      results.push({ path: normalized, exists: Boolean(info) });
+    }
+    return results;
+  }
+
   async function prepareChanges(workspaceRoot, changes) {
     if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)) throw new TypeError('Workspace root must be an absolute path.');
     const rootInfo = await fileSystem.inspectPath(workspaceRoot);
@@ -550,5 +564,5 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
   }
 
   return Object.freeze({ prepareChanges, commitChanges, finalizeChanges, recoverChanges,
-    readWorkspaceFiles, readWorkspaceReferenceFiles, readExplicitWorkspaceAttachments });
+    readWorkspaceFiles, readWorkspaceReferenceFiles, readExplicitWorkspaceAttachments, inspectWorkspacePaths });
 }

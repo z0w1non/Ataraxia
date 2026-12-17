@@ -89,7 +89,7 @@ try {
   for (const profile of profiles) profile.port = port;
 
   const sendCompletion = createCompletionHttpAdapter({ timeoutMs: 3_000, maxResponseBytes: 65_536 });
-  const app = createModelComparisonApplication({ getConversation: async () => structuredClone(conversation),
+  const app = createModelComparisonApplication({ now: () => performance.now(), getConversation: async () => structuredClone(conversation),
     hashText: hashUtf8Sha256,
     getSettings: async () => structuredClone(settings), now: (() => { let value = 0; return () => value += 11; })(),
     runProfile: async (profile, request, { signal }) => {
@@ -113,7 +113,7 @@ try {
     && item.stream === false && !item.authorization_header_present), true);
   assert.equal(requests.some((item) => item.path === '/unselected'), false);
   const beforeRejectedSelection = requests.length;
-  const unsafeApp = createModelComparisonApplication({ getConversation: async () => structuredClone(conversation),
+  const unsafeApp = createModelComparisonApplication({ now: () => performance.now(), getConversation: async () => structuredClone(conversation),
     hashText: hashUtf8Sha256,
     getSettings: async () => ({ ...structuredClone(settings), connection_profiles: profiles.map((profile) => profile.id === 'unselected'
       ? { ...profile, host: 'example.com' } : profile) }), runProfile: async () => {

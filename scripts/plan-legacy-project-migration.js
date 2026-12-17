@@ -65,5 +65,11 @@ try {
   }
 } catch (error) {
   process.stderr.write(`${error.message}${error.actualPlanSha256 ? ` Current plan SHA-256: ${error.actualPlanSha256}` : ''}\n`);
+  if (error.code === 'MIGRATION_APPLY_INCOMPLETE') {
+    process.stderr.write(`MIGRATION_APPLY_INCOMPLETE:${JSON.stringify({
+      planSha256: error.planSha256, copiedProjectNames: error.copiedProjectNames,
+      failedProjectName: error.failedProjectName, cleanupMayBeRequired: true,
+    })}\n`);
+  }
   process.exitCode = 1;
 }

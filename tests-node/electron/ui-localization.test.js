@@ -5,6 +5,49 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createLocaleTextTranslator, createLocalizedTemplateTag, localizeStaticDocument } from '../../src/electron/ui-localization.js';
 
+test('旧画面の中立ラベルとツールチップは現行の翻訳経路で両言語を解決できる', async () => {
+  const read = async (file) => (await readFile(new URL(`../../${file}`, import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const [legacy, jaSource, enSource, literals] = await Promise.all([
+    'scripts/GuiLocalizedPresentation.ps1', 'locales/ja.json', 'locales/en.json',
+    'locales/electron-ui-static-en.json',
+  ].map(read));
+  const ja = JSON.parse(jaSource);
+  const en = JSON.parse(enSource);
+  const translate = createLocaleTextTranslator(ja, en, JSON.parse(literals));
+  const keys = [...new Set(legacy.match(/gui_[a-z0-9_]+/gu))];
+  const placeholders = (text) => [...text.matchAll(/\{\d+\}/gu)].map(([value]) => value).sort();
+  assert.ok(keys.length > 0);
+  for (const key of keys) {
+    assert.ok(typeof ja[key] === 'string' && ja[key].trim(), `日本語の文言がありません: ${key}`);
+    assert.ok(typeof en[key] === 'string' && en[key].trim(), `英語の文言がありません: ${key}`);
+    assert.deepEqual(placeholders(en[key]), placeholders(ja[key]), `書式引数: ${key}`);
+    const rendered = translate(ja[key]);
+    assert.equal(rendered, en[key], `英語表示がキーの文言と一致しません: ${key}`);
+    assert.doesNotMatch(rendered, /[ぁ-んァ-ン一-龯]/u, `英語の表示経路で未解決: ${key}`);
+    assert.deepEqual(placeholders(rendered), placeholders(ja[key]), `表示時の書式引数: ${key}`);
+  }
+});
+
+test('テーマ選択の実HTMLは英語表示でも選択IDと三つのラベルを保持する', async () => {
+  const read = (file) => readFile(new URL(`../../${file}`, import.meta.url), 'utf8');
+  const parse = (source) => JSON.parse(source.replace(/^\uFEFF/u, ''));
+  const [html, ja, en, literals] = await Promise.all(['src/electron/index.html', 'locales/ja.json',
+    'locales/en.json', 'locales/electron-ui-static-en.json'].map(read));
+  const select = html.match(/<select\b[^>]*id="gui-theme-select"[^>]*>([\s\S]*?)<\/select>/u)?.[1] ?? '';
+  const options = [...select.matchAll(/<option\s+value="([^"]+)"[^>]*>([^<]+)<\/option>/gu)]
+    .map(([, value, text]) => ({ value, data: text }));
+  let index = 0;
+  const document = { documentElement: {}, body: {}, querySelectorAll: () => [],
+    createTreeWalker: () => ({ nextNode: () => options[index++] ?? null }) };
+  localizeStaticDocument(document, 'en', parse(ja), parse(en), parse(literals));
+  assert.equal(document.documentElement.lang, 'en');
+  assert.deepEqual(options.map(({ value, data }) => [value, data]),
+    [['system', 'Use system setting'], ['light', 'Light'], ['dark', 'Dark']]);
+  const main = await read('src/electron/main.js');
+  assert.match(main, /Theme options did not retain their values and English labels/u,
+    '英語GUI smokeでも実際の選択肢を検査する');
+});
+
 test('日本語localeに一致するHTML文言だけを英語へ置き換え、前後空白を保持する', () => {
   const translate = createLocaleTextTranslator(
     { gui_ready: '準備完了', gui_project: 'プロジェクト' },
@@ -59,21 +102,42 @@ test('すでに対象言語の文言と空文字列は変更しない', () => {
   assert.equal(translate(''), '');
 });
 
+test('設定タブは同じ日本語を持つ別のキーに影響されず、選択言語の文言を表示する', async () => {
+  const read = async (file) => (await readFile(new URL(`../../${file}`, import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const [html, jaSource, enSource] = await Promise.all(['src/electron/index.html', 'locales/ja.json', 'locales/en.json'].map(read));
+  const ja = JSON.parse(jaSource), en = JSON.parse(enSource);
+  const tabs = [...html.matchAll(/<button\b[^>]*id="settings-tab-([^"]+)"[^>]*>([^<]+)<\/button>/gu)]
+    .map(([, id, text]) => ({ id, textContent: text, dataset: {}, getAttribute: () => null }));
+  for (const tab of tabs) {
+    const tag = html.match(new RegExp(`<button\\b[^>]*id="settings-tab-${tab.id}"[^>]*>`, 'u'))[0];
+    tab.dataset.i18n = tag.match(/data-i18n="([^"]+)"/u)?.[1];
+  }
+  const document = { documentElement: {}, body: {}, createTreeWalker: () => ({ nextNode: () => null }),
+    querySelectorAll: (selector) => selector === '[data-i18n]' ? tabs : [] };
+  localizeStaticDocument(document, 'en', ja, en);
+  assert.deepEqual(tabs.map(({ id, textContent }) => [id, textContent]), [
+    ['display', 'Display settings'], ['application', 'Application'], ['model-connection', 'Model connection'],
+    ['generation', 'Generation settings'], ['mcp', 'MCP server integration'],
+    ['command-policy', 'Global command permissions'], ['openapi', 'OpenAPI integration'], ['web-search', 'Web search settings'],
+  ]);
+  assert.ok(tabs.every(({ dataset }) => dataset.i18n && typeof ja[dataset.i18n] === 'string'));
+});
+
 test('静的Renderer文言とアクセシブルな名前を選択localeに合わせて更新する', () => {
-  const attributes = new Map([['aria-label', '準備完了ボタン'], ['placeholder', '入力してください']]);
+  const attributes = new Map([['aria-label', '準備完了ボタン'], ['placeholder', '入力してください'], ['data-tooltip', '操作の説明']]);
   const element = { hasAttribute: (name) => attributes.has(name), getAttribute: (name) => attributes.get(name),
     setAttribute: (name, value) => attributes.set(name, value) };
   const nodes = [{ data: '準備完了' }, { data: ' 日本語のみ ' }];
   let index = 0;
   const document = { documentElement: { lang: 'ja' }, body: {}, title: 'Ataraxia',
     createTreeWalker: () => ({ nextNode: () => nodes[index++] ?? null }),
-    querySelectorAll: () => [element] };
+    querySelectorAll: (selector) => selector === '[data-i18n]' ? [] : [element] };
   const translate = localizeStaticDocument(document, 'en',
-    { gui_ready: '準備完了', gui_button: '準備完了ボタン', gui_input: '入力してください' },
-    { gui_ready: 'Ready', gui_button: 'Ready button', gui_input: 'Enter text' }, { '日本語のみ': 'Japanese only' });
+    { gui_ready: '準備完了', gui_button: '準備完了ボタン', gui_input: '入力してください', gui_help: '操作の説明' },
+    { gui_ready: 'Ready', gui_button: 'Ready button', gui_input: 'Enter text', gui_help: 'Operation help' }, { '日本語のみ': 'Japanese only' });
   assert.equal(document.documentElement.lang, 'en');
   assert.deepEqual(nodes.map((node) => node.data), ['Ready', ' Japanese only ']);
-  assert.deepEqual([...attributes], [['aria-label', 'Ready button'], ['placeholder', 'Enter text']]);
+  assert.deepEqual([...attributes], [['aria-label', 'Ready button'], ['placeholder', 'Enter text'], ['data-tooltip', 'Operation help']]);
   assert.equal(typeof translate.translate, 'function');
   assert.equal(translate.translate('準備完了'), 'Ready');
 });
@@ -85,10 +149,20 @@ test('実際のja/en localeファイルから設定画面のラベルを解決�
     if (source.charCodeAt(0) === 0xfeff) source = source.slice(1);
     return JSON.parse(source);
   };
-  const [ja, en] = await Promise.all([loadLocale('ja'), loadLocale('en')]);
+  const [ja, en, html] = await Promise.all([
+    loadLocale('ja'), loadLocale('en'), readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8'),
+  ]);
   const translate = createLocaleTextTranslator(ja, en);
   assert.equal(translate(ja.gui_conversation_font_scale), en.gui_conversation_font_scale);
   assert.equal(translate(ja.gui_search_sessions), en.gui_search_sessions);
+  const searchElement = html.match(/<input\b(?=[^>]*id="project-session-search")[^>]*>/u)?.[0] ?? '';
+  const searchTooltip = searchElement.match(/\bdata-tooltip=(?:"([^"]*)"|'([^']*)')/u);
+  assert.ok(searchTooltip, 'セッション検索欄に共通Tooltipの文面を設定してください');
+  const tooltipAttribute = (searchTooltip[1] ?? searchTooltip[2]).replaceAll('&lt;', '<').replaceAll('&gt;', '>');
+  assert.equal(tooltipAttribute, ja.gui_search_syntax,
+    'セッション検索Tooltipは日本語localeの正本から翻訳可能な文字列を使ってください');
+  assert.equal(translate(tooltipAttribute), en.gui_search_syntax,
+    '実際のセッション検索Tooltipを英語localeへ変換してください');
 });
 
 test('英語の静的UI補完辞書が日本語固定の主要HTML文言を解決する', async () => {
@@ -116,9 +190,11 @@ test('英語の静的UI補完辞書が日本語固定の主要HTML文言を解�
   for (const fragment of staticJapaneseFragments) {
     assert.notEqual(translate(fragment), fragment, `Static HTML text is missing an English translation: ${fragment}`);
   }
-  for (const attribute of ['placeholder', 'title', 'aria-label']) {
-    const attributeValues = [...new Set([...html.matchAll(new RegExp(`${attribute}=[\"']([^\"']+)[\"']`, 'gu'))]
-      .map((match) => match[1]).filter((value) => /[ぁ-んァ-ン一-龯]/u.test(value)))];
+  for (const attribute of ['placeholder', 'title', 'aria-label', 'data-tooltip']) {
+    const attributeValues = [...new Set([...html.matchAll(new RegExp(`\\b${attribute}=(?:"([^"]*)"|'([^']*)')`, 'gu'))]
+      .map((match) => (match[1] ?? match[2]).replaceAll('&lt;', '<').replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"').replaceAll('&amp;', '&'))
+      .filter((value) => /[ぁ-んァ-ン一-龯]/u.test(value)))];
     for (const value of attributeValues) {
       assert.notEqual(translate(value), value, `Static HTML ${attribute} is missing an English translation: ${value}`);
     }

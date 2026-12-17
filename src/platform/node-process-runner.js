@@ -61,7 +61,9 @@ export function createNodeProcessRunner({ spawnProcess = spawn, now = () => perf
     throw new TypeError(`Process runner requires a supported platform, spawn, clock, and process termination ports. (platform: ${platform})`);
   }
 
-  async function run(command, workspaceDirectory) {
+  async function run(command, workspaceDirectory, { signal } = {}) {
+    if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('Process signal must be an AbortSignal.');
+    signal?.throwIfAborted();
     if (!command || typeof command.executable !== 'string' || !Array.isArray(command.arguments)
         || !Number.isSafeInteger(command.timeout_seconds) || command.timeout_seconds < 1 || command.timeout_seconds > 3600
         || typeof workspaceDirectory !== 'string' || !pathApi.isAbsolute(workspaceDirectory)) {
@@ -89,6 +91,7 @@ export function createNodeProcessRunner({ spawnProcess = spawn, now = () => perf
       let settled = false;
       const cleanup = () => {
         clearTimeout(timeoutTimer);
+        signal?.removeEventListener('abort', onAbort);
       };
       const fail = (error) => {
         if (settled) return;
@@ -96,15 +99,30 @@ export function createNodeProcessRunner({ spawnProcess = spawn, now = () => perf
         cleanup();
         reject(error);
       };
+      let terminating = false;
+      let termination;
+      const terminate = () => {
+        if (terminating) return;
+        terminating = true;
+        termination = Promise.resolve().then(() => terminateProcessTree(child)).catch((cause) => fail(Object.assign(
+          new Error('Approved command termination could not be confirmed.', { cause }),
+          { code: 'PROCESS_TERMINATION_UNCONFIRMED' },
+        )));
+      };
+      const onAbort = () => terminate();
       timeoutTimer = setTimeout(() => {
         timedOut = true;
-        terminateProcessTree(child).catch((error) => fail(error));
+        terminate();
       }, command.timeout_seconds * 1000);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      if (signal?.aborted) onAbort();
       child.once('error', () => fail(Object.assign(new Error('Approved command could not be started.'), { code: 'PROCESS_START_FAILED' })));
-      child.once('close', (exitCode) => {
+      child.once('close', async (exitCode) => {
+        if (termination) await termination;
         if (settled) return;
         settled = true;
         cleanup();
+        if (signal?.aborted) { reject(signal.reason); return; }
         resolve({
           command_id: command.id,
           command: [command.executable, ...command.arguments].join(' '),

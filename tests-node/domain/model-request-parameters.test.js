@@ -20,6 +20,15 @@ test('共有Domain規則を全数値欄の下限・上限・stepに適用する'
   }
 });
 
+test('全数値パラメータでNaNと正負Infinityを拒否する', () => {
+  for (const name of Object.keys(MODEL_REQUEST_PARAMETER_RULES)) {
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      assert.throws(() => validateModelRequestParameters({ [name]: value }), TypeError,
+        `${name} must reject ${String(value)}`);
+    }
+  }
+});
+
 test('stop欄は文字列配列で保持し、未定義のscalar parameterも維持する', () => {
   const input = { stop: ['END', 'HALT'], custom_flag: true, vendor_value: 12 };
   assert.deepEqual(validateModelRequestParameters(input), input);

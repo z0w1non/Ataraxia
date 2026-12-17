@@ -55,17 +55,21 @@ function normalizeCandidateList(entry) {
   return { candidates: result, active: active || result[0]?.id || '' };
 }
 
-function makeImporter({ sourceEntries, session, sourceHeader, sourceFormat, maximumMessages, createId, now, extraMetadata = {} }) {
+function makeImporter({ sourceEntries, session, sourceHeader, sourceFormat, maximumMessages, createId, now, extraMetadata = {}, preserveEntryIds = false, sourceBranch }) {
   if (!Array.isArray(sourceEntries) || sourceEntries.length > maximumMessages) {
     throw invalid('CONVERSATION_IMPORT_SIZE_LIMIT', 'Imported conversation exceeds the message limit.');
   }
+  if (sourceBranch !== undefined && (sourceBranch === null || typeof sourceBranch !== 'object' || Array.isArray(sourceBranch))) {
+    throw invalid('CONVERSATION_IMPORT_INVALID', 'Imported conversation branch is invalid.');
+  }
   const entries = [];
+  const allocatedIds = new Set();
   const importedIds = new Map();
   const sourceIds = new Set();
   let skipped = 0;
   function nextId() {
     const id = createId();
-    if (typeof id !== 'string' || !idPattern.test(id) || entries.some((entry) => entry.entry_id === id)) {
+    if (typeof id !== 'string' || !idPattern.test(id) || allocatedIds.has(id)) {
       throw invalid('CONVERSATION_IMPORT_INVALID', 'Import ID provider returned an invalid or duplicate UUID.');
     }
     return id;
@@ -85,7 +89,13 @@ function makeImporter({ sourceEntries, session, sourceHeader, sourceFormat, maxi
     if (source.body.length > 1_048_576 || textControls.test(source.body)) throw invalid('CONVERSATION_IMPORT_INVALID', 'Imported conversation message is invalid or exceeds 1 MiB.');
     const timestamp = typeof source.timestamp === 'string' && Number.isFinite(Date.parse(source.timestamp))
       ? source.timestamp : timestampFallback();
-    const entry = { entry_id: nextId(), kind: source.kind, body: source.body, timestamp, imported: true };
+    const suppliedId = preserveEntryIds && source.entry_id !== undefined && source.entry_id !== null ? source.entry_id : undefined;
+    if (suppliedId !== undefined && (typeof suppliedId !== 'string' || !idPattern.test(suppliedId)
+        || allocatedIds.has(suppliedId))) {
+      throw invalid('CONVERSATION_IMPORT_INVALID', 'Imported conversation entry ID is invalid or duplicated.');
+    }
+    const entry = { entry_id: suppliedId ?? nextId(), kind: source.kind, body: source.body, timestamp, imported: true };
+    allocatedIds.add(entry.entry_id);
     if (typeof source.speaker === 'string') entry.speaker = source.speaker;
     if (source.entry_id !== undefined && source.entry_id !== null) {
       if (typeof source.entry_id !== 'string' || !idPattern.test(source.entry_id) || sourceIds.has(source.entry_id)) {
@@ -110,9 +120,21 @@ function makeImporter({ sourceEntries, session, sourceHeader, sourceFormat, maxi
   }
 
   if (!entries.length && sourceEntries.length) throw invalid('CONVERSATION_IMPORT_INVALID', 'Imported conversation contains no usable messages.');
-  const conversation = validateConversation({ schema_version: 1, artifact_type: 'conversation', entries,
+  const branch = {};
+  for (const key of ['branch_id', 'parent_branch_id', 'fork_entry_index', 'fork_entry_id']) {
+    if (sourceBranch && Object.hasOwn(sourceBranch, key)) branch[key] = sourceBranch[key];
+  }
+  if (Object.hasOwn(branch, 'parent_branch_id') || Object.hasOwn(branch, 'fork_entry_index') || Object.hasOwn(branch, 'fork_entry_id')) {
+    branch.created_at = sourceBranch.created_at;
+  }
+  let conversation;
+  try {
+    conversation = validateConversation({ schema_version: 1, artifact_type: 'conversation', entries, ...branch,
     import_metadata: { source_format: sourceFormat, source_header: sourceHeader ?? null,
       skipped_empty_messages: skipped, ...extraMetadata } });
+  } catch (error) {
+    throw invalid('CONVERSATION_IMPORT_INVALID', 'Imported conversation ancestry is invalid.');
+  }
   return { session_title: cleanTitle(session?.title), source_format: sourceFormat, conversation,
     source_header: sourceHeader ?? null, skipped_empty_messages: skipped, message_count: entries.length };
 }
@@ -138,7 +160,8 @@ function normalizeJsonl(records, maximumMessages, createId, now) {
         timestamp: record.timestamp, speaker: 'Reporter' });
     }
   }
-  return makeImporter({ sourceEntries, session: first.session, sourceHeader: first, sourceFormat: 'ataraxia_jsonl', maximumMessages, createId, now });
+  return makeImporter({ sourceEntries, session: first.session, sourceHeader: first, sourceFormat: 'ataraxia_jsonl', maximumMessages, createId, now,
+    preserveEntryIds: true, sourceBranch: first.conversation_branch });
 }
 
 function isSillyTavernHeader(value) {
@@ -418,9 +441,9 @@ function openWebUiChoices(items) {
   return items.map((item) => ({ id: item.source_id, title: cleanTitle(item.title), source_format: 'openwebui_export_json' }));
 }
 
-function claudeChoices(items) {
+function claudeChoices(items, now) {
   return items.map((item) => ({ id: item.uuid, title: cleanTitle(item.name), source_format: 'claude_export_json',
-    ...(item.created_at !== undefined ? { create_time: timestampFromExternal(item.created_at, () => new Date()) } : {}) }));
+    ...(item.created_at !== undefined ? { create_time: timestampFromExternal(item.created_at, now) } : {}) }));
 }
 
 function timestampFromExternal(value, now) {
@@ -728,7 +751,7 @@ function selectChatGpt(items, conversationId, maximumMessages, createId, now) {
 function selectClaude(items, conversationId, maximumMessages, createId, now) {
   if (!conversationId && items.length > 1) {
     throw Object.assign(invalid('CONVERSATION_IMPORT_SELECTION_REQUIRED', 'Select one Claude conversation before importing.'), {
-      choices: claudeChoices(items),
+      choices: claudeChoices(items, now),
     });
   }
   const selected = conversationId ? items.filter((item) => item.uuid === conversationId) : items;
@@ -736,7 +759,7 @@ function selectClaude(items, conversationId, maximumMessages, createId, now) {
   return normalizeClaudeConversation(selected[0], maximumMessages, createId, now);
 }
 
-export function getConversationImportChoices({ content, format, maximumBytes = 16_777_216, hashText,
+export function getConversationImportChoices({ content, format, maximumBytes = 16_777_216, hashText, now,
   maximumConversations = 20_000 } = {}) {
   if (typeof content !== 'string' || !['json', 'jsonl'].includes(format)
       || !Number.isSafeInteger(maximumBytes) || maximumBytes < 1
@@ -750,7 +773,7 @@ export function getConversationImportChoices({ content, format, maximumBytes = 1
   const chatbotItems = format === 'json' ? getChatbotUiConversations(document, maximumConversations) : null;
   if (chatbotItems) return chatbotUiChoices(chatbotItems);
   const claudeItems = format === 'json' ? getClaudeConversationItems(document, maximumConversations) : null;
-  if (claudeItems) return claudeChoices(claudeItems);
+  if (claudeItems) return claudeChoices(claudeItems, now);
   if (format === 'json' && isSillyTavernHeader(Array.isArray(document) ? document[0] : null)) {
     return [{ id: '', title: cleanTitle(document[0].name ?? document[0].character_name ?? document[0].user_name), source_format: 'sillytavern_json' }];
   }
@@ -775,7 +798,7 @@ export function getConversationImportChoices({ content, format, maximumBytes = 1
 }
 
 export function importConversation({ content, format, conversationId = '', maximumBytes = 16_777_216,
-  maximumMessages = 20_000, createId, hashText, now = () => new Date() } = {}) {
+  maximumMessages = 20_000, createId, hashText, now } = {}) {
   if (typeof content !== 'string' || !['json', 'jsonl'].includes(format)
       || !Number.isSafeInteger(maximumBytes) || maximumBytes < 1
       || !Number.isSafeInteger(maximumMessages) || maximumMessages < 1
@@ -814,11 +837,12 @@ export function importConversation({ content, format, conversationId = '', maxim
       throw invalid('CONVERSATION_IMPORT_INVALID', 'Ataraxia JSON export has an unsupported conversation structure.');
     }
     return makeImporter({ sourceEntries: document.conversation.entries, session: document.session,
-      sourceHeader: document.session, sourceFormat: 'ataraxia_json', maximumMessages, createId, now });
+      sourceHeader: document.session, sourceFormat: 'ataraxia_json', maximumMessages, createId, now,
+      preserveEntryIds: true, sourceBranch: document.conversation });
   }
   if (document.artifact_type === 'conversation' && Array.isArray(document.entries)) {
     return makeImporter({ sourceEntries: document.entries, session: null, sourceHeader: null,
-      sourceFormat: 'ataraxia_json', maximumMessages, createId, now });
+      sourceFormat: 'ataraxia_json', maximumMessages, createId, now, preserveEntryIds: true, sourceBranch: document });
   }
   if (conversationId) throw invalid('CONVERSATION_IMPORT_FORMAT_UNSUPPORTED', 'This import format does not expose selectable conversations.');
   throw invalid('CONVERSATION_IMPORT_FORMAT_UNSUPPORTED', 'JSON import requires an Ataraxia conversation export.');

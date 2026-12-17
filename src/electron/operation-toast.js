@@ -1,28 +1,57 @@
 export function initializeOperationToast(element, window, { durationMs = 3000, setTimer = window.setTimeout,
-  clearTimer = window.clearTimeout, document = element?.ownerDocument } = {}) {
+  clearTimer = window.clearTimeout, document = element?.ownerDocument, container, copyButton,
+  writeClipboard, onCopyError = () => {} } = {}) {
   if (!element || typeof element.textContent !== 'string' || !Number.isFinite(durationMs) || durationMs <= 0
       || typeof setTimer !== 'function' || typeof clearTimer !== 'function'
       || typeof window?.MutationObserver !== 'function' || !document?.body) {
     throw new TypeError('Operation toast dependencies are invalid.');
   }
+  if (copyButton && (!container || typeof writeClipboard !== 'function')) throw new TypeError('Toast copy dependencies are invalid.');
   let timer;
   let displayedMessage = '';
+  let hovered = false;
+  let focused = false;
   const previousSourceText = new WeakMap();
   const sourceTimers = new WeakMap();
   const showToast = (message) => {
     displayedMessage = message;
     element.textContent = message;
     element.hidden = false;
+    if (container) container.hidden = false;
     if (timer !== undefined) clearTimer(timer);
-    timer = setTimer(dismiss, durationMs);
+    timer = hovered || focused ? undefined : setTimer(dismiss, durationMs);
   };
   const dismiss = () => {
     if (timer !== undefined) clearTimer(timer);
     timer = undefined;
     displayedMessage = '';
+    hovered = false;
+    focused = false;
     element.textContent = '';
     element.hidden = true;
+    if (container) container.hidden = true;
   };
+  const pause = () => { if (timer !== undefined) clearTimer(timer); timer = undefined; };
+  const resume = () => { if (displayedMessage && !hovered && !focused) { pause(); timer = setTimer(dismiss, durationMs); } };
+  const enter = () => { hovered = true; pause(); };
+  const leave = () => { hovered = false; resume(); };
+  const focusIn = () => { focused = true; pause(); };
+  const focusOut = (event) => { focused = Boolean(container?.contains(event.relatedTarget)); resume(); };
+  const copy = async () => {
+    const message = displayedMessage;
+    if (!message) return;
+    try {
+      await writeClipboard(message);
+      if (displayedMessage === message) dismiss();
+    } catch { onCopyError(); }
+  };
+  if (copyButton) {
+    container.addEventListener('pointerenter', enter);
+    container.addEventListener('pointerleave', leave);
+    container.addEventListener('focusin', focusIn);
+    container.addEventListener('focusout', focusOut);
+    copyButton.addEventListener('click', copy);
+  }
   const observer = new window.MutationObserver((records) => {
     const changedStatuses = new Set();
     for (const record of records) {
@@ -69,5 +98,15 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
   }
   observer.observe(document.body, { childList: true, characterData: true, subtree: true });
   dismiss();
-  return Object.freeze({ dismiss, dispose() { if (timer !== undefined) clearTimer(timer); observer.disconnect(); } });
+  return Object.freeze({ dismiss, dispose() {
+    pause();
+    observer.disconnect();
+    if (copyButton) {
+      container.removeEventListener('pointerenter', enter);
+      container.removeEventListener('pointerleave', leave);
+      container.removeEventListener('focusin', focusIn);
+      container.removeEventListener('focusout', focusOut);
+      copyButton.removeEventListener('click', copy);
+    }
+  } });
 }

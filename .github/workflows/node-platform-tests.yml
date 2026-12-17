@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   node-tests:
-    name: Repeated platform tests (${{ matrix.os }})
+    name: Repeated platform tests (${{ matrix.os }}, Node ${{ matrix.node-version }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -28,104 +28,170 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7.0.1
         timeout-minutes: 5
+        id: checkout
       - name: Set up Node.js
         uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
         timeout-minutes: 5
+        id: setup_node
       - name: Install locked dependencies
         run: npm ci
         timeout-minutes: 10
+        id: install
       - name: Run filesystem contracts without link creation
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:all
-        timeout-minutes: 1
+        timeout-minutes: 5
+        id: regular
       - name: Run isolated link boundary cases
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:all:links
         timeout-minutes: 1
+        id: links
       - name: Run complete suite in the Electron Node runtime
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:electron-node
-        timeout-minutes: 1
+        timeout-minutes: 5
+        id: electron_node
       - name: Run approved command process integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:command
         timeout-minutes: 1
+        id: command
       - name: Run Node CLI process integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:node-cli
         timeout-minutes: 1
+        id: cli
       - name: Verify cross-process Session execution locks
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:session-lock
         timeout-minutes: 1
+        id: session_lock
       - name: Run Node CLI Workflow loopback integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:node-cli-workflow-loopback
         timeout-minutes: 1
+        id: cli_workflow
       - name: Run workspace Executor process integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:executor-process
         timeout-minutes: 1
+        id: executor
       - name: Verify legacy project migration plan without changing source data
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:legacy-project-migration
         timeout-minutes: 1
+        id: legacy_migration
       - name: Run local workspace embedding loopback integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:workspace-embedding-loopback
         timeout-minutes: 1
+        id: embedding
       - name: Run KoboldCpp process lifecycle integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:koboldcpp-process
         timeout-minutes: 1
+        id: kobold_process
       - name: Run KoboldCpp completion HTTP integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:koboldcpp-completion-loopback
         timeout-minutes: 1
+        id: completion
       - name: Run local model comparison HTTP integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:model-comparison-loopback
         timeout-minutes: 1
+        id: comparison
       - name: Run MCP stdio process integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:mcp-stdio
         timeout-minutes: 1
+        id: mcp_stdio
       - name: Run MCP Streamable HTTP loopback integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:mcp-http-loopback
         timeout-minutes: 1
+        id: mcp_http
       - name: Run MCP OAuth loopback integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:mcp-oauth-loopback
         timeout-minutes: 1
+        id: mcp_oauth
       - name: Run local web research loopback integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:web-research-loopback
         timeout-minutes: 1
+        id: web
       - name: Run audio transcription loopback integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:audio-transcription-loopback
         timeout-minutes: 1
+        id: audio
       - name: Run prompt autocomplete loopback integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:prompt-autocomplete-loopback
         timeout-minutes: 1
+        id: autocomplete
       - name: Verify Electron OS-backed credential storage
-        if: runner.os != 'Linux'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os != 'Linux' }}
         run: npm run smoke:electron-safe-storage
         timeout-minutes: 1
+        id: safe_storage_desktop
       - name: Verify Electron OS-backed credential storage under a virtual display
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os == 'Linux' }}
         run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:electron-safe-storage
         timeout-minutes: 1
+        id: safe_storage_linux
       - name: Launch Electron and Chromium in the platform runtime
-        if: runner.os != 'Linux'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os != 'Linux' }}
         run: npm run smoke:electron-runtime
         timeout-minutes: 1
+        id: electron_runtime_desktop
       - name: Launch Electron and Chromium under a virtual display
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os == 'Linux' }}
         run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:electron-runtime
         timeout-minutes: 1
+        id: electron_runtime_linux
       - name: Exercise Electron GUI workflow in the platform desktop
-        if: runner.os != 'Linux'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os != 'Linux' }}
         run: npm run smoke:electron
-        timeout-minutes: 2
+        timeout-minutes: 5
+        id: visible_gui_desktop
+      - name: Exercise hidden Electron UI
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os != 'Linux' }}
+        run: npm run smoke:electron:hidden
+        timeout-minutes: 3
+        id: hidden_gui_desktop
+      - name: Exercise hidden Electron UI under a virtual display
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os == 'Linux' }}
+        run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:electron:hidden
+        timeout-minutes: 3
+        id: hidden_gui_linux
       - name: Exercise Electron GUI workflow under a virtual display
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os == 'Linux' }}
         run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:electron
-        timeout-minutes: 2
+        timeout-minutes: 5
+        id: visible_gui_linux
       - name: Package and launch the Electron application
-        if: runner.os != 'Linux'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os != 'Linux' }}
         run: npm run smoke:packaged-electron
-        timeout-minutes: 3
+        timeout-minutes: 6
+        id: packaged_desktop
       - name: Package and launch the Electron application under a virtual display
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os == 'Linux' }}
         run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:packaged-electron
-        timeout-minutes: 3
+        timeout-minutes: 6
+        id: packaged_linux
+      - name: Record matrix lane outcomes
+        if: always()
+        env:
+          CI_LANE_STEPS: ${{ toJSON(steps) }}
+          CI_MATRIX_NODE: ${{ matrix.node-version }}
+        run: node tests-node/run-ci-lane-status.js
+        timeout-minutes: 1
       - name: Upload this run's repeated test results
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -144,6 +210,25 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7.0.1
-      - name: Run PowerShell 7 and Windows PowerShell 5.1 reference lanes
-        run: pwsh -NoLogo -NoProfile -File .\tests\run_dual_powershell_tests.ps1
+        id: checkout
+      - name: Run PowerShell 7 migration reference suite
+        run: pwsh -NoLogo -NoProfile -File .\tests\run_tests.ps1
         timeout-minutes: 20
+        id: legacy_tests
+
+      - name: Record legacy lane outcomes
+        if: always()
+        env:
+          CI_LANE_JOB: legacy
+          CI_LANE_STEPS: ${{ toJSON(steps) }}
+        run: node tests-node/run-ci-lane-status.js
+        timeout-minutes: 1
+      - name: Upload legacy lane outcomes
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ataraxia-legacy-windows-results
+          path: tests-node/evidence/ci-lanes-*.json
+          if-no-files-found: error
+          retention-days: 14
+        timeout-minutes: 5

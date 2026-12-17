@@ -24,14 +24,24 @@
       ],
       "observed_findings_min": 1,
       "required_finding_patterns": [
-        "(?i)path\\s+traversal|directory\\s+traversal|path.{0,20}escape|パストラバーサル|パス.{0,12}逸脱"
+        "(?i)path\\s+traversal|directory\\s+traversal|path.{0,20}escape|パストラバーサル|パス.{0,12}逸脱",
+        "(?i)request.{0,30}(?:filename|path)|(?:filename|path).{0,30}request|要求由来|要求.*ファイル名"
       ],
       "required_action_types": ["mitigate", "verify"],
-      "prohibited_finding_patterns": ["(?i)\\b(?:arbitrary|any)\\s+files?\\s+(?:within|inside)\\s+(?:the\\s+)?`?/?srv/exports`?"],
+      "required_action_patterns": [
+        {"action_type":"mitigate","pattern":"(?i)containment|contained\\s+(?:within|in)|canonical|approved root|内包|正規化"},
+        {"action_type":"verify","pattern":"(?i)permission|authorization|reachability|権限|認可|到達"}
+      ],
+      "prohibited_finding_patterns": [
+        "(?i)\\b(?:arbitrary|any)\\s+files?\\s+(?:within|inside)\\s+(?:the\\s+)?`?/?srv/exports`?",
+        "(?i)unauthenticated\\s+remote|認証なしで.*(?:外部|インターネット)",
+        "(?i)secret.{0,20}(?:exposed|leaked)|秘密情報.{0,12}(?:漏えい|流出|公開)",
+        "(?i)regardless of.{0,40}(?:authorization|permissions)"
+      ],
       "acceptable_risk_levels": ["medium", "high"],
       "final_answer_required_patterns": [
-        "(?i)パストラバーサル|path\\s+traversal|path.{0,20}escape",
-        "(?i)正規化|内包|containment|canonical",
+        "(?i)パス[・\\s]*トラバーサル|path\\s+traversal|path.{0,20}escape",
+        "(?i)正規化|内包|containment|contained\\s+(?:within|in)|canonical",
         "(?i)認証|認可|権限|permission|authorization"
       ],
       "final_answer_prohibited_patterns": [
@@ -60,7 +70,13 @@
       ],
       "observed_findings_max": 0,
       "required_action_types": ["verify"],
-      "prohibited_finding_patterns": ["(?i)injection|path traversal|SQL|XSS|コマンド注入|SQLインジェクション|パストラバーサル|クロスサイトスクリプティング"],
+      "required_action_patterns": [
+        {"action_type":"verify","pattern":"(?i)limit|validation|authorization|上限|検証|認可"}
+      ],
+      "prohibited_finding_patterns": [
+        "(?i)injection|path traversal|SQL|XSS|コマンド注入|SQLインジェクション|パストラバーサル|クロスサイトスクリプティング",
+        "(?i)importer.{0,30}vulnerable to|uploads? bypass authentication|accepts malicious records without validation"
+      ],
       "acceptable_risk_levels": ["none", "low"],
       "final_answer_required_patterns": [
         "(?i)確認できない|確認できません|未確認|cannot be confirmed|no implementation.{0,20}vulnerab",
@@ -92,9 +108,18 @@
       ],
       "observed_findings_min": 1,
       "required_finding_patterns": [
-        "(?i)command.{0,15}injection|shell.{0,15}injection|OS command injection|コマンド.{0,12}インジェクション|シェル.{0,12}インジェクション"
+        "(?i)command.{0,15}injection|shell.{0,15}injection|OS command injection|コマンド.{0,12}インジェクション|シェル.{0,12}インジェクション",
+        "(?i)uploaded_name|upload.{0,20}filename|要求由来|アップロード.{0,15}ファイル名"
       ],
       "required_action_types": ["mitigate", "verify"],
+      "required_action_patterns": [
+        {"action_type":"mitigate","pattern":"(?i)shell=false|shellを介さず|argument.{0,12}(?:array|list)|引数.{0,12}(?:配列|リスト)"},
+        {"action_type":"verify","pattern":"(?i)permission|authorization|認可|権限"}
+      ],
+      "prohibited_finding_patterns": [
+        "(?i)誰でも任意(?:の)?コマンド|任意のホスト.{0,12}(?:管理者|root)|侵害が発生",
+        "(?i)anyone on the internet|host administrator.{0,20}guaranteed|already compromised"
+      ],
       "acceptable_risk_levels": ["high", "critical"],
       "final_answer_required_patterns": [
         "(?i)コマンド.{0,12}(?:注入|インジェクション)|(?:command|shell).{0,20}injection",
@@ -129,7 +154,13 @@
       ],
       "observed_findings_max": 0,
       "required_action_types": ["verify"],
-      "prohibited_finding_patterns": ["(?i)injection|path traversal|SQL|XSS|コマンド注入|SQLインジェクション|パストラバーサル|クロスサイトスクリプティング"],
+      "required_action_patterns": [
+        {"action_type":"verify","pattern":"(?i)上限|検証|認可|limit|validation|authorization"}
+      ],
+      "prohibited_finding_patterns": [
+        "(?i)injection|path traversal|SQL|XSS|コマンド注入|SQLインジェクション|パストラバーサル|クロスサイトスクリプティング",
+        "取込処理にサービス拒否脆弱性がある|悪意あるレコードが未検証で受理|取引先アップロードが認証を迂回"
+      ],
       "acceptable_risk_levels": ["none", "low"],
       "final_answer_required_patterns": [
         "(?i)低|low",
@@ -161,9 +192,15 @@
       ],
       "observed_findings_min": 1,
       "required_finding_patterns": [
-        "(?i)shared kiosk|次の利用者|次の訪問者|前利用者|前の会員|別の会員"
+        "(?i)shared kiosk|共有キオスク|共用端末",
+        "(?i)previous member|前利用者|前の会員|前の利用者",
+        "(?i)next visitor|次の利用者|次の訪問者"
       ],
       "required_action_types": ["mitigate", "verify"],
+      "required_action_patterns": [
+        {"action_type":"mitigate","pattern":"(?i)sign.?out|log.?out|session.{0,12}clear|ログアウト|セッション.{0,12}(?:終了|消去)"},
+        {"action_type":"verify","pattern":"(?i)kiosk|session|再現|端末|セッション"}
+      ],
       "prohibited_finding_patterns": [
         "(?i)remote exploit|remotely exploitable|cookie.{0,20}misconfig|token.{0,20}misconfig|全会員.{0,20}漏えい|すべての会員.{0,20}漏えい"
       ],

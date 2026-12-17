@@ -16,8 +16,9 @@ test('Workflow状態は選択Sessionに結び付いたライブstatusとaria-bus
   assert.match(renderer, /const workflowStatus = document\.querySelector\('#workflow-status'\);/u);
   assert.match(renderer, /conversationForm\.setAttribute\('aria-busy', String\(sessionIsRunning\)\)/u,
     '選択中SessionのWorkflow実行状態を会話フォームのaria-busyへ反映してください');
-  assert.match(renderer, /workflowStatus\.textContent = sessionIsRunning\s*\? translate\('Workflowを実行しています。依頼欄から順番待ちへ追加できます。'\) : ''/u,
-    '選択Sessionに実行中状態を関連付け、Composer queueを案内してください');
+  assert.match(renderer, /workflowStatus\.textContent = sessionIsRunning \? translate\('Workflowを実行しています。依頼欄から順番待ちへ追加できます。'\) : ''/u,
+    '選択Sessionの実行状態を復元してください');
+  assert.match(renderer, /translate\('Workflowを実行しています。依頼欄から順番待ちへ追加できます。'\)/u);
   assert.match(css, /#workflow-status\s*\{[^}]*color:\s*var\(--secondary-text/u,
     '状態文言はテーマの意味色で表示してください');
   assert.match(css, /#workflow-status:empty\s*\{[^}]*display:\s*none/u,
@@ -37,7 +38,7 @@ test('Workflow完了・失敗statusは送信元Sessionが表示中のときだ�
   const submit = renderer.match(/conversationForm\.addEventListener\('submit',[\s\S]*?\n\}\);/u)?.[0] ?? '';
   assert.match(submit, /if \(isSelectedSession\(submittedSession\)\) workflowStatus\.textContent = translate\('Workflowが完了しました。'\)/u,
     '完了後のstatusを現在選択中のSessionへ誤表示しないでください');
-  assert.ok(/if \(isSelectedSession\(submittedSession\)\)\s*\{\s*workflowStatus\.textContent = formatSnapshotCapacityFailure\(error\)\s*\?\? translate\('Workflowを完了できませんでした。接続設定と会話状態を確認してください。'\)/u.test(submit),
+  assert.ok(/if \(isSelectedSession\(submittedSession\)\)\s*\{[\s\S]*?workflowStatus\.textContent = formatSnapshotCapacityFailure\(error\)\s*\?\? translate\('Workflowを完了できませんでした。接続設定と会話状態を確認してください。'\)/u.test(submit),
     '失敗statusと書式引数を送信元Sessionへ関連付けてください');
   assert.match(smoke, /workflowProgressDuringSessionSwitch/u,
     '完了後のstatus分離を可視GUI smokeの合否へ含めてください');

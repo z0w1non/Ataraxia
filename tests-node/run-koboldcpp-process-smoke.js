@@ -15,6 +15,7 @@ const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
 const logs = [];
 const fixtureServerSource = `const {spawn}=require('node:child_process');
 const http=require('node:http');
+if(process.argv[2]==='unready') process.stdout.write('Loading model synthetic-private-path.gguf\\n');
 const descendant=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});
 const completionRequests=[];
 const server=http.createServer(async(req,res)=>{
@@ -23,6 +24,9 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.url==='/api/v1/requests'){
     res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(completionRequests));return;
+  }
+  if(req.url==='/api/extra/version'){
+    res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({version:'1.0',llm:true}));return;
   }
   if(req.url==='/api/v1/model'){
     const result=process.argv[2]==='unready'?'':'synthetic-smoke-model';
@@ -233,6 +237,9 @@ try {
   assert.equal(failureDescendantStopped, true, 'readiness timeout must stop the child process tree');
   startupFailureLogged = timeoutLogs.some(({ event }) => event === 'koboldcpp-start-failed');
   assert.equal(startupFailureLogged, true, 'readiness timeout must emit a sanitized startup failure event');
+  const failureDiagnostic = timeoutLogs.find(({ event }) => event === 'koboldcpp-start-failed').startupFailure;
+  assert.equal(failureDiagnostic.lastStage, 'model_loading', 'the last observed stage must cross the process boundary');
+  assert.doesNotMatch(JSON.stringify(failureDiagnostic), /synthetic-private-path/u, 'diagnostics must not contain process output');
   assert.ok(readinessTimeoutElapsedMs >= 1000 && readinessTimeoutElapsedMs < 5000,
     'the readiness timeout must be measured and remain bounded');
   try {

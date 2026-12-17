@@ -29,6 +29,28 @@ test('JSONは会話、候補、状態内ロール結果を保持し、入力を�
   assert.deepEqual(conversation, before);
 });
 
+test('JSONとJSONLで全生成メタデータを同一の値として保持する', () => {
+  const source = 'a'.repeat(32);
+  const metadata = [
+    { operation: 'response_refinement', protocol: 'koboldcpp', model_id: 'local-model', elapsed_ms: 12,
+      source_candidate_id: source },
+    { operation: 'model_comparison', profile_id: 'local-b', profile_name: 'Local B',
+      protocol: 'openai-chat-completions', model_id: 'compare-model', elapsed_ms: 34,
+      prompt_sha256: 'c'.repeat(64), source_candidate_id: source },
+  ];
+  const document = { artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'request',
+    timestamp: '2026-12-06T00:00:00Z', response_candidates: [
+      { id: source, response_text: 'source answer' },
+      { id: 'b'.repeat(32), response_text: 'refined answer', generation_metadata: metadata[0] },
+      { id: 'd'.repeat(32), response_text: 'compared answer', generation_metadata: metadata[1] },
+    ], active_candidate_id: 'b'.repeat(32) }] };
+  const json = JSON.parse(exportConversation({ session, conversation: document, state, format: 'json' }));
+  assert.deepEqual(json.conversation.entries[0].response_candidates.slice(1).map((item) => item.generation_metadata), metadata);
+  const jsonl = exportConversation({ session, conversation: document, state, format: 'jsonl' }).trimEnd().split('\n').map(JSON.parse);
+  assert.deepEqual(jsonl.find((item) => item.record_type === 'user_query').response_candidates.slice(1)
+    .map((item) => item.generation_metadata), metadata);
+});
+
 test('Ataraxia JSONLはsession、entry、candidate、roleを1行1レコードで出す', () => {
   const lines = exportConversation({ session, conversation, state, format: 'jsonl' }).trimEnd().split('\n').map(JSON.parse);
   assert.equal(lines[0].record_type, 'session');

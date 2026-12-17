@@ -33,6 +33,38 @@ test('project application rejects incomplete store ports at composition time', (
   assert.throws(() => createProjectApplication({}), /project store/i);
 });
 
+test('プロジェクト改名は既定設定を更新し、失敗時は元の名前へ戻す', async () => {
+  const calls = [];
+  const store = {
+    listProjectNames() {}, createProject() {}, deleteProject() {}, getProjectSettings() {},
+    getProjectQuickRequests() {}, setProjectQuickRequests() {},
+    async renameProject(from, to) {
+      calls.push(['rename', from, to]);
+      return { previousName: from, name: to };
+    },
+  };
+  const app = createProjectApplication(store, { hashText: hashUtf8Sha256,
+    renameProjectReference: async (from, to) => { calls.push(['reference', from, to]); throw new Error('save failed'); } });
+  await assert.rejects(app.renameProject('Alpha', 'Beta'), /save failed/u);
+  assert.deepEqual(calls, [['rename', 'Alpha', 'Beta'], ['reference', 'Alpha', 'Beta'], ['rename', 'Beta', 'Alpha']]);
+});
+
+test('プロジェクト改名の補償失敗は元の失敗とともに報告する', async () => {
+  const store = {
+    listProjectNames() {}, createProject() {}, deleteProject() {}, getProjectSettings() {},
+    getProjectQuickRequests() {}, setProjectQuickRequests() {},
+    async renameProject(from, to) {
+      if (from === 'Beta') throw new Error('rollback failed');
+      return { previousName: from, name: to };
+    },
+  };
+  const app = createProjectApplication(store, { hashText: hashUtf8Sha256,
+    renameProjectReference: async () => { throw new Error('save failed'); } });
+  await assert.rejects(app.renameProject('Alpha', 'Beta'), (error) =>
+    error.code === 'PROJECT_RENAME_COMPENSATION_FAILED' && error.errors[0].message === 'save failed'
+      && error.errors[1].message === 'rollback failed');
+});
+
 test('project application previews imports without persisting and delegates typed expansion', async () => {
   const writes = [];
   const duplicateId = `owui-${createHash('sha256').update('existing').digest('hex').slice(0, 16)}`;

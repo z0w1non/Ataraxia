@@ -5,7 +5,7 @@ function invalid(message, code = 'MCP_OAUTH_CREDENTIAL_APPLICATION_INVALID') {
   return Object.assign(new TypeError(message), { code });
 }
 
-export function createMcpOAuthCredentialApplication({ vault, postToken, revokeToken, saveClientId, now = () => new Date(), refreshSkewMs = 60_000 } = {}) {
+export function createMcpOAuthCredentialApplication({ vault, postToken, revokeToken, saveClientId, now, refreshSkewMs = 60_000 } = {}) {
   if (!vault || typeof vault.get !== 'function' || typeof vault.hasOAuth !== 'function'
       || typeof vault.getOAuth !== 'function' || typeof vault.setOAuth !== 'function'
       || typeof postToken !== 'function' || (revokeToken !== undefined && typeof revokeToken !== 'function') || typeof now !== 'function'

@@ -17,7 +17,7 @@ function measuredSearchField(visible, left, top, width) {
 function measuredSearchSample(name, viewport) {
   const settingsView = name.endsWith('-settings');
   return { name, viewport: { width: viewport[0], height: viewport[1], deviceScaleFactor: 1.5 }, searchInputs: {
-    session: measuredSearchField(true, 32, 120, Math.min(318, viewport[0] - 48)),
+    session: measuredSearchField(!settingsView, 32, 120, Math.min(318, viewport[0] - 48)),
     settings: measuredSearchField(settingsView, viewport[0] >= 880 ? 404 : 16, 400,
       viewport[0] >= 880 ? 356 : viewport[0] - 32),
   } };
@@ -30,7 +30,17 @@ const dialogAppearance = { backgroundColor: 'rgb(36, 36, 36)', color: 'rgb(245, 
 
 const guiSummary = {
   result: 'pass',
+  configResetVerified: true,
+  coldStartSavedModelVerified: true,
+  coldStartNoProjectsVerified: true,
+  coldStartWindowReadyVerified: true,
+  coldStartRelaunchVerified: true,
+  coldStartSplashVerified: true,
+  coldStartCloseGuardVerified: true,
   relatedConversationSearch: true,
+  relatedConversationSearchCancellation: true,
+  promptComponentEditorVerified: true,
+  refinementCatalogSaved: true,
   sessionSummary: true,
   sessionHoverPreview: true,
   conversationQuoteInsertion: true,
@@ -47,6 +57,7 @@ const guiSummary = {
     libreChatJson: true, chatGptZip: true, chatGptZipCancelPreservedSessions: true },
   conversationContextVisibility: { requestExcludedAndPersisted: true, requestRestoredAndPersisted: true,
     reportExcludedAndPersisted: true, reportRestoredAndPersisted: true },
+  conversationQueryRegeneration: true,
   conversationMarkdownRendering: true,
   knowledgeNotes: { characterCardJson: { previewShown: true, cancelPreserved: true, persisted: true } },
   accessibility: {
@@ -74,7 +85,11 @@ const guiSummary = {
       schemaReadOnly: true, read: true, previewReadOnly: true, initialFocusClose: true, closeReturnedFocus: true },
     connectionProfile: { added: true, saved: true, validationRejected: true, persistedUnchanged: true },
     agentProfileImport: { imported: true, duplicateRejected: true, duplicateKeptDialogOpen: true,
-      duplicateRemovedWithoutChanges: true } },
+      duplicateRemovedWithoutChanges: true },
+    projectProfileMenu: { labelsLocalized: true, selectionSaved: true, selectionPersisted: true,
+      restoredThroughMenu: true, restored: true },
+    sessionProfileMenu: { menuShown: true, labelsLocalized: true, selectionSaved: true,
+      selectionPersisted: true, restoredThroughMenu: true, restored: true } },
   layout: { valid: true, searchInputs: { valid: true, failures: [], samples: [
     measuredSearchSample('regular', [1266, 792]), measuredSearchSample('minimum', [886, 538]),
     measuredSearchSample('regular-settings', [1266, 792]), measuredSearchSample('minimum-settings', [886, 538]),
@@ -91,7 +106,9 @@ const guiSummary = {
       scrollWidth: 350, visualLineCount: 14,
     } : null,
     gridTracks: { workspace: { columns: '368px 830px' } },
-    regions: { projectSidebar: [16, 62, 368, 758], primaryView: [404, 62, 830, 758], settingsPanel: [404, 62, 830, 758] },
+    regions: name.includes('settings')
+      ? { settingsPanel: [404, 62, 830, 758] }
+      : { projectSidebar: [16, 62, 368, 758], primaryView: [404, 62, 830, 758] },
     document: { horizontalOverflow: 0 },
   })) },
   openedDialogs: { valid: true, expectedDialogCount: 30, distinctDialogCount: 30, observedOpenCount: 47,
@@ -108,6 +125,11 @@ const guiSummary = {
         rect: { x: 40, y: 200, w: 80, h: 44 }, scrollAncestors: [] }] }] },
 };
 
+test('配布GUI検証は設定初期化の保存と再起動の証拠を要求する', () => {
+  const incomplete = { ...guiSummary, configResetVerified: false };
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /configuration reset/u);
+});
+
 test('packaged GUI smoke preserves measured responsive and high-zoom dialog evidence', () => {
   const result = summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(guiSummary)}\nEvidence: temporary`);
   assert.equal(result.checkCount, 301);
@@ -116,10 +138,13 @@ test('packaged GUI smoke preserves measured responsive and high-zoom dialog evid
   assert.equal(result.startupFailureDefaultPathUsed, true);
   assert.equal(result.startupFailureLogPath, guiSummary.startupFailureLogPath);
   assert.deepEqual(result.operationCoverage, { sourceUnverified: 0,
-    crossLocaleUnoperatedInteractive: 0, crossLocaleUnkeyed: 0, crossLocaleAmbiguous: 0 });
+    crossLocaleUnoperatedInteractive: 0, crossLocaleUnkeyed: 0, crossLocaleAmbiguous: 0,
+    crossLocaleUnverifiedInteractive: 0, crossLocaleInspectedStable: 0, crossLocaleInspectedUnkeyed: 0,
+    crossLocaleStateOnlyStable: 0, crossLocaleStateOnlyUnkeyed: 0, crossLocaleStateOnlyStableKeys: [] });
   assert.equal(result.englishLocale.elapsedMs, 1234);
   assert.deepEqual(result.conversationImports, guiSummary.conversationImports);
   assert.deepEqual(result.conversationContextVisibility, guiSummary.conversationContextVisibility);
+  assert.equal(result.conversationQueryRegeneration, true);
   assert.equal(result.conversationMarkdownRendering, true);
   assert.equal(result.searchInputs.length, 6);
   assert.equal(result.searchInputs.find((sample) => sample.name === 'zoom-settings').searchInputs.settings.input.h, 44);
@@ -130,7 +155,7 @@ test('packaged GUI smoke preserves measured responsive and high-zoom dialog evid
     conversationFontScalePercent: 100,
     conversationTextProbe: null,
     workspaceColumns: '368px 830px', projectSidebar: [16, 62, 368, 758],
-    primaryView: [404, 62, 830, 758], settingsPanel: [404, 62, 830, 758], horizontalOverflow: 0,
+    primaryView: [404, 62, 830, 758], settingsPanel: undefined, horizontalOverflow: 0,
   });
   assert.equal(result.openedDialogs.expected, 30);
   assert.equal(result.openedDialogs.distinct, 30);
@@ -143,6 +168,24 @@ test('packaged GUI smoke preserves measured responsive and high-zoom dialog evid
     distinct: 30, observations: 64, samples: [{ dialogId: 'model-comparison-dialog', focusedElementInDialog: true, viewport: [443, 269],
       dialog: guiSummary.zoomedOpenedDialogs.samples[0].dialog, interactiveControlCount: 5,
       controls: guiSummary.zoomedOpenedDialogs.samples[0].controls }] });
+});
+
+test('配布GUI証跡は操作と状態検査による確認を区別する', () => {
+  const inspected = structuredClone(guiSummary);
+  Object.assign(inspected.crossLocaleOperationCoverage, {
+    unoperatedInteractiveStableControlCount: 3, unoperatedUnkeyedControlCount: 2,
+    unverifiedInteractiveStableControlCount: 0, unverifiedUnkeyedControlCount: 0,
+    verifiedByInspectionStableControlCount: 3, verifiedByInspectionUnkeyedControlCount: 2,
+    stateOnlyStableControlCount: 2, stateOnlyUnkeyedControlCount: 1, stateOnlyStableKeys: ['id:one', 'id:two'],
+  });
+  const coverage = summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(inspected)}`).operationCoverage;
+  assert.equal(coverage.crossLocaleUnoperatedInteractive, 3);
+  assert.equal(coverage.crossLocaleUnverifiedInteractive, 0);
+  assert.equal(coverage.crossLocaleInspectedStable, 3);
+  assert.equal(coverage.crossLocaleInspectedUnkeyed, 2);
+  assert.equal(coverage.crossLocaleStateOnlyStable, 2);
+  assert.equal(coverage.crossLocaleStateOnlyUnkeyed, 1);
+  assert.deepEqual(coverage.crossLocaleStateOnlyStableKeys, ['id:one', 'id:two']);
 });
 
 test('packaged GUI smoke rejects a missing narration outcome even when other checks pass', () => {
@@ -166,6 +209,13 @@ test('packaged GUI smoke rejects unresolved cross-locale operation coverage', ()
   incomplete.crossLocaleOperationCoverage.unoperatedUnkeyedControlCount = 1;
   assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
     /cross-locale interactive operation coverage/u);
+});
+
+test('配布GUI検証は保存済みモデルと空プロジェクトの起動証拠を要求する', () => {
+  for (const key of ['coldStartSavedModelVerified', 'coldStartNoProjectsVerified', 'coldStartWindowReadyVerified', 'coldStartRelaunchVerified', 'coldStartSplashVerified', 'coldStartCloseGuardVerified']) {
+    const incomplete = { ...guiSummary, [key]: false };
+    assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /cold-start GUI checks/u);
+  }
 });
 
 test('packaged GUI smoke rejects a missing startup-failure log or nonzero exit result', () => {
@@ -192,6 +242,19 @@ test('packaged GUI smoke requires a completed related conversation readback', ()
   incomplete.relatedConversationSearch = false;
   assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}\n`),
     /read only related conversation search GUI readback/u);
+  const cancellationIncomplete = structuredClone(guiSummary);
+  cancellationIncomplete.relatedConversationSearchCancellation = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(cancellationIncomplete)}\n`),
+    /closing an active related conversation search aborts its embedding request/u);
+});
+
+test('配布GUI検証はプロンプト部品編集と改訂テンプレート選択の証拠を要求する', () => {
+  for (const [key, message] of [['promptComponentEditorVerified', /prompt component editing/u],
+    ['refinementCatalogSaved', /response refinement catalog/u]]) {
+    const incomplete = structuredClone(guiSummary);
+    incomplete[key] = false;
+    assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}\n`), message);
+  }
 });
 
 test('packaged GUI smoke requires Session summary edit, generation, save, and restore evidence', () => {
@@ -348,10 +411,63 @@ test('packaged GUI smoke summary requires an English connection-profile operatio
   assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /English locale profile operations/u);
 });
 
+test('packaged GUI smoke summary requires Project and Session profile menu save and restore readback', () => {
+  for (const [menu, field] of [['projectProfileMenu', 'selectionPersisted'], ['sessionProfileMenu', 'restored']]) {
+    const incomplete = structuredClone(guiSummary);
+    incomplete.englishLocale[menu][field] = false;
+    assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
+      /English locale profile operations/u);
+  }
+});
+
+test('packaged GUI smoke summary requires latest-query regeneration interaction readback', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.conversationQueryRegeneration = false;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
+    /latest-query conversation regeneration/u);
+});
+
 test('packaged GUI smoke summary rejects missing measured region geometry', () => {
   const incomplete = structuredClone(guiSummary);
   incomplete.layout.samples[0].regions.primaryView = undefined;
-  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`), /layout geometry evidence/u);
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
+    /layout geometry evidence for regular; observed state: \{"hasViewport":true,"hasProjectSidebar":true,"sidebarRequirementMet":true,"hasPrimaryRegion":false,"hasHorizontalOverflow":true\}/u);
+});
+
+test('追加で計測されたダイアログがあっても必須ダイアログ証跡を受け入れる', () => {
+  const summary = structuredClone(guiSummary);
+  summary.openedDialogs.expectedDialogCount = 28;
+  summary.openedDialogs.distinctDialogCount = 32;
+  summary.openedDialogs.samples.push({ ...summary.openedDialogs.samples[0], id: 'extra-dialog',
+    dialogId: 'extra-dialog' });
+  assert.doesNotThrow(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(summary)}`));
+});
+
+test('settings layout evidence requires the settings panel and confirms the Project sidebar is absent', () => {
+  const incomplete = structuredClone(guiSummary);
+  const settings = incomplete.layout.samples.find((sample) => sample.name === 'regular-settings');
+  settings.regions.projectSidebar = undefined;
+  assert.doesNotThrow(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`));
+  settings.regions.settingsPanel = undefined;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
+    /layout geometry evidence for regular-settings; observed state: \{"hasViewport":true,"hasProjectSidebar":false,"sidebarRequirementMet":true,"hasPrimaryRegion":false,"hasHorizontalOverflow":true\}/u);
+});
+
+test('設定画面ではセッション検索を非表示とし、設定検索だけの寸法を検証する', () => {
+  const summary = structuredClone(guiSummary);
+  const settingsSample = summary.layout.searchInputs.samples.find((sample) => sample.name === 'regular-settings');
+  settingsSample.searchInputs.session = { visible: false };
+  assert.doesNotThrow(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(summary)}`));
+  settingsSample.searchInputs.session = measuredSearchField(true, 32, 120, 318);
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(summary)}`),
+    /shared search input geometry evidence for regular-settings/u);
+});
+
+test('packaged GUI smoke summary names observed samples when a required view sample is absent', () => {
+  const incomplete = structuredClone(guiSummary);
+  incomplete.layout.samples = incomplete.layout.samples.filter((sample) => sample.name !== 'regular-settings');
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
+    /missing layout geometry evidence for regular-settings; observed samples: regular, minimum, minimum-settings, zoom-main, zoom-main-max-conversation-text, zoom-settings/u);
 });
 
 test('packaged GUI smoke summary rejects dialog control evidence with no measured rectangle', () => {

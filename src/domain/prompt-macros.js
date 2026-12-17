@@ -24,7 +24,7 @@ function validateText(value, label) {
 
 function twoDigits(value) { return String(value).padStart(2, '0'); }
 
-export function createPromptMacroContext({ project, session, request, now = new Date() } = {}) {
+export function createPromptMacroContext({ project, session, request, now } = {}) {
   validateText(project, 'Prompt macro project');
   validateText(session, 'Prompt macro session');
   validateText(request, 'Prompt macro request');

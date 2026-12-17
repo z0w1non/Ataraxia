@@ -73,6 +73,7 @@ export function assertJsonSchema(value, schema, path = '$', depth = 0) {
     fail(path, 'value is not in enum');
   }
   if (typeof value === 'string') {
+    if (value.includes('\0')) fail(path, 'string contains a NUL character');
     if (Number.isInteger(schema.minLength) && value.length < schema.minLength) fail(path, 'string is shorter than minLength');
     if (Number.isInteger(schema.maxLength) && value.length > schema.maxLength) fail(path, 'string exceeds maxLength');
     if (typeof schema.pattern === 'string') {

@@ -17,6 +17,7 @@ function setup({ busy = false, diagnostics = [], failures = [] } = {}) {
     resolveSessionPath: (projectName, sessionId) => `/${projectName}/sessions/${sessionId}`,
     snapshotStore,
     isSessionBusy: () => busy,
+    acquireSessionExecutionLock: async () => async () => {},
     createOperationId: () => `snapshot-operation-${diagnostics.length + failures.length + 1}`,
     onDiagnostic: (event) => diagnostics.push(event),
     onDiagnosticError: (event) => failures.push(event),
@@ -38,7 +39,7 @@ test('restores a listed checkpoint by its exact saved name and query index', asy
   const result = await application.restore({ projectName: 'Project', sessionId: 'session-a', checkpointName: 'Before release' });
   assert.deepEqual(result, { snapshot_stage: 'checkpoint' });
   assert.deepEqual(calls.at(-1), ['restore', { sessionPath: '/Project/sessions/session-a',
-    queryEntryIndex: 4, stage: 'checkpoint', checkpointName: 'Before release' }]);
+    queryEntryIndex: 4, stage: 'checkpoint', checkpointName: 'Before release', sessionExecutionLockHeld: true }]);
 });
 
 test('does not restore a missing checkpoint or perform any mutation', async () => {
@@ -77,12 +78,73 @@ test('correlates snapshot operation outcomes without including project or sessio
   assert.equal(JSON.stringify(diagnostics).includes('session-private'), false);
 });
 
+test('別プロセスの実行ロックを取得できない場合はチェックポイントを変更しない', async () => {
+  let writes = 0;
+  const application = createSessionSnapshotManagementApplication({
+    resolveSessionPath: () => '/synthetic/session',
+    acquireSessionExecutionLock: async () => { throw Object.assign(new Error('locked'), { code: 'WORKFLOW_ALREADY_RUNNING' }); },
+    snapshotStore: { async listCheckpoints() { return []; }, async saveTurnSnapshot() { writes++; },
+      async restoreTurnSnapshot() { writes++; }, async deleteCheckpoint() { writes++; },
+      async getStorageUsage() { return {}; }, async cleanupOrphanBlobs() { writes++; } },
+  });
+  for (const method of ['create', 'restore', 'remove', 'cleanupOrphans']) {
+    await assert.rejects(application[method]({ projectName: 'Project', sessionId: 'session-a',
+      checkpointName: 'Before', expectedOrphanBlobCount: 0, expectedOrphanBlobBytes: 0 }), { code: 'SESSION_BUSY' });
+  }
+  assert.equal(writes, 0);
+});
+
+test('チェックポイント復元中は実行ロックを保持し失敗後に解放する', async () => {
+  let held = false;
+  let released = 0;
+  const failure = new Error('restore failed');
+  const application = createSessionSnapshotManagementApplication({
+    resolveSessionPath: () => '/synthetic/session',
+    acquireSessionExecutionLock: async () => { held = true; return async () => { held = false; released++; }; },
+    snapshotStore: { async listCheckpoints() { assert.equal(held, true); return [{ checkpoint_name: 'Before', query_entry_index: 1 }]; },
+      async saveTurnSnapshot() {}, async restoreTurnSnapshot(input) {
+        assert.equal(held, true); assert.equal(input.sessionExecutionLockHeld, true); throw failure;
+      }, async deleteCheckpoint() {}, async getStorageUsage() {}, async cleanupOrphanBlobs() {} },
+  });
+  await assert.rejects(application.restore({ projectName: 'Project', sessionId: 'session-a', checkpointName: 'Before' }),
+    (error) => error === failure);
+  assert.equal(held, false);
+  assert.equal(released, 1);
+});
+
+test('同一セッションの一覧と容量取得はロックを順番に取得し失敗後も続行する', async () => {
+  let held = false;
+  let releases = 0;
+  let lists = 0;
+  let unblock;
+  const gate = new Promise((resolve) => { unblock = resolve; });
+  const application = createSessionSnapshotManagementApplication({
+    resolveSessionPath: () => '/synthetic/session',
+    acquireSessionExecutionLock: async () => {
+      assert.equal(held, false); held = true;
+      return async () => { held = false; releases++; };
+    },
+    snapshotStore: { async listCheckpoints() { if (++lists === 1) { await gate; throw new Error('read failed'); } return []; },
+      async getStorageUsage() { assert.equal(held, true); return {}; },
+      async saveTurnSnapshot() {}, async restoreTurnSnapshot() {}, async deleteCheckpoint() {}, async cleanupOrphanBlobs() {} },
+  });
+  const input = { projectName: 'Project', sessionId: 'session-a' };
+  const first = assert.rejects(application.list(input), /read failed/u);
+  const second = application.getStorage(input);
+  unblock();
+  await first;
+  assert.deepEqual(await second, { checkpoint_count: 0 });
+  assert.equal(held, false);
+  assert.equal(releases, 2);
+});
+
 test('reports a stable error code with operation correlation and preserves the original rejection', async () => {
   const diagnostics = [];
   const failures = [];
   const error = Object.assign(new Error('private file path'), { code: 'EPERM' });
   const rejectingApp = createSessionSnapshotManagementApplication({
     resolveSessionPath: () => '/private/path',
+    acquireSessionExecutionLock: async () => async () => {},
     snapshotStore: { async listCheckpoints() { throw error; }, async saveTurnSnapshot() {}, async restoreTurnSnapshot() {},
       async deleteCheckpoint() {}, async getStorageUsage() {}, async cleanupOrphanBlobs() {} },
     createOperationId: () => 'op-eperm', onDiagnostic: (event) => diagnostics.push(event),

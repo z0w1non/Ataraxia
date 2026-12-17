@@ -6,10 +6,15 @@
 . (Join-Path $PSScriptRoot 'KoboldCppConnectionProfiles.ps1')
 
 function Get-KoboldCppSettingsPath([object]$Config, [string]$ConfigPath) {
+    if ([string]::IsNullOrWhiteSpace($ConfigPath)) { throw 'KoboldCpp settings require the application config.json path.' }
+    $resolved=[IO.Path]::GetFullPath($ConfigPath);Register-AgentJsonRepairKind $resolved 'config';return $resolved
+}
+
+function Get-KoboldCppLegacySettingsPath([object]$Config, [string]$ConfigPath) {
     $configuredPath = if ($null -ne $Config.PSObject.Properties['koboldcpp_settings_path'] -and -not [string]::IsNullOrWhiteSpace([string]$Config.koboldcpp_settings_path)) { [string]$Config.koboldcpp_settings_path } else { 'koboldcpp-settings.json' }
-    if ([IO.Path]::IsPathRooted($configuredPath)) { $resolved=[IO.Path]::GetFullPath($configuredPath);Register-AgentJsonRepairKind $resolved 'kobold_settings';return $resolved }
-    $baseDirectory = if (-not [string]::IsNullOrWhiteSpace($ConfigPath)) { Split-Path -Parent ([IO.Path]::GetFullPath($ConfigPath)) } else { Join-Path (Split-Path -Parent $PSScriptRoot) 'configs' }
-    $resolved=[IO.Path]::GetFullPath((Join-Path $baseDirectory $configuredPath));Register-AgentJsonRepairKind $resolved 'kobold_settings';return $resolved
+    if ([IO.Path]::IsPathRooted($configuredPath)) { return [IO.Path]::GetFullPath($configuredPath) }
+    $baseDirectory = Split-Path -Parent ([IO.Path]::GetFullPath($ConfigPath))
+    return [IO.Path]::GetFullPath((Join-Path $baseDirectory $configuredPath))
 }
 
 function Resolve-KoboldCppBuild([ValidateSet('auto','cuda','nocuda','oldpc')][string]$Build,[string[]]$VideoControllerNames=@()) {
@@ -44,8 +49,14 @@ function New-LegacyKoboldCppSettings([object]$Config) {
 
 function Import-KoboldCppSettings([object]$Config, [string]$ConfigPath,[object]$Dependencies=$null) {
     $settingsPath = Get-KoboldCppSettingsPath $Config $ConfigPath
-    if (Test-AtaraxiaJsonStoreFile $settingsPath $Dependencies) {
-        $settings = Read-AtaraxiaJsonStoreFile $settingsPath $Dependencies
+    $integratedSettings = $Config.PSObject.Properties['koboldcpp']
+    $legacyPath = Get-KoboldCppLegacySettingsPath $Config $ConfigPath
+    $legacyPathProperty = $Config.PSObject.Properties['koboldcpp_settings_path']
+    $legacyExists = ($null -eq $integratedSettings -or $null -ne $legacyPathProperty) -and (Test-AtaraxiaJsonStoreFile $legacyPath $Dependencies)
+    if ($null -ne $integratedSettings -and $integratedSettings.Value -is [pscustomobject]) {
+        $settings = $integratedSettings.Value
+    } elseif ($legacyExists) {
+        $settings = Read-AtaraxiaJsonStoreFile $legacyPath $Dependencies
     } else {
         $settings = New-LegacyKoboldCppSettings $Config
     }
@@ -85,10 +96,19 @@ function Import-KoboldCppSettings([object]$Config, [string]$ConfigPath,[object]$
     $Config | Add-Member -NotePropertyName input_media_types -NotePropertyValue ([string[]]@($settings.server.input_media_types)) -Force
     $Config | Add-Member -NotePropertyName override -NotePropertyValue $effectiveSettings.request_parameters -Force
     $Config | Add-Member -NotePropertyName thinking_enabled -NotePropertyValue $thinkingEnabled -Force
-    $Config | Add-Member -NotePropertyName koboldcpp -NotePropertyValue $settings.paths -Force
-    $Config | Add-Member -NotePropertyName koboldcpp_settings_path -NotePropertyValue $settingsPath -Force
+    $Config | Add-Member -NotePropertyName koboldcpp -NotePropertyValue $settings -Force
+    if ($null -ne $legacyPathProperty) { $Config.PSObject.Properties.Remove('koboldcpp_settings_path') }
     $Config | Add-Member -NotePropertyName koboldcpp_settings -NotePropertyValue $effectiveSettings -Force
     $Config | Add-Member -NotePropertyName koboldcpp_base_settings -NotePropertyValue $settings -Force
+    if ($null -eq $integratedSettings -or $legacyExists -or $null -ne $legacyPathProperty) {
+        Save-KoboldCppSettings $settingsPath $settings $Dependencies
+        $configDirectory = [IO.Path]::GetDirectoryName($settingsPath)
+        $legacyIsSibling = [string]::Equals([IO.Path]::GetDirectoryName($legacyPath), $configDirectory, [StringComparison]::OrdinalIgnoreCase)
+        if ($legacyExists -and $legacyIsSibling) {
+            $legacyItem = Get-Item -LiteralPath $legacyPath -Force
+            if (($legacyItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) { Remove-Item -LiteralPath $legacyPath -Force }
+        }
+    }
     return $settings
 }
 
@@ -147,5 +167,13 @@ function Get-KoboldCppLaunchArguments([object]$Settings, [string]$ModelPath) {
 function Save-KoboldCppSettings([string]$Path, [object]$Settings,[object]$Dependencies=$null) {
     $persisted=Copy-AtaraxiaModelParameterPresetValue $Settings
     foreach($runtimeField in @('parameter_presets','active_parameter_preset_id','user_preset_data','preset_catalog_needs_save')){$persisted.PSObject.Properties.Remove($runtimeField)}
-    Write-AtaraxiaJsonStoreFile $Path $persisted $Dependencies 60
+    $resolvedPath=[IO.Path]::GetFullPath($Path)
+    if ((Get-AgentJsonRepairKind $resolvedPath) -eq 'config') {
+        $configuration=if(Test-AtaraxiaJsonStoreFile $resolvedPath $Dependencies){Read-AtaraxiaJsonStoreFile $resolvedPath $Dependencies}else{[pscustomobject][ordered]@{}}
+        $configuration|Add-Member -NotePropertyName koboldcpp -NotePropertyValue $persisted -Force
+        $legacyPathProperty=$configuration.PSObject.Properties['koboldcpp_settings_path'];if($null -ne $legacyPathProperty){$configuration.PSObject.Properties.Remove('koboldcpp_settings_path')}
+        Write-AtaraxiaJsonStoreFile $resolvedPath $configuration $Dependencies 60
+        return
+    }
+    Write-AtaraxiaJsonStoreFile $resolvedPath $persisted $Dependencies 60
 }

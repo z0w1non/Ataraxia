@@ -116,14 +116,52 @@ function compactChromiumAccessibilityAudit(audit) {
     unnamedDialogCount: Array.isArray(dialog?.unnamedDialogs) ? dialog.unnamedDialogs.length : 0,
     interactive: compactTree(dialog?.interactive),
   })) : [];
+  const expectedDialogIds = Array.isArray(audit.expectedDialogIds) ? audit.expectedDialogIds : [];
+  const dialogs = Array.isArray(audit.dialogs) ? audit.dialogs : [];
+  const invalidDialogDetails = dialogs.flatMap((dialog, index) => {
+    const invalid = dialog?.dialogCount !== 1 || dialog?.dialogNames?.length !== 1
+      || (dialog?.unnamedDialogs?.length ?? 0) > 0 || (dialog?.interactive?.unnamed?.length ?? 0) > 0;
+    if (!invalid) return [];
+    const state = dialog?.state;
+    return [{ index, classNames: Array.isArray(state?.classNames) ? state.classNames.slice(0, 4) : [],
+      hidden: state?.hidden === true, open: state?.open === true, role: typeof state?.role === 'string' ? state.role.slice(0, 24) : '',
+      hasAriaLabel: state?.hasAriaLabel === true, hasAriaLabelledby: state?.hasAriaLabelledby === true,
+      display: typeof state?.display === 'string' ? state.display.slice(0, 24) : '',
+      visibility: typeof state?.visibility === 'string' ? state.visibility.slice(0, 24) : '',
+      hiddenAncestor: state?.hiddenAncestor === true,
+      ariaHiddenAncestorCount: Number.isFinite(state?.ariaHiddenAncestorCount) ? state.ariaHiddenAncestorCount : 0 }];
+  }).slice(0, 8);
   return {
     mainView: compactTree(audit.mainView), settingsView: compactTree(audit.settingsView),
-    expectedDialogCount: Array.isArray(audit.expectedDialogIds) ? audit.expectedDialogIds.length : 0,
-    dialogs: compactDialogs(audit.dialogs),
+    expectedDialogCount: expectedDialogIds.length,
+    missingDialogIndexes: expectedDialogIds.flatMap((id, index) => dialogs[index]?.dialogCount !== 1 ? [index] : []).slice(0, 16),
+    invalidDialogIndexes: dialogs.flatMap((dialog, index) => (dialog?.dialogCount !== 1
+      || dialog?.dialogNames?.length !== 1
+      || (dialog?.unnamedDialogs?.length ?? 0) > 0
+      || (dialog?.interactive?.unnamed?.length ?? 0) > 0) ? [index] : []).slice(0, 16),
+    invalidDialogDetails,
+    dialogs: compactDialogs(dialogs),
     expectedConfirmationDialogCount: Array.isArray(audit.expectedConfirmationDialogIds) ? audit.expectedConfirmationDialogIds.length : 0,
     confirmationDialogs: Array.isArray(audit.confirmationDialogs) ? audit.confirmationDialogs.map((dialog) => ({
       initialFocusIsCancel: dialog?.initialFocusIsCancel === true, escapeCloses: dialog?.escapeCloses === true,
     })) : [],
+  };
+}
+
+function compactConversationQueryOperations(operations) {
+  if (!operations || typeof operations !== 'object') return undefined;
+  const step = (value) => ({ targetFound: value?.targetFound === true, menuCreated: value?.menuCreated === true,
+    actionFound: value?.actionFound === true, opened: value?.opened === true, initialized: value?.initialized === true,
+    closed: value?.closed === true, saved: value?.saved === true });
+  return {
+    edit: { requestFound: operations.edit?.requestFound === true,
+      initial: step(operations.edit?.initial), restored: step(operations.edit?.restored),
+      reportHistoryUnchanged: operations.edit?.reportHistoryUnchanged === true },
+    regeneration: { menuShown: operations.regeneration?.menuShown === true,
+      started: operations.regeneration?.started === true, completed: operations.regeneration?.completed === true,
+      stableRequestId: operations.regeneration?.stableRequestId === true,
+      priorCandidatesPreserved: operations.regeneration?.priorCandidatesPreserved === true,
+      newCandidateSelected: operations.regeneration?.newCandidateSelected === true },
   };
 }
 
@@ -136,11 +174,13 @@ export function createGuiSmokeFailureDiagnostics(diagnostics) {
   result.failedChecks = safeFailedChecks(diagnostics.failedChecks);
   result.accessibleNameAudit = compactTargetAudit(diagnostics.accessibleNameAudit);
   result.chromiumAccessibilityAudit = compactChromiumAccessibilityAudit(diagnostics.chromiumAccessibilityAudit);
+  result.conversationQueryOperations = compactConversationQueryOperations(diagnostics.conversationQueryOperations);
   const serialized = JSON.stringify(result);
   if (Buffer.byteLength(serialized, 'utf8') <= maximumFailureEvidenceBytes) return result;
 
   const bounded = {
     failedChecks: result.failedChecks,
+    conversationQueryOperations: result.conversationQueryOperations,
     sessionProfileLayout: compactProfileLayout(diagnostics.sessionProfileLayout),
     projectProfileLayout: compactProfileLayout(diagnostics.projectProfileLayout),
     recentSessionNavigation: compactRecentSessions(diagnostics.recentSessionNavigation),

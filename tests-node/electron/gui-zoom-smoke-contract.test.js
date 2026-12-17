@@ -6,11 +6,43 @@ import { fileURLToPath } from 'node:url';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-test('GUI smoke measures responsive regions and composer at 200 percent zoom', async () => {
+test('高倍率レイアウト検査を非表示経路でも実行し倍率を復元する', async () => {
+  const [main, shared] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'src/electron/main.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'src/electron/gui-smoke-zoom-layout.js'), 'utf8'),
+  ]);
+  const hidden = main.slice(main.indexOf("=== 'hidden-smoke'"), main.indexOf("console.error('Hidden UI smoke failed"));
+  assert.match(hidden, /await inspectZoomLayout\(mainWindow\)/u);
+  assert.match(hidden, /!result\.zoomEvaluation/u);
+  assert.match(shared, /finally\s*\{/u);
+  assert.match(shared, /setZoomFactor\(previousZoom\)/u);
+  assert.match(shared, /scrollWidth/u);
+  assert.match(shared, /reachability/u);
+});
+
+test('英語の高倍率配置は非表示で実測し表示スモークの結果に結び付ける', async () => {
   const [main, runner] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'src/electron/main.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'tests-node/run-electron-gui-smoke.js'), 'utf8'),
+  ]);
+  assert.match(main, /--ataraxia-hidden-locale-zoom/u);
+  assert.match(main, /GUI_HIDDEN_LOCALE_ZOOM_RESULT:/u);
+  assert.match(main, /mainWindow\.once\('ready-to-show', async/u,
+    '再読込で起動検査を再実行しない');
+  assert.match(runner, /--ataraxia-hidden-locale-zoom/u);
+  assert.match(runner, /localeSmokeResult\.zoomEvaluation = hiddenLocaleZoom/u);
+  assert.match(main, /button\.scrollIntoView\(\{ block: 'center', behavior: 'instant' \}\)/u);
+  const visibleLocale = main.slice(main.indexOf('async function runGuiLocaleSmoke()'), main.indexOf('GUI_LOCALE_SMOKE_RESULT:'));
+  assert.doesNotMatch(visibleLocale, /await inspectZoomLayout\(mainWindow\)/u);
+});
+
+test('GUI smoke measures responsive regions and composer at 200 percent zoom', async () => {
+  const [entry, runner, zoom] = await Promise.all([
     readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8'),
     readFile(path.join(repositoryRoot, 'tests-node', 'run-electron-gui-smoke.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'src', 'electron', 'gui-smoke-zoom-layout.js'), 'utf8'),
   ]);
+  const main = entry + '\n' + zoom;
   assert.match(main, /mainWindow\.webContents\.setZoomFactor\(2\)/u);
   assert.match(main, /setZoomFactor\(2\);\s*await mainWindow\.webContents\.executeJavaScript\(['"]new Promise\(resolve => requestAnimationFrame\(\(\) => requestAnimationFrame\(resolve\)\)\)['"]\);/u,
     'zoom後にChromiumのlayout/reflowを2 frame待ってからDOM実測する必要があります');
@@ -58,7 +90,7 @@ test('GUI smoke measures responsive regions and composer at 200 percent zoom', a
   assert.match(main, /sidebarElement\.scrollTop\s*=\s*Math\.min\(maxScrollTop,\s*Math\.max\(0,\s*desiredScrollTop\)\)/u,
     '操作を実際にscrollportへ入れるため、計算した範囲内のscroll位置を適用してください');
   assert.match(main, /zoomEvaluation\.composerControlsOverlap\s*===\s*false/u);
-  assert.match(main, /result\.zoomEvaluation\s*=\s*zoomEvaluation/u,
+  assert.match(main, /result\.zoomEvaluation\s*=\s*await inspectZoomLayout\(mainWindow\)/u,
     '200%の実測値をlocale smoke結果へ保存する必要があります');
   assert.match(runner, /zoomEvaluation:\s*localeSmokeResult\?\.zoomEvaluation/u,
     '200%の実測値を一時evidenceへ保存する必要があります');

@@ -1,7 +1,25 @@
 import test from 'node:test';
+import { createHash } from 'node:crypto';
+import { validateCoreWorkflowReviewEvidence, coreWorkflowReviewPayload } from '../../src/domain/core-workflow-benchmark.js';
 import assert from 'node:assert/strict';
+
+test('保留ケースのレビュー証拠は対象内容と照合し改変や別人の記録を拒否する', () => {
+  const item = { id: 'hold-1', split: 'held_out', language: 'ja', intent: 'review', goal: '文書を確認する',
+    expected_roles: ['reviewer'], semantic_category: 'document', author: 'author',
+    independent_review: { reviewer: 'reviewer', evidence: 'review-1' } };
+  const hashText = (text) => createHash('sha256').update(text).digest('hex');
+  const record = { id: 'review-1', case_id: item.id, author: 'author', reviewer: 'reviewer', decision: 'approved',
+    reviewed_at: '2026-12-17T00:00:00Z', case_sha256: hashText(coreWorkflowReviewPayload(item)) };
+  const corpus = [{ name: 'sample', benchmark: { cases: [item] } }];
+  assert.doesNotThrow(() => validateCoreWorkflowReviewEvidence(corpus, [record], hashText));
+  assert.throws(() => validateCoreWorkflowReviewEvidence(corpus, [], hashText), /review/u);
+  assert.throws(() => validateCoreWorkflowReviewEvidence(corpus, [record, record], hashText), /review/u);
+  assert.throws(() => validateCoreWorkflowReviewEvidence(corpus, [{ ...record, reviewer: 'author' }], hashText), /review/u);
+  item.goal = '変更された文書を確認する';
+  assert.throws(() => validateCoreWorkflowReviewEvidence(corpus, [record], hashText), /review/u);
+});
 import { readFile } from 'node:fs/promises';
-import { measureCoreWorkflowBenchmark } from '../../src/domain/core-workflow-benchmark.js';
+import { measureCoreWorkflowBenchmark, validateCoreWorkflowCorpus } from '../../src/domain/core-workflow-benchmark.js';
 import { getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
 
 const benchmark = JSON.parse((await readFile(new URL('../../tests/data/core-workflow-benchmark.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
@@ -11,7 +29,7 @@ test('Node Core benchmark preserves sample-level results and separate coverage s
   assert.equal(report.benchmark, 'core-workflow-v1');
   assert.deepEqual(report.mechanical_hint_coverage, { matched: 86, total: 86, accuracy_percent: 100 });
   assert.deepEqual(report.by_split.map(({ name, passed, total }) => ({ name, passed, total })), [
-    { name: 'development', passed: 45, total: 45 }, { name: 'held_out', passed: 41, total: 41 },
+    { name: 'development', passed: 86, total: 86 },
   ]);
   assert.deepEqual(report.by_language.map(({ name, passed, total }) => ({ name, passed, total })), [
     { name: 'en', passed: 42, total: 42 }, { name: 'ja', passed: 44, total: 44 },
@@ -49,4 +67,62 @@ test('rejects malformed benchmark cases before calling the classifier', () => {
   invalid.cases = [{ ...invalid.cases[0], id: '' }];
   assert.throws(() => measureCoreWorkflowBenchmark(invalid, { classifyRoles: () => { throw new Error('must not run'); } }),
     /Core benchmark case/u);
+});
+
+test('rejects a holdout without independent review or with a development semantic category', () => {
+  const data = { schema_version: 1, cases: [
+    { id: 'dev', split: 'development', language: 'en', intent: 'implementation', goal: 'Update timeout',
+      expected_roles: ['executor'], semantic_category: 'configuration-timeout' },
+    { id: 'hold', split: 'held_out', language: 'ja', intent: 'implementation', goal: '待機時間を変更',
+      expected_roles: ['executor'], semantic_category: 'configuration-timeout', author: 'author-a',
+      independent_review: { reviewer: 'reviewer-b', evidence: 'review-record-1' } },
+  ] };
+  assert.throws(() => measureCoreWorkflowBenchmark(data), /semantic category/u);
+  data.cases[1].semantic_category = 'document-accessibility';
+  delete data.cases[1].independent_review;
+  assert.throws(() => measureCoreWorkflowBenchmark(data), /independent review/u);
+  data.cases[1].independent_review = { reviewer: 'author-a', evidence: 'review-record-1' };
+  assert.throws(() => measureCoreWorkflowBenchmark(data), /independent review/u);
+  data.cases[1].independent_review.reviewer = 'reviewer-b';
+  assert.equal(measureCoreWorkflowBenchmark(data, { classifyRoles: () => ['executor'] }).cases.length, 2);
+  data.cases[1].goal = '  UPDATE timeout  ';
+  assert.throws(() => measureCoreWorkflowBenchmark(data), /overlaps development/u);
+});
+
+test('Core保留集合は別ファイルの開発例との意味分類と正規化した入力も照合する', () => {
+  const development = { schema_version: 1, cases: [{ id: 'dev', split: 'development', language: 'en',
+    intent: 'implementation', goal: 'Update timeout', expected_roles: ['executor'], semantic_category: 'timeout' }] };
+  const holdout = { schema_version: 1, cases: [{ id: 'hold', split: 'held_out', language: 'ja',
+    intent: 'implementation', goal: '文書の構成を変更', expected_roles: ['executor'], semantic_category: 'document',
+    author: 'author', independent_review: { reviewer: 'reviewer', evidence: 'review-1' } }] };
+  const corpus = [{ name: 'development', benchmark: development }, { name: 'holdout', benchmark: holdout }];
+  assert.doesNotThrow(() => validateCoreWorkflowCorpus(corpus));
+  holdout.cases[0].semantic_category = ' TIMEOUT ';
+  assert.throws(() => validateCoreWorkflowCorpus(corpus), /overlaps development/u);
+  holdout.cases[0].semantic_category = 'document';
+  holdout.cases[0].goal = ' ＵＰＤＡＴＥ  timeout ';
+  assert.throws(() => validateCoreWorkflowCorpus(corpus), /overlaps development/u);
+  holdout.cases[0].goal = '文書の構成を変更';
+  delete development.cases[0].semantic_category;
+  assert.throws(() => validateCoreWorkflowCorpus(corpus), /semantic category/u);
+  development.cases[0].semantic_category = 'timeout';
+  holdout.cases[0].split = 'holdout';
+  assert.throws(() => validateCoreWorkflowCorpus(corpus), /split/u);
+  holdout.cases[0].split = 'held_out';
+  corpus[1].name = 'development';
+  assert.throws(() => validateCoreWorkflowCorpus(corpus), /duplicate/u);
+});
+
+test('Core評価集合はファイルをまたぐ重複ケースIDを実測前に拒否する', () => {
+  const item = { id: 'case-a', split: 'development', language: 'en', intent: 'review',
+    goal: 'Review a document', expected_roles: ['reviewer'] };
+  const corpus = [
+    { name: 'first', benchmark: { schema_version: 1, cases: [item] } },
+    { name: 'second', benchmark: { schema_version: 1, cases: [{ ...item, id: ' ＣＡＳＥ-Ａ ' }] } },
+  ];
+  assert.throws(() => validateCoreWorkflowCorpus(corpus), /duplicate.*case.*id/iu);
+  corpus[1].benchmark.cases[0].id = 'case-b';
+  assert.doesNotThrow(() => validateCoreWorkflowCorpus(corpus));
+  corpus[1].benchmark.cases.push({ ...item, id: 'case-b' });
+  assert.throws(() => validateCoreWorkflowCorpus(corpus), /duplicate.*case.*id/iu);
 });

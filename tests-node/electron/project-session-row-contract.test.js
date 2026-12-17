@@ -1,12 +1,281 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
+import { inspectProjectAccordion, inspectSessionArchiveVisibility } from '../../src/electron/gui-smoke-project-accordion.js';
+import * as projectSmoke from '../../src/electron/gui-smoke-project-accordion.js';
+
+test('クイックリクエストの取込取消と保存を表示・非表示で共有する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
+  assert.equal(typeof projectSmoke.inspectQuickRequestRoundTrip, 'function');
+  assert.ok((main.match(/inspectQuickRequestRoundTrip\.toString\(\)/gu) ?? []).length >= 2);
+  for (const field of ['importPreviewShown', 'importPreviewCancelled', 'quickRequestPersisted']) {
+    const reference = new RegExp(`quickRequests(?:\\?\\.|\\.)${field}`, 'u');
+    assert.ok(reference.test(main) && reference.test(runner), field);
+  }
+});
+
+test('非表示Project操作は知識メモの取消・不正入力拒否・取込保存を照合する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
+  for (const field of ['cancelPreserved', 'invalidRejected', 'imported', 'edited']) {
+    assert.ok(projectSmoke.inspectKnowledgeNoteRoundTrip && main.includes(`knowledgeNotes.${field}`)
+      && runner.includes(`knowledgeNotes.${field}`), field);
+  }
+});
+
+test('アーカイブ往復は表示・非表示で同じ検査を使う', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.equal(typeof projectSmoke.inspectSessionArchiveRoundTrip, 'function');
+  assert.ok((main.match(/inspectSessionArchiveRoundTrip\.toString\(\)/gu) ?? []).length >= 2);
+});
+
+test('アーカイブ往復検査は一覧移動、検索復元、分類保持を確認する', async () => {
+  const previousDocument = globalThis.document;
+  const previousWindow = globalThis.window;
+  try {
+    for (const changeClassification of [false, true]) {
+      const session = { id: 'synthetic', title: 'Synthetic', archived: false, tags: ['test'], status: 'open', priority: 'normal', updated_at: 'fixed' };
+      const actions = [];
+      const button = { dataset: { sessionId: session.id }, closest: () => ({ hidden: false }) };
+      const trigger = { dataset: { sessionActionsTrigger: session.id }, click() { actions.push('menu'); } };
+      const action = { dataset: { sessionId: session.id }, click() {
+        session.archived = !session.archived;
+        if (!session.archived && changeClassification) session.status = 'changed';
+        actions.push(session.archived ? 'archive' : 'restore');
+      } };
+      const list = { querySelectorAll(selector) {
+        if (selector === '[data-session-select]') return session.archived ? [button] : [];
+        if (selector === '[data-session-actions-trigger]') return [trigger];
+        if (selector === '[data-session-flag="archived"]') return [action];
+        return [];
+      } };
+      const dialog = { open: false, querySelector(selector) {
+        if (selector === '[data-archived-session-list]') return list;
+        if (selector === '[data-icon="dialog-close"]') return { click: () => { dialog.open = false; } };
+      } };
+      const row = { dataset: { projectName: 'Synthetic' }, hidden: false, querySelectorAll(selector) {
+        if (selector.includes('project-sessions')) return session.archived ? [] : [button];
+        if (selector === '[data-session-select]') return session.archived ? [] : [button];
+        return list.querySelectorAll(selector);
+      }, querySelector: () => ({ click: () => { dialog.open = true; } }) };
+      const status = { textContent: '' };
+      const search = { value: 'original', dispatchEvent() { status.textContent = '検索結果'; } };
+      globalThis.document = { querySelectorAll: () => [row], getElementById: () => dialog,
+        querySelector: (selector) => selector === '#project-session-search' ? search : status };
+      globalThis.window = { ataraxia: { sessions: { list: async () => [{ ...session }] } } };
+      const result = await projectSmoke.inspectSessionArchiveRoundTrip('Synthetic', session.id, inspectSessionArchiveVisibility);
+      assert.deepEqual(result, { activeListHasNoArchivedSession: true, archiveSectionShowsSession: true,
+        archivedSessionSearchable: true, classificationPreserved: !changeClassification, restored: true, archiveDialogClosed: true });
+      assert.deepEqual(actions, ['menu', 'archive', 'menu', 'restore']);
+      assert.equal(search.value, 'original');
+      assert.equal(session.archived, false);
+    }
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+import { inspectSessionManagement } from '../../src/electron/gui-smoke-session-management.js';
+
+test('プロジェクト開閉検査は操作と復元の両方を要求する', () => {
+  for (const mode of ['normal', 'stuck', 'no-restore', 'hidden']) {
+    let expanded = 'false';
+    let clicks = 0;
+    const button = { disabled: false, checkVisibility: () => mode !== 'hidden',
+      getAttribute: () => expanded,
+      click: () => {
+        clicks++;
+        if (mode !== 'stuck' && (mode !== 'no-restore' || clicks === 1)) expanded = expanded === 'false' ? 'true' : 'false';
+      } };
+    const run = () => runInNewContext('(' + inspectProjectAccordion.toString() + ')()', {
+      document: { querySelectorAll: () => [button] },
+    });
+    if (mode === 'normal') {
+      assert.equal(run(), true);
+      assert.equal(expanded, 'false');
+      assert.equal(clicks, 2);
+    } else assert.throws(run, /accordion|Project/i);
+  }
+});
+
+test('アーカイブ検査は通常一覧と専用一覧を別々に照合する', () => {
+  const row = (ids) => ({ querySelectorAll: (selector) => {
+    assert.equal(selector, ':scope > .project-sessions > ul [data-session-select]');
+    return ids.map((sessionId) => ({ dataset: { sessionId } }));
+  } });
+  const list = (ids) => ({ querySelectorAll: () => ids.map((sessionId) => ({ dataset: { sessionId } })) });
+  assert.deepEqual(inspectSessionArchiveVisibility(row(['other']), list(['target']), 'target'),
+    { activeListHasNoArchivedSession: true, archiveSectionShowsSession: true });
+  assert.deepEqual(inspectSessionArchiveVisibility(row(['target']), null, 'target'),
+    { activeListHasNoArchivedSession: false, archiveSectionShowsSession: false });
+});
+
+test('セッション管理の非表示検査は新規作成したIDだけを操作する', () => {
+  const probe = inspectSessionManagement.toString();
+  assert.match(probe, /const existing = new Set\([\s\S]*?!existing\.has\(session\.id\)/u);
+  assert.match(probe, /item\.dataset\.sessionActionsTrigger === sessionId/u);
+  assert.match(probe, /item\.dataset\.sessionActions === sessionId/u);
+  assert.match(probe, /session-rename-cancel[\s\S]*session-rename-save[\s\S]*session-delete-cancel[\s\S]*session-delete-confirm/u);
+});
 
 const [renderer, styles] = await Promise.all([
   readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8'),
   readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8'),
 ]);
 const has = (source, pattern, message) => assert.ok(pattern.test(source), message);
+
+test('セッション一覧は非アーカイブの親子順と深さを行へ反映する', () => {
+  assert.match(renderer, /getSessionBranchTree\(sessions\.filter\(\(session\) => !session\.archived\)\)/u);
+  assert.match(renderer, /item\.dataset\.sessionBranchDepth = String\(session\.branch_depth\)/u);
+  assert.match(styles, /--session-branch-depth/u);
+});
+
+test('実GUIは分岐行の親子順と表示上の深さを検証する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const smoke = await readFile(new URL('../../src/electron/gui-smoke-branch-navigation.js', import.meta.url), 'utf8');
+  assert.match(smoke, /branchRowHierarchyVerified/u);
+  assert.match(main, /&& sessionBranchNavigationResult\.branchRowHierarchyVerified/u);
+});
+
+test('プロジェクトボタンのアイコンとラベルを含む全体は操作状態でも外周を描画しない', () => {
+  const rule = styles.match(/\/\* プロジェクト操作領域の全状態 \*\/([\s\S]*?)\{([^}]*)\}/u);
+  assert.ok(rule, 'プロジェクトボタン全体の状態規則を定義する');
+  for (const selector of [
+    '.project-row:hover', '.project-row:focus-within', '.project-accordion-trigger:active',
+    '.project-actions-trigger:active', '.project-actions-trigger:focus-visible',
+    '.project-accordion-trigger > [data-project-label]',
+  ]) assert.ok(rule[1].includes(selector), `${selector} の外周も対象にする`);
+  for (const declaration of [/border:\s*0;/u, /box-shadow:\s*none;/u, /outline:\s*0;/u]) {
+    assert.match(rule[2], declaration);
+  }
+});
+
+test('プロジェクト行全体はホバー時も枠線を描画しない', () => {
+  const row = styles.match(/\.project-row\s*\{([^}]*)\}/u)?.[1] ?? '';
+  const hover = styles.match(/\.project-row:hover\s*\{([^}]*)\}/u)?.[1] ?? '';
+  for (const rule of [row, hover]) {
+    assert.match(rule, /border-style:\s*none;/u);
+    assert.match(rule, /box-shadow:\s*none;/u);
+    assert.match(rule, /outline:\s*(?:0|none);/u);
+  }
+});
+
+test('実画面でプロジェクト行のホバー中の外周を検査する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /projectButtonHoverBorderless/u);
+  assert.match(main, /!projectButtonHoverBorderless/u);
+});
+
+test('プロジェクト行の外側の項目にも枠線や影を描画しない', () => {
+  const rule = styles.match(/\/\* プロジェクトボタン共通の外周規則 \*\/([\s\S]*?)\{([^}]*)\}/u)?.[2] ?? '';
+  for (const declaration of ['border: 0', 'box-shadow: none', 'outline: 0']) {
+    assert.ok(rule.includes(declaration), `プロジェクト項目全体に ${declaration} を適用する`);
+  }
+  assert.match(styles, /#project-sidebar #project-list > li\[data-project-row\],[\s\S]*?\{\s*background: transparent;/u);
+});
+
+test('プロジェクトボタンの外周は行と子要素を含めて描画しない', () => {
+  const rule = styles.match(/\/\* プロジェクトボタン共通の外周規則 \*\/([\s\S]*?)\{([^}]*)\}/u)?.[2] ?? '';
+  for (const declaration of ['border: 0', 'border-image: none', 'box-shadow: none', 'outline: 0']) {
+    assert.ok(rule.includes(declaration), `行全体の外周に ${declaration} を適用する`);
+  }
+});
+
+test('プロジェクトボタンの実画面検証は外周のアウトラインと操作領域も確認する', async () => {
+  const main = await readFile(new URL('../../src/electron/gui-smoke-zoom-layout.js', import.meta.url), 'utf8');
+  assert.match(main, /const hasNoProjectButtonChrome = \(element\) =>/u);
+  assert.match(main, /style\.outlineStyle === 'none' \|\| Number\.parseFloat\(style\.outlineWidth\) === 0/u);
+  assert.match(main, /hasNoProjectButtonChrome\(button\)/u);
+  assert.match(main, /hasNoProjectButtonChrome\(button\.closest\('li\[data-project-row\]'\)\)/u);
+  assert.match(main, /hasNoProjectButtonChrome\(button\.parentElement\)/u);
+  assert.match(main, /hasNoProjectButtonChrome\(actions\)/u);
+});
+
+test('プロジェクト行の操作ボタンもフォーカス時に外周の枠線を表示しない', () => {
+  const rule = styles.match(/#project-sidebar \.project-row \.project-actions-trigger:focus-visible\s*\{([^}]*)\}/u)?.[1] ?? '';
+  assert.match(rule, /outline:\s*(?:0|none);/u);
+  assert.match(rule, /background:\s*var\(--icon-hover/u, 'キーボードフォーカスは背景色で示す');
+});
+
+test('プロジェクト行とそのボタンは全体に枠線や影を描画しない', () => {
+  const rule = styles.match(/\/\* プロジェクトボタン共通の外周規則 \*\/([\s\S]*?)\{([^}]*)\}/u);
+  assert.ok(rule, '行と操作ボタンを共通の枠線なし規則に含める');
+  assert.match(rule[1], /\.project-accordion-trigger/u);
+  assert.match(rule[1], /\.project-actions-trigger/u);
+  assert.match(rule[2], /border:\s*0;/u);
+  assert.match(rule[2], /box-shadow:\s*none;/u);
+});
+
+test('プロジェクト行の操作アイコンを含む全体を枠線と影なしにする', async () => {
+  const main = await readFile(new URL('../../src/electron/gui-smoke-zoom-layout.js', import.meta.url), 'utf8');
+  const actionRule = styles.match(/\/\* プロジェクトボタン共通の外周規則 \*\/([\s\S]*?)\{([^}]*)\}/u)?.[2] ?? '';
+  assert.match(actionRule, /border:\s*0;/u);
+  assert.match(actionRule, /box-shadow:\s*none;/u);
+  assert.match(main, /hasNoBorder\(button\.parentElement\)/u);
+  assert.match(main, /button\.querySelector\('\[data-project-label\]'\)/u);
+  assert.match(main, /button\.parentElement\.querySelector\('\[data-project-actions-trigger\]'\)/u);
+  assert.match(main, /hasNoBorder\(label\) && hasNoBorder\(actions\)/u);
+});
+
+test('プロジェクトボタンは操作状態にかかわらず全体とラベルの枠線を描画しない', () => {
+  const rule = styles.match(/(#project-sidebar \.project-row > button\.ui-button\.project-accordion-trigger:hover,[\s\S]*?)\{([^}]*)\}/u);
+  assert.ok(rule, '通常・ホバー・押下・フォーカスを共通規則で指定する');
+  for (const state of [':hover', ':active', ':focus-visible', '[aria-expanded="true"]']) {
+    assert.ok(rule[1].includes(state), `${state} に枠線なし規則を適用する`);
+  }
+  assert.match(rule[2], /border:\s*0/u);
+  assert.match(rule[2], /box-shadow:\s*none/u);
+  assert.match(styles, /\.project-accordion-trigger > \[data-project-label\]\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent;/u);
+});
+
+test('プロジェクトボタンは状態に依存しない共通規則で全周の枠線を消す', () => {
+  const rule = styles.match(/\/\* プロジェクトボタン共通の外周規則 \*\/([\s\S]*?)\{([^}]*)\}/u)?.[2] ?? '';
+  for (const declaration of ['border: 0', 'border-image: none', 'box-shadow: none', 'outline: 0']) {
+    assert.ok(rule.includes(declaration), `プロジェクトボタン全体に ${declaration} を適用する`);
+  }
+});
+
+test('プロジェクト行全体と操作ボタンに枠線や影を描画しない', () => {
+  const row = styles.match(/\.project-row\s*\{([^}]*)\}/u)?.[1] ?? '';
+  const actions = styles.match(/\.project-row \.project-actions-trigger\s*\{([^}]*)\}/u)?.[1] ?? '';
+  for (const rule of [row, actions]) {
+    assert.match(rule, /border:\s*0;/u);
+    assert.match(rule, /box-shadow:\s*none;/u);
+  }
+});
+
+test('プロジェクトボタンのラベルと操作領域にも枠線を描画しない', () => {
+  const rule = styles.match(/\/\* プロジェクトボタン共通の外周規則 \*\/([\s\S]*?)\{([^}]*)\}/u)?.[2] ?? '';
+  assert.match(rule, /border:\s*0;/u);
+  assert.match(rule, /border-image:\s*none;/u);
+  assert.match(rule, /box-shadow:\s*none;/u);
+});
+
+test('プロジェクトボタンの外周と内側の操作領域は共通の枠線なし規則を使う', () => {
+  const rule = styles.match(/\/\* プロジェクトボタン共通の外周規則 \*\/([\s\S]*?)\{([^}]*)\}/u);
+  assert.ok(rule, 'プロジェクトボタン全体の外周規則を定義する');
+  for (const selector of ['li[data-project-row]', '.project-row', '.project-accordion-trigger',
+    '.project-actions', '[data-project-label]', '.project-actions-trigger']) {
+    assert.ok(rule[1].includes(selector), `${selector} を同じ外周規則に含める`);
+  }
+  assert.match(rule[2], /border:\s*0;/u);
+  assert.match(rule[2], /box-shadow:\s*none;/u);
+  assert.match(rule[2], /outline:\s*0;/u);
+});
+
+test('プロジェクトボタン全体と行は全状態で枠線を描画せず実画面でも確認する', async () => {
+  const zoom = await readFile(new URL('../../src/electron/gui-smoke-zoom-layout.js', import.meta.url), 'utf8');
+  assert.match(styles, /\.project-row\s*\{[^}]*border:\s*0;/u);
+  assert.match(styles, /#project-sidebar \.project-row > button\.ui-button\.project-accordion-trigger(?:\s*,[^{}]+)*\s*\{[^}]*border-style:\s*none;[^}]*background:\s*transparent;/u);
+  assert.match(zoom, /projectButtonBorderless/u);
+  assert.match(zoom, /!zoomEvaluation\.projectButtonBorderless/u);
+  assert.match(zoom, /projectButtonFocusBorderless/u, '実際にフォーカスしたボタンも検査する');
+  assert.match(zoom, /hasNoProjectButtonChrome\(actions\.parentElement\)/u, '操作領域の外周も検査する');
+});
 
 test('プロジェクトとセッションの動的行ボタンは共通ui-buttonを保つ', () => {
   for (const [control, className] of [
@@ -26,10 +295,14 @@ test('プロジェクトとセッションの動的行ボタンは共通ui-butto
 });
 
 test('プロジェクト行がhover面を持ち、全幅アコーディオンとhover表示の操作buttonを配置する', () => {
-  has(styles, /#project-list li\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0/su, 'project liは透過・枠線なしにする');
-  has(styles, /\.project-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*position:\s*relative;[^}]*width:\s*100%/su, 'project rowを単一の全幅列にする');
+  has(styles, /#project-list > li\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0/su, 'project liは透過・枠線なしにする');
+  has(styles, /\.project-row\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*position:\s*relative;[^}]*width:\s*100%/su, 'project rowを枠線なしの単一全幅列にする');
   has(styles, /\.project-row:hover\s*\{[^}]*background:\s*var\(--icon-hover/su, 'hover面をproject rowが受ける');
-  has(styles, /\.project-accordion-trigger\s*\{[^}]*background:\s*transparent;[^}]*[\s\S]*?width:\s*100%/su, 'project accordionを透過・全幅にする');
+  has(styles, /\.project-row \.project-accordion-trigger\s*\{[^}]*border:\s*0;[^}]*[\s\S]*?width:\s*100%/su, '共通button枠線に上書きされないようproject accordion全体を枠線なし・全幅にする');
+  has(styles, /#project-sidebar \.project-row > button\.ui-button\.project-accordion-trigger\s*\{[^}]*border:\s*0;[^}]*border-style:\s*none;[^}]*border-width:\s*0;[^}]*border-color:\s*transparent;[^}]*outline:\s*0;[^}]*box-shadow:\s*none/su, '共通ボタンの全状態で枠線と影を消す');
+  const projectButtonOverride = styles.lastIndexOf('#project-sidebar .project-row > button.ui-button.project-accordion-trigger {');
+  assert.ok(projectButtonOverride > styles.indexOf('button.ui-button,\ntextarea.ui-textarea'), 'プロジェクトボタンの枠線なし規則は共通ボタン枠線規則より後に置く');
+  has(styles.slice(projectButtonOverride), /appearance:\s*none;[\s\S]*?border:\s*0;[\s\S]*?border-style:\s*none;[\s\S]*?box-shadow:\s*none/su, 'プロジェクトボタン全体でブラウザー既定外観・枠線・影を無効にする');
   has(styles, /\.project-accordion-trigger\[aria-expanded="false"\]::before[^}]*dialog-folder\.svg/su, '閉じたprojectは閉じたfolder iconを使う');
   has(styles, /\.project-accordion-trigger\[aria-expanded="true"\]::before[^}]*folder-open\.svg/su, '開いたprojectは開いたfolder iconを使う');
   has(styles, /\.project-row \.project-actions-trigger\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/su, 'project操作は通常時に隠す');
@@ -61,7 +334,7 @@ test('セッションの「…」buttonは行上に重ね、通常は隠してho
 });
 
 test('プロジェクトとセッション一覧の縦余白を詰めつつ文字サイズを維持する', () => {
-  has(styles, /#project-list li\s*\{[^}]*gap:\s*0;/su, 'プロジェクト項目内の不要な縦gapをなくす');
+  has(styles, /#project-list > li\s*\{[^}]*gap:\s*0;/su, 'プロジェクト項目内の不要な縦gapをなくす');
   has(styles, /\.project-row \.project-accordion-trigger\s*\{[^}]*min-height:\s*2\.75rem;[^}]*padding:\s*0\.25rem 3\.5rem 0\.25rem 0\.75rem/su, '全幅アコーディオン内に操作アイコン領域と44 CSS px以上の高さを確保する');
   has(styles, /\.project-row \.project-actions-trigger\s*\{[^}]*min-height:\s*2\.75rem;[^}]*min-width:\s*2\.75rem/su, 'プロジェクト操作アイコンに44 CSS px以上の操作領域を確保する');
   has(styles, /\.project-sessions\s*\{[^}]*row-gap:\s*0\.25rem;[^}]*padding-top:\s*0\.25rem/su, 'プロジェクト名からセッション一覧までの間隔を詰める');
@@ -80,7 +353,9 @@ test('アーカイブ済みセッションは通常一覧の外に置き、プ�
   has(ui, /const showArchived = includeArchived \|\| archivedSessionsDialog\?\.open === true/u,
     'アーカイブ一覧は明示参照または表示中のdialogからだけ描画する');
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  has(main, /const activeListHasNoArchivedSession = !row\.querySelector\(':scope > \.project-sessions > ul \[data-session-select="' \+ sessionButton\.dataset\.sessionId \+ '"\]'/u,
+  const archiveProbe = inspectSessionArchiveVisibility.toString();
+  has(main, /inspectSessionArchiveVisibility\.toString\(\)/u, '共有アーカイブ検査を使用する');
+  has(archiveProbe, /row\.querySelectorAll\(':scope > \.project-sessions > ul \[data-session-select\]'\)/u,
     'アーカイブ専用dialog内の一覧を通常Session一覧と誤認しないでください');
   has(ui, /const targetList = session\.archived === true[\s\S]{0,100}targetList\?\.append\(item\)/u,
     'アーカイブ状態に応じて描画先を明示的に分ける');

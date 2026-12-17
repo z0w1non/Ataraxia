@@ -16,6 +16,23 @@ function setPath(target, path, value) {
   current[segments.at(-1)] = value;
 }
 
+function isValidKoboldCppStartupParameters(value) {
+  const managed = new Set(['model', 'port', 'contextsize', 'transcribemodel', 'whispermodel', 'embeddingsmodel']);
+  if (!Array.isArray(value) || value.length > 128) return false;
+  const names = new Set();
+  return value.every((parameter) => {
+    if (!parameter || typeof parameter !== 'object' || Array.isArray(parameter)
+        || typeof parameter.name !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]*$/u.test(parameter.name)
+        || managed.has(parameter.name.toLowerCase()) || names.has(parameter.name.toLowerCase())) return false;
+    names.add(parameter.name.toLowerCase());
+    if (!Object.hasOwn(parameter, 'value')) return Object.keys(parameter).every((key) => key === 'name');
+    return Object.keys(parameter).every((key) => key === 'name' || key === 'value')
+      && ['string', 'number', 'boolean'].includes(typeof parameter.value)
+      && (typeof parameter.value !== 'number' || Number.isFinite(parameter.value))
+      && (typeof parameter.value !== 'string' || parameter.value.length <= 4096);
+  });
+}
+
 export function mergeApplicationConfig(defaults, saved) {
   if (!defaults || typeof defaults !== 'object' || Array.isArray(defaults)) throw new TypeError('Configuration defaults must be an object.');
   const source = saved && typeof saved === 'object' && !Array.isArray(saved) ? clone(saved) : {};
@@ -57,13 +74,44 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
   }
   const schema = collectLeaves(defaults);
   let current = clone(initial);
+  let writes = Promise.resolve();
+  function enqueueUpdate(transform, allowUnchanged = false) {
+    if (typeof transform !== 'function') throw new TypeError('Configuration update requires a transform.');
+    const operation = writes.then(async () => {
+      const previous = clone(typeof readCurrent === 'function' ? readCurrent() : current);
+      const candidate = transform(previous);
+      if (allowUnchanged && candidate === undefined) return clone(previous);
+      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw new TypeError('Configuration must be an object.');
+      await save(candidate);
+      current = clone(candidate);
+      apply(clone(candidate));
+      return clone(current);
+    });
+    writes = operation.catch(() => undefined);
+    return operation;
+  }
+  function update(transform) { return enqueueUpdate(transform); }
   return Object.freeze({
     get() { return clone(typeof readCurrent === 'function' ? readCurrent() : current); },
+    update,
+    async renameProjectReference(oldName, newName) {
+      if (![oldName, newName].every((name) => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(name))) {
+        throw new TypeError('Project reference is invalid.');
+      }
+      return enqueueUpdate((candidate) => {
+        if (typeof candidate.project_name !== 'string' || candidate.project_name.toLowerCase() !== oldName.toLowerCase()) return undefined;
+        candidate.project_name = newName;
+        return candidate;
+      }, true);
+    },
     async set(path, value) {
       if (typeof path !== 'string' || !schema.has(path)) throw new TypeError(`Configuration path is unsupported: ${path}`);
       const expected = schema.get(path);
-      if (Array.isArray(expected)) throw new TypeError(`Configuration path requires its dedicated settings editor: ${path}`);
-      const valid = expected === null ? value === null
+      if (Array.isArray(expected) && path !== 'koboldcpp.startup_parameters') {
+        throw new TypeError(`Configuration path requires its dedicated settings editor: ${path}`);
+      }
+      const valid = Array.isArray(expected) ? isValidKoboldCppStartupParameters(value)
+        : expected === null ? value === null
         : typeof expected === 'number' ? Number.isFinite(value) && (Number.isInteger(expected) ? Number.isSafeInteger(value) : true)
           : typeof expected === typeof value;
       if (!valid || (typeof value === 'number' && value < 0 && !(path === 'json_retry_limit' && value === -1))
@@ -75,20 +123,13 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
           || (path === 'interface_language' && !['Japanese', 'English'].includes(value))
           || (path === 'project_name' && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value))
           || (path === 'resources_user' && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value))
+          || (path === 'gui.recent_sessions_max' && value > 100)
           || (path === 'json_indent' && value > 8)) throw new TypeError(`Configuration value is invalid for: ${path}`);
-      const candidate = clone(typeof readCurrent === 'function' ? readCurrent() : current);
-      setPath(candidate, path, clone(value));
-      await save(candidate);
-      current = candidate;
-      apply(clone(candidate));
-      return clone(current);
+      const requested = clone(value);
+      return update((candidate) => { setPath(candidate, path, requested); return candidate; });
     },
     async reset() {
-      const candidate = clone(defaults);
-      await save(candidate);
-      current = candidate;
-      apply(clone(candidate));
-      return clone(current);
+      return update(() => clone(defaults));
     },
   });
 }

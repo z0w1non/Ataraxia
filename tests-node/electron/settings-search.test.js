@@ -1,8 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { resolveSettingsSearchGroup, resolveSettingsSearchGroups, resolveSettingsSearchTarget, connectSettingsSearch } from '../../src/electron/settings-search.js';
+import { resolveSettingsSearchGroup, resolveSettingsSearchGroups, resolveSettingsSearchTarget, connectSettingsSearch, scheduleSettingsFrame, connectSettingsSearchInset } from '../../src/electron/settings-search.js';
 import { createLocaleTextTranslator } from '../../src/electron/ui-localization.js';
+import { assessSettingsSearchSmoke, settingsSearchSmokeScript, inspectSettingsSearchStickyNavigation } from '../../src/electron/gui-smoke-settings-search.js';
+
+test('設定検索の固定表示の実測は非表示スモークで必須とする', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const visible = main.slice(main.indexOf('async function runGuiSmoke'), main.indexOf('async function runGuiLocaleSmoke'));
+  const hidden = main.slice(main.indexOf("=== 'hidden-smoke'"), main.indexOf("console.error('Hidden UI smoke failed"));
+  assert.doesNotMatch(visible, /inspectSettingsSearchStickyNavigation\.toString\(\)/u);
+  assert.match(hidden, /inspectSettingsSearchStickyNavigation\.toString\(\)/u);
+  assert.match(hidden, /!result\.settingsSearchStickyZoom\?\.passed/u);
+});
+import { inspectSettingsDrawers } from '../../src/electron/gui-smoke-settings-drawers.js';
 
 const settingsHtml = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
 const projectUi = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
@@ -11,6 +22,96 @@ const staticEnglish = JSON.parse(await readFile(new URL('../../locales/electron-
 const localeJa = JSON.parse((await readFile(new URL('../../locales/ja.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
 const localeEn = JSON.parse((await readFile(new URL('../../locales/en.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
 const translateEnglishLabel = createLocaleTextTranslator(localeJa, localeEn, staticEnglish);
+
+test('固定検索欄の実寸を設定内容のスクロール余白へ反映し非表示時のゼロ寸法を無視する', async () => {
+  let height = 72.3;
+  let notify;
+  let observed;
+  let disconnected = false;
+  const properties = new Map();
+  class Observer {
+    constructor(callback) { notify = callback; }
+    observe(element) { observed = element; }
+    disconnect() { disconnected = true; }
+  }
+  const searchArea = { getBoundingClientRect: () => ({ height }) };
+  const content = { style: { setProperty: (key, value) => properties.set(key, value) } };
+  const inset = connectSettingsSearchInset({ searchArea, content, ResizeObserverClass: Observer });
+  assert.equal(observed, searchArea);
+  assert.equal(properties.get('--settings-search-inset'), '73px');
+  height = 95;
+  notify();
+  assert.equal(properties.get('--settings-search-inset'), '95px');
+  height = 0;
+  notify();
+  assert.equal(properties.get('--settings-search-inset'), '95px');
+  inset.disconnect();
+  assert.equal(disconnected, true);
+  const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('#settings-content [id] { scroll-margin-block-start: calc(var(--settings-search-inset'));
+  assert.ok(projectUi.includes('connectSettingsSearchInset({'));
+  assert.ok(settingsSearchSmokeScript.includes('occludedBySearch'));
+  assert.ok(settingsSearchSmokeScript.includes('!occludedBySearch'));
+});
+
+test('高倍率の設定検索検査は固定検索欄と移動先の実矩形を照合する', () => {
+  const probe = inspectSettingsSearchStickyNavigation.toString();
+  assert.ok(probe.includes('getBoundingClientRect'));
+  assert.ok(probe.includes('searchBottom'));
+  assert.ok(probe.includes('targetTop'));
+  assert.ok(probe.includes('finally'));
+});
+
+test('検索通知の高さをスクロール直前に再計測する', () => {
+  const events = {};
+  const calls = [];
+  const input = { value: 'Tokenizer API path', addEventListener: (name, fn) => { events[name] = fn; } };
+  const status = { textContent: '' };
+  const target = { scrollIntoView: () => calls.push('scroll') };
+  connectSettingsSearch({ input, status, groups: { model: { open: false }, 'model-profile': { open: false } },
+    targets: { 'model-profile-token-path': target }, requestFrame: (callback) => callback(),
+    refreshScrollInset: () => { assert.ok(status.textContent); calls.push('measure'); } });
+  events.input();
+  assert.deepEqual(calls, ['measure', 'scroll']);
+});
+
+test('設定検索のフレーム予約は描画停止時も一度だけ実行する', () => {
+  for (const first of ['frame', 'timer']) {
+    let frame;
+    let timer;
+    let calls = 0;
+    const cancelled = [];
+    scheduleSettingsFrame(() => { calls++; }, {
+      requestFrame: (callback) => { frame = callback; },
+      schedule: (callback, delay) => { assert.equal(delay, 100); timer = callback; return 42; },
+      cancel: (id) => cancelled.push(id),
+    });
+    (first === 'frame' ? frame : timer)();
+    (first === 'frame' ? timer : frame)();
+    assert.equal(calls, 1);
+    assert.deepEqual(cancelled, [42]);
+  }
+});
+
+test('設定検索smokeは全操作と配置の確認を必須にする', () => {
+  const valid = {
+    available: true, settingsViewVisible: true, generalOpened: true, modelOpened: true,
+    generationOpened: true, toolsOpened: true, mcpTokenOpened: true,
+    genericTokenDisambiguated: true, ambiguousSearchKeepsFocus: true, openApiOpened: true,
+    webSearchOpened: true, commandOpened: true, profileOpened: true,
+    connectionProfileOpened: true, settingsSearchLabelRoutesPassed: true,
+    tokenizerOpened: true, cleared: true, groupsRestored: true, statusCleared: true,
+    settingsSearchScrollRestored: true, settingsSearchLayoutValid: true,
+  };
+  assert.equal(assessSettingsSearchSmoke(valid), true);
+  for (const key of Object.keys(valid)) {
+    assert.equal(assessSettingsSearchSmoke({ ...valid, [key]: false }), false, key);
+    const missing = { ...valid };
+    delete missing[key];
+    assert.equal(assessSettingsSearchSmoke(missing), false, key);
+  }
+  assert.equal(assessSettingsSearchSmoke(null), false);
+});
 
 test('設定検索は旧WPFの用語を一般・モデル・ツールへ対応付ける', () => {
   assert.equal(resolveSettingsSearchGroup('  テーマ '), 'general');
@@ -209,6 +310,7 @@ test('設定の実ラベルは長い複合語を優先し、認証・接続先�
 });
 
 test('設定検索のElectron smokeはTokenizer API pathの表示領域も実測する', () => {
+  const main = settingsSearchSmokeScript;
   assert.match(main, /search\('Tokenizer API path', 'model-profile', 'model-profile-token-path'\)/u);
   assert.match(main, /tokenizerOpened/u);
   assert.match(main, /search\('MCP token', 'tools'\)/u);
@@ -255,7 +357,8 @@ test('設定詳細のレイアウトsmokeは現在の全13詳細グループを�
 });
 
 test('設定関連のElectron smokeは設定画面を開いてから操作する', () => {
-  const audit = main.slice(main.indexOf('const settingsSearchResult'), main.indexOf('const settingsAuditOriginalWindowBounds'));
+  const audit = settingsSearchSmokeScript;
+  assert.match(main, /executeJavaScript\(settingsSearchSmokeScript, true\)/u);
   const setup = main.slice(main.indexOf("reportGuiSmokeStage('画面初期化')"), main.indexOf('const modelSettingsResult'));
   assert.match(setup, /const policySettingsView = await mainWindow\.webContents\.executeJavaScript/u);
   assert.match(setup, /if \(panel\.hidden\) document\.querySelector\('#settings-view-toggle'\)\.click\(\)/u);
@@ -265,9 +368,11 @@ test('設定関連のElectron smokeは設定画面を開いてから操作する
 });
 
 test('設定drawerのsmokeはGeneration tab自身と実表示領域を検査する', () => {
-  assert.match(main, /const pageId = tab\.dataset\.settingsPage/u);
-  assert.match(main, /document\.querySelector\('#model-parameter-editor'\)\.getClientRects\(\)\.length > 0/u);
-  assert.match(main, /document\.querySelector\('#koboldcpp-model-file-selection'\)\.getClientRects\(\)\.length === 0/u);
+  const probe = inspectSettingsDrawers.toString();
+  assert.match(main, /inspectSettingsDrawers\.toString\(\)/u);
+  assert.match(probe, /const pageId = tab\.dataset\.settingsPage/u);
+  assert.match(probe, /document\.querySelector\('#model-parameter-editor'\)\.getClientRects\(\)\.length > 0/u);
+  assert.match(probe, /document\.querySelector\('#koboldcpp-model-file-selection'\)\.getClientRects\(\)\.length === 0/u);
 });
 
 test('8つの実設定見出しはそれぞれ対応する検索グループへ解決される', () => {
@@ -394,7 +499,7 @@ test('設定検索は実画面の文書scrollportへ復元規則を接続する'
   const wiring = projectUi.match(/connectSettingsSearch\(\{[\s\S]*?\n\}\);/u)?.[0] ?? '';
   assert.match(wiring, /scrollContainer:\s*document\.scrollingElement/u,
     '仮想DOMだけでなくElectronの文書scrollportを渡してください');
-  assert.match(wiring, /requestFrame:\s*\(callback\)\s*=>\s*window\.requestAnimationFrame\(callback\)/u,
+  assert.match(wiring, /requestFrame:\s*\(callback\)\s*=>\s*scheduleSettingsFrame\(callback,[\s\S]*?window\.requestAnimationFrame\(run\)/u,
     '展開/折り畳み後にscroll anchoringが落ち着く表示frameで位置を戻してください');
   assert.match(wiring, /targets:\s*Object\.fromEntries/u, 'ラベル検索が実コントロールを特定できるようにしてください');
   assert.ok(wiring.includes("'gui-theme-select'"), 'Appearance／画面テーマ検索からテーマselectへEnterで移動できるようにしてください');
@@ -407,6 +512,7 @@ test('設定検索は実画面の文書scrollportへ復元規則を接続する'
 });
 
 test('検索配置smokeは日本語接続先とTokenizerの実control矩形を測る', () => {
+  const main = settingsSearchSmokeScript;
   assert.match(main, /name: 'active-connection-profile', query: 'ローカル接続プロファイル', target: 'model', control: 'model-profile-select'/u,
     'ローカル接続プロファイル検索ではsection見出しでなく実selectの矩形を測定してください');
   assert.match(main, /search\('Tokenizer API path', 'model-profile', 'model-profile-token-path'\)/u,

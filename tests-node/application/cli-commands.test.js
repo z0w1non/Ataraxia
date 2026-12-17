@@ -206,6 +206,16 @@ test('Node CLI runs and resumes persisted sessions through the injected shared W
   assert.equal(output.length, 2);
 });
 
+test('CLI forwards the stop signal to the workflow', async () => {
+  const controller = new AbortController();
+  let received;
+  await runCliCommand({ args: ['run', 'session-a', 'request'], defaultProjectName: 'Research',
+    signal: controller.signal,
+    executionStore: { async getExecutionData() { return { task: {}, state: { history: [] } }; } },
+    workflowApplication: async (input) => { received = input.signal; return { complete: true, response_text: 'done' }; } });
+  assert.equal(received, controller.signal);
+});
+
 test('Node CLI forwards explicit Reporter continuation without changing the saved request', async () => {
   const calls = [];
   const executionStore = { async getExecutionData() { return { task: { goal: 'original request' }, state: { history: [] } }; } };

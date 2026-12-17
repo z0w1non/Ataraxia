@@ -12,6 +12,8 @@ for await (const line of input) {
   } else if (request.method === 'tools/list') {
     result = { tools: [{ name: 'echo', inputSchema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] } }] };
   } else if (request.method === 'tools/call' && request.params?.name === 'echo') {
+    // 取消試験では応答を保留し、クライアントによる終了を待つ。
+    if (request.params.arguments?.value === 'wait-for-cancel') continue;
     result = { content: [{ type: 'text', text: String(request.params.arguments?.value ?? '') }] };
   } else {
     process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: request.id, error: { code: -32601, message: 'method not found' } })}\n`);

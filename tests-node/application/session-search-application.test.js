@@ -81,3 +81,48 @@ test('builds recent sessions from the latest user request and excludes archived 
   assert.deepEqual(recent.map(({ lastRequestAt }) => lastRequestAt), ['2026-12-04T00:00:00.000Z', '2026-12-06T00:00:00.000Z']);
   assert.deepEqual(reads, ['session-a', 'session-b', 'session-empty']);
 });
+
+test('最近のセッション表示数は呼出し時の設定を参照し、0件と変更後の値を反映する', async () => {
+  let limit = 1;
+  const app = createSessionSearchApplication({
+    getRecentLimit: () => limit,
+    projectApplication: { listProjects: async () => ['Alpha'] },
+    sessionApplication: { listSessions: async () => [{ id: 'a' }, { id: 'b' }] },
+    conversationApplication: { getConversation: async () => ({
+      entries: [{ kind: 'user_query', timestamp: '2026-12-05T00:00:00.000Z' }],
+    }) },
+  });
+  assert.equal((await app.listRecentSessions()).length, 1);
+  limit = 0;
+  assert.deepEqual(await app.listRecentSessions(), []);
+  limit = 2;
+  assert.equal((await app.listRecentSessions()).length, 2);
+  limit = -1;
+  await assert.rejects(app.listRecentSessions(), RangeError);
+});
+
+test('表示数が0でも固定済みと未読のセッションを保持する', async () => {
+  const app = createSessionSearchApplication({
+    getRecentLimit: () => 0,
+    projectApplication: { listProjects: async () => ['Alpha'] },
+    sessionApplication: { listSessions: async () => [
+      { id: 'pinned', pinned: true }, { id: 'unread', unread: true }, { id: 'read' },
+      { id: 'archived', pinned: true, archived: true },
+    ] },
+    conversationApplication: { getConversation: async () => ({
+      entries: [{ kind: 'user_query', timestamp: '2026-12-05T00:00:00.000Z' }],
+    }) },
+  });
+  assert.deepEqual((await app.listRecentSessions()).map(({ session }) => session.id), ['pinned', 'unread']);
+});
+
+test('表示数未指定時は直近の通常セッションを10件まで返す', async () => {
+  const app = createSessionSearchApplication({
+    projectApplication: { listProjects: async () => ['Alpha'] },
+    sessionApplication: { listSessions: async () => Array.from({ length: 11 }, (_, index) => ({ id: String(index) })) },
+    conversationApplication: { getConversation: async () => ({
+      entries: [{ kind: 'user_query', timestamp: '2026-12-05T00:00:00.000Z' }],
+    }) },
+  });
+  assert.equal((await app.listRecentSessions()).length, 10);
+});

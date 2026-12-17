@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createJsonRepairSeed } from '../../src/domain/json-repair-seeds.js';
 
+test('セッションの修復日時に暗黙の時計を使用しない', () => {
+  assert.throws(() => createJsonRepairSeed('session', { identity: 'session-abc' }), /clock/i);
+});
+
 test('session metadata seed matches the session directory and task filename contract', () => {
   const value = createJsonRepairSeed('session', { identity: 'session-abc',
     now: () => new Date('2026-12-07T00:00:00.000Z'),

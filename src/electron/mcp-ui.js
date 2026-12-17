@@ -81,6 +81,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   let oauthCancelRequested = false;
   let oauthConnected = false;
   let credentialStatusRevision = 0;
+  let credentialOperationRevision = 0;
   let oauthStatusRevision = 0;
 
   function renderServers() {
@@ -153,6 +154,8 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   }
 
   select.addEventListener('change', () => {
+    credentialOperationRevision += 1;
+    bearerToken.value = '';
     void refreshCredentialStatus();
     void refreshOAuthStatus();
     toolDiscoveryRevision += 1;
@@ -171,28 +174,34 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   bearerSave.addEventListener('click', async () => {
     const serverId = select.value;
     const token = bearerToken.value;
+    const revision = ++credentialOperationRevision;
+    credentialStatusRevision += 1;
+    const isCurrent = () => revision === credentialOperationRevision && select.value === serverId;
+    bearerToken.value = '';
     bearerSave.disabled = true;
     try {
       await bridge.mcpServers.setCredential(serverId, token);
-      bearerToken.value = '';
+      if (!isCurrent()) return;
       bearerStatus.textContent = translate('Bearer tokenを暗号化して保存しました。');
       await refreshCredentialStatus();
     } catch {
-      bearerStatus.textContent = translate('Bearer tokenを保存できませんでした。入力値とOSの暗号化機能を確認してください。');
+      if (isCurrent()) bearerStatus.textContent = translate('Bearer tokenを保存できませんでした。入力値とOSの暗号化機能を確認してください。');
     } finally {
-      bearerToken.value = '';
-      bearerSave.disabled = false;
+      if (isCurrent()) bearerSave.disabled = oauthConnected;
     }
   });
   bearerDelete.addEventListener('click', async () => {
     const serverId = select.value;
+    const revision = ++credentialOperationRevision;
+    credentialStatusRevision += 1;
+    const isCurrent = () => revision === credentialOperationRevision && select.value === serverId;
     bearerDelete.disabled = true;
     try {
       await bridge.mcpServers.deleteCredential(serverId);
-      bearerStatus.textContent = translate('保存済みBearer tokenを削除しました。');
+      if (isCurrent()) bearerStatus.textContent = translate('保存済みBearer tokenを削除しました。');
     } catch {
-      bearerStatus.textContent = translate('保存済みBearer tokenを削除できませんでした。');
-    } finally { await refreshCredentialStatus(); }
+      if (isCurrent()) bearerStatus.textContent = translate('保存済みBearer tokenを削除できませんでした。');
+    } finally { if (isCurrent()) await refreshCredentialStatus(); }
   });
 
   oauthConnect.addEventListener('click', async () => {

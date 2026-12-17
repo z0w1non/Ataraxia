@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { assertJsonSchema } from '../../src/domain/json-schema-validation.js';
 import { createRoleExecutionApplication } from '../../src/application/role-execution-application.js';
 import { createWorkflowExecutionApplication } from '../../src/application/workflow-execution-application.js';
 
@@ -11,7 +13,7 @@ function outputSchema(properties = {}) {
 
 function fixture() {
   return {
-    name: 'session-a', goal: '', context: 'session context', constraints: ['be precise'],
+    name: 'session-a', goal: '', context: 'session context', constraints: ['be precise'], request_media_paths: [],
     roles: [
       { id: 'core', purpose: 'Choose roles', input_schema: { type: 'object', properties: {} },
         output_schema: outputSchema({ workflow: { type: 'object', required: ['roles'], properties: {
@@ -24,17 +26,33 @@ function fixture() {
         input_schema: { type: 'object', properties: { goal: { type: 'string' }, results: { type: 'object' }, phase_data: { type: 'object' } } }, output_schema: outputSchema() },
       { id: 'security_reviewer', display_name: '監査', purpose: 'Review',
         input_schema: { type: 'object', properties: { goal: { type: 'string' }, results: { type: 'object' }, phase_data: { type: 'object' } } }, output_schema: outputSchema() },
-      { id: 'executor', display_name: '実行', purpose: 'Execute', input_schema: { type: 'object',
-        required: ['required_artifact_headings', 'required_artifact_paths', 'required_artifact_max_lines'],
-        properties: { required_artifact_headings: { type: 'array', items: { type: 'string' } },
-          required_artifact_paths: { type: 'array', items: { type: 'string' } },
-          required_artifact_max_lines: { type: 'integer', minimum: 0 },
-          allowed_commands: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' },
-            executable: { type: 'string' }, arguments_regex: { type: 'string' } } } } } }, output_schema: outputSchema({
-            commands: { type: 'array', items: { type: 'object', required: ['command_id', 'arguments'], properties: {
-              command_id: { type: 'string' }, arguments: { type: 'array', items: { type: 'string' } },
-            }, additionalProperties: false } },
-          }) },
+      {
+        id: 'executor', display_name: '実行', purpose: 'Execute',
+        input_schema: {
+          type: 'object',
+          required: ['required_artifact_headings', 'required_artifact_paths', 'required_artifact_max_lines'],
+          properties: {
+            required_artifact_headings: { type: 'array', items: { type: 'string' } },
+            required_artifact_paths: { type: 'array', items: { type: 'string' } },
+            required_artifact_actions: { type: 'array', items: { type: 'object' } },
+            required_artifact_max_lines: { type: 'integer', minimum: 0 },
+            required_artifact_bullet_labels: { type: 'array', items: { type: 'string' } },
+            required_artifact_bullet_count: { type: 'integer', minimum: 0 },
+            required_artifact_bullets_per_heading: { type: 'integer', minimum: 0 },
+            allowed_commands: { type: 'array', items: { type: 'object', properties: {
+              id: { type: 'string' }, executable: { type: 'string' }, arguments_regex: { type: 'string' },
+            } } },
+          },
+        },
+        output_schema: outputSchema({
+          file_changes: { type: 'array', items: { type: 'object', properties: {
+            path: { type: 'string' }, action: { type: 'string', enum: ['create', 'modify', 'delete'] },
+          } } },
+          commands: { type: 'array', items: { type: 'object', required: ['command_id', 'arguments'], properties: {
+            command_id: { type: 'string' }, arguments: { type: 'array', items: { type: 'string' } },
+          }, additionalProperties: false } },
+        }),
+      },
       { id: 'context_compressor', purpose: 'Compress accumulated results',
         input_schema: { type: 'object', properties: { goal: { type: 'string' }, context: { type: 'string' },
           constraints: { type: 'array' }, latest_stage: { type: 'string' }, results: { type: 'object' },
@@ -50,12 +68,53 @@ function fixture() {
   };
 }
 
+test('旧タスクだけはメディアを収集し、明示的な空選択では収集しない', async () => {
+  let discoveries = 0;
+  const observed = [];
+  const media = [{ path: 'a.png', mime_type: 'image/png', sha256: 'a'.repeat(64), byte_length: 12, data_base64: 'synthetic' }];
+  const { app } = setup(async ({ input, workspaceMedia }) => { observed.push({ input: input.workspace_media, workspaceMedia }); return ({ result: 'plan', role_text: 'plan', workflow: {
+    roles: [{ role: 'researcher', display_name: '調査' }],
+  } }); }, { prepareLegacyRoleMedia: async () => { discoveries++; return media; } });
+  const base = { sessionId: 'session-a', request: '調査してください', maxSteps: 1,
+    state: { cycle: 0, phase: 'Core', history: [], results: {} } };
+  await app({ ...base, task: fixture() });
+  assert.equal(discoveries, 0);
+  const legacy = fixture();
+  delete legacy.request_media_paths;
+  await app({ ...base, task: legacy });
+  assert.equal(discoveries, 1);
+  assert.deepEqual(observed[1].input, [{ path: 'a.png', mime_type: 'image/png', sha256: 'a'.repeat(64), byte_length: 12 }]);
+  assert.deepEqual(observed[1].workspaceMedia, media);
+  await app({ ...base, task: legacy, mediaAttachments: [] });
+  assert.equal(discoveries, 1);
+});
+
+test('新しい依頼には前回の添付を送らず、再開時は保存済み添付を使う', async () => {
+  const reads = [];
+  const { app, taskSaves, stateSaves } = setup(async () => ({ result: 'plan', role_text: 'plan', workflow: {
+    roles: [{ role: 'researcher', display_name: '調査' }],
+  } }), { prepareRoleMedia: async ({ paths }) => { reads.push(paths); return []; } });
+  const task = { ...fixture(), goal: '前回', request_media_paths: ['old.png'] };
+  const state = { cycle: 0, phase: 'Core', history: [], results: {} };
+  await assert.rejects(app({ sessionId: 'session-a', task, state, request: '別の依頼', resume: true, maxSteps: 1 }),
+    { code: 'WORKFLOW_RESUME_REQUEST_MISMATCH' });
+  assert.deepEqual(reads, []);
+  assert.deepEqual(taskSaves, []);
+  assert.deepEqual(stateSaves, []);
+  await app({ sessionId: 'session-a', task, state, request: '新しい依頼', maxSteps: 1 });
+  assert.deepEqual(reads, []);
+  assert.deepEqual(taskSaves.at(-1).request_media_paths, []);
+  await app({ sessionId: 'session-a', task, state, request: '前回', resume: true, maxSteps: 1 });
+  assert.deepEqual(reads, [['old.png']]);
+});
+
 function setup(executeRole, overrides = {}) {
   const taskSaves = [];
   const stateSaves = [];
   const commitCalls = [];
   const app = createWorkflowExecutionApplication({
     executeRole,
+    monotonicNow: () => 0,
     saveTask: async (task) => taskSaves.push(structuredClone(task)),
     saveState: async (state) => stateSaves.push(structuredClone(state)),
     maxWorkflowRoles: 4,
@@ -67,6 +126,355 @@ function setup(executeRole, overrides = {}) {
   });
   return { app, taskSaves, stateSaves, commitCalls };
 }
+
+test('Verifierの基準証拠欠落はモデル再試行へ返し、否定結果はそのまま扱う', async () => {
+  const { app } = setup(async ({ role, validateResult }) => {
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: { roles: [{ role: 'verifier', display_name: '検証' }] } };
+    if (role.id === 'verifier') {
+      await assert.rejects(validateResult({ verified: true, evidence: ['内容を確認'] }), { code: 'VERIFIER_CRITERION_EVIDENCE_MISSING' });
+      await assert.rejects(validateResult({ verified: true, evidence: ['[request-criterion-1] 確認した', '未確認の追加主張'] }), { code: 'VERIFIER_CRITERION_EVIDENCE_MISSING' });
+      assert.equal(await validateResult({ verified: false, evidence: [] }), undefined);
+      await validateResult({ verified: true, evidence: ['[request-criterion-1] 確認した'] });
+      return { result: '確認', role_text: '確認', verified: true, evidence: ['[request-criterion-1] 確認した'] };
+    }
+    return { result: '報告', role_text: '報告', response_text: '確認しました。' };
+  });
+  const task = fixture();
+  task.constraints = [];
+  task.roles.push({ id: 'verifier', display_name: '検証', purpose: 'Verify', input_schema: { type: 'object', properties: {} }, output_schema: outputSchema() });
+  await app({ sessionId: 'session-a', task, request: 'Check the result.', workflowRunId: 'run-test' });
+});
+
+test('Verifierの再試行診断に検証コードとcriterion IDを含め、本文を記録しない', async () => {
+  const diagnostics = [];
+  const { app } = setup(async ({ role, onValidationRejection }) => {
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: { roles: [{ role: 'verifier', display_name: '検証' }] } };
+    if (role.id === 'verifier') onValidationRejection({ category: 'verifier_criterion_evidence_missing', attempt: 1,
+      validationCode: 'VERIFIER_CRITERION_EVIDENCE_MISSING', validationStage: 'workflow_policy', criterionIds: ['request-criterion-1'] });
+    return role.id === 'verifier' ? { result: 'verified', role_text: '確認', verified: false, evidence: [] }
+      : { result: 'reported', role_text: '報告', response_text: '確認しました。' };
+  }, { writeDiagnostic: (event, details) => diagnostics.push({ event, details }) });
+  const task = fixture();
+  task.constraints = [];
+  task.roles.push({ id: 'verifier', display_name: '検証', purpose: 'Verify', input_schema: { type: 'object', properties: {} }, output_schema: outputSchema({
+    verified: { type: 'boolean' }, evidence: { type: 'array', items: { type: 'string' } },
+  }) });
+  await app({ sessionId: 'session-a', task, request: 'Check the result.', workflowRunId: 'run-test' });
+  const rejection = diagnostics.find(({ event }) => event === 'model_validation_rejected');
+  assert.deepEqual({ role: rejection?.details.role, category: rejection?.details.category, attempt: rejection?.details.attempt,
+    validation_code: rejection?.details.validation_code, validation_stage: rejection?.details.validation_stage,
+    criterion_ids: rejection?.details.criterion_ids }, {
+    role: 'verifier', category: 'verifier_criterion_evidence_missing', attempt: 1,
+    validation_code: 'VERIFIER_CRITERION_EVIDENCE_MISSING', validation_stage: 'workflow_policy', criterion_ids: ['request-criterion-1'],
+  });
+  assert.doesNotMatch(JSON.stringify(diagnostics), /Check the result|PRIVATE/u);
+});
+
+test('レビュー所見を改善案と最終回答へ引き継ぎ、計画だけでは変更を適用しない', async () => {
+  const task = fixture();
+  for (const id of ['reviewer', 'improver']) task.roles.push({ id, display_name: id, purpose: id,
+    input_schema: { type: 'object', properties: {} }, output_schema: outputSchema() });
+  const seen = new Map();
+  const { app, stateSaves, commitCalls } = setup(async ({ role, input }) => {
+    seen.set(role.id, structuredClone(input));
+    const common = { result: role.id, role_text: role.id };
+    if (role.id === 'core') return { ...common, workflow: { roles: [
+      { role: 'reviewer', display_name: 'レビュー' }, { role: 'improver', display_name: '改善案' },
+    ] } };
+    if (role.id === 'reviewer') return { ...common, approved: true, findings: ['割引率を金額から直接引いています。'], next_actions: [] };
+    if (role.id === 'improver') return { ...common, changes: ['割引額の式を修正する。', '回帰テストを追加する。'], next_plan: '修正後に検証する。' };
+    return { ...common, response_text: '割引額の式を先に修正し、回帰テストを追加する計画です。未適用です。' };
+  }, { prepareRoleInput: async ({ input }) => ({ ...input, workspace_files: [
+    { path: 'discount-pricing.py', content_available: true, content: 'return subtotal_cents - discount_percent' },
+  ] }) });
+  const completed = await app({ sessionId: 'session-a', task, request: 'Review this patch and prepare a repair plan from its findings. Do not modify files or run commands.' });
+  assert.deepEqual([...seen.keys()], ['core', 'reviewer', 'improver', 'reporter']);
+  assert.match(JSON.stringify(seen.get('improver').results), /割引率を金額から直接引いています/u);
+  assert.match(JSON.stringify(seen.get('reporter').results), /回帰テストを追加する/u);
+  assert.match(completed.response_text, /未適用/u);
+  assert.equal(stateSaves.at(-1).history.at(-1).result.response_text, completed.response_text);
+  assert.deepEqual(commitCalls, []);
+});
+
+test('提供されたレビュー所見からの変更を検証後に報告し、未実行テストを成功扱いしない', async () => {
+  const task = fixture();
+  for (const id of ['improver', 'verifier']) task.roles.push({ id, display_name: id, purpose: id,
+    input_schema: { type: 'object', properties: {} }, output_schema: outputSchema() });
+  let source = 'return subtotal_cents - discount_percent';
+  const seen = new Map();
+  let commits = 0;
+  const { app, stateSaves } = setup(async ({ role, input }) => {
+    seen.set(role.id, structuredClone(input));
+    const common = { result: role.id, role_text: role.id };
+    if (role.id === 'core') return { ...common, workflow: { roles: [
+      { role: 'improver', display_name: '改善' }, { role: 'executor', display_name: '実行' },
+      { role: 'verifier', display_name: '検証' },
+    ] } };
+    if (role.id === 'improver') return { ...common, changes: ['割引額を計算する。'], next_plan: '式を修正して確認する。' };
+    if (role.id === 'executor') return { ...common, file_changes: [{ path: 'discount-pricing.py' }], commands: [] };
+    if (role.id === 'verifier') {
+      assert.match(input.workspace_files[0].content, /subtotal_cents \* discount_percent \/ 100/u);
+      assert.match(JSON.stringify(input.results), /割引額を計算する/u);
+      return { ...common, verified: true, findings: [], evidence: ['discount-pricing.py の式を確認。'] };
+    }
+    return { ...common, response_text: '割引額の式を修正しました。テストは実行していません。' };
+  }, {
+    prepareRoleInput: async ({ input }) => ({ ...input, workspace_files: [{ path: 'discount-pricing.py', content: source }] }),
+    commitStageResult: async () => {
+      commits++;
+      source = 'return subtotal_cents - subtotal_cents * discount_percent / 100';
+      return { files_changed: ['discount-pricing.py'], commands_run: [] };
+    },
+  });
+  const completed = await app({ sessionId: 'session-a', task, request: 'Use the review findings to fix discount-pricing.py and verify the correction.' });
+  assert.deepEqual([...seen.keys()], ['core', 'improver', 'executor', 'verifier', 'reporter']);
+  assert.equal(commits, 1);
+  assert.match(JSON.stringify(seen.get('reporter').results), /discount-pricing\.py の式を確認/u);
+  assert.match(completed.response_text, /テストは実行していません/u);
+  assert.equal(stateSaves.at(-1).history.find((entry) => entry.role === 'verifier').result.verified, true);
+});
+
+test('実ロール検証を通してレビュー所見と未適用の改善案を保存する', async () => {
+  const task = fixture();
+  const strings = { type: 'array', items: { type: 'string' } };
+  const roleInput = { type: 'object', properties: { goal: { type: 'string' }, results: { type: 'object' }, phase_data: { type: 'object' } } };
+  task.roles.push({ id: 'reviewer', display_name: 'レビュー', purpose: 'Review',
+    input_schema: roleInput, output_schema: outputSchema({
+      approved: { type: 'boolean' }, findings: strings, next_actions: strings }) });
+  task.roles.push({ id: 'improver', display_name: '改善', purpose: 'Improve',
+    input_schema: roleInput, output_schema: outputSchema({ changes: strings, next_plan: { type: 'string' } }) });
+  const requests = [];
+  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt: async ({ id }) => `Prompt ${id}`,
+    sendCompletion: async (_config, request) => {
+      requests.push(structuredClone(request));
+      const prompt = request.messages[0].content;
+      const result = prompt.includes('Prompt core') ? { result: 'plan', role_text: '選択', workflow: { roles: [
+        { role: 'reviewer', display_name: 'レビュー' }, { role: 'improver', display_name: '改善' }] } }
+        : prompt.includes('Prompt reviewer') ? { result: 'reviewed', role_text: '確認', approved: true,
+          findings: ['割引率を金額から直接引いています。'], next_actions: [] }
+          : prompt.includes('Prompt improver') ? { result: 'planned', role_text: '計画',
+            changes: ['割引額の式を修正する。', '回帰テストを追加する。'], next_plan: '修正後に検証する。' }
+            : { result: 'summary', role_text: '報告', response_text: '割引額の式を先に修正し、回帰テストを追加する計画です。未適用です。' };
+      return { choices: [{ message: { content: JSON.stringify(result) } }] };
+    } });
+  const { app, stateSaves, commitCalls } = setup(executeRole, { prepareRoleInput: async ({ input }) => ({ ...input,
+    workspace_files: [{ path: 'discount-pricing.py', content_available: true, content: 'return subtotal_cents - discount_percent' }] }) });
+  const completed = await app({ sessionId: 'session-a', task, request: 'Review this patch and prepare a repair plan from its findings. Do not modify files or run commands.',
+    config: { json_retry_limit: 1, user_output_language: 'Japanese' } });
+  assert.deepEqual(requests.map((request) => request.messages[0].content.match(/Prompt \w+/u)?.[0]), ['Prompt core', 'Prompt reviewer', 'Prompt improver', 'Prompt reporter']);
+  assert.match(JSON.stringify(requests[2].messages), /割引率を金額から直接引いています/u);
+  assert.match(JSON.stringify(requests[3].messages), /回帰テストを追加する/u);
+  assert.match(completed.response_text, /未適用/u);
+  assert.equal(stateSaves.at(-1).history.at(-1).result.response_text, completed.response_text);
+  assert.deepEqual(commitCalls, []);
+});
+
+test('Reporterへ明示された回答言語を渡し検証にも同じ言語を使用する', async () => {
+  const seen = [];
+  const { app } = setup(async ({ role, config, validateResult }) => {
+    seen.push([role.id, config.user_output_language]);
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' },
+    ] } };
+    if (role.id === 'reporter') {
+      const output = { result: 'summary', role_text: 'reported', response_text: 'The answer is 42.' };
+      assert.equal(validateResult(output), true);
+      return output;
+    }
+    return { result: 'research', role_text: '調査結果' };
+  });
+  const result = await app({ sessionId: 'session-a', task: fixture(), state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: 'Answer in English.', config: { user_output_language: 'Japanese' } });
+  assert.equal(result.response_text, 'The answer is 42.');
+  assert.deepEqual(seen, [['core', 'Japanese'], ['researcher', 'Japanese'], ['reporter', 'English']]);
+});
+
+test('Reporterの再試行上限後は同じ実行のVerifier証拠だけを保存する', async () => {
+  const task = fixture();
+  task.roles.push({ id: 'verifier', display_name: '検証', purpose: 'Verify',
+    input_schema: { type: 'object', properties: {} }, output_schema: outputSchema({ verified: { type: 'boolean' },
+      evidence: { type: 'array', items: { type: 'string' } } }) });
+  let reporterCalls = 0;
+  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt: async ({ id }) => `Prompt ${id}`,
+    sendCompletion: async (_config, request) => {
+      const prompt = request.messages[0].content;
+      let result;
+      if (prompt.includes('Prompt core')) result = { result: 'plan', role_text: 'plan', workflow: { roles: [
+        { role: 'verifier', display_name: '検証' }] } };
+      else if (prompt.includes('Prompt verifier')) result = { result: 'checked', role_text: 'checked', verified: true,
+        evidence: ['[request-criterion-1] report.md contains the Scope heading.', '[request-criterion-2] The heading was inspected.'] };
+      else { reporterCalls++; result = { result: 'All criteria met.', role_text: 'All criteria met.', response_text: 'All requirements have been satisfied.' }; }
+      return { choices: [{ message: { content: JSON.stringify(result) } }] };
+    } });
+  const { app, stateSaves } = setup(executeRole);
+  const result = await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: 'Answer in English.', config: { json_retry_limit: 1 } });
+  assert.equal(reporterCalls, 2);
+  assert.match(result.response_text, /report\.md contains the Scope heading/u);
+  assert.doesNotMatch(result.response_text, /All requirements/u);
+  assert.equal(stateSaves.at(-1).history.at(-1).result.response_text, result.response_text);
+});
+
+test('読み取り専用レビューのReporterは実際に渡した資料名と所見を保存する', async () => {
+  const task = fixture();
+  task.roles.push({ id: 'reviewer', display_name: 'レビュー', purpose: 'Review', input_schema: { type: 'object', properties: {} },
+    output_schema: outputSchema({ approved: { type: 'boolean' }, findings: { type: 'array', items: { type: 'string' } } }) });
+  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt: async ({ id }) => `Prompt ${id}`,
+    sendCompletion: async (_config, request) => {
+      const prompt = request.messages[0].content;
+      const result = prompt.includes('Prompt core') ? { result: 'plan', role_text: 'plan', workflow: { roles: [
+        { role: 'reviewer', display_name: 'Review' }] } } : prompt.includes('Prompt reviewer')
+        ? { result: 'reviewed', role_text: 'reviewed', approved: true, findings: ['The completion condition is undefined.'] }
+        : { result: 'reported', role_text: 'reported', response_text: 'An invented example.\n\nA speculative explanation.' };
+      return { choices: [{ message: { content: JSON.stringify(result) } }] };
+    } });
+  const { app, stateSaves } = setup(executeRole, { prepareRoleInput: async ({ input }) => ({ ...input,
+    workspace_files: [{ path: 'checklist.md', content_available: true, content: 'Wait until it clears.' }] }) });
+  const result = await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: 'Review the existing checklist; do not edit it. Answer in English.' });
+  assert.match(result.response_text, /checklist\.md.*completion condition is undefined/u);
+  assert.match(result.response_text, /no file changes/u);
+  assert.doesNotMatch(result.response_text, /invented|speculative/u);
+  assert.equal(stateSaves.at(-1).history.at(-1).result.response_text, result.response_text);
+});
+
+test('Verifierが否定した成果物をReporterの完了主張として保存しない', async () => {
+  const task = fixture();
+  task.roles.push({ id: 'verifier', display_name: '検証', purpose: 'Verify', input_schema: { type: 'object', properties: {} },
+    output_schema: outputSchema({ verified: { type: 'boolean' }, evidence: { type: 'array', items: { type: 'string' } } }) });
+  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt: async ({ id }) => `Prompt ${id}`,
+    sendCompletion: async (_config, request) => {
+      const prompt = request.messages[0].content;
+      const result = prompt.includes('Prompt core') ? { result: 'plan', role_text: 'plan', workflow: { roles: [
+        { role: 'executor', display_name: 'Execute' }, { role: 'verifier', display_name: 'Verify' }] } }
+        : prompt.includes('Prompt executor') ? { result: 'created', role_text: 'created',
+          file_changes: [{ path: 'brief.md', action: 'create' }], commands: [] } : prompt.includes('Prompt verifier')
+        ? { result: 'checked', role_text: 'checked', verified: true, evidence: [
+          '[request-criterion-1] brief.md was inspected.', '[request-criterion-2] The answer language is English.',
+          '[request-criterion-3] The response was checked for precision.',
+        ] }
+        : { result: 'Done', role_text: 'Done', response_text: 'The work is done.' };
+      return { choices: [{ message: { content: JSON.stringify(result) } }] };
+    } });
+  const { app, stateSaves } = setup(executeRole, { validateVerifierResult: async ({ result }) => ({ ...result,
+    verified: false, findings: ['The required artifact is missing.'] }) });
+  const result = await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: 'Create brief.md and verify its contents. Answer in English.' });
+  assert.match(result.response_text, /incomplete.*"brief\.md"/u);
+  assert.doesNotMatch(result.response_text, /The work is done/u);
+  assert.equal(stateSaves.at(-1).history.at(-1).result.response_text, result.response_text);
+});
+
+test('Reporterは現在のセキュリティ所見を照合し拒否分類だけを診断へ渡す', async () => {
+  const events = [];
+  const { app } = setup(async ({ role, validateResult, onValidationRejection }) => {
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: { roles: [
+      { role: 'security_reviewer', display_name: '監査' },
+    ] } };
+    if (role.id === 'security_reviewer') return { risk_level: 'high', findings: [
+      { statement: 'Untrusted path escapes the root.' }, ], required_actions: [], result: 'review', role_text: 'review' };
+    assert.throws(() => validateResult({ response_text: 'private answer' }), { code: 'REPORTER_SECURITY_EVIDENCE' });
+    onValidationRejection({ category: 'reporter_security_evidence', attempt: 0, privateText: 'private answer' });
+    const report = { response_text: 'Security review: high risk. Untrusted path escapes the root.', result: 'report', role_text: 'report' };
+    assert.equal(validateResult(report), true);
+    return report;
+  }, { writeDiagnostic: (event, details) => events.push({ event, details }) });
+  const result = await app({ projectName: 'Research', sessionId: 'session-a', request: 'Perform a security audit.',
+    task: fixture(), state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    config: { user_output_language: 'English' }, workflowRunId: 'run-test' });
+  assert.match(result.response_text, /high risk/u);
+  const rejection = events.find(({ event }) => event === 'model_validation_rejected');
+  assert.deepEqual(rejection?.details, { workflow_run_id: 'run-test', role: 'reporter', category: 'reporter_security_evidence', attempt: 0 });
+  assert.doesNotMatch(JSON.stringify(rejection), /private answer/u);
+});
+
+test('passes current planner criteria with IDs to the verifier', async () => {
+  const task = fixture();
+  task.constraints = ['Include sources'];
+  task.roles.push({ id: 'verifier', display_name: '検証', purpose: 'Verify',
+    input_schema: { type: 'object', properties: {} }, output_schema: outputSchema() });
+  let verificationInput;
+  const { app } = setup(async ({ role, input }) => {
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: { roles: [
+      { role: 'planner', display_name: '計画' }, { role: 'executor', display_name: '実行' }, { role: 'verifier', display_name: '検証' },
+    ] } };
+    if (role.id === 'planner') return { result: 'plan', role_text: 'plan', success_criteria: ['Result exists'] };
+    if (role.id === 'verifier') verificationInput = input;
+    if (role.id === 'reporter') return { result: 'done', role_text: 'done', response_text: '回答' };
+    return { result: 'done', role_text: 'done' };
+  });
+  await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: 'Plan, implement and verify the change.' });
+  assert.deepEqual(verificationInput.required_verification_criteria, [
+    { id: 'plan-criterion-1', description: 'Result exists' },
+    { id: 'request-criterion-1', description: 'Plan, implement and verify the change.' },
+    { id: 'request-criterion-2', description: 'Include sources' },
+  ]);
+});
+
+test('Executorへ依頼と制約を独立した生成基準として渡す', async () => {
+  const task = fixture();
+  task.constraints = ['実装資料がないため未確認事項を記載する。'];
+  let executorInput;
+  const { app } = setup(async ({ role, input }) => {
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: { roles: [
+      { role: 'planner', display_name: '計画' }, { role: 'executor', display_name: '実行' },
+    ] } };
+    if (role.id === 'planner') return { result: 'plan', role_text: 'plan', success_criteria: ['計画を作成する'] };
+    if (role.id === 'executor') executorInput = input;
+    if (role.id === 'reporter') return { result: 'done', role_text: 'done', response_text: '回答' };
+    return { result: 'done', role_text: 'done' };
+  });
+  await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: '移行計画を作成する。互換性と運用影響を評価する。' });
+  assert.deepEqual(executorInput.required_generation_criteria, [
+    { id: 'plan-criterion-1', description: '計画を作成する' },
+    { id: 'request-criterion-1', description: '移行計画を作成する。' },
+    { id: 'request-criterion-2', description: '互換性と運用影響を評価する。' },
+    { id: 'request-criterion-3', description: '実装資料がないため未確認事項を記載する。' },
+  ]);
+});
+
+test('Plannerを使わないVerifierへ依頼と制約を検証基準として渡す', async () => {
+  const task = fixture();
+  task.constraints = ['Include sources'];
+  task.roles.push({ id: 'verifier', display_name: '検証', purpose: 'Verify',
+    input_schema: { type: 'object', properties: {} }, output_schema: outputSchema() });
+  let verifierInput;
+  const { app } = setup(async ({ role, input }) => {
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: { roles: [
+      { role: 'verifier', display_name: '検証' },
+    ] } };
+    if (role.id === 'verifier') verifierInput = input;
+    if (role.id === 'reporter') return { result: 'done', role_text: 'done', response_text: '回答' };
+    return { result: 'done', role_text: 'done' };
+  });
+  await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} }, request: 'Continue' });
+  assert.deepEqual(verifierInput.required_verification_criteria, [
+    { id: 'request-criterion-1', description: 'Continue' },
+    { id: 'request-criterion-2', description: 'Include sources' },
+  ]);
+});
+
+test('Verifierへ途中の監査結果と確定済みファイル操作を一緒に渡す', async () => {
+  const task = fixture();
+  task.roles.push({ id: 'verifier', display_name: '検証', purpose: 'Verify',
+    input_schema: { type: 'object', properties: {} }, output_schema: outputSchema() });
+  let verifierInput;
+  const { app } = setup(async ({ role, input }) => {
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: { roles: [
+      { role: 'executor', display_name: '実行' }, { role: 'security_reviewer', display_name: '監査' },
+      { role: 'verifier', display_name: '検証' },
+    ] } };
+    if (role.id === 'verifier') verifierInput = input;
+    if (role.id === 'reporter') return { result: 'done', role_text: 'done', response_text: '回答' };
+    return { result: role.id, role_text: role.id };
+  }, { commitStageResult: async () => ({ files_changed: ['Docs/Result.md'],
+    file_operations: [{ path: 'Docs/Result.md', action: 'create' }], commands_run: [] }) });
+  await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} }, request: 'continue' });
+  assert.equal(verifierInput.phase_data.result.result, 'security_reviewer');
+  assert.deepEqual(verifierInput.phase_data.file_operations, [{ path: 'Docs/Result.md', action: 'create' }]);
+});
 
 test('executes Core, ordered work roles, and Reporter while persisting each state transition', async () => {
   const calls = [];
@@ -114,6 +522,74 @@ test('executes Core, ordered work roles, and Reporter while persisting each stat
   assert.deepEqual(task, original);
 });
 
+test('passes explicitly requested artifact headings into Executor input', async () => {
+  const calls = [];
+  const { app } = setup(async ({ role, input }) => {
+    calls.push({ role: role.id, input: structuredClone(input) });
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'executor', display_name: '実行' },
+    ] } };
+    if (role.id === 'reporter') return { result: 'summary', role_text: '完了', response_text: '作成しました' };
+    return { result: 'created', role_text: '成果物を作成' };
+  });
+  await app({ sessionId: 'session-a', task: fixture(), state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: 'Create brief.md with the exact headings "Scope", "Risks", and "Recovery" in this order. Keep it to at most 12 lines and prefix every bullet with "Finding:" or "Action:". Include exactly 2 bullets.',
+    config: { user_output_language: 'Japanese' } });
+  assert.deepEqual(calls.find((call) => call.role === 'executor').input.required_artifact_headings,
+    ['Scope', 'Risks', 'Recovery']);
+  assert.deepEqual(calls.find((call) => call.role === 'executor').input.required_artifact_paths, ['brief.md']);
+  assert.deepEqual(calls.find((call) => call.role === 'executor').input.required_artifact_actions,
+    [{ path: 'brief.md', action: 'create' }]);
+  assert.equal(calls.find((call) => call.role === 'executor').input.required_artifact_max_lines, 12);
+  assert.deepEqual(calls.find((call) => call.role === 'executor').input.required_artifact_bullet_labels,
+    ['Finding:', 'Action:']);
+  assert.equal(calls.find((call) => call.role === 'executor').input.required_artifact_bullet_count, 2);
+});
+
+test('normalizes verifier results against the current workspace artifact snapshot before persisting them', async () => {
+  const verifierInputs = [];
+  const task = fixture();
+  task.roles.push({ id: 'verifier', display_name: '検証', purpose: 'Verify',
+    input_schema: { type: 'object', properties: {} }, output_schema: outputSchema({ verified: { type: 'boolean' },
+      findings: { type: 'array', items: { type: 'string' } }, evidence: { type: 'array', items: { type: 'string' } } }) });
+  task.goal = 'Verify that report.md has the exact heading "Summary".';
+  const { app } = setup(async ({ role }) => {
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'verifier', display_name: '検証' },
+    ] } };
+    if (role.id === 'reporter') return { result: 'summary', role_text: '完了', response_text: '未完了です' };
+    return { result: 'verified', role_text: '検証しました', verified: true, findings: [], evidence: [] };
+  }, { validateVerifierResult: async (input) => {
+    verifierInputs.push(input);
+    return { ...input.result, verified: false, findings: ['見出しを確認できない'] };
+  } });
+  const result = await app({ sessionId: 'session-a', task,
+    state: { cycle: 0, phase: 'Core', history: [], results: {} }, request: task.goal, config: {} });
+  assert.equal(verifierInputs.length, 1);
+  assert.equal(result.state.history.find((entry) => entry.role === 'verifier').result.verified, false);
+});
+
+test('session summary data is never projected into Core or workflow role input', async () => {
+  const observed = [];
+  const { app } = setup(async ({ role, input }) => {
+    observed.push({ role: role.id, input: structuredClone(input) });
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' },
+    ] } };
+    if (role.id === 'reporter') return { result: 'summary', role_text: '完了', response_text: '回答です' };
+    return { result: role.id, role_text: '調査済み' };
+  });
+  const task = fixture();
+  task.session_summary = 'SESSION SUMMARY MUST NOT ENTER WORKFLOW CONTEXT';
+  await app({
+    sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: '通常の依頼', config: { user_output_language: 'Japanese' },
+  });
+  assert.deepEqual(observed.map(({ role }) => role), ['core', 'researcher', 'reporter']);
+  assert.ok(observed.every(({ input }) => !JSON.stringify(input).includes('SESSION SUMMARY MUST NOT ENTER WORKFLOW CONTEXT')));
+  assert.ok(observed.every(({ input }) => !Object.hasOwn(input, 'session_summary')));
+});
+
 test('empty workspace collections remain arrays at every role schema boundary', async () => {
   const observed = [];
   const { app } = setup(async ({ role, input }) => {
@@ -135,6 +611,27 @@ test('empty workspace collections remain arrays at every role schema boundary', 
   }
 });
 
+test('prepares selected media once per request and passes metadata separately from a stable binary payload', async () => {
+  const observed = [];
+  let prepareCalls = 0;
+  const selected = [{ path: 'images/selected.png', mime_type: 'image/png', sha256: 'a'.repeat(64), byte_length: 12,
+    data_base64: 'iVBORw0KGgoAAAAA' }];
+  const { app } = setup(async ({ role, input, workspaceMedia }) => {
+    observed.push({ role: role.id, metadata: input.workspace_media, payload: workspaceMedia });
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' },
+    ] } };
+    if (role.id === 'reporter') return { result: 'summary', role_text: '完了', response_text: '回答' };
+    return { result: role.id, role_text: '確認' };
+  }, { prepareRoleMedia: async () => { prepareCalls += 1; return structuredClone(selected); } });
+  await app({ sessionId: 'session-a', task: fixture(), state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: '画像の内容を調べてください', mediaAttachments: ['images/selected.png'], config: {} });
+  assert.ok(observed.length >= 3);
+  assert.equal(prepareCalls, 1);
+  assert.ok(observed.every(({ metadata }) => metadata[0]?.sha256 === 'a'.repeat(64)));
+  assert.ok(observed.every(({ payload }) => payload[0]?.data_base64 === 'iVBORw0KGgoAAAAA'));
+});
+
 test('restricts Executor generation schema to the exact task-approved command identifiers', async () => {
   const allowed = [{ id: 'git_status', executable: 'git', arguments_regex: '^status$', timeout_seconds: 15 },
     { id: 'git_diff_check', executable: 'git', arguments_regex: '^diff --check$', timeout_seconds: 15 }];
@@ -149,7 +646,7 @@ test('restricts Executor generation schema to the exact task-approved command id
       if (request.response_format.json_schema.name === 'executor_response') {
         const priorExecutorCalls = requests.filter((entry) => entry.response_format.json_schema.name === 'executor_response').length;
         const commandId = priorExecutorCalls === 1 ? 'not_approved' : 'git_status';
-        return { choices: [{ message: { content: JSON.stringify({ result: 'done', role_text: '実行',
+        return { choices: [{ message: { content: JSON.stringify({ result: 'done', role_text: '実行', file_changes: [],
           commands: [{ command_id: commandId, arguments: ['status'] }] }) } }] };
       }
       return { choices: [{ message: { content: JSON.stringify({ result: 'done', role_text: '完了', response_text: '回答' }) } }] };
@@ -197,6 +694,41 @@ test('reloads the configured workflow role maximum for each Core plan validation
   assert.equal(reads, 2);
 });
 
+test('Core schema fixes exact roles for clear queries without mutating the shared role contract', async () => {
+  const queries = [
+    'Plan a phased passkey rollout and review its security before implementation.',
+    'What is 2 + 2? Give a brief direct answer.',
+  ];
+  const requests = [];
+  const task = fixture();
+  const sharedCoreSchema = structuredClone(task.roles.find(({ id }) => id === 'core').output_schema);
+  const { app } = setup(async ({ role, input, outputSchema: schema }) => {
+    if (role.id === 'core') {
+      requests.push({ required: [...input.required_workflow_roles], schema: structuredClone(schema) });
+      return { result: 'plan', role_text: '選択', workflow: { roles: input.required_workflow_roles.map((id) => ({
+        role: id, display_name: task.roles.find((candidate) => candidate.id === id)?.display_name ?? id,
+      })) } };
+    }
+    return role.id === 'reporter'
+      ? { result: 'summary', role_text: '完了', response_text: '回答' }
+      : { result: role.id, role_text: '完了' };
+  });
+
+  for (const request of queries) {
+    await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} }, request });
+  }
+
+  const rolesSchema = (request) => request.schema.properties.workflow.properties.roles;
+  assert.deepEqual(requests.map(({ required }) => required), [['planner', 'security_reviewer'], ['researcher']]);
+  assert.equal(rolesSchema(requests[0]).minItems, 2);
+  assert.equal(rolesSchema(requests[0]).maxItems, 2);
+  assert.deepEqual(rolesSchema(requests[0]).items.properties.role.enum, ['planner', 'security_reviewer']);
+  assert.equal(rolesSchema(requests[1]).minItems, 1);
+  assert.equal(rolesSchema(requests[1]).maxItems, 1);
+  assert.deepEqual(rolesSchema(requests[1]).items.properties.role.enum, ['researcher']);
+  assert.deepEqual(task.roles.find(({ id }) => id === 'core').output_schema, sharedCoreSchema);
+});
+
 test('stops after requested stages and resumes without repeating a committed Executor stage', async () => {
   const calls = [];
   const { app, commitCalls } = setup(async ({ role }) => {
@@ -239,6 +771,7 @@ test('stops after requested stages and resumes without repeating a committed Exe
 test('rejects invalid workflow step limits and terminal-state resume before persistence', async () => {
   const { app, taskSaves, stateSaves } = setup(async () => { throw new Error('role must not execute'); });
   const task = fixture();
+  task.goal = '依頼';
   const state = { cycle: 0, phase: 'Core', history: [], results: {} };
   await assert.rejects(app({ sessionId: 'session-a', task, state, request: '依頼', maxSteps: 0 }), /maxSteps/u);
   await assert.rejects(app({ sessionId: 'session-a', task, state: { ...state, phase: 'Complete' }, request: '依頼', resume: true }),
@@ -377,6 +910,53 @@ test('compresses accumulated role results at the configured threshold and persis
     .every((event) => event.phase && ['core', 'researcher', 'reporter'].includes(event.role) && event.token_count === 12));
 });
 
+test('projects the latest Executor effects together with the persisted compressed context into the next role', async () => {
+  const calls = [];
+  let compressionTriggered = false;
+  const { app, stateSaves } = setup(async ({ role, input }) => {
+    calls.push({ role: role.id, input: structuredClone(input) });
+    if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
+      { role: 'executor', display_name: '実行' }, { role: 'researcher', display_name: '調査' },
+    ] } };
+    if (role.id === 'executor') return { result: 'executor effect-marker', role_text: '変更を適用', commands: [], file_changes: [] };
+    if (role.id === 'context_compressor') return { result: 'compressed', role_text: '圧縮', compressed_context: 'retained effect context' };
+    if (role.id === 'reporter') return { result: 'summary', role_text: '完了', response_text: '回答です' };
+    return { result: 'research', role_text: '調査完了' };
+  }, {
+    countTokens: async (_config, serializedResults) => {
+      if (!compressionTriggered && serializedResults.includes('executor effect-marker')) {
+        compressionTriggered = true;
+        return 20;
+      }
+      return 0;
+    },
+    commitStageResult: async ({ stage }) => ({
+      files_changed: [{ path: 'result.md', action: 'create' }],
+      file_operations: [{ path: 'result.md', action: 'create' }],
+      commands_run: [{ command_id: 'write_result', exit_code: 0 }],
+    }),
+  });
+  const result = await app({ sessionId: 'session-a', task: fixture(), request: '変更を調査してください', config: {
+    context_compression: { enabled: true, trigger_tokens: 10, target_tokens: 64, role: 'context_compressor' },
+  } });
+
+  const compressor = calls.find((call) => call.role === 'context_compressor');
+  const researcher = calls.find((call) => call.role === 'researcher');
+  assert.equal(compressor.input.latest_stage, 'Q1_Role01');
+  assert.equal(compressor.input.results.Q1_Role01.result, 'executor effect-marker');
+  assert.equal(researcher.input.latest_stage, 'Q1_Role01');
+  assert.deepEqual(researcher.input.phase_data, {
+    result: { result: 'executor effect-marker', role_text: '変更を適用', commands: [], file_changes: [] },
+    commands_run: [{ command_id: 'write_result', exit_code: 0 }],
+    files_changed: [{ path: 'result.md', action: 'create' }],
+    file_operations: [{ path: 'result.md', action: 'create' }],
+  });
+  assert.equal(researcher.input.context_summary.compressed_context, 'retained effect context');
+  assert.equal(researcher.input.results.Q1_Role01.result, 'executor effect-marker');
+  assert.ok(stateSaves.some((state) => state.context_summary?.compressed_context === 'retained effect context'));
+  assert.equal(result.complete, true);
+});
+
 test('fails before invoking a workflow role when enabled accumulated-context counting is unavailable', async () => {
   let roleCalls = 0;
   const { app } = setup(async () => { roleCalls += 1; });
@@ -399,7 +979,12 @@ test('passes only the task-approved command rules into the Executor role input',
   }, { getAllowedCommands: async (task) => { assert.ok(task); return allowed; } });
   await app({ sessionId: 'session-a', task: fixture(), state: { cycle: 0, phase: 'Core', history: [], results: {} },
     request: 'コマンドを承認して実行', config: {} });
-  assert.deepEqual(executorInput.allowed_commands, allowed);
+  assert.deepEqual(executorInput.allowed_commands, [{ id: 'git_status', executable: 'git', arguments_regex: '^status$' }]);
+  const contracts = JSON.parse(await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8'));
+  const executor = contracts.generic_agent.roles.find((role) => role.id === 'executor');
+  const schema = contracts.schemas[executor.input_schema_ref].properties.allowed_commands;
+  assert.doesNotThrow(() => assertJsonSchema(executorInput.allowed_commands, schema));
+  assert.equal(allowed[0].timeout_seconds, 5);
 });
 
 test('rejects an invalid Core plan before installing it or invoking a work role', async () => {

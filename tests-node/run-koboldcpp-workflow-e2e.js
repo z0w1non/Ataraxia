@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,9 +13,21 @@ import { createDiagnosticLogger } from '../src/platform/diagnostic-logger.js';
 import { createNodeFileSystemAdapter } from '../src/platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-port.js';
-import { createCoreWorkflowMeasurementArtifact } from './support/core-workflow-live-measurement.js';
+import { createModelCompletionConfig } from '../src/platform/model-completion-config.js';
+import { createCoreWorkflowMeasurementArtifact, encodeWorkspaceArtifact } from './support/core-workflow-live-measurement.js';
+import { loadCoreWorkflowCorpus } from './support/core-workflow-corpus.js';
+import { validateCoreWorkflowCorpus } from '../src/domain/core-workflow-benchmark.js';
+import { createOwnedWorkspace, isReparsePoint, removeOwnedWorkspace } from './support/owned-workflow-workspace.js';
 import { parseLiveWorkflowOptions } from './support/live-workflow-options.js';
-import { satisfiesImplicitInformationAnswer } from './support/implicit-information-answer-contract.js';
+import { createDiagnosticCompletionPort } from './support/live-workflow-diagnostic-fault.js';
+import { selectLiveWorkflowEvidence } from './support/live-workflow-evidence.js';
+import { classifyLivePatchFailure, summarizeLiveWorkflowError, loadLiveWorkflowSession as loadSessionsData } from './support/live-workflow-session.js';
+import { satisfiesImplicitInformationAnswer, evaluateImplicitWorkflow } from './support/implicit-information-answer-contract.js';
+import { evaluateReadOnlyReview, readOnlyReviewFixture, evaluateHandoffReview, handoffReviewFixture, evaluateOnboardingReview, onboardingReviewFixture } from './support/read-only-review-scenario.js';
+import { evaluateReviewImprovementDetailed, improvementFixture } from './support/review-improvement-scenario.js';
+import { evaluateSecurityWorkflowDetailed } from './support/security-workflow-scenario.js';
+import { evaluateComplexWorkflow } from './support/complex-workflow-scenario.js';
+import { commandFixture, commandScenarioSettings, evaluateCommandWorkflow, renderCommandScenarioGoal, trustedCommandScenario } from './support/command-workflow-scenario.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const helpText = `KoboldCpp実モデルのNode Workflow E2E
@@ -27,6 +39,7 @@ const helpText = `KoboldCpp実モデルのNode Workflow E2E
 必要な環境変数:
   ATARAXIA_KOBOLDCPP_EXECUTABLE  KoboldCpp実行ファイルの絶対パス
   ATARAXIA_KOBOLDCPP_MODEL       GGUFモデルの絶対パス
+  ATARAXIA_KOBOLDCPP_PORT        任意の固定TCPポート（接続先は127.0.0.1）
 
 オプション:
   --benchmark-file <name>       tests/data直下のJSON（既定: core-workflow-benchmark.json）
@@ -34,10 +47,12 @@ const helpText = `KoboldCpp実モデルのNode Workflow E2E
   --all                          benchmark全caseを実行
   --repetitions <1..10>          caseごとの計測反復数
   --warmups <0..85>              caseごとの計測前warmup数
+  --retry-limit <0..5>           role出力の再試行回数（既定: 1）
   --seed <-1..2147483647>        モデルseed
   --temperature <0..2>           生成温度
   --max-tokens <512..4096>       応答上限
-  --answer-scenario <name>       arithmeticまたはmaterial_perceptionを採点`;
+  --answer-scenario <name>       arithmeticまたはmaterial_perceptionを採点
+  --diagnostic-fail-role verifier  単一ケースでVerifier直前に障害を注入し証拠保存を検証`;
 
 function parseJson(text, label) {
   try { return JSON.parse(text.replace(/^\uFEFF/u, '')); }
@@ -108,19 +123,6 @@ function safeErrorCode(error) {
     ? error.code : 'LIVE_WORKFLOW_FAILED';
 }
 
-function isReparsePoint(info) {
-  return info.isSymbolicLink() || (typeof info.attributes === 'number' && (info.attributes & 0x400) !== 0);
-}
-
-async function assertNoReparseEntries(directory) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const child = path.join(directory, entry.name);
-    const info = await lstat(child);
-    if (isReparsePoint(info)) throw Object.assign(new Error('Owned workflow workspace contains a reparse point.'), { code: 'WORKSPACE_REPARSE_POINT' });
-    if (info.isDirectory()) await assertNoReparseEntries(child);
-  }
-}
-
 async function collectWorkspaceArtifacts(workspaceDirectory) {
   const root = await realpath(workspaceDirectory);
   const artifacts = [];
@@ -142,45 +144,11 @@ async function collectWorkspaceArtifacts(workspaceDirectory) {
       }
       const bytes = await readFile(actual);
       totalBytes += bytes.length;
-      let content;
-      try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-      catch { content = null; }
-      artifacts.push({ path: relative.split(path.sep).join('/'), sha256: createHash('sha256').update(bytes).digest('hex'),
-        byte_length: bytes.length, ...(content === null ? { encoding: 'base64', content_base64: bytes.toString('base64') }
-          : { encoding: 'utf-8', content }) });
+      artifacts.push(encodeWorkspaceArtifact(relative.split(path.sep).join('/'), bytes));
     }
   }
   await visit(root);
   return artifacts.sort((left, right) => left.path.localeCompare(right.path, 'en'));
-}
-
-async function createOwnedWorkspace(temporaryRoot, ownerId) {
-  const root = path.join(temporaryRoot, `ataraxia-koboldcpp-workflow-${ownerId}`);
-  await mkdir(root, { recursive: false });
-  const ownerPath = path.join(root, '.ataraxia-workflow-e2e-owner');
-  await writeFile(ownerPath, `${ownerId}\n`, { encoding: 'utf8', flag: 'wx' });
-  const actualPath = await realpath(root);
-  const relative = path.relative(temporaryRoot, actualPath);
-  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-    throw Object.assign(new Error('Owned workflow workspace escaped the temporary root.'), { code: 'WORKSPACE_PATH_UNSAFE' });
-  }
-  return { path: actualPath, ownerPath, ownerId, temporaryRoot };
-}
-
-async function removeOwnedWorkspace(workspace, processStopped) {
-  if (!workspace || !processStopped) return false;
-  const actualPath = await realpath(workspace.path);
-  const relative = path.relative(workspace.temporaryRoot, actualPath);
-  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-    throw Object.assign(new Error('Owned workflow workspace is outside its temporary root.'), { code: 'WORKSPACE_PATH_UNSAFE' });
-  }
-  const owner = (await readFile(workspace.ownerPath, 'utf8')).trim();
-  if (owner !== workspace.ownerId) throw Object.assign(new Error('Owned workflow workspace marker mismatch.'), { code: 'WORKSPACE_OWNER_MISMATCH' });
-  await assertNoReparseEntries(actualPath);
-  await rm(actualPath, { recursive: true, force: false });
-  try { await lstat(actualPath); }
-  catch (error) { if (error?.code === 'ENOENT') return true; throw error; }
-  throw Object.assign(new Error('Owned workflow workspace still exists after cleanup.'), { code: 'WORKSPACE_CLEANUP_FAILED' });
 }
 
 async function writeArtifact(outputPath, artifact) {
@@ -230,14 +198,6 @@ async function choosePort() {
   return address.port;
 }
 
-async function loadSessionsData(userDataRoot, projectName, sessionId) {
-  const directory = path.join(userDataRoot, 'projects', projectName, 'sessions', sessionId);
-  const metadata = parseJson(await readFile(path.join(directory, 'session.json'), 'utf8'), 'Session metadata');
-  const task = parseJson(await readFile(path.join(directory, metadata.task_file), 'utf8'), 'Workflow task');
-  const state = parseJson(await readFile(path.join(directory, 'state.json'), 'utf8'), 'Workflow state');
-  return { task, state, workspaceDirectory: path.join(directory, 'workspace') };
-}
-
 async function atomicOutputPath(benchmarkFile, modelSha256) {
   const outputDirectory = path.join(repositoryRoot, 'runtime', 'koboldcpp', 'measurements');
   await mkdir(outputDirectory, { recursive: true });
@@ -248,14 +208,35 @@ async function atomicOutputPath(benchmarkFile, modelSha256) {
 async function main() {
   const options = parseLiveWorkflowOptions(process.argv.slice(2));
   if (options.help) { console.log(helpText); return; }
+  const rawPort = process.env.ATARAXIA_KOBOLDCPP_PORT;
+  const requestedPort = rawPort === undefined ? undefined : Number(rawPort);
+  if (rawPort !== undefined && (!/^\d{1,5}$/u.test(rawPort) || requestedPort < 1 || requestedPort > 65535)) {
+    throw Object.assign(new TypeError('Invalid loopback port.'), { code: 'SMOKE_PORT_INVALID' });
+  }
   const benchmarkPath = resolveBenchmarkPath(options.benchmarkFile);
   const benchmark = parseJson(await readFile(benchmarkPath, 'utf8'), 'Intent benchmark');
+  if (/^core-workflow-[\w-]+\.json$/u.test(options.benchmarkFile)) {
+    validateCoreWorkflowCorpus(await loadCoreWorkflowCorpus());
+  }
   if (!Array.isArray(benchmark.cases) || benchmark.cases.length === 0) throw new TypeError('Intent benchmark has no cases.');
   const selectedCases = options.allCases ? benchmark.cases
     : benchmark.cases.filter((item) => item.id === options.caseId);
   if (!selectedCases.length || (!options.allCases && selectedCases.length !== 1)) {
     throw new TypeError(`Benchmark case was not found: ${options.caseId}`);
   }
+  const scenarios = new Set(['read_only_document_review', 'handoff_document_review', 'onboarding_document_review', 'implicit_information', 'review_to_improve', 'review_to_apply', 'security_review', 'command_execution', 'complex_migration', 'complex_data_import']);
+  if (selectedCases.some((item) => item.scenario && !scenarios.has(item.scenario))) {
+    throw new TypeError('Unknown workflow verification scenario.');
+  }
+  if (selectedCases.some((item) => item.scenario === 'security_review' && (!item.security_case
+      || item.security_case.id !== item.id
+      || item.goal !== `${item.security_case.query}\n\n${item.security_case.evidence}`))) {
+    throw new TypeError('Security workflow benchmark input and rubric must match.');
+  }
+  if (selectedCases.some((item) => item.scenario === 'command_execution') && selectedCases.length !== 1) {
+    throw new TypeError('Command execution must run as a separate benchmark.');
+  }
+  const commandScenario = selectedCases[0].scenario === 'command_execution' ? trustedCommandScenario() : null;
   const executable = await requireFile(process.env.ATARAXIA_KOBOLDCPP_EXECUTABLE, 'KoboldCpp executable', true);
   const model = await requireFile(process.env.ATARAXIA_KOBOLDCPP_MODEL, 'GGUF model');
   if (path.extname(model.path).toLowerCase() !== '.gguf') {
@@ -281,19 +262,27 @@ async function main() {
     platformPaths = createNodePathAdapter({ platform: process.platform });
     fileSystem = createNodeFileSystemAdapter({ platform: process.platform });
     logger = createDiagnosticLogger({ logDirectory: path.join(userDataRoot, 'logs'), pathApi: platformPaths.pathApi });
-    port = await choosePort();
+    port = requestedPort ?? await choosePort();
     settings = await createSettings({ executable, model, port, options, startupParameters });
+    if (commandScenario) settings = commandScenarioSettings(settings);
     workflowSettingsPath = path.join(userDataRoot, 'workflow-settings.json');
     configPath = path.join(userDataRoot, 'config.json');
     await mkdir(userDataRoot, { recursive: true });
     await writeFile(workflowSettingsPath, await readFile(path.join(repositoryRoot, 'configs', 'workflow-settings.json')),
       { flag: 'wx' });
+    let harnessPath = path.join(repositoryRoot, 'configs', 'agent-harness.json');
+    if (commandScenario) {
+      const harness = parseJson(await readFile(harnessPath, 'utf8'), 'Harness settings');
+      harness.allowed_commands = commandScenario.policy.allowed_commands;
+      harnessPath = path.join(userDataRoot, 'command-scenario-harness.json');
+      await writeFile(harnessPath, `${JSON.stringify(harness, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+    }
     applicationConfig = {
       ...parseJson(await readFile(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8'), 'Application config'),
       api_type: 'koboldcpp', koboldcpp: settings,
-      workflow_settings_path: workflowSettingsPath, agent_harness_path: path.join(repositoryRoot, 'configs', 'agent-harness.json'),
-      project_name: projectName, resources_root: path.join(repositoryRoot, 'data'), resources_user: 'default-user',
-      json_retry_limit: 1, context_compression: { enabled: false }, llm_input_format: 'json',
+      workflow_settings_path: workflowSettingsPath, agent_harness_path: harnessPath,
+      project_name: projectName, resources_user: 'default-user',
+      json_retry_limit: options.retryLimit, context_compression: { enabled: false }, llm_input_format: 'json',
       json_pretty: true, json_indent: 2, interface_language: 'Japanese', user_output_language: 'Japanese',
     };
     await writeFile(configPath, `${JSON.stringify(applicationConfig, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
@@ -310,13 +299,50 @@ async function main() {
   let workspaceCleaned = false;
   let interrupted = false;
   let failureCode = '';
+  let generationSettings = { configuration_resolved: false };
   const runs = [];
+  const validationRejections = [];
+  const workflowLogger = Object.freeze({
+    write(event, details = {}) {
+      if (event === 'model_validation_rejected') {
+        validationRejections.push({
+          ...(typeof details.role === 'string' ? { role: details.role } : {}),
+          ...(typeof details.category === 'string' ? { category: details.category } : {}),
+          ...(Number.isSafeInteger(details.attempt) ? { attempt: details.attempt } : {}),
+          ...(typeof details.validation_code === 'string' ? { validationCode: details.validation_code } : {}),
+          ...(typeof details.validation_stage === 'string' ? { validationStage: details.validation_stage } : {}),
+          ...(Number.isSafeInteger(details.expected_count) ? { expectedCount: details.expected_count } : {}),
+          ...(Number.isSafeInteger(details.actual_count) ? { actualCount: details.actual_count } : {}),
+          ...(Number.isSafeInteger(details.duplicate_count) ? { duplicateCount: details.duplicate_count } : {}),
+          ...(Array.isArray(details.criterion_ids) ? { criterionIds: [...details.criterion_ids] } : {}),
+        });
+      }
+      return logger?.write(event, details);
+    },
+  });
   const startedAt = Date.now();
   const sendHttpCompletion = createCompletionHttpAdapter({ timeoutMs: 300_000, maxResponseBytes: 1_048_576 });
+  let diagnosticFaultInjected = false;
+  let diagnosticSessionId;
+  let beforeCompletion;
+  const sendWithDiagnosticFault = createDiagnosticCompletionPort(sendHttpCompletion, options.diagnosticFailRole,
+    () => { diagnosticFaultInjected = true; });
   let currentCoreCapture;
+  let currentPromptAudit;
   const sendCompletion = async (config, request, context) => {
-    const response = await sendHttpCompletion(config, request, context);
     const name = request.response_format?.json_schema?.name ?? '';
+    if (diagnosticSessionId) {
+      beforeCompletion = await runtime.sessionExecutionStore.getExecutionData(projectName, diagnosticSessionId);
+    }
+    if (name === 'improver_response' && currentPromptAudit) {
+      const systemPrompt = (request.messages ?? []).filter((message) => message.role === 'system')
+        .map((message) => typeof message.content === 'string' ? message.content : '')
+        .join('\n');
+      currentPromptAudit.push({ role: 'improver', sha256: createHash('sha256').update(systemPrompt, 'utf8').digest('hex'),
+        byte_length: Buffer.byteLength(systemPrompt, 'utf8'),
+        regression_test_instruction_present: systemPrompt.includes('include a separate regression-test change in a separate `changes` entry') });
+    }
+    const response = await sendWithDiagnosticFault(config, request, context);
     if (name === 'core_response' && currentCoreCapture) currentCoreCapture.roles = captureCoreRoles(response);
     return response;
   };
@@ -326,6 +352,13 @@ async function main() {
   };
 
   try {
+    const plannedCompletionConfig = createModelCompletionConfig(applicationConfig, settings);
+    generationSettings = { ...plannedCompletionConfig.override, protocol: plannedCompletionConfig.protocol,
+      json_retry_limit: options.retryLimit, endpoint: plannedCompletionConfig.generate_path,
+      context_compression: plannedCompletionConfig.context_compression, configuration_resolved: true,
+      ...(commandScenario ? { command_scenario_launch: { context_size: settings.request_parameters.context_size,
+        max_tokens: settings.request_parameters.max_tokens,
+        highpriority: settings.startup_parameters.some((entry) => entry.name.toLowerCase() === 'highpriority') } } : {}) };
     processApplication = createKoboldCppProcessApplication({
       getInstallation: async () => ({ executablePath: executable.path }),
       getSettings: async () => settings,
@@ -341,28 +374,60 @@ async function main() {
     const startup = await processApplication.start();
     if (interrupted || startup.state !== 'running') throw Object.assign(new Error('KoboldCpp startup was interrupted.'), { code: 'SMOKE_INTERRUPTED' });
     runtime = await createNodeAgentRuntime({ userDataRoot, repositoryRoot, configurationPath: configPath,
-      applicationConfig, fileSystem, paths: platformPaths, logger, workflowLogger: logger,
+      applicationConfig, fileSystem, paths: platformPaths, logger, workflowLogger,
       platform: process.platform, sendCompletion });
     await runtime.projectStore.createProject(projectName);
     const completionConfig = runtime.getCompletionConfig();
-    const generationSettings = { ...completionConfig.override, protocol: completionConfig.protocol,
-      endpoint: completionConfig.generate_path, context_compression: completionConfig.context_compression };
     const execute = async (item, repetition) => {
+      const rejectionOffset = validationRejections.length;
       const session = await runtime.sessionApplication.createSession(projectName, `E2E ${item.id} ${repetition}`);
+      diagnosticSessionId = session.id;
+      beforeCompletion = undefined;
       currentCoreCapture = { roles: [] };
+      currentPromptAudit = [];
       const started = Date.now();
       let workflow;
       let errorCode;
+      let patchFailure;
+      let initialArtifacts;
       try {
+        if (item.scenario === 'command_execution') {
+          const { workspaceDirectory } = await loadSessionsData(userDataRoot, projectName, session.id);
+          await writeFile(path.join(workspaceDirectory, commandFixture.path), commandFixture.content, { encoding: 'utf8', flag: 'wx' });
+          initialArtifacts = await collectWorkspaceArtifacts(workspaceDirectory);
+          await runtime.workflowApplication.updateCommandApprovals({ projectName, sessionId: session.id, commandIds: ['run_project_tests'] });
+        }
+        if (['security_review', 'implicit_information', 'complex_migration', 'complex_data_import'].includes(item.scenario)) {
+          const { workspaceDirectory } = await loadSessionsData(userDataRoot, projectName, session.id);
+          initialArtifacts = await collectWorkspaceArtifacts(workspaceDirectory);
+        }
+        if (['read_only_document_review', 'handoff_document_review', 'onboarding_document_review'].includes(item.scenario)) {
+          const { workspaceDirectory } = await loadSessionsData(userDataRoot, projectName, session.id);
+          const fixture = item.scenario === 'handoff_document_review' ? handoffReviewFixture
+            : item.scenario === 'onboarding_document_review' ? onboardingReviewFixture : readOnlyReviewFixture;
+          await writeFile(path.join(workspaceDirectory, fixture.path), fixture.content,
+            { encoding: 'utf8', flag: 'wx' });
+          initialArtifacts = await collectWorkspaceArtifacts(workspaceDirectory);
+        }
+        if (['review_to_improve', 'review_to_apply'].includes(item.scenario)) {
+          const { workspaceDirectory } = await loadSessionsData(userDataRoot, projectName, session.id);
+          await writeFile(path.join(workspaceDirectory, improvementFixture.path), improvementFixture.content,
+            { encoding: 'utf8', flag: 'wx' });
+          initialArtifacts = await collectWorkspaceArtifacts(workspaceDirectory);
+        }
         workflow = await runtime.conversationWorkflowApplication({ projectName, sessionId: session.id,
-          request: item.goal, config: completionConfig });
+          request: item.scenario === 'command_execution' ? renderCommandScenarioGoal(item.goal, commandScenario.testPath) : item.goal,
+          config: completionConfig });
       } catch (error) {
         errorCode = safeErrorCode(error);
+        patchFailure = classifyLivePatchFailure(error);
+        console.error(JSON.stringify({ workflow_failure: summarizeLiveWorkflowError(error) }));
       }
       const elapsedMs = Date.now() - started;
       let persisted;
       try { persisted = await loadSessionsData(userDataRoot, projectName, session.id); }
       catch { persisted = { task: null, state: null }; }
+      persisted = selectLiveWorkflowEvidence(persisted, beforeCompletion, Boolean(errorCode));
       const executedRoles = Array.isArray(persisted.state?.history)
         ? persisted.state.history.map((entry) => entry.role).filter((role) => typeof role === 'string') : [];
       const roleResults = Array.isArray(persisted.state?.history)
@@ -377,15 +442,68 @@ async function main() {
         catch (error) { errorCode ||= safeErrorCode(error); }
       }
       const responseText = typeof workflow?.response_text === 'string' ? workflow.response_text : '';
-      const answerValid = options.answerScenario
+      let answerValid = options.answerScenario
         ? satisfiesImplicitInformationAnswer(responseText, options.answerScenario) : null;
+      let scenarioEvidence;
+      if (item.scenario === 'implicit_information') {
+        const valid = evaluateImplicitWorkflow({ scenario: 'arithmetic', before: initialArtifacts, after: workspaceArtifacts,
+          executedRoles, roleResults, responseText });
+        scenarioEvidence = { scenario: item.scenario, valid, initial_artifacts: initialArtifacts ?? [] };
+        answerValid = valid && answerValid !== false;
+      }
+      if (item.scenario === 'read_only_document_review') {
+        const valid = evaluateReadOnlyReview({ before: initialArtifacts, after: workspaceArtifacts, executedRoles, responseText });
+        scenarioEvidence = { scenario: item.scenario, valid, initial_artifacts: initialArtifacts ?? [] };
+        answerValid = valid && answerValid !== false;
+      }
+      if (item.scenario === 'handoff_document_review') {
+        const valid = evaluateHandoffReview({ before: initialArtifacts, after: workspaceArtifacts, executedRoles, roleResults, responseText });
+        scenarioEvidence = { scenario: item.scenario, valid, initial_artifacts: initialArtifacts ?? [] };
+        answerValid = valid && answerValid !== false;
+      }
+      if (item.scenario === 'onboarding_document_review') {
+        const valid = evaluateOnboardingReview({ before: initialArtifacts, after: workspaceArtifacts, executedRoles, roleResults, responseText });
+        scenarioEvidence = { scenario: item.scenario, valid, initial_artifacts: initialArtifacts ?? [] };
+        answerValid = valid && answerValid !== false;
+      }
+      if (['review_to_improve', 'review_to_apply'].includes(item.scenario)) {
+        const evaluation = evaluateReviewImprovementDetailed({ scenario: item.scenario, before: initialArtifacts,
+          after: workspaceArtifacts, executedRoles, roleResults, responseText });
+        scenarioEvidence = { scenario: item.scenario, valid: evaluation.valid, failure_reasons: evaluation.failure_reasons,
+          initial_artifacts: initialArtifacts ?? [] };
+        answerValid = evaluation.valid && answerValid !== false;
+      }
+      if (item.scenario === 'security_review') {
+        const evaluation = evaluateSecurityWorkflowDetailed({ securityCase: item.security_case, before: initialArtifacts, after: workspaceArtifacts,
+          executedRoles, roleResults, responseText });
+        scenarioEvidence = { scenario: item.scenario, valid: evaluation.valid, initial_artifacts: initialArtifacts ?? [],
+          security_case: item.security_case, security_benchmark_checks: evaluation.checks };
+        answerValid = evaluation.valid && answerValid !== false;
+      }
+      if (['complex_migration', 'complex_data_import'].includes(item.scenario)) {
+        const evaluation = evaluateComplexWorkflow({ scenario: item.scenario, before: initialArtifacts,
+          after: workspaceArtifacts, executedRoles, roleResults, responseText });
+        scenarioEvidence = { scenario: item.scenario, valid: evaluation.valid,
+          failure_reasons: evaluation.failure_reasons, initial_artifacts: initialArtifacts ?? [] };
+        answerValid = evaluation.valid && answerValid !== false;
+      }
+      if (item.scenario === 'command_execution') {
+        const valid = evaluateCommandWorkflow({ before: initialArtifacts, after: workspaceArtifacts, executedRoles,
+          roleResults, responseText, expectedCommand: commandScenario.expectedCommand });
+        scenarioEvidence = { scenario: item.scenario, valid, initial_artifacts: initialArtifacts ?? [],
+          expected_command: commandScenario.expectedCommand };
+        answerValid = valid && answerValid !== false;
+      }
       const run = { caseId: item.id, repetition, rawRoles: currentCoreCapture.roles,
         normalizedRoles: selectedWorkflowRoles(persisted.task), executedRoles,
         workflowComplete: workflow?.complete === true, responseText, answerValid, elapsedMs,
-        roleResults, workspaceArtifacts,
-        ...(errorCode ? { errorCode } : {}) };
+        validationRejections: validationRejections.slice(rejectionOffset),
+        ...(currentPromptAudit.length ? { promptAudit: currentPromptAudit } : {}),
+        roleResults, workspaceArtifacts, ...(scenarioEvidence ? { scenarioEvidence } : {}),
+        ...(errorCode ? { errorCode } : {}), ...(patchFailure ? { patchFailure } : {}) };
       runs.push(run);
       currentCoreCapture = null;
+      currentPromptAudit = null;
       return run;
     };
     for (const item of selectedCases) {
@@ -412,32 +530,31 @@ async function main() {
   }
 
   const measuredRuns = runs.filter(({ repetition }) => repetition > 0);
-  let artifactPath = '';
-  if (measuredRuns.length > 0) {
+  {
     const artifact = createCoreWorkflowMeasurementArtifact({
       benchmarkFile: options.benchmarkFile, benchmarkSha256: await hashFile(benchmarkPath), benchmark,
       modelName: settings.paths.model_file, modelSha256: model.sha256,
       koboldCppVersion: settings.release_tag ?? '', executableSha256: executable.sha256,
       seed: options.seed, generationSettings, warmupCount: options.warmupCount,
+      executionPlan: { caseIds: selectedCases.map(({ id }) => id), repetitions: options.repetitions },
       createdUtc: new Date().toISOString(), elapsedMs: Date.now() - startedAt, runs: measuredRuns,
     });
-    artifact.result = failureCode || !stopSucceeded || !workspaceCleaned
+    artifact.result = failureCode || !stopSucceeded || !workspaceCleaned || !artifact.execution_plan.complete
       || artifact.summary.successful !== artifact.summary.attempts ? 'fail' : 'pass';
     artifact.process_stopped = stopSucceeded;
     artifact.workspace_cleaned = workspaceCleaned;
+    if (options.diagnosticFailRole) {
+      artifact.diagnostic_fault = { role: options.diagnosticFailRole, injected: diagnosticFaultInjected };
+    }
+    artifact.error_code = failureCode || (measuredRuns.length === 0 ? 'NO_MEASUREMENTS' : null);
     if (!workspaceCleaned) artifact.residual_workspace_path = workspace.path;
-    artifactPath = await atomicOutputPath(options.benchmarkFile, model.sha256);
+    const artifactPath = await atomicOutputPath(options.benchmarkFile, model.sha256);
     await writeArtifact(artifactPath, artifact);
     console.log(JSON.stringify({ result: artifact.result, artifact_path: artifactPath,
       cases: artifact.summary.case_count, attempts: artifact.summary.attempts,
       successful: artifact.summary.successful, process_stopped: stopSucceeded,
       workspace_cleaned: workspaceCleaned, error_code: failureCode || null }));
     if (artifact.result !== 'pass') process.exitCode = 1;
-  } else {
-    console.error(JSON.stringify({ result: 'fail', error_code: failureCode || 'NO_MEASUREMENTS',
-      process_stopped: stopSucceeded, workspace_cleaned: workspaceCleaned,
-      ...(workspace && !workspaceCleaned ? { residual_workspace_path: workspace.path } : {}) }));
-    process.exitCode = 1;
   }
 }
 

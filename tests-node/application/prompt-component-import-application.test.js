@@ -12,6 +12,30 @@ const preset = JSON.stringify({
 });
 const existing = [{ id: 'prior', name: 'Prior', content: 'Existing instruction.', order: 0, enabled: true, roles: ['researcher'] }];
 
+test('プロンプト部品の直接編集は両scopeで読戻し、変更競合と不正JSON内容を保存前に拒否する', async () => {
+  let stored = structuredClone(existing);
+  let writes = 0;
+  const application = createApplication({
+    getAvailableRoleIds: async () => ['researcher'],
+    getPromptComponents: async () => stored,
+    savePromptComponents: async (_scope, _target, components) => {
+      writes += 1; stored = structuredClone(components); return { component_count: stored.length };
+    },
+  });
+  for (const [scope, target] of [['project', 'ProjectA'], ['session', { projectName: 'ProjectA', sessionId: 'session-1' }]]) {
+    const edit = await application.prepareEdit({ scope, target });
+    assert.deepEqual(edit.components, stored);
+    await assert.rejects(application.saveReviewed({ scope, target, catalogFingerprint: edit.catalog_fingerprint,
+      components: [{ ...stored[0], roles: ['core'] }] }), { code: 'PROMPT_COMPONENTS_INVALID' });
+    const changed = [{ ...stored[0], content: `${scope} edited` }];
+    await application.saveReviewed({ scope, target, catalogFingerprint: edit.catalog_fingerprint, components: changed });
+    await assert.rejects(application.saveReviewed({ scope, target, catalogFingerprint: edit.catalog_fingerprint,
+      components: changed }), { code: 'PROMPT_COMPONENTS_STALE' });
+  }
+  assert.equal(writes, 2);
+  await assert.rejects(application.prepareEdit({ scope: 'session', target: 'invalid' }), { code: 'PROMPT_PRESET_TARGET_INVALID' });
+});
+
 test('既存部品とpresetを統合し、review承認後だけ指定scopeへ保存する', async () => {
   const calls = [];
   const application = createApplication({

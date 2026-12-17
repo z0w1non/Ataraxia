@@ -31,15 +31,15 @@ function bodyMatches(conversation, query) {
   return texts.some((text) => matchesSessionSearchText(text, query));
 }
 
-export function createSessionSearchApplication({ projectApplication, sessionApplication, conversationApplication, recentLimit = 5 }) {
+export function createSessionSearchApplication({ projectApplication, sessionApplication, conversationApplication, getRecentLimit = () => 10 }) {
   if (typeof projectApplication?.listProjects !== 'function'
       || typeof sessionApplication?.listSessions !== 'function'
       || typeof conversationApplication?.getConversation !== 'function') {
     throw new TypeError('Session search application requires project, session, and conversation ports.');
   }
-  if (!Number.isSafeInteger(recentLimit) || recentLimit < 0) throw new RangeError('Recent session limit must be a nonnegative integer.');
+  if (typeof getRecentLimit !== 'function') throw new TypeError('Recent session limit requires a configuration provider.');
   return Object.freeze({
-    async listRecentSessions(maximum = recentLimit) {
+    async listRecentSessions(maximum = getRecentLimit()) {
       if (!Number.isSafeInteger(maximum) || maximum < 0) throw new RangeError('Recent session limit must be a nonnegative integer.');
       const projects = await projectApplication.listProjects();
       const sessionsByProject = [];

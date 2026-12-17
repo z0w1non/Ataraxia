@@ -1,5 +1,10 @@
 export const conversationQuoteMaximumCharacters = 1500;
 
+export function resolveConversationQuoteSelection(saved, draftText, selectionStart, selectionEnd) {
+  if (saved?.draftText === draftText) return saved;
+  return { draftText, selectionStart, selectionLength: Math.max(0, selectionEnd - selectionStart) };
+}
+
 function quoteBoundaryPrefix(before) {
   if (!before || /(?:\r?\n){2}$/u.test(before)) return '';
   return /(?:\r?\n)$/u.test(before) ? '\n' : '\n\n';

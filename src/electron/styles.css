@@ -17,6 +17,41 @@
   --control-dialog-padding: 1.125rem;
 }
 
+/* スクロール領域の上にポインターがある間だけ、丸い棒を表示する。 */
+* {
+  --scrollbar-thumb-color: transparent;
+}
+
+*:hover {
+  --scrollbar-thumb-color: var(--border, #666666);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-track-piece,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb-color, transparent);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
 button.ui-button,
 input.ui-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 select.ui-select,
@@ -336,6 +371,7 @@ header { display: flex; justify-content: flex-end; }
 }
 #settings-content, #settings-content > section { min-width: 0; }
 #settings-search-area { background: var(--surface, #242424); isolation: isolate; padding: 0.4rem; position: sticky; top: 0; z-index: 4; }
+#settings-content [id] { scroll-margin-block-start: calc(var(--settings-search-inset, 5rem) + 0.5rem); }
 .search-input:has(> input.ui-input#settings-search) { background: transparent; }
 #settings-search-status,
 #model-settings-status,
@@ -363,6 +399,7 @@ header { display: flex; justify-content: flex-end; }
 .display-setting-control input[type="range"] { grid-column: 1 / -1; margin: 0; width: 100%; }
 .help-tooltip {
   box-sizing: border-box; display: none;
+  inset: auto; margin: 0; padding: 0; border: 0; background: transparent;
   font-size: 0.875rem; line-height: 1.4; overflow: visible; pointer-events: none; position: fixed;
   top: 0; width: min(22rem, calc(100vw - 1rem));
 }
@@ -394,7 +431,9 @@ header { display: flex; justify-content: flex-end; }
   margin: 0;
   max-width: min(42rem, calc(100vw - 2rem));
   padding: 0.65rem 1rem;
-  pointer-events: none;
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
   position: fixed;
   text-align: center;
   top: 1rem;
@@ -402,6 +441,8 @@ header { display: flex; justify-content: flex-end; }
   width: max-content;
   z-index: 9998;
 }
+.operation-toast > [role="status"] { margin: 0; }
+.icon-button[data-icon="copy"]::before { mask-image: url("../../assets/ui-icons/copy.svg"); }
 .icon-button { border: 0; min-width: 2.75rem; min-height: 2.75rem; }
 .icon-button[data-icon] { align-items: center; display: inline-grid; justify-items: center; padding: 0; }
 .icon-button[data-icon]::before {
@@ -420,8 +461,11 @@ header { display: flex; justify-content: flex-end; }
 .icon-button[data-icon="dialog-file"]::before { mask-image: url("../../assets/ui-icons/dialog-file.svg"); }
 .icon-button[data-icon="refresh-models"]::before { mask-image: url("../../assets/ui-icons/refresh-models.svg"); }
 .icon-button[data-icon="attach-file"]::before { mask-image: url("../../assets/ui-icons/attach-file.svg"); }
+.icon-button[data-icon="remove-attachment"]::before { mask-image: url("../../assets/ui-icons/remove-attachment.svg"); }
 .icon-button[data-icon="import"]::before { mask-image: url("../../assets/ui-icons/import.svg"); }
 .icon-button[data-icon="run-task"]::before { mask-image: url("../../assets/ui-icons/run-task.svg"); }
+.icon-button[data-icon="scroll-to-latest"]::before { mask-image: url("../../assets/ui-icons/scroll-to-latest.svg"); }
+.icon-button[data-icon="stop"]::before { mask-image: url("../../assets/ui-icons/stop.svg"); }
 .icon-button[data-icon="emoji-picker"]::before { mask-image: url("../../assets/ui-icons/emoji-picker.svg"); }
 .icon-button[data-icon="continue-response"]::before { mask-image: url("../../assets/ui-icons/continue-response.svg"); }
 .icon-button[data-icon="dialog-up"]::before { mask-image: url("../../assets/ui-icons/dialog-up.svg"); }
@@ -474,7 +518,8 @@ header { display: flex; justify-content: flex-end; }
   height: 1.5rem;
   width: 1.5rem;
 }
-.project-context-menu[popover]:popover-open {
+.project-context-menu[popover]:popover-open,
+.conversation-entry-context-menu {
   background: var(--surface, #fff);
   border: 1px solid var(--border, #c8c8c8);
   border-radius: 0.5rem;
@@ -483,18 +528,21 @@ header { display: flex; justify-content: flex-end; }
   color: var(--primary-text, #141414);
   display: grid;
   gap: 0.4rem;
+  padding: 0.5rem;
+}
+.project-context-menu[popover]:popover-open {
   inset: auto;
   margin: 0.45rem 0 0;
   max-block-size: min(72vh, 42rem);
   max-inline-size: min(24rem, calc(100vw - 1rem));
   min-inline-size: min(16rem, calc(100vw - 1rem));
   overflow: auto;
-  padding: 0.5rem;
   position: fixed;
   position-area: block-end span-inline-end;
   position-try-fallbacks: flip-block, flip-inline;
 }
 .project-context-menu[popover]::backdrop { background: transparent; }
+.conversation-entry-context-menu > button,
 .project-context-menu[popover] > button,
 .project-context-menu[popover] .context-submenu-items > button,
 .project-context-menu[popover] .session-menu-group > button,
@@ -511,6 +559,7 @@ header { display: flex; justify-content: flex-end; }
   text-align: left;
   width: 100%;
 }
+.conversation-entry-context-menu > button:hover,
 .project-context-menu[popover] > button:hover,
 .project-context-menu[popover] .context-submenu-items > button:hover,
 .project-context-menu[popover] .session-menu-group > button:hover,
@@ -518,6 +567,7 @@ header { display: flex; justify-content: flex-end; }
   background: var(--icon-hover, #323232);
   color: var(--primary-text, #f5f5f5);
 }
+.conversation-entry-context-menu > button:active,
 .project-context-menu[popover] > button:active,
 .project-context-menu[popover] .context-submenu-items > button:active,
 .project-context-menu[popover] .session-menu-group > button:active,
@@ -525,6 +575,7 @@ header { display: flex; justify-content: flex-end; }
   background: var(--panel, #303030);
   color: var(--primary-text, #f5f5f5);
 }
+.conversation-entry-context-menu > button:focus-visible,
 .project-context-menu[popover] > button:focus-visible,
 .project-context-menu[popover] .context-submenu-items > button:focus-visible,
 .project-context-menu[popover] .session-menu-group > button:focus-visible,
@@ -613,6 +664,8 @@ header { display: flex; justify-content: flex-end; }
 
 #project-sidebar > section {
   margin-top: 0;
+  /* 検索結果がない場合も、共通 section の下余白を引き継がない。 */
+  padding-block-end: 0.5rem;
 }
 
 .sidebar-secondary-tools {
@@ -641,10 +694,6 @@ header { display: flex; justify-content: flex-end; }
     overflow-y: auto;
     position: sticky;
     top: 1rem;
-  }
-
-  #project-list > li {
-    align-items: flex-start;
   }
 
   .project-actions {
@@ -728,15 +777,35 @@ section {
   width: 1rem;
 }
 
-.project-session-search-input {
+.project-search-results {
+  align-content: start;
+  align-items: stretch;
+  display: grid;
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 0.5rem;
+  min-width: 0;
+}
+
+/* 状態文がある場合だけ検索結果との間隔を設ける。 */
+.project-search-results > #project-session-search-status:not(:empty) {
+  margin-block-start: 0.125rem;
+}
+
+.project-session-search-input {
+  margin: 0;
   background: transparent;
 }
 #project-sidebar button.ui-button:not(:hover):not(:active):not([aria-pressed="true"]):not([aria-expanded="true"]):not(.danger):not(.primary-action):not([type="submit"]),
 #project-sidebar select.ui-select:not(:hover):not(:focus) { background: transparent; }
 
 #project-session-search-status {
-  min-height: 1.5rem;
+  margin: 0;
+  min-height: 0;
+}
+
+#project-session-search-status:empty {
+  display: none;
 }
 
 .input-help {
@@ -749,6 +818,16 @@ section {
 
 #recent-sessions-details {
   margin-block: 0.75rem;
+}
+
+/* 一覧がない場合は、次に表示する内容との間隔だけを残す。 */
+.project-search-results:not(:has(> #project-list > li:not([hidden]))) + #recent-sessions-details {
+  margin-block-start: 0.125rem;
+}
+
+/* 検索で全項目が隠れた場合、空の最近一覧を表示しない。 */
+#recent-sessions-details:not(:has(#recent-session-list > li:not([hidden]))):has(#recent-session-status:empty) {
+  display: none;
 }
 
 #recent-sessions-details > summary.ui-disclosure-trigger {
@@ -1159,6 +1238,9 @@ span.ui-status-indicator {
   max-width: min(42rem, calc(100vw - 3rem));
   width: min(38rem, calc(100vw - 5.5rem));
 }
+
+#response-refinement-manager { width: min(38rem, calc(100vw - 3rem)); }
+#response-refinement-manager-form { display: grid; gap: 0.75rem; }
 
 #model-comparison-dialog {
   max-height: min(82vh, 50rem);
@@ -1576,36 +1658,52 @@ button.ui-button.danger:active {
   display: grid;
   gap: 0.5rem;
   list-style: none;
-  margin: 1rem 0 0;
+  margin: 0;
   min-width: 0;
   padding: 0;
 }
 
-#project-list li {
-  align-items: center;
+/* 空の一覧や検索で全行が隠れた一覧は配置間隔を持たない。 */
+#project-list:not(:has(> li:not([hidden]))) {
+  display: none;
+}
+
+/* プロジェクト行とセッション領域を内容の高さで縦に並べる。 */
+#project-list > li {
+  align-content: start;
+  align-items: start;
   background: transparent;
   border: 0;
   border-radius: 0;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 0;
-  justify-content: space-between;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
   min-width: 0;
   padding: 0;
 }
 .project-row {
   align-items: center;
   background: transparent;
+  border: 0;
+  border-style: none;
   border-radius: 0.4rem;
+  box-shadow: none;
   display: grid;
   gap: 0;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
+  outline: 0;
   position: relative;
   transition: background-color 200ms ease;
   width: 100%;
 }
-.project-row:hover { background: var(--icon-hover, #323232); }
+.project-row:hover {
+  background: var(--icon-hover, #323232);
+  border-style: none;
+  box-shadow: none;
+  outline: 0;
+}
 .project-accordion-trigger {
   align-items: center;
   background: transparent;
@@ -1619,6 +1717,7 @@ button.ui-button.danger:active {
   width: 100%;
 }
 .project-row .project-accordion-trigger {
+  border: 0;
   min-height: 2.75rem;
   padding: 0.25rem 3.5rem 0.25rem 0.75rem;
 }
@@ -1647,6 +1746,9 @@ button.ui-button.danger:active {
 .project-actions-trigger, .session-actions-trigger { border: 0; }
 .project-row .project-actions-trigger {
   background: transparent;
+  border: 0;
+  border-style: none;
+  box-shadow: none;
   min-height: 2.75rem;
   min-width: 2.75rem;
   opacity: 0;
@@ -1724,6 +1826,13 @@ button.ui-button.danger:active {
   width: 100%;
 }
 
+.dialog-error {
+  color: var(--primary-text, #f5f5f5);
+  flex: 1 1 100%;
+  font-weight: 600;
+  margin: 0;
+}
+
 #project-list label.ui-label {
   align-items: center;
   color: var(--secondary-text, #c2c2c2);
@@ -1741,6 +1850,11 @@ button.ui-button.danger:active {
   min-width: 0;
   padding-top: 0.25rem;
   width: 100%;
+}
+
+/* セッションが表示されない場合は上余白も含めて領域を除く。 */
+.project-sessions:not(:has(> ul > li:not([hidden]))) {
+  display: none;
 }
 
 .project-sessions ul {
@@ -1766,6 +1880,11 @@ button.ui-button.danger:active {
   padding: 0;
   width: 100%;
   color: var(--primary-text, #f5f5f5);
+}
+
+.project-sessions > ul > li[data-session-branch-depth],
+#project-list .project-sessions > ul > li[data-session-branch-depth] {
+  padding-inline-start: min(calc(var(--session-branch-depth, 0) * 0.6rem), 3rem);
 }
 #project-list .project-sessions > ul > li:has(> button.ui-button[data-session-select][aria-pressed="true"]) {
   color: var(--accent-text, #171717);
@@ -2014,6 +2133,44 @@ button.ui-button.danger:active {
   width: 100%;
 }
 
+.session-branch-map-row {
+  align-items: center;
+  display: grid;
+  gap: 0.35rem;
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+
+.session-branch-map-row > [data-session-branch-choice] {
+  grid-column: 2;
+}
+
+.session-branch-map-list button.session-branch-map-toggle {
+  background: transparent;
+  border: 0;
+  display: grid;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  place-items: center;
+  width: 44px;
+}
+
+.session-branch-map-toggle::before {
+  background: currentColor;
+  content: "";
+  height: 1rem;
+  mask: url("../../assets/ui-icons/chevron-right.svg") center / contain no-repeat;
+  width: 1rem;
+}
+
+.session-branch-map-toggle[aria-expanded="true"]::before {
+  mask-image: url("../../assets/ui-icons/chevron-down.svg");
+}
+
+.session-branch-map-list ul[hidden] {
+  display: none;
+}
+
 .session-branch-map-list button.ui-button[aria-current="true"] {
   border-color: var(--accent);
   font-weight: 700;
@@ -2109,9 +2266,20 @@ button.ui-button.danger:active {
   margin: 0;
   padding: 0;
   width: 100%;
-  max-width: 72ch;
   font-size: var(--font-size-body);
-  margin-inline: auto;
+}
+
+.conversation-latest-action:has(> button:not([hidden])) {
+  display: flex;
+  justify-content: flex-end;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.conversation-latest-action > button {
+  pointer-events: auto;
+  background: var(--surface, #242424);
 }
 
 html[data-reduce-motion="true"] *,
@@ -2123,6 +2291,8 @@ html[data-reduce-motion="true"] *::after {
 }
 
 #conversation-entries li {
+  box-sizing: border-box;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -2132,13 +2302,14 @@ html[data-reduce-motion="true"] *::after {
   border: 1px solid var(--border, #666666);
   border-radius: 0.4rem;
   background: var(--panel, #303030);
+  max-width: min(var(--conversation-panel-width, 100%), var(--conversation-panel-max-width, 72ch));
   width: 100%;
 }
 
 #conversation-entries li[data-entry-kind="user_query"] {
   justify-self: end;
   margin-inline-start: auto;
-  max-width: min(88%, 72ch);
+  max-width: min(88%, var(--conversation-panel-width, 100%), var(--conversation-panel-max-width, 72ch));
   width: fit-content;
   align-items: flex-end;
 }
@@ -2146,7 +2317,7 @@ html[data-reduce-motion="true"] *::after {
 #conversation-entries li[data-entry-kind="assistant_report"] {
   justify-self: start;
   margin-inline-end: auto;
-  max-width: min(100%, 72ch);
+  max-width: min(var(--conversation-panel-width, 100%), var(--conversation-panel-max-width, 72ch));
   width: 100%;
   align-items: flex-start;
 }
@@ -2156,22 +2327,69 @@ html[data-reduce-motion="true"] *::after {
   text-align: left;
 }
 
+/* ロール見出しのSVGはテーマの前景色で描画する。 */
+summary.ui-disclosure-trigger[data-role-icon] > .role-heading-icon {
+  background-color: currentColor;
+  display: block;
+  flex: none;
+  height: 1.25rem;
+  mask-image: var(--role-icon);
+  mask-mode: alpha;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+  order: -1;
+  width: 1.25rem;
+}
+summary.ui-disclosure-trigger[data-role-icon]::before { order: -2; }
+summary[data-role-icon="core"] { --role-icon: url("../../assets/role-icons/core.svg"); }
+summary[data-role-icon="planner"] { --role-icon: url("../../assets/role-icons/planner.svg"); }
+summary[data-role-icon="executor"] { --role-icon: url("../../assets/role-icons/executor.svg"); }
+summary[data-role-icon="reviewer"] { --role-icon: url("../../assets/role-icons/reviewer.svg"); }
+summary[data-role-icon="improver"] { --role-icon: url("../../assets/role-icons/improver.svg"); }
+summary[data-role-icon="router"] { --role-icon: url("../../assets/role-icons/router.svg"); }
+summary[data-role-icon="researcher"] { --role-icon: url("../../assets/role-icons/researcher.svg"); }
+summary[data-role-icon="verifier"] { --role-icon: url("../../assets/role-icons/verifier.svg"); }
+summary[data-role-icon="security_reviewer"] { --role-icon: url("../../assets/role-icons/security_reviewer.svg"); }
+summary[data-role-icon="impact_reviewer"] { --role-icon: url("../../assets/role-icons/impact_reviewer.svg"); }
+summary[data-role-icon="context_compressor"] { --role-icon: url("../../assets/role-icons/context_compressor.svg"); }
+summary[data-role-icon="reporter"] { --role-icon: url("../../assets/role-icons/reporter.svg"); }
+summary[data-role-icon="session_namer"] { --role-icon: url("../../assets/role-icons/session_namer.svg"); }
+
+.conversation-entry-timestamp {
+  color: var(--secondary-text, #b8b8b8);
+  display: block;
+  font-size: 0.82em;
+  margin-block-start: 0.25rem;
+}
+
 .conversation-entry-context-menu {
-  background: var(--panel, #303030);
-  border: 1px solid var(--border, #666666);
-  border-radius: var(--control-corner-radius, 0.35rem);
-  box-shadow: 0 0.4rem 1rem rgb(0 0 0 / 28%);
-  display: grid;
   min-width: 14rem;
-  padding: 0.25rem;
   position: absolute;
   z-index: 20;
 }
 
-.conversation-entry-context-menu button.ui-button {
-  text-align: start;
-  width: 100%;
+.conversation-entry-context-menu button[data-icon] {
+  gap: 0.55rem;
 }
+.conversation-entry-context-menu button[data-icon]::before {
+  background-color: currentColor;
+  content: "";
+  flex: 0 0 1.35rem;
+  height: 1.35rem;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+  width: 1.35rem;
+}
+.conversation-entry-context-menu button[data-icon="edit-last"]::before { mask-image: url("../../assets/ui-icons/edit-last.svg"); }
+.conversation-entry-context-menu button[data-icon="refresh"]::before { mask-image: url("../../assets/ui-icons/refresh.svg"); }
+
+.conversation-query-edit-dialog { display: grid; gap: 0.75rem; width: min(42rem, calc(100vw - 2rem)); }
+.conversation-query-edit-dialog > h2,
+.conversation-query-edit-dialog > p { margin-block: 0; }
+.conversation-query-edit-dialog > textarea.ui-textarea { min-height: 12rem; resize: vertical; width: 100%; }
+.conversation-query-edit-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
 
 #conversation-entries p {
   color: var(--primary-text, #f5f5f5);
@@ -2240,9 +2458,20 @@ html[data-reduce-motion="true"] *::after {
   min-width: 0;
 }
 
+#conversation-composer-row:has(#conversation-stop:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
 #conversation-request {
   box-sizing: border-box;
+  field-sizing: content;
+  line-height: 1.45;
+  max-height: 10rem;
+  min-height: 3rem;
   min-width: 0;
+  overflow-y: auto;
+  padding-block: 0.25rem;
+  resize: none;
   width: 100%;
 }
 
@@ -2277,6 +2506,10 @@ html[data-reduce-motion="true"] *::after {
 @media (max-width: 30rem) {
   #conversation-composer-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  #conversation-composer-row:has(#conversation-stop:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
 
   #conversation-submit,
@@ -2505,6 +2738,17 @@ button.ui-button.danger:disabled:active,
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+#saved-response-comparison .text-comparison-columns pre {
+  background: var(--drawer, #1d1d1d);
+  border: 1px solid var(--border, #777);
+  border-radius: 0.4rem;
+  max-height: min(45vh, 24rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 0.75rem;
+  white-space: pre-wrap;
+}
+
 .text-comparison-columns section > div {
   background: var(--panel, #303030);
   border: 1px solid var(--border, #555);
@@ -2541,4 +2785,68 @@ button.ui-button.danger:disabled:active,
   .text-comparison-columns {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* プロジェクトボタン共通の外周規則 */
+#project-sidebar #project-list > li[data-project-row],
+#project-sidebar #project-list .project-row,
+#project-sidebar #project-list .project-row > button.ui-button.project-accordion-trigger,
+#project-sidebar #project-list .project-row .project-accordion-trigger > [data-project-label],
+#project-sidebar #project-list .project-row > .project-actions,
+#project-sidebar #project-list .project-row .project-actions-trigger {
+  appearance: none;
+  border: 0;
+  border-image: none;
+  box-shadow: none;
+  outline: 0;
+}
+
+/* 行だけが状態色を描画し、内側のボタンは透明にする。 */
+#project-sidebar #project-list > li[data-project-row],
+#project-sidebar #project-list .project-row > button.ui-button.project-accordion-trigger,
+#project-sidebar #project-list .project-row .project-accordion-trigger > [data-project-label] {
+  background: transparent;
+}
+
+#project-sidebar .project-row > button.ui-button.project-accordion-trigger:hover,
+#project-sidebar .project-row > button.ui-button.project-accordion-trigger:active,
+#project-sidebar .project-row > button.ui-button.project-accordion-trigger:focus-visible,
+#project-sidebar .project-row > button.ui-button.project-accordion-trigger[aria-expanded="true"],
+#project-sidebar .project-row > button.ui-button.project-accordion-trigger {
+  appearance: none;
+  border: 0;
+  border-style: none;
+  border-width: 0;
+  border-color: transparent;
+  background: transparent;
+  outline: 0;
+  box-shadow: none;
+}
+
+.project-accordion-trigger > [data-project-label] {
+  border: 0;
+  background: transparent;
+}
+
+.project-accordion-trigger:focus-visible > [data-project-label] {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* 操作アイコンも外周に枠線を出さず、キーボードフォーカスを背景色で示す。 */
+#project-sidebar .project-row .project-actions-trigger:focus-visible {
+  outline: 0;
+  background: var(--icon-hover, #323232);
+}
+
+/* プロジェクト操作領域の全状態 */
+#project-sidebar .project-row:hover,
+#project-sidebar .project-row:focus-within,
+#project-sidebar .project-row > button.ui-button.project-accordion-trigger:active,
+#project-sidebar .project-row .project-actions-trigger:active,
+#project-sidebar .project-row .project-actions-trigger:focus-visible,
+#project-sidebar .project-row .project-accordion-trigger > [data-project-label] {
+  border: 0;
+  box-shadow: none;
+  outline: 0;
 }

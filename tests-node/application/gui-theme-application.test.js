@@ -10,6 +10,19 @@ const dark = { app_background: '#171717', surface: '#242424', panel: '#303030', 
   icon: '#D0D0D0', icon_hover: '#323232', accent_icon_hover: '#C4C4C4', accent_pressed: '#AAAAAA' };
 const catalog = { schema_version: 1, themes: { light, dark } };
 
+test('テーマ保存失敗は診断へ渡し、確定済みテーマとOS設定を変更しない', async () => {
+  const failures = [];
+  const native = [];
+  const failure = new Error('disk full');
+  const app = createGuiThemeApplication({ catalog, selection: 'dark', isSystemDark: () => false,
+    saveSelection: async () => { throw failure; }, saveDisplaySettings: async () => {},
+    applyNativeThemeSelection: (value) => native.push(value), onSelectionSaveFailed: (error) => failures.push(error) });
+  await assert.rejects(app.setTheme('light'), /disk full/u);
+  assert.equal(app.getTheme().selection, 'dark');
+  assert.deepEqual(native, ['dark']);
+  assert.deepEqual(failures, [failure]);
+});
+
 test('GUI theme application persists only supported selection and resolves system through injected OS port', async () => {
   let saved;
   const nativeSelections = [];
@@ -42,4 +55,39 @@ test('display preferences validate ranges and update only after persistence succ
   assert.equal(app.getDisplaySettings().fontScalePercent, 120);
   await assert.rejects(app.setDisplaySettings({ ...settings, fontScalePercent: 121 }), /invalid/i);
   assert.equal(app.getDisplaySettings().fontScalePercent, 120);
+});
+
+test('conversation width rejects values outside both bounds without changing width or font preferences', async () => {
+  const writes = [];
+  const app = createGuiThemeApplication({ catalog, selection: 'light', isSystemDark: () => false,
+    displaySettings: { fontScalePercent: 130, conversationWidthPercent: 50, reduceMotion: true, autoScroll: false },
+    saveSelection: async () => {}, saveDisplaySettings: async (settings) => writes.push(structuredClone(settings)) });
+  const atMinimum = await app.setDisplaySettings({ fontScalePercent: 130, conversationWidthPercent: 25,
+    reduceMotion: true, autoScroll: false });
+  assert.equal(atMinimum.conversationWidthPercent, 25);
+  assert.equal(atMinimum.fontScalePercent, 130);
+  const atMaximum = await app.setDisplaySettings({ ...atMinimum, conversationWidthPercent: 100 });
+  assert.equal(atMaximum.conversationWidthPercent, 100);
+  assert.equal(atMaximum.fontScalePercent, 130);
+  for (const width of [20, 105]) {
+    await assert.rejects(app.setDisplaySettings({ ...atMaximum, conversationWidthPercent: width }), /invalid/i);
+    assert.deepEqual(app.getDisplaySettings(), atMaximum);
+  }
+  assert.equal(writes.length, 2, '拒否された境界外値は永続化しない');
+});
+
+test('reduced-motion and auto-scroll updates preserve unrelated display preferences', async () => {
+  const writes = [];
+  const app = createGuiThemeApplication({ catalog, isSystemDark: () => false, saveSelection: async () => {},
+    displaySettings: { fontScalePercent: 130, conversationWidthPercent: 65, reduceMotion: false, autoScroll: true },
+    saveDisplaySettings: async (settings) => writes.push(structuredClone(settings)) });
+  const reduced = await app.setDisplaySettings({ reduceMotion: true });
+  assert.deepEqual(reduced, { fontScalePercent: 130, conversationWidthPercent: 65, reduceMotion: true, autoScroll: true });
+  const noScroll = await app.setDisplaySettings({ autoScroll: false });
+  assert.deepEqual(noScroll, { fontScalePercent: 130, conversationWidthPercent: 65, reduceMotion: true, autoScroll: false });
+  for (const candidate of [{ reduceMotion: 'true' }, { autoScroll: null }]) {
+    await assert.rejects(app.setDisplaySettings(candidate), /invalid/i);
+    assert.deepEqual(app.getDisplaySettings(), noScroll);
+  }
+  assert.equal(writes.length, 2, '無効なbooleanは保存しない');
 });

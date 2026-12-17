@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
+import { inspectSettingsDrawers } from '../../src/electron/gui-smoke-settings-drawers.js';
 
 const [html, ui, styles, main, preload, projectIpc] = await Promise.all([
   readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8'),
@@ -10,6 +12,36 @@ const [html, ui, styles, main, preload, projectIpc] = await Promise.all([
   readFile(new URL('../../src/electron/preload.cjs', import.meta.url), 'utf8'),
   readFile(new URL('../../src/electron/project-ipc.js', import.meta.url), 'utf8'),
 ]);
+
+test('設定タブ検査は各ページの選択と検索欄を確認して表示設定へ戻す', async () => {
+  for (const hideSearch of [false, true]) {
+    const ids = ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
+    let active = 'display';
+    const tabs = ids.map((id) => ({
+      dataset: { settingsPage: id },
+      click: () => { active = id; },
+      getAttribute: () => String(active === id),
+    }));
+    const rects = (visible) => ({ length: visible ? 1 : 0 });
+    const document = {
+      querySelectorAll: () => tabs,
+      querySelector: (selector) => {
+        if (selector === '#settings-tab-display') return tabs[0];
+        if (selector === '#settings-search') return { getClientRects: () => rects(!hideSearch || active !== 'mcp') };
+        if (selector === '#model-parameter-editor') return { getClientRects: () => rects(active === 'generation') };
+        if (selector === '#koboldcpp-model-file-selection') return { getClientRects: () => rects(active === 'model-connection') };
+        const id = selector.match(/data-settings-content="([^"]+)"/u)?.[1];
+        return { getClientRects: () => rects(active === id) };
+      },
+    };
+    const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')()', {
+      document, setTimeout, clearTimeout, requestAnimationFrame: setImmediate, cancelAnimationFrame: clearImmediate,
+    });
+    assert.equal(result.settingsDrawerStates.length, ids.length);
+    assert.equal(result.settingsDrawersOperated, !hideSearch);
+    assert.equal(active, 'display');
+  }
+});
 
 test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナビを持つ', () => {
   assert.match(ui, /projectSidebar\.hidden\s*=\s*settingsVisible/u);
@@ -40,10 +72,12 @@ test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナ�
 });
 
 test('GUI smokeはアプリケーションを含むすべての設定タブを操作確認する', () => {
-  assert.ok(main.includes("const settingsTabs = [...document.querySelectorAll('#settings-navigation [role=\"tab\"]')];"),
+  const probe = inspectSettingsDrawers.toString();
+  assert.ok(probe.includes("const settingsTabs = [...document.querySelectorAll('#settings-navigation [role=\"tab\"]')];"),
     '実際の設定タブ一覧を使って切替確認してください');
-  assert.ok(main.includes('settingsDrawerStates.length === settingsTabs.length'),
+  assert.ok(probe.includes('settingsDrawerStates.length === settingsTabs.length'),
     'タブ数を固定値にせず、追加されたタブも含めてすべて確認してください');
+  assert.match(main, /inspectSettingsDrawers\.toString\(\)/u);
   assert.match(html, /data-settings-page="application"/u,
     '全設定GUIを持つアプリケーション設定drawerも操作確認の対象です');
   assert.match(main, /coreWorkflowSettingUpdated:\s*toggleResult\.changed\s*&&\s*persistedAppConfig\.core_workflow_enabled\s*===\s*false/u,
@@ -114,6 +148,6 @@ test('設定タブは共通の丸みを使い、hover状態は完成色で200ms�
 });
 
 test('検索構文の説明は検索入力欄の自前tooltipになる', () => {
-  assert.match(html, /id="project-session-search"[^>]*data-tooltip="語句はすべて一致します/u);
+  assert.match(html, /id="project-session-search"[^>]*data-tooltip='複数の語はすべて一致します/u);
   assert.doesNotMatch(html, /session-search-syntax-trigger|session-search-syntax-help|session-search-syntax-details/u);
 });

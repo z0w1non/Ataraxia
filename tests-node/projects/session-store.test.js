@@ -62,6 +62,7 @@ function createSessionDependencies() {
     async writeJsonAtomically(filePath, value) {
       calls.push(['write-json', filePath]);
       if (filePath.endsWith('/session.json') && failSessionMetadataWrite) throw new Error('synthetic metadata failure');
+      if (failJsonWritePath && filePath.endsWith(failJsonWritePath)) throw new Error('synthetic conversation write failure');
       files.set(filePath, structuredClone(value));
     },
     async copyFileAtomically(sourcePath, targetPath) {
@@ -115,6 +116,7 @@ function createSessionDependencies() {
     },
   };
   let failSessionMetadataWrite = false;
+  let failJsonWritePath = '';
   const paths = {
     pathApi: nodePaths.pathApi,
     resolveProjectPath: (root, name) => `${root}/${name}`,
@@ -132,6 +134,7 @@ function createSessionDependencies() {
   return {
     directories, files, calls, fileSystem, paths,
     failMetadataWrite(value) { failSessionMetadataWrite = value; },
+    failWritePath(value) { failJsonWritePath = value; },
   };
 }
 
@@ -140,7 +143,7 @@ function createTestStore(dependencies, overrides = {}) {
     root: '/data/projects',
     ...dependencies,
     roleContracts: {
-      schemas: { io: { type: 'object' } },
+      schemas: { io: { type: 'object', required: ['result'], properties: { result: { type: 'string' } } } },
       generic_agent: { roles: [{
         id: 'core', system_prompt: 'Core instruction', purpose: 'Plan work',
         input_schema_ref: 'io', output_schema_ref: 'io',
@@ -150,6 +153,8 @@ function createTestStore(dependencies, overrides = {}) {
     locale: { gui_role_core: 'ワークフロー設計' },
     now: () => new Date('2026-12-06T07:00:00.000Z'),
     createId: () => '12345678-90ab-cdef-1234-567890abcdef',
+    acquireSessionExecutionLock: async () => async () => {},
+    acquireProjectMutationLock: async () => async () => {},
     validateParameterPreset: (parameters) => {
       if (!parameters || typeof parameters !== 'object' || !Number.isSafeInteger(parameters.context_size) || parameters.context_size < 1024) throw new TypeError('invalid preset');
       return structuredClone(parameters);
@@ -157,6 +162,125 @@ function createTestStore(dependencies, overrides = {}) {
     ...overrides,
   });
 }
+
+test('セッション作成はプロジェクト変更ロックを保持し拒否時に保存しない', async () => {
+  const dependencies = createSessionDependencies();
+  let denied = true;
+  let released = 0;
+  const store = createTestStore(dependencies, { acquireProjectMutationLock: async () => {
+    if (denied) throw Object.assign(new Error('busy'), { code: 'PROJECT_MUTATION_BUSY' });
+    return async () => { released++; };
+  } });
+  await assert.rejects(store.createSession('Alpha'), { code: 'PROJECT_MUTATION_BUSY' });
+  assert.equal(released, 0);
+  denied = false;
+  const session = await store.createSession('Alpha');
+  assert.ok(session.id);
+  assert.equal(released, 1);
+});
+
+test('別プロセスが実行中のセッションからは分岐せず、解放後に再試行できる', async () => {
+  const dependencies = createSessionDependencies();
+  const source = addBranchSource(dependencies);
+  let busy = true;
+  let releases = 0;
+  const store = createTestStore(dependencies, { acquireSessionExecutionLock: async () => {
+    if (busy) throw Object.assign(new Error('busy'), { code: 'WORKFLOW_ALREADY_RUNNING' });
+    return async () => { releases++; };
+  } });
+  const before = [...dependencies.files.keys()];
+  await assert.rejects(store.createSessionBranch('Alpha', source.sourceId, 0, 'branch-review'), { code: 'SESSION_ACTIVITY_ACTIVE' });
+  assert.deepEqual([...dependencies.files.keys()], before);
+  busy = false;
+  assert.equal((await store.createSessionBranch('Alpha', source.sourceId, 0, 'branch-review')).parent_session_id, source.sourceId);
+  assert.equal(releases, 1);
+});
+
+test('分岐元の取得済み実行ロックだけを許可し他の操作記録は拒否する', async () => {
+  const dependencies = createSessionDependencies();
+  const source = addBranchSource(dependencies);
+  const lockPath = `${source.sourcePath}/.ataraxia-run.lock`;
+  const store = createTestStore(dependencies, { acquireSessionExecutionLock: async () => {
+    dependencies.directories.set(lockPath, []);
+    return async () => { dependencies.directories.delete(lockPath); };
+  } });
+  assert.equal((await store.createSessionBranch('Alpha', source.sourceId, 0, 'locked-branch')).parent_session_id, source.sourceId);
+  assert.equal(dependencies.directories.has(lockPath), false);
+  dependencies.files.set(`${source.sourcePath}/run-changes.json`, { active: true });
+  await assert.rejects(store.createSessionBranch('Alpha', source.sourceId, 0, 'journal-branch'), { code: 'SESSION_ACTIVITY_ACTIVE' });
+  assert.equal(dependencies.directories.has(lockPath), false);
+});
+
+test('別プロセスの実行中はセッション削除を拒否し、削除中はロックを保持する', async () => {
+  const dependencies = createSessionDependencies();
+  let blocked = true;
+  let held = false;
+  let releases = 0;
+  let removals = 0;
+  const remove = dependencies.fileSystem.removeSessionDirectory;
+  dependencies.fileSystem.removeSessionDirectory = async (root, directory, options) => {
+    assert.equal(held, true);
+    assert.equal(options.sessionExecutionLockHeld, true);
+    removals++;
+    return remove(root, directory);
+  };
+  const store = createTestStore(dependencies, { acquireSessionExecutionLock: async () => {
+    if (blocked) throw Object.assign(new Error('locked'), { code: 'WORKFLOW_ALREADY_RUNNING' });
+    held = true;
+    return async () => { held = false; releases++; };
+  } });
+  const session = await store.createSession('Alpha', 'Delete');
+  await assert.rejects(store.deleteSession('Alpha', session.id), { code: 'SESSION_ACTIVITY_ACTIVE' });
+  assert.equal(removals, 0);
+  blocked = false;
+  await store.deleteSession('Alpha', session.id);
+  assert.equal(removals, 1);
+  assert.equal(releases, 1);
+});
+
+test('別プロセスの実行中は利用者のセッション情報更新を保存しない', async () => {
+  const dependencies = createSessionDependencies();
+  const store = createTestStore(dependencies, { acquireSessionExecutionLock: async () => {
+    throw Object.assign(new Error('locked'), { code: 'WORKFLOW_ALREADY_RUNNING' });
+  } });
+  const session = await store.createSession('Alpha', 'Original');
+  const before = structuredClone(dependencies.files.get(`/data/projects/Alpha/sessions/${session.id}/session.json`));
+  for (const operation of [
+    () => store.renameSession('Alpha', session.id, 'Changed'),
+    () => store.setSessionTags('Alpha', session.id, ['tag']),
+    () => store.setSessionPinned('Alpha', session.id, true),
+    () => store.setAgentProfileSelection('Alpha', session.id, null),
+    () => store.setModelParameterPresetSelection('Alpha', session.id, null),
+    () => store.setPromptComponents('Alpha', session.id, [], ['planner']),
+  ]) await assert.rejects(operation(), { code: 'SESSION_ACTIVITY_ACTIVE' });
+  assert.deepEqual(dependencies.files.get(`/data/projects/Alpha/sessions/${session.id}/session.json`), before);
+});
+
+test('セッション情報の保存と失敗時の解放は同じ実行ロック内で行う', async () => {
+  const dependencies = createSessionDependencies();
+  let held = false;
+  let releases = 0;
+  let fail = false;
+  const store = createTestStore(dependencies, { acquireSessionExecutionLock: async () => {
+    assert.equal(held, false); held = true;
+    return async () => { held = false; releases++; };
+  } });
+  const session = await store.createSession('Alpha', 'Original');
+  const write = dependencies.fileSystem.writeJsonAtomically;
+  dependencies.fileSystem.writeJsonAtomically = async (...args) => {
+    assert.equal(held, true);
+    if (fail) throw new Error('synthetic write failure');
+    return write(...args);
+  };
+  await store.renameSession('Alpha', session.id, 'Changed');
+  fail = true;
+  await assert.rejects(store.setSessionPinned('Alpha', session.id, true), /synthetic write failure/u);
+  assert.equal(held, false);
+  assert.equal(releases, 2);
+  fail = false;
+  await store.setSessionPinned('Alpha', session.id, true);
+  assert.equal(releases, 3);
+});
 
 test('Session prompt components are atomically stored without changing activity metadata', async () => {
   const dependencies = createSessionDependencies();
@@ -271,7 +395,7 @@ test('prompt import role scope includes shared workflow roles and the selected s
     input_schema_ref: 'io', output_schema_ref: 'io', message_structure: { roles: ['system', 'user'] } });
   let idSequence = 1;
   const store = createTestStore(dependencies, { roleContracts: {
-    schemas: { io: { type: 'object' } }, generic_agent: { roles: [role('core'), role('researcher')] },
+    schemas: { io: { type: 'object', required: ['result'], properties: { result: { type: 'string' } } } }, generic_agent: { roles: [role('core'), role('researcher')] },
   }, createId: () => `${String(idSequence++).padStart(8, '0')}-0000-4000-8000-000000000001` });
   const first = await store.createSession('Alpha', 'First');
   const second = await store.createSession('Alpha', 'Second');
@@ -538,7 +662,11 @@ test('rejects invalid imported data before creating staging directories', () => 
 test('creates a branch session from the selected latest request without changing the source session', async () => {
   const dependencies = createSessionDependencies();
   const source = addBranchSource(dependencies);
-  const store = createTestStore(dependencies, { snapshotStore: { getTurnSnapshot: async () => null } });
+  let clockCalls = 0;
+  const store = createTestStore(dependencies, {
+    snapshotStore: { getTurnSnapshot: async () => null },
+    now: () => new Date(`2026-12-06T07:00:0${clockCalls++}.000Z`),
+  });
 
   const branch = await store.createSessionBranch('Alpha', source.sourceId, 0, 'branch-review');
 
@@ -554,8 +682,11 @@ test('creates a branch session from the selected latest request without changing
   assert.equal(dependencies.files.get(`${branchPath}/state.json`).phase, 'Complete');
   assert.equal(dependencies.files.get(`${branchPath}/workspace/notes.txt`), 'source workspace');
   assert.equal(dependencies.files.get(`${branchPath}/conversation.json`).branch_id, 'branch-review');
+  assert.equal(dependencies.files.get(`${branchPath}/conversation.json`).created_at, '2026-12-06T07:00:00.000Z');
   assert.equal(dependencies.files.get(`${branchPath}/conversation.json`).fork_entry_id,
     '11111111-1111-4111-8111-111111111111');
+  assert.equal(dependencies.files.get(`${branchPath}/session.json`).created_at, '2026-12-06T07:00:01.000Z');
+  assert.equal(clockCalls, 2, '会話分岐時刻と新Session作成時刻に注入時計を使う');
   assert.equal(dependencies.files.get(`${source.sourcePath}/source.task.json`).name, source.sourceId);
   assert.equal(dependencies.files.get(`${source.workspacePath}/notes.txt`), 'source workspace');
   assert.equal([...dependencies.directories.keys()].some((entry) => entry.includes('.pending-')), false);
@@ -645,8 +776,15 @@ test('branches an older request from its verified snapshot task, state, workspac
       workspace_files: [{ source_path: snapshotWorkspacePath, relative_path: 'notes.txt',
         sha256: createHash('sha256').update(workspaceBytes).digest('hex'), byte_length: workspaceBytes.length }],
       manifest: { session_common_prompt: 'prompt at branch point', project_common_prompt: 'project prompt',
-        session_prompt_components: [], project_prompt_components: [], knowledge_evidence_query_sha256: null,
-        knowledge_evidence_snapshot: null },
+        session_prompt_components: [], project_prompt_components: [], knowledge_evidence_query_sha256: 'a'.repeat(64),
+        knowledge_evidence_snapshot: [{ id: 'knowledge-at-turn', text: 'Historical evidence' }],
+        active_agent_profile_id: 'session-profile-at-turn',
+        agent_profile_snapshot: { id: 'session-profile-at-turn', name: 'Historical profile' },
+        project_agent_profile_id: 'project-profile', project_agent_profile_snapshot: { id: 'project-profile' },
+        active_parameter_preset_id: 'user:historical', parameter_preset_snapshot: {
+          id: 'user:historical', name: 'Historical parameters',
+          request_parameters: { context_size: 8192, max_tokens: 1024, temperature: 0.4 },
+        } },
     };
   } };
   const store = createTestStore(dependencies, { snapshotStore });
@@ -660,6 +798,15 @@ test('branches an older request from its verified snapshot task, state, workspac
   assert.deepEqual(dependencies.files.get(`${branchPath}/state.json`), dependencies.files.get(snapshotStatePath));
   assert.equal(dependencies.files.get(`${branchPath}/workspace/notes.txt`), 'historical workspace');
   assert.equal(dependencies.files.get(`${branchPath}/session.json`).common_prompt, 'prompt at branch point');
+  assert.equal(dependencies.files.get(`${branchPath}/session.json`).active_parameter_preset_id, 'user:historical');
+  assert.deepEqual(dependencies.files.get(`${branchPath}/session.json`).parameter_preset_snapshot.request_parameters,
+    { context_size: 8192, max_tokens: 1024, temperature: 0.4 });
+  assert.equal(dependencies.files.get(`${branchPath}/session.json`).active_agent_profile_id, 'session-profile-at-turn');
+  assert.deepEqual(dependencies.files.get(`${branchPath}/session.json`).agent_profile_snapshot,
+    { id: 'session-profile-at-turn', name: 'Historical profile' });
+  assert.equal(dependencies.files.get(`${branchPath}/session.json`).knowledge_evidence_query_sha256, 'a'.repeat(64));
+  assert.deepEqual(dependencies.files.get(`${branchPath}/session.json`).knowledge_evidence_snapshot,
+    [{ id: 'knowledge-at-turn', text: 'Historical evidence' }]);
   assert.equal(dependencies.files.get(`${branchPath}/conversation.json`).entries.length, 1);
 });
 
@@ -693,6 +840,28 @@ test('cleans an owned staging directory and exposes no partial session after a w
 
   await assert.rejects(store.createSession('Alpha'), /synthetic metadata failure/);
   assert.deepEqual(await store.listSessions('Alpha'), []);
+  assert.equal([...dependencies.directories.keys()].some((entry) => entry.includes('.pending-')), false);
+  assert.equal([...dependencies.files.keys()].some((entry) => entry.includes('.pending-')), false);
+});
+
+test('failed imported conversation write removes only its new staged Session and preserves existing Sessions', async () => {
+  const dependencies = createSessionDependencies();
+  const ids = [
+    '11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    '22222222-2222-4222-8222-222222222222', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  ];
+  const store = createTestStore(dependencies, { createId: () => ids.shift() ?? '33333333-3333-4333-8333-333333333333' });
+  const existing = await store.createSession('Alpha', 'Keep this Session');
+  const failedSessionId = 'session-20261206-070000-22222222';
+  dependencies.failWritePath('/conversation.json');
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
+    { entry_id: '00000000-0000-4000-8000-000000000001', kind: 'user_query', body: 'Imported query', timestamp: '2026-12-06T00:00:00.000Z' },
+  ] };
+
+  await assert.rejects(store.createSession('Alpha', 'Imported conversation', { conversation }), /synthetic conversation write failure/);
+
+  assert.deepEqual((await store.listSessions('Alpha')).map(({ id }) => id), [existing.id]);
+  assert.equal(dependencies.files.has(`/data/projects/Alpha/sessions/${failedSessionId}/conversation.json`), false);
   assert.equal([...dependencies.directories.keys()].some((entry) => entry.includes('.pending-')), false);
   assert.equal([...dependencies.files.keys()].some((entry) => entry.includes('.pending-')), false);
 });

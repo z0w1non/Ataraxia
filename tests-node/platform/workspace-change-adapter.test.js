@@ -81,6 +81,19 @@ function replace(path, base, after) {
   ] };
 }
 
+test('workspace change operations survive JSON round-trip and reject an inconsistent base before writes', async () => {
+  const { root, adapter, files, writes } = setup({ 'a.txt': 'before' });
+  const serialized = JSON.stringify([replace('a.txt', 'before', 'after')]);
+  const changes = JSON.parse(serialized);
+  const plan = await adapter.prepareChanges(root, changes);
+  const result = await adapter.commitChanges(root, plan);
+  assert.deepEqual(result.files_changed, ['a.txt']);
+  assert.equal(files.get(path.join(root, 'a.txt')).toString(), 'after');
+  const writeCount = writes.length;
+  await assert.rejects(adapter.prepareChanges(root, [replace('a.txt', 'before', 'stale')]), { code: 'WORKSPACE_BASE_HASH_MISMATCH' });
+  assert.equal(writes.length, writeCount);
+});
+
 test('validates every file change before applying and verifies base hashes', async () => {
   const { root, adapter, files, writes } = setup({ 'a.txt': 'before', 'other.txt': 'current' });
   const plan = await adapter.prepareChanges(root, [replace('a.txt', 'before', 'after'), replace('new/b.txt', null, 'new file')]);
@@ -96,11 +109,23 @@ test('validates every file change before applying and verifies base hashes', asy
 test('rejects traversal, reserved names, symlink parents, and duplicate portable paths before writes', async () => {
   const { root, adapter, links, writes } = setup();
   links.add(path.join(root, 'linked'));
-  for (const relative of ['../outside', '/absolute', 'C:\\outside', 'CON.txt', 'linked/file.txt']) {
+  for (const relative of ['../outside', '/absolute', 'C:\\outside', 'CON.txt', 'folder\0file.txt', 'linked/file.txt']) {
     await assert.rejects(adapter.prepareChanges(root, [replace(relative, null, 'x')]), undefined, relative);
   }
   await assert.rejects(adapter.prepareChanges(root, [replace('A.txt', null, 'a'), replace('a.TXT', null, 'b')]), /duplicate/i);
   assert.equal(writes.length, 0);
+});
+
+test('確定操作の実パス検査は存在・欠落を返し、リンクと逸脱を拒否する', async () => {
+  const { root, adapter, links, writes } = setup({ 'docs/existing.md': 'content' });
+  links.add(path.join(root, 'linked'));
+  assert.deepEqual(await adapter.inspectWorkspacePaths(root, ['docs/existing.md', 'docs/missing.md']), [
+    { path: 'docs/existing.md', exists: true }, { path: 'docs/missing.md', exists: false },
+  ]);
+  for (const target of ['linked', 'linked/file.md', '../outside']) {
+    await assert.rejects(adapter.inspectWorkspacePaths(root, [target]));
+  }
+  assert.deepEqual(writes, []);
 });
 
 test('uses injected POSIX path grammar for workspace targets and journal paths on a Windows host', async () => {

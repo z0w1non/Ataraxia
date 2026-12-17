@@ -1,0 +1,185 @@
+import path from 'node:path';
+
+function collectBuiltinImports(source, modulePattern) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const builtin = String.raw`["'](?:node:)?${modulePattern}["']`;
+  const patterns = [
+    ['import', new RegExp(String.raw`\bimport\s+(?:[^;'"]*?\bfrom\s*)?${builtin}`, 'u')],
+    ['require', new RegExp(String.raw`\brequire\s*\(\s*${builtin}\s*\)`, 'u')],
+    ['dynamic-import', new RegExp(String.raw`\bimport\s*\(\s*${builtin}\s*\)`, 'u')],
+    ['re-export', new RegExp(String.raw`\bexport\s+[^;'"]*?\bfrom\s*${builtin}`, 'u')],
+  ];
+  return patterns.filter(([, pattern]) => pattern.test(source)).map(([kind]) => kind);
+}
+
+export function collectChildProcessImports(source) {
+  return collectBuiltinImports(source, 'child_process');
+}
+
+export function collectFileSystemImports(source) {
+  return collectBuiltinImports(source, 'fs(?:/promises)?');
+}
+
+export function collectNetworkBoundaries(source) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const modules = ['http', 'https', 'dns', 'net', 'tls', 'dgram'];
+  const boundaries = modules.filter((name) => collectBuiltinImports(source,
+    name === 'dns' ? 'dns(?:/promises)?' : name).length > 0);
+  if (/\bglobalThis\.fetch\b|(?<![\w.])fetch\s*\(/u.test(source)) boundaries.push('fetch');
+  return boundaries;
+}
+
+function isLocalAssetReference(reference) {
+  const value = reference.trim();
+  return value.length > 0
+    && !value.startsWith('#')
+    && !value.startsWith('/')
+    && !value.startsWith('//')
+    && !/^[a-z][a-z\d+.-]*:/iu.test(value);
+}
+
+export function collectHtmlAssetReferences(source) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const references = [];
+  const pattern = /\b(?:src|href)\s*=\s*(["'])(.*?)\1/giu;
+  for (const match of source.matchAll(pattern)) {
+    if (isLocalAssetReference(match[2])) references.push(match[2].trim());
+  }
+  return [...new Set(references)];
+}
+
+export function collectCssAssetReferences(source) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const references = [];
+  const pattern = /url\(\s*(?:(["'])(.*?)\1|([^)]*?))\s*\)/giu;
+  for (const match of source.matchAll(pattern)) {
+    const reference = (match[2] ?? match[3] ?? '').trim();
+    if (isLocalAssetReference(reference)) references.push(reference);
+  }
+  for (const match of source.matchAll(/@import\s+(["'])([^"'\r\n]+)\1/giu)) {
+    if (isLocalAssetReference(match[2])) references.push(match[2].trim());
+  }
+  return [...new Set(references)];
+}
+
+export function collectJsonPathReferences(source) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const document = JSON.parse(source.replace(/^\uFEFF/u, ''));
+  const references = [];
+  function visit(value, key = '', insidePaths = false) {
+    if (typeof value === 'string' && (/_path$/iu.test(key) || key === 'executable' || (insidePaths && /_directory$/iu.test(key))
+        || (/_directory$/iu.test(key) && /[\\/]/u.test(value)))
+        && (!/_directory$/iu.test(key) || insidePaths || /[\\/]/u.test(value))
+        && (!(/_path$/iu.test(key) || key === 'executable') || /\.[a-z\d]{1,8}$/iu.test(value.trim()))
+        && isLocalAssetReference(value)) references.push(value.trim());
+    else if (Array.isArray(value)) value.forEach((item) => visit(item, '', insidePaths));
+    else if (value && typeof value === 'object') {
+      for (const [childKey, childValue] of Object.entries(value)) visit(childValue, childKey, insidePaths || childKey === 'paths');
+    }
+  }
+  visit(document);
+  return [...new Set(references)];
+}
+
+export function collectJsonExistingFileReferences(source, importerPath, availablePaths) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  if (typeof importerPath !== 'string' || !(availablePaths instanceof Set)) {
+    throw new TypeError('Importer path and tracked file paths are required.');
+  }
+  const document = JSON.parse(source.replace(/^\uFEFF/u, ''));
+  const references = [];
+  function visit(value, key = '') {
+    if (typeof value === 'string') {
+      const candidate = value.trim();
+      const pathLikeKey = /(?:path|file|prompt|schema|contract|template|script|asset)/iu.test(key);
+      const pathLikeValue = candidate.length > 0 && !/\s/u.test(candidate)
+        && !/^[a-z][a-z\d+.-]*:/iu.test(candidate);
+      if (pathLikeKey && pathLikeValue && resolveLocalAssetPath(importerPath, candidate, availablePaths)) {
+        references.push(candidate);
+      }
+    } else if (Array.isArray(value)) value.forEach((item) => visit(item, key));
+    else if (value && typeof value === 'object') {
+      for (const [childKey, childValue] of Object.entries(value)) visit(childValue, childKey);
+    }
+  }
+  visit(document);
+  return [...new Set(references)];
+}
+
+export function resolveLocalAssetPath(importerPath, reference, availablePaths) {
+  if (typeof importerPath !== 'string' || typeof reference !== 'string' || !isLocalAssetReference(reference)) return null;
+  let decoded;
+  try { decoded = decodeURIComponent(reference.split(/[?#]/u, 1)[0]); } catch { return null; }
+  if (!decoded || path.posix.isAbsolute(decoded) || decoded.includes('\\')) return null;
+  const target = path.posix.normalize(path.posix.join(path.posix.dirname(importerPath), decoded));
+  if (target === '..' || target.startsWith('../')) return null;
+  return availablePaths.has(target) ? target : null;
+}
+
+export function collectRelativeModuleSpecifiers(source) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const matches = [];
+  const patterns = [
+    /\b(?:import|export)\s+(?:[^;]*?\s+from\s+)?(['"])(\.{1,2}\/[^'"]+)\1/gu,
+    /\bimport\s*\(\s*(['"])(\.{1,2}\/[^'"]+)\1\s*\)/gu,
+    /\brequire\s*\(\s*(['"])(\.{1,2}\/[^'"]+)\1\s*\)/gu,
+  ];
+  for (const pattern of patterns) {
+    for (const match of source.matchAll(pattern)) matches.push({ index: match.index, specifier: match[2] });
+  }
+  matches.sort((left, right) => left.index - right.index);
+  return [...new Set(matches.map(({ specifier }) => specifier))];
+}
+
+export function collectRelativeFileUrlReferences(source) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const pattern = /\bnew\s+URL\s*\(\s*(['"])(\.{1,2}\/[^'"\r\n]+)\1\s*,\s*import\.meta\.url\s*\)/gu;
+  return [...new Set([...source.matchAll(pattern)].map((match) => match[2]))];
+}
+
+export function findNonLiteralModuleLoads(source) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const computed = [];
+  const callPattern = /\b(import|require)\s*\(([^)]*)\)/gu;
+  const literalPattern = /^(['"])(?:\\.|(?!\1)[^\\])*\1$/u;
+  for (const match of source.matchAll(callPattern)) {
+    const expression = match[2].trim();
+    if (!literalPattern.test(expression)) computed.push({ loader: match[1], expression });
+  }
+  return computed;
+}
+
+export function findRuntimeLoaderBoundaries(source) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const boundaries = [];
+  if (/\bcreateRequire\s*\(/u.test(source)) boundaries.push('createRequire');
+  if (/\bnew\s+Worker\s*\([^;]*?\beval\s*:\s*true\b/u.test(source)) boundaries.push('evalWorker');
+  return boundaries;
+}
+
+export function collectRuntimeGlobalBoundaries(source, { includeClock = true } = {}) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const found = new Set();
+  const patterns = [
+    ['process.env', /\bprocess\.env\b/gu], ['process.argv', /\bprocess\.argv\b/gu],
+    ['process.cwd', /\bprocess\.cwd\b/gu], ['process.execPath', /\bprocess\.execPath\b/gu],
+    ['process.platform', /\bprocess\.platform\b/gu], ['process.arch', /\bprocess\.arch\b/gu],
+    ['process.versions', /\bprocess\.versions\b/gu], ['os.platform', /\bos\.platform\s*\(/gu],
+    ['os.arch', /\bos\.arch\s*\(/gu], ['os.homedir', /\bos\.homedir\s*\(/gu],
+    ['os.tmpdir', /\bos\.tmpdir\s*\(/gu], ['os.hostname', /\bos\.hostname\s*\(/gu],
+    ['performance.now', /\bperformance\.now\s*\(/gu],
+    ['globalThis.fetch', /\bglobalThis\.fetch\b/gu],
+  ];
+  if (includeClock) patterns.push(['Date.now', /\bDate\.now\s*\(/gu], ['new Date()', /\bnew\s+Date\s*\(\s*\)/gu]);
+  for (const [name, pattern] of patterns) if (pattern.test(source)) found.add(name);
+  return [...found].sort((left, right) => left.localeCompare(right, 'en'));
+}
+
+export function resolveLocalModulePath(importerPath, specifier, availablePaths) {
+  if (typeof importerPath !== 'string' || typeof specifier !== 'string' || !specifier.startsWith('.')) return null;
+  const target = path.posix.normalize(path.posix.join(path.posix.dirname(importerPath), specifier));
+  const candidates = path.posix.extname(target)
+    ? [target]
+    : [target, `${target}.js`, `${target}.mjs`, `${target}.cjs`, `${target}.json`, `${target}/index.js`];
+  return candidates.find((candidate) => availablePaths.has(candidate)) ?? null;
+}

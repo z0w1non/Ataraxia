@@ -18,3 +18,4 @@ coverage/
 *.tsbuildinfo
 dist/
 tests-node/evidence/
+tests-node/.ataraxia-test-fixtures/

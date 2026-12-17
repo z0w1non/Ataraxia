@@ -1,0 +1,52 @@
+export async function inspectCommandPolicy() {
+  const waitFor = async (predicate, description) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      if (await predicate()) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Command policy did not reach: ' + description);
+  };
+  const panel = document.querySelector('#settings-panel');
+  if (panel.hidden) document.querySelector('#settings-view-toggle').click();
+  document.querySelector('#settings-tab-command-policy').click();
+  const details = document.querySelector('#command-policy-details');
+  const input = document.querySelector('#command-policy-json');
+  const save = document.querySelector('#command-policy-save');
+  const status = document.querySelector('#command-policy-status');
+  await waitFor(() => input.value && !save.disabled, 'load');
+  if (!details.open) details.querySelector(':scope > summary')?.click();
+  const original = JSON.parse(input.value);
+  const candidate = structuredClone(original);
+  const rule = candidate.find((item) => item.id === 'git_status');
+  if (!rule || !Number.isInteger(rule.timeout_seconds) || rule.timeout_seconds >= 3600) {
+    throw new Error('Synthetic command policy rule is missing or cannot be changed.');
+  }
+  rule.timeout_seconds += 1;
+  const write = (value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    save.click();
+  };
+  const read = () => window.ataraxia.commands.getPolicy();
+  const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  let changed = false;
+  let invalidRejected = false;
+  let restored = false;
+  try {
+    write(JSON.stringify(candidate, null, 2));
+    await waitFor(async () => !save.disabled && equal(await read(), candidate), 'save');
+    changed = true;
+    const previousStatus = status.textContent;
+    write('{invalid');
+    await waitFor(() => !save.disabled && status.textContent !== previousStatus && Boolean(status.textContent), 'invalid JSON rejection');
+    invalidRejected = equal(await read(), candidate);
+  } finally {
+    await waitFor(() => !save.disabled, 'save ready for restoration');
+    write(JSON.stringify(original, null, 2));
+    await waitFor(async () => !save.disabled && equal(await read(), original), 'restore');
+    restored = equal(await read(), original);
+  }
+  return { loaded: true, saved: changed, invalidRejected, restored, ruleCount: original.length,
+    passed: changed && invalidRejected && restored };
+}

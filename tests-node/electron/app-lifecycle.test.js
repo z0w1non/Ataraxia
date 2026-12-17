@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { registerElectronApplicationLifecycle } from '../../src/electron/app-lifecycle.js';
+import { readFile } from 'node:fs/promises';
+import { createElectronRestart, registerElectronApplicationLifecycle, installWindowCloseGuard } from '../../src/electron/app-lifecycle.js';
 
 function createApp() {
   const app = new EventEmitter();
@@ -14,9 +15,134 @@ function createApp() {
   return app;
 }
 
+test('未保存の順番待ちは破棄を確認した場合だけウィンドウ終了を許可する', () => {
+  const contents = new EventEmitter();
+  let discard = false;
+  const remove = installWindowCloseGuard(contents, { confirmDiscard: () => discard });
+  let allowed = false;
+  contents.emit('will-prevent-unload', { preventDefault() { allowed = true; } });
+  assert.equal(allowed, false);
+  discard = true;
+  contents.emit('will-prevent-unload', { preventDefault() { allowed = true; } });
+  assert.equal(allowed, true);
+  remove();
+  assert.equal(contents.listenerCount('will-prevent-unload'), 0);
+});
+
+test('終了要求はウィンドウの確認取消後に実行資源を破棄しない', async () => {
+  const app = createApp();
+  const contents = new EventEmitter();
+  const window = new EventEmitter();
+  window.webContents = contents;
+  window.close = () => contents.emit('will-prevent-unload', { defaultPrevented: false, preventDefault() {} });
+  let windows = [window];
+  let stopped = 0;
+  const relaunches = [];
+  app.relaunch = () => relaunches.push('relaunch');
+  const restart = createElectronRestart(app);
+  registerElectronApplicationLifecycle({ app, BrowserWindow: { getAllWindows: () => windows }, platform: 'win32',
+    ready: Promise.resolve(), start: async () => {}, stopOwnedProcess: async () => { stopped += 1; },
+    disposeWindowResources() {}, onQuitCancelled: () => restart.cancel(), logger: { writeError() {} } });
+  await flushAsyncCallbacks();
+  restart();
+  let prevented = false;
+  app.emit('before-quit', { preventDefault() { prevented = true; } });
+  await flushAsyncCallbacks();
+  assert.equal(prevented, true);
+  assert.equal(stopped, 0);
+  assert.equal(window.listenerCount('closed'), 0);
+  app.emit('will-quit', { preventDefault() {} });
+  assert.deepEqual(relaunches, []);
+  windows = [];
+});
+
+test('終了済みウィンドウの破棄済みWebContentsを参照せず終了を再開する', async () => {
+  const app = createApp();
+  const contents = new EventEmitter();
+  const window = new EventEmitter();
+  let destroyed = false;
+  Object.defineProperty(window, 'webContents', {
+    get() {
+      if (destroyed) throw new Error('Object has been destroyed');
+      return contents;
+    },
+  });
+  let windows = [window];
+  window.close = () => {
+    destroyed = true;
+    windows = [];
+    window.emit('closed');
+  };
+  registerElectronApplicationLifecycle({ app, BrowserWindow: { getAllWindows: () => windows }, platform: 'win32',
+    ready: Promise.resolve(), start: async () => {}, stopOwnedProcess: async () => {},
+    disposeWindowResources() {}, logger: { writeError() {} } });
+  await flushAsyncCallbacks();
+  assert.doesNotThrow(() => app.emit('before-quit', { preventDefault() {} }));
+  assert.equal(app.quitCalls, 1);
+  assert.equal(contents.listenerCount('will-prevent-unload'), 0);
+});
+
 async function flushAsyncCallbacks() {
   await new Promise((resolve) => setImmediate(resolve));
 }
+
+test('再起動は引数と作業ディレクトリのElectron既定を保ち、所有プロセス停止後に終了する', async () => {
+  const app = createApp();
+  const calls = [];
+  let finishStop;
+  const stopped = new Promise((resolve) => { finishStop = resolve; });
+  app.relaunch = (...args) => calls.push(['relaunch', ...args]);
+  app.quit = () => {
+    let prevented = false;
+    app.emit('before-quit', { preventDefault() { prevented = true; } });
+    if (!prevented) { app.emit('will-quit', { preventDefault() {} }); calls.push(['exited']); }
+  };
+  registerElectronApplicationLifecycle({ app, BrowserWindow: { getAllWindows: () => [] }, platform: 'win32',
+    ready: Promise.resolve(), start: async () => {}, stopOwnedProcess: () => { calls.push(['stop']); return stopped; },
+    disposeWindowResources: () => {}, logger: { writeError() {} } });
+  await flushAsyncCallbacks();
+  const restart = createElectronRestart(app);
+  restart();
+  restart();
+  assert.deepEqual(calls, [['stop']]);
+  finishStop();
+  await flushAsyncCallbacks();
+  assert.deepEqual(calls, [['stop'], ['relaunch'], ['exited']]);
+  assert.deepEqual(app.exitCodes, []);
+});
+
+test('終了直前の再起動予約失敗は失敗終了として記録する', () => {
+  const app = createApp();
+  app.relaunch = () => { throw new Error('relaunch failed'); };
+  const errors = [];
+  const restart = createElectronRestart(app, { onError: (error) => errors.push(error.message) });
+  restart();
+  let prevented = false;
+  app.emit('will-quit', { preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.deepEqual(errors, ['relaunch failed']);
+  assert.deepEqual(app.exitCodes, [1]);
+});
+
+test('再起動を取り消した後の通常終了では再起動を予約しない', () => {
+  const app = createApp();
+  const calls = [];
+  app.relaunch = () => calls.push('relaunch');
+  const restart = createElectronRestart(app);
+  restart();
+  restart.cancel();
+  app.emit('will-quit', { preventDefault() {} });
+  assert.deepEqual(calls, []);
+  restart();
+  app.emit('will-quit', { preventDefault() {} });
+  assert.deepEqual(calls, ['relaunch']);
+});
+
+test('設定変更の再起動は共通の終了処理へ接続する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /restartApplication,\s*$/mu);
+  assert.match(main, /onQuitCancelled: \(\) => restartApplication\.cancel\(\)/u);
+});
 
 test('starts after Electron readiness and records startup failure before quitting', async () => {
   const app = createApp();
@@ -202,5 +328,24 @@ test('retains a second-instance notification received while the primary window i
   assert.deepEqual(calls, []);
   window.emit('ready-to-show');
   assert.deepEqual(calls, ['show', 'focus']);
+});
+
+test('起動中の補助ウィンドウを二重起動の活性化先にしない', async () => {
+  const app = createApp();
+  let primary;
+  let finishStart;
+  const starting = new Promise((resolve) => { finishStart = resolve; });
+  const calls = [];
+  const splash = { show() { calls.push('splash'); }, focus() { calls.push('splash-focus'); } };
+  registerElectronApplicationLifecycle({ app, BrowserWindow: { getAllWindows: () => [splash, ...(primary ? [primary] : [])] },
+    getPrimaryWindow: () => primary, platform: 'win32', ready: Promise.resolve(), start: () => starting,
+    stopOwnedProcess: async () => {}, disposeWindowResources() {}, logger: { writeError() {} } });
+  await flushAsyncCallbacks();
+  app.emit('second-instance');
+  assert.deepEqual(calls, []);
+  primary = { show() { calls.push('main'); }, focus() { calls.push('main-focus'); } };
+  finishStart();
+  await flushAsyncCallbacks();
+  assert.deepEqual(calls, ['main', 'main-focus']);
 });
 

@@ -1,4 +1,20 @@
 import test from 'node:test';
+import { resolveResponseRefinementPrompt, validateResponseRefinementTemplates } from '../../src/domain/response-refinement-templates.js';
+
+test('改訂テンプレートは選択IDを検証し編集済み指示と独自指示を区別する', () => {
+  const templates = [{ id: 'concise', name: '簡潔', prompt: '重複を削除' }];
+  assert.deepEqual(resolveResponseRefinementPrompt(templates, 'concise'),
+    { template_id: 'concise', template_name: '簡潔', prompt: '重複を削除' });
+  assert.deepEqual(resolveResponseRefinementPrompt(templates, 'concise', '引用を保持'),
+    { template_id: 'concise', template_name: '簡潔', prompt: '引用を保持' });
+  assert.deepEqual(resolveResponseRefinementPrompt(templates, '', '独自指示'),
+    { template_id: '', template_name: '', prompt: '独自指示' });
+  assert.throws(() => resolveResponseRefinementPrompt(templates, 'removed', '独自指示'),
+    { code: 'RESPONSE_REFINEMENT_TEMPLATE_NOT_FOUND' });
+  assert.throws(() => resolveResponseRefinementPrompt(templates, ''), { code: 'RESPONSE_REFINEMENT_TEMPLATES_INVALID' });
+  assert.throws(() => validateResponseRefinementTemplates([...templates, ...templates]),
+    { code: 'RESPONSE_REFINEMENT_TEMPLATES_INVALID' });
+});
 import assert from 'node:assert/strict';
 import {
   buildResponseRefinementPlan,

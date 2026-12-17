@@ -76,10 +76,28 @@ export function createMcpStdioProcessPort({ spawnProcess = spawn, readEnvironmen
     await new Promise((resolve, reject) => {
       const onSpawn = () => { cleanup(); resolve(); };
       const onError = () => { cleanup(); reject(Object.assign(new Error('MCP stdio server process could not be started.'), { code: 'PROCESS_START_FAILED' })); };
-      const cleanup = () => { child.removeListener('spawn', onSpawn); child.removeListener('error', onError); };
+      const onAbort = () => {
+        cleanup();
+        child.once('error', () => {});
+        child.once('spawn', () => {
+          void terminate(child).catch(() => {}).finally(() => {
+            child.stdin?.destroy();
+            child.stdout?.destroy();
+            child.stderr?.destroy();
+          });
+        });
+        reject(abortError());
+      };
+      const cleanup = () => {
+        child.removeListener('spawn', onSpawn);
+        child.removeListener('error', onError);
+        signal?.removeEventListener('abort', onAbort);
+      };
       child.once('spawn', onSpawn);
       child.once('error', onError);
+      signal?.addEventListener('abort', onAbort, { once: true });
       if (child.pid) onSpawn();
+      else if (signal?.aborted) onAbort();
     });
 
     const session = { child, lines: [], waiters: [], pending: Buffer.alloc(0), failure: null, closed: false, disposed: false };
@@ -117,10 +135,14 @@ export function createMcpStdioProcessPort({ spawnProcess = spawn, readEnvironmen
       for (const waiter of session.waiters.splice(0)) waiter.finish(session.failure, null);
     });
     if (signal) {
-      const onAbort = () => { void terminate(child).catch(() => {}); };
+      const onAbort = () => { void stop(session).catch(() => {}); };
       session.abortSignal = signal;
       session.onAbort = onAbort;
       signal.addEventListener('abort', onAbort, { once: true });
+      if (signal.aborted) {
+        await stop(session);
+        throw abortError();
+      }
     }
     return session;
   }
@@ -132,7 +154,19 @@ export function createMcpStdioProcessPort({ spawnProcess = spawn, readEnvironmen
       throw makeLineFailure('MCP stdio request line is invalid or exceeds 1 MiB.');
     }
     await new Promise((resolve, reject) => {
-      session.child.stdin.write(`${line}\n`, 'utf8', (error) => error ? reject(makeLineFailure('MCP stdio request could not be written.')) : resolve());
+      let settled = false;
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        if (error) reject(error); else resolve();
+      };
+      const onAbort = () => finish(abortError());
+      signal?.addEventListener('abort', onAbort, { once: true });
+      try {
+        session.child.stdin.write(`${line}\n`, 'utf8', (error) =>
+          finish(error ? makeLineFailure('MCP stdio request could not be written.') : null));
+      } catch { finish(makeLineFailure('MCP stdio request could not be written.')); }
     });
   }
 
@@ -172,16 +206,28 @@ export function createMcpStdioProcessPort({ spawnProcess = spawn, readEnvironmen
   }
 
   async function stop(session) {
-    if (!session || session.disposed) return;
+    if (!session || session.stopComplete) return;
+    if (session.stopping) return session.stopping;
     session.disposed = true;
     session.abortSignal?.removeEventListener('abort', session.onAbort);
-    if (!session.closed) {
-      await terminate(session.child);
-      await waitForClose(session.child, 2_000);
-    }
-    try { session.child.stdin.destroy(); } catch { /* Streams can close before teardown. */ }
-    try { session.child.stdout.destroy(); } catch { /* Streams can close before teardown. */ }
-    try { session.child.stderr.destroy(); } catch { /* Streams can close before teardown. */ }
+    for (const waiter of session.waiters.splice(0)) waiter.finish(abortError());
+    session.stopping = (async () => {
+      try {
+        if (!session.closed) {
+          await terminate(session.child);
+          if (!await waitForClose(session.child, 2_000)) {
+            throw Object.assign(new Error('MCP stdio server did not close after termination.'), { code: 'PROCESS_TREE_STOP_TIMEOUT' });
+          }
+        }
+        session.stopComplete = true;
+      } finally {
+        try { session.child.stdin.destroy(); } catch { /* Streams can close before teardown. */ }
+        try { session.child.stdout.destroy(); } catch { /* Streams can close before teardown. */ }
+        try { session.child.stderr.destroy(); } catch { /* Streams can close before teardown. */ }
+      }
+    })();
+    try { await session.stopping; }
+    finally { session.stopping = null; }
   }
 
   return Object.freeze({ start, writeLine, readLine, stop });

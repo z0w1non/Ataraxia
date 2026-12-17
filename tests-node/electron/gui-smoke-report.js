@@ -45,9 +45,12 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
     for (const control of coverage?.controls ?? []) {
       const operated = hasControlOperation(control);
       const verifiedByInspection = Array.isArray(control.inspections) && control.inspections.length > 0;
+      const stateOnly = verifiedByInspection && control.inspections.every((entry) =>
+        ['gui-smoke-disabled', 'gui-smoke-hidden-attribute', 'gui-smoke-closed-dialog',
+          'gui-smoke-collapsed-disclosure', 'gui-smoke-css-hidden'].includes(entry));
       if (typeof control.stableKey !== 'string' || !control.stableKey) {
         const operationPath = summarizeOperationPath(control.operationPath);
-        unkeyedControls.push({ locale, operated, verifiedByInspection, tag: control.tag ?? null, operationState: control.operationState ?? 'unknown',
+        unkeyedControls.push({ locale, operated, verifiedByInspection, stateOnly, tag: control.tag ?? null, operationState: control.operationState ?? 'unknown',
           operationContext: control.operationContext ?? null, role: operationPath[0]?.role ?? null,
           action: operationPath[0]?.action ?? null, classes: operationPath[0]?.classes ?? [],
           dataAttributes: operationPath[0]?.dataAttributes ?? [], ancestors: operationPath,
@@ -59,7 +62,7 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
         record = { main: [], english: [] };
         stableControls.set(control.stableKey, record);
       }
-      record[locale].push({ operated, verifiedByInspection, readOnly: control.readOnly === true,
+      record[locale].push({ operated, verifiedByInspection, stateOnly, readOnly: control.readOnly === true,
         tag: control.tag ?? null, operationState: control.operationState ?? 'unknown' });
     }
   }
@@ -93,6 +96,10 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
     .map(([key]) => key).sort();
   const unverifiedInteractiveStableKeys = unverifiedStableKeys.filter((key) => !displayOnlyStableKeySet.has(key));
   const unverifiedUnkeyedControls = unkeyedControls.filter((control) => !control.operated && !control.verifiedByInspection);
+  const stateOnlyStableKeys = records.filter(([, record]) => !operatedInEitherLocale(record)
+    && verifiedInEitherLocale(record) && [record.main, record.english].filter(Boolean)
+      .every((entry) => !entry.verifiedByInspection || entry.stateOnly)).map(([key]) => key).sort();
+  const stateOnlyUnkeyedCount = unkeyedControls.filter((entry) => !entry.operated && entry.stateOnly).length;
   return {
     stableControlCount: records.length,
     operatedStableControlCount: records.length - unoperatedStableKeys.length,
@@ -104,6 +111,8 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
     unoperatedDisplayOnlyStableKeys,
     unoperatedInteractiveStableControlCount: unoperatedInteractiveStableKeys.length,
     unoperatedInteractiveStableKeys,
+    ...(stateOnlyStableKeys.length ? { stateOnlyStableControlCount: stateOnlyStableKeys.length, stateOnlyStableKeys } : {}),
+    ...(stateOnlyUnkeyedCount ? { stateOnlyUnkeyedControlCount: stateOnlyUnkeyedCount } : {}),
     ...(records.some(([, record]) => record.main?.verifiedByInspection || record.english?.verifiedByInspection)
       ? { verifiedByInspectionStableControlCount: records.filter(([, record]) => !operatedInEitherLocale(record)
         && verifiedInEitherLocale(record)).length,
@@ -117,11 +126,11 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
     operatedUnkeyedControlCount: unkeyedControls.filter((control) => control.operated).length,
     unoperatedUnkeyedControlCount: unkeyedControls.filter((control) => !control.operated).length,
     unoperatedUnkeyedControlEvidence: unkeyedControls.filter((control) => !control.operated)
-      .map(({ operated, verifiedByInspection, ...control }) => verifiedByInspection ? { ...control, verifiedByInspection } : control),
+      .map(({ operated, verifiedByInspection, stateOnly, ...control }) => verifiedByInspection ? { ...control, verifiedByInspection } : control),
     ...(unkeyedControls.some((control) => control.verifiedByInspection)
       ? { verifiedByInspectionUnkeyedControlCount: unkeyedControls.filter((control) => !control.operated && control.verifiedByInspection).length,
       unverifiedUnkeyedControlCount: unverifiedUnkeyedControls.length,
-      unverifiedUnkeyedControlEvidence: unverifiedUnkeyedControls.map(({ operated, verifiedByInspection, ...control }) => control) } : {}),
+      unverifiedUnkeyedControlEvidence: unverifiedUnkeyedControls.map(({ operated, verifiedByInspection, stateOnly, ...control }) => control) } : {}),
   };
 }
 
@@ -387,6 +396,9 @@ export function createGuiSmokeSummary(result) {
     narrationPassed,
     workspaceArtifactPreviewReadback: result.workspaceArtifactPreviewReadback === true,
     relatedConversationSearch: result.relatedConversationSearchPassed === true,
+    relatedConversationSearchCancellation: result.relatedConversationSearchCancellationPassed === true,
+    promptComponentEditorVerified: result.promptComponentEditorVerified === true,
+    refinementCatalogSaved: result.refinementCatalogSaved === true,
     sessionSummary: result.sessionSummaryPassed === true,
     sessionHoverPreview: result.sessionHoverPreviewPassed === true
       && passesBooleanDetails(result.sessionHoverPreviewDetails),
@@ -414,6 +426,7 @@ export function createGuiSmokeSummary(result) {
       reportExcludedAndPersisted: result.reportContextExcluded === true,
       reportRestoredAndPersisted: result.reportContextRestored === true,
     },
+    conversationQueryRegeneration: result.conversationQueryRegenerationOperation === true,
     knowledgeNotes: {
       characterCardJson: {
         previewShown: result.knowledgeCharacterCardJsonPreviewShown === true,
@@ -422,6 +435,13 @@ export function createGuiSmokeSummary(result) {
       },
     },
     startupFailureLogged: result.startupFailureLogged === true,
+    configResetVerified: result.configResetVerified === true,
+    coldStartSavedModelVerified: result.coldStartSavedModelVerified === true,
+    coldStartNoProjectsVerified: result.coldStartNoProjectsVerified === true,
+    coldStartWindowReadyVerified: result.coldStartWindowReadyVerified === true,
+    coldStartRelaunchVerified: result.coldStartRelaunchVerified === true,
+    coldStartSplashVerified: result.coldStartSplashVerified === true,
+    coldStartCloseGuardVerified: result.coldStartCloseGuardVerified === true,
     startupFailureExitCode: Number.isInteger(result.startupFailureExitCode) ? result.startupFailureExitCode : null,
     startupFailureDefaultPathUsed: result.startupFailureDefaultPathUsed === true,
     startupFailureLogPath: typeof result.startupFailureLogPath === 'string' ? result.startupFailureLogPath : null,
@@ -597,6 +617,8 @@ export function createGuiSmokeSummary(result) {
     oauthCancellation: { cancelledWithoutCredential: result.mcpOAuthCancelledInVisibleUi === true },
     sessionDraftIsolation: result.sessionDraftIsolation ?? false,
     sessionSwitchDuringWorkflow: result.sessionSwitchDuringWorkflow ?? false,
+    workflowStopRestoresBaseline: result.workflowStopRestoresBaseline === true,
+    failedTurnRecoveryVerified: result.failedTurnRecoveryVerified === true,
     mediaSessionSwitchRaceSafe: result.mediaSessionSwitchRaceSafe ?? false,
     followUpSessionSwitchRaceSafe: result.followUpSessionSwitchRaceSafe ?? false,
     layout: {
@@ -785,6 +807,12 @@ export function createGuiSmokeSummary(result) {
         duplicateKeptDialogOpen: result.englishLocaleSmoke?.duplicateProfileKeptDialogOpen === true,
         duplicateRemovedWithoutChanges: result.englishLocaleSmoke?.duplicateProfileRemovedWithoutChanges === true,
       },
+      projectProfileMenu: Object.fromEntries(['labelsLocalized', 'selectionSaved', 'selectionPersisted',
+        'restoredThroughMenu', 'restored'].map((key) => [key,
+        result.englishLocaleSmoke?.englishProjectProfileMenuOperations?.[key] === true])),
+      sessionProfileMenu: Object.fromEntries(['menuShown', 'labelsLocalized', 'selectionSaved', 'selectionPersisted',
+        'restoredThroughMenu', 'restored'].map((key) => [key,
+        result.englishLocaleSmoke?.englishSessionProfileMenuOperations?.[key] === true])),
     },
     modelDeletionDialogs: {
       preset: { valid: result.modelParameterPresetDeleteDialogLayoutValid ?? false,
@@ -820,6 +848,13 @@ export function createGuiSmokeConsoleSummary(summary) {
   const { operationCoverage } = summary;
   return {
     result: summary.result,
+    coldStartSavedModelVerified: summary.coldStartSavedModelVerified,
+    configResetVerified: summary.configResetVerified,
+    coldStartNoProjectsVerified: summary.coldStartNoProjectsVerified,
+    coldStartWindowReadyVerified: summary.coldStartWindowReadyVerified,
+    coldStartRelaunchVerified: summary.coldStartRelaunchVerified,
+    coldStartSplashVerified: summary.coldStartSplashVerified,
+    coldStartCloseGuardVerified: summary.coldStartCloseGuardVerified,
     runtime: summary.runtime,
     checkCount: summary.checks.count,
     failedCheckCount: summary.checks.failed.length,

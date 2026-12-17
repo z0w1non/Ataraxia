@@ -24,6 +24,7 @@ function createHarness(overrides = {}) {
     async setCandidateSnapshot(...args) { calls.push(['snapshot', ...args]); return structuredClone(current); },
   };
   const application = createResponseRefinementApplication({
+    now: () => 0,
     conversationStore: store,
     getCompletionConfig: async () => config,
     captureSnapshot: async (input) => { calls.push(['capture', input]); return { manifest_name: 'snapshot-completed-20261206-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json', snapshot_revision: 1 }; },
@@ -54,6 +55,24 @@ test('previews against the latest selected candidate and saves only after explic
   assert.equal(saveCall[6].operation, 'response_refinement');
   assert.equal(calls.some(([kind]) => kind === 'capture'), true);
   assert.equal(calls.some(([kind]) => kind === 'snapshot'), true);
+});
+
+test('改訂テンプレートを現在のプロジェクトから解決し削除済みIDでは生成しない', async () => {
+  const { application, calls } = createHarness({
+    getProjectTemplates: async (project) => {
+      assert.equal(project, 'Demo');
+      return [{ id: 'concise', name: '簡潔', prompt: '重複を削除' }];
+    },
+  });
+  const input = { projectName: 'Demo', sessionId: 'session-a', entryIndex: 0,
+    requestId: conversation.entries[0].entry_id, requestText: 'Question',
+    sourceCandidateId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', sourceResponse: 'Answer', templateId: 'concise' };
+  const result = await application.preview(input);
+  assert.equal(result.revision, 'Revised answer');
+  const completions = calls.filter(([kind]) => kind === 'send').length;
+  await assert.rejects(application.preview({ ...input, templateId: 'removed', refinementPrompt: 'Custom' }),
+    { code: 'RESPONSE_REFINEMENT_TEMPLATE_NOT_FOUND' });
+  assert.equal(calls.filter(([kind]) => kind === 'send').length, completions);
 });
 
 test('stale source and cancelled preview never save a candidate', async () => {
@@ -117,6 +136,7 @@ test('discards a generated preview if a new turn changes the source while comple
   stale.entries.push({ entry_id: '22222222-2222-4222-8222-222222222222', kind: 'user_query',
     body: 'New request', timestamp: '2026-12-06T00:01:00Z', turn_status: 'running' });
   const application = createResponseRefinementApplication({
+    now: () => 0,
     conversationStore: {
       async getConversation() { reads += 1; return structuredClone(reads === 1 ? conversation : stale); },
       async addRefinedCandidate() { calls.push('save'); throw new Error('must not save'); },

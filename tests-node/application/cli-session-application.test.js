@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCliSessionApplication } from '../../src/application/cli-session-application.js';
 
-function setup(existing = [], projectFailure = null) {
+function setup(existing = [], projectFailure = null, sessionFailure = null, cleanupFailure = null) {
   const calls = [];
   const projectStore = {
     async listProjectNames() { calls.push(['list']); return [...existing]; },
@@ -11,10 +11,15 @@ function setup(existing = [], projectFailure = null) {
       if (projectFailure) throw projectFailure;
       return { name, path: `/projects/${name}` };
     },
+    async removeEmptyProject(name) {
+      calls.push(['cleanup', name]);
+      if (cleanupFailure) throw cleanupFailure;
+    },
   };
   const sessionApplication = {
     async createSession(projectName, title) {
       calls.push(['session', projectName, title]);
+      if (sessionFailure) throw sessionFailure;
       return { id: 'session-cli-1', title };
     },
   };
@@ -27,6 +32,28 @@ test('Node CLI session creation initializes a missing project then creates a nam
     projectName: 'Research', session: { id: 'session-cli-1', title: 'CLI task' },
   });
   assert.deepEqual(calls, [['list'], ['project', 'Research'], ['session', 'Research', 'CLI task']]);
+});
+
+test('CLI session creation cleans up only a newly created empty project on failure', async () => {
+  const failure = new Error('session creation failed');
+  const created = setup([], null, failure);
+  await assert.rejects(created.application.createSession({ projectName: 'Research', title: 'CLI task' }), failure);
+  assert.deepEqual(created.calls, [['list'], ['project', 'Research'], ['session', 'Research', 'CLI task'], ['cleanup', 'Research']]);
+  const existing = setup(['Research'], null, failure);
+  await assert.rejects(existing.application.createSession({ projectName: 'research', title: 'CLI task' }), failure);
+  assert.deepEqual(existing.calls, [['list'], ['session', 'Research', 'CLI task']]);
+});
+
+test('CLI session creation reports both the original failure and a failed cleanup', async () => {
+  const failure = new Error('session creation failed');
+  const cleanup = new Error('directory not empty');
+  const { application } = setup([], null, failure, cleanup);
+  await assert.rejects(application.createSession({ projectName: 'Research', title: 'CLI task' }), (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.equal(error.code, 'CLI_PROJECT_CLEANUP_FAILED');
+    assert.deepEqual(error.errors, [failure, cleanup]);
+    return true;
+  });
 });
 
 test('Node CLI session creation reuses a case-insensitive existing project', async () => {

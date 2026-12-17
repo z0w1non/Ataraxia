@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createRolePromptResolver } from '../../src/platform/role-prompt-resolver.js';
+import { createNodeFileSystemAdapter } from '../../src/platform/node-file-system-adapter.js';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+
+test('Executorの指示は既存コードの整数戻り値と除算の型を保持させる', async () => {
+  const prompt = JSON.parse(await readFile(new URL('../../data/default-user/sysprompt/executor.json', import.meta.url), 'utf8'));
+  assert.match(prompt.content, /Python.*integer.*\/\//u);
+});
 
 function setup(files = {}, options = {}) {
   const calls = [];
@@ -65,4 +75,117 @@ test('rejects malformed prompt JSON and invalid role definitions', async () => {
   });
   await assert.rejects(resolver({ id: 'core', system_prompt: 'core', purpose: 'Fallback' }), /JSON is invalid/i);
   await assert.rejects(resolver({ id: 'bad/role', system_prompt: 'core', purpose: 'Fallback' }), /role definition/i);
+});
+
+test('role-contractsの全ロールIDが対応する実プロンプトJSONへ解決され本文を読み込める', async () => {
+  const paths = createNodePathAdapter();
+  const pathApi = paths.pathApi;
+  const repositoryRoot = pathApi.resolve(pathApi.dirname(fileURLToPath(import.meta.url)), '../..');
+  const contracts = JSON.parse(await readFile(pathApi.join(repositoryRoot, 'configs', 'role-contracts.json'), 'utf8'));
+  const defaultRoot = pathApi.join(repositoryRoot, 'data', 'default-user', 'sysprompt');
+  const resolvePrompt = createRolePromptResolver({ defaultRoot, fileSystem: createNodeFileSystemAdapter({ pathApi }), paths });
+  const roles = contracts.generic_agent.roles;
+  assert.ok(Array.isArray(roles) && roles.length > 0, '選択可能なrole契約を読み込んでください');
+  assert.equal(new Set(roles.map((role) => role.id)).size, roles.length, 'role IDは重複させないでください');
+  const corePrompt = await resolvePrompt(roles.find((role) => role.id === 'core'));
+  const systemRoles = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
+  const responsibilities = { planner: /plan/iu, executor: /implement/iu, reviewer: /review/iu,
+    improver: /correct/iu, researcher: /research|investigat/iu, verifier: /verif/iu,
+    security_reviewer: /security|privacy/iu, impact_reviewer: /impact/iu };
+  for (const role of roles.filter(({ id }) => !systemRoles.has(id))) {
+    const promptName = role.system_prompt.replace(/^agent_/u, '');
+    const fileName = /\.[A-Za-z0-9]{1,12}$/u.test(promptName) ? promptName : `${promptName}.json`;
+    const entry = corePrompt.split('\n').find((line) => line.startsWith(`- \`${role.id}\` — `));
+    assert.ok(entry?.includes(`data/default-user/sysprompt/${fileName}`), `${role.id}の実プロンプト参照をCoreに記載する`);
+    assert.match(entry, responsibilities[role.id] ?? /\S/u, `${role.id}の責務をCoreに記載する`);
+  }
+
+  for (const role of roles) {
+    if (role.id !== 'session_namer') {
+      const mediaSchema = contracts.schemas[role.input_schema_ref]?.properties?.workspace_media;
+      assert.equal(mediaSchema?.type, 'array', `${role.id}入力schemaはworkspace_mediaを受け取れるようにする`);
+      assert.deepEqual(mediaSchema.items.required, ['path', 'mime_type', 'sha256', 'byte_length']);
+    }
+    const promptName = role.system_prompt.startsWith('agent_') ? role.system_prompt.slice(6) : role.system_prompt;
+    const fileName = /\.[A-Za-z0-9]{1,12}$/u.test(promptName) ? promptName : `${promptName}.json`;
+    const promptPath = pathApi.join(defaultRoot, fileName);
+    const raw = await readFile(promptPath, 'utf8');
+    const parsed = JSON.parse(raw.replace(/^\uFEFF/u, ''));
+    const expected = ['content', 'description', 'prompt', 'text']
+      .map((field) => parsed?.[field])
+      .find((value) => typeof value === 'string' && value.trim())?.trim();
+    assert.ok(expected, `${role.id}のprompt fileに読み込み可能な本文を用意してください`);
+    assert.equal(await resolvePrompt(role), expected, `${role.id}のIDからsystem_prompt本文まで解決してください`);
+    if (role.id === 'core') {
+      assert.match(expected, /System-managed roles such as `core`, `router`, `context_compressor`, and `session_namer` are not work roles/u);
+      assert.match(expected, /Do not include the reporting role; the script appends it/u);
+      assert.match(expected, /Select roles only from `available_roles`/u);
+    }
+    if (role.id === 'planner') {
+      assert.match(expected, /ordered set of practical actions[\s\S]*measurable success criteria/u);
+      assert.match(expected, /do not choose or reorder workflow roles/u);
+    }
+    if (role.id === 'improver') {
+      assert.match(expected, /code or software behavior[\s\S]*regression-test change/u);
+      assert.match(expected, /For every code defect[\s\S]*separate regression-test change in a separate `changes` entry/u);
+      assert.match(expected, /reproducible input and expected result/u);
+      assert.match(expected, /For non-software work[\s\S]*appropriate check/u);
+    }
+    if (role.id === 'reporter') {
+      assert.match(expected, /State which correction comes first and which regression test follows/u);
+      assert.match(expected, /Include a concrete test plan/u);
+    }
+    if (role.id === 'impact_reviewer') {
+      assert.match(role.purpose, /before the executor creates[\s\S]*not the created artifact/u);
+      assert.match(expected, /Assess the proposed change before the executor creates/u);
+      assert.match(expected, /do not review the created artifact/u);
+    }
+    if (role.id === 'security_reviewer') {
+      const output = contracts.schemas[role.output_schema_ref];
+      const findings = output.properties.findings;
+      const actions = output.properties.required_actions;
+      assert.match(role.purpose, /after `executor`.*audit the applied change/u);
+      assert.match(role.purpose, /before `executor` only.*proposed change/u);
+      assert.deepEqual(findings.items.required, ['status', 'statement', 'evidence_quote', 'condition', 'likelihood_quote']);
+      assert.deepEqual(findings.items.properties.status.enum, ['observed', 'conditional']);
+      assert.equal(findings.items.additionalProperties, false);
+      assert.deepEqual(actions.items.properties.action_type.enum, ['verify', 'mitigate']);
+      assert.equal(actions.items.additionalProperties, false);
+      assert.equal(findings.maxItems, 5);
+      assert.equal(actions.maxItems, 5);
+      for (const [field, limit] of Object.entries({ statement: 300, evidence_quote: 400, condition: 400, likelihood_quote: 300 })) {
+        assert.ok(findings.items.properties[field].maxLength <= limit, field);
+      }
+      assert.ok(actions.items.properties.action.maxLength <= 400);
+      for (const field of ['role_text', 'result']) assert.ok(output.properties[field].maxLength <= 500);
+      for (const requirement of [
+        /inspect current file contents|Inspect current file contents/u, /phase_data\.file_changes/u,
+        /verbatim|Copy `evidence_quote` verbatim/u, /Unknown is not missing/u,
+        /Do not give a conditional risk a likelihood/u, /Conditional findings alone cannot justify/u,
+        /action_type=mitigate only/u, /action_type=verify for conditional/u,
+        /including authorization and process permissions/u, /not traversal impact/u,
+        /Do not report that no changes were made when file_changes is non-empty/u,
+        /at most five concise findings and five actions/u,
+      ]) assert.match(expected, requirement);
+    }
+    if (role.id === 'verifier') {
+      const criteria = contracts.schemas[role.input_schema_ref].properties.required_verification_criteria;
+      assert.equal(criteria?.type, 'array');
+      assert.deepEqual(criteria.items.required, ['id', 'description']);
+      assert.match(expected, /required_verification_criteria[\s\S]*exactly one evidence string/u);
+      assert.match(expected, /required criteria include the current request and explicit constraints even when a planner ran/u);
+      assert.match(expected, /Plan criteria supplement them/u);
+    }
+  }
+});
+test('Executorの実プロンプトは各依頼条件を成果物本文へ引き継ぐ', async () => {
+  const prompt = JSON.parse(await readFile(new URL('../../data/default-user/sysprompt/executor.json', import.meta.url), 'utf8')).content;
+  assert.ok(prompt.startsWith('Map every explicit content requirement to a section'));
+  assert.match(prompt, /Map every explicit content requirement to a section/u);
+  assert.match(prompt, /one bullet may contain multiple clauses/u);
+  assert.match(prompt, /state that implementation evidence is unavailable/u);
+  assert.match(prompt, /required_generation_criteria/u);
+  const contracts = JSON.parse(await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8'));
+  const executor = contracts.schemas.agent_executor_input;
+  assert.deepEqual(executor.properties.required_generation_criteria.items.required, ['id', 'description']);
 });

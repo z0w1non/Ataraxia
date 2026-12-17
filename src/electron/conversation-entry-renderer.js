@@ -1,13 +1,65 @@
+import { formatConversationTimestamp } from '../presentation/conversation-timestamp.js';
+
+const builtInRoleIcons = new Set(['core', 'planner', 'executor', 'reviewer', 'improver', 'router', 'researcher',
+  'verifier', 'security_reviewer', 'impact_reviewer', 'context_compressor', 'reporter', 'session_namer']);
+
+export function getConversationDisplayPage(total, visibleCount, pageSize = 20) {
+  if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(visibleCount) || visibleCount < 0
+      || !Number.isSafeInteger(pageSize) || pageSize < 1) throw new RangeError('Invalid conversation page size.');
+  const count = Math.min(total, visibleCount);
+  const startIndex = total - count;
+  return { startIndex, visibleCount: count, hiddenCount: startIndex, nextVisibleCount: Math.min(total, count + pageSize) };
+}
+
+export function projectConversationRoleHistory(workflowResult) {
+  const history = Array.isArray(workflowResult?.state?.history) ? workflowResult.state.history : [];
+  const roles = Array.isArray(workflowResult?.task?.roles) ? workflowResult.task.roles : [];
+  const stages = Array.isArray(workflowResult?.task?.workflow?.stages) ? workflowResult.task.workflow.stages : [];
+  const nonempty = (value) => typeof value === 'string' && value.trim() ? value : undefined;
+  const projected = [];
+  for (const entry of history) {
+    if (entry?.status !== 'complete') continue;
+    const roleText = typeof entry.result?.role_text === 'string' ? entry.result.role_text : entry.report?.body;
+    if (typeof roleText !== 'string') continue;
+    const stage = stages.find((item) => item?.id === entry.phase && item.role === entry.role);
+    const role = roles.find((item) => item?.id === entry.role);
+    const heading = (entry.role === 'core' ? nonempty(role?.display_name) : undefined)
+      ?? nonempty(stage?.display_name) ?? nonempty(role?.display_name) ?? nonempty(entry.report?.heading)
+      ?? nonempty(entry.role) ?? nonempty(entry.phase) ?? '';
+    const response = entry.role === 'reporter' ? nonempty(entry.result?.response_text) : undefined;
+    projected.push({ heading, roleIcon: builtInRoleIcons.has(entry.role) ? entry.role : undefined,
+      body: response ? [roleText, response].filter(Boolean).join('\n\n') : roleText,
+      timestamp: entry.timestamp });
+  }
+  return projected.map((entry, index) => ({ ...entry, expanded: index === projected.length - 1 }));
+}
+
+function createConversationTimeElement(document, value, { locale, timeZone } = {}) {
+  const text = formatConversationTimestamp(value, { locale, timeZone });
+  if (!text) return null;
+  const time = document.createElement('time');
+  time.className = 'conversation-entry-timestamp';
+  time.dateTime = value;
+  time.textContent = text;
+  return time;
+}
+
 export function renderConversationEntries(options) {
   const { documentRef: document, listElement: conversationList, conversation, translate, formatUi,
-    createUiControlElement, createConversationQuoteSource, appendCodeCopyAction, autoScroll = false, reduceMotion = false } = options;
+    createUiControlElement, createConversationQuoteSource, appendCodeCopyAction, autoScroll = false, reduceMotion = false,
+    locale = document.defaultView?.navigator?.language, timeZone } = options;
   conversationList.replaceChildren();
   let latestRequestIndex = -1;
+  const latestRoleReportIndex = conversation.entries.findLastIndex((entry) =>
+    entry.kind === 'assistant_report' && projectConversationRoleHistory(entry.workflow_result).length > 0);
   let quoteSourceIndex = 0;
   for (let index = conversation.entries.length - 1; index >= 0; index -= 1) {
     if (conversation.entries[index].kind === 'user_query') { latestRequestIndex = index; break; }
   }
-  for (const [entryIndex, entry] of conversation.entries.entries()) {
+  const startIndex = options.visibleCount === undefined ? 0
+    : getConversationDisplayPage(conversation.entries.length, options.visibleCount).startIndex;
+  for (let entryIndex = startIndex; entryIndex < conversation.entries.length; entryIndex += 1) {
+    const entry = conversation.entries[entryIndex];
     const item = document.createElement('li');
     item.dataset.entryKind = entry.kind;
     item.dataset.entryIndex = String(entryIndex);
@@ -16,6 +68,9 @@ export function renderConversationEntries(options) {
       item.dataset.tokenCountSourceKind = entry.kind === 'user_query' ? 'user_query' : 'final_answer';
     }
     item.tabIndex = 0;
+    const entryLabel = entry.kind === 'user_query' ? translate('依頼')
+      : entry.kind === 'assistant_report' ? translate('回答') : translate(entry.kind);
+    item.setAttribute('aria-label', `${entryLabel} ${entryIndex + 1}`);
     if (entry.kind !== 'user_query') {
       const kind = document.createElement('strong');
       kind.textContent = entry.kind === 'assistant_report' ? translate('回答') : entry.kind;
@@ -55,6 +110,16 @@ export function renderConversationEntries(options) {
       }
       item.append(references);
     }
+    if (entry.kind === 'user_query' && Array.isArray(entry.attachments) && entry.attachments.length) {
+      const media = document.createElement('ul');
+      media.setAttribute('aria-label', translate('依頼に添付したメディア'));
+      for (const mediaPath of entry.attachments) {
+        const file = document.createElement('li');
+        file.textContent = formatUi`メディア: ${mediaPath}`;
+        media.append(file);
+      }
+      item.append(media);
+    }
     if (entry.kind === 'user_query' || entry.kind === 'assistant_report') {
       const translateButton = createUiControlElement(document, 'button');
       translateButton.type = 'button';
@@ -86,10 +151,19 @@ export function renderConversationEntries(options) {
         const candidateText = createConversationQuoteSource(candidate.body ?? candidate.response_text ?? '',
           `${entryIndex}-${quoteSourceIndex++}`);
         if (candidate.generation_metadata) {
-          const metadata = document.createElement('small');
           const details = candidate.generation_metadata;
-          metadata.textContent = formatUi`${details.profile_name ?? translate('接続profile')} · ${details.model_id || translate('モデルID未指定')} · ${details.protocol} · ${details.elapsed_ms} ms`;
-          candidateRow.append(candidateText, metadata);
+          const metadataParts = [];
+          if (typeof details.profile_name === 'string' && details.profile_name) metadataParts.push(details.profile_name);
+          if (typeof details.model_id === 'string' && details.model_id) metadataParts.push(details.model_id);
+          if (typeof details.protocol === 'string' && details.protocol) metadataParts.push(details.protocol);
+          if (candidate.id === entry.active_candidate_id && Number.isSafeInteger(details.elapsed_ms)
+              && details.elapsed_ms >= 0 && details.elapsed_ms <= 604_800_000) metadataParts.push(`${details.elapsed_ms} ms`);
+          candidateRow.append(candidateText);
+          if (metadataParts.length) {
+            const metadata = document.createElement('small');
+            metadata.textContent = metadataParts.join(' · ');
+            candidateRow.append(metadata);
+          }
         } else candidateRow.append(candidateText);
         const favorite = createUiControlElement(document, 'button');
         favorite.type = 'button';
@@ -130,7 +204,7 @@ export function renderConversationEntries(options) {
           candidateRow.append(followUp);
           const refine = createUiControlElement(document, 'button');
           refine.type = 'button';
-          refine.className = 'button-with-icon';
+          refine.classList.add('button-with-icon');
           refine.dataset.icon = 'edit-last';
           refine.dataset.refineRequestId = entry.entry_id;
           refine.dataset.refineCandidateId = candidate.id;
@@ -166,20 +240,30 @@ export function renderConversationEntries(options) {
       narrationActions.append(readAloud, stopReading);
       appendCodeCopyAction(narrationActions, entry.body, entryIndex);
       item.append(narrationActions);
-      const roleResults = entry.workflow_result?.state?.history ?? [];
+      const roleResults = projectConversationRoleHistory(entry.workflow_result);
       for (const roleResult of roleResults) {
-        if (roleResult.status !== 'complete' || typeof roleResult.result?.role_text !== 'string') continue;
         const details = createUiControlElement(document, 'details');
+        details.open = entryIndex === latestRoleReportIndex && roleResult.expanded;
         const summary = createUiControlElement(document, 'summary');
-        summary.textContent = formatUi`${roleResult.phase} · ${roleResult.role}`;
-        const resultText = createConversationQuoteSource(roleResult.result.role_text,
+        summary.textContent = roleResult.heading;
+        if (roleResult.roleIcon) {
+          summary.dataset.roleIcon = roleResult.roleIcon;
+          const icon = document.createElement('span');
+          icon.className = 'role-heading-icon';
+          icon.setAttribute('aria-hidden', 'true');
+          summary.append(icon);
+        }
+        const roleTimestamp = createConversationTimeElement(document, roleResult.timestamp, { locale, timeZone });
+        const resultText = createConversationQuoteSource(roleResult.body,
           `${entryIndex}-${quoteSourceIndex++}`);
-        resultText.dataset.tokenCountBody = roleResult.result.role_text;
+        resultText.dataset.tokenCountBody = roleResult.body;
         resultText.dataset.tokenCountSourceKind = 'role_result';
-        details.append(summary, resultText);
+        details.append(summary, ...(roleTimestamp ? [roleTimestamp] : []), resultText);
         item.append(details);
       }
     }
+    const timestamp = createConversationTimeElement(document, entry.timestamp, { locale, timeZone });
+    if (timestamp) item.append(timestamp);
     conversationList.append(item);
   }
   if (autoScroll) conversationList.lastElementChild?.scrollIntoView({ block: 'end', behavior: reduceMotion ? 'instant' : 'smooth' });

@@ -103,7 +103,7 @@ function completionFor(roleId, failedTurn = false, attachmentScenario = false, r
     plan: 'Pilot, review, then expand.', actions: ['Run a pilot.', 'Review outcomes.'], success_criteria: ['The pilot passes review.'] };
   if (roleId === 'security_reviewer' && roleLimitScenario) return { result: 'security review completed',
     role_text: '条件と確認事項を整理しました。', risk_level: 'low', findings: [{ status: 'conditional',
-      statement: 'A reused session may expose a prior account.', evidence_quote: 'The rollout request asks for a security review.',
+      statement: 'A reused session may expose a prior account.', evidence_quote: 'review its security before implementation.',
       condition: 'If sessions survive device handoff.', likelihood_quote: '' }],
     required_actions: [{ action_type: 'verify', action: 'Verify sign-out and device handoff behavior.' }] };
   if (roleId === 'researcher') return { result: 'synthetic research completed', role_text: '合成調査を完了しました。',
@@ -111,6 +111,8 @@ function completionFor(roleId, failedTurn = false, attachmentScenario = false, r
   if (roleId === 'reporter' && attachmentScenario) return { result: 'attachment workflow reported',
     role_text: '添付資料に基づく回答をまとめました。',
     response_text: '申請には承認済みの署名済みフォームを添付してください。' };
+  if (roleId === 'reporter' && roleLimitScenario) return { result: 'rollout review reported', role_text: '導入計画をまとめました。',
+    response_text: 'セキュリティ監査のリスクは低です。Verify sign-out and device handoff behavior.' };
   if (roleId === 'reporter') return { result: 'synthetic CLI workflow completed', role_text: 'CLI Workflowを完了しました。',
     response_text: '合成CLI Workflowの完了結果です。' };
   throw Object.assign(new Error('The CLI smoke received an unexpected work role.'), { code: 'ROLE_UNEXPECTED' });

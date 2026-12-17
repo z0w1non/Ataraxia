@@ -1,4 +1,4 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 
 function Update-AtaraxiaWpfMcpResourceTemplate([object]$State,[Windows.Controls.TextBlock]$UriPreview,[Windows.Controls.Button]$ReadButton) {
     if($null -eq $State.template){return};$values=[ordered]@{};foreach($entry in $State.template_entries){$values[[string]$entry.name]=[string]$entry.input.Text};try{$State.resource=Expand-AtaraxiaMcpResourceTemplate $State.template ([pscustomobject]$values);$UriPreview.Text=[string]$State.resource.uri;$ReadButton.IsEnabled=($null -eq $State.discovery -and $null -eq $State.read_operation)}catch{$State.resource=$null;$ReadButton.IsEnabled=$false;$UriPreview.Text=[string]$State.template.uriTemplate}

@@ -1,8 +1,69 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+
+test('改名GUI検証は保存された既定プロジェクト参照を照合する', async () => {
+  const main = await read('../../src/electron/main.js');
+  assert.match(main, /projectDefaultReferenceUpdated:/u);
+  assert.match(main, /renameProjectReference: \(oldName, newName\) => configurationSettings\.renameProjectReference/u);
+  assert.match(main, /persistedProjectReference === renamedSmokeName/u);
+});
+
+async function runProjectRename({ renameFails = false, listFails = false, compensationFails = false } = {}) {
+  const source = await read('../../src/electron/project-ui.js');
+  const handler = source.match(/    renameForm\.addEventListener\('submit', async \(event\) => \{[\s\S]*?\n    \}\);/u)?.[0];
+  const refresh = source.match(/async function refreshProjects\(\) \{[\s\S]*?\n\}/u)?.[0];
+  assert.ok(handler && refresh, '実際の名前変更と一覧更新を検証する');
+  const calls = [];
+  let submit;
+  const sandbox = {
+    renameForm: { reportValidity: () => true, addEventListener: (_, callback) => { submit = callback; } },
+    renameSubmit: {}, renameCancel: {}, renameInput: { value: 'Beta' },
+    renameDialog: { close: (value) => calls.push(['close', value]) }, name: 'Alpha',
+    selectedSession: { projectName: 'Alpha', id: 's1' }, sessionSelectionRevision: 0,
+    sessionHistoryLoader: { isLoading: () => false, cancel: () => calls.push(['cancel']) },
+    window: { ataraxia: { projects: {
+      rename: async (oldName, newName) => { calls.push(['rename', oldName, newName]); if (compensationFails) throw Error('PROJECT_RENAME_COMPENSATION_FAILED'); if (renameFails) throw Error('rename'); return { name: newName }; },
+      list: async () => { if (listFails) throw Error('list'); return ['Beta']; },
+    } } },
+    projectListRefreshRevision: 0, projectStatus: { textContent: '' }, translate: (value) => value,
+    renderProjects: async () => {}, getProjectRows: () => [],
+  };
+  vm.runInNewContext(`${refresh}\n${handler}`, sandbox);
+  await submit({ preventDefault() {} });
+  return { sandbox, calls };
+}
+
+test('プロジェクト名変更後の一覧取得失敗を成功表示で上書きしない', async () => {
+  const { sandbox, calls } = await runProjectRename({ listFails: true });
+  assert.equal(sandbox.selectedSession.projectName, 'Beta');
+  assert.deepEqual(calls, [['rename', 'Alpha', 'Beta'], ['cancel'], ['close', 'renamed']]);
+  assert.equal(sandbox.projectStatus.textContent, 'プロジェクト一覧を読み込めませんでした。');
+});
+
+test('プロジェクト名変更失敗時は選択とダイアログを保持する', async () => {
+  const { sandbox, calls } = await runProjectRename({ renameFails: true });
+  assert.equal(sandbox.selectedSession.projectName, 'Alpha');
+  assert.deepEqual(calls, [['rename', 'Alpha', 'Beta']]);
+  assert.equal(sandbox.projectStatus.textContent, 'プロジェクト名を変更できませんでした。名前と保存先を確認してください。');
+});
+
+test('改名補償の失敗は保存先の確認が必要な状態として表示する', async () => {
+  const { sandbox, calls } = await runProjectRename({ compensationFails: true });
+  assert.equal(sandbox.selectedSession.projectName, 'Alpha');
+  assert.deepEqual(calls, [['rename', 'Alpha', 'Beta']]);
+  assert.equal(sandbox.projectStatus.textContent, '設定の保存とプロジェクト名の復元に失敗しました。プロジェクトの保存先を確認してください。');
+});
+
+test('プロジェクト名変更と一覧更新の成功後にだけ成功を表示する', async () => {
+  const { sandbox, calls } = await runProjectRename();
+  assert.equal(sandbox.selectedSession.projectName, 'Beta');
+  assert.deepEqual(calls, [['rename', 'Alpha', 'Beta'], ['cancel'], ['close', 'renamed']]);
+  assert.equal(sandbox.projectStatus.textContent, 'プロジェクト名を変更しました。');
+});
 
 test('Project操作は常設アイコンからレイアウト外Popoverを開き、会話取込とQuick Request管理を含む', async () => {
   const [ui, css] = await Promise.all([read('../../src/electron/project-ui.js'), read('../../src/electron/styles.css')]);
@@ -50,12 +111,19 @@ test('プロジェクト既定プロフィールは操作メニューからdialo
 
 test('閉じたプロジェクトプロフィールdialogは固有display指定があっても画面へ描画しない', async () => {
   const css = await read('../../src/electron/styles.css');
+  const ui = await read('../../src/electron/project-ui.js');
   assert.match(css, /dialog\.ui-dialog:not\(\[open\]\)\s*\{[^}]*display:\s*none\s*;/u,
     '共有dialog規則でclosed状態を明示的に非表示にしてください');
   assert.match(css, /\.project-agent-profile-dialog:not\(\[open\]\)\s*\{[^}]*display:\s*none\s*;/u,
     'プロフィール固有のgrid規則より優先されるclosed状態を指定してください');
   assert.match(css, /\.project-agent-profile-dialog\s*\{[^}]*display:\s*grid/su,
     '開いたプロフィールdialogは固有のgrid layoutを維持してください');
+  assert.ok(/projectProfileDialog\.classList\.add\('project-agent-profile-dialog'\)[\s\S]{0,140}projectProfileDialog\.hidden\s*=\s*true/u.test(ui),
+    'プロフィールdialogはDOMへ追加する前からhiddenにしてください');
+  assert.ok(/if \(!projectProfileDialog\.isConnected \|\| projectProfileDialog\.open\) return;\s*projectProfileDialog\.hidden\s*=\s*false;\s*projectProfileDialog\.showModal\(\)/u.test(ui),
+    'メニュー操作時だけhiddenを解除してmodalを開いてください');
+  assert.ok(/projectProfileDialog\.addEventListener\('close',[\s\S]{0,160}projectProfileDialog\.hidden\s*=\s*true/u.test(ui),
+    '閉じた直後にプロフィールdialogを再びhiddenにしてください');
 });
 
 test('ツールチップはpointerover位置に固定し、入力開始後のtextareaから消す', async () => {
@@ -92,7 +160,9 @@ test('Projectのrenameはdetailsや行内フォームではなくdialogで完結
   assert.match(ui, /renameCancel\.addEventListener\('click',[\s\S]{0,100}renameDialog\.close/u);
   assert.match(ui, /for \(const dialog of dialogLayer\.querySelectorAll\([\s\S]{0,240}!dialog\.open\) dialog\.remove\(\)/u,
     '再描画後に閉じたProject dialogを残さないでください');
-  assert.match(ui, /renameDialog\.close\('renamed'\)[\s\S]{0,100}await refreshProjects\(\)/u,
+  const renameSubmit = ui.slice(ui.indexOf("renameForm.addEventListener('submit'"));
+  const closeIndex = renameSubmit.indexOf("renameDialog.close('renamed')");
+  assert.ok(closeIndex >= 0 && renameSubmit.indexOf('await refreshProjects()') > closeIndex,
     '名前変更成功時に古いmodalを閉じてからProject行を再描画してください');
 });
 

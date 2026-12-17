@@ -25,6 +25,32 @@ test('supports every JSON Schema keyword used by the existing role contract cata
   for (const [name, schema] of Object.entries(contracts.schemas)) walkSchema(schema, `schemas.${name}`);
 });
 
+test('role contractの全output schemaは共通resultを要求しCoreはworkflow.rolesだけを宣言する', async () => {
+  const contracts = JSON.parse(await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8'));
+  const roles = contracts.generic_agent?.roles;
+  assert.ok(Array.isArray(roles) && roles.length > 0);
+  const mappedOutputSchemas = new Set();
+  for (const role of roles) {
+    const schema = contracts.schemas[role.output_schema_ref];
+    assert.ok(schema, `${role.id} output schema exists`);
+    assert.ok(schema.required.includes('result'), `${role.id} requires common result`);
+    assert.equal(schema.properties.result.type, 'string', `${role.id} result is textual`);
+    mappedOutputSchemas.add(role.output_schema_ref);
+  }
+  const declaredOutputSchemas = Object.keys(contracts.schemas).filter((name) => name.endsWith('_output')).sort();
+  assert.deepEqual([...mappedOutputSchemas].sort(), declaredOutputSchemas);
+
+  const coreOutput = contracts.schemas.agent_core_output;
+  assert.deepEqual(Object.keys(coreOutput.properties).sort(), ['result', 'role_text', 'workflow']);
+  assert.deepEqual(Object.keys(coreOutput.properties.workflow.properties).sort(), ['roles']);
+  assert.deepEqual(Object.keys(coreOutput.properties.workflow.properties.roles.items.properties).sort(), ['display_name', 'role']);
+
+  const promptSource = await readFile(new URL('../../data/default-user/sysprompt/core.json', import.meta.url), 'utf8');
+  const corePrompt = JSON.parse(promptSource.replace(/^\uFEFF/u, '')).content;
+  assert.match(corePrompt, /Do not emit stage IDs, transition fields, result keys/u);
+  assert.match(corePrompt, /Return only a JSON object with `result`, `role_text`, and `workflow` containing `roles`/u);
+});
+
 test('validates nested required properties, arrays, values and rejects additional properties', () => {
   const schema = {
     type: 'object', required: ['items'], additionalProperties: false,
@@ -51,6 +77,7 @@ test('validates string lengths and patterns and rejects malformed schema pattern
   assert.throws(() => assertJsonSchema('A', schema), /shorter/i);
   assert.throws(() => assertJsonSchema('ABCDE', schema), /maxLength/i);
   assert.throws(() => assertJsonSchema('Ab', schema), /pattern/i);
+  assert.throws(() => assertJsonSchema('bad\0text', { type: 'string' }), /NUL/u);
   assert.throws(() => assertJsonSchema('x', { type: 'string', pattern: '[' }), /invalid pattern/i);
 });
 

@@ -35,10 +35,13 @@
         "scripts/KoboldCppSettings.ps1",
         "scripts/lmstudio-tokenizer-bridge.mjs",
         "scripts/LmStudioTokenizer.ps1",
+        "scripts/presentation/AtaraxiaSplash.xaml",
         "scripts/presentation/AtaraxiaWindow.xaml",
         "scripts/WorkspaceReferenceRetrieval.ps1",
         "tests/run_koboldcpp_audio_transcription_e2e.ps1",
-        "scripts/adapters/ModelFileSystemAdapter.ps1"
+        "scripts/adapters/ModelFileSystemAdapter.ps1",
+        "scripts/Initialize-KoboldCpp.ps1",
+        "scripts/KoboldCppInstaller.ps1"
       ]
     },
     {
@@ -67,8 +70,15 @@
         "tests/run_explicit_reference_attachment_e2e.ps1",
         "tests/run_koboldcpp_workflow_e2e.ps1",
         "tests/run_non_reporter_failure_e2e.ps1",
+        "tests/OwnedTestDirectory.ps1",
+        "tests/run_owned_test_directory_tests.ps1",
         "tests/run_reporter_continuation_e2e.ps1",
-        "tests/WorkflowE2eSupport.ps1"
+        "tests/WorkflowE2eSupport.ps1",
+        "scripts/RoleContracts.ps1",
+        "scripts/PowerShellProcessRunner.ps1",
+        "scripts/ProcessRunnerPort.ps1",
+        "scripts/TaskExecutionLock.ps1",
+        "scripts/WorkflowDebugLogging.ps1"
       ]
     },
     {
@@ -110,6 +120,7 @@
         "scripts/GuiRelatedConversationSearch.ps1",
         "scripts/GuiRequestApplication.ps1",
         "scripts/GuiRequestQueue.ps1",
+        "scripts/presentation/AtaraxiaSplash.xaml",
         "scripts/presentation/AtaraxiaWindow.xaml",
         "scripts/QuickRequestTemplates.ps1",
         "scripts/SessionStore.ps1",
@@ -139,7 +150,13 @@
         "scripts/QuickRequestTemplates.ps1",
         "scripts/StructuredData.ps1",
         "scripts/WorkspaceReferenceRetrieval.ps1",
-        "tests/run_explicit_reference_attachment_e2e.ps1"
+        "tests/run_explicit_reference_attachment_e2e.ps1",
+        "scripts/FileSystemWorkspaceStore.ps1",
+        "scripts/WorkspaceDiff.ps1",
+        "scripts/WorkspaceFileStorePort.ps1",
+        "scripts/WorkspaceFileSystem.ps1",
+        "scripts/WorkspaceReaderPort.ps1",
+        "scripts/ProjectStore.ps1"
       ]
     },
     {
@@ -151,6 +168,7 @@
       ],
       "source_paths": [
         "assets/ui-icons",
+        "assets/role-icons",
         "locales/en.json",
         "locales/ja.json",
         "scripts/adapters/WpfContextMenuAdapter.ps1",
@@ -193,6 +211,7 @@
         "scripts/GuiProcessApplication.ps1",
         "scripts/GuiRequestApplication.ps1",
         "scripts/GuiRequestQueue.ps1",
+        "scripts/presentation/AtaraxiaSplash.xaml",
         "scripts/presentation/AtaraxiaWindow.xaml",
         "scripts/QuickRequestTemplates.ps1",
         "scripts/Start-AtaraxiaGui.ps1",
@@ -201,7 +220,15 @@
         "scripts/GuiWebSearch.ps1",
         "scripts/adapters/SearxngSearchAdapter.ps1",
         "scripts/adapters/WpfWebSearchAdapter.ps1",
-        "scripts/ExternalModelPresetImport.ps1"
+        "scripts/ExternalModelPresetImport.ps1",
+        "scripts/GuiModelParameterApplication.ps1",
+        "scripts/GuiModelParameterEditorState.ps1",
+        "scripts/GuiModelParameters.ps1",
+        "scripts/GuiProcessState.ps1",
+        "scripts/GuiTheme.ps1",
+        "scripts/GuiThemeApplication.ps1",
+        "scripts/Localization.ps1",
+        "scripts/Logging.ps1"
       ]
     },
     {
@@ -214,7 +241,6 @@
         "configs/config.defaults.json",
         "configs/gui-dialog-contracts.json",
         "configs/gui-themes.json",
-        "configs/koboldcpp-settings.json",
         "locales/en.json",
         "locales/ja.json",
         "scripts/adapters/WpfDialogAdapter.ps1",
@@ -243,7 +269,14 @@
         "tests/run_wpf_control_tests.ps1",
         "scripts/StructuredData.ps1",
         "scripts/ExternalModelPresetImport.ps1",
-        "scripts/PersonalMemories.ps1"
+        "scripts/PersonalMemories.ps1",
+        "scripts/GuiModelParameterApplication.ps1",
+        "scripts/GuiModelParameterEditorState.ps1",
+        "scripts/GuiModelParameters.ps1",
+        "scripts/GuiTheme.ps1",
+        "scripts/GuiThemeApplication.ps1",
+        "scripts/JsonFileStore.ps1",
+        "scripts/ModelParameterPresets.ps1"
       ]
     },
     {
@@ -268,7 +301,7 @@
       "id": "test-infrastructure",
       "description": "テスト登録、分類、実行選択の健全性",
       "patterns": [
-        "(?i)(test suite catalog|loopback transport tests are isolated)"
+        "(?i)(test suite catalog|loopback transport tests are isolated|owned test directory cleanup)"
       ],
       "source_paths": [
         "tests",
@@ -300,13 +333,16 @@
       ],
       "source_paths": [
         "assets/branding",
-        "Ataraxia.exe",
+        "assets/splash",
         "launcher",
         "scripts/Collect-AtaraxiaDiagnostics.ps1",
         "scripts/Start-AtaraxiaGui.ps1",
         "tests/run_gui_integration_tests.ps1",
         "tests/run_launcher_smoke.ps1",
-        "tools/Build-Ataraxia.ps1"
+        "tools/Build-Ataraxia.ps1",
+        "scripts/GuiScreenState.ps1",
+        "scripts/GuiSingleInstance.ps1",
+        "scripts/Initialize-KoboldCpp.ps1"
       ]
     },
     {

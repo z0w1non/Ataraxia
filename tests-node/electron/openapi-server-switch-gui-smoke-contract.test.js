@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises';
 const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 const start = source.indexOf('let openApiGuiResult = await mainWindow.webContents.executeJavaScript');
 const end = source.indexOf('const openApiCredentialIdentity =', start);
-const flow = source.slice(start, end);
+const flow = await readFile(new URL('../../src/electron/gui-smoke-openapi.js', import.meta.url), 'utf8');
+assert.ok(start >= 0 && end > start && source.includes('inspectOpenApiSettings.toString()'));
 
 test('OpenAPI server切替は古いoperation・responseを消し、credentialをserver単位に分ける', () => {
   assert.match(flow, /smoke_openapi_alt/u, '2つ目の合成serverを作成してください');

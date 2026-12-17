@@ -47,7 +47,29 @@
         "workspace_media": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "byte_length": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "path",
+              "mime_type",
+              "sha256",
+              "byte_length"
+            ],
+            "additionalProperties": false
           }
         },
         "available_roles": {
@@ -177,6 +199,34 @@
         },
         "internal_language": {
           "type": "string"
+        },
+        "workspace_media": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "byte_length": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "path",
+              "mime_type",
+              "sha256",
+              "byte_length"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
@@ -861,6 +911,34 @@
         },
         "internal_language": {
           "type": "string"
+        },
+        "workspace_media": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "byte_length": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "path",
+              "mime_type",
+              "sha256",
+              "byte_length"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
@@ -883,7 +961,11 @@
         "context_summary",
         "required_artifact_headings",
         "required_artifact_paths",
+        "required_artifact_actions",
         "required_artifact_max_lines",
+        "required_artifact_bullet_labels",
+        "required_artifact_bullet_count",
+        "required_artifact_bullets_per_heading",
         "user_output_language",
         "internal_language"
       ],
@@ -971,7 +1053,8 @@
                 "type": "string"
               },
               "byte_length": {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1
               }
             },
             "required": [
@@ -1016,6 +1099,18 @@
             }
           ]
         },
+        "required_generation_criteria": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "description": { "type": "string" }
+            },
+            "required": ["id", "description"],
+            "additionalProperties": false
+          }
+        },
         "required_artifact_headings": {
           "type": "array",
           "items": {
@@ -1028,7 +1123,33 @@
             "type": "string"
           }
         },
+        "required_artifact_actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "action"],
+            "properties": {
+              "path": { "type": "string" },
+              "action": { "type": "string", "enum": ["create", "modify", "delete"] }
+            },
+            "additionalProperties": false
+          }
+        },
         "required_artifact_max_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "required_artifact_bullet_labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "required_artifact_bullet_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "required_artifact_bullets_per_heading": {
           "type": "integer",
           "minimum": 0
         },
@@ -1143,7 +1264,8 @@
                 "type": "string"
               },
               "byte_length": {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1
               }
             },
             "required": [
@@ -1271,6 +1393,34 @@
         },
         "internal_language": {
           "type": "string"
+        },
+        "workspace_media": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "byte_length": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "path",
+              "mime_type",
+              "sha256",
+              "byte_length"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
@@ -1364,6 +1514,34 @@
         },
         "internal_language": {
           "type": "string"
+        },
+        "workspace_media": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "byte_length": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "path",
+              "mime_type",
+              "sha256",
+              "byte_length"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
@@ -1455,7 +1633,8 @@
                 "type": "string"
               },
               "byte_length": {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1
               }
             },
             "required": [
@@ -1539,6 +1718,18 @@
         "results": {
           "type": "object"
         },
+        "required_verification_criteria": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "description": { "type": "string" }
+            },
+            "required": ["id", "description"],
+            "additionalProperties": false
+          }
+        },
         "workspace_root": {
           "type": "string"
         },
@@ -1588,7 +1779,8 @@
                 "type": "string"
               },
               "byte_length": {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1
               }
             },
             "required": [
@@ -1720,6 +1912,34 @@
         },
         "internal_language": {
           "type": "string"
+        },
+        "workspace_media": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "byte_length": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "path",
+              "mime_type",
+              "sha256",
+              "byte_length"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
@@ -1882,7 +2102,8 @@
                 "type": "string"
               },
               "byte_length": {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1
               }
             },
             "required": [
@@ -1948,6 +2169,34 @@
         },
         "internal_language": {
           "type": "string"
+        },
+        "workspace_media": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "byte_length": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "path",
+              "mime_type",
+              "sha256",
+              "byte_length"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

@@ -478,7 +478,38 @@ function Agent-GetConversationMessages([object]$Conversation,[object]$State) {
     return @($turns|Sort-Object timestamp,sequence|ForEach-Object{[pscustomobject][ordered]@{role=$_.role;content=$_.content}})
 }
 
-function Agent-GetPhaseInput([object]$Task, [object]$State, [string]$Phase) {
+function Agent-GetVerificationCriteria([object]$Task, [object]$State) {
+    $history = @(Get-StructuredProperty $State 'history' | ForEach-Object { $_.value })
+    for ($index = $history.Count - 1; $index -ge 0; $index--) {
+        $entry = $history[$index]
+        $status = Get-StructuredProperty $entry 'status'
+        $role = Get-StructuredProperty $entry 'role'
+        if (-not $status.exists -or [string]$status.value -ne 'complete') { continue }
+        if ([string]$role.value -eq 'core') { break }
+        if ([string]$role.value -ne 'planner') { continue }
+        $result = Get-StructuredProperty $entry 'result'
+        $criteria = Get-StructuredProperty $result.value 'success_criteria'
+        if (-not $criteria.exists -or $criteria.value -isnot [array]) { throw 'Planner success criteria are invalid.' }
+        $position = 0
+        foreach ($description in $criteria.value) {
+            if ($description -isnot [string] -or [string]::IsNullOrWhiteSpace($description)) { throw 'Planner success criteria are invalid.' }
+            $position++
+            [pscustomobject]@{ id = "plan-criterion-$position"; description = $description.Trim() }
+        }
+        if ($position -gt 0) { return }
+        break
+    }
+    $goal = Get-StructuredProperty $Task 'goal'
+    $constraints = Get-StructuredProperty $Task 'constraints'
+    $position = 0
+    foreach ($description in (@($goal.value) + @($constraints.value))) {
+        if ($description -isnot [string] -or [string]::IsNullOrWhiteSpace($description)) { continue }
+        $position++
+        [pscustomobject]@{ id = "request-criterion-$position"; description = $description.Trim() }
+    }
+}
+
+function Agent-GetPhaseInput([object]$Task, [object]$State, [string]$Phase, [string]$Role = '') {
     $completedHistory=@($State.history|Where-Object{$status=Get-StructuredProperty $_ 'status';-not $status.exists -or [string]$status.value -ne 'running'})
     $latest = if ($completedHistory.Count -gt 0) { $completedHistory[-1] } else { $null }
     $phaseResult = if ($null -ne $latest) { $latest.result } else { $null }
@@ -499,6 +530,7 @@ function Agent-GetPhaseInput([object]$Task, [object]$State, [string]$Phase) {
         phase_data = $phaseResult
         latest_stage = if ($null -ne $latest) { $latest.phase } else { '' }
         results = $results
+        required_verification_criteria = @(if ($Role -eq 'verifier') { Agent-GetVerificationCriteria $Task $State })
         workspace_root = '.'
         workspace_files = @()
         workspace_media = @()

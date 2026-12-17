@@ -33,13 +33,15 @@ test('MCP OAuth解除後は無効化される起点buttonでなくserver選択�
 
 test('MCP OAuth smokeは設定画面とdrawerを表示状態にして実操作する', async () => {
   const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  const tools = await readFile(path.join(repositoryRoot, 'src', 'electron', 'gui-smoke-mcp-tools.js'), 'utf8');
   const start = main.indexOf('const mcpSettingsResult = await mainWindow.webContents.executeJavaScript');
-  const end = main.indexOf('const oauthCancelWaitDeadline', start);
+  const end = main.indexOf('const oauthConnection = await inspectMcpOAuthConnection', start);
+  assert.ok(start >= 0 && end > start, 'MCP共有検査がOAuth操作より先に実行される');
   const flow = main.slice(start, end);
-  assert.match(flow, /const settingsPanel = document\.querySelector\('#settings-panel'\);[\s\S]{0,260}if \(settingsPanel\.hidden\) document\.querySelector\('#settings-view-toggle'\)\.click\(\)/u,
+  assert.match(tools, /const settingsPanel = document\.querySelector\('#settings-panel'\);[\s\S]{0,260}if \(settingsPanel\.hidden\) document\.querySelector\('#settings-view-toggle'\)\.click\(\)/u,
     '非表示の設定項目をDOMから操作せず設定画面を実際に表示してください');
-  assert.match(flow, /if \(!details\.open\) details\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
+  assert.match(tools, /if \(!details\.open\) details\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
     '既定で開いているMCP detailsを操作開始時に閉じないでください');
-  assert.doesNotMatch(flow, /^\s*details\.querySelector\(':scope > summary'\)\?\.click\(\);/mu,
+  assert.doesNotMatch(tools + flow, /^\s*details\.querySelector\(':scope > summary'\)\?\.click\(\);/mu,
     '現在の開閉状態を反転する無条件クリックを使わないでください');
 });

@@ -13,6 +13,7 @@ const listSessionsChannel = 'ataraxia:sessions:list';
 const getSessionBranchNavigationChannel = 'ataraxia:sessions:branch-navigation';
 const searchSessionsChannel = 'ataraxia:sessions:search';
 const searchRelatedConversationChannel = 'ataraxia:conversation:search-related';
+const cancelRelatedConversationSearchChannel = 'ataraxia:conversation:cancel-search-related';
 const getSessionSummaryChannel = 'ataraxia:sessions:summary:get';
 const saveSessionSummaryChannel = 'ataraxia:sessions:summary:save';
 const generateSessionSummaryChannel = 'ataraxia:sessions:summary:generate';
@@ -40,6 +41,7 @@ const getSessionSnapshotStorageChannel = 'ataraxia:sessions:snapshots:storage';
 const cleanupSessionSnapshotOrphansChannel = 'ataraxia:sessions:snapshots:cleanup-orphans';
 const exportConversationClipboardChannel = 'ataraxia:conversation:export-to-clipboard';
 const copyConversationCodeBlocksChannel = 'ataraxia:conversation:copy-code-blocks';
+const copyStatusChannel = 'ataraxia:ui:copy-status';
 const saveConversationFileChannel = 'ataraxia:conversation:save-to-file';
 const importConversationChannel = 'ataraxia:conversation:import';
 const completeConversationImportChannel = 'ataraxia:conversation:complete-import';
@@ -47,6 +49,7 @@ const cancelConversationImportChannel = 'ataraxia:conversation:cancel-import';
 const addConversationRequestChannel = 'ataraxia:conversation:add-request';
 const favoriteConversationCandidateChannel = 'ataraxia:conversation:set-candidate-favorite';
 const setConversationEntryVisibilityChannel = 'ataraxia:conversation:set-entry-visibility';
+const setConversationUserQueryChannel = 'ataraxia:conversation:set-user-query';
 const selectConversationCandidateChannel = 'ataraxia:conversation:select-candidate';
 const listWorkspaceArtifactsChannel = 'ataraxia:conversation:workspace-artifacts';
 const readWorkspaceArtifactChannel = 'ataraxia:conversation:read-workspace-artifact';
@@ -61,6 +64,7 @@ const cancelFollowUpChannel = 'ataraxia:conversation:cancel-follow-ups';
 const temporaryChatTurnChannel = 'ataraxia:temporary-chat:turn';
 const cancelTemporaryChatChannel = 'ataraxia:temporary-chat:cancel';
 const runConversationWorkflowChannel = 'ataraxia:conversation:run-workflow';
+const stopConversationWorkflowChannel = 'ataraxia:conversation:stop-workflow';
 const pickWorkspaceReferenceChannel = 'ataraxia:workspace-references:pick';
 const getCommandApprovalsChannel = 'ataraxia:sessions:get-command-approvals';
 const updateCommandApprovalsChannel = 'ataraxia:sessions:update-command-approvals';
@@ -92,6 +96,8 @@ const getApplicationConfigChannel = 'ataraxia:application-config:get';
 const setApplicationConfigChannel = 'ataraxia:application-config:set';
 const resetApplicationConfigChannel = 'ataraxia:application-config:reset';
 const getQuickRequestsChannel = 'ataraxia:quick-requests:get';
+const getResponseRefinementsChannel = 'ataraxia:response-refinements:get';
+const setResponseRefinementsChannel = 'ataraxia:response-refinements:set';
 const setQuickRequestsChannel = 'ataraxia:quick-requests:set';
 const previewQuickRequestImportChannel = 'ataraxia:quick-requests:preview-import';
 const getQuickRequestVariablesChannel = 'ataraxia:quick-requests:get-variables';
@@ -100,6 +106,7 @@ const previewResponseRefinementChannel = 'ataraxia:conversation:refinement-previ
 const acceptResponseRefinementChannel = 'ataraxia:conversation:refinement-accept';
 const cancelResponseRefinementChannel = 'ataraxia:conversation:refinement-cancel';
 const previewPromptPresetImportChannel = 'ataraxia:prompt-components:preview-import';
+const preparePromptComponentEditChannel = 'ataraxia:prompt-components:prepare-edit';
 const savePromptPresetImportChannel = 'ataraxia:prompt-components:save-import';
 const listPromptVersionsChannel = 'ataraxia:prompt-versions:list';
 const savePromptVersionChannel = 'ataraxia:prompt-versions:save';
@@ -219,6 +226,7 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
       || typeof conversationImportApplication?.importIntoProject !== 'function'
       || typeof conversationImportApplication?.getImportChoices !== 'function'
       || typeof conversationImportFileAdapter?.selectAndRead !== 'function'
+      || typeof promptComponentImportApplication?.prepareEdit !== 'function'
       || typeof promptComponentImportApplication?.prepareImport !== 'function'
       || typeof promptComponentImportApplication?.saveReviewed !== 'function'
       || typeof promptVersionApplication?.list !== 'function'
@@ -229,6 +237,7 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
       || typeof conversationApplication?.addRequest !== 'function'
       || typeof conversationApplication?.setCandidateFavorite !== 'function'
       || typeof conversationApplication?.setEntryVisibility !== 'function'
+      || typeof conversationApplication?.setUserQuery !== 'function'
       || typeof responseRefinementApplication?.preview !== 'function'
       || typeof responseRefinementApplication?.accept !== 'function'
       || typeof responseRefinementApplication?.cancel !== 'function'
@@ -264,6 +273,14 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     }
   }
 
+  ipcMain.handle(copyStatusChannel, async (event, text) => {
+    assertTrustedSender(event);
+    if (typeof text !== 'string' || !text.trim() || text.length > 4096 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(text)) {
+      throw new TypeError('Status text is invalid.');
+    }
+    clipboard.writeText(text);
+    return { status: 'copied' };
+  });
   ipcMain.handle(openLogDirectoryChannel, async (event) => {
     assertTrustedSender(event);
     return openLogDirectory();
@@ -277,6 +294,8 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
   const activeTemporaryChatTurns = new Map();
   const activeMcpToolCalls = new Map();
   const activeSessionSummaryGenerations = new Map();
+  const activeRelatedConversationSearches = new Map();
+  const activeConversationWorkflows = new Map();
   function removeExpiredConversationImports() {
     const cutoff = Date.now() - 5 * 60_000;
     for (const [token, pending] of pendingConversationImports) {
@@ -294,7 +313,13 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
   });
   ipcMain.handle(renameChannel, async (event, oldName, newName) => {
     assertTrustedSender(event);
-    return application.renameProject(oldName, newName);
+    return conversationWorkflowApplication.withProjectQuiesced(oldName, () => {
+      if (typeof newName === 'string' && newName.toLowerCase() === oldName.toLowerCase()) {
+        return application.renameProject(oldName, newName);
+      }
+      return conversationWorkflowApplication.withProjectQuiesced(newName,
+        () => application.renameProject(oldName, newName));
+    });
   });
   ipcMain.handle(deleteChannel, async (event, name) => {
     assertTrustedSender(event);
@@ -405,7 +430,14 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
   if (koboldcppProcessApplication) {
     if (typeof koboldcppProcessApplication.start !== 'function' || typeof koboldcppProcessApplication.stop !== 'function'
         || typeof koboldcppProcessApplication.getStatus !== 'function') throw new TypeError('KoboldCpp process application is incomplete.');
-    ipcMain.handle(koboldCppProcessStartChannel, async (event) => { assertTrustedSender(event); return koboldcppProcessApplication.start(); });
+    ipcMain.handle(koboldCppProcessStartChannel, async (event) => {
+      assertTrustedSender(event);
+      try { return await koboldcppProcessApplication.start(); }
+      catch (error) {
+        if (!error?.startupFailure) throw error;
+        return { state: 'failed', failure: error.startupFailure };
+      }
+    });
     ipcMain.handle(koboldCppProcessStopChannel, async (event) => { assertTrustedSender(event); return koboldcppProcessApplication.stop(); });
     ipcMain.handle(koboldCppProcessStatusChannel, async (event) => { assertTrustedSender(event); return koboldcppProcessApplication.getStatus(); });
   }
@@ -615,14 +647,28 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     if (typeof relatedConversationSearchApplication.search !== 'function') {
       throw new TypeError('Related conversation search application is incomplete.');
     }
-    ipcMain.handle(searchRelatedConversationChannel, async (event, projectName, sessionId, query) => {
+    ipcMain.handle(searchRelatedConversationChannel, async (event, operationId, projectName, sessionId, query) => {
       assertTrustedSender(event);
-      return relatedConversationSearchApplication.search({ projectName, sessionId, query });
+      if (typeof operationId !== 'string' || !/^[0-9a-f-]{36}$/iu.test(operationId)
+          || activeRelatedConversationSearches.has(operationId)) {
+        throw new TypeError('Related conversation search operation ID is invalid or already active.');
+      }
+      const controller = new AbortController();
+      activeRelatedConversationSearches.set(operationId, controller);
+      try { return await relatedConversationSearchApplication.search({ projectName, sessionId, query, signal: controller.signal }); }
+      finally { if (activeRelatedConversationSearches.get(operationId) === controller) activeRelatedConversationSearches.delete(operationId); }
+    });
+    ipcMain.handle(cancelRelatedConversationSearchChannel, async (event, operationId) => {
+      assertTrustedSender(event);
+      const controller = activeRelatedConversationSearches.get(operationId);
+      if (!controller) return false;
+      controller.abort(new DOMException('Related conversation search was cancelled by the user.', 'AbortError'));
+      return true;
     });
   }
   ipcMain.handle(recentSessionsChannel, async (event) => {
     assertTrustedSender(event);
-    return sessionSearchApplication.listRecentSessions(10);
+    return sessionSearchApplication.listRecentSessions();
   });
   ipcMain.handle(createSessionChannel, async (event, projectName, title) => {
     assertTrustedSender(event);
@@ -851,6 +897,10 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     assertTrustedSender(event);
     return conversationApplication.setEntryVisibility(projectName, sessionId, entryIndex, expectedKind, expectedBody, includedInContext);
   });
+  ipcMain.handle(setConversationUserQueryChannel, async (event, projectName, sessionId, entryIndex, expectedBody, body) => {
+    assertTrustedSender(event);
+    return conversationApplication.setUserQuery(projectName, sessionId, entryIndex, expectedBody, body);
+  });
   ipcMain.handle(selectConversationCandidateChannel, async (event, projectName, sessionId, entryIndex, requestId, candidateId) => {
     assertTrustedSender(event);
     return responseCandidateSelectionApplication.select({ projectName, sessionId, entryIndex, requestId, candidateId });
@@ -894,20 +944,42 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     return responseRefinementApplication.cancel(preview);
   });
   ipcMain.handle(runConversationWorkflowChannel, async (event, projectName, sessionId, request, referenceAttachments,
-    referenceAttachmentHashes, continueReporter = false, capturePromptInspection = false) => {
+    referenceAttachmentHashes, continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest) => {
     assertTrustedSender(event);
     if (typeof capturePromptInspection !== 'boolean') {
       throw Object.assign(new TypeError('Prompt Inspection flag must be boolean.'), { code: 'PROMPT_INSPECTION_FLAG_INVALID' });
     }
     const capture = capturePromptInspection ? createPromptInspectionCapture({ enabled: true }) : undefined;
-    const result = await conversationWorkflowApplication({ projectName, sessionId, request,
+    if (operationId !== undefined && (typeof operationId !== 'string'
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(operationId)
+        || activeConversationWorkflows.has(operationId))) {
+      throw Object.assign(new TypeError('Invalid or duplicate workflow operation ID.'), { code: 'WORKFLOW_OPERATION_INVALID' });
+    }
+    const controller = operationId === undefined ? undefined : new AbortController();
+    if (controller) activeConversationWorkflows.set(operationId, controller);
+    try {
+      const result = await conversationWorkflowApplication({ projectName, sessionId, request,
+      ...(controller ? { signal: controller.signal } : {}),
+        ...(retryRequest === undefined ? {} : { retryRequest }),
       ...(referenceAttachments === undefined ? {} : { referenceAttachments }),
       ...(referenceAttachmentHashes === undefined ? {} : { referenceAttachmentHashes }),
+      ...(mediaAttachments === undefined ? {} : { mediaAttachments }),
+      ...(regenerate === undefined ? {} : { regenerate }),
       ...(continueReporter ? { continueReporter: true } : {}),
       ...(capture ? { onPromptInspectionEvent: (inspectionEvent) => capture.record(inspectionEvent) } : {}) });
-    if (!capture) return result;
-    const events = capture.finish();
-    return { ...result, prompt_inspection: { events, text: formatPromptInspection(events) } };
+      if (!capture) return result;
+      const events = capture.finish();
+      return { ...result, prompt_inspection: { events, text: formatPromptInspection(events) } };
+    } finally {
+      if (controller) activeConversationWorkflows.delete(operationId);
+    }
+  });
+  ipcMain.handle(stopConversationWorkflowChannel, async (event, operationId) => {
+    assertTrustedSender(event);
+    const controller = activeConversationWorkflows.get(operationId);
+    if (!controller || controller.signal.aborted) return false;
+    controller.abort(new DOMException('Workflow stopped by user.', 'AbortError'));
+    return true;
   });
   if (workspaceReferenceFilePort) {
     if (typeof workspaceReferenceFilePort.pick !== 'function' || typeof resolveWorkspace !== 'function'
@@ -1033,7 +1105,10 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
       assertTrustedSender(event); return configurationSettings.get();
     });
     ipcMain.handle(setApplicationConfigChannel, async (event, path, value) => {
-      assertTrustedSender(event); return configurationSettings.set(path, value);
+      assertTrustedSender(event);
+      const result = await configurationSettings.set(path, value);
+      if (typeof path === 'string' && path.startsWith('koboldcpp.')) setImmediate(restartApplication);
+      return result;
     });
     ipcMain.handle(resetApplicationConfigChannel, async (event) => {
       assertTrustedSender(event);
@@ -1042,6 +1117,14 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
       return result;
     });
   }
+  ipcMain.handle(getResponseRefinementsChannel, async (event, projectName) => {
+    assertTrustedSender(event);
+    return application.getResponseRefinements(projectName);
+  });
+  ipcMain.handle(setResponseRefinementsChannel, async (event, projectName, templates) => {
+    assertTrustedSender(event);
+    return application.setResponseRefinements(projectName, templates);
+  });
   ipcMain.handle(getQuickRequestsChannel, async (event, projectName) => {
     assertTrustedSender(event);
     return application.getQuickRequests(projectName);
@@ -1067,6 +1150,10 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     const selection = await promptPresetImportFileAdapter.selectAndRead();
     if (!selection) return null;
     return promptComponentImportApplication.prepareImport({ scope, target, content: selection.content });
+  });
+  ipcMain.handle(preparePromptComponentEditChannel, async (event, input) => {
+    assertTrustedSender(event);
+    return promptComponentImportApplication.prepareEdit(input);
   });
   ipcMain.handle(savePromptPresetImportChannel, async (event, input) => {
     assertTrustedSender(event);
@@ -1252,7 +1339,14 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     }
     ipcMain.removeHandler(getSessionBranchNavigationChannel);
     ipcMain.removeHandler(searchSessionsChannel);
-    if (relatedConversationSearchApplication) ipcMain.removeHandler(searchRelatedConversationChannel);
+    if (relatedConversationSearchApplication) {
+      for (const controller of activeRelatedConversationSearches.values()) {
+        controller.abort(new DOMException('Application window closed.', 'AbortError'));
+      }
+      activeRelatedConversationSearches.clear();
+      ipcMain.removeHandler(searchRelatedConversationChannel);
+      ipcMain.removeHandler(cancelRelatedConversationSearchChannel);
+    }
     ipcMain.removeHandler(recentSessionsChannel);
     ipcMain.removeHandler(createSessionChannel);
     ipcMain.removeHandler(renameSessionChannel);
@@ -1275,6 +1369,7 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     ipcMain.removeHandler(cleanupSessionSnapshotOrphansChannel);
     ipcMain.removeHandler(exportConversationClipboardChannel);
     ipcMain.removeHandler(copyConversationCodeBlocksChannel);
+    ipcMain.removeHandler(copyStatusChannel);
     ipcMain.removeHandler(saveConversationFileChannel);
     ipcMain.removeHandler(importConversationChannel);
     ipcMain.removeHandler(completeConversationImportChannel);
@@ -1282,6 +1377,7 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     ipcMain.removeHandler(addConversationRequestChannel);
     ipcMain.removeHandler(favoriteConversationCandidateChannel);
     ipcMain.removeHandler(setConversationEntryVisibilityChannel);
+    ipcMain.removeHandler(setConversationUserQueryChannel);
     ipcMain.removeHandler(selectConversationCandidateChannel);
     ipcMain.removeHandler(listWorkspaceArtifactsChannel);
     ipcMain.removeHandler(readWorkspaceArtifactChannel);
@@ -1299,6 +1395,11 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     ipcMain.removeHandler(acceptResponseRefinementChannel);
     ipcMain.removeHandler(cancelResponseRefinementChannel);
     ipcMain.removeHandler(runConversationWorkflowChannel);
+    for (const controller of activeConversationWorkflows.values()) {
+      controller.abort(new DOMException('Application window closed.', 'AbortError'));
+    }
+    activeConversationWorkflows.clear();
+    ipcMain.removeHandler(stopConversationWorkflowChannel);
     if (workspaceReferenceFilePort) ipcMain.removeHandler(pickWorkspaceReferenceChannel);
     ipcMain.removeHandler(getCommandApprovalsChannel);
     ipcMain.removeHandler(updateCommandApprovalsChannel);
@@ -1327,6 +1428,7 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     ipcMain.removeHandler(getGuiThemeChannel);
     ipcMain.removeHandler(getUiLocaleChannel);
     ipcMain.removeHandler(previewPromptPresetImportChannel);
+    ipcMain.removeHandler(preparePromptComponentEditChannel);
     ipcMain.removeHandler(savePromptPresetImportChannel);
     ipcMain.removeHandler(listPromptVersionsChannel);
     ipcMain.removeHandler(savePromptVersionChannel);
@@ -1368,6 +1470,8 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
       ipcMain.removeHandler(setApplicationConfigChannel);
       ipcMain.removeHandler(resetApplicationConfigChannel);
     ipcMain.removeHandler(getQuickRequestsChannel);
+    ipcMain.removeHandler(getResponseRefinementsChannel);
+    ipcMain.removeHandler(setResponseRefinementsChannel);
     ipcMain.removeHandler(setQuickRequestsChannel);
     ipcMain.removeHandler(previewQuickRequestImportChannel);
     ipcMain.removeHandler(getQuickRequestVariablesChannel);

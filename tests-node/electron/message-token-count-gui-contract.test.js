@@ -10,7 +10,7 @@ test('conversation body menu sends the exact selected body and distinguishes use
   ]);
   assert.match(entryRenderer, /item\.dataset\.tokenCountBody\s*=\s*entry\.body/u);
   assert.match(entryRenderer, /entry\.kind\s*===\s*'user_query'\s*\?\s*'user_query'\s*:\s*'final_answer'/u);
-  assert.match(entryRenderer, /resultText\.dataset\.tokenCountBody\s*=\s*roleResult\.result\.role_text/u);
+  assert.match(entryRenderer, /resultText\.dataset\.tokenCountBody\s*=\s*roleResult\.body/u);
   assert.match(entryRenderer, /resultText\.dataset\.tokenCountSourceKind\s*=\s*'role_result'/u);
   assert.match(renderer, /countConversationBodyTokens\(count,\s*tokenBody,\s*sourceKind\)/u);
   assert.match(renderer, /countBodyTokens\(\{\s*text,\s*sourceKind\s*\}\)/u);

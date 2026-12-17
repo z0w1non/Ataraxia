@@ -9,11 +9,9 @@ const [renderer, smoke] = await Promise.all([
 
 test('Ctrl+Nで下書き破棄を取消したら設定画面のまま維持する', () => {
   const shortcut = renderer.match(/async function runWindowShortcut\(action\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
-  const newSessionFlow = shortcut.split("if (action !== 'new_session') return;")[1] ?? '';
-  const confirmIndex = newSessionFlow.indexOf('confirmDraftDiscard(projectName)');
-  const viewSwitchIndex = newSessionFlow.indexOf("setPrimaryView('conversation')");
-  assert.ok(confirmIndex >= 0 && viewSwitchIndex > confirmIndex,
-    '破棄確認を承認した後にだけ会話画面へ移動してください');
+  assert.match(shortcut, /executeWindowShortcut\(action,[\s\S]*confirmDraft: \(projectName\) => confirmDraftDiscard\(projectName\)/u,
+    '破棄確認を共通の操作経路に接続してください');
+  assert.match(shortcut, /navigate: \(\) => setPrimaryView\('conversation'\)/u);
   assert.match(smoke, /newSessionCancelStayedInSettings/u,
     'GUI smokeで設定からCtrl+Nを取消し、画面・下書き・focusが維持されることを確認してください');
   assert.match(smoke, /newSessionCancelStayedInSettings:\s*keyboardShortcutGuiResult\.newSessionCancelStayedInSettings[\s\S]{0,100}newSessionKeyboardCreated/u,

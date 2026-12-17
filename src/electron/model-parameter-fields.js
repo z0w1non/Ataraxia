@@ -47,7 +47,7 @@ export function createModelParameterFields({ document, grid, stopInput, translat
       const automaticButton = createUiControlElement(document, 'button');
       automaticButton.id = 'model-parameter-seed-auto';
       automaticButton.type = 'button';
-      automaticButton.className = 'button-with-icon';
+      automaticButton.classList.add('button-with-icon');
       automaticButton.dataset.icon = 'dice';
       automaticButton.textContent = translate(messages.gui_param_seed_auto);
       automaticButton.addEventListener('click', () => {

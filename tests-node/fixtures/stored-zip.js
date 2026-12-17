@@ -15,6 +15,20 @@ export function createStoredZip(name, value) {
   return Buffer.concat([local, content, central, eocd]);
 }
 
+export function createChatGptSmokeZip() {
+  const conversation = (id, title, question, answer) => ({ id, title, current_node: id + '-answer', mapping: {
+    [id + '-root']: { id: id + '-root', parent: null, message: null },
+    [id + '-user']: { id: id + '-user', parent: id + '-root',
+      message: { author: { role: 'user' }, content: { content_type: 'text', parts: [question] } } },
+    [id + '-answer']: { id: id + '-answer', parent: id + '-user',
+      message: { author: { role: 'assistant' }, content: { content_type: 'text', parts: [answer] } } },
+  } });
+  return createStoredZip('conversations.json', JSON.stringify([
+    conversation('other-chatgpt', 'Other ZIP smoke', 'Other ZIP question', 'Other ZIP answer'),
+    conversation('smoke-chatgpt', 'ZIP imported smoke', 'Question from synthetic ChatGPT ZIP', 'Answer from synthetic ChatGPT ZIP'),
+  ]));
+}
+
 function crc32(buffer) {
   let crc = 0xffffffff;
   for (const byte of buffer) {

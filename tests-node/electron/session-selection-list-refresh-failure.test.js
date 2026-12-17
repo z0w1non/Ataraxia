@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
+import { createSessionHistoryLoader } from '../../src/electron/session-history-loader.js';
 
 const rendererUrl = new URL('../../src/electron/project-ui.js', import.meta.url);
 
@@ -19,7 +20,7 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
   const loading = source.match(/function showCommandApprovalLoading\(\) \{[\s\S]*?\n\}/u)?.[0];
   assert.ok(selection, '実RendererのSession選択関数を抽出できること');
   assert.ok(loading, '実Rendererのコマンド承認読み込み表示を抽出できること');
-  let renderedConversation;
+  let renderedConversation = { entries: [{ content: 'Previous session history' }] };
   let loadedConversation = false;
   let renderedSessions = false;
   const pendingSessionRefreshes = [];
@@ -68,7 +69,11 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
     microphoneAdapter: null,
     capturedMicrophoneMedia: undefined,
     selectedReferenceAttachments: [],
+    selectedWorkspaceMediaAttachments: [],
     renderWorkspaceReferenceAttachments() {},
+    renderWorkspaceMediaAttachments() {},
+    updateWorkspaceMediaAttachmentControls() {},
+    workspaceMediaAttachmentStatus: control(),
     workspaceReferenceStatus: control(),
     projectStatus: control(),
     mediaMicrophoneStart: control(), mediaMicrophoneStop: control(), mediaMicrophoneTranscribe: control(),
@@ -78,7 +83,7 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
     isSessionWorkflowActive: () => false,
     conversationForm: control(),
     conversationSessionControls: control(),
-    workflowStatus: control(),
+    workflowStatus: { ...control(), dataset: {} },
     conversationRequest: control(),
     emojiPickerOpen: control(),
     Event: class Event { constructor(type) { this.type = type; } },
@@ -116,12 +121,32 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
     translate: (value) => value,
     formatUi: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
   };
+  sandbox.sessionHistoryLoader = createSessionHistoryLoader({
+    render: (conversation) => sandbox.renderConversation(conversation),
+    setLoading: (loading) => { sandbox.conversationSubmit.disabled = loading; },
+  });
   vm.runInNewContext(`${loading}\n${selection}\nglobalThis.selectSession = selectSession;`, sandbox);
   return { select: sandbox.selectSession, sandbox, selectedSessionList, pendingSessionRefreshes,
     wasConversationLoaded: () => loadedConversation,
     getConversation: () => renderedConversation, wasSessionListRefreshAttempted: () => renderedSessions,
     recentTarget, projectTarget, otherTrigger, sideChatOpen, conversationRequest: sandbox.conversationRequest };
 }
+
+test('Session切替直後に旧会話を消し、履歴読込中は送信を無効にする', async () => {
+  const pendingConversation = deferred();
+  const harness = await createSelectionHarness({ conversationLoad: () => pendingConversation.promise });
+  const selection = harness.select('Project', { id: 'selected', title: 'Selected session' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(harness.getConversation(), { entries: [] });
+  assert.equal(harness.sandbox.conversationSubmit.disabled, true);
+  assert.equal(harness.sandbox.selectedSessionStatus.textContent, 'Project / Selected session');
+  harness.pendingSessionRefreshes[0].resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  pendingConversation.resolve({ entries: [{ content: 'New history' }] });
+  await selection;
+  assert.equal(harness.getConversation().entries[0].content, 'New history');
+  assert.equal(harness.sandbox.conversationSubmit.disabled, false);
+});
 
 test('Session会話を読み込む間はサイドチャットを無効にし、読込完了後だけ有効にする', async () => {
   const pendingConversation = deferred();

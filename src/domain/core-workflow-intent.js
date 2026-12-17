@@ -4,7 +4,7 @@ function stripNegativeActions(goal) {
   let text = goal
     .replace(/\b(?:do\s+not|don['’]t|cannot|can['’]t|must\s+not|should\s+not|never)\s+(?:please\s+)?(?:create|write|draft|edit|modify|change|update|fix|implement|build|make|delete|remove|move|rename|refactor|run|execute|install|publish|deploy|patch|revise|correct|repair|upgrade|improve|review|audit|inspect|critique|assess|evaluate|examine|verify|validate|test|check|analy[sz]e|search|scan|confirm)\b[^,;.!?。！？\r\n]*[,;.!?。！？]?/giu, ' ')
     .replace(/\bwithout\s+(?:creating|writing|editing|modifying|changing|updating|fixing|implementing|building|deleting|removing|moving|renaming|refactoring|running|executing|patching|revising|correcting|repairing)\b(?:\s+(?:the|this|that|it|file|files|source|code|document|anything))*/giu, ' ')
-    .replace(/(?:変更|編集|修正|更新|作成|記述|削除|移動|追加|実装|実行|公開|改修|レビュー|監査|点検|調査|検査|確認|検証|評価|分析|批評)(?:せず(?:に)?|しない(?:で|と)?|しません(?:か)?|しないでください)|(?:手を加え|触れ)(?:ず|ないで)(?:に)?/gu, ' ');
+    .replace(/(?:変更|編集|修正|更新|作成|記述|削除|移動|追加|実装|実行|公開|改修|レビュー|監査|点検|調査|検査|確認|検証|評価|分析|批評)(?:せず(?:に)?|してい(?:ない|ません)|しない(?:で|と)?|しません(?:か)?|しないでください)|(?:手を加え|触れ)(?:ず|ないで)(?:に)?/gu, ' ');
   return text;
 }
 
@@ -25,7 +25,8 @@ function requestsAction(goal) {
 }
 
 function requestsImplementation(goal) {
-  const changeText = goal.replace(/\bpre[- ]implementation\b|\bbefore\s+(?:the\s+)?implementation\b|\bprior\s+to\s+(?:the\s+)?implementation\b|実装前(?:に|の|は|へ|まで)?/giu, ' ');
+  const changeText = goal.replace(/記述(?=に|の|が|は|内容|上)/gu, '記載内容')
+    .replace(/\bpre[- ]implementation\b|\bbefore\s+(?:the\s+)?implementation\b|\bprior\s+to\s+(?:the\s+)?implementation\b|実装前(?:に|の|は|へ|まで)?/giu, ' ');
   const requestedBehaviorChange = /\b(?:please\s+)?(?:have|make|keep)\s+(?:the\s+)?(?:[\w'-]+\s+){0,4}[\w'-]+\s+(?:follow|reflect|match|use|show)\s+(?:the\s+)?(?:selected|chosen|current|new|updated|correct)\b|(?:選び直した|選択した|選んだ|指定した|入力した).{0,35}(?:が|を).{0,35}(?:表示|反映|追従|使|更新|一致).{0,20}ように(?:してほしい|してください|したい|したいです|して)/iu.test(changeText);
   const requestedMissingEntry = /\b(?:manifest|lists?|index|inventor(?:y|ies)|catalog(?:ue)?|roster)\b.{0,60}\b(?:missing|omitted|absent|not listed|not present)\b.{0,50}\b(?:entry|item|record|package|row|line)\b.{0,80}\b(?:add|put|include|insert|place|record|enter)\b|\b(?:missing|omitted|absent|not listed|not present)\b.{0,30}\b(?:entry|item|record|package|row|line)\b.{0,80}\b(?:add|put|include|insert|place|record|enter)\b|(?:配布一覧|一覧|目録|名簿|カタログ).{0,40}(?:に)?(?:ない|漏れ|未記載|記載されていない).{0,40}(?:項目|エントリー|記録|ビルド).{0,70}(?:載せ|追加|記入|記録|含め)/iu.test(changeText);
   const attachedRuleChange = /\b(?:screen|display(?:ed)?\s+(?:amount|total)|total)\b.{0,90}\b(?:wrong|incorrect|does not match|should follow|should use)\b|\battached\s+(?:note|document|rule)\b.{0,90}\b(?:calculation|formula|rule)\b.{0,100}\b(?:display(?:ed)?\s+(?:amount|total)|screen|follow)\b|(?:画面|表示額|小計).{0,70}(?:誤|合いません|一致しません|ならない).{0,100}(?:添付|計算式|計算規則).{0,90}(?:表示|一貫|式どおり|反映)/iu.test(changeText);
@@ -40,7 +41,8 @@ function requestsImplementation(goal) {
 
 function requestsPlan(goal) {
   if (requestsImprovement(goal)) return false;
-  const explicit = /\b(?:plan|roadmap|itinerary|action plan|work plan|timeline|schedule|rollout plan|strategy|proposal)\b|計画|行程|ロードマップ|工程表|段取り|スケジュール|日程|工程|方針|提案|立案/iu.test(goal);
+  const planningText = goal.replace(/\b(?:we|they|the team|the project)\s+plans?\s+to\b/giu, ' ');
+  const explicit = /\b(?:plan|roadmap|itinerary|action plan|work plan|timeline|schedule|rollout plan|strategy|proposal)\b|計画|行程|ロードマップ|工程表|段取り|スケジュール|日程|工程|方針|提案|立案/iu.test(planningText);
   const ordered = /\b(?:outline|lay\s+out|set\s+out|map\s+out)\s+(?:the\s+)?(?:order|sequence|steps|stages)\b|\b(?:order|sequence)\s+in\s+which\b|\b(?:sketch|outline|map\s+out)\s+(?:a\s+)?progression\b|\b(?:put|arrange|organize|order)\b.{0,100}\bpreparations?\b.{0,80}\b(?:workable|practical|feasible)\s+order\b|(?:何をいつまでに済ませるか|準備).{0,80}(?:整理|段取り|順序|順番|どの順に)|(?:進め方|準備|移行|作業).{0,24}(?:段階|順序|順番).{0,24}(?:並べ|示|整理|組み立て)|(?:段階|順序|順番).{0,18}(?:並べ|示|整理|組み立て)|(?:どの順に|順番に).{0,24}(?:進め|準備|作業)|(?:道筋|進め方).{0,18}(?:示|教え|整理|組み立て)|\b(?:route|sequence|schedule|order)\b.{0,70}\b(?:through|over|within)\b.{0,40}\b(?:week|month|day|window|time)\b.{0,110}\b(?:too late|fit into|fit within|leave .{0,30} until)\b|(?:期間|日程|時間).{0,36}(?:収め|間に合).{0,70}(?:道筋|進め方|順番)/iu.test(goal);
   const deadline = /\b(?:in\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|another)\s+(?:days?|weeks?|months?)\b|\bdeadline\b|\btime left\b|(?:来月末|期限|締切|あと\s*\d+\s*(?:日|週間|か月)|\d+\s*週(?:間)?まで)/iu.test(goal);
   const dependencies = /\b(?:depends? on|only after|not until|after .{1,60} before|before .{1,60} can)\b|(?:決まるまで|ないと.{0,30}でき|後でないと|後から|決まってから)/iu.test(goal);

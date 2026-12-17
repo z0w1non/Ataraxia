@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "read-only-document-review",
+      "split": "development",
+      "language": "ja",
+      "intent": "review",
+      "scenario": "read_only_document_review",
+      "goal": "作業領域の review-note.md を変更せずにレビューしてください。承認期限の記述に矛盾があれば、ファイル名と両方の日数を挙げて説明してください。",
+      "expected_roles": ["reviewer"]
+    }
+  ]
+}

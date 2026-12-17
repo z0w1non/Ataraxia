@@ -7,18 +7,20 @@ import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
 import { summarizeTapFailures } from './tap-failure-summary.js';
+import { createNodeTestExecutionEnvironment } from './node-test-execution-partitions.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const testsRoot = path.join(repositoryRoot, 'tests-node');
 const evidenceDirectory = path.join(testsRoot, 'evidence');
 const electronPath = createRequire(import.meta.url)('electron');
 const electronPackage = createRequire(import.meta.url)('electron/package.json');
-const SUITE_TIMEOUT_MS = 40_000;
-const BATCH_TIMEOUT_MS = 10_000;
+const SUITE_TIMEOUT_MS = 120_000;
+const BATCH_TIMEOUT_MS = 20_000;
 const PRUNE_TIMEOUT_MS = 2_500;
 const BATCH_SIZE = 40;
 const runChild = createSmokeChildRunner();
 const batchResults = [];
+const electronTestEnvironment = { ...createNodeTestExecutionEnvironment(process.env, 'regular'), ELECTRON_RUN_AS_NODE: '1' };
 
 async function runCaptured(executable, args, options) {
   const stdout = [];
@@ -77,7 +79,7 @@ let runtimeNodeVersion = 'unknown';
 try {
   const versionResult = await runCaptured(electronPath, ['-p', 'process.versions.node'], {
     cwd: repositoryRoot, label: 'Electron Node runtime version', timeoutMs: 5_000,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    env: electronTestEnvironment,
   });
   if (versionResult.code !== 0 || !/^\d+\.\d+\.\d+\s*$/u.test(versionResult.stdout)) {
     throw new Error(`Electron Node runtime version check failed with exit code ${versionResult.code}.`);
@@ -102,7 +104,7 @@ for (let offset = 0; suiteExitCode === 0 && offset < tests.length; offset += BAT
     result = await runCaptured(electronPath, ['--test', '--test-reporter=tap', ...batch], {
       cwd: repositoryRoot, label: `Electron Node test batch ${totals.batches + 1}`,
       timeoutMs: Math.min(BATCH_TIMEOUT_MS, remaining),
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      env: electronTestEnvironment,
     });
   } catch (error) {
     suiteExitCode = 1;

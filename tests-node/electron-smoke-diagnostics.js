@@ -47,12 +47,13 @@ export function buildElectronRuntimeSmokeArguments(appPath, { noSandbox = false,
   ];
 }
 
-export function buildElectronSmokeArguments(argumentsList, platform = process.platform, noSandbox = false) {
+export function buildElectronSmokeArguments(argumentsList, platform = process.platform, noSandbox = false, disableGpu = false) {
   if (!Array.isArray(argumentsList) || argumentsList.some((argument) => typeof argument !== 'string')) {
     throw new TypeError('Electron smoke arguments must be strings.');
   }
   return ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
-    ...(platform === 'win32' && noSandbox ? ['--no-sandbox'] : []), ...argumentsList];
+    ...(platform === 'win32' && noSandbox ? ['--no-sandbox'] : []),
+    ...(disableGpu ? ['--disable-gpu'] : []), ...argumentsList];
 }
 
 export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr = '', startupLog = '', chromiumLog = '' }) {

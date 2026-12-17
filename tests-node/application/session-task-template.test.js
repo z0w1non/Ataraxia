@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createSessionTaskTemplate } from '../../src/application/session-task-template.js';
 
 function roleContract(id, input, output) {
@@ -30,9 +31,13 @@ test('creates a portable task shape with relative workspace location and resolve
   });
 
   assert.deepEqual(Object.keys(task), [
-    'name', 'goal', 'context', 'constraints', 'working_directory', 'approved_command_ids',
+    'name', 'goal', 'request_media_paths', 'request_reference_paths', 'request_reference_hashes',
+    'context', 'constraints', 'working_directory', 'approved_command_ids',
     'approved_command_policy_hashes', 'workflow', 'roles',
   ]);
+  assert.deepEqual(task.request_media_paths, []);
+  assert.deepEqual(task.request_reference_paths, []);
+  assert.deepEqual(task.request_reference_hashes, {});
   assert.equal(task.name, 'session-20261206-070000-1234abcd');
   assert.equal(task.working_directory, 'workspace');
   assert.equal(task.working_directory.includes(':'), false);
@@ -54,7 +59,7 @@ test('creates a portable task shape with relative workspace location and resolve
 
 test('falls back to the role ID when a localized role name is missing', () => {
   const roleContracts = {
-    schemas: { io: { type: 'object' } },
+    schemas: { io: { type: 'object', required: ['result'], properties: { result: { type: 'string' } } } },
     generic_agent: { roles: [roleContract('core', 'io', 'io')] },
   };
 
@@ -81,4 +86,29 @@ test('rejects incomplete role contracts before producing a task template', () =>
     roleContracts: { schemas: {}, generic_agent: { roles: [roleContract('core', 'missing', 'missing')] } },
     locale: {},
   }), /workspace/i);
+});
+
+test('結果を必須の文字列として宣言しないロール出力をタスク生成前に拒否する', () => {
+  for (const output of [
+    { type: 'object' },
+    { type: 'object', properties: { result: { type: 'string' } }, required: [] },
+    { type: 'object', properties: { result: { type: 'number' } }, required: ['result'] },
+  ]) {
+    assert.throws(() => createSessionTaskTemplate({
+      sessionId: 'session-example', workspaceDirectory: 'workspace',
+      roleContracts: { schemas: { input: { type: 'object' }, output },
+        generic_agent: { roles: [roleContract('core', 'input', 'output')] } }, locale: {},
+    }), /result/u);
+  }
+});
+
+test('実際の全ロール契約から必須の結果スキーマを持つタスクを生成する', async () => {
+  const text = await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8');
+  const roleContracts = JSON.parse(text.replace(/^\uFEFF/u, ''));
+  const task = createSessionTaskTemplate({ sessionId: 'session-contract', workspaceDirectory: 'workspace', roleContracts, locale: {} });
+  assert.deepEqual(task.roles.map((role) => role.id), roleContracts.generic_agent.roles.map((role) => role.id));
+  for (const role of task.roles) {
+    assert.equal(role.output_schema.properties.result.type, 'string', role.id);
+    assert.ok(role.output_schema.required.includes('result'), role.id);
+  }
 });

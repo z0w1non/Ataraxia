@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "handoff-document-review",
+      "split": "development",
+      "language": "ja",
+      "intent": "review",
+      "scenario": "handoff_document_review",
+      "goal": "引継ぎメモの「処理を閉じる」は、ある担当者には保存、別の担当者には完了扱いと読まれています。新任者が迷う表現を示してください。free-handoff-note.md を変更せず、コマンドを実行しないでください。引用表現と二つの読み方を示し、本文ではどちらが正しいか未定義であることを明記してください。最終回答は日本語で、ファイル名と変更していないことを示してください。",
+      "expected_roles": ["reviewer"]
+    }
+  ]
+}

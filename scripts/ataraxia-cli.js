@@ -17,6 +17,8 @@ import { resolveInterfaceLocaleName } from '../src/domain/interface-language.js'
 import { createPromptInspectionCapture, formatPromptInspection } from '../src/domain/prompt-inspection.js';
 import { createDiagnosticLogger } from '../src/platform/diagnostic-logger.js';
 import { createNodeFileSystemAdapter } from '../src/platform/node-file-system-adapter.js';
+import { createNodeSessionExecutionLock } from '../src/platform/node-session-execution-lock.js';
+import { createNodeProjectMutationLock } from '../src/platform/node-project-mutation-lock.js';
 import { createConversationImportFileReader } from '../src/platform/conversation-import-file-reader.js';
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { hashUtf8Sha256 } from '../src/platform/node-sha256.js';
@@ -32,7 +34,7 @@ function parseJson(text, label) {
 
 export async function runAtaraxiaCli({ args = process.argv.slice(2), env = process.env,
   platform = process.platform, homeDirectory = os.homedir(), stdout = process.stdout, stderr = process.stderr,
-  runtimeOptions = {} } = {}) {
+  runtimeOptions = {}, signal } = {}) {
   const command = parseCliCommand(args);
   const userDataRoot = resolveNodeUserDataRoot({ platform, env, homeDirectory });
   const configPath = command.configPath
@@ -51,10 +53,18 @@ export async function runAtaraxiaCli({ args = process.argv.slice(2), env = proce
   ]);
   const fileSystem = createNodeFileSystemAdapter({ platform });
   const paths = createNodePathAdapter({ platform });
-  const projectStore = createProjectStore({ root: path.join(userDataRoot, 'projects'), fileSystem, paths });
-  const sessionStore = createSessionStore({ root: path.join(userDataRoot, 'projects'), fileSystem, paths,
-    roleContracts, locale, createId: randomUUID, validateParameterPreset: validateModelRequestParameters });
-  const conversationStore = createConversationStore({ root: path.join(userDataRoot, 'projects'), fileSystem, paths, createId: randomUUID });
+  const now = () => new Date();
+  const projectRoot = path.join(userDataRoot, 'projects');
+  const acquireProjectMutationLock = createNodeProjectMutationLock({ root: projectRoot, pathApi: paths.pathApi });
+  const projectStore = createProjectStore({ root: projectRoot, fileSystem, paths,
+    acquireProjectMutationLock });
+  const acquireSessionExecutionLock = createNodeSessionExecutionLock({ pathApi: paths.pathApi,
+    acquireProjectMutationLock,
+    resolveSessionPath: (projectName, sessionId) => paths.resolveSessionPath(
+      paths.resolveSessionRoot(paths.resolveProjectPath(projectRoot, projectName)), sessionId) });
+  const sessionStore = createSessionStore({ root: projectRoot, fileSystem, paths, acquireSessionExecutionLock, acquireProjectMutationLock,
+    roleContracts, locale, now, createId: randomUUID, validateParameterPreset: validateModelRequestParameters });
+  const conversationStore = createConversationStore({ root: path.join(userDataRoot, 'projects'), fileSystem, paths, now, createId: randomUUID });
   const conversationApplication = createConversationApplication(conversationStore);
   const sessionApplication = createCliSessionApplication({ projectStore,
     sessionApplication: createSessionApplication(sessionStore, { createBranchId: randomUUID }) });
@@ -71,12 +81,13 @@ export async function runAtaraxiaCli({ args = process.argv.slice(2), env = proce
       getExecutionData: (...args) => runtime.sessionExecutionStore.getExecutionData(...args),
     }) : undefined;
     const conversationImportApplication = runtime ? createConversationImportApplication({
+      now,
       createImportedSession: (...args) => runtime.sessionApplication.createImportedSession(...args),
       createId: randomUUID,
       hashText: hashUtf8Sha256,
     }) : undefined;
     const conversationImportFileReader = command.command === 'import' ? createConversationImportFileReader({ fileSystem }) : undefined;
-    const result = await runCliCommand({ args, defaultProjectName: appConfig.project_name ?? 'Ataraxia',
+    const result = await runCliCommand({ args, signal, defaultProjectName: appConfig.project_name ?? 'Ataraxia',
       sessionApplication, conversationApplication, ...(runtime ? { conversationExportApplication,
         snapshotManagementApplication: runtime.snapshotManagementApplication,
         sessionRecoveryApplication: runtime.sessionRecoveryApplication,
@@ -115,7 +126,12 @@ export async function runAtaraxiaCli({ args = process.argv.slice(2), env = proce
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  try { await runAtaraxiaCli(); }
-  catch { process.exitCode = 1; }
+  const controller = new AbortController();
+  const stop = () => controller.abort(new DOMException('Workflow stopped by user.', 'AbortError'));
+  const isWorkflow = ['run', 'resume', 'step'].includes(process.argv[2]);
+  if (isWorkflow) process.on('SIGINT', stop);
+  try { await runAtaraxiaCli(isWorkflow ? { signal: controller.signal } : {}); }
+  catch { process.exitCode = controller.signal.aborted ? 130 : 1; }
+  finally { if (isWorkflow) process.off('SIGINT', stop); }
 }
 

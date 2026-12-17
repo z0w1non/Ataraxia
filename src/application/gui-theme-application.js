@@ -1,6 +1,6 @@
 import { resolveGuiTheme } from '../domain/gui-theme.js';
 
-export function createGuiThemeApplication({ catalog, selection = 'system', isSystemDark, saveSelection, applyNativeThemeSelection = () => {},
+export function createGuiThemeApplication({ catalog, selection = 'system', isSystemDark, saveSelection, applyNativeThemeSelection = () => {}, onSelectionSaveFailed = () => {},
   displaySettings = {}, saveDisplaySettings } = {}) {
   if (typeof isSystemDark !== 'function' || typeof saveSelection !== 'function') {
     throw new TypeError('GUI theme application requires system-theme and persistence ports.');
@@ -17,14 +17,21 @@ export function createGuiThemeApplication({ catalog, selection = 'system', isSys
     },
     async setTheme(candidate) {
       const resolved = resolveGuiTheme(catalog, candidate, Boolean(isSystemDark()));
-      await saveSelection(candidate);
+      try { await saveSelection(candidate); }
+      catch (error) {
+        try { onSelectionSaveFailed(error); } catch { /* Preserve the persistence failure. */ }
+        throw error;
+      }
       applyNativeThemeSelection(candidate);
       currentSelection = candidate;
       return resolved;
     },
     getDisplaySettings() { return { ...currentDisplay }; },
     async setDisplaySettings(candidate) {
-      const next = normalizeDisplaySettings(candidate);
+      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+        throw new TypeError('GUI display settings are invalid.');
+      }
+      const next = normalizeDisplaySettings({ ...currentDisplay, ...candidate });
       const write = displayWrite.then(async () => {
         await saveDisplaySettings(next);
         currentDisplay = next;
@@ -38,14 +45,16 @@ export function createGuiThemeApplication({ catalog, selection = 'system', isSys
 
 function normalizeDisplaySettings(value) {
   const source = value && typeof value === 'object' ? value : {};
-  const scale = source.fontScalePercent ?? 100;
-  const width = source.conversationWidthPercent ?? 100;
+  const scale = Object.hasOwn(source, 'fontScalePercent') ? source.fontScalePercent : 100;
+  const width = Object.hasOwn(source, 'conversationWidthPercent') ? source.conversationWidthPercent : 100;
+  const reduceMotion = Object.hasOwn(source, 'reduceMotion') ? source.reduceMotion : false;
+  const autoScroll = Object.hasOwn(source, 'autoScroll') ? source.autoScroll : true;
   if (!Number.isInteger(scale) || scale < 80 || scale > 140 || scale % 10 !== 0
       || !Number.isInteger(width) || width < 25 || width > 100 || width % 5 !== 0
-      || typeof (source.reduceMotion ?? false) !== 'boolean'
-      || typeof (source.autoScroll ?? true) !== 'boolean') {
+      || typeof reduceMotion !== 'boolean'
+      || typeof autoScroll !== 'boolean') {
     throw new TypeError('GUI display settings are invalid.');
   }
   return { fontScalePercent: scale, conversationWidthPercent: width,
-    reduceMotion: source.reduceMotion ?? false, autoScroll: source.autoScroll ?? true };
+    reduceMotion, autoScroll };
 }

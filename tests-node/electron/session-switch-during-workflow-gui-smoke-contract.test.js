@@ -2,6 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
+test('送信前に再描画後の選択と履歴読込を待ち、失敗時に操作ごとの結果を残す', async () => {
+  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const probe = source.slice(source.indexOf('const sessionSwitchGate ='), source.indexOf('const stopGate ='));
+  assert.match(probe, /originalSelectionReady/u);
+  assert.match(probe, /#conversation-entries[\s\S]{0,120}aria-busy/u);
+  assert.match(probe, /sessionSwitchProbeDiagnostics/u);
+});
+
 test('GUI smoke pauses a real workflow, switches Session, preserves draft and restores the source', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   assert.ok(source.includes('guiSmokeWorkflowGate'), '合成Roleを制御可能な待機点で停止してください');

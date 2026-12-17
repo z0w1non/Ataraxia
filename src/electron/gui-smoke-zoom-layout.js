@@ -1,0 +1,181 @@
+export async function inspectZoomLayout(mainWindow) {
+  const previousZoom = mainWindow.webContents.getZoomFactor();
+  try {
+    mainWindow.webContents.setZoomFactor(2);
+    await mainWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    const zoomEvaluation = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const sessionSearch = document.querySelector('#project-session-search');
+      if (sessionSearch?.value) {
+        sessionSearch.value = '';
+        sessionSearch.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      const rect = (element) => {
+        if (!element) return null;
+        const bounds = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return { left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom,
+          width: bounds.width, height: bounds.height, clientWidth: element.clientWidth, scrollWidth: element.scrollWidth,
+          clientHeight: element.clientHeight, scrollHeight: element.scrollHeight, scrollTop: element.scrollTop,
+          overflowY: style.overflowY, visible: bounds.width > 0 && bounds.height > 0 };
+      };
+      const sidebar = rect(document.querySelector('#project-sidebar'));
+      const projectList = rect(document.querySelector('#project-list'));
+      const projectRow = rect(document.querySelector('#project-list > li[data-project-name]'));
+      const projectButtons = [...document.querySelectorAll('#project-list .project-row > [data-project-accordion]')];
+      const hasNoBorder = (element) => {
+        const style = getComputedStyle(element);
+        return ['Top', 'Right', 'Bottom', 'Left'].every((side) =>
+          Number.parseFloat(style['border' + side + 'Width']) === 0 || style['border' + side + 'Style'] === 'none');
+      };
+      const hasNoProjectButtonChrome = (element) => {
+        if (!element) return false;
+        const style = getComputedStyle(element);
+        return hasNoBorder(element) && style.boxShadow === 'none'
+          && (style.outlineStyle === 'none' || Number.parseFloat(style.outlineWidth) === 0);
+      };
+      const projectButtonBorderless = projectButtons.length > 0 && projectButtons.every((button) => {
+        const label = button.querySelector('[data-project-label]');
+        const actions = button.parentElement.querySelector('[data-project-actions-trigger]');
+        return Boolean(label && actions) && hasNoBorder(button) && hasNoBorder(button.parentElement)
+          && hasNoBorder(label) && hasNoBorder(actions) && getComputedStyle(button).boxShadow === 'none'
+          && getComputedStyle(actions).boxShadow === 'none'
+          && hasNoProjectButtonChrome(button.closest('li[data-project-row]'))
+          && hasNoProjectButtonChrome(button) && hasNoProjectButtonChrome(button.parentElement)
+          && hasNoProjectButtonChrome(label) && hasNoProjectButtonChrome(actions);
+      });
+      const previousFocus = document.activeElement;
+      const projectButtonFocusBorderless = projectButtons.length > 0 && projectButtons.every((button) => {
+        button.focus({ preventScroll: true });
+        const actions = button.parentElement.querySelector('[data-project-actions-trigger]');
+        return document.activeElement === button && Boolean(actions)
+          && hasNoProjectButtonChrome(button.closest('li[data-project-row]'))
+          && hasNoProjectButtonChrome(button) && hasNoProjectButtonChrome(actions)
+          && hasNoProjectButtonChrome(actions.parentElement);
+      });
+      previousFocus?.focus?.({ preventScroll: true });
+      const zoomTarget = window.__ataraxiaGuiSmokeZoomTarget;
+      const targetSessionSelect = document.querySelector('#project-list .project-sessions:not(.archived-session-browser) [data-session-select][aria-pressed="true"]')
+        ?? (zoomTarget?.sessionId ? document.querySelector('#project-list .project-sessions:not(.archived-session-browser) [data-session-select="' + CSS.escape(zoomTarget.sessionId) + '"]') : null);
+      let availableSessionSelect = document.querySelector('#project-list .project-sessions:not(.archived-session-browser) [data-session-select]');
+      if (!availableSessionSelect) {
+        for (const project of document.querySelectorAll('#project-list > li[data-project-name]')) {
+          const sessions = await window.ataraxia.sessions.list(project.dataset.projectName);
+          if (!sessions.some((session) => session.archived !== true)) continue;
+          const disclosure = project.querySelector('[data-project-accordion]');
+          if (disclosure?.getAttribute('aria-expanded') === 'false') disclosure.click();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          availableSessionSelect = project.querySelector('.project-sessions:not(.archived-session-browser) [data-session-select]');
+          if (availableSessionSelect) break;
+        }
+      }
+      const zoomSessionSelect = targetSessionSelect ?? availableSessionSelect;
+      if (zoomSessionSelect && !zoomSessionSelect.matches('[aria-pressed="true"]')) {
+        const owningProject = zoomSessionSelect.closest('li[data-project-name]');
+        const disclosure = owningProject?.querySelector('[data-project-accordion]');
+        if (disclosure?.getAttribute('aria-expanded') === 'false') disclosure.click();
+        zoomSessionSelect.click();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }
+      const targetSessionRow = zoomSessionSelect?.closest('li');
+      let exportMenuElement = targetSessionRow?.querySelector('.session-export-menu:popover-open');
+      if (!exportMenuElement) {
+        const closedExportMenu = targetSessionRow?.querySelector('.session-export-menu');
+        const sessionActions = targetSessionRow?.querySelector('[data-session-actions]');
+        const sessionActionsTrigger = targetSessionRow?.querySelector('[data-session-actions-trigger]');
+        const exportTrigger = sessionActions?.querySelector('[data-session-submenu-trigger="export"]');
+        if (sessionActions && !sessionActions.matches(':popover-open')) {
+          sessionActionsTrigger?.click();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }
+        if (closedExportMenu && !closedExportMenu.matches(':popover-open')) {
+          exportTrigger?.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }
+        exportMenuElement = closedExportMenu?.matches(':popover-open') ? closedExportMenu : null;
+      }
+      const exportMenu = rect(exportMenuElement);
+      const sessionRowElement = exportMenuElement?.closest('li');
+      const sessionControlElements = sessionRowElement
+        ? [...sessionRowElement.querySelectorAll('[data-session-select], [data-session-actions-trigger]')]
+          .filter((element) => { const bounds = element.getBoundingClientRect(); return bounds.width > 0 && bounds.height > 0; })
+        : [];
+      const sessionControls = sessionControlElements.map((element) => ({ ...rect(element), type: element.tagName.toLowerCase(),
+        role: element.matches('[data-session-select]') ? 'session-selection' : 'session-actions-trigger',
+        contentEndInset: element.matches('[data-session-select]') ? Number.parseFloat(getComputedStyle(element).paddingRight) : undefined }))
+        .filter((control) => control?.visible);
+      const sessionRow = sessionRowElement ? { ...rect(sessionRowElement), controls: sessionControls } : null;
+      if (sessionRow) {
+        const sidebarElement = document.querySelector('#project-sidebar');
+        const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const scrollportRect = () => {
+          const bounds = sidebarElement.getBoundingClientRect();
+          const left = bounds.left + sidebarElement.clientLeft;
+          const top = bounds.top + sidebarElement.clientTop;
+          return { left, right: left + sidebarElement.clientWidth, top, bottom: top + sidebarElement.clientHeight };
+        };
+        const originalScrollTop = sidebarElement.scrollTop;
+        const maxScrollTop = Math.max(0, sidebarElement.scrollHeight - sidebarElement.clientHeight);
+        sessionRow.scrollPath = { scrollport: scrollportRect(), scrollTop: originalScrollTop, maxScrollTop };
+        sessionRow.reachability = [];
+        for (const controlIndex of [...new Set([0, sessionControlElements.length - 1])]) {
+          const target = sessionControlElements[controlIndex];
+          if (!target) continue;
+          const controlBounds = target.getBoundingClientRect();
+          const port = scrollportRect();
+          const desiredScrollTop = sidebarElement.scrollTop + controlBounds.top - port.top;
+          sidebarElement.scrollTop = Math.min(maxScrollTop, Math.max(0, desiredScrollTop));
+          await frame();
+          const measured = target.getBoundingClientRect();
+          sessionRow.reachability.push({ controlIndex, scrollTop: sidebarElement.scrollTop, maxScrollTop,
+            scrollport: scrollportRect(), control: { left: measured.left, right: measured.right, top: measured.top, bottom: measured.bottom } });
+        }
+        sidebarElement.scrollTop = originalScrollTop;
+        await frame();
+      }
+      const primary = rect(document.querySelector('#conversation-panel'));
+      const request = rect(document.querySelector('#conversation-request'));
+      const submit = rect(document.querySelector('#conversation-submit'));
+      const composerControlsOverlap = !request || !submit
+        || (request.left < submit.right && request.right > submit.left && request.top < submit.bottom && request.bottom > submit.top);
+      const projectSessionInventory = await Promise.all([...document.querySelectorAll('#project-list > li[data-project-name]')]
+        .map(async (project) => {
+          const sessions = await window.ataraxia.sessions.list(project.dataset.projectName);
+          return { name: project.dataset.projectName, total: sessions.length,
+            active: sessions.filter((session) => session.archived !== true).length,
+            archived: sessions.filter((session) => session.archived === true).length };
+        }));
+      const documentBounds = { clientWidth: document.documentElement.clientWidth,
+        scrollWidth: document.documentElement.scrollWidth, clientHeight: document.documentElement.clientHeight,
+        scrollHeight: document.documentElement.scrollHeight };
+      return { viewport: { width: innerWidth, height: innerHeight }, layoutMode: matchMedia('(min-width: 55rem)').matches ? 'split' : 'stacked',
+        sidebar, projectList, projectRow, projectButtonBorderless, projectButtonFocusBorderless, exportMenu, sessionRow, primary, request, submit, composerControlsOverlap,
+        zoomTarget, sessionDomCount: document.querySelectorAll('#project-list .project-sessions:not(.archived-session-browser) [data-session-select]').length,
+        selectedSessionDomCount: document.querySelectorAll('#project-list .project-sessions:not(.archived-session-browser) [data-session-select][aria-pressed="true"]').length,
+        sessionMenuDiagnostics: { selectedId: zoomSessionSelect?.dataset.sessionId ?? null,
+          rowFound: Boolean(targetSessionRow), actionsFound: Boolean(targetSessionRow?.querySelector('[data-session-actions]')),
+          actionsOpen: targetSessionRow?.querySelector('[data-session-actions]')?.matches(':popover-open') ?? false,
+          exportTriggerFound: Boolean(targetSessionRow?.querySelector('[data-session-submenu-trigger="export"]')),
+          exportMenuFound: Boolean(targetSessionRow?.querySelector('.session-export-menu')),
+          exportMenuOpen: targetSessionRow?.querySelector('.session-export-menu')?.matches(':popover-open') ?? false },
+        projectSessionInventory, document: documentBounds };
+    })()`, true);
+    if (!zoomEvaluation.projectButtonBorderless || !zoomEvaluation.projectButtonFocusBorderless || !(zoomEvaluation.layoutMode === 'stacked') || !zoomEvaluation.sidebar?.visible || !zoomEvaluation.primary?.visible
+        || zoomEvaluation.sidebar.right > zoomEvaluation.document.clientWidth
+        || !(zoomEvaluation.sidebar.scrollHeight > zoomEvaluation.sidebar.clientHeight)
+        || !['auto', 'scroll'].includes(zoomEvaluation.sidebar.overflowY)
+        || !zoomEvaluation.projectList || zoomEvaluation.projectList.right > zoomEvaluation.sidebar.right
+        || zoomEvaluation.projectList.scrollWidth > zoomEvaluation.projectList.clientWidth
+        || !zoomEvaluation.projectRow || zoomEvaluation.projectRow.right > zoomEvaluation.sidebar.right
+        || !zoomEvaluation.exportMenu || zoomEvaluation.exportMenu.right > zoomEvaluation.projectRow.right
+        || !(zoomEvaluation.sidebar.bottom <= zoomEvaluation.primary.top)
+        || !(zoomEvaluation.document.scrollWidth <= zoomEvaluation.document.clientWidth)
+        || !(zoomEvaluation.composerControlsOverlap === false)) {
+      throw new Error(`200 percent zoom layout failed: ${JSON.stringify(zoomEvaluation)}`);
+    }
+    return zoomEvaluation;
+  } finally {
+    mainWindow.webContents.setZoomFactor(previousZoom);
+    await mainWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  }
+}

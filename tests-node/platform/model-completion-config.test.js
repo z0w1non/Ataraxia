@@ -5,7 +5,7 @@ import { createModelCompletionConfig } from '../../src/platform/model-completion
 const appConfig = { json_retry_limit: 3, llm_input_format: 'json', user_output_language: 'Japanese' };
 const settings = {
   server: { host: '127.0.0.1', port: 5001, generate_path: '/v1/chat/completions', protocol: 'koboldcpp' },
-  connection_profiles: [{ id: 'local', host: 'localhost', port: 5002, generate_path: '/v1/chat/completions', protocol: 'koboldcpp', model_id: 'model-a' }],
+  connection_profiles: [{ id: 'local', host: 'localhost', port: 5002, generate_path: '/v1/chat/completions', protocol: 'koboldcpp', model_id: 'model-a', input_media_types: ['image', 'audio'] }],
   active_connection_profile_id: 'local',
   request_parameters: { max_tokens: 512, temperature: 0.4 },
 };
@@ -18,6 +18,7 @@ test('resolves the selected completion profile and existing request settings', (
     token_count_response_field: 'value', context_compression: { enabled: false }, thinking_enabled: false,
     json_retry_limit: 3, llm_input_format: 'json', json_pretty: true, json_indent: 2,
     user_output_language: 'Japanese',
+    input_media_types: ['image', 'audio'],
   });
 });
 

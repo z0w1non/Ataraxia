@@ -32,6 +32,13 @@ export function createPromptComponentImportApplication({
   }
   if (typeof hashText !== 'function') throw new TypeError('Prompt component import requires a SHA-256 port.');
 
+  async function prepareEdit({ scope, target } = {}) {
+    assertTarget(scope, target);
+    const roles = await getAvailableRoleIds(scope, target);
+    const components = validatePromptComponents(await getPromptComponents(scope, target), roles);
+    return { components, catalog_fingerprint: catalogFingerprint(components, hashText) };
+  }
+
   async function prepareImport({ scope, target, content } = {}) {
       assertTarget(scope, target);
       const roleIds = await getAvailableRoleIds(scope, target);
@@ -70,6 +77,7 @@ export function createPromptComponentImportApplication({
   }
 
   return Object.freeze({
+    prepareEdit,
     prepareImport,
     saveReviewed,
     async importPreset({ scope, target, content } = {}) {

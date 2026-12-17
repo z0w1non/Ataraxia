@@ -54,6 +54,51 @@ test('selects a real regular GGUF through injected ports and preserves unrelated
   assert.equal(application.getSettings().model_file, 'model.gguf');
 });
 
+test('active connection profile changes are mirrored into the legacy server fallback in config.json', async () => {
+  const saves = [];
+  const initial = { ...structuredClone(settings), server: { host: '127.0.0.1', port: 5001,
+    generate_path: '/v1/chat/completions', protocol: 'koboldcpp', model_id: 'old-default' } };
+  const app = makeApp({ initial, save: async (candidate) => saves.push(structuredClone(candidate)) }).application;
+
+  await app.updateSettings({ active_connection_profile_id: 'local-b', thinking_enabled: true,
+    request_parameters: settings.request_parameters });
+  assert.equal(saves[0].server.host, 'localhost');
+  assert.equal(saves[0].server.port, 5002);
+  assert.equal(saves[0].server.protocol, 'openai-chat-completions');
+  assert.equal(saves[0].server.model_id, 'model-b');
+  assert.equal(saves[0].server.token_count_path, '/tokenize');
+  assert.equal(saves[0].server.token_count_response_field, 'count');
+
+  await app.updateProfile({ id: 'local-b', port: 6002 });
+  assert.equal(saves[1].server.port, 6002);
+  assert.equal(saves[1].server.host, 'localhost');
+  assert.equal(saves[1].server.generate_path, '/v1/chat/completions');
+});
+
+test('model selection never reads adjacent sidecar parameters over the shared request settings', async () => {
+  const modelDirectory = path.join(os.tmpdir(), 'sidecar-contract-models');
+  const modelFile = path.join(modelDirectory, 'model.gguf');
+  const inspected = [];
+  const app = createModelSettingsApplication({
+    settings: { ...structuredClone(settings), paths: { model_directory: modelDirectory, model_file: '' } },
+    pathApi: path, createId: () => 'unused',
+    resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
+    saveSettings: async () => undefined,
+    chooseModelFile: async () => modelFile,
+    inspectModelFile: async (filePath) => {
+      inspected.push(filePath);
+      return { regularFile: true, symbolicLink: false,
+        sidecar: { request_parameters: { max_tokens: 1, temperature: 2 } } };
+    },
+  });
+  assert.deepEqual(await app.selectModelFile('main'), {
+    status: 'selected', kind: 'main', modelDirectory, modelFile: 'model.gguf',
+  });
+  assert.deepEqual(inspected, [modelFile], 'inspect only the selected model; do not resolve a neighboring JSON file');
+  assert.deepEqual(app.getSettings().request_parameters, { max_tokens: 512, temperature: 0.4 });
+  assert.deepEqual(app.getCompletionConfig().override, { max_tokens: 512, temperature: 0.4 });
+});
+
 test('lists bounded regular model files from the configured directory through an injected port', async () => {
   const initial = { ...structuredClone(settings), paths: { model_directory: 'models', model_file: 'main.gguf' } };
   const app = createModelSettingsApplication({
@@ -374,6 +419,33 @@ test('keeps active settings unchanged when durable save fails', async () => {
   }), /synthetic save failure/);
   assert.equal(application.getSettings().active_connection_profile_id, 'local-a');
   assert.equal(saves.length, 1);
+});
+
+test('全生成パラメータの保存失敗で部分更新せず次の保存を継続する', async () => {
+  let firstWrite = true;
+  const { application, saves } = makeApp({ save: async () => {
+    if (firstWrite) { firstWrite = false; throw new Error('synthetic first write failure'); }
+  } });
+  const before = application.getSettings();
+  const requestedParameters = {
+    context_size: 8192, max_tokens: 2048, temperature: 0.75, top_p: 0.9, top_k: 40,
+    presence_penalty: -0.2, frequency_penalty: 0.3, repetition_penalty: 1.15,
+    seed: 42, stop: ['END', 'HALT'],
+  };
+  await assert.rejects(application.updateSettings({
+    active_connection_profile_id: 'local-b', thinking_enabled: false,
+    request_parameters: requestedParameters,
+  }), /synthetic first write failure/u);
+  assert.deepEqual(application.getSettings(), before, '失敗した設定候補を一部も現在値へ反映しない');
+  assert.deepEqual(saves[0].request_parameters, requestedParameters, '全parameterを一つの検証済み候補として保存する');
+
+  await application.updateSettings({
+    active_connection_profile_id: before.active_connection_profile_id,
+    thinking_enabled: before.thinking_enabled,
+    request_parameters: before.request_parameters,
+  });
+  assert.equal(saves.length, 2, '先行失敗後も後続の保存操作を実行する');
+  assert.deepEqual(application.getSettings(), before);
 });
 
 test('rejects duplicate IDs, missing active profile and malformed model settings', async () => {

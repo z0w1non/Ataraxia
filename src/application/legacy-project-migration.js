@@ -40,8 +40,15 @@ export function createLegacyProjectMigrationApplyUseCase({ scanProjects, copyPro
     const signal = AbortSignal.timeout(LEGACY_PROJECT_APPLY_TIMEOUT_MS);
     const copiedProjectNames = [];
     for (const project of plan.projects.filter(({ disposition }) => disposition === 'copy_candidate')) {
-      signal.throwIfAborted();
-      await copyProject({ sourceRoot: plan.sourceRoot, destinationRoot: plan.destinationRoot, project, signal });
+      try {
+        signal.throwIfAborted();
+        await copyProject({ sourceRoot: plan.sourceRoot, destinationRoot: plan.destinationRoot, project, signal });
+      } catch (cause) {
+        throw Object.assign(new Error('Legacy migration stopped before all projects were copied. Review the destination and create a new plan.', { cause }), {
+          code: 'MIGRATION_APPLY_INCOMPLETE', copiedProjectNames: [...copiedProjectNames],
+          failedProjectName: project.name, planSha256: plan.planSha256,
+        });
+      }
       copiedProjectNames.push(project.name);
     }
     return { mode: 'applied', planSha256: plan.planSha256, copiedProjectNames,

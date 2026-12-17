@@ -100,6 +100,7 @@ test('全dialogの実computed styleが共通surface・余白・scrim契約を満
   const themed = observations.map((sample) => structuredClone(sample));
   themed[4].dialog.appearance.backgroundColor = 'rgb(255, 255, 255)';
   themed[4].dialog.appearance.color = 'rgb(23, 23, 23)';
+  themed[4].dialog.appearance.borderTopColor = 'rgb(128, 128, 128)';
   themed[4].dialog.appearance.borderTopWidth = 0.666667;
   assert.equal(assessOpenedDialogSamples(themed).valid, true,
     'theme-specific surface and text colors may differ while shared shape and spacing remain consistent');
@@ -603,10 +604,19 @@ test('Electron smokeは200 percent zoomで主画面と設定画面の実配置�
   assert.ok(/captureLayout\('zoom-settings',\s*900,\s*600,\s*2\)/u.test(source));
   assert.ok(/gui-font-scale'[\s\S]{0,400}maximumValue:\s*Number\(scale\.max\)/u.test(source));
   assert.match(source, /sendInputEvent\(\{\s*type:\s*'keyDown',\s*keyCode:\s*'END'\s*\}\)/u);
-  assert.ok(/captureLayout\('zoom-main-max-conversation-text',\s*900,\s*600,\s*2\)/u.test(source));
+  assert.match(source, /name === 'zoom-main-max-conversation-text'[\s\S]{0,120}calibrateZoomSmokeViewport\(\)/u,
+    '最大文字サイズのviewportは実測で校正してください');
+  assert.match(source, /captureLayout\('zoom-main',\s*900,\s*600,\s*2\);[\s\S]{0,180}calibrateZoomSmokeViewport\(\)/u,
+    '高倍率dialog採取前に実viewport寸法へ調整してください');
+  assert.match(source, /calibrateZoomSmokeViewport\(\);[\s\S]{0,2600}name:\s*'zoom-expanded-composer-dialog',[\s\S]{0,180}requestedWindow:\s*\{\s*width:\s*902,\s*height:\s*604\s*\}/u,
+    '拡大Composerの高倍率dialogは443×269 CSS px viewportで測定してください');
+  assert.match(source, /mainWindow\.webContents\.setZoomFactor\(2\);[\s\S]{0,200}calibrateZoomSmokeViewport\(\);[\s\S]{0,5000}name:\s*'zoom-project-delete-dialog',[\s\S]{0,180}requestedWindow:\s*\{\s*width:\s*902,\s*height:\s*604\s*\}/u,
+    'プロジェクト削除dialogの高倍率配置も同じviewportへ校正してください');
   assert.match(source, /conversationFontScalePercent:\s*Number\(document\.querySelector\('#gui-font-scale'\)\.value\)/u);
   assert.match(source, /conversationFontSizePx:\s*Number\.parseFloat\(conversationListStyle\.fontSize\)/u);
-  assert.match(source, /conversationTypography:\s*\{[^}]*maxWidthCssValue:\s*conversationList\.style\.maxWidth,[^}]*renderedWidthPx:\s*conversationBounds\.width/su);
+  assert.match(source, /conversationTypography:\s*\{[^}]*maxWidthCssValue:\s*conversationList\.style\.getPropertyValue\('--conversation-panel-max-width'\),[^}]*renderedWidthPx:\s*conversationBounds\.width/su);
+  assert.match(source, /conversationWidthProbe\.dataset\.entryKind = 'assistant_report'/u,
+    '一覧幅ではなく実際の回答パネル幅を測定してください');
   assert.ok(/getZoomFactor\(\)/u.test(source));
   assert.ok(/setZoomFactor\(1\)/u.test(source));
 });

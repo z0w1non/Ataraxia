@@ -12,10 +12,11 @@ test('個人Parameter preset削除後は有効なpreset選択欄へfocusする',
     readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8'),
   ]);
   const handler = ui.match(/modelParameterPresetDeleteConfirm\.addEventListener\('click',[\s\S]*?\n\}\);/u)?.[0];
+  const presets = await readFile(path.join(repositoryRoot, 'src', 'electron', 'gui-smoke-model-presets.js'), 'utf8');
   assert.ok(handler, '個人Parameter preset削除handlerが必要です');
   assert.match(handler, /個人プリセットを削除しました。'[\s\S]*?modelParameterPresetSelect\.focus\(\)/u,
     '成功状態の表示後に選択欄へfocusを移す必要があります');
-  assert.match(main, /const presetDeleteFocusReturned = document\.activeElement === presetSelect && !presetSelect\.disabled;/u,
+  assert.match(presets, /const presetDeleteFocusReturned = await waitForPresetDeleteFocus\(\);/u,
     '実GUI smokeで削除後focusと選択欄の有効性を確認する必要があります');
   assert.match(main, /modelParameterPresetDeleteFocusReturned: modelSettingsResult\.presetDeleteFocusReturned/u,
     '削除後focusを可視GUI smoke結果へ含める必要があります');

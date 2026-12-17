@@ -5,6 +5,12 @@ const maximumWorkspaceFiles = 10_000;
 const maximumWorkspaceBytes = 536_870_912;
 const maximumManifestBytes = 4_194_304;
 
+export function matchesSessionTurnSnapshotReference(snapshot, manifestName, snapshotRevision) {
+  return snapshot?.manifest_name === manifestName
+    && snapshot.manifest?.snapshot_revision === snapshotRevision
+    && typeof manifestName === 'string' && Number.isSafeInteger(snapshotRevision) && snapshotRevision > 0;
+}
+
 function invalid(message, code = 'SESSION_SNAPSHOT_INVALID') {
   return Object.assign(new TypeError(message), { code });
 }
@@ -115,6 +121,14 @@ export function createSessionTurnSnapshotManifest(input) {
 
   const session = cloneJson(sessionMetadata, 'Session metadata', {});
   const project = cloneJson(projectMetadata, 'Project metadata', {});
+  const generation = cloneJson(generationMetadata, 'Generation metadata', null);
+  if (generation !== null && (!generation || typeof generation !== 'object' || Array.isArray(generation))) {
+    throw invalid('Generation metadata must be an object or null.');
+  }
+  if (generation && Object.hasOwn(generation, 'elapsed_ms')
+      && (!Number.isSafeInteger(generation.elapsed_ms) || generation.elapsed_ms < 0 || generation.elapsed_ms > 604_800_000)) {
+    throw invalid('Generation metadata elapsed_ms is outside the supported range.');
+  }
   if (!session || typeof session !== 'object' || Array.isArray(session)
       || !project || typeof project !== 'object' || Array.isArray(project)) throw invalid('Snapshot metadata must be JSON objects.');
   const projectPrompt = Object.hasOwn(session, 'project_common_prompt_snapshot')
@@ -146,7 +160,7 @@ export function createSessionTurnSnapshotManifest(input) {
     parameter_preset_snapshot: cloneJson(session.parameter_preset_snapshot, 'Session parameter preset', null),
     project_agent_profile_id: project.default_agent_profile_id ?? null,
     project_agent_profile_snapshot: cloneJson(project.default_agent_profile_snapshot, 'Project agent profile', null),
-    generation_metadata: cloneJson(generationMetadata, 'Generation metadata', null),
+    generation_metadata: generation,
     response_candidate_id: stage === 'completed' ? responseCandidateId : '',
     response_text: stage === 'completed' ? responseText : '',
     role_text: stage === 'completed' ? roleText : '',

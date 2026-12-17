@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param()
-
+#requires -Version 7.2
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path -Parent $PSScriptRoot

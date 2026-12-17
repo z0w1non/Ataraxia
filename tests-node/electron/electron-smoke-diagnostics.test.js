@@ -37,6 +37,8 @@ test('GUI smoke keeps the Windows AppContainer sandbox enabled unless diagnostic
     ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--enable-logging=stderr', '.', '--ataraxia-gui-smoke']);
   assert.deepEqual(buildElectronSmokeArguments(['--enable-logging=stderr', '.', '--ataraxia-gui-smoke'], 'win32', true),
     ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--no-sandbox', '--enable-logging=stderr', '.', '--ataraxia-gui-smoke']);
+  assert.deepEqual(buildElectronSmokeArguments(['--enable-logging=stderr', '.', '--ataraxia-gui-smoke'], 'win32', false, true),
+    ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-gpu', '--enable-logging=stderr', '.', '--ataraxia-gui-smoke']);
   assert.deepEqual(buildElectronSmokeArguments(['--enable-logging=stderr', '.', '--ataraxia-gui-smoke'], 'linux'),
     ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--enable-logging=stderr', '.', '--ataraxia-gui-smoke']);
 });

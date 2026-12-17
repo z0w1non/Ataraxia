@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { migrateKoboldCppConfig } from '../../src/application/koboldcpp-config-migration.js';
+import { createModelParameterPresetApplication } from '../../src/application/model-parameter-preset-application.js';
+import { validateModelRequestParameters } from '../../src/domain/model-request-parameters.js';
+import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 
 const defaults = {
   api_type: 'koboldcpp',
@@ -49,6 +52,59 @@ test('旧GUI・連携キーを保存形式から除き、新階層へ移行を�
   assert.equal(Object.hasOwn(result.configuration, 'gui_theme'), false);
   assert.equal(Object.hasOwn(result.configuration, 'web_search'), false);
   assert.equal(Object.hasOwn(result.configuration, 'mcp_servers'), false);
+});
+
+test('旧KoboldCppの個人プリセットをconfigから分離して移行候補として返す', () => {
+  const legacy = {
+    server: { port: 6100 },
+    request_parameters: { context_size: 8192, max_tokens: 1024, temperature: 0.3 },
+    parameter_presets: [{ id: 'old-creative', name: 'Old Creative', origin: 'user',
+      request_parameters: { context_size: 8192, max_tokens: 1024, temperature: 0.3 } }],
+    active_parameter_preset_id: 'old-creative',
+  };
+  const result = migrateKoboldCppConfig({ defaults: { ...defaults,
+    koboldcpp: { ...defaults.koboldcpp, request_parameters: { context_size: 8192, max_tokens: 2048, temperature: 1 } } },
+  savedConfiguration: {}, legacySettings: legacy });
+  assert.deepEqual(result.legacyModelParameterPresetData, {
+    presets: legacy.parameter_presets,
+    active_preset_id: 'old-creative',
+  });
+  assert.equal(Object.hasOwn(result.configuration.koboldcpp, 'parameter_presets'), false);
+  assert.equal(Object.hasOwn(result.configuration.koboldcpp, 'active_parameter_preset_id'), false);
+  assert.deepEqual(result.configuration.koboldcpp.request_parameters, legacy.request_parameters);
+  assert.equal(result.needsPersist, true);
+});
+
+test('旧KoboldCpp importからuser storageへのプリセット移行を一続きで確認する', async () => {
+  const legacyParameters = { context_size: 8192, max_tokens: 1024, temperature: 0.3 };
+  const migratedConfig = migrateKoboldCppConfig({
+    defaults: { ...defaults, koboldcpp: { ...defaults.koboldcpp, request_parameters: { context_size: 8192, max_tokens: 2048, temperature: 0.7 } } },
+    savedConfiguration: {},
+    legacySettings: {
+      request_parameters: legacyParameters,
+      parameter_presets: [{ id: 'old-creative', name: 'Old Creative', origin: 'user', request_parameters: legacyParameters }],
+      active_parameter_preset_id: 'old-creative',
+    },
+  });
+  const persisted = [];
+  const application = createModelParameterPresetApplication({
+    settings: migratedConfig.configuration.koboldcpp,
+    builtIns: [{ id: 'builtin:default', name: 'Default', request_parameters: { context_size: 8192, temperature: 0.7 } }],
+    userData: { schema_version: 1, active_preset_id: '', presets: [], overrides: [] },
+    legacyPresetData: migratedConfig.legacyModelParameterPresetData,
+    validateParameters: validateModelRequestParameters,
+    saveUserData: async (data) => persisted.push(structuredClone(data)),
+    saveSettings: async () => undefined,
+    createId: () => 'unused', createReviewId: () => 'unused', hashText: hashUtf8Sha256,
+  });
+  await application.ready();
+  assert.deepEqual(application.getCatalog().presets.find(({ id }) => id === 'old-creative'), {
+    id: 'old-creative', name: 'Old Creative', request_parameters: legacyParameters, origin: 'user',
+  });
+  assert.equal(application.getCatalog().active_preset_id, 'old-creative');
+  assert.deepEqual(persisted[0].presets, [{ id: 'old-creative', name: 'Old Creative', request_parameters: legacyParameters }]);
+  assert.equal(Object.hasOwn(migratedConfig.configuration.koboldcpp, 'parameter_presets'), false);
+  assert.equal(Object.hasOwn(migratedConfig.configuration.koboldcpp, 'active_parameter_preset_id'), false);
 });
 
 test('値が不正な旧pathキーもconfigから除去して永続化対象にする', () => {

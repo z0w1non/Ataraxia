@@ -1,9 +1,103 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+
+test('the real core corpus support file selects its dataset contract', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const catalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8'));
+  const testFiles = await discoverNodeTestFiles(path.join(repositoryRoot, 'tests-node'));
+  const changedPaths = ['tests-node/support/core-workflow-corpus.js'];
+  assert.ok(selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot, changedPaths }).includes('domain'));
+  assert.ok(selectNodeTestFilesForChangedPaths({ catalog, repositoryRoot, testFiles, changedPaths })
+    .includes('domain/core-workflow-dataset-contract.test.js'));
+  assert.ok(selectNodeTestFilesForChangedPaths({ catalog, repositoryRoot, testFiles, changedPaths })
+    .includes('domain/core-workflow-benchmark-cli.test.js'));
+});
+
+test('保留レビュー索引の変更はCore評価の検証を選択する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const catalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8'));
+  const testFiles = await discoverNodeTestFiles(path.join(repositoryRoot, 'tests-node'));
+  const selected = selectNodeTestFilesForChangedPaths({ catalog, repositoryRoot, testFiles,
+    changedPaths: ['tests/data/core-reviews/index.json'] });
+  assert.ok(selected.includes('domain/core-workflow-dataset-contract.test.js'));
+  assert.ok(selected.includes('domain/core-workflow-benchmark-cli.test.js'));
+});
+import { execFileSync } from 'node:child_process';
+
+test('旧PowerShellテスト補助の変更はNode製品テストの未分類エラーにならない', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const catalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8'));
+  assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot,
+    changedPaths: ['tests/OwnedTestDirectory.ps1'] }), []);
+  assert.throws(() => selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot,
+    changedPaths: ['tests/unknown.js'] }), /No suite maps/);
+});
+
+test('統合テストの所有一時領域は変更ファイルの検出対象に含まれない', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const fixture = 'tests-node/.ataraxia-test-fixtures/executor-process-00000000-0000-4000-8000-000000000000/projects/example.txt';
+  assert.equal(execFileSync('git', ['check-ignore', '--no-index', fixture], {
+    cwd: repositoryRoot, encoding: 'utf8',
+  }).trim(), fixture);
+  const catalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8'));
+  assert.ok(selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot, changedPaths: ['.gitignore'] })
+    .includes('test-infrastructure'));
+});
+import * as suiteSelection from './node-test-suite-selection.js';
+
+test('Windowsの引数長を抑えるためテストは作業ディレクトリからの相対パスで起動する', () => {
+  assert.deepEqual(suiteSelection.buildNodeTestArguments(['electron/example.test.js', 'domain/example.test.js'], 'link case'),
+    ['--test', '--test-name-pattern=link case', 'tests-node/electron/example.test.js', 'tests-node/domain/example.test.js']);
+});
+import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { discoverNodeTestFiles, parseNodeTestArguments, parseNodeTestSuiteArguments, selectNodeTestFiles, selectNodeTestFilesForChangedPaths, selectNodeTestSuitesForChangedPaths } from './node-test-suite-selection.js';
+
+test('明示的に割り当てた補助スクリプトは拡張子の除外規則より優先する', () => {
+  const mapped = { schema_version: 1, suites: [
+    { id: 'all', roots: ['.'] },
+    { id: 'gui', roots: ['electron'], non_test_source_rules: [{ root: 'scripts', extensions: ['.ps1'] }],
+      source_tests: [{ path: 'scripts/inspect.ps1', tests: ['electron/inspect.test.js'] }] },
+  ] };
+  const options = { catalog: mapped, repositoryRoot: process.cwd(), changedPaths: ['scripts/inspect.ps1'] };
+  assert.deepEqual(selectNodeTestSuitesForChangedPaths(options), ['gui']);
+  assert.deepEqual(selectNodeTestFilesForChangedPaths({ ...options, testFiles: ['electron/inspect.test.js'] }), ['electron/inspect.test.js']);
+  assert.deepEqual(selectNodeTestSuitesForChangedPaths({ ...options, changedPaths: ['scripts/legacy.ps1'] }), []);
+});
+
+test('同じsuite内の重複したsource割当を拒否する', () => {
+  const duplicate = { schema_version: 1, suites: [
+    { id: 'all', roots: ['.'] },
+    { id: 'gui', roots: ['electron'], source_tests: [
+      { path: 'src/ui.js', tests: ['electron/a.test.js'] },
+      { path: 'src/ui.js', tests: ['electron/b.test.js'] },
+    ] },
+  ] };
+  assert.throws(() => selectNodeTestSuitesForChangedPaths({
+    catalog: duplicate, repositoryRoot: process.cwd(), changedPaths: ['src/ui.js'],
+  }), /duplicate source/u);
+  duplicate.suites[1].source_tests = [
+    { path: 'src/ui.js', tests: ['electron/a.test.js', 'electron/a.test.js'] },
+  ];
+  assert.throws(() => selectNodeTestSuitesForChangedPaths({
+    catalog: duplicate, repositoryRoot: process.cwd(), changedPaths: ['src/ui.js'],
+  }), /duplicate tests/u);
+});
+
+test('Windowsの変更パスはリポジトリルートの大文字小文字が異なっても同じ場所として扱う', { skip: process.platform !== 'win32' }, () => {
+  const root = process.cwd();
+  const alternateRoot = [...root].map((character) => character === character.toUpperCase()
+    ? character.toLowerCase() : character.toUpperCase()).join('');
+  const mapped = { schema_version: 1, suites: [
+    { id: 'all', roots: ['.'] },
+    { id: 'gui', roots: ['electron'], source_tests: [{ path: 'src/ui.js', tests: ['electron/ui.test.js'] }] },
+  ] };
+  const changedPaths = [path.join(alternateRoot, 'src/ui.js')];
+  assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog: mapped, repositoryRoot: root, changedPaths }), ['gui']);
+  assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: mapped, repositoryRoot: root, changedPaths,
+    testFiles: ['electron/ui.test.js'] }), ['electron/ui.test.js']);
+});
 
 const catalog = {
   schema_version: 1,
@@ -30,6 +124,31 @@ test('selects every Node test file exactly once across responsibility suites', (
     .flatMap((suite) => selectNodeTestFiles({ catalog, testFiles: files, suiteId: suite.id }));
   assert.deepEqual([...assigned].sort(), [...files].sort());
   assert.equal(new Set(assigned).size, files.length);
+});
+
+test('legacy source extension rules classify PowerShell paths outside Node suites', () => {
+  const legacyCatalog = {
+    schema_version: 1,
+    suites: [
+      { id: 'all', roots: ['.'] },
+      { id: 'test-infrastructure', roots: ['node-test-suite-selection.test.js'], non_test_source_rules: [
+        { root: 'scripts', extensions: ['.ps1'] },
+      ] },
+    ],
+  };
+  assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog: legacyCatalog, repositoryRoot: process.cwd(),
+    changedPaths: ['scripts/Initialize-KoboldCpp.ps1'] }), []);
+  assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: legacyCatalog,
+    testFiles: ['node-test-suite-selection.test.js'], repositoryRoot: process.cwd(),
+    changedPaths: ['scripts/Initialize-KoboldCpp.ps1'] }), []);
+});
+
+test('retired PowerShell compatibility wrappers do not break changed-path selection', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const catalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8'));
+  const changedPaths = ['tests/run_dual_powershell_tests.ps1', 'tests/run_windows_powershell_51_compatibility.ps1'];
+  assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot, changedPaths }), []);
+  assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog, repositoryRoot, testFiles: [], changedPaths }), []);
 });
 
 test('Node test catalog classifies every real test file exactly once', async () => {
@@ -78,6 +197,16 @@ test('Node test catalog classifies every real test file exactly once', async () 
   }
   assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog: realCatalog, repositoryRoot,
     changedPaths: ['locales/electron-ui-static-en.json'] }), ['gui-crosscutting', 'gui-foundation']);
+  assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog: realCatalog, repositoryRoot,
+    changedPaths: ['configs/role-contracts.json'] }), ['application', 'domain', 'platform']);
+  assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
+    changedPaths: ['configs/role-contracts.json'] }), [
+    'application/role-execution-application.test.js', 'domain/core-workflow-intent.test.js',
+    'domain/json-schema-validation.test.js', 'platform/node-runtime-legacy-boundary.test.js',
+    'platform/role-prompt-resolver.test.js',
+  ]);
+  assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
+    changedPaths: ['data/default-user/sysprompt/executor.json'] }), ['platform/role-prompt-resolver.test.js']);
   assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
     changedPaths: ['locales/electron-ui-static-en.json'] }), [
     'electron/english-locale-smoke-contract.test.js', 'electron/ui-localization.test.js',
@@ -92,8 +221,38 @@ test('Node test catalog classifies every real test file exactly once', async () 
     assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
       changedPaths: [source] }), [expected]);
   }
+  for (const [source, expected] of [
+    ['scripts/diagnose-workflow.js', ['electron/package-entrypoint.test.js']],
+    ['scripts/measure-core-workflow-benchmark.js', ['domain/core-workflow-benchmark-cli.test.js']],
+    ['tests-node/support/core-workflow-live-measurement.js', ['domain/command-workflow-scenario.test.js', 'domain/core-workflow-live-measurement.test.js', 'domain/security-workflow-scenario.test.js']],
+    ['tests-node/support/implicit-information-answer-contract.js', ['domain/implicit-information-answer-contract.test.js']],
+    ['tests-node/support/live-workflow-options.js', ['domain/live-workflow-options.test.js']],
+    ['tests-node/fixtures/stored-zip.js', ['electron/conversation-import-file-adapter.test.js', 'platform/conversation-import-file-reader.test.js']],
+    ['tests-node/fixtures/synthetic-epub.js', ['platform/epub-text-extractor.test.js', 'platform/workspace-change-adapter.test.js']],
+    ['tests-node/fixtures/synthetic-pdf.js', ['application/knowledge-note-import-application.test.js', 'platform/pdf-text-extractor.test.js']],
+    ['locales/en.json', ['electron/settings-navigation-redesign.test.js', 'electron/settings-search.test.js', 'electron/ui-localization.test.js', 'presentation/conversation-latest-action.test.js']],
+    ['locales/ja.json', ['electron/settings-navigation-redesign.test.js', 'electron/settings-search.test.js', 'electron/ui-localization.test.js', 'presentation/conversation-latest-action.test.js']],
+  ]) {
+    assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
+      changedPaths: [source] }), expected, `${source} must run the tests that consume that source`);
+  }
   assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
     changedPaths: ['tests-node/electron/gui-smoke-report.js'] }), ['electron/gui-smoke-report.test.js']);
+  assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
+    changedPaths: ['tests-node/test-infrastructure/source-dependency-audit.js'] }),
+  ['test-infrastructure/legacy-source-classification.test.js']);
+  for (const [source, expectedSuites] of [
+    ['configs/agent-harness.json', ['domain']],
+    ['configs/config.defaults.json', ['application']],
+    ['configs/gui-themes.json', ['domain', 'gui-foundation']],
+    ['configs/model-parameter-presets.json', ['application']],
+    ['configs/workflow-settings.json', ['platform']],
+    ['assets/ui-icons/send.svg', ['gui-foundation']],
+    ['assets/branding/ataraxia-app-icon.ico', ['platform']],
+  ]) {
+    assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog: realCatalog, repositoryRoot,
+      changedPaths: [source] }), expectedSuites, `${source} changes must select their product-contract suites`);
+  }
 });
 
 test('default and focused Node suite commands both use the guarded runner', async () => {
@@ -175,6 +334,44 @@ test('maps Domain, Application, and Platform source files to same-responsibility
     changedPaths: ['src/platform/process.js'] }), ['platform/process.test.js']);
 });
 
+test('repositoryのnon-JavaScript入力は利用testへ対応するか明示除外する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const [realCatalog, testFiles] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8').then(JSON.parse),
+    discoverNodeTestFiles(path.join(repositoryRoot, 'tests-node')),
+  ]);
+  assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles, repositoryRoot,
+    changedPaths: ['tests/data/core-workflow-benchmark.json'] }), ['domain/core-workflow-benchmark-cli.test.js',
+    'domain/core-workflow-benchmark.test.js', 'domain/core-workflow-dataset-contract.test.js',
+    'domain/core-workflow-intent.test.js', 'domain/live-workflow-options.test.js']);
+  assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles, repositoryRoot,
+    changedPaths: ['tests/data/security-review-benchmark-2026-12.json'] }), [
+    'domain/core-workflow-dataset-contract.test.js', 'domain/security-review-benchmark.test.js',
+    'domain/security-workflow-scenario.test.js']);
+  for (const [source, expected] of [
+    ['assets/branding/ataraxia-app-icon.png', ['platform/electron-packaging.test.js']],
+    ['assets/branding/ataraxia-greek-key-visual.png', ['test-infrastructure/documentation-contracts.test.js']],
+    ['assets/splash/ataraxia-project-cover.png', ['test-infrastructure/documentation-contracts.test.js']],
+  ]) {
+    assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles, repositoryRoot,
+      changedPaths: [source] }), expected, `${source} must select its actual consuming test`);
+  }
+  for (const source of ['assets/branding/ataraxia-logo.png', 'configs/koboldcpp-settings.json.tmp']) {
+    assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog: realCatalog, repositoryRoot,
+      changedPaths: [source] }), [], `${source} is explicitly outside current Node product inputs`);
+  }
+  const nonTestRoots = realCatalog.suites.flatMap((suite) => suite.non_test_roots ?? []);
+  const isExcluded = (source) => nonTestRoots.some((root) => source === root || source.startsWith(`${root}/`));
+  const candidates = execFileSync('git', ['ls-files', '--', 'assets', 'configs', 'data', 'locales'], {
+    cwd: repositoryRoot, encoding: 'utf8',
+  }).split(/\r?\n/u).filter(Boolean);
+  assert.ok(candidates.length > 0, '監査するnon-JavaScript資産が必要です');
+  for (const source of candidates) {
+    const suites = selectNodeTestSuitesForChangedPaths({ catalog: realCatalog, repositoryRoot, changedPaths: [source] });
+    assert.equal(suites.length > 0, !isExcluded(source), `${source} must have a focused suite or explicit non-test classification`);
+  }
+});
+
 test('manual Electron test suites separate shell, GUI foundations, and feature responsibilities', async () => {
   const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const [realCatalog, testFiles] = await Promise.all([
@@ -241,4 +438,21 @@ test('rejects missing or multiply-owned tests and unsafe catalog paths', () => {
   const incompleteAll = { ...catalog, suites: catalog.suites.map((suite) => suite.id === 'all'
     ? { ...suite, excluded_roots: ['domain/rules.test.js'] } : suite) };
   assert.throws(() => selectNodeTestFiles({ catalog: incompleteAll, testFiles: files, suiteId: 'all' }), /one 'all' suite/i);
+});
+
+test('GUI 実行入口は非表示スモークと全GUI suiteを接続し変更時に検査を選ぶ', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const [runner, hidden, realCatalog] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'tests-node/run-ui-tests.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'tests-node/run-electron-hidden-ui-smoke.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8').then(JSON.parse),
+  ]);
+  const testFiles = await discoverNodeTestFiles(path.join(repositoryRoot, 'tests-node'));
+  assert.match(runner, /id\.startsWith\('gui-'\)/u);
+  assert.match(runner, /run-electron-hidden-ui-smoke\.js/u);
+  assert.match(hidden, /conversationBranch/iu);
+  for (const source of ['tests-node/run-ui-tests.js', 'tests-node/run-electron-hidden-ui-smoke.js']) {
+    assert.ok(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles, repositoryRoot,
+      changedPaths: [source] }).includes('node-test-suite-selection.test.js'));
+  }
 });

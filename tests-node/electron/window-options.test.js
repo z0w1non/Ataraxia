@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMainWindowOptions } from '../../src/electron/window-options.js';
+import { createMainWindowOptions, resolveGuiSmokePresentation } from '../../src/electron/window-options.js';
+
+test('メインウィンドウはOS標準のタイトルバーと枠を維持する', () => {
+  const options = createMainWindowOptions('preload.js');
+  assert.notEqual(options.frame, false);
+  assert.equal(options.titleBarStyle, undefined);
+  assert.equal(options.titleBarOverlay, undefined);
+});
+
+test('非表示検証はGUI smokeの明示指定時だけ有効になる', () => {
+  assert.equal(resolveGuiSmokePresentation([]), 'normal');
+  assert.equal(resolveGuiSmokePresentation(['--ataraxia-hidden-ui-smoke']), 'normal');
+  assert.equal(resolveGuiSmokePresentation(['--ataraxia-gui-smoke']), 'visible-smoke');
+  assert.equal(resolveGuiSmokePresentation(['--ataraxia-gui-smoke', '--ataraxia-hidden-ui-smoke']), 'hidden-smoke');
+});
 
 test('main window isolates the renderer from Node and Electron privileges', () => {
   const options = createMainWindowOptions('/app/preload.js');

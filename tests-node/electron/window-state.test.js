@@ -7,6 +7,14 @@ const primary = { id: 1, isPrimary: true, workArea: { x: 0, y: 0, width: 1920, h
 const defaults = { x: 320, y: 115, width: 1280, height: 850 };
 const state = (bounds, maximized = false) => ({ schema_version: 1, bounds, maximized });
 
+test('Electronの主画面IDを使い、副画面が先に列挙されても既定位置は主画面に置く', () => {
+  const secondary = { id: 2, workArea: { x: -1920, y: 0, width: 1920, height: 1080 } };
+  const actualPrimary = { id: 1, workArea: primary.workArea };
+  assert.deepEqual(resolveWindowState(null, [secondary, actualPrimary], defaults, 1).bounds, defaults);
+  assert.deepEqual(resolveWindowState(state({ x: -1400, y: 80, width: 1100, height: 760 }),
+    [secondary, actualPrimary], defaults, 1).bounds, { x: -1400, y: 80, width: 1100, height: 760 });
+});
+
 test('有効な位置と大きさを保持し、最大化状態も復元する', () => {
   const saved = state({ x: 120, y: 80, width: 1100, height: 760 }, true);
   assert.deepEqual(resolveWindowState(saved, [primary], defaults), {

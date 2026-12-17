@@ -51,6 +51,13 @@ export function localizeStaticDocument(document, language, sourceLocale, targetL
   }
   document.documentElement.lang = language;
   const translate = createLocaleTextTranslator(sourceLocale, targetLocale, literalTranslations);
+  // キーを指定したテキスト専用要素は、同じ原文を持つ別の文言と区別する。
+  for (const element of document.querySelectorAll('[data-i18n]')) {
+    const key = element.dataset.i18n;
+    const value = targetLocale[key];
+    if (typeof value !== 'string' || !value.trim()) throw new TypeError(`Missing UI translation: ${key}`);
+    element.textContent = value;
+  }
   if (language !== 'ja') {
     const walker = document.createTreeWalker(document.body, 4);
     let node = walker.nextNode();

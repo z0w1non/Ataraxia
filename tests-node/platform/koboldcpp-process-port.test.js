@@ -3,6 +3,77 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createKoboldCppProcessPort } from '../../src/platform/koboldcpp-process-port.js';
 
+test('未知の失敗でも既知の起動段階だけを保持し出力本文を破棄する', async () => {
+  const child = new EventEmitter();
+  Object.assign(child, { pid: 83, exitCode: 7, signalCode: null, stdout: new EventEmitter(), stderr: new EventEmitter() });
+  const port = createKoboldCppProcessPort({ platform: 'win32', spawnImpl: () => {
+    queueMicrotask(() => child.emit('spawn')); return child;
+  } });
+  const started = await port.startProcess({ executablePath: 'koboldcpp', args: [], cwd: '.' });
+  child.stdout.emit('data', Buffer.from('Loading mo'));
+  child.stdout.emit('data', Buffer.from('del C:\\private\\model.gguf'));
+  assert.equal(started.getStartupDiagnostics().lastStage, 'model_loading');
+  child.stderr.emit('data', Buffer.from('Starting API server private-token'));
+  const diagnostic = started.getStartupDiagnostics();
+  assert.deepEqual(diagnostic, { reason: 'unknown', exitCode: 7, observedOutput: 'both', lastStage: 'server_starting' });
+  assert.doesNotMatch(JSON.stringify(diagnostic), /private|model\.gguf/u);
+  started.clearStartupDiagnostics();
+  assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: 7 });
+});
+
+test('未知のWindows終了状態は符号に依存しない値を診断に残し、終了後の収集停止で破棄する', async () => {
+  for (const code of [0xc0000142, 0xc0000142 | 0]) {
+    const child = new EventEmitter();
+    Object.assign(child, { pid: 82, exitCode: code, signalCode: null });
+    const port = createKoboldCppProcessPort({ platform: 'win32', spawnImpl: () => {
+      queueMicrotask(() => child.emit('spawn')); return child;
+    } });
+    const started = await port.startProcess({ executablePath: 'koboldcpp', args: [], cwd: '.' });
+    assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: code, windowsStatus: 0xc0000142 });
+    started.clearStartupDiagnostics();
+    assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: code });
+  }
+});
+
+test('未知の起動失敗は出力本文を含めず終了シグナルと出力元を伝える', async () => {
+  const child = new EventEmitter();
+  Object.assign(child, { pid: 81, exitCode: null, signalCode: 'SIGSEGV',
+    stdout: new EventEmitter(), stderr: new EventEmitter() });
+  const port = createKoboldCppProcessPort({ platform: 'linux', spawnImpl: () => {
+    queueMicrotask(() => child.emit('spawn')); return child;
+  } });
+  const started = await port.startProcess({ executablePath: 'koboldcpp', args: [], cwd: '.' });
+  child.stdout.emit('data', Buffer.from('private model path'));
+  child.stderr.emit('data', Buffer.from('private unexpected output'));
+  const diagnostics = started.getStartupDiagnostics();
+  assert.deepEqual(diagnostics, { reason: 'unknown', exitCode: null, signal: 'SIGSEGV', observedOutput: 'both' });
+  assert.doesNotMatch(JSON.stringify(diagnostics), /private/u);
+  started.clearStartupDiagnostics();
+  assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: null });
+});
+
+test('Windowsの起動終了状態はDLL欠落と不正な実行イメージを安全に分類する', async () => {
+  for (const [platform, exitCode, reason] of [
+    ['win32', 0xc0000135, 'dependency_missing'],
+    ['win32', 0xc0000135 | 0, 'dependency_missing'],
+    ['win32', 0xc000007b, 'invalid_image'],
+    ['win32', 0xc0000005, 'access_violation'],
+    ['win32', 0xc000001d | 0, 'illegal_instruction'],
+    ['win32', 0xc0000017, 'out_of_memory'],
+    ['linux', 0xc0000135, 'unknown'],
+    ['win32', 0x1c0000135, 'unknown'],
+  ]) {
+    const child = new EventEmitter(); child.pid = 35; child.exitCode = exitCode;
+    const port = createKoboldCppProcessPort({ platform, spawnImpl: () => {
+      queueMicrotask(() => child.emit('spawn')); return child;
+    } });
+    const started = await port.startProcess({ executablePath: 'koboldcpp', args: [], cwd: '.' });
+    assert.deepEqual(started.getStartupDiagnostics(), { reason, exitCode });
+    started.clearStartupDiagnostics();
+    assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode });
+  }
+});
+
 test('KoboldCpp process adapter uses executable plus argument array with no shell', async () => {
   const calls = [];
   const child = new EventEmitter(); child.pid = 27; child.exitCode = null; child.signalCode = null;
@@ -11,11 +82,77 @@ test('KoboldCpp process adapter uses executable plus argument array with no shel
     terminateProcessTree: async (target) => target.kill('SIGTERM') });
   const started = await port.startProcess({ executablePath: 'C:\\runtime\\koboldcpp.exe', args: ['--model', 'C:\\models\\with spaces.gguf'], cwd: 'C:\\runtime' });
   assert.deepEqual(calls[0], ['C:\\runtime\\koboldcpp.exe', ['--model', 'C:\\models\\with spaces.gguf'], {
-    cwd: 'C:\\runtime', windowsHide: true, shell: false, detached: false, stdio: 'ignore',
+    cwd: 'C:\\runtime', windowsHide: true, shell: false, detached: false, stdio: ['ignore', 'pipe', 'pipe'],
   }]);
   assert.equal(started.pid, 27);
   await port.stopProcess(started);
   assert.deepEqual(calls[1], ['kill', 'SIGTERM']);
+});
+
+test('起動出力から安全な診断分類と終了コードだけを取得する', async () => {
+  const child = new EventEmitter();
+  child.pid = 29; child.exitCode = null; child.signalCode = null;
+  child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+  const port = createKoboldCppProcessPort({ spawnImpl: () => {
+    queueMicrotask(() => child.emit('spawn')); return child;
+  } });
+  const started = await port.startProcess({ executablePath: 'koboldcpp', args: [], cwd: '.' });
+  child.stdout.emit('data', Buffer.from('private user path'));
+  child.stderr.emit('data', Buffer.from('CUDA out of memory'));
+  child.exitCode = 17;
+  assert.deepEqual(started.getStartupDiagnostics(), { reason: 'out_of_memory', exitCode: 17 });
+  assert.equal(JSON.stringify(started.getStartupDiagnostics()).includes('private user path'), false);
+  started.clearStartupDiagnostics();
+  assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: 17 });
+});
+
+test('起動出力の既知の障害を分類し未知の本文を返さない', async () => {
+  for (const [output, reason] of [
+    ['bind failed: address already in use', 'address_in_use'],
+    ['failed to load model C:/private/model.gguf', 'model_unavailable'],
+    ['Access is denied', 'permission_denied'],
+    ['unrecognized private message', 'unknown'],
+  ]) {
+    const child = new EventEmitter();
+    child.pid = 30; child.exitCode = 2; child.stderr = new EventEmitter();
+    const port = createKoboldCppProcessPort({ spawnImpl: () => {
+      queueMicrotask(() => child.emit('spawn')); return child;
+    } });
+    const started = await port.startProcess({ executablePath: 'koboldcpp', args: [], cwd: '.' });
+    child.stderr.emit('data', Buffer.from(output));
+    assert.deepEqual(started.getStartupDiagnostics(), { reason, exitCode: 2,
+      ...(reason === 'unknown' ? { observedOutput: 'stderr' } : {}) });
+  }
+});
+
+test('起動出力の障害が分割され後続出力で流れても分類だけを保持する', async () => {
+  const child = new EventEmitter();
+  child.pid = 31; child.exitCode = 9; child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+  const port = createKoboldCppProcessPort({ spawnImpl: () => {
+    queueMicrotask(() => child.emit('spawn')); return child;
+  } });
+  const started = await port.startProcess({ executablePath: 'koboldcpp', args: [], cwd: '.' });
+  child.stderr.emit('data', Buffer.from('CUDA out of '));
+  child.stdout.emit('data', Buffer.from('private output'));
+  child.stderr.emit('data', Buffer.from('memory'));
+  child.stdout.emit('data', Buffer.from('x'.repeat(8192)));
+  assert.deepEqual(started.getStartupDiagnostics(), { reason: 'out_of_memory', exitCode: 9 });
+  started.clearStartupDiagnostics();
+  assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: 9 });
+});
+
+test('標準出力と標準エラーの断片を結合して障害を誤分類しない', async () => {
+  const child = new EventEmitter();
+  child.pid = 32; child.exitCode = 3; child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+  const port = createKoboldCppProcessPort({ spawnImpl: () => {
+    queueMicrotask(() => child.emit('spawn')); return child;
+  } });
+  const started = await port.startProcess({ executablePath: 'koboldcpp', args: [], cwd: '.' });
+  child.stdout.emit('data', Buffer.from('CUDA out of '));
+  child.stderr.emit('data', Buffer.from('memory'));
+  assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: 3, observedOutput: 'both' });
+  child.stderr.emit('data', Buffer.from(' address already in use ' + 'x'.repeat(8192)));
+  assert.deepEqual(started.getStartupDiagnostics(), { reason: 'address_in_use', exitCode: 3 });
 });
 
 test('KoboldCpp process adapter creates a POSIX process group on Linux and macOS', async () => {
@@ -39,19 +176,37 @@ test('KoboldCpp process adapter rejects a child spawn error without exposing it 
 test('KoboldCpp readiness requires a loaded-model API response on the configured loopback endpoint', async () => {
   const requests = [];
   const port = createKoboldCppProcessPort({ fetchImpl: async (...args) => {
-    requests.push(args); return { ok: true, async json() { return { result: 'synthetic-model' }; } };
+    requests.push(args); return { ok: true, async json() {
+      return args[0].endsWith('/api/extra/version') ? { version: '1.0' } : { result: 'synthetic-model' };
+    } };
   } });
   await port.waitUntilReady({ host: '127.0.0.1', port: 5001, child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 20 });
-  assert.equal(requests[0][0], 'http://127.0.0.1:5001/api/v1/model');
+  assert.deepEqual(requests.map(([url]) => url), ['http://127.0.0.1:5001/api/extra/version', 'http://127.0.0.1:5001/api/v1/model']);
   assert.equal(requests[0][1].method, 'GET');
   assert.equal(requests[0][1].redirect, 'error');
+});
+
+test('モデル風の応答だけを返す別サービスと保護モデルは準備完了にしない', async () => {
+  for (const version of ['', null, {}]) {
+    const port = createKoboldCppProcessPort({ fetchImpl: async (url) => ({ ok: true, async json() {
+      return url.endsWith('/api/extra/version') ? { version } : { result: 'synthetic-model' };
+    } }), delay: async () => {} });
+    await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 5001,
+      child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 1 }), { code: 'KOBOLDCPP_READINESS_TIMEOUT' });
+  }
+  const port = createKoboldCppProcessPort({ fetchImpl: async (url) => ({ ok: true, async json() {
+    return url.endsWith('/api/extra/version') ? { version: '1.0' } : { result: 'koboldcpp/protected-model' };
+  } }), delay: async () => {} });
+  await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 5001,
+    child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 1 }), { code: 'KOBOLDCPP_READINESS_TIMEOUT' });
 });
 
 test('KoboldCpp readiness retries an unavailable or malformed model endpoint until timeout', async () => {
   let probes = 0;
   const port = createKoboldCppProcessPort({ fetchImpl: async () => { probes += 1; return { ok: true, async json() { return {}; } }; }, delay: async () => {} });
   await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 5001,
-    child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 1 }), /timed out/u);
+    child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 1 }),
+  { code: 'KOBOLDCPP_READINESS_TIMEOUT', message: /timed out/u });
   assert.ok(probes >= 1);
 });
 
@@ -70,14 +225,15 @@ test('KoboldCpp readiness fails immediately on denied local socket access and ke
   assert.equal(delays, 0);
 
   probes = 0;
-  const transient = createKoboldCppProcessPort({ fetchImpl: async () => {
+  const transient = createKoboldCppProcessPort({ fetchImpl: async (url) => {
     probes += 1;
     if (probes === 1) throw Object.assign(new Error('not listening'), { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) });
-    return { ok: true, async json() { return { result: 'synthetic-model' }; } };
+    return { ok: true, async json() { return url.endsWith('/api/extra/version')
+      ? { version: '1.0' } : { result: 'synthetic-model' }; } };
   }, delay: async () => {} });
   await transient.waitUntilReady({ host: '127.0.0.1', port: 5001,
     child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 100 });
-  assert.equal(probes, 2);
+  assert.equal(probes, 3);
 });
 
 test('KoboldCpp readiness aborts its in-flight loopback request when startup is cancelled', async () => {

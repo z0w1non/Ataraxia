@@ -1,4 +1,5 @@
 const generatedEvidencePatterns = [
+  /^ci-lanes-\d+-\d+-(?:Linux|Windows|macOS)-(?:matrix|legacy)-(?:\d+\.x|legacy)\.json$/u,
   /^electron-gui-smoke-.+\.json$/u,
   /^electron-runtime-smoke-.+\.json$/u,
   /^executor-process-smoke-.+\.json$/u,

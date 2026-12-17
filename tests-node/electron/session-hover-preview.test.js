@@ -70,3 +70,17 @@ test('読込失敗はローカライズ案内として表示し会話本文を�
   assert.equal(tooltip.textContent.includes('private body'), false);
   controller.dispose();
 });
+
+test('読込後に高さが増えたプレビューは画面内へ再配置する', async () => {
+  const { root, tooltip, controller } = fixture(async () => ({ artifact_type: 'conversation', entries: [
+    { kind: 'user_query', body: '長い質問', response_candidates: [{ id: 'a', response_text: '回答' }], active_candidate_id: 'a' },
+  ] }));
+  Object.defineProperty(tooltip, 'offsetHeight', { get: () => tooltip.dataset.state === 'ready' ? 220 : 30 });
+  const button = node({ dataset: { sessionPreview: 'true', sessionId: 'a', projectName: 'Project' },
+    rect: { right: 100, top: 550, bottom: 580 } });
+  root.dispatch('pointerover', { target: button });
+  await new Promise((done) => setImmediate(done));
+  assert.equal(tooltip.dataset.state, 'ready');
+  assert.equal(tooltip.style.top, '372px');
+  controller.dispose();
+});

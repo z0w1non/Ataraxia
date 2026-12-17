@@ -71,7 +71,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(await bridge.conversation.get('Research', 'session-a'), 'Research');
   assert.deepEqual(await bridge.conversation.countBodyTokens({ text: 'body', sourceKind: 'user_query' }),
     { text: 'body', sourceKind: 'user_query' });
-  assert.deepEqual(await bridge.conversation.searchRelated('Research', 'session-a', 'checkpoint'), 'Research');
+  assert.deepEqual(await bridge.conversation.searchRelated('operation', 'Research', 'session-a', 'checkpoint'), 'operation');
+  assert.deepEqual(await bridge.conversation.cancelRelatedSearch('operation'), 'operation');
   assert.deepEqual(await bridge.conversation.canContinueReporter('Research', 'session-a'), 'Research');
   assert.deepEqual(await bridge.conversation.exportToClipboard('Research', 'session-a', 'json'), 'Research');
   assert.deepEqual(await bridge.conversation.copyCodeBlocks('```ts\nconst x = 1;\n```'), '```ts\nconst x = 1;\n```');
@@ -82,6 +83,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(await bridge.conversation.addRequest('Research', 'session-a', 'Help'), 'Research');
   assert.deepEqual(await bridge.conversation.setCandidateFavorite('Research', 'session-a', 'request', 'candidate', true), 'Research');
   assert.deepEqual(await bridge.conversation.setEntryVisibility('Research', 'session-a', 0, 'user_query', 'Help', false), 'Research');
+  assert.deepEqual(await bridge.conversation.setUserQuery('Research', 'session-a', 0, 'Help', 'Edited help'), 'Research');
   assert.deepEqual(await bridge.conversation.selectCandidate('Research', 'session-a', 2, 'request', 'candidate'), 'Research');
   assert.deepEqual(await bridge.conversation.listWorkspaceArtifacts('Research', 'session-a', 2, 'candidate'), 'Research');
   assert.deepEqual(await bridge.conversation.readWorkspaceArtifact('Research', 'session-a', 2, 'candidate', 'result.md'), 'Research');
@@ -94,8 +96,15 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(await bridge.temporaryChat.cancel('operation'), 'operation');
   const referencePaths = ['docs/brief.md'];
   const referenceHashes = { 'docs/brief.md': 'a'.repeat(64) };
+  const mediaPaths = ['images/cover.png'];
   assert.deepEqual(await bridge.conversation.runWorkflow('Research', 'session-a', 'Help', referencePaths, referenceHashes), 'Research');
   await bridge.conversation.runWorkflow('Research', 'session-a', 'Inspect', undefined, undefined, false, true);
+  await bridge.conversation.runWorkflow('Research', 'session-a', 'Inspect media', undefined, undefined, false, false, mediaPaths);
+  const regeneration = { entryIndex: 2, requestId: 'request-id', expectedBody: 'Latest query' };
+  await bridge.conversation.runWorkflow('Research', 'session-a', 'Latest query', undefined, undefined, false, false, undefined, regeneration);
+  const workflowOperationId = '11111111-1111-4111-8111-111111111111';
+  await bridge.conversation.runWorkflow('Research', 'session-a', 'Stop test', undefined, undefined, false, false, undefined, undefined, workflowOperationId);
+  await bridge.conversation.stopWorkflow(workflowOperationId);
   const refinementInput = { projectName: 'Research', sessionId: 'session-a', requestId: 'request' };
   assert.deepEqual(await bridge.conversation.previewRefinement(refinementInput), refinementInput);
   assert.deepEqual(await bridge.conversation.acceptRefinement({ preview_id: 'preview' }, 'Edited'), { preview_id: 'preview' });
@@ -131,6 +140,12 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   await bridge.models.startKoboldCpp();
   await bridge.models.stopKoboldCpp();
   await bridge.models.getKoboldCppStatus();
+  let processStatus;
+  const unsubscribeProcessStatus = bridge.models.onKoboldCppStatusChanged((status) => { processStatus = status; });
+  listeners.get('ataraxia:models:koboldcpp-status-changed')({}, { state: 'stopped' });
+  assert.deepEqual(processStatus, { state: 'stopped' });
+  unsubscribeProcessStatus();
+  assert.equal(listeners.has('ataraxia:models:koboldcpp-status-changed'), false);
   await bridge.diagnostics.openLogDirectory();
   await bridge.models.selectKoboldCppModelFile('transcription');
   await bridge.models.listKoboldCppModelFiles('main');
@@ -154,6 +169,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   await bridge.models.saveParameterPresetImport('review', []);
   await bridge.models.cancelParameterPresetImport('review');
   assert.deepEqual(await bridge.ui.getLocale(), []);
+  assert.equal(await bridge.ui.copyStatus('保存しました。'), '保存しました。');
   assert.deepEqual(await bridge.guiTheme.get(), []);
   assert.equal(await bridge.guiTheme.set('dark'), 'dark');
   assert.deepEqual(await bridge.guiTheme.getDisplaySettings(), []);
@@ -174,6 +190,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(await bridge.quickRequests.getVariables('{{project}}'), '{{project}}');
   assert.deepEqual(await bridge.quickRequests.expand('x', {}, {}), 'x');
   assert.deepEqual(await bridge.promptComponents.previewImport('project', 'Research'), 'project');
+  const promptEdit = { scope: 'project', target: 'Research' };
+  assert.deepEqual(await bridge.promptComponents.prepareEdit(promptEdit), promptEdit);
   const promptSave = { scope: 'project', target: 'Research', catalogFingerprint: 'a'.repeat(64), components: [] };
   assert.deepEqual(await bridge.promptComponents.saveImport(promptSave), promptSave);
   const versionInput = { scope: 'project', projectName: 'Research', name: 'Before' };
@@ -238,7 +256,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:sessions:update-command-approvals', 'Research', 'session-a', ['git_status']],
     ['ataraxia:conversation:get', 'Research', 'session-a'],
     ['ataraxia:conversation:count-body-tokens', { text: 'body', sourceKind: 'user_query' }],
-    ['ataraxia:conversation:search-related', 'Research', 'session-a', 'checkpoint'],
+    ['ataraxia:conversation:search-related', 'operation', 'Research', 'session-a', 'checkpoint'],
+    ['ataraxia:conversation:cancel-search-related', 'operation'],
     ['ataraxia:conversation:can-continue-reporter', 'Research', 'session-a'],
     ['ataraxia:conversation:export-to-clipboard', 'Research', 'session-a', 'json'],
     ['ataraxia:conversation:copy-code-blocks', '```ts\nconst x = 1;\n```'],
@@ -249,6 +268,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:conversation:add-request', 'Research', 'session-a', 'Help'],
     ['ataraxia:conversation:set-candidate-favorite', 'Research', 'session-a', 'request', 'candidate', true],
     ['ataraxia:conversation:set-entry-visibility', 'Research', 'session-a', 0, 'user_query', 'Help', false],
+    ['ataraxia:conversation:set-user-query', 'Research', 'session-a', 0, 'Help', 'Edited help'],
     ['ataraxia:conversation:select-candidate', 'Research', 'session-a', 2, 'request', 'candidate'],
     ['ataraxia:conversation:workspace-artifacts', 'Research', 'session-a', 2, 'candidate'],
     ['ataraxia:conversation:read-workspace-artifact', 'Research', 'session-a', 2, 'candidate', 'result.md'],
@@ -261,6 +281,10 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:temporary-chat:cancel', 'operation'],
     ['ataraxia:conversation:run-workflow', 'Research', 'session-a', 'Help', referencePaths, referenceHashes],
     ['ataraxia:conversation:run-workflow', 'Research', 'session-a', 'Inspect', undefined, undefined, false, true],
+    ['ataraxia:conversation:run-workflow', 'Research', 'session-a', 'Inspect media', undefined, undefined, false, false, mediaPaths],
+    ['ataraxia:conversation:run-workflow', 'Research', 'session-a', 'Latest query', undefined, undefined, false, false, undefined, regeneration],
+    ['ataraxia:conversation:run-workflow', 'Research', 'session-a', 'Stop test', undefined, undefined, false, false, undefined, undefined, workflowOperationId],
+    ['ataraxia:conversation:stop-workflow', workflowOperationId],
     ['ataraxia:conversation:refinement-preview', refinementInput],
     ['ataraxia:conversation:refinement-accept', { preview_id: 'preview' }, 'Edited'],
     ['ataraxia:conversation:refinement-cancel', { preview_id: 'preview' }],
@@ -324,6 +348,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:models:save-parameter-preset-import', 'review', []],
     ['ataraxia:models:cancel-parameter-preset-import', 'review'],
     ['ataraxia:ui:get-locale'],
+    ['ataraxia:ui:copy-status', '保存しました。'],
     ['ataraxia:gui-theme:get'],
     ['ataraxia:gui-theme:set', 'dark'],
     ['ataraxia:gui-display:get'],
@@ -338,6 +363,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:quick-requests:get-variables', '{{project}}'],
     ['ataraxia:quick-requests:expand', 'x', {}, {}],
     ['ataraxia:prompt-components:preview-import', 'project', 'Research'],
+    ['ataraxia:prompt-components:prepare-edit', promptEdit],
     ['ataraxia:prompt-components:save-import', promptSave],
     ['ataraxia:prompt-versions:list', versionInput],
     ['ataraxia:prompt-versions:save', versionInput],
@@ -362,7 +388,10 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:agent-profiles:set-project', 'Research', 'writer'],
     ['ataraxia:agent-profiles:resolve', 'Research', 'session-a'],
   ]);
-  assert.equal(Object.keys(bridge).join(','), 'projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,agentProfiles,jsonRepair');
+  assert.equal(Object.keys(bridge).join(','), 'projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,agentProfiles,jsonRepair');
+  assert.deepEqual(Object.keys(bridge.responseRefinements), ['get', 'set']);
+  assert.equal(await bridge.responseRefinements.get('Research'), 'Research');
+  assert.equal(await bridge.responseRefinements.set('Research', []), 'Research');
   assert.deepEqual(Object.keys(bridge.configuration), ['get', 'set', 'reset']);
   assert.deepEqual(Object.keys(bridge.diagnostics), ['openLogDirectory']);
   assert.deepEqual(Object.keys(bridge.promptAutocomplete), ['suggest', 'cancel']);
@@ -377,7 +406,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   unsubscribeRepair();
   assert.equal(listeners.has('ataraxia:json-repair:request'), false);
   assert.deepEqual(Object.keys(bridge.agentProfiles), ['list', 'preview', 'save', 'getSessionSelection', 'previewSillyTavernImport', 'previewOpenWebUiSkillsImport', 'saveImport', 'setDefault', 'setSession', 'setProject', 'resolve']);
-  assert.deepEqual(Object.keys(bridge.models), ['selectKoboldCppBuild', 'installKoboldCpp', 'startKoboldCpp', 'stopKoboldCpp', 'getKoboldCppStatus', 'selectKoboldCppModelFile', 'listKoboldCppModelFiles', 'selectInstalledKoboldCppModelFile', 'getSettings', 'updateSettings', 'createProfile', 'updateProfile', 'deleteProfile', 'testConnection', 'getParameterPresets', 'getSessionParameterPreset', 'setSessionParameterPreset', 'selectParameterPreset', 'createParameterPreset', 'saveParameterPreset', 'renameParameterPreset', 'deleteParameterPreset', 'previewParameterPresetImport', 'saveParameterPresetImport', 'cancelParameterPresetImport']);
+  assert.deepEqual(Object.keys(bridge.models), ['selectKoboldCppBuild', 'installKoboldCpp', 'startKoboldCpp', 'stopKoboldCpp', 'getKoboldCppStatus', 'onKoboldCppStatusChanged', 'selectKoboldCppModelFile', 'listKoboldCppModelFiles', 'selectInstalledKoboldCppModelFile', 'getSettings', 'updateSettings', 'createProfile', 'updateProfile', 'deleteProfile', 'testConnection', 'getParameterPresets', 'getSessionParameterPreset', 'setSessionParameterPreset', 'selectParameterPreset', 'createParameterPreset', 'saveParameterPreset', 'renameParameterPreset', 'deleteParameterPreset', 'previewParameterPresetImport', 'saveParameterPresetImport', 'cancelParameterPresetImport']);
   assert.deepEqual(Object.keys(bridge.mcpServers), ['list', 'update', 'setCredential', 'getCredentialStatus', 'deleteCredential',
     'beginOAuth', 'completeOAuth', 'cancelOAuth', 'getOAuthStatus', 'disconnectOAuth', 'discoverTools', 'discoverResources',
     'readResource', 'discoverPrompts', 'getPrompt', 'callTool', 'cancelToolCall']);
@@ -385,7 +414,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.webResearch), ['getSettings', 'updateSettings', 'search', 'readPage']);
   assert.deepEqual(Object.keys(bridge.media), ['pickWorkspaceFile', 'captionImage', 'transcribeAudio']);
   assert.deepEqual(Object.keys(bridge.sessions), ['list', 'getSummary', 'saveSummary', 'generateSummary', 'cancelSummary', 'restorePreviousSummary', 'getBranchNavigation', 'search', 'recent', 'create', 'rename', 'delete', 'branch', 'setTags', 'setStatus', 'setPriority', 'setPinned', 'setArchived', 'setUnread', 'listCheckpoints', 'createCheckpoint', 'restoreCheckpoint', 'deleteCheckpoint', 'getSnapshotStorage', 'cleanupSnapshotOrphans', 'getCommandApprovals', 'updateCommandApprovals']);
-  assert.deepEqual(Object.keys(bridge.conversation), ['get', 'countBodyTokens', 'searchRelated', 'canContinueReporter', 'exportToClipboard', 'copyCodeBlocks', 'saveToFile', 'importIntoProject', 'completeImport', 'cancelImport', 'addRequest', 'setCandidateFavorite', 'setEntryVisibility', 'selectCandidate', 'listWorkspaceArtifacts', 'readWorkspaceArtifact', 'compareModels', 'cancelModelComparison', 'translateMessage', 'cancelTranslation', 'runWorkflow', 'previewRefinement', 'acceptRefinement', 'cancelRefinement']);
+  assert.deepEqual(Object.keys(bridge.conversation), ['get', 'countBodyTokens', 'searchRelated', 'cancelRelatedSearch', 'canContinueReporter', 'exportToClipboard', 'copyCodeBlocks', 'saveToFile', 'importIntoProject', 'completeImport', 'cancelImport', 'addRequest', 'setCandidateFavorite', 'setEntryVisibility', 'setUserQuery', 'selectCandidate', 'listWorkspaceArtifacts', 'readWorkspaceArtifact', 'compareModels', 'cancelModelComparison', 'translateMessage', 'cancelTranslation', 'runWorkflow', 'stopWorkflow', 'previewRefinement', 'acceptRefinement', 'cancelRefinement']);
   assert.deepEqual(Object.keys(bridge.workspaceReferences), ['pick']);
   assert.deepEqual(Object.keys(bridge.temporaryChat), ['turn', 'cancel']);
   assert.deepEqual(Object.keys(bridge.commands), ['getPolicy', 'updatePolicy']);
@@ -393,9 +422,9 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     'list', 'create', 'rename', 'delete', 'getSettings',
   ]);
   assert.deepEqual(Object.keys(bridge.guiTheme), ['get', 'set', 'getDisplaySettings', 'setDisplaySettings', 'onSystemChanged']);
-  assert.deepEqual(Object.keys(bridge.ui), ['getLocale', 'getCoreWorkflowEnabled', 'setCoreWorkflowEnabled', 'onMenuKeyboardShortcuts']);
+  assert.deepEqual(Object.keys(bridge.ui), ['getLocale', 'copyStatus', 'getCoreWorkflowEnabled', 'setCoreWorkflowEnabled', 'onMenuKeyboardShortcuts']);
   assert.deepEqual(Object.keys(bridge.quickRequests), ['get', 'set', 'previewImport', 'getVariables', 'expand']);
-  assert.deepEqual(Object.keys(bridge.promptComponents), ['previewImport', 'saveImport']);
+  assert.deepEqual(Object.keys(bridge.promptComponents), ['prepareEdit', 'previewImport', 'saveImport']);
   assert.deepEqual(Object.keys(bridge.promptVersions), ['list', 'save', 'restore']);
   assert.deepEqual(Object.keys(bridge.mstyPrompts), ['previewImport', 'saveImport']);
   assert.deepEqual(Object.keys(bridge.knowledgeNotes), ['prepareEdit', 'previewImport', 'saveImport']);

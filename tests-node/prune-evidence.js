@@ -2,6 +2,7 @@ import { lstat, readdir, readFile, realpath, rmdir, unlink } from 'node:fs/promi
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isOwnedLayoutEvidencePair, planEvidenceRetention } from '../src/domain/evidence-retention.js';
+import { collectEvidenceReferences } from './evidence-reference-scan.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
@@ -31,19 +32,13 @@ async function collectSourceFiles(directory, result = []) {
 async function collectReferencedNames() {
   const sourcePaths = [path.join(repositoryRoot, 'README.md'), path.join(repositoryRoot, 'package.json')];
   for (const name of sourceRoots) sourcePaths.push(...await collectSourceFiles(path.join(repositoryRoot, name)));
-  const referenced = new Set();
   let evidenceNames = [];
   try {
     evidenceNames = (await readdir(evidenceDirectory, { withFileTypes: true }))
       .filter((entry) => entry.isFile() && !entry.isSymbolicLink()).map((entry) => entry.name);
   } catch (error) { if (error?.code !== 'ENOENT') throw error; }
-  for (const sourcePath of sourcePaths) {
-    const info = await lstat(sourcePath);
-    if (!info.isFile() || info.isSymbolicLink() || info.size > 8_388_608) continue;
-    const text = await readFile(sourcePath, 'utf8');
-    for (const name of evidenceNames) if (text.includes(name)) referenced.add(name);
-  }
-  return referenced;
+  return collectEvidenceReferences(sourcePaths, evidenceNames, { inspect: lstat,
+    read: (sourcePath) => readFile(sourcePath, 'utf8') });
 }
 
 let evidenceRootRealPath;

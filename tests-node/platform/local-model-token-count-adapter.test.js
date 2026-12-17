@@ -33,15 +33,40 @@ test('counts text prompts and accepts token array responses', async () => {
   assert.equal(await count({ ...config, token_count_response_field: 'tokens' }, 'hello'), 3);
 });
 
+test('コンテキストを超える入力でも有界な大きいtokenizer応答から実際の数を取得する', async () => {
+  const tokens = Array.from({ length: 14_000 }, () => 123456);
+  const count = createLocalModelTokenCountAdapter({ fetchImpl: async () => response({ tokens }) });
+  assert.equal(await count({ ...config, token_count_response_field: 'tokens' }, 'long prompt'), tokens.length);
+  const bounded = createLocalModelTokenCountAdapter({ maxResponseBytes: 100, fetchImpl: async () => response({ tokens }) });
+  await assert.rejects(bounded({ ...config, token_count_response_field: 'tokens' }, 'long prompt'), /size limit/u);
+});
+
 test('retries transient tokenizer failure with bounded delays', async () => {
-  let calls = 0;
+  const requests = [];
   const delays = [];
+  const timeouts = [];
+  const originalTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (milliseconds) => { timeouts.push(milliseconds); return originalTimeout(milliseconds); };
+  const messages = [
+    { role: 'system', content: 'System: retain all instructions.' },
+    { role: 'user', content: '日本語の依頼\nwith a second line' },
+  ];
   const count = createLocalModelTokenCountAdapter({
-    fetchImpl: async () => { calls += 1; if (calls < 3) throw new Error('offline'); return response({ value: 8 }); },
+    timeoutMs: 12_345,
+    fetchImpl: async (url, init) => {
+      requests.push({ url, body: init.body, signal: init.signal });
+      if (requests.length < 3) throw new Error('offline');
+      return response({ value: 8 });
+    },
     sleepImpl: async (ms) => delays.push(ms),
   });
-  assert.equal(await count(config, 'prompt'), 8);
-  assert.equal(calls, 3);
+  try { assert.equal(await count(config, messages), 8); }
+  finally { AbortSignal.timeout = originalTimeout; }
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests.map(({ body }) => body), Array(3).fill(JSON.stringify({ messages })),
+    'retryは最初のmessages payloadをbyte単位でそのまま再送する');
+  assert.deepEqual(timeouts, [12_345, 12_345, 12_345], '各試行へ設定上限のtimeoutを渡す');
+  assert.ok(requests.every(({ signal }) => signal instanceof AbortSignal));
   assert.deepEqual(delays, [200, 500]);
 });
 

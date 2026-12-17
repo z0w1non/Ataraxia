@@ -24,6 +24,7 @@ test('HTML操作要素は要素型に対応するAtaraxiaコントロールク�
 
 test('動的に作るHTML操作要素は共有コントロール生成Adapterを経由する', () => {
   for (const source of sources) {
+    assert.doesNotMatch(source, /\bnew\s+Option\s*\(/u, '選択肢も共有コントロール生成Adapterを経由してください');
     assert.doesNotMatch(source, /document\.createElement\('(button|input|select|textarea|dialog|fieldset)'\)/u,
       '操作要素を直接生成せず、共通クラスを設定するAdapterを使ってください');
     assert.match(source, /createUiControlElement/u,

@@ -3,7 +3,7 @@ const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
 const manifestPattern = /^snapshot-completed-\d{8}-[a-f0-9]{32}\.json$/u;
 
 export function createResponseCandidateSelectionApplication({ getConversation, resolveSessionPath,
-  restoreTurnSnapshot, isSessionBusy = () => false } = {}) {
+  restoreTurnSnapshot, selectImportedCandidate, isSessionBusy = () => false } = {}) {
   if (typeof getConversation !== 'function' || typeof resolveSessionPath !== 'function'
       || typeof restoreTurnSnapshot !== 'function' || typeof isSessionBusy !== 'function') {
     throw new TypeError('Response candidate selection requires conversation, path, snapshot and activity ports.');
@@ -27,6 +27,15 @@ export function createResponseCandidateSelectionApplication({ getConversation, r
       const conversation = await getConversation(projectName, sessionId);
       const latestIndex = conversation?.entries?.findLastIndex((entry) => entry?.kind === 'user_query') ?? -1;
       const source = conversation?.entries?.[entryIndex];
+      if (source?.kind === 'assistant_report' && source.imported === true && source.entry_id === requestId) {
+        const matches = source.response_candidates?.filter((candidate) => candidate.id === candidateId) ?? [];
+        if (matches.length !== 1 || typeof matches[0].response_text !== 'string' || !matches[0].response_text.trim()) {
+          throw Object.assign(new RangeError('The imported response candidate does not exist.'), { code: 'RESPONSE_CANDIDATE_NOT_FOUND' });
+        }
+        if (typeof selectImportedCandidate !== 'function') throw new TypeError('Imported candidate selection port is unavailable.');
+        await selectImportedCandidate(projectName, sessionId, entryIndex, requestId, source.body, candidateId);
+        return { status: 'selected', candidateId, snapshot_stage: null };
+      }
       if (entryIndex !== latestIndex || source?.kind !== 'user_query' || source.entry_id !== requestId
           || source.turn_status !== 'completed') {
         throw Object.assign(new Error('The response candidate request is no longer current.'), { code: 'RESPONSE_CANDIDATE_STALE' });

@@ -5,8 +5,16 @@ import {
 } from '../domain/workflow-model.js';
 import { assertCoreWorkflowMatchesRequest, getExpectedCoreWorkflowRoles } from '../domain/core-workflow-intent.js';
 import { createExecutorOutputSchema } from '../domain/executor-output-schema.js';
+import { createVerifierOutputSchema } from '../domain/verifier-output-schema.js';
 import { enterReporterContinuation } from '../domain/reporter-continuation.js';
 import { createPromptInspectionTokenCounter } from './prompt-inspection-application.js';
+import { getRequiredArtifactContract } from '../domain/workspace-artifact-contract.js';
+import { getVerificationCriteria, checkVerificationEvidence } from '../domain/verification-criteria.js';
+import { getCurrentWorkspaceChanges } from '../domain/workspace-change-evidence.js';
+import { assertReporterEvidence, resolveReporterLanguage, createReporterEvidenceFallback } from '../domain/reporter-evidence.js';
+import { normalizeReadOnlyReviewReport, normalizeReviewImprovementReport } from '../domain/read-only-review-report.js';
+import { normalizeIncompleteReporter } from '../domain/incomplete-reporter.js';
+import { isModelRejectionCategory } from '../domain/model-rejection-category.js';
 
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
@@ -23,7 +31,7 @@ function validateDependencies({ executeRole, saveTask, saveState, maxWorkflowRol
   if (typeof now !== 'function') throw new TypeError('Workflow execution requires a clock.');
 }
 
-async function compressAccumulatedContext({ config, task, state, roles, executeRole, countTokens, saveState, saveContext }) {
+async function compressAccumulatedContext({ config, task, state, roles, executeRole, countTokens, saveState, saveContext, signal }) {
   const settings = config.context_compression;
   if (settings?.enabled !== true) return;
   const triggerTokens = settings.trigger_tokens;
@@ -48,14 +56,16 @@ async function compressAccumulatedContext({ config, task, state, roles, executeR
       goal: task.goal,
       context: task.context ?? '',
       constraints: Array.isArray(task.constraints) ? structuredClone(task.constraints) : [],
-      latest_stage: state.history.at(-1)?.phase ?? '',
+      latest_stage: state.history.filter((entry) => entry.status !== 'running' && entry.status !== 'failed').at(-1)?.phase ?? '',
       results: structuredClone(state.results),
       target_tokens: targetTokens,
       user_output_language: config.user_output_language ?? 'Japanese',
       internal_language: 'English',
     },
     config: structuredClone(config),
+    ...(signal ? { signal } : {}),
   });
+  signal?.throwIfAborted();
   state.context_summary = structuredClone(result);
   await saveState(structuredClone(state), saveContext);
 }
@@ -82,16 +92,21 @@ function initialState(previousState, workflow, continueReporter = false, resume 
   return base;
 }
 
-function getPhaseInput(task, state, phase, roleId) {
+function getPhaseInput(task, state, phase, roleId, workspaceMedia = []) {
   const completed = state.history.filter((entry) => entry.status !== 'running' && entry.status !== 'failed');
   const latest = completed.at(-1) ?? null;
   let phaseData = latest?.result ?? null;
-  if (latest && (Array.isArray(latest.files_changed) || Array.isArray(latest.commands_run))) {
+  if (latest && (Array.isArray(latest.files_changed) || Array.isArray(latest.file_operations) || Array.isArray(latest.commands_run))) {
     phaseData = {
       result: latest.result,
       commands_run: latest.commands_run ?? [],
       files_changed: latest.files_changed ?? [],
+      file_operations: latest.file_operations ?? [],
     };
+  }
+  if (roleId === 'verifier') {
+    const { operations, changed } = getCurrentWorkspaceChanges(state.history);
+    phaseData = { ...(phaseData ?? {}), files_changed: [...changed], file_operations: operations };
   }
   return {
     goal: task.goal,
@@ -100,16 +115,22 @@ function getPhaseInput(task, state, phase, roleId) {
     cycle: state.cycle,
     phase,
     phase_data: phaseData,
+    ...(roleId === 'verifier' ? { required_verification_criteria: getVerificationCriteria(state.history, task) } : {}),
     ...(roleId === 'executor' ? {
-      required_artifact_headings: [],
-      required_artifact_paths: [],
-      required_artifact_max_lines: 0,
+      required_generation_criteria: getVerificationCriteria(state.history, task),
+      required_artifact_headings: getRequiredArtifactContract(task).headings,
+      required_artifact_paths: getRequiredArtifactContract(task).paths,
+      required_artifact_actions: getRequiredArtifactContract(task).pathActions,
+      required_artifact_max_lines: getRequiredArtifactContract(task).maxLines,
+      required_artifact_bullet_labels: getRequiredArtifactContract(task).bulletLabels,
+      required_artifact_bullet_count: getRequiredArtifactContract(task).bulletCount,
+      required_artifact_bullets_per_heading: getRequiredArtifactContract(task).bulletsPerHeading,
     } : {}),
     latest_stage: latest?.phase ?? '',
     results: structuredClone(state.results),
     workspace_root: '.',
     workspace_files: [],
-    workspace_media: [],
+    workspace_media: structuredClone(workspaceMedia),
     available_next_stages: [],
     allowed_commands: [],
     context_summary: state.context_summary ?? null,
@@ -141,19 +162,28 @@ function writeDiagnostic(writer, event, workflowRunId, details) {
 
 export function createWorkflowExecutionApplication(dependencies) {
   validateDependencies(dependencies ?? {});
-  const { executeRole, saveTask, saveState, commitStageResult, maxWorkflowRoles, getMaxWorkflowRoles, createRequestId, now, countTokens } = dependencies;
+  const { executeRole, saveTask, saveState, commitStageResult, maxWorkflowRoles, getMaxWorkflowRoles, createRequestId, now, monotonicNow, countTokens } = dependencies;
   const activeSessions = new Set();
 
   return async function executeWorkflow({ projectName = '', sessionId, task, state: priorState, request, config = {}, referenceAttachments,
-    conversationMessages = [], workflowRunId, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent } = {}) {
+    mediaAttachments, conversationMessages = [], workflowRunId, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent, signal } = {}) {
     if (typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)) throw new TypeError('Workflow session ID is invalid.');
     if (task === null || typeof task !== 'object' || Array.isArray(task)
         || !Array.isArray(task.roles) || !task.workflow || !Array.isArray(task.workflow.stages)) {
       throw new TypeError('Workflow execution requires a valid task definition.');
     }
     if (typeof request !== 'string' || !request.trim()) throw new TypeError('Workflow request must contain text.');
+    if (mediaAttachments !== undefined && (!Array.isArray(mediaAttachments) || mediaAttachments.length > 16
+        || mediaAttachments.some((path) => typeof path !== 'string' || !path.trim()))) {
+      throw Object.assign(new TypeError('Workflow media attachment paths are invalid.'), { code: 'WORKSPACE_MEDIA_PATHS_INVALID' });
+    }
+    if (continueReporter && mediaAttachments?.length) {
+      throw Object.assign(new Error('Reporter continuation does not accept media attachments.'), { code: 'REPORTER_CONTINUATION_ATTACHMENTS_FORBIDDEN' });
+    }
     if (typeof continueReporter !== 'boolean') throw new TypeError('Reporter continuation flag must be boolean.');
     if (typeof resume !== 'boolean') throw new TypeError('Workflow resume flag must be boolean.');
+    if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('Workflow signal must be an AbortSignal.');
+    signal?.throwIfAborted();
     if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
       throw new TypeError('Prompt inspection observer must be a function.');
     }
@@ -177,9 +207,44 @@ export function createWorkflowExecutionApplication(dependencies) {
     try {
       const saveContext = Object.freeze({ projectName, sessionId });
       let currentTask = structuredClone(task);
-      if (!continueReporter) currentTask.goal = request;
       if (resume && currentTask.goal !== request) {
         throw Object.assign(new Error('A resumed workflow must use the request persisted in its task.'), { code: 'WORKFLOW_RESUME_REQUEST_MISMATCH' });
+      }
+      const legacyMedia = !continueReporter && mediaAttachments === undefined && currentTask.request_media_paths === undefined;
+      const selectedMedia = mediaAttachments === undefined
+        ? (continueReporter || currentTask.request_media_paths === undefined || currentTask.goal !== request ? [] : currentTask.request_media_paths) : mediaAttachments;
+      if (!Array.isArray(selectedMedia) || selectedMedia.length > 16
+          || selectedMedia.some((path) => typeof path !== 'string' || !path.trim())) {
+        throw Object.assign(new TypeError('Saved workspace media paths are invalid.'), { code: 'WORKSPACE_MEDIA_PATHS_INVALID' });
+      }
+      if ((selectedMedia.length && typeof dependencies.prepareRoleMedia !== 'function')
+          || (legacyMedia && typeof dependencies.prepareLegacyRoleMedia !== 'function')) {
+        throw Object.assign(new Error('Workspace media preparation is unavailable.'), { code: 'WORKSPACE_MEDIA_READER_UNAVAILABLE' });
+      }
+      const preparedMediaForRequest = legacyMedia
+        ? await dependencies.prepareLegacyRoleMedia({ projectName, sessionId, task: structuredClone(currentTask) })
+        : selectedMedia.length && typeof dependencies.prepareRoleMedia === 'function'
+        ? await dependencies.prepareRoleMedia({ projectName, sessionId, task: structuredClone(currentTask),
+          paths: structuredClone(selectedMedia) }) : [];
+      if (!Array.isArray(preparedMediaForRequest)) {
+        throw new TypeError('Workspace media preparation returned an invalid value.');
+      }
+      const workspaceMediaMetadata = preparedMediaForRequest.map(({ path, mime_type, sha256, byte_length }) =>
+        ({ path, mime_type, sha256, byte_length }));
+      if (!continueReporter && referenceAttachments === undefined && (resume || currentTask.goal === request)
+          && Array.isArray(currentTask.request_reference_paths) && currentTask.request_reference_paths.length) {
+        referenceAttachments = { paths: structuredClone(currentTask.request_reference_paths),
+          expectedSourceHashes: structuredClone(currentTask.request_reference_hashes ?? {}) };
+      }
+      if (!continueReporter) {
+        if (mediaAttachments !== undefined || (!legacyMedia && currentTask.request_media_paths !== undefined)) {
+          currentTask.request_media_paths = structuredClone(selectedMedia);
+        }
+        if (!resume && currentTask.goal !== request && referenceAttachments === undefined) {
+          if (currentTask.request_reference_paths !== undefined) currentTask.request_reference_paths = [];
+          if (currentTask.request_reference_hashes !== undefined) currentTask.request_reference_hashes = {};
+        }
+        currentTask.goal = request;
       }
       let currentState = initialState(priorState, currentTask.workflow, continueReporter, resume);
       if (continueReporter) {
@@ -191,6 +256,7 @@ export function createWorkflowExecutionApplication(dependencies) {
       await saveState(structuredClone(currentState), saveContext);
 
       for (let step = 0; step < stepLimit; step += 1) {
+        signal?.throwIfAborted();
         if (currentState.phase === currentTask.workflow.terminal_state) break;
         const stage = getWorkflowStage(currentTask.workflow, currentState.phase);
         if (!stage) throw new Error(`Workflow stage '${currentState.phase}' is not defined.`);
@@ -212,18 +278,20 @@ export function createWorkflowExecutionApplication(dependencies) {
           { role: stage.role, phase: stage.id });
         try {
           const inspectTokens = onPromptInspectionEvent && typeof countTokens === 'function'
-            ? createPromptInspectionTokenCounter({ countTokens, onPromptInspectionEvent }) : countTokens;
+            ? createPromptInspectionTokenCounter({ countTokens, onPromptInspectionEvent, now: monotonicNow }) : countTokens;
           await compressAccumulatedContext({ config, task: currentTask, state: currentState,
             roles: currentTask.roles, executeRole,
             countTokens: inspectTokens ? (countConfig, value) => inspectTokens(countConfig, value,
               { phase: stage.id, role: stage.role }) : undefined,
-            saveState, saveContext });
-          const baseInput = getPhaseInput(currentTask, currentState, stage.id, stage.role);
+            saveState, saveContext, signal });
+          signal?.throwIfAborted();
+          const baseInput = getPhaseInput(currentTask, currentState, stage.id, stage.role, workspaceMediaMetadata);
           const allowedCommands = stage.role === 'executor'
             ? (typeof dependencies.getAllowedCommands === 'function'
               ? await dependencies.getAllowedCommands(structuredClone(currentTask)) : [])
             : [];
-          if (stage.role === 'executor') baseInput.allowed_commands = structuredClone(allowedCommands);
+          if (stage.role === 'executor') baseInput.allowed_commands = allowedCommands.map(
+            ({ id, executable, arguments_regex }) => ({ id, executable, arguments_regex }));
           const input = typeof dependencies.prepareRoleInput === 'function'
             ? await dependencies.prepareRoleInput({ projectName, sessionId, task: structuredClone(currentTask),
               state: structuredClone(currentState), stage: structuredClone(stage), input: baseInput,
@@ -234,13 +302,64 @@ export function createWorkflowExecutionApplication(dependencies) {
               task: structuredClone(currentTask), stage: structuredClone(stage), result: structuredClone(candidate),
               state: structuredClone(currentState) })
             : undefined;
+          const validateVerifierOutput = stage.role === 'verifier' ? async (candidate) => {
+            if (candidate?.verified !== true) return;
+            const missing = checkVerificationEvidence(getVerificationCriteria(currentState.history, currentTask),
+              Array.isArray(candidate.evidence) ? candidate.evidence : []);
+            if (missing.length) throw Object.assign(new Error(`Provide exactly one evidence entry beginning with [ID] for each required criterion. Correct missing, duplicate or unknown IDs: ${missing.join(', ')}.`), {
+              code: 'VERIFIER_CRITERION_EVIDENCE_MISSING', criterionIds: missing,
+            });
+          } : undefined;
+          const reporterLanguage = stage.role === 'reporter'
+            ? resolveReporterLanguage(currentTask, config.user_output_language ?? 'Japanese') : undefined;
+          const validateReporterOutput = stage.role === 'reporter' ? (candidate) => {
+            const bounded = normalizeIncompleteReporter(candidate, currentTask, currentState, reporterLanguage);
+            const report = bounded === candidate
+              ? normalizeReviewImprovementReport(normalizeReadOnlyReviewReport(bounded, currentTask, currentState, input.workspace_files, reporterLanguage),
+                currentTask, currentState, input.workspace_files, reporterLanguage) : bounded;
+            const validation = assertReporterEvidence(report, currentState, reporterLanguage, currentTask);
+            return validation?.normalizedResult ? validation : report === candidate ? validation : { normalizedResult: report };
+          } : undefined;
+          signal?.throwIfAborted();
           let result = await executeRole({ role: structuredClone(role), availableRoles: structuredClone(currentTask.roles), input,
-            conversationMessages: structuredClone(conversationMessages), config: structuredClone(config),
+            conversationMessages: structuredClone(conversationMessages),
+            config: structuredClone(reporterLanguage ? { ...config, user_output_language: reporterLanguage } : config),
+            ...(signal ? { signal } : {}),
+            ...(continueReporter ? { trailingUserMessage: request } : {}),
             phase: stage.id, ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
-            ...(validateExecutorOutput ? { validateResult: validateExecutorOutput } : {}),
-            ...(stage.role === 'executor' ? { outputSchema: createExecutorOutputSchema(role.output_schema, allowedCommands) } : {}),
-            ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, effectiveMaxWorkflowRoles) } : {}) });
-          let stageCommit = { files_changed: [], commands_run: [] };
+            onValidationRejection: ({ category, attempt, validationCode, validationStage, criterionIds,
+              expectedCount, actualCount, duplicateCount }) => {
+              if (isModelRejectionCategory(category)
+                  && Number.isSafeInteger(attempt) && attempt >= 0) {
+                writeDiagnostic(dependencies.writeDiagnostic, 'model_validation_rejected', workflowRunId, { role: stage.role, category, attempt,
+                  ...(typeof validationCode === 'string' && /^[A-Z0-9_-]{1,64}$/u.test(validationCode) ? { validation_code: validationCode } : {}),
+                  ...(typeof validationStage === 'string' && /^[a-z][a-z0-9_]{0,63}$/u.test(validationStage) ? { validation_stage: validationStage } : {}),
+                  ...(Number.isSafeInteger(expectedCount) && expectedCount >= 0 ? { expected_count: expectedCount } : {}),
+                  ...(Number.isSafeInteger(actualCount) && actualCount >= 0 ? { actual_count: actualCount } : {}),
+                  ...(Number.isSafeInteger(duplicateCount) && duplicateCount >= 0 ? { duplicate_count: duplicateCount } : {}),
+                  ...(Array.isArray(criterionIds) && criterionIds.every((id) => typeof id === 'string'
+                    && (/^(?:request|plan)-criterion-\d+$/u.test(id) || id === 'invalid-evidence'))
+                    ? { criterion_ids: criterionIds.slice(0, 32) } : {}) });
+              }
+            },
+            ...(validateExecutorOutput || validateVerifierOutput || validateReporterOutput
+              ? { validateResult: validateExecutorOutput ?? validateVerifierOutput ?? validateReporterOutput } : {}),
+            ...(stage.role === 'reporter' ? { createFallbackResult: () => createReporterEvidenceFallback(currentState, reporterLanguage) } : {}),
+            ...(stage.role === 'executor' ? { outputSchema: createExecutorOutputSchema(role.output_schema, allowedCommands,
+              getRequiredArtifactContract(currentTask), input.workspace_files ?? []) } : {}),
+            ...(stage.role === 'verifier' ? { outputSchema: createVerifierOutputSchema(role.output_schema,
+              getVerificationCriteria(currentState.history, currentTask)) } : {}),
+            ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, effectiveMaxWorkflowRoles,
+              input.required_workflow_roles) } : {}),
+            ...(preparedMediaForRequest.length ? { workspaceMedia: structuredClone(preparedMediaForRequest) } : {}) });
+          signal?.throwIfAborted();
+          if (stage.role === 'verifier' && typeof dependencies.validateVerifierResult === 'function') {
+            result = await dependencies.validateVerifierResult({ projectName, sessionId,
+              task: structuredClone(currentTask), stage: structuredClone(stage), state: structuredClone(currentState),
+              input: structuredClone(input), result: structuredClone(result),
+              language: resolveReporterLanguage(currentTask, config.user_output_language ?? 'Japanese') });
+          }
+          let stageCommit = { files_changed: [], file_operations: [], commands_run: [] };
           if (stage.role === 'core') {
             assertCoreWorkflowMatchesRequest(currentTask.goal, result,
               currentTask.roles.filter((candidate) => !internalRoleIds.has(candidate.id)).map((candidate) => candidate.id));
@@ -270,15 +389,19 @@ export function createWorkflowExecutionApplication(dependencies) {
             const validation = await dependencies.validateStageResult({ projectName, sessionId,
               task: structuredClone(currentTask), stage: structuredClone(stage), result: structuredClone(result),
               state: structuredClone(currentState) });
+            signal?.throwIfAborted();
             stageCommit = await commitStageResult({ task: structuredClone(currentTask), stage: structuredClone(stage),
-              result: structuredClone(result), state: structuredClone(currentState), validation });
-            if (!stageCommit || !Array.isArray(stageCommit.files_changed) || !Array.isArray(stageCommit.commands_run)) {
+              result: structuredClone(result), state: structuredClone(currentState), validation, ...(signal ? { signal } : {}) });
+            signal?.throwIfAborted();
+            if (!stageCommit || !Array.isArray(stageCommit.files_changed) || !Array.isArray(stageCommit.commands_run)
+                || (stageCommit.file_operations !== undefined && !Array.isArray(stageCommit.file_operations))) {
               throw new TypeError('Executor commit adapter returned an invalid result.');
             }
           }
           entry.status = 'complete';
           entry.result = structuredClone(result);
           entry.files_changed = structuredClone(stageCommit.files_changed);
+          entry.file_operations = structuredClone(stageCommit.file_operations ?? []);
           entry.commands_run = structuredClone(stageCommit.commands_run);
           const completedStage = getWorkflowStage(currentTask.workflow, stage.id);
           currentState = nextWorkflowState(currentState, currentTask.workflow, completedStage, result);
@@ -319,10 +442,22 @@ export function createWorkflowExecutionApplication(dependencies) {
   };
 }
 
-function coreOutputSchema(source, maximum) {
+function coreOutputSchema(source, maximum, requiredRoles = []) {
   const schema = structuredClone(source);
   const roles = schema?.properties?.workflow?.properties?.roles;
   if (!roles || roles.type !== 'array') throw new TypeError('Core output schema must define workflow.roles as an array.');
-  roles.maxItems = maximum;
+  if (!Array.isArray(requiredRoles) || requiredRoles.some((role) => typeof role !== 'string' || !role.trim())
+      || new Set(requiredRoles).size !== requiredRoles.length) {
+    throw new TypeError('Core required workflow roles must be unique nonempty IDs.');
+  }
+  roles.maxItems = requiredRoles.length > 0 && requiredRoles.length <= maximum ? requiredRoles.length : maximum;
+  if (requiredRoles.length > 0) {
+    const roleSchema = roles.items?.properties?.role;
+    if (!roleSchema || roleSchema.type !== 'string') {
+      throw new TypeError('Core output schema must define workflow.roles[].role as a string.');
+    }
+    roleSchema.enum = [...requiredRoles];
+    if (requiredRoles.length <= maximum) roles.minItems = requiredRoles.length;
+  }
   return schema;
 }

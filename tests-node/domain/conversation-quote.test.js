@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createConversationQuoteInsertion } from '../../src/domain/conversation-quote.js';
+import { createConversationQuoteInsertion, resolveConversationQuoteSelection } from '../../src/domain/conversation-quote.js';
+
+test('本文選択で入力欄の選択位置が変わっても同じ下書きの記録位置を使う', () => {
+  const saved = { draftText: 'draft', selectionStart: 3, selectionLength: 2 };
+  assert.deepEqual(resolveConversationQuoteSelection(saved, 'draft', 0, 0), saved);
+  assert.deepEqual(resolveConversationQuoteSelection(saved, 'new', 1, 0),
+    { draftText: 'new', selectionStart: 1, selectionLength: 0 });
+  assert.deepEqual(resolveConversationQuoteSelection(undefined, 'draft', 2, 3),
+    { draftText: 'draft', selectionStart: 2, selectionLength: 1 });
+});
 
 test('複数行選択をMarkdown引用へ変換しComposerの前後を保持する', () => {
   const draft = 'Keep this sentence.\nAnd keep this ending.';

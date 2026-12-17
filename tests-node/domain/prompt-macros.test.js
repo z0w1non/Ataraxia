@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPromptMacroContext, expandPromptMacros, expandPromptComponentMacros } from '../../src/domain/prompt-macros.js';
 
+test('プロンプトマクロは明示された日時を要求する', () => {
+  assert.throws(() => createPromptMacroContext({ project: 'A', session: 'B', request: 'C' }), /clock/i);
+});
+
 test('expands supported macros case-insensitively in one pass using the supplied clock', () => {
   const context = createPromptMacroContext({ project: 'Project Alpha', session: 'Session Beta',
     request: 'Review this change.', now: new Date('2026-12-04T00:00:00.000Z') });

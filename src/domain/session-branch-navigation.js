@@ -6,6 +6,61 @@ function normalizeIdentifier(value) {
   return typeof value === 'string' ? value.trim().toLocaleLowerCase('en-US') : '';
 }
 
+function findCycleIds(byId) {
+  const cycleIds = new Set();
+  const resolved = new Set();
+  for (const startId of byId.keys()) {
+    if (resolved.has(startId)) continue;
+    const path = [];
+    const positions = new Map();
+    let cursor = startId;
+    while (byId.has(cursor) && !resolved.has(cursor)) {
+      if (positions.has(cursor)) {
+        for (const id of path.slice(positions.get(cursor))) cycleIds.add(id);
+        break;
+      }
+      positions.set(cursor, path.length);
+      path.push(cursor);
+      cursor = normalizeIdentifier(byId.get(cursor)?.parent_session_id);
+    }
+    for (const id of path) resolved.add(id);
+  }
+  return cycleIds;
+}
+
+export function getSessionBranchTree(sessions) {
+  if (!Array.isArray(sessions)) throw inputError('Session branch tree requires a session array.');
+  const byId = new Map();
+  for (const session of sessions) {
+    const id = normalizeIdentifier(session?.id);
+    if (!id) throw inputError('Session branch tree requires valid session IDs.');
+    if (byId.has(id)) throw inputError('Session branch tree found a duplicate session ID.', 'SESSION_BRANCH_DUPLICATE_ID');
+    byId.set(id, session);
+  }
+  const cyclic = findCycleIds(byId);
+  const children = new Map();
+  const roots = [];
+  for (const [id, session] of byId) {
+    const parent = normalizeIdentifier(session.parent_session_id);
+    if (!parent || !byId.has(parent) || cyclic.has(id) || cyclic.has(parent)) roots.push(id);
+    else {
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(id);
+    }
+  }
+  const pending = roots.map((id) => ({ id, depth: 0 })).reverse();
+  const result = [];
+  while (pending.length) {
+    const { id, depth } = pending.pop();
+    const descendants = children.get(id) ?? [];
+    result.push({ ...byId.get(id), branch_depth: depth, branch_child_count: descendants.length });
+    for (let index = descendants.length - 1; index >= 0; index -= 1) {
+      pending.push({ id: descendants[index], depth: depth + 1 });
+    }
+  }
+  return result;
+}
+
 function toNavigationSession(session, depth, currentId) {
   const title = typeof session.title === 'string' ? session.title : '';
   const item = {
@@ -41,25 +96,7 @@ export function getSessionBranchNavigation(sessions, currentSessionId) {
     return { root_id: '', current_id: currentSessionId, can_navigate: false, reason: 'session_not_found', sessions: [] };
   }
 
-  const cycleIds = new Set();
-  const ancestryResolved = new Set();
-  for (const startId of byId.keys()) {
-    if (ancestryResolved.has(startId)) continue;
-    const path = [];
-    const positions = new Map();
-    let cursor = startId;
-    while (byId.has(cursor) && !ancestryResolved.has(cursor)) {
-      if (positions.has(cursor)) {
-        for (const cyclicId of path.slice(positions.get(cursor))) cycleIds.add(cyclicId);
-        break;
-      }
-      positions.set(cursor, path.length);
-      path.push(cursor);
-      cursor = normalizeIdentifier(byId.get(cursor)?.parent_session_id);
-      if (!cursor) break;
-    }
-    for (const resolvedId of path) ancestryResolved.add(resolvedId);
-  }
+  const cycleIds = findCycleIds(byId);
 
   if (cycleIds.has(currentKey)) {
     const session = byId.get(currentKey);

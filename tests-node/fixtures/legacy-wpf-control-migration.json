@@ -1,0 +1,245 @@
+[
+  {
+    "factory": "New-AtaraxiaWpfProjectSessionContextMenu",
+    "adapter": "WpfContextMenuAdapter.ps1",
+    "responsibility": "プロジェクト・セッション操作メニュー",
+    "owner": "src/electron/project-ui.js",
+    "test": "tests-node/electron/project-context-menu-dialog.test.js",
+    "title": "Project操作は常設アイコンからレイアウト外Popoverを開き、会話取込とQuick Request管理を含む",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfConversationQueryMenuRegistrationCallback",
+    "adapter": "WpfContextMenuAdapter.ps1",
+    "responsibility": "依頼操作メニュー",
+    "owner": "src/electron/project-ui.js",
+    "test": "tests-node/electron/message-token-count-gui-contract.test.js",
+    "title": "conversation body menu sends the exact selected body and distinguishes user, final answer and role result",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfConversationChoiceDialog",
+    "adapter": "WpfConversationImportAdapter.ps1",
+    "responsibility": "会話取込の選択",
+    "owner": "src/application/conversation-import-application.js",
+    "test": "tests-node/electron/conversation-import-radio-operation-smoke-contract.test.js",
+    "title": "会話取込smokeはradioのchecked値を直書きせず実コントロールを操作する",
+    "evidence": "smoke-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfEmojiPickerMenu",
+    "adapter": "WpfEmojiPickerAdapter.ps1",
+    "responsibility": "絵文字選択",
+    "owner": "src/electron/project-ui.js",
+    "test": "tests-node/electron/emoji-picker-close-gui-smoke-contract.test.js",
+    "title": "emoji pickerの明示取消は下書き・caretを保ち、focusを戻して送信しない",
+    "evidence": "smoke-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfExpandedComposerDialog",
+    "adapter": "WpfExpandedComposerAdapter.ps1",
+    "responsibility": "入力欄の拡大",
+    "owner": "src/electron/expanded-composer.js",
+    "test": "tests-node/electron/expanded-composer.test.js",
+    "title": "composer grows with content within bounds and the GUI smoke verifies growth and shrinkage",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfFollowUpSuggestionPicker",
+    "adapter": "WpfFollowUpSuggestionAdapter.ps1",
+    "responsibility": "追加依頼の候補",
+    "owner": "src/application/follow-up-suggestions-application.js",
+    "test": "tests-node/application/follow-up-suggestions-application.test.js",
+    "title": "Applicationは現在のlocal profileを解決し、検証済み候補だけを返す",
+    "evidence": "application"
+  },
+  {
+    "factory": "New-AtaraxiaWpfGuiViewPort",
+    "adapter": "WpfGuiViewAdapter.ps1",
+    "responsibility": "GUI表示状態の適用",
+    "owner": "src/electron/project-ui.js",
+    "test": "tests-node/electron/html-operation-routing-inventory.test.js",
+    "title": "native disclosureとして扱うsummaryはdetailsの先頭直属子だけを認める",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfMcpCredentialDialog",
+    "adapter": "WpfMcpCredentialAdapter.ps1",
+    "responsibility": "MCP資格情報管理",
+    "owner": "src/electron/mcp-ui.js",
+    "test": "tests-node/application/mcp-oauth-credential-application.test.js",
+    "title": "returns a fresh OAuth access token without contacting token endpoint",
+    "evidence": "application"
+  },
+  {
+    "factory": "New-AtaraxiaWpfMcpOAuthDialog",
+    "adapter": "WpfMcpOAuthAdapter.ps1",
+    "responsibility": "MCP OAuth操作",
+    "owner": "src/electron/mcp-ui.js",
+    "test": "tests-node/electron/mcp-oauth-cancel-gui-smoke-contract.test.js",
+    "title": "OAuthキャンセル結果を状態再読込後も表示し、認証中GUI経路と無保存を検証する",
+    "evidence": "smoke-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfMcpPromptDialog",
+    "adapter": "WpfMcpPromptAdapter.ps1",
+    "responsibility": "MCPプロンプト利用",
+    "owner": "src/electron/mcp-ui.js",
+    "test": "tests-node/application/mcp-prompt-application.test.js",
+    "title": "lists bounded prompts and validates required string arguments before get",
+    "evidence": "application"
+  },
+  {
+    "factory": "New-AtaraxiaWpfMcpResourceDialog",
+    "adapter": "WpfMcpResourceAdapter.ps1",
+    "responsibility": "MCPリソース読取",
+    "owner": "src/electron/mcp-ui.js",
+    "test": "tests-node/application/mcp-resource-application.test.js",
+    "title": "discovers bounded resources and optional templates with pagination in one transport operation",
+    "evidence": "application"
+  },
+  {
+    "factory": "New-AtaraxiaWpfMcpToolDialog",
+    "adapter": "WpfMcpToolAdapter.ps1",
+    "responsibility": "MCPツール実行",
+    "owner": "src/electron/mcp-ui.js",
+    "test": "tests-node/electron/mcp-tool-retry-clears-stale-result-gui-smoke-contract.test.js",
+    "title": "MCP再実行が失敗したら前回の応答を残さず実GUI smokeで確認する",
+    "evidence": "smoke-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfMessageTokenCountMenu",
+    "adapter": "WpfMessageTokenCountAdapter.ps1",
+    "responsibility": "会話本文のトークン計数",
+    "owner": "src/application/message-token-count-application.js",
+    "test": "tests-node/electron/message-token-count-gui-contract.test.js",
+    "title": "conversation body menu sends the exact selected body and distinguishes user, final answer and role result",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfModelComparisonProfilePicker",
+    "adapter": "WpfModelComparisonAdapter.ps1",
+    "responsibility": "比較モデルの選択",
+    "owner": "src/application/model-comparison-application.js",
+    "test": "tests-node/application/model-comparison-application.test.js",
+    "title": "Model comparison Application requires the hash Port before accepting requests",
+    "evidence": "application"
+  },
+  {
+    "factory": "New-AtaraxiaWpfResponseComparisonDialog",
+    "adapter": "WpfModelComparisonAdapter.ps1",
+    "responsibility": "回答候補の比較",
+    "owner": "src/electron/saved-response-comparison.js",
+    "test": "tests-node/electron/saved-response-comparison.test.js",
+    "title": "saved response comparison exposes only current eligible candidates and keeps the active answer fixed",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfModelParameterControls",
+    "adapter": "WpfModelParameterAdapter.ps1",
+    "responsibility": "モデル生成パラメータ入力",
+    "owner": "src/electron/model-parameter-fields.js",
+    "test": "tests-node/electron/model-parameter-fields-contract.test.js",
+    "title": "model settings expose accessible individual numeric fields and a separate stop list",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfOpenApiCredentialDialog",
+    "adapter": "WpfOpenApiCredentialAdapter.ps1",
+    "responsibility": "OpenAPI資格情報管理",
+    "owner": "src/electron/openapi-ui.js",
+    "test": "tests-node/electron/openapi-credential-delete-focus.test.js",
+    "title": "OpenAPI資格情報を削除した後は無効化される起点ボタンではなく有効な認証スキーム欄へフォーカスする",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfQuickRequestVariablesDialog",
+    "adapter": "WpfQuickRequestVariablesAdapter.ps1",
+    "responsibility": "クイックリクエスト変数入力",
+    "owner": "src/electron/project-ui.js",
+    "test": "tests-node/electron/quick-request-variable-dialog-initial-focus-gui-smoke-contract.test.js",
+    "title": "Quick Request変数入力dialogは最初の変数へfocusし、実GUI smokeで確認する",
+    "evidence": "smoke-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfResponseRefinementPicker",
+    "adapter": "WpfResponseRefinementAdapter.ps1",
+    "responsibility": "回答改訂テンプレート選択",
+    "owner": "src/application/response-refinement-application.js",
+    "test": "tests-node/application/response-refinement-application.test.js",
+    "title": "previews against the latest selected candidate and saves only after explicit acceptance",
+    "evidence": "application"
+  },
+  {
+    "factory": "New-AtaraxiaWpfSessionBranchMapDialog",
+    "adapter": "WpfSessionBranchMapAdapter.ps1",
+    "responsibility": "セッション分岐表示",
+    "owner": "src/domain/session-branch-navigation.js",
+    "test": "tests-node/electron/session-branch-navigation-ui-contract.test.js",
+    "title": "分岐GUI検査は履歴snapshotと実ファイルの隔離を照合する",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfSessionPreviewToolTip",
+    "adapter": "WpfSessionPreviewAdapter.ps1",
+    "responsibility": "セッションのプレビュー",
+    "owner": "src/electron/session-hover-preview.js",
+    "test": "tests-node/electron/session-hover-preview.test.js",
+    "title": "tooltipを表示してから会話を遅延読込し、応答本文を安全なtextとして描画する",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfSmoothExpanderRegistry",
+    "adapter": "WpfSmoothExpanderAdapter.ps1",
+    "responsibility": "開閉表示",
+    "owner": "src/electron/index.html",
+    "test": "tests-node/electron/disclosure-target-size-contract.test.js",
+    "title": "details summaryと可視buttonの44 CSS px最低高をGUI smokeが実矩形で測定する",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfTemporaryChatDialog",
+    "adapter": "WpfTemporaryChatAdapter.ps1",
+    "responsibility": "一時チャット",
+    "owner": "src/application/temporary-chat-application.js",
+    "test": "tests-node/application/temporary-chat-application.test.js",
+    "title": "completes successive volatile turns and uses only earlier complete turns as context",
+    "evidence": "application"
+  },
+  {
+    "factory": "New-AtaraxiaWpfTextCompareDialog",
+    "adapter": "WpfTextCompareAdapter.ps1",
+    "responsibility": "入力文の比較",
+    "owner": "src/electron/text-comparison-dialog.js",
+    "test": "tests-node/electron/text-comparison-dialog.test.js",
+    "title": "compares edits without changing the draft, then applies only after explicit confirmation",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfWebPagePreviewDialog",
+    "adapter": "WpfWebSearchAdapter.ps1",
+    "responsibility": "Webページ確認",
+    "owner": "src/application/web-research-application.js",
+    "test": "tests-node/application/web-research-application.test.js",
+    "title": "requires enabled SearXNG settings and returns normalized bounded results only after an explicit search",
+    "evidence": "application"
+  },
+  {
+    "factory": "New-AtaraxiaWpfWebSearchDialog",
+    "adapter": "WpfWebSearchAdapter.ps1",
+    "responsibility": "Web検索",
+    "owner": "src/application/web-research-application.js",
+    "test": "tests-node/electron/web-research-dialog-race-contract.test.js",
+    "title": "Web検索dialogを閉じた後に遅れて返る検索・ページ読込結果を破棄する",
+    "evidence": "presentation-contract"
+  },
+  {
+    "factory": "New-AtaraxiaWpfWorkspaceArtifactPreviewDialog",
+    "adapter": "WpfWorkspaceArtifactPreviewAdapter.ps1",
+    "responsibility": "作業成果物の確認",
+    "owner": "src/application/workspace-artifact-preview-application.js",
+    "test": "tests-node/electron/workspace-artifact-preview-ui-contract.test.js",
+    "title": "completed candidate offers preview through trusted list/read APIs and renders content as text",
+    "evidence": "presentation-contract"
+  }
+]

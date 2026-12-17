@@ -64,3 +64,59 @@ test('uses injected POSIX path rules on a Windows host for media selection', asy
   assert.equal(result.path, 'images/sample.png');
   assert.deepEqual(inspected, ['/synthetic/workspace/images', selected]);
 });
+
+test('reads selected media paths with metadata and enforces per-file and aggregate byte limits', async () => {
+  const { port } = createPort();
+  const selected = await port.readSelected({ workspaceRoot: root, paths: ['images/sample.png'],
+    maxFileBytes: 1024, maxTotalBytes: 1024 });
+  assert.deepEqual(selected.map(({ path, mime_type, sha256, byte_length }) => ({ path, mime_type, sha256, byte_length })), [{
+    path: 'images/sample.png', mime_type: 'image/png',
+    sha256: '1b56b50ac4e976f488f128cabdcdffb2fc9331d6974bb9968131a415d14ade24', byte_length: 12,
+  }]);
+  await assert.rejects(port.readSelected({ workspaceRoot: root, paths: ['images/sample.png'], maxFileBytes: 8, maxTotalBytes: 1024 }), RangeError);
+  await assert.rejects(port.readSelected({ workspaceRoot: root, paths: ['../outside.png'], maxFileBytes: 1024, maxTotalBytes: 1024 }));
+});
+
+test('旧タスクのメディア収集は除外ディレクトリ・リンク・サイズ上限を適用する', async () => {
+  const paths = createNodePathAdapter({ platform: 'linux' });
+  const root = '/synthetic/workspace';
+  const listed = [];
+  const read = [];
+  const tree = {
+    [root]: [
+      { name: 'a.png', isFile: true, size: 12 }, { name: 'large.jpg', isFile: true, size: 99 },
+      { name: '.git', isDirectory: true }, { name: 'images', isDirectory: true },
+      { name: 'linked', isDirectory: true, isSymbolicLink: true },
+    ],
+    [`${root}/images`]: [{ name: 'b.png', isFile: true, size: 12 }],
+  };
+  const port = createWorkspaceMediaFilePort({ paths, showOpenDialog: async () => null, fileSystem: {
+    realpath: async (value) => value,
+    lstat: async () => ({ isFile: () => true, isDirectory: () => true, isSymbolicLink: () => false, size: 12 }),
+    listEntries: async (directory) => { listed.push(directory); return tree[directory] ?? []; },
+    readFile: async (file) => { read.push(file); return png; },
+  } });
+  const media = await port.discoverLegacy({ workspaceRoot: root, maxFileBytes: 16, maxTotalBytes: 16, ignoredDirectories: ['.git'] });
+  assert.deepEqual(media.map((item) => item.path), ['a.png']);
+  assert.deepEqual(listed.sort(), [root, `${root}/images`]);
+  assert.deepEqual(read, [`${root}/a.png`]);
+});
+
+test('旧タスクのメディア収集は設定された拡張子以外を読み込まない', async () => {
+  const paths = createNodePathAdapter({ platform: 'linux' });
+  const root = '/synthetic/workspace';
+  const read = [];
+  const port = createWorkspaceMediaFilePort({ paths, showOpenDialog: async () => null, fileSystem: {
+    realpath: async (value) => value,
+    lstat: async () => ({ isFile: () => true, isDirectory: () => true, isSymbolicLink: () => false, size: 12 }),
+    listEntries: async () => [{ name: 'a.png', isFile: true, size: 12 }],
+    readFile: async (file) => { read.push(file); return png; },
+  } });
+  assert.deepEqual(await port.discoverLegacy({ workspaceRoot: root, maxFileBytes: 16, maxTotalBytes: 16,
+    mediaExtensions: ['.wav'] }), []);
+  assert.deepEqual(read, []);
+  assert.deepEqual((await port.discoverLegacy({ workspaceRoot: root, maxFileBytes: 16, maxTotalBytes: 16,
+    mediaExtensions: ['.PNG'] })).map((item) => item.path), ['a.png']);
+  await assert.rejects(port.discoverLegacy({ workspaceRoot: root, maxFileBytes: 16, maxTotalBytes: 16,
+    mediaExtensions: ['.exe'] }), TypeError);
+});

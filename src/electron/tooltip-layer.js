@@ -6,6 +6,7 @@ export function initializeTooltipLayer(document, window) {
   sharedTooltip.id = 'shared-tooltip';
   sharedTooltip.className = 'help-tooltip';
   sharedTooltip.setAttribute('role', 'tooltip');
+  sharedTooltip.setAttribute('popover', 'manual');
   sharedTooltip.hidden = true;
   const sharedTooltipContent = document.createElement('span');
   sharedTooltipContent.className = 'help-tooltip-content';
@@ -15,6 +16,7 @@ export function initializeTooltipLayer(document, window) {
   let activeTarget;
   let activeTooltip;
   let activePointerPoint;
+  let tooltipHost = layer;
   const describedBy = new WeakMap();
 
   function migrateNativeTitle(target) {
@@ -59,8 +61,13 @@ export function initializeTooltipLayer(document, window) {
   function hide(target) {
     if (target && target !== activeTarget) return;
     if (activeTooltip) {
+      if (activeTooltip.matches?.(':popover-open')) activeTooltip.hidePopover();
       activeTooltip.hidden = true;
       activeTooltip.style.display = 'none';
+    }
+    if (tooltipHost !== layer) {
+      layer.append(sharedTooltip);
+      tooltipHost = layer;
     }
     if (activeTarget && activeTooltip === sharedTooltip) {
       const previous = describedBy.get(activeTarget);
@@ -86,6 +93,11 @@ export function initializeTooltipLayer(document, window) {
       return;
     }
     hide();
+    const host = target.closest?.('dialog[open], [popover]:popover-open') ?? layer;
+    if (host !== layer) {
+      host.append(sharedTooltip);
+      tooltipHost = host;
+    }
     activeTarget = target;
     activeTooltip = sharedTooltip;
     activePointerPoint = Number.isFinite(point?.x) && Number.isFinite(point?.y)
@@ -97,6 +109,7 @@ export function initializeTooltipLayer(document, window) {
     target.setAttribute?.('aria-describedby', existing.join(' '));
     activeTooltip.hidden = false;
     activeTooltip.style.display = 'block';
+    activeTooltip.showPopover?.();
     if (activePointerPoint) positionAtPoint(activePointerPoint.x, activePointerPoint.y, activeTooltip);
     else position(target, activeTooltip);
   }
@@ -116,6 +129,10 @@ export function initializeTooltipLayer(document, window) {
   document.addEventListener('pointerout', onPointerOut);
   document.addEventListener('focusin', onFocusIn);
   document.addEventListener('focusout', onFocusOut);
+  document.addEventListener('close', (event) => { if (event.target === tooltipHost) hide(); }, true);
+  document.addEventListener('toggle', (event) => {
+    if (event.target === tooltipHost && event.newState === 'closed') hide();
+  }, true);
   document.addEventListener('input', (event) => {
     if (event.target === activeTarget && activeTarget?.tagName === 'TEXTAREA'
         && String(activeTarget.value ?? '').length > 0) hide(activeTarget);

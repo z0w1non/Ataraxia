@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { exportConversation } from '../../src/domain/conversation-export.js';
 import {
   createRequestConversation,
   appendAssistantReport,
   appendRefinedCandidate,
   appendComparedCandidate,
   setConversationCandidateFavorite,
+  selectImportedConversationCandidate,
   setConversationCandidateSnapshot,
   setConversationTurnStatus,
+  setConversationUserQuery,
   createConversationBranch,
   validateConversation,
 } from '../../src/domain/conversation-model.js';
@@ -15,6 +18,30 @@ import {
 const entryId = '11111111-1111-4111-8111-111111111111';
 const queryId = '22222222-2222-4222-8222-222222222222';
 const thirdId = '33333333-3333-4333-8333-333333333333';
+
+test('取り込んだ回答候補は本文と選択IDだけを変更し、不正な選択を拒否する', () => {
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
+    { entry_id: entryId, kind: 'assistant_report', imported: true, body: 'First', timestamp: '2026-12-06T00:00:00Z',
+      active_candidate_id: 'first', response_candidates: [
+        { id: 'first', response_text: 'First' }, { id: 'second', response_text: 'Second' },
+      ] },
+    { entry_id: queryId, kind: 'user_query', body: 'Next', timestamp: '2026-12-06T00:01:00Z' },
+  ] };
+  const updated = selectImportedConversationCandidate(conversation, 0, entryId, 'First', 'second');
+  assert.equal(updated.entries[0].body, 'Second');
+  assert.equal(updated.entries[0].active_candidate_id, 'second');
+  assert.deepEqual(updated.entries[1], conversation.entries[1]);
+  assert.equal(conversation.entries[0].body, 'First');
+  const exported = JSON.parse(exportConversation({ session: { id: 'session-a', title: 'Demo' },
+    conversation: updated, format: 'json' }));
+  assert.equal(exported.conversation.entries[0].body, 'Second');
+  assert.equal(exported.conversation.entries[0].active_candidate_id, 'second');
+  assert.throws(() => selectImportedConversationCandidate(conversation, 0, entryId, 'stale', 'second'));
+  assert.throws(() => selectImportedConversationCandidate(conversation, 0, entryId, 'First', 'missing'));
+  const local = structuredClone(conversation);
+  local.entries[0].imported = false;
+  assert.throws(() => selectImportedConversationCandidate(local, 0, entryId, 'First', 'second'));
+});
 
 test('adds a refined candidate without changing the conversation entries or original workflow result', () => {
   const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
@@ -26,7 +53,8 @@ test('adds a refined candidate without changing the conversation entries or orig
       workflow_result: { state: { history: [] } } },
   ] };
   const updated = appendRefinedCandidate(conversation, entryId, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Revised',
-    { operation: 'response_refinement', protocol: 'koboldcpp', model_id: '', source_candidate_id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
+    { operation: 'response_refinement', protocol: 'koboldcpp', model_id: '', elapsed_ms: 0,
+      source_candidate_id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
     '2026-12-06T00:02:00Z', () => 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
   const request = updated.entries[0];
   assert.equal(request.response_candidates.length, 2);
@@ -34,7 +62,8 @@ test('adds a refined candidate without changing the conversation entries or orig
   assert.equal(request.turn_status, 'completed');
   assert.deepEqual(request.response_candidates[0].generation_metadata, { task: 'workflow' });
   assert.deepEqual(request.response_candidates[1].generation_metadata, {
-    operation: 'response_refinement', protocol: 'koboldcpp', model_id: '', source_candidate_id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    operation: 'response_refinement', protocol: 'koboldcpp', model_id: '', elapsed_ms: 0,
+    source_candidate_id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
   });
   assert.equal(updated.entries.length, 2);
   assert.equal(updated.entries[1].workflow_result.state.history.length, 0);
@@ -75,6 +104,51 @@ test('rejects compared candidates after the source is no longer active or metada
     '2026-12-06T00:01:00Z', () => 'd'.repeat(32)), /metadata/u);
 });
 
+test('bounds persisted candidate elapsed time to a safe integer no longer than seven days', () => {
+  const candidate = { id: 'a'.repeat(32), response_text: 'answer', generation_metadata: { elapsed_ms: 604_800_000 } };
+  const conversation = { artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'request', timestamp: '2026-12-06T00:00:00Z',
+    response_candidates: [candidate], active_candidate_id: candidate.id }] };
+  assert.equal(validateConversation(conversation).entries[0].response_candidates[0].generation_metadata.elapsed_ms, 604_800_000);
+  for (const elapsed_ms of [-1, 604_800_001, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => validateConversation({ ...conversation, entries: [{ ...conversation.entries[0],
+      response_candidates: [{ ...candidate, generation_metadata: { elapsed_ms } }] }] }), /generation metadata/u);
+  }
+});
+
+test('validates every persisted response refinement and model comparison metadata field', () => {
+  const base = { artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'request',
+    timestamp: '2026-12-06T00:00:00Z', response_candidates: [{ id: 'a'.repeat(32), response_text: 'answer',
+      generation_metadata: { operation: 'response_refinement', protocol: 'koboldcpp', model_id: 'local-model',
+        elapsed_ms: 12, source_candidate_id: 'b'.repeat(32) } }], active_candidate_id: 'a'.repeat(32) }] };
+  const refined = validateConversation(base);
+  assert.deepEqual(refined.entries[0].response_candidates[0].generation_metadata, base.entries[0].response_candidates[0].generation_metadata);
+  const comparison = { operation: 'model_comparison', profile_id: 'local-b', profile_name: 'Local B',
+    protocol: 'openai-chat-completions', model_id: '', elapsed_ms: 604_800_000, prompt_sha256: 'c'.repeat(64),
+    source_candidate_id: 'b'.repeat(32) };
+  assert.deepEqual(validateConversation({ ...base, entries: [{ ...base.entries[0], response_candidates: [
+    { id: 'a'.repeat(32), response_text: 'answer', generation_metadata: comparison }], active_candidate_id: 'a'.repeat(32) }] })
+    .entries[0].response_candidates[0].generation_metadata, comparison);
+  const invalidRefinement = [
+    { protocol: 'remote-api' }, { model_id: 42 }, { model_id: 'm'.repeat(513) },
+    { source_candidate_id: 'invalid-id' }, { elapsed_ms: -1 }, { elapsed_ms: null },
+  ];
+  for (const override of invalidRefinement) {
+    const metadata = { ...base.entries[0].response_candidates[0].generation_metadata, ...override };
+    assert.throws(() => validateConversation({ ...base, entries: [{ ...base.entries[0], response_candidates: [
+      { id: 'a'.repeat(32), response_text: 'answer', generation_metadata: metadata }], active_candidate_id: 'a'.repeat(32) }] }), /generation metadata/u);
+  }
+  const invalidComparison = [
+    { profile_id: '' }, { profile_id: 'p'.repeat(129) }, { profile_name: '' }, { profile_name: 'n'.repeat(257) },
+    { protocol: 'unsupported' }, { model_id: null }, { model_id: 'm'.repeat(513) },
+    { elapsed_ms: 604_800_001 }, { prompt_sha256: 'bad' }, { source_candidate_id: 'invalid-id' },
+  ];
+  for (const override of invalidComparison) {
+    const metadata = { ...comparison, ...override };
+    assert.throws(() => validateConversation({ ...base, entries: [{ ...base.entries[0], response_candidates: [
+      { id: 'a'.repeat(32), response_text: 'answer', generation_metadata: metadata }], active_candidate_id: 'a'.repeat(32) }] }), /generation metadata/u);
+  }
+});
+
 test('creates an immutable conversation branch through the selected user request', () => {
   const conversation = { artifact_type: 'conversation', entries: [
     { entry_id: entryId, kind: 'user_query', body: 'first', timestamp: '2026-12-06T00:00:00Z' },
@@ -101,6 +175,22 @@ test('rejects invalid branch points and metadata before producing a branch', () 
   assert.throws(() => createConversationBranch(conversation, 2, 'branch', '2026-12-06T00:00:00Z'), /index/i);
   assert.throws(() => createConversationBranch(conversation, 0, '../bad', '2026-12-06T00:00:00Z'), /branch identifier/i);
   assert.throws(() => createConversationBranch(conversation, 0, 'branch', 'invalid'), /timestamp/i);
+});
+
+test('分岐の親と分岐元IDが実際の依頼に一致しない会話を拒否する', () => {
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
+    { entry_id: entryId, kind: 'user_query', body: 'Request', timestamp: '2026-12-06T00:00:00Z' },
+    { entry_id: queryId, parent_entry_id: entryId, kind: 'assistant_report', body: 'Answer', timestamp: '2026-12-06T00:01:00Z' },
+  ] };
+  const branch = createConversationBranch(conversation, 0, 'branch', '2026-12-06T00:02:00Z');
+  for (const change of [{ fork_entry_id: queryId }, { fork_entry_index: 1 }, { parent_branch_id: 'branch' },
+    { branch_id: 123 }, { created_at: 'invalid' }]) {
+    assert.throws(() => validateConversation({ ...branch, ...change }), { code: 'CONVERSATION_INVALID' });
+  }
+  assert.throws(() => validateConversation({ ...conversation, entries: [conversation.entries[0], conversation.entries[0]] }),
+    { code: 'CONVERSATION_INVALID' });
+  assert.throws(() => validateConversation({ ...conversation, entries: [{ ...conversation.entries[0], parent_entry_id: queryId }] }),
+    { code: 'CONVERSATION_INVALID' });
 });
 
 test('assigns IDs to legacy entries in the retained branch prefix without changing the source', () => {
@@ -130,6 +220,35 @@ test('validates existing conversation entries and stable parent ancestry', () =>
   assert.throws(() => validateConversation({ artifact_type: 'conversation', entries: [
     { entry_id: entryId, kind: 'user_query', body: 'self', timestamp: '2026-12-06T00:00:00Z', parent_entry_id: entryId },
   ] }), /earlier/i);
+});
+
+test('retains extensible entry kinds and unknown properties through persisted JSON round trips', () => {
+  const conversation = {
+    artifact_type: 'conversation',
+    provider_extension: { version: 3, labels: ['alpha', 'beta'] },
+    entries: [{ entry_id: entryId, kind: 'plugin.audit-event', body: 'Imported event', timestamp: '2026-12-06T00:00:00Z',
+      provider_extension: { severity: 'notice', source: { id: 'connector-a' } }, future_flag: true }],
+  };
+
+  const firstValidation = validateConversation(conversation);
+  const persistedAndReloaded = JSON.parse(JSON.stringify(firstValidation));
+
+  assert.deepEqual(validateConversation(persistedAndReloaded), {
+    schema_version: 1,
+    artifact_type: 'conversation',
+    provider_extension: { version: 3, labels: ['alpha', 'beta'] },
+    entries: [{ entry_id: entryId, kind: 'plugin.audit-event', body: 'Imported event', timestamp: '2026-12-06T00:00:00Z',
+      provider_extension: { severity: 'notice', source: { id: 'connector-a' } }, future_flag: true }],
+  });
+  assert.deepEqual(conversation.provider_extension.labels, ['alpha', 'beta']);
+});
+
+test('migrates versionless conversations and rejects unsupported versions or malformed entry collections', () => {
+  const versionless = { artifact_type: 'conversation', entries: [] };
+  assert.deepEqual(validateConversation(versionless), { schema_version: 1, artifact_type: 'conversation', entries: [] });
+  assert.throws(() => validateConversation({ ...versionless, schema_version: 2 }), { code: 'CONVERSATION_INVALID' });
+  assert.throws(() => validateConversation({ ...versionless, entries: {} }), { code: 'CONVERSATION_INVALID' });
+  assert.throws(() => validateConversation({ artifact_type: 'conversation', entries: [null] }), { code: 'CONVERSATION_INVALID' });
 });
 
 test('changes only the selected response candidate favorite flag', () => {
@@ -236,4 +355,27 @@ test('updates only a user query and enforces the expected prior state', () => {
   assert.equal(updated.entries[0].turn_status, 'completed');
   assert.equal(conversation.entries[0].turn_status, 'running');
   assert.throws(() => setConversationTurnStatus(conversation, 0, 'unknown'), /status/i);
+});
+
+test('edits a user query only when the saved body still matches and preserves the rest of the turn', () => {
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
+    { entry_id: entryId, kind: 'user_query', body: 'Original request', timestamp: '2026-12-06T00:00:00Z',
+      turn_status: 'completed', included_in_context: false, attachments: ['image.png'],
+      response_candidates: [{ id: 'candidate-a', response_text: 'Answer' }] },
+    { entry_id: queryId, parent_entry_id: entryId, kind: 'assistant_report', body: 'Report', timestamp: '2026-12-06T00:01:00Z' },
+  ] };
+  const updated = setConversationUserQuery(conversation, 0, 'Original request', 'Corrected request');
+  assert.equal(updated.entries[0].body, 'Corrected request');
+  assert.equal(updated.entries[0].timestamp, conversation.entries[0].timestamp);
+  assert.equal(updated.entries[0].turn_status, 'completed');
+  assert.equal(updated.entries[0].included_in_context, false);
+  assert.deepEqual(updated.entries[0].attachments, ['image.png']);
+  assert.deepEqual(updated.entries[0].response_candidates, conversation.entries[0].response_candidates);
+  assert.equal(updated.entries[1].body, 'Report');
+  assert.equal(conversation.entries[0].body, 'Original request');
+  assert.throws(() => setConversationUserQuery(conversation, 0, 'Changed elsewhere', 'Corrected request'),
+    { code: 'CONVERSATION_ENTRY_CHANGED' });
+  assert.throws(() => setConversationUserQuery(conversation, 1, 'Report', 'Corrected request'), /not a user query/i);
+  assert.throws(() => setConversationUserQuery(conversation, 0, 'Original request', ' \n '), /empty/i);
+  assert.throws(() => setConversationUserQuery(conversation, 0, 'Original request', 'bad\u0001text'), /control/i);
 });

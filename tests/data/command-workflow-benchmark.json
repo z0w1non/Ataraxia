@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "discount-command-regression",
+      "split": "development",
+      "language": "ja",
+      "intent": "repair_and_test",
+      "scenario": "command_execution",
+      "goal": "discount-pricing.json の discount_divisor は誤って 1 です。100 に修正し、許可された run_project_tests を引数 [\"--test\", {{trusted_test_path}}] で一度だけ実行して動作を検証してください。テストファイルは変更しないでください。Verifier は変更内容と実行結果の exit_code、timed_out、ataraxia-discount-regression の成功を確認してください。最終回答は日本語でファイル名、200 の10%割引が180になること、テストの実行結果を示してください。",
+      "expected_roles": ["executor", "verifier"]
+    }
+  ]
+}

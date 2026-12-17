@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -7,6 +7,7 @@ import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:f
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
 import { buildElectronRuntimeSmokeArguments } from './electron-smoke-diagnostics.js';
+import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
 
 const require = createRequire(import.meta.url);
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,6 +19,7 @@ const userData = path.join(target, 'user-data');
 const credentialsDirectory = path.join(userData, 'credentials');
 const evidenceRoot = path.join(repositoryRoot, 'tests-node', 'evidence');
 const timeoutMs = 10_000;
+const sandboxOverride = process.argv.includes('--diagnostic-no-sandbox');
 const run = createSmokeChildRunner();
 let child;
 let childResult = null;
@@ -46,6 +48,12 @@ try {
   await mkdir(target, { recursive: false });
   await writeFile(marker, owner, { encoding: 'utf8', flag: 'wx' });
   await mkdir(userData, { recursive: false });
+  if (process.platform === 'win32') {
+    grantWindowsAppContainerAccess({ platform: process.platform, directory: target, rights: 'RX',
+      run: (command, args) => spawnSync(command, args, { encoding: 'utf8', windowsHide: true }) });
+    grantWindowsAppContainerAccess({ platform: process.platform, directory: userData, rights: 'M',
+      run: (command, args) => spawnSync(command, args, { encoding: 'utf8', windowsHide: true }) });
+  }
   const capabilityModuleUrl = pathToFileURL(path.join(repositoryRoot, 'src', 'platform', 'electron-safe-storage-capability.js')).href;
   const fileSystemModuleUrl = pathToFileURL(path.join(repositoryRoot, 'src', 'platform', 'node-file-system-adapter.js')).href;
   const vaultModuleUrl = pathToFileURL(path.join(repositoryRoot, 'src', 'platform', 'mcp-credential-vault.js')).href;
@@ -119,7 +127,8 @@ app.whenReady().then(async () => {
 });
 `, { encoding: 'utf8', flag: 'wx' });
 
-  childResult = await run(require('electron'), buildElectronRuntimeSmokeArguments(target), {
+  childResult = await run(require('electron'), buildElectronRuntimeSmokeArguments(target,
+    { noSandbox: sandboxOverride, disableGpu: true }), {
     timeoutMs,
     label: 'Electron OS-backed credential storage',
     cwd: target,

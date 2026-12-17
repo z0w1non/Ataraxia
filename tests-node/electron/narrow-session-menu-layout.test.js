@@ -10,7 +10,7 @@ test('expanded Session controls can shrink within the sidebar at narrow viewport
   const source = await readFile(path.join(repositoryRoot, 'src', 'electron', 'styles.css'), 'utf8');
   const rules = [
     ['#project-list', /#project-list\s*\{[^}]*min-width:\s*0/u],
-    ['Project row', /#project-list\s+li\s*\{[^}]*min-width:\s*0/u],
+    ['Project row', /#project-list\s*>\s*li\s*\{[^}]*min-width:\s*0/u],
     ['Project Session section', /\.project-sessions\s*\{[^}]*min-width:\s*0/u],
     ['Project Session list', /\.project-sessions\s+ul\s*\{[^}]*min-width:\s*0/u],
     ['Session submenu', /\.context-submenu\[popover\]:popover-open\s*\{[^}]*max-inline-size:\s*min\(/u],

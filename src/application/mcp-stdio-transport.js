@@ -5,6 +5,10 @@ import { resolveMcpStdioEnvironment, validateMcpServer } from '../domain/mcp-ser
 const protocolVersion = '2026-07-28';
 const clientInfo = Object.freeze({ name: 'Ataraxia', version: '1.0.0' });
 const messageLimitBytes = 1_048_576;
+const scheduleDefaultDeadline = (callback, milliseconds) => {
+  const timer = setTimeout(callback, milliseconds);
+  return () => clearTimeout(timer);
+};
 
 function invalid(message) { return Object.assign(new TypeError(message), { code: 'MCP_STDIO_INVALID' }); }
 
@@ -60,11 +64,12 @@ function validateResponse(message, expectedId) {
 }
 
 export function createMcpStdioTransport({ commandSettings, processPort, workingDirectory, pathApi, testCommandRegex, readEnvironment,
-  createRequestId } = {}) {
+  createRequestId, scheduleDeadline = scheduleDefaultDeadline } = {}) {
   if (!Array.isArray(commandSettings?.allowed_commands) || !processPort
       || typeof processPort.start !== 'function' || typeof processPort.writeLine !== 'function'
       || typeof processPort.readLine !== 'function' || typeof processPort.stop !== 'function'
       || typeof readEnvironment !== 'function' || typeof createRequestId !== 'function'
+      || typeof scheduleDeadline !== 'function'
       || typeof pathApi?.isAbsolute !== 'function'
       || typeof testCommandRegex !== 'function'
       || typeof workingDirectory !== 'string' || !pathApi.isAbsolute(workingDirectory)) {
@@ -75,7 +80,8 @@ export function createMcpStdioTransport({ commandSettings, processPort, workingD
     const server = validateMcpServer(serverValue);
     if (!server.enabled) throw invalid('MCP server is disabled.');
     if (server.transport !== 'stdio') throw invalid('MCP stdio transport requires a stdio server.');
-    if (signal !== undefined && (typeof signal?.aborted !== 'boolean' || typeof signal?.addEventListener !== 'function')) {
+    if (signal !== undefined && (typeof signal?.aborted !== 'boolean' || typeof signal?.addEventListener !== 'function'
+        || typeof signal?.removeEventListener !== 'function')) {
       throw invalid('MCP stdio abort signal is invalid.');
     }
     if (signal?.aborted) throw Object.assign(new Error('MCP stdio operation was cancelled before process startup.'), { name: 'AbortError' });
@@ -86,18 +92,23 @@ export function createMcpStdioTransport({ commandSettings, processPort, workingD
     }, testCommandRegex);
     const environment = resolveMcpStdioEnvironment(server, readEnvironment);
     if (signal?.aborted) throw Object.assign(new Error('MCP stdio operation was cancelled before process startup.'), { name: 'AbortError' });
+    const operation = new AbortController();
+    let expired = false;
+    const onAbort = () => operation.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const cancelDeadline = scheduleDeadline(() => { expired = true; operation.abort(); }, command.timeout_seconds * 1000);
     let session;
     try {
-      session = await processPort.start(command, workingDirectory, environment, signal);
+      session = await processPort.start(command, workingDirectory, environment, operation.signal);
       if (!session) throw invalid('MCP stdio process port did not start a process.');
       let nextId = createRequestId();
       async function exchange(message) {
         const line = JSON.stringify(message);
         if (utf8ByteLength(line) > messageLimitBytes) throw new RangeError('MCP stdio request exceeds 1 MiB.');
-        await processPort.writeLine(session, line, signal);
+        await processPort.writeLine(session, line, operation.signal);
         for (let attempt = 0; attempt < 33; attempt += 1) {
-          if (signal?.aborted) throw Object.assign(new Error('MCP stdio operation was cancelled.'), { name: 'AbortError' });
-          const responseLine = await processPort.readLine(session, messageLimitBytes, Math.min(300, command.timeout_seconds), signal);
+          if (operation.signal.aborted) throw Object.assign(new Error('MCP stdio operation was cancelled.'), { name: 'AbortError' });
+          const responseLine = await processPort.readLine(session, messageLimitBytes, Math.min(300, command.timeout_seconds), operation.signal);
           if (responseLine === null || responseLine === undefined) throw invalid('MCP stdio server closed its response stream.');
           const response = parseResponseLine(responseLine, messageLimitBytes);
           if (!Object.hasOwn(response, 'id') && typeof response.method === 'string') continue;
@@ -113,10 +124,17 @@ export function createMcpStdioTransport({ commandSettings, processPort, workingD
       }, nextId);
       const initializedResponse = await exchange(initialization);
       if (initializedResponse.result.protocolVersion !== protocolVersion) throw invalid('MCP stdio server negotiated an unsupported protocol version.');
-      await processPort.writeLine(session, JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), signal);
+      await processPort.writeLine(session, JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), operation.signal);
       const activeRequest = makeRequest(request.method, request.params, request.id);
-      return await exchange(activeRequest);
+      const response = await exchange(activeRequest);
+      if (operation.signal.aborted) throw Object.assign(new Error('MCP stdio operation was cancelled.'), { name: 'AbortError' });
+      return response;
+    } catch (error) {
+      if (expired) throw Object.assign(new Error('MCP stdio operation timed out.'), { code: 'MCP_STDIO_TIMEOUT' });
+      throw error;
     } finally {
+      cancelDeadline();
+      signal?.removeEventListener('abort', onAbort);
       if (session) await processPort.stop(session);
     }
   };

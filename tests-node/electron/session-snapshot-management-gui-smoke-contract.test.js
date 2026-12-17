@@ -6,59 +6,43 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+test('孤立blobの削除確認は表示版と非表示版で共有し実ファイルも確認する', async () => {
+  const main = await readFile(path.join(root, 'src/electron/main.js'), 'utf8');
+  assert.ok((main.match(/inspectOrphanCleanup\.toString\(\)/gu) ?? []).length >= 2);
+  assert.match(main, /result\.orphanCleanup[\s\S]{0,400}?isSyntheticOrphanBlobAbsent\(\)/u);
+});
+
 test('GUI smokeは選択中の合成Sessionで復帰点作成・取消・復元・確認削除まで画面経路を通す', async () => {
   const main = await readFile(path.join(root, 'src/electron/main.js'), 'utf8');
+  const probe = await readFile(path.join(root, 'src/electron/gui-smoke-session-snapshot.js'), 'utf8');
+  const runner = await readFile(path.join(root, 'tests-node/run-electron-hidden-ui-smoke.js'), 'utf8');
   assert.match(main, /Session復帰点管理/u);
-  assert.match(main, /const sessionId = \$\{JSON\.stringify\(sessionResult\.sessionId\)\}/u,
-    '直前の分岐smokeで選択されたSessionを使い、最近一覧の順位を変えないでください');
-  assert.match(main, /data-manage-session-snapshots/u);
-  assert.match(main, /#session-snapshot-create/u);
-  assert.match(main, /__ataraxiaGuiSmokeSetValue\('#session-snapshot-name', name\)/u);
-  assert.doesNotMatch(main, /nameInput\.value = name/u);
-  assert.match(main, /listCheckpoints\(projectName, sessionId\)/u);
-  assert.match(main, /getSnapshotStorage\(projectName, sessionId\)/u,
-    'cleanup状態はdisabled propertyだけでなくApplicationから返るorphan数と照合してください');
-  assert.match(main, /session-snapshot-cleanup-zero-orphans-disabled/u,
-    'orphanがない状態でcleanupを無効にする根拠をGUI inspection ledgerへ記録してください');
-  assert.match(main, /data-snapshot-action="restore"/u);
-  assert.match(main, /restoreCancelPreservedConversation = !confirmation\.open && beforeCancel === afterCancel/u);
-  assert.match(main, /sessionSnapshotManagementResult\.restoreConfirmationReopened[\s\S]{0,300}sessionSnapshotManagementResult\.restoredAndRendered/u,
-    '復帰確認を再表示し、復元を確定して結果を受け入れgateへ含めてください');
-  assert.match(main, /JSON\.stringify\(restoredConversation\.entries\) === JSON\.stringify\(beforeCancelConversation\.entries\)/u,
-    'checkpoint復元後に会話entryの読戻しを比較してください');
-  assert.match(main, /snapshot dialog close cleanup after restore[\s\S]*?checkpoint restore status update/u,
-    '復元完了の画面ステータスが更新されてから受け入れ状態を記録してください');
-  assert.match(main, /session-snapshot-confirm-action/u);
-  assert.match(main, /session-snapshot-confirm-action'\)\.textContent === 'この復帰点を復元する'/u,
-    '実際の日本語操作ラベルを検査してください');
-  assert.match(main, /restoredAndRendered/u);
-  assert.match(main, /snapshot dialog close cleanup after restore[\s\S]*?data-manage-session-snapshots[\s\S]*?checkpointItemAfterRestore[\s\S]*?data-snapshot-action="delete"/u,
-    '復元で閉じた管理dialogを画面から再度開き、接続中の削除コントロールを取り直してください');
-  assert.match(main, /data-snapshot-action="delete"/u);
-  assert.match(main, /#session-snapshot-confirm-action/u);
-  assert.match(main, /sessionSnapshotManagementWorks:/u);
-  assert.match(main, /renderedEntries = \[\.\.\.document\.querySelectorAll\('#conversation-entries > li'\)\][\s\S]{0,650}?conversation-markdown-body\[data-quote-primary-body="true"\]/u,
-    'Markdown描画後も会話entry種別と本文containerを復帰描画から照合してください');
-  assert.match(main, /sessionSnapshotManagement: sessionSnapshotManagementResult/u,
-    '構造化smoke結果に復帰点管理の安全な判定値を含めてください');
-  assert.match(main, /restoreConversationRendered/u,
-    '復元後の会話再描画を結果値へ反映してください');
-  assert.match(main, /createSyntheticOrphanBlob/u,
-    '所有する合成Sessionにhash検証可能な孤立blobを作る専用Portを注入してください');
-  assert.match(main, /orphanCleanupCancelPreserved/u);
-  assert.match(main, /未参照blobを削除する/u);
-  assert.match(main, /sessionSnapshotManagementResult\.orphanCleanupConfirmed[\s\S]{0,160}sessionSnapshotManagementResult\.orphanCleanupReadback/u,
-    'cleanup確認・実削除後の容量再読込を受け入れgateへ含めてください');
+  assert.ok((main.match(/inspectSessionSnapshotRoundTrip\.toString\(\)/gu) ?? []).length >= 2);
+  for (const field of ['createdAndRendered', 'restoreConfirmationShown', 'restoreCancelPreservedConversation',
+    'restoreConfirmationReopened', 'restoreDialogClosed', 'restoreStatusMatches', 'restoreEntriesMatch',
+    'restoredAndRendered', 'deleteConfirmationShown', 'deletedAndRendered', 'disabledMatchesStorage', 'dialogClosed']) {
+    const access = field === 'disabledMatchesStorage' ? 'sessionSnapshotCleanup?.' + field : field;
+    const used = (source) => source.includes('result.sessionSnapshot.' + access)
+      || source.includes('result.sessionSnapshot?.' + access);
+    assert.ok(probe.includes(field) && used(main) && used(runner), field);
+  }
+  for (const operation of ['data-manage-session-snapshots', '#session-snapshot-create', 'listCheckpoints(projectName, sessionId)',
+    'getSnapshotStorage(projectName, sessionId)', 'session-snapshot-cleanup-zero-orphans-disabled',
+    'data-snapshot-action="restore"', 'data-snapshot-action="delete"', '#session-snapshot-confirm-action',
+    'conversation-markdown-body', 'checkpointConversation.entries']) assert.ok(probe.includes(operation), operation);
+  assert.match(main, /createSyntheticOrphanBlob/u);
+  assert.match(main, /sessionSnapshotManagementResult\.orphanCleanupConfirmed[\s\S]{0,160}sessionSnapshotManagementResult\.orphanCleanupReadback/u);
+  const cleanup = await readFile(path.join(root, 'src/electron/gui-smoke-orphan-cleanup.js'), 'utf8');
+  assert.match(cleanup, /未参照blobを削除する/u);
+  assert.match(cleanup, /getSnapshotStorage\(projectName, sessionId\)/u);
 });
 
 test('復帰点GUI smokeは保存完了後に一覧IPCを読み、書込み中manifestとの競合を避ける', async () => {
-  const main = await readFile(path.join(root, 'src/electron/main.js'), 'utf8');
-  const stage = main.indexOf("reportGuiSmokeStage('復帰点作成・復元');");
-  const click = main.indexOf("document.querySelector('#session-snapshot-create').click();", stage);
-  const saved = main.indexOf("statusElement?.dataset.operationState === 'saved'", click);
-  const list = main.indexOf('window.ataraxia.sessions.listCheckpoints(projectName, sessionId)', click);
-  assert.ok(stage >= 0 && click > stage && saved > click && list > saved,
-    '保存完了statusを確認してからcheckpoints IPCを読み込んでください');
+  const probe = await readFile(path.join(root, 'src/electron/gui-smoke-session-snapshot.js'), 'utf8');
+  const click = probe.indexOf("document.querySelector('#session-snapshot-create').click();");
+  const saved = probe.indexOf("statusElement?.dataset.operationState === 'saved'", click);
+  const list = probe.indexOf('window.ataraxia.sessions.listCheckpoints(projectName, sessionId)', click);
+  assert.ok(click >= 0 && saved > click && list > saved);
 });
 
 test('snapshot cleanupの確認文生成はnullのcheckpointを参照しない', async () => {

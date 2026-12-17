@@ -91,3 +91,32 @@ test('stops after a mismatched response, unsupported negotiation, oversized requ
     request: { jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} } }), /cancel/i);
   assert.equal(cancelled.state.starts, 0);
 });
+
+test('MCP全体の期限は通知で延長せず、取消を伝播してプロセスを停止する', async () => {
+  let expire;
+  let cancelledTimer = 0;
+  let stopped = 0;
+  let reads = 0;
+  const processPort = {
+    async start() { return {}; },
+    async writeLine() {},
+    async readLine(_session, _maximum, _seconds, signal) {
+      reads++;
+      if (reads === 1) return JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress' });
+      expire();
+      assert.equal(signal.aborted, true);
+      throw Object.assign(new Error('cancelled'), { name: 'AbortError' });
+    },
+    async stop() { stopped++; },
+  };
+  const { transport } = setup([], { processPort, scheduleDeadline(callback, milliseconds) {
+    assert.equal(milliseconds, 20_000);
+    expire = callback;
+    return () => { cancelledTimer++; };
+  } });
+  await assert.rejects(transport({ server, request: { jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} } }),
+    { code: 'MCP_STDIO_TIMEOUT' });
+  assert.equal(reads, 2);
+  assert.equal(stopped, 1);
+  assert.equal(cancelledTimer, 1);
+});

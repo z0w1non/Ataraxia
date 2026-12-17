@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
+import { assertCoreWorkflowMatchesRequest, getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
 
 const benchmark = JSON.parse((await readFile(new URL('../../tests/data/core-workflow-benchmark.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
 const roleContracts = JSON.parse((await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
@@ -114,6 +114,13 @@ test('日本語と英語のCore workflow hint corpusを同じ順序で分類す�
 test('否定された編集をexecutor hintにせず、情報依頼はresearcherへ委ねる', () => {
   assert.deepEqual(getExpectedCoreWorkflowRoles('Do not change the file; explain what the current setting does.', availableRoles), ['researcher']);
   assert.deepEqual(getExpectedCoreWorkflowRoles('ファイルは変更せず、この設定の意味を説明してください。', availableRoles), ['researcher']);
+});
+
+test('記述という名詞を編集依頼と誤認せず読み取り専用レビューを選ぶ', () => {
+  const goal = '作業領域の review-note.md を変更せずにレビューしてください。承認期限の記述に矛盾があれば、ファイル名と両方の日数を挙げて説明してください。';
+  assert.deepEqual(getExpectedCoreWorkflowRoles(goal, availableRoles), ['reviewer']);
+  assert.throws(() => assertCoreWorkflowMatchesRequest(goal, { workflow: { roles: [{ role: 'reviewer' }, { role: 'executor' }] } }, availableRoles), { code: 'WORKFLOW_INVALID' });
+  assert.ok(getExpectedCoreWorkflowRoles('仕様ファイルに承認手順を記述してください。', availableRoles).includes('executor'));
 });
 
 test('明示された複合依頼のロール順を維持し、不明な依頼はCoreへ委ねる', () => {

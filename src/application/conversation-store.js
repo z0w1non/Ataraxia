@@ -6,15 +6,18 @@ import {
   setConversationRequestStatus,
   setConversationTurnStatus,
   setConversationCandidateFavorite,
+  selectImportedConversationCandidate,
   setConversationCandidateSnapshot,
   setConversationEntryVisibility,
+  setConversationUserQuery,
   validateConversation,
 } from '../domain/conversation-model.js';
+import { createRequestTransaction } from './request-transaction.js';
 
 const projectNamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
-export function createConversationStore({ root, fileSystem, paths, now = () => new Date(), createId }) {
+export function createConversationStore({ root, fileSystem, paths, now, createId }) {
   if (typeof root !== 'string' || !root
       || typeof fileSystem?.listDirectories !== 'function'
       || typeof fileSystem?.readJson !== 'function'
@@ -30,7 +33,7 @@ export function createConversationStore({ root, fileSystem, paths, now = () => n
 
   let mutationQueue = Promise.resolve();
 
-  async function resolveConversationPath(projectName, sessionId) {
+  async function resolveSessionDirectory(projectName, sessionId) {
     if (typeof projectName !== 'string' || !projectNamePattern.test(projectName)) {
       throw Object.assign(new TypeError('Invalid project name.'), { code: 'PROJECT_NAME_INVALID' });
     }
@@ -59,7 +62,72 @@ export function createConversationStore({ root, fileSystem, paths, now = () => n
         || !paths.isWithinDirectory(sessionPath, conversationPath)) {
       throw Object.assign(new RangeError('Conversation path is outside its session.'), { code: 'UNSAFE_CONVERSATION_PATH' });
     }
-    return conversationPath;
+    return sessionPath;
+  }
+
+  async function resolveConversationPath(projectName, sessionId) {
+    return paths.resolveSessionFilePath(await resolveSessionDirectory(projectName, sessionId), 'conversation.json');
+  }
+
+  async function resolveRequestPaths(projectName, sessionId) {
+    const directory = await resolveSessionDirectory(projectName, sessionId);
+    const resolveFile = (name) => {
+      const path = paths.resolveSessionFilePath(directory, name);
+      if (!paths.isWithinDirectory(directory, path)) throw Object.assign(new Error('Unsafe session path.'), { code: 'UNSAFE_SESSION_PATH' });
+      return path;
+    };
+    const metadata = resolveFile('session.json');
+    const session = JSON.parse((await fileSystem.readUtf8Text(metadata, 262_144)).replace(/^\uFEFF/u, ''));
+    if (session?.artifact_type !== 'session' || session.id !== sessionId || typeof session.task_file !== 'string'
+        || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,159}\.task\.json$/iu.test(session.task_file)
+        || (paths.pathApi?.basename && paths.pathApi.basename(session.task_file) !== session.task_file)) {
+      throw Object.assign(new Error('Session metadata or task_file is invalid.'), { code: 'SESSION_METADATA_INVALID' });
+    }
+    return { session, files: { metadata, task: resolveFile(session.task_file), conversation: resolveFile('conversation.json'),
+      journal: resolveFile('request-transaction.json') } };
+  }
+
+  function submitRequest(projectName, sessionId, body, options = {}, beforeCommit = async () => {}) {
+    const result = mutationQueue.then(async () => {
+      if (typeof beforeCommit !== 'function') throw new TypeError('Request snapshot hook must be a function.');
+      const { session, files } = await resolveRequestPaths(projectName, sessionId);
+      const transaction = createRequestTransaction({ fileSystem });
+      if (await fileSystem.inspectPath(files.journal)) {
+        await transaction.recover({ sessionId, paths: files });
+      }
+      const task = JSON.parse((await fileSystem.readUtf8Text(files.task, 4_194_304)).replace(/^\uFEFF/u, ''));
+      if (task?.name !== sessionId || typeof task.goal !== 'string') {
+        throw Object.assign(new Error('Session task is invalid.'), { code: 'SESSION_TASK_INVALID' });
+      }
+      const conversationInfo = await fileSystem.inspectPath(files.conversation);
+      const current = conversationInfo
+        ? validateConversation(JSON.parse((await fileSystem.readUtf8Text(files.conversation, 16_777_216)).replace(/^\uFEFF/u, '')))
+        : { schema_version: 1, artifact_type: 'conversation', entries: [] };
+      const latest = current.entries.findLast((entry) => entry.kind === 'user_query');
+      if (!options.replaceLatest && latest?.turn_status === 'running') {
+        throw Object.assign(new Error('A request is already running for this session.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
+      }
+      const instant = now();
+      const timestamp = instant instanceof Date ? instant.toISOString() : new Date(instant).toISOString();
+      const conversation = createRequestConversation(current, body, timestamp, { ...options, createId });
+      const requestIndex = conversation.entries.findLastIndex((entry) => entry.kind === 'user_query');
+      await beforeCommit({ requestId: conversation.entries[requestIndex].entry_id, requestIndex });
+      const updatedTask = options.preserveTaskGoal ? task : { ...task, goal: body,
+        request_media_paths: structuredClone(options.attachments ?? []),
+        request_reference_paths: structuredClone(options.referenceAttachments ?? []),
+        request_reference_hashes: structuredClone(options.referenceAttachmentHashes ?? {}),
+      };
+      await transaction.commit({ sessionId, paths: files, updates: { task: updatedTask,
+        metadata: { ...session, updated_at: timestamp }, conversation } });
+      return conversation;
+    });
+    mutationQueue = result.catch(() => undefined);
+    return result;
+  }
+
+  async function recoverRequestTransaction(projectName, sessionId) {
+    const { files } = await resolveRequestPaths(projectName, sessionId);
+    return createRequestTransaction({ fileSystem }).recover({ sessionId, paths: files });
   }
 
   async function readAt(path) {
@@ -73,6 +141,17 @@ export function createConversationStore({ root, fileSystem, paths, now = () => n
 
   async function getConversation(projectName, sessionId) {
     return readAt(await resolveConversationPath(projectName, sessionId));
+  }
+
+  function restoreConversation(projectName, sessionId, conversation) {
+    const result = mutationQueue.then(async () => {
+      const conversationPath = await resolveConversationPath(projectName, sessionId);
+      const restored = validateConversation(conversation);
+      await fileSystem.writeJsonAtomically(conversationPath, restored);
+      return restored;
+    });
+    mutationQueue = result.catch(() => undefined);
+    return result;
   }
 
   function addRequest(projectName, sessionId, body, options = {}) {
@@ -137,6 +216,18 @@ export function createConversationStore({ root, fileSystem, paths, now = () => n
     return result;
   }
 
+  function selectImportedCandidate(projectName, sessionId, entryIndex, entryId, expectedBody, candidateId) {
+    const result = mutationQueue.then(async () => {
+      const conversationPath = await resolveConversationPath(projectName, sessionId);
+      const current = await readAt(conversationPath);
+      const updated = selectImportedConversationCandidate(current, entryIndex, entryId, expectedBody, candidateId);
+      await fileSystem.writeJsonAtomically(conversationPath, updated);
+      return updated;
+    });
+    mutationQueue = result.catch(() => undefined);
+    return result;
+  }
+
   function setEntryVisibility(projectName, sessionId, entryIndex, expectedKind, expectedBody, includedInContext) {
     const result = mutationQueue.then(async () => {
       const conversationPath = await resolveConversationPath(projectName, sessionId);
@@ -149,13 +240,25 @@ export function createConversationStore({ root, fileSystem, paths, now = () => n
     return result;
   }
 
-  function addAssistantReport(projectName, sessionId, requestId, responseText, workflowResult) {
+  function setUserQuery(projectName, sessionId, entryIndex, expectedBody, body) {
+    const result = mutationQueue.then(async () => {
+      const conversationPath = await resolveConversationPath(projectName, sessionId);
+      const current = await readAt(conversationPath);
+      const updated = setConversationUserQuery(current, entryIndex, expectedBody, body);
+      await fileSystem.writeJsonAtomically(conversationPath, updated);
+      return updated;
+    });
+    mutationQueue = result.catch(() => undefined);
+    return result;
+  }
+
+  function addAssistantReport(projectName, sessionId, requestId, responseText, workflowResult, generationMetadata) {
     const result = mutationQueue.then(async () => {
       const conversationPath = await resolveConversationPath(projectName, sessionId);
       const current = await readAt(conversationPath);
       const instant = now();
       const timestamp = instant instanceof Date ? instant.toISOString() : new Date(instant).toISOString();
-      const updated = appendAssistantReport(current, requestId, responseText, workflowResult, timestamp, createId);
+      const updated = appendAssistantReport(current, requestId, responseText, workflowResult, timestamp, createId, generationMetadata);
       await fileSystem.writeJsonAtomically(conversationPath, updated);
       return updated;
     });
@@ -194,6 +297,6 @@ export function createConversationStore({ root, fileSystem, paths, now = () => n
     return result;
   }
 
-  return Object.freeze({ getConversation, addRequest, updateTurnStatus, updateRequestStatus,
-    setCandidateFavorite, setCandidateSnapshot, setEntryVisibility, addAssistantReport, addRefinedCandidate, addComparedCandidate });
+  return Object.freeze({ getConversation, restoreConversation, addRequest, submitRequest, recoverRequestTransaction, updateTurnStatus, updateRequestStatus,
+    setCandidateFavorite, setCandidateSnapshot, selectImportedCandidate, setEntryVisibility, setUserQuery, addAssistantReport, addRefinedCandidate, addComparedCandidate });
 }

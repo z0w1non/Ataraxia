@@ -2,8 +2,28 @@ import { assertJsonSchema } from '../domain/json-schema-validation.js';
 import { buildRolePromptComponentText } from '../domain/prompt-components.js';
 import { expandPromptComponentMacros, expandPromptMacros } from '../domain/prompt-macros.js';
 import { createPromptInspectionTokenCounter } from './prompt-inspection-application.js';
+import { validateWorkspaceMedia } from '../domain/media-attachments.js';
+import { isMarkdownCodeSyntaxComplete } from '../domain/markdown-document.js';
+import { assertUserVisibleLanguage } from '../domain/user-visible-language.js';
+import { normalizeSecurityReviewSummary } from '../domain/security-review-summary.js';
+import { canUseSecurityReviewEvidenceLimitedFallback, createSecurityReviewEvidenceLimitedFallback,
+  normalizeSecurityReviewEvidence, securityReviewEvidenceExcerpts } from '../domain/security-review-evidence.js';
+import { modelRejectionCategory } from '../domain/model-rejection-category.js';
+import { normalizeImproverPendingSummary } from '../domain/improver-summary.js';
+import { assertResearcherEvidence } from '../domain/researcher-evidence.js';
+import { normalizeVerifierCriterionEvidence } from '../domain/verifier-output-schema.js';
 
 const roleIdPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+const diagnosticValidationCodes = new Set(['VERIFIER_CRITERION_EVIDENCE_MISSING', 'MODEL_RESPONSE_EMPTY',
+  'MODEL_RESPONSE_TOO_LARGE', 'MODEL_RESPONSE_INVALID_FENCE', 'MODEL_RESPONSE_INVALID_JSON', 'MODEL_RESPONSE_NOT_OBJECT',
+  'SECURITY_REVIEW_EVIDENCE', 'SECURITY_REVIEW_QUOTE', 'SECURITY_REVIEW_OBSERVED_CONDITION',
+  'SECURITY_REVIEW_CONDITION', 'SECURITY_REVIEW_STATUS', 'SECURITY_REVIEW_LIKELIHOOD',
+  'SECURITY_REVIEW_LIKELIHOOD_QUOTE', 'SECURITY_REVIEW_RISK_LEVEL', 'SECURITY_REVIEW_CONDITIONAL_ACTION',
+  'SECURITY_REVIEW_CODE_FORMAT', 'SECURITY_REVIEW_UNSUPPORTED_SURFACE', 'SECURITY_REVIEW_OBSERVED_REQUIRED',
+  'SECURITY_REVIEW_FORMAT_QUOTE', 'SECURITY_REVIEW_FORMAT_STATEMENT', 'SECURITY_REVIEW_FORMAT_CONDITION',
+  'SECURITY_REVIEW_FORMAT_SUMMARY', 'SECURITY_REVIEW_FORMAT_ACTION',
+  'SECURITY_REVIEW_MITIGATION_REQUIRED', 'SECURITY_REVIEW_ACTION_TYPE',
+  'REPORTER_SECURITY_LABEL', 'REPORTER_SECURITY_RISK', 'REPORTER_SECURITY_FINDING', 'REPORTER_SECURITY_LIKELIHOOD']);
 const guiResultInstruction = '# GUI role result\nInclude a non-empty, user-readable `role_text` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language.';
 
 function requireRole(role) {
@@ -56,6 +76,31 @@ function userContent(value, config) {
   throw new TypeError(`Unsupported model input format: ${format}`);
 }
 
+function addRetryInstruction(content, instruction) {
+  if (typeof content === 'string') return `${content}\n\n${instruction}`;
+  if (!Array.isArray(content) || content[0]?.type !== 'text' || typeof content[0].text !== 'string') {
+    throw new TypeError('Multimodal role input has no leading text part.');
+  }
+  content[0].text += `\n\n${instruction}`;
+  return content;
+}
+
+function multimodalContent(text, media) {
+  if (media.length === 0) return text;
+  const parts = [{ type: 'text', text }];
+  for (const attachment of media) {
+    if (attachment.mime_type.startsWith('image/')) {
+      parts.push({ type: 'image_url', image_url: { url: `data:${attachment.mime_type};base64,${attachment.data_base64}` } });
+      continue;
+    }
+    const format = attachment.mime_type === 'audio/wav' ? 'wav'
+      : attachment.mime_type === 'audio/mpeg' ? 'mp3' : attachment.mime_type === 'audio/flac' ? 'flac' : null;
+    if (!format) throw new TypeError('Workspace media MIME type is unsupported.');
+    parts.push({ type: 'input_audio', input_audio: { data: attachment.data_base64, format } });
+  }
+  return parts;
+}
+
 function koboldCompatibleSchema(schema) {
   const copy = structuredClone(schema);
   const removeTextConstraints = (node) => {
@@ -73,16 +118,16 @@ function koboldCompatibleSchema(schema) {
 function parseModelResponse(response) {
   let text = response?.choices?.[0]?.message?.content;
   if (typeof text !== 'string' && typeof response?.text === 'string') text = response.text;
-  if (typeof text !== 'string' || !text.trim()) throw new TypeError('Model response is empty.');
-  if (new TextEncoder().encode(text).byteLength > 1_048_576) throw new RangeError('Model response exceeds the 1 MiB safety limit.');
+  if (typeof text !== 'string' || !text.trim()) throw Object.assign(new TypeError('Model response is empty.'), { code: 'MODEL_RESPONSE_EMPTY' });
+  if (new TextEncoder().encode(text).byteLength > 1_048_576) throw Object.assign(new RangeError('Model response exceeds the 1 MiB safety limit.'), { code: 'MODEL_RESPONSE_TOO_LARGE' });
   let normalized = text;
   const fenced = normalized.match(/^\s*```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```\s*$/i);
   if (fenced) normalized = fenced[1];
-  else if (/^\s*```/.test(normalized)) throw new TypeError('Model response contains an invalid JSON code fence.');
+  else if (/^\s*```/.test(normalized)) throw Object.assign(new TypeError('Model response contains an invalid JSON code fence.'), { code: 'MODEL_RESPONSE_INVALID_FENCE' });
   let result;
-  try { result = JSON.parse(normalized); } catch { throw new TypeError('Model response is not valid JSON.'); }
+  try { result = JSON.parse(normalized); } catch { throw Object.assign(new TypeError('Model response is not valid JSON.'), { code: 'MODEL_RESPONSE_INVALID_JSON' }); }
   if (result === null || typeof result !== 'object' || Array.isArray(result)) {
-    throw new TypeError('Model response must be a JSON object.');
+    throw Object.assign(new TypeError('Model response must be a JSON object.'), { code: 'MODEL_RESPONSE_NOT_OBJECT' });
   }
   return result;
 }
@@ -163,7 +208,7 @@ async function splitTextByTokenCount(text, config, countTokens) {
   return { left, right: text.slice(splitIndex), totalTokens };
 }
 
-export function createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion, countTokens, validateOutput = () => {} } = {}) {
+export function createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion, countTokens, monotonicNow, validateOutput = () => {} } = {}) {
   if (typeof resolveSystemPrompt !== 'function') throw new TypeError('Role execution requires resolveSystemPrompt.');
   if (typeof sendCompletion !== 'function') throw new TypeError('Role execution requires sendCompletion.');
   if (countTokens !== undefined && typeof countTokens !== 'function') throw new TypeError('Role execution countTokens must be a function.');
@@ -219,13 +264,14 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         contextCompressionDepth += 1;
         continue;
       }
-      const sourceTokens = validateTokenCount(await countTokenPort(structuredClone(config), message.content));
+      const sourceContent = typeof message.content === 'string' ? message.content : JSON.stringify(message.content);
+      const sourceTokens = validateTokenCount(await countTokenPort(structuredClone(config), sourceContent));
       const targetTokens = Math.max(64, sourceTokens - (requiredTokens - budget.contextSize) - 128);
       const compressedResult = await executeRole({
         role: structuredClone(compressorRole),
         input: {
           goal: `Compress the input for role '${role.id}' so the request fits its context window.`,
-          context: message.content,
+          context: sourceContent,
           constraints: ['Preserve facts, requirements, decisions, and recent details.'],
           latest_stage: role.id,
           results: {},
@@ -241,26 +287,49 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       if (typeof compressed !== 'string' || !compressed.trim()) throw new TypeError('Context compressor returned empty text.');
       const compressedTokens = validateTokenCount(await countTokenPort(structuredClone(config), compressed));
       if (compressedTokens >= sourceTokens) throw new RangeError('Context compression did not reduce the token count.');
-      message.content = compressed;
+      if (Array.isArray(message.content)) {
+        const retainedMediaParts = message.content.slice(1);
+        message.content = [{ type: 'text', text: compressed }, ...retainedMediaParts];
+      } else message.content = compressed;
       attempt += 1;
     }
     throw new RangeError('Role context compression exhausted.');
   }
 
-  executeRole = async function executeRole({ role, input, config = {}, outputSchema = role?.output_schema, conversationMessages = [],
-    availableRoles = [role], contextCompressionDepth = 0, validateResult, phase = role?.id,
-    onPromptInspectionEvent } = {}) {
+  executeRole = async function executeRole({ role, input, config = {}, outputSchema = role?.output_schema, conversationMessages = [], workspaceMedia = [],
+    trailingUserMessage,
+    availableRoles = [role], contextCompressionDepth = 0, validateResult, createFallbackResult, phase = role?.id,
+    onPromptInspectionEvent, onValidationRejection, signal } = {}) {
+    if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('Role signal must be an AbortSignal.');
+    signal?.throwIfAborted();
     requireRole(role);
     if (config === null || typeof config !== 'object' || Array.isArray(config)) {
       throw new TypeError('Role execution configuration must be an object.');
     }
     if (!Array.isArray(availableRoles)) throw new TypeError('Available workflow roles must be an array.');
+    if (!Array.isArray(workspaceMedia)) throw new TypeError('Workspace media must be an array.');
+    const validatedMedia = workspaceMedia.map((item) => {
+      if (typeof item?.mime_type !== 'string') throw new TypeError('Workspace media MIME type is required.');
+      const kind = item.mime_type.startsWith('image/') ? 'image' : 'audio';
+      const capability = Array.isArray(config.input_media_types) && config.input_media_types.includes(kind);
+      if (!capability) throw Object.assign(new Error(`The active model profile does not accept ${kind} input.`), { code: 'MODEL_MEDIA_UNSUPPORTED' });
+      return validateWorkspaceMedia(item, kind);
+    });
     if (!Array.isArray(conversationMessages) || conversationMessages.some((message) => !message
         || !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string')) {
       throw new TypeError('Role conversation messages are invalid.');
     }
+    if (trailingUserMessage !== undefined && (typeof trailingUserMessage !== 'string' || !trailingUserMessage.trim())) {
+      throw new TypeError('Trailing user message must be non-empty text.');
+    }
     if (validateResult !== undefined && typeof validateResult !== 'function') {
       throw new TypeError('Role result validator must be a function.');
+    }
+    if (createFallbackResult !== undefined && typeof createFallbackResult !== 'function') {
+      throw new TypeError('Role fallback factory must be a function.');
+    }
+    if (onValidationRejection !== undefined && typeof onValidationRejection !== 'function') {
+      throw new TypeError('Validation rejection observer must be a function.');
     }
     if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
       throw new TypeError('Prompt inspection observer must be a function.');
@@ -270,7 +339,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       try { onPromptInspectionEvent(structuredClone(event)); } catch { /* Inspection must not affect workflow execution. */ }
     };
     const observedCountTokens = typeof countTokens === 'function'
-      ? createPromptInspectionTokenCounter({ countTokens, onPromptInspectionEvent })
+      ? createPromptInspectionTokenCounter({ countTokens, onPromptInspectionEvent, now: monotonicNow })
       : undefined;
     const countTokenPort = observedCountTokens
       ? (countConfig, value) => observedCountTokens(countConfig, value, {
@@ -295,13 +364,19 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       availableRoleIds: availableRoles.map((availableRole) => availableRole?.id).filter((id) => typeof id === 'string') });
     if (promptComponents) systemPrompt += `\n\n${promptComponents}`;
     systemPrompt += `\n\n${guiResultInstruction}`;
+    const evidenceQuotes = role.id === 'security_reviewer' ? securityReviewEvidenceExcerpts(projectedInput) : null;
+    if (evidenceQuotes?.length) {
+      systemPrompt += '\nFor evidence_quote, copy an exact source excerpt or use the corresponding ID from available_evidence_quotes. IDs are resolved to the supplied source text. Select only evidence supporting the finding.';
+    }
     if (role.id === 'reporter') {
       systemPrompt += '\nAlso include `response_text` containing the final answer for the user. This is the last role in the workflow.';
     }
     const messages = [
       { role: 'system', content: systemPrompt },
       ...structuredClone(conversationMessages),
-      { role: 'user', content: userContent(projectedInput, config) },
+      { role: 'user', content: multimodalContent(userContent(evidenceQuotes?.length
+        ? { ...projectedInput, available_evidence_quotes: evidenceQuotes } : projectedInput, config), validatedMedia) },
+      ...(trailingUserMessage === undefined ? [] : [{ role: 'user', content: trailingUserMessage }]),
     ];
     const responseFormat = {
       type: 'json_schema',
@@ -311,11 +386,12 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         schema: koboldCompatibleSchema(outputSchema),
       },
     };
-    let attempt = 0;
-    let retryMessage = '';
+  let attempt = 0;
+  let reporterEvidenceRejections = 0;
+  let retryMessage = '';
     while (true) {
       const requestMessages = structuredClone(messages);
-      if (retryMessage) requestMessages.at(-1).content += `\n\n${retryMessage}`;
+      if (retryMessage) requestMessages.at(-1).content = addRetryInstruction(requestMessages.at(-1).content, retryMessage);
       await fitMessages({ messages: requestMessages, role, config, availableRoles, budget, input,
         contextCompressionDepth, countTokenPort });
       const request = completionRequest(config, role, requestMessages, responseFormat, attempt);
@@ -334,24 +410,149 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         }
       } catch { /* A transport-invalid endpoint is omitted from inspection. */ }
       if (endpoint) inspect({ ...inspectionContext, event_kind: 'completion_request', endpoint, attempt, request });
-      const response = await sendCompletion(config, request);
+      signal?.throwIfAborted();
+      const response = signal ? await sendCompletion(config, request, { signal }) : await sendCompletion(config, request);
+      signal?.throwIfAborted();
+      let validationStage = 'model_response';
       try {
-        const result = parseModelResponse(response);
-        assertJsonSchema(result, outputSchema);
+        let result = parseModelResponse(response);
+        validationStage = 'output_schema';
+        const legacyVerifierEvidence = role.id === 'verifier' && Array.isArray(result.evidence)
+          && outputSchema.properties?.evidence?.type === 'object';
+        assertJsonSchema(result, legacyVerifierEvidence ? role.output_schema : outputSchema);
+        if (role.id === 'verifier') {
+          result = normalizeVerifierCriterionEvidence(result);
+          assertJsonSchema(result, role.output_schema);
+        }
+        if (role.id === 'security_reviewer') {
+          validationStage = 'role_summary';
+          result = normalizeSecurityReviewEvidence(result, projectedInput, projectedInput.user_output_language);
+          result = normalizeSecurityReviewSummary(result, projectedInput.user_output_language);
+          assertJsonSchema(result, outputSchema);
+        }
+        if (role.id === 'improver') {
+          result = normalizeImproverPendingSummary(result, config.user_output_language ?? 'Japanese');
+          assertJsonSchema(result, outputSchema);
+        }
+        if (role.id === 'researcher') {
+          validationStage = 'researcher_findings';
+          assertResearcherEvidence(result, input.goal);
+        }
+        validationStage = 'role_summary';
         if (typeof result.role_text !== 'string' || !result.role_text.trim()) {
           throw new TypeError('$.role_text: value must contain readable text.');
         }
+        assertUserVisibleLanguage(result, projectedInput.user_output_language, role.id);
+        validationStage = 'reporter_answer';
         if (role.id === 'reporter' && (typeof result.response_text !== 'string' || !result.response_text.trim())) {
           throw new TypeError('$.response_text: Reporter must provide a non-empty final answer.');
         }
+        validationStage = 'reporter_markdown';
+        if (role.id === 'reporter' && !isMarkdownCodeSyntaxComplete(result.response_text)) {
+          throw Object.assign(new TypeError('$.response_text: Reporter answer contains incomplete Markdown code syntax.'), {
+            code: 'REPORTER_MARKDOWN_INCOMPLETE_CODE',
+          });
+        }
+        validationStage = 'role_contract';
         await validateOutput(structuredClone(result), structuredClone(role));
-        if (validateResult) await validateResult(structuredClone(result));
+        if (validateResult) {
+          validationStage = 'workflow_policy';
+          const validation = await validateResult(structuredClone(result));
+          if (validation && typeof validation === 'object' && validation.normalizedResult) {
+            result = structuredClone(validation.normalizedResult);
+            validationStage = 'normalized_output_schema';
+            assertJsonSchema(result, outputSchema);
+            validationStage = 'role_contract';
+            await validateOutput(structuredClone(result), structuredClone(role));
+          }
+        }
         return result;
       } catch (error) {
-        if (limit !== -1 && attempt >= limit) throw error;
+        if (role.id === 'reporter' && ['REPORTER_VERIFICATION_SCOPE', 'REPORTER_SECURITY_EVIDENCE'].includes(error?.code)) {
+          reporterEvidenceRejections += 1;
+        }
+        inspect({ ...inspectionContext, event_kind: 'validation_rejection', validation_stage: validationStage, attempt });
+        if (onValidationRejection) {
+          const category = modelRejectionCategory(role.id, validationStage, error);
+          const diagnosticCode = error?.diagnosticCode;
+          const validationCode = diagnosticValidationCodes.has(diagnosticCode) ? diagnosticCode : error?.code;
+          const criterionIds = error?.code === 'VERIFIER_CRITERION_EVIDENCE_MISSING' && Array.isArray(error.criterionIds)
+            ? error.criterionIds.filter((id) => typeof id === 'string'
+              && (/^(?:request|plan)-criterion-\d+$/u.test(id) || id === 'invalid-evidence')).slice(0, 32) : undefined;
+          try { onValidationRejection({ category, attempt, validationStage,
+            ...(diagnosticValidationCodes.has(validationCode) || /^(?:EXECUTOR|ARTIFACT|WORKSPACE)_[A-Z0-9_]{1,60}$/u.test(error?.code ?? '')
+              ? { validationCode } : {}),
+            ...(Number.isSafeInteger(error?.expectedCount) ? { expectedCount: error.expectedCount } : {}),
+            ...(Number.isSafeInteger(error?.actualCount) ? { actualCount: error.actualCount } : {}),
+            ...(Number.isSafeInteger(error?.duplicateCount) ? { duplicateCount: error.duplicateCount } : {}),
+            ...(criterionIds ? { criterionIds } : {}) }); } catch { /* Diagnostics must not affect execution. */ }
+        }
+        if (limit !== -1 && attempt >= limit) {
+          if (role.id === 'reporter' && reporterEvidenceRejections >= 2 && createFallbackResult && validateResult
+              && ['REPORTER_VERIFICATION_SCOPE', 'REPORTER_SECURITY_EVIDENCE'].includes(error?.code)) {
+            const fallback = await createFallbackResult();
+            if (fallback) {
+              signal?.throwIfAborted();
+              assertJsonSchema(fallback, outputSchema);
+              await validateOutput(structuredClone(fallback), structuredClone(role));
+              const validation = await validateResult(structuredClone(fallback));
+              const result = validation?.normalizedResult ?? fallback;
+              assertJsonSchema(result, outputSchema);
+              await validateOutput(structuredClone(result), structuredClone(role));
+              return structuredClone(result);
+            }
+          }
+          if (role.id === 'security_reviewer' && error?.code === 'SECURITY_REVIEW_UNSUPPORTED_SURFACE'
+              && canUseSecurityReviewEvidenceLimitedFallback(projectedInput)) {
+            const fallback = createSecurityReviewEvidenceLimitedFallback(projectedInput, projectedInput.user_output_language);
+            assertJsonSchema(fallback, outputSchema);
+            await validateOutput(structuredClone(fallback), structuredClone(role));
+            if (validateResult) {
+              const validation = await validateResult(structuredClone(fallback));
+              if (validation?.normalizedResult) {
+                assertJsonSchema(validation.normalizedResult, outputSchema);
+                await validateOutput(structuredClone(validation.normalizedResult), structuredClone(role));
+                return structuredClone(validation.normalizedResult);
+              }
+            }
+            return fallback;
+          }
+          throw error;
+        }
         const code = typeof error?.code === 'string' && /^[A-Z0-9_-]{1,64}$/u.test(error.code) ? ` (${error.code})` : '';
         const feedback = typeof error?.message === 'string' ? error.message.slice(0, 2048) : 'The result failed local validation.';
-        retryMessage = `# Retry Instructions\nYour previous response failed JSON parsing, output schema validation, or local result validation. Validation feedback${code}: ${feedback}\nCorrect the reported issue and regenerate the complete response. Return only a JSON object that satisfies the required fields, types, and allowed values.`;
+        const securityCorrections = {
+          SECURITY_REVIEW_FORMAT_QUOTE: 'Choose a shorter exact source excerpt without unmatched Markdown delimiters. Copy it verbatim; do not add backticks around the excerpt.',
+          SECURITY_REVIEW_FORMAT_ACTION: 'Write each action in plain text without backticks or Markdown delimiters. Preserve identifier spelling and return a complete action.',
+          SECURITY_REVIEW_QUOTE: 'For each evidence_quote, copy a short excerpt verbatim from the supplied source, preserving its original language and punctuation. Copy source code exactly. Never translate or paraphrase the quote; explain it separately in the statement.',
+          SECURITY_REVIEW_LIKELIHOOD: 'Remove probability claims unless the source explicitly supplies likelihood evidence.',
+          SECURITY_REVIEW_LIKELIHOOD_QUOTE: 'Copy likelihood_quote verbatim from the supplied source or leave it empty and remove the likelihood claim.',
+          SECURITY_REVIEW_CONDITION: 'For conditional findings state the specific unverified prerequisite in condition. Use observed with an empty condition only for directly evidenced behavior.',
+          SECURITY_REVIEW_OBSERVED_CONDITION: 'Separate directly observed behavior from unverified deployment conditions. An observed finding must have an empty condition.',
+          SECURITY_REVIEW_CONDITIONAL_ACTION: 'Use verify actions for unconfirmed prerequisites. Reserve mitigate for directly observed issues.',
+          SECURITY_REVIEW_RISK_LEVEL: 'A medium or higher risk level requires at least one directly observed finding. Separate behavior shown by supplied code from unknown deployment conditions. For a directly evidenced finding use status observed, an exact source quote, and an empty condition. If no such finding is supported, use low or none and request verification of the unknowns.',
+          SECURITY_REVIEW_CODE_FORMAT: 'Close all inline code spans and fenced code blocks in findings, actions, and summaries.',
+          SECURITY_REVIEW_UNSUPPORTED_SURFACE: 'Omit attack classes without implementation evidence. Request missing code or configuration with a verify action.',
+          SECURITY_REVIEW_OBSERVED_REQUIRED: 'Report directly evidenced path escape as an observed finding with an exact source quote.',
+          SECURITY_REVIEW_MITIGATION_REQUIRED: 'Include a mitigate action for the directly evidenced operation. Keep unverified permissions in a separate verify action.',
+          SECURITY_REVIEW_ACTION_TYPE: 'Classify proposed control changes as mitigate. Use verify only to request or inspect evidence.',
+        };
+        const correction = role.id === 'verifier' && error?.code === 'VERIFIER_CRITERION_EVIDENCE_MISSING'
+          ? 'Use every ID in required_verification_criteria exactly once in the evidence array. Each entry must start with [ID] using the actual ID, followed by the concrete observation. If the evidence cannot establish a criterion, set verified to false and describe the gap. Never invent observations.'
+          : role.id === 'executor' && error?.code === 'WORKSPACE_PATCH_INVALID'
+          ? 'For a complete file replacement use replace with count 0 and a nonempty lines array as the only operation. Use one string per line. Do not mix replace with retain, delete, or insert.'
+          : role.id === 'executor' && ['ARTIFACT_CHANGE_COUNT_INVALID', 'ARTIFACT_CHANGE_DUPLICATE_PATH', 'ARTIFACT_PATH_MISSING'].includes(error?.code)
+            ? 'Return one file_changes entry for each unique required_artifact_paths value exactly once, matching required_artifact_actions. Do not duplicate paths or add other paths.'
+          : role.id === 'researcher' && error?.code === 'RESEARCHER_DUPLICATE_FINDING'
+          ? 'Remove repeated findings and keep each finding distinct.'
+          : role.id === 'researcher' && error?.code === 'RESEARCHER_SUMMARY_ONLY'
+            ? 'Provide actual findings that answer the request. Do not classify the request or select a role.'
+          : role.id === 'security_reviewer' ? (securityCorrections[error?.diagnosticCode] ?? securityCorrections[error?.code])
+          : role.id === 'reporter' && error?.code === 'REPORTER_SECURITY_EVIDENCE'
+            ? 'State the recorded risk level and copy one recorded finding statement or required action exactly into the answer. Include the Security Reviewer context. Do not add unsupported likelihood claims.'
+          : role.id === 'reporter' && error?.code === 'REPORTER_ANSWER_PLACEHOLDER'
+            ? 'Give the concrete answer directly. If the user asks why, explain the cause or governing rule without circular reasoning.' : '';
+        retryMessage = `# Retry Instructions\nYour previous response failed JSON parsing, output schema validation, or local result validation. Validation feedback${code}: ${feedback}${correction ? '\n' + correction : ''}\nCorrect the reported issue and regenerate the complete response. Return only a JSON object that satisfies the required fields, types, and allowed values.`;
         attempt += 1;
       }
     }

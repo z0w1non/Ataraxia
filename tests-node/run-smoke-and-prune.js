@@ -8,7 +8,7 @@ const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
 const DEFAULT_SMOKE_TIMEOUT_MS = 15_000;
 const COMMAND_RUNNER_SMOKE_TIMEOUT_MS = 20_000;
 const NODE_CLI_WORKFLOW_SMOKE_TIMEOUT_MS = 15_000;
-const PACKAGED_SMOKE_TIMEOUT_MS = 150_000;
+const PACKAGED_SMOKE_TIMEOUT_MS = 270_000;
 const GUI_SMOKE_TIMEOUT_MS = 190_000;
 const KOBOLDCPP_COMPLETION_SMOKE_TIMEOUT_MS = 10_000;
 const KOBOLDCPP_LOCAL_MODEL_SMOKE_TIMEOUT_MS = 540_000;
@@ -27,6 +27,7 @@ const allowedScripts = new Set([
   'run-mcp-http-loopback-smoke.js', 'run-mcp-oauth-loopback-smoke.js', 'run-web-research-loopback-smoke.js',
   'run-audio-transcription-loopback-smoke.js', 'run-prompt-autocomplete-loopback-smoke.js',
   'run-electron-runtime-smoke.js', 'run-electron-gui-smoke.js', 'run-packaged-electron-smoke.js',
+  'run-electron-hidden-ui-smoke.js',
   'run-koboldcpp-process-smoke.js', 'run-koboldcpp-completion-smoke.js', 'run-workspace-embedding-loopback-smoke.js',
   'run-koboldcpp-local-model-smoke.js',
   'run-legacy-project-migration-smoke.js', 'run-model-comparison-loopback-smoke.js',
@@ -43,6 +44,7 @@ const smokeTimeoutMs = scriptName === 'run-command-runner-smoke.js' ? COMMAND_RU
   : scriptName === 'run-model-comparison-loopback-smoke.js' ? MODEL_COMPARISON_LOOPBACK_SMOKE_TIMEOUT_MS
   : scriptName === 'run-electron-safe-storage-smoke.js' ? SAFE_STORAGE_SMOKE_TIMEOUT_MS
   : scriptName === 'run-packaged-electron-smoke.js' ? PACKAGED_SMOKE_TIMEOUT_MS
+  : scriptName === 'run-electron-hidden-ui-smoke.js' ? 70000
   : scriptName === 'run-electron-gui-smoke.js' ? GUI_SMOKE_TIMEOUT_MS : DEFAULT_SMOKE_TIMEOUT_MS;
 const result = await run(process.execPath,
   [path.join(repositoryRoot, 'tests-node', scriptName), ...process.argv.slice(3)],

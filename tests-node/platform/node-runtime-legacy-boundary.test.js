@@ -1,9 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const repositoryRoot = new URL('../../', import.meta.url);
 const legacyRuntimeReference = /\b(?:powershell(?:\.exe)?|pwsh(?:\.exe)?|PresentationFramework|WindowsBase)\b|System\.Windows\.Presentation/iu;
+
+test('残存するPowerShellスクリプトはWindows PowerShellで読めるUTF-8 BOMを持つ', async () => {
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', '*.ps1', '*.psm1', '*.psd1'],
+    { cwd: fileURLToPath(repositoryRoot), encoding: 'utf8' }).split(/\r?\n/u).filter(Boolean);
+  const missingBom = [];
+  let inspected = 0;
+  for (const file of files) {
+    let bytes;
+    try { bytes = await readFile(new URL(file.split('/').map(encodeURIComponent).join('/'), repositoryRoot)); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    inspected++;
+    if (!bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))) missingBom.push(file);
+  }
+  assert.ok(inspected > 0);
+  assert.deepEqual(missingBom, [], 'PowerShell資産はすべてUTF-8 BOM付きで保存する');
+});
 
 async function listRuntimeFiles(directoryUrl) {
   const entries = await readdir(directoryUrl, { withFileTypes: true });

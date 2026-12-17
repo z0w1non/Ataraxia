@@ -4,8 +4,9 @@ import { createPromptMacroContext } from '../domain/prompt-macros.js';
 import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
 import { enterReporterContinuation } from '../domain/reporter-continuation.js';
 import { getConversationContextMessages } from '../domain/conversation-context.js';
+import { migrateSessionTaskForCore } from './session-core-migration.js';
 
-export function createSessionWorkflowApplication({ sessionExecutionStore, activeSessionRegistry = new Set(), ...workflowDependencies } = {}) {
+export function createSessionWorkflowApplication({ sessionExecutionStore, sessionTaskRoleDefinitions, activeSessionRegistry = new Set(), ...workflowDependencies } = {}) {
   if (typeof sessionExecutionStore?.getExecutionData !== 'function'
       || typeof sessionExecutionStore?.saveExecutionData !== 'function') {
     throw new TypeError('Session workflow application requires a session execution store.');
@@ -57,12 +58,14 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, active
   }
 
   const runSessionWorkflow = async function runSessionWorkflow({ projectName, sessionId, request, config = {}, referenceAttachments,
-    resume = false, maxSteps, continueReporter = false, onPromptInspectionEvent } = {}) {
+    mediaAttachments, resume = false, maxSteps, continueReporter = false, onPromptInspectionEvent, signal } = {}, executionLockHeld = false) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()) {
       throw new TypeError('Session workflow requires a project and session identity.');
     }
     if (typeof resume !== 'boolean') throw new TypeError('Session workflow resume flag must be boolean.');
+    if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('Workflow signal must be an AbortSignal.');
+    signal?.throwIfAborted();
     if (typeof continueReporter !== 'boolean') throw new TypeError('Reporter continuation flag must be boolean.');
     if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
       throw new TypeError('Prompt inspection observer must be a function.');
@@ -74,7 +77,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, active
     activeSessions.add(key);
     let releaseSessionExecutionLock;
     try {
-      if (workflowDependencies.acquireSessionExecutionLock) {
+      if (workflowDependencies.acquireSessionExecutionLock && !executionLockHeld) {
         releaseSessionExecutionLock = await workflowDependencies.acquireSessionExecutionLock({ projectName, sessionId });
         if (typeof releaseSessionExecutionLock !== 'function') {
           throw new TypeError('Session execution lock port must return a release function.');
@@ -90,7 +93,8 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, active
         if (selection) Object.assign(executionConfig, applySessionModelParameterPreset(executionConfig, selection,
           { validateParameters: workflowDependencies.validateModelParameters }));
       }
-      let task = structuredClone(current.task);
+      let task = sessionTaskRoleDefinitions === undefined ? structuredClone(current.task)
+        : migrateSessionTaskForCore(current.task, sessionTaskRoleDefinitions).task;
       let state = structuredClone(current.state);
       if (!resume && !continueReporter && typeof request === 'string' && request.trim()
           && workflowDependencies.getSessionNamingState) {
@@ -103,7 +107,8 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, active
         if (!namingState.title_generated && namer) {
           const named = await workflowDependencies.executeRole({ role: structuredClone(namer),
             availableRoles: structuredClone(task.roles), input: { first_prompt: request },
-            config: structuredClone(executionConfig) });
+            config: structuredClone(executionConfig), ...(signal ? { signal } : {}) });
+          signal?.throwIfAborted();
           const saved = await workflowDependencies.setGeneratedSessionTitle(projectName, sessionId, named?.title);
           if (saved !== true) throw Object.assign(new Error('Generated Session title could not be committed.'), {
             code: 'SESSION_TITLE_COMMIT_REJECTED',
@@ -155,9 +160,11 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, active
         ...(continueReporter ? { continueReporter: true } : {}),
         ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
         conversationMessages,
+        ...(signal ? { signal } : {}),
         ...(maxSteps === undefined ? {} : { maxSteps }),
         ...(workflowDependencies.createWorkflowRunId ? { workflowRunId: workflowDependencies.createWorkflowRunId() } : {}),
         ...(referenceAttachments === undefined ? {} : { referenceAttachments: structuredClone(referenceAttachments) }),
+        ...(mediaAttachments === undefined ? {} : { mediaAttachments: structuredClone(mediaAttachments) }),
       });
     } finally {
       try {
@@ -165,6 +172,8 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, active
       } finally { activeSessions.delete(key); }
     }
   };
+
+  runSessionWorkflow.withExecutionLockHeld = (input) => runSessionWorkflow(input, true);
 
   runSessionWorkflow.getCommandApprovals = async ({ projectName, sessionId } = {}) => {
     const current = await sessionExecutionStore.getExecutionData(projectName, sessionId);

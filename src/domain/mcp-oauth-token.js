@@ -91,7 +91,7 @@ export function createMcpOAuthRevocationRequest({ revocationEndpoint, clientId, 
   }), body });
 }
 
-export function parseMcpOAuthTokenResponse(body, requestedScopeValues = [], now = new Date()) {
+export function parseMcpOAuthTokenResponse(body, requestedScopeValues = [], now) {
   if (typeof body !== 'string' || !body.trim() || utf8ByteLength(body) > 65_536) throw invalid('MCP OAuth token response is empty or exceeds 64 KiB.');
   let response;
   try { response = JSON.parse(body); } catch { throw invalid('MCP OAuth token response is not valid JSON.'); }

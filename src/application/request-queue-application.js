@@ -11,6 +11,7 @@ function sessionKey(projectName, sessionId) {
 export function createRequestQueueApplication({ queue, newId, now } = {}) {
   const state = queue ?? createRequestQueue({ newId, now });
   return Object.freeze({
+    pendingCount() { return state.items.length; },
     enqueue({ projectName, sessionId, request, mediaPaths, referencePaths, referenceHashes } = {}) {
       return addQueuedRequest(state, { sessionKey: sessionKey(projectName, sessionId), request,
         mediaPaths, referencePaths, referenceHashes });

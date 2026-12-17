@@ -120,6 +120,6 @@ test('retains local OAuth grant if metadata has no revocation endpoint or the gr
       tokenEndpoint: metadata.tokenEndpoint, resourceUri: metadata.resourceUri }; },
     async get() { return null; }, async setOAuth() {}, async deleteOAuth() { throw new Error('must retain'); },
   };
-  const noEndpointApp = createMcpOAuthCredentialApplication({ vault: noEndpointVault, postToken: async () => {}, revokeToken: async () => { throw new Error('must not call'); } });
+  const noEndpointApp = createMcpOAuthCredentialApplication({ now: () => new Date('2026-12-07T12:00:00Z'), vault: noEndpointVault, postToken: async () => {}, revokeToken: async () => { throw new Error('must not call'); } });
   await assert.rejects(noEndpointApp.disconnect(server), { code: 'MCP_OAUTH_REVOCATION_UNAVAILABLE' });
 });

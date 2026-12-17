@@ -4,13 +4,15 @@ import { lstat, mkdir, readFile, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
-import { discoverNodeTestFiles, parseNodeTestArguments, selectNodeTestFiles, selectNodeTestFilesForChangedPaths, selectNodeTestSuitesForChangedPaths } from './node-test-suite-selection.js';
+import { buildNodeTestArguments, discoverNodeTestFiles, getNodeTestSuiteOwners, parseNodeTestArguments, selectNodeTestFiles, selectNodeTestFilesForChangedPaths, selectNodeTestSuitesForChangedPaths } from './node-test-suite-selection.js';
+import { discoverModuleSources, findDependentTests } from './test-infrastructure/changed-module-dependencies.js';
 import { summarizeTapFailures } from './tap-failure-summary.js';
-import { selectNodeTestsForExecutionPartition } from './node-test-execution-partitions.js';
+import { createNodeTestExecutionEnvironment, selectNodeTestsForExecutionPartition } from './node-test-execution-partitions.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
 const TEST_SUITE_TIMEOUT_MS = 20_000;
+const FULL_TEST_SUITE_TIMEOUT_MS = 120_000;
 const EVIDENCE_PRUNE_TIMEOUT_MS = 2_500;
 const runChild = createSmokeChildRunner();
 const suiteCatalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node', 'test-suites.json'), 'utf8'));
@@ -24,9 +26,20 @@ const changedPaths = parsedArguments.changedPaths.length ? parsedArguments.chang
 const suiteIds = changedPaths.length
   ? selectNodeTestSuitesForChangedPaths({ catalog: suiteCatalog, repositoryRoot, changedPaths })
   : parsedArguments.suiteId === 'all' ? ['all'] : [parsedArguments.suiteId];
-const suiteSelectedTestFiles = changedPaths.length
+const mappedTestFiles = changedPaths.length
   ? selectNodeTestFilesForChangedPaths({ catalog: suiteCatalog, testFiles, repositoryRoot, changedPaths })
   : [...new Set(suiteIds.flatMap((id) => selectNodeTestFiles({ catalog: suiteCatalog, testFiles, suiteId: id })))].sort();
+const changedDependencies = changedPaths.map((file) => path.relative(repositoryRoot, path.resolve(repositoryRoot, file))
+  .split(path.sep).join('/')).filter((file) => /^(?:src|scripts|tests-node|tests\/data|configs|locales|assets|data\/default-user)\/.+\.[a-z\d]+$/iu.test(file));
+const dependentTests = changedDependencies.length
+  ? findDependentTests({ sources: await discoverModuleSources(repositoryRoot), changedPaths: changedDependencies })
+  : [];
+const suiteSelectedTestFiles = [...new Set([...mappedTestFiles, ...dependentTests.filter((file) => testFiles.includes(file))])].sort();
+for (const file of dependentTests.filter((file) => testFiles.includes(file))) {
+  for (const id of getNodeTestSuiteOwners({ catalog: suiteCatalog, testFile: file })) {
+    if (!suiteIds.includes(id)) suiteIds.push(id);
+  }
+}
 const partitionSelection = selectNodeTestsForExecutionPartition({ partition: parsedArguments.executionPartition,
   testFiles: suiteSelectedTestFiles });
 const selectedTestFiles = partitionSelection.files;
@@ -38,6 +51,7 @@ if (selectedTestFiles.length === 0) {
   process.exit(0);
 }
 const suiteId = `${suiteIds.join(',')}:${parsedArguments.executionPartition}`;
+const testSuiteTimeoutMs = suiteIds.includes('all') ? FULL_TEST_SUITE_TIMEOUT_MS : TEST_SUITE_TIMEOUT_MS;
 
 await mkdir(evidenceDirectory, { recursive: true });
 const evidenceRootInfo = await lstat(evidenceDirectory);
@@ -78,11 +92,10 @@ function capture(stream, chunks) {
 }
 
 try {
-  const testArguments = ['--test', ...(partitionSelection.namePattern ? [`--test-name-pattern=${partitionSelection.namePattern}`] : []),
-    ...selectedTestFiles.map((file) => path.join(repositoryRoot, 'tests-node', file))];
+  const testArguments = buildNodeTestArguments(selectedTestFiles, partitionSelection.namePattern);
   const result = await runChild(process.execPath, testArguments, {
-    cwd: repositoryRoot, label: `Node.js ${suiteId} suite`, timeoutMs: TEST_SUITE_TIMEOUT_MS,
-    env: { ...process.env, ATARAXIA_TEST_EXECUTION_PARTITION: parsedArguments.executionPartition },
+    cwd: repositoryRoot, label: `Node.js ${suiteId} suite`, timeoutMs: testSuiteTimeoutMs,
+    env: createNodeTestExecutionEnvironment(process.env, parsedArguments.executionPartition),
     stdio: ['ignore', 'pipe', 'pipe'], onSpawn(child) {
       capture(child.stdout, stdoutChunks);
       capture(child.stderr, stderrChunks);
@@ -92,7 +105,7 @@ try {
   testSignal = result.signal;
   testTimedOut = result.timedOut;
   testElapsedMs = result.elapsedMs;
-  if (testTimedOut) process.stderr.write(`Node.js test suite timed out after ${TEST_SUITE_TIMEOUT_MS} ms; its process tree was stopped.\n`);
+  if (testTimedOut) process.stderr.write(`Node.js test suite timed out after ${testSuiteTimeoutMs} ms; its process tree was stopped.\n`);
 } catch (error) {
   spawnErrorCode = typeof error?.code === 'string' ? error.code : 'SPAWN_FAILED';
   process.stderr.write(`Could not start Node.js test suite (${spawnErrorCode}).\n`);
@@ -119,8 +132,8 @@ if (testExitCode !== 0) {
   const failures = summarizeTapFailures(stdoutText);
   process.stderr.write(`NODE_SUITE_FAILURES:${JSON.stringify(failures)}\n`);
 }
-const metadata = Buffer.from(`\n# Ataraxia test evidence\n# suite_id: ${suiteId}\n# test_file_count: ${selectedTestFiles.length}\n# started_at: ${startedAt.toISOString()}\n# node: ${process.version}\n# elapsed_ms: ${testElapsedMs ?? 'unknown'}\n# timeout_ms: ${TEST_SUITE_TIMEOUT_MS}\n# exit_code: ${testExitCode}\n# timed_out: ${testTimedOut}\n# signal: ${testSignal ?? 'none'}\n# spawn_error: ${spawnErrorCode ?? 'none'}\n# output_truncated: ${outputTruncated}\n# stderr_bytes: ${stderr.length}\n`, 'utf8');
-process.stdout.write(`NODE_SUITE_TIMING:${JSON.stringify({ suite_id: suiteId, elapsed_ms: testElapsedMs, timeout_ms: TEST_SUITE_TIMEOUT_MS,
+const metadata = Buffer.from(`\n# Ataraxia test evidence\n# suite_id: ${suiteId}\n# test_file_count: ${selectedTestFiles.length}\n# started_at: ${startedAt.toISOString()}\n# node: ${process.version}\n# elapsed_ms: ${testElapsedMs ?? 'unknown'}\n# timeout_ms: ${testSuiteTimeoutMs}\n# exit_code: ${testExitCode}\n# timed_out: ${testTimedOut}\n# signal: ${testSignal ?? 'none'}\n# spawn_error: ${spawnErrorCode ?? 'none'}\n# output_truncated: ${outputTruncated}\n# stderr_bytes: ${stderr.length}\n`, 'utf8');
+process.stdout.write(`NODE_SUITE_TIMING:${JSON.stringify({ suite_id: suiteId, elapsed_ms: testElapsedMs, timeout_ms: testSuiteTimeoutMs,
   timed_out: testTimedOut, exit_code: testExitCode })}\n`);
 let evidenceExitCode = 0;
 try {

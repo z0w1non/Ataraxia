@@ -26,7 +26,7 @@ test('validates every explicitly repairable user document kind and rejects malfo
   const taskPath = 'C:/projects/P/sessions/session-a.task.json';
   const valid = [
     ['conversation', createJsonRepairSeed('conversation'), ''],
-    ['session', createJsonRepairSeed('session', { identity: 'session-a' }), sessionPath],
+    ['session', createJsonRepairSeed('session', { identity: 'session-a', now: () => new Date('2026-12-04T00:00:00Z') }), sessionPath],
     ['project', createJsonRepairSeed('project'), ''],
     ['config', config, 'C:/user/config.json'],
     ['kobold_settings', settings, 'C:/user/koboldcpp-settings.json'],
@@ -60,7 +60,7 @@ test('validates path-bound repair records with the injected Node path grammar', 
     validateParameters: validateModelRequestParameters, pathApi: path.win32 });
   const posixValidator = createJsonRepairDocumentValidator({ templateSeeds,
     validateParameters: validateModelRequestParameters, pathApi: path.posix });
-  const session = createJsonRepairSeed('session', { identity: 'session-nested' });
+  const session = createJsonRepairSeed('session', { identity: 'session-nested', now: () => new Date('2026-12-04T00:00:00Z') });
 
   assert.equal(windowsValidator('session', session,
     'C:\\projects\\P\\sessions\\session-nested\\session.json'), true);
@@ -96,6 +96,7 @@ test('passes the actual Session file path through approval and atomically repair
     },
     requestApproval: async (proposal) => proposal.repairable === true,
     seedFor: (kind, filePath) => createJsonRepairSeed(kind, {
+      now: () => new Date('2026-12-11T00:00:00.000Z'),
       identity: kind === 'session' ? path.basename(path.dirname(filePath)) : path.basename(filePath),
     }),
     validateDocument: validator,

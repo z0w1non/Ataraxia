@@ -16,7 +16,7 @@ test('Node CLI process smoke is bounded, retained as known evidence, and repeate
   assert.equal(manifest.scripts['smoke:node-cli'], 'node tests-node/run-smoke-and-prune.js run-node-cli-smoke.js');
   assert.match(runner, /'run-node-cli-smoke\.js'/u);
   assert.match(retention, /\^node-cli-smoke-\.\+\\\.json\$/u);
-  assert.match(workflow, /- name: Run Node CLI process integration\s+run: npm run smoke:node-cli\s+timeout-minutes:\s*1/u);
+  assert.match(workflow, /- name: Run Node CLI process integration\s+if: \$\{\{ !cancelled\(\) && steps\.install\.outcome == 'success' \}\}\s+run: npm run smoke:node-cli\s+timeout-minutes:\s*1/u);
   assert.match(smoke, /scripts',\s*'ataraxia-cli\.js'/u);
   assert.match(smoke, /'new'/u);
   assert.match(smoke, /'history'/u);

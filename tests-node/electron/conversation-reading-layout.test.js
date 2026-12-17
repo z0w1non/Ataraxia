@@ -16,7 +16,7 @@ test('会話文字サイズを変えても1行の標準文字数を保ち、幅�
   });
 });
 
-test('conversation display settings are applied to the actual list as centered percent and ch maximum', async () => {
+test('会話幅は一覧を縮めず各パネルの幅制限として適用する', async () => {
   const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
   const functionSource = source.match(/function applyGuiDisplaySettings\(\) \{[\s\S]*?\n\}/u)?.[0];
   assert.ok(functionSource, '実際の会話描画へ表示設定を適用する関数が必要です');
@@ -25,7 +25,8 @@ test('conversation display settings are applied to the actual list as centered p
     ['#gui-font-scale-value', { value: '' }],
     ['#gui-conversation-width-value', { value: '' }],
   ]);
-  const conversationList = { style: {} };
+  const properties = new Map();
+  const conversationList = { style: { setProperty: (key, value) => properties.set(key, value) } };
   const document = { documentElement: { dataset: {} }, querySelector: (selector) => outputs.get(selector) };
   const sandbox = { getConversationReadingLayout, guiDisplaySettings: {
     fontScalePercent: 120, conversationWidthPercent: 75, reduceMotion: false,
@@ -34,16 +35,31 @@ test('conversation display settings are applied to the actual list as centered p
   sandbox.apply();
 
   assert.equal(conversationList.style.fontSize, '16.8px');
-  assert.equal(conversationList.style.width, '75%');
-  assert.equal(conversationList.style.maxWidth, '54ch');
-  assert.equal(conversationList.style.marginInline, 'auto');
+  assert.equal(conversationList.style.width, undefined);
+  assert.equal(conversationList.style.maxWidth, undefined);
+  assert.equal(conversationList.style.marginInline, undefined);
+  assert.equal(properties.get('--conversation-panel-width'), '75%');
+  assert.equal(properties.get('--conversation-panel-max-width'), '54ch');
   assert.equal(outputs.get('#gui-font-scale-value').value, '120%');
   assert.equal(outputs.get('#gui-conversation-width-value').value, '75%');
 });
 
+test('会話幅の実コントロールは25%から100%を5%刻みで選択できる', async () => {
+  const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
+  const control = html.match(/<input\s+id="gui-conversation-width"[^>]*>/u)?.[0];
+  assert.ok(control, '設定画面の会話幅コントロールが必要です');
+  assert.match(control, /\btype="range"/u);
+  assert.match(control, /\bmin="25"/u);
+  assert.match(control, /\bmax="100"/u);
+  assert.match(control, /\bstep="5"/u);
+});
+
 test('会話本文はテーマの主文字色で読み、本文幅に72chの標準上限を適用する', async () => {
   const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /#conversation-entries\s*\{[^}]*color:\s*var\(--primary-text[^}]*max-width:\s*72ch;/u);
+  assert.match(css, /#conversation-entries\s*\{[^}]*color:\s*var\(--primary-text/u);
+  assert.match(css, /#conversation-entries li\s*\{[^}]*box-sizing:\s*border-box/u);
+  assert.match(css, /li\[data-entry-kind="user_query"\]\s*\{[^}]*max-width:\s*min\(88%, var\(--conversation-panel-width, 100%\), var\(--conversation-panel-max-width, 72ch\)\)/u);
+  assert.match(css, /#conversation-entries li\s*\{[^}]*max-width:\s*min\(var\(--conversation-panel-width, 100%\), var\(--conversation-panel-max-width, 72ch\)\)/u);
   assert.match(css, /#conversation-entries p\s*\{[^}]*color:\s*var\(--primary-text/u);
   assert.match(css, /#conversation-entries small\s*\{[^}]*color:\s*var\(--secondary-text/u);
   assert.match(css, /--font-size-body:\s*14px/u);

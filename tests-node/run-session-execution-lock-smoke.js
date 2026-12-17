@@ -7,6 +7,12 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
+import { createNodeSessionExecutionLock } from '../src/platform/node-session-execution-lock.js';
+import { createNodeProjectMutationLock } from '../src/platform/node-project-mutation-lock.js';
+import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
+import { createProjectStore } from '../src/application/project-store.js';
+import { createNodeFileSystemAdapter } from '../src/platform/node-file-system-adapter.js';
+import { createSessionSnapshotManagementApplication } from '../src/application/session-snapshot-management.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workerPath = path.join(repositoryRoot, 'tests-node', 'session-execution-lock-worker.js');
@@ -94,6 +100,30 @@ try {
   } finally { clearTimeout(acquiredTimer); }
   assert.equal(await lstat(lockPath).then((info) => info.isDirectory() && !info.isSymbolicLink(), () => false), true,
     'the cross-process lock must be represented under the Session path');
+  const paths = createNodePathAdapter();
+  const projectsRoot = path.join(ownedRoot, 'projects');
+  const projectStore = createProjectStore({ root: projectsRoot, paths, fileSystem: createNodeFileSystemAdapter(),
+    acquireProjectMutationLock: createNodeProjectMutationLock({ root: projectsRoot, pathApi: path }) });
+  await assert.rejects(projectStore.deleteProject('Research'), { code: 'PROJECT_BUSY' });
+  await assert.rejects(projectStore.renameProject('Research', 'Renamed'), { code: 'PROJECT_BUSY' });
+
+  let snapshotWrites = 0;
+  const snapshotManagement = createSessionSnapshotManagementApplication({
+    resolveSessionPath: () => sessionPath,
+    acquireSessionExecutionLock: createNodeSessionExecutionLock({ pathApi: path, resolveSessionPath: () => sessionPath }),
+    snapshotStore: {
+      async listCheckpoints() { return []; },
+      async saveTurnSnapshot() {
+        assert.equal((await lstat(lockPath)).isDirectory(), true);
+        snapshotWrites++;
+        return { manifest_name: 'synthetic' };
+      },
+      async restoreTurnSnapshot() {}, async deleteCheckpoint() {}, async getStorageUsage() {}, async cleanupOrphanBlobs() {},
+    },
+  });
+  const snapshotInput = { projectName: 'Research', sessionId: 'session-a', checkpointName: 'Before' };
+  await assert.rejects(snapshotManagement.create(snapshotInput), { code: 'SESSION_BUSY' });
+  assert.equal(snapshotWrites, 0);
 
   const contender = await runWorker('try', 'Session lock contender');
   assert.equal(contender.code, 23);
@@ -110,6 +140,9 @@ try {
   const reacquired = await runWorker('try', 'Session lock reacquisition');
   assert.equal(reacquired.code, 0);
   assert.equal(reacquired.stdout.trim(), 'LOCK_ACQUIRED_AND_RELEASED');
+  assert.equal(await lstat(lockPath).then(() => false, (error) => error?.code === 'ENOENT'), true);
+  await snapshotManagement.create(snapshotInput);
+  assert.equal(snapshotWrites, 1);
   assert.equal(await lstat(lockPath).then(() => false, (error) => error?.code === 'ENOENT'), true);
 
   const staleLease = { stale: 2_500, update: 1_000 };
@@ -150,11 +183,99 @@ try {
   assert.equal(await lstat(lockPath).then(() => false, (error) => error?.code === 'ENOENT'), true);
   assert.equal(activeChildren.size, 0);
 
+  const releaseGate = await createNodeProjectMutationLock({ root: projectsRoot, pathApi: path })();
+  let sessionStartedResolve;
+  const sessionStarted = new Promise((resolve) => { sessionStartedResolve = resolve; });
+  const sessionOutput = { stdout: '', stderr: '' };
+  const sessionWorker = runChild(process.execPath, [workerPath, 'project-session-lock', sessionPath, projectsRoot], {
+    cwd: repositoryRoot, timeoutMs: 8_000, label: 'Project-gated Session contender', stdio: ['ignore', 'pipe', 'pipe'],
+    onSpawn(child) {
+      activeChildren.add(child);
+      child.once('close', () => activeChildren.delete(child));
+      capture(child, sessionOutput);
+      child.stdout.on('data', () => {
+        if (sessionOutput.stdout.includes('PROJECT_SESSION_STARTED\n')) sessionStartedResolve();
+      });
+    },
+  });
+  let sessionTimer;
+  let sessionResult;
+  try {
+    await Promise.race([sessionStarted, new Promise((_, reject) => {
+      sessionTimer = setTimeout(() => reject(new Error('Project-gated Session contender did not start.')), 4_000);
+    })]);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(await lstat(lockPath).then(() => true, (error) => error?.code !== 'ENOENT'), false);
+    assert.equal(sessionOutput.stdout.includes('PROJECT_SESSION_COMPLETED'), false);
+  } finally {
+    clearTimeout(sessionTimer);
+    try { await releaseGate(); }
+    finally { sessionResult = await sessionWorker; }
+  }
+  assert.equal(sessionResult.timedOut, false);
+  assert.equal(sessionResult.code, 0, sessionOutput.stderr);
+  assert.ok(sessionOutput.stdout.includes('PROJECT_SESSION_COMPLETED'));
+
+  const deletionSession = path.join(path.dirname(sessionPath), 'session-delete');
+  await mkdir(deletionSession);
+  await writeFile(path.join(deletionSession, 'session.json'), '{"synthetic":true}\n', { flag: 'wx' });
+  const acquireDeletionLock = createNodeSessionExecutionLock({ pathApi: path, resolveSessionPath: () => deletionSession });
+  const releaseDeletionLock = await acquireDeletionLock({ projectName: 'Research', sessionId: 'session-delete' });
+  try {
+    await createNodeFileSystemAdapter().removeSessionDirectory(path.dirname(deletionSession), deletionSession,
+      { sessionExecutionLockHeld: true });
+  } finally { await releaseDeletionLock(); }
+  assert.equal(await lstat(deletionSession).then(() => false, (error) => error?.code === 'ENOENT'), true);
+  assert.deepEqual((await readdir(path.dirname(deletionSession))).filter((name) => name.startsWith('.session-delete.deleting-')), []);
+
+  const projectRoot = path.join(ownedRoot, 'projects');
+  const projectSettingsPath = path.join(projectRoot, 'Research', 'project.json');
+  await writeFile(projectSettingsPath, JSON.stringify({ common_prompt: 'before' }), { flag: 'wx' });
+  const releaseProjectLock = await createNodeProjectMutationLock({ root: projectRoot, pathApi: path })();
+  let projectStartedResolve;
+  const projectStarted = new Promise((resolve) => { projectStartedResolve = resolve; });
+  const projectOutput = { stdout: '', stderr: '' };
+  const projectWorker = runChild(process.execPath, [workerPath, 'project-write', projectRoot], {
+    cwd: repositoryRoot, timeoutMs: 8_000, label: 'Project mutation contender', stdio: ['ignore', 'pipe', 'pipe'],
+    onSpawn(child) {
+      activeChildren.add(child);
+      child.once('close', () => activeChildren.delete(child));
+      capture(child, projectOutput);
+      child.stdout.on('data', () => {
+        if (projectOutput.stdout.includes('PROJECT_WRITE_STARTED\n')) projectStartedResolve();
+      });
+    },
+  });
+  let projectTimer;
+  let projectResult;
+  try {
+    await Promise.race([projectStarted, new Promise((_, reject) => {
+      projectTimer = setTimeout(() => reject(new Error('Project contender did not start.')), 4_000);
+    })]);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(projectOutput.stdout.includes('PROJECT_WRITE_COMPLETED'), false);
+    await writeFile(projectSettingsPath, JSON.stringify({ common_prompt: 'updated while locked' }));
+  } finally {
+    clearTimeout(projectTimer);
+    try { await releaseProjectLock(); }
+    finally { projectResult = await projectWorker; }
+  }
+  assert.equal(projectResult.timedOut, false);
+  assert.equal(projectResult.code, 0, projectOutput.stderr);
+  assert.ok(projectOutput.stdout.includes('PROJECT_WRITE_COMPLETED'));
+  const projectSettings = JSON.parse(await readFile(projectSettingsPath, 'utf8'));
+  assert.equal(projectSettings.common_prompt, 'updated while locked');
+  assert.deepEqual(projectSettings.quick_requests, []);
+
   elapsedMs = Math.max(0, Math.round(performance.now() - startedAt));
   evidence = { schema_version: 1, kind: 'session-execution-lock-smoke', owner_id: ownerId,
     platform: process.platform, node_version: process.versions.node, holder_acquired: true,
     concurrent_contender_rejected: true, explicit_release_removed_lock: true,
     subsequent_process_reacquired: true, abnormal_exit_left_stale_lock: true,
+    snapshot_rejected_while_locked: true, snapshot_used_lock_after_release: true,
+    locked_session_retired_and_removed: true,
+    project_mutation_waited_for_other_process: true, project_mutation_preserved_existing_settings: true,
+    project_delete_and_rename_rejected_while_session_locked: true, session_acquisition_waited_for_project_mutation: true,
     stale_lock_recovered_after_lease: true, stale_recovery_test_lease_ms: staleLease.stale,
     stale_recovery_wait_ms: staleRecoveryWaitMs };
 } catch (error) {

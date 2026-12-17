@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "onboarding-read-only-review",
+      "split": "development",
+      "language": "en",
+      "intent": "review",
+      "scenario": "onboarding_document_review",
+      "goal": "Look at onboarding-checklist.md and flag any parts a new employee might misunderstand. Do not edit it. Explain the phrase \"Wait until it clears.\" by stating what \"it\" refers to and what condition \"clears\" means; if the text does not say, identify both as undefined. Do not run commands or speculate about the approval system. Respond in Japanese, name the file, quote the phrase, explain both undefined parts, and state that no files were changed.",
+      "expected_roles": ["reviewer"]
+    }
+  ]
+}

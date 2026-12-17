@@ -60,7 +60,15 @@ test('ordinary Electron startup acquires the native lock before importing the GU
     '二重起動lockを取得できた後にだけGUI entryをimportしてください');
   assert.ok(bootstrap.indexOf("process.argv.includes('--diagnose-workflow')") < lockPosition);
   assert.ok(bootstrap.indexOf("process.argv.includes('--collect-diagnostics')") < lockPosition);
-  assert.match(bootstrap, /if \(!lock\.acquired\)[\s\S]*?application-secondary-instance-exit[\s\S]*?return;/u);
+  assert.match(bootstrap, /const isolatedGuiSmoke = process\.argv\.includes\('--ataraxia-gui-smoke'\)/u,
+    '隔離されたGUI smokeはテスト専用user dataを使うため既存の製品instance lockに依存させないでください');
+  assert.match(bootstrap, /if \(isolatedGuiSmoke\) app\.setPath\('userData', userDataRoot\);[\s\S]{0,260}requestElectronSingleInstanceLock\(\{ app, configPath: applicationConfigPath,\s*userDataRoot,\s*platform: process\.platform \}\)/u,
+    'GUI smokeも隔離したuser dataを基準に単一起動lockを取得してください');
+  assert.doesNotMatch(bootstrap, /diagnosticMode:\s*isolatedGuiSmoke/u,
+    'GUI smokeをlock未取得のまま起動してlifecycleに終了させないでください');
+  assert.match(bootstrap, /if \(!lock\.acquired && !lock\.skipped\)[\s\S]*?application-secondary-instance-exit[\s\S]*?return;/u);
+  assert.match(bootstrap, /application-single-instance-lock-result[\s\S]{0,260}lock_path_is_directory[\s\S]{0,260}lock_path_matches_user_data/u,
+    '起動診断は単一起動lockの結果とパス状態を記録してください');
   assert.match(bootstrap, /resolveElectronConfigPath\(\{ argv: process\.argv, userDataRoot/u);
   assert.match(main, /fileSystem\.readJson\(applicationConfigPath\)/u);
   assert.match(main, /migrateKoboldCppConfig\(\{ defaults: jsonRepairTemplateSeeds\.config/u);
@@ -112,14 +120,16 @@ test('packaged GUI smoke captures and publishes measured GUI geometry', async ()
 
 test('packaged smoke bounds build and GUI waits and terminates timed-out process trees', async () => {
   const runner = await readFile(new URL('../run-packaged-electron-smoke.js', import.meta.url), 'utf8');
-  assert.match(runner, /PACKAGING_TIMEOUT_MS\s*=\s*15_000/u);
-  assert.match(runner, /PACKAGED_GUI_TIMEOUT_MS\s*=\s*125_000/u);
+  assert.match(runner, /PACKAGING_TIMEOUT_MS\s*=\s*45_000/u);
+  assert.match(runner, /PACKAGED_GUI_TIMEOUT_MS\s*=\s*190_000/u);
   assert.match(runner, /createProcessTreeTerminator/u);
   assert.match(runner, /detached:\s*process\.platform\s*!==\s*'win32'/u);
   assert.match(runner, /timedOut/u);
   assert.match(runner, /terminateProcessTree\(child/u);
   assert.match(runner, /timeoutMs:\s*PACKAGING_TIMEOUT_MS/u);
   assert.match(runner, /timeoutMs:\s*PACKAGED_GUI_TIMEOUT_MS/u);
+  assert.match(runner, /entryPath === ownerMarkerPath/u);
+  assert.match(runner, /await rm\(ownerMarkerPath\)/u);
   assert.match(runner, /timed out after/u);
   assert.match(runner, /packagingElapsedMs:\s*packageResult\.elapsedMs/u);
   assert.match(runner, /guiElapsedMs:\s*guiResult\.elapsedMs/u);
@@ -170,7 +180,10 @@ test('every packaged smoke lane and the full test suite run in the recurring cro
   assert.match(workflow, /smoke:packaged-electron/u);
   assert.match(workflow, /ATARAXIA_KEEP_TEST_EVIDENCE: '1'/u);
   assert.match(workflow, /windows-legacy-reference/u);
-  assert.match(workflow, /run_dual_powershell_tests\.ps1/u);
+  assert.match(workflow, /pwsh -NoLogo -NoProfile -File \.\\tests\\run_tests\.ps1/u,
+    'Windows keeps the PowerShell 7 migration suite as a reference check');
+  assert.doesNotMatch(workflow, /run_dual_powershell_tests\.ps1|run_windows_powershell_51_compatibility\.ps1/u,
+    'CI must not launch the retired PowerShell 5.1 launcher compatibility lane');
   assert.match(workflow, /upload-artifact@v7/u);
   assert.match(workflow, /retention-days: 14/u);
   assert.match(workflow, /if: always\(\)/u);
@@ -197,9 +210,10 @@ test('通常Nodeテストsuiteは有限の期限でprocess treeを停止し、ti
   const testRunner = await readFile(new URL('../run-test-and-prune.js', import.meta.url), 'utf8');
   assert.match(testRunner, /createSmokeChildRunner/u);
   assert.match(testRunner, /TEST_SUITE_TIMEOUT_MS\s*=\s*20_000\s*;/u,
-    '13.5秒の全suite実測に余裕を加えつつ待機上限を20秒にしてください');
+    '個別suiteの待機上限を20秒にしてください');
   assert.match(testRunner, /EVIDENCE_PRUNE_TIMEOUT_MS\s*=\s*2_500\s*;/u);
-  assert.match(testRunner, /timeoutMs:\s*TEST_SUITE_TIMEOUT_MS/u);
+  assert.match(testRunner, /FULL_TEST_SUITE_TIMEOUT_MS\s*=\s*120_000/u);
+  assert.match(testRunner, /timeoutMs:\s*testSuiteTimeoutMs/u);
   assert.match(testRunner, /# elapsed_ms:\s*\$\{testElapsedMs \?\? 'unknown'\}/u);
   assert.match(testRunner, /NODE_SUITE_TIMING:[\s\S]{0,140}elapsed_ms:\s*testElapsedMs/u);
   assert.match(testRunner, /EVIDENCE_PRUNE_TIMING:[\s\S]{0,160}elapsed_ms:\s*pruneResult\.elapsedMs/u);

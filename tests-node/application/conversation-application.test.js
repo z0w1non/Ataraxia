@@ -11,6 +11,10 @@ test('conversation application delegates reads and writes without exposing stora
         import_metadata: { source_format: 'claude_export_json', source_conversation_id: 'external-id' },
         path: 'C:/private/conversation.json' };
     },
+    async restoreConversation(project, session, conversation) {
+      calls.push(['restore-conversation', project, session, conversation]);
+      return conversation;
+    },
     async addRequest(project, session, body, options) {
       calls.push(['add', project, session, body, options]);
       return { schema_version: 1, artifact_type: 'conversation', entries: [{ kind: 'user_query', body }] };
@@ -30,6 +34,10 @@ test('conversation application delegates reads and writes without exposing stora
     async setEntryVisibility(project, session, index, kind, body, included) {
       calls.push(['visibility', project, session, index, kind, body, included]);
       return { schema_version: 1, artifact_type: 'conversation', entries: [{ kind, body, included_in_context: included }] };
+    },
+    async setUserQuery(project, session, index, expectedBody, body) {
+      calls.push(['edit-query', project, session, index, expectedBody, body]);
+      return { schema_version: 1, artifact_type: 'conversation', entries: [{ kind: 'user_query', body }] };
     },
     async addAssistantReport(project, session, request, body, result) {
       calls.push(['report', project, session, request, body, result]);
@@ -53,6 +61,13 @@ test('conversation application delegates reads and writes without exposing stora
     schema_version: 1, artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'Please help', included_in_context: false }],
   });
   assert.deepEqual(calls.at(-1), ['visibility', 'Demo', 'session-a', 0, 'user_query', 'Please help', false]);
+  assert.deepEqual(await application.setUserQuery('Demo', 'session-a', 0, 'Please help', 'Corrected'), {
+    schema_version: 1, artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'Corrected' }],
+  });
+  assert.deepEqual(calls.at(-1), ['edit-query', 'Demo', 'session-a', 0, 'Please help', 'Corrected']);
+  const previous = { schema_version: 1, artifact_type: 'conversation', entries: [] };
+  assert.deepEqual(await application.restoreConversation('Demo', 'session-a', previous), previous);
+  assert.deepEqual(calls.at(-1), ['restore-conversation', 'Demo', 'session-a', previous]);
 });
 
 test('conversation visibility changes hold the shared session lock and release it after failure', async () => {
@@ -66,6 +81,7 @@ test('conversation visibility changes hold the shared session lock and release i
     async setCandidateSnapshot() { return { artifact_type: 'conversation', entries: [] }; },
     async addAssistantReport() { return { artifact_type: 'conversation', entries: [] }; },
     async setEntryVisibility(...args) { calls.push(['write', ...args]); return { artifact_type: 'conversation', entries: [] }; },
+    async setUserQuery(...args) { calls.push(['edit-query', ...args]); return { artifact_type: 'conversation', entries: [] }; },
   };
   const application = createConversationApplication(store, {
     activeSessionRegistry: registry,
@@ -77,8 +93,38 @@ test('conversation visibility changes hold the shared session lock and release i
   await application.setEntryVisibility('Demo', 'session-a', 0, 'user_query', 'Request', false);
   assert.deepEqual(calls.map(([name]) => name), ['acquire', 'write', 'release']);
   assert.equal(registry.size, 0);
+  await application.setUserQuery('Demo', 'session-a', 0, 'Request', 'Corrected');
+  assert.deepEqual(calls.slice(3).map(([name]) => name), ['acquire', 'edit-query', 'release']);
   registry.add('demo\0session-a');
   await assert.rejects(application.setEntryVisibility('Demo', 'session-a', 0, 'user_query', 'Request', true),
+    { code: 'WORKFLOW_ALREADY_RUNNING' });
+  await assert.rejects(application.setUserQuery('Demo', 'session-a', 0, 'Request', 'Blocked'),
+    { code: 'WORKFLOW_ALREADY_RUNNING' });
+  assert.equal(calls.length, 6);
+});
+
+test('取り込み回答の選択は実行ロックを保持し、保存失敗時も解放する', async () => {
+  const registry = new Set();
+  const calls = [];
+  const store = {
+    getConversation() {}, addRequest() {}, updateRequestStatus() {}, setCandidateFavorite() {},
+    setCandidateSnapshot() {}, setEntryVisibility() {}, setUserQuery() {}, addAssistantReport() {},
+    async selectImportedCandidate(...args) {
+      assert.ok(registry.has('demo\0session-a'));
+      calls.push(args);
+      throw new Error('write failed');
+    },
+  };
+  const app = createConversationApplication(store, { activeSessionRegistry: registry,
+    async acquireSessionExecutionLock(target) {
+      calls.push(target);
+      return async () => { calls.push('released'); };
+    } });
+  await assert.rejects(app.selectImportedCandidate('Demo', 'session-a', 1, 'entry', 'old', 'new'), /write failed/u);
+  assert.deepEqual(calls, [{ projectName: 'Demo', sessionId: 'session-a' }, ['Demo', 'session-a', 1, 'entry', 'old', 'new'], 'released']);
+  assert.equal(registry.size, 0);
+  registry.add('demo\0session-a');
+  await assert.rejects(app.selectImportedCandidate('Demo', 'session-a', 1, 'entry', 'old', 'new'),
     { code: 'WORKFLOW_ALREADY_RUNNING' });
   assert.equal(calls.length, 3);
 });

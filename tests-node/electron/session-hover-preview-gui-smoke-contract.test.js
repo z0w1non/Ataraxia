@@ -34,8 +34,20 @@ test('Session一覧の各表示経路が遅延会話読込のread-only GUI受入
   assert.match(main, /session\.scrollIntoView\(\{ block: 'center', inline: 'nearest' \}\)[\s\S]{0,260}Date\.now\(\) \+ 8000/u,
     '表示中のProject配下でSessionをスクロールし、レイアウト確定を十分待ってから矩形を検査してください');
   assert.ok(main.includes('ancestorVisibility'), '対象が隠れている場合の祖先表示状態を診断してください');
+  assert.match(main, /hitDialogId:[\s\S]{0,250}openDialogIds:/u,
+    'hover対象がdialogに遮られた場合は本文を含めずdialog IDを記録してください');
   assert.match(main, /const sessionHoverTarget = await mainWindow\.webContents\.executeJavaScript\(`\(async \(\) => \{[\s\S]{0,280}settingsPanel\.hidden[\s\S]{0,180}settings-close/u,
     'プロジェクト欄を操作する前に設定画面を閉じ、生成画面の表示状態へ戻してください');
+  const hoverStart = main.indexOf("console.log('GUI smoke Session hover preview stage: locating target')");
+  const hoverTarget = main.indexOf('const sessionHoverTarget =', hoverStart);
+  const restore = main.indexOf('guiSmokeWindowController?.prepareForInput()', hoverStart);
+  assert.ok(hoverStart >= 0 && restore > hoverStart && restore < hoverTarget,
+    'Window復元後の表示寸法でhover対象の座標を測定してください');
+  const fingerprint = main.indexOf('GUI smoke Session hover preview stage: conversation fingerprinted', hoverTarget);
+  const hitTest = main.indexOf('const sessionHoverHitTarget =', fingerprint);
+  const sendMove = main.indexOf("sendInputEvent({ type: 'mouseMove'", fingerprint);
+  assert.ok(hitTest > fingerprint && sendMove > hitTest,
+    '非同期取得後に対象を再配置してhit testした座標でpointerを送ってください');
   assert.match(main, /let currentSession;[\s\S]{0,500}currentSession = \[\.\.\.document\.querySelectorAll\([\s\S]{0,220}button\.dataset\.sessionId === expectedSessionId[\s\S]{0,120}button\.isConnected/u,
     '非同期会話取得中のProject再描画後に、接続中のSession行を取り直してください');
   assert.match(main, /document\.elementFromPoint\(\$\{sessionHoverTarget\.x\},\s*\$\{sessionHoverTarget\.y\}\)/u,

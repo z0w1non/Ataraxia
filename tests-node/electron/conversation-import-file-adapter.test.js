@@ -53,6 +53,7 @@ test('ChatGPT ZIPだけを上限付きで読み、conversations.jsonをJSON impo
   const choice = getConversationImportChoices(selected)[0];
   let sequence = 1;
   const imported = importConversation({ ...selected, conversationId: choice.id,
+    now: () => new Date('2026-12-04T00:00:00Z'),
     createId: () => `00000000-0000-4000-8000-${String(sequence++).padStart(12, '0')}` });
   assert.deepEqual(imported.conversation.entries.map((entry) => entry.body), ['Question from ZIP', 'Answer from ZIP']);
   assert.deepEqual(calls[1], ['C:/imports/chatgpt.zip', 268_435_456]);
@@ -109,6 +110,7 @@ test('複数会話ChatGPT ZIPでは選択IDの会話だけをimportする', asyn
   ]);
   let sequence = 1;
   const imported = importConversation({ ...selected, conversationId: 'selected-chat',
+    now: () => new Date('2026-12-04T00:00:00Z'),
     createId: () => `00000000-0000-4000-8000-${String(sequence++).padStart(12, '0')}` });
   assert.equal(imported.session_title, 'Selected ZIP chat');
   assert.deepEqual(imported.conversation.entries.map((entry) => entry.body), ['selected question', 'selected answer']);

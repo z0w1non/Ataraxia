@@ -8,11 +8,22 @@
 
 ローカル実行の一時結果は終了時に整理し、生成物を除いた後に空となる`tests-node/evidence/`も削除する。この台帳の件数・操作結果は当時の作業記録であり、checkoutに一時証拠ディレクトリを残さない。CIはNode suiteとsmokeを反復し、run中に作成したテスト結果を個別Workflow Artifact（14日保持）として提出する。CI Artifactはcheckoutへ恒久保存する資料ではない。
 
+## 旧GUIの機能別整理
+
+2026-12-17に旧起動経路・検査・現行実装を照合した。以下の単位は旧コードの即時削除対象ではない。旧起動スクリプトからの参照と旧検査の依存が残っている。
+
+| 機能 | 旧実装と参照 | 現行の責務と検証 | 削除条件 |
+|---|---|---|---|
+| 設定検索 | `scripts/adapters/WpfSettingsSearchAdapter.ps1`。 `scripts/Start-AtaraxiaGui.ps1` が結線し、`tests/run_tests.ps1` と `tests/run_wpf_control_tests.ps1` が検査する。 | `src/electron/settings-search.js` と `project-ui.js`。 `tests-node/electron/settings-search.test.js` で検索先、複数一致、解除、フォーカスを検査し、表示・非表示GUIでも操作する。 | 旧入口の結線と旧suiteの利用方針を整理するまで保持する。旧版の例外通知経路と現行の失敗表示を同一とみなさない。 |
+| セッション分岐一覧 | `scripts/adapters/WpfSessionBranchMapAdapter.ps1`。旧起動スクリプト、`tests/run_tests.ps1`、`tests/run_wpf_control_tests.ps1`、`tests/test-suites.json` が参照する。 | `src/electron/session-branch-map-renderer.js` と `project-ui.js`。 `tests-node/electron/session-branch-navigation-ui-contract.test.js` とGUIスモークで階層、取消、明示的な切替を検査する。 | 旧入口・STA検査・変更パス選択の参照をまとめて見直すまで保持する。 |
+
+削除を実施する場合は、各参照とCIの旧suite利用を再検索し、現行の単体・GUI検査を再実行する。旧経路を復旧する際は、削除したAdapter、起動時の読込み、旧検査とsuite登録を同じ変更単位から復元する。残る旧GUI機能の監査は継続する。
+
 ## クロスプラットフォーム継続テストの設定と履歴
 
 2026-12-10 `package.json`へ`smoke:*`を追加した際にworkflowへの登録を忘れると、特定OSだけ継続suiteから漏れるため、platform CI coverage契約testを追加した。現在登録された全smoke script、Windows/macOS/Linux、Node 22.x、Linux Electron runtime/GUI/packaged GUIのXvfb経路、14日Artifact保存をNode suiteから照合する。全Node suiteは1,186/1,186成功、失敗0、skip 0。ローカル証拠はrunner終了後に整理され、`tests-node/evidence/`は残っていない。契約testはworkflow sourceを検査するものであり、remote GitHub Actionsの各OS laneが実行された証拠ではない。remote run結果と他OSの実行成功は引き続き未確認。
 
-`.github/workflows/node-platform-tests.yml` はpushとpull requestごとにNode 22.x・24.xのWindows・macOS・Linux matrixでlockfile install、`npm test`、全`smoke:*`レーンを実行する。Electron runtimeとGUI smokeは各OSで起動し、LinuxではXvfb内で実行する。PowerShell 7/Windows PowerShell 5.1の参照テストも別Windows jobで反復する。各Node platform jobはrun中に`tests-node/evidence/`を生成し、その内容を14日間のArtifactとして保存する。smoke間の証拠整理では当該runの出力を保持するが、job後のcheckoutには残さない。
+`.github/workflows/node-platform-tests.yml` はpushとpull requestごとにNode 22.x・24.xのWindows・macOS・Linux matrixでlockfile install、`npm test`、全`smoke:*`レーンを実行する。Electron runtimeとGUI smokeは各OSで起動し、LinuxではXvfb内で実行する。Windows専用PowerShell 7 jobは旧移行suiteの参照に限り、Windows PowerShell 5.1と削除済みroot `Ataraxia.exe`を起動する互換レーンは2026-12-15に廃止した。各Node platform jobはrun中に`tests-node/evidence/`を生成し、その内容を14日間のArtifactとして保存する。smoke間の証拠整理では当該runの出力を保持するが、job後のcheckoutには残さない。
 
 動作の根拠はworkflowの個別run結果と添付Artifactで確認する。ローカルで一度成功した結果、workflow定義だけの存在、未実行runは継続動作の保証として扱わない。WindowsでのElectron runtimeとGUIの過去の単発成功は機能調査の証拠であり、継続的な保証を示さない。公開されている[GitHub Actions run #2](https://github.com/z0w1non/Ataraxia/actions/runs/48318871438)はcommit `4e53b67`でWindows/macOS/Linuxの全Node jobが`npm test`段階で失敗している。ログ本文は認証なしでは取得できず、run画面だけでは原因を断定できない。このcheckoutのHEADは`8645036`であり、同commitのsource GUI・配布GUI・Node suiteの結果をremote runの合格とはみなさない。現在のcheckoutでは当時のEnglish locale timeout契約不一致を修正済みで、Node 22.15.0の`npm test`が1,546/1,546成功しているが、修正後remote runは未確認である。3 OSの修正後反復結果、Artifact内容の監査、実モデルE2E、全推移依存noticeの完全性は未確認のまま扱う。必須jobが失敗・未実行なら、その対象を合格扱いせず、同じレーンを修正後に再実行する。
 
@@ -97,6 +108,10 @@ MIG-10のsnapshot移植として、Application StoreにSession workspaceの走�
 | query構文検索、応答改訂、拡大入力欄 | MIG-14、MIG-15 | syntax/error/selection、候補確定、cancel、focusとdraft同期を検証する |
 
 ## 既存テストsuiteからの移行先
+
+2026-12-15、LTC-0232のWindows GUI分岐検査で、選択時の回答候補に対応する履歴snapshotと分岐先のtask・state・作業ファイルの一致、元ファイルとの書込み隔離を確認した。
+
+2026-12-15、LTC-0027はCLIのFake API loopbackで部分変更後の復元を確認した。Electron GUI smokeでも合成Verifier失敗後のtask/state・既存ファイル・部分変更の復元と、同一依頼IDによる再試行を確認した。Electron構成で欠落していた基準snapshot存在確認を接続した。
 
 | 現行suite ID | 移行段階 | 置換後の確認 |
 |---|---|---|
@@ -1213,3 +1228,56 @@ catalogのdrive/予約文字pathおよび`all` suiteの完全性検査を含む�
 
 追補（MIG-07、LTC-0064）：旧PowerShell `Agent-GetSchema` が実行時に付けていた `commands.maxItems` と `command_id.enum` の制約が、Node WorkflowのExecutor要求では欠けていたことを契約差分で確認した。`createExecutorOutputSchema`をDomain純粋関数として追加し、task-approved command IDだけを呼出単位schemaへ列挙する。未承認IDを実Role ExecutionのJSON Schema検証で拒否し、Workspace検証とCommitへ進まないこと、承認集合が空ならコマンド件数0、共通role contractを変更せず既存maxItemsも緩和しないことを検査した。追加testは実装前にmodule不在で失敗し、実装後 focused 29/29成功。`SPECIFICATION.md`へCLI/Node Workflow両方のschema動作を明記し、LTC-0064をcoveredとした。台帳はcovered 51、partial 13、unreviewed 328、retired 0。Node全suite 382 files・1,836/1,836成功（7,539 ms／20,000 ms、失敗0・skip 0）、evidence prune 649 ms／2,500 ms。`tests-node/evidence/`は残っていない。Windows Node環境の合成Role経路であり、実モデル挙動・他OSは別途未確認。
 
+
+2026-12-15 LTC-0131追補。Electronの会話表示を直近40件と20件単位の追加表示へ移行した。105件の合成履歴で、追加後の元インデックス、全件表示時の操作ボタン非表示、表示位置保持を検証した。Windows source・標準配布版GUI smokeで同じ操作を確認し、coveredへ更新した。
+
+2026-12-15 LTC-0129追補。会話のロール結果は保存済みタスクの段階表示名を使い、最後の完了結果を初期展開する。報告者の展開本文に最終回答を含め、回答の独立表示を保持する。Windows source・標準配布版GUI smokeで実際のMarkdown描画結果を保存内容と照合した。旧形式の見出しとCoreの表示名へのフォールバックも検証し、coveredへ更新した。
+
+2026-12-15 LTC-0140追補。検索欄へのポインター進入で共有Tooltipが表示され、全文が選択言語の正本と一致し、退出後に非表示・アクセシビリティ属性復元となることをWindows source・標準配布版の通常画面と英語画面で確認した。coveredへ更新した。
+
+- 2026-12-15 LTC-0177/0179/0181/0183/0186/0193/0203追補。Windows source・標準配布版GUI smokeで、会話本文の実描画サイズ・幅、動きを減らす設定の遷移時間、自動追従のスクロール位置と方式、数値欄の境界・step、依頼編集の保存と復元、会話・ロール時刻の端末タイムゾーン表示とUTC保持を確認した。合成表示用要素は検証後に除去する。7件をcoveredへ更新した。
+
+- 2026-12-15 LTC-0188追補。モデルパラメータ編集の読込・変更・保存状態を純粋な状態管理へ分離し、内蔵プリセットの上書き拒否、失敗後の編集保持、保存中の追加編集をテストした。Windows source・標準配布版GUI smokeで個人プリセットの変更後のみ更新可能となり、保存値が一致し再無効化されることを確認した。
+
+- 2026-12-15 LTC-0001追補。createRequireを使う3ファイルとeval workerの1ファイルを実ソースから検出して分類する回帰を追加した。LM Studio SDKの環境変数・外部パッケージ、Electron同梱資産、旧tokenizer bridge、正規表現workerの境界を確認した。一般の実行時ファイル・プロセス参照と旧基盤依存の全域監査は残るためpartialを維持する。通常suite 421 files / 2254 tests（2249成功、5 skipped、失敗0）、リンク専用5件成功。
+
+- 2026-12-15 LTC-0213・0214: 取り込み回答候補のコンテキストメニュー選択は会話本文と選択IDのみを更新する。Windows source・配布GUIで往復選択とセッション再読込なしを確認した。通常のsnapshot付き回答の復元ゲート、保存競合拒否、ロック解放、JSON書き出しの回帰も成功し、coveredへ更新した。
+
+- 2026-12-15 LTC-0211・0212: 一時・サイドチャットのGUI入力と応答を検証した。合成セッションのメタデータ・タスク・状態・会話のハッシュとワークフロー実行数が前後で一致する。Windows source・配布GUI smokeが成功し、coveredへ更新した。
+
+- 2026-12-15 LTC-0215: 日本語の復帰点復元・取消・削除と、英語の確認文・取消・削除の実操作を確認した。Windows source・標準配布版GUI smokeが成功し、coveredへ更新した。
+
+- 2026-12-15 LTC-0161・0228: 取込後のセッション選択と本文表示、英語メニュー、複数回答で最新ロールのみ展開する表示をWindows GUI smokeで確認した。両項目をcoveredへ更新した。
+
+### 2026-12-15 起動とテーマ失敗の移行検証
+
+LTC-0236は保存済みモデルと空プロジェクトを合成設定で起動し、設定画面への遷移と復帰を確認した。Electron再起動後も同じ設定pathとモデルを読み、単一の可視Windowを持ち、終了することをsource・配布版で検証した。LTC-0243はテーマ保存失敗を実GUIから発生させ、選択・描画の保持と診断記録を確認した。LTC-0001は子プロセス境界6件の所有テストを追加し、実行時に組み立てるファイル参照と旧基盤依存の照合を継続する。
+
+LTC-0244は実HTMLとlocale辞書の選択ID・英語ラベルをsource・配布GUIで確認した。LTC-0249は実GUIのExecutorが作成・変更・削除したファイルを失敗前に確認し、Verifier失敗後に内容・journal・task・stateが基準へ戻り、同じ依頼で再試行できることを確認した。
+
+### 2026-12-15 ファイルシステム・通信境界の監査
+
+LTC-0001の製品・配布スクリプトについて、`fs` import・require・再exportの16ファイルと、HTTP・DNS・ソケット・`globalThis.fetch`の13ファイルを分類し、担当テストを照合した。DomainとApplicationに直接の境界が追加された場合は監査が失敗する。文字列による静的検査には別名や動的生成を完全には追跡できない制約がある。実行時に組み立てる参照と旧基盤の依存照合は残るためpartialを維持する。
+
+通常suiteは423 files / 2295 tests（2290成功、5 skipped、失敗0）、リンク専用5件成功。今回はテスト基盤と資料のみの変更で、製品配布物の再作成は不要とした。
+- 2026-12-15 LTC-0257: 会話入力欄を内容に応じて伸縮し、最小3rem・最大10remとした。長文は内部スクロールし、消去時は縮小する。実GUIで1行・4行・30行・消去後の高さとスクロールを検証する。Windows Electron 45.6.1のGUI smokeは410 checks、失敗0。台帳をcovered 314、partial 63、retired 15に更新した。
+
+- 2026-12-15 LTC-0255: ショートカットの画面遷移・検索／依頼フォーカス・設定切替・新規セッションをUI非依存のApplication操作へ整理した。保留プロジェクト優先、下書き取消後の無副作用、依存先不足の拒否を単体検証した。Windows GUI smokeの410 checksで検索・フォーカス・設定・新規作成・取消を確認し、coveredへ更新した。台帳はcovered 315、partial 62、retired 15。前項LTC-0257の標準配布版もWindows x64でGUI smoke 410 checks成功。
+
+- 2026-12-15 LTC-0258/0269: Ctrl+Enterの実DOM送信gateがWindows GUI smokeで通過したためLTC-0258をcoveredへ更新した。組み込み13ロールのSVGを会話見出しへ接続し、未知ロールはアイコンなしとした。全ロールの対応ファイル・描画規則を単体検査し、実GUIでは再描画後のDOMからCSS maskとSVG decodeを確認した。LTC-0269をcoveredへ更新。台帳はcovered 317、partial 60、retired 15。
+
+- 2026-12-15 LTC-0307/0308: 現行GUI smokeの候補選択・下書き挿入・未送信、および補完取消・古い候補拒否・編集後の追記のgateがWindowsソース版と配布版で成功した。既存のApplication／Domain testと対応付けてcoveredへ更新した。台帳はcovered 319、partial 58、retired 15。最新のWindows x64標準配布版はGUI smoke 410 checks成功。
+
+- 2026-12-15 LTC-0296: TokenizerのHTTP本文を実Adapterと検査で共通生成し、SDK入力は別形式で表示する。合成HTTP Adapterで送信されたCompletion全本文・endpointとTokenizer全本文を、再試行時の温度変更を含め捕捉・整形結果と照合した。Windows source／標準配布GUI smoke、通常2,299件、リンク5件が成功。LTC-0296をcoveredへ更新した。実モデルへの通信はこの検証に含まない。
+
+- 2026-12-15 LTC-0312: 保存済み回答を比較するモーダルを追加し、取消時は選択を維持し、確定時は現在の依頼・候補・snapshotを再検証する。候補の対象判定と実GUIの比較・取消・確定・復元を検証し、coveredへ更新した。
+- 2026-12-15 LTC-0271: 英語GUIで別プロジェクトのセッションを作成し、元プロジェクトへ切り替えた際の選択表示と両プロジェクトの保存済みセッション所属を確認した。既存の一覧・作成・名前変更テストと合わせてcoveredへ更新した。台帳はcovered 322・partial 55・retired 15。通常suite 2,308件（2,303成功、5 skipped）、リンク専用5件成功。Windows x64 / Electron 45.6.1のソース版・標準配布版GUI smokeは各411 checks成功し、標準配布先を更新した。
+
+- 2026-12-15 LTC-0251: KoboldCpp起動出力を最大4,096文字の一時バッファで分類し、終了コードと既知の失敗理由だけをログ・信頼済みIPC・GUIへ渡す。状態再取得で失敗表示を上書きしない。未知出力の本文は保持しないため部分対応を維持する。未知障害を安全に調査できる診断方法の設計と検証が残る。合成プロセスと127.0.0.1の起動・停止・失敗回収、通常suite 2,313件（2,308成功、5 skipped）、リンク5件、Windows x64 / Electron 45.6.1のソース版・標準配布版GUI smoke各412 checksが成功。標準配布先を更新した。実KoboldCpp・実モデルは未確認。
+
+- 2026-12-15 LTC-0247 / LTC-0315: 停止・失敗後の実GUIで実行中表示の解除、会話操作の復帰、保存状態を確認した。順番待ちは別セッションへの切替時に隠れ、元に戻ると復帰し、両回答の表示と保存順を確認した。未送信の順番待ちがある場合の終了拒否と破棄確認を実装し、確認取消時に実行資源を破棄しない単体テストを追加した。実OSの確認ダイアログ操作は未確認のためLTC-0315は部分対応を維持する。破棄済みWebContentsの参照による再起動失敗を回帰テストで再現し修正した。
+- 同日、プロジェクト行・アコーディオンボタン・名前・操作領域の外周を共通の枠線なし規則へ統一した。Windows x64で通常2,320件（2,315成功、5件スキップ）、リンク専用5件成功。ソースGUIの412チェックと標準配布版GUI smokeが成功し、ホバー・フォーカス時の外周を検査した。配布先を更新した。
+
+- 2026-12-15 LTC-0237: Electron起動時のスプラッシュ表示・省略指定・1,100 ms最低表示と、補助ウィンドウを活性化しない規則を追加した。Windows GUI smokeで画像の読込・寸法、主画面表示、再起動を検証しcoveredへ更新した。通常2,327件（2,322成功、5スキップ）、リンク5件成功。ソース版と一時配布版のGUI smokeは413チェック成功。標準配布版初回は副画面上のホバー入力が成立せず失敗したため、Electronの主画面IDを既定位置計算へ渡す修正を追加した。修正後のWindows x64標準Ataraxia.exeで413チェック成功。複数画面上の保存済み有効位置は保持する。
+
+- 2026-12-15 LTC-0315追補: 実Electronの非表示Windowで終了拒否後の取消・破棄を検証した。確認応答は注入Portで選び、実際のOSダイアログの文言・既定ボタンは日本語・英語の契約テストで確認した。実OSダイアログの表示と利用者操作は未確認のためpartialを維持する。再起動の取消後に再起動予約が残る問題を修正し、終了確定時にだけ予約する。取消時の予約解除と実再起動を検証した。通常2,330件（2,325成功、5スキップ）、リンク5件成功。Windows x64 / Electron 45.6.1のソース版・一時配布版・標準Ataraxia.exeのGUI smokeは各414チェック成功。標準配布先を更新した。

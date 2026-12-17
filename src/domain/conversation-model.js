@@ -3,6 +3,38 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const branchIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const turnStatuses = new Set(['running', 'completed', 'failed', 'stopped', 'interrupted']);
 const requestControlCharacters = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
+const maxElapsedMs = 604_800_000;
+const maxGenerationMetadataText = 512;
+const modelProtocols = new Set(['koboldcpp', 'openai-chat-completions']);
+
+function isBoundedMetadataText(value, maximum = maxGenerationMetadataText, allowEmpty = false) {
+  return typeof value === 'string' && value.length <= maximum && (allowEmpty || Boolean(value.trim()));
+}
+
+function validateGenerationMetadata(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw Object.assign(new TypeError('Conversation generation metadata is invalid.'), { code: 'CONVERSATION_INVALID' });
+  }
+  if (Object.hasOwn(value, 'elapsed_ms')
+      && (!Number.isSafeInteger(value.elapsed_ms) || value.elapsed_ms < 0 || value.elapsed_ms > maxElapsedMs)) {
+    throw Object.assign(new TypeError('Conversation generation metadata elapsed_ms is invalid.'), { code: 'CONVERSATION_INVALID' });
+  }
+  const invalid = () => Object.assign(new TypeError('Conversation generation metadata is invalid.'), { code: 'CONVERSATION_INVALID' });
+  if (value.operation === 'response_refinement'
+      && (!modelProtocols.has(value.protocol) || !isBoundedMetadataText(value.model_id, maxGenerationMetadataText, true)
+        || !Number.isSafeInteger(value.elapsed_ms) || value.elapsed_ms < 0 || value.elapsed_ms > maxElapsedMs
+        || typeof value.source_candidate_id !== 'string' || !/^[a-f0-9]{32}$/u.test(value.source_candidate_id))) {
+    throw invalid();
+  }
+  if (value.operation === 'model_comparison'
+      && (!isBoundedMetadataText(value.profile_id, 128) || !isBoundedMetadataText(value.profile_name, 256)
+        || !modelProtocols.has(value.protocol) || !isBoundedMetadataText(value.model_id, maxGenerationMetadataText, true)
+        || !Number.isSafeInteger(value.elapsed_ms) || value.elapsed_ms < 0 || value.elapsed_ms > maxElapsedMs
+        || typeof value.prompt_sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(value.prompt_sha256)
+        || typeof value.source_candidate_id !== 'string' || !/^[a-f0-9]{32}$/u.test(value.source_candidate_id))) {
+    throw invalid();
+  }
+}
 
 function isTimestamp(value) {
   return typeof value === 'string' && value.length > 0 && Number.isFinite(Date.parse(value));
@@ -59,6 +91,7 @@ export function validateConversation(conversation) {
           throw Object.assign(new TypeError('Conversation response candidate ID is invalid or duplicated.'), { code: 'CONVERSATION_INVALID' });
         }
         candidateIds.add(candidate.id);
+        if (Object.hasOwn(candidate, 'generation_metadata')) validateGenerationMetadata(candidate.generation_metadata);
         if (Object.hasOwn(candidate, 'is_favorite') && typeof candidate.is_favorite !== 'boolean') {
           throw Object.assign(new TypeError('Conversation response favorite flag must be boolean.'), { code: 'CONVERSATION_INVALID' });
         }
@@ -67,6 +100,23 @@ export function validateConversation(conversation) {
           && entry.active_candidate_id !== '' && !candidateIds.has(entry.active_candidate_id)) {
         throw Object.assign(new TypeError('Conversation active candidate must reference an existing candidate.'), { code: 'CONVERSATION_INVALID' });
       }
+    }
+  }
+
+  if (Object.hasOwn(conversation, 'branch_id')
+      && (typeof conversation.branch_id !== 'string' || !branchIdPattern.test(conversation.branch_id))) {
+    throw Object.assign(new TypeError('Conversation branch identifier is invalid.'), { code: 'CONVERSATION_INVALID' });
+  }
+  const branchFields = ['parent_branch_id', 'fork_entry_index', 'fork_entry_id'];
+  if (branchFields.some((field) => Object.hasOwn(conversation, field))) {
+    const fork = conversation.entries[conversation.fork_entry_index];
+    if (typeof conversation.branch_id !== 'string' || typeof conversation.parent_branch_id !== 'string'
+        || !branchIdPattern.test(conversation.branch_id) || !branchIdPattern.test(conversation.parent_branch_id)
+        || conversation.branch_id === conversation.parent_branch_id
+        || !Number.isSafeInteger(conversation.fork_entry_index) || conversation.fork_entry_index < 0
+        || fork?.kind !== 'user_query' || !conversation.fork_entry_id || fork.entry_id !== conversation.fork_entry_id
+        || !isTimestamp(conversation.created_at)) {
+      throw Object.assign(new TypeError('Conversation branch or fork entry is invalid.'), { code: 'CONVERSATION_INVALID' });
     }
   }
 
@@ -223,6 +273,24 @@ export function setConversationEntryVisibility(conversation, entryIndex, expecte
   return updated;
 }
 
+export function setConversationUserQuery(conversation, entryIndex, expectedBody, body) {
+  const updated = validateConversation(conversation);
+  if (!Number.isSafeInteger(entryIndex) || entryIndex < 0 || entryIndex >= updated.entries.length
+      || typeof expectedBody !== 'string') {
+    throw new TypeError('Conversation user query update is invalid.');
+  }
+  const entry = updated.entries[entryIndex];
+  if (entry.kind !== 'user_query') throw new TypeError('Selected conversation entry is not a user query.');
+  if (entry.body !== expectedBody) {
+    throw Object.assign(new Error('Conversation entry no longer matches the requested edit.'), {
+      code: 'CONVERSATION_ENTRY_CHANGED',
+    });
+  }
+  validateRequest(body, entry.timestamp);
+  entry.body = body;
+  return updated;
+}
+
 export function setConversationCandidateFavorite(conversation, requestId, candidateId, isFavorite) {
   const updated = validateConversation(conversation);
   if (typeof requestId !== 'string' || typeof candidateId !== 'string' || !candidateId.trim()
@@ -235,6 +303,26 @@ export function setConversationCandidateFavorite(conversation, requestId, candid
   if (!candidate) throw new RangeError('Response candidate does not exist.');
   if (isFavorite) candidate.is_favorite = true;
   else delete candidate.is_favorite;
+  return updated;
+}
+
+export function selectImportedConversationCandidate(conversation, entryIndex, entryId, expectedBody, candidateId) {
+  const updated = validateConversation(conversation);
+  if (!Number.isSafeInteger(entryIndex) || entryIndex < 0 || typeof entryId !== 'string'
+      || typeof expectedBody !== 'string' || typeof candidateId !== 'string' || !candidateId.trim()) {
+    throw new TypeError('Imported response candidate selection is invalid.');
+  }
+  const entry = updated.entries[entryIndex];
+  if (entry?.kind !== 'assistant_report' || entry.imported !== true || entry.entry_id !== entryId
+      || entry.body !== expectedBody) {
+    throw Object.assign(new Error('Imported response entry has changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+  }
+  const candidate = entry.response_candidates?.find((item) => item.id === candidateId);
+  if (!candidate || typeof candidate.response_text !== 'string' || !candidate.response_text.trim()) {
+    throw new RangeError('Imported response candidate does not exist or has no text.');
+  }
+  entry.body = candidate.response_text;
+  entry.active_candidate_id = candidateId;
   return updated;
 }
 
@@ -254,7 +342,7 @@ export function setConversationCandidateSnapshot(conversation, requestId, candid
   return updated;
 }
 
-export function appendAssistantReport(conversation, requestId, responseText, workflowResult, timestamp, createId) {
+export function appendAssistantReport(conversation, requestId, responseText, workflowResult, timestamp, createId, generationMetadata) {
   const updated = validateConversation(conversation);
   const requestIndex = updated.entries.findIndex((entry) => entry.entry_id === requestId && entry.kind === 'user_query');
   if (requestIndex < 0) throw new RangeError('Assistant report request does not exist.');
@@ -263,6 +351,7 @@ export function appendAssistantReport(conversation, requestId, responseText, wor
   if (workflowResult === null || typeof workflowResult !== 'object' || Array.isArray(workflowResult)) {
     throw new TypeError('Assistant report workflow result must be an object.');
   }
+  if (generationMetadata !== undefined) validateGenerationMetadata(generationMetadata);
   const entryId = validateEntryId(createId(), 'Assistant report entry ID');
   if (updated.entries.some((entry) => entry.entry_id === entryId)) throw new TypeError('Entry ID provider returned a duplicate ID.');
   const candidateId = String(createId()).replaceAll('-', '').toLowerCase();
@@ -281,6 +370,7 @@ export function appendAssistantReport(conversation, requestId, responseText, wor
     id: candidateId,
     response_text: responseText,
     created_at: timestamp,
+    ...(generationMetadata === undefined ? {} : { generation_metadata: structuredClone(generationMetadata) }),
   }];
   request.active_candidate_id = candidateId;
   request.turn_status = 'completed';
@@ -302,6 +392,7 @@ export function appendRefinedCandidate(conversation, requestId, sourceCandidateI
       || generationMetadata.operation !== 'response_refinement' || generationMetadata.source_candidate_id !== sourceCandidateId) {
     throw new TypeError('Refined response generation metadata is invalid.');
   }
+  validateGenerationMetadata(generationMetadata);
   const requestIndex = updated.entries.findIndex((entry) => entry.entry_id === requestId && entry.kind === 'user_query');
   if (requestIndex < 0) throw new RangeError('Response refinement request does not exist.');
   const latestRequestIndex = updated.entries.findLastIndex((entry) => entry.kind === 'user_query');
@@ -338,15 +429,8 @@ export function appendComparedCandidate(conversation, requestId, sourceCandidate
   if (!isTimestamp(timestamp) || typeof createId !== 'function') {
     throw new TypeError('Compared response requires a timestamp and ID provider.');
   }
-  if (!generationMetadata || typeof generationMetadata !== 'object' || Array.isArray(generationMetadata)
-      || generationMetadata.operation !== 'model_comparison'
-      || generationMetadata.source_candidate_id !== sourceCandidateId
-      || typeof generationMetadata.profile_id !== 'string' || !generationMetadata.profile_id.trim()
-      || typeof generationMetadata.profile_name !== 'string' || !generationMetadata.profile_name.trim()
-      || !['koboldcpp', 'openai-chat-completions'].includes(generationMetadata.protocol)
-      || typeof generationMetadata.model_id !== 'string'
-      || !Number.isSafeInteger(generationMetadata.elapsed_ms) || generationMetadata.elapsed_ms < 0
-      || !/^[a-f0-9]{64}$/u.test(generationMetadata.prompt_sha256)) {
+  validateGenerationMetadata(generationMetadata);
+  if (generationMetadata.operation !== 'model_comparison' || generationMetadata.source_candidate_id !== sourceCandidateId) {
     throw new TypeError('Model comparison generation metadata is invalid.');
   }
   const requestIndex = updated.entries.findIndex((entry) => entry.entry_id === requestId && entry.kind === 'user_query');

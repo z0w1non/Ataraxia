@@ -2,11 +2,29 @@ import { getTaskApprovedCommandIds, resolveAllowedCommand } from '../domain/comm
 import { addWorkspaceReferenceContext, findWorkspaceReferenceChunks, findWorkspaceReferenceChunksWithEmbeddings, getWorkspaceReferenceLimits } from '../domain/workspace-reference-retrieval.js';
 import { addKnowledgeEvidenceToRoleInput } from '../domain/knowledge-notes.js';
 import { utf8ByteLength } from '../domain/utf8-byte-length.js';
+import { getVerificationCriteria, checkVerificationEvidence } from '../domain/verification-criteria.js';
+import { normalizeArtifactVerifierSummary } from '../domain/artifact-verifier-summary.js';
+import { getCurrentWorkspaceChanges, normalizeWorkspaceEvidencePath as normalizedPath } from '../domain/workspace-change-evidence.js';
+import { assertRequiredArtifactChanges, assertRequiredArtifactContract, getRequiredArtifactContract,
+  createRequiredArtifactEvidence, normalizeRequiredArtifactChanges, mentionsExactArtifactPath } from '../domain/workspace-artifact-contract.js';
 
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
 
+function committedFileOperations(plan, filesChanged) {
+  const changed = new Set(filesChanged.map(normalizedPath));
+  return plan.flatMap((item) => {
+    if (!changed.has(normalizedPath(item.relativePath))) return [];
+    if (item.beforeExists === false && item.afterExists === true) return [{ path: item.relativePath, action: 'create' }];
+    if (item.beforeExists === true && item.afterExists === true) return [{ path: item.relativePath, action: 'modify' }];
+    if (item.beforeExists === true && item.afterExists === false) return [{ path: item.relativePath, action: 'delete' }];
+    throw Object.assign(new TypeError('Committed workspace plan has ambiguous file existence state.'), {
+      code: 'WORKSPACE_OPERATION_EVIDENCE_INVALID',
+    });
+  });
+}
+
 export function createWorkspaceExecutionApplication({ resolveWorkspace, workspaceChanges, paths, workspaceSettings = {}, commandSettings = {}, processRunner, testCommandRegex,
-  hashText, getEmbeddingProfile = async () => null, embedWorkspaceTexts, getKnowledgeEvidence,
+  hashText, getEmbeddingProfile = async () => null, embedWorkspaceTexts, getKnowledgeEvidence, workspaceMediaFilePort,
   onUnsupportedReferenceExtensions = () => {}, onReferenceExtractionFailures = () => {} } = {}) {
   if (typeof resolveWorkspace !== 'function'
       || typeof workspaceChanges?.readWorkspaceFiles !== 'function'
@@ -36,6 +54,29 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     }
     const workspaceRoot = await resolve(input);
     return workspaceChanges.recoverChanges(workspaceRoot);
+  }
+
+  async function prepareRoleMedia({ projectName, sessionId, task, paths: selectedPaths } = {}) {
+    if (!Array.isArray(selectedPaths) || selectedPaths.length === 0) return [];
+    if (typeof workspaceMediaFilePort?.readSelected !== 'function') {
+      throw Object.assign(new Error('Workspace media reader is unavailable.'), { code: 'WORKSPACE_MEDIA_READER_UNAVAILABLE' });
+    }
+    const workspaceRoot = await resolve({ projectName, sessionId, task });
+    return workspaceMediaFilePort.readSelected({ workspaceRoot, paths: selectedPaths,
+      maxFileBytes: workspaceSettings.max_media_bytes ?? 262_144,
+      maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 524_288 });
+  }
+
+  async function prepareLegacyRoleMedia({ projectName, sessionId, task } = {}) {
+    if (typeof workspaceMediaFilePort?.discoverLegacy !== 'function') {
+      throw Object.assign(new Error('Legacy workspace media discovery is unavailable.'), { code: 'WORKSPACE_MEDIA_READER_UNAVAILABLE' });
+    }
+    const workspaceRoot = await resolve({ projectName, sessionId, task });
+    return workspaceMediaFilePort.discoverLegacy({ workspaceRoot,
+      maxFileBytes: workspaceSettings.max_media_bytes ?? 262_144,
+      maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 524_288,
+      mediaExtensions: workspaceSettings.media_extensions,
+      ignoredDirectories: workspaceSettings.ignored_directories ?? ['.git', '.svn'] });
   }
 
   function getAllowedCommands(task) {
@@ -142,19 +183,109 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
   }
 
   async function validateStageResult({ projectName, sessionId, task, result } = {}) {
-    if (!Array.isArray(result?.file_changes) || !Array.isArray(result?.commands)) {
+    const normalizedResult = normalizeRequiredArtifactChanges(task, result);
+    if (!Array.isArray(normalizedResult?.file_changes) || !Array.isArray(normalizedResult?.commands)) {
       throw Object.assign(new TypeError('Executor output must contain file_changes and commands arrays.'), { code: 'EXECUTOR_OUTPUT_INVALID' });
     }
-    if (result.commands.length > 64) throw Object.assign(new RangeError('An Executor stage may run at most 64 commands.'), { code: 'COMMAND_BATCH_LIMIT' });
+    if (normalizedResult.commands.length > 64) throw Object.assign(new RangeError('An Executor stage may run at most 64 commands.'), { code: 'COMMAND_BATCH_LIMIT' });
+    assertRequiredArtifactChanges(task, normalizedResult.file_changes);
     const resolvedCommands = [];
-    for (const command of result.commands) resolvedCommands.push(await resolveAllowedCommand(commandSettings, task,
+    for (const command of normalizedResult.commands) resolvedCommands.push(await resolveAllowedCommand(commandSettings, task,
       structuredClone(command), testCommandRegex, hashText));
     const workspaceRoot = await resolve({ projectName, sessionId, task });
-    const plan = await workspaceChanges.prepareChanges(workspaceRoot, structuredClone(result.file_changes));
-    return Object.freeze({ workspaceRoot, plan, commands: structuredClone(result.commands) });
+    const plan = await workspaceChanges.prepareChanges(workspaceRoot, structuredClone(normalizedResult.file_changes));
+    const artifactContract = getRequiredArtifactContract(task);
+    if (artifactContract.headings.length > 0 || artifactContract.maxLines > 0 || artifactContract.bulletLabels.length > 0
+        || artifactContract.bulletCount > 0 || artifactContract.bulletsPerHeading > 0
+        || artifactContract.paths.length > 0) {
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      const artifacts = plan.filter((item) => item.afterExists).map((item) => {
+        if (!(item.afterBytes instanceof Uint8Array)) {
+          throw Object.assign(new TypeError('Validated workspace plan is missing proposed text bytes.'), {
+            code: 'ARTIFACT_CONTENT_UNAVAILABLE',
+          });
+        }
+        try { return { path: item.relativePath, content: decoder.decode(item.afterBytes) }; }
+        catch {
+          throw Object.assign(new TypeError('Explicit artifact headings require valid UTF-8 text content.'), {
+            code: 'ARTIFACT_CONTENT_INVALID',
+          });
+        }
+      });
+      assertRequiredArtifactContract(task, artifacts);
+    }
+    return Object.freeze({ workspaceRoot, plan, commands: structuredClone(result.commands), normalizedResult });
   }
 
-  async function commitStageResult({ validation, task } = {}) {
+  async function validateVerifierResult({ projectName, sessionId, task, state, result, language = 'Japanese' } = {}) {
+    if (!result || typeof result !== 'object' || Array.isArray(result) || result.verified !== true)
+      return normalizeArtifactVerifierSummary(result, task, language);
+    const criteria = getVerificationCriteria(state?.history, task);
+    const missingEvidence = checkVerificationEvidence(criteria, Array.isArray(result.evidence) ? result.evidence : []);
+    if (missingEvidence.length) return normalizeArtifactVerifierSummary({ ...structuredClone(result), verified: false,
+      findings: [...(Array.isArray(result.findings) ? result.findings : []),
+        `Criterion evidence is missing, duplicated, or unknown: ${missingEvidence.join(', ')}.`] }, task, language);
+    const contract = getRequiredArtifactContract(task);
+    if (!contract.paths.length && !contract.headings.length && !contract.maxLines
+        && !contract.bulletLabels.length && !contract.bulletCount && !contract.bulletsPerHeading) return result;
+    const findings = Array.isArray(result.findings) ? [...result.findings] : [];
+    const evidence = Array.isArray(result.evidence) ? [...result.evidence] : [];
+    let artifacts = [];
+    try {
+      for (const path of contract.paths) {
+        if (!evidence.some((item) => mentionsExactArtifactPath(item, path))) {
+          throw Object.assign(new Error(`Verifier evidence does not identify explicitly requested artifact: ${path}.`), {
+            code: 'ARTIFACT_EVIDENCE_PATH_MISSING',
+          });
+        }
+      }
+      const { operations, changed: changedPaths } = getCurrentWorkspaceChanges(state?.history);
+      const deletedPaths = [];
+      for (const expected of contract.pathActions) {
+        const actual = operations.find((operation) => operation && normalizedPath(operation.path) === normalizedPath(expected.path));
+        if (actual?.action !== expected.action) {
+          throw Object.assign(new Error(`Required file operation was not independently confirmed: ${expected.action} ${expected.path}.`), {
+            code: 'ARTIFACT_OPERATION_UNCONFIRMED',
+          });
+        }
+        if (actual.action === 'delete') deletedPaths.push(expected.path);
+      }
+      const workspaceRoot = await resolve({ projectName, sessionId, task });
+      if (contract.pathActions.length) {
+        if (typeof workspaceChanges.inspectWorkspacePaths !== 'function') {
+          throw Object.assign(new Error('Workspace path inspection is unavailable.'), { code: 'ARTIFACT_OPERATION_UNCONFIRMED' });
+        }
+        const inspected = await workspaceChanges.inspectWorkspacePaths(workspaceRoot, contract.pathActions.map(({ path }) => path));
+        for (const [index, expected] of contract.pathActions.entries()) {
+          const actual = inspected.find((item) => normalizedPath(item.path) === normalizedPath(expected.path));
+          if (!actual || actual.exists !== (expected.action !== 'delete')) {
+            throw Object.assign(new Error(`Required file state was not confirmed: ${expected.path}.`), { code: 'ARTIFACT_OPERATION_UNCONFIRMED' });
+          }
+          evidence.push(`[artifact-operation-${index + 1}] ${expected.path}: committed ${expected.action} operation confirmed from the validated workspace plan.`);
+        }
+      }
+      const workspaceFiles = await workspaceChanges.readWorkspaceFiles(workspaceRoot, {
+        maxFileBytes: 1_048_576, maxTotalBytes: 4_194_304,
+        ignoredDirectories: workspaceSettings.ignored_directories ?? ['.git', '.svn'],
+      });
+      artifacts = workspaceFiles.filter((file) => file.content_available && typeof file.content === 'string'
+        && (contract.paths.length === 0
+          ? (changedPaths.size === 0 || changedPaths.has(file.path.toLocaleLowerCase('en-US')))
+          : contract.paths.some((path) => path.replaceAll('\\', '/').toLocaleLowerCase('en-US') === file.path.toLocaleLowerCase('en-US'))))
+        .map((file) => ({ path: file.path, content: file.content }));
+      assertRequiredArtifactContract(task, artifacts, { excludedPaths: deletedPaths });
+      evidence.push(...createRequiredArtifactEvidence(task, artifacts, { excludedPaths: deletedPaths })
+        .map(({ criterionId, evidence: item }) => `[${criterionId}] ${item}`));
+      return normalizeArtifactVerifierSummary({ ...structuredClone(result), evidence }, task, language);
+    } catch (error) {
+      findings.push(typeof error?.message === 'string' ? error.message : 'Local artifact verification could not be completed.');
+      return normalizeArtifactVerifierSummary({ ...structuredClone(result), verified: false, findings, evidence }, task, language);
+    }
+  }
+
+  async function commitStageResult({ validation, task, signal } = {}) {
+    if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('Workspace signal must be an AbortSignal.');
+    signal?.throwIfAborted();
     if (!validation || typeof validation.workspaceRoot !== 'string' || !Array.isArray(validation.plan)) {
       throw new TypeError('Workspace stage commit requires a validated change plan.');
     }
@@ -162,13 +293,17 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     const resolvedCommands = [];
     for (const command of validation.commands) resolvedCommands.push(await resolveAllowedCommand(commandSettings, task,
       structuredClone(command), testCommandRegex, hashText));
+    signal?.throwIfAborted();
     const committed = await workspaceChanges.commitChanges(validation.workspaceRoot, validation.plan, {
       retainJournal: resolvedCommands.length > 0,
     });
     const commandsRun = [];
     try {
       for (const command of resolvedCommands) {
-        const result = await processRunner.run(command, validation.workspaceRoot);
+        signal?.throwIfAborted();
+        const result = signal ? await processRunner.run(command, validation.workspaceRoot, { signal })
+          : await processRunner.run(command, validation.workspaceRoot);
+        signal?.throwIfAborted();
         if (!result || result.timed_out !== false || result.exit_code !== 0) {
           throw Object.assign(new Error('An approved command did not complete successfully.'), {
             code: 'PROCESS_EXIT_UNSUCCESSFUL',
@@ -178,14 +313,16 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
       }
       if (resolvedCommands.length > 0) await workspaceChanges.finalizeChanges(validation.workspaceRoot);
     } catch (error) {
-      if (resolvedCommands.length > 0) {
+      if (resolvedCommands.length > 0 && error?.code !== 'PROCESS_TERMINATION_UNCONFIRMED') {
         try { await workspaceChanges.recoverChanges(validation.workspaceRoot); }
         catch (rollbackError) { throw new AggregateError([error, rollbackError], 'Command execution failed and workspace recovery remains pending.'); }
       }
       throw error;
     }
-    return { files_changed: structuredClone(committed.files_changed), commands_run: commandsRun };
+    return { files_changed: structuredClone(committed.files_changed),
+      file_operations: committedFileOperations(validation.plan, committed.files_changed), commands_run: commandsRun };
   }
 
-  return Object.freeze({ prepareRoleInput, getAllowedCommands, validateStageResult, commitStageResult, recoverPendingChanges });
+  return Object.freeze({ prepareRoleInput, prepareRoleMedia, prepareLegacyRoleMedia, getAllowedCommands, validateStageResult,
+    validateVerifierResult, commitStageResult, recoverPendingChanges });
 }

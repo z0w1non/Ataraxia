@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initializeModelParameterPresetCatalog, applyModelParameterPresetOperation } from '../../src/domain/model-parameter-presets.js';
+import { initializeModelParameterPresetCatalog, applyModelParameterPresetOperation,
+  migrateLegacyModelParameterPresets } from '../../src/domain/model-parameter-presets.js';
 import { validateModelRequestParameters } from '../../src/domain/model-request-parameters.js';
 
 const builtIns = [
@@ -46,6 +47,31 @@ test('migrates legacy shared parameters into a personal preset instead of replac
   assert.equal(state.presets.at(-1).name, '以前の共有設定');
   assert.equal(state.activePresetId, state.presets.at(-1).id);
   assert.deepEqual(state.settings.request_parameters, settings.request_parameters);
+});
+
+test('旧KoboldCpp presetをユーザー保存catalogへ移し、有効IDと既存内容を保つ', () => {
+  const currentUserData = { schema_version: 1, active_preset_id: 'existing-user', presets: [
+    { id: 'existing-user', name: 'Existing', request_parameters: { temperature: 0.8 } },
+  ], overrides: [] };
+  const migrated = migrateLegacyModelParameterPresets({
+    legacyPresetData: { active_preset_id: 'old-creative', presets: [
+      { id: 'old-creative', name: 'Old Creative', origin: 'user', request_parameters: { context_size: 8192, temperature: 0.3 } },
+      { id: 'builtin:default', name: 'Old Built-in', origin: 'builtin', request_parameters: { context_size: 4096, temperature: 0.6 } },
+    ] },
+    userData: currentUserData,
+    builtIns,
+    validateParameters: validateModelRequestParameters,
+  });
+  assert.equal(migrated.changed, true);
+  assert.equal(migrated.userData.active_preset_id, 'existing-user', '既存の明示的なactive presetを優先する');
+  assert.deepEqual(migrated.userData.presets, [
+    { id: 'existing-user', name: 'Existing', request_parameters: { temperature: 0.8 } },
+    { id: 'old-creative', name: 'Old Creative', request_parameters: { context_size: 8192, temperature: 0.3 } },
+  ]);
+  assert.deepEqual(migrated.userData.overrides, []);
+  assert.deepEqual(currentUserData.presets, [
+    { id: 'existing-user', name: 'Existing', request_parameters: { temperature: 0.8 } },
+  ], 'migration does not mutate existing user data');
 });
 
 test('creates, renames, selects, saves, and deletes user presets while protecting built-ins', () => {

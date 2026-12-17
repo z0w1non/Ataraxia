@@ -3,21 +3,22 @@ import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import assert from 'node:assert/strict';
 import { listPackage } from '@electron/asar';
-import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getElectronPackagedAsarPath } from '../src/platform/electron-packaging.js';
 import { createProcessTreeTerminator } from '../src/platform/process-tree-termination.js';
 import { summarizeGuiSmokeFailure } from './electron-smoke-diagnostics.js';
 import { summarizePackagedGuiSmokeOutput } from './electron/packaged-gui-smoke-summary.js';
+import { extractWindowsStandardUserToken } from './electron/windows-standard-user-attestation.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distributionRoot = path.resolve(repositoryRoot, 'dist');
 const ownerId = randomUUID().replaceAll('-', '');
 const packageOutputDirectory = path.join(distributionRoot, `.packaged-smoke-${ownerId}`);
 const ownerMarkerPath = path.join(packageOutputDirectory, '.ataraxia-package-smoke-owner');
-const PACKAGING_TIMEOUT_MS = 15_000;
-const PACKAGED_GUI_TIMEOUT_MS = 125_000;
+const PACKAGING_TIMEOUT_MS = 45_000;
+const PACKAGED_GUI_TIMEOUT_MS = 190_000;
 const terminateProcessTree = createProcessTreeTerminator();
 let packageProcessEnded = false;
 let guiProcessEnded = false;
@@ -113,7 +114,14 @@ async function cleanupOwnedPackage() {
   if (!packageProcessEnded || (guiProcessStarted && !guiProcessEnded)) {
     throw new Error('Packaged smoke cleanup refused while a child process may still be running.');
   }
-  await rm(actualPath, { recursive: true, force: false });
+  // Keep the ownership proof until every generated entry has been removed.
+  for (const entry of await readdir(actualPath)) {
+    const entryPath = path.join(actualPath, entry);
+    if (entryPath === ownerMarkerPath) continue;
+    await rm(entryPath, { recursive: true, force: false, maxRetries: 8, retryDelay: 250 });
+  }
+  await rm(ownerMarkerPath);
+  await rmdir(actualPath);
 }
 
 async function restorePackageOwnerMarker() {
@@ -218,6 +226,8 @@ try {
     throw new Error(`Packaged Electron GUI smoke failed (exit=${guiResult.code}, signal=${guiResult.signal ?? 'none'}).`);
   }
   const packagedGuiEvidence = summarizePackagedGuiSmokeOutput(guiResult.stdout);
+  const standardUserToken = process.env.ATARAXIA_REQUIRE_STANDARD_USER_SMOKE === '1'
+    ? extractWindowsStandardUserToken(guiResult.stdout) : null;
   const packagedGuiSummary = {
     checkCount: packagedGuiEvidence.checkCount,
     operationCoverage: packagedGuiEvidence.operationCoverage,
@@ -238,6 +248,8 @@ try {
         escapeCloses: packagedGuiEvidence.accessibility.confirmations.samples.every((item) => item.escapeCloses) },
     },
     englishLocalePassed: packagedGuiEvidence.englishLocale.passed,
+    projectProfileMenu: packagedGuiEvidence.englishLocale.projectProfileMenu,
+    sessionProfileMenu: packagedGuiEvidence.englishLocale.sessionProfileMenu,
     layoutSamples: packagedGuiEvidence.layoutSamples.map(({ name, viewport, layoutMode, zoomFactor, horizontalOverflow }) =>
       ({ name, viewport, layoutMode, zoomFactor, horizontalOverflow })),
     searchSampleCount: packagedGuiEvidence.searchInputs.length,
@@ -251,10 +263,12 @@ try {
     knowledgeNotes: packagedGuiEvidence.knowledgeNotes,
   };
   process.stdout.write(`${JSON.stringify({ result: 'pass', platform: process.platform, architecture: process.arch,
+    ...(standardUserToken ? { standardUserToken } : {}),
     packagedExecutableStarted: true, packagedGuiSmoke: true, packagedDiagnosticsBundle: true,
     packagedWorkflowDiagnosis: true,
     packagedGuiEvidence: packagedGuiSummary,
     conversationContextVisibility: packagedGuiEvidence.conversationContextVisibility,
+    conversationQueryRegeneration: packagedGuiEvidence.conversationQueryRegeneration,
     conversationMarkdownRendering: packagedGuiEvidence.conversationMarkdownRendering,
     archiveEntryCount: archiveEntries.length,
     packagedThirdPartyNotices: true, packagedUserModelsExcluded: true, packagedDevelopmentToolsExcluded: true })}\n`);

@@ -18,6 +18,8 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     async deleteProject(name) { calls.push(['delete', name]); return { name }; },
     async getProjectSettings(name) { calls.push(['get-settings', name]); return {}; },
     async getQuickRequests(name) { calls.push(['get-quick-requests', name]); return []; },
+    async getResponseRefinements(name) { calls.push(['get-refinements', name]); return []; },
+    async setResponseRefinements(name, templates) { calls.push(['set-refinements', name, templates]); return templates; },
     async setQuickRequests(name, templates) { calls.push(['set-quick-requests', name, templates]); return templates; },
     async previewOpenWebUiQuickRequestImport(name, text) { calls.push(['preview-quick-request-import', name, text]); return { templates: [] }; },
     getQuickRequestVariables(text) { calls.push(['quick-request-variables', text]); return []; },
@@ -113,6 +115,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     async addRequest(project, session, body) { conversationCalls.push(['add', project, session, body]); return { entries: [{ body }] }; },
     async setCandidateFavorite(...args) { conversationCalls.push(['favorite', ...args]); return { entries: [] }; },
     async setEntryVisibility(...args) { conversationCalls.push(['visibility', ...args]); return { entries: [] }; },
+    async setUserQuery(...args) { conversationCalls.push(['edit-query', ...args]); return { entries: [{ kind: 'user_query', body: args.at(-1) }] }; },
   };
   conversationApplication.getConversation = async (project, session) => {
     conversationCalls.push(['get', project, session]);
@@ -140,6 +143,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
   const conversationImportFileAdapter = { async selectAndRead() { return importFile; } };
   const promptComponentImportCalls = [];
   const promptComponentImportApplication = {
+    async prepareEdit(input) { promptComponentImportCalls.push(['edit', input]); return { components: [] }; },
     async prepareImport(input) { promptComponentImportCalls.push(['preview', input]); return { status: 'preview', components: [] }; },
     async saveReviewed(input) { promptComponentImportCalls.push(['save', input]); return { status: 'saved', component_count: input.components.length }; },
   };
@@ -197,8 +201,10 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
   };
   const clipboard = { writeText(text) { clipboardCalls.push(text); } };
   const workflowCalls = [];
+  let workflowImplementation;
   const conversationWorkflowApplication = async (input) => {
     workflowCalls.push(input);
+    if (workflowImplementation) return workflowImplementation(input);
     input.onPromptInspectionEvent?.({ schema_version: 1, event_kind: 'role_input', phase: 'Research', role: 'researcher',
       messages: [{ role: 'user', content: 'Synthetic inspected request' }], response_format: { type: 'json_schema' } });
     return { response_text: 'Finished' };
@@ -301,11 +307,35 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     sender: { id: senderId },
     senderFrame: { url, parent },
   });
-  return { handlers, calls, sessionCalls, relatedConversationSearchCalls, modelSettingsCalls, modelParameterPresetCalls, guiThemeCalls, promptAutocompleteCalls, followUpCalls, conversationCalls, workflowCalls,
+  return { handlers, calls, sessionCalls, relatedConversationSearchCalls, modelSettingsCalls, modelParameterPresetCalls, guiThemeCalls, promptAutocompleteCalls, followUpCalls, conversationCalls, workflowCalls, conversationWorkflowApplication,
     refinementCalls, responseCandidateSelectionCalls, workspaceArtifactPreviewCalls, sessionSnapshotManagementCalls, modelComparisonCalls, policyCalls, exportCalls, importCalls, clipboardCalls, promptComponentImportCalls, promptVersionCalls, mstyCalls, knowledgeNoteCalls, personalMemoryCalls, agentProfileCalls, profileImportCalls, translationCalls, temporaryChatCalls, sessionModelParameterPresetCalls, messageTokenCountCalls, event, dispose,
     setImportFile(value) { importFile = value; },
+    setWorkflowImplementation(value) { workflowImplementation = value; },
     setProfileImportFailure(error) { profileImportFailure = error; } };
 }
+
+test('実行停止IPCは対象の実行だけを中断し終了後に解放する', async () => {
+  const { handlers, event, dispose, setWorkflowImplementation } = setup(null);
+  const operationId = '11111111-1111-4111-8111-111111111111';
+  let receivedSignal;
+  setWorkflowImplementation(({ signal }) => new Promise((resolve, reject) => {
+    receivedSignal = signal;
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  const run = handlers.get('ataraxia:conversation:run-workflow');
+  const stop = handlers.get('ataraxia:conversation:stop-workflow');
+  const pending = run(event(), 'Sample', 'session-a', 'Help', undefined, undefined, false, false, undefined, undefined, operationId);
+  assert.equal(receivedSignal?.aborted, false);
+  await assert.rejects(stop(event('file:///untrusted'), operationId), { code: 'IPC_UNTRUSTED_SENDER' });
+  assert.equal(await stop(event(), '22222222-2222-4222-8222-222222222222'), false);
+  const rejected = assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(await stop(event(), operationId), true);
+  await rejected;
+  assert.equal(receivedSignal.aborted, true);
+  assert.equal(await stop(event(), operationId), false);
+  dispose();
+  assert.equal(handlers.has('ataraxia:conversation:stop-workflow'), false);
+});
 
 test('ログフォルダIPCは信頼済みRendererから固定Main操作だけを実行しhandlerを解除する', async () => {
   const calls = [];
@@ -338,6 +368,19 @@ test('設定IPCは全設定の初期化を保存してからアプリ再起動�
     { code: 'IPC_UNTRUSTED_SENDER' });
   dispose();
   assert.equal(handlers.has('ataraxia:application-config:reset'), false);
+});
+
+test('KoboldCppの詳細設定を保存したら実行環境へ反映するため再起動を予約する', async () => {
+  const calls = [];
+  const configurationSettings = {
+    async set(path, value) { calls.push(['set', path, value]); return { saved: true }; },
+  };
+  const { handlers, event, dispose } = setup(null, { configurationSettings,
+    restartApplication: () => calls.push(['restart']) });
+  await handlers.get('ataraxia:application-config:set')(event(), 'koboldcpp.paths.install_directory', 'runtime/custom');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [['set', 'koboldcpp.paths.install_directory', 'runtime/custom'], ['restart']]);
+  dispose();
 });
 
 test('routes KoboldCpp build detection through the trusted renderer only', async () => {
@@ -391,13 +434,36 @@ test('routes Session tag edits through the trusted renderer only', async () => {
 
 test('routes read-only related conversation search through the trusted renderer only', async () => {
   const { handlers, event, dispose, relatedConversationSearchCalls } = setup(null);
-  assert.deepEqual(await handlers.get('ataraxia:conversation:search-related')(event(), 'Research', 'session-1', 'checkpoint'),
+  const operationId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  assert.deepEqual(await handlers.get('ataraxia:conversation:search-related')(event(), operationId, 'Research', 'session-1', 'checkpoint'),
     { status: 'completed', results: [] });
   await assert.rejects(handlers.get('ataraxia:conversation:search-related')(event('https://untrusted.test/'),
-    'Research', 'session-1', 'checkpoint'), { code: 'IPC_UNTRUSTED_SENDER' });
-  assert.deepEqual(relatedConversationSearchCalls, [{ projectName: 'Research', sessionId: 'session-1', query: 'checkpoint' }]);
+    operationId, 'Research', 'session-1', 'checkpoint'), { code: 'IPC_UNTRUSTED_SENDER' });
+  assert.equal(relatedConversationSearchCalls.length, 1);
+  assert.deepEqual(Object.keys(relatedConversationSearchCalls[0]).sort(), ['projectName', 'query', 'sessionId', 'signal']);
+  assert.ok(relatedConversationSearchCalls[0].signal instanceof AbortSignal);
+  assert.equal(await handlers.get('ataraxia:conversation:cancel-search-related')(event(), operationId), false);
   dispose();
   assert.equal(handlers.has('ataraxia:conversation:search-related'), false);
+  assert.equal(handlers.has('ataraxia:conversation:cancel-search-related'), false);
+});
+
+test('cancels an active related conversation search through a trusted IPC operation ID', async () => {
+  let receivedSignal;
+  const { handlers, event, dispose } = setup(null, { relatedConversationSearchApplication: {
+    search({ signal }) {
+      receivedSignal = signal;
+      return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    },
+  } });
+  const operationId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const pending = handlers.get('ataraxia:conversation:search-related')(event(), operationId, 'P', 'S', 'query');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(await handlers.get('ataraxia:conversation:cancel-search-related')(event(), operationId), true);
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(receivedSignal.aborted, true);
+  assert.equal(await handlers.get('ataraxia:conversation:cancel-search-related')(event(), operationId), false);
+  dispose();
 });
 
 test('workspace artifact preview IPC is trusted-renderer-only and separates listing from content reads', async () => {
@@ -479,7 +545,7 @@ test('lists recent sessions through the trusted renderer IPC only', async () => 
   const { handlers, event, dispose, sessionCalls } = setup(null);
   assert.deepEqual(await handlers.get('ataraxia:sessions:recent')(event()), []);
   await assert.rejects(handlers.get('ataraxia:sessions:recent')(event('https://untrusted.test/')));
-  assert.deepEqual(sessionCalls, [['recent', 10]]);
+  assert.deepEqual(sessionCalls, [['recent', undefined]]);
   dispose();
   assert.equal(handlers.has('ataraxia:sessions:recent'), false);
 });
@@ -581,6 +647,18 @@ test('routes KoboldCpp process lifecycle only through trusted IPC and stops it o
   dispose(); await Promise.resolve();
   assert.deepEqual(calls, ['start', 'status', 'stop']);
   assert.equal(handlers.has('ataraxia:models:start-koboldcpp'), false);
+});
+
+test('KoboldCppの起動失敗は信頼済みIPCへ構造化診断を返す', async () => {
+  const { handlers, event, dispose } = setup(null, { koboldcppProcessApplication: {
+    async start() { throw Object.assign(new Error('startup failed'), { startupFailure: { reason: 'out_of_memory', exitCode: 17 } }); },
+    async stop() { return { state: 'stopped' }; },
+    getStatus() { return { state: 'stopped' }; },
+  } });
+  assert.deepEqual(await handlers.get('ataraxia:models:start-koboldcpp')(event()),
+    { state: 'failed', failure: { reason: 'out_of_memory', exitCode: 17 } });
+  await assert.rejects(handlers.get('ataraxia:models:start-koboldcpp')(event('https://untrusted.test/')));
+  dispose();
 });
 
 test('routes workspace media selection and processing through trusted IPC and active session workspace', async () => {
@@ -811,6 +889,8 @@ test('routes list and create only from the trusted main document', async () => {
   });
   assert.deepEqual(await handlers.get('ataraxia:projects:delete')(event(), 'Sample'), { name: 'Sample' });
   assert.deepEqual(await handlers.get('ataraxia:projects:get-settings')(event(), 'Sample'), {});
+  assert.deepEqual(await handlers.get('ataraxia:response-refinements:get')(event(), 'Sample'), []);
+  assert.deepEqual(await handlers.get('ataraxia:response-refinements:set')(event(), 'Sample', []), []);
   assert.deepEqual(await handlers.get('ataraxia:quick-requests:get')(event(), 'Sample'), []);
   assert.deepEqual(await handlers.get('ataraxia:quick-requests:set')(event(), 'Sample', []), []);
   assert.deepEqual(await handlers.get('ataraxia:quick-requests:preview-import')(event(), 'Sample', '[]'), { templates: [] });
@@ -819,11 +899,12 @@ test('routes list and create only from the trusted main document', async () => {
   assert.deepEqual(calls, [
     ['list'], ['create', 'Sample'], ['rename', 'Sample', 'Renamed'], ['delete', 'Sample'],
     ['get-settings', 'Sample'],
+    ['get-refinements', 'Sample'], ['set-refinements', 'Sample', []],
     ['get-quick-requests', 'Sample'], ['set-quick-requests', 'Sample', []],
     ['preview-quick-request-import', 'Sample', '[]'], ['quick-request-variables', '{{project}}'],
     ['expand-quick-request', 'x', {}, {}],
   ]);
-  assert.deepEqual(workflowCalls, [['quiesce-project', 'Sample']]);
+  assert.deepEqual(workflowCalls, [['quiesce-project', 'Sample'], ['quiesce-project', 'Renamed'], ['quiesce-project', 'Sample']]);
   const { handlers: sessionHandlers, sessionCalls, event: trustedEvent } = setup();
   assert.deepEqual(await sessionHandlers.get('ataraxia:sessions:list')(trustedEvent(), 'Sample'), []);
   assert.deepEqual(await sessionHandlers.get('ataraxia:sessions:branch-navigation')(trustedEvent(), 'Sample', 'session-a'), {
@@ -850,6 +931,11 @@ test('routes list and create only from the trusted main document', async () => {
   });
   assert.deepEqual(await handlers.get('ataraxia:conversation:set-candidate-favorite')(event(), 'Sample', 'session-a', 'request', 'candidate', true), { entries: [] });
   assert.deepEqual(await handlers.get('ataraxia:conversation:set-entry-visibility')(event(), 'Sample', 'session-a', 0, 'user_query', 'Help', false), { entries: [] });
+  assert.deepEqual(await handlers.get('ataraxia:conversation:set-user-query')(event(), 'Sample', 'session-a', 0, 'Help', 'Edited help'), {
+    entries: [{ kind: 'user_query', body: 'Edited help' }],
+  });
+  await assert.rejects(handlers.get('ataraxia:conversation:set-user-query')(event('https://untrusted.test/'),
+    'Sample', 'session-a', 0, 'Help', 'Injected'), { code: 'IPC_UNTRUSTED_SENDER' });
   assert.deepEqual(await handlers.get('ataraxia:conversation:select-candidate')(event(), 'Sample', 'session-a', 2, 'request', 'candidate'), {
     status: 'selected', candidateId: 'candidate',
   });
@@ -864,7 +950,8 @@ test('routes list and create only from the trusted main document', async () => {
   assert.equal(typeof modelComparisonCalls[0].signal.throwIfAborted, 'function');
   assert.deepEqual(conversationCalls, [['get', 'Sample', 'session-a'], ['add', 'Sample', 'session-a', 'Help'],
     ['favorite', 'Sample', 'session-a', 'request', 'candidate', true],
-    ['visibility', 'Sample', 'session-a', 0, 'user_query', 'Help', false]]);
+    ['visibility', 'Sample', 'session-a', 0, 'user_query', 'Help', false],
+    ['edit-query', 'Sample', 'session-a', 0, 'Help', 'Edited help']]);
   const { handlers: refinementHandlers, refinementCalls: refinementEvents, event: refinementEvent } = setup();
   const refinementInput = { projectName: 'Sample', sessionId: 'session-a', entryIndex: 0,
     requestId: 'request', requestText: 'Question', sourceCandidateId: 'candidate', sourceResponse: 'Answer',
@@ -879,7 +966,7 @@ test('routes list and create only from the trusted main document', async () => {
   assert.deepEqual(await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Help'), {
     response_text: 'Finished',
   });
-  assert.deepEqual(workflowCalls, [['quiesce-project', 'Sample'],
+  assert.deepEqual(workflowCalls, [['quiesce-project', 'Sample'], ['quiesce-project', 'Renamed'], ['quiesce-project', 'Sample'],
     { projectName: 'Sample', sessionId: 'session-a', request: 'Help' }]);
   const inspectedResult = await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Inspect',
     undefined, undefined, false, true);
@@ -897,6 +984,15 @@ test('routes list and create only from the trusted main document', async () => {
   await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Use brief', selectedPaths, selectedHashes);
   assert.deepEqual(workflowCalls.at(-1), { projectName: 'Sample', sessionId: 'session-a', request: 'Use brief',
     referenceAttachments: selectedPaths, referenceAttachmentHashes: selectedHashes });
+  const mediaPaths = ['images/cover.png', 'audio/sample.wav'];
+  await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Inspect media',
+    undefined, undefined, false, false, mediaPaths);
+  assert.deepEqual(workflowCalls.at(-1), { projectName: 'Sample', sessionId: 'session-a', request: 'Inspect media',
+    mediaAttachments: mediaPaths });
+  const regeneration = { entryIndex: 2, requestId: 'request-id', expectedBody: 'Latest query' };
+  await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Latest query',
+    undefined, undefined, false, false, undefined, regeneration);
+  assert.deepEqual(workflowCalls.at(-1), { projectName: 'Sample', sessionId: 'session-a', request: 'Latest query', regenerate: regeneration });
   assert.deepEqual(await handlers.get('ataraxia:sessions:get-command-approvals')(event(), 'Sample', 'session-a'), { commands: [], approved_ids: [] });
   assert.deepEqual(await handlers.get('ataraxia:sessions:update-command-approvals')(event(), 'Sample', 'session-a', ['git_status']), { approved_ids: ['git_status'] });
   assert.deepEqual(await handlers.get('ataraxia:commands:get-policy')(event()), []);
@@ -1062,6 +1158,8 @@ test('rejects foreign windows, navigated frames, and subframes before calling th
     ['ataraxia:projects:delete', ['Sample']],
     ['ataraxia:projects:get-settings', ['Sample']],
     ['ataraxia:quick-requests:get', ['Sample']],
+    ['ataraxia:response-refinements:get', ['Sample']],
+    ['ataraxia:response-refinements:set', ['Sample', []]],
     ['ataraxia:quick-requests:set', ['Sample', []]],
     ['ataraxia:quick-requests:preview-import', ['Sample', '[]']],
     ['ataraxia:quick-requests:get-variables', ['{{project}}']],
@@ -1111,6 +1209,17 @@ test('exports the specified session to the main-process clipboard only after tru
   });
   assert.deepEqual(exportCalls, [['Research', 'session-other', 'markdown']]);
   assert.deepEqual(clipboardCalls, ['exported:markdown']);
+});
+
+test('状態コピーは信頼済み送信元と有効な表示文面だけを許可する', async () => {
+  const { handlers, clipboardCalls, event } = setup();
+  const copy = handlers.get('ataraxia:ui:copy-status');
+  assert.equal(typeof copy, 'function');
+  await assert.rejects(copy(event('https://example.invalid/'), '保存しました。'));
+  for (const value of ['', null, 'x'.repeat(4097)]) await assert.rejects(copy(event(), value));
+  assert.deepEqual(clipboardCalls, []);
+  assert.deepEqual(await copy(event(), '保存しました。'), { status: 'copied' });
+  assert.deepEqual(clipboardCalls, ['保存しました。']);
 });
 
 test('copies bounded complete code blocks through trusted Main-process clipboard IPC only', async () => {
@@ -1163,6 +1272,11 @@ test('removes the fixed IPC handlers when the composition is disposed', () => {
 
 test('SillyTavern prompt presetは信頼済みIPCでscope別にpreviewし、明示保存まで変更しない', async () => {
   const { handlers, event, promptComponentImportCalls } = setup();
+  const editInput = { scope: 'session', target: { projectName: 'Research', sessionId: 'session-a' } };
+  assert.deepEqual(await handlers.get('ataraxia:prompt-components:prepare-edit')(event(), editInput), { components: [] });
+  await assert.rejects(handlers.get('ataraxia:prompt-components:prepare-edit')(event('https://evil.test'), editInput),
+    { code: 'IPC_UNTRUSTED_SENDER' });
+  promptComponentImportCalls.length = 0;
   assert.deepEqual(await handlers.get('ataraxia:prompt-components:preview-import')(event(), 'session', {
     projectName: 'Research', sessionId: 'session-a',
   }), { status: 'preview', components: [] });
@@ -1218,4 +1332,19 @@ test('個人メモリIPCは信頼済みRendererにだけ検索・保存・挿入
   await assert.rejects(handlers.get('ataraxia:personal-memories:save')(event('https://evil.test'), input),
     { code: 'IPC_UNTRUSTED_SENDER' });
   assert.deepEqual(personalMemoryCalls, [['preview'], ['search', filters], ['format', 'memory-1'], ['save', input]]);
+});
+
+test('プロジェクト名変更は移動元と移動先の排他が取れない場合に実行しない', async () => {
+  for (const busyName of ['Sample', 'Renamed']) {
+    const { handlers, event, calls, conversationWorkflowApplication } = setup();
+    const quiesced = [];
+    conversationWorkflowApplication.withProjectQuiesced = async (name, operation) => {
+      quiesced.push(name);
+      if (name === busyName) throw Object.assign(new Error('busy'), { code: 'PROJECT_BUSY' });
+      return operation();
+    };
+    await assert.rejects(handlers.get('ataraxia:projects:rename')(event(), 'Sample', 'Renamed'), { code: 'PROJECT_BUSY' });
+    assert.deepEqual(quiesced, busyName === 'Sample' ? ['Sample'] : ['Sample', 'Renamed']);
+    assert.deepEqual(calls, []);
+  }
 });

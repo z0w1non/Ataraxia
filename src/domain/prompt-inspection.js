@@ -1,6 +1,9 @@
 import { utf8ByteLength } from './utf8-byte-length.js';
 
-const EVENT_KINDS = new Set(['role_input', 'completion_request', 'tokenizer_request', 'tokenizer_result', 'capture_status']);
+const EVENT_KINDS = new Set(['role_input', 'completion_request', 'tokenizer_request', 'tokenizer_result',
+  'validation_rejection', 'capture_status']);
+const VALIDATION_STAGES = new Set(['model_response', 'output_schema', 'role_summary', 'reporter_answer',
+  'reporter_markdown', 'role_contract', 'workflow_policy', 'normalized_output_schema']);
 const ROLES = new Set(['system', 'user', 'assistant', 'tool']);
 const FORBIDDEN_KEYS = /^(?:authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|headers)$/iu;
 const MAXIMUM_EVENT_BYTES = 512 * 1024;
@@ -43,10 +46,24 @@ export function validatePromptInspectionEvent(event, { maximumBytes = MAXIMUM_EV
     requireText(event.endpoint, 'Tokenizer endpoint', 4096);
     requireText(event.protocol, 'Tokenizer protocol', 64);
     if (!event.request || typeof event.request !== 'object' || Array.isArray(event.request)) throw invalid('Prompt inspection tokenizer request is invalid.');
+    if (event.transport !== undefined && (!['http', 'lmstudio-sdk'].includes(event.transport)
+        || !['prompt', 'messages'].includes(event.input_kind))) throw invalid('Prompt inspection tokenizer transport is invalid.');
+    if (event.transport === 'http' && (event.input_kind === 'prompt' ? typeof event.request.prompt !== 'string'
+      : !Array.isArray(event.request.messages))) throw invalid('Prompt inspection tokenizer HTTP body is invalid.');
+    if (event.transport === 'lmstudio-sdk' && (typeof event.request.model_id !== 'string'
+        || (event.input_kind === 'prompt' ? typeof event.request.input !== 'string' : !Array.isArray(event.request.input)))) {
+      throw invalid('Prompt inspection tokenizer SDK input is invalid.');
+    }
   } else if (event.event_kind === 'tokenizer_result') {
     if (!['prompt', 'messages'].includes(event.kind) || !Number.isSafeInteger(event.token_count) || event.token_count < 0
         || event.token_count > 10_000_000 || !Number.isSafeInteger(event.duration_ms) || event.duration_ms < 0 || event.duration_ms > 604_800_000) {
       throw invalid('Prompt inspection tokenizer result is invalid.');
+    }
+  } else if (event.event_kind === 'validation_rejection') {
+    const allowedKeys = new Set(['schema_version', 'event_kind', 'phase', 'role', 'validation_stage', 'attempt']);
+    if (Object.keys(event).some((key) => !allowedKeys.has(key)) || !VALIDATION_STAGES.has(event.validation_stage)
+        || !Number.isSafeInteger(event.attempt) || event.attempt < 0) {
+      throw invalid('Prompt inspection validation rejection is invalid.');
     }
   } else if (event.role !== 'prompt_inspector' || !Number.isSafeInteger(event.omitted_events) || event.omitted_events < 1
       || !Number.isSafeInteger(event.maximum_bytes) || event.maximum_bytes < 1
@@ -135,12 +152,17 @@ export function formatPromptInspection(events) {
     }
     const group = `${event.phase} / ${event.role}`;
     if (!groups.has(group)) { groups.add(group); lines.push(`工程: ${event.phase}    ロール: ${event.role}`); }
+    if (event.event_kind === 'validation_rejection') {
+      lines.push(`検証拒否: ${event.validation_stage}（試行${event.attempt + 1}）`);
+      continue;
+    }
     if (event.event_kind === 'tokenizer_result') {
       lines.push(`Tokenizer計測結果: ${event.token_count} tokens（${event.duration_ms} ms、入力形式: ${event.kind}）`);
       continue;
     }
     const label = { role_input: '入力メッセージと応答形式', completion_request: 'Completion要求（送信直前）',
-      tokenizer_request: `Tokenizer要求（${event.protocol}、送信直前）` }[event.event_kind];
+      tokenizer_request: event.transport === 'lmstudio-sdk' ? 'LM Studio SDK入力'
+        : `Tokenizer要求（${event.protocol}、送信直前）` }[event.event_kind];
     lines.push(`--- ${label} ---`, JSON.stringify(event, null, 2));
   }
   return lines.join('\n');

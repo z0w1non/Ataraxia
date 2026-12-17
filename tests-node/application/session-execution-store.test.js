@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createSessionExecutionStore } from '../../src/application/session-execution-store.js';
+import { createSessionWorkflowApplication } from '../../src/application/session-workflow-application.js';
 
 function setup(overrides = {}) {
   const root = '/projects';
@@ -38,6 +39,37 @@ function setup(overrides = {}) {
   };
   return { store: createSessionExecutionStore({ root, fileSystem, paths }), files, fileSystem, paths, pathBasenames };
 }
+
+test('旧セッションはCore実行前に移行され、保存後の再読込でも開始形を維持する', async () => {
+  const { store, files } = setup();
+  const roleDefinitions = ['core', 'reporter', 'planner'].map((id) => ({ id, display_name: id,
+    system_prompt: `${id}.json`, input_schema: { type: 'object' }, output_schema: { type: 'object' } }));
+  roleDefinitions[0].output_schema.properties = { workflow: { type: 'object', properties: { roles: { type: 'array', items: {
+    type: 'object', properties: { role: { type: 'string' }, display_name: { type: 'string' } },
+  } } } } };
+  const taskPath = '/projects/Research/sessions/session-a/session-a.task.json';
+  files.set(taskPath, { name: 'session-a', goal: '', roles: [roleDefinitions[2]], workflow: {
+    terminal_state: 'Complete', initial_stage: 'Plan', stages: [{ id: 'Plan', role: 'planner',
+      default_next: 'Complete', transitions: [{ next: 'Complete' }] }],
+  } });
+  const seen = [];
+  const run = createSessionWorkflowApplication({ sessionExecutionStore: store, sessionTaskRoleDefinitions: roleDefinitions,
+    prepareLegacyRoleMedia: async () => [],
+    maxWorkflowRoles: 4, createRequestId: () => 'b'.repeat(32), now: () => new Date(),
+    executeRole: async ({ role }) => {
+      seen.push(role.id);
+      assert.equal(files.get(taskPath).workflow.stages[0].id, 'Core');
+      return { result: 'plan', role_text: '計画', workflow: { roles: [{ role: 'planner', display_name: '計画' }] } };
+    },
+  });
+  await run({ projectName: 'Research', sessionId: 'session-a', request: '計画を作成してください', maxSteps: 1 });
+  const reloaded = await store.getExecutionData('Research', 'session-a');
+  assert.deepEqual(seen, ['core']);
+  assert.equal(reloaded.task.workflow.stages[0].id, 'Core');
+  assert.ok(reloaded.task.roles.some((role) => role.id === 'reporter'));
+  assert.equal(Object.hasOwn(reloaded.task.workflow, 'initial_stage'), false);
+  assert.equal(reloaded.task.goal, '計画を作成してください');
+});
 
 test('loads session task and an initial Core state when state.json is absent', async () => {
   const { store, pathBasenames } = setup();

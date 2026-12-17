@@ -47,3 +47,27 @@ test('rejects missing snapshot, nonlatest request and busy session before restor
   assert.equal(unavailable.calls.length, 0);
   assert.equal(busy.calls.length, 0);
 });
+
+test('selects an imported historical report without restoring task state', async () => {
+  const current = structuredClone(conversation);
+  current.entries.unshift({ kind: 'assistant_report', imported: true, entry_id: 'imported-report',
+    body: 'First', active_candidate_id: 'first', response_candidates: [
+      { id: 'first', response_text: 'First' }, { id: 'second', response_text: 'Second' },
+    ] });
+  const writes = [];
+  const restores = [];
+  const app = createResponseCandidateSelectionApplication({
+    getConversation: async () => current,
+    resolveSessionPath: async () => { throw new Error('No snapshot path should be resolved'); },
+    restoreTurnSnapshot: async (value) => { restores.push(value); },
+    selectImportedCandidate: async (...args) => { writes.push(args); },
+  });
+  assert.deepEqual(await app.select({ projectName: 'Sample', sessionId: 'session-a', entryIndex: 0,
+    requestId: 'imported-report', candidateId: 'second' }),
+  { status: 'selected', candidateId: 'second', snapshot_stage: null });
+  assert.deepEqual(writes, [['Sample', 'session-a', 0, 'imported-report', 'First', 'second']]);
+  assert.deepEqual(restores, []);
+  await assert.rejects(app.select({ projectName: 'Sample', sessionId: 'session-a', entryIndex: 0,
+    requestId: 'imported-report', candidateId: 'unknown' }), /does not exist/u);
+  assert.equal(writes.length, 1);
+});

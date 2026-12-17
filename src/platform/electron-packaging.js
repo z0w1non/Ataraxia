@@ -4,6 +4,7 @@ const supportedPlatforms = new Set(['win32', 'darwin', 'linux']);
 const supportedArchitectures = new Set(['x64', 'arm64']);
 const excludedRoots = new Set(['.agents', '.codex', '.github', '.git', 'launcher', 'models', 'projects',
   'runtime', 'scripts', 'tests', 'tests-node', 'tools']);
+const excludedFiles = new Set(['assets/branding/ataraxia-logo.png', 'configs/koboldcpp-settings.json.tmp']);
 
 function isInside(root, candidate, pathApi) {
   const relative = pathApi.relative(root, candidate);
@@ -25,6 +26,7 @@ export function shouldIgnoreElectronPackagePath(root, candidate, pathApi = creat
   const segments = portableRelative.split('/').map((segment) => segment.toLowerCase());
   const first = segments[0].toLowerCase();
   if (excludedRoots.has(first) || first === 'dist' || first === 'out') return true;
+  if (excludedFiles.has(portableRelative.toLowerCase())) return true;
   if (first === 'node_modules' && segments[1] === '.bin') return true;
   if (first === 'docs') return portableRelative !== 'docs' && !/^docs\/THIRD_PARTY_NOTICES\.md$/iu.test(portableRelative);
   return ['.gitignore', '.gitattributes', '.npmrc', 'agents.md', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml']

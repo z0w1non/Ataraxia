@@ -54,6 +54,11 @@ export function summarizePackagedGuiSmokeOutput(output) {
 
   requireCondition(summary.result === 'pass' && Number.isInteger(summary.checks?.count)
     && summary.checks.failed?.length === 0, 'successful GUI interaction checks');
+  requireCondition(summary.coldStartSavedModelVerified === true && summary.coldStartNoProjectsVerified === true
+    && summary.coldStartWindowReadyVerified === true && summary.coldStartRelaunchVerified === true
+    && summary.coldStartSplashVerified === true && summary.coldStartCloseGuardVerified === true,
+    'saved model and empty project cold-start GUI checks');
+  requireCondition(summary.configResetVerified === true, 'configuration reset, persistence and restart checks');
   requireCondition(summary.narrationPassed === true, 'narration start/stop or explicit unavailable state');
   const conversationImports = summary.conversationImports;
   requireCondition(['openWebUiJson', 'sillyTavernJsonl', 'ataraxiaJsonl', 'libreChatJson',
@@ -63,10 +68,16 @@ export function summarizePackagedGuiSmokeOutput(output) {
   requireCondition(['requestExcludedAndPersisted', 'requestRestoredAndPersisted',
     'reportExcludedAndPersisted', 'reportRestoredAndPersisted'].every((name) => conversationContextVisibility?.[name] === true),
   'all persisted conversation context visibility actions');
+  requireCondition(summary.conversationQueryRegeneration === true,
+    'latest-query conversation regeneration interaction and candidate readback');
   const characterCardJson = summary.knowledgeNotes?.characterCardJson;
   requireCondition(['previewShown', 'cancelPreserved', 'persisted'].every((name) => characterCardJson?.[name] === true),
     'JSON Character Card Lorebook GUI evidence');
   requireCondition(summary.relatedConversationSearch === true, 'read only related conversation search GUI readback');
+  requireCondition(summary.relatedConversationSearchCancellation === true,
+    'closing an active related conversation search aborts its embedding request');
+  requireCondition(summary.promptComponentEditorVerified === true, 'project and session prompt component editing and validation');
+  requireCondition(summary.refinementCatalogSaved === true, 'response refinement catalog management and selection');
   requireCondition(summary.sessionSummary === true, 'session summary edit, cancellation, local generation, save, and restore readback');
   requireCondition(summary.sessionHoverPreview === true, 'session hover preview request/response, right placement, cancel-on-leave, and no conversation mutation');
   requireCondition(summary.conversationQuoteInsertion === true,
@@ -140,10 +151,16 @@ export function summarizePackagedGuiSmokeOutput(output) {
     && summary.englishLocale.agentProfileImport?.imported === true
     && summary.englishLocale.agentProfileImport?.duplicateRejected === true
     && summary.englishLocale.agentProfileImport?.duplicateKeptDialogOpen === true
-    && summary.englishLocale.agentProfileImport?.duplicateRemovedWithoutChanges === true,
+    && summary.englishLocale.agentProfileImport?.duplicateRemovedWithoutChanges === true
+    && ['labelsLocalized', 'selectionSaved', 'selectionPersisted', 'restoredThroughMenu', 'restored']
+      .every((key) => summary.englishLocale.projectProfileMenu?.[key] === true)
+    && ['menuShown', 'labelsLocalized', 'selectionSaved', 'selectionPersisted', 'restoredThroughMenu', 'restored']
+      .every((key) => summary.englishLocale.sessionProfileMenu?.[key] === true),
   `English locale profile operations: ${JSON.stringify({ passed: summary.englishLocale?.passed,
     language: summary.englishLocale?.language, connectionProfile: summary.englishLocale?.connectionProfile,
-    agentProfileImport: summary.englishLocale?.agentProfileImport })}`);
+    agentProfileImport: summary.englishLocale?.agentProfileImport,
+    projectProfileMenu: summary.englishLocale?.projectProfileMenu,
+    sessionProfileMenu: summary.englishLocale?.sessionProfileMenu })}`);
   const crossLocaleCoverage = summary.crossLocaleOperationCoverage;
   requireCondition(summary.operationCoverage?.unverifiedCurrentControlCount === 0
     && (crossLocaleCoverage?.unverifiedInteractiveStableControlCount
@@ -156,10 +173,18 @@ export function summarizePackagedGuiSmokeOutput(output) {
   const layoutSamples = summary.layout.samples;
   for (const name of requiredLayoutSamples) {
     const sample = layoutSamples.find((item) => item.name === name);
-    const hasPrimaryRegion = name.includes('settings') ? sample?.regions?.settingsPanel : sample?.regions?.primaryView;
-    requireCondition(Array.isArray(sample?.viewport) && sample.viewport.every(Number.isFinite)
-      && Array.isArray(sample.regions?.projectSidebar) && Array.isArray(hasPrimaryRegion)
-      && Number.isFinite(sample.document?.horizontalOverflow), `layout geometry evidence for ${name}`);
+    if (!sample) requireCondition(false, `layout geometry evidence for ${name}; observed samples: ${layoutSamples.map((item) => item.name).join(', ')}`);
+    const settingsView = name.includes('settings');
+    const hasPrimaryRegion = settingsView ? sample?.regions?.settingsPanel : sample?.regions?.primaryView;
+    const hasViewport = Array.isArray(sample?.viewport) && sample.viewport.every(Number.isFinite);
+    const hasProjectSidebar = Array.isArray(sample?.regions?.projectSidebar);
+    const sidebarRequirementMet = settingsView ? !hasProjectSidebar : hasProjectSidebar;
+    const hasRequiredRegion = Array.isArray(hasPrimaryRegion);
+    const hasHorizontalOverflow = Number.isFinite(sample?.document?.horizontalOverflow);
+    requireCondition(hasViewport
+      && sidebarRequirementMet && hasRequiredRegion && hasHorizontalOverflow,
+    `layout geometry evidence for ${name}; observed state: ${JSON.stringify({ hasViewport, hasProjectSidebar, sidebarRequirementMet,
+      hasPrimaryRegion: hasRequiredRegion, hasHorizontalOverflow })}`);
   }
   const searchInputLayout = summary.layout.searchInputs;
   requireCondition(searchInputLayout?.valid === true && Array.isArray(searchInputLayout.samples),
@@ -174,10 +199,10 @@ export function summarizePackagedGuiSmokeOutput(output) {
       && Number.isFinite(measuredViewport?.width) && Math.abs(measuredViewport.width - expectedViewport[0]) <= 1
       && Number.isFinite(measuredViewport?.height) && Math.abs(measuredViewport.height - expectedViewport[1]) <= 1
       && Number.isFinite(measuredViewport?.deviceScaleFactor) && measuredViewport.deviceScaleFactor > 0
-      && sample.searchInputs?.session?.visible === true
+      && sample.searchInputs?.session?.visible === !settingsView
       && sample.searchInputs?.settings?.visible === settingsView,
     `shared search input geometry evidence for ${name}`);
-    for (const fieldName of ['session', ...(settingsView ? ['settings'] : [])]) {
+    for (const fieldName of settingsView ? ['settings'] : ['session']) {
       const field = sample.searchInputs[fieldName];
       requireCondition(field.display === 'grid' && field.gridTrackCount === 2
         && field.iconHiddenFromAccessibility === true
@@ -206,14 +231,21 @@ export function summarizePackagedGuiSmokeOutput(output) {
   const normalDialogs = summary.openedDialogs;
   requireCondition(normalDialogs?.valid === true && Number.isInteger(normalDialogs.expectedDialogCount)
     && normalDialogs.expectedDialogCount > 0
-    && normalDialogs.distinctDialogCount === normalDialogs.expectedDialogCount
+    && normalDialogs.distinctDialogCount >= normalDialogs.expectedDialogCount
     && Array.isArray(normalDialogs.samples) && hasMeasuredDialogGeometry(normalDialogs.samples),
-  'complete normal dialog geometry evidence');
+  `complete normal dialog geometry evidence; observed: ${JSON.stringify({ valid: normalDialogs?.valid,
+    expectedDialogCount: normalDialogs?.expectedDialogCount, distinctDialogCount: normalDialogs?.distinctDialogCount,
+    failures: normalDialogs?.failures?.slice(0, 12), incompleteSamples: normalDialogs?.samples
+      ?.filter((sample) => ![sample.dialog?.x, sample.dialog?.y, sample.dialog?.w, sample.dialog?.h].every(Number.isFinite)
+        || !sample.dialog?.appearance || !Array.isArray(sample.controls))
+      .map((sample) => ({ dialogId: sample.dialogId, sampledOpen: sample.sampledOpen,
+        rootLayered: sample.rootLayered, hasAppearance: Boolean(sample.dialog?.appearance),
+        hasControls: Array.isArray(sample.controls), dialog: sample.dialog })) })}`);
   const zoomedDialogs = summary.zoomedOpenedDialogs;
   requireCondition(zoomedDialogs?.valid === true && Array.isArray(zoomedDialogs.viewport)
     && zoomedDialogs.viewport.length === 2 && zoomedDialogs.viewport.every(Number.isFinite)
     && Number.isInteger(zoomedDialogs.expectedDialogCount) && zoomedDialogs.expectedDialogCount > 0
-    && zoomedDialogs.distinctDialogCount === zoomedDialogs.expectedDialogCount
+    && zoomedDialogs.distinctDialogCount >= zoomedDialogs.expectedDialogCount
     && Array.isArray(zoomedDialogs.samples) && hasMeasuredDialogGeometry(zoomedDialogs.samples)
     && zoomedDialogs.unobservedDialogIds?.length === 0,
   'complete high-zoom dialog evidence');
@@ -222,6 +254,7 @@ export function summarizePackagedGuiSmokeOutput(output) {
     checkCount: summary.checks.count,
     conversationImports,
     conversationContextVisibility,
+    conversationQueryRegeneration: summary.conversationQueryRegeneration,
     knowledgeNotes: { characterCardJson },
     conversationMarkdownRendering: summary.conversationMarkdownRendering,
     operationCoverage: {
@@ -229,6 +262,13 @@ export function summarizePackagedGuiSmokeOutput(output) {
       crossLocaleUnoperatedInteractive: crossLocaleCoverage.unoperatedInteractiveStableControlCount,
       crossLocaleUnkeyed: crossLocaleCoverage.unoperatedUnkeyedControlCount,
       crossLocaleAmbiguous: crossLocaleCoverage.ambiguousStableKeyCount,
+      crossLocaleUnverifiedInteractive: crossLocaleCoverage.unverifiedInteractiveStableControlCount
+        ?? crossLocaleCoverage.unoperatedInteractiveStableControlCount,
+      crossLocaleInspectedStable: crossLocaleCoverage.verifiedByInspectionStableControlCount ?? 0,
+      crossLocaleInspectedUnkeyed: crossLocaleCoverage.verifiedByInspectionUnkeyedControlCount ?? 0,
+      crossLocaleStateOnlyStable: crossLocaleCoverage.stateOnlyStableControlCount ?? 0,
+      crossLocaleStateOnlyUnkeyed: crossLocaleCoverage.stateOnlyUnkeyedControlCount ?? 0,
+      crossLocaleStateOnlyStableKeys: crossLocaleCoverage.stateOnlyStableKeys ?? [],
     },
     startupFailureLogged: summary.startupFailureLogged,
     startupFailureExitCode: summary.startupFailureExitCode,

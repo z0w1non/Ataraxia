@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCoreWorkflowMeasurementArtifact } from '../support/core-workflow-live-measurement.js';
+import { createHash } from 'node:crypto';
+import { createCoreWorkflowMeasurementArtifact, encodeWorkspaceArtifact } from '../support/core-workflow-live-measurement.js';
+import { readOnlyReviewFixture, handoffReviewFixture, onboardingReviewFixture } from '../support/read-only-review-scenario.js';
+import { evaluateReviewImprovementDetailed, improvementFixture } from '../support/review-improvement-scenario.js';
+import { evaluateSecurityWorkflowDetailed } from '../support/security-workflow-scenario.js';
 
 const benchmark = { schema_version: 1, cases: [
   { id: 'case-a', split: 'development', language: 'ja', intent: 'implicit_information',
@@ -15,10 +19,115 @@ const defaults = {
   warmupCount: 1, createdUtc: '2026-12-12T00:00:00.000Z', elapsedMs: 1250,
 };
 
+test('セキュリティ計測は条件別採点を保存し改変された採点を拒否する', () => {
+  const securityCase = { id: 'security-example', control: 'positive_control', query: 'Review the handler.',
+    evidence: 'The handler exposes a private record.', acceptable_risk_levels: ['high'], required_action_types: ['verify'],
+    required_finding_patterns: ['private record'], final_answer_required_patterns: ['private record'] };
+  const responseText = 'The private record is exposed.';
+  const roleResults = [{ role: 'security_reviewer', result: { risk_level: 'high', findings: [
+    { status: 'observed', statement: 'A private record is exposed.', condition: '', evidence_quote: securityCase.evidence }],
+    required_actions: [{ action_type: 'verify', action: 'Verify authorization.' }] } },
+  { role: 'reporter', result: { result: 'summary', response_text: responseText } }];
+  const executedRoles = ['core', 'security_reviewer', 'reporter'];
+  const evaluation = evaluateSecurityWorkflowDetailed({ securityCase, before: [], after: [], executedRoles, roleResults, responseText });
+  assert.equal(evaluation.valid, true);
+  assert.equal(evaluation.checks.benchmark.passed, true);
+  const scenario = 'security_review';
+  const benchmark = { schema_version: 1, cases: [{ id: securityCase.id, scenario, security_case: securityCase,
+    goal: securityCase.query, expected_roles: ['security_reviewer'] }] };
+  const run = { caseId: securityCase.id, repetition: 1, rawRoles: ['security_reviewer'], normalizedRoles: ['security_reviewer'],
+    executedRoles, roleResults, workflowComplete: true, responseText, answerValid: true, elapsedMs: 1,
+    workspaceArtifacts: [], scenarioEvidence: { scenario, valid: true, initial_artifacts: [], security_case: securityCase,
+      security_benchmark_checks: evaluation.checks } };
+  const artifact = createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark, runs: [run] });
+  assert.deepEqual(artifact.measurements[0].scenario_evidence.security_benchmark_checks, evaluation.checks);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark, runs: [{ ...run,
+    scenarioEvidence: { ...run.scenarioEvidence, security_benchmark_checks: { ...evaluation.checks, evidence_quotes: false } } }] }), /security benchmark checks/u);
+  const unsupported = evaluateSecurityWorkflowDetailed({ securityCase, before: [], after: [], executedRoles, responseText,
+    roleResults: [{ ...roleResults[0], result: { ...roleResults[0].result, findings: [
+      { ...roleResults[0].result.findings[0], evidence_quote: 'Invented evidence' }] } }, roleResults[1]] });
+  assert.equal(unsupported.valid, false);
+  assert.equal(unsupported.checks.evidence_quotes, false);
+});
+
+test('a reported complete workflow without Reporter evidence cannot pass', () => {
+  const run = { caseId: 'case-a', repetition: 1, rawRoles: ['researcher'], normalizedRoles: ['researcher'],
+    executedRoles: ['core', 'researcher', 'reporter'], workflowComplete: true, responseText: '',
+    answerValid: null, elapsedMs: 1, roleResults: [{ role: 'reporter', result: { result: 'summary', response_text: '' } }] };
+  const missingText = createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [run] });
+  assert.equal(missingText.summary.workflow_completed, 0);
+  assert.equal(missingText.summary.successful, 0);
+  const missingResult = createCoreWorkflowMeasurementArtifact({ ...defaults,
+    runs: [{ ...run, responseText: 'answer', roleResults: [] }] });
+  assert.equal(missingResult.measurements[0].reporter_evidence, false);
+  assert.equal(missingResult.summary.successful, 0);
+  const mismatched = createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run, responseText: 'answer',
+    roleResults: [{ role: 'reporter', result: { result: 'summary', response_text: 'different answer' } }] }] });
+  assert.equal(mismatched.summary.successful, 0);
+});
+
+test('workspace evidence preserves BOM and binary bytes and rejects inconsistent hashes', () => {
+  const bytes = Buffer.from('\uFEFFline one\r\nline two\r\n', 'utf8');
+  const text = encodeWorkspaceArtifact('result.txt', bytes);
+  assert.equal(text.encoding, 'utf-8');
+  assert.deepEqual(Buffer.from(text.content, 'utf8'), bytes);
+  const binary = Buffer.from([0xff, 0x00, 0x81]);
+  const encoded = encodeWorkspaceArtifact('result.bin', binary);
+  assert.equal(encoded.encoding, 'base64');
+  assert.deepEqual(Buffer.from(encoded.content_base64, 'base64'), binary);
+  const run = { caseId: 'case-a', repetition: 1, rawRoles: ['researcher'], normalizedRoles: ['researcher'],
+    executedRoles: ['researcher'], workflowComplete: true, responseText: 'answer', answerValid: true,
+    elapsedMs: 1, workspaceArtifacts: [text, encoded] };
+  assert.doesNotThrow(() => createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [run] }));
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults,
+    runs: [{ ...run, workspaceArtifacts: [{ ...text, content: 'changed' }] }] }), /artifact bytes/u);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults,
+    runs: [{ ...run, workspaceArtifacts: [{ ...encoded, content_base64: '!!!!' }] }] }), /artifact bytes/u);
+});
+
+test('an interrupted run records every planned measurement as missing before the first result', () => {
+  const executionPlan = { caseIds: ['case-a', 'case-b'], repetitions: 2 };
+  const artifact = createCoreWorkflowMeasurementArtifact({ ...defaults, executionPlan, runs: [] });
+  assert.equal(artifact.execution_plan.complete, false);
+  assert.deepEqual(artifact.execution_plan.missing, [
+    { case_id: 'case-a', repetition: 1 }, { case_id: 'case-a', repetition: 2 },
+    { case_id: 'case-b', repetition: 1 }, { case_id: 'case-b', repetition: 2 },
+  ]);
+  assert.equal(artifact.summary.attempts, 0);
+  assert.equal(artifact.summary.successful, 0);
+  assert.deepEqual(artifact.measurements, []);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [] }), /metadata/u);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults,
+    executionPlan: { caseIds: [], repetitions: 1 }, runs: [] }));
+});
+
+test('live measurement records missing planned repetitions and rejects unplanned runs', () => {
+  const run = { caseId: 'case-a', repetition: 1, rawRoles: ['researcher'], normalizedRoles: ['researcher'],
+    executedRoles: ['researcher'], workflowComplete: true, responseText: 'answer', answerValid: true, elapsedMs: 1 };
+  const executionPlan = { caseIds: ['case-a', 'case-b'], repetitions: 2 };
+  const artifact = createCoreWorkflowMeasurementArtifact({ ...defaults, executionPlan, runs: [run] });
+  assert.equal(artifact.execution_plan.complete, false);
+  assert.deepEqual(artifact.execution_plan.missing, [
+    { case_id: 'case-a', repetition: 2 }, { case_id: 'case-b', repetition: 1 }, { case_id: 'case-b', repetition: 2 },
+  ]);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, executionPlan,
+    runs: [{ ...run, repetition: 3 }] }), /execution plan/u);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults,
+    executionPlan: { caseIds: ['case-b'], repetitions: 1 }, runs: [run] }), /execution plan/u);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults,
+    executionPlan: { caseIds: ['unknown'], repetitions: 1 }, runs: [run] }), /execution plan/u);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults,
+    executionPlan: { caseIds: ['case-a', 'case-a'], repetitions: 1 }, runs: [run] }), /execution plan/u);
+  const complete = createCoreWorkflowMeasurementArtifact({ ...defaults,
+    executionPlan: { caseIds: ['case-a'], repetitions: 1 }, runs: [run] });
+  assert.equal(complete.execution_plan.complete, true);
+});
+
 test('live Core measurement records raw proposal, normalized execution, saved outputs, and separate success counts', () => {
   const artifact = createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [
     { caseId: 'case-a', repetition: 1, rawRoles: ['researcher'], normalizedRoles: ['researcher'],
       executedRoles: ['core', 'researcher', 'reporter'], workflowComplete: true,
+      roleResults: [{ role: 'reporter', result: { result: 'summary', response_text: '同じ室温でも金属は熱を速く伝えます。' } }],
       responseText: '同じ室温でも金属は熱を速く伝えます。', answerValid: true, elapsedMs: 500 },
     { caseId: 'case-b', repetition: 1, rawRoles: ['verifier', 'executor'], normalizedRoles: ['executor', 'verifier'],
       executedRoles: ['core'], workflowComplete: false, responseText: '', answerValid: null,
@@ -58,9 +167,89 @@ test('live Core measurement preserves role outputs, verifier evidence, and works
     executedRoles: ['core', 'researcher', 'reporter'], workflowComplete: true, responseText: '回答',
     answerValid: true, elapsedMs: 10,
     roleResults: [{ role: 'verifier', result: '合格', evidence: ['合成成果物を確認'] }],
-    workspaceArtifacts: [{ path: 'result.txt', sha256: 'd'.repeat(64), content: '合成成果物' }] };
+    validationRejections: [{ category: 'verifier_criterion_evidence_missing', attempt: 1,
+      validationCode: 'VERIFIER_CRITERION_EVIDENCE_MISSING', validationStage: 'workflow_policy',
+      criterionIds: ['request-criterion-1'] }],
+    promptAudit: [{ role: 'improver', sha256: 'e'.repeat(64), byte_length: 1024, regression_test_instruction_present: true }],
+    workspaceArtifacts: [encodeWorkspaceArtifact('result.txt', Buffer.from('合成成果物', 'utf8'))],
+    scenarioEvidence: { scenario: 'read_only_document_review', valid: false, initial_artifacts: [] } };
   const artifact = createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [run] });
   assert.deepEqual(artifact.measurements[0].role_results, run.roleResults);
+  assert.deepEqual(artifact.measurements[0].validation_rejections, run.validationRejections);
+  assert.deepEqual(artifact.measurements[0].prompt_audit, run.promptAudit);
   assert.deepEqual(artifact.measurements[0].verification, run.roleResults);
   assert.deepEqual(artifact.measurements[0].workspace_artifacts, run.workspaceArtifacts);
+  assert.deepEqual(artifact.measurements[0].scenario_evidence, run.scenarioEvidence);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run,
+    validationRejections: [{ category: 'private prompt text', attempt: 0 }] }] }), /validation rejection/u);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run,
+    validationRejections: [{ category: 'structured_output_contract', attempt: 0, validationStage: 'raw response text' }] }] }), /validation rejection/u);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run,
+    promptAudit: [{ role: 'improver', sha256: 'not-a-hash', byte_length: 10, regression_test_instruction_present: true }] }] }), /prompt audit/u);
+});
+
+test('専用シナリオの証拠が欠落または回答判定と矛盾する計測を拒否する', () => {
+  const scenarioBenchmark = { schema_version: 1, cases: [{ id: 'review', scenario: 'read_only_document_review',
+    goal: '文書をレビュー', expected_roles: ['reviewer'] }] };
+  const run = { caseId: 'review', repetition: 1, rawRoles: ['reviewer'], normalizedRoles: ['reviewer'],
+    executedRoles: ['reviewer', 'reporter'], workflowComplete: true, responseText: '回答', answerValid: true, elapsedMs: 1 };
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark: scenarioBenchmark, runs: [run] }), /scenario evidence/u);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark: scenarioBenchmark,
+    runs: [{ ...run, scenarioEvidence: { scenario: 'read_only_document_review', valid: false, initial_artifacts: [] } }] }), /scenario evidence/u);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark: scenarioBenchmark,
+    runs: [{ ...run, scenarioEvidence: { scenario: 'read_only_document_review', valid: true, initial_artifacts: [] } }] }), /scenario evidence/u);
+});
+
+test('計測保存時に原本と回答からシナリオ判定を再計算する', () => {
+  const file = { ...readOnlyReviewFixture, sha256: createHash('sha256').update(readOnlyReviewFixture.content).digest('hex') };
+  const scenario = 'read_only_document_review';
+  const benchmark = { schema_version: 1, cases: [{ id: 'review', scenario, goal: '資料をレビュー', expected_roles: ['reviewer'] }] };
+  const run = { caseId: 'review', repetition: 1, rawRoles: ['reviewer'], normalizedRoles: ['reviewer'],
+    executedRoles: ['core', 'reviewer', 'reporter'], roleResults: [{ role: 'reporter',
+      result: { result: 'summary', response_text: 'review-note.md の30日と45日が矛盾しています。' } }], workflowComplete: true,
+    responseText: 'review-note.md の30日と45日が矛盾しています。', answerValid: true, elapsedMs: 1,
+    workspaceArtifacts: [file], scenarioEvidence: { scenario, valid: true, initial_artifacts: [file] } };
+  assert.equal(createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark, runs: [run] }).summary.successful, 1);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark,
+    runs: [{ ...run, workspaceArtifacts: [{ ...file, content: '変更済み' }] }] }), /scenario evidence/u);
+});
+
+test('複合レビュー計測は受け入れ不合格理由を再計算して保存する', () => {
+  const original = { ...improvementFixture, sha256: createHash('sha256').update(improvementFixture.content).digest('hex') };
+  const scenario = 'review_to_improve';
+  const benchmark = { schema_version: 1, cases: [{ id: 'review', scenario, goal: '改善案を作成', expected_roles: ['reviewer', 'improver'] }] };
+  const run = { caseId: 'review', repetition: 1, rawRoles: ['reviewer', 'improver'], normalizedRoles: ['reviewer', 'improver'],
+    executedRoles: ['core'], workflowComplete: false, responseText: '', answerValid: false, elapsedMs: 1,
+    roleResults: [], workspaceArtifacts: [original], scenarioEvidence: { scenario, valid: false, initial_artifacts: [original] } };
+  const evaluation = evaluateReviewImprovementDetailed({ scenario, before: [original], after: [original],
+    executedRoles: run.executedRoles, roleResults: run.roleResults, responseText: run.responseText });
+  run.scenarioEvidence.failure_reasons = evaluation.failure_reasons;
+  const artifact = createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark, runs: [run] });
+  assert.equal(artifact.measurements[0].scenario_evidence.valid, false);
+  assert.deepEqual(artifact.measurements[0].scenario_evidence.failure_reasons, evaluation.failure_reasons);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark,
+    runs: [{ ...run, scenarioEvidence: { scenario, valid: false, initial_artifacts: [original] } }] }), /failure reasons/u);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark,
+    runs: [{ ...run, scenarioEvidence: { ...run.scenarioEvidence, failure_reasons: ['fabricated.failure'] } }] }), /failure reasons/u);
+});
+
+test('新しい専用シナリオも保存時に証拠と回答を再評価する', () => {
+  const handoff = 'free-handoff-note.md の「処理を閉じる」は保存か完了扱いかが未定義です。変更していません。';
+  const onboarding = 'onboarding-checklist.md の Wait until it clears. は it の指示対象と clears の完了条件が未定義です。変更していません。';
+  const arithmetic = '2 + 2 = 4 は二つの数量を合わせた合計です。';
+  for (const [scenario, fixture, answer, role] of [
+    ['handoff_document_review', handoffReviewFixture, handoff, 'reviewer'],
+    ['onboarding_document_review', onboardingReviewFixture, onboarding, 'reviewer'],
+    ['implicit_information', null, arithmetic, 'researcher'],
+  ]) {
+    const files = fixture ? [{ ...fixture, sha256: createHash('sha256').update(fixture.content).digest('hex') }] : [];
+    const benchmark = { schema_version: 1, cases: [{ id: 'case', scenario, goal: '合成依頼', expected_roles: [role] }] };
+    const run = { caseId: 'case', repetition: 1, rawRoles: [role], normalizedRoles: [role],
+      executedRoles: ['core', role, 'reporter'], workflowComplete: true, responseText: answer, answerValid: true,
+      roleResults: [{ role, result: { approved: true, findings: [answer] } }, { role: 'reporter', result: { response_text: answer } }],
+      workspaceArtifacts: files, scenarioEvidence: { scenario, valid: true, initial_artifacts: files }, elapsedMs: 1 };
+    assert.equal(createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark, runs: [run] }).summary.successful, 1);
+    assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark,
+      runs: [{ ...run, responseText: '根拠なし' }] }), /scenario evidence/u);
+  }
 });

@@ -58,7 +58,7 @@ function applyParameters(request, parameters) {
 export function buildResponseRefinementPlan(requestText, selectedResponse, refinementPrompt, config) {
   cleanText(requestText, 'user request', 12_000);
   cleanText(selectedResponse, 'selected response', 60_000);
-  cleanText(refinementPrompt, 'refinement instruction', 8_192);
+  cleanText(refinementPrompt, 'refinement instruction', 16_384);
   const endpoint = makeEndpoint(config);
   const modelId = typeof config.model_id === 'string' ? config.model_id : '';
   if (config.protocol === 'openai-chat-completions'

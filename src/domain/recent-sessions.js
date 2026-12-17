@@ -8,7 +8,7 @@ function compareRecent(left, right) {
   return left.session.id < right.session.id ? -1 : 1;
 }
 
-export function orderRecentSessions(entries, maximum = 5) {
+export function orderRecentSessions(entries, maximum = 10) {
   if (!Array.isArray(entries)) throw new TypeError('Recent sessions must be an array.');
   if (!Number.isSafeInteger(maximum) || maximum < 0) throw new RangeError('Recent session limit must be a nonnegative integer.');
   const eligible = entries.filter((entry) => entry && typeof entry.projectName === 'string'

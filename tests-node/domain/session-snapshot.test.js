@@ -2,12 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createSessionTurnSnapshotManifest as createManifest,
-  validateSessionTurnSnapshotManifest as validateManifest } from '../../src/domain/session-snapshot.js';
+  validateSessionTurnSnapshotManifest as validateManifest,
+  matchesSessionTurnSnapshotReference } from '../../src/domain/session-snapshot.js';
 import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 
 const digest = hashUtf8Sha256;
 const createSessionTurnSnapshotManifest = (input) => createManifest({ ...input, hashText: hashUtf8Sha256 });
 const validateSessionTurnSnapshotManifest = (manifest, queryBody) => validateManifest(manifest, queryBody, { hashText: hashUtf8Sha256 });
+test('snapshot参照は取得結果のmanifestに格納されたrevisionと照合する', () => {
+  const snapshot = { manifest_name: 'snapshot-completed-20261215-0123456789abcdef0123456789abcdef.json',
+    manifest: { snapshot_revision: 3 } };
+  assert.equal(matchesSessionTurnSnapshotReference(snapshot, snapshot.manifest_name, 3), true);
+  assert.equal(matchesSessionTurnSnapshotReference(snapshot, snapshot.manifest_name, 2), false);
+  assert.equal(matchesSessionTurnSnapshotReference({ manifest_name: snapshot.manifest_name }, snapshot.manifest_name, 3), false);
+  assert.equal(matchesSessionTurnSnapshotReference(null, snapshot.manifest_name, 3), false);
+});
 const base = () => ({
   sessionId: 'session-1', stage: 'base', queryBody: 'request', queryEntryIndex: 2,
   snapshotRevision: 1, capturedAt: '2026-12-06T10:00:00.000Z', taskSha256: 'a'.repeat(64),
@@ -43,6 +52,23 @@ test('creates a stable base snapshot manifest with copied prompt/profile contrac
   });
 });
 
+test('retains the selected per-session parameter preset and its effective values through manifest validation', () => {
+  const input = base();
+  input.sessionMetadata.active_parameter_preset_id = 'user:creative';
+  input.sessionMetadata.parameter_preset_snapshot = {
+    id: 'user:creative', name: 'Creative',
+    request_parameters: { context_size: 8192, max_tokens: 2048, temperature: 0.65, top_p: 0.9 },
+  };
+
+  const manifest = createSessionTurnSnapshotManifest(input);
+  const restored = validateSessionTurnSnapshotManifest(manifest, input.queryBody);
+
+  assert.equal(restored.active_parameter_preset_id, 'user:creative');
+  assert.deepEqual(restored.parameter_preset_snapshot, input.sessionMetadata.parameter_preset_snapshot);
+  assert.deepEqual(restored.parameter_preset_snapshot.request_parameters,
+    { context_size: 8192, max_tokens: 2048, temperature: 0.65, top_p: 0.9 });
+});
+
 test('requires state and candidate text for completed snapshots and a saved conversation for checkpoints', () => {
   assert.throws(() => createSessionTurnSnapshotManifest({ ...base(), stage: 'completed' }), /state blob/i);
   assert.throws(() => createSessionTurnSnapshotManifest({ ...base(), stage: 'checkpoint', checkpointName: 'Before release' }), /conversation blob/i);
@@ -54,10 +80,27 @@ test('requires state and candidate text for completed snapshots and a saved conv
   assert.equal(completed.response_candidate_id, 'c'.repeat(32));
   assert.equal(completed.response_text, 'final answer');
   assert.deepEqual(completed.generation_metadata, { model_id: 'local-a', elapsed_ms: 12 });
+  for (const elapsed_ms of [-1, 604_800_001, 1.2]) {
+    assert.throws(() => createSessionTurnSnapshotManifest({
+      ...base(), stage: 'completed', stateSha256: 'b'.repeat(64), responseCandidateId: 'c'.repeat(32),
+      responseText: 'final answer', generationMetadata: { elapsed_ms },
+    }), /elapsed_ms/u);
+  }
 
   const checkpoint = createSessionTurnSnapshotManifest({ ...base(), stage: 'checkpoint', checkpointName: 'Before release', conversationSha256: 'd'.repeat(64) });
   assert.equal(checkpoint.checkpoint_name, 'Before release');
   assert.equal(checkpoint.conversation_sha256, 'd'.repeat(64));
+});
+
+test('bounds elapsed generation metadata persisted in completed snapshots', () => {
+  const completedInput = {
+    ...base(), stage: 'completed', stateSha256: 'b'.repeat(64), responseCandidateId: 'c'.repeat(32),
+    responseText: 'final answer', generationMetadata: { elapsed_ms: 604_800_000 },
+  };
+  assert.equal(createSessionTurnSnapshotManifest(completedInput).generation_metadata.elapsed_ms, 604_800_000);
+  for (const elapsed_ms of [-1, 604_800_001, 1.2]) {
+    assert.throws(() => createSessionTurnSnapshotManifest({ ...completedInput, generationMetadata: { elapsed_ms } }), /elapsed_ms/u);
+  }
 });
 
 test('rejects invalid manifest identity, stage, request, hashes, workspace paths and duplicate paths', () => {

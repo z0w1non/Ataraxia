@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { parseMarkdownDocument } from '../../src/domain/markdown-document.js';
+import { isMarkdownCodeSyntaxComplete, parseMarkdownDocument } from '../../src/domain/markdown-document.js';
 
 const code = (language, body) => `\`\`\`${language}\n${body}\n\`\`\``;
 
@@ -15,6 +15,17 @@ test('fixed legacy parser AST fixtures match the Node Markdown model structurall
 
 test('empty conversation text creates no visible Markdown blocks', () => {
   assert.deepEqual(parseMarkdownDocument(''), []);
+});
+
+test('Markdownコード記法の閉じ忘れを検出し、完結したinline codeとfenceを受理する', () => {
+  for (const source of ['未完了の `code', '未完了の `\n\n別段落`', '```js\nconst value = 1;', '~~~text\npartial']) {
+    assert.equal(isMarkdownCodeSyntaxComplete(source), false, source);
+  }
+  for (const source of ['plain text', '`one` and ``two ` inner``', '`inline\ncode`', '```js\nconst value = 1;\n```',
+    '~~~text\ncomplete\n~~~', '```json\n{"tick":"`"}\n```']) {
+    assert.equal(isMarkdownCodeSyntaxComplete(source), true, source);
+  }
+  assert.throws(() => isMarkdownCodeSyntaxComplete(null), /must be text/u);
 });
 
 test('parses headings, lists, quote, inert link provenance, HTML-looking text, and horizontal rule', () => {

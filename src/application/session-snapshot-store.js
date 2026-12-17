@@ -16,7 +16,7 @@ export function createSessionSnapshotStore({
   maxFiles = defaultMaxFiles,
   maxBytes = defaultMaxBytes,
   getAvailableDiskBytes = fileSystem?.getAvailableDiskBytes,
-  now = () => new Date(),
+  now,
   createId,
   hashText,
 }) {
@@ -246,7 +246,7 @@ export function createSessionSnapshotStore({
     }
   }
 
-  async function captureWorkspace({ sessionPath }) {
+  async function captureWorkspace({ sessionPath, hashOnly = false }) {
     if (typeof sessionPath !== 'string' || !sessionPath) {
       throw new TypeError('Session path is required.');
     }
@@ -303,6 +303,16 @@ export function createSessionSnapshotStore({
       }
     }
     files.sort((left, right) => comparePaths(left.relative_path, right.relative_path));
+
+    if (hashOnly) {
+      const hashes = [];
+      for (const file of files) {
+        const sha256 = await fileSystem.hashFile(file.source_path);
+        if (typeof sha256 !== 'string' || !sha256Pattern.test(sha256)) throw new TypeError('Filesystem returned an invalid SHA-256 digest.');
+        hashes.push({ relative_path: file.relative_path, sha256, byte_length: file.byte_length });
+      }
+      return { files: hashes, total_bytes: totalBytes };
+    }
 
     const snapshotInfo = await fileSystem.inspectPath(snapshotRoot);
     if (snapshotInfo && (!snapshotInfo.isDirectory || snapshotInfo.isSymbolicLink)) {
@@ -742,6 +752,37 @@ export function createSessionSnapshotStore({
       task_path: taskPath, state_path: statePath, workspace_files: workspaceFiles, conversation: savedConversation };
   }
 
+  async function isAtBaseSnapshot({ sessionPath, queryEntryIndex }) {
+    const snapshot = await getTurnSnapshot({ sessionPath, queryEntryIndex, stage: 'base' });
+    if (!snapshot) return false;
+    const metadata = await readSafeJson(paths.resolveSessionFilePath(sessionPath, 'session.json'), 262_144, 'Session metadata');
+    if (typeof metadata.task_file !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,159}\.task\.json$/i.test(metadata.task_file)) {
+      throw Object.assign(new Error('Session task_file is invalid.'), { code: 'SESSION_TASK_FILE_INVALID' });
+    }
+    const taskPath = paths.resolveSessionFilePath(sessionPath, metadata.task_file);
+    const statePath = paths.resolveSessionFilePath(sessionPath, 'state.json');
+    const taskInfo = await fileSystem.inspectPath(taskPath);
+    const stateInfo = await fileSystem.inspectPath(statePath);
+    if (!taskInfo?.isFile || taskInfo.isSymbolicLink || taskInfo.size > 4_194_304
+        || (stateInfo && (!stateInfo.isFile || stateInfo.isSymbolicLink || stateInfo.size > 2_097_152))) {
+      throw Object.assign(new Error('Current Session task or state is unsafe.'), { code: 'UNSAFE_SNAPSHOT_SOURCE' });
+    }
+    const task = await readSafeJson(taskPath, 4_194_304, 'Current task');
+    const baseTask = await readSafeJson(snapshot.task_path, 4_194_304, 'Snapshot task');
+    if (hashText(JSON.stringify(task)) !== hashText(JSON.stringify(baseTask))) return false;
+    if (Boolean(stateInfo) !== Boolean(snapshot.state_path)) return false;
+    if (stateInfo) {
+      const state = await readSafeJson(statePath, 2_097_152, 'Current state');
+      const baseState = await readSafeJson(snapshot.state_path, 2_097_152, 'Snapshot state');
+      if (hashText(JSON.stringify(state)) !== hashText(JSON.stringify(baseState))) return false;
+    }
+    const workspace = await captureWorkspace({ sessionPath, hashOnly: true });
+    const expected = snapshot.manifest.workspace_files;
+    return workspace.files.length === expected.length && workspace.files.every((file, index) =>
+      file.relative_path === expected[index].path && file.sha256 === expected[index].sha256
+      && file.byte_length === expected[index].byte_length);
+  }
+
   async function restoreTurnSnapshotCore({ sessionPath, queryEntryIndex, stage = 'base', candidateId = '', checkpointName = '',
     sessionExecutionLockHeld = false }) {
     if (typeof sessionExecutionLockHeld !== 'boolean') throw new TypeError('Session execution lock state must be boolean.');
@@ -998,6 +1039,6 @@ export function createSessionSnapshotStore({
     return serializeSessionMutation(input.sessionPath, () => getStorageUsageCore(input));
   }
 
-  return Object.freeze({ captureWorkspace, saveTurnSnapshot, getTurnSnapshot, restoreTurnSnapshot,
+  return Object.freeze({ captureWorkspace, saveTurnSnapshot, getTurnSnapshot, isAtBaseSnapshot, restoreTurnSnapshot,
     listCheckpoints, getStorageUsage, deleteCheckpoint, cleanupOrphanBlobs });
 }

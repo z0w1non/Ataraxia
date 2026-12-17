@@ -6,6 +6,13 @@ const renderer = await readFile(new URL('../../src/electron/project-ui.js', impo
 const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 const report = await readFile(new URL('./gui-smoke-report.js', import.meta.url), 'utf8');
 
+test('初期プロジェクト読込はメディア状態の初期化後に開始する', () => {
+  const startup = renderer.indexOf('\nawait loadGuiTheme();');
+  assert.ok(startup > renderer.indexOf('let microphoneAdapter;'));
+  assert.ok(startup > renderer.indexOf('let capturedMicrophoneMedia;'));
+  assert.ok(startup < renderer.indexOf('\nawait refreshProjects();'));
+});
+
 test('Session切替後に完了するマイク録音・文字起こし結果を別SessionのUIへ反映しない', () => {
   const recording = renderer.slice(renderer.indexOf('async function storeMicrophoneRecording'),
     renderer.indexOf('async function runWorkspaceMediaTool'));

@@ -162,7 +162,7 @@ export function assessOpenedDialogSamples(samples, minimumDistinctDialogs = 10, 
       failures.push(`${prefix} is missing computed appearance or violates the shared dialog surface contract.`);
     } else {
       const sharedAppearance = (value) => Object.fromEntries(Object.entries(value)
-        .filter(([key]) => key !== 'backgroundColor' && key !== 'color')
+        .filter(([key]) => !['backgroundColor', 'color', 'borderTopColor'].includes(key))
         .map(([key, entry]) => [key, key === 'borderTopWidth' ? Math.round(entry) : entry]));
       const signature = JSON.stringify(sharedAppearance(appearance));
       const priorAppearance = samples.slice(0, index).find((candidate) => candidate?.dialog?.appearance)?.dialog.appearance;

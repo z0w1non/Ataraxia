@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createConversationStore } from '../../src/application/conversation-store.js';
+import { createConversationApplication } from '../../src/application/conversation-application.js';
+import { createConversationWorkflowApplication } from '../../src/application/conversation-workflow-application.js';
+import { createRequestTransaction } from '../../src/application/request-transaction.js';
 
 const projectEntries = [{ name: 'Demo', isDirectory: true, isSymbolicLink: false }];
 const sessionEntries = [{ name: 'session-20261206-000000-12345678', isDirectory: true, isSymbolicLink: false }];
@@ -11,6 +14,12 @@ function setup(overrides = {}) {
   let nextId = 1;
   const fileSystem = {
     listDirectories: async () => [],
+    inspectPath: async (path) => records.has(path) ? { isFile: true, isSymbolicLink: false } : null,
+    readUtf8Text: async (path) => {
+      if (!records.has(path)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return JSON.stringify(records.get(path));
+    },
+    deleteFile: async (path) => { records.delete(path); },
     readJson: async (path) => {
       if (!records.has(path)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
       return structuredClone(records.get(path));
@@ -35,9 +44,10 @@ function setup(overrides = {}) {
   return {
     records,
     writes,
+    fileSystem,
     store: createConversationStore({
       root: '/projects', fileSystem, paths,
-      now: () => new Date('2026-12-06T00:00:00.000Z'),
+      now: overrides.now ?? (() => new Date('2026-12-06T00:00:00.000Z')),
       createId: () => `aaaaaaaa-aaaa-4aaa-8aaa-${String(nextId++).padStart(12, '0')}`,
     }),
   };
@@ -50,6 +60,134 @@ test('returns an empty contract when a valid session has no conversation file', 
   });
 });
 
+test('依頼送信は基準保存後にタスク・メタデータ・会話を一括更新する', async () => {
+  const { store, records, writes } = setup();
+  const sessionId = sessionEntries[0].name;
+  const root = `/projects/Demo/sessions/${sessionId}`;
+  records.set(`${root}/session.json`, { artifact_type: 'session', id: sessionId, task_file: `${sessionId}.task.json` });
+  records.set(`${root}/${sessionId}.task.json`, { name: sessionId, goal: 'old' });
+  let snapshot;
+  const result = await store.submitRequest('Demo', sessionId, '依頼', {}, async (identity) => {
+    snapshot = identity;
+    assert.equal(writes.length, 0);
+  });
+  assert.equal(snapshot.requestId, result.entries[0].entry_id);
+  assert.equal(snapshot.requestIndex, 0);
+  assert.equal(records.get(`${root}/${sessionId}.task.json`).goal, '依頼');
+  assert.equal(records.get(`${root}/session.json`).updated_at, '2026-12-06T00:00:00.000Z');
+  assert.deepEqual(records.get(`${root}/conversation.json`), result);
+  assert.equal(records.has(`${root}/request-transaction.json`), false);
+});
+
+test('不正なタスク参照と未復旧ジャーナルでは依頼も基準保存も行わない', async () => {
+  const { store, records, writes } = setup();
+  const sessionId = sessionEntries[0].name;
+  const root = `/projects/Demo/sessions/${sessionId}`;
+  records.set(`${root}/session.json`, { artifact_type: 'session', id: sessionId, task_file: '../outside.task.json' });
+  let snapshots = 0;
+  await assert.rejects(store.submitRequest('Demo', sessionId, '依頼', {}, async () => { snapshots++; }));
+  records.set(`${root}/session.json`, { artifact_type: 'session', id: sessionId, task_file: `${sessionId}.task.json` });
+  records.set(`${root}/${sessionId}.task.json`, { name: sessionId, goal: '' });
+  records.set(`${root}/request-transaction.json`, { invalid: true });
+  await assert.rejects(store.submitRequest('Demo', sessionId, '依頼', {}, async () => { snapshots++; }),
+    { code: 'REQUEST_TRANSACTION_INVALID' });
+  assert.equal(snapshots, 0);
+  assert.equal(records.has(`${root}/request-transaction.json`), true);
+  assert.deepEqual(writes, []);
+});
+
+test('会話の実行入口はロック中に基準保存と関連ファイルの確定を行い、回答を保存する', async () => {
+  const { store, records, writes } = setup();
+  const sessionId = sessionEntries[0].name;
+  const root = `/projects/Demo/sessions/${sessionId}`;
+  records.set(`${root}/session.json`, { artifact_type: 'session', id: sessionId, task_file: `${sessionId}.task.json` });
+  records.set(`${root}/${sessionId}.task.json`, { name: sessionId, goal: 'old' });
+  let locked = false;
+  const execute = createConversationWorkflowApplication({
+    now: () => 0,
+    conversationApplication: createConversationApplication(store),
+    acquireSessionExecutionLock: async () => { assert.equal(locked, false); locked = true; return async () => { locked = false; }; },
+    captureBaseSnapshot: async ({ requestIndex }) => { assert.equal(locked, true); assert.equal(requestIndex, 0); assert.deepEqual(writes, []); },
+    executeWorkflow: async (_, lockHeld) => {
+      assert.equal(locked, true); assert.equal(lockHeld, true);
+      assert.equal(records.get(`${root}/${sessionId}.task.json`).goal, '依頼');
+      assert.equal(records.has(`${root}/request-transaction.json`), false);
+      return { response_text: '回答', task: {}, state: {} };
+    },
+  });
+  const result = await execute({ projectName: 'Demo', sessionId, request: '依頼' });
+  assert.equal(result.conversation.entries.at(-1).body, '回答');
+  assert.equal(locked, false);
+  assert.equal(writes[0], `${root}/request-transaction.json`);
+});
+
+test('次の依頼は検証済みジャーナルを復旧してから保存する', async () => {
+  const { store, records, fileSystem } = setup();
+  const sessionId = sessionEntries[0].name;
+  const root = `/projects/Demo/sessions/${sessionId}`;
+  const files = { metadata: `${root}/session.json`, task: `${root}/${sessionId}.task.json`,
+    conversation: `${root}/conversation.json`, journal: `${root}/request-transaction.json` };
+  records.set(files.metadata, { artifact_type: 'session', id: sessionId, task_file: `${sessionId}.task.json` });
+  records.set(files.task, { name: sessionId, goal: 'old' });
+  const write = fileSystem.writeJsonAtomically;
+  fileSystem.writeJsonAtomically = async (path, value) => {
+    if (path === files.metadata) throw new Error('unavailable');
+    await write(path, value);
+  };
+  await assert.rejects(createRequestTransaction({ fileSystem }).commit({ sessionId, paths: files, updates: {
+    task: { name: sessionId, goal: 'interrupted' }, metadata: { ...records.get(files.metadata), updated_at: 'changed' },
+    conversation: { schema_version: 1, artifact_type: 'conversation', entries: [] },
+  } }), { code: 'REQUEST_TRANSACTION_RECOVERY_REQUIRED' });
+  fileSystem.writeJsonAtomically = write;
+  assert.equal(records.has(files.journal), true);
+  const result = await store.submitRequest('Demo', sessionId, '次の依頼', {}, async () => {
+    assert.equal(records.get(files.task).goal, 'old');
+    assert.equal(records.has(files.journal), false);
+  });
+  assert.equal(result.entries[0].body, '次の依頼');
+});
+
+test('基準保存に失敗した場合は関連ファイルを変更せずロックを解放する', async () => {
+  const { store, records, writes } = setup();
+  const sessionId = sessionEntries[0].name;
+  const root = `/projects/Demo/sessions/${sessionId}`;
+  records.set(`${root}/session.json`, { artifact_type: 'session', id: sessionId, task_file: `${sessionId}.task.json` });
+  records.set(`${root}/${sessionId}.task.json`, { name: sessionId, goal: 'old' });
+  let locked = false;
+  const execute = createConversationWorkflowApplication({
+    now: () => 0,
+    conversationApplication: createConversationApplication(store),
+    acquireSessionExecutionLock: async () => { locked = true; return async () => { locked = false; }; },
+    captureBaseSnapshot: async () => { throw new Error('snapshot failed'); },
+    executeWorkflow: async () => { assert.fail('workflow must not start'); },
+  });
+  await assert.rejects(execute({ projectName: 'Demo', sessionId, request: '依頼' }), /snapshot failed/u);
+  assert.equal(locked, false);
+  assert.deepEqual(writes, []);
+  assert.equal(records.get(`${root}/${sessionId}.task.json`).goal, 'old');
+});
+
+test('依頼の添付パスと参照ハッシュをタスクにも保存し、次の空選択で消去する', async () => {
+  const { store, records } = setup();
+  const sessionId = sessionEntries[0].name;
+  const root = `/projects/Demo/sessions/${sessionId}`;
+  const taskPath = `${root}/${sessionId}.task.json`;
+  records.set(`${root}/session.json`, { artifact_type: 'session', id: sessionId, task_file: `${sessionId}.task.json` });
+  records.set(taskPath, { name: sessionId, goal: 'old' });
+  const hashes = { 'doc.md': 'a'.repeat(64) };
+  const first = await store.submitRequest('Demo', sessionId, 'first', {
+    attachments: ['image.png'], referenceAttachments: ['doc.md'], referenceAttachmentHashes: hashes,
+  });
+  assert.deepEqual(records.get(taskPath).request_media_paths, ['image.png']);
+  assert.deepEqual(records.get(taskPath).request_reference_paths, ['doc.md']);
+  assert.deepEqual(records.get(taskPath).request_reference_hashes, hashes);
+  await store.updateRequestStatus('Demo', sessionId, first.entries[0].entry_id, 'failed', { expectedStatus: 'running' });
+  await store.submitRequest('Demo', sessionId, 'second');
+  assert.deepEqual(records.get(taskPath).request_media_paths, []);
+  assert.deepEqual(records.get(taskPath).request_reference_paths, []);
+  assert.deepEqual(records.get(taskPath).request_reference_hashes, {});
+});
+
 test('adds a request atomically to the session conversation and returns the saved value', async () => {
   const { store, records, writes } = setup();
   const updated = await store.addRequest('Demo', sessionEntries[0].name, 'Do the work');
@@ -57,6 +195,21 @@ test('adds a request atomically to the session conversation and returns the save
   assert.equal(updated.entries[0].body, 'Do the work');
   assert.deepEqual(records.get(conversationPath), updated);
   assert.deepEqual(writes, [conversationPath]);
+});
+
+test('uses the injected clock for request and assistant report timestamps', async () => {
+  let instant = new Date('2026-12-14T01:02:03.000Z');
+  let clockCalls = 0;
+  const { store } = setup({ now: () => { clockCalls += 1; return instant; } });
+  const sessionId = sessionEntries[0].name;
+  const started = await store.addRequest('Demo', sessionId, '依頼');
+  assert.equal(started.entries[0].timestamp, '2026-12-14T01:02:03.000Z');
+
+  instant = new Date('2026-12-14T01:04:05.000Z');
+  const completed = await store.addAssistantReport('Demo', sessionId, started.entries[0].entry_id, '回答', {}, { elapsed_ms: 1_234 });
+  assert.equal(completed.entries.at(-1).timestamp, '2026-12-14T01:04:05.000Z');
+  assert.equal(completed.entries[0].response_candidates[0].generation_metadata.elapsed_ms, 1_234);
+  assert.equal(clockCalls, 2);
 });
 
 test('persists context visibility by index and rejects a stale conversation entry without writing', async () => {
@@ -70,6 +223,40 @@ test('persists context visibility by index and rejects a stale conversation entr
   await assert.rejects(store.setEntryVisibility('Demo', sessionId, 0, 'user_query', 'Edited elsewhere', true),
     { code: 'CONVERSATION_ENTRY_CHANGED' });
   assert.equal(writes.length, beforeVisibilityWrites + 1);
+});
+
+test('restores a validated conversation snapshot atomically for a failed regeneration rollback', async () => {
+  const { store, records, writes } = setup();
+  const sessionId = sessionEntries[0].name;
+  const saved = await store.addRequest('Demo', sessionId, 'Original');
+  const before = structuredClone(saved);
+  await store.addRequest('Demo', sessionId, 'Replacement', { replaceLatest: true });
+  const writesBeforeRestore = writes.length;
+  const restored = await store.restoreConversation('Demo', sessionId, before);
+  const path = `/projects/Demo/sessions/${sessionId}/conversation.json`;
+  assert.deepEqual(restored, before);
+  assert.deepEqual(records.get(path), before);
+  assert.equal(writes.length, writesBeforeRestore + 1);
+  await assert.rejects(store.restoreConversation('Demo', sessionId, { artifact_type: 'wrong', entries: [] }), /conversation/i);
+  assert.equal(writes.length, writesBeforeRestore + 1);
+});
+
+test('persists a user-query edit without changing answer history and rejects stale edits without writing', async () => {
+  const { store, records, writes } = setup();
+  const sessionId = sessionEntries[0].name;
+  let conversation = await store.addRequest('Demo', sessionId, 'Original request');
+  conversation = await store.addAssistantReport('Demo', sessionId, conversation.entries[0].entry_id, 'Saved answer', { task: {}, state: {} });
+  const path = `/projects/Demo/sessions/${sessionId}/conversation.json`;
+  const before = writes.length;
+  const updated = await store.setUserQuery('Demo', sessionId, 0, 'Original request', 'Corrected request');
+  assert.equal(updated.entries[0].body, 'Corrected request');
+  assert.equal(updated.entries[1].body, 'Saved answer');
+  assert.deepEqual(records.get(path), updated);
+  assert.equal(writes.length, before + 1);
+  await assert.rejects(store.setUserQuery('Demo', sessionId, 0, 'Stale request', 'Must not save'),
+    { code: 'CONVERSATION_ENTRY_CHANGED' });
+  assert.equal(writes.length, before + 1);
+  assert.deepEqual(records.get(path), updated);
 });
 
 test('stores Reporter output under its request and updates only that request status', async () => {
@@ -109,7 +296,8 @@ test('persists a refined candidate atomically without appending a workflow repor
   const path = `/projects/Demo/sessions/${sessionId}/conversation.json`;
   records.set(path, structuredClone(conversation));
   const updated = await store.addRefinedCandidate('Demo', sessionId, request.entry_id, request.active_candidate_id,
-    'Revised', { operation: 'response_refinement', protocol: 'koboldcpp', model_id: '', source_candidate_id: request.active_candidate_id });
+    'Revised', { operation: 'response_refinement', protocol: 'koboldcpp', model_id: '', elapsed_ms: 0,
+      source_candidate_id: request.active_candidate_id });
   assert.equal(updated.entries.length, 1);
   assert.equal(updated.entries[0].response_candidates.length, 2);
   assert.equal(updated.entries[0].response_candidates[1].response_text, 'Revised');
@@ -161,6 +349,25 @@ test('persists a favorite toggle for only the selected response candidate', asyn
   assert.equal(conversation.entries[0].active_candidate_id, 'candidate-a');
   assert.equal(writes.at(-1), path);
   assert.deepEqual(records.get(path), conversation);
+});
+
+test('取り込み回答の候補切替は会話だけを保存し、古い本文の操作を拒否する', async () => {
+  const { store, records, writes } = setup();
+  const sessionId = sessionEntries[0].name;
+  const conversation = await store.addRequest('Demo', sessionId, 'Request');
+  const entry = { entry_id: '11111111-1111-4111-8111-111111111111', kind: 'assistant_report',
+    imported: true, body: 'First', timestamp: '2026-12-06T00:00:00Z', active_candidate_id: 'first',
+    response_candidates: [{ id: 'first', response_text: 'First' }, { id: 'second', response_text: 'Second' }] };
+  conversation.entries.push(entry);
+  const path = '/projects/Demo/sessions/session-20261206-000000-12345678/conversation.json';
+  records.set(path, structuredClone(conversation));
+  const before = writes.length;
+  const updated = await store.selectImportedCandidate('Demo', sessionId, 1, entry.entry_id, 'First', 'second');
+  assert.equal(updated.entries[1].body, 'Second');
+  assert.deepEqual(records.get(path), updated);
+  await assert.rejects(store.selectImportedCandidate('Demo', sessionId, 1, entry.entry_id, 'First', 'first'),
+    { code: 'CONVERSATION_ENTRY_CHANGED' });
+  assert.deepEqual(writes.slice(before), [path]);
 });
 
 test('rejects missing projects, sessions, and traversal before reading or writing conversation data', async () => {
