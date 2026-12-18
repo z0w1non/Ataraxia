@@ -1,9 +1,160 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { inspectConversationBranch, inspectExpandedComposer } from '../../src/electron/gui-smoke-conversation-checks.js';
+import { inspectConversationBranch, inspectExpandedComposer, inspectComposerSizing, inspectConversationPaging } from '../../src/electron/gui-smoke-conversation-checks.js';
+import { assessGuiColorContrast } from '../../src/electron/gui-smoke-color-contrast.js';
+import { assessGuiOperationCoverage } from '../../src/electron/gui-smoke-operation-audit.js';
+import { inspectGuiSupplementalOperations, inspectGuiSettingsNavigation, assessGuiSettingsNavigation } from '../../src/electron/gui-smoke-supplemental-operations.js';
+import { inspectKeyboardShortcutsDialog } from '../../src/electron/gui-smoke-keyboard-shortcuts.js';
 
 const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+const contrastSource = await readFile(new URL('../../src/electron/gui-smoke-color-contrast.js', import.meta.url), 'utf8').catch(() => '');
+
+test('名前変更後の再生成されたプロジェクト操作を配布GUIの監査前に検査する', () => {
+  const operation = source.indexOf('inspectRecreatedProjectControls.toString()');
+  const coverage = source.indexOf('window.__ataraxiaGuiSmokeOperationCoverage?.()', operation);
+  assert.ok(operation > 0 && coverage > operation);
+});
+
+test('英語GUIでも共有設定ナビゲーションの全検査を受け入れ条件にする', () => {
+  const locale = source.slice(source.indexOf('async function runGuiLocaleSmoke()'));
+  assert.match(locale, /inspectGuiSettingsNavigation\.toString\(\)/u);
+  assert.match(locale, /assessGuiSettingsNavigation\.toString\(\)/u);
+  assert.match(locale, /englishSettingsNavigationPassed/u);
+});
+
+test('英語GUIは共有追加操作を英語の参考文書名で検査する', () => {
+  const locale = source.slice(source.indexOf('async function runGuiLocaleSmoke()'));
+  assert.match(locale, /inspectGuiSupplementalOperations\.toString\(\)/u);
+  assert.match(locale, /'reference-locale-smoke\.md'/u);
+  assert.match(locale, /Object\.values\(englishSupplementalOperations\)\.every\(Boolean\)/u);
+  assert.match(locale, /canContinueReporter\(continuationProject, selectedForContinuation\.dataset\.sessionId\)/u);
+  assert.match(inspectGuiSupplementalOperations.toString(), /referenceName/u);
+  assert.match(inspectGuiSupplementalOperations.toString(), /continuation\.disabled === !expectedContinuationAvailable/u);
+});
+
+test('セッション承認はメニューから開き保存後に閉じる', () => {
+  const open = source.indexOf("approvalOpener?.click()");
+  const save = source.indexOf("document.querySelector('#command-approval-save').click()", open);
+  const close = source.indexOf("document.querySelector('#command-approval-close').click()", save);
+  assert.ok(open >= 0 && save > open && close > save);
+  assert.match(source.slice(open, close), /approvalDialog\.open/u);
+  assert.match(source.slice(close, close + 250), /!approvalDialog\.open/u);
+});
+
+test('ショートカットの閉じるボタンを操作して閉じることを確認する', async (t) => {
+  const previous = globalThis.document;
+  t.after(() => { if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  let clicks = 0;
+  const dialog = { open: true, matches: (selector) => selector === ':modal', close() { this.open = false; } };
+  const button = { click() { clicks += 1; dialog.close(); } };
+  globalThis.document = { querySelector: (selector) => selector === '#keyboard-shortcuts-dialog' ? dialog : button };
+  assert.equal(await inspectKeyboardShortcutsDialog(), true);
+  assert.equal(clicks, 1);
+});
+
+test('設定タブと開閉操作は全ページの表示・選択・復元を要求する', () => {
+  const valid = { generationDisclosureOperated: true, resetCancelledWithoutChanges: true, modelConnectionFields: { editedAndRestored: true, saveFormAssociated: true, savedUnchanged: true }, pages: ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']
+    .map((page) => ({ page, selected: true, exclusive: true, visible: true, disclosure: true })),
+  restored: true, closed: true };
+  assert.equal(assessGuiSettingsNavigation(valid), true);
+  assert.equal(assessGuiSettingsNavigation({ ...valid, resetCancelledWithoutChanges: false }), false);
+  assert.equal(assessGuiSettingsNavigation({ ...valid, generationDisclosureOperated: false }), false);
+  assert.equal(assessGuiSettingsNavigation({ ...valid, modelConnectionFields: { ...valid.modelConnectionFields, savedUnchanged: false } }), false);
+  assert.equal(assessGuiSettingsNavigation({ ...valid, modelConnectionFields: { editedAndRestored: false, saveFormAssociated: true } }), false);
+  for (const damage of [(value) => value.pages.pop(), (value) => { value.pages[0].visible = false; },
+    (value) => { value.pages[1].disclosure = false; }, (value) => { value.restored = false; }]) {
+    const value = structuredClone(valid);
+    damage(value);
+    assert.equal(assessGuiSettingsNavigation(value), false);
+  }
+  assert.match(inspectGuiSettingsNavigation.toString(), /summary[\s\S]*click/u);
+  assert.equal((source.match(/inspectGuiSettingsNavigation\.toString\(\)/gu) ?? []).length, 3);
+});
+
+test('追加操作の検査は非表示スモークに接続され、実操作と後始末を行う', () => {
+  const probe = inspectGuiSupplementalOperations.toString();
+  assert.match(source, /inspectGuiSupplementalOperations\.toString\(\)/u);
+  assert.equal((source.match(/inspectGuiSupplementalOperations\.toString\(\)/gu) ?? []).length, 3);
+  assert.match(source, /if \(!Object\.values\(supplementalOperationsAudit\)\.every\(Boolean\)\)/u);
+  for (const selector of ['#skip-navigation-link', '#recent-sessions-details > summary', '#emoji-picker-open',
+    '#workspace-reference-pick', '#workspace-image-pick', '#workspace-audio-pick', '#personal-memory-insert']) {
+    assert.ok(probe.includes(`click('${selector}')`), selector);
+  }
+  assert.match(probe, /finally\s*\{[\s\S]*data-remove-reference-path[\s\S]*data-remove-workspace-media-path/u);
+  assert.match(probe, /disabledWithDraft[\s\S]*__ataraxiaGuiSmokeMarkInspected/u);
+});
+
+test('操作監査は表示版と非表示版で共有し未検証の現行要素を拒否する', () => {
+  const controls = [
+    { operationState: 'visible', events: ['click'], inspections: [] },
+    { operationState: 'closed-dialog', events: [], inspections: ['gui-smoke-closed-dialog'] },
+  ];
+  assert.equal(assessGuiOperationCoverage({ controlCount: 2, unverifiedCurrentControlCount: 0, controls }), true);
+  assert.equal(assessGuiOperationCoverage({ controlCount: 2, unverifiedCurrentControlCount: 1, controls }), false);
+  assert.equal(assessGuiOperationCoverage({ controlCount: 2, unverifiedCurrentControlCount: 0 }), false);
+  assert.equal(assessGuiOperationCoverage({ controlCount: 2, unverifiedCurrentControlCount: 0,
+    controls: [controls[0], { operationState: 'visible', events: ['focusin'], inspections: [] }] }), false);
+  assert.equal(assessGuiOperationCoverage({ controlCount: 2, unverifiedCurrentControlCount: 0,
+    controls: [controls[0]] }), false);
+  assert.equal(assessGuiOperationCoverage({ controlCount: 0, unverifiedCurrentControlCount: 0 }), false);
+  assert.equal(assessGuiOperationCoverage(null), false);
+  assert.equal((source.match(/installGuiSmokeOperationAudit\.toString\(\)/gu) ?? []).length, 2);
+});
+
+test('配色検査は両テーマ・両画面・入力と文字と選択指標を共通検証する', () => {
+  assert.match(contrastSource, /export async function inspectGuiColorContrast/u);
+  for (const field of ['mainView', 'settingsView', 'darkMainView', 'darkSettingsView', 'textFailures', 'indicatorContrast', 'themeRestored']) {
+    assert.ok(contrastSource.includes(field), field);
+  }
+  assert.equal((source.match(/inspectGuiColorContrast\.toString\(\)/gu) ?? []).length, 2);
+});
+
+test('配色検査は欠落・低コントラスト・復元失敗を拒否する', () => {
+  const view = () => ({ controlCount: 2, visibleTextNodeCount: 3, failures: [], textFailures: [],
+    indicatorContrast: { count: 1, failures: [] } });
+  const states = () => ({ normal: { visible: true, foreground: 'rgb(1, 2, 3)', background: 'rgb(4, 5, 6)', opacity: 1 },
+    selected: { visible: true, foreground: 'rgb(7, 8, 9)', background: 'rgb(10, 11, 12)', selected: true },
+    disabled: { visible: true, foreground: 'rgb(1, 2, 3)', background: 'rgb(4, 5, 6)', opacity: 0.5, disabled: true } });
+  const audit = () => ({ mainView: view(), settingsView: view(), darkMainView: view(), darkSettingsView: view(),
+    lightStates: states(), darkStates: states(),
+    lightThemeApplied: true, darkThemeApplied: true, themeRestored: true, viewRestored: true });
+  assert.equal(assessGuiColorContrast(audit()), true);
+  for (const damage of [
+    (value) => { delete value.darkSettingsView; },
+    (value) => { value.mainView.failures.push({ ratio: 2 }); },
+    (value) => { value.settingsView.textFailures.push({ ratio: 2 }); },
+    (value) => { value.darkMainView.indicatorContrast.failures.push({ ratio: 1 }); },
+    (value) => { value.darkSettingsView.indicatorContrast.count = 0; },
+    (value) => { value.mainView.controlCount = 0; },
+    (value) => { value.themeRestored = false; },
+    (value) => { delete value.darkStates; },
+  ]) {
+    const value = audit();
+    damage(value);
+    assert.equal(assessGuiColorContrast(value), false);
+  }
+});
+
+test('会話の追加読込は表示版と非表示版で同じ位置保持と末尾移動を検査する', () => {
+  assert.match(inspectConversationPaging.toString(), /scrollPreserved[\s\S]*indexPreserved[\s\S]*movedToEnd/u);
+  assert.equal((source.match(/inspectConversationPaging\.toString\(\)/gu) ?? []).length, 2);
+});
+
+test('Composer寸法検査は入力を復元し、表示版と非表示版で同じ契約を使う', () => {
+  const originalEvent = globalThis.Event;
+  const input = { value: 'original', dispatchEvent() {},
+    getBoundingClientRect() { return { height: Math.min(6, 2 + this.value.split('\n').length - 1) }; },
+    get clientHeight() { return 6; }, get scrollHeight() { return this.value.split('\n').length; } };
+  const trigger = { get hidden() { return !input.value.includes('\n'); } };
+  const documentRef = { querySelector: (selector) => selector === '#conversation-request' ? input : trigger };
+  const result = inspectComposerSizing(documentRef, () => ({ maxHeight: '6px' }));
+  assert.equal(result.composerBoundedHeight, true);
+  assert.equal(result.expansionHiddenForSingleLine, true);
+  assert.equal(input.value, 'original');
+  assert.equal(globalThis.Event, originalEvent);
+  assert.equal((source.match(/inspectComposerSizing\.toString\(\)/gu) ?? []).length, 2);
+});
 
 test('会話smokeはpreset付きの対象依頼から分岐し、更新後も同じSession行の実行状態を待つ', () => {
   assert.ok(/closest\('li\[data-entry-kind="user_query"\]'\)[\s\S]{0,180}=== requestText/u.test(inspectConversationBranch.toString())

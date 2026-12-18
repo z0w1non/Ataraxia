@@ -2,54 +2,55 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-test('可視Electron smokeは実描画コントロールの前景・背景コントラストを測る', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  assert.ok(source.includes('const colorContrastAudit = await mainWindow.webContents.executeJavaScript'),
-    '実Rendererの計算済み色からコントラスト監査を実行してください');
-  assert.ok(source.includes('contrastRatio') && source.includes('4.5'),
-    '前景色と合成済み背景色のWCAG通常文字コントラストを評価してください');
-  assert.ok(source.includes("!element.matches('input[type=\"checkbox\"], input[type=\"radio\"]')")
-    && source.includes('indicatorContrast.failures'),
-  'SVG maskのcheckbox/radioを文字色検査と区別し、背景との非テキストコントラストを監査してください');
-  assert.ok(source.includes('visibleTextContrastPasses: colorContrastAudit.mainView.failures.length === 0')
-    && source.includes('colorContrastAudit.mainView.textFailures.length === 0')
-    && source.includes('colorContrastAudit.settingsView.textFailures.length === 0')
-    && source.includes('colorContrastAudit.darkMainView.textFailures.length === 0')
-    && source.includes('colorContrastAudit.darkSettingsView.textFailures.length === 0')
-    && source.includes('colorContrastAudit.settingsView.failures.length === 0')
-    && source.includes('colorContrastAudit.mainView.indicatorContrast.failures.length === 0')
-    && source.includes('colorContrastAudit.settingsView.indicatorContrast.failures.length === 0')
-    && source.includes('colorContrastAudit.darkMainView.indicatorContrast.failures.length === 0')
-    && source.includes('colorContrastAudit.darkSettingsView.indicatorContrast.failures.length === 0')
-    && source.includes('colorContrastAudit.darkMainView.failures.length === 0')
-    && source.includes('colorContrastAudit.darkSettingsView.failures.length === 0'),
-    '不足したコントラストがある場合はGUI smokeを失敗させてください');
-  assert.ok(source.includes('themeRestored'), 'テーマ切替後にsmoke前の設定へ復元してください');
-  assert.ok(source.includes('systemThemeChangeAudit') && source.includes('systemThemeChangePassed')
-    && source.includes('systemAppearance: document.documentElement.dataset.theme')
-    && source.includes('setSyntheticSystemAppearance(oppositeAppearance === \'dark\')')
-    && source.includes('setSyntheticSystemAppearance: (isDark) =>')
-    && source.includes("nativeTheme.emit('updated')")
-    && source.includes('appearanceChanged') && source.includes('appearanceRestored'),
-  '可視GUI smokeでsystem選択中のNativeTheme更新をRendererへ反映し、元の外観へ復元してください');
-  assert.ok(source.includes('lightThemeApplied') && source.includes("selectTheme('light')")
-    && source.includes("selectTheme('dark')"), 'lightとdarkを各々明示適用してから計測してください');
-  const themeSelector = source.match(/const selectTheme = async \(theme\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';
-  assert.match(themeSelector, /await new Promise\(\(resolve\) => requestAnimationFrame\(\(\) => requestAnimationFrame\(resolve\)\)\)/u,
-    'テーマの保存完了後に2描画フレーム待ってから計算色を測定してください');
-  assert.match(themeSelector, /await new Promise\(\(resolve\) => setTimeout\(resolve, 250\)\)/u,
-    'ElectronのnativeTheme変更がRendererの計算色へ反映する時間を待ってください');
-  assert.ok(source.includes('foreground: style.color') && source.includes('background: style.backgroundColor'),
-    '不足判定では要素の計算済み前景色・背景色を診断へ保存してください');
-  assert.ok(source.includes('resolvedTheme: document.documentElement.dataset.theme'),
-    '計算色をアプリの選択テーマと対応付けて診断してください');
-  assert.ok(source.includes('backgroundLayers') && source.includes('colorScheme') && source.includes("getPropertyValue('--drawer')"),
-    'コントラスト不良の要素と祖先の計算背景・テーマ情報を記録してください');
-  assert.ok(source.includes('authoredBackgrounds: authoredBackgrounds(element)'),
-    'コントラスト不良時は適用された作成者CSSの背景規則を記録してください');
-  assert.ok(source.includes('document.createTreeWalker') && source.includes('NodeFilter.SHOW_TEXT')
-    && source.includes('visibleTextNodeCount') && source.includes('textFailures'),
-  '可視操作controlだけでなく、画面内の表示テキストも監査してください');
-  assert.doesNotMatch(source, /textContent:\s*node\.textContent/u,
-    '利用者・合成入力本文をコントラスト診断へ記録しないでください');
+test('表示スモークは両テーマの設定タブのホバーと押下を検証する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /await inspectSettingsTabPointerThemes\(mainWindow\.webContents\)/u);
+  assert.match(main, /assessSettingsTabPointerSamples\(settingsTabPointer\.light\)/u);
+  assert.match(main, /assessSettingsTabPointerSamples\(settingsTabPointer\.dark\)/u);
+  assert.match(main, /visibleTextContrastPasses: assessGuiColorContrast\(colorContrastAudit\) && settingsTabPointerPassed/u);
+});
+
+test('設定タブの押下色はホバー色と独立して定義する', async () => {
+  const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /#settings-navigation \[role="tab"\]:active:not\(\[aria-selected="true"\]\)\s*\{[^}]*var\(--panel/u);
+  assert.match(css, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]:active\s*\{[^}]*var\(--accent-pressed/u);
+});
+
+test('両テーマの設定タブ状態描画を表示・非表示で必須検査する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const contrast = await readFile(new URL('../../src/electron/gui-smoke-color-contrast.js', import.meta.url), 'utf8');
+  assert.equal((main.match(/inspectGuiControlStateSamples\.toString\(\)/gu) ?? []).length, 2);
+  assert.match(contrast, /lightStates = await inspectStates\(\)/u);
+  assert.match(contrast, /darkStates = await inspectStates\(\)/u);
+  assert.match(contrast, /assessGuiControlStateSamples\(audit\.lightStates\)/u);
+  assert.match(contrast, /assessGuiControlStateSamples\(audit\.darkStates\)/u);
+});
+
+test('Electron smokeは実描画コントラストを表示版と非表示版で検査する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const contrast = await readFile(new URL('../../src/electron/gui-smoke-color-contrast.js', import.meta.url), 'utf8');
+  assert.equal((main.match(/inspectGuiColorContrast\.toString\(\)/gu) ?? []).length, 2);
+  assert.ok(main.includes('visibleTextContrastPasses: assessGuiColorContrast(colorContrastAudit)')
+    && main.includes('assessGuiColorContrast(result.colorContrast)'));
+  assert.ok(contrast.includes('contrastRatio') && contrast.includes('4.5'));
+  assert.ok(contrast.includes("!element.matches('input[type=\"checkbox\"], input[type=\"radio\"]')")
+    && contrast.includes('indicatorContrast.failures'));
+  assert.ok(contrast.includes("selectTheme('light')") && contrast.includes("selectTheme('dark')")
+    && contrast.includes('themeRestored'));
+  const themeSelector = contrast.match(/const selectTheme = async \(theme\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';
+  assert.match(themeSelector, /await new Promise\(\(resolve\) => requestAnimationFrame\(\(\) => requestAnimationFrame\(resolve\)\)\)/u);
+  assert.match(themeSelector, /await new Promise\(\(resolve\) => setTimeout\(resolve, 250\)\)/u);
+  assert.ok(contrast.includes('foreground: style.color') && contrast.includes('background: style.backgroundColor')
+    && contrast.includes('resolvedTheme: document.documentElement.dataset.theme'));
+  assert.ok(contrast.includes('backgroundLayers') && contrast.includes('colorScheme') && contrast.includes("getPropertyValue('--drawer')")
+    && contrast.includes('authoredBackgrounds: authoredBackgrounds(element)'));
+  assert.ok(contrast.includes('document.createTreeWalker') && contrast.includes('NodeFilter.SHOW_TEXT')
+    && contrast.includes('visibleTextNodeCount') && contrast.includes('textFailures'));
+  assert.doesNotMatch(contrast, /textContent:\s*node\.textContent/u);
+  assert.ok(main.includes('systemThemeChangeAudit') && main.includes('systemThemeChangePassed')
+    && main.includes('systemAppearance: document.documentElement.dataset.theme')
+    && main.includes("setSyntheticSystemAppearance(oppositeAppearance === 'dark')")
+    && main.includes('setSyntheticSystemAppearance: (isDark) =>')
+    && main.includes("nativeTheme.emit('updated')")
+    && main.includes('appearanceChanged') && main.includes('appearanceRestored'));
 });

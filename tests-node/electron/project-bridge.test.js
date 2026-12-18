@@ -388,7 +388,22 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:agent-profiles:set-project', 'Research', 'writer'],
     ['ataraxia:agent-profiles:resolve', 'Research', 'session-a'],
   ]);
-  assert.equal(Object.keys(bridge).join(','), 'projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,agentProfiles,jsonRepair');
+  assert.equal(Object.keys(bridge).join(','), 'projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
+  assert.deepEqual(Object.keys(bridge.ragSettings), ['workspaceIndex', 'get', 'getIndexStatus', 'setProject', 'setSession']);
+  await bridge.ragSettings.get('Research', 'session-a');
+  await bridge.ragSettings.getIndexStatus('Research', 'session-a', true);
+  await bridge.ragSettings.setProject('Research', { reference_enabled: false });
+  await bridge.ragSettings.setSession('Research', 'session-a', null);
+  assert.deepEqual(calls.slice(-4), [
+    ['ataraxia:rag-settings:get', 'Research', 'session-a'],
+    ['ataraxia:rag-settings:index-status', 'Research', 'session-a', true],
+    ['ataraxia:rag-settings:set-project', 'Research', { reference_enabled: false }],
+    ['ataraxia:rag-settings:set-session', 'Research', 'session-a', null],
+  ]);
+  const identity = { projectName: 'Research', sessionId: 'session-a' };
+  for (const operation of ['status', 'rebuild', 'cancel', 'search']) await bridge.ragSettings.workspaceIndex[operation](identity);
+  assert.deepEqual(calls.slice(-4), ['status', 'rebuild', 'cancel', 'search'].map((operation) =>
+    [`ataraxia:workspace-index:${operation}`, identity]));
   assert.deepEqual(Object.keys(bridge.responseRefinements), ['get', 'set']);
   assert.equal(await bridge.responseRefinements.get('Research'), 'Research');
   assert.equal(await bridge.responseRefinements.set('Research', []), 'Research');
@@ -422,6 +437,9 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     'list', 'create', 'rename', 'delete', 'getSettings',
   ]);
   assert.deepEqual(Object.keys(bridge.guiTheme), ['get', 'set', 'getDisplaySettings', 'setDisplaySettings', 'onSystemChanged']);
+  assert.deepEqual(Object.keys(bridge.guiBackground), ['get', 'importImages', 'addFolder', 'removeFolder', 'selectImage']);
+  await bridge.guiBackground.selectImage('image-id');
+  assert.deepEqual(calls.at(-1), ['ataraxia:gui-background:selectImage', 'image-id']);
   assert.deepEqual(Object.keys(bridge.ui), ['getLocale', 'copyStatus', 'getCoreWorkflowEnabled', 'setCoreWorkflowEnabled', 'onMenuKeyboardShortcuts']);
   assert.deepEqual(Object.keys(bridge.quickRequests), ['get', 'set', 'previewImport', 'getVariables', 'expand']);
   assert.deepEqual(Object.keys(bridge.promptComponents), ['prepareEdit', 'previewImport', 'saveImport']);

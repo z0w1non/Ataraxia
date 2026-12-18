@@ -1,11 +1,45 @@
 import test from 'node:test';
+
+test('成果物の評価要求は項目名だけで満たしたと判断しない', async () => {
+  const readPrompt = async name => JSON.parse(await readFile(new URL(`../../data/default-user/sysprompt/${name}.json`, import.meta.url), 'utf8')).content;
+  assert.match(await readPrompt('executor'), /assessment must state the consequence and a concrete action or verification/u);
+  assert.match(await readPrompt('verifier'), /a topic label or a promise to assess is insufficient/u);
+  assert.match(await readPrompt('executor'), /Do not repeat artifact content in result or role_text/u);
+});
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRolePromptResolver } from '../../src/platform/role-prompt-resolver.js';
+import { createConfiguredRolePromptResolver, createRolePromptResolver } from '../../src/platform/role-prompt-resolver.js';
 import { createNodeFileSystemAdapter } from '../../src/platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+
+test('設定変更後のロール実行は新しいリソースルートと利用者を使う', async () => {
+  let config = { resources_user: 'first', resources_root: '' };
+  const files = new Map([
+    ['/repo/data/first/sysprompt/core.json', '{"content":"first default"}'],
+    ['/repo/custom/sysprompt/core.json', '{"content":"custom default"}'],
+    ['/user/data/second/sysprompt/core.json', '{"content":"second override"}'],
+  ]);
+  const paths = createNodePathAdapter({ platform: 'linux' });
+  const resolve = createConfiguredRolePromptResolver({ getConfiguration: () => config, repositoryRoot: '/repo',
+    userDataRoot: '/user', pathApi: path.posix, paths, fileSystem: { async readUtf8Text(file) {
+      if (!files.has(file)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return files.get(file);
+    } } });
+  const role = { id: 'core', system_prompt: 'core', purpose: 'fallback' };
+  assert.equal(await resolve(role), 'first default');
+  config = { resources_user: 'second', resources_root: 'custom' };
+  assert.equal(await resolve(role), 'second override');
+  files.delete('/user/data/second/sysprompt/core.json');
+  assert.equal(await resolve(role), 'custom default');
+});
+
+test('影響評価は依頼に明示された評価領域を優先し未確認の領域も区別する', async () => {
+  const prompt = JSON.parse(await readFile(new URL('../../data/default-user/sysprompt/impact_reviewer.json', import.meta.url), 'utf8'));
+  assert.match(prompt.content, /explicitly requested impact areas/u);
+  assert.match(prompt.content, /mark unsupported areas as unknown/u);
+});
 
 test('Executorの指示は既存コードの整数戻り値と除算の型を保持させる', async () => {
   const prompt = JSON.parse(await readFile(new URL('../../data/default-user/sysprompt/executor.json', import.meta.url), 'utf8'));
@@ -75,6 +109,11 @@ test('rejects malformed prompt JSON and invalid role definitions', async () => {
   });
   await assert.rejects(resolver({ id: 'core', system_prompt: 'core', purpose: 'Fallback' }), /JSON is invalid/i);
   await assert.rejects(resolver({ id: 'bad/role', system_prompt: 'core', purpose: 'Fallback' }), /role definition/i);
+});
+
+test('存在する空のプロンプトJSONは役割説明へ黙って置換しない', async () => {
+  const { resolver } = setup({ '/user-data/data/default-user/sysprompt/core.json': '{"content":" "}' });
+  await assert.rejects(resolver({ id: 'core', system_prompt: 'core', purpose: 'Fallback' }), /prompt.*content/i);
 });
 
 test('role-contractsの全ロールIDが対応する実プロンプトJSONへ解決され本文を読み込める', async () => {
@@ -185,6 +224,8 @@ test('Executorの実プロンプトは各依頼条件を成果物本文へ引き
   assert.match(prompt, /one bullet may contain multiple clauses/u);
   assert.match(prompt, /state that implementation evidence is unavailable/u);
   assert.match(prompt, /required_generation_criteria/u);
+  assert.match(prompt, /For a requested dependency assessment, name both ends of the dependency and how to verify the link/u);
+  assert.match(prompt, /For a requested operational assessment, identify an observable signal and the response to it/u);
   const contracts = JSON.parse(await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8'));
   const executor = contracts.schemas.agent_executor_input;
   assert.deepEqual(executor.properties.required_generation_criteria.items.required, ['id', 'description']);

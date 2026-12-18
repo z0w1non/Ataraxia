@@ -7,9 +7,11 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text;
 
 public static class AtaraxiaProcessToken {
     [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int size);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr token, int kind, IntPtr data, int length, out int required);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
@@ -27,11 +29,15 @@ public static class AtaraxiaProcessToken {
         return buffer;
     }
 
-    public static int[] Read(int id) {
+    public static int[] Read(int id, out string imagePath) {
         IntPtr process = OpenProcess(0x1000, false, id);
         if (process == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
         IntPtr token = IntPtr.Zero;
         try {
+            int capacity = 32768;
+            StringBuilder image = new StringBuilder(capacity);
+            if (!QueryFullProcessImageName(process, 0, image, ref capacity)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            imagePath = image.ToString();
             if (!OpenProcessToken(process, 0x0008, out token)) throw new Win32Exception(Marshal.GetLastWin32Error());
             IntPtr elevation = ReadTokenInformation(token, 20);
             int elevated;
@@ -50,6 +56,7 @@ public static class AtaraxiaProcessToken {
     }
 }
 '@
-$values = [AtaraxiaProcessToken]::Read($ProcessId)
+$imagePath = ''
+$values = [AtaraxiaProcessToken]::Read($ProcessId, [ref]$imagePath)
 @{ processId = $ProcessId; elevated = [bool]$values[0]; integrityRid = $values[1];
-   sessionId = $values[2]; observerSessionId = (Get-Process -Id $PID).SessionId } | ConvertTo-Json -Compress
+   sessionId = $values[2]; observerSessionId = (Get-Process -Id $PID).SessionId; imagePath = $imagePath } | ConvertTo-Json -Compress

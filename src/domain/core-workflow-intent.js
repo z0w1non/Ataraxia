@@ -49,7 +49,8 @@ function requestsPlan(goal) {
   const sequenceUncertainty = /\b(?:order|sequence)\b.{0,50}\b(?:not obvious|unclear|hard to see|unsure)\b|\b(?:time left|remaining time)\b.{0,80}\b(?:order|sequence|fit)\b|\b(?:no obvious|not clear)\b.{0,40}\b(?:way|order|sequence)\b|(?:間に合う|期限までに).{0,30}(?:進め方|順番|段取り).{0,24}(?:思い浮かびません|分かりません|見えません|定まりません)/iu.test(goal);
   const implicitDependencyPlan = deadline && dependencies && sequenceUncertainty;
   const handoffPreparation = /\b(?:borrowed|shared)\s+tablets?\b.{0,100}\bpassed among volunteers\b.{0,100}\bneed the preparations\b.{0,80}\bhandoff\b/iu.test(goal);
-  return explicit || ordered || implicitDependencyPlan || handoffPreparation;
+  const preparationSequenceRequest = /\b(?:arrange|order|organize|sequence)\s+(?:the\s+)?(?:necessary\s+|required\s+)?preparations\s+in\s+(?:a\s+)?(?:feasible|practical|workable|logical)\s+(?:order|sequence)\b|\b(?:give|provide|suggest)\s+(?:me\s+)?(?:a\s+)?(?:feasible|practical|workable|logical)\s+(?:order|sequence)\s+for\s+(?:the\s+)?preparations\b|(?:必要な)?準備.{0,20}(?:実行可能な|現実的な|適切な)(?:順序|順番).{0,12}(?:並べて|示して|整理して)/iu.test(goal);
+  return explicit || ordered || implicitDependencyPlan || handoffPreparation || preparationSequenceRequest;
 }
 
 function requestsImpact(goal) {

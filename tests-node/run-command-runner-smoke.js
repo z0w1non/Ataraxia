@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRunningProcess } from './support/process-running.js';
 import { createTaskCommandApprovals, resolveAllowedCommand } from '../src/domain/command-policy.js';
 import { createNodeProcessRunner } from '../src/platform/node-process-runner.js';
 import { createNodeCommandRegexMatcher } from '../src/platform/node-command-regex-matcher.js';
@@ -67,8 +68,7 @@ const [rootPidText, descendantPidText] = treeOutput.trim().split(':');
 const rootPid = Number(rootPidText || treeChild?.pid);
 const descendantPid = Number(descendantPidText);
 async function isAlive(pid) {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { if (error?.code === 'ESRCH') return false; return true; }
+  return isRunningProcess(pid);
 }
 async function waitUntilDead(pid, timeoutMs) {
   const deadline = Date.now() + timeoutMs;

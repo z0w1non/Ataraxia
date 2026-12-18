@@ -60,10 +60,12 @@ export function createMcpStreamableHttpTransport({ sendHttp, createRequestId, ge
 
     const context = transportContext ?? {};
     const bearerToken = await getBearerToken(server);
+    validateSignal(signal);
     if (bearerToken !== null && (typeof bearerToken !== 'string' || !bearerToken || bearerToken.length > 4096
         || /[\0-\x20\x7f]/u.test(bearerToken))) throw invalid('MCP HTTP bearer credential is invalid.');
     if (context.initialized && (context.serverId !== server.id || context.endpoint !== server.endpoint
         || context.protocolVersion !== protocolVersion)) throw invalid('MCP HTTP transport context does not match its server.');
+    if (!context.initialized && context.serverId !== undefined) throw invalid('MCP HTTP initialization failed; close the session first.');
 
     if (!context.initialized) {
       const identifiers = new Set([request.id]);
@@ -91,7 +93,6 @@ export function createMcpStreamableHttpTransport({ sendHttp, createRequestId, ge
       context.endpoint = server.endpoint;
       context.protocolVersion = protocolVersion;
       context.sessionId = sessionId;
-      context.initialized = true;
       const initializedResponse = responseFor(initialized.messages, initializationId, 'initialize');
       if (initializedResponse.result.protocolVersion !== protocolVersion) throw invalid('MCP HTTP server negotiated an unsupported protocol version.');
 
@@ -104,6 +105,7 @@ export function createMcpStreamableHttpTransport({ sendHttp, createRequestId, ge
       if (notification.sessionId !== undefined && notification.sessionId !== sessionId) {
         throw invalid('MCP HTTP server changed its session ID during initialization.');
       }
+      context.initialized = true;
     }
 
     validateSignal(signal);
@@ -113,7 +115,7 @@ export function createMcpStreamableHttpTransport({ sendHttp, createRequestId, ge
   };
   invokeMcpHttp.closeSession = async ({ server: serverValue, transportContext } = {}) => {
     const context = transportContext;
-    if (!context?.initialized) return;
+    if (!context || (!context.initialized && context.serverId === undefined)) return;
     const server = validateMcpServer(serverValue);
     if (server.id !== context.serverId || server.endpoint !== context.endpoint) throw invalid('MCP HTTP session cleanup target does not match its server.');
     try {

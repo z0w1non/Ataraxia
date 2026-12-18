@@ -18,3 +18,18 @@ test('renderer rejects malformed palette before partially applying it', () => {
   assert.throws(() => applyGuiTheme(document, { resolved: 'dark', palette: { accent: '#000000', unsafe: 'url(x)' } }));
   assert.equal(properties.size, 0);
 });
+
+test('テーマ切替中は配色遷移を止め、連続切替では最後の描画後に解除する', () => {
+  const frames = [];
+  const document = { documentElement: { style: { setProperty() {} }, dataset: {} },
+    defaultView: { requestAnimationFrame: (callback) => frames.push(callback) } };
+  applyGuiTheme(document, { resolved: 'light', palette: { accent: '#ffffff' } });
+  assert.equal(document.documentElement.dataset.themeChanging, 'true');
+  frames.shift()();
+  applyGuiTheme(document, { resolved: 'dark', palette: { accent: '#000000' } });
+  frames.shift()();
+  assert.equal(document.documentElement.dataset.themeChanging, 'true');
+  frames.shift()();
+  frames.shift()();
+  assert.equal(document.documentElement.dataset.themeChanging, undefined);
+});

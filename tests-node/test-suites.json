@@ -25,6 +25,30 @@
       ],
       "source_tests": [
         {
+          "path": "src/domain/workspace-retrieval-evaluation.js",
+          "tests": ["domain/workspace-retrieval-evaluation.test.js"]
+        },
+        {
+          "path": "src/domain/workspace-hybrid-evaluation.js",
+          "tests": ["domain/workspace-hybrid-evaluation.test.js"]
+        },
+        {
+          "path": "scripts/evaluate-workspace-retrieval.js",
+          "tests": ["domain/workspace-retrieval-evaluation.test.js"]
+        },
+        {
+          "path": "scripts/evaluate-rag-embeddings.js",
+          "tests": ["domain/rag-embedding-quality-lane.test.js"]
+        },
+        {
+          "path": "src/domain/conversation-reference-index.js",
+          "tests": ["domain/conversation-reference-index.test.js"]
+        },
+        {
+          "path": "src/domain/workspace-reference-citations.js",
+          "tests": ["domain/workspace-reference-citations.test.js"]
+        },
+        {
           "path": "src/domain/verifier-output-schema.js",
           "tests": ["domain/verification-criteria.test.js"]
         },
@@ -128,6 +152,46 @@
           "tests": [
             "domain/core-workflow-benchmark-cli.test.js"
           ]
+        },
+        {
+          "path": "scripts/prepare-core-workflow-review.js",
+          "tests": ["domain/core-workflow-review-packet.test.js"]
+        },
+        {
+          "path": "tests-node/support/core-workflow-review-packet.js",
+          "tests": ["domain/core-workflow-review-packet.test.js"]
+        },
+        {
+          "path": "tests/data/core-review-candidates/initial-2026-12.json",
+          "tests": ["domain/core-workflow-review-packet.test.js"]
+        },
+        {
+          "path": "tests/data/core-review-candidates/revised-2026-12.json",
+          "tests": ["domain/core-workflow-review-packet.test.js"]
+        },
+        {
+          "path": "tests/data/core-review-candidates/replacements-2026-12.json",
+          "tests": ["domain/core-workflow-review-packet.test.js"]
+        },
+        {
+          "path": "tests/data/core-review-candidates/replacement-review-notes-2026-12.md",
+          "tests": ["domain/core-workflow-review-packet.test.js"]
+        },
+        {
+          "path": "tests/data/rag-retrieval/development.json",
+          "tests": ["domain/workspace-retrieval-evaluation.test.js"]
+        },
+        {
+          "path": "tests/data/rag-retrieval/holdout.json",
+          "tests": ["domain/workspace-retrieval-evaluation.test.js"]
+        },
+        {
+          "path": "tests/data/rag-retrieval/holdout-candidate-2026-12.json",
+          "tests": ["domain/workspace-retrieval-evaluation.test.js"]
+        },
+        {
+          "path": "scripts/aggregate-core-measurements.js",
+          "tests": ["domain/core-measurement-aggregation.test.js"]
         },
         {
           "path": "tests-node/support/core-workflow-corpus.js",
@@ -308,6 +372,26 @@
       ],
       "source_tests": [
         {
+          "path": "src/application/conversation-reference-background.js",
+          "tests": ["application/conversation-reference-background.test.js", "application/workspace-execution-application.test.js"]
+        },
+        {
+          "path": "src/application/rag-settings-application.js",
+          "tests": ["application/rag-settings-application.test.js", "application/workspace-execution-application.test.js"]
+        },
+        {
+          "path": "src/application/workspace-index-management.js",
+          "tests": ["application/workspace-index-management.test.js"]
+        },
+        {
+          "path": "src/application/workspace-reference-index-application.js",
+          "tests": ["application/workspace-reference-index.test.js", "application/workspace-execution-application.test.js"]
+        },
+        {
+          "path": "src/application/gui-background-application.js",
+          "tests": ["application/gui-background-application.test.js"]
+        },
+        {
           "path": "src/application/request-transaction.js",
           "tests": [
             "application/request-transaction.test.js"
@@ -460,6 +544,50 @@
         }
       ],
       "source_tests": [
+        {
+          "path": "src/platform/background-process-spawn.js",
+          "tests": ["platform/background-process-spawn.test.js"]
+        },
+        {
+          "path": "src/platform/windows-hidden-console-spawn.js",
+          "tests": ["platform/windows-hidden-console-spawn.test.js"]
+        },
+        {
+          "path": "src/platform/windows-hidden-console-launcher-build.js",
+          "tests": ["platform/windows-hidden-console-spawn.test.js"]
+        },
+        {
+          "path": "src/platform/workspace-reference-index-store.js",
+          "tests": ["platform/workspace-reference-index-store.test.js"]
+        },
+        {
+          "path": "tests-node/run-test-and-prune.js",
+          "tests": ["platform/evidence-root-lifetime.test.js"]
+        },
+        {
+          "path": "tests-node/run-smoke-and-prune.js",
+          "tests": ["platform/evidence-root-lifetime.test.js"]
+        },
+        {
+          "path": "tests-node/prune-evidence.js",
+          "tests": ["platform/evidence-root-lifetime.test.js"]
+        },
+        {
+          "path": "tests-node/evidence-cleanup-races.js",
+          "tests": ["platform/evidence-cleanup-races.test.js"]
+        },
+        {
+          "path": "src/platform/gui-background-store.js",
+          "tests": ["platform/gui-background-store.test.js"]
+        },
+        {
+          "path": "src/platform/background-process-options.js",
+          "tests": ["platform/node-process-runner.test.js", "platform/koboldcpp-process-port.test.js", "platform/mcp-stdio-process-port.test.js", "platform/process-tree-termination.test.js"]
+        },
+        {
+          "path": "src/platform/windows-gui-executable.js",
+          "tests": ["platform/electron-packaging.test.js"]
+        },
         {
           "path": "src/platform/node-project-mutation-lock.js",
           "tests": [
@@ -627,11 +755,17 @@
         "node-test-suite-selection.test.js",
         "node-test-execution-partitions.test.js",
         "legacy-test-crosswalk.test.js",
+        "test-infrastructure/crosswalk-execution-audit.test.js",
+        "test-infrastructure/ui-design-audit.test.js",
+        "test-infrastructure/ui-render-evidence.test.js",
+        "test-infrastructure/settings-interaction-evidence.test.js",
         "test-infrastructure/legacy-source-classification.test.js",
         "test-infrastructure/ci-lane-status.test.js",
+        "test-infrastructure/process-running.test.js",
           "test-infrastructure/changed-module-dependencies.test.js",
           "test-infrastructure/native-picker-evidence.test.js",
         "test-infrastructure/legacy-wpf-control-migration.test.js",
+        "test-infrastructure/legacy-named-control-evidence.test.js",
         "test-infrastructure/documentation-contracts.test.js",
         "tap-failure-summary.test.js",
         "platform/electron-safe-storage-smoke-contract.test.js",
@@ -660,6 +794,8 @@
         "tests-node/test-suites.json",
         "tests-node/tap-failure-summary.js",
         "tests-node/legacy-test-crosswalk.js",
+        "tests-node/test-infrastructure/crosswalk-execution-audit.js",
+        "tests-node/test-infrastructure/crosswalk-tap-reporter.js",
         "tests-node/legacy-test-crosswalk.json",
         "tests-node/electron-smoke-diagnostics.js",
         "tests-node/prune-evidence.js",
@@ -685,6 +821,26 @@
         ".github/workflows/node-platform-tests.yml"
       ],
       "source_tests": [
+        {
+          "path": "scripts/audit-ui-design.js",
+          "tests": ["test-infrastructure/ui-design-audit.test.js"]
+        },
+        {
+          "path": "scripts/audit-ui-render-evidence.js",
+          "tests": ["test-infrastructure/ui-render-evidence.test.js"]
+        },
+        {
+          "path": "scripts/settings-interaction-evidence.js",
+          "tests": ["test-infrastructure/settings-interaction-evidence.test.js"]
+        },
+        {
+          "path": "docs/UI_DESIGN_AUDIT.json",
+          "tests": ["test-infrastructure/ui-design-audit.test.js"]
+        },
+        {
+          "path": ".github/workflows/ui-design-audit.yml",
+          "tests": ["test-infrastructure/ui-design-audit.test.js"]
+        },
           {
             "path": "tests-node/run-electron-hidden-ui-smoke.js",
             "tests": ["node-test-suite-selection.test.js"]
@@ -706,7 +862,15 @@
             "tests": ["test-infrastructure/ci-lane-status.test.js"]
           },
           {
+            "path": "tests-node/support/process-running.js",
+            "tests": ["test-infrastructure/process-running.test.js"]
+          },
+          {
             "path": "tests-node/run-ci-lane-status.js",
+            "tests": ["test-infrastructure/ci-lane-status.test.js"]
+          },
+          {
+            "path": "tests-node/run-ci-matrix-verification.js",
             "tests": ["test-infrastructure/ci-lane-status.test.js"]
           },
         {
@@ -720,6 +884,18 @@
         {
           "path": "tests-node/fixtures/legacy-wpf-named-controls.json",
           "tests": ["test-infrastructure/legacy-wpf-control-migration.test.js"]
+        },
+        {
+          "path": "tests-node/test-infrastructure/legacy-named-control-evidence.js",
+          "tests": ["test-infrastructure/legacy-named-control-evidence.test.js"]
+        },
+        {
+          "path": "tests-node/run-electron-gui-smoke.js",
+          "tests": ["test-infrastructure/legacy-named-control-evidence.test.js"]
+        },
+        {
+          "path": "scripts/audit-legacy-named-controls.js",
+          "tests": ["test-infrastructure/legacy-named-control-evidence.test.js"]
         },
         {
           "path": "scripts/presentation/AtaraxiaWindow.xaml",
@@ -815,6 +991,12 @@
       ],
       "source_roots": [],
       "source_tests": [
+        {
+          "path": "tests-node/electron/packaged-runtime-dependencies.js",
+          "tests": [
+            "electron/package-entrypoint.test.js"
+          ]
+        },
         {
           "path": "src/electron/app-lifecycle.js",
           "tests": [
@@ -963,10 +1145,14 @@
         "electron/accessible-control-name-gui-smoke-contract.test.js",
         "electron/agent-profile-dialog-focus-return.test.js",
         "electron/confirmation-dialog-accessibility.test.js",
+        "electron/dialog-text-layout.test.js",
+        "electron/context-menu-layout.test.js",
         "electron/confirmation-dialog-pending-feedback.test.js",
         "electron/conversation-mode-hierarchy.test.js",
         "electron/conversation-presentation-contract.test.js",
         "electron/conversation-reading-layout.test.js",
+        "electron/gui-smoke-background.test.js",
+        "electron/rag-settings-dialog.test.js",
         "electron/gui-smoke-display-settings.test.js",
         "electron/gui-smoke-accessibility.test.js",
         "electron/gui-smoke-target-audit.test.js",
@@ -989,6 +1175,7 @@
         "electron/gui-contrast-smoke-contract.test.js",
         "electron/json-repair-dialog-adapter.test.js",
         "electron/layout-audit.test.js",
+        "electron/localized-control-state.test.js",
         "electron/layout-breakpoint-documentation.test.js",
         "electron/model-comparison-dialog-layout.test.js",
         "electron/narrow-session-menu-layout.test.js",
@@ -1013,12 +1200,16 @@
         "electron/session-search-status.test.js",
         "electron/session-tag-localization.test.js",
         "electron/settings-search.test.js",
+        "electron/settings-tab-layout.test.js",
+        "electron/workspace-text-layout.test.js",
         "electron/settings-navigation-redesign.test.js",
         "electron/shared-destructive-dialog-style-contract.test.js",
         "electron/text-comparison-dialog.test.js",
         "electron/ui-hierarchy-contract.test.js",
         "electron/ui-control-catalog.test.js",
         "electron/ui-polish-contract.test.js",
+        "electron/tooltip-host-lifecycle.test.js",
+        "electron/external-data-presentation.test.js",
         "electron/ui-localization.test.js",
         "electron/web-research-dialog-race-contract.test.js",
         "electron/web-research-gui-smoke-contract.test.js"
@@ -1140,7 +1331,8 @@
         {
           "path": "src/electron/tooltip-layer.js",
           "tests": [
-            "electron/ui-polish-contract.test.js"
+            "electron/ui-polish-contract.test.js",
+            "electron/tooltip-host-lifecycle.test.js"
           ]
         },
         {
@@ -1163,6 +1355,18 @@
             "electron/layout-audit.test.js",
             "electron/session-row-layout.test.js"
           ]
+        },
+        {
+          "path": "src/electron/gui-smoke-background.js",
+          "tests": ["electron/gui-smoke-background.test.js"]
+        },
+        {
+          "path": "src/electron/gui-smoke-rag-settings.js",
+          "tests": ["electron/rag-settings-dialog.test.js"]
+        },
+        {
+          "path": "src/electron/rag-settings-dialog.js",
+          "tests": ["electron/rag-settings-dialog.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-display-settings.js",
@@ -1269,12 +1473,28 @@
           ]
         },
         {
+          "path": "src/electron/gui-smoke-settings-tab-layout.js",
+          "tests": ["electron/settings-tab-layout.test.js"]
+        },
+        {
+          "path": "src/electron/gui-smoke-workspace-text-layout.js",
+          "tests": ["electron/workspace-text-layout.test.js"]
+        },
+        {
           "path": "src/electron/gui-smoke-accessibility.js",
           "tests": ["electron/gui-smoke-accessibility.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-dialog-accessibility.js",
           "tests": ["electron/gui-smoke-accessibility.test.js"]
+        },
+        {
+          "path": "src/electron/gui-smoke-dialog-text-layout.js",
+          "tests": ["electron/dialog-text-layout.test.js"]
+        },
+        {
+          "path": "src/electron/gui-smoke-context-menu-layout.js",
+          "tests": ["electron/context-menu-layout.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-target-audit.js",
@@ -1308,6 +1528,12 @@
           "path": "src/electron/gui-smoke-session-management.js",
           "tests": [
             "electron/project-session-row-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/external-data-presentation.js",
+          "tests": [
+            "electron/external-data-presentation.test.js"
           ]
         },
         {
@@ -1352,6 +1578,7 @@
       "id": "gui-project-session",
       "description": "Project、Session、履歴、選択、snapshotの操作",
       "roots": [
+        "electron/session-summary-menu-focus.test.js",
         "electron/follow-up-session-switch-race-contract.test.js",
         "electron/generated-session-title-refresh-gui-contract.test.js",
         "electron/media-session-race-contract.test.js",
@@ -1367,6 +1594,7 @@
         "electron/session-action-operation-smoke-contract.test.js",
         "electron/project-create-focus-smoke-contract.test.js",
         "electron/session-branch-navigation-ui-contract.test.js",
+        "electron/gui-smoke-branch-navigation.test.js",
         "electron/session-branch-map-renderer.test.js",
         "electron/session-draft-gui-smoke-contract.test.js",
         "electron/session-draft-renderer-contract.test.js",
@@ -1396,7 +1624,7 @@
         },
         {
           "path": "src/electron/gui-smoke-branch-navigation.js",
-          "tests": ["electron/session-branch-navigation-ui-contract.test.js"]
+          "tests": ["electron/session-branch-navigation-ui-contract.test.js", "electron/gui-smoke-branch-navigation.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-expanded-composer-layout.js",
@@ -1654,6 +1882,7 @@
         "electron/conversation-export-file-formats-gui-smoke-contract.test.js",
         "electron/conversation-quote-gui-contract.test.js",
         "electron/emoji-picker-close-gui-smoke-contract.test.js",
+        "electron/emoji-picker-dialog.test.js",
         "electron/expanded-composer.test.js",
         "electron/gui-smoke-conversation-checks.test.js",
         "electron/gui-smoke-copy.test.js",
@@ -1661,6 +1890,10 @@
       ],
       "source_roots": [],
       "source_tests": [
+        {
+          "path": "src/electron/emoji-picker-dialog.js",
+          "tests": ["electron/emoji-picker-dialog.test.js"]
+        },
         {
           "path": "src/electron/conversation-latest-action.js",
           "tests": ["presentation/conversation-latest-action.test.js"]
@@ -1802,15 +2035,29 @@
       "id": "gui-workflow-feedback",
       "description": "設定、theme、進捗、workflowの表示応答",
       "roots": [
+        "electron/gui-background-ui.test.js",
         "electron/gui-smoke-progress-contract.test.js",
         "electron/gui-theme-renderer.test.js",
         "electron/gui-theme-selection.test.js",
         "electron/model-parameter-fields-contract.test.js",
+        "electron/dynamic-model-controls.test.js",
         "electron/model-parameter-editor-state.test.js",
         "electron/workflow-progress-feedback.test.js"
       ],
       "source_roots": [],
       "source_tests": [
+        {
+          "path": "src/electron/gui-background-ipc.js",
+          "tests": ["electron/gui-background-ui.test.js"]
+        },
+        {
+          "path": "src/electron/gui-background-picker.js",
+          "tests": ["electron/gui-background-ui.test.js"]
+        },
+        {
+          "path": "src/electron/gui-background-ui.js",
+          "tests": ["electron/gui-background-ui.test.js"]
+        },
         {
           "path": "src/electron/model-parameter-editor-state.js",
           "tests": [
@@ -1820,7 +2067,8 @@
         {
           "path": "src/electron/model-parameter-fields.js",
           "tests": [
-            "electron/model-parameter-fields-contract.test.js"
+            "electron/model-parameter-fields-contract.test.js",
+            "electron/dynamic-model-controls.test.js"
           ]
         },
         {
@@ -1860,6 +2108,7 @@
         "electron/english-locale-smoke-contract.test.js",
         "electron/gui-smoke-bound-operations.test.js",
         "electron/gui-smoke-evidence-contract.test.js",
+        "electron/view-transition-restoration.test.js",
         "electron/gui-smoke-failure-diagnostics.test.js",
         "electron/gui-smoke-native-submit-contract.test.js",
         "electron/gui-smoke-report.test.js",
@@ -1889,8 +2138,28 @@
       "source_roots": [],
       "source_tests": [
         {
+          "path": "src/electron/gui-smoke-operation-audit.js",
+          "tests": ["electron/gui-smoke-bound-operations.test.js", "electron/gui-smoke-evidence-contract.test.js"]
+        },
+        {
+          "path": "src/electron/gui-smoke-supplemental-operations.js",
+          "tests": ["electron/gui-smoke-bound-operations.test.js"]
+        },
+        {
           "path": "src/electron/gui-smoke-tooltip.js",
           "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+        },
+        {
+          "path": "src/electron/gui-smoke-row-hover.js",
+          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+        },
+          {
+            "path": "src/electron/gui-smoke-settings-tab-pointer.js",
+            "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+          },
+        {
+          "path": "src/electron/gui-smoke-view-transitions.js",
+          "tests": ["electron/gui-smoke-evidence-contract.test.js", "electron/view-transition-restoration.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-dialog-accessibility.js",
@@ -1907,6 +2176,10 @@
         {
           "path": "src/electron/gui-smoke-markdown.js",
           "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+        },
+        {
+          "path": "src/electron/gui-smoke-color-contrast.js",
+          "tests": ["electron/gui-smoke-bound-operations.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-temporary-chat.js",

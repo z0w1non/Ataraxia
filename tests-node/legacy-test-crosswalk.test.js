@@ -7,6 +7,19 @@ import { discoverNodeTestFiles, getNodeTestSuiteOwners, selectNodeTestSuitesForC
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+test('移行根拠にはコメント・文字列・明示的に無効なテストを使えない', async () => {
+  const { hasActiveLegacyTestDeclaration } = await import('./legacy-test-crosswalk.js');
+  const title = 'sample';
+  for (const source of ["// test('sample', () => {});", "/*\ntest('sample', () => {});\n*/",
+    "const text = `\ntest('sample', () => {});\n`;", "test.skip('sample', () => {});",
+    "test('sample', { skip: true }, () => {});", "test('sample', { todo: 'later' }, () => {});"]) {
+    assert.equal(hasActiveLegacyTestDeclaration(source, title), false, source);
+  }
+  assert.equal(hasActiveLegacyTestDeclaration("test('sample', () => {});", title), true);
+  assert.equal(hasActiveLegacyTestDeclaration("test('sample', { skip: !enabled }, () => {});", title), true);
+  assert.equal(hasActiveLegacyTestDeclaration("test('sample-other', () => {});", title), false);
+});
+
 test('PowerShell legacy cases are all recorded once with explicit audit state', async () => {
   const { readLegacyCases, validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
   const source = await readFile(path.join(root, 'tests', 'run_tests.ps1'), 'utf8');
@@ -150,6 +163,27 @@ test('covered GUI cases require an existing explicit integration smoke gate', as
   assert.deepEqual(await validateLegacyTestCrosswalk(cases, crosswalk, root), {
     total: 392, unreviewed: 0, partial: 12, covered: 365, retired: 15,
   });
+  entry.smoke_refs[0].command = 'npm run smoke:audio-transcription-loopback';
+  await assert.rejects(validateLegacyTestCrosswalk(cases, crosswalk, root), /smoke.*gate/u);
+  entry.smoke_refs[0].command = 'npm run smoke:electron';
   entry.smoke_refs[0].gate = 'missing-gui-smoke-gate';
   await assert.rejects(validateLegacyTestCrosswalk(cases, crosswalk, root), /smoke.*gate/u);
+});
+
+test('移行台帳のGUIスモークは実際の起動入口と報告経路へ接続される', async () => {
+  const read = (name) => readFile(path.join(root, name), 'utf8');
+  const [manifest, wrapper, gui, packaged, bootstrap, runtime, native] = await Promise.all([
+    read('package.json'), read('tests-node/run-smoke-and-prune.js'), read('tests-node/run-electron-gui-smoke.js'),
+    read('tests-node/run-packaged-electron-smoke.js'), read('src/electron/bootstrap.js'),
+    read('src/electron/bootstrap-runtime.js'), read('tests-node/run-native-picker-smoke.js'),
+  ]);
+  assert.equal(JSON.parse(manifest).main, 'src/electron/bootstrap.js');
+  assert.match(wrapper, /'run-electron-gui-smoke\.js'/u);
+  assert.match(wrapper, /'run-packaged-electron-smoke\.js'/u);
+  assert.match(gui, /from '\.\/electron\/gui-smoke-report\.js'/u);
+  assert.match(packaged, /'run-electron-gui-smoke\.js'/u);
+  assert.match(bootstrap, /import\('\.\/main\.js'\)/u);
+  assert.match(runtime, /await loadMain\(\)/u);
+  assert.match(native, /'native-picker-probe\.js'/u);
+  assert.match(native, /from '\.\/native-picker-evidence\.js'/u);
 });

@@ -1,5 +1,11 @@
 const endpointPattern = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/u;
 
+function unavailable(cause) {
+  return Object.assign(new Error('Local workspace embedding service is unavailable.', { cause }), {
+    code: 'WORKSPACE_EMBEDDING_UNAVAILABLE',
+  });
+}
+
 function isLoopback(host) {
   const normalized = host.toLowerCase().replace(/^\[|\]$/gu, '');
   if (normalized === 'localhost' || normalized.endsWith('.localhost') || normalized === '::1') return true;
@@ -106,12 +112,22 @@ export function createWorkspaceEmbeddingPort({ fetchImpl = globalThis.fetch, tim
       signal?.throwIfAborted();
       const batch = texts.slice(offset, offset + 32);
       const timeoutSignal = AbortSignal.timeout(timeoutMs);
-      const response = await fetchImpl(url, {
-        method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8', accept: 'application/json' },
-        body: JSON.stringify({ model: profile.embedding_model_id, input: batch }), redirect: 'error',
-        signal: signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal,
-      });
+      let response;
+      try {
+        response = await fetchImpl(url, {
+          method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8', accept: 'application/json' },
+          body: JSON.stringify({ model: profile.embedding_model_id, input: batch }), redirect: 'error',
+          signal: signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal,
+        });
+      } catch (error) {
+        signal?.throwIfAborted();
+        throw unavailable(error);
+      }
       signal?.throwIfAborted();
+      if ([429, 502, 503, 504].includes(response?.status)) {
+        await response.body?.cancel();
+        throw unavailable();
+      }
       const result = validateBatch(await readJson(response, maximumResponseBytes), batch.length);
       signal?.throwIfAborted();
       dimension ??= result[0].length;

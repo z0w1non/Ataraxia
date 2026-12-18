@@ -8,9 +8,8 @@ export async function inspectSessionBranchNavigation(projectName, currentId, par
         }
         throw new Error('GUI smoke did not reach branch navigation state: ' + description);
       };
-      const branchButton = [...document.querySelectorAll('#project-list [data-session-select]')]
-        .find((button) => button.dataset.sessionId === currentId);
-      if (!branchButton) throw new Error('Synthetic branch Session is missing from the project list.');
+      const branchButton = await waitFor(() => [...document.querySelectorAll('#project-list [data-session-select]')]
+        .find((button) => button.dataset.sessionId === currentId), 'branch Session rendered in project list');
       const parentListButton = [...document.querySelectorAll('#project-list [data-session-select]')]
         .find((button) => button.dataset.sessionId === parentId);
       const branchRow = branchButton.closest('li');

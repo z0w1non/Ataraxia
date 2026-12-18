@@ -1,7 +1,12 @@
-export function assessWindowsStandardUserToken(token, processId) {
+import { win32 } from 'node:path';
+
+export function assessWindowsStandardUserToken(token, processId, expectedImagePath) {
   return Number.isSafeInteger(processId) && processId > 0 && token?.processId === processId
     && Number.isSafeInteger(token.sessionId) && token.sessionId > 0
-    && token.sessionId === token.observerSessionId && token.elevated === false && token.integrityRid === 8192;
+    && token.sessionId === token.observerSessionId && token.elevated === false && token.integrityRid === 8192
+    && (expectedImagePath === undefined || (typeof expectedImagePath === 'string' && win32.isAbsolute(expectedImagePath)
+      && typeof token.imagePath === 'string' && win32.isAbsolute(token.imagePath)
+      && win32.normalize(token.imagePath).toLowerCase() === win32.normalize(expectedImagePath).toLowerCase()));
 }
 
 export function extractWindowsStandardUserToken(output) {

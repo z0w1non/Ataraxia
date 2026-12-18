@@ -16,7 +16,10 @@ export function initializeTooltipLayer(document, window) {
   let activeTarget;
   let activeTooltip;
   let activePointerPoint;
+  let pointerTarget;
+  let focusedTarget;
   let tooltipHost = layer;
+  let displayGeneration = 0;
   const describedBy = new WeakMap();
 
   function migrateNativeTitle(target) {
@@ -60,6 +63,7 @@ export function initializeTooltipLayer(document, window) {
 
   function hide(target) {
     if (target && target !== activeTarget) return;
+    displayGeneration += 1;
     if (activeTooltip) {
       if (activeTooltip.matches?.(':popover-open')) activeTooltip.hidePopover();
       activeTooltip.hidden = true;
@@ -78,6 +82,24 @@ export function initializeTooltipLayer(document, window) {
     activeTarget = undefined;
     activeTooltip = undefined;
     activePointerPoint = undefined;
+  }
+
+  function openTooltip(generation, retries = 0) {
+    if (generation !== displayGeneration || !activeTarget || activeTooltip !== sharedTooltip) return;
+    try {
+      if (!sharedTooltip.matches?.(':popover-open')) sharedTooltip.showPopover?.();
+    } catch (error) {
+      if (error?.name !== 'InvalidStateError') throw error;
+      // 別のPopoverの表示中はChromiumが再入を拒否する。次の描画で再試行する。
+      if (retries < 3 && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => openTooltip(generation, retries + 1));
+      } else {
+        hide();
+      }
+      return;
+    }
+    if (activePointerPoint) positionAtPoint(activePointerPoint.x, activePointerPoint.y, sharedTooltip);
+    else position(activeTarget, sharedTooltip);
   }
 
   function show(target, point) {
@@ -109,21 +131,40 @@ export function initializeTooltipLayer(document, window) {
     target.setAttribute?.('aria-describedby', existing.join(' '));
     activeTooltip.hidden = false;
     activeTooltip.style.display = 'block';
-    activeTooltip.showPopover?.();
-    if (activePointerPoint) positionAtPoint(activePointerPoint.x, activePointerPoint.y, activeTooltip);
-    else position(target, activeTooltip);
+    openTooltip(displayGeneration);
   }
 
   const resolveTarget = (event) => event.target?.closest?.('[data-tooltip], [title]');
-  const onPointerOver = (event) => show(resolveTarget(event), { x: event.clientX, y: event.clientY });
+  const showFocused = () => {
+    if (!focusedTarget) return hide();
+    show(focusedTarget);
+    if (activeTarget === focusedTarget) {
+      activePointerPoint = undefined;
+      position(activeTarget, activeTooltip);
+    }
+  };
+  const onPointerOver = (event) => {
+    pointerTarget = resolveTarget(event);
+    if (pointerTarget) show(pointerTarget, { x: event.clientX, y: event.clientY });
+  };
   const onPointerOut = (event) => {
     const target = resolveTarget(event);
-    if (target && !target.contains?.(event.relatedTarget)) hide(target);
+    if (!target || target.contains?.(event.relatedTarget)) return;
+    if (pointerTarget === target) pointerTarget = undefined;
+    if (activeTarget === target) showFocused();
   };
-  const onFocusIn = (event) => show(resolveTarget(event));
+  const onFocusIn = (event) => {
+    focusedTarget = resolveTarget(event);
+    if (focusedTarget && (pointerTarget !== focusedTarget || activeTarget !== focusedTarget)) showFocused();
+  };
   const onFocusOut = (event) => {
     const target = resolveTarget(event);
-    if (target && !target.contains?.(event.relatedTarget)) hide(target);
+    if (!target || target.contains?.(event.relatedTarget)) return;
+    if (focusedTarget === target) focusedTarget = undefined;
+    if (activeTarget === target && pointerTarget !== target) {
+      hide(target);
+      if (pointerTarget) show(pointerTarget);
+    }
   };
   document.addEventListener('pointerover', onPointerOver);
   document.addEventListener('pointerout', onPointerOut);

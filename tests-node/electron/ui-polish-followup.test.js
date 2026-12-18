@@ -58,8 +58,8 @@ test('Project行は枠線なし、内側のProjectボタンとSessionボタン�
   assert.doesNotMatch(css, /\.project-row\s+\.project-actions-trigger\s*\{[^}]*opacity:\s*1/su);
   assert.ok(css.includes('.session-actions-trigger { background: transparent; color: inherit; }'));
   has(css, /button\.ui-button\.icon-button:hover\s*\{[^}]*background:\s*var\(--icon-hover/su);
-  has(css, /\.project-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/su);
-  has(css, /\.project-actions\s*\{[^}]*position:\s*absolute;/su);
+  has(css, /\.project-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;/su);
+  has(css, /\.project-accordion-trigger > \[data-project-label\]\s*\{[^}]*min-width:\s*0;[^}]*text-overflow:\s*ellipsis;/su);
   has(css, /#project-list \.project-sessions > ul > li:has\(> button\.ui-button\[data-session-select\]\[aria-pressed="true"\]\)[^}]*color:\s*var\(--accent-text/su);
   has(css, /\.project-sessions button\.ui-button\[data-session-select\]\s*\{[^}]*padding:[^}]*1\.75rem/su);
   has(css, /\.project-accordion-trigger[^}]*width:\s*100%/su);

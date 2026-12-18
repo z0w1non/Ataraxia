@@ -1,6 +1,7 @@
 export async function inspectApplicationConfiguration() {
   const fields = [
     ['application', 'config-project-name', 'SyntheticSettingsProject'],
+    ['application', 'config-resources-root', 'SyntheticSettingsResources'],
     ['application', 'config-resources-user', 'SyntheticSettingsUser'],
     ['application', 'config-interface-language', 'toggle-language'],
     ['application', 'config-user-output-language', 'Synthetic language'],

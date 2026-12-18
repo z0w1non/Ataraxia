@@ -9,6 +9,14 @@
       "gap": "旧PowerShell case参照、Node source_tests/source_test_roots、src配下source、全PowerShell sourceの旧suite所有、Nodeに属さないWPF/legacy経路の除外を検査する。追跡対象コード・設定・UI資産候補937件のうち非PowerShell候補784件はNode suiteへ割当済み、17件は旧WPF/legacy sourceとしてNodeから除外し旧suiteへ割当済み。追加の相対ESM import、literal dynamic import、CommonJS require監査により、現行src moduleの静的依存解決とNodeテスト到達または個別mappingを確認した。HTML/CSS参照先、JSONの明示`*_path`参照と非`*_path`のfile-extension参照を検査し、`koboldcpp.paths.executable`はinstall directory配下のruntime生成file、`koboldcpp.paths.model_directory`はconfig.json基準のruntime user-data directoryとして分類した。`role_contracts_path`がNode runtimeのSession Storeへ反映されることも確認済み。createRequire 3箇所とeval worker 1箇所の境界を追加分類した。LM Studio SDKは任意の外部依存、Windows sandbox処理はElectron同梱資産、旧tokenizer bridgeは旧suite所有として扱う。その他の実行時ファイル・プロセス参照と旧基盤依存の全域照合は継続する。 DomainとApplicationがprocess.env・process.argv・process.cwd・process.execPath・process.platform・process.arch・process.versions、osの実行環境参照、globalThis.fetchへ直接依存しないことを追加検査する。",
       "test_refs": [
         {
+          "path": "tests-node/test-infrastructure/crosswalk-execution-audit.test.js",
+          "title": "台帳実行監査はファイルとタイトルを組み合わせて成功・skip・未観測を区別する"
+        },
+        {
+          "path": "tests-node/test-infrastructure/legacy-source-classification.test.js",
+          "title": "ElectronのOS起動境界は検証先を持ち、追加時に再監査する"
+        },
+        {
           "path": "tests-node/test-infrastructure/changed-module-dependencies.test.js",
           "title": "HTML・CSS・JSONのURL参照も変更テストの逆依存に含める"
         },
@@ -743,6 +751,10 @@
       "gap": "旧taskのCore開始移行、全ロールの実プロンプト解決、役割と必須resultスキーマを検査する。旧ケースに含まれるモデルの意味的な回答品質と実モデル実行の全条件は未証明のため部分対応を維持する。",
       "test_refs": [
         {
+          "path": "tests-node/platform/role-prompt-resolver.test.js",
+          "title": "存在する空のプロンプトJSONは役割説明へ黙って置換しない"
+        },
+        {
           "path": "tests-node/domain/json-schema-validation.test.js",
           "title": "supports every JSON Schema keyword used by the existing role contract catalog"
         },
@@ -1349,7 +1361,7 @@
     },
     {
       "id": "LTC-0067",
-      "source_line": 1103,
+      "source_line": 1106,
       "legacy_title": "Phase input projection preserves latest effects and compressed context",
       "audit_state": "covered",
       "test_refs": [
@@ -1369,7 +1381,7 @@
     },
     {
       "id": "LTC-0068",
-      "source_line": 1119,
+      "source_line": 1122,
       "legacy_title": "Core workflow installation accepts empty prior results on a fresh request",
       "audit_state": "covered",
       "test_refs": [
@@ -1381,7 +1393,7 @@
     },
     {
       "id": "LTC-0069",
-      "source_line": 1132,
+      "source_line": 1135,
       "legacy_title": "Chat messages contain prior conversation but leave the latest query in structured input",
       "audit_state": "covered",
       "test_refs": [
@@ -1393,7 +1405,7 @@
     },
     {
       "id": "LTC-0070",
-      "source_line": 1143,
+      "source_line": 1146,
       "legacy_title": "Conversation context omits entries explicitly excluded from the agent history",
       "audit_state": "covered",
       "test_refs": [
@@ -1405,7 +1417,7 @@
     },
     {
       "id": "LTC-0071",
-      "source_line": 1151,
+      "source_line": 1154,
       "legacy_title": "Conversation context filtering reaches the captured completion request",
       "audit_state": "covered",
       "test_refs": [
@@ -1421,7 +1433,7 @@
     },
     {
       "id": "LTC-0072",
-      "source_line": 1157,
+      "source_line": 1160,
       "legacy_title": "Reporter continuation request keeps selected context once and excludes hidden turns",
       "audit_state": "covered",
       "test_refs": [
@@ -1441,7 +1453,7 @@
     },
     {
       "id": "LTC-0073",
-      "source_line": 1179,
+      "source_line": 1182,
       "legacy_title": "Conversation view exposes the saved context inclusion state",
       "audit_state": "covered",
       "test_refs": [
@@ -1461,7 +1473,7 @@
     },
     {
       "id": "LTC-0074",
-      "source_line": 1186,
+      "source_line": 1189,
       "legacy_title": "Conversation context visibility is persisted under the session execution lock",
       "audit_state": "covered",
       "test_refs": [
@@ -1477,7 +1489,7 @@
     },
     {
       "id": "LTC-0075",
-      "source_line": 1193,
+      "source_line": 1196,
       "legacy_title": "Agent inputs outputs and workspace paths reject unsafe content",
       "audit_state": "covered",
       "test_refs": [
@@ -1505,7 +1517,7 @@
     },
     {
       "id": "LTC-0076",
-      "source_line": 1205,
+      "source_line": 1208,
       "legacy_title": "Workspace root and target checks use injected path security ports",
       "audit_state": "covered",
       "test_refs": [
@@ -1521,7 +1533,7 @@
     },
     {
       "id": "LTC-0077",
-      "source_line": 1220,
+      "source_line": 1223,
       "legacy_title": "Agent JSON parsing and formatting cover fences and configured widths",
       "audit_state": "covered",
       "test_refs": [
@@ -1541,7 +1553,7 @@
     },
     {
       "id": "LTC-0078",
-      "source_line": 1235,
+      "source_line": 1238,
       "legacy_title": "User JSON repair preserves recoverable properties and applies only after approval",
       "audit_state": "covered",
       "test_refs": [
@@ -1561,7 +1573,7 @@
     },
     {
       "id": "LTC-0079",
-      "source_line": 1264,
+      "source_line": 1267,
       "legacy_title": "Personal preset JSON repair restores schema and keeps valid presets",
       "audit_state": "covered",
       "test_refs": [
@@ -1581,7 +1593,7 @@
     },
     {
       "id": "LTC-0080",
-      "source_line": 1272,
+      "source_line": 1275,
       "legacy_title": "JSON metadata writes use an atomic store adapter and preserve existing values on failure",
       "audit_state": "covered",
       "test_refs": [
@@ -1597,7 +1609,7 @@
     },
     {
       "id": "LTC-0081",
-      "source_line": 1290,
+      "source_line": 1293,
       "legacy_title": "Project and session stores route directory operations through injected file ports",
       "audit_state": "covered",
       "test_refs": [
@@ -1613,7 +1625,7 @@
     },
     {
       "id": "LTC-0082",
-      "source_line": 1313,
+      "source_line": 1316,
       "legacy_title": "Workflow transitions cover matched fallback and invalid routes",
       "audit_state": "covered",
       "test_refs": [
@@ -1625,7 +1637,7 @@
     },
     {
       "id": "LTC-0083",
-      "source_line": 1331,
+      "source_line": 1334,
       "legacy_title": "Workspace diff operations round-trip and reject inconsistent bases",
       "audit_state": "covered",
       "test_refs": [
@@ -1641,7 +1653,7 @@
     },
     {
       "id": "LTC-0084",
-      "source_line": 1351,
+      "source_line": 1354,
       "legacy_title": "Workspace change batch rejects before applying any valid prefix",
       "audit_state": "covered",
       "test_refs": [
@@ -1653,7 +1665,7 @@
     },
     {
       "id": "LTC-0085",
-      "source_line": 1370,
+      "source_line": 1373,
       "legacy_title": "Multimodal message conversion maps supported media types",
       "audit_state": "covered",
       "test_refs": [
@@ -1673,7 +1685,7 @@
     },
     {
       "id": "LTC-0086",
-      "source_line": 1378,
+      "source_line": 1381,
       "legacy_title": "Local model media capabilities gate attached input deterministically",
       "audit_state": "covered",
       "test_refs": [
@@ -1689,7 +1701,7 @@
     },
     {
       "id": "LTC-0087",
-      "source_line": 1388,
+      "source_line": 1391,
       "legacy_title": "KoboldCpp token counting retries the exact message payload without lossy prompt conversion",
       "audit_state": "covered",
       "test_refs": [
@@ -1705,7 +1717,7 @@
     },
     {
       "id": "LTC-0088",
-      "source_line": 1401,
+      "source_line": 1404,
       "legacy_title": "Complex KoboldCpp workflow E2E checks execution and the final answer",
       "audit_state": "partial",
       "gap": "移行計画とデータ取込の12B実測で全ロール完走を確認した。移行計画では互換性・利用者・運用影響と実装資料不足、取込では実装資料不足の明示が不足し、成果物の意味上の受け入れ条件は未達。実測結果と再採点を維持して改善後に再評価する。",
@@ -1726,7 +1738,7 @@
     },
     {
       "id": "LTC-0089",
-      "source_line": 1418,
+      "source_line": 1421,
       "legacy_title": "KoboldCpp E2E removes only its synthetic project on success or failure",
       "audit_state": "covered",
       "test_refs": [
@@ -1750,7 +1762,7 @@
     },
     {
       "id": "LTC-0090",
-      "source_line": 1443,
+      "source_line": 1446,
       "legacy_title": "Live KoboldCpp measurements report reproducible model identity settings and timing",
       "audit_state": "covered",
       "test_refs": [
@@ -1766,7 +1778,7 @@
     },
     {
       "id": "LTC-0091",
-      "source_line": 1454,
+      "source_line": 1457,
       "legacy_title": "Successful live workflow E2E preserves its final answer and verified artifacts",
       "audit_state": "covered",
       "test_refs": [
@@ -1778,7 +1790,7 @@
     },
     {
       "id": "LTC-0092",
-      "source_line": 1463,
+      "source_line": 1466,
       "legacy_title": "Failed live workflow E2E preserves synthetic role results for diagnosis",
       "audit_state": "covered",
       "test_refs": [
@@ -1794,11 +1806,23 @@
     },
     {
       "id": "LTC-0093",
-      "source_line": 1481,
+      "source_line": 1484,
       "legacy_title": "Explicit artifact headings are validated before executor changes apply",
       "audit_state": "partial",
-      "gap": "明示成果物の構造と操作を検査し、途中のReviewerを越えて同一Core実行の確定操作をVerifierへ渡す。削除後に再作成されたパスも拒否する。Planner基準に加え、依頼と明示制約を常に証拠IDと照合する。依頼中の自由記述条件の分解と証拠の意味的正確さは未証明のためpartialを維持する。",
+      "gap": "明示成果物の構造と操作を検査し、途中のReviewerを越えて同一Core実行の確定操作をVerifierへ渡す。削除後に再作成されたパスも拒否する。Planner基準に加え、依頼と明示制約を常に証拠IDと照合する。日本語と英語の明示評価列挙を個別の成果物記述へ対応付ける。依頼中の自由記述条件の分解と証拠の意味的正確さは未証明のためpartialを維持する。",
       "test_refs": [
+        {
+          "path": "tests-node/domain/verification-criteria.test.js",
+          "title": "英語の成果物評価対象も列挙から抽出し、曖昧な列挙は扱わない"
+        },
+        {
+          "path": "tests-node/domain/workspace-artifact-contract.test.js",
+          "title": "英語の明示評価対象は本文の列挙や見出しだけでは満たさない"
+        },
+        {
+          "path": "tests-node/domain/workspace-artifact-contract.test.js",
+          "title": "英語の構造化評価は対象別の記述と失敗時の処理を要求する"
+        },
         {
           "path": "tests-node/domain/verification-criteria.test.js",
           "title": "Plannerが条件を省略しても依頼と明示制約を検証対象に残す"
@@ -1891,7 +1915,7 @@
     },
     {
       "id": "LTC-0094",
-      "source_line": 1538,
+      "source_line": 1541,
       "legacy_title": "Security reviewer summaries agree with structured high risk levels",
       "audit_state": "covered",
       "test_refs": [
@@ -1907,7 +1931,7 @@
     },
     {
       "id": "LTC-0095",
-      "source_line": 1549,
+      "source_line": 1552,
       "legacy_title": "Security reviewer summary mechanically reflects structured high risk without masking contradictions",
       "audit_state": "covered",
       "test_refs": [
@@ -1923,7 +1947,7 @@
     },
     {
       "id": "LTC-0096",
-      "source_line": 1562,
+      "source_line": 1565,
       "legacy_title": "Security reviewer rejects incomplete inline code in findings and required actions",
       "audit_state": "covered",
       "test_refs": [
@@ -1939,7 +1963,7 @@
     },
     {
       "id": "LTC-0097",
-      "source_line": 1573,
+      "source_line": 1576,
       "legacy_title": "Security reviewer evidence contract rejects invented quotes unsupported likelihood and conditional risk inflation",
       "audit_state": "covered",
       "test_refs": [
@@ -1967,7 +1991,7 @@
     },
     {
       "id": "LTC-0098",
-      "source_line": 1613,
+      "source_line": 1616,
       "legacy_title": "Security benchmark checks required positive-control finding semantics",
       "audit_state": "covered",
       "test_refs": [
@@ -1979,7 +2003,7 @@
     },
     {
       "id": "LTC-0099",
-      "source_line": 1626,
+      "source_line": 1629,
       "legacy_title": "Security benchmark rejects claims that its case rubric marks as prohibited",
       "audit_state": "covered",
       "test_refs": [
@@ -1991,7 +2015,7 @@
     },
     {
       "id": "LTC-0100",
-      "source_line": 1635,
+      "source_line": 1638,
       "legacy_title": "Observed request-controlled path traversal requires a mitigation",
       "audit_state": "covered",
       "test_refs": [
@@ -2011,7 +2035,7 @@
     },
     {
       "id": "LTC-0101",
-      "source_line": 1650,
+      "source_line": 1653,
       "legacy_title": "Security reviewer ellipsis citations normalize only to an exact bounded source excerpt",
       "audit_state": "covered",
       "test_refs": [
@@ -2023,7 +2047,7 @@
     },
     {
       "id": "LTC-0102",
-      "source_line": 1661,
+      "source_line": 1664,
       "legacy_title": "Security reviewer removes conditionally contradictory claims and preserves coherent checks",
       "audit_state": "covered",
       "test_refs": [
@@ -2035,7 +2059,7 @@
     },
     {
       "id": "LTC-0103",
-      "source_line": 1673,
+      "source_line": 1676,
       "legacy_title": "Security reviewer adds a transparent containment action for direct path traversal",
       "audit_state": "covered",
       "test_refs": [
@@ -2051,7 +2075,7 @@
     },
     {
       "id": "LTC-0104",
-      "source_line": 1688,
+      "source_line": 1691,
       "legacy_title": "Reporter cannot overstate criterion verification as complete correctness",
       "audit_state": "covered",
       "test_refs": [
@@ -2067,7 +2091,7 @@
     },
     {
       "id": "LTC-0105",
-      "source_line": 1716,
+      "source_line": 1719,
       "legacy_title": "Reporter final answer names verified changed files after a successful command",
       "audit_state": "covered",
       "test_refs": [
@@ -2083,7 +2107,7 @@
     },
     {
       "id": "LTC-0106",
-      "source_line": 1736,
+      "source_line": 1739,
       "legacy_title": "Reporter corrects a known Japanese monetary unit translation without changing unrelated words",
       "audit_state": "covered",
       "test_refs": [
@@ -2095,7 +2119,7 @@
     },
     {
       "id": "LTC-0107",
-      "source_line": 1745,
+      "source_line": 1748,
       "legacy_title": "Reporter final answer preserves deterministic command execution evidence",
       "audit_state": "covered",
       "test_refs": [
@@ -2111,7 +2135,7 @@
     },
     {
       "id": "LTC-0108",
-      "source_line": 1757,
+      "source_line": 1760,
       "legacy_title": "User-visible role summaries follow the configured output language",
       "audit_state": "covered",
       "test_refs": [
@@ -2127,7 +2151,7 @@
     },
     {
       "id": "LTC-0109",
-      "source_line": 1776,
+      "source_line": 1779,
       "legacy_title": "Reporter rejects incomplete inline code and fenced blocks but accepts completed examples",
       "audit_state": "covered",
       "test_refs": [
@@ -2143,7 +2167,7 @@
     },
     {
       "id": "LTC-0110",
-      "source_line": 1789,
+      "source_line": 1792,
       "legacy_title": "Reporter rejects answer-status placeholders and retries for the concrete result",
       "audit_state": "covered",
       "test_refs": [
@@ -2159,7 +2183,7 @@
     },
     {
       "id": "LTC-0111",
-      "source_line": 1823,
+      "source_line": 1826,
       "legacy_title": "Reporter preserves the Improver summary when its final answer omits the plan",
       "audit_state": "covered",
       "test_refs": [
@@ -2171,7 +2195,7 @@
     },
     {
       "id": "LTC-0112",
-      "source_line": 1836,
+      "source_line": 1839,
       "legacy_title": "Improver summaries state proposal status without claiming file application",
       "audit_state": "covered",
       "test_refs": [
@@ -2187,7 +2211,7 @@
     },
     {
       "id": "LTC-0113",
-      "source_line": 1850,
+      "source_line": 1853,
       "legacy_title": "Researcher rejects duplicated and task-summary-only findings",
       "audit_state": "covered",
       "test_refs": [
@@ -2207,7 +2231,7 @@
     },
     {
       "id": "LTC-0114",
-      "source_line": 1876,
+      "source_line": 1879,
       "legacy_title": "Reporter final answer carries the executed security review assessment",
       "audit_state": "covered",
       "test_refs": [
@@ -2227,7 +2251,7 @@
     },
     {
       "id": "LTC-0115",
-      "source_line": 1898,
+      "source_line": 1901,
       "legacy_title": "Reporter retries when the final answer omits executed security review evidence",
       "audit_state": "covered",
       "test_refs": [
@@ -2239,7 +2263,7 @@
     },
     {
       "id": "LTC-0116",
-      "source_line": 1909,
+      "source_line": 1912,
       "legacy_title": "Reporter fallback answers from verifier and reviewer records after repeated overclaims",
       "audit_state": "covered",
       "test_refs": [
@@ -2255,7 +2279,7 @@
     },
     {
       "id": "LTC-0117",
-      "source_line": 1929,
+      "source_line": 1932,
       "legacy_title": "Japanese Reporter fallback localizes shell injection evidence and actions",
       "audit_state": "covered",
       "test_refs": [
@@ -2267,7 +2291,7 @@
     },
     {
       "id": "LTC-0118",
-      "source_line": 1937,
+      "source_line": 1940,
       "legacy_title": "Explicit file creation requires a matching executor change",
       "audit_state": "covered",
       "test_refs": [
@@ -2311,7 +2335,7 @@
     },
     {
       "id": "LTC-0119",
-      "source_line": 2007,
+      "source_line": 2010,
       "legacy_title": "Read-only review reporter output keeps cited findings concise and states source preservation",
       "audit_state": "covered",
       "test_refs": [
@@ -2327,7 +2351,7 @@
     },
     {
       "id": "LTC-0120",
-      "source_line": 2024,
+      "source_line": 2027,
       "legacy_title": "Prompt boundaries use token counts instead of character thresholds",
       "audit_state": "covered",
       "test_refs": [
@@ -2343,7 +2367,7 @@
     },
     {
       "id": "LTC-0121",
-      "source_line": 2033,
+      "source_line": 2036,
       "legacy_title": "Model rejection diagnostics classify validation causes without retaining feedback text",
       "audit_state": "covered",
       "test_refs": [
@@ -2375,7 +2399,7 @@
     },
     {
       "id": "LTC-0122",
-      "source_line": 2043,
+      "source_line": 2046,
       "legacy_title": "Agent role and token behavior use injectable dependencies",
       "audit_state": "covered",
       "test_refs": [
@@ -2391,7 +2415,7 @@
     },
     {
       "id": "LTC-0123",
-      "source_line": 2169,
+      "source_line": 2172,
       "legacy_title": "KoboldCpp thinking preference is persisted independently of parameter presets",
       "audit_state": "covered",
       "test_refs": [
@@ -2407,7 +2431,7 @@
     },
     {
       "id": "LTC-0124",
-      "source_line": 2196,
+      "source_line": 2199,
       "legacy_title": "Context compression stops when a summary does not reduce tokens",
       "audit_state": "covered",
       "test_refs": [
@@ -2419,7 +2443,7 @@
     },
     {
       "id": "LTC-0125",
-      "source_line": 2211,
+      "source_line": 2214,
       "legacy_title": "Token-count calls record safe timing and failure diagnostics",
       "audit_state": "covered",
       "test_refs": [
@@ -2435,7 +2459,7 @@
     },
     {
       "id": "LTC-0126",
-      "source_line": 2232,
+      "source_line": 2235,
       "legacy_title": "Configurable workflow, context compression, and command harness",
       "audit_state": "covered",
       "test_refs": [
@@ -2455,7 +2479,7 @@
     },
     {
       "id": "LTC-0127",
-      "source_line": 2244,
+      "source_line": 2247,
       "legacy_title": "Execution configuration rejects invalid values before workflow work",
       "audit_state": "covered",
       "test_refs": [
@@ -2471,7 +2495,7 @@
     },
     {
       "id": "LTC-0128",
-      "source_line": 2257,
+      "source_line": 2260,
       "legacy_title": "Shared JSON, language, KoboldCpp, and report configuration",
       "audit_state": "covered",
       "test_refs": [
@@ -2491,7 +2515,7 @@
     },
     {
       "id": "LTC-0129",
-      "source_line": 2300,
+      "source_line": 2303,
       "legacy_title": "Role history projection preserves workflow labels and final answer expansion",
       "audit_state": "covered",
       "test_refs": [
@@ -2514,7 +2538,7 @@
     },
     {
       "id": "LTC-0130",
-      "source_line": 2312,
+      "source_line": 2315,
       "legacy_title": "Conversation projects role results and reporter response as separate items",
       "audit_state": "covered",
       "test_refs": [
@@ -2526,7 +2550,7 @@
     },
     {
       "id": "LTC-0131",
-      "source_line": 2335,
+      "source_line": 2338,
       "legacy_title": "Conversation display paging keeps the newest messages and preserves original indices",
       "audit_state": "covered",
       "test_refs": [
@@ -2553,7 +2577,7 @@
     },
     {
       "id": "LTC-0132",
-      "source_line": 2348,
+      "source_line": 2351,
       "legacy_title": "Markdown display parser preserves block structure and treats links and HTML as inert text",
       "audit_state": "covered",
       "test_refs": [
@@ -2569,7 +2593,7 @@
     },
     {
       "id": "LTC-0133",
-      "source_line": 2395,
+      "source_line": 2398,
       "legacy_title": "Open WebUI code block copying preserves only complete bounded fenced blocks",
       "audit_state": "covered",
       "test_refs": [
@@ -2585,7 +2609,7 @@
     },
     {
       "id": "LTC-0134",
-      "source_line": 2407,
+      "source_line": 2410,
       "legacy_title": "Conversation export serializes queries candidates and role results as CSV Markdown JSON JSONL and text",
       "audit_state": "covered",
       "test_refs": [
@@ -2609,7 +2633,7 @@
     },
     {
       "id": "LTC-0135",
-      "source_line": 2450,
+      "source_line": 2453,
       "legacy_title": "Session search finds titles active alternatives and role summaries without querying a model",
       "audit_state": "covered",
       "test_refs": [
@@ -2629,7 +2653,7 @@
     },
     {
       "id": "LTC-0136",
-      "source_line": 2462,
+      "source_line": 2465,
       "legacy_title": "Session search supports exact tag filters including untagged sessions",
       "audit_state": "covered",
       "test_refs": [
@@ -2645,7 +2669,7 @@
     },
     {
       "id": "LTC-0137",
-      "source_line": 2470,
+      "source_line": 2473,
       "legacy_title": "Session search combines tag project pinned archive and text filters before reading transcripts",
       "audit_state": "covered",
       "test_refs": [
@@ -2661,7 +2685,7 @@
     },
     {
       "id": "LTC-0138",
-      "source_line": 2489,
+      "source_line": 2492,
       "legacy_title": "Session search supports bounded full text OR quoted phrase and prefix wildcard syntax",
       "audit_state": "covered",
       "test_refs": [
@@ -2677,7 +2701,7 @@
     },
     {
       "id": "LTC-0139",
-      "source_line": 2497,
+      "source_line": 2500,
       "legacy_title": "Session search case mode matches body case exactly and excludes titles and tags",
       "audit_state": "covered",
       "test_refs": [
@@ -2689,7 +2713,7 @@
     },
     {
       "id": "LTC-0140",
-      "source_line": 2503,
+      "source_line": 2506,
       "legacy_title": "Session search syntax help is localized and attached to the real search control",
       "audit_state": "covered",
       "test_refs": [
@@ -2717,7 +2741,7 @@
     },
     {
       "id": "LTC-0141",
-      "source_line": 2508,
+      "source_line": 2511,
       "legacy_title": "Read-only related conversation search ranks visible entries without mutating workflow input",
       "audit_state": "covered",
       "test_refs": [
@@ -2737,7 +2761,7 @@
     },
     {
       "id": "LTC-0142",
-      "source_line": 2519,
+      "source_line": 2522,
       "legacy_title": "Related-history search is localized and uses an asynchronous local-only display route",
       "audit_state": "covered",
       "test_refs": [
@@ -2760,7 +2784,7 @@
     },
     {
       "id": "LTC-0143",
-      "source_line": 2524,
+      "source_line": 2527,
       "legacy_title": "Final answer narration reads normalized local text and can be stopped",
       "audit_state": "covered",
       "test_refs": [
@@ -2783,7 +2807,7 @@
     },
     {
       "id": "LTC-0144",
-      "source_line": 2544,
+      "source_line": 2547,
       "legacy_title": "Message translation is a localized asynchronous display action isolated from workflow execution",
       "audit_state": "covered",
       "test_refs": [
@@ -2803,7 +2827,7 @@
     },
     {
       "id": "LTC-0145",
-      "source_line": 2549,
+      "source_line": 2552,
       "legacy_title": "Related-history background worker rejects non-loopback embedding endpoints and releases its runspace",
       "audit_state": "covered",
       "test_refs": [
@@ -2839,7 +2863,7 @@
     },
     {
       "id": "LTC-0146",
-      "source_line": 2556,
+      "source_line": 2559,
       "legacy_title": "Message translation uses a validated local completion and keeps translation separate from source text",
       "audit_state": "covered",
       "test_refs": [
@@ -2859,7 +2883,7 @@
     },
     {
       "id": "LTC-0147",
-      "source_line": 2569,
+      "source_line": 2572,
       "legacy_title": "Session tags normalize persist and participate in local search",
       "audit_state": "covered",
       "test_refs": [
@@ -2875,7 +2899,7 @@
     },
     {
       "id": "LTC-0148",
-      "source_line": 2583,
+      "source_line": 2586,
       "legacy_title": "Session status and priority use closed values without changing activity time",
       "audit_state": "covered",
       "test_refs": [
@@ -2887,7 +2911,7 @@
     },
     {
       "id": "LTC-0149",
-      "source_line": 2591,
+      "source_line": 2594,
       "legacy_title": "Session status and priority controls are localized and update their session metadata",
       "audit_state": "covered",
       "test_refs": [
@@ -2903,7 +2927,7 @@
     },
     {
       "id": "LTC-0150",
-      "source_line": 2597,
+      "source_line": 2600,
       "legacy_title": "Session search GUI is localized debounced and routed through the presentation port",
       "audit_state": "covered",
       "test_refs": [
@@ -2930,7 +2954,7 @@
     },
     {
       "id": "LTC-0151",
-      "source_line": 2602,
+      "source_line": 2605,
       "legacy_title": "Conversation import converts SillyTavern chat JSONL into usable agent history",
       "audit_state": "covered",
       "test_refs": [
@@ -2946,7 +2970,7 @@
     },
     {
       "id": "LTC-0152",
-      "source_line": 2618,
+      "source_line": 2621,
       "legacy_title": "ChatGPT conversations.json import selects only the active message branch",
       "audit_state": "covered",
       "test_refs": [
@@ -2958,7 +2982,7 @@
     },
     {
       "id": "LTC-0153",
-      "source_line": 2635,
+      "source_line": 2638,
       "legacy_title": "Claude export import selects one chat and keeps only text content blocks",
       "audit_state": "covered",
       "test_refs": [
@@ -2970,7 +2994,7 @@
     },
     {
       "id": "LTC-0154",
-      "source_line": 2649,
+      "source_line": 2652,
       "legacy_title": "ChatbotUI v1 export import keeps ordered user and assistant messages",
       "audit_state": "covered",
       "test_refs": [
@@ -2982,7 +3006,7 @@
     },
     {
       "id": "LTC-0155",
-      "source_line": 2665,
+      "source_line": 2668,
       "legacy_title": "LibreChat JSON import selects a terminal lineage and ignores execution metadata",
       "audit_state": "covered",
       "test_refs": [
@@ -2998,7 +3022,7 @@
     },
     {
       "id": "LTC-0156",
-      "source_line": 2679,
+      "source_line": 2682,
       "legacy_title": "Open WebUI export import follows currentId ancestry and maps session metadata",
       "audit_state": "covered",
       "test_refs": [
@@ -3014,7 +3038,7 @@
     },
     {
       "id": "LTC-0157",
-      "source_line": 2698,
+      "source_line": 2701,
       "legacy_title": "SillyTavern import rejects non-boolean role flags before projecting message roles",
       "audit_state": "covered",
       "test_refs": [
@@ -3026,7 +3050,7 @@
     },
     {
       "id": "LTC-0158",
-      "source_line": 2704,
+      "source_line": 2707,
       "legacy_title": "Conversation import round-trips Ataraxia JSON and JSONL without duplicating reporter answers",
       "audit_state": "covered",
       "test_refs": [
@@ -3050,7 +3074,7 @@
     },
     {
       "id": "LTC-0159",
-      "source_line": 2715,
+      "source_line": 2718,
       "legacy_title": "Conversation import validates before creating and cleans up only its new empty session",
       "audit_state": "covered",
       "test_refs": [
@@ -3074,7 +3098,7 @@
     },
     {
       "id": "LTC-0160",
-      "source_line": 2734,
+      "source_line": 2737,
       "legacy_title": "Conversation import file reader accepts bounded UTF-8 and rejects directories and oversized files",
       "audit_state": "covered",
       "test_refs": [
@@ -3094,7 +3118,7 @@
     },
     {
       "id": "LTC-0161",
-      "source_line": 2745,
+      "source_line": 2748,
       "legacy_title": "Conversation import is project-scoped localized and connected to a selectable GUI session",
       "audit_state": "covered",
       "test_refs": [
@@ -3122,7 +3146,7 @@
     },
     {
       "id": "LTC-0162",
-      "source_line": 2750,
+      "source_line": 2753,
       "legacy_title": "KoboldCpp model sidecars do not override shared parameter settings",
       "audit_state": "covered",
       "test_refs": [
@@ -3138,7 +3162,7 @@
     },
     {
       "id": "LTC-0163",
-      "source_line": 2768,
+      "source_line": 2771,
       "legacy_title": "KoboldCpp launch configuration loads selected transcription and embedding models from the model directory",
       "audit_state": "covered",
       "test_refs": [
@@ -3154,7 +3178,7 @@
     },
     {
       "id": "LTC-0164",
-      "source_line": 2783,
+      "source_line": 2786,
       "legacy_title": "KoboldCpp connection profiles permit embeddings over either local chat protocol",
       "audit_state": "covered",
       "test_refs": [
@@ -3174,7 +3198,7 @@
     },
     {
       "id": "LTC-0165",
-      "source_line": 2791,
+      "source_line": 2794,
       "legacy_title": "Model inventory exposes only selected local companion formats through the filesystem port",
       "audit_state": "covered",
       "test_refs": [
@@ -3190,7 +3214,7 @@
     },
     {
       "id": "LTC-0166",
-      "source_line": 2797,
+      "source_line": 2800,
       "legacy_title": "Companion model selectors localize configure and persist only local relative model paths",
       "audit_state": "covered",
       "test_refs": [
@@ -3206,7 +3230,7 @@
     },
     {
       "id": "LTC-0167",
-      "source_line": 2802,
+      "source_line": 2805,
       "legacy_title": "Model parameter presets migrate and support isolated CRUD and switching",
       "audit_state": "covered",
       "test_refs": [
@@ -3226,7 +3250,7 @@
     },
     {
       "id": "LTC-0168",
-      "source_line": 2823,
+      "source_line": 2826,
       "legacy_title": "Model parameter presets reject malformed and duplicate structures",
       "audit_state": "covered",
       "test_refs": [
@@ -3242,7 +3266,7 @@
     },
     {
       "id": "LTC-0169",
-      "source_line": 2839,
+      "source_line": 2842,
       "legacy_title": "Open WebUI model imports preserve compatible local sampling settings only",
       "audit_state": "covered",
       "test_refs": [
@@ -3258,7 +3282,7 @@
     },
     {
       "id": "LTC-0170",
-      "source_line": 2854,
+      "source_line": 2857,
       "legacy_title": "LM Studio preset import keeps only checked portable generation parameters",
       "audit_state": "covered",
       "test_refs": [
@@ -3274,7 +3298,7 @@
     },
     {
       "id": "LTC-0171",
-      "source_line": 2865,
+      "source_line": 2868,
       "legacy_title": "Built-in model preset catalog is Git-managed and personal presets stay separate",
       "audit_state": "covered",
       "test_refs": [
@@ -3290,7 +3314,7 @@
     },
     {
       "id": "LTC-0172",
-      "source_line": 2889,
+      "source_line": 2892,
       "legacy_title": "KoboldCpp import migrates presets to user storage and keeps settings clean",
       "audit_state": "covered",
       "test_refs": [
@@ -3318,7 +3342,7 @@
     },
     {
       "id": "LTC-0173",
-      "source_line": 2916,
+      "source_line": 2919,
       "legacy_title": "KoboldCpp automatic build choice uses injected GPU names and falls back on probe errors",
       "audit_state": "covered",
       "test_refs": [
@@ -3334,7 +3358,7 @@
     },
     {
       "id": "LTC-0174",
-      "source_line": 2929,
+      "source_line": 2932,
       "legacy_title": "KoboldCpp installer verifies release downloads and always removes failed staging files",
       "audit_state": "covered",
       "test_refs": [
@@ -3354,7 +3378,7 @@
     },
     {
       "id": "LTC-0175",
-      "source_line": 2947,
+      "source_line": 2950,
       "legacy_title": "KoboldCpp startup uses injected process endpoint clock and sleep adapters",
       "audit_state": "covered",
       "test_refs": [
@@ -3370,7 +3394,7 @@
     },
     {
       "id": "LTC-0176",
-      "source_line": 2965,
+      "source_line": 2968,
       "legacy_title": "Conversation font scaling stays bounded and persists only accepted values",
       "audit_state": "covered",
       "test_refs": [
@@ -3386,7 +3410,7 @@
     },
     {
       "id": "LTC-0177",
-      "source_line": 2979,
+      "source_line": 2982,
       "legacy_title": "Conversation font scale is wired to localized GUI configuration persistence",
       "audit_state": "covered",
       "test_refs": [
@@ -3418,7 +3442,7 @@
     },
     {
       "id": "LTC-0178",
-      "source_line": 2989,
+      "source_line": 2992,
       "legacy_title": "Conversation width stays bounded and preserves font preferences",
       "audit_state": "covered",
       "test_refs": [
@@ -3442,7 +3466,7 @@
     },
     {
       "id": "LTC-0179",
-      "source_line": 3002,
+      "source_line": 3005,
       "legacy_title": "Conversation width reaches localized GUI and persisted configuration",
       "audit_state": "covered",
       "test_refs": [
@@ -3474,7 +3498,7 @@
     },
     {
       "id": "LTC-0180",
-      "source_line": 3012,
+      "source_line": 3015,
       "legacy_title": "Reduced motion preference is boolean and independent from conversation layout",
       "audit_state": "covered",
       "test_refs": [
@@ -3490,7 +3514,7 @@
     },
     {
       "id": "LTC-0181",
-      "source_line": 3024,
+      "source_line": 3027,
       "legacy_title": "Reduced motion is localized persisted and connected to animated GUI elements",
       "audit_state": "covered",
       "test_refs": [
@@ -3517,7 +3541,7 @@
     },
     {
       "id": "LTC-0182",
-      "source_line": 3035,
+      "source_line": 3038,
       "legacy_title": "Conversation auto-scroll preference is boolean persisted and independent from other display settings",
       "audit_state": "covered",
       "test_refs": [
@@ -3533,7 +3557,7 @@
     },
     {
       "id": "LTC-0183",
-      "source_line": 3048,
+      "source_line": 3051,
       "legacy_title": "Conversation auto-scroll preference is localized persisted and guards response layout scrolling",
       "audit_state": "covered",
       "test_refs": [
@@ -3560,7 +3584,7 @@
     },
     {
       "id": "LTC-0184",
-      "source_line": 3057,
+      "source_line": 3060,
       "legacy_title": "GUI themes provide modern portable light and dark palettes",
       "audit_state": "covered",
       "test_refs": [
@@ -3576,7 +3600,7 @@
     },
     {
       "id": "LTC-0185",
-      "source_line": 3126,
+      "source_line": 3129,
       "legacy_title": "GUI model parameter definitions enforce editable valid ranges",
       "audit_state": "covered",
       "test_refs": [
@@ -3592,7 +3616,7 @@
     },
     {
       "id": "LTC-0186",
-      "source_line": 3146,
+      "source_line": 3149,
       "legacy_title": "GUI model parameter spin values respect each step and limit",
       "audit_state": "covered",
       "test_refs": [
@@ -3619,14 +3643,14 @@
     },
     {
       "id": "LTC-0187",
-      "source_line": 3161,
+      "source_line": 3164,
       "legacy_title": "Model selection paths and slider properties support Windows PowerShell 5.1",
       "audit_state": "retired",
       "gap": "Windows PowerShell 5.1固有のpathとslider compatibility契約。GUI基盤はElectron/Nodeへ移行しPowerShell GUIは使用しないため現行の製品契約から除外。"
     },
     {
       "id": "LTC-0188",
-      "source_line": 3174,
+      "source_line": 3177,
       "legacy_title": "GUI model parameter editor state tracks loading dirty and save transitions",
       "audit_state": "covered",
       "test_refs": [
@@ -3657,14 +3681,14 @@
     },
     {
       "id": "LTC-0189",
-      "source_line": 3191,
+      "source_line": 3194,
       "legacy_title": "GUI model parameter callbacks retain state through PowerShell closures",
       "audit_state": "retired",
       "gap": "PowerShell closureに依存するCallback実装詳細であり、Node/Electronへ移行した現行GUIには適用されない。現行Rendererのイベント配線は別の操作契約で管理する。"
     },
     {
       "id": "LTC-0190",
-      "source_line": 3207,
+      "source_line": 3210,
       "legacy_title": "GUI KoboldCpp launch plan resolves paths and delegates sidecar and argument policies",
       "audit_state": "covered",
       "test_refs": [
@@ -3680,7 +3704,7 @@
     },
     {
       "id": "LTC-0191",
-      "source_line": 3224,
+      "source_line": 3227,
       "legacy_title": "GUI model parameters round-trip values and reject non-finite input",
       "audit_state": "covered",
       "test_refs": [
@@ -3700,7 +3724,7 @@
     },
     {
       "id": "LTC-0192",
-      "source_line": 3239,
+      "source_line": 3242,
       "legacy_title": "GUI model parameter persistence validates ports and stops after a failed store write",
       "audit_state": "covered",
       "test_refs": [
@@ -3723,7 +3747,7 @@
     },
     {
       "id": "LTC-0193",
-      "source_line": 3262,
+      "source_line": 3265,
       "legacy_title": "Generic conversation GUI supports reports and editing the last request",
       "audit_state": "covered",
       "test_refs": [
@@ -3774,7 +3798,7 @@
     },
     {
       "id": "LTC-0194",
-      "source_line": 3415,
+      "source_line": 3418,
       "legacy_title": "Conversation regeneration is restricted to the latest query and uses transactional resend",
       "audit_state": "covered",
       "test_refs": [
@@ -3813,7 +3837,7 @@
     },
     {
       "id": "LTC-0195",
-      "source_line": 3424,
+      "source_line": 3427,
       "legacy_title": "Dialogs use portable contracts and custom SVG rendering",
       "audit_state": "covered",
       "test_refs": [
@@ -3829,7 +3853,7 @@
     },
     {
       "id": "LTC-0196",
-      "source_line": 3458,
+      "source_line": 3461,
       "legacy_title": "Dialog path adapter filters and resolves entries without WPF",
       "audit_state": "covered",
       "test_refs": [
@@ -3860,7 +3884,7 @@
     },
     {
       "id": "LTC-0197",
-      "source_line": 3473,
+      "source_line": 3476,
       "legacy_title": "Conversation store replaces the latest request and branches cleanly",
       "audit_state": "covered",
       "test_refs": [
@@ -3876,7 +3900,7 @@
     },
     {
       "id": "LTC-0198",
-      "source_line": 3487,
+      "source_line": 3490,
       "legacy_title": "Conversation store uses injected persistence and clock",
       "audit_state": "covered",
       "test_refs": [
@@ -3896,7 +3920,7 @@
     },
     {
       "id": "LTC-0199",
-      "source_line": 3499,
+      "source_line": 3502,
       "legacy_title": "Conversation contract migrates versionless data and rejects unknown versions or malformed entry collections",
       "audit_state": "covered",
       "test_refs": [
@@ -3916,7 +3940,7 @@
     },
     {
       "id": "LTC-0200",
-      "source_line": 3513,
+      "source_line": 3516,
       "legacy_title": "Conversation contract validates response candidate uniqueness and active candidate references",
       "audit_state": "covered",
       "test_refs": [
@@ -3932,7 +3956,7 @@
     },
     {
       "id": "LTC-0201",
-      "source_line": 3525,
+      "source_line": 3528,
       "legacy_title": "Conversation generation metadata is bounded typed and reproducible",
       "audit_state": "covered",
       "test_refs": [
@@ -3948,7 +3972,7 @@
     },
     {
       "id": "LTC-0202",
-      "source_line": 3534,
+      "source_line": 3537,
       "legacy_title": "Response duration is bounded persisted and shown only for the active candidate",
       "audit_state": "covered",
       "test_refs": [
@@ -3980,7 +4004,7 @@
     },
     {
       "id": "LTC-0203",
-      "source_line": 3547,
+      "source_line": 3550,
       "legacy_title": "Conversation timestamps display in the local timezone without changing saved UTC values",
       "audit_state": "covered",
       "test_refs": [
@@ -4011,7 +4035,7 @@
     },
     {
       "id": "LTC-0204",
-      "source_line": 3558,
+      "source_line": 3561,
       "legacy_title": "Conversation contract rejects duplicate or malformed persisted entry IDs and keeps missing legacy IDs readable",
       "audit_state": "covered",
       "test_refs": [
@@ -4031,7 +4055,7 @@
     },
     {
       "id": "LTC-0205",
-      "source_line": 3570,
+      "source_line": 3573,
       "legacy_title": "Conversation contract requires typed entry fields while retaining extensible kinds and properties",
       "audit_state": "covered",
       "test_refs": [
@@ -4051,7 +4075,7 @@
     },
     {
       "id": "LTC-0206",
-      "source_line": 3586,
+      "source_line": 3589,
       "legacy_title": "Conversation entries preserve stable ids and ancestry through edits branches and export round trips",
       "audit_state": "covered",
       "test_refs": [
@@ -4083,7 +4107,7 @@
     },
     {
       "id": "LTC-0207",
-      "source_line": 3599,
+      "source_line": 3602,
       "legacy_title": "A selected conversation query can be edited without changing adjacent history",
       "audit_state": "covered",
       "test_refs": [
@@ -4095,7 +4119,7 @@
     },
     {
       "id": "LTC-0208",
-      "source_line": 3609,
+      "source_line": 3612,
       "legacy_title": "Local response feedback targets one immutable candidate and can be cleared",
       "audit_state": "covered",
       "test_refs": [
@@ -4111,7 +4135,7 @@
     },
     {
       "id": "LTC-0209",
-      "source_line": 3626,
+      "source_line": 3629,
       "legacy_title": "Temporary side chat copies only selected complete visible turns into volatile context",
       "audit_state": "covered",
       "test_refs": [
@@ -4127,7 +4151,7 @@
     },
     {
       "id": "LTC-0210",
-      "source_line": 3642,
+      "source_line": 3645,
       "legacy_title": "Temporary chat retains only bounded volatile turns and uses an injected local completion",
       "audit_state": "covered",
       "test_refs": [
@@ -4147,7 +4171,7 @@
     },
     {
       "id": "LTC-0211",
-      "source_line": 3655,
+      "source_line": 3658,
       "legacy_title": "Temporary chat is reachable from the shared GUI and cannot persist or start a workflow",
       "audit_state": "covered",
       "test_refs": [
@@ -4180,7 +4204,7 @@
     },
     {
       "id": "LTC-0212",
-      "source_line": 3660,
+      "source_line": 3663,
       "legacy_title": "Temporary side chat is a session-scoped local context fork with no saved effects",
       "audit_state": "covered",
       "test_refs": [
@@ -4217,7 +4241,7 @@
     },
     {
       "id": "LTC-0213",
-      "source_line": 3665,
+      "source_line": 3668,
       "legacy_title": "Imported response candidates switch transcript text without requiring a turn snapshot",
       "audit_state": "covered",
       "test_refs": [
@@ -4244,7 +4268,7 @@
     },
     {
       "id": "LTC-0214",
-      "source_line": 3673,
+      "source_line": 3676,
       "legacy_title": "GUI candidate selection reloads task state only for snapshot-backed responses",
       "audit_state": "covered",
       "test_refs": [
@@ -4280,7 +4304,7 @@
     },
     {
       "id": "LTC-0215",
-      "source_line": 3678,
+      "source_line": 3681,
       "legacy_title": "Named checkpoints are localized routed and confirmed before session restoration",
       "audit_state": "covered",
       "test_refs": [
@@ -4312,7 +4336,7 @@
     },
     {
       "id": "LTC-0216",
-      "source_line": 3686,
+      "source_line": 3689,
       "legacy_title": "Conversation branch preserves its source and truncates only the new branch after the fork point",
       "audit_state": "covered",
       "test_refs": [
@@ -4328,7 +4352,7 @@
     },
     {
       "id": "LTC-0217",
-      "source_line": 3700,
+      "source_line": 3703,
       "legacy_title": "Conversation branch persistence uses injected storage and clock",
       "audit_state": "covered",
       "test_refs": [
@@ -4344,7 +4368,7 @@
     },
     {
       "id": "LTC-0218",
-      "source_line": 3711,
+      "source_line": 3714,
       "legacy_title": "GUI request persistence commits related files or compensates partial writes",
       "audit_state": "covered",
       "test_refs": [
@@ -4360,7 +4384,7 @@
     },
     {
       "id": "LTC-0219",
-      "source_line": 3753,
+      "source_line": 3756,
       "legacy_title": "GUI request transaction journals are preserved instead of automatically repaired",
       "audit_state": "covered",
       "test_refs": [
@@ -4376,7 +4400,7 @@
     },
     {
       "id": "LTC-0220",
-      "source_line": 3760,
+      "source_line": 3763,
       "legacy_title": "GUI request submission uses the transactional persistence application",
       "audit_state": "covered",
       "smoke_refs": [
@@ -4399,7 +4423,7 @@
     },
     {
       "id": "LTC-0221",
-      "source_line": 3769,
+      "source_line": 3772,
       "legacy_title": "Session creation uses injected filesystem clock and identifier",
       "audit_state": "covered",
       "test_refs": [
@@ -4415,7 +4439,7 @@
     },
     {
       "id": "LTC-0222",
-      "source_line": 3796,
+      "source_line": 3799,
       "legacy_title": "Allowlisted command execution uses an injected process runner",
       "audit_state": "covered",
       "test_refs": [
@@ -4431,7 +4455,7 @@
     },
     {
       "id": "LTC-0223",
-      "source_line": 3811,
+      "source_line": 3814,
       "legacy_title": "Local commands require task-scoped approval and reject a batch before side effects",
       "audit_state": "covered",
       "test_refs": [
@@ -4447,7 +4471,7 @@
     },
     {
       "id": "LTC-0224",
-      "source_line": 3836,
+      "source_line": 3839,
       "legacy_title": "Agent harness command policy rejects unsafe edits before persistence",
       "audit_state": "covered",
       "test_refs": [
@@ -4463,7 +4487,7 @@
     },
     {
       "id": "LTC-0225",
-      "source_line": 3861,
+      "source_line": 3864,
       "legacy_title": "Reporter continuation resumes only from a completed final answer",
       "audit_state": "covered",
       "test_refs": [
@@ -4479,7 +4503,7 @@
     },
     {
       "id": "LTC-0226",
-      "source_line": 3879,
+      "source_line": 3882,
       "legacy_title": "Process runner port validates adapters and keeps results deterministic",
       "audit_state": "covered",
       "test_refs": [
@@ -4495,7 +4519,7 @@
     },
     {
       "id": "LTC-0227",
-      "source_line": 3897,
+      "source_line": 3900,
       "legacy_title": "Task execution lock rejects concurrent writers and releases cleanly",
       "audit_state": "covered",
       "test_refs": [
@@ -4511,7 +4535,7 @@
     },
     {
       "id": "LTC-0228",
-      "source_line": 3916,
+      "source_line": 3919,
       "legacy_title": "Conversation view shows queries without labels and expands only the latest report",
       "audit_state": "covered",
       "test_refs": [
@@ -4538,7 +4562,7 @@
     },
     {
       "id": "LTC-0229",
-      "source_line": 3934,
+      "source_line": 3937,
       "legacy_title": "Conversation turn status transitions use an expected current state",
       "audit_state": "covered",
       "test_refs": [
@@ -4554,7 +4578,7 @@
     },
     {
       "id": "LTC-0230",
-      "source_line": 3943,
+      "source_line": 3946,
       "legacy_title": "Conversation regeneration validates the latest unchanged user query before sending",
       "audit_state": "covered",
       "test_refs": [
@@ -4577,7 +4601,7 @@
     },
     {
       "id": "LTC-0231",
-      "source_line": 3956,
+      "source_line": 3959,
       "legacy_title": "Conversation branching validates any unchanged user query before creating a session",
       "audit_state": "covered",
       "test_refs": [
@@ -4597,7 +4621,7 @@
     },
     {
       "id": "LTC-0232",
-      "source_line": 3966,
+      "source_line": 3969,
       "legacy_title": "Historical-query branch action copies an isolated session snapshot and localizes its context menu",
       "audit_state": "covered",
       "test_refs": [
@@ -4629,7 +4653,7 @@
     },
     {
       "id": "LTC-0233",
-      "source_line": 3975,
+      "source_line": 3978,
       "legacy_title": "Session hover previews are lazy localized bounded and read-only",
       "audit_state": "covered",
       "test_refs": [
@@ -4649,17 +4673,25 @@
     },
     {
       "id": "LTC-0234",
-      "source_line": 3980,
+      "source_line": 3983,
       "legacy_title": "SVG geometry parser is pure and conversation view accepts icon data",
       "audit_state": "retired",
       "gap": "旧WPF向けSVG geometry parserを直接使う画面実装は廃止され、ElectronはSVG asset参照を共有UIへ渡す。Path geometry解析は現行製品契約ではない。"
     },
     {
       "id": "LTC-0235",
-      "source_line": 3993,
+      "source_line": 3996,
       "legacy_title": "GUI application models resolve session paths and process updates without WPF",
       "audit_state": "partial",
       "test_refs": [
+        {
+          "path": "tests-node/platform/koboldcpp-process-port.test.js",
+          "title": "準備確認は接続先別の時間と状態だけを返し応答本文を公開しない"
+        },
+        {
+          "path": "tests-node/application/koboldcpp-process-application.test.js",
+          "title": "起動診断は許可した接続先別の時間と状態だけをログへ渡す"
+        },
         {
           "path": "tests-node/platform/koboldcpp-process-port.test.js",
           "title": "モデル風の応答だけを返す別サービスと保護モデルは準備完了にしない"
@@ -4723,6 +4755,14 @@
         {
           "path": "tests-node/electron/session-selection-list-refresh-failure.test.js",
           "title": "Session切替直後に旧会話を消し、履歴読込中は送信を無効にする"
+        },
+        {
+          "path": "tests-node/electron/session-summary-menu-focus.test.js",
+          "title": "要約編集を閉じた後の復帰先は非表示になるメニュー項目ではなく操作ボタン"
+        },
+        {
+          "path": "tests-node/electron/session-summary-menu-focus.test.js",
+          "title": "要約ダイアログをキャンセルした後の実フォーカス復帰を非表示検査の合否に含める"
         }
       ],
       "smoke_refs": [
@@ -4732,11 +4772,11 @@
           "gate": "koboldcppUnexpectedExitVisible"
         }
       ],
-      "gap": "Session path・KoboldCpp状態・分岐一覧・プレビューを検証した。実行中Workflowや未復旧journal中の改名は拒否する。既定Project改名時の設定参照更新と、保存失敗時の名前復元・復元失敗通知を追加した。旧GUIの全有効化経路との同等性照合は継続する。旧stdout/stderr一時ファイル方式は現行では使用しない。"
+      "gap": "Session path・KoboldCpp状態・分岐一覧・プレビューを検証した。準備確認の接続先別時間・状態を本文を含めずログへ渡す。実行中Workflowや未復旧journal中の改名は拒否する。既定Project改名時の設定参照更新と、保存失敗時の名前復元・復元失敗通知を追加した。旧GUIの全有効化経路との同等性照合は継続する。旧stdout/stderr一時ファイル方式は現行では使用しない。"
     },
     {
       "id": "LTC-0236",
-      "source_line": 4115,
+      "source_line": 4118,
       "legacy_title": "GUI startup refresh handles saved models and absent projects safely",
       "audit_state": "covered",
       "test_refs": [
@@ -4768,7 +4808,7 @@
     },
     {
       "id": "LTC-0237",
-      "source_line": 4123,
+      "source_line": 4126,
       "legacy_title": "GUI startup plan handles relaunch arguments and splash policy without WPF",
       "audit_state": "covered",
       "test_refs": [
@@ -4803,7 +4843,7 @@
     },
     {
       "id": "LTC-0238",
-      "source_line": 4140,
+      "source_line": 4143,
       "legacy_title": "GUI instance identity is stable per config and differs across configs",
       "audit_state": "covered",
       "test_refs": [
@@ -4823,7 +4863,7 @@
     },
     {
       "id": "LTC-0239",
-      "source_line": 4152,
+      "source_line": 4155,
       "legacy_title": "GUI errors are logged with source details without modal dialogs",
       "audit_state": "covered",
       "test_refs": [
@@ -4839,7 +4879,7 @@
     },
     {
       "id": "LTC-0240",
-      "source_line": 4175,
+      "source_line": 4178,
       "legacy_title": "Startup diagnostics collect only bounded Ataraxia logs into a repair bundle",
       "audit_state": "covered",
       "test_refs": [
@@ -4859,7 +4899,7 @@
     },
     {
       "id": "LTC-0241",
-      "source_line": 4196,
+      "source_line": 4199,
       "legacy_title": "Workflow diagnostics append structured process events without query text",
       "audit_state": "covered",
       "test_refs": [
@@ -4875,7 +4915,7 @@
     },
     {
       "id": "LTC-0242",
-      "source_line": 4208,
+      "source_line": 4211,
       "legacy_title": "Workflow diagnosis uses the Electron migration target and protects private data",
       "audit_state": "covered",
       "test_refs": [
@@ -4891,7 +4931,7 @@
     },
     {
       "id": "LTC-0243",
-      "source_line": 4217,
+      "source_line": 4220,
       "legacy_title": "Theme selection failures are logged without escaping the GUI event",
       "audit_state": "covered",
       "test_refs": [
@@ -4922,7 +4962,7 @@
     },
     {
       "id": "LTC-0244",
-      "source_line": 4224,
+      "source_line": 4227,
       "legacy_title": "GUI localized presentation model resolves labels and theme options",
       "audit_state": "covered",
       "test_refs": [
@@ -4949,21 +4989,21 @@
     },
     {
       "id": "LTC-0245",
-      "source_line": 4232,
+      "source_line": 4235,
       "legacy_title": "GUI screen state initializes and resets task-scoped workflow state",
       "audit_state": "retired",
       "gap": "task_path・editingなどTask単位のWPF画面状態モデルはSession中心のElectron画面へ移行して存在しない。Project展開や最近のSession等はDOM操作と個別機能で扱うため、旧ScreenState集約契約は維持しない。"
     },
     {
       "id": "LTC-0246",
-      "source_line": 4244,
+      "source_line": 4247,
       "legacy_title": "GUI process state tracks output cursor role and terminal transitions",
       "audit_state": "retired",
       "gap": "PowerShell子プロセスの出力行cursor・current_role・exit_codeを保持するGUI stateは、Renderer内でWorkflowを実行するElectron構成には存在しない。各role結果の表示とSession実行中状態は別の現行契約として扱う。"
     },
     {
       "id": "LTC-0247",
-      "source_line": 4260,
+      "source_line": 4263,
       "legacy_title": "GUI process application coordinates polling completion and rollback intent",
       "audit_state": "covered",
       "test_refs": [
@@ -4995,7 +5035,7 @@
     },
     {
       "id": "LTC-0248",
-      "source_line": 4292,
+      "source_line": 4295,
       "legacy_title": "Failed GUI turn recovery rolls back the run before restoring the base snapshot",
       "audit_state": "covered",
       "test_refs": [
@@ -5011,7 +5051,7 @@
     },
     {
       "id": "LTC-0249",
-      "source_line": 4313,
+      "source_line": 4316,
       "legacy_title": "Failed non-Reporter turn restores partial workspace changes and preserves the failed request",
       "audit_state": "covered",
       "test_refs": [
@@ -5038,14 +5078,14 @@
     },
     {
       "id": "LTC-0250",
-      "source_line": 4340,
+      "source_line": 4343,
       "legacy_title": "GUI process adapter validates external process requests before launch",
       "audit_state": "retired",
       "gap": "汎用GUIからAgentを外部PowerShellプロセスとして起動する要求検査はElectron移行で廃止された。KoboldCppの子プロセスは独立した専用Application／Adapter契約で検証する。"
     },
     {
       "id": "LTC-0251",
-      "source_line": 4365,
+      "source_line": 4368,
       "legacy_title": "KoboldCpp startup failures preserve exit code and captured diagnostics",
       "audit_state": "partial",
       "test_refs": [
@@ -5102,7 +5142,7 @@
     },
     {
       "id": "LTC-0252",
-      "source_line": 4372,
+      "source_line": 4375,
       "legacy_title": "GUI navigation model resolves settings and conversation visibility",
       "audit_state": "covered",
       "test_refs": [
@@ -5118,7 +5158,7 @@
     },
     {
       "id": "LTC-0253",
-      "source_line": 4383,
+      "source_line": 4386,
       "legacy_title": "Settings search deterministically jumps to an applicable group",
       "audit_state": "covered",
       "test_refs": [
@@ -5134,7 +5174,7 @@
     },
     {
       "id": "LTC-0254",
-      "source_line": 4387,
+      "source_line": 4390,
       "legacy_title": "GUI window shortcuts map only explicit local key combinations",
       "audit_state": "covered",
       "test_refs": [
@@ -5146,7 +5186,7 @@
     },
     {
       "id": "LTC-0255",
-      "source_line": 4399,
+      "source_line": 4402,
       "legacy_title": "GUI window shortcut use case routes sessions and search without UI dependencies",
       "audit_state": "covered",
       "test_refs": [
@@ -5169,7 +5209,7 @@
     },
     {
       "id": "LTC-0256",
-      "source_line": 4414,
+      "source_line": 4417,
       "legacy_title": "WPF localized presentation adapter applies neutral labels and theme choices",
       "audit_state": "partial",
       "test_refs": [
@@ -5192,13 +5232,29 @@
         {
           "path": "tests-node/electron/english-locale-smoke-contract.test.js",
           "title": "英語GUI smokeは全設定タブの表示名と選択先を実画面で確認する"
+        },
+        {
+          "path": "tests-node/electron/external-data-presentation.test.js",
+          "title": "外部データの警告は選択言語で表示し本文と識別子は変更しない"
+        },
+        {
+          "path": "tests-node/electron/english-locale-smoke-contract.test.js",
+          "title": "英語GUIスモークはOpenAPI応答の挿入と未検証警告を実操作で検査する"
+        },
+        {
+          "path": "tests-node/electron/localized-control-state.test.js",
+          "title": "設定ラベルの同じ原文をキーで区別し、検索の案内とアクセシブル名だけを翻訳する"
+        },
+        {
+          "path": "tests-node/electron/localized-control-state.test.js",
+          "title": "設定ラベルの翻訳欠落を黙って受け入れない"
         }
       ],
-      "gap": "旧WPFの中立ラベル・ツールチップ86キーについて、現行翻訳結果と英語辞書の完全一致および書式引数を検査する。Core設定の英語表記を辞書に統一した。現行8設定タブはキーで結線し英語GUIで確認した。旧操作と現行画面の全状態の対応は未完了。"
+      "gap": "旧WPFの中立ラベル・ツールチップ86キーについて、現行翻訳結果と英語辞書の完全一致および書式引数を検査する。Core設定の英語表記を辞書に統一した。現行8設定タブ、MCP外部データ警告、OpenAPI応答の英語警告と挿入を英語GUIで確認した。旧操作と現行画面の全状態の対応は未完了。"
     },
     {
       "id": "LTC-0257",
-      "source_line": 4435,
+      "source_line": 4441,
       "legacy_title": "GUI input layout model calculates bounded multiline height",
       "audit_state": "covered",
       "test_refs": [
@@ -5217,7 +5273,7 @@
     },
     {
       "id": "LTC-0258",
-      "source_line": 4443,
+      "source_line": 4449,
       "legacy_title": "Composer keyboard shortcut submits only on Ctrl Enter",
       "audit_state": "covered",
       "test_refs": [
@@ -5244,7 +5300,7 @@
     },
     {
       "id": "LTC-0259",
-      "source_line": 4455,
+      "source_line": 4461,
       "legacy_title": "Markdown composer shortcuts format selected text without sending it",
       "audit_state": "covered",
       "test_refs": [
@@ -5260,28 +5316,28 @@
     },
     {
       "id": "LTC-0260",
-      "source_line": 4472,
+      "source_line": 4478,
       "legacy_title": "GUI view port separates presentation updates from the UI framework",
       "audit_state": "retired",
       "gap": "旧WPFのViewPort抽象はElectronのRenderer DOM・Preload IPC・Main Adapter境界へ置換された。旧Port API自体を移植せず、各操作のDOM終状態とIPC契約を現行suiteで検証する。"
     },
     {
       "id": "LTC-0261",
-      "source_line": 4570,
+      "source_line": 4576,
       "legacy_title": "Legacy PowerShell launcher contract is retired in favor of the Electron distribution",
       "audit_state": "retired",
       "gap": "旧C# launcherとルートAtaraxia.exeの生成契約はElectron配布方式へ移行し、ユーザーはPowerShell版を使用しないと明示している。Electron配布物の起動確認は別のMIG-07受け入れ条件で扱う。"
     },
     {
       "id": "LTC-0262",
-      "source_line": 4574,
+      "source_line": 4580,
       "legacy_title": "Dual PowerShell test entry point covers PowerShell 7 and Windows PowerShell 5.1",
       "audit_state": "retired",
       "gap": "製品の実行基盤はElectron/Node.jsへ移行し、PowerShell旧版は使用しないという利用者指示により、Windows PowerShell 5.1 launcher互換レーンと二重実行wrapperを廃止した。Windows CIはPowerShell 7で移行参照suiteだけを実行し、Node通常suiteとリンク専用suiteはそれぞれnpmの専用laneで実行する。"
     },
     {
       "id": "LTC-0263",
-      "source_line": 4580,
+      "source_line": 4586,
       "legacy_title": "Default unit suite does not launch the GUI executable",
       "audit_state": "covered",
       "test_refs": [
@@ -5297,35 +5353,35 @@
     },
     {
       "id": "LTC-0264",
-      "source_line": 4590,
+      "source_line": 4596,
       "legacy_title": "WPF control emulation is isolated and never displays windows",
       "audit_state": "retired",
       "gap": "WPFコントロールをSTA実体化する旧テスト機構はElectron移行で廃止された。Node通常suiteはヘッドレス契約を実行し、実ウィンドウ検証は明示GUI smokeへ分離するため、WPF固有の非表示Window方式は維持しない。"
     },
     {
       "id": "LTC-0265",
-      "source_line": 4597,
+      "source_line": 4603,
       "legacy_title": "GUI presentation suite automatically runs hidden STA interaction tests",
       "audit_state": "retired",
       "gap": "旧presentation suiteはWPF/STAの隠しWindow操作を集約していたが、現行GUIはElectron/Chromiumであり当該suiteは存在しない。Node通常suiteと明示Electron GUI smokeを別ゲートとして使う。"
     },
     {
       "id": "LTC-0266",
-      "source_line": 4602,
+      "source_line": 4608,
       "legacy_title": "GUI window view is valid XAML and retains presentation control contracts",
       "audit_state": "retired",
       "gap": "WPF XAMLのWindow定義は現行ElectronのHTML Rendererへ置換済みであり、XAML構文・名前付きWPFコントロール契約は対象外。現行のHTML共有コントロール契約とElectron GUI smokeを利用する。"
     },
     {
       "id": "LTC-0267",
-      "source_line": 4633,
+      "source_line": 4639,
       "legacy_title": "GUI splash view is valid standalone XAML",
       "audit_state": "retired",
       "gap": "WPF standalone XAML splash viewはElectron移行後の起動画面に存在しない旧基盤資産であり、復元要件がないため廃止対象。現行のElectron起動WindowをGUI smokeで検証する。"
     },
     {
       "id": "LTC-0268",
-      "source_line": 4641,
+      "source_line": 4647,
       "legacy_title": "GUIポップアップとツールチップは共通描画契約を使う",
       "audit_state": "partial",
       "smoke_refs": [
@@ -5341,6 +5397,10 @@
         }
       ],
       "test_refs": [
+        {
+          "path": "tests-node/electron/tooltip-host-lifecycle.test.js",
+          "title": "ツールチップはモーダルとポップオーバーの閉鎖時に共有層と元の説明参照へ戻る"
+        },
         {
           "path": "tests-node/electron/ui-polish-contract.test.js",
           "title": "会話とプロジェクトのコンテキストメニューは共通の面と操作状態の描画規則を使う"
@@ -5362,7 +5422,7 @@
     },
     {
       "id": "LTC-0269",
-      "source_line": 4651,
+      "source_line": 4657,
       "legacy_title": "Every built-in role has an SVG icon in report headings",
       "audit_state": "covered",
       "test_refs": [
@@ -5381,14 +5441,14 @@
     },
     {
       "id": "LTC-0270",
-      "source_line": 4667,
+      "source_line": 4673,
       "legacy_title": "New project dialog requests wait until an active workflow finishes",
       "audit_state": "retired",
       "gap": "旧WPFは共有UIスレッド上で作成要求を待機させた。ElectronではProject作成とSession単位のWorkflow実行を独立させる設計であり、全Project作成を直列待機させる契約は移行対象にしない。"
     },
     {
       "id": "LTC-0271",
-      "source_line": 4674,
+      "source_line": 4680,
       "legacy_title": "Project drawer operations create, switch, list, and rename safely",
       "audit_state": "covered",
       "test_refs": [
@@ -5419,7 +5479,7 @@
     },
     {
       "id": "LTC-0272",
-      "source_line": 4698,
+      "source_line": 4704,
       "legacy_title": "Project names and resolved paths enforce lexical boundaries",
       "audit_state": "covered",
       "test_refs": [
@@ -5439,7 +5499,7 @@
     },
     {
       "id": "LTC-0273",
-      "source_line": 4708,
+      "source_line": 4714,
       "legacy_title": "Session title validation rejects unsafe values without changing metadata",
       "audit_state": "covered",
       "test_refs": [
@@ -5455,7 +5515,7 @@
     },
     {
       "id": "LTC-0274",
-      "source_line": 4723,
+      "source_line": 4729,
       "legacy_title": "Default workspace filesystem adapter lists and reads workspace files",
       "audit_state": "covered",
       "test_refs": [
@@ -5467,7 +5527,7 @@
     },
     {
       "id": "LTC-0275",
-      "source_line": 4729,
+      "source_line": 4735,
       "legacy_title": "Empty workspace collections remain arrays in the Core input schema",
       "audit_state": "covered",
       "test_refs": [
@@ -5479,7 +5539,7 @@
     },
     {
       "id": "LTC-0276",
-      "source_line": 4750,
+      "source_line": 4756,
       "legacy_title": "Large workspace documents supply ranked local references without changing workspace snapshots",
       "audit_state": "covered",
       "test_refs": [
@@ -5495,7 +5555,7 @@
     },
     {
       "id": "LTC-0277",
-      "source_line": 4758,
+      "source_line": 4764,
       "legacy_title": "Explicit document attachments are bounded workspace references with provenance",
       "audit_state": "covered",
       "test_refs": [
@@ -5511,7 +5571,7 @@
     },
     {
       "id": "LTC-0278",
-      "source_line": 4771,
+      "source_line": 4777,
       "legacy_title": "PDF reference extraction validates text pages and preserves page provenance",
       "audit_state": "covered",
       "test_refs": [
@@ -5527,7 +5587,7 @@
     },
     {
       "id": "LTC-0279",
-      "source_line": 4778,
+      "source_line": 4784,
       "legacy_title": "EPUB reference extraction follows spine order and enforces expanded content limits",
       "audit_state": "covered",
       "test_refs": [
@@ -5543,7 +5603,7 @@
     },
     {
       "id": "LTC-0280",
-      "source_line": 4789,
+      "source_line": 4795,
       "legacy_title": "Workspace media discovery enforces type size and ignored directory limits",
       "audit_state": "covered",
       "test_refs": [
@@ -5571,7 +5631,7 @@
     },
     {
       "id": "LTC-0281",
-      "source_line": 4831,
+      "source_line": 4837,
       "legacy_title": "Explicit request media paths reach Agent workspace context",
       "audit_state": "covered",
       "test_refs": [
@@ -5614,7 +5674,7 @@
     },
     {
       "id": "LTC-0282",
-      "source_line": 4836,
+      "source_line": 4842,
       "legacy_title": "Workspace file store contract validates adapters and rejected changes have no write effects",
       "audit_state": "covered",
       "test_refs": [
@@ -5630,7 +5690,7 @@
     },
     {
       "id": "LTC-0283",
-      "source_line": 4847,
+      "source_line": 4853,
       "legacy_title": "Executor diff validation retries before apply and never writes rejected proposals",
       "audit_state": "covered",
       "test_refs": [
@@ -5646,7 +5706,7 @@
     },
     {
       "id": "LTC-0284",
-      "source_line": 4862,
+      "source_line": 4868,
       "legacy_title": "Executor workflow validates file diffs inside the structured response retry boundary",
       "audit_state": "covered",
       "test_refs": [
@@ -5662,7 +5722,7 @@
     },
     {
       "id": "LTC-0285",
-      "source_line": 4867,
+      "source_line": 4873,
       "legacy_title": "Project sessions retain isolated task context",
       "audit_state": "covered",
       "test_refs": [
@@ -5678,7 +5738,7 @@
     },
     {
       "id": "LTC-0286",
-      "source_line": 4902,
+      "source_line": 4908,
       "legacy_title": "Session branch copies the current agent snapshot without linking workspace writes",
       "audit_state": "covered",
       "test_refs": [
@@ -5694,7 +5754,7 @@
     },
     {
       "id": "LTC-0287",
-      "source_line": 4930,
+      "source_line": 4936,
       "legacy_title": "Repeated request base snapshots retain the newest recovery point and collect superseded blobs",
       "audit_state": "covered",
       "test_refs": [
@@ -5706,7 +5766,7 @@
     },
     {
       "id": "LTC-0288",
-      "source_line": 4936,
+      "source_line": 4942,
       "legacy_title": "Session snapshot storage reports usage and collects only unreferenced blobs",
       "audit_state": "covered",
       "test_refs": [
@@ -5722,7 +5782,7 @@
     },
     {
       "id": "LTC-0289",
-      "source_line": 4953,
+      "source_line": 4959,
       "legacy_title": "Session snapshot storage capacity rejects before copying and preserves prior files",
       "audit_state": "covered",
       "test_refs": [
@@ -5738,7 +5798,7 @@
     },
     {
       "id": "LTC-0290",
-      "source_line": 4960,
+      "source_line": 4966,
       "legacy_title": "Failed snapshot blob copy collects only unreferenced partial data",
       "audit_state": "covered",
       "test_refs": [
@@ -5754,7 +5814,7 @@
     },
     {
       "id": "LTC-0291",
-      "source_line": 4967,
+      "source_line": 4973,
       "legacy_title": "Named checkpoint deletion collects only unreferenced snapshot blobs",
       "audit_state": "covered",
       "test_refs": [
@@ -5770,7 +5830,7 @@
     },
     {
       "id": "LTC-0292",
-      "source_line": 4974,
+      "source_line": 4980,
       "legacy_title": "Failed response candidate persistence removes only its uncommitted snapshot data",
       "audit_state": "covered",
       "test_refs": [
@@ -5782,7 +5842,7 @@
     },
     {
       "id": "LTC-0293",
-      "source_line": 4981,
+      "source_line": 4987,
       "legacy_title": "Completed session turn snapshots restore historical task state and workspace when branching",
       "audit_state": "covered",
       "test_refs": [
@@ -5798,7 +5858,7 @@
     },
     {
       "id": "LTC-0294",
-      "source_line": 5012,
+      "source_line": 5018,
       "legacy_title": "Prompt inspection events decode bounded transient role requests",
       "audit_state": "covered",
       "test_refs": [
@@ -5814,7 +5874,7 @@
     },
     {
       "id": "LTC-0295",
-      "source_line": 5027,
+      "source_line": 5033,
       "legacy_title": "Prompt inspection display groups requests and reports bounded capture omissions",
       "audit_state": "covered",
       "test_refs": [
@@ -5830,7 +5890,7 @@
     },
     {
       "id": "LTC-0296",
-      "source_line": 5044,
+      "source_line": 5050,
       "legacy_title": "Prompt inspection observes the finalized completion and tokenizer request contracts",
       "audit_state": "covered",
       "test_refs": [
@@ -5850,7 +5910,7 @@
     },
     {
       "id": "LTC-0297",
-      "source_line": 5065,
+      "source_line": 5071,
       "legacy_title": "Core workflow toggle uses clear localized wording",
       "audit_state": "covered",
       "test_refs": [
@@ -5862,7 +5922,7 @@
     },
     {
       "id": "LTC-0298",
-      "source_line": 5069,
+      "source_line": 5075,
       "legacy_title": "Selected settings tab has uniformly rounded corners",
       "audit_state": "covered",
       "test_refs": [
@@ -5874,7 +5934,7 @@
     },
     {
       "id": "LTC-0299",
-      "source_line": 5073,
+      "source_line": 5079,
       "legacy_title": "Settings tab hover colors are complete and fade without a tint overlay",
       "audit_state": "covered",
       "test_refs": [
@@ -5886,14 +5946,14 @@
     },
     {
       "id": "LTC-0300",
-      "source_line": 5079,
+      "source_line": 5085,
       "legacy_title": "Project Core workflow preference is project-scoped and preserves metadata",
       "audit_state": "retired",
       "gap": "ユーザーの明示指示によりCore workflow preferenceはProject単位ではなくアプリケーション全体設定へ移動したため、project-scoped契約を廃止した。"
     },
     {
       "id": "LTC-0301",
-      "source_line": 5094,
+      "source_line": 5100,
       "legacy_title": "Project and session common prompts are stored and composed",
       "audit_state": "covered",
       "test_refs": [
@@ -5909,7 +5969,7 @@
     },
     {
       "id": "LTC-0302",
-      "source_line": 5113,
+      "source_line": 5119,
       "legacy_title": "Prompt macros expand only supported values in a single bounded pass",
       "audit_state": "covered",
       "test_refs": [
@@ -5925,7 +5985,7 @@
     },
     {
       "id": "LTC-0303",
-      "source_line": 5125,
+      "source_line": 5131,
       "legacy_title": "Alternative model response snapshots restore only the selected Reporter result",
       "audit_state": "covered",
       "test_refs": [
@@ -5941,7 +6001,7 @@
     },
     {
       "id": "LTC-0304",
-      "source_line": 5133,
+      "source_line": 5139,
       "legacy_title": "Response refinement uses the selected answer and returns a bounded local revision",
       "audit_state": "covered",
       "test_refs": [
@@ -5957,7 +6017,7 @@
     },
     {
       "id": "LTC-0305",
-      "source_line": 5149,
+      "source_line": 5155,
       "legacy_title": "Response refinement is a reviewed candidate action isolated from automatic task requests",
       "audit_state": "covered",
       "test_refs": [
@@ -5973,7 +6033,7 @@
     },
     {
       "id": "LTC-0306",
-      "source_line": 5154,
+      "source_line": 5160,
       "legacy_title": "Follow-up suggestions use only bounded local context and return selectable text without sending it",
       "audit_state": "covered",
       "test_refs": [
@@ -5989,7 +6049,7 @@
     },
     {
       "id": "LTC-0307",
-      "source_line": 5169,
+      "source_line": 5175,
       "legacy_title": "Follow-up suggestion actions remain local selectable and separate from task execution",
       "audit_state": "covered",
       "test_refs": [
@@ -6012,7 +6072,7 @@
     },
     {
       "id": "LTC-0308",
-      "source_line": 5174,
+      "source_line": 5180,
       "legacy_title": "Prompt autocomplete continuation validates its local request boundary and preserves the draft",
       "audit_state": "covered",
       "test_refs": [
@@ -6035,7 +6095,7 @@
     },
     {
       "id": "LTC-0309",
-      "source_line": 5183,
+      "source_line": 5189,
       "legacy_title": "Loopback transport tests are isolated from the regular suite",
       "audit_state": "covered",
       "test_refs": [
@@ -6051,7 +6111,7 @@
     },
     {
       "id": "LTC-0310",
-      "source_line": 5189,
+      "source_line": 5195,
       "legacy_title": "Model comparison launches every local profile before collecting partial completions",
       "audit_state": "covered",
       "test_refs": [
@@ -6063,7 +6123,7 @@
     },
     {
       "id": "LTC-0311",
-      "source_line": 5197,
+      "source_line": 5203,
       "legacy_title": "Multiple local model comparison keeps one bounded request and reports partial results",
       "audit_state": "covered",
       "test_refs": [
@@ -6079,7 +6139,7 @@
     },
     {
       "id": "LTC-0312",
-      "source_line": 5211,
+      "source_line": 5217,
       "legacy_title": "Saved response comparison is connected to the localized WPF menu and changes only the confirmed candidate",
       "audit_state": "covered",
       "test_refs": [
@@ -6106,7 +6166,7 @@
     },
     {
       "id": "LTC-0313",
-      "source_line": 5216,
+      "source_line": 5222,
       "legacy_title": "Conversation quote insertion preserves draft text and rejects empty or oversized selections",
       "audit_state": "covered",
       "test_refs": [
@@ -6122,7 +6182,7 @@
     },
     {
       "id": "LTC-0314",
-      "source_line": 5231,
+      "source_line": 5237,
       "legacy_title": "Conversation request queue preserves separate FIFO turns and attachment snapshots",
       "audit_state": "covered",
       "test_refs": [
@@ -6138,7 +6198,7 @@
     },
     {
       "id": "LTC-0315",
-      "source_line": 5263,
+      "source_line": 5269,
       "legacy_title": "GUI conversation queue binds actions to saved turns and protects volatile requests",
       "audit_state": "covered",
       "test_refs": [
@@ -6174,7 +6234,7 @@
     },
     {
       "id": "LTC-0316",
-      "source_line": 5270,
+      "source_line": 5276,
       "legacy_title": "Project quick requests validate and persist as reusable user input",
       "audit_state": "covered",
       "test_refs": [
@@ -6190,7 +6250,7 @@
     },
     {
       "id": "LTC-0317",
-      "source_line": 5301,
+      "source_line": 5307,
       "legacy_title": "Open WebUI Skills export imports reviewed Markdown into a working profile",
       "audit_state": "covered",
       "test_refs": [
@@ -6206,7 +6266,7 @@
     },
     {
       "id": "LTC-0318",
-      "source_line": 5322,
+      "source_line": 5328,
       "legacy_title": "Reusable prompt components are ordered bounded and limited to workflow roles",
       "audit_state": "covered",
       "test_refs": [
@@ -6222,7 +6282,7 @@
     },
     {
       "id": "LTC-0319",
-      "source_line": 5345,
+      "source_line": 5351,
       "legacy_title": "Open WebUI personal memories are locally managed and searched without model or network access",
       "audit_state": "covered",
       "test_refs": [
@@ -6238,7 +6298,7 @@
     },
     {
       "id": "LTC-0320",
-      "source_line": 5364,
+      "source_line": 5370,
       "legacy_title": "Agent profiles validate locally persist per session and preserve prompt snapshots",
       "audit_state": "covered",
       "test_refs": [
@@ -6254,7 +6314,7 @@
     },
     {
       "id": "LTC-0321",
-      "source_line": 5385,
+      "source_line": 5391,
       "legacy_title": "Session model parameter presets override locally snapshot and clear without global writes",
       "audit_state": "covered",
       "test_refs": [
@@ -6270,7 +6330,7 @@
     },
     {
       "id": "LTC-0322",
-      "source_line": 5390,
+      "source_line": 5396,
       "legacy_title": "Session model parameter preset is restored from turn snapshot and copied into a branch",
       "audit_state": "covered",
       "test_refs": [
@@ -6294,7 +6354,7 @@
     },
     {
       "id": "LTC-0323",
-      "source_line": 5397,
+      "source_line": 5403,
       "legacy_title": "Response refinement template catalog validates storage selection and stale identifiers",
       "audit_state": "covered",
       "test_refs": [
@@ -6321,7 +6381,7 @@
     },
     {
       "id": "LTC-0324",
-      "source_line": 5404,
+      "source_line": 5410,
       "legacy_title": "Msty prompt folders import reviewed system user and response refinement prompts into existing project catalogs",
       "audit_state": "covered",
       "test_refs": [
@@ -6337,7 +6397,7 @@
     },
     {
       "id": "LTC-0325",
-      "source_line": 5411,
+      "source_line": 5417,
       "legacy_title": "Msty prompt folder reader limits files and refuses reparse boundaries",
       "audit_state": "covered",
       "test_refs": [
@@ -6353,7 +6413,7 @@
     },
     {
       "id": "LTC-0326",
-      "source_line": 5418,
+      "source_line": 5424,
       "legacy_title": "Agent profile menu actions are localized and connected to session state",
       "audit_state": "covered",
       "test_refs": [
@@ -6388,7 +6448,7 @@
     },
     {
       "id": "LTC-0327",
-      "source_line": 5424,
+      "source_line": 5430,
       "legacy_title": "SillyTavern character card file import validates size and preserves source bytes",
       "audit_state": "covered",
       "test_refs": [
@@ -6404,7 +6464,7 @@
     },
     {
       "id": "LTC-0328",
-      "source_line": 5438,
+      "source_line": 5444,
       "legacy_title": "SillyTavern character lorebook maps to bounded project knowledge notes",
       "audit_state": "covered",
       "test_refs": [
@@ -6420,7 +6480,7 @@
     },
     {
       "id": "LTC-0329",
-      "source_line": 5450,
+      "source_line": 5456,
       "legacy_title": "Standalone SillyTavern World Info JSON maps keyed entries into project notes",
       "audit_state": "covered",
       "test_refs": [
@@ -6436,7 +6496,7 @@
     },
     {
       "id": "LTC-0330",
-      "source_line": 5462,
+      "source_line": 5468,
       "legacy_title": "Open WebUI exported notes map to bounded title-activated project knowledge",
       "audit_state": "covered",
       "test_refs": [
@@ -6448,7 +6508,7 @@
     },
     {
       "id": "LTC-0331",
-      "source_line": 5479,
+      "source_line": 5485,
       "legacy_title": "Open WebUI note import is available through the project review action",
       "audit_state": "covered",
       "test_refs": [
@@ -6471,7 +6531,7 @@
     },
     {
       "id": "LTC-0332",
-      "source_line": 5484,
+      "source_line": 5490,
       "legacy_title": "SillyTavern lorebook review flow persists only reviewed project changes",
       "audit_state": "covered",
       "test_refs": [
@@ -6498,7 +6558,7 @@
     },
     {
       "id": "LTC-0333",
-      "source_line": 5498,
+      "source_line": 5504,
       "legacy_title": "Selected profile and knowledge evidence survive baseline restore and branch creation",
       "audit_state": "covered",
       "test_refs": [
@@ -6518,7 +6578,7 @@
     },
     {
       "id": "LTC-0334",
-      "source_line": 5507,
+      "source_line": 5513,
       "legacy_title": "Project profile turn snapshots restore the assigned profile from that turn",
       "audit_state": "covered",
       "test_refs": [
@@ -6538,7 +6598,7 @@
     },
     {
       "id": "LTC-0335",
-      "source_line": 5513,
+      "source_line": 5519,
       "legacy_title": "Prompt component GUI editor validates JSON before writing metadata",
       "audit_state": "covered",
       "test_refs": [
@@ -6561,7 +6621,7 @@
     },
     {
       "id": "LTC-0336",
-      "source_line": 5528,
+      "source_line": 5534,
       "legacy_title": "Named prompt versions are scoped, immutable, and restore validated snapshots",
       "audit_state": "covered",
       "test_refs": [
@@ -6585,7 +6645,7 @@
     },
     {
       "id": "LTC-0337",
-      "source_line": 5538,
+      "source_line": 5544,
       "legacy_title": "SillyTavern Prompt Manager presets map only compatible custom system prompts",
       "audit_state": "covered",
       "test_refs": [
@@ -6597,7 +6657,7 @@
     },
     {
       "id": "LTC-0338",
-      "source_line": 5564,
+      "source_line": 5570,
       "legacy_title": "SillyTavern Prompt Manager import reviews merged components before persistence",
       "audit_state": "covered",
       "test_refs": [
@@ -6613,7 +6673,7 @@
     },
     {
       "id": "LTC-0339",
-      "source_line": 5583,
+      "source_line": 5589,
       "legacy_title": "Role prompt identifiers resolve to files and JSON prompts tolerate a UTF-8 BOM",
       "audit_state": "covered",
       "test_refs": [
@@ -6633,7 +6693,7 @@
     },
     {
       "id": "LTC-0340",
-      "source_line": 5601,
+      "source_line": 5607,
       "legacy_title": "Read-only review E2E checks an existing document and preserves it through the final answer",
       "audit_state": "covered",
       "test_refs": [
@@ -6653,7 +6713,7 @@
     },
     {
       "id": "LTC-0341",
-      "source_line": 5607,
+      "source_line": 5613,
       "legacy_title": "Core document-review hint runs the natural-language task end to end",
       "audit_state": "covered",
       "test_refs": [
@@ -6677,7 +6737,7 @@
     },
     {
       "id": "LTC-0342",
-      "source_line": 5617,
+      "source_line": 5623,
       "legacy_title": "Reviewer findings flow to Improver and Reporter without applying the plan",
       "audit_state": "covered",
       "test_refs": [
@@ -6705,7 +6765,7 @@
     },
     {
       "id": "LTC-0343",
-      "source_line": 5624,
+      "source_line": 5630,
       "legacy_title": "Reviewer findings can drive an applied repair verified before Reporter summarizes it",
       "audit_state": "covered",
       "test_refs": [
@@ -6733,7 +6793,7 @@
     },
     {
       "id": "LTC-0344",
-      "source_line": 5630,
+      "source_line": 5636,
       "legacy_title": "Live command-execution workflow E2E constrains, runs, and records its synthetic test command",
       "audit_state": "covered",
       "test_refs": [
@@ -6753,7 +6813,7 @@
     },
     {
       "id": "LTC-0345",
-      "source_line": 5647,
+      "source_line": 5653,
       "legacy_title": "Slow KoboldCpp command-execution E2E uses its local high-priority launch override",
       "audit_state": "covered",
       "test_refs": [
@@ -6773,7 +6833,7 @@
     },
     {
       "id": "LTC-0346",
-      "source_line": 5658,
+      "source_line": 5664,
       "legacy_title": "Live KoboldCpp E2E can run one evidence-grounded security review benchmark case",
       "audit_state": "covered",
       "test_refs": [
@@ -6793,7 +6853,7 @@
     },
     {
       "id": "LTC-0347",
-      "source_line": 5664,
+      "source_line": 5670,
       "legacy_title": "Stopped agent run restores workspace diffs and prior task state",
       "audit_state": "covered",
       "test_refs": [
@@ -6832,7 +6892,7 @@
     },
     {
       "id": "LTC-0348",
-      "source_line": 5685,
+      "source_line": 5691,
       "legacy_title": "Documentation defines the accepted workflow and role-result model",
       "audit_state": "covered",
       "test_refs": [
@@ -6844,7 +6904,7 @@
     },
     {
       "id": "LTC-0349",
-      "source_line": 5730,
+      "source_line": 5736,
       "legacy_title": "Design policy defines when to use an icon or a text label",
       "audit_state": "covered",
       "test_refs": [
@@ -6856,7 +6916,7 @@
     },
     {
       "id": "LTC-0350",
-      "source_line": 5735,
+      "source_line": 5742,
       "legacy_title": "Design policy requires end-to-end headless verification of GUI behavior",
       "audit_state": "covered",
       "test_refs": [
@@ -6868,7 +6928,7 @@
     },
     {
       "id": "LTC-0351",
-      "source_line": 5742,
+      "source_line": 5749,
       "legacy_title": "GUI defect policy closes the detection gap across shared controls",
       "audit_state": "covered",
       "test_refs": [
@@ -6880,10 +6940,42 @@
     },
     {
       "id": "LTC-0352",
-      "source_line": 5749,
+      "source_line": 5756,
       "legacy_title": "Every named XAML interaction control is included in hidden WPF coverage",
       "audit_state": "partial",
       "test_refs": [
+        {
+          "path": "tests-node/electron/conversation-rendering.test.js",
+          "title": "複数の回答では最後のロール結果だけを展開し、過去の回答は閉じる"
+        },
+        {
+          "path": "tests-node/electron/config-path.test.js",
+          "title": "uses the user-data config as the default and resolves the legacy ConfigPath argument"
+        },
+        {
+          "path": "tests-node/electron/config-path.test.js",
+          "title": "accepts explicit config switches with either separated or equals values"
+        },
+        {
+          "path": "tests-node/projects/session-store.test.js",
+          "title": "renames a session title and deletes only the requested inactive session"
+        },
+        {
+          "path": "tests-node/platform/session-workspace-resolver.test.js",
+          "title": "maps legacy PowerShell absolute workspace paths to the current Session workspace after relocation"
+        },
+        {
+          "path": "tests-node/projects/session-store.test.js",
+          "title": "lists only safe valid sessions and omits local filesystem paths"
+        },
+        {
+          "path": "tests-node/projects/session-store.test.js",
+          "title": "creates a complete session through a hidden staging directory"
+        },
+        {
+          "path": "tests-node/test-infrastructure/legacy-named-control-evidence.test.js",
+          "title": "保存した旧GUI証拠は指紋と再計算結果が一致するときだけ受け付ける"
+        },
         {
           "path": "tests-node/electron/session-branch-map-renderer.test.js",
           "title": "分岐マップの親は選択と独立して子だけを折りたたみ、再展開できる"
@@ -6925,14 +7017,18 @@
           "title": "静的GUI操作要素は個別Renderer、native disclosure、または所有formのsubmitへ接続される"
         }
       ],
-      "gap": "旧XAMLの名前付き操作要素84件を表示先候補76件と置換先8件に分類した。設定パスは起動引数、タスク選択は管理セッション、作業領域はセッション内に対応付けた。分岐マップの親ごとの開閉を実GUIで確認した。旧名前スコープごとの操作結果の同等性照合は継続する。"
+      "gap": "旧XAMLの84件を現行GUIの操作イベント68件、表示確認1件、対応する振る舞いの確認7件、置換・テンプレート要素8件に分類した。設定パスは起動引数、タスク選択は管理セッション、作業領域はセッション内に対応付けた。順番待ち編集・削除は実際の保存、取消時の内容保持、フォーカス復帰、削除を個別の結果で照合する。現行Windows表示版で68操作・1表示・7振る舞いを確認した。表示先候補の操作イベントは旧操作との意味的同等性を証明しない。旧名前スコープごとの操作結果と置換8件の同等性照合を継続する。"
     },
     {
       "id": "LTC-0353",
-      "source_line": 5766,
+      "source_line": 5773,
       "legacy_title": "動的WPF生成要素を実コントロール操作テストへ対応付ける",
       "audit_state": "partial",
       "test_refs": [
+        {
+          "path": "tests-node/electron/dynamic-model-controls.test.js",
+          "title": "動的な数値・スライダー・シード操作は共有クラスと入力状態を維持する"
+        },
         {
           "path": "tests-node/test-infrastructure/legacy-wpf-control-migration.test.js",
           "title": "旧WPF動的生成要素は現行の担当と振る舞いテストへ漏れなく対応付ける"
@@ -6950,7 +7046,7 @@
     },
     {
       "id": "LTC-0354",
-      "source_line": 5773,
+      "source_line": 5780,
       "legacy_title": "Engineering knowledge is tracked in a structured Markdown table",
       "audit_state": "covered",
       "test_refs": [
@@ -6962,7 +7058,7 @@
     },
     {
       "id": "LTC-0355",
-      "source_line": 5782,
+      "source_line": 5789,
       "legacy_title": "類似製品調査は採用・不採用理由と出典を記録する方針を定義する",
       "audit_state": "covered",
       "test_refs": [
@@ -6974,7 +7070,7 @@
     },
     {
       "id": "LTC-0356",
-      "source_line": 5787,
+      "source_line": 5794,
       "legacy_title": "Workspace reference retrieval ranks bounded excerpts with verifiable provenance",
       "audit_state": "covered",
       "test_refs": [
@@ -6990,7 +7086,7 @@
     },
     {
       "id": "LTC-0357",
-      "source_line": 5808,
+      "source_line": 5815,
       "legacy_title": "Workspace embedding retrieval exposes a bounded similarity threshold without changing lexical ranking",
       "audit_state": "covered",
       "test_refs": [
@@ -7006,7 +7102,7 @@
     },
     {
       "id": "LTC-0358",
-      "source_line": 5819,
+      "source_line": 5826,
       "legacy_title": "MCP OAuth metadata discovery URLs are bounded and tied to validated resource endpoints",
       "audit_state": "covered",
       "test_refs": [
@@ -7022,7 +7118,7 @@
     },
     {
       "id": "LTC-0359",
-      "source_line": 5836,
+      "source_line": 5843,
       "legacy_title": "MCP OAuth protected-resource metadata uses a bounded injected reader and validates discovery results",
       "audit_state": "covered",
       "test_refs": [
@@ -7034,7 +7130,7 @@
     },
     {
       "id": "LTC-0360",
-      "source_line": 5852,
+      "source_line": 5859,
       "legacy_title": "MCP OAuth authorization-server discovery validates issuer and usable PKCE endpoints",
       "audit_state": "covered",
       "test_refs": [
@@ -7046,7 +7142,7 @@
     },
     {
       "id": "LTC-0361",
-      "source_line": 5864,
+      "source_line": 5871,
       "legacy_title": "MCP OAuth authorization requests bind PKCE state callback and target resource",
       "audit_state": "covered",
       "test_refs": [
@@ -7058,7 +7154,7 @@
     },
     {
       "id": "LTC-0362",
-      "source_line": 5874,
+      "source_line": 5881,
       "legacy_title": "MCP OAuth code and refresh exchanges use bounded injected form transport",
       "audit_state": "covered",
       "test_refs": [
@@ -7074,7 +7170,7 @@
     },
     {
       "id": "LTC-0363",
-      "source_line": 5885,
+      "source_line": 5892,
       "legacy_title": "MCP OAuth revocation clears local credentials only after revoking both token types",
       "audit_state": "covered",
       "test_refs": [
@@ -7090,7 +7186,7 @@
     },
     {
       "id": "LTC-0364",
-      "source_line": 5900,
+      "source_line": 5907,
       "legacy_title": "MCP OAuth authorization lifecycle consumes one callback and always stops its listener",
       "audit_state": "covered",
       "test_refs": [
@@ -7106,7 +7202,7 @@
     },
     {
       "id": "LTC-0365",
-      "source_line": 5915,
+      "source_line": 5922,
       "legacy_title": "MCP OAuth connect use case discovers authorizes exchanges and stores one scoped grant",
       "audit_state": "covered",
       "test_refs": [
@@ -7122,7 +7218,7 @@
     },
     {
       "id": "LTC-0366",
-      "source_line": 5930,
+      "source_line": 5937,
       "legacy_title": "MCP OAuth callback validates exact loopback destination state issuer and single-use result shape",
       "audit_state": "covered",
       "test_refs": [
@@ -7138,7 +7234,7 @@
     },
     {
       "id": "LTC-0367",
-      "source_line": 5939,
+      "source_line": 5946,
       "legacy_title": "MCP OAuth token responses validate bearer type expiry and requested scopes without logging secrets",
       "audit_state": "covered",
       "test_refs": [
@@ -7154,7 +7250,7 @@
     },
     {
       "id": "LTC-0368",
-      "source_line": 5948,
+      "source_line": 5955,
       "legacy_title": "MCP OAuth production token HTTP adapter rejects unsafe requests before networking",
       "audit_state": "covered",
       "test_refs": [
@@ -7170,7 +7266,7 @@
     },
     {
       "id": "LTC-0369",
-      "source_line": 5955,
+      "source_line": 5962,
       "legacy_title": "MCP OAuth credential records bind tokens to endpoint and client identity and refresh before expiry",
       "audit_state": "covered",
       "test_refs": [
@@ -7186,7 +7282,7 @@
     },
     {
       "id": "LTC-0370",
-      "source_line": 5977,
+      "source_line": 5984,
       "legacy_title": "MCP OAuth transport factory connects endpoint-bound vault refresh and Streamable HTTP auth",
       "audit_state": "covered",
       "test_refs": [
@@ -7202,7 +7298,7 @@
     },
     {
       "id": "LTC-0371",
-      "source_line": 5992,
+      "source_line": 5999,
       "legacy_title": "MCP credentials are endpoint-bound and only enter the HTTP authorization header",
       "audit_state": "covered",
       "test_refs": [
@@ -7218,7 +7314,7 @@
     },
     {
       "id": "LTC-0372",
-      "source_line": 6020,
+      "source_line": 6027,
       "legacy_title": "MCP stdio server environment is explicit and scoped",
       "audit_state": "covered",
       "test_refs": [
@@ -7230,7 +7326,7 @@
     },
     {
       "id": "LTC-0373",
-      "source_line": 6028,
+      "source_line": 6035,
       "legacy_title": "MCP stdio child process receives only its curated environment",
       "audit_state": "covered",
       "test_refs": [
@@ -7246,7 +7342,7 @@
     },
     {
       "id": "LTC-0374",
-      "source_line": 6033,
+      "source_line": 6040,
       "legacy_title": "MCP Streamable HTTP contracts validate server endpoints versions tools and arguments",
       "audit_state": "covered",
       "test_refs": [
@@ -7262,7 +7358,7 @@
     },
     {
       "id": "LTC-0375",
-      "source_line": 6084,
+      "source_line": 6091,
       "legacy_title": "GUI MCP server settings and explicit invocation are connected across the GUI",
       "audit_state": "covered",
       "test_refs": [
@@ -7290,7 +7386,7 @@
     },
     {
       "id": "LTC-0376",
-      "source_line": 6091,
+      "source_line": 6098,
       "legacy_title": "Text comparison aligns revisions and rejects excessive input",
       "audit_state": "covered",
       "test_refs": [
@@ -7306,7 +7402,7 @@
     },
     {
       "id": "LTC-0377",
-      "source_line": 6102,
+      "source_line": 6109,
       "legacy_title": "MCP resource templates are bounded and expanded as encoded path segments",
       "audit_state": "covered",
       "test_refs": [
@@ -7322,7 +7418,7 @@
     },
     {
       "id": "LTC-0378",
-      "source_line": 6114,
+      "source_line": 6121,
       "legacy_title": "MCP resources are accessible through a localized safe GUI reading flow",
       "audit_state": "covered",
       "test_refs": [
@@ -7345,7 +7441,7 @@
     },
     {
       "id": "LTC-0379",
-      "source_line": 6119,
+      "source_line": 6126,
       "legacy_title": "MCP prompts are listed validated fetched and inserted only after review",
       "audit_state": "covered",
       "test_refs": [
@@ -7368,7 +7464,7 @@
     },
     {
       "id": "LTC-0380",
-      "source_line": 6131,
+      "source_line": 6138,
       "legacy_title": "OpenAPI server specs normalize safe operations and encode declared parameters",
       "audit_state": "covered",
       "test_refs": [
@@ -7384,7 +7480,7 @@
     },
     {
       "id": "LTC-0381",
-      "source_line": 6169,
+      "source_line": 6176,
       "legacy_title": "Explicit web search bounds SearXNG requests results and selected source context",
       "audit_state": "covered",
       "test_refs": [
@@ -7396,7 +7492,7 @@
     },
     {
       "id": "LTC-0382",
-      "source_line": 6200,
+      "source_line": 6207,
       "legacy_title": "Explicit webpage reading rejects unsafe URLs and extracts bounded untrusted text",
       "audit_state": "covered",
       "test_refs": [
@@ -7412,7 +7508,7 @@
     },
     {
       "id": "LTC-0383",
-      "source_line": 6225,
+      "source_line": 6232,
       "legacy_title": "Workspace artifact preview selects snapshot changes and rejects unverified content",
       "audit_state": "covered",
       "test_refs": [
@@ -7428,7 +7524,7 @@
     },
     {
       "id": "LTC-0384",
-      "source_line": 6252,
+      "source_line": 6259,
       "legacy_title": "Workspace artifact preview is bound to the selected snapshot and inert text presentation",
       "audit_state": "covered",
       "test_refs": [
@@ -7451,7 +7547,7 @@
     },
     {
       "id": "LTC-0385",
-      "source_line": 6260,
+      "source_line": 6267,
       "legacy_title": "Workspace artifact preview reads exact content from the completed session snapshot",
       "audit_state": "covered",
       "test_refs": [
@@ -7467,7 +7563,7 @@
     },
     {
       "id": "LTC-0386",
-      "source_line": 6288,
+      "source_line": 6295,
       "legacy_title": "Project knowledge notes retrieve deterministically and preserve evidence provenance",
       "audit_state": "covered",
       "test_refs": [
@@ -7483,7 +7579,7 @@
     },
     {
       "id": "LTC-0387",
-      "source_line": 6335,
+      "source_line": 6342,
       "legacy_title": "Project knowledge catalogs never cross project boundaries",
       "audit_state": "covered",
       "test_refs": [
@@ -7499,7 +7595,7 @@
     },
     {
       "id": "LTC-0388",
-      "source_line": 6347,
+      "source_line": 6354,
       "legacy_title": "Workflow request projection includes retrieved notes as reference data",
       "audit_state": "covered",
       "test_refs": [
@@ -7515,7 +7611,7 @@
     },
     {
       "id": "LTC-0389",
-      "source_line": 6355,
+      "source_line": 6362,
       "legacy_title": "Loading a session resolves stale running turns only while holding its execution lock",
       "audit_state": "covered",
       "test_refs": [
@@ -7531,7 +7627,7 @@
     },
     {
       "id": "LTC-0390",
-      "source_line": 6364,
+      "source_line": 6371,
       "legacy_title": "Session summary generation uses a bounded local-only request and leaves persistence to the user",
       "audit_state": "covered",
       "test_refs": [
@@ -7551,7 +7647,7 @@
     },
     {
       "id": "LTC-0391",
-      "source_line": 6379,
+      "source_line": 6386,
       "legacy_title": "Session summaries are editable versioned user data and never enter workflow context",
       "audit_state": "covered",
       "test_refs": [
@@ -7571,7 +7667,7 @@
     },
     {
       "id": "LTC-0392",
-      "source_line": 6403,
+      "source_line": 6410,
       "legacy_title": "Default unit suite does not load WPF assemblies",
       "audit_state": "covered",
       "test_refs": [

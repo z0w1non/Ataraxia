@@ -1,6 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerProjectIpc } from '../../src/electron/project-ipc.js';
+import { createConversationApplication } from '../../src/application/conversation-application.js';
+import { observeConversationReferenceChanges } from '../../src/application/conversation-reference-background.js';
+
+test('会話取得IPCは選択したセッションの索引を初回に要求し、取得失敗時は要求しない', async () => {
+  const { handlers, event, dispose, conversationApplication } = setup();
+  const calls = [];
+  const store = observeConversationReferenceChanges({
+    async getConversation(project, session) {
+      if (session === 'missing') throw new Error('missing');
+      return { schema_version: 1, artifact_type: 'conversation', entries: [{ body: project + '/' + session }] };
+    },
+    addRequest() {}, updateRequestStatus() {}, setCandidateFavorite() {}, setCandidateSnapshot() {},
+    setEntryVisibility() {}, setUserQuery() {}, addAssistantReport() {},
+  }, () => ({ ensure: (identity) => calls.push(identity) }));
+  conversationApplication.getConversation = createConversationApplication(store).getConversation;
+  try {
+    const get = handlers.get('ataraxia:conversation:get');
+    const result = await get(event(), 'Research', 'session-a');
+    assert.deepEqual(result.entries, [{ body: 'Research/session-a' }]);
+    assert.deepEqual(calls, [{ projectName: 'Research', sessionId: 'session-a' }]);
+    await assert.rejects(get(event(), 'Research', 'missing'), /missing/u);
+    await assert.rejects(get(event('https://untrusted.example/'), 'Research', 'session-b'));
+    assert.equal(calls.length, 1);
+  } finally { dispose(); }
+});
 
 function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory = async () => '', configurationSettings, restartApplication, modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, relatedConversationSearchApplication: relatedSearchOverride, sessionSummaryApplication: sessionSummaryOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
   const handlers = new Map();
@@ -307,7 +332,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     sender: { id: senderId },
     senderFrame: { url, parent },
   });
-  return { handlers, calls, sessionCalls, relatedConversationSearchCalls, modelSettingsCalls, modelParameterPresetCalls, guiThemeCalls, promptAutocompleteCalls, followUpCalls, conversationCalls, workflowCalls, conversationWorkflowApplication,
+  return { handlers, calls, sessionCalls, relatedConversationSearchCalls, modelSettingsCalls, modelParameterPresetCalls, guiThemeCalls, promptAutocompleteCalls, followUpCalls, conversationCalls, conversationApplication, workflowCalls, conversationWorkflowApplication,
     refinementCalls, responseCandidateSelectionCalls, workspaceArtifactPreviewCalls, sessionSnapshotManagementCalls, modelComparisonCalls, policyCalls, exportCalls, importCalls, clipboardCalls, promptComponentImportCalls, promptVersionCalls, mstyCalls, knowledgeNoteCalls, personalMemoryCalls, agentProfileCalls, profileImportCalls, translationCalls, temporaryChatCalls, sessionModelParameterPresetCalls, messageTokenCountCalls, event, dispose,
     setImportFile(value) { importFile = value; },
     setWorkflowImplementation(value) { workflowImplementation = value; },

@@ -177,6 +177,7 @@ test('配布GUI証跡は操作と状態検査による確認を区別する', ()
     unverifiedInteractiveStableControlCount: 0, unverifiedUnkeyedControlCount: 0,
     verifiedByInspectionStableControlCount: 3, verifiedByInspectionUnkeyedControlCount: 2,
     stateOnlyStableControlCount: 2, stateOnlyUnkeyedControlCount: 1, stateOnlyStableKeys: ['id:one', 'id:two'],
+    stateOnlyUnkeyedEvidence: [{ tag: 'button', operationContext: 'sample-dialog' }],
   });
   const coverage = summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(inspected)}`).operationCoverage;
   assert.equal(coverage.crossLocaleUnoperatedInteractive, 3);
@@ -186,6 +187,7 @@ test('配布GUI証跡は操作と状態検査による確認を区別する', ()
   assert.equal(coverage.crossLocaleStateOnlyStable, 2);
   assert.equal(coverage.crossLocaleStateOnlyUnkeyed, 1);
   assert.deepEqual(coverage.crossLocaleStateOnlyStableKeys, ['id:one', 'id:two']);
+  assert.deepEqual(coverage.crossLocaleStateOnlyUnkeyedEvidence, [{ tag: 'button', operationContext: 'sample-dialog' }]);
 });
 
 test('packaged GUI smoke rejects a missing narration outcome even when other checks pass', () => {

@@ -263,6 +263,13 @@ contextBridge.exposeInMainWorld(
         return () => ipcRenderer.removeListener('ataraxia:gui-theme:system-changed', listener);
       },
     }),
+    guiBackground: Object.freeze({
+      get: () => ipcRenderer.invoke('ataraxia:gui-background:get'),
+      importImages: () => ipcRenderer.invoke('ataraxia:gui-background:importImages'),
+      addFolder: () => ipcRenderer.invoke('ataraxia:gui-background:addFolder'),
+      removeFolder: (id) => ipcRenderer.invoke('ataraxia:gui-background:removeFolder', id),
+      selectImage: (id) => ipcRenderer.invoke('ataraxia:gui-background:selectImage', id),
+    }),
     configuration: Object.freeze({
       get: () => ipcRenderer.invoke('ataraxia:application-config:get'),
       set: (path, value) => ipcRenderer.invoke('ataraxia:application-config:set', path, value),
@@ -328,6 +335,19 @@ contextBridge.exposeInMainWorld(
       save: (input) => ipcRenderer.invoke('ataraxia:personal-memories:save', input),
       search: (filters) => ipcRenderer.invoke('ataraxia:personal-memories:search', filters),
       formatInsertion: (id) => ipcRenderer.invoke('ataraxia:personal-memories:format-insertion', id),
+    }),
+    ragSettings: Object.freeze({
+      workspaceIndex: Object.freeze({
+        status: (identity) => ipcRenderer.invoke('ataraxia:workspace-index:status', identity),
+        rebuild: (identity) => ipcRenderer.invoke('ataraxia:workspace-index:rebuild', identity),
+        cancel: (identity) => ipcRenderer.invoke('ataraxia:workspace-index:cancel', identity),
+        search: (identity) => ipcRenderer.invoke('ataraxia:workspace-index:search', identity),
+      }),
+      get: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:rag-settings:get', projectName, sessionId),
+      getIndexStatus: (projectName, sessionId, retry = false) =>
+        ipcRenderer.invoke('ataraxia:rag-settings:index-status', projectName, sessionId, retry),
+      setProject: (projectName, settings) => ipcRenderer.invoke('ataraxia:rag-settings:set-project', projectName, settings),
+      setSession: (projectName, sessionId, settings) => ipcRenderer.invoke('ataraxia:rag-settings:set-session', projectName, sessionId, settings),
     }),
     agentProfiles: Object.freeze({
       list: () => ipcRenderer.invoke('ataraxia:agent-profiles:list'),

@@ -6,6 +6,7 @@ import { evaluateComplexWorkflow } from './complex-workflow-scenario.js';
 import { evaluateCommandWorkflow, trustedCommandScenario } from './command-workflow-scenario.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
+import { isPartialJsonShape } from './partial-json-shape.js';
 
 const sha256Pattern = /^[a-f0-9]{64}$/u;
 const validationStages = new Set(['model_response', 'output_schema', 'role_summary', 'researcher_findings',
@@ -140,7 +141,7 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
         || (run.roleResults !== undefined && !Array.isArray(run.roleResults))
         || (run.validationRejections !== undefined && (!Array.isArray(run.validationRejections)
           || run.validationRejections.some((item) => !item || typeof item !== 'object' || Array.isArray(item)
-            || Object.keys(item).some((key) => !['role', 'category', 'attempt', 'validationCode', 'validationStage', 'criterionIds', 'expectedCount', 'actualCount', 'duplicateCount'].includes(key))
+            || Object.keys(item).some((key) => !['role', 'category', 'attempt', 'validationCode', 'validationStage', 'criterionIds', 'expectedCount', 'actualCount', 'duplicateCount', 'sectionShape', 'evaluationIndices'].includes(key))
             || (item.role !== undefined && (typeof item.role !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/u.test(item.role)))
             || typeof item.category !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/u.test(item.category)
             || !Number.isSafeInteger(item.attempt) || item.attempt < 0
@@ -148,6 +149,17 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
             || (item.validationStage !== undefined && !validationStages.has(item.validationStage))
             || ['expectedCount', 'actualCount', 'duplicateCount'].some((key) => item[key] !== undefined
               && (!Number.isSafeInteger(item[key]) || item[key] < 0))
+            || (item.evaluationIndices !== undefined && (item.role !== 'executor'
+              || item.validationCode !== 'ARTIFACT_EVALUATION_DETAIL_MISSING' || !Array.isArray(item.evaluationIndices)
+              || !item.evaluationIndices.length || item.evaluationIndices.length > 8
+              || new Set(item.evaluationIndices).size !== item.evaluationIndices.length
+              || item.evaluationIndices.some((index) => !Number.isSafeInteger(index) || index < 0 || index >= 8)))
+            || (item.sectionShape !== undefined && (!item.sectionShape || typeof item.sectionShape !== 'object'
+              || Array.isArray(item.sectionShape) || Object.keys(item.sectionShape).some((key) =>
+                !['characterCount', 'lineCount', 'bulletLineCount', 'headingCount', 'targetHeadingFound', 'recoveryAction', 'codeFence', 'duplicate'].includes(key))
+              || ['characterCount', 'lineCount', 'bulletLineCount', 'headingCount'].some((key) =>
+                !Number.isSafeInteger(item.sectionShape[key]) || item.sectionShape[key] < 0)
+              || ['targetHeadingFound', 'recoveryAction', 'codeFence', 'duplicate'].some((key) => typeof item.sectionShape[key] !== 'boolean')))
             || (item.criterionIds !== undefined && (!Array.isArray(item.criterionIds)
               || item.criterionIds.length > 32 || item.criterionIds.some((id) => typeof id !== 'string'
                 || (!/^(?:request|plan)-criterion-\d+$/u.test(id) && id !== 'invalid-evidence')))))))
@@ -156,6 +168,17 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
           || Array.isArray(run.scenarioEvidence)))
         || (run.errorCode !== undefined && (typeof run.errorCode !== 'string' || !/^[A-Z0-9_-]{1,64}$/u.test(run.errorCode)))) {
       throw new TypeError(`Core live measurement result or validation rejection is invalid: ${run.caseId}/${run.repetition}`);
+    }
+    if (run.completionMetadata !== undefined && (!Array.isArray(run.completionMetadata)
+        || run.completionMetadata.length > 256 || run.completionMetadata.some(item => !item
+          || typeof item !== 'object' || Array.isArray(item)
+          || Object.keys(item).some(key => !['attempt_role', 'finish_reason', 'prompt_tokens', 'completion_tokens', 'visible_chars', 'reasoning_chars', 'partial_json'].includes(key))
+          || (item.partial_json !== undefined && (item.finish_reason !== 'length' || !isPartialJsonShape(item.partial_json)))
+          || typeof item.attempt_role !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/u.test(item.attempt_role)
+          || !['stop', 'length', 'tool_calls', 'content_filter', 'function_call', 'unknown'].includes(item.finish_reason)
+          || ['prompt_tokens', 'completion_tokens'].some(key => item[key] !== null && (!Number.isSafeInteger(item[key]) || item[key] < 0))
+          || ['visible_chars', 'reasoning_chars'].some(key => !Number.isSafeInteger(item[key]) || item[key] < 0)))) {
+      throw new TypeError('Invalid completion metadata.');
     }
     const rawRoles = roleList(run.rawRoles, 'Raw Core proposal');
     const normalizedRoles = roleList(run.normalizedRoles, 'Normalized workflow');
@@ -216,8 +239,12 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
     const reporterEvidence = executedRoles.at(-1) === 'reporter' && reporterResult?.role === 'reporter'
       && typeof reporterResult.result?.response_text === 'string' && reporterResult.result.response_text.trim().length > 0
       && reporterResult.result.response_text === run.responseText;
-    const workflowComplete = run.workflowComplete && reporterEvidence;
-    const successful = rawExact && normalizedExact && executedExact && workflowComplete && run.answerValid !== false;
+    const roleResultEvidence = Array.isArray(run.roleResults) && run.roleResults.length === executedRoles.length
+      && run.roleResults.every((entry, index) => entry?.role === executedRoles[index]
+        && entry.result !== null && typeof entry.result === 'object' && !Array.isArray(entry.result));
+    const workflowComplete = run.workflowComplete && reporterEvidence && roleResultEvidence;
+    const successful = rawExact && normalizedExact && executedExact && workflowComplete
+      && run.answerValid !== false && run.errorCode === undefined;
     return {
       id: item.id, repetition: run.repetition, split: item.split ?? 'unspecified',
       language: item.language ?? 'unspecified', intent: item.intent ?? 'unspecified',
@@ -226,10 +253,11 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
       hint_roles: Array.isArray(item.hint_roles) ? [...item.hint_roles] : [],
       raw_proposal_roles: rawRoles, normalized_roles: normalizedRoles, executed_roles: executedRoles,
       executed_work_roles: executedWorkRoles, raw_exact: rawExact, normalized_exact: normalizedExact,
-      executed_exact: executedExact,
+      executed_exact: executedExact, role_result_evidence: roleResultEvidence,
       role_results: structuredClone(run.roleResults ?? []),
       ...(run.validationRejections === undefined ? {} : { validation_rejections: structuredClone(run.validationRejections) }),
       ...(run.promptAudit === undefined ? {} : { prompt_audit: structuredClone(run.promptAudit) }),
+      ...(run.completionMetadata === undefined ? {} : { completion_metadata: structuredClone(run.completionMetadata) }),
       verification: (run.roleResults ?? []).filter((entry) => entry?.role === 'verifier'),
       workspace_artifacts: structuredClone(run.workspaceArtifacts ?? []),
       ...(run.scenarioEvidence ? { scenario_evidence: structuredClone(run.scenarioEvidence) } : {}),

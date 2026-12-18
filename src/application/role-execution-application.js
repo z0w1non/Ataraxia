@@ -12,17 +12,19 @@ import { modelRejectionCategory } from '../domain/model-rejection-category.js';
 import { normalizeImproverPendingSummary } from '../domain/improver-summary.js';
 import { assertResearcherEvidence } from '../domain/researcher-evidence.js';
 import { normalizeVerifierCriterionEvidence } from '../domain/verifier-output-schema.js';
+import { getRequestedEvaluationItems } from '../domain/verification-criteria.js';
+import { hasRecoverySectionAction, isRecoverySectionHeading } from '../domain/workspace-artifact-contract.js';
 
 const roleIdPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const diagnosticValidationCodes = new Set(['VERIFIER_CRITERION_EVIDENCE_MISSING', 'MODEL_RESPONSE_EMPTY',
-  'MODEL_RESPONSE_TOO_LARGE', 'MODEL_RESPONSE_INVALID_FENCE', 'MODEL_RESPONSE_INVALID_JSON', 'MODEL_RESPONSE_NOT_OBJECT',
+  'MODEL_RESPONSE_TOO_LARGE', 'MODEL_RESPONSE_INVALID_FENCE', 'MODEL_RESPONSE_INVALID_JSON', 'MODEL_RESPONSE_TRUNCATED', 'MODEL_RESPONSE_NOT_OBJECT',
   'SECURITY_REVIEW_EVIDENCE', 'SECURITY_REVIEW_QUOTE', 'SECURITY_REVIEW_OBSERVED_CONDITION',
   'SECURITY_REVIEW_CONDITION', 'SECURITY_REVIEW_STATUS', 'SECURITY_REVIEW_LIKELIHOOD',
   'SECURITY_REVIEW_LIKELIHOOD_QUOTE', 'SECURITY_REVIEW_RISK_LEVEL', 'SECURITY_REVIEW_CONDITIONAL_ACTION',
   'SECURITY_REVIEW_CODE_FORMAT', 'SECURITY_REVIEW_UNSUPPORTED_SURFACE', 'SECURITY_REVIEW_OBSERVED_REQUIRED',
   'SECURITY_REVIEW_FORMAT_QUOTE', 'SECURITY_REVIEW_FORMAT_STATEMENT', 'SECURITY_REVIEW_FORMAT_CONDITION',
   'SECURITY_REVIEW_FORMAT_SUMMARY', 'SECURITY_REVIEW_FORMAT_ACTION',
-  'SECURITY_REVIEW_MITIGATION_REQUIRED', 'SECURITY_REVIEW_ACTION_TYPE',
+  'SECURITY_REVIEW_MITIGATION_REQUIRED', 'SECURITY_REVIEW_ACTION_TYPE', 'SECURITY_REVIEW_PREIMPLEMENTATION',
   'REPORTER_SECURITY_LABEL', 'REPORTER_SECURITY_RISK', 'REPORTER_SECURITY_FINDING', 'REPORTER_SECURITY_LIKELIHOOD']);
 const guiResultInstruction = '# GUI role result\nInclude a non-empty, user-readable `role_text` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language.';
 
@@ -115,6 +117,21 @@ function koboldCompatibleSchema(schema) {
   return copy;
 }
 
+export function summarizeModelCompletion(response) {
+  const choice = response?.choices?.[0];
+  const reason = choice?.finish_reason;
+  const tokens = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const visible = choice?.message?.content ?? response?.text;
+  const reasoning = choice?.message?.reasoning_content;
+  return {
+    finish_reason: ['stop', 'length', 'tool_calls', 'content_filter', 'function_call'].includes(reason) ? reason : 'unknown',
+    prompt_tokens: tokens(response?.usage?.prompt_tokens),
+    completion_tokens: tokens(response?.usage?.completion_tokens),
+    visible_chars: typeof visible === 'string' ? visible.length : 0,
+    reasoning_chars: typeof reasoning === 'string' ? reasoning.length : 0,
+  };
+}
+
 function parseModelResponse(response) {
   let text = response?.choices?.[0]?.message?.content;
   if (typeof text !== 'string' && typeof response?.text === 'string') text = response.text;
@@ -125,11 +142,37 @@ function parseModelResponse(response) {
   if (fenced) normalized = fenced[1];
   else if (/^\s*```/.test(normalized)) throw Object.assign(new TypeError('Model response contains an invalid JSON code fence.'), { code: 'MODEL_RESPONSE_INVALID_FENCE' });
   let result;
-  try { result = JSON.parse(normalized); } catch { throw Object.assign(new TypeError('Model response is not valid JSON.'), { code: 'MODEL_RESPONSE_INVALID_JSON' }); }
+  try { result = JSON.parse(normalized); } catch {
+    if (response?.choices?.[0]?.finish_reason === 'length') {
+      throw Object.assign(new TypeError('Model response reached the output length limit before producing complete JSON. Use concise field values.'), {
+        code: 'MODEL_RESPONSE_TRUNCATED',
+      });
+    }
+    throw Object.assign(new TypeError('Model response is not valid JSON.'), { code: 'MODEL_RESPONSE_INVALID_JSON' });
+  }
   if (result === null || typeof result !== 'object' || Array.isArray(result)) {
     throw Object.assign(new TypeError('Model response must be a JSON object.'), { code: 'MODEL_RESPONSE_NOT_OBJECT' });
   }
   return result;
+}
+
+function normalizeSectionEnvelope(value, headings, knownHeadings = headings) {
+  if (value && typeof value === 'object' && !Array.isArray(value)
+      && Object.keys(value).every((key) => knownHeadings.includes(key))
+      && headings.every((heading) => Object.hasOwn(value, heading) && typeof value[heading] === 'string')) {
+    value = { artifact_sections: value };
+  }
+  if (!value?.artifact_sections || typeof value.artifact_sections !== 'object' || Array.isArray(value.artifact_sections)) return value;
+  const entries = Object.entries(value.artifact_sections);
+  const canProject = headings.every((heading) => Object.hasOwn(value.artifact_sections, heading))
+    && entries.every(([heading]) => knownHeadings.includes(heading));
+  const sections = Object.fromEntries(entries.filter(([heading]) => !canProject || headings.includes(heading)).map(([heading, body]) => {
+    if (typeof body !== 'string') return [heading, body];
+    const lines = body.trim().split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
+    if (lines.length < 2 || !lines.every((line) => /^[-*+]\s+\S/u.test(line))) return [heading, body];
+    return [heading, '- ' + lines.map((line) => line.replace(/^[-*+]\s+/u, '')).join(' ')];
+  }));
+  return { ...value, artifact_sections: sections };
 }
 
 function completionRequest(config, role, messages, responseFormat, attempt) {
@@ -215,19 +258,29 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
   if (typeof validateOutput !== 'function') throw new TypeError('Role execution validateOutput must be a function.');
 
   let executeRole;
-  async function fitMessages({ messages, role, config, availableRoles, budget, input, contextCompressionDepth, countTokenPort = countTokens }) {
+  async function fitMessages({ messages, role, config, availableRoles, budget, input, contextCompressionDepth, compactInput, countTokenPort = countTokens }) {
     if (!budget) return messages;
     if (typeof countTokenPort !== 'function') throw new TypeError('Role context budget requires a token count adapter.');
     let attempt = 0;
     while (true) {
       const promptTokens = validateTokenCount(await countTokenPort(structuredClone(config), structuredClone(messages)));
+      // 切断後の追加枠だけを利用可能な残量に合わせる。
+      if (Number.isSafeInteger(budget.minimumResponseTokens)
+          && promptTokens + budget.minimumResponseTokens <= budget.contextSize) {
+        budget.responseTokens = Math.min(budget.responseTokens, budget.contextSize - promptTokens);
+      }
       const requiredTokens = promptTokens + budget.responseTokens;
       if (requiredTokens <= budget.contextSize) return messages;
+      if (compactInput) {
+        compactInput(messages);
+        compactInput = undefined;
+        continue;
+      }
       if (attempt >= 3) throw new RangeError(`Role context compression exhausted: ${requiredTokens} tokens are required for a ${budget.contextSize}-token context.`);
       const compression = config.context_compression;
       const compressorId = compression?.role;
       if (compression?.enabled !== true || typeof compressorId !== 'string' || !compressorId.trim()) {
-        throw new RangeError(`Role context exceeds its ${budget.contextSize}-token limit.`);
+        throw new RangeError(`Role context exceeds its ${budget.contextSize}-token limit: ${promptTokens} prompt tokens + ${budget.responseTokens} reserved response tokens.`);
       }
       const compressorRole = availableRoles.find((candidate) => candidate?.id === compressorId);
       if (!compressorRole) throw new TypeError(`Configured context compressor role '${compressorId}' is unavailable.`);
@@ -364,6 +417,60 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       availableRoleIds: availableRoles.map((availableRole) => availableRole?.id).filter((id) => typeof id === 'string') });
     if (promptComponents) systemPrompt += `\n\n${promptComponents}`;
     systemPrompt += `\n\n${guiResultInstruction}`;
+    if (role.id === 'verifier' && Array.isArray(projectedInput.workspace_files)
+        && projectedInput.workspace_files.some((file) => typeof file?.content === 'string')) {
+      systemPrompt += '\nWhen an observation quotes a workspace file, append [[artifact-quote]] followed by a JSON object '
+        + 'with the relative path and an exact quote copied from the file, for example '
+        + '[[artifact-quote]] {"path":"relative/file.md","quote":"exact file text"}. '
+        + 'Use only a quote that supports the criterion. If the file does not establish it, report the gap.';
+    }
+    if (role.id === 'executor' && outputSchema.properties?.artifact_evaluation_sections) {
+      systemPrompt += '\nPopulate each required artifact_evaluation_sections heading with one or more entries. '
+        + 'Use every requested criterion exactly once across all headings. For each entry give a concrete assessment and conclusion. '
+        + 'State the action on failure when requested, otherwise use an empty failure_handling string. '
+        + 'The application creates the section bullets. Do not emit separate artifact sections or file changes.';
+    } else if (role.id === 'executor' && (outputSchema.properties?.artifact_sections || outputSchema.properties?.artifact_evaluations)) {
+      if (outputSchema.properties.artifact_evaluations) {
+        systemPrompt += '\nFor each required artifact_evaluations key, write a concrete single-line assessment and conclusion and select a substantive heading. '
+          + 'Name the specific thing to inspect or change and the observable condition or action. In conclusion, state the decision or impact, '
+          + 'or identify the specific missing evidence and the decision it prevents. Do not substitute a future evaluation for a conclusion. '
+          + 'Do not merely say that an item is evaluated, considered, or included in the criteria. '
+          + 'Write the actual proposed check or handling rule and its observable outcome. '
+          + 'For a plan without implementation evidence, describe conditional checks and actions, '
+          + 'and never claim that a check or migration has already succeeded. '
+          + 'The application inserts each assessment into that section. Keep section bodies within the requested bullet and line limits; '
+          + 'do not repeat the separate assessments in artifact_sections. Keep each field to one concise sentence.';
+        const items = Object.keys(outputSchema.properties.artifact_evaluations.properties ?? {});
+        const guidance = [
+          [/既存データ|認証データ|existing data/iu, 'Identify existing records and their mapping or integrity checks.'],
+          [/依存関係|dependencies|dependency/iu, 'Identify external systems and interfaces to check, and the consequence of a failed connection.'],
+          [/運用影響|operational (?:impact|workflow)/iu, 'Identify monitoring and support procedures affected by the change.'],
+        ].filter(([pattern]) => items.some((item) => pattern.test(item))).map(([, instruction]) => instruction);
+        if (guidance.length) systemPrompt += '\nApply these checks only to the corresponding requested item. ' + guidance.join(' ')
+          + ' When details are unknown, name the evidence needed and keep the action conditional.';
+        const recoverySections = outputSchema.properties.artifact_sections?.required?.filter(isRecoverySectionHeading) ?? [];
+        if (recoverySections.length) systemPrompt += '\nWrite the independent recovery section in artifact_sections for each required recovery heading. '
+          + 'State the action to restore or resume after failure. Do not assign an unrelated evaluation to a recovery heading.';
+        if (!outputSchema.properties.artifact_sections) {
+          systemPrompt += '\nThe application constructs every artifact section from artifact_evaluations. '
+            + 'Assign at least one evaluation to each required substantive heading. Do not emit artifact_sections or file_changes.';
+        } else if (Object.values(outputSchema.properties.artifact_sections.properties ?? {}).every((field) => field.minLength === undefined)) {
+          systemPrompt += '\nGenerate artifact_evaluations first. Omit artifact_sections keys for headings covered by an evaluation. '
+            + 'The application creates their bullets. In artifact_sections supply one concise bullet only for headings without evaluations. '
+            + 'If all headings are covered, return an empty artifact_sections object. Do not repeat evaluation text.';
+        }
+      }
+      if (!outputSchema.properties.artifact_evaluations) {
+        systemPrompt += '\nWhen the task explicitly enumerates evaluation items, discuss each exact item name in a separate clause in the substantive section bodies. State a concrete check, effect or action for each within the requested structure. Listing names together or only in unknowns or assumptions does not provide their evaluation.';
+        const items = getRequestedEvaluationItems(projectedInput);
+        if (items.length) systemPrompt += '\nFor each evaluation item, state a concrete decision, handling rule, check result, or the specific evidence needed to decide. '
+          + 'A statement that items are checked or processed individually does not specify how they are handled. '
+          + 'When the request asks for validation and error handling, describe both the check and what happens on failure for each item. '
+          + 'If the evidence is insufficient, identify the missing decision and what must be confirmed. '
+          + 'Place each evaluation in a substantive section, not only in unknowns or assumptions. '
+          + 'Required evaluation items: ' + items.join(', ');
+      }
+    }
     const evidenceQuotes = role.id === 'security_reviewer' ? securityReviewEvidenceExcerpts(projectedInput) : null;
     if (evidenceQuotes?.length) {
       systemPrompt += '\nFor evidence_quote, copy an exact source excerpt or use the corresponding ID from available_evidence_quotes. IDs are resolved to the supplied source text. Select only evidence supporting the finding.';
@@ -389,14 +496,91 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
   let attempt = 0;
   let reporterEvidenceRejections = 0;
   let retryMessage = '';
+  let expandedResponseTokens;
+  let sectionRepair;
+  let evaluationRepair;
+  const artifactCorrections = new Map();
     while (true) {
-      const requestMessages = structuredClone(messages);
-      if (retryMessage) requestMessages.at(-1).content = addRetryInstruction(requestMessages.at(-1).content, retryMessage);
-      await fitMessages({ messages: requestMessages, role, config, availableRoles, budget, input,
-        contextCompressionDepth, countTokenPort });
-      const request = completionRequest(config, role, requestMessages, responseFormat, attempt);
+      const attemptFormat = evaluationRepair ? {
+        type: 'json_schema', json_schema: { name: 'executor_evaluation_repair', strict: true, schema: {
+          type: 'object', required: ['artifact_evaluations', ...(evaluationRepair.headings.length ? ['artifact_sections'] : [])], additionalProperties: false, properties: {
+            artifact_evaluations: { type: 'object', required: evaluationRepair.items, additionalProperties: false,
+              properties: Object.fromEntries(evaluationRepair.items.map((item) => [item, outputSchema.properties.artifact_evaluations.properties[item]])) },
+            ...(evaluationRepair.headings.length ? { artifact_sections: { type: 'object', required: evaluationRepair.headings,
+              additionalProperties: false, properties: Object.fromEntries(evaluationRepair.headings.map((heading) => [heading, {
+                type: 'string', minLength: 8, maxLength: 242, pattern: '^[-*+]\\s+[^\\r\\n]{6,240}$',
+              }])) } } : {}),
+          },
+        } },
+      } : sectionRepair ? {
+        type: 'json_schema', json_schema: { name: 'executor_sections', strict: true, schema: {
+          type: 'object', required: ['artifact_sections'], additionalProperties: false, properties: {
+            artifact_sections: { type: 'object', required: sectionRepair.headings, additionalProperties: false,
+              properties: Object.fromEntries(sectionRepair.headings.map((heading) => [heading, {
+                type: 'string', minLength: 8, maxLength: 242, pattern: '^[-*+]\\s+[^\\r\\n]{6,240}$',
+              }])) },
+          },
+        } },
+      } : responseFormat;
+      const requestMessages = evaluationRepair ? [
+        { role: 'system', content: 'Complete only the requested artifact evaluations. Return each requested key once. '
+          + 'Keep the heading relevant. Give a concrete check and its decision in separate single-line sentences. '
+          + 'For existing data name the records and their mapping or integrity check. For dependencies name the external system or interface and its check. '
+          + 'For operational impact name the monitoring or support procedure and the required change. '
+          + 'If evidence is missing, state what must be confirmed conditionally. Do not invent results. '
+          + 'For requested recovery sections, write one bullet stating how to restore or resume after failure. Use the requested output language.' },
+        { role: 'user', content: multimodalContent(JSON.stringify({ task: projectedInput, requested_items: evaluationRepair.items,
+          ...(evaluationRepair.headings.length ? { requested_headings: evaluationRepair.headings } : {}),
+          ...(evaluationRepair.feedback ? { feedback: evaluationRepair.feedback } : {}) }), validatedMedia) },
+      ] : sectionRepair ? [
+        { role: 'system', content: 'Complete only the missing artifact sections. Use the task as data. '
+          + 'For each requested heading write one concise bullet, at most two sentences and 240 characters. '
+          + 'Start with "- " and include a concrete action. Write only the requested section. '
+          + 'Use one line of natural language. Never include code, code fences, JSON inside the value, or a file body. '
+          + 'Do not write a title, filename, other sections, verification summary or risk summary. '
+          + 'Write an action that specifically satisfies the requested heading. Do not invent implementation evidence. '
+          + 'For a recovery or rollback heading, state the action to restore the previous state or resume after failure. '
+          + 'Write in the requested user output language. Return only the specified JSON object with artifact_sections. '
+          + 'Do not use Markdown fences or add keys.' },
+        { role: 'user', content: multimodalContent(JSON.stringify({ task: projectedInput,
+          missing_headings: sectionRepair.headings, ...(sectionRepair.feedback ? { feedback: sectionRepair.feedback } : {}) }), validatedMedia) },
+      ] : structuredClone(messages);
+      if (retryMessage && !sectionRepair && !evaluationRepair) requestMessages.at(-1).content = addRetryInstruction(requestMessages.at(-1).content, retryMessage);
+      const compactInput = !sectionRepair && !evaluationRepair && config.json_pretty !== false && (typeof config.llm_input_format !== 'string' || config.llm_input_format.toLowerCase() === 'json')
+        ? (target) => {
+          const index = 1 + conversationMessages.length;
+          const content = userContent(evidenceQuotes?.length
+            ? { ...projectedInput, available_evidence_quotes: evidenceQuotes } : projectedInput, { ...config, json_pretty: false });
+          if (Array.isArray(target[index].content)) target[index].content[0].text = content;
+          else target[index].content = content;
+          if (retryMessage && trailingUserMessage === undefined) target[index].content = addRetryInstruction(target[index].content, retryMessage);
+        } : undefined;
+      const attemptBudget = budget && { ...budget, ...(evaluationRepair ? {
+        responseTokens: Math.min(budget.responseTokens, 768 * evaluationRepair.items.length, 4096),
+      } : sectionRepair ? {
+        responseTokens: Math.min(budget.responseTokens, 1024 * sectionRepair.headings.length, 4096),
+      } : expandedResponseTokens === undefined ? {} : {
+        responseTokens: expandedResponseTokens, minimumResponseTokens: budget.responseTokens,
+      }) };
+      await fitMessages({ messages: requestMessages, role, config, availableRoles, budget: attemptBudget, input,
+        contextCompressionDepth, compactInput, countTokenPort });
+      const request = completionRequest(config, role, requestMessages, attemptFormat, attempt);
+      if (sectionRepair || evaluationRepair) {
+        if (config.protocol === undefined || config.protocol === 'koboldcpp') {
+          request.chat_template_kwargs = { enable_thinking: false };
+          request.reasoning_effort = 'none';
+        }
+        const parameter = Object.hasOwn(request, 'max_completion_tokens') && !Object.hasOwn(request, 'max_tokens')
+          ? 'max_completion_tokens' : 'max_tokens';
+        const cap = evaluationRepair ? Math.min(4096, 768 * evaluationRepair.items.length)
+          : Math.min(4096, 1024 * sectionRepair.headings.length);
+        request[parameter] = Number.isSafeInteger(request[parameter]) ? Math.min(request[parameter], cap) : cap;
+      } else if (expandedResponseTokens !== undefined) {
+        const parameter = Object.hasOwn(request, 'max_tokens') ? 'max_tokens' : 'max_completion_tokens';
+        request[parameter] = attemptBudget?.responseTokens ?? expandedResponseTokens;
+      }
       const inspectionContext = { schema_version: 1, phase: typeof phase === 'string' && phase.trim() ? phase : role.id, role: role.id };
-      inspect({ ...inspectionContext, event_kind: 'role_input', messages: requestMessages, response_format: responseFormat });
+      inspect({ ...inspectionContext, event_kind: 'role_input', messages: requestMessages, response_format: attemptFormat });
       let endpoint = '';
       try {
         const base = new URL(config.api_server);
@@ -414,12 +598,111 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       const response = signal ? await sendCompletion(config, request, { signal }) : await sendCompletion(config, request);
       signal?.throwIfAborted();
       let validationStage = 'model_response';
+      let candidateResult;
       try {
-        let result = parseModelResponse(response);
+        let result;
+        if (sectionRepair?.headings.length === 1) {
+          let text = response?.choices?.[0]?.message?.content ?? response?.text;
+          if (response?.choices?.[0]?.finish_reason === 'length') {
+            throw Object.assign(new TypeError('Section response reached the output limit.'), { code: 'MODEL_RESPONSE_TRUNCATED' });
+          }
+          if (typeof text === 'string' && text.trimStart().startsWith('{')) {
+            const structured = normalizeSectionEnvelope(JSON.parse(text), sectionRepair.headings, sectionRepair.knownHeadings);
+            assertJsonSchema(structured, attemptFormat.json_schema.schema);
+            text = structured.artifact_sections[sectionRepair.headings[0]];
+          }
+          let lines = typeof text === 'string' ? text.trim().split(/\r?\n/u).map((line) => line.trim()).filter(Boolean) : [];
+          // 見出しが独立した行にある場合だけ、対象節を境界まで取り出す。
+          const markers = lines.map((line, index) => {
+            const label = line.replace(/^#{1,6}\s+/u, '').replace(/^\*\*(.*?)\*\*$/u, '$1').replace(/[:：]$/u, '').trim();
+            return sectionRepair.knownHeadings.includes(label) ? { label, index } : null;
+          }).filter(Boolean);
+          const targets = markers.filter(({ label }) => label === sectionRepair.headings[0]);
+          if (markers.length > 1 && targets.length === 1) {
+            const start = targets[0].index;
+            const end = markers.find(({ index }) => index > start)?.index ?? lines.length;
+            lines = lines.slice(start, end);
+          }
+          const title = lines[0]?.replace(/^#{1,6}\s+/u, '').replace(/^\*\*(.*?)\*\*$/u, '$1').replace(/[:：]$/u, '').trim();
+          if (title === sectionRepair.headings[0]) lines.shift();
+          // 対象見出しの下に独立した箇条書きが複数ある場合だけ、完結した復旧操作を採用する。
+          if (title === sectionRepair.headings[0] && isRecoverySectionHeading(sectionRepair.headings[0])
+              && lines.join(' ').length > 240 && lines.length > 1 && lines.every((line) => /^[-*+]\s+\S/u.test(line))) {
+            const action = lines.find((line) => line.length <= 242 && /[。.!?！？]$/u.test(line)
+              && hasRecoverySectionAction(line));
+            if (action) lines = [action];
+          }
+          const parts = lines.map((line) => line.replace(/^(?:[-*+]|\d+[.)])\s+/u, '')).filter(Boolean);
+          const bullet = parts.map((line, index) => index < parts.length - 1 && !/[。.!?！？]$/u.test(line) ? line + '。' : line).join(' ');
+          const clauses = bullet.split(/[。.!?！？]/u).map((clause) => clause.trim().replace(/[:：]$/u, ''));
+          const otherHeading = clauses.some((clause) => sectionRepair.knownHeadings.some(
+            (heading) => heading !== sectionRepair.headings[0] && clause === heading));
+          const normalizeSentence = (value) => value.toLowerCase().replace(/[\s。.!?！？、，,：:]/gu, '');
+          const sentences = bullet.split(/[。.!?！？\n]/u).map(normalizeSentence).filter((value) => value.length >= 16);
+          const otherSections = Object.values(sectionRepair.original.artifact_evaluations ?? {})
+            .filter((entry) => entry?.heading !== sectionRepair.headings[0])
+            .flatMap((entry) => [entry?.assessment, entry?.conclusion, entry?.failure_handling])
+            .filter((value) => typeof value === 'string').flatMap((value) => value.split(/[。.!?！？\n]/u))
+            .map(normalizeSentence).filter((value) => value.length >= 16);
+          const duplicate = new Set(sentences).size !== sentences.length
+            || sentences.some((sentence) => otherSections.some((other) => sentence.includes(other) || other.includes(sentence)));
+          const rejection = !bullet ? 'EMPTY' : bullet.length > 240 ? 'LENGTH'
+            : otherHeading ? 'OTHER_HEADING' : duplicate ? 'DUPLICATE'
+              : isRecoverySectionHeading(sectionRepair.headings[0]) && !hasRecoverySectionAction(bullet) ? 'ACTION'
+              : lines.some((line) => /^(?:```|#{1,6}\s)/u.test(line)) ? 'FORMAT' : null;
+          if (rejection) {
+            throw Object.assign(new TypeError('The missing section must be one concise plain-text bullet.'), {
+              code: 'ARTIFACT_SECTION_REPAIR_' + rejection,
+              sectionShape: { characterCount: typeof text === 'string' ? text.length : 0, lineCount: lines.length,
+                bulletLineCount: lines.filter((line) => /^[-*+]\s/u.test(line)).length, headingCount: markers.length,
+                targetHeadingFound: targets.length > 0, recoveryAction: hasRecoverySectionAction(bullet),
+                codeFence: /```/u.test(typeof text === 'string' ? text : ''), duplicate },
+            });
+          }
+          result = { artifact_sections: { [sectionRepair.headings[0]]: '- ' + bullet } };
+        } else result = parseModelResponse(response);
         validationStage = 'output_schema';
+        if (evaluationRepair) {
+          assertJsonSchema(result, attemptFormat.json_schema.schema);
+          const originalForSchema = structuredClone(evaluationRepair.original);
+          if (!outputSchema.properties?.artifact_sections) delete originalForSchema.artifact_sections;
+          assertJsonSchema(originalForSchema, outputSchema);
+          result = { ...structuredClone(evaluationRepair.original), ...(result.artifact_sections ? { artifact_sections: {
+            ...structuredClone(evaluationRepair.original.artifact_sections ?? {}), ...result.artifact_sections,
+          } } : {}), artifact_evaluations: {
+            ...structuredClone(evaluationRepair.original.artifact_evaluations), ...result.artifact_evaluations,
+          } };
+        }
+        if (sectionRepair) {
+          result = normalizeSectionEnvelope(result, sectionRepair.headings, sectionRepair.knownHeadings);
+          if (attemptFormat.type === 'json_schema') {
+            try { assertJsonSchema(result, attemptFormat.json_schema.schema); }
+            catch (error) {
+              const fields = result?.artifact_sections && typeof result.artifact_sections === 'object'
+                ? Object.values(result.artifact_sections).filter((value) => typeof value === 'string') : [];
+              error.sectionShape = { characterCount: fields.reduce((sum, value) => sum + value.length, 0),
+                lineCount: fields.reduce((sum, value) => sum + value.split(/\r?\n/u).length, 0),
+                bulletLineCount: fields.filter((value) => /^\s*[-*+]\s/u.test(value)).length,
+                headingCount: sectionRepair.headings.filter((heading) => Object.hasOwn(result?.artifact_sections ?? {}, heading)).length,
+                targetHeadingFound: Object.hasOwn(result ?? {}, 'artifact_sections'), recoveryAction: fields.some(hasRecoverySectionAction),
+                codeFence: fields.some((value) => value.includes('```')), duplicate: false };
+              throw error;
+            }
+          }
+          if (Object.values(result.artifact_sections).some((section) => section.length > 1024 || !/^\s*[-*+]\s+\S/u.test(section))) {
+            throw new TypeError('Each missing section must contain one concise bullet of at most 1024 characters.');
+          }
+          const originalForSchema = structuredClone(sectionRepair.original);
+          if (!outputSchema.properties?.artifact_sections) delete originalForSchema.artifact_sections;
+          assertJsonSchema(originalForSchema, outputSchema);
+          result = { ...structuredClone(sectionRepair.original), artifact_sections: {
+            ...structuredClone(sectionRepair.original.artifact_sections ?? {}), ...result.artifact_sections,
+          } };
+        }
+        candidateResult = structuredClone(result);
         const legacyVerifierEvidence = role.id === 'verifier' && Array.isArray(result.evidence)
           && outputSchema.properties?.evidence?.type === 'object';
-        assertJsonSchema(result, legacyVerifierEvidence ? role.output_schema : outputSchema);
+        if (!sectionRepair && !evaluationRepair) assertJsonSchema(result, legacyVerifierEvidence ? role.output_schema : outputSchema);
         if (role.id === 'verifier') {
           result = normalizeVerifierCriterionEvidence(result);
           assertJsonSchema(result, role.output_schema);
@@ -461,13 +744,69 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           if (validation && typeof validation === 'object' && validation.normalizedResult) {
             result = structuredClone(validation.normalizedResult);
             validationStage = 'normalized_output_schema';
-            assertJsonSchema(result, outputSchema);
+            // 構造化セクションは安全検証で共通のfile_changes形式へ変換される。
+            assertJsonSchema(result, role.id === 'executor' && (outputSchema.properties?.artifact_sections || outputSchema.properties?.artifact_evaluations
+              || outputSchema.properties?.artifact_evaluation_sections)
+              ? role.output_schema : outputSchema);
             validationStage = 'role_contract';
             await validateOutput(structuredClone(result), structuredClone(role));
           }
         }
         return result;
       } catch (error) {
+        const repairItems = error?.code === 'ARTIFACT_EVALUATION_DETAIL_MISSING' ? error.missingEvaluationItems : undefined;
+        const evaluationFields = outputSchema.properties?.artifact_evaluations?.properties ?? {};
+        if (role.id === 'executor' && candidateResult && Array.isArray(repairItems) && repairItems.length > 0
+            && repairItems.length <= 8 && new Set(repairItems).size === repairItems.length
+            && repairItems.every((item) => typeof item === 'string' && Object.hasOwn(evaluationFields, item))) {
+          const headings = Object.entries(candidateResult.artifact_sections ?? {}).filter(([heading, body]) => {
+            if (!isRecoverySectionHeading(heading)) return false;
+            const retained = Object.entries(candidateResult.artifact_evaluations ?? {})
+              .filter(([item, entry]) => !repairItems.includes(item) && entry?.heading === heading)
+              .flatMap(([, entry]) => [entry.assessment, entry.conclusion, entry.failure_handling]);
+            return !hasRecoverySectionAction([body, ...retained].filter((value) => typeof value === 'string').join('\n'));
+          }).map(([heading]) => heading);
+          evaluationRepair = { original: candidateResult, items: [...repairItems], headings };
+          sectionRepair = undefined;
+        } else if (evaluationRepair && validationStage === 'model_response') {
+          evaluationRepair.feedback = 'Return only the requested evaluation keys with their required fields.';
+        } else if (evaluationRepair && !['model_response', 'output_schema'].includes(validationStage)) {
+          evaluationRepair = undefined;
+        }
+        const repairHeadings = error?.code === 'ARTIFACT_SECTION_ACTION_MISSING' ? [error.heading]
+          : !sectionRepair && ['ARTIFACT_EVALUATION_HEADING_MISSING', 'ARTIFACT_SECTIONS_MISSING'].includes(error?.code)
+            ? error.missingHeadings : undefined;
+        if (role.id === 'executor' && outputSchema.properties?.artifact_evaluations && candidateResult
+            && Array.isArray(repairHeadings) && repairHeadings.length > 0 && repairHeadings.length <= 16
+            && new Set(repairHeadings).size === repairHeadings.length
+            && repairHeadings.every((heading) => typeof heading === 'string' && heading.length > 0 && heading.length <= 256)) {
+          const evaluations = outputSchema.properties.artifact_evaluations.properties ?? {};
+          const knownHeadings = [...new Set([
+            ...Object.values(evaluations).flatMap((entry) => entry?.properties?.heading?.enum ?? []),
+            ...Object.keys(outputSchema.properties.artifact_sections?.properties ?? {}),
+            ...(outputSchema.properties.artifact_unknowns?.properties?.heading?.enum ?? []),
+          ])];
+          sectionRepair = { original: candidateResult, headings: [...repairHeadings], knownHeadings,
+            ...(error?.code === 'ARTIFACT_SECTION_ACTION_MISSING' ? {
+              feedback: 'The recovery section must state how to restore or resume after failure.',
+            } : {}) };
+        } else if (sectionRepair && ['model_response', 'output_schema'].includes(validationStage)) {
+          sectionRepair.feedback = validationStage === 'output_schema'
+            ? 'The response must be a JSON object with the single key artifact_sections. Its value must contain exactly the requested heading keys, each with one bullet string.'
+            : error?.code === 'ARTIFACT_SECTION_REPAIR_ACTION'
+            ? 'The requested recovery section needs a restoration, rollback or resumption action after failure.'
+            : error?.code === 'ARTIFACT_SECTION_REPAIR_DUPLICATE'
+            ? 'The previous response repeated another section. Write a new concrete action specific to the requested heading.'
+            : 'The previous response included invalid content. Return only the requested section without any other headings.';
+        } else if (sectionRepair && !['model_response', 'output_schema'].includes(validationStage)) {
+          sectionRepair = undefined;
+        }
+        if (error?.code === 'MODEL_RESPONSE_TRUNCATED' && role.id !== 'security_reviewer' && !sectionRepair) {
+          const current = request.max_tokens ?? request.max_completion_tokens;
+          if (Number.isSafeInteger(current) && current > 0 && current < 4096) {
+            expandedResponseTokens = Math.min(4096, current * 2);
+          }
+        }
         if (role.id === 'reporter' && ['REPORTER_VERIFICATION_SCOPE', 'REPORTER_SECURITY_EVIDENCE'].includes(error?.code)) {
           reporterEvidenceRejections += 1;
         }
@@ -479,13 +818,19 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           const criterionIds = error?.code === 'VERIFIER_CRITERION_EVIDENCE_MISSING' && Array.isArray(error.criterionIds)
             ? error.criterionIds.filter((id) => typeof id === 'string'
               && (/^(?:request|plan)-criterion-\d+$/u.test(id) || id === 'invalid-evidence')).slice(0, 32) : undefined;
+          const evaluationKeys = Object.keys(outputSchema.properties?.artifact_evaluations?.properties ?? {});
+          const evaluationIndices = error?.code === 'ARTIFACT_EVALUATION_DETAIL_MISSING' && Array.isArray(error.missingEvaluationItems)
+            ? [...new Set(error.missingEvaluationItems.map((item) => evaluationKeys.indexOf(item)))].filter((index) => index >= 0 && index < 8)
+            : undefined;
           try { onValidationRejection({ category, attempt, validationStage,
+            ...(error?.sectionShape ? { sectionShape: error.sectionShape } : {}),
             ...(diagnosticValidationCodes.has(validationCode) || /^(?:EXECUTOR|ARTIFACT|WORKSPACE)_[A-Z0-9_]{1,60}$/u.test(error?.code ?? '')
               ? { validationCode } : {}),
             ...(Number.isSafeInteger(error?.expectedCount) ? { expectedCount: error.expectedCount } : {}),
             ...(Number.isSafeInteger(error?.actualCount) ? { actualCount: error.actualCount } : {}),
             ...(Number.isSafeInteger(error?.duplicateCount) ? { duplicateCount: error.duplicateCount } : {}),
-            ...(criterionIds ? { criterionIds } : {}) }); } catch { /* Diagnostics must not affect execution. */ }
+            ...(criterionIds ? { criterionIds } : {}), ...(evaluationIndices?.length ? { evaluationIndices } : {}) }); }
+          catch { /* Diagnostics must not affect execution. */ }
         }
         if (limit !== -1 && attempt >= limit) {
           if (role.id === 'reporter' && reporterEvidenceRejections >= 2 && createFallbackResult && validateResult
@@ -502,7 +847,8 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
               return structuredClone(result);
             }
           }
-          if (role.id === 'security_reviewer' && error?.code === 'SECURITY_REVIEW_UNSUPPORTED_SURFACE'
+          if (role.id === 'security_reviewer' && (error?.code === 'SECURITY_REVIEW_UNSUPPORTED_SURFACE'
+              || error?.diagnosticCode === 'SECURITY_REVIEW_PREIMPLEMENTATION')
               && canUseSecurityReviewEvidenceLimitedFallback(projectedInput)) {
             const fallback = createSecurityReviewEvidenceLimitedFallback(projectedInput, projectedInput.user_output_language);
             assertJsonSchema(fallback, outputSchema);
@@ -533,14 +879,38 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           SECURITY_REVIEW_RISK_LEVEL: 'A medium or higher risk level requires at least one directly observed finding. Separate behavior shown by supplied code from unknown deployment conditions. For a directly evidenced finding use status observed, an exact source quote, and an empty condition. If no such finding is supported, use low or none and request verification of the unknowns.',
           SECURITY_REVIEW_CODE_FORMAT: 'Close all inline code spans and fenced code blocks in findings, actions, and summaries.',
           SECURITY_REVIEW_UNSUPPORTED_SURFACE: 'Omit attack classes without implementation evidence. Request missing code or configuration with a verify action.',
+          SECURITY_REVIEW_PREIMPLEMENTATION: 'This is a pre-implementation review without supplied code. Do not mark planned behavior as observed. Report only supported conditional findings, use low or none risk, and request implementation evidence with a verify action.',
           SECURITY_REVIEW_OBSERVED_REQUIRED: 'Report directly evidenced path escape as an observed finding with an exact source quote.',
           SECURITY_REVIEW_MITIGATION_REQUIRED: 'Include a mitigate action for the directly evidenced operation. Keep unverified permissions in a separate verify action.',
           SECURITY_REVIEW_ACTION_TYPE: 'Classify proposed control changes as mitigate. Use verify only to request or inspect evidence.',
         };
         const correction = role.id === 'verifier' && error?.code === 'VERIFIER_CRITERION_EVIDENCE_MISSING'
           ? 'Use every ID in required_verification_criteria exactly once in the evidence array. Each entry must start with [ID] using the actual ID, followed by the concrete observation. If the evidence cannot establish a criterion, set verified to false and describe the gap. Never invent observations.'
+          : role.id === 'executor' && error?.code === 'ARTIFACT_SECTION_ACTION_MISSING'
+          ? 'A recovery heading requires an action to restore or resume after failure. Do not assign an unrelated evaluation to that heading. '
+            + 'Keep each evaluation under a relevant heading; the application can request the missing recovery section separately.'
+          : role.id === 'executor' && error?.code === 'ARTIFACT_EVALUATION_DETAIL_MISSING'
+          ? 'For existing data identify the records and their mapping or integrity check. For dependencies identify the external system or interface and how to check it. '
+            + 'For operational impact identify monitoring or support procedures and what changes. State missing evidence conditionally.'
+          : role.id === 'executor' && error?.code === 'ARTIFACT_EVALUATION_HEADING_MISSING'
+          ? 'Assign at least one relevant evaluation to each substantive heading, including the missing headings in the feedback. Move an existing evaluation to the appropriate heading without duplicating or dropping any criterion.'
+          : role.id === 'executor' && error?.code === 'ARTIFACT_EVALUATIONS_INVALID'
+          ? (outputSchema.properties?.artifact_evaluation_sections
+            ? 'In artifact_evaluation_sections include every required heading and each requested criterion exactly once across the headings. Give each entry a concrete assessment, conclusion and any required failure_handling.'
+            : 'For every required artifact_evaluations item provide a substantive heading, a concrete assessment and a separate conclusion. State the decision or impact, or the specific missing evidence and the decision it prevents. Preserve any required failure_handling.')
+          : role.id === 'executor' && error?.code === 'ARTIFACT_EVALUATION_DUPLICATE'
+          ? 'Write a different assessment for each evaluation key. Each assessment must describe the specific check or action for that key, without copying another key or a section summary.'
           : role.id === 'executor' && error?.code === 'WORKSPACE_PATCH_INVALID'
           ? 'For a complete file replacement use replace with count 0 and a nonempty lines array as the only operation. Use one string per line. Do not mix replace with retain, delete, or insert.'
+          : role.id === 'executor' && error?.code === 'ARTIFACT_UNCERTAINTY_INVALID'
+            ? 'In artifact_unknowns, use the requested heading, missing_evidence value implementation_evidence_not_provided, and a single-line unverified_detail naming the specific detail that remains unverified. Do not invent evidence.'
+          : role.id === 'executor' && error?.code === 'ARTIFACT_UNCERTAINTY_MISSING'
+            ? 'In the requested unknowns section, explicitly state which implementation evidence was not provided and what remains to be verified. Do not assert unsupported assumptions as facts. Also retain every explicitly requested evaluation item by name in the section bodies.'
+          : role.id === 'executor' && error?.code === 'ARTIFACT_EVALUATION_ITEMS_MISSING'
+            ? 'Discuss each missing evaluation item in its own clause in the substantive section bodies, with a concrete check, effect or action. '
+              + 'One bullet may contain several separate clauses. Lists of names and unknowns alone do not count. Preserve the requested headings and bullet and line limits. '
+              + (Array.isArray(error.missingEvaluationItems) ? 'Missing items: ' + error.missingEvaluationItems.join(' / ') + '. ' : '')
+              + 'If implementation evidence was not provided, explicitly name it and an unverified detail in the requested unknowns section.'
           : role.id === 'executor' && ['ARTIFACT_CHANGE_COUNT_INVALID', 'ARTIFACT_CHANGE_DUPLICATE_PATH', 'ARTIFACT_PATH_MISSING'].includes(error?.code)
             ? 'Return one file_changes entry for each unique required_artifact_paths value exactly once, matching required_artifact_actions. Do not duplicate paths or add other paths.'
           : role.id === 'researcher' && error?.code === 'RESEARCHER_DUPLICATE_FINDING'
@@ -552,7 +922,14 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
             ? 'State the recorded risk level and copy one recorded finding statement or required action exactly into the answer. Include the Security Reviewer context. Do not add unsupported likelihood claims.'
           : role.id === 'reporter' && error?.code === 'REPORTER_ANSWER_PLACEHOLDER'
             ? 'Give the concrete answer directly. If the user asks why, explain the cause or governing rule without circular reasoning.' : '';
-        retryMessage = `# Retry Instructions\nYour previous response failed JSON parsing, output schema validation, or local result validation. Validation feedback${code}: ${feedback}${correction ? '\n' + correction : ''}\nCorrect the reported issue and regenerate the complete response. Return only a JSON object that satisfies the required fields, types, and allowed values.`;
+        if (role.id === 'executor' && typeof error?.code === 'string' && /^ARTIFACT_[A-Z0-9_]{1,48}$/u.test(error.code)) {
+          artifactCorrections.set(error.code, `${error.code}: ${feedback.slice(0, 512)} ${correction ?? ''}`);
+          if (artifactCorrections.size > 8) artifactCorrections.delete(artifactCorrections.keys().next().value);
+        }
+        const priorCorrections = [...artifactCorrections].filter(([key]) => key !== error?.code).map(([, value]) => value);
+        retryMessage = `# Retry Instructions\nYour previous response failed JSON parsing, output schema validation, or local result validation. Validation feedback${code}: ${feedback}${correction ? '\n' + correction : ''}`
+          + (priorCorrections.length ? `\nKeep satisfying earlier artifact corrections too:\n${priorCorrections.join('\n')}` : '')
+          + '\nCorrect the reported issue and regenerate the complete response. Return only a JSON object that satisfies the required fields, types, and allowed values.';
         attempt += 1;
       }
     }

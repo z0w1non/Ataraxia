@@ -58,7 +58,7 @@ jobs:
       - name: Run approved command process integration
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:command
-        timeout-minutes: 1
+        timeout-minutes: 4
         id: command
       - name: Run Node CLI process integration
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -95,6 +95,16 @@ jobs:
         run: npm run smoke:koboldcpp-process
         timeout-minutes: 1
         id: kobold_process
+      - name: Verify hidden Windows console inheritance
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os == 'Windows' }}
+        run: npm run integration:windows-hidden-console
+        timeout-minutes: 2
+        id: hidden_console
+      - name: Verify POSIX background processes have no controlling terminal
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os != 'Windows' }}
+        run: npm run integration:posix-background-terminal
+        timeout-minutes: 2
+        id: posix_terminal
       - name: Run KoboldCpp completion HTTP integration
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run smoke:koboldcpp-completion-loopback
@@ -158,32 +168,32 @@ jobs:
       - name: Exercise Electron GUI workflow in the platform desktop
         if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os != 'Linux' }}
         run: npm run smoke:electron
-        timeout-minutes: 5
+        timeout-minutes: 6
         id: visible_gui_desktop
       - name: Exercise hidden Electron UI
         if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os != 'Linux' }}
         run: npm run smoke:electron:hidden
-        timeout-minutes: 3
+        timeout-minutes: 8
         id: hidden_gui_desktop
       - name: Exercise hidden Electron UI under a virtual display
         if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os == 'Linux' }}
         run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:electron:hidden
-        timeout-minutes: 3
+          timeout-minutes: 8
         id: hidden_gui_linux
       - name: Exercise Electron GUI workflow under a virtual display
         if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os == 'Linux' }}
         run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:electron
-        timeout-minutes: 5
+          timeout-minutes: 6
         id: visible_gui_linux
       - name: Package and launch the Electron application
         if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os != 'Linux' }}
         run: npm run smoke:packaged-electron
-        timeout-minutes: 6
+        timeout-minutes: 7
         id: packaged_desktop
       - name: Package and launch the Electron application under a virtual display
         if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os == 'Linux' }}
         run: xvfb-run -a --server-args='-screen 0 1280x800x24' npm run smoke:packaged-electron
-        timeout-minutes: 6
+          timeout-minutes: 7
         id: packaged_linux
       - name: Record matrix lane outcomes
         if: always()
@@ -198,6 +208,15 @@ jobs:
         with:
           name: ataraxia-test-results-${{ matrix.os }}-node-${{ matrix.node-version }}
           path: tests-node/evidence/
+          if-no-files-found: error
+          retention-days: 14
+        timeout-minutes: 5
+      - name: Upload matrix lane identity and outcomes
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ataraxia-lanes-matrix-${{ matrix.os }}-node-${{ matrix.node-version }}
+          path: tests-node/evidence/ci-lanes-*.json
           if-no-files-found: error
           retention-days: 14
         timeout-minutes: 5
@@ -227,8 +246,29 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: ataraxia-legacy-windows-results
+          name: ataraxia-lanes-legacy-windows
           path: tests-node/evidence/ci-lanes-*.json
           if-no-files-found: error
           retention-days: 14
         timeout-minutes: 5
+
+  verify-platform-results:
+    name: Verify all platform lane outcomes
+    needs: [node-tests, windows-legacy-reference]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.x
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: ataraxia-lanes-*
+          path: ci-lane-reports
+          merge-multiple: true
+      - run: node tests-node/run-ci-matrix-verification.js

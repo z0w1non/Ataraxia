@@ -1,5 +1,5 @@
 const settingsGroups = [
-  { id: 'general', terms: ['一般', 'general', '実行設定', 'appearance', 'theme', 'テーマ', 'display', '表示', 'conversation text size',
+  { id: 'general', terms: ['background image', '背景画像', '追加した背景画像フォルダ', '一般', 'general', '実行設定', 'appearance', 'theme', 'テーマ', 'display', '表示', 'conversation text size',
     'conversation width', 'text size', 'recent sessions to show', 'recent sessions', '最近のセッション表示数', '会話', '文字', 'font', '幅', 'motion', '動き', '自動追従', '追従', 'auto-scroll', 'auto scroll', 'scroll', 'follow'], fallbackTerms: ['設定', 'settings', 'config'] },
   { id: 'application', terms: ['application and resources', 'application', 'resources', 'resource root path', 'resource user id', 'interface language',
     'default response language', 'configuration file paths', 'default project name', 'リソース', 'アプリケーション', '既定のプロジェクト名',
@@ -47,6 +47,7 @@ export function resolveSettingsSearchGroup(query) {
 }
 
 const settingsSearchTargets = [
+  ['background image', 'gui-background-image'], ['背景画像', 'gui-background-image'],
   ['recent sessions to show', 'gui-recent-sessions-max'], ['最近のセッション表示数', 'gui-recent-sessions-max'],
   ['default project name', 'config-project-name'], ['既定のプロジェクト名', 'config-project-name'],
   ['resource root path', 'config-resources-root'], ['リソースのルートパス', 'config-resources-root'],

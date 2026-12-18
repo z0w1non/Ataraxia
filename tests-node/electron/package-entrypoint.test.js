@@ -1,6 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { findMissingPackagedRuntimeDependencies, findMissingPackagedEntryPoints } from './packaged-runtime-dependencies.js';
+
+test('配布依存はパッケージ定義と実行コードの両方を必要とする', () => {
+  const dependencies = { 'example-package': '1.0.0', '@scope/reader': '2.0.0' };
+  const entries = ['node_modules/example-package/package.json', 'node_modules/example-package/index.js',
+    'node_modules/@scope/reader/package.json'];
+  assert.deepEqual(findMissingPackagedRuntimeDependencies(dependencies, entries), ['@scope/reader']);
+  assert.deepEqual(findMissingPackagedRuntimeDependencies(dependencies, [...entries, 'node_modules/@scope/reader/lib/index.mjs']), []);
+  assert.deepEqual(findMissingPackagedRuntimeDependencies(dependencies, entries.slice(1)), ['@scope/reader', 'example-package']);
+});
+
+test('配布依存のmainとimport・requireの公開入口を照合する', () => {
+  const manifests = { example: { main: 'lib/main.cjs', exports: { '.': {
+    import: { types: './types.d.ts', default: './src/main.js' }, require: './lib/main.cjs',
+  } } } };
+  const entries = ['node_modules/example/lib/main.cjs'];
+  assert.deepEqual(findMissingPackagedEntryPoints(manifests, entries), ['example:src/main.js']);
+  assert.deepEqual(findMissingPackagedEntryPoints(manifests, [...entries, 'node_modules/example/src/main.js']), []);
+  assert.deepEqual(findMissingPackagedEntryPoints({ example: { main: '../outside.js' } }, entries), ['example:../outside.js']);
+});
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 
 test('Electron package selects the application main process entrypoint', async () => {
@@ -121,7 +141,7 @@ test('packaged GUI smoke captures and publishes measured GUI geometry', async ()
 test('packaged smoke bounds build and GUI waits and terminates timed-out process trees', async () => {
   const runner = await readFile(new URL('../run-packaged-electron-smoke.js', import.meta.url), 'utf8');
   assert.match(runner, /PACKAGING_TIMEOUT_MS\s*=\s*45_000/u);
-  assert.match(runner, /PACKAGED_GUI_TIMEOUT_MS\s*=\s*190_000/u);
+  assert.match(runner, /PACKAGED_GUI_TIMEOUT_MS\s*=\s*270_000/u);
   assert.match(runner, /createProcessTreeTerminator/u);
   assert.match(runner, /detached:\s*process\.platform\s*!==\s*'win32'/u);
   assert.match(runner, /timedOut/u);
@@ -224,10 +244,14 @@ test('通常Nodeテストsuiteは有限の期限でprocess treeを停止し、ti
 test('local test and smoke runs prune their generated evidence unless CI explicitly retains it', async () => {
   const testRunner = await readFile(new URL('../run-test-and-prune.js', import.meta.url), 'utf8');
   const smokeRunner = await readFile(new URL('../run-smoke-and-prune.js', import.meta.url), 'utf8');
+  const pruner = await readFile(new URL('../prune-evidence.js', import.meta.url), 'utf8');
   for (const runner of [testRunner, smokeRunner]) {
-    assert.match(runner, /ATARAXIA_KEEP_TEST_EVIDENCE !== '1'/u);
-    assert.match(runner, /rmdir\(evidenceDirectory\)/u);
+    assert.match(runner, /prune-evidence\.js[^\n]*'--apply'/u);
+    assert.doesNotMatch(runner, /rmdir\(evidenceDirectory\)/u);
   }
+  assert.match(pruner, /ATARAXIA_KEEP_TEST_EVIDENCE === '1'/u);
+  assert.match(pruner, /unlink\(targetPath\)/u);
+  assert.doesNotMatch(pruner, /rmdir\(evidenceDirectory\)/u);
   assert.match(testRunner, /node-test-.*\.txt/u);
   assert.match(testRunner, /writeFile\(evidencePath/u);
   assert.doesNotMatch(testRunner, /--retain/u);

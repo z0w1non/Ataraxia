@@ -2,6 +2,22 @@ const roleIdPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const maximumPromptBytes = 1_048_576;
 const promptFields = ['content', 'description', 'prompt', 'text'];
 
+// 設定は実行中にも更新されるため、各ロールの解決時点でルートを選ぶ。
+export function createConfiguredRolePromptResolver({ getConfiguration, repositoryRoot, userDataRoot, pathApi, fileSystem, paths } = {}) {
+  if (typeof getConfiguration !== 'function' || !pathApi || !repositoryRoot || !userDataRoot) {
+    throw new TypeError('Configured role prompt resolver requires configuration and root paths.');
+  }
+  return (role) => {
+    const config = getConfiguration();
+    const user = typeof config?.resources_user === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(config.resources_user)
+      ? config.resources_user : 'default-user';
+    const base = typeof config?.resources_root === 'string' && config.resources_root.trim()
+      ? pathApi.resolve(repositoryRoot, config.resources_root) : pathApi.join(repositoryRoot, 'data', user);
+    return createRolePromptResolver({ defaultRoot: pathApi.join(base, 'sysprompt'),
+      userRoot: pathApi.join(userDataRoot, 'data', user, 'sysprompt'), fileSystem, paths })(role);
+  };
+}
+
 export function createRolePromptResolver({ defaultRoot, userRoot = '', fileSystem, paths } = {}) {
   if (typeof defaultRoot !== 'string' || !defaultRoot
       || typeof fileSystem?.readUtf8Text !== 'function'
@@ -48,6 +64,7 @@ export function createRolePromptResolver({ defaultRoot, userRoot = '', fileSyste
               break;
             }
           }
+          if (!prompt) throw new TypeError(`Role prompt content is missing for role '${role.id}'.`);
         }
         if (prompt) return prompt;
       }

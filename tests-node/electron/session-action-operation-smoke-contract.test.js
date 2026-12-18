@@ -1,8 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import { settingsSearchSmokeScript } from '../../src/electron/gui-smoke-settings-search.js';
 import { inspectSessionSnapshotRoundTrip } from '../../src/electron/gui-smoke-session-snapshot.js';
+
+test('要約読込の古い応答は別プロジェクトの対象や閉じた画面を変更しない', async () => {
+  const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+  const fn = source.slice(source.indexOf('async function openSessionSummary('), source.indexOf('function closeSessionSummary('));
+  for (const order of ['failure-first', 'success-first', 'closed']) {
+    const pending = [];
+    const dialog = { open: false, showModal() { this.open = true; } };
+    const editor = { value: '', focus() {} }, status = { textContent: '' };
+    const context = { sessionSummaryDialog: dialog, sessionSummaryEditor: editor, sessionSummaryStatus: { textContent: '' },
+      projectStatus: status, translate: (s) => s,
+      window: { ataraxia: { sessions: { getSummary: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) } } } };
+    runInNewContext('let sessionSummaryTarget, sessionSummaryReturnFocus; ' + fn
+      + '; globalThis.open = openSessionSummary; globalThis.clear = () => { sessionSummaryTarget = undefined; };', context);
+    const first = context.open('A', { id: 'same' }, {});
+    const second = context.open('B', { id: 'same' }, {});
+    if (order === 'failure-first') {
+      pending[0].reject(new Error('old failure')); await first;
+      pending[1].resolve({ summary: 'B summary' }); await second;
+    } else if (order === 'success-first') {
+      pending[1].resolve({ summary: 'B summary' }); await second;
+      pending[0].reject(new Error('old failure')); await first;
+    } else {
+      context.clear();
+      pending[0].resolve({ summary: 'stale A' }); pending[1].resolve({ summary: 'stale B' });
+      await Promise.all([first, second]);
+      assert.equal(dialog.open, false); assert.equal(editor.value, ''); continue;
+    }
+    assert.equal(dialog.open, true); assert.equal(editor.value, 'B summary'); assert.equal(status.textContent, '');
+  }
+});
 
 test('拡大入力の高倍率配置は表示・非表示の両方で同じ操作と復元を検査する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');

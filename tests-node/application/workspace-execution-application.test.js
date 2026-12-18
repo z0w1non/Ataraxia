@@ -8,7 +8,8 @@ const testCommandRegex = (pattern, input) => new RegExp(pattern).test(input);
 const hashText = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
 function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_out: false }, runnerError, onUnsupportedReferenceExtensions = () => {},
-  onReferenceExtractionFailures = () => {}, getEmbeddingProfile, embedWorkspaceTexts, referenceFile, explicitReferences,
+  onReferenceExtractionFailures = () => {}, onReferenceEmbeddingFallback = () => {}, referenceIndex, getReferenceSettings,
+  getEmbeddingProfile, embedWorkspaceTexts, getConversationEvidence, referenceFile, explicitReferences,
   proposedFiles = {}, workspaceFiles = [{ path: 'a.txt', content: 'old' }], paths = createNodePathAdapter() } = {}) {
   const calls = [];
   const resolveWorkspace = async (input) => { calls.push(['resolve', input.projectName, input.sessionId]); return '/synthetic/session/workspace'; };
@@ -47,12 +48,67 @@ function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_
     testCommandRegex,
     processRunner: { async run(command, cwd, options) { calls.push(['run', cwd, command, options]);
       if (runnerError) throw runnerError; return structuredClone(runnerResult); } },
-    getEmbeddingProfile, embedWorkspaceTexts,
+    getEmbeddingProfile, embedWorkspaceTexts, referenceIndex, getReferenceSettings, getConversationEvidence,
     workspaceSettings: { max_file_bytes: 64, max_total_bytes: 128, reference_max_file_bytes: 1024,
       reference_max_total_bytes: 2048, reference_max_files: 10, ignored_directories: ['.git'] },
-    hashText, onUnsupportedReferenceExtensions, onReferenceExtractionFailures,
+    hashText, onUnsupportedReferenceExtensions, onReferenceExtractionFailures, onReferenceEmbeddingFallback,
   }) };
 }
+
+test('会話索引の根拠を有効なセッションの役割入力に渡し、障害時も生成を続ける', async () => {
+  const seen = [];
+  let fail = false;
+  const { application } = setup({
+    getReferenceSettings: async (_project, session) => ({ reference_enabled: session !== 'session-disabled' }),
+    getConversationEvidence: async (request) => {
+      seen.push(request);
+      if (fail) throw new Error('index unavailable');
+      return [{ entry_index: 0, entry_id: 'a', kind: 'user_query', part: 0, text: 'prior database decision' }];
+    },
+  });
+  const input = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
+    input: { goal: 'database' } };
+  const result = await application.prepareRoleInput(input);
+  assert.match(result.context, /prior database decision/u);
+  assert.deepEqual(seen, [{ projectName: 'Research', sessionId: 'session-a', query: 'database' }]);
+  await application.prepareRoleInput({ ...input, sessionId: 'session-disabled' });
+  assert.equal(seen.length, 1);
+  fail = true;
+  assert.doesNotMatch((await application.prepareRoleInput(input)).context ?? '', /prior database decision/u);
+});
+
+test('uses the session reference index for real role retrieval with the resolved workspace identity', async () => {
+  const calls = [];
+  const { application } = setup({ referenceIndex: { async getChunks(request) {
+    calls.push(request);
+    const { buildWorkspaceReferenceChunks } = await import('../../src/domain/workspace-reference-retrieval.js');
+    return buildWorkspaceReferenceChunks(request.files, request.maximumChunkCharacters, hashText);
+  } } });
+  const input = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
+    input: { goal: 'workspace recovery checkpoint' } };
+  const result = await application.prepareRoleInput(input);
+  assert.match(result.context, /docs\/checklist.md/u);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].workspaceId, hashText('/synthetic/session/workspace'));
+  assert.equal(calls[0].projectName, 'Research');
+  assert.equal(calls[0].sessionId, 'session-a');
+});
+
+test('honors per-session automatic retrieval settings without blocking explicit attachments', async () => {
+  const seen = [];
+  const { application, calls } = setup({ getReferenceSettings: async (project, session) => {
+    seen.push([project, session]); return { reference_enabled: session === 'session-b', reference_max_results: 1 };
+  } });
+  const input = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
+    input: { goal: 'workspace recovery checkpoint' }, referenceAttachments: { paths: ['docs/brief.md'] } };
+  const disabled = await application.prepareRoleInput(input);
+  assert.match(disabled.context, /Attach this selected document/u);
+  assert.equal(calls.some(([kind]) => kind === 'read_references'), false);
+  const enabled = await application.prepareRoleInput({ ...input, sessionId: 'session-b', referenceAttachments: undefined });
+  assert.match(enabled.context, /docs\/checklist.md/u);
+  assert.equal(calls.some(([kind]) => kind === 'read_references'), true);
+  assert.deepEqual(seen, [['Research', 'session-a'], ['Research', 'session-b']]);
+});
 
 test('puts only validated explicitly selected documents into user-facing role context', async () => {
   const selected = { paths: ['docs/brief.md'], expectedSourceHashes: { 'docs/brief.md': 'b'.repeat(64) } };
@@ -118,6 +174,15 @@ test('projects current workspace evidence into role input and commits a validate
   const committed = await application.commitStageResult({ validation, task: {} });
   assert.deepEqual(committed, { files_changed: ['a.txt'], file_operations: [{ path: 'a.txt', action: 'modify' }], commands_run: [] });
   assert.deepEqual(calls.map(([kind]) => kind), ['resolve', 'read', 'resolve', 'prepare', 'commit']);
+});
+
+test('矛盾する成果物操作は作業領域の解決や変更準備より前に拒否する', async () => {
+  const { calls, application } = setup();
+  await assert.rejects(application.validateStageResult({ projectName: 'Research', sessionId: 'session-a',
+    task: { goal: 'Create report.md.', constraints: ['Delete report.md.'] },
+    result: { file_changes: [{ path: 'report.md', action: 'create' }], commands: [] } }),
+  { code: 'ARTIFACT_ACTION_CONFLICT' });
+  assert.deepEqual(calls, []);
 });
 
 test('rejects an Executor plan with missing requested headings before commit and accepts complete ordered content', async () => {
@@ -355,6 +420,17 @@ test('verifier cannot accept success without evidence for every supplied planner
   assert.equal(accepted.verified, true);
 });
 
+test('未検証の理由だけの証拠ではVerifier成功を許可せず副作用も起こさない', async () => {
+  const { application, calls } = setup();
+  const task = { goal: 'Check output', constraints: [] };
+  const state = { history: [{ role: 'core', status: 'complete' }] };
+  const result = await application.validateVerifierResult({ task, state,
+    result: { verified: true, findings: [], evidence: ['[request-criterion-1] Not verified: access denied'] } });
+  assert.equal(result.verified, false);
+  assert.match(result.findings.join(' '), /request-criterion-1/u);
+  assert.deepEqual(calls, []);
+});
+
 test('verifier without a planner must cover the request and each explicit constraint', async () => {
   const { application, calls } = setup();
   const task = { goal: 'Write a report', constraints: ['Include sources'] };
@@ -411,7 +487,8 @@ test('uses selected local embeddings for semantic role context and caches identi
     } });
   const first = await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
     stage: { role: 'researcher' }, input: { goal: 'recover interrupted run' } });
-  assert.match(first.context, /"retrieval_mode":"local_embeddings"/u);
+  assert.match(first.context, /"retrieval_mode":"hybrid"/u);
+  assert.match(first.context, /"keyword_rank":null,"embedding_rank":1/u);
   assert.match(first.context, /"similarity":0.993884/u);
   const second = await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
     stage: { role: 'executor' }, input: { goal: 'recover interrupted run' } });
@@ -421,11 +498,53 @@ test('uses selected local embeddings for semantic role context and caches identi
   assert.deepEqual(embedded[0].texts, ['recover interrupted run', 'workspace recovery checkpoint restore']);
 });
 
-test('fails semantic reference retrieval instead of silently falling back to keyword search', async () => {
+test('falls back explicitly on an unavailable local embedding service and retries on the next role', async () => {
+  const events = [];
+  let attempts = 0;
   const { application } = setup({ getEmbeddingProfile: async () => ({ host: '127.0.0.1', port: 5001,
-    embedding_model_id: 'local/embed' }), embedWorkspaceTexts: async () => { throw new Error('synthetic endpoint failure'); } });
+    embedding_model_id: 'local/embed' }), embedWorkspaceTexts: async () => {
+    attempts += 1;
+    if (attempts === 1) throw Object.assign(new Error('synthetic endpoint failure'), { code: 'WORKSPACE_EMBEDDING_UNAVAILABLE' });
+    return [[1, 0], [1, 0]];
+  }, onReferenceEmbeddingFallback: (event) => events.push(event) });
+  const input = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
+    input: { goal: 'workspace recovery checkpoint' } };
+  const fallback = await application.prepareRoleInput(input);
+  assert.match(fallback.context, /"retrieval_mode":"bm25"/u);
+  assert.match(fallback.context, /埋め込み検索を利用できない/u);
+  assert.deepEqual(events, [{ projectName: 'Research', sessionId: 'session-a' }]);
+  const recovered = await application.prepareRoleInput(input);
+  assert.match(recovered.context, /"retrieval_mode":"hybrid"/u);
+  assert.equal(attempts, 2);
+});
+
+test('意味検索必須では未設定・失敗を通知し、語彙結果をキャッシュしない', async () => {
+  let required = false;
+  let profile = null;
+  const events = [];
+  const { application } = setup({ getReferenceSettings: async () => ({ reference_semantic_required: required }),
+    getEmbeddingProfile: async () => profile,
+    embedWorkspaceTexts: async () => { throw Object.assign(new Error('offline'), { code: 'WORKSPACE_EMBEDDING_UNAVAILABLE' }); },
+    onReferenceEmbeddingFallback: (event) => events.push(event) });
+  const input = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
+    input: { goal: 'workspace recovery checkpoint' } };
+  assert.match((await application.prepareRoleInput(input)).context, /"retrieval_mode":"bm25"/u);
+  required = true;
+  const missing = await application.prepareRoleInput(input);
+  assert.doesNotMatch(missing.context, /"retrieval_mode"/u);
+  assert.match(missing.context, /自動検索結果は使用しません/u);
+  profile = { embedding_model_id: 'local' };
+  const failed = await application.prepareRoleInput(input);
+  assert.doesNotMatch(failed.context, /"retrieval_mode"/u);
+  assert.equal(events.length, 2);
+  assert.ok(events.every((event) => event.semanticRequired === true));
+});
+
+test('rejects invalid embedding responses instead of hiding contract failures', async () => {
+  const { application } = setup({ getEmbeddingProfile: async () => ({ host: '127.0.0.1', port: 5001,
+    embedding_model_id: 'local/embed' }), embedWorkspaceTexts: async () => { throw new TypeError('synthetic invalid response'); } });
   await assert.rejects(application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
-    stage: { role: 'researcher' }, input: { goal: 'workspace recovery checkpoint' } }), /synthetic endpoint failure/u);
+    stage: { role: 'researcher' }, input: { goal: 'workspace recovery checkpoint' } }), /synthetic invalid response/u);
 });
 
 test('invalidates cached semantic results when the workspace source hash changes', async () => {
@@ -557,4 +676,14 @@ test('projects only task-approved commands into the Executor role input', async 
 
 test('requires explicit filesystem and validation ports', () => {
   assert.throws(() => createWorkspaceExecutionApplication({}), /workspace/i);
+});
+
+test('検証証拠の明示引用を実作業領域と照合してから成功を認める', async () => {
+  const { application } = setup({ workspaceFiles: [{ path: 'brief.md', content_available: true, content: 'Actual passage' }] });
+  const verify = (quote) => application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a',
+    task: { goal: 'Review the report.' }, state: { history: [] },
+    result: { verified: true, findings: [], evidence: ['[request-criterion-1] reviewed [[artifact-quote]] '
+      + JSON.stringify({ path: 'brief.md', quote })] } });
+  assert.equal((await verify('Actual passage')).verified, true);
+  assert.equal((await verify('Invented passage')).verified, false);
 });

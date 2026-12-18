@@ -72,9 +72,44 @@ export function evaluateComplexWorkflow({ scenario, before, after, executedRoles
   if (scenarioId === 'migration') {
     check(/パスワード/u.test(content) && /パスキー/u.test(content) && /互換|依存|既存データ/u.test(content)
       && /復旧|切り戻|ロールバック|旧認証/u.test(content) && /利用者|運用/u.test(content), 'workspace.migration_details');
+    // 影響評価ロールの記述だけでは、成果物への反映を確認できない。
+    const requestedAreas = [
+      ['compatibility', /互換|対応環境|ブラウザ|デバイス/u],
+      ['data', /既存データ|認証データ|資格情報|既存の.*(?:記録|情報)/u],
+      ['dependencies', /依存|統合|連携/u],
+      ['users', /利用者|ユーザー|ユーザ/u],
+      ['operations', /運用|保守|サポート/u],
+    ];
+    const proposedContent = lines.slice(0, lastSection?.index ?? lines.length).join('\n');
+    for (const [area, pattern] of requestedAreas) check(pattern.test(proposedContent), 'workspace.migration_' + area);
+    // 項目名の列挙だけを評価として数えず、各領域の具体的な確認・対応を探す。
+    const clauses = proposedContent.split(/[。！？\n]/u);
+    const details = [
+      ['compatibility', /互換|対応環境/u, /ブラウザ|端末|デバイス|OS|対応環境/u],
+      ['data', /既存データ|認証データ|資格情報/u, /認証情報|登録情報|利用者ID|鍵|資格情報/u, /照合|検証|対応付け|移行を確認/u],
+      ['dependencies', /依存|統合|連携/u, /プロバイダー|認証基盤|API|IdP|サービス|鍵管理システム/u, /確認|検証|接続|連携を試験/u],
+      ['users', /利用者|ユーザー|ユーザ/u, /登録|案内|ログイン|認証|手順/u],
+      ['operations', /運用|保守|サポート/u, /監視|障害|復旧|窓口|手順|リカバリ/u, /追加|確認|検証|案内|整備|実施/u],
+    ];
+    for (const [area, name, detail, action] of details) {
+      check(clauses.some((clause) => name.test(clause) && detail.test(clause) && (!action || action.test(clause))),
+        'workspace.migration_detail_' + area);
+    }
   } else {
     check(/CSV/iu.test(content) && /JSON\s*Lines|JSONL/iu.test(content) && /空行/u.test(content)
       && /不正|異常/u.test(content) && /重複/u.test(content) && /段階|移行/u.test(content), 'workspace.import_details');
+    const proposedContent = lines.slice(0, lastSection?.index ?? lines.length).join('\n');
+    const clauses = proposedContent.split(/[。！？\n]/u);
+    const details = [
+      ['compatibility', /CSV|JSON\s*Lines|JSONL/iu, /対応付|マッピング|変換|検証|テスト|維持/u],
+      ['empty_rows', /空行/u, /スキップ|無視|除外|拒否|記録|検出/u],
+      ['invalid_rows', /不正行|異常行|不正な行/u, /エラー|拒否|隔離|記録|検出/u],
+      ['duplicates', /重複/u, /識別|検出|拒否|除外|排除|統合|上書き|スキップ|無視|一意/u],
+      ['migration', /段階|移行/u, /保持|維持|導入|切替|切り替|並行|順次|ロールアウト/u],
+    ];
+    for (const [area, name, action] of details) {
+      check(clauses.some((clause) => name.test(clause) && action.test(clause)), 'workspace.import_detail_' + area);
+    }
   }
   const riskJa = { low: '低', medium: '中', high: '高', critical: '重大' }[risk];
   check(typeof responseText === 'string' && result('reporter')?.response_text === responseText

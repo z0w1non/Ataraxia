@@ -1,3 +1,6 @@
+import { MODEL_REQUEST_PARAMETER_RULES, validateModelRequestParameters } from '../domain/model-request-parameters.js';
+import { isManagedKoboldCppFlag } from '../domain/koboldcpp-launch.js';
+
 function clone(value) { return structuredClone(value); }
 
 function collectLeaves(value, prefix = '', output = new Map()) {
@@ -17,13 +20,12 @@ function setPath(target, path, value) {
 }
 
 function isValidKoboldCppStartupParameters(value) {
-  const managed = new Set(['model', 'port', 'contextsize', 'transcribemodel', 'whispermodel', 'embeddingsmodel']);
   if (!Array.isArray(value) || value.length > 128) return false;
   const names = new Set();
   return value.every((parameter) => {
     if (!parameter || typeof parameter !== 'object' || Array.isArray(parameter)
         || typeof parameter.name !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]*$/u.test(parameter.name)
-        || managed.has(parameter.name.toLowerCase()) || names.has(parameter.name.toLowerCase())) return false;
+        || isManagedKoboldCppFlag(parameter.name) || names.has(parameter.name.toLowerCase())) return false;
     names.add(parameter.name.toLowerCase());
     if (!Object.hasOwn(parameter, 'value')) return Object.keys(parameter).every((key) => key === 'name');
     return Object.keys(parameter).every((key) => key === 'name' || key === 'value')
@@ -107,18 +109,23 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
     async set(path, value) {
       if (typeof path !== 'string' || !schema.has(path)) throw new TypeError(`Configuration path is unsupported: ${path}`);
       const expected = schema.get(path);
+      const modelParameter = path.startsWith('koboldcpp.request_parameters.')
+        ? path.slice('koboldcpp.request_parameters.'.length) : null;
+      const hasModelRule = modelParameter !== null && Object.hasOwn(MODEL_REQUEST_PARAMETER_RULES, modelParameter);
+      if (hasModelRule) validateModelRequestParameters({ [modelParameter]: value });
       if (Array.isArray(expected) && path !== 'koboldcpp.startup_parameters') {
         throw new TypeError(`Configuration path requires its dedicated settings editor: ${path}`);
       }
       const valid = Array.isArray(expected) ? isValidKoboldCppStartupParameters(value)
         : expected === null ? value === null
-        : typeof expected === 'number' ? Number.isFinite(value) && (Number.isInteger(expected) ? Number.isSafeInteger(value) : true)
+        : typeof expected === 'number' ? Number.isFinite(value) && (hasModelRule || !Number.isInteger(expected) || Number.isSafeInteger(value))
           : typeof expected === typeof value;
-      if (!valid || (typeof value === 'number' && value < 0 && !(path === 'json_retry_limit' && value === -1))
+      if (!valid || (typeof value === 'number' && value < 0 && !hasModelRule && !(path === 'json_retry_limit' && value === -1))
           || (['context_compression.trigger_tokens', 'context_compression.target_tokens'].includes(path) && value < 1)) {
         throw new TypeError(`Configuration value is invalid for: ${path}`);
       }
       if ((path === 'api_type' && value !== 'koboldcpp')
+          || (path === 'koboldcpp.server.host' && value !== '127.0.0.1')
           || (path === 'llm_input_format' && !['json', 'markdown'].includes(value))
           || (path === 'interface_language' && !['Japanese', 'English'].includes(value))
           || (path === 'project_name' && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value))

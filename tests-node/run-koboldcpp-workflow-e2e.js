@@ -7,6 +7,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { createKoboldCppProcessApplication } from '../src/application/koboldcpp-process-application.js';
+import { summarizeModelCompletion } from '../src/application/role-execution-application.js';
+import { summarizePartialJsonShape } from './support/partial-json-shape.js';
 import { createNodeAgentRuntime } from '../src/composition/node-agent-runtime.js';
 import { createCompletionHttpAdapter } from '../src/platform/completion-http-adapter.js';
 import { createDiagnosticLogger } from '../src/platform/diagnostic-logger.js';
@@ -314,6 +316,8 @@ async function main() {
           ...(Number.isSafeInteger(details.expected_count) ? { expectedCount: details.expected_count } : {}),
           ...(Number.isSafeInteger(details.actual_count) ? { actualCount: details.actual_count } : {}),
           ...(Number.isSafeInteger(details.duplicate_count) ? { duplicateCount: details.duplicate_count } : {}),
+          ...(Array.isArray(details.evaluation_indices) ? { evaluationIndices: [...details.evaluation_indices] } : {}),
+          ...(details.section_shape ? { sectionShape: details.section_shape } : {}),
           ...(Array.isArray(details.criterion_ids) ? { criterionIds: [...details.criterion_ids] } : {}),
         });
       }
@@ -329,6 +333,7 @@ async function main() {
     () => { diagnosticFaultInjected = true; });
   let currentCoreCapture;
   let currentPromptAudit;
+  let currentCompletionMetadata;
   const sendCompletion = async (config, request, context) => {
     const name = request.response_format?.json_schema?.name ?? '';
     if (diagnosticSessionId) {
@@ -343,6 +348,13 @@ async function main() {
         regression_test_instruction_present: systemPrompt.includes('include a separate regression-test change in a separate `changes` entry') });
     }
     const response = await sendWithDiagnosticFault(config, request, context);
+    if (currentCompletionMetadata && currentCompletionMetadata.length < 256) {
+      const summary = summarizeModelCompletion(response);
+      const content = response?.choices?.[0]?.message?.content ?? response?.text;
+      currentCompletionMetadata.push({ attempt_role: typeof name === 'string' && /^[a-z][a-z0-9_]{0,63}$/u.test(name) ? name : 'unknown',
+        ...summary, ...(summary.finish_reason === 'length' && typeof content === 'string' && content.length <= 1_048_576
+          ? { partial_json: summarizePartialJsonShape(content) } : {}) });
+    }
     if (name === 'core_response' && currentCoreCapture) currentCoreCapture.roles = captureCoreRoles(response);
     return response;
   };
@@ -385,6 +397,7 @@ async function main() {
       beforeCompletion = undefined;
       currentCoreCapture = { roles: [] };
       currentPromptAudit = [];
+      currentCompletionMetadata = [];
       const started = Date.now();
       let workflow;
       let errorCode;
@@ -499,11 +512,13 @@ async function main() {
         workflowComplete: workflow?.complete === true, responseText, answerValid, elapsedMs,
         validationRejections: validationRejections.slice(rejectionOffset),
         ...(currentPromptAudit.length ? { promptAudit: currentPromptAudit } : {}),
+        completionMetadata: currentCompletionMetadata,
         roleResults, workspaceArtifacts, ...(scenarioEvidence ? { scenarioEvidence } : {}),
         ...(errorCode ? { errorCode } : {}), ...(patchFailure ? { patchFailure } : {}) };
       runs.push(run);
       currentCoreCapture = null;
       currentPromptAudit = null;
+      currentCompletionMetadata = null;
       return run;
     };
     for (const item of selectedCases) {

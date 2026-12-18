@@ -1,3 +1,7 @@
+export function assessLongSessionLabel(evidence) {
+  return ['saved', 'fullName', 'accessible', 'contentFits', 'actionSeparated'].every((key) => evidence?.[key] === true);
+}
+
 export async function inspectSessionManagement(projectName) {
   const waitFor = async (predicate, description = 'session management') => {
     const deadline = Date.now() + 8000;
@@ -49,11 +53,24 @@ export async function inspectSessionManagement(projectName) {
   await waitFor(() => !renameDialog.open);
   const renameCancelled = (await stored())?.title === created.title;
   await openAction('[data-rename-session]');
-  renameInput.value = 'Synthetic renamed session';
+  const longTitle = 'Synthetic-'.padEnd(64, 'W');
+  renameInput.value = longTitle;
   renameInput.dispatchEvent(new Event('input', { bubbles: true }));
   document.querySelector('#session-rename-save').click();
-  await waitFor(async () => !renameDialog.open && (await stored())?.title === 'Synthetic renamed session');
-  await waitFor(() => sessionButton()?.textContent.includes('Synthetic renamed session'));
+  await waitFor(async () => !renameDialog.open && (await stored())?.title === longTitle);
+  await waitFor(() => sessionButton()?.textContent.includes(longTitle));
+  const button = sessionButton();
+  const title = button.querySelector('span');
+  const buttonRect = button.getBoundingClientRect();
+  const titleRect = title.getBoundingClientRect();
+  const action = [...row.querySelectorAll('[data-session-actions-trigger]')]
+    .find((item) => item.dataset.sessionActionsTrigger === sessionId);
+  const actionRect = action.getBoundingClientRect();
+  const longLabel = { saved: (await stored())?.title === longTitle, fullName: title.textContent === longTitle,
+    accessible: button.getAttribute('aria-label')?.includes(longTitle) === true,
+    contentFits: button.scrollWidth <= button.clientWidth + 1 && title.scrollWidth <= title.clientWidth + 1
+      && titleRect.left >= buttonRect.left - 1 && titleRect.right <= buttonRect.right + 1,
+    actionSeparated: titleRect.right <= actionRect.left + 1 };
   const renameSaved = true;
   const originalClassification = await stored();
   const getMenu = async () => {
@@ -143,7 +160,7 @@ export async function inspectSessionManagement(projectName) {
     await waitFor(() => [...row.querySelectorAll('[data-session-select][aria-pressed="true"]')]
       .some((button) => button.dataset.sessionId === previousId));
   }
-  return { renameOpened, renameInvalidRejected, renameCancelled, renameSaved, statusSaved, prioritySaved, pinnedSaved, unreadSaved,
+  return { renameOpened, renameInvalidRejected, renameCancelled, renameSaved, longLabel, statusSaved, prioritySaved, pinnedSaved, unreadSaved,
     classificationRestored, tagsCancelled, tagsInvalidRejected, tagsSaved,
     deleteCancelFocused, deleteCancelled, deleted };
 }
@@ -165,10 +182,13 @@ export async function inspectSessionSummaryRoundTrip(projectName, sessionId) {
     const row = await waitFor(() => [...document.querySelectorAll('#project-list [data-session-select]')]
       .find((button) => button.dataset.sessionId === sessionId)?.closest('li'), 'session row');
     const menu = row.querySelector('[data-session-actions]');
-    if (!menu?.matches(':popover-open')) row.querySelector('[data-session-actions-trigger]')?.click();
+    const trigger = row.querySelector('[data-session-actions-trigger]');
+    if (!trigger) throw new Error('Synthetic session action trigger is missing.');
+    if (!menu?.matches(':popover-open')) trigger.click();
     const button = row.querySelector(selector);
     if (!button) throw new Error('Synthetic summary action is missing.');
     button.click();
+    return trigger;
   };
   const closeWith = async (selector) => {
     const closed = new Promise((resolve, reject) => {
@@ -183,18 +203,21 @@ export async function inspectSessionSummaryRoundTrip(projectName, sessionId) {
     await closed;
   };
   const open = async () => {
-    await action('[data-edit-session-summary]');
+    const trigger = await action('[data-edit-session-summary]');
     await waitFor(() => dialog.open && document.activeElement === editor, 'open');
+    return trigger;
   };
   const write = (value) => {
     editor.value = value;
     editor.dispatchEvent(new Event('input', { bubbles: true }));
   };
   const original = await summary();
-  await open();
+  const summaryTrigger = await open();
   const summaryEditOpened = dialog.open && document.activeElement === editor;
   write('Synthetic cancelled summary');
   await closeWith('#session-summary-close');
+  await waitFor(() => document.activeElement === summaryTrigger, 'focus returned to session action trigger');
+  const focusReturned = true;
   const cancelPreserved = JSON.stringify(await summary()) === JSON.stringify(original);
   await open();
   document.querySelector('#session-summary-generate').click();
@@ -215,8 +238,8 @@ export async function inspectSessionSummaryRoundTrip(projectName, sessionId) {
     return state.summary === 'Synthetic generated handover' && !state.history.some((entry) => entry.summary === 'Synthetic manual replacement');
   }, 'restore previous');
   const finalState = await summary();
-  return { cancelPreserved, generatedUnsaved, saved, restored,
-    details: { summaryEditOpened, cancelSummaryUnchanged: cancelPreserved, generatedSummaryCandidate,
+  return { cancelPreserved, generatedUnsaved, saved, restored, focusReturned,
+    details: { summaryEditOpened, focusReturned, cancelSummaryUnchanged: cancelPreserved, generatedSummaryCandidate,
       summaryGenerationStatus, generatedSummaryWasNotSaved: generatedUnsaved, generatedSummarySaved: saved,
       restoredSummary: finalState.summary, restoredHistoryCount: finalState.history.length } };
 }

@@ -15,3 +15,28 @@ export async function inspectSessionSearchTooltip() {
   }
   return { shown, restored: tooltip?.hidden === true && trigger.getAttribute('aria-describedby') === previous, text };
 }
+
+export function inspectKeyboardTooltip() {
+  const trigger = document.querySelector('#project-session-search');
+  const tooltip = document.querySelector('#shared-tooltip');
+  const previousFocus = document.activeElement;
+  const previousDescription = trigger.getAttribute('aria-describedby');
+  // 非表示WindowではDOMのfocus()だけではfocusinが配送されない。
+  const syntheticFocus = !document.hasFocus();
+  try {
+    trigger.focus();
+    if (syntheticFocus) trigger.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    const focused = document.activeElement === trigger && !tooltip.hidden
+      && (trigger.getAttribute('aria-describedby') ?? '').split(/\s+/u).includes('shared-tooltip');
+    trigger.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: 80, clientY: 80 }));
+    trigger.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: null }));
+    const retained = !tooltip.hidden;
+    trigger.blur();
+    if (syntheticFocus) trigger.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    const dismissed = tooltip.hidden && trigger.getAttribute('aria-describedby') === previousDescription;
+    return { focused, retained, dismissed, syntheticFocus, passed: focused && retained && dismissed };
+  } finally {
+    trigger.blur();
+    previousFocus?.focus?.();
+  }
+}

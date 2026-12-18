@@ -152,6 +152,9 @@ test('複数の回答では最後のロール結果だけを展開し、過去�
     { kind: 'user_query', body: 'Second question', response_candidates: [] }, report('Second'),
   ] });
   assert.equal(view.children[0].children.some((child) => child.tagName === 'STRONG'), false);
+  assert.equal(view.children[1].children.some((child) => child.tagName === 'STRONG'), false,
+    '回答パネルには可視の回答ラベルを表示しない');
+  assert.equal(view.children[1].attributes.get('aria-label'), '回答 2');
   assert.deepEqual(view.children[1].children.filter((child) => child.tagName === 'DETAILS').map((child) => child.open), [false, false]);
   assert.deepEqual(view.children[3].children.filter((child) => child.tagName === 'DETAILS').map((child) => child.open), [false, true]);
 });
@@ -390,6 +393,37 @@ test('候補ごとの生成時間は選択中の回答候補だけに表示し�
   assert.equal(selectedFirst[1].includes('22 ms'), false);
 });
 
+test('会話の候補操作と読み上げは意味に対応したアイコンと名前を持つ', () => {
+  const view = createView({ entries: [
+    { entry_id: 'q', kind: 'user_query', body: '質問', turn_status: 'completed', active_candidate_id: 'a',
+      response_candidates: [{ id: 'a', response_text: '回答', manifest: 'base', snapshot_revision: 1, is_favorite: true }] },
+    { entry_id: 'r', kind: 'assistant_report', body: '回答' },
+  ] });
+  const descendants = (element) => [element, ...element.children.flatMap(descendants)];
+  const buttons = descendants(view).filter((element) => element.tagName === 'BUTTON');
+  for (const [key, icon] of [['favoriteCandidateId', 'star-filled'], ['selectCandidateId', 'checkbox-checked'],
+    ['previewArtifactsCandidateId', 'dialog-file'], ['followUpCandidateId', 'dialog-question'],
+    ['compareModelsRequestId', 'compare-text'], ['narrateEntryIndex', 'volume'], ['stopNarration', 'stop']]) {
+    const button = buttons.find((item) => Object.hasOwn(item.dataset, key));
+    assert.ok(button, key);
+    assert.equal(button.dataset.icon, icon, key);
+    assert.ok(button.classNames.has('icon-button'), key);
+    assert.ok(button.attributes.get('aria-label'), key);
+    assert.ok(button.dataset.tooltip, key);
+    assert.equal(button.textContent, '', key);
+  }
+});
+
+test('会話操作のアイコンは共有SVGへ結び付く', async () => {
+  for (const icon of ['star', 'star-filled', 'volume', 'checkbox-checked', 'checkbox-unchecked',
+    'dialog-file', 'dialog-question', 'compare-text', 'edit-last']) {
+    const style = 'icon-button';
+    assert.ok(conversationStyleSource.includes(`.${style}[data-icon="${icon}"]::before`));
+    assert.ok(conversationStyleSource.includes(`assets/ui-icons/${icon}.svg`));
+    assert.match(await readFile(new URL(`../../assets/ui-icons/${icon}.svg`, import.meta.url), 'utf8'), /<svg\b/u);
+  }
+});
+
 test('完了snapshot receives the same generation metadata that is saved to its response candidate', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const capture = source.match(/captureCompletedSnapshot:\s*async\s*\(\{[^}]*generationMetadata[^}]*\}\)\s*=>\s*\{[\s\S]*?\n\s*\},\n\s*restoreFailedExecution/u)?.[0] ?? '';
@@ -514,7 +548,7 @@ test('送信済みユーザークエリパネルは右寄せ、エージェン�
     '送信済みユーザークエリのパネルを右端へ配置してください');
   assert.match(userPanel, /width:\s*fit-content;/u, 'ユーザーパネルは内容に合わせた幅を使って右端へ寄せてください');
   assert.match(assistantReport, /justify-self:\s*start;/u, 'Reporter回答パネルを左端へ配置してください');
-  assert.match(assistantReport, /align-items:\s*flex-start;/u, '回答ラベルと本文もパネル内で左揃えにしてください');
+  assert.match(assistantReport, /align-items:\s*flex-start;/u, '回答本文をパネル内で左揃えにしてください');
 });
 
 test('会話一覧が中央に縮んでいる場合はパネルの配置検査を失敗させる', () => {

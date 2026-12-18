@@ -4,12 +4,36 @@ import { readFile } from 'node:fs/promises';
 import { assertJsonSchema } from '../../src/domain/json-schema-validation.js';
 import { createRoleExecutionApplication } from '../../src/application/role-execution-application.js';
 import { createWorkflowExecutionApplication } from '../../src/application/workflow-execution-application.js';
+import { identifyWorkspaceReferences } from '../../src/domain/workspace-reference-citations.js';
+import { hashUtf8Sha256 as hash } from '../../src/platform/node-sha256.js';
 
 function outputSchema(properties = {}) {
   return { type: 'object', required: ['result', 'role_text', ...Object.keys(properties)],
     properties: { result: { type: 'string' }, role_text: { type: 'string', minLength: 1 }, ...properties },
     additionalProperties: false };
 }
+
+test('Reporter receives only completed reference evidence and rejects invented citations before saving', async () => {
+  const [reference] = identifyWorkspaceReferences([{ path: 'docs/guide.md', line_start: 1, line_end: 2,
+    source_sha256: hash('source'), content_sha256: hash('excerpt') }], hash);
+  const { app, stateSaves } = setup(async ({ role, input, validateResult }) => {
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: { roles: [
+      { role: 'researcher', display_name: '調査' }] } };
+    if (role.id === 'reporter') {
+      assert.ok(input.context.includes(reference.reference_id));
+      const output = { result: 'summary', role_text: 'report', response_text: `根拠 [ref:${reference.reference_id}]` };
+      assert.throws(() => validateResult({ ...output, response_text: '[ref:invented]' }), { code: 'REPORTER_REFERENCE_MISMATCH' });
+      return validateResult(output).normalizedResult;
+    }
+    return { result: 'research', role_text: 'research' };
+  }, { prepareRoleInput: async ({ stage, input }) => stage.role === 'researcher'
+    ? { ...input, workspace_reference_evidence: [reference] } : input });
+  const result = await app({ sessionId: 'session-a', task: fixture(), state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: '資料を調べてください。', config: {} });
+  assert.match(result.response_text, /docs\/guide\.md:1-2/u);
+  assert.ok(result.response_text.includes(reference.source_sha256));
+  assert.equal(stateSaves.at(-1).history.at(-1).result.response_text, result.response_text);
+});
 
 function fixture() {
   return {
@@ -168,6 +192,24 @@ test('Verifierの再試行診断に検証コードとcriterion IDを含め、本
     validation_code: 'VERIFIER_CRITERION_EVIDENCE_MISSING', validation_stage: 'workflow_policy', criterion_ids: ['request-criterion-1'],
   });
   assert.doesNotMatch(JSON.stringify(diagnostics), /Check the result|PRIVATE/u);
+});
+
+test('Executorの評価不足診断は対象名を含めず位置だけを保存する', async () => {
+  const diagnostics = [];
+  const { app } = setup(async ({ role, onValidationRejection }) => {
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: { roles: [{ role: 'executor', display_name: '実行' }] } };
+    if (role.id === 'executor') {
+      onValidationRejection({ category: 'role_output_validation', attempt: 0, validationCode: 'ARTIFACT_EVALUATION_DETAIL_MISSING',
+        validationStage: 'workflow_policy', evaluationIndices: [1], privateText: 'secret' });
+      return { result: 'done', role_text: '実行', file_changes: [], commands: [] };
+    }
+    return { result: 'reported', role_text: '報告', response_text: '確認しました。' };
+  }, { writeDiagnostic: (event, details) => diagnostics.push({ event, details }) });
+  const task = fixture(); task.constraints = [];
+  await app({ sessionId: 'session-a', task, request: '確認してください。', workflowRunId: 'run-test' });
+  const rejection = diagnostics.find(({ event }) => event === 'model_validation_rejected');
+  assert.deepEqual(rejection?.details.evaluation_indices, [1]);
+  assert.doesNotMatch(JSON.stringify(diagnostics), /secret/u);
 });
 
 test('レビュー所見を改善案と最終回答へ引き継ぎ、計画だけでは変更を適用しない', async () => {

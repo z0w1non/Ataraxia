@@ -6,6 +6,8 @@ import { createElectronPackagingOptions } from '../src/platform/electron-packagi
 import { assertDesktopPackageTarget } from '../src/application/desktop-package-target.js';
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
+import { assertWindowsGuiExecutable } from '../src/platform/windows-gui-executable.js';
+import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
 
 const nodePaths = createNodePathAdapter().pathApi;
 const repositoryRoot = nodePaths.resolve(nodePaths.dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,6 +47,9 @@ try {
 const packagedDirectories = await packager(options);
 if (process.platform === 'win32') {
   for (const directory of packagedDirectories) {
+    assertWindowsGuiExecutable(await readFile(nodePaths.join(directory, 'Ataraxia.exe')));
+    buildWindowsHiddenConsoleLauncher({ outputPath: nodePaths.join(directory, 'resources', 'hidden-console-launcher.exe') });
+    assertWindowsGuiExecutable(await readFile(nodePaths.join(directory, 'resources', 'hidden-console-launcher.exe')));
     grantWindowsAppContainerAccess({ platform: process.platform, directory, rights: 'RX',
       run: (command, args) => spawnSync(command, args, { encoding: 'utf8', windowsHide: true }) });
   }

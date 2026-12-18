@@ -59,6 +59,20 @@ test('starts MCP process without a shell and passes only fixed plus explicitly s
   assert.equal(fake.state.kills, 1);
 });
 
+for (const platform of ['darwin', 'linux']) {
+  test(`${platform} のMCPプロセスに必要な標準環境だけを渡す`, async () => {
+    const fake = fakeSpawnState();
+    const environment = { PATH: '/usr/bin', HOME: '/home/example', TMPDIR: '/tmp/example', LANG: 'ja_JP.UTF-8',
+      LC_ALL: 'C', LC_CTYPE: 'UTF-8', USERPROFILE: 'windows-only', SECRET: 'private' };
+    const port = createMcpStdioProcessPort({ platform, spawnProcess: fake.spawnProcess,
+      killProcessTree: fake.killProcessTree, readEnvironment: (name) => environment[name] });
+    const session = await port.start({ executable: '/usr/bin/node', arguments: [], timeout_seconds: 2 }, '/project', {});
+    assert.deepEqual(fake.state.options.env, { PATH: '/usr/bin', HOME: '/home/example', TMPDIR: '/tmp/example',
+      LANG: 'ja_JP.UTF-8', LC_ALL: 'C', LC_CTYPE: 'UTF-8' });
+    await port.stop(session);
+  });
+}
+
 test('reads bounded UTF-8 JSONL records and rejects invalid requests and over-limit output', async () => {
   const fake = fakeSpawnState();
   const port = createMcpStdioProcessPort({ spawnProcess: fake.spawnProcess, killProcessTree: fake.killProcessTree,

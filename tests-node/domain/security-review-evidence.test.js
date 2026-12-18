@@ -167,6 +167,13 @@ test('確率表現は入力にある確率根拠だけを受け入れる', () =>
   assert.throws(() => normalizeSecurityReviewEvidence(source, input), { code: 'SECURITY_REVIEW_EVIDENCE' });
 });
 
+test('実装前の観測済み主張には再試行可能な診断理由を返す', () => {
+  const goal = '実装前に移行計画を評価してください。実装資料はありません。';
+  assert.throws(() => normalizeSecurityReviewEvidence(review({ findings: [finding({
+    status: 'observed', statement: '移行後の認証に問題がある。', evidence_quote: goal, condition: '',
+  })] }), { goal }), { code: 'SECURITY_REVIEW_EVIDENCE', diagnosticCode: 'SECURITY_REVIEW_PREIMPLEMENTATION' });
+});
+
 test('実装前の計画は観測済みにせず、実装にない攻撃面を所見に追加しない', () => {
   const planned = { goal: 'Review before implementation.', workspace_files: [
     { path: 'plan.md', content_available: true, content: 'We plan to accept partner uploads.' },

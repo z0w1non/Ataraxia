@@ -6,6 +6,26 @@ const workflowPath = new URL('../../.github/workflows/node-platform-tests.yml', 
 const packagePath = new URL('../../package.json', import.meta.url);
 const packageLockPath = new URL('../../package-lock.json', import.meta.url);
 
+test('Windows専用コンソール継承検査はWindows CIで実行する', async () => {
+  const [workflow, manifest] = await Promise.all([
+    readFile(workflowPath, 'utf8'), readFile(packagePath, 'utf8').then(JSON.parse),
+  ]);
+  assert.equal(manifest.scripts['integration:windows-hidden-console'], 'node tests-node/run-windows-hidden-console-smoke.js');
+  const step = workflow.split(/\n      - name: /u).find((entry) => entry.includes('npm run integration:windows-hidden-console')) ?? '';
+  assert.match(step, /runner\.os == 'Windows'/u);
+  assert.match(step, /timeout-minutes:\s*2/u);
+});
+
+test('POSIX端末分離検査をmacOSとLinuxのCIに登録する', async () => {
+  const [workflow, manifest] = await Promise.all([
+    readFile(workflowPath, 'utf8'), readFile(packagePath, 'utf8').then(JSON.parse),
+  ]);
+  assert.equal(manifest.scripts['integration:posix-background-terminal'], 'node tests-node/run-posix-terminal-smoke.js');
+  const step = workflow.split(/\n      - name: /u).find((entry) => entry.includes('npm run integration:posix-background-terminal')) ?? '';
+  assert.match(step, /runner\.os != 'Windows'/u);
+  assert.match(step, /id: posix_terminal/u);
+});
+
 test('CIジョブ名でOSとNode版を区別できる', async () => {
   const workflow = await readFile(workflowPath, 'utf8');
   assert.match(workflow, /name: Repeated platform tests \(\$\{\{ matrix\.os \}\}, Node \$\{\{ matrix\.node-version \}\}\)/u);
@@ -56,13 +76,13 @@ test('CIのNode test、GUI smoke、package smoke、旧基盤laneに工程別上�
     '全件Node suiteと証拠整理に5分の工程上限を設定してください');
   assert.match(step('links'), /run: npm run test:all:links\s+timeout-minutes:\s*1/u,
     '権限境界のtestを通常契約suiteから分離したままCIで反復してください');
-  assert.match(step('command'), /run: npm run smoke:command\s+timeout-minutes:\s*1/u,
-    '30秒の通常smoke上限と証拠整理10秒に合わせてCI待機を1分以内にしてください');
+  assert.match(step('command'), /run: npm run smoke:command\s+timeout-minutes:\s*4/u,
+    '全suiteを実行するcommand smokeと証拠整理を待つ上限を設定してください');
   assert.match(workflow, /- name: Install locked dependencies\s+run: npm ci\s+timeout-minutes:\s*10/u,
     '依存導入にも有限の工程上限を設定してください');
   for (const [id, command, minutes] of [
-    ['visible_gui_desktop', 'npm run smoke:electron', 5], ['visible_gui_linux', 'npm run smoke:electron', 5],
-    ['packaged_desktop', 'npm run smoke:packaged-electron', 6], ['packaged_linux', 'npm run smoke:packaged-electron', 6],
+    ['visible_gui_desktop', 'npm run smoke:electron', 6], ['visible_gui_linux', 'npm run smoke:electron', 6],
+    ['packaged_desktop', 'npm run smoke:packaged-electron', 7], ['packaged_linux', 'npm run smoke:packaged-electron', 7],
   ]) {
     assert.ok(step(id).includes(command), id);
     assert.match(step(id), new RegExp(`timeout-minutes:\\s*${minutes}\\b`, 'u'), id);

@@ -53,7 +53,8 @@ test('GUI smoke measures responsive regions and composer at 200 percent zoom', a
     '200% zoomで上下に並ぶ会話paneの実領域を測ってください');
   assert.match(main, /const targetSessionSelect = document\.querySelector\('#project-list \.project-sessions:not\(\.archived-session-browser\) \[data-session-select\]\[aria-pressed="true"\]'\)/u,
     'Export submenuの実測対象は現在選択中のSession行から取得してください');
-  assert.ok(main.includes('window.__ataraxiaGuiSmokeZoomTarget = { projectName, sessionId: currentSessionSelect?.dataset.sessionId ?? sessionId }'),
+  assert.ok(main.includes('window.__ataraxiaGuiSmokeZoomTarget = { projectName, sessionId: currentSessionSelect.dataset.sessionId }')
+    && main.includes("if (!projectName || !currentSessionSelect?.dataset.sessionId) throw new Error('English zoom session is unavailable.')"),
     'English locale操作で確認した実Sessionをズーム監査まで引き継いでください');
   assert.match(main, /let availableSessionSelect = document\.querySelector\('#project-list \.project-sessions:not\(\.archived-session-browser\) \[data-session-select\]'\)/u,
     '選択中Sessionがない場合は通常セッションから測定対象を選んでください');

@@ -1,0 +1,27 @@
+{
+  "name": "holdout",
+  "author": "Codex /root/ui_audit",
+  "independent_review_verified": false,
+  "files": [
+    { "path": "kiln.md", "content": "The ceramics kiln cools for twelve hours before unloading. The firing log records the peak temperature." },
+    { "path": "orchard.md", "content": "Pear trees are pruned in February. The orchard irrigation valve is closed during frost warnings." },
+    { "path": "museum.md", "content": "The textile gallery uses low light to protect dyes. Its exhibition catalog lists each object's accession number." },
+    { "path": "陶芸.md", "content": "素焼き後の器は水洗いせず、乾いた刷毛で粉を払う。釉薬の配合は調合票に記録する。" },
+    { "path": "稽古.md", "content": "能楽の稽古場では開始前に床を乾拭きする。面の保管箱には演目名を記す。" },
+    { "path": "茶園.md", "content": "茶園の摘採は朝露が乾いてから始める。摘採量は区画別の台帳に記す。" }
+  ],
+  "cases": [
+    { "id": "candidate-en-cool", "language": "en", "query": "How long must the kiln cool before unloading?", "relevant_paths": ["kiln.md"] },
+    { "id": "candidate-en-light", "language": "en", "query": "Why is the textile gallery kept dim?", "relevant_paths": ["museum.md"] },
+    { "id": "candidate-ja-brush", "language": "ja", "query": "素焼きの器の粉はどう払うか", "relevant_paths": ["陶芸.md"] },
+    { "id": "candidate-ja-tea", "language": "ja", "query": "茶の摘採を始める条件は何か", "relevant_paths": ["茶園.md"] },
+    { "id": "candidate-en-multi", "language": "en", "query": "Where are peak firing temperature and glaze recipes recorded?", "relevant_paths": ["kiln.md", "陶芸.md"] },
+    { "id": "candidate-ja-multi", "language": "ja", "query": "能楽の面の箱と茶の摘採量にはそれぞれ何を記すか", "relevant_paths": ["稽古.md", "茶園.md"] },
+    { "id": "candidate-en-none", "language": "en", "query": "Which composer wrote the opera Carmen?", "relevant_paths": [] },
+    { "id": "candidate-ja-none", "language": "ja", "query": "富士山の標高はいくらか", "relevant_paths": [] },
+    { "id": "candidate-en-partial", "language": "en", "query": "What is the kiln's peak firing temperature in degrees?", "relevant_paths": [] },
+    { "id": "candidate-ja-partial", "language": "ja", "query": "能楽の面の保管箱にはどの演目名を記したか", "relevant_paths": [] },
+    { "id": "candidate-en-frost", "language": "en", "query": "What exact temperature triggers an orchard frost warning?", "relevant_paths": [] },
+    { "id": "candidate-ja-tea-weight", "language": "ja", "query": "茶園の区画別の摘採量は何キログラムだったか", "relevant_paths": [] }
+  ]
+}

@@ -31,6 +31,11 @@ test('validates KoboldCpp endpoint, startup arguments, and numeric parameter inv
   const validateSettings = (candidate) => validateJsonRepairSettingsDocument('kobold_settings', candidate, settings,
     { validateParameters: validateModelRequestParameters });
   assert.equal(validateSettings(settings), true);
+  assert.equal(validateSettings({ ...settings, server: { ...settings.server, host: '0.0.0.0' } }), false);
+  assert.equal(validateSettings({ ...settings, startup_parameters: [{ name: 'HOST', value: '0.0.0.0' }] }), false);
+  for (const name of ['routermode', 'autoswapmode', 'rpcmode']) {
+    assert.equal(validateSettings({ ...settings, startup_parameters: [{ name, value: 'host' }] }), false);
+  }
   assert.equal(validateSettings({ ...settings, server: { ...settings.server, port: 70000 } }), false);
   assert.equal(validateSettings({ ...settings, startup_parameters: [{ name: 'bad flag', value: 1 }] }), false);
   assert.equal(validateSettings({ ...settings, request_parameters: { ...settings.request_parameters, context_size: 0 } }), false);

@@ -1,7 +1,7 @@
 ﻿param(
     [Parameter(Mandatory = $true)][int]$TargetProcessId,
     [Parameter(Mandatory = $true)][ValidateSet('Select', 'Cancel', 'Close', 'Escape', 'Default')][string]$Action,
-    [Parameter(Mandatory = $true)][ValidateSet('File', 'Directory', 'ConfirmationJa', 'ConfirmationEn')][string]$Picker,
+    [Parameter(Mandatory = $true)][ValidateSet('File', 'Directory', 'BackgroundFile', 'BackgroundDirectory', 'ConfirmationJa', 'ConfirmationEn')][string]$Picker,
     [Parameter(Mandatory = $true)][string]$FixturePath
 )
 
@@ -87,6 +87,8 @@ $handle = [IntPtr]::Zero
 $title = switch ($Picker) {
     'File' { '会話をインポート' }
     'Directory' { 'Msty Prompt Libraryを取り込む' }
+    'BackgroundFile' { '背景画像をインポート' }
+    'BackgroundDirectory' { '背景画像フォルダを追加' }
     'ConfirmationJa' { '順番待ちの依頼' }
     'ConfirmationEn' { 'Pending requests' }
 }

@@ -521,6 +521,7 @@ export function createSessionStore({
             common_prompt: manifest.session_common_prompt,
             project_common_prompt_snapshot: manifest.project_common_prompt,
             prompt_components: manifest.session_prompt_components,
+            ...(manifest.session_rag_settings != null ? { rag_settings: structuredClone(manifest.session_rag_settings) } : {}),
             project_prompt_components_snapshot: manifest.project_prompt_components,
             knowledge_evidence_query_sha256: manifest.knowledge_evidence_query_sha256,
             knowledge_evidence_snapshot: manifest.knowledge_evidence_snapshot,
@@ -537,7 +538,7 @@ export function createSessionStore({
         } else {
           for (const key of ['common_prompt', 'project_common_prompt_snapshot', 'prompt_components',
             'project_prompt_components_snapshot', 'knowledge_evidence_query_sha256', 'knowledge_evidence_snapshot',
-            'active_agent_profile_id', 'agent_profile_snapshot', 'active_parameter_preset_id', 'parameter_preset_snapshot']) {
+            'active_agent_profile_id', 'agent_profile_snapshot', 'active_parameter_preset_id', 'parameter_preset_snapshot', 'rag_settings']) {
             if (Object.hasOwn(source.metadata, key)) metadataSeed[key] = structuredClone(source.metadata[key]);
           }
         }
@@ -777,6 +778,21 @@ export function createSessionStore({
     };
   }
 
+  async function getSessionRagSettings(projectName, sessionId) {
+    const { metadata } = await resolveSessionMetadata(projectName, sessionId);
+    return structuredClone(metadata.rag_settings ?? null);
+  }
+
+  function setSessionRagSettings(projectName, sessionId, ragSettings) {
+    return enqueueIdleSessionMutation(projectName, sessionId, async () => {
+      const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
+      const updated = { ...metadata };
+      if (ragSettings == null) delete updated.rag_settings;
+      else updated.rag_settings = structuredClone(ragSettings);
+      await fileSystem.writeJsonAtomically(metadataPath, updated);
+    });
+  }
+
   function setAgentProfileSelection(projectName, sessionId, profile) {
     if (profile !== null && profile !== undefined) validateAgentProfile(profile);
     return enqueueIdleSessionMutation(projectName, sessionId, async () => {
@@ -886,7 +902,7 @@ export function createSessionStore({
   return Object.freeze({ listSessions, createSession, createSessionBranch, renameSession, deleteSession,
     getSessionNamingState, setGeneratedSessionTitle,
     getPromptComponents: getSessionPromptComponents, setPromptComponents: setSessionPromptComponents,
-    getPromptComponentRoleIds, getAgentProfileSelection, setAgentProfileSelection,
+    getPromptComponentRoleIds, getAgentProfileSelection, setAgentProfileSelection, getSessionRagSettings, setSessionRagSettings,
     getSessionSummary, setSessionSummary, restorePreviousSessionSummary,
     getPromptVersionMetadata, mutatePromptVersionMetadata, setKnowledgeEvidence, setSessionTags, setSessionStatus, setSessionPriority,
     setSessionPinned, setSessionArchived, setSessionUnread,

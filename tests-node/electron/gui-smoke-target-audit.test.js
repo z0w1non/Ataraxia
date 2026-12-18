@@ -3,10 +3,20 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { assessGuiTargetAudit } from '../../src/electron/gui-smoke-target-audit.js';
 
-const view = () => ({ disclosures: { count: 1, undersizedCount: 0 },
-  buttons: { count: 2, undersizedCount: 0, undersizedWidthCount: 0 },
-  checkboxes: { count: 1, missingLabelCount: 0, undersizedCount: 0 },
-  forms: { count: 1, undersizedCount: 0 } });
+const view = () => ({ disclosures: { count: 1, undersizedCount: 0, smallestHeight: 44 },
+  buttons: { count: 2, undersizedCount: 0, undersizedWidthCount: 0, smallestWidth: 44, smallestHeight: 44 },
+  checkboxes: { count: 1, missingLabelCount: 0, undersizedCount: 0, smallestWidth: 44, smallestHeight: 44 },
+  forms: { count: 1, undersizedCount: 0, smallestWidth: 44, smallestHeight: 44 } });
+
+test('実測最小寸法が欠落または不足する監査を拒否する', () => {
+  for (const group of ['disclosures', 'buttons', 'checkboxes', 'forms']) {
+    const audit = { mainView: view(), settingsView: view() };
+    audit.mainView[group].smallestHeight = 10;
+    assert.equal(assessGuiTargetAudit(audit), false);
+    delete audit.mainView[group].smallestHeight;
+    assert.equal(assessGuiTargetAudit(audit), false);
+  }
+});
 
 test('表示・非表示共通の操作対象監査は両画面の不足を拒否する', () => {
   const audit = { mainView: view(), settingsView: view() };

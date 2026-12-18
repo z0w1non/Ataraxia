@@ -3,7 +3,7 @@ import path from 'node:path';
 
 // Windowsのプロセス引数長を抑えるため、起動時の作業ディレクトリを基準にする。
 export function buildNodeTestArguments(files, namePattern) {
-  return ['--test', ...(namePattern ? [`--test-name-pattern=${namePattern}`] : []),
+  return ['--test', '--test-reporter=tap', ...(namePattern ? [`--test-name-pattern=${namePattern}`] : []),
     ...files.map((file) => `tests-node/${file}`)];
 }
 

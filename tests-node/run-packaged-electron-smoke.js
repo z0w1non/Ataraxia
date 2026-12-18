@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import assert from 'node:assert/strict';
-import { listPackage } from '@electron/asar';
+import { extractFile, listPackage } from '@electron/asar';
+import { findMissingPackagedRuntimeDependencies, findMissingPackagedEntryPoints } from './electron/packaged-runtime-dependencies.js';
 import { lstat, mkdir, readFile, readdir, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +19,7 @@ const ownerId = randomUUID().replaceAll('-', '');
 const packageOutputDirectory = path.join(distributionRoot, `.packaged-smoke-${ownerId}`);
 const ownerMarkerPath = path.join(packageOutputDirectory, '.ataraxia-package-smoke-owner');
 const PACKAGING_TIMEOUT_MS = 45_000;
-const PACKAGED_GUI_TIMEOUT_MS = 190_000;
+const PACKAGED_GUI_TIMEOUT_MS = 270_000;
 const terminateProcessTree = createProcessTreeTerminator();
 let packageProcessEnded = false;
 let guiProcessEnded = false;
@@ -177,6 +178,13 @@ try {
   await lstat(archivePath);
   const archiveEntries = listPackage(archivePath, { isPack: false })
     .map((entry) => entry.replaceAll('\\', '/').replace(/^\/+/, ''));
+  const runtimeDependencies = JSON.parse(await readFile(path.join(repositoryRoot, 'package.json'), 'utf8')).dependencies;
+  const missingRuntimeDependencies = findMissingPackagedRuntimeDependencies(runtimeDependencies, archiveEntries);
+  assert.deepEqual(missingRuntimeDependencies, [], 'Packaged ASAR must include each runtime dependency and its code.');
+  const runtimeManifests = Object.fromEntries(Object.keys(runtimeDependencies).map((name) =>
+    [name, JSON.parse(extractFile(archivePath, path.join('node_modules', name, 'package.json')).toString('utf8'))]));
+  assert.deepEqual(findMissingPackagedEntryPoints(runtimeManifests, archiveEntries), [],
+    'Packaged ASAR must include the declared runtime dependency entry points.');
   const legacyRuntimeEntries = archiveEntries.filter((entry) => /\.(?:ps1|psm1|psd1|xaml|cs)$/iu.test(entry));
   assert.equal(legacyRuntimeEntries.length, 0,
     `Packaged ASAR must not include PowerShell/WPF or C# GUI runtime assets: ${legacyRuntimeEntries.slice(0, 20).join(', ')}`);

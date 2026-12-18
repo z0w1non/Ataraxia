@@ -1,5 +1,6 @@
 import { validateMcpServerCatalog } from './mcp-server.js';
 import { validateOpenApiServerCatalog } from './openapi.js';
+import { isManagedKoboldCppFlag } from './koboldcpp-launch.js';
 
 function record(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 function fail(message) { throw new TypeError(message); }
@@ -32,6 +33,9 @@ function validateConfig(value, validateParameters) {
       || !Number.isSafeInteger(value.gui.font_scale) || value.gui.font_scale < 80 || value.gui.font_scale > 140 || value.gui.font_scale % 10 !== 0
       || !Number.isSafeInteger(value.gui.conversation_width) || value.gui.conversation_width < 25 || value.gui.conversation_width > 100 || value.gui.conversation_width % 5 !== 0
       || typeof value.gui.reduce_motion !== 'boolean' || typeof value.gui.auto_scroll !== 'boolean'
+      || typeof value.gui.background_image !== 'string' || !/^(?:[a-f0-9]{64})?$/u.test(value.gui.background_image)
+      || !Array.isArray(value.gui.background_folders) || value.gui.background_folders.length > 32
+      || !value.gui.background_folders.every((folder) => typeof folder === 'string' && folder.length > 0 && folder.length <= 4096)
       || !record(value.gui) || !Number.isSafeInteger(value.gui.recent_sessions_max)
       || value.gui.recent_sessions_max < 0) return false;
   const compression = value.context_compression;
@@ -51,7 +55,7 @@ function validateConfig(value, validateParameters) {
 
 function validateKoboldSettings(value, validateParameters) {
   const { server, paths, startup_parameters: startupParameters, request_parameters: parameters } = value;
-  if (!record(server) || typeof server.host !== 'string' || !server.host.trim()
+  if (!record(server) || server.host !== '127.0.0.1'
       || !Number.isSafeInteger(server.port) || server.port < 1 || server.port > 65535
       || typeof server.generate_path !== 'string' || !server.generate_path.startsWith('/')
       || typeof server.protocol !== 'string' || !server.protocol.trim()
@@ -61,7 +65,7 @@ function validateKoboldSettings(value, validateParameters) {
     'embedding_model_file', 'executable'].some((name) => typeof paths[name] !== 'string')) return false;
   if (!Array.isArray(startupParameters) || startupParameters.some((item) => !record(item)
       || typeof item.name !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]*$/u.test(item.name)
-      || ['model', 'port', 'contextsize', 'transcribemodel', 'whispermodel', 'embeddingsmodel'].includes(item.name.toLowerCase())
+      || isManagedKoboldCppFlag(item.name)
       || (Object.hasOwn(item, 'value') && !['string', 'number', 'boolean'].includes(typeof item.value)))) return false;
   if (!record(parameters) || !Number.isSafeInteger(parameters.context_size) || parameters.context_size < 1
       || !Array.isArray(parameters.stop) || parameters.stop.some((item) => typeof item !== 'string')) return false;

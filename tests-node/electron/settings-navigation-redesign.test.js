@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { inspectSettingsDrawers } from '../../src/electron/gui-smoke-settings-drawers.js';
+import { inspectSettingsDrawers, assessSettingsDrawerStates } from '../../src/electron/gui-smoke-settings-drawers.js';
+import { inspectGuiViewTransitions } from '../../src/electron/gui-smoke-view-transitions.js';
 
 const [html, ui, styles, main, preload, projectIpc] = await Promise.all([
   readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8'),
@@ -13,6 +14,74 @@ const [html, ui, styles, main, preload, projectIpc] = await Promise.all([
   readFile(new URL('../../src/electron/project-ipc.js', import.meta.url), 'utf8'),
 ]);
 
+test('設定タブの監査は複数パネル表示と誤った関連付けを拒否する', () => {
+  const states = Array.from({ length: 8 }, (_, index) => ({ pageId: String(index), selected: true, pageVisible: true,
+    searchAlwaysVisible: true, generationVisible: true, visiblePageCount: 1, selectedTabCount: 1, controlsMatch: true }));
+  assert.equal(assessSettingsDrawerStates(states, 8), true);
+  for (const mutation of [{ visiblePageCount: 2 }, { selectedTabCount: 2 }, { controlsMatch: false }]) {
+    assert.equal(assessSettingsDrawerStates([{ ...states[0], ...mutation }, ...states.slice(1)], 8), false);
+  }
+});
+
+test('設定タブの描画反映を待ってから排他表示を検査する', async () => {
+  const ids = ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
+  let active = 'display', frame = 0, clickedFrame = 0;
+  const tabs = ids.map((id) => ({ id: 'tab-' + id, dataset: { settingsPage: id },
+    click: () => { active = id; clickedFrame = frame; },
+    getAttribute: (name) => name === 'aria-controls' ? 'page-' + id : String(active === id) }));
+  const pages = ids.map((id) => ({ id: 'page-' + id, getAttribute: () => 'tab-' + id,
+    getClientRects: () => ({ length: active === id && frame >= clickedFrame + 2 ? 1 : 0 }) }));
+  const document = {
+    querySelectorAll: (selector) => selector === '[data-settings-content]' ? pages : tabs,
+    querySelector: (selector) => {
+      if (selector === '#settings-tab-display') return tabs[0];
+      if (selector === '#settings-search') return { getClientRects: () => ({ length: 1 }) };
+      if (selector === '#model-parameter-editor') return { getClientRects: () => ({ length: active === 'generation' ? 1 : 0 }) };
+      if (selector === '#koboldcpp-model-file-selection') return { getClientRects: () => ({ length: active === 'model-connection' ? 1 : 0 }) };
+      return pages.find((page) => selector === '[data-settings-content="' + page.id.slice(5) + '"]');
+    },
+  };
+  const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates)', {
+    document, assessSettingsDrawerStates, setTimeout, clearTimeout,
+    requestAnimationFrame: (callback) => setImmediate(() => { frame += 1; callback(); }), cancelAnimationFrame: clearImmediate,
+  });
+  assert.equal(result.settingsDrawersOperated, true);
+});
+
+test('画面遷移検査は設定の排他表示とフォーカス復帰を確認し、検査失敗時も閉じる', async () => {
+  for (const scenario of ['normal', 'visible-sidebar', 'inspection-error', 'disabled-request']) {
+    const panel = { id: 'settings-panel', hidden: true };
+    const sidebar = { hidden: false, getClientRects: () => ({ length: sidebar.hidden ? 0 : 1 }) };
+    const search = { id: 'settings-search' };
+    const request = { id: 'conversation-request', disabled: scenario === 'disabled-request' };
+    const sessionSearch = { id: 'project-session-search' };
+    const document = { activeElement: request, querySelector: (selector) => ({
+      '#settings-panel': panel, '#project-sidebar': sidebar, '#settings-search': search,
+      '#conversation-request': request, '#project-session-search': sessionSearch,
+      '#settings-view-toggle': toggle, '#settings-close': close,
+    })[selector] };
+    const toggle = { getAttribute: (name) => name === 'aria-controls' ? panel.id : String(!panel.hidden),
+      click: () => { panel.hidden = false; sidebar.hidden = scenario !== 'visible-sidebar'; document.activeElement = search; } };
+    const expectedFocus = request.disabled ? sessionSearch : request;
+    const close = { click: () => { panel.hidden = true; sidebar.hidden = false; document.activeElement = expectedFocus; } };
+    const inspect = () => runInNewContext('(' + inspectGuiViewTransitions.toString() + ')(inspectSettings)', {
+      document, setTimeout, clearTimeout, requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout,
+      inspectSettings: async () => { if (scenario === 'inspection-error') throw new Error('inspection failed'); },
+    });
+    if (scenario === 'inspection-error') {
+      await assert.rejects(inspect, /inspection failed/u);
+      assert.equal(panel.hidden, true);
+      assert.equal(document.activeElement, expectedFocus);
+      continue;
+    }
+    const result = await inspect();
+    assert.equal(result.viewControlRelationshipValid, true);
+    assert.equal(result.viewTransitionFocusValid, scenario !== 'visible-sidebar');
+    assert.equal(panel.hidden, true);
+    assert.equal(document.activeElement, expectedFocus);
+  }
+});
+
 test('設定タブ検査は各ページの選択と検索欄を確認して表示設定へ戻す', async () => {
   for (const hideSearch of [false, true]) {
     const ids = ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
@@ -20,22 +89,25 @@ test('設定タブ検査は各ページの選択と検索欄を確認して表�
     const tabs = ids.map((id) => ({
       dataset: { settingsPage: id },
       click: () => { active = id; },
-      getAttribute: () => String(active === id),
+      id: 'settings-tab-' + id,
+      getAttribute: (name) => name === 'aria-controls' ? 'settings-page-' + id : String(active === id),
     }));
     const rects = (visible) => ({ length: visible ? 1 : 0 });
+    const pages = ids.map((id) => ({ id: 'settings-page-' + id,
+      getAttribute: () => 'settings-tab-' + id, getClientRects: () => rects(active === id) }));
     const document = {
-      querySelectorAll: () => tabs,
+      querySelectorAll: (selector) => selector === '[data-settings-content]' ? pages : tabs,
       querySelector: (selector) => {
         if (selector === '#settings-tab-display') return tabs[0];
         if (selector === '#settings-search') return { getClientRects: () => rects(!hideSearch || active !== 'mcp') };
         if (selector === '#model-parameter-editor') return { getClientRects: () => rects(active === 'generation') };
         if (selector === '#koboldcpp-model-file-selection') return { getClientRects: () => rects(active === 'model-connection') };
         const id = selector.match(/data-settings-content="([^"]+)"/u)?.[1];
-        return { getClientRects: () => rects(active === id) };
+        return pages.find((page) => page.id === 'settings-page-' + id);
       },
     };
-    const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')()', {
-      document, setTimeout, clearTimeout, requestAnimationFrame: setImmediate, cancelAnimationFrame: clearImmediate,
+    const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates)', {
+      document, assessSettingsDrawerStates, setTimeout, clearTimeout, requestAnimationFrame: setImmediate, cancelAnimationFrame: clearImmediate,
     });
     assert.equal(result.settingsDrawerStates.length, ids.length);
     assert.equal(result.settingsDrawersOperated, !hideSearch);
@@ -75,7 +147,8 @@ test('GUI smokeはアプリケーションを含むすべての設定タブを�
   const probe = inspectSettingsDrawers.toString();
   assert.ok(probe.includes("const settingsTabs = [...document.querySelectorAll('#settings-navigation [role=\"tab\"]')];"),
     '実際の設定タブ一覧を使って切替確認してください');
-  assert.ok(probe.includes('settingsDrawerStates.length === settingsTabs.length'),
+  assert.ok(probe.includes('assessStates(settingsDrawerStates, settingsTabs.length)')
+    && assessSettingsDrawerStates.toString().includes('states.length === tabCount'),
     'タブ数を固定値にせず、追加されたタブも含めてすべて確認してください');
   assert.match(main, /inspectSettingsDrawers\.toString\(\)/u);
   assert.match(html, /data-settings-page="application"/u,

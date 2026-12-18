@@ -5,6 +5,25 @@ import path from 'node:path';
 import { createElectronPackagingOptions, getElectronPackagedAsarPath } from '../../src/platform/electron-packaging.js';
 import { assertDesktopPackageTarget } from '../../src/application/desktop-package-target.js';
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+import { assertWindowsGuiExecutable } from '../../src/platform/windows-gui-executable.js';
+
+test('Windows distribution accepts only a valid GUI subsystem executable', () => {
+  function image(subsystem, magic = 0x20b) {
+    const bytes = Buffer.alloc(512);
+    bytes.write('MZ');
+    bytes.writeUInt32LE(128, 0x3c);
+    bytes.write('PE\0\0', 128);
+    bytes.writeUInt16LE(240, 128 + 20);
+    bytes.writeUInt16LE(magic, 128 + 24);
+    bytes.writeUInt16LE(subsystem, 128 + 24 + 68);
+    return bytes;
+  }
+  assert.doesNotThrow(() => assertWindowsGuiExecutable(image(2)));
+  assert.doesNotThrow(() => assertWindowsGuiExecutable(image(2, 0x10b)));
+  for (const bytes of [image(3), image(0), image(2, 0), Buffer.alloc(12), image(2).subarray(0, 200)]) {
+    assert.throws(() => assertWindowsGuiExecutable(bytes));
+  }
+});
 
 test('packaging path normalization and containment use the injected Node Path Adapter', () => {
   const native = createNodePathAdapter({ platform: 'win32' }).pathApi;
@@ -90,6 +109,7 @@ test('creates a portable Electron bundle configuration with production dependenc
   for (const relative of ['scripts/Start-AtaraxiaGui.ps1', 'tests/run_tests.ps1', 'tests-node/evidence/run.json',
     'projects/private/project.json', 'models/example.gguf', 'runtime/koboldcpp.exe', 'docs/SPECIFICATION.md',
     'configs/koboldcpp-settings.json.tmp', 'assets/branding/ataraxia-logo.png',
+    'src/platform/windows/HiddenConsoleLauncher.cs',
     'launcher/AtaraxiaLauncher.cs', 'tools/Build-Ataraxia.ps1', '.github/workflows/node-platform-tests.yml',
     'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'AGENTS.md', '.gitattributes',
     'node_modules/.bin/electron-packager.cmd']) {

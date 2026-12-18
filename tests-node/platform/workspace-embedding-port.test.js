@@ -8,6 +8,16 @@ function response(data) {
     text: async () => body };
 }
 
+test('classifies service unavailability without masking cancellation or invalid responses', async () => {
+  const profile = { host: 'localhost', port: 5001, embedding_model_id: 'embed' };
+  const offline = createWorkspaceEmbeddingPort({ fetchImpl: async () => { throw new TypeError('connection refused'); } });
+  await assert.rejects(offline(profile, ['query']), { code: 'WORKSPACE_EMBEDDING_UNAVAILABLE' });
+  const busy = createWorkspaceEmbeddingPort({ fetchImpl: async () => ({ status: 503, ok: false, headers: new Headers() }) });
+  await assert.rejects(busy(profile, ['query']), { code: 'WORKSPACE_EMBEDDING_UNAVAILABLE' });
+  const bad = createWorkspaceEmbeddingPort({ fetchImpl: async () => response([{ index: 0, embedding: [] }]) });
+  await assert.rejects(bad(profile, ['query']), (error) => error instanceof TypeError && error.code !== 'WORKSPACE_EMBEDDING_UNAVAILABLE');
+});
+
 test('sends bounded embedding batches only to the selected loopback profile and restores vector order', async () => {
   const calls = [];
   const embed = createWorkspaceEmbeddingPort({ timeoutMs: 5_000, fetchImpl: async (url, options) => {

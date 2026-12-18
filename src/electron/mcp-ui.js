@@ -1,9 +1,11 @@
 import { createLocalizedTemplateTag } from './ui-localization.js';
+import { createExternalDataPresentation } from './external-data-presentation.js';
 import { connectDialogFocusReturn } from './dialog-focus-return.js';
 import { createUiControlElement } from './ui-control-catalog.js';
 
 export function initializeMcpSettingsUi(document, bridge, translate = (value) => value) {
   const formatUi = createLocalizedTemplateTag(translate);
+  const externalData = createExternalDataPresentation(translate);
   const form = document.querySelector('#mcp-settings-form');
   const json = document.querySelector('#mcp-settings-json');
   const save = document.querySelector('#mcp-settings-save');
@@ -503,7 +505,8 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
       const result = await bridge.mcpServers.readResource(operationId, discoveredServerId, resource);
       if (resourceOperationId !== operationId || !resourceDialog.open) return;
       selectedResource = { ...resource, server: servers.find((server) => server.id === discoveredServerId) };
-      resourcePreview.value = `【未検証の外部データ】\nサーバー: ${selectedResource.server?.name ?? discoveredServerId}\nresource: ${resource.title ?? resource.name}\nURI: ${result.uri}\n\n${result.text}`;
+      resourcePreview.value = externalData.resource({ server: selectedResource.server?.name ?? discoveredServerId,
+        title: resource.title ?? resource.name, uri: result.uri, text: result.text });
       resourceInsert.disabled = false;
       resourceStatus.textContent = translate('resourceを読み込みました。本文を確認してください。');
     } catch {
@@ -602,7 +605,8 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
       const result = await bridge.mcpServers.getPrompt(operationId, promptServerId, prompt.name, args);
       if (promptOperationId !== operationId || !promptDialog.open) return;
       selectedPrompt = { prompt, server: servers.find((item) => item.id === promptServerId) };
-      promptPreview.value = `【未検証の外部データ】\nサーバー: ${selectedPrompt.server?.name ?? promptServerId}\nprompt: ${prompt.title} (${prompt.name})\n\n${result.text}`;
+      promptPreview.value = externalData.prompt({ server: selectedPrompt.server?.name ?? promptServerId,
+        title: prompt.title, name: prompt.name, text: result.text });
       promptInsert.disabled = false; promptStatus.textContent = translate('promptを取得しました。内容を確認してください。');
     } catch { if (promptOperationId === operationId) promptStatus.textContent = translate('MCP promptを取得できませんでした。引数とサーバー設定を確認してください。'); }
     finally { if (promptOperationId === operationId) promptOperationId = null; promptDiscover.disabled = false; renderPromptSelection(); }

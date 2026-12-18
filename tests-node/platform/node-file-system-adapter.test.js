@@ -79,6 +79,49 @@ test('session directory deletion is restricted to valid direct children and refu
   assert.deepEqual(inspected.slice(0, 2), [root, session]);
 });
 
+test('Windowsのセッション退避は一時的な共有違反だけを再試行する', async () => {
+  let attempts = 0;
+  let removed = false;
+  const directory = { isDirectory: () => true, isSymbolicLink: () => false, isFile: () => false };
+  const adapter = createNodeFileSystemAdapter({
+    platform: 'win32', pathApi: createNodePathAdapter({ platform: 'linux' }).pathApi,
+    inspectDirectory: async (target) => {
+      if (target.includes('.deleting-')) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return directory;
+    },
+    readDirectory: async (target) => target.endsWith('.ataraxia-run.lock') ? [] : [{ name: '.ataraxia-run.lock' }],
+    renameDirectory: async () => {
+      if (++attempts === 1) throw Object.assign(new Error('sharing violation'), { code: 'EPERM' });
+    },
+    removePath: async () => { removed = true; },
+  });
+  await adapter.removeSessionDirectory('/synthetic/sessions', '/synthetic/sessions/session-a', { sessionExecutionLockHeld: true });
+  assert.equal(attempts, 2);
+  assert.equal(removed, true);
+});
+
+test('セッション退避の権限エラーと非Windowsの共有違反では削除しない', async () => {
+  for (const [platform, code] of [['win32', 'EACCES'], ['linux', 'EPERM']]) {
+    let attempts = 0;
+    let removed = false;
+    const directory = { isDirectory: () => true, isSymbolicLink: () => false, isFile: () => false };
+    const adapter = createNodeFileSystemAdapter({
+      platform, pathApi: createNodePathAdapter({ platform: 'linux' }).pathApi,
+      inspectDirectory: async (target) => {
+        if (target.includes('.deleting-')) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+        return directory;
+      },
+      readDirectory: async (target) => target.endsWith('.ataraxia-run.lock') ? [] : [{ name: '.ataraxia-run.lock' }],
+      renameDirectory: async () => { attempts += 1; throw Object.assign(new Error('denied'), { code }); },
+      removePath: async () => { removed = true; },
+    });
+    await assert.rejects(adapter.removeSessionDirectory('/synthetic/sessions', '/synthetic/sessions/session-a',
+      { sessionExecutionLockHeld: true }), { code });
+    assert.equal(attempts, 1);
+    assert.equal(removed, false);
+  }
+});
+
 test('ロック保持中のセッション削除は検証後に退避し、他の活動記録を拒否する', async () => {
   const operations = [];
   let entries = [{ name: '.ataraxia-run.lock' }, { name: 'session.json' }];

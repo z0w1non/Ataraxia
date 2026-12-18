@@ -69,6 +69,15 @@ test('retains the selected per-session parameter preset and its effective values
     { context_size: 8192, max_tokens: 2048, temperature: 0.65, top_p: 0.9 });
 });
 
+test('preserves session RAG overrides in snapshots without changing legacy manifests', () => {
+  const input = base();
+  assert.equal(Object.hasOwn(createSessionTurnSnapshotManifest(input), 'session_rag_settings'), false);
+  input.sessionMetadata.rag_settings = { reference_enabled: false, reference_max_results: 3 };
+  const manifest = createSessionTurnSnapshotManifest(input);
+  assert.deepEqual(validateSessionTurnSnapshotManifest(manifest, input.queryBody).session_rag_settings,
+    input.sessionMetadata.rag_settings);
+});
+
 test('requires state and candidate text for completed snapshots and a saved conversation for checkpoints', () => {
   assert.throws(() => createSessionTurnSnapshotManifest({ ...base(), stage: 'completed' }), /state blob/i);
   assert.throws(() => createSessionTurnSnapshotManifest({ ...base(), stage: 'checkpoint', checkpointName: 'Before release' }), /conversation blob/i);

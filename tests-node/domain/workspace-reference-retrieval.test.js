@@ -2,12 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hashUtf8Sha256 } from '../../src/platform/node-sha256.js';
 import {
-  addWorkspaceReferenceContext, findWorkspaceReferenceChunks, findWorkspaceReferenceChunksWithEmbeddings, formatWorkspaceReferenceContext,
+  addWorkspaceReferenceContext, findWorkspaceReferenceChunks, findWorkspaceReferenceChunksWithEmbeddings, findWorkspaceReferenceChunksHybrid, formatWorkspaceReferenceContext,
   getWorkspaceReferenceLimits, getWorkspaceReferenceTerms,
 } from '../../src/domain/workspace-reference-retrieval.js';
 
 const hash = hashUtf8Sha256;
 const retrieve = (files, query, options = {}) => findWorkspaceReferenceChunks(files, query, { ...options, hashText: hash });
+
+test('hybrid retrieval combines keyword and semantic ranks, preserves provenance and respects limits', async () => {
+  const files = [['a.md', 'recovery checkpoint'], ['b.md', 'recovery only'], ['c.md', 'restart procedure']]
+    .map(([path, content]) => ({ path, content, content_available: true, sha256: hash(content) }));
+  const embed = async () => [[1, 0], [0.8, 0.6], [0, 1], [1, 0]];
+  const options = { hashText: hash, embed, maximumResults: 3, minimumSimilarity: 0.5 };
+  const results = await findWorkspaceReferenceChunksHybrid(files, 'recovery checkpoint', options);
+  assert.deepEqual(results.map((item) => item.path), ['a.md', 'c.md', 'b.md']);
+  assert.deepEqual(results.map((item) => [item.keyword_rank, item.embedding_rank]), [[1, 2], [null, 1], [2, null]]);
+  assert.ok(results.every((item) => item.retrieval_mode === 'hybrid' && item.source_sha256 && item.content_sha256));
+  assert.match(formatWorkspaceReferenceContext(results), /"embedding_rank":2/u);
+  assert.deepEqual(await findWorkspaceReferenceChunksHybrid(files, 'recovery checkpoint', { ...options, maximumResults: 1 }), [results[0]]);
+  assert.deepEqual(await findWorkspaceReferenceChunksHybrid(files, 'recovery checkpoint', { ...options, maximumBytes: 1 }), []);
+  assert.deepEqual(await findWorkspaceReferenceChunksHybrid(files, 'recovery checkpoint', options), results);
+  const required = await findWorkspaceReferenceChunksHybrid(files, 'recovery checkpoint', { ...options, semanticRequired: true });
+  assert.deepEqual(required.map((item) => item.path), ['a.md', 'c.md']);
+  assert.ok(required.every((item) => item.embedding_rank !== null && item.similarity >= 0.5));
+  await assert.rejects(findWorkspaceReferenceChunksHybrid(files, 'recovery', { ...options, semanticRequired: 'true' }), TypeError);
+});
 
 test('reference terms are deterministic, remove English stop words, and add Japanese bigrams', () => {
   assert.deepEqual(getWorkspaceReferenceTerms('The THE snapshot hash 日本語'),
@@ -18,13 +37,14 @@ test('workspace reference limits map configured values and reject invalid ranges
   assert.deepEqual(getWorkspaceReferenceLimits({ workspace: {} }), {
     maximumFileBytes: 262_144, maximumTotalBytes: 2_097_152, maximumFiles: 256,
     maximumResults: 6, maximumContextBytes: 16_384, maximumChunkCharacters: 1200,
-    maximumEmbeddingChunks: 1024, minimumSimilarity: 0.15,
+    maximumEmbeddingChunks: 1024, minimumSimilarity: 0.15, semanticRequired: false,
   });
   assert.equal(getWorkspaceReferenceLimits({ workspace: { reference_max_files: 20 } }).maximumFiles, 20);
   assert.equal(getWorkspaceReferenceLimits({ workspace: { reference_min_similarity: 0.8 } }).minimumSimilarity, 0.8);
   for (const settings of [null, { workspace: null }, { workspace: { reference_max_files: 0 } },
     { workspace: { reference_max_total_bytes: 1024 } },
-    { workspace: { reference_min_similarity: Number.NaN } }]) {
+    { workspace: { reference_min_similarity: Number.NaN } }, { workspace: { reference_semantic_required: 'true' } },
+    { workspace: { reference_semantic_required: null } }]) {
     assert.throws(() => getWorkspaceReferenceLimits(settings));
   }
 });

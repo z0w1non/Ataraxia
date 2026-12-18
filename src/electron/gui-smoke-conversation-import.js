@@ -246,6 +246,13 @@ export async function inspectChatGptZipImport(projectName, restoreSessionId) {
     && zipImportDiagnostics.otherConversationExcluded;
   let restored = true;
   if (restoreSessionId) {
+    // インポート通知後もセッション切替が進行中の場合がある。
+    const importSelectionDeadline = Date.now() + 8000;
+    while (Date.now() < importSelectionDeadline
+        && ![...document.querySelectorAll('#project-list [data-session-select]')]
+          .some((button) => button.dataset.sessionId === chatGptZipImportedSessionId && button.getAttribute('aria-pressed') === 'true')) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     const findOriginal = () => [...document.querySelectorAll('#project-list [data-session-select]')]
       .find((button) => button.dataset.sessionId === restoreSessionId);
     const original = findOriginal();

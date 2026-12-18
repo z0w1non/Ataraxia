@@ -20,12 +20,16 @@ test('保留集合の読み込みはレビュー索引と内容の一致を必�
   const review = { id: 'review-1', case_id: 'held', author: 'author', reviewer: 'reviewer', decision: 'approved',
     reviewed_at: '2026-12-17T00:00:00Z', case_sha256: createHash('sha256').update(coreWorkflowReviewPayload(item)).digest('hex') };
   const index = { schema_version: 1, reviews: [review] };
+  const development = { id: 'development', split: 'development', language: 'ja', intent: 'review',
+    goal: '数値を比較する', expected_roles: ['reviewer'], semantic_category: 'numeric', author: 'author' };
   const io = {
-    readdir: async () => [{ name: 'core-workflow-held.json', isFile: () => true }],
-    readFile: async (url) => JSON.stringify(url.pathname.endsWith('index.json') ? index : { schema_version: 1, cases: [item] }),
+    readdir: async () => ['core-workflow-development.json', 'core-workflow-held.json']
+      .map((name) => ({ name, isFile: () => true })),
+    readFile: async (url) => JSON.stringify(url.pathname.endsWith('index.json') ? index
+      : { schema_version: 1, cases: [url.pathname.endsWith('development.json') ? development : item] }),
   };
   const directory = new URL('file:///synthetic/');
-  assert.equal((await loadCoreWorkflowCorpus(directory, io)).length, 1);
+  assert.equal((await loadCoreWorkflowCorpus(directory, io)).length, 2);
   item.goal = '変更した文書を確認する';
   await assert.rejects(() => loadCoreWorkflowCorpus(directory, io), /review/u);
   index.reviews = [];

@@ -7,6 +7,20 @@ const renderer = await readFile(new URL('../../src/electron/project-ui.js', impo
 const entryRenderer = await readFile(new URL('../../src/electron/conversation-entry-renderer.js', import.meta.url), 'utf8');
 const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
 
+test('会話の常用操作はアイコンに名前とツールチップを持たせる', () => {
+  for (const id of ['session-branch-map-open', 'temporary-chat-open', 'side-chat-open', 'prompt-inspection-open',
+    'web-search-open', 'personal-memory-insert', 'media-caption-run', 'media-transcription-run',
+    'media-microphone-start', 'media-microphone-stop', 'media-microphone-transcribe', 'media-tool-insert', 'media-tool-discard']) {
+    const button = html.match(new RegExp(`<button\\b[^>]*\\bid="${id}"[^>]*>[\\s\\S]*?<\\/button>`, 'u'))?.[0];
+    assert.ok(button, id);
+    assert.match(button, /class="icon-button ui-button"/u, id);
+    assert.match(button, /data-icon="[^"]+"/u, id);
+    assert.match(button, /aria-label="[^"]+"/u, id);
+    assert.match(button, /data-tooltip="[^"]+"/u, id);
+    assert.match(button, /><\/button>/u, id);
+  }
+});
+
 test('最近のセッション一覧をプロジェクト一覧の後に置く', () => {
   const section = html.match(/<section aria-labelledby="projects-title">[\s\S]*?<\/section>/u)?.[0] ?? '';
   assert.ok(section.indexOf('id="project-list"') >= 0);
@@ -44,14 +58,12 @@ test('会話を書き出すサブメニューtriggerは共通button classと他�
     '展開中も同列menu項目と同じhover面色を維持してください');
 });
 
-test('送信済み依頼は右、回答は左へ配置し、回答panelのlabelは左寄せにする', () => {
-  assert.match(entryRenderer, /if \(entry\.kind !== 'user_query'\) \{[\s\S]{0,250}kind\.textContent\s*=\s*entry\.kind === 'assistant_report'/u);
-  assert.match(entryRenderer, /entry\.kind !== 'user_query'/u, 'ユーザー依頼には可視の「依頼」labelを追加しないでください');
+test('送信済み依頼は右、回答は左へ配置し、両方の可視見出しを省く', () => {
   assert.match(css, /#conversation-entries\s+li\s*\{[^}]*justify-self:\s*start;[^}]*width:\s*100%/su,
     'Reporter以外のrole結果を含むエージェント回答panelも左端に揃えてください');
   assert.match(css, /#conversation-entries\s+li\[data-entry-kind="user_query"\][^{]*\{[^}]*justify-self:\s*end;[^}]*margin-inline-start:\s*auto/su);
   assert.match(css, /#conversation-entries\s+li\[data-entry-kind="assistant_report"\][^{]*\{[^}]*justify-self:\s*start;[^}]*margin-inline-end:\s*auto/su);
-  assert.match(css, /#conversation-entries\s+li\[data-entry-kind="assistant_report"\]\s*>\s*strong\s*\{[^}]*text-align:\s*left/su);
+  assert.match(css, /#conversation-entries\s+li\[data-entry-kind="assistant_report"\][^{]*\{[^}]*align-items:\s*flex-start/su);
 });
 
 test('依頼入力欄は短い案内文を使い、可視labelは表示しない', () => {

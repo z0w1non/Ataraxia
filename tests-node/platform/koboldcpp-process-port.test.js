@@ -125,6 +125,23 @@ test('起動出力の既知の障害を分類し未知の本文を返さない',
   }
 });
 
+test('Windows非表示ランチャーの起動失敗コードを分割出力から分類する', async () => {
+  for (const [code, reason] of [[2, 'executable_missing'], [3, 'executable_missing'],
+    [5, 'permission_denied'], [126, 'dependency_missing'], [193, 'invalid_image'], [999, 'unknown']]) {
+    const child = new EventEmitter();
+    Object.assign(child, { pid: 40, exitCode: 1, signalCode: null, stderr: new EventEmitter() });
+    const port = createKoboldCppProcessPort({ platform: 'win32', spawnImpl: () => {
+      queueMicrotask(() => child.emit('spawn')); return child;
+    } });
+    const started = await port.startProcess({ executablePath: 'koboldcpp', args: [], cwd: '.' });
+    child.stderr.emit('data', Buffer.from('Hidden console launch failed (Win32 '));
+    child.stderr.emit('data', Buffer.from(code + ').\n'));
+    assert.deepEqual(started.getStartupDiagnostics(), { reason, exitCode: 1,
+      ...(reason === 'unknown' ? { observedOutput: 'stderr' } : {}) });
+    assert.doesNotMatch(JSON.stringify(started.getStartupDiagnostics()), /Hidden console/u);
+  }
+});
+
 test('起動出力の障害が分割され後続出力で流れても分類だけを保持する', async () => {
   const child = new EventEmitter();
   child.pid = 31; child.exitCode = 9; child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
@@ -173,6 +190,17 @@ test('KoboldCpp process adapter rejects a child spawn error without exposing it 
   await assert.rejects(port.startProcess({ executablePath: 'missing', args: [], cwd: '.' }), /private executable path/u);
 });
 
+test('KoboldCpp readiness rejects non-launch endpoints before any probe', async () => {
+  let requests = 0;
+  const port = createKoboldCppProcessPort({ fetchImpl: async () => { requests++; throw new Error('unexpected fetch'); } });
+  for (const [host, portNumber] of [['external.example.test', 5001], ['127.0.0.1@external.example.test', 5001],
+    ['127.0.0.1', 0], ['127.0.0.1', 65536]]) {
+    await assert.rejects(port.waitUntilReady({ host, port: portNumber,
+      child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 1 }), /endpoint/i);
+  }
+  assert.equal(requests, 0);
+});
+
 test('KoboldCpp readiness requires a loaded-model API response on the configured loopback endpoint', async () => {
   const requests = [];
   const port = createKoboldCppProcessPort({ fetchImpl: async (...args) => {
@@ -184,6 +212,47 @@ test('KoboldCpp readiness requires a loaded-model API response on the configured
   assert.deepEqual(requests.map(([url]) => url), ['http://127.0.0.1:5001/api/extra/version', 'http://127.0.0.1:5001/api/v1/model']);
   assert.equal(requests[0][1].method, 'GET');
   assert.equal(requests[0][1].redirect, 'error');
+});
+
+test('準備確認は接続先別の時間と状態だけを返し応答本文を公開しない', async () => {
+  let time = 0;
+  const port = createKoboldCppProcessPort({ now: () => time, fetchImpl: async (url) => {
+    time += 7;
+    return { ok: true, status: 200, async json() { return url.endsWith('/api/extra/version')
+      ? { version: '1.0', secret: 'private' } : { result: 'private-model' }; } };
+  } });
+  const result = await port.waitUntilReady({ host: '127.0.0.1', port: 5001,
+    child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 100 });
+  assert.deepEqual(result.probes, [
+    { route: '/api/extra/version', elapsedMs: 7, statusCode: 200, outcome: 'ready' },
+    { route: '/api/v1/model', elapsedMs: 7, statusCode: 200, outcome: 'ready' },
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /private/u);
+});
+
+test('準備確認の期限切れには最後の失敗状態だけを添付する', async () => {
+  let time = 0;
+  const port = createKoboldCppProcessPort({ now: () => time, fetchImpl: async () => {
+    time += 5; return { ok: false, status: 503 };
+  }, delay: async () => { time += 10; } });
+  await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 5001,
+    child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 12 }), (error) => {
+    assert.deepEqual(error.probes, [{ route: '/api/extra/version', elapsedMs: 5, statusCode: 503, outcome: 'http_error' }]);
+    return error.code === 'KOBOLDCPP_READINESS_TIMEOUT';
+  });
+});
+
+test('準備確認中に子プロセスが終了しても直前の接続先診断を保持する', async () => {
+  const raw = { exitCode: null, signalCode: null };
+  let time = 0;
+  const port = createKoboldCppProcessPort({ now: () => time, fetchImpl: async () => {
+    time += 3; throw Object.assign(new Error('private path'), { code: 'ECONNREFUSED' });
+  }, delay: async () => { time += 5; raw.exitCode = 1; } });
+  await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 5001, child: { raw }, timeoutMs: 100 }), (error) => {
+    assert.deepEqual(error.probes, [{ route: '/api/extra/version', elapsedMs: 3, statusCode: null, outcome: 'connection_error' }]);
+    assert.doesNotMatch(JSON.stringify(error.probes), /private/u);
+    return true;
+  });
 });
 
 test('モデル風の応答だけを返す別サービスと保護モデルは準備完了にしない', async () => {

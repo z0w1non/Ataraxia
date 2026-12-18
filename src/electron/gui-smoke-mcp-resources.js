@@ -104,7 +104,7 @@ export async function inspectMcpResourcePrompt(projectName, sessionId, trace = (
   const mcpResourceInsertEnabledAfterReview = !resourceInsertButton.disabled;
   resourceInsertButton.click();
   const mcpResourceInsertedWithoutSending = !resourceDialog.open
-    && resourceComposer.value.includes('【未検証の外部データ】')
+    && resourceComposer.value.includes(document.documentElement.lang === 'en' ? 'Unverified external data' : '【未検証の外部データ】')
     && resourceComposer.value.includes('合成resourceの未検証本文')
     && resourceComposer.value.startsWith(draftBeforeResourceInsert)
     && (await window.ataraxia.conversation.get(projectName, sessionId)).entries.length === entriesBeforeResourceInsert;
@@ -162,7 +162,8 @@ export async function inspectMcpResourcePrompt(projectName, sessionId, trace = (
   document.querySelector('#mcp-prompt-get').click();
   const promptReadDeadline = Date.now() + 8000;
   while (Date.now() < promptReadDeadline && !promptPreview.value.includes('合成promptの未検証本文')) await new Promise((resolve) => setTimeout(resolve, 20));
-  const mcpPromptPreviewReadOnly = promptPreview.readOnly && promptPreview.value.includes('【未検証の外部データ】');
+  const mcpPromptPreviewReadOnly = promptPreview.readOnly && promptPreview.value.includes(
+    document.documentElement.lang === 'en' ? 'Unverified external data' : '【未検証の外部データ】');
   window.__ataraxiaGuiSmokeMarkInspected?.(promptPreview, 'mcp-prompt-preview-readonly-content', mcpPromptPreviewReadOnly);
   trace('MCP prompt本文を表示');
   const promptDraftBeforeInsert = resourceComposer.value;

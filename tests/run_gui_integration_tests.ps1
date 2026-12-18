@@ -1,4 +1,14 @@
 ﻿
+function Start-AtaraxiaGuiSmokeProcess([string]$ConfigPath, [string]$ProjectRoot) {
+    $hostPath=(Get-Process -Id $PID).Path
+    $scriptPath=Join-Path $ProjectRoot 'scripts/Start-AtaraxiaGui.ps1'
+    return Start-Process -FilePath $hostPath -ArgumentList @('-NoProfile','-STA','-File',('"'+$scriptPath+'"'),'-NoSplash','-ConfigPath',('"'+$ConfigPath+'"')) -WorkingDirectory $ProjectRoot -PassThru
+}
+
+function Get-AtaraxiaGuiSmokeProcessIds([int]$RootId) {
+    return @($RootId)+@([AtaraxiaGuiWindowProbe]::GetChildProcessIds($RootId))
+}
+
 Test-Case 'Optional GUI integration: repeated launch reuses the window for the same config' {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
     $ownerGuid=[Guid]::NewGuid().ToString('N')
@@ -14,21 +24,17 @@ Test-Case 'Optional GUI integration: repeated launch reuses the window for the s
             $property=$runtimeConfig.PSObject.Properties[$name]
             if($null -ne $property){$config|Add-Member -NotePropertyName $name -NotePropertyValue $property.Value -Force}
         }
-        $config.mcp_servers=@();$config.openapi_servers=@();$config.resources_root='';$config.resources_user='default-user'
-        $settings=Read-Json (Join-Path $projectRoot 'configs/koboldcpp-settings.json')
-        $settings.paths.executable=(Get-Process -Id $PID).Path
-        $settings.paths.model_directory=$tempDirectory
-        $settings.paths.install_directory=$tempDirectory
-        $settingsPath=Join-Path $tempDirectory 'koboldcpp-settings.json'
+        $config.integrations.mcp_servers=@();$config.integrations.openapi_servers=@();$config.resources_root='';$config.resources_user='default-user'
+        $config.koboldcpp.paths.executable=Join-Path $tempDirectory 'missing-koboldcpp.exe'
+        $config.koboldcpp.paths.model_directory=$tempDirectory
+        $config.koboldcpp.paths.install_directory=$tempDirectory
         $logRoot=Join-Path $tempDirectory 'diagnostic-logs';$null=New-Item -ItemType Directory -Path $logRoot -Force;$env:ATARAXIA_ERROR_LOG_PATH=Join-Path $logRoot 'gui-startup.log'
         $configPath=Join-Path $tempDirectory 'gui-smoke-config.json'
-        $config.koboldcpp_settings_path=$settingsPath
         $config.role_contracts_path=Join-Path $projectRoot 'configs/role-contracts.json'
         $config.agent_harness_path=Join-Path $projectRoot 'configs/agent-harness.json'
         $config.project_name='GuiStartupSmoke'
-        [IO.File]::WriteAllText($settingsPath,($settings|ConvertTo-Json -Depth 60),[Text.UTF8Encoding]::new($false))
         [IO.File]::WriteAllText($configPath,($config|ConvertTo-Json -Depth 60),[Text.UTF8Encoding]::new($false))
-        $launcher=Start-Process -FilePath (Join-Path $projectRoot 'Ataraxia.exe') -ArgumentList @('-NoSplash','-ConfigPath',$configPath) -WorkingDirectory $projectRoot -PassThru
+        $launcher=Start-AtaraxiaGuiSmokeProcess $configPath $projectRoot
         Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -132,7 +138,7 @@ public static class AtaraxiaGuiWindowProbe {
         Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
         $deadline=[DateTime]::UtcNow.AddSeconds(12);$mainWindowSeen=$false
         do {
-            $childIds=@([AtaraxiaGuiWindowProbe]::GetChildProcessIds($launcher.Id))
+            $childIds=@(Get-AtaraxiaGuiSmokeProcessIds $launcher.Id)
             foreach($childId in $childIds){if([AtaraxiaGuiWindowProbe]::HasMainWindow($childId)){$mainWindowSeen=$true;break}}
             if($mainWindowSeen){break}
             $launcher.Refresh();if($launcher.HasExited){break}
@@ -141,7 +147,7 @@ public static class AtaraxiaGuiWindowProbe {
         if($mainWindowSeen){
             Start-Sleep -Milliseconds 2500
             $launcher.Refresh()
-            $childIds=@([AtaraxiaGuiWindowProbe]::GetChildProcessIds($launcher.Id))
+            $childIds=@(Get-AtaraxiaGuiSmokeProcessIds $launcher.Id)
             $mainWindowSeen=$false
             foreach($childId in $childIds){if([AtaraxiaGuiWindowProbe]::HasMainWindow($childId)){$mainWindowSeen=$true;break}}
             $startupLogPath=Join-Path $logRoot 'gui-startup.log'
@@ -184,7 +190,7 @@ public static class AtaraxiaGuiWindowProbe {
         $null=[AtaraxiaGuiWindowProbe]::MinimizeWindow($mainWindowHandle)
         Start-Sleep -Milliseconds 150
         Assert-True ([AtaraxiaGuiWindowProbe]::IsWindowMinimized($mainWindowHandle)) 'GUI window could not be minimized for the repeated-launch check.'
-        $secondLauncher=Start-Process -FilePath (Join-Path $projectRoot 'Ataraxia.exe') -ArgumentList @('-NoSplash','-ConfigPath',$configPath) -WorkingDirectory $projectRoot -PassThru
+        $secondLauncher=Start-AtaraxiaGuiSmokeProcess $configPath $projectRoot
         $secondDeadline=[DateTime]::UtcNow.AddSeconds(8);$secondMainWindowSeen=$false;$existingWindowRestored=$false
         do {
             $secondChildIds=@([AtaraxiaGuiWindowProbe]::GetChildProcessIds($secondLauncher.Id))
@@ -193,7 +199,7 @@ public static class AtaraxiaGuiWindowProbe {
             if($secondLauncher.HasExited -and $existingWindowRestored){break}
             Start-Sleep -Milliseconds 100
         } while([DateTime]::UtcNow -lt $secondDeadline)
-        $secondLauncher.Refresh();$childIds=@([AtaraxiaGuiWindowProbe]::GetChildProcessIds($launcher.Id))
+        $secondLauncher.Refresh();$childIds=@(Get-AtaraxiaGuiSmokeProcessIds $launcher.Id)
         $mainWindowSeen=@($childIds|Where-Object{[AtaraxiaGuiWindowProbe]::HasMainWindow([int]$_)}).Count -gt 0
         $secondLauncher.Refresh();$launcher.Refresh();$secondLauncherWindows=[AtaraxiaGuiWindowProbe]::DescribeWindows($secondLauncher.Id);$existingWindowMinimized=[AtaraxiaGuiWindowProbe]::IsWindowMinimized($mainWindowHandle)
         Assert-True ($secondLauncher.HasExited -and $secondLauncher.ExitCode -eq 0 -and -not $secondMainWindowSeen -and $mainWindowSeen -and $existingWindowRestored) ("Launching the same config created another GUI, failed cleanly, or did not restore the existing window. SecondExited=$($secondLauncher.HasExited); SecondExitCode=$(if($secondLauncher.HasExited){$secondLauncher.ExitCode}else{'running'}); SecondMainWindowSeen=$secondMainWindowSeen; ExistingWindowRestored=$existingWindowRestored; ExistingWindowMinimized=$existingWindowMinimized; SecondChildren=$($secondChildIds -join ','); SecondLauncherWindows=$secondLauncherWindows")
@@ -220,24 +226,34 @@ public static class AtaraxiaGuiWindowProbe {
 }
 Test-Case 'Optional GUI integration: startup process failure writes a log and exits without a dialog' {
     if([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT){return}
-    $ownerGuid=[guid]::NewGuid().ToString('N');$marker='ATARAXIA-STARTUP-FAILURE-PROBE-'+$ownerGuid
-    $localRoot=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData);if([string]::IsNullOrWhiteSpace($localRoot)){$localRoot=[IO.Path]::GetTempPath()}
-    $logRoot=[IO.Path]::GetFullPath((Join-Path $localRoot 'Ataraxia/logs'));[IO.Directory]::CreateDirectory($logRoot)|Out-Null
-    $before=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);foreach($file in Get-ChildItem -LiteralPath $logRoot -Filter 'gui-startup-*.log' -File){$null=$before.Add([IO.Path]::GetFullPath($file.FullName))}
-    $missingConfig=Join-Path ([IO.Path]::GetTempPath()) ($marker+'.json');$missingConfigPath=$missingConfig;$process=$null;$ownedLogs=[System.Collections.Generic.List[string]]::new()
-    try{
-        $process=Start-Process -FilePath (Join-Path $projectRoot 'Ataraxia.exe') -ArgumentList @('-NoSplash','-ConfigPath',$missingConfigPath) -WorkingDirectory $projectRoot -PassThru
-        $exited=$process.WaitForExit(15000);$process.Refresh()
-        Assert-True ($exited -and $process.HasExited -and $process.ExitCode -ne 0) ("Startup failure did not exit promptly with an error code; a modal dialog may be blocking. PID=$($process.Id); LogDirectory=$logRoot")
-        $matches=[System.Collections.Generic.List[string]]::new()
-        foreach($file in Get-ChildItem -LiteralPath $logRoot -Filter 'gui-startup-*.log' -File){$path=[IO.Path]::GetFullPath($file.FullName);if($before.Contains($path)){continue};$contents=[IO.File]::ReadAllText($path);if($contents.Contains($marker)){$matches.Add($path);$ownedLogs.Add($path)}}
-        Assert-True ($matches.Count -ge 1) ("Startup failure did not produce a recoverable log under the logs directory. Marker=$marker; LogDirectory=$logRoot")
-        $diagnostic=[IO.File]::ReadAllText($matches[0])
-        Assert-True ($diagnostic.Contains('Launcher process ID:') -and $diagnostic.Contains('PowerShell process ID:') -and $diagnostic.Contains('Exit code:') -and $diagnostic.Contains('Standard Error') -and $diagnostic.Contains($missingConfigPath)) 'Startup failure log omitted its process IDs, exit status, captured stderr, or synthetic failure location.'
-    }finally{
-        if($null -ne $process){$process.Refresh();if(-not $process.HasExited){Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue;$process.WaitForExit(5000)}}
-        foreach($file in Get-ChildItem -LiteralPath $logRoot -Filter 'gui-startup-*.log' -File -ErrorAction SilentlyContinue){$path=[IO.Path]::GetFullPath($file.FullName);if(-not $before.Contains($path) -and -not $ownedLogs.Contains($path) -and [IO.File]::ReadAllText($path).Contains($marker)){$ownedLogs.Add($path)}}
-        foreach($path in $ownedLogs){$item=Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue;if($null -eq $item){continue};Assert-True ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($path)) -ieq $logRoot -and $item.Name -like 'gui-startup-*.log' -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 -and [IO.File]::ReadAllText($path).Contains($marker)) ("Startup failure test cleanup could not prove log ownership; file was preserved: $path");Remove-Item -LiteralPath $path -Force}
+    $ownerGuid=[guid]::NewGuid().ToString('N')
+    $directory=Join-Path ([IO.Path]::GetTempPath()) ('ataraxia-startup-failure-'+$ownerGuid)
+    $previousLog=$env:ATARAXIA_ERROR_LOG_PATH
+    $process=$null
+    try {
+        [IO.Directory]::CreateDirectory($directory)|Out-Null
+        [IO.File]::WriteAllText((Join-Path $directory '.ataraxia-test-owner'),$ownerGuid)
+        $missingConfig=Join-Path $directory 'missing-config.json'
+        $log=Join-Path $directory 'startup.log'
+        $env:ATARAXIA_ERROR_LOG_PATH=$log
+        $process=Start-AtaraxiaGuiSmokeProcess $missingConfig $projectRoot
+        $exited=$process.WaitForExit(15000)
+        Assert-True ($exited -and $process.ExitCode -ne 0) 'Startup failure did not exit with an error promptly.'
+        Assert-True (Test-Path -LiteralPath $log -PathType Leaf) 'Startup failure did not produce a diagnostic log.'
+        $diagnostic=[IO.File]::ReadAllText($log)
+        Assert-True ($diagnostic.Contains('Ataraxia GUI error') -and $diagnostic.Contains('Process ID: '+$process.Id) -and $diagnostic.Contains('Exception:')) 'Startup log omitted the process or exception.'
+    } finally {
+        $env:ATARAXIA_ERROR_LOG_PATH=$previousLog
+        if($null -ne $process -and -not $process.HasExited){Stop-Process -Id $process.Id -Force; $process.WaitForExit(5000)|Out-Null}
+        $root=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar)
+        $path=[IO.Path]::GetFullPath($directory)
+        $marker=Join-Path $path '.ataraxia-test-owner'
+        if(Test-Path -LiteralPath $marker -PathType Leaf){
+            Assert-True ([IO.Path]::GetDirectoryName($path) -ieq $root -and [IO.Path]::GetFileName($path) -ceq ('ataraxia-startup-failure-'+$ownerGuid) -and [IO.File]::ReadAllText($marker) -ceq $ownerGuid -and ($null -eq $process -or $process.HasExited)) 'Startup fixture ownership could not be verified.'
+            $links=@(Get-Item -LiteralPath $path -Force; Get-ChildItem -LiteralPath $path -Force -Recurse)|Where-Object{($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0}
+            Assert-True (@($links).Count -eq 0) 'Startup fixture contains a reparse point.'
+            [IO.Directory]::Delete($path,$true)
+        }
     }
 }
 
@@ -300,8 +316,9 @@ Test-Case 'Optional GUI integration: closing a preset name input cancels without
     $definition=Read-Json (Join-Path $projectRoot 'configs/gui-dialog-contracts.json')
     $contract=New-AtaraxiaDialogContract $definition input 'Rename preset' 'Enter a preset name.' 'Original name' 'dialog-input' 'Confirm' 'Cancel'
     $timer=[Windows.Threading.DispatcherTimer]::new();$timer.Interval=[TimeSpan]::FromMilliseconds(300);$timerObserved=[pscustomobject]@{value=$false}
-    $timer.Add_Tick({$timerObserved.value=$true;$timer.Stop();$modalHandle=[IntPtr]::Zero;foreach($handle in [AtaraxiaGuiWindowProbe]::GetVisibleWindows($PID)){$candidate=[Windows.Automation.AutomationElement]::FromHandle($handle);if($candidate.Current.Name -eq 'Rename preset'){$modalHandle=$handle;break}};if($modalHandle -eq [IntPtr]::Zero){throw 'Preset name dialog did not open.'};$modalElement=[Windows.Automation.AutomationElement]::FromHandle($modalHandle);$buttonCondition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button);$buttons=$modalElement.FindAll([Windows.Automation.TreeScope]::Descendants,$buttonCondition);if($buttons.Count -eq 0 -or $buttons[0].Current.Name -ne 'Close'){throw 'Preset name dialog close icon has no accessible name.'};$invoke=$buttons[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern);$invoke.Invoke()}.GetNewClosure())
-    try{$owner.Show();$timer.Start();try{$result=Render-AtaraxiaWpfDialog $contract $owner}catch{throw ('TimerObserved='+$timerObserved.value+[Environment]::NewLine+$_.Exception.ToString()+[Environment]::NewLine+[string]$_.ScriptStackTrace)};Assert-True ($null -eq $result -and $owner.IsVisible) 'Closing a preset name dialog did not cancel cleanly or also closed its owner.'}
+    $timerState=[pscustomobject]@{error=''}
+    $timer.Add_Tick({$timerObserved.value=$true;$timer.Stop();$modal=@($owner.OwnedWindows|Where-Object{$_.Title -eq 'Rename preset'})|Select-Object -First 1;try{if($null -eq $modal){throw 'Preset name dialog did not open.'};$close=$modal.FindName('DialogClose');if($null -eq $close -or [Windows.Automation.AutomationProperties]::GetName($close) -ne 'Close'){throw 'Preset name dialog close icon has no accessible name.'};$close.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))}catch{$timerState.error=$_.Exception.Message;if($null -ne $modal -and $modal.IsVisible){$modal.Close()}}}.GetNewClosure())
+    try{$owner.Show();$timer.Start();try{$result=Render-AtaraxiaWpfDialog $contract $owner}catch{throw ('TimerObserved='+$timerObserved.value+[Environment]::NewLine+$_.Exception.ToString()+[Environment]::NewLine+[string]$_.ScriptStackTrace)};Assert-True ($timerObserved.value -and [string]::IsNullOrEmpty($timerState.error) -and $null -eq $result -and $owner.IsVisible) ('Closing a preset name dialog did not cancel cleanly or also closed its owner. '+$timerState.error)}
     finally{$timer.Stop();if($owner.IsVisible){$owner.Close()}}
 }
 Test-Case 'Optional GUI integration: model parameter spinner updates numeric inputs' {

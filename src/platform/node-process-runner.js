@@ -3,6 +3,7 @@ import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 import { createNodePathAdapter } from './node-path-adapter.js';
 import { createProcessTreeTerminator } from './process-tree-termination.js';
+import { createBackgroundProcessOptions } from './background-process-options.js';
 
 const collectedBytesPerStream = 262_144;
 const edgeBytesPerStream = collectedBytesPerStream / 2;
@@ -71,13 +72,9 @@ export function createNodeProcessRunner({ spawnProcess = spawn, now = () => perf
     }
     let child;
     try {
-      child = spawnProcess(command.executable, [...command.arguments], {
-        cwd: workspaceDirectory,
-        shell: false,
-        windowsHide: true,
-        detached: platform !== 'win32',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
+      child = spawnProcess(command.executable, [...command.arguments], createBackgroundProcessOptions({
+        platform, cwd: workspaceDirectory, stdio: ['ignore', 'pipe', 'pipe'],
+      }));
     } catch {
       throw Object.assign(new Error('Approved command could not be started.'), { code: 'PROCESS_START_FAILED' });
     }

@@ -171,7 +171,7 @@ const koboldCppProcessStopChannel = 'ataraxia:models:stop-koboldcpp';
 const koboldCppProcessStatusChannel = 'ataraxia:models:koboldcpp-status';
 const openLogDirectoryChannel = 'ataraxia:diagnostics:open-log-directory';
 
-export function registerProjectIpc({ ipcMain, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, getMainWindow }) {
+export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, getMainWindow }) {
   if (typeof ipcMain?.handle !== 'function' || typeof ipcMain?.removeHandler !== 'function'
       || typeof coreWorkflowPreference?.get !== 'function' || typeof coreWorkflowPreference?.set !== 'function'
       || typeof application?.listProjects !== 'function'
@@ -1106,6 +1106,7 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     });
     ipcMain.handle(setApplicationConfigChannel, async (event, path, value) => {
       assertTrustedSender(event);
+      if (['gui.background_image', 'gui.background_folders'].includes(path)) throw new TypeError('Use the background controls.');
       const result = await configurationSettings.set(path, value);
       if (typeof path === 'string' && path.startsWith('koboldcpp.')) setImmediate(restartApplication);
       return result;
@@ -1214,6 +1215,41 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
     ipcMain.handle(formatPersonalMemoryChannel, async (event, id) => {
       assertTrustedSender(event);
       return personalMemoryApplication.formatInsertion(id);
+    });
+  }
+  if (ragSettingsApplication) {
+    if (workspaceIndexManagement) {
+      for (const [channel, operation] of [
+        ['status', (identity) => workspaceIndexManagement.getStatus(identity)],
+        ['rebuild', (identity) => workspaceIndexManagement.rebuild(identity)],
+        ['cancel', (identity) => workspaceIndexManagement.cancel(identity)],
+        ['search', (identity) => workspaceIndexManagement.search(identity)],
+      ]) {
+        ipcMain.handle(`ataraxia:workspace-index:${channel}`, async (event, identity) => {
+          assertTrustedSender(event);
+          return operation(identity);
+        });
+      }
+    }
+    if (conversationReferenceBackground) {
+      ipcMain.handle('ataraxia:rag-settings:index-status', async (event, projectName, sessionId, retry) => {
+        assertTrustedSender(event);
+        if (typeof sessionId !== 'string' || !sessionId) throw new TypeError('A session is required.');
+        await ragSettingsApplication.get(projectName, sessionId);
+        const identity = { projectName, sessionId };
+        if (retry === true) conversationReferenceBackground.schedule(identity);
+        else conversationReferenceBackground.ensure(identity);
+        return conversationReferenceBackground.getStatus(identity);
+      });
+    }
+    ipcMain.handle('ataraxia:rag-settings:get', async (event, projectName, sessionId) => {
+      assertTrustedSender(event); return ragSettingsApplication.get(projectName, sessionId);
+    });
+    ipcMain.handle('ataraxia:rag-settings:set-project', async (event, projectName, settings) => {
+      assertTrustedSender(event); return ragSettingsApplication.setProject(projectName, settings);
+    });
+    ipcMain.handle('ataraxia:rag-settings:set-session', async (event, projectName, sessionId, settings) => {
+      assertTrustedSender(event); return ragSettingsApplication.setSession(projectName, sessionId, settings);
     });
   }
   if (agentProfileApplication) {
@@ -1447,6 +1483,15 @@ export function registerProjectIpc({ ipcMain, application, restartApplication = 
       ipcMain.removeHandler(savePersonalMemoryChannel);
       ipcMain.removeHandler(searchPersonalMemoryChannel);
       ipcMain.removeHandler(formatPersonalMemoryChannel);
+    }
+    if (ragSettingsApplication) {
+      if (workspaceIndexManagement) {
+        for (const channel of ['status', 'rebuild', 'cancel', 'search']) ipcMain.removeHandler(`ataraxia:workspace-index:${channel}`);
+      }
+      if (conversationReferenceBackground) ipcMain.removeHandler('ataraxia:rag-settings:index-status');
+      for (const channel of ['ataraxia:rag-settings:get', 'ataraxia:rag-settings:set-project', 'ataraxia:rag-settings:set-session']) {
+        ipcMain.removeHandler(channel);
+      }
     }
     if (agentProfileApplication) {
       ipcMain.removeHandler(listAgentProfilesChannel);

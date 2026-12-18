@@ -1,5 +1,5 @@
 import { createKoboldCppLaunchPlan } from '../domain/koboldcpp-launch.js';
-import { isKoboldCppStartupStage } from '../domain/koboldcpp-startup-diagnostics.js';
+import { isKoboldCppStartupStage, sanitizeKoboldCppReadinessProbes } from '../domain/koboldcpp-startup-diagnostics.js';
 
 const startupFailureReasons = new Set(['out_of_memory', 'address_in_use', 'model_unavailable',
   'permission_denied', 'executable_missing', 'local_socket_denied', 'dependency_missing', 'invalid_image',
@@ -20,8 +20,10 @@ function getStartupFailure(child, error, phase) {
     && diagnostics.windowsStatus >= 0xc0000000 && diagnostics.windowsStatus <= 0xffffffff
     && Number.isSafeInteger(diagnostics.exitCode) && (diagnostics.exitCode >>> 0) === diagnostics.windowsStatus
     ? diagnostics.windowsStatus : null;
+  const probes = phase === 'readiness' ? sanitizeKoboldCppReadinessProbes(error?.probes) : [];
   return { reason: startupFailureReasons.has(reason) ? reason : 'unknown',
     exitCode: Number.isSafeInteger(diagnostics?.exitCode) ? diagnostics.exitCode : null,
+    ...(probes.length ? { readinessProbes: probes } : {}),
     ...(signal ? { signal } : {}), ...(observedOutput ? { observedOutput } : {}),
     ...(isKoboldCppStartupStage(diagnostics?.lastStage) ? { lastStage: diagnostics.lastStage } : {}),
     ...(windowsStatus !== null ? { windowsStatus } : {}) };
@@ -110,11 +112,13 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
             void writeLog({ event: 'koboldcpp-exit', pid: child.pid, exitCode: Number.isSafeInteger(code) ? code : null, signal: typeof signal === 'string' ? signal : null }).catch(() => {});
           });
           if (request.controller.signal.aborted) return await cancelStartup();
-          await waitUntilReady({ host: plan.host, port: plan.port, child, timeoutMs: 180_000,
+          const readiness = await waitUntilReady({ host: plan.host, port: plan.port, child, timeoutMs: 180_000,
             signal: request.controller.signal });
           if (request.controller.signal.aborted) return await cancelStartup();
           if (active !== child) throw new Error('KoboldCpp exited before startup completed.');
-          await writeLog({ event: 'koboldcpp-ready', pid: child.pid, port: plan.port });
+          const probes = sanitizeKoboldCppReadinessProbes(readiness?.probes);
+          await writeLog({ event: 'koboldcpp-ready', pid: child.pid, port: plan.port,
+            ...(probes.length ? { readinessProbes: probes } : {}) });
           child.clearStartupDiagnostics?.();
           if (request.controller.signal.aborted) return await cancelStartup();
           return { state: 'running', pid: child.pid, port: plan.port };

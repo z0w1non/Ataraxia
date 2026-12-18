@@ -32,7 +32,7 @@ test('uses Windows taskkill tree mode and falls back to the child handle', async
   });
   await terminate(child, { graceMs: 1 });
   assert.deepEqual(calls, [['C:\\Windows\\System32\\taskkill.exe', ['/PID', '76', '/T', '/F'], {
-    shell: false, windowsHide: true, stdio: 'ignore',
+    shell: false, windowsHide: true, detached: false, stdio: 'ignore',
   }]]);
   assert.deepEqual(child.kills, ['SIGTERM']);
 });

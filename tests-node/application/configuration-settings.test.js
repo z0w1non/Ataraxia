@@ -15,6 +15,30 @@ test('既定プロジェクト参照の改名は最新設定を保ち、無関�
 });
 import { createConfigurationSettings, mergeApplicationConfig } from '../../src/application/configuration-settings.js';
 
+test('公開範囲を広げるKoboldCpp起動引数は保存しない', async () => {
+  const initial = { koboldcpp: { startup_parameters: [] } };
+  let saves = 0;
+  const settings = createConfigurationSettings({ initial, defaults: initial, save: async () => { saves++; } });
+  for (const name of ['ROUTERMODE', 'autoswapmode', 'rpcmode']) {
+    await assert.rejects(settings.set('koboldcpp.startup_parameters', [{ name, value: 'host' }]));
+  }
+  assert.equal(saves, 0);
+});
+
+test('モデル設定の汎用保存は自動seedと負のペナルティを許可し、範囲外を保存しない', async () => {
+  const initial = { koboldcpp: { request_parameters: { seed: 42, presence_penalty: 0, frequency_penalty: 0 } } };
+  const saves = [];
+  const settings = createConfigurationSettings({ initial, defaults: initial, save: async (value) => saves.push(value) });
+  await settings.set('koboldcpp.request_parameters.seed', -1);
+  await settings.set('koboldcpp.request_parameters.presence_penalty', -1.5);
+  await settings.set('koboldcpp.request_parameters.frequency_penalty', -2);
+  await assert.rejects(settings.set('koboldcpp.request_parameters.seed', -2));
+  await assert.rejects(settings.set('koboldcpp.request_parameters.presence_penalty', -2.01));
+  await assert.rejects(settings.set('koboldcpp.request_parameters.frequency_penalty', NaN));
+  assert.equal(saves.length, 3);
+  assert.deepEqual(settings.get().koboldcpp.request_parameters, { seed: -1, presence_penalty: -1.5, frequency_penalty: -2 });
+});
+
 test('同時設定更新と初期化は受付順に保存し失敗後も後続を実行する', async () => {
   const defaults = { core_workflow_enabled: true, json_retry_limit: 3 };
   let persisted = structuredClone(defaults);

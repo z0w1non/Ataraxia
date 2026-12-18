@@ -4,7 +4,8 @@ const supportedPlatforms = new Set(['win32', 'darwin', 'linux']);
 const supportedArchitectures = new Set(['x64', 'arm64']);
 const excludedRoots = new Set(['.agents', '.codex', '.github', '.git', 'launcher', 'models', 'projects',
   'runtime', 'scripts', 'tests', 'tests-node', 'tools']);
-const excludedFiles = new Set(['assets/branding/ataraxia-logo.png', 'configs/koboldcpp-settings.json.tmp']);
+const excludedFiles = new Set(['assets/branding/ataraxia-logo.png', 'configs/koboldcpp-settings.json.tmp',
+  'src/platform/windows/hiddenconsolelauncher.cs']);
 
 function isInside(root, candidate, pathApi) {
   const relative = pathApi.relative(root, candidate);

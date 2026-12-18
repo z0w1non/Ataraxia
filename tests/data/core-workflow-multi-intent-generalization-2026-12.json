@@ -4,7 +4,7 @@
   "expected_labels": "provisional_single_author",
   "cases": [
     {
-      "id": "multi-001",
+      "semantic_category": "event-preparation", "id": "multi-001",
       "split": "development",
       "language": "en",
       "intent": "implicit_plan",
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "multi-002",
+      "semantic_category": "event-preparation", "id": "multi-002",
       "split": "development",
       "language": "ja",
       "intent": "implicit_plan",
@@ -30,7 +30,7 @@
       ]
     },
     {
-      "id": "multi-003",
+      "semantic_category": "record-retention", "id": "multi-003",
       "split": "development",
       "language": "en",
       "intent": "implicit_impact_review",
@@ -43,7 +43,7 @@
       ]
     },
     {
-      "id": "multi-004",
+      "semantic_category": "record-retention", "id": "multi-004",
       "split": "development",
       "language": "ja",
       "intent": "implicit_impact_review",
@@ -56,7 +56,7 @@
       ]
     },
     {
-      "id": "multi-005",
+      "semantic_category": "staff-handoff", "id": "multi-005",
       "split": "development",
       "language": "en",
       "intent": "implicit_review",
@@ -69,7 +69,7 @@
       ]
     },
     {
-      "id": "multi-006",
+      "semantic_category": "staff-handoff", "id": "multi-006",
       "split": "development",
       "language": "ja",
       "intent": "implicit_review",
@@ -82,7 +82,7 @@
       ]
     },
     {
-      "id": "multi-007",
+      "semantic_category": "shared-account-sessions", "id": "multi-007",
       "split": "development",
       "language": "en",
       "intent": "implicit_security_review",
@@ -95,7 +95,7 @@
       ]
     },
     {
-      "id": "multi-008",
+      "semantic_category": "shared-account-sessions", "id": "multi-008",
       "split": "development",
       "language": "ja",
       "intent": "implicit_security_review",

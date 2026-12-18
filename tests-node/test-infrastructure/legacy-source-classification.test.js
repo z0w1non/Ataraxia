@@ -8,9 +8,72 @@ import { selectNodeTestSuitesForChangedPaths } from '../node-test-suite-selectio
 import { collectCssAssetReferences, collectHtmlAssetReferences, collectRelativeModuleSpecifiers,
   collectJsonPathReferences, collectJsonExistingFileReferences, findNonLiteralModuleLoads, resolveLocalAssetPath,
   resolveLocalModulePath, findRuntimeLoaderBoundaries, collectRuntimeGlobalBoundaries, collectChildProcessImports, collectFileSystemImports,
-  collectNetworkBoundaries } from './source-dependency-audit.js';
+  collectNetworkBoundaries, collectElectronShellBoundaries } from './source-dependency-audit.js';
+import { collectExternalModuleSpecifiers, packageNameForSpecifier, findRuntimeRequireCalls } from './source-dependency-audit.js';
+
+test('実行環境境界は角括弧による固定プロパティ参照も検出する', () => {
+  const source = "process['env']; process[\"argv\"]; globalThis['fetch']; os['platform']();";
+  assert.deepEqual(collectRuntimeGlobalBoundaries(source), ['globalThis.fetch', 'os.platform', 'process.argv', 'process.env']);
+});
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+test('配布依存の監査は静的・動的importとrequireのパッケージ名を識別する', () => {
+  const source = `import x from 'proper-lockfile';\nexport { x } from '@scope/pkg/subpath';\nawait import('pdfjs-dist/legacy/build/pdf.mjs');\nrequire('node:fs'); require('./local.cjs');`;
+  assert.deepEqual(collectExternalModuleSpecifiers(source), ['@scope/pkg/subpath', 'node:fs', 'pdfjs-dist/legacy/build/pdf.mjs', 'proper-lockfile']);
+  assert.equal(packageNameForSpecifier('@scope/pkg/subpath'), '@scope/pkg');
+  assert.equal(packageNameForSpecifier('pdfjs-dist/legacy/build/pdf.mjs'), 'pdfjs-dist');
+  assert.equal(packageNameForSpecifier('node:fs'), null);
+  assert.equal(packageNameForSpecifier('./local.cjs'), null);
+  assert.throws(() => packageNameForSpecifier('node:missing'));
+  assert.throws(() => packageNameForSpecifier('@scope'));
+});
+
+test('製品の直接パッケージ依存は配布用依存とロックに登録されている', async () => {
+  const [manifest, lock] = await Promise.all(['package.json', 'package-lock.json']
+    .map((file) => readFile(path.join(repositoryRoot, file), 'utf8').then(JSON.parse)));
+  assert.deepEqual(lock.packages[''].dependencies, manifest.dependencies);
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src'],
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
+  const failures = [];
+  for (const file of files) {
+    const source = await readFile(path.join(repositoryRoot, file), 'utf8');
+    for (const specifier of collectExternalModuleSpecifiers(source)) {
+      const name = packageNameForSpecifier(specifier);
+      if (!name || name === 'electron') continue;
+      const locked = lock.packages[`node_modules/${name}`];
+      if (!manifest.dependencies?.[name] || !locked || locked.dev === true) failures.push(`${file}: ${specifier}`);
+    }
+  }
+  assert.deepEqual(failures, [], '製品の直接依存は開発専用依存や未宣言のパッケージにできない');
+});
+
+test('ElectronのOS起動境界は検証先を持ち、追加時に再監査する', async () => {
+  assert.deepEqual(collectElectronShellBoundaries('shell.openPath(path); shell.openExternal(url);'), ['openExternal', 'openPath']);
+  assert.deepEqual(collectElectronShellBoundaries('opener.openPath(path);'), []);
+  assert.throws(() => collectElectronShellBoundaries(null), TypeError);
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
+  const found = [];
+  for (const file of files) {
+    const source = await readFile(path.join(repositoryRoot, file), 'utf8');
+    for (const boundary of collectElectronShellBoundaries(source)) found.push(`${file}:${boundary}`);
+  }
+  const owners = [
+    ['src/electron/diagnostics-mode.js:showItemInFolder', 'tests-node/electron/package-entrypoint.test.js',
+      'packaged diagnostics command creates and reveals the ZIP without importing the main GUI'],
+    ['src/electron/main.js:openExternal', 'tests-node/application/mcp-oauth-transaction-application.test.js',
+      'starts PKCE authorization only after metadata validation and callback listener readiness'],
+    ['src/electron/main.js:openPath', 'tests-node/electron/log-directory-opener.test.js',
+      'opens the preselected log directory after creating it on the active platform'],
+    ['src/electron/workflow-diagnosis-mode.js:showItemInFolder', 'tests-node/electron/package-entrypoint.test.js',
+      'packaged workflow diagnosis writes a private-data-free report and reveals it without loading the GUI'],
+  ];
+  assert.deepEqual(found.sort(), owners.map(([boundary]) => boundary).sort());
+  for (const [boundary, file, title] of owners) {
+    assert.ok((await readFile(path.join(repositoryRoot, file), 'utf8')).includes(title), boundary);
+  }
+});
 
 test('ファイルシステム境界をimport形式ごとに検出する', () => {
   assert.deepEqual(collectFileSystemImports(`import { readFile } from 'node:fs/promises';
@@ -44,6 +107,9 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     if (collectChildProcessImports(await readFile(path.join(repositoryRoot, file), 'utf8')).length) found.push(file);
   }
   const owners = [
+    ['src/platform/background-process-spawn.js', 'tests-node/platform/background-process-spawn.test.js', 'POSIXの起動はWindows専用ランチャーを取得せず標準のプロセス起動を使う'],
+    ['src/platform/windows-hidden-console-spawn.js', 'tests-node/platform/windows-hidden-console-spawn.test.js', 'Windowsではコンソール保持用ランチャーへ引数と標準入出力をそのまま渡す'],
+    ['src/platform/windows-hidden-console-launcher-build.js', 'tests-node/platform/windows-hidden-console-spawn.test.js', 'Windowsランチャービルドは不正な出力先を拒否する'],
     ['scripts/ensure-electron-windows-sandbox-access.js', 'tests-node/platform/electron-windows-sandbox-access.test.js', 'Windows Electron install grants AppContainer read and execute access to its runtime directory'],
     ['scripts/package-electron.js', 'tests-node/platform/electron-packaging.test.js', 'the desktop package command checks its release target before filesystem changes and CI marks ephemeral builds'],
     ['src/platform/koboldcpp-process-port.js', 'tests-node/platform/koboldcpp-process-port.test.js', 'KoboldCpp process adapter uses executable plus argument array with no shell'],
@@ -67,9 +133,17 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['src/platform/windows-hidden-console-launcher-build.js', 'platform/windows-hidden-console-spawn', 'Windowsランチャービルドは不正な出力先を拒否する'],
+    ['scripts/aggregate-core-measurements.js', 'domain/core-measurement-aggregation', 'Core測定集計CLIは入力を集計し不正なJSONを失敗として返す'],
     ['scripts/ataraxia-cli.js', 'application/cli-session-integration', 'Node CLI creates a real project/session through existing stores and preserves the task contract'],
+    ['scripts/audit-ui-design.js', 'test-infrastructure/ui-design-audit', 'UI監査は未確認と期限超過を合格扱いしない'],
+    ['scripts/audit-legacy-named-controls.js', 'test-infrastructure/legacy-named-control-evidence', '旧GUI操作証拠CLIは現行ソースと一致し再計算できる報告だけを受け付ける'],
+    ['scripts/audit-ui-render-evidence.js', 'test-infrastructure/ui-render-evidence', 'UI描画証拠は成功した現行ソース版の測定だけを受け付ける'],
     ['scripts/diagnose-workflow.js', 'electron/package-entrypoint', 'packaged workflow diagnosis writes a private-data-free report and reveals it without loading the GUI'],
+    ['scripts/evaluate-workspace-retrieval.js', 'domain/workspace-retrieval-evaluation', '開発集合と保留集合を実際の検索器で別々に測定する'],
+    ['scripts/evaluate-rag-embeddings.js', 'domain/rag-embedding-quality-lane', '合成集合の評価は注入した埋め込みを使用し測定結果と識別情報を保持する'],
     ['scripts/measure-core-workflow-benchmark.js', 'domain/core-workflow-benchmark-cli', 'Node Core benchmark CLIは監査可能な86ケースJSONを出力する'],
+    ['scripts/prepare-core-workflow-review.js', 'domain/core-workflow-review-packet', '独立レビュー候補は開発集合と分離され、未承認のまま内容ハッシュを生成できる'],
     ['scripts/measure-security-review-benchmark.js', 'domain/security-review-benchmark-cli', 'セキュリティ採点CLIは欠落ケースと不正JSONを失敗として報告する'],
     ['scripts/package-electron.js', 'platform/electron-packaging', 'the desktop package command checks its release target before filesystem changes and CI marks ephemeral builds'],
     ['src/composition/node-agent-runtime.js', 'composition/agent-workflow-runtime', 'composes the shared Session workflow with stored prompts, model preset, workspace and diagnostics'],
@@ -237,11 +311,51 @@ test('実行時にspecifierを組み立てるmodule loaderを検出する', () =
   ]);
 });
 
+test('入れ子の式を使う動的importとrequireを切り詰めずに検出する', () => {
+  assert.deepEqual(findNonLiteralModuleLoads("import(resolvePath(name, suffix)); require(select(name)); import('./fixed.js');"), [
+    { loader: 'import', expression: 'resolvePath(name, suffix)' },
+    { loader: 'require', expression: 'select(name)' },
+  ]);
+});
+
 test('実行時loaderとeval workerの境界を検出する', () => {
   assert.deepEqual(findRuntimeLoaderBoundaries("const load = createRequire(url); new Worker(source, { eval: true });"), [
     'createRequire', 'evalWorker',
   ]);
   assert.deepEqual(findRuntimeLoaderBoundaries("import { Worker } from 'node:worker_threads'; new Worker(file);"), []);
+});
+
+test('createRequireの別名による読込とresolveの動的引数を識別する', () => {
+  const source = "const load = createRequire(url); load('sdk'); load.resolve(name); load(target);";
+  assert.deepEqual(findRuntimeRequireCalls(source), [
+    { loader: 'load', operation: 'load', argument: "'sdk'", literal: true },
+    { loader: 'load', operation: 'resolve', argument: 'name', literal: false },
+    { loader: 'load', operation: 'load', argument: 'target', literal: false },
+  ]);
+});
+
+test('createRequire別名の入れ子式も実行時依存として監査する', () => {
+  assert.deepEqual(findRuntimeRequireCalls('const load = createRequire(url); load(resolve(name)); load.resolve(join(a, b));'), [
+    { loader: 'load', operation: 'load', argument: 'resolve(name)', literal: false },
+    { loader: 'load', operation: 'resolve', argument: 'join(a, b)', literal: false },
+  ]);
+});
+
+test('製品の実行時requireとresolveの参照先を監査する', async () => {
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
+  const calls = [];
+  for (const file of files) {
+    const source = await readFile(path.join(repositoryRoot, file), 'utf8');
+    for (const call of findRuntimeRequireCalls(source)) calls.push([file, call.operation, call.argument, call.literal]);
+  }
+  assert.deepEqual(calls.sort(), [
+    ['scripts/ensure-electron-windows-sandbox-access.js', 'resolve', "'electron/package.json'", true],
+    ['scripts/lmstudio-tokenizer-bridge.mjs', 'load', '"@lmstudio/sdk"', true],
+    ['src/electron/preload.cjs', 'load', "'electron'", true],
+    ['src/platform/lmstudio-sdk-tokenizer-adapter.js', 'load', "'@lmstudio/sdk'", true],
+    ['src/platform/node-command-regex-matcher.js', 'load', "'node:worker_threads'", true],
+  ].sort(), '新しい実行時依存は配布時の解決元と実行条件を監査する');
 });
 
 test('DomainとApplicationのruntime-global依存を検出し、現行sourceではPortの外に漏らさない', async () => {
@@ -380,7 +494,9 @@ test('全srcモジュールの静的依存が実在し、Nodeテストから到�
 test('追跡中HTML/CSSのローカル参照先が存在し、変更suiteが定義されている', async () => {
   const trackedFiles = execFileSync('git', ['ls-files'], { cwd: repositoryRoot, encoding: 'utf8' })
     .split(/\r?\n/u).filter(Boolean);
-  const available = new Set(trackedFiles);
+  // 新規資産も変更中の作業ツリーで参照できる。CIでは追跡済み資産が対象になる。
+  const available = new Set(execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'],
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter(Boolean));
   const markupFiles = trackedFiles.filter((sourcePath) => /\.(?:html|css)$/iu.test(sourcePath));
   const catalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8'));
   assert.ok(markupFiles.length > 0, 'HTML/CSS資産の参照監査対象が必要です');

@@ -1,0 +1,33 @@
+{
+  "name": "development",
+  "independent_review_verified": false,
+  "files": [
+    { "path": "recovery.md", "content": "Restore a checkpoint after an interrupted run.\nVerify the snapshot checksum before recovery." },
+    { "path": "settings.md", "content": "The settings panel stores theme preferences.\nReset restores the default theme." },
+    { "path": "notes.md", "content": "Meeting notes describe the release schedule." },
+    { "path": "backup.md", "content": "Archive backups are retained for thirty days." },
+    { "path": "cache.md", "content": "Cache eviction uses the least recently used policy." },
+    { "path": "監査.md", "content": "監査記録は毎週金曜日に確認する。記録の保存先は監査領域とする。" },
+    { "path": "通知.md", "content": "通知音は設定画面で無効化できる。" },
+    { "path": "索引.md", "content": "索引再構築は破損した索引を原本から再生成する。" }
+  ],
+  "cases": [
+    { "id": "dev-recovery", "language": "en", "query": "checkpoint recovery checksum", "relevant_paths": ["recovery.md"] },
+    { "id": "dev-theme", "language": "en", "query": "reset theme preferences", "relevant_paths": ["settings.md"] },
+    { "id": "dev-backup", "language": "en", "query": "archive backups retained", "relevant_paths": ["backup.md"] },
+    { "id": "dev-cache", "language": "en", "query": "cache eviction policy", "relevant_paths": ["cache.md"] },
+    { "id": "dev-none", "language": "en", "query": "volcanic basalt geology", "relevant_paths": [] },
+    { "id": "dev-none-en-2", "language": "en", "query": "ocean salinity measurement", "relevant_paths": [] },
+    { "id": "dev-none-en-3", "language": "en", "query": "violin string tuning", "relevant_paths": [] },
+    { "id": "dev-audit-ja", "language": "ja", "query": "監査記録は毎週金曜日に確認する", "relevant_paths": ["監査.md"] },
+    { "id": "dev-notify-ja", "language": "ja", "query": "通知音は設定画面で無効化できる", "relevant_paths": ["通知.md"] },
+    { "id": "dev-index-ja", "language": "ja", "query": "索引再構築は破損した索引を原本から再生成する", "relevant_paths": ["索引.md"] },
+    { "id": "dev-none-ja-1", "language": "ja", "query": "火山岩の鉱物組成", "relevant_paths": [] },
+    { "id": "dev-none-ja-2", "language": "ja", "query": "天体望遠鏡の鏡面研磨", "relevant_paths": [] },
+    { "id": "dev-none-ja-3", "language": "ja", "query": "弦楽器の調律方法", "relevant_paths": [] },
+    { "id": "dev-none-specific-en-1", "language": "en", "query": "How do I upload checkpoint recovery snapshots to cloud storage?", "relevant_paths": [] },
+    { "id": "dev-none-specific-en-2", "language": "en", "query": "Which encryption cipher protects archive backups?", "relevant_paths": [] },
+    { "id": "dev-none-specific-ja-1", "language": "ja", "query": "監査記録を外部のメールサーバーへ送信する方法", "relevant_paths": [] },
+    { "id": "dev-none-specific-ja-2", "language": "ja", "query": "通知音の音量を数値で指定する方法", "relevant_paths": [] }
+  ]
+}

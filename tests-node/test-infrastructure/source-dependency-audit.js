@@ -1,4 +1,32 @@
 import path from 'node:path';
+import { isBuiltin } from 'node:module';
+
+export function collectExternalModuleSpecifiers(source) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const found = new Set();
+  const patterns = [
+    /^\s*(?:import|export)\s+(?:[^;'"`]*?\s+from\s*)?(['"])([^'"\r\n]+)\1/gmu,
+    /\b(?:import|require)\s*\(\s*(['"])([^'"\r\n]+)\1\s*\)/gu,
+  ];
+  for (const pattern of patterns) for (const match of source.matchAll(pattern)) {
+    if (!match[2].startsWith('.')) found.add(match[2]);
+  }
+  return [...found].sort();
+}
+
+export function packageNameForSpecifier(specifier) {
+  if (typeof specifier !== 'string' || !specifier) throw new TypeError('Module specifier is required.');
+  if (specifier.startsWith('.') || isBuiltin(specifier)) return null;
+  if (specifier.startsWith('node:') || /^[./]|^[a-z][a-z\d+.-]*:/iu.test(specifier)) {
+    throw new TypeError(`Unknown module specifier: ${specifier}`);
+  }
+  const parts = specifier.split('/');
+  if (specifier.startsWith('@')) {
+    if (parts.length < 2 || !parts[0].slice(1) || !parts[1]) throw new TypeError('Invalid scoped package.');
+    return parts.slice(0, 2).join('/');
+  }
+  return parts[0];
+}
 
 function collectBuiltinImports(source, modulePattern) {
   if (typeof source !== 'string') throw new TypeError('Source text is required.');
@@ -14,6 +42,13 @@ function collectBuiltinImports(source, modulePattern) {
 
 export function collectChildProcessImports(source) {
   return collectBuiltinImports(source, 'child_process');
+}
+
+// Electron の shell が OS に委譲する直接呼び出しを分類する。
+export function collectElectronShellBoundaries(source) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  return [...new Set([...source.matchAll(/\bshell\.(openExternal|openPath|showItemInFolder|trashItem)\s*\(/gu)]
+    .map((match) => match[1]))].sort();
 }
 
 export function collectFileSystemImports(source) {
@@ -137,13 +172,30 @@ export function collectRelativeFileUrlReferences(source) {
   return [...new Set([...source.matchAll(pattern)].map((match) => match[2]))];
 }
 
+function readCallArgument(source, start) {
+  let depth = 1;
+  let quote = '';
+  let index = start;
+  for (; index < source.length && depth > 0; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (character === '\\') index += 1;
+      else if (character === quote) quote = '';
+    } else if (character === "'" || character === '"' || character === '`') quote = character;
+    else if (character === '(') depth += 1;
+    else if (character === ')') depth -= 1;
+  }
+  return source.slice(start, depth === 0 ? index - 1 : index).trim();
+}
+
 export function findNonLiteralModuleLoads(source) {
   if (typeof source !== 'string') throw new TypeError('Source text is required.');
   const computed = [];
-  const callPattern = /\b(import|require)\s*\(([^)]*)\)/gu;
+  const callPattern = /\b(import|require)\s*\(/gu;
   const literalPattern = /^(['"])(?:\\.|(?!\1)[^\\])*\1$/u;
   for (const match of source.matchAll(callPattern)) {
-    const expression = match[2].trim();
+    const start = match.index + match[0].length;
+    const expression = readCallArgument(source, start);
     if (!literalPattern.test(expression)) computed.push({ loader: match[1], expression });
   }
   return computed;
@@ -157,8 +209,28 @@ export function findRuntimeLoaderBoundaries(source) {
   return boundaries;
 }
 
+// createRequireの戻り値を別名で呼ぶ経路とresolveも依存監査に含める。
+export function findRuntimeRequireCalls(source) {
+  if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  const aliases = new Set(['require']);
+  for (const match of source.matchAll(/\b(?:const|let)\s+([\w$]+)\s*=\s*[^;]*?\bcreateRequire\s*\(/gu)) {
+    aliases.add(match[1]);
+  }
+  const calls = [];
+  const pattern = /\b([\w$]+)(\.resolve)?\s*\(/gu;
+  for (const match of source.matchAll(pattern)) {
+    if (!aliases.has(match[1])) continue;
+    const argument = readCallArgument(source, match.index + match[0].length);
+    calls.push({ loader: match[1], operation: match[2] ? 'resolve' : 'load', argument,
+      literal: /^(['"])[^'"\r\n]*\1$/u.test(argument) });
+  }
+  return calls;
+}
+
 export function collectRuntimeGlobalBoundaries(source, { includeClock = true } = {}) {
   if (typeof source !== 'string') throw new TypeError('Source text is required.');
+  // 固定文字列の角括弧アクセスも通常のプロパティ参照と同じ境界として検査する。
+  source = source.replace(/\b(process|os|globalThis|performance|Date)\s*\[\s*(['"])([A-Za-z_$][\w$]*)\2\s*\]/gu, '$1.$3');
   const found = new Set();
   const patterns = [
     ['process.env', /\bprocess\.env\b/gu], ['process.argv', /\bprocess\.argv\b/gu],

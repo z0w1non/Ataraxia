@@ -62,7 +62,7 @@ export async function inspectRelatedConversationAndSummary(projectName, sessionI
             throw new Error('Related conversation search cancellation did not close the reopened dialog.');
           }
   const summaryResult = await inspectSummary(projectName, sessionId);
-  const sessionSummaryPassed = summaryResult.cancelPreserved && summaryResult.generatedUnsaved
+  const sessionSummaryPassed = summaryResult.focusReturned && summaryResult.cancelPreserved && summaryResult.generatedUnsaved
     && summaryResult.saved && summaryResult.restored;
   return {
     relatedConversationSearchPassed, relatedConversationSearchClosed,

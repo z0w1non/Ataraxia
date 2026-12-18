@@ -172,12 +172,19 @@ test('summarizes the session state behind conversation and preset GUI smoke fail
 });
 
 test('extracts concise failed interaction names from GUI smoke diagnostics', () => {
+  assert.equal(summarizeGuiSmokeFailure('Error: Electron GUI smoke exited with 1.\nChild stderr:\nElectron GUI smoke failed: sample failed\nstack'),
+    'Electron GUI smoke failed: sample failed');
   assert.equal(summarizeGuiSmokeFailure('renderer noise\nGUI smoke failed checks: sessionSelection, sessionRename\nstack'),
     'GUI smoke failed checks: sessionSelection, sessionRename');
   assert.equal(summarizeGuiSmokeFailure('Error: Electron GUI smoke exited with 1.\nChild stderr:\nError: locale view did not load\nstack'),
     'Error: locale view did not load');
   assert.equal(summarizeGuiSmokeFailure('Error: locale smoke timed out\nstack'), 'Error: locale smoke timed out');
   assert.equal(summarizeGuiSmokeFailure(''), '');
+});
+
+test('preserves the underlying hidden locale smoke failure', () => {
+  const stderr = 'Error: Hidden English zoom failed: 1\n\nHidden locale zoom failed: Error: English zoom session did not render.\nstack';
+  assert.equal(summarizeGuiSmokeFailure(stderr), 'Hidden locale zoom failed: Error: English zoom session did not render.');
 });
 
 test('extracts the branch-navigation failure reason from the packaged GUI startup log', () => {

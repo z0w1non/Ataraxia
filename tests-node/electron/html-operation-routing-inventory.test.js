@@ -197,6 +197,16 @@ function hasTextComparisonAdapterBinding(controlId, sources) {
 }
 
 function hasSharedInputAdapterBinding(controlId, sources) {
+  const emojiBindings = { 'emoji-picker-open': ['openButton', 'open'], 'emoji-picker-close': ['closeButton', 'cancel'] };
+  if (emojiBindings[controlId]) {
+    const [property, variable] = emojiBindings[controlId];
+    const binding = sources.some(({ name, source }) => name === 'project-ui.js'
+      && new RegExp(`const\\s+${variable === 'open' ? 'emojiPickerOpen' : 'emojiPickerClose'}\\s*=\\s*document\\.querySelector\\('#${controlId}'\\)`, 'u').test(source)
+      && new RegExp(`connectEmojiPickerDialog\\(\\{[\\s\\S]{0,250}${property}:\\s*${variable === 'open' ? 'emojiPickerOpen' : 'emojiPickerClose'}\\b`, 'u').test(source));
+    const listener = sources.some(({ name, source }) => name === 'emoji-picker-dialog.js'
+      && new RegExp(`${property}\\.addEventListener\\('click',\\s*${variable}\\)`, 'u').test(source));
+    return binding && listener;
+  }
   if (controlId === 'operation-toast-copy') {
     const caller = sources.some(({ name, source }) => name === 'project-ui.js'
       && /initializeOperationToast\(projectStatus,\s*window,\s*\{[\s\S]{0,300}copyButton:\s*document\.querySelector\('#operation-toast-copy'\)/u.test(source));

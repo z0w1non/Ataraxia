@@ -188,6 +188,34 @@ export async function inspectTextComparison() {
     comparisonCancelOpened, comparisonCancelled };
 }
 
+export function inspectComposerSizing(documentRef = document, getStyle = getComputedStyle) {
+  const input = documentRef.querySelector('#conversation-request');
+  const expandButton = documentRef.querySelector('#expand-composer');
+  if (!input || input.disabled || !expandButton) throw new Error('Composer sizing target is unavailable.');
+  const originalDraft = input.value;
+  const measure = (value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return { height: input.getBoundingClientRect().height, clientHeight: input.clientHeight, scrollHeight: input.scrollHeight };
+  };
+  try {
+    const singleLineHeight = measure('one line');
+    const expansionHiddenForSingleLine = expandButton.hidden;
+    const multilineHeight = measure(Array(4).fill('line').join(String.fromCharCode(10)));
+    const boundedHeight = measure(Array(30).fill('line').join(String.fromCharCode(10)));
+    const maxComposerHeight = Number.parseFloat(getStyle(input).maxHeight);
+    const restoredHeight = measure('');
+    const composerBoundedHeight = singleLineHeight.height > 0 && multilineHeight.height > singleLineHeight.height
+      && boundedHeight.height >= multilineHeight.height && boundedHeight.height <= maxComposerHeight + 1
+      && boundedHeight.scrollHeight > boundedHeight.clientHeight
+      && Math.abs(restoredHeight.height - singleLineHeight.height) <= 1;
+    return { expansionHiddenForSingleLine, composerBoundedHeight, singleLineHeight, multilineHeight,
+      boundedHeight, maxComposerHeight, restoredHeight };
+  } finally {
+    measure(originalDraft);
+  }
+}
+
 export async function inspectExpandedComposer() {
   const input = document.querySelector('#conversation-request');
   const expandButton = document.querySelector('#expand-composer');
@@ -424,4 +452,42 @@ export async function inspectModelComparison(projectName, sessionId) {
     && document.querySelector('#conversation-entries').textContent.includes('合成GUIスモークの最終回答');
   return { modelComparisonCandidatesSaved, modelComparisonCancelPreservedState: comparisonCancelPreservedState,
     modelComparisonSnapshotSelectedAndRestored, modelComparisonOriginalReselected, modelComparisonDetails };
+}
+
+export async function inspectConversationPaging(originalSessionId, pagingSessionId) {
+  const find = (id) => [...document.querySelectorAll('[data-session-select]')].find((button) => button.dataset.sessionId === id);
+  const wait = async (predicate) => {
+    const end = Date.now() + 5000;
+    while (Date.now() < end) {
+      if (predicate()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return false;
+  };
+  try {
+    find(originalSessionId)?.click();
+    if (!await wait(() => find(pagingSessionId))) return false;
+    find(pagingSessionId).click();
+    const list = document.querySelector('#conversation-entries');
+    const load = document.querySelector('#conversation-load-earlier');
+    if (!list || !load || !await wait(() => list.children.length === 40 && list.firstElementChild?.dataset.entryIndex === '65' && !load.hidden)) return false;
+    list.firstElementChild.scrollIntoView({ block: 'start', behavior: 'instant' });
+    const originalTop = list.firstElementChild.getBoundingClientRect().top;
+    load.click();
+    if (!await wait(() => list.children.length === 60 && list.firstElementChild?.dataset.entryIndex === '45')) return false;
+    const restoredTop = list.querySelector('[data-entry-index="65"]')?.getBoundingClientRect().top;
+    const scrollPreserved = Number.isFinite(restoredTop) && Math.abs(restoredTop - originalTop) <= 3;
+    const indexPreserved = list.firstElementChild.querySelector('[data-branch-entry-index]')?.dataset.branchEntryIndex === '45';
+    for (let i = 0; i < 3 && !load.hidden; i++) load.click();
+    if (!load.hidden || list.children.length !== 105 || list.firstElementChild?.dataset.entryIndex !== '0') return false;
+    const latest = document.querySelector('#conversation-scroll-latest');
+    if (!latest) return false;
+    list.firstElementChild.scrollIntoView({ block: 'start', behavior: 'instant' });
+    if (!await wait(() => !latest.hidden && latest.getBoundingClientRect().height > 0)) return false;
+    latest.click();
+    const movedToEnd = await wait(() => latest.hidden && list.getBoundingClientRect().bottom <= window.innerHeight + 8);
+    return scrollPreserved && indexPreserved && movedToEnd;
+  } finally {
+    find(originalSessionId)?.click();
+  }
 }

@@ -1,0 +1,93 @@
+import { findWorkspaceReferenceChunks, getWorkspaceReferenceLimits } from '../domain/workspace-reference-retrieval.js';
+
+const validIdentity = ({ projectName, sessionId } = {}) => typeof projectName === 'string'
+  && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(projectName) && typeof sessionId === 'string'
+  && /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u.test(sessionId);
+const keyOf = ({ projectName, sessionId }) => JSON.stringify([projectName.toLowerCase(), sessionId]);
+
+export function createWorkspaceIndexManagement({ getTask, resolveWorkspace, readFiles, getSettings, index, hashText } = {}) {
+  if ([getTask, resolveWorkspace, readFiles, getSettings, hashText, index?.getStatus, index?.rebuild, index?.getChunks]
+    .some((port) => typeof port !== 'function')) throw new TypeError('Workspace index management requires validated ports.');
+  const active = new Map();
+  function validate(identity) {
+    if (!validIdentity(identity)) throw new TypeError('A valid project and session are required.');
+  }
+  async function prepare(identity, signal) {
+    validate(identity);
+    const { projectName, sessionId } = identity;
+    const settings = await getSettings(projectName, sessionId);
+    signal?.throwIfAborted();
+    if (settings?.reference_enabled === false) return null;
+    const limits = getWorkspaceReferenceLimits(settings ?? {});
+    const task = await getTask(projectName, sessionId);
+    const root = await resolveWorkspace({ projectName, sessionId, task });
+    signal?.throwIfAborted();
+    const sources = await readFiles(root, { maxFileBytes: limits.maximumFileBytes, maxTotalBytes: limits.maximumTotalBytes,
+      maxFiles: limits.maximumFiles, ignoredDirectories: settings?.ignored_directories ?? ['.git', '.svn'], snapshotFiles: [] });
+    signal?.throwIfAborted();
+    return { request: { projectName, sessionId, workspaceId: hashText(root), files: sources.files,
+      maximumChunkCharacters: limits.maximumChunkCharacters }, limits };
+  }
+  async function getStatus(identity) {
+    validate(identity);
+    if (active.has(keyOf(identity))) return { state: 'building', files: 0, chunks: 0 };
+    const prepared = await prepare(identity);
+    return prepared ? index.getStatus(prepared.request) : { state: 'disabled', files: 0, chunks: 0 };
+  }
+  async function rebuild(identity) {
+    validate(identity);
+    const key = keyOf(identity);
+    if (active.has(key)) throw new Error('Workspace index is already building.');
+    const controller = new AbortController();
+    let finish;
+    const done = new Promise((resolve) => { finish = resolve; });
+    active.set(key, { controller, done, projectName: identity.projectName });
+    try {
+      const prepared = await prepare(identity, controller.signal);
+      if (!prepared) throw new Error('Workspace reference search is disabled.');
+      await index.rebuild(prepared.request, { signal: controller.signal });
+      controller.signal.throwIfAborted();
+      return await index.getStatus(prepared.request);
+    } finally { if (active.get(key)?.controller === controller) active.delete(key); finish(); }
+  }
+  function cancel(identity) {
+    validate(identity);
+    active.get(keyOf(identity))?.controller.abort();
+  }
+  function cancelProject(projectName) {
+    if (typeof projectName !== 'string') return;
+    for (const entry of active.values()) {
+      if (entry.projectName.toLowerCase() === projectName.toLowerCase()) entry.controller.abort();
+    }
+  }
+  async function stop(identity) {
+    validate(identity);
+    const entry = active.get(keyOf(identity));
+    entry?.controller.abort();
+    await entry?.done;
+  }
+  async function stopProject(projectName) {
+    if (typeof projectName !== 'string') return;
+    const entries = [...active.values()].filter((entry) => entry.projectName.toLowerCase() === projectName.toLowerCase());
+    for (const entry of entries) entry.controller.abort();
+    await Promise.all(entries.map((entry) => entry.done));
+  }
+  async function search(identity) {
+    validate(identity);
+    if (typeof identity.query !== 'string' || !identity.query.trim() || identity.query.length > 4096) {
+      throw new TypeError('A bounded search query is required.');
+    }
+    const prepared = await prepare(identity);
+    if (!prepared) return [];
+    const indexedChunks = await index.getChunks(prepared.request);
+    return findWorkspaceReferenceChunks(prepared.request.files, identity.query, { hashText, indexedChunks,
+      maximumResults: prepared.limits.maximumResults, maximumBytes: prepared.limits.maximumContextBytes,
+      maximumChunkCharacters: prepared.limits.maximumChunkCharacters });
+  }
+  async function dispose() {
+    const entries = [...active.values()];
+    for (const { controller } of entries) controller.abort();
+    await Promise.all(entries.map((entry) => entry.done));
+  }
+  return Object.freeze({ getStatus, rebuild, cancel, cancelProject, stop, stopProject, search, dispose });
+}

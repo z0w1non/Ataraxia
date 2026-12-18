@@ -100,19 +100,27 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
     && verifiedInEitherLocale(record) && [record.main, record.english].filter(Boolean)
       .every((entry) => !entry.verifiedByInspection || entry.stateOnly)).map(([key]) => key).sort();
   const stateOnlyUnkeyedCount = unkeyedControls.filter((entry) => !entry.operated && entry.stateOnly).length;
+  const singleLocaleOperationEvidence = records.filter(([, record]) => record.main && record.english
+    && record.main.operated !== record.english.operated).map(([key, record]) => ({ key,
+    operatedLocale: record.main.operated ? 'main' : 'english',
+    otherState: (record.main.operated ? record.english : record.main).operationState,
+    otherInspected: (record.main.operated ? record.english : record.main).verifiedByInspection,
+  })).sort((a, b) => a.key.localeCompare(b.key));
   return {
     stableControlCount: records.length,
     operatedStableControlCount: records.length - unoperatedStableKeys.length,
     unoperatedStableControlCount: unoperatedStableKeys.length,
     unoperatedStableKeys,
-    controlsOperatedInOnlyOneLocale: records.filter(([, record]) => record.main !== null && record.english !== null
-      && record.main.operated !== record.english.operated).length,
+    controlsOperatedInOnlyOneLocale: singleLocaleOperationEvidence.length,
+    ...(singleLocaleOperationEvidence.length ? { singleLocaleOperationEvidence } : {}),
     displayOnlyStableControlCount: displayOnlyStableKeys.length,
     unoperatedDisplayOnlyStableKeys,
     unoperatedInteractiveStableControlCount: unoperatedInteractiveStableKeys.length,
     unoperatedInteractiveStableKeys,
     ...(stateOnlyStableKeys.length ? { stateOnlyStableControlCount: stateOnlyStableKeys.length, stateOnlyStableKeys } : {}),
-    ...(stateOnlyUnkeyedCount ? { stateOnlyUnkeyedControlCount: stateOnlyUnkeyedCount } : {}),
+    ...(stateOnlyUnkeyedCount ? { stateOnlyUnkeyedControlCount: stateOnlyUnkeyedCount,
+      stateOnlyUnkeyedEvidence: unkeyedControls.filter((entry) => !entry.operated && entry.stateOnly)
+        .map(({ operated, verifiedByInspection, stateOnly, ...entry }) => entry) } : {}),
     ...(records.some(([, record]) => record.main?.verifiedByInspection || record.english?.verifiedByInspection)
       ? { verifiedByInspectionStableControlCount: records.filter(([, record]) => !operatedInEitherLocale(record)
         && verifiedInEitherLocale(record)).length,
@@ -402,6 +410,7 @@ export function createGuiSmokeSummary(result) {
     sessionSummary: result.sessionSummaryPassed === true,
     sessionHoverPreview: result.sessionHoverPreviewPassed === true
       && passesBooleanDetails(result.sessionHoverPreviewDetails),
+    projectSessionRowHover: result.projectSessionRowHoverPassed === true,
     conversationQuoteInsertion: result.conversationQuotePassed === true
       && passesBooleanDetails(result.conversationQuoteDetails),
     conversationMarkdownRendering: result.conversationMarkdownRendering === true,

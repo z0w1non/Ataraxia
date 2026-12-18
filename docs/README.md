@@ -20,15 +20,27 @@
 |---|---|
 | [`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md) | アーキテクチャ再設計の設計記録と段階的な移行状況。本文中で廃止とされた旧項目は履歴として扱う。 |
 | [`NODEJS_MIGRATION_TRACEABILITY.md`](NODEJS_MIGRATION_TRACEABILITY.md) | Node.js/Electron移行における機能・テスト・GUI操作の対応と移行証拠を追跡する台帳。 |
+| [`NODEJS_MIGRATION_HISTORY.md`](NODEJS_MIGRATION_HISTORY.md) | 移行台帳から分離した日付付きの実施証拠。 |
+| [`LEGACY_WPF_GUIDE.md`](LEGACY_WPF_GUIDE.md) | 旧PowerShell/WPF版の導入・操作・設計案内の履歴。 |
+| [`NODEJS_MARKDOWN_MIGRATION_PLAN.md`](NODEJS_MARKDOWN_MIGRATION_PLAN.md) | 会話Markdown表示の移行方針と実施履歴。 |
 
 移行の現在地を調べる際は、移行台帳と関連する実装・検証記録を確認する。日付付きの進捗は記録時点の事実であり、現在の完了状態を単独では保証しない。
+
+## GUI設計
+
+| 資料 | 役割 |
+|---|---|
+| [`GUI_CONTROL_HIERARCHY.md`](GUI_CONTROL_HIERARCHY.md) | GUIのDOM親子関係とメニュー・ダイアログの配置関係。 |
+| [`UI_DESIGN_GUIDELINES.md`](UI_DESIGN_GUIDELINES.md) | 共有資源を使う際の配置・状態・操作の実務指針。 |
+| [`UI_DESIGN_AUDIT.json`](UI_DESIGN_AUDIT.json) | 画面と規則ごとの監査状態・証拠を機械処理する記録。 |
+| [`UI_AUDIT_REVIEW_GUIDE.md`](UI_AUDIT_REVIEW_GUIDE.md) | 監査証拠の確認順序と追加確認の範囲。 |
 
 ## 計画・調査
 
 | 資料 | 役割 |
 |---|---|
 | [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) | 未完了作業の唯一の正本。優先順位、承認範囲、依存関係、進捗、受け入れ証拠を管理する。 |
-| [`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md) | 再設計のアーキテクチャ判断と安定ID付き移行段階。未完了作業の進捗は統合開発計画と対応付ける。 |
+| [`DEVELOPMENT_EXECUTION_HISTORY.md`](DEVELOPMENT_EXECUTION_HISTORY.md) | 統合開発計画から分離した過去の状態と実施・検証記録。 |
 
 既存の計画書は実装・測定の経緯を保持する履歴資料である。残件が現行でも有効な場合は、開始前に再監査して統合開発計画へ移す。
 
@@ -38,6 +50,16 @@
 |---|---|
 | [`LOCAL_AGENT_FRONTEND_RESEARCH.md`](LOCAL_AGENT_FRONTEND_RESEARCH.md) | ローカルエージェント対話フロントエンドの調査・適合判断・計画。 |
 | [`LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md`](LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md) | SillyTavern以外の製品調査と機能導入候補の記録。 |
+| [`CORE_COMPLEX_QUERY_PLAN.md`](CORE_COMPLEX_QUERY_PLAN.md) | 複雑な依頼に対するCoreの測定方法と履歴。 |
+| [`CORE_RELIABILITY_PLAN.md`](CORE_RELIABILITY_PLAN.md) | Coreの評価条件と測定結果の履歴。 |
+| [`CORE_RELIABILITY_HISTORY.md`](CORE_RELIABILITY_HISTORY.md) | Core評価の実施履歴と測定結果。 |
+| [`CORE_WORKFLOW_VALIDATION_PLAN.md`](CORE_WORKFLOW_VALIDATION_PLAN.md) | Coreワークフローの検証設計と結果。 |
+| [`ELECTRON_GUI_IMPROVEMENT_PLAN.md`](ELECTRON_GUI_IMPROVEMENT_PLAN.md) | Electron GUI改善の実施履歴。 |
+| [`ELECTRON_GUI_IMPROVEMENT_HISTORY.md`](ELECTRON_GUI_IMPROVEMENT_HISTORY.md) | Electron GUI改善の日時別の実施記録。 |
+| [`GUI_HEADLESS_VALIDATION_PLAN.md`](GUI_HEADLESS_VALIDATION_PLAN.md) | 非表示GUI検証の設計と検出漏れの履歴。 |
+| [`MCP_STDIO_PLAN.md`](MCP_STDIO_PLAN.md) | MCP stdio導入の設計と検証履歴。 |
+| [`MODEL_PARAMETER_PRESETS_PLAN.md`](MODEL_PARAMETER_PRESETS_PLAN.md) | モデルパラメータプリセット移行の設計と結果。 |
+| [`tasks/README.md`](tasks/README.md) | 日付付きの個別作業記録への索引。現在の残作業は統合開発計画で確認する。 |
 
 調査資料の採否や提案は受け入れ済み要求とは区別する。過去の計画・調査記録は製品要求を追加したり、現在の仕様を上書きしたりしない。
 
@@ -46,8 +68,10 @@
 | 資料 | 役割 |
 |---|---|
 | [`GUI_OPERATION_VERIFICATION.md`](GUI_OPERATION_VERIFICATION.md) | GUI操作経路、検証対象、実施結果と未確認範囲の記録。 |
+| [`GUI_OPERATION_VERIFICATION_HISTORY.md`](GUI_OPERATION_VERIFICATION_HISTORY.md) | GUI操作検証の日時別の結果と再確認記録。 |
 | [`STARTUP_FAILURE_REPORT.md`](STARTUP_FAILURE_REPORT.md) | GUI起動障害の観測、原因調査、修正、再確認の履歴。 |
 | [`COMMAND_EXECUTION_BLOCKS.md`](COMMAND_EXECUTION_BLOCKS.md) | 実行を阻害されたコマンドについて、観測事実と制約を記録する台帳。 |
+| [`RAG_RETRIEVAL_REVIEW.md`](RAG_RETRIEVAL_REVIEW.md) | RAG検索集合の読取レビューと評価上の制約。 |
 
 検証記録は記載された環境・日時・範囲に対する証拠として読む。過去の成功や阻害記録だけから、現在の状態や後続操作の許可を推定しない。
 
@@ -56,7 +80,7 @@
 | 資料 | 役割 |
 |---|---|
 | [`ENGINEERING_KNOWLEDGE.md`](ENGINEERING_KNOWLEDGE.md) | 再利用可能な開発知見を安定ID付きで記録する。 |
-| [`ISSUES.md`](ISSUES.md) | 既知の制約と改善候補を記録する。 |
+| [`ISSUES.md`](ISSUES.md) | 現在の制約と関連する検証・改善の管理先を示す。 |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | 実行時・配布時に含まれる第三者ソフトウェアのライセンス通知。 |
 
 ## 読み進め方

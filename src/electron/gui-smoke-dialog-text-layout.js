@@ -1,0 +1,118 @@
+export function assessDialogTextSamples(samples, expectedIds) {
+  if (!Array.isArray(samples) || !Array.isArray(expectedIds) || !expectedIds.length
+      || new Set(expectedIds).size !== expectedIds.length) return false;
+  return expectedIds.every((id) => typeof id === 'string' && id.length > 0
+    && samples.some((sample) => sample.dialogId === id))
+    && samples.every(({ textLayout }) => Number.isInteger(textLayout?.textCount) && textLayout.textCount >= 0
+      && Array.isArray(textLayout.overlaps) && textLayout.overlaps.length === 0
+      && Array.isArray(textLayout.controlOverlaps) && textLayout.controlOverlaps.length === 0);
+}
+
+export function assessDialogScrollTextSamples(samples, expectedIds) {
+  if (!Array.isArray(samples) || !Array.isArray(expectedIds) || !expectedIds.length
+      || samples.length !== expectedIds.length || new Set(expectedIds).size !== expectedIds.length
+      || !expectedIds.every((id) => typeof id === 'string' && id.length && samples.filter((sample) => sample.dialogId === id).length === 1)) return false;
+  return samples.every(({ containers }) => Array.isArray(containers) && containers.every(({ clientHeight, scrollHeight, positions }) => {
+    if (!Number.isFinite(clientHeight) || clientHeight <= 0 || !Number.isFinite(scrollHeight) || scrollHeight <= clientHeight
+        || !Array.isArray(positions) || positions.length < 2) return false;
+    const maximum = scrollHeight - clientHeight;
+    return Math.abs(positions[0].top) <= 1 && Math.abs(positions.at(-1).top - maximum) <= 1
+      && positions.every(({ top, layout }, index) => Number.isFinite(top) && top >= 0 && top <= maximum + 1
+        && (index === 0 || (top > positions[index - 1].top && top - positions[index - 1].top <= clientHeight + 1))
+        && Number.isInteger(layout?.textCount) && layout.textCount >= 0 && Array.isArray(layout.overlaps)
+        && layout.overlaps.length === 0 && Array.isArray(layout.controlOverlaps) && layout.controlOverlaps.length === 0);
+  }));
+}
+
+export async function inspectDialogScrollTextLayout(dialog, inspect) {
+  const elements = [dialog, ...dialog.querySelectorAll('*')].filter((element) => {
+    const style = getComputedStyle(element);
+    return !element.matches('textarea, select, input') && element.clientHeight > 0
+      && element.scrollHeight > element.clientHeight + 1 && /(auto|scroll)/u.test(style.overflowY)
+      && element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  });
+  const originals = [dialog, ...dialog.querySelectorAll('*')].filter((element) => element.scrollTop || element.scrollLeft
+    || elements.includes(element)).map((element) => ({ element, top: element.scrollTop, left: element.scrollLeft }));
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const containers = [];
+  try {
+    for (const element of elements) {
+      element.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      const clientHeight = element.clientHeight;
+      const scrollHeight = element.scrollHeight;
+      const maximum = scrollHeight - clientHeight;
+      const step = Math.max(1, Math.floor(clientHeight * 0.75));
+      if (Math.ceil(maximum / step) > 1000) throw new Error('Dialog scroll audit exceeds its measurement limit.');
+      const positions = [];
+      for (let requested = 0; ; requested = Math.min(maximum, requested + step)) {
+        element.scrollTo({ top: requested, behavior: 'instant' });
+        await frame();
+        positions.push({ top: element.scrollTop, layout: inspect(dialog) });
+        if (requested === maximum) break;
+      }
+      containers.push({ clientHeight, scrollHeight, positions });
+    }
+  } finally {
+    for (const { element, top, left } of originals.reverse()) element.scrollTo({ top, left, behavior: 'instant' });
+  }
+  return { dialogId: dialog.id, containers };
+}
+
+// スクロール領域の外に隠れた部分を除いて、描画される文字と操作欄を比較する。
+export function inspectDialogTextLayout(dialog) {
+  const clip = (rect, parent) => {
+    const result = { left: Math.max(0, rect.left), right: Math.min(innerWidth, rect.right),
+      top: Math.max(0, rect.top), bottom: Math.min(innerHeight, rect.bottom) };
+    for (let element = parent; element; element = element.parentElement) {
+      const style = getComputedStyle(element);
+      const bounds = element.getBoundingClientRect();
+      if (/(auto|scroll|hidden|clip)/u.test(style.overflowX)) {
+        result.left = Math.max(result.left, bounds.left + element.clientLeft);
+        result.right = Math.min(result.right, bounds.left + element.clientLeft + element.clientWidth);
+      }
+      if (/(auto|scroll|hidden|clip)/u.test(style.overflowY)) {
+        result.top = Math.max(result.top, bounds.top + element.clientTop);
+        result.bottom = Math.min(result.bottom, bounds.top + element.clientTop + element.clientHeight);
+      }
+      if (element === dialog) break;
+    }
+    return result;
+  };
+  const intersects = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+    && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  const texts = [];
+  const walker = document.createTreeWalker(dialog, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const value = node.textContent;
+    const parent = node.parentElement;
+    if (!value.trim() || !parent?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+        || parent.closest('svg, [aria-hidden="true"], script, style, select, textarea')) continue;
+    const range = document.createRange();
+    range.setStart(node, value.length - value.trimStart().length);
+    range.setEnd(node, value.trimEnd().length);
+    const rects = [...range.getClientRects()].map((rect) => clip(rect, parent))
+      .filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
+    if (rects.length) texts.push({ parent, rects, owner: parent.id || parent.tagName.toLowerCase() });
+  }
+  const overlaps = [];
+  const controlOverlaps = [];
+  for (let first = 0; first < texts.length; first++) {
+    for (let second = first + 1; second < texts.length; second++) {
+      if (texts[first].rects.some((a) => texts[second].rects.some((b) => intersects(a, b)))) {
+        overlaps.push([texts[first].owner, texts[second].owner]);
+      }
+    }
+  }
+  for (const control of dialog.querySelectorAll('button, input, select, textarea, [role="button"]')) {
+    if (!control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    const rect = clip(control.getBoundingClientRect(), control.parentElement);
+    for (const text of texts) {
+      if (control.contains(text.parent) || text.parent.closest('label')?.contains(control)) continue;
+      if (text.rects.some((textRect) => intersects(rect, textRect))) {
+        controlOverlaps.push([control.id || control.tagName.toLowerCase(), text.owner]);
+      }
+    }
+  }
+  return { textCount: texts.length, overlaps, controlOverlaps };
+}

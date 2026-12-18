@@ -65,7 +65,8 @@ test('安全レビューの計測保存は固定基準と実際の回答から�
     benchmark, modelName: 'synthetic', modelSha256: 'b'.repeat(64), executableSha256: 'c'.repeat(64),
     seed: 42, generationSettings: {}, warmupCount: 0, createdUtc: '2026-12-16T00:00:00.000Z', elapsedMs: 1 };
   const measurement = { caseId: item.id, repetition: 1, rawRoles: ['security_reviewer'],
-    normalizedRoles: ['security_reviewer'], executedRoles: run.executedRoles, roleResults: run.roleResults,
+    normalizedRoles: ['security_reviewer'], executedRoles: run.executedRoles,
+    roleResults: [{ role: 'core', result: {} }, ...run.roleResults],
     workspaceArtifacts: [], responseText, workflowComplete: true, answerValid: true, elapsedMs: 1,
     scenarioEvidence: { scenario: 'security_review', valid: true, initial_artifacts: [], security_case: securityCase,
       security_benchmark_checks: evaluateSecurityWorkflowDetailed(run).checks } };

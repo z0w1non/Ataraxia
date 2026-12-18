@@ -60,6 +60,51 @@ test('reuses one session for an operation context and deletes it when the contex
   assert.equal(calls.filter(({ request: item }) => item?.method === 'initialize').length, 2);
 });
 
+test('失敗した初期化を再利用せず、割り当て済みセッションを終了できる', async () => {
+  const methods = [];
+  const { transport } = setup({ sendHttp: async (_server, request, options) => {
+    methods.push(options.terminateSession ? 'terminate' : request.method);
+    if (options.terminateSession) return { status: 200 };
+    return { status: 200, sessionId: 'session-1', messages: [
+      { jsonrpc: '2.0', id: request.id, result: { protocolVersion: 'unsupported' } },
+    ] };
+  } });
+  const context = {};
+  const input = { server, transportContext: context, request: { jsonrpc: '2.0', id: 42, method: 'tools/list', params: {} } };
+  await assert.rejects(transport(input), /protocol version/i);
+  assert.notEqual(context.initialized, true);
+  await assert.rejects(transport(input));
+  await transport.closeSession({ server, transportContext: context });
+  assert.deepEqual(methods, ['initialize', 'terminate']);
+  assert.deepEqual(context, {});
+});
+
+test('初期化通知が拒否されたセッションは再利用しない', async () => {
+  const methods = [];
+  const { transport } = setup({ sendHttp: async (_server, request, options) => {
+    methods.push(options.terminateSession ? 'terminate' : request.method);
+    if (options.terminateSession) return { status: 200 };
+    if (request.method === 'initialize') return { status: 200, sessionId: 'session-1', messages: [
+      { jsonrpc: '2.0', id: request.id, result: { protocolVersion: '2026-07-28' } },
+    ] };
+    return { status: 500 };
+  } });
+  const context = {};
+  const input = { server, transportContext: context, request: { jsonrpc: '2.0', id: 42, method: 'tools/list', params: {} } };
+  await assert.rejects(transport(input), /notification/i);
+  await assert.rejects(transport(input), /close/i);
+  await transport.closeSession({ server, transportContext: context });
+  assert.deepEqual(methods, ['initialize', 'notifications/initialized', 'terminate']);
+});
+
+test('資格情報取得中に取消された場合はHTTPを開始しない', async () => {
+  const controller = new AbortController();
+  const { transport, calls } = setup({ getBearerToken: async () => { controller.abort(); return null; } });
+  await assert.rejects(transport({ server, signal: controller.signal,
+    request: { jsonrpc: '2.0', id: 42, method: 'tools/list', params: {} } }), /abort|cancel/i);
+  assert.equal(calls.length, 0);
+});
+
 test('rejects unsupported negotiation and malformed HTTP response correlation before the operation', async () => {
   let unsupportedCalls = 0;
   const unsupported = setup({ sendHttp: async (_server, request) => { unsupportedCalls += 1; return ({ status: 200, messages: [

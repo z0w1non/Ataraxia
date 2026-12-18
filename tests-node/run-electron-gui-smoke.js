@@ -14,6 +14,9 @@ import { selectSmokeElectronAppRoot, selectSmokeElectronExecutable } from '../sr
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { assessWindowsStandardUserToken } from './electron/windows-standard-user-attestation.js';
+import { readUiSourceFingerprint } from '../scripts/audit-ui-design.js';
+import { assessHiddenEnglishSettingsLayout } from '../src/electron/gui-smoke-settings-tab-layout.js';
+import { assessLegacyNamedControlEvidence, assessQueueDisplayCheck, collectLegacyBehaviorChecks } from './test-infrastructure/legacy-named-control-evidence.js';
 
 const require = createRequire(import.meta.url);
 const nodePaths = createNodePathAdapter().pathApi;
@@ -22,6 +25,7 @@ const sandboxOverride = process.argv.includes('--diagnostic-no-sandbox');
 const gpuOverride = process.argv.includes('--diagnostic-disable-gpu');
 const smokeAppRoot = selectSmokeElectronAppRoot({ configuredRoot: process.env.ATARAXIA_SMOKE_APP_ROOT,
   checkoutRoot: repositoryRoot, pathApi: nodePaths });
+const uiSourceFingerprintStart = await readUiSourceFingerprint(repositoryRoot);
 const temporaryRoot = await realpath(tmpdir());
 const ownerId = randomUUID().replaceAll('-', '');
 const targetDirectory = path.join(temporaryRoot, `ataraxia-electron-smoke-${ownerId}`);
@@ -35,6 +39,8 @@ let coldStartResult;
 let coldRelaunchExited = true;
 let configResetChild;
 let configResetRelaunchExited = true;
+const settingsInteractionEvidence = [];
+let configResetMarkerName = 'config-reset-smoke-marker.json';
 let failure;
 let result;
 let localeSmokeResult;
@@ -60,7 +66,7 @@ let customConfigPath;
 let customConfigLoaded = false;
 let defaultConfigUntouched = false;
 const chromiumLogPath = path.join(targetDirectory, 'chromium-startup.log');
-const guiSmokeOverallTimeoutMs = 180_000;
+const guiSmokeOverallTimeoutMs = 220_000;
 
 async function assertNoReparseEntries(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -166,41 +172,49 @@ try {
     if (projectEntries.length) throw new Error('Cold-start GUI created a project unexpectedly.');
   } catch (error) { if (error?.code !== 'ENOENT') throw error; }
 
-  const resetConfigPath = path.join(customConfigDirectory, 'config-reset-smoke.json');
-  const resetConfig = JSON.parse(await readFile(path.join(smokeAppRoot, 'configs', 'config.defaults.json'), 'utf8'));
-  await writeFile(resetConfigPath, JSON.stringify(resetConfig), { encoding: 'utf8', flag: 'wx' });
-  configResetRelaunchExited = false;
-  configResetChild = spawn(electronExecutable, [...electronArguments.slice(0, -2), '--ataraxia-config-reset-smoke', '--config', resetConfigPath], {
-    cwd: smokeAppRoot, windowsHide: false, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, ...packagedSmokeEnvironment, CHROME_LOG_FILE: chromiumLogPath },
-  });
-  let resetOutput = '';
-  configResetChild.stdout.setEncoding('utf8').on('data', (chunk) => { resetOutput = (resetOutput + chunk).slice(-32768); });
-  configResetChild.stderr.setEncoding('utf8').on('data', (chunk) => { resetOutput = (resetOutput + chunk).slice(-32768); });
-  const resetExit = await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => { configResetChild.kill(); reject(new Error('Configuration reset GUI smoke timed out.')); }, 45000);
-    configResetChild.once('error', (error) => { clearTimeout(timeout); reject(error); });
-    configResetChild.once('exit', (code) => { clearTimeout(timeout); resolve(code); });
-  });
-  if (resetExit !== 0) throw new Error(`Configuration reset GUI smoke failed (${resetExit}): ${resetOutput}`);
-  const resetResultPath = path.join(targetDirectory, 'config-reset-smoke-result.json');
-  const resetDeadline = Date.now() + 45000;
-  let resetResult;
-  while (Date.now() < resetDeadline) {
-    try { resetResult = JSON.parse(await readFile(resetResultPath, 'utf8')); break; }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  for (const english of [false, true]) {
+    const resetStem = english ? 'config-reset-english-smoke' : 'config-reset-smoke';
+    configResetMarkerName = `${resetStem}-marker.json`;
+    const resetConfigPath = path.join(customConfigDirectory, `${resetStem}.json`);
+    const defaults = JSON.parse(await readFile(path.join(smokeAppRoot, 'configs', 'config.defaults.json'), 'utf8'));
+    const resetConfig = english ? { ...defaults, interface_language: 'English' } : defaults;
+    await writeFile(resetConfigPath, JSON.stringify(resetConfig), { encoding: 'utf8', flag: 'wx' });
+    configResetRelaunchExited = false;
+    configResetChild = spawn(electronExecutable, [...electronArguments.slice(0, -2), english ? '--ataraxia-config-reset-english-smoke' : '--ataraxia-config-reset-smoke', '--config', resetConfigPath], {
+      cwd: smokeAppRoot, windowsHide: false, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, ...packagedSmokeEnvironment, CHROME_LOG_FILE: chromiumLogPath },
+    });
+    let resetOutput = '';
+    configResetChild.stdout.setEncoding('utf8').on('data', (chunk) => { resetOutput = (resetOutput + chunk).slice(-32768); });
+    configResetChild.stderr.setEncoding('utf8').on('data', (chunk) => { resetOutput = (resetOutput + chunk).slice(-32768); });
+    const resetExit = await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => { configResetChild.kill(); reject(new Error('Configuration reset GUI smoke timed out.')); }, 45000);
+      configResetChild.once('error', (error) => { clearTimeout(timeout); reject(error); });
+      configResetChild.once('exit', (code) => { clearTimeout(timeout); resolve(code); });
+    });
+    if (resetExit !== 0) throw new Error(`Configuration reset GUI smoke failed (${resetExit}): ${resetOutput}`);
+    const resetResultPath = path.join(targetDirectory, `${resetStem}-result.json`);
+    const resetDeadline = Date.now() + 45000;
+    let resetResult;
+    while (Date.now() < resetDeadline) {
+      try { resetResult = JSON.parse(await readFile(resetResultPath, 'utf8')); break; }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (!Number.isSafeInteger(resetResult?.processId) || resetResult.processId <= 0 || resetResult.processId === configResetChild.pid
+        || !['cancelled', 'failureVerified', 'settingsSaveFailureVerified', 'localizedVerified', 'defaultsPersisted', 'defaultsDisplayed', 'coreRestored'].every((key) => resetResult[key] === true)) {
+      throw new Error('Configuration reset did not verify defaults in a distinct process.');
+    }
+    settingsInteractionEvidence.push({ locale: english ? 'en' : 'ja',
+      ...Object.fromEntries(['cancelled', 'failureVerified', 'settingsSaveFailureVerified', 'localizedVerified',
+        'defaultsPersisted', 'defaultsDisplayed', 'coreRestored'].map((key) => [key, resetResult[key] === true])) });
+    while (Date.now() < resetDeadline) {
+      try { process.kill(resetResult.processId, 0); }
+      catch (error) { if (error.code === 'ESRCH') { configResetRelaunchExited = true; break; } if (error.code !== 'EPERM') throw error; }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (!configResetRelaunchExited) throw new Error('Configuration reset relaunched process exit could not be confirmed.');
   }
-  if (!Number.isSafeInteger(resetResult?.processId) || resetResult.processId <= 0 || resetResult.processId === configResetChild.pid
-      || !['cancelled', 'failureVerified', 'defaultsPersisted', 'defaultsDisplayed', 'coreRestored'].every((key) => resetResult[key] === true)) {
-    throw new Error('Configuration reset did not verify defaults in a distinct process.');
-  }
-  while (Date.now() < resetDeadline) {
-    try { process.kill(resetResult.processId, 0); }
-    catch (error) { if (error.code === 'ESRCH') { configResetRelaunchExited = true; break; } if (error.code !== 'EPERM') throw error; }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  if (!configResetRelaunchExited) throw new Error('Configuration reset relaunched process exit could not be confirmed.');
   child = spawn(electronExecutable, electronArguments, {
     cwd: smokeAppRoot,
     windowsHide: false,
@@ -216,7 +230,7 @@ try {
     { encoding: 'utf8', windowsHide: true, timeout: 15000 });
     if (observation.status !== 0) throw new Error(`Windows GUI token inspection failed: ${observation.error?.message ?? observation.stderr}`);
     standardUserToken = JSON.parse(observation.stdout);
-    if (!assessWindowsStandardUserToken(standardUserToken, electronChildPid)) {
+    if (!assessWindowsStandardUserToken(standardUserToken, electronChildPid, electronExecutable)) {
       throw new Error(`Windows GUI process is not a standard interactive user: ${JSON.stringify(standardUserToken)}`);
     }
     console.log(`WINDOWS_STANDARD_USER_TOKEN:${JSON.stringify(standardUserToken)}`);
@@ -275,7 +289,7 @@ try {
   localeChild.stdout.setEncoding('utf8').on('data', (chunk) => { hiddenZoomOutput = appendElectronSmokeOutput(hiddenZoomOutput, chunk); });
   localeChild.stderr.setEncoding('utf8').on('data', (chunk) => { hiddenZoomErrors = (hiddenZoomErrors + chunk).slice(-32768); });
   const hiddenZoomExit = await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => { localeChild.kill(); reject(new Error('Hidden English zoom smoke timed out.')); }, 45000);
+    const timeout = setTimeout(() => { localeChild.kill(); reject(new Error('Hidden English layout smoke timed out.')); }, 150000);
     localeChild.once('error', (error) => { clearTimeout(timeout); reject(error); });
     localeChild.once('exit', (code, signal) => { clearTimeout(timeout); resolve({ code, signal }); });
   });
@@ -284,7 +298,7 @@ try {
     throw new Error(`Hidden English zoom failed: ${hiddenZoomExit.code}\n${hiddenZoomOutput}\n${hiddenZoomErrors}`);
   }
   const hiddenZoomResult = JSON.parse(hiddenZoomLine.slice('GUI_HIDDEN_LOCALE_ZOOM_RESULT:'.length));
-  if (hiddenZoomResult.visible !== false || !hiddenZoomResult.labelsVerified || !hiddenZoomResult.zoomEvaluation) {
+  if (!assessHiddenEnglishSettingsLayout(hiddenZoomResult)) {
     throw new Error('Hidden English zoom evidence is incomplete.');
   }
   const hiddenLocaleZoom = hiddenZoomResult.zoomEvaluation;
@@ -315,6 +329,7 @@ try {
   if (!localeLine) throw new Error(`Electron English locale smoke returned no result.\n${localeStdout}\n${localeStderr}`);
   localeSmokeResult = JSON.parse(localeLine.slice('GUI_LOCALE_SMOKE_RESULT:'.length));
   localeSmokeResult.zoomEvaluation = hiddenLocaleZoom;
+  localeSmokeResult.settingsLayoutVariants = hiddenZoomResult.settingsLayoutVariants;
   localeSmokeResult.elapsedMs = Math.max(0, Math.round(performance.now() - localeStartedAt));
   if (localeSmokeResult.passed !== true) {
     throw new Error(`Electron English locale interaction checks failed: ${JSON.stringify(localeSmokeResult.localeOperations ?? {})}`);
@@ -514,7 +529,7 @@ try {
     await new Promise((resolve) => configResetChild.once('exit', resolve));
   }
   if (!configResetRelaunchExited) {
-    try { await lstat(path.join(targetDirectory, 'config-reset-smoke-marker.json')); }
+    try { await lstat(path.join(targetDirectory, configResetMarkerName)); }
     catch (error) { if (error.code === 'ENOENT') configResetRelaunchExited = true; else throw error; }
   }
   if (!coldRelaunchExited) {
@@ -593,8 +608,27 @@ try {
   }
   await mkdir(evidenceDirectory, { recursive: true });
   const evidencePath = path.join(evidenceDirectory, `electron-gui-smoke-${new Date().toISOString().replaceAll(':', '-')}-${ownerId}.json`);
+  const legacyInventory = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node', 'fixtures', 'legacy-wpf-named-controls.json'), 'utf8'));
+  const legacyDisplayChecks = { requestQueue: assessQueueDisplayCheck(result) };
+  const legacyBehaviorChecks = collectLegacyBehaviorChecks(result);
+  const legacyNamedControlEvidence = result ? assessLegacyNamedControlEvidence(legacyInventory,
+    result.operationCoverage?.controls ?? [], result.englishLocaleSmoke?.operationCoverage?.controls ?? [],
+    legacyDisplayChecks, legacyBehaviorChecks) : null;
+  const legacyControlOperationSamples = result ? Object.fromEntries([
+    ['main', result.operationCoverage?.controls ?? []],
+    ['english', result.englishLocaleSmoke?.operationCoverage?.controls ?? []],
+  ].map(([locale, controls]) => [locale, controls.filter((control) => typeof control.stableKey === 'string')
+    .map(({ stableKey, events, inspections, operationState }) => ({ stableKey, events, inspections, operationState }))])) : null;
   await writeFile(evidencePath, `${JSON.stringify({
+    legacyNamedControlEvidence,
+    legacyDisplayChecks,
+    legacyBehaviorChecks,
+    legacyControlOperationSamples,
     schemaVersion: 1,
+    uiEvidenceOrigin: path.resolve(smokeAppRoot) === repositoryRoot ? 'source' : 'packaged',
+    uiSourceFingerprintStart,
+    uiSourceFingerprintEnd: await readUiSourceFingerprint(repositoryRoot),
+    settingsInteractionEvidence,
     generatedAt: new Date().toISOString(),
     passed: !failure && result?.result === 'pass' && coldStartResult?.coldStartSavedModelVerified === true
       && coldStartResult?.coldStartStartupParametersVerified === true
@@ -678,6 +712,17 @@ try {
       windowVisible: result.visible,
       layoutPreviewPaths,
       layoutSamples: result.layoutSamples,
+      longProjectLabelLayout: result.longProjectLabelLayout,
+      longSessionLabel: result.longSessionLabel,
+      settingsTabLayout: result.settingsTabLayout,
+      settingsTabLayoutEnglish: localeSmokeResult?.settingsTabLayout,
+      settingsLayoutVariants: result.settingsLayoutVariants,
+      settingsLayoutVariantsEnglish: localeSmokeResult?.settingsLayoutVariants,
+      contextMenuLayouts: result.contextMenuLayouts,
+      dialogTextLayout: { expectedIds: result.expectedDialogIds,
+        samples: result.dialogOpenSamples.map(({ dialogId, viewport, textLayout }) => ({ dialogId, viewport, textLayout })),
+        zoomSamples: result.zoomDialogOpenSamples.map(({ dialogId, viewport, textLayout }) => ({ dialogId, viewport, textLayout })),
+        scrollSamples: result.dialogScrollTextSamples },
       layoutEvaluation: result.layoutEvaluation,
       searchInputLayoutEvaluation: result.searchInputLayoutEvaluation,
       dialogLayoutSamples: result.dialogLayoutSamples,
@@ -995,6 +1040,9 @@ try {
         passed: result.sessionHoverPreviewPassed === true,
         details: result.sessionHoverPreviewDetails ?? null,
       })}`);
+    }
+    if (summary.projectSessionRowHover !== true) {
+      throw new Error(`GUI smoke row hover gate failed: ${JSON.stringify(result.projectSessionRowHoverDetails ?? null)}`);
     }
     if (summary.conversationQuoteInsertion !== true) {
       throw new Error(`GUI smoke conversation quote gate failed: ${JSON.stringify({

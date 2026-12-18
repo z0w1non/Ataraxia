@@ -1,3 +1,25 @@
+import { getRequestedEvaluationItems, requiresFailureHandling, getFailureHandlingSubject, hasRequestedEvaluationDetail } from './verification-criteria.js';
+
+export function isRecoverySectionHeading(heading) {
+  return typeof heading === 'string' && /^(?:復旧(?:手順|方針)?|切り戻し(?:手順|方針)?|rollback(?: procedure| plan)?|recovery(?: procedure| plan)?)$/iu.test(heading);
+}
+
+export function hasRecoverySectionAction(text) {
+  return typeof text === 'string' && /戻(?:す|し|せ|る)|切り戻|復元|再試行|再開|ロールバック|復旧する|代替手段を使用|\b(?:revert|restore|retry|rollback|roll back|recover|resume)\b/iu.test(text);
+}
+
+function formatFailureHandling(item, value) {
+  const text = value.trim();
+  const subject = getFailureHandlingSubject(item);
+  // 対象名は実行基盤が付けるため、モデルが繰り返した見出しだけを取り除く。
+  const separator = text.search(/[:：]/u);
+  if (subject && separator > 0 && separator <= 48 && text.startsWith(subject + 'の検証')) {
+    const body = text.slice(separator + 1).trim();
+    if (body.includes(subject)) return body;
+  }
+  return text;
+}
+
 const quotedValues = /「(?<corner>[^」\r\n]{1,120})」|『(?<doubleCorner>[^』\r\n]{1,120})』|“(?<curly>[^”\r\n]{1,120})”|"(?<double>[^"]{1,120})"|`(?<tick>[^`\r\n]{1,120})`/gu;
 const headingContext = /\b(?:headings?|sections?|section headers?)\b|見出し|章題|セクション名/iu;
 const orderContext = /\b(?:in this order|in the requested order)\b|この順|順番に|順に/iu;
@@ -6,6 +28,23 @@ const artifactPathInText = /(?:[\p{L}\p{N}_.-]+[\\/])*[\p{L}\p{N}_-]+\.[A-Za-z0-
 
 function normalizeArtifactPath(value) {
   return value.replaceAll('\\', '/').replace(/^\.\//u, '');
+}
+
+// 明示的な引用を付けた証拠だけ、実ファイルの文字列と照合する。
+export function checkArtifactQuoteEvidence(evidence, artifacts) {
+  if (!Array.isArray(evidence) || !Array.isArray(artifacts)) throw new TypeError('Invalid artifact quote evidence.');
+  const marker = '[[artifact-quote]]';
+  return evidence.filter((entry) => {
+    if (typeof entry !== 'string' || !entry.includes(marker)) return false;
+    const parts = entry.split(marker);
+    if (parts.length !== 2) return true;
+    let citation;
+    try { citation = JSON.parse(parts[1].trim()); } catch { return true; }
+    if (!citation || typeof citation.path !== 'string' || typeof citation.quote !== 'string' || !citation.quote.trim()) return true;
+    const matches = artifacts.filter((artifact) => typeof artifact?.path === 'string'
+      && normalizeArtifactPath(artifact.path) === normalizeArtifactPath(citation.path));
+    return matches.length !== 1 || typeof matches[0].content !== 'string' || !matches[0].content.includes(citation.quote);
+  });
 }
 
 // 別ディレクトリ、追加拡張子、子パスを要求パスと誤認しない。
@@ -73,6 +112,12 @@ function taskText(task) {
   if (!task || typeof task !== 'object' || Array.isArray(task)) return '';
   const constraints = Array.isArray(task.constraints) ? task.constraints.filter((item) => typeof item === 'string') : [];
   return [typeof task.goal === 'string' ? task.goal : '', ...constraints].join('\n');
+}
+
+function requiresImplementationUncertainty(task, headings) {
+  const text = taskText(task);
+  return headings.some((heading) => /未確認|unknowns|assumptions/iu.test(heading))
+    && /実装(?:資料|情報|コード)(?:が|は)?(?:ない|なく|未提供|不足)|(?:no|without|missing)\s+implementation\s+(?:evidence|documentation|details|code)/iu.test(text);
 }
 
 // Preserve line positions while excluding fenced examples from structural checks.
@@ -160,10 +205,14 @@ export function getRequiredArtifactContract(task) {
   const paths = [];
   const pathActions = [];
   for (const { path, action, forbidden } of collectArtifactActions(text)) {
-    if (!forbidden && !paths.some((item) => normalizeArtifactPath(item) === normalizeArtifactPath(path))) {
-      paths.push(path);
-      pathActions.push({ path, action });
-    }
+    if (forbidden) continue;
+    const existing = pathActions.find((item) => normalizeArtifactPath(item.path) === normalizeArtifactPath(path));
+    // A newly created file can include subsequent edits in its final content.
+    const editsNewFile = existing?.action === 'create' && action === 'modify';
+    if (existing && existing.action !== action && !editsNewFile) throw Object.assign(
+      new TypeError(`Conflicting explicit artifact operations for ${path}: ${existing.action} and ${action}.`),
+      { code: 'ARTIFACT_ACTION_CONFLICT' });
+    if (!existing) { paths.push(path); pathActions.push({ path, action }); }
   }
   for (const match of text.matchAll(quotedValues)) {
     const heading = Object.values(match.groups ?? {}).find((value) => typeof value === 'string')?.trim() ?? '';
@@ -198,14 +247,83 @@ export function getRequiredArtifactContract(task) {
   const bulletsPerHeadingMatch = /(?:exactly\s+)?(one|\d{1,5})\s+(?:concise\s+)?bullets?\s+(?:under|beneath|below)\s+each\s+heading|各見出しの下に(?:箇条書きを)?\s*(\d{1,5}|1)\s*(?:件|個)?/iu.exec(text);
   const bulletsPerHeading = japaneseSectionBullets ? Number(japaneseSectionBullets[1]) : bulletsPerHeadingMatch
     ? (bulletsPerHeadingMatch[1]?.toLocaleLowerCase('en-US') === 'one' ? 1 : Number(bulletsPerHeadingMatch[1] ?? bulletsPerHeadingMatch[2])) : 0;
+  const unknownHeadings = headings.filter((heading) => /未確認|unknowns|assumptions/iu.test(heading));
+  const structuredUnknownsHeading = unknownHeadings.length === 1 && requiresImplementationUncertainty(task, headings)
+    ? unknownHeadings[0] : null;
   return { headings, requireOrder: headings.length > 1 && orderContext.test(text), maxLines, bulletLabels,
-    bulletCount, bulletsPerHeading, paths, pathActions };
+    bulletCount, bulletsPerHeading, paths, pathActions, ...(structuredUnknownsHeading ? { structuredUnknownsHeading } : {}) };
+}
+
+export function canComposeAllArtifactSections(contract, evaluationItems) {
+  const headings = contract?.headings?.filter((heading) => heading !== contract.structuredUnknownsHeading) ?? [];
+  return Boolean(headings.length && Array.isArray(evaluationItems) && evaluationItems.length >= headings.length
+    && !contract.bulletLabels?.length && !contract.bulletCount
+    && (!contract.bulletsPerHeading || contract.bulletsPerHeading === 1)
+    && headings.every((heading) => !/未確認|unknowns|assumptions/iu.test(heading)));
 }
 
 export function normalizeRequiredArtifactChanges(task, result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
   const contract = getRequiredArtifactContract(task);
   let source = structuredClone(result);
+  if (Object.hasOwn(source, 'artifact_evaluation_sections')) {
+    const items = getRequestedEvaluationItems(task);
+    const groups = source.artifact_evaluation_sections;
+    const headings = contract.headings.filter((heading) => heading !== contract.structuredUnknownsHeading);
+    const invalid = () => Object.assign(new TypeError('Each artifact section requires unique requested evaluations.'), {
+      code: 'ARTIFACT_EVALUATIONS_INVALID',
+    });
+    if (!canComposeAllArtifactSections(contract, items) || !groups || typeof groups !== 'object' || Array.isArray(groups)
+        || Object.hasOwn(source, 'artifact_sections') || Object.hasOwn(source, 'artifact_evaluations')) throw invalid();
+    const missingHeadings = headings.filter(heading => !Array.isArray(groups[heading]) || !groups[heading].length);
+    if (missingHeadings.length) {
+      throw Object.assign(new TypeError('Include evaluations under each missing heading: ' + missingHeadings.join(' / ')), {
+        code: 'ARTIFACT_EVALUATIONS_INVALID', expectedCount: headings.length,
+        actualCount: headings.length - missingHeadings.length,
+      });
+    }
+    if (Object.keys(groups).length !== headings.length) throw invalid();
+    const supplied = new Set(headings.flatMap(heading => groups[heading].map(entry => entry?.criterion)));
+    const missingItems = items.filter(item => !supplied.has(item));
+    const evaluations = Object.create(null);
+    for (const heading of headings) {
+      const entries = groups[heading];
+      if (!Array.isArray(entries) || !entries.length || entries.length > items.length) throw invalid();
+      for (const entry of entries) {
+        if (!entry || typeof entry !== 'object' || !items.includes(entry.criterion)) throw invalid();
+        if (Object.hasOwn(evaluations, entry.criterion)) {
+          const error = invalid();
+          if (missingItems.length) error.message += ' Include missing criteria exactly once: ' + missingItems.join(' / ');
+          throw Object.assign(error, { expectedCount: items.length,
+            actualCount: Object.keys(evaluations).length + 1, duplicateCount: 1 });
+        }
+        const { criterion, assessment, conclusion, failure_handling } = entry;
+        evaluations[criterion] = { heading, assessment, conclusion,
+          ...(requiresFailureHandling(criterion) ? { failure_handling } : {}) };
+      }
+    }
+    if (Object.keys(evaluations).length !== items.length) {
+      const error = invalid();
+      if (missingItems.length) error.message += ' Include missing criteria exactly once: ' + missingItems.join(' / ');
+      throw Object.assign(error, { expectedCount: items.length, actualCount: Object.keys(evaluations).length });
+    }
+    delete source.artifact_evaluation_sections;
+    source.artifact_evaluations = evaluations;
+  }
+  if (!Object.hasOwn(source, 'artifact_sections') && Object.hasOwn(source, 'artifact_evaluations')
+      && canComposeAllArtifactSections(contract, getRequestedEvaluationItems(task))) {
+      const headings = contract.headings.filter((heading) => heading !== contract.structuredUnknownsHeading);
+      const evaluations = source.artifact_evaluations;
+      const missing = headings.filter((heading) => !Object.values(evaluations ?? {}).some((entry) => entry?.heading === heading));
+      if (missing.length) {
+        throw Object.assign(new Error('Assign an evaluation to each missing substantive heading: ' + missing.join(' / ')), {
+          code: 'ARTIFACT_EVALUATION_HEADING_MISSING', expectedCount: headings.length, actualCount: headings.length - missing.length,
+          missingHeadings: missing,
+        });
+      }
+    source.artifact_sections = Object.fromEntries(contract.headings
+      .filter((heading) => heading !== contract.structuredUnknownsHeading).map((heading) => [heading, '']));
+  }
   if (Object.hasOwn(source, 'artifact_sections')) {
     if (Array.isArray(source.file_changes) && source.file_changes.length > 0) {
       throw Object.assign(new TypeError('Executor must return either artifact_sections or file_changes, not both.'), {
@@ -221,23 +339,123 @@ export function normalizeRequiredArtifactChanges(task, result) {
     if (!sections || typeof sections !== 'object' || Array.isArray(sections)) {
       throw Object.assign(new TypeError('Executor artifact_sections must be an object.'), { code: 'ARTIFACT_SECTIONS_INVALID' });
     }
+    // 評価から本文を生成できる節だけ、省略された本文を補う。
+    if (!contract.bulletLabels.length && !contract.bulletCount && (!contract.bulletsPerHeading || contract.bulletsPerHeading === 1)) {
+      for (const heading of contract.headings) {
+        if (heading !== contract.structuredUnknownsHeading && !Object.hasOwn(sections, heading)
+            && Object.values(source.artifact_evaluations ?? {}).some((entry) => entry?.heading === heading)) sections[heading] = '';
+      }
+    }
+    if (contract.structuredUnknownsHeading && source.artifact_unknowns !== undefined) {
+      const unknowns = source.artifact_unknowns;
+      const missingEvidence = unknowns?.missing_evidence;
+      const detail = unknowns?.unverified_detail;
+      const evidenceNotProvided = missingEvidence === 'implementation_evidence_not_provided';
+      if (unknowns?.heading !== contract.structuredUnknownsHeading || Object.hasOwn(sections, unknowns.heading)
+          || typeof missingEvidence !== 'string' || /[\r\n]/u.test(missingEvidence)
+          || (!evidenceNotProvided && (!/実装(?:資料|情報|コード|の資料)|implementation\s+(?:evidence|documentation|details|code)/iu.test(missingEvidence)
+            || !/未提供|不足|ない|なく|不明|missing|unavailable|not provided/iu.test(missingEvidence)))
+          || typeof detail !== 'string' || detail.trim().length < 8 || /[\r\n]/u.test(detail)
+          || (!evidenceNotProvided && !/未確認|要確認|不明|未検証|確認が必要|unknown|unverified|to be verified|requires? verification/iu.test(detail))) {
+        throw Object.assign(new TypeError('Specify the missing implementation evidence and the specific unverified detail in separate single-line fields.'), {
+          code: 'ARTIFACT_UNCERTAINTY_INVALID',
+        });
+      }
+      const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(taskText(task));
+      sections[unknowns.heading] = evidenceNotProvided
+        ? (japanese ? `- 実装資料は未提供。未確認事項：${detail.trim()}` : `- Implementation evidence was not provided. Unverified detail: ${detail.trim()}`)
+        : `- ${missingEvidence.trim()} ${detail.trim()}`;
+    }
     const keys = Object.keys(sections);
     const missing = contract.headings.filter((heading) => !Object.hasOwn(sections, heading));
     const extra = keys.filter((heading) => !contract.headings.includes(heading));
     if (missing.length || extra.length || keys.length !== contract.headings.length) {
+      // 不足節の補完時に、既存の復旧節で操作が欠けていれば同時に再要求する。
+      const invalidRecovery = contract.headings.filter((heading) => isRecoverySectionHeading(heading) && !missing.includes(heading)
+        && !hasRecoverySectionAction([sections[heading], ...Object.values(source.artifact_evaluations ?? {})
+          .filter((entry) => entry?.heading === heading).flatMap((entry) => [entry.assessment, entry.conclusion, entry.failure_handling])]
+          .filter((value) => typeof value === 'string').join('\n')));
+      const repairHeadings = [...missing, ...invalidRecovery];
       throw Object.assign(new Error(`Executor artifact_sections must contain every exact required heading; missing: ${missing.join(', ') || 'none'}.`), {
-        code: 'ARTIFACT_SECTIONS_MISSING',
+        code: 'ARTIFACT_SECTIONS_MISSING', missingHeadings: repairHeadings,
       });
+    }
+    const evaluationItems = getRequestedEvaluationItems(task);
+    const substantiveHeadings = contract.headings.filter((heading) => !/未確認|unknowns|assumptions/iu.test(heading));
+    const evaluations = source.artifact_evaluations;
+    if (evaluationItems.length && substantiveHeadings.length && evaluations === undefined) {
+      throw Object.assign(new TypeError('Structured artifacts require individual evaluations.'), {
+        code: 'ARTIFACT_EVALUATIONS_INVALID',
+      });
+    }
+    if (evaluations !== undefined) {
+      const invalid = () => Object.assign(new TypeError('Return one evaluation for each requested item.'), {
+        code: 'ARTIFACT_EVALUATIONS_INVALID',
+      });
+      if (!evaluations || typeof evaluations !== 'object' || Array.isArray(evaluations)
+          || Object.keys(evaluations).length !== evaluationItems.length) throw invalid();
+      const singleLine = (value) => typeof value === 'string' && value.trim().length >= 8 && !/[\r\n]/u.test(value);
+      const problems = [];
+      for (const item of evaluationItems) {
+        const entry = evaluations[item];
+        const fields = [];
+        if (!substantiveHeadings.includes(entry?.heading)) fields.push('heading');
+        if (!singleLine(entry?.assessment)) fields.push('assessment');
+        if (!singleLine(entry?.conclusion)) fields.push('conclusion');
+        const subject = getFailureHandlingSubject(item);
+        if (requiresFailureHandling(item) && (!singleLine(entry?.failure_handling)
+            || (subject && !entry.failure_handling.toLocaleLowerCase('en-US').includes(subject.toLocaleLowerCase('en-US'))))) fields.push('failure_handling');
+        if (fields.length) problems.push(item + ': ' + fields.join(', '));
+      }
+      if (problems.length) {
+        throw Object.assign(new TypeError('Correct these evaluation fields: ' + problems.join(' / ')
+          + '. Use substantive headings and single-line text; name the checked subject in failure_handling.'), {
+          code: 'ARTIFACT_EVALUATIONS_INVALID',
+        });
+      }
+      const normalizedAssessments = evaluationItems.map((item) => evaluations[item].assessment.trim()
+        .replace(/[\s。.!！?？]+/gu, ''));
+      if (new Set(normalizedAssessments).size !== normalizedAssessments.length) {
+        throw Object.assign(new Error('Each requested item needs a distinct assessment. Do not repeat another item\'s assessment.'), {
+          code: 'ARTIFACT_EVALUATION_DUPLICATE',
+        });
+      }
+      const missingDetails = evaluationItems.filter((item) => !hasRequestedEvaluationDetail(item,
+        `${evaluations[item].assessment} ${evaluations[item].conclusion}`));
+      if (missingDetails.length) {
+        throw Object.assign(new TypeError('Specify the requested records, external interfaces or operational procedures and their checks: '
+          + missingDetails.join(' / ')), { code: 'ARTIFACT_EVALUATION_DETAIL_MISSING', missingEvaluationItems: missingDetails });
+      }
     }
     const lines = [];
     for (const heading of contract.headings) {
       const body = sections[heading];
-      if (typeof body !== 'string' || !body.trim()) {
+      const canCompose = evaluationItems.some((item) => evaluations?.[item]?.heading === heading)
+        && !contract.bulletLabels.length && !contract.bulletCount
+        && (!contract.bulletsPerHeading || contract.bulletsPerHeading === 1);
+      if (typeof body !== 'string' || (!body.trim() && !canCompose)) {
         throw Object.assign(new TypeError(`Executor artifact section is empty: ${heading}`), { code: 'ARTIFACT_SECTION_EMPTY' });
       }
-      lines.push(heading, ...body.replace(/\r\n|\r/gu, '\n').split('\n').map((line) => line.trimEnd()));
+      const bodyLines = body.trim() ? body.replace(/\r\n|\r/gu, '\n').split('\n').map((line) => line.trimEnd()) : ['-'];
+      const additions = evaluationItems.filter((item) => evaluations?.[item]?.heading === heading)
+        .map((item) => `${item}：${evaluations[item].assessment.trim()} ${evaluations[item].conclusion.trim()}`
+          + (requiresFailureHandling(item) ? ` ${formatFailureHandling(item, evaluations[item].failure_handling)}` : ''));
+      if (additions.length) {
+        let index = bodyLines.findLastIndex((line) => /^\s*(?:[-*+]|\d+[.)])\s+\S/u.test(line));
+        if (index < 0) index = bodyLines.findLastIndex((line) => line.trim());
+        bodyLines[index] += ` ${additions.map((text) => /[。.!?！？]$/u.test(text) ? text : `${text}。`).join(' ')}`;
+      }
+      if (isRecoverySectionHeading(heading) && !hasRecoverySectionAction(bodyLines.join('\n'))) {
+        throw Object.assign(new TypeError('Specify a restoration, rollback or resumption action in the recovery section: ' + heading), {
+          code: 'ARTIFACT_SECTION_ACTION_MISSING', heading,
+        });
+      }
+      lines.push(heading, ...bodyLines);
     }
     delete source.artifact_sections;
+    delete source.artifact_evaluations;
+    delete source.artifact_unknowns;
+    delete source.artifact_evidence;
     source.file_changes = [{ path: contract.paths[0], action: 'create',
       base_hash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
       operations: [{ op: 'insert', count: 0, lines }] }];
@@ -358,13 +576,60 @@ export function assertRequiredArtifactContract(task, artifacts, { excludedPaths 
       code: 'ARTIFACT_PATH_MISSING',
     });
   }
-  if (!contract.maxLines && !contract.bulletLabels.length && !contract.bulletCount && !contract.bulletsPerHeading && !scopedLabels.length) return true;
+  const requireUncertainty = requiresImplementationUncertainty(task, contract.headings);
+  const requireRecovery = contract.headings.some(isRecoverySectionHeading);
+  const reviewItems = contract.paths.length === 1 && contract.headings.length
+    && contract.pathActions[0]?.action === 'create' ? getRequestedEvaluationItems(task) : [];
+  if (!contract.maxLines && !contract.bulletLabels.length && !contract.bulletCount && !contract.bulletsPerHeading && !scopedLabels.length && !requireUncertainty && !reviewItems.length && !requireRecovery) return true;
   if (contract.paths.length > 0 && activePaths.length === 0) return true;
   const targets = contract.paths.length
     ? candidates.filter((artifact) => activePaths.some((path) => normalizeArtifactPath(path) === normalizeArtifactPath(artifact.path)))
     : candidates;
   for (const artifact of targets) {
     const lines = structuralLines(artifact.content);
+    if (requireRecovery) {
+      for (const heading of normalizedHeadings(artifact.content, contract.headings).filter(({ value }) => isRecoverySectionHeading(value))) {
+        const section = lines.slice(heading.index + 1, sectionEnd(lines, heading.index + 1, contract.headings)).join('\n');
+        if (!hasRecoverySectionAction(section)) {
+          throw Object.assign(new TypeError('Specify a restoration, rollback or resumption action in the recovery section: ' + heading.value), {
+            code: 'ARTIFACT_SECTION_ACTION_MISSING', heading: heading.value,
+          });
+        }
+      }
+    }
+    if (reviewItems.length) {
+      const headings = normalizedHeadings(artifact.content, contract.headings);
+      const excludedLines = new Set(headings.map((heading) => heading.index));
+      for (const heading of headings.filter(({ value }) => /未確認|unknowns|assumptions/iu.test(value))) {
+        const end = sectionEnd(lines, heading.index + 1, contract.headings);
+        for (let index = heading.index + 1; index < end; index += 1) excludedLines.add(index);
+      }
+      const body = lines.filter((_, index) => !excludedLines.has(index)).join('\n');
+      // 読点などで並べた対象名だけでは、各対象の評価内容を確認できない。
+      const escapePattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+      const names = [...reviewItems].sort((a, b) => b.length - a.length).map(escapePattern).join('|');
+      const nameList = new RegExp('(?:' + names + ')(?:\\s*(?:、|，|,|及び|および|と|や|\\band\\b|\\bor\\b)\\s*(?:' + names + '))+', 'giu');
+      const individualText = body.replace(nameList, '');
+      const missing = reviewItems.filter((item) => /^[A-Za-z]/u.test(item)
+        ? !new RegExp('(?<![A-Za-z])' + escapePattern(item) + '(?![A-Za-z])', 'iu').test(individualText)
+        : !individualText.includes(item));
+      if (missing.length) {
+        throw Object.assign(new Error('Include an individual discussion of each explicitly requested evaluation item in the section bodies: '
+          + missing.join(', ') + '. A list of names alone does not count.'),
+        { code: 'ARTIFACT_EVALUATION_ITEMS_MISSING', missingEvaluationItems: missing });
+      }
+    }
+    if (requireUncertainty) {
+      const heading = normalizedHeadings(artifact.content, contract.headings)
+        .find(({ value }) => /未確認|unknowns|assumptions/iu.test(value));
+      const section = heading ? lines.slice(heading.index + 1, sectionEnd(lines, heading.index + 1, contract.headings)).join('\n') : '';
+      if (!/実装(?:資料|情報|コード|の資料)|implementation\s+(?:evidence|documentation|details|code)/iu.test(section)
+          || !/未確認|要確認|不明|未検証|確認が必要|unknown|unverified|to be verified|requires? verification/iu.test(section)) {
+        throw Object.assign(new Error('The requested unknowns section must name the missing implementation evidence and an unverified detail. '
+          + 'For Japanese, use wording such as「実装資料は未提供。対象の仕様は未確認。」with the actual detail requested.'),
+          { code: 'ARTIFACT_UNCERTAINTY_MISSING' });
+      }
+    }
     const bulletItems = lines.filter((line) => /^\s*(?:[-*+]|\d+[.)])\s+/u.test(line));
     for (const scope of scopedLabels) {
       for (const section of scopedBulletSections(artifact.content, contract.headings, scope)) {
@@ -447,6 +712,10 @@ export function createRequiredArtifactEvidence(task, artifacts, { excludedPaths 
   for (const [index, artifact] of targets.entries()) {
     const lines = structuralLines(artifact.content);
     const bullets = lines.filter((line) => /^\s*(?:[-*+]|\d+[.)])\s+/u.test(line));
+    if (requiresImplementationUncertainty(task, contract.headings)) {
+      records.push({ criterionId: `artifact-implementation-unknowns${targets.length > 1 ? `-${index + 1}` : ''}`,
+        evidence: `${artifact.path}: the requested unknowns section identifies missing implementation evidence.` });
+    }
     for (const [scopeIndex, scope] of scopedBulletLabels(taskText(task)).entries()) {
       for (const [sectionIndex, section] of scopedBulletSections(artifact.content, contract.headings, scope).entries()) {
         records.push({ criterionId: `artifact-scoped-bullet-label-${scopeIndex + 1}${targets.length > 1 ? `-${index + 1}` : ''}-${sectionIndex + 1}`,

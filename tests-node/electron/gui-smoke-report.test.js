@@ -22,6 +22,14 @@ test('配布GUIの通常権限証拠は一意で検証可能な記録を要求�
   }
 });
 
+test('通常権限証拠は起動対象の実行ファイルと一致する場合だけ受理する', () => {
+  const token = { processId: 123, sessionId: 1, observerSessionId: 1, elevated: false,
+    integrityRid: 8192, imagePath: 'F:\\App\\Ataraxia.exe' };
+  assert.equal(assessWindowsStandardUserToken(token, 123, 'f:\\app\\Ataraxia.exe'), true);
+  assert.equal(assessWindowsStandardUserToken(token, 123, 'F:\\Other\\Ataraxia.exe'), false);
+  assert.equal(assessWindowsStandardUserToken({ ...token, imagePath: undefined }, 123, 'F:\\App\\Ataraxia.exe'), false);
+});
+
 test('端末向けGUI smoke結果は完全なevidenceを残して配列詳細を省いた要約にする', () => {
   const summary = createGuiSmokeSummary({ result: 'pass', electronVersion: '45.6.1', nodeVersion: '24.23.0',
     chromiumVersion: '156.0.8078.129', conversationMarkdownRendering: true,
@@ -167,6 +175,7 @@ test('MainとEnglish Rendererの安定操作要素を統合し、一方だけで
   assert.deepEqual(summary.crossLocaleOperationCoverage, {
     stableControlCount: 3, operatedStableControlCount: 2, unoperatedStableControlCount: 1,
     unoperatedStableKeys: ['id:uncovered-action'], controlsOperatedInOnlyOneLocale: 1,
+    singleLocaleOperationEvidence: [{ key: 'id:shared-action', operatedLocale: 'main', otherState: 'closed-dialog', otherInspected: false }],
     displayOnlyStableControlCount: 1, unoperatedDisplayOnlyStableKeys: ['id:uncovered-action'],
     unoperatedInteractiveStableControlCount: 0, unoperatedInteractiveStableKeys: [],
     ambiguousStableKeyCount: 1, ambiguousStableKeys: ['path:ambiguous'],
@@ -213,6 +222,18 @@ test('cross-locale未識別要素の操作証跡は表示値を含めず構造�
     disabled: false, readOnly: false, visible: false,
   }]);
   assert.equal(JSON.stringify(summary.crossLocaleOperationCoverage).includes('value'), false);
+});
+
+test('状態のみ確認した未識別要素を操作済みと区別して報告する', () => {
+  const summary = createGuiSmokeSummary({ result: 'pass', operationCoverage: { controls: [{
+    stableKey: null, tag: 'button', events: [], inspections: ['gui-smoke-closed-dialog'],
+    operationState: 'closed-dialog', operationContext: 'sample-dialog',
+    operationPath: [{ tag: 'button', classes: ['ui-button'] }],
+  }] }, englishLocaleSmoke: { operationCoverage: { controls: [] } } });
+  const coverage = summary.crossLocaleOperationCoverage;
+  assert.equal(coverage.stateOnlyUnkeyedControlCount, 1);
+  assert.equal(coverage.stateOnlyUnkeyedEvidence[0].operationContext, 'sample-dialog');
+  assert.equal(coverage.stateOnlyUnkeyedEvidence[0].operationState, 'closed-dialog');
 });
 
 test('復帰点の実画面操作結果をsmoke判定へ含める', () => {

@@ -44,6 +44,14 @@ function createConversationTimeElement(document, value, { locale, timeZone } = {
   return time;
 }
 
+function setConversationActionIcon(button, icon, label) {
+  button.classList.add('icon-button');
+  button.dataset.icon = icon;
+  button.setAttribute('aria-label', label);
+  button.dataset.tooltip = label;
+  button.textContent = '';
+}
+
 export function renderConversationEntries(options) {
   const { documentRef: document, listElement: conversationList, conversation, translate, formatUi,
     createUiControlElement, createConversationQuoteSource, appendCodeCopyAction, autoScroll = false, reduceMotion = false,
@@ -71,9 +79,9 @@ export function renderConversationEntries(options) {
     const entryLabel = entry.kind === 'user_query' ? translate('依頼')
       : entry.kind === 'assistant_report' ? translate('回答') : translate(entry.kind);
     item.setAttribute('aria-label', `${entryLabel} ${entryIndex + 1}`);
-    if (entry.kind !== 'user_query') {
+    if (entry.kind !== 'user_query' && entry.kind !== 'assistant_report') {
       const kind = document.createElement('strong');
-      kind.textContent = entry.kind === 'assistant_report' ? translate('回答') : entry.kind;
+      kind.textContent = entry.kind;
       item.append(kind);
     }
     if (entry.kind === 'user_query' || entry.kind === 'assistant_report') {
@@ -170,8 +178,8 @@ export function renderConversationEntries(options) {
         favorite.dataset.favoriteRequestId = entry.entry_id;
         favorite.dataset.favoriteCandidateId = candidate.id;
         favorite.setAttribute('aria-pressed', String(candidate.is_favorite === true));
-        favorite.setAttribute('aria-label', formatUi`${candidate.is_favorite === true ? translate('お気に入りを解除') : translate('お気に入りに追加')}: 回答候補`);
-        favorite.textContent = candidate.is_favorite === true ? translate('お気に入りを解除') : translate('お気に入りに追加');
+        const favoriteLabel = formatUi`${candidate.is_favorite === true ? translate('お気に入りを解除') : translate('お気に入りに追加')}: 回答候補`;
+        setConversationActionIcon(favorite, candidate.is_favorite === true ? 'star-filled' : 'star', favoriteLabel);
         candidateRow.append(favorite);
         appendCodeCopyAction(candidateRow, candidate.body ?? candidate.response_text ?? '', entryIndex, candidate.id);
         if (entryIndex === latestRequestIndex && entry.turn_status === 'completed'
@@ -183,14 +191,15 @@ export function renderConversationEntries(options) {
           selectCandidate.dataset.selectCandidateId = candidate.id;
           selectCandidate.dataset.selectCandidateEntryIndex = String(entryIndex);
           selectCandidate.disabled = entry.active_candidate_id === candidate.id;
-          selectCandidate.textContent = selectCandidate.disabled ? translate('選択中の回答') : translate('この回答を選択');
+          setConversationActionIcon(selectCandidate, selectCandidate.disabled ? 'checkbox-checked' : 'checkbox-unchecked',
+            selectCandidate.disabled ? translate('選択中の回答') : translate('この回答を選択'));
           selectCandidate.setAttribute('aria-pressed', String(selectCandidate.disabled));
           candidateRow.append(selectCandidate);
           const previewArtifacts = createUiControlElement(document, 'button');
           previewArtifacts.type = 'button';
           previewArtifacts.dataset.previewArtifactsEntryIndex = String(entryIndex);
           previewArtifacts.dataset.previewArtifactsCandidateId = candidate.id;
-          previewArtifacts.textContent = translate('成果物をプレビュー');
+          setConversationActionIcon(previewArtifacts, 'dialog-file', translate('成果物をプレビュー'));
           candidateRow.append(previewArtifacts);
         }
         if (entryIndex === latestRequestIndex && entry.turn_status === 'completed'
@@ -200,17 +209,14 @@ export function renderConversationEntries(options) {
           followUp.dataset.followUpEntryIndex = String(entryIndex);
           followUp.dataset.followUpRequestId = entry.entry_id;
           followUp.dataset.followUpCandidateId = candidate.id;
-          followUp.textContent = translate('追加の質問を提案');
+          setConversationActionIcon(followUp, 'dialog-question', translate('追加の質問を提案'));
           candidateRow.append(followUp);
           const refine = createUiControlElement(document, 'button');
           refine.type = 'button';
-          refine.classList.add('button-with-icon');
-          refine.dataset.icon = 'edit-last';
           refine.dataset.refineRequestId = entry.entry_id;
           refine.dataset.refineCandidateId = candidate.id;
           refine.dataset.refineEntryIndex = String(entryIndex);
-          refine.textContent = translate('この回答を改訂');
-          refine.setAttribute('aria-label', translate('最新の選択中回答を改訂'));
+          setConversationActionIcon(refine, 'edit-last', translate('最新の選択中回答を改訂'));
           candidateRow.append(refine);
         }
         item.append(candidateRow);
@@ -222,7 +228,7 @@ export function renderConversationEntries(options) {
         compare.type = 'button';
         compare.dataset.compareModelsEntryIndex = String(entryIndex);
         compare.dataset.compareModelsRequestId = entry.entry_id;
-        compare.textContent = translate('ローカルモデルの回答を比較');
+        setConversationActionIcon(compare, 'compare-text', translate('ローカルモデルの回答を比較'));
         item.append(compare);
       }
     }
@@ -232,11 +238,11 @@ export function renderConversationEntries(options) {
       const readAloud = createUiControlElement(document, 'button');
       readAloud.type = 'button';
       readAloud.dataset.narrateEntryIndex = String(entryIndex);
-      readAloud.textContent = translate('読み上げ');
+      setConversationActionIcon(readAloud, 'volume', translate('読み上げ'));
       const stopReading = createUiControlElement(document, 'button');
       stopReading.type = 'button';
       stopReading.dataset.stopNarration = 'true';
-      stopReading.textContent = translate('読み上げを停止');
+      setConversationActionIcon(stopReading, 'stop', translate('読み上げを停止'));
       narrationActions.append(readAloud, stopReading);
       appendCodeCopyAction(narrationActions, entry.body, entryIndex);
       item.append(narrationActions);

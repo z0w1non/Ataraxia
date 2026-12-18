@@ -19,7 +19,8 @@ function validateCheckpointName(value) {
 }
 
 export function createSessionSnapshotManagementApplication({ resolveSessionPath, snapshotStore, isSessionBusy = () => false,
-  acquireSessionExecutionLock, createOperationId, onDiagnostic = () => {}, onDiagnosticError = () => {} } = {}) {
+  acquireSessionExecutionLock, createOperationId, onDiagnostic = () => {}, onDiagnosticError = () => {},
+  onRestored = () => {} } = {}) {
   if (typeof resolveSessionPath !== 'function'
       || typeof snapshotStore?.listCheckpoints !== 'function'
       || typeof snapshotStore?.saveTurnSnapshot !== 'function'
@@ -29,7 +30,8 @@ export function createSessionSnapshotManagementApplication({ resolveSessionPath,
       || typeof snapshotStore?.cleanupOrphanBlobs !== 'function'
       || typeof acquireSessionExecutionLock !== 'function'
       || typeof isSessionBusy !== 'function' || typeof onDiagnostic !== 'function'
-      || typeof onDiagnosticError !== 'function' || (createOperationId !== undefined && typeof createOperationId !== 'function')) {
+      || typeof onDiagnosticError !== 'function' || typeof onRestored !== 'function'
+      || (createOperationId !== undefined && typeof createOperationId !== 'function')) {
     throw new TypeError('Session snapshot management requires resolver, snapshot store, and busy-state ports.');
   }
 
@@ -109,7 +111,7 @@ export function createSessionSnapshotManagementApplication({ resolveSessionPath,
   }
 
   async function restore(input) {
-    return runOperation('restore', input, async (sessionPath) => {
+    const result = await runOperation('restore', input, async (sessionPath) => {
       const checkpointName = validateCheckpointName(input.checkpointName);
       const checkpoints = await snapshotStore.listCheckpoints({ sessionPath });
       const match = checkpoints.filter((item) => item.checkpoint_name.toLocaleLowerCase('en-US')
@@ -118,6 +120,9 @@ export function createSessionSnapshotManagementApplication({ resolveSessionPath,
       return snapshotStore.restoreTurnSnapshot({ sessionPath, stage: 'checkpoint', checkpointName: match[0].checkpoint_name,
         queryEntryIndex: match[0].query_entry_index, sessionExecutionLockHeld: true });
     });
+    try { await onRestored({ projectName: input.projectName, sessionId: input.sessionId }); }
+    catch (error) { reportDiagnosticError({ operation: 'reference-index-refresh', error }); }
+    return result;
   }
 
   async function remove(input) {

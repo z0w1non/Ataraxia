@@ -10,10 +10,14 @@ export function appendElectronSmokeOutput(current, chunk) {
 export function summarizeGuiSmokeFailure(stderr) {
   if (typeof stderr !== 'string') throw new TypeError('Electron GUI smoke diagnostics must be text.');
   const lines = stderr.split(/\r?\n/u);
+  const hiddenLocaleFailure = lines.find((line) => line.startsWith('Hidden locale zoom failed:'));
+  if (hiddenLocaleFailure) return hiddenLocaleFailure.slice(0, 600);
   const failedChecks = lines.find((line) => line.includes('GUI smoke failed checks:'));
   if (failedChecks) return failedChecks.slice(failedChecks.indexOf('GUI smoke failed checks:'), 1200);
   const applicationFailure = lines.find((line) => line.includes('Error: Visible project operations did not reach'));
   if (applicationFailure) return applicationFailure.slice(applicationFailure.indexOf('Error: Visible project operations did not reach'), 1200);
+  const smokeFailure = lines.find((line) => line.startsWith('Electron GUI smoke failed:'));
+  if (smokeFailure) return smokeFailure.slice(0, 1200);
   const operationFailureLabels = new Map([
     ['gui-smoke-branch-navigation-failed', 'branch navigation'],
     ['gui-smoke-session-snapshot-failed', 'session snapshot'],

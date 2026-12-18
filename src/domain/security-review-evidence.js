@@ -93,7 +93,8 @@ function assertImplementationEvidence(result, input, sources) {
   const preImplementation = preImplementationPattern.test(input?.goal ?? '');
   const observed = result.findings.filter((finding) => finding.status === 'observed');
   if (preImplementation && !codeFile && !codeFence && observed.length) {
-    reject('A pre-implementation review without code cannot classify planned behavior as observed.');
+    rejectEvidence('A pre-implementation review without code cannot classify planned behavior as observed.',
+      'SECURITY_REVIEW_PREIMPLEMENTATION');
   }
   const surfaces = [
     [/SQLi|SQL\s*injection|SQLインジェクション/iu, /\b(?:database|DB|SQL|query|cursor|execute|insert|select)\b|データベース|クエリ|実行文/iu],

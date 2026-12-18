@@ -1,6 +1,13 @@
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { validateCoreWorkflowReviewEvidence, coreWorkflowReviewPayload } from '../../src/domain/core-workflow-benchmark.js';
+
+test('開発集合のない保留集合を独立評価として受け入れない', () => {
+  const benchmark = { schema_version: 1, cases: [{ id: 'held', split: 'held_out', language: 'ja',
+    intent: 'review', goal: '文書を確認', expected_roles: ['reviewer'], semantic_category: 'document',
+    author: 'author', independent_review: { reviewer: 'reviewer', evidence: 'review-1' } }] };
+  assert.throws(() => validateCoreWorkflowCorpus([{ name: 'held.json', benchmark }]), /development/u);
+});
 import assert from 'node:assert/strict';
 
 test('保留ケースのレビュー証拠は対象内容と照合し改変や別人の記録を拒否する', () => {
@@ -18,9 +25,63 @@ test('保留ケースのレビュー証拠は対象内容と照合し改変や�
   item.goal = '変更された文書を確認する';
   assert.throws(() => validateCoreWorkflowReviewEvidence(corpus, [record], hashText), /review/u);
 });
+
+test('保留レビューは実行シナリオと採点条件を含むケース全体に結び付く', () => {
+  const item = { id: 'held', split: 'held_out', language: 'ja', intent: 'review', goal: '文書を確認する',
+    expected_roles: ['reviewer'], semantic_category: 'document', author: 'author', scenario: 'read_only_document_review',
+    rubric: { required: ['根拠'], forbidden: ['断定'] }, independent_review: { reviewer: 'reviewer', evidence: 'review-1' } };
+  const hashText = (value) => createHash('sha256').update(value).digest('hex');
+  const record = { id: 'review-1', case_id: item.id, author: item.author, reviewer: 'reviewer', decision: 'approved',
+    reviewed_at: '2026-12-17T00:00:00Z', case_sha256: hashText(coreWorkflowReviewPayload(item)) };
+  const validate = () => validateCoreWorkflowReviewEvidence([{ name: 'sample', benchmark: { cases: [item] } }], [record], hashText);
+  assert.doesNotThrow(validate);
+  item.scenario = 'review_to_apply';
+  assert.throws(validate, /review/u);
+  item.scenario = 'read_only_document_review';
+  item.rubric.required.push('追加');
+  assert.throws(validate, /review/u);
+  item.rubric.required.pop();
+  item.rubric = { forbidden: ['断定'], required: ['根拠'] };
+  assert.doesNotThrow(validate);
+});
 import { readFile } from 'node:fs/promises';
-import { measureCoreWorkflowBenchmark, validateCoreWorkflowCorpus } from '../../src/domain/core-workflow-benchmark.js';
+import { measureCoreWorkflowBenchmark as measureWithCatalog, validateCoreWorkflowCorpus } from '../../src/domain/core-workflow-benchmark.js';
+import { measureCoreWorkflowCorpus } from '../../src/domain/core-workflow-benchmark.js';
 import { getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
+import { isWorkflowWorkRoleId } from '../../src/domain/workflow-model.js';
+
+const contracts = JSON.parse((await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+const workflowRoles = contracts.generic_agent.roles.map(({ id }) => id).filter(isWorkflowWorkRoleId);
+const measureCoreWorkflowBenchmark = (benchmark, options = {}) =>
+  measureWithCatalog(benchmark, { availableRoles: workflowRoles, ...options });
+
+test('全Core評価集合はファイルをまたいでヒント対象と委譲を別集計する', () => {
+  const item = { id: 'a', split: 'development', language: 'ja', intent: 'review',
+    goal: '文書を確認', expected_roles: ['reviewer'] };
+  const corpus = [
+    { name: 'first', benchmark: { schema_version: 1, cases: [item] } },
+    { name: 'second', benchmark: { schema_version: 1, cases: [
+      { ...item, id: 'b', hint_roles: [] }, { ...item, id: 'c', hint_roles: ['executor'] },
+    ] } },
+  ];
+  const report = measureCoreWorkflowCorpus(corpus, { availableRoles: ['reviewer', 'executor'],
+    classifyRoles: () => ['reviewer'] });
+  assert.deepEqual(report.mechanical_hint_coverage, { matched: 1, total: 2, accuracy_percent: 50 });
+  assert.equal(report.delegated_to_core.count, 1);
+  assert.deepEqual(report.mismatches.map(({ benchmark, id }) => [benchmark, id]), [['second', 'c']]);
+  assert.deepEqual(report.benchmarks.map(({ name, case_count }) => [name, case_count]), [['first', 1], ['second', 2]]);
+  assert.throws(() => measureCoreWorkflowCorpus([...corpus, corpus[0]], { availableRoles: ['reviewer'] }), /duplicate/u);
+});
+
+test('全ケースをCoreへ委譲した集合には機械ヒント一致率を付けない', () => {
+  const corpus = [{ name: 'delegated', benchmark: { schema_version: 1, cases: [{
+    id: 'a', split: 'development', language: 'ja', intent: 'review',
+    goal: '文書を確認', expected_roles: ['reviewer'], hint_roles: [],
+  }] } }];
+  const report = measureCoreWorkflowCorpus(corpus, { availableRoles: ['reviewer'] });
+  assert.deepEqual(report.mechanical_hint_coverage, { matched: 0, total: 0, accuracy_percent: null });
+  assert.equal(report.delegated_to_core.count, 1);
+});
 
 const benchmark = JSON.parse((await readFile(new URL('../../tests/data/core-workflow-benchmark.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
 
@@ -43,7 +104,7 @@ test('Node Core benchmark preserves sample-level results and separate coverage s
 test('benchmark group reports use locale-independent ordering', () => {
   const synthetic = { schema_version: 1, cases: ['Z', 'a', 'ä'].map((name) => ({ id: name,
     split: name, language: 'en', intent: name, goal: `goal ${name}`, expected_roles: ['Writer'] })) };
-  const report = measureCoreWorkflowBenchmark(synthetic, { classifyRoles: () => ['Writer'] });
+  const report = measureCoreWorkflowBenchmark(synthetic, { availableRoles: ['Writer'], classifyRoles: () => ['Writer'] });
   assert.deepEqual(report.by_split.map((group) => group.name), ['Z', 'a', 'ä']);
   assert.deepEqual(report.by_intent.map((group) => group.name), ['Z', 'a', 'ä']);
 });
@@ -125,4 +186,31 @@ test('Core評価集合はファイルをまたぐ重複ケースIDを実測前�
   assert.doesNotThrow(() => validateCoreWorkflowCorpus(corpus));
   corpus[1].benchmark.cases.push({ ...item, id: 'case-b' });
   assert.throws(() => validateCoreWorkflowCorpus(corpus), /duplicate.*case.*id/iu);
+});
+
+test('機械ヒント評価は正解ラベルにない利用可能ロールも分類器に渡す', () => {
+  const data = { schema_version: 1, cases: [{ id: 'one', split: 'development', language: 'ja',
+    intent: 'review', goal: '文書を確認', expected_roles: ['reviewer'] }] };
+  const report = measureCoreWorkflowBenchmark(data, { availableRoles: ['reviewer', 'executor'],
+    classifyRoles: (_goal, roles) => roles.includes('executor') ? ['executor'] : ['reviewer'] });
+  assert.equal(report.mechanical_hint_coverage.matched, 0);
+  assert.deepEqual(report.mismatches[0].actual_hint_roles, ['executor']);
+});
+
+test('機械ヒント評価は未設定・重複・未知のロールを分類前に拒否する', () => {
+  const data = { schema_version: 1, cases: [{ id: 'one', split: 'development', language: 'ja',
+    intent: 'review', goal: '文書を確認', expected_roles: ['reviewer'] }] };
+  const classifyRoles = () => { throw new Error('must not run'); };
+  for (const availableRoles of [undefined, [], ['reviewer', 'reviewer'], ['executor']]) {
+    assert.throws(() => measureWithCatalog(data, { availableRoles, classifyRoles }), /role catalog/u);
+  }
+});
+
+test('分類器の未知ロールや不正な戻り値を測定結果として保存しない', () => {
+  const data = { schema_version: 1, cases: [{ id: 'one', split: 'development', language: 'ja',
+    intent: 'review', goal: '文書を確認', expected_roles: ['reviewer'] }] };
+  for (const result of [null, 'reviewer', ['unknown'], ['core']]) {
+    assert.throws(() => measureWithCatalog(data, { availableRoles: ['reviewer'], classifyRoles: () => result }),
+      /classifier/u);
+  }
 });

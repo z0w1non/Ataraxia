@@ -121,8 +121,8 @@
         <div id="conversation-session-controls" role="group" aria-label="セッション操作" hidden>
         <p id="workflow-status" data-persistent-status="true" role="status" aria-live="polite" aria-atomic="true"></p>
         <div class="conversation-header-actions">
-          <button id="session-branch-map-open" type="button" hidden class="ui-button">会話マップ</button>
-          <button id="temporary-chat-open" type="button" class="ui-button">一時チャットを開く</button>
+          <button id="session-branch-map-open" type="button" hidden class="icon-button ui-button" data-icon="new-session" aria-label="会話マップ" data-tooltip="会話マップ"></button>
+          <button id="temporary-chat-open" type="button" class="icon-button ui-button" data-icon="side-chat" aria-label="一時チャットを開く" data-tooltip="一時チャットを開く"></button>
         </div>
         <dialog id="session-branch-map-dialog" class="review-dialog session-branch-map-dialog ui-dialog" aria-labelledby="session-branch-map-title" aria-describedby="session-branch-map-description">
           <h3 id="session-branch-map-title">会話の分岐</h3>
@@ -135,7 +135,7 @@
         </dialog>
         <details id="side-chat-details" class="composer-secondary-tools ui-disclosure">
           <summary class="ui-disclosure-trigger">追加の会話</summary>
-          <button id="side-chat-open" type="button" disabled class="ui-button">選択中の会話でサイドチャット</button>
+          <button id="side-chat-open" type="button" disabled class="icon-button ui-button" data-icon="side-chat" aria-label="選択中の会話でサイドチャット" data-tooltip="選択中の会話でサイドチャット"></button>
         </details>
         <div class="conversation-latest-action">
           <button id="conversation-scroll-latest" class="icon-button ui-button" data-icon="scroll-to-latest" type="button" aria-label="会話の末尾へ移動" data-tooltip="会話の末尾へ移動" hidden></button>
@@ -155,7 +155,7 @@
             <button id="conversation-stop" class="icon-button ui-button" data-icon="stop" type="button" aria-label="実行を停止" data-tooltip="実行を停止" hidden></button>
           </div>
           <label id="prompt-inspection-option" class="ui-label"><input id="prompt-inspection-enabled" type="checkbox" data-tooltip="この実行で各ロールへ渡したプロンプトとTokenizer計測を記録し、完了後に確認できるようにします。内容はこの実行中だけ保持されます。" disabled class="ui-input">実行後にプロンプトを確認する</label>
-          <button id="prompt-inspection-open" type="button" hidden disabled class="ui-button">今回の検査内容を表示</button>
+          <button id="prompt-inspection-open" type="button" hidden disabled class="icon-button ui-button" data-icon="dialog-text" aria-label="今回の検査内容を表示" data-tooltip="今回の検査内容を表示"></button>
           <section id="request-queue-panel" hidden aria-labelledby="request-queue-title">
             <h3 id="request-queue-title">順番待ち</h3>
             <p id="request-queue-status" data-persistent-status="true" role="status" aria-live="polite"></p>
@@ -179,8 +179,8 @@
           </fieldset>
           <details id="reference-tools-details" class="composer-secondary-tools ui-disclosure">
             <summary class="ui-disclosure-trigger">参考情報</summary>
-            <button id="web-search-open" type="button" disabled class="ui-button">Webを検索</button>
-            <button id="personal-memory-insert" type="button" disabled class="ui-button">個人メモリをComposerへ挿入</button>
+          <button id="web-search-open" type="button" disabled class="icon-button ui-button" data-icon="search" aria-label="Webを検索" data-tooltip="Webを検索"></button>
+          <button id="personal-memory-insert" type="button" disabled class="icon-button ui-button" data-icon="import" aria-label="個人メモリをComposerへ挿入" data-tooltip="個人メモリをComposerへ挿入"></button>
           </details>
           <details id="media-tools-details" class="composer-secondary-tools ui-disclosure">
             <summary class="ui-disclosure-trigger">メディア処理</summary>
@@ -193,16 +193,16 @@
               <option value="auto" class="ui-option">自動判定</option><option value="ja" class="ui-option">日本語</option><option value="en" class="ui-option">英語</option>
             </select>
             <div class="conversation-header-actions">
-              <button id="media-caption-run" class="button-with-icon ui-button" data-icon="image-caption" type="button">workspace画像をcaption</button>
-              <button id="media-transcription-run" class="button-with-icon ui-button" data-icon="audio-transcribe" type="button">workspace音声を文字起こし</button>
-              <button id="media-microphone-start" class="button-with-icon ui-button" data-icon="microphone" type="button">マイク録音を開始</button>
-              <button id="media-microphone-stop" class="button-with-icon ui-button" data-icon="stop" type="button" disabled>録音を停止</button>
-              <button id="media-microphone-transcribe" class="button-with-icon ui-button" data-icon="audio-transcribe" type="button" disabled>録音を文字起こし</button>
+              <button id="media-caption-run" class="icon-button ui-button" data-icon="image-caption" type="button" aria-label="workspace画像をcaption" data-tooltip="workspace画像をcaption"></button>
+              <button id="media-transcription-run" class="icon-button ui-button" data-icon="audio-transcribe" type="button" aria-label="workspace音声を文字起こし" data-tooltip="workspace音声を文字起こし"></button>
+              <button id="media-microphone-start" class="icon-button ui-button" data-icon="microphone" type="button" aria-label="マイク録音を開始" data-tooltip="マイク録音を開始"></button>
+              <button id="media-microphone-stop" class="icon-button ui-button" data-icon="stop" type="button" disabled aria-label="録音を停止" data-tooltip="録音を停止"></button>
+              <button id="media-microphone-transcribe" class="icon-button ui-button" data-icon="audio-transcribe" type="button" disabled aria-label="録音を文字起こし" data-tooltip="録音を文字起こし"></button>
             </div>
             <label for="media-tool-result" class="ui-label">結果（編集してから依頼へ挿入）</label>
             <textarea id="media-tool-result" maxlength="65536" rows="4" class="ui-textarea"></textarea>
-            <button id="media-tool-insert" type="button" disabled class="ui-button">結果を依頼へ挿入</button>
-            <button id="media-tool-discard" type="button" disabled class="ui-button">結果を破棄</button>
+            <button id="media-tool-insert" type="button" disabled class="icon-button ui-button" data-icon="import" aria-label="結果を依頼へ挿入" data-tooltip="結果を依頼へ挿入"></button>
+            <button id="media-tool-discard" type="button" disabled class="icon-button ui-button" data-icon="trash" aria-label="結果を破棄" data-tooltip="結果を破棄"></button>
             <p id="media-tool-status" data-persistent-status="true" role="status" aria-live="polite"></p>
             </fieldset>
           </details>
@@ -629,6 +629,18 @@
             <option value="light" class="ui-option">ライト</option>
             <option value="dark" class="ui-option">ダーク</option>
           </select>
+          <div class="gui-background-settings">
+            <label for="gui-background-image" class="ui-label">背景画像</label>
+            <select id="gui-background-image" class="ui-select"><option value="" class="ui-option">背景なし</option></select>
+            <div class="gui-background-actions">
+              <button id="gui-background-import" type="button" class="icon-button ui-button" data-icon="import" aria-label="背景画像をインポート" data-tooltip="背景画像をインポート" disabled></button>
+              <button id="gui-background-add-folder" type="button" class="icon-button ui-button" data-icon="folder-open" aria-label="背景画像フォルダを追加" data-tooltip="背景画像フォルダを追加" disabled></button>
+            </div>
+            <label for="gui-background-folder" class="ui-label">追加した背景画像フォルダ</label>
+            <select id="gui-background-folder" class="ui-select" disabled></select>
+            <button id="gui-background-remove-folder" type="button" class="icon-button ui-button" data-icon="remove-attachment" aria-label="背景画像フォルダを登録解除" data-tooltip="背景画像フォルダを登録解除" disabled></button>
+            <p id="gui-background-status" role="status" aria-live="polite"></p>
+          </div>
           <div class="display-setting-control">
             <label for="gui-font-scale" class="ui-label">会話の文字サイズ</label>
             <output id="gui-font-scale-value" for="gui-font-scale"></output>

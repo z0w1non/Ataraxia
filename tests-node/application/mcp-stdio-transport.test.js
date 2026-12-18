@@ -92,6 +92,43 @@ test('stops after a mismatched response, unsupported negotiation, oversized requ
   assert.equal(cancelled.state.starts, 0);
 });
 
+test('MCP起動中に取消された場合は起動済みプロセスを停止し要求を送信しない', async () => {
+  const controller = new AbortController();
+  let writes = 0;
+  let stops = 0;
+  const processPort = {
+    async start() { controller.abort(); return {}; },
+    async writeLine() { writes++; },
+    async readLine() { throw new Error('unexpected read'); },
+    async stop() { stops++; },
+  };
+  const { transport } = setup([], { processPort });
+  await assert.rejects(transport({ server, signal: controller.signal,
+    request: { jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} } }), { name: 'AbortError' });
+  assert.equal(writes, 0);
+  assert.equal(stops, 1);
+});
+
+test('MCP初期化応答と同時に取消された場合は後続通知と要求を送信しない', async () => {
+  const controller = new AbortController();
+  const writes = [];
+  let stops = 0;
+  const processPort = {
+    async start() { return {}; },
+    async writeLine(_session, line) { writes.push(JSON.parse(line).method); },
+    async readLine() {
+      controller.abort();
+      return JSON.stringify({ jsonrpc: '2.0', id: 900_000_001, result: { protocolVersion: '2026-07-28' } });
+    },
+    async stop() { stops++; },
+  };
+  const { transport } = setup([], { processPort });
+  await assert.rejects(transport({ server, signal: controller.signal,
+    request: { jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} } }), { name: 'AbortError' });
+  assert.deepEqual(writes, ['initialize']);
+  assert.equal(stops, 1);
+});
+
 test('MCP全体の期限は通知で延長せず、取消を伝播してプロセスを停止する', async () => {
   let expire;
   let cancelledTimer = 0;

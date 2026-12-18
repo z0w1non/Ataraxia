@@ -269,6 +269,10 @@ export function summarizePackagedGuiSmokeOutput(output) {
       crossLocaleStateOnlyStable: crossLocaleCoverage.stateOnlyStableControlCount ?? 0,
       crossLocaleStateOnlyUnkeyed: crossLocaleCoverage.stateOnlyUnkeyedControlCount ?? 0,
       crossLocaleStateOnlyStableKeys: crossLocaleCoverage.stateOnlyStableKeys ?? [],
+      ...(crossLocaleCoverage.singleLocaleOperationEvidence
+        ? { crossLocaleSingleLocaleOperationEvidence: crossLocaleCoverage.singleLocaleOperationEvidence } : {}),
+      ...(crossLocaleCoverage.stateOnlyUnkeyedEvidence
+        ? { crossLocaleStateOnlyUnkeyedEvidence: crossLocaleCoverage.stateOnlyUnkeyedEvidence } : {}),
     },
     startupFailureLogged: summary.startupFailureLogged,
     startupFailureExitCode: summary.startupFailureExitCode,

@@ -1,0 +1,193 @@
+const settingsPages = ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
+
+export function shouldRunFullSettingsLayoutAudit(environment) {
+  return environment?.ATARAXIA_FULL_LAYOUT_AUDIT === '1';
+}
+
+export function settingsRectanglesOverlap(first, second) {
+  return Math.min(first.right, second.right) - Math.max(first.left, second.left) > 1
+    && Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top) > 1;
+}
+
+export function assessSettingsTabLayout(sample) {
+  if (!sample?.restored || !Array.isArray(sample.pages) || sample.pages.length !== settingsPages.length) return false;
+  return settingsPages.every((id) => {
+    const matches = sample.pages.filter((page) => page.id === id);
+    return matches.length === 1 && matches[0].selected === true && Array.isArray(matches[0].controls)
+      && matches[0].controls.length > 0 && matches[0].controls.every((control) => control.reachable === true
+        && Array.isArray(control.overlaps) && control.overlaps.length === 0)
+      && Array.isArray(matches[0].textOverlaps) && matches[0].textOverlaps.length === 0;
+  });
+}
+
+export function assessSettingsLayoutVariants(variants) {
+  return Array.isArray(variants) && variants.length === 4
+    && ['light', 'dark'].every((theme) => [1, 2].every((zoom) => {
+      const matches = variants.filter((variant) => variant?.theme === theme && variant.zoom === zoom);
+      if (matches.length !== 1) return false;
+      const { viewport, layout } = matches[0];
+      return Number.isFinite(viewport?.width) && viewport.width > 0
+        && Number.isFinite(viewport?.height) && viewport.height > 0 && assessSettingsTabLayout(layout);
+    }));
+}
+
+export function assessHiddenEnglishSettingsLayout(evidence) {
+  return evidence?.visible === false && evidence.labelsVerified === true
+    && typeof evidence.language === 'string' && /^en(?:-|$)/iu.test(evidence.language)
+    && Boolean(evidence.zoomEvaluation) && assessSettingsLayoutVariants(evidence.settingsLayoutVariants);
+}
+
+export function summarizeSettingsLayoutFailures(variants) {
+  return (variants ?? []).filter(({ layout }) => !assessSettingsTabLayout(layout)).map(({ theme, zoom, viewport, layout }) => ({
+    theme, zoom, viewport, restored: layout?.restored,
+    pages: (layout?.pages ?? []).filter((page) => !page.selected || page.textOverlaps.length
+      || page.controls.some((control) => !control.reachable || control.overlaps.length)).map(({ id, selected, textOverlaps, controls }) => ({
+      id, selected, textOverlaps, controls: controls.filter((control) => !control.reachable || control.overlaps.length),
+    })),
+  }));
+}
+
+// 実際のテーマ属性を一時変更し、保存値には触れずに配置を測る。
+export async function inspectSettingsThemeLayouts(inspectLayout, overlaps, zoom) {
+  const root = document.documentElement;
+  const original = root.dataset.theme;
+  const variants = [];
+  const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  try {
+    for (const theme of ['light', 'dark']) {
+      root.dataset.theme = theme;
+      await frame();
+      const layout = await inspectLayout(overlaps);
+      variants.push({ theme: root.dataset.theme, zoom, viewport: { width: innerWidth, height: innerHeight }, layout });
+    }
+  } finally {
+    if (original === undefined) delete root.dataset.theme;
+    else root.dataset.theme = original;
+    await frame();
+  }
+  return variants;
+}
+
+export async function inspectSettingsLayoutVariants(window) {
+  const contents = window.webContents;
+  const bounds = window.getBounds();
+  const zoom = contents.getZoomFactor();
+  const opened = await contents.executeJavaScript(`(() => {
+    const panel = document.querySelector('#settings-panel');
+    const wasHidden = panel.hidden;
+    if (wasHidden) document.querySelector('#settings-view-toggle').click();
+    return wasHidden;
+  })()`, true);
+  const variants = [];
+  try {
+    window.setSize(902, 604);
+    for (const factor of [1, 2]) {
+      contents.setZoomFactor(factor);
+      await contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
+      const samples = await contents.executeJavaScript(
+        `(${inspectSettingsThemeLayouts.toString()})((${inspectSettingsTabLayout.toString()}), (${settingsRectanglesOverlap.toString()}), ${factor})`, true);
+      variants.push(...samples);
+    }
+    return variants;
+  } finally {
+    contents.setZoomFactor(zoom);
+    window.setBounds(bounds);
+    if (opened) await contents.executeJavaScript(`document.querySelector('#settings-close').click()`, true);
+  }
+}
+
+export async function inspectUnthrottledSettingsLayoutVariants(window, inspect = inspectSettingsLayoutVariants) {
+  const wasThrottled = window.webContents.getBackgroundThrottling();
+  window.webContents.setBackgroundThrottling(false);
+  try {
+    return await inspect(window);
+  } finally {
+    window.webContents.setBackgroundThrottling(wasThrottled);
+  }
+}
+
+// Chromium内で実行し、各タブの開示内も拡大状態で測定する。
+export async function inspectSettingsTabLayout(overlaps) {
+  const panel = document.querySelector('#settings-panel');
+  const scrollport = document.scrollingElement;
+  const tabs = [...document.querySelectorAll('#settings-navigation [role="tab"]')];
+  const original = tabs.find((tab) => tab.getAttribute('aria-selected') === 'true');
+  if (!panel || panel.hidden || !scrollport || !original) throw new Error('Settings layout audit requires an open settings view.');
+  const scrollTop = scrollport.scrollTop;
+  const scrollLeft = scrollport.scrollLeft;
+  const disclosures = [...panel.querySelectorAll('details')].map((detail) => ({ detail, open: detail.open }));
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const pages = [];
+  try {
+    for (const tab of tabs) {
+      tab.click();
+      await frame();
+      const id = tab.dataset.settingsPage;
+      const page = [...panel.querySelectorAll('[data-settings-content]')].find((item) => item.dataset.settingsContent === id);
+      for (const detail of page?.querySelectorAll('details') ?? []) {
+        if (!detail.open) detail.querySelector(':scope > summary')?.click();
+      }
+      await frame();
+      const controls = [];
+      const textNodes = [];
+      const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (node.textContent.trim() && node.parentElement?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+            && !node.parentElement.closest('dialog:not([open]), script, style, select, textarea')) textNodes.push(node);
+      }
+      const textRects = textNodes.map((node) => {
+        const value = node.textContent;
+        const range = document.createRange();
+        range.setStart(node, value.length - value.trimStart().length);
+        range.setEnd(node, value.trimEnd().length);
+        return { owner: node.parentElement.id || node.parentElement.tagName.toLowerCase(), rects: [...range.getClientRects()] };
+      });
+      const textOverlaps = [];
+      for (let first = 0; first < textRects.length; first++) {
+        for (let second = first + 1; second < textRects.length; second++) {
+          if (textRects[first].rects.some((a) => textRects[second].rects.some((b) => overlaps(a, b)))) {
+            textOverlaps.push([textRects[first].owner, textRects[second].owner]);
+          }
+        }
+      }
+      for (const control of page?.querySelectorAll('button, input, select, textarea, summary') ?? []) {
+        if (!control.getClientRects().length
+            || !control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+        control.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        const rect = control.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        const reachable = rect.width > 0 && rect.height > 0
+          && rect.left >= -1 && rect.right <= innerWidth + 1 && rect.top >= -1 && rect.bottom <= innerHeight + 1
+          && (hit === control || control.contains(hit));
+        const intersections = [];
+        for (const node of textNodes) {
+          if (control.contains(node)) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const textRect of range.getClientRects()) {
+            if (overlaps(rect, textRect)) intersections.push({ textOwner: node.parentElement.id || node.parentElement.tagName.toLowerCase(),
+              labelFor: node.parentElement.getAttribute('for'), controlType: control.type || control.tagName.toLowerCase(),
+              controlRect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+              textRect: { left: textRect.left, top: textRect.top, right: textRect.right, bottom: textRect.bottom } });
+          }
+        }
+        controls.push({ id: control.id || control.tagName.toLowerCase(), reachable, overlaps: intersections,
+          ...(!reachable ? { rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+            viewport: { width: innerWidth, height: innerHeight }, hit: hit?.id || hit?.tagName || null } : {}) });
+      }
+      pages.push({ id, selected: tab.getAttribute('aria-selected') === 'true' && page?.hidden === false, controls, textOverlaps });
+    }
+  } finally {
+    for (const { detail, open } of disclosures.reverse()) {
+      if (detail.open !== open) detail.querySelector(':scope > summary')?.click();
+    }
+    original.click();
+    await frame();
+    scrollport.scrollTo({ top: scrollTop, left: scrollLeft, behavior: 'instant' });
+    await frame();
+  }
+  return { pages, restored: original.getAttribute('aria-selected') === 'true'
+    && disclosures.every(({ detail, open }) => detail.open === open)
+    && Math.abs(scrollport.scrollTop - scrollTop) <= 1 && Math.abs(scrollport.scrollLeft - scrollLeft) <= 1 };
+}

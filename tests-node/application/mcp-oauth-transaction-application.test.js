@@ -11,7 +11,7 @@ const stateBytes = Buffer.from('0123456789abcdef0123456789abcdef');
 const verifierBytes = Buffer.from('abcdef0123456789abcdef0123456789');
 const cryptoAdapter = createNodeMcpOAuthCryptoAdapter();
 
-function fixture({ callback, postResponse, now = () => new Date('2026-12-07T00:00:00.000Z') } = {}) {
+function fixture({ callback, postResponse, authorizationMetadata = metadata, now = () => new Date('2026-12-07T00:00:00.000Z') } = {}) {
   const calls = [];
   const saved = [];
   const handle = { id: 'listener-1' };
@@ -21,7 +21,7 @@ function fixture({ callback, postResponse, now = () => new Date('2026-12-07T00:0
     stop: async (actual) => { calls.push(['stop', actual]); },
   };
   const app = createMcpOAuthTransactionApplication({
-    metadataApplication: { discover: async () => ({ issuer: metadata.issuer, authorizationServerMetadata: metadata }) },
+    metadataApplication: { discover: async () => ({ issuer: metadata.issuer, authorizationServerMetadata: authorizationMetadata }) },
     listener,
     openAuthorizationPage: async (url) => { calls.push(['open', new URL(url)]); },
     postToken: async (url, headers, body, options) => {
@@ -56,6 +56,14 @@ test('starts PKCE authorization only after metadata validation and callback list
   assert.equal(opened.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(opened.searchParams.get('resource'), server.endpoint);
   assert.equal(opened.searchParams.get('redirect_uri'), 'http://127.0.0.1:54321/oauth/callback');
+});
+
+test('rejects unsafe authorization endpoints before opening the browser or starting a listener', async () => {
+  for (const authorization_endpoint of ['file:///synthetic/report', 'javascript:alert(1)', 'http://identity.example.test/authorize']) {
+    const { app, calls } = fixture({ authorizationMetadata: { ...metadata, authorization_endpoint } });
+    await assert.rejects(app.begin({ server, clientId: 'registered-client', scopes: ['read'] }));
+    assert.deepEqual(calls, []);
+  }
 });
 
 test('validates the single callback, exchanges code with PKCE and stores tokens without returning them', async () => {

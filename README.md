@@ -2,7 +2,7 @@
 
 ![Ataraxiaのキーヴィジュアル](assets/branding/ataraxia-greek-key-visual.png)
 
-言語: 日本語 | [English](docs/README/en/README.md)
+[資料案内](docs/README.md) | [旧WPF版の案内](docs/LEGACY_WPF_GUIDE.md)
 
 # Ataraxia
 
@@ -141,6 +141,8 @@ pwsh -File .\scripts\Initialize-KoboldCpp.ps1
 モデルは利用者が選び、`models/` 以下へ配置して `paths.model_file` に設定します。Ataraxiaはモデルをダウンロード・推奨しません。モデル設定では任意の音声文字起こしモデル（`.bin`または`.gguf`）と埋め込みモデル（`.gguf`）も選べます。補助モデルは主モデルと同じ配置先に限定し、主モデルdirectory変更時に既存ファイルの有無を検査してから設定します。選択したモデルはモデル配置先内の相対パスで保存し、KoboldCpp起動時に`--transcribemodel`と`--embeddingsmodel`として渡します。空欄なら対応機能は無効です。埋め込みを接続プロファイルで使うには、`embedding_model_id`へロード済みモデルIDを設定します。Ataraxiaはモデルをダウンロード・推奨しません。設定画面では生成parameterの数値欄と停止文字列を個別に編集でき、入力値域はDomainで共有する検証規則に従います。主要モデル群向けの生成プリセットはGitで管理されます。利用者による変更、選択、追加プリセットは `%LOCALAPPDATA%\Ataraxia\model-parameter-presets.json` に保存され、すべてのプロジェクトとモデルで共有されます。セッションメニューから個別の生成プリセットも選べます。選択値はセッション内にsnapshot保存され、共有設定や他セッションには影響しません。`@default`で共有プリセットへ戻せます。モデルファイルと同名のJSONは読み込みません。
 
 ## GUI
+
+表示設定では背景画像をインポートし、画像フォルダを追加して背景を切り替えられます。詳細は[仕様書](docs/SPECIFICATION.md)を参照してください。
 
 Electronは起動時に生成画面を表示し、左側でプロジェクトとセッション、右側で会話を扱います。生成画面の「設定を開く」ボタンから設定画面へ移動するとプロジェクト欄と会話欄を隠し、画面右上の閉じるアイコンで生成画面へ戻ります。設定画面では表示、モデル接続、生成、MCP、コマンド許可規則、OpenAPI、Web検索を同列のナビゲーションから切り替えます。設定検索と全体のCoreワークフロー設定は画面上部に残ります。ウィンドウのHelpメニューからキーボードショートカットをモーダルで確認できます。新規プロジェクトは作成アイコンから名前を入力して作成し、名前変更や新しいSessionなどの操作はプロジェクトの右クリックメニューから選びます。
 
@@ -413,3 +415,7 @@ Electron起動時の設定と起動前診断は共通Node Path Adapterでパス�
 PlannerとVerifierを含む実行では、最新のPlanner成功基準をID付きでVerifierに渡します。各IDに対応する証拠が一つずつない場合、成功判定を拒否します。この検査は証拠の意味的正確さを保証しません。
 
 AtaraxiaのJSONとJSONLによる会話の書き出しと取込では、既存のentry UUID、親参照、分岐ID、分岐元のIDと位置を保持します。取込時にIDの重複、存在しない親、分岐元との不一致を拒否します。外部形式の会話には取込時にUUIDを発行します。
+
+会話の自動検索は保存後にバックグラウンドで索引を更新します。索引はセッション直下の `conversation-reference-index.json` に保存され、セッションのRAG設定から状態確認と再計算ができます。対象範囲と安全境界は [仕様書](docs/SPECIFICATION.md) を参照してください。
+
+セッションのRAG設定では資料索引の再構築とキーワード検索の根拠確認もできます。合成資料の検索評価は `npm run evaluate:rag` で実行できます。

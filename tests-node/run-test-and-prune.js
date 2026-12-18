@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { lstat, mkdir, readFile, rmdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
@@ -8,6 +8,8 @@ import { buildNodeTestArguments, discoverNodeTestFiles, getNodeTestSuiteOwners, 
 import { discoverModuleSources, findDependentTests } from './test-infrastructure/changed-module-dependencies.js';
 import { summarizeTapFailures } from './tap-failure-summary.js';
 import { createNodeTestExecutionEnvironment, selectNodeTestsForExecutionPartition } from './node-test-execution-partitions.js';
+import { assessCrosswalkExecution } from './test-infrastructure/crosswalk-execution-audit.js';
+import { NODE_TEST_LINK_OPERATION_CASES } from './node-test-execution-partitions.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
@@ -16,7 +18,11 @@ const FULL_TEST_SUITE_TIMEOUT_MS = 120_000;
 const EVIDENCE_PRUNE_TIMEOUT_MS = 2_500;
 const runChild = createSmokeChildRunner();
 const suiteCatalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node', 'test-suites.json'), 'utf8'));
-const parsedArguments = parseNodeTestArguments(process.argv.slice(2));
+const crosswalkAudit = process.argv.includes('--crosswalk-audit');
+const parsedArguments = parseNodeTestArguments(process.argv.slice(2).filter((argument) => argument !== '--crosswalk-audit'));
+if (crosswalkAudit && (!parsedArguments.suiteExplicit || parsedArguments.suiteId !== 'all' || parsedArguments.changedPaths.length)) {
+  throw new TypeError('Crosswalk execution audit requires the explicit all suite.');
+}
 const testFiles = await discoverNodeTestFiles(path.join(repositoryRoot, 'tests-node'));
 const changedPaths = parsedArguments.changedPaths.length ? parsedArguments.changedPaths
   : parsedArguments.suiteId === 'all' && !parsedArguments.suiteExplicit ? [
@@ -93,6 +99,7 @@ function capture(stream, chunks) {
 
 try {
   const testArguments = buildNodeTestArguments(selectedTestFiles, partitionSelection.namePattern);
+  if (crosswalkAudit) testArguments[1] = '--test-reporter=./tests-node/test-infrastructure/crosswalk-tap-reporter.js';
   const result = await runChild(process.execPath, testArguments, {
     cwd: repositoryRoot, label: `Node.js ${suiteId} suite`, timeoutMs: testSuiteTimeoutMs,
     env: createNodeTestExecutionEnvironment(process.env, parsedArguments.executionPartition),
@@ -114,6 +121,23 @@ try {
 const stdout = Buffer.concat(stdoutChunks);
 const stderr = Buffer.concat(stderrChunks);
 const stdoutText = stdout.toString('utf8');
+if (crosswalkAudit) {
+  const line = stdoutText.split(/\r?\n/u).find((entry) => entry.startsWith('CROSSWALK_EXECUTION_RECORDS:'));
+  if (!line) {
+    testExitCode = 1;
+    process.stderr.write('Crosswalk execution records are missing.\n');
+  } else {
+    const records = new Map(JSON.parse(line.slice('CROSSWALK_EXECUTION_RECORDS:'.length)));
+    const crosswalk = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
+    const cases = crosswalk.cases.map((entry) => ({ ...entry, test_refs: (entry.test_refs ?? []).filter((reference) =>
+      parsedArguments.executionPartition !== 'links' || NODE_TEST_LINK_OPERATION_CASES.some((link) =>
+        reference.path === `tests-node/${link.file}` && reference.title === link.title)) }));
+    const audit = assessCrosswalkExecution(cases, records);
+    process.stdout.write(`CROSSWALK_EXECUTION_AUDIT:${JSON.stringify({ partition: parsedArguments.executionPartition,
+      complete: audit.unresolved.length === 0, ...audit })}\n`);
+    if (audit.counts.failed || audit.counts.unobserved || audit.counts.ambiguous) testExitCode = 1;
+  }
+}
 const tapTotals = Object.fromEntries(['tests', 'pass', 'fail', 'skipped'].map((key) => [
   key, Number(stdoutText.match(new RegExp(`^# ${key} (\\d+)$`, 'mu'))?.[1] ?? NaN),
 ]));
@@ -148,8 +172,4 @@ const pruneExitCode = pruneResult.code;
 process.stdout.write(`EVIDENCE_PRUNE_TIMING:${JSON.stringify({ elapsed_ms: pruneResult.elapsedMs,
   timeout_ms: EVIDENCE_PRUNE_TIMEOUT_MS, timed_out: pruneResult.timedOut, exit_code: pruneExitCode })}\n`);
 if (pruneExitCode !== 0) process.stderr.write(`Evidence pruning failed with exit code ${pruneExitCode}.\n`);
-if (process.env.ATARAXIA_KEEP_TEST_EVIDENCE !== '1') {
-  try { await rmdir(evidenceDirectory); }
-  catch (error) { if (error?.code !== 'ENOTEMPTY' && error?.code !== 'ENOENT') throw error; }
-}
 process.exitCode = testExitCode !== 0 ? testExitCode : evidenceExitCode !== 0 ? evidenceExitCode : pruneExitCode;

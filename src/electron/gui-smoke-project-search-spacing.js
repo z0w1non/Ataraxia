@@ -110,3 +110,41 @@ export async function inspectProjectSearchSpacing(mainWindow) {
     result.emptyProjectSearchSpacing = emptyProjectSearchSpacing;
   return result;
 }
+export function assessProjectLabelLayout(sample) {
+  return ['labelContained', 'actionContained', 'textReadable', 'actionUnobstructed', 'restored']
+    .every((key) => sample?.[key] === true);
+}
+
+// 長い名前の描画だけを一時変更し、保存データには触れない。
+export function inspectProjectLabelLayout() {
+  const row = document.querySelector('#project-list > li:not([hidden]) .project-row');
+  const label = row?.querySelector('[data-project-label]');
+  const action = row?.querySelector('[data-project-actions-trigger]');
+  const button = row?.querySelector('[data-project-accordion]');
+  if (!row || !label || !action || !button) throw new Error('Project layout controls missing.');
+  const original = label.textContent;
+  const parent = row.closest('#project-sidebar');
+  const scrollTop = parent?.scrollTop;
+  const contains = (outer, inner) => inner.width > 0 && inner.height > 0
+    && inner.left >= outer.left - 1 && inner.right <= outer.right + 1
+    && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+  let result;
+  try {
+    label.textContent = 'Project_' + 'W'.repeat(56);
+    const bounds = row.getBoundingClientRect();
+    const labelBounds = label.getBoundingClientRect();
+    const actionBounds = action.getBoundingClientRect();
+    const style = getComputedStyle(label);
+    const fits = label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1;
+    const ellipsis = style.textOverflow === 'ellipsis' && ['hidden', 'clip'].includes(style.overflowX);
+    const fullNameAvailable = button.textContent.includes(label.textContent);
+    result = { labelContained: contains(bounds, labelBounds), actionContained: contains(bounds, actionBounds),
+      textReadable: fullNameAvailable && (fits || ellipsis),
+      actionUnobstructed: labelBounds.right <= actionBounds.left + 1 || labelBounds.bottom <= actionBounds.top
+        || labelBounds.top >= actionBounds.bottom };
+  } finally {
+    label.textContent = original;
+    if (parent && scrollTop !== undefined) parent.scrollTop = scrollTop;
+  }
+  return { ...result, restored: label.textContent === original };
+}

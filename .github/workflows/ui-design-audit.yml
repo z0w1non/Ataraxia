@@ -1,0 +1,60 @@
+name: UI design audit
+
+on:
+  schedule:
+    - cron: '0 0 18 * *'
+  pull_request:
+    paths:
+      - 'src/electron/**'
+      - 'assets/ui-icons/**'
+      - 'locales/**'
+      - 'docs/UI_DESIGN_*'
+      - 'scripts/audit-ui-*.js'
+      - 'scripts/settings-interaction-evidence.js'
+      - 'tests-node/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/ui-design-audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hidden-gui:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: 依存関係を準備
+        run: npm ci
+      - name: 非表示GUIの操作・配色・配置を検証
+        run: npm run test:ui
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22.x
+      - name: UI監査
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if npm run audit:ui --silent > "$RUNNER_TEMP/ui-audit.json"; then
+            result=0
+          else
+            result=$?
+          fi
+          echo '### UI監査' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/ui-audit.json" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' '```' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$result" -ne 0 ] && [ "$result" -ne 2 ]; then exit "$result"; fi
+          if [ "$result" -eq 2 ] && [ "$EVENT_NAME" != "pull_request" ]; then exit 2; fi
+          if [ "$result" -eq 2 ]; then echo '::warning::UI監査に未確認項目があります。'; fi

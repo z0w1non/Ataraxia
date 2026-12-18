@@ -46,7 +46,9 @@ export function assessGuiTargetAudit(audit) {
     const view = audit?.[name];
     return ['disclosures', 'buttons', 'checkboxes', 'forms'].every((group) =>
       Number.isInteger(view?.[group]?.count) && view[group].count >= (group === 'disclosures' && name === 'settingsView' ? 0 : 1)
-      && view[group].undersizedCount === 0)
+      && view[group].undersizedCount === 0
+      && (view[group].count === 0 || (Number.isFinite(view[group].smallestHeight) && view[group].smallestHeight >= 43.5
+        && (group === 'disclosures' || (Number.isFinite(view[group].smallestWidth) && view[group].smallestWidth >= 43.5)))))
       && view.buttons.undersizedWidthCount === 0 && view.checkboxes.missingLabelCount === 0;
   });
 }

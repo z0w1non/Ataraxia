@@ -1,0 +1,15 @@
+{
+  "name": "holdout",
+  "files": [
+    { "path": "shipping.md", "content": "Cold shipments require a temperature logger.\nRecord the delivery temperature at handover." },
+    { "path": "returns.md", "content": "Returned parcels receive a tracking receipt.\nA damaged shipment requires a photograph." },
+    { "path": "billing.md", "content": "Invoices are issued after delivery.\nThe receipt contains the invoice number." },
+    { "path": "gardening.md", "content": "Tomato seedlings need sunlight and moist soil." }
+  ],
+  "cases": [
+    { "id": "hold-cold", "query": "cold shipment temperature logger", "relevant_paths": ["shipping.md"] },
+    { "id": "hold-damage", "query": "damaged shipment photograph", "relevant_paths": ["returns.md"] },
+    { "id": "hold-receipt", "query": "receipt tracking invoice", "relevant_paths": ["returns.md", "billing.md"] },
+    { "id": "hold-none", "query": "orbital telescope mirror", "relevant_paths": [] }
+  ]
+}

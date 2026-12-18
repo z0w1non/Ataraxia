@@ -9,9 +9,10 @@ import { createVerifierOutputSchema } from '../domain/verifier-output-schema.js'
 import { enterReporterContinuation } from '../domain/reporter-continuation.js';
 import { createPromptInspectionTokenCounter } from './prompt-inspection-application.js';
 import { getRequiredArtifactContract } from '../domain/workspace-artifact-contract.js';
-import { getVerificationCriteria, checkVerificationEvidence } from '../domain/verification-criteria.js';
+import { getVerificationCriteria, checkVerificationEvidence, getRequestedEvaluationItems } from '../domain/verification-criteria.js';
 import { getCurrentWorkspaceChanges } from '../domain/workspace-change-evidence.js';
 import { assertReporterEvidence, resolveReporterLanguage, createReporterEvidenceFallback } from '../domain/reporter-evidence.js';
+import { addWorkspaceCitationCatalog, getWorkspaceCitationCatalog, resolveWorkspaceCitations } from '../domain/workspace-reference-citations.js';
 import { normalizeReadOnlyReviewReport, normalizeReviewImprovementReport } from '../domain/read-only-review-report.js';
 import { normalizeIncompleteReporter } from '../domain/incomplete-reporter.js';
 import { isModelRejectionCategory } from '../domain/model-rejection-category.js';
@@ -292,11 +293,16 @@ export function createWorkflowExecutionApplication(dependencies) {
             : [];
           if (stage.role === 'executor') baseInput.allowed_commands = allowedCommands.map(
             ({ id, executable, arguments_regex }) => ({ id, executable, arguments_regex }));
-          const input = typeof dependencies.prepareRoleInput === 'function'
+          let input = typeof dependencies.prepareRoleInput === 'function'
             ? await dependencies.prepareRoleInput({ projectName, sessionId, task: structuredClone(currentTask),
               state: structuredClone(currentState), stage: structuredClone(stage), input: baseInput,
               ...(referenceAttachments === undefined ? {} : { referenceAttachments: structuredClone(referenceAttachments) }) })
             : baseInput;
+          if (Array.isArray(input.workspace_reference_evidence)) {
+            entry.workspace_reference_evidence = structuredClone(input.workspace_reference_evidence);
+          }
+          const citationCatalog = stage.role === 'reporter' ? getWorkspaceCitationCatalog(currentState.history) : [];
+          if (citationCatalog.length) input = addWorkspaceCitationCatalog(input, citationCatalog);
           const validateExecutorOutput = stage.role === 'executor'
             ? async (candidate) => dependencies.validateStageResult({ projectName, sessionId,
               task: structuredClone(currentTask), stage: structuredClone(stage), result: structuredClone(candidate),
@@ -314,9 +320,13 @@ export function createWorkflowExecutionApplication(dependencies) {
             ? resolveReporterLanguage(currentTask, config.user_output_language ?? 'Japanese') : undefined;
           const validateReporterOutput = stage.role === 'reporter' ? (candidate) => {
             const bounded = normalizeIncompleteReporter(candidate, currentTask, currentState, reporterLanguage);
-            const report = bounded === candidate
+            let report = bounded === candidate
               ? normalizeReviewImprovementReport(normalizeReadOnlyReviewReport(bounded, currentTask, currentState, input.workspace_files, reporterLanguage),
                 currentTask, currentState, input.workspace_files, reporterLanguage) : bounded;
+            if (typeof report?.response_text === 'string') {
+              const response_text = resolveWorkspaceCitations(report.response_text, citationCatalog);
+              if (response_text !== report.response_text) report = { ...report, response_text };
+            }
             const validation = assertReporterEvidence(report, currentState, reporterLanguage, currentTask);
             return validation?.normalizedResult ? validation : report === candidate ? validation : { normalizedResult: report };
           } : undefined;
@@ -328,7 +338,7 @@ export function createWorkflowExecutionApplication(dependencies) {
             ...(continueReporter ? { trailingUserMessage: request } : {}),
             phase: stage.id, ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
             onValidationRejection: ({ category, attempt, validationCode, validationStage, criterionIds,
-              expectedCount, actualCount, duplicateCount }) => {
+              expectedCount, actualCount, duplicateCount, sectionShape, evaluationIndices }) => {
               if (isModelRejectionCategory(category)
                   && Number.isSafeInteger(attempt) && attempt >= 0) {
                 writeDiagnostic(dependencies.writeDiagnostic, 'model_validation_rejected', workflowRunId, { role: stage.role, category, attempt,
@@ -337,6 +347,18 @@ export function createWorkflowExecutionApplication(dependencies) {
                   ...(Number.isSafeInteger(expectedCount) && expectedCount >= 0 ? { expected_count: expectedCount } : {}),
                   ...(Number.isSafeInteger(actualCount) && actualCount >= 0 ? { actual_count: actualCount } : {}),
                   ...(Number.isSafeInteger(duplicateCount) && duplicateCount >= 0 ? { duplicate_count: duplicateCount } : {}),
+                  ...(stage.role === 'executor' && validationCode === 'ARTIFACT_EVALUATION_DETAIL_MISSING'
+                    && Array.isArray(evaluationIndices) && evaluationIndices.length > 0 && evaluationIndices.length <= 8
+                    && new Set(evaluationIndices).size === evaluationIndices.length
+                    && evaluationIndices.every((index) => Number.isSafeInteger(index) && index >= 0 && index < 8)
+                    ? { evaluation_indices: evaluationIndices } : {}),
+                  ...(sectionShape && ['characterCount', 'lineCount', 'bulletLineCount', 'headingCount']
+                    .every((key) => Number.isSafeInteger(sectionShape[key]) && sectionShape[key] >= 0)
+                    && ['targetHeadingFound', 'recoveryAction', 'codeFence', 'duplicate'].every((key) => typeof sectionShape[key] === 'boolean')
+                    ? { section_shape: { characterCount: sectionShape.characterCount, lineCount: sectionShape.lineCount,
+                      bulletLineCount: sectionShape.bulletLineCount, headingCount: sectionShape.headingCount,
+                      targetHeadingFound: sectionShape.targetHeadingFound, recoveryAction: sectionShape.recoveryAction,
+                      codeFence: sectionShape.codeFence, duplicate: sectionShape.duplicate } } : {}),
                   ...(Array.isArray(criterionIds) && criterionIds.every((id) => typeof id === 'string'
                     && (/^(?:request|plan)-criterion-\d+$/u.test(id) || id === 'invalid-evidence'))
                     ? { criterion_ids: criterionIds.slice(0, 32) } : {}) });
@@ -346,7 +368,7 @@ export function createWorkflowExecutionApplication(dependencies) {
               ? { validateResult: validateExecutorOutput ?? validateVerifierOutput ?? validateReporterOutput } : {}),
             ...(stage.role === 'reporter' ? { createFallbackResult: () => createReporterEvidenceFallback(currentState, reporterLanguage) } : {}),
             ...(stage.role === 'executor' ? { outputSchema: createExecutorOutputSchema(role.output_schema, allowedCommands,
-              getRequiredArtifactContract(currentTask), input.workspace_files ?? []) } : {}),
+              getRequiredArtifactContract(currentTask), input.workspace_files ?? [], getRequestedEvaluationItems(currentTask)) } : {}),
             ...(stage.role === 'verifier' ? { outputSchema: createVerifierOutputSchema(role.output_schema,
               getVerificationCriteria(currentState.history, currentTask)) } : {}),
             ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, effectiveMaxWorkflowRoles,

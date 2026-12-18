@@ -5,6 +5,14 @@ const executionClaim = /\b(?:tests?|test cases?|test suite)\s+(?:passed|succeede
 const likelihoodClaim = /\b(?:highly likely|high probability|very likely|probable|probability is high)\b|可能性が高|高い可能性|高確率/iu;
 const japaneseRisk = { none: 'なし', low: '低', medium: '中', high: '高', critical: '重大' };
 
+// 日本語の明示的なリスク欄に出た英語水準だけを翻訳する。
+function normalizeReporterRiskLabel(output, language) {
+  if (!/^(?:ja|japanese|日本語)$/iu.test(language) || typeof output?.response_text !== 'string') return output;
+  const response = output.response_text.replace(/(リスク(?:水準|レベル)?\s*[：:]\s*)(none|low|medium|high|critical)\b/giu,
+    (_, prefix, risk) => prefix + japaneseRisk[risk.toLowerCase()]);
+  return response === output.response_text ? output : { ...output, response_text: response };
+}
+
 function reject(code, message) { throw Object.assign(new Error(message), { code }); }
 
 function hasBlanketClaim(text) {
@@ -163,7 +171,7 @@ export function assertReporterEvidence(output, state, language = 'Japanese', tas
   const original = output;
   if (typeof task === 'string') task = { goal: task };
   const goal = typeof task?.goal === 'string' ? task.goal : '';
-  output = normalizeReporterRoleRecap(normalizeReporterUnitTerminology(output, task, language), goal);
+  output = normalizeReporterRiskLabel(normalizeReporterRoleRecap(normalizeReporterUnitTerminology(output, task, language), goal), language);
   const history = Array.isArray(state?.history) ? state.history : [];
   const lastCore = history.findLastIndex((entry) => entry?.role === 'core');
   const current = history.slice(Math.max(0, lastCore)).filter((entry) => entry?.status !== 'failed');

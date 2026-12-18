@@ -362,7 +362,13 @@ export function createNodeFileSystemAdapter({
           throw Object.assign(new Error('Session deletion destination already exists.'), { code: 'SESSION_DELETE_CONFLICT' });
         } catch (error) { if (error?.code !== 'ENOENT') throw error; }
         // Remove the Session from its public path atomically while its execution lock is held.
-        await renameDirectory(normalizedDirectory, retired);
+        for (let attempt = 0; ; attempt += 1) {
+          try { await renameDirectory(normalizedDirectory, retired); break; }
+          catch (error) {
+            if (platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error?.code) || attempt >= 5) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** attempt));
+          }
+        }
         try { await removePath(retired, { recursive: true, force: false }); }
         catch (cause) {
           throw Object.assign(new Error(`Session deletion cleanup failed at ${retired}.`, { cause }), {

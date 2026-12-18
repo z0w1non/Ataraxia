@@ -1,4 +1,6 @@
-﻿# ローカルエージェント対話フロントエンド調査と実装計画
+# ローカルエージェント対話フロントエンド調査と実装計画
+
+> 本書は調査時点の判断と実装記録を保持する。現在の未完了作業は[統合開発計画](DEVELOPMENT_PLAN.md)で管理し、本書の候補や順序を再開する際は現行の実装・テストと照合する。
 
 ## 目的
 
@@ -86,7 +88,7 @@ SillyTavernの[API接続資料](https://docs.sillytavern.app/usage/api-connectio
 ## 順序付き実装計画
 
 | 順序 | 範囲 | 受け入れ証拠 | 状況 |
-|---|---|---|
+|---|---|---|---|
 | 1 | メッセージ識別子、親子関係、状態、候補、時刻、生成条件を持つ会話データ契約とマイグレーション | 正常・欠落・未知版・不正参照を含む純粋な契約テスト。旧データの情報保持確認 | 一部完了。`entry_id`の採番、重複拒否、編集・分岐・JSONL往復の維持を実装。版のない会話は読み取り時だけv1へ複製正規化し拡張データを保持する。未知版、誤った版型、`entries`の非配列、重複・不正entry ID、候補ID重複、存在しない選択候補参照を読込時に拒否する。ID欠落の旧entryは読み取り可能で、次回書き込み時に補う。entryの`kind`は拡張可能な安全識別子、`body`は文字列、`timestamp`は文字列またはPowerShell再読込時の日時型として検証し、未知の追加プロパティと未知の有効kindを保持する契約テストを追加。`parent_entry_id`は既出entry UUIDに限定し、分岐元には`fork_entry_id`と位置の一致を必須にする。JSONL出力・再取込もentry ancestryを保持する。生成条件は完了候補ごとに許可リスト方式で記録し、APIキー等を除外してJSONL往復を検証する。新規依頼は`running`として保存し、完了・失敗・利用者停止の状態をentryへ記録して履歴ViewModelへ渡す。期待状態付き更新で古い終了イベントによる上書きを拒否する。セッション読込時に実行ロックを再確認し、ロック解放済みの`running`のみ`interrupted`へ確定する回復処理を追加 |
 | 2 | 編集、再生成、継続、停止、候補選択、文脈包含切替、分岐、チェックポイント、検索、JSON/JSONL/TXT入出力 | FakeモデルとFakeストアによる送信から永続化・再読込までのヘッドレス統合テスト | 一部完了。編集、再生成、停止時の実行終了と状態復元、分岐、通常・インポート候補切替、名前付きチェックポイント、検索、JSON/JSONL/TXT入出力、メッセージの文脈包含切替、セッションタグ編集とタグによる会話本文を読まない検索を実装。会話見出しには分岐ファミリーを親・兄弟・子孫順に選べるナビゲーションを追加し、単一セッションや壊れた親子関係では隠す。新しい「回答の続きを生成」は完了済みReporter回答を必須とし、`Invoke-Agent.ps1 -ContinueReporter`でReporter段階だけを再開する。Fake API E2Eで前回回答を含む単一送信、Reporterだけの実行、最終回答の保存、拒否応答後のベース状態復元と依頼保持を成功・失敗の両モードで確認済み |
 | 3 | エージェントプロファイル、ローカル接続プロファイル、生成プリセット、プロンプト部品の組み立て | 優先順位・設定境界・トークン予算・非対応設定の拒否を検証する契約テスト | 一部完了。KoboldCpp生成プリセット、共通プロンプト、部品のロール制限・順序・サイズ検査、分岐／チェックポイント保存を実装。ループバック接続プロファイルの選択・実効API設定反映とGUI上の新規作成・編集・削除を実装。`koboldcpp` / `openai-chat-completions`プロトコルを選択でき、後者では標準Chat Completions項目だけを送信し、Tokenizer要求は元の`messages`を維持する。作業プロフィールのカタログ検証、GUI選択・編集、セッション別固定スナップショット、ロール指示への注入、復元・分岐継承を実装 |
@@ -187,7 +189,7 @@ Reporterへのタスク制約の受け渡しを追跡したところ、`agent_re
 | ローカル知識メモのカタログ検証・検索・根拠コンテキスト化 | `Project knowledge notes retrieve deterministically and preserve evidence provenance`、`Workflow request projection includes retrieved notes as reference data`、`Selected profile and knowledge evidence survive baseline restore and branch creation`、非表示WPFコントロールテスト | 通過。キーワード一致数による決定的順位、無効メモと無関係語の除外、ID・サイズ拒否、出典と一致理由、元タスク非変更、プロジェクトメニュー編集配線、同じ依頼の復元・分岐で根拠スナップショットが保持されることを確認 |
 | 許可コマンドの権限境界 | `Allowlisted command execution uses an injected process runner`、`Agent harness command policy rejects unsafe edits before persistence` | 通過。未許可IDはプロセス実行器へ届かず、許可規則は重複ID・空実行ファイル・アンカーなし／不正正規表現・範囲外タイムアウトを拒否。コマンド引数の実行制約は設定ファイルを唯一の権限正本として維持 |
 | 許可コマンドGUI編集 | `Agent harness command policy rejects unsafe edits before persistence`、GUI設定編集の配線テスト、非表示WPFコントロールテスト | 通過。許可規則JSONを検証してから一度だけ保存し、無効JSONおよび保存失敗で既存設定を変更しない。設定ボタンのアクセシブル名と非表示Window上でのコントロール実体化を確認 |
-| タスク単位のローカルコマンド承認・実CLI | `Local commands require task-scoped approval and reject a batch before side effects`、`pwsh -NoProfile -File .\tests\run_non_reporter_failure_e2e.ps1 -RepositoryRoot (Get-Location).Path` | 通過。既定拒否、承認IDと現在のポリシーハッシュの一致、古い承認の失効、バッチ全件検証後の副作用、承認後のFake API実行・結果記録・Rollbackを確認。ログは
+| タスク単位のローカルコマンド承認・実CLI | `Local commands require task-scoped approval and reject a batch before side effects`、`pwsh -NoProfile -File .\tests\run_non_reporter_failure_e2e.ps1 -RepositoryRoot (Get-Location).Path` | 通過。既定拒否、承認IDと現在のポリシーハッシュの一致、古い承認の失効、バッチ全件検証後の副作用、承認後のFake API実行・結果記録・Rollbackを確認。ログは |
 untime/non-reporter-failure-e2e/、合成プロジェクトは削除 |
 | composerの送信キー | `Composer keyboard shortcut submits only on Ctrl Enter`、`Generic conversation GUI supports reports and editing the last request` | 通過。Ctrl+Enterだけを送信と判定し、Enter・Shift+Enter・Ctrl+Shift+Enterは複数行入力に渡す |
 | 停止時の実行と作業状態復元 | `Stopped agent run restores workspace diffs and prior task state` | 通過。合成実行中の停止後に作業差分と直前状態を復元 |

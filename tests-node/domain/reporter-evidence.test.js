@@ -170,6 +170,15 @@ test('Reporterの明示的な回答言語は設定より優先する', () => {
   assert.equal(resolveReporterLanguage({ goal: 'Compare English and Japanese.' }, 'Japanese'), 'Japanese');
 });
 
+test('日本語回答の明示リスク欄にある英語水準を記録値と照合して表示する', () => {
+  const state = { history: [{ role: 'security_reviewer', result: { risk_level: 'low',
+    findings: [{ statement: 'データ構造の不一致を確認しました。' }], required_actions: [] } }] };
+  const result = assertReporterEvidence(answer('セキュリティ監査のリスク水準：Low\nデータ構造の不一致を確認しました。'), state, 'Japanese');
+  assert.match(result.normalizedResult.response_text, /リスク水準：低/u);
+  assert.throws(() => assertReporterEvidence(answer('セキュリティ監査のリスク水準：High\nデータ構造の不一致を確認しました。'), state, 'Japanese'),
+    { code: 'REPORTER_SECURITY_EVIDENCE' });
+});
+
 test('Reporterの過大主張時は記録された証拠だけで回答し、証拠なしでは代替しない', () => {
   const state = { history: [{ role: 'verifier', result: { verified: true, evidence: ['report.md contains the Scope heading.'] } },
     { role: 'security_reviewer', result: { risk_level: 'medium', findings: [{ statement: 'The input schema is not supplied.' }], required_actions: [] } }] };

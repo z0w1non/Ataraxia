@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSessionSnapshotManagementApplication } from '../../src/application/session-snapshot-management.js';
 
-function setup({ busy = false, diagnostics = [], failures = [] } = {}) {
+function setup({ busy = false, diagnostics = [], failures = [], onRestored = () => {} } = {}) {
   const calls = [];
   const checkpoints = [{ checkpoint_name: 'Before release', query_entry_index: 4 }];
   const snapshotStore = {
@@ -16,6 +16,7 @@ function setup({ busy = false, diagnostics = [], failures = [] } = {}) {
   const application = createSessionSnapshotManagementApplication({
     resolveSessionPath: (projectName, sessionId) => `/${projectName}/sessions/${sessionId}`,
     snapshotStore,
+    onRestored,
     isSessionBusy: () => busy,
     acquireSessionExecutionLock: async () => async () => {},
     createOperationId: () => `snapshot-operation-${diagnostics.length + failures.length + 1}`,
@@ -24,6 +25,15 @@ function setup({ busy = false, diagnostics = [], failures = [] } = {}) {
   });
   return { application, calls, diagnostics, failures };
 }
+
+test('復帰成功時だけ対象セッションの索引更新を通知する', async () => {
+  const notifications = [];
+  const { application } = setup({ onRestored: (identity) => notifications.push(identity) });
+  await assert.rejects(application.restore({ projectName: 'Project', sessionId: 'session-a', checkpointName: 'Missing' }));
+  assert.deepEqual(notifications, []);
+  await application.restore({ projectName: 'Project', sessionId: 'session-a', checkpointName: 'Before release' });
+  assert.deepEqual(notifications, [{ projectName: 'Project', sessionId: 'session-a' }]);
+});
 
 test('creates a named checkpoint only for an idle valid session and returns its inventory', async () => {
   const { application, calls } = setup();

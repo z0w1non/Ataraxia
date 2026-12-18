@@ -41,6 +41,7 @@ try {
   await writeFile(marker, owner, { flag: 'wx' });
   await mkdir(path.join(target, 'user-data'));
   await writeFile(fixture, content, { flag: 'wx' });
+  await writeFile(path.join(target, 'synthetic.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX9kAAAAASUVORK5CYII=', 'base64'), { flag: 'wx' });
   await mkdir(path.join(target, 'library', 'sample'), { recursive: true });
   await writeFile(path.join(target, 'library', 'sample', 'system.md'), 'Synthetic prompt', { flag: 'wx' });
   await writeFile(path.join(target, 'package.json'), JSON.stringify({ name: 'ataraxia-native-picker-smoke', main: 'main.cjs' }), { flag: 'wx' });
@@ -66,11 +67,12 @@ try {
         try {
           const event = JSON.parse(line.slice('ATARAXIA_PICKER:'.length));
           if (event.pid !== child.pid) throw new Error('Unexpected picker process.');
-          if (event.event === 'open-confirmation'
+          if (event.event === 'open-confirmation' || event.event.startsWith('open-background-')
               || ['open-select', 'open-cancel', 'open-directory-select', 'open-directory-cancel'].includes(event.event)) {
             const action = event.event === 'open-confirmation' ? ({ discard: 'Select', close: 'Close', escape: 'Escape', default: 'Default', cancel: 'Cancel' }[event.action])
               : event.event.endsWith('select') ? 'Select' : 'Cancel';
-            const picker = event.event === 'open-confirmation' ? (event.locale === 'en' ? 'ConfirmationEn' : 'ConfirmationJa')
+            const picker = event.event.startsWith('open-background-') ? (event.event.includes('directory') ? 'BackgroundDirectory' : 'BackgroundFile')
+              : event.event === 'open-confirmation' ? (event.locale === 'en' ? 'ConfirmationEn' : 'ConfirmationJa')
               : event.event.includes('directory') ? 'Directory' : 'File';
             const actionResult = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-File',
               path.join(repository, 'scripts', 'Invoke-NativePickerSmokeAction.ps1'),

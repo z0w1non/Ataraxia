@@ -1,4 +1,4 @@
-import { lstat, mkdir, rmdir } from 'node:fs/promises';
+import { lstat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
@@ -6,10 +6,11 @@ import { createSmokeChildRunner } from './smoke-child-runner.js';
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
 const DEFAULT_SMOKE_TIMEOUT_MS = 15_000;
-const COMMAND_RUNNER_SMOKE_TIMEOUT_MS = 20_000;
+// クリーンなcheckoutでは許可コマンドが全suiteを実行するため、その期限と終了検査を待つ。
+const COMMAND_RUNNER_SMOKE_TIMEOUT_MS = 150_000;
 const NODE_CLI_WORKFLOW_SMOKE_TIMEOUT_MS = 15_000;
-const PACKAGED_SMOKE_TIMEOUT_MS = 270_000;
-const GUI_SMOKE_TIMEOUT_MS = 190_000;
+const PACKAGED_SMOKE_TIMEOUT_MS = 360_000;
+const GUI_SMOKE_TIMEOUT_MS = 270_000;
 const KOBOLDCPP_COMPLETION_SMOKE_TIMEOUT_MS = 10_000;
 const KOBOLDCPP_LOCAL_MODEL_SMOKE_TIMEOUT_MS = 540_000;
 const SAFE_STORAGE_SMOKE_TIMEOUT_MS = 10_000;
@@ -44,7 +45,7 @@ const smokeTimeoutMs = scriptName === 'run-command-runner-smoke.js' ? COMMAND_RU
   : scriptName === 'run-model-comparison-loopback-smoke.js' ? MODEL_COMPARISON_LOOPBACK_SMOKE_TIMEOUT_MS
   : scriptName === 'run-electron-safe-storage-smoke.js' ? SAFE_STORAGE_SMOKE_TIMEOUT_MS
   : scriptName === 'run-packaged-electron-smoke.js' ? PACKAGED_SMOKE_TIMEOUT_MS
-  : scriptName === 'run-electron-hidden-ui-smoke.js' ? 70000
+  : scriptName === 'run-electron-hidden-ui-smoke.js' ? 420_000
   : scriptName === 'run-electron-gui-smoke.js' ? GUI_SMOKE_TIMEOUT_MS : DEFAULT_SMOKE_TIMEOUT_MS;
 const result = await run(process.execPath,
   [path.join(repositoryRoot, 'tests-node', scriptName), ...process.argv.slice(3)],
@@ -58,9 +59,5 @@ const pruneResult = await run(process.execPath, pruneArgs, { timeoutMs: PRUNE_TI
 process.stdout.write(`EVIDENCE_PRUNE_TIMING:${JSON.stringify({ elapsed_ms: pruneResult.elapsedMs,
   timeout_ms: PRUNE_TIMEOUT_MS, timed_out: pruneResult.timedOut, exit_code: pruneResult.code })}\n`);
 if (pruneResult.code !== 0) process.stderr.write(`Evidence pruning failed with exit code ${pruneResult.code}${pruneResult.timedOut ? ' (timeout)' : ''}.\n`);
-if (process.env.ATARAXIA_KEEP_TEST_EVIDENCE !== '1') {
-  try { await rmdir(evidenceDirectory); }
-  catch (error) { if (error?.code !== 'ENOTEMPTY' && error?.code !== 'ENOENT') throw error; }
-}
 if (result.signal) process.stderr.write(`Smoke child terminated by signal ${result.signal}.\n`);
 process.exitCode = result.code !== 0 ? result.code : pruneResult.code;

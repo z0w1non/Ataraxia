@@ -852,6 +852,8 @@ export function createSessionSnapshotStore({
     const oldMetadata = structuredClone(sessionMetadata);
     const restoredMetadata = structuredClone(sessionMetadata);
     const manifest = snapshot.manifest;
+    if (manifest.session_rag_settings != null) restoredMetadata.rag_settings = structuredClone(manifest.session_rag_settings);
+    else delete restoredMetadata.rag_settings;
     Object.assign(restoredMetadata, {
       common_prompt: manifest.session_common_prompt,
       project_common_prompt_snapshot: manifest.project_common_prompt,

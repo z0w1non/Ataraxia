@@ -3,11 +3,18 @@ import { getExpectedCoreWorkflowRoles } from './core-workflow-intent.js';
 const normalizeCorpusText = (value) => typeof value === 'string'
   ? value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase() : '';
 
-// Keep the reviewed fields and their order stable for evidence hashes.
+function canonicalReviewValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalReviewValue);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalReviewValue(value[key])]));
+  }
+  return value;
+}
+
+// Review metadata is checked separately; bind all input and scoring fields to the evidence.
 export function coreWorkflowReviewPayload(item) {
-  return JSON.stringify({ id: item.id, split: item.split, language: item.language, intent: item.intent,
-    goal: item.goal, expected_roles: item.expected_roles, hint_roles: item.hint_roles ?? [],
-    semantic_category: item.semantic_category, author: item.author });
+  const { independent_review, ...reviewedCase } = item;
+  return JSON.stringify(canonicalReviewValue(reviewedCase));
 }
 
 export function validateCoreWorkflowReviewEvidence(corpus, reviews, hashText) {
@@ -88,6 +95,9 @@ export function validateCoreWorkflowCorpus(corpus) {
   if (!cases.some(({ split }) => split === 'held_out')) return;
   const development = cases.filter(({ split }) => split === 'development');
   const holdout = cases.filter(({ split }) => split === 'held_out');
+  if (!development.length) {
+    throw new TypeError('Core holdout requires a development corpus for overlap checks.');
+  }
   if ([...development, ...holdout].some((item) => !normalizeCorpusText(item.semantic_category))) {
     throw new TypeError('Core holdout requires a semantic category for every development and holdout case.');
   }
@@ -115,13 +125,22 @@ function groupResults(cases, key) {
   }));
 }
 
-export function measureCoreWorkflowBenchmark(benchmark, { classifyRoles = getExpectedCoreWorkflowRoles } = {}) {
+export function measureCoreWorkflowBenchmark(benchmark, { availableRoles, classifyRoles = getExpectedCoreWorkflowRoles } = {}) {
   validateBenchmark(benchmark);
-  const availableRoles = [...new Set(benchmark.cases.flatMap((item) => item.expected_roles))];
+  if (!Array.isArray(availableRoles) || !availableRoles.length
+      || availableRoles.some((role) => typeof role !== 'string' || !role.trim())
+      || new Set(availableRoles).size !== availableRoles.length
+      || benchmark.cases.some((item) => [...item.expected_roles, ...(item.hint_roles ?? [])]
+        .some((role) => !availableRoles.includes(role)))) {
+    throw new TypeError('Core benchmark requires the available workflow role catalog.');
+  }
   const results = benchmark.cases.map((item) => {
     const expected = item.hint_roles ?? item.expected_roles;
     const delegated = expected.length === 0;
     const actual = classifyRoles(item.goal, availableRoles);
+    if (!Array.isArray(actual) || actual.some((role) => !availableRoles.includes(role))) {
+      throw new TypeError('Core benchmark classifier returned invalid workflow roles.');
+    }
     const matched = !delegated && Array.isArray(actual) && expected.length === actual.length && expected.every((role, index) => role === actual[index]);
     return { ...item, hint_mode: delegated ? 'delegated_to_core' : 'mechanically_hinted', expected_hint_roles: expected, actual_hint_roles: actual, matched, matches: matched };
   });
@@ -138,5 +157,35 @@ export function measureCoreWorkflowBenchmark(benchmark, { classifyRoles = getExp
     by_intent: groupResults(measured, 'intent'),
     mismatches: measured.filter((item) => !item.matched).map(({ id, split, language, intent, expected_hint_roles, actual_hint_roles }) => ({ id, split, language, intent, expected_hint_roles, actual_hint_roles })),
     cases: results,
+  };
+}
+
+// 委譲ケースを一致率の分母から除き、ファイル別の出所を保持する。
+export function measureCoreWorkflowCorpus(corpus, options) {
+  validateCoreWorkflowCorpus(corpus);
+  const reports = corpus.map(({ name, benchmark }) => ({
+    name, report: measureCoreWorkflowBenchmark(benchmark, options),
+  }));
+  const cases = reports.flatMap(({ name, report }) => report.cases.map((item) => ({ ...item, benchmark: name })));
+  const measured = cases.filter(({ hint_mode }) => hint_mode === 'mechanically_hinted');
+  const delegated = cases.filter(({ hint_mode }) => hint_mode === 'delegated_to_core');
+  const matched = measured.filter(({ matched: result }) => result).length;
+  return {
+    metric_scope: '開発・保留集合の決定的ヒント一致。Core委譲と実モデルの品質は別評価。',
+    mechanical_hint_coverage: { matched, total: measured.length,
+      accuracy_percent: measured.length ? percent(matched, measured.length) : null },
+    delegated_to_core: { count: delegated.length, cases: delegated.map(({ benchmark, id, expected_roles }) =>
+      ({ benchmark, id, expected_task_roles: expected_roles })) },
+    by_split: groupResults(measured, 'split'),
+    by_language: groupResults(measured, 'language'),
+    by_intent: groupResults(measured, 'intent'),
+    mismatches: measured.filter(({ matched: result }) => !result)
+      .map(({ benchmark, id, split, language, intent, expected_hint_roles, actual_hint_roles }) =>
+        ({ benchmark, id, split, language, intent, expected_hint_roles, actual_hint_roles })),
+    benchmarks: reports.map(({ name, report }) => ({ name, case_count: report.cases.length,
+      mechanical_hint_coverage: { ...report.mechanical_hint_coverage,
+        accuracy_percent: report.mechanical_hint_coverage.total ? report.mechanical_hint_coverage.accuracy_percent : null },
+      delegated_count: report.delegated_to_core.count })),
+    cases,
   };
 }

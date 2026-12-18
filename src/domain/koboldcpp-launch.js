@@ -1,4 +1,5 @@
-const managedFlags = new Set(['model', 'port', 'contextsize', 'transcribemodel', 'whispermodel', 'embeddingsmodel']);
+export const isManagedKoboldCppFlag = name => ['model', 'host', 'port', 'contextsize', 'transcribemodel', 'whispermodel', 'embeddingsmodel',
+  'routermode', 'autoswapmode', 'rpcmode'].includes(name.toLowerCase());
 
 function resolveModelFile(modelDirectory, configuredName, extensions, label, pathApi) {
   if (typeof configuredName !== 'string' || !configuredName.trim()) throw new TypeError(`${label} model file is required.`);
@@ -22,6 +23,7 @@ export function createKoboldCppLaunchPlan({ settings, executablePath, modelDirec
     throw new TypeError('KoboldCpp launch planning requires a path adapter.');
   }
   if (!settings?.server || !Number.isSafeInteger(settings.server.port) || settings.server.port < 1 || settings.server.port > 65535) throw new TypeError('KoboldCpp loopback server port is invalid.');
+  if (settings.server.host !== undefined && settings.server.host !== '127.0.0.1') throw new TypeError('KoboldCpp server must bind to IPv4 loopback.');
   if (typeof executablePath !== 'string' || !pathApi.isAbsolute(executablePath)) throw new TypeError('KoboldCpp executable path must be absolute.');
   if (typeof modelDirectory !== 'string' || !pathApi.isAbsolute(modelDirectory)) throw new TypeError('KoboldCpp model directory must be absolute.');
   const modelPath = resolveModelFile(modelDirectory, settings.paths?.model_file, ['.gguf'], 'Main', pathApi);
@@ -39,7 +41,7 @@ export function createKoboldCppLaunchPlan({ settings, executablePath, modelDirec
   let jinjaConfigured = false;
   for (const parameter of settings.startup_parameters) {
     if (!parameter || typeof parameter.name !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]*$/u.test(parameter.name)
-        || managedFlags.has(parameter.name.toLowerCase())) throw new TypeError('KoboldCpp startup parameter is invalid or managed by shared settings.');
+        || isManagedKoboldCppFlag(parameter.name)) throw new TypeError('KoboldCpp startup parameter is invalid or managed by shared settings.');
     if (['jinja', 'jinja_kwargs', 'jinja-kwargs', 'jinjathink'].includes(parameter.name)) jinjaConfigured = true;
     args.push(`--${parameter.name}`);
     if (Object.hasOwn(parameter, 'value')) {
@@ -48,6 +50,7 @@ export function createKoboldCppLaunchPlan({ settings, executablePath, modelDirec
       args.push(typeof value === 'boolean' ? String(value) : String(value));
     }
   }
+  args.push('--host', '127.0.0.1');
   if (!jinjaConfigured) args.push('--jinja');
   return Object.freeze({ executablePath, args: Object.freeze(args), cwd: pathApi.dirname(executablePath), host: '127.0.0.1', port: settings.server.port });
 }

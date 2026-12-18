@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises';
 import { writeSync } from 'node:fs';
 import { createConversationImportFileAdapter } from '../src/electron/conversation-import-file-adapter.js';
 import { createMstyPromptLibraryFileAdapter } from '../src/electron/msty-prompt-library-file-adapter.js';
+import { createGuiBackgroundPicker } from '../src/electron/gui-background-picker.js';
 import { confirmPendingQueueDiscard } from '../src/electron/pending-queue-close-confirmation.js';
 import { createNodeFileSystemAdapter } from '../src/platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
@@ -46,6 +47,19 @@ try {
   report({ event: 'directory-selected', ...await library.selectAndRead() });
   report({ event: 'open-directory-cancel' });
   report({ event: 'directory-canceled', value: await library.selectAndRead() });
+  const backgroundDialog = { showOpenDialog: (parent, options) => dialog.showOpenDialog(parent, {
+    ...options, defaultPath: path.join(root, options.properties.includes('openDirectory') ? 'library' : 'synthetic.png'),
+  }) };
+  const background = createGuiBackgroundPicker({ dialog: backgroundDialog, getMainWindow: () => window, realpath: fs.realpath });
+  report({ event: 'open-background-file-select' });
+  report({ event: 'background-file-selected', names: (await background.selectFiles()).map((file) => path.basename(file)) });
+  report({ event: 'open-background-file-cancel' });
+  report({ event: 'background-file-canceled', value: await background.selectFiles() });
+  report({ event: 'open-background-directory-select' });
+  const folder = await background.selectFolder();
+  report({ event: 'background-directory-selected', name: folder ? path.basename(folder) : '' });
+  report({ event: 'open-background-directory-cancel' });
+  report({ event: 'background-directory-canceled', value: await background.selectFolder() });
   }
   window.destroy();
   app.quit();

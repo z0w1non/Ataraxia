@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "candidate-botanical-01",
+      "author": "Codex",
+      "semantic_category": "botanical-seed-storage",
+      "language": "ja",
+      "intent": "information",
+      "goal": "植物園の種子庫で、乾燥後の種子を低温で保存する理由を調べ、出典を添えて説明してください。",
+      "expected_roles": ["researcher"]
+    },
+    {
+      "id": "candidate-botanical-02",
+      "author": "Codex",
+      "semantic_category": "botanical-seed-storage",
+      "language": "en",
+      "intent": "information",
+      "goal": "Explain why a botanical seed bank stores dried seeds at low temperatures, with sources.",
+      "expected_roles": ["researcher"]
+    },
+    {
+      "id": "candidate-library-01",
+      "author": "Codex",
+      "semantic_category": "mobile-library-schedule",
+      "language": "ja",
+      "intent": "plan",
+      "goal": "移動図書館の車両が一台増えます。来月の巡回開始に向けて、停留所の調整から試走までの準備計画を作ってください。",
+      "expected_roles": ["planner"]
+    },
+    {
+      "id": "candidate-library-02",
+      "author": "Codex",
+      "semantic_category": "mobile-library-schedule",
+      "language": "en",
+      "intent": "plan",
+      "goal": "Prepare a four-week launch plan for a mobile library adding a second vehicle, from stop coordination to the trial run.",
+      "expected_roles": ["planner"]
+    },
+    {
+      "id": "candidate-museum-01",
+      "author": "Codex",
+      "semantic_category": "museum-caption-accessibility",
+      "language": "ja",
+      "intent": "impact_review",
+      "goal": "博物館が展示ラベルを紙から音声案内にも対応する方式へ変えます。来館者、案内員、資料管理担当への影響を評価してください。",
+      "expected_roles": ["impact_reviewer"]
+    },
+    {
+      "id": "candidate-museum-02",
+      "author": "Codex",
+      "semantic_category": "museum-caption-accessibility",
+      "language": "en",
+      "intent": "impact_review",
+      "goal": "A museum will add audio to its exhibit labels. Assess the consequences for visitors, gallery attendants, and collection staff before the decision.",
+      "expected_roles": ["impact_reviewer"]
+    },
+    {
+      "id": "candidate-archive-01",
+      "author": "Codex",
+      "semantic_category": "archive-inventory-review",
+      "language": "ja",
+      "intent": "review",
+      "goal": "資料館の仮目録に「受入番号が空の項目が3件、同じ番号の項目が2件」とあります。目録の問題点をレビューしてください。目録は変更しないでください。",
+      "expected_roles": ["reviewer"]
+    },
+    {
+      "id": "candidate-archive-02",
+      "author": "Codex",
+      "semantic_category": "archive-inventory-review",
+      "language": "en",
+      "intent": "review",
+      "goal": "Review this archive inventory summary: three entries lack accession numbers and two share a number. Identify issues without editing the catalog.",
+      "expected_roles": ["reviewer"]
+    },
+    {
+      "id": "candidate-festival-01",
+      "author": "Codex",
+      "semantic_category": "festival-ticket-privacy",
+      "language": "ja",
+      "intent": "security_review",
+      "goal": "地域祭りの受付案には「来場者名簿を全スタッフが共有端末から閲覧できる」とあります。個人情報保護の観点でリスクを監査してください。案は変更しないでください。",
+      "expected_roles": ["security_reviewer"]
+    },
+    {
+      "id": "candidate-festival-02",
+      "author": "Codex",
+      "semantic_category": "festival-ticket-privacy",
+      "language": "en",
+      "intent": "security_review",
+      "goal": "Audit the privacy risk in this festival check-in proposal: every volunteer can view the full attendee list from a shared terminal. Do not change the proposal.",
+      "expected_roles": ["security_reviewer"]
+    },
+    {
+      "id": "candidate-harvest-01",
+      "author": "Codex",
+      "semantic_category": "harvest-weight-calculation",
+      "language": "ja",
+      "intent": "verification",
+      "goal": "収穫記録の集計は12箱を各8kg、別に4kgとして合計100kgとしています。計算を検証し、確認した式を示してください。",
+      "expected_roles": ["verifier"]
+    },
+    {
+      "id": "candidate-harvest-02",
+      "author": "Codex",
+      "semantic_category": "harvest-weight-calculation",
+      "language": "en",
+      "intent": "verification",
+      "goal": "Verify the harvest tally: 12 crates at 8 kg each plus 4 kg is reported as 100 kg. Show the calculation you checked.",
+      "expected_roles": ["verifier"]
+    }
+  ]
+}

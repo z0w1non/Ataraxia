@@ -28,6 +28,7 @@ function leafPaths(value, prefix = '', result = []) {
 test('初期設定の全項目が意味に沿った設定画面の入力経路へ接続される', () => {
   const covered = new Set([...html.matchAll(/data-config-path="([^"]+)"/gu)].map((match) => match[1]));
   for (const pathValue of ['gui.theme', 'gui.font_scale', 'gui.conversation_width', 'gui.reduce_motion', 'gui.auto_scroll',
+    'gui.background_image', 'gui.background_folders',
     'integrations.web_search.enabled', 'integrations.web_search.endpoint', 'integrations.web_search.maximum_results', 'integrations.mcp_servers', 'integrations.openapi_servers',
     'core_workflow_enabled']) covered.add(pathValue);
   // KoboldCppは汎用config入力ではなく、検証・保存を備える専用モデル設定フォームで編集する。
@@ -82,7 +83,7 @@ test('初期設定の全項目が意味に沿った設定画面の入力経路�
     if (leaf.startsWith('koboldcpp.')) continue;
     assert.equal(covered.has(leaf), true, `Missing GUI setting: ${leaf}`);
   }
-  assert.deepEqual(Object.keys(defaults.gui).sort(), ['auto_scroll', 'conversation_width', 'font_scale', 'recent_sessions_max', 'reduce_motion', 'theme'].sort());
+  assert.deepEqual(Object.keys(defaults.gui).sort(), ['auto_scroll', 'background_folders', 'background_image', 'conversation_width', 'font_scale', 'recent_sessions_max', 'reduce_motion', 'theme'].sort());
   assert.deepEqual(Object.keys(defaults.integrations).sort(), ['mcp_servers', 'openapi_servers', 'web_search'].sort());
   for (const legacyKey of ['gui_theme', 'gui_font_scale', 'gui_conversation_width', 'gui_reduce_motion', 'gui_auto_scroll',
     'web_search', 'mcp_servers', 'openapi_servers']) assert.equal(Object.hasOwn(defaults, legacyKey), false, `Legacy config key remains: ${legacyKey}`);

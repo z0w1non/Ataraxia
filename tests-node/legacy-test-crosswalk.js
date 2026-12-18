@@ -3,6 +3,96 @@ import path from 'node:path';
 
 const states = new Set(['unreviewed', 'partial', 'covered', 'retired']);
 
+// 台帳の証拠は実際にその入口から実行される検査に結び付ける。
+const smokeRoutes = {
+  'smoke:electron': {
+    script: 'node tests-node/run-smoke-and-prune.js run-electron-gui-smoke.js',
+    sources: ['src/electron/main.js', 'tests-node/electron/gui-smoke-report.js'],
+  },
+  'smoke:packaged-electron': {
+    script: 'node tests-node/run-smoke-and-prune.js run-packaged-electron-smoke.js',
+    sources: ['src/electron/main.js', 'tests-node/run-packaged-electron-smoke.js'],
+  },
+  'smoke:audio-transcription-loopback': {
+    script: 'node tests-node/run-smoke-and-prune.js run-audio-transcription-loopback-smoke.js',
+    sources: ['tests-node/run-audio-transcription-loopback-smoke.js'],
+  },
+  'smoke:node-cli-workflow-loopback': {
+    script: 'node tests-node/run-smoke-and-prune.js run-node-cli-workflow-loopback-smoke.js',
+    sources: ['tests-node/run-node-cli-workflow-loopback-smoke.js'],
+  },
+  'integration:native-picker': {
+    script: 'node tests-node/run-native-picker-smoke.js',
+    sources: ['tests-node/native-picker-probe.js'],
+  },
+  'integration:native-confirmation': {
+    script: 'node tests-node/run-native-picker-smoke.js --confirmation',
+    sources: ['tests-node/native-picker-evidence.js'],
+  },
+};
+
+export function isRegisteredLegacySmokeRoute(scripts, command, source) {
+  const route = Object.hasOwn(smokeRoutes, command) ? smokeRoutes[command] : null;
+  return Boolean(route && scripts?.[command] === route.script && route.sources.includes(source));
+}
+
+// 宣言位置だけを調べるため、コメントと文字列内の文字を同じ長さの空白に置き換える。
+function maskNonCode(source) {
+  let result = '';
+  let state = 'code';
+  let regexClass = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    const next = source[index + 1];
+    const blank = (value) => value === '\n' || value === '\r' ? value : ' ';
+    if (state === 'code') {
+      if (char === '/' && next === '/') { state = 'line'; result += '  '; index += 1; }
+      else if (char === '/' && next === '*') { state = 'block'; result += '  '; index += 1; }
+      else if (char === '/' && /(?:^|[=(:,!\[\{;?&|>]|\b(?:return|throw|case))\s*$/u.test(result.slice(-40))) {
+        state = 'regex'; regexClass = false; result += ' ';
+      }
+      else if (char === "'" || char === '"' || char === '`') { state = char; result += ' '; }
+      else result += char;
+    } else if (state === 'line') {
+      result += blank(char);
+      if (char === '\n' || char === '\r') state = 'code';
+    } else if (state === 'block') {
+      if (char === '*' && next === '/') { result += '  '; index += 1; state = 'code'; }
+      else result += blank(char);
+    } else if (state === 'regex') {
+      result += blank(char);
+      if (char === '\\' && next !== undefined) { result += blank(next); index += 1; }
+      else if (char === '[') regexClass = true;
+      else if (char === ']') regexClass = false;
+      else if (char === '/' && !regexClass) state = 'code';
+      else if (char === '\n' || char === '\r') state = 'code';
+    } else if (char === '\\') {
+      result += blank(char);
+      if (next !== undefined) { result += blank(next); index += 1; }
+    } else {
+      result += blank(char);
+      if (char === state) state = 'code';
+    }
+  }
+  return result;
+}
+
+export function hasActiveLegacyTestDeclaration(source, title) {
+  if (typeof source !== 'string' || typeof title !== 'string' || !title) return false;
+  const code = maskNonCode(source);
+  const escapedTitle = title.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const declaration = new RegExp(`^test\\(\\s*(['"])${escapedTitle}\\1\\s*,\\s*`, 'u');
+  for (const match of code.matchAll(/^[\t ]*test\(/gmu)) {
+    const start = match.index + match[0].indexOf('test(');
+    const found = declaration.exec(source.slice(start));
+    if (!found) continue;
+    const options = /^\{([^{}]*)\}/u.exec(source.slice(start + found[0].length));
+    if (options && /\b(?:skip|todo)\s*:\s*(?:true\b|['"])/u.test(options[1])) continue;
+    return true;
+  }
+  return false;
+}
+
 export function readLegacyCases(source) {
   if (typeof source !== 'string') throw new TypeError('Legacy test source must be text.');
   const cases = [];
@@ -60,9 +150,8 @@ export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRo
         throw new TypeError(`${expectedId} target test path escapes the repository.`);
       }
       const testSource = await readFile(absolutePath, 'utf8');
-      const escapedTitle = String(reference.title).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-      if (!new RegExp(`\\btest\\(\\s*['\"]${escapedTitle}['\"]`, 'u').test(testSource)) {
-        throw new TypeError(`${expectedId} target test title is absent: ${reference.title}`);
+      if (!hasActiveLegacyTestDeclaration(testSource, reference.title)) {
+        throw new TypeError(`${expectedId} target test declaration is absent or disabled: ${reference.title}`);
       }
     }
     for (const reference of smokeReferences) {
@@ -80,7 +169,7 @@ export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRo
         readFile(path.join(resolvedRoot, 'package.json'), 'utf8'), readFile(absolutePath, 'utf8'),
       ]);
       const packageJson = JSON.parse(packageText);
-      if (typeof packageJson.scripts?.[command[1]] !== 'string' || !smokeSource.includes(reference.gate)) {
+      if (!isRegisteredLegacySmokeRoute(packageJson.scripts, command[1], reference.path) || !smokeSource.includes(reference.gate)) {
         throw new TypeError(`${expectedId} smoke command or gate is not registered in the current source.`);
       }
     }

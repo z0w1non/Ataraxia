@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
+import { executeWindowShortcut } from '../../src/application/window-shortcut-application.js';
 
 const rendererUrl = new URL('../../src/electron/project-ui.js', import.meta.url);
 
@@ -43,7 +44,7 @@ test('Session保存成功とsidebar更新失敗を区別し、作成成功と一
   const harness = await createHarness();
   const result = await harness.create('Project', harness.trigger);
 
-  assert.equal(result, true);
+  assert.equal(result, harness.created);
   assert.equal(harness.sandbox.projectStatus.textContent, 'Session created. Could not load the session list.');
   assert.equal(harness.trigger.disabled, false);
 });
@@ -60,7 +61,7 @@ test('Session作成成功後の選択失敗をSession作成失敗として扱わ
   const harness = await createHarness({ selectionFailure: true });
   const result = await harness.create('Project', harness.trigger);
 
-  assert.equal(result, true);
+  assert.equal(result, harness.created);
   assert.equal(harness.sandbox.projectStatus.textContent,
     'Session was created, but it could not be selected.');
   assert.equal(harness.trigger.disabled, false);
@@ -73,4 +74,36 @@ test('Session保存自体の失敗だけを作成失敗として通知する', a
   assert.equal(result, false);
   assert.equal(harness.sandbox.projectStatus.textContent, 'Session creation failed.');
   assert.equal(harness.trigger.disabled, false);
+});
+
+test('新規Sessionのショートカット中に選択や下書きが変わっても別の入力を消さない', async () => {
+  const source = await readFile(rendererUrl, 'utf8');
+  const handler = source.match(/async function runWindowShortcut\(action\) \{[\s\S]*?\n\}/u)?.[0];
+  assert.ok(handler);
+  for (const scenario of ['switched', 'edited', 'selection-failed', 'normal', 'new-draft']) {
+    const original = { projectName: 'Project', id: 'old' };
+    const drafts = new Map([['old', 'confirmed draft']]);
+    const input = { value: 'confirmed draft', dispatchEvent() {}, focus() {} };
+    const sandbox = {
+      executeWindowShortcut, selectedSession: original, conversationRequest: input, Event,
+      getProjectRows: () => [{ hidden: false, dataset: { projectName: 'Project' }, querySelector: () => ({}) }],
+      setPrimaryView() {}, confirmDraftDiscard: async () => true,
+      sessionDraftStore: { get: (_, id) => drafts.get(id) ?? '', set: (_, id, value) => drafts.set(id, value) },
+      createProjectSession: async () => {
+        if (scenario === 'edited') { drafts.set('old', 'edited draft'); input.value = 'edited draft'; }
+        if (scenario === 'switched') { sandbox.selectedSession = { projectName: 'Other', id: 'other' }; input.value = 'other draft'; }
+        if (scenario === 'normal') { sandbox.selectedSession = { projectName: 'Project', id: 'new' }; input.value = ''; }
+        if (scenario === 'new-draft') { sandbox.selectedSession = { projectName: 'Project', id: 'new' }; input.value = 'new draft'; }
+        return { id: 'new' };
+      },
+      projectStatus: {}, translate: (value) => value,
+    };
+    vm.runInNewContext(`${handler}\nglobalThis.run = runWindowShortcut;`, sandbox);
+    await sandbox.run('new_session');
+    if (scenario === 'normal' || scenario === 'new-draft') assert.equal(drafts.get('old'), '', scenario);
+    else assert.equal(drafts.get('old'), scenario === 'edited' ? 'edited draft' : 'confirmed draft', scenario);
+    if (scenario === 'switched') assert.equal(input.value, 'other draft');
+    if (scenario === 'edited') assert.equal(input.value, 'edited draft');
+    if (scenario === 'new-draft') assert.equal(input.value, 'new draft');
+  }
 });

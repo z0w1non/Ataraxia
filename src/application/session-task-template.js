@@ -53,6 +53,9 @@ export function createSessionTaskTemplate({ sessionId, workspaceDirectory, roleC
     throw new TypeError('Session task creation requires a valid ID and workspace path.');
   }
   const roles = createSessionTaskRoleDefinitions({ roleContracts, locale });
+  if (!roles.some((role) => role.id === 'core')) {
+    throw new TypeError('Session task creation requires the core role for the initial workflow stage.');
+  }
   return {
     name: sessionId,
     goal: '',

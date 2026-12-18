@@ -3,21 +3,23 @@ import process from 'node:process';
 import { TextDecoder } from 'node:util';
 import { createNodePathAdapter } from './node-path-adapter.js';
 import { createProcessTreeTerminator } from './process-tree-termination.js';
+import { createBackgroundProcessOptions } from './background-process-options.js';
 
 const maximumLineBytes = 1_048_576;
-const baseEnvironmentNames = ['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE',
+const windowsEnvironmentNames = ['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE',
   'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA'];
+const posixEnvironmentNames = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE'];
 
 function abortError() { return Object.assign(new Error('MCP stdio operation was cancelled.'), { name: 'AbortError' }); }
 
 function makeLineFailure(message) { return Object.assign(new Error(message), { code: 'MCP_STDIO_PROCESS_INVALID' }); }
 
-function buildEnvironment(readEnvironment, additionalEnvironment) {
+function buildEnvironment(readEnvironment, additionalEnvironment, platform) {
   if (!additionalEnvironment || typeof additionalEnvironment !== 'object' || Array.isArray(additionalEnvironment)
       || Object.keys(additionalEnvironment).length > 16) throw makeLineFailure('MCP stdio additional environment is invalid.');
   const environment = {};
   const keys = new Set();
-  for (const name of baseEnvironmentNames) {
+  for (const name of platform === 'win32' ? windowsEnvironmentNames : posixEnvironmentNames) {
     const value = readEnvironment(name);
     if (typeof value === 'string' && value.length && !value.includes('\0')) {
       environment[name] = value;
@@ -65,13 +67,12 @@ export function createMcpStdioProcessPort({ spawnProcess = spawn, readEnvironmen
       throw makeLineFailure('MCP stdio process start information is invalid.');
     }
     if (signal?.aborted) throw abortError();
-    const env = buildEnvironment(readEnvironment, additionalEnvironment);
+    const env = buildEnvironment(readEnvironment, additionalEnvironment, platform);
     let child;
     try {
-      child = spawnProcess(command.executable, [...command.arguments], {
-        cwd: workingDirectory, env, shell: false, windowsHide: true,
-        detached: platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
-      });
+      child = spawnProcess(command.executable, [...command.arguments], createBackgroundProcessOptions({
+        platform, cwd: workingDirectory, env, stdio: ['pipe', 'pipe', 'pipe'],
+      }));
     } catch { throw Object.assign(new Error('MCP stdio server process could not be started.'), { code: 'PROCESS_START_FAILED' }); }
     await new Promise((resolve, reject) => {
       const onSpawn = () => { cleanup(); resolve(); };

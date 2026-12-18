@@ -5,10 +5,13 @@ import { writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRunningProcess } from './support/process-running.js';
 import { createKoboldCppProcessApplication } from '../src/application/koboldcpp-process-application.js';
 import { createRoleExecutionApplication } from '../src/application/role-execution-application.js';
 import { createCompletionHttpAdapter } from '../src/platform/completion-http-adapter.js';
 import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-port.js';
+import { createPlatformBackgroundSpawn } from '../src/platform/background-process-spawn.js';
+import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
@@ -78,6 +81,7 @@ let descendantStopped = false;
 let listenerClosed = false;
 const requests = [];
 let failure;
+let windowsLauncherResolved = false;
 
 async function fetchLoopback(...args) {
   try {
@@ -91,8 +95,7 @@ async function fetchLoopback(...args) {
 }
 
 function isProcessRunning(pid) {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { if (error?.code === 'ESRCH') return false; return true; }
+  return isRunningProcess(pid);
 }
 
 async function waitForProcessState(pid, running, timeoutMs = 5000) {
@@ -114,7 +117,17 @@ try {
   portNumber = address.port;
   await new Promise((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
 
-  const processPort = createKoboldCppProcessPort({ fetchImpl: fetchLoopback });
+  const processPort = createKoboldCppProcessPort({ fetchImpl: fetchLoopback,
+    spawnImpl: createPlatformBackgroundSpawn({ platform: process.platform,
+      resolveWindowsLauncher: () => {
+        const launcher = buildWindowsHiddenConsoleLauncher({
+          outputPath: path.join(repositoryRoot, 'runtime', 'windows', 'hidden-console-launcher.exe'),
+        });
+        windowsLauncherResolved = true;
+        return launcher;
+      },
+    }),
+  });
   const application = createKoboldCppProcessApplication({
     pathApi: path,
     getInstallation: async () => ({ executablePath: process.execPath }),
@@ -134,6 +147,7 @@ try {
   });
 
   const start = await application.start();
+  assert.equal(windowsLauncherResolved, process.platform === 'win32', 'launch strategy must match the platform');
   started = start.state === 'running' && start.pid === child?.pid && start.port === portNumber;
   assert.equal(started, true, 'application must report ready only after the child process responds');
   const response = await fetchLoopback(`http://127.0.0.1:${portNumber}/api/v1/model`, {
@@ -191,6 +205,11 @@ try {
   assert.ok(requests.some((entry) => entry.status === 200), 'readiness endpoint must return HTTP 200');
   assert.equal(requests.at(-1).error_code, 'ECONNREFUSED', 'the stopped child must refuse new loopback connections');
   assert.deepEqual(logs.map(({ event }) => event), ['koboldcpp-ready', 'koboldcpp-exit', 'koboldcpp-stopped']);
+  assert.deepEqual(logs[0].readinessProbes.map(({ route, statusCode, outcome }) => ({ route, statusCode, outcome })), [
+    { route: '/api/extra/version', statusCode: 200, outcome: 'ready' },
+    { route: '/api/v1/model', statusCode: 200, outcome: 'ready' },
+  ]);
+  assert.ok(logs[0].readinessProbes.every(({ elapsedMs }) => Number.isSafeInteger(elapsedMs) && elapsedMs >= 0));
 
   const failurePort = await choosePort();
   const timeoutLogs = [];
@@ -239,6 +258,8 @@ try {
   assert.equal(startupFailureLogged, true, 'readiness timeout must emit a sanitized startup failure event');
   const failureDiagnostic = timeoutLogs.find(({ event }) => event === 'koboldcpp-start-failed').startupFailure;
   assert.equal(failureDiagnostic.lastStage, 'model_loading', 'the last observed stage must cross the process boundary');
+  assert.ok(failureDiagnostic.readinessProbes?.some(({ route, outcome }) =>
+    route === '/api/v1/model' && outcome === 'invalid_response'), 'failed model readiness must retain the probe classification');
   assert.doesNotMatch(JSON.stringify(failureDiagnostic), /synthetic-private-path/u, 'diagnostics must not contain process output');
   assert.ok(readinessTimeoutElapsedMs >= 1000 && readinessTimeoutElapsedMs < 5000,
     'the readiness timeout must be measured and remain bounded');
@@ -279,6 +300,8 @@ const evidence = {
   result: failure ? 'fail' : 'pass',
   smoke_id: randomUUID(),
   runtime: process.version,
+  platform: process.platform,
+  windows_launcher_resolved: windowsLauncherResolved,
   host: '127.0.0.1',
   port: portNumber ?? null,
   child_pid: child?.pid ?? null,

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "source_file": "revised-2026-12.json",
+  "source_sha256": "729ac1486a6564820b039fb84d1ffecdfaca1708d5471c55077f053c014d0251",
+  "reviewer": "Codex 別コンテキスト読取エージェント /root/independent_review",
+  "scope": "候補の内容・言語・期待ロールと既存開発集合との意味的近接の読取レビュー。独立した人間や別モデルによる評価ではない。",
+  "decisions": [
+    { "id": "revised-tides-datum", "decision": "approved", "reason": "海図と検潮器の基準面差の説明。既存の月内潮位変動とは説明対象が異なる。" },
+    { "id": "revised-paper-fibers", "decision": "approved", "reason": "製本の紙目と開きやすさの因果を資料付きで説明する。既存とは説明対象が異なる。" },
+    { "id": "revised-bell-restoration", "decision": "approved", "reason": "検査から修理への順序と許可手続の並行性を計画する。既存の鐘の音響説明とは異なる。" },
+    { "id": "revised-ice-rink", "decision": "approved", "reason": "製氷、氷厚検査、再開の依存順序を計画する。既存の準備計画と対象工程が異なる。" },
+    { "id": "revised-water-allocation", "decision": "approved", "reason": "配水時刻変更の農家・運転員・職員への影響を評価する。保存期間変更の影響評価とは対象が異なる。" },
+    { "id": "revised-ferry-ramp", "decision": "approved", "reason": "勾配変更の利用者・係員・保守への影響を評価する。物理的アクセスが固有。" },
+    { "id": "revised-music-notation", "decision": "approved", "reason": "指揮と打楽器の反復回数の明示的な矛盾をレビューする。" },
+    { "id": "revised-evacuation-map", "decision": "deferred", "reason": "地図凡例と記号の既存課題に近く、意味的重複を十分排除できない。別題材に差し替えて再レビューする。" },
+    { "id": "revised-weather-station", "decision": "approved", "reason": "永続共有資格情報の不正アクセスと未知事項を評価する。既存のセッション固定や権限設定とは運用条件が異なる。" },
+    { "id": "revised-billing-meter", "decision": "approved", "reason": "保守端末からの校正値改変を監査する。既存の権限監査と改変対象が異なる。" },
+    { "id": "revised-tile-area", "decision": "approved", "reason": "面積差を単位面積で割ると88であり、提示値を検証する。" },
+    { "id": "revised-pipe-volume", "decision": "approved", "reason": "15×8は120 Lで提示値135 Lと異なる。流量積算の検証に該当する。" }
+  ]
+}

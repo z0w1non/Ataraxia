@@ -1,4 +1,8 @@
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
+
+export function isWorkflowWorkRoleId(id) {
+  return typeof id === 'string' && id.length > 0 && !internalRoleIds.has(id);
+}
 const stageIdPattern = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
 
 function invalid(message) {
@@ -33,7 +37,7 @@ function validateDynamicPlan(task, coreResult, maxWorkflowRoles) {
     throw invalid('Task role definitions and workflow stages are required.');
   }
   const availableRoles = new Set(task.roles
-    .filter((role) => role && typeof role.id === 'string' && !internalRoleIds.has(role.id))
+    .filter((role) => isWorkflowWorkRoleId(role?.id))
     .map((role) => role.id));
   const coreStages = task.workflow.stages.filter((stage) => stage?.id === 'Core' && stage.role === 'core');
   if (coreStages.length !== 1) throw invalid('Task must define exactly one reserved Core stage.');

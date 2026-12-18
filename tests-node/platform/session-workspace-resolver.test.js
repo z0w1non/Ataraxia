@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { createSessionWorkspaceResolver } from '../../src/platform/session-workspace-resolver.js';
 
-function setup({ linked = false, workingDirectory = 'workspace', platform = process.platform } = {}) {
+function setup({ linked = false, linkedSession = false, metadataId = 'session-a', workingDirectory = 'workspace', platform = process.platform } = {}) {
   const pathApi = createNodePathAdapter({ platform }).pathApi;
   const root = platform === 'linux' ? '/synthetic-projects' : path.resolve('synthetic-projects');
   const projectPath = pathApi.join(root, 'Research');
@@ -20,9 +20,10 @@ function setup({ linked = false, workingDirectory = 'workspace', platform = proc
     },
     async inspectPath(target) {
       if (!directories.has(target)) return null;
-      return { isDirectory: true, isFile: false, isSymbolicLink: linked && target === workspacePath };
+      return { isDirectory: true, isFile: false, isSymbolicLink: (linked && target === workspacePath)
+        || (linkedSession && target === sessionPath) };
     },
-    async readJson() { return { artifact_type: 'session', id: 'session-a', task_file: 'session-a.task.json' }; },
+    async readJson() { return { artifact_type: 'session', id: metadataId, task_file: 'session-a.task.json' }; },
   };
   const paths = {
     normalizeLegacySessionWorkspace: createNodePathAdapter({ platform }).normalizeLegacySessionWorkspace,
@@ -35,6 +36,15 @@ function setup({ linked = false, workingDirectory = 'workspace', platform = proc
   };
   return { resolver: createSessionWorkspaceResolver({ root, fileSystem, paths }), projectPath, sessionPath, workspacePath };
 }
+
+test('選択セッションと保存メタデータが異なる場合やリンクの場合は作業領域を返さない', async () => {
+  for (const [options, code] of [[{ metadataId: 'session-b' }, 'SESSION_METADATA_INVALID'],
+    [{ linkedSession: true }, 'UNSAFE_SESSION_PATH']]) {
+    const { resolver } = setup(options);
+    await assert.rejects(resolver({ projectName: 'Research', sessionId: 'session-a',
+      task: { working_directory: 'workspace' } }), { code });
+  }
+});
 
 test('resolves only a real relative workspace within the selected existing Session', async () => {
   const { resolver, workspacePath } = setup();

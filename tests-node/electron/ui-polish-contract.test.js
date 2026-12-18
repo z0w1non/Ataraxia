@@ -165,6 +165,18 @@ test('ツールチップはpointerover位置へ固定し、マウスに追従せ
   assert.equal(sharedTooltip.style.top, '90px');
   assert.equal(sharedTooltipContent.textContent, 'syntax help');
   assert.ok(windowListeners.has('scroll'), 'キーボード起動tooltipの画面内配置を維持してください');
+  documentListeners.get('focusin')({ target: trigger });
+  documentListeners.get('pointerout')({ target: trigger, relatedTarget: null });
+  assert.equal(sharedTooltip.hidden, false, 'ポインターが離れてもキーボードフォーカス中は説明を維持する');
+  documentListeners.get('focusout')({ target: trigger, relatedTarget: null });
+  assert.equal(sharedTooltip.hidden, true);
+  documentListeners.get('pointerover')({ target: trigger, clientX: 80, clientY: 80 });
+  documentListeners.get('focusin')({ target: trigger });
+  assert.equal(sharedTooltip.style.left, '90px', 'クリックによるフォーカスでもポインターの初期位置を保つ');
+  documentListeners.get('focusout')({ target: trigger, relatedTarget: null });
+  assert.equal(sharedTooltip.hidden, false, 'ポインターが対象上に残る間は説明を維持する');
+  documentListeners.get('pointerout')({ target: trigger, relatedTarget: null });
+  assert.equal(sharedTooltip.hidden, true);
 
   const textareaListeners = new Map();
   const textarea = { ...trigger, tagName: 'TEXTAREA', value: '',
@@ -244,7 +256,9 @@ test('メディア操作とコードコピーに用途の合う既存SVGを使�
     ['media-microphone-start', 'microphone'], ['media-microphone-stop', 'stop'], ['media-microphone-transcribe', 'audio-transcribe']]) {
     const tag = html.match(new RegExp(`<button\\b(?=[^>]*\\bid="${id}")[^>]*>`, 'u'))?.[0] ?? '';
     assert.match(tag, new RegExp(`data-icon="${icon}"`, 'u'));
-    assert.match(tag, /button-with-icon/u);
+    assert.match(tag, /icon-button/u);
+    assert.match(tag, /aria-label="[^"]+"/u);
+    assert.match(tag, /data-tooltip="[^"]+"/u);
   }
   assert.match(renderer, /button\.dataset\.icon\s*=\s*'copy'/u);
   for (const icon of ['copy', 'image-caption', 'audio-transcribe', 'microphone', 'stop']) {

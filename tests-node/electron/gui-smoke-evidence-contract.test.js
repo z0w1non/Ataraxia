@@ -1,3 +1,16 @@
+import { assessRowHoverEvidence } from '../../src/electron/gui-smoke-row-hover.js';
+test('合成設定保存失敗は再表示と永続値の確認を再起動スモークで要求する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /settingsSaveFailureVerified/u);
+  assert.match(main, /marker\.settingsSaveFailureVerified === true/u);
+  assert.match(main, /syntheticConfigSaveFailure/u);
+});
+test('行ホバーの証拠を GUI スモークの必須判定に含める', async () => {
+  const report = await readFile(new URL('./gui-smoke-report.js', import.meta.url), 'utf8');
+  const runner = await readFile(new URL('../run-electron-gui-smoke.js', import.meta.url), 'utf8');
+  assert.match(report, /projectSessionRowHover: result\.projectSessionRowHoverPassed === true/u);
+  assert.match(runner, /summary\.projectSessionRowHover !== true/u);
+});
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -110,7 +123,7 @@ test('起動引数のJSON設定は不正JSON・予約引数の拒否を共通ス
 
 test('プロジェクト名とリソース利用者IDの不正入力を保存せず復元する', () => {
   const flow = inspectApplicationConfiguration.toString();
-  for (const fragment of ['invalidIdentifierRejected', '../synthetic', 'config-project-name', 'config-resources-user']) {
+  for (const fragment of ['invalidIdentifierRejected', '../synthetic', 'config-project-name', 'config-resources-user', 'config-resources-root']) {
     assert.ok(flow.includes(fragment), fragment);
   }
 });
@@ -205,7 +218,7 @@ test('GUI smoke failure evidence identifies focus destination and splits keyboar
     'emoji picker failures must distinguish access, insertion, and accidental submission');
   assert.match(main, /composerGroup: await mainWindow\.webContents\.executeJavaScript/u,
     'composer grouping failure must include the live DOM group diagnostics');
-  assert.match(main, /emojiIconMask\.includes\('emoji-picker\.svg'\)/u,
+  assert.match(inspectEmojiPickerOperations.toString(), /\(mask\.maskImage \|\| mask\.webkitMaskImage \|\| ''\)\.includes\('emoji-picker\.svg'\)/u,
     'shared SVG mask iconの外観に合わせてemoji iconの読込を判定してください');
   assert.match(main, /targetKind: targetKind\(element\)/u,
     'native Tab移動先を利用者文字列なしの安定カテゴリで診断してください');
@@ -464,7 +477,9 @@ test('GUI smokeは動的なProjectアコーディオンを実クリックして�
 
 test('cross-locale operation ledgerは動的emojiと固定media checkboxをstable IDで対応付ける', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const keyDeclarations = [...main.matchAll(/const stableKeyFor\s*=\s*\(element\)([\s\S]{0,800}?);/gu)];
+  const audit = await readFile(new URL('../../src/electron/gui-smoke-operation-audit.js', import.meta.url), 'utf8');
+  const keyDeclarations = [...(audit + main.slice(main.indexOf('async function runGuiLocaleSmoke()')))
+    .matchAll(/const stableKeyFor\s*=\s*\(element\)([\s\S]{0,800}?);/gu)];
   assert.equal(keyDeclarations.length, 2);
   for (const [, implementation] of keyDeclarations) {
     assert.match(implementation, /element\.matches\('button\[data-emoji\]'\)[\s\S]{0,180}emoji:/u);
@@ -472,9 +487,9 @@ test('cross-locale operation ledgerは動的emojiと固定media checkboxをstabl
   }
 });
 
-test('Electron GUI smoke uses a measured 180-second deadline and terminates its child', () => {
-  assert.match(smokeRunner, /const guiSmokeOverallTimeoutMs = 180_000/u,
-    '全13の設定詳細を実測する追加時間を確保しつつ内部期限を180秒に制限してください');
+test('Electron GUI smoke uses a bounded deadline and terminates its child', () => {
+  assert.match(smokeRunner, /const guiSmokeOverallTimeoutMs = 220_000/u,
+    '全設定配置の明示監査を含む内部期限を220秒に制限してください');
   assert.match(smokeRunner, /child\.kill\(\);\s*reject\(new Error\(`Electron GUI smoke exceeded \$\{guiSmokeOverallTimeoutMs \/ 1000\} seconds/u,
     '上限を超えたらElectron childを停止し診断付きで失敗させてください');
   assert.match(smokeRunner, /ATARAXIA_GUI_SMOKE_TRACE:\s*'1'/u,
@@ -504,7 +519,7 @@ test('English locale progress checkpoints identify the last interaction group wi
 });
 
 test('操作到達率はfocusだけを数えずclick・input・changeを要求する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../../src/electron/gui-smoke-operation-audit.js', import.meta.url), 'utf8');
   assert.match(main, /const operationEvents = new Set\(\['click', 'input', 'change'\]\)/u);
   assert.match(main, /control\.events\.some\(\(event\) => operationEvents\.has\(event\)\)/u);
   assert.match(main, /'summary:'\s*\+\s*\(element\.closest\('details'\)\?\.id\s*\|\|\s*'unidentified'\)/u,
@@ -515,8 +530,10 @@ test('操作到達率はfocusだけを数えずclick・input・changeを要求�
 
 test('read-only表示検証は操作eventと分け、passした安定assertionだけを台帳へ記録する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  assert.equal((main.match(/window\.__ataraxiaGuiSmokeMarkInspected\s*=\s*\(selector, assertionId, passed\)/gu) ?? []).length, 2);
-  assert.match(main, /passed\s*!==\s*true[\s\S]{0,180}throw new Error\('GUI smoke inspection/u);
+  const audit = await readFile(new URL('../../src/electron/gui-smoke-operation-audit.js', import.meta.url), 'utf8');
+  assert.match(main, /installGuiSmokeOperationAudit\.toString\(\)/u);
+  assert.match(audit, /window\.__ataraxiaGuiSmokeMarkInspected\s*=\s*\(selector, assertionId, passed\)/u);
+  assert.match(audit, /passed\s*!==\s*true[\s\S]{0,180}throw new Error\('GUI smoke inspection/u);
   for (const id of ['mcp-resource-preview-readonly-content', 'mcp-prompt-preview-readonly-content']) {
     assert.ok(main.includes(`window.__ataraxiaGuiSmokeMarkInspected(resourcePreview, '${id}', mcpResource`)
       || main.includes(`window.__ataraxiaGuiSmokeMarkInspected(promptPreview, '${id}', mcpPrompt`)
@@ -532,7 +549,8 @@ test('未操作要素は非表示・切離しの理由をMainとEnglish Renderer
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const localeStart = main.indexOf('async function runGuiLocaleSmoke()');
   assert.ok(localeStart >= 0);
-  const mainTracker = main.slice(0, localeStart);
+  const mainTracker = await readFile(new URL('../../src/electron/gui-smoke-operation-audit.js', import.meta.url), 'utf8');
+  assert.match(main.slice(0, localeStart), /installGuiSmokeOperationAudit\.toString\(\)/u);
   const localeTracker = main.slice(localeStart);
   for (const [label, source] of [['Main', mainTracker], ['English Renderer', localeTracker]]) {
     assert.match(source, /const stableKeyFor\s*=\s*\(element\)\s*=>\s*element\.id\s*\?\s*'id:'\s*\+\s*element\.id/u,
@@ -581,7 +599,7 @@ test('キーボード説明はHelpメニューからモーダルを開閉する'
   const probe = await readFile(new URL('../../src/electron/gui-smoke-keyboard-shortcuts.js', import.meta.url), 'utf8');
   assert.match(main, /englishMenu \? 'Help' : 'ヘルプ'[\s\S]{0,450}id: 'keyboard-shortcuts'[\s\S]{0,220}webContents\.send\('ataraxia:menu:keyboard-shortcuts'\)/u);
   assert.match(main, /inspectKeyboardShortcutsDialog\.toString\(\)/u);
-  assert.match(probe, /const dialog = document\.querySelector\('#keyboard-shortcuts-dialog'\);[\s\S]{0,240}dialog\.close\(\)/u);
+  assert.match(probe, /const close = document\.querySelector\('#keyboard-shortcuts-close'\);[\s\S]{0,100}close\?\.click\(\)/u);
   assert.match(probe, /dialog\.open && dialog\.matches\(':modal'\)/u);
 });
 
@@ -590,7 +608,7 @@ test('モーダルのツールチップ検査は表示・非表示で共有し�
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const probe = await readFile(new URL('../../src/electron/gui-smoke-keyboard-shortcuts.js', import.meta.url), 'utf8');
   assert.equal([...main.matchAll(/inspectModalTooltip\.toString\(\)/gu)].length, 2);
-  assert.match(probe, /dialog\.showModal\(\)[\s\S]*?dialog\.close\(\)/u);
+  assert.match(probe, /dialog\.showModal\(\)[\s\S]*?trigger\.click\(\)/u);
   const originalDocument = globalThis.document;
   const originalPointerEvent = globalThis.PointerEvent;
   let open = false;
@@ -599,7 +617,8 @@ test('モーダルのツールチップ検査は表示・非表示で共有し�
   const attributes = new Map([['data-tooltip', 'Original help']]);
   const tooltip = { get hidden() { return !topLayer; }, matches: () => topLayer,
     get textContent() { return tooltipText; }, getBoundingClientRect: () => ({ width: 120 }) };
-  const trigger = { getAttribute: (key) => attributes.get(key) ?? null,
+  let closeClicks = 0;
+  const trigger = { click() { closeClicks += 1; open = false; }, getAttribute: (key) => attributes.get(key) ?? null,
     setAttribute: (key, value) => attributes.set(key, value), removeAttribute: (key) => attributes.delete(key),
     dispatchEvent(event) { topLayer = event.type === 'pointerover'; tooltipText = attributes.get('data-tooltip'); },
     dataset: { set tooltip(value) { attributes.set('data-tooltip', value); } } };
@@ -611,6 +630,7 @@ test('モーダルのツールチップ検査は表示・非表示で共有し�
     assert.deepEqual(await inspectModalTooltip(), { modalTooltipTopLayer: true, modalTooltipRestored: true, dialogOperated: true });
     assert.equal(attributes.get('data-tooltip'), 'Original help');
     assert.equal(open, false);
+    assert.equal(closeClicks, 1);
   } finally {
     globalThis.document = originalDocument;
     globalThis.PointerEvent = originalPointerEvent;
@@ -644,11 +664,23 @@ test('セッション検索の案内は表示・非表示で同じ内容と属�
   }
 });
 
+test('キーボードのツールチップ保持と解除を表示・非表示の両方で検査する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const helper = await readFile(new URL('../../src/electron/gui-smoke-tooltip.js', import.meta.url), 'utf8');
+  assert.match(helper, /trigger\.focus\(\)/u);
+  assert.match(helper, /'pointerout'/u);
+  assert.match(helper, /trigger\.blur\(\)/u);
+  assert.equal([...main.matchAll(/inspectKeyboardTooltip\.toString\(\)/gu)].length, 2);
+  assert.match(main, /&& keyboardTooltipOperated/u);
+  assert.match(main, /!result\.keyboardTooltipOperated\?\.passed/u);
+});
+
 test('GUI smokeのフォーム入力はvalue代入で止めず、実入力イベントを経由する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\s*=\s*\(selector,\s*value\)/u);
-  assert.match(main, /control\.dispatchEvent\(new Event\(control instanceof HTMLSelectElement \? 'change' : 'input'/u);
-  assert.match(main, /window\.__ataraxiaGuiSmokeSetChecked\s*=\s*\(selector,\s*checked\)/u);
+  const audit = await readFile(new URL('../../src/electron/gui-smoke-operation-audit.js', import.meta.url), 'utf8');
+  assert.match(audit, /window\.__ataraxiaGuiSmokeSetValue\s*=\s*\(selector,\s*value\)/u);
+  assert.match(audit, /control\.dispatchEvent\(new Event\(control instanceof HTMLSelectElement \? 'change' : 'input'/u);
+  assert.match(audit, /window\.__ataraxiaGuiSmokeSetChecked\s*=\s*\(selector,\s*checked\)/u);
   for (const selector of [
     '#session-tags-input', '#personal-memory-search-path', '#personal-memory-search-type',
     '#personal-memory-search-query',
@@ -1039,4 +1071,105 @@ test('会話取込smokeは対象プロジェクトの新規セッションを選
   assert.match(main, /importedSessionSelectedAndRendered/u);
   assert.match(main, /englishConversationImportLocalized/u);
   assert.match(main, /&& englishConversationImportLocalized/u);
+});
+
+test('英語の全設定初期化は独立した合成設定で取消・失敗・再起動まで検証する', async () => {
+  const [main, runner] = await Promise.all([
+    readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8'),
+    readFile(new URL('../run-electron-gui-smoke.js', import.meta.url), 'utf8'),
+  ]);
+  assert.match(main, /--ataraxia-config-reset-english-smoke/u);
+  assert.match(main, /localizedVerified/u);
+  assert.match(runner, /--ataraxia-config-reset-english-smoke/u);
+  assert.match(runner, /localizedVerified/u);
+  assert.match(runner, /interface_language: 'English'/u);
+});
+
+
+test('行ホバー検証は表示・離脱・透過・フォーカスの不足を拒否する', () => {
+  const evidence = { project: { baselineHidden: true, hovered: true, rowChanged: true, childTransparent: true,
+    actionShown: true, actionTransparent: true, hiddenAfterLeave: true },
+  session: { baselineHidden: true, hovered: true, buttonChanged: true, actionShown: true,
+    actionTransparent: true, hiddenAfterLeave: true }, focusUnchanged: true };
+  assert.equal(assessRowHoverEvidence(evidence), true);
+  assert.equal(assessRowHoverEvidence({ ...evidence, focusUnchanged: false }), false);
+  assert.equal(assessRowHoverEvidence({ ...evidence, session: { ...evidence.session, hiddenAfterLeave: false } }), false);
+  assert.equal(assessRowHoverEvidence({ ...evidence, project: {} }), false);
+});
+import { assessGuiControlStateSamples, summarizeGuiColorContrast } from '../../src/electron/gui-smoke-color-contrast.js';
+
+test('配色検査の失敗要約は対象と比率を残し祖先の大量情報を省く', () => {
+  const summary = summarizeGuiColorContrast({ mainView: { controlCount: 1, visibleTextNodeCount: 1,
+    failures: [{ id: 'search', ratio: 2, backgroundLayers: ['large'] }], textFailures: [],
+    indicatorContrast: { count: 0, failures: [] } } });
+  assert.deepEqual(summary.mainView.failures[0].id, 'search');
+  assert.equal(summary.mainView.failures[0].ratio, 2);
+  assert.equal('backgroundLayers' in summary.mainView.failures[0], false);
+});
+
+test('共通タブ描画検査は選択・無効状態の欠落を拒否する', () => {
+  const samples = { normal: { visible: true, foreground: 'rgb(1, 2, 3)', background: 'rgb(4, 5, 6)' },
+    selected: { visible: true, foreground: 'rgb(7, 8, 9)', background: 'rgb(10, 11, 12)', selected: true },
+    disabled: { visible: true, foreground: 'rgb(13, 14, 15)', background: 'rgba(0, 0, 0, 0)', disabled: true } };
+  assert.equal(assessGuiControlStateSamples(samples), true);
+  assert.equal(assessGuiControlStateSamples({ ...samples, disabled: { ...samples.disabled, disabled: false } }), false);
+  assert.equal(assessGuiControlStateSamples({ ...samples, selected: null }), false);
+});
+import { assessSettingsTabPointerSamples, runSettingsTabPointerThemes, restoreSettingsTabPointer } from '../../src/electron/gui-smoke-settings-tab-pointer.js';
+
+test('設定タブの入力解放が反映されてから元のタブを復元する', async () => {
+  const events = [];
+  let selected = 'target';
+  let queuedClick = false;
+  await restoreSettingsTabPointer({
+    release: () => { events.push('release'); queuedClick = true; },
+    settle: async () => {
+      events.push('settle');
+      if (queuedClick) { selected = 'target'; queuedClick = false; }
+    },
+    restore: () => { events.push('restore'); selected = 'original'; },
+  });
+  assert.equal(selected, 'original');
+  assert.deepEqual(events, ['release', 'settle', 'restore', 'settle']);
+});
+
+test('設定タブの両テーマ検査は失敗時にも元の状態を復元する', async () => {
+  const events = [];
+  const state = { theme: 'system', page: 'mcp', hidden: true };
+  await assert.rejects(() => runSettingsTabPointerThemes({
+    capture: async () => state, activate: async () => events.push('open'),
+    selectTheme: async (theme) => events.push(theme),
+    inspect: async () => { throw new Error('pointer failed'); },
+    restore: async (original) => { assert.deepEqual(original, state); events.push('restore'); },
+  }), /pointer failed/u);
+  assert.deepEqual(events, ['open', 'light', 'restore']);
+});
+
+test('設定タブの押下描画はホバーと区別できることを要求する', () => {
+  const samples = { normal: { background: 'rgb(1, 1, 1)' }, hover: { background: 'rgb(2, 2, 2)', hovered: true },
+    pressed: { background: 'rgb(3, 3, 3)', active: true }, restored: true };
+  assert.equal(assessSettingsTabPointerSamples(samples), true);
+  assert.equal(assessSettingsTabPointerSamples({ ...samples, pressed: { ...samples.pressed, background: samples.hover.background } }), false);
+  assert.equal(assessSettingsTabPointerSamples({ ...samples, hover: { ...samples.hover, hovered: false } }), false);
+});
+import { inspectEmojiPickerOperations, assessEmojiPickerOperations } from '../../src/electron/gui-smoke-keyboard-shortcuts.js';
+
+test('絵文字操作は表示と非表示で共通検査を実行する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const hidden = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
+  assert.ok((main.match(/inspectEmojiPickerOperations\.toString\(\)/gu) ?? []).length >= 2);
+  assert.ok(main.includes('assessEmojiPickerOperations(result.emojiPicker)'));
+  assert.ok(hidden.includes('assessEmojiPickerOperations(result.emojiPicker)'));
+});
+
+test('絵文字操作検査は欠落した選択結果を拒否する', () => {
+  const result = { opened: true, cancelled: true, labelsMatch: true, noSubmit: true, historyUnchanged: true,
+    selections: [{ inserted: true, caretRestored: true, focusReturned: true, dialogClosed: true }] };
+  assert.equal(assessEmojiPickerOperations(result), false);
+  result.selections = Array.from({ length: 50 }, () => ({ inserted: true, caretRestored: true, focusReturned: true, dialogClosed: true }));
+  assert.equal(assessEmojiPickerOperations(result), true);
+  assert.equal(assessEmojiPickerOperations({ ...result, noSubmit: false }), false);
+  result.selections[49].caretRestored = false;
+  assert.equal(assessEmojiPickerOperations(result), false);
+  assert.equal(typeof inspectEmojiPickerOperations, 'function');
 });

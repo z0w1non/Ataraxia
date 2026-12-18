@@ -1,12 +1,14 @@
 import { getTaskApprovedCommandIds, resolveAllowedCommand } from '../domain/command-policy.js';
-import { addWorkspaceReferenceContext, findWorkspaceReferenceChunks, findWorkspaceReferenceChunksWithEmbeddings, getWorkspaceReferenceLimits } from '../domain/workspace-reference-retrieval.js';
+import { addWorkspaceReferenceContext, findWorkspaceReferenceChunks, findWorkspaceReferenceChunksHybrid, getWorkspaceReferenceLimits } from '../domain/workspace-reference-retrieval.js';
+import { identifyWorkspaceReferences } from '../domain/workspace-reference-citations.js';
 import { addKnowledgeEvidenceToRoleInput } from '../domain/knowledge-notes.js';
+import { addConversationReferenceContext } from '../domain/conversation-reference-index.js';
 import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 import { getVerificationCriteria, checkVerificationEvidence } from '../domain/verification-criteria.js';
 import { normalizeArtifactVerifierSummary } from '../domain/artifact-verifier-summary.js';
 import { getCurrentWorkspaceChanges, normalizeWorkspaceEvidencePath as normalizedPath } from '../domain/workspace-change-evidence.js';
 import { assertRequiredArtifactChanges, assertRequiredArtifactContract, getRequiredArtifactContract,
-  createRequiredArtifactEvidence, normalizeRequiredArtifactChanges, mentionsExactArtifactPath } from '../domain/workspace-artifact-contract.js';
+  createRequiredArtifactEvidence, normalizeRequiredArtifactChanges, mentionsExactArtifactPath, checkArtifactQuoteEvidence } from '../domain/workspace-artifact-contract.js';
 
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
 
@@ -24,8 +26,10 @@ function committedFileOperations(plan, filesChanged) {
 }
 
 export function createWorkspaceExecutionApplication({ resolveWorkspace, workspaceChanges, paths, workspaceSettings = {}, commandSettings = {}, processRunner, testCommandRegex,
-  hashText, getEmbeddingProfile = async () => null, embedWorkspaceTexts, getKnowledgeEvidence, workspaceMediaFilePort,
-  onUnsupportedReferenceExtensions = () => {}, onReferenceExtractionFailures = () => {} } = {}) {
+  hashText, getEmbeddingProfile = async () => null, embedWorkspaceTexts, getKnowledgeEvidence, getConversationEvidence,
+  workspaceMediaFilePort, referenceIndex,
+  getReferenceSettings = async () => null,
+  onUnsupportedReferenceExtensions = () => {}, onReferenceExtractionFailures = () => {}, onReferenceEmbeddingFallback = () => {} } = {}) {
   if (typeof resolveWorkspace !== 'function'
       || typeof workspaceChanges?.readWorkspaceFiles !== 'function'
       || typeof workspaceChanges?.prepareChanges !== 'function'
@@ -42,6 +46,13 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
   if (getKnowledgeEvidence !== undefined && typeof getKnowledgeEvidence !== 'function') {
     throw new TypeError('Knowledge evidence port must be a function.');
   }
+  if (getConversationEvidence !== undefined && typeof getConversationEvidence !== 'function') {
+    throw new TypeError('Conversation evidence port must be a function.');
+  }
+  if (referenceIndex !== undefined && typeof referenceIndex?.getChunks !== 'function') {
+    throw new TypeError('Workspace reference index port is invalid.');
+  }
+  if (typeof getReferenceSettings !== 'function') throw new TypeError('Workspace reference settings port is invalid.');
   const referenceResultCache = new Map();
 
   async function resolve(input) {
@@ -96,7 +107,8 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     const query = typeof input?.goal === 'string' ? input.goal
       : typeof input?.request === 'string' ? input.request : typeof task?.goal === 'string' ? task.goal : '';
     if (roleId && !internalRoleIds.has(roleId)) {
-      const limits = getWorkspaceReferenceLimits(workspaceSettings);
+      const referenceSettings = { ...workspaceSettings, ...(await getReferenceSettings(projectName, sessionId) ?? {}) };
+      const limits = getWorkspaceReferenceLimits(referenceSettings);
       const references = [];
       const attachedPaths = [];
       if (referenceAttachments !== undefined && referenceAttachments !== null) {
@@ -119,7 +131,8 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
         }
       }
 
-      if (query.trim() && typeof workspaceChanges.readWorkspaceReferenceFiles === 'function' && typeof hashText === 'function') {
+      if (referenceSettings.reference_enabled !== false && query.trim()
+          && typeof workspaceChanges.readWorkspaceReferenceFiles === 'function' && typeof hashText === 'function') {
         const referenceSources = await workspaceChanges.readWorkspaceReferenceFiles(workspaceRoot, {
           maxFileBytes: limits.maximumFileBytes,
           maxTotalBytes: limits.maximumTotalBytes,
@@ -134,6 +147,8 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
           onReferenceExtractionFailures({ projectName, sessionId, extensions: [...referenceSources.extraction_failures] });
         }
         const files = referenceSources.files.filter((file) => !attachedPaths.some((attachedPath) => paths.pathsEqual(attachedPath, file.path)));
+        const indexedChunks = referenceIndex ? await referenceIndex.getChunks({ projectName, sessionId,
+          workspaceId: hashText(workspaceRoot), files, maximumChunkCharacters: limits.maximumChunkCharacters }) : undefined;
         const availableContextBytes = limits.maximumContextBytes - references.reduce((sum, reference) =>
           sum + utf8ByteLength(JSON.stringify(reference)), 0);
         if (availableContextBytes > 0) {
@@ -148,35 +163,72 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
           limits, availableContextBytes });
           const cacheKey = hashText(`${hashText(signatureInput)}\n${hashText(query)}`);
           let retrieved = referenceResultCache.get(cacheKey);
+          let embeddingUnavailable = false;
           if (!retrieved) {
-            if (usesEmbeddings) {
+            if (limits.semanticRequired && (!usesEmbeddings || typeof embedWorkspaceTexts !== 'function')) {
+              embeddingUnavailable = true;
+              retrieved = [];
+            } else if (usesEmbeddings) {
               if (typeof embedWorkspaceTexts !== 'function') throw new TypeError('Configured local embedding search has no embedding transport.');
-              retrieved = await findWorkspaceReferenceChunksWithEmbeddings(files, query, {
-                maximumResults: limits.maximumResults, maximumBytes: availableContextBytes,
-                maximumChunkCharacters: limits.maximumChunkCharacters,
-                maximumEmbeddingChunks: limits.maximumEmbeddingChunks,
-                minimumSimilarity: limits.minimumSimilarity, hashText,
-                embed: (texts) => embedWorkspaceTexts(embeddingProfile, texts),
-              });
+              try {
+                retrieved = await findWorkspaceReferenceChunksHybrid(files, query, {
+                  maximumResults: limits.maximumResults, maximumBytes: availableContextBytes,
+                  maximumChunkCharacters: limits.maximumChunkCharacters,
+                  maximumEmbeddingChunks: limits.maximumEmbeddingChunks,
+                  minimumSimilarity: limits.minimumSimilarity, hashText, indexedChunks,
+                  semanticRequired: limits.semanticRequired,
+                  embed: (texts) => embedWorkspaceTexts(embeddingProfile, texts),
+                });
+              } catch (error) {
+                if (error?.code !== 'WORKSPACE_EMBEDDING_UNAVAILABLE') throw error;
+                embeddingUnavailable = true;
+                if (limits.semanticRequired) retrieved = [];
+                else retrieved = findWorkspaceReferenceChunks(files, query, { maximumResults: limits.maximumResults,
+                  maximumBytes: availableContextBytes, maximumChunkCharacters: limits.maximumChunkCharacters, hashText, indexedChunks });
+              }
             } else {
               retrieved = findWorkspaceReferenceChunks(files, query, {
                 maximumResults: limits.maximumResults, maximumBytes: availableContextBytes,
-                maximumChunkCharacters: limits.maximumChunkCharacters, hashText,
+                maximumChunkCharacters: limits.maximumChunkCharacters, hashText, indexedChunks,
               });
             }
-            referenceResultCache.set(cacheKey, retrieved);
-            if (referenceResultCache.size > 64) referenceResultCache.delete(referenceResultCache.keys().next().value);
+            if (!embeddingUnavailable) {
+              referenceResultCache.set(cacheKey, retrieved);
+              if (referenceResultCache.size > 64) referenceResultCache.delete(referenceResultCache.keys().next().value);
+            }
           }
           references.push(...retrieved);
+          if (embeddingUnavailable) {
+            onReferenceEmbeddingFallback({ projectName, sessionId, ...(limits.semanticRequired ? { semanticRequired: true } : {}) });
+            const notice = limits.semanticRequired ? '埋め込み検索を利用できないため、参考資料の自動検索結果は使用しません。'
+              : '埋め込み検索を利用できないため、参考資料はキーワード検索で取得しました。';
+            roleInput.context = roleInput.context?.trim() ? `${roleInput.context}\n\n${notice}` : notice;
+          }
         }
       }
-      if (references.length) roleInput = addWorkspaceReferenceContext(roleInput, references);
-      if (query.trim() && getKnowledgeEvidence) {
+      if (references.length) {
+        const identified = identifyWorkspaceReferences(references, hashText);
+        roleInput = addWorkspaceReferenceContext(roleInput, identified);
+        roleInput.workspace_reference_evidence = identified.map(({ reference_id, path, line_start, line_end,
+          source_sha256, content_sha256, source_pages, source_members }) => ({ reference_id, path, line_start, line_end,
+          source_sha256, content_sha256, ...(source_pages?.length ? { source_pages } : {}),
+          ...(source_members?.length ? { source_members } : {}) }));
+      }
+      if (referenceSettings.reference_enabled !== false && query.trim() && getKnowledgeEvidence) {
         const evidence = await getKnowledgeEvidence({ projectName, sessionId, request: query });
         roleInput = addKnowledgeEvidenceToRoleInput(roleInput, evidence, {
-          maximumContextBytes: getWorkspaceReferenceLimits(workspaceSettings).maximumContextBytes
+          maximumContextBytes: limits.maximumContextBytes
             - utf8ByteLength(roleInput.context ?? ''),
         });
+      }
+      if (referenceSettings.reference_enabled !== false && query.trim() && getConversationEvidence) {
+        try {
+          const evidence = await getConversationEvidence({ projectName, sessionId, query });
+          roleInput = addConversationReferenceContext(roleInput, evidence, limits.maximumContextBytes);
+        } catch {
+          // 会話索引の障害で保存済み会話やワークフローを失敗させない。
+          onReferenceEmbeddingFallback({ projectName, sessionId });
+        }
       }
     }
     return roleInput;
@@ -226,7 +278,8 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
       findings: [...(Array.isArray(result.findings) ? result.findings : []),
         `Criterion evidence is missing, duplicated, or unknown: ${missingEvidence.join(', ')}.`] }, task, language);
     const contract = getRequiredArtifactContract(task);
-    if (!contract.paths.length && !contract.headings.length && !contract.maxLines
+    if (!result.evidence?.some((entry) => typeof entry === 'string' && entry.includes('[[artifact-quote]]'))
+        && !contract.paths.length && !contract.headings.length && !contract.maxLines
         && !contract.bulletLabels.length && !contract.bulletCount && !contract.bulletsPerHeading) return result;
     const findings = Array.isArray(result.findings) ? [...result.findings] : [];
     const evidence = Array.isArray(result.evidence) ? [...result.evidence] : [];
@@ -268,6 +321,11 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
         maxFileBytes: 1_048_576, maxTotalBytes: 4_194_304,
         ignoredDirectories: workspaceSettings.ignored_directories ?? ['.git', '.svn'],
       });
+      if (checkArtifactQuoteEvidence(evidence, workspaceFiles.filter((file) => file.content_available)).length) {
+        throw Object.assign(new Error('Verifier artifact quote does not match the current workspace file.'), {
+          code: 'ARTIFACT_QUOTE_MISMATCH',
+        });
+      }
       artifacts = workspaceFiles.filter((file) => file.content_available && typeof file.content === 'string'
         && (contract.paths.length === 0
           ? (changedPaths.size === 0 || changedPaths.has(file.path.toLocaleLowerCase('en-US')))

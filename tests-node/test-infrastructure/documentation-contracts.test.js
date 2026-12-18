@@ -1,13 +1,104 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { access, readFile } from 'node:fs/promises';
+import { access, readFile, readdir } from 'node:fs/promises';
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
 
+test('宣言的要求と機能仕様は要求IDを介して成果と手順を分離する', async () => {
+  const [requirements, specification] = await Promise.all([
+    read('docs/REQUIREMENTS.md'), read('docs/SPECIFICATION.md'),
+  ]);
+  const developmentRequirements = requirements.split(/\r?\n/u)
+    .filter((line) => /^\| REQ-00[89] \||^\| REQ-010 \|/u.test(line));
+  assert.equal(developmentRequirements.length, 3);
+  assert.doesNotMatch(developmentRequirements.join('\n'), /Pimpl/u);
+  assert.match(specification, /^### 開発要求の適用手順\r?$/mu);
+  const section = specification.split('### 開発要求の適用手順')[1].split(/\r?\n###? /u)[0];
+  for (const id of ['REQ-008', 'REQ-009', 'REQ-010']) assert.ok(section.includes(id), id);
+  assert.match(section, /Pimpl/u);
+});
+
+test('資料索引は現行資料と個別作業の履歴を案内する', async () => {
+  for (const directory of ['docs', 'docs/tasks']) {
+    const index = await read(directory + '/README.md');
+    const entries = await readdir(new URL('../../' + directory + '/', import.meta.url), { withFileTypes: true });
+    for (const entry of entries.filter((item) => item.isFile() && item.name.endsWith('.md') && item.name !== 'README.md')) {
+      assert.ok(index.includes('](' + entry.name + ')'), directory + '/' + entry.name);
+      await access(new URL('../../' + directory + '/' + entry.name, import.meta.url));
+    }
+  }
+});
+
+test('仕様書の目次は各節の見出しと対応する', async () => {
+  const specification = await read('docs/SPECIFICATION.md');
+  const start = specification.indexOf('## 目次');
+  const bodyStart = specification.indexOf('## 用語定義', start);
+  assert.ok(start >= 0 && bodyStart > start);
+  const contents = specification.slice(start, bodyStart);
+  const body = specification.slice(bodyStart);
+  const headings = [...body.matchAll(/^#{2,3} ([^\r\n]+)\r?$/gmu)];
+  for (const [, title] of headings) {
+    const anchor = title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '').replaceAll(' ', '-');
+    assert.ok(contents.includes('[' + title + '](#' + anchor + ')'), title);
+  }
+});
+
+test('資料の表は区切り行と各行の列数が一致する', async () => {
+  for (const directory of ['docs', 'docs/tasks']) {
+    const entries = await readdir(new URL('../../' + directory + '/', import.meta.url), { withFileTypes: true });
+    for (const entry of entries.filter((item) => item.isFile() && item.name.endsWith('.md'))) {
+      const contents = await read(directory + '/' + entry.name);
+      let columns = 0;
+      for (const [index, line] of contents.split(/\r?\n/u).entries()) {
+        if (/^\|\s*:?-+:?\s*\|/u.test(line)) {
+          columns = line.split(/(?<!\\)\|/u).length;
+        } else if (columns && line.startsWith('|')) {
+          assert.equal(line.split(/(?<!\\)\|/u).length, columns, directory + '/' + entry.name + ':' + (index + 1));
+        } else {
+          columns = 0;
+        }
+      }
+    }
+  }
+});
+
+test('UI設計ガイドラインは共有資源と監査結果の改善経路を示す', async () => {
+  const [guideline, plan] = await Promise.all([
+    read('docs/UI_DESIGN_GUIDELINES.md'), read('docs/DEVELOPMENT_PLAN.md'),
+  ]);
+  for (const reference of ['DESIGN_PRINCIPLES.md', 'styles.css', 'assets/ui-icons/', 'GUI_OPERATION_VERIFICATION.md']) {
+    assert.ok(guideline.includes(reference), reference);
+  }
+  for (const heading of ['状態と配色', '配置と操作', '監査の実施', '改善の追跡']) {
+    assert.ok(guideline.includes(`## ${heading}`), heading);
+  }
+  assert.match(guideline, /未確認/u);
+  assert.match(guideline, /DEVELOPMENT_PLAN\.md/u);
+  assert.match(plan, /UI_DESIGN_GUIDELINES\.md/u);
+});
+
+test('GUI設計方針は折りたたみの操作負荷と常時表示の判断を定義する', async () => {
+  const [design, instructions] = await Promise.all([read('docs/DESIGN_PRINCIPLES.md'), read('AGENTS.md')]);
+  assert.match(design, /### POL-019 折りたたみは操作負荷と認知負荷を比較して選ぶ/u);
+  assert.match(design, /常時表示/u);
+  assert.match(design, /認知負荷/u);
+  assert.match(instructions, /POL-019/u);
+});
+
+test('GUI配置方針は関連操作の横並びと狭い幅での折り返しを定義する', async () => {
+  const [design, instructions] = await Promise.all([read('docs/DESIGN_PRINCIPLES.md'), read('AGENTS.md')]);
+  assert.match(design, /### POL-018 GUIの配置を利用可能幅に合わせて整理する/u);
+  assert.match(design, /横並び/u);
+  assert.match(design, /折り返し/u);
+  assert.match(design, /キーボード/u);
+  assert.match(instructions, /POL-018/u);
+});
+
 test('READMEのブランド画像参照は既存アセットに結び付き、変更時に検証される', async () => {
-  const [readme, englishReadme] = await Promise.all([read('README.md'), read('docs/README/en/README.md')]);
+  const [readme, legacyGuide] = await Promise.all([read('README.md'), read('docs/LEGACY_WPF_GUIDE.md')]);
   assert.match(readme, /assets\/branding\/ataraxia-greek-key-visual\.png/u);
-  assert.match(englishReadme, /\.\.\/\.\.\/\.\.\/assets\/splash\/ataraxia-project-cover\.png/u);
+  assert.match(legacyGuide, /^# 旧WPF版の案内/u);
+  assert.match(legacyGuide, /\.\.\/assets\/splash\/ataraxia-project-cover\.png/u);
   await Promise.all([
     access(new URL('../../assets/branding/ataraxia-greek-key-visual.png', import.meta.url)),
     access(new URL('../../assets/splash/ataraxia-project-cover.png', import.meta.url)),
@@ -27,12 +118,18 @@ test('仕様書はワークフローとロール結果の受け入れ済み動�
 });
 
 test('設計方針はアイコンと文字ラベルの使い分けを定義する', async () => {
-  const design = await read('docs/DESIGN_PRINCIPLES.md');
+  const [design, instructions] = await Promise.all([read('docs/DESIGN_PRINCIPLES.md'), read('AGENTS.md')]);
   assert.match(design, /### POL-012 アイコンと文字ラベルを使い分ける/u);
-  assert.match(design, /意味が直ちに判別/u);
+  assert.match(design, /会話パネルの常用操作はアイコン単独を優先/u);
+  assert.match(design, /入力欄や送信済みメッセージを含む各操作で、可能な限り共通アイコンボタンを優先する/u);
+  assert.match(design, /意味の伝わりにくさを共通ツールチップで補う/u);
+  assert.match(design, /ツールチップはホバーとキーボードフォーカスで即時表示し、アイコン単独の操作には常にアクセシブルな名前を付ける/u);
+  assert.match(design, /入力補助、回答操作、添付操作にも同じ基準を適用する/u);
   assert.match(design, /破壊的操作/u);
   assert.match(design, /AutomationProperties/u);
   assert.match(design, /assets\/ui-icons\//u);
+  assert.match(instructions, /会話パネルの操作は可能な限りアイコン単独を優先/u);
+  assert.match(instructions, /共通ツールチップとアクセシブルな名前/u);
 });
 
 test('設計方針はGUI操作の最終状態までヘッドレスで検証する', async () => {

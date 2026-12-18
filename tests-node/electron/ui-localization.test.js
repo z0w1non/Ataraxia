@@ -5,6 +5,36 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createLocaleTextTranslator, createLocalizedTemplateTag, localizeStaticDocument } from '../../src/electron/ui-localization.js';
 
+test('静的HTMLの日本語UI文言と属性は英語表示で解決できる', async () => {
+  const read = async (file) => (await readFile(new URL('../../' + file, import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const [html, ja, en, literals] = await Promise.all(['src/electron/index.html', 'locales/ja.json',
+    'locales/en.json', 'locales/electron-ui-static-en.json'].map(read));
+  const source = JSON.parse(ja), target = JSON.parse(en);
+  const translate = createLocaleTextTranslator(source, target, JSON.parse(literals));
+  const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
+  const inspect = (markup) => {
+    const issues = [];
+    const content = markup.replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>/giu, '');
+    const check = (value) => {
+      if (japanese.test(value) && translate(value) === value) issues.push(value);
+    };
+    for (const [, key] of content.matchAll(/\bdata-i18n="([^"]+)"/gu)) {
+      if (!source[key] || !target[key]) issues.push('Missing key: ' + key);
+    }
+    for (const match of content.matchAll(/>([^<>]+)</gu)) {
+      const precedingTag = content.slice(content.lastIndexOf('<', match.index), match.index + 1);
+      if (!/\bdata-i18n="[^"]+"/u.test(precedingTag)) check(match[1].trim());
+    }
+    for (const match of content.matchAll(/\b(?:placeholder|title|data-tooltip|aria-label)="([^"]+)"/gu)) check(match[1]);
+    return issues;
+  };
+  assert.deepEqual(inspect('<button aria-label="\u672a\u7ffb\u8a33\u306e\u64cd\u4f5c">x</button>'),
+    ['\u672a\u7ffb\u8a33\u306e\u64cd\u4f5c'], '未翻訳属性の検出を確認する');
+  assert.deepEqual(inspect('<p><b>x</b>\u672a\u7ffb\u8a33</p>'), ['\u672a\u7ffb\u8a33'],
+    '入れ子の後の未翻訳文言も検出する');
+  assert.deepEqual(inspect(html), []);
+});
+
 test('旧画面の中立ラベルとツールチップは現行の翻訳経路で両言語を解決できる', async () => {
   const read = async (file) => (await readFile(new URL(`../../${file}`, import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
   const [legacy, jaSource, enSource, literals] = await Promise.all([

@@ -37,7 +37,8 @@ test('コマンド計測保存は許可コマンドと実行結果を再照合�
   const roleResults = structuredClone(run.roleResults);
   roleResults[0].commands_run[0].command = trusted.expectedCommand;
   const measurement = { caseId: benchmark.cases[0].id, repetition: 1, rawRoles: ['executor', 'verifier'],
-    normalizedRoles: ['executor', 'verifier'], executedRoles: run.executedRoles, roleResults,
+    normalizedRoles: ['executor', 'verifier'], executedRoles: run.executedRoles,
+    roleResults: [{ role: 'core', result: {} }, { ...roleResults[0], result: {} }, ...roleResults.slice(1)],
     workspaceArtifacts: run.after, responseText: report, workflowComplete: true, answerValid: true, elapsedMs: 1,
     scenarioEvidence: { scenario: 'command_execution', valid: true, initial_artifacts: run.before, expected_command: trusted.expectedCommand } };
   const options = { benchmarkFile: 'command-workflow-benchmark.json', benchmarkSha256: 'a'.repeat(64), benchmark,

@@ -6,6 +6,21 @@ const createKoboldCppLaunchPlan = (options) => createLaunchPlan({ ...options, pa
 
 const base = () => ({ server: { host: '127.0.0.1', port: 5001 }, paths: { model_file: 'main model.gguf', transcription_model_file: 'speech.bin', embedding_model_file: '' }, request_parameters: { context_size: 8192 }, startup_parameters: [{ name: 'threads', value: 8 }, { name: 'usemlock' }] });
 
+test('KoboldCpp binds explicitly to loopback and rejects host overrides', () => {
+  const options = { executablePath: 'C:\\runtime\\koboldcpp.exe', modelDirectory: 'C:\\models' };
+  const plan = createKoboldCppLaunchPlan({ ...options, settings: base() });
+  const hosts = plan.args.flatMap((arg, i) => arg === '--host' ? [plan.args[i + 1]] : []);
+  assert.deepEqual(hosts, ['127.0.0.1']);
+  const overridden = base(); overridden.startup_parameters.push({ name: 'HOST', value: '0.0.0.0' });
+  assert.throws(() => createKoboldCppLaunchPlan({ ...options, settings: overridden }), /managed/u);
+  const unsafe = base(); unsafe.server.host = '0.0.0.0';
+  assert.throws(() => createKoboldCppLaunchPlan({ ...options, settings: unsafe }), /loopback/u);
+  for (const name of ['routermode', 'autoswapmode', 'RPCMODE']) {
+    const settings = base(); settings.startup_parameters.push({ name, value: 'host' });
+    assert.throws(() => createKoboldCppLaunchPlan({ ...options, settings }), /managed/u);
+  }
+});
+
 test('KoboldCpp launch plan keeps model paths as single arguments and maps settings', () => {
   const plan = createKoboldCppLaunchPlan({ settings: base(), executablePath: 'C:\\runtime\\koboldcpp.exe', modelDirectory: 'C:\\models' });
   assert.equal(plan.args[0], '--model');

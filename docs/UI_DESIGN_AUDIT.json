@@ -1,0 +1,244 @@
+{
+  "reviewed": "2026-12-18",
+  "next_review": "2027-01-18",
+  "source_fingerprint": "7a6fcb53d206e8d22ab31131b594d5aa2a175491c56be61b4673478706230d42",
+  "checks": [
+    {
+      "rule": "layout",
+      "status": "未確認",
+      "evidence": "2026-12-18 Windows x64 ソース版GUIスモーク416検査成功。通常・最小幅・拡大表示の代表画面を検査。",
+      "reason": "代表画面の配置検査は成功した。全画面の狭幅と拡大表示は未監査。",
+      "next_action": "設定・会話・プロジェクトの広幅と狭幅で重なりと折り返しを確認する。"
+    },
+    {
+      "rule": "theme",
+      "status": "未確認",
+      "evidence": "2026-12-18 Windows x64 GUIでライト・ダークの代表画面と入力のコントラスト、設定タブの通常・選択・無効・Chromium入力によるホバーと押下の描画値を検査。",
+      "reason": "代表画面の検査は成功した。全状態の実描画は未確認。",
+      "next_action": "ライト・ダークで通常、ホバー、選択、無効、押下の前景と背景を確認する。"
+    },
+    {
+      "rule": "controls",
+      "status": "未確認",
+      "evidence": "2026-12-18 Windows x64 ソース版・配布版GUIでChromium入力イベントによるプロジェクト・セッション行のホバー、操作アイコン表示と離脱後の非表示、背景透過、フォーカス維持を検査。",
+      "reason": "代表操作と宣言を確認した。全画面の共有コントロール適用と例外は未監査。",
+      "next_action": "アイコン、入力、メニュー、ダイアログの適用先と例外を棚卸しする。"
+    },
+    {
+      "rule": "accessibility",
+      "status": "未確認",
+      "evidence": "2026-12-18 Windows x64 GUIスモークで代表画面の名前・ナビゲーションと確認ダイアログの初期フォーカス・Escapeを検査。",
+      "reason": "代表経路は成功した。全操作の実フォーカスとOS連携は未確認。",
+      "next_action": "キーボード移動、アクセシブルな名前、ダイアログ終了後のフォーカスを確認する。"
+    },
+    {
+      "rule": "interaction",
+      "status": "未確認",
+      "evidence": "2026-12-18 Windows非表示GUIスモーク成功。設定検索42配置・30ラベル経路、設定保存、プロジェクト削除・名前変更、会話分岐を確認。設定初期化と保存失敗は両言語の表示スモーク証拠 runtime/ui-audit/ui-render-f168b878-750b-4db4-b3af-2b22aca740cb.json を再検査。",
+      "reason": "非表示GUIの代表操作は成功した。全操作と表示スモークの対応は再監査が必要。",
+      "next_action": "設定保存・取消とプロジェクト操作を操作契約に沿って再検証する。"
+    }
+  ],
+  "surface_checks": [
+    {
+      "screen": "projects",
+      "rule": "layout",
+      "status": "未確認",
+      "evidence": "2026-12-18 Windows x64で64文字のプロジェクト名とセッション名を実操作で保存し、省略表示と全名ツールチップ、操作アイコンとの非重複を確認。名前変更ダイアログの横はみ出しを修正。runtime/ui-audit/ui-render-f168b878-750b-4db4-b3af-2b22aca740cb.json。",
+      "reason": "64文字のプロジェクト名とセッション名の代表経路を確認した。全幅・拡大率と動的表示の組合せは未確認。",
+      "next_action": "幅と拡大率を変え、長いセッション名と動的表示の到達性を確認する。"
+    },
+    {
+      "screen": "projects",
+      "rule": "theme",
+      "status": "未確認",
+      "evidence": "行ホバーをChromium入力で確認。",
+      "reason": "選択・無効・フォーカスを全テーマで未確認。",
+      "next_action": "両テーマの行と操作アイコンの状態を測る。"
+    },
+    {
+      "screen": "projects",
+      "rule": "controls",
+      "status": "未確認",
+      "evidence": "行と操作ボタンの共有描画を代表検査。",
+      "reason": "全行種と例外の棚卸しが未完了。",
+      "next_action": "プロジェクトとセッションの全行種を照合する。"
+    },
+    {
+      "screen": "projects",
+      "rule": "accessibility",
+      "status": "未確認",
+      "evidence": "検索と行操作の名前を代表検査。",
+      "reason": "実OSのキーボード移動が未確認。",
+      "next_action": "一覧をTabと矢印で移動しフォーカス復帰を確認する。"
+    },
+    {
+      "screen": "projects",
+      "rule": "interaction",
+      "status": "未確認",
+      "evidence": "作成・名前変更・削除をGUIで検査。",
+      "reason": "全操作の取消と保存後表示の照合が未完了。",
+      "next_action": "操作メニューごとに保存・取消・再読込を照合する。"
+    },
+    {
+      "screen": "conversation",
+      "rule": "layout",
+      "status": "未確認",
+      "evidence": "2026-12-18 Windows x64の代表配置15測定で通常幅・最小幅・200%拡大を再検査。runtime/ui-audit/ui-render-f168b878-750b-4db4-b3af-2b22aca740cb.json。",
+      "reason": "長文・コード・添付の狭幅表示が未確認。",
+      "next_action": "長い回答と添付を狭幅・拡大で確認する。"
+    },
+    {
+      "screen": "conversation",
+      "rule": "theme",
+      "status": "未確認",
+      "evidence": "入力と会話のコントラストを代表検査。",
+      "reason": "会話補助操作の全状態が未確認。",
+      "next_action": "両テーマで送信・停止・再生成の状態色を測る。"
+    },
+    {
+      "screen": "conversation",
+      "rule": "controls",
+      "status": "未確認",
+      "evidence": "Markdown描画と共有ボタンを代表検査。",
+      "reason": "動的な回答操作の共有資源適用が未確認。",
+      "next_action": "回答・依頼・添付の操作を共有スタイルと照合する。"
+    },
+    {
+      "screen": "conversation",
+      "rule": "accessibility",
+      "status": "未確認",
+      "evidence": "入力フォーカスと絵文字取消を検査。",
+      "reason": "実OSでの全操作のフォーカス順が未確認。",
+      "next_action": "会話入力から補助操作までキーボードで確認する。"
+    },
+    {
+      "screen": "conversation",
+      "rule": "interaction",
+      "status": "未確認",
+      "evidence": "絵文字50件と下書き復元をGUIで検査。",
+      "reason": "全失敗・取消経路の実表示が未確認。",
+      "next_action": "送信失敗・停止・再生成の画面と保存を照合する。"
+    },
+    {
+      "screen": "settings",
+      "rule": "layout",
+      "status": "未確認",
+      "evidence": "2026-12-18 Windows x64で設定8タブを日本語・英語、ライト・ダーク、100%・200%で測定。許可規則入力欄の固定最小高さによる欠けを修正。runtime/ui-audit/ui-render-90455093-3d68-4b7a-a191-cdc822676a64.json。",
+      "reason": "設定の代表幅と拡大状態を確認した。全幅と長い動的内容の組合せは未確認。",
+      "next_action": "設定以外の画面の幅・テーマと長い動的表示を追加検査する。"
+    },
+    {
+      "screen": "settings",
+      "rule": "theme",
+      "status": "未確認",
+      "evidence": "設定タブの通常・選択・無効・ホバー・押下を測定。",
+      "reason": "全入力と保存操作の状態色が未確認。",
+      "next_action": "両テーマで各入力と操作の状態色を測る。"
+    },
+    {
+      "screen": "settings",
+      "rule": "controls",
+      "status": "未確認",
+      "evidence": "共有検索とタブの適用を代表検査。",
+      "reason": "個別の上書きと例外の全件照合が未完了。",
+      "next_action": "全タブの入力・グループ・ボタンを棚卸しする。"
+    },
+    {
+      "screen": "settings",
+      "rule": "accessibility",
+      "status": "未確認",
+      "evidence": "設定開閉と検索フォーカスをGUIで検査。",
+      "reason": "全タブの実OSフォーカス順が未確認。",
+      "next_action": "キーボードでタブ・検索・閉じるを順に確認する。"
+    },
+    {
+      "screen": "settings",
+      "rule": "interaction",
+      "status": "未確認",
+      "evidence": "2026-12-18 Windows x64の日本語・英語GUIスモークで設定保存失敗後の旧値復帰、タブ再表示、IPC読戻し、永続設定不変を合成設定で検査。初期化取消・再読込も代表検査。",
+      "reason": "全設定の失敗・取消経路の照合が未完了。",
+      "next_action": "各設定群で保存失敗と取消後の値を照合する。"
+    },
+    {
+      "screen": "dialogs",
+      "rule": "layout",
+      "status": "未確認",
+      "evidence": "拡大時のダイアログ到達性を代表検査。",
+      "reason": "全ダイアログの狭幅配置が未確認。",
+      "next_action": "各ダイアログを最小幅と拡大表示で確認する。"
+    },
+    {
+      "screen": "dialogs",
+      "rule": "theme",
+      "status": "未確認",
+      "evidence": "確認ダイアログの警告色を代表検査。",
+      "reason": "全警告操作のホバー・押下色が未確認。",
+      "next_action": "削除確認の両テーマと全状態を測る。"
+    },
+    {
+      "screen": "dialogs",
+      "rule": "controls",
+      "status": "未確認",
+      "evidence": "確認ダイアログの共有描画を代表検査。",
+      "reason": "動的ダイアログの例外が未監査。",
+      "next_action": "全ダイアログの共有テンプレートと例外を照合する。"
+    },
+    {
+      "screen": "dialogs",
+      "rule": "accessibility",
+      "status": "未確認",
+      "evidence": "初期フォーカスとEscapeを代表検査。",
+      "reason": "実OSでの全ダイアログの復帰先が未確認。",
+      "next_action": "開く・取消・閉じるをキーボードで確認する。"
+    },
+    {
+      "screen": "dialogs",
+      "rule": "interaction",
+      "status": "未確認",
+      "evidence": "確認・取消の代表操作をGUIで検査。",
+      "reason": "全ダイアログの失敗時保持が未確認。",
+      "next_action": "各保存・削除ダイアログの拒否と取消を検査する。"
+    },
+    {
+      "screen": "menus",
+      "rule": "layout",
+      "status": "未確認",
+      "evidence": "行操作メニューを代表検査。",
+      "reason": "画面端と狭幅でのサブメニュー配置が未確認。",
+      "next_action": "各階層を画面端と拡大表示で確認する。"
+    },
+    {
+      "screen": "menus",
+      "rule": "theme",
+      "status": "未確認",
+      "evidence": "メニューの共有色をソースで確認。",
+      "reason": "両テーマの全状態の実描画が未確認。",
+      "next_action": "ホバー・選択・無効・押下の描画を測る。"
+    },
+    {
+      "screen": "menus",
+      "rule": "controls",
+      "status": "未確認",
+      "evidence": "共有メニュー構造を代表検査。",
+      "reason": "動的項目と例外の全件照合が未完了。",
+      "next_action": "プロジェクト・セッションの項目を棚卸しする。"
+    },
+    {
+      "screen": "menus",
+      "rule": "accessibility",
+      "status": "未確認",
+      "evidence": "メニュー起点の操作と復帰を代表検査。",
+      "reason": "実OSの矢印移動と復帰が未確認。",
+      "next_action": "サブメニューをキーボードで操作して復帰を確認する。"
+    },
+    {
+      "screen": "menus",
+      "rule": "interaction",
+      "status": "未確認",
+      "evidence": "行操作の保存・取消を代表検査。",
+      "reason": "全項目の副作用と取消の照合が未完了。",
+      "next_action": "各メニュー項目の保存・取消・失敗を照合する。"
+    }
+  ]
+}

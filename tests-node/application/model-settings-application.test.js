@@ -21,18 +21,37 @@ const settings = {
   request_parameters: { max_tokens: 512, temperature: 0.4 },
 };
 
-function makeApp({ initial = settings, save = async () => undefined } = {}) {
+function makeApp({ initial = settings, save = async () => undefined, onEmbeddingProfileChanged } = {}) {
   const saves = [];
   let id = 0;
   const application = createModelSettingsApplication({
     settings: structuredClone(initial),
     pathApi: path,
     createId: () => `created-${++id}`,
+    onEmbeddingProfileChanged,
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({ json_retry_limit: 2 }, candidate),
     saveSettings: async (candidate) => { saves.push(structuredClone(candidate)); await save(candidate); },
   });
   return { application, saves };
 }
+
+test('埋め込み変更は保存と current 更新後だけ通知する', async () => {
+  const events = [];
+  let fail = false;
+  const { application } = makeApp({ save: async () => { if (fail) throw new Error('save failed'); },
+    onEmbeddingProfileChanged: (event) => events.push({ event, current: application.getSettings() }) });
+  await application.updateProfile({ id: 'local-a', name: 'Renamed' });
+  await application.updateProfile({ id: 'local-b', embedding_model_id: 'other' });
+  assert.equal(events.length, 0);
+  fail = true;
+  await assert.rejects(application.updateProfile({ id: 'local-a', embedding_model_id: 'embed' }));
+  assert.equal(events.length, 0);
+  fail = false;
+  await application.updateProfile({ id: 'local-a', embedding_model_id: 'embed' });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].current.connection_profiles[0].embedding_model_id, 'embed');
+  assert.equal(events[0].event.current.embedding_model_id, 'embed');
+});
 
 test('selects a real regular GGUF through injected ports and preserves unrelated settings', async () => {
   const saves = []; const selectedPath = fileURLToPath(new URL('../../tests-node/fixtures/model.gguf', import.meta.url));

@@ -92,14 +92,15 @@ function normalizeProfile(profile) {
 }
 
 export function createModelSettingsApplication({ settings, resolveCompletionConfig, saveSettings, createId, diagnoseProfile, chooseModelFile,
-  inspectModelFile, resolveModelDirectory, listModelFiles, pathApi, pathsEqual } = {}) {
+  inspectModelFile, resolveModelDirectory, listModelFiles, pathApi, pathsEqual, onEmbeddingProfileChanged } = {}) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)
       || typeof resolveCompletionConfig !== 'function'
       || !pathApi || typeof pathApi.resolve !== 'function' || typeof pathApi.isAbsolute !== 'function'
       || typeof pathApi.relative !== 'function' || typeof pathApi.extname !== 'function'
       || typeof pathApi.basename !== 'function'
       || typeof pathApi.sep !== 'string'
-      || typeof saveSettings !== 'function' || typeof createId !== 'function') {
+      || typeof saveSettings !== 'function' || typeof createId !== 'function'
+      || (onEmbeddingProfileChanged !== undefined && typeof onEmbeddingProfileChanged !== 'function')) {
     throw new TypeError('Model settings application requires current settings and validation/save ports.');
   }
   const arePathsEqual = pathsEqual ?? ((left, right) => pathApi.resolve(left) === pathApi.resolve(right));
@@ -185,11 +186,22 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
 
   function commit(update) {
     const operation = queue.then(async () => {
+      const embeddingIdentity = (state) => {
+        const profile = state.profiles.find((entry) => entry.id === state.activeId);
+        return profile.embedding_model_id ? { host: profile.host, port: profile.port,
+          embedding_path: profile.embedding_path, embedding_model_id: profile.embedding_model_id } : null;
+      };
+      const previous = embeddingIdentity(resolveState(current));
       const candidate = update(structuredClone(current));
       const state = resolveState(candidate);
+      const next = embeddingIdentity(state);
       syncLegacyServerFallback(candidate, state);
       await saveSettings(structuredClone(candidate));
       current = candidate;
+      if (JSON.stringify(previous) !== JSON.stringify(next) && onEmbeddingProfileChanged) {
+        try { await onEmbeddingProfileChanged({ previous, current: next }); }
+        catch { /* 保存済み設定を通知失敗で未保存扱いにしない。 */ }
+      }
       return getSettings();
     });
     queue = operation.catch(() => undefined);

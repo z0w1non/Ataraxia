@@ -2,6 +2,37 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { collectRelativeModuleSpecifiers, collectRelativeFileUrlReferences, collectHtmlAssetReferences, collectCssAssetReferences, resolveLocalAssetPath, resolveLocalModulePath } from './source-dependency-audit.js';
 
+// 補間がファイル名だけの場合、固定されたディレクトリ内を保守的に選ぶ。
+function collectDynamicUrlReferences(file, source, available) {
+  const references = [];
+  const pattern = /\bnew\s+URL\s*\(\s*\x60(\.{1,2}\/[^\x60$\r\n]*\/|\.{1,2}\/)\$\{[\w$]+\}(\.[a-zA-Z0-9]+)?\x60\s*,\s*import\.meta\.url\s*\)/gu;
+  for (const match of source.matchAll(pattern)) {
+    const directory = path.posix.normalize(path.posix.join(path.posix.dirname(file), match[1])).replace(/\/$/u, '');
+    if (directory === '..' || directory.startsWith('../') || path.posix.isAbsolute(directory)) continue;
+    for (const candidate of available) {
+      if (path.posix.dirname(candidate) === directory && (!match[2] || path.posix.extname(candidate) === match[2])) {
+        references.push(candidate);
+      }
+    }
+  }
+  // 固定ディレクトリと変数を文字列連結するURLも同じ範囲で追跡する。
+  const concatenated = /\bnew\s+URL\s*\(\s*(['"])(\.{1,2}\/[^'"\r\n]*\/|\.{1,2}\/)\1\s*\+\s*[\w$]+(?:\.[\w$]+)*(?:\s*\+\s*(['"])(\.[a-zA-Z0-9]+)\3)?\s*,\s*(import\.meta\.url|document\.baseURI)\s*\)/gu;
+  for (const match of source.matchAll(concatenated)) {
+    // mainWindow.loadFile が指定する文書を基準にする。任意の文書の基準URLは推測しない。
+    const baseFile = match[5] === 'import.meta.url' ? file
+      : file === 'src/electron/main.js' ? 'src/electron/index.html' : null;
+    if (!baseFile) continue;
+    const directory = path.posix.normalize(path.posix.join(path.posix.dirname(baseFile), match[2])).replace(/\/$/u, '');
+    if (directory === '..' || directory.startsWith('../') || path.posix.isAbsolute(directory)) continue;
+    for (const candidate of available) {
+      if (path.posix.dirname(candidate) === directory && (!match[4] || path.posix.extname(candidate) === match[4])) {
+        references.push(candidate);
+      }
+    }
+  }
+  return references;
+}
+
 // import.meta.url からリポジトリルートまでの移動を確認できる定数だけを使う。
 function collectRepositoryRootReferences(file, source, available) {
   const roots = new Set();
@@ -37,6 +68,16 @@ function collectRepositoryRootReferences(file, source, available) {
       }
     }
   }
+  // 読取APIへ直接渡す可変ファイル名は、確認済みルートの直下候補を選ぶ。
+  const readDynamicFiles = /\breadFile(?:Sync)?\s*\(\s*path\.(?:join|resolve)\s*\(\s*([\w$]+)((?:\s*,\s*(['"])[^'"\r\n]+\3)+)\s*,\s*[\w$]+(?:\.[\w$]+)*\s*\)/gu;
+  for (const match of source.matchAll(readDynamicFiles)) {
+    if (!roots.has(match[1])) continue;
+    const segments = [...match[2].matchAll(/,\s*(['"])([^'"\r\n]+)\1/gu)].map((part) => part[2]);
+    if (segments.some((part) => path.posix.isAbsolute(part) || part.includes('\\')
+        || part.split('/').some((segment) => !segment || segment === '.' || segment === '..'))) continue;
+    const directory = segments.join('/');
+    for (const candidate of available) if (path.posix.dirname(candidate) === directory) references.push(candidate);
+  }
   const urls = /\bnew\s+URL\s*\(\s*(['"])([^'"\r\n]+)\1\s*,\s*([\w$]+)\s*\)/gu;
   for (const match of source.matchAll(urls)) {
     if (!roots.has(match[3])) continue;
@@ -63,6 +104,7 @@ export function findDependentTests({ sources, changedPaths }) {
       : [
       ...collectRelativeModuleSpecifiers(source).map((specifier) => resolveLocalModulePath(file, specifier, available)),
       ...collectRelativeFileUrlReferences(source).map((reference) => resolveLocalAssetPath(file, reference, available)),
+      ...collectDynamicUrlReferences(file, source, available),
       ...collectRepositoryRootReferences(file, source, available),
     ];
     for (const dependency of dependencies) {

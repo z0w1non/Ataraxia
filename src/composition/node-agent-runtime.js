@@ -4,6 +4,7 @@ import { createWorkspaceMediaFilePort } from '../platform/workspace-media-file-p
 import { createProjectStore } from '../application/project-store.js';
 import { createSessionStore } from '../application/session-store.js';
 import { createConversationStore } from '../application/conversation-store.js';
+import { createConversationReferenceBackground, observeConversationReferenceChanges, observeReferenceIndexLifetime } from '../application/conversation-reference-background.js';
 import { createConversationApplication } from '../application/conversation-application.js';
 import { createConversationWorkflowApplication } from '../application/conversation-workflow-application.js';
 import { createProjectKnowledgeNoteStore } from '../application/project-knowledge-note-store.js';
@@ -28,7 +29,7 @@ import { createCompletionHttpAdapter } from '../platform/completion-http-adapter
 import { createLmStudioSdkTokenizerAdapter } from '../platform/lmstudio-sdk-tokenizer-adapter.js';
 import { createLocalModelTokenCountAdapter } from '../platform/local-model-token-count-adapter.js';
 import { createModelCompletionConfig } from '../platform/model-completion-config.js';
-import { createRolePromptResolver } from '../platform/role-prompt-resolver.js';
+import { createConfiguredRolePromptResolver } from '../platform/role-prompt-resolver.js';
 import { createRoleExecutionApplication } from '../application/role-execution-application.js';
 import { createSessionWorkspaceResolver } from '../platform/session-workspace-resolver.js';
 import { createWorkspaceChangeAdapter } from '../platform/workspace-change-adapter.js';
@@ -37,6 +38,10 @@ import { createNodeProcessRunner } from '../platform/node-process-runner.js';
 import { createPdfTextExtractor } from '../platform/pdf-text-extractor.js';
 import { createEpubTextExtractor } from '../platform/epub-text-extractor.js';
 import { createWorkspaceEmbeddingPort } from '../platform/workspace-embedding-port.js';
+import { createConversationReferenceIndexStore, createWorkspaceReferenceIndexStore } from '../platform/workspace-reference-index-store.js';
+import { createWorkspaceReferenceIndexApplication } from '../application/workspace-reference-index-application.js';
+import { createWorkspaceIndexManagement } from '../application/workspace-index-management.js';
+import { createRagSettingsApplication } from '../application/rag-settings-application.js';
 import { hashUtf8Sha256 } from '../platform/node-sha256.js';
 import { createNodeBoundedRegexMatcher } from '../platform/node-bounded-regex-matcher.js';
 import { createNodeCommandRegexMatcher } from '../platform/node-command-regex-matcher.js';
@@ -75,14 +80,15 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   }
   const configurationRoot = pathApi.dirname(configurationPath);
   const projectRoot = pathApi.join(userDataRoot, 'projects');
+  let conversationReferenceBackground;
   const roleContracts = await loadRoleContracts({ fileSystem, pathApi, configurationRoot, repositoryRoot,
     configuredPath: applicationConfig.role_contracts_path });
   const localeName = resolveInterfaceLocaleName(applicationConfig.interface_language ?? 'Japanese');
   const locale = await fileSystem.readJson(pathApi.join(repositoryRoot, 'locales', `${localeName}.json`));
   const snapshotStore = createSessionSnapshotStore({ fileSystem, paths, now, createId, hashText: hashUtf8Sha256 });
   const acquireProjectMutationLock = createNodeProjectMutationLock({ root: projectRoot, pathApi });
-  const projectStore = createProjectStore({ root: projectRoot, fileSystem, paths,
-    acquireProjectMutationLock });
+  const projectStore = observeReferenceIndexLifetime(createProjectStore({ root: projectRoot, fileSystem, paths,
+    acquireProjectMutationLock }), () => conversationReferenceBackground, () => workspaceIndexManagement);
   const activeSessionRegistry = new Set();
   const conversationWorkflowRegistry = new Set();
   const sessionActivityKey = (projectName, sessionId) => `${projectName.toLowerCase()}\0${sessionId}`;
@@ -105,10 +111,12 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     isSessionBusy,
     acquireSessionExecutionLock,
   });
-  const sessionApplication = createSessionApplication(sessionStore, { createBranchId: randomUUID });
+  const sessionApplication = createSessionApplication(observeReferenceIndexLifetime(sessionStore, () => conversationReferenceBackground, () => workspaceIndexManagement),
+    { createBranchId: randomUUID });
   const sessionExecutionStore = createSessionExecutionStore({ root: projectRoot, fileSystem, paths });
   const conversationStore = createConversationStore({ root: projectRoot, fileSystem, paths, now, createId });
-  const conversationApplication = createConversationApplication(conversationStore, {
+  const observedConversationStore = observeConversationReferenceChanges(conversationStore, () => conversationReferenceBackground);
+  const conversationApplication = createConversationApplication(observedConversationStore, {
     activeSessionRegistry, acquireSessionExecutionLock,
   });
   const knowledgeNoteStore = createProjectKnowledgeNoteStore({ root: projectRoot, fileSystem, paths });
@@ -193,13 +201,8 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     hashText: hashUtf8Sha256,
   });
 
-  const resourceUser = typeof applicationConfig.resources_user === 'string'
-    && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(applicationConfig.resources_user)
-    ? applicationConfig.resources_user : 'default-user';
-  const promptBase = typeof applicationConfig.resources_root === 'string' && applicationConfig.resources_root.trim()
-    ? pathApi.resolve(repositoryRoot, applicationConfig.resources_root) : pathApi.join(repositoryRoot, 'data', resourceUser);
-  const resolveSystemPrompt = createRolePromptResolver({ defaultRoot: pathApi.join(promptBase, 'sysprompt'),
-    userRoot: pathApi.join(userDataRoot, 'data', resourceUser, 'sysprompt'), fileSystem, paths });
+  const resolveSystemPrompt = createConfiguredRolePromptResolver({ getConfiguration: () => applicationConfig,
+    repositoryRoot, userDataRoot, pathApi, fileSystem, paths });
   const ownsSdkTokenizer = !tokenizeWithSdk;
   const sdkTokenizer = tokenizeWithSdk ?? createLmStudioSdkTokenizerAdapter({ pathApi });
   const countTokens = countTokensAdapter ?? createLocalModelTokenCountAdapter({ tokenizeWithSdk: sdkTokenizer });
@@ -212,7 +215,42 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   const workspaceResolver = createSessionWorkspaceResolver({ root: projectRoot, fileSystem, paths });
   const workspaceChanges = createWorkspaceChangeAdapter({ fileSystem, paths,
     extractPdfText: createPdfTextExtractor(), extractEpubText: createEpubTextExtractor() });
+  const ragSettingsApplication = createRagSettingsApplication({ defaults: harnessSettings.workspace,
+    getProject: async (name) => (await projectStore.getProjectSettings(name)).rag_settings,
+    getSession: sessionStore.getSessionRagSettings,
+    saveProject: async (name, value) => {
+      await projectStore.setProjectRagSettings(name, value);
+      await workspaceIndexManagement.stopProject(name);
+      await conversationReferenceBackground.stopProject(name);
+    },
+    saveSession: async (name, id, value) => {
+      await sessionStore.setSessionRagSettings(name, id, value);
+      await workspaceIndexManagement.stop({ projectName: name, sessionId: id });
+      await conversationReferenceBackground.stop({ projectName: name, sessionId: id });
+    } });
+  const getEmbeddingProfile = async () => {
+    const settings = modelSettingsApplication.getSettings();
+    const profile = settings.connection_profiles.find((item) => item.id === settings.active_connection_profile_id);
+    return profile?.embedding_model_id ? profile : null;
+  };
+  const embedWorkspaceTexts = createWorkspaceEmbeddingPort();
+  conversationReferenceBackground = createConversationReferenceBackground({
+    getConversation: conversationStore.getConversation,
+    getSettings: async (name, id) => (await ragSettingsApplication.get(name, id)).effective,
+    store: createConversationReferenceIndexStore({ root: projectRoot, paths, fileSystem }),
+    hashText: hashUtf8Sha256, getEmbeddingProfile,
+    embed: (texts, profile, options) => embedWorkspaceTexts(profile, texts, options),
+    onStatus: (event) => logger.write('conversation-reference-index', event),
+  });
+  const referenceIndex = createWorkspaceReferenceIndexApplication({ hashText: hashUtf8Sha256,
+    store: createWorkspaceReferenceIndexStore({ root: projectRoot, paths, fileSystem }) });
+  const workspaceIndexManagement = createWorkspaceIndexManagement({ hashText: hashUtf8Sha256, index: referenceIndex,
+    getTask: async (name, id) => (await sessionExecutionStore.getExecutionData(name, id)).task,
+    resolveWorkspace: workspaceResolver, readFiles: workspaceChanges.readWorkspaceReferenceFiles,
+    getSettings: async (name, id) => ({ ...harnessSettings.workspace, ...(await ragSettingsApplication.get(name, id)).effective }) });
   const workspaceExecution = createWorkspaceExecutionApplication({
+    getReferenceSettings: async (name, id) => (await ragSettingsApplication.get(name, id)).effective,
+    referenceIndex,
     workspaceMediaFilePort: createWorkspaceMediaFilePort({ paths,
       showOpenDialog: async () => { throw new Error('File selection is unavailable in the CLI.'); },
       fileSystem: { realpath: (path) => fsPromises.realpath(path), lstat: (path) => fsPromises.lstat(path),
@@ -223,15 +261,13 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     workspaceChanges,
     workspaceSettings: harnessSettings.workspace, commandSettings,
     processRunner: createNodeProcessRunner(), testCommandRegex: createNodeCommandRegexMatcher(), hashText: hashUtf8Sha256,
-    getEmbeddingProfile: async () => {
-      const settings = modelSettingsApplication.getSettings();
-      return settings.connection_profiles.find((profile) => profile.id === settings.active_connection_profile_id)?.embedding_model_id
-        ? settings.connection_profiles.find((profile) => profile.id === settings.active_connection_profile_id) : null;
-    },
-    embedWorkspaceTexts: createWorkspaceEmbeddingPort(),
+    getEmbeddingProfile,
+    embedWorkspaceTexts,
+    getConversationEvidence: conversationReferenceBackground.getEvidence,
     getKnowledgeEvidence: knowledgeNoteRetrievalApplication.getEvidenceForRole,
     onUnsupportedReferenceExtensions: (event) => logger.write('workspace-reference-unsupported-formats', event),
     onReferenceExtractionFailures: (event) => logger.write('workspace-reference-extraction-failed', event),
+    onReferenceEmbeddingFallback: (event) => logger.write('workspace-reference-embedding-fallback', event),
   });
   const defaultWorkflowSettingsPath = pathApi.join(repositoryRoot, 'configs', 'workflow-settings.json');
   const workflowSettingsPath = resolveConfiguredPath(pathApi, configurationRoot,
@@ -309,5 +345,10 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   });
   return Object.freeze({ projectStore, sessionStore, sessionApplication, conversationApplication, sessionExecutionStore,
     snapshotManagementApplication, sessionRecoveryApplication, workflowApplication, conversationWorkflowApplication,
-    getCompletionConfig, dispose: async () => { if (ownsSdkTokenizer) await sdkTokenizer.dispose?.(); } });
+    conversationReferenceBackground, workspaceIndexManagement,
+    getCompletionConfig, dispose: async () => {
+      await workspaceIndexManagement.dispose();
+      await conversationReferenceBackground.dispose();
+      if (ownsSdkTokenizer) await sdkTokenizer.dispose?.();
+    } });
 }

@@ -1,5 +1,7 @@
 # SillyTavern以外のローカルAI対話製品調査と機能導入計画
 
+> 本書は調査時点の判断と実装記録を保持する。現在の未完了作業は[統合開発計画](DEVELOPMENT_PLAN.md)で管理し、本書の候補や順序を再開する際は現行の実装・テストと照合する。
+
 ## 目的と判断基準
 
 2026-12-05時点のOpen WebUI、LibreChat、Jan、AnythingLLMの公式資料を調査し、Ataraxiaにある機能と不足を照合した。これは調査・実装計画であり、[`REQUIREMENTS.md`](REQUIREMENTS.md)へ新しい要求を追加しない。調査結果は各製品の公開文書に基づき、Ataraxia側の搭載状況はこのリポジトリのREADME、技術仕様、コード、テストを照合した時点の判定である。

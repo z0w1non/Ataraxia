@@ -6,6 +6,25 @@ import { fileURLToPath } from 'node:url';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+test('英語GUIでも設定の保存・復元と拒否を共有操作で確認する', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src/electron/main.js'), 'utf8');
+  assert.ok(main.includes('localeConfigurationOperations = await (${inspectApplicationConfiguration.toString()})();'));
+  assert.match(main, /&& localeConfigurationOperations\.passed/u);
+  const localeScript = main.slice(main.indexOf('const reportLocaleSmokeStage'), main.indexOf('result.openApiEnglishWarning ='));
+  for (const name of ['localeSettingsPanel', 'localeSettingsToggle']) {
+    assert.equal((localeScript.match(new RegExp(`\\bconst ${name}\\b`, 'gu')) ?? []).length, 1);
+  }
+});
+
+test('英語GUIスモークはOpenAPI応答の挿入と未検証警告を実操作で検査する', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src/electron/main.js'), 'utf8');
+  const smoke = await readFile(path.join(repositoryRoot, 'src/electron/gui-smoke-openapi.js'), 'utf8');
+  assert.match(main, /inspectOpenApiEnglishWarning\.toString\(\)/u);
+  assert.match(main, /result\.passed\s*=\s*result\.passed\s*&&\s*result\.openApiEnglishWarning\.passed/u);
+  assert.match(smoke, /export async function inspectOpenApiEnglishWarning/u);
+  assert.match(smoke, /Unverified data returned by OpenAPI/u);
+});
+
 test('プロジェクト削除の所有確認は選択履歴の読込完了後に行う', async () => {
   const main = await readFile(path.join(repositoryRoot, 'src/electron/main.js'), 'utf8');
   const probe = main.slice(main.indexOf('const siblingDeadline'), main.indexOf('const projectSessionOwnershipVerified'));
@@ -23,7 +42,7 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
   assert.match(runner, /--ataraxia-locale-smoke/u);
   assert.match(runner, /localeSmokeResult/u);
   assert.match(main, /process\.argv\.includes\('--ataraxia-locale-smoke'\)[\s\S]{0,120}runGuiLocaleSmoke/u);
-  assert.match(main, /async function runGuiLocaleSmoke\(\) \{\s*const projectName = `Smoke-\$\{process\.argv\[process\.argv\.indexOf\('--ataraxia-gui-smoke'\) \+ 1\]\.slice\(0, 8\)\}-Renamed`;/u,
+  assert.match(main, /async function runGuiLocaleSmoke\(\) \{\s*const projectName = createGuiSmokeProjectName\(process\.argv\[process\.argv\.indexOf\('--ataraxia-gui-smoke'\) \+ 1\], true\);/u,
     'English locale smokeの対象Projectを現在の合成GUI実行IDから導出してください');
   assert.match(main, /const language\s*=\s*document\.documentElement\.lang/u);
   assert.ok(main.includes("const smokeProjectName = ${JSON.stringify(projectName)};")
@@ -242,7 +261,9 @@ test('英語localeの作業プロフィール操作は設定画面の表示中�
   assert.match(localeFlow, /const localeTextComparisonCancelClosed = await waitFor\(\(\) => !localeTextComparisonDialog\?\.open\)/u);
   assert.match(localeFlow, /localeTextComparisonCancelFocusDiagnostics/u,
     '文章比較の取消後にfocus先と起点の到達状態を記録してください');
-  assert.match(localeFlow, /invalidProjectCreateRejected[\s\S]{0,320}project-create-cancel[\s\S]{0,180}projectCreateDialogClosed/u,
+  assert.match(localeFlow, /inspectProjectCreateValidation\.toString\(\)/u);
+  const projectSmoke = await readFile(path.join(repositoryRoot, 'src', 'electron', 'gui-smoke-project-accordion.js'), 'utf8');
+  assert.match(projectSmoke, /invalidProjectCreateRejected[\s\S]{0,320}cancel\.click\(\)[\s\S]{0,500}projectCreateDialogClosed/u,
     '必須項目拒否を検証した後は作成dialogを利用者のcancel操作で閉じてから別dialogへ進んでください');
   assert.match(localeFlow, /duplicateProfileRemovedWithoutChanges[\s\S]{0,500}await waitFor\(\(\) => localeSettingsPanel\.hidden\)[\s\S]{0,120}const englishProfileProjectRow/u,
     '作業プロフィールのSession選択前に設定画面を閉じてください');
@@ -363,15 +384,19 @@ test('英語locale画面で表示中の操作要素を実操作し未操作を�
   for (const detailsId of ['reference-tools-details', 'media-tools-details']) {
     assert.ok(localeFlow.includes(`toggleDisclosureAndRestore('${detailsId}')`), `${detailsId}を英語画面で操作してください`);
   }
-  for (const detailsId of ['recent-sessions-details', 'side-chat-details']) {
+  assert.match(localeFlow, /inspectRecentSessionsDisclosure\.toString\(\)/u,
+    '最近のセッションを共有検査で英語画面でも操作してください');
+  for (const detailsId of ['side-chat-details']) {
     assert.ok(localeFlow.includes(`document.querySelector('#${detailsId}')`), `${detailsId}を英語画面で操作してください`);
   }
   for (const selector of ['#project-create-open', '#project-create-button', '#agent-profile-manage-open', '#agent-profile-import-openwebui',
     '#temporary-chat-open', '#workspace-reference-pick']) {
     assert.ok(localeFlow.includes(`document.querySelector('${selector}')`), `${selector}を英語画面で操作してください`);
   }
-  assert.ok(localeFlow.includes("const localeEmojiPickerOpen = document.querySelector('#emoji-picker-open');")
-    && localeFlow.includes('localeEmojiPickerOpen?.click()')
+  assert.ok(localeFlow.includes('inspectEmojiPickerOperations.toString()')
+    && localeFlow.includes('Faces and emotion|Hands and actions|Symbols and status|Nature|Food and drink|Tools and work')
+    && localeFlow.includes("const localeConversationEntryCount = document.querySelectorAll('#conversation-entries > li').length;")
+    && localeFlow.includes("length === localeConversationEntryCount")
     && localeFlow.includes('localeEmojiTextInserted') && localeFlow.includes('localeEmojiCaretRestored')
     && localeFlow.includes('emptyConversationRejected'),
   'English localeで絵文字選択と空Composer送信拒否を実操作してください');

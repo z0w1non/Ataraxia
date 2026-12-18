@@ -48,7 +48,7 @@ import * as suiteSelection from './node-test-suite-selection.js';
 
 test('Windowsの引数長を抑えるためテストは作業ディレクトリからの相対パスで起動する', () => {
   assert.deepEqual(suiteSelection.buildNodeTestArguments(['electron/example.test.js', 'domain/example.test.js'], 'link case'),
-    ['--test', '--test-name-pattern=link case', 'tests-node/electron/example.test.js', 'tests-node/domain/example.test.js']);
+    ['--test', '--test-reporter=tap', '--test-name-pattern=link case', 'tests-node/electron/example.test.js', 'tests-node/domain/example.test.js']);
 });
 import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -207,6 +207,11 @@ test('Node test catalog classifies every real test file exactly once', async () 
   ]);
   assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
     changedPaths: ['data/default-user/sysprompt/executor.json'] }), ['platform/role-prompt-resolver.test.js']);
+  assert.ok(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
+    changedPaths: ['tests-node/electron/packaged-runtime-dependencies.js'] }).includes('electron/package-entrypoint.test.js'));
+  assert.ok(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
+    changedPaths: ['tests/data/rag-retrieval/development.json', 'tests/data/rag-retrieval/holdout.json'] })
+    .includes('domain/workspace-retrieval-evaluation.test.js'));
   assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
     changedPaths: ['locales/electron-ui-static-en.json'] }), [
     'electron/english-locale-smoke-contract.test.js', 'electron/ui-localization.test.js',

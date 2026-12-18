@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
 import { assessSettingsSearchSmoke } from '../src/electron/gui-smoke-settings-search.js';
+import { assessSettingsLayoutVariants, assessHiddenEnglishSettingsLayout } from '../src/electron/gui-smoke-settings-tab-layout.js';
 import { assessProjectDuplicateRejection } from '../src/electron/gui-smoke-project-accordion.js';
+import { assessEmojiPickerOperations } from '../src/electron/gui-smoke-keyboard-shortcuts.js';
 import { buildElectronSmokeArguments } from './electron-smoke-diagnostics.js';
 import { createChatGptSmokeZip } from './fixtures/stored-zip.js';
 
@@ -57,16 +59,19 @@ try {
   stopped = false;
   const completion = await createSmokeChildRunner()(require('electron'), buildElectronSmokeArguments(['--enable-logging=stderr', repo,
     '--ataraxia-gui-smoke', id, '--ataraxia-hidden-ui-smoke']), {
-    cwd: repo, timeoutMs: 120000, label: 'Hidden UI smoke', stdio: 'pipe',
+    cwd: repo, timeoutMs: 240_000, label: 'Hidden UI smoke', stdio: 'pipe',
     env: { ...process.env, ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
     onSpawn: (child) => {
-      child.stdout.setEncoding('utf8').on('data', (chunk) => { output = (output + chunk).slice(-65536); });
+      child.stdout.setEncoding('utf8').on('data', (chunk) => { output = (output + chunk).slice(-4 * 1024 * 1024); });
       child.stderr.setEncoding('utf8').on('data', (chunk) => { errors = (errors + chunk).slice(-4096); });
     },
   });
   stopped = true;
   const line = output.split(/\r?\n/u).find((item) => item.startsWith('ATARAXIA_HIDDEN_UI_RESULT:'));
-  if (completion.code !== 0 || !line) throw new Error(`Hidden UI smoke failed (${completion.code}): ${output}\n${errors}`);
+  if (completion.code !== 0 || !line) {
+    const stage = output.split(/\r?\n/u).filter((item) => item.startsWith('ATARAXIA_HIDDEN_UI_STAGE:')).at(-1) ?? 'startup';
+    throw new Error(`Hidden UI smoke failed (${completion.code}, stage=${stage}): ${output.slice(-4096)}\n${errors}`);
+  }
   const result = JSON.parse(line.slice('ATARAXIA_HIDDEN_UI_RESULT:'.length));
   if (!result.dialogAccessibilityAudit?.passed || result.dialogAccessibilityAudit.dialogCount < 1
       || result.dialogAccessibilityAudit.confirmationCount < 1) throw new Error('Hidden dialog accessibility audit is missing.');
@@ -96,9 +101,16 @@ try {
   if (!result.sessionSearchTooltip?.shown || !result.sessionSearchTooltip?.restored
       || !result.modalTooltip?.modalTooltipTopLayer || !result.modalTooltip?.modalTooltipRestored || !result.modalTooltip?.dialogOperated
       || !result.displaySettings?.changedAndRendered || !result.displaySettings?.restoredAndRendered
+      || !assessSettingsLayoutVariants(result.settingsLayoutVariants)
       || !result.settingsSearchStickyZoom?.passed || !result.expandedComposerZoom?.close?.reachable || !result.expandedComposerZoom.focusReturned
       || !result.expandedComposerZoom.draftRestored || result.expandedComposerZoom.zoomFactor !== 2
       || !assessProjectDuplicateRejection(result.projectDuplicateRejected)
+      || result.recreatedProjectControls !== true || result.recentSessionsDisclosure !== true
+      || !result.projectCreateValidation.invalidProjectCreateRejected || !result.projectCreateValidation.projectCreateDialogClosed
+      || !assessEmojiPickerOperations(result.emojiPicker)
+      || ![result.keyboardCommands.settingsOpened, result.keyboardCommands.conversationOpened, result.keyboardCommands.searchFocused,
+        result.keyboardCommands.requestFocused, result.keyboardCommands.boldApplied, result.keyboardCommands.inlineApplied,
+        result.keyboardCommands.ctrlEnterSubmitted].every(Boolean)
       || !result.projectDeletion?.cancelFocused || !result.projectDeletion.cancelPreserved || !result.projectDeletion.deleted
       || !result.recentSessionLimit?.passed
       || !result.configurationOperations?.passed || !result.configurationOperations.persisted
@@ -161,15 +173,36 @@ try {
       || !result.relatedConversation?.passed
       || !result.modelComparison?.candidatesSaved || !result.modelComparison.cancelPreservedState
       || !result.modelComparison.snapshotSelectedAndRestored || !result.modelComparison.originalReselected
-      || !result.shortcutsDialog || !result.projectAccordion || !result.settingsDrawers?.settingsDrawersOperated || !assessSettingsSearchSmoke(result.settingsSearch) || !result.rendered || !result.searchOperated || !result.searchCleared || !result.captured
+      || !result.shortcutsDialog || !result.projectAccordion || !result.viewTransitions?.viewControlRelationshipValid
+      || !result.viewTransitions?.viewTransitionFocusValid || !result.viewTransitions?.viewRestored
+      || !result.settingsDrawers?.settingsDrawersOperated || !assessSettingsSearchSmoke(result.settingsSearch) || !result.rendered || !result.searchOperated || !result.searchCleared || !result.captured
       || !result.settingsLoaded || !result.returned) throw new Error('Hidden UI checks failed.');
-  console.log(JSON.stringify({ result: 'pass', rendered: result.rendered, searchOperated: result.searchOperated,
+  const summary = { result: 'pass', rendered: result.rendered, searchOperated: result.searchOperated,
     searchCleared: result.searchCleared, captured: result.captured, settingsLoaded: result.settingsLoaded,
     returned: result.returned, projectDeletionPassed: true, projectRenamePassed: true, conversationBranchPassed: true, regenerationPassed: true, queryEditPassed: true, sessionManagementPassed: true, sessionArchivePassed: true,
     expandedComposerPassed: true, textComparisonPassed: true, configurationOperationsPassed: true, modelParameterMirrorPassed: true, modelPresetManagementPassed: true, modelPresetImportPassed: true, modelProfileManagementPassed: true, mcpResourcePromptPassed: true, mcpToolApprovalPassed: true, displaySettingsPassed: true, modalTooltipPassed: true, sessionSearchTooltipPassed: true, recentSessionLimitPassed: true,
     conversationExchangePassed: true, conversationExportPassed: true, conversationImportsPassed: true, chatGptZipImportPassed: true, promptComponentEditorPassed: true, responseRefinementPassed: true, sessionSearchSyntaxPassed: true, modelComparisonPassed: true, koboldcppLifecyclePassed: true, shortcutsDialogPassed: true, projectAccordionPassed: true, settingsDrawersPassed: true, settingsSearchPassed: true,
     settingsSearchPlacements: result.settingsSearch.settingsSearchPlacements.length,
-    settingsSearchLabelRoutes: result.settingsSearch.settingsSearchLabelRoutes.length }));
+    settingsSearchLabelRoutes: result.settingsSearch.settingsSearchLabelRoutes.length, japaneseSettingsLayoutPassed: true };
+  await writeFile(path.join(userData, 'config.json'), JSON.stringify({ ...config, interface_language: 'English' }), 'utf8');
+  let englishOutput = '';
+  let englishErrors = '';
+  stopped = false;
+  const english = await createSmokeChildRunner()(require('electron'), buildElectronSmokeArguments(['--enable-logging=stderr', repo,
+    '--ataraxia-gui-smoke', id, '--ataraxia-hidden-ui-smoke', '--ataraxia-hidden-locale-zoom']), {
+    cwd: repo, timeoutMs: 150_000, label: 'Hidden English settings layout', stdio: 'pipe',
+    env: { ...process.env, ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
+    onSpawn: (child) => {
+      child.stdout.setEncoding('utf8').on('data', (chunk) => { englishOutput = (englishOutput + chunk).slice(-4 * 1024 * 1024); });
+      child.stderr.setEncoding('utf8').on('data', (chunk) => { englishErrors = (englishErrors + chunk).slice(-4096); });
+    },
+  });
+  stopped = true;
+  const englishLine = englishOutput.split(/\r?\n/u).find((line) => line.startsWith('GUI_HIDDEN_LOCALE_ZOOM_RESULT:'));
+  if (english.code !== 0 || !englishLine || !assessHiddenEnglishSettingsLayout(JSON.parse(englishLine.slice('GUI_HIDDEN_LOCALE_ZOOM_RESULT:'.length)))) {
+    throw new Error(`Hidden English settings layout failed (${english.code}): ${englishOutput.slice(-4096)}\n${englishErrors}`);
+  }
+  console.log(JSON.stringify({ ...summary, englishSettingsLayoutPassed: true }));
 } finally {
   if (created && stopped) {
     const info = await lstat(root);

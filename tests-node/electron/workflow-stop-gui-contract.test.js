@@ -21,5 +21,8 @@ test('停止と失敗の実GUIはセッション実行表示の解除と会話�
     assert.match(flow, /composerRestored/u);
   }
   assert.match(stop, /実行を停止し、開始前の状態に戻しました。/u);
+  assert.match(stop, /conversation-entries'\)\.getAttribute\('aria-busy'\) === 'false'/u);
+  assert.match(stop, /!document\.querySelector\('#conversation-submit'\)\.disabled/u);
+  assert.match(stop, /Workflow stop smoke did not start: /u);
   assert.match(failure, /完了できません/u);
 });

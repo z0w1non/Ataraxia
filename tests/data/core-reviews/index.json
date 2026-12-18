@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "scope": "別コンテキストのCodex読取エージェントによる合成課題のレビュー。同系統モデルであり、人間によるレビューではない。",
+  "source_file": "core-review-candidates/final-2026-12.json",
+  "source_sha256": "7ad5264f22fad5e826a5e153d862d985e7fcc938b505f8dbcabdeaae574ac6e7",
+  "prior_review": "core-review-candidates/revised-2026-12-read-review.json",
+  "reviews": [
+    {
+      "id": "review-revised-tides-datum",
+      "case_id": "revised-tides-datum",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "625a3b84547a8e1527c2c63d12e8bd29bf99695abb1c93234908bf6d1beb5c7f",
+      "reason": "海図と検潮器の基準面差の説明。既存の月内潮位変動とは説明対象が異なる。"
+    },
+    {
+      "id": "review-revised-paper-fibers",
+      "case_id": "revised-paper-fibers",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "b2f13a8ae4cd36a89118aa1b88966c3f1416cad8fabc3deab38daa06c0a3e2e6",
+      "reason": "製本の紙目と開きやすさの因果を資料付きで説明する。既存とは説明対象が異なる。"
+    },
+    {
+      "id": "review-revised-bell-restoration",
+      "case_id": "revised-bell-restoration",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "099b96ab280a6b4f7bc7403e3f5e13f1d86c8390bdaf116378442af0f1d682b8",
+      "reason": "検査から修理への順序と許可手続の並行性を計画する。既存の鐘の音響説明とは異なる。"
+    },
+    {
+      "id": "review-revised-ice-rink",
+      "case_id": "revised-ice-rink",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "2f751470cae72f9f8e68768efbf418f97f87ef15052c3d9c9b01a22df9354578",
+      "reason": "製氷、氷厚検査、再開の依存順序を計画する。既存の準備計画と対象工程が異なる。"
+    },
+    {
+      "id": "review-revised-water-allocation",
+      "case_id": "revised-water-allocation",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "68442758d51ddbbda3ac3e0fd3b4381e65f48713904b797d51c26fd48ce4e77c",
+      "reason": "配水時刻変更の農家・運転員・職員への影響を評価する。保存期間変更の影響評価とは対象が異なる。"
+    },
+    {
+      "id": "review-revised-ferry-ramp",
+      "case_id": "revised-ferry-ramp",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "c9b8ad81421adf867e01cfae767d8515384bf5162ca872af7ae1ea74d2cdaa05",
+      "reason": "勾配変更の利用者・係員・保守への影響を評価する。物理的アクセスが固有。"
+    },
+    {
+      "id": "review-revised-music-notation",
+      "case_id": "revised-music-notation",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "0b93403bbf080171d5f0b39ed51c4d12c6a38739e87cc4b4c51a7c3f09218a15",
+      "reason": "指揮と打楽器の反復回数の明示的な矛盾をレビューする。"
+    },
+    {
+      "id": "review-final-ceramic-mount-review",
+      "case_id": "final-ceramic-mount-review",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "78664383532830ecbd50c25fdb3e2119aeb9374aca78a4f65604650ba3ec215d",
+      "reason": "展示仕様書と設営チェック表の固定台座要否の矛盾をレビューする。既存の地図記号や音楽記譜の課題とは対象が異なる。"
+    },
+    {
+      "id": "review-revised-weather-station",
+      "case_id": "revised-weather-station",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "492ae48e11714b25c818fbad25b0e96323c58e4cd58fd0490723db1adc5392a8",
+      "reason": "永続共有資格情報の不正アクセスと未知事項を評価する。既存のセッション固定や権限設定とは運用条件が異なる。"
+    },
+    {
+      "id": "review-revised-billing-meter",
+      "case_id": "revised-billing-meter",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "95643d9e08c2086636eeecc1aac2a9d4a0d6e47243843c71ae9f57b25360b8e1",
+      "reason": "保守端末からの校正値改変を監査する。既存の権限監査と改変対象が異なる。"
+    },
+    {
+      "id": "review-revised-tile-area",
+      "case_id": "revised-tile-area",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "e2c05f2c9258fa5635e9ab59191f8c70be839e7a6430a604adfff4416ec7c8c2",
+      "reason": "面積差を単位面積で割ると88であり、提示値を検証する。"
+    },
+    {
+      "id": "review-revised-pipe-volume",
+      "case_id": "revised-pipe-volume",
+      "author": "Codex",
+      "reviewer": "Codex /root/independent_review",
+      "decision": "approved",
+      "reviewed_at": "2026-12-18T09:41:14.562Z",
+      "case_sha256": "90149cb75f9a093f04f4e8058e47ce627a6cbe231fe70e7d5a02de36a71ad0a1",
+      "reason": "15×8は120 Lで提示値135 Lと異なる。流量積算の検証に該当する。"
+    }
+  ]
+}

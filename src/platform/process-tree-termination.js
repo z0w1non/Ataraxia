@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import process from 'node:process';
 import { createNodePathAdapter } from './node-path-adapter.js';
+import { createBackgroundProcessOptions } from './background-process-options.js';
 
 function waitForClose(child, timeoutMs) {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
@@ -41,7 +42,7 @@ export function createProcessTreeTerminator({ platform = process.platform,
       if (systemRoot && Number.isSafeInteger(child.pid) && child.pid > 0) {
         try {
           const killer = spawnProcess(pathApi.join(systemRoot, 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {
-            shell: false, windowsHide: true, stdio: 'ignore',
+            ...createBackgroundProcessOptions({ platform, stdio: 'ignore' }),
           });
           await waitForClosePort(killer, 1500);
         } catch { /* Fall back to the process handle when taskkill is unavailable. */ }
@@ -66,7 +67,7 @@ export function createProcessTreeTerminator({ platform = process.platform,
         if (systemRoot) {
           try {
             const killer = spawnProcess(pathApi.join(systemRoot, 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {
-              shell: false, windowsHide: true, stdio: 'ignore',
+              ...createBackgroundProcessOptions({ platform, stdio: 'ignore' }),
             });
             await waitForClosePort(killer, 1500);
           } catch { /* Fall through to SIGKILL on the child handle. */ }

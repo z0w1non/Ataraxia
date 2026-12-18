@@ -1,5 +1,16 @@
 import test from 'node:test';
+import { createBackgroundProcessOptions } from '../../src/platform/background-process-options.js';
 import assert from 'node:assert/strict';
+
+test('background processes cannot inherit a terminal or open a Windows console', () => {
+  const options = createBackgroundProcessOptions({ platform: 'win32', cwd: 'C:\\work', stdio: ['pipe', 'pipe', 'pipe'] });
+  assert.deepEqual(options, { cwd: 'C:\\work', shell: false, windowsHide: true, detached: false,
+    stdio: ['pipe', 'pipe', 'pipe'] });
+  assert.equal(createBackgroundProcessOptions({ platform: 'linux', stdio: 'ignore' }).detached, true);
+  for (const stdio of ['inherit', ['ignore', 'inherit', 'pipe'], [0, 1, 2]]) {
+    assert.throws(() => createBackgroundProcessOptions({ platform: 'win32', stdio }));
+  }
+});
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';

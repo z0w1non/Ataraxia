@@ -17,12 +17,14 @@ test('可視Electron smokeは表示中の操作コントロールのアクセシ
     '表示中の無名操作要素がある場合にsmokeを失敗させてください');
   assert.ok(source.includes('settingsView') && source.includes('viewRestored'),
     '主画面と設定画面を別々に監査し、画面遷移を元へ戻すことも確認してください');
-  assert.ok(source.includes('viewControlRelationshipValid') && source.includes('settingsToggle.getAttribute(\'aria-controls\')'),
+  const transitions = await readFile(new URL('../../src/electron/gui-smoke-view-transitions.js', import.meta.url), 'utf8');
+  assert.ok(source.includes('viewControlRelationshipValid') && source.includes('inspectGuiViewTransitions.toString()')
+    && transitions.includes("toggle.getAttribute('aria-controls')") && transitions.includes("toggle.getAttribute('aria-expanded')"),
     '実際の画面切替前後でaria-controlsとaria-expandedが対象panelの表示状態に一致するか確認してください');
   assert.match(source, /viewControlRelationshipValid:\s*accessibleNameAudit\.viewControlRelationshipValid/u,
     '切替状態とアクセシビリティ関連を名前監査とは独立したGUI合否項目にしてください');
-  assert.ok(source.includes('viewTransitionFocusValid') && source.includes('document.activeElement === settingsSearch')
-    && source.includes('document.activeElement === expectedConversationFocus'),
+  assert.ok(source.includes('viewTransitionFocusValid') && transitions.includes('document.activeElement === expected')
+    && transitions.includes('focus(search)') && transitions.includes('focus(request.disabled ? sessionSearch : request)'),
   'settings/conversation切替後の実focusをDOMから判定し、smoke結果に含めてください');
   assert.ok(source.includes('mountedDom: inspect(false)')
     && source.includes('mountedDom.unnamed.length === 0'),

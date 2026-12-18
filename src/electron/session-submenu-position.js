@@ -7,3 +7,10 @@ export function resolveSessionSubmenuPosition(anchorRect, popupRect, viewport, {
   const top = Math.max(margin, Math.min(anchorRect.top, viewport.height - popupRect.height - margin));
   return { left, top, side: placeRight ? 'right' : 'left' };
 }
+
+export function resolveContextMenuPosition(point, popupRect, viewport, { margin = 8 } = {}) {
+  return {
+    left: Math.max(margin, Math.min(point.x, viewport.width - popupRect.width - margin)),
+    top: Math.max(margin, Math.min(point.y, viewport.height - popupRect.height - margin)),
+  };
+}

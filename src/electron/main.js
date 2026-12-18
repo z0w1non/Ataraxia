@@ -1,12 +1,17 @@
+import { installGuiSmokeOperationAudit, assessGuiOperationCoverage } from './gui-smoke-operation-audit.js';
+import { inspectGuiSupplementalOperations, inspectGuiSettingsNavigation, assessGuiSettingsNavigation } from './gui-smoke-supplemental-operations.js';
 import { inspectKoboldCppProcessLifecycle } from './gui-smoke-koboldcpp-lifecycle.js';
 import { inspectApplicationConfiguration, inspectRecentSessionLimit } from './gui-smoke-application-configuration.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
+import { inspectGuiBackground } from './gui-smoke-background.js';
 import { inspectGuiTargetView, assessGuiTargetAudit } from './gui-smoke-target-audit.js';
 import { captureGuiAccessibilityAudit, assessGuiAccessibilityAudit } from './gui-smoke-accessibility.js';
 import { captureGuiDialogAccessibilityAudit, assessGuiDialogAccessibilityAudit, requestGuiDialogCancel } from './gui-smoke-dialog-accessibility.js';
-import { inspectSessionSearchTooltip } from './gui-smoke-tooltip.js';
+import { inspectKeyboardTooltip, inspectSessionSearchTooltip } from './gui-smoke-tooltip.js';
+import { inspectKeyboardCommands, inspectEmojiPickerOperations, assessEmojiPickerOperations } from './gui-smoke-keyboard-shortcuts.js';
 import { assessSettingsSearchSmoke, describeSettingsSearchSmokeFailures, settingsSearchSmokeScript, inspectSettingsSearchStickyNavigation } from './gui-smoke-settings-search.js';
-import { inspectSettingsDrawers } from './gui-smoke-settings-drawers.js';
+import { inspectSettingsDrawers, assessSettingsDrawerStates } from './gui-smoke-settings-drawers.js';
+import { inspectGuiViewTransitions } from './gui-smoke-view-transitions.js';
 import { inspectModelParameterMirror } from './gui-smoke-model-parameters.js';
 import { inspectModelPresetManagement, inspectModelPresetImport } from './gui-smoke-model-presets.js';
 import { inspectModelProfileManagement } from './gui-smoke-model-profiles.js';
@@ -14,16 +19,22 @@ import { inspectMcpResourcePrompt } from './gui-smoke-mcp-resources.js';
 import { inspectMcpToolApproval } from './gui-smoke-mcp-tools.js';
 import { inspectMcpBearerPersistence } from './gui-smoke-mcp-bearer.js';
 import { inspectMcpOAuthConnection, inspectMcpOAuthDisconnect } from './gui-smoke-mcp-oauth.js';
-import { inspectOpenApiSettings, inspectOpenApiOperations } from './gui-smoke-openapi.js';
+import { inspectOpenApiSettings, inspectOpenApiOperations, inspectOpenApiEnglishWarning } from './gui-smoke-openapi.js';
 import { inspectCommandPolicy } from './gui-smoke-command-policy.js';
 import { inspectWebResearch } from './gui-smoke-web-research.js';
 import { inspectMediaTools } from './gui-smoke-media.js';
 import { inspectZoomLayout } from './gui-smoke-zoom-layout.js';
-import { inspectProjectSearchSpacing } from './gui-smoke-project-search-spacing.js';
-import { inspectProjectAccordion, inspectProjectRename, inspectProjectDeletion, inspectProjectDuplicateRejection, assessProjectDuplicateRejection, inspectSessionArchiveVisibility, inspectSessionArchiveRoundTrip, inspectKnowledgeNoteRoundTrip, inspectQuickRequestRoundTrip } from './gui-smoke-project-accordion.js';
+import { inspectSettingsTabLayout, assessSettingsTabLayout, settingsRectanglesOverlap,
+  inspectSettingsLayoutVariants, assessSettingsLayoutVariants, summarizeSettingsLayoutFailures,
+  shouldRunFullSettingsLayoutAudit, inspectUnthrottledSettingsLayoutVariants } from './gui-smoke-settings-tab-layout.js';
+import { inspectWorkspaceTextLayout, assessWorkspaceTextLayout } from './gui-smoke-workspace-text-layout.js';
+import { assessDialogTextSamples, assessDialogScrollTextSamples, inspectDialogTextLayout, inspectDialogScrollTextLayout } from './gui-smoke-dialog-text-layout.js';
+import { inspectContextMenuLayout, assessContextMenuLayout } from './gui-smoke-context-menu-layout.js';
+import { inspectProjectSearchSpacing, inspectProjectLabelLayout, assessProjectLabelLayout } from './gui-smoke-project-search-spacing.js';
+import { inspectProjectAccordion, inspectProjectRename, inspectLongProjectLabel, assessLongProjectLabel, createGuiSmokeProjectName, inspectProjectDeletion, inspectProjectDuplicateRejection, assessProjectDuplicateRejection, inspectSessionArchiveVisibility, inspectSessionArchiveRoundTrip, inspectKnowledgeNoteRoundTrip, inspectQuickRequestRoundTrip, inspectRecreatedProjectControls, inspectRecentSessionsDisclosure, inspectProjectCreateValidation } from './gui-smoke-project-accordion.js';
 import { inspectKeyboardShortcutsDialog, inspectModalTooltip } from './gui-smoke-keyboard-shortcuts.js';
 import { inspectExpandedComposerZoomLayout } from './gui-smoke-expanded-composer-layout.js';
-import { inspectSessionManagement, inspectSessionSummaryRoundTrip } from './gui-smoke-session-management.js';
+import { inspectSessionManagement, inspectSessionSummaryRoundTrip, assessLongSessionLabel } from './gui-smoke-session-management.js';
 import { inspectSessionSnapshotRoundTrip } from './gui-smoke-session-snapshot.js';
 import { inspectOrphanCleanup } from './gui-smoke-orphan-cleanup.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -33,6 +44,8 @@ import { readFileSync, lstatSync, realpathSync } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, safeStorage, screen, session, shell } from 'electron';
 import { createGuiSmokeFailureDiagnostics } from './gui-smoke-failure-diagnostics.js';
+import { inspectRowHover, assessRowHoverEvidence } from './gui-smoke-row-hover.js';
+import { inspectSettingsTabPointerThemes, assessSettingsTabPointerSamples } from './gui-smoke-settings-tab-pointer.js';
 import { calibrateSmokeViewport } from './gui-smoke-viewport.js';
 import { createProjectApplication } from '../application/project-application.js';
 import { createConfigurationSettings } from '../application/configuration-settings.js';
@@ -49,6 +62,7 @@ import { createWorkspaceArtifactPreviewApplication } from '../application/worksp
 import { createConversationApplication } from '../application/conversation-application.js';
 import { createMessageTokenCountApplication } from '../application/message-token-count-application.js';
 import { runConversationQuoteSmoke } from './gui-smoke-conversation-quote.js';
+import { inspectRagSettings, runRagSettingsSmoke } from './gui-smoke-rag-settings.js';
 import { inspectTemporaryChat } from './gui-smoke-temporary-chat.js';
 import { matchesSessionTurnSnapshotReference } from '../domain/session-snapshot.js';
 import { createConversationStore } from '../application/conversation-store.js';
@@ -80,7 +94,7 @@ import { createResponseCandidateSelectionApplication } from '../application/resp
 import { createModelComparisonApplication } from '../application/model-comparison-application.js';
 import { createModelComparisonSaveApplication } from '../application/model-comparison-save-application.js';
 import { createMessageTranslationApplication } from '../application/message-translation-application.js';
-import { createGuiSmokeConversationChecks, inspectConversationBranch, inspectConversationExchange, inspectConversationQueryEdit, inspectConversationRegeneration, inspectExpandedComposer, inspectTextComparison, inspectModelComparison } from './gui-smoke-conversation-checks.js';
+import { createGuiSmokeConversationChecks, inspectConversationBranch, inspectConversationExchange, inspectConversationQueryEdit, inspectConversationRegeneration, inspectExpandedComposer, inspectComposerSizing, inspectConversationPaging, inspectTextComparison, inspectModelComparison } from './gui-smoke-conversation-checks.js';
 import { inspectPromptComponentEditor } from './gui-smoke-prompt-components.js';
 import { inspectResponseRefinement } from './gui-smoke-response-refinement.js';
 import { inspectSessionSearchSyntax } from './gui-smoke-session-search.js';
@@ -91,6 +105,7 @@ import { inspectConversationContextVisibility } from './gui-smoke-context-visibi
 import { inspectMessageTranslation } from './gui-smoke-message-translation.js';
 import { inspectSessionBranchNavigation } from './gui-smoke-branch-navigation.js';
 import { assessConversationMarkdown, conversationMarkdownProbeText, inspectConversationMarkdown } from './gui-smoke-markdown.js';
+import { inspectGuiColorContrast, assessGuiColorContrast, inspectGuiControlStateSamples, summarizeGuiColorContrast } from './gui-smoke-color-contrast.js';
 import { inspectCodeCopy, inspectStatusCopy } from './gui-smoke-copy.js';
 import { resolveInterfaceLocaleName } from '../domain/interface-language.js';
 import { createPromptAutocompleteApplication } from '../application/prompt-autocomplete-application.js';
@@ -100,6 +115,11 @@ import { createSessionExecutionStore } from '../application/session-execution-st
 import { createSessionTaskRoleDefinitions } from '../application/session-task-template.js';
 import { createAgentWorkflowRuntime } from '../composition/agent-workflow-runtime.js';
 import { createWorkspaceExecutionApplication } from '../application/workspace-execution-application.js';
+import { createWorkspaceReferenceIndexApplication } from '../application/workspace-reference-index-application.js';
+import { createWorkspaceIndexManagement } from '../application/workspace-index-management.js';
+import { createConversationReferenceBackground, observeConversationReferenceChanges, observeReferenceIndexLifetime } from '../application/conversation-reference-background.js';
+import { createRagSettingsApplication } from '../application/rag-settings-application.js';
+import { createConversationReferenceIndexStore, createWorkspaceReferenceIndexStore } from '../platform/workspace-reference-index-store.js';
 import { createNodeBoundedRegexMatcher } from '../platform/node-bounded-regex-matcher.js';
 import { createNodeCommandRegexMatcher } from '../platform/node-command-regex-matcher.js';
 import { createCommandPolicyApplication } from '../application/command-policy-application.js';
@@ -112,6 +132,10 @@ import { createJsonRepairDocumentValidator } from '../application/json-repair-do
 import { createJsonRepairSeed } from '../domain/json-repair-seeds.js';
 import { validateModelRequestParameters } from '../application/model-settings-application.js';
 import { createGuiThemeApplication } from '../application/gui-theme-application.js';
+import { createGuiBackgroundApplication } from '../application/gui-background-application.js';
+import { createGuiBackgroundStore } from '../platform/gui-background-store.js';
+import { registerGuiBackgroundIpc } from './gui-background-ipc.js';
+import { createGuiBackgroundPicker } from './gui-background-picker.js';
 import { createDiagnosticLogger } from '../platform/diagnostic-logger.js';
 import { createCompletionHttpAdapter } from '../platform/completion-http-adapter.js';
 import { createLocalModelDiagnosticAdapter } from '../platform/local-model-diagnostic-adapter.js';
@@ -123,7 +147,7 @@ import { createNodePathAdapter } from '../platform/node-path-adapter.js';
 import { createNodeSessionExecutionLock } from '../platform/node-session-execution-lock.js';
 import { createNodeProjectMutationLock } from '../platform/node-project-mutation-lock.js';
 import { createElectronNativeThemeAdapter } from '../platform/electron-native-theme-adapter.js';
-import { createRolePromptResolver } from '../platform/role-prompt-resolver.js';
+import { createConfiguredRolePromptResolver } from '../platform/role-prompt-resolver.js';
 import { createSessionWorkspaceResolver } from '../platform/session-workspace-resolver.js';
 import { createWorkspaceChangeAdapter } from '../platform/workspace-change-adapter.js';
 import { hashBytesSha256, hashUtf8Sha256 } from '../platform/node-sha256.js';
@@ -154,6 +178,8 @@ import { createModelFileSystemAdapter } from '../platform/model-file-system-adap
 import { createKoboldCppProcessApplication } from '../application/koboldcpp-process-application.js';
 import { findKoboldCppExecutable, resolveKoboldCppRuntimePaths } from '../composition/koboldcpp-runtime-paths.js';
 import { createKoboldCppProcessPort } from '../platform/koboldcpp-process-port.js';
+import { createPlatformBackgroundSpawn } from '../platform/background-process-spawn.js';
+import { buildWindowsHiddenConsoleLauncher } from '../platform/windows-hidden-console-launcher-build.js';
 import { createMcpHttpFetchPort } from '../platform/mcp-http-fetch-port.js';
 import { createMcpOAuthFetchPort } from '../platform/mcp-oauth-fetch-port.js';
 import { createMcpOAuthCredentialApplication } from '../application/mcp-oauth-credential-application.js';
@@ -225,6 +251,8 @@ let mainWindow;
 let projectApplication;
 let sessionApplication;
 let conversationApplication;
+let disposeConversationReferenceBackground = async () => {};
+let disposeWorkspaceIndexManagement = () => {};
 let conversationExportApplication;
 let conversationExportFileAdapter;
 let conversationImportApplication;
@@ -240,6 +268,7 @@ let koboldcppProcessApplication;
 let guiThemeApplication;
 let syntheticThemeSaveFailure = false;
 let syntheticConfigResetFailure = false;
+let syntheticConfigSaveFailure = false;
 let syntheticThemeSaveFailureLogged = false;
 let sessionStore;
 let promptVersionApplication;
@@ -581,141 +610,17 @@ async function verifySmokeConfigurationPersisted(window) {
 async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnostic,
   createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent, setSyntheticSystemAppearance, getExecutionData,
   setSyntheticDefaultProject } = {}) {
-  if (process.argv.includes('--ataraxia-config-reset-smoke')) return runGuiConfigResetSmoke();
+  if (process.argv.includes('--ataraxia-config-reset-smoke') || process.argv.includes('--ataraxia-config-reset-english-smoke')) return runGuiConfigResetSmoke();
   if (process.argv.includes('--ataraxia-cold-start-smoke')) return runGuiColdStartSmoke();
   if (process.argv.includes('--ataraxia-locale-smoke')) return runGuiLocaleSmoke();
-  const smokeName = `Smoke-${process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1].slice(0, 8)}`;
-  const renamedSmokeName = `${smokeName}-Renamed`;
+  const smokeId = process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1];
+  const smokeName = createGuiSmokeProjectName(smokeId);
+  const renamedSmokeName = createGuiSmokeProjectName(smokeId, true);
   try {
     guiSmokeWindowController?.prepareForInput({ minimizeAfterMs: 180_000 });
-    await mainWindow.webContents.executeJavaScript(`(() => {
-      const selector = 'button, input, select, textarea, summary, a, [role="button"], [role="tab"], [role="option"], [role="treeitem"]';
-      const events = ['click', 'focusin', 'input', 'change'];
-      const operationEvents = new Set(['click', 'input', 'change']);
-      const stateClasses = new Set(['active', 'selected', 'open', 'closed', 'expanded', 'collapsed', 'hidden', 'disabled',
-        'focused', 'focus-visible', 'busy', 'loading', 'pending', 'checked', 'valid', 'invalid']);
-      const stableKeyFor = (element) => element.id ? 'id:' + element.id : element.getAttribute('data-action')
-        ? 'action:' + element.getAttribute('data-action')
-        : element.matches('button[data-emoji]') && element.dataset.emoji
-          ? 'emoji:' + [...element.dataset.emoji].map((character) => character.codePointAt(0).toString(16)).join('-')
-          : element.matches('#model-profile-media-types input[type="checkbox"]') && ['image', 'audio'].includes(element.value)
-            ? 'model-profile-media:' + element.value
-        : element.tagName.toLowerCase() === 'summary' && element.closest('details')?.id
-          ? 'summary:' + element.closest('details').id : null;
-      const observed = new WeakMap();
-      const inspected = new WeakMap();
-      const stableKeys = new WeakMap();
-      const elements = new Set();
-      const rememberElement = (element) => {
-        elements.add(element);
-        if (!stableKeys.has(element)) stableKeys.set(element, stableKeyFor(element));
-      };
-      for (const element of document.querySelectorAll(selector)) rememberElement(element);
-      for (const type of events) document.addEventListener(type, (event) => {
-        const target = event.target instanceof Element ? event.target.closest(selector) : null;
-        if (!target) return;
-        rememberElement(target);
-        const reached = observed.get(target) ?? new Set();
-        reached.add(type);
-        observed.set(target, reached);
-      }, true);
-      window.__ataraxiaGuiSmokeMarkInspected = (selector, assertionId, passed) => {
-        const element = typeof selector === 'string' ? document.querySelector(selector) : selector;
-        if (!element || !element.isConnected || typeof assertionId !== 'string'
-            || !/^[a-z0-9][a-z0-9-]{0,79}$/u.test(assertionId) || passed !== true) {
-          throw new Error('GUI smoke inspection must reference a connected control and a passed stable assertion.');
-        }
-        rememberElement(element);
-        const assertions = inspected.get(element) ?? new Set();
-        assertions.add(assertionId);
-        inspected.set(element, assertions);
-        return true;
-      };
-      window.__ataraxiaGuiSmokeOperationCoverage = () => {
-        for (const element of elements) {
-          if (!element.isConnected) continue;
-          const state = element.disabled ? 'disabled'
-            : element.hidden || element.closest('[hidden]') ? 'hidden-attribute'
-            : element.closest('dialog:not([open])') ? 'closed-dialog'
-              : element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')
-                ? 'collapsed-disclosure'
-                : !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ? 'css-hidden' : 'visible';
-          if (state === 'visible') continue;
-          const assertion = 'gui-smoke-' + state;
-          const assertions = inspected.get(element) ?? new Set();
-          assertions.add(assertion);
-          inspected.set(element, assertions);
-        }
-        const controls = [...elements].map((element, index) => ({
-          id: element.id || null,
-          key: element.id || element.getAttribute('data-action') || (element.tagName.toLowerCase() === 'summary'
-            ? 'summary:' + (element.closest('details')?.id || 'unidentified') : element.tagName.toLowerCase() + '-' + (index + 1)),
-          stableKey: stableKeys.get(element) ?? stableKeyFor(element),
-          tag: element.tagName.toLowerCase(),
-          type: element.getAttribute('type'),
-          events: [...(observed.get(element) ?? [])].sort(),
-          inspections: [...(inspected.get(element) ?? [])].sort(),
-          disabled: Boolean(element.disabled),
-          readOnly: Boolean(element.readOnly),
-          hidden: Boolean(element.hidden || element.closest('[hidden]')),
-          operationState: !element.isConnected ? 'detached'
-            : element.disabled ? 'disabled'
-              : element.hidden || element.closest('[hidden]') ? 'hidden-attribute'
-                : element.closest('dialog:not([open])') ? 'closed-dialog'
-                  : element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')
-                    ? 'collapsed-disclosure'
-                    : !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ? 'css-hidden' : 'visible',
-          operationContext: element.closest('dialog[id], form[id], details[id], [data-view][id]')?.id ?? null,
-          operationPath: (() => {
-            const path = [];
-            for (let node = element; node && path.length < 8; node = node.parentElement) {
-              path.push({ tag: node.tagName.toLowerCase(), id: node.id || null,
-                role: node.getAttribute('role'), action: node.getAttribute('data-action'), classes: [...node.classList],
-                dataAttributes: node.getAttributeNames().filter((name) => name.startsWith('data-')).sort() });
-            }
-            return path;
-          })(),
-          visible: element.isConnected
-            && element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-            && !element.closest('dialog:not([open])')
-            && !(element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')),
-        }));
-        const detachedControls = controls.filter((control) => control.operationState === 'detached');
-        const currentControls = controls.filter((control) => control.operationState !== 'detached');
-        const operated = currentControls.filter((control) => control.events.some((event) => operationEvents.has(event))).length;
-        return { controlCount: currentControls.length, historicalElementReferenceCount: controls.length,
-          detachedControlCount: detachedControls.length,
-          unverifiedCurrentControlCount: currentControls.filter((control) => !control.events.some((event) => operationEvents.has(event))
-            && control.inspections.length === 0).length,
-          operatedControlCount: operated,
-          unoperatedControlCount: currentControls.length - operated,
-          visibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled).length,
-          operatedVisibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled
-            && control.events.some((event) => operationEvents.has(event))).length,
-          unoperatedVisibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled
-            && !control.events.some((event) => operationEvents.has(event))).length,
-          inspectedControlCount: currentControls.filter((control) => control.inspections.length > 0).length,
-          inspectedControlIds: currentControls.filter((control) => control.inspections.length > 0 && control.id).map((control) => control.id).sort(),
-          hiddenOrDetachedControlCount: currentControls.filter((control) => !control.visible).length,
-          controls: currentControls, detachedControls };
-      };
-      window.__ataraxiaGuiSmokeSetValue = (selector, value) => {
-        const control = typeof selector === 'string' ? document.querySelector(selector) : selector;
-        if (!control || control.disabled || control.readOnly) throw new Error('GUI smoke input is unavailable: ' + selector);
-        control.value = String(value);
-        control.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
-        return control.value;
-      };
-      window.__ataraxiaGuiSmokeSetChecked = (selector, checked) => {
-        const control = document.querySelector(selector);
-        if (!(control instanceof HTMLInputElement) || control.type !== 'checkbox' || control.disabled) {
-          throw new Error('GUI smoke checkbox is unavailable: ' + selector);
-        }
-        control.checked = checked === true;
-        control.dispatchEvent(new Event('change', { bubbles: true }));
-        return control.checked;
-      };
-    })()`, true);
+    await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit.toString()})()`, true);
+    const backgroundCheck = await mainWindow.webContents.executeJavaScript(`(${inspectGuiBackground.toString()})(true)`, true);
+    if (!backgroundCheck.passed) throw new Error('Background UI smoke failed.');
     const shortcutsMenuItem = Menu.getApplicationMenu()?.getMenuItemById('keyboard-shortcuts');
     if (!shortcutsMenuItem?.click) throw new Error('Keyboard shortcuts menu item is not registered.');
     shortcutsMenuItem.click(shortcutsMenuItem, mainWindow, { trigger: 'gui-smoke' });
@@ -1299,6 +1204,30 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       scrollRestored: regularSettingsDetailLayout.scrollRestored && minimumSettingsDetailLayout?.scrollRestored === true,
       samples: [regularSettingsDetailLayout, minimumSettingsDetailLayout],
     };
+    const settingsTabLayoutZoom = mainWindow.webContents.getZoomFactor();
+    let settingsTabLayoutResult;
+    try {
+      mainWindow.webContents.setZoomFactor(2);
+      await mainWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
+      settingsTabLayoutResult = await mainWindow.webContents.executeJavaScript(
+        `(${inspectSettingsTabLayout.toString()})(${settingsRectanglesOverlap.toString()})`, true);
+    } finally {
+      mainWindow.webContents.setZoomFactor(settingsTabLayoutZoom);
+      await mainWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
+    }
+    // 通常の日本語テーマ・拡大率検査は非表示GUIで実行する。
+    const settingsLayoutVariants = shouldRunFullSettingsLayoutAudit(process.env)
+      ? await inspectSettingsLayoutVariants(mainWindow) : null;
+    const settingsTabLayoutValid = assessSettingsTabLayout(settingsTabLayoutResult)
+      && (settingsLayoutVariants === null || assessSettingsLayoutVariants(settingsLayoutVariants));
+    if (settingsLayoutVariants !== null && !assessSettingsLayoutVariants(settingsLayoutVariants)) {
+      throw new Error('Settings theme and zoom layout failed: ' + JSON.stringify(summarizeSettingsLayoutFailures(settingsLayoutVariants)));
+    }
+    if (!settingsTabLayoutValid) console.error('Settings tab layout diagnostic: ' + JSON.stringify({
+      restored: settingsTabLayoutResult.restored,
+      pages: settingsTabLayoutResult.pages.map(({ id, selected, controls, textOverlaps }) => ({ id, selected, textOverlaps,
+        count: controls.length, failures: controls.filter((control) => !control.reachable || control.overlaps.length) })),
+    }));
     const settingsReturnedToConversationAfterDetailAudit = await mainWindow.webContents.executeJavaScript(`(() => {
       const panel = document.querySelector('#settings-panel');
       if (!panel.hidden) document.querySelector('#settings-close').click();
@@ -2230,10 +2159,14 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           traceSessionSmoke('Open WebUI Skills Profileを保存');
           traceSessionSmoke('コマンド承認UI: status=' + Boolean(document.querySelector('#command-approval-status'))
             + ', list=' + Boolean(document.querySelector('#command-approval-list')));
+          if (!sessionActionsDetails.matches(':popover-open')) sessionActionsSummary.click();
+          const approvalOpener = profileSessionRow.querySelector('[data-session-command-approvals]');
+          approvalOpener?.click();
+          const approvalDialog = document.querySelector('#command-approval-dialog');
           const approvalDeadline = Date.now() + 8000;
           while (Date.now() < approvalDeadline) {
             const approvalCheckbox = document.querySelector('#command-approval-list [data-command-approval][value="git_status"]');
-            if (approvalCheckbox && !document.querySelector('#command-approval-save').disabled) {
+            if (approvalDialog.open && approvalCheckbox && !document.querySelector('#command-approval-save').disabled) {
               approvalCheckbox.click();
               document.querySelector('#command-approval-save').click();
               break;
@@ -2281,6 +2214,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             return false;
           })();
           traceSessionSmoke('コマンド承認を再保存');
+          const approvalWasOpen = approvalDialog.open;
+          document.querySelector('#command-approval-close').click();
+          const approvalClosed = approvalWasOpen && !approvalDialog.open && approvalDialog.returnValue === 'cancelled';
           traceSessionSmoke('最終状態要素: promptStatus=' + Boolean(document.querySelector('#prompt-component-import-status'))
             + ', selectedStatus=' + Boolean(document.querySelector('#selected-session'))
             + ', projectHeaderRemoved=' + !document.querySelector('#app-description')
@@ -2405,7 +2341,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             quickRequestDraftInserted,
             selected: sessionButton.getAttribute('aria-pressed') === 'true'
               && document.querySelector('#selected-session').textContent === ${JSON.stringify(smokeName)} + ' / ' + sessionButton.querySelector('span')?.textContent,
-            commandApprovalSaved: approvalSaved && approvalResaved,
+            commandApprovalSaved: approvalSaved && approvalResaved && approvalClosed,
             commandApprovalInvalidated: approvalInvalidated,
             sessionId: sessionButton.dataset.sessionId,
             title: sessionButton.querySelector('span')?.textContent,
@@ -2420,7 +2356,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       `(${inspectSessionManagement.toString()})(${JSON.stringify(smokeName)})`, true);
     const projectCollisionProbe = await mainWindow.webContents.executeJavaScript(
       `(${inspectProjectDeletion.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(smokeName + '-Collision')})`, true);
-    if (!sessionManagementProbe.renameInvalidRejected || !projectCollisionProbe.renameCollisionRejected) {
+    if (!sessionManagementProbe.renameInvalidRejected || !assessLongSessionLabel(sessionManagementProbe.longLabel)
+        || !projectCollisionProbe.renameCollisionRejected) {
       throw new Error('Rename rejection failed: ' + JSON.stringify({ sessionManagementProbe, projectCollisionProbe }));
     }
     reportGuiSmokeStage('セッション操作');
@@ -2574,24 +2511,29 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         const queueCancelDialog = document.querySelector('#request-queue-edit-dialog');
         const queueCancelDialogOpened = queueCancelDialog?.open === true
           && document.activeElement === document.querySelector('#request-queue-edit-cancel');
+        window.__ataraxiaGuiSmokeSetValue('#request-queue-edit-text', 'Synthetic cancelled queue edit');
         const queueEditCancelButton = document.querySelector('#request-queue-edit-cancel');
         queueEditCancelButton?.click();
         const queueCancelDeadline = Date.now() + 5000;
         while (Date.now() < queueCancelDeadline && queueCancelDialog.open) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
-        const queueEditCancelled = !queueCancelDialog.open;
+        const queueEditCancelled = !queueCancelDialog.open
+          && document.querySelector('#request-queue-list').textContent.includes(editedQueueDraft)
+          && !document.querySelector('#request-queue-list').textContent.includes('Synthetic cancelled queue edit');
         const queueCancelFocusDeadline = Date.now() + 5000;
         while (Date.now() < queueCancelFocusDeadline && document.activeElement !== input) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         const queueCancelFocusReturned = document.activeElement === input;
-        document.querySelector('#request-queue-list [data-request-queue-action="remove"]')?.click();
+        const queueRemoveAction = document.querySelector('#request-queue-list [data-request-queue-action="remove"]');
+        queueRemoveAction?.click();
         const queueRemoveDeadline = Date.now() + 5000;
         while (Date.now() < queueRemoveDeadline && document.querySelectorAll('#request-queue-list > li').length !== 0) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
-        const queueRemovedWhileRunning = document.querySelectorAll('#request-queue-list > li').length === 0;
+        const queueRemovedWhileRunning = Boolean(queueRemoveAction)
+          && document.querySelectorAll('#request-queue-list > li').length === 0;
         sessionButton(alternateSession.id)?.click();
         const alternateSelectedDeadline = Date.now() + 5000;
         while (Date.now() < alternateSelectedDeadline
@@ -2766,11 +2708,15 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const selectedForStop = await mainWindow.webContents.executeJavaScript(`(async () => {
         const buttonFor = () => [...document.querySelectorAll('#project-list > li[data-project-name="${smokeName}"] [data-session-select]')]
           .find((item) => item.dataset.sessionId === ${JSON.stringify(stopSessionId)});
+        const ready = () => buttonFor()?.getAttribute('aria-pressed') === 'true'
+          && document.querySelector('#conversation-entries').getAttribute('aria-busy') === 'false'
+          && document.querySelector('#conversation-form').getAttribute('aria-busy') === 'false'
+          && !document.querySelector('#conversation-request').disabled
+          && !document.querySelector('#conversation-submit').disabled;
         buttonFor()?.click();
         const deadline = Date.now() + 5000;
-        while (Date.now() < deadline && (buttonFor()?.getAttribute('aria-pressed') !== 'true'
-            || document.querySelector('#conversation-request').disabled)) await new Promise((resolve) => setTimeout(resolve, 20));
-        return buttonFor()?.getAttribute('aria-pressed') === 'true';
+        while (Date.now() < deadline && !ready()) await new Promise((resolve) => setTimeout(resolve, 20));
+        return ready();
       })()`, true);
       if (!selectedForStop) throw new Error('Workflow stop smoke could not select its Session.');
       await mainWindow.webContents.executeJavaScript(`(() => {
@@ -2781,7 +2727,16 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       })()`, true);
       const started = await Promise.race([stopGate.started.then(() => true),
         new Promise((resolve) => setTimeout(() => resolve(false), 5000))]);
-      if (!started) throw new Error('Workflow stop smoke did not start.');
+      if (!started) {
+        const state = await mainWindow.webContents.executeJavaScript(`(() => ({
+          historyBusy: document.querySelector('#conversation-entries')?.getAttribute('aria-busy'),
+          formBusy: document.querySelector('#conversation-form')?.getAttribute('aria-busy'),
+          submitDisabled: document.querySelector('#conversation-submit')?.disabled,
+          composerDisabled: document.querySelector('#conversation-request')?.disabled,
+          composerEmpty: !document.querySelector('#conversation-request')?.value.trim()
+        }))()`, true);
+        throw new Error('Workflow stop smoke did not start: ' + JSON.stringify(state));
+      }
       await fsPromises.writeFile(fixturePath, 'Synthetic workflow change', { flag: 'wx' });
       const stopUi = await mainWindow.webContents.executeJavaScript(`(async () => {
         const sessionButton = () => [...document.querySelectorAll('#project-list [data-session-select]')]
@@ -3389,26 +3344,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const comparisonPreviewShown = comparisonProbe.comparisonPreviewShown && comparisonProbe.comparisonStatus === '比較結果を表示しました。';
       const textComparisonOperation = comparisonOpened && comparisonPreviewShown && comparisonDidNotSubmit
         && comparisonApplied && comparisonCancelOpened && comparisonCancelled;
-      const expansionHiddenForSingleLine = expandButton.hidden;
-      const composerDraftBeforeHeightCheck = input.value;
-      const setHeightCheckDraft = (value) => {
-        input.value = value;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        return { height: input.getBoundingClientRect().height, clientHeight: input.clientHeight,
-          scrollHeight: input.scrollHeight };
-      };
-      const singleLineHeight = setHeightCheckDraft('one line');
-      const multilineHeight = setHeightCheckDraft(Array(4).fill('line').join(String.fromCharCode(10)));
-      const boundedHeight = setHeightCheckDraft(Array(30).fill('line').join(String.fromCharCode(10)));
-      const maxComposerHeight = Number.parseFloat(getComputedStyle(input).maxHeight);
-      const restoredHeight = setHeightCheckDraft('');
-      setHeightCheckDraft(composerDraftBeforeHeightCheck);
-      const composerBoundedHeight = singleLineHeight.height > 0
-        && multilineHeight.height > singleLineHeight.height
-        && boundedHeight.height >= multilineHeight.height
-        && boundedHeight.height <= maxComposerHeight + 1
-        && boundedHeight.scrollHeight > boundedHeight.clientHeight
-        && Math.abs(restoredHeight.height - singleLineHeight.height) <= 1;
+      const { expansionHiddenForSingleLine, composerBoundedHeight, singleLineHeight, multilineHeight,
+        boundedHeight, maxComposerHeight, restoredHeight } = (${inspectComposerSizing.toString()})();
       const expandedComposerOperation = ${JSON.stringify(expandedComposerEscapeClosed)}
         && expansionAvailable && expansionOpened && liveDraftSynchronized
         && expansionClosedWithDraftRetained && expansionDidNotSubmit && expansionHiddenForSingleLine && composerBoundedHeight;
@@ -4075,6 +4012,15 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             mediaSessionSwitchRaceSafe: ${JSON.stringify(mediaSessionSwitchRaceSafe)},
             followUpSessionSwitchRaceSafe: ${JSON.stringify(followUpSessionSwitchRaceSafe)},
             workflowProgressDuringSessionSwitch: ${JSON.stringify(workflowProgressDuringSessionSwitch)},
+            requestQueueEditDetails: ${JSON.stringify({
+              dialogOpened: sessionSwitchStartResult?.queueEditDialogOpened === true,
+              saved: sessionSwitchStartResult?.queueEditedWhileRunning === true,
+              focusReturned: sessionSwitchStartResult?.queueEditFocusReturned === true,
+              cancelPreserved: sessionSwitchStartResult?.queueCancelDialogOpened === true
+                && sessionSwitchStartResult?.queueEditCancelled === true && sessionSwitchStartResult?.queueCancelFocusReturned === true,
+              removeOperated: sessionSwitchStartResult?.queueRemovedWhileRunning === true,
+              removed: sessionSwitchStartResult?.queueRemovedWhileRunning === true,
+            })},
             workflowStatusLayout: ${JSON.stringify(sessionSwitchStartResult?.workflowStatusLayout ?? null)},
             temporaryChatVisible,
             sideChatVisible,
@@ -4410,6 +4356,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       console.log(`GUI smoke Session hover preview flags: ${JSON.stringify(sessionHoverPreviewResult)}`);
       throw new Error('Session hover preview acceptance failed.');
     }
+    const rowHoverEvidence = await inspectRowHover(mainWindow.webContents, smokeName, previewSessionId);
+    const rowHoverPassed = assessRowHoverEvidence(rowHoverEvidence);
+    if (!rowHoverPassed) {
+      throw new Error(`Project and session row hover acceptance failed: ${JSON.stringify(rowHoverEvidence)}`);
+    }
     console.log('GUI smoke Conversation quote stage: selecting message text');
     const { result: conversationQuoteResult, passed: conversationQuotePassed } = await runConversationQuoteSmoke(
       mainWindow.webContents, smokeName, sessionResult.sessionId, async (rect) => {
@@ -4422,6 +4373,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       });
     console.log(`GUI smoke Conversation quote flags: ${JSON.stringify(conversationQuoteResult)}`);
     if (!conversationQuotePassed) throw new Error('Conversation quote acceptance failed.');
+    const ragSettingsResult = await runRagSettingsSmoke(mainWindow.webContents, smokeName, sessionResult.sessionId);
+    const supplementalOperationsAudit = await mainWindow.webContents.executeJavaScript(
+      `(${inspectGuiSupplementalOperations.toString()})()`, true);
+    if (!Object.values(supplementalOperationsAudit).every(Boolean)) {
+      throw new Error('Supplemental operations smoke failed: ' + JSON.stringify(supplementalOperationsAudit));
+    }
     const conversationMarkdownProbe = await mainWindow.webContents.executeJavaScript(
       `(${inspectConversationMarkdown.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(conversationMarkdownProbeText)})`, true);
     const conversationMarkdownDom = conversationMarkdownProbe?.rendered;
@@ -4771,6 +4728,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       };
     })()`, true);
     reportGuiSmokeStage('Project名称変更');
+    const longProjectLabelLayout = await mainWindow.webContents.executeJavaScript(
+      `(${inspectLongProjectLabel.toString()})(${JSON.stringify(renamedSmokeName)})`, true);
+    if (!assessLongProjectLabel(longProjectLabelLayout)) throw new Error('Long project label failed: ' + JSON.stringify(longProjectLabelLayout));
     if (!renameResult.renamed) {
       throw new Error(`Project rename did not complete in the visible UI: ${JSON.stringify({
         renameResult,
@@ -4874,89 +4834,25 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         return event.defaultPrevented;
       };
       if (!settings.hidden) document.querySelector('#settings-close').click();
-      const toggleHandled = dispatch(document.body, ',');
-      const settingsOpened = toggleHandled && !settings.hidden && conversation.hidden
-        && document.activeElement === settingsSearch && toggle.getAttribute('aria-expanded') === 'true';
-      dispatch(document.body, ',');
-      const conversationOpened = settings.hidden && !conversation.hidden
-        && toggle.getAttribute('aria-expanded') === 'false';
-      dispatch(settingsSearch, 'k');
-      const searchFocused = document.activeElement === sessionSearch && settings.hidden;
-      dispatch(settingsSearch, 'l');
-      const requestFocused = document.activeElement === composer && settings.hidden;
-      composer.value = 'format me'; composer.setSelectionRange(0, composer.value.length);
-      const boldHandled = dispatch(composer, 'b');
-      const boldApplied = boldHandled && composer.value === '**format me**'
-        && composer.selectionStart === 2 && composer.selectionEnd === 11;
-      composer.setSelectionRange(2, 11);
-      const inlineHandled = dispatch(composer, 'k');
-      const inlineApplied = inlineHandled && composer.value === '**' + String.fromCharCode(96) + 'format me' + String.fromCharCode(96) + '**'
-        && composer.selectionStart === 3 && composer.selectionEnd === 12;
-      let submitObserved = false;
-      const captureSubmit = (event) => { event.preventDefault(); event.stopImmediatePropagation(); submitObserved = true; };
-      document.addEventListener('submit', captureSubmit, true);
-      composer.focus();
-      const sendHandled = dispatch(composer, 'Enter');
-      document.removeEventListener('submit', captureSubmit, true);
-      const ctrlEnterSubmitted = sendHandled && submitObserved;
-      const emojiDialog = document.querySelector('#emoji-picker-dialog');
-      const emojiCategories = document.querySelectorAll('#emoji-picker-categories > .emoji-picker-category');
-      const emojiOptions = document.querySelectorAll('#emoji-picker-categories button[data-emoji]');
-      composer.value = 'prefix this suffix'; composer.setSelectionRange(7, 11);
-      const conversationEntriesBeforeEmoji = document.querySelectorAll('#conversation-entries > li').length;
-      submitObserved = false;
-      document.addEventListener('submit', captureSubmit, true);
-      const emojiOpenButton = document.querySelector('#emoji-picker-open');
-      const emojiOpenButtonEnabled = !emojiOpenButton.disabled;
-      const emojiIconStyle = getComputedStyle(emojiOpenButton, '::before');
-      const emojiIconMask = emojiIconStyle.maskImage || emojiIconStyle.webkitMaskImage || '';
-      const emojiIconLoaded = emojiIconMask.includes('emoji-picker.svg');
-      emojiOpenButton.click();
-      const emojiDialogOpenedForCancel = emojiDialog.open;
-      const emojiPickerClose = document.querySelector('#emoji-picker-close');
-      const emojiComposerBeforeCancel = composer.value;
-      const emojiCaretBeforeCancel = [composer.selectionStart, composer.selectionEnd];
-      emojiPickerClose.click();
-      const emojiDialogClosedByCloseButton = !emojiDialog.open;
-      const emojiCancelPreservedDraft = composer.value === emojiComposerBeforeCancel
-        && composer.selectionStart === emojiCaretBeforeCancel[0] && composer.selectionEnd === emojiCaretBeforeCancel[1];
-      const emojiCancelReturnedFocus = document.activeElement === composer;
-      const emojiCancelDidNotSubmit = !submitObserved;
-      const emojiPickerClosePreservesDraftAndFocus = emojiDialogOpenedForCancel && emojiDialogClosedByCloseButton
-        && emojiCancelPreservedDraft && emojiCancelReturnedFocus && emojiCancelDidNotSubmit
-        && document.querySelectorAll('#conversation-entries > li').length === conversationEntriesBeforeEmoji;
-      emojiOpenButton.click();
-      const emojiDialogOpened = emojiDialog.open;
-      const emojiInitialFocus = document.activeElement?.dataset?.emoji === '😀';
-      const emojiCategoryLabels = [...emojiCategories].map((group) => group.querySelector('h4')?.textContent).join('|');
-      const emojiCategoryLabelsMatch = emojiCategoryLabels === '顔・感情|手・動作|記号・確認|自然|食べ物・飲み物|道具・作業';
-      const emojiPickerOpenedAccessibly = emojiDialogOpened && emojiCategories.length === 6 && emojiOptions.length === 50
-        && emojiInitialFocus && emojiCategoryLabelsMatch && emojiIconLoaded;
-      const emojiSelectionResults = [];
-      [...emojiOptions].forEach((button, index) => {
-        if (index > 0) emojiOpenButton.click();
-        composer.value = 'prefix this suffix'; composer.setSelectionRange(7, 11);
-        const emoji = button.dataset.emoji;
-        button.click();
-        emojiSelectionResults.push({
-          inserted: composer.value === 'prefix ' + emoji + ' suffix',
-          caretRestored: composer.selectionStart === 7 + emoji.length && composer.selectionEnd === 7 + emoji.length,
-          focusReturned: document.activeElement === composer,
-          dialogClosed: !emojiDialog.open,
-        });
-      });
-      const emojiComposerAfterSelection = composer.value;
-      const emojiCaretAfterSelection = [composer.selectionStart, composer.selectionEnd];
-      const emojiComposerFocusedAfterSelection = document.activeElement === composer;
-      document.removeEventListener('submit', captureSubmit, true);
-      const emojiDialogClosedAfterSelection = !emojiDialog.open;
-      const emojiHistoryUnchanged = document.querySelectorAll('#conversation-entries > li').length === conversationEntriesBeforeEmoji;
-      const emojiNoSubmit = !submitObserved;
-      const emojiEveryOptionWorks = emojiSelectionResults.length === emojiOptions.length
-        && emojiSelectionResults.every((item) => item.inserted && item.caretRestored && item.focusReturned && item.dialogClosed);
-      const emojiPickerWorks = emojiPickerOpenedAccessibly && emojiDialogClosedAfterSelection
-        && emojiPickerClosePreservesDraftAndFocus
-        && emojiEveryOptionWorks && emojiNoSubmit && emojiHistoryUnchanged;
+      const keyboardCommands = (${inspectKeyboardCommands.toString()})();
+      if (![keyboardCommands.settingsOpened, keyboardCommands.conversationOpened, keyboardCommands.searchFocused,
+        keyboardCommands.requestFocused, keyboardCommands.boldApplied, keyboardCommands.inlineApplied,
+        keyboardCommands.ctrlEnterSubmitted].every(Boolean)) throw new Error('Keyboard command smoke failed.');
+      const { settingsOpened, conversationOpened, searchFocused, requestFocused, boldApplied, inlineApplied, ctrlEnterSubmitted } = keyboardCommands;
+      const emojiPicker = (${inspectEmojiPickerOperations.toString()})();
+      if (!(${assessEmojiPickerOperations.toString()})(emojiPicker)) throw new Error('Emoji picker operation smoke failed.');
+      const emojiPickerWorks = true;
+      const emojiPickerClosePreservesDraftAndFocus = emojiPicker.cancelled;
+      const emojiPickerOpenedAccessibly = emojiPicker.opened;
+      const emojiEveryOptionWorks = emojiPicker.selections.every((item) => item.inserted && item.caretRestored && item.focusReturned && item.dialogClosed);
+      const emojiInitialFocus = emojiPicker.initialFocus;
+      const emojiCategoryLabelsMatch = emojiPicker.labelsMatch;
+      const emojiCategoryCount = emojiPicker.categoryCount;
+      const emojiOptionCount = emojiPicker.optionCount;
+      const emojiIconLoaded = emojiPicker.iconLoaded;
+      const emojiDialogClosedAfterSelection = emojiPicker.selections.every((item) => item.dialogClosed);
+      const emojiHistoryUnchanged = emojiPicker.historyUnchanged;
+      const emojiNoSubmit = emojiPicker.noSubmit;
       const settingsCancelDraft = 'settings view should survive cancelled Ctrl+N';
       composer.value = settingsCancelDraft;
       composer.dispatchEvent(new Event('input', { bubbles: true }));
@@ -4976,6 +4872,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const conversationRestoredAfterSettingsCancel = dispatch(settingsSearch, ',') && settings.hidden
         && !conversation.hidden && document.activeElement === composer && composer.value === settingsCancelDraft;
       const selectedButton = document.querySelector('[data-session-select][aria-pressed="true"]');
+      const originalSessionId = selectedButton?.dataset.sessionId;
       const selectedProjectName = selectedButton?.closest('#project-list > li[data-project-name]')?.dataset.projectName
         ?? ${JSON.stringify(renamedSmokeName)};
       const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
@@ -5016,16 +4913,30 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const addedSessionIds = sessionIdsAfter.filter((id) => !sessionIdsBefore.includes(id));
       const draftDiscardedAfterCreate = addedSessionIds.length === 1 && composer.value === ''
         && createStatus === 'セッションを作成しました。';
+      const selectAndWait = async (id) => {
+        const button = [...document.querySelectorAll('[data-session-select]')]
+          .find((item) => item.dataset.sessionId === id && item.closest('[data-project-name]')?.dataset.projectName === selectedProjectName);
+        if (!button) return false;
+        button.click();
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline) {
+          const selected = document.querySelector('[data-session-select][aria-pressed="true"]');
+          if (selected?.dataset.sessionId === id && document.querySelector('#conversation-entries').getAttribute('aria-busy') !== 'true') return true;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return false;
+      };
+      const originalSelected = draftDiscardedAfterCreate && originalSessionId && await selectAndWait(originalSessionId);
+      const originalDraftDiscarded = Boolean(originalSelected && composer.value === '');
+      const newSessionRestored = addedSessionIds.length === 1 && await selectAndWait(addedSessionIds[0]);
       return { settingsOpened, conversationOpened, searchFocused, requestFocused, boldApplied, inlineApplied,
         ctrlEnterSubmitted, emojiPickerWorks, emojiPickerClosePreservesDraftAndFocus,
         emojiPickerOpenedAccessibly, emojiEveryOptionWorks,
-        emojiDialogClosedByCloseButton, emojiCancelPreservedDraft, emojiCancelReturnedFocus, emojiCancelDidNotSubmit,
-        cancelFocused, cancelPreservedDraft, draftDiscardedAfterCreate,
+        emojiPicker,
+        cancelFocused, cancelPreservedDraft, draftDiscardedAfterCreate: draftDiscardedAfterCreate && originalDraftDiscarded && newSessionRestored,
         newSessionCancelStayedInSettings, conversationRestoredAfterSettingsCancel,
-        emojiDialogOpened, emojiOpenButtonEnabled, emojiIconLoaded, emojiInitialFocus, emojiCategoryLabels,
-        emojiCategoryLabelsMatch, emojiCategoryCount: emojiCategories.length, emojiOptionCount: emojiOptions.length,
-        emojiDialogClosedAfterSelection, emojiComposerAfterSelection, emojiCaretAfterSelection,
-        emojiComposerFocusedAfterSelection, emojiHistoryUnchanged, emojiNoSubmit,
+        emojiIconLoaded, emojiInitialFocus, emojiCategoryLabelsMatch, emojiCategoryCount, emojiOptionCount,
+        emojiDialogClosedAfterSelection, emojiHistoryUnchanged, emojiNoSubmit,
         sessionsBefore: before, sessionsAfter: sessions(), selectedProjectBefore, createStatus,
         selectedProjectName, sessionIdsBefore, sessionIdsAfter, addedSessionIds,
         rowFound: Boolean(row), createButtonDisabled: row?.querySelector('[data-create-session]')?.disabled,
@@ -5384,6 +5295,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const bounds = mainWindow.getBounds();
       const actualZoomFactor = mainWindow.webContents.getZoomFactor();
       const snapshot = await readLayoutSnapshot(name, actualZoomFactor);
+      if (['regular', 'minimum', 'zoom-main', 'zoom-main-max-conversation-text'].includes(name)) {
+        snapshot.workspaceTextLayout = await mainWindow.webContents.executeJavaScript(
+          `(${inspectWorkspaceTextLayout.toString()})(${settingsRectanglesOverlap.toString()})`, true);
+      }
       if (snapshot.projectSearchSpacing && (snapshot.projectSearchSpacing.gap < -1
           || snapshot.projectSearchSpacing.gap > 4 || snapshot.projectSearchSpacing.emptyStatusDisplay !== 'none')) {
         throw new Error('Project search and first project row have unexpected spacing: '
@@ -5658,41 +5573,20 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const mainView = inspect(true);
       const { disclosures: mainViewDisclosureTargets, buttons: mainViewButtonTargets,
         checkboxes: mainViewCheckboxLabelTargets, forms: mainViewFormControlTargets } = inspectTargets();
-      const inspectViewControlRelationship = () => ({
-        controlsSettingsPanel: settingsToggle.getAttribute('aria-controls')?.trim().split(/\\s+/u).includes(settingsPanel.id) === true,
-        expandedMatchesVisibility: settingsToggle.getAttribute('aria-expanded') === String(!settingsPanel.hidden),
+      const transitions = await (${inspectGuiViewTransitions.toString()})(async () => {
+        const drawers = await (${inspectSettingsDrawers.toString()})((${assessSettingsDrawerStates.toString()}));
+        return { ...drawers, settingsView: inspect(true), targets: inspectTargets() };
       });
-      const initialViewControlRelationship = inspectViewControlRelationship();
-      settingsToggle.click();
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const settingsViewControlRelationship = inspectViewControlRelationship();
-      const settingsSearch = document.querySelector('#settings-search');
-      const settingsViewFocus = { expectedId: 'settings-search', actualId: document.activeElement?.id ?? null,
-        focused: document.activeElement === settingsSearch };
-      const projectSidebar = document.querySelector('#project-sidebar');
-      const projectSidebarHiddenInSettings = projectSidebar.hidden && projectSidebar.getClientRects().length === 0;
-      const { settingsDrawerStates, settingsDrawersOperated } = await (${inspectSettingsDrawers.toString()})();
-      const settingsView = inspect(true);
+      const { settingsView, targets: settingsTargets, settingsDrawerStates, settingsDrawersOperated } = transitions.settingsInspection;
       const { disclosures: settingsViewDisclosureTargets, buttons: settingsViewButtonTargets,
-        checkboxes: settingsViewCheckboxLabelTargets, forms: settingsViewFormControlTargets } = inspectTargets();
-      document.querySelector('#settings-close').click();
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const conversationViewControlRelationship = inspectViewControlRelationship();
-      const conversationRequest = document.querySelector('#conversation-request');
-      const projectSessionSearch = document.querySelector('#project-session-search');
-      const expectedConversationFocus = conversationRequest.disabled ? projectSessionSearch : conversationRequest;
-      const conversationViewFocus = { expectedId: expectedConversationFocus.id,
-        actualId: document.activeElement?.id ?? null, focused: document.activeElement === expectedConversationFocus };
-      const viewControlRelationship = { initial: initialViewControlRelationship, settings: settingsViewControlRelationship,
-        conversation: conversationViewControlRelationship };
+        checkboxes: settingsViewCheckboxLabelTargets, forms: settingsViewFormControlTargets } = settingsTargets;
+      const { viewControlRelationship, viewControlRelationshipValid, viewTransitionFocus,
+        projectSidebarHiddenInSettings, viewTransitionFocusValid } = transitions;
       return { mainView, settingsView, mountedDom: inspect(false), viewRestored: settingsPanel.hidden,
         viewControlRelationship,
-        viewControlRelationshipValid: Object.values(viewControlRelationship).every((state) =>
-          state.controlsSettingsPanel && state.expandedMatchesVisibility),
-        viewTransitionFocus: { settings: settingsViewFocus, conversation: conversationViewFocus },
+        viewControlRelationshipValid, viewTransitionFocus,
         projectSidebarHiddenInSettings, settingsDrawerStates, settingsDrawersOperated,
-        viewTransitionFocusValid: settingsViewFocus.focused && conversationViewFocus.focused
-          && projectSidebarHiddenInSettings && settingsDrawersOperated,
+        viewTransitionFocusValid: viewTransitionFocusValid && settingsDrawersOperated,
         disclosureTargetAudit: { mainView: mainViewDisclosureTargets, settingsView: settingsViewDisclosureTargets },
         buttonTargetAudit: { mainView: mainViewButtonTargets, settingsView: settingsViewButtonTargets },
         checkboxLabelTargetAudit: { mainView: mainViewCheckboxLabelTargets, settingsView: settingsViewCheckboxLabelTargets },
@@ -5725,207 +5619,17 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     chromiumAccessibilityAudit.dialogs = chromiumDialogAccessibilityAudit.dialogs;
     chromiumAccessibilityAudit.expectedConfirmationDialogIds = chromiumDialogAccessibilityAudit.expectedConfirmationDialogIds;
     chromiumAccessibilityAudit.confirmationDialogs = chromiumDialogAccessibilityAudit.confirmationDialogs;
-    const colorContrastAudit = await mainWindow.webContents.executeJavaScript(`(async () => {
-      const parseColor = (value) => {
-        const values = value.match(/[\\d.]+/gu)?.map(Number);
-        return values?.length >= 3 ? [values[0], values[1], values[2], values[3] ?? 1] : null;
-      };
-      const composite = (foreground, background) => {
-        const alpha = foreground[3];
-        return [0, 1, 2].map((index) => foreground[index] * alpha + background[index] * (1 - alpha)).concat(1);
-      };
-      const luminance = (color) => color.slice(0, 3).map((channel) => {
-        const value = channel / 255;
-        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-      }).reduce((total, value, index) => total + value * [0.2126, 0.7152, 0.0722][index], 0);
-      const contrastRatio = (first, second) => {
-        const values = [luminance(first), luminance(second)].sort((a, b) => b - a);
-        return (values[0] + 0.05) / (values[1] + 0.05);
-      };
-      const hasVisibleAncestors = (element) => {
-        for (let current = element; current; current = current.parentElement) {
-          const style = getComputedStyle(current);
-          if (current.hidden || style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
-        }
-        return true;
-      };
-      const inspect = () => {
-        const controls = [...document.querySelectorAll('button, input, select, textarea')].filter((element) =>
-          element.getClientRects().length > 0 && hasVisibleAncestors(element)
-          && !element.matches(':disabled') && element.type !== 'hidden'
-          && !element.matches('input[type="checkbox"], input[type="radio"]'));
-        const failures = [];
-        const textFailures = [];
-        let visibleTextNodeCount = 0;
-        const readEffectiveBackground = (element) => {
-          let background = [255, 255, 255, 1];
-          const ancestors = [];
-          for (let current = element; current; current = current.parentElement) ancestors.push(current);
-          const backgroundLayers = [];
-          let opacity = 1;
-          for (const ancestor of ancestors.reverse()) {
-            const ancestorStyle = getComputedStyle(ancestor);
-            const layer = parseColor(ancestorStyle.backgroundColor);
-            if (layer) background = composite(layer, background);
-            opacity *= Number(ancestorStyle.opacity);
-            backgroundLayers.push({ id: ancestor.id || null, tag: ancestor.tagName.toLowerCase(),
-              background: ancestorStyle.backgroundColor, drawerToken: ancestorStyle.getPropertyValue('--drawer').trim(),
-              surfaceToken: ancestorStyle.getPropertyValue('--surface').trim(),
-              colorScheme: ancestorStyle.colorScheme });
-          }
-          return { background, backgroundLayers, opacity };
-        };
-        const authoredBackgrounds = (element) => {
-          const matches = [];
-          for (const sheet of document.styleSheets) {
-            let rules;
-            try { rules = sheet.cssRules; } catch { continue; }
-            for (const rule of rules) {
-              if (!rule.selectorText || !rule.style) continue;
-              const background = rule.style.getPropertyValue('background') || rule.style.getPropertyValue('background-color');
-              if (!background) continue;
-              try {
-                if (element.matches(rule.selectorText)) matches.push({ selector: rule.selectorText, background });
-              } catch { /* Ignore selectors that cannot be evaluated against an element. */ }
-            }
-          }
-          return matches;
-        };
-        for (const element of controls) {
-          const style = getComputedStyle(element);
-          const { background, backgroundLayers, opacity } = readEffectiveBackground(element);
-          const foreground = parseColor(style.color);
-          if (!foreground) { failures.push({ id: element.id, tag: element.tagName.toLowerCase(), reason: 'unparsed-foreground' }); continue; }
-          const textColor = composite([...foreground.slice(0, 3), foreground[3] * opacity], background);
-          const currentRatio = contrastRatio(textColor, background);
-          if (currentRatio < 4.5) failures.push({ id: element.id, tag: element.tagName.toLowerCase(), ratio: currentRatio,
-            foreground: style.color, background: style.backgroundColor, backgroundImage: style.backgroundImage,
-            computedBackground: style.background,
-            drawerToken: style.getPropertyValue('--drawer').trim(), colorScheme: style.colorScheme, backgroundLayers,
-            authoredBackgrounds: authoredBackgrounds(element), appearance: style.appearance,
-            forcedColorsActive: matchMedia('(forced-colors: active)').matches,
-            forcedColorAdjust: style.getPropertyValue('forced-color-adjust') });
-          if (element.matches('input, textarea') && element.placeholder) {
-            const placeholder = parseColor(getComputedStyle(element, '::placeholder').color);
-            if (placeholder) {
-              const placeholderRatio = contrastRatio(composite(placeholder, background), background);
-              if (placeholderRatio < 4.5) failures.push({ id: element.id, tag: element.tagName.toLowerCase(), placeholderRatio,
-                placeholder: getComputedStyle(element, '::placeholder').color, background: style.backgroundColor,
-                backgroundImage: style.backgroundImage, computedBackground: style.background,
-                drawerToken: style.getPropertyValue('--drawer').trim(),
-                colorScheme: style.colorScheme, backgroundLayers, authoredBackgrounds: authoredBackgrounds(element),
-                appearance: style.appearance, forcedColorsActive: matchMedia('(forced-colors: active)').matches,
-                forcedColorAdjust: style.getPropertyValue('forced-color-adjust') });
-            }
-          }
-        }
-        const textWalker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        while (textWalker.nextNode()) {
-          const node = textWalker.currentNode;
-          if (!node.textContent.trim()) continue;
-          const element = node.parentElement;
-          if (!element || element.closest('script, style, noscript, [aria-hidden="true"]')) continue;
-          if (!hasVisibleAncestors(element)) continue;
-          const range = document.createRange();
-          range.selectNodeContents(node);
-          const rect = range.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) continue;
-          const style = getComputedStyle(element);
-          const { background, backgroundLayers, opacity } = readEffectiveBackground(element);
-          const foreground = parseColor(style.color);
-          if (!foreground) continue;
-          visibleTextNodeCount += 1;
-          const fontSize = Number.parseFloat(style.fontSize);
-          const fontWeight = Number.parseInt(style.fontWeight, 10);
-          const requiredRatio = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700) ? 3 : 4.5;
-          const ratio = contrastRatio(composite([...foreground.slice(0, 3), foreground[3] * opacity], background), background);
-          if (ratio < requiredRatio) textFailures.push({ id: element.id || null, tag: element.tagName.toLowerCase(), ratio,
-            requiredRatio, foreground: style.color, background: style.backgroundColor,
-            backgroundImage: style.backgroundImage, drawerToken: style.getPropertyValue('--drawer').trim(),
-            primaryTextToken: style.getPropertyValue('--primary-text').trim(),
-            secondaryTextToken: style.getPropertyValue('--secondary-text').trim(),
-            activeAnimations: element.getAnimations().map((animation) => ({ playState: animation.playState,
-              currentTime: animation.currentTime, transitionProperty: animation.transitionProperty ?? null,
-              duration: animation.effect?.getTiming().duration ?? null })),
-            transitionProperty: style.transitionProperty, transitionDuration: style.transitionDuration,
-            colorScheme: style.colorScheme, backgroundLayers });
-        }
-        const indicators = [...document.querySelectorAll('input[type="checkbox"], input[type="radio"]')]
-          .filter((element) => element.getClientRects().length > 0 && hasVisibleAncestors(element))
-          .map((element) => {
-            const style = getComputedStyle(element);
-            const indicatorColor = parseColor(style.backgroundColor);
-            const { background: surroundingBackground } = readEffectiveBackground(element.parentElement);
-            const ratio = indicatorColor ? contrastRatio(composite(indicatorColor, surroundingBackground), surroundingBackground) : null;
-            return { id: element.id || null, type: element.type, checked: element.checked,
-              disabled: element.matches(':disabled'), ratio, foreground: style.backgroundColor,
-              background: 'rgb(' + surroundingBackground.slice(0, 3).map(Math.round).join(', ') + ')' };
-          });
-        const indicatorContrast = { count: indicators.length,
-          failures: indicators.filter((indicator) => !Number.isFinite(indicator.ratio) || indicator.ratio < 3) };
-        const rootStyle = getComputedStyle(document.documentElement);
-        return { controlCount: controls.length, failures, visibleTextNodeCount, textFailures, indicatorContrast,
-          resolvedTheme: document.documentElement.dataset.theme,
-          rootForeground: rootStyle.color,
-          paletteTokens: { appBackground: rootStyle.getPropertyValue('--app-background').trim(),
-            surface: rootStyle.getPropertyValue('--surface').trim(), drawer: rootStyle.getPropertyValue('--drawer').trim(),
-            primaryText: rootStyle.getPropertyValue('--primary-text').trim(),
-            secondaryText: rootStyle.getPropertyValue('--secondary-text').trim() } };
-      };
-      const themeSelect = document.querySelector('#gui-theme-select');
-      const originalTheme = themeSelect.value;
-      const originalResolvedTheme = document.documentElement.dataset.theme;
-      const rootStyleBeforeAudit = getComputedStyle(document.documentElement);
-      const originalPaletteTokens = ['app-background', 'drawer', 'primary-text', 'secondary-text']
-        .map((token) => rootStyleBeforeAudit.getPropertyValue('--' + token).trim());
-      const waitForTheme = async (theme) => {
-        const deadline = Date.now() + 5000;
-        while (Date.now() < deadline) {
-          if (!themeSelect.disabled && themeSelect.value === theme
-              && document.querySelector('#project-status').textContent.includes('保存しました')) return true;
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-        return false;
-      };
-      const selectTheme = async (theme) => {
-        const alreadySelected = themeSelect.value === theme;
-        if (!alreadySelected) {
-          themeSelect.value = theme;
-          themeSelect.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        const saved = alreadySelected || await waitForTheme(theme);
-        if (saved) {
-          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          await new Promise((resolve) => setTimeout(resolve, 250));
-        }
-        const resolvedMatches = theme === 'system' || document.documentElement.dataset.theme === theme;
-        return saved && resolvedMatches;
-      };
-      const lightThemeApplied = await selectTheme('light');
-      const settingsPanel = document.querySelector('#settings-panel');
-      const settingsToggle = document.querySelector('#settings-view-toggle');
-      const mainView = inspect();
-      settingsToggle.click();
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const settingsView = inspect();
-      const darkThemeApplied = await selectTheme('dark');
-      const darkSettingsView = inspect();
-      document.querySelector('#settings-close').click();
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const darkMainView = inspect();
-      settingsToggle.click();
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const selectionRestored = await selectTheme(originalTheme);
-      const restoredRootStyle = getComputedStyle(document.documentElement);
-      const restoredPaletteTokens = ['app-background', 'drawer', 'primary-text', 'secondary-text']
-        .map((token) => restoredRootStyle.getPropertyValue('--' + token).trim());
-      const themeRestored = selectionRestored && document.documentElement.dataset.theme === originalResolvedTheme
-        && JSON.stringify(restoredPaletteTokens) === JSON.stringify(originalPaletteTokens);
-      document.querySelector('#settings-close').click();
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      return { mainView, settingsView, darkMainView, darkSettingsView, lightThemeApplied, darkThemeApplied, themeRestored,
-        viewRestored: settingsPanel.hidden };
-    })()`, true);
+    const colorContrastAudit = await mainWindow.webContents.executeJavaScript(
+      `(${inspectGuiColorContrast.toString()})(${inspectGuiControlStateSamples.toString()})`, true);
+    const settingsTabPointer = await inspectSettingsTabPointerThemes(mainWindow.webContents);
+    const settingsTabPointerPassed = assessSettingsTabPointerSamples(settingsTabPointer.light)
+      && assessSettingsTabPointerSamples(settingsTabPointer.dark);
+    if (!settingsTabPointerPassed) throw new Error('Settings tab pointer evidence failed: ' + JSON.stringify(settingsTabPointer));
+    const settingsNavigationAudit = await mainWindow.webContents.executeJavaScript(
+      `(${inspectGuiSettingsNavigation.toString()})()`, true);
+    if (!assessGuiSettingsNavigation(settingsNavigationAudit)) {
+      throw new Error('Settings navigation smoke failed: ' + JSON.stringify(settingsNavigationAudit));
+    }
     let systemThemeChangeAudit = { systemSelectionApplied: false, appearanceChanged: false, appearanceRestored: false };
     const systemThemeChangeSetup = await mainWindow.webContents.executeJavaScript(`(async () => {
       const selector = document.querySelector('#gui-theme-select');
@@ -5995,33 +5699,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         entries: Array.from({ length: 105 }, (_, index) => ({ kind: 'user_query', body: `Synthetic page ${index}`,
           timestamp: '2026-01-01T00:00:00.000Z', response_candidates: [] })),
       });
-      conversationPagingPassed = await mainWindow.webContents.executeJavaScript(`(async () => {
-        const find = (id) => [...document.querySelectorAll('[data-session-select]')].find((button) => button.dataset.sessionId === id);
-        const wait = async (predicate) => { const end = Date.now() + 5000;
-          while (Date.now() < end) { if (predicate()) return true; await new Promise((resolve) => setTimeout(resolve, 20)); } return false; };
-        find(${JSON.stringify(sessionResult.sessionId)})?.click();
-        if (!await wait(() => find(${JSON.stringify(pagingSession.id)}))) return false;
-        find(${JSON.stringify(pagingSession.id)}).click();
-        const list = document.querySelector('#conversation-entries');
-        const load = document.querySelector('#conversation-load-earlier');
-        if (!await wait(() => list.children.length === 40 && list.firstElementChild?.dataset.entryIndex === '65' && !load.hidden)) return false;
-        list.firstElementChild.scrollIntoView({ block: 'start', behavior: 'instant' });
-        const originalTop = list.firstElementChild.getBoundingClientRect().top;
-        load.click();
-        if (!await wait(() => list.children.length === 60 && list.firstElementChild?.dataset.entryIndex === '45')) return false;
-        const restoredTop = list.querySelector('[data-entry-index="65"]')?.getBoundingClientRect().top;
-        const scrollPreserved = Number.isFinite(restoredTop) && Math.abs(restoredTop - originalTop) <= 3;
-        const indexPreserved = list.firstElementChild.querySelector('[data-branch-entry-index]')?.dataset.branchEntryIndex === '45';
-        for (let i = 0; i < 3 && !load.hidden; i++) load.click();
-        const allLoaded = load.hidden && list.children.length === 105 && list.firstElementChild?.dataset.entryIndex === '0';
-        if (!allLoaded) return false;
-        const latest = document.querySelector('#conversation-scroll-latest');
-        list.firstElementChild.scrollIntoView({ block: 'start', behavior: 'instant' });
-        if (!await wait(() => !latest.hidden && latest.getBoundingClientRect().height > 0)) return false;
-        latest.click();
-        const movedToEnd = await wait(() => latest.hidden && list.getBoundingClientRect().bottom <= window.innerHeight + 8);
-        return scrollPreserved && indexPreserved && movedToEnd;
-      })()`, true);
+      conversationPagingPassed = await mainWindow.webContents.executeJavaScript(
+        `(${inspectConversationPaging.toString()})(${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(pagingSession.id)})`, true);
     } finally {
       await mainWindow.webContents.executeJavaScript(`(async () => {
         const button = [...document.querySelectorAll('[data-session-select]')]
@@ -6085,20 +5764,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         && accessibleNameAudit.formControlTargetAudit.settingsView.count > 0
         && accessibleNameAudit.formControlTargetAudit.mainView.undersizedCount === 0
         && accessibleNameAudit.formControlTargetAudit.settingsView.undersizedCount === 0,
-      visibleTextContrastPasses: colorContrastAudit.mainView.failures.length === 0
-        && colorContrastAudit.mainView.indicatorContrast.failures.length === 0
-        && colorContrastAudit.lightThemeApplied
-        && colorContrastAudit.mainView.textFailures.length === 0
-        && colorContrastAudit.settingsView.failures.length === 0
-        && colorContrastAudit.settingsView.indicatorContrast.failures.length === 0
-        && colorContrastAudit.settingsView.textFailures.length === 0
-        && colorContrastAudit.darkMainView.failures.length === 0
-        && colorContrastAudit.darkMainView.indicatorContrast.failures.length === 0
-        && colorContrastAudit.darkMainView.textFailures.length === 0
-        && colorContrastAudit.darkSettingsView.failures.length === 0
-        && colorContrastAudit.darkSettingsView.indicatorContrast.failures.length === 0
-        && colorContrastAudit.darkSettingsView.textFailures.length === 0
-        && colorContrastAudit.darkThemeApplied && colorContrastAudit.themeRestored && colorContrastAudit.viewRestored,
+      visibleTextContrastPasses: assessGuiColorContrast(colorContrastAudit) && settingsTabPointerPassed,
       systemThemeChangePassed: systemThemeChangeAudit.systemSelectionApplied && systemThemeChangeAudit.appearanceChanged
         && systemThemeChangeAudit.appearanceRestored,
       jsonRepairCancelShown: jsonRepairResult.firstOpened && jsonRepairResult.cancelFocused
@@ -6135,6 +5801,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       settingsSearchTargetsReachable: settingsSearchResult.settingsSearchLayoutValid,
       settingsDetailsReachable: settingsDetailLayoutResult.available && settingsDetailLayoutResult.valid
         && settingsDetailLayoutResult.viewRestored && settingsDetailLayoutResult.scrollRestored,
+      settingsTabsReachableAtZoom: settingsTabLayoutValid,
       mcpSettingsLoaded: mcpSettingsResult.loaded,
       mcpSettingsSaved: mcpSettingsResult.saved && persistedAppConfig.integrations.mcp_servers?.some((server) => server.id === 'smoke_mcp'),
       mcpToolsListDisplayed: mcpSettingsResult.discovered && mcpSettingsResult.toolRendered,
@@ -6564,7 +6231,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         && guiSmokeRelatedSearchCancellationStarted && guiSmokeRelatedSearchCancellationObserved,
       sessionSummary: conversationResult.sessionSummaryPassed === true,
       sessionHoverPreview: sessionHoverPreviewPassed,
+      projectSessionRowHover: rowHoverPassed,
       conversationQuoteInsertion: conversationQuotePassed,
+      ragSettings: Object.values(ragSettingsResult).every(Boolean),
       conversationMarkdownRendering: conversationMarkdownPassed,
       chatGptZipImported: conversationResult.chatGptZipImported
         && chatGptZipImportedConversation?.entries?.map((entry) => entry.body).join('|')
@@ -6577,6 +6246,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       mediaSessionSwitchRaceSafe: conversationResult.mediaSessionSwitchRaceSafe === true,
       followUpSessionSwitchRaceSafe: conversationResult.followUpSessionSwitchRaceSafe === true,
       workflowProgressDuringSessionSwitch: conversationResult.workflowProgressDuringSessionSwitch === true,
+      requestQueueEditDetails: conversationResult.requestQueueEditDetails,
       chatGptZipCancelShown: conversationResult.chatGptZipCancelShown,
       chatGptZipCancelPreservedSessions: conversationResult.chatGptZipCancelPreservedSessions,
       chatGptZipChoiceShown: conversationResult.chatGptZipChoiceShown,
@@ -6638,7 +6308,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       composerFocusKeyboard: keyboardShortcutGuiResult.requestFocused,
       markdownKeyboardShortcuts: keyboardShortcutGuiResult.boldApplied && keyboardShortcutGuiResult.inlineApplied,
       ctrlEnterKeyboardSubmit: keyboardShortcutGuiResult.ctrlEnterSubmitted,
-      emojiPickerAccessibleAndNonSending: keyboardShortcutGuiResult.emojiPickerWorks,
+      emojiPickerAccessibleAndNonSending: keyboardShortcutGuiResult.emojiPickerWorks
+        && assessEmojiPickerOperations(keyboardShortcutGuiResult.emojiPicker),
       emojiPickerClosePreservesDraftAndFocus: keyboardShortcutGuiResult.emojiPickerClosePreservesDraftAndFocus,
       newSessionDraftCancelPreserved: keyboardShortcutGuiResult.cancelFocused && keyboardShortcutGuiResult.cancelPreservedDraft,
       newSessionCancelStayedInSettings: keyboardShortcutGuiResult.newSessionCancelStayedInSettings
@@ -6657,6 +6328,14 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       dialogLayoutSamplesCaptured: dialogLayoutSamples.length === 2
         && dialogLayoutSamples.some((sample) => sample.name === 'regular-session-tags-dialog')
         && dialogLayoutSamples.some((sample) => sample.name === 'minimum-session-tags-dialog'),
+      workspaceTextLayoutValid: ['regular', 'minimum', 'zoom-main', 'zoom-main-max-conversation-text'].every((name) => {
+        const sample = layoutSamples.find((item) => item.name === name);
+        if (!assessWorkspaceTextLayout(sample?.workspaceTextLayout)) {
+          console.error('Workspace text layout diagnostic: ' + JSON.stringify({ name, layout: sample?.workspaceTextLayout }));
+          return false;
+        }
+        return true;
+      }),
       composerToolsGrouped: layoutSamples.filter((sample) => !sample.name.endsWith('-settings')
         && sample.elements.conversationPanel?.visible === true)
         .every((sample) => sample.elements.composerTools?.visible === true
@@ -6982,6 +6661,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           placements: settingsSearchResult.settingsSearchPlacements?.map(({ name, rect, viewport, scrollTop, maxScrollTop, reachable }) =>
             ({ name, rect, viewport, scrollTop, maxScrollTop, reachable })) ?? [] },
         settingsDetailLayout: settingsDetailLayoutResult,
+        settingsTabLayout: settingsTabLayoutResult, settingsLayoutVariants,
         conversationExport: {
           saveResults: conversationResult.conversationExportSaveResults,
           fileResults: conversationResult.conversationExportSaveFileResults,
@@ -7191,6 +6871,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         const viewport = { width: innerWidth, height: innerHeight };
         const openedDialogIds = [];
         const samples = [];
+        const scrollSamples = [];
         for (const dialog of dialogs) {
           if (!dialog.id) throw new Error('A high-zoom presentation dialog has no stable identifier.');
           const hiddenBefore = dialog.hidden;
@@ -7209,13 +6890,14 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
               throw new Error('A dialog has no high-zoom geometry sample from its own open operation: ' + dialog.id);
             }
             samples.push(...dialogSamples);
+            scrollSamples.push(await (${inspectDialogScrollTextLayout.toString()})(dialog, ${inspectDialogTextLayout.toString()}));
             openedDialogIds.push(dialog.id);
           } finally {
             if (dialog.open) dialog.close();
             dialog.hidden = hiddenBefore;
           }
         }
-        return { viewport, expectedDialogIds: dialogs.map((dialog) => dialog.id), openedDialogIds, samples };
+        return { viewport, expectedDialogIds: dialogs.map((dialog) => dialog.id), openedDialogIds, samples, scrollSamples };
       })()`, true);
     } finally {
       mainWindow.webContents.setZoomFactor(1);
@@ -7234,6 +6916,34 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       samples: window.ataraxiaGuiSmoke?.getOpenedDialogs() ?? [],
     })`, true);
     const dialogOpenSamples = dialogOpenMeasurements.samples;
+    if (!assessDialogScrollTextSamples(zoomedDialogProbe.scrollSamples, zoomedDialogProbe.expectedDialogIds)) {
+      const failures = zoomedDialogProbe.scrollSamples.filter(({ containers }) => containers.some(({ positions }) =>
+        positions.some(({ layout }) => layout.overlaps.length || layout.controlOverlaps.length)));
+      throw new Error('Dialog scroll text layout diagnostic: ' + JSON.stringify(failures));
+    }
+    if (!assessDialogTextSamples(dialogOpenSamples, dialogOpenMeasurements.expectedDialogIds)
+        || !assessDialogTextSamples(zoomedDialogProbe.samples, zoomedDialogProbe.expectedDialogIds)) {
+      const failures = [...dialogOpenSamples, ...zoomedDialogProbe.samples]
+        .filter(({ textLayout }) => !textLayout || textLayout.overlaps.length || textLayout.controlOverlaps.length)
+        .map(({ dialogId, viewport, textLayout }) => ({ dialogId, viewport, textLayout }));
+      throw new Error('Dialog text layout diagnostic: ' + JSON.stringify(failures));
+    }
+    const menuProbeBounds = mainWindow.getBounds();
+    const menuProbeZoom = mainWindow.webContents.getZoomFactor();
+    const contextMenuLayouts = [];
+    try {
+      for (const zoom of [1, 2]) {
+        mainWindow.webContents.setZoomFactor(zoom);
+        if (zoom === 2) mainWindow.setSize(900, 600);
+        await mainWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
+        const layout = await mainWindow.webContents.executeJavaScript(`(${inspectContextMenuLayout.toString()})(${inspectDialogTextLayout.toString()})`, true);
+        contextMenuLayouts.push({ zoom, ...layout });
+      }
+    } finally {
+      mainWindow.webContents.setZoomFactor(menuProbeZoom);
+      mainWindow.setSize(menuProbeBounds.width, menuProbeBounds.height);
+    }
+    if (!contextMenuLayouts.every(assessContextMenuLayout)) throw new Error('Context menu layout diagnostic: ' + JSON.stringify(contextMenuLayouts));
     await mainWindow.webContents.executeJavaScript(`(() => {
       const summary = document.querySelector('#recent-sessions-details > summary');
       const details = summary?.parentElement;
@@ -7248,10 +6958,19 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       return true;
     })()`, true);
     await mainWindow.webContents.executeJavaScript(`(${inspectProjectAccordion.toString()})()`, true);
+    const projectLabelLayout = await mainWindow.webContents.executeJavaScript(`(${inspectProjectLabelLayout.toString()})()`, true);
+    if (!assessProjectLabelLayout(projectLabelLayout)) throw new Error('Project label layout failed: ' + JSON.stringify(projectLabelLayout));
+    await mainWindow.webContents.executeJavaScript(
+      `(${inspectRecreatedProjectControls.toString()})(${JSON.stringify(renamedSmokeName)}, ${JSON.stringify(sessionResult.sessionId)},
+        (${inspectSessionArchiveRoundTrip.toString()}), (${inspectSessionArchiveVisibility.toString()}))`, true);
     const guiOperationCoverage = await mainWindow.webContents.executeJavaScript(
       'window.__ataraxiaGuiSmokeOperationCoverage?.() ?? null', true);
+    if (!assessGuiOperationCoverage(guiOperationCoverage)) {
+      throw new Error('GUI operation records do not match their coverage summary.');
+    }
     console.log(JSON.stringify({
       result: 'pass',
+      projectLabelLayout,
       roleExecutionPort: 'Fake Role（外部API呼出しなし）',
       operationCoverage: guiOperationCoverage,
       relatedConversationSearchPassed: checks.relatedConversationSearch,
@@ -7261,6 +6980,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       sessionSummaryPassed: checks.sessionSummary,
       sessionHoverPreviewPassed,
       sessionHoverPreviewDetails: sessionHoverPreviewResult,
+      longProjectLabelLayout, longSessionLabel: sessionManagementProbe.longLabel,
+      projectSessionRowHoverPassed: rowHoverPassed,
+      projectSessionRowHoverDetails: rowHoverEvidence,
       conversationQuotePassed,
       conversationQuoteDetails: conversationQuoteResult,
       conversationMarkdownRendering: conversationMarkdownPassed,
@@ -7276,7 +6998,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       formControlTargetsMeetMinimumSize: checks.formControlTargetsMeetMinimumSize,
       chromiumAccessibilityAudit,
       visibleTextContrastPasses: checks.visibleTextContrastPasses,
-      colorContrastAudit,
+      colorContrastAudit, settingsTabPointer,
       systemThemeChangePassed: checks.systemThemeChangePassed,
       systemThemeChangeAudit,
       jsonRepairCancelShown: checks.jsonRepairCancelShown,
@@ -7307,6 +7029,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       settingsSearchPlacements: settingsSearchResult.settingsSearchPlacements,
       settingsDetailsReachable: checks.settingsDetailsReachable,
       settingsDetailLayout: settingsDetailLayoutResult,
+        settingsTabLayout: settingsTabLayoutResult, settingsLayoutVariants,
       settingsToggleKeyboard: checks.settingsToggleKeyboard,
       nativeKeyboardFocus: nativeKeyboardFocusResult,
       sessionSearchKeyboard: checks.sessionSearchKeyboard,
@@ -7326,8 +7049,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       dialogLayoutSamples,
       zoomedDialogProbe,
       zoomDialogOpenSamples: zoomedDialogProbe.samples,
+      dialogScrollTextSamples: zoomedDialogProbe.scrollSamples,
       expectedDialogIds: dialogOpenMeasurements.expectedDialogIds,
       dialogOpenSamples,
+      contextMenuLayouts,
       mcpSettingsSaved: checks.mcpSettingsSaved,
       mcpToolsListDisplayed: checks.mcpToolsListDisplayed,
       mcpToolConfirmationDisplayed: checks.mcpToolConfirmationDisplayed,
@@ -7467,6 +7192,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       mediaSessionSwitchRaceSafe: checks.mediaSessionSwitchRaceSafe,
       followUpSessionSwitchRaceSafe: checks.followUpSessionSwitchRaceSafe,
       workflowProgressDuringSessionSwitch: checks.workflowProgressDuringSessionSwitch,
+      requestQueueEditDetails: checks.requestQueueEditDetails,
       requestQueueAutoDispatch: checks.requestQueueAutoDispatch,
       requestQueueAutoDispatchDetails: { gateStarted: requestQueueAutoDispatchGateStarted,
         start: requestQueueAutoDispatchStart, completion: requestQueueAutoDispatchCompletion },
@@ -7736,19 +7462,22 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
 async function runGuiConfigResetSmoke() {
   try {
     const smokeRoot = getGuiSmokeDirectory();
-    const expectedConfigPath = nodePaths.join(smokeRoot, 'user-data', 'custom-config', 'config-reset-smoke.json');
+    const english = process.argv.includes('--ataraxia-config-reset-english-smoke');
+    const stem = english ? 'config-reset-english-smoke' : 'config-reset-smoke';
+    const initialConfig = english ? { ...jsonRepairTemplateSeeds.config, interface_language: 'English' } : jsonRepairTemplateSeeds.config;
+    const expectedConfigPath = nodePaths.join(smokeRoot, 'user-data', 'custom-config', `${stem}.json`);
     const configInfo = await fsPromises.lstat(applicationConfigPath);
     if (nodePaths.resolve(applicationConfigPath) !== expectedConfigPath || !configInfo.isFile() || configInfo.isSymbolicLink()
         || await fsPromises.realpath(applicationConfigPath) !== expectedConfigPath) {
       throw new Error('Configuration reset smoke requires its owned synthetic configuration.');
     }
-    const markerPath = nodePaths.join(smokeRoot, 'config-reset-smoke-marker.json');
+    const markerPath = nodePaths.join(smokeRoot, `${stem}-marker.json`);
     let marker;
     try { marker = JSON.parse(await fsPromises.readFile(markerPath, 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const config = JSON.parse(await fsPromises.readFile(applicationConfigPath, 'utf8'));
     if (!marker) {
-      if (JSON.stringify(config) !== JSON.stringify(jsonRepairTemplateSeeds.config)) throw new Error('Synthetic configuration was not initialized.');
+      if (JSON.stringify(config) !== JSON.stringify(initialConfig)) throw new Error('Synthetic configuration was not initialized.');
       const cancelled = await mainWindow.webContents.executeJavaScript(`(async () => {
         await Promise.all([window.ataraxia.configuration.set('json_retry_limit', 17),
           window.ataraxia.ui.setCoreWorkflowEnabled(false)]);
@@ -7764,9 +7493,44 @@ async function runGuiConfigResetSmoke() {
       if (!cancelled || afterCancel.core_workflow_enabled !== false || afterCancel.json_retry_limit !== 17) {
         throw new Error('Concurrent settings or reset cancellation did not preserve the requested values.');
       }
+      const synchronized = await mainWindow.webContents.executeJavaScript(`(async () => {
+        document.querySelector('#settings-tab-generation').click();
+        const control = document.querySelector('#config-json-retry-limit');
+        control.value = '17';
+        control.dispatchEvent(new Event('change', { bubbles: true }));
+        const deadline = Date.now() + 5000;
+        while (control.disabled && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+        return !control.disabled && Number(control.value) === 17
+          && (await window.ataraxia.configuration.get()).json_retry_limit === 17;
+      })()`, true);
+      if (!synchronized) throw new Error('Synthetic settings could not be synchronized with the displayed control.');
+      syntheticConfigSaveFailure = true;
+      const settingsSaveFailureVerified = await mainWindow.webContents.executeJavaScript(`(async () => {
+        const tab = document.querySelector('#settings-tab-generation');
+        tab.click();
+        const control = document.querySelector('#config-json-retry-limit');
+        const status = document.querySelector('#application-config-status');
+        status.textContent = '';
+        control.value = '18';
+        control.dispatchEvent(new Event('change', { bubbles: true }));
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline && (control.disabled || !status.textContent.trim()))
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        const failed = !control.disabled && Number(control.value) === 17
+          && status.textContent === ${JSON.stringify(english ? 'Could not save the setting.' : '設定を保存できませんでした。')};
+        document.querySelector('#settings-tab-application').click();
+        tab.click();
+        const saved = await window.ataraxia.configuration.get();
+        return failed && Number(control.value) === 17 && saved.json_retry_limit === 17;
+      })()`, true);
+      const afterSaveFailure = JSON.parse(await fsPromises.readFile(applicationConfigPath, 'utf8'));
+      if (syntheticConfigSaveFailure || !settingsSaveFailureVerified || JSON.stringify(afterSaveFailure) !== JSON.stringify(afterCancel)) {
+        throw new Error('Failed settings save did not preserve the displayed and persisted configuration.');
+      }
       syntheticConfigResetFailure = true;
       const failureVerified = await mainWindow.webContents.executeJavaScript(`(async () => {
         document.querySelector('#config-reset-open').click();
+        const localizedVerified = document.querySelector('#config-reset-confirm').textContent === ${JSON.stringify(english ? 'Reset settings' : '初期化する')};
         document.querySelector('#config-reset-confirm').click();
         const deadline = Date.now() + 5000;
         const dialog = document.querySelector('#config-reset-dialog');
@@ -7775,7 +7539,7 @@ async function runGuiConfigResetSmoke() {
         while (Date.now() < deadline && (!error?.textContent || confirm.disabled)) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
-        const verified = dialog.open && !confirm.disabled && error?.textContent === '設定を保存できませんでした。';
+        const verified = localizedVerified && dialog.open && !confirm.disabled && error?.textContent === ${JSON.stringify(english ? 'Could not save the setting.' : '設定を保存できませんでした。')};
         document.querySelector('#config-reset-cancel').click();
         return verified && !dialog.open;
       })()`, true);
@@ -7783,7 +7547,7 @@ async function runGuiConfigResetSmoke() {
       if (!failureVerified || JSON.stringify(afterFailure) !== JSON.stringify(afterCancel)) {
         throw new Error('Failed reset did not preserve configuration or show an actionable dialog error.');
       }
-      await fsPromises.writeFile(markerPath, JSON.stringify({ processId: process.pid, failureVerified }), { flag: 'wx' });
+      await fsPromises.writeFile(markerPath, JSON.stringify({ processId: process.pid, failureVerified, settingsSaveFailureVerified, localizedVerified: failureVerified }), { flag: 'wx' });
       await mainWindow.webContents.executeJavaScript(`(() => {
         document.querySelector('#config-reset-open').click();
         if (!document.querySelector('#config-reset-dialog').open) throw new Error('Reset confirmation did not open.');
@@ -7803,8 +7567,10 @@ async function runGuiConfigResetSmoke() {
         && Number(control?.value) === config.json_retry_limit;
     })()`, true);
     if (!displayed) throw new Error('Reset defaults were not displayed after restart.');
-    await fsPromises.writeFile(nodePaths.join(smokeRoot, 'config-reset-smoke-result.json'), JSON.stringify({
+    await fsPromises.writeFile(nodePaths.join(smokeRoot, `${stem}-result.json`), JSON.stringify({
       processId: process.pid, cancelled: true, failureVerified: marker.failureVerified === true,
+      settingsSaveFailureVerified: marker.settingsSaveFailureVerified === true,
+      localizedVerified: marker.localizedVerified === true,
       defaultsPersisted: true, defaultsDisplayed: true, coreRestored: true,
     }), { flag: 'wx' });
     app.quit();
@@ -7893,7 +7659,7 @@ async function runGuiColdStartSmoke() {
 }
 
 async function runGuiLocaleSmoke() {
-  const projectName = `Smoke-${process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1].slice(0, 8)}-Renamed`;
+  const projectName = createGuiSmokeProjectName(process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1], true);
   const localeStageConsoleListener = (_details, _level, message) => {
     if (process.env.ATARAXIA_GUI_SMOKE_TRACE === '1' && typeof message === 'string'
         && message.startsWith('GUI locale stage: ')) process.stdout.write(`${message}\n`);
@@ -8060,6 +7826,14 @@ async function runGuiLocaleSmoke() {
           + predicate.toString() + '; status: '
           + (document.querySelector('#project-status')?.textContent ?? 'missing') + ').');
       };
+      const backgroundLabelsEnglish = [
+        ['gui-background-image', 'Background image'], ['gui-background-folder', 'Added background image folders'],
+      ].every(([id, label]) => document.querySelector('label[for="' + id + '"]')?.textContent.trim() === label)
+        && [['gui-background-import', 'Import background images'], ['gui-background-add-folder', 'Add background image folder'],
+          ['gui-background-remove-folder', 'Remove background image folder']].every(([id, label]) =>
+          document.getElementById(id)?.getAttribute('aria-label') === label);
+      const englishBackground = await (${inspectGuiBackground.toString()})(true);
+      if (!backgroundLabelsEnglish || !englishBackground.passed) throw new Error('English background settings failed.');
       const language = document.documentElement.lang;
       const settingsLabel = document.querySelector('#settings-view-toggle').getAttribute('aria-label')?.trim() ?? '';
       const search = document.querySelector('#project-session-search');
@@ -8428,7 +8202,8 @@ async function runGuiLocaleSmoke() {
       const localeResourceReadStatus = await waitForLocaleResource(() => localeResourceStatus?.textContent.trim()
         === 'Resource loaded. Review its contents.' ? localeResourceStatus.textContent.trim() : null);
       const localeResourcePreviewReadOnly = localeResourcePreview?.readOnly === true
-        && localeResourcePreview.value.includes('【未検証の外部データ】')
+        && localeResourcePreview.value.includes('Unverified external data')
+        && localeResourcePreview.value.includes('Server: ')
         && localeResourcePreview.value.includes('合成resourceの未検証本文')
         && localeResourceInsertButton?.disabled === false;
       window.__ataraxiaGuiSmokeMarkInspected(localeResourcePreview, 'mcp-resource-preview-readonly-content', localeResourcePreviewReadOnly);
@@ -8487,7 +8262,8 @@ async function runGuiLocaleSmoke() {
         === 'Prompt loaded. Review its contents.' ? localePromptStatus.textContent.trim() : null);
       reportLocaleSmokeStage('MCP resource and prompt interactions completed');
       const localePromptPreviewReadOnly = localePromptPreview?.readOnly === true
-        && localePromptPreview.value.includes('【未検証の外部データ】')
+        && localePromptPreview.value.includes('Unverified external data')
+        && localePromptPreview.value.includes('Prompt: ')
         && localePromptPreview.value.includes('合成promptの未検証本文')
         && localePromptInsertButton?.disabled === false;
       window.__ataraxiaGuiSmokeMarkInspected(localePromptPreview, 'mcp-prompt-preview-readonly-content', localePromptPreviewReadOnly);
@@ -8831,6 +8607,15 @@ async function runGuiLocaleSmoke() {
       const bounds = { sidebar: { left: sidebar.left, right: sidebar.right, width: sidebar.width },
         primary: { left: primary.left, right: primary.right, width: primary.width }, document: documentWidth,
         viewport: { width: innerWidth, height: innerHeight }, layoutMode: matchMedia('(min-width: 55rem)').matches ? 'split' : 'stacked' };
+      const englishRagSettings = await (${inspectRagSettings.toString()})(smokeProjectName, englishProfileSessionSelect.dataset.sessionId);
+      const englishSettingsNavigation = await (${inspectGuiSettingsNavigation.toString()})();
+      const englishSettingsNavigationPassed = (${assessGuiSettingsNavigation.toString()})(englishSettingsNavigation);
+      const selectedForContinuation = document.querySelector('[data-session-select][aria-pressed="true"]');
+      const continuationProject = selectedForContinuation?.closest('li[data-project-name]')?.dataset.projectName;
+      const continuationAvailable = continuationProject && selectedForContinuation?.dataset.sessionId
+        ? await window.ataraxia.conversation.canContinueReporter(continuationProject, selectedForContinuation.dataset.sessionId) : false;
+      const englishSupplementalOperations = await (${inspectGuiSupplementalOperations.toString()})(
+        'reference-locale-smoke.md', continuationAvailable === true);
       const accessibleNames = { session: refreshedSessionSelect?.getAttribute('aria-label'), sessionStatus: currentSessionStatus,
         workflow: workflowAccessibleName,
         sessionActions: sessionActionsAccessibleName, archivedSessions: archivedSessionsAccessibleName };
@@ -8851,33 +8636,16 @@ async function runGuiLocaleSmoke() {
       };
       const { modalTooltipTopLayer, modalTooltipRestored, dialogOperated: keyboardShortcutsDisclosureOperated } = (${inspectModalTooltip.toString()})();
       const searchTooltip = await (${inspectSessionSearchTooltip.toString()})();
+      const keyboardTooltipOperated = (${inspectKeyboardTooltip.toString()})().passed;
       const searchSyntaxTooltipText = searchTooltip.text;
       const searchSyntaxTooltipOperated = searchTooltip.shown
         && searchSyntaxTooltipText.includes('Multiple terms must all match.') && searchSyntaxTooltipText.includes('OR')
         && !/[ぁ-んァ-ン一-龯]/u.test(searchSyntaxTooltipText);
       const searchSyntaxTooltipRestored = searchTooltip.restored;
-      const recentSessionsDisclosure = document.querySelector('#recent-sessions-details');
-      const recentSessionsSummary = recentSessionsDisclosure?.querySelector(':scope > summary');
-      const recentSessionsInitialOpen = recentSessionsDisclosure?.open === true;
-      recentSessionsSummary?.scrollIntoView({ block: 'nearest' });
-      recentSessionsSummary?.click();
-      const recentSessionsOpenedWithEntries = recentSessionsDisclosure?.open === !recentSessionsInitialOpen
-        && document.querySelectorAll('#recent-session-list [data-recent-session-select]').length > 0;
-      recentSessionsSummary?.click();
-      const recentSessionsDisclosureRestored = recentSessionsDisclosure?.open === recentSessionsInitialOpen;
-      const projectNameInput = document.querySelector('#project-name');
-      const projectCreateButton = document.querySelector('#project-create-button');
-      const projectCountBeforeInvalidCreate = (await window.ataraxia.projects.list()).length;
-      document.querySelector('#project-create-open').click();
-      window.__ataraxiaGuiSmokeSetValue(projectNameInput, projectName);
-      window.__ataraxiaGuiSmokeSetValue(projectNameInput, '');
-      projectCreateButton?.click();
-      const invalidProjectCreateRejected = projectNameInput?.validity.valueMissing === true
-        && (await window.ataraxia.projects.list()).length === projectCountBeforeInvalidCreate;
-      const projectCreateDialog = document.querySelector('#project-create-dialog');
-      document.querySelector('#project-create-cancel')?.click();
-      const projectCreateDialogClosed = await waitFor(() => !projectCreateDialog?.open
-        && document.activeElement === document.querySelector('#project-create-open'));
+      const recentSessionsOpenedWithEntries = (${inspectRecentSessionsDisclosure.toString()})();
+      const recentSessionsDisclosureRestored = recentSessionsOpenedWithEntries;
+      const projectCreateValidation = await (${inspectProjectCreateValidation.toString()})();
+      const { invalidProjectCreateRejected, projectCreateDialogClosed } = projectCreateValidation;
       if (localeSettingsPanel.hidden) localeSettingsToggle.click();
       if (localeSettingsTab.getAttribute('aria-selected') !== 'true') localeSettingsTab.click();
       await waitFor(() => !localeSettingsPanel.hidden && localeSettingsTab.getAttribute('aria-selected') === 'true'
@@ -9086,21 +8854,19 @@ async function runGuiLocaleSmoke() {
       }
       const localeMediaRemoved = workspaceMediaList?.children.length === 0;
       const localeComposer = document.querySelector('#conversation-request');
-      const localeEmojiPickerOpen = document.querySelector('#emoji-picker-open');
-      const localeEmojiDialog = document.querySelector('#emoji-picker-dialog');
       const localeConversationEntryCount = document.querySelectorAll('#conversation-entries > li').length;
-      window.__ataraxiaGuiSmokeSetValue(localeComposer, 'smoke phrase');
-      localeComposer.setSelectionRange(6, 12);
-      localeEmojiPickerOpen?.click();
-      await waitFor(() => localeEmojiDialog?.open);
-      const localeEmoji = localeEmojiDialog?.querySelector('#emoji-picker-categories button[data-emoji]');
-      const localeSelectedEmoji = localeEmoji?.dataset.emoji;
-      localeEmoji?.click();
-      const localeEmojiDialogClosed = !localeEmojiDialog?.open;
-      const localeEmojiTextInserted = localeComposer.value === 'smoke ' + localeSelectedEmoji;
-      const localeEmojiCaretRestored = localeComposer.selectionStart === 6 + localeSelectedEmoji?.length
-        && localeComposer.selectionEnd === localeComposer.selectionStart;
-      const localeEmojiInserted = localeEmojiDialogClosed && localeEmojiTextInserted && localeEmojiCaretRestored;
+      const localeEmojiPicker = (${inspectEmojiPickerOperations.toString()})('Faces and emotion|Hands and actions|Symbols and status|Nature|Food and drink|Tools and work');
+      const localeEmojiDialogClosed = localeEmojiPicker.selections.every((item) => item.dialogClosed);
+      const localeEmojiTextInserted = localeEmojiPicker.selections.every((item) => item.inserted);
+      const localeEmojiCaretRestored = localeEmojiPicker.selections.every((item) => item.caretRestored && item.focusReturned);
+      const localeEmojiInserted = (${assessEmojiPickerOperations.toString()})(localeEmojiPicker);
+      if (!localeEmojiInserted) {
+        const { selections, ...state } = localeEmojiPicker;
+        throw new Error('English emoji picker failed: ' + JSON.stringify({ ...state,
+          failedSelections: selections.map((item, index) => ({ ...item, index }))
+            .filter((item) => !item.inserted || !item.caretRestored || !item.focusReturned || !item.dialogClosed),
+          labels: [...document.querySelectorAll('#emoji-picker-categories h4')].map((item) => item.textContent) }));
+      }
       window.__ataraxiaGuiSmokeSetValue(localeComposer, 'Locale comparison source');
       const localeTextComparisonButton = document.querySelector('#compare-text-revision');
       const localeTextComparisonDialog = document.querySelector('#text-comparison-dialog');
@@ -9153,9 +8919,21 @@ async function runGuiLocaleSmoke() {
         && document.querySelectorAll('#conversation-entries > li').length === localeConversationEntryCount;
       const toastCopy = document.querySelector('#operation-toast-copy');
       if (toastCopy?.checkVisibility()) toastCopy.click();
+      const localeSettingsWasHidden = localeSettingsPanel.hidden;
+      if (localeSettingsWasHidden) localeSettingsToggle.click();
+      let localeConfigurationOperations;
+      try {
+        localeConfigurationOperations = await (${inspectApplicationConfiguration.toString()})();
+      } finally {
+        if (localeSettingsWasHidden && !localeSettingsPanel.hidden) {
+          document.querySelector('#settings-close').click();
+          await waitFor(() => localeSettingsPanel.hidden);
+        }
+      }
       const operationCoverage = localeOperationCoverage();
       const localeVisibleControlsOperated = operationCoverage.unoperatedVisibleEnabledControlCount === 0;
-      window.__ataraxiaGuiSmokeZoomTarget = { projectName, sessionId: currentSessionSelect?.dataset.sessionId ?? sessionId };
+      if (!projectName || !currentSessionSelect?.dataset.sessionId) throw new Error('English zoom session is unavailable.');
+      window.__ataraxiaGuiSmokeZoomTarget = { projectName, sessionId: currentSessionSelect.dataset.sessionId };
       return { passed: language === 'en' && settingsLabel === 'Open settings' && noMatch && settingsTabLabelsVerified
         && searchBusyWhilePending && searchIdleAfterCompletion && searchClearSettled
         && classificationSaveStatus === 'Session state saved.' && prioritySaveStatus === 'Session priority saved.'
@@ -9184,7 +8962,8 @@ async function runGuiLocaleSmoke() {
         && localePromptClosedAndFocusReturned
         && agentProfileImportedStatus === 'Imported 1 work profiles. They will not apply until selected in a session.'
         && agentProfileImported && Object.values(englishProjectProfileMenuOperations).every(Boolean)
-        && Object.values(englishSessionProfileMenuOperations).every(Boolean)
+        && Object.values(englishSessionProfileMenuOperations).every(Boolean) && Object.values(englishRagSettings).every(Boolean)
+        && englishSettingsNavigationPassed && localeConfigurationOperations.passed && Object.values(englishSupplementalOperations).every(Boolean)
         && englishSessionFlagsPassed && archivedSessionsDialogClosed && duplicateProfileErrorStatus
           === 'A profile with this ID already exists. Remove the duplicate entry. The catalog was not changed.'
         && duplicateProfileKeptDialogOpen && duplicateProfileRemovedWithoutChanges
@@ -9198,7 +8977,7 @@ async function runGuiLocaleSmoke() {
         && JSON.stringify(classificationChoices.priority) === JSON.stringify(['Not set', 'Urgent', 'High', 'Medium', 'Low'])
         && JSON.stringify(exportFormatChoices) === JSON.stringify(['JSON', 'JSONL (Ataraxia)', 'Training JSONL', 'Text', 'Markdown', 'CSV'])
         && skipNavigationLinkOperated && keyboardShortcutsDisclosureOperated && modalTooltipTopLayer && modalTooltipRestored
-        && searchSyntaxTooltipOperated && searchSyntaxTooltipRestored
+        && searchSyntaxTooltipOperated && searchSyntaxTooltipRestored && keyboardTooltipOperated
         && recentSessionsOpenedWithEntries && recentSessionsDisclosureRestored && invalidProjectCreateRejected
         && projectCreateDialogClosed
         && profileManageOpenedAndLoaded && profileManagePreservedCatalog && openWebUiImportPreviewShown
@@ -9216,10 +8995,14 @@ async function runGuiLocaleSmoke() {
         && modelParameterStepOperations.every((operation) => operation.passed),
         operationCoverage,
         localeOperations: { settingsTabLabelsVerified, skipNavigationLinkOperated, keyboardShortcutsDisclosureOperated,
+          localeConfigurationPassed: localeConfigurationOperations.passed,
+          localeConfigurationFailedFields: localeConfigurationOperations.fields
+            .filter((field) => (!field.saved && !field.rejectionOnly) || !field.restored || field.rejected === false).map((field) => field.id),
           modalTooltipTopLayer, modalTooltipRestored,
           searchSyntaxTooltipOperated, searchSyntaxTooltipRestored, recentSessionsOpenedWithEntries, recentSessionsDisclosureRestored,
           invalidProjectCreateRejected, projectCreateDialogClosed, profileManageOpenedAndLoaded, profileManagePreservedCatalog,
-          englishProjectProfileMenuOperations, englishSessionProfileMenuOperations,
+          englishProjectProfileMenuOperations, englishSessionProfileMenuOperations, englishRagSettings,
+          englishSettingsNavigation, englishSettingsNavigationPassed, englishSupplementalOperations,
           guiDisplaySettingsLabelsEnglish, displaySettingsPersistedByReadback: Boolean(displaySettingsPersistedByReadback),
           displaySettingsRenderedAfterSave, displaySettingsRenderedAfterRestore,
           displaySettingsRestored: Boolean(displaySettingsRestored),
@@ -9270,8 +9053,14 @@ async function runGuiLocaleSmoke() {
         exportFormatChoices, modelParameterStepOperations, sessionTitle: currentSessionTitle,
         fileSaveStatus: conversationFileSaveStatus, fileSaveCancelStatus, bounds };
     })()`, true);
+    result.openApiEnglishWarning = await mainWindow.webContents.executeJavaScript(
+      `(${inspectOpenApiEnglishWarning.toString()})()`, true);
     result.fileSaveCancelPreservedFile = smokeExportCancellationPreservedTarget();
+    result.passed = result.passed && result.openApiEnglishWarning.passed;
     result.passed = result.passed && result.fileSaveCancelPreservedFile;
+    if (!assessGuiOperationCoverage(result.operationCoverage)) {
+      throw new Error('English GUI operation records do not match their coverage summary.');
+    }
     if (!result?.passed) {
       const failedChecks = Object.entries(result.localeOperations ?? {})
         .filter(([, passed]) => passed === false).map(([name]) => name);
@@ -9560,6 +9349,41 @@ async function runGuiLocaleSmoke() {
           && document.querySelector('#conversation-entries').children.length === 0,
         successAnnounced: successStatus(), status: document.querySelector('#project-status').textContent };
     })()`, true);
+    // 英語画面でも最小サイズと200%拡大で全設定タブの操作到達性を測定する。
+    const localeLayoutBounds = mainWindow.getBounds();
+    const localeLayoutZoom = mainWindow.webContents.getZoomFactor();
+    try {
+      mainWindow.setSize(902, 604);
+      mainWindow.webContents.setZoomFactor(2);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      result.settingsTabLayout = await mainWindow.webContents.executeJavaScript(`(async () => {
+        const panel = document.querySelector('#settings-panel');
+        const toggle = document.querySelector('#settings-view-toggle');
+        const close = document.querySelector('#settings-close');
+        const focus = document.activeElement;
+        const wasHidden = panel.hidden;
+        if (document.querySelector('#settings-tab-display')?.textContent.trim() !== 'Display settings') {
+          throw new Error('English settings labels are unavailable for layout inspection.');
+        }
+        try {
+          if (wasHidden) toggle.click();
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        return await (${inspectSettingsTabLayout.toString()})(${settingsRectanglesOverlap.toString()});
+        } finally {
+          if (wasHidden && !panel.hidden) close.click();
+          if (focus?.isConnected) focus.focus({ preventScroll: true });
+        }
+      })()`, true);
+      if (!assessSettingsTabLayout(result.settingsTabLayout)) {
+        throw new Error('English settings layout failed: ' + JSON.stringify({ restored: result.settingsTabLayout.restored,
+          pages: result.settingsTabLayout.pages.map(({ id, controls, textOverlaps }) => ({ id, count: controls.length, textOverlaps,
+            failures: controls.filter((control) => !control.reachable || control.overlaps.length) })) }));
+      }
+      // 英語の全テーマ・拡大率検査は非表示ロケール起動で実行する。
+    } finally {
+      mainWindow.webContents.setZoomFactor(localeLayoutZoom);
+      mainWindow.setBounds(localeLayoutBounds);
+    }
     const projectDeleteDirectoryAbsent = await fsPromises.lstat(nodePaths.resolve(getProjectRoot(), projectDeletionResult.targetName))
       .then(() => false, (error) => error?.code === 'ENOENT');
     result.projectDeletion = { ...projectDeletionResult, ...projectDeletionCompletion, projectDeleteDirectoryAbsent };
@@ -9589,7 +9413,7 @@ async function runGuiLocaleSmoke() {
   } catch (error) {
     mainWindow.webContents.removeListener('console-message', localeStageConsoleListener);
     logger.writeError('gui-locale-smoke-failed', error);
-    console.error('Electron English locale smoke failed.', error?.stack ?? '');
+    console.error('Electron English locale smoke failed:', (error?.message ?? String(error)).slice(0, 5000));
     app.exit(1);
   }
 }
@@ -9845,7 +9669,11 @@ async function start() {
       Object.assign(appConfig, candidate);
     },
     save: async (candidate) => {
-      if (process.argv.includes('--ataraxia-config-reset-smoke') && syntheticConfigResetFailure) {
+      if ((process.argv.includes('--ataraxia-config-reset-smoke') || process.argv.includes('--ataraxia-config-reset-english-smoke')) && syntheticConfigSaveFailure) {
+        syntheticConfigSaveFailure = false;
+        throw new Error('Synthetic configuration save failure.');
+      }
+      if ((process.argv.includes('--ataraxia-config-reset-smoke') || process.argv.includes('--ataraxia-config-reset-english-smoke')) && syntheticConfigResetFailure) {
         syntheticConfigResetFailure = false;
         throw new Error('Synthetic configuration reset persistence failure.');
       }
@@ -9859,8 +9687,9 @@ async function start() {
   const interfaceLiteralTranslations = interfaceLocaleName === 'en'
     ? await fileSystem.readJson(nodePaths.join(repositoryRoot, 'locales', 'electron-ui-static-en.json')) : {};
   const activeSessionRegistry = new Set();
-  const projectStore = createProjectStore({ root: projectRoot, fileSystem, paths,
-    acquireProjectMutationLock });
+  let conversationReferenceBackground;
+  const projectStore = observeReferenceIndexLifetime(createProjectStore({ root: projectRoot, fileSystem, paths,
+    acquireProjectMutationLock }), () => conversationReferenceBackground, () => workspaceIndexManagement);
   const agentProfileStore = createAgentProfileStore({ filePath: nodePaths.join(userDataRoot, 'agent-profiles.json'), fileSystem });
   if (isGuiSmokeMode()) readAgentProfileCatalogForGuiSmoke = () => agentProfileStore.load();
   const personalMemoryStore = createPersonalMemoryStore({ filePath: nodePaths.join(userDataRoot, 'personal-memories.json'), fileSystem });
@@ -9917,6 +9746,7 @@ async function start() {
     resolveSessionPath: (projectName, sessionId) => paths.resolveSessionPath(
       paths.resolveSessionRoot(paths.resolveProjectPath(projectRoot, projectName)), sessionId),
     snapshotStore,
+    onRestored: (identity) => conversationReferenceBackground?.schedule(identity),
     isSessionBusy: ({ projectName, sessionId }) => activeSessionRegistry.has(`${projectName.toLowerCase()}\0${sessionId}`),
     acquireSessionExecutionLock,
     createOperationId: () => randomBytes(12).toString('hex'),
@@ -9953,7 +9783,8 @@ async function start() {
       logger.writeError('session-staging-cleanup-warning-detail', warning);
     },
   });
-  sessionApplication = createSessionApplication(sessionStore, { createBranchId: randomUUID });
+  sessionApplication = createSessionApplication(observeReferenceIndexLifetime(sessionStore, () => conversationReferenceBackground, () => workspaceIndexManagement),
+    { createBranchId: randomUUID });
   if (isGuiSmokeMode()) {
     ipcMain.handle('ataraxia:gui-smoke:temporary-chat-boundary', async (event, sessionId) => {
       const window = mainWindow;
@@ -10027,7 +9858,8 @@ async function start() {
     paths,
     createId: randomUUID,
   });
-  conversationApplication = createConversationApplication(conversationStore, {
+  conversationApplication = createConversationApplication(
+    observeConversationReferenceChanges(conversationStore, () => conversationReferenceBackground), {
     activeSessionRegistry, acquireSessionExecutionLock,
   });
   const knowledgeNoteStore = createProjectKnowledgeNoteStore({ root: projectRoot, fileSystem, paths });
@@ -10279,6 +10111,7 @@ async function start() {
   const modelFileSystemAdapter = createModelFileSystemAdapter({ pathApi: paths.pathApi });
   const modelSettingsApplication = createModelSettingsApplication({
     settings: modelSettings,
+    onEmbeddingProfileChanged: () => conversationReferenceBackground?.refreshAll(),
     pathApi: paths.pathApi,
     pathsEqual: paths.pathsEqual,
     createId: randomUUID,
@@ -10559,17 +10392,8 @@ async function start() {
       await fileSystem.writeJsonAtomically(harnessSettingsPath, candidate);
     },
   });
-  const resourceUser = typeof appConfig.resources_user === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(appConfig.resources_user)
-    ? appConfig.resources_user : 'default-user';
-  const promptBase = typeof appConfig.resources_root === 'string' && appConfig.resources_root.trim()
-    ? nodePaths.resolve(repositoryRoot, appConfig.resources_root)
-    : nodePaths.join(repositoryRoot, 'data', resourceUser);
-  const resolveSystemPrompt = createRolePromptResolver({
-    defaultRoot: nodePaths.join(promptBase, 'sysprompt'),
-    userRoot: nodePaths.join(userDataRoot, 'data', resourceUser, 'sysprompt'),
-    fileSystem,
-    paths,
-  });
+  const resolveSystemPrompt = createConfiguredRolePromptResolver({ getConfiguration: () => appConfig,
+    repositoryRoot, userDataRoot, pathApi: nodePaths, fileSystem, paths });
   const executeRole = createRoleExecutionApplication({
     resolveSystemPrompt,
     sendCompletion: createCompletionHttpAdapter(),
@@ -10609,7 +10433,13 @@ async function start() {
       const workspaceRoot = options.defaultPath;
       const fileName = process.argv.includes('--ataraxia-locale-smoke') ? 'reference-locale-smoke.md' : 'reference-smoke.md';
       const filePath = nodePaths.join(workspaceRoot, fileName);
-      await fsPromises.writeFile(filePath, 'Synthetic explicitly selected reference document.', { flag: 'wx' });
+      const contents = 'Synthetic explicitly selected reference document.';
+      try { await fsPromises.writeFile(filePath, contents, { flag: 'wx' }); }
+      catch (error) {
+        if (error?.code !== 'EEXIST') throw error;
+        const [info, existing] = await Promise.all([fsPromises.lstat(filePath), fsPromises.readFile(filePath, 'utf8')]);
+        if (!info.isFile() || info.isSymbolicLink() || existing !== contents) throw error;
+      }
       return { canceled: false, filePaths: [filePath] };
     },
     fileSystem: {
@@ -10691,7 +10521,14 @@ async function start() {
       return { ...installation, selectedBuild: selection.build, simulated: isGuiSmokeMode() };
     },
   });
-  const koboldcppProcessPorts = createKoboldCppProcessPort();
+  const koboldcppProcessPorts = createKoboldCppProcessPort({
+    spawnImpl: createPlatformBackgroundSpawn({ platform: process.platform,
+      resolveWindowsLauncher: () => app.isPackaged
+        ? nodePaths.join(process.resourcesPath, 'hidden-console-launcher.exe')
+        : buildWindowsHiddenConsoleLauncher({ outputPath: nodePaths.resolve(currentDirectory, '..', '..',
+          'runtime', 'windows', 'hidden-console-launcher.exe') }),
+    }),
+  });
   koboldcppProcessApplication = createKoboldCppProcessApplication({
     pathApi: paths.pathApi,
     onStatusChanged: (status) => {
@@ -10753,23 +10590,57 @@ async function start() {
       : koboldcppProcessPorts.stopProcess,
     writeLog: async (entry) => { if (!isGuiSmokeMode()) logger.write('koboldcpp-process', entry); },
   });
+  const ragSettingsApplication = createRagSettingsApplication({ defaults: harnessSettings.workspace,
+    getProject: async (name) => (await projectStore.getProjectSettings(name)).rag_settings,
+    getSession: sessionStore.getSessionRagSettings,
+    saveProject: async (name, value) => {
+      await projectStore.setProjectRagSettings(name, value);
+      await workspaceIndexManagement.stopProject(name);
+      await conversationReferenceBackground.stopProject(name);
+    },
+    saveSession: async (name, id, value) => {
+      await sessionStore.setSessionRagSettings(name, id, value);
+      await workspaceIndexManagement.stop({ projectName: name, sessionId: id });
+      await conversationReferenceBackground.stop({ projectName: name, sessionId: id });
+    } });
+  const getEmbeddingProfile = async () => {
+    const settings = modelSettingsApplication.getSettings();
+    const profile = settings.connection_profiles.find((item) => item.id === settings.active_connection_profile_id);
+    return profile?.embedding_model_id ? { ...profile } : null;
+  };
+  conversationReferenceBackground = createConversationReferenceBackground({
+    getConversation: conversationStore.getConversation,
+    getSettings: async (name, id) => (await ragSettingsApplication.get(name, id)).effective,
+    store: createConversationReferenceIndexStore({ root: projectRoot, paths, fileSystem }),
+    hashText: hashUtf8Sha256, getEmbeddingProfile,
+    embed: (texts, profile, options) => embedWorkspaceTexts(profile, texts, options),
+    onStatus: (event) => logger.write('conversation-reference-index', event),
+  });
+  disposeConversationReferenceBackground = () => conversationReferenceBackground.dispose();
+  const workspaceChanges = createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText: createPdfTextExtractor(),
+    extractEpubText: createEpubTextExtractor() });
+  const referenceIndex = createWorkspaceReferenceIndexApplication({ hashText: hashUtf8Sha256,
+    store: createWorkspaceReferenceIndexStore({ root: projectRoot, paths, fileSystem }) });
+  const workspaceIndexManagement = createWorkspaceIndexManagement({ hashText: hashUtf8Sha256, index: referenceIndex,
+    getTask: async (name, id) => (await sessionExecutionStore.getExecutionData(name, id)).task,
+    resolveWorkspace, readFiles: workspaceChanges.readWorkspaceReferenceFiles,
+    getSettings: async (name, id) => ({ ...harnessSettings.workspace, ...(await ragSettingsApplication.get(name, id)).effective }) });
+  disposeWorkspaceIndexManagement = () => workspaceIndexManagement.dispose();
   const workspaceExecution = createWorkspaceExecutionApplication({
+    getReferenceSettings: async (name, id) => (await ragSettingsApplication.get(name, id)).effective,
+    referenceIndex,
     resolveWorkspace,
     workspaceMediaFilePort,
     paths,
-    workspaceChanges: createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText: createPdfTextExtractor(),
-      extractEpubText: createEpubTextExtractor() }),
+    workspaceChanges,
     workspaceSettings: harnessSettings.workspace,
     commandSettings,
     processRunner: createNodeProcessRunner(),
     testCommandRegex: createNodeCommandRegexMatcher(),
     hashText: hashUtf8Sha256,
-    getEmbeddingProfile: async () => {
-      const settings = modelSettingsApplication.getSettings();
-      const profile = settings.connection_profiles.find((item) => item.id === settings.active_connection_profile_id);
-      return profile?.embedding_model_id ? { ...profile } : null;
-    },
+    getEmbeddingProfile,
     embedWorkspaceTexts,
+    getConversationEvidence: conversationReferenceBackground.getEvidence,
     getKnowledgeEvidence: knowledgeNoteRetrievalApplication.getEvidenceForRole,
     onUnsupportedReferenceExtensions: ({ projectName, sessionId, extensions }) => {
       logger.write('workspace-reference-unsupported-formats', { projectName, sessionId, extensions });
@@ -10777,6 +10648,7 @@ async function start() {
     onReferenceExtractionFailures: ({ projectName, sessionId, extensions }) => {
       logger.write('workspace-reference-extraction-failed', { projectName, sessionId, extensions });
     },
+    onReferenceEmbeddingFallback: (event) => logger.write('workspace-reference-embedding-fallback', event),
   });
   const runSessionWorkflow = createAgentWorkflowRuntime({
     sessionTaskRoleDefinitions: createSessionTaskRoleDefinitions({ roleContracts, locale: interfaceLocale }),
@@ -10921,8 +10793,39 @@ async function start() {
     },
     activeSessionRegistry,
   });
+  if (isGuiSmokeMode()) {
+    const backgroundDirectory = nodePaths.join(userDataRoot, 'backgrounds');
+    const backgroundFixture = nodePaths.join(userDataRoot, 'synthetic-background-folder');
+    await fsPromises.mkdir(backgroundDirectory, { recursive: true });
+    await fsPromises.mkdir(backgroundFixture, { recursive: true });
+    const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX9kAAAAASUVORK5CYII=', 'base64');
+    for (const file of [nodePaths.join(backgroundDirectory, 'synthetic.png'),
+      nodePaths.join(backgroundFixture, 'synthetic-import.png'), nodePaths.join(backgroundFixture, 'synthetic-folder.png')]) {
+      try { await fsPromises.writeFile(file, bytes, { flag: 'wx' }); }
+      catch (error) { if (error.code !== 'EEXIST') throw error; }
+    }
+  }
+  const backgroundPicker = createGuiBackgroundPicker({ dialog, getMainWindow: () => mainWindow, realpath: fsPromises.realpath });
+  const guiBackgroundApplication = createGuiBackgroundApplication({
+    store: createGuiBackgroundStore({ directory: nodePaths.join(userDataRoot, 'backgrounds'), fileSystem: fsPromises }),
+    getSettings: () => ({ image: appConfig.gui.background_image ?? '', folders: appConfig.gui.background_folders ?? [] }),
+    saveSettings: ({ image, folders }) => configurationSettings.update((current) => ({ ...current,
+      gui: { ...current.gui, background_image: image, background_folders: folders } })),
+    selectFiles: async () => {
+      if (isGuiSmokeMode()) return [nodePaths.join(userDataRoot, 'synthetic-background-folder', 'synthetic-import.png')];
+      return backgroundPicker.selectFiles();
+    },
+    selectFolder: async () => {
+      if (isGuiSmokeMode()) return fsPromises.realpath(nodePaths.join(userDataRoot, 'synthetic-background-folder'));
+      return backgroundPicker.selectFolder();
+    },
+  });
+  registerGuiBackgroundIpc({ ipcMain, getMainWindow: () => mainWindow, application: guiBackgroundApplication });
   disposeProjectIpc = registerProjectIpc({
     ipcMain,
+    ragSettingsApplication,
+    conversationReferenceBackground,
+    workspaceIndexManagement,
     application: projectApplication,
     restartApplication,
     sessionApplication,
@@ -11126,9 +11029,13 @@ async function start() {
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         })()`, true);
         const zoomEvaluation = await inspectZoomLayout(mainWindow);
+        const settingsLayoutVariants = await inspectUnthrottledSettingsLayoutVariants(mainWindow);
+        if (!assessSettingsLayoutVariants(settingsLayoutVariants)) {
+          throw new Error('Hidden English settings layout failed: ' + JSON.stringify(summarizeSettingsLayoutFailures(settingsLayoutVariants)));
+        }
         await mainWindow.webContents.executeJavaScript(`window.ataraxia.projects.delete(${JSON.stringify(projectName)})`, true);
         createdProject = false;
-        console.log('GUI_HIDDEN_LOCALE_ZOOM_RESULT:' + JSON.stringify({ ...seeded, zoomEvaluation, visible: mainWindow.isVisible() }));
+        console.log('GUI_HIDDEN_LOCALE_ZOOM_RESULT:' + JSON.stringify({ ...seeded, zoomEvaluation, settingsLayoutVariants, visible: mainWindow.isVisible() }));
         app.exit(0);
       } catch (error) {
         if (createdProject) {
@@ -11142,6 +11049,8 @@ async function start() {
     }
     if (resolveGuiSmokePresentation(process.argv) === 'hidden-smoke') {
       try {
+await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit.toString()})()`, true);
+
         console.log('ATARAXIA_HIDDEN_UI_STAGE:initial');
         const result = await mainWindow.webContents.executeJavaScript(`(async () => {
           const waitFor = async (predicate) => {
@@ -11172,12 +11081,20 @@ async function start() {
           await waitFor(() => find('settings-panel').hidden && !find('secondary-view').hidden);
           return { rendered, searchOperated, searchCleared, settingsLoaded: Boolean(settings), returned: true };
         })()`, true);
+        result.guiBackground = await mainWindow.webContents.executeJavaScript(`(${inspectGuiBackground.toString()})(true)`, true);
+        if (!result.guiBackground.passed) throw new Error('Background UI smoke failed.');
         const shortcutsMenuItem = Menu.getApplicationMenu()?.getMenuItemById('keyboard-shortcuts');
         if (!shortcutsMenuItem?.click) throw new Error('Keyboard shortcuts menu item is not registered.');
         shortcutsMenuItem.click(shortcutsMenuItem, mainWindow, { trigger: 'gui-smoke' });
         result.shortcutsDialog = await mainWindow.webContents.executeJavaScript(`(${inspectKeyboardShortcutsDialog.toString()})()`, true);
         result.modalTooltip = await mainWindow.webContents.executeJavaScript(`(${inspectModalTooltip.toString()})()`, true);
         result.sessionSearchTooltip = await mainWindow.webContents.executeJavaScript(`(${inspectSessionSearchTooltip.toString()})()`, true);
+        result.keyboardTooltipOperated = await mainWindow.webContents.executeJavaScript(`(${inspectKeyboardTooltip.toString()})()`, true);
+        if (!result.keyboardTooltipOperated?.passed) {
+          throw new Error('Hidden keyboard tooltip failed: ' + JSON.stringify(result.keyboardTooltipOperated));
+        }
+        result.viewTransitions = await mainWindow.webContents.executeJavaScript(
+          `(${inspectGuiViewTransitions.toString()})()`, true);
         console.log('ATARAXIA_HIDDEN_UI_STAGE:settings-search');
         await mainWindow.webContents.executeJavaScript(`(async () => {
           document.getElementById('settings-view-toggle').click();
@@ -11191,7 +11108,7 @@ async function start() {
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
         })()`, true);
-        result.settingsDrawers = await mainWindow.webContents.executeJavaScript(`(${inspectSettingsDrawers.toString()})()`, true);
+        result.settingsDrawers = await mainWindow.webContents.executeJavaScript(`(${inspectSettingsDrawers.toString()})((${assessSettingsDrawerStates.toString()}))`, true);
         result.displaySettings = await mainWindow.webContents.executeJavaScript(`(${inspectDisplaySettings.toString()})()`, true);
         result.commandPolicy = await mainWindow.webContents.executeJavaScript(`(${inspectCommandPolicy.toString()})()`, true);
         result.configurationOperations = await mainWindow.webContents.executeJavaScript(
@@ -11240,7 +11157,17 @@ async function start() {
           result.mcpOAuthDisconnect = await inspectMcpOAuthDisconnect(mainWindow, userDataRoot);
           result.mcpOAuthDisconnect.revocations = guiSmokeOAuthRevocationCount;
         }
+        console.log('ATARAXIA_HIDDEN_UI_STAGE:settings-layout');
+        const settingsLayoutStartedAt = Date.now();
+        result.settingsLayoutVariants = await inspectUnthrottledSettingsLayoutVariants(mainWindow);
+        if (!assessSettingsLayoutVariants(result.settingsLayoutVariants)) {
+          throw new Error('Hidden settings theme and zoom layout failed: ' + JSON.stringify(summarizeSettingsLayoutFailures(result.settingsLayoutVariants)));
+        }
+        result.settingsLayoutElapsedMs = Date.now() - settingsLayoutStartedAt;
+        console.log('ATARAXIA_HIDDEN_UI_STAGE:settings-layout-complete', result.settingsLayoutElapsedMs);
         await mainWindow.webContents.executeJavaScript("document.getElementById('settings-close').click()", true);
+        result.projectCreateValidation = await mainWindow.webContents.executeJavaScript(
+          `(${inspectProjectCreateValidation.toString()})()`, true);
         await mainWindow.webContents.executeJavaScript(`(async () => {
           document.querySelector('#project-create-open').click();
           const input = document.querySelector('#project-name');
@@ -11254,6 +11181,8 @@ async function start() {
           }
         })()`, true);
         Object.assign(result, await inspectProjectSearchSpacing(mainWindow));
+        result.projectLabelLayout = await mainWindow.webContents.executeJavaScript(`(${inspectProjectLabelLayout.toString()})()`, true);
+        if (!assessProjectLabelLayout(result.projectLabelLayout)) throw new Error('Hidden project label layout failed: ' + JSON.stringify(result.projectLabelLayout));
         result.projectAccordion = await mainWindow.webContents.executeJavaScript(`(${inspectProjectAccordion.toString()})()`, true);
         result.projectDuplicateRejected = await mainWindow.webContents.executeJavaScript(
           `(${inspectProjectDuplicateRejection.toString()})('HiddenSmoke')`, true);
@@ -11280,6 +11209,10 @@ async function start() {
           if (!composer.expansionAvailable || !composer.expansionOpened || !composer.liveDraftSynchronized
               || !composer.expansionClosedWithDraftRetained || !composer.expansionDidNotSubmit) {
             throw new Error('Expanded composer contract failed: ' + JSON.stringify(composer));
+          }
+          const sizing = (${inspectComposerSizing.toString()})();
+          if (!sizing.expansionHiddenForSingleLine || !sizing.composerBoundedHeight) {
+            throw new Error('Composer sizing contract failed: ' + JSON.stringify(sizing));
           }
           const comparison = await (${inspectTextComparison.toString()})();
           if (!comparison.comparisonOpened || !comparison.comparisonPreviewShown || !comparison.comparisonDidNotSubmit
@@ -11315,6 +11248,31 @@ async function start() {
           return { ...inspect(requestText, answerText), persisted, draftCleared: input.value === '',
             composerPassed: true, comparisonPassed: true, sessionId };
         })()`, true);
+        result.recentSessionsDisclosure = await mainWindow.webContents.executeJavaScript(
+          `(${inspectRecentSessionsDisclosure.toString()})()`, true);
+        result.supplementalOperations = await mainWindow.webContents.executeJavaScript(
+          `(${inspectGuiSupplementalOperations.toString()})()`, true);
+        result.settingsNavigation = await mainWindow.webContents.executeJavaScript(
+          `(${inspectGuiSettingsNavigation.toString()})()`, true);
+        if (!assessGuiSettingsNavigation(result.settingsNavigation)) {
+          throw new Error('Hidden settings navigation smoke failed: ' + JSON.stringify(result.settingsNavigation));
+        }
+        const hiddenPagingSession = await sessionApplication.createSession('HiddenSmoke', 'Synthetic paging smoke');
+        try {
+          await conversationApplication.restoreConversation('HiddenSmoke', hiddenPagingSession.id, {
+            schema_version: 1, artifact_type: 'conversation',
+            entries: Array.from({ length: 105 }, (_, index) => ({ kind: 'user_query', body: `Synthetic page ${index}`,
+              timestamp: '2026-01-01T00:00:00.000Z', response_candidates: [] })),
+          });
+          result.conversationPaging = await mainWindow.webContents.executeJavaScript(
+            `(${inspectConversationPaging.toString()}) (${JSON.stringify(result.conversationExchange.sessionId)}, ${JSON.stringify(hiddenPagingSession.id)})`, true);
+          if (!result.conversationPaging) throw new Error('Hidden conversation paging contract failed.');
+        } finally {
+          await sessionApplication.deleteSession('HiddenSmoke', hiddenPagingSession.id);
+        }
+        result.colorContrast = await mainWindow.webContents.executeJavaScript(
+          `(${inspectGuiColorContrast.toString()})(${inspectGuiControlStateSamples.toString()})`, true);
+        if (!assessGuiColorContrast(result.colorContrast)) throw new Error('Hidden color contrast contract failed: ' + JSON.stringify(summarizeGuiColorContrast(result.colorContrast)));
         result.targetAudit = await mainWindow.webContents.executeJavaScript(`(async () => {
           const inspect = (${inspectGuiTargetView.toString()});
           const panel = document.querySelector('#settings-panel');
@@ -11346,6 +11304,7 @@ async function start() {
           `(${inspectConversationMarkdown.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${JSON.stringify(conversationMarkdownProbeText)})`, true);
         result.conversationMarkdown = { ...hiddenMarkdown, passed: assessConversationMarkdown(hiddenMarkdown) };
         result.conversationQuote = await runConversationQuoteSmoke(mainWindow.webContents, 'HiddenSmoke', result.conversationExchange.sessionId);
+        result.ragSettings = await runRagSettingsSmoke(mainWindow.webContents, 'HiddenSmoke', result.conversationExchange.sessionId);
         const hiddenCodeCopy = await mainWindow.webContents.executeJavaScript(
           `(${inspectCodeCopy.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
         const hiddenStatusCopy = await mainWindow.webContents.executeJavaScript(`(${inspectStatusCopy.toString()})()`, true);
@@ -11438,6 +11397,10 @@ async function start() {
         result.orphanCleanup = { ...hiddenOrphanCleanup, blobFileAbsent: await isSyntheticOrphanBlobAbsent() };
         result.sessionArchive = await mainWindow.webContents.executeJavaScript(
           `(${inspectSessionArchiveRoundTrip.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, (${inspectSessionArchiveVisibility.toString()}))`, true);
+        result.keyboardCommands = await mainWindow.webContents.executeJavaScript(
+          `(${inspectKeyboardCommands.toString()})()`, true);
+        result.emojiPicker = await mainWindow.webContents.executeJavaScript(
+          `(${inspectEmojiPickerOperations.toString()})()`, true);
         result.sessionSummary = await mainWindow.webContents.executeJavaScript(
           `(${inspectSessionSummaryRoundTrip.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
         result.sessionManagement = await mainWindow.webContents.executeJavaScript(
@@ -11458,7 +11421,10 @@ async function start() {
           }
         })()`, true);
         result.projectRename = await mainWindow.webContents.executeJavaScript(
-          `(${inspectProjectRename.toString()})('HiddenSmoke', 'HiddenSmokeRenamed')`, true);
+          `(${inspectProjectRename.toString()})('HiddenSmoke', ${JSON.stringify('HiddenSmokeRenamed'.padEnd(64, 'W'))}, (${inspectLongProjectLabel.toString()}))`, true);
+        result.recreatedProjectControls = await mainWindow.webContents.executeJavaScript(
+          `(${inspectRecreatedProjectControls.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)},
+            (${inspectSessionArchiveRoundTrip.toString()}), (${inspectSessionArchiveVisibility.toString()}))`, true);
         result.projectDeletion = await mainWindow.webContents.executeJavaScript(
           `(${inspectProjectDeletion.toString()})('HiddenSmoke', 'HiddenSmokeDisposable')`, true);
         const openapiSettings = await mainWindow.webContents.executeJavaScript(
@@ -11509,6 +11475,13 @@ async function start() {
         const image = await mainWindow.webContents.capturePage();
         result.captured = !image.isEmpty();
         result.zoomEvaluation = await inspectZoomLayout(mainWindow);
+        const operationCoverage = await mainWindow.webContents.executeJavaScript(
+          "window.__ataraxiaGuiSmokeOperationCoverage?.() ?? null", true);
+        if (!assessGuiOperationCoverage(operationCoverage)) {
+          const missing = operationCoverage?.controls?.filter((control) => !control.events.some((event) => ["click", "input", "change"].includes(event)) && !control.inspections.length) ?? [];
+          throw new Error("Hidden operation audit failed: " + JSON.stringify(missing.map(({ id, key, operationState }) => ({ id, key, operationState }))));
+        }
+        result.operationCoverage = { controlCount: operationCoverage.controlCount, unverifiedCurrentControlCount: operationCoverage.unverifiedCurrentControlCount };
         // Opening and cancelling arbitrary dialogs can invoke application close handlers.
         // Run the probe after all operation checks have finished.
         result.dialogAccessibilityAudit = await captureGuiDialogAccessibilityAudit(mainWindow.webContents, {
@@ -11523,7 +11496,7 @@ async function start() {
         if (!result.zoomEvaluation || !result.projectSearchSpacing || !result.matchingProjectSearchSpacing || !result.emptyProjectSearchSpacing
             || !result.settingsSearchStickyZoom?.passed || !result.expandedComposerZoom?.close?.reachable || !result.expandedComposerZoom.focusReturned
             || !result.expandedComposerZoom.draftRestored || result.expandedComposerZoom.zoomFactor !== 2
-            || !result.sessionSearchTooltip?.shown || !result.sessionSearchTooltip.restored
+            || !result.sessionSearchTooltip?.shown || !result.sessionSearchTooltip.restored || !result.keyboardTooltipOperated?.passed
             || !result.modalTooltip?.modalTooltipTopLayer || !result.modalTooltip.modalTooltipRestored || !result.modalTooltip.dialogOperated
             || !result.displaySettings?.changedAndRendered || !result.displaySettings.restoredAndRendered
             || !result.recentSessionLimit?.passed || !result.commandPolicy?.passed || !result.configurationOperations?.passed || !result.configurationOperations.persisted || !assessProjectDuplicateRejection(result.projectDuplicateRejected)
@@ -11544,9 +11517,11 @@ async function start() {
             || !result.projectDeletion.cancelPreserved || !result.projectDeletion.deleted
             || !result.projectDeletion.selectionRetained || !result.projectRename?.restored
             || !result.projectRename.renameCancelled || !result.projectRename.selectionRetained
+            || !assessLongProjectLabel(result.projectRename.labelLayout)
             || !result.conversationBranch?.branchCreated || !result.regeneration?.conversationQueryRegenerationOperation
             || !result.queryEdit?.saved || !result.queryEdit.restored || !result.queryEdit.reportsUnchanged
             || !result.sessionManagement?.renameOpened || !result.sessionManagement.renameInvalidRejected
+            || !assessLongSessionLabel(result.sessionManagement.longLabel)
             || !result.sessionManagement.renameCancelled || !result.sessionManagement.renameSaved
             || !result.sessionManagement.tagsCancelled || !result.sessionManagement.tagsInvalidRejected || !result.sessionManagement.tagsSaved
             || !result.sessionManagement.statusSaved || !result.sessionManagement.prioritySaved || !result.sessionManagement.pinnedSaved
@@ -11575,15 +11550,26 @@ async function start() {
             || !result.conversationExchange.requestAligned || !result.conversationExchange.answerAligned || !result.conversationExchange.ordered
             || !result.conversationExchange.persisted || !result.conversationExchange.draftCleared
             || !result.conversationExchange.composerPassed || !result.conversationExchange.comparisonPassed
-            || !result.shortcutsDialog || !result.projectAccordion || !result.settingsDrawers.settingsDrawersOperated || !assessSettingsSearchSmoke(result.settingsSearch) || !result.rendered || !result.searchOperated || !result.searchCleared || !result.captured
+            || !result.shortcutsDialog || !result.projectAccordion || result.recreatedProjectControls !== true
+            || !result.projectCreateValidation.invalidProjectCreateRejected || !result.projectCreateValidation.projectCreateDialogClosed
+            || ![result.keyboardCommands.settingsOpened, result.keyboardCommands.conversationOpened, result.keyboardCommands.searchFocused,
+              result.keyboardCommands.requestFocused, result.keyboardCommands.boldApplied, result.keyboardCommands.inlineApplied,
+              result.keyboardCommands.ctrlEnterSubmitted].every(Boolean)
+            || !assessEmojiPickerOperations(result.emojiPicker)
+            || result.recentSessionsDisclosure !== true
+            || !result.viewTransitions?.viewControlRelationshipValid
+            || !result.viewTransitions?.viewTransitionFocusValid || !result.viewTransitions?.viewRestored
+            || !result.settingsDrawers.settingsDrawersOperated || !assessSettingsSearchSmoke(result.settingsSearch) || !result.rendered || !result.searchOperated || !result.searchCleared || !result.captured
             || !result.settingsLoaded || !result.returned || mainWindow.isVisible()) {
           throw new Error('Hidden UI smoke contract failed: ' + JSON.stringify({
             expandedComposerZoom: result.expandedComposerZoom,
             displaySettings: result.displaySettings,
             modalTooltip: result.modalTooltip,
             sessionSearchTooltip: result.sessionSearchTooltip && { shown: result.sessionSearchTooltip.shown, restored: result.sessionSearchTooltip.restored },
+            keyboardTooltipOperated: result.keyboardTooltipOperated,
             settingsSearchStickyZoom: result.settingsSearchStickyZoom,
             searchFailures: describeSettingsSearchSmokeFailures(result.settingsSearch),
+            viewTransitions: result.viewTransitions,
             settingsDrawers: result.settingsDrawers,
             koboldcppLifecycle: result.koboldcppLifecycle,
             modelParameterMirror: result.modelParameterMirror,
@@ -11670,7 +11656,11 @@ registerElectronApplicationLifecycle({
   getPrimaryWindow: () => mainWindow,
   onQuitCancelled: () => restartApplication.cancel(),
   stopOwnedProcess: () => koboldcppProcessApplication?.stop(),
-  disposeRuntimeResources: () => disposeLmStudioSdkTokenizer(),
+  disposeRuntimeResources: async () => {
+    await disposeWorkspaceIndexManagement();
+    await disposeConversationReferenceBackground();
+    await disposeLmStudioSdkTokenizer();
+  },
   disposeWindowResources: () => {
     disposeProjectIpc?.();
     messageTranslationApplication?.dispose();

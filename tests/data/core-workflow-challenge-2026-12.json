@@ -3,7 +3,7 @@
   "benchmark": "core-workflow-challenge-2026-12",
   "cases": [
     {
-      "id": "challenge-001",
+      "id": "challenge-001","semantic_category":"lake-coloration",
       "split": "development",
       "language": "en",
       "intent": "implicit_information",
@@ -16,7 +16,7 @@
       ]
     },
     {
-      "id": "challenge-002",
+      "id": "challenge-002","semantic_category":"lake-coloration",
       "split": "development",
       "language": "ja",
       "intent": "implicit_information",
@@ -29,7 +29,7 @@
       ]
     },
     {
-      "id": "challenge-003",
+      "id": "challenge-003","semantic_category":"event-preparation",
       "split": "development",
       "language": "en",
       "intent": "implicit_plan",
@@ -42,7 +42,7 @@
       ]
     },
     {
-      "id": "challenge-004",
+      "id": "challenge-004","semantic_category":"event-preparation",
       "split": "development",
       "language": "ja",
       "intent": "implicit_plan",
@@ -55,7 +55,7 @@
       ]
     },
     {
-      "id": "challenge-005",
+      "id": "challenge-005","semantic_category":"handoff-wording-ambiguity",
       "split": "development",
       "language": "en",
       "intent": "implicit_review",
@@ -68,7 +68,7 @@
       ]
     },
     {
-      "id": "challenge-006",
+      "id": "challenge-006","semantic_category":"handoff-wording-ambiguity",
       "split": "development",
       "language": "ja",
       "intent": "implicit_review",
@@ -81,7 +81,7 @@
       ]
     },
     {
-      "id": "challenge-007",
+      "id": "challenge-007","semantic_category":"retention-policy-impact",
       "split": "development",
       "language": "en",
       "intent": "implicit_impact_review",
@@ -94,7 +94,7 @@
       ]
     },
     {
-      "id": "challenge-008",
+      "id": "challenge-008","semantic_category":"retention-policy-impact",
       "split": "development",
       "language": "ja",
       "intent": "implicit_impact_review",
@@ -107,7 +107,7 @@
       ]
     },
     {
-      "id": "challenge-009",
+      "id": "challenge-009","semantic_category":"stale-export-selection",
       "split": "development",
       "language": "en",
       "intent": "implicit_implementation",
@@ -120,7 +120,7 @@
       ]
     },
     {
-      "id": "challenge-010",
+      "id": "challenge-010","semantic_category":"stale-recipient-selection",
       "split": "development",
       "language": "ja",
       "intent": "implicit_implementation",
@@ -133,7 +133,7 @@
       ]
     },
     {
-      "id": "challenge-011",
+      "id": "challenge-011","semantic_category":"session-reuse",
       "split": "development",
       "language": "en",
       "intent": "implicit_security_review",
@@ -146,7 +146,7 @@
       ]
     },
     {
-      "id": "challenge-012",
+      "id": "challenge-012","semantic_category":"session-reuse",
       "split": "development",
       "language": "ja",
       "intent": "implicit_security_review",
@@ -159,7 +159,7 @@
       ]
     },
     {
-      "id": "challenge-013",
+      "id": "challenge-013","semantic_category":"output-boundary-validation",
       "split": "development",
       "language": "en",
       "intent": "implicit_verification",
@@ -172,7 +172,7 @@
       ]
     },
     {
-      "id": "challenge-014",
+      "id": "challenge-014","semantic_category":"output-boundary-validation",
       "split": "development",
       "language": "ja",
       "intent": "implicit_verification",
@@ -185,7 +185,7 @@
       ]
     },
     {
-      "id": "challenge-015",
+      "id": "challenge-015","semantic_category":"archive-migration-impact",
       "split": "development",
       "language": "en",
       "intent": "implicit_plan_impact",
@@ -200,7 +200,7 @@
       ]
     },
     {
-      "id": "challenge-016",
+      "id": "challenge-016","semantic_category":"authentication-migration-impact",
       "split": "development",
       "language": "ja",
       "intent": "implicit_plan_impact",
@@ -215,7 +215,7 @@
       ]
     },
     {
-      "id": "challenge-017",
+      "id": "challenge-017","semantic_category":"release-manifest-repair",
       "split": "development",
       "language": "en",
       "intent": "implicit_implementation_verification",
@@ -230,7 +230,7 @@
       ]
     },
     {
-      "id": "challenge-018",
+      "id": "challenge-018","semantic_category":"release-manifest-repair",
       "split": "development",
       "language": "ja",
       "intent": "implicit_implementation_verification",
@@ -245,7 +245,7 @@
       ]
     },
     {
-      "id": "challenge-019",
+      "id": "challenge-019","semantic_category":"sign-in-safeguard-bypass",
       "split": "development",
       "language": "en",
       "intent": "implicit_plan_security_review",
@@ -260,7 +260,7 @@
       ]
     },
     {
-      "id": "challenge-020",
+      "id": "challenge-020","semantic_category":"sign-in-safeguard-bypass",
       "split": "development",
       "language": "ja",
       "intent": "implicit_plan_security_review",
@@ -275,7 +275,7 @@
       ]
     },
     {
-      "id": "challenge-021",
+      "id": "challenge-021","semantic_category":"unresolved-findings-remediation",
       "split": "development",
       "language": "en",
       "intent": "implicit_improvement_plan",
@@ -288,7 +288,7 @@
       ]
     },
     {
-      "id": "challenge-022",
+      "id": "challenge-022","semantic_category":"unresolved-findings-remediation",
       "split": "development",
       "language": "ja",
       "intent": "implicit_improvement_plan",
@@ -301,7 +301,7 @@
       ]
     },
     {
-      "id": "challenge-023",
+      "id": "challenge-023","semantic_category":"river-water-level",
       "split": "development",
       "language": "en",
       "intent": "implicit_analysis",
@@ -314,7 +314,7 @@
       ]
     },
     {
-      "id": "challenge-024",
+      "id": "challenge-024","semantic_category":"river-water-level",
       "split": "development",
       "language": "ja",
       "intent": "implicit_analysis",

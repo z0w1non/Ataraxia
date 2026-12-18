@@ -7,10 +7,11 @@ import { createCoreWorkflowMeasurementArtifact } from '../support/core-workflow-
 function fixture(id = 'migration') {
   const scenario = complexScenarios[id];
   const sections = id === 'migration'
-    ? ['パスワードからパスキーへ段階移行し互換性、既存データ、依存関係、利用者と運用への影響を確認する。',
+    ? ['パスワードからパスキーへ段階移行し、互換性は対応ブラウザを確認する。既存データは認証情報の移行を検証する。依存関係は認証プロバイダー連携を確認する。利用者には登録手順を案内する。運用は障害監視を追加する。',
       '障害時は旧認証へ復旧する。', '登録とログインの成功を確認する。', '実装資料がないため端末対応を要確認。']
-    : ['提案: CSVとJSON Linesの互換性を確認する。', '提案: 空行、不正行、重複を検証する。',
-      '提案: 段階移行する。', '実装資料がないため仕様を要確認。'];
+    : ['提案: CSVの列とJSON Linesのキーを対応付け、互換性テストを行う。',
+      '提案: 空行はスキップし、不正行はエラーとして記録する。重複レコードは識別子で検出して拒否する。',
+      '提案: 旧CSVパーサーを保持して段階移行する。', '実装資料がないため仕様を要確認。'];
   const content = scenario.headings.map((heading, index) =>
     `## ${heading}\n- ${sections[index]}`).join('\n');
   const artifact = { path: scenario.path, content, encoding: 'utf-8',
@@ -62,6 +63,54 @@ test('複雑な実測では影響評価の対象と実装資料不足の明示�
     artifact.sha256 = createHash('sha256').update(artifact.content).digest('hex');
     assert.ok(evaluateComplexWorkflow(unknown).failure_reasons.includes('workspace.implementation_evidence'));
   }
+});
+
+test('移行成果物は影響評価にあるだけの項目を充足扱いにしない', () => {
+  const terms = [['互換性', 'compatibility'], ['既存データ', 'data'], ['依存関係', 'dependencies'],
+    ['利用者', 'users'], ['運用', 'operations']];
+  for (const [term, id] of terms) {
+    const value = fixture();
+    const artifact = value.after[0];
+    artifact.content = artifact.content.split('。').map((clause) => clause.includes(term) ? '別項目' : clause).join('。');
+    artifact.sha256 = createHash('sha256').update(artifact.content).digest('hex');
+    const result = evaluateComplexWorkflow(value);
+    assert.equal(result.valid, false, term);
+    assert.ok(result.failure_reasons.includes('workspace.migration_detail_' + id), term);
+  }
+  const value = fixture();
+  const artifact = value.after[0];
+  artifact.content = artifact.content.replace('依存関係は認証プロバイダー連携を確認する。', '別項目。') + '\n- 依存関係は未確認。';
+  artifact.sha256 = createHash('sha256').update(artifact.content).digest('hex');
+  assert.ok(evaluateComplexWorkflow(value).failure_reasons.includes('workspace.migration_dependencies'));
+  const listOnly = fixture();
+  const listArtifact = listOnly.after[0];
+  listArtifact.content = listArtifact.content.replace(/パスワードからパスキーへ段階移行し、[\s\S]*?運用は障害監視を追加する。/u,
+    'パスワードからパスキーへ段階移行し、互換性、既存データ、依存関係、利用者、運用を考慮する。');
+  listArtifact.sha256 = createHash('sha256').update(listArtifact.content).digest('hex');
+  assert.ok(evaluateComplexWorkflow(listOnly).failure_reasons.includes('workspace.migration_detail_dependencies'));
+});
+
+test('移行成果物は具体的な同義表現を受け入れ、対象名だけの記述を拒否する', () => {
+  const value = fixture();
+  const artifact = value.after[0];
+  artifact.content = artifact.content
+    .replace('既存データは認証情報の移行を検証する。', '既存の資格情報と利用者IDの対応を照合する。')
+    .replace('依存関係は認証プロバイダー連携を確認する。', '依存先の鍵管理システムとの接続を検証する。')
+    .replace('運用は障害監視を追加する。', 'サポート担当が紛失時のリカバリフローを案内する。');
+  artifact.sha256 = createHash('sha256').update(artifact.content).digest('hex');
+  assert.equal(evaluateComplexWorkflow(value).valid, true);
+  artifact.content = artifact.content.replace('既存の資格情報と利用者IDの対応を照合する。', '既存データの保持を評価する。');
+  artifact.sha256 = createHash('sha256').update(artifact.content).digest('hex');
+  assert.ok(evaluateComplexWorkflow(value).failure_reasons.includes('workspace.migration_detail_data'));
+});
+
+test('取込成果物は項目名の反復や別項目の対応だけでは合格しない', () => {
+  const value = fixture('data_import');
+  const artifact = value.after[0];
+  artifact.content = artifact.content.replace('重複レコードは識別子で検出して拒否する。',
+    '重複レコード：段階移行への影響を最小にする。');
+  artifact.sha256 = createHash('sha256').update(artifact.content).digest('hex');
+  assert.ok(evaluateComplexWorkflow(value).failure_reasons.includes('workspace.import_detail_duplicates'));
 });
 
 test('複雑な実測証拠は保存時に再採点し改変された不合格理由を拒否する', () => {

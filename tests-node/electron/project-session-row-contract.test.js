@@ -4,6 +4,85 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { inspectProjectAccordion, inspectSessionArchiveVisibility } from '../../src/electron/gui-smoke-project-accordion.js';
 import * as projectSmoke from '../../src/electron/gui-smoke-project-accordion.js';
+import { assessProjectLabelLayout } from '../../src/electron/gui-smoke-project-search-spacing.js';
+
+test('長いプロジェクト名の配置監査は操作ボタンとの重なりを拒否する', () => {
+  const sample = { labelContained: true, actionContained: true, textReadable: true, actionUnobstructed: true, restored: true };
+  assert.equal(assessProjectLabelLayout(sample), true);
+  assert.equal(assessProjectLabelLayout({ ...sample, actionUnobstructed: false }), false);
+  assert.equal(assessProjectLabelLayout({ ...sample, textReadable: false }), false);
+});
+
+test('キーボード操作の共通検査を表示・非表示で実行する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
+  assert.ok((main.match(/inspectKeyboardCommands\.toString\(\)/gu) ?? []).length >= 2);
+  for (const field of ['settingsOpened', 'conversationOpened', 'searchFocused', 'requestFocused', 'boldApplied', 'inlineApplied', 'ctrlEnterSubmitted']) {
+    assert.ok(main.includes(`keyboardCommands.${field}`) && runner.includes(`keyboardCommands.${field}`), field);
+  }
+});
+import * as shortcutSmoke from '../../src/electron/gui-smoke-keyboard-shortcuts.js';
+
+test('キーボード操作検査は実行経路を持ち失敗時に拒否する', () => {
+  assert.equal(typeof shortcutSmoke.inspectKeyboardCommands, 'function');
+  assert.throws(() => runInNewContext('(' + shortcutSmoke.inspectKeyboardCommands + ')()', {
+    document: { querySelector: () => null },
+  }), /controls missing/u);
+});
+
+test('空のプロジェクト名の検査を表示・非表示の両方で共有し結果を必須にする', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
+  assert.ok((main.match(/inspectProjectCreateValidation\.toString\(\)/gu) ?? []).length >= 2);
+  for (const field of ['invalidProjectCreateRejected', 'projectCreateDialogClosed']) {
+    assert.ok(main.includes(`projectCreateValidation.${field}`) && runner.includes(`projectCreateValidation.${field}`), field);
+  }
+});
+
+test('空のプロジェクト名を拒否して取消後に元の操作へ戻る', async () => {
+  let projects = ['existing'];
+  const open = {}, dialog = { open: false }, input = { value: '', validity: { valueMissing: true } };
+  const document = { activeElement: open, querySelector: (selector) => ({
+    '#project-create-open': open, '#project-create-dialog': dialog, '#project-name': input,
+    '#project-create-button': { click() {} }, '#project-create-cancel': { click() { dialog.open = false; document.activeElement = open; } },
+  })[selector] };
+  open.click = () => { dialog.open = true; };
+  const result = await runInNewContext('(' + projectSmoke.inspectProjectCreateValidation + ')()', {
+    document, window: { ataraxia: { projects: { list: async () => projects } } },
+  });
+  assert.equal(result.invalidProjectCreateRejected, true);
+  assert.equal(result.projectCreateDialogClosed, true);
+  assert.deepEqual(projects, ['existing']);
+});
+
+test('最近のセッションの開閉検査は元の状態を復元する', () => {
+  for (const initiallyOpen of [true, false]) {
+    const details = { open: initiallyOpen };
+    const summary = { parentElement: details, checkVisibility: () => true, click: () => { details.open = !details.open; } };
+    assert.equal(runInNewContext('(' + projectSmoke.inspectRecentSessionsDisclosure + ')()', {
+      document: { querySelector: () => summary, querySelectorAll: () => [{}] },
+    }), true);
+    assert.equal(details.open, initiallyOpen);
+  }
+  assert.throws(() => runInNewContext('(' + projectSmoke.inspectRecentSessionsDisclosure + ')()', {
+    document: { querySelector: () => null },
+  }), /not visible/u);
+  const details = { open: false };
+  const summary = { parentElement: details, checkVisibility: () => true, click: () => { details.open = !details.open; } };
+  assert.throws(() => runInNewContext('(' + projectSmoke.inspectRecentSessionsDisclosure + ')()', {
+    document: { querySelector: () => summary, querySelectorAll: () => [] },
+  }), /entries/u);
+  assert.equal(details.open, false);
+});
+
+test('名前変更後の再生成操作を表示・非表示の両方で検査する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
+  assert.equal(typeof projectSmoke.inspectRecreatedProjectControls, 'function');
+  assert.ok((main.match(/inspectRecreatedProjectControls\.toString\(\)/gu) ?? []).length >= 2);
+  assert.match(main, /result\.recreatedProjectControls\s*!==\s*true/u);
+  assert.match(runner, /result\.recreatedProjectControls\s*!==\s*true/u);
+});
 
 test('クイックリクエストの取込取消と保存を表示・非表示で共有する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
@@ -296,7 +375,7 @@ test('プロジェクトとセッションの動的行ボタンは共通ui-butto
 
 test('プロジェクト行がhover面を持ち、全幅アコーディオンとhover表示の操作buttonを配置する', () => {
   has(styles, /#project-list > li\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0/su, 'project liは透過・枠線なしにする');
-  has(styles, /\.project-row\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*position:\s*relative;[^}]*width:\s*100%/su, 'project rowを枠線なしの単一全幅列にする');
+  has(styles, /\.project-row\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;[^}]*width:\s*100%/su, 'project rowを全幅にして操作列を確保する');
   has(styles, /\.project-row:hover\s*\{[^}]*background:\s*var\(--icon-hover/su, 'hover面をproject rowが受ける');
   has(styles, /\.project-row \.project-accordion-trigger\s*\{[^}]*border:\s*0;[^}]*[\s\S]*?width:\s*100%/su, '共通button枠線に上書きされないようproject accordion全体を枠線なし・全幅にする');
   has(styles, /#project-sidebar \.project-row > button\.ui-button\.project-accordion-trigger\s*\{[^}]*border:\s*0;[^}]*border-style:\s*none;[^}]*border-width:\s*0;[^}]*border-color:\s*transparent;[^}]*outline:\s*0;[^}]*box-shadow:\s*none/su, '共通ボタンの全状態で枠線と影を消す');
@@ -307,7 +386,8 @@ test('プロジェクト行がhover面を持ち、全幅アコーディオンと
   has(styles, /\.project-accordion-trigger\[aria-expanded="true"\]::before[^}]*folder-open\.svg/su, '開いたprojectは開いたfolder iconを使う');
   has(styles, /\.project-row \.project-actions-trigger\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/su, 'project操作は通常時に隠す');
   has(styles, /\.project-row:hover \.project-actions-trigger\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/su, 'project hover時に操作を表示する');
-  has(styles, /\.project-actions\s*\{[^}]*position:\s*absolute;/su, '操作ボタンを全幅アコーディオン上へ重ねる');
+  has(styles, /\.project-row \.project-accordion-trigger\s*\{[^}]*padding:\s*0\.25rem 0\.5rem 0\.25rem 0\.75rem/su, '操作列の余白をボタン内に重複させない');
+  has(styles, /\.project-accordion-trigger > \[data-project-label\]\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/su, '長い名前を操作列に重ねず省略表示する');
   has(styles, /\.icon-button\s*\{[^}]*border:\s*0;/su, '共通アイコンbuttonから枠線を除去する');
   has(styles, /button\.ui-button\.icon-button:hover\s*\{[^}]*background:\s*var\(--icon-hover/su, 'アイコンbuttonのhoverは共通背景色で示す');
   assert.ok(!/\.project-actions-trigger\[aria-expanded="true"\]\s*\{[^}]*opacity:\s*1/u.test(styles), 'menuを開いてもhoverなしで操作を常時表示しない');
@@ -335,7 +415,7 @@ test('セッションの「…」buttonは行上に重ね、通常は隠してho
 
 test('プロジェクトとセッション一覧の縦余白を詰めつつ文字サイズを維持する', () => {
   has(styles, /#project-list > li\s*\{[^}]*gap:\s*0;/su, 'プロジェクト項目内の不要な縦gapをなくす');
-  has(styles, /\.project-row \.project-accordion-trigger\s*\{[^}]*min-height:\s*2\.75rem;[^}]*padding:\s*0\.25rem 3\.5rem 0\.25rem 0\.75rem/su, '全幅アコーディオン内に操作アイコン領域と44 CSS px以上の高さを確保する');
+  has(styles, /\.project-row \.project-accordion-trigger\s*\{[^}]*min-height:\s*2\.75rem;[^}]*padding:\s*0\.25rem 0\.5rem 0\.25rem 0\.75rem/su, 'アコーディオンに44 CSS px以上の高さを確保する');
   has(styles, /\.project-row \.project-actions-trigger\s*\{[^}]*min-height:\s*2\.75rem;[^}]*min-width:\s*2\.75rem/su, 'プロジェクト操作アイコンに44 CSS px以上の操作領域を確保する');
   has(styles, /\.project-sessions\s*\{[^}]*row-gap:\s*0\.25rem;[^}]*padding-top:\s*0\.25rem/su, 'プロジェクト名からセッション一覧までの間隔を詰める');
   has(styles, /\.project-sessions ul\s*\{[^}]*row-gap:\s*0\.2rem/su, 'セッション項目間の縦間隔を小さくする');

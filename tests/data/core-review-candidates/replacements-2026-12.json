@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "replacement-bell-resource-conflict",
+      "author": "Codex",
+      "semantic_category": "bell-foundry-resource-conflict",
+      "language": "en",
+      "intent": "plan",
+      "goal": "Schedule the inspection of three historic bells using one crane and two inspection crews. Each bell occupies the crane for one day; crews may inspect a suspended bell only. Show a feasible allocation and explain the bottleneck.",
+      "expected_roles": ["planner"]
+    },
+    {
+      "id": "replacement-rink-capacity",
+      "author": "Codex",
+      "semantic_category": "rink-reopening-capacity-allocation",
+      "language": "ja",
+      "intent": "plan",
+      "goal": "スケートリンクの再開初日に一般滑走と教室を同時に実施できない場合の時間割を作ってください。一般滑走は90分、教室は60分、整氷は各回の間に15分必要です。利用可能な180分に収まるか計算し、収まらなければ代案を示してください。",
+      "expected_roles": ["planner"]
+    },
+    {
+      "id": "replacement-irrigation-priority",
+      "author": "Codex",
+      "semantic_category": "irrigation-priority-allocation-impact",
+      "language": "en",
+      "intent": "impact_review",
+      "goal": "A reservoir proposes allocating scarce irrigation water by acreage instead of crop survival needs. Assess which farms gain or lose, how pump scheduling changes, and which assumptions must be checked before approval.",
+      "expected_roles": ["impact_reviewer"]
+    },
+    {
+      "id": "replacement-ferry-weight",
+      "author": "Codex",
+      "semantic_category": "ferry-ramp-load-limit-impact",
+      "language": "ja",
+      "intent": "impact_review",
+      "goal": "渡し船の乗降用スロープの耐荷重を引き下げる案について、車椅子利用者、乗船係、保守担当それぞれに生じる制約と代替手段を評価してください。利用者の体重など未提供の情報は推測しないでください。",
+      "expected_roles": ["impact_reviewer"]
+    },
+    {
+      "id": "replacement-weather-signing-key",
+      "author": "Codex",
+      "semantic_category": "weather-station-firmware-signature-review",
+      "language": "en",
+      "intent": "security_review",
+      "goal": "Audit a remote weather station firmware update proposal that accepts any image signed by a retired key. Identify what an unauthorized image could change, what evidence is missing about key revocation, and a mitigation to verify. Do not modify the proposal.",
+      "expected_roles": ["security_reviewer"]
+    },
+    {
+      "id": "replacement-meter-calibration-history",
+      "author": "Codex",
+      "semantic_category": "meter-calibration-audit-integrity",
+      "language": "ja",
+      "intent": "security_review",
+      "goal": "料金計測器の校正履歴で、保守担当者が過去の校正値と監査記録を同時に上書きできる設計を監査してください。改ざんを検知できないリスク、追加確認が必要な点、対策案を示し、設計は変更しないでください。",
+      "expected_roles": ["security_reviewer"]
+    }
+  ]
+}

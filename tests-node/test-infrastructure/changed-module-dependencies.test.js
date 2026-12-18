@@ -53,6 +53,20 @@ test('import.meta.url を基準に読むソースを変更した場合も参照�
   assert.deepEqual(findDependentTests({ sources, changedPaths: ['src/electron/view.js'] }), ['electron/view-contract.test.js']);
 });
 
+test('URLのファイル名だけが補間される参照は同じディレクトリの変更を選ぶ', () => {
+  const sources = new Map([
+    ['tests-node/domain/check.test.js', 'readFile(new URL(`../../src/domain/${file}`, import.meta.url));'],
+    ['tests-node/electron/check.test.js', 'readFile(new URL(`../../src/electron/${name}.js`, import.meta.url));'],
+    ['tests-node/other.test.js', 'readFile(new URL(`../../${directory}/${file}`, import.meta.url));'],
+    ['src/domain/rule.js', ''], ['src/electron/view.js', ''],
+  ]);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['src/domain/rule.js'] }), ['domain/check.test.js']);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['src/electron/view.js'] }), ['electron/check.test.js']);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['src/electron/view.css'] }), []);
+  sources.delete('src/domain/rule.js');
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['src/domain/rule.js'] }), ['domain/check.test.js']);
+});
+
 test('HTML・CSS・JSONのURL参照も変更テストの逆依存に含める', () => {
   const sources = new Map([
     ['src/electron/view.js', "export const style = new URL('./styles.css', import.meta.url);"],
@@ -85,6 +99,19 @@ test('複数の固定パス要素を結合した参照も逆依存に含める',
   assert.deepEqual(findDependentTests({ sources, changedPaths: ['configs/nested/other.json'] }), []);
 });
 
+test('ルート基準の読取で名前を渡す設定テンプレートの変更を逆依存に含める', () => {
+  const sources = new Map([
+    ['tests-node/template.test.js', `const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+      const readTemplate = (name) => readFile(path.join(repositoryRoot, 'configs', name), 'utf8');`],
+    ['tests-node/unknown.test.js', `const repositoryRoot = getOtherRoot();
+      readFile(path.join(repositoryRoot, 'configs', name), 'utf8');`],
+  ]);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['configs/role-contracts.json'] }), ['template.test.js']);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['configs/new.json'] }), ['template.test.js']);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['configs/nested/other.json'] }), []);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['locales/ja.json'] }), []);
+});
+
 test('ルート基準の動的な言語JSON名は同じディレクトリのJSON変更を逆依存に含める', () => {
   const sources = new Map([
     ['tests-node/cli.test.js', `const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -109,6 +136,32 @@ test('リポジトリ基準URLとディレクトリ列挙の変更を逆依存�
   assert.deepEqual(findDependentTests({ sources, changedPaths: ['data/default-user/other.json'] }), []);
 });
 
+test('文字列連結の固定ディレクトリを持つURLは削除ファイルも逆依存に含める', () => {
+  const sources = new Map([
+    ['tests-node/legacy.test.js', "new URL('../tests/' + name, import.meta.url);"],
+    ['tests-node/json.test.js', "new URL('../configs/' + name + '.json', import.meta.url);"],
+    ['tests-node/other.test.js', "new URL(prefix + name, import.meta.url);"],
+    ['tests-node/external.test.js', "new URL('https://example.test/' + name, import.meta.url);"],
+  ]);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['tests/run_tests.ps1'] }), ['legacy.test.js']);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['configs/roles.json'] }), ['json.test.js']);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['configs/roles.txt'] }), []);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['tests/nested/file.ps1'] }), []);
+});
+
+test('Electron画面のdocument.baseURIを使うロールアイコンの変更を追跡する', () => {
+  const sources = new Map([
+    ['src/electron/main.js', "new URL('../../assets/role-icons/' + entry.role + '.svg', document.baseURI);"],
+    ['tests-node/electron/main.test.js', "import '../../src/electron/main.js';"],
+    ['src/platform/other.js', "new URL('../../assets/role-icons/' + name + '.svg', document.baseURI);"],
+    ['tests-node/platform/other.test.js', "import '../../src/platform/other.js';"],
+  ]);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['assets/role-icons/executor.svg'] }), ['electron/main.test.js']);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['assets/role-icons/removed.svg'] }), ['electron/main.test.js']);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['assets/role-icons/nested/other.svg'] }), []);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['assets/role-icons/executor.txt'] }), []);
+});
+
 test('実リポジトリの共有fixtureとDomain依存を複数suiteにわたり検出する', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const sources = await discoverModuleSources(root);
@@ -123,19 +176,31 @@ test('実リポジトリの共有fixtureとDomain依存を複数suiteにわた�
   const domainTests = findDependentTests({ sources, changedPaths: ['src/domain/verification-criteria.js'] });
   assert.ok(domainTests.includes('application/workspace-execution-application.test.js'));
   assert.ok(domainTests.includes('domain/verification-criteria.test.js'));
+  const dynamicDomainTests = findDependentTests({ sources, changedPaths: ['src/domain/mcp-server.js'] });
+  assert.ok(dynamicDomainTests.includes('domain/ip-address.test.js'));
+  assert.ok(dynamicDomainTests.includes('domain/platform-byte-api-boundary.test.js'));
   const projectTests = findDependentTests({ sources, changedPaths: ['src/application/project-store.js'] });
   const sessionTests = findDependentTests({ sources, changedPaths: ['src/application/session-store.js'] });
   assert.ok(projectTests.includes('projects/project-store.test.js'));
   assert.ok(sessionTests.includes('projects/session-store.test.js'));
   const styleTests = findDependentTests({ sources, changedPaths: ['src/electron/styles.css'] });
   const iconTests = findDependentTests({ sources, changedPaths: ['assets/ui-icons/chevron-right.svg'] });
+  const roleIconTests = findDependentTests({ sources, changedPaths: ['assets/role-icons/executor.svg'] });
+  assert.ok(roleIconTests.includes('electron/gui-smoke-evidence-contract.test.js'), '画面基準のロールアイコン変更をGUI契約へ伝播する');
+  assert.match(sources.get('src/electron/main.js'), /loadFile\(mainDocumentPath\)/u);
+  assert.match(sources.get('src/electron/main.js'), /mainDocumentPath = nodePaths\.join\(currentDirectory, 'index\.html'\)/u);
   const htmlTests = findDependentTests({ sources, changedPaths: ['src/electron/index.html'] });
   const splitPathTests = findDependentTests({ sources, changedPaths: ['src/electron/main.js'] });
   assert.ok(splitPathTests.includes('domain/json-repair-document.test.js'), '分割された固定パスの実テストを選択する');
   const catalogTests = findDependentTests({ sources, changedPaths: ['configs/role-contracts.json'] });
   assert.ok(catalogTests.includes('platform/node-runtime-legacy-boundary.test.js'), 'ルートURLの実テストを選択する');
+  const defaultConfigTests = findDependentTests({ sources, changedPaths: ['configs/config.defaults.json'] });
+  assert.ok(defaultConfigTests.includes('domain/json-repair-document.test.js'), '可変名で既定設定を読む実テストを選択する');
+  assert.ok(defaultConfigTests.includes('application/json-repair-document-validator.test.js'), '検証側の実テストも選択する');
   const promptTests = findDependentTests({ sources, changedPaths: ['data/default-user/sysprompt/executor.json'] });
   assert.ok(promptTests.includes('platform/node-runtime-legacy-boundary.test.js'), '列挙したプロンプトの実テストを選択する');
+  const legacyTests = findDependentTests({ sources, changedPaths: ['tests/run_tests.ps1'] });
+  assert.ok(legacyTests.includes('test-infrastructure/ci-lane-status.test.js'), '連結URLで読む旧suiteの変更を選択する');
   assert.ok(styleTests.includes('electron/conversation-reading-layout.test.js'));
   assert.ok(iconTests.includes('electron/conversation-reading-layout.test.js'));
   assert.ok(iconTests.includes('electron/conversation-presentation-contract.test.js'));

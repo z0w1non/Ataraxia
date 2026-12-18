@@ -88,6 +88,16 @@ test('rejects incomplete role contracts before producing a task template', () =>
   }), /workspace/i);
 });
 
+test('開始段階のCoreロールがない契約から実行不能なタスクを生成しない', () => {
+  const roleContracts = {
+    schemas: { io: { type: 'object', required: ['result'], properties: { result: { type: 'string' } } } },
+    generic_agent: { roles: [roleContract('reporter', 'io', 'io')] },
+  };
+  assert.throws(() => createSessionTaskTemplate({
+    sessionId: 'session-example', workspaceDirectory: 'workspace', roleContracts, locale: {},
+  }), /core/i);
+});
+
 test('結果を必須の文字列として宣言しないロール出力をタスク生成前に拒否する', () => {
   for (const output of [
     { type: 'object' },

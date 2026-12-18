@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "revised-tides-datum",
+      "author": "Codex",
+      "semantic_category": "hydrographic-chart-datum",
+      "language": "en",
+      "intent": "information",
+      "goal": "Explain why a nautical chart and a tide gauge can report different water heights at the same moment. Cite the reference levels involved.",
+      "expected_roles": [
+        "researcher"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-revised-tides-datum"
+      }
+    },
+    {
+      "id": "revised-paper-fibers",
+      "author": "Codex",
+      "semantic_category": "paper-fiber-orientation",
+      "language": "ja",
+      "intent": "information",
+      "goal": "製本で紙目の向きによって開きやすさが変わる理由を、根拠となる資料を添えて説明してください。",
+      "expected_roles": [
+        "researcher"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-revised-paper-fibers"
+      }
+    },
+    {
+      "id": "revised-bell-restoration",
+      "author": "Codex",
+      "semantic_category": "historic-bell-restoration-schedule",
+      "language": "en",
+      "intent": "plan",
+      "goal": "Prepare a schedule for restoring a historic bell. Inspection must precede casting repairs, while transport permits can be arranged in parallel.",
+      "expected_roles": [
+        "planner"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-revised-bell-restoration"
+      }
+    },
+    {
+      "id": "revised-ice-rink",
+      "author": "Codex",
+      "semantic_category": "ice-rink-reopening-schedule",
+      "language": "ja",
+      "intent": "plan",
+      "goal": "スケートリンクの再開までの準備計画を作ってください。製氷後に氷厚検査を行い、検査合格後に利用を再開できます。",
+      "expected_roles": [
+        "planner"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-revised-ice-rink"
+      }
+    },
+    {
+      "id": "revised-water-allocation",
+      "author": "Codex",
+      "semantic_category": "irrigation-allocation-impact",
+      "language": "en",
+      "intent": "impact_review",
+      "goal": "Assess how moving irrigation water deliveries from morning to evening would affect downstream farms, pump operators and reservoir staff before the allocation is approved.",
+      "expected_roles": [
+        "impact_reviewer"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-revised-water-allocation"
+      }
+    },
+    {
+      "id": "revised-ferry-ramp",
+      "author": "Codex",
+      "semantic_category": "ferry-ramp-gradient-impact",
+      "language": "ja",
+      "intent": "impact_review",
+      "goal": "渡し船の乗降用スロープの勾配を変更する案について、車椅子利用者、乗船係、保守担当に生じる影響を決定前に評価してください。",
+      "expected_roles": [
+        "impact_reviewer"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-revised-ferry-ramp"
+      }
+    },
+    {
+      "id": "revised-music-notation",
+      "author": "Codex",
+      "semantic_category": "ensemble-score-notation-review",
+      "language": "en",
+      "intent": "review",
+      "goal": "Review the rehearsal score where the conductor's part says repeat twice but the percussion part says repeat three times. Identify the inconsistency without editing either part.",
+      "expected_roles": [
+        "reviewer"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-revised-music-notation"
+      }
+    },
+    {
+      "id": "final-ceramic-mount-review",
+      "author": "Codex",
+      "semantic_category": "ceramic-exhibit-mount-document-consistency",
+      "language": "ja",
+      "intent": "review",
+      "goal": "陶磁器の展示仕様書は固定台座を必須としていますが、設営チェック表には台座不要とあります。両資料の矛盾と確認すべき点をレビューしてください。",
+      "expected_roles": [
+        "reviewer"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-final-ceramic-mount-review"
+      }
+    },
+    {
+      "id": "revised-weather-station",
+      "author": "Codex",
+      "semantic_category": "weather-station-maintenance-access",
+      "language": "en",
+      "intent": "security_review",
+      "goal": "Audit the proposed maintenance access to a remote weather station: technicians share one permanent service credential. Identify unauthorized access risks and unknowns without changing the proposal.",
+      "expected_roles": [
+        "security_reviewer"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-revised-weather-station"
+      }
+    },
+    {
+      "id": "revised-billing-meter",
+      "author": "Codex",
+      "semantic_category": "utility-meter-calibration-access",
+      "language": "ja",
+      "intent": "security_review",
+      "goal": "料金計測器の校正値を保守端末から変更できる設計について、不正変更のリスクと追加確認が必要な点を監査してください。設計は変更しないでください。",
+      "expected_roles": [
+        "security_reviewer"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-revised-billing-meter"
+      }
+    },
+    {
+      "id": "revised-tile-area",
+      "author": "Codex",
+      "semantic_category": "tile-order-area-verification",
+      "language": "en",
+      "intent": "verification",
+      "goal": "Verify the tile order calculation: a 4 m by 6 m floor has a 2 m by 1 m exclusion, and each tile covers 0.25 square metres. The order says 88 tiles. Show the arithmetic.",
+      "expected_roles": [
+        "verifier"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-revised-tile-area"
+      }
+    },
+    {
+      "id": "revised-pipe-volume",
+      "author": "Codex",
+      "semantic_category": "pipe-flush-volume-verification",
+      "language": "ja",
+      "intent": "verification",
+      "goal": "配管洗浄記録では毎分15Lを8分流し、合計135Lとしています。式を示して集計値が正しいか検証してください。",
+      "expected_roles": [
+        "verifier"
+      ],
+      "split": "held_out",
+      "independent_review": {
+        "reviewer": "Codex /root/independent_review",
+        "evidence": "review-revised-pipe-volume"
+      }
+    }
+  ]
+}

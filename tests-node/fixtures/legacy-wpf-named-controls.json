@@ -52,7 +52,8 @@
     "type": "Expander",
     "target": {
       "file": "src/electron/index.html",
-      "token": "id=\"recent-sessions-details\""
+      "token": "id=\"recent-sessions-details\"",
+      "observationKey": "summary:recent-sessions-details"
     }
   },
   {
@@ -431,7 +432,7 @@
     "type": "Button",
     "target": {
       "file": "src/electron/index.html",
-      "token": "id=\"command-policy-details\""
+      "token": "id=\"command-policy-json\""
     }
   },
   {

@@ -40,7 +40,37 @@ export function assessProjectDuplicateRejection(result) {
     .every((key) => result?.[key] === true);
 }
 
-export async function inspectProjectRename(projectName, newName) {
+export function createGuiSmokeProjectName(id, renamed = false) {
+  const name = `Smoke-${id.slice(0, 8)}`;
+  return renamed ? `${name}-Renamed`.padEnd(64, 'W') : name;
+}
+
+export function assessLongProjectLabel(evidence) {
+  return ['fullName', 'truncated', 'tooltipMatches', 'labelSeparated'].every((key) => evidence?.[key] === true);
+}
+
+export async function inspectLongProjectLabel(name) {
+  const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+    .find((item) => item.dataset.projectName === name);
+  const button = row?.querySelector('[data-project-accordion]');
+  const label = button?.querySelector('[data-project-label]');
+  const action = row?.querySelector('[data-project-actions-trigger]');
+  if (!button || !label || !action) throw new Error('Synthetic project label is unavailable.');
+  const labelRect = label.getBoundingClientRect();
+  const actionRect = action.getBoundingClientRect();
+  button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: labelRect.left, clientY: labelRect.top }));
+  try {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const tooltip = document.querySelector('#shared-tooltip');
+    return { fullName: label.textContent === name, truncated: label.scrollWidth > label.clientWidth,
+      tooltipMatches: tooltip?.matches(':popover-open') === true && tooltip.textContent === name,
+      labelSeparated: labelRect.width > 0 && labelRect.right <= actionRect.left + 1 };
+  } finally {
+    button.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
+  }
+}
+
+export async function inspectProjectRename(projectName, newName, inspectLabel) {
   const waitFor = async (predicate) => {
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
@@ -85,11 +115,56 @@ export async function inspectProjectRename(projectName, newName) {
   await waitFor(() => !dialog.open);
   const renameCancelled = (await window.ataraxia.projects.list()).includes(projectName);
   await rename(projectName, newName);
+  const labelLayout = await inspectLabel(newName);
   const selectionRetained = Boolean(await waitFor(() => getRow(newName)
     ?.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId === selectedId));
   await rename(newName, projectName);
   const restored = (await window.ataraxia.projects.list()).includes(projectName) && !getRow(newName);
-  return { renameCancelled, selectionRetained, restored };
+  return { renameCancelled, selectionRetained, restored, labelLayout };
+}
+
+// 名前変更後に再生成された行の操作も、現在のコントロールで確認する。
+export async function inspectRecreatedProjectControls(projectName, sessionId, inspectArchive, inspectVisibility) {
+  const waitFor = async (predicate) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const value = predicate();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Recreated synthetic project controls did not reach the expected state.');
+  };
+  const row = () => [...document.querySelectorAll('#project-list > li[data-project-name]')]
+    .find((item) => item.dataset.projectName === projectName);
+  const open = async (action, dialogFor) => {
+    const project = await waitFor(row);
+    project.querySelector('[data-project-actions-trigger]').click();
+    const button = project.querySelector(action);
+    const dialog = dialogFor(button);
+    if (!button || !dialog) throw new Error('Recreated project action is missing.');
+    button.click();
+    await waitFor(() => dialog.open);
+    return dialog;
+  };
+  const rename = await open('[data-rename-project]', (button) => document.getElementById(button?.dataset.renameDialogId));
+  const name = rename.querySelector('[data-rename-input]');
+  name.dispatchEvent(new Event('input', { bubbles: true }));
+  rename.querySelector('button[type="button"]').click();
+  await waitFor(() => !rename.open);
+  const quick = await open('[data-quick-request-manage]', () => document.getElementById('quick-request-manager-' + projectName));
+  const catalog = quick.querySelector('[data-quick-request-catalog]');
+  catalog.dispatchEvent(new Event('input', { bubbles: true }));
+  quick.lastElementChild.querySelector('button').click();
+  await waitFor(() => !quick.open);
+  const profile = await open('[data-project-agent-profile]', () => [...document.querySelectorAll('.project-agent-profile-dialog')]
+    .find((dialog) => dialog.querySelector('select')?.getAttribute('aria-label')?.includes(projectName)));
+  const select = profile.querySelector('select');
+  await waitFor(() => select.options.length > 0);
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  profile.querySelector('.project-agent-profile-actions button:last-child').click();
+  await waitFor(() => !profile.open);
+  await inspectArchive(projectName, sessionId, inspectVisibility);
+  return true;
 }
 
 export async function inspectProjectDeletion(projectName, disposableName) {
@@ -374,4 +449,51 @@ export async function inspectQuickRequestRoundTrip(projectName) {
   if (dialog.open) dialog.close('cancel');
   await waitFor(() => !dialog.open, 'close');
   return { importPreviewShown, importPreviewCancelled, quickRequestPersisted };
+}
+export function inspectRecentSessionsDisclosure() {
+  const summary = document.querySelector('#recent-sessions-details > summary');
+  const details = summary?.parentElement;
+  if (!summary || !details || !summary.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+    throw new Error('Recent sessions disclosure is not visible for the operation check.');
+  }
+  const original = details.open;
+  try {
+    summary.scrollIntoView?.({ block: 'nearest' });
+    summary.click();
+    if (details.open === original) throw new Error('Recent sessions disclosure did not toggle open.');
+    if (!document.querySelectorAll('#recent-session-list [data-recent-session-select]').length) {
+      throw new Error('Recent sessions disclosure has no entries.');
+    }
+    summary.click();
+    if (details.open !== original) throw new Error('Recent sessions disclosure did not restore its original state.');
+    return true;
+  } finally {
+    if (details.open !== original) summary.click();
+  }
+}
+export async function inspectProjectCreateValidation() {
+  const open = document.querySelector('#project-create-open');
+  const dialog = document.querySelector('#project-create-dialog');
+  const input = document.querySelector('#project-name');
+  const submit = document.querySelector('#project-create-button');
+  const cancel = document.querySelector('#project-create-cancel');
+  if (![open, dialog, input, submit, cancel].every(Boolean)) throw new Error('Project creation controls missing.');
+  const before = await window.ataraxia.projects.list();
+  try {
+    open.click();
+    if (!dialog.open) throw new Error('Project creation dialog did not open.');
+    input.value = '';
+    submit.click();
+    const after = await window.ataraxia.projects.list();
+    const invalidProjectCreateRejected = input.validity.valueMissing === true
+      && JSON.stringify(after) === JSON.stringify(before) && dialog.open;
+    cancel.click();
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && (dialog.open || document.activeElement !== open)) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return { invalidProjectCreateRejected, projectCreateDialogClosed: !dialog.open && document.activeElement === open };
+  } finally {
+    if (dialog.open) cancel.click();
+  }
 }

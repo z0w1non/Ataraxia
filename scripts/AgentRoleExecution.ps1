@@ -531,6 +531,7 @@ function Agent-GetPhaseInput([object]$Task, [object]$State, [string]$Phase, [str
         latest_stage = if ($null -ne $latest) { $latest.phase } else { '' }
         results = $results
         required_verification_criteria = @(if ($Role -eq 'verifier') { Agent-GetVerificationCriteria $Task $State })
+        required_generation_criteria = @(if ($Role -eq 'executor') { Agent-GetVerificationCriteria $Task $State })
         workspace_root = '.'
         workspace_files = @()
         workspace_media = @()

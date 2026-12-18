@@ -101,13 +101,21 @@ export function createMcpStdioTransport({ commandSettings, processPort, workingD
     try {
       session = await processPort.start(command, workingDirectory, environment, operation.signal);
       if (!session) throw invalid('MCP stdio process port did not start a process.');
+      const checkCancellation = () => {
+        if (operation.signal.aborted) throw Object.assign(new Error('MCP stdio operation was cancelled.'), { name: 'AbortError' });
+      };
+      const writeLine = async (line) => {
+        checkCancellation();
+        await processPort.writeLine(session, line, operation.signal);
+        checkCancellation();
+      };
       let nextId = createRequestId();
       async function exchange(message) {
         const line = JSON.stringify(message);
         if (utf8ByteLength(line) > messageLimitBytes) throw new RangeError('MCP stdio request exceeds 1 MiB.');
-        await processPort.writeLine(session, line, operation.signal);
+        await writeLine(line);
         for (let attempt = 0; attempt < 33; attempt += 1) {
-          if (operation.signal.aborted) throw Object.assign(new Error('MCP stdio operation was cancelled.'), { name: 'AbortError' });
+          checkCancellation();
           const responseLine = await processPort.readLine(session, messageLimitBytes, Math.min(300, command.timeout_seconds), operation.signal);
           if (responseLine === null || responseLine === undefined) throw invalid('MCP stdio server closed its response stream.');
           const response = parseResponseLine(responseLine, messageLimitBytes);
@@ -124,7 +132,7 @@ export function createMcpStdioTransport({ commandSettings, processPort, workingD
       }, nextId);
       const initializedResponse = await exchange(initialization);
       if (initializedResponse.result.protocolVersion !== protocolVersion) throw invalid('MCP stdio server negotiated an unsupported protocol version.');
-      await processPort.writeLine(session, JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), operation.signal);
+      await writeLine(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }));
       const activeRequest = makeRequest(request.method, request.params, request.id);
       const response = await exchange(activeRequest);
       if (operation.signal.aborted) throw Object.assign(new Error('MCP stdio operation was cancelled.'), { name: 'AbortError' });

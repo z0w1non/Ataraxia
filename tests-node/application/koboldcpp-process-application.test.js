@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createKoboldCppProcessApplication } from '../../src/application/koboldcpp-process-application.js';
 
-function fixture({ ready = true, onStatusChanged } = {}) {
+function fixture({ ready = true, onStatusChanged, readiness } = {}) {
   const events = []; const logs = []; let exits;
   const app = createKoboldCppProcessApplication({
     pathApi: path.win32,
@@ -11,13 +11,30 @@ function fixture({ ready = true, onStatusChanged } = {}) {
     getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:\\models',
     startProcess: async (plan) => { events.push(['start', plan]); return { pid: 42, onExit: (handler) => { exits = handler; } }; },
-    waitUntilReady: async () => { events.push(['ready']); if (!ready) throw new Error('private readiness detail'); },
+    waitUntilReady: async () => { events.push(['ready']); if (readiness) return readiness(); if (!ready) throw new Error('private readiness detail'); },
     stopProcess: async () => { events.push(['stop']); },
     writeLog: async (entry) => logs.push(entry),
     onStatusChanged,
   });
   return { app, events, logs, exit: (...args) => exits?.(...args) };
 }
+
+test('起動診断は許可した接続先別の時間と状態だけをログへ渡す', async () => {
+  const probes = [{ route: '/api/extra/version', elapsedMs: 12, statusCode: 200, outcome: 'ready', body: 'private' },
+    { route: 'https://external/private', elapsedMs: 1, statusCode: 200, outcome: 'ready' }];
+  const success = fixture({ readiness: async () => ({ probes }) });
+  await success.app.start();
+  assert.deepEqual(success.logs.find((entry) => entry.event === 'koboldcpp-ready').readinessProbes,
+    [{ route: '/api/extra/version', elapsedMs: 12, statusCode: 200, outcome: 'ready' }]);
+  await success.app.stop();
+  const failure = fixture({ readiness: async () => { throw Object.assign(new Error('private'), {
+    code: 'KOBOLDCPP_READINESS_TIMEOUT', probes,
+  }); } });
+  await assert.rejects(failure.app.start(), (error) => error.startupFailure.reason === 'startup_timeout');
+  assert.deepEqual(failure.logs.at(-1).startupFailure.readinessProbes,
+    [{ route: '/api/extra/version', elapsedMs: 12, statusCode: 200, outcome: 'ready' }]);
+  assert.doesNotMatch(JSON.stringify(failure.logs), /private|external/u);
+});
 
 test('起動前の設定読込失敗を実行ファイル欠落と誤分類しない', async () => {
   const logs = [];

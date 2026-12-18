@@ -2,7 +2,7 @@
   "schema_version": 1,
   "cases": [
     {
-      "id": "holdout-001",
+      "semantic_category": "plant-flowering", "id": "holdout-001",
       "split": "development",
       "language": "en",
       "intent": "implicit_information",
@@ -13,7 +13,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-002",
+      "semantic_category": "plant-flowering", "id": "holdout-002",
       "split": "development",
       "language": "ja",
       "intent": "implicit_information",
@@ -26,7 +26,7 @@
       ]
     },
     {
-      "id": "holdout-003",
+      "semantic_category": "event-preparation", "id": "holdout-003",
       "split": "development",
       "language": "en",
       "intent": "implicit_plan",
@@ -37,7 +37,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-004",
+      "semantic_category": "event-preparation", "id": "holdout-004",
       "split": "development",
       "language": "ja",
       "intent": "implicit_plan",
@@ -48,7 +48,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-005",
+      "semantic_category": "document-usability", "id": "holdout-005",
       "split": "development",
       "language": "en",
       "intent": "implicit_review",
@@ -61,7 +61,7 @@
       ]
     },
     {
-      "id": "holdout-006",
+      "semantic_category": "document-usability", "id": "holdout-006",
       "split": "development",
       "language": "ja",
       "intent": "implicit_review",
@@ -72,7 +72,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-007",
+      "semantic_category": "service-hours", "id": "holdout-007",
       "split": "development",
       "language": "en",
       "intent": "implicit_impact_review",
@@ -83,7 +83,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-008",
+      "semantic_category": "service-hours", "id": "holdout-008",
       "split": "development",
       "language": "ja",
       "intent": "implicit_impact_review",
@@ -94,7 +94,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-009",
+      "semantic_category": "workspace-state", "id": "holdout-009",
       "split": "development",
       "language": "en",
       "intent": "implicit_implementation",
@@ -105,7 +105,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-010",
+      "semantic_category": "workspace-state", "id": "holdout-010",
       "split": "development",
       "language": "ja",
       "intent": "implicit_implementation",
@@ -116,7 +116,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-011",
+      "semantic_category": "revoked-access", "id": "holdout-011",
       "split": "development",
       "language": "en",
       "intent": "implicit_security_review",
@@ -129,7 +129,7 @@
       ]
     },
     {
-      "id": "holdout-012",
+      "semantic_category": "revoked-access", "id": "holdout-012",
       "split": "development",
       "language": "ja",
       "intent": "implicit_security_review",
@@ -140,7 +140,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-013",
+      "semantic_category": "measurement-validation", "id": "holdout-013",
       "split": "development",
       "language": "en",
       "intent": "implicit_verification",
@@ -153,7 +153,7 @@
       ]
     },
     {
-      "id": "holdout-014",
+      "semantic_category": "measurement-validation", "id": "holdout-014",
       "split": "development",
       "language": "ja",
       "intent": "implicit_verification",
@@ -164,7 +164,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-015",
+      "semantic_category": "museum-hours", "id": "holdout-015",
       "split": "development",
       "language": "en",
       "intent": "implicit_plan_impact",
@@ -176,7 +176,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-016",
+      "semantic_category": "museum-hours", "id": "holdout-016",
       "split": "development",
       "language": "ja",
       "intent": "implicit_plan_impact",
@@ -190,7 +190,7 @@
       ]
     },
     {
-      "id": "holdout-017",
+      "semantic_category": "timetable-timezones", "id": "holdout-017",
       "split": "development",
       "language": "en",
       "intent": "implicit_implementation_verification",
@@ -204,7 +204,7 @@
       ]
     },
     {
-      "id": "holdout-018",
+      "semantic_category": "timetable-timezones", "id": "holdout-018",
       "split": "development",
       "language": "ja",
       "intent": "implicit_implementation_verification",
@@ -218,7 +218,7 @@
       ]
     },
     {
-      "id": "holdout-019",
+      "semantic_category": "revoked-access", "id": "holdout-019",
       "split": "development",
       "language": "en",
       "intent": "implicit_plan_security_review",
@@ -232,7 +232,7 @@
       ]
     },
     {
-      "id": "holdout-020",
+      "semantic_category": "revoked-access", "id": "holdout-020",
       "split": "development",
       "language": "ja",
       "intent": "implicit_plan_security_review",
@@ -244,7 +244,7 @@
       "hint_roles": []
     },
     {
-      "id": "holdout-021",
+      "semantic_category": "finding-remediation", "id": "holdout-021",
       "split": "development",
       "language": "en",
       "intent": "implicit_improvement_plan",
@@ -257,7 +257,7 @@
       ]
     },
     {
-      "id": "holdout-022",
+      "semantic_category": "finding-remediation", "id": "holdout-022",
       "split": "development",
       "language": "ja",
       "intent": "implicit_improvement_plan",
@@ -272,7 +272,7 @@
       ]
     },
     {
-      "id": "holdout-023",
+      "semantic_category": "meeting-handover", "id": "holdout-023",
       "split": "development",
       "language": "en",
       "intent": "artifact_creation",
@@ -285,7 +285,7 @@
       ]
     },
     {
-      "id": "holdout-024",
+      "semantic_category": "meeting-handover", "id": "holdout-024",
       "split": "development",
       "language": "ja",
       "intent": "artifact_creation",

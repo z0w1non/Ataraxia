@@ -182,6 +182,7 @@ test('persists base and completed manifests with verified task, state, and works
       common_prompt: 'Session prompt', prompt_components: [{ id: 's1', content: 'Also keep this.' }],
       knowledge_evidence_query_sha256: 'a'.repeat(64),
       knowledge_evidence_snapshot: [{ id: 'knowledge-at-turn', text: 'Historical evidence' }],
+      rag_settings: { reference_enabled: false, reference_max_results: 3 },
       active_parameter_preset_id: 'user:historical', parameter_preset_snapshot: {
         id: 'user:historical', name: 'Historical parameters',
         request_parameters: { context_size: 8192, max_tokens: 1024, temperature: 0.4 },
@@ -279,7 +280,7 @@ test('persists base and completed manifests with verified task, state, and works
     await adapter.writeBytesAtomically(path.join(workspacePath, 'notes.txt'), Buffer.from('edited workspace'));
     await adapter.writeJsonAtomically(path.join(sessionPath, 'state.json'), { cycle: 1, phase: 'changed', history: [], results: {} });
     await adapter.writeJsonAtomically(path.join(sessionPath, 'session.json'), { ...sessionMetadata, common_prompt: 'changed prompt',
-      active_agent_profile_id: 'later-session-profile',
+      active_agent_profile_id: 'later-session-profile', rag_settings: { reference_enabled: true },
       knowledge_evidence_query_sha256: 'b'.repeat(64), knowledge_evidence_snapshot: [{ id: 'later-knowledge' }],
       agent_profile_snapshot: { id: 'later-session-profile', name: 'Profile selected after turn' } });
     await adapter.writeJsonAtomically(path.join(projectPath, 'project.json'), {
@@ -302,6 +303,8 @@ test('persists base and completed manifests with verified task, state, and works
     assert.deepEqual((await adapter.readJson(path.join(sessionPath, 'session.json'))).knowledge_evidence_snapshot,
       [{ id: 'knowledge-at-turn', text: 'Historical evidence' }]);
     assert.equal((await adapter.readJson(path.join(sessionPath, 'session.json'))).active_parameter_preset_id, 'user:historical');
+    assert.deepEqual((await adapter.readJson(path.join(sessionPath, 'session.json'))).rag_settings,
+      { reference_enabled: false, reference_max_results: 3 });
     assert.deepEqual((await adapter.readJson(path.join(sessionPath, 'session.json'))).parameter_preset_snapshot.request_parameters,
       { context_size: 8192, max_tokens: 1024, temperature: 0.4 });
     const executionLockPath = path.join(sessionPath, '.ataraxia-run.lock');

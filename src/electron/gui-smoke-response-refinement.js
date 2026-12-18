@@ -15,14 +15,15 @@ export async function inspectResponseRefinement(projectName, sessionId) {
   const catalogDeadline = Date.now() + 5000;
   while (Date.now() < catalogDeadline && refinementCatalog.disabled) await new Promise((resolve) => setTimeout(resolve, 20));
   const refinementTemplate = { id: 'smoke-concise', name: 'Smoke concise', prompt: 'Keep the supported facts concise.' };
-  refinementCatalog.value = JSON.stringify([refinementTemplate]);
+  setValue('#response-refinement-catalog', JSON.stringify([refinementTemplate]));
   document.querySelector('#response-refinement-manager-save').click();
   const saveCatalogDeadline = Date.now() + 5000;
   while (Date.now() < saveCatalogDeadline && !document.querySelector('#response-refinement-manager-status').textContent) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const savedRefinementTemplates = await window.ataraxia.responseRefinements.get(projectName);
-  const refinementCatalogSaved = refinementManager.open && savedRefinementTemplates[0]?.id === refinementTemplate.id;
+  const refinementCatalogSaved = refinementManager.open && savedRefinementTemplates.length === 1
+    && Object.entries(refinementTemplate).every(([key, value]) => savedRefinementTemplates[0]?.[key] === value);
   document.querySelector('#response-refinement-manager-close').click();
   let refineButton = document.querySelector('#conversation-entries button[data-refine-request-id]');
   const candidatesBeforeRefinement = document.querySelectorAll('#conversation-entries .conversation-candidate').length;

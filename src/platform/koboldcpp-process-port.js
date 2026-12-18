@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
 import process from 'node:process';
+import { performance } from 'node:perf_hooks';
 import { StringDecoder } from 'node:string_decoder';
 import { createProcessTreeTerminator } from './process-tree-termination.js';
+import { createBackgroundProcessOptions } from './background-process-options.js';
 import { isKoboldCppStartupStage } from '../domain/koboldcpp-startup-diagnostics.js';
 
 function latestStartupStage(text, previousLength) {
@@ -36,7 +38,16 @@ function findSocketPermissionDenial(error) {
   return '';
 }
 
-function classifyStartupOutput(text) {
+function classifyStartupOutput(text, platform) {
+  if (platform === 'win32') {
+    // 起動アダプターが返す数値だけを分類し、パスや出力本文は保存しない。
+    const launchError = /(?:^|[\r\n])Hidden console launch failed \(Win32 (\d{1,5})\)\./u.exec(text);
+    if (launchError) {
+      const reason = { 2: 'executable_missing', 3: 'executable_missing', 5: 'permission_denied',
+        126: 'dependency_missing', 1157: 'dependency_missing', 193: 'invalid_image', 216: 'invalid_image' }[launchError[1]];
+      if (reason) return reason;
+    }
+  }
   if (/out of (?:device |gpu |cuda )?memory|cuda_error_out_of_memory|(?:failed|unable) to allocate (?:gpu |cuda )?memory/iu.test(text)) return 'out_of_memory';
   if (/address already in use|eaddrinuse|only one usage of each socket address/iu.test(text)) return 'address_in_use';
   if (/(?:model|gguf).{0,80}(?:not found|does not exist|failed to (?:load|open)|cannot (?:load|open))|(?:failed|unable) to (?:load|open).{0,40}(?:model|gguf)/iu.test(text)) return 'model_unavailable';
@@ -52,15 +63,16 @@ function classifyWindowsStartupExit(platform, exitCode) {
     0xc0000005: 'access_violation', 0xc000001d: 'illegal_instruction', 0xc0000017: 'out_of_memory' })[exitCode >>> 0] ?? 'unknown';
 }
 
-export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = globalThis.fetch, delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = globalThis.fetch, now = () => performance.now(), delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   stopGraceMs = 5000, platform = process.platform, terminateProcessTree = createProcessTreeTerminator({ platform, spawnProcess: spawnImpl }) } = {}) {
   if (!['win32', 'darwin', 'linux'].includes(platform)) {
     throw new TypeError(`KoboldCpp process adapter requires a supported platform. (platform: ${platform})`);
   }
   return Object.freeze({
     startProcess: async ({ executablePath, args, cwd }) => {
-      const child = spawnImpl(executablePath, [...args], { cwd, windowsHide: true, shell: false,
-        detached: platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawnImpl(executablePath, [...args], createBackgroundProcessOptions({
+        platform, cwd, stdio: ['ignore', 'pipe', 'pipe'],
+      }));
       let collecting = true;
       let startupReason = 'unknown';
       let lastStage = null;
@@ -76,7 +88,7 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
             const sample = tails[stream] + text.slice(offset, offset + 1024);
             const stage = latestStartupStage(sample, tails[stream].length);
             if (isKoboldCppStartupStage(stage)) lastStage = stage;
-            const reason = classifyStartupOutput(sample);
+            const reason = classifyStartupOutput(sample, platform);
             if (reason !== 'unknown') {
               startupReason = reason;
               tails.stdout = ''; tails.stderr = '';
@@ -123,41 +135,67 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
       });
     },
     waitUntilReady: async ({ host, port, child, timeoutMs, signal }) => {
-      const end = Date.now() + timeoutMs;
-      while (Date.now() < end) {
+      // 起動契約が指定するループバック以外へ準備確認を送らない。
+      if (host !== '127.0.0.1' || !Number.isSafeInteger(port) || port < 1 || port > 65535) {
+        throw new TypeError('KoboldCpp readiness endpoint must use the configured loopback host and a valid port.');
+      }
+      const end = now() + timeoutMs;
+      let probes = [];
+      let firstAttempt = Number.isFinite(timeoutMs) && timeoutMs > 0;
+      async function probe(route, options, isValid) {
+        const started = now();
+        let statusCode = null;
+        let outcome = 'connection_error';
+        try {
+          const response = await fetchImpl(`http://${host}:${port}${route}`, options);
+          if (Number.isSafeInteger(response.status) && response.status >= 100 && response.status <= 599) statusCode = response.status;
+          if (!response.ok) { outcome = 'http_error'; return false; }
+          outcome = 'invalid_response';
+          const body = await response.json();
+          if (!isValid(body)) return false;
+          outcome = 'ready';
+          return true;
+        } catch (error) {
+          if (findSocketPermissionDenial(error)) outcome = 'permission_denied';
+          else if (error?.name === 'TimeoutError' || error?.name === 'AbortError') outcome = 'timeout';
+          throw error;
+        } finally {
+          probes.push({ route, elapsedMs: Math.max(0, Math.min(180_000, Math.round(now() - started))), statusCode, outcome });
+        }
+      }
+      while (firstAttempt || now() < end) {
+        firstAttempt = false;
         if (signal?.aborted) signal.throwIfAborted();
-        if (child.raw.exitCode !== null || child.raw.signalCode !== null) throw new Error('KoboldCpp exited before the local port became ready.');
+        if (child.raw.exitCode !== null || child.raw.signalCode !== null) {
+          throw Object.assign(new Error('KoboldCpp exited before the local port became ready.'), { probes });
+        }
+        probes = [];
         let ready = false;
         try {
-          const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(1500)]) : AbortSignal.timeout(1500);
+          const deadline = AbortSignal.timeout(Math.max(1, Math.min(1500, Math.ceil(end - now()))));
+          const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
           const options = {
             method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store',
             signal: requestSignal,
           };
-          const versionResponse = await fetchImpl(`http://${host}:${port}/api/extra/version`, options);
-          const version = versionResponse.ok ? await versionResponse.json() : null;
-          if (typeof version?.version === 'string' && version.version.trim()) {
-            const response = await fetchImpl(`http://${host}:${port}/api/v1/model`, options);
-            if (response.ok) {
-              const body = await response.json();
-              ready = body !== null && typeof body === 'object' && !Array.isArray(body)
-                && typeof body.result === 'string' && body.result.trim().length > 0
-                && body.result.trim() !== 'koboldcpp/protected-model';
-            }
+          if (await probe('/api/extra/version', options, (body) => typeof body?.version === 'string' && Boolean(body.version.trim()))) {
+            ready = await probe('/api/v1/model', options, (body) => body !== null && typeof body === 'object' && !Array.isArray(body)
+              && typeof body.result === 'string' && body.result.trim().length > 0 && body.result.trim() !== 'koboldcpp/protected-model');
           }
         } catch (error) {
           if (signal?.aborted) throw error;
           if (findSocketPermissionDenial(error)) {
             throw Object.assign(new Error('KoboldCpp readiness probe was denied local socket permissions.'),
-              { code: 'LOCAL_SOCKET_PERMISSION_DENIED' });
+              { code: 'LOCAL_SOCKET_PERMISSION_DENIED', probes });
           }
           ready = false;
         }
-        if (ready && child.raw.exitCode === null && child.raw.signalCode === null) return;
+        if (ready && child.raw.exitCode === null && child.raw.signalCode === null) return { probes };
         if (signal?.aborted) signal.throwIfAborted();
-        await delay(250);
+        const remaining = end - now();
+        if (remaining > 0) await delay(Math.min(250, remaining));
       }
-      throw Object.assign(new Error('KoboldCpp readiness timed out.'), { code: 'KOBOLDCPP_READINESS_TIMEOUT' });
+      throw Object.assign(new Error('KoboldCpp readiness timed out.'), { code: 'KOBOLDCPP_READINESS_TIMEOUT', probes });
     },
     stopProcess: async (child) => {
       const processRef = child.raw;

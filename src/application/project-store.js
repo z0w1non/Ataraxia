@@ -175,6 +175,19 @@ export function createProjectStore({ root, fileSystem, paths, acquireProjectMuta
     });
   }
 
+  function setProjectRagSettings(projectName, ragSettings) {
+    return enqueueMutation(async () => {
+      const current = await readProjectSettings(projectName);
+      const updated = { ...current };
+      if (ragSettings == null) delete updated.rag_settings;
+      else updated.rag_settings = structuredClone(ragSettings);
+      const name = await findExistingProjectName(projectName);
+      const target = paths.resolveProjectSettingsPath(root, name);
+      if (!paths.isWithinDirectory(resolveProjectPath(name), target)) throw new RangeError('Project settings path is outside the project directory.');
+      await fileSystem.writeJsonAtomically(target, updated);
+    });
+  }
+
   async function getProjectQuickRequests(projectName) {
     const settings = await readProjectSettings(projectName);
     try { return validateQuickRequestTemplates(Object.hasOwn(settings, 'quick_requests') ? settings.quick_requests : []); }
@@ -304,6 +317,7 @@ export function createProjectStore({ root, fileSystem, paths, acquireProjectMuta
     deleteProject,
     removeEmptyProject,
     getProjectSettings: readProjectSettings,
+    setProjectRagSettings,
     getProjectQuickRequests,
     setProjectQuickRequests,
     getProjectResponseRefinements,
