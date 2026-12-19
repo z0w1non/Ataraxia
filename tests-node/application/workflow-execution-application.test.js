@@ -201,6 +201,8 @@ test('Executorの評価不足診断は対象名を含めず位置だけを保存
     if (role.id === 'executor') {
       onValidationRejection({ category: 'role_output_validation', attempt: 0, validationCode: 'ARTIFACT_EVALUATION_DETAIL_MISSING',
         validationStage: 'workflow_policy', evaluationIndices: [1], privateText: 'secret' });
+      onValidationRejection({ category: 'structured_output_contract', attempt: 1, validationCode: 'ARTIFACT_EVALUATION_REPAIR_DETAIL',
+        validationStage: 'model_response', evaluationIndices: [2], privateText: 'secret' });
       return { result: 'done', role_text: '実行', file_changes: [], commands: [] };
     }
     return { result: 'reported', role_text: '報告', response_text: '確認しました。' };
@@ -209,6 +211,7 @@ test('Executorの評価不足診断は対象名を含めず位置だけを保存
   await app({ sessionId: 'session-a', task, request: '確認してください。', workflowRunId: 'run-test' });
   const rejection = diagnostics.find(({ event }) => event === 'model_validation_rejected');
   assert.deepEqual(rejection?.details.evaluation_indices, [1]);
+  assert.deepEqual(diagnostics.filter(({ event }) => event === 'model_validation_rejected')[1]?.details.evaluation_indices, [2]);
   assert.doesNotMatch(JSON.stringify(diagnostics), /secret/u);
 });
 

@@ -1,5 +1,7 @@
 # KoboldCpp設定の `config.json` 統合計画
 
+> この資料は個別作業の履歴である。未完了作業は[統合開発計画](../DEVELOPMENT_PLAN.md)で管理する。記載時点の状態を現行の完了根拠にしない。
+
 ## 目的
 
 `koboldcpp-settings.json` を設定の正本から外し、KoboldCppの接続・配置・起動・生成設定を `config.json` の `koboldcpp` 項目へ統合する。既存利用者の設定値は初回起動時に移し、移行後はGUI、Electron、CLIが同じ設定を読む。

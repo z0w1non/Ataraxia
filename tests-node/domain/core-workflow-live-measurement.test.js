@@ -224,6 +224,9 @@ test('live Core measurement preserves role outputs, verifier evidence, and works
     role: 'executor', validationCode: 'ARTIFACT_EVALUATION_DETAIL_MISSING', evaluationIndices: [1, 3] };
   const shaped = createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run, validationRejections: [rejection] }] });
   assert.deepEqual(shaped.measurements[0].validation_rejections, [rejection]);
+  const repairRejection = { ...rejection, validationCode: 'ARTIFACT_EVALUATION_REPAIR_DETAIL' };
+  assert.deepEqual(createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run,
+    validationRejections: [repairRejection] }] }).measurements[0].validation_rejections, [repairRejection]);
   for (const evaluationIndices of [[1, 1], [-1], [8], ['private']]) {
     assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run,
       validationRejections: [{ ...rejection, evaluationIndices }] }] }), /validation rejection/u);

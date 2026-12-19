@@ -10,10 +10,19 @@ export function appendElectronSmokeOutput(current, chunk) {
 export function summarizeGuiSmokeFailure(stderr) {
   if (typeof stderr !== 'string') throw new TypeError('Electron GUI smoke diagnostics must be text.');
   const lines = stderr.split(/\r?\n/u);
+  const localeCause = lines.find((line) => line.startsWith('Electron English locale smoke failed:'));
+  if (localeCause) return localeCause.slice(0, 1200);
+  const localeFailure = lines.find((line) => line.includes('Electron English locale smoke failed ('));
+  if (localeFailure) return localeFailure.slice(localeFailure.indexOf('Electron English locale smoke failed ('), 1200);
   const hiddenLocaleFailure = lines.find((line) => line.startsWith('Hidden locale zoom failed:'));
   if (hiddenLocaleFailure) return hiddenLocaleFailure.slice(0, 600);
   const failedChecks = lines.find((line) => line.includes('GUI smoke failed checks:'));
-  if (failedChecks) return failedChecks.slice(failedChecks.indexOf('GUI smoke failed checks:'), 1200);
+  if (failedChecks) {
+    const details = lines.filter((line) => line.startsWith('GUI smoke settings search:')
+      || line.startsWith('GUI smoke model settings:'));
+    return [failedChecks.slice(failedChecks.indexOf('GUI smoke failed checks:'), 1200),
+      ...details.map((line) => line.slice(0, 4000))].join('\n');
+  }
   const applicationFailure = lines.find((line) => line.includes('Error: Visible project operations did not reach'));
   if (applicationFailure) return applicationFailure.slice(applicationFailure.indexOf('Error: Visible project operations did not reach'), 1200);
   const smokeFailure = lines.find((line) => line.startsWith('Electron GUI smoke failed:'));

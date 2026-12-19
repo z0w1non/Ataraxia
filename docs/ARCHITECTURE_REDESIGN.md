@@ -1,5 +1,7 @@
 # Ataraxia アーキテクチャ再設計
 
+> 本書の旧改善記録 `IMP-001`〜`IMP-006` はアーキテクチャ再設計内の識別子である。GUI改善履歴と対話製品調査にも同番号がある。資料をまたぐ参照には資料名を添える。
+
 > PowerShell構成の評価と旧移行段階を含む設計記録である。現行の実装構成と製品仕様は[仕様](SPECIFICATION.md)および[Node.js移行対応表](NODEJS_MIGRATION_TRACEABILITY.md)を参照する。未完了作業は[統合開発計画](DEVELOPMENT_PLAN.md)で管理する。
 
 ## 目的

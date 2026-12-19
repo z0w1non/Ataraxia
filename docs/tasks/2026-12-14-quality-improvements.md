@@ -1,5 +1,7 @@
 # 資料・診断・画面品質の改善計画
 
+> この資料は個別作業の履歴である。未完了作業は[統合開発計画](../DEVELOPMENT_PLAN.md)で管理する。記載時点の状態を現行の完了根拠にしない。
+
 ## 目的と範囲
 
 既存の提案「資料の整理、ログ強化、デザイン改善、UX改善」を、受け入れ可能な作業単位に分けて実施する。製品要求や設計原則は変更しない。要求の正本は [`../REQUIREMENTS.md`](../REQUIREMENTS.md)、設計方針は [`../DESIGN_PRINCIPLES.md`](../DESIGN_PRINCIPLES.md)、現行動作は [`../SPECIFICATION.md`](../SPECIFICATION.md)、GUI確認の証拠は [`../GUI_OPERATION_VERIFICATION.md`](../GUI_OPERATION_VERIFICATION.md) とする。

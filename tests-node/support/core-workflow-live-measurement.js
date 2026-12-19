@@ -150,7 +150,7 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
             || ['expectedCount', 'actualCount', 'duplicateCount'].some((key) => item[key] !== undefined
               && (!Number.isSafeInteger(item[key]) || item[key] < 0))
             || (item.evaluationIndices !== undefined && (item.role !== 'executor'
-              || item.validationCode !== 'ARTIFACT_EVALUATION_DETAIL_MISSING' || !Array.isArray(item.evaluationIndices)
+              || !['ARTIFACT_EVALUATION_DETAIL_MISSING', 'ARTIFACT_EVALUATION_REPAIR_DETAIL'].includes(item.validationCode) || !Array.isArray(item.evaluationIndices)
               || !item.evaluationIndices.length || item.evaluationIndices.length > 8
               || new Set(item.evaluationIndices).size !== item.evaluationIndices.length
               || item.evaluationIndices.some((index) => !Number.isSafeInteger(index) || index < 0 || index >= 8)))

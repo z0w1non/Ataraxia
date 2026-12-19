@@ -16,8 +16,12 @@ export function inspectModelParameterMirror({ restore = true } = {}) {
     presence_penalty: 0.2, frequency_penalty: -0.2, repetition_penalty: 1.1, seed: 42, stop: 'SYNTHETIC_STOP_A\nSYNTHETIC_STOP_B' };
   let passed = false;
   let seedAutomaticSelected = false;
+  let invalidInputRejected = false;
   let restored = false;
   try {
+    write(fields[2], '');
+    invalidInputRejected = JSON.stringify(JSON.parse(mirror.value)) === JSON.stringify(originalMirror);
+    write(fields[2], original[2]);
     thinking.checked = false;
     thinking.dispatchEvent(new Event('change', { bubbles: true }));
     for (const name of names.slice(0, 8)) {
@@ -29,7 +33,7 @@ export function inspectModelParameterMirror({ restore = true } = {}) {
     seedAutomaticSelected = fields[8].value === '-1';
     for (let index = 0; index < names.length; index++) write(fields[index], values[names[index]]);
     const actual = JSON.parse(mirror.value);
-    passed = seedAutomaticSelected && names.slice(0, -1).every((name) => actual[name] === values[name])
+    passed = invalidInputRejected && seedAutomaticSelected && names.slice(0, -1).every((name) => actual[name] === values[name])
       && actual.stop?.join('|') === 'SYNTHETIC_STOP_A|SYNTHETIC_STOP_B';
   } finally {
     if (restore) {
@@ -41,5 +45,5 @@ export function inspectModelParameterMirror({ restore = true } = {}) {
         && names.every((name) => JSON.stringify(currentMirror[name]) === JSON.stringify(originalMirror[name]));
     }
   }
-  return { passed, seedAutomaticSelected, restored };
+  return { passed, seedAutomaticSelected, invalidInputRejected, restored };
 }

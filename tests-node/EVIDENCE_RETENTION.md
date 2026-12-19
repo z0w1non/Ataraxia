@@ -2,7 +2,7 @@
 
 ## 方針
 
-`tests-node/evidence/`はテスト実行中に結果を集める一時領域であり、リポジトリや通常のcheckoutには保持しない。現在のcheckoutにはディレクトリもファイルも存在しない。`npm test`、`npm run test:electron-node`、`npm run smoke:*`は実行時にこの領域を作成し、ローカルでは成功・失敗を問わず既知の生成物と空ディレクトリを終了時に削除する。利用者へは実行したsuite、終了状態、件数、失敗、未確認範囲を作業報告で提出する。Node suiteは個々のTAP行を端末へ大量出力せず、終了時に件数を要約する。失敗時はtest名とsource位置だけを証拠整理前に短く報告し、assertion本文は端末要約へ含めない。Electron同梱Node suiteも失敗batchと失敗test名を要約し、生TAP本文を端末へ流さない。
+`tests-node/evidence/`はテスト実行中に結果を集める一時領域であり、リポジトリや通常のcheckoutには保持しない。通常はディレクトリもファイルもGit管理対象に含めない。`npm test`、`npm run test:electron-node`、`npm run smoke:*`は実行時にこの領域を作成し、ローカルでは成功・失敗を問わず既知の生成物と空ディレクトリを終了時に削除する。利用者へは実行したsuite、終了状態、件数、失敗、未確認範囲を作業報告で提出する。Node suiteは個々のTAP行を端末へ大量出力せず、終了時に件数を要約する。失敗時はtest名とsource位置だけを証拠整理前に短く報告し、assertion本文は端末要約へ含めない。Electron同梱Node suiteも失敗batchと失敗test名を要約し、生TAP本文を端末へ流さない。
 
 動作を継続して確認する根拠は、pushとpull requestで反復されるテストsuiteと、そのrunごとの結果である。GitHub ActionsはWindows・macOS・Linuxの結果をWorkflow Artifactとして14日間提出・保持する。単発のローカル実行や一度限りの調査結果を、継続的な動作保証として扱わない。CI runが未実行、失敗、または未確認のOS・経路は合格扱いにしない。
 

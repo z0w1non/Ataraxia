@@ -8,6 +8,7 @@
 |---|---|
 | [`REQUIREMENTS.md`](REQUIREMENTS.md) | 製品に求める成果・制約・受け入れ条件を記すユーザー管理の正本。 |
 | [`SPECIFICATION.md`](SPECIFICATION.md) | 現在の製品動作と設定・データ形式を記す仕様。要求を具体化し、要求自体は追加・変更しない。 |
+| [`JSON_CONTRACTS.md`](JSON_CONTRACTS.md) | 技術仕様書の一部としてJSONの構造・制約・共通検証規則を定める。 |
 | [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md) | 実装・レビューで用いる設計原則。製品要求や具体的な動作仕様の代わりにはしない。 |
 | [ルートの `README.md`](../README.md) | 利用者向けの概要、導入、基本的な使い方。 |
 | [`AGENTS.md`](AGENTS.md) | 資料作成時の補足規則と、要求・仕様・設計資料の役割分担。 |
@@ -33,6 +34,7 @@
 | [`GUI_CONTROL_HIERARCHY.md`](GUI_CONTROL_HIERARCHY.md) | GUIのDOM親子関係とメニュー・ダイアログの配置関係。 |
 | [`UI_DESIGN_GUIDELINES.md`](UI_DESIGN_GUIDELINES.md) | 共有資源を使う際の配置・状態・操作の実務指針。 |
 | [`UI_DESIGN_AUDIT.json`](UI_DESIGN_AUDIT.json) | 画面と規則ごとの監査状態・証拠を機械処理する記録。 |
+| [`UI_AUDIT_REVIEW_GUIDE.md`](UI_AUDIT_REVIEW_GUIDE.md) | 監査証拠の確認順序と判定方法。 |
 | [`UI_AUDIT_REVIEW_GUIDE.md`](UI_AUDIT_REVIEW_GUIDE.md) | 監査証拠の確認順序と追加確認の範囲。 |
 
 ## 計画・調査
@@ -41,6 +43,9 @@
 |---|---|
 | [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) | 未完了作業の唯一の正本。優先順位、承認範囲、依存関係、進捗、受け入れ証拠を管理する。 |
 | [`DEVELOPMENT_EXECUTION_HISTORY.md`](DEVELOPMENT_EXECUTION_HISTORY.md) | 統合開発計画から分離した過去の状態と実施・検証記録。 |
+| [`DOCUMENT_INVENTORY.json`](DOCUMENT_INVENTORY.json) | 資料の責務、正本、参照元、更新時刻と同一内容の候補を記録した棚卸し。 |
+
+棚卸しは `node scripts/audit-document-inventory.js` で再生成する。更新時刻は走査時のファイル時刻を示す。参照は相対Markdownリンクと明示パスを対象とし、動的参照や意味的な重複は読取レビューで確認する。
 
 既存の計画書は実装・測定の経緯を保持する履歴資料である。残件が現行でも有効な場合は、開始前に再監査して統合開発計画へ移す。
 
@@ -50,6 +55,7 @@
 |---|---|
 | [`LOCAL_AGENT_FRONTEND_RESEARCH.md`](LOCAL_AGENT_FRONTEND_RESEARCH.md) | ローカルエージェント対話フロントエンドの調査・適合判断・計画。 |
 | [`LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md`](LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md) | SillyTavern以外の製品調査と機能導入候補の記録。 |
+| [`LOCAL_AGENT_FRONTEND_HISTORY.md`](LOCAL_AGENT_FRONTEND_HISTORY.md) | 両調査の詳細な判断・実施証拠。現在の残作業は統合開発計画で管理する。 |
 | [`CORE_COMPLEX_QUERY_PLAN.md`](CORE_COMPLEX_QUERY_PLAN.md) | 複雑な依頼に対するCoreの測定方法と履歴。 |
 | [`CORE_RELIABILITY_PLAN.md`](CORE_RELIABILITY_PLAN.md) | Coreの評価条件と測定結果の履歴。 |
 | [`CORE_RELIABILITY_HISTORY.md`](CORE_RELIABILITY_HISTORY.md) | Core評価の実施履歴と測定結果。 |
@@ -74,6 +80,8 @@
 | [`RAG_RETRIEVAL_REVIEW.md`](RAG_RETRIEVAL_REVIEW.md) | RAG検索集合の読取レビューと評価上の制約。 |
 
 検証記録は記載された環境・日時・範囲に対する証拠として読む。過去の成功や阻害記録だけから、現在の状態や後続操作の許可を推定しない。
+
+`runtime/` の証拠パスは実行環境に依存する。履歴では識別用の文字列として記録し、Gitの取得だけで実体を参照できるとは扱わない。証拠の再確認時はファイルの存在と対象実行を照合する。
 
 ## 知見・制約・ライセンス
 

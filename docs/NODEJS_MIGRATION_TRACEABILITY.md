@@ -115,17 +115,17 @@ MIG-10のsnapshot移植として、Application StoreにSession workspaceの走�
 
 | 現行suite ID | 移行段階 | 置換後の確認 |
 |---|---|---|
-| `all` | MIG-19 | Node.js標準testおよび分離したIntegration全件を選択し、失敗を集約する |
-| `local-model` | MIG-13、MIG-16、MIG-17 | Fake local API、Tokenizer、audio/image、process adapter testsと実モデルE2E |
-| `workflow` | MIG-11、MIG-12 | Core contract、role execution、Harness、restore side-effects |
-| `conversation` | MIG-10、MIG-14 | persistence/application、branch、candidate、UI操作と表示値 |
-| `workspace` | MIG-12 | traversal/hash/reparse、attachment、knowledge、transaction/rollback |
-| `presentation` | MIG-14～MIG-17 | DOM操作・ARIA/UI Automation・Renderer IPC、focus/theme/dialogとOS別GUI smoke |
-| `settings` | MIG-09、MIG-13、MIG-14、MIG-17 | JSON validation、profile isolation、storage、credentials/platform adapter |
-| `prompts` | MIG-11、MIG-15 | role system prompt、macro、input projection、import/editor flows |
-| `test-infrastructure` | MIG-07、MIG-19 | suite catalog、feature traceability、runner isolation、process/network gating |
-| `startup` | MIG-08、MIG-18 | Electron main startup, config resolution, logs, package launch on each target OS |
-| `documentation` | MIG-19 | README/spec/design/knowledge links, feature coverage evidence and unsupported scopes |
+| `all` | MIG-19 | Node.js標準テストと分離した統合テストの全件を選択し、失敗を集約する |
+| `local-model` | MIG-13、MIG-16、MIG-17 | 偽ローカルAPI、Tokenizer、音声・画像、プロセスAdapterのテストと実モデルE2E |
+| `workflow` | MIG-11、MIG-12 | Core契約、ロール実行、Harness、復元時の副作用 |
+| `conversation` | MIG-10、MIG-14 | 永続化・Application、分岐、回答候補、GUI操作と表示値 |
+| `workspace` | MIG-12 | パストラバーサル・ハッシュ・再解析ポイント、添付、知識、取引処理・ロールバック |
+| `presentation` | MIG-14～MIG-17 | DOM操作・ARIA/UI Automation・Renderer IPC、フォーカス・テーマ・ダイアログとOS別GUIスモーク |
+| `settings` | MIG-09、MIG-13、MIG-14、MIG-17 | JSON検証、プロファイル分離、保存、資格情報のPlatform Adapter |
+| `prompts` | MIG-11、MIG-15 | ロールのシステムプロンプト、マクロ、入力投影、取込み・編集 |
+| `test-infrastructure` | MIG-07、MIG-19 | スイート一覧、機能対応、実行分離、プロセス・通信の制御 |
+| `startup` | MIG-08、MIG-18 | Electron Main起動、設定解決、ログ、対象OSごとの配布物起動 |
+| `documentation` | MIG-19 | README・仕様・設計・知見のリンク、機能網羅の証拠、非対応範囲 |
 
 現在のテスト名とpatternを一件も落とさずにこの移行先へ割り当てる。旧PowerShellテスト名を新Nodeテストへ変換する途中で同じ振る舞いに複数名がある場合は、出典名を別名として残して一つの検証契約へまとめる。
 

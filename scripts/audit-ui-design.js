@@ -174,6 +174,9 @@ export function inspectUiStyleContracts(css) {
   const declares = (selector, property, value) => declaration(selector, property)?.startsWith(value) === true;
   return [
     { rule: 'icon-button-border', passed: /^0(?:\s*!important)?$/u.test(declaration('button.ui-button.icon-button', 'border') ?? '') },
+    { rule: 'conversation-icon-transparency', passed:
+      declaration('#conversation-panel button.ui-button.icon-button:not(:hover):not(:active)', 'background') === 'transparent'
+      && declares('#conversation-panel button.ui-button.icon-button:not(:hover):not(:active):not(:disabled)', 'color', 'var(--primary-text') },
     { rule: 'settings-search-sticky', passed: declaration('#settings-search-area', 'position') === 'sticky'
       && declaration('#settings-search-area', 'top') === '0' },
     { rule: 'project-row-hover', passed: declares('.project-row:hover', 'background', 'var(--icon-hover')

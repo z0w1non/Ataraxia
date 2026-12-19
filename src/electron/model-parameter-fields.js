@@ -1,4 +1,4 @@
-import { MODEL_REQUEST_PARAMETER_RULES } from '../domain/model-request-parameters.js';
+import { MODEL_REQUEST_PARAMETER_RULES, validateModelRequestParameters } from '../domain/model-request-parameters.js';
 import { createUiControlElement } from './ui-control-catalog.js';
 
 const fields = Object.freeze([
@@ -76,10 +76,13 @@ export function createModelParameterFields({ document, grid, stopInput, translat
   }
   function read(base = preservedParameters) {
     const values = { ...base };
-    for (const [name, entry] of controls) values[name] = Number(entry.input.value);
+    for (const [name, entry] of controls) {
+      if (String(entry.input.value).trim() === '') throw new RangeError('Model parameter is empty: ' + name);
+      values[name] = Number(entry.input.value);
+    }
     values.stop = stopInput.value.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
-    preservedParameters = { ...values };
-    return values;
+    preservedParameters = validateModelRequestParameters(values);
+    return { ...preservedParameters };
   }
   return Object.freeze({ render, read, controls });
 }

@@ -106,6 +106,8 @@ test('UI監査は根拠のない適合と重複規則を拒否する', () => {
 
 test('UI監査は共有CSSのアイコン枠と設定検索の固定領域を検査する', () => {
   const css = 'button.ui-button.icon-button { border: 0; padding: 0; } #settings-search-area { position: sticky; top: 0; }'
+    + ' #conversation-panel button.ui-button.icon-button:not(:hover):not(:active) { background: transparent; }'
+    + ' #conversation-panel button.ui-button.icon-button:not(:hover):not(:active):not(:disabled) { color: var(--primary-text); }'
     + ' .project-row:hover { background: var(--icon-hover); } .project-row .project-accordion-trigger:hover { background: transparent; }'
     + ' .project-row .project-actions-trigger { opacity: 0; } .project-row:hover .project-actions-trigger { opacity: 1; }'
     + ' textarea.ui-textarea { background: var(--drawer); color: var(--primary-text); }';
@@ -123,6 +125,17 @@ test('CSS宣言の監査はコメントや別セレクターの偽の適合を�
   const checks = inspectUiStyleContracts(css);
   assert.equal(checks.find((check) => check.rule === 'icon-button-border').passed, false);
   assert.equal(checks.find((check) => check.rule === 'settings-search-sticky').passed, false);
+});
+
+test('会話アイコンの通常背景と有効時の前景は実際の対象宣言を監査する', () => {
+  const normal = '#conversation-panel button.ui-button.icon-button:not(:hover):not(:active)';
+  const enabled = normal + ':not(:disabled)';
+  const css = normal + ' { background: transparent; } ' + enabled + ' { color: var(--primary-text); }';
+  const check = (source) => inspectUiStyleContracts(source).find((item) => item.rule === 'conversation-icon-transparency')?.passed;
+  assert.equal(check(css), true);
+  assert.equal(check(css.replace('background: transparent', 'background: red')), false);
+  assert.equal(check(css.replace('var(--primary-text)', 'black')), false);
+  assert.equal(check('/* ' + css + ' */'), false);
 });
 
 test('同じセレクターの後続宣言による変更も検出する', () => {

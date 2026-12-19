@@ -2,7 +2,7 @@
 
 旧PowerShell/WPF suiteは対象に応じて3段階で実行します。通常の旧単体テストは外部AIサービス、WPF、GUI実行ファイルを起動せず、WPFアセンブリもロードしません。画面非依存のモデル・ユースケースをFake Adapterと抽象Port経由で検証します。
 
-## Electron移行用Node.jsテスト
+## Electron版Node.jsテスト
 
 ### 実モデルCore Workflow E2E
 

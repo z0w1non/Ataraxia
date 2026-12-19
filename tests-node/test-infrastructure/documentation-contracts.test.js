@@ -1,8 +1,92 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access, readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
+
+test('資料の相対リンクと見出し参照は実在する対象へ到達する', async () => {
+  const root = new URL('../../', import.meta.url);
+  const documents = ['AGENTS.md', 'README.md', 'tests/README.md', 'tests-node/EVIDENCE_RETENTION.md',
+    'tests/data/core-review-candidates/replacement-review-notes-2026-12.md'];
+  async function collect(directory) {
+    for (const entry of await readdir(new URL(directory + '/', root), { withFileTypes: true })) {
+      const file = directory + '/' + entry.name;
+      if (entry.isDirectory()) await collect(file);
+      else if (entry.isFile() && file.endsWith('.md')) documents.push(file);
+    }
+  }
+  await collect('docs');
+  const anchors = new Map();
+  const links = [];
+  for (const file of documents) {
+    const headings = new Set();
+    const counts = new Map();
+    let fenced = false;
+    for (const [index, line] of (await read(file)).split(/\r?\n/u).entries()) {
+      if (/^\s*(?:\u0060{3}|~{3})/u.test(line)) { fenced = !fenced; continue; }
+      if (fenced) continue;
+      assert.doesNotMatch(line, /\]\(\.\.\/runtime\//u, file + ':' + (index + 1) + ' 実行環境の証拠はパスとして記録する');
+      const heading = /^#{1,6} (.+?)\s*#*\s*$/u.exec(line);
+      if (heading) {
+        const slug = heading[1].toLowerCase().replace(/<[^>]*>/gu, '')
+          .replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '').replaceAll(' ', '-');
+        const count = counts.get(slug) ?? 0;
+        counts.set(slug, count + 1);
+        headings.add(count ? slug + '-' + count : slug);
+      }
+      for (const match of line.matchAll(/\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)/gu)) {
+        if (!/^(?:https?:|mailto:|data:)/iu.test(match[1])) links.push({ file, line: index + 1, href: match[1] });
+      }
+    }
+    anchors.set(file, headings);
+  }
+  for (const { file, line, href } of links) {
+    const [location, fragment] = href.split('#');
+    const target = location ? path.posix.normalize(path.posix.join(path.posix.dirname(file), decodeURIComponent(location))) : file;
+    await access(new URL(target, root)).catch(() => assert.fail(file + ':' + line + ' ' + href));
+    if (fragment && anchors.has(target)) {
+      assert.ok(anchors.get(target).has(decodeURIComponent(fragment)), file + ':' + line + ' ' + href);
+    }
+  }
+});
+
+test('改善IDは出典ごとの一覧で重複せず、同番号の資料境界を明記する', async () => {
+  for (const file of ['docs/ARCHITECTURE_REDESIGN.md', 'docs/ELECTRON_GUI_IMPROVEMENT_HISTORY.md',
+    'docs/LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md']) {
+    const content = await read(file);
+    const ids = [...content.matchAll(/^\| (IMP-\d{3}) \|/gmu)].map((match) => match[1]);
+    assert.ok(ids.length > 0, file);
+    assert.equal(new Set(ids).size, ids.length, file);
+    assert.match(content, /資料をまたぐ参照には資料名/u, file);
+  }
+});
+
+test('有効な要求は仕様の対応表に一度ずつ現れ、安定IDの正本に重複がない', async () => {
+  const sources = [
+    ['docs/REQUIREMENTS.md', /^\| (REQ-\d{3}) \|/gmu],
+    ['docs/DESIGN_PRINCIPLES.md', /^### (POL-\d{3}) /gmu],
+    ['docs/ENGINEERING_KNOWLEDGE.md', /^\| (KNW-\d{3}) \|/gmu],
+    ['docs/ARCHITECTURE_REDESIGN.md', /^\| (MIG-\d{2}) \|/gmu],
+    ['docs/ARCHITECTURE_REDESIGN.md', /^\| (IMP-\d{3}) \|/gmu],
+  ];
+  for (const [file, pattern] of sources) {
+    const ids = [...(await read(file)).matchAll(pattern)].map((match) => match[1]);
+    assert.ok(ids.length > 0, file);
+    assert.equal(new Set(ids).size, ids.length, file);
+  }
+  const requirements = await read('docs/REQUIREMENTS.md');
+  const specification = await read('docs/SPECIFICATION.md');
+  const correspondence = specification.split('## 要求と機能仕様の対応')[1];
+  assert.ok(correspondence);
+  const active = [...requirements.matchAll(/^\| (REQ-\d{3}) \|[^|]+\|([^|]+)\|/gmu)]
+    .filter((match) => match[2].trim() !== '廃止').map((match) => match[1]);
+  const mapped = [...correspondence.matchAll(/^\| (REQ-\d{3}) \|/gmu)].map((match) => match[1]);
+  assert.deepEqual(mapped.sort(), active.sort());
+  const catalog = await read('docs/JSON_CONTRACTS.md');
+  assert.match(specification, /\]\(JSON_CONTRACTS\.md\)/u);
+  assert.match(catalog, /^## 共通検証規則とサイズ\r?$/mu);
+});
 
 test('宣言的要求と機能仕様は要求IDを介して成果と手順を分離する', async () => {
   const [requirements, specification] = await Promise.all([
@@ -16,6 +100,20 @@ test('宣言的要求と機能仕様は要求IDを介して成果と手順を分
   const section = specification.split('### 開発要求の適用手順')[1].split(/\r?\n###? /u)[0];
   for (const id of ['REQ-008', 'REQ-009', 'REQ-010']) assert.ok(section.includes(id), id);
   assert.match(section, /Pimpl/u);
+});
+
+test('要求対応表の各参照は仕様本文の見出しへ解決できる', async () => {
+  const specification = await read('docs/SPECIFICATION.md');
+  const section = specification.split('## 要求と機能仕様の対応')[1].split(/\r?\n## /u)[0];
+  const slug = (title) => title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '').replaceAll(' ', '-');
+  const headings = new Set([...specification.matchAll(/^#{2,3} ([^\r\n]+)\r?$/gmu)].map((match) => slug(match[1])));
+  const rows = section.split(/\r?\n/u).filter((line) => /^\| REQ-\d{3} \|/u.test(line));
+  assert.ok(rows.length > 0);
+  for (const row of rows) {
+    const links = [...row.matchAll(/\]\(#([^)]*)\)/gu)].map((match) => match[1]);
+    assert.ok(links.length > 0, row);
+    for (const link of links) assert.ok(headings.has(link), row);
+  }
 });
 
 test('資料索引は現行資料と個別作業の履歴を案内する', async () => {
@@ -130,6 +228,15 @@ test('設計方針はアイコンと文字ラベルの使い分けを定義す�
   assert.match(design, /assets\/ui-icons\//u);
   assert.match(instructions, /会話パネルの操作は可能な限りアイコン単独を優先/u);
   assert.match(instructions, /共通ツールチップとアクセシブルな名前/u);
+});
+
+test('会話アイコンの通常背景は設計方針とGUI指針で透過に統一する', async () => {
+  const [design, guidelines] = await Promise.all([
+    read('docs/DESIGN_PRINCIPLES.md'), read('docs/UI_DESIGN_GUIDELINES.md'),
+  ]);
+  const policy = design.split('### POL-012 ')[1].split('### POL-013 ')[0];
+  assert.match(policy, /会話パネル.*アイコンボタン.*通常時.*背景.*透過/u);
+  assert.match(guidelines, /会話パネル.*アイコンボタン.*通常時.*背景.*透過/u);
 });
 
 test('設計方針はGUI操作の最終状態までヘッドレスで検証する', async () => {

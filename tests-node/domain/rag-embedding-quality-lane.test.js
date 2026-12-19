@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readEmbeddingQualityProfile, runEmbeddingQualityLane, runDevelopmentThresholdDiagnostic,
+import { verifyEmbeddingModelFile, readEmbeddingQualityProfile, runEmbeddingQualityLane, runDevelopmentThresholdDiagnostic,
   runDevelopmentHybridThresholdDiagnostic } from '../../scripts/evaluate-rag-embeddings.js';
+
+test('埋め込みモデルのファイルハッシュ不一致を通信前に拒否する', async () => {
+  const path = process.platform === 'win32' ? 'C:\\models\\test.gguf' : '/models/test.gguf';
+  const expected = 'a'.repeat(64);
+  assert.equal(await verifyEmbeddingModelFile(path, expected, async () => expected), true);
+  await assert.rejects(verifyEmbeddingModelFile(path, expected, async () => 'b'.repeat(64)), /hash mismatch/u);
+  await assert.rejects(verifyEmbeddingModelFile('relative.gguf', expected, async () => expected), /absolute/u);
+});
 
 test('統合閾値診断は実検索を比較し埋め込みを質問ごとに一度だけ計算する', async () => {
   const profile = readEmbeddingQualityProfile({ ATARAXIA_EMBEDDING_MODEL_ID: 'test',

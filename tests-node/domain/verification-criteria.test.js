@@ -1,8 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getVerificationCriteria, checkVerificationEvidence, getRequestedEvaluationItems } from '../../src/domain/verification-criteria.js';
+import { getVerificationCriteria, checkVerificationEvidence, getRequestedEvaluationItems, hasRequestedEvaluationDetail } from '../../src/domain/verification-criteria.js';
 import { createVerifierOutputSchema, normalizeVerifierCriterionEvidence } from '../../src/domain/verifier-output-schema.js';
 import { assertJsonSchema } from '../../src/domain/json-schema-validation.js';
+
+test('評価対象の具体物と確認操作は同じ文に必要である', () => {
+  assert.equal(hasRequestedEvaluationDetail('既存データ', '認証情報は重要です。確認が必要です。'), false);
+  assert.equal(hasRequestedEvaluationDetail('依存関係', '外部APIとの接続を検証する。'), true);
+  assert.equal(hasRequestedEvaluationDetail('依存関係', '外部APIの仕様は未確認です。'), false);
+  assert.equal(hasRequestedEvaluationDetail('運用影響', '監視手順の更新要否を確認する。'), true);
+  assert.equal(hasRequestedEvaluationDetail('既存データ', '利用者IDと公開鍵の対応を照合する。'), true);
+  assert.equal(hasRequestedEvaluationDetail('既存データ', 'ユーザーIDと公開鍵の対応を照合する。'), true);
+});
 
 test('日本語の感嘆符と疑問符の後も独立した依頼条件として検証する', () => {
   const criteria = getVerificationCriteria([], { goal: '原因は何ですか？修正してください！検証してください。' });

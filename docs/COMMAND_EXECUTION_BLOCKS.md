@@ -34,7 +34,7 @@
 | 拒否理由 | 保存済み記録からは、制限付き実行環境で子プロセスのloopback通信が許可されなかったことが分かる。個々のコマンドに対する完全な拒否文、OS error code、自動レビュー結果は未記録。自動レビューが拒否した事例としては分類しない |
 | 経緯と解決 | 並列実行の一部失敗後、制限付き逐次実行でもloopback要求の失敗を確認。その後のloopback通信が成功した逐次実行でCore無効、Reporter継続、非Reporter失敗回復、明示添付の4件が成功。合成プロジェクトは終了後に削除された。環境条件の変更内容・変更者・判断根拠は保存されていないため、この成功を許可済みの前例や再実行経路として扱わない |
 | 承認情報 | 既存の承認機構による個別判断の有無、判断者、適用範囲は未記録。製品のHarness許可リスト変更は証拠で確認されていない |
-| 証拠 | [`current-validation-20261205-4e1d7f668f064fa0a5fb5c5ae6ff14a6.json`](../runtime/local-agent-frontend/current-validation-20261205-4e1d7f668f064fa0a5fb5c5ae6ff14a6.json) の `retry_history` と `process_e2e`。試行ごとの標準出力・完全argv・正確な拒否文はこのartifactに含まれない |
+| 証拠 | `current-validation-20261205-4e1d7f668f064fa0a5fb5c5ae6ff14a6.json` `runtime/local-agent-frontend/current-validation-20261205-4e1d7f668f064fa0a5fb5c5ae6ff14a6.json` の `retry_history` と `process_e2e`。試行ごとの標準出力・完全argv・正確な拒否文はこのartifactに含まれない |
 
 ### CMD-BLOCK-0002: スナップショットテスト内のJunction作成拒否
 

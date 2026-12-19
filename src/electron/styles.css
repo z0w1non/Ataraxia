@@ -98,6 +98,12 @@ button.ui-button.icon-button-standard-tone:active { background: var(--panel, #30
 button.ui-button.icon-button { border: 0; padding: 0; }
 button.ui-button.icon-button:hover { background: var(--icon-hover, #323232); }
 
+/* 会話内のアイコンは通常時にパネルの背景を見せる。 */
+#conversation-panel button.ui-button.icon-button:not(:hover):not(:active) { background: transparent; }
+#conversation-panel button.ui-button.icon-button:not(:hover):not(:active):not(:disabled) {
+  color: var(--primary-text, #f5f5f5);
+}
+
 input.ui-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 select.ui-select {
   border-radius: var(--control-radius);

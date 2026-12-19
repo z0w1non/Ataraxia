@@ -388,8 +388,17 @@ const modelThinkingEnabled = document.querySelector('#model-thinking-enabled');
 const modelRequestParameters = document.querySelector('#model-request-parameters');
 function readModelParameterValues() { return modelParameterFields.read(JSON.parse(modelRequestParameters.value || '{}')); }
 const modelParameterEditor = createModelParameterEditorState();
+let modelParameterInputValid = true;
 function syncModelParameterValues() {
-  const values = modelParameterFields.read();
+  let values;
+  try {
+    values = modelParameterFields.read();
+    modelParameterInputValid = true;
+  } catch {
+    modelParameterInputValid = false;
+    updateModelParameterPresetActions();
+    return;
+  }
   modelRequestParameters.value = JSON.stringify(values);
   modelParameterEditor.change(values);
   updateModelParameterPresetActions();
@@ -4003,6 +4012,7 @@ function renderModelSettings(settings, preferredManagerId = modelProfileManageSe
     modelProfileSelect.value = settings.active_connection_profile_id;
     modelThinkingEnabled.checked = settings.thinking_enabled;
     modelParameterFields.render(settings.request_parameters);
+    modelParameterInputValid = true;
     modelParameterEditor.finishLoad(modelParameterFields.read(),
       modelParameterPresetCatalog.presets.find((preset) => preset.id === modelParameterPresetCatalog.active_preset_id));
     modelRequestParameters.value = JSON.stringify(settings.request_parameters, null, 2);
@@ -4106,7 +4116,7 @@ koboldCppEmbeddingModelSelect.addEventListener('click', () => selectKoboldCppMod
 
 function updateModelParameterPresetActions(catalog = modelParameterPresetCatalog) {
   const selected = catalog.presets.find((preset) => preset.id === modelParameterPresetSelect.value);
-  modelParameterPresetSave.disabled = !selected || !modelParameterEditor.canOverwrite(selected.id);
+  modelParameterPresetSave.disabled = !modelParameterInputValid || !selected || !modelParameterEditor.canOverwrite(selected.id);
   modelParameterPresetRename.disabled = !selected || selected.origin !== 'user';
   modelParameterPresetDelete.disabled = !selected || selected.origin !== 'user';
 }

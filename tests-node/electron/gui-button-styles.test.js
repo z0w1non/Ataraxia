@@ -88,6 +88,16 @@ test('設定と回答の続きボタンは共通の無効ボタン配色を使�
     '共通トーンが無効時の意味色を上書きしない');
 });
 
+test('会話のアイコンボタンは通常時に背景を透過し、操作時の色を維持する', () => {
+  const normal = declarations('#conversation-panel button.icon-button:not(:hover):not(:active)');
+  assert.match(normal, /background:\s*transparent\s*;/u);
+  const enabled = declarations('#conversation-panel button.icon-button:not(:hover):not(:active):not(:disabled)');
+  assert.match(enabled, /color:\s*var\(--primary-text/u);
+  assert.match(declarations('button.icon-button:hover'), /background:\s*var\(--icon-hover/u);
+  assert.match(declarations('button:active'), /background:\s*var\(--panel/u);
+  assert.match(declarationsContaining('button:disabled,'), /background:\s*transparent/u);
+});
+
 test('select本体と選択肢は共有テーマの通常・hover・選択・無効状態を持つ', async () => {
   const selectHover = declarations('select:hover');
   assert.match(selectHover, /background:\s*var\(--icon-hover/u);

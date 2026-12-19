@@ -76,4 +76,10 @@ test('GUIの全数値欄と停止文字列が編集後に同じ値へ往復す�
   };
   fields.render(values);
   assert.deepEqual(fields.read(), values);
+  for (const invalid of ['', ' ', 'NaN', '-0.01', '2.01', '0.001']) {
+    fields.controls.get('temperature').input.value = invalid;
+    assert.throws(() => fields.read(), undefined, `不正な数値 ${JSON.stringify(invalid)} を保存しない`);
+  }
+  fields.render(values);
+  assert.deepEqual(fields.read(), values, '再入力後は元の値を保持する');
 });

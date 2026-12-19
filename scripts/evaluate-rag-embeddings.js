@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
@@ -8,6 +10,20 @@ import { findWorkspaceReferenceChunksWithEmbeddings } from '../src/domain/worksp
 import { createWorkspaceEmbeddingPort } from '../src/platform/workspace-embedding-port.js';
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
+
+async function hashModelFile(file) {
+  const digest = createHash('sha256');
+  for await (const chunk of createReadStream(file)) digest.update(chunk);
+  return digest.digest('hex');
+}
+
+export async function verifyEmbeddingModelFile(file, expected, hashFile = hashModelFile) {
+  if (typeof file !== 'string' || !path.isAbsolute(file) || !/^[a-f0-9]{64}$/u.test(expected ?? '')) {
+    throw new TypeError('An absolute model path and SHA-256 are required.');
+  }
+  if (await hashFile(file) !== expected) throw new Error('Embedding model hash mismatch.');
+  return true;
+}
 
 export function readEmbeddingQualityProfile(env) {
   const id = env.ATARAXIA_EMBEDDING_MODEL_ID;
@@ -122,12 +138,16 @@ export async function runEmbeddingQualityLane({ profile, splits = ['development'
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const profile = readEmbeddingQualityProfile(process.env);
+    const modelFile = process.env.ATARAXIA_EMBEDDING_MODEL_FILE;
+    const fileVerified = modelFile !== undefined
+      ? await verifyEmbeddingModelFile(modelFile, profile.identity_sha256) : false;
     const port = createWorkspaceEmbeddingPort();
     const args = process.argv.slice(2);
     if (args.length > 1 || args.some((arg) => !['--hybrid', '--diagnose', '--diagnose-hybrid'].includes(arg))) throw new TypeError('Unknown evaluation option.');
     const report = args.includes('--diagnose') ? await runDevelopmentThresholdDiagnostic({ profile, embed: port })
       : args.includes('--diagnose-hybrid') ? await runDevelopmentHybridThresholdDiagnostic({ profile, embed: port })
       : await runEmbeddingQualityLane({ profile, embed: port, mode: args.includes('--hybrid') ? 'hybrid' : 'embeddings' });
+    report.model.file_hash_verified = fileVerified;
     console.log(JSON.stringify(report, null, 2));
   } catch (error) {
     console.error(JSON.stringify({ schema_version: 1, result: 'failed', error: error.message }));

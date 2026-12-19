@@ -67,19 +67,36 @@ export function requiresFailureHandling(item) {
   return typeof item === 'string' && /エラー処理|異常時の処理|失敗時の処理|error handling/iu.test(item);
 }
 
-// 明示された評価項目について、対象と確認操作の両方が記述されているかを調べる。
-export function hasRequestedEvaluationDetail(item, text) {
-  if (typeof item !== 'string' || typeof text !== 'string') return false;
-  const checks = [
-    [/^(?:既存データ|認証データ|existing data)$/iu, /認証情報|登録情報|利用者ID|資格情報|記録|レコード|識別子|credentials?|records?|identit(?:y|ies)/iu,
-      /照合|対応|整合|移行|保持|変換|確認|検証|check|map|integrity|migrat|retain|validat/iu],
+const evaluationDetailChecks = [
+    [/^(?:既存データ|認証データ|existing data)$/iu, /認証情報|登録情報|利用者ID|ユーザ(?:ー)?ID|資格情報|公開鍵|パスワード|記録|レコード|識別子|credentials?|records?|identit(?:y|ies)|public keys?|passwords?/iu,
+      /照合|対応付|紐付|紐づ|整合性を確認|移行を検証|保持を確認|変換を確認|確認|検証|check|map|validat/iu],
     [/^(?:依存関係|dependencies|dependency)$/iu, /基盤|サービス|API|システム|プロバイダー|接続先|連携先|provider|service|system|interface|database/iu,
       /確認|検証|接続|連携|試験|check|test|validat|connect|integrat/iu],
     [/^(?:運用影響|operational impact|operational workflow)$/iu, /監視|窓口|サポート|保守|運用手順|monitor|support|runbook|operations/iu,
-      /確認|検証|更新|整備|追加|周知|増加|必要|check|review|updat|monitor|support|require/iu],
+      /確認|検証|更新|整備|追加|周知|準備|増加|必要|check|review|updat|monitor|support|require|prepar/iu],
+];
+
+// 評価対象の具体物と確認操作を同じ文に含める。
+export function hasRequestedEvaluationDetail(item, text) {
+  if (typeof item !== 'string' || typeof text !== 'string') return false;
+  const check = evaluationDetailChecks.find(([name]) => name.test(item));
+  return !check || text.split(/[。！？\n]|(?<=[.!?])\s+/u)
+    .some((sentence) => check[1].test(sentence)
+      && check[2].test(sentence.replace(/未確認|未検証|未評価|unverified|unchecked/giu, '')));
+}
+
+export function getEvaluationDetailGuidance(item) {
+  if (typeof item !== 'string') return null;
+  const index = evaluationDetailChecks.findIndex(([name]) => name.test(item));
+  const guidance = [
+    ['assessmentの最初の文に、利用者ID・資格情報などの記録と対応関係の照合方法を記す。未提供の証拠を確認済みとしない。',
+      'In the first assessment sentence name the records and the mapping or integrity check. Do not claim missing evidence was verified.'],
+    ['assessmentの最初の文に、依存するAPI・サービスなどと接続または連携の確認方法を記す。未確認の仕様を断定しない。',
+      'In the first assessment sentence name the dependent system, service or interface and how to check integration. Mark unknowns as unverified.'],
+    ['assessmentの最初の文に、監視・サポート・運用手順と確認または更新が必要な内容を記す。未確認事項を断定しない。',
+      'In the first assessment sentence identify monitoring, support or runbook impact and the checks or updates needed. Do not assert unverified changes.'],
   ];
-  const check = checks.find(([name]) => name.test(item));
-  return !check || (check[1].test(text) && check[2].test(text));
+  return index < 0 ? null : guidance[index][/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(item) ? 0 : 1];
 }
 
 export function getFailureHandlingSubject(item) {

@@ -107,6 +107,7 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     if (collectChildProcessImports(await readFile(path.join(repositoryRoot, file), 'utf8')).length) found.push(file);
   }
   const owners = [
+    ['scripts/audit-document-inventory.js', 'tests-node/test-infrastructure/document-inventory.test.js', '資料の責務と正本を分類し、未分類を完了扱いにしない'],
     ['src/platform/background-process-spawn.js', 'tests-node/platform/background-process-spawn.test.js', 'POSIXの起動はWindows専用ランチャーを取得せず標準のプロセス起動を使う'],
     ['src/platform/windows-hidden-console-spawn.js', 'tests-node/platform/windows-hidden-console-spawn.test.js', 'Windowsではコンソール保持用ランチャーへ引数と標準入出力をそのまま渡す'],
     ['src/platform/windows-hidden-console-launcher-build.js', 'tests-node/platform/windows-hidden-console-spawn.test.js', 'Windowsランチャービルドは不正な出力先を拒否する'],
@@ -133,6 +134,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['scripts/audit-document-inventory.js', 'test-infrastructure/document-inventory', '相対リンクと明示パスの参照を正規化し、重複資料を抽出する'],
     ['src/platform/windows-hidden-console-launcher-build.js', 'platform/windows-hidden-console-spawn', 'Windowsランチャービルドは不正な出力先を拒否する'],
     ['scripts/aggregate-core-measurements.js', 'domain/core-measurement-aggregation', 'Core測定集計CLIは入力を集計し不正なJSONを失敗として返す'],
     ['scripts/ataraxia-cli.js', 'application/cli-session-integration', 'Node CLI creates a real project/session through existing stores and preserves the task contract'],
@@ -367,7 +369,10 @@ test('DomainとApplicationのruntime-global依存を検出し、現行sourceで�
     { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
   const violations = [];
   for (const file of files) {
-    for (const boundary of collectRuntimeGlobalBoundaries(await readFile(path.join(repositoryRoot, file), 'utf8'))) {
+    const source = await readFile(path.join(repositoryRoot, file), 'utf8');
+    for (const boundary of [...collectRuntimeGlobalBoundaries(source),
+      ...collectFileSystemImports(source).map((kind) => 'filesystem:' + kind),
+      ...collectChildProcessImports(source).map((kind) => 'child_process:' + kind)]) {
       violations.push(`${file}:${boundary}`);
     }
   }

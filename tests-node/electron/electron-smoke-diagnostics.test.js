@@ -32,6 +32,23 @@ test('runtime smoke minimizes its window after recording visibility and restores
     '実Window managerがあるWindows/macOSでは最小化失敗を通さないでください');
 });
 
+test('配布GUIの英語検査失敗は段階ログより原因を優先して報告する', () => {
+  const stderr = 'Error: Electron English locale smoke failed (exit=1, signal=none).\n'
+    + 'GUI locale stage: project deletion\nElectron English locale smoke failed: rename did not complete\nstack';
+  assert.equal(summarizeGuiSmokeFailure(stderr),
+    'Electron English locale smoke failed: rename did not complete');
+  assert.equal(summarizeGuiSmokeFailure('Error: Electron English locale smoke failed (exit=1, signal=none).\nstack'),
+    'Electron English locale smoke failed (exit=1, signal=none).');
+});
+
+test('配布GUIの失敗項目には対応する設定診断を添える', () => {
+  const stderr = 'GUI smoke failed checks: settingsSearchWorks, modelSettingsSaved\n'
+    + 'GUI smoke settings search: {"failures":["modelOpened"]}\n'
+    + 'GUI smoke model settings: {"saved":false}\nGUI smoke unrelated: noise';
+  assert.equal(summarizeGuiSmokeFailure(stderr), 'GUI smoke failed checks: settingsSearchWorks, modelSettingsSaved\n'
+    + 'GUI smoke settings search: {"failures":["modelOpened"]}\nGUI smoke model settings: {"saved":false}');
+});
+
 test('GUI smoke keeps the Windows AppContainer sandbox enabled unless diagnostics explicitly override it', () => {
   assert.deepEqual(buildElectronSmokeArguments(['--enable-logging=stderr', '.', '--ataraxia-gui-smoke'], 'win32'),
     ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--enable-logging=stderr', '.', '--ataraxia-gui-smoke']);

@@ -767,6 +767,7 @@
         "test-infrastructure/legacy-wpf-control-migration.test.js",
         "test-infrastructure/legacy-named-control-evidence.test.js",
         "test-infrastructure/documentation-contracts.test.js",
+        "test-infrastructure/document-inventory.test.js",
         "tap-failure-summary.test.js",
         "platform/electron-safe-storage-smoke-contract.test.js",
         "platform/koboldcpp-completion-smoke-contract.test.js",

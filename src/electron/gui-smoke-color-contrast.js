@@ -136,8 +136,15 @@ export async function inspectGuiColorContrast(inspectStates) {
       });
     const indicatorContrast = { count: indicators.length,
       failures: indicators.filter((indicator) => !Number.isFinite(indicator.ratio) || indicator.ratio < 3) };
+    const conversationIcons = [...document.querySelectorAll('#conversation-panel button.ui-button.icon-button')]
+      .filter((element) => element.getClientRects().length > 0 && hasVisibleAncestors(element))
+      .map((element) => {
+        const style = getComputedStyle(element);
+        return { id: element.id || null, background: style.backgroundColor, backgroundImage: style.backgroundImage,
+          hovered: element.matches(':hover'), active: element.matches(':active') };
+      });
     const rootStyle = getComputedStyle(document.documentElement);
-    return { controlCount: controls.length, failures, visibleTextNodeCount, textFailures, indicatorContrast,
+    return { controlCount: controls.length, failures, visibleTextNodeCount, textFailures, indicatorContrast, conversationIcons,
       resolvedTheme: document.documentElement.dataset.theme,
       rootForeground: rootStyle.color,
       paletteTokens: { appBackground: rootStyle.getPropertyValue('--app-background').trim(),
@@ -211,6 +218,11 @@ export async function inspectGuiColorContrast(inspectStates) {
 
 export function assessGuiColorContrast(audit) {
   const views = ['mainView', 'settingsView', 'darkMainView', 'darkSettingsView'];
+  const transparentConversationIcons = (icons) => Array.isArray(icons)
+    && icons.some((icon) => icon.id === 'settings-view-toggle')
+    && icons.some((icon) => icon.hovered === false && icon.active === false)
+    && icons.every((icon) => typeof icon.hovered === 'boolean' && typeof icon.active === 'boolean'
+      && (icon.hovered || icon.active || (icon.background === 'rgba(0, 0, 0, 0)' && icon.backgroundImage === 'none')));
   return Boolean(audit?.lightThemeApplied && audit.darkThemeApplied && audit.themeRestored && audit.viewRestored
     && assessGuiControlStateSamples(audit.lightStates) && assessGuiControlStateSamples(audit.darkStates)
     && views.every((name) => {
@@ -219,6 +231,7 @@ export function assessGuiColorContrast(audit) {
         && Array.isArray(view.failures) && view.failures.length === 0
         && Array.isArray(view.textFailures) && view.textFailures.length === 0
         && Array.isArray(view.indicatorContrast?.failures) && view.indicatorContrast.failures.length === 0
+        && (name.toLowerCase().includes('settings') || transparentConversationIcons(view.conversationIcons))
         && (!name.toLowerCase().includes('settings') || view.indicatorContrast.count > 0);
     }));
 }
@@ -234,7 +247,8 @@ export function summarizeGuiColorContrast(audit) {
     const view = audit?.[name];
     result[name] = view && { controlCount: view.controlCount, visibleTextNodeCount: view.visibleTextNodeCount,
       failures: view.failures?.map(summarizeFailure), textFailures: view.textFailures?.map(summarizeFailure),
-      indicatorContrast: { count: view.indicatorContrast?.count, failures: view.indicatorContrast?.failures } };
+      indicatorContrast: { count: view.indicatorContrast?.count, failures: view.indicatorContrast?.failures },
+      conversationIcons: view.conversationIcons };
   }
   return result;
 }

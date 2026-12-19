@@ -18,6 +18,7 @@ test('生成パラメータ検査は入力イベントで内部状態を照合�
     state[name] = name === 'stop' ? [] : 1;
     const field = { value: name === 'stop' ? '' : '1', dispatchEvent(event) {
       if (event.type === 'input') {
+        if (name !== 'stop' && field.value === '') return;
         state[name] = name === 'stop' ? field.value.split('\n').filter(Boolean) : Number(field.value);
         fields.get('#model-request-parameters').value = JSON.stringify(state);
       }
@@ -37,6 +38,7 @@ test('生成パラメータ検査は入力イベントで内部状態を照合�
     const result = inspectModelParameterMirror();
     assert.equal(result.passed, true);
     assert.equal(result.restored, true);
+    assert.equal(result.invalidInputRejected, true);
     assert.equal(fields.get('#model-parameter-seed').value, '1');
     assert.equal(fields.get('#model-parameter-stop').value, '');
   } finally { globalThis.document = previous; }

@@ -1,7 +1,7 @@
 {
   "reviewed": "2026-12-18",
   "next_review": "2027-01-18",
-  "source_fingerprint": "7a6fcb53d206e8d22ab31131b594d5aa2a175491c56be61b4673478706230d42",
+  "source_fingerprint": "390a45e812d8d7e38bf7a8005d60034ab946a6f1c43395a4c5e977e5da13d49c",
   "checks": [
     {
       "rule": "layout",
@@ -13,7 +13,7 @@
     {
       "rule": "theme",
       "status": "未確認",
-      "evidence": "2026-12-18 Windows x64 GUIでライト・ダークの代表画面と入力のコントラスト、設定タブの通常・選択・無効・Chromium入力によるホバーと押下の描画値を検査。",
+      "evidence": "2026-12-18 Windows x64 GUIでライト・ダークの代表画面と入力のコントラスト、設定タブの通常・選択・無効・Chromium入力によるホバーと押下の描画値を検査。会話の送信アイコンの透過時の前景色も検査。表示証拠は runtime/ui-audit/ui-render-3a74e7a4-5ea6-4b50-a9b9-fda8b114fc43.json。 2026-12-19 Windows x64のライト・ダークで、表示中の会話アイコンの通常背景が透過であることをChromium計算値で検査。代表配置の再検査証拠は runtime/ui-audit/ui-render-94741e2b-9068-40f5-bce9-00b7d3c6fe8d.json。",
       "reason": "代表画面の検査は成功した。全状態の実描画は未確認。",
       "next_action": "ライト・ダークで通常、ホバー、選択、無効、押下の前景と背景を確認する。"
     },
@@ -92,7 +92,7 @@
       "screen": "conversation",
       "rule": "theme",
       "status": "未確認",
-      "evidence": "入力と会話のコントラストを代表検査。",
+      "evidence": "入力と会話のコントラストを代表検査。 2026-12-19 Windows x64のライト・ダークで、表示中の会話アイコンの通常背景が透過であることをChromium計算値で検査。代表配置の再検査証拠は runtime/ui-audit/ui-render-94741e2b-9068-40f5-bce9-00b7d3c6fe8d.json。",
       "reason": "会話補助操作の全状態が未確認。",
       "next_action": "両テーマで送信・停止・再生成の状態色を測る。"
     },

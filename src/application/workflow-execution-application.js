@@ -347,7 +347,7 @@ export function createWorkflowExecutionApplication(dependencies) {
                   ...(Number.isSafeInteger(expectedCount) && expectedCount >= 0 ? { expected_count: expectedCount } : {}),
                   ...(Number.isSafeInteger(actualCount) && actualCount >= 0 ? { actual_count: actualCount } : {}),
                   ...(Number.isSafeInteger(duplicateCount) && duplicateCount >= 0 ? { duplicate_count: duplicateCount } : {}),
-                  ...(stage.role === 'executor' && validationCode === 'ARTIFACT_EVALUATION_DETAIL_MISSING'
+                  ...(stage.role === 'executor' && ['ARTIFACT_EVALUATION_DETAIL_MISSING', 'ARTIFACT_EVALUATION_REPAIR_DETAIL'].includes(validationCode)
                     && Array.isArray(evaluationIndices) && evaluationIndices.length > 0 && evaluationIndices.length <= 8
                     && new Set(evaluationIndices).size === evaluationIndices.length
                     && evaluationIndices.every((index) => Number.isSafeInteger(index) && index >= 0 && index < 8)

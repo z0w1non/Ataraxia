@@ -112,7 +112,9 @@ test('配色検査は両テーマ・両画面・入力と文字と選択指標�
 
 test('配色検査は欠落・低コントラスト・復元失敗を拒否する', () => {
   const view = () => ({ controlCount: 2, visibleTextNodeCount: 3, failures: [], textFailures: [],
-    indicatorContrast: { count: 1, failures: [] } });
+    indicatorContrast: { count: 1, failures: [] }, conversationIcons: [
+      { id: 'settings-view-toggle', background: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', hovered: false, active: false }
+    ] });
   const states = () => ({ normal: { visible: true, foreground: 'rgb(1, 2, 3)', background: 'rgb(4, 5, 6)', opacity: 1 },
     selected: { visible: true, foreground: 'rgb(7, 8, 9)', background: 'rgb(10, 11, 12)', selected: true },
     disabled: { visible: true, foreground: 'rgb(1, 2, 3)', background: 'rgb(4, 5, 6)', opacity: 0.5, disabled: true } });
@@ -127,6 +129,10 @@ test('配色検査は欠落・低コントラスト・復元失敗を拒否す�
     (value) => { value.darkMainView.indicatorContrast.failures.push({ ratio: 1 }); },
     (value) => { value.darkSettingsView.indicatorContrast.count = 0; },
     (value) => { value.mainView.controlCount = 0; },
+    (value) => { delete value.mainView.conversationIcons; },
+    (value) => { value.darkMainView.conversationIcons[0].background = 'rgb(0, 0, 0)'; },
+    (value) => { value.mainView.conversationIcons[0].backgroundImage = 'linear-gradient(red, blue)'; },
+    (value) => { value.mainView.conversationIcons[0].id = 'other'; },
     (value) => { value.themeRestored = false; },
     (value) => { delete value.darkStates; },
   ]) {
