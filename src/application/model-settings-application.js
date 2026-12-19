@@ -5,7 +5,7 @@ export { validateModelRequestParameters };
 
 const profileIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const tokenResponseFields = new Set(['value', 'count', 'tokens']);
-const tokenRequestFormats = new Set(['messages', 'lmstudio-sdk']);
+const tokenRequestFormats = new Set(['messages', 'lmstudio-sdk', 'llama-cpp']);
 const mediaTypes = new Set(['image', 'audio']);
 
 function isLoopback(host) {
@@ -81,6 +81,11 @@ function normalizeProfile(profile) {
   if (normalized.token_count_request_format === 'lmstudio-sdk'
       && (normalized.protocol !== 'openai-chat-completions' || !normalized.model_id)) {
     throw new TypeError('The LM Studio tokenizer contract requires an OpenAI profile and model ID.');
+  }
+  if (normalized.token_count_request_format === 'llama-cpp'
+      && (normalized.protocol !== 'openai-chat-completions' || normalized.token_count_path !== '/tokenize'
+        || normalized.token_count_response_field !== 'tokens')) {
+    throw new TypeError('llama.cpp requires OpenAI protocol, /tokenize and tokens.');
   }
   if (!Array.isArray(normalized.input_media_types)
       || normalized.input_media_types.some((type) => !mediaTypes.has(type))

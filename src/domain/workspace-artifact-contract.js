@@ -421,9 +421,11 @@ export function normalizeRequiredArtifactChanges(task, result) {
         });
       }
       const missingDetails = evaluationItems.filter((item) => !hasRequestedEvaluationDetail(item,
-        `${evaluations[item].assessment} ${evaluations[item].conclusion}`));
+        `${evaluations[item].assessment} ${evaluations[item].conclusion}`,
+        { implementationEvidenceUnavailable: Boolean(contract.structuredUnknownsHeading) }));
       if (missingDetails.length) {
-        throw Object.assign(new TypeError('Specify the requested records, external interfaces or operational procedures and their checks: '
+        throw Object.assign(new TypeError('Specify the requested records, external interfaces or operational procedures and their checks. '
+          + 'When implementation evidence is missing, describe checks conditionally without claiming completion: '
           + missingDetails.join(' / ')), { code: 'ARTIFACT_EVALUATION_DETAIL_MISSING', missingEvaluationItems: missingDetails });
       }
     }
@@ -617,6 +619,19 @@ export function assertRequiredArtifactContract(task, artifacts, { excludedPaths 
         throw Object.assign(new Error('Include an individual discussion of each explicitly requested evaluation item in the section bodies: '
           + missing.join(', ') + '. A list of names alone does not count.'),
         { code: 'ARTIFACT_EVALUATION_ITEMS_MISSING', missingEvaluationItems: missing });
+      }
+      // 直接のファイル変更にも、構造化評価と同じ具体性の検査を適用する。
+      const mentions = [...individualText.matchAll(new RegExp(names, 'giu'))];
+      const missingDetails = !requireUncertainty ? [] : reviewItems.filter((item) => !mentions.some((mention, index) => {
+        if (mention[0].toLocaleLowerCase('en-US') !== item.toLocaleLowerCase('en-US')) return false;
+        const next = mentions.slice(index + 1).find((match) => match[0].toLocaleLowerCase('en-US') !== item.toLocaleLowerCase('en-US'));
+        const detail = individualText.slice(mention.index, next?.index ?? individualText.length);
+        return hasRequestedEvaluationDetail(item, detail, { implementationEvidenceUnavailable: requireUncertainty });
+      }));
+      if (missingDetails.length) {
+        throw Object.assign(new Error('Specify concrete checks for the requested evaluation items: ' + missingDetails.join(' / ')), {
+          code: 'ARTIFACT_EVALUATION_TEXT_DETAIL_MISSING', missingEvaluationItems: missingDetails,
+        });
       }
     }
     if (requireUncertainty) {

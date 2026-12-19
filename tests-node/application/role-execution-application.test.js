@@ -464,7 +464,8 @@ test('Executorの複数評価補完は項目ごとに呼び出し、元の項目
   const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
     requests.push(request);
     const item = requests.length === 2 ? '互換性' : '依存関係';
-    const content = requests.length === 1 ? JSON.stringify(draft) : 'E1 | 方針 | ' + item + 'のAPI接続を確認する。 | 切り替えを判断する。';
+    const content = requests.length === 1 ? JSON.stringify(draft) : '補完結果\n```text\nE' + (requests.length - 1)
+      + ' | 方針 | ' + item + 'のAPI接続を確認する。 | 切り替えを判断する。\n```';
     return { choices: [{ finish_reason: 'stop', message: { content } }] };
   }));
   const result = await execute({ role: role({ id: 'executor', output_schema: schema }), input: { goal: '計画' },
@@ -479,9 +480,9 @@ test('Executorの複数評価補完は項目ごとに呼び出し、元の項目
   assert.deepEqual(JSON.parse(requests[2].messages[1].content).requested_items, ['依存関係']);
   for (const [index, item] of ['互換性', '依存関係'].entries()) {
     const format = requests[index + 1].response_format;
-    assert.equal(format.type, 'json_schema');
-    assert.deepEqual(format.json_schema.schema.properties.artifact_evaluations.required, [item]);
-    assert.deepEqual(Object.keys(format.json_schema.schema.properties.artifact_evaluations.properties), [item]);
+    assert.equal(format.type, 'text');
+    assert.match(requests[index + 1].messages[0].content, /E1/u);
+    assert.deepEqual(JSON.parse(requests[index + 1].messages[1].content).requested_items, [item]);
   }
   assert.match(result.artifact_evaluations.依存関係.assessment, /依存関係/u);
 });
@@ -504,11 +505,12 @@ test('Executorの項目別補完で不正な行を再試行し、検証済み草
     calls += 1;
     if (calls > 1) requested.push(JSON.parse(request.messages[1].content).requested_items[0]);
     const content = calls === 1 ? JSON.stringify(draft) : calls === 3 ? 'E1 | 方針 | 欠落'
-      : calls === 4 ? 'E1 | 方針 | 別の資料を確認する。 | 切り替えを判断する。'
+      : calls === 4 ? 'E1 | 方針 | 依存先APIの接続を確認する。 | 接続試験を完了しました。'
       : 'E1 | 方針 | 依存先APIの接続を確認する。 | 切り替えを判断する。';
     return { choices: [{ finish_reason: 'stop', message: { content } }] };
   }));
-  const result = await execute({ role: role({ id: 'executor', output_schema: schema }), input: { goal: '計画' },
+  const result = await execute({ role: role({ id: 'executor', output_schema: schema }),
+    input: { goal: '実装資料がないため、「方針」「未確認事項」の見出しを含めて計画を作成する。' },
     config: { json_retry_limit: 2 }, onValidationRejection: (event) => rejections.push(event), validateResult: (value) => {
       if (value.artifact_evaluations.互換性.assessment === '不足') throw Object.assign(new Error('不足'), {
         code: 'ARTIFACT_EVALUATION_DETAIL_MISSING', missingEvaluationItems: ['互換性', '依存関係'],
@@ -520,6 +522,130 @@ test('Executorの項目別補完で不正な行を再試行し、検証済み草
   assert.equal(rejections[1].validationCode, 'ARTIFACT_EVALUATION_REPAIR_LINE_FIELDS');
   assert.equal(rejections[2].validationCode, 'ARTIFACT_EVALUATION_REPAIR_DETAIL');
   assert.match(result.artifact_evaluations.依存関係.assessment, /接続/u);
+});
+
+test('Executorの単一項目補完はMarkdown箇条書きの番号付き行を検証して受け取る', async () => {
+  const draft = { result: '草案', role_text: '草案', commands: [], artifact_evaluations: {
+    互換性: { heading: '方針', assessment: '不足', conclusion: '判断' },
+    依存関係: { heading: '方針', assessment: '不足', conclusion: '判断' },
+  } };
+  const schema = { type: 'object', required: Object.keys(draft), properties: {
+    result: { type: 'string' }, role_text: { type: 'string' }, commands: { type: 'array', items: { type: 'object' } },
+    artifact_evaluations: { type: 'object', required: ['互換性', '依存関係'], properties: {
+      互換性: { type: 'object' }, 依存関係: { type: 'object' },
+    } },
+  } };
+  let calls = 0;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    calls++;
+    const item = calls > 1 ? JSON.parse(request.messages[1].content).requested_items[0] : '';
+    const content = calls === 1 ? JSON.stringify(draft)
+      : '補完結果\n```text\n- E1 | 方針 | ' + item + 'のAPI接続を確認する。 | 接続試験で判断する。\n```';
+    return { choices: [{ finish_reason: 'stop', message: { content } }] };
+  }));
+  const result = await execute({ role: role({ id: 'executor', output_schema: schema }),
+    input: { goal: '実装資料がないため計画を作成する。' }, config: { json_retry_limit: 1 }, validateResult: (value) => {
+      if (value.artifact_evaluations.互換性.assessment === '不足') throw Object.assign(new Error('不足'), {
+        code: 'ARTIFACT_EVALUATION_DETAIL_MISSING', missingEvaluationItems: ['互換性', '依存関係'],
+      });
+      return { normalizedResult: value };
+    } });
+  assert.equal(calls, 3);
+  assert.match(result.artifact_evaluations.依存関係.assessment, /依存関係/u);
+});
+
+test('Executorの項目補完が箇条書きの説明を返したら対象項目だけ構造化出力で再試行する', async () => {
+  const draft = { result: '草案', role_text: '草案', commands: [], artifact_evaluations: {
+    互換性: { heading: '方針', assessment: '不足', conclusion: '判断' },
+    依存関係: { heading: '方針', assessment: '不足', conclusion: '判断' },
+  } };
+  const schema = { type: 'object', required: Object.keys(draft), properties: {
+    result: { type: 'string' }, role_text: { type: 'string' }, commands: { type: 'array', items: { type: 'object' } },
+    artifact_evaluations: { type: 'object', required: ['互換性', '依存関係'], properties: {
+      互換性: { type: 'object' }, 依存関係: { type: 'object' },
+    } },
+  } };
+  const formats = [];
+  const requests = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    formats.push(request.response_format.type);
+    requests.push(request);
+    const item = formats.length > 1 ? JSON.parse(request.messages[1].content).requested_items[0] : '';
+    const evaluation = { heading: '方針', assessment: item + 'のAPI接続を確認する。', conclusion: '接続試験で判断する。' };
+    const content = formats.length === 1 ? JSON.stringify(draft) : formats.length === 2 ? '- 説明だけ\n- 続き'
+      : request.response_format.type === 'json_schema' ? JSON.stringify(evaluation)
+        : 'E1 | 方針 | ' + evaluation.assessment + ' | ' + evaluation.conclusion;
+    return { choices: [{ finish_reason: 'stop', message: { content } }] };
+  }));
+  const result = await execute({ role: role({ id: 'executor', output_schema: schema }),
+    input: { goal: '実装資料がないため計画を作成する。' }, config: { json_retry_limit: 2, protocol: 'koboldcpp',
+      thinking_enabled: true, override: { max_tokens: 2048 } }, validateResult: (value) => {
+      if (value.artifact_evaluations.互換性.assessment === '不足') throw Object.assign(new Error('不足'), {
+        code: 'ARTIFACT_EVALUATION_DETAIL_MISSING', missingEvaluationItems: ['互換性', '依存関係'],
+      });
+      return { normalizedResult: value };
+    } });
+  assert.deepEqual(formats.slice(0, 3), ['json_schema', 'text', 'json_schema']);
+  assert.match(requests[0].messages[0].content, /Do not assume a particular architecture/u);
+  assert.equal(requests[2].chat_template_kwargs.enable_thinking, false);
+  assert.equal(requests[2].reasoning_effort, 'none');
+  assert.equal(requests[2].max_tokens, 2048);
+  assert.deepEqual(requests[2].response_format.json_schema.schema.required, ['heading', 'assessment', 'conclusion']);
+  assert.match(result.artifact_evaluations.依存関係.assessment, /API/u);
+});
+
+test('Executorの構造化補完が切断されたら項目の文章を個別に取得して検証する', async () => {
+  const draft = { result: '草案', role_text: '草案', commands: [], artifact_evaluations: {
+    互換性: { heading: '方針', assessment: '不足', conclusion: '判断' },
+    依存関係: { heading: '方針', assessment: '不足', conclusion: '判断' },
+  } };
+  const schema = { type: 'object', required: Object.keys(draft), properties: {
+    result: { type: 'string' }, role_text: { type: 'string' }, commands: { type: 'array', items: { type: 'object' } },
+    artifact_evaluations: { type: 'object', required: ['互換性', '依存関係'], properties: {
+      互換性: { type: 'object' }, 依存関係: { type: 'object' },
+    } },
+  } };
+  const fields = [];
+  const rejections = [];
+  let emptyReturned = false;
+  let claimReturned = false;
+  let calls = 0;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    calls++;
+    if (calls === 1) return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(draft) } }] };
+    const data = JSON.parse(request.messages[1].content);
+    if (data.requested_field) {
+      fields.push([data.requested_items[0], data.requested_field]);
+      if (!emptyReturned) {
+        emptyReturned = true;
+        return { choices: [{ finish_reason: 'stop', message: { content: '' } }] };
+      }
+      if (!claimReturned) {
+        claimReturned = true;
+        return { choices: [{ finish_reason: 'stop', message: { content: '互換性の接続試験を確認しました。' } }] };
+      }
+      if (data.requested_field === 'assessment' && data.requested_items[0] === '依存関係') {
+        assert.match(request.messages[0].content, /assessmentの最初の文に/u);
+      }
+      return { choices: [{ finish_reason: 'stop', message: { content: data.requested_field === 'assessment'
+        ? data.requested_items[0] + 'のAPI接続を確認する。' : '接続試験の結果で判断する。' } }] };
+    }
+    if (calls === 2) return { choices: [{ finish_reason: 'stop', message: { content: '- 説明だけ' } }] };
+    if (calls >= 5) return { choices: [{ finish_reason: 'stop', message: { content: 'E1 | 方針 | 依存APIの接続を確認する。 | 接続試験で判断する。' } }] };
+    return { choices: [{ finish_reason: 'length', message: { content: '{"assessment":"未完' } }] };
+  }));
+  const result = await execute({ role: role({ id: 'executor', output_schema: schema }),
+    input: { goal: 'brief.md を作成。実装資料がないため「方針」「未確認事項」の見出しを含めてください。' }, config: { json_retry_limit: 4 },
+    onValidationRejection: (event) => rejections.push(event), validateResult: (value) => {
+      if (value.artifact_evaluations.互換性.assessment === '不足') throw Object.assign(new Error('不足'), {
+        code: 'ARTIFACT_EVALUATION_DETAIL_MISSING', missingEvaluationItems: ['互換性', '依存関係'],
+      });
+      return { normalizedResult: value };
+    } });
+  assert.deepEqual(fields, [['互換性', 'assessment'], ['互換性', 'assessment'], ['互換性', 'assessment'], ['互換性', 'conclusion'], ['依存関係', 'assessment'], ['依存関係', 'conclusion']]);
+  assert.deepEqual(rejections.at(-2).fieldDiagnostic, { field: 'assessment', reason: 'empty' });
+  assert.deepEqual(rejections.at(-1).fieldDiagnostic, { field: 'assessment', reason: 'unverified_claim' });
+  assert.match(result.artifact_evaluations.依存関係.assessment, /API/u);
 });
 
 test('Executorの複数評価と復旧節は別々に補完する', async () => {
@@ -549,7 +675,7 @@ test('Executorの複数評価と復旧節は別々に補完する', async () => 
       return { normalizedResult: value };
     } });
   assert.equal(requests.length, 4);
-  assert.deepEqual(requests.slice(1).map((request) => request.response_format.type), ['json_schema', 'json_schema', 'text']);
+  assert.deepEqual(requests.slice(1).map((request) => request.response_format.type), ['text', 'text', 'text']);
   assert.deepEqual(JSON.parse(requests[3].messages[1].content).requested_headings, ['復旧']);
   assert.match(result.artifact_sections.復旧, /戻す/u);
 });
@@ -1627,6 +1753,40 @@ test('OpenAI-compatible role requests include the selected model and omit Kobold
   for (const field of ['top_k', 'repetition_penalty', 'chat_template_kwargs', 'reasoning_effort']) {
     assert.equal(Object.hasOwn(sent, field), false, `OpenAI-compatible request must omit ${field}`);
   }
+});
+
+test('llama.cpp sends its sampler settings without KoboldCpp template options', async () => {
+  let sent;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    sent = request;
+    return { choices: [{ message: { content: '{"result":"ok","role_text":"done"}' } }] };
+  }));
+  await execute({ role: role(), input: { goal: 'Check' }, config: { user_output_language: 'English', protocol: 'openai-chat-completions',
+    token_count_request_format: 'llama-cpp', model_id: 'local', json_retry_limit: 0,
+    override: { max_tokens: 512, top_k: 40, repetition_penalty: 1.1, seed: 7 } } });
+  assert.equal(sent.model, 'local');
+  assert.equal(sent.top_k, 40);
+  assert.equal(sent.repetition_penalty, 1.1);
+  assert.equal(sent.seed, 7);
+  assert.equal(Object.hasOwn(sent, 'chat_template_kwargs'), false);
+});
+
+test('llama.cpp prompt inspection shows the actual translated HTTP body', async () => {
+  const events = [];
+  let body;
+  const sendCompletion = createCompletionHttpAdapter({ fetchImpl: async (_url, options) => {
+    body = JSON.parse(options.body);
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{"result":"ok","role_text":"done"}' } }] }),
+      { headers: { 'content-type': 'application/json' } });
+  } });
+  const execute = createRoleExecutionApplication(dependencies(sendCompletion, { countTokens: async () => 12 }));
+  await execute({ role: role(), input: { goal: 'Check' }, config: { api_server: 'http://127.0.0.1:8080',
+    generate_path: '/v1/chat/completions', protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp', user_output_language: 'English',
+    model_id: 'local', json_retry_limit: 0, override: { context_size: 4096, max_tokens: 512, repetition_penalty: 1.1 } },
+  onPromptInspectionEvent: (event) => events.push(event) });
+  assert.deepEqual(events.find((event) => event.event_kind === 'completion_request').request, body);
+  assert.equal(body.repeat_penalty, 1.1);
+  assert.equal(Object.hasOwn(body, 'context_size'), false);
 });
 
 function compressorRole() {

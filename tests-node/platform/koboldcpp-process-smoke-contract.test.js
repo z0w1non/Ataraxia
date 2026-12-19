@@ -4,6 +4,11 @@ import { readFile } from 'node:fs/promises';
 
 const smoke = await readFile(new URL('../run-koboldcpp-process-smoke.js', import.meta.url), 'utf8');
 
+test('起動出力と終了コードを実プロセス境界で確認する', () => {
+  assert.match(smoke, /waitForStartupOutput/u);
+  assert.match(smoke, /startup_output_verified:\s*startupOutputVerified/u);
+});
+
 test('KoboldCpp lifecycle smoke verifies a spawned descendant stops with the process tree', () => {
   assert.match(smoke, /spawn\(process\.execPath,[\s\S]{0,360}stdio:'ignore'/u,
     '合成KoboldCpp processから独立して残る子孫processを起動してください');

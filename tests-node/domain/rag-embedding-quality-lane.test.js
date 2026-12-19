@@ -1,7 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { verifyEmbeddingModelFile, readEmbeddingQualityProfile, runEmbeddingQualityLane, runDevelopmentThresholdDiagnostic,
-  runDevelopmentHybridThresholdDiagnostic } from '../../scripts/evaluate-rag-embeddings.js';
+  runDevelopmentHybridThresholdDiagnostic, runReviewedEmbeddingQualityLane, parseEmbeddingQualityArguments } from '../../scripts/evaluate-rag-embeddings.js';
+import { readRetrievalFixture, createRetrievalReviewPacket } from '../../scripts/evaluate-workspace-retrieval.js';
+
+test('埋め込み評価はレビュー対象のハッシュと確認範囲を通信前に照合する', async () => {
+  const [development, holdout] = await Promise.all(['development', 'holdout'].map(readRetrievalFixture));
+  const packet = createRetrievalReviewPacket(development, holdout);
+  const review = { ...packet.review_template, reviewer: 'synthetic-test-reviewer', independent_attestation: true,
+    development_reviewed_ids: development.fixture.cases.map(({ id }) => id),
+    cases: holdout.fixture.cases.map(({ id, relevant_paths }) => ({ id, relevant_paths, overlap_ids: [], rationale: 'Synthetic test rationale.' })) };
+  const profile = readEmbeddingQualityProfile({ ATARAXIA_EMBEDDING_MODEL_ID: 'test',
+    ATARAXIA_EMBEDDING_MODEL_SHA256: 'a'.repeat(64), ATARAXIA_EMBEDDING_PORT: '5001' });
+  let calls = 0;
+  const embed = async (_profile, texts) => { calls++; return texts.map(() => [1, 1]); };
+  await assert.rejects(runReviewedEmbeddingQualityLane({ profile, embed, reviewText: JSON.stringify({ ...review, holdout_sha256: 'b'.repeat(64) }) }));
+  assert.equal(calls, 0);
+  const result = await runReviewedEmbeddingQualityLane({ profile, embed, reviewText: JSON.stringify(review), mode: 'hybrid' });
+  assert.ok(calls > 0);
+  assert.equal(result.review_attestation.attestation_valid, true);
+  assert.equal(result.review_attestation.holdout_sha256, result.splits[1].fixture_sha256);
+  assert.equal(result.independent_review_verified, false);
+});
+
+test('埋め込み評価の引数はレビューと開発専用診断の混在や重複を拒否する', () => {
+  assert.deepEqual(parseEmbeddingQualityArguments(['--hybrid', '--review', 'review.json']),
+    { mode: 'hybrid', diagnostic: null, reviewPath: 'review.json' });
+  assert.deepEqual(parseEmbeddingQualityArguments(['--diagnose-hybrid']),
+    { mode: 'embeddings', diagnostic: '--diagnose-hybrid', reviewPath: null });
+  for (const args of [['--review'], ['--review', '--hybrid'], ['--hybrid', '--hybrid'],
+    ['--diagnose', '--review', 'review.json'], ['--diagnose', '--diagnose-hybrid'], ['--unknown']]) {
+    assert.throws(() => parseEmbeddingQualityArguments(args));
+  }
+});
 
 test('埋め込みモデルのファイルハッシュ不一致を通信前に拒否する', async () => {
   const path = process.platform === 'win32' ? 'C:\\models\\test.gguf' : '/models/test.gguf';

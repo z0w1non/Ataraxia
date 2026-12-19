@@ -670,6 +670,8 @@ header { display: flex; justify-content: flex-end; }
 .project-context-menu button[data-icon="settings"]::before { mask-image: url("../../assets/ui-icons/settings.svg"); }
 .project-context-menu button[data-icon="checkbox-checked"]::before { mask-image: url("../../assets/ui-icons/checkbox-checked.svg"); }
 .project-context-menu button[data-icon="checkbox-unchecked"]::before { mask-image: url("../../assets/ui-icons/checkbox-unchecked.svg"); }
+.project-context-menu button[data-icon="pin"]::before { mask-image: url("../../assets/ui-icons/pin.svg"); }
+.project-context-menu button[data-icon="unpin"]::before { mask-image: url("../../assets/ui-icons/unpin.svg"); }
 .project-context-menu button[data-icon="dialog-info"]::before { mask-image: url("../../assets/ui-icons/dialog-info.svg"); }
 .project-context-menu button[data-icon="dialog-warning"]::before { mask-image: url("../../assets/ui-icons/dialog-warning.svg"); }
 .project-context-menu button[data-icon="folder-open"]::before { mask-image: url("../../assets/ui-icons/folder-open.svg"); }
@@ -2386,7 +2388,8 @@ html[data-reduce-motion="true"] *::after {
   margin-inline-start: auto;
   max-width: min(88%, var(--conversation-panel-width, 100%), var(--conversation-panel-max-width, 72ch));
   width: fit-content;
-  align-items: flex-end;
+  align-items: flex-start;
+  text-align: left;
 }
 
 #conversation-entries li[data-entry-kind="assistant_report"] {

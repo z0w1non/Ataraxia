@@ -1,4 +1,5 @@
 import { assertJsonSchema } from '../domain/json-schema-validation.js';
+import { completionWireRequest } from '../domain/model-request-parameters.js';
 import { buildRolePromptComponentText } from '../domain/prompt-components.js';
 import { expandPromptComponentMacros, expandPromptMacros } from '../domain/prompt-macros.js';
 import { createPromptInspectionTokenCounter } from './prompt-inspection-application.js';
@@ -13,7 +14,7 @@ import { normalizeImproverPendingSummary } from '../domain/improver-summary.js';
 import { assertResearcherEvidence } from '../domain/researcher-evidence.js';
 import { normalizeVerifierCriterionEvidence } from '../domain/verifier-output-schema.js';
 import { getRequestedEvaluationItems, getEvaluationDetailGuidance, hasRequestedEvaluationDetail } from '../domain/verification-criteria.js';
-import { hasRecoverySectionAction, isRecoverySectionHeading } from '../domain/workspace-artifact-contract.js';
+import { getRequiredArtifactContract, hasRecoverySectionAction, isRecoverySectionHeading } from '../domain/workspace-artifact-contract.js';
 
 const roleIdPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const diagnosticValidationCodes = new Set(['VERIFIER_CRITERION_EVIDENCE_MISSING', 'MODEL_RESPONSE_EMPTY',
@@ -165,17 +166,26 @@ function parseModelResponse(response) {
 // 評価補完の行形式を、既存の出力スキーマで検証する前の構造へ変換する。
 function parseEvaluationRepairLines(response, repair, schema) {
   const text = response?.choices?.[0]?.message?.content;
-  if (typeof text !== 'string' || !/^E1\s*\|/u.test(text.trimStart())) return null;
+  const singleItem = repair.items.length === 1 && repair.headings.length === 0;
+  if (typeof text !== 'string') return null;
+  // Markdownの箇条書きや番号の強調だけを取り除き、区切りと各項目の検証は維持する。
+  const normalizedLines = text.split(/\r?\n/u).map((line) => line.trim()
+    .replace(/^[-*+]\s+(?=(?:\*\*)?E[1-9]\d*)/u, '')
+    .replace(/^\*\*(E[1-9]\d*)\*\*(?=\s*\|)/u, '$1'));
+  if (!normalizedLines.some((line) => (singleItem ? /^E[1-9]\d*\s*\|/u : /^E1\s*\|/u).test(line))) return null;
   if (response.choices[0].finish_reason === 'length' || new TextEncoder().encode(text).byteLength > 1_048_576) {
     throw Object.assign(new TypeError('Evaluation repair exceeded its output limit.'), { code: 'MODEL_RESPONSE_TRUNCATED' });
   }
   // モデルが付けた説明行は使わず、番号付きの行だけを検証する。
-  const lines = text.trim().split(/\r?\n/u).map((line) => line.trim()).filter((line) => {
+  let lines = normalizedLines.filter((line) => {
     const marker = /^([ES])(\d+)\s*\|/u.exec(line);
     if (!marker) return false;
+    if (singleItem && marker[1] === 'E') return true;
     const index = Number(marker[2]);
     return index >= 1 && index <= (marker[1] === 'E' ? repair.items.length : repair.headings.length);
   });
+  // 単一項目では元の一覧番号を返すモデルもある。複数行は後続の重複検査で拒否する。
+  if (singleItem) lines = lines.map((line) => line.replace(/^E[1-9]\d*\s*\|/u, 'E1 |'));
   const byId = new Map();
   let duplicateCount = 0;
   for (const line of lines) {
@@ -247,6 +257,10 @@ function completionRequest(config, role, messages, responseFormat, attempt) {
   const protocol = typeof config.protocol === 'string' ? config.protocol : 'koboldcpp';
   const request = { messages, stream: false, response_format: responseFormat };
   const allowedParameters = new Set(['max_tokens', 'max_completion_tokens', 'temperature', 'top_p', 'presence_penalty', 'frequency_penalty', 'stop']);
+  const llamaCpp = protocol === 'openai-chat-completions' && config.token_count_request_format === 'llama-cpp';
+  if (llamaCpp) {
+    for (const key of ['top_k', 'repetition_penalty', 'seed']) allowedParameters.add(key);
+  }
   if (config.override && typeof config.override === 'object' && !Array.isArray(config.override)) {
     for (const [key, value] of Object.entries(config.override)) {
       if (protocol === 'koboldcpp' || allowedParameters.has(key)) request[key] = structuredClone(value);
@@ -506,6 +520,9 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           + 'Write the actual proposed check or handling rule and its observable outcome. '
           + 'For a plan without implementation evidence, describe conditional checks and actions, '
           + 'and never claim that a check or migration has already succeeded. '
+          + 'Do not assume a particular architecture, vendor, service, or component exists. '
+          + 'If naming a possible dependency, first state that its use or necessity must be established, '
+          + 'and check its integration only if applicable. '
           + 'The application inserts each assessment into that section. Keep section bodies within the requested bullet and line limits; '
           + 'do not repeat the separate assessments in artifact_sections. Keep each field to one concise sentence.';
         const items = Object.keys(outputSchema.properties.artifact_evaluations.properties ?? {});
@@ -654,7 +671,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         }
         const parameter = Object.hasOwn(request, 'max_completion_tokens') && !Object.hasOwn(request, 'max_tokens')
           ? 'max_completion_tokens' : 'max_tokens';
-        const cap = evaluationRepair ? Math.min(4096, 768 * evaluationRepair.items.length)
+        const cap = evaluationRepair ? Math.min(4096, 2048 * evaluationRepair.items.length)
           : Math.min(4096, 1024 * sectionRepair.headings.length);
         request[parameter] = Number.isSafeInteger(request[parameter]) ? Math.min(request[parameter], cap) : cap;
       } else if (expandedResponseTokens !== undefined) {
@@ -675,7 +692,8 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           endpoint = requestUrl.href;
         }
       } catch { /* A transport-invalid endpoint is omitted from inspection. */ }
-      if (endpoint) inspect({ ...inspectionContext, event_kind: 'completion_request', endpoint, attempt, request });
+      if (endpoint) inspect({ ...inspectionContext, event_kind: 'completion_request', endpoint, attempt,
+        request: completionWireRequest(config, request) });
       signal?.throwIfAborted();
       let response;
       let validationStage = 'model_response';
@@ -695,15 +713,90 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           partSchema.properties.artifact_evaluations.properties = { [item]: outputSchema.properties.artifact_evaluations.properties[item] };
           delete partSchema.properties.artifact_sections;
           partSchema.required = ['artifact_evaluations'];
+          let parsed;
+          if (evaluationRepair.useFieldRequests) {
+            const original = evaluationRepair.original.artifact_evaluations[item];
+            const itemSchema = outputSchema.properties.artifact_evaluations.properties[item];
+            const evaluation = { heading: original.heading };
+            const fields = ['assessment', 'conclusion', ...(itemSchema.required?.includes('failure_handling') ? ['failure_handling'] : [])];
+            for (const field of fields) {
+              const fieldRequest = structuredClone(request);
+              fieldRequest.response_format = { type: 'text' };
+              const parameter = Object.hasOwn(fieldRequest, 'max_completion_tokens') && !Object.hasOwn(fieldRequest, 'max_tokens')
+                ? 'max_completion_tokens' : 'max_tokens';
+              fieldRequest[parameter] = Number.isSafeInteger(fieldRequest[parameter]) ? Math.min(fieldRequest[parameter], 512) : 512;
+              fieldRequest.messages[0].content = 'Return one concise sentence for the requested field only. No JSON, headings, or explanation. '
+                + (field === 'assessment' ? 'For assessment name the subject and concrete check in the same sentence. '
+                  : field === 'conclusion' ? 'For conclusion state the decision based on the proposed check. '
+                    : 'For failure_handling name the subject and action on failure. ')
+                + 'Use the requested language. When evidence is missing, describe planned checks conditionally. '
+                + (field === 'assessment' ? (getEvaluationDetailGuidance(item) ?? '') : '')
+                + (evaluationRepair.fieldFeedback?.item === item && evaluationRepair.fieldFeedback.field === field
+                  ? evaluationRepair.fieldFeedback.reason === 'unverified_claim'
+                    ? ' The previous sentence claimed an unverified check was completed. State a future or conditional check, never a completed result.'
+                    : ' The previous sentence did not satisfy the field contract. Follow the guidance explicitly.' : '');
+              fieldRequest.messages[1].content = multimodalContent(JSON.stringify({ task: projectedInput, requested_items: [item],
+                requested_field: field, detail_guidance: getEvaluationDetailGuidance(item), heading: original.heading }), validatedMedia);
+              validationStage = 'completion_transport';
+              const response = signal ? await sendCompletion(config, fieldRequest, { signal }) : await sendCompletion(config, fieldRequest);
+              validationStage = 'model_response';
+              signal?.throwIfAborted();
+              if (response?.choices?.[0]?.finish_reason === 'length') throw Object.assign(
+                new TypeError('Evaluation field reached the output limit.'), { code: 'MODEL_RESPONSE_TRUNCATED' });
+              const content = response?.choices?.[0]?.message?.content ?? response?.text;
+              const candidates = typeof content === 'string' ? content.split(/\r?\n/u).map((line) => line.trim()
+                .replace(/^[-*+]\s+/u, '').replace(/^(?:assessment|conclusion|failure_handling|評価|結論|失敗時の処理)\s*[:：]\s*/iu, '')) : [];
+              const minimum = itemSchema.properties?.[field]?.minLength ?? 1;
+              const candidate = candidates.find((line) => line.length >= minimum && line.length <= 512
+                && !/[`{}|]|^#/u.test(line) && (field !== 'assessment' || hasRequestedEvaluationDetail(item, line,
+                  { implementationEvidenceUnavailable: Boolean(getRequiredArtifactContract(projectedInput).structuredUnknownsHeading) })));
+              if (!candidate) {
+                const usable = candidates.filter((line) => line.length >= minimum && line.length <= 512 && !/[`{}|]|^#/u.test(line));
+                const unavailable = Boolean(getRequiredArtifactContract(projectedInput).structuredUnknownsHeading);
+                const unverifiedClaim = field === 'assessment' && unavailable && usable.some((line) =>
+                  hasRequestedEvaluationDetail(item, line) && !hasRequestedEvaluationDetail(item, line, { implementationEvidenceUnavailable: true }));
+                const reason = !candidates.some(Boolean) ? 'empty' : !usable.length ? 'format' : unverifiedClaim ? 'unverified_claim' : 'detail';
+                throw Object.assign(new TypeError('Evaluation field is incomplete.'), {
+                  code: 'ARTIFACT_EVALUATION_REPAIR_DETAIL', missingEvaluationItems: [item], fieldRepairFeedback: { item, field, reason },
+                  fieldDiagnostic: { field, reason },
+                });
+              }
+              evaluation[field] = candidate;
+            }
+            parsed = { artifact_evaluations: { [item]: evaluation } };
+          } else {
           const partRequest = structuredClone(request);
           const tokenParameter = Object.hasOwn(partRequest, 'max_completion_tokens') && !Object.hasOwn(partRequest, 'max_tokens')
             ? 'max_completion_tokens' : 'max_tokens';
-          partRequest[tokenParameter] = Math.min(partRequest[tokenParameter], 1024);
-          partRequest.response_format = { type: 'json_schema', json_schema: { name: 'executor_evaluation_item',
-            strict: true, schema: koboldCompatibleSchema(partSchema) } };
-          partRequest.messages[0].content = 'Return a JSON object matching the supplied schema for the single requested item. '
-            + 'Use the exact item key and a heading from its allowed headings. '
+          const structuredRepair = evaluationRepair.structuredItems?.has(item) === true;
+          const evaluationSchema = outputSchema.properties.artifact_evaluations.properties[item];
+          const evaluationProperties = evaluationSchema.properties ?? {};
+          const fields = ['heading', 'assessment', 'conclusion',
+            ...(evaluationSchema.required?.includes('failure_handling') ? ['failure_handling'] : [])];
+          const flatSchema = { type: 'object', required: fields, additionalProperties: false,
+            properties: Object.fromEntries(fields.map((field) => [field, {
+              type: 'string', ...(evaluationProperties[field]?.enum ? { enum: evaluationProperties[field].enum }
+                : { minLength: evaluationProperties[field]?.minLength ?? 1, maxLength: 512 }),
+            }])) };
+          const tokenLimit = structuredRepair ? 2048 : 1024;
+          partRequest[tokenParameter] = Number.isSafeInteger(partRequest[tokenParameter])
+            ? Math.min(partRequest[tokenParameter], tokenLimit) : tokenLimit;
+          if (structuredRepair && (config.protocol ?? 'koboldcpp') === 'koboldcpp') {
+            partRequest.chat_template_kwargs = { enable_thinking: false };
+            partRequest.reasoning_effort = 'none';
+          }
+          partRequest.response_format = structuredRepair
+            ? { type: 'json_schema', json_schema: { name: 'executor_single_evaluation', strict: true, schema: flatSchema } }
+            : { type: 'text' };
+          partRequest.messages[0].content = structuredRepair
+            ? 'Return only the JSON object matching the supplied schema for the one requested evaluation. '
+              + 'Use an allowed heading. Name the subject and concrete check in assessment, and the decision in conclusion. '
+              + 'Use one concise sentence per field. Follow detail_guidance. For missing evidence describe planned checks conditionally. Use the requested language.'
+            : 'Return one plain text line: E1 | H1 | assessment | conclusion | failure handling. '
+            + 'Select the heading ID from line_ids. Leave the last field empty when not required. Do not use pipes inside fields. '
             + 'Give a concrete check and a decision in separate sentences, each at least 8 characters. '
+            + 'Follow detail_guidance when provided. Name the subject and the check in the assessment itself. '
+            + 'For missing implementation evidence, state planned checks conditionally. Do not claim checks were completed. '
             + (outputSchema.properties.artifact_evaluations.properties[item].required?.includes('failure_handling')
               ? 'Failure handling is required. Name the checked subject and action on failure in at least 8 characters. ' : '')
             + 'Use the requested output language. Do not include Markdown fences or explanations.';
@@ -720,7 +813,23 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           const partResponse = signal ? await sendCompletion(config, partRequest, { signal }) : await sendCompletion(config, partRequest);
           validationStage = 'model_response';
           signal?.throwIfAborted();
-          const parsed = parseEvaluationRepairLines(partResponse, part, outputSchema) ?? parseModelResponse(partResponse);
+          try {
+            if (structuredRepair) {
+              const evaluation = parseModelResponse(partResponse);
+              assertJsonSchema(evaluation, flatSchema);
+              parsed = { artifact_evaluations: { [item]: evaluation } };
+            } else {
+              parsed = parseEvaluationRepairLines(partResponse, part, outputSchema) ?? parseModelResponse(partResponse);
+            }
+          } catch (error) {
+            if (!structuredRepair && ['MODEL_RESPONSE_INVALID_JSON', 'MODEL_RESPONSE_TRUNCATED'].includes(error.code)) {
+              error.repairItem = item;
+            } else if (structuredRepair && error.code === 'MODEL_RESPONSE_TRUNCATED') {
+              error.fieldRepairItem = item;
+            }
+            throw error;
+          }
+          }
           try { assertJsonSchema(parsed, partSchema); }
           catch (error) {
             if (/\.heading: value is not in enum$/u.test(error.message)) {
@@ -731,7 +840,8 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
             throw error;
           }
           const evaluation = parsed.artifact_evaluations[item];
-          if (!hasRequestedEvaluationDetail(item, `${evaluation.assessment} ${evaluation.conclusion}`)) {
+          if (!hasRequestedEvaluationDetail(item, `${evaluation.assessment} ${evaluation.conclusion}`,
+            { implementationEvidenceUnavailable: Boolean(getRequiredArtifactContract(projectedInput).structuredUnknownsHeading) })) {
             throw Object.assign(new TypeError('The evaluation must identify the subject and its check.'), {
               code: 'ARTIFACT_EVALUATION_REPAIR_DETAIL', missingEvaluationItems: [item],
             });
@@ -961,6 +1071,15 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
             completed: new Map(), completedSections: new Map() };
           sectionRepair = undefined;
         } else if (evaluationRepair && validationStage === 'model_response') {
+          if (error?.fieldRepairFeedback) evaluationRepair.fieldFeedback = error.fieldRepairFeedback;
+          if (error?.fieldRepairItem) {
+            // 同じ補完の残項目も文章単位で取得し、項目ごとの形式失敗を繰り返さない。
+            evaluationRepair.useFieldRequests = true;
+          }
+          if (error?.repairItem) {
+            evaluationRepair.structuredItems ??= new Set();
+            evaluationRepair.structuredItems.add(error.repairItem);
+          }
           evaluationRepair.feedbackItem = error?.missingEvaluationItems?.[0];
           evaluationRepair.feedback = error?.code === 'ARTIFACT_EVALUATION_REPAIR_DETAIL'
             ? 'The assessment needs a concrete subject and its check in the same sentence. Follow detail_guidance.'
@@ -1018,6 +1137,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
             ? [...new Set(error.missingEvaluationItems.map((item) => evaluationKeys.indexOf(item)))].filter((index) => index >= 0 && index < 8)
             : undefined;
           try { onValidationRejection({ category, attempt, validationStage,
+            ...(error?.fieldDiagnostic ? { fieldDiagnostic: error.fieldDiagnostic } : {}),
             ...(error?.sectionShape ? { sectionShape: error.sectionShape } : {}),
             ...(diagnosticValidationCodes.has(validationCode) || /^(?:EXECUTOR|ARTIFACT|WORKSPACE)_[A-Z0-9_]{1,60}$/u.test(error?.code ?? '')
               ? { validationCode } : {}),
@@ -1087,9 +1207,10 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           : role.id === 'executor' && error?.code === 'ARTIFACT_SECTION_ACTION_MISSING'
           ? 'A recovery heading requires an action to restore or resume after failure. Do not assign an unrelated evaluation to that heading. '
             + 'Keep each evaluation under a relevant heading; the application can request the missing recovery section separately.'
-          : role.id === 'executor' && error?.code === 'ARTIFACT_EVALUATION_DETAIL_MISSING'
+          : role.id === 'executor' && ['ARTIFACT_EVALUATION_DETAIL_MISSING', 'ARTIFACT_EVALUATION_TEXT_DETAIL_MISSING'].includes(error?.code)
           ? 'For existing data identify the records and their mapping or integrity check. For dependencies identify the external system or interface and how to check it. '
-            + 'For operational impact identify monitoring or support procedures and what changes. State missing evidence conditionally.'
+            + 'For operational impact identify monitoring or support procedures and what changes. State missing evidence conditionally. '
+            + 'When implementation evidence is absent, describe planned checks without claiming they were completed.'
           : role.id === 'executor' && error?.code === 'ARTIFACT_EVALUATION_HEADING_MISSING'
           ? 'Assign at least one relevant evaluation to each substantive heading, including the missing headings in the feedback. Move an existing evaluation to the appropriate heading without duplicating or dropping any criterion.'
           : role.id === 'executor' && error?.code === 'ARTIFACT_EVALUATIONS_INVALID'

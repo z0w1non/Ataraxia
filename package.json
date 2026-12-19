@@ -12,6 +12,7 @@
   "description": "Ataraxia desktop application",
   "scripts": {
     "postinstall": "install-electron && node scripts/ensure-electron-windows-sandbox-access.js",
+    "progress:development": "node scripts/development-progress.js",
     "test": "node tests-node/run-test-and-prune.js",
     "test:all": "node tests-node/run-test-and-prune.js --suite all --partition regular",
     "test:all:links": "node tests-node/run-test-and-prune.js --suite all --partition links",

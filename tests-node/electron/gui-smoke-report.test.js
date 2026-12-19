@@ -48,6 +48,7 @@ test('端末向けGUI smoke結果は完全なevidenceを残して配列詳細を
     modelConnectionProfile: { passed: false, created: false, edited: false, selectionReadback: false,
       mediaCapabilitiesReadback: false, endpointPathsReadback: false, connectionTest: false,
       deleteCancelled: false, deleted: false },
+    localeOperationParity: { operatedInBoth: 0, unresolved: 0, sample: [] },
     operationCoverage: { controlCount: 332, unverifiedCurrentControlCount: 0,
       visibleEnabledControlCount: 31, operatedVisibleEnabledControlCount: 31,
       unoperatedVisibleEnabledControlCount: 0 } });
@@ -175,6 +176,11 @@ test('MainとEnglish Rendererの安定操作要素を統合し、一方だけで
   assert.deepEqual(summary.crossLocaleOperationCoverage, {
     stableControlCount: 3, operatedStableControlCount: 2, unoperatedStableControlCount: 1,
     unoperatedStableKeys: ['id:uncovered-action'], controlsOperatedInOnlyOneLocale: 1,
+    localeOperationParityCount: 0,
+    localeOperationGaps: [
+      { key: 'id:english-action', main: 'missing', english: 'operated' },
+      { key: 'id:shared-action', main: 'operated', english: 'unverified' },
+    ],
     singleLocaleOperationEvidence: [{ key: 'id:shared-action', operatedLocale: 'main', otherState: 'closed-dialog', otherInspected: false }],
     displayOnlyStableControlCount: 1, unoperatedDisplayOnlyStableKeys: ['id:uncovered-action'],
     unoperatedInteractiveStableControlCount: 0, unoperatedInteractiveStableKeys: [],
@@ -207,6 +213,24 @@ test('折りたたみ・非表示・閉じたdialogの状態検査を操作イ�
   assert.equal(coverage.stateOnlyStableControlCount, 1);
   assert.deepEqual(coverage.stateOnlyStableKeys, ['id:hidden-settings']);
   assert.equal(coverage.unverifiedUnkeyedControlCount ?? 0, 0);
+});
+
+test('言語横断監査は片側だけの要素と状態確認だけの要素を操作同等性から分離する', () => {
+  const control = (key, events, inspections = []) => ({ stableKey: key, tag: 'button', events, inspections,
+    readOnly: false, operationState: 'visible' });
+  const summary = createGuiSmokeSummary({ result: 'pass', operationCoverage: { controls: [
+    control('id:shared', ['click']), control('id:state', ['click']), control('id:main-only', ['click']),
+  ] }, englishLocaleSmoke: { operationCoverage: { controls: [
+    control('id:shared', ['click']), control('id:state', [], ['gui-smoke-closed-dialog']),
+  ] } } });
+  assert.deepEqual(summary.crossLocaleOperationCoverage.localeOperationGaps, [
+    { key: 'id:main-only', main: 'operated', english: 'missing' },
+    { key: 'id:state', main: 'operated', english: 'state_only' },
+  ]);
+  assert.equal(summary.crossLocaleOperationCoverage.localeOperationParityCount, 1);
+  assert.deepEqual(createGuiSmokeConsoleSummary(summary).localeOperationParity, {
+    operatedInBoth: 1, unresolved: 2, sample: summary.crossLocaleOperationCoverage.localeOperationGaps,
+  });
 });
 
 test('cross-locale未識別要素の操作証跡は表示値を含めず構造と状態を保存する', () => {

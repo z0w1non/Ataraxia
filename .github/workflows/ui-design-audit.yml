@@ -35,7 +35,7 @@ jobs:
       - name: 非表示GUIの操作・配色・配置を検証
         run: npm run test:ui
   audit:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
@@ -43,18 +43,15 @@ jobs:
         with:
           node-version: 22.x
       - name: UI監査
+        shell: pwsh
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if npm run audit:ui --silent > "$RUNNER_TEMP/ui-audit.json"; then
-            result=0
-          else
-            result=$?
-          fi
-          echo '### UI監査' >> "$GITHUB_STEP_SUMMARY"
-          printf '%s\n' '```json' >> "$GITHUB_STEP_SUMMARY"
-          cat "$RUNNER_TEMP/ui-audit.json" >> "$GITHUB_STEP_SUMMARY"
-          printf '%s\n' '```' >> "$GITHUB_STEP_SUMMARY"
-          if [ "$result" -ne 0 ] && [ "$result" -ne 2 ]; then exit "$result"; fi
-          if [ "$result" -eq 2 ] && [ "$EVENT_NAME" != "pull_request" ]; then exit 2; fi
-          if [ "$result" -eq 2 ]; then echo '::warning::UI監査に未確認項目があります。'; fi
+          $report = & npm run audit:ui --silent
+          $result = $LASTEXITCODE
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value @('### UI監査', '```json')
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $report
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value '```'
+          if ($result -ne 0 -and $result -ne 2) { exit $result }
+          if ($result -eq 2 -and $env:EVENT_NAME -ne 'pull_request') { exit 2 }
+          if ($result -eq 2) { Write-Output '::warning::UI監査に未確認項目があります。' }

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { buildWindowsSmokeSupport } from './support/windows-smoke-support.js';
 import { appendElectronSmokeOutput, buildElectronSmokeArguments, formatElectronSmokeFailure } from './electron-smoke-diagnostics.js';
 import { createChatGptSmokeZip } from './fixtures/stored-zip.js';
 import { assessDialogLayoutSamples, assessLayoutSamples, assessOpenedDialogSamples, assessSearchInputLayouts, assessZoomSessionRow } from './electron/layout-audit.js';
@@ -225,8 +226,7 @@ try {
   electronChildPid = child.pid ?? null;
   if (process.env.ATARAXIA_REQUIRE_STANDARD_USER_SMOKE === '1') {
     if (process.platform !== 'win32' || !electronChildPid) throw new Error('Windows GUI process token is unavailable.');
-    const observation = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-File',
-      path.join(repositoryRoot, 'scripts', 'Get-AtaraxiaProcessToken.ps1'), '-ProcessId', String(electronChildPid)],
+    const observation = spawnSync(buildWindowsSmokeSupport(), ['token', String(electronChildPid)],
     { encoding: 'utf8', windowsHide: true, timeout: 15000 });
     if (observation.status !== 0) throw new Error(`Windows GUI token inspection failed: ${observation.error?.message ?? observation.stderr}`);
     standardUserToken = JSON.parse(observation.stdout);

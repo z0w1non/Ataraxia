@@ -1,3 +1,5 @@
+import { completionWireRequest } from '../domain/model-request-parameters.js';
+
 const endpointPathPattern = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/;
 
 function validateEndpoint(config) {
@@ -82,7 +84,7 @@ export function createCompletionHttpAdapter({ fetchImpl = globalThis.fetch, time
     const response = await fetchImpl(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json; charset=utf-8', accept: 'application/json' },
-      body: JSON.stringify(request),
+      body: JSON.stringify(completionWireRequest(config, request)),
       redirect: 'error',
       signal,
     });

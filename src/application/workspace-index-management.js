@@ -9,6 +9,7 @@ export function createWorkspaceIndexManagement({ getTask, resolveWorkspace, read
   if ([getTask, resolveWorkspace, readFiles, getSettings, hashText, index?.getStatus, index?.rebuild, index?.getChunks]
     .some((port) => typeof port !== 'function')) throw new TypeError('Workspace index management requires validated ports.');
   const active = new Map();
+  const searches = new Set();
   function validate(identity) {
     if (!validIdentity(identity)) throw new TypeError('A valid project and session are required.');
   }
@@ -63,12 +64,14 @@ export function createWorkspaceIndexManagement({ getTask, resolveWorkspace, read
   async function stop(identity) {
     validate(identity);
     const entry = active.get(keyOf(identity));
-    entry?.controller.abort();
-    await entry?.done;
+    const entries = [...searches].filter((search) => search.key === keyOf(identity));
+    if (entry) entries.push(entry);
+    for (const item of entries) item.controller.abort();
+    await Promise.all(entries.map((item) => item.done));
   }
   async function stopProject(projectName) {
     if (typeof projectName !== 'string') return;
-    const entries = [...active.values()].filter((entry) => entry.projectName.toLowerCase() === projectName.toLowerCase());
+    const entries = [...active.values(), ...searches].filter((entry) => entry.projectName.toLowerCase() === projectName.toLowerCase());
     for (const entry of entries) entry.controller.abort();
     await Promise.all(entries.map((entry) => entry.done));
   }
@@ -77,15 +80,23 @@ export function createWorkspaceIndexManagement({ getTask, resolveWorkspace, read
     if (typeof identity.query !== 'string' || !identity.query.trim() || identity.query.length > 4096) {
       throw new TypeError('A bounded search query is required.');
     }
-    const prepared = await prepare(identity);
-    if (!prepared) return [];
-    const indexedChunks = await index.getChunks(prepared.request);
-    return findWorkspaceReferenceChunks(prepared.request.files, identity.query, { hashText, indexedChunks,
-      maximumResults: prepared.limits.maximumResults, maximumBytes: prepared.limits.maximumContextBytes,
-      maximumChunkCharacters: prepared.limits.maximumChunkCharacters });
+    const controller = new AbortController();
+    let finish;
+    const done = new Promise((resolve) => { finish = resolve; });
+    const entry = { controller, done, key: keyOf(identity), projectName: identity.projectName };
+    searches.add(entry);
+    try {
+      const prepared = await prepare(identity, controller.signal);
+      if (!prepared) return [];
+      const indexedChunks = await index.getChunks(prepared.request, { signal: controller.signal });
+      controller.signal.throwIfAborted();
+      return findWorkspaceReferenceChunks(prepared.request.files, identity.query, { hashText, indexedChunks,
+        maximumResults: prepared.limits.maximumResults, maximumBytes: prepared.limits.maximumContextBytes,
+        maximumChunkCharacters: prepared.limits.maximumChunkCharacters });
+    } finally { searches.delete(entry); finish(); }
   }
   async function dispose() {
-    const entries = [...active.values()];
+    const entries = [...active.values(), ...searches];
     for (const { controller } of entries) controller.abort();
     await Promise.all(entries.map((entry) => entry.done));
   }

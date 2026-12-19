@@ -5,6 +5,21 @@ import path from 'node:path';
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
 
+test('現行仕様の実モデル評価は撤去済みPowerShell入口を案内しない', async () => {
+  const specification = await read('docs/SPECIFICATION.md');
+  assert.equal(specification.includes('tests/run_koboldcpp_workflow_e2e.ps1 -CommandExecutionTask'), false);
+  assert.ok(specification.includes('tests-node/run-koboldcpp-workflow-e2e.js --benchmark-file command-workflow-benchmark.json'));
+});
+
+test('移植性要求は共通基盤の優先とプラットフォーム依存資産の局所化を明記する', async () => {
+  const requirements = await read('docs/REQUIREMENTS.md');
+  const row = requirements.split(/\r?\n/u).find((line) => line.startsWith('| REQ-019 |'));
+  assert.ok(row);
+  for (const term of ['Electron', 'JavaScript', 'Python', 'PowerShell', '局所化']) assert.ok(row.includes(term), term);
+  const specification = await read('docs/SPECIFICATION.md');
+  assert.match(specification, /^\| REQ-019 \|/mu);
+});
+
 test('資料の相対リンクと見出し参照は実在する対象へ到達する', async () => {
   const root = new URL('../../', import.meta.url);
   const documents = ['AGENTS.md', 'README.md', 'tests/README.md', 'tests-node/EVIDENCE_RETENTION.md',
@@ -247,7 +262,7 @@ test('設計方針はGUI操作の最終状態までヘッドレスで検証す�
   assert.match(design, /最終状態まで検証/u);
   assert.match(design, /未検証経路を記録/u);
   assert.match(instructions, /単体テストはヘッドレスで実行する/u);
-  assert.match(instructions, /正しいWPF名前スコープから取得され実コントロールを操作するテスト/u);
+  assert.match(instructions, /実DOMイベントを操作し/u);
   assert.match(validation, /presentation/u);
   assert.match(validation, /未解決の検証漏れ/u);
 });

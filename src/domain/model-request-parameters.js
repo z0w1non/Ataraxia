@@ -10,6 +10,16 @@ export const MODEL_REQUEST_PARAMETER_RULES = Object.freeze({
   seed: Object.freeze({ min: -1, max: 2_147_483_647, step: 1 }),
 });
 
+export function completionWireRequest(config, request) {
+  const { context_size: _contextSize, ...body } = request;
+  if (config.protocol === 'openai-chat-completions' && config.token_count_request_format === 'llama-cpp'
+      && Object.hasOwn(body, 'repetition_penalty')) {
+    body.repeat_penalty = body.repetition_penalty;
+    delete body.repetition_penalty;
+  }
+  return body;
+}
+
 export function validateModelRequestParameters(parameters) {
   if (parameters === null || typeof parameters !== 'object' || Array.isArray(parameters)) {
     throw new TypeError('Model request parameters must be an object.');

@@ -93,6 +93,12 @@ export async function inspectModelProfileManagement() {
     fields: profileEndpointFieldsGeometry,
     viewport: { width: innerWidth, height: innerHeight },
   };
+  document.querySelector('#model-profile-new-llama').click();
+  const llamaPresetApplied = profileName.value === 'llama.cpp' && profilePort.value === '8080'
+    && profileProtocol.value === 'openai-chat-completions' && profileModel.value === 'local'
+    && profileGeneratePath.value === '/v1/chat/completions' && profileTokenPath.value === '/tokenize'
+    && profileTokenFormat.value === 'llama-cpp' && profileTokenField.value === 'tokens'
+    && JSON.stringify((await window.ataraxia.models.getSettings()).connection_profiles) === JSON.stringify(initialProfiles);
   document.querySelector('#model-profile-new').click();
   setValue('#model-profile-name', 'Synthetic profile');
   setValue('#model-profile-host', '127.0.0.3');
@@ -180,11 +186,11 @@ export async function inspectModelProfileManagement() {
   const profileDeleted = !deleteDialog.open && managerSelect.options.length === initialOptionCount
     && [...managerSelect.options].every((option) => option.value !== profileId)
     && JSON.stringify(remainingProfiles) === JSON.stringify(initialProfiles);
-  const passed = profileCreated && profileEdited && profileSelectionRoundTrip && modelProfileMediaTypesRoundTrip
+  const passed = llamaPresetApplied && profileCreated && profileEdited && profileSelectionRoundTrip && modelProfileMediaTypesRoundTrip
     && modelProfileEndpointPathsRoundTrip && modelProfileEndpointFieldsLayout && connectionTestPassed
     && profileDeleteEnabled && profileDeleteDialogOpened && profileDeleteDialogLayout.valid
     && deleteCancelFocused && profileDeleteCancelled && deleteBusyEscapeBlocked && profileDeleted;
-  return { passed, profileCreated, profileEdited, profileSelectionRoundTrip, modelProfileMediaTypesRoundTrip,
+  return { passed, llamaPresetApplied, profileCreated, profileEdited, profileSelectionRoundTrip, modelProfileMediaTypesRoundTrip,
     profileEditStatus, connectionTestPassed, profileDeleteEnabled, modelProfileEndpointPathsRoundTrip,
     modelProfileEndpointFieldsLayout, profileEndpointFieldsGeometryReport, profileDeleteDialogOpened,
     profileDeleteDialogLayout, deleteCancelFocused, profileDeleteCancelled, profileDeleted, deleteBusyEscapeBlocked };

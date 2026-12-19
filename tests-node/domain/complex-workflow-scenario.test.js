@@ -104,6 +104,19 @@ test('移行成果物は具体的な同義表現を受け入れ、対象名だ�
   assert.ok(evaluateComplexWorkflow(value).failure_reasons.includes('workspace.migration_detail_data'));
 });
 
+test('実装資料がない移行で特定の構成を前提にした依存確認を拒否する', () => {
+  const value = fixture();
+  const artifact = value.after[0];
+  artifact.content = artifact.content.replace('依存関係は認証プロバイダー連携を確認する。',
+    '依存関係はクラウドKMSとHSMの連携を確認する。');
+  artifact.sha256 = createHash('sha256').update(artifact.content).digest('hex');
+  assert.ok(evaluateComplexWorkflow(value).failure_reasons.includes('workspace.migration_unverified_architecture'));
+  artifact.content = artifact.content.replace('クラウドKMSとHSMの連携を確認する。',
+    'クラウドKMSとHSMの採用有無を確認し、採用されている場合は連携を検証する。');
+  artifact.sha256 = createHash('sha256').update(artifact.content).digest('hex');
+  assert.ok(!evaluateComplexWorkflow(value).failure_reasons.includes('workspace.migration_unverified_architecture'));
+});
+
 test('取込成果物は項目名の反復や別項目の対応だけでは合格しない', () => {
   const value = fixture('data_import');
   const artifact = value.after[0];

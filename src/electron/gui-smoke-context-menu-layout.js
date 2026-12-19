@@ -11,16 +11,33 @@ export function assessContextMenuLayout(result) {
   return result?.restored === true && matches(result.cases, caseIds, false) && matches(result.submenus, submenuIds, true);
 }
 
+export function assessContextMenuLayoutSamples(samples) {
+  return Array.isArray(samples) && samples.length === 2 && [1, 2].every((zoom) => {
+    const matches = samples.filter((sample) => sample.zoom === zoom);
+    return matches.length === 1 && assessContextMenuLayout(matches[0]);
+  });
+}
+
 // 実際の右クリックとサブメニュー起点のイベントで配置を測る。
 export async function inspectContextMenuLayout(inspectText) {
-  const projectTrigger = document.querySelector('[data-project-actions-trigger]');
-  const sessionTrigger = document.querySelector('[data-session-actions-trigger]');
+  // 折りたたまれたプロジェクト内のセッションを選ばない。
+  const visibleTrigger = (selector) => [...document.querySelectorAll(selector)].find((trigger) => {
+    const row = trigger.parentElement;
+    const rect = row?.getBoundingClientRect();
+    return row?.checkVisibility({ checkVisibilityCSS: true }) && rect?.width > 0 && rect?.height > 0;
+  });
+  const projectTrigger = visibleTrigger('[data-project-actions-trigger]');
+  const sessionTrigger = visibleTrigger('[data-session-actions-trigger]');
   if (!projectTrigger || !sessionTrigger) throw new Error('Project and session menu fixtures are required.');
   const focused = document.activeElement;
   const scrolls = [...document.querySelectorAll('*')].filter((element) => element === document.scrollingElement
     || element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth)
     .map((element) => ({ element, top: element.scrollTop, left: element.scrollLeft }));
-  const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  // 非表示Windowでは描画フレームが停止し得るため、DOMのレイアウト確定も利用する。
+  const frame = () => new Promise((resolve) => {
+    const timer = setTimeout(() => { document.documentElement.getBoundingClientRect(); resolve(); }, 120);
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+  });
   const contained = (rect) => rect.width > 0 && rect.height > 0 && rect.left >= -1 && rect.top >= -1
     && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1;
   const cases = [];

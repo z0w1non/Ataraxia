@@ -10,6 +10,7 @@ import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows
 import { createProcessTreeTerminator } from '../src/platform/process-tree-termination.js';
 import { verifyNativeConfirmationEvidence, verifyNativePickerEvidence } from './native-picker-evidence.js';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
+import { buildWindowsSmokeSupport } from './support/windows-smoke-support.js';
 
 if (process.platform !== 'win32') throw new Error('Native picker smoke requires Windows.');
 const confirmation = process.argv.includes('--confirmation');
@@ -21,6 +22,7 @@ const target = path.join(tempRoot, `ataraxia-native-picker-${owner}`);
 const marker = path.join(target, '.ataraxia-test-owner');
 const fixture = path.join(target, 'synthetic.json');
 const content = '{"synthetic":true}';
+const support = buildWindowsSmokeSupport();
 const events = [];
 let child;
 let actionError;
@@ -74,9 +76,7 @@ try {
             const picker = event.event.startsWith('open-background-') ? (event.event.includes('directory') ? 'BackgroundDirectory' : 'BackgroundFile')
               : event.event === 'open-confirmation' ? (event.locale === 'en' ? 'ConfirmationEn' : 'ConfirmationJa')
               : event.event.includes('directory') ? 'Directory' : 'File';
-            const actionResult = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-File',
-              path.join(repository, 'scripts', 'Invoke-NativePickerSmokeAction.ps1'),
-              '-TargetProcessId', String(child.pid), '-Action', action, '-Picker', picker, '-FixturePath', fixture],
+            const actionResult = spawnSync(support, ['picker', String(child.pid), action, picker, fixture],
             { encoding: 'utf8', windowsHide: true, timeout: 20000 });
             if (actionResult.status !== 0) throw new Error(`Native picker ${action} failed: ${actionResult.stderr || actionResult.error?.message || actionResult.status}`);
           } else events.push(event);

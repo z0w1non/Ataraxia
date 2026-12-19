@@ -35,6 +35,18 @@ function makeApp({ initial = settings, save = async () => undefined, onEmbedding
   return { application, saves };
 }
 
+test('llama.cpp profile is persisted only with its matching tokenizer contract', async () => {
+  const { application, saves } = makeApp();
+  const profile = { name: 'llama.cpp', host: '127.0.0.1', port: 8080, protocol: 'openai-chat-completions',
+    model_id: 'local', generate_path: '/v1/chat/completions', token_count_path: '/tokenize',
+    token_count_request_format: 'llama-cpp', token_count_response_field: 'tokens' };
+  await assert.rejects(application.createProfile({ ...profile, token_count_path: '/wrong' }));
+  assert.equal(saves.length, 0);
+  const saved = await application.createProfile(profile);
+  assert.equal(saved.connection_profiles.at(-1).token_count_request_format, 'llama-cpp');
+  assert.equal(saves.length, 1);
+});
+
 test('埋め込み変更は保存と current 更新後だけ通知する', async () => {
   const events = [];
   let fail = false;

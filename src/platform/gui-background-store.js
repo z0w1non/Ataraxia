@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import path from 'node:path';
 
 const maxBytes = 12 * 1024 * 1024;
 const extensions = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
@@ -13,8 +12,15 @@ function imageType(bytes) {
   throw new TypeError('Unsupported background image.');
 }
 
-export function createGuiBackgroundStore({ directory, fileSystem }) {
-  const folderId = (value) => digest(process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value));
+export function createGuiBackgroundStore({ directory, fileSystem, platform, pathApi }) {
+  if (!['win32', 'darwin', 'linux'].includes(platform)
+      || !['resolve', 'join', 'extname', 'basename'].every((name) => typeof pathApi?.[name] === 'function')) {
+    throw new TypeError('Background storage requires a platform and path adapter.');
+  }
+  const folderId = (value) => {
+    const resolved = pathApi.resolve(value);
+    return digest(platform === 'win32' ? resolved.toLowerCase() : resolved);
+  };
   async function readFile(file) {
     const info = await fileSystem.lstat(file);
     if (!info.isFile() || info.isSymbolicLink() || info.size > maxBytes) throw new TypeError('Invalid background image file.');
@@ -29,8 +35,8 @@ export function createGuiBackgroundStore({ directory, fileSystem }) {
       try { children = await fileSystem.readdir(folder, { withFileTypes: true }); }
       catch (error) { if (['ENOENT', 'EACCES', 'ENOTDIR', 'EPERM'].includes(error.code)) continue; throw error; }
       for (const child of children.sort((a, b) => a.name.localeCompare(b.name))) {
-        if (!child.isFile() || !extensions.has(path.extname(child.name).toLowerCase())) continue;
-        const file = path.join(folder, child.name);
+        if (!child.isFile() || !extensions.has(pathApi.extname(child.name).toLowerCase())) continue;
+        const file = pathApi.join(folder, child.name);
         const name = folder === directory ? child.name.replace(/^[a-f0-9]{64}--/u, '') : child.name;
         entries.set(folderId(file), { file, name });
         if (entries.size >= 1000) return entries;
@@ -45,8 +51,8 @@ export function createGuiBackgroundStore({ directory, fileSystem }) {
       const images = await Promise.all(files.map(async (file) => ({ ...await readFile(file), file })));
       await fileSystem.mkdir(directory, { recursive: true });
       for (const { bytes, type, file } of images) {
-        const stem = path.parse(file).name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu, '_').slice(0, 80) || 'image';
-        const target = path.join(directory, `${digest(bytes)}--${stem}.${type[0]}`);
+        const stem = pathApi.basename(file, pathApi.extname(file)).replace(/[<>:"/\\|?*\u0000-\u001f]/gu, '_').slice(0, 80) || 'image';
+        const target = pathApi.join(directory, `${digest(bytes)}--${stem}.${type[0]}`);
         try { await fileSystem.writeFile(target, bytes, { flag: 'wx' }); }
         catch (error) { if (error.code !== 'EEXIST') throw error; }
       }

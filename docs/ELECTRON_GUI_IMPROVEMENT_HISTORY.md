@@ -769,7 +769,7 @@ Session一覧の各行で、頻繁なSession選択に加えて状態・優先度
 
 失敗再現で上記条件を確認し、修正後は関連契約73/73、Node全件1,142/1,142、PowerShell/hidden STA 392/392、Electron GUI smoke 1/1成功。実Window上の日本語/英語locale、キーボード、Session検索、通常・最小・200%配置、開いたDialogの矩形・操作領域まで一連のsmokeを完走した。GUI smoke中の`layoutSamples`/Dialog個別実測値は診断JSONの後処理で削除されるため、レポートの分母は実行シナリオ1/1とし、個別コントロール件数への拡大解釈はしない。
 
-WPF版の[`AtaraxiaWindow.xaml`](../scripts/presentation/AtaraxiaWindow.xaml)は固定の初期/最小Window寸法と設定Tabを持つ。Electron版は画素配置の一致を目標にせず、領域分割、共有palette・状態表現、標準操作意味とkeyboard/accessibility、頻出/稀少機能の情報階層という4観点を引き継ぎ、viewport幅に応じた左右分割/縦積み、検索可能な設定、閉じたDisclosureへ再構成した。今回の実画面ゲートでこの4観点は4/4確認。ヒューリスティック確認はユーザー参加型テストではないため、参加者を使った学習性・作業時間の比較評価は未実施0/1と記録する。
+WPF版の`AtaraxiaWindow.xaml`（`../scripts/presentation/AtaraxiaWindow.xaml`）は固定の初期/最小Window寸法と設定Tabを持つ。Electron版は画素配置の一致を目標にせず、領域分割、共有palette・状態表現、標準操作意味とkeyboard/accessibility、頻出/稀少機能の情報階層という4観点を引き継ぎ、viewport幅に応じた左右分割/縦積み、検索可能な設定、閉じたDisclosureへ再構成した。今回の実画面ゲートでこの4観点は4/4確認。ヒューリスティック確認はユーザー参加型テストではないため、参加者を使った学習性・作業時間の比較評価は未実施0/1と記録する。
 
 ### 2026-12-09 実操作到達範囲・Tab再現性
 

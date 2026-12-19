@@ -338,7 +338,7 @@ export function createWorkflowExecutionApplication(dependencies) {
             ...(continueReporter ? { trailingUserMessage: request } : {}),
             phase: stage.id, ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
             onValidationRejection: ({ category, attempt, validationCode, validationStage, criterionIds,
-              expectedCount, actualCount, duplicateCount, sectionShape, evaluationIndices }) => {
+              expectedCount, actualCount, duplicateCount, sectionShape, evaluationIndices, fieldDiagnostic }) => {
               if (isModelRejectionCategory(category)
                   && Number.isSafeInteger(attempt) && attempt >= 0) {
                 writeDiagnostic(dependencies.writeDiagnostic, 'model_validation_rejected', workflowRunId, { role: stage.role, category, attempt,
@@ -347,6 +347,10 @@ export function createWorkflowExecutionApplication(dependencies) {
                   ...(Number.isSafeInteger(expectedCount) && expectedCount >= 0 ? { expected_count: expectedCount } : {}),
                   ...(Number.isSafeInteger(actualCount) && actualCount >= 0 ? { actual_count: actualCount } : {}),
                   ...(Number.isSafeInteger(duplicateCount) && duplicateCount >= 0 ? { duplicate_count: duplicateCount } : {}),
+                  ...(validationCode === 'ARTIFACT_EVALUATION_REPAIR_DETAIL'
+                    && ['assessment', 'conclusion', 'failure_handling'].includes(fieldDiagnostic?.field)
+                    && ['empty', 'format', 'detail', 'unverified_claim'].includes(fieldDiagnostic?.reason)
+                    ? { field_diagnostic: { field: fieldDiagnostic.field, reason: fieldDiagnostic.reason } } : {}),
                   ...(stage.role === 'executor' && ['ARTIFACT_EVALUATION_DETAIL_MISSING', 'ARTIFACT_EVALUATION_REPAIR_DETAIL'].includes(validationCode)
                     && Array.isArray(evaluationIndices) && evaluationIndices.length > 0 && evaluationIndices.length <= 8
                     && new Set(evaluationIndices).size === evaluationIndices.length

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
 import { assessSettingsSearchSmoke } from '../src/electron/gui-smoke-settings-search.js';
+import { assessContextMenuLayoutSamples } from '../src/electron/gui-smoke-context-menu-layout.js';
 import { assessSettingsLayoutVariants, assessHiddenEnglishSettingsLayout } from '../src/electron/gui-smoke-settings-tab-layout.js';
 import { assessProjectDuplicateRejection } from '../src/electron/gui-smoke-project-accordion.js';
 import { assessEmojiPickerOperations } from '../src/electron/gui-smoke-keyboard-shortcuts.js';
@@ -157,8 +158,12 @@ try {
       || !result.sessionManagement.deleteCancelFocused || !result.sessionManagement.deleteCancelled || !result.sessionManagement.deleted
       || !result.sessionArchive?.activeListHasNoArchivedSession || !result.sessionArchive.archiveSectionShowsSession || !result.sessionArchive.restored
       || !result.conversationExchange?.requestRendered || !result.conversationExchange.answerRendered
+      || !result.conversationExchange.requestTextLeftAligned
       || !result.conversationExchange.persisted || !result.conversationExchange.draftCleared
       || !result.conversationExchange.composerPassed || !result.conversationExchange.comparisonPassed
+      || !result.conversationExchange.promptInspection?.passed || !result.conversationExchange.promptInspection.details.discarded
+      || !result.reporterContinuation?.passed || !result.reporterContinuation.details?.persisted
+      || !result.followUpInsertion?.passed || !result.followUpInsertion.details?.conversationUnchanged
       || !result.promptComponentEditor?.passed
       || !result.responseRefinement?.passed
       || !result.sessionSearchSyntax?.sessionSearchSyntaxPassed
@@ -175,14 +180,15 @@ try {
       || !result.modelComparison.snapshotSelectedAndRestored || !result.modelComparison.originalReselected
       || !result.shortcutsDialog || !result.projectAccordion || !result.viewTransitions?.viewControlRelationshipValid
       || !result.viewTransitions?.viewTransitionFocusValid || !result.viewTransitions?.viewRestored
+      || !assessContextMenuLayoutSamples(result.contextMenuLayouts)
       || !result.settingsDrawers?.settingsDrawersOperated || !assessSettingsSearchSmoke(result.settingsSearch) || !result.rendered || !result.searchOperated || !result.searchCleared || !result.captured
       || !result.settingsLoaded || !result.returned) throw new Error('Hidden UI checks failed.');
   const summary = { result: 'pass', rendered: result.rendered, searchOperated: result.searchOperated,
     searchCleared: result.searchCleared, captured: result.captured, settingsLoaded: result.settingsLoaded,
     returned: result.returned, projectDeletionPassed: true, projectRenamePassed: true, conversationBranchPassed: true, regenerationPassed: true, queryEditPassed: true, sessionManagementPassed: true, sessionArchivePassed: true,
     expandedComposerPassed: true, textComparisonPassed: true, configurationOperationsPassed: true, modelParameterMirrorPassed: true, modelPresetManagementPassed: true, modelPresetImportPassed: true, modelProfileManagementPassed: true, mcpResourcePromptPassed: true, mcpToolApprovalPassed: true, displaySettingsPassed: true, modalTooltipPassed: true, sessionSearchTooltipPassed: true, recentSessionLimitPassed: true,
-    conversationExchangePassed: true, conversationExportPassed: true, conversationImportsPassed: true, chatGptZipImportPassed: true, promptComponentEditorPassed: true, responseRefinementPassed: true, sessionSearchSyntaxPassed: true, modelComparisonPassed: true, koboldcppLifecyclePassed: true, shortcutsDialogPassed: true, projectAccordionPassed: true, settingsDrawersPassed: true, settingsSearchPassed: true,
-    settingsSearchPlacements: result.settingsSearch.settingsSearchPlacements.length,
+    conversationExchangePassed: true, reporterContinuationPassed: true, conversationExportPassed: true, conversationImportsPassed: true, chatGptZipImportPassed: true, promptComponentEditorPassed: true, responseRefinementPassed: true, sessionSearchSyntaxPassed: true, modelComparisonPassed: true, koboldcppLifecyclePassed: true, shortcutsDialogPassed: true, projectAccordionPassed: true, settingsDrawersPassed: true, settingsSearchPassed: true,
+    contextMenuLayoutPassed: true, settingsSearchPlacements: result.settingsSearch.settingsSearchPlacements.length,
     settingsSearchLabelRoutes: result.settingsSearch.settingsSearchLabelRoutes.length, japaneseSettingsLayoutPassed: true };
   await writeFile(path.join(userData, 'config.json'), JSON.stringify({ ...config, interface_language: 'English' }), 'utf8');
   let englishOutput = '';

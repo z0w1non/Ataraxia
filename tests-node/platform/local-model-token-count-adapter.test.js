@@ -33,6 +33,27 @@ test('counts text prompts and accepts token array responses', async () => {
   assert.equal(await count({ ...config, token_count_response_field: 'tokens' }, 'hello'), 3);
 });
 
+test('llama.cpp counts chat using the server template and tokenizer', async () => {
+  const requests = [];
+  const count = createLocalModelTokenCountAdapter({ fetchImpl: async (url, init) => {
+    requests.push([url, JSON.parse(init.body)]);
+    return url.endsWith('/apply-template') ? response({ prompt: '<user>hello' }) : response({ tokens: [1, 2, 3] });
+  } });
+  const profile = { ...config, protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp',
+    token_count_path: '/tokenize', token_count_response_field: 'tokens' };
+  const messages = [{ role: 'user', content: 'hello' }];
+  assert.equal(await count(profile, messages), 3);
+  assert.deepEqual(requests, [
+    ['http://127.0.0.1:5001/apply-template', { messages }],
+    ['http://127.0.0.1:5001/tokenize', { content: '<user>hello', add_special: true, parse_special: true }],
+  ]);
+  requests.length = 0;
+  assert.equal(await count(profile, 'hello'), 3);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0][1].content, 'hello');
+  await assert.rejects(count({ ...profile, protocol: 'koboldcpp' }, 'hello'), /tokenizer contract/i);
+});
+
 test('コンテキストを超える入力でも有界な大きいtokenizer応答から実際の数を取得する', async () => {
   const tokens = Array.from({ length: 14_000 }, () => 123456);
   const count = createLocalModelTokenCountAdapter({ fetchImpl: async () => response({ tokens }) });

@@ -46,3 +46,17 @@ test('preserves tokenizer failure and isolates observer errors from workflow beh
     onPromptInspectionEvent() { throw new Error('inspection view unavailable'); } });
   assert.equal(await successful({ api_server: 'http://127.0.0.1:5001' }, 'prompt', { phase: 'Research', role: 'researcher' }), 3);
 });
+
+test('llama.cpp inspection identifies template and raw tokenization requests', async () => {
+  const events = [];
+  const counter = createPromptInspectionTokenCounter({ now: () => 0, countTokens: async () => 3,
+    onPromptInspectionEvent: (event) => events.push(event) });
+  const config = { api_server: 'http://127.0.0.1:8080', protocol: 'openai-chat-completions',
+    token_count_request_format: 'llama-cpp', token_count_path: '/tokenize' };
+  await counter(config, [{ role: 'user', content: 'hello' }], { phase: 'Research', role: 'researcher' });
+  await counter(config, 'hello', { phase: 'Research', role: 'researcher' });
+  assert.equal(events[0].endpoint, 'http://127.0.0.1:8080/apply-template');
+  assert.equal(events[0].transport, 'llama-cpp');
+  assert.equal(events[2].endpoint, 'http://127.0.0.1:8080/tokenize');
+  assert.deepEqual(events[2].request, { content: 'hello', add_special: true, parse_special: true });
+});

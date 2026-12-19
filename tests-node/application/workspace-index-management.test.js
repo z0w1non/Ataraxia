@@ -93,3 +93,48 @@ test('セッション削除は進行中の再構築が終了するまで待つ',
   await Promise.all([deletion, rejected]);
   assert.equal(deleted, true);
 });
+
+test('セッション削除は進行中の検索を中止してから索引を削除する', async () => {
+  let release;
+  let started;
+  const reading = new Promise((resolve) => { started = resolve; });
+  const read = new Promise((resolve) => { release = resolve; });
+  let deleted = false;
+  const index = createWorkspaceReferenceIndexApplication({ hashText,
+    store: { read: async () => null, write: async () => assert.fail('中止した検索が索引を保存した') } });
+  const management = createWorkspaceIndexManagement({ hashText, index,
+    getTask: async () => ({}), resolveWorkspace: async () => '/safe', getSettings: async () => ({}),
+    readFiles: async () => { started(); await read; return { files: [] }; } });
+  const searching = management.search({ projectName: 'P', sessionId: 'session-a', query: 'database' });
+  const rejected = assert.rejects(searching, { name: 'AbortError' });
+  await reading;
+  const store = observeReferenceIndexLifetime({ deleteSession: async () => { deleted = true; } }, () => null, () => management);
+  const deletion = store.deleteSession('P', 'session-a');
+  await Promise.resolve();
+  assert.equal(deleted, false);
+  release();
+  await Promise.all([deletion, rejected]);
+  assert.equal(deleted, true);
+});
+
+test('索引への保存中に中止しても停止は保存完了を待ち検索結果を返さない', async () => {
+  let release;
+  let started;
+  const writing = new Promise((resolve) => { started = resolve; });
+  const write = new Promise((resolve) => { release = resolve; });
+  const index = createWorkspaceReferenceIndexApplication({ hashText,
+    store: { read: async () => null, write: async () => { started(); await write; } } });
+  const management = createWorkspaceIndexManagement({ hashText, index,
+    getTask: async () => ({}), resolveWorkspace: async () => '/safe', getSettings: async () => ({}),
+    readFiles: async () => ({ files: [] }) });
+  const identity = { projectName: 'P', sessionId: 'session-a' };
+  const searching = management.search({ ...identity, query: 'database' });
+  const rejected = assert.rejects(searching, { name: 'AbortError' });
+  await writing;
+  let stopped = false;
+  const stopping = management.stop(identity).then(() => { stopped = true; });
+  await Promise.resolve();
+  assert.equal(stopped, false);
+  release();
+  await Promise.all([stopping, rejected]);
+});

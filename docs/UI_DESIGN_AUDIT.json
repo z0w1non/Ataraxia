@@ -1,7 +1,7 @@
 {
   "reviewed": "2026-12-18",
   "next_review": "2027-01-18",
-  "source_fingerprint": "390a45e812d8d7e38bf7a8005d60034ab946a6f1c43395a4c5e977e5da13d49c",
+  "source_fingerprint": "af086a39ccf40592e274f9293a50ddb52dbb08f7a36add3443cd8ad73091a85e",
   "checks": [
     {
       "rule": "layout",
@@ -240,5 +240,6 @@
       "reason": "全項目の副作用と取消の照合が未完了。",
       "next_action": "各メニュー項目の保存・取消・失敗を照合する。"
     }
-  ]
+  ],
+  "review_scope": "2026-12-19 プロジェクト・セッションのメニュー配置を表示・非表示で共有検査。Windows表示スモーク417件と全配置監査の代表測定を再取得。全25組の適合は未確認。証拠 runtime/ui-audit/ui-render-4907a773-c15c-41fd-bb59-ecc2dd62e150.json"
 }

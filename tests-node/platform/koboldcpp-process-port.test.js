@@ -3,6 +3,36 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createKoboldCppProcessPort } from '../../src/platform/koboldcpp-process-port.js';
 
+test('起動終了後の遅延出力をcloseまで収集してから診断する', async () => {
+  const child = new EventEmitter();
+  Object.assign(child, { pid: 90, exitCode: null, signalCode: null, stderr: new EventEmitter() });
+  const port = createKoboldCppProcessPort({ platform: 'linux', spawnImpl: () => {
+    queueMicrotask(() => child.emit('spawn')); return child;
+  } });
+  const started = await port.startProcess({ executablePath: 'koboldcpp', args: [], cwd: '.' });
+  child.exitCode = 2;
+  child.emit('exit', 2, null);
+  const drained = started.waitForStartupOutput();
+  child.stderr.emit('data', Buffer.from('CUDA out of memory'));
+  child.emit('close', 2, null);
+  await drained;
+  assert.deepEqual(started.getStartupDiagnostics(), { reason: 'out_of_memory', exitCode: 2 });
+});
+
+test('パイプが閉じない場合も起動診断の待機を上限で終了する', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const child = new EventEmitter();
+  Object.assign(child, { pid: 91, exitCode: 2, signalCode: null });
+  const port = createKoboldCppProcessPort({ platform: 'linux', spawnImpl: () => {
+    queueMicrotask(() => child.emit('spawn')); return child;
+  } });
+  const started = await port.startProcess({ executablePath: 'koboldcpp', args: [], cwd: '.' });
+  const drained = started.waitForStartupOutput();
+  context.mock.timers.tick(500);
+  await drained;
+  assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: 2 });
+});
+
 test('未知の失敗でも既知の起動段階だけを保持し出力本文を破棄する', async () => {
   const child = new EventEmitter();
   Object.assign(child, { pid: 83, exitCode: 7, signalCode: null, stdout: new EventEmitter(), stderr: new EventEmitter() });

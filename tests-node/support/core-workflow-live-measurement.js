@@ -6,7 +6,7 @@ import { evaluateComplexWorkflow } from './complex-workflow-scenario.js';
 import { evaluateCommandWorkflow, trustedCommandScenario } from './command-workflow-scenario.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
-import { isPartialJsonShape } from './partial-json-shape.js';
+import { isPartialJsonShape, isEvaluationRepairShape } from './partial-json-shape.js';
 
 const sha256Pattern = /^[a-f0-9]{64}$/u;
 const validationStages = new Set(['model_response', 'output_schema', 'role_summary', 'researcher_findings',
@@ -141,7 +141,7 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
         || (run.roleResults !== undefined && !Array.isArray(run.roleResults))
         || (run.validationRejections !== undefined && (!Array.isArray(run.validationRejections)
           || run.validationRejections.some((item) => !item || typeof item !== 'object' || Array.isArray(item)
-            || Object.keys(item).some((key) => !['role', 'category', 'attempt', 'validationCode', 'validationStage', 'criterionIds', 'expectedCount', 'actualCount', 'duplicateCount', 'sectionShape', 'evaluationIndices'].includes(key))
+            || Object.keys(item).some((key) => !['role', 'category', 'attempt', 'validationCode', 'validationStage', 'criterionIds', 'expectedCount', 'actualCount', 'duplicateCount', 'sectionShape', 'evaluationIndices', 'fieldDiagnostic'].includes(key))
             || (item.role !== undefined && (typeof item.role !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/u.test(item.role)))
             || typeof item.category !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/u.test(item.category)
             || !Number.isSafeInteger(item.attempt) || item.attempt < 0
@@ -149,6 +149,12 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
             || (item.validationStage !== undefined && !validationStages.has(item.validationStage))
             || ['expectedCount', 'actualCount', 'duplicateCount'].some((key) => item[key] !== undefined
               && (!Number.isSafeInteger(item[key]) || item[key] < 0))
+            || (item.fieldDiagnostic !== undefined && (item.role !== 'executor'
+              || item.validationCode !== 'ARTIFACT_EVALUATION_REPAIR_DETAIL' || !item.fieldDiagnostic
+              || typeof item.fieldDiagnostic !== 'object' || Array.isArray(item.fieldDiagnostic)
+              || Object.keys(item.fieldDiagnostic).some((key) => !['field', 'reason'].includes(key))
+              || !['assessment', 'conclusion', 'failure_handling'].includes(item.fieldDiagnostic.field)
+              || !['empty', 'format', 'detail', 'unverified_claim'].includes(item.fieldDiagnostic.reason)))
             || (item.evaluationIndices !== undefined && (item.role !== 'executor'
               || !['ARTIFACT_EVALUATION_DETAIL_MISSING', 'ARTIFACT_EVALUATION_REPAIR_DETAIL'].includes(item.validationCode) || !Array.isArray(item.evaluationIndices)
               || !item.evaluationIndices.length || item.evaluationIndices.length > 8
@@ -172,8 +178,9 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
     if (run.completionMetadata !== undefined && (!Array.isArray(run.completionMetadata)
         || run.completionMetadata.length > 256 || run.completionMetadata.some(item => !item
           || typeof item !== 'object' || Array.isArray(item)
-          || Object.keys(item).some(key => !['attempt_role', 'finish_reason', 'prompt_tokens', 'completion_tokens', 'visible_chars', 'reasoning_chars', 'partial_json'].includes(key))
+          || Object.keys(item).some(key => !['attempt_role', 'finish_reason', 'prompt_tokens', 'completion_tokens', 'visible_chars', 'reasoning_chars', 'partial_json', 'evaluation_repair_shape'].includes(key))
           || (item.partial_json !== undefined && (item.finish_reason !== 'length' || !isPartialJsonShape(item.partial_json)))
+          || (item.evaluation_repair_shape !== undefined && !isEvaluationRepairShape(item.evaluation_repair_shape))
           || typeof item.attempt_role !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/u.test(item.attempt_role)
           || !['stop', 'length', 'tool_calls', 'content_filter', 'function_call', 'unknown'].includes(item.finish_reason)
           || ['prompt_tokens', 'completion_tokens'].some(key => item[key] !== null && (!Number.isSafeInteger(item[key]) || item[key] < 0))

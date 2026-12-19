@@ -32,6 +32,8 @@ async function readFixture(split) {
   return { fixture, sha256: hash(text) };
 }
 
+export { readFixture as readRetrievalFixture };
+
 // 候補と開発集合の内容を固定し、意味判断はレビュー担当者へ渡す。
 export function createRetrievalReviewPacket(development, holdout) {
   for (const split of [development, holdout]) {

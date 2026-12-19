@@ -6,6 +6,20 @@ function config(overrides = {}) {
   return { api_server: 'http://127.0.0.1:5001', generate_path: '/v1/chat/completions', ...overrides };
 }
 
+test('llama.cpp receives its repeat penalty name without internal context budget fields', async () => {
+  const bodies = [];
+  const send = createCompletionHttpAdapter({ fetchImpl: async (_url, options) => {
+    bodies.push(JSON.parse(options.body));
+    return new Response('{}', { headers: { 'content-type': 'application/json' } });
+  } });
+  const request = { messages: [], context_size: 8192, repetition_penalty: 1.15, top_k: 40 };
+  await send(config({ protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp' }), request);
+  assert.deepEqual(bodies[0], { messages: [], repeat_penalty: 1.15, top_k: 40 });
+  await send(config({ protocol: 'koboldcpp' }), request);
+  assert.deepEqual(bodies[1], { messages: [], repetition_penalty: 1.15, top_k: 40 });
+  assert.equal(request.context_size, 8192);
+});
+
 test('posts JSON to the configured endpoint with bounded timeout and no redirects', async () => {
   const calls = [];
   const send = createCompletionHttpAdapter({

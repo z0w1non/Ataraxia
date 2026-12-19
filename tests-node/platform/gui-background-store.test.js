@@ -5,6 +5,53 @@ import * as fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createGuiBackgroundStore } from '../../src/platform/gui-background-store.js';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+
+test('背景の識別子は指定OSのパス規則に従う', () => {
+  const storeFor = (platform) => createGuiBackgroundStore({
+    directory: 'unused', fileSystem: {}, platform, pathApi: createNodePathAdapter({ platform }).pathApi,
+  });
+  const windows = storeFor('win32');
+  assert.equal(windows.folderId('C:/Images/Photo.png'), windows.folderId('c:/images/photo.png'));
+  const linux = storeFor('linux');
+  assert.notEqual(linux.folderId('/Images/Photo.png'), linux.folderId('/images/photo.png'));
+  assert.equal(linux.folderId('/images/./photo.png'), linux.folderId('/images/photo.png'));
+  const mac = storeFor('darwin');
+  assert.notEqual(mac.folderId('/Images/Photo.png'), mac.folderId('/images/photo.png'));
+});
+
+test('背景の取り込みと読み戻しはWindowsとPOSIXのパス境界で動作する', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX9kAAAAASUVORK5CYII=', 'base64');
+  for (const [platform, root] of [['win32', 'C:/Backgrounds'], ['linux', '/backgrounds'], ['darwin', '/backgrounds']]) {
+    const pathApi = createNodePathAdapter({ platform }).pathApi;
+    const directory = pathApi.join(root, 'managed');
+    const source = pathApi.join(root, 'source.png');
+    const files = new Map([[source, png]]);
+    const fileSystem = {
+      async mkdir() {},
+      async lstat(file) {
+        if (!files.has(file)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+        return { size: files.get(file).length, isFile: () => true, isSymbolicLink: () => false };
+      },
+      async readFile(file) { return files.get(file); },
+      async writeFile(file, bytes) {
+        if (files.has(file)) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+        files.set(file, bytes);
+      },
+      async readdir(folder) {
+        return [...files.keys()].filter((file) => pathApi.dirname(file) === folder)
+          .map((file) => ({ name: pathApi.basename(file), isFile: () => true }));
+      },
+    };
+    const store = createGuiBackgroundStore({ directory, fileSystem, platform, pathApi });
+    await store.importFiles([source, source]);
+    const entries = await store.list([]);
+    assert.equal(entries.length, 1, platform);
+    assert.equal(entries[0].name, 'source.png', platform);
+    assert.equal(await store.readImage(entries[0].id, []), 'data:image/png;base64,' + png.toString('base64'), platform);
+    await assert.rejects(store.readImage('unknown', []));
+  }
+});
 
 test('背景の取り込みと追加フォルダを分離し、登録外の画像を読み取らない', async () => {
   const owner = randomUUID();
@@ -17,7 +64,8 @@ test('背景の取り込みと追加フォルダを分離し、登録外の画�
     const image = path.join(folder, 'sample.png');
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX9kAAAAASUVORK5CYII=', 'base64');
     await fs.writeFile(image, png);
-    const store = createGuiBackgroundStore({ directory: path.join(root, 'managed'), fileSystem: fs });
+    const store = createGuiBackgroundStore({ directory: path.join(root, 'managed'), fileSystem: fs,
+      platform: process.platform, pathApi: createNodePathAdapter().pathApi });
     await store.importFiles([image]);
     const imported = await store.list([]);
     assert.equal(imported.length, 1);

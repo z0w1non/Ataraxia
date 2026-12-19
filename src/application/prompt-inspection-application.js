@@ -8,8 +8,8 @@ function tokenizerEndpoint(config) {
       endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
       endpoint.pathname = '/';
     } else {
-      endpoint.pathname = typeof config.token_count_path === 'string'
-        ? config.token_count_path : '/api/extra/tokencount';
+      endpoint.pathname = config.token_count_request_format === 'llama-cpp' && config.tokenizer_input_kind === 'messages'
+        ? '/apply-template' : typeof config.token_count_path === 'string' ? config.token_count_path : '/api/extra/tokencount';
     }
     endpoint.username = '';
     endpoint.password = '';
@@ -34,13 +34,15 @@ export function createPromptInspectionTokenCounter({ countTokens, onPromptInspec
         || typeof role !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(role)) {
       throw new TypeError('Inspected token counting requires configuration, phase, and role context.');
     }
-    const endpoint = tokenizerEndpoint(config);
     const kind = Array.isArray(value) ? 'messages' : 'prompt';
+    const endpoint = tokenizerEndpoint({ ...config, tokenizer_input_kind: kind });
     const sdk = config.token_count_request_format === 'lmstudio-sdk';
+    const llama = config.token_count_request_format === 'llama-cpp';
     if (endpoint) emit({ schema_version: 1, event_kind: 'tokenizer_request', phase, role,
       protocol: typeof config.protocol === 'string' && config.protocol ? config.protocol : 'koboldcpp', endpoint,
-      transport: sdk ? 'lmstudio-sdk' : 'http', input_kind: kind,
-      request: sdk ? { model_id: typeof config.model_id === 'string' ? config.model_id : '', input: value }
+      transport: sdk ? 'lmstudio-sdk' : llama ? 'llama-cpp' : 'http', input_kind: kind,
+      request: llama && kind === 'prompt' ? { content: value, add_special: true, parse_special: true }
+        : sdk ? { model_id: typeof config.model_id === 'string' ? config.model_id : '', input: value }
         : createTokenizerHttpBody(value) });
     const startedAt = now();
     const tokenCount = await countTokens(config, value);

@@ -1,17 +1,14 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { buildWindowsSmokeSupport } from './support/windows-smoke-support.js';
 import { createAudioTranscriptionHttpPort } from '../src/platform/audio-transcription-http-port.js';
 import { runWhisperLocalEvaluation, validateSyntheticWav } from './support/whisper-local-evaluation.js';
 
 const execute = promisify(execFile);
-const script = fileURLToPath(new URL('../scripts/New-AtaraxiaSyntheticSpeech.ps1', import.meta.url));
 
 async function synthesize() {
   if (process.platform !== 'win32' || !process.env.SystemRoot) throw new Error('WINDOWS_SPEECH_UNAVAILABLE');
-  const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const { stdout } = await execute(powershell, ['-NoProfile', '-NonInteractive', '-File', script],
+  const { stdout } = await execute(buildWindowsSmokeSupport(), ['speech'],
     { encoding: 'utf8', timeout: 30_000, maxBuffer: 15_000_000, windowsHide: true });
   const encoded = stdout.trim();
   if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded)) throw new Error('SYNTHESIS_OUTPUT_INVALID');

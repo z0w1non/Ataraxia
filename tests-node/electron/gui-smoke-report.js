@@ -106,12 +106,21 @@ function summarizeCrossLocaleOperationCoverage(mainCoverage, englishCoverage) {
     otherState: (record.main.operated ? record.english : record.main).operationState,
     otherInspected: (record.main.operated ? record.english : record.main).verifiedByInspection,
   })).sort((a, b) => a.key.localeCompare(b.key));
+  const operationState = (observation) => !observation ? 'missing' : observation.operated ? 'operated'
+    : observation.stateOnly ? 'state_only' : observation.verifiedByInspection ? 'inspected' : 'unverified';
+  const interactiveRecords = records.filter(([key]) => !displayOnlyStableKeySet.has(key));
+  const localeOperationGaps = interactiveRecords.map(([key, record]) => ({ key,
+    main: operationState(record.main), english: operationState(record.english) }))
+    .filter((entry) => entry.main !== 'operated' || entry.english !== 'operated')
+    .sort((a, b) => a.key.localeCompare(b.key));
   return {
     stableControlCount: records.length,
     operatedStableControlCount: records.length - unoperatedStableKeys.length,
     unoperatedStableControlCount: unoperatedStableKeys.length,
     unoperatedStableKeys,
     controlsOperatedInOnlyOneLocale: singleLocaleOperationEvidence.length,
+    localeOperationParityCount: interactiveRecords.length - localeOperationGaps.length,
+    localeOperationGaps,
     ...(singleLocaleOperationEvidence.length ? { singleLocaleOperationEvidence } : {}),
     displayOnlyStableControlCount: displayOnlyStableKeys.length,
     unoperatedDisplayOnlyStableKeys,
@@ -870,6 +879,11 @@ export function createGuiSmokeConsoleSummary(summary) {
     conversationMarkdownRendering: summary.conversationMarkdownRendering === true,
     messageTokenCount: summary.messageTokenCount,
     modelConnectionProfile: summary.modelConnectionProfile,
+    localeOperationParity: {
+      operatedInBoth: summary.crossLocaleOperationCoverage?.localeOperationParityCount ?? 0,
+      unresolved: summary.crossLocaleOperationCoverage?.localeOperationGaps?.length ?? 0,
+      sample: summary.crossLocaleOperationCoverage?.localeOperationGaps?.slice(0, 10) ?? [],
+    },
     operationCoverage: {
       controlCount: operationCoverage.controlCount,
       unverifiedCurrentControlCount: operationCoverage.unverifiedCurrentControlCount,

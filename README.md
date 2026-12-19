@@ -100,7 +100,7 @@ Reviewerの所見を受けたImproverが修正案を返す場合、Improverの�
 ## 必要な環境
 
 - 製品のElectron GUIとstandalone CLI: ソースcheckoutにはNode.js 22以降とnpmが必要です。継続CIではNode.js 22.x/24.xをWindows/macOS/Linuxで反復します。依存関係を `npm ci` で準備した開発checkoutから `npm start` でGUIを起動します。Windowsではinstall後にElectron runtimeのAppContainer読取権を設定し、Windows smokeは所有する一時領域にも実行時ACLを付けてChromium sandboxを有効にしたまま起動します
-- 旧PowerShell移行suite: Windows上でPowerShell 7 (`pwsh`) を使います。これは移行前の契約を参照するテスト用で、製品GUIや配布物の起動には使いません
+- 旧PowerShell/WPF実装は撤去済みです。移行時の検証状況は移行台帳を参照してください
 - ローカルのGGUFモデルを使うKoboldCpp
 
 Node.js/Electron経路のモデル設定には、配置済みGGUF・音声認識・Embeddingモデル一覧の手動更新と選択、KoboldCpp公式最新版の取得・検証・配置があります。GUI起動時にKoboldCpp実行ファイルがなければ公式最新版を検証して配置し、設定済みモデルで起動します。既に導入済みの場合もGUI起動時に起動します。モデル自体は自動取得しません。起動はモデルのロード完了をローカルAPIで確認し、失敗・終了状態を `%LOCALAPPDATA%/Ataraxia/logs` 相当のアプリログへ記録します。Executorのworkspace差分とcommand allowlist検査はRole生成の再試行境界に含め、拒否理由を修正要求へ返してから、承認された候補だけをcommit直前に再検証します。実KoboldCppを使う起動検証、Windows以外の実行、配布物の動作は未確認です。Windows上の合成Process Tree smokeでは、timeout時に許可コマンドの親子プロセスをともに終了することを確認します。PowerShell/WPF経路を含む残機能・検証状況・撤去条件は[移行台帳](docs/NODEJS_MIGRATION_TRACEABILITY.md)と[再設計計画](docs/ARCHITECTURE_REDESIGN.md)に記録しています。
@@ -130,13 +130,7 @@ GUIでは入力欄の「ファイルを添付」から現在の作業対象内�
 
 画像・音声を通常会話へ添付した場合は、各Workflow roleのモデル要求へマルチモーダルpayloadとして渡します。実行時にWorkspace内のファイルを再検証し、選択中モデル接続が必要な入力能力を持たない場合は送信前に失敗します。添付は最大16件、1件262,144 byte、合計524,288 byteまでです。
 
-設定したKoboldCpp実行ファイルが見つからない場合、GUIは別の初期化スクリプトをバックグラウンドで起動します。KoboldCppだけをダウンロードします。モデルのダウンロードは行いません。取得済み実行ファイルがある場合はGUI起動時にサーバーを起動し、実行ファイルの取得後も自動で起動します。手動で取得するには次を実行します。
-
-```powershell
-pwsh -File .\scripts\Initialize-KoboldCpp.ps1
-```
-
-初期化スクリプトの既定値 `-Build auto` は、WindowsがNVIDIAディスプレイアダプターを報告した場合はCUDA版、それ以外では `nocuda` 版を選びます。必要なら `-Build cuda`、`-Build nocuda`、`-Build oldpc` を指定します。ダウンロード後にKoboldCppを起動するには `-Launch` を追加します。
+設定したKoboldCpp実行ファイルが見つからない場合、GUIは別の初期化スクリプトをバックグラウンドで起動します。KoboldCppだけをダウンロードします。モデルのダウンロードは行いません。取得済み実行ファイルがある場合はGUI起動時にサーバーを起動し、実行ファイルの取得後も自動で起動します。手動の取得は設定画面のモデル接続から実行できます。
 
 モデルは利用者が選び、`models/` 以下へ配置して `paths.model_file` に設定します。Ataraxiaはモデルをダウンロード・推奨しません。モデル設定では任意の音声文字起こしモデル（`.bin`または`.gguf`）と埋め込みモデル（`.gguf`）も選べます。補助モデルは主モデルと同じ配置先に限定し、主モデルdirectory変更時に既存ファイルの有無を検査してから設定します。選択したモデルはモデル配置先内の相対パスで保存し、KoboldCpp起動時に`--transcribemodel`と`--embeddingsmodel`として渡します。空欄なら対応機能は無効です。埋め込みを接続プロファイルで使うには、`embedding_model_id`へロード済みモデルIDを設定します。Ataraxiaはモデルをダウンロード・推奨しません。設定画面では生成parameterの数値欄と停止文字列を個別に編集でき、入力値域はDomainで共有する検証規則に従います。主要モデル群向けの生成プリセットはGitで管理されます。利用者による変更、選択、追加プリセットは `%LOCALAPPDATA%\Ataraxia\model-parameter-presets.json` に保存され、すべてのプロジェクトとモデルで共有されます。セッションメニューから個別の生成プリセットも選べます。選択値はセッション内にsnapshot保存され、共有設定や他セッションには影響しません。`@default`で共有プリセットへ戻せます。モデルファイルと同名のJSONは読み込みません。
 
@@ -154,7 +148,7 @@ MCP連携のNode.js/Electron移行は進行中です。stdioとStreamable HTTP�
 
 会話領域の「一時会話」ボタンは、セッション履歴やワークスペースを作らず、選択中のローカルモデルと短い揮発会話を行います。会話本文はアプリのメモリ内だけにあり、Coreワークフロー、ツール、ファイル添付へ渡しません。ダイアログを閉じると会話を破棄します。
 
-ダイアログ、確認、テキスト入力、ファイル・フォルダー選択にはAtaraxia独自のSVGベース画面を使います。確認操作は実行内容をボタン名に示し、キャンセルに初期フォーカスを置きます。削除などの破壊的操作は警告色で区別し、対象と取り消せないことを確認文に示します。基盤に依存しない入力・結果の契約は `configs/gui-dialog-contracts.json` にあり、`scripts/GuiDialogs.ps1` がローカライズ済みUIを構成します。捕捉した例外はログへ記録し、例外情報とログ保存先を右下のステータス欄に表示してコピーできるようにします。未処理例外でウィンドウが終了する場合も、終了前に例外情報をログへ記録します。モーダルなエラーダイアログは表示しません。ログは `%LOCALAPPDATA%\Ataraxia\logs`（使用できない場合は `%TEMP%\Ataraxia\logs`）へ保存します。
+ダイアログ、確認、テキスト入力、ファイル・フォルダー選択にはAtaraxia独自のSVGベース画面を使います。確認操作は実行内容をボタン名に示し、キャンセルに初期フォーカスを置きます。削除などの破壊的操作は警告色で区別し、対象と取り消せないことを確認文に示します。Electronの共有ダイアログがローカライズ済みUIを構成します。捕捉した例外はログへ記録し、例外情報とログ保存先を右下のステータス欄に表示してコピーできるようにします。未処理例外でウィンドウが終了する場合も、終了前に例外情報をログへ記録します。モーダルなエラーダイアログは表示しません。ログは `%LOCALAPPDATA%\Ataraxia\logs`（使用できない場合は `%TEMP%\Ataraxia\logs`）へ保存します。
 
 画面下部右側のステータス欄は利用可能な横幅まで伸び、テキスト末尾を右揃えで表示します。長いメッセージは左側が見切れます。右隣の正方形アイコンを押すと、表示中のステータス全文をコピーできます。
 
@@ -239,109 +233,7 @@ npm run test:electron-node
 
 実KoboldCppと既存GGUFを使う任意のローカル統合テストは、環境変数`ATARAXIA_KOBOLDCPP_EXECUTABLE`と`ATARAXIA_KOBOLDCPP_MODEL`に絶対pathを設定して`npm run integration:koboldcpp-local-model`を明示実行します。ファイルを変更・取得せず、GUID所有一時working directoryから実プロセスとCompletionを確認します。実バイナリ・モデルを持たない通常suiteやCIでは実行しません。
 
-PowerShellで記された以下の実モデルE2EとWPF検証手順は、移行中の旧基盤との比較資料です。現行Electron/Node.jsの受け入れsuiteは変更範囲に応じた`npm test`、全件実行の`npm run test:all`、`npm run test:electron-node`と明示実行する`npm run smoke:*`です。
-
-直接質問の最小E2EはフラグなしでCoreからResearcher、Reporterまで実行し、日本語の最終回答に計算結果が含まれることを確認します。モデル回答の意味評価を広く代替するものではありません。
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -Seed 42 -Temperature 0.2 -StartupThreads 4
-```
-
-含みのある情報要求を実機で確かめるには `-ImplicitInformationTask` を指定します。暗黙的な質問の `researcher` 選択、日本語回答、要求された結果と説明語句を機械検査します。Researcherは最大8件の異なる所見を返し、所見が依頼要約だけの場合は再試行します。Reporterは空回答を拒否し、実回答の後ろに付く既知の不要な役割説明だけを除去します。2026-12-02の修正後、同じ合成算術ケースはseed 42と123でKoboldCpp実機E2Eを完了しました。以前の修正段階では再試行後も失敗した例があり、今回の2 seedだけでは意味的な適切さ全般や一般化を証明しません。詳細は[Core信頼性計画](docs/CORE_RELIABILITY_PLAN.md)を参照してください。
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -ImplicitInformationTask -Seed 42 -Temperature 0.2 -StartupThreads 4
-```
-
-複雑なワークフローをローカルKoboldCppで実際に実行する合成E2E検証は、明示して次を実行します。`-ModelFile` を指定すると、`models/` にある別のモデルで同じシナリオを実行できます。`-StartupThreads` はこの隔離実行だけで `threads` を上書きし、既定値 `-1` では共有設定をそのまま使います。0はKoboldCppの自動選択です。
-
-間接的な説明要求をCore、Researcher、Reporterで通す検証には`-ImplicitInformationTask`を指定します。既定は算術説明で、間接的な科学質問の実回答を確認するには`-InformationScenario material_perception`を追加します。後者は金属と木の熱伝導の違いを最終回答で確認します。これは固定合成例1件のE2Eで、Core自由判断の正答率や汎用性を表しません。
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -ImplicitInformationTask -InformationScenario material_perception -ModelFile Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf -Seed 42 -Temperature 0.2
-```
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -ComplexTask
-```
-
-別分野の複合依頼シナリオ（CSVからJSON Lines形式へのデータ取込計画）を実行するには `-ComplexScenario data_import` を追加します。
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -ComplexTask -ComplexScenario data_import
-```
-
-Verifierが成果物を確認できなかった場合の失敗時回答だけを許容して実機経路を確認するには、`-AllowIncomplete` を追加します。このモードも全ロールの実行を要求し、最終回答が成果物名を含む未完了回答であることを検査します。成功扱いの完了条件を緩和するオプションではありません。
-
-KoboldCppの起動時スレッド選択を比較する場合は、例えば次のように指定します。値は実行ログへ記録され、共有設定ファイルには保存されません。
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -ComplexTask -StartupThreads 4 -Seed 7
-```
-
-既存資料の読み取り専用レビューをCoreからReporter回答まで検証するには `-ReviewTask` を指定します。合成チェックリストへの根拠付き指摘、ファイルが変更されていないこと、最終回答を検査します。読み取り専用レビューでExecutorが実行されない場合、Reviewer所見がユーザー指定言語ならその所見をReporter回答に使い、そうでなければReporter回答の最初の段落を使います。括弧内の補足を除き、確認可能な対象パスと無変更状態を付加します。この整形は追加の説明を抑えますが、残った文章の意味上の正しさを保証しません。
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -ReviewTask -StartupThreads 4 -Seed 123
-```
-
-Security Reviewer単独の実モデル評価には `-SecurityTask -SecurityBenchmarkCase <ケースID>` を指定します。評価ケースは `tests/data/security-review-benchmark-2026-12.json` にあり、2026-12時点で開発用ケース5件（英語3件、日本語2件）の肯定対照・否定対照を含みます。所見は `observed` / `conditional`、逐語の `evidence_quote`、前提を示す `condition` などを持つ構造化項目です。`required_actions` も `verify`（条件を確かめる）と`mitigate`（観測済みリスクを是正する）を区別します。実行時検証は引用元一致、入力上の省略付き引用の順序・出典・長さを保った逐語化、未確認事項を観測所見にしないこと、根拠のない尤度や条件付き所見だけによるmedium以上の水準を拒否します。条件付き所見の明白な日英極性矛盾やリスクでない保護効果のみの記述は除外し、除外件数を記録します。これらは限定的な文言パターンであり、意味上の正しさ全般を保証しません。成功した測定JSONにはケースID、採点票のSHA-256と許容リスク水準、モデル識別情報、生成設定、各ロール結果、所要時間を保存します。E2Eはロール選択、実行順、出力契約、構造化リスク水準の範囲に加え、ケース別に定義した最終回答の必須・禁止パターンも照合します。これは限定的な機械採点であり、所見・回答の意味上の正しさを独立採点するものではありません。日本語Reporterの既知フォールバックは、共用キオスクのセッション所見とシェル注入の所見・対処を限定パターンで日本語化し、根拠引用を原文で保持します。未知の表現への一般翻訳は保証しません。この集合は開発用・独立レビュー前です。
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -SecurityTask -SecurityBenchmarkCase sec-en-positive-path-traversal -StartupThreads 4 -Seed 42 -Temperature 0.2
-```
-
-肯定対照は観測所見の件数だけでなく、ケース固有の攻撃経路を所見文で検出できたことも必要です。Security Reviewerの生成出力は最大5所見・5行動とし、各文字列長もスキーマで制限します。要求由来のファイルパス結合後に同じ対象を読むコードと、観測済みパストラバーサル所見を検出した場合は、承認済みルートへの包含確認を `mitigate` 行動として補います。モデルがコード変更を `verify` と誤分類した場合も、この既知パターンでは `mitigate` へ再分類し、Reviewerの要約に機械補正を明記します。E2E記録のロール別計測には、実際に送信した `max_tokens` と `temperature`、再試行・所要時間を保存します。これらの採点は固定開発ケースの機械判定であり、所見の意味的な正確さは独立レビューされていません。
-
-Coreの実モデル選択を、バージョン管理された二言語86件のベンチマーク（機械ヒントなし10件、うち9件は保留集合）で測る場合は `-IntentMatrix` を指定します。生のモデル提案と補正後の実行列を分け、開発・保留集合、言語、意図、ヒント有無別の一致率、モデルSHA-256、seed、生成設定、経過時間を出力します。無ヒントケースはCoreの実モデル判断を評価し、機械ヒント生成の精度とは分けて集計します。すべての不一致を記録して残りも測る場合は `-ContinueOnIntentMismatch` を追加します。測定用ユーザープリセットはE2Eセッション内に隔離し、KoboldCpp設定の実効seedが指定値と一致しなければ開始しません。seedは `-Seed` で指定でき、既定値は42です。
-
-Coreの実モデル選択は、二言語86件のベンチマークで`-IntentMatrix`を指定して測定します。機械ヒントなし10件（うち9件は初回保留測定後の開発データ）を含み、生提案と正規化後の実行列を分け、分割・言語・意図・ヒント有無別に記録します。seedは`-Seed`で指定し、実効seedが要求値と一致しなければ測定を開始しません。
-別の評価JSONは`-IntentBenchmarkFile`に`tests/data/`直下のファイル名を指定します。パス要素は受け付けません。英日24件の開発集合の例は次のとおりです。現行の前処理は全24件で機械ヒントを導出し、Coreの生提案と制約適用後の実行列を別々に採点します。この集合は同じ作業者が作成・採点した開発データで、独立レビュー済みの評価集合ではありません。
-加えて、以前の集合と完全一致しない自由判断開発集合16件（英語8件、日本語8件）を全件空ヒントで測定しました。Huihui Gemma 4 12Bはseed42・123の両方で6/16（37.5%）完全一致し、15/16件で生提案列がseed間一致しました。レビュー・セキュリティ・検証・実装の10ケースでは同じ誤選択が再現しました。ラベルは単独作成者の暫定値であり、独立評価や信頼性推定ではありません。同じ16入力への別seed結果は合算しません。自由判断の全工程測定では、Coreが`researcher`を余分に加えながら最終回答自体は成立したケースを確認しました。その後、提供資料のメモと読者の迷いを組み合わせた明確なレビュー要求に機械ヒントを拡張し、通常経路のKoboldCpp E2Eでは`reviewer`単独を選び、証拠所見・日本語最終回答・元資料の非変更まで確認しました。この固定合成ケースは分類・実行の回帰確認であり、自由判断全般の成功率や汎用性を示しません。再現時は`-IntentHintMode unhinted -IntentBenchmarkFile core-workflow-free-judgment-generalization-challenge-2026-12.json -ContinueOnIntentMismatch`を指定します。
-
-後続の分類器拡張後、同じ16件の開発集合をヒント付き10件と無ヒント6件に分けてseed42・123で実測し、Huihui Gemma 4 12Bでは両seedともそれぞれ10/10、6/6が一致しました。別GGUFでは変更前に生提案9/16、無ヒント0/6でした。明示的な準備順・グループ影響の機械判定を追加した後は、ヒント付き14件の生提案13/14、正規化14/14、無ヒント観察2件は0/2でした。対象条件が変わったため、変更前後の割合を性能改善として比較しません。Huihuiの全ケース生提案列はseed間で同一でしたが、同一入力の反復なので独立ケース数は16件のままです。ヒント付き結果は自由判断性能を示さず、無ヒント2件を全件無ヒントの評価へ外挿しません。条件・artifact・限界は [Core信頼性検証計画](docs/CORE_RELIABILITY_PLAN.md) に記録しています。条件が変わる測定値は過去値と合算しません。
-
-日本語文書レビューの全工程ケースをKoboldCppで再実行するには、次を使います。
-
-```powershell
-pwsh -NoProfile -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -DocumentReviewTask -ModelFile Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf -Seed 42 -Temperature 0.2
-```
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -IntentMatrix -IntentBenchmarkFile 'core-workflow-challenge-2026-12.json' -ContinueOnIntentMismatch -Seed 123
-```
-
-`core-workflow-initial-holdout-2026-12.json` は、初回保留測定8/24（33.3%、ヒント有3/10、無ヒント5/14）の後、開発用チャレンジと意味カテゴリが重なることが分かったため、現在は初回測定済み開発データとして扱います。独立レビュー済みの最終評価集合ではありません。初回結果は履歴値として保持し、変更後の性能主張には使いません。次の保留評価には独立レビュー済みの新しいクエリを用意してください。手順・限界・測定条件は [Core信頼性検証計画](docs/CORE_RELIABILITY_PLAN.md) を参照してください。
-
-ユーザーが明示したセキュリティ監査については、ReporterがSecurity Reviewerのリスク水準と根拠付き要点も回答に含め、data_import E2Eがこれを照合します。Security Reviewerは証拠にない制御を「存在しない」と断定せず、裏付けなしに条件付き懸念の尤度を付けないよう定義しています。高・重大の構造化リスク水準は要約欄にも決定的に反映し、明示的矛盾は拒否します。検証結果は実際に確認した基準の範囲で報告し、構造検査を意味的正しさの保証として扱いません。成功したIntentMatrix測定は、モデルハッシュ・生成設定・集計・ケース単位の期待列、機械ヒント、生提案、実行列、正誤、時間を持つJSONを `runtime/koboldcpp/measurements/` に原子的に保存します。その他の成功した実モデルE2Eも、選択・実行ロール、各ロール結果、Verifier状態、Reporter回答、合成作業域内の生成ファイル本文とSHA-256を同じ場所へ保存します。結果JSONスキーマv6はロール別のモデル要求回数、出力拒否数、要求・文脈適合時間、token-count APIの呼出・完了・失敗数、合計時間、成功時token数、フォールバック結果に加え、Security Reviewer測定時は採点票ID・ハッシュ・許容リスク水準と、観測所見数・verify/mitigate要件・Reporter最終回答の必須／禁止パターン判定も保存します。これは限定的な機械判定であり独立意味採点ではありません。生成ファイル名は実行ごとに異なります。機械ヒント生成器だけをヘッドレス評価するには `npm run benchmark:core` を実行します。`-- --json` を付けるとケース単位結果をJSONで出力し、`--minimum-accuracy-percent 100` で最低一致率を指定できます。`-- --benchmark-file core-workflow-challenge-2026-12.json` は `tests/data/` 直下の別JSONを選択します。benchmark名はファイル名だけに制限され、親・子ディレクトリへのパス指定は拒否されます。このCLIは決定的なヒント契約評価用であり、実モデルE2E測定は行いません。この結果は登録済みヒント契約との一致を測るもので、Coreの実モデル精度ではありません。`hint_roles` が空のケースはCore判断へ委譲する対象として別掲します。
-
-Security Reviewerは条件付き所見の前提と、認証・経路公開・権限など影響を左右する入力上の未確定事項について、具体的な`verify`アクションを返す必要があります。実モデルでのケース別結果と制約は [Core信頼性検証計画](docs/CORE_RELIABILITY_PLAN.md) に記録しています。
-
-サンプリング温度を比較するには `-Temperature` を0〜2で指定します。既定値は共有設定の1です。複雑タスクE2Eでは専用の0.2設定を使います。
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -IntentMatrix -Seed 42
-```
-
-機械ヒントなし、またはヒント付きの部分集合だけを同じ条件で再測定するには `-IntentHintMode unhinted` または `-IntentHintMode hinted` を指定します。既定の `all` は全件です。
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -IntentMatrix -IntentHintMode unhinted -ContinueOnIntentMismatch -Seed 123
-```
-
-同じ合成クエリを同一KoboldCppプロセス内で繰り返す場合は `-IntentCase` にケースIDまたは完全一致するクエリを指定し、`-IntentRepetitions` を1〜10で設定します。反復別の生提案と一致率を出力します。
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -IntentMatrix -IntentCase hold-021 -IntentRepetitions 5 -Seed 123
-```
-
-同じケースの前に別ベンチマーククエリを同一KoboldCppプロセスへ送るには `-IntentWarmupCount` を0〜85で指定します。ウォームアップは一致率の分母に含めず、使用したケースIDを出力します。反復指定と同様に、`-IntentMatrix` と単一の `-IntentCase` が必要です。
-
-```powershell
-pwsh -File .\tests\run_koboldcpp_workflow_e2e.ps1 -RepositoryRoot . -IntentMatrix -IntentCase hold-021 -IntentWarmupCount 20 -IntentRepetitions 5 -Seed 123
-```
-
-このシナリオの受け入れ条件と実機で確認した結果は[複雑依頼の検証計画](docs/CORE_COMPLEX_QUERY_PLAN.md)に記録しています。
+実モデル評価は専用の明示実行テストで行います。通常のテストでは実モデルを起動しません。
 
 Electron画面、配布exe、実プロセスなどを使う統合smokeは通常suiteから分離し、必要な確認だけを明示実行します。
 
@@ -361,7 +253,6 @@ loopback、外部process、GUI、配布物の各smokeと実行境界は[テス�
 | コンポーネント | ライセンス・用途 |
 |---|---|
 | KoboldCpp | GPL-3.0。ローカル推論サーバーとして利用。モデルは別途入手。 |
-| Newtonsoft.Json | MIT。旧PowerShell/WPF経路のJSON処理に使用。 |
 | Node.js、Electron、Chromiumおよびnpm依存 | 各上流ライセンスに従う。版、用途、通知の収録先は[第三者ライセンス通知](docs/THIRD_PARTY_NOTICES.md)を参照。 |
 | Ataraxia | MIT。 |
 

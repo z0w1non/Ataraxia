@@ -1,0 +1,1570 @@
+[
+  {
+    "line": 52,
+    "title": "Test suite catalog maps every registered test to a focused suite"
+  },
+  {
+    "line": 56,
+    "title": "KoboldCpp connection profiles select a validated endpoint deterministically"
+  },
+  {
+    "line": 90,
+    "title": "Local connection diagnostics verify loopback models through the injected OpenAI models endpoint"
+  },
+  {
+    "line": 101,
+    "title": "Local connection profiles can select LM Studio SDK tokenization without an undocumented REST route"
+  },
+  {
+    "line": 112,
+    "title": "LM Studio token counter adapter receives the selected model and original messages"
+  },
+  {
+    "line": 121,
+    "title": "Local Chat Completions profiles send the selected model identifier"
+  },
+  {
+    "line": 127,
+    "title": "Local model tokenizer profiles select the configured request and response contract"
+  },
+  {
+    "line": 133,
+    "title": "Local audio transcription accepts only bounded loopback audio and returns clean text"
+  },
+  {
+    "line": 147,
+    "title": "Audio transcription inserts into the selected request draft without sending it"
+  },
+  {
+    "line": 155,
+    "title": "Image captioning uses the declared local vision model and returns an editable draft"
+  },
+  {
+    "line": 169,
+    "title": "Slow local Whisper integration has a separate synthetic audio test lane"
+  },
+  {
+    "line": 173,
+    "title": "Real Whisper E2E checks synthetic speech content without retaining the transcript"
+  },
+  {
+    "line": 180,
+    "title": "Microphone PCM capture becomes a bounded WAV without touching disk"
+  },
+  {
+    "line": 189,
+    "title": "Push to talk microphone transcription is cancellable and uses the local audio route"
+  },
+  {
+    "line": 196,
+    "title": "Microphone capture runspace accepts a cancellable fake port and returns audio only in memory"
+  },
+  {
+    "line": 203,
+    "title": "Emoji picker catalog inserts a single approved character at the composer selection"
+  },
+  {
+    "line": 210,
+    "title": "Message token count uses only an injected loopback tokenizer and preserves the source text"
+  },
+  {
+    "line": 220,
+    "title": "Message token count is explicitly available on bounded conversation bodies without calling a generator"
+  },
+  {
+    "line": 225,
+    "title": "Local embedding batches stay on the selected loopback profile and validate ordered vectors"
+  },
+  {
+    "line": 234,
+    "title": "Local connection diagnostics exercise the configured embedding model endpoint"
+  },
+  {
+    "line": 241,
+    "title": "Local semantic document retrieval ranks paraphrases by injected embedding similarity"
+  },
+  {
+    "line": 248,
+    "title": "Connection profile GUI supports localized validated create edit and delete flows"
+  },
+  {
+    "line": 254,
+    "title": "Ataraxia default project is configured without a retired domain assumption"
+  },
+  {
+    "line": 262,
+    "title": "Model discovery uses an injectable filesystem adapter and skips reparse points"
+  },
+  {
+    "line": 279,
+    "title": "Novel specific entry points and roles are removed"
+  },
+  {
+    "line": 295,
+    "title": "PowerShell scripts parse"
+  },
+  {
+    "line": 306,
+    "title": "Non-Reporter Fake API E2E exercises recovery after partial workspace changes"
+  },
+  {
+    "line": 311,
+    "title": "Explicit document attachment Fake API E2E audits researcher provenance and Reporter completion"
+  },
+  {
+    "line": 316,
+    "title": "Generic role contracts and new task template"
+  },
+  {
+    "line": 383,
+    "title": "Core schema uses ordered roles without redundant fields and every role output has a common result"
+  },
+  {
+    "line": 401,
+    "title": "Core workflow stages execute in array order without explicit transitions or result keys"
+  },
+  {
+    "line": 432,
+    "title": "Core workflow role limit is loaded from its setting file for each validation"
+  },
+  {
+    "line": 451,
+    "title": "Core recognizes implicit requested behavior changes without treating instructions as edits"
+  },
+  {
+    "line": 463,
+    "title": "Core classifies indirect information and progression requests without domain keywords"
+  },
+  {
+    "line": 501,
+    "title": "Core recognizes idiomatic expressions of puzzlement as one information outcome"
+  },
+  {
+    "line": 525,
+    "title": "Core constrains indirect explanation and comparison requests while preserving explicit work requests"
+  },
+  {
+    "line": 548,
+    "title": "Core recognizes implicit threat analysis and preserves combined planning intent"
+  },
+  {
+    "line": 568,
+    "title": "Core recognizes requested indirect impact assessment and ordered planning"
+  },
+  {
+    "line": 582,
+    "title": "Core recognizes a supplied memo with conflicting interpretations as a review request"
+  },
+  {
+    "line": 590,
+    "title": "Core classifies implicit shift ambiguity, stale account exposure, paired boundary checks, and attached-rule fixes"
+  },
+  {
+    "line": 612,
+    "title": "Core maps observed document-reader friction to review and explicit example comparisons to verification"
+  },
+  {
+    "line": 637,
+    "title": "Core rejects multiple work roles for a direct question without a requested action"
+  },
+  {
+    "line": 665,
+    "title": "Core generation schema dynamically caps workflow role count by query and setting"
+  },
+  {
+    "line": 692,
+    "title": "Core requires the executor before verification for requested workspace file changes"
+  },
+  {
+    "line": 715,
+    "title": "Core benchmark requires exact workflows across language and held-out paraphrases"
+  },
+  {
+    "line": 727,
+    "title": "Consumed Core free-judgment challenge preserves its recorded unhinted condition and labels"
+  },
+  {
+    "line": 736,
+    "title": "Core benchmark separates mechanical hint coverage from unhinted Core decisions"
+  },
+  {
+    "line": 744,
+    "title": "Core free-judgment failures remain development regressions with current explicit hint contracts"
+  },
+  {
+    "line": 754,
+    "title": "Core generalization challenge preserves consumed provisional bilingual development data"
+  },
+  {
+    "line": 764,
+    "title": "Core multi-intent development challenge has bilingual mechanical intent hints"
+  },
+  {
+    "line": 775,
+    "title": "Core multi-intent mechanical cues select only the provisional requested role"
+  },
+  {
+    "line": 796,
+    "title": "Core detects indirect schedule impact review ambiguity and stale-session intents"
+  },
+  {
+    "line": 805,
+    "title": "Measured Core free multi-intent cases become explicit mechanical regression contracts"
+  },
+  {
+    "line": 817,
+    "title": "Fresh Core challenge benchmark has bilingual development cases with exact hint contracts"
+  },
+  {
+    "line": 829,
+    "title": "Security review benchmark fixes evidence-based positive and negative controls before model runs"
+  },
+  {
+    "line": 855,
+    "title": "Consumed initial Core holdout is isolated and tracks its current development hint contracts"
+  },
+  {
+    "line": 866,
+    "title": "Live KoboldCpp E2E can select a named intent benchmark file"
+  },
+  {
+    "line": 874,
+    "title": "Live KoboldCpp E2E fails fast when local socket access is denied"
+  },
+  {
+    "line": 888,
+    "title": "Live information E2E accepts correct Japanese paraphrases and rejects incomplete answers"
+  },
+  {
+    "line": 902,
+    "title": "Live implicit information E2E requires researcher execution and an explanatory final answer"
+  },
+  {
+    "line": 907,
+    "title": "Live information E2E can validate an implicit scientific explanation beyond arithmetic"
+  },
+  {
+    "line": 914,
+    "title": "Live Core intent measurements persist each case with reproducibility metadata"
+  },
+  {
+    "line": 920,
+    "title": "Core workflow intent matrix covers information planning review security verification and implementation"
+  },
+  {
+    "line": 1008,
+    "title": "Executor generation schema restricts commands to available command identifiers"
+  },
+  {
+    "line": 1030,
+    "title": "Executor converts exact artifact sections into a validated file diff"
+  },
+  {
+    "line": 1046,
+    "title": "Role-specific inputs select only their contracted fields"
+  },
+  {
+    "line": 1106,
+    "title": "Phase input projection preserves latest effects and compressed context"
+  },
+  {
+    "line": 1122,
+    "title": "Core workflow installation accepts empty prior results on a fresh request"
+  },
+  {
+    "line": 1135,
+    "title": "Chat messages contain prior conversation but leave the latest query in structured input"
+  },
+  {
+    "line": 1146,
+    "title": "Conversation context omits entries explicitly excluded from the agent history"
+  },
+  {
+    "line": 1154,
+    "title": "Conversation context filtering reaches the captured completion request"
+  },
+  {
+    "line": 1160,
+    "title": "Reporter continuation request keeps selected context once and excludes hidden turns"
+  },
+  {
+    "line": 1182,
+    "title": "Conversation view exposes the saved context inclusion state"
+  },
+  {
+    "line": 1189,
+    "title": "Conversation context visibility is persisted under the session execution lock"
+  },
+  {
+    "line": 1196,
+    "title": "Agent inputs outputs and workspace paths reject unsafe content"
+  },
+  {
+    "line": 1208,
+    "title": "Workspace root and target checks use injected path security ports"
+  },
+  {
+    "line": 1223,
+    "title": "Agent JSON parsing and formatting cover fences and configured widths"
+  },
+  {
+    "line": 1238,
+    "title": "User JSON repair preserves recoverable properties and applies only after approval"
+  },
+  {
+    "line": 1267,
+    "title": "Personal preset JSON repair restores schema and keeps valid presets"
+  },
+  {
+    "line": 1275,
+    "title": "JSON metadata writes use an atomic store adapter and preserve existing values on failure"
+  },
+  {
+    "line": 1293,
+    "title": "Project and session stores route directory operations through injected file ports"
+  },
+  {
+    "line": 1316,
+    "title": "Workflow transitions cover matched fallback and invalid routes"
+  },
+  {
+    "line": 1334,
+    "title": "Workspace diff operations round-trip and reject inconsistent bases"
+  },
+  {
+    "line": 1354,
+    "title": "Workspace change batch rejects before applying any valid prefix"
+  },
+  {
+    "line": 1373,
+    "title": "Multimodal message conversion maps supported media types"
+  },
+  {
+    "line": 1381,
+    "title": "Local model media capabilities gate attached input deterministically"
+  },
+  {
+    "line": 1391,
+    "title": "KoboldCpp token counting retries the exact message payload without lossy prompt conversion"
+  },
+  {
+    "line": 1404,
+    "title": "Complex KoboldCpp workflow E2E checks execution and the final answer"
+  },
+  {
+    "line": 1421,
+    "title": "KoboldCpp E2E removes only its synthetic project on success or failure"
+  },
+  {
+    "line": 1446,
+    "title": "Live KoboldCpp measurements report reproducible model identity settings and timing"
+  },
+  {
+    "line": 1457,
+    "title": "Successful live workflow E2E preserves its final answer and verified artifacts"
+  },
+  {
+    "line": 1466,
+    "title": "Failed live workflow E2E preserves synthetic role results for diagnosis"
+  },
+  {
+    "line": 1484,
+    "title": "Explicit artifact headings are validated before executor changes apply"
+  },
+  {
+    "line": 1541,
+    "title": "Security reviewer summaries agree with structured high risk levels"
+  },
+  {
+    "line": 1552,
+    "title": "Security reviewer summary mechanically reflects structured high risk without masking contradictions"
+  },
+  {
+    "line": 1565,
+    "title": "Security reviewer rejects incomplete inline code in findings and required actions"
+  },
+  {
+    "line": 1576,
+    "title": "Security reviewer evidence contract rejects invented quotes unsupported likelihood and conditional risk inflation"
+  },
+  {
+    "line": 1616,
+    "title": "Security benchmark checks required positive-control finding semantics"
+  },
+  {
+    "line": 1629,
+    "title": "Security benchmark rejects claims that its case rubric marks as prohibited"
+  },
+  {
+    "line": 1638,
+    "title": "Observed request-controlled path traversal requires a mitigation"
+  },
+  {
+    "line": 1653,
+    "title": "Security reviewer ellipsis citations normalize only to an exact bounded source excerpt"
+  },
+  {
+    "line": 1664,
+    "title": "Security reviewer removes conditionally contradictory claims and preserves coherent checks"
+  },
+  {
+    "line": 1676,
+    "title": "Security reviewer adds a transparent containment action for direct path traversal"
+  },
+  {
+    "line": 1691,
+    "title": "Reporter cannot overstate criterion verification as complete correctness"
+  },
+  {
+    "line": 1719,
+    "title": "Reporter final answer names verified changed files after a successful command"
+  },
+  {
+    "line": 1739,
+    "title": "Reporter corrects a known Japanese monetary unit translation without changing unrelated words"
+  },
+  {
+    "line": 1748,
+    "title": "Reporter final answer preserves deterministic command execution evidence"
+  },
+  {
+    "line": 1760,
+    "title": "User-visible role summaries follow the configured output language"
+  },
+  {
+    "line": 1779,
+    "title": "Reporter rejects incomplete inline code and fenced blocks but accepts completed examples"
+  },
+  {
+    "line": 1792,
+    "title": "Reporter rejects answer-status placeholders and retries for the concrete result"
+  },
+  {
+    "line": 1826,
+    "title": "Reporter preserves the Improver summary when its final answer omits the plan"
+  },
+  {
+    "line": 1839,
+    "title": "Improver summaries state proposal status without claiming file application"
+  },
+  {
+    "line": 1853,
+    "title": "Researcher rejects duplicated and task-summary-only findings"
+  },
+  {
+    "line": 1879,
+    "title": "Reporter final answer carries the executed security review assessment"
+  },
+  {
+    "line": 1901,
+    "title": "Reporter retries when the final answer omits executed security review evidence"
+  },
+  {
+    "line": 1912,
+    "title": "Reporter fallback answers from verifier and reviewer records after repeated overclaims"
+  },
+  {
+    "line": 1932,
+    "title": "Japanese Reporter fallback localizes shell injection evidence and actions"
+  },
+  {
+    "line": 1940,
+    "title": "Explicit file creation requires a matching executor change"
+  },
+  {
+    "line": 2010,
+    "title": "Read-only review reporter output keeps cited findings concise and states source preservation"
+  },
+  {
+    "line": 2027,
+    "title": "Prompt boundaries use token counts instead of character thresholds"
+  },
+  {
+    "line": 2036,
+    "title": "Model rejection diagnostics classify validation causes without retaining feedback text"
+  },
+  {
+    "line": 2046,
+    "title": "Agent role and token behavior use injectable dependencies"
+  },
+  {
+    "line": 2172,
+    "title": "KoboldCpp thinking preference is persisted independently of parameter presets"
+  },
+  {
+    "line": 2199,
+    "title": "Context compression stops when a summary does not reduce tokens"
+  },
+  {
+    "line": 2214,
+    "title": "Token-count calls record safe timing and failure diagnostics"
+  },
+  {
+    "line": 2235,
+    "title": "Configurable workflow, context compression, and command harness"
+  },
+  {
+    "line": 2247,
+    "title": "Execution configuration rejects invalid values before workflow work"
+  },
+  {
+    "line": 2260,
+    "title": "Shared JSON, language, KoboldCpp, and report configuration"
+  },
+  {
+    "line": 2303,
+    "title": "Role history projection preserves workflow labels and final answer expansion"
+  },
+  {
+    "line": 2315,
+    "title": "Conversation projects role results and reporter response as separate items"
+  },
+  {
+    "line": 2338,
+    "title": "Conversation display paging keeps the newest messages and preserves original indices"
+  },
+  {
+    "line": 2351,
+    "title": "Markdown display parser preserves block structure and treats links and HTML as inert text"
+  },
+  {
+    "line": 2398,
+    "title": "Open WebUI code block copying preserves only complete bounded fenced blocks"
+  },
+  {
+    "line": 2410,
+    "title": "Conversation export serializes queries candidates and role results as CSV Markdown JSON JSONL and text"
+  },
+  {
+    "line": 2453,
+    "title": "Session search finds titles active alternatives and role summaries without querying a model"
+  },
+  {
+    "line": 2465,
+    "title": "Session search supports exact tag filters including untagged sessions"
+  },
+  {
+    "line": 2473,
+    "title": "Session search combines tag project pinned archive and text filters before reading transcripts"
+  },
+  {
+    "line": 2492,
+    "title": "Session search supports bounded full text OR quoted phrase and prefix wildcard syntax"
+  },
+  {
+    "line": 2500,
+    "title": "Session search case mode matches body case exactly and excludes titles and tags"
+  },
+  {
+    "line": 2506,
+    "title": "Session search syntax help is localized and attached to the real search control"
+  },
+  {
+    "line": 2511,
+    "title": "Read-only related conversation search ranks visible entries without mutating workflow input"
+  },
+  {
+    "line": 2522,
+    "title": "Related-history search is localized and uses an asynchronous local-only display route"
+  },
+  {
+    "line": 2527,
+    "title": "Final answer narration reads normalized local text and can be stopped"
+  },
+  {
+    "line": 2547,
+    "title": "Message translation is a localized asynchronous display action isolated from workflow execution"
+  },
+  {
+    "line": 2552,
+    "title": "Related-history background worker rejects non-loopback embedding endpoints and releases its runspace"
+  },
+  {
+    "line": 2559,
+    "title": "Message translation uses a validated local completion and keeps translation separate from source text"
+  },
+  {
+    "line": 2572,
+    "title": "Session tags normalize persist and participate in local search"
+  },
+  {
+    "line": 2586,
+    "title": "Session status and priority use closed values without changing activity time"
+  },
+  {
+    "line": 2594,
+    "title": "Session status and priority controls are localized and update their session metadata"
+  },
+  {
+    "line": 2600,
+    "title": "Session search GUI is localized debounced and routed through the presentation port"
+  },
+  {
+    "line": 2605,
+    "title": "Conversation import converts SillyTavern chat JSONL into usable agent history"
+  },
+  {
+    "line": 2621,
+    "title": "ChatGPT conversations.json import selects only the active message branch"
+  },
+  {
+    "line": 2638,
+    "title": "Claude export import selects one chat and keeps only text content blocks"
+  },
+  {
+    "line": 2652,
+    "title": "ChatbotUI v1 export import keeps ordered user and assistant messages"
+  },
+  {
+    "line": 2668,
+    "title": "LibreChat JSON import selects a terminal lineage and ignores execution metadata"
+  },
+  {
+    "line": 2682,
+    "title": "Open WebUI export import follows currentId ancestry and maps session metadata"
+  },
+  {
+    "line": 2701,
+    "title": "SillyTavern import rejects non-boolean role flags before projecting message roles"
+  },
+  {
+    "line": 2707,
+    "title": "Conversation import round-trips Ataraxia JSON and JSONL without duplicating reporter answers"
+  },
+  {
+    "line": 2718,
+    "title": "Conversation import validates before creating and cleans up only its new empty session"
+  },
+  {
+    "line": 2737,
+    "title": "Conversation import file reader accepts bounded UTF-8 and rejects directories and oversized files"
+  },
+  {
+    "line": 2748,
+    "title": "Conversation import is project-scoped localized and connected to a selectable GUI session"
+  },
+  {
+    "line": 2753,
+    "title": "KoboldCpp model sidecars do not override shared parameter settings"
+  },
+  {
+    "line": 2771,
+    "title": "KoboldCpp launch configuration loads selected transcription and embedding models from the model directory"
+  },
+  {
+    "line": 2786,
+    "title": "KoboldCpp connection profiles permit embeddings over either local chat protocol"
+  },
+  {
+    "line": 2794,
+    "title": "Model inventory exposes only selected local companion formats through the filesystem port"
+  },
+  {
+    "line": 2800,
+    "title": "Companion model selectors localize configure and persist only local relative model paths"
+  },
+  {
+    "line": 2805,
+    "title": "Model parameter presets migrate and support isolated CRUD and switching"
+  },
+  {
+    "line": 2826,
+    "title": "Model parameter presets reject malformed and duplicate structures"
+  },
+  {
+    "line": 2842,
+    "title": "Open WebUI model imports preserve compatible local sampling settings only"
+  },
+  {
+    "line": 2857,
+    "title": "LM Studio preset import keeps only checked portable generation parameters"
+  },
+  {
+    "line": 2868,
+    "title": "Built-in model preset catalog is Git-managed and personal presets stay separate"
+  },
+  {
+    "line": 2892,
+    "title": "KoboldCpp import migrates presets to user storage and keeps settings clean"
+  },
+  {
+    "line": 2919,
+    "title": "KoboldCpp automatic build choice uses injected GPU names and falls back on probe errors"
+  },
+  {
+    "line": 2932,
+    "title": "KoboldCpp installer verifies release downloads and always removes failed staging files"
+  },
+  {
+    "line": 2950,
+    "title": "KoboldCpp startup uses injected process endpoint clock and sleep adapters"
+  },
+  {
+    "line": 2968,
+    "title": "Conversation font scaling stays bounded and persists only accepted values"
+  },
+  {
+    "line": 2982,
+    "title": "Conversation font scale is wired to localized GUI configuration persistence"
+  },
+  {
+    "line": 2992,
+    "title": "Conversation width stays bounded and preserves font preferences"
+  },
+  {
+    "line": 3005,
+    "title": "Conversation width reaches localized GUI and persisted configuration"
+  },
+  {
+    "line": 3015,
+    "title": "Reduced motion preference is boolean and independent from conversation layout"
+  },
+  {
+    "line": 3027,
+    "title": "Reduced motion is localized persisted and connected to animated GUI elements"
+  },
+  {
+    "line": 3038,
+    "title": "Conversation auto-scroll preference is boolean persisted and independent from other display settings"
+  },
+  {
+    "line": 3051,
+    "title": "Conversation auto-scroll preference is localized persisted and guards response layout scrolling"
+  },
+  {
+    "line": 3060,
+    "title": "GUI themes provide modern portable light and dark palettes"
+  },
+  {
+    "line": 3129,
+    "title": "GUI model parameter definitions enforce editable valid ranges"
+  },
+  {
+    "line": 3149,
+    "title": "GUI model parameter spin values respect each step and limit"
+  },
+  {
+    "line": 3164,
+    "title": "Model selection paths and slider properties support Windows PowerShell 5.1"
+  },
+  {
+    "line": 3177,
+    "title": "GUI model parameter editor state tracks loading dirty and save transitions"
+  },
+  {
+    "line": 3194,
+    "title": "GUI model parameter callbacks retain state through PowerShell closures"
+  },
+  {
+    "line": 3210,
+    "title": "GUI KoboldCpp launch plan resolves paths and delegates sidecar and argument policies"
+  },
+  {
+    "line": 3227,
+    "title": "GUI model parameters round-trip values and reject non-finite input"
+  },
+  {
+    "line": 3242,
+    "title": "GUI model parameter persistence validates ports and stops after a failed store write"
+  },
+  {
+    "line": 3265,
+    "title": "Generic conversation GUI supports reports and editing the last request"
+  },
+  {
+    "line": 3418,
+    "title": "Conversation regeneration is restricted to the latest query and uses transactional resend"
+  },
+  {
+    "line": 3427,
+    "title": "Dialogs use portable contracts and custom SVG rendering"
+  },
+  {
+    "line": 3461,
+    "title": "Dialog path adapter filters and resolves entries without WPF"
+  },
+  {
+    "line": 3476,
+    "title": "Conversation store replaces the latest request and branches cleanly"
+  },
+  {
+    "line": 3490,
+    "title": "Conversation store uses injected persistence and clock"
+  },
+  {
+    "line": 3502,
+    "title": "Conversation contract migrates versionless data and rejects unknown versions or malformed entry collections"
+  },
+  {
+    "line": 3516,
+    "title": "Conversation contract validates response candidate uniqueness and active candidate references"
+  },
+  {
+    "line": 3528,
+    "title": "Conversation generation metadata is bounded typed and reproducible"
+  },
+  {
+    "line": 3537,
+    "title": "Response duration is bounded persisted and shown only for the active candidate"
+  },
+  {
+    "line": 3550,
+    "title": "Conversation timestamps display in the local timezone without changing saved UTC values"
+  },
+  {
+    "line": 3561,
+    "title": "Conversation contract rejects duplicate or malformed persisted entry IDs and keeps missing legacy IDs readable"
+  },
+  {
+    "line": 3573,
+    "title": "Conversation contract requires typed entry fields while retaining extensible kinds and properties"
+  },
+  {
+    "line": 3589,
+    "title": "Conversation entries preserve stable ids and ancestry through edits branches and export round trips"
+  },
+  {
+    "line": 3602,
+    "title": "A selected conversation query can be edited without changing adjacent history"
+  },
+  {
+    "line": 3612,
+    "title": "Local response feedback targets one immutable candidate and can be cleared"
+  },
+  {
+    "line": 3629,
+    "title": "Temporary side chat copies only selected complete visible turns into volatile context"
+  },
+  {
+    "line": 3645,
+    "title": "Temporary chat retains only bounded volatile turns and uses an injected local completion"
+  },
+  {
+    "line": 3658,
+    "title": "Temporary chat is reachable from the shared GUI and cannot persist or start a workflow"
+  },
+  {
+    "line": 3663,
+    "title": "Temporary side chat is a session-scoped local context fork with no saved effects"
+  },
+  {
+    "line": 3668,
+    "title": "Imported response candidates switch transcript text without requiring a turn snapshot"
+  },
+  {
+    "line": 3676,
+    "title": "GUI candidate selection reloads task state only for snapshot-backed responses"
+  },
+  {
+    "line": 3681,
+    "title": "Named checkpoints are localized routed and confirmed before session restoration"
+  },
+  {
+    "line": 3689,
+    "title": "Conversation branch preserves its source and truncates only the new branch after the fork point"
+  },
+  {
+    "line": 3703,
+    "title": "Conversation branch persistence uses injected storage and clock"
+  },
+  {
+    "line": 3714,
+    "title": "GUI request persistence commits related files or compensates partial writes"
+  },
+  {
+    "line": 3756,
+    "title": "GUI request transaction journals are preserved instead of automatically repaired"
+  },
+  {
+    "line": 3763,
+    "title": "GUI request submission uses the transactional persistence application"
+  },
+  {
+    "line": 3772,
+    "title": "Session creation uses injected filesystem clock and identifier"
+  },
+  {
+    "line": 3799,
+    "title": "Allowlisted command execution uses an injected process runner"
+  },
+  {
+    "line": 3814,
+    "title": "Local commands require task-scoped approval and reject a batch before side effects"
+  },
+  {
+    "line": 3839,
+    "title": "Agent harness command policy rejects unsafe edits before persistence"
+  },
+  {
+    "line": 3864,
+    "title": "Reporter continuation resumes only from a completed final answer"
+  },
+  {
+    "line": 3882,
+    "title": "Process runner port validates adapters and keeps results deterministic"
+  },
+  {
+    "line": 3900,
+    "title": "Task execution lock rejects concurrent writers and releases cleanly"
+  },
+  {
+    "line": 3919,
+    "title": "Conversation view shows queries without labels and expands only the latest report"
+  },
+  {
+    "line": 3937,
+    "title": "Conversation turn status transitions use an expected current state"
+  },
+  {
+    "line": 3946,
+    "title": "Conversation regeneration validates the latest unchanged user query before sending"
+  },
+  {
+    "line": 3959,
+    "title": "Conversation branching validates any unchanged user query before creating a session"
+  },
+  {
+    "line": 3969,
+    "title": "Historical-query branch action copies an isolated session snapshot and localizes its context menu"
+  },
+  {
+    "line": 3978,
+    "title": "Session hover previews are lazy localized bounded and read-only"
+  },
+  {
+    "line": 3983,
+    "title": "SVG geometry parser is pure and conversation view accepts icon data"
+  },
+  {
+    "line": 3996,
+    "title": "GUI application models resolve session paths and process updates without WPF"
+  },
+  {
+    "line": 4118,
+    "title": "GUI startup refresh handles saved models and absent projects safely"
+  },
+  {
+    "line": 4126,
+    "title": "GUI startup plan handles relaunch arguments and splash policy without WPF"
+  },
+  {
+    "line": 4143,
+    "title": "GUI instance identity is stable per config and differs across configs"
+  },
+  {
+    "line": 4155,
+    "title": "GUI errors are logged with source details without modal dialogs"
+  },
+  {
+    "line": 4178,
+    "title": "Startup diagnostics collect only bounded Ataraxia logs into a repair bundle"
+  },
+  {
+    "line": 4199,
+    "title": "Workflow diagnostics append structured process events without query text"
+  },
+  {
+    "line": 4211,
+    "title": "Workflow diagnosis uses the Electron migration target and protects private data"
+  },
+  {
+    "line": 4220,
+    "title": "Theme selection failures are logged without escaping the GUI event"
+  },
+  {
+    "line": 4227,
+    "title": "GUI localized presentation model resolves labels and theme options"
+  },
+  {
+    "line": 4235,
+    "title": "GUI screen state initializes and resets task-scoped workflow state"
+  },
+  {
+    "line": 4247,
+    "title": "GUI process state tracks output cursor role and terminal transitions"
+  },
+  {
+    "line": 4263,
+    "title": "GUI process application coordinates polling completion and rollback intent"
+  },
+  {
+    "line": 4295,
+    "title": "Failed GUI turn recovery rolls back the run before restoring the base snapshot"
+  },
+  {
+    "line": 4316,
+    "title": "Failed non-Reporter turn restores partial workspace changes and preserves the failed request"
+  },
+  {
+    "line": 4343,
+    "title": "GUI process adapter validates external process requests before launch"
+  },
+  {
+    "line": 4368,
+    "title": "KoboldCpp startup failures preserve exit code and captured diagnostics"
+  },
+  {
+    "line": 4375,
+    "title": "GUI navigation model resolves settings and conversation visibility"
+  },
+  {
+    "line": 4386,
+    "title": "Settings search deterministically jumps to an applicable group"
+  },
+  {
+    "line": 4390,
+    "title": "GUI window shortcuts map only explicit local key combinations"
+  },
+  {
+    "line": 4402,
+    "title": "GUI window shortcut use case routes sessions and search without UI dependencies"
+  },
+  {
+    "line": 4417,
+    "title": "WPF localized presentation adapter applies neutral labels and theme choices"
+  },
+  {
+    "line": 4441,
+    "title": "GUI input layout model calculates bounded multiline height"
+  },
+  {
+    "line": 4449,
+    "title": "Composer keyboard shortcut submits only on Ctrl Enter"
+  },
+  {
+    "line": 4461,
+    "title": "Markdown composer shortcuts format selected text without sending it"
+  },
+  {
+    "line": 4478,
+    "title": "GUI view port separates presentation updates from the UI framework"
+  },
+  {
+    "line": 4576,
+    "title": "Legacy PowerShell launcher contract is retired in favor of the Electron distribution"
+  },
+  {
+    "line": 4580,
+    "title": "Dual PowerShell test entry point covers PowerShell 7 and Windows PowerShell 5.1"
+  },
+  {
+    "line": 4586,
+    "title": "Default unit suite does not launch the GUI executable"
+  },
+  {
+    "line": 4596,
+    "title": "WPF control emulation is isolated and never displays windows"
+  },
+  {
+    "line": 4603,
+    "title": "GUI presentation suite automatically runs hidden STA interaction tests"
+  },
+  {
+    "line": 4608,
+    "title": "GUI window view is valid XAML and retains presentation control contracts"
+  },
+  {
+    "line": 4639,
+    "title": "GUI splash view is valid standalone XAML"
+  },
+  {
+    "line": 4647,
+    "title": "GUIポップアップとツールチップは共通描画契約を使う"
+  },
+  {
+    "line": 4657,
+    "title": "Every built-in role has an SVG icon in report headings"
+  },
+  {
+    "line": 4673,
+    "title": "New project dialog requests wait until an active workflow finishes"
+  },
+  {
+    "line": 4680,
+    "title": "Project drawer operations create, switch, list, and rename safely"
+  },
+  {
+    "line": 4704,
+    "title": "Project names and resolved paths enforce lexical boundaries"
+  },
+  {
+    "line": 4714,
+    "title": "Session title validation rejects unsafe values without changing metadata"
+  },
+  {
+    "line": 4729,
+    "title": "Default workspace filesystem adapter lists and reads workspace files"
+  },
+  {
+    "line": 4735,
+    "title": "Empty workspace collections remain arrays in the Core input schema"
+  },
+  {
+    "line": 4756,
+    "title": "Large workspace documents supply ranked local references without changing workspace snapshots"
+  },
+  {
+    "line": 4764,
+    "title": "Explicit document attachments are bounded workspace references with provenance"
+  },
+  {
+    "line": 4777,
+    "title": "PDF reference extraction validates text pages and preserves page provenance"
+  },
+  {
+    "line": 4784,
+    "title": "EPUB reference extraction follows spine order and enforces expanded content limits"
+  },
+  {
+    "line": 4795,
+    "title": "Workspace media discovery enforces type size and ignored directory limits"
+  },
+  {
+    "line": 4837,
+    "title": "Explicit request media paths reach Agent workspace context"
+  },
+  {
+    "line": 4842,
+    "title": "Workspace file store contract validates adapters and rejected changes have no write effects"
+  },
+  {
+    "line": 4853,
+    "title": "Executor diff validation retries before apply and never writes rejected proposals"
+  },
+  {
+    "line": 4868,
+    "title": "Executor workflow validates file diffs inside the structured response retry boundary"
+  },
+  {
+    "line": 4873,
+    "title": "Project sessions retain isolated task context"
+  },
+  {
+    "line": 4908,
+    "title": "Session branch copies the current agent snapshot without linking workspace writes"
+  },
+  {
+    "line": 4936,
+    "title": "Repeated request base snapshots retain the newest recovery point and collect superseded blobs"
+  },
+  {
+    "line": 4942,
+    "title": "Session snapshot storage reports usage and collects only unreferenced blobs"
+  },
+  {
+    "line": 4959,
+    "title": "Session snapshot storage capacity rejects before copying and preserves prior files"
+  },
+  {
+    "line": 4966,
+    "title": "Failed snapshot blob copy collects only unreferenced partial data"
+  },
+  {
+    "line": 4973,
+    "title": "Named checkpoint deletion collects only unreferenced snapshot blobs"
+  },
+  {
+    "line": 4980,
+    "title": "Failed response candidate persistence removes only its uncommitted snapshot data"
+  },
+  {
+    "line": 4987,
+    "title": "Completed session turn snapshots restore historical task state and workspace when branching"
+  },
+  {
+    "line": 5018,
+    "title": "Prompt inspection events decode bounded transient role requests"
+  },
+  {
+    "line": 5033,
+    "title": "Prompt inspection display groups requests and reports bounded capture omissions"
+  },
+  {
+    "line": 5050,
+    "title": "Prompt inspection observes the finalized completion and tokenizer request contracts"
+  },
+  {
+    "line": 5071,
+    "title": "Core workflow toggle uses clear localized wording"
+  },
+  {
+    "line": 5075,
+    "title": "Selected settings tab has uniformly rounded corners"
+  },
+  {
+    "line": 5079,
+    "title": "Settings tab hover colors are complete and fade without a tint overlay"
+  },
+  {
+    "line": 5085,
+    "title": "Project Core workflow preference is project-scoped and preserves metadata"
+  },
+  {
+    "line": 5100,
+    "title": "Project and session common prompts are stored and composed"
+  },
+  {
+    "line": 5119,
+    "title": "Prompt macros expand only supported values in a single bounded pass"
+  },
+  {
+    "line": 5131,
+    "title": "Alternative model response snapshots restore only the selected Reporter result"
+  },
+  {
+    "line": 5139,
+    "title": "Response refinement uses the selected answer and returns a bounded local revision"
+  },
+  {
+    "line": 5155,
+    "title": "Response refinement is a reviewed candidate action isolated from automatic task requests"
+  },
+  {
+    "line": 5160,
+    "title": "Follow-up suggestions use only bounded local context and return selectable text without sending it"
+  },
+  {
+    "line": 5175,
+    "title": "Follow-up suggestion actions remain local selectable and separate from task execution"
+  },
+  {
+    "line": 5180,
+    "title": "Prompt autocomplete continuation validates its local request boundary and preserves the draft"
+  },
+  {
+    "line": 5189,
+    "title": "Loopback transport tests are isolated from the regular suite"
+  },
+  {
+    "line": 5195,
+    "title": "Model comparison launches every local profile before collecting partial completions"
+  },
+  {
+    "line": 5203,
+    "title": "Multiple local model comparison keeps one bounded request and reports partial results"
+  },
+  {
+    "line": 5217,
+    "title": "Saved response comparison is connected to the localized WPF menu and changes only the confirmed candidate"
+  },
+  {
+    "line": 5222,
+    "title": "Conversation quote insertion preserves draft text and rejects empty or oversized selections"
+  },
+  {
+    "line": 5237,
+    "title": "Conversation request queue preserves separate FIFO turns and attachment snapshots"
+  },
+  {
+    "line": 5269,
+    "title": "GUI conversation queue binds actions to saved turns and protects volatile requests"
+  },
+  {
+    "line": 5276,
+    "title": "Project quick requests validate and persist as reusable user input"
+  },
+  {
+    "line": 5307,
+    "title": "Open WebUI Skills export imports reviewed Markdown into a working profile"
+  },
+  {
+    "line": 5328,
+    "title": "Reusable prompt components are ordered bounded and limited to workflow roles"
+  },
+  {
+    "line": 5351,
+    "title": "Open WebUI personal memories are locally managed and searched without model or network access"
+  },
+  {
+    "line": 5370,
+    "title": "Agent profiles validate locally persist per session and preserve prompt snapshots"
+  },
+  {
+    "line": 5391,
+    "title": "Session model parameter presets override locally snapshot and clear without global writes"
+  },
+  {
+    "line": 5396,
+    "title": "Session model parameter preset is restored from turn snapshot and copied into a branch"
+  },
+  {
+    "line": 5403,
+    "title": "Response refinement template catalog validates storage selection and stale identifiers"
+  },
+  {
+    "line": 5410,
+    "title": "Msty prompt folders import reviewed system user and response refinement prompts into existing project catalogs"
+  },
+  {
+    "line": 5417,
+    "title": "Msty prompt folder reader limits files and refuses reparse boundaries"
+  },
+  {
+    "line": 5424,
+    "title": "Agent profile menu actions are localized and connected to session state"
+  },
+  {
+    "line": 5430,
+    "title": "SillyTavern character card file import validates size and preserves source bytes"
+  },
+  {
+    "line": 5444,
+    "title": "SillyTavern character lorebook maps to bounded project knowledge notes"
+  },
+  {
+    "line": 5456,
+    "title": "Standalone SillyTavern World Info JSON maps keyed entries into project notes"
+  },
+  {
+    "line": 5468,
+    "title": "Open WebUI exported notes map to bounded title-activated project knowledge"
+  },
+  {
+    "line": 5485,
+    "title": "Open WebUI note import is available through the project review action"
+  },
+  {
+    "line": 5490,
+    "title": "SillyTavern lorebook review flow persists only reviewed project changes"
+  },
+  {
+    "line": 5504,
+    "title": "Selected profile and knowledge evidence survive baseline restore and branch creation"
+  },
+  {
+    "line": 5513,
+    "title": "Project profile turn snapshots restore the assigned profile from that turn"
+  },
+  {
+    "line": 5519,
+    "title": "Prompt component GUI editor validates JSON before writing metadata"
+  },
+  {
+    "line": 5534,
+    "title": "Named prompt versions are scoped, immutable, and restore validated snapshots"
+  },
+  {
+    "line": 5544,
+    "title": "SillyTavern Prompt Manager presets map only compatible custom system prompts"
+  },
+  {
+    "line": 5570,
+    "title": "SillyTavern Prompt Manager import reviews merged components before persistence"
+  },
+  {
+    "line": 5589,
+    "title": "Role prompt identifiers resolve to files and JSON prompts tolerate a UTF-8 BOM"
+  },
+  {
+    "line": 5607,
+    "title": "Read-only review E2E checks an existing document and preserves it through the final answer"
+  },
+  {
+    "line": 5613,
+    "title": "Core document-review hint runs the natural-language task end to end"
+  },
+  {
+    "line": 5623,
+    "title": "Reviewer findings flow to Improver and Reporter without applying the plan"
+  },
+  {
+    "line": 5630,
+    "title": "Reviewer findings can drive an applied repair verified before Reporter summarizes it"
+  },
+  {
+    "line": 5636,
+    "title": "Live command-execution workflow E2E constrains, runs, and records its synthetic test command"
+  },
+  {
+    "line": 5653,
+    "title": "Slow KoboldCpp command-execution E2E uses its local high-priority launch override"
+  },
+  {
+    "line": 5664,
+    "title": "Live KoboldCpp E2E can run one evidence-grounded security review benchmark case"
+  },
+  {
+    "line": 5670,
+    "title": "Stopped agent run restores workspace diffs and prior task state"
+  },
+  {
+    "line": 5691,
+    "title": "Documentation defines the accepted workflow and role-result model"
+  },
+  {
+    "line": 5736,
+    "title": "Design policy defines when to use an icon or a text label"
+  },
+  {
+    "line": 5742,
+    "title": "Design policy requires end-to-end headless verification of GUI behavior"
+  },
+  {
+    "line": 5749,
+    "title": "GUI defect policy closes the detection gap across shared controls"
+  },
+  {
+    "line": 5756,
+    "title": "Every named XAML interaction control is included in hidden WPF coverage"
+  },
+  {
+    "line": 5773,
+    "title": "動的WPF生成要素を実コントロール操作テストへ対応付ける"
+  },
+  {
+    "line": 5780,
+    "title": "Engineering knowledge is tracked in a structured Markdown table"
+  },
+  {
+    "line": 5789,
+    "title": "類似製品調査は採用・不採用理由と出典を記録する方針を定義する"
+  },
+  {
+    "line": 5794,
+    "title": "Workspace reference retrieval ranks bounded excerpts with verifiable provenance"
+  },
+  {
+    "line": 5815,
+    "title": "Workspace embedding retrieval exposes a bounded similarity threshold without changing lexical ranking"
+  },
+  {
+    "line": 5826,
+    "title": "MCP OAuth metadata discovery URLs are bounded and tied to validated resource endpoints"
+  },
+  {
+    "line": 5843,
+    "title": "MCP OAuth protected-resource metadata uses a bounded injected reader and validates discovery results"
+  },
+  {
+    "line": 5859,
+    "title": "MCP OAuth authorization-server discovery validates issuer and usable PKCE endpoints"
+  },
+  {
+    "line": 5871,
+    "title": "MCP OAuth authorization requests bind PKCE state callback and target resource"
+  },
+  {
+    "line": 5881,
+    "title": "MCP OAuth code and refresh exchanges use bounded injected form transport"
+  },
+  {
+    "line": 5892,
+    "title": "MCP OAuth revocation clears local credentials only after revoking both token types"
+  },
+  {
+    "line": 5907,
+    "title": "MCP OAuth authorization lifecycle consumes one callback and always stops its listener"
+  },
+  {
+    "line": 5922,
+    "title": "MCP OAuth connect use case discovers authorizes exchanges and stores one scoped grant"
+  },
+  {
+    "line": 5937,
+    "title": "MCP OAuth callback validates exact loopback destination state issuer and single-use result shape"
+  },
+  {
+    "line": 5946,
+    "title": "MCP OAuth token responses validate bearer type expiry and requested scopes without logging secrets"
+  },
+  {
+    "line": 5955,
+    "title": "MCP OAuth production token HTTP adapter rejects unsafe requests before networking"
+  },
+  {
+    "line": 5962,
+    "title": "MCP OAuth credential records bind tokens to endpoint and client identity and refresh before expiry"
+  },
+  {
+    "line": 5984,
+    "title": "MCP OAuth transport factory connects endpoint-bound vault refresh and Streamable HTTP auth"
+  },
+  {
+    "line": 5999,
+    "title": "MCP credentials are endpoint-bound and only enter the HTTP authorization header"
+  },
+  {
+    "line": 6027,
+    "title": "MCP stdio server environment is explicit and scoped"
+  },
+  {
+    "line": 6035,
+    "title": "MCP stdio child process receives only its curated environment"
+  },
+  {
+    "line": 6040,
+    "title": "MCP Streamable HTTP contracts validate server endpoints versions tools and arguments"
+  },
+  {
+    "line": 6091,
+    "title": "GUI MCP server settings and explicit invocation are connected across the GUI"
+  },
+  {
+    "line": 6098,
+    "title": "Text comparison aligns revisions and rejects excessive input"
+  },
+  {
+    "line": 6109,
+    "title": "MCP resource templates are bounded and expanded as encoded path segments"
+  },
+  {
+    "line": 6121,
+    "title": "MCP resources are accessible through a localized safe GUI reading flow"
+  },
+  {
+    "line": 6126,
+    "title": "MCP prompts are listed validated fetched and inserted only after review"
+  },
+  {
+    "line": 6138,
+    "title": "OpenAPI server specs normalize safe operations and encode declared parameters"
+  },
+  {
+    "line": 6176,
+    "title": "Explicit web search bounds SearXNG requests results and selected source context"
+  },
+  {
+    "line": 6207,
+    "title": "Explicit webpage reading rejects unsafe URLs and extracts bounded untrusted text"
+  },
+  {
+    "line": 6232,
+    "title": "Workspace artifact preview selects snapshot changes and rejects unverified content"
+  },
+  {
+    "line": 6259,
+    "title": "Workspace artifact preview is bound to the selected snapshot and inert text presentation"
+  },
+  {
+    "line": 6267,
+    "title": "Workspace artifact preview reads exact content from the completed session snapshot"
+  },
+  {
+    "line": 6295,
+    "title": "Project knowledge notes retrieve deterministically and preserve evidence provenance"
+  },
+  {
+    "line": 6342,
+    "title": "Project knowledge catalogs never cross project boundaries"
+  },
+  {
+    "line": 6354,
+    "title": "Workflow request projection includes retrieved notes as reference data"
+  },
+  {
+    "line": 6362,
+    "title": "Loading a session resolves stale running turns only while holding its execution lock"
+  },
+  {
+    "line": 6371,
+    "title": "Session summary generation uses a bounded local-only request and leaves persistence to the user"
+  },
+  {
+    "line": 6386,
+    "title": "Session summaries are editable versioned user data and never enter workflow context"
+  },
+  {
+    "line": 6410,
+    "title": "Default unit suite does not load WPF assemblies"
+  }
+]

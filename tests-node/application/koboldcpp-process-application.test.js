@@ -19,6 +19,25 @@ function fixture({ ready = true, onStatusChanged, readiness } = {}) {
   return { app, events, logs, exit: (...args) => exits?.(...args) };
 }
 
+test('起動失敗の診断は終了後の出力収集を待ってから記録する', async () => {
+  const logs = [];
+  let drained = false;
+  const app = createKoboldCppProcessApplication({
+    pathApi: path.win32,
+    getInstallation: async () => ({ executablePath: 'C:/runtime/koboldcpp.exe' }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getModelDirectory: async () => 'C:/models',
+    startProcess: async () => ({ pid: 43, onExit() {},
+      async waitForStartupOutput() { await Promise.resolve(); drained = true; },
+      getStartupDiagnostics: () => ({ reason: drained ? 'out_of_memory' : 'unknown', exitCode: 2 }),
+    }),
+    waitUntilReady: async () => { throw new Error('exited'); },
+    stopProcess: async () => {}, writeLog: async (entry) => logs.push(entry),
+  });
+  await assert.rejects(app.start(), (error) => error.startupFailure.reason === 'out_of_memory');
+  assert.equal(logs.at(-1).startupFailure.reason, 'out_of_memory');
+});
+
 test('起動診断は許可した接続先別の時間と状態だけをログへ渡す', async () => {
   const probes = [{ route: '/api/extra/version', elapsedMs: 12, statusCode: 200, outcome: 'ready', body: 'private' },
     { route: 'https://external/private', elapsedMs: 1, statusCode: 200, outcome: 'ready' }];

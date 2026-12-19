@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const root = new URL('../../', import.meta.url);
 
-test('Electron OS credential smoke is time-bounded, cross-platform, and retained only by the evidence policy', async () => {
+test('Electron OS credential smoke is time-bounded, verified on Windows, and retained only by the evidence policy', async () => {
   const [manifest, workflow, wrapper, runner, retention] = await Promise.all([
     readFile(new URL('package.json', root), 'utf8').then(JSON.parse),
     readFile(new URL('.github/workflows/node-platform-tests.yml', root), 'utf8'),
@@ -18,8 +18,8 @@ test('Electron OS credential smoke is time-bounded, cross-platform, and retained
     'the finite smoke wrapper must explicitly allow this child');
   assert.match(wrapper, /SAFE_STORAGE_SMOKE_TIMEOUT_MS\s*=\s*10_000/u,
     'the Electron keychain process must have a measured finite deadline');
-  assert.match(workflow, /- name: Verify Electron OS-backed credential storage\s+if: \$\{\{ !cancelled\(\) && steps\.install\.outcome == 'success' && runner\.os != 'Linux' \}\}\s+run: npm run smoke:electron-safe-storage\s+timeout-minutes:\s*1/u);
-  assert.match(workflow, /- name: Verify Electron OS-backed credential storage under a virtual display\s+if: \$\{\{ !cancelled\(\) && steps\.install\.outcome == 'success' && runner\.os == 'Linux' \}\}\s+run: xvfb-run[^\n]+npm run smoke:electron-safe-storage\s+timeout-minutes:\s*1/u);
+  assert.match(workflow, /- name: Verify Electron OS-backed credential storage\s+if: \$\{\{ !cancelled\(\) && steps\.install\.outcome == 'success' && runner\.os == 'Windows' \}\}\s+run: npm run smoke:electron-safe-storage\s+timeout-minutes:\s*1/u);
+  assert.doesNotMatch(workflow, /runs-on: (?:ubuntu|macos)-latest|xvfb-run/u);
   assert.match(runner, /from 'electron'/u);
   assert.match(runner, /isOsBackedSafeStorageAvailable/u);
   assert.match(runner, /createMcpCredentialVault/u);

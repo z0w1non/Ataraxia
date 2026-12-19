@@ -2,7 +2,71 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { readFile } from 'node:fs/promises';
-import { createGuiSmokeConversationChecks, inspectConversationExchange } from '../../src/electron/gui-smoke-conversation-checks.js';
+import { createGuiSmokeConversationChecks, inspectConversationExchange, inspectReporterContinuation, inspectFollowUpInsertion, inspectPromptInspection } from '../../src/electron/gui-smoke-conversation-checks.js';
+
+test('プロンプト検査は送信内容を読み取り専用で表示し閉じた後に破棄する', async () => {
+  const dialog = { open: false };
+  const output = { readOnly: true, value: 'Synthetic request completion_request' };
+  const toggle = { checked: true };
+  const controls = {
+    '#prompt-inspection-open': { hidden: false, click() { dialog.open = true; } },
+    '#prompt-inspection-dialog': dialog, '#prompt-inspection-output': output,
+    '#prompt-inspection-enabled': toggle,
+    '#prompt-inspection-close': { click() { dialog.open = false; output.value = ''; toggle.checked = false;
+      controls['#prompt-inspection-open'].hidden = true; } },
+  };
+  const result = await runInNewContext('(' + inspectPromptInspection.toString() + ')("Synthetic request")',
+    { document: { querySelector: (selector) => controls[selector] }, Date, setTimeout });
+  assert.equal(result.passed, true);
+  assert.equal(result.details.discarded, true);
+  assert.equal(output.value, '');
+});
+
+test('追加質問候補の挿入は下書きだけを変え会話を保存しない', async () => {
+  const input = { value: '', dispatchEvent() {} };
+  const dialog = { open: false, getAttribute: () => 'follow-up-title' };
+  const insert = { disabled: true, click() { input.value = 'candidate'; dialog.open = false; } };
+  const option = { click() { insert.disabled = false; } };
+  const opener = { click() { dialog.open = true; } };
+  const document = { activeElement: input, querySelector(selector) {
+    return ({ '#conversation-request': input, '#follow-up-dialog': dialog, '#follow-up-insert': insert,
+      '#follow-up-options button': option })[selector] ?? null;
+  }, querySelectorAll(selector) { return selector.includes('follow-up-entry-index') ? [opener] : [{}]; } };
+  const window = { ataraxia: { conversation: { get: async () => ({ entries: [{ kind: 'user_query', body: 'original' }] }) } } };
+  const result = await runInNewContext('(' + inspectFollowUpInsertion.toString() + ')("P", "session-a", "candidate")',
+    { document, window, Event, Date, setTimeout });
+  assert.equal(result.passed, true);
+  assert.equal(result.details.conversationUnchanged, true);
+  assert.equal(input.value, '');
+});
+
+test('回答継続の共有検査は下書きによる無効化と表示・保存を確認する', async () => {
+  const entries = [{ kind: 'user_query', body: 'first', response_candidates: [{ response_text: 'answer' }] }];
+  const rows = [{ dataset: { entryKind: 'user_query' }, textContent: 'first' },
+    { dataset: { entryKind: 'assistant_report' }, textContent: 'answer' }];
+  const input = { value: '', dispatchEvent() { button.disabled = Boolean(this.value); } };
+  const button = { disabled: false, click() {
+    rows.push({ dataset: { entryKind: 'user_query' }, textContent: 'continue' },
+      { dataset: { entryKind: 'assistant_report' }, textContent: 'next answer' });
+    entries.push({ kind: 'user_query', body: 'continue', response_candidates: [{ response_text: 'next answer' }] });
+  } };
+  const list = { querySelectorAll: (selector) => rows.filter((row) => selector.includes(row.dataset.entryKind)) };
+  const document = { querySelector: (selector) => selector === '#conversation-request' ? input
+    : selector === '#continue-reporter' ? button : selector === '#conversation-entries' ? list : null };
+  const window = { ataraxia: { conversation: { get: async () => ({ entries }), canContinueReporter: async () => true } } };
+  const result = await runInNewContext('(' + inspectReporterContinuation.toString() + ')("P", "session-a", "continue")',
+    { document, window, Event, Date, setTimeout });
+  assert.equal(result.passed, true);
+  assert.equal(result.details.disabledForDraft, true);
+  assert.equal(result.details.requestCountAfter, 2);
+  assert.equal(result.details.reporterCountAfter, 2);
+  assert.equal(result.details.persisted, true);
+});
+
+test('回答継続の共有検査は入力欄がない場合に操作しない', async () => {
+  await assert.rejects(runInNewContext('(' + inspectReporterContinuation.toString() + ')("P", "session-a", "continue")',
+    { document: { querySelector: () => null } }), /unavailable/u);
+});
 
 test('復帰点の表示版と非表示版は同じ保存・取消・描画検査を使う', async () => {
   const [main, probe] = await Promise.all([
@@ -113,13 +177,18 @@ test('会話表示検査は依頼と回答の内容および表示領域を要�
 test('会話表示検査は依頼と回答の左右配置と順序を確認する', () => {
   const rectangle = (left, right) => ({ left, right, width: right - left });
   const entry = (kind, text, left, right, top) => ({ dataset: { entryKind: kind }, textContent: text,
+    querySelector: () => ({ textAlign: 'left' }),
     getClientRects: () => [{}], getBoundingClientRect: () => ({ ...rectangle(left, right), top }) });
   const entries = [entry('user_query', '依頼文', 60, 100, 0), entry('assistant_report', '回答文', 0, 80, 20)];
   const document = { querySelectorAll: () => entries, querySelector: () => ({ getBoundingClientRect: () => rectangle(0, 100) }) };
   const inspect = () => runInNewContext('(' + inspectConversationExchange.toString() + ')("依頼文", "回答文")',
-    { document, getComputedStyle: () => ({}) });
+    { document, getComputedStyle: (element) => element.textAlign ? element : ({}) });
   const result = inspect();
   for (const key of ['requestRendered', 'answerRendered', 'requestAligned', 'answerAligned', 'ordered']) assert.equal(result[key], true);
+  assert.equal(result.requestTextLeftAligned, true);
+  entries[0].querySelector = () => ({ textAlign: 'right' });
+  assert.equal(inspect().requestTextLeftAligned, false);
+  entries[0].querySelector = () => ({ textAlign: 'left' });
   entries.unshift(entry('assistant_report', '回答文', 0, 80, -20));
   assert.equal(inspect().ordered, true, '以前の同文回答を現在の依頼に対応付けない');
   entries.shift();

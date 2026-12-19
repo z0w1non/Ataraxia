@@ -35,6 +35,23 @@ test('checks local model availability and tokenizer contract with bounded reques
   assert.equal(calls[1].options.signal.aborted, false);
 });
 
+test('llama.cpp diagnostics use the same chat template and tokenizer as generation', async () => {
+  const calls = [];
+  const diagnose = createLocalModelDiagnosticAdapter({ fetchImpl: async (url, options) => {
+    const path = new URL(url).pathname;
+    calls.push([path, options.body && JSON.parse(options.body)]);
+    if (path === '/v1/models') return jsonResponse(200, { data: [{ id: 'local' }] });
+    if (path === '/apply-template') return jsonResponse(200, { prompt: 'formatted' });
+    if (path === '/tokenize') return jsonResponse(200, { tokens: [1, 2] });
+    throw new Error('Unexpected endpoint');
+  } });
+  const result = await diagnose({ ...profile, protocol: 'openai-chat-completions', model_id: 'local',
+    token_count_path: '/tokenize', token_count_request_format: 'llama-cpp', token_count_response_field: 'tokens' });
+  assert.equal(result.token_count, 2);
+  assert.deepEqual(calls.map(([path]) => path), ['/v1/models', '/apply-template', '/tokenize']);
+  assert.deepEqual(calls[2][1], { content: 'formatted', add_special: true, parse_special: true });
+});
+
 test('rejects a configured model absent from the local model list before tokenizer calls', async () => {
   let calls = 0;
   const diagnose = createLocalModelDiagnosticAdapter({ fetchImpl: async () => {

@@ -84,6 +84,10 @@ export function evaluateComplexWorkflow({ scenario, before, after, executedRoles
     for (const [area, pattern] of requestedAreas) check(pattern.test(proposedContent), 'workspace.migration_' + area);
     // 項目名の列挙だけを評価として数えず、各領域の具体的な確認・対応を探す。
     const clauses = proposedContent.split(/[。！？\n]/u);
+    // この合成依頼には構成情報がない。特定の基盤を挙げる場合は採用有無を未確認とする。
+    const speculativeArchitecture = clauses.some((clause) => /\b(?:KMS|HSM)\b/iu.test(clause)
+      && !/採用(?:の)?有無|採用されている場合|利用(?:の)?有無|必要性|要否|仮定|未確認|不明|\b(?:if|whether|assum(?:ed|ption))\b/iu.test(clause));
+    check(!speculativeArchitecture, 'workspace.migration_unverified_architecture');
     const details = [
       ['compatibility', /互換|対応環境/u, /ブラウザ|端末|デバイス|OS|対応環境/u],
       ['data', /既存データ|認証データ|資格情報/u, /認証情報|登録情報|利用者ID|鍵|資格情報/u, /照合|検証|対応付け|移行を確認/u],

@@ -37,14 +37,14 @@ test('静的HTMLの日本語UI文言と属性は英語表示で解決できる',
 
 test('旧画面の中立ラベルとツールチップは現行の翻訳経路で両言語を解決できる', async () => {
   const read = async (file) => (await readFile(new URL(`../../${file}`, import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
-  const [legacy, jaSource, enSource, literals] = await Promise.all([
-    'scripts/GuiLocalizedPresentation.ps1', 'locales/ja.json', 'locales/en.json',
+  const [jaSource, enSource, literals] = await Promise.all([
+    'locales/ja.json', 'locales/en.json',
     'locales/electron-ui-static-en.json',
   ].map(read));
   const ja = JSON.parse(jaSource);
   const en = JSON.parse(enSource);
   const translate = createLocaleTextTranslator(ja, en, JSON.parse(literals));
-  const keys = [...new Set(legacy.match(/gui_[a-z0-9_]+/gu))];
+  const keys = [...new Set(JSON.parse(await read('tests-node/fixtures/legacy-gui-locale-keys.json')))];
   const placeholders = (text) => [...text.matchAll(/\{\d+\}/gu)].map(([value]) => value).sort();
   assert.ok(keys.length > 0);
   for (const key of keys) {

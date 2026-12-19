@@ -73,6 +73,8 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
       const child = spawnImpl(executablePath, [...args], createBackgroundProcessOptions({
         platform, cwd, stdio: ['ignore', 'pipe', 'pipe'],
       }));
+      // exit は標準出力の終了より先に発生することがある。
+      const outputClosed = new Promise((resolve) => child.once('close', resolve));
       let collecting = true;
       let startupReason = 'unknown';
       let lastStage = null;
@@ -109,6 +111,16 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
           if (settled) return;
           settled = true;
           resolve({ pid: child.pid, onExit: (handler) => child.once('exit', handler), raw: child,
+            waitForStartupOutput: async () => {
+              if (child.exitCode == null && child.signalCode == null) return;
+              // 子孫がパイプを保持していても起動失敗の通知を無期限に待たせない。
+              let timer;
+              try {
+                await Promise.race([outputClosed, new Promise((done) => { timer = setTimeout(done, 500); })]);
+              } finally {
+                clearTimeout(timer);
+              }
+            },
             getStartupDiagnostics: () => {
               const reason = collecting && startupReason === 'unknown'
                 ? classifyWindowsStartupExit(platform, child.exitCode) : startupReason;

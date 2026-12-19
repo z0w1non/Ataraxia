@@ -27,7 +27,9 @@ test('Prompt Inspection is an explicit one-run option with a temporary read-only
   assert.match(smoke, /__ataraxiaGuiSmokeSetChecked\('#prompt-inspection-enabled', true\);[\s\S]{0,180}submit\.click\(\)/u,
     '通常の合成依頼の送信でPrompt Inspectionを有効にしてください');
   assert.match(smoke, /promptInspectionOperation/u);
-  assert.match(smoke, /promptInspectionHasRequestText\s*&&\s*promptInspectionHasCompletionEvent/u);
+  assert.match(smoke, /promptInspectionEnabledForRun && promptInspectionResult\.passed/u);
+  assert.match(smoke, /inspectionToggle\.click\(\)[\s\S]{0,300}submit\.click\(\)/u);
+  assert.match(smoke, /if \(!promptInspection\.passed\) throw/u);
   assert.match(smoke, /promptInspectionOperation:\s*conversationResult\.promptInspectionOperation === true/u,
     'Prompt InspectionをWindows GUI smokeの必須gateへ集計してください');
 });

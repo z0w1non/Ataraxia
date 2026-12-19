@@ -192,24 +192,19 @@ test('every packaged smoke lane and the full test suite run in the recurring cro
   const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
   const workflow = await readFile(new URL('../../.github/workflows/node-platform-tests.yml', import.meta.url), 'utf8');
   assert.match(workflow, /windows-latest/u);
-  assert.match(workflow, /macos-latest/u);
-  assert.match(workflow, /ubuntu-latest/u);
+  assert.doesNotMatch(workflow, /(?:macos|ubuntu)-latest/u);
   assert.match(workflow, /npm run test:all/u);
   assert.match(workflow, /npm run test:all:links/u);
   assert.match(workflow, /smoke:workspace-embedding-loopback/u);
   assert.match(workflow, /smoke:packaged-electron/u);
   assert.match(workflow, /ATARAXIA_KEEP_TEST_EVIDENCE: '1'/u);
-  assert.match(workflow, /windows-legacy-reference/u);
-  assert.match(workflow, /pwsh -NoLogo -NoProfile -File \.\\tests\\run_tests\.ps1/u,
-    'Windows keeps the PowerShell 7 migration suite as a reference check');
-  assert.doesNotMatch(workflow, /run_dual_powershell_tests\.ps1|run_windows_powershell_51_compatibility\.ps1/u,
-    'CI must not launch the retired PowerShell 5.1 launcher compatibility lane');
+  assert.doesNotMatch(workflow, /windows-legacy-reference|run_tests\.ps1/u);
   assert.match(workflow, /upload-artifact@v7/u);
   assert.match(workflow, /retention-days: 14/u);
   assert.match(workflow, /if: always\(\)/u);
-  assert.match(workflow, /xvfb-run[^\n]*smoke:electron-runtime/u);
-  assert.match(workflow, /xvfb-run[^\n]*smoke:electron/u);
-  assert.match(workflow, /xvfb-run[^\n]*smoke:packaged-electron/u);
+  assert.match(workflow, /run: npm run smoke:electron-runtime/u);
+  assert.match(workflow, /run: npm run smoke:electron(?:\r?\n)/u);
+  assert.match(workflow, /run: npm run smoke:packaged-electron/u);
   for (const name of Object.keys(manifest.scripts).filter((name) => name.startsWith('smoke:'))) {
     assert.ok(workflow.includes(`npm run ${name}`), `recurring CI must execute ${name}`);
   }

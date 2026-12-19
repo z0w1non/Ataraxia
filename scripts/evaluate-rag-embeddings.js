@@ -8,6 +8,7 @@ import { evaluateWorkspaceRetrieval, diagnoseRetrievalThresholds } from '../src/
 import { evaluateHybridWorkspaceRetrieval } from '../src/domain/workspace-hybrid-evaluation.js';
 import { findWorkspaceReferenceChunksWithEmbeddings } from '../src/domain/workspace-reference-retrieval.js';
 import { createWorkspaceEmbeddingPort } from '../src/platform/workspace-embedding-port.js';
+import { readRetrievalFixture, verifyRetrievalReview } from './evaluate-workspace-retrieval.js';
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 
@@ -135,18 +136,47 @@ export async function runEmbeddingQualityLane({ profile, splits = ['development'
     independent_review_verified: false, splits: results };
 }
 
+// 申告を実際の評価集合に結び付け、通信前に全件の確認範囲を検査する。
+export async function runReviewedEmbeddingQualityLane({ reviewText, ...options } = {}) {
+  if (typeof reviewText !== 'string' || !reviewText.trim()) throw new TypeError('A review JSON is required.');
+  const review = JSON.parse(reviewText);
+  const [development, holdout] = await Promise.all(['development', 'holdout'].map(readRetrievalFixture));
+  const attestation = verifyRetrievalReview(review, development, holdout);
+  if (Object.hasOwn(options, 'splits')) throw new TypeError('Reviewed evaluation requires both fixed splits.');
+  const result = await runEmbeddingQualityLane(options);
+  const hashes = new Map(result.splits.map(({ split, fixture_sha256 }) => [split, fixture_sha256]));
+  if (hashes.get('development') !== attestation.development_sha256
+      || hashes.get('holdout') !== attestation.holdout_sha256) throw new Error('Evaluation fixtures changed during review.');
+  return { ...result, review_attestation: { ...attestation, review_sha256: hash(reviewText) } };
+}
+
+export function parseEmbeddingQualityArguments(args) {
+  let mode = 'embeddings', diagnostic = null, reviewPath = null, hybrid = false;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === '--hybrid' && !hybrid) { hybrid = true; mode = 'hybrid'; }
+    else if (['--diagnose', '--diagnose-hybrid'].includes(arg) && diagnostic === null) diagnostic = arg;
+    else if (arg === '--review' && reviewPath === null && typeof args[index + 1] === 'string'
+        && args[index + 1].trim() && !args[index + 1].startsWith('--')) reviewPath = args[++index];
+    else throw new TypeError('Unknown or repeated evaluation option.');
+  }
+  if (diagnostic && (hybrid || reviewPath)) throw new TypeError('Diagnostics cannot use hybrid or review options.');
+  return { mode, diagnostic, reviewPath };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
+    const { mode, diagnostic, reviewPath } = parseEmbeddingQualityArguments(process.argv.slice(2));
     const profile = readEmbeddingQualityProfile(process.env);
+    const reviewText = reviewPath ? await readFile(reviewPath, 'utf8') : null;
     const modelFile = process.env.ATARAXIA_EMBEDDING_MODEL_FILE;
     const fileVerified = modelFile !== undefined
       ? await verifyEmbeddingModelFile(modelFile, profile.identity_sha256) : false;
     const port = createWorkspaceEmbeddingPort();
-    const args = process.argv.slice(2);
-    if (args.length > 1 || args.some((arg) => !['--hybrid', '--diagnose', '--diagnose-hybrid'].includes(arg))) throw new TypeError('Unknown evaluation option.');
-    const report = args.includes('--diagnose') ? await runDevelopmentThresholdDiagnostic({ profile, embed: port })
-      : args.includes('--diagnose-hybrid') ? await runDevelopmentHybridThresholdDiagnostic({ profile, embed: port })
-      : await runEmbeddingQualityLane({ profile, embed: port, mode: args.includes('--hybrid') ? 'hybrid' : 'embeddings' });
+    const report = diagnostic === '--diagnose' ? await runDevelopmentThresholdDiagnostic({ profile, embed: port })
+      : diagnostic === '--diagnose-hybrid' ? await runDevelopmentHybridThresholdDiagnostic({ profile, embed: port })
+      : reviewText !== null ? await runReviewedEmbeddingQualityLane({ profile, embed: port, mode, reviewText })
+      : await runEmbeddingQualityLane({ profile, embed: port, mode });
     report.model.file_hash_verified = fileVerified;
     console.log(JSON.stringify(report, null, 2));
   } catch (error) {

@@ -547,6 +547,8 @@ test('送信済みユーザークエリパネルは右寄せ、エージェン�
   assert.match(userPanel, /justify-self:\s*end;/u,
     '送信済みユーザークエリのパネルを右端へ配置してください');
   assert.match(userPanel, /width:\s*fit-content;/u, 'ユーザーパネルは内容に合わせた幅を使って右端へ寄せてください');
+  assert.match(userPanel, /align-items:\s*flex-start;/u, '依頼パネルの内容は左端へ揃えてください');
+  assert.match(userPanel, /text-align:\s*left;/u, '依頼本文は左揃えにしてください');
   assert.match(assistantReport, /justify-self:\s*start;/u, 'Reporter回答パネルを左端へ配置してください');
   assert.match(assistantReport, /align-items:\s*flex-start;/u, '回答本文をパネル内で左揃えにしてください');
 });

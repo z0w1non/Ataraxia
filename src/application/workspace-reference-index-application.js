@@ -79,6 +79,7 @@ export function createWorkspaceReferenceIndexApplication({ store, hashText, onBu
     const next = { version, workspace_id: workspaceId, maximum_chunk_characters: maximumChunkCharacters, files: entries };
     signal?.throwIfAborted();
     if (force || !compatible || JSON.stringify(previous) !== JSON.stringify(next)) await store.write(key, next);
+    signal?.throwIfAborted();
     return chunks;
   }
   function validate(request) {
@@ -117,6 +118,6 @@ export function createWorkspaceReferenceIndexApplication({ store, hashText, onBu
     return { state: valid ? 'ready' : 'stale', files: valid ? eligible.length : 0,
       chunks: valid ? previous.files.reduce((sum, file) => sum + file.chunks.length, 0) : 0 };
   }
-  return Object.freeze({ getChunks: (request) => enqueue(request),
+  return Object.freeze({ getChunks: (request, { signal } = {}) => enqueue(request, false, signal),
     rebuild: (request, { signal } = {}) => enqueue(request, true, signal), getStatus });
 }

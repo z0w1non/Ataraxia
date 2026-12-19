@@ -28,10 +28,10 @@ export function parseCiLaneEvidence(files) {
 }
 
 export function buildCiLaneStatus({ os, nodeVersion, runtimeVersion, commit, runId, runAttempt, steps = {}, job = 'matrix' } = {}) {
-  if (!['Linux', 'Windows', 'macOS'].includes(os) || !['matrix', 'legacy'].includes(job)) {
+  if (!['Linux', 'Windows', 'macOS'].includes(os) || job !== 'matrix') {
     throw new TypeError('CI job and runner OS must be explicit.');
   }
-  const definitions = job === 'legacy' ? [{ id: 'checkout' }, { id: 'legacy_tests' }] : ciLaneDefinitions;
+  const definitions = ciLaneDefinitions;
   const lanes = definitions.map(({ id, linuxStep, desktopStep, windowsStep }) => {
     const stepId = os === 'Windows' && windowsStep ? windowsStep : os === 'Linux' ? linuxStep ?? id : desktopStep ?? id;
     const outcome = steps?.[stepId]?.outcome;
@@ -42,8 +42,8 @@ export function buildCiLaneStatus({ os, nodeVersion, runtimeVersion, commit, run
     && typeof runId === 'string' && /^[1-9]\d*$/u.test(runId) && runId.trim() === runId
     && typeof runAttempt === 'string' && /^[1-9]\d*$/u.test(runAttempt)
     && typeof runtimeVersion === 'string' && /^\d+\.\d+\.\d+$/u.test(runtimeVersion) && runtimeVersion.trim() === runtimeVersion
-    && (job === 'legacy' || (typeof nodeVersion === 'string' && /^\d+\.x$/u.test(nodeVersion)
-      && runtimeVersion.split('.')[0] === nodeVersion.split('.')[0]));
+    && (typeof nodeVersion === 'string' && /^\d+\.x$/u.test(nodeVersion)
+      && runtimeVersion.split('.')[0] === nodeVersion.split('.')[0]);
   return { schema_version: 1, job, os, node_version: nodeVersion ?? null, runtime_version: runtimeVersion ?? null,
     commit: commit ?? null, run_id: runId ?? null, run_attempt: runAttempt ?? null, identity_complete: identityComplete,
     complete: identityComplete && lanes.every(({ status }) => status === 'success'), lanes };
@@ -51,9 +51,8 @@ export function buildCiLaneStatus({ os, nodeVersion, runtimeVersion, commit, run
 
 // 個別ジョブの成功だけでは全組の実行を証明できないため、同一実行の台帳を照合する。
 export function assessCiMatrixReports(reports, { commit, runId, runAttempt } = {}) {
-  const expected = new Set(['Linux', 'Windows', 'macOS'].flatMap((os) =>
+  const expected = new Set(['Windows'].flatMap((os) =>
     ['22.x', '24.x'].map((node) => JSON.stringify(['matrix', os, node]))));
-  expected.add(JSON.stringify(['legacy', 'Windows', null]));
   const seen = new Set();
   const errors = [];
   if (!Array.isArray(reports)) return { complete: false, errors: ['invalid_reports'] };

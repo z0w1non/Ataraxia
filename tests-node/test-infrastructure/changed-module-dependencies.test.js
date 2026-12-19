@@ -199,8 +199,8 @@ test('実リポジトリの共有fixtureとDomain依存を複数suiteにわた�
   assert.ok(defaultConfigTests.includes('application/json-repair-document-validator.test.js'), '検証側の実テストも選択する');
   const promptTests = findDependentTests({ sources, changedPaths: ['data/default-user/sysprompt/executor.json'] });
   assert.ok(promptTests.includes('platform/node-runtime-legacy-boundary.test.js'), '列挙したプロンプトの実テストを選択する');
-  const legacyTests = findDependentTests({ sources, changedPaths: ['tests/run_tests.ps1'] });
-  assert.ok(legacyTests.includes('test-infrastructure/ci-lane-status.test.js'), '連結URLで読む旧suiteの変更を選択する');
+  const legacyTests = findDependentTests({ sources, changedPaths: ['tests-node/fixtures/legacy-powershell-test-inventory.json'] });
+  assert.ok(legacyTests.includes('legacy-test-crosswalk.test.js'), '履歴台帳の変更を選択する');
   assert.ok(styleTests.includes('electron/conversation-reading-layout.test.js'));
   assert.ok(iconTests.includes('electron/conversation-reading-layout.test.js'));
   assert.ok(iconTests.includes('electron/conversation-presentation-contract.test.js'));

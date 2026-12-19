@@ -93,6 +93,13 @@ export async function inspectSessionManagement(projectName) {
     const current = Boolean((await stored())?.[flag]);
     if (current !== value) {
       const button = (await getMenu()).querySelector('[data-session-flag="' + flag + '"]');
+      if (flag === 'pinned') {
+        const icon = value ? 'pin' : 'unpin';
+        const mask = getComputedStyle(button, '::before').maskImage;
+        if (button.dataset.icon !== icon || !mask.includes('/' + icon + '.svg')) {
+          throw new Error('Synthetic session pin icon is missing: ' + icon);
+        }
+      }
       button.click();
       await waitFor(async () => Boolean((await stored())?.[flag]) === value && !button.isConnected, flag + ' save');
     }

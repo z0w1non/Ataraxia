@@ -46,7 +46,7 @@ export function validatePromptInspectionEvent(event, { maximumBytes = MAXIMUM_EV
     requireText(event.endpoint, 'Tokenizer endpoint', 4096);
     requireText(event.protocol, 'Tokenizer protocol', 64);
     if (!event.request || typeof event.request !== 'object' || Array.isArray(event.request)) throw invalid('Prompt inspection tokenizer request is invalid.');
-    if (event.transport !== undefined && (!['http', 'lmstudio-sdk'].includes(event.transport)
+    if (event.transport !== undefined && (!['http', 'lmstudio-sdk', 'llama-cpp'].includes(event.transport)
         || !['prompt', 'messages'].includes(event.input_kind))) throw invalid('Prompt inspection tokenizer transport is invalid.');
     if (event.transport === 'http' && (event.input_kind === 'prompt' ? typeof event.request.prompt !== 'string'
       : !Array.isArray(event.request.messages))) throw invalid('Prompt inspection tokenizer HTTP body is invalid.');
@@ -54,6 +54,9 @@ export function validatePromptInspectionEvent(event, { maximumBytes = MAXIMUM_EV
         || (event.input_kind === 'prompt' ? typeof event.request.input !== 'string' : !Array.isArray(event.request.input)))) {
       throw invalid('Prompt inspection tokenizer SDK input is invalid.');
     }
+    if (event.transport === 'llama-cpp' && (event.input_kind === 'prompt'
+      ? typeof event.request.content !== 'string' || event.request.add_special !== true || event.request.parse_special !== true
+      : !Array.isArray(event.request.messages))) throw invalid('Prompt inspection llama.cpp input is invalid.');
   } else if (event.event_kind === 'tokenizer_result') {
     if (!['prompt', 'messages'].includes(event.kind) || !Number.isSafeInteger(event.token_count) || event.token_count < 0
         || event.token_count > 10_000_000 || !Number.isSafeInteger(event.duration_ms) || event.duration_ms < 0 || event.duration_ms > 604_800_000) {
@@ -161,7 +164,8 @@ export function formatPromptInspection(events) {
       continue;
     }
     const label = { role_input: '入力メッセージと応答形式', completion_request: 'Completion要求（送信直前）',
-      tokenizer_request: event.transport === 'lmstudio-sdk' ? 'LM Studio SDK入力'
+      tokenizer_request: event.transport === 'llama-cpp' ? 'llama.cpp トークン化入力'
+        : event.transport === 'lmstudio-sdk' ? 'LM Studio SDK入力'
         : `Tokenizer要求（${event.protocol}、送信直前）` }[event.event_kind];
     lines.push(`--- ${label} ---`, JSON.stringify(event, null, 2));
   }

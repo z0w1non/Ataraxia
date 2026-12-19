@@ -7,7 +7,7 @@ if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('CI lane reporting re
 const run = process.env.GITHUB_RUN_ID;
 const attempt = process.env.GITHUB_RUN_ATTEMPT;
 if (!/^\d+$/u.test(run ?? '') || !/^\d+$/u.test(attempt ?? '')) throw new Error('CI run identity is required.');
-if (process.env.CI_LANE_JOB !== 'legacy' && !/^\d+\.x$/u.test(process.env.CI_MATRIX_NODE ?? '')) {
+if (!/^\d+\.x$/u.test(process.env.CI_MATRIX_NODE ?? '')) {
   throw new Error('CI matrix Node version is required.');
 }
 const report = buildCiLaneStatus({ os: process.env.RUNNER_OS, nodeVersion: process.env.CI_MATRIX_NODE,

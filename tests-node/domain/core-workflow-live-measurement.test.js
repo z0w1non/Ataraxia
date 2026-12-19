@@ -198,6 +198,14 @@ test('live Core measurement preserves role outputs, verifier evidence, and works
   assert.deepEqual(artifact.measurements[0].role_results, run.roleResults);
   assert.deepEqual(artifact.measurements[0].validation_rejections, run.validationRejections);
   assert.deepEqual(artifact.measurements[0].prompt_audit, run.promptAudit);
+  const fieldRejection = { role: 'executor', category: 'structured_output_contract', attempt: 2,
+    validationCode: 'ARTIFACT_EVALUATION_REPAIR_DETAIL', evaluationIndices: [4],
+    fieldDiagnostic: { field: 'assessment', reason: 'detail' } };
+  const withField = createCoreWorkflowMeasurementArtifact({ ...defaults,
+    runs: [{ ...run, validationRejections: [fieldRejection] }] });
+  assert.deepEqual(withField.measurements[0].validation_rejections, [fieldRejection]);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run,
+    validationRejections: [{ ...fieldRejection, fieldDiagnostic: { ...fieldRejection.fieldDiagnostic, text: 'PRIVATE' } }] }] }), /validation rejection/u);
   const metadata = { attempt_role: 'executor_response', finish_reason: 'length', prompt_tokens: 10,
     completion_tokens: 2048, visible_chars: 20, reasoning_chars: 80 };
   const withMetadata = createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run, completionMetadata: [metadata] }] });
@@ -206,6 +214,12 @@ test('live Core measurement preserves role outputs, verifier evidence, and works
   const withPartial = createCoreWorkflowMeasurementArtifact({ ...defaults,
     runs: [{ ...run, completionMetadata: [{ ...metadata, partial_json: partial }] }] });
   assert.deepEqual(withPartial.measurements[0].completion_metadata[0].partial_json, partial);
+  const repairShape = { format: 'line', lineCount: 1, fieldCount: 4, detailValid: false };
+  const withRepair = createCoreWorkflowMeasurementArtifact({ ...defaults,
+    runs: [{ ...run, completionMetadata: [{ ...metadata, evaluation_repair_shape: repairShape }] }] });
+  assert.deepEqual(withRepair.measurements[0].completion_metadata[0].evaluation_repair_shape, repairShape);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults,
+    runs: [{ ...run, completionMetadata: [{ ...metadata, evaluation_repair_shape: { ...repairShape, content: 'PRIVATE' } }] }] }), /completion metadata/u);
   assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults,
     runs: [{ ...run, completionMetadata: [{ ...metadata,
       partial_json: { fields: [{ name: 'PRIVATE', characters: 12, terminated: false }], truncated: true } }] }] }), /completion metadata/u);

@@ -41,7 +41,7 @@ test('numeric field metadata covers supported bounds and the project UI reads th
   assert.match(main, /model-parameter-seed-auto'\)\.click\(\)/u);
 });
 
-test('GUIの全数値欄と停止文字列が編集後に同じ値へ往復する', () => {
+test('GUIの数値欄は不正入力を拒否し停止文字列を含めて往復する', () => {
   class Element {
     constructor(tagName) {
       this.tagName = tagName;

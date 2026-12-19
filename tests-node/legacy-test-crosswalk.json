@@ -5,8 +5,8 @@
       "id": "LTC-0001",
       "source_line": 52,
       "legacy_title": "Test suite catalog maps every registered test to a focused suite",
-      "audit_state": "partial",
-      "gap": "旧PowerShell case参照、Node source_tests/source_test_roots、src配下source、全PowerShell sourceの旧suite所有、Nodeに属さないWPF/legacy経路の除外を検査する。追跡対象コード・設定・UI資産候補937件のうち非PowerShell候補784件はNode suiteへ割当済み、17件は旧WPF/legacy sourceとしてNodeから除外し旧suiteへ割当済み。追加の相対ESM import、literal dynamic import、CommonJS require監査により、現行src moduleの静的依存解決とNodeテスト到達または個別mappingを確認した。HTML/CSS参照先、JSONの明示`*_path`参照と非`*_path`のfile-extension参照を検査し、`koboldcpp.paths.executable`はinstall directory配下のruntime生成file、`koboldcpp.paths.model_directory`はconfig.json基準のruntime user-data directoryとして分類した。`role_contracts_path`がNode runtimeのSession Storeへ反映されることも確認済み。createRequire 3箇所とeval worker 1箇所の境界を追加分類した。LM Studio SDKは任意の外部依存、Windows sandbox処理はElectron同梱資産、旧tokenizer bridgeは旧suite所有として扱う。その他の実行時ファイル・プロセス参照と旧基盤依存の全域照合は継続する。 DomainとApplicationがprocess.env・process.argv・process.cwd・process.execPath・process.platform・process.arch・process.versions、osの実行環境参照、globalThis.fetchへ直接依存しないことを追加検査する。",
+      "audit_state": "retired",
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 旧PowerShell case参照、Node source_tests/source_test_roots、src配下source、全PowerShell sourceの旧suite所有、Nodeに属さないWPF/legacy経路の除外を検査する。追跡対象コード・設定・UI資産候補937件のうち非PowerShell候補784件はNode suiteへ割当済み、17件は旧WPF/legacy sourceとしてNodeから除外し旧suiteへ割当済み。追加の相対ESM import、literal dynamic import、CommonJS require監査により、現行src moduleの静的依存解決とNodeテスト到達または個別mappingを確認した。HTML/CSS参照先、JSONの明示`*_path`参照と非`*_path`のfile-extension参照を検査し、`koboldcpp.paths.executable`はinstall directory配下のruntime生成file、`koboldcpp.paths.model_directory`はconfig.json基準のruntime user-data directoryとして分類した。`role_contracts_path`がNode runtimeのSession Storeへ反映されることも確認済み。createRequire 3箇所とeval worker 1箇所の境界を追加分類した。LM Studio SDKは任意の外部依存、Windows sandbox処理はElectron同梱資産、旧tokenizer bridgeは旧suite所有として扱う。その他の実行時ファイル・プロセス参照と旧基盤依存の全域照合は継続する。 DomainとApplicationがprocess.env・process.argv・process.cwd・process.execPath・process.platform・process.arch・process.versions、osの実行環境参照、globalThis.fetchへ直接依存しないことを追加検査する。",
       "test_refs": [
         {
           "path": "tests-node/test-infrastructure/crosswalk-execution-audit.test.js",
@@ -62,7 +62,7 @@
         },
         {
           "path": "tests-node/test-infrastructure/legacy-source-classification.test.js",
-          "title": "PowerShell source files are assigned to a legacy verification suite"
+          "title": "旧資産の廃止後も現行の音声・GUI検証を登録する"
         },
         {
           "path": "tests-node/test-infrastructure/legacy-source-classification.test.js",
@@ -324,8 +324,8 @@
       "id": "LTC-0011",
       "source_line": 169,
       "legacy_title": "Slow local Whisper integration has a separate synthetic audio test lane",
-      "audit_state": "partial",
-      "gap": "Windows音声合成と明示実行のローカルWhisper評価を追加した。合成音声生成とloopback fixtureは検証済みだが、実モデルでの文字起こしは未確認。",
+      "audit_state": "retired",
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 Windows音声合成と明示実行のローカルWhisper評価を追加した。合成音声生成とloopback fixtureは検証済みだが、実モデルでの文字起こしは未確認。",
       "test_refs": [
         {
           "path": "tests-node/application/media-tools-application.test.js",
@@ -348,8 +348,8 @@
       "id": "LTC-0012",
       "source_line": 173,
       "legacy_title": "Real Whisper E2E checks synthetic speech content without retaining the transcript",
-      "audit_state": "partial",
-      "gap": "実測専用の採点・本文を含めない結果契約とWindows合成音声生成を追加した。実モデルでの応答とサービス側ログは未確認。",
+      "audit_state": "retired",
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 実測専用の採点・本文を含めない結果契約とWindows合成音声生成を追加した。実モデルでの応答とサービス側ログは未確認。",
       "test_refs": [
         {
           "path": "tests-node/domain/audio-transcription-result.test.js",
@@ -674,8 +674,8 @@
       "audit_state": "covered",
       "test_refs": [
         {
-          "path": "tests-node/platform/node-runtime-legacy-boundary.test.js",
-          "title": "残存するPowerShellスクリプトはWindows PowerShellで読めるUTF-8 BOMを持つ"
+          "path": "tests-node/platform/powershell-retirement.test.js",
+          "title": "配布と検証の実行経路はPowerShell資産を必要としない"
         },
         {
           "path": "tests-node/platform/node-runtime-legacy-boundary.test.js",
@@ -747,8 +747,8 @@
       "id": "LTC-0029",
       "source_line": 316,
       "legacy_title": "Generic role contracts and new task template",
-      "audit_state": "partial",
-      "gap": "旧taskのCore開始移行、全ロールの実プロンプト解決、役割と必須resultスキーマを検査する。旧ケースに含まれるモデルの意味的な回答品質と実モデル実行の全条件は未証明のため部分対応を維持する。",
+      "audit_state": "retired",
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 旧taskのCore開始移行、全ロールの実プロンプト解決、役割と必須resultスキーマを検査する。旧ケースに含まれるモデルの意味的な回答品質と実モデル実行の全条件は未証明のため部分対応を維持する。",
       "test_refs": [
         {
           "path": "tests-node/platform/role-prompt-resolver.test.js",
@@ -1719,8 +1719,8 @@
       "id": "LTC-0088",
       "source_line": 1404,
       "legacy_title": "Complex KoboldCpp workflow E2E checks execution and the final answer",
-      "audit_state": "partial",
-      "gap": "移行計画とデータ取込の12B実測で全ロール完走を確認した。移行計画では互換性・利用者・運用影響と実装資料不足、取込では実装資料不足の明示が不足し、成果物の意味上の受け入れ条件は未達。実測結果と再採点を維持して改善後に再評価する。",
+      "audit_state": "retired",
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 移行計画とデータ取込の12B実測で全ロール完走を確認した。移行計画では互換性・利用者・運用影響と実装資料不足、取込では実装資料不足の明示が不足し、成果物の意味上の受け入れ条件は未達。実測結果と再採点を維持して改善後に再評価する。",
       "test_refs": [
         {
           "path": "tests-node/domain/complex-workflow-scenario.test.js",
@@ -1808,8 +1808,8 @@
       "id": "LTC-0093",
       "source_line": 1484,
       "legacy_title": "Explicit artifact headings are validated before executor changes apply",
-      "audit_state": "partial",
-      "gap": "明示成果物の構造と操作を検査し、途中のReviewerを越えて同一Core実行の確定操作をVerifierへ渡す。削除後に再作成されたパスも拒否する。Planner基準に加え、依頼と明示制約を常に証拠IDと照合する。日本語と英語の明示評価列挙を個別の成果物記述へ対応付ける。依頼中の自由記述条件の分解と証拠の意味的正確さは未証明のためpartialを維持する。",
+      "audit_state": "retired",
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 明示成果物の構造と操作を検査し、途中のReviewerを越えて同一Core実行の確定操作をVerifierへ渡す。削除後に再作成されたパスも拒否する。Planner基準に加え、依頼と明示制約を常に証拠IDと照合する。日本語と英語の明示評価列挙を個別の成果物記述へ対応付ける。依頼中の自由記述条件の分解と証拠の意味的正確さは未証明のためpartialを維持する。",
       "test_refs": [
         {
           "path": "tests-node/domain/verification-criteria.test.js",
@@ -3718,7 +3718,7 @@
         },
         {
           "path": "tests-node/electron/model-parameter-fields-contract.test.js",
-          "title": "GUIの全数値欄と停止文字列が編集後に同じ値へ往復する"
+          "title": "GUIの数値欄は不正入力を拒否し停止文字列を含めて往復する"
         }
       ]
     },
@@ -4682,7 +4682,7 @@
       "id": "LTC-0235",
       "source_line": 3996,
       "legacy_title": "GUI application models resolve session paths and process updates without WPF",
-      "audit_state": "partial",
+      "audit_state": "retired",
       "test_refs": [
         {
           "path": "tests-node/platform/koboldcpp-process-port.test.js",
@@ -4772,7 +4772,7 @@
           "gate": "koboldcppUnexpectedExitVisible"
         }
       ],
-      "gap": "Session path・KoboldCpp状態・分岐一覧・プレビューを検証した。準備確認の接続先別時間・状態を本文を含めずログへ渡す。実行中Workflowや未復旧journal中の改名は拒否する。既定Project改名時の設定参照更新と、保存失敗時の名前復元・復元失敗通知を追加した。旧GUIの全有効化経路との同等性照合は継続する。旧stdout/stderr一時ファイル方式は現行では使用しない。"
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 Session path・KoboldCpp状態・分岐一覧・プレビューを検証した。準備確認の接続先別時間・状態を本文を含めずログへ渡す。実行中Workflowや未復旧journal中の改名は拒否する。既定Project改名時の設定参照更新と、保存失敗時の名前復元・復元失敗通知を追加した。旧GUIの全有効化経路との同等性照合は継続する。旧stdout/stderr一時ファイル方式は現行では使用しない。"
     },
     {
       "id": "LTC-0236",
@@ -5087,7 +5087,7 @@
       "id": "LTC-0251",
       "source_line": 4368,
       "legacy_title": "KoboldCpp startup failures preserve exit code and captured diagnostics",
-      "audit_state": "partial",
+      "audit_state": "retired",
       "test_refs": [
         {
           "path": "tests-node/application/koboldcpp-process-application.test.js",
@@ -5136,9 +5136,21 @@
         {
           "path": "tests-node/application/koboldcpp-process-application.test.js",
           "title": "未知の起動失敗は許可された診断値だけを返す"
+        },
+        {
+          "path": "tests-node/platform/koboldcpp-process-port.test.js",
+          "title": "起動終了後の遅延出力をcloseまで収集してから診断する"
+        },
+        {
+          "path": "tests-node/platform/koboldcpp-process-port.test.js",
+          "title": "パイプが閉じない場合も起動診断の待機を上限で終了する"
+        },
+        {
+          "path": "tests-node/application/koboldcpp-process-application.test.js",
+          "title": "起動失敗の診断は終了後の出力収集を待ってから記録する"
         }
       ],
-      "gap": "標準出力と標準エラーを分離して既知の失敗を逐次分類し、WindowsのDLL欠落・無効イメージ終了状態をGUI・ログへ伝える。未知のWindows終了状態と最後に検出した起動段階を表示する。任意の本文は保持しない。未知の根本原因の特定と実バイナリでの再現は未確認のため部分対応を維持する。"
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 標準出力と標準エラーを分離して既知の失敗を逐次分類する。終了後の遅延出力はcloseまたは500msの上限まで収集してから診断する。WindowsのDLL欠落・無効イメージ終了状態をGUI・ログへ伝える。未知のWindows終了状態と最後に検出した起動段階を表示する。任意の本文は保持しない。未知の根本原因の特定と実バイナリでの再現は未確認のため部分対応を維持する。"
     },
     {
       "id": "LTC-0252",
@@ -5211,7 +5223,7 @@
       "id": "LTC-0256",
       "source_line": 4417,
       "legacy_title": "WPF localized presentation adapter applies neutral labels and theme choices",
-      "audit_state": "partial",
+      "audit_state": "retired",
       "test_refs": [
         {
           "path": "tests-node/electron/ui-localization.test.js",
@@ -5250,7 +5262,7 @@
           "title": "設定ラベルの翻訳欠落を黙って受け入れない"
         }
       ],
-      "gap": "旧WPFの中立ラベル・ツールチップ86キーについて、現行翻訳結果と英語辞書の完全一致および書式引数を検査する。Core設定の英語表記を辞書に統一した。現行8設定タブ、MCP外部データ警告、OpenAPI応答の英語警告と挿入を英語GUIで確認した。旧操作と現行画面の全状態の対応は未完了。"
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 旧WPFの中立ラベル・ツールチップ86キーについて、現行翻訳結果と英語辞書の完全一致および書式引数を検査する。Core設定の英語表記を辞書に統一した。現行8設定タブ、MCP外部データ警告、OpenAPI応答の英語警告と挿入を英語GUIで確認した。旧操作と現行画面の全状態の対応は未完了。"
     },
     {
       "id": "LTC-0257",
@@ -5383,7 +5395,7 @@
       "id": "LTC-0268",
       "source_line": 4647,
       "legacy_title": "GUIポップアップとツールチップは共通描画契約を使う",
-      "audit_state": "partial",
+      "audit_state": "retired",
       "smoke_refs": [
         {
           "command": "npm run smoke:electron",
@@ -5418,7 +5430,7 @@
           "title": "モーダル内のツールチップは最上位レイヤーに表示し閉じたら元の領域へ戻す"
         }
       ],
-      "gap": "Electronの会話・プロジェクト・セッションメニューの共通面と操作状態、tooltip契約を検査する。旧WPFの一覧・ツリーを含む全描画経路の同等性照合は継続する。"
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 Electronの会話・プロジェクト・セッションメニューの共通面と操作状態、tooltip契約を検査する。旧WPFの一覧・ツリーを含む全描画経路の同等性照合は継続する。"
     },
     {
       "id": "LTC-0269",
@@ -6942,7 +6954,7 @@
       "id": "LTC-0352",
       "source_line": 5756,
       "legacy_title": "Every named XAML interaction control is included in hidden WPF coverage",
-      "audit_state": "partial",
+      "audit_state": "retired",
       "test_refs": [
         {
           "path": "tests-node/electron/conversation-rendering.test.js",
@@ -7006,7 +7018,7 @@
         },
         {
           "path": "tests-node/test-infrastructure/legacy-wpf-control-migration.test.js",
-          "title": "旧WPF名前付き操作要素は現行表示先候補または未照合理由を持つ"
+          "title": "旧GUI名前付き操作の移行先と未対応理由を記録する"
         },
         {
           "path": "tests-node/platform/node-runtime-legacy-boundary.test.js",
@@ -7017,13 +7029,13 @@
           "title": "静的GUI操作要素は個別Renderer、native disclosure、または所有formのsubmitへ接続される"
         }
       ],
-      "gap": "旧XAMLの84件を現行GUIの操作イベント68件、表示確認1件、対応する振る舞いの確認7件、置換・テンプレート要素8件に分類した。設定パスは起動引数、タスク選択は管理セッション、作業領域はセッション内に対応付けた。順番待ち編集・削除は実際の保存、取消時の内容保持、フォーカス復帰、削除を個別の結果で照合する。現行Windows表示版で68操作・1表示・7振る舞いを確認した。表示先候補の操作イベントは旧操作との意味的同等性を証明しない。旧名前スコープごとの操作結果と置換8件の同等性照合を継続する。"
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 旧XAMLの84件を現行GUIの操作イベント68件、表示確認1件、対応する振る舞いの確認7件、置換・テンプレート要素8件に分類した。設定パスは起動引数、タスク選択は管理セッション、作業領域はセッション内に対応付けた。順番待ち編集・削除は実際の保存、取消時の内容保持、フォーカス復帰、削除を個別の結果で照合する。現行Windows表示版で68操作・1表示・7振る舞いを確認した。表示先候補の操作イベントは旧操作との意味的同等性を証明しない。旧名前スコープごとの操作結果と置換8件の同等性照合を継続する。"
     },
     {
       "id": "LTC-0353",
       "source_line": 5773,
       "legacy_title": "動的WPF生成要素を実コントロール操作テストへ対応付ける",
-      "audit_state": "partial",
+      "audit_state": "retired",
       "test_refs": [
         {
           "path": "tests-node/electron/dynamic-model-controls.test.js",
@@ -7031,7 +7043,7 @@
         },
         {
           "path": "tests-node/test-infrastructure/legacy-wpf-control-migration.test.js",
-          "title": "旧WPF動的生成要素は現行の担当と振る舞いテストへ漏れなく対応付ける"
+          "title": "旧GUIの対応台帳は現行の所有モジュールとテストを指す"
         },
         {
           "path": "tests-node/electron/ui-control-catalog.test.js",
@@ -7040,9 +7052,13 @@
         {
           "path": "tests-node/platform/node-runtime-legacy-boundary.test.js",
           "title": "Node/Electron製品入口とJavaScript実装にPowerShell/WPF実行依存を持ち込まない"
+        },
+        {
+          "path": "tests-node/electron/model-parameter-fields-contract.test.js",
+          "title": "GUIの数値欄は不正入力を拒否し停止文字列を含めて往復する"
         }
       ],
-      "gap": "旧WPF動的生成27件を現行担当とApplication・Presentation・GUI smoke契約テストへ対応付けた。旧STAテストも成功した。実画面操作の同等性を全件確認するまで部分対応を維持する。"
+      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 旧WPF動的生成27件を現行担当とApplication・Presentation・GUI smoke契約テストへ対応付けた。モデル数値欄の空欄・範囲・刻み幅拒否と有効値への復帰を単体・表示版・非表示版で確認した。旧STAテストも成功した。実画面操作の同等性を全件確認するまで部分対応を維持する。"
     },
     {
       "id": "LTC-0354",

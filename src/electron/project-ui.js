@@ -3992,7 +3992,13 @@ koboldcppOpenLogs.addEventListener('click', async () => {
   }
 });
 
-void startKoboldCppFromUi();
+void (async () => {
+  const settings = await window.ataraxia.models.getSettings();
+  const active = settings.connection_profiles.find((profile) => profile.id === settings.active_connection_profile_id);
+  if (active?.protocol === 'koboldcpp') {
+    void startKoboldCppFromUi();
+  }
+})().catch(() => { /* 設定読込失敗時は外部プロセスを起動しない。 */ });
 
 function profileOption(profile) {
       const option = createUiControlElement(document, 'option');
@@ -4352,6 +4358,18 @@ modelProfileNew.addEventListener('click', () => {
   setModelProfileEditor(undefined);
   modelProfileName.focus();
   modelProfileStatus.textContent = translate('接続先の情報を入力して追加してください。');
+});
+
+document.querySelector('#model-profile-new-llama').addEventListener('click', () => {
+  modelProfileNew.click();
+  modelProfileName.value = 'llama.cpp';
+  modelProfilePort.value = '8080';
+  modelProfileProtocol.value = 'openai-chat-completions';
+  modelProfileModelId.value = 'local';
+  modelProfileGeneratePath.value = '/v1/chat/completions';
+  modelProfileTokenPath.value = '/tokenize';
+  modelProfileTokenFormat.value = 'llama-cpp';
+  modelProfileTokenField.value = 'tokens';
 });
 
 modelProfileTestConnection.addEventListener('click', async () => {
@@ -4788,7 +4806,7 @@ async function refreshSessions(projectName, list, { includeArchived = false } = 
       const flagButton = createUiControlElement(document, 'button');
       flagButton.type = 'button';
       flagButton.dataset.sessionFlag = flag;
-      flagButton.dataset.icon = flag === 'pinned' ? (value ? 'checkbox-checked' : 'checkbox-unchecked')
+      flagButton.dataset.icon = flag === 'pinned' ? (value ? 'pin' : 'unpin')
         : flag === 'unread' ? 'dialog-info' : 'folder-open';
       flagButton.dataset.sessionId = session.id;
       flagButton.textContent = label;
@@ -4841,14 +4859,10 @@ async function refreshSessions(projectName, list, { includeArchived = false } = 
     sessionActions.addEventListener('toggle', (event) => {
       sessionActionsSummary.setAttribute('aria-expanded', String(event.newState === 'open'));
       if (event.newState === 'open') {
-        sessionActions.style.position = 'fixed';
-        sessionActions.style.setProperty('position-area', 'none');
-        sessionActions.style.visibility = 'hidden';
-        window.requestAnimationFrame(() => {
-          if (sessionActions.matches(':popover-open')) {
-            positionSessionActions(sessionActionsAnchorRect ?? sessionActionsSummary.getBoundingClientRect());
-          }
-        });
+        // 開いたpopoverの寸法を取得して配置を確定する。描画フレームの発生に依存させない。
+        if (sessionActions.matches(':popover-open')) {
+          positionSessionActions(sessionActionsAnchorRect ?? sessionActionsSummary.getBoundingClientRect());
+        }
       } else {
         sessionActions.style.removeProperty('left');
         sessionActions.style.removeProperty('top');

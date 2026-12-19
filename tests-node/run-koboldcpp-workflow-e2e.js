@@ -8,7 +8,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { createKoboldCppProcessApplication } from '../src/application/koboldcpp-process-application.js';
 import { summarizeModelCompletion } from '../src/application/role-execution-application.js';
-import { summarizePartialJsonShape } from './support/partial-json-shape.js';
+import { summarizePartialJsonShape, summarizeEvaluationRepairShape } from './support/partial-json-shape.js';
 import { createNodeAgentRuntime } from '../src/composition/node-agent-runtime.js';
 import { createCompletionHttpAdapter } from '../src/platform/completion-http-adapter.js';
 import { createDiagnosticLogger } from '../src/platform/diagnostic-logger.js';
@@ -317,6 +317,7 @@ async function main() {
           ...(Number.isSafeInteger(details.actual_count) ? { actualCount: details.actual_count } : {}),
           ...(Number.isSafeInteger(details.duplicate_count) ? { duplicateCount: details.duplicate_count } : {}),
           ...(Array.isArray(details.evaluation_indices) ? { evaluationIndices: [...details.evaluation_indices] } : {}),
+          ...(details.field_diagnostic ? { fieldDiagnostic: details.field_diagnostic } : {}),
           ...(details.section_shape ? { sectionShape: details.section_shape } : {}),
           ...(Array.isArray(details.criterion_ids) ? { criterionIds: [...details.criterion_ids] } : {}),
         });
@@ -351,8 +352,10 @@ async function main() {
     if (currentCompletionMetadata && currentCompletionMetadata.length < 256) {
       const summary = summarizeModelCompletion(response);
       const content = response?.choices?.[0]?.message?.content ?? response?.text;
+      const repairShape = summarizeEvaluationRepairShape(request, response);
       currentCompletionMetadata.push({ attempt_role: typeof name === 'string' && /^[a-z][a-z0-9_]{0,63}$/u.test(name) ? name : 'unknown',
-        ...summary, ...(summary.finish_reason === 'length' && typeof content === 'string' && content.length <= 1_048_576
+        ...summary, ...(repairShape ? { evaluation_repair_shape: repairShape } : {}),
+        ...(summary.finish_reason === 'length' && typeof content === 'string' && content.length <= 1_048_576
           ? { partial_json: summarizePartialJsonShape(content) } : {}) });
     }
     if (name === 'core_response' && currentCoreCapture) currentCoreCapture.roles = captureCoreRoles(response);

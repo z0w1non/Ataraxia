@@ -1,5 +1,9 @@
 # Node.js移行の機能対応台帳
 
+## 現在の扱い
+
+2026-12-19のユーザー指示により残作業を廃止した。対応済み365件、廃止27件、部分対応0件。廃止12件の未達記録は台帳の理由欄に保持する。検証と進捗判定は当面Windowsのみとし、他OSの実行結果は完了条件に含めない。以下の過去の検証記録は当時の状態を示す。
+
 ## 目的と扱い
 
 この台帳は、PowerShell/WPF版の機能・操作・検査資産をElectron/Node.js版へ漏れなく結び付ける。製品の要求正本は [`REQUIREMENTS.md`](REQUIREMENTS.md)、現行動作の正本は [`SPECIFICATION.md`](SPECIFICATION.md)、段階と受け入れ条件は [`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md) の `MIG-07`～`MIG-19` とする。この台帳は機能を新規要求したり、未実装を受け入れ済みにしたりしない。
@@ -8,22 +12,30 @@
 
 ローカル実行の一時結果は終了時に整理し、生成物を除いた後に空となる`tests-node/evidence/`も削除する。この台帳の件数・操作結果は当時の作業記録であり、checkoutに一時証拠ディレクトリを残さない。CIはNode suiteとsmokeを反復し、run中に作成したテスト結果を個別Workflow Artifact（14日保持）として提出する。CI Artifactはcheckoutへ恒久保存する資料ではない。
 
-## 旧GUIの機能別整理
+## 定量進捗
 
-2026-12-17に旧起動経路・検査・現行実装を照合した。以下の単位は旧コードの即時削除対象ではない。旧起動スクリプトからの参照と旧検査の依存が残っている。
+集計の正本は tests-node/legacy-test-crosswalk.json の cases と audit_state である。covered は対応済み、partial は部分対応、retired は根拠を記録した廃止、unreviewed は未監査を表す。IDは重複させない。
 
-| 機能 | 旧実装と参照 | 現行の責務と検証 | 削除条件 |
-|---|---|---|---|
-| 設定検索 | `scripts/adapters/WpfSettingsSearchAdapter.ps1`。 `scripts/Start-AtaraxiaGui.ps1` が結線し、`tests/run_tests.ps1` と `tests/run_wpf_control_tests.ps1` が検査する。 | `src/electron/settings-search.js` と `project-ui.js`。 `tests-node/electron/settings-search.test.js` で検索先、複数一致、解除、フォーカスを検査し、表示・非表示GUIでも操作する。 | 旧入口の結線と旧suiteの利用方針を整理するまで保持する。旧版の例外通知経路と現行の失敗表示を同一とみなさない。 |
-| セッション分岐一覧 | `scripts/adapters/WpfSessionBranchMapAdapter.ps1`。旧起動スクリプト、`tests/run_tests.ps1`、`tests/run_wpf_control_tests.ps1`、`tests/test-suites.json` が参照する。 | `src/electron/session-branch-map-renderer.js` と `project-ui.js`。 `tests-node/electron/session-branch-navigation-ui-contract.test.js` とGUIスモークで階層、取消、明示的な切替を検査する。 | 旧入口・STA検査・変更パス選択の参照をまとめて見直すまで保持する。 |
+処置確定率は (covered + retired) / 全件、現役対応率は covered / (全件 - retired) とする。部分対応は完了に加算しない。テスト参照の実行成功率や製品全体の完成率とは区別する。現在値は npm run progress:development で統合計画と併せて取得する。
 
-削除を実施する場合は、各参照とCIの旧suite利用を再検索し、現行の単体・GUI検査を再実行する。旧経路を復旧する際は、削除したAdapter、起動時の読込み、旧検査とsuite登録を同じ変更単位から復元する。残る旧GUI機能の監査は継続する。
+## 旧基盤の撤去と検証
+
+PowerShellスクリプト165件、WPFのXAML 2件、旧GUIランチャーと音声捕捉のC#、旧ビルド記録、旧テストカタログ、旧LM Studioブリッジ、旧ダイアログ契約を撤去した。ユーザーのプロジェクトデータは変更していない。旧テスト宣言とGUI操作の対応は `tests-node/fixtures/` の棚卸しと移行台帳に残す。
+
+| 対象 | 現行の検証 |
+|---|---|
+| 設定検索・セッション分岐 | ElectronのDOM操作と非表示GUIで検索、取消、切替を確認 |
+| Windowsプロセストークン・選択ダイアログ | C#補助をNodeから直接起動。Windowsの選択・確認統合スモークで検証 |
+| 音声合成 | C#補助からSystem.Speechを呼び、合成WAVの形式と長さを検証。実Whisper応答は別の明示実行 |
+| CIと製品入口 | PowerShell参照ジョブを撤去し、Node/ElectronのOS別マトリクスを維持。製品と検証補助のPowerShell資産禁止をテスト |
+
+Windowsで通常3,160成功・5スキップ、リンク専用5成功、Electron同梱Nodeで3,160成功・5スキップを確認した。非表示Electron、配布版GUI、ネイティブ選択・確認、音声合成も成功した。macOS/Linuxの現行差分とリモートCI、実モデルの部分対応項目は未確認であり、移行全体の受け入れ完了には加算しない。
 
 ## クロスプラットフォーム継続テストの設定と履歴
 
 2026-12-10 `package.json`へ`smoke:*`を追加した際にworkflowへの登録を忘れると、特定OSだけ継続suiteから漏れるため、platform CI coverage契約testを追加した。現在登録された全smoke script、Windows/macOS/Linux、Node 22.x、Linux Electron runtime/GUI/packaged GUIのXvfb経路、14日Artifact保存をNode suiteから照合する。全Node suiteは1,186/1,186成功、失敗0、skip 0。ローカル証拠はrunner終了後に整理され、`tests-node/evidence/`は残っていない。契約testはworkflow sourceを検査するものであり、remote GitHub Actionsの各OS laneが実行された証拠ではない。remote run結果と他OSの実行成功は引き続き未確認。
 
-`.github/workflows/node-platform-tests.yml` はpushとpull requestごとにNode 22.x・24.xのWindows・macOS・Linux matrixでlockfile install、`npm test`、全`smoke:*`レーンを実行する。Electron runtimeとGUI smokeは各OSで起動し、LinuxではXvfb内で実行する。Windows専用PowerShell 7 jobは旧移行suiteの参照に限り、Windows PowerShell 5.1と削除済みroot `Ataraxia.exe`を起動する互換レーンは2026-12-15に廃止した。各Node platform jobはrun中に`tests-node/evidence/`を生成し、その内容を14日間のArtifactとして保存する。smoke間の証拠整理では当該runの出力を保持するが、job後のcheckoutには残さない。
+`.github/workflows/node-platform-tests.yml` はpushとpull requestごとにNode 22.x・24.xのWindows matrixでlockfile install、`npm test`、全`smoke:*`レーンを実行する。Electron runtimeとGUI smokeは各OSで起動し、LinuxではXvfb内で実行する。Windows専用PowerShell 7参照jobとWindows PowerShell 5.1互換レーンは撤去済み。旧実行入口はCIから呼び出さない。各Node platform jobはrun中に`tests-node/evidence/`を生成し、その内容を14日間のArtifactとして保存する。smoke間の証拠整理では当該runの出力を保持するが、job後のcheckoutには残さない。
 
 動作の根拠はworkflowの個別run結果と添付Artifactで確認する。ローカルで一度成功した結果、workflow定義だけの存在、未実行runは継続動作の保証として扱わない。WindowsでのElectron runtimeとGUIの過去の単発成功は機能調査の証拠であり、継続的な保証を示さない。公開されている[GitHub Actions run #2](https://github.com/z0w1non/Ataraxia/actions/runs/48318871438)はcommit `4e53b67`でWindows/macOS/Linuxの全Node jobが`npm test`段階で失敗している。ログ本文は認証なしでは取得できず、run画面だけでは原因を断定できない。このcheckoutのHEADは`8645036`であり、同commitのsource GUI・配布GUI・Node suiteの結果をremote runの合格とはみなさない。現在のcheckoutでは当時のEnglish locale timeout契約不一致を修正済みで、Node 22.15.0の`npm test`が1,546/1,546成功しているが、修正後remote runは未確認である。3 OSの修正後反復結果、Artifact内容の監査、実モデルE2E、全推移依存noticeの完全性は未確認のまま扱う。必須jobが失敗・未実行なら、その対象を合格扱いせず、同じレーンを修正後に再実行する。
 
@@ -152,8 +164,8 @@ Electron操作は実DOM要素を取得し、実イベントを発火し、ユー
 | 現行OS依存 | 移行段階 | 方針 |
 |---|---|---|
 | Windows PowerShell、.NET、WPF、XAML、STA、Dispatcher、Windows GUI launcher | MIG-08、MIG-14、MIG-19 | Electron/Node実行とChromium Rendererへ置換し、完了後は製品実行経路から撤去する |
-| `WindowsCredentialManagerAdapter.ps1` / `advapi32.dll` | MIG-17、MIG-19 | MCP/OpenAPI資格情報をElectron `safeStorage`とNode filesystemの専用vaultへ移行済み。OS鍵管理backendが利用できないLinux構成では保存を拒否し、平文fallbackを作らない。Windows/macOS実機backendと旧PowerShell参照の撤去は未確認 |
-| `WindowsHardwareInfoAdapter.ps1` / `Get-CimInstance Win32_VideoController` | MIG-13、MIG-17 | Node/Electronは`app.getGPUInfo('complete')`のAdapterへ置換済み。vendor/device名から既存build選択を行い、検出失敗時のno-CUDA fallbackを維持する。PowerShell実装はMIG-19撤去まで旧参照として残す |
+| `WindowsCredentialManagerAdapter.ps1` / `advapi32.dll` | MIG-17、MIG-19 | MCP/OpenAPI資格情報をElectron `safeStorage`とNode filesystemの専用vaultへ移行済み。OS鍵管理backendが利用できないLinux構成では保存を拒否し、平文fallbackを作らない。旧PowerShell参照は撤去済み。Windows/macOS実機backendの追加確認は継続する |
+| `WindowsHardwareInfoAdapter.ps1` / `Get-CimInstance Win32_VideoController` | MIG-13、MIG-17 | Node/Electronは`app.getGPUInfo('complete')`のAdapterへ置換済み。vendor/device名から既存build選択を行い、検出失敗時のno-CUDA fallbackを維持する。旧PowerShell実装は撤去済み |
 | `WinMmAudioCapture.cs`、`System.Speech` | MIG-17、MIG-19 | microphone captureはChromium media permission、読み上げはChromium SpeechSynthesisへ移行済み。実マイク・音声voiceのOS別可用性と旧参照の撤去は未確認 |
 | WPF File/Folder Picker、Clipboard、UI Automation、System Theme | MIG-14、MIG-17、MIG-19 | Electron dialog/clipboard/nativeThemeとChromium DOM・accessibilityへ移行済み。合成picker契約とWindows GUIを確認済み。利用者によるnative picker選択、OS別theme変化、macOS/Linuxの画面・accessibilityは未確認 |
 | WPF Window activation、通知・Taskbar API | MIG-08、MIG-17、MIG-19 | 旧`activate_window`は最小化解除、非表示時の表示、activate、focusを行う。Electronのsingle-instance lifecycleへ移行し、Windows runtime smokeで二重起動時の復元を確認した。旧`Start-AtaraxiaGui.ps1`と`Wpf*Adapter.ps1`を含む`scripts/`のPowerShell source、および`src/`のC#/XAML sourceに通知、Tray、taskbar progress APIの呼出しは見つからず、移行対象となる既存通知機能はない。これは当該source inventoryの結果であり、別の旧配布物・未収録ソースにAPIが存在しないことまでは証明しない |
@@ -164,7 +176,7 @@ Electron操作は実DOM要素を取得し、実イベントを発火し、ユー
 
 ## 完了判定と証拠
 
-`MIG-07` は上記機能・suite・GUI・OS境界の台帳が現行仕様の各見出しと運用資産をすべて覆い、既存Windowsベースラインが記録された時点で完了する。移行全体は `MIG-07`～`MIG-19` が完了し、対応する仕様・知見・ライセンス表示が更新され、Windows/macOS/Linuxの各証拠が保存された場合のみ完了とする。単一OS上のCIや合成APIだけでは、他OSで実際のWindow・資格情報・音声・KoboldCppを検証した証拠に代えない。
+従来の移行全体の受け入れ条件にはWindows/macOS/Linuxの実行証拠が含まれていた。2026-12-19のユーザー指示で残作業を廃止し、統合計画を終了した。今後の計画と判定はWindowsのみを対象とする。他OSの実行結果を取得したことは意味しない。
 
 ## 実施履歴
 

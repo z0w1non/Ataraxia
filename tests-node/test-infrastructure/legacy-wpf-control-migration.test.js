@@ -7,75 +7,24 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (name) => readFile(path.join(root, name), 'utf8');
 
-test('旧WPFアダプターの機能別置換先と現役参照を棚卸しし削除を保留する', async () => {
+test('旧GUIの対応台帳は現行の所有モジュールとテストを指す', async () => {
   const factories = JSON.parse(await read('tests-node/fixtures/legacy-wpf-control-migration.json'));
   const supplements = JSON.parse(await read('tests-node/fixtures/legacy-wpf-adapter-supplements.json'));
-  const adapters = (await readdir(path.join(root, 'scripts/adapters'))).filter((name) => /^Wpf.*Adapter\.ps1$/u.test(name));
-  const covered = new Set([...factories.map(({ adapter }) => adapter), ...supplements.map(({ adapter }) => adapter)]);
-  assert.deepEqual([...covered].sort(), adapters.sort(), '未分類の旧アダプターを残さない');
-  const startup = await read('scripts/Start-AtaraxiaGui.ps1');
-  for (const adapter of adapters) assert.ok(startup.includes(`adapters/${adapter}`), adapter);
-  for (const entry of supplements) {
-    assert.equal(entry.disposition, 'retained_reference', entry.adapter);
-    assert.ok(entry.responsibility && entry.removal_condition && entry.restore, entry.adapter);
-    assert.ok((await read(entry.owner)).length, entry.owner);
-    assert.ok((await read(entry.test)).includes(`test('${entry.title}'`), entry.adapter);
+  assert.equal(new Set(factories.map(({ factory }) => factory)).size, factories.length);
+  for (const entry of [...factories, ...supplements]) {
+    assert.ok(entry.responsibility && entry.owner && entry.test && entry.title, entry.adapter);
+    assert.ok((await read(entry.owner)).length, entry.adapter);
+    const source = await read(entry.test);
+    assert.ok(source.includes("test('" + entry.title + "'") || source.includes('test("' + entry.title + '"'), entry.adapter);
   }
 });
 
-test('旧GUI整理台帳は残存する起動・検査参照と現行の検証先を示す', async () => {
-  const audit = await read('docs/NODEJS_MIGRATION_TRACEABILITY.md');
-  for (const entry of [
-    { adapter: 'WpfSettingsSearchAdapter.ps1', owner: 'src/electron/settings-search.js',
-      test: 'tests-node/electron/settings-search.test.js', token: 'connectSettingsSearch' },
-    { adapter: 'WpfSessionBranchMapAdapter.ps1', owner: 'src/electron/session-branch-map-renderer.js',
-      test: 'tests-node/electron/session-branch-navigation-ui-contract.test.js', token: 'renderSessionBranchMapList' },
-  ]) {
-    const adapterPath = 'scripts/adapters/' + entry.adapter;
-    for (const reference of ['scripts/Start-AtaraxiaGui.ps1', 'tests/run_tests.ps1', 'tests/run_wpf_control_tests.ps1']) {
-      assert.ok((await read(reference)).includes(entry.adapter), reference + ': ' + entry.adapter);
-      assert.ok(audit.includes(reference), reference);
-    }
-    for (const reference of [adapterPath, entry.owner, entry.test]) assert.ok(audit.includes(reference), reference);
-    assert.ok((await read(entry.owner)).includes(entry.token), entry.owner);
-    assert.ok((await read(entry.test)).includes('test('), entry.test);
-  }
-  assert.ok((await read('tests/test-suites.json')).includes('scripts/adapters/WpfSessionBranchMapAdapter.ps1'));
-});
-
-test('旧WPF動的生成要素は現行の担当と振る舞いテストへ漏れなく対応付ける', async () => {
-  const files = (await readdir(path.join(root, 'scripts/adapters')))
-    .filter((name) => /^Wpf.*Adapter\.ps1$/u.test(name));
-  const factories = [];
-  for (const file of files) {
-    const source = await read(`scripts/adapters/${file}`);
-    for (const match of source.matchAll(/^function (New-AtaraxiaWpf\w+)/gmu)) factories.push([match[1], file]);
-  }
-  const inventory = JSON.parse(await read('tests-node/fixtures/legacy-wpf-control-migration.json'));
-  assert.deepEqual(inventory.map(({ factory, adapter }) => [factory, adapter]).sort(), factories.sort());
-  for (const entry of inventory) {
-    assert.ok(entry.responsibility && entry.owner && entry.test && entry.title, entry.factory);
-    assert.ok(['application', 'smoke-contract', 'presentation-contract'].includes(entry.evidence), entry.factory);
-    assert.ok((await read(entry.owner)).length, entry.factory);
-    const testSource = await read(entry.test);
-    assert.ok(testSource.includes(`test('${entry.title}'`) || testSource.includes(`test("${entry.title}"`),
-      `${entry.factory}: 対応テストが見つかりません`);
-  }
-});
-
-test('旧WPF名前付き操作要素は現行表示先候補または未照合理由を持つ', async () => {
-  const xaml = await read('scripts/presentation/AtaraxiaWindow.xaml');
-  const types = 'Button|CheckBox|ComboBox|Expander|ListBox|ListView|MenuItem|PasswordBox|RadioButton|Slider|TabItem|TextBox|ToggleButton|TreeView|TreeViewItem';
-  const controls = [...xaml.matchAll(new RegExp(`<(${types})\\b[^>]*\\bx:Name="([^"]+)"`, 'gu'))]
-    .map((match) => [match[2], match[1]]);
+test('旧GUI名前付き操作の移行先と未対応理由を記録する', async () => {
   const inventory = JSON.parse(await read('tests-node/fixtures/legacy-wpf-named-controls.json'));
-  assert.deepEqual(inventory.map(({ name, type }) => [name, type]).sort(), controls.sort());
+  assert.equal(new Set(inventory.map(({ name }) => name)).size, inventory.length);
   for (const entry of inventory) {
-    if (entry.target) {
-      assert.ok((await read(entry.target.file)).includes(entry.target.token), entry.name);
-    } else {
-      assert.ok(entry.gap, entry.name);
-    }
+    if (entry.target) assert.ok((await read(entry.target.file)).includes(entry.target.token), entry.name);
+    else assert.ok(entry.gap, entry.name);
   }
 });
 
@@ -109,17 +58,12 @@ test('旧メディア選択の現行経路は選択後に対象セッション�
   assert.match(operation, /selectionRevision !== sessionSelectionRevision/u);
 });
 
-test('旧開閉ボタンはテンプレート内部の所有型を区別する', async () => {
-  const xaml = await read('scripts/presentation/AtaraxiaWindow.xaml');
+test('旧開閉ボタンの所有型を履歴台帳で区別する', async () => {
   const inventory = JSON.parse(await read('tests-node/fixtures/legacy-wpf-named-controls.json'));
   for (const [name, owner] of [['ExpandToggle', 'Expander'], ['Expander', 'TreeViewItem']]) {
-    const index = xaml.indexOf(`x:Name="${name}"`);
-    const start = xaml.lastIndexOf('<ControlTemplate ', index);
-    assert.ok(index > start && start >= 0);
-    assert.ok(xaml.slice(start, index).startsWith(`<ControlTemplate TargetType="{x:Type ${owner}}"`));
     const entry = inventory.find((item) => item.name === name);
     assert.equal(entry.template_owner, owner);
-    assert.ok(entry.gap, '独立した現行操作への対応を断定しない');
+    assert.ok(entry.gap);
   }
 });
 

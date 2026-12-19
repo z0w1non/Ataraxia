@@ -1,6 +1,8 @@
+import { createLocalModelTokenCountAdapter } from './local-model-token-count-adapter.js';
+
 const pathPattern = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/;
 const tokenFields = new Set(['value', 'count', 'tokens']);
-const tokenFormats = new Set(['messages', 'lmstudio-sdk']);
+const tokenFormats = new Set(['messages', 'lmstudio-sdk', 'llama-cpp']);
 
 function isLoopback(host) {
   const normalized = host.toLowerCase().replace(/^\[|\]$/g, '');
@@ -129,6 +131,10 @@ export function createLocalModelDiagnosticAdapter({
     if (tokenFormat === 'lmstudio-sdk') {
       count = await tokenizeWithSdk(profile, messages, sdkTimeoutMs);
       count = tokenCount({ [tokenField]: count }, tokenField);
+    } else if (tokenFormat === 'llama-cpp') {
+      const countTokens = createLocalModelTokenCountAdapter({ fetchImpl, timeoutMs, maxResponseBytes });
+      count = await countTokens({ api_server: base, protocol: profile.protocol, token_count_path: tokenPath,
+        token_count_request_format: tokenFormat, token_count_response_field: tokenField }, messages);
     } else {
       const response = await request(endpoint(profile, tokenPath, 'tokenizer'), 'POST', { messages });
       count = tokenCount(response, tokenField);

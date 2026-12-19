@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -34,7 +35,7 @@ test('製品の直接パッケージ依存は配布用依存とロックに登�
     .map((file) => readFile(path.join(repositoryRoot, file), 'utf8').then(JSON.parse)));
   assert.deepEqual(lock.packages[''].dependencies, manifest.dependencies);
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const failures = [];
   for (const file of files) {
     const source = await readFile(path.join(repositoryRoot, file), 'utf8');
@@ -53,7 +54,7 @@ test('ElectronのOS起動境界は検証先を持ち、追加時に再監査す�
   assert.deepEqual(collectElectronShellBoundaries('opener.openPath(path);'), []);
   assert.throws(() => collectElectronShellBoundaries(null), TypeError);
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
     const source = await readFile(path.join(repositoryRoot, file), 'utf8');
@@ -101,7 +102,7 @@ test('子プロセス境界の静的・動的importとrequireを抽出する', (
 
 test('製品と配布スクリプトの子プロセス境界は検証先を明示する', async () => {
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
     if (collectChildProcessImports(await readFile(path.join(repositoryRoot, file), 'utf8')).length) found.push(file);
@@ -126,7 +127,7 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
 
 test('ファイルシステム境界はAdapterと入口に限定し検証先を明示する', async () => {
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
     if (collectFileSystemImports(await readFile(path.join(repositoryRoot, file), 'utf8')).length) found.push(file);
@@ -134,6 +135,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['scripts/development-progress.js', 'test-infrastructure/development-progress', '現行の正本から計画と移行の集計を生成する'],
     ['scripts/audit-document-inventory.js', 'test-infrastructure/document-inventory', '相対リンクと明示パスの参照を正規化し、重複資料を抽出する'],
     ['src/platform/windows-hidden-console-launcher-build.js', 'platform/windows-hidden-console-spawn', 'Windowsランチャービルドは不正な出力先を拒否する'],
     ['scripts/aggregate-core-measurements.js', 'domain/core-measurement-aggregation', 'Core測定集計CLIは入力を集計し不正なJSONを失敗として返す'],
@@ -173,7 +175,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
 
 test('通信境界はAdapterに限定し拒否・上限・取消の検証先を明示する', async () => {
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
     const boundaries = collectNetworkBoundaries(await readFile(path.join(repositoryRoot, file), 'utf8'));
@@ -205,75 +207,13 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
   }
 });
 
-async function listPowerShellSources(directory, relativeDirectory = '') {
-  const entries = await readdir(directory, { withFileTypes: true });
-  const paths = [];
-  for (const entry of entries) {
-    const relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) paths.push(...await listPowerShellSources(path.join(directory, entry.name), relativePath));
-    else if (entry.isFile() && entry.name.toLowerCase().endsWith('.ps1')) paths.push(`scripts/${relativePath}`);
-  }
-  return paths;
-}
-
-test('合成音声生成はUTF-8 BOM付きで固定発話をメモリ内に出力する', async () => {
-  const bytes = await readFile(path.join(repositoryRoot, 'scripts/New-AtaraxiaSyntheticSpeech.ps1'));
-  assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
-  const source = bytes.toString('utf8');
-  assert.match(source, /SetOutputToWaveStream\(\$wave\)/u);
-  assert.match(source, /Speak\('Turn left at the next street\.'\)/u);
-  assert.doesNotMatch(source, /WriteAllText|WriteAllBytes|Set-Content|Out-File/u);
-});
-
-test('PowerShell source files are assigned to a legacy verification suite', async () => {
-  const catalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests/test-suites.json'), 'utf8'));
-  const startupSuite = catalog.suites.find((suite) => suite.id === 'startup');
-  assert.ok(startupSuite?.source_paths.includes('assets/branding')
-    && startupSuite.source_paths.includes('assets/splash'),
-  '旧GUIで利用するbrandingとsplash資産はlegacy startup suiteが所有してください');
-  const declared = catalog.suites.flatMap((suite) => suite.source_paths ?? []);
-  const directoryRoots = [];
-  for (const sourcePath of declared) {
-    try {
-      if ((await stat(path.join(repositoryRoot, sourcePath))).isDirectory()) directoryRoots.push(sourcePath.replace(/\\/gu, '/'));
-    } catch {}
-  }
-  const powershellSources = await listPowerShellSources(path.join(repositoryRoot, 'scripts'));
-  const nodeOwnedSources = ['scripts/Get-AtaraxiaProcessToken.ps1', 'scripts/Invoke-NativePickerSmokeAction.ps1',
-    'scripts/New-AtaraxiaSyntheticSpeech.ps1'];
-  const unassigned = powershellSources.filter((sourcePath) => !nodeOwnedSources.includes(sourcePath) && !declared.includes(sourcePath)
-    && !directoryRoots.some((root) => sourcePath.startsWith(`${root}/`)));
-  assert.deepEqual(unassigned, [], 'every PowerShell source must select its owning legacy suite when changed');
-  const nodeCatalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8'));
-  for (const sourcePath of nodeOwnedSources) {
-      assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog: nodeCatalog, repositoryRoot, changedPaths: [sourcePath] }),
-        [sourcePath.includes('SyntheticSpeech') || sourcePath.includes('NativePicker') ? 'test-infrastructure' : 'gui-crosscutting'],
-        'Node検証専用のPowerShell補助は明示的なNode suiteを持つ');
-  }
-  const nodeOwners = powershellSources.filter((sourcePath) => !nodeOwnedSources.includes(sourcePath)).flatMap((sourcePath) =>
-    selectNodeTestSuitesForChangedPaths({ catalog: nodeCatalog, repositoryRoot, changedPaths: [sourcePath] }));
-  assert.deepEqual(nodeOwners, [], 'PowerShell-only changes are owned by the legacy suite, not Node test selection');
-
-  const legacyOnlyPaths = [
-    'assets/role-icons',
-    'configs/gui-dialog-contracts.json',
-    'scripts/lmstudio-tokenizer-bridge.mjs',
-    'scripts/presentation/AtaraxiaSplash.xaml',
-    'scripts/presentation/AtaraxiaWindow.xaml',
-  ];
-  const unassignedLegacyPaths = legacyOnlyPaths.filter((sourcePath) => !declared.includes(sourcePath)
-    && !directoryRoots.some((root) => sourcePath.startsWith(`${root}/`)));
-  assert.deepEqual(unassignedLegacyPaths, [], 'legacy-only assets and entrypoints must retain explicit suite ownership');
-
-  const nodeExclusions = nodeCatalog.suites.flatMap((suite) => suite.non_test_roots ?? []);
-  const auditedLegacyPaths = ['scripts/presentation/AtaraxiaWindow.xaml'];
-  for (const sourcePath of auditedLegacyPaths) {
-    assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog: nodeCatalog, repositoryRoot, changedPaths: [sourcePath] }),
-      ['test-infrastructure'], '移行監査に使う旧資産はNode側の監査suiteも選択する');
-  }
-  const unclassifiedForNode = legacyOnlyPaths.filter((sourcePath) => !auditedLegacyPaths.includes(sourcePath) && !nodeExclusions.includes(sourcePath)
-    && !nodeExclusions.some((root) => sourcePath.startsWith(`${root}/`)));
-  assert.deepEqual(unclassifiedForNode, [], 'legacy-only source must be explicitly excluded from Node test selection');
+test('旧資産の廃止後も現行の音声・GUI検証を登録する', async () => {
+  const support = await readFile(path.join(repositoryRoot, 'tests-node/support/windows-smoke-support.js'), 'utf8');
+  const native = await readFile(path.join(repositoryRoot, 'tests-node/fixtures/windows/WindowsSmokeSupportMain.cs'), 'utf8');
+  const boundaries = await readFile(path.join(repositoryRoot, 'tests-node/fixtures/windows/WindowsSmokeSupport.cs'), 'utf8');
+  for (const name of ['AtaraxiaProcessToken', 'NativePickerWindows']) assert.ok(boundaries.includes('class ' + name));
+  assert.match(support, /csc\.exe/u);
+  for (const operation of ['token', 'picker', 'speech']) assert.ok(native.includes('"' + operation + '"'));
 });
 
 test('static ESM依存を抽出し、相対import先を拡張子規則に従って解決する', () => {
@@ -345,7 +285,7 @@ test('createRequire別名の入れ子式も実行時依存として監査する'
 
 test('製品の実行時requireとresolveの参照先を監査する', async () => {
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const calls = [];
   for (const file of files) {
     const source = await readFile(path.join(repositoryRoot, file), 'utf8');
@@ -353,7 +293,6 @@ test('製品の実行時requireとresolveの参照先を監査する', async () 
   }
   assert.deepEqual(calls.sort(), [
     ['scripts/ensure-electron-windows-sandbox-access.js', 'resolve', "'electron/package.json'", true],
-    ['scripts/lmstudio-tokenizer-bridge.mjs', 'load', '"@lmstudio/sdk"', true],
     ['src/electron/preload.cjs', 'load', "'electron'", true],
     ['src/platform/lmstudio-sdk-tokenizer-adapter.js', 'load', "'@lmstudio/sdk'", true],
     ['src/platform/node-command-regex-matcher.js', 'load', "'node:worker_threads'", true],
@@ -366,7 +305,7 @@ test('DomainとApplicationのruntime-global依存を検出し、現行sourceで�
   ]);
   assert.deepEqual(collectRuntimeGlobalBoundaries('Date.now(); new Date(); new Date(value);', { includeClock: true }), ['Date.now', 'new Date()']);
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src/domain', 'src/application'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const violations = [];
   for (const file of files) {
     const source = await readFile(path.join(repositoryRoot, file), 'utf8');
@@ -381,7 +320,7 @@ test('DomainとApplicationのruntime-global依存を検出し、現行sourceで�
 
 test('製品と補助スクリプトの動的依存境界を明示的に分類する', async () => {
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file));
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const boundaries = [];
   for (const file of files) {
     const source = await readFile(path.join(repositoryRoot, file), 'utf8');
@@ -389,15 +328,12 @@ test('製品と補助スクリプトの動的依存境界を明示的に分類�
   }
   assert.deepEqual(boundaries.sort(), [
     'scripts/ensure-electron-windows-sandbox-access.js:createRequire',
-    'scripts/lmstudio-tokenizer-bridge.mjs:createRequire',
     'src/platform/lmstudio-sdk-tokenizer-adapter.js:createRequire',
     'src/platform/node-command-regex-matcher.js:evalWorker',
   ], '新しい動的依存は実行条件と検証先を監査してから分類する');
   const sdk = await readFile(path.join(repositoryRoot, 'src/platform/lmstudio-sdk-tokenizer-adapter.js'), 'utf8');
-  const bridge = await readFile(path.join(repositoryRoot, 'scripts/lmstudio-tokenizer-bridge.mjs'), 'utf8');
   assert.match(sdk, /ATARAXIA_LMSTUDIO_SDK_ROOT/u);
   assert.match(sdk, /loader\('@lmstudio\/sdk'\)/u);
-  assert.match(bridge, /loadSdk\("@lmstudio\/sdk"\)/u);
 });
 
 test('HTMLとCSSの相対資産参照を抽出して解決する', () => {
@@ -523,7 +459,7 @@ test('追跡中HTML/CSSのローカル参照先が存在し、変更suiteが定�
 test('追跡中製品JSONのpath項目はローカル参照または設定固有の同梱fallbackへ分類する', async () => {
   const trackedFiles = execFileSync('git', ['ls-files', '--', 'src', 'configs', 'locales', 'data/default-user'], {
     cwd: repositoryRoot, encoding: 'utf8',
-  }).split(/\r?\n/u).filter((sourcePath) => sourcePath.toLowerCase().endsWith('.json'));
+  }).split(/\r?\n/u).filter((sourcePath) => sourcePath.toLowerCase().endsWith('.json') && existsSync(path.join(repositoryRoot, sourcePath)));
   const available = new Set(execFileSync('git', ['ls-files'], { cwd: repositoryRoot, encoding: 'utf8' })
     .split(/\r?\n/u).filter(Boolean));
   assert.ok(trackedFiles.length > 0, '製品JSONの参照監査対象が必要です');

@@ -522,6 +522,7 @@
   "画像": "Image",
   "音声": "Audio",
   "新しいprofile": "New profile",
+  "llama.cpp接続を追加": "Add llama.cpp connection",
   "profileを削除": "Delete profile",
   "接続profileを削除": "Delete connection profile",
   "profileを削除する": "Delete profile",

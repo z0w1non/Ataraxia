@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getVerificationCriteria, checkVerificationEvidence, getRequestedEvaluationItems, hasRequestedEvaluationDetail } from '../../src/domain/verification-criteria.js';
+import { getVerificationCriteria, checkVerificationEvidence, getRequestedEvaluationItems, hasRequestedEvaluationDetail, getEvaluationDetailGuidance } from '../../src/domain/verification-criteria.js';
 import { createVerifierOutputSchema, normalizeVerifierCriterionEvidence } from '../../src/domain/verifier-output-schema.js';
 import { assertJsonSchema } from '../../src/domain/json-schema-validation.js';
 
@@ -11,6 +11,14 @@ test('評価対象の具体物と確認操作は同じ文に必要である', ()
   assert.equal(hasRequestedEvaluationDetail('運用影響', '監視手順の更新要否を確認する。'), true);
   assert.equal(hasRequestedEvaluationDetail('既存データ', '利用者IDと公開鍵の対応を照合する。'), true);
   assert.equal(hasRequestedEvaluationDetail('既存データ', 'ユーザーIDと公開鍵の対応を照合する。'), true);
+});
+
+test('運用影響の補完指針は検査を満たす具体例と未確認の扱いを示す', () => {
+  const guidance = getEvaluationDetailGuidance('運用影響');
+  const example = /例「([^」]+)」/u.exec(guidance)?.[1];
+  assert.ok(example);
+  assert.equal(hasRequestedEvaluationDetail('運用影響', example, { implementationEvidenceUnavailable: true }), true);
+  assert.match(guidance, /未確認/u);
 });
 
 test('日本語の感嘆符と疑問符の後も独立した依頼条件として検証する', () => {

@@ -541,8 +541,10 @@ test('read-only表示検証は操作eventと分け、passした安定assertion�
       || main.includes(`window.__ataraxiaGuiSmokeMarkInspected(localePromptPreview, '${id}', localePrompt`),
     `実GUI上の確認済みread-only controlへ${id}を付けてください`);
   }
-  assert.match(main, /__ataraxiaGuiSmokeMarkInspected\(promptInspectionOutput, 'prompt-inspection-output-readonly-content',\s*promptInspectionHasRequestText\s*&&\s*promptInspectionHasCompletionEvent\)/u,
+  const conversationChecks = await readFile(new URL('../../src/electron/gui-smoke-conversation-checks.js', import.meta.url), 'utf8');
+  assert.match(conversationChecks, /if \(readOnlyContent && completionRecorded\) \{[\s\S]{0,180}__ataraxiaGuiSmokeMarkInspected\?\.\(output, 'prompt-inspection-output-readonly-content', true\)/u,
     'Prompt Inspection本文を実表示・読取専用・Completion内容まで確認した後にinspection済みとして記録してください');
+  assert.ok((main.match(/inspectPromptInspection\.toString\(\)/gu) ?? []).length >= 2);
 });
 
 test('未操作要素は非表示・切離しの理由をMainとEnglish Rendererの両方で報告する', async () => {

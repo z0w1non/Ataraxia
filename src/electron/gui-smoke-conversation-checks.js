@@ -1,3 +1,127 @@
+export async function inspectPromptInspection(expectedRequest) {
+  const open = document.querySelector('#prompt-inspection-open');
+  const dialog = document.querySelector('#prompt-inspection-dialog');
+  const output = document.querySelector('#prompt-inspection-output');
+  const close = document.querySelector('#prompt-inspection-close');
+  const toggle = document.querySelector('#prompt-inspection-enabled');
+  if (!open || !dialog || !output || !close || !toggle || !expectedRequest) {
+    throw new Error('Prompt inspection controls are unavailable.');
+  }
+  const wait = async (predicate) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (predicate()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return false;
+  };
+  open.click();
+  const opened = await wait(() => dialog.open);
+  const readOnlyContent = opened && output.readOnly === true && output.value.includes(expectedRequest);
+  const completionRecorded = opened && output.value.includes('completion_request');
+  if (readOnlyContent && completionRecorded) {
+    globalThis.window?.__ataraxiaGuiSmokeMarkInspected?.(output, 'prompt-inspection-output-readonly-content', true);
+  }
+  if (opened) close.click();
+  const discarded = await wait(() => !dialog.open && output.value === '' && open.hidden && !toggle.checked);
+  const details = { opened, readOnlyContent, completionRecorded, discarded };
+  return { passed: Object.values(details).every(Boolean), details };
+}
+
+export async function inspectFollowUpInsertion(projectName, sessionId, expectedDraft) {
+  const input = document.querySelector('#conversation-request');
+  const dialog = document.querySelector('#follow-up-dialog');
+  const insert = document.querySelector('#follow-up-insert');
+  const opener = [...document.querySelectorAll('#conversation-entries button[data-follow-up-entry-index]')].at(-1);
+  if (!input || input.value || !dialog || !insert || !opener || !expectedDraft) {
+    throw new Error('Follow-up controls are unavailable.');
+  }
+  const wait = async (predicate) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (predicate()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return false;
+  };
+  const before = await window.ataraxia.conversation.get(projectName, sessionId);
+  const count = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length;
+  let inserted = false;
+  try {
+    opener.click();
+    const opened = await wait(() => dialog.open && document.querySelector('#follow-up-options button'));
+    const option = document.querySelector('#follow-up-options button');
+    const initiallyDisabled = insert.disabled;
+    const candidateShown = Boolean(opened && option && dialog.getAttribute('aria-labelledby') === 'follow-up-title');
+    if (candidateShown && initiallyDisabled) option.click();
+    const selectionEnabled = candidateShown && initiallyDisabled && !insert.disabled;
+    if (selectionEnabled) { insert.click(); inserted = true; }
+    const draftInserted = inserted && await wait(() => !dialog.open && input.value === expectedDraft);
+    const focusReturned = document.activeElement === input;
+    const after = await window.ataraxia.conversation.get(projectName, sessionId);
+    const conversationUnchanged = JSON.stringify(before.entries) === JSON.stringify(after.entries);
+    const noRequestSent = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length === count;
+    const details = { candidateShown, initiallyDisabled, selectionEnabled, draftInserted, focusReturned,
+      conversationUnchanged, noRequestSent };
+    return { passed: Object.values(details).every(Boolean), details };
+  } finally {
+    if (dialog.open) document.querySelector('#follow-up-cancel')?.click();
+    if (inserted) { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); }
+  }
+}
+
+// 表示版と非表示版で同じ合成会話を継続し、表示と保存を照合する。
+export async function inspectReporterContinuation(projectName, sessionId, expectedRequest) {
+  const input = document.querySelector('#conversation-request');
+  const button = document.querySelector('#continue-reporter');
+  const list = document.querySelector('#conversation-entries');
+  if (!input || !button || !list || input.value || typeof expectedRequest !== 'string' || !expectedRequest) {
+    throw new Error('Reporter continuation controls are unavailable.');
+  }
+  const wait = async (predicate) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      if (predicate()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return false;
+  };
+  const setDraft = (value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const count = (kind) => list.querySelectorAll('[data-entry-kind="' + kind + '"]').length;
+  const initiallyEnabled = await wait(() => !button.disabled);
+  let disabledForDraft = false;
+  let reenabledAfterClearingDraft = false;
+  try {
+    setDraft('Synthetic unsent draft');
+    disabledForDraft = button.disabled;
+  } finally { setDraft(''); }
+  reenabledAfterClearingDraft = await wait(() => !button.disabled);
+  const requestCountBefore = count('user_query');
+  const reporterCountBefore = count('assistant_report');
+  if (initiallyEnabled && disabledForDraft && reenabledAfterClearingDraft) button.click();
+  const rendered = await wait(() => count('user_query') === requestCountBefore + 1
+    && count('assistant_report') === reporterCountBefore + 1
+    && [...list.querySelectorAll('[data-entry-kind="user_query"]')].some((entry) => entry.textContent.includes(expectedRequest)));
+  const buttonIdleAfter = await wait(() => !button.disabled);
+  const conversation = await window.ataraxia.conversation.get(projectName, sessionId);
+  const persisted = conversation.entries.some((entry) => entry.kind === 'user_query' && entry.body === expectedRequest
+    && entry.response_candidates?.some((candidate) => typeof candidate.response_text === 'string' && candidate.response_text.trim()));
+  const details = { initiallyEnabled, disabledForDraft, reenabledAfterClearingDraft, requestCountBefore,
+    requestCountAfter: count('user_query'), reporterCountBefore, reporterCountAfter: count('assistant_report'),
+    requestAdded: rendered, inputEmpty: input.value === '', buttonDisabledAfter: button.disabled,
+    remoteAvailable: await window.ataraxia.conversation.canContinueReporter(projectName, sessionId), persisted,
+    visibleReferenceCount: document.querySelector('#workspace-reference-list')?.children.length ?? -1,
+    inputDisabled: input.disabled, formBusy: document.querySelector('#conversation-form')?.getAttribute('aria-busy'),
+    requestCountValid: count('user_query') === requestCountBefore + 1,
+    reporterCountValid: count('assistant_report') === reporterCountBefore + 1, buttonIdleAfter };
+  const passed = initiallyEnabled && disabledForDraft && reenabledAfterClearingDraft && rendered && persisted
+    && details.inputEmpty && buttonIdleAfter && details.remoteAvailable;
+  return { passed, details: { ...details, operationPassed: passed } };
+}
+
 export async function inspectConversationBranch(projectName, sessionId, requestText, sessionTitle) {
   const branchButton = [...document.querySelectorAll('#conversation-entries button[data-branch-entry-index]')]
     .find((button) => button.closest('li[data-entry-kind="user_query"]')?.querySelector('p')?.textContent === requestText);
@@ -274,12 +398,16 @@ export function inspectConversationExchange(requestText, answerText) {
   const contentRight = panelRect ? panelRect.right - pixels(panelStyle?.borderRightWidth) - pixels(panelStyle?.paddingRight) : NaN;
   const requestRect = request?.getBoundingClientRect();
   const answerRect = answer?.getBoundingClientRect();
+  const requestBody = request?.querySelector?.('.conversation-markdown-body');
+  const requestBodyStyle = requestBody ? getComputedStyle(requestBody) : null;
+  const requestTextLeftAligned = Boolean(requestBodyStyle && (requestBodyStyle.textAlign === 'left'
+    || (requestBodyStyle.textAlign === 'start' && requestBodyStyle.direction === 'ltr')));
   const requestRendered = Boolean(request?.getClientRects().length && requestRect?.width > 0);
   const answerRendered = Boolean(answer?.getClientRects().length && answerRect?.width > 0);
   const tolerance = 2;
   const containerAligned = Boolean(container?.width > 0 && Math.abs(container.left - contentLeft) <= tolerance
     && Math.abs(container.right - contentRight) <= tolerance);
-  return { requestRendered, answerRendered,
+  return { requestRendered, answerRendered, requestTextLeftAligned,
     requestAligned: Boolean(requestRendered && containerAligned && Math.abs(requestRect.right - contentRight) <= tolerance),
     answerAligned: Boolean(answerRendered && containerAligned && Math.abs(answerRect.left - contentLeft) <= tolerance),
     ordered: Boolean(requestRendered && answerRendered && entries.indexOf(request) < entries.indexOf(answer)

@@ -29,7 +29,7 @@ import { inspectSettingsTabLayout, assessSettingsTabLayout, settingsRectanglesOv
   shouldRunFullSettingsLayoutAudit, inspectUnthrottledSettingsLayoutVariants } from './gui-smoke-settings-tab-layout.js';
 import { inspectWorkspaceTextLayout, assessWorkspaceTextLayout } from './gui-smoke-workspace-text-layout.js';
 import { assessDialogTextSamples, assessDialogScrollTextSamples, inspectDialogTextLayout, inspectDialogScrollTextLayout } from './gui-smoke-dialog-text-layout.js';
-import { inspectContextMenuLayout, assessContextMenuLayout } from './gui-smoke-context-menu-layout.js';
+import { inspectContextMenuLayout, assessContextMenuLayoutSamples } from './gui-smoke-context-menu-layout.js';
 import { inspectProjectSearchSpacing, inspectProjectLabelLayout, assessProjectLabelLayout } from './gui-smoke-project-search-spacing.js';
 import { inspectProjectAccordion, inspectProjectRename, inspectLongProjectLabel, assessLongProjectLabel, createGuiSmokeProjectName, inspectProjectDeletion, inspectProjectDuplicateRejection, assessProjectDuplicateRejection, inspectSessionArchiveVisibility, inspectSessionArchiveRoundTrip, inspectKnowledgeNoteRoundTrip, inspectQuickRequestRoundTrip, inspectRecreatedProjectControls, inspectRecentSessionsDisclosure, inspectProjectCreateValidation } from './gui-smoke-project-accordion.js';
 import { inspectKeyboardShortcutsDialog, inspectModalTooltip } from './gui-smoke-keyboard-shortcuts.js';
@@ -94,7 +94,7 @@ import { createResponseCandidateSelectionApplication } from '../application/resp
 import { createModelComparisonApplication } from '../application/model-comparison-application.js';
 import { createModelComparisonSaveApplication } from '../application/model-comparison-save-application.js';
 import { createMessageTranslationApplication } from '../application/message-translation-application.js';
-import { createGuiSmokeConversationChecks, inspectConversationBranch, inspectConversationExchange, inspectConversationQueryEdit, inspectConversationRegeneration, inspectExpandedComposer, inspectComposerSizing, inspectConversationPaging, inspectTextComparison, inspectModelComparison } from './gui-smoke-conversation-checks.js';
+import { createGuiSmokeConversationChecks, inspectConversationBranch, inspectConversationExchange, inspectConversationQueryEdit, inspectConversationRegeneration, inspectExpandedComposer, inspectComposerSizing, inspectConversationPaging, inspectTextComparison, inspectModelComparison, inspectReporterContinuation, inspectFollowUpInsertion, inspectPromptInspection } from './gui-smoke-conversation-checks.js';
 import { inspectPromptComponentEditor } from './gui-smoke-prompt-components.js';
 import { inspectResponseRefinement } from './gui-smoke-response-refinement.js';
 import { inspectSessionSearchSyntax } from './gui-smoke-session-search.js';
@@ -295,6 +295,28 @@ function smokeExportCancellationPreservedTarget() {
   } catch (error) {
     return !smokeExportCancellationBaseline.existed && error?.code === 'ENOENT';
   }
+}
+
+async function collectContextMenuLayoutSamples(mainWindow) {
+  const bounds = mainWindow.getBounds();
+  const zoomFactor = mainWindow.webContents.getZoomFactor();
+  const samples = [];
+  try {
+    for (const zoom of [1, 2]) {
+      mainWindow.webContents.setZoomFactor(zoom);
+      if (zoom === 2) mainWindow.setSize(900, 600);
+      await mainWindow.webContents.executeJavaScript(`new Promise(resolve => {
+        const timer = setTimeout(() => { document.documentElement.getBoundingClientRect(); resolve(); }, 120);
+        requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+      })`, true);
+      const layout = await mainWindow.webContents.executeJavaScript(`(${inspectContextMenuLayout.toString()})(${inspectDialogTextLayout.toString()})`, true);
+      samples.push({ zoom, ...layout });
+    }
+  } finally {
+    mainWindow.webContents.setZoomFactor(zoomFactor);
+    mainWindow.setBounds(bounds);
+  }
+  return samples;
 }
 
 function inspectSmokeConversationExportEvidence(result, sessionId) {
@@ -3475,28 +3497,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         let reportEntry = entries.find((entry) => entry.dataset.entryKind === 'assistant_report');
         const exchange = (${inspectConversationExchange.toString()})('Synthetic GUI conversation request', '合成GUIスモークの最終回答');
         if (requestEntry && reportEntry && input.value === '' && exchange.requestRendered && exchange.answerRendered
-            && exchange.requestAligned && exchange.answerAligned && exchange.ordered) {
-          const promptInspectionOpen = document.querySelector('#prompt-inspection-open');
-          const promptInspectionDialog = document.querySelector('#prompt-inspection-dialog');
-          promptInspectionOpen?.click();
-          const promptInspectionOpenDeadline = Date.now() + 5000;
-          while (Date.now() < promptInspectionOpenDeadline && !promptInspectionDialog?.open) {
-            await new Promise((resolve) => setTimeout(resolve, 20));
-          }
-          const promptInspectionOutput = document.querySelector('#prompt-inspection-output');
-          const promptInspectionHasRequestText = promptInspectionOutput?.readOnly === true
-            && promptInspectionOutput.value.includes('Synthetic GUI conversation request');
-          const promptInspectionHasCompletionEvent = promptInspectionOutput?.value.includes('completion_request') === true;
-          window.__ataraxiaGuiSmokeMarkInspected(promptInspectionOutput, 'prompt-inspection-output-readonly-content',
-            promptInspectionHasRequestText && promptInspectionHasCompletionEvent);
-          document.querySelector('#prompt-inspection-close')?.click();
-          const promptInspectionCloseDeadline = Date.now() + 3000;
-          while (Date.now() < promptInspectionCloseDeadline
-              && (promptInspectionDialog?.open || promptInspectionOutput?.value)) await new Promise((resolve) => setTimeout(resolve, 20));
-          const promptInspectionDiscarded = !promptInspectionDialog?.open && promptInspectionOutput?.value === ''
-            && promptInspectionOpen?.hidden && !document.querySelector('#prompt-inspection-enabled')?.checked;
-          promptInspectionOperation = promptInspectionEnabledForRun && promptInspectionHasRequestText
-            && promptInspectionHasCompletionEvent && promptInspectionDiscarded;
+            && exchange.requestAligned && exchange.requestTextLeftAligned && exchange.answerAligned && exchange.ordered) {
+          const promptInspectionResult = await (${inspectPromptInspection.toString()})("Synthetic GUI conversation request");
+          promptInspectionOperation = promptInspectionEnabledForRun && promptInspectionResult.passed;
           const conversationFocusDeadline = Date.now() + 5000;
           while (Date.now() < conversationFocusDeadline && document.activeElement !== input) {
             await new Promise((resolve) => setTimeout(resolve, 20));
@@ -3594,90 +3597,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             && workspaceArtifactPreviewNewFileRead.succeeded && workspaceArtifactPreviewChangedFileRead.succeeded
             && workspaceArtifactPreviewFocusReturned && workspaceArtifactPreviewUnchangedConversation
             && workspaceArtifactPreviewOpenerConnectedAtClick;
-          const followUpButtons = [...document.querySelectorAll('#conversation-entries button[data-follow-up-entry-index]')];
-          const followUpButton = followUpButtons.at(-1);
-          const followUpDialog = document.querySelector('#follow-up-dialog');
-          const followUpCountBefore = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length;
-          followUpButton?.click();
-          const followUpOpenDeadline = Date.now() + 5000;
-          while (Date.now() < followUpOpenDeadline && !followUpDialog?.open) await new Promise((resolve) => setTimeout(resolve, 20));
-          const followUpOption = document.querySelector('#follow-up-options button');
-          const followUpCandidateShown = Boolean(followUpDialog?.open && followUpOption
-            && followUpDialog.getAttribute('aria-labelledby') === 'follow-up-title'
-            && document.querySelector('#follow-up-insert').disabled);
-          followUpOption?.click();
-          const followUpSelectionEnabled = !document.querySelector('#follow-up-insert').disabled;
-          document.querySelector('#follow-up-insert').click();
-          const followUpInsertDeadline = Date.now() + 3000;
-          while (Date.now() < followUpInsertDeadline && input.value !== '合成候補を選ぶ') await new Promise((resolve) => setTimeout(resolve, 20));
-          const followUpSuggestionsOperation = followUpCandidateShown && followUpSelectionEnabled
-            && input.value === '合成候補を選ぶ' && document.activeElement === input
-            && document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length === followUpCountBefore;
-          input.value = '';
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-          const continueReporterButton = document.querySelector('#continue-reporter');
-          const continuationAvailableDeadline = Date.now() + 5000;
-          while (Date.now() < continuationAvailableDeadline && continueReporterButton.disabled) {
-            await new Promise((resolve) => setTimeout(resolve, 20));
-          }
-          const continuationButtonEnabledForCompletedSession = !continueReporterButton.disabled;
-          input.value = '一時的な下書き';
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-          const continuationDisabledForDraft = continueReporterButton.disabled;
-          input.value = '';
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-          const continuationRestoredDeadline = Date.now() + 5000;
-          while (Date.now() < continuationRestoredDeadline && continueReporterButton.disabled) {
-            await new Promise((resolve) => setTimeout(resolve, 20));
-          }
-          const continuationButtonRestored = !continueReporterButton.disabled;
-          const continuationRequestCountBefore = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length;
-          const continuationReporterCountBefore = document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]').length;
-          continueReporterButton.click();
-          const reporterContinuationDeadline = Date.now() + 8000;
-          while (Date.now() < reporterContinuationDeadline) {
-            const entries = [...document.querySelectorAll('#conversation-entries [data-entry-kind]')];
-            if (entries.some((entry) => entry.dataset.entryKind === 'user_query'
-                  && entry.textContent.includes('回答の続きを作成してください。'))
-                && entries.filter((entry) => entry.dataset.entryKind === 'assistant_report').length > continuationReporterCountBefore
-                && input.value === '') break;
-            await new Promise((resolve) => setTimeout(resolve, 20));
-          }
-          const continuationButtonIdleDeadline = Date.now() + 5000;
-          while (Date.now() < continuationButtonIdleDeadline
-              && document.querySelector('#continue-reporter')?.disabled !== false) {
-            await new Promise((resolve) => setTimeout(resolve, 20));
-          }
-          const continuationRequestEntry = [...document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]')]
-            .find((entry) => entry.textContent.includes('回答の続きを作成してください。'));
-          const continuationRequestCountValid = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length
-            === continuationRequestCountBefore + 1;
-          const continuationReporterCountValid = document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]').length
-            === continuationReporterCountBefore + 1;
-          const continuationButtonIdleAfter = document.querySelector('#continue-reporter')?.disabled === false;
-          const reporterContinuationOperation = continuationButtonEnabledForCompletedSession
-            && continuationDisabledForDraft && continuationButtonRestored && Boolean(continuationRequestEntry)
-            && continuationRequestCountValid && continuationReporterCountValid
-            && input.value === '' && continuationButtonIdleAfter;
+          const { passed: followUpSuggestionsOperation } = await (${inspectFollowUpInsertion.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, "合成候補を選ぶ");
+          const { passed: reporterContinuationOperation, details: reporterContinuationDetails } = await (${inspectReporterContinuation.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, "回答の続きを作成してください。");
           requestEntry = [...document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]')]
             .find((entry) => entry.textContent.includes('Synthetic GUI conversation request'));
           reportEntry = requestEntry?.nextElementSibling?.matches('[data-entry-kind="assistant_report"]')
             ? requestEntry.nextElementSibling : [...document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]')]
               .find((entry) => entry.textContent.includes('合成GUIスモークの最終回答'));
-          console.info('GUI smoke Reporter continuation: ' + JSON.stringify({
-            initiallyEnabled: continuationButtonEnabledForCompletedSession,
-            disabledForDraft: continuationDisabledForDraft,
-            reenabledAfterClearingDraft: continuationButtonRestored,
-            requestCountBefore: continuationRequestCountBefore,
-            requestCountAfter: document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length,
-            reporterCountBefore: continuationReporterCountBefore,
-            reporterCountAfter: document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]').length,
-            requestAdded: Boolean(continuationRequestEntry), inputEmpty: input.value === '',
-            buttonDisabledAfter: continueReporterButton.disabled,
-            remoteAvailable: await window.ataraxia.conversation.canContinueReporter(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}),
-            visibleReferenceCount: document.querySelector('#workspace-reference-list')?.children.length ?? -1,
-            inputDisabled: input.disabled, formBusy: document.querySelector('#conversation-form')?.getAttribute('aria-busy'),
-          }));
           const selectedConversationBeforeTemporaryChat = await window.ataraxia.conversation.get(
             ${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)},
           );
@@ -4065,20 +3991,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             followUpSuggestionsOperation,
             promptInspectionOperation,
             reporterContinuationOperation,
-            reporterContinuationDetails: { initiallyEnabled: continuationButtonEnabledForCompletedSession,
-              disabledForDraft: continuationDisabledForDraft, reenabledAfterClearingDraft: continuationButtonRestored,
-              requestCountBefore: continuationRequestCountBefore,
-              requestCountAfter: document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length,
-              reporterCountBefore: continuationReporterCountBefore,
-              reporterCountAfter: document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]').length,
-              requestAdded: Boolean(continuationRequestEntry), inputEmpty: input.value === '', buttonDisabledAfter: continueReporterButton.disabled,
-              remoteAvailable: await window.ataraxia.conversation.canContinueReporter(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}),
-              visibleReferenceCount: document.querySelector('#workspace-reference-list')?.children.length ?? -1,
-              inputDisabled: input.disabled, formBusy: document.querySelector('#conversation-form')?.getAttribute('aria-busy'),
-              operationPassed: reporterContinuationOperation,
-              requestCountValid: continuationRequestCountValid,
-              reporterCountValid: continuationReporterCountValid,
-              buttonIdleAfter: continuationButtonIdleAfter },
+            reporterContinuationDetails,
             queryMatchesConversationBody,
             sessionSearchSyntaxPassed,
             sessionSearchSyntaxResults,
@@ -6928,22 +6841,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         .map(({ dialogId, viewport, textLayout }) => ({ dialogId, viewport, textLayout }));
       throw new Error('Dialog text layout diagnostic: ' + JSON.stringify(failures));
     }
-    const menuProbeBounds = mainWindow.getBounds();
-    const menuProbeZoom = mainWindow.webContents.getZoomFactor();
-    const contextMenuLayouts = [];
-    try {
-      for (const zoom of [1, 2]) {
-        mainWindow.webContents.setZoomFactor(zoom);
-        if (zoom === 2) mainWindow.setSize(900, 600);
-        await mainWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
-        const layout = await mainWindow.webContents.executeJavaScript(`(${inspectContextMenuLayout.toString()})(${inspectDialogTextLayout.toString()})`, true);
-        contextMenuLayouts.push({ zoom, ...layout });
-      }
-    } finally {
-      mainWindow.webContents.setZoomFactor(menuProbeZoom);
-      mainWindow.setSize(menuProbeBounds.width, menuProbeBounds.height);
-    }
-    if (!contextMenuLayouts.every(assessContextMenuLayout)) throw new Error('Context menu layout diagnostic: ' + JSON.stringify(contextMenuLayouts));
+    const contextMenuLayouts = await collectContextMenuLayoutSamples(mainWindow);
+    if (!assessContextMenuLayoutSamples(contextMenuLayouts)) throw new Error('Context menu layout diagnostic: ' + JSON.stringify(contextMenuLayouts));
     await mainWindow.webContents.executeJavaScript(`(() => {
       const summary = document.querySelector('#recent-sessions-details > summary');
       const details = summary?.parentElement;
@@ -10807,7 +10706,8 @@ async function start() {
   }
   const backgroundPicker = createGuiBackgroundPicker({ dialog, getMainWindow: () => mainWindow, realpath: fsPromises.realpath });
   const guiBackgroundApplication = createGuiBackgroundApplication({
-    store: createGuiBackgroundStore({ directory: nodePaths.join(userDataRoot, 'backgrounds'), fileSystem: fsPromises }),
+    store: createGuiBackgroundStore({ directory: nodePaths.join(userDataRoot, 'backgrounds'), fileSystem: fsPromises,
+      platform: process.platform, pathApi: nodePaths }),
     getSettings: () => ({ image: appConfig.gui.background_image ?? '', folders: appConfig.gui.background_folders ?? [] }),
     saveSettings: ({ image, folders }) => configurationSettings.update((current) => ({ ...current,
       gui: { ...current.gui, background_image: image, background_folders: folders } })),
@@ -11221,6 +11121,9 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           }
           const requestText = 'Synthetic GUI conversation request';
           const answerText = '合成GUIスモークの最終回答';
+          const inspectionToggle = document.querySelector('#prompt-inspection-enabled');
+          if (!inspectionToggle.checked) inspectionToggle.click();
+          if (!inspectionToggle.checked) throw new Error('Prompt inspection could not be enabled.');
           input.value = requestText;
           input.dispatchEvent(new Event('input', { bubbles: true }));
           submit.click();
@@ -11228,7 +11131,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           try {
             await waitFor(() => {
               const exchange = inspect(requestText, answerText);
-              return exchange.requestRendered && exchange.answerRendered && exchange.requestAligned
+              return exchange.requestRendered && exchange.answerRendered && exchange.requestAligned && exchange.requestTextLeftAligned
                 && exchange.answerAligned && exchange.ordered && input.value === '';
             });
           } catch (error) {
@@ -11245,9 +11148,19 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           const conversation = await window.ataraxia.conversation.get('HiddenSmoke', sessionId);
           const persisted = conversation.entries.some((entry) => entry.kind === 'user_query' && entry.body === requestText
             && entry.response_candidates?.some((candidate) => candidate.response_text?.includes(answerText)));
+          const promptInspection = await (${inspectPromptInspection.toString()})(requestText);
+          if (!promptInspection.passed) throw new Error('Hidden prompt inspection failed: ' + JSON.stringify(promptInspection.details));
           return { ...inspect(requestText, answerText), persisted, draftCleared: input.value === '',
-            composerPassed: true, comparisonPassed: true, sessionId };
+            composerPassed: true, comparisonPassed: true, promptInspection, sessionId };
         })()`, true);
+        result.followUpInsertion = await mainWindow.webContents.executeJavaScript(
+          `(${inspectFollowUpInsertion.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, "合成候補を選ぶ")`, true);
+        if (!result.followUpInsertion.passed) throw new Error('Hidden follow-up insertion failed: '
+          + JSON.stringify(result.followUpInsertion.details));
+        result.reporterContinuation = await mainWindow.webContents.executeJavaScript(
+          `(${inspectReporterContinuation.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, "回答の続きを作成してください。")`, true);
+        if (!result.reporterContinuation.passed) throw new Error('Hidden reporter continuation failed: '
+          + JSON.stringify(result.reporterContinuation.details));
         result.recentSessionsDisclosure = await mainWindow.webContents.executeJavaScript(
           `(${inspectRecentSessionsDisclosure.toString()})()`, true);
         result.supplementalOperations = await mainWindow.webContents.executeJavaScript(
@@ -11256,6 +11169,12 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           `(${inspectGuiSettingsNavigation.toString()})()`, true);
         if (!assessGuiSettingsNavigation(result.settingsNavigation)) {
           throw new Error('Hidden settings navigation smoke failed: ' + JSON.stringify(result.settingsNavigation));
+        }
+        console.log('ATARAXIA_HIDDEN_UI_STAGE:context-menu-layout');
+        result.contextMenuLayouts = await collectContextMenuLayoutSamples(mainWindow);
+        console.log('ATARAXIA_HIDDEN_UI_STAGE:context-menu-layout-complete');
+        if (!assessContextMenuLayoutSamples(result.contextMenuLayouts)) {
+          throw new Error('Hidden context menu layout failed: ' + JSON.stringify(result.contextMenuLayouts));
         }
         const hiddenPagingSession = await sessionApplication.createSession('HiddenSmoke', 'Synthetic paging smoke');
         try {
@@ -11547,7 +11466,8 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
             || !result.sessionArchive?.activeListHasNoArchivedSession || !result.sessionArchive.archiveSectionShowsSession || !result.sessionArchive.restored
             || !result.sessionArchive.archivedSessionSearchable || !result.sessionArchive.classificationPreserved || !result.sessionArchive.archiveDialogClosed
             || !result.conversationExchange?.requestRendered || !result.conversationExchange.answerRendered
-            || !result.conversationExchange.requestAligned || !result.conversationExchange.answerAligned || !result.conversationExchange.ordered
+            || !result.conversationExchange.requestAligned || !result.conversationExchange.requestTextLeftAligned
+            || !result.conversationExchange.answerAligned || !result.conversationExchange.ordered
             || !result.conversationExchange.persisted || !result.conversationExchange.draftCleared
             || !result.conversationExchange.composerPassed || !result.conversationExchange.comparisonPassed
             || !result.shortcutsDialog || !result.projectAccordion || result.recreatedProjectControls !== true

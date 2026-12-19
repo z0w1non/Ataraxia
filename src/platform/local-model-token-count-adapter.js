@@ -1,7 +1,7 @@
 import { createTokenizerHttpBody } from '../domain/tokenizer-request.js';
 
 const tokenFields = new Set(['value', 'count', 'tokens']);
-const tokenFormats = new Set(['messages', 'lmstudio-sdk']);
+const tokenFormats = new Set(['messages', 'lmstudio-sdk', 'llama-cpp']);
 const endpointPathPattern = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/;
 
 function resolveProfile(config) {
@@ -33,6 +33,10 @@ function resolveProfile(config) {
   if (tokenFormat === 'lmstudio-sdk' && (protocol !== 'openai-chat-completions'
       || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(modelId))) {
     throw new TypeError('LM Studio tokenizer requires an OpenAI profile and explicit model ID.');
+  }
+  if (tokenFormat === 'llama-cpp' && (protocol !== 'openai-chat-completions'
+      || tokenPath !== '/tokenize' || tokenField !== 'tokens')) {
+    throw new TypeError('llama.cpp tokenizer contract requires OpenAI protocol, /tokenize and tokens.');
   }
   const port = Number(base.port || (base.protocol === 'https:' ? 443 : 80));
   return {
@@ -83,6 +87,10 @@ async function readResponse(response, maximumBytes, field) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.hasOwn(parsed, field)) {
     throw new TypeError('Token counting response is missing the configured count field.');
   }
+  if (field === 'prompt') {
+    if (typeof parsed.prompt !== 'string') throw new TypeError('Local chat template returned an invalid prompt.');
+    return parsed.prompt;
+  }
   const raw = parsed[field];
   const count = field === 'tokens' && Array.isArray(raw) ? raw.length : raw;
   if (!Number.isSafeInteger(count) || count < 0 || count > 2_147_483_647) {
@@ -118,25 +126,31 @@ export function createLocalModelTokenCountAdapter({
       if (typeof tokenizeWithSdk !== 'function') throw new TypeError('LM Studio SDK token counter is unavailable.');
       return tokenizeWithSdk(profile, value, 60_000);
     }
-    const endpoint = new URL(profile.token_count_path, config.api_server).href;
-    const body = createTokenizerHttpBody(value);
-    const serializedBody = JSON.stringify(body);
-    if (Buffer.byteLength(serializedBody, 'utf8') > 8_388_608) throw new RangeError('Token count request exceeds 8 MiB.');
-    let failure;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        const response = await fetchImpl(endpoint, {
-          method: 'POST',
-          headers: { accept: 'application/json', 'content-type': 'application/json; charset=utf-8' },
-          body: serializedBody, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-        });
-        return await readResponse(response, maxResponseBytes, profile.token_count_response_field);
-      } catch (error) {
-        failure = error;
-        if (error instanceof TypeError || error instanceof RangeError) throw error;
-        if (attempt < 2) await sleepImpl(attempt === 0 ? 200 : 500);
+    const post = async (path, body, field) => {
+      const endpoint = new URL(path, config.api_server).href;
+      const serializedBody = JSON.stringify(body);
+      if (Buffer.byteLength(serializedBody, 'utf8') > 8_388_608) throw new RangeError('Token count request exceeds 8 MiB.');
+      let failure;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          const response = await fetchImpl(endpoint, {
+            method: 'POST',
+            headers: { accept: 'application/json', 'content-type': 'application/json; charset=utf-8' },
+            body: serializedBody, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+          });
+          return await readResponse(response, maxResponseBytes, field);
+        } catch (error) {
+          failure = error;
+          if (error instanceof TypeError || error instanceof RangeError) throw error;
+          if (attempt < 2) await sleepImpl(attempt === 0 ? 200 : 500);
+        }
       }
+      throw new Error('Local token count request failed after three attempts.', { cause: failure });
+    };
+    if (profile.token_count_request_format === 'llama-cpp') {
+      const prompt = typeof value === 'string' ? value : await post('/apply-template', { messages: value }, 'prompt');
+      return post('/tokenize', { content: prompt, add_special: true, parse_special: true }, 'tokens');
     }
-    throw new Error('Local token count request failed after three attempts.', { cause: failure });
+    return post(profile.token_count_path, createTokenizerHttpBody(value), profile.token_count_response_field);
   };
 }

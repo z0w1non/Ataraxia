@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { discoverNodeTestFiles, getNodeTestSuiteOwners, selectNodeTestSuitesForChangedPaths } from './node-test-suite-selection.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const readInventory = async () => JSON.parse(await readFile(path.join(root, 'tests-node/fixtures/legacy-powershell-test-inventory.json'), 'utf8'));
 
 test('移行根拠にはコメント・文字列・明示的に無効なテストを使えない', async () => {
   const { hasActiveLegacyTestDeclaration } = await import('./legacy-test-crosswalk.js');
@@ -22,28 +23,22 @@ test('移行根拠にはコメント・文字列・明示的に無効なテス�
 
 test('PowerShell legacy cases are all recorded once with explicit audit state', async () => {
   const { readLegacyCases, validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
-  const source = await readFile(path.join(root, 'tests', 'run_tests.ps1'), 'utf8');
   const crosswalk = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
-  const cases = readLegacyCases(source);
+  const cases = await readInventory();
   assert.equal(cases.length, 392);
   assert.deepEqual(await validateLegacyTestCrosswalk(cases, crosswalk, root), {
-    total: 392, unreviewed: 0, partial: 12, covered: 365, retired: 15,
+    total: 392, unreviewed: 0, partial: 0, covered: 365, retired: 27,
   });
 });
 
-test('all partial legacy cases are assigned once to a concrete development-plan item', async () => {
+test('廃止した移行残作業は理由と旧未達記録を保持する', async () => {
   const crosswalk = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
   const plan = await readFile(path.join(root, 'docs', 'DEVELOPMENT_PLAN.md'), 'utf8');
-  const allocation = plan.split(/\r?\n/u).filter((line) => /^\|\s*優先項目[1-5]\s*\|/u.test(line));
-  const assignments = allocation.flatMap((line) => {
-    const [, item, references] = line.match(/^\|\s*優先項目([1-5])\s*\|\s*([^|]+)\|/u) ?? [];
-    return [...(references ?? '').matchAll(/LTC-\d{4}/gu)].map(([id]) => ({ id, item }));
-  });
-  const partialIds = crosswalk.cases.filter((entry) => entry.audit_state === 'partial').map((entry) => entry.id).sort();
-  const assignedIds = assignments.map(({ id }) => id).sort();
-  assert.deepEqual(assignedIds, partialIds, '部分対応を漏れなく一つの計画項目へ割り当ててください');
-  assert.equal(new Set(assignedIds).size, assignedIds.length, '部分対応IDを複数項目へ重複割当てしないでください');
-  assert.ok(assignments.every(({ item }) => /^[1-5]$/u.test(item)), '各IDの担当優先項目を特定してください');
+  assert.match(plan, /計画は終了/u);
+  assert.equal(crosswalk.cases.filter((entry) => entry.audit_state === 'partial').length, 0);
+  const waived = crosswalk.cases.filter((entry) => entry.gap?.includes('ユーザー指示により残作業を廃止'));
+  assert.equal(waived.length, 12);
+  assert.ok(waived.every((entry) => entry.audit_state === 'retired' && entry.gap.includes('廃止時点の未達記録')));
 });
 
 test('legacy test references resolve to one focused suite and smoke sources resolve through the catalog', async () => {
@@ -105,9 +100,7 @@ test('PowerShell/WPF専用のテスト起動・表示機構は移行理由を付
       `${file} must be removed because it starts the retired root launcher under Windows PowerShell 5.1`);
   }
   const workflow = await readFile(path.join(root, '.github', 'workflows', 'node-platform-tests.yml'), 'utf8');
-  assert.match(workflow, /Run PowerShell 7 migration reference suite/u);
-  assert.match(workflow, /run_tests\.ps1/u);
-  assert.doesNotMatch(workflow, /run_dual_powershell_tests|run_windows_powershell_51_compatibility/u);
+  assert.doesNotMatch(workflow, /run_tests\.ps1|run_dual_powershell_tests|run_windows_powershell_51_compatibility/u);
   for (const id of ['LTC-0264', 'LTC-0265', 'LTC-0266', 'LTC-0267']) {
     assert.equal(byId.get(id).audit_state, 'retired', `${id}のWPF専用経路を復活させない`);
     assert.match(byId.get(id).gap, /Electron/u, `${id}の移行後の扱いを記録してください`);
@@ -118,7 +111,7 @@ test('PowerShell/WPF専用のテスト起動・表示機構は移行理由を付
 
 test('legacy case source changes cannot silently drift the crosswalk', async () => {
   const { readLegacyCases, validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
-  const cases = readLegacyCases(await readFile(path.join(root, 'tests', 'run_tests.ps1'), 'utf8'));
+  const cases = await readInventory();
   const crosswalk = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
   crosswalk.cases[0].source_line += 1;
   await assert.rejects(validateLegacyTestCrosswalk(cases, crosswalk, root), /stale/u);
@@ -126,13 +119,13 @@ test('legacy case source changes cannot silently drift the crosswalk', async () 
 
 test('partial and retired legacy cases require explicit reasons', async () => {
   const { readLegacyCases, validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
-  const cases = readLegacyCases(await readFile(path.join(root, 'tests', 'run_tests.ps1'), 'utf8'));
+  const cases = await readInventory();
   const baseline = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
   const partial = structuredClone(baseline);
   partial.cases[1].audit_state = 'partial';
   partial.cases[1].gap = 'one explicit missing behavior';
   assert.deepEqual(await validateLegacyTestCrosswalk(cases, partial, root), {
-    total: 392, unreviewed: 0, partial: 13, covered: 364, retired: 15,
+    total: 392, unreviewed: 0, partial: 1, covered: 364, retired: 27,
   });
   delete partial.cases[1].gap;
   await assert.rejects(validateLegacyTestCrosswalk(cases, partial, root), /gap or retirement reason/u);
@@ -142,13 +135,13 @@ test('partial and retired legacy cases require explicit reasons', async () => {
   retired.cases[1].gap = 'user-facing behavior was intentionally removed';
   delete retired.cases[1].test_refs;
   assert.deepEqual(await validateLegacyTestCrosswalk(cases, retired, root), {
-    total: 392, unreviewed: 0, partial: 12, covered: 364, retired: 16,
+    total: 392, unreviewed: 0, partial: 0, covered: 364, retired: 28,
   });
 });
 
 test('covered GUI cases require an existing explicit integration smoke gate', async () => {
   const { readLegacyCases, validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
-  const cases = readLegacyCases(await readFile(path.join(root, 'tests', 'run_tests.ps1'), 'utf8'));
+  const cases = await readInventory();
   const crosswalk = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
   const entry = crosswalk.cases[8];
   entry.audit_state = 'covered';
@@ -161,7 +154,7 @@ test('covered GUI cases require an existing explicit integration smoke gate', as
     gate: 'workspaceAudioTranscriptShownAndExplicitlyInserted',
   }];
   assert.deepEqual(await validateLegacyTestCrosswalk(cases, crosswalk, root), {
-    total: 392, unreviewed: 0, partial: 12, covered: 365, retired: 15,
+    total: 392, unreviewed: 0, partial: 0, covered: 365, retired: 27,
   });
   entry.smoke_refs[0].command = 'npm run smoke:audio-transcription-loopback';
   await assert.rejects(validateLegacyTestCrosswalk(cases, crosswalk, root), /smoke.*gate/u);

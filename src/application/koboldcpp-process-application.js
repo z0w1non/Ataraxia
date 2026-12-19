@@ -124,6 +124,10 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
           return { state: 'running', pid: child.pid, port: plan.port };
         } catch (error) {
           if (request.stopRequested || request.controller.signal.aborted) return await cancelStartup();
+          if (phase === 'readiness') {
+            try { await child?.waitForStartupOutput?.(); } catch { /* 元の起動失敗を維持する。 */ }
+            if (request.stopRequested || request.controller.signal.aborted) return await cancelStartup();
+          }
           const startupFailure = getStartupFailure(child, error, phase);
           if (child) {
             try { await stopProcess(child); } catch {}

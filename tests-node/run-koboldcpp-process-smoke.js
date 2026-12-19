@@ -82,6 +82,9 @@ let listenerClosed = false;
 const requests = [];
 let failure;
 let windowsLauncherResolved = false;
+let startupOutputVerified = false;
+let startupDiagnostics = null;
+let startupChild;
 
 async function fetchLoopback(...args) {
   try {
@@ -128,6 +131,14 @@ try {
       },
     }),
   });
+  // 配布用の起動境界を通し、終了時の出力分類を確認する。
+  startupChild = await processPort.startProcess({ executablePath: process.execPath,
+    args: ['-e', "process.stderr.write('CUDA out of memory',()=>process.exit(7))"], cwd: repositoryRoot });
+  await new Promise((resolve) => startupChild.onExit(resolve));
+  await startupChild.waitForStartupOutput();
+  startupDiagnostics = startupChild.getStartupDiagnostics();
+  assert.deepEqual(startupDiagnostics, { reason: 'out_of_memory', exitCode: 7 });
+  startupOutputVerified = true;
   const application = createKoboldCppProcessApplication({
     pathApi: path,
     getInstallation: async () => ({ executablePath: process.execPath }),
@@ -271,6 +282,9 @@ try {
 } catch (error) {
   failure = error;
 } finally {
+  if (startupChild && startupChild.raw.exitCode === null && startupChild.raw.signalCode === null) {
+    try { await createKoboldCppProcessPort().stopProcess(startupChild); } catch (error) { failure ??= error; }
+  }
   if (probe.listening) await new Promise((resolve) => probe.close(() => resolve()));
   if (child && child.raw.exitCode === null && child.raw.signalCode === null) {
     try { await createKoboldCppProcessPort().stopProcess(child); } catch (error) { failure ??= error; }
@@ -317,6 +331,8 @@ const evidence = {
   completion_result_validated: completionResult ?? null,
   readiness_timeout_elapsed_ms: readinessTimeoutElapsedMs,
   startup_failure_logged: startupFailureLogged,
+  startup_output_verified: startupOutputVerified,
+  startup_diagnostics: startupDiagnostics,
   failure_child_stopped: failureChildStopped,
   failure_descendant_stopped: failureDescendantStopped,
   failure_listener_closed: failureListenerClosed,

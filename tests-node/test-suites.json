@@ -25,6 +25,10 @@
       ],
       "source_tests": [
         {
+          "path": "tests-node/support/partial-json-shape.js",
+          "tests": ["domain/partial-json-shape.test.js"]
+        },
+        {
           "path": "src/domain/workspace-retrieval-evaluation.js",
           "tests": ["domain/workspace-retrieval-evaluation.test.js"]
         },
@@ -722,6 +726,12 @@
       "description": "test runnerと証跡処理",
       "non_test_roots": [
         "README.md",
+        "launcher/AtaraxiaLauncher.build.json",
+        "launcher/AtaraxiaLauncher.cs",
+        "scripts/adapters/WinMmAudioCapture.cs",
+        "scripts/presentation/AtaraxiaWindow.xaml",
+        "tests/test-suites.json",
+        "tools/Build-Ataraxia.ps1",
         "docs",
         "licenses",
         "tests/README.md",
@@ -755,6 +765,7 @@
         "node-test-suite-selection.test.js",
         "node-test-execution-partitions.test.js",
         "legacy-test-crosswalk.test.js",
+        "test-infrastructure/development-progress.test.js",
         "test-infrastructure/crosswalk-execution-audit.test.js",
         "test-infrastructure/ui-design-audit.test.js",
         "test-infrastructure/ui-render-evidence.test.js",
@@ -795,6 +806,7 @@
         "tests-node/test-suites.json",
         "tests-node/tap-failure-summary.js",
         "tests-node/legacy-test-crosswalk.js",
+        "scripts/development-progress.js",
         "tests-node/test-infrastructure/crosswalk-execution-audit.js",
         "tests-node/test-infrastructure/crosswalk-tap-reporter.js",
         "tests-node/legacy-test-crosswalk.json",
@@ -851,11 +863,15 @@
             "tests": ["node-test-suite-selection.test.js"]
           },
           {
-            "path": "scripts/Invoke-NativePickerSmokeAction.ps1",
-            "tests": ["test-infrastructure/native-picker-evidence.test.js"]
+            "path": "tests-node/support/windows-smoke-support.js",
+            "tests": ["test-infrastructure/legacy-source-classification.test.js"]
           },
           {
-            "path": "scripts/New-AtaraxiaSyntheticSpeech.ps1",
+            "path": "tests-node/fixtures/windows/WindowsSmokeSupport.cs",
+          "tests": ["test-infrastructure/legacy-source-classification.test.js", "test-infrastructure/native-picker-evidence.test.js"]
+          },
+          {
+            "path": "tests-node/run-whisper-local-evaluation.js",
             "tests": ["test-infrastructure/legacy-source-classification.test.js"]
           },
           {
@@ -883,10 +899,6 @@
           "tests": ["test-infrastructure/legacy-wpf-control-migration.test.js"]
         },
         {
-          "path": "tests-node/fixtures/legacy-wpf-named-controls.json",
-          "tests": ["test-infrastructure/legacy-wpf-control-migration.test.js"]
-        },
-        {
           "path": "tests-node/test-infrastructure/legacy-named-control-evidence.js",
           "tests": ["test-infrastructure/legacy-named-control-evidence.test.js"]
         },
@@ -899,7 +911,7 @@
           "tests": ["test-infrastructure/legacy-named-control-evidence.test.js"]
         },
         {
-          "path": "scripts/presentation/AtaraxiaWindow.xaml",
+          "path": "tests-node/fixtures/legacy-wpf-named-controls.json",
           "tests": ["test-infrastructure/legacy-wpf-control-migration.test.js"]
         },
         {
@@ -921,7 +933,7 @@
           ]
         },
         {
-          "path": "tests/test-suites.json",
+          "path": "tests-node/fixtures/legacy-powershell-test-inventory.json",
           "tests": [
             "test-infrastructure/legacy-source-classification.test.js"
           ]
@@ -1194,6 +1206,7 @@
         "electron/session-classification-localization.test.js",
         "electron/session-core-migration-contract.test.js",
         "electron/session-export-localization.test.js",
+        "electron/session-pin-icon.test.js",
         "electron/session-row-layout.test.js",
         "electron/session-search-input.test.js",
         "electron/session-search-query-gui-smoke-contract.test.js",
@@ -1219,6 +1232,10 @@
         "assets/ui-icons"
       ],
       "source_tests": [
+        {
+          "path": "tests-node/fixtures/legacy-gui-locale-keys.json",
+          "tests": ["electron/ui-localization.test.js"]
+        },
         {
           "path": "src/electron/gui-smoke-related-conversation.js",
           "tests": [
@@ -1306,6 +1323,7 @@
         {
           "path": "src/electron/project-ui.js",
           "tests": [
+            "electron/session-pin-icon.test.js",
             "electron/project-session-row-contract.test.js",
             "electron/ui-control-catalog.test.js",
             "electron/conversation-presentation-contract.test.js"
@@ -2193,7 +2211,7 @@
           ]
         },
         {
-          "path": "scripts/Get-AtaraxiaProcessToken.ps1",
+          "path": "tests-node/fixtures/windows/WindowsSmokeSupportMain.cs",
           "tests": ["electron/gui-smoke-report.test.js"]
         },
         {

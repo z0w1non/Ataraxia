@@ -86,6 +86,36 @@ test('不足資料が明示された場合は構造化された未確認事項�
   assert.match(content, /未確認.*対応端末の対象範囲/u);
 });
 
+test('実装資料がない依存関係の評価を完了済みと断定しない', () => {
+  const task = { goal: 'brief.md を作成。互換性、既存データ、依存関係を評価してください。実装資料がないため、「方針」「未確認事項」の見出しを含めてください。' };
+  const result = { artifact_unknowns: { heading: '未確認事項', missing_evidence: '実装資料は未提供。', unverified_detail: '接続先の仕様は未確認。' },
+    artifact_evaluations: {
+      互換性: { heading: '方針', assessment: '対応端末を確認する。', conclusion: '非対応なら旧方式を使う。' },
+      既存データ: { heading: '方針', assessment: '利用者IDの対応を照合する。', conclusion: '不一致なら移行を止める。' },
+      依存関係: { heading: '方針', assessment: '認証基盤の接続を確認する。', conclusion: '依存関係の評価を完了しました。' },
+    } };
+  assert.throws(() => normalizeRequiredArtifactChanges(task, result), error =>
+    error.code === 'ARTIFACT_EVALUATION_DETAIL_MISSING' && error.missingEvaluationItems?.includes('依存関係'));
+  result.artifact_evaluations.依存関係.conclusion = '接続試験を完了したら切り替える。';
+  assert.doesNotThrow(() => normalizeRequiredArtifactChanges(task, result));
+  result.artifact_evaluations.依存関係.conclusion = '依存関係の評価を完了しました。';
+  const withEvidence = { goal: task.goal.replace('実装資料がないため、', '').replace('「方針」「未確認事項」', '「方針」') };
+  const { artifact_unknowns, ...withoutUnknowns } = result;
+  assert.doesNotThrow(() => normalizeRequiredArtifactChanges(withEvidence, withoutUnknowns));
+});
+
+test('直接生成したファイルにも項目別の具体的な確認を要求する', () => {
+  const task = { goal: 'brief.md を作成。互換性、既存データ、依存関係を評価してください。実装資料がないため、「方針」「未確認事項」の見出しを含めてください。' };
+  const content = '方針\n- 互換性：対応端末を確認する。既存データ：パスワードで再登録できるか確認する。依存関係：依存関係の評価を完了しました。\n未確認事項\n- 実装資料は未提供。対応端末は未確認。';
+  assert.throws(() => assertRequiredArtifactContract(task, [{ path: 'brief.md', content }]), error =>
+    error.code === 'ARTIFACT_EVALUATION_TEXT_DETAIL_MISSING' && error.missingEvaluationItems?.includes('既存データ'));
+  const repaired = content.replace('パスワードで再登録できるか確認する。', '利用者IDと認証情報の対応を照合する。')
+    .replace('依存関係の評価を完了しました。', '認証基盤のAPI接続を試験する。');
+  assert.equal(assertRequiredArtifactContract(task, [{ path: 'brief.md', content: repaired }]), true);
+  const equivalent = repaired.replace('利用者IDと認証情報の対応を照合する。', '既存の認証情報の移行を確認する。');
+  assert.equal(assertRequiredArtifactContract(task, [{ path: 'brief.md', content: equivalent }]), true);
+});
+
 test('評価の再試行には対象と不正なフィールドだけを伝える', () => {
   const task = { goal: 'brief.md を作成。互換性、空行の検証とエラー処理、重複を評価してください。「方針」の見出しを含めてください。' };
   const result = { artifact_evaluations: {
