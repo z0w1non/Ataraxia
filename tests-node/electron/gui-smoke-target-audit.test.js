@@ -8,6 +8,14 @@ const view = () => ({ disclosures: { count: 1, undersizedCount: 0, smallestHeigh
   checkboxes: { count: 1, missingLabelCount: 0, undersizedCount: 0, smallestWidth: 44, smallestHeight: 44 },
   forms: { count: 1, undersizedCount: 0, smallestWidth: 44, smallestHeight: 44 } });
 
+test('主画面にチェックボックスがない場合も設定画面の検査は必須とする', () => {
+  const audit = { mainView: view(), settingsView: view() };
+  audit.mainView.checkboxes = { count: 0, missingLabelCount: 0, undersizedCount: 0, smallestWidth: 0, smallestHeight: 0 };
+  assert.equal(assessGuiTargetAudit(audit), true);
+  audit.settingsView.checkboxes.count = 0;
+  assert.equal(assessGuiTargetAudit(audit), false);
+});
+
 test('実測最小寸法が欠落または不足する監査を拒否する', () => {
   for (const group of ['disclosures', 'buttons', 'checkboxes', 'forms']) {
     const audit = { mainView: view(), settingsView: view() };

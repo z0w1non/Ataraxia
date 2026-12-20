@@ -1,5 +1,32 @@
+// 設定の保存と復元を確認してから次の操作へ進む。
+export async function inspectPromptInspectionToggle(control = document.querySelector('#prompt-inspection-enabled')) {
+  if (!control || control.disabled) throw new Error('Prompt inspection setting is unavailable.');
+  const initial = control.checked;
+  const waitForValue = async (value) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (!control.disabled && control.checked === value
+          && (await window.ataraxia.configuration.get()).gui.prompt_inspection === value) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error('Prompt inspection setting did not reach the expected value.');
+  };
+  try {
+    window.__ataraxiaGuiSmokeSetChecked('#prompt-inspection-enabled', !initial);
+    await waitForValue(!initial);
+  } finally {
+    const deadline = Date.now() + 5000;
+    while (control.disabled && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+    if (control.disabled) throw new Error('Prompt inspection setting is still saving.');
+    if (control.checked !== initial) window.__ataraxiaGuiSmokeSetChecked('#prompt-inspection-enabled', initial);
+    await waitForValue(initial);
+  }
+  return true;
+}
+
 // Runs inside the renderer with synthetic smoke data only.
-export async function inspectGuiSupplementalOperations(referenceName = 'reference-smoke.md', expectedContinuationAvailable = true) {
+export async function inspectGuiSupplementalOperations(referenceName = 'reference-smoke.md', expectedContinuationAvailable = true,
+  inspectToggle = inspectPromptInspectionToggle) {
   const find = (selector) => {
     const element = document.querySelector(selector);
     if (!element) throw new Error('Missing smoke control: ' + selector);
@@ -17,12 +44,8 @@ export async function inspectGuiSupplementalOperations(referenceName = 'referenc
   const draft = input.value;
   const focus = document.activeElement;
   const hash = location.hash;
-  const referenceDetails = find('#reference-tools-details');
-  const referenceOpen = referenceDetails.open;
   const recent = find('#recent-sessions-details');
   const recentOpen = recent.open;
-  const inspection = find('#prompt-inspection-enabled');
-  const inspectionChecked = inspection.checked;
   const results = {};
   const click = (selector) => {
     const element = find(selector);
@@ -45,9 +68,7 @@ export async function inspectGuiSupplementalOperations(referenceName = 'referenc
     results.emojiOpened = find('#emoji-picker-dialog').open;
     click('#emoji-picker-close');
     results.emojiClosed = !find('#emoji-picker-dialog').open;
-    window.__ataraxiaGuiSmokeSetChecked('#prompt-inspection-enabled', !inspectionChecked);
-    results.inspectionToggled = inspection.checked !== inspectionChecked;
-    window.__ataraxiaGuiSmokeSetChecked('#prompt-inspection-enabled', inspectionChecked);
+    results.inspectionToggled = await inspectToggle();
     const continuation = find('#continue-reporter');
     await waitFor(() => continuation.disabled === !expectedContinuationAvailable, 'continuation initial availability');
     const availabilityMatches = continuation.disabled === !expectedContinuationAvailable;
@@ -58,16 +79,13 @@ export async function inspectGuiSupplementalOperations(referenceName = 'referenc
     window.__ataraxiaGuiSmokeMarkInspected(continuation, 'continuation-availability',
       availabilityMatches && disabledWithDraft && continuation.disabled === !expectedContinuationAvailable);
     results.continuationAvailability = true;
-    click('#workspace-reference-pick');
+    click('#conversation-attachment-pick');
     await waitFor(() => find('#workspace-reference-list').textContent.includes(referenceName), 'reference');
     results.referenceSelected = true;
-    click('#workspace-image-pick');
     await waitFor(() => find('#workspace-media-attachment-list').textContent.includes('media-smoke.png'), 'image');
     results.imageSelected = true;
-    click('#workspace-audio-pick');
     await waitFor(() => find('#workspace-media-attachment-list').textContent.includes('media-smoke.wav'), 'audio');
     results.audioSelected = true;
-    if (!referenceDetails.open) click('#reference-tools-details > summary');
     click('#personal-memory-insert');
     await waitFor(() => find('#personal-memory-insert-dialog').open, 'memory dialog');
     click('#personal-memory-insert-cancel');
@@ -79,11 +97,7 @@ export async function inspectGuiSupplementalOperations(referenceName = 'referenc
       '#workspace-media-attachment-list [data-remove-workspace-media-path]']) {
       for (const button of [...document.querySelectorAll(selector)]) button.click();
     }
-    if (referenceDetails.open !== referenceOpen) referenceDetails.querySelector('summary').click();
     if (recent.open !== recentOpen) recent.querySelector('summary').click();
-    if (inspection.checked !== inspectionChecked && !inspection.disabled) {
-      window.__ataraxiaGuiSmokeSetChecked('#prompt-inspection-enabled', inspectionChecked);
-    }
     setDraft(draft);
     history.replaceState(null, '', location.pathname + location.search + hash);
     focus?.focus();

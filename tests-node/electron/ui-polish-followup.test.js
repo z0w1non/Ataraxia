@@ -28,9 +28,10 @@ test('プロジェクト行がhover面を所有し、子ボタンは透過、操
   has(css, /\.icon-button\.project-create-icon:hover\s*\{[^}]*background:\s*var\(--icon-hover/su);
 });
 
-test('textareaのfocus枠を廃止し、設定面を会話面と同じ背景tokenにする', () => {
+test('textareaのポインター操作枠を抑え、キーボード焦点と設定面の背景を保つ', () => {
   assert.doesNotMatch(css, /textarea:not\(:disabled\):focus/u);
-  has(css, /textarea:focus-visible\s*\{[^}]*outline:\s*0/su);
+  has(css, /textarea\.ui-textarea:focus:not\(:focus-visible\)[^}]*\{[^}]*outline:\s*0/su);
+  has(css, /:focus-visible\s*\{[^}]*outline:\s*3px solid var\(--accent/su);
   has(css, /#settings-panel\s*\{[^}]*background:\s*var\(--surface,/su);
   has(css, /section\s*\{[^}]*background:\s*var\(--surface,/su);
 });

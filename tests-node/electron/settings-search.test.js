@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { requireSettingsSearchSmoke, isStableSearchLayout } from '../../src/electron/gui-smoke-settings-search.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolveSettingsSearchGroup, resolveSettingsSearchGroups, resolveSettingsSearchTarget, connectSettingsSearch, scheduleSettingsFrame, connectSettingsSearchInset } from '../../src/electron/settings-search.js';
@@ -511,6 +512,26 @@ test('設定検索は実画面の文書scrollportへ復元規則を接続する'
   }
 });
 
+test('検索解除時は検索開始前の設定タブへ戻してからスクロールを復元する', () => {
+  let handler;
+  let page = 'display';
+  const input = { value: '', addEventListener: (_name, callback) => { handler = callback; } };
+  const status = { textContent: '' };
+  const scrollContainer = { scrollTop: 275 };
+  const groups = { model: { open: false, scrollIntoView() { scrollContainer.scrollTop = 900; } } };
+  const restored = [];
+  connectSettingsSearch({ input, status, groups, scrollContainer,
+    getNavigationState: () => page,
+    restoreNavigationState: (previous) => { page = previous; restored.push(previous); },
+    onGroupSelected: () => { page = 'model-connection'; } });
+  input.value = 'モデル'; handler();
+  assert.equal(page, 'model-connection');
+  input.value = ''; handler();
+  assert.equal(page, 'display');
+  assert.deepEqual(restored, ['display']);
+  assert.equal(scrollContainer.scrollTop, 275);
+});
+
 test('検索配置smokeは日本語接続先とTokenizerの実control矩形を測る', () => {
   const main = settingsSearchSmokeScript;
   assert.match(main, /name: 'active-connection-profile', query: 'ローカル接続プロファイル', target: 'model', control: 'model-profile-select'/u,
@@ -563,4 +584,17 @@ test('検索結果の通知は指定されたロケールの翻訳関数を通�
   input.value = 'unknown';
   handler();
   assert.equal(status.textContent, 'EN:該当する設定がありません。');
+});
+
+test('設定検索の失敗には未達の検査名を返す', () => {
+  assert.throws(() => requireSettingsSearchSmoke({ available: true }), /settingsSearchLayoutValid/u);
+});
+
+test('検索描画の安定判定はスクロール・寸法・表示領域の変更を検出する', () => {
+  const sample = { top: 10, height: 1000, width: 800, viewport: 600 };
+  assert.equal(isStableSearchLayout(sample, { ...sample, top: 10.4 }), true);
+  for (const change of [{ top: 12 }, { height: 1001 }, { width: 801 }, { viewport: 601 }]) {
+    assert.equal(isStableSearchLayout(sample, { ...sample, ...change }), false);
+  }
+  assert.equal(isStableSearchLayout(null, sample), false);
 });

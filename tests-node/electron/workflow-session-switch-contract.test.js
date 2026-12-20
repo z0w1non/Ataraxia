@@ -18,8 +18,13 @@ test('実行中Sessionから移動しても新しいComposerや会話表示を�
     '実行中の依頼本文を未送信下書きとして別Sessionへ持ち越さないでください');
   assert.match(submit, /if\s*\(isSelectedSession\(submittedSession\)\)\s*renderConversation\(result\.conversation\)/u,
     '完了結果を送信元Sessionが選択中の場合だけ描画してください');
-  assert.match(submit, /if\s*\(isSelectedSession\(submittedSession\)\)\s*\{[\s\S]*?if\s*\(!regeneration\s*&&\s*conversationRequest\.value === body\)\s*\{\s*conversationRequest\.value\s*=\s*''/u,
-    '別SessionのComposer下書きと再生成元の依頼文を完了処理で消さないでください');
+  assert.match(submit, /if \(!regeneration && !queuedItem && !continueReporter && conversationRequest\.value === body\) \{\s*conversationRequest\.value = ''/u,
+    '送信時に一致する通常依頼だけを消してください');
+  assert.ok(submit.indexOf("conversationRequest.value = ''") >= 0
+    && submit.indexOf("conversationRequest.value = ''") < submit.indexOf('await window.ataraxia.conversation.runWorkflow('),
+    'ワークフローの非同期処理より先に入力を空にしてください');
+  assert.match(submit, /if \(isSelectedSession\(submittedSession\)\) \{\s*if \(retry && conversationRequest\.value === body\) \{\s*conversationRequest\.value = ''/u,
+    '完了時は送信元Sessionの再試行本文だけを消してください');
   assert.match(submit, /conversation\.get\(submittedSession\.projectName, submittedSession\.id\)/u,
     '失敗時の会話再読込で現在選択中の別Sessionを参照しないでください');
   assert.match(submit, /else if\s*\(!sessionDraftStore\.get\(submittedSession\.projectName, submittedSession\.id\)\.trim\(\)\)\s*\{\s*sessionDraftStore\.set\(submittedSession\.projectName, submittedSession\.id, continueReporter \? '' : body\)/u,

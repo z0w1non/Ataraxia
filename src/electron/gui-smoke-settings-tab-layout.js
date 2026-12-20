@@ -47,23 +47,44 @@ export function summarizeSettingsLayoutFailures(variants) {
   }));
 }
 
+// 配置検査ではテーマを外側で切り替え、各テーマ内で拡大率を巡回する。
+export async function inspectGroupedSettingsVariants({ getTheme, setTheme, getZoom, setZoom, inspect }) {
+  const originalTheme = await getTheme();
+  const originalZoom = getZoom();
+  const variants = [];
+  try {
+    for (const theme of ['light', 'dark']) {
+      await setTheme(theme);
+      for (const zoom of [1, 2]) {
+        await setZoom(zoom);
+        const { viewport, layout } = await inspect();
+        variants.push({ theme, zoom, viewport, layout });
+      }
+    }
+    return variants;
+  } finally {
+    try { await setZoom(originalZoom); }
+    finally { await setTheme(originalTheme); }
+  }
+}
+
 // 実際のテーマ属性を一時変更し、保存値には触れずに配置を測る。
 export async function inspectSettingsThemeLayouts(inspectLayout, overlaps, zoom) {
   const root = document.documentElement;
   const original = root.dataset.theme;
   const variants = [];
-  const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   try {
     for (const theme of ['light', 'dark']) {
       root.dataset.theme = theme;
-      await frame();
+      // 非表示ウィンドウでも計算済みの配置を取得する。
+      root.getBoundingClientRect();
       const layout = await inspectLayout(overlaps);
       variants.push({ theme: root.dataset.theme, zoom, viewport: { width: innerWidth, height: innerHeight }, layout });
     }
   } finally {
     if (original === undefined) delete root.dataset.theme;
     else root.dataset.theme = original;
-    await frame();
+    root.getBoundingClientRect();
   }
   return variants;
 }
@@ -78,17 +99,26 @@ export async function inspectSettingsLayoutVariants(window) {
     if (wasHidden) document.querySelector('#settings-view-toggle').click();
     return wasHidden;
   })()`, true);
-  const variants = [];
   try {
     window.setSize(902, 604);
-    for (const factor of [1, 2]) {
-      contents.setZoomFactor(factor);
-      await contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
-      const samples = await contents.executeJavaScript(
-        `(${inspectSettingsThemeLayouts.toString()})((${inspectSettingsTabLayout.toString()}), (${settingsRectanglesOverlap.toString()}), ${factor})`, true);
-      variants.push(...samples);
-    }
-    return variants;
+    return await inspectGroupedSettingsVariants({
+      getTheme: () => contents.executeJavaScript('document.documentElement.dataset.theme ?? null', true),
+      setTheme: (theme) => contents.executeJavaScript(`(() => {
+        const root = document.documentElement;
+        if (${JSON.stringify(theme)} === null) delete root.dataset.theme;
+        else root.dataset.theme = ${JSON.stringify(theme)};
+        root.getBoundingClientRect();
+      })()`, true),
+      getZoom: () => contents.getZoomFactor(),
+      setZoom: async (factor) => {
+        contents.setZoomFactor(factor);
+        await contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
+      },
+      inspect: () => contents.executeJavaScript(`(async () => ({
+        layout: await (${inspectSettingsTabLayout.toString()})((${settingsRectanglesOverlap.toString()})),
+        viewport: { width: innerWidth, height: innerHeight }
+      }))()`, true),
+    });
   } finally {
     contents.setZoomFactor(zoom);
     window.setBounds(bounds);
@@ -116,18 +146,17 @@ export async function inspectSettingsTabLayout(overlaps) {
   const scrollTop = scrollport.scrollTop;
   const scrollLeft = scrollport.scrollLeft;
   const disclosures = [...panel.querySelectorAll('details')].map((detail) => ({ detail, open: detail.open }));
-  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
   const pages = [];
   try {
     for (const tab of tabs) {
       tab.click();
-      await frame();
       const id = tab.dataset.settingsPage;
       const page = [...panel.querySelectorAll('[data-settings-content]')].find((item) => item.dataset.settingsContent === id);
+      if (!page || page.hidden || tab.getAttribute('aria-selected') !== 'true') throw new Error('Settings tab did not activate.');
       for (const detail of page?.querySelectorAll('details') ?? []) {
         if (!detail.open) detail.querySelector(':scope > summary')?.click();
       }
-      await frame();
+      page.getBoundingClientRect();
       const controls = [];
       const textNodes = [];
       const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
@@ -183,9 +212,9 @@ export async function inspectSettingsTabLayout(overlaps) {
       if (detail.open !== open) detail.querySelector(':scope > summary')?.click();
     }
     original.click();
-    await frame();
+    panel.getBoundingClientRect();
     scrollport.scrollTo({ top: scrollTop, left: scrollLeft, behavior: 'instant' });
-    await frame();
+    scrollport.getBoundingClientRect();
   }
   return { pages, restored: original.getAttribute('aria-selected') === 'true'
     && disclosures.every(({ detail, open }) => detail.open === open)

@@ -1,6 +1,63 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { collectRelativeModuleSpecifiers, collectRelativeFileUrlReferences, collectHtmlAssetReferences, collectCssAssetReferences, resolveLocalAssetPath, resolveLocalModulePath } from './source-dependency-audit.js';
+
+export function describeTestSelection(mappedTests, dependentTests) {
+  const mapped = new Set(mappedTests);
+  const dependent = new Set(dependentTests);
+  return [...new Set([...mapped, ...dependent])].sort().map((file) => ({
+    file, reasons: [...(mapped.has(file) ? ['明示対応'] : []), ...(dependent.has(file) ? ['逆依存'] : [])],
+  }));
+}
+
+export function assessTestSelection({ selected, expected, inventoryCount }) {
+  const files = new Set(selected);
+  const missing = [...new Set(expected)].filter((file) => !files.has(file)).sort();
+  return { selected_count: files.size, inventory_count: inventoryCount, missing, passed: missing.length === 0 };
+}
+
+export function dependencyCacheKey({ sources, changedPaths }) {
+  const hash = createHash('sha256').update('ataraxia-dependency-selection-v1\n');
+  for (const [file, source] of [...sources].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    hash.update(JSON.stringify([file, source])).update('\n');
+  }
+  return hash.update(JSON.stringify([...new Set(changedPaths)].sort())).digest('hex');
+}
+
+function selectionDigest(key, files) {
+  return createHash('sha256').update(JSON.stringify([key, files])).digest('hex');
+}
+
+export async function findDependentTestsWithCache({ sources, changedPaths, cache }) {
+  const key = dependencyCacheKey({ sources, changedPaths });
+  let saved;
+  try { saved = await cache.read(); } catch { /* 再解析する */ }
+  if (saved?.key === key && Array.isArray(saved.files)
+      && saved.files.every((file) => typeof file === 'string' && file.endsWith('.test.js')
+        && sources.has(`tests-node/${file}`))
+      && saved.digest === selectionDigest(key, saved.files)) {
+    return { files: saved.files, cacheHit: true };
+  }
+  const files = findDependentTests({ sources, changedPaths });
+  try { await cache.write({ key, files, digest: selectionDigest(key, files) }); } catch { /* キャッシュは任意 */ }
+  return { files, cacheHit: false };
+}
+
+export function createDependencySelectionCache(repositoryRoot) {
+  const directory = path.join(repositoryRoot, 'node_modules', '.cache', 'ataraxia');
+  const file = path.join(directory, 'dependency-selection.json');
+  return {
+    async read() { return JSON.parse(await readFile(file, 'utf8')); },
+    async write(entry) {
+      await mkdir(directory, { recursive: true });
+      const temporary = path.join(directory, `dependency-selection-${randomUUID()}.tmp`);
+      await writeFile(temporary, JSON.stringify(entry), { flag: 'wx' });
+      try { await rename(temporary, file); }
+      finally { await rm(temporary, { force: true }); }
+    },
+  };
+}
 
 // 補間がファイル名だけの場合、固定されたディレクトリ内を保守的に選ぶ。
 function collectDynamicUrlReferences(file, source, available) {
@@ -29,6 +86,20 @@ function collectDynamicUrlReferences(file, source, available) {
         references.push(candidate);
       }
     }
+  }
+  return references;
+}
+
+// ディレクトリ列挙による検査は、直下の追加・変更・削除にも依存する。
+function collectDirectoryReadReferences(file, source, available) {
+  const references = [];
+  const declarations = /\b(?:const|let|var)\s+([\w$]+)\s*=\s*fileURLToPath\s*\(\s*new\s+URL\s*\(\s*(['"])(\.{1,2}\/[^'"]*\/)\2\s*,\s*import\.meta\.url\s*\)\s*\)/gu;
+  for (const [, variable, , reference] of source.matchAll(declarations)) {
+    const escaped = variable.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    if (!new RegExp(`\\breaddir(?:Sync)?\\s*\\(\\s*${escaped}\\s*[,)]`, 'u').test(source)) continue;
+    const directory = path.posix.normalize(path.posix.join(path.posix.dirname(file), reference)).replace(/\/$/u, '');
+    if (directory === '..' || directory.startsWith('../') || path.posix.isAbsolute(directory)) continue;
+    for (const candidate of available) if (path.posix.dirname(candidate) === directory) references.push(candidate);
   }
   return references;
 }
@@ -105,6 +176,7 @@ export function findDependentTests({ sources, changedPaths }) {
       ...collectRelativeModuleSpecifiers(source).map((specifier) => resolveLocalModulePath(file, specifier, available)),
       ...collectRelativeFileUrlReferences(source).map((reference) => resolveLocalAssetPath(file, reference, available)),
       ...collectDynamicUrlReferences(file, source, available),
+      ...collectDirectoryReadReferences(file, source, available),
       ...collectRepositoryRootReferences(file, source, available),
     ];
     for (const dependency of dependencies) {

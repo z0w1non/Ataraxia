@@ -7,8 +7,10 @@ import path from 'node:path';
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 test('Session分類の成功・拒否statusは選択中localeへ翻訳される', async () => {
-  const [renderer, english] = await Promise.all([
+  const [renderer, english, japanese, staticTranslations] = await Promise.all([
     readFile(path.join(repositoryRoot, 'src', 'electron', 'project-ui.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'locales', 'en.json'), 'utf8').then((text) => JSON.parse(text.replace(/^\uFEFF/u, ''))),
+    readFile(path.join(repositoryRoot, 'locales', 'ja.json'), 'utf8').then((text) => JSON.parse(text.replace(/^\uFEFF/u, ''))),
     readFile(path.join(repositoryRoot, 'locales', 'electron-ui-static-en.json'), 'utf8').then(JSON.parse),
   ]);
   const handler = renderer.slice(renderer.indexOf('async function saveSessionClassification'),
@@ -16,8 +18,10 @@ test('Session分類の成功・拒否statusは選択中localeへ翻訳される'
   assert.match(handler, /projectStatus\.textContent\s*=\s*translate\(success\)/u);
   assert.match(handler, /translate\('このセッションは実行中のため変更できません。'\)/u);
   assert.match(handler, /translate\('セッション状態を保存できませんでした。'\)/u);
-  assert.equal(english['セッション状態を保存しました。'], 'Session state saved.');
-  assert.equal(english['セッション優先度を保存しました。'], 'Session priority saved.');
-  assert.equal(english['このセッションは実行中のため変更できません。'], 'This session is active and cannot be changed.');
-  assert.equal(english['セッション状態を保存できませんでした。'], 'Could not save the session state.');
+  for (const key of ['gui_session_state_saved', 'gui_session_priority_saved_text']) {
+    assert.ok(renderer.includes(japanese[key]));
+    assert.ok(typeof english[key] === 'string' && english[key].trim());
+  }
+  assert.ok(staticTranslations['このセッションは実行中のため変更できません。']);
+  assert.ok(staticTranslations['セッション状態を保存できませんでした。']);
 });

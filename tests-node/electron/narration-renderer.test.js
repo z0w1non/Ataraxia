@@ -7,6 +7,22 @@ import { createChromiumNarrationAdapter } from '../../src/electron/narration-ren
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+test('読み上げ状態は開始待ち・再生・終了と古い終了イベントを区別する', async () => {
+  const states = [];
+  const utterances = [];
+  const adapter = createChromiumNarrationAdapter({
+    synthesis: { cancel() {}, speak: (utterance) => utterances.push(utterance) },
+    Utterance: class { constructor(text) { this.text = text; } },
+    onStateChange: (state) => states.push(state),
+  });
+  await adapter.speak('最初');
+  await adapter.speak('次');
+  utterances[0].onend();
+  assert.equal(states.at(-1), 'speaking');
+  utterances[1].onend();
+  assert.deepEqual(states, ['starting', 'speaking', 'starting', 'speaking', 'idle']);
+});
+
 test('Chromium narration adapter cancels active speech before speaking and supports stop', async () => {
   const calls = [];
   class Utterance { constructor(text) { this.text = text; } }

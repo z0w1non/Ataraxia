@@ -11,13 +11,30 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
   let displayedMessage = '';
   let hovered = false;
   let focused = false;
+  const originalParent = container?.parentElement;
+  let modalHost;
   const previousSourceText = new WeakMap();
-  const sourceTimers = new WeakMap();
+  const sourceTimers = new Map();
+  const restoreHost = () => {
+    if (!modalHost) return;
+    if (container.matches?.(':popover-open')) container.hidePopover();
+    container.removeAttribute('popover');
+    originalParent?.append(container);
+    modalHost = undefined;
+  };
   const showToast = (message) => {
+    const dialog = document.querySelector?.('dialog:modal');
+    if (container && dialog && originalParent && container.showPopover && modalHost !== dialog) {
+      restoreHost();
+      dialog.append(container);
+      container.setAttribute('popover', 'manual');
+      modalHost = dialog;
+    } else if (!dialog) restoreHost();
     displayedMessage = message;
     element.textContent = message;
     element.hidden = false;
     if (container) container.hidden = false;
+    if (modalHost && !container.matches(':popover-open')) container.showPopover();
     if (timer !== undefined) clearTimer(timer);
     timer = hovered || focused ? undefined : setTimer(dismiss, durationMs);
   };
@@ -30,6 +47,7 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
     element.textContent = '';
     element.hidden = true;
     if (container) container.hidden = true;
+    restoreHost();
   };
   const pause = () => { if (timer !== undefined) clearTimer(timer); timer = undefined; };
   const resume = () => { if (displayedMessage && !hovered && !focused) { pause(); timer = setTimer(dismiss, durationMs); } };
@@ -64,18 +82,21 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
     const collect = (node) => {
       const target = node?.nodeType === 1 ? node : node?.parentElement;
       if (!target) return;
-      const ancestor = target.closest?.('[role="status"]');
+      const ancestor = target.closest?.('[role="status"], [role="alert"]');
       if (ancestor) changedStatuses.add(ancestor);
-      if (target.matches?.('[role="status"]')) changedStatuses.add(target);
-      for (const descendant of target.querySelectorAll?.('[role="status"]') ?? []) changedStatuses.add(descendant);
     };
     for (const record of records) {
       if (element === record.target || element.contains(record.target)) continue;
       collect(record.target);
-      for (const node of record.addedNodes ?? []) collect(node);
+      for (const node of record.addedNodes ?? []) {
+        collect(node);
+        for (const status of node.querySelectorAll?.('[role="status"], [role="alert"]') ?? []) changedStatuses.add(status);
+      }
     }
     for (const status of changedStatuses) {
-      if (status === element || status.closest('dialog') || status.dataset.persistentStatus === 'true') continue;
+      if (status === element || container?.contains(status) || status.dataset.persistentStatus === 'true') continue;
+      const dialog = status.closest('dialog');
+      if (dialog && !dialog.open) continue;
       const message = status.textContent.trim();
       if (!message) {
         previousSourceText.delete(status);
@@ -93,13 +114,19 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
       showToast(message);
     }
   });
-  for (const status of document.querySelectorAll('[role="status"]')) {
+  for (const status of document.querySelectorAll('[role="status"], [role="alert"]')) {
     previousSourceText.set(status, status.textContent.trim());
   }
   observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+  const onDialogClose = (event) => { if (event.target === modalHost) dismiss(); };
+  document.addEventListener?.('close', onDialogClose, true);
   dismiss();
   return Object.freeze({ dismiss, dispose() {
     pause();
+    restoreHost();
+    for (const sourceTimer of sourceTimers.values()) clearTimer(sourceTimer);
+    sourceTimers.clear();
+    document.removeEventListener?.('close', onDialogClose, true);
     observer.disconnect();
     if (copyButton) {
       container.removeEventListener('pointerenter', enter);

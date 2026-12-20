@@ -1,0 +1,228 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdir, readFile, realpath, readdir, rmdir, unlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { writePerformanceRecord, readPerformanceRecords } from './test-performance-store.js';
+import performanceReporter, { createSlowCaseIdentifier } from './node-test-performance-reporter.js';
+import { summarizeTapFailures } from '../tap-failure-summary.js';
+import { summarizeDurations, systemBusyFraction, assessPerformanceHistory, summarizeCaseEvents, extractGuiPerformance, extractGuiDetailPerformance, buildPerformanceReport, createTestPhaseRecorder } from './test-performance-observation.js';
+
+test('GUI詳細記録は成功と失敗の両方から許可された数値と段階だけを抽出する', () => {
+  const details = [{ parent: 'conversation', stage: 'paging', elapsed_ms: 12, cpu_us: 3, rss_bytes: 99, text: '秘密' },
+    { parent: '../secret', stage: 'bad', elapsed_ms: 1 }];
+  const expected = [{ parent: 'conversation', stage: 'paging', elapsed_ms: 12, cpu_us: 3, rss_bytes: 99 }];
+  assert.deepEqual(extractGuiDetailPerformance('ATARAXIA_HIDDEN_UI_RESULT:' + JSON.stringify({ detailTimings: details })), expected);
+  assert.deepEqual(extractGuiDetailPerformance('ATARAXIA_HIDDEN_UI_DETAILS:' + JSON.stringify(details)), expected);
+  assert.deepEqual(extractGuiDetailPerformance('ATARAXIA_HIDDEN_UI_DETAILS:{bad'), []);
+});
+import { parseWindowsResourceProfile, summarizeResourceProfiles, resourceProfileFingerprint } from './windows-resource-profile.js';
+
+test('資源計測の指紋は静的資産の変更と削除を識別し順序に依存しない', () => {
+  const entries = [['configs/a.json', Buffer.from('a')], ['assets/b.svg', Buffer.from('b')]];
+  const hash = (files) => resourceProfileFingerprint('source', files);
+  assert.equal(hash(entries), hash(entries.toReversed()));
+  assert.notEqual(hash(entries), hash(entries.slice(1)));
+  assert.notEqual(hash(entries), hash([entries[0], ['assets/b.svg', Buffer.from('changed')]]));
+  assert.notEqual(hash(entries), resourceProfileFingerprint('other', entries));
+});
+
+test('Windows資源計測は固定suiteを所有領域のネイティブ補助から実行して清掃する', async () => {
+  const source = await readFile(new URL('../../scripts/profile-test-resources.js', import.meta.url), 'utf8');
+  assert.match(source, /spawnSync\(executable, \[process\.execPath, suite, root\]/u);
+  assert.match(source, /await realpath\(directory\) !== directory/u);
+  assert.match(source, /await readFile\(marker, 'utf8'\) !== id/u);
+  assert.match(source, /info\.isSymbolicLink\(\) \|\| info\.nlink !== 1/u);
+});
+
+const context = { suite: 'all:regular', node: 'v22', platform: 'win32', mode: 'full', cache_state: 'warm' };
+const run = (elapsed, busy = 0.3, overrides = {}) => ({
+  schema_version: 1, context, status: 'passed', elapsed_ms: elapsed,
+  system_busy_fraction: busy, files: [{ file: 'a.test.js', elapsed_ms: elapsed, passed: true }], ...overrides,
+});
+const runs = (elapsed, busy) => Array.from({ length: 5 }, () => run(elapsed, busy));
+
+test('Windows資源記録は欠測と不正値を拒否し計測範囲を保持する', () => {
+  const sample = { exit_code: 0, elapsed_ms: 100, cpu_us: 50, peak_working_set_bytes: 200,
+    read_bytes: 10, write_bytes: 20, read_ops: 1, write_ops: 2, samples: 3 };
+  assert.deepEqual(parseWindowsResourceProfile('RESOURCE_PROFILE:' + JSON.stringify(sample)), sample);
+  assert.equal(parseWindowsResourceProfile('RESOURCE_PROFILE:{bad'), null);
+  assert.equal(parseWindowsResourceProfile('RESOURCE_PROFILE:' + JSON.stringify({ ...sample, cpu_us: null })), null);
+  assert.equal(summarizeResourceProfiles([sample, { ...sample, exit_code: 1 }]).count, 1);
+  assert.equal(summarizeResourceProfiles([sample]).metrics.read_bytes.p50, 10);
+});
+
+test('実行段階の時間は重複せず未実行の段階を加算しない', () => {
+  let time = 10;
+  const recorder = createTestPhaseRecorder(() => time);
+  time = 15;
+  recorder.mark('selection');
+  time = 27;
+  recorder.mark('execution');
+  time = 30;
+  assert.deepEqual(recorder.mark('reporting'), { stage: 'reporting', elapsed_ms: 3 });
+  assert.deepEqual(recorder.snapshot(), [
+    { stage: 'selection', elapsed_ms: 5 }, { stage: 'execution', elapsed_ms: 12 },
+    { stage: 'reporting', elapsed_ms: 3 },
+  ]);
+  assert.throws(() => recorder.mark('selection'));
+});
+
+test('遅いケースの識別子は上位候補だけ生成し同時間は先のケースを保持する', () => {
+  const hashed = [];
+  const identify = createSlowCaseIdentifier({ limit: 2, normalizeFile: (file) => file === 'valid' ? file : null,
+    digest: (name) => { hashed.push(name); return name; } });
+  const event = (name, duration_ms, file = 'valid', line = 1) => ({ name, file, line, details: { duration_ms } });
+  assert.equal(identify(event('first', 10)), 'first');
+  assert.equal(identify(event('second', 20)), 'second');
+  assert.equal(identify(event('invalid', 100, 'outside')), null);
+  assert.equal(identify(event('missing-line', 100, 'valid', 0)), null);
+  assert.equal(identify(event('tie', 10)), null);
+  assert.equal(identify(event('slow', 30)), 'slow');
+  assert.equal(identify(event('fast', 2)), null);
+  assert.deepEqual(hashed, ['first', 'second', 'slow']);
+});
+
+test('時間分布は空集合と外れ値を区別し元の値を変更しない', () => {
+  const values = [100, 10, 20, 30, 40];
+  assert.deepEqual(summarizeDurations(values), { count: 5, p50: 30, p90: 76, p95: 88, max: 100 });
+  assert.deepEqual(values, [100, 10, 20, 30, 40]);
+  assert.equal(summarizeDurations([]).p50, null);
+  assert.throws(() => summarizeDurations([NaN]));
+});
+
+test('システムCPU差分は参考値とし欠測や逆行を未知にする', () => {
+  assert.equal(systemBusyFraction({ idle: 10, total: 100 }, { idle: 30, total: 140 }), 0.5);
+  assert.equal(systemBusyFraction(null, null), null);
+  assert.equal(systemBusyFraction({ idle: 10, total: 100 }, { idle: 9, total: 110 }), null);
+});
+
+test('回帰は条件一致と十分な低混雑標本を要求し失敗を隠さない', () => {
+  assert.equal(assessPerformanceHistory(runs(100), runs(400)).status, '増加候補');
+  assert.equal(assessPerformanceHistory(runs(100), runs(100)).status, '変化なし');
+  assert.equal(assessPerformanceHistory(runs(100), runs(400, 0.95)).status, '保留');
+  assert.equal(assessPerformanceHistory(runs(100), runs(400, null)).status, '保留');
+  assert.equal(assessPerformanceHistory(runs(100), [run(400)]).status, '保留');
+  assert.equal(assessPerformanceHistory(runs(100), runs(400).map((r) => ({ ...r, status: 'timeout' }))).status, '保留');
+  assert.equal(assessPerformanceHistory(runs(100), runs(400).map((r) => ({ ...r, context: { ...context, node: 'v24' } }))).status, '保留');
+  assert.equal(assessPerformanceHistory(runs(100), runs(400).map((r) => ({ ...r, files: [] }))).status, '保留');
+  assert.equal(assessPerformanceHistory(runs(100).map((r) => ({ ...r, context: { ...context, cache_state: 'unknown' } })),
+    runs(400).map((r) => ({ ...r, context: { ...context, cache_state: 'unknown' } }))).status, '保留');
+});
+
+test('ケース集計は失敗を含め名前や本文を保存せずファイル単位にまとめる', () => {
+  const result = summarizeCaseEvents([
+    { type: 'test:pass', data: { file: 'a.test.js', name: '秘密', details: { duration_ms: 10 } } },
+    { type: 'test:fail', data: { file: 'a.test.js', name: '秘密', details: { duration_ms: 20 } } },
+    { type: 'test:pass', data: { file: 'b.test.js', details: { type: 'suite', duration_ms: 50 } } },
+  ], (file) => file);
+  assert.equal(result.cases.count, 2);
+  assert.equal(result.files[0].file, 'a.test.js');
+  assert.equal(result.files[0].failed, 1);
+  assert.equal(JSON.stringify(result).includes('秘密'), false);
+});
+
+test('遅いケースは本文を含めずソース位置と識別子で調査できる', () => {
+  const result = summarizeCaseEvents([
+    { type: 'test:pass', data: { file: 'a.test.js', name: '秘密', line: 12, column: 3, case_id: 'abc',
+      details: { duration_ms: 45 } } },
+  ], (file) => file);
+  assert.deepEqual(result.slow_cases, [{ file: 'a.test.js', line: 12, column: 3, case_id: 'abc', elapsed_ms: 45, passed: true }]);
+  assert.equal(JSON.stringify(result).includes('秘密'), false);
+});
+
+test('GUI時間は既知の結果から数値と段階だけを抽出し失敗時の部分記録も残す', () => {
+  const output = 'ATARAXIA_HIDDEN_UI_RESULT:{"stageTimings":[{"stage":"settings","elapsed_ms":12,"cpu_us":5,"rss_bytes":99,"text":"秘密"}]}';
+  assert.deepEqual(extractGuiPerformance(output), [{ stage: 'settings', elapsed_ms: 12, cpu_us: 5, rss_bytes: 99 }]);
+  assert.deepEqual(extractGuiPerformance('ATARAXIA_HIDDEN_UI_TIMING:[{"stage":"project","elapsed_ms":3}]'),
+    [{ stage: 'project', elapsed_ms: 3, cpu_us: null, rss_bytes: null }]);
+  assert.deepEqual(extractGuiPerformance('ATARAXIA_FOCUSED_GUI_RESULT:{bad'), []);
+  assert.deepEqual(extractGuiPerformance('ATARAXIA_FOCUSED_GUI_RESULT:{"stages":[{"stage":"../secret","elapsed_ms":2}]}'), []);
+});
+
+test('継続報告は失敗を数え、条件別に分け、観測不足を明示する', () => {
+  const report = buildPerformanceReport([...runs(100), run(500, 0.9, { status: 'timeout' }),
+    run(20, 0.2, { context: { ...context, node: 'v24' } })]);
+  assert.equal(report.groups.length, 2);
+  assert.equal(report.groups[0].statuses.timeout, 1);
+  assert.equal(report.groups[0].duration_ms.count, 5);
+  assert.equal(report.groups[0].comparison.status, '保留');
+  assert.equal(report.groups[0].slow_files[0].file, 'a.test.js');
+});
+
+test('空のチェックアウトでも専用記録先を作り所有マーカーを検証する', async () => {
+  const parent = await realpath(os.tmpdir());
+  const id = randomUUID();
+  const root = path.join(parent, 'ataraxia-test-performance-' + id);
+  await mkdir(root);
+  const marker = path.join(root, '.test-owner');
+  await writeFile(marker, id, { flag: 'wx' });
+  try {
+    const recordId = await writePerformanceRecord(root, { ...run(100), recorded_at: new Date().toISOString() });
+    const stored = JSON.parse(await readFile(path.join(root, 'runtime', 'test-performance', 'run-' + recordId + '.json'), 'utf8'));
+    assert.equal(stored.id, recordId);
+    assert.equal(stored.owner, 'ataraxia-test-performance-v1');
+    const history = await readPerformanceRecords(path.join(root, 'runtime', 'test-performance'));
+    assert.equal(history.invalid, 0);
+    assert.deepEqual(history.records.map((entry) => entry.id), [recordId]);
+  } finally {
+    assert.equal(await realpath(root), root);
+    assert.equal(await readFile(marker, 'utf8'), id);
+    const directory = path.join(root, 'runtime', 'test-performance');
+    for (const candidate of [path.join(root, 'runtime'), directory]) {
+      try {
+        const info = await lstat(candidate);
+        assert.ok(info.isDirectory() && !info.isSymbolicLink()
+          && !(typeof info.attributes === 'number' && (info.attributes & 0x400)));
+        assert.equal(await realpath(candidate), candidate);
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    let entries = [];
+    try { entries = await readdir(directory); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    for (const name of entries) {
+      const target = path.join(directory, name);
+      const info = await lstat(target);
+      assert.ok(info.isFile() && !info.isSymbolicLink() && info.nlink === 1);
+      assert.ok(name === '.owner' || /^run-[0-9a-f-]{36}\.json$/u.test(name));
+      await unlink(target);
+    }
+    try { await rmdir(directory); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    try { await rmdir(path.join(root, 'runtime')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    await unlink(marker);
+    await rmdir(root);
+  }
+});
+
+test('通常報告は成功の個別出力を省き失敗位置と件数を保持する', async () => {
+  async function* events() {
+    yield { type: 'test:pass', data: { file: 'tests-node/a.test.js', name: '成功の詳細', details: { duration_ms: 2 } } };
+    yield { type: 'test:fail', data: { file: 'tests-node/a.test.js', name: '失敗', line: 12, column: 1,
+      details: { duration_ms: 3, error: new Error('原因') } } };
+    yield { type: 'test:summary', data: { success: false, counts: { tests: 2, passed: 1, failed: 1, skipped: 0 } } };
+  }
+  let output = '';
+  for await (const chunk of performanceReporter(events())) output += chunk;
+  assert.doesNotMatch(output, /成功の詳細/u);
+  assert.match(output, /^# tests 2$/mu);
+  assert.equal(summarizeTapFailures(output).count, 1);
+  assert.match(output, /a\.test\.js:12:1/u);
+});
+
+test('遅いケース上位の識別子と順序は全件識別時と一致する', async () => {
+  const cases = Array.from({ length: 80 }, (_, index) => ({
+    name: 'case-' + index, file: 'tests-node/a.test.js', line: index + 1,
+    details: { duration_ms: (index * 17) % 31 },
+  }));
+  async function* events() {
+    for (const data of cases) yield { type: 'test:pass', data };
+    yield { type: 'test:summary', data: { counts: { tests: 80, passed: 80, failed: 0, skipped: 0 } } };
+  }
+  let output = '';
+  for await (const chunk of performanceReporter(events())) output += chunk;
+  const result = JSON.parse(output.split('\n').find((line) => line.startsWith('# TEST_PERFORMANCE_CASES:'))
+    .slice('# TEST_PERFORMANCE_CASES:'.length));
+  const expected = [...cases].sort((a, b) => b.details.duration_ms - a.details.duration_ms).slice(0, 20)
+    .map(({ name }) => createHash('sha256').update(name).digest('hex').slice(0, 16));
+  assert.deepEqual(result.slow_cases.map(({ case_id }) => case_id), expected);
+});

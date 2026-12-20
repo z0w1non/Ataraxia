@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createMarkupElementIndex } from '../test-infrastructure/markup-element-index.js';
 
 const electronDirectory = fileURLToPath(new URL('../../src/electron/', import.meta.url));
 const html = await readFile(path.join(electronDirectory, 'index.html'), 'utf8');
@@ -14,22 +15,9 @@ const rendererSources = await Promise.all(rendererFiles.map(async (entry) => ({
   source: await readFile(path.join(electronDirectory, entry.name), 'utf8'),
 })));
 
+const htmlElementIndex = createMarkupElementIndex(html);
 function findOpenElementStack(markup, position) {
-  const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
-  const stack = [];
-  const tokenPattern = /<!--[\s\S]*?-->|<\/?([a-z][\w:-]*)\b[^>]*>/giu;
-  for (const match of markup.slice(0, position).matchAll(tokenPattern)) {
-    if (match[0].startsWith('<!--')) continue;
-    const tagName = match[1].toLowerCase();
-    if (match[0].startsWith('</')) {
-      const openIndex = stack.findLastIndex((entry) => entry.tagName === tagName);
-      if (openIndex >= 0) stack.splice(openIndex);
-      continue;
-    }
-    if (voidElements.has(tagName) || /\/\s*>$/u.test(match[0])) continue;
-    stack.push({ tagName, markup: match[0], end: match.index + match[0].length });
-  }
-  return stack;
+  return (markup === html ? htmlElementIndex : createMarkupElementIndex(markup))(position);
 }
 
 function findNearestOpenElement(markup, position, tagName) {
@@ -41,27 +29,49 @@ function findOwningForm(markup, position) {
   return form?.match(/\bid="([^"]+)"/iu)?.[1] ?? null;
 }
 
-function isShadowedByFunctionParameter(source, variable, listenerIndex) {
-  const escapedVariable = variable.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+const parameterRanges = new Map();
+const functionDeclarations = new Map();
+
+function getFunctionDeclarations(source) {
+  if (functionDeclarations.has(source)) return functionDeclarations.get(source);
   const declarations = [
     /\bfunction(?:\s+[\w$]+)?\s*\(([^)]*)\)\s*\{/gu,
     /\(([^)]*)\)\s*=>\s*\{/gu,
-    /(?:\basync\s+)?([\w$]+)\s*=>\s*\{/gu,
+    /(?<![\w$])(?:\basync\s+)?([\w$]+)\s*=>\s*\{/gu,
   ];
+  const found = [];
   for (const pattern of declarations) {
     for (const match of source.matchAll(pattern)) {
       const parameters = pattern === declarations[2] ? [match[1]] : match[1].split(',');
-      if (!parameters.some((parameter) => parameter.trim() === variable)) continue;
-      const bodyStart = match.index + match[0].length;
+      found.push({ parameters: parameters.map((parameter) => parameter.trim()), bodyStart: match.index + match[0].length });
+    }
+  }
+  functionDeclarations.set(source, found);
+  return found;
+}
+
+function getParameterRanges(source, variable) {
+  let variables = parameterRanges.get(source);
+  if (!variables) { variables = new Map(); parameterRanges.set(source, variables); }
+  if (variables.has(variable)) return variables.get(variable);
+  const ranges = [];
+  for (const { parameters, bodyStart } of getFunctionDeclarations(source)) {
+      if (!parameters.includes(variable)) continue;
       let depth = 1;
       let bodyEnd = bodyStart;
       for (; bodyEnd < source.length && depth > 0; bodyEnd += 1) {
         if (source[bodyEnd] === '{') depth += 1;
         if (source[bodyEnd] === '}') depth -= 1;
       }
-      if (listenerIndex >= bodyStart && listenerIndex < bodyEnd) return true;
-    }
+      ranges.push([bodyStart, bodyEnd]);
   }
+  variables.set(variable, ranges);
+  return ranges;
+}
+
+function isShadowedByFunctionParameter(source, variable, listenerIndex) {
+  const escapedVariable = variable.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  if (getParameterRanges(source, variable).some(([start, end]) => listenerIndex >= start && listenerIndex < end)) return true;
   const expressionArrow = new RegExp(`(?:\\basync\\s+)?${escapedVariable}\\s*=>\\s*\\(*\\s*${escapedVariable}\\.addEventListener\\(['\"]submit['\"]`, 'gu');
   for (const match of source.matchAll(expressionArrow)) {
     const listenerOffset = match[0].lastIndexOf(`${variable}.addEventListener`);
@@ -114,6 +124,7 @@ function isShadowedByBlockDeclaration(source, variable, bindingIndex, listenerIn
 function hasSubmitListenerForForm(formId, sources) {
   const bindingPattern = /(?:const|let|var)\s+([\w$]+)\s*=\s*[^;\n]*querySelector\(['"]#([^'"]+)['"]\)/gu;
   return sources.some(({ source }) => {
+    if (!source.includes(formId)) return false;
     const bindings = [...source.matchAll(bindingPattern)];
     return bindings.filter(([, , boundId]) => boundId === formId).some((binding) => {
       const [, variable] = binding;
@@ -135,15 +146,17 @@ function hasDirectInteractionListener(controlId, events, sources) {
   const escapedId = controlId.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const bindingPattern = new RegExp(`(?:const|let|var)\\s+([\\w$]+)\\s*=\\s*[^;\\n]*(?:querySelector\\(['"]#${escapedId}['"]\\)|getElementById\\(['"]${escapedId}['"]\\))`, 'gu');
   return sources.some(({ source }) => {
+    if (!source.includes(controlId)) return false;
     const directRegistration = events.some((eventName) => {
       const selectorPattern = new RegExp(`document\\.querySelector\\(['"]#${escapedId}['"]\\)\\.addEventListener\\(['"]${eventName}['"]`, 'u');
       const elementPattern = new RegExp(`document\\.getElementById\\(['"]${escapedId}['"]\\)\\.addEventListener\\(['"]${eventName}['"]`, 'u');
       return selectorPattern.test(source) || elementPattern.test(source);
     });
     if (directRegistration) return true;
-    return [...source.matchAll(bindingPattern)].some((binding) => {
+    const bindings = [...source.matchAll(bindingPattern)];
+    return bindings.some((binding) => {
     const [, variable] = binding;
-    const nextShadowedBinding = [...source.matchAll(bindingPattern)]
+    const nextShadowedBinding = bindings
       .find((candidate) => candidate.index > binding.index && candidate[1] === variable);
     const candidateSource = source.slice(binding.index, nextShadowedBinding?.index ?? source.length);
     for (const eventName of events) {
@@ -262,7 +275,10 @@ function hasActionHandlerUsingInputValue(control, sources) {
   const id = control.id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const bindingPattern = new RegExp(`(?:const|let|var)\\s+([\\w$]+)\\s*=\\s*[^;\\n]*(?:querySelector\\(['"]#${id}['"]\\)|getElementById\\(['"]${id}['"]\\))`, 'gu');
   return sources.some(({ source }) => {
+    if (!source.includes(control.id)) return false;
     const variables = [...source.matchAll(bindingPattern)].map(([, variable]) => variable);
+    const directValue = new RegExp(`document\\.querySelector\\(['"]#${id}['"]\\)\\.value\\b`, 'u');
+    if (!variables.some((variable) => source.includes(`${variable}.value`)) && !directValue.test(source)) return false;
     const listenerPattern = /\b[\w$]+\.addEventListener\(['"](?:click|submit)['"],\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>\s*\{/gu;
     for (const listener of source.matchAll(listenerPattern)) {
       let depth = 1;
@@ -380,6 +396,8 @@ test('submit操作の接続判定は所有form自身のsubmit listenerを要求�
     const bindForm = targetForm => { targetForm.addEventListener('submit', save); };` }];
   const shadowedArrowExpressionListener = [{ source: `const targetForm = document.querySelector('#target-form');
     const bindForm = targetForm => targetForm.addEventListener('submit', save);` }];
+  const shadowedDollarArrowListener = [{ source: `const $target = document.querySelector('#target-form');
+    const bindForm = $target => { $target.addEventListener('submit', save); };` }];
   assert.equal(hasSubmitListenerForForm('target-form', unrelatedListener), false,
     '別formのsubmit listenerやID文字列だけで誤接続判定しないでください');
   assert.equal(hasSubmitListenerForForm('target-form', shadowedListener), false,
@@ -390,6 +408,7 @@ test('submit操作の接続判定は所有form自身のsubmit listenerを要求�
     'arrow parameterで同名にshadowされたform listenerも誤接続判定しないでください');
   assert.equal(hasSubmitListenerForForm('target-form', shadowedArrowExpressionListener), false,
     'expression形式のarrow parameterでshadowされたlistenerも誤接続判定しないでください');
+  assert.equal(hasSubmitListenerForForm('target-form', shadowedDollarArrowListener), false);
   assert.equal(hasSubmitListenerForForm('target-form', correctlyBoundListener), true);
   assert.equal(findOwningForm(fixtureHtml, fixtureHtml.indexOf('<button')), 'target-form');
 });
@@ -449,6 +468,9 @@ test('静的GUI操作要素は個別Renderer、native disclosure、または所�
     && /control\.addEventListener\('change', async \(\) =>/u.test(projectUi)
     && /window\.ataraxia\.configuration\.set\(/u.test(projectUi);
   const unconnected = controls.filter((control) => {
+    if (control.id === 'media-caption-prompt'
+        && /mediaCaptionPrompt\.value/u.test(projectUi)
+        && /mediaCaptionRun\.addEventListener\('click'/u.test(projectUi)) return false;
     if (settingsTabsAreRouted && control.id.startsWith('settings-tab-')) return false;
     if (applicationConfigFieldsAreRouted && (control.id === 'gui-recent-sessions-max' || control.markup.includes('data-config-path='))) return false;
     const associatedForm = control.markup.match(/\bform="([^"]+)"/u)?.[1];
@@ -480,7 +502,6 @@ test('動的buttonの委譲操作は生成時data属性と実際の親click sele
     ['refine', 'refineRequestId', 'conversationList'],
     ['compare', 'compareModelsEntryIndex', 'conversationList'],
     ['readAloud', 'narrateEntryIndex', 'conversationList'],
-    ['stopReading', 'stopNarration', 'conversationList'],
     ['button', 'copyCodeBlocks', 'conversationList'],
     ['remove', 'removeReferencePath', 'workspaceReferenceList'],
   ];

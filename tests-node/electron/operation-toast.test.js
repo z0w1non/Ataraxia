@@ -1,6 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeOperationToast } from '../../src/electron/operation-toast.js';
+import { readFile } from 'node:fs/promises';
+
+test('会話の実行とメディアの通知は永続表示せず共通Toastへ送る', async () => {
+  const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
+  for (const id of ['workflow-status', 'media-tool-status', 'workspace-reference-status']) {
+    const tag = html.match(new RegExp(`<p id="${id}"[^>]*>`))?.[0];
+    assert.ok(tag);
+    assert.doesNotMatch(tag, /data-persistent-status/);
+    assert.match(tag, /role="status"/);
+  }
+});
+
+test('添付解除は参考文書と媒体の両方でゴミ箱と対象付き説明を使う', async () => {
+  const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+  for (const name of ['renderWorkspaceReferenceAttachments', 'renderWorkspaceMediaAttachments']) {
+    const body = source.split(`function ${name}()`)[1].split('\nfunction ')[0];
+    assert.match(body, /remove\.dataset\.icon = 'trash'/u);
+    assert.match(body, /remove\.dataset\.tooltip = /u);
+  }
+});
 
 test('共通Toastへ直接設定した操作結果も一定時間後に消える', () => {
   let observerCallback;

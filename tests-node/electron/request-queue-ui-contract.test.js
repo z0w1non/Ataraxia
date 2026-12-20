@@ -31,7 +31,7 @@ test('Composer queue UI exposes per-session add, edit, remove, and FIFO dispatch
 test('Running workflows keep only the request composer and queue controls available', () => {
   includesPattern(renderer, /conversationRequest\.disabled = false/u, 'The active Composer must accept the next request.');
   includesPattern(renderer, /conversationSubmit\.disabled = false/u, 'The queue action must stay enabled when capacity allows.');
-  includesPattern(renderer, /mediaToolsFieldset\.disabled = true/u, 'Media processing must remain disabled during workflow execution.');
+  includesPattern(renderer, /setMediaToolsDisabled\(true\)/u, 'Media processing must remain disabled during workflow execution.');
   includesPattern(renderer, /commandApprovalList\.disabled = true/u, 'Command approvals must remain disabled during workflow execution.');
 });
 

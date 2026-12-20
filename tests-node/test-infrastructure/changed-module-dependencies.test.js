@@ -2,8 +2,52 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { discoverModuleSources, findDependentTests } from './changed-module-dependencies.js';
+import { discoverModuleSources, findDependentTests, describeTestSelection, dependencyCacheKey, findDependentTestsWithCache,
+  assessTestSelection } from './changed-module-dependencies.js';
 import { discoverNodeTestFiles } from '../node-test-suite-selection.js';
+
+test('明示対応と逆依存の選択理由を重複なく保持する', () => {
+  assert.deepEqual(describeTestSelection(['a.test.js', 'b.test.js'], ['b.test.js', 'c.test.js']), [
+    { file: 'a.test.js', reasons: ['明示対応'] },
+    { file: 'b.test.js', reasons: ['明示対応', '逆依存'] },
+    { file: 'c.test.js', reasons: ['逆依存'] },
+  ]);
+});
+
+test('変更選択の比較は期待テストの欠落と全件に対する選択数を報告する', () => {
+  assert.deepEqual(assessTestSelection({ selected: ['a', 'b', 'b'], expected: ['b', 'c'], inventoryCount: 5 }),
+    { selected_count: 2, inventory_count: 5, missing: ['c'], passed: false });
+  assert.equal(assessTestSelection({ selected: ['a'], expected: ['a'], inventoryCount: 5 }).passed, true);
+});
+
+test('依存解析の指紋は順序に依存せず内容変更・追加・削除・対象変更を区別する', () => {
+  const sources = new Map([['src/a.js', 'a'], ['src/b.js', 'b']]);
+  const key = (entries, changed = ['src/a.js']) => dependencyCacheKey({ sources: new Map(entries), changedPaths: changed });
+  const entries = [...sources];
+  assert.equal(key(entries), key(entries.toReversed()));
+  assert.notEqual(key(entries), key([['src/a.js', 'changed'], entries[1]]));
+  assert.notEqual(key(entries), key(entries.slice(1)));
+  assert.notEqual(key(entries), key([...entries, ['src/c.js', 'c']]));
+  assert.notEqual(key(entries), key(entries, ['src/b.js']));
+});
+
+test('依存解析の保存結果は一致時だけ再利用し破損時は再解析する', async () => {
+  let saved;
+  const cache = { read: async () => saved, write: async (entry) => { saved = entry; } };
+  const sources = new Map([['src/a.js', ''], ['tests-node/a.test.js', "import '../src/a.js';"]]);
+  const options = { sources, changedPaths: ['src/a.js'], cache };
+  assert.deepEqual(await findDependentTestsWithCache(options), { files: ['a.test.js'], cacheHit: false });
+  assert.deepEqual(await findDependentTestsWithCache(options), { files: ['a.test.js'], cacheHit: true });
+  saved = { ...saved, files: [] };
+  assert.deepEqual(await findDependentTestsWithCache(options), { files: ['a.test.js'], cacheHit: false });
+  saved = { ...saved, files: null };
+  assert.deepEqual(await findDependentTestsWithCache(options), { files: ['a.test.js'], cacheHit: false });
+  sources.delete('tests-node/a.test.js');
+  assert.deepEqual(await findDependentTestsWithCache(options), { files: [], cacheHit: false });
+  assert.deepEqual(await findDependentTestsWithCache({ ...options, cache: {
+    async read() { throw new Error('read failed'); }, async write() { throw new Error('write failed'); },
+  } }), { files: [], cacheHit: false });
+});
 
 test('HTML と CSS の間接参照から関連テストを選択する', () => {
   const sources = new Map([
@@ -15,6 +59,18 @@ test('HTML と CSS の間接参照から関連テストを選択する', () => {
   ]);
   assert.deepEqual(findDependentTests({ sources, changedPaths: ['src/electron/icons/send.svg'] }), ['electron/view.test.js']);
   assert.deepEqual(findDependentTests({ sources, changedPaths: ['src/electron/theme.css'] }), ['electron/view.test.js']);
+});
+
+test('ディレクトリ列挙を使う検査は配下の変更と削除を選択する', () => {
+  const sources = new Map([
+    ['tests-node/electron/inventory.test.js', `const directory = fileURLToPath(new URL('../../src/electron/', import.meta.url));
+      const entries = await readdir(directory); `],
+    ['src/electron/view.js', ''],
+    ['src/domain/rule.js', ''],
+  ]);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['src/electron/view.js'] }), ['electron/inventory.test.js']);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['src/electron/deleted.js'] }), ['electron/inventory.test.js']);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['src/domain/rule.js'] }), []);
 });
 
 test('変更した共有モジュールを間接的に使う別suiteのテストも選ぶ', () => {

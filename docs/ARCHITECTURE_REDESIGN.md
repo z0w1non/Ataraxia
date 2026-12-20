@@ -34,15 +34,12 @@
 | ProcessRunner Port | 実装済み | `AgentHarness.ps1` は許可検証後に結果契約を検査する。OS process生成はAdapterに分離し、CLI compositionが注入 | command allowlist policyとprocess adapterの残存結合を評価 |
 | Workspace Reader / FileStore Port | Workspace I/O境界を実装済み | Snapshot/mediaは共通inventoryを一度作って共有。Journal、state保存、diff apply、rollbackはFileStore経由でCLI compositionが注入 | workspace path/reparse安全検査とsystem prompt読込を適切な担当へ移す |
 | AgentCore分割 | 廃止 | 旧モデルに基づく責務分割がソースに存在する | 新しい要求が定義されるまで目標を設定しない |
-| GUI composition / view | 一部完了 | Window/Splash XAML資産とProject/Session application functionsを独立。Windowは約29 KBの別XML資産。子プロセス出力Adapter、純粋な出力解析、動的プロジェクト・セッションドロワーとモデル設定部品のWPF Adapterを分離。Dialog application serviceに契約生成・文言・結果変換依存を注入し、WPF renderer/path pickerと分離。設定画面遷移、Clipboard、focus、編集カーソル、会話スクロールをView Portへ移動。KoboldCppのmanaged restart順序と待機期限もcallback注入型application use caseへ移動 | 残るWPF固有の直接表示更新とGUI状態をView Adapterまたは画面状態モデルへ縦切りで移す |
 
 `ProcessRunnerPort.ps1` / `PowerShellProcessRunner.ps1`、`WorkspaceReaderPort.ps1` / `WorkspaceFileSystem.ps1`、`WorkspaceFileStorePort.ps1` / `FileSystemWorkspaceStore.ps1` はCLI compositionから使われる。Readerは列挙・snapshot・mediaの読み取り境界、FileStoreはjournal/state/diff適用/rollbackの存在確認・読書き・置換境界を所有する。ApplicationとHarnessはStore契約だけに依存し、実filesystemはComposition rootが選択する。path/reparse防御の環境照会とsystem prompt読込はこのスライスの対象外である。
 
-GUIのWindow/Splash XAMLは `scripts/presentation/*.xaml` に分離し、起動スクリプトは読み込み後のWPF control結線を行う。XML構造テストはWPFを起動しない。Project/Sessionユースケースは `GuiApplication.ps1` が所有する。Project/session overviewをStore portsから組み立て、UIは返されたprojectionを描画する。session選択は所属とtask pathを検証し、必要時だけproject activation portを呼ぶ。project準備は必要時のcreateとactivationを調整し、session create・project rename・session title updateも明示Adapter経由で実行する。GUI composition rootはProjectStore / SessionStoreの関数をAdapterとして束ねる。`GuiPresentationPort.ps1` は画面キー、boolean表示状態、Clipboard・focus・scroll・caret操作、項目一覧、操作契約、遅延実行優先度、周期timer、responsive delayを受け取るframework-neutral契約を持ち、`adapters/WpfGuiViewAdapter.ps1` がコントロール更新、booleanからWPF Visibilityへの変換、イベント結線、Dispatcher優先度、タイマー生成・停止、responsive waitへ変換する。この境界は会話・session・model一覧、状態メッセージ、theme/model/session選択、名前付きwindow/toolbar操作、ユーザー入力、会話スクロールイベントとscroll命令、Enter送信／Shift+Enter改行の解釈、会話更新の遅延処理、KoboldCpp status resolution、process polling、splash delayに接続し、fake adapterでWPFなしに表示・操作・スケジュール・時間制御を検証する。翻訳済みの固定表示データは`GuiLocalizedPresentation.ps1`の画面非依存モデルへ解決し、WPF Adapterがコントロール名と`Text` / `ToolTip`等のプロパティ対応を適用する。コンテキストメニューAdapterにも完成済みのローカライズ値を渡し、WPF側で翻訳キーを解決しない。動的設定部品・ドロワー行・コンテキストメニュー、キーと修飾キーの判定は `submit` 操作契約へ閉じ込め済み。ドロワー行やモデル設定部品などの動的対象はキーをPortへ登録してイベントを結線する。メニュー操作と展開状態はPort経由。セッション操作と会話コピーのContextMenu構築・ローカライズは `adapters/WpfContextMenuAdapter.ps1` が担う。滑らかな展開・折り畳みアニメーションのWPFイベント結線は `adapters/WpfSmoothExpanderAdapter.ps1` に分離済み。GUI起動スクリプトは個別イベントAPIを直接呼ばず、設定画面遷移をPort経由のboolean表示状態へ、Clipboard、focus、編集カーソル位置、会話スクロール操作もPortの注入可能な操作へ移動した。TextBoxの行数・改行・折返し・スクロールは共有Styleを既定とし、用途別の上書きだけを個別コントロールに宣言する。ユーザークエリ欄は3行から最大10行まで内容に応じて伸長し、それ以降を欄内スクロールする。残りは `$script:` 状態、その他表示更新とsession selector等の制御状態をPresentation/controllerへ分ける作業。会話表示変換は入力データとrole icon geometryのみを受け取り、WPF・ファイルシステム・global icon mapへ依存しない。SVG解析はXML文字列からgeometry文字列への変換とし、`adapters/WpfIconAssetAdapter.ps1` がアセット読込とWPF Geometry/Path変換を担う。テーマ設定と実効テーマの遷移は `GuiTheme.ps1` のheadless state modelが決定し、WPF側は設定保存・selector同期を行い、palette反映は `adapters/WpfThemeAdapter.ps1` が担う。session selectorのプログラム同期中かユーザー選択かの区別も `GuiApplication.ps1` の明示状態で表し、従来のGUI bool flagを除去した。これらのモデルはWPFなしで値入力による契約テストを実施する。
 
 ## 旧目標モジュール（PowerShell構成時）
 
-以下は本再設計の旧ターゲットであり、ユーザーの2026-12-06の移行指示により新規実装の基盤としては使わない。既存PowerShell/WPF機能との対応を追跡する履歴・責務参照として維持する。ディレクトリは責務を示すものであり、ファイルを細分化すること自体を目標にしない。
 
 | 目標モジュール | 所有する振る舞い | Port / Adapter 境界 |
 |---|---|---|
@@ -115,7 +112,6 @@ DomainからApplication、Presentation、Adapterへ向かう依存を作らな�
 
 ### 目的と維持する契約
 
-ユーザーの2026-12-06の指示に基づき、製品の実行基盤をPowerShell/WPFからElectron、Node.js、Chromiumへ段階的に置き換える。初期の対応OSはWindows、macOS、Linuxとする。これは `REQUIREMENTS.md` をエージェントが書き換えるものではなく、この依頼で明示された実装スコープである。
 
 現行 `SPECIFICATION.md`、`DESIGN_PRINCIPLES.md`、`ENGINEERING_KNOWLEDGE.md`、`GUI_OPERATION_VERIFICATION.md` と既存テストを移行の振る舞い正本として使う。移植時にこれらを一括書き換えず、各縦切りを実装・検証して受け入れた後、その機能仕様とテスト証拠を更新する。`REQ-NNN`、`POL-NNN`、`KNW-NNN` と既存 `MIG-00`～`MIG-06` は再採番・再利用しない。
 
@@ -156,15 +152,11 @@ flowchart TD
 | MIG-16 | 外部・拡張連携：MCP stdio/HTTP/resources/prompts/OAuth、資格情報、OpenAPI、明示Web検索・ページ読取を移す。 | loopback許可と外部接続境界、OAuth state/PKCE/single-use、secret非ログ、stdio環境のcuration、toolごとの明示確認、無効URL拒否を契約テストと分離したloopback/process integrationで検証する。 | 一部実装。Node DomainでMCP server設定とstdio環境curation、ApplicationでHarness allowlist/regex、stdio process adapterでshellなし・環境curation・JSONL上限・process-tree終了を実装。Streamable HTTPはinitialize/version negotiation、ページング一覧、JSON/SSE応答、session再利用/DELETE終了、timeout・size limit・redirect拒否、loopback/HTTPS endpoint検証を実装。Electron Main/信頼済みIPC/Preload/Rendererにtools/listと個別確認付きtools/call、resources一覧・read、prompts一覧・schema検証付き取得、読み取り専用preview・明示挿入・キャンセルを接続。MCP Bearer tokenはElectron safeStorageとNode filesystemで暗号化し、server ID/canonical endpointへ束縛する。Linuxのbasic_text/unknown backendと暗号化不能時は拒否し、資格情報UIは保存・状態表示・削除を提供する。HTTP transportは資格情報をAuthorization headerへ限定し、設定・session context・IPC応答へ含めない。OAuth metadata discovery、PKCE/callback、loopback、safeStorage保存、期限前refresh/token rotation、Rendererからの認可開始・完了・取消と明示確認付き切断を接続。切断はrefresh/access双方をremote revokeし、両方成功した場合だけclient IDと暗号化recordを削除する。Windows可視GUI smokeで合成認可、保存、切断取消、両token失効、ローカル削除、切断後表示を確認。OpenAPIのDomain/Application/redirect拒否HTTP adapter/safeStorage資格情報vaultをNodeへ移し、信頼済みIPC/Preload/Rendererの設定・資格情報・操作画面まで接続。Node suite 538件成功（最新TAP証拠は[NODEJS_MIGRATION_TRACEABILITY.md](NODEJS_MIGRATION_TRACEABILITY.md)）。Web検索・ページ読取はDomain/Application/HTTP、信頼済みIPC/Preload/Rendererまで接続し、Windows可視Electron smokeで合成結果・preview・明示挿入・未送信を確認した。`npm run smoke:web-research-loopback`で実Node HTTP listenerを使うloopback統合確認も成功。実SearXNG serviceとインターネット、macOS/Linuxは未確認。Windows可視Electron smokeで合成仕様の登録・取得、暗号化資格情報の保存・送信、応答表示、明示挿入と会話未送信、削除確認・取消・削除を確認（証拠と残範囲は[NODEJS_MIGRATION_TRACEABILITY.md](NODEJS_MIGRATION_TRACEABILITY.md)）。実MCP Bearer server、実IDP、実OpenAPI endpoint、実SearXNG／インターネット通信、macOS/Linuxは未確認 |
 | MIG-17 | メディア・システム連携：音声/画像添付、音声認識・caption、microphone、clipboard/file dialogs/system theme、通知・window制御、OS資格情報をPort別に移す。 | 各OS Adapterが同じ契約テストを通り、未対応機能は明示状態になる。権限拒否・キャンセル・上限超過・プロセス停止時に入力や秘密情報を保存・送信しない。 | 実装中。Node Domain/Applicationでworkspace内PNG/JPEG/WebP・WAV/MP3/FLACの10MiB/MIME/署名検査、loopback限定caption・音声認識を実装。信頼済みIPCからworkspace picker、編集可能な結果、明示挿入・破棄まで接続。Chromium microphoneはaudio-only permission、最大60秒のメモリ内16kHz mono PCM WAVとtrack/context解放を実装。Node suite 552件成功。実HTTP loopback smokeとWindows実画面GUI smokeで合成メディア、caption、音声ファイル、マイクUI、下書き挿入・未送信を確認。実native picker、実マイク、実KoboldCpp/vision model、macOS/Linuxは未確認。MIG-17の他のOS連携と全面受入れは継続中。 2026-12-11追記：ChromiumマイクAdapterにpermission待ち中の多重start拒否を追加した。修正前後のtest、Windows全Node suite、source/配布GUI smokeが成功。実マイクと他OSの実画面は未確認。 |
 | MIG-18 | クロスプラットフォーム証拠と配布：Windows/macOS/Linuxのlockfile install、build、起動、データ保存、ローカルモデル接続、署名・notarization要否、依存ライセンス表示を検証する。 | 各対象OS上で少なくともアプリ起動、プロジェクト/会話の永続化、1件のFakeおよび対応可能なローカルモデルE2E、ログ回収を実行し、OS・配布物hash・条件・結果を保存する。Chromium/Electron/Nodeとnpm依存の通知を配布物へ含める。 | 着手。GitHub ActionsにNode 22.x/24.xのWindows/macOS/Linux matrixと全suite・全smoke・一時package GUI起動をpush/pull requestごとに登録した。package `engines.node`は22以降を宣言する。利用者向けbundleは移行中Windows x64の`Ataraxia.exe`だけとし、`npm run package:desktop`はこのtarget以外を拒否する。CIのmacOS/Linux packageはGUID所有一時領域での検証後に削除し、配布しない。Windowsでは実配布bundleとGUI smokeを確認し、ASAR 1,032項目でモデル・利用者data・旧スクリプト・開発用指示・command shim除外、第三者通知と主要license収録を検査。依存lockfileの全本番closureと通知表・license本文を照合するNode test、および配布ASARとElectron runtime外側の通知を検査するsmokeを追加。変更後Windows配布smoke、継続CI remote結果、macOS/Linux実行結果、実local model、署名/notarizationは未確認。機能移行とOS別受け入れ完了後にほかのOS用起動bundleを提供する。2026-12-11、現行Windows `Ataraxia.exe`を再梱包してGUI smoke 377 checks、ASAR 1,116項目・第三者notice・利用者model/開発tool除外を確認し、所有bundleを削除した。Windows runtime smokeも成功した。macOS/Linuxの修正後remote結果は未確認。 |
-| MIG-19 | 旧実行基盤の撤去：受け入れ済み機能がElectron側へ揃った後にPowerShell runtime、WPF/XAML、C# GUI launcher、旧互換レーンと旧ビルド入口を整理する。 | 旧実装を呼ぶ製品経路がないことを静的参照検査で確認する。Node/Electronだけで全通常・統合テストとOS matrixが通り、要求成果物とユーザーデータの移行確認を完了してから撤去する。 | 一部実装中。Node/Electron製品入口の静的境界testに加え、Windows x64 packaged smokeで実ASAR 1,123項目を走査し`.ps1/.psm1/.psd1/.xaml/.cs`を拒否するgateを追加、実package 0件を確認した。旧PowerShell/WPFソース、旧GUI launcher、旧参照CIを撤去した。Windows x64の非表示GUI、ネイティブ補助、配布ビルドを検証。macOS/LinuxとリモートCI、実モデル等の部分対応は未確認のため、全体の完了判定は保留する。 |
 
 ### MIG-20 会話Markdown表示のChromium移行
 
-旧WPF版の限定Markdown・Mermaid flowchart/sequence/class diagram・LaTeX/AsciiMath描画を、純粋なNode Domain parserと安全なElectron Renderer Adapterへ移す。受入れ条件、責務、移行・撤去条件は[`NODEJS_MARKDOWN_MIGRATION_PLAN.md`](NODEJS_MARKDOWN_MIGRATION_PLAN.md)に従う。状態：実装中。2026-12-11、限定構文のDomain parser、inert DOM/SVG/MathML描画、会話本文への接続と引用・翻訳・復帰表示の更新を追加した。Windows source GUI smokeでChromium実DOM gate、引用、翻訳、復帰点表示を確認し、Windows x64配布smoke 385 checksでもMarkdown gate true。旧PowerShell testに明示されたsequence矢印、class関係演算子、未対応subgraph、型付き数式fixtureと上限をNodeへ追加。孤立`li`を出力する欠陥を修正し、箇条書きを意味のある`ul`/`ol`へまとめた。さらにflowchart形状・矢印、sequence lifeline・message実線/破線、class member・relationship operatorを別SVG要素として描画し、空member slotの誤計数を修正した。旧parserが出力した11件の合成ASTを固定fixtureとしてNode suiteで比較する。DOM/evidence testは42件成功、Node 22 suiteとElectron同梱Node 24 suiteはfixture追加前の各1,690件成功。Windows source GUI smoke 105,807 ms、x64配布smoke child 100,607 ms・lane 108,987 msでPASSし、各385 checks、Markdown gate true・未確認操作0。旧PowerShell fixture全件の比較、macOS/Linux実GUI、remote CI反復は残る。2026-12-12、旧WPF matrix契約との照合でMathML table cellの不正構造を発見・修正し、`matrix`/`bmatrix`/`pmatrix`の行・cell数と区切り文字をNode testsおよびsource/package GUIの必須gateに追加した。Node 22・Electron Node 24は各1,705/1,705、source GUI 98,667 ms、配布smoke 105,994 ms・386 checksで成功。OS別GUI・remote CIと旧assertion全件の機械照合は未完了。timeout調整の経緯と診断情報は[`NODEJS_MARKDOWN_MIGRATION_PLAN.md`](NODEJS_MARKDOWN_MIGRATION_PLAN.md)および[`NODEJS_MIGRATION_TRACEABILITY.md`](NODEJS_MIGRATION_TRACEABILITY.md)に記録する。
 
-2026-12-12追補、旧数式control testの「MathML表示と選択可能な原式caption」対応を追加した。4数式のMathML `aria-label`とcaption一致をNode testおよびsource/packageのChromium実DOM gateで確認した。Node/Electron各1,705件、source GUI 98,598 ms、Windows x64配布smoke 105,982 ms・386 checksでPASS。要求仕様とREADMEの表示基盤説明をChromium DOM/MathMLへ更新した。旧WPF assertion全件照合、macOS/Linux実GUI、remote CIは未確認。
 
-同日追補、Mermaid図の選択可能説明とSVG `aria-label`の一致を実Chromium gateへ加え、テストで無ラベル辺の矢印表記と空class表示の欠陥を先行検出・修正した。Node/Electron各1,705件、source GUI 98,790 ms、Windows x64配布smoke 105,958 ms・386 checksでPASS。旧WPF assertion全数の自動照合、他OS実GUI、remote CIは未確認。
 
 MIG-12の「inventory」は、Workspace snapshot・media・参照検索に使う内部ファイル列挙を指す。独立した利用者向けinventory検索画面は旧仕様・GUI操作一覧にもなく、NodeのWorkspace Readerが列挙・snapshot・参照検索を担う。これはMIG-12全体の完了を意味せず、OS別path/reparse契約と実利用環境の検証は継続する。
 
@@ -174,7 +166,6 @@ MIG-12追記（2026-12-11）：Node Path AdapterはComposition rootからplatfor
 
 同日、旧CLIのReporter単独継続をNode CLIへ接続した。`run <session-id> <request> --continue-reporter`はSession Workflowから既存のReporter継続判定へ渡り、最後の完了Reporterだけを再実行する。元の`task.goal`と先行Role結果は維持され、不適格な状態はWorkflow状態やRoleを変更する前に拒否される。TDDで追加した契約・Session Workflow・実filesystem CLI統合を含めNode全suite 1,321/1,321成功（失敗0、skip 0）。sandbox内では既知のhardlink制約で3件がEPERMとなったため、以前許可済みの一時hardlinkを使う同一suiteを実行し全件成功した。テストrunnerは生成evidence 1件を削除し、`tests-node/evidence/`を残さなかった。実local model、Windows配布bundleでのCLI、macOS/Linux、CLIの会話履歴・復帰点操作は未確認。
 
-MIG-13は、上記のAPI/profile/preset実装に加えてKoboldCpp GPUビルド選択、公式リリース資産のOS/CPU選択、制限付きHTTP取得、stream SHA-256検証、一時ファイルの原子的配置、installation manifest保存、GGUFモデル選択の永続化、Node `spawn`による明示的な起動・停止をElectron経路へ追加した。ロード済みモデル名をloopback `/api/v1/model`で検査する。Domain/Application/IPC/UIは合成データを使ってWindows可視画面までテスト済みだが、実GitHub通信・実binary起動・実local model、macOS/Linuxは未確認。詳細と証拠は[NODEJS_MIGRATION_TRACEABILITY.md](NODEJS_MIGRATION_TRACEABILITY.md)に記録した。MIG-13は未完了であり、PowerShell/WPF実行経路は引き続き残っている。
 
 継続テスト基盤では、全Node suiteと`package.json`の全`smoke:*`をpush/pull requestごとにWindows/macOS/Linuxで実行し、LinuxのElectron画面経路はXvfbを使う。KoboldCpp process portは追加のloopback統合laneで合成子プロセスのreadiness・停止・listener閉鎖を確認する。Windows Node v22.15.0の単発結果は（当時の実行証拠ファイルはローカル削除済み）に保存した。GitHub Actionsのmatrix結果はまだ未取得のため、OS横断の継続確認は保留する。
 
@@ -228,17 +219,12 @@ MIG-13は、上記のAPI/profile/preset実装に加えてKoboldCpp GPUビルド�
 
 2026-12-07、MIG-13のKoboldCppモデル設定画面に音声認識とEmbeddingの補助モデル選択を追加した。種類別拡張子、通常ファイル、共通モデル配置先を検証し、主モデルの配置先変更時は設定済み補助モデルが新しい配置先にもあることを確認する。Windows可視GUI smokeで合成モデル3種の選択と永続化を確認した。実モデルの読込・推論は行っていない。
 
-2026-12-07、MIG-13のモデル比較をDomain/Application層へ移行開始。明示profile選択・loopback制約・並列応答の分離と現在の回答候補の前後再検証を実装した。比較結果保存用にactive選択を保つCandidate Storeと任意回答本文付きcompleted snapshotを追加した。Node suiteは610件成功。ただしMain/IPC/Renderer、snapshotとの実結合、候補選択復元、可視画面、実model通信は未接続・未確認であり、旧WPF経路を撤去できる段階ではない。
-
-2026-12-07、MIG-13の候補選択復元をMain IPC/Preload/Rendererまで接続した。completed snapshotを持つ最新回答の選択UIと復元Applicationを追加。全Node suite 612件成功。Windows可視GUI smokeで候補切替後のsnapshot本文・active候補・Reporter回答保持を確認した（当時の実行証拠ファイルはローカル削除済み）。合成profileを比較して候補へ登録するUI/APIは未接続、実local modelとmacOS/Linuxの画面経路は未確認である。旧WPF経路が残り、MIG-13と全面移行は継続中。
-
-2026-12-07、MIG-13のモデル比較で2〜4件のloopback profileを明示選択し、最新の検証済みReporter回答から一回だけChat Completionを実行するElectron UIと保存経路を追加した。比較profileごとに失敗を隔離し、正常終了した回答だけをcandidate化する。completed snapshotを候補IDと共に保存し、snapshot準備中の取消では候補を書き込まない。候補を追加しても元の選択を保ち、利用者の選択操作でcandidate固有snapshotへ切り替える。全Node suite 616件成功。Windows可視GUI smokeで2件の合成候補、取消無変更、永続化、候補状態の復元・切戻しまで確認した（当時の実行証拠ファイルはローカル削除済み）。実ローカルモデル通信、他OSの実画面、旧WPF経路の撤去は未確認であり、MIG-13と全面移行は継続中。
 
 
-2026-12-07、MIG-14の旧WPF表示設定（文字サイズ、会話幅、動きを減らす、自動追従）をElectron設定UIへ移した。gui-theme Applicationを拡張し、範囲検証、直列化した永続化、信頼済みIPC、Preload、RendererのCSSと追従動作へ接続した。全Node suite 626件成功。Windows可視smokeはUI操作、設定値再読込、CSSの19.2px適用、reduce-motion反映を確認した（当時の実行証拠ファイルはローカル削除済み）。複数OS画面、OS設定連動、無効時のスクロール位置保持以外の履歴追従詳細は引き続き確認対象。
 
 
-2026-12-07、旧WPFの複数行依頼拡大エディターをElectronへ移した。改行を含む下書きだけにボタンを出し、dialogへ初期値をコピーする。編集ごとに元Composerへ同期し、送信や保存は行わない。閉じるボタンとEscapeで現在下書きを保持し、起動ボタンへfocusを戻す。Node操作契約test 3件成功。Windows可視smokeで初期値・focus・label・テーマ色・Grid表示、ライブ同期、未送信、閉じた後の保持、Escape動作を確認（当時の実行証拠ファイルはローカル削除済み）。macOS/Linux画面は未確認。
+
+
 
 MIG-15追記（2026-12-07）：文章補完の候補生成・取消しをNode Applicationと信頼済みIPCへ移し、loopback限定要求、下書きと応答の上限、編集可能候補dialogをWindows可視Electron smokeで確認した。詳細と証拠は[NODEJS_MIGRATION_TRACEABILITY.md](NODEJS_MIGRATION_TRACEABILITY.md)を参照。実モデル・macOS/Linuxは未確認。
 
@@ -283,13 +269,10 @@ MIG-11追記（2026-12-10）：既存PowerShell Character Book変換をNode知�
 
 MIG-11追記（2026-12-10）：Character Card JSON v1/v2/v3内の`character_book`もPNGと同じLorebook変換・明示review/save経路へ接続した。追加前にDomain/Applicationテストが失敗することを確認し、修正後の該当20件とNode全suite 1,367/1,367（失敗0、skip 0）が成功。Windows可視Electron smokeは継続成功（操作可能な可視要素29/29、未検証0）だが、今回はPNG経路を画面操作し、JSON埋込Lorebookの画面操作は未確認。実ファイルpicker、macOS/Linux GUI、remote CI反復は未確認。全面移行は継続中。
 
-MIG-14追記（2026-12-10）：旧WPF Request Queueのセッション別FIFO、最大件数、本文上限、workspace相対添付pathとSHA-256、編集・削除、完了後dispatch条件をNode Domain/Applicationへ抽出した初期記録。後続のMIG-14追記（同日）でElectron Composer UIおよびWorkflow完了後dispatchを接続し、Node suiteとWindows GUI smokeに含めた。この初期記録は現在の未接続状態を示すものではない。
 
 MIG-14追記（2026-12-10）：Request QueueをElectron Composer UIとWorkflow完了処理へ接続し、実行中依頼と同一Sessionの順番待ち追加、編集保存・取消、削除、成功後dispatch条件を実装した。Windows可視GUI smokeは同じSessionを選択した状態で合成Workflowを実行し、Queue操作と別Sessionの下書き保持を確認する。実行中Queue編集がSession IDではなく項目IDを渡していた不具合は、操作経路smokeで検出し、識別子を分離して回帰testを追加した。2026-12-11の制限外Windows GUI smokeでは、成功したWorkflow後の次依頼の自動dispatchも必須gateとして通過した。詳細な計測・未確認範囲は移行追跡台帳を参照する。macOS/Linux GUIとCI反復は未確認であり、全面移行は継続中。
 
-MIG-14追記（2026-12-10）：旧WPFのSession内関連会話意味検索をElectronへ移し、保存済みuser query/Reporter最終回答だけを対象にローカルembedding検索する。検索上限・類似度・読み取り専用契約を維持し、結果を会話・依頼・agent contextへ追加しない。Domain/Application/IPC/GUI契約と全Node suite 1,400件が成功。Windows可視source GUI smokeで実button click、検索結果、会話/Composer不変、現行未確認0、表示有効29/29を確認した。配布Windows x64 `Ataraxia.exe` smokeもexit 0、365 checks、dialog 37/37、確認dialog 7/7、診断bundleとWorkflow diagnosis、第三者notice、モデルと開発tools除外を確認した。macOS/Linux画面、実埋め込みモデルとremote CIは未確認。詳細は[NODEJS_MIGRATION_TRACEABILITY.md](NODEJS_MIGRATION_TRACEABILITY.md)、知見は[KNW-077](ENGINEERING_KNOWLEDGE.md)を参照する。
 
-MIG-14追記（2026-12-10）：旧WPFセッション要約をNode/Electronへ移した。summary Domain、分離した`summary.json`保存、信頼済みIPC/Preload、Session action/dialogを接続し、候補確認後の明示保存、取消、直前版復元をWindows可視GUIおよび配布smokeの必須gateに含めた。全Node suite 1,416/1,416、Windows source GUI smokeとx64配布exe smokeが成功。実モデル品質、macOS/Linux GUI、remote CI反復は未確認であり、MIG-14と全面移行は継続中。詳細と未確認範囲は[NODEJS_MIGRATION_TRACEABILITY.md](NODEJS_MIGRATION_TRACEABILITY.md)、知見は[KNW-078](ENGINEERING_KNOWLEDGE.md)を参照する。
 
 MIG-12追記（2026-12-11）：JSON修復seedのDomainから`node:fs`と`node:path`依存を除去した。設定テンプレートとsession/task識別値はComposition rootから注入する。Node全suite 1,508件で4件がsandboxのhard link `EPERM`となった後、許可済みWindowsテスト条件で1,508/1,508成功。2回の完走計測は5,994 ms・6,339 msだったため、上限を12,000 msから10,000 msへ縮小し、変更後も上限内で完走した（TAP 6,254 ms／runner 6,339 ms）。証拠整理354 ms／上限1,500 ms。Windows source GUI smoke、macOS/Linuxとremote CIはこの変更で未実行。全面移行は継続中。
 
@@ -380,10 +363,7 @@ MIG-12/MIG-13追試（2026-12-12）：KoboldCppのbinary staging/install pathを
 
 MIG-12追試（2026-12-12）：診断bundleのpath処理も共有Node Path Adapterへ統一し、診断CLIからhost Path APIを注入する。変更前にpath委譲契約testが失敗することを確認し、修正後Node 22/Electron同梱Node 24 suite各1,725/1,725。Windows x64配布GUI smokeは386 checks・105,933 msでPASSし、一時bundle/evidenceは回収済み。GUI smokeは検証を要しない自動操作区間を最小化し、可視性・入力・layout検査前に復元する。実macOS/Linux GUI、remote CI、PowerShell/PFW全面撤去は未完了。
 
-MIG-08/MIG-12追試（2026-12-12）：Electron Main/Bootstrap内で起動設定、diagnostic log、smoke fixture、model directory等へ直接使っていた`node:path`参照を共有Node Path Adapterへ移した。Loggerへ同じ`pathApi`を注入し、初期bootstrap failureの同期ログ経路は維持する。変更後Node 22/Electron Node 24全suite各1,726/1,726。source GUIは386 checks・未確認0・可視有効31/31、98,803 ms。Windows x64配布`Ataraxia.exe`も386 checks・106,011 msでPASSし、診断出力、起動失敗ログ、dialog/confirmation/layout、Markdown、配布内容を確認。実macOS/Linux・remote CIおよび旧PowerShell/WPF撤去は未完了。
 
 MIG-12/MIG-13/MIG-16追試（2026-12-12）：会話import、MCP/OpenAPI資格情報保存、LM Studio SDK探索pathをNode Path Adapter注入へ移した。Electron MainとCLI runtimeから同一host path APIを渡す。Node 22/Electron Node 24 suite各1,729/1,729、Windows source GUI 386 checks・98,760 ms、x64配布GUI 386 checks・105,975 msでPASS。実macOS/Linuxとremote CIは未確認。
 
-MIG-08/MIG-12/MIG-18追試（2026-12-12）：Electron package containment/configuration、package script、log directory opener、GUI smoke runtime pathを共有Node Path Adapterへ統一した。Node 22/Electron Node 24 suite各1,732/1,732、Windows source GUI 386 checks・98,614 ms、Windows x64配布GUI 386 checks・105,783 msでPASS。一時bundle/evidenceはrunner cleanup済み。macOS/Linux実GUI、remote CI、PowerShell/WPF撤去は継続中。
 
-MIG-12追試（2026-12-12）：Node filesystem／Model filesystem Adapterの既定path実装も共有Node Path Adapter経由へ統一した。Windows/macOS/Linux grammar testsを含むNode 22/Electron Node 24全suiteは各1,733/1,733。製品sourceで直接`node:path`をimportする箇所は共通Path Adapterだけとなった。実他OS環境とPowerShell/WPF撤去は未完了。

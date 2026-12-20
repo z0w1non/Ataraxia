@@ -208,13 +208,10 @@ test('GUI配置方針は関連操作の横並びと狭い幅での折り返し�
 });
 
 test('READMEのブランド画像参照は既存アセットに結び付き、変更時に検証される', async () => {
-  const [readme, legacyGuide] = await Promise.all([read('README.md'), read('docs/LEGACY_WPF_GUIDE.md')]);
+  const readme = await read('README.md');
   assert.match(readme, /assets\/branding\/ataraxia-greek-key-visual\.png/u);
-  assert.match(legacyGuide, /^# 旧WPF版の案内/u);
-  assert.match(legacyGuide, /\.\.\/assets\/splash\/ataraxia-project-cover\.png/u);
   await Promise.all([
     access(new URL('../../assets/branding/ataraxia-greek-key-visual.png', import.meta.url)),
-    access(new URL('../../assets/splash/ataraxia-project-cover.png', import.meta.url)),
   ]);
 });
 
@@ -227,7 +224,8 @@ test('仕様書はワークフローとロール結果の受け入れ済み動�
   assert.match(specification, /\| ロール結果 \|/u);
   assert.match(specification, /role_text/u);
   assert.match(specification, /response_text/u);
-  assert.match(specification, /報告者の本文には最終回答/u);
+  assert.match(specification, /最終回答より前に表示/u);
+  assert.match(specification, /報告者の `response_text`/u);
 });
 
 test('設計方針はアイコンと文字ラベルの使い分けを定義する', async () => {

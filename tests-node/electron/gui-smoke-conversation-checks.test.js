@@ -12,7 +12,7 @@ test('プロンプト検査は送信内容を読み取り専用で表示し閉�
     '#prompt-inspection-open': { hidden: false, click() { dialog.open = true; } },
     '#prompt-inspection-dialog': dialog, '#prompt-inspection-output': output,
     '#prompt-inspection-enabled': toggle,
-    '#prompt-inspection-close': { click() { dialog.open = false; output.value = ''; toggle.checked = false;
+    '#prompt-inspection-close': { click() { dialog.open = false; output.value = '';
       controls['#prompt-inspection-open'].hidden = true; } },
   };
   const result = await runInNewContext('(' + inspectPromptInspection.toString() + ')("Synthetic request")',

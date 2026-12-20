@@ -33,7 +33,7 @@ test('Composerの補助操作は役割を説明し、空欄の依頼入力だけ
   const html = await read('../../src/electron/index.html');
   assert.doesNotMatch(html, /<label for="conversation-request">依頼<\/label>/u);
   assert.match(html, /id="conversation-request"[^>]*placeholder="[^"]+"/u);
-  assert.match(html, /id="prompt-inspection-enabled"[^>]*data-tooltip="[^"]+"/u);
+  assert.match(html, /id="prompt-inspection-enabled"[^>]*data-config-path="gui\.prompt_inspection"/u);
   assert.match(html, /id="compare-text-revision"[^>]*data-tooltip="[^"]+"/u);
   assert.match(html, /id="continue-reporter"[^>]*class="icon-button icon-button-standard-tone ui-button"[^>]*data-icon="continue-response"/u);
   assert.match(html, /id="emoji-picker-open"[^>]*data-icon="emoji-picker"/u);

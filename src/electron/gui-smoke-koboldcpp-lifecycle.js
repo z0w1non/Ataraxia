@@ -1,17 +1,34 @@
 export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () => {}) {
   const processStatus = document.querySelector('#koboldcpp-process-status');
   const processIndicator = document.querySelector('#koboldcpp-connection-indicator');
-  const processStart = document.querySelector('#koboldcpp-start');
-  const processStop = document.querySelector('#koboldcpp-stop');
+  const toggle = document.querySelector('#koboldcpp-toggle');
+  if (!toggle || !processStatus || !processIndicator) throw new Error('KoboldCpp process controls are unavailable.');
+  const action = (icon) => ({ get disabled() { return toggle.disabled || toggle.dataset.icon !== icon; },
+    click() { if (this.disabled) throw new Error('KoboldCpp action is unavailable: ' + JSON.stringify({
+      expected: icon, actual: toggle.dataset.icon, disabled: toggle.disabled, state: processIndicator.dataset.state })); toggle.click(); } });
+  const processStart = action('kobold-start');
+  const processStop = action('kobold-stop');
+  // 初期状態が接続済みの場合は合成プロセスを停止してから検査する。
+  if (!processStop.disabled) {
+    processStop.click();
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline && (processIndicator.dataset.state !== 'disconnected' || processStart.disabled)) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
   processStart.click();
   const processStartDeadline = Date.now() + 3000;
   while (Date.now() < processStartDeadline && processIndicator.dataset.state !== 'connected') await new Promise((resolve) => setTimeout(resolve, 25));
   const processStartedVisible = processStatus.textContent.includes('PID 4242') && processIndicator.dataset.state === 'connected' && !processStop.disabled;
+  const snapshot = () => ({ text: processStatus.textContent, state: processIndicator.dataset.state,
+    icon: toggle.dataset.icon, disabled: toggle.disabled });
+  const diagnostics = { started: snapshot() };
   reportGuiSmokeStage('KoboldCpp合成起動');
   processStop.click();
   const processStopDeadline = Date.now() + 3000;
   while (Date.now() < processStopDeadline && processIndicator.dataset.state !== 'disconnected') await new Promise((resolve) => setTimeout(resolve, 25));
   const processStoppedVisible = processIndicator.dataset.state === 'disconnected' && !processStart.disabled;
+  diagnostics.stopped = snapshot();
   reportGuiSmokeStage('KoboldCpp合成停止');
   processStart.click();
   const processStartupDeadline = Date.now() + 3000;
@@ -21,6 +38,7 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
   }
   const processStartupStopEnabled = processIndicator.dataset.state === 'starting'
     && processStart.disabled && !processStop.disabled;
+  diagnostics.starting = snapshot();
   processStop.click();
   const processStartupStopDeadline = Date.now() + 3000;
   while (Date.now() < processStartupStopDeadline
@@ -40,6 +58,7 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
   }
   const processUnexpectedExitVisible = sawConnectedBeforeExit && processIndicator.dataset.state === 'disconnected'
     && !processStart.disabled && processStop.disabled;
+  diagnostics.unexpectedExit = snapshot();
   processStart.click();
   const failureDeadline = Date.now() + 3000;
   while (Date.now() < failureDeadline && !processStatus.textContent.includes('終了コード: 17')) {
@@ -93,5 +112,8 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
     && processStatus.textContent.includes('モデル読み込み');
   const processStartupFailureVisible = memoryFailureVisible && processDependencyFailureVisible && processTimeoutFailureVisible
     && crashFailuresVisible.every(Boolean) && signalFailureVisible && unknownFailureVisible;
+  diagnostics.final = snapshot();
+  if (!processStartedVisible || !processUnexpectedExitVisible || !processStartupFailureVisible)
+    console.error('KoboldCpp lifecycle diagnostic: ' + JSON.stringify(diagnostics));
   return { processStartedVisible, processStoppedVisible, processStartupStopEnabled, processStartupStoppedVisible, processUnexpectedExitVisible, processStartupFailureVisible };
 }

@@ -340,7 +340,7 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
     primaryView: element(primaryLeft, primaryRight, split ? 0 : projectsBottom + 20, 1100),
     conversationPanel: element(conversationLeft, conversationRight, split ? 20 : projectsBottom + 20, 1060),
     conversationEntries: element(conversationLeft + 20, conversationRight - 20, split ? 70 : 300, split ? 460 : 690),
-    composerTools: element(conversationLeft + 20, conversationRight - 20, split ? 465 : 695, split ? 475 : 705),
+    composerTools: element(conversationLeft + 20, conversationRight - 20, split ? 625 : 855, split ? 635 : 865),
     composer: element(conversationLeft + 20, conversationRight - 160, split ? 480 : 710, split ? 620 : 850),
     submit: element(conversationRight - 140, conversationRight - 24, split ? 576 : 806, split ? 620 : 850),
     sessionSearchHelp: element(projectLeft, projectRight, 52, 78),
@@ -363,7 +363,8 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
       top: 158, bottom: 216 } }, controls: {
     select: element(projectLeft + 8, projectRight - 56, 118, 154), status: popoverStatus, priority: popoverPriority,
   }, interactive: [
-    { ...element(projectLeft, projectRight, 118, 154), type: 'button', role: 'session-selection', contentEndInset: 48 },
+    { ...element(projectLeft, projectRight - 100, 118, 154), type: 'button', role: 'session-selection', contentEndInset: 4 },
+    { ...element(projectRight - 96, projectRight - 52, 118, 162), type: 'button', role: 'session-quick-create' },
     { ...element(projectRight - 48, projectRight - 4, 118, 162), type: 'button', role: 'session-actions-trigger' },
   ] };
   const settingsView = name.endsWith('-settings');
@@ -401,7 +402,8 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
     conversationTypography: { fontSizePx: conversationTypographyFontSize, widthPercent: 100,
       maxWidthCssValue: '72ch', maxWidthPx: conversationMaxWidthPx,
       containerWidthPx: conversationContainerWidth,
-      renderedWidthPx: Math.min(conversationContainerWidth, conversationMaxWidthPx) },
+      renderedWidthPx: conversationContainerWidth,
+      requestWidthPx: Math.min(conversationContainerWidth * 0.75, conversationMaxWidthPx) },
     conversationTextProbe: name === 'zoom-main-max-conversation-text' ? {
       textLength: 600, fontSizePx: 19.6, containerWidth: 350, clientWidth: 350,
       scrollWidth: 350, visualLineCount: 14,
@@ -438,7 +440,7 @@ function completeSnapshots() {
       if (!sessionActionsOpen) {
         row.controls.status = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, visible: false };
         row.controls.priority = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, visible: false };
-        row.interactive = [row.interactive[0], row.interactive[1]];
+        row.interactive = row.interactive.slice(0, 3);
       }
       if (name.startsWith('breakpoint-')) sample.interactionTargets = Object.fromEntries(
         ['buttons', 'disclosures', 'choiceLabels', 'formControls'].map((key) => [key,
@@ -518,13 +520,15 @@ test('200%配置は最大許可会話文字サイズ140%の実測も必須にす
     .includes('zoom-main-max-conversation-text Window layout sample is missing.'));
 });
 
-test('会話本文の実測幅は72ch上限と利用者指定幅の両方に収まる', () => {
+test('回答は会話全幅を使い依頼は指定幅と75%と72chの上限を守る', () => {
   const samples = completeSnapshots();
   const sample = samples.find((item) => item.name === 'zoom-main-max-conversation-text');
-  sample.conversationTypography.renderedWidthPx = sample.conversationTypography.maxWidthPx + 2;
+  sample.conversationTypography.renderedWidthPx = sample.conversationTypography.containerWidthPx + 3;
   assert.ok(assessLayoutSamples(samples).failures.some((failure) => failure.includes('conversation text width exceeds')));
-  sample.conversationTypography.renderedWidthPx = sample.conversationTypography.containerWidthPx * 0.75 + 2;
+  sample.conversationTypography.renderedWidthPx = sample.conversationTypography.containerWidthPx;
+  sample.conversationTypography.requestWidthPx = sample.conversationTypography.containerWidthPx * 0.75 + 2;
   sample.conversationTypography.widthPercent = 75;
+  sample.conversationTypography.maxWidthCssValue = '54ch';
   assert.ok(assessLayoutSamples(samples).failures.some((failure) => failure.includes('conversation text width exceeds')));
 });
 
@@ -678,7 +682,7 @@ test('stacked配置ではscroll領域内のProject一覧全体を会話領域と
   minimum.elements.sessionRow.classificationLayout.display = 'none';
   minimum.elements.sessionRow.controls.status = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, visible: false };
   minimum.elements.sessionRow.controls.priority = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, visible: false };
-  minimum.elements.sessionRow.interactive = [minimum.elements.sessionRow.interactive[0], minimum.elements.sessionRow.interactive[1]];
+  minimum.elements.sessionRow.interactive = minimum.elements.sessionRow.interactive.slice(0, 3);
   samples[samples.findIndex((sample) => sample.name === 'minimum-collapsed')] = minimum;
   minimum.elements.projectList.top = 900;
   minimum.elements.projectList.bottom = 1400;
@@ -690,8 +694,8 @@ test('stacked配置ではscroll領域内のProject一覧全体を会話領域と
   minimum.elements.conversationPanel.top = 240;
   minimum.elements.conversationEntries.top = 280;
   minimum.elements.conversationEntries.bottom = 400;
-  minimum.elements.composerTools.top = 420;
-  minimum.elements.composerTools.bottom = 450;
+  minimum.elements.composerTools.top = 580;
+  minimum.elements.composerTools.bottom = 610;
   minimum.elements.composer.top = 460;
   minimum.elements.composer.bottom = 572;
   minimum.elements.submit.top = 528;
@@ -739,6 +743,15 @@ test('通常幅と最小幅でPopoverを開閉してもSession行の高さと操
   const invalid = assessLayoutSamples(samples);
   assert.equal(invalid.valid, false);
   assert.match(invalid.failures.join('\n'), /minimum-collapsed.*sessionRow.*240/u);
+});
+
+test('Session行は選択、新規作成、操作メニューを揃えて表示する', () => {
+  const samples = completeSnapshots();
+  const row = samples.find((sample) => sample.name === 'regular-collapsed').elements.sessionRow;
+  assert.deepEqual(row.interactive.map((control) => control.role),
+    ['session-selection', 'session-quick-create', 'session-actions-trigger']);
+  row.interactive.splice(1, 1);
+  assert.ok(assessLayoutSamples(samples).failures.some((failure) => failure.includes('sessionRow')));
 });
 
 test('閉じたSession行は内部sidebarで一覧できる高さに収める', () => {
@@ -831,7 +844,7 @@ test('Session行の実操作矩形を回収し、隣接コントロールの意�
 test('水平overflowと主要領域の順序逆転を配置不備として返す', () => {
   const minimum = snapshot('minimum', 900, 600, 884, 558);
   minimum.document.scrollWidth = 910;
-  minimum.elements.composer.top = 260;
+  minimum.elements.composer.top = 30;
   const result = assessLayoutSamples([snapshot('regular', 1280, 850, 1264, 808), minimum]);
   assert.equal(result.valid, false);
   assert.match(result.failures.join('\n'), /horizontal overflow/u);
@@ -852,10 +865,10 @@ test('入力欄と実行buttonの重なり、必要領域の欠落、最小Windo
   assert.equal(assessLayoutSamples([snapshot('regular', 1280, 850, 1264, 808)]).valid, false);
 });
 
-test('Composer補助ツールバーが見えており依頼入力より前に配置される', () => {
+test('Composer補助ツールバーが依頼入力より前に重なる配置を拒否する', () => {
   const regular = snapshot('regular', 1280, 850, 1264, 808);
   const minimum = snapshot('minimum', 900, 600, 884, 558);
-  regular.elements.composerTools.bottom = regular.elements.composer.top + 1;
+  regular.elements.composerTools.top = regular.elements.composer.bottom - 1;
   const result = assessLayoutSamples([regular, minimum,
     { ...snapshot('regular-collapsed', 1280, 850, 1264, 808), expandedDetails: [] },
     { ...snapshot('minimum-collapsed', 900, 600, 884, 558), expandedDetails: [] }]);
@@ -863,7 +876,7 @@ test('Composer補助ツールバーが見えており依頼入力より前に配
   assert.match(result.failures.join('\n'), /composerTools.*composer/u);
 });
 
-test('Composer補助ツールバーが依頼入力と送信操作より先にある正常配置を受け入れる', () => {
+test('Composer補助ツールバーが依頼入力と送信操作の下にある正常配置を受け入れる', () => {
   const samples = completeSnapshots();
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, true, result.failures.join('\n'));

@@ -1,3 +1,12 @@
+export function parseLoopbackPort(rawPort) {
+  if (rawPort === undefined) return undefined;
+  const port = Number(rawPort);
+  if (typeof rawPort !== 'string' || !/^\d{1,5}$/u.test(rawPort) || port < 1 || port > 65535) {
+    throw Object.assign(new TypeError('Invalid loopback port.'), { code: 'SMOKE_PORT_INVALID' });
+  }
+  return port;
+}
+
 export function parseLiveWorkflowOptions(args = []) {
   const options = { benchmarkFile: 'core-workflow-benchmark.json', caseId: '', allCases: false,
     repetitions: 1, warmupCount: 0, retryLimit: 1, seed: 42, temperature: 0, maxTokens: 1024, answerScenario: '', diagnosticFailRole: '' };

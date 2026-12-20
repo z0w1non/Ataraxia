@@ -1,3 +1,5 @@
+import { resolveUiTranslationKeys } from './ui-localization.js';
+
 export async function inspectPromptInspection(expectedRequest) {
   const open = document.querySelector('#prompt-inspection-open');
   const dialog = document.querySelector('#prompt-inspection-dialog');
@@ -15,6 +17,7 @@ export async function inspectPromptInspection(expectedRequest) {
     }
     return false;
   };
+  const inspectionEnabled = toggle.checked;
   open.click();
   const opened = await wait(() => dialog.open);
   const readOnlyContent = opened && output.readOnly === true && output.value.includes(expectedRequest);
@@ -23,7 +26,7 @@ export async function inspectPromptInspection(expectedRequest) {
     globalThis.window?.__ataraxiaGuiSmokeMarkInspected?.(output, 'prompt-inspection-output-readonly-content', true);
   }
   if (opened) close.click();
-  const discarded = await wait(() => !dialog.open && output.value === '' && open.hidden && !toggle.checked);
+  const discarded = await wait(() => !dialog.open && output.value === '' && open.hidden && toggle.checked === inspectionEnabled);
   const details = { opened, readOnlyContent, completionRecorded, discarded };
   return { passed: Object.values(details).every(Boolean), details };
 }
@@ -122,7 +125,7 @@ export async function inspectReporterContinuation(projectName, sessionId, expect
   return { passed, details: { ...details, operationPassed: passed } };
 }
 
-export async function inspectConversationBranch(projectName, sessionId, requestText, sessionTitle) {
+export async function inspectConversationBranch(projectName, sessionId, requestText, sessionTitle, messages) {
   const branchButton = [...document.querySelectorAll('#conversation-entries button[data-branch-entry-index]')]
     .find((button) => button.closest('li[data-entry-kind="user_query"]')?.querySelector('p')?.textContent === requestText);
   if (!branchButton) return { branchCreated: false };
@@ -144,13 +147,13 @@ export async function inspectConversationBranch(projectName, sessionId, requestT
       branchSession = (await window.ataraxia.sessions.list(projectName))
         .find((session) => session.id === branchSessionButton.dataset.sessionId);
       if (branchSession?.parent_session_id === sessionId
-          && document.querySelector('#project-status')?.textContent === '選択した依頼から分岐セッションを作成しました。') break;
+          && document.querySelector('#project-status')?.textContent === messages.gui_branch_from_request_created) break;
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   const branchSessionId = branchSessionButton?.dataset.sessionId ?? '';
   const branchCreated = Boolean(branchSessionId && branchSession?.parent_session_id === sessionId && branchSourceCandidateId
-    && document.querySelector('#project-status')?.textContent === '選択した依頼から分岐セッションを作成しました。');
+    && document.querySelector('#project-status')?.textContent === messages.gui_branch_from_request_created);
   const branchPresetSelection = branchSessionId
     ? await window.ataraxia.models.getSessionParameterPreset(projectName, branchSessionId) : null;
   const originalSessionButton = [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
@@ -166,7 +169,7 @@ export async function inspectConversationBranch(projectName, sessionId, requestT
     branchPresetSelection, branchSourceCandidateId, originalSelectionRestored };
 }
 
-export async function inspectConversationRegeneration(projectName, sessionId, editQueryIndex) {
+export async function inspectConversationRegeneration(projectName, sessionId, editQueryIndex, messages) {
   const waitFor = async (predicate, timeout) => {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
@@ -184,8 +187,8 @@ export async function inspectConversationRegeneration(projectName, sessionId, ed
     .find((entry) => entry.dataset.entryIndex === String(editQueryIndex));
   latestRequestElement?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 8, clientY: 8 }));
   const regenerateAction = [...(latestRequestElement?.querySelectorAll('[data-conversation-entry-context-menu="true"] button[role="menuitem"]') ?? [])]
-    .find((button) => button.textContent === '最新の依頼を再生成');
-  const regenerationMenuShown = regenerateAction?.textContent === '最新の依頼を再生成';
+    .find((button) => button.textContent === messages.gui_regenerate_latest_request);
+  const regenerationMenuShown = regenerateAction?.textContent === messages.gui_regenerate_latest_request;
   regenerateAction?.click();
   const conversationForm = document.querySelector('#conversation-form');
   const regenerationStarted = await waitFor(() => conversationForm?.getAttribute('aria-busy') === 'true', 3000).catch(() => false);
@@ -441,7 +444,7 @@ export function createGuiSmokeConversationChecks(result, {
   };
 }
 
-export async function inspectModelComparison(projectName, sessionId) {
+export async function inspectModelComparison(projectName, sessionId, messages) {
   const deadline = Date.now() + 10000;
   const projectRow = () => [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((row) => row.dataset.projectName === projectName);
@@ -502,7 +505,7 @@ export async function inspectModelComparison(projectName, sessionId) {
   document.querySelector('#model-comparison-run').click();
   const comparisonFinishedDeadline = Date.now() + 10000;
   while (Date.now() < comparisonFinishedDeadline
-      && document.querySelector('#selected-session').textContent.includes('モデル比較を保存しました') === false) {
+      && document.querySelector('#project-status').textContent.includes(messages.gui_model_comparison_saved.split('{0}')[0]) === false) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const afterModelComparison = await window.ataraxia.conversation.get(projectName, sessionId);
@@ -510,7 +513,7 @@ export async function inspectModelComparison(projectName, sessionId) {
   const comparedCandidates = comparedRequest?.response_candidates?.filter((item) => item.generation_metadata?.operation === 'model_comparison') ?? [];
   const modelComparisonDetails = { dialogOpened: Boolean(comparisonDialog?.open === false),
     selectedTwo: comparisonSelectedTwo, cancelPreservedState: comparisonCancelPreservedState, comparisonCancelChecks,
-    status: document.querySelector('#selected-session').textContent,
+    status: document.querySelector('#project-status').textContent,
     candidateCount: comparedCandidates.length, activeCandidateId: comparedRequest?.active_candidate_id ?? '',
     originalCandidateId: originalCandidateId ?? '', profileIds: comparedCandidates.map((item) => item.generation_metadata?.profile_id ?? ''),
     references: comparedCandidates.map((item) => ({ manifest: item.manifest ?? '', revision: item.snapshot_revision,
@@ -555,7 +558,7 @@ export async function inspectModelComparison(projectName, sessionId) {
     && !savedComparisonDialog?.open;
   const comparisonRestoreDeadline = Date.now() + 5000;
   while (Date.now() < comparisonRestoreDeadline
-      && document.querySelector('#selected-session').textContent !== '選択した回答のsnapshotを復元しました。') {
+      && document.querySelector('#project-status').textContent !== messages.gui_answer_snapshot_restored) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const comparisonSelectedConversation = await window.ataraxia.conversation.get(projectName, sessionId);
@@ -598,16 +601,16 @@ export async function inspectConversationPaging(originalSessionId, pagingSession
     find(pagingSessionId).click();
     const list = document.querySelector('#conversation-entries');
     const load = document.querySelector('#conversation-load-earlier');
-    if (!list || !load || !await wait(() => list.children.length === 40 && list.firstElementChild?.dataset.entryIndex === '65' && !load.hidden)) return false;
+    if (!list || !load || !await wait(() => list.children.length === 40 && list.firstElementChild?.dataset.entryIndex === '61' && !load.hidden)) return false;
     list.firstElementChild.scrollIntoView({ block: 'start', behavior: 'instant' });
     const originalTop = list.firstElementChild.getBoundingClientRect().top;
     load.click();
-    if (!await wait(() => list.children.length === 60 && list.firstElementChild?.dataset.entryIndex === '45')) return false;
-    const restoredTop = list.querySelector('[data-entry-index="65"]')?.getBoundingClientRect().top;
+    if (!await wait(() => list.children.length === 60 && list.firstElementChild?.dataset.entryIndex === '41')) return false;
+    const restoredTop = list.querySelector('[data-entry-index="61"]')?.getBoundingClientRect().top;
     const scrollPreserved = Number.isFinite(restoredTop) && Math.abs(restoredTop - originalTop) <= 3;
-    const indexPreserved = list.firstElementChild.querySelector('[data-branch-entry-index]')?.dataset.branchEntryIndex === '45';
+    const indexPreserved = list.firstElementChild.querySelector('[data-branch-entry-index]')?.dataset.branchEntryIndex === '41';
     for (let i = 0; i < 3 && !load.hidden; i++) load.click();
-    if (!load.hidden || list.children.length !== 105 || list.firstElementChild?.dataset.entryIndex !== '0') return false;
+    if (!load.hidden || list.children.length !== 101 || list.firstElementChild?.dataset.entryIndex !== '0') return false;
     const latest = document.querySelector('#conversation-scroll-latest');
     if (!latest) return false;
     list.firstElementChild.scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -619,3 +622,10 @@ export async function inspectConversationPaging(originalSessionId, pagingSession
     find(originalSessionId)?.click();
   }
 }
+export function conversationCheckTranslations(locale) {
+  const keys = ['gui_branch_from_request_created', 'gui_regenerate_latest_request', 'gui_answer_snapshot_restored',
+    'gui_refined_answer_saved', 'gui_model_comparison_saved', 'gui_conversation_import_cancelled'];
+  const values = resolveUiTranslationKeys(locale, keys);
+  return Object.fromEntries(keys.map((key, index) => [key, values[index]]));
+}
+

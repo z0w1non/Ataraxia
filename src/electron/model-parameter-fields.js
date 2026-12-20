@@ -17,7 +17,7 @@ export function createModelParameterFields({ document, grid, stopInput, translat
   for (const [name, labelKey, sliderStep] of fields) {
     const rule = MODEL_REQUEST_PARAMETER_RULES[name];
     const wrapper = document.createElement('div');
-    wrapper.className = 'model-parameter-field';
+    wrapper.className = 'ui-field model-parameter-field';
     const label = createUiControlElement(document, 'label');
     const input = createUiControlElement(document, 'input');
     const id = `model-parameter-${name}`;

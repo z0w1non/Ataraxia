@@ -13,6 +13,9 @@ import { createRoleExecutionApplication } from '../src/application/role-executio
 import { createCompletionHttpAdapter } from '../src/platform/completion-http-adapter.js';
 import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-port.js';
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
+import { createAudioTranscriptionHttpPort } from '../src/platform/audio-transcription-http-port.js';
+import { createWorkspaceEmbeddingPort } from '../src/platform/workspace-embedding-port.js';
+import { defaultModelCatalog } from '../src/application/default-model-setup.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
@@ -31,6 +34,7 @@ let interrupted = false;
 let port = null;
 let startupElapsedMs = null;
 let completionElapsedMs = null;
+let companionResult = null;
 const events = [];
 
 async function choosePort() {
@@ -138,11 +142,20 @@ try {
     }
   }
   const modelDirectory = paths.dirname(model.path);
+  const testCompanions = process.env.ATARAXIA_KOBOLDCPP_COMPANION_MODELS === '1';
+  const transcriptionFile = defaultModelCatalog.find((item) => item.kind === 'transcription').file;
+  const embeddingFile = defaultModelCatalog.find((item) => item.kind === 'embedding').file;
+  if (testCompanions) {
+    await requireRegularFile(paths.join(modelDirectory, transcriptionFile), 'Whisper model');
+    await requireRegularFile(paths.join(modelDirectory, embeddingFile), 'Embedding model');
+  }
   const processPort = createKoboldCppProcessPort();
   processApplication = createKoboldCppProcessApplication({
     getInstallation: async () => ({ executablePath: executable.path }),
     getSettings: async () => ({
-      server: { port }, paths: { model_file: paths.basename(model.path), transcription_model_file: '', embedding_model_file: '' },
+      server: { port }, paths: { model_file: paths.basename(model.path),
+        transcription_model_file: testCompanions ? transcriptionFile : '',
+        embedding_model_file: testCompanions ? embeddingFile : '' },
       request_parameters: { context_size: 2048 }, startup_parameters: startupParameters,
     }),
     getModelDirectory: async () => modelDirectory,
@@ -182,6 +195,23 @@ try {
   if (!completionResult.result.includes('ataraxia-local-model-smoke')) {
     throw Object.assign(new Error('The local model did not return the requested smoke marker.'), { code: 'MODEL_MARKER_MISSING' });
   }
+  if (testCompanions) {
+    const vectors = await createWorkspaceEmbeddingPort()({
+      host: '127.0.0.1', port, embedding_model_id: 'local-embedding',
+    }, ['Synthetic embedding smoke test.']);
+    assert.ok(vectors.length === 1 && vectors[0].length > 0);
+    // 16 kHz、16 bit、モノラルの無音を生成して文字起こし経路を確認する。
+    const wav = Buffer.alloc(44 + 32000);
+    wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(32000, 40);
+    const transcription = await createAudioTranscriptionHttpPort()({ api_server: `http://127.0.0.1:${port}` }, {
+      path: 'synthetic.wav', mime_type: 'audio/wav', byte_length: wav.length, data_base64: wav.toString('base64'),
+    }, { language: 'en' });
+    assert.equal(typeof transcription.text, 'string');
+    companionResult = { embedding_dimensions: vectors[0].length, transcription_response_valid: true };
+  }
 } catch (error) {
   failureCode = interrupted ? 'SMOKE_INTERRUPTED'
     : typeof error?.code === 'string' ? error.code : 'LOCAL_MODEL_SMOKE_FAILED';
@@ -209,6 +239,7 @@ const evidence = {
   target: { executable_size_bytes: executableSizeBytes, model_size_bytes: modelSizeBytes, port },
   startup_elapsed_ms: startupElapsedMs, completion_elapsed_ms: completionElapsedMs,
   output_schema_valid: completionResult !== undefined,
+  companion_models: companionResult,
   result_nonempty: typeof completionResult?.result === 'string' && Boolean(completionResult.result.trim()),
   result_marker_returned: typeof completionResult?.result === 'string'
     && completionResult.result.includes('ataraxia-local-model-smoke'),

@@ -8,6 +8,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { createKoboldCppProcessApplication } from '../src/application/koboldcpp-process-application.js';
 import { summarizeModelCompletion } from '../src/application/role-execution-application.js';
+import { coreGenerationConfig } from '../src/application/role-execution-application.js';
 import { summarizePartialJsonShape, summarizeEvaluationRepairShape } from './support/partial-json-shape.js';
 import { createNodeAgentRuntime } from '../src/composition/node-agent-runtime.js';
 import { createCompletionHttpAdapter } from '../src/platform/completion-http-adapter.js';
@@ -17,10 +18,11 @@ import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-port.js';
 import { createModelCompletionConfig } from '../src/platform/model-completion-config.js';
 import { createCoreWorkflowMeasurementArtifact, encodeWorkspaceArtifact } from './support/core-workflow-live-measurement.js';
+import { readOwnedKoboldCppVersion } from './support/koboldcpp-measurement-version.js';
 import { loadCoreWorkflowCorpus } from './support/core-workflow-corpus.js';
 import { validateCoreWorkflowCorpus } from '../src/domain/core-workflow-benchmark.js';
 import { createOwnedWorkspace, isReparsePoint, removeOwnedWorkspace } from './support/owned-workflow-workspace.js';
-import { parseLiveWorkflowOptions } from './support/live-workflow-options.js';
+import { parseLiveWorkflowOptions, parseLoopbackPort } from './support/live-workflow-options.js';
 import { createDiagnosticCompletionPort } from './support/live-workflow-diagnostic-fault.js';
 import { selectLiveWorkflowEvidence } from './support/live-workflow-evidence.js';
 import { classifyLivePatchFailure, summarizeLiveWorkflowError, loadLiveWorkflowSession as loadSessionsData } from './support/live-workflow-session.js';
@@ -52,6 +54,7 @@ const helpText = `KoboldCpp実モデルのNode Workflow E2E
   --retry-limit <0..5>           role出力の再試行回数（既定: 1）
   --seed <-1..2147483647>        モデルseed
   --temperature <0..2>           生成温度
+  ATARAXIA_CORE_PARAMETER_POLICY  baseline（既定）または candidate
   --max-tokens <512..4096>       応答上限
   --answer-scenario <name>       arithmeticまたはmaterial_perceptionを採点
   --diagnostic-fail-role verifier  単一ケースでVerifier直前に障害を注入し証拠保存を検証`;
@@ -172,6 +175,9 @@ async function createSettings({ executable, model, port, options, startupParamet
   settings.paths.install_directory = path.dirname(executable.path);
   settings.paths.model_directory = path.dirname(model.path);
   settings.paths.model_file = path.basename(model.path);
+  // 合成評価は指定した主モデルだけを使用する。
+  settings.paths.transcription_model_file = '';
+  settings.paths.embedding_model_file = '';
   settings.paths.executable = executable.path;
   settings.request_parameters.seed = options.seed;
   settings.request_parameters.temperature = options.temperature;
@@ -209,12 +215,10 @@ async function atomicOutputPath(benchmarkFile, modelSha256) {
 
 async function main() {
   const options = parseLiveWorkflowOptions(process.argv.slice(2));
+  const corePolicy = process.env.ATARAXIA_CORE_PARAMETER_POLICY ?? 'baseline';
+  if (!['candidate', 'baseline'].includes(corePolicy)) throw new TypeError('Core生成方針はcandidateまたはbaselineを指定してください。');
   if (options.help) { console.log(helpText); return; }
-  const rawPort = process.env.ATARAXIA_KOBOLDCPP_PORT;
-  const requestedPort = rawPort === undefined ? undefined : Number(rawPort);
-  if (rawPort !== undefined && (!/^\d{1,5}$/u.test(rawPort) || requestedPort < 1 || requestedPort > 65535)) {
-    throw Object.assign(new TypeError('Invalid loopback port.'), { code: 'SMOKE_PORT_INVALID' });
-  }
+  const requestedPort = parseLoopbackPort(process.env.ATARAXIA_KOBOLDCPP_PORT);
   const benchmarkPath = resolveBenchmarkPath(options.benchmarkFile);
   const benchmark = parseJson(await readFile(benchmarkPath, 'utf8'), 'Intent benchmark');
   if (/^core-workflow-[\w-]+\.json$/u.test(options.benchmarkFile)) {
@@ -254,6 +258,7 @@ async function main() {
   let fileSystem;
   let logger;
   let port;
+  let koboldCppVersion = '';
   let settings;
   let workflowSettingsPath;
   let configPath;
@@ -368,7 +373,13 @@ async function main() {
 
   try {
     const plannedCompletionConfig = createModelCompletionConfig(applicationConfig, settings);
+    const coreOverride = corePolicy === 'baseline' ? plannedCompletionConfig.override
+      : coreGenerationConfig(plannedCompletionConfig).override;
+    const safeCoreOverride = Object.fromEntries(Object.entries(coreOverride ?? {})
+      .filter(([key, value]) => ['context_size', 'max_tokens', 'max_completion_tokens', 'temperature', 'top_p',
+        'top_k', 'presence_penalty', 'frequency_penalty', 'repetition_penalty', 'seed'].includes(key) && Number.isFinite(value)));
     generationSettings = { ...plannedCompletionConfig.override, protocol: plannedCompletionConfig.protocol,
+      core_parameter_policy: corePolicy, core_effective_parameters: safeCoreOverride,
       json_retry_limit: options.retryLimit, endpoint: plannedCompletionConfig.generate_path,
       context_compression: plannedCompletionConfig.context_compression, configuration_resolved: true,
       ...(commandScenario ? { command_scenario_launch: { context_size: settings.request_parameters.context_size,
@@ -388,9 +399,11 @@ async function main() {
     process.once('SIGTERM', stopOnSignal);
     const startup = await processApplication.start();
     if (interrupted || startup.state !== 'running') throw Object.assign(new Error('KoboldCpp startup was interrupted.'), { code: 'SMOKE_INTERRUPTED' });
+    koboldCppVersion = await readOwnedKoboldCppVersion(port);
     runtime = await createNodeAgentRuntime({ userDataRoot, repositoryRoot, configurationPath: configPath,
       applicationConfig, fileSystem, paths: platformPaths, logger, workflowLogger,
-      platform: process.platform, sendCompletion });
+      platform: process.platform, sendCompletion,
+      ...(corePolicy === 'candidate' ? { resolveCoreGenerationConfig: coreGenerationConfig } : {}) });
     await runtime.projectStore.createProject(projectName);
     const completionConfig = runtime.getCompletionConfig();
     const execute = async (item, repetition) => {
@@ -530,6 +543,8 @@ async function main() {
     }
   } catch (error) {
     failureCode = safeErrorCode(error);
+    console.error(JSON.stringify({ workflow_setup_failure: failureCode,
+      ...(error?.startupFailure ? { startup_failure: error.startupFailure } : {}) }));
   } finally {
     process.removeListener('SIGINT', stopOnSignal);
     process.removeListener('SIGTERM', stopOnSignal);
@@ -552,7 +567,7 @@ async function main() {
     const artifact = createCoreWorkflowMeasurementArtifact({
       benchmarkFile: options.benchmarkFile, benchmarkSha256: await hashFile(benchmarkPath), benchmark,
       modelName: settings.paths.model_file, modelSha256: model.sha256,
-      koboldCppVersion: settings.release_tag ?? '', executableSha256: executable.sha256,
+      koboldCppVersion, executableSha256: executable.sha256,
       seed: options.seed, generationSettings, warmupCount: options.warmupCount,
       executionPlan: { caseIds: selectedCases.map(({ id }) => id), repetitions: options.repetitions },
       createdUtc: new Date().toISOString(), elapsedMs: Date.now() - startedAt, runs: measuredRuns,

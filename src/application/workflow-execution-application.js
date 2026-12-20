@@ -2,6 +2,7 @@ import {
   getWorkflowStage,
   installDesignedWorkflow,
   nextWorkflowState,
+  selectDirectReporterStage,
 } from '../domain/workflow-model.js';
 import { assertCoreWorkflowMatchesRequest, getExpectedCoreWorkflowRoles } from '../domain/core-workflow-intent.js';
 import { createExecutorOutputSchema } from '../domain/executor-output-schema.js';
@@ -167,7 +168,7 @@ export function createWorkflowExecutionApplication(dependencies) {
   const activeSessions = new Set();
 
   return async function executeWorkflow({ projectName = '', sessionId, task, state: priorState, request, config = {}, referenceAttachments,
-    mediaAttachments, conversationMessages = [], workflowRunId, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent, signal } = {}) {
+    mediaAttachments, conversationMessages = [], workflowRunId, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}) {
     if (typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)) throw new TypeError('Workflow session ID is invalid.');
     if (task === null || typeof task !== 'object' || Array.isArray(task)
         || !Array.isArray(task.roles) || !task.workflow || !Array.isArray(task.workflow.stages)) {
@@ -187,6 +188,9 @@ export function createWorkflowExecutionApplication(dependencies) {
     signal?.throwIfAborted();
     if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
       throw new TypeError('Prompt inspection observer must be a function.');
+    }
+    if (onWorkflowProgress !== undefined && typeof onWorkflowProgress !== 'function') {
+      throw new TypeError('Workflow progress observer must be a function.');
     }
     if (!Array.isArray(conversationMessages) || conversationMessages.some((message) => !message
         || !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string')) {
@@ -247,6 +251,14 @@ export function createWorkflowExecutionApplication(dependencies) {
         }
         currentTask.goal = request;
       }
+      if (!resume && !continueReporter) {
+        if (config.core_workflow_enabled === false) currentTask = selectDirectReporterStage(currentTask);
+        else if (currentTask.workflow.stages[0]?.id === 'DirectReport') {
+          const core = currentTask.workflow.stages.find((stage) => stage.id === 'Core' && stage.role === 'core');
+          if (!core) throw new TypeError('Core stage is required to enable the Core workflow.');
+          currentTask.workflow.stages = [core, ...currentTask.workflow.stages.filter((stage) => stage.id !== core.id)];
+        }
+      }
       let currentState = initialState(priorState, currentTask.workflow, continueReporter, resume);
       if (continueReporter) {
         writeDiagnostic(dependencies.writeDiagnostic, 'reporter_continuation_started', workflowRunId,
@@ -275,6 +287,7 @@ export function createWorkflowExecutionApplication(dependencies) {
         };
         currentState.history.push(entry);
         await saveState(structuredClone(currentState), saveContext);
+        onWorkflowProgress?.({ phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role, status: 'running' });
         writeDiagnostic(dependencies.writeDiagnostic, 'workflow-role-started', workflowRunId,
           { role: stage.role, phase: stage.id });
         try {
@@ -286,7 +299,10 @@ export function createWorkflowExecutionApplication(dependencies) {
               { phase: stage.id, role: stage.role }) : undefined,
             saveState, saveContext, signal });
           signal?.throwIfAborted();
-          const baseInput = getPhaseInput(currentTask, currentState, stage.id, stage.role, workspaceMediaMetadata);
+          // 直接回答には以前の作業結果を混ぜず、会話履歴は別の入力経路で渡す。
+          const roleState = stage.id === 'DirectReport'
+            ? { ...currentState, history: [], results: {} } : currentState;
+          const baseInput = getPhaseInput(currentTask, roleState, stage.id, stage.role, workspaceMediaMetadata);
           const allowedCommands = stage.role === 'executor'
             ? (typeof dependencies.getAllowedCommands === 'function'
               ? await dependencies.getAllowedCommands(structuredClone(currentTask)) : [])
@@ -301,7 +317,7 @@ export function createWorkflowExecutionApplication(dependencies) {
           if (Array.isArray(input.workspace_reference_evidence)) {
             entry.workspace_reference_evidence = structuredClone(input.workspace_reference_evidence);
           }
-          const citationCatalog = stage.role === 'reporter' ? getWorkspaceCitationCatalog(currentState.history) : [];
+          const citationCatalog = stage.role === 'reporter' ? getWorkspaceCitationCatalog(roleState.history) : [];
           if (citationCatalog.length) input = addWorkspaceCitationCatalog(input, citationCatalog);
           const validateExecutorOutput = stage.role === 'executor'
             ? async (candidate) => dependencies.validateStageResult({ projectName, sessionId,
@@ -319,15 +335,15 @@ export function createWorkflowExecutionApplication(dependencies) {
           const reporterLanguage = stage.role === 'reporter'
             ? resolveReporterLanguage(currentTask, config.user_output_language ?? 'Japanese') : undefined;
           const validateReporterOutput = stage.role === 'reporter' ? (candidate) => {
-            const bounded = normalizeIncompleteReporter(candidate, currentTask, currentState, reporterLanguage);
+            const bounded = normalizeIncompleteReporter(candidate, currentTask, roleState, reporterLanguage);
             let report = bounded === candidate
-              ? normalizeReviewImprovementReport(normalizeReadOnlyReviewReport(bounded, currentTask, currentState, input.workspace_files, reporterLanguage),
-                currentTask, currentState, input.workspace_files, reporterLanguage) : bounded;
+              ? normalizeReviewImprovementReport(normalizeReadOnlyReviewReport(bounded, currentTask, roleState, input.workspace_files, reporterLanguage),
+                currentTask, roleState, input.workspace_files, reporterLanguage) : bounded;
             if (typeof report?.response_text === 'string') {
               const response_text = resolveWorkspaceCitations(report.response_text, citationCatalog);
               if (response_text !== report.response_text) report = { ...report, response_text };
             }
-            const validation = assertReporterEvidence(report, currentState, reporterLanguage, currentTask);
+            const validation = assertReporterEvidence(report, roleState, reporterLanguage, currentTask);
             return validation?.normalizedResult ? validation : report === candidate ? validation : { normalizedResult: report };
           } : undefined;
           signal?.throwIfAborted();
@@ -370,7 +386,7 @@ export function createWorkflowExecutionApplication(dependencies) {
             },
             ...(validateExecutorOutput || validateVerifierOutput || validateReporterOutput
               ? { validateResult: validateExecutorOutput ?? validateVerifierOutput ?? validateReporterOutput } : {}),
-            ...(stage.role === 'reporter' ? { createFallbackResult: () => createReporterEvidenceFallback(currentState, reporterLanguage) } : {}),
+            ...(stage.role === 'reporter' ? { createFallbackResult: () => createReporterEvidenceFallback(roleState, reporterLanguage) } : {}),
             ...(stage.role === 'executor' ? { outputSchema: createExecutorOutputSchema(role.output_schema, allowedCommands,
               getRequiredArtifactContract(currentTask), input.workspace_files ?? [], getRequestedEvaluationItems(currentTask)) } : {}),
             ...(stage.role === 'verifier' ? { outputSchema: createVerifierOutputSchema(role.output_schema,
@@ -433,6 +449,8 @@ export function createWorkflowExecutionApplication(dependencies) {
           currentState = nextWorkflowState(currentState, currentTask.workflow, completedStage, result);
           currentState.history[currentState.history.length - 1] = entry;
           await saveState(structuredClone(currentState), saveContext);
+          onWorkflowProgress?.({ phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
+            status: 'complete', body: typeof result.role_text === 'string' ? result.role_text : '' });
           stepsCompletedThisCall += 1;
           writeDiagnostic(dependencies.writeDiagnostic, 'workflow-role-completed', workflowRunId,
             { role: stage.role, phase: stage.id });

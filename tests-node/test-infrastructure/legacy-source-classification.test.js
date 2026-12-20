@@ -11,6 +11,21 @@ import { collectCssAssetReferences, collectHtmlAssetReferences, collectRelativeM
   resolveLocalModulePath, findRuntimeLoaderBoundaries, collectRuntimeGlobalBoundaries, collectChildProcessImports, collectFileSystemImports,
   collectNetworkBoundaries, collectElectronShellBoundaries } from './source-dependency-audit.js';
 import { collectExternalModuleSpecifiers, packageNameForSpecifier, findRuntimeRequireCalls } from './source-dependency-audit.js';
+import { createAuditInventory } from './audit-inventory.js';
+
+test('静的監査の一覧は追跡状態とディレクトリ境界を保ち一度だけ取得する', () => {
+  const calls = [];
+  const inventory = createAuditInventory((includeUntracked) => {
+    calls.push(includeUntracked);
+    return includeUntracked ? ['src/a.js', 'src/domain/b.js', 'scripts/c.js', 'src-old/d.js']
+      : ['src/a.js', 'scripts/c.js'];
+  });
+  assert.deepEqual(inventory({ prefixes: ['src'] }), ['src/a.js', 'src/domain/b.js']);
+  assert.deepEqual(inventory({ prefixes: ['src/domain'] }), ['src/domain/b.js']);
+  assert.deepEqual(inventory({ trackedOnly: true }), ['src/a.js', 'scripts/c.js']);
+  assert.deepEqual(inventory(), ['src/a.js', 'src/domain/b.js', 'scripts/c.js', 'src-old/d.js']);
+  assert.deepEqual(calls, [true, false]);
+});
 
 test('実行環境境界は角括弧による固定プロパティ参照も検出する', () => {
   const source = "process['env']; process[\"argv\"]; globalThis['fetch']; os['platform']();";
@@ -18,6 +33,9 @@ test('実行環境境界は角括弧による固定プロパティ参照も検�
 });
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const auditInventory = createAuditInventory((includeUntracked) =>
+  execFileSync('git', ['ls-files', ...(includeUntracked ? ['--cached', '--others', '--exclude-standard'] : [])],
+    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter(Boolean));
 
 test('配布依存の監査は静的・動的importとrequireのパッケージ名を識別する', () => {
   const source = `import x from 'proper-lockfile';\nexport { x } from '@scope/pkg/subpath';\nawait import('pdfjs-dist/legacy/build/pdf.mjs');\nrequire('node:fs'); require('./local.cjs');`;
@@ -34,8 +52,8 @@ test('製品の直接パッケージ依存は配布用依存とロックに登�
   const [manifest, lock] = await Promise.all(['package.json', 'package-lock.json']
     .map((file) => readFile(path.join(repositoryRoot, file), 'utf8').then(JSON.parse)));
   assert.deepEqual(lock.packages[''].dependencies, manifest.dependencies);
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
+  const files = auditInventory({ prefixes: ['src'] })
+    .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const failures = [];
   for (const file of files) {
     const source = await readFile(path.join(repositoryRoot, file), 'utf8');
@@ -53,8 +71,8 @@ test('ElectronのOS起動境界は検証先を持ち、追加時に再監査す�
   assert.deepEqual(collectElectronShellBoundaries('shell.openPath(path); shell.openExternal(url);'), ['openExternal', 'openPath']);
   assert.deepEqual(collectElectronShellBoundaries('opener.openPath(path);'), []);
   assert.throws(() => collectElectronShellBoundaries(null), TypeError);
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
+  const files = auditInventory({ prefixes: ['src', 'scripts'] })
+    .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
     const source = await readFile(path.join(repositoryRoot, file), 'utf8');
@@ -101,8 +119,8 @@ test('子プロセス境界の静的・動的importとrequireを抽出する', (
 });
 
 test('製品と配布スクリプトの子プロセス境界は検証先を明示する', async () => {
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
+  const files = auditInventory({ prefixes: ['src', 'scripts'] })
+    .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
     if (collectChildProcessImports(await readFile(path.join(repositoryRoot, file), 'utf8')).length) found.push(file);
@@ -114,6 +132,8 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     ['src/platform/windows-hidden-console-launcher-build.js', 'tests-node/platform/windows-hidden-console-spawn.test.js', 'Windowsランチャービルドは不正な出力先を拒否する'],
     ['scripts/ensure-electron-windows-sandbox-access.js', 'tests-node/platform/electron-windows-sandbox-access.test.js', 'Windows Electron install grants AppContainer read and execute access to its runtime directory'],
     ['scripts/package-electron.js', 'tests-node/platform/electron-packaging.test.js', 'the desktop package command checks its release target before filesystem changes and CI marks ephemeral builds'],
+    ['scripts/profile-gui-tests.js', 'tests-node/test-infrastructure/gui-test-runner.test.js', 'GUI実行の段階と整理の時間を個別に通知する'],
+    ['scripts/profile-test-resources.js', 'tests-node/test-infrastructure/test-performance-observation.test.js', 'Windows資源計測は固定suiteを所有領域のネイティブ補助から実行して清掃する'],
     ['src/platform/koboldcpp-process-port.js', 'tests-node/platform/koboldcpp-process-port.test.js', 'KoboldCpp process adapter uses executable plus argument array with no shell'],
     ['src/platform/mcp-stdio-process-port.js', 'tests-node/platform/mcp-stdio-process-port.test.js', 'starts MCP process without a shell and passes only fixed plus explicitly selected environment values'],
     ['src/platform/node-process-runner.js', 'tests-node/platform/node-process-runner.test.js', 'runs an approved command without a shell in the assigned workspace and bounds sanitized output'],
@@ -126,8 +146,8 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
 });
 
 test('ファイルシステム境界はAdapterと入口に限定し検証先を明示する', async () => {
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
+  const files = auditInventory({ prefixes: ['src', 'scripts'] })
+    .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
     if (collectFileSystemImports(await readFile(path.join(repositoryRoot, file), 'utf8')).length) found.push(file);
@@ -135,21 +155,30 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['scripts/setup-default-models.js', 'application/default-model-setup', '既定モデルの取得は選択済み設定を変更せず各ファイルを検証付きで依頼する'],
+    ['src/platform/default-model-download.js', 'platform/default-model-download', 'モデル取得は検証後だけ確定し一時領域を片付ける'],
+    ['scripts/report-test-performance.js', 'test-infrastructure/test-performance-observation', '継続報告は失敗を数え、条件別に分け、観測不足を明示する'],
+    ['scripts/compare-test-profiles.js', 'test-infrastructure/test-time-regression', '時間回帰は同条件の中央値を使い、条件不足や失敗では判定を保留する'],
     ['scripts/development-progress.js', 'test-infrastructure/development-progress', '現行の正本から計画と移行の集計を生成する'],
     ['scripts/audit-document-inventory.js', 'test-infrastructure/document-inventory', '相対リンクと明示パスの参照を正規化し、重複資料を抽出する'],
     ['src/platform/windows-hidden-console-launcher-build.js', 'platform/windows-hidden-console-spawn', 'Windowsランチャービルドは不正な出力先を拒否する'],
     ['scripts/aggregate-core-measurements.js', 'domain/core-measurement-aggregation', 'Core測定集計CLIは入力を集計し不正なJSONを失敗として返す'],
     ['scripts/ataraxia-cli.js', 'application/cli-session-integration', 'Node CLI creates a real project/session through existing stores and preserves the task contract'],
     ['scripts/audit-ui-design.js', 'test-infrastructure/ui-design-audit', 'UI監査は未確認と期限超過を合格扱いしない'],
-    ['scripts/audit-legacy-named-controls.js', 'test-infrastructure/legacy-named-control-evidence', '旧GUI操作証拠CLIは現行ソースと一致し再計算できる報告だけを受け付ける'],
+    ['scripts/ui-operation-contracts.js', 'test-infrastructure/ui-operation-contracts', '現行のUI操作契約は実在するテストとスモーク結果へ対応する'],
+    ['scripts/ui-ux-evaluation.js', 'test-infrastructure/ui-ux-evaluation', '利用者評価は完了率と操作負荷を分けて集計し失敗を完了時間に混ぜない'],
     ['scripts/audit-ui-render-evidence.js', 'test-infrastructure/ui-render-evidence', 'UI描画証拠は成功した現行ソース版の測定だけを受け付ける'],
     ['scripts/diagnose-workflow.js', 'electron/package-entrypoint', 'packaged workflow diagnosis writes a private-data-free report and reveals it without loading the GUI'],
     ['scripts/evaluate-workspace-retrieval.js', 'domain/workspace-retrieval-evaluation', '開発集合と保留集合を実際の検索器で別々に測定する'],
     ['scripts/evaluate-rag-embeddings.js', 'domain/rag-embedding-quality-lane', '合成集合の評価は注入した埋め込みを使用し測定結果と識別情報を保持する'],
+    ['scripts/evaluate-test-selection.js', 'test-infrastructure/changed-module-dependencies', '変更選択の比較は期待テストの欠落と全件に対する選択数を報告する'],
+    ['scripts/generate-application-icon.js', 'platform/electron-packaging', '配布アイコンは暗い背景でも識別できる明るい下地と複数サイズを持つ'],
     ['scripts/measure-core-workflow-benchmark.js', 'domain/core-workflow-benchmark-cli', 'Node Core benchmark CLIは監査可能な86ケースJSONを出力する'],
     ['scripts/prepare-core-workflow-review.js', 'domain/core-workflow-review-packet', '独立レビュー候補は開発集合と分離され、未承認のまま内容ハッシュを生成できる'],
     ['scripts/measure-security-review-benchmark.js', 'domain/security-review-benchmark-cli', 'セキュリティ採点CLIは欠落ケースと不正JSONを失敗として報告する'],
     ['scripts/package-electron.js', 'platform/electron-packaging', 'the desktop package command checks its release target before filesystem changes and CI marks ephemeral builds'],
+    ['scripts/profile-gui-tests.js', 'test-infrastructure/gui-test-runner', 'GUI実行の段階と整理の時間を個別に通知する'],
+    ['scripts/profile-test-resources.js', 'test-infrastructure/test-performance-observation', 'Windows資源計測は固定suiteを所有領域のネイティブ補助から実行して清掃する'],
     ['src/composition/node-agent-runtime.js', 'composition/agent-workflow-runtime', 'composes the shared Session workflow with stored prompts, model preset, workspace and diagnostics'],
     ['src/electron/bootstrap.js', 'electron/bootstrap-runtime', 'records an uncaught Main exception without installing a handler that suppresses Node termination'],
     ['src/electron/gui-smoke-mcp-bearer.js', 'electron/gui-smoke-mcp-bearer', 'MCP認証情報の保存と削除は表示版と非表示版で共有し暗号化も確認する'],
@@ -174,8 +203,8 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
 });
 
 test('通信境界はAdapterに限定し拒否・上限・取消の検証先を明示する', async () => {
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
+  const files = auditInventory({ prefixes: ['src', 'scripts'] })
+    .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
     const boundaries = collectNetworkBoundaries(await readFile(path.join(repositoryRoot, file), 'utf8'));
@@ -184,6 +213,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
   assert.deepEqual(found.filter(([file]) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationは通信Portを経由する');
   const owners = [
+    ['default-model-download', ['fetch'], '既存の検証済みファイルは取得せず安全でない転送先を拒否する'],
     ['audio-transcription-http-port', ['fetch'], 'rejects remote endpoints, redirects, invalid JSON and oversized responses before accepting a transcript'],
     ['completion-http-adapter', ['fetch'], 'rejects unsafe server and endpoint values before invoking fetch'],
     ['koboldcpp-download-port', ['fetch'], 'follows only bounded HTTPS GitHub release redirects and rejects unsafe destinations before I/O'],
@@ -284,8 +314,8 @@ test('createRequire別名の入れ子式も実行時依存として監査する'
 });
 
 test('製品の実行時requireとresolveの参照先を監査する', async () => {
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
+  const files = auditInventory({ prefixes: ['src', 'scripts'] })
+    .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const calls = [];
   for (const file of files) {
     const source = await readFile(path.join(repositoryRoot, file), 'utf8');
@@ -304,8 +334,8 @@ test('DomainとApplicationのruntime-global依存を検出し、現行sourceで�
     'os.homedir', 'performance.now', 'process.argv', 'process.env',
   ]);
   assert.deepEqual(collectRuntimeGlobalBoundaries('Date.now(); new Date(); new Date(value);', { includeClock: true }), ['Date.now', 'new Date()']);
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src/domain', 'src/application'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
+  const files = auditInventory({ prefixes: ['src/domain', 'src/application'] })
+    .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const violations = [];
   for (const file of files) {
     const source = await readFile(path.join(repositoryRoot, file), 'utf8');
@@ -319,8 +349,8 @@ test('DomainとApplicationのruntime-global依存を検出し、現行sourceで�
 });
 
 test('製品と補助スクリプトの動的依存境界を明示的に分類する', async () => {
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'src', 'scripts'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
+  const files = auditInventory({ prefixes: ['src', 'scripts'] })
+    .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const boundaries = [];
   for (const file of files) {
     const source = await readFile(path.join(repositoryRoot, file), 'utf8');
@@ -433,11 +463,9 @@ test('全srcモジュールの静的依存が実在し、Nodeテストから到�
 });
 
 test('追跡中HTML/CSSのローカル参照先が存在し、変更suiteが定義されている', async () => {
-  const trackedFiles = execFileSync('git', ['ls-files'], { cwd: repositoryRoot, encoding: 'utf8' })
-    .split(/\r?\n/u).filter(Boolean);
+  const trackedFiles = auditInventory({ trackedOnly: true });
   // 新規資産も変更中の作業ツリーで参照できる。CIでは追跡済み資産が対象になる。
-  const available = new Set(execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'],
-    { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter(Boolean));
+  const available = new Set(auditInventory());
   const markupFiles = trackedFiles.filter((sourcePath) => /\.(?:html|css)$/iu.test(sourcePath));
   const catalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8'));
   assert.ok(markupFiles.length > 0, 'HTML/CSS資産の参照監査対象が必要です');
@@ -457,11 +485,9 @@ test('追跡中HTML/CSSのローカル参照先が存在し、変更suiteが定�
 });
 
 test('追跡中製品JSONのpath項目はローカル参照または設定固有の同梱fallbackへ分類する', async () => {
-  const trackedFiles = execFileSync('git', ['ls-files', '--', 'src', 'configs', 'locales', 'data/default-user'], {
-    cwd: repositoryRoot, encoding: 'utf8',
-  }).split(/\r?\n/u).filter((sourcePath) => sourcePath.toLowerCase().endsWith('.json') && existsSync(path.join(repositoryRoot, sourcePath)));
-  const available = new Set(execFileSync('git', ['ls-files'], { cwd: repositoryRoot, encoding: 'utf8' })
-    .split(/\r?\n/u).filter(Boolean));
+  const trackedFiles = auditInventory({ trackedOnly: true, prefixes: ['src', 'configs', 'locales', 'data/default-user'] })
+    .filter((sourcePath) => sourcePath.toLowerCase().endsWith('.json') && existsSync(path.join(repositoryRoot, sourcePath)));
+  const available = new Set(auditInventory({ trackedOnly: true }));
   assert.ok(trackedFiles.length > 0, '製品JSONの参照監査対象が必要です');
   let inspectedReferences = 0;
   let inspectedExistingFiles = 0;

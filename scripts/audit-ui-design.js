@@ -2,6 +2,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readUiOperationContractAudit } from './ui-operation-contracts.js';
 
 export const UI_DESIGN_RULES = Object.freeze(['layout', 'theme', 'controls', 'accessibility', 'interaction']);
 export const UI_AUDIT_SURFACES = Object.freeze(['projects', 'conversation', 'settings', 'dialogs', 'menus']);
@@ -15,10 +16,17 @@ export const UI_RULE_OBSERVATIONS = Object.freeze({
 });
 
 export function parseUiAuditArguments(args) {
-  if (args.length === 0) return {};
-  if (args.length === 2 && args[0] === '--render-evidence' && typeof args[1] === 'string'
-      && args[1].trim() && !args[1].startsWith('--')) return { renderEvidence: args[1] };
-  throw new TypeError('描画証拠は --render-evidence <ファイル> で指定してください。');
+  const result = {};
+  const options = new Map([['--render-evidence', 'renderEvidence'], ['--compare', 'compare']]);
+  for (let index = 0; index < args.length; index += 2) {
+    const key = options.get(args[index]);
+    const value = args[index + 1];
+    if (!key || Object.hasOwn(result, key) || typeof value !== 'string' || !value.trim() || value.startsWith('--')) {
+      throw new TypeError('監査引数は --render-evidence または --compare とファイルパスで指定してください。');
+    }
+    result[key] = value;
+  }
+  return result;
 }
 
 export function evaluateUiSurfaceAudit(checks) {
@@ -86,6 +94,7 @@ export async function readUiSourceFingerprint(root) {
   }
   for (const directory of ['src/electron', 'assets/ui-icons', 'locales']) await visit(directory);
   files.push({ path: 'docs/UI_DESIGN_GUIDELINES.md', content: await readFile(path.join(root, 'docs/UI_DESIGN_GUIDELINES.md'), 'utf8') });
+  files.push({ path: 'docs/UI_OPERATION_CONTRACTS.json', content: await readFile(path.join(root, 'docs/UI_OPERATION_CONTRACTS.json'), 'utf8') });
   return computeUiSourceFingerprint(files);
 }
 
@@ -172,7 +181,24 @@ export function inspectUiStyleContracts(css) {
     return value;
   };
   const declares = (selector, property, value) => declaration(selector, property)?.startsWith(value) === true;
+  // 状態規則で寸法や配置を変更すると周囲の要素が移動し得る。
+  // 条件付き規則と実際の矩形は別の描画検査で確認する。
+  const layoutProperties = /^(?:width|height|min-width|max-width|min-height|max-height|margin(?:-[\w-]+)?|padding(?:-[\w-]+)?|gap|row-gap|column-gap|display|position|top|right|bottom|left|transform|font-size|font-weight|line-height|border(?:-(?:top|right|bottom|left))?(?:-width)?)$/u;
+  const layoutViolations = rules.flatMap(({ selectors, declarations }) => {
+    // スキップリンクはキーボード操作時に画面へ出すため、意図的に配置を切り替える。
+    if (selectors.every((selector) => selector === '.skip-navigation-link:not(:focus-visible)')) return [];
+    if (!selectors.some((selector) => /:(?:hover|focus(?:-within|-visible)?|active)\b/u.test(selector))) return [];
+    return declarationParts(declarations).flatMap((part) => {
+      const colon = part.indexOf(':');
+      if (colon < 0) return [];
+      const property = part.slice(0, colon).trim();
+      const value = part.slice(colon + 1).trim();
+      if (!layoutProperties.test(property) || (/^border/u.test(property) && /^0(?:\s*!important)?$/u.test(value))) return [];
+      return [{ selectors, property, value }];
+    });
+  });
   return [
+    { rule: 'stable-state-layout', passed: layoutViolations.length === 0, violations: layoutViolations },
     { rule: 'icon-button-border', passed: /^0(?:\s*!important)?$/u.test(declaration('button.ui-button.icon-button', 'border') ?? '') },
     { rule: 'conversation-icon-transparency', passed:
       declaration('#conversation-panel button.ui-button.icon-button:not(:hover):not(:active)', 'background') === 'transparent'
@@ -191,6 +217,22 @@ export function inspectUiStyleContracts(css) {
 function validDate(value) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value)
     && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+}
+
+function expiredUiAuditExceptions(exceptions, today) {
+  if (!Array.isArray(exceptions)) throw new TypeError('UI監査の例外一覧が不正です。');
+  const ids = new Set();
+  const expired = [];
+  for (const entry of exceptions) {
+    if (!/^UIEX-\d{3}$/u.test(entry?.id ?? '') || ids.has(entry.id) || !UI_AUDIT_SURFACES.includes(entry.surface)
+        || !UI_DESIGN_RULES.includes(entry.rule) || !validDate(entry.review)
+        || ![entry.reason, entry.impact].every((value) => typeof value === 'string' && value.trim())) {
+      throw new TypeError('UI監査の例外には一意のID、対象、理由、影響、再確認日が必要です。');
+    }
+    ids.add(entry.id);
+    if (entry.review < today) expired.push(entry.id);
+  }
+  return expired;
 }
 
 export function evaluateUiDesignAudit(report, today, sourceFingerprint) {
@@ -229,13 +271,36 @@ export function evaluateUiDesignAudit(report, today, sourceFingerprint) {
   }
   const overdue = today > report.next_review;
   const stale = report.source_fingerprint !== sourceFingerprint;
-  return { overdue, stale, complete: !overdue && !stale && pending.length === 0 && surfaces.complete, pending,
+  const expired_exceptions = expiredUiAuditExceptions(report.exceptions ?? [], today);
+  return { overdue, stale, expired_exceptions, complete: !overdue && !stale && !expired_exceptions.length && pending.length === 0 && surfaces.complete, pending,
     surface_pending: surfaces.pending };
+}
+
+// 過去の記録は比較基準として扱い、現行指紋と期限が有効な場合だけ解消を認める。
+export function compareUiDesignAudits(before, after, today, sourceFingerprint) {
+  evaluateUiDesignAudit(before, today, before?.source_fingerprint);
+  const current = evaluateUiDesignAudit(after, today, sourceFingerprint);
+  if (before.reviewed > after.reviewed) throw new TypeError('比較元の監査日が現行記録より後です。');
+  const previous = new Map(before.surface_checks.map(({ screen, rule, status }) => [`${screen}/${rule}`, status]));
+  const changes = [];
+  const resolved = [];
+  const regressions = [];
+  for (const { screen, rule, status } of after.surface_checks) {
+    const key = `${screen}/${rule}`;
+    const oldStatus = previous.get(key);
+    if (oldStatus === status) continue;
+    changes.push({ key, before: oldStatus, after: status });
+    if (current.stale || current.overdue || current.expired_exceptions.length) continue;
+    if (status === '適合' && ['未確認', '不適合'].includes(oldStatus)) resolved.push(key);
+    if (status === '不適合' && oldStatus !== '不適合') regressions.push(key);
+  }
+  return { stale: current.stale, overdue: current.overdue, expired_exceptions: current.expired_exceptions, changes, resolved, regressions,
+    pending: current.surface_pending };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const { renderEvidence } = parseUiAuditArguments(process.argv.slice(2));
+    const { renderEvidence, compare } = parseUiAuditArguments(process.argv.slice(2));
     const report = JSON.parse(await readFile(new URL('../docs/UI_DESIGN_AUDIT.json', import.meta.url), 'utf8'));
     const css = await readFile(new URL('../src/electron/styles.css', import.meta.url), 'utf8');
     const now = new Date();
@@ -243,12 +308,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const sourceFingerprint = await readUiSourceFingerprint(fileURLToPath(new URL('../', import.meta.url)));
     const result = evaluateUiDesignAudit(report, today, sourceFingerprint);
     const source_checks = inspectUiStyleContracts(css);
+    const operation_contracts = await readUiOperationContractAudit(fileURLToPath(new URL('../', import.meta.url)));
     let render_assessment;
+    let comparison;
+    if (compare) comparison = compareUiDesignAudits(JSON.parse(await readFile(compare, 'utf8')), report, today, sourceFingerprint);
     if (renderEvidence) {
       const { assessUiRenderEvidence } = await import('./audit-ui-render-evidence.js');
       render_assessment = assessUiRenderEvidence(JSON.parse(await readFile(renderEvidence, 'utf8')), sourceFingerprint);
     }
-    console.log(JSON.stringify({ ...result, source_fingerprint: sourceFingerprint, source_checks, render_assessment }, null, 2));
+    console.log(JSON.stringify({ ...result, source_fingerprint: sourceFingerprint, source_checks, operation_contracts, render_assessment, comparison }, null, 2));
     if (source_checks.some((check) => !check.passed)) process.exitCode = 1;
     else if (!result.complete) process.exitCode = 2;
   } catch (error) {

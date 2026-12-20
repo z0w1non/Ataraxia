@@ -1,6 +1,5 @@
 # GUI操作可能性の検証記録
 
-本書のWPF/XAML/STAコントロール名は旧画面の検証履歴であり、移行先の必須実装技術ではない。操作領域、入力、状態遷移、最終表示、アクセシビリティ、副作用をElectron/Chromium側へ引き継ぐ対応は [`NODEJS_MIGRATION_TRACEABILITY.md`](NODEJS_MIGRATION_TRACEABILITY.md) で追跡する。
 
 ## 対象と判定方法
 
@@ -39,7 +38,6 @@
 | キーボード操作 | Ctrl+N/K/L/カンマ、ComposerのCtrl+Enter/B/I/K | 設定・会話ビューとfocus先、Markdown選択・caret、送信イベント、新規Sessionの確認取消・作成後状態を確認する | 2026-12-07のWindows可視Electron GUI smokeと実配布exe smokeで全項目成功。Node Domain契約testを含む`npm test`は731件中730成功・0失敗・1 skip。Electron 45.6.1、Node.js 24.23.0、Chromium 156.0.8078.129。macOS/Linux実画面とCI反復は未確認 |
 | 絵文字Picker | Composerの絵文字アイコンから分類dialogを開き、絵文字buttonを選ぶ | 6分類・50項目、選択文字だけの置換、Composerへのfocus復帰とcaret位置、送信・会話履歴不変を確認する | 2026-12-07のWindows可視Electron GUI smokeと実配布exe smokeで全項目成功。Node suiteは731件中730成功・0失敗・1 skip。Electron 45.6.1、Node.js 24.23.0、Chromium 156.0.8078.129。macOS/Linux実画面とCI反復は未確認 |
 | 追加質問候補 | 最新完了turnの選択中回答から候補を生成し、1件を選択後に挿入する | 古いturn・非選択回答を拒否し、loopback要求だけを送り、1〜5件の単一行候補、取消・明示挿入・履歴不変・未送信を確認する | Node Domain/Application/IPC契約テスト40件成功。Windows可視Electron smokeと実配布exe smokeで候補生成・選択・Composer挿入・会話履歴不変・未送信を確認。`npm test`は737件中736成功・0失敗・1 skip。Electron 45.6.1、Node.js 24.23.0、Chromium 156.0.8078.129。macOS/Linux画面とCI反復は未確認 |
-| プロジェクト・セッション | ドロワー、セッション行、検索、状態・優先度・pinned/archived/unread、タグ、アーカイブ一覧、最近一覧 | 対象IDと操作がFake Portへ渡り、行・メニュー・プレビューが対象セッションに結び付く | 旧WPF操作は従来のSTA gateで確認。ElectronではNode testsで最近一覧の順位・上限、archive除外、最新user query時刻を確認。Windows可視Electron smokeで会話分岐・複数候補取込・最近一覧の順序・選択、Project rename後のSession読み戻しを確認。固定・未読・既読化・archive移動・検索・復元・`updated_at`不変も可視GUI／配布exe smokeで確認済み。全操作棚卸しは未完了 |
 | 共通プロンプト履歴 | Project／Sessionの履歴ボタン、版名入力、保存、対象選択、上書き確認、復元 | 最大50件の名前付きsnapshotを対象metadataへ原子的に保存し、復元は共通プロンプトと部品だけを置換する。Session実行中は変更を拒否する | Windows可視smokeでSession履歴の保存・選択・復元とsession.json読戻しに加え、Project一覧から履歴を開き、対象表示・版保存・選択・上書き確認・復元・Project設定の永続化を確認済み。旧記録の「Project scopeは可視操作未確認」はsmoke実装と結果集計に反するため訂正。macOS/Linux実画面と現在環境での再実行は未確認 |
 | 作業プロフィール | カタログ編集、利用者既定、プロジェクト既定、セッション選択・継承・明示解除、SillyTavernカード／Open WebUI Skills取込 | 取消時は未保存、確認した内容だけ保存、除外field/fileを提示し、明示解除は既定を抑止、継承はProject既定へ戻る。実workflowへ選択指示を渡す | 過去のローカル実行証拠は削除済み。可視Renderer操作、Domain/Application/Store/IPCテスト。macOS/Linuxは別途検証 |
 | JSON修復 | 利用者JSONを読み込む画面で破損を検知し、修復確認を承認または取消 | 問題分類、保持・既定補完field、バックアップ先、情報喪失の可能性を確認できる。取消では原本不変、承認では原本バックアップと検証済みJSONへの置換、完了状態を確認する | Windows可視Electron smokeで合成profile JSONを使い、Renderer dialogの初期フォーカス、取消後の原本保持、再提示・承認、バックアップ一致、修復後再読込・完了通知を確認。（当時の実行証拠ファイルはローカル削除済み）。起動前Windowなしのnative dialog fallback、macOS/Linuxは未確認 |
@@ -96,7 +94,6 @@
 - GUI表示が必要な全機能を人が画面上で一つずつ操作する実利用E2Eは実施していない。そのため、全ての環境・表示条件における視覚的な操作可能性までは保証しない。
 - 全件テストのMCP OAuth transport factory失敗は単独実行で再現しなかったが、全件実行時の原因特定は未完了である。
 
-以上の証拠により、現在のXAML操作コントロールの棚卸し、WPF Adapter経路、主要GUI統合経路と起動初期化は確認済みである。全機能の可視Window上E2Eを実施したという意味での「全操作実証」は未完了として扱う。
 
 ## Electron移行中の操作確認
 

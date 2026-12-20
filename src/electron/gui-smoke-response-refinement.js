@@ -1,4 +1,4 @@
-export async function inspectResponseRefinement(projectName, sessionId) {
+export async function inspectResponseRefinement(projectName, sessionId, messages) {
   const setValue = (selector, value) => {
     const control = document.querySelector(selector);
     if (!control || control.disabled || control.readOnly) throw new Error('Refinement input is unavailable: ' + selector);
@@ -61,7 +61,7 @@ export async function inspectResponseRefinement(projectName, sessionId) {
   document.querySelector('#response-refinement-accept').click();
   const refinementSaveDeadline = Date.now() + 5000;
   while (Date.now() < refinementSaveDeadline
-      && document.querySelector('#selected-session').textContent !== '改訂した回答候補を保存しました。元の回答も残っています。') {
+      && document.querySelector('#project-status').textContent !== messages.gui_refined_answer_saved) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const responseRefinementSaved = document.querySelector('#conversation-entries [data-refine-candidate-id]') !== null
@@ -77,7 +77,7 @@ export async function inspectResponseRefinement(projectName, sessionId) {
   inactiveCandidateButton?.click();
   const candidateSelectionDeadline = Date.now() + 5000;
   while (Date.now() < candidateSelectionDeadline
-      && document.querySelector('#selected-session').textContent !== '選択した回答のsnapshotを復元しました。') {
+      && document.querySelector('#project-status').textContent !== messages.gui_answer_snapshot_restored) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const restoredConversation = await window.ataraxia.conversation.get(projectName, sessionId);

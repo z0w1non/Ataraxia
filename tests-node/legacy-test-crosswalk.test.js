@@ -3,10 +3,26 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverNodeTestFiles, getNodeTestSuiteOwners, selectNodeTestSuitesForChangedPaths } from './node-test-suite-selection.js';
+import { discoverNodeTestFiles, createNodeTestSuiteSelector } from './node-test-suite-selection.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readInventory = async () => JSON.parse(await readFile(path.join(root, 'tests-node/fixtures/legacy-powershell-test-inventory.json'), 'utf8'));
+
+test('台帳は同じ検証内で同一ソースを一度だけ読み無効宣言を拒否する', async () => {
+  const { validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
+  const cases = [{ line: 1, title: 'one' }, { line: 2, title: 'two' }];
+  const crosswalk = { schema_version: 1, cases: cases.map((entry, index) => ({
+    id: 'LTC-000' + (index + 1), source_line: entry.line, legacy_title: entry.title, audit_state: 'covered',
+    test_refs: [{ path: 'tests-node/example.test.js', title: entry.title }],
+  })) };
+  let reads = 0;
+  const readSource = async () => { reads++; return "test('one', () => {});\ntest('two', () => {});"; };
+  assert.equal((await validateLegacyTestCrosswalk(cases, crosswalk, root, { readSource })).covered, 2);
+  assert.equal(reads, 1);
+  await assert.rejects(validateLegacyTestCrosswalk(cases, crosswalk, root, {
+    readSource: async () => "test('one', () => {});\ntest.skip('two', () => {});",
+  }), /absent or disabled/u);
+});
 
 test('移行根拠にはコメント・文字列・明示的に無効なテストを使えない', async () => {
   const { hasActiveLegacyTestDeclaration } = await import('./legacy-test-crosswalk.js');
@@ -37,38 +53,39 @@ test('廃止した移行残作業は理由と旧未達記録を保持する', as
   assert.match(plan, /計画は終了/u);
   assert.equal(crosswalk.cases.filter((entry) => entry.audit_state === 'partial').length, 0);
   const waived = crosswalk.cases.filter((entry) => entry.gap?.includes('ユーザー指示により残作業を廃止'));
-  assert.equal(waived.length, 12);
+  assert.equal(waived.length, 10);
   assert.ok(waived.every((entry) => entry.audit_state === 'retired' && entry.gap.includes('廃止時点の未達記録')));
 });
 
 test('legacy test references resolve to one focused suite and smoke sources resolve through the catalog', async () => {
   const catalog = JSON.parse(await readFile(path.join(root, 'tests-node', 'test-suites.json'), 'utf8'));
+  const selector = createNodeTestSuiteSelector(catalog);
   const crosswalk = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
   const testFiles = await discoverNodeTestFiles(path.join(root, 'tests-node'));
   for (const entry of crosswalk.cases.filter((item) => item.audit_state !== 'retired')) {
     for (const reference of entry.test_refs ?? []) {
       const testFile = reference.path.slice('tests-node/'.length);
       assert.ok(testFiles.includes(testFile), `${entry.id} points to an undiscovered Node test`);
-      const owners = getNodeTestSuiteOwners({ catalog, testFile });
+      const owners = selector.owners(testFile);
       assert.equal(owners.length, 1, `${entry.id} must map to exactly one focused suite`);
     }
     for (const reference of entry.smoke_refs ?? []) {
-      const suites = selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot: root, changedPaths: [reference.path] });
+      const suites = selector.suitesForChanges({ repositoryRoot: root, changedPaths: [reference.path] });
       assert.ok(suites.length > 0, `${entry.id} smoke source has no suite mapping`);
     }
   }
   const profileConnectionCase = crosswalk.cases.find((entry) => entry.id === 'LTC-0002');
   const profileConnectionSuites = [...new Set(profileConnectionCase.test_refs.flatMap(({ path: refPath }) =>
-    getNodeTestSuiteOwners({ catalog, testFile: refPath.slice('tests-node/'.length) })))].sort();
+    selector.owners(refPath.slice('tests-node/'.length))))].sort();
   assert.deepEqual(profileConnectionSuites, ['application', 'platform']);
   for (const suite of catalog.suites.filter((item) => item.id !== 'all')) {
     for (const mapping of suite.source_tests ?? []) {
-      const selected = selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot: root,
+      const selected = selector.suitesForChanges({ repositoryRoot: root,
         changedPaths: [mapping.path] });
       assert.ok(selected.includes(suite.id), `${mapping.path} does not select its declared ${suite.id} suite`);
     }
     for (const mapping of suite.source_test_roots ?? []) {
-      const selected = selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot: root,
+      const selected = selector.suitesForChanges({ repositoryRoot: root,
         changedPaths: [mapping.source] });
       assert.ok(selected.includes(suite.id), `${mapping.source} does not select its declared ${suite.id} suite`);
     }
@@ -84,7 +101,7 @@ test('legacy test references resolve to one focused suite and smoke sources reso
   }
   for (const sourcePath of await listSourceFiles(path.join(root, 'src'))) {
     const changedPath = path.relative(root, sourcePath).split(path.sep).join('/');
-    const selected = selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot: root, changedPaths: [changedPath] });
+    const selected = selector.suitesForChanges({ repositoryRoot: root, changedPaths: [changedPath] });
     assert.ok(selected.length > 0, `${changedPath} has no source-change test suite`);
   }
 });

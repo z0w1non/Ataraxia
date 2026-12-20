@@ -10,7 +10,7 @@ export async function inspectMediaTools(smokeName, sessionId) {
     .find((entry) => entry.id === sessionId);
   const composer = document.querySelector('#conversation-request');
   const mediaTools = document.querySelector('#media-tools');
-  const mediaDisclosure = document.querySelector('#media-tools-details');
+  const mediaDialog = document.querySelector('#media-tools-dialog');
   const captionButton = document.querySelector('#media-caption-run');
   let activeStableSamples = 0;
   session?.click();
@@ -26,7 +26,8 @@ export async function inspectMediaTools(smokeName, sessionId) {
   if (!active) return { active: false, composerDisabled: composer.disabled,
     mediaToolsDisabled: mediaTools.disabled, captionButtonDisabled: captionButton.disabled,
     selectedSession: document.querySelector('#selected-session')?.textContent ?? '', activeStableSamples };
-  if (!mediaDisclosure.open) mediaDisclosure.querySelector(':scope > summary')?.click();
+  document.querySelector('#media-tools-open').click();
+  if (!mediaDialog?.open) throw new Error('Media dialog is closed.');
   const composerBefore = composer.value;
   const conversationBefore = document.querySelector('#conversation-entries')?.textContent ?? '';
   const captionPrompt = document.querySelector('#media-caption-prompt');
@@ -37,7 +38,8 @@ export async function inspectMediaTools(smokeName, sessionId) {
     const result = document.querySelector('#media-tool-result');
     const insert = document.querySelector('#media-tool-insert');
     const status = document.querySelector('#media-tool-status').textContent;
-    return result.value === '合成画像caption' && !result.readOnly && !insert.disabled && status.includes('確認・編集');
+    return result.value === '合成画像caption' && !result.readOnly && !insert.disabled
+      && (status.includes('確認・編集') || status.includes('review') || status.includes('Review'));
   });
   if (!imageShown) console.log('GUI smoke media caption did not reach editable result: ' + JSON.stringify({
     selectedSessionId: document.querySelector(`#project-list > li[data-project-name="${CSS.escape(smokeName)}"] [aria-pressed="true"]`)
@@ -59,8 +61,24 @@ export async function inspectMediaTools(smokeName, sessionId) {
   const imageDidNotSend = conversationBefore === (document.querySelector('#conversation-entries')?.textContent ?? '');
   composer.value = composerBefore; composer.dispatchEvent(new Event('input', { bubbles: true }));
   const transcriptionLanguage = document.querySelector('#media-transcription-language');
-  transcriptionLanguage.value = 'ja';
-  transcriptionLanguage.dispatchEvent(new Event('change', { bubbles: true }));
+  const transcriptionSearch = document.querySelector('#media-transcription-language-search');
+  const japanese = [...transcriptionLanguage.options].find((option) => option.value === 'ja');
+  if (!transcriptionSearch || !japanese) throw new Error('Language search is unavailable.');
+  transcriptionSearch.value = japanese.textContent.trim().slice(0, 1);
+  transcriptionSearch.dispatchEvent(new Event('input', { bubbles: true }));
+  const languageList = document.querySelector(`#${CSS.escape(transcriptionSearch.getAttribute('aria-controls'))}`);
+  const japaneseChoice = [...(languageList?.querySelectorAll('[role="option"]') ?? [])]
+    .find((option) => option.dataset.languageValue === 'ja' || option.textContent.trim() === japanese.textContent.trim());
+  if (languageList?.hidden || !japaneseChoice || transcriptionSearch.getAttribute('aria-expanded') !== 'true') {
+    throw new Error('Language search did not expose the expected choice.');
+  }
+  japaneseChoice.click();
+  const languageSelectionVerified = transcriptionLanguage.value === 'ja'
+    && transcriptionSearch.value === japanese.textContent.trim() && languageList.hidden;
+  if (!languageSelectionVerified) throw new Error('Language selection did not reach the media control.');
+  if (window.__ataraxiaGuiSmokeMarkInspected) {
+    window.__ataraxiaGuiSmokeMarkInspected(transcriptionSearch, 'media-transcription-language-selection', languageSelectionVerified);
+  }
   document.querySelector('#media-transcription-run').click();
   const audioShown = await waitFor(() => {
     const result = document.querySelector('#media-tool-result');
@@ -79,7 +97,10 @@ export async function inspectMediaTools(smokeName, sessionId) {
   const recordingReady = await waitFor(() => !document.querySelector('#media-microphone-transcribe').disabled);
   const microphoneNotInserted = composer.value === composerBefore;
   document.querySelector('#media-microphone-transcribe').click();
-  const microphoneTranscriptShown = await waitFor(() => document.querySelector('#media-tool-status').textContent.includes('文字起こし結果を確認'));
+  const microphoneTranscriptShown = await waitFor(() => {
+    const status = document.querySelector('#media-tool-status').textContent;
+    return status.includes('文字起こし結果を確認') || status.includes('Review and edit the transcript');
+  });
   const microphoneTranscriptNotInserted = composer.value === composerBefore;
   document.querySelector('#media-tool-insert').click();
   const microphoneTranscriptInserted = composer.value.includes('合成音声文字起こし');
@@ -88,6 +109,7 @@ export async function inspectMediaTools(smokeName, sessionId) {
   document.querySelector('#media-tool-discard').click();
   const mediaResultDiscarded = document.querySelector('#media-tool-result').value === ''
     && document.querySelector('#media-tool-insert').disabled;
+  document.querySelector('#media-tools-close').click();
   return { active, imageShown, imageStatus, captionEditable, imageWasNotInserted, imageInserted, imageDidNotSend,
     audioShown, audioWasNotInserted, audioInserted, audioDidNotSend, microphoneStarted, recordingReady,
     microphoneNotInserted, microphoneTranscriptShown, microphoneTranscriptNotInserted,

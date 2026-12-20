@@ -1,4 +1,17 @@
 export async function inspectGuiColorContrast(inspectStates) {
+  const flushLayout = () => document.documentElement.getBoundingClientRect();
+  const settleThemeTransitions = async () => {
+    flushLayout();
+    const transitions = document.getAnimations().filter((animation) =>
+      typeof animation.transitionProperty === 'string' && animation.playState === 'running');
+    let timer;
+    try {
+      await Promise.race([
+        Promise.all(transitions.map((animation) => animation.finished.catch(() => {}))),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Theme transitions did not settle.')), 5000); }),
+      ]);
+    } finally { clearTimeout(timer); }
+  };
   const parseColor = (value) => {
     const values = value.match(/[\d.]+/gu)?.map(Number);
     return values?.length >= 3 ? [values[0], values[1], values[2], values[3] ?? 1] : null;
@@ -175,8 +188,7 @@ export async function inspectGuiColorContrast(inspectStates) {
     }
     const saved = alreadySelected || await waitForTheme(theme);
     if (saved) {
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await settleThemeTransitions();
     }
     const resolvedMatches = theme === 'system' || document.documentElement.dataset.theme === theme;
     return saved && resolvedMatches;
@@ -191,17 +203,17 @@ export async function inspectGuiColorContrast(inspectStates) {
   settingsToggle.click();
   document.querySelector('#settings-tab-display').click();
   displayDetails.open = true;
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  flushLayout();
   const settingsView = inspect();
   const lightStates = await inspectStates();
   const darkThemeApplied = await selectTheme('dark');
   const darkSettingsView = inspect();
   const darkStates = await inspectStates();
   document.querySelector('#settings-close').click();
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  flushLayout();
   const darkMainView = inspect();
   settingsToggle.click();
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  flushLayout();
   const selectionRestored = await selectTheme(originalTheme);
   const restoredRootStyle = getComputedStyle(document.documentElement);
   const restoredPaletteTokens = ['app-background', 'drawer', 'primary-text', 'secondary-text']
@@ -211,7 +223,7 @@ export async function inspectGuiColorContrast(inspectStates) {
   displayDetails.open = displayWasOpen;
   originalTab?.click();
   document.querySelector('#settings-close').click();
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  flushLayout();
   return { mainView, settingsView, darkMainView, darkSettingsView, lightStates, darkStates, lightThemeApplied, darkThemeApplied, themeRestored,
     viewRestored: settingsPanel.hidden };
 }
@@ -264,15 +276,23 @@ export async function inspectGuiControlStateSamples() {
       background: style.backgroundColor, opacity: Number(style.opacity), disabled: target.disabled === true };
   };
   const settle = async () => {
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    await Promise.all(target.getAnimations().map((animation) => animation.finished.catch(() => {})));
+    target.getBoundingClientRect();
+    const transitions = target.getAnimations().filter((animation) => animation.playState === 'running'
+      && Number.isFinite(animation.effect?.getComputedTiming().endTime));
+    let timer;
+    try {
+      await Promise.race([
+        Promise.all(transitions.map((animation) => animation.finished.catch(() => {}))),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Tab transitions did not settle.')), 4000); }),
+      ]);
+    } finally { clearTimeout(timer); }
   };
   const waitForState = async (predicate) => {
     await settle();
     let value = sample();
     const deadline = performance.now() + 4000;
     while (!predicate(value) && performance.now() < deadline) {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => setTimeout(resolve, 16));
       value = sample();
     }
     return value;

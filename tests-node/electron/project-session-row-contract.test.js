@@ -437,7 +437,7 @@ test('アーカイブ済みセッションは通常一覧の外に置き、プ�
   has(main, /inspectSessionArchiveVisibility\.toString\(\)/u, '共有アーカイブ検査を使用する');
   has(archiveProbe, /row\.querySelectorAll\(':scope > \.project-sessions > ul \[data-session-select\]'\)/u,
     'アーカイブ専用dialog内の一覧を通常Session一覧と誤認しないでください');
-  has(ui, /const targetList = session\.archived === true[\s\S]{0,100}targetList\?\.append\(item\)/u,
+  has(ui, /const targetList = session\.archived \? \(showArchived \? archivedList : null\) : list;\s*targetList\?\.append\(item\)/u,
     'アーカイブ状態に応じて描画先を明示的に分ける');
   has(ui, /item\.dataset\.projectRow\s*=\s*''/u, '描画先を所属プロジェクトに結び付ける');
   has(renderProjects, /sessionsSection\.append\(sessionList\)/u,

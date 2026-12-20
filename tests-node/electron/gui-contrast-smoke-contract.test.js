@@ -38,8 +38,9 @@ test('Electron smokeは実描画コントラストを表示版と非表示版で
   assert.ok(contrast.includes("selectTheme('light')") && contrast.includes("selectTheme('dark')")
     && contrast.includes('themeRestored'));
   const themeSelector = contrast.match(/const selectTheme = async \(theme\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';
-  assert.match(themeSelector, /await new Promise\(\(resolve\) => requestAnimationFrame\(\(\) => requestAnimationFrame\(resolve\)\)\)/u);
-  assert.match(themeSelector, /await new Promise\(\(resolve\) => setTimeout\(resolve, 250\)\)/u);
+  assert.match(themeSelector, /await waitForTheme\(theme\)/u);
+  assert.match(themeSelector, /await settleThemeTransitions\(\)/u);
+  assert.match(contrast, /Promise\.all\(transitions\.map\(\(animation\) => animation\.finished/u);
   assert.ok(contrast.includes('foreground: style.color') && contrast.includes('background: style.backgroundColor')
     && contrast.includes('resolvedTheme: document.documentElement.dataset.theme'));
   assert.ok(contrast.includes('backgroundLayers') && contrast.includes('colorScheme') && contrast.includes("getPropertyValue('--drawer')")

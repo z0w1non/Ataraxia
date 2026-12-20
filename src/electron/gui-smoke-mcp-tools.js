@@ -8,7 +8,14 @@ export async function inspectMcpToolApproval() {
   const settingsPanel = document.querySelector('#settings-panel');
   if (settingsPanel.hidden) document.querySelector('#settings-view-toggle').click();
   document.querySelector('#settings-tab-mcp')?.click();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  const settingsDeadline = Date.now() + 3000;
+  while (Date.now() < settingsDeadline && (settingsPanel.hidden
+      || document.querySelector('#settings-tab-mcp')?.getAttribute('aria-selected') !== 'true')) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  if (settingsPanel.hidden || document.querySelector('#settings-tab-mcp')?.getAttribute('aria-selected') !== 'true') {
+    throw new Error('MCP settings tab did not open.');
+  }
   const details = document.querySelector('#mcp-settings-details');
   const form = document.querySelector('#mcp-settings-form');
   const json = document.querySelector('#mcp-settings-json');
@@ -69,7 +76,8 @@ export async function inspectMcpToolApproval() {
     && preview.textContent.includes('approved synthetic input') && toolDialogLayoutValid
     && dialog.getAttribute('aria-describedby') === 'mcp-tool-confirmation-summary mcp-tool-confirmation-arguments-label';
   cancel.click();
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  const cancelDeadline = Date.now() + 3000;
+  while (dialog.open && Date.now() < cancelDeadline) await new Promise((resolve) => setTimeout(resolve, 20));
   const cancellationPreventedCall = !dialog.open && !callResult.textContent;
   review.click();
   if (dialog.open) accept.click();

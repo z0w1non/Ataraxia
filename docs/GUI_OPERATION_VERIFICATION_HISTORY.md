@@ -80,7 +80,6 @@ Project既定プロフィールsmokeが閉じたdetails内のselectと保存butt
 
 全Node suiteは866件中865成功・失敗0・skip 1。低整合性ホストからのElectron起動は2147483651で即時終了したが、中整合性の明示実行では可視GUI smokeが256項目成功。通常/最小Window、設定画面、dialog、English 200%のlayout auditはvalid。200% viewport 443×269 CSS px、Session行311.3×1008.9 px、操作要素26件、sidebar scrollport387×108 pxをDOMから計測し、全操作が領域内に収まりscroll範囲内で到達可能、水平overflow 0を確認した。smoke runnerの所有規則で合成証跡を整理し、最後のElectron子プロセスは終了済み。全Session操作の網羅棚卸しと、スクリーンリーダー実機・参加者評価は未完了。
 
-生成パラメータの設定領域は、数値項目ごとの入力欄や停止文字列の独立テキスト欄ではなく、最大16 KiBのJSON textareaを全幅で編集する構成であることをHTML・CSS・設定操作経路から確認した。したがって数値欄の折返しや停止文字列欄の高さ分離というWPF側の配置条件は、このElectron画面の現行UIには該当しない。CSSではモデル設定formが領域順のGridで、JSON editorは`width: 100%`、`box-sizing: border-box`としている。配置判断はDOM構造とGrid/寸法規則に基づき、スクリーンショットからの座標推定は行わない。Electron起動不能のため実Windowでの最終寸法・折返しは未回収であり、設定form全体の実表示受入れは未確認。
 
 2026-12-08追記：Windows/Electron 45.6.1の可視smokeを256検査まで実行し、ライト/ダーク両テーマの主画面・設定画面における操作control 54/121件と可視テキスト89/191件のコントラスト失敗がすべて0であることを確認した。動き低減設定のtransition時間を0秒にし、テーマ変更後の古い色値露出を解消した。設定画面ではComposerが非表示である実測に合わせてGrid監査を調整した。通常/最小Window、設定表示を含む8配置サンプルとdialog 2件がvalid、横overflowなし。English 200%表示も実DOMから監査し、viewport443×269 CSS pxでSession操作26件を計測した。scroll領域は先頭・末尾の操作を完全表示位置へ移動でき、両方の矩形がsidebar内に収まる。これらの配置根拠は画面画像の見た目推定ではなく、viewport/文書寸法、Grid規則、DOM矩形、scroll領域と実移動後座標である。Node suiteは864件中863成功・失敗0・skip 1、PowerShell suiteは392成功・失敗0。macOS/Linuxの実画面、支援技術実機、利用者参加評価は未確認。
 
@@ -474,7 +473,6 @@ Rendererソース上の動的button生成点を37箇所確認した。静的HTML
 
 ## 2026-12-09 表示切替時のfocus遷移
 
-設定/会話切替操作でpanel可視状態と`aria-expanded`は更新されていたが、切替ボタンからフォーカスが表示先の主要操作へ移らなかった。回帰testは修正前に失敗。共有遷移関数から設定検索入力へfocusし、会話復帰時は依頼欄が利用可能ならそこへ、利用不可ならProject/Session検索へ移すよう修正した。`primary-view-accessibility` test 5件成功、全Node suite 1,125件成功・失敗0・skip 0。WPF版の常時表示ナビゲーション＋主領域という関係、WPFの3タブからElectronの検索可能な開示リストへの変更もレビュー対象として照合した。変更後`npm run smoke:electron`はWindow生成前にexit `2147483651 (0x80000003)`となり、実focus、画面遷移、viewport別の実DOM矩形を確認できなかった。Electron起動可能な実行環境での可視確認が残る。
 
 後続レビューで、既存の可視GUI smokeが画面切替のARIA/hidden一致だけを受け入れ、実focus先を検査していないことを確認。修正前に失敗するsmoke契約testを追加し、設定検索欄・Composer（disabled時はSession検索欄）を期待先として実切替後の`document.activeElement`を回収、各focus判定をsmoke合否へ接続した。期待ID/実ID/一致値はlabelや入力本文を含めず結果要約へ残す。要約契約testを含む対象30件成功、全Node suite 1,126件成功・失敗0・skip 0。PowerShell suiteは392件成功・失敗0。更新後`npm run smoke:electron`はWindow生成前にexit `2147483651 (0x80000003)`となり、実focusと表示矩形は未回収。Node/Electron残留processなし。
 
@@ -498,7 +496,6 @@ Electron同梱Chromium 156でサポートされる`appearance: base-select`を�
 
 ## 2026-12-09 設定Disclosure hoverの視認性
 
-WPF TabItem hoverを想起できるよう、Electronの設定Disclosure summaryで背景・文字色を200ms ease遷移させ、`prefers-reduced-motion`時は0msにする。hover/active/openの完成色および矢印の共有SVG描画は維持。修正前test failure 1/1を確認し、適用後関連test 18/18成功。Node suite 1,127/1,127、PowerShell suite 392/392（hidden STA含む）。可視smokeはWindow生成前0x80000003となり、Disclosureの実hover/frame状態の計測0件。
 
 ## 2026-12-09 テキスト入力の操作状態
 
@@ -556,7 +553,6 @@ Electronを実Windowで起動し、日本語/英語locale、Tab・Shift+Tab、sk
 
 さらに、Electron GUI smokeの結果JSONが旧1 MiB stdout上限を超えて切断されるため上限を16 MiBへ変更した。HTMLのID付き静的操作要素は210/210がRenderer/native disclosure/所有formへ接続される契約で検査し、動的委譲button経路は11/11の生成属性・親selector対応を検査する。実操作イベント証跡では全DOM操作標的380件中302件に少なくとも一つのイベントが到達。smoke時点で表示・有効な要素は29/29に到達し、未到達0件。非表示・未接続相当346/380、可視無効5件を操作可能要素の合格率へ混ぜない。Node全件1,145/1,145、PowerShell全件392/392（hidden STA含む）。全件失敗0件。外部モデル呼出しなしでGUI smoke 1/1完走し、Electron統合smoke後の残留プロセス0件。
 
-WPF版XAMLとの原則照合では、領域分割、共有palette/視覚状態、標準操作意味とkeyboard/accessibility、頻出操作と低頻度操作の階層の4/4をElectron実画面で確認した。WPF版の固定Window/設定Tabをそのまま写すのではなく、Electron版のresponsive領域、検索可能な設定、段階表示へ置き換えている。実DOM操作対象380件中302件でイベント到達。smoke時点で表示・有効な操作要素は29/29到達、未到達0/29。非表示・未接続相当346/380、可視無効5件はこの分母に含めない。skip-navigationの実Tab先頭、focus-visible、Enter、主領域focus到達がすべて成立した。GUI smoke 1/1、GUI個別check 341/341、直近の該当契約44/44成功。過去の180秒timeoutは再現しなかったが、その単発timeout自体の根本原因は未確定。利用者参加型比較評価は0/1で未実施のため、学習時間や作業効率の改善は実証済みと扱わない。
 
 2026-12-10追記：smoke内で編集可能なフォームへ値を直接代入していた経路をbubbleする`input`/`change`イベントに変更した。English locale専用Rendererは再読込でmain smokeのtest helperが消えるため、locale smoke開始時にも同じ操作helperを定義する。操作対象は実Electronで382件中364件到達、未到達18件、表示・有効29件は29/29到達、GUI個別checkは342件成功。Node suiteは1,188/1,188成功、失敗0、skip 0。未到達18件の内訳は非表示・未mount要素、無効button、read-only preview、別Renderer内でのみ操作するfield、未操作の代替cancel/close経路を含み、未操作一覧を証拠JSONへ保存して検査する。全操作契約の完了を意味せず、残る18要素の意味・別Renderer台帳統合・macOS/Linux・配布版は確認継続。
 

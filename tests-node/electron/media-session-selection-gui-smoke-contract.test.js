@@ -6,34 +6,25 @@ import path from 'node:path';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-test('専門的なメディア操作は初期折りたたみDisclosureにまとめる', async () => {
-  const html = await readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
-  const disclosure = html.match(/<details id="media-tools-details"[^>]*>([\s\S]*?)<\/details>/u)?.[1] ?? '';
-  assert.match(html, /<details id="media-tools-details" class="composer-secondary-tools ui-disclosure">\s*<summary class="ui-disclosure-trigger">メディア処理<\/summary>/u);
-  assert.ok(disclosure.includes('id="media-tools"') && !/\bopen(?:\s|>)/u.test(html.match(/<details id="media-tools-details"[^>]*>/u)?.[0] ?? ''));
-  assert.ok(disclosure.includes('id="media-caption-run"') && disclosure.includes('id="media-transcription-run"')
-    && disclosure.includes('id="media-microphone-start"'), '関連する画像・音声・録音操作を同じ段階的開示へまとめてください');
+test('媒体の言語検索は選択値の反映を確認してから操作証跡を記録する', async () => {
+  const source = await readFile(path.join(repositoryRoot, 'src/electron/gui-smoke-media.js'), 'utf8');
+  assert.match(source, /const languageSelectionVerified = transcriptionLanguage\.value === 'ja'\s*&& transcriptionSearch\.value === japanese\.textContent\.trim\(\)\s*&& languageList\.hidden;/u);
+  assert.match(source, /window\.__ataraxiaGuiSmokeMarkInspected\(transcriptionSearch, 'media-transcription-language-selection', languageSelectionVerified\)/u);
 });
 
-test('補助情報源は独立した初期折りたたみDisclosureにまとめGUI smokeから開く', async () => {
+test('メディア操作を共通ダイアログに配置し補助情報源を表示する', async () => {
   const html = await readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
-  const disclosure = html.match(/<details id="reference-tools-details"[^>]*>([\s\S]*?)<\/details>/u)?.[1] ?? '';
-  assert.match(html, /<details id="reference-tools-details" class="composer-secondary-tools ui-disclosure">\s*<summary class="ui-disclosure-trigger">参考情報<\/summary>/u);
-  assert.ok(disclosure.includes('id="web-search-open"') && disclosure.includes('id="personal-memory-insert"'));
-  assert.ok(!/\bopen(?:\s|>)/u.test(html.match(/<details id="reference-tools-details"[^>]*>/u)?.[0] ?? ''));
+  const media = html.match(/<dialog id="media-tools-dialog"[\s\S]*?<\/dialog>/u)?.[0] ?? '';
+  const reference = html.match(/<div id="conversation-composer-tools"[\s\S]*?<\/div>/u)?.[0] ?? '';
+  assert.ok(media.includes('id="media-caption-run"') && media.includes('id="media-transcription-run"')
+    && media.includes('id="media-microphone-start"'));
+  assert.match(html, /id="media-tools-open"/u);
+  assert.ok(reference.includes('id="web-search-open"') && reference.includes('id="personal-memory-insert"'));
+  assert.doesNotMatch(media + reference, /<details|<summary/u);
   const css = await readFile(path.join(repositoryRoot, 'src', 'electron', 'styles.css'), 'utf8');
-  assert.match(css, /\.composer-secondary-tools\[open\]\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*12rem\),\s*1fr\)\)/su);
-  assert.match(css, /\.composer-secondary-tools\s*>\s*summary\.ui-disclosure-trigger\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/su);
-  assert.match(css, /\.composer-secondary-tools\s*>\s*fieldset\.ui-group\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/su);
-  const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  assert.match(css, /\.conversation-header-actions\s*\{[^}]*display:\s*flex/u);
   const webSmoke = await readFile(path.join(repositoryRoot, 'src', 'electron', 'gui-smoke-web-research.js'), 'utf8');
-  assert.match(main, /inspectWebResearch\.toString\(\)/u);
-  const memoryInsertOperation = main.indexOf("const memoryInsertButton = document.querySelector('#personal-memory-insert')");
-  const memorySmokeStart = main.lastIndexOf('executeJavaScript(`', memoryInsertOperation);
-  const memorySmoke = main.slice(memorySmokeStart, memoryInsertOperation + 100);
-  const disclosureClick = "referenceToolsDetails.querySelector(':scope > summary')?.click()";
-  assert.ok(webSmoke.includes(disclosureClick) && webSmoke.indexOf(disclosureClick) < webSmoke.indexOf("querySelector('#web-search-open')"));
-  assert.ok(memorySmoke.includes(disclosureClick) && memorySmoke.indexOf(disclosureClick) < memorySmoke.indexOf("querySelector('#personal-memory-insert')"));
+  assert.ok(webSmoke.includes("querySelector('#conversation-composer-tools #web-search-open')"));
 });
 
 test('GUI smokeはmedia操作より前に対象Sessionの選択状態を待つ', async () => {
@@ -42,10 +33,8 @@ test('GUI smokeはmedia操作より前に対象Sessionの選択状態を待つ',
   assert.match(source, /inspectMediaTools\.toString\(\)/u);
   assert.ok(mediaSmoke.length > 0 && source.includes('const expandedComposerEscapeOpen ='));
   const mediaClickIndex = mediaSmoke.indexOf('captionButton.click()');
-  assert.ok(mediaSmoke.includes("const mediaDisclosure = document.querySelector('#media-tools-details')")
-    && mediaSmoke.indexOf("mediaDisclosure.querySelector(':scope > summary')?.click()") >= 0
-    && mediaSmoke.indexOf("mediaDisclosure.querySelector(':scope > summary')?.click()") < mediaClickIndex,
-    '頻度の低いメディア操作はDisclosure内に置き、smokeでは明示的に開いてから操作してください');
+  assert.ok(mediaSmoke.includes("document.querySelector('#media-tools-open').click()")
+    && mediaSmoke.includes('!mediaDialog?.open'), 'メディアダイアログの表示を確認してください');
   assert.ok(mediaClickIndex > 0 && mediaSmoke.indexOf('const active = await waitFor') < mediaClickIndex);
   assert.ok(mediaSmoke.indexOf('sessionId') >= 0
     && mediaSmoke.indexOf('sessionId') < mediaClickIndex

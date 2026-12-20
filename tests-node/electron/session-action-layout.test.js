@@ -4,6 +4,18 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+test('セッション削除は共通メニュー行のアイコン配置を使う', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const [renderer, css] = await Promise.all(['project-ui.js', 'styles.css']
+    .map((file) => readFile(path.join(root, 'src/electron', file), 'utf8')));
+  const deletion = renderer.match(/const deleteSessionButton = [\s\S]*?deleteSessionButton\.addEventListener/u)?.[0];
+  assert.ok(deletion);
+  assert.doesNotMatch(deletion, /button-with-icon/u);
+  assert.match(renderer, /destructiveGroup\.append\(deleteSessionButton\)/u);
+  assert.match(css, /\.project-context-menu\[popover\] \.session-menu-group > button[\s\S]{0,200}border:\s*0/u);
+  assert.match(css, /\.project-context-menu button\[data-icon="trash"\]::before\s*\{[^}]*trash\.svg/u);
+});
+
 test('SessionメニューはProfile・Preset・Exportを横展開するPopover階層にする', async () => {
   const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const [css, renderer] = await Promise.all([
@@ -27,7 +39,7 @@ test('Session操作メニューはProjectと同じ共有メニュースタイル
   ]);
   assert.match(renderer, /sessionActions\.className\s*=\s*'project-context-menu session-management-menu'/u,
     'Projectと同じメニュー外観をSessionにも適用してください');
-  assert.match(renderer, /identityGroup\.append\(renameSessionButton,[\s\S]*?conversationGroup\.append\(relatedConversationSearchButton,[\s\S]*?checkpointGroup\.append\(manageSnapshotsButton\)[\s\S]*?promptGroup\.append\(editPromptsButton, importPromptsButton,[\s\S]*?configurationGroup\.append\(managePersonalMemoriesButton,[\s\S]*?destructiveGroup\.append\(deleteSessionButton\)[\s\S]*?sessionActionControls\.append\(identityGroup, conversationGroup, checkpointGroup, promptGroup, configurationGroup, destructiveGroup\)[\s\S]*?configurationGroup\.append\(sessionCommandApprovalsButton\)/u,
+  assert.match(renderer, /identityGroup\.append\(renameSessionButton,[\s\S]*?conversationGroup\.append\(sessionSideChatButton, relatedConversationSearchButton,[\s\S]*?checkpointGroup\.append\(manageSnapshotsButton\)[\s\S]*?promptGroup\.append\(editPromptsButton, importPromptsButton,[\s\S]*?configurationGroup\.append\(managePersonalMemoriesButton,[\s\S]*?destructiveGroup\.append\(deleteSessionButton\)[\s\S]*?sessionActionControls\.append\(identityGroup, conversationGroup, checkpointGroup, promptGroup, configurationGroup, destructiveGroup\)[\s\S]*?configurationGroup\.append\(sessionCommandApprovalsButton\)/u,
     'メニュー項目は身元・会話・復帰点・プロンプト・設定・削除の順でグループ化してください');
   assert.match(css, /\.project-context-menu\.session-management-menu\[popover\]:popover-open\s*\{[^}]*max-inline-size:\s*min\(24rem/su,
     'Sessionの外枠をProjectと同じ寸法・パネル規則にしてください');

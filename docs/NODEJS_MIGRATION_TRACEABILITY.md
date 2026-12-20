@@ -6,7 +6,6 @@
 
 ## 目的と扱い
 
-この台帳は、PowerShell/WPF版の機能・操作・検査資産をElectron/Node.js版へ漏れなく結び付ける。製品の要求正本は [`REQUIREMENTS.md`](REQUIREMENTS.md)、現行動作の正本は [`SPECIFICATION.md`](SPECIFICATION.md)、段階と受け入れ条件は [`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md) の `MIG-07`～`MIG-19` とする。この台帳は機能を新規要求したり、未実装を受け入れ済みにしたりしない。
 
 移行中は既存仕様節、テストsuite、GUI操作をそれぞれ出典として追跡する。旧動作の削除・置換は、対応するElectron側の操作から最終状態まで検証でき、データ・安全境界・ログも確認した後に限る。対象外と判断する場合は、その機能名、根拠、影響、ユーザー可視差を行単位で記録する。
 

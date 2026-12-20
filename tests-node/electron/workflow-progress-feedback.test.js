@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFile as readSource } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
@@ -11,8 +12,8 @@ const [html, renderer, smoke, css, locale] = await Promise.all([
 ]);
 
 test('Workflow状態は選択Sessionに結び付いたライブstatusとaria-busyで公開する', () => {
-  assert.match(html, /<p id="workflow-status" data-persistent-status="true" role="status" aria-live="polite" aria-atomic="true"><\/p>/u,
-    '会話領域に可視・ライブのWorkflow状態欄を用意してください');
+  assert.match(html, /<p id="workflow-status" role="status" aria-live="polite" aria-atomic="true"><\/p>/u,
+    '共通Toastへ送るWorkflow通知を用意してください');
   assert.match(renderer, /const workflowStatus = document\.querySelector\('#workflow-status'\);/u);
   assert.match(renderer, /conversationForm\.setAttribute\('aria-busy', String\(sessionIsRunning\)\)/u,
     '選択中SessionのWorkflow実行状態を会話フォームのaria-busyへ反映してください');
@@ -31,7 +32,7 @@ test('Workflow状態は選択Sessionに結び付いたライブstatusとaria-bus
   assert.match(smoke, /workflowProgressDuringSessionSwitch/u,
     '遅延Workflow smokeで実行中表示とSession間の分離を検証してください');
   assert.match(smoke, /sourceWorkflowStatusLayoutValid/u,
-    '実Windowのstatus・Composer・viewport矩形からWorkflow状態表示の配置を評価してください');
+    '実WindowのToast・Composer・viewport矩形からWorkflow通知の配置を評価してください');
 });
 
 test('Workflow完了・失敗statusは送信元Sessionが表示中のときだけ出す', () => {
@@ -50,4 +51,10 @@ test('別SessionでWorkflowが完了した結果は、後から送信元へ戻�
   const sourceRestored = smoke.match(/const sourceRestoredWithoutSubmittedDraft =([\s\S]*?);/u)?.[1] ?? '';
   assert.ok(sourceRestored && /workflow-status[\s\S]{0,80}textContent === ''/u.test(sourceRestored),
     '会話結果を再読込して送信元へ戻った後、完了時に見ていなかったstatusを遡及表示しないでください');
+});
+test('切替スモークは独立した進捗通知を確認する', async () => {
+  const main = await readSource(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const probe = main.slice(main.indexOf('const sessionSwitchGate ='), main.indexOf('const stopGate ='));
+  assert.doesNotMatch(probe, /project-status.*workflow-status|project-status.*=== workflowStatus\.textContent/u);
+  assert.match(probe, /workflowStatus\?\.textContent/u);
 });

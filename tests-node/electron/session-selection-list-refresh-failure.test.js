@@ -60,6 +60,7 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
     activeWorkflowSubmittedBodies: new Map(),
     sessionKey: (session) => JSON.stringify([session.projectName, session.id]),
     clearPromptInspection() {},
+    setMediaToolsDisabled(disabled) { sandbox.mediaToolsFieldset.disabled = disabled; },
     updateRequestQueuePresentation() {},
     cancelFollowUpSuggestionsForSessionChange: async () => {},
     pendingModelComparison: null,
@@ -148,22 +149,12 @@ test('Session切替直後に旧会話を消し、履歴読込中は送信を無�
   assert.equal(harness.sandbox.conversationSubmit.disabled, false);
 });
 
-test('Session会話を読み込む間はサイドチャットを無効にし、読込完了後だけ有効にする', async () => {
-  const pendingConversation = deferred();
-  const harness = await createSelectionHarness({ conversationLoad: () => pendingConversation.promise });
-  const selection = harness.select('Project', { id: 'selected', title: 'Selected session' });
-  assert.equal(harness.sideChatOpen.disabled, true, 'Session選択開始の時点で古い会話のSide chatを無効化すること');
-  await new Promise((resolve) => setImmediate(resolve));
-  harness.pendingSessionRefreshes[0].reject(new Error('synthetic sidebar refresh failure'));
-  await new Promise((resolve) => setImmediate(resolve));
-
-  assert.equal(harness.wasConversationLoaded(), true);
-  assert.equal(harness.sideChatOpen.disabled, true, '履歴取得の完了前にside chatを開始できないこと');
-  pendingConversation.resolve({ artifact_type: 'conversation', entries: [] });
-  await selection;
-  assert.equal(harness.sideChatOpen.disabled, false, '有効な会話の描画後にside chatを利用できること');
+test('サイドチャットは選択状態に依存せず対象セッションの会話を読み込む', async () => {
+  const source = await readFile(rendererUrl, 'utf8');
+  assert.match(source, /conversation\.get\(projectName, session\.id\)[\s\S]{0,150}openTemporaryChat\('side'/u);
+  assert.match(source, /conversationGroup\.append\(sessionSideChatButton/u);
+  assert.doesNotMatch(source, /sideChatOpen\.disabled/u);
 });
-
 test('Sidebar Session一覧の再取得失敗でも選択Sessionの会話を表示する', async () => {
   const harness = await createSelectionHarness();
   const selection = harness.select('Project', { id: 'selected', title: 'Selected session' });

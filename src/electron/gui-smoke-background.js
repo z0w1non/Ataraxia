@@ -4,13 +4,16 @@ export async function inspectGuiBackground(exerciseSources = false) {
   const wait = async (predicate) => {
     const end = Date.now() + 15000;
     while (!predicate()) {
-      if (Date.now() > end) throw new Error('Background UI state timed out.');
+      if (Date.now() > end) throw new Error('Background UI state timed out: ' + String(predicate));
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
   };
   const wasHidden = find('settings-panel').hidden;
-  if (wasHidden) find('settings-view-toggle').click();
-  await wait(() => !find('settings-panel').hidden);
+  await wait(() => {
+    if (!find('settings-panel').hidden) return true;
+    find('settings-view-toggle').click();
+    return !find('settings-panel').hidden;
+  });
   find('settings-tab-display').click();
   const details = find('display-settings-details');
   const wasOpen = details.open;

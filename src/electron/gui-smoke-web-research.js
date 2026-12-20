@@ -1,3 +1,30 @@
+// 次の検索要求で古い応答を解放し、取消後の競合を決定的に再現する。
+export function createGuiSmokeWebSearchFetch() {
+  let release;
+  let delivered;
+  let delivery;
+  const response = (delayed) => new Response(JSON.stringify({ results: [
+    { title: delayed ? '遅延した古い検索結果' : '合成Web記事',
+      url: 'https://news.example.test/article', content: '合成検索概要', publishedDate: '2026-12-07' },
+  ] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  return async (url) => {
+    const delayed = new URL(url).searchParams.get('q') === 'Synthetic delayed GUI query';
+    if (delayed) {
+      delivery = new Promise((resolve) => { delivered = resolve; });
+      await new Promise((resolve) => { release = resolve; });
+      const result = response(true);
+      delivered();
+      return result;
+    }
+    if (release) {
+      release();
+      release = undefined;
+      await delivery;
+    }
+    return response(false);
+  };
+}
+
 export async function inspectWebResearch() {
   const setValue = (selector, value) => {
     const control = document.querySelector(selector);
@@ -31,15 +58,20 @@ export async function inspectWebResearch() {
   setValue('#web-search-maximum-results', '5');
   document.querySelector('#web-search-settings-save').click();
   const settingsSaved = await waitFor(() => document.querySelector('#web-search-settings-status').textContent.includes('保存しました'));
-  const referenceToolsDetails = document.querySelector('#reference-tools-details');
-  if (!referenceToolsDetails.open) referenceToolsDetails.querySelector(':scope > summary')?.click();
+  if (!settingsPanel.hidden) document.querySelector('#settings-close').click();
+  if (!document.querySelector('#conversation-composer-tools #web-search-open')?.checkVisibility({ checkVisibilityCSS: true })) throw new Error('Web search control is hidden.');
   const composer = document.querySelector('#conversation-request');
   const composerBefore = composer.value;
   const conversationBefore = document.querySelector('#conversation-entries')?.textContent ?? '';
   const open = document.querySelector('#web-search-open'); open.click();
   const dialog = document.querySelector('#web-search-dialog');
-  const dialogOpenDeadline = Date.now() + 5000;
-  while (Date.now() < dialogOpenDeadline && !dialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+  const waitForSearchReady = async () => {
+    if (!await waitFor(() => dialog.open && !document.querySelector('#web-search-query')?.disabled
+        && !document.querySelector('#web-search-submit')?.disabled)) {
+      throw new Error('Web search dialog did not become ready.');
+    }
+  };
+  await waitForSearchReady();
   const searchButton = document.querySelector('#web-search-submit');
   setValue('#web-search-query', 'Synthetic delayed GUI query');
   searchButton.click();
@@ -48,15 +80,18 @@ export async function inspectWebResearch() {
   document.querySelector('#web-search-close').click();
   open.click();
   const retryDialogOpen = await waitFor(() => dialog.open);
+  await waitForSearchReady();
   const retryEnabledAfterCancel = !searchButton.disabled;
-  await new Promise((resolve) => setTimeout(resolve, 700));
-  const staleSearchResultSuppressed = document.querySelectorAll('#web-search-results input[type=checkbox]').length === 0
+  const retryInitiallyClear = document.querySelectorAll('#web-search-results input[type=checkbox]').length === 0
     && document.querySelector('#web-research-status').textContent === '';
-  const closedSearchCanRetry = delayedSearchStarted && retryDialogOpen && retryEnabledAfterCancel
-    && staleSearchResultSuppressed && !searchButton.disabled;
   setValue('#web-search-query', 'Synthetic GUI query');
   searchButton.click();
   const resultsShown = await waitFor(() => document.querySelectorAll('#web-search-results input[type=checkbox]').length === 1);
+  const staleSearchResultSuppressed = resultsShown
+    && document.querySelector('#web-search-results').textContent.includes('合成Web記事')
+    && !document.querySelector('#web-search-results').textContent.includes('遅延した古い検索結果');
+  const closedSearchCanRetry = delayedSearchStarted && retryDialogOpen && retryEnabledAfterCancel
+    && retryInitiallyClear && staleSearchResultSuppressed;
   document.querySelector('#web-search-results input[type=checkbox]')?.click();
   const read = document.querySelector('#web-page-read');
   const pageReadEnabledForSingleSelection = !read.disabled;
@@ -68,8 +103,7 @@ export async function inspectWebResearch() {
   const pageInsertDidNotSend = conversationBefore === (document.querySelector('#conversation-entries')?.textContent ?? '');
   composer.value = composerBefore; composer.dispatchEvent(new Event('input', { bubbles: true }));
   open.click();
-  const secondDialogOpenDeadline = Date.now() + 5000;
-  while (Date.now() < secondDialogOpenDeadline && !dialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+  await waitForSearchReady();
   setValue('#web-search-query', 'Synthetic GUI query');
   searchButton.click();
   await waitFor(() => document.querySelectorAll('#web-search-results input[type=checkbox]').length === 1);

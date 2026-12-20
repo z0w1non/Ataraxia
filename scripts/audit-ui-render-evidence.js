@@ -10,6 +10,7 @@ import { assessDialogTextSamples, assessDialogScrollTextSamples } from '../src/e
 import { assessContextMenuLayout } from '../src/electron/gui-smoke-context-menu-layout.js';
 import { assessLongProjectLabel } from '../src/electron/gui-smoke-project-accordion.js';
 import { assessLongSessionLabel } from '../src/electron/gui-smoke-session-management.js';
+import { assessSharedHoverLayouts } from '../src/electron/gui-smoke-shared-hover.js';
 
 // 測定した代表配置の証拠を再検査する。画面全体の適合判定は行わない。
 export function assessUiRenderEvidence(report, currentFingerprint) {
@@ -43,11 +44,15 @@ export function assessUiRenderEvidence(report, currentFingerprint) {
   const menus = report.observed?.contextMenuLayouts;
   if (!Array.isArray(menus) || menus.length !== 2 || ![1, 2].every((zoom) => menus.some((menu) => menu.zoom === zoom))
       || !menus.every(assessContextMenuLayout)) throw new TypeError('メニューの配置証拠が必要です。');
+  if (report.observed?.sharedHoverLayouts != null && !assessSharedHoverLayouts(report.observed.sharedHoverLayouts)) {
+    throw new TypeError('共有ホバーの矩形証拠が不正です。');
+  }
   return {
     source_fingerprint: currentFingerprint,
     runtime: report.runtime,
     scope: '測定した代表配置のみ。画面全体の適合は未判定。',
     settings_interaction: settingsInteraction,
+    shared_hover_layouts: report.observed?.sharedHoverLayouts ?? null,
     settings_tab_layout: report.observed.settingsTabLayout.pages.map(({ id, controls }) => ({ id, control_count: controls.length })),
     settings_tab_layout_english: report.observed.settingsTabLayoutEnglish.pages.map(({ id, controls }) => ({ id, control_count: controls.length })),
     layout_samples: layout.snapshots.map(({ name, viewport, zoomFactor }) => ({ name, viewport, zoomFactor })),
@@ -69,11 +74,12 @@ export function createUiRenderEvidence(report, fingerprint, sourceSha256) {
       longSessionLabel: report.observed.longSessionLabel,
       dialogTextLayout: report.observed.dialogTextLayout,
       contextMenuLayouts: report.observed.contextMenuLayouts,
+      sharedHoverLayouts: report.observed.sharedHoverLayouts,
       layoutSamples: report.observed.layoutSamples,
       dialogLayoutSamples: report.observed.dialogLayoutSamples } };
 }
 
-async function saveUiRenderEvidence(report, source, repositoryRoot) {
+export async function saveUiRenderEvidence(report, source, repositoryRoot) {
   const root = await realpath(repositoryRoot);
   const parent = path.join(root, 'runtime');
   if ((await lstat(parent)).isSymbolicLink() || await realpath(parent) !== parent) {

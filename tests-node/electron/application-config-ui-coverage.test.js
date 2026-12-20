@@ -83,7 +83,7 @@ test('初期設定の全項目が意味に沿った設定画面の入力経路�
     if (leaf.startsWith('koboldcpp.')) continue;
     assert.equal(covered.has(leaf), true, `Missing GUI setting: ${leaf}`);
   }
-  assert.deepEqual(Object.keys(defaults.gui).sort(), ['auto_scroll', 'background_folders', 'background_image', 'conversation_width', 'font_scale', 'recent_sessions_max', 'reduce_motion', 'theme'].sort());
+  assert.deepEqual(Object.keys(defaults.gui).sort(), ['auto_scroll', 'background_folders', 'background_image', 'conversation_width', 'font_scale', 'recent_sessions_max', 'reduce_motion', 'theme', 'show_request_time', 'show_answer_time', 'show_generation_duration', 'time_on_hover', 'show_workflow_details', 'prompt_inspection'].sort());
   assert.deepEqual(Object.keys(defaults.integrations).sort(), ['mcp_servers', 'openapi_servers', 'web_search'].sort());
   for (const legacyKey of ['gui_theme', 'gui_font_scale', 'gui_conversation_width', 'gui_reduce_motion', 'gui_auto_scroll',
     'web_search', 'mcp_servers', 'openapi_servers']) assert.equal(Object.hasOwn(defaults, legacyKey), false, `Legacy config key remains: ${legacyKey}`);

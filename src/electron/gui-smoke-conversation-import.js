@@ -1,4 +1,5 @@
-export async function inspectConversationImports(projectName, originalSessionId) {
+export async function inspectConversationImports(projectName, originalSessionId, importCompletedStatus) {
+  if (typeof importCompletedStatus !== 'string' || !importCompletedStatus) throw new Error('Import status translation is missing.');
   const branchRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((row) => row.dataset.projectName === projectName);
   if (!branchRow) throw new Error('Import project row is missing.');
@@ -22,7 +23,7 @@ export async function inspectConversationImports(projectName, originalSessionId)
   const conversationImportChoiceSelected = Boolean(selectedImportChoice?.checked) && importRadioStyles;
   const importDeadline = Date.now() + 8000;
   while (Date.now() < importDeadline
-      && document.querySelector('#project-status').textContent !== '会話をインポートしました。') {
+      && document.querySelector('#project-status').textContent !== importCompletedStatus) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   const importedSessionDeadline = Date.now() + 5000;
@@ -36,7 +37,7 @@ export async function inspectConversationImports(projectName, originalSessionId)
   const importedSessionId = importedSessionRecord?.id ?? '';
   const importedSessionAbsentFromActiveList = importedSessionId
     ? !branchRow?.querySelector(':scope > .project-sessions > ul [data-session-select="' + importedSessionId + '"]') : false;
-  const conversationImported = document.querySelector('#project-status').textContent === '会話をインポートしました。'
+  const conversationImported = document.querySelector('#project-status').textContent === importCompletedStatus
     && Boolean(importedSessionRecord) && importedSessionAbsentFromActiveList;
   const sillyTavernJsonlImportButton = branchRow?.querySelector('[data-import-conversation]');
   sillyTavernJsonlImportButton?.click();
@@ -44,7 +45,7 @@ export async function inspectConversationImports(projectName, originalSessionId)
   const sillyTavernJsonlSessionButton = () => [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
     .find((button) => button.querySelector('span')?.textContent === 'Smoke Character');
   while (Date.now() < sillyTavernJsonlDeadline
-      && (document.querySelector('#project-status').textContent !== '会話をインポートしました。'
+      && (document.querySelector('#project-status').textContent !== importCompletedStatus
         || !sillyTavernJsonlSessionButton())) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
@@ -52,7 +53,7 @@ export async function inspectConversationImports(projectName, originalSessionId)
   const sillyTavernJsonlSessionId = sillyTavernJsonlSession?.dataset.sessionId ?? '';
   const sillyTavernJsonlConversation = sillyTavernJsonlSessionId
     ? await window.ataraxia.conversation.get(projectName, sillyTavernJsonlSessionId) : null;
-  const sillyTavernJsonlImportedAndReadBack = document.querySelector('#project-status').textContent === '会話をインポートしました。'
+  const sillyTavernJsonlImportedAndReadBack = document.querySelector('#project-status').textContent === importCompletedStatus
     && sillyTavernJsonlConversation?.entries[0]?.body === 'Synthetic SillyTavern JSONL question'
     && sillyTavernJsonlConversation?.entries[1]?.response_candidates?.length === 2
     && sillyTavernJsonlConversation.entries[1].response_candidates[1]?.response_text === 'Synthetic selected swipe'
@@ -120,14 +121,14 @@ export async function inspectConversationImports(projectName, originalSessionId)
   const ataraxiaJsonlSessionButton = () => [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
     .find((button) => button.querySelector('span')?.textContent === 'Ataraxia JSONL smoke');
   while (Date.now() < ataraxiaJsonlDeadline
-      && (document.querySelector('#project-status').textContent !== '会話をインポートしました。'
+      && (document.querySelector('#project-status').textContent !== importCompletedStatus
         || !ataraxiaJsonlSessionButton())) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   const ataraxiaJsonlSessionId = ataraxiaJsonlSessionButton()?.dataset.sessionId ?? '';
   const ataraxiaJsonlConversation = ataraxiaJsonlSessionId
     ? await window.ataraxia.conversation.get(projectName, ataraxiaJsonlSessionId) : null;
-  const ataraxiaJsonlImportedAndReadBack = document.querySelector('#project-status').textContent === '会話をインポートしました。'
+  const ataraxiaJsonlImportedAndReadBack = document.querySelector('#project-status').textContent === importCompletedStatus
     && ataraxiaJsonlConversation?.entries?.map((entry) => entry.body).join('|')
       === 'Synthetic Ataraxia JSONL question|Synthetic Ataraxia JSONL answer'
     && ataraxiaJsonlConversation?.entries?.length === 2;
@@ -137,14 +138,14 @@ export async function inspectConversationImports(projectName, originalSessionId)
   const libreChatJsonSessionButton = () => [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
     .find((button) => button.querySelector('span')?.textContent === 'LibreChat GUI smoke');
   while (Date.now() < libreChatJsonDeadline
-      && (document.querySelector('#project-status').textContent !== '会話をインポートしました。'
+      && (document.querySelector('#project-status').textContent !== importCompletedStatus
         || !libreChatJsonSessionButton())) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   const libreChatJsonSessionId = libreChatJsonSessionButton()?.dataset.sessionId ?? '';
   const libreChatJsonConversation = libreChatJsonSessionId
     ? await window.ataraxia.conversation.get(projectName, libreChatJsonSessionId) : null;
-  const libreChatJsonImportedAndReadBack = document.querySelector('#project-status').textContent === '会話をインポートしました。'
+  const libreChatJsonImportedAndReadBack = document.querySelector('#project-status').textContent === importCompletedStatus
     && libreChatJsonConversation?.entries?.map((entry) => entry.body).join('|')
       === 'Synthetic LibreChat question|Synthetic LibreChat selected answer'
     && libreChatJsonConversation?.import_metadata?.omitted_branch_count === 1;
@@ -175,7 +176,9 @@ export async function inspectConversationImports(projectName, originalSessionId)
     libreChatJsonSessionId, libreChatJsonConversation, libreChatJsonImportedAndReadBack };
 }
 
-export async function inspectChatGptZipImport(projectName, restoreSessionId) {
+export async function inspectChatGptZipImport(projectName, restoreSessionId, importCompletedStatus, importCancelledStatus) {
+  if (typeof importCompletedStatus !== 'string' || !importCompletedStatus) throw new Error('Import status translation is missing.');
+  if (typeof importCancelledStatus !== 'string' || !importCancelledStatus) throw new Error('Import cancellation translation is missing.');
   const branchRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((row) => row.dataset.projectName === projectName);
   if (!branchRow) throw new Error('ZIP import project row is missing.');
@@ -197,10 +200,10 @@ export async function inspectChatGptZipImport(projectName, restoreSessionId) {
   const zipCancelDeadline = Date.now() + 8000;
   while (Date.now() < zipCancelDeadline
       && (document.querySelector('#conversation-import-choice-dialog').open
-        || document.querySelector('#project-status').textContent !== '会話のインポートをキャンセルしました。')) {
+        || document.querySelector('#project-status').textContent !== importCancelledStatus)) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  const chatGptZipCancelPreservedSessions = document.querySelector('#project-status').textContent === '会話のインポートをキャンセルしました。'
+  const chatGptZipCancelPreservedSessions = document.querySelector('#project-status').textContent === importCancelledStatus
     && JSON.stringify(conversationSessionTitles()) === JSON.stringify(chatGptZipSessionsBeforeCancel)
     && !conversationSessionTitles().includes('ZIP imported smoke') && !conversationSessionTitles().includes('Other ZIP smoke');
   zipImportButton?.click();
@@ -224,12 +227,12 @@ export async function inspectChatGptZipImport(projectName, restoreSessionId) {
   const zipImportedSessionButton = () => [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
     .find((button) => button.querySelector('span')?.textContent === 'ZIP imported smoke');
   while (Date.now() < zipImportDeadline
-      && (document.querySelector('#project-status').textContent !== '会話をインポートしました。' || !zipImportedSessionButton())) {
+      && (document.querySelector('#project-status').textContent !== importCompletedStatus || !zipImportedSessionButton())) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   const chatGptZipSessionButton = zipImportedSessionButton();
   const chatGptZipImported = chatGptZipChoiceSelected
-    && document.querySelector('#project-status').textContent === '会話をインポートしました。'
+    && document.querySelector('#project-status').textContent === importCompletedStatus
     && Boolean(chatGptZipSessionButton);
   const chatGptZipImportedSessionId = chatGptZipSessionButton?.dataset.sessionId ?? '';
   const conversation = chatGptZipImportedSessionId
@@ -266,6 +269,15 @@ export async function inspectChatGptZipImport(projectName, restoreSessionId) {
       && Boolean(document.querySelector('#conversation-entries button[data-compare-models-entry-index]'));
   }
   zipImportDiagnostics.originalRestored = restored;
+  if (!passed || !restored) {
+    const liveRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+      .find((row) => row.dataset.projectName === projectName);
+    const stored = await window.ataraxia.sessions.list(projectName);
+    throw new Error('ZIP import smoke failed: ' + JSON.stringify({ chatGptZipCancelShown, chatGptZipCancelPreservedSessions,
+      chatGptZipChoiceShown, chatGptZipChoiceSelected, chatGptZipImported, zipImportDiagnostics,
+      status: document.querySelector('#project-status')?.textContent, rowConnected: branchRow.isConnected,
+      liveRowMatches: liveRow === branchRow, storedTitles: stored.map((session) => [session.title, session.archived]) }));
+  }
   return { passed: passed && restored, chatGptZipImported, chatGptZipCancelShown, chatGptZipCancelPreservedSessions, chatGptZipChoiceShown,
     chatGptZipChoiceSelected, chatGptZipImportedSessionId, zipImportDiagnostics };
 }

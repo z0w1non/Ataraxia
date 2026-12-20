@@ -1,7 +1,14 @@
 const requiredProjectFlags = ['baselineHidden', 'hovered', 'rowChanged', 'childTransparent',
-  'actionShown', 'actionTransparent', 'hiddenAfterLeave'];
+  'actionShown', 'actionTransparent', 'hiddenAfterLeave', 'geometryStable'];
 const requiredSessionFlags = ['baselineHidden', 'hovered', 'buttonChanged',
-  'actionShown', 'actionTransparent', 'hiddenAfterLeave'];
+  'actionShown', 'actionTransparent', 'hiddenAfterLeave', 'geometryStable'];
+
+export function equalRowHoverRectangles(before, after) {
+  return Array.isArray(before) && before.length > 0 && Array.isArray(after) && before.length === after.length
+    && before.every((rect, index) => ['x', 'y', 'width', 'height'].every((key) =>
+      Number.isFinite(rect?.[key]) && Number.isFinite(after[index]?.[key])
+        && Math.abs(rect[key] - after[index][key]) <= 1));
+}
 
 export function assessRowHoverEvidence(evidence) {
   return evidence?.focusUnchanged === true
@@ -31,7 +38,12 @@ async function readRowHoverState({ kind, projectName, sessionId, prepare }) {
   const y = Math.round(rect.top + rect.height / 2);
   const hit = document.elementFromPoint(x, y);
   const actionStyle = getComputedStyle(action);
+  const rectangles = [owner, target, action].map((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return { x, y, width, height };
+  });
   return { x, y, awayX: Math.max(1, innerWidth - 3), awayY: Math.max(1, innerHeight - 3),
+    rectangles,
     hit: hit === target || target.contains(hit), hovered: owner.matches(':hover') && target.matches(':hover'),
     background: getComputedStyle(owner).backgroundColor, childBackground: getComputedStyle(target).backgroundColor,
     actionBackground: actionStyle.backgroundColor, actionOpacity: Number(actionStyle.opacity),
@@ -65,6 +77,8 @@ export async function inspectRowHover(webContents, projectName, sessionId) {
     move(target.awayX, target.awayY);
     const after = await waitFor(kind, hidden);
     evidence[kind] = { baselineHidden: hidden(before), hovered: during.hovered && during.hit && during.documentFocused,
+      geometryStable: equalRowHoverRectangles(before.rectangles, during.rectangles)
+        && equalRowHoverRectangles(before.rectangles, after.rectangles),
       [kind === 'project' ? 'rowChanged' : 'buttonChanged']: before.background !== during.background,
       ...(kind === 'project' ? { childTransparent: transparent(during.childBackground) } : {}),
       actionShown: during.actionOpacity >= 0.99 && during.actionPointer !== 'none',

@@ -3,7 +3,7 @@
   "role_contracts_path": "role-contracts.json",
   "workflow_settings_path": "workflow-settings.json",
   "agent_harness_path": "agent-harness.json",
-  "project_name": "Ataraxia",
+  "project_name": "MyProject",
   "resources_root": "",
   "resources_user": "default-user",
   "json_retry_limit": 3,
@@ -23,6 +23,12 @@
     "conversation_width": 100,
     "reduce_motion": false,
     "auto_scroll": true,
+    "show_request_time": true,
+    "show_answer_time": true,
+    "show_generation_duration": true,
+    "time_on_hover": true,
+    "show_workflow_details": true,
+    "prompt_inspection": true,
     "background_image": "",
     "background_folders": [],
     "recent_sessions_max": 10
@@ -55,9 +61,9 @@
     "paths": {
       "install_directory": "runtime/koboldcpp",
       "model_directory": "models",
-      "model_file": "gemma-4-12B-it-abliterated-uncensored.Q4_K_M.gguf",
-      "transcription_model_file": "",
-      "embedding_model_file": "",
+      "model_file": "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+      "transcription_model_file": "ggml-base.bin",
+      "embedding_model_file": "bge-m3-Q8_0.gguf",
       "executable": "runtime/koboldcpp/koboldcpp.exe"
     },
     "startup_parameters": [

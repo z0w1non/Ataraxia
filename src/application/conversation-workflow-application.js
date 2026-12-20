@@ -25,7 +25,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
   const activeSessions = activeSessionRegistry;
   const projectsBeingMutated = new Set();
   const runConversationWorkflow = async function runConversationWorkflow({ projectName, sessionId, request, config = {}, regenerate, retryRequest,
-    referenceAttachments, referenceAttachmentHashes, mediaAttachments, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent, signal } = {}) {
+    referenceAttachments, referenceAttachmentHashes, mediaAttachments, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()
         || typeof request !== 'string' || !request.trim()) {
@@ -54,6 +54,9 @@ export function createConversationWorkflowApplication({ conversationApplication,
     }
     if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
       throw new TypeError('Prompt inspection observer must be a function.');
+    }
+    if (onWorkflowProgress !== undefined && typeof onWorkflowProgress !== 'function') {
+      throw new TypeError('Workflow progress observer must be a function.');
     }
     if (continueReporter) {
       if (referenceAttachments !== undefined || referenceAttachmentHashes !== undefined || mediaAttachments?.length) {
@@ -243,6 +246,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
           ...(resume && !restartFromBase ? { resume: true } : {}), ...(maxSteps === undefined ? {} : { maxSteps }),
           ...(continueReporter ? { continueReporter: true } : {}),
           ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
+          ...(onWorkflowProgress ? { onWorkflowProgress } : {}),
           ...(referenceAttachments === undefined ? {} : { referenceAttachments: {
             paths: structuredClone(referenceAttachments), expectedSourceHashes: structuredClone(referenceAttachmentHashes ?? {}),
           } }) }, Boolean(releaseSessionExecutionLock));

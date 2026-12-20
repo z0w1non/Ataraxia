@@ -228,7 +228,8 @@ test('通常Nodeテストsuiteは有限の期限でprocess treeを停止し、ti
     '個別suiteの待機上限を20秒にしてください');
   assert.match(testRunner, /EVIDENCE_PRUNE_TIMEOUT_MS\s*=\s*2_500\s*;/u);
   assert.match(testRunner, /FULL_TEST_SUITE_TIMEOUT_MS\s*=\s*120_000/u);
-  assert.match(testRunner, /timeoutMs:\s*testSuiteTimeoutMs/u);
+  assert.match(testRunner, /timeoutMs:\s*Math\.max\(1, testSuiteTimeoutMs - Math\.round\(performance\.now\(\) - executionStarted\)\)/u,
+    '起動と処理の経過時間を含む有限の期限を使う');
   assert.match(testRunner, /# elapsed_ms:\s*\$\{testElapsedMs \?\? 'unknown'\}/u);
   assert.match(testRunner, /NODE_SUITE_TIMING:[\s\S]{0,140}elapsed_ms:\s*testElapsedMs/u);
   assert.match(testRunner, /EVIDENCE_PRUNE_TIMING:[\s\S]{0,160}elapsed_ms:\s*pruneResult\.elapsedMs/u);

@@ -31,7 +31,7 @@ export async function inspectSettingsSearchStickyNavigation() {
       stable = layout.visible && previous !== undefined && Math.abs(layout.targetTop - previous) <= 0.5 ? stable + 1 : 0;
       if (stable >= 3) break;
       previous = layout.targetTop;
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => setTimeout(resolve, 20));
       layout = measure();
     }
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
@@ -42,13 +42,26 @@ export async function inspectSettingsSearchStickyNavigation() {
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     if (selectedTab.getAttribute('aria-selected') !== 'true') selectedTab.click();
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    const restoreDeadline = Date.now() + 5000;
+    const status = document.querySelector('#settings-search-status');
+    while (Date.now() < restoreDeadline && (selectedTab.getAttribute('aria-selected') !== 'true' || status?.textContent)) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    if (selectedTab.getAttribute('aria-selected') !== 'true' || status?.textContent) {
+      throw new Error('Settings search did not restore the selected tab.');
+    }
     scrolling.scrollTop = originalScroll;
     if (originalFocus instanceof HTMLElement && originalFocus.isConnected) originalFocus.focus({ preventScroll: true });
   }
 }
 
+export function isStableSearchLayout(previous, current) {
+  return Boolean(previous && current && Math.abs(previous.top - current.top) <= 0.5
+    && previous.height === current.height && previous.width === current.width && previous.viewport === current.viewport);
+}
+
 export const settingsSearchSmokeScript = `(async () => {
+      const isStableSearchLayout = (${isStableSearchLayout.toString()});
       const input = document.querySelector('#settings-search');
       const status = document.querySelector('#settings-search-status');
       const settingsViewVisible = !document.querySelector('#settings-panel')?.hidden;
@@ -70,28 +83,48 @@ export const settingsSearchSmokeScript = `(async () => {
       if (!settingsViewVisible) return { available: false, settingsViewVisible };
       const initialOpenStates = Object.fromEntries(Object.entries(groups).map(([id, group]) => [id, group.open]));
       const nextFrame = () => new Promise((resolve) => {
-        const fallback = setTimeout(() => { cancelAnimationFrame(frame); resolve(); }, 100);
+        const fallback = setTimeout(() => {
+          cancelAnimationFrame(frame);
+          document.documentElement.getBoundingClientRect();
+          resolve();
+        }, 25);
         const frame = requestAnimationFrame(() => { clearTimeout(fallback); resolve(); });
       });
       const waitForLayout = async () => { await nextFrame(); await nextFrame(); };
-      const waitForScrollSettled = async () => {
+      const waitForScrollSettled = async (started) => {
         const deadline = Date.now() + 2000;
-        let previous = scrollContainer?.scrollTop ?? 0;
+        const sample = () => ({ top: scrollContainer?.scrollTop ?? 0, height: scrollContainer?.scrollHeight ?? 0,
+          width: window.innerWidth, viewport: window.innerHeight });
+        let previous = sample();
         let stableFrames = 0;
         while (Date.now() < deadline && stableFrames < 3) {
           await nextFrame();
-          const current = scrollContainer?.scrollTop ?? 0;
-          stableFrames = Math.abs(current - previous) <= 0.5 ? stableFrames + 1 : 0;
+          const current = sample();
+          stableFrames = started() && isStableSearchLayout(previous, current) ? stableFrames + 1 : 0;
           previous = current;
         }
-        return stableFrames >= 3;
+        if (stableFrames < 3) throw new Error('設定検索の描画が安定しませんでした。');
+      };
+      const waitForRestoredScroll = async () => {
+        const deadline = Date.now() + 5000;
+        while (Math.abs((scrollContainer?.scrollTop ?? 0) - initialScrollTop) > 1 && Date.now() < deadline) {
+          await nextFrame();
+        }
+        await waitForLayout();
       };
       const search = async (query, targetId, targetControlId = null) => {
-        input.value = query; input.dispatchEvent(new Event('input', { bubbles: true }));
         const targetIds = Array.isArray(targetId) ? targetId : targetId ? [targetId] : [];
+        let scrollObserved = false;
+        const scrollIntoView = Element.prototype.scrollIntoView;
+        Element.prototype.scrollIntoView = function (...args) {
+          scrollObserved = true;
+          return scrollIntoView.apply(this, args);
+        };
+        try {
+          input.value = query; input.dispatchEvent(new Event('input', { bubbles: true }));
+          if (targetIds.length) await waitForScrollSettled(() => scrollObserved);
+        } finally { Element.prototype.scrollIntoView = scrollIntoView; }
         if (targetIds.length) {
-          await waitForScrollSettled();
-          await waitForLayout();
           const viewport = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight,
             width: window.innerWidth, height: window.innerHeight };
           const documentScroll = document.scrollingElement;
@@ -200,7 +233,7 @@ export const settingsSearchSmokeScript = `(async () => {
       const tokenizerState = await search('Tokenizer API path', 'model-profile', 'model-profile-token-path');
       const tokenizerOpened = tokenizerState.model && tokenizerState['model-profile'] && !tokenizerState.general;
       input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));
-      await waitForLayout();
+      await waitForRestoredScroll();
       const finalScrollTop = scrollContainer?.scrollTop ?? 0;
       const settingsSearchScrollRestored = Math.abs(finalScrollTop - initialScrollTop) <= 1;
       const settingsSearchLayoutValid = settingsSearchPlacements.length === 42
@@ -245,4 +278,10 @@ export function assessSettingsSearchSmoke(result) {
 
 export function describeSettingsSearchSmokeFailures(result) {
   return requiredChecks.filter((key) => result?.[key] !== true);
+}
+
+export function requireSettingsSearchSmoke(result) {
+  const failures = describeSettingsSearchSmokeFailures(result);
+  if (failures.length) throw new Error(`設定検索の検証に失敗しました: ${failures.join(', ')}`);
+  return true;
 }

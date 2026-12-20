@@ -22,6 +22,23 @@ export function getWorkflowStage(workflow, stageId) {
   return workflow.stages.find((stage) => stage?.id === stageId) ?? null;
 }
 
+// Coreを使わない依頼は既存の報告者契約で回答する。過去の段階は履歴参照のため保持する。
+export function selectDirectReporterStage(task) {
+  const updated = structuredClone(task);
+  const stages = updated.workflow.stages;
+  const reporter = updated.roles.find((role) => role.id === 'reporter');
+  if (!reporter || typeof reporter.display_name !== 'string' || !reporter.display_name.trim()) {
+    throw invalid('Direct reporting requires a Reporter role.');
+  }
+  const existing = stages.find((stage) => stage.id === 'DirectReport');
+  if (existing && existing.role !== 'reporter') throw invalid('Direct report stage identifier is already in use.');
+  const stage = existing ?? { id: 'DirectReport', role: 'reporter', display_name: reporter.display_name,
+    allowed_next_stages: [updated.workflow.terminal_state], default_next: updated.workflow.terminal_state,
+    transitions: [{ next: updated.workflow.terminal_state }] };
+  updated.workflow.stages = [stage, ...stages.filter((item) => item.id !== stage.id)];
+  return updated;
+}
+
 function validateDynamicPlan(task, coreResult, maxWorkflowRoles) {
   if (!Number.isSafeInteger(maxWorkflowRoles) || maxWorkflowRoles < 1) {
     throw invalid('Workflow settings must define a positive maximum role count.');

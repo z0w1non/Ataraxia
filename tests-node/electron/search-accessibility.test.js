@@ -10,7 +10,8 @@ test('検索結果が空のときパネル末尾の余白を制限して描画�
   const main = await readFile(new URL('../../src/electron/gui-smoke-project-search-spacing.js', import.meta.url), 'utf8');
   const sidebarSection = styles.match(/#project-sidebar > section\s*\{([^}]*)\}/u)?.[1] ?? '';
   assert.match(sidebarSection, /padding-block-end:\s*0\.5rem\s*;/u);
-  assert.match(main, /panelTrailingGap:\s*section\.getBoundingClientRect\(\)\.bottom - message\.bottom/u);
+  assert.match(main, /panelTrailingGap:\s*section\.getBoundingClientRect\(\)\.bottom - lastVisible\.getBoundingClientRect\(\)\.bottom/u);
+  assert.match(main, /toastInViewport/u);
   assert.match(main, /emptyProjectSearchSpacing\.panelTrailingGap > emptyProjectSearchSpacing\.trailingLimit/u);
 });
 

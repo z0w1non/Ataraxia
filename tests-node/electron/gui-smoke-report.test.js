@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { createGuiSmokeConsoleSummary, createGuiSmokeSummary } from './gui-smoke-report.js';
 import { assessWindowsStandardUserToken, extractWindowsStandardUserToken } from './windows-standard-user-attestation.js';
 
+test('共有ホバー監査の欠落画面は成功報告に含めない', () => {
+  assert.equal(createGuiSmokeSummary({ sharedHoverLayouts: {} }).sharedHoverLayouts, false);
+});
+
 test('通常権限GUI検証は起動したPIDの中整合性・非昇格・対話セッションを要求する', () => {
   const token = { processId: 123, sessionId: 1, observerSessionId: 1, elevated: false, integrityRid: 8192 };
   assert.equal(assessWindowsStandardUserToken(token, 123), true);

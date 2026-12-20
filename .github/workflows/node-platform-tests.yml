@@ -170,12 +170,25 @@ jobs:
           CI_MATRIX_NODE: ${{ matrix.node-version }}
         run: node tests-node/run-ci-lane-status.js
         timeout-minutes: 1
+      - name: Summarize timing observations
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path runtime/test-performance/.owner) {
+            node scripts/report-test-performance.js --json | Set-Content runtime/test-performance/report.json -Encoding utf8
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Warning '時間記録がありません。'
+          }
+        timeout-minutes: 1
       - name: Upload this run's repeated test results
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: ataraxia-test-results-${{ matrix.os }}-node-${{ matrix.node-version }}
-          path: tests-node/evidence/
+          path: |
+            tests-node/evidence/
+            runtime/test-performance/
           if-no-files-found: error
           retention-days: 14
         timeout-minutes: 5

@@ -20,7 +20,14 @@ export async function inspectMcpResourcePrompt(projectName, sessionId, trace = (
   const mcpSettingsToggle = document.querySelector('#settings-view-toggle');
   if (mcpSettingsPanel.hidden) mcpSettingsToggle.click();
   document.querySelector('#settings-tab-mcp')?.click();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  const settingsDeadline = Date.now() + 3000;
+  while (Date.now() < settingsDeadline && (mcpSettingsPanel.hidden
+      || document.querySelector('#settings-tab-mcp')?.getAttribute('aria-selected') !== 'true')) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  if (mcpSettingsPanel.hidden || document.querySelector('#settings-tab-mcp')?.getAttribute('aria-selected') !== 'true') {
+    throw new Error('MCP settings tab did not open.');
+  }
   const mcpSettingsViewOpened = !mcpSettingsPanel.hidden;
   const mcpSettingsDetails = resourceOpenButton.closest('details');
   const mcpSettingsSummary = mcpSettingsDetails?.querySelector(':scope > summary');

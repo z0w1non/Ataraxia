@@ -54,7 +54,10 @@ test('不要な見出しとProject/Sessionの導入案内を画面から除く',
 });
 
 test('送信buttonを依頼入力欄と同じComposer領域に置き、補助UIが押し下げない', () => {
-  assert.match(html, /<form id="conversation-form" novalidate>[\s\S]*?<div id="conversation-composer-row">\s*<textarea id="conversation-request"[\s\S]*?<button id="conversation-submit" class="icon-button ui-button" data-icon="run-task" type="submit" aria-label="依頼を送信" data-tooltip="依頼を送信して処理を開始します" disabled><\/button>\s*<button id="conversation-stop"[^>]*><\/button>\s*<\/div>\s*<label id="prompt-inspection-option" class="ui-label">[\s\S]*?<button id="prompt-inspection-open"[^>]*><\/button>\s*<section id="request-queue-panel"[\s\S]*?<\/section>\s*<button id="continue-reporter" class="icon-button icon-button-standard-tone ui-button" data-icon="continue-response" type="submit" formnovalidate[^>]*><\/button>\s*<fieldset id="workspace-reference-tools"/u);
+  const composer = html.match(/<div id="conversation-composer-row">[\s\S]*?<\/div>/u)?.[0] ?? '';
+  assert.match(composer, /id="conversation-request"[\s\S]*?id="conversation-submit"[\s\S]*?id="continue-reporter"[^>]*disabled hidden[\s\S]*?id="conversation-stop"/u);
+  assert.ok(html.indexOf('id="prompt-inspection-open"') > html.indexOf('id="conversation-composer-row"'));
+  assert.ok(html.indexOf('id="prompt-inspection-enabled"') > html.indexOf('id="settings-panel"'));
   assert.match(projectUi, /canContinueReporter\(session\.projectName, session\.id\)/u);
   assert.match(projectUi, /continueReporter \? translate\('回答の続きを作成してください。'\)/u);
   assert.match(projectUi, /event\.submitter === continueReporterButton/u);
@@ -79,7 +82,8 @@ test('送信SVGの描画形状をviewBox中央へ移動し、送信button内の�
 });
 
 test('textareaと数値入力はフォーカス時に枠線やoutlineを強調しない', () => {
-  assert.match(styles, /input\.ui-input\[type="number"\]:focus-visible,\s*textarea\.ui-textarea:focus-visible\s*\{[^}]*outline:\s*0;/su);
+  assert.match(styles, /:focus-visible\s*\{[^}]*outline:\s*3px solid/su);
+  assert.match(styles, /textarea\.ui-textarea:focus:not\(:focus-visible\),\s*input\.ui-input\[type="number"\]:focus:not\(:focus-visible\)\s*\{[^}]*outline:\s*0;/su);
   assert.match(styles, /input\.ui-input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="range"\]\):not\(:disabled\):focus:not\(\[type="number"\]\)/u);
   assert.match(styles, /\.search-input:focus-within,\s*textarea\.ui-textarea:focus:not\(:disabled\),\s*input\.ui-input\[type="number"\]:focus:not\(:disabled\)\s*\{[^}]*border-color:\s*var\(--border/u);
   assert.match(styles, /\.search-input:focus-within,\s*textarea\.ui-textarea:focus:not\(:disabled\),\s*input\.ui-input\[type="number"\]:focus:not\(:disabled\)\s*\{[^}]*border-color:\s*var\(--border/u,

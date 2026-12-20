@@ -21,6 +21,8 @@ export function initializeTooltipLayer(document, window) {
   let tooltipHost = layer;
   let displayGeneration = 0;
   const describedBy = new WeakMap();
+  const initialDialogFocus = new WeakSet();
+  const dialogAutofocusTargets = new WeakMap();
 
   function migrateNativeTitle(target) {
     const nativeTitle = target.getAttribute?.('title');
@@ -155,6 +157,14 @@ export function initializeTooltipLayer(document, window) {
   };
   const onFocusIn = (event) => {
     focusedTarget = resolveTarget(event);
+    const dialog = focusedTarget?.hasAttribute?.('autofocus') ? focusedTarget.closest?.('dialog[open]') : null;
+    if (dialog && !initialDialogFocus.has(focusedTarget)) {
+      initialDialogFocus.add(focusedTarget);
+      dialogAutofocusTargets.set(dialog, focusedTarget);
+      focusedTarget = undefined;
+      hide();
+      return;
+    }
     if (focusedTarget && (pointerTarget !== focusedTarget || activeTarget !== focusedTarget)) showFocused();
   };
   const onFocusOut = (event) => {
@@ -170,7 +180,12 @@ export function initializeTooltipLayer(document, window) {
   document.addEventListener('pointerout', onPointerOut);
   document.addEventListener('focusin', onFocusIn);
   document.addEventListener('focusout', onFocusOut);
-  document.addEventListener('close', (event) => { if (event.target === tooltipHost) hide(); }, true);
+  document.addEventListener('close', (event) => {
+    const target = dialogAutofocusTargets.get(event.target);
+    if (target) initialDialogFocus.delete(target);
+    dialogAutofocusTargets.delete(event.target);
+    if (event.target === tooltipHost) hide();
+  }, true);
   document.addEventListener('toggle', (event) => {
     if (event.target === tooltipHost && event.newState === 'closed') hide();
   }, true);

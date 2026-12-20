@@ -1,5 +1,5 @@
 const settingsGroups = [
-  { id: 'general', terms: ['background image', '背景画像', '追加した背景画像フォルダ', '一般', 'general', '実行設定', 'appearance', 'theme', 'テーマ', 'display', '表示', 'conversation text size',
+  { id: 'general', terms: ['request time', 'response time', 'response generation time', 'times on conversation item hover', 'workflow details', 'inspect prompts after this run', '依頼時刻', '回答時刻', '回答生成時間', '時刻と生成時間', 'ワークフローの詳細', '実行後にプロンプトを確認する', 'background image', '背景画像', '追加した背景画像フォルダ', '一般', 'general', '実行設定', 'appearance', 'theme', 'テーマ', 'display', '表示', 'conversation text size',
     'conversation width', 'text size', 'recent sessions to show', 'recent sessions', '最近のセッション表示数', '会話', '文字', 'font', '幅', 'motion', '動き', '自動追従', '追従', 'auto-scroll', 'auto scroll', 'scroll', 'follow'], fallbackTerms: ['設定', 'settings', 'config'] },
   { id: 'application', terms: ['application and resources', 'application', 'resources', 'resource root path', 'resource user id', 'interface language',
     'default response language', 'configuration file paths', 'default project name', 'リソース', 'アプリケーション', '既定のプロジェクト名',
@@ -134,13 +134,15 @@ export function connectSettingsSearchInset({ searchArea, content, ResizeObserver
 
 export function connectSettingsSearch({ input, status, groups, scrollContainer = null,
   targets = {}, requestFrame = (callback) => callback(), translate = (text) => text, reduceMotion = () => false,
-  onGroupSelected = () => {}, refreshScrollInset = () => {} }) {
+  onGroupSelected = () => {}, refreshScrollInset = () => {},
+  getNavigationState = () => null, restoreNavigationState = () => {} }) {
   if (!input || !status || !groups || typeof groups !== 'object') throw new TypeError('設定検索の要素が不足しています。');
   if (typeof translate !== 'function') throw new TypeError('設定検索の翻訳関数が不正です。');
   if (typeof reduceMotion !== 'function') throw new TypeError('動きの設定取得関数が不正です。');
   if (typeof requestFrame !== 'function') throw new TypeError('設定検索のフレーム予約関数が不正です。');
   let expandedBeforeSearch = null;
   let scrollTopBeforeSearch = null;
+  let navigationBeforeSearch = null;
   let searchRevision = 0;
   let focusTarget = null;
   input.addEventListener('keydown', (event) => {
@@ -153,9 +155,11 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
     const query = String(input.value ?? '').trim();
     if (query && expandedBeforeSearch === null) {
       expandedBeforeSearch = new Map(Object.entries(groups).map(([id, element]) => [id, Boolean(element?.open)]));
+      navigationBeforeSearch = getNavigationState();
       scrollTopBeforeSearch = Number.isFinite(scrollContainer?.scrollTop) ? scrollContainer.scrollTop : null;
     }
     if (!query && expandedBeforeSearch !== null) {
+      restoreNavigationState(navigationBeforeSearch);
       for (const [id, element] of Object.entries(groups)) {
         if (element) element.open = expandedBeforeSearch.get(id) ?? false;
       }
@@ -167,6 +171,7 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
       }
       expandedBeforeSearch = null;
       scrollTopBeforeSearch = null;
+      navigationBeforeSearch = null;
       focusTarget = null;
       status.textContent = '';
       return;

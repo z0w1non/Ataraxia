@@ -1,7 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isOwnedLayoutEvidencePair, planEvidenceRetention } from '../../src/domain/evidence-retention.js';
-import { collectEvidenceReferences } from '../evidence-reference-scan.js';
+import { collectEvidenceReferences, collectEvidenceReferencesLazily } from '../evidence-reference-scan.js';
+
+test('証跡がない場合は参照元を列挙せず証跡があれば全参照元を確認する', async () => {
+  let listings = 0;
+  const listSources = async () => { listings++; return ['source']; };
+  const operations = { inspect: async () => ({ isFile: () => true, isSymbolicLink: () => false, size: 5 }),
+    read: async () => 'kept' };
+  assert.deepEqual(await collectEvidenceReferencesLazily([], listSources, operations), new Set());
+  assert.equal(listings, 0);
+  assert.deepEqual(await collectEvidenceReferencesLazily(['kept'], listSources, operations), new Set(['kept']));
+  assert.equal(listings, 1);
+});
 
 const posixPathApi = { basename: (value) => value.split('/').at(-1) };
 

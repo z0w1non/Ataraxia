@@ -1,6 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { inspectPromptInspection } from '../../src/electron/gui-smoke-conversation-checks.js';
+
+test('プロンプト確認を閉じても有効化設定を変更せず一時内容を破棄する', async () => {
+  const previous = globalThis.document;
+  const dialog = { open: false };
+  const output = { readOnly: true, value: 'completion_request synthetic' };
+  const toggle = { checked: true };
+  const open = { hidden: false, click() { dialog.open = true; } };
+  const close = { click() { dialog.open = false; output.value = ''; open.hidden = true; } };
+  const controls = { '#prompt-inspection-open': open, '#prompt-inspection-dialog': dialog,
+    '#prompt-inspection-output': output, '#prompt-inspection-close': close, '#prompt-inspection-enabled': toggle };
+  globalThis.document = { querySelector: (selector) => controls[selector] };
+  try {
+    assert.equal((await inspectPromptInspection('synthetic')).passed, true);
+    assert.equal(toggle.checked, true);
+  } finally { globalThis.document = previous; }
+});
 
 const [html, renderer, preload, smoke] = await Promise.all([
   readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8'),

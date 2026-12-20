@@ -1,5 +1,5 @@
 import { installGuiSmokeOperationAudit, assessGuiOperationCoverage } from './gui-smoke-operation-audit.js';
-import { inspectGuiSupplementalOperations, inspectGuiSettingsNavigation, assessGuiSettingsNavigation } from './gui-smoke-supplemental-operations.js';
+import { inspectGuiSupplementalOperations, inspectPromptInspectionToggle, inspectGuiSettingsNavigation, assessGuiSettingsNavigation } from './gui-smoke-supplemental-operations.js';
 import { inspectKoboldCppProcessLifecycle } from './gui-smoke-koboldcpp-lifecycle.js';
 import { inspectApplicationConfiguration, inspectRecentSessionLimit } from './gui-smoke-application-configuration.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
@@ -21,9 +21,11 @@ import { inspectMcpBearerPersistence } from './gui-smoke-mcp-bearer.js';
 import { inspectMcpOAuthConnection, inspectMcpOAuthDisconnect } from './gui-smoke-mcp-oauth.js';
 import { inspectOpenApiSettings, inspectOpenApiOperations, inspectOpenApiEnglishWarning } from './gui-smoke-openapi.js';
 import { inspectCommandPolicy } from './gui-smoke-command-policy.js';
-import { inspectWebResearch } from './gui-smoke-web-research.js';
+import { inspectWebResearch, createGuiSmokeWebSearchFetch } from './gui-smoke-web-research.js';
 import { inspectMediaTools } from './gui-smoke-media.js';
-import { inspectZoomLayout } from './gui-smoke-zoom-layout.js';
+import { resolveFocusedGuiFeature, runFocusedGuiSmoke, createGuiSmokeMeasurements, findFailedGuiSmokeChecks } from './gui-smoke-feature-plan.js';
+import { createFocusedGuiPort } from './gui-smoke-feature-port.js';
+import { inspectZoomLayout, waitForGuiSmokeViewport } from './gui-smoke-zoom-layout.js';
 import { inspectSettingsTabLayout, assessSettingsTabLayout, settingsRectanglesOverlap,
   inspectSettingsLayoutVariants, assessSettingsLayoutVariants, summarizeSettingsLayoutFailures,
   shouldRunFullSettingsLayoutAudit, inspectUnthrottledSettingsLayoutVariants } from './gui-smoke-settings-tab-layout.js';
@@ -45,6 +47,7 @@ import * as fsPromises from 'node:fs/promises';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, safeStorage, screen, session, shell } from 'electron';
 import { createGuiSmokeFailureDiagnostics } from './gui-smoke-failure-diagnostics.js';
 import { inspectRowHover, assessRowHoverEvidence } from './gui-smoke-row-hover.js';
+import { inspectSharedHoverLayouts, assessSharedHoverLayouts } from './gui-smoke-shared-hover.js';
 import { inspectSettingsTabPointerThemes, assessSettingsTabPointerSamples } from './gui-smoke-settings-tab-pointer.js';
 import { calibrateSmokeViewport } from './gui-smoke-viewport.js';
 import { createProjectApplication } from '../application/project-application.js';
@@ -81,6 +84,8 @@ import { createPromptComponentImportApplication } from '../application/prompt-co
 import { createPromptVersionApplication } from '../application/prompt-version-application.js';
 import { createMstyPromptImportApplication } from '../application/msty-prompt-import-application.js';
 import { createGuiSmokeWindowController } from './gui-smoke-window-controller.js';
+import { createGuiSmokeFocusAudit } from './gui-smoke-focus-audit.js';
+import { resolveUiTranslationKeys } from './ui-localization.js';
 import { createPersonalMemoryApplication } from '../application/personal-memory-application.js';
 import { createPersonalMemoryStore } from '../application/personal-memory-store.js';
 import { createAgentProfileApplication } from '../application/agent-profile-application.js';
@@ -94,11 +99,11 @@ import { createResponseCandidateSelectionApplication } from '../application/resp
 import { createModelComparisonApplication } from '../application/model-comparison-application.js';
 import { createModelComparisonSaveApplication } from '../application/model-comparison-save-application.js';
 import { createMessageTranslationApplication } from '../application/message-translation-application.js';
-import { createGuiSmokeConversationChecks, inspectConversationBranch, inspectConversationExchange, inspectConversationQueryEdit, inspectConversationRegeneration, inspectExpandedComposer, inspectComposerSizing, inspectConversationPaging, inspectTextComparison, inspectModelComparison, inspectReporterContinuation, inspectFollowUpInsertion, inspectPromptInspection } from './gui-smoke-conversation-checks.js';
+import { createGuiSmokeConversationChecks, inspectConversationBranch, inspectConversationExchange, inspectConversationQueryEdit, inspectConversationRegeneration, inspectExpandedComposer, inspectComposerSizing, inspectConversationPaging, inspectTextComparison, inspectModelComparison, inspectReporterContinuation, inspectFollowUpInsertion, inspectPromptInspection, conversationCheckTranslations } from './gui-smoke-conversation-checks.js';
 import { inspectPromptComponentEditor } from './gui-smoke-prompt-components.js';
 import { inspectResponseRefinement } from './gui-smoke-response-refinement.js';
 import { inspectSessionSearchSyntax } from './gui-smoke-session-search.js';
-import { assessConversationExportFiles, inspectConversationExport } from './gui-smoke-conversation-export.js';
+import { assessConversationExportFiles, inspectConversationExport, conversationExportTranslations } from './gui-smoke-conversation-export.js';
 import { inspectConversationImports, inspectChatGptZipImport } from './gui-smoke-conversation-import.js';
 import { inspectRelatedConversationAndSummary } from './gui-smoke-related-conversation.js';
 import { inspectConversationContextVisibility } from './gui-smoke-context-visibility.js';
@@ -167,6 +172,8 @@ import { createWebResearchApplication } from '../application/web-research-applic
 import { createWebResearchHttpPort } from '../platform/web-research-http-port.js';
 import { createAudioTranscriptionHttpPort } from '../platform/audio-transcription-http-port.js';
 import { createWorkspaceMediaFilePort } from '../platform/workspace-media-file-port.js';
+import { createConversationAttachmentFilePort } from '../platform/conversation-attachment-file-port.js';
+import { createAttachmentMediaProcessingApplication } from '../application/attachment-media-profile.js';
 import { createWorkspaceReferenceFilePort } from '../platform/workspace-reference-file-port.js';
 import { createAudioTranscriptionApplication, createImageCaptionApplication } from '../application/media-tools-application.js';
 import { createKoboldCppBuildSelectionApplication } from '../application/koboldcpp-build-selection-application.js';
@@ -518,7 +525,7 @@ function sampleForSchema(schema) {
 function createGuiSmokeRole() {
   return async ({ role, input, outputSchema, config, workspaceMedia = [], onPromptInspectionEvent, signal }) => {
     const workflowGate = guiSmokeWorkflowGate;
-    if (workflowGate) {
+    if (workflowGate && role.id !== 'session_namer') {
       workflowGate.markStarted();
       if (!signal) await workflowGate.promise;
       else {
@@ -563,7 +570,9 @@ function createGuiSmokeRole() {
     result.result = '合成GUIスモークのロール結果';
     result.role_text = `${role.id}の合成結果`;
     if (guiSmokeFailedTurnScenario) {
-      guiSmokeFailedTurnScenario.roles.push(role.id);
+      if (role.id === 'core' || guiSmokeFailedTurnScenario.roles.length > 0) {
+        guiSmokeFailedTurnScenario.roles.push(role.id);
+      }
       if (role.id === 'core') {
         result.workflow.roles = [{ role: 'executor', display_name: '部分変更' }, { role: 'verifier', display_name: '検証' }];
       }
@@ -631,7 +640,7 @@ async function verifySmokeConfigurationPersisted(window) {
 
 async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnostic,
   createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent, setSyntheticSystemAppearance, getExecutionData,
-  setSyntheticDefaultProject } = {}) {
+  setSyntheticDefaultProject, uiMessages } = {}) {
   if (process.argv.includes('--ataraxia-config-reset-smoke') || process.argv.includes('--ataraxia-config-reset-english-smoke')) return runGuiConfigResetSmoke();
   if (process.argv.includes('--ataraxia-cold-start-smoke')) return runGuiColdStartSmoke();
   if (process.argv.includes('--ataraxia-locale-smoke')) return runGuiLocaleSmoke();
@@ -724,7 +733,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         const deadline = Date.now() + 5000;
         while (Date.now() < deadline && select.disabled) await new Promise((resolve) => setTimeout(resolve, 20));
         return !select.disabled && select.value === original && document.documentElement.dataset.theme === resolved
-          && document.querySelector('#project-status').textContent === '画面テーマを保存できませんでした。設定ファイルを確認してください。';
+          && document.querySelector('#project-status').textContent === ${JSON.stringify(uiMessages.gui_theme_save_failed)};
       })()`, true);
     } finally { syntheticThemeSaveFailure = false; }
     if (!themeFailureResult || !syntheticThemeSaveFailureLogged
@@ -745,10 +754,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       themeSelect.value = 'light';
       themeSelect.dispatchEvent(new Event('change', { bubbles: true }));
       const themeDeadline = Date.now() + 8000;
-      while (Date.now() < themeDeadline && themeStatus.textContent !== '画面テーマを保存しました。') {
+      while (Date.now() < themeDeadline && themeStatus.textContent !== ${JSON.stringify(uiMessages.gui_theme_saved)}) {
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
-      const themeSelectionSaved = themeStatus.textContent === '画面テーマを保存しました。';
+      const themeSelectionSaved = themeStatus.textContent === ${JSON.stringify(uiMessages.gui_theme_saved)};
       const themeRendered = document.documentElement.dataset.theme === 'light'
         && getComputedStyle(document.documentElement).getPropertyValue('--app-background').trim() === '#F5F5F5';
       const fontScale = document.querySelector('#gui-font-scale');
@@ -858,6 +867,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     if (!configurationOperations.passed || !await verifySmokeConfigurationPersisted(mainWindow)) {
       throw new Error('Application configuration operations or persisted restoration failed.');
     }
+    await koboldcppProcessApplication.stop();
+    guiSmokeKoboldCppStartCount = 0;
     const modelSettingsResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const reportGuiSmokeStage = (stage) => console.log('GUI smoke stage: ' + stage);
       document.querySelector('#settings-tab-model-connection')?.click();
@@ -1211,13 +1222,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     };
     const regularSettingsDetailLayout = await captureSettingsDetailLayout('regular-settings-details');
     mainWindow.setSize(900, 600);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await waitForGuiSmokeViewport(mainWindow, { width: 900, height: 600 });
     let minimumSettingsDetailLayout;
     try {
       minimumSettingsDetailLayout = await captureSettingsDetailLayout('minimum-settings-details');
     } finally {
       mainWindow.setSize(settingsAuditOriginalWindowBounds.width, settingsAuditOriginalWindowBounds.height);
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await waitForGuiSmokeViewport(mainWindow, { width: settingsAuditOriginalWindowBounds.width, height: settingsAuditOriginalWindowBounds.height });
     }
     const settingsDetailLayoutResult = {
       available: regularSettingsDetailLayout.available && minimumSettingsDetailLayout?.available === true,
@@ -1276,7 +1287,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       .update('oauth\nsmoke_http\nhttps://mcp.example.test/mcp\nsmoke-public-client').digest('hex');
     const oauthOriginalWindowBounds = mainWindow.getBounds();
     mainWindow.setSize(900, 600);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await waitForGuiSmokeViewport(mainWindow, { width: 900, height: 600 });
     await mainWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const oauthDisconnectGuiResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const select = document.querySelector('#mcp-server-select');
@@ -1345,7 +1356,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           .some((server) => server.id === 'smoke_http' && server.oauth_client_id === '') };
     })()`, true);
     mainWindow.setSize(oauthOriginalWindowBounds.width, oauthOriginalWindowBounds.height);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await waitForGuiSmokeViewport(mainWindow, { width: oauthOriginalWindowBounds.width, height: oauthOriginalWindowBounds.height });
     let oauthCredentialDeleted = false;
     try { await fsPromises.access(nodePaths.join(userDataRoot, 'credentials', `${oauthCredentialIdentity}.json`)); }
     catch (error) { oauthCredentialDeleted = error?.code === 'ENOENT'; }
@@ -1789,8 +1800,6 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const selectedSessionId = currentProjectRow?.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId
             ?? currentSessionButton?.dataset.sessionId ?? sessionButton.dataset.sessionId;
           const entriesBeforeMemoryInsert = (await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, selectedSessionId)).entries.length;
-          const referenceToolsDetails = document.querySelector('#reference-tools-details');
-          if (!referenceToolsDetails.open) referenceToolsDetails.querySelector(':scope > summary')?.click();
           const memoryInsertButton = document.querySelector('#personal-memory-insert');
           memoryInsertButton.click();
           const memoryInsertDialog = document.querySelector('#personal-memory-insert-dialog');
@@ -2390,13 +2399,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     })()`, true);
     const openApiOriginalWindowBounds = mainWindow.getBounds();
     mainWindow.setSize(900, 600);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await waitForGuiSmokeViewport(mainWindow, { width: 900, height: 600 });
     await mainWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const openApiOperationResult = await mainWindow.webContents.executeJavaScript(
       `(${inspectOpenApiOperations.toString()})()`, true);
     reportGuiSmokeStage('OpenAPI実操作');
     mainWindow.setSize(openApiOriginalWindowBounds.width, openApiOriginalWindowBounds.height);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await waitForGuiSmokeViewport(mainWindow, { width: openApiOriginalWindowBounds.width, height: openApiOriginalWindowBounds.height });
     openApiGuiResult = { ...openApiGuiResult, ...openApiOperationResult };
     let openApiCredentialDeleted = false;
     try { await fsPromises.access(nodePaths.join(userDataRoot, 'credentials', `${openApiCredentialIdentity}.json`)); }
@@ -2478,26 +2487,38 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         input.dispatchEvent(new Event('input', { bubbles: true }));
         submit.click();
         const startDeadline = Date.now() + 5000;
-        while (Date.now() < startDeadline && (conversationForm.getAttribute('aria-busy') !== 'true'
+        while (Date.now() < startDeadline && (conversationForm.getAttribute('aria-busy') !== 'true' || input.disabled
             || submit.getAttribute('aria-label') !== '順番待ちに追加'
-            || document.querySelector('#workflow-status')?.textContent !== 'Workflowを実行しています。依頼欄から順番待ちへ追加できます。')) {
+            || !document.querySelector('.conversation-pending-workflow [role="status"]')?.textContent.includes('Workflowを実行しています。'))) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         const requestStarted = conversationForm.getAttribute('aria-busy') === 'true'
-          && !input.disabled && !submit.disabled && submit.getAttribute('aria-label') === '順番待ちに追加';
+          && !input.disabled && submit.getAttribute('aria-label') === '順番待ちに追加';
         const workflowStatus = document.querySelector('#workflow-status');
-        const workflowStatusRect = workflowStatus?.getBoundingClientRect();
+        const workflowToast = document.querySelector('#operation-toast-container');
+        const workflowStatusRect = workflowToast?.getBoundingClientRect();
         const composerRect = input.getBoundingClientRect();
         const conversationPanelRect = document.querySelector('#conversation-panel')?.getBoundingClientRect();
-        const sourceWorkflowStatusLayoutValid = Boolean(workflowStatusRect && composerRect && conversationPanelRect
-          && workflowStatusRect.width > 0 && workflowStatusRect.height > 0
-          && workflowStatusRect.left >= 0 && workflowStatusRect.right <= innerWidth
-          && workflowStatusRect.top >= conversationPanelRect.top
-          && workflowStatusRect.bottom <= composerRect.top);
-        const sourceWorkflowAnnouncementShown = workflowStatus?.textContent === 'Workflowを実行しています。依頼欄から順番待ちへ追加できます。'
+        const layoutDeadline = Date.now() + 5000;
+        while (Date.now() < layoutDeadline) {
+          const status = document.querySelector('.conversation-pending-workflow [role="status"]');
+          if (status?.checkVisibility() && status.getBoundingClientRect().height > 0) break;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const pendingStatus = document.querySelector('.conversation-pending-workflow [role="status"]');
+        const pendingRect = pendingStatus?.getBoundingClientRect();
+        const sourceWorkflowStatusLayoutValid = Boolean(pendingRect && composerRect && conversationPanelRect
+          && pendingRect.width > 0 && pendingRect.height > 0 && pendingStatus.checkVisibility());
+        const sourceWorkflowAnnouncementShown = pendingStatus?.textContent.includes('Workflowを実行しています。')
           && conversationForm?.getAttribute('aria-busy') === 'true'
-          && workflowStatus.getAttribute('role') === 'status' && workflowStatus.getAttribute('aria-live') === 'polite'
+          && pendingStatus.getAttribute('role') === 'status'
           && sourceWorkflowStatusLayoutValid;
+        const progressDeadline = Date.now() + 5000;
+        while (Date.now() < progressDeadline && !document.querySelector('.conversation-pending-workflow-roles details')) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const pendingWorkflowExpanded = document.querySelector('.conversation-pending-workflow .conversation-workflow-details')?.open === true
+          && Boolean(document.querySelector('.conversation-pending-workflow-roles details summary'));
         const queueDraft = 'Synthetic queued request';
         input.value = queueDraft;
         input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -2582,7 +2603,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         const sourceComposerQueueReadyWhileRunning = sessionButton(originalSessionId)?.getAttribute('aria-pressed') === 'true'
           && !input.disabled && submit.getAttribute('aria-label') === '順番待ちに追加'
           && sessionButton(originalSessionId)?.getAttribute('aria-busy') === 'true'
-          && workflowStatus?.textContent === 'Workflowを実行しています。依頼欄から順番待ちへ追加できます。'
+          && Boolean(document.querySelector('.conversation-pending-workflow [role="status"]'))
           && conversationForm?.getAttribute('aria-busy') === 'true';
         sessionButton(alternateSession.id)?.click();
         const alternateRestoredDeadline = Date.now() + 5000;
@@ -2599,6 +2620,14 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           sourceSessionBusyWhileRunning: sessionButton(originalSessionId)?.getAttribute('aria-busy') === 'true',
           alternateDraftRestoredWhileRunning,
           sourceWorkflowAnnouncementShown,
+          pointerLayoutEvidence: { pendingFound: Boolean(pendingStatus), pendingVisible: Boolean(pendingStatus?.checkVisibility()),
+            pendingWidth: pendingRect?.width ?? 0, pendingHeight: pendingRect?.height ?? 0,
+            composerFound: Boolean(composerRect), panelFound: Boolean(conversationPanelRect),
+            workflowRoleStatus: workflowStatus?.getAttribute('role') === 'status',
+            workflowTextPresent: Boolean(workflowStatus?.textContent),
+            workflowTextMatches: workflowStatus?.textContent === 'Workflowを実行しています。依頼欄から順番待ちへ追加できます。',
+            formBusy: conversationForm?.getAttribute('aria-busy') === 'true' },
+          pendingWorkflowExpanded,
           sourceWorkflowStatusLayoutValid,
           workflowStatusLayout: { viewport: { width: innerWidth, height: innerHeight },
             status: workflowStatusRect && { left: workflowStatusRect.left, top: workflowStatusRect.top,
@@ -2678,6 +2707,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     const sessionSwitchDuringWorkflow = sessionSwitchGateStarted && sessionSwitchStartResult?.started
       && sessionSwitchStartResult.switchedAwayWhileRunning
       && sessionSwitchStartResult.sourceWorkflowAnnouncementShown
+      && sessionSwitchStartResult.pendingWorkflowExpanded
       && sessionSwitchStartResult.sourceComposerQueueReadyWhileRunning
       && sessionSwitchStartResult.queueActionAvailable
       && sessionSwitchStartResult.queueAddedWhileRunning
@@ -2712,6 +2742,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     if (!sessionSwitchDuringWorkflow || !workflowProgressDuringSessionSwitch) {
       const sessionSwitchProbeDiagnostics = {
         gateStarted: sessionSwitchGateStarted,
+        layout: sessionSwitchStartResult?.pointerLayoutEvidence,
         start: Object.fromEntries(Object.entries(sessionSwitchStartResult ?? {}).filter(([, value]) => typeof value === 'boolean')),
         completion: Object.fromEntries(Object.entries(sessionSwitchCompletion).filter(([, value]) => typeof value === 'boolean')),
       };
@@ -3140,7 +3171,6 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         while (Date.now() < completionDeadline && guiSmokeMediaTranscriptionCompletion <= mediaTranscriptionCompletionBeforeRace) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
-        await new Promise((resolve) => setTimeout(resolve, 100));
         const targetAfterCompletion = await mainWindow.webContents.executeJavaScript(`(async () => {
           const waitFor = async (predicate, timeout = 6000) => {
             const deadline = Date.now() + timeout;
@@ -3240,7 +3270,6 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         while (Date.now() < completionDeadline && guiSmokeFollowUpCompletion <= followUpCompletionBeforeRace) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
-        await new Promise((resolve) => setTimeout(resolve, 100));
         const targetAfterCompletion = await mainWindow.webContents.executeJavaScript(`(async () => {
           const waitFor = async (predicate, timeout = 5000) => {
             const deadline = Date.now() + timeout;
@@ -3343,7 +3372,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         && globalPresetBeforeSessionSelection.active_preset_id === globalPresetAfterSessionSelection.active_preset_id;
       const input = document.querySelector('#conversation-request');
       const submit = document.querySelector('#conversation-submit');
-      if (!input || !submit || input.disabled || submit.disabled) {
+      const originalSessionButton = () => [...document.querySelectorAll('#project-list [data-session-select]')]
+        .find((button) => button.dataset.sessionId === ${JSON.stringify(sessionResult.sessionId)});
+      if (originalSessionButton()?.getAttribute('aria-pressed') !== 'true' || input?.disabled) originalSessionButton()?.click();
+      await waitFor(() => originalSessionButton()?.getAttribute('aria-pressed') === 'true' && !input?.disabled
+        && document.querySelector('#conversation-entries')?.getAttribute('aria-busy') === 'false', 8000);
+      if (!input || !submit || input.disabled) {
         const selectedSession = document.querySelector('#project-list [data-session-select][aria-pressed="true"]');
         return { saved: false, composerUnavailable: {
           inputPresent: Boolean(input), inputDisabled: input?.disabled ?? null,
@@ -3359,6 +3393,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const expandedDialog = document.querySelector('#expanded-composer-dialog');
       input.value = 'Synthetic GUI conversation request';
       input.dispatchEvent(new Event('input', { bubbles: true }));
+      if (submit.disabled) throw new Error('Conversation submit is disabled for a nonempty draft.');
       const comparisonProbe = await (${inspectTextComparison.toString()})();
       const { comparisonOpened, comparisonDidNotSubmit, comparisonDraftApplied, comparisonDialogClosed,
         comparisonFocusReturnedToDraft, comparisonRequestCountPreserved, comparisonApplied,
@@ -3462,7 +3497,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           documentHasFocus: document.hasFocus() } };
       input.value = 'Synthetic GUI conversation request';
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      const referencePickButton = document.querySelector('#workspace-reference-pick');
+      const referencePickButton = document.querySelector('#conversation-attachment-pick');
       referencePickButton.click();
       const referencePickDeadline = Date.now() + 5000;
       while (Date.now() < referencePickDeadline
@@ -3470,14 +3505,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       const explicitReferenceSelected = document.querySelector('#workspace-reference-list').textContent.includes('reference-smoke.md');
-      document.querySelector('#workspace-image-pick').click();
       const workspaceMediaPickDeadline = Date.now() + 5000;
       while (Date.now() < workspaceMediaPickDeadline
           && !document.querySelector('#workspace-media-attachment-list').textContent.includes('media-smoke.png')) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       const workspaceMediaSelected = document.querySelector('#workspace-media-attachment-list').textContent.includes('media-smoke.png');
-      document.querySelector('#workspace-audio-pick').click();
       const workspaceAudioPickDeadline = Date.now() + 5000;
       while (Date.now() < workspaceAudioPickDeadline
           && !document.querySelector('#workspace-media-attachment-list').textContent.includes('media-smoke.wav')) {
@@ -3494,7 +3527,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         const entries = [...document.querySelectorAll('#conversation-entries [data-entry-kind]')];
         let requestEntry = entries.find((entry) => entry.dataset.entryKind === 'user_query'
           && entry.textContent.includes('Synthetic GUI conversation request'));
-        let reportEntry = entries.find((entry) => entry.dataset.entryKind === 'assistant_report');
+        let reportEntry = requestEntry?.nextElementSibling?.matches('[data-entry-kind="assistant_report"]')
+          ? requestEntry.nextElementSibling : null;
         const exchange = (${inspectConversationExchange.toString()})('Synthetic GUI conversation request', '合成GUIスモークの最終回答');
         if (requestEntry && reportEntry && input.value === '' && exchange.requestRendered && exchange.answerRendered
             && exchange.requestAligned && exchange.requestTextLeftAligned && exchange.answerAligned && exchange.ordered) {
@@ -3534,9 +3568,17 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const messageTokenCountDetails = { userMessageTokenCount, roleResultTokenCount, finalAnswerTokenCount,
             conversationUnchanged: messageTokenCountNoConversationChange };
           document.querySelector('#project-status').textContent = messageTokenCountOriginalStatus;
-          const workspaceArtifactPreviewEntry = [...document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]')]
-            .find((entry) => entry.textContent.includes('Synthetic GUI conversation request'));
-          const workspaceArtifactPreviewButton = workspaceArtifactPreviewEntry?.querySelector('button[data-preview-artifacts-entry-index]');
+          let workspaceArtifactPreviewButton;
+          for (const button of document.querySelectorAll('#conversation-entries button[data-preview-artifacts-entry-index]')) {
+            const artifacts = await window.ataraxia.conversation.listWorkspaceArtifacts(
+              ${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)},
+              Number(button.dataset.previewArtifactsEntryIndex), button.dataset.previewArtifactsCandidateId);
+            if (artifacts.some((item) => item.relative_path === 'workspace-artifact-preview-smoke.json')
+                && artifacts.some((item) => item.relative_path === 'workspace-artifact-preview-smoke.md')) {
+              workspaceArtifactPreviewButton = button;
+              break;
+            }
+          }
           const workspaceArtifactPreviewOpenerConnectedAtClick = workspaceArtifactPreviewButton?.isConnected === true;
           const workspaceArtifactPreviewDialog = document.querySelector('#workspace-artifact-preview-dialog');
           const workspaceArtifactPreviewList = document.querySelector('#workspace-artifact-preview-list');
@@ -3597,6 +3639,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             && workspaceArtifactPreviewNewFileRead.succeeded && workspaceArtifactPreviewChangedFileRead.succeeded
             && workspaceArtifactPreviewFocusReturned && workspaceArtifactPreviewUnchangedConversation
             && workspaceArtifactPreviewOpenerConnectedAtClick;
+          if (!workspaceArtifactPreviewReadback) console.error('Workspace artifact preview diagnostic: ' + JSON.stringify({
+            listValid: workspaceArtifactPreviewListValid, paths: workspaceArtifactPreviewPaths,
+            openerConnected: workspaceArtifactPreviewOpenerConnectedAtClick,
+            newFile: workspaceArtifactPreviewNewFileRead, changedFile: workspaceArtifactPreviewChangedFileRead,
+            focusReturned: workspaceArtifactPreviewFocusReturned, unchanged: workspaceArtifactPreviewUnchangedConversation,
+            activeElement: document.activeElement?.id,
+          }));
           const { passed: followUpSuggestionsOperation } = await (${inspectFollowUpInsertion.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, "合成候補を選ぶ");
           const { passed: reporterContinuationOperation, details: reporterContinuationDetails } = await (${inspectReporterContinuation.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, "回答の続きを作成してください。");
           requestEntry = [...document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]')]
@@ -3692,7 +3741,6 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const { conversationTranslationVisible, requestTranslation, reportTranslation } =
             await (${inspectMessageTranslation.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, 'Synthetic GUI conversation request', '合成GUIスモークの最終回答');
           const readAloudButton = reportEntry.querySelector('button[data-narrate-entry-index]');
-          const stopReadingButton = reportEntry.querySelector('button[data-stop-narration]');
           let speechVoiceCount = window.speechSynthesis?.getVoices?.().length ?? 0;
           const speechVoiceDeadline = Date.now() + 5000;
           while (speechVoiceCount === 0 && Date.now() < speechVoiceDeadline) {
@@ -3714,7 +3762,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const narrationUnavailableShown = narrationUnavailableMessages.includes(projectStatus?.textContent);
           let narrationStopped = !window.speechSynthesis?.speaking && narrationUnavailableShown;
           if (narrationStarted) {
-            stopReadingButton?.click();
+            const toggleActive = readAloudButton?.dataset.narrationActive === 'true';
+            if (!toggleActive) throw new Error('Narration toggle did not enter the active state.');
+            readAloudButton?.click();
             const stopDeadline = Date.now() + 1000;
             while (Date.now() < stopDeadline
                 && (!narrationStoppedMessages.includes(projectStatus?.textContent) || window.speechSynthesis?.speaking)) {
@@ -3724,8 +3774,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
               && !window.speechSynthesis?.speaking;
           }
           speechVoiceCount = window.speechSynthesis?.getVoices?.().length ?? 0;
-          const favoriteButton = requestEntry.querySelector('button[data-favorite-request-id]');
-          if (!favoriteButton) return { saved: false, candidateFavoriteSaved: false };
+          const favoriteButton = reportEntry.querySelector('button[data-favorite-request-id]');
+          if (!favoriteButton) throw new Error('Conversation response candidate action is missing.');
           const favoriteRequestId = favoriteButton.dataset.favoriteRequestId;
           const favoriteCandidateId = favoriteButton.dataset.favoriteCandidateId;
           const findUpdatedFavoriteButton = () => [...document.querySelectorAll('#conversation-entries button[data-favorite-request-id]')]
@@ -3746,9 +3796,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           if (!promptComponentEditorVerified) throw new Error('Prompt component editor GUI verification failed.');
           const { refinementDialogOpened, refinementCatalogSaved, refinementTemplateSelected, refinementCancelFocused,
             refinementCancelledWithoutSave, refinementPreviewShown, responseRefinementSaved, responseCandidateSelectionRestored
-          } = await (${inspectResponseRefinement.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+          } = await (${inspectResponseRefinement.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(conversationCheckTranslations(uiMessages))});
           const { modelComparisonCandidatesSaved, modelComparisonCancelPreservedState: comparisonCancelPreservedState,
-            modelComparisonSnapshotSelectedAndRestored, modelComparisonOriginalReselected, modelComparisonDetails } = await (${inspectModelComparison.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+            modelComparisonSnapshotSelectedAndRestored, modelComparisonOriginalReselected, modelComparisonDetails } = await (${inspectModelComparison.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(conversationCheckTranslations(uiMessages))});
           const search = document.querySelector('#project-session-search');
           const sessionRow = document.querySelector('#project-list > li[data-project-name="${smokeName}"]');
           const sessionSearchButton = [...(sessionRow?.querySelectorAll('[data-session-select]') ?? [])]
@@ -3756,7 +3806,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const sessionItem = sessionSearchButton?.closest('li');
           const { conversationExportCopied, conversationExportFileSaved, conversationExportSaveResults,
             conversationExportSaveCancelled, conversationExportSaveCancelStatus, conversationExportFormatResults
-          } = await (${inspectConversationExport.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(guiSmokeGeneratedSessionTitle)});
+          } = await (${inspectConversationExport.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(guiSmokeGeneratedSessionTitle)}, ...${JSON.stringify(conversationExportTranslations(uiMessages))});
           const { sessionSearchSyntaxResults } = await (${inspectSessionSearchSyntax.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
           const sessionSearchLocale = await window.ataraxia.ui.getLocale();
           const searchTooltip = document.querySelector('#shared-tooltip');
@@ -3780,20 +3830,20 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           }
           const { branchRow, branchCreated, branchSessionId, branchPresetSelection, branchSourceCandidateId } =
             await (${inspectConversationBranch.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)},
-              'Synthetic GUI conversation request', ${JSON.stringify(guiSmokeGeneratedSessionTitle)});
+              'Synthetic GUI conversation request', ${JSON.stringify(guiSmokeGeneratedSessionTitle)}, ${JSON.stringify(conversationCheckTranslations(uiMessages))});
           const { conversationImportChoiceShown, conversationImportChoiceSelected, conversationImported,
             importedSessionAbsentFromActiveList, importedSessionId, sillyTavernJsonlSessionId,
             sillyTavernJsonlImportedAndReadBack, importedSessionSelectedAndRendered, importedCandidateTranscriptOnly,
             ataraxiaJsonlSessionId, ataraxiaJsonlImportedAndReadBack, libreChatJsonSessionButton,
             libreChatJsonSessionId, libreChatJsonConversation, libreChatJsonImportedAndReadBack } =
-            await (${inspectConversationImports.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+            await (${inspectConversationImports.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(resolveUiTranslationKeys(uiMessages, ['gui_conversation_import_completed'])[0])});
           const { relatedConversationSearchPassed, relatedConversationSearchClosed,
             relatedConversationSearchCancellationPassed, relatedConversationSearchDetails, sessionSummaryPassed, sessionSummaryDetails } =
             await (${inspectRelatedConversationAndSummary.toString()})(${JSON.stringify(smokeName)}, libreChatJsonSessionId,
               (${inspectSessionSummaryRoundTrip.toString()}));
           const { chatGptZipImported, chatGptZipCancelShown, chatGptZipCancelPreservedSessions, chatGptZipChoiceShown,
             chatGptZipChoiceSelected, chatGptZipImportedSessionId } =
-            await (${inspectChatGptZipImport.toString()})(${JSON.stringify(smokeName)});
+            await (${inspectChatGptZipImport.toString()})(${JSON.stringify(smokeName)}, null, ${JSON.stringify(resolveUiTranslationKeys(uiMessages, ['gui_conversation_import_completed', 'gui_conversation_import_cancelled'])[0])}, ${JSON.stringify(resolveUiTranslationKeys(uiMessages, ['gui_conversation_import_cancelled'])[0])});
           const draftInput = document.querySelector('#conversation-request');
           const findSessionButtonById = (sessionId) => [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
             .find((button) => button.dataset.sessionId === sessionId);
@@ -3845,7 +3895,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const { regenerationMenuShown, regenerationStarted, regenerationCompleted, regenerationStableRequestId,
             regenerationPriorCandidatesPreserved, regenerationNewCandidateSelected, conversationQueryRegenerationOperation,
             regenerationLatestQueryIndex, regenerationActiveCandidate, regenerationEntry } =
-            await (${inspectConversationRegeneration.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, editQueryIndex);
+            await (${inspectConversationRegeneration.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, editQueryIndex, ${JSON.stringify(conversationCheckTranslations(uiMessages))});
           const editQueryReportsUnchanged = JSON.stringify(editQueryRestored.conversation.entries
             .filter((entry) => entry.kind === 'assistant_report').map((entry) => entry.body))
             === JSON.stringify(editQueryReportsBefore);
@@ -3880,8 +3930,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             .filter((entry) => entry.status === 'complete' && typeof entry.result?.role_text === 'string');
           const allReports = [...document.querySelectorAll('#conversation-entries > li[data-entry-kind="assistant_report"]')];
           const liveReportEntry = allReports.find((entry) => entry.dataset.entryIndex === reportEntry.dataset.entryIndex);
-          const roleDetails = [...(liveReportEntry?.querySelectorAll('details') ?? [])];
-          const latestRoleReport = allReports.filter((entry) => entry.querySelector('details')).at(-1);
+          const roleDetails = [...(liveReportEntry?.querySelectorAll('[data-workflow-role]') ?? [])];
           const { renderMarkdown } = await import('./markdown-renderer.js');
           const renderedText = (source) => { const container = document.createElement('div');
             renderMarkdown(document, container, source); return container.textContent; };
@@ -3910,22 +3959,40 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             const heading = (entry.role === 'core' ? role?.display_name : stage?.display_name) || role?.display_name || entry.role;
             const detail = roleDetails[index];
             const body = detail?.querySelector('[data-quote-source-id]')?.textContent ?? '';
-            const expected = entry.role === 'reporter' && entry.result.response_text
-              ? [entry.result.role_text, entry.result.response_text].filter(Boolean).join(String.fromCharCode(10, 10)) : entry.result.role_text;
+            const expected = entry.result.role_text;
             return { heading: detail?.querySelector('summary')?.textContent === heading, body: body === renderedText(expected),
-              expanded: detail?.open === (reportEntry === latestRoleReport && index === completedRoles.length - 1) };
+              expanded: detail?.open === false };
           });
           const roleHistoryMatches = completedRoles.length >= 3 && roleDetails.length === completedRoles.length
             && roleIconsLoaded.every(Boolean)
             && roleHistoryDiagnostic.every((item) => item.heading && item.body && item.expanded)
-            && reportEntry.querySelector('[data-quote-source-id]')?.textContent === renderedText(storedRoleEntry.body);
-          const allRoleDetails = allReports.flatMap((entry) => [...entry.querySelectorAll('details')]);
-          const conversationLatestRoleOnlyExpanded = allReports.filter((entry) => entry.querySelector('details')).length >= 2
-            && allRoleDetails.every((detail, index) => detail.open === (index === allRoleDetails.length - 1))
+            && reportEntry.querySelector(':scope > .conversation-quote-source [data-quote-primary-body]')?.textContent === renderedText(storedRoleEntry.body);
+          const workflows = allReports.flatMap((entry) => [...entry.querySelectorAll('.conversation-workflow-details')]);
+          const workflow = liveReportEntry?.querySelector('.conversation-workflow-details');
+          const initiallyCollapsed = workflows.length > 0 && workflows.every((details) => !details.open);
+          workflow?.querySelector(':scope > summary')?.click();
+          const workflowOpened = workflow?.open === true;
+          roleDetails[0]?.querySelector(':scope > summary')?.click();
+          const roleOpened = roleDetails[0]?.open === true;
+          roleDetails[0]?.querySelector(':scope > summary')?.click();
+          workflow?.querySelector(':scope > summary')?.click();
+          const conversationListBounds = document.querySelector('#conversation-entries').getBoundingClientRect();
+          const requestPanel = [...document.querySelectorAll('#conversation-entries > li[data-entry-kind="user_query"]')].at(-1);
+          const requestBounds = requestPanel?.getBoundingClientRect();
+          const answerBounds = liveReportEntry?.getBoundingClientRect();
+          const answerStyle = liveReportEntry && getComputedStyle(liveReportEntry);
+          const conversationWorkflowDiagnostics = { workflowCount: workflows.length, initiallyCollapsed, workflowOpened, roleOpened,
+            workflowClosed: workflow?.open === false, rolesClosed: roleDetails.length > 0 && roleDetails.every((details) => !details.open),
+            requestWidthLimited: Boolean(requestBounds?.width > 0 && requestBounds.width <= conversationListBounds.width * 0.75 + 1),
+            answerFullWidth: Boolean(answerBounds?.width > 0 && Math.abs(answerBounds.width - conversationListBounds.width) <= 1),
+            answerIntegrated: Boolean(answerStyle && answerStyle.backgroundColor === 'rgba(0, 0, 0, 0)'
+              && ['Top', 'Right', 'Bottom', 'Left'].every((side) => parseFloat(answerStyle['border' + side + 'Width']) === 0)),
+            answerVisible: Boolean(liveReportEntry?.querySelector(':scope > .conversation-quote-source [data-quote-primary-body]')?.checkVisibility()) };
+          const conversationWorkflowCollapsed = Object.values(conversationWorkflowDiagnostics).every(Boolean)
             && [...document.querySelectorAll('#conversation-entries > li[data-entry-kind="user_query"]')]
               .every((entry) => !entry.querySelector(':scope > strong'));
           if (!roleHistoryMatches) console.log('GUI smoke role history audit: ' + JSON.stringify({ roleHistoryDiagnostic,
-            detailCount: roleDetails.length, finalBody: reportEntry.querySelector('[data-quote-source-id]')?.textContent === renderedText(storedRoleEntry?.body ?? '') }));
+            detailCount: roleDetails.length, finalBody: reportEntry.querySelector(':scope > .conversation-quote-source [data-quote-primary-body]')?.textContent === renderedText(storedRoleEntry?.body ?? '') }));
           return {
             saved: true,
             conversationQueryEditOperation,
@@ -3963,7 +4030,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             conversationTranslationVisible,
             translationRequestUsedLocalCompletion: conversationTranslationVisible,
             conversationTranslationDetails: { requestTranslation, reportTranslation },
-            narrationButtonRendered: Boolean(readAloudButton && stopReadingButton),
+            narrationButtonRendered: Boolean(readAloudButton && !reportEntry.querySelector('button[data-stop-narration]')),
             narrationVoiceCount: speechVoiceCount,
             narrationStarted,
             narrationStopped,
@@ -4045,7 +4112,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             conversationExportSaveCancelStatus,
             conversationExportFormatResults,
             roleResultsRendered: roleHistoryMatches,
-            conversationLatestRoleOnlyExpanded,
+            conversationWorkflowCollapsed,
+            conversationWorkflowDiagnostics,
             inputCleared: input.value === '',
             focusReturned: conversationFocusReturned,
             conversationFocusState,
@@ -4089,6 +4157,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       throw new Error('Synthetic conversation display failed: ' + JSON.stringify({
         exchange, inputDisabled: input.disabled, submitDisabled: submit.disabled, draftEmpty: input.value === '' }));
     })()`, true);
+    if (!conversationResult.saved) throw new Error('Conversation smoke could not prepare the composer: ' + JSON.stringify(conversationResult));
     conversationResult.workspaceMediaReachedRole = guiSmokeWorkspaceMediaObserved;
     console.log('GUI smoke Session hover preview stage: locating target');
     guiSmokeWindowController?.prepareForInput();
@@ -4288,7 +4357,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     if (!conversationQuotePassed) throw new Error('Conversation quote acceptance failed.');
     const ragSettingsResult = await runRagSettingsSmoke(mainWindow.webContents, smokeName, sessionResult.sessionId);
     const supplementalOperationsAudit = await mainWindow.webContents.executeJavaScript(
-      `(${inspectGuiSupplementalOperations.toString()})()`, true);
+      `(${inspectGuiSupplementalOperations.toString()})(undefined, undefined, ${inspectPromptInspectionToggle.toString()})`, true);
     if (!Object.values(supplementalOperationsAudit).every(Boolean)) {
       throw new Error('Supplemental operations smoke failed: ' + JSON.stringify(supplementalOperationsAudit));
     }
@@ -5078,7 +5147,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             }
             return { type: element.tagName.toLowerCase(), id: element.id || null,
               role: element.matches('[data-session-select]') ? 'session-selection'
-                : element.matches('[data-session-actions-trigger]') ? 'session-actions-trigger' : null,
+                : element.matches('[data-session-actions-trigger]') ? 'session-actions-trigger'
+                  : element.matches('.session-quick-create') ? 'session-quick-create' : null,
               contentEndInset: element.matches('[data-session-select]')
                 ? Number.parseFloat(getComputedStyle(element).paddingRight) : undefined,
               label: element.getAttribute('aria-label') || element.textContent.trim().slice(0, 48), nestedDisclosures,
@@ -5146,14 +5216,22 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const conversationListStyle = getComputedStyle(conversationList);
       const conversationWidthProbe = document.createElement('li');
       conversationWidthProbe.dataset.entryKind = 'assistant_report';
+      const conversationBodyWidthProbe = document.createElement('div');
+      conversationBodyWidthProbe.className = 'conversation-quote-source';
+      conversationWidthProbe.append(conversationBodyWidthProbe);
+      const conversationRequestWidthProbe = document.createElement('li');
+      conversationRequestWidthProbe.dataset.entryKind = 'user_query';
+      conversationRequestWidthProbe.textContent = 'Synthetic request '.repeat(80);
       const conversationWidthRuler = document.createElement('span');
       conversationWidthRuler.style.cssText = 'position:absolute;visibility:hidden;width:var(--conversation-panel-max-width);height:0';
-      conversationList.append(conversationWidthProbe, conversationWidthRuler);
-      const conversationBounds = conversationWidthProbe.getBoundingClientRect();
+      conversationList.append(conversationWidthProbe, conversationRequestWidthProbe, conversationWidthRuler);
+      const conversationBounds = conversationBodyWidthProbe.getBoundingClientRect();
+      const conversationRequestWidth = conversationRequestWidthProbe.getBoundingClientRect().width;
       const conversationMaxWidth = conversationWidthRuler.getBoundingClientRect().width;
       conversationWidthProbe.remove();
+      conversationRequestWidthProbe.remove();
       conversationWidthRuler.remove();
-      const conversationContainer = conversationList.parentElement;
+      const conversationContainer = conversationList;
       const conversationWidthPercent = Number(document.querySelector('#gui-conversation-width').value);
       return { name: ${JSON.stringify(name)}, zoomFactor: ${JSON.stringify(zoomFactor)},
         activeSettingsPage: document.querySelector('#settings-navigation [role="tab"][aria-selected="true"]')?.dataset.settingsPage ?? null,
@@ -5162,7 +5240,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         conversationTypography: { fontSizePx: Number.parseFloat(conversationListStyle.fontSize),
           widthPercent: conversationWidthPercent, maxWidthCssValue: conversationList.style.getPropertyValue('--conversation-panel-max-width'),
           maxWidthPx: conversationMaxWidth,
-          containerWidthPx: conversationContainer.clientWidth, renderedWidthPx: conversationBounds.width },
+          containerWidthPx: conversationContainer.clientWidth, renderedWidthPx: conversationBounds.width,
+          requestWidthPx: conversationRequestWidth },
         viewport: { width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio },
         layoutMode: matchMedia('(min-width: 55rem)').matches ? 'split' : 'stacked',
         layoutRules: { workspace: { display: getComputedStyle(document.querySelector('#secondary-view')).display,
@@ -5197,13 +5276,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       return calibrateSmokeViewport({ target: { width: 443, height: 269 }, zoomFactor: 2,
         getBounds: () => mainWindow.getBounds(), resize: (width, height) => mainWindow.setSize(width, height),
         measure: () => mainWindow.webContents.executeJavaScript('({ width: innerWidth, height: innerHeight })', true),
-        settle: () => new Promise((resolve) => setTimeout(resolve, 120)) });
+        settle: () => waitForGuiSmokeViewport(mainWindow) });
     };
     const captureLayout = async (name, width, height, zoomFactor = 1) => {
       mainWindow.webContents.setZoomFactor(zoomFactor);
       mainWindow.setSize(width, height);
       if (name === 'zoom-main-max-conversation-text') await calibrateZoomSmokeViewport();
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await waitForGuiSmokeViewport(mainWindow);
       await mainWindow.webContents.executeJavaScript('window.scrollTo(0, 0); new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
       const bounds = mainWindow.getBounds();
       const actualZoomFactor = mainWindow.webContents.getZoomFactor();
@@ -5226,13 +5305,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     const captureResponsiveViewportWidth = async (name, targetWidth) => {
       mainWindow.setSize(originalWindowBounds.width, originalWindowBounds.height);
       mainWindow.webContents.setZoomFactor(1);
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await waitForGuiSmokeViewport(mainWindow);
       const baseWidth = await mainWindow.webContents.executeJavaScript('innerWidth', true);
       let zoomFactor = baseWidth / targetWidth;
       let measuredWidth = baseWidth;
       for (let attempt = 0; attempt < 8 && measuredWidth !== targetWidth; attempt += 1) {
         mainWindow.webContents.setZoomFactor(zoomFactor);
-        await new Promise((resolve) => setTimeout(resolve, 60));
+        await waitForGuiSmokeViewport(mainWindow);
         measuredWidth = await mainWindow.webContents.executeJavaScript('innerWidth', true);
         if (measuredWidth !== targetWidth) zoomFactor *= measuredWidth / targetWidth;
       }
@@ -5298,7 +5377,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     const dialogLayoutSamples = [];
     await captureLayout('zoom-main', 900, 600, 2);
     await calibrateZoomSmokeViewport();
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await waitForGuiSmokeViewport(mainWindow);
     const expandedComposerZoomLayout = await mainWindow.webContents.executeJavaScript(`(${inspectExpandedComposerZoomLayout.toString()})()`, true);
     dialogLayoutSamples.push({ name: 'zoom-expanded-composer-dialog', requestedWindow: { width: 902, height: 604 },
       window: { width: mainWindow.getBounds().width, height: mainWindow.getBounds().height }, ...expandedComposerZoomLayout });
@@ -5406,10 +5485,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     await captureResponsiveViewportWidth('breakpoint-composer-wide', 481);
     mainWindow.webContents.setZoomFactor(1);
     mainWindow.setSize(originalWindowBounds.width, originalWindowBounds.height);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await waitForGuiSmokeViewport(mainWindow, { width: originalWindowBounds.width, height: originalWindowBounds.height });
     const captureSessionTagsDialogLayout = async (name, width, height) => {
       mainWindow.setSize(width, height);
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await waitForGuiSmokeViewport(mainWindow, { width: width, height: height });
       const sample = await mainWindow.webContents.executeJavaScript(`(() => {
         const actions = document.querySelector('#project-list [data-session-actions]');
         if (!actions) throw new Error('Session action disclosure is missing for dialog layout capture.');
@@ -5448,7 +5527,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     await captureSessionTagsDialogLayout('regular-session-tags-dialog', originalWindowBounds.width, originalWindowBounds.height);
     await captureSessionTagsDialogLayout('minimum-session-tags-dialog', 900, 600);
     mainWindow.setSize(originalWindowBounds.width, originalWindowBounds.height);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await waitForGuiSmokeViewport(mainWindow, { width: originalWindowBounds.width, height: originalWindowBounds.height });
     const accessibleNameAudit = await mainWindow.webContents.executeJavaScript(`(async () => {
       const inspect = (visibleOnly) => {
         const controls = [...document.querySelectorAll('button, input, select, textarea, summary, a, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch], [role=combobox], [role=option], [role=treeitem]')];
@@ -5609,7 +5688,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     try {
       await conversationApplication.restoreConversation(renamedSmokeName, pagingSession.id, {
         schema_version: 1, artifact_type: 'conversation',
-        entries: Array.from({ length: 105 }, (_, index) => ({ kind: 'user_query', body: `Synthetic page ${index}`,
+        entries: Array.from({ length: 101 }, (_, index) => ({ kind: 'user_query', body: `Synthetic page ${index}`,
           timestamp: '2026-01-01T00:00:00.000Z', response_candidates: [] })),
       });
       conversationPagingPassed = await mainWindow.webContents.executeJavaScript(
@@ -5667,8 +5746,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         && accessibleNameAudit.buttonTargetAudit.settingsView.undersizedWidthCount === 0
         && accessibleNameAudit.buttonTargetAudit.mainView.undersizedCount === 0
         && accessibleNameAudit.buttonTargetAudit.settingsView.undersizedCount === 0,
-      checkboxLabelTargetsMeetMinimumSize: accessibleNameAudit.checkboxLabelTargetAudit.mainView.count > 0
-        && accessibleNameAudit.checkboxLabelTargetAudit.settingsView.count > 0
+      checkboxLabelTargetsMeetMinimumSize: accessibleNameAudit.checkboxLabelTargetAudit.settingsView.count > 0
         && accessibleNameAudit.checkboxLabelTargetAudit.mainView.missingLabelCount === 0
         && accessibleNameAudit.checkboxLabelTargetAudit.settingsView.missingLabelCount === 0
         && accessibleNameAudit.checkboxLabelTargetAudit.mainView.undersizedCount === 0
@@ -6193,7 +6271,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       narrationStopped: conversationResult.narrationStopped,
       responseCandidateFavoriteFocusReturned: conversationResult.candidateFavoriteFocusReturned,
       roleResultsRendered: conversationResult.roleResultsRendered,
-      conversationLatestRoleOnlyExpanded: conversationResult.conversationLatestRoleOnlyExpanded,
+      conversationWorkflowCollapsed: conversationResult.conversationWorkflowCollapsed,
+      conversationWorkflowDiagnostics: conversationResult.conversationWorkflowDiagnostics,
       conversationRendered: conversationResult.rendered,
       conversationQueryEditOperation: conversationResult.conversationQueryEditOperation === true,
       conversationQueryRegenerationOperation: conversationResult.conversationQueryRegenerationOperation === true,
@@ -6252,7 +6331,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       composerToolsGrouped: layoutSamples.filter((sample) => !sample.name.endsWith('-settings')
         && sample.elements.conversationPanel?.visible === true)
         .every((sample) => sample.elements.composerTools?.visible === true
-        && sample.elements.composerTools.bottom <= sample.elements.composer.top)
+        && sample.elements.composerTools.top >= sample.elements.composer.bottom)
         && await mainWindow.webContents.executeJavaScript(`(() => {
           const group = document.querySelector('#conversation-composer-tools');
           return group?.getAttribute('role') === 'group'
@@ -6357,7 +6436,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     guiSmokeWindowController?.prepareForDisplay();
     mainWindow.webContents.setZoomFactor(2);
     await calibrateZoomSmokeViewport();
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await waitForGuiSmokeViewport(mainWindow);
     const zoomProjectDeleteLayout = await mainWindow.webContents.executeJavaScript(`(() => {
       const targetName = ${JSON.stringify(projectDeleteSiblingName)};
       const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
@@ -6408,7 +6487,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     dialogLayoutSamples[dialogLayoutSamples.length - 1].focusReturned = zoomProjectDeleteCancel.focusReturned;
     mainWindow.webContents.setZoomFactor(1);
     mainWindow.setSize(originalWindowBounds.width, originalWindowBounds.height);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await waitForGuiSmokeViewport(mainWindow, { width: originalWindowBounds.width, height: originalWindowBounds.height });
     const projectDeleteCancelResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const targetName = ${JSON.stringify(projectDeleteSiblingName)};
       const siblingName = ${JSON.stringify(renamedSmokeName)};
@@ -6670,7 +6749,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             visible: sample.elements.composerTools?.visible === true,
             toolsBottom: sample.elements.composerTools?.bottom ?? null,
             composerTop: sample.elements.composer?.top ?? null,
-            verticallySeparated: sample.elements.composerTools?.bottom <= sample.elements.composer?.top,
+            verticallySeparated: sample.elements.composerTools?.top >= sample.elements.composer?.bottom,
           })),
           group: await mainWindow.webContents.executeJavaScript(`(() => {
             const group = document.querySelector('#conversation-composer-tools');
@@ -6777,7 +6856,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     mainWindow.webContents.setZoomFactor(2);
     mainWindow.setSize(900, 600);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await waitForGuiSmokeViewport(mainWindow);
       zoomedDialogProbe = await mainWindow.webContents.executeJavaScript(`(async () => {
         const dialogs = [...document.querySelectorAll('dialog')];
         if (dialogs.some((dialog) => dialog.open)) throw new Error('A dialog remained open before the high-zoom presentation probe.');
@@ -6815,7 +6894,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     } finally {
       mainWindow.webContents.setZoomFactor(1);
       mainWindow.setSize(originalDialogProbeBounds.width, originalDialogProbeBounds.height);
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await waitForGuiSmokeViewport(mainWindow, { width: originalDialogProbeBounds.width, height: originalDialogProbeBounds.height });
     }
     if (zoomedDialogProbe.viewport.width > 480 || zoomedDialogProbe.viewport.height > 300
         || zoomedDialogProbe.openedDialogIds.length !== zoomedDialogProbe.expectedDialogIds.length
@@ -6862,6 +6941,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     await mainWindow.webContents.executeJavaScript(
       `(${inspectRecreatedProjectControls.toString()})(${JSON.stringify(renamedSmokeName)}, ${JSON.stringify(sessionResult.sessionId)},
         (${inspectSessionArchiveRoundTrip.toString()}), (${inspectSessionArchiveVisibility.toString()}))`, true);
+    // 全ダイアログの開閉は描画証拠の記録枠を消費するため、ほかの操作と配置測定の後で行う。
+    guiSmokeWindowController?.prepareForInput();
+    const sharedHoverLayouts = await inspectSharedHoverLayouts(mainWindow.webContents);
+    checks.sharedHoverLayouts = assessSharedHoverLayouts(sharedHoverLayouts);
+    if (!checks.sharedHoverLayouts) throw new Error('Shared hover layout failed: ' + JSON.stringify(sharedHoverLayouts));
     const guiOperationCoverage = await mainWindow.webContents.executeJavaScript(
       'window.__ataraxiaGuiSmokeOperationCoverage?.() ?? null', true);
     if (!assessGuiOperationCoverage(guiOperationCoverage)) {
@@ -6882,6 +6966,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       longProjectLabelLayout, longSessionLabel: sessionManagementProbe.longLabel,
       projectSessionRowHoverPassed: rowHoverPassed,
       projectSessionRowHoverDetails: rowHoverEvidence,
+      sharedHoverLayouts,
       conversationQuotePassed,
       conversationQuoteDetails: conversationQuoteResult,
       conversationMarkdownRendering: conversationMarkdownPassed,
@@ -7328,6 +7413,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       responseRefinementCancelledWithoutSave: conversationResult.refinementCancelledWithoutSave,
       responseCandidateFavoriteFocusReturned: conversationResult.candidateFavoriteFocusReturned,
       roleResultsRendered: conversationResult.roleResultsRendered,
+      conversationWorkflowCollapsed: conversationResult.conversationWorkflowCollapsed,
       conversationRendered: conversationResult.rendered,
       conversationQueryEditOperation: conversationResult.conversationQueryEditOperation,
       conversationQueryRegenerationOperation: conversationResult.conversationQueryRegenerationOperation,
@@ -7559,161 +7645,135 @@ async function runGuiColdStartSmoke() {
 
 async function runGuiLocaleSmoke() {
   const projectName = createGuiSmokeProjectName(process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1], true);
-  const localeStageConsoleListener = (_details, _level, message) => {
+  const localeStageConsoleListener = (details, _level, legacyMessage) => {
+    const message = details?.message ?? legacyMessage;
+    if (typeof message === 'string' && message.startsWith('GUI locale stage: ')) {
+      logger.write('gui-locale-smoke-stage', { stage: message.slice('GUI locale stage: '.length) });
+    }
     if (process.env.ATARAXIA_GUI_SMOKE_TRACE === '1' && typeof message === 'string'
         && message.startsWith('GUI locale stage: ')) process.stdout.write(`${message}\n`);
   };
   mainWindow.webContents.on('console-message', localeStageConsoleListener);
   try {
+    const englishUiMessages = JSON.parse((await fsPromises.readFile(nodePaths.join(repositoryRoot, 'locales', 'en.json'), 'utf8'))
+      .replace(/^\uFEFF/u, ''));
+    const expectedSettingsTabLabels = resolveUiTranslationKeys(englishUiMessages, [
+      'gui_settings_tab_display', 'gui_settings_tab_application', 'gui_settings_tab_model_connection',
+      'gui_settings_tab_generation', 'gui_settings_tab_mcp', 'gui_settings_tab_command_policy',
+      'gui_settings_tab_openapi', 'gui_settings_tab_web_search',
+    ]);
+    const expectedThemeLabels = resolveUiTranslationKeys(englishUiMessages, [
+      'gui_theme_option_system', 'gui_theme_option_light', 'gui_theme_option_dark',
+    ]);
+    const expectedStatusLabels = resolveUiTranslationKeys(englishUiMessages, [
+      'gui_option_not_set', 'gui_session_status_backlog', 'gui_session_status_todo',
+      'gui_session_status_in_progress', 'gui_session_status_waiting', 'gui_session_status_done',
+    ]);
+    const expectedPriorityLabels = resolveUiTranslationKeys(englishUiMessages, [
+      'gui_option_not_set', 'gui_session_priority_urgent', 'gui_session_priority_high',
+      'gui_session_priority_medium', 'gui_session_priority_low',
+    ]);
+    const expectedExportLabels = resolveUiTranslationKeys(englishUiMessages, [
+      'gui_export_format_json', 'gui_export_format_jsonl', 'gui_export_format_training_jsonl',
+      'gui_export_format_text', 'gui_export_format_markdown', 'gui_export_format_csv',
+    ]);
+    const expectedUiKeys = [
+      'gui_insert_reviewed_prompt_into_composer',
+      'gui_no_matching_sessions',
+      'gui_session_state_saved',
+      'gui_session_priority_saved_text',
+      'gui_could_not_save_the_tags_check_the_number_of_tags_character_limits_and_input_format',
+      'gui_mark_as_unread',
+      'gui_mark_as_read',
+      'gui_archive',
+      'gui_restore_from_archive',
+      'gui_connection_profile_added_you_can_enable_it_from_the_selection_list',
+      'gui_connection_profile_saved',
+      'gui_could_not_save_the_connection_profile_check_the_loopback_host_api_path_tokenizer_contract_and_media_capabilities',
+      'gui_browse_mcp_resource',
+      'gui_resource_content_is_unverified_external_data_review_it_before_inserting_it_into_the_composer',
+      'gui_resource_or_resource_template',
+      'gui_load_list',
+      'gui_read_only_content',
+      'gui_expand_composer_close',
+      'gui_resource_loaded_review_its_contents',
+      'gui_load_mcp_prompt',
+      'gui_retrieved_content_is_unverified_external_data_review_it_then_explicitly_insert_it_into_the_composer',
+      'gui_advertised_argument_schema_read_only',
+      'gui_arguments_json',
+      'gui_read_only_retrieval_result',
+      'gui_load_prompt_list',
+      'gui_load_selected_prompt',
+      'gui_prompt_loaded_review_its_contents',
+      'gui_display_settings_saved',
+      'gui_a_profile_with_this_id_already_exists_remove_the_duplicate_entry_the_catalog_was_not_changed',
+      'gui_there_are_no_profiles_to_save',
+      'gui_project_default_working_profile',
+      'gui_default_work_profile_for_this_project',
+      'gui_save_default',
+      'gui_use_the_user_default',
+      'gui_project_default_saved',
+      'gui_select_a_working_profile',
+      'gui_use_project_or_user_default',
+      'gui_do_not_apply_a_profile',
+      'gui_save_selection',
+      'gui_working_profile_selection_saved_for_this_session',
+      'gui_temporary_chat_text',
+      'gui_side_chat_text',
+      'gui_restore_this_checkpoint',
+      'gui_delete_this_checkpoint',
+      'gui_open_settings',
+      'gui_settings_tab_display',
+      'gui_session_tags_saved', 'gui_file_save_cancelled', 'gui_session_summary_no_previous',
+      'gui_pin_session', 'gui_unpin_session', 'gui_mcp_resources_read', 'gui_conversation_font_scale',
+      'gui_conversation_width', 'gui_reduce_motion', 'gui_auto_scroll', 'gui_import_conversation',
+      'gui_compare_text_ready', 'gui_session_summary_title', 'gui_core_workflow',
+    ];
+    const expectedUiValues = resolveUiTranslationKeys(englishUiMessages, expectedUiKeys);
+    const expectedUiText = Object.fromEntries(expectedUiKeys.map((key, index) => [key, expectedUiValues[index]]));
     const result = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const expectedUiText = ${JSON.stringify(expectedUiText)};
       const reportLocaleSmokeStage = (stage) => console.log('GUI locale stage: ' + stage);
       const settingsPanelForTabs = document.querySelector('#settings-panel');
       const settingsToggleForTabs = document.querySelector('#settings-view-toggle');
       const settingsInitiallyHidden = settingsPanelForTabs.hidden;
       const tabsForLabels = [...document.querySelectorAll('#settings-tab-list [role="tab"]')];
       const originalSettingsTab = tabsForLabels.find((tab) => tab.getAttribute('aria-selected') === 'true');
-      const expectedSettingsTabLabels = ['Display settings', 'Application', 'Model connection', 'Generation settings',
-        'MCP server integration', 'Global command permissions', 'OpenAPI integration', 'Web search settings'];
+      const expectedSettingsTabLabels = ${JSON.stringify(expectedSettingsTabLabels)};
       if (settingsInitiallyHidden) settingsToggleForTabs.click();
       let settingsTabLabelsVerified = tabsForLabels.length === expectedSettingsTabLabels.length;
+      const settingsTabDiagnostics = [];
       for (const [index, tab] of tabsForLabels.entries()) {
         tab.click();
-        await new Promise((resolve) => requestAnimationFrame(resolve));
         const page = document.getElementById(tab.getAttribute('aria-controls'));
-        settingsTabLabelsVerified &&= tab.textContent.trim() === expectedSettingsTabLabels[index]
+        const deadline = Date.now() + 2000;
+        const isReady = () => tab.textContent.trim() === expectedSettingsTabLabels[index]
           && tab.getAttribute('aria-selected') === 'true' && Boolean(page && !page.hidden && page.checkVisibility());
+        while (!isReady() && Date.now() < deadline) {
+          if (settingsPanelForTabs.hidden) settingsToggleForTabs.click();
+          tab.click();
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        if (!isReady()) settingsTabDiagnostics.push({ id: tab.id, label: tab.textContent.trim(),
+          expected: expectedSettingsTabLabels[index], selected: tab.getAttribute('aria-selected'),
+          hidden: page?.hidden, visible: page?.checkVisibility() });
+        settingsTabLabelsVerified &&= isReady();
       }
       originalSettingsTab?.click();
       if (settingsInitiallyHidden) settingsToggleForTabs.click();
-      if (!settingsTabLabelsVerified) throw new Error('Settings tab labels or selected pages were incorrect.');
+      if (!settingsTabLabelsVerified) throw new Error('Settings tab labels or selected pages were incorrect: '
+        + JSON.stringify(settingsTabDiagnostics));
       const themeOptions = [...document.querySelector('#gui-theme-select').options].map((option) => [option.value, option.textContent.trim()]);
-      if (JSON.stringify(themeOptions) !== JSON.stringify([['system', 'Use system setting'], ['light', 'Light'], ['dark', 'Dark']])) {
+      const expectedThemeOptions = ['system', 'light', 'dark'].map((value, index) => [value, ${JSON.stringify(expectedThemeLabels)}[index]]);
+      if (JSON.stringify(themeOptions) !== JSON.stringify(expectedThemeOptions)) {
         throw new Error('Theme options did not retain their values and English labels.');
       }
       window.__ataraxiaGuiSmokeDialogFocusEvents = [];
       window.__ataraxiaGuiSmokeRecordDialogFocus = (event) => window.__ataraxiaGuiSmokeDialogFocusEvents.push(event);
       reportLocaleSmokeStage('renderer ready');
       const smokeProjectName = ${JSON.stringify(projectName)};
-      const selector = 'button, input, select, textarea, summary, a, [role="button"], [role="tab"], [role="option"], [role="treeitem"]';
-      const operationEvents = new Set(['click', 'input', 'change']);
-      const stateClasses = new Set(['active', 'selected', 'open', 'closed', 'expanded', 'collapsed', 'hidden', 'disabled',
-        'focused', 'focus-visible', 'busy', 'loading', 'pending', 'checked', 'valid', 'invalid']);
-      const stableKeyFor = (element) => element.id ? 'id:' + element.id : element.getAttribute('data-action')
-        ? 'action:' + element.getAttribute('data-action')
-        : element.matches('button[data-emoji]') && element.dataset.emoji
-          ? 'emoji:' + [...element.dataset.emoji].map((character) => character.codePointAt(0).toString(16)).join('-')
-          : element.matches('#model-profile-media-types input[type="checkbox"]') && ['image', 'audio'].includes(element.value)
-            ? 'model-profile-media:' + element.value
-        : element.tagName.toLowerCase() === 'summary' && element.closest('details')?.id
-          ? 'summary:' + element.closest('details').id : null;
-      const stableKeys = new WeakMap();
-      const inspected = new WeakMap();
-      const localeOperationElements = new Set();
-      const rememberElement = (element) => {
-        localeOperationElements.add(element);
-        if (!stableKeys.has(element)) stableKeys.set(element, stableKeyFor(element));
-      };
-      for (const element of document.querySelectorAll(selector)) rememberElement(element);
-      const localeObservedEvents = new WeakMap();
-      for (const type of ['click', 'focusin', 'input', 'change']) document.addEventListener(type, (event) => {
-        const target = event.target instanceof Element ? event.target.closest(selector) : null;
-        if (!target) return;
-        rememberElement(target);
-        const reached = localeObservedEvents.get(target) ?? new Set();
-        reached.add(type);
-        localeObservedEvents.set(target, reached);
-      }, true);
-      window.__ataraxiaGuiSmokeMarkInspected = (selector, assertionId, passed) => {
-        const element = typeof selector === 'string' ? document.querySelector(selector) : selector;
-        if (!element || !element.isConnected || typeof assertionId !== 'string'
-            || !/^[a-z0-9][a-z0-9-]{0,79}$/u.test(assertionId) || passed !== true) {
-          throw new Error('GUI smoke inspection must reference a connected control and a passed stable assertion.');
-        }
-        rememberElement(element);
-        const assertions = inspected.get(element) ?? new Set();
-        assertions.add(assertionId);
-        inspected.set(element, assertions);
-        return true;
-      };
-      const localeOperationCoverage = () => {
-        for (const element of localeOperationElements) {
-          if (!element.isConnected) continue;
-          const state = element.disabled ? 'disabled'
-            : element.hidden || element.closest('[hidden]') ? 'hidden-attribute'
-            : element.closest('dialog:not([open])') ? 'closed-dialog'
-              : element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')
-                ? 'collapsed-disclosure'
-                : !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ? 'css-hidden' : 'visible';
-          if (state === 'visible') continue;
-          const assertions = inspected.get(element) ?? new Set();
-          assertions.add('gui-smoke-' + state);
-          inspected.set(element, assertions);
-        }
-        const controls = [...localeOperationElements].map((element, index) => ({
-          id: element.id || null,
-          key: element.id || element.getAttribute('data-action') || (element.tagName.toLowerCase() === 'summary'
-            ? 'summary:' + (element.closest('details')?.id || 'unidentified') : element.tagName.toLowerCase() + '-' + (index + 1)),
-          stableKey: stableKeys.get(element) ?? stableKeyFor(element),
-          tag: element.tagName.toLowerCase(),
-          type: element.getAttribute('type'),
-          events: [...(localeObservedEvents.get(element) ?? [])].sort(),
-          inspections: [...(inspected.get(element) ?? [])].sort(),
-          disabled: Boolean(element.disabled),
-          readOnly: Boolean(element.readOnly),
-          hidden: Boolean(element.hidden || element.closest('[hidden]')),
-          operationState: !element.isConnected ? 'detached'
-            : element.disabled ? 'disabled'
-              : element.hidden || element.closest('[hidden]') ? 'hidden-attribute'
-                : element.closest('dialog:not([open])') ? 'closed-dialog'
-                  : element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')
-                    ? 'collapsed-disclosure'
-                    : !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ? 'css-hidden' : 'visible',
-          operationContext: element.closest('dialog[id], form[id], details[id], [data-view][id]')?.id ?? null,
-          operationPath: (() => {
-            const path = [];
-            for (let node = element; node && path.length < 8; node = node.parentElement) {
-              path.push({ tag: node.tagName.toLowerCase(), id: node.id || null,
-                role: node.getAttribute('role'), action: node.getAttribute('data-action'), classes: [...node.classList],
-                dataAttributes: node.getAttributeNames().filter((name) => name.startsWith('data-')).sort() });
-            }
-            return path;
-          })(),
-          visible: element.isConnected && element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-            && !element.closest('dialog:not([open])')
-            && !(element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')),
-        }));
-        const detachedControls = controls.filter((control) => control.operationState === 'detached');
-        const currentControls = controls.filter((control) => control.operationState !== 'detached');
-        const operated = (control) => control.events.some((event) => operationEvents.has(event));
-        return { controlCount: currentControls.length, historicalElementReferenceCount: controls.length,
-          detachedControlCount: detachedControls.length,
-          unverifiedCurrentControlCount: currentControls.filter((control) => !operated(control) && control.inspections.length === 0).length,
-          operatedControlCount: currentControls.filter(operated).length,
-          unoperatedControlCount: currentControls.filter((control) => !operated(control)).length,
-          visibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled).length,
-          operatedVisibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled && operated(control)).length,
-          unoperatedVisibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled && !operated(control)).length,
-          inspectedControlCount: currentControls.filter((control) => control.inspections.length > 0).length,
-          inspectedControlIds: currentControls.filter((control) => control.inspections.length > 0 && control.id).map((control) => control.id).sort(),
-          hiddenOrDetachedControlCount: currentControls.filter((control) => !control.visible).length,
-          controls: currentControls, detachedControls };
-      };
-      window.__ataraxiaGuiSmokeSetValue = (selector, value) => {
-        const control = typeof selector === 'string' ? document.querySelector(selector) : selector;
-        if (!control || control.disabled || control.readOnly) throw new Error('GUI smoke input is unavailable.');
-        control.value = String(value);
-        control.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
-        return control.value;
-      };
-      window.__ataraxiaGuiSmokeSetChecked = (control, checked) => {
-        if (typeof control === 'string') control = document.querySelector(control);
-        if (!(control instanceof HTMLInputElement) || control.type !== 'checkbox' || control.disabled) {
-          throw new Error('GUI smoke checkbox is unavailable.');
-        }
-        control.checked = checked === true;
-        control.dispatchEvent(new Event('change', { bubbles: true }));
-        return control.checked;
-      };
+      (${installGuiSmokeOperationAudit.toString()})();
+      const localeOperationCoverage = () => window.__ataraxiaGuiSmokeOperationCoverage();
       const waitFor = async (predicate) => {
         const deadline = Date.now() + 12000;
         while (Date.now() < deadline) {
@@ -7741,7 +7801,7 @@ async function runGuiLocaleSmoke() {
       const searchLists = [document.querySelector('#project-list'), document.querySelector('#recent-session-list')];
       const searchBusyWhilePending = await waitFor(() => searchLists.length === 2
         && searchLists.every((list) => list?.getAttribute('aria-busy') === 'true'));
-      const noMatch = await waitFor(() => searchStatus.textContent === 'No matching sessions.'
+      const noMatch = await waitFor(() => searchStatus.textContent === expectedUiText['gui_no_matching_sessions']
         && searchLists.every((list) => list?.getAttribute('aria-busy') === 'false'));
       const searchIdleAfterCompletion = searchLists.length === 2
         && searchLists.every((list) => list?.getAttribute('aria-busy') === 'false');
@@ -7764,10 +7824,10 @@ async function runGuiLocaleSmoke() {
         priority: priorityControl ? [...priorityControl.options].map((option) => option.textContent.trim()) : [],
       };
       window.__ataraxiaGuiSmokeSetValue(statusControl, 'in_progress');
-      const classificationSaveStatus = await waitFor(() => document.querySelector('#project-status').textContent === 'Session state saved.'
+      const classificationSaveStatus = await waitFor(() => document.querySelector('#project-status').textContent === expectedUiText['gui_session_state_saved']
         ? document.querySelector('#project-status').textContent : null);
       window.__ataraxiaGuiSmokeSetValue(priorityControl, 'high');
-      const prioritySaveStatus = await waitFor(() => document.querySelector('#project-status').textContent === 'Session priority saved.'
+      const prioritySaveStatus = await waitFor(() => document.querySelector('#project-status').textContent === expectedUiText['gui_session_priority_saved_text']
         ? document.querySelector('#project-status').textContent : null);
       const tagEditButton = sessionDetails.querySelector('button[data-edit-session-tags]');
       tagEditButton?.click();
@@ -7779,13 +7839,13 @@ async function runGuiLocaleSmoke() {
       tagSaveButton?.click();
       const tagValidationStatus = await waitFor(() => {
         const value = document.querySelector('#session-tags-status').textContent;
-        return value === 'Could not save the tags. Check the number of tags, character limits, and input format.' ? value : null;
+        return value === expectedUiText['gui_could_not_save_the_tags_check_the_number_of_tags_character_limits_and_input_format'] ? value : null;
       });
       const tagValidationKeptDialogOpen = tagsDialog.open && !tagSaveButton.disabled;
       window.__ataraxiaGuiSmokeSetValue(tagsInput, 'locale-smoke-tag');
       tagSaveButton.click();
       const tagSaveStatus = await waitFor(() => !tagsDialog.open
-        && document.querySelector('#project-status').textContent === 'Session tags saved.'
+        && document.querySelector('#project-status').textContent === expectedUiText['gui_session_tags_saved']
         ? document.querySelector('#project-status').textContent : null);
       reportLocaleSmokeStage('session classification and tags completed');
       let currentSessionSelect = [...document.querySelectorAll('[data-session-select]')]
@@ -7814,7 +7874,7 @@ async function runGuiLocaleSmoke() {
       fileSaveCancelButton?.click();
       const fileSaveCancelStatus = await waitFor(() => {
         const value = document.querySelector('#project-status').textContent;
-        return value === 'File save was cancelled.' ? value : null;
+        return value === expectedUiText['gui_file_save_cancelled'] ? value : null;
       });
       const summaryEditControl = currentSessionDetails?.querySelector('[data-edit-session-summary]');
       summaryEditControl?.click();
@@ -7824,7 +7884,7 @@ async function runGuiLocaleSmoke() {
       document.querySelector('#session-summary-close')?.click();
       const summaryEnglishClosed = await waitFor(() => !summaryEnglishDialog?.open);
       currentSessionDetails?.querySelector('[data-restore-session-summary]')?.click();
-      const summaryEnglishRestoreStatus = await waitFor(() => document.querySelector('#project-status').textContent === 'There is no previous summary to restore.'
+      const summaryEnglishRestoreStatus = await waitFor(() => document.querySelector('#project-status').textContent === expectedUiText['gui_session_summary_no_previous']
         ? document.querySelector('#project-status').textContent : null);
       const projectRow = currentProjectRow;
       const projectName = projectRow?.dataset.projectName;
@@ -7834,15 +7894,15 @@ async function runGuiLocaleSmoke() {
         ?.querySelector('[data-archived-session-list]')?.getAttribute('aria-label');
       const flags = [...sessionDetails.querySelectorAll('button[data-session-flag]')];
       const labels = flags.map((button) => button.textContent.trim());
-      if (!labels.some((label) => label === 'Pin session' || label === 'Unpin session')
-          || !labels.some((label) => label === 'Mark as unread' || label === 'Mark as read')
-          || !labels.some((label) => label === 'Archive' || label === 'Restore from archive')) {
+      if (!labels.some((label) => label === expectedUiText['gui_pin_session'] || label === expectedUiText['gui_unpin_session'])
+          || !labels.some((label) => label === expectedUiText['gui_mark_as_unread'] || label === expectedUiText['gui_mark_as_read'])
+          || !labels.some((label) => label === expectedUiText['gui_archive'] || label === expectedUiText['gui_restore_from_archive'])) {
         throw new Error('Session flag actions did not use the English locale.');
       }
       const englishSessionFlagOperations = [];
       const applyEnglishSessionFlag = async (flag, value, expectedStatus) => {
         const sessionId = sessionSelect.dataset.sessionId;
-        const expectedActionLabel = flag === 'pinned' ? (value ? 'Unpin session' : 'Pin session')
+        const expectedActionLabel = flag === 'pinned' ? (value ? expectedUiText['gui_unpin_session'] : expectedUiText['gui_pin_session'])
           : flag === 'unread' ? (value ? 'Mark as unread' : 'Mark as read')
             : (value ? 'Restore from archive' : 'Archive');
         let targetSelect;
@@ -7897,7 +7957,7 @@ async function runGuiLocaleSmoke() {
         && await applyEnglishSessionFlag('archived', false, 'Session restored.');
       const localeArchivedSessionsDialog = document.getElementById('archived-sessions-dialog-' + projectName);
       if (localeArchivedSessionsDialog?.open) {
-        localeArchivedSessionsDialog.querySelector('.archived-session-dialog-header [data-icon="dialog-close"]')?.click();
+        localeArchivedSessionsDialog.querySelector('.ui-dialog-header [data-icon="dialog-close"]')?.click();
       }
       const archivedSessionsDialogClosed = await waitFor(() => !localeArchivedSessionsDialog?.open);
       const refreshedSessionSelect = [...document.querySelectorAll('#project-list .project-sessions:not(.archived-session-browser) [data-session-select]')]
@@ -8022,20 +8082,20 @@ async function runGuiLocaleSmoke() {
       window.__ataraxiaGuiSmokeSetValue(localeProfileTokenFormat, 'lmstudio-sdk');
       localeProfileSave.click();
       const connectionProfileAddStatus = await waitFor(() => localeProfileStatus.textContent
-        === 'Connection profile added. You can enable it from the selection list.' ? localeProfileStatus.textContent : null);
+        === expectedUiText['gui_connection_profile_added_you_can_enable_it_from_the_selection_list'] ? localeProfileStatus.textContent : null);
       const connectionProfileAdded = [...localeProfileSelect.options]
         .some((option) => option.textContent.includes('Locale smoke profile'));
       window.__ataraxiaGuiSmokeSetValue(localeProfileName, 'Locale smoke profile edited');
       localeProfileSave.click();
       const connectionProfileSaveStatus = await waitFor(() => localeProfileStatus.textContent
-        === 'Connection profile saved.' ? localeProfileStatus.textContent : null);
+        === expectedUiText['gui_connection_profile_saved'] ? localeProfileStatus.textContent : null);
       const connectionProfileSaved = [...localeProfileSelect.options]
         .some((option) => option.textContent.includes('Locale smoke profile edited'));
       const localeProfileId = localeProfileSelect.value;
       window.__ataraxiaGuiSmokeSetValue(localeProfileHost, 'example.com');
       localeProfileSave.click();
       const connectionProfileErrorStatus = await waitFor(() => localeProfileStatus.textContent
-        === 'Could not save the connection profile. Check the loopback host, API path, tokenizer contract, and media capabilities.'
+        === expectedUiText['gui_could_not_save_the_connection_profile_check_the_loopback_host_api_path_tokenizer_contract_and_media_capabilities']
         ? localeProfileStatus.textContent : null);
       const connectionProfileInputPreserved = localeProfileHost.value === 'example.com' && !localeProfileSave.disabled;
       const persistedAfterRejectedEdit = await window.ataraxia.models.getSettings();
@@ -8043,7 +8103,7 @@ async function runGuiLocaleSmoke() {
         .find((profile) => profile.id === localeProfileId)?.host;
       window.__ataraxiaGuiSmokeSetValue(localeProfileHost, '127.0.0.3');
       localeProfileSave.click();
-      const correctedProfileSaveStatus = await waitFor(() => localeProfileStatus.textContent === 'Connection profile saved.'
+      const correctedProfileSaveStatus = await waitFor(() => localeProfileStatus.textContent === expectedUiText['gui_connection_profile_saved']
         ? localeProfileStatus.textContent : null);
       const correctedProfile = (await window.ataraxia.models.getSettings()).connection_profiles
         .find((profile) => profile.id === localeProfileId);
@@ -8083,15 +8143,15 @@ async function runGuiLocaleSmoke() {
       const localeResourceOpened = Boolean(await waitForLocaleResource(() => localeResourceDialog?.open));
       const localeResourceInitialFocusCancel = localeResourceOpened && document.activeElement === localeResourceCancelButton;
       const localeResourceDialogLabels = localeResourceOpened
-        && localeResourceTitle?.textContent.trim() === 'Browse MCP resource'
+        && localeResourceTitle?.textContent.trim() === expectedUiText['gui_browse_mcp_resource']
         && localeResourceWarning?.textContent.trim()
-          === 'Resource content is unverified external data. Review it before inserting it into the Composer.'
-        && localeResourceDialog.querySelector('label[for="mcp-resource-select"]')?.textContent.trim() === 'Resource or resource template'
-        && localeResourceDiscoverButton?.textContent.trim() === 'Load list'
-        && localeResourceReadButton?.textContent.trim() === 'Read selected resource'
-        && localeResourceDialog.querySelector('label[for="mcp-resource-preview"]')?.textContent.trim() === 'Read only content'
-        && localeResourceCancelButton?.textContent.trim() === 'Close'
-        && localeResourceInsertButton?.textContent.trim() === 'Insert reviewed content into the Composer';
+          === expectedUiText['gui_resource_content_is_unverified_external_data_review_it_before_inserting_it_into_the_composer']
+        && localeResourceDialog.querySelector('label[for="mcp-resource-select"]')?.textContent.trim() === expectedUiText['gui_resource_or_resource_template']
+        && localeResourceDiscoverButton?.textContent.trim() === expectedUiText['gui_load_list']
+        && localeResourceReadButton?.textContent.trim() === expectedUiText['gui_mcp_resources_read']
+        && localeResourceDialog.querySelector('label[for="mcp-resource-preview"]')?.textContent.trim() === expectedUiText['gui_read_only_content']
+        && localeResourceCancelButton?.textContent.trim() === expectedUiText['gui_expand_composer_close']
+        && localeResourceInsertButton?.textContent.trim() === expectedUiText['gui_insert_reviewed_prompt_into_composer'];
       localeResourceDiscoverButton?.click();
       const localeResourceListStatus = await waitForLocaleResource(() => localeResourceStatus?.textContent.trim()
         === 'Loaded 1 resources.' ? localeResourceStatus.textContent.trim() : null);
@@ -8099,7 +8159,7 @@ async function runGuiLocaleSmoke() {
       const localeResourceUriStatus = localeResourceUri?.textContent.trim() === 'Resource URI: ataraxia://smoke/guide';
       localeResourceReadButton?.click();
       const localeResourceReadStatus = await waitForLocaleResource(() => localeResourceStatus?.textContent.trim()
-        === 'Resource loaded. Review its contents.' ? localeResourceStatus.textContent.trim() : null);
+        === expectedUiText['gui_resource_loaded_review_its_contents'] ? localeResourceStatus.textContent.trim() : null);
       const localeResourcePreviewReadOnly = localeResourcePreview?.readOnly === true
         && localeResourcePreview.value.includes('Unverified external data')
         && localeResourcePreview.value.includes('Server: ')
@@ -8108,7 +8168,7 @@ async function runGuiLocaleSmoke() {
       window.__ataraxiaGuiSmokeMarkInspected(localeResourcePreview, 'mcp-resource-preview-readonly-content', localeResourcePreviewReadOnly);
       localeResourceCancelButton?.click();
       const localeResourceClosed = Boolean(await waitForLocaleResource(() => !localeResourceDialog?.open));
-      await new Promise((resolve) => setTimeout(resolve, 125));
+      await waitFor(() => document.activeElement === localeResourceOpenButton);
       const localeResourceActiveElement = document.activeElement;
       const localeResourceFocusDiagnostics = { returned: localeResourceActiveElement === localeResourceOpenButton,
         activeElementTag: localeResourceActiveElement?.tagName?.toLowerCase() ?? 'none',
@@ -8137,17 +8197,18 @@ async function runGuiLocaleSmoke() {
       localePromptOpenButton?.click();
       const localePromptOpened = Boolean(await waitForLocaleResource(() => localePromptDialog?.open));
       const localePromptInitialFocusClose = localePromptOpened && document.activeElement === localePromptCloseButton;
-      const localePromptDialogLabelsEnglish = localePromptTitle?.textContent.trim() === 'Load MCP prompt'
+      const localePromptDialogLabelsEnglish = localePromptTitle?.textContent.trim() === expectedUiText['gui_load_mcp_prompt']
         && localePromptWarning?.textContent.trim()
-          === 'Retrieved content is unverified external data. Review it, then explicitly insert it into the Composer.'
+          === expectedUiText['gui_retrieved_content_is_unverified_external_data_review_it_then_explicitly_insert_it_into_the_composer']
         && localePromptDialog.querySelector('#mcp-prompt-schema-label')?.textContent.trim()
-          === 'Advertised argument schema (read only)'
-        && localePromptDialog.querySelector('label[for="mcp-prompt-arguments"]')?.textContent.trim() === 'Arguments JSON'
-        && localePromptDialog.querySelector('label[for="mcp-prompt-preview"]')?.textContent.trim() === 'Read only retrieval result'
-        && localePromptDiscoverButton?.textContent.trim() === 'Load prompt list'
-        && localePromptGetButton?.textContent.trim() === 'Load selected prompt'
-        && localePromptCloseButton?.textContent.trim() === 'Close'
-        && localePromptInsertButton?.textContent.trim() === 'Insert reviewed content into the Composer';
+          === expectedUiText['gui_advertised_argument_schema_read_only']
+        && localePromptDialog.querySelector('label[for="mcp-prompt-arguments"]')?.textContent.trim() === expectedUiText['gui_arguments_json']
+        && localePromptDialog.querySelector('label[for="mcp-prompt-preview"]')?.textContent.trim() === expectedUiText['gui_read_only_retrieval_result']
+        && localePromptDiscoverButton?.textContent.trim() === expectedUiText['gui_load_prompt_list']
+        && localePromptGetButton?.textContent.trim() === expectedUiText['gui_load_selected_prompt']
+        && localePromptCloseButton?.getAttribute('aria-label') === expectedUiText['gui_expand_composer_close']
+        && localePromptCloseButton?.dataset.icon === 'dialog-close'
+        && localePromptInsertButton?.textContent.trim() === expectedUiText['gui_insert_reviewed_prompt_into_composer'];
       localePromptDiscoverButton?.click();
       const localePromptListStatus = await waitForLocaleResource(() => localePromptStatus?.textContent.trim()
         === 'Loaded 1 prompts.' ? localePromptStatus.textContent.trim() : null);
@@ -8158,7 +8219,7 @@ async function runGuiLocaleSmoke() {
       window.__ataraxiaGuiSmokeSetValue(localePromptArguments, '{"topic":"English review"}');
       localePromptGetButton?.click();
       const localePromptReadStatus = await waitForLocaleResource(() => localePromptStatus?.textContent.trim()
-        === 'Prompt loaded. Review its contents.' ? localePromptStatus.textContent.trim() : null);
+        === expectedUiText['gui_prompt_loaded_review_its_contents'] ? localePromptStatus.textContent.trim() : null);
       reportLocaleSmokeStage('MCP resource and prompt interactions completed');
       const localePromptPreviewReadOnly = localePromptPreview?.readOnly === true
         && localePromptPreview.value.includes('Unverified external data')
@@ -8168,7 +8229,7 @@ async function runGuiLocaleSmoke() {
       window.__ataraxiaGuiSmokeMarkInspected(localePromptPreview, 'mcp-prompt-preview-readonly-content', localePromptPreviewReadOnly);
       localePromptCloseButton?.click();
       const localePromptClosed = Boolean(await waitForLocaleResource(() => !localePromptDialog?.open));
-      await new Promise((resolve) => setTimeout(resolve, 125));
+      await waitFor(() => document.activeElement === localePromptOpenButton);
       const localePromptActiveElement = document.activeElement;
       const localePromptFocusDiagnostics = { returned: localePromptActiveElement === localePromptOpenButton,
         activeElementTag: localePromptActiveElement?.tagName?.toLowerCase() ?? 'none',
@@ -8194,10 +8255,10 @@ async function runGuiLocaleSmoke() {
       const displayReduceMotion = document.querySelector('#gui-reduce-motion');
       const displayAutoScroll = document.querySelector('#gui-auto-scroll');
       const originalGuiDisplaySettings = await window.ataraxia.guiTheme.getDisplaySettings();
-      const guiDisplaySettingsLabelsEnglish = displayFontScale.labels[0]?.textContent.trim() === 'Conversation text size'
-        && displayConversationWidth.labels[0]?.textContent.trim() === 'Conversation width'
-        && displayReduceMotion.labels[0]?.textContent.trim() === 'Reduce motion'
-        && displayAutoScroll.labels[0]?.textContent.trim() === 'Automatically follow new responses';
+      const guiDisplaySettingsLabelsEnglish = displayFontScale.labels[0]?.textContent.trim() === expectedUiText['gui_conversation_font_scale']
+        && displayConversationWidth.labels[0]?.textContent.trim() === expectedUiText['gui_conversation_width']
+        && displayReduceMotion.labels[0]?.textContent.trim() === expectedUiText['gui_reduce_motion']
+        && displayAutoScroll.labels[0]?.textContent.trim() === expectedUiText['gui_auto_scroll'];
       const changedGuiDisplaySettings = {
         fontScalePercent: originalGuiDisplaySettings.fontScalePercent === 120 ? 130 : 120,
         conversationWidthPercent: originalGuiDisplaySettings.conversationWidthPercent === 100 ? 95 : 100,
@@ -8212,7 +8273,7 @@ async function runGuiLocaleSmoke() {
           if (current.fontScalePercent === expected.fontScalePercent
               && current.conversationWidthPercent === expected.conversationWidthPercent
               && current.reduceMotion === expected.reduceMotion && current.autoScroll === expected.autoScroll
-              && document.querySelector('#project-status')?.textContent.trim() === 'Display settings saved.') return current;
+              && document.querySelector('#project-status')?.textContent.trim() === expectedUiText['gui_display_settings_saved']) return current;
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
         return null;
@@ -8251,19 +8312,29 @@ async function runGuiLocaleSmoke() {
         ruler.remove();
         const inlineWidth = list.style.getPropertyValue('--conversation-panel-width');
         const inlineMaxWidth = list.style.getPropertyValue('--conversation-panel-max-width');
-        const expectedWidth = Math.min(parentWidth * expected.conversationWidthPercent / 100, maxWidth);
+        const expectedWidth = parentWidth;
+        const requestProbe = document.createElement('li');
+        requestProbe.dataset.entryKind = 'user_query';
+        requestProbe.textContent = 'Synthetic request '.repeat(80);
+        list.append(requestProbe);
+        const requestWidth = requestProbe.getBoundingClientRect().width;
+        requestProbe.remove();
+        const expectedRequestWidth = Math.min(parentWidth * 0.75, parentWidth * expected.conversationWidthPercent / 100, maxWidth);
         const probe = document.createElement('li');
         probe.dataset.entryKind = 'assistant_report';
         const probeBody = document.createElement('div');
         probeBody.className = 'conversation-markdown-body';
+        const probeReadingArea = document.createElement('div');
+        probeReadingArea.className = 'conversation-quote-source';
         const probeText = document.createElement('p');
         probeText.textContent = 'Synthetic conversation rendering check.';
         probeBody.append(probeText);
-        probe.append(probeBody);
+        probeReadingArea.append(probeBody);
+        probe.append(probeReadingArea);
         list.append(probe);
         let renderedTextFontSize, renderedTextWidth, width;
         try {
-          width = probe.getBoundingClientRect().width;
+          width = probeReadingArea.getBoundingClientRect().width;
           renderedTextFontSize = getComputedStyle(probeText).fontSize;
           renderedTextWidth = probeText.getBoundingClientRect().width;
         } finally {
@@ -8332,11 +8403,13 @@ async function runGuiLocaleSmoke() {
           && inlineWidth === expected.conversationWidthPercent + '%'
           && Math.abs(Number.parseFloat(inlineMaxWidth) - 72 * expected.conversationWidthPercent / 100) < 0.01
           && width > 0 && Math.abs(width - expectedWidth) < 2
+          && requestWidth > 0 && Math.abs(requestWidth - expectedRequestWidth) < 2
           && document.documentElement.dataset.reduceMotion === String(expected.reduceMotion);
         renderedDisplayDiagnostics.push({ expected, fontSize: style.fontSize, renderedTextFontSize, renderedTextWidth,
           transitionDuration, motionMatches, scrollMatches, scrollCalls, renderedTimestampsMatch,
-          width, expectedWidth, parentWidth, maxWidth, inlineWidth, inlineMaxWidth,
+          width, expectedWidth, requestWidth, expectedRequestWidth, parentWidth, maxWidth, inlineWidth, inlineMaxWidth,
           rectCount: list.getClientRects().length, reduceMotion: document.documentElement.dataset.reduceMotion, matches });
+        if (!matches) console.error('Conversation display diagnostic: ' + JSON.stringify(renderedDisplayDiagnostics.at(-1)));
         localeSettingsToggle.click();
         await waitFor(() => !localeSettingsPanel.hidden);
         localeSettingsTab.click();
@@ -8390,7 +8463,7 @@ async function runGuiLocaleSmoke() {
       });
       agentProfileImportSave.click();
       const duplicateProfileErrorStatus = await waitFor(() => agentProfileImportStatus.textContent
-        === 'A profile with this ID already exists. Remove the duplicate entry. The catalog was not changed.'
+        === expectedUiText['gui_a_profile_with_this_id_already_exists_remove_the_duplicate_entry_the_catalog_was_not_changed']
         ? agentProfileImportStatus.textContent : null);
       const duplicateProfileKeptDialogOpen = agentProfileImportDialog.open && !agentProfileImportSave.disabled;
       const profilesAfterDuplicate = await window.ataraxia.agentProfiles.list();
@@ -8398,10 +8471,10 @@ async function runGuiLocaleSmoke() {
       window.__ataraxiaGuiSmokeSetValue('#agent-profile-import-json', '[]');
       agentProfileImportSave.click();
       const duplicateProfileRemovalStatus = await waitFor(() => !agentProfileImportDialog.open
-        && document.querySelector('#project-status').textContent === 'There are no profiles to save.'
+        && document.querySelector('#project-status').textContent === expectedUiText['gui_there_are_no_profiles_to_save']
         ? document.querySelector('#project-status').textContent : null);
       const profilesAfterDuplicateRemoval = await window.ataraxia.agentProfiles.list();
-      const duplicateProfileRemovedWithoutChanges = duplicateProfileRemovalStatus === 'There are no profiles to save.'
+      const duplicateProfileRemovedWithoutChanges = duplicateProfileRemovalStatus === expectedUiText['gui_there_are_no_profiles_to_save']
         && profilesAfterDuplicateRemoval.profiles.length === catalogCountAfterDuplicate
         && profilesAfterDuplicateRemoval.profiles.some((profile) => profile.id === localeCardCandidateId);
       reportLocaleSmokeStage('profile imports and duplicate cleanup completed');
@@ -8416,10 +8489,10 @@ async function runGuiLocaleSmoke() {
         .find((dialog) => dialog.querySelector('select')?.getAttribute('aria-label')?.includes(smokeProjectName));
       const englishProjectProfileSelect = englishProjectProfileDialog?.querySelector('select');
       const englishProjectProfileSave = englishProjectProfileDialog?.querySelector('[data-project-profile-save]');
-      const englishProjectProfileLabelsLocalized = englishProjectProfileButton?.textContent.trim() === 'Project default working profile'
-        && englishProjectProfileDialog?.querySelector('h2')?.textContent.trim() === 'Default work profile for this project'
-        && englishProjectProfileSave?.textContent.trim() === 'Save default'
-        && [...(englishProjectProfileSelect?.options ?? [])].some((option) => option.textContent.trim() === 'Use the user default');
+      const englishProjectProfileLabelsLocalized = englishProjectProfileButton?.textContent.trim() === expectedUiText['gui_project_default_working_profile']
+        && englishProjectProfileDialog?.querySelector('h2')?.textContent.trim() === expectedUiText['gui_default_work_profile_for_this_project']
+        && englishProjectProfileSave?.textContent.trim() === expectedUiText['gui_save_default']
+        && [...(englishProjectProfileSelect?.options ?? [])].some((option) => option.textContent.trim() === expectedUiText['gui_use_the_user_default']);
       const openEnglishProjectProfileDialog = async () => {
         if (!englishProjectActionsMenu?.matches(':popover-open')) englishProjectActionsTrigger?.click();
         await waitFor(() => englishProjectActionsMenu?.matches(':popover-open'));
@@ -8433,7 +8506,7 @@ async function runGuiLocaleSmoke() {
         document.querySelector('#project-status').textContent = '';
         englishProjectProfileSave?.click();
         return Boolean(await waitFor(() => !englishProjectProfileDialog.open
-          && document.querySelector('#project-status').textContent === 'Project default saved.' ? true : null));
+          && document.querySelector('#project-status').textContent === expectedUiText['gui_project_default_saved'] ? true : null));
       };
       const englishProjectProfileSavedThroughMenu = await saveEnglishProjectProfile(localeCardCandidateId);
       const englishProjectProfilePersisted = (await window.ataraxia.projects.getSettings(smokeProjectName))
@@ -8461,10 +8534,10 @@ async function runGuiLocaleSmoke() {
       await openEnglishProfileSubmenu();
       const englishProfileMenuSelect = englishProfileSubmenu?.querySelector('select');
       const englishProfileMenuSave = englishProfileSubmenu?.querySelector('button');
-      const englishProfileLabelsLocalized = englishProfileSubmenuTrigger?.textContent.trim() === 'Select a working profile'
-        && [...(englishProfileMenuSelect?.options ?? [])].some((option) => option.textContent.trim() === 'Use project or user default')
-        && [...(englishProfileMenuSelect?.options ?? [])].some((option) => option.textContent.trim() === 'Do not apply a profile')
-        && englishProfileMenuSave?.textContent.trim() === 'Save selection';
+      const englishProfileLabelsLocalized = englishProfileSubmenuTrigger?.textContent.trim() === expectedUiText['gui_select_a_working_profile']
+        && [...(englishProfileMenuSelect?.options ?? [])].some((option) => option.textContent.trim() === expectedUiText['gui_use_project_or_user_default'])
+        && [...(englishProfileMenuSelect?.options ?? [])].some((option) => option.textContent.trim() === expectedUiText['gui_do_not_apply_a_profile'])
+        && englishProfileMenuSave?.textContent.trim() === expectedUiText['gui_save_selection'];
       const saveEnglishSessionProfile = async (value) => {
         await openEnglishProfileSubmenu();
         if (!englishProfileMenuSelect || ![...englishProfileMenuSelect.options].some((option) => option.value === value)) return false;
@@ -8473,7 +8546,7 @@ async function runGuiLocaleSmoke() {
         if (englishProfileMenuStatus) englishProfileMenuStatus.textContent = '';
         englishProfileMenuSave?.click();
         return Boolean(await waitFor(() => englishProfileMenuStatus?.textContent
-          === 'Working profile selection saved for this session.' ? true : null));
+          === expectedUiText['gui_working_profile_selection_saved_for_this_session'] ? true : null));
       };
       const englishProfileSelectionSaved = await saveEnglishSessionProfile(localeCardCandidateId);
       const englishProfileSelectionPersisted = (await window.ataraxia.agentProfiles.getSessionSelection(
@@ -8514,7 +8587,7 @@ async function runGuiLocaleSmoke() {
       const continuationAvailable = continuationProject && selectedForContinuation?.dataset.sessionId
         ? await window.ataraxia.conversation.canContinueReporter(continuationProject, selectedForContinuation.dataset.sessionId) : false;
       const englishSupplementalOperations = await (${inspectGuiSupplementalOperations.toString()})(
-        'reference-locale-smoke.md', continuationAvailable === true);
+        'reference-locale-smoke.md', continuationAvailable === true, ${inspectPromptInspectionToggle.toString()});
       const accessibleNames = { session: refreshedSessionSelect?.getAttribute('aria-label'), sessionStatus: currentSessionStatus,
         workflow: workflowAccessibleName,
         sessionActions: sessionActionsAccessibleName, archivedSessions: archivedSessionsAccessibleName };
@@ -8560,7 +8633,7 @@ async function runGuiLocaleSmoke() {
         && document.querySelector('#agent-profile-catalog-json').value.includes('schema_version');
       profileManageCancel?.click();
       const profileManageClosed = await waitFor(() => !profileManageDialog?.open);
-      await new Promise((resolve) => setTimeout(resolve, 75));
+      await waitFor(() => document.activeElement === profileManageOpen);
       const profileManageActiveElement = document.activeElement;
       const profileManageFocusDiagnostics = { returned: profileManageActiveElement === profileManageOpen,
         activeElementTag: profileManageActiveElement?.tagName?.toLowerCase() ?? 'none',
@@ -8587,7 +8660,7 @@ async function runGuiLocaleSmoke() {
       window.__ataraxiaGuiSmokeSetValue(agentProfileImportJson, agentProfileImportJson.value);
       agentProfileImportCancel?.click();
       const openWebUiImportClosed = await waitFor(() => !agentProfileImportDialog?.open);
-      await new Promise((resolve) => setTimeout(resolve, 75));
+      await waitFor(() => document.activeElement === openWebUiImportButton);
       const openWebUiImportActiveElement = document.activeElement;
       const openWebUiImportFocusDiagnostics = { returned: openWebUiImportActiveElement === openWebUiImportButton,
         activeElementTag: openWebUiImportActiveElement?.tagName?.toLowerCase() ?? 'none',
@@ -8616,10 +8689,10 @@ async function runGuiLocaleSmoke() {
       const temporaryChatDialog = document.querySelector('#temporary-chat-dialog');
       temporaryChatOpen?.click();
       await waitFor(() => temporaryChatDialog?.open);
-      const temporaryChatEnglishTitle = document.querySelector('#temporary-chat-title')?.textContent.trim() === 'Temporary chat';
+      const temporaryChatEnglishTitle = document.querySelector('#temporary-chat-title')?.textContent.trim() === expectedUiText['gui_temporary_chat_text'];
       document.querySelector('#temporary-chat-close')?.click();
       const temporaryChatClosed = await waitFor(() => !temporaryChatDialog?.open);
-      await new Promise((resolve) => setTimeout(resolve, 75));
+      await waitFor(() => document.activeElement === temporaryChatOpen);
       const temporaryChatActiveElement = document.activeElement;
       const temporaryChatFocusDiagnostics = { returned: temporaryChatActiveElement === temporaryChatOpen,
         activeElementTag: temporaryChatActiveElement?.tagName?.toLowerCase() ?? 'none',
@@ -8639,36 +8712,28 @@ async function runGuiLocaleSmoke() {
       const promptInspectionControl = document.querySelector('#prompt-inspection-enabled');
       await waitFor(() => promptInspectionControl && !promptInspectionControl.disabled);
       const promptInspectionInitialChecked = promptInspectionControl.checked;
-      promptInspectionControl.click();
-      promptInspectionControl.dispatchEvent(new Event('change', { bubbles: true }));
-      const promptInspectionEnabledByClick = promptInspectionControl.checked === !promptInspectionInitialChecked;
-      promptInspectionControl.click();
-      promptInspectionControl.dispatchEvent(new Event('change', { bubbles: true }));
-      const promptInspectionRestored = promptInspectionControl.checked === promptInspectionInitialChecked;
-      const promptInspectionToggleOperated = promptInspectionInitialChecked === false
-        && promptInspectionEnabledByClick && promptInspectionRestored;
-      const sideChatOpenButton = document.querySelector('#side-chat-open');
-      await waitFor(() => sideChatOpenButton && !sideChatOpenButton.disabled);
-      const sideChatDetails = document.querySelector('#side-chat-details');
-      const sideChatSummary = sideChatDetails?.querySelector(':scope > summary');
-      const sideChatInitiallyOpen = sideChatDetails?.open === true;
-      sideChatSummary?.scrollIntoView({ block: 'nearest' });
-      sideChatSummary?.click();
-      const sideChatDetailsOpened = sideChatDetails?.open === !sideChatInitiallyOpen;
+      const promptInspectionToggleOperated = await (${inspectPromptInspectionToggle.toString()})(promptInspectionControl)
+        && promptInspectionControl.checked === promptInspectionInitialChecked;
+      const sideChatOpenButton = [...document.querySelectorAll('[data-session-side-chat]')]
+        .find((button) => button.dataset.sessionSideChat === sideChatSessionId);
+      const sideChatRow = sideChatOpenButton?.closest('li');
+      if (!sideChatOpenButton?.closest('[popover]')?.matches(':popover-open')) {
+        sideChatRow?.querySelector('[data-session-actions-trigger]')?.click();
+      }
+      const sideChatDetailsOpened = Boolean(sideChatOpenButton?.checkVisibility({ checkVisibilityCSS: true }));
       sideChatOpenButton?.click();
       await waitFor(() => temporaryChatDialog?.open);
-      const sideChatEnglishTitle = document.querySelector('#temporary-chat-title')?.textContent.trim() === 'Side chat';
+      const sideChatEnglishTitle = document.querySelector('#temporary-chat-title')?.textContent.trim() === expectedUiText['gui_side_chat_text'];
       document.querySelector('#temporary-chat-close')?.click();
       const sideChatCancelled = await waitFor(() => !temporaryChatDialog?.open);
-      if (sideChatDetails?.open !== sideChatInitiallyOpen) sideChatSummary?.click();
-      const sideChatRestored = sideChatDetails?.open === sideChatInitiallyOpen;
+      const sideChatRestored = !temporaryChatDialog?.open;
       const englishConversationImportLocalized = (() => {
         const project = document.querySelector('#project-list > li[data-project-name="' + CSS.escape(smokeProjectName) + '"]');
         const trigger = project?.querySelector('[data-project-actions-trigger]');
         if (!trigger) return false;
         trigger.click();
         const importButton = project.querySelector('[data-import-conversation]');
-        const localized = importButton?.textContent.trim() === 'Import conversation'
+        const localized = importButton?.textContent.trim() === expectedUiText['gui_import_conversation']
           && importButton.closest('[popover]')?.matches(':popover-open');
         trigger.click();
         return localized === true && !importButton.closest('[popover]')?.matches(':popover-open');
@@ -8707,14 +8772,14 @@ async function runGuiLocaleSmoke() {
           const action = document.querySelector('#session-snapshot-confirm-action');
           const cancel = document.querySelector('#session-snapshot-confirm-cancel');
           const restoreLocalized = confirm.open && message.textContent.includes(title) && message.textContent.includes(name)
-            && message.textContent.includes('workspace state') && action.textContent === 'Restore this checkpoint'
+            && message.textContent.includes('workspace state') && action.textContent === expectedUiText['gui_restore_this_checkpoint']
             && document.activeElement === cancel;
           cancel.click();
           await waitFor(() => !confirm.open, 'English restore cancelled');
           const unchanged = before === JSON.stringify(await window.ataraxia.conversation.get(smokeProjectName, id));
           findItem().querySelector('[data-snapshot-action="delete"]').click();
           const deleteLocalized = confirm.open && message.textContent.includes(title) && message.textContent.includes(name)
-            && message.textContent.includes('cannot be undone') && action.textContent === 'Delete this checkpoint'
+            && message.textContent.includes('cannot be undone') && action.textContent === expectedUiText['gui_delete_this_checkpoint']
             && document.activeElement === cancel;
           action.click();
           await waitFor(() => !confirm.open && !findItem(), 'English checkpoint deleted');
@@ -8730,10 +8795,11 @@ async function runGuiLocaleSmoke() {
           if (actions?.matches(':popover-open')) row.querySelector('[data-session-actions-trigger]')?.click();
         }
       })();
-      const referenceToolsOperated = await toggleDisclosureAndRestore('reference-tools-details');
-      const mediaToolsOperated = await toggleDisclosureAndRestore('media-tools-details');
+      const referenceToolsOperated = Boolean(document.querySelector('#conversation-composer-tools #web-search-open')?.checkVisibility({ checkVisibilityCSS: true })
+        && document.querySelector('#conversation-composer-tools #personal-memory-insert')?.checkVisibility({ checkVisibilityCSS: true }));
+      const mediaToolsOperated = Boolean(document.querySelector('#media-tools-open')?.checkVisibility({ checkVisibilityCSS: true }));
       reportLocaleSmokeStage('navigation and dialog checks completed');
-      const workspaceReferenceButton = document.querySelector('#workspace-reference-pick');
+      const workspaceReferenceButton = document.querySelector('#conversation-attachment-pick');
       const workspaceReferenceList = document.querySelector('#workspace-reference-list');
       workspaceReferenceButton?.click();
       await waitFor(() => workspaceReferenceList?.querySelector('[data-remove-reference-path="reference-locale-smoke.md"]'));
@@ -8742,16 +8808,29 @@ async function runGuiLocaleSmoke() {
       const localeReferenceRemoved = workspaceReferenceList?.children.length === 0;
       reportLocaleSmokeStage('workspace reference interaction completed');
       const workspaceMediaList = document.querySelector('#workspace-media-attachment-list');
-      document.querySelector('#workspace-image-pick')?.click();
       await waitFor(() => workspaceMediaList?.querySelector('[data-remove-workspace-media-path="media-smoke.png"]'));
       const localeImageSelected = workspaceMediaList?.textContent.includes('media-smoke.png') === true;
-      document.querySelector('#workspace-audio-pick')?.click();
       await waitFor(() => workspaceMediaList?.querySelector('[data-remove-workspace-media-path="media-smoke.wav"]'));
       const localeAudioSelected = workspaceMediaList?.textContent.includes('media-smoke.wav') === true;
       while (workspaceMediaList?.querySelector('[data-remove-workspace-media-path]')) {
         workspaceMediaList.querySelector('[data-remove-workspace-media-path]').click();
       }
       const localeMediaRemoved = workspaceMediaList?.children.length === 0;
+      const localeWebSettings = await window.ataraxia.webResearch.getSettings();
+      await window.ataraxia.webResearch.updateSettings({ enabled: true, endpoint: 'https://search.example.test',
+        maximum_results: localeWebSettings.maximum_results ?? localeWebSettings.maximumResults ?? 5 });
+      document.querySelector('#web-search-open')?.click();
+      const localeWebOpened = await waitFor(() => document.querySelector('#web-search-dialog')?.open);
+      document.querySelector('#web-search-close')?.click();
+      await window.ataraxia.webResearch.updateSettings({ enabled: localeWebSettings.enabled,
+        endpoint: localeWebSettings.endpoint ?? '', maximum_results: localeWebSettings.maximum_results ?? localeWebSettings.maximumResults ?? 5 });
+      document.querySelector('#personal-memory-insert')?.click();
+      const localeMemoryOpened = await waitFor(() => document.querySelector('#personal-memory-insert-dialog')?.open);
+      document.querySelector('#personal-memory-insert-cancel')?.click();
+      const localeMediaTools = await (${inspectMediaTools.toString()})(smokeProjectName, sideChatSessionId);
+      if (!localeWebOpened || !localeMemoryOpened || !localeMediaTools.imageShown || !localeMediaTools.audioShown
+          || !localeMediaTools.microphoneTranscriptShown) throw new Error('English reference or media controls failed: '
+            + JSON.stringify({ webOpened: localeWebOpened, memoryOpened: localeMemoryOpened, media: localeMediaTools }));
       const localeComposer = document.querySelector('#conversation-request');
       const localeConversationEntryCount = document.querySelectorAll('#conversation-entries > li').length;
       const localeEmojiPicker = (${inspectEmojiPickerOperations.toString()})('Faces and emotion|Hands and actions|Symbols and status|Nature|Food and drink|Tools and work');
@@ -8775,12 +8854,12 @@ async function runGuiLocaleSmoke() {
         && document.activeElement === localeTextComparisonProposal);
       window.__ataraxiaGuiSmokeSetValue(localeTextComparisonProposal, 'Locale comparison revised');
       document.querySelector('#text-comparison-run')?.click();
-      const localeTextComparisonPreview = document.querySelector('#text-comparison-status')?.textContent === 'Comparison is ready.'
+      const localeTextComparisonPreview = document.querySelector('#text-comparison-status')?.textContent === expectedUiText['gui_compare_text_ready']
         && [...document.querySelectorAll('#text-comparison-original-result li')].some((row) => row.dataset.kind === 'removed')
         && [...document.querySelectorAll('#text-comparison-proposed-result li')].some((row) => row.dataset.kind === 'added');
       document.querySelector('#text-comparison-apply')?.click();
       const localeTextComparisonClosed = await waitFor(() => !localeTextComparisonDialog?.open);
-      await new Promise((resolve) => setTimeout(resolve, 75));
+      await waitFor(() => document.activeElement === localeComposer);
       const localeTextComparisonActiveElement = document.activeElement;
       const localeTextComparisonFocusDiagnostics = { returned: localeTextComparisonActiveElement === localeComposer,
         activeElementTag: localeTextComparisonActiveElement?.tagName?.toLowerCase() ?? 'none',
@@ -8798,7 +8877,7 @@ async function runGuiLocaleSmoke() {
       document.querySelector('#text-comparison-run')?.click();
       document.querySelector('#text-comparison-close')?.click();
       const localeTextComparisonCancelClosed = await waitFor(() => !localeTextComparisonDialog?.open);
-      await new Promise((resolve) => setTimeout(resolve, 75));
+      await waitFor(() => document.activeElement === localeTextComparisonButton);
       const localeTextComparisonCancelActiveElement = document.activeElement;
       const localeTextComparisonCancelFocusDiagnostics = { returned: localeTextComparisonCancelActiveElement === localeTextComparisonButton,
         activeElementTag: localeTextComparisonCancelActiveElement?.tagName?.toLowerCase() ?? 'none',
@@ -8816,8 +8895,6 @@ async function runGuiLocaleSmoke() {
       document.querySelector('#conversation-submit')?.click();
       const emptyConversationRejected = localeComposer.validity.valueMissing
         && document.querySelectorAll('#conversation-entries > li').length === localeConversationEntryCount;
-      const toastCopy = document.querySelector('#operation-toast-copy');
-      if (toastCopy?.checkVisibility()) toastCopy.click();
       const localeSettingsWasHidden = localeSettingsPanel.hidden;
       if (localeSettingsWasHidden) localeSettingsToggle.click();
       let localeConfigurationOperations;
@@ -8829,52 +8906,60 @@ async function runGuiLocaleSmoke() {
           await waitFor(() => localeSettingsPanel.hidden);
         }
       }
+      const toastCopy = document.querySelector('#operation-toast-copy');
+      const toastContainer = document.querySelector('#operation-toast-container');
+      const toastStatus = document.querySelector('#project-status');
+      toastStatus.textContent = '';
+      toastStatus.textContent = 'Locale notification copy check';
+      const localeToastShown = await waitFor(() => toastCopy?.checkVisibility() && !toastContainer.hidden);
+      if (localeToastShown) toastCopy.click();
+      const localeToastCopied = localeToastShown && await waitFor(() => toastContainer.hidden);
       const operationCoverage = localeOperationCoverage();
       const localeVisibleControlsOperated = operationCoverage.unoperatedVisibleEnabledControlCount === 0;
       if (!projectName || !currentSessionSelect?.dataset.sessionId) throw new Error('English zoom session is unavailable.');
       window.__ataraxiaGuiSmokeZoomTarget = { projectName, sessionId: currentSessionSelect.dataset.sessionId };
-      return { passed: language === 'en' && settingsLabel === 'Open settings' && noMatch && settingsTabLabelsVerified
+      return { passed: localeToastCopied && language === 'en' && settingsLabel === expectedUiText['gui_open_settings'] && noMatch && settingsTabLabelsVerified
         && searchBusyWhilePending && searchIdleAfterCompletion && searchClearSettled
-        && classificationSaveStatus === 'Session state saved.' && prioritySaveStatus === 'Session priority saved.'
-        && tagValidationStatus === 'Could not save the tags. Check the number of tags, character limits, and input format.'
-        && tagValidationKeptDialogOpen && tagSaveStatus === 'Session tags saved.'
+        && classificationSaveStatus === expectedUiText['gui_session_state_saved'] && prioritySaveStatus === expectedUiText['gui_session_priority_saved_text']
+        && tagValidationStatus === expectedUiText['gui_could_not_save_the_tags_check_the_number_of_tags_character_limits_and_input_format']
+        && tagValidationKeptDialogOpen && tagSaveStatus === expectedUiText['gui_session_tags_saved']
         && fileSaveButton && conversationFileSaveStatus === expectedFileSaveStatus
-        && fileSaveCancelButton && fileSaveCancelStatus === 'File save was cancelled.'
-        && summaryEnglishOpened && summaryEnglishTitle === 'Session summary' && summaryEnglishClosed
-        && summaryEnglishRestoreStatus === 'There is no previous summary to restore.'
+        && fileSaveCancelButton && fileSaveCancelStatus === expectedUiText['gui_file_save_cancelled']
+        && summaryEnglishOpened && summaryEnglishTitle === expectedUiText['gui_session_summary_title'] && summaryEnglishClosed
+        && summaryEnglishRestoreStatus === expectedUiText['gui_session_summary_no_previous']
         && matchStatus && bounds.layoutMode === 'split' && bounds.sidebar.right <= bounds.primary.left
         && matchedProjectCount === expectedProjectCount && matchedSessionCount === expectedSessionCount
         && matchStatus === expectedMatchStatus && bounds.document.scrollWidth <= bounds.document.clientWidth
-        && connectionProfileAddStatus === 'Connection profile added. You can enable it from the selection list.'
+        && connectionProfileAddStatus === expectedUiText['gui_connection_profile_added_you_can_enable_it_from_the_selection_list']
         && connectionProfileAdded
-        && connectionProfileSaveStatus === 'Connection profile saved.' && connectionProfileSaved
-        && connectionProfileErrorStatus === 'Could not save the connection profile. Check the loopback host, API path, tokenizer contract, and media capabilities.'
+        && connectionProfileSaveStatus === expectedUiText['gui_connection_profile_saved'] && connectionProfileSaved
+        && connectionProfileErrorStatus === expectedUiText['gui_could_not_save_the_connection_profile_check_the_loopback_host_api_path_tokenizer_contract_and_media_capabilities']
         && connectionProfileInputPreserved && connectionProfilePersistedHost === '127.0.0.3'
-        && correctedProfileSaveStatus === 'Connection profile saved.' && connectionProfileCorrected
+        && correctedProfileSaveStatus === expectedUiText['gui_connection_profile_saved'] && connectionProfileCorrected
         && localeResourceOpened && localeResourceDialogLabels && localeResourceListStatus === 'Loaded 1 resources.'
         && localeResourceExternalLabelPreserved && localeResourceUriStatus
-        && localeResourceReadStatus === 'Resource loaded. Review its contents.' && localeResourcePreviewReadOnly
+        && localeResourceReadStatus === expectedUiText['gui_resource_loaded_review_its_contents'] && localeResourcePreviewReadOnly
         && localeResourceInitialFocusCancel && localeResourceClosedAndFocusReturned
         && localePromptOpened && localePromptInitialFocusClose && localePromptDialogLabelsEnglish
         && localePromptListStatus === 'Loaded 1 prompts.' && localePromptExternalLabelPreserved && localePromptSchemaReadOnly
-        && localePromptReadStatus === 'Prompt loaded. Review its contents.' && localePromptPreviewReadOnly
+        && localePromptReadStatus === expectedUiText['gui_prompt_loaded_review_its_contents'] && localePromptPreviewReadOnly
         && localePromptClosedAndFocusReturned
         && agentProfileImportedStatus === 'Imported 1 work profiles. They will not apply until selected in a session.'
         && agentProfileImported && Object.values(englishProjectProfileMenuOperations).every(Boolean)
         && Object.values(englishSessionProfileMenuOperations).every(Boolean) && Object.values(englishRagSettings).every(Boolean)
         && englishSettingsNavigationPassed && localeConfigurationOperations.passed && Object.values(englishSupplementalOperations).every(Boolean)
         && englishSessionFlagsPassed && archivedSessionsDialogClosed && duplicateProfileErrorStatus
-          === 'A profile with this ID already exists. Remove the duplicate entry. The catalog was not changed.'
+          === expectedUiText['gui_a_profile_with_this_id_already_exists_remove_the_duplicate_entry_the_catalog_was_not_changed']
         && duplicateProfileKeptDialogOpen && duplicateProfileRemovedWithoutChanges
         && sessionSelect && sessionTitle && accessibleNames.session.includes(sessionTitle)
         && !/[ぁ-んァ-ン一-龯]/u.test(accessibleNames.session)
         && accessibleNames.sessionStatus === currentSessionTitle + ' status'
-        && accessibleNames.workflow === 'Enable Core workflow'
+        && accessibleNames.workflow === expectedUiText['gui_core_workflow']
         && accessibleNames.sessionActions === 'More actions for ' + currentSessionTitle
         && accessibleNames.archivedSessions === projectName + ' archived sessions'
-        && JSON.stringify(classificationChoices.status) === JSON.stringify(['Not set', 'Backlog', 'To do', 'In progress', 'Waiting', 'Done'])
-        && JSON.stringify(classificationChoices.priority) === JSON.stringify(['Not set', 'Urgent', 'High', 'Medium', 'Low'])
-        && JSON.stringify(exportFormatChoices) === JSON.stringify(['JSON', 'JSONL (Ataraxia)', 'Training JSONL', 'Text', 'Markdown', 'CSV'])
+        && JSON.stringify(classificationChoices.status) === JSON.stringify(${JSON.stringify(expectedStatusLabels)})
+        && JSON.stringify(classificationChoices.priority) === JSON.stringify(${JSON.stringify(expectedPriorityLabels)})
+        && JSON.stringify(exportFormatChoices) === JSON.stringify(${JSON.stringify(expectedExportLabels)})
         && skipNavigationLinkOperated && keyboardShortcutsDisclosureOperated && modalTooltipTopLayer && modalTooltipRestored
         && searchSyntaxTooltipOperated && searchSyntaxTooltipRestored && keyboardTooltipOperated
         && recentSessionsOpenedWithEntries && recentSessionsDisclosureRestored && invalidProjectCreateRejected
@@ -8926,7 +9011,7 @@ async function runGuiLocaleSmoke() {
         classificationSaveStatus, prioritySaveStatus,
         tagValidationStatus, tagValidationKeptDialogOpen, tagSaveStatus,
         sessionSummary: { editOpened: Boolean(summaryEnglishOpened), title: summaryEnglishTitle,
-          cancelled: Boolean(summaryEnglishClosed), restoreNoPrevious: summaryEnglishRestoreStatus === 'There is no previous summary to restore.' },
+          cancelled: Boolean(summaryEnglishClosed), restoreNoPrevious: summaryEnglishRestoreStatus === expectedUiText['gui_session_summary_no_previous'] },
         connectionProfileAddStatus, connectionProfileAdded, connectionProfileSaveStatus, connectionProfileSaved,
         connectionProfileErrorStatus, connectionProfileInputPreserved, connectionProfilePersistedHost,
         correctedProfileSaveStatus, connectionProfileCorrected,
@@ -8937,12 +9022,12 @@ async function runGuiLocaleSmoke() {
           renderedDisplayDiagnostics },
         mcpResourceBrowser: { opened: localeResourceOpened, dialogLabelsEnglish: Boolean(localeResourceDialogLabels),
           listed: localeResourceListStatus === 'Loaded 1 resources.', externalLabelPreserved: localeResourceExternalLabelPreserved,
-          uriLabelEnglish: localeResourceUriStatus, read: localeResourceReadStatus === 'Resource loaded. Review its contents.',
+          uriLabelEnglish: localeResourceUriStatus, read: localeResourceReadStatus === expectedUiText['gui_resource_loaded_review_its_contents'],
           previewReadOnly: Boolean(localeResourcePreviewReadOnly), initialFocusCancel: localeResourceInitialFocusCancel,
           closeReturnedFocus: localeResourceClosedAndFocusReturned, focusDiagnostics: localeResourceFocusDiagnostics },
         mcpPromptBrowser: { opened: localePromptOpened, dialogLabelsEnglish: Boolean(localePromptDialogLabelsEnglish),
           listed: localePromptListStatus === 'Loaded 1 prompts.', externalLabelPreserved: localePromptExternalLabelPreserved,
-          schemaReadOnly: Boolean(localePromptSchemaReadOnly), read: localePromptReadStatus === 'Prompt loaded. Review its contents.',
+          schemaReadOnly: Boolean(localePromptSchemaReadOnly), read: localePromptReadStatus === expectedUiText['gui_prompt_loaded_review_its_contents'],
           previewReadOnly: Boolean(localePromptPreviewReadOnly), initialFocusClose: localePromptInitialFocusClose,
           closeReturnedFocus: localePromptClosedAndFocusReturned, focusDiagnostics: localePromptFocusDiagnostics },
         englishSessionFlagOperations, englishSessionFlagsPassed, archivedSessionsDialogClosed,
@@ -8958,7 +9043,10 @@ async function runGuiLocaleSmoke() {
     result.passed = result.passed && result.openApiEnglishWarning.passed;
     result.passed = result.passed && result.fileSaveCancelPreservedFile;
     if (!assessGuiOperationCoverage(result.operationCoverage)) {
-      throw new Error('English GUI operation records do not match their coverage summary.');
+      const unverified = (result.operationCoverage?.controls ?? []).filter((control) =>
+        !control.events.some((event) => ['click', 'input', 'change'].includes(event)) && !control.inspections.length)
+        .map(({ id, key, operationState }) => ({ id, key, operationState }));
+      throw new Error('English GUI operation records do not match their coverage summary. ' + JSON.stringify(unverified));
     }
     if (!result?.passed) {
       const failedChecks = Object.entries(result.localeOperations ?? {})
@@ -9254,14 +9342,15 @@ async function runGuiLocaleSmoke() {
     try {
       mainWindow.setSize(902, 604);
       mainWindow.webContents.setZoomFactor(2);
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await waitForGuiSmokeViewport(mainWindow);
       result.settingsTabLayout = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const expectedUiText = ${JSON.stringify(expectedUiText)};
         const panel = document.querySelector('#settings-panel');
         const toggle = document.querySelector('#settings-view-toggle');
         const close = document.querySelector('#settings-close');
         const focus = document.activeElement;
         const wasHidden = panel.hidden;
-        if (document.querySelector('#settings-tab-display')?.textContent.trim() !== 'Display settings') {
+        if (document.querySelector('#settings-tab-display')?.textContent.trim() !== expectedUiText['gui_settings_tab_display']) {
           throw new Error('English settings labels are unavailable for layout inspection.');
         }
         try {
@@ -9419,14 +9508,7 @@ async function start() {
     },
   });
   const webResearchHttpPort = createWebResearchHttpPort(isGuiSmokeMode() ? {
-    fetchImpl: async (url) => {
-      const delayed = new URL(url).searchParams.get('q') === 'Synthetic delayed GUI query';
-      if (delayed) await new Promise((resolve) => setTimeout(resolve, 450));
-      return new Response(JSON.stringify({ results: [
-        { title: delayed ? '遅延した古い検索結果' : '合成Web記事',
-          url: 'https://news.example.test/article', content: '合成検索概要', publishedDate: '2026-12-07' },
-      ] }), { status: 200, headers: { 'content-type': 'application/json' } });
-    },
+    fetchImpl: createGuiSmokeWebSearchFetch(),
     resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
     requestPinned: async (url) => ({ status: 200, contentType: 'text/html', finalUrl: url.href,
       body: '<title>合成ページ</title><p>合成ページ本文</p><script>実行禁止</script>' }),
@@ -10300,6 +10382,36 @@ async function start() {
     monotonicNow,
   });
   const resolveWorkspace = createSessionWorkspaceResolver({ root: projectRoot, fileSystem, paths });
+  const conversationAttachmentFilePort = createConversationAttachmentFilePort({
+    paths, createId: () => randomBytes(16).toString('hex'),
+    fileSystem: {
+      realpath: (target) => fsPromises.realpath(target), lstat: (target) => fsPromises.lstat(target),
+      readBytes: (target, limit) => fileSystem.readBytes(target, limit),
+      createDirectory: (target) => fileSystem.createDirectory(target),
+      writeBytesExclusive: (target, bytes) => fileSystem.writeBytesExclusive(target, bytes),
+      deleteFile: (target) => fileSystem.deleteFile(target), removeDirectory: (target) => fileSystem.removeDirectory(target),
+    },
+    showOpenDialog: async (parentWindow, options) => {
+      if (!isGuiSmokeMode()) return dialog.showOpenDialog(parentWindow, options);
+      const root = options.defaultPath;
+      const referenceName = process.argv.includes('--ataraxia-locale-smoke') ? 'reference-locale-smoke.md' : 'reference-smoke.md';
+      const fixtures = [[referenceName, Buffer.from('Synthetic explicitly selected reference document.')],
+        ['media-smoke.png', Buffer.from('89504e470d0a1a0a00000000', 'hex')],
+        ['media-smoke.wav', Buffer.from('RIFF0000WAVEfmt ', 'ascii')]];
+      const filePaths = [];
+      for (const [name, bytes] of fixtures) {
+        const target = nodePaths.join(root, name);
+        try { await fsPromises.writeFile(target, bytes, { flag: 'wx' }); }
+        catch (error) {
+          if (error?.code !== 'EEXIST') throw error;
+          const [info, existing] = await Promise.all([fsPromises.lstat(target), fsPromises.readFile(target)]);
+          if (!info.isFile() || info.isSymbolicLink() || !existing.equals(bytes)) throw error;
+        }
+        filePaths.push(target);
+      }
+      return { canceled: false, filePaths };
+    },
+  });
   const workspaceMediaFilePort = createWorkspaceMediaFilePort({
     paths,
     showOpenDialog: async (parentWindow, options) => {
@@ -10354,6 +10466,12 @@ async function start() {
     return { ...profile, api_server: modelSettingsApplication.getCompletionConfig().api_server };
   };
   const mediaToolsApplication = {
+    processAttachment: createAttachmentMediaProcessingApplication({
+      getSettings: modelSettingsApplication.getSettings,
+      sendCompletion: isGuiSmokeMode() ? async () => ({ choices: [{ finish_reason: 'stop',
+        message: { content: '合成画像caption' } }] }) : createCompletionHttpAdapter(),
+      transcribe: isGuiSmokeMode() ? async () => ({ text: '合成音声文字起こし' }) : createAudioTranscriptionHttpPort(),
+    }).process,
     caption: createImageCaptionApplication({
       getProfile: isGuiSmokeMode() ? async () => ({ ...(await mediaProfile()), protocol: 'openai-chat-completions',
         input_media_types: ['image'], model_id: 'synthetic-vision' }) : mediaProfile,
@@ -10580,7 +10698,7 @@ async function start() {
     executeWorkflow: (input, lockHeld) => {
       if (isGuiSmokeMode()) guiSmokeWorkflowExecutionCount += 1;
       return (lockHeld ? runSessionWorkflow.withExecutionLockHeld : runSessionWorkflow)({
-        ...input, config: modelSettingsApplication.getCompletionConfig(),
+        ...input, config: { ...modelSettingsApplication.getCompletionConfig(), core_workflow_enabled: appConfig.core_workflow_enabled !== false },
       });
     },
     getCommandApprovals: runSessionWorkflow.getCommandApprovals,
@@ -10786,6 +10904,9 @@ async function start() {
     mediaToolsApplication,
     workspaceMediaFilePort,
     workspaceReferenceFilePort,
+    conversationAttachmentFilePort,
+    getAttachmentMediaLimits: () => ({ maxMediaBytes: harnessSettings.workspace.max_media_bytes ?? 10_485_760,
+      maxTotalMediaBytes: harnessSettings.workspace.max_total_media_bytes ?? 20_971_520 }),
     koboldcppBuildSelectionApplication,
     koboldcppReleaseApplication,
     koboldcppProcessApplication,
@@ -10948,7 +11069,33 @@ async function start() {
       return;
     }
     if (resolveGuiSmokePresentation(process.argv) === 'hidden-smoke') {
+      const hiddenMeasurements = createGuiSmokeMeasurements();
+      const focusAudit = createGuiSmokeFocusAudit(mainWindow);
+      const assertHiddenFocus = () => {
+        const evidence = focusAudit.snapshot();
+        if (evidence.initiallyFocused || evidence.focusCount || mainWindow.isVisible()) {
+          throw new Error('非表示GUIがフォーカスまたは表示を取得しました。 ' + JSON.stringify(evidence));
+        }
+        return evidence;
+      };
       try {
+        const feature = resolveFocusedGuiFeature(process.argv);
+        if (feature) {
+          const result = await runFocusedGuiSmoke(feature, createFocusedGuiPort(mainWindow, {
+            verifyConfiguration: verifySmokeConfigurationPersisted,
+            getMediaEvidence: () => ({
+              captionPromptForwarded: guiSmokeImageCaptionRequest.includes('Synthetic GUI caption instruction'),
+              transcriptionLanguageForwarded: guiSmokeTranscriptionLanguage === 'ja',
+              chromiumWaveValidated: guiSmokeChromiumWaveValidated,
+            }),
+          }));
+          result.focusAudit = assertHiddenFocus();
+          console.log('ATARAXIA_FOCUSED_GUI_RESULT:' + JSON.stringify(result));
+          app.exit(0);
+          return;
+        }
+        hiddenMeasurements.mark('settings');
+        hiddenMeasurements.checkpoint('settings-controls');
 await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit.toString()})()`, true);
 
         console.log('ATARAXIA_HIDDEN_UI_STAGE:initial');
@@ -10981,11 +11128,13 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           await waitFor(() => find('settings-panel').hidden && !find('secondary-view').hidden);
           return { rendered, searchOperated, searchCleared, settingsLoaded: Boolean(settings), returned: true };
         })()`, true);
+        hiddenMeasurements.checkpoint('background');
         result.guiBackground = await mainWindow.webContents.executeJavaScript(`(${inspectGuiBackground.toString()})(true)`, true);
         if (!result.guiBackground.passed) throw new Error('Background UI smoke failed.');
         const shortcutsMenuItem = Menu.getApplicationMenu()?.getMenuItemById('keyboard-shortcuts');
         if (!shortcutsMenuItem?.click) throw new Error('Keyboard shortcuts menu item is not registered.');
         shortcutsMenuItem.click(shortcutsMenuItem, mainWindow, { trigger: 'gui-smoke' });
+        hiddenMeasurements.checkpoint('shortcuts');
         result.shortcutsDialog = await mainWindow.webContents.executeJavaScript(`(${inspectKeyboardShortcutsDialog.toString()})()`, true);
         result.modalTooltip = await mainWindow.webContents.executeJavaScript(`(${inspectModalTooltip.toString()})()`, true);
         result.sessionSearchTooltip = await mainWindow.webContents.executeJavaScript(`(${inspectSessionSearchTooltip.toString()})()`, true);
@@ -10993,6 +11142,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         if (!result.keyboardTooltipOperated?.passed) {
           throw new Error('Hidden keyboard tooltip failed: ' + JSON.stringify(result.keyboardTooltipOperated));
         }
+        hiddenMeasurements.checkpoint('view-transitions');
         result.viewTransitions = await mainWindow.webContents.executeJavaScript(
           `(${inspectGuiViewTransitions.toString()})()`, true);
         console.log('ATARAXIA_HIDDEN_UI_STAGE:settings-search');
@@ -11008,19 +11158,29 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
         })()`, true);
+        hiddenMeasurements.checkpoint('settings-drawers');
         result.settingsDrawers = await mainWindow.webContents.executeJavaScript(`(${inspectSettingsDrawers.toString()})((${assessSettingsDrawerStates.toString()}))`, true);
+        hiddenMeasurements.checkpoint('display-settings');
         result.displaySettings = await mainWindow.webContents.executeJavaScript(`(${inspectDisplaySettings.toString()})()`, true);
         result.commandPolicy = await mainWindow.webContents.executeJavaScript(`(${inspectCommandPolicy.toString()})()`, true);
+        hiddenMeasurements.checkpoint('configuration-operations');
         result.configurationOperations = await mainWindow.webContents.executeJavaScript(
           `(${inspectApplicationConfiguration.toString()})()`, true);
         result.configurationOperations.persisted = await verifySmokeConfigurationPersisted(mainWindow);
+        hiddenMeasurements.checkpoint('settings-search');
         result.settingsSearch = await mainWindow.webContents.executeJavaScript(settingsSearchSmokeScript, true);
+        if (!assessSettingsSearchSmoke(result.settingsSearch)) {
+          throw new Error('Hidden settings search failed: ' + describeSettingsSearchSmokeFailures(result.settingsSearch).join(', ')
+            + '; unreachable=' + JSON.stringify(result.settingsSearch.settingsSearchPlacements?.filter((item) => !item.reachable).map((item) => item.name))
+            + '; routes=' + JSON.stringify(result.settingsSearch.settingsSearchLabelRoutes?.filter((item) =>
+              !item.opened || !item.competingGroupClosed || item.keyboardTargetFocused === false).map((item) => item.name)));
+        }
         const searchZoomBounds = mainWindow.getBounds();
         const searchZoomFactor = mainWindow.webContents.getZoomFactor();
         try {
           mainWindow.setSize(902, 604);
           mainWindow.webContents.setZoomFactor(2);
-          await new Promise((resolve) => setTimeout(resolve, 120));
+          await waitForGuiSmokeViewport(mainWindow);
           result.settingsSearchStickyZoom = await mainWindow.webContents.executeJavaScript(
             `(${inspectSettingsSearchStickyNavigation.toString()})()`, true);
         } finally {
@@ -11033,6 +11193,9 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           if (motion.checked !== window.__ataraxiaHiddenPreviousMotion) motion.click();
           document.getElementById('settings-tab-model-connection').click();
         })()`, true);
+        hiddenMeasurements.checkpoint('model-controls');
+        await koboldcppProcessApplication.stop();
+        guiSmokeKoboldCppStartCount = 0;
         result.koboldcppLifecycle = await mainWindow.webContents.executeJavaScript(
           `(${inspectKoboldCppProcessLifecycle.toString()})()`, true);
         result.modelParameterMirror = await mainWindow.webContents.executeJavaScript(
@@ -11049,6 +11212,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
             document.querySelector('#settings-tab-model-connection').click();
             return (${inspectModelProfileManagement.toString()})();
           })()`, true);
+        hiddenMeasurements.checkpoint('mcp-settings');
         result.mcpToolApproval = await mainWindow.webContents.executeJavaScript(
           `(${inspectMcpToolApproval.toString()})()`, true);
         result.mcpBearer = await inspectMcpBearerPersistence(mainWindow, userDataRoot);
@@ -11058,6 +11222,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           result.mcpOAuthDisconnect.revocations = guiSmokeOAuthRevocationCount;
         }
         console.log('ATARAXIA_HIDDEN_UI_STAGE:settings-layout');
+        hiddenMeasurements.checkpoint('settings-layout');
         const settingsLayoutStartedAt = Date.now();
         result.settingsLayoutVariants = await inspectUnthrottledSettingsLayoutVariants(mainWindow);
         if (!assessSettingsLayoutVariants(result.settingsLayoutVariants)) {
@@ -11066,6 +11231,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         result.settingsLayoutElapsedMs = Date.now() - settingsLayoutStartedAt;
         console.log('ATARAXIA_HIDDEN_UI_STAGE:settings-layout-complete', result.settingsLayoutElapsedMs);
         await mainWindow.webContents.executeJavaScript("document.getElementById('settings-close').click()", true);
+        hiddenMeasurements.mark('project');
         result.projectCreateValidation = await mainWindow.webContents.executeJavaScript(
           `(${inspectProjectCreateValidation.toString()})()`, true);
         await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -11081,11 +11247,18 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           }
         })()`, true);
         Object.assign(result, await inspectProjectSearchSpacing(mainWindow));
-        result.projectLabelLayout = await mainWindow.webContents.executeJavaScript(`(${inspectProjectLabelLayout.toString()})()`, true);
-        if (!assessProjectLabelLayout(result.projectLabelLayout)) throw new Error('Hidden project label layout failed: ' + JSON.stringify(result.projectLabelLayout));
-        result.projectAccordion = await mainWindow.webContents.executeJavaScript(`(${inspectProjectAccordion.toString()})()`, true);
+        const projectLayoutAndAccordion = await mainWindow.webContents.executeJavaScript(`(() => {
+          const projectLabelLayout = (${inspectProjectLabelLayout.toString()})();
+          const assessLayout = ${assessProjectLabelLayout.toString()};
+          if (!assessLayout(projectLabelLayout)) throw new Error('Hidden project label layout failed: ' + JSON.stringify(projectLabelLayout));
+          const inspectAccordion = ${inspectProjectAccordion.toString()};
+          return { projectLabelLayout, projectAccordion: inspectAccordion() };
+        })()`, true);
+        Object.assign(result, projectLayoutAndAccordion);
         result.projectDuplicateRejected = await mainWindow.webContents.executeJavaScript(
           `(${inspectProjectDuplicateRejection.toString()})('HiddenSmoke')`, true);
+        hiddenMeasurements.mark('conversation');
+        hiddenMeasurements.checkpoint('conversation-exchange');
         result.conversationExchange = await mainWindow.webContents.executeJavaScript(`(async () => {
           const waitFor = async (predicate) => {
             const deadline = Date.now() + 20000;
@@ -11148,23 +11321,40 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           const conversation = await window.ataraxia.conversation.get('HiddenSmoke', sessionId);
           const persisted = conversation.entries.some((entry) => entry.kind === 'user_query' && entry.body === requestText
             && entry.response_candidates?.some((candidate) => candidate.response_text?.includes(answerText)));
+          const report = [...document.querySelectorAll('#conversation-entries > [data-entry-kind="assistant_report"]')].at(-1);
+          const workflow = report?.querySelector('.conversation-workflow-details');
+          const role = workflow?.querySelector('[data-workflow-role]');
+          const answerVisible = Boolean(report?.querySelector('[data-quote-primary-body]')?.checkVisibility());
+          const initiallyClosed = workflow?.open === false && Boolean(role) && !role.open;
+          workflow?.querySelector(':scope > summary')?.click();
+          const workflowOpened = workflow?.open === true;
+          role?.querySelector(':scope > summary')?.click();
+          const roleOpened = role?.open === true;
+          role?.querySelector(':scope > summary')?.click();
+          workflow?.querySelector(':scope > summary')?.click();
+          const restored = workflow?.open === false && role?.open === false;
+          const workflowDisclosure = { passed: answerVisible && initiallyClosed && workflowOpened && roleOpened && restored,
+            answerVisible, initiallyClosed, workflowOpened, roleOpened, restored };
           const promptInspection = await (${inspectPromptInspection.toString()})(requestText);
           if (!promptInspection.passed) throw new Error('Hidden prompt inspection failed: ' + JSON.stringify(promptInspection.details));
           return { ...inspect(requestText, answerText), persisted, draftCleared: input.value === '',
-            composerPassed: true, comparisonPassed: true, promptInspection, sessionId };
+            composerPassed: true, comparisonPassed: true, promptInspection, sessionId, workflowDisclosure };
         })()`, true);
+        hiddenMeasurements.checkpoint('conversation-follow-up');
         result.followUpInsertion = await mainWindow.webContents.executeJavaScript(
           `(${inspectFollowUpInsertion.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, "合成候補を選ぶ")`, true);
         if (!result.followUpInsertion.passed) throw new Error('Hidden follow-up insertion failed: '
           + JSON.stringify(result.followUpInsertion.details));
+        hiddenMeasurements.checkpoint('reporter-continuation');
         result.reporterContinuation = await mainWindow.webContents.executeJavaScript(
           `(${inspectReporterContinuation.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, "回答の続きを作成してください。")`, true);
         if (!result.reporterContinuation.passed) throw new Error('Hidden reporter continuation failed: '
           + JSON.stringify(result.reporterContinuation.details));
+        hiddenMeasurements.checkpoint('conversation-navigation');
         result.recentSessionsDisclosure = await mainWindow.webContents.executeJavaScript(
           `(${inspectRecentSessionsDisclosure.toString()})()`, true);
         result.supplementalOperations = await mainWindow.webContents.executeJavaScript(
-          `(${inspectGuiSupplementalOperations.toString()})()`, true);
+          `(${inspectGuiSupplementalOperations.toString()})(undefined, undefined, ${inspectPromptInspectionToggle.toString()})`, true);
         result.settingsNavigation = await mainWindow.webContents.executeJavaScript(
           `(${inspectGuiSettingsNavigation.toString()})()`, true);
         if (!assessGuiSettingsNavigation(result.settingsNavigation)) {
@@ -11180,18 +11370,21 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         try {
           await conversationApplication.restoreConversation('HiddenSmoke', hiddenPagingSession.id, {
             schema_version: 1, artifact_type: 'conversation',
-            entries: Array.from({ length: 105 }, (_, index) => ({ kind: 'user_query', body: `Synthetic page ${index}`,
+            entries: Array.from({ length: 101 }, (_, index) => ({ kind: 'user_query', body: `Synthetic page ${index}`,
               timestamp: '2026-01-01T00:00:00.000Z', response_candidates: [] })),
           });
+          hiddenMeasurements.checkpoint('conversation-paging');
           result.conversationPaging = await mainWindow.webContents.executeJavaScript(
             `(${inspectConversationPaging.toString()}) (${JSON.stringify(result.conversationExchange.sessionId)}, ${JSON.stringify(hiddenPagingSession.id)})`, true);
           if (!result.conversationPaging) throw new Error('Hidden conversation paging contract failed.');
         } finally {
           await sessionApplication.deleteSession('HiddenSmoke', hiddenPagingSession.id);
         }
+        hiddenMeasurements.checkpoint('contrast-and-targets');
         result.colorContrast = await mainWindow.webContents.executeJavaScript(
           `(${inspectGuiColorContrast.toString()})(${inspectGuiControlStateSamples.toString()})`, true);
         if (!assessGuiColorContrast(result.colorContrast)) throw new Error('Hidden color contrast contract failed: ' + JSON.stringify(summarizeGuiColorContrast(result.colorContrast)));
+        hiddenMeasurements.checkpoint('target-layout-audit');
         result.targetAudit = await mainWindow.webContents.executeJavaScript(`(async () => {
           const inspect = (${inspectGuiTargetView.toString()});
           const panel = document.querySelector('#settings-panel');
@@ -11208,6 +11401,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         if (!assessGuiTargetAudit(result.targetAudit)) {
           throw new Error('Hidden UI target audit failed: ' + JSON.stringify(result.targetAudit));
         }
+        hiddenMeasurements.checkpoint('accessibility-audit');
         result.accessibilityAudit = { mainView: await captureGuiAccessibilityAudit(mainWindow.webContents) };
         await mainWindow.webContents.executeJavaScript("document.querySelector('#settings-view-toggle').click(); true", true);
         try {
@@ -11219,6 +11413,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           throw new Error('Hidden UI accessibility audit failed: ' + JSON.stringify(result.accessibilityAudit));
         }
         console.log('ATARAXIA_HIDDEN_UI_STAGE:model-comparison');
+        hiddenMeasurements.checkpoint('conversation-content');
         const hiddenMarkdown = await mainWindow.webContents.executeJavaScript(
           `(${inspectConversationMarkdown.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${JSON.stringify(conversationMarkdownProbeText)})`, true);
         result.conversationMarkdown = { ...hiddenMarkdown, passed: assessConversationMarkdown(hiddenMarkdown) };
@@ -11230,30 +11425,34 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         result.conversationCopy = { ...hiddenCodeCopy,
           clipboardMatches: clipboardPort.readWrites().at(-2) === 'const answer = 42;',
           statusCopied: Boolean(hiddenStatusCopy) && clipboardPort.readText() === hiddenStatusCopy };
+        hiddenMeasurements.checkpoint('conversation-temporary');
         const hiddenTemporaryChat = await mainWindow.webContents.executeJavaScript(
           `(${inspectTemporaryChat.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
         result.temporaryChat = { ...hiddenTemporaryChat,
           passed: hiddenTemporaryChat.passed && guiSmokeTemporaryChatContextObserved };
+        hiddenMeasurements.checkpoint('conversation-translation');
         result.messageTranslation = await mainWindow.webContents.executeJavaScript(
           `(${inspectMessageTranslation.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, 'Synthetic GUI conversation request', '合成GUIスモークの最終回答')`, true);
         result.conversationContextVisibility = await mainWindow.webContents.executeJavaScript(
           `(${inspectConversationContextVisibility.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, 'Synthetic GUI conversation request', '合成GUIスモークの最終回答')`, true);
+        hiddenMeasurements.checkpoint('conversation-prompt');
         result.promptComponentEditor = await mainWindow.webContents.executeJavaScript(
           `(${inspectPromptComponentEditor.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
         result.responseRefinement = await mainWindow.webContents.executeJavaScript(
-          `(${inspectResponseRefinement.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
+          `(${inspectResponseRefinement.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${JSON.stringify(conversationCheckTranslations(interfaceLocale))})`, true);
         result.sessionSearchSyntax = await mainWindow.webContents.executeJavaScript(
           `(${inspectSessionSearchSyntax.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
+        hiddenMeasurements.checkpoint('conversation-import-export');
         const hiddenExportSession = (await sessionApplication.listSessions('HiddenSmoke'))
           .find((session) => session.id === result.conversationExchange.sessionId);
         if (!hiddenExportSession) throw new Error('Hidden export session is missing.');
         const hiddenExport = await mainWindow.webContents.executeJavaScript(
-          `(${inspectConversationExport.toString()})('HiddenSmoke', ${JSON.stringify(hiddenExportSession.id)}, ${JSON.stringify(hiddenExportSession.title)})`, true);
+          `(${inspectConversationExport.toString()})('HiddenSmoke', ${JSON.stringify(hiddenExportSession.id)}, ${JSON.stringify(hiddenExportSession.title)}, ...${JSON.stringify(conversationExportTranslations(interfaceLocale))})`, true);
         result.conversationExport = inspectSmokeConversationExportEvidence(hiddenExport, hiddenExportSession.id);
         result.conversationImports = await mainWindow.webContents.executeJavaScript(
           `(async () => {
             const { libreChatJsonSessionButton, libreChatJsonConversation, ...checks } =
-              await (${inspectConversationImports.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)});
+              await (${inspectConversationImports.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${JSON.stringify(resolveUiTranslationKeys(interfaceLocale, ['gui_conversation_import_completed'])[0])});
             return checks;
           })()`, true);
         result.relatedConversation = await mainWindow.webContents.executeJavaScript(
@@ -11261,9 +11460,10 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
             (${inspectSessionSummaryRoundTrip.toString()}))`, true);
         result.relatedConversation.passed &&= guiSmokeRelatedSearchCancellationStarted && guiSmokeRelatedSearchCancellationObserved;
         result.chatGptZipImport = await mainWindow.webContents.executeJavaScript(
-          `(${inspectChatGptZipImport.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
+          `(${inspectChatGptZipImport.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${JSON.stringify(resolveUiTranslationKeys(interfaceLocale, ['gui_conversation_import_completed'])[0])}, ${JSON.stringify(resolveUiTranslationKeys(interfaceLocale, ['gui_conversation_import_cancelled'])[0])})`, true);
+        hiddenMeasurements.checkpoint('conversation-model-comparison');
         const hiddenComparison = await mainWindow.webContents.executeJavaScript(
-          `(${inspectModelComparison.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
+          `(${inspectModelComparison.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${JSON.stringify(conversationCheckTranslations(interfaceLocale))})`, true);
         result.modelComparison = {
           candidatesSaved: hiddenComparison.modelComparisonCandidatesSaved,
           cancelPreservedState: hiddenComparison.modelComparisonCancelPreservedState,
@@ -11273,18 +11473,20 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         console.log('ATARAXIA_HIDDEN_UI_STAGE:model-comparison-complete', JSON.stringify({
           ...result.modelComparison, details: hiddenComparison.modelComparisonDetails,
         }));
+        hiddenMeasurements.checkpoint('conversation-zoom');
         const hiddenZoomBounds = mainWindow.getBounds();
         const hiddenZoomFactor = mainWindow.webContents.getZoomFactor();
         try {
           mainWindow.setSize(902, 604);
           mainWindow.webContents.setZoomFactor(2);
-          await new Promise((resolve) => setTimeout(resolve, 120));
+          await waitForGuiSmokeViewport(mainWindow);
           result.expandedComposerZoom = await mainWindow.webContents.executeJavaScript(
             `(${inspectExpandedComposerZoomLayout.toString()})()`, true);
         } finally {
           mainWindow.webContents.setZoomFactor(hiddenZoomFactor);
           mainWindow.setBounds(hiddenZoomBounds);
         }
+        hiddenMeasurements.checkpoint('conversation-edit-and-branch');
         result.queryEdit = await mainWindow.webContents.executeJavaScript(`(async () => {
           const result = await (${inspectConversationQueryEdit.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)});
           const { editQueryIndex, editQueryOriginalBody, editQueryReportsBefore, editQuerySaved, editQueryRestored } = result;
@@ -11295,12 +11497,12 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
             reportsUnchanged: JSON.stringify(reports) === JSON.stringify(editQueryReportsBefore) };
         })()`, true);
         result.regeneration = await mainWindow.webContents.executeJavaScript(
-          `(${inspectConversationRegeneration.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${result.queryEdit.index})`, true);
+          `(${inspectConversationRegeneration.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${result.queryEdit.index}, ${JSON.stringify(conversationCheckTranslations(interfaceLocale))})`, true);
         result.conversationBranch = await mainWindow.webContents.executeJavaScript(`(async () => {
           const sessionId = ${JSON.stringify(result.conversationExchange.sessionId)};
           const session = (await window.ataraxia.sessions.list('HiddenSmoke')).find((item) => item.id === sessionId);
           const result = await (${inspectConversationBranch.toString()})(
-            'HiddenSmoke', sessionId, 'Synthetic GUI conversation request', session.title);
+            'HiddenSmoke', sessionId, 'Synthetic GUI conversation request', session.title, ${JSON.stringify(conversationCheckTranslations(interfaceLocale))});
           return { branchCreated: result.branchCreated, originalSelectionRestored: result.originalSelectionRestored,
             branchSessionId: result.branchSessionId };
         })()`, true);
@@ -11320,6 +11522,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           `(${inspectKeyboardCommands.toString()})()`, true);
         result.emojiPicker = await mainWindow.webContents.executeJavaScript(
           `(${inspectEmojiPickerOperations.toString()})()`, true);
+        hiddenMeasurements.checkpoint('session-and-knowledge');
         result.sessionSummary = await mainWindow.webContents.executeJavaScript(
           `(${inspectSessionSummaryRoundTrip.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
         result.sessionManagement = await mainWindow.webContents.executeJavaScript(
@@ -11339,6 +11542,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
             if (!document.querySelector('#settings-panel').hidden) document.querySelector('#settings-close').click();
           }
         })()`, true);
+        hiddenMeasurements.checkpoint('conversation-features');
         result.projectRename = await mainWindow.webContents.executeJavaScript(
           `(${inspectProjectRename.toString()})('HiddenSmoke', ${JSON.stringify('HiddenSmokeRenamed'.padEnd(64, 'W'))}, (${inspectLongProjectLabel.toString()}))`, true);
         result.recreatedProjectControls = await mainWindow.webContents.executeJavaScript(
@@ -11346,6 +11550,8 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
             (${inspectSessionArchiveRoundTrip.toString()}), (${inspectSessionArchiveVisibility.toString()}))`, true);
         result.projectDeletion = await mainWindow.webContents.executeJavaScript(
           `(${inspectProjectDeletion.toString()})('HiddenSmoke', 'HiddenSmokeDisposable')`, true);
+        hiddenMeasurements.mark('integrations');
+        hiddenMeasurements.checkpoint('integration-settings');
         const openapiSettings = await mainWindow.webContents.executeJavaScript(
           `(${inspectOpenApiSettings.toString()})()`, true);
         const openapiIdentity = createHash('sha256')
@@ -11377,6 +11583,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         await mainWindow.webContents.executeJavaScript(`(() => {
           if (!document.querySelector('#settings-panel').hidden) document.querySelector('#settings-close').click();
         })()`, true);
+        hiddenMeasurements.mark('media');
         result.mediaTools = await mainWindow.webContents.executeJavaScript(
           `(${inspectMediaTools.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
         result.mediaTools.captionPromptForwarded = guiSmokeImageCaptionRequest.includes('Synthetic GUI caption instruction');
@@ -11391,9 +11598,12 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           && result.mediaTools.microphoneNotInserted && result.mediaTools.microphoneTranscriptShown
           && result.mediaTools.microphoneTranscriptNotInserted && result.mediaTools.microphoneTranscriptInserted
           && result.mediaTools.microphoneTranscriptDidNotSend && result.mediaTools.mediaResultDiscarded);
+        hiddenMeasurements.mark('audit');
+        hiddenMeasurements.checkpoint('capture-and-zoom');
         const image = await mainWindow.webContents.capturePage();
         result.captured = !image.isEmpty();
         result.zoomEvaluation = await inspectZoomLayout(mainWindow);
+        hiddenMeasurements.checkpoint('operation-coverage');
         const operationCoverage = await mainWindow.webContents.executeJavaScript(
           "window.__ataraxiaGuiSmokeOperationCoverage?.() ?? null", true);
         if (!assessGuiOperationCoverage(operationCoverage)) {
@@ -11412,129 +11622,173 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         }
         result.dialogAccessibilityAudit = { passed: true, dialogCount: result.dialogAccessibilityAudit.dialogs.length,
           confirmationCount: result.dialogAccessibilityAudit.confirmationDialogs.length };
-        if (!result.zoomEvaluation || !result.projectSearchSpacing || !result.matchingProjectSearchSpacing || !result.emptyProjectSearchSpacing
-            || !result.settingsSearchStickyZoom?.passed || !result.expandedComposerZoom?.close?.reachable || !result.expandedComposerZoom.focusReturned
-            || !result.expandedComposerZoom.draftRestored || result.expandedComposerZoom.zoomFactor !== 2
-            || !result.sessionSearchTooltip?.shown || !result.sessionSearchTooltip.restored || !result.keyboardTooltipOperated?.passed
-            || !result.modalTooltip?.modalTooltipTopLayer || !result.modalTooltip.modalTooltipRestored || !result.modalTooltip.dialogOperated
-            || !result.displaySettings?.changedAndRendered || !result.displaySettings.restoredAndRendered
-            || !result.recentSessionLimit?.passed || !result.commandPolicy?.passed || !result.configurationOperations?.passed || !result.configurationOperations.persisted || !assessProjectDuplicateRejection(result.projectDuplicateRejected)
-            || !result.modelParameterMirror?.passed || !result.modelParameterMirror.restored
-            || !result.modelPresetManagement?.passed
-            || !result.modelPresetImport?.passed
-            || !result.modelProfileManagement?.passed
-            || !result.mcpResourcePrompt?.passed
-            || !result.mcpToolApproval?.passed
-            || !result.mcpBearer?.passed || !result.mcpBearer.ciphertextNoPlaintext
-            || !result.mcpOAuthConnection?.passed || !result.mcpOAuthDisconnect?.passed
-            || result.mcpOAuthDisconnect.revocations !== 2
-            || !result.openapi?.passed
-            || !result.webResearch?.passed || !result.webResearch.persisted
-            || !result.mediaTools?.passed
-            || !Object.values(result.koboldcppLifecycle).every(Boolean)
-            || !result.projectDeletion?.renameCollisionRejected || !result.projectDeletion.cancelFocused
-            || !result.projectDeletion.cancelPreserved || !result.projectDeletion.deleted
-            || !result.projectDeletion.selectionRetained || !result.projectRename?.restored
-            || !result.projectRename.renameCancelled || !result.projectRename.selectionRetained
-            || !assessLongProjectLabel(result.projectRename.labelLayout)
-            || !result.conversationBranch?.branchCreated || !result.regeneration?.conversationQueryRegenerationOperation
-            || !result.queryEdit?.saved || !result.queryEdit.restored || !result.queryEdit.reportsUnchanged
-            || !result.sessionManagement?.renameOpened || !result.sessionManagement.renameInvalidRejected
-            || !assessLongSessionLabel(result.sessionManagement.longLabel)
-            || !result.sessionManagement.renameCancelled || !result.sessionManagement.renameSaved
-            || !result.sessionManagement.tagsCancelled || !result.sessionManagement.tagsInvalidRejected || !result.sessionManagement.tagsSaved
-            || !result.sessionManagement.statusSaved || !result.sessionManagement.prioritySaved || !result.sessionManagement.pinnedSaved
-            || !result.sessionManagement.unreadSaved || !result.sessionManagement.classificationRestored
-            || !result.sessionSummary || !result.sessionSummary.cancelPreserved || !result.sessionSummary.generatedUnsaved
-            || !result.sessionSummary.saved || !result.sessionSummary.restored
-            || !result.knowledgeNotes || !result.knowledgeNotes.cancelPreserved || !result.knowledgeNotes.invalidRejected
-            || !result.knowledgeNotes.imported || !result.knowledgeNotes.edited
-            || !result.knowledgeNotes.knowledgeEditPreviewShown || !result.knowledgeNotes.knowledgeNoteSavedInUi
-            || !result.knowledgeNotes.knowledgeWorldInfoPreviewShown || !result.knowledgeNotes.knowledgeWorldInfoPersisted
-            || !result.knowledgeNotes.knowledgeCharacterCardJsonPreviewShown || !result.knowledgeNotes.knowledgeCharacterCardJsonCancelPreserved
-            || !result.knowledgeNotes.knowledgeCharacterCardJsonPersisted || !result.knowledgeNotes.knowledgePdfPreviewShown
-            || !result.knowledgeNotes.knowledgePdfPersisted || !result.knowledgeNotes.knowledgeCharacterBookPreviewShown
-            || !result.knowledgeNotes.knowledgeCharacterBookPersisted
-            || !result.quickRequests?.importPreviewShown || !result.quickRequests.importPreviewCancelled
-            || !result.quickRequests.quickRequestPersisted
-            || !result.sessionSnapshot || !result.sessionSnapshot.createdAndRendered || !result.sessionSnapshot.restoreConfirmationShown
-            || !result.sessionSnapshot.restoreCancelPreservedConversation || !result.sessionSnapshot.restoreConfirmationReopened
-            || !result.sessionSnapshot.restoreDialogClosed || !result.sessionSnapshot.restoreStatusMatches || !result.sessionSnapshot.restoreEntriesMatch
-            || !result.sessionSnapshot.restoredAndRendered || !result.sessionSnapshot.deleteConfirmationShown || !result.sessionSnapshot.deletedAndRendered
-            || !result.sessionSnapshot.sessionSnapshotCleanup?.disabledMatchesStorage || !result.sessionSnapshot.dialogClosed
-            || !result.sessionManagement.deleteCancelFocused || !result.sessionManagement.deleteCancelled || !result.sessionManagement.deleted
-            || !result.sessionArchive?.activeListHasNoArchivedSession || !result.sessionArchive.archiveSectionShowsSession || !result.sessionArchive.restored
-            || !result.sessionArchive.archivedSessionSearchable || !result.sessionArchive.classificationPreserved || !result.sessionArchive.archiveDialogClosed
-            || !result.conversationExchange?.requestRendered || !result.conversationExchange.answerRendered
-            || !result.conversationExchange.requestAligned || !result.conversationExchange.requestTextLeftAligned
-            || !result.conversationExchange.answerAligned || !result.conversationExchange.ordered
-            || !result.conversationExchange.persisted || !result.conversationExchange.draftCleared
-            || !result.conversationExchange.composerPassed || !result.conversationExchange.comparisonPassed
-            || !result.shortcutsDialog || !result.projectAccordion || result.recreatedProjectControls !== true
-            || !result.projectCreateValidation.invalidProjectCreateRejected || !result.projectCreateValidation.projectCreateDialogClosed
-            || ![result.keyboardCommands.settingsOpened, result.keyboardCommands.conversationOpened, result.keyboardCommands.searchFocused,
+        const failedHiddenChecks = findFailedGuiSmokeChecks([
+          ['zoomEvaluation-0', () => !result.zoomEvaluation],
+          ['projectSearchSpacing-1', () => !result.projectSearchSpacing],
+          ['matchingProjectSearchSpacing-2', () => !result.matchingProjectSearchSpacing],
+          ['emptyProjectSearchSpacing-3', () => !result.emptyProjectSearchSpacing],
+          ['settingsSearchStickyZoom-4', () => !result.settingsSearchStickyZoom?.passed],
+          ['expandedComposerZoom-5', () => !result.expandedComposerZoom?.close?.reachable],
+          ['expandedComposerZoom-6', () => !result.expandedComposerZoom.focusReturned],
+          ['expandedComposerZoom-7', () => !result.expandedComposerZoom.draftRestored],
+          ['expandedComposerZoom-8', () => result.expandedComposerZoom.zoomFactor !== 2],
+          ['sessionSearchTooltip-9', () => !result.sessionSearchTooltip?.shown],
+          ['sessionSearchTooltip-10', () => !result.sessionSearchTooltip.restored],
+          ['keyboardTooltipOperated-11', () => !result.keyboardTooltipOperated?.passed],
+          ['modalTooltip-12', () => !result.modalTooltip?.modalTooltipTopLayer],
+          ['modalTooltip-13', () => !result.modalTooltip.modalTooltipRestored],
+          ['modalTooltip-14', () => !result.modalTooltip.dialogOperated],
+          ['displaySettings-15', () => !result.displaySettings?.changedAndRendered],
+          ['displaySettings-16', () => !result.displaySettings.restoredAndRendered],
+          ['recentSessionLimit-17', () => !result.recentSessionLimit?.passed],
+          ['commandPolicy-18', () => !result.commandPolicy?.passed],
+          ['configurationOperations-19', () => !result.configurationOperations?.passed],
+          ['configurationOperations-20', () => !result.configurationOperations.persisted],
+          ['projectDuplicateRejected-21', () => !assessProjectDuplicateRejection(result.projectDuplicateRejected)],
+          ['modelParameterMirror-22', () => !result.modelParameterMirror?.passed],
+          ['modelParameterMirror-23', () => !result.modelParameterMirror.restored],
+          ['modelPresetManagement-24', () => !result.modelPresetManagement?.passed],
+          ['modelPresetImport-25', () => !result.modelPresetImport?.passed],
+          ['modelProfileManagement-26', () => !result.modelProfileManagement?.passed],
+          ['mcpResourcePrompt-27', () => !result.mcpResourcePrompt?.passed],
+          ['mcpToolApproval-28', () => !result.mcpToolApproval?.passed],
+          ['mcpBearer-29', () => !result.mcpBearer?.passed],
+          ['mcpBearer-30', () => !result.mcpBearer.ciphertextNoPlaintext],
+          ['mcpOAuthConnection-31', () => !result.mcpOAuthConnection?.passed],
+          ['mcpOAuthDisconnect-32', () => !result.mcpOAuthDisconnect?.passed],
+          ['mcpOAuthDisconnect-33', () => result.mcpOAuthDisconnect.revocations !== 2],
+          ['openapi-34', () => !result.openapi?.passed],
+          ['webResearch-35', () => !result.webResearch?.passed],
+          ['webResearch-36', () => !result.webResearch.persisted],
+          ['mediaTools-37', () => !result.mediaTools?.passed],
+          ['koboldcppLifecycle-38', () => !Object.values(result.koboldcppLifecycle).every(Boolean)],
+          ['projectDeletion-39', () => !result.projectDeletion?.renameCollisionRejected],
+          ['projectDeletion-40', () => !result.projectDeletion.cancelFocused],
+          ['projectDeletion-41', () => !result.projectDeletion.cancelPreserved],
+          ['projectDeletion-42', () => !result.projectDeletion.deleted],
+          ['projectDeletion-43', () => !result.projectDeletion.selectionRetained],
+          ['projectRename-44', () => !result.projectRename?.restored],
+          ['projectRename-45', () => !result.projectRename.renameCancelled],
+          ['projectRename-46', () => !result.projectRename.selectionRetained],
+          ['projectRename-47', () => !assessLongProjectLabel(result.projectRename.labelLayout)],
+          ['conversationBranch-48', () => !result.conversationBranch?.branchCreated],
+          ['regeneration-49', () => !result.regeneration?.conversationQueryRegenerationOperation],
+          ['queryEdit-50', () => !result.queryEdit?.saved],
+          ['queryEdit-51', () => !result.queryEdit.restored],
+          ['queryEdit-52', () => !result.queryEdit.reportsUnchanged],
+          ['sessionManagement-53', () => !result.sessionManagement?.renameOpened],
+          ['sessionManagement-54', () => !result.sessionManagement.renameInvalidRejected],
+          ['sessionManagement-55', () => !assessLongSessionLabel(result.sessionManagement.longLabel)],
+          ['sessionManagement-56', () => !result.sessionManagement.renameCancelled],
+          ['sessionManagement-57', () => !result.sessionManagement.renameSaved],
+          ['sessionManagement-58', () => !result.sessionManagement.tagsCancelled],
+          ['sessionManagement-59', () => !result.sessionManagement.tagsInvalidRejected],
+          ['sessionManagement-60', () => !result.sessionManagement.tagsSaved],
+          ['sessionManagement-61', () => !result.sessionManagement.statusSaved],
+          ['sessionManagement-62', () => !result.sessionManagement.prioritySaved],
+          ['sessionManagement-63', () => !result.sessionManagement.pinnedSaved],
+          ['sessionManagement-64', () => !result.sessionManagement.unreadSaved],
+          ['sessionManagement-65', () => !result.sessionManagement.classificationRestored],
+          ['sessionSummary-66', () => !result.sessionSummary],
+          ['sessionSummary-67', () => !result.sessionSummary.cancelPreserved],
+          ['sessionSummary-68', () => !result.sessionSummary.generatedUnsaved],
+          ['sessionSummary-69', () => !result.sessionSummary.saved],
+          ['sessionSummary-70', () => !result.sessionSummary.restored],
+          ['knowledgeNotes-71', () => !result.knowledgeNotes],
+          ['knowledgeNotes-72', () => !result.knowledgeNotes.cancelPreserved],
+          ['knowledgeNotes-73', () => !result.knowledgeNotes.invalidRejected],
+          ['knowledgeNotes-74', () => !result.knowledgeNotes.imported],
+          ['knowledgeNotes-75', () => !result.knowledgeNotes.edited],
+          ['knowledgeNotes-76', () => !result.knowledgeNotes.knowledgeEditPreviewShown],
+          ['knowledgeNotes-77', () => !result.knowledgeNotes.knowledgeNoteSavedInUi],
+          ['knowledgeNotes-78', () => !result.knowledgeNotes.knowledgeWorldInfoPreviewShown],
+          ['knowledgeNotes-79', () => !result.knowledgeNotes.knowledgeWorldInfoPersisted],
+          ['knowledgeNotes-80', () => !result.knowledgeNotes.knowledgeCharacterCardJsonPreviewShown],
+          ['knowledgeNotes-81', () => !result.knowledgeNotes.knowledgeCharacterCardJsonCancelPreserved],
+          ['knowledgeNotes-82', () => !result.knowledgeNotes.knowledgeCharacterCardJsonPersisted],
+          ['knowledgeNotes-83', () => !result.knowledgeNotes.knowledgePdfPreviewShown],
+          ['knowledgeNotes-84', () => !result.knowledgeNotes.knowledgePdfPersisted],
+          ['knowledgeNotes-85', () => !result.knowledgeNotes.knowledgeCharacterBookPreviewShown],
+          ['knowledgeNotes-86', () => !result.knowledgeNotes.knowledgeCharacterBookPersisted],
+          ['quickRequests-87', () => !result.quickRequests?.importPreviewShown],
+          ['quickRequests-88', () => !result.quickRequests.importPreviewCancelled],
+          ['quickRequests-89', () => !result.quickRequests.quickRequestPersisted],
+          ['sessionSnapshot-90', () => !result.sessionSnapshot],
+          ['sessionSnapshot-91', () => !result.sessionSnapshot.createdAndRendered],
+          ['sessionSnapshot-92', () => !result.sessionSnapshot.restoreConfirmationShown],
+          ['sessionSnapshot-93', () => !result.sessionSnapshot.restoreCancelPreservedConversation],
+          ['sessionSnapshot-94', () => !result.sessionSnapshot.restoreConfirmationReopened],
+          ['sessionSnapshot-95', () => !result.sessionSnapshot.restoreDialogClosed],
+          ['sessionSnapshot-96', () => !result.sessionSnapshot.restoreStatusMatches],
+          ['sessionSnapshot-97', () => !result.sessionSnapshot.restoreEntriesMatch],
+          ['sessionSnapshot-98', () => !result.sessionSnapshot.restoredAndRendered],
+          ['sessionSnapshot-99', () => !result.sessionSnapshot.deleteConfirmationShown],
+          ['sessionSnapshot-100', () => !result.sessionSnapshot.deletedAndRendered],
+          ['sessionSnapshot-101', () => !result.sessionSnapshot.sessionSnapshotCleanup?.disabledMatchesStorage],
+          ['sessionSnapshot-102', () => !result.sessionSnapshot.dialogClosed],
+          ['sessionManagement-103', () => !result.sessionManagement.deleteCancelFocused],
+          ['sessionManagement-104', () => !result.sessionManagement.deleteCancelled],
+          ['sessionManagement-105', () => !result.sessionManagement.deleted],
+          ['sessionArchive-106', () => !result.sessionArchive?.activeListHasNoArchivedSession],
+          ['sessionArchive-107', () => !result.sessionArchive.archiveSectionShowsSession],
+          ['sessionArchive-108', () => !result.sessionArchive.restored],
+          ['sessionArchive-109', () => !result.sessionArchive.archivedSessionSearchable],
+          ['sessionArchive-110', () => !result.sessionArchive.classificationPreserved],
+          ['sessionArchive-111', () => !result.sessionArchive.archiveDialogClosed],
+          ['conversationExchange-112', () => !result.conversationExchange?.requestRendered],
+          ['conversationExchange-113', () => !result.conversationExchange.answerRendered],
+          ['conversationExchange-114', () => !result.conversationExchange.requestAligned],
+          ['conversationExchange-115', () => !result.conversationExchange.requestTextLeftAligned],
+          ['conversationExchange-116', () => !result.conversationExchange.answerAligned],
+          ['conversationExchange-117', () => !result.conversationExchange.ordered],
+          ['conversationExchange-118', () => !result.conversationExchange.persisted],
+          ['conversationExchange-119', () => !result.conversationExchange.draftCleared],
+          ['conversationExchange-120', () => !result.conversationExchange.composerPassed],
+          ['conversationExchange-121', () => !result.conversationExchange.comparisonPassed],
+          ['shortcutsDialog-122', () => !result.shortcutsDialog],
+          ['projectAccordion-123', () => !result.projectAccordion],
+          ['recreatedProjectControls-124', () => result.recreatedProjectControls !== true],
+          ['projectCreateValidation-125', () => !result.projectCreateValidation.invalidProjectCreateRejected],
+          ['projectCreateValidation-126', () => !result.projectCreateValidation.projectCreateDialogClosed],
+          ['keyboardCommands-127', () => ![result.keyboardCommands.settingsOpened, result.keyboardCommands.conversationOpened, result.keyboardCommands.searchFocused,
               result.keyboardCommands.requestFocused, result.keyboardCommands.boldApplied, result.keyboardCommands.inlineApplied,
-              result.keyboardCommands.ctrlEnterSubmitted].every(Boolean)
-            || !assessEmojiPickerOperations(result.emojiPicker)
-            || result.recentSessionsDisclosure !== true
-            || !result.viewTransitions?.viewControlRelationshipValid
-            || !result.viewTransitions?.viewTransitionFocusValid || !result.viewTransitions?.viewRestored
-            || !result.settingsDrawers.settingsDrawersOperated || !assessSettingsSearchSmoke(result.settingsSearch) || !result.rendered || !result.searchOperated || !result.searchCleared || !result.captured
-            || !result.settingsLoaded || !result.returned || mainWindow.isVisible()) {
-          throw new Error('Hidden UI smoke contract failed: ' + JSON.stringify({
-            expandedComposerZoom: result.expandedComposerZoom,
-            displaySettings: result.displaySettings,
-            modalTooltip: result.modalTooltip,
-            sessionSearchTooltip: result.sessionSearchTooltip && { shown: result.sessionSearchTooltip.shown, restored: result.sessionSearchTooltip.restored },
-            keyboardTooltipOperated: result.keyboardTooltipOperated,
-            settingsSearchStickyZoom: result.settingsSearchStickyZoom,
-            searchFailures: describeSettingsSearchSmokeFailures(result.settingsSearch),
-            viewTransitions: result.viewTransitions,
-            settingsDrawers: result.settingsDrawers,
-            koboldcppLifecycle: result.koboldcppLifecycle,
-            modelParameterMirror: result.modelParameterMirror,
-            modelPresetManagement: result.modelPresetManagement,
-            modelPresetImport: result.modelPresetImport,
-            modelProfileManagement: result.modelProfileManagement,
-            mcpResourcePrompt: result.mcpResourcePrompt,
-            mcpToolApproval: result.mcpToolApproval,
-            mcpBearer: result.mcpBearer,
-            mcpOAuthConnection: result.mcpOAuthConnection,
-            mcpOAuthDisconnect: result.mcpOAuthDisconnect,
-            openapi: result.openapi,
-            webResearch: result.webResearch,
-            mediaTools: result.mediaTools,
-            conversationExchange: result.conversationExchange,
-            sessionArchive: result.sessionArchive,
-            sessionManagement: result.sessionManagement,
-            sessionSummary: result.sessionSummary,
-            knowledgeNotes: result.knowledgeNotes,
-            quickRequests: result.quickRequests,
-            sessionSnapshot: result.sessionSnapshot,
-            projectRename: result.projectRename,
-            projectDeletion: result.projectDeletion,
-            queryEdit: result.queryEdit,
-            conversationBranch: result.conversationBranch,
-            regenerationPassed: result.regeneration?.conversationQueryRegenerationOperation,
-            unreachable: result.settingsSearch?.settingsSearchPlacements?.filter((entry) => !entry.reachable).map(({ name, rect }) => ({ name, rect })),
-            rendered: result.rendered, searchOperated: result.searchOperated, searchCleared: result.searchCleared,
-            captured: result.captured, settingsLoaded: result.settingsLoaded, returned: result.returned,
-            visible: mainWindow.isVisible(),
-          }));
+              result.keyboardCommands.ctrlEnterSubmitted].every(Boolean)],
+          ['emojiPicker-128', () => !assessEmojiPickerOperations(result.emojiPicker)],
+          ['recentSessionsDisclosure-129', () => result.recentSessionsDisclosure !== true],
+          ['viewTransitions-130', () => !result.viewTransitions?.viewControlRelationshipValid],
+          ['viewTransitions-131', () => !result.viewTransitions?.viewTransitionFocusValid],
+          ['viewTransitions-132', () => !result.viewTransitions?.viewRestored],
+          ['settingsDrawers-133', () => !result.settingsDrawers.settingsDrawersOperated],
+          ['settingsSearch-134', () => !assessSettingsSearchSmoke(result.settingsSearch)],
+          ['rendered-135', () => !result.rendered],
+          ['searchOperated-136', () => !result.searchOperated],
+          ['searchCleared-137', () => !result.searchCleared],
+          ['captured-138', () => !result.captured],
+          ['settingsLoaded-139', () => !result.settingsLoaded],
+          ['returned-140', () => !result.returned],
+          ['window-141', () => mainWindow.isVisible()]
+        ]);
+        if (failedHiddenChecks.length) {
+          throw new Error('Hidden UI smoke contract failed: ' + failedHiddenChecks.join(', '));
         }
+        result.focusAudit = assertHiddenFocus();
+        result.stageTimings = hiddenMeasurements.finish();
+        result.detailTimings = hiddenMeasurements.detailSnapshot();
         console.log('ATARAXIA_HIDDEN_UI_RESULT:' + JSON.stringify(result));
         app.exit(0);
       } catch (error) {
+        console.error('ATARAXIA_HIDDEN_UI_TIMING:' + JSON.stringify(hiddenMeasurements.finish()));
+        console.error('ATARAXIA_HIDDEN_UI_DETAILS:' + JSON.stringify(hiddenMeasurements.detailSnapshot()));
         console.error('Hidden UI smoke failed:', error?.stack ?? error?.message ?? 'unknown');
         app.exit(1);
-      }
+      } finally { focusAudit.dispose(); }
       return;
     }
     guiSmokeWindowController = createGuiSmokeWindowController(mainWindow, guiSmoke);
     if (guiSmoke && typeof mainWindow.showInactive === 'function') mainWindow.showInactive();
     else mainWindow.show();
     logger.write('main-window-visible');
-    if (guiSmoke) void runGuiSmoke({ harnessSettingsPath,
+    if (guiSmoke) void runGuiSmoke({ harnessSettingsPath, uiMessages: interfaceLocale,
       setSyntheticDefaultProject: (name) => configurationSettings.set('project_name', name),
       getExecutionData: sessionExecutionStore.getExecutionData,
       setSyntheticSystemAppearance: (isDark) => {

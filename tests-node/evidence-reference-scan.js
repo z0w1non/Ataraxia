@@ -1,3 +1,11 @@
+export async function collectEvidenceReferencesLazily(evidenceNames, listSources, operations) {
+  if (!Array.isArray(evidenceNames) || typeof listSources !== 'function') {
+    throw new TypeError('証跡一覧と参照元の列挙が必要です。');
+  }
+  if (!evidenceNames.length) return new Set();
+  return collectEvidenceReferences(await listSources(), evidenceNames, operations);
+}
+
 export async function collectEvidenceReferences(sourcePaths, evidenceNames, {
   inspect, read, concurrency = 24,
 } = {}) {

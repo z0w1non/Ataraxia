@@ -17,7 +17,6 @@ import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { assessWindowsStandardUserToken } from './electron/windows-standard-user-attestation.js';
 import { readUiSourceFingerprint } from '../scripts/audit-ui-design.js';
 import { assessHiddenEnglishSettingsLayout } from '../src/electron/gui-smoke-settings-tab-layout.js';
-import { assessLegacyNamedControlEvidence, assessQueueDisplayCheck, collectLegacyBehaviorChecks } from './test-infrastructure/legacy-named-control-evidence.js';
 
 const require = createRequire(import.meta.url);
 const nodePaths = createNodePathAdapter().pathApi;
@@ -315,12 +314,17 @@ try {
   localeChild.stdout.setEncoding('utf8').on('data', (chunk) => { localeStdout = appendElectronSmokeOutput(localeStdout, chunk); });
   localeChild.stderr.setEncoding('utf8').on('data', (chunk) => { localeStderr = (localeStderr + chunk).slice(-32768); });
   const localeExit = await new Promise((resolve, reject) => {
+    let localeTimedOut = false;
     const timeout = setTimeout(() => {
+      localeTimedOut = true;
+      const localeStages = localeStdout.split(/\r?\n/u).filter((line) => line.startsWith('GUI locale stage:')).slice(-12);
+      process.stderr.write('English locale stages: ' + (localeStages.join(' | ') || '段階記録なし') + '\n');
       localeChild.kill();
-      reject(new Error(`Electron English locale smoke exceeded 75 seconds.\nstdout:\n${localeStdout}\nstderr:\n${localeStderr}`));
+      void readFile(path.join(userDataDirectory, 'logs', 'ataraxia-startup.jsonl'), 'utf8')
+        .catch(() => '').then((log) => reject(new Error(`Electron English locale smoke exceeded 75 seconds.\nstdout:\n${localeStdout}\nstderr:\n${localeStderr}\nstages:\n${log.split(/\r?\n/u).filter((line) => line.includes('gui-locale-smoke-stage')).slice(-12).join('\n')}`)));
     }, 75000);
-    localeChild.once('error', (error) => { clearTimeout(timeout); reject(error); });
-    localeChild.once('exit', (code, signal) => { clearTimeout(timeout); resolve({ code, signal }); });
+    localeChild.once('error', (error) => { if (localeTimedOut) return; clearTimeout(timeout); reject(error); });
+    localeChild.once('exit', (code, signal) => { if (localeTimedOut) return; clearTimeout(timeout); resolve({ code, signal }); });
   });
   if (localeExit.code !== 0 || localeExit.signal) {
     throw new Error(`Electron English locale smoke failed (exit=${localeExit.code}, signal=${localeExit.signal ?? 'none'}).\n${localeStdout}\n${localeStderr}`);
@@ -606,28 +610,18 @@ try {
         ?? crossLocaleCoverage?.unoperatedUnkeyedControlCount ?? 'unknown'}, ambiguous=${crossLocaleCoverage?.ambiguousStableKeyCount ?? 'unknown'}.`);
     }
   }
+  const uiSourceFingerprintEnd = await readUiSourceFingerprint(repositoryRoot);
+  if (uiSourceFingerprintEnd !== uiSourceFingerprintStart) {
+    const changedSource = new Error('GUI source changed during smoke execution; evidence must be collected again.');
+    failure = failure ? new AggregateError([failure, changedSource], changedSource.message) : changedSource;
+  }
   await mkdir(evidenceDirectory, { recursive: true });
   const evidencePath = path.join(evidenceDirectory, `electron-gui-smoke-${new Date().toISOString().replaceAll(':', '-')}-${ownerId}.json`);
-  const legacyInventory = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node', 'fixtures', 'legacy-wpf-named-controls.json'), 'utf8'));
-  const legacyDisplayChecks = { requestQueue: assessQueueDisplayCheck(result) };
-  const legacyBehaviorChecks = collectLegacyBehaviorChecks(result);
-  const legacyNamedControlEvidence = result ? assessLegacyNamedControlEvidence(legacyInventory,
-    result.operationCoverage?.controls ?? [], result.englishLocaleSmoke?.operationCoverage?.controls ?? [],
-    legacyDisplayChecks, legacyBehaviorChecks) : null;
-  const legacyControlOperationSamples = result ? Object.fromEntries([
-    ['main', result.operationCoverage?.controls ?? []],
-    ['english', result.englishLocaleSmoke?.operationCoverage?.controls ?? []],
-  ].map(([locale, controls]) => [locale, controls.filter((control) => typeof control.stableKey === 'string')
-    .map(({ stableKey, events, inspections, operationState }) => ({ stableKey, events, inspections, operationState }))])) : null;
-  await writeFile(evidencePath, `${JSON.stringify({
-    legacyNamedControlEvidence,
-    legacyDisplayChecks,
-    legacyBehaviorChecks,
-    legacyControlOperationSamples,
+  const evidenceReport = {
     schemaVersion: 1,
     uiEvidenceOrigin: path.resolve(smokeAppRoot) === repositoryRoot ? 'source' : 'packaged',
     uiSourceFingerprintStart,
-    uiSourceFingerprintEnd: await readUiSourceFingerprint(repositoryRoot),
+    uiSourceFingerprintEnd,
     settingsInteractionEvidence,
     generatedAt: new Date().toISOString(),
     passed: !failure && result?.result === 'pass' && coldStartResult?.coldStartSavedModelVerified === true
@@ -712,6 +706,7 @@ try {
       windowVisible: result.visible,
       layoutPreviewPaths,
       layoutSamples: result.layoutSamples,
+      sharedHoverLayouts: result.sharedHoverLayouts,
       longProjectLabelLayout: result.longProjectLabelLayout,
       longSessionLabel: result.longSessionLabel,
       settingsTabLayout: result.settingsTabLayout,
@@ -995,7 +990,7 @@ try {
       responseCandidateFavoriteSaved: result.responseCandidateFavoriteSaved,
       responseCandidateFavoriteFocusReturned: result.responseCandidateFavoriteFocusReturned,
       roleResultsRendered: result.roleResultsRendered,
-      conversationLatestRoleOnlyExpanded: result.conversationLatestRoleOnlyExpanded,
+      conversationWorkflowCollapsed: result.conversationWorkflowCollapsed,
       importedSessionSelectedAndRendered: result.importedSessionSelectedAndRendered,
       conversationRendered: result.conversationRendered,
       expandedComposerOperation: result.expandedComposerOperation,
@@ -1017,7 +1012,9 @@ try {
     childStderr,
     startupLog,
     chromiumLog,
-  }, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+  };
+  const evidenceSource = `${JSON.stringify(evidenceReport, null, 2)}\n`;
+  await writeFile(evidencePath, evidenceSource, { encoding: 'utf8', flag: 'wx' });
   if (!failure && result?.result === 'pass' && temporaryDataCleanup && customConfigLoaded && defaultConfigUntouched
       && startupFailureLogged) {
     result.startupFailureLogged = startupFailureLogged;
@@ -1044,6 +1041,7 @@ try {
     if (summary.projectSessionRowHover !== true) {
       throw new Error(`GUI smoke row hover gate failed: ${JSON.stringify(result.projectSessionRowHoverDetails ?? null)}`);
     }
+    if (summary.sharedHoverLayouts !== true) throw new Error('Shared hover layout evidence is incomplete.');
     if (summary.conversationQuoteInsertion !== true) {
       throw new Error(`GUI smoke conversation quote gate failed: ${JSON.stringify({
         passed: result.conversationQuotePassed === true,
@@ -1058,6 +1056,12 @@ try {
     summary.defaultConfigUntouched = defaultConfigUntouched;
     const consoleSummary = process.env.ATARAXIA_STREAM_GUI_SMOKE_TRACE === '1'
       ? summary : createGuiSmokeConsoleSummary(summary);
+    if (process.env.ATARAXIA_SAVE_UI_RENDER_EVIDENCE === '1') {
+      const { assessUiRenderEvidence, saveUiRenderEvidence } = await import('../scripts/audit-ui-render-evidence.js');
+      assessUiRenderEvidence(evidenceReport, uiSourceFingerprintEnd);
+      const saved = await saveUiRenderEvidence(evidenceReport, evidenceSource, repositoryRoot);
+      console.log(`UI_RENDER_EVIDENCE:${saved}`);
+    }
     console.log(`PASS: ${JSON.stringify(consoleSummary)}`);
     if (process.env.ATARAXIA_STREAM_GUI_SMOKE_TRACE === '1') {
       console.log(`PROFILE_LAYOUT: ${JSON.stringify(summary.modelProfileEndpointFields)}`);

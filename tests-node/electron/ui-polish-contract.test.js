@@ -68,7 +68,7 @@ test('会話見出しを外し、未選択時は選択後の操作と表示を�
   const groupStart = html.indexOf(groupTag);
   assert.equal(groupStart, html.indexOf('<div id="conversation-session-controls"', headerEnd));
   const group = html.slice(groupStart, html.indexOf('id="settings-panel"'));
-  for (const id of ['workflow-status', 'temporary-chat-open', 'conversation-entries', 'conversation-form', 'session-summary-dialog']) {
+  for (const id of ['workflow-status', 'conversation-entries', 'conversation-form', 'session-summary-dialog']) {
     assert.ok(group.includes(`id="${id}"`), `${id}を同じグループへ入れてください`);
   }
   assert.ok(/selectedSession\s*=\s*undefined;[\s\S]{0,220}conversationSessionControls\.hidden\s*=\s*true/u.test(renderer));
@@ -226,7 +226,7 @@ test('モーダル内のツールチップは最上位レイヤーに表示し�
 test('設定、モデルファイル選択、一覧更新の操作は既存SVGを使うアイコンボタンにする', () => {
   for (const [id, icon] of [['settings-view-toggle', 'settings'], ['koboldcpp-model-file-select', 'dialog-file'],
     ['koboldcpp-transcription-model-select', 'dialog-file'], ['koboldcpp-embedding-model-select', 'dialog-file'],
-    ['koboldcpp-models-refresh', 'refresh-models'], ['workspace-reference-pick', 'attach-file'],
+    ['koboldcpp-models-refresh', 'refresh-models'], ['conversation-attachment-pick', 'add'],
     ['model-parameter-preset-import', 'import'], ['agent-profile-import-sillytavern', 'import'],
     ['agent-profile-import-openwebui', 'import']]) {
     const tag = html.match(new RegExp(`<button\\b(?=[^>]*\\bid="${id}")[^>]*>`, 'u'))?.[0] ?? '';

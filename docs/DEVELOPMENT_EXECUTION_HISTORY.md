@@ -35,7 +35,6 @@
 - `pwsh -File .\tests\run_tests.ps1 -NamePattern 'Role-specific inputs select only their contracted fields'`は1成功・0失敗・391 skip。更新した`tests/run_tests.ps1`はUTF-8 BOM付き。
 - suite全体を再実行し371成功・21失敗を確認（前回370/22）。よってLTC-0066の失敗は解消したが、残る21件の旧設定・廃止GUI・資料期待は未解消。旧PowerShell suiteは引き続き失敗状態であり、優先項目5を完了扱いにしない。
 
-### 2026-12-15 旧PowerShell/WPF suite再監査の続き
 
 - `pwsh -File .\tests\run_tests.ps1`の全392 caseを再実行し、372成功・20失敗を確認した。失敗のうち、診断scriptへ廃止済み`--log-path`引数を要求する契約testを、統合JSONL resolverと追加引数拒否の現行仕様に合わせて更新した。また`Start-AtaraxiaGui.ps1`へWindows PowerShell互換のUTF-8 BOMを追加した。両方の専用testは個別に成功。
 - 上記変更後に全suiteを再実行し、374成功・18失敗。残る18件は、旧`koboldcpp-settings.json`前提（7件、LTC-0023/0123/0128/0162/0163/0191/0345）、旧GUI/launcher資産・README配置（3件、LTC-0025/0261/0348）、Electron後の`gui`/`integrations`階層をルート直下に探す期待（8件、LTC-0177/0179/0181/0183/0184/0375/0380/0381）に分類した。ここでの分類は旧suite上の失敗件数であり、製品不具合・廃止の結論ではない。各test_refの現行置換test、対象コードが現行のサポート経路か、CI参照を確認してから個別に更新またはretireする。
@@ -47,7 +46,6 @@
 - LTC-0121検証拒否診断: 役割出力の検証段階（JSON応答、schema、role summary、Reporter回答／Markdown、role contract、workflow policy）とretry試行番号だけをPrompt Inspection eventへ記録し、error message・retry feedback・ユーザー本文をイベントへ含めない。Domain capture側でイベントkeyをallowlistし、未分類fieldを拒否する。Application、capture、formatter、domain validationを含む専用suite 5件成功。ReporterのSecurity Reviewer証拠不足と検証範囲超過を異なるcategoryに分ける分類は残るためLTC-0121はpartial。全通常suiteは407 files / 2135 tests（2130成功、5 skipped、0失敗）。READMEと`SPECIFICATION.md`を更新した。
 - 配布確認: `npm run package:desktop`はローカルElectron 45.6.1 runtime ZIP cacheを使い、標準のwin32-x64出力先への上書きに成功した。`npm run smoke:packaged-electron`は一時パッケージ化まで成功したが、Electron GUI smokeは2147483651（0x80000003）で終了し、GUI表示受け入れは未確認。所有GUID一時配布物はcleanup済みで、`dist/electron-windows-x64/Ataraxia-win32-x64/Ataraxia.exe`と`resources/app.asar`は更新済み。
 - 2026-12-15 LTC-0145関連検索取消の継続: ダイアログ送信ごとのUUIDをPreload/Main IPCへ渡し、信頼済みRendererの取消IPCがMainのAbortControllerを中断するようにした。Rendererのダイアログ`close`イベント（閉じるボタン・Escapeを含む）から取消し、Embedding Portは操作信号と30秒timeoutを合成し、取消済み要求の後続batch・結果順位付けを止める。Mainは成功・失敗・取消の各終了経路で操作IDをfinallyから解放し、Window dispose時も進行中要求を中断する。調査中にElectron Composition rootのラッパーが第3引数のsignalを落とす問題を発見し、optionsをEmbedding Portまで転送する回帰検査を追加した。Application、Transport、IPC、Preload、Composition root、Renderer close経路の関連63件が成功。通常suite全体は407 files / 2138 tests（2133成功、5 skipped、0失敗）。最終`npm run smoke:electron`は2147483651（0x80000003）で225 ms後に終了し、Renderer closeからEmbedding fetch abortまでの実GUI確認は未達。LTC-0145はpartialのままとし、再開条件は同じGUI smokeが対話可能なWindowsデスクトップで起動し、関連検索の途中取消と後続操作への復帰を確認すること。GUI受け入れsmokeが失敗したため、`package:desktop`による配布更新は実施していない。
-- 2026-12-15 LTC-0201保存メタデータ契約: 修正前に、保存済み`response_refinement`と`model_comparison`の既知metadata項目のうち`elapsed_ms`以外は`validateConversation`で再検証されず、不正なprotocol、profile識別子、model ID、source candidate ID、prompt hashを読み戻せることを回帰テストで再現した。既知operationごとに全fieldの型・許容protocol・文字長・hash/ID形式・elapsed上限を検査し、作成時と保存済みデータ検証で共通の検査を使う。未知の拡張metadataは保持する。JSONとJSONL exportで両operationの全fieldが同一値で再現される回帰testを追加し、LTC-0201をcoveredへ更新した。crosswalkは392件中covered 274、partial 103、retired 15、unreviewed 0。関連test 51件、通常suite 407 files / 2140 tests（2135成功、5 skipped、0失敗）、旧PowerShell/WPF基準suite 392成功・0失敗。全必須test成功後、Electron 45.6.1 win32-x64を`ATARAXIA_PACKAGE_OVERWRITE=1`で標準`dist/electron-windows-x64/Ataraxia-win32-x64`へ再packageし、`Ataraxia.exe`と`resources/app.asar`の更新を確認した。GUI見た目・操作コードは今回変更していないため、GUI smokeは未実行。
 - 2026-12-15 継続検証: `npm run test:all`は407 files / 2140 tests（2135成功、5 skipped、0失敗）、`pwsh -File .\tests\run_tests.ps1`は392成功・0失敗。`tests-node/electron/project-session-row-contract.test.js`は6件成功し、プロジェクトアコーディオン全体の枠線・影を通常、hover、active、focus、disabled状態で無効化する共有CSS規則が共通ボタン規則より後から適用される契約を確認した。全必須suite成功後、ローカルElectron 45.6.1 runtime ZIPを使い、標準出力先`dist/electron-windows-x64/Ataraxia-win32-x64`を上書きpackageした。`Ataraxia.exe`（250,806,784 bytes）と`resources/app.asar`（213,644,912 bytes）の更新を確認。Electron GUIの実起動・表示受け入れはこの検証では実施していないため、計画のGUI・移行・CI・実モデル評価項目は未完了のまま維持する。
 - 2026-12-15 Security Reviewer要約整合性: 修正前は、`risk_level=critical`でも`role_text`と`result`が重大リスクを否定する出力をNode実行経路が受理した。Domainの純粋関数で日本語・英語の既知否定表現を拒否し、両要約に重大度ラベルがない場合は設定言語に合わせて`role_text`を補う。再試行前の拒否経路、変更しない入力、既存ラベル、lowの非対象をDomain/Role Execution両層で検証した。専用test 4件とApplication統合testを追加し、旧PowerShellのLTC-0094/0095をcoveredへ移し、crosswalkを392件中covered 276、partial 101、retired 15、unreviewed 0へ更新した。文字列規則は列挙した英日表現の矛盾検出に限り、一般の意味矛盾を保証しない。
 - 2026-12-15 packaged GUI再受け入れ: `npm run smoke:packaged-electron`の初回実行はElectron Packagerが`github.com`を名前解決できず（`ENOTFOUND`）runtime ZIP取得で停止した。同じElectron 45.6.1のローカルruntime ZIPを指定して再実行すると、所有GUID付き一時配布物のpackageは成功したが、Electron GUIプロセスは2147483651（0x80000003）で8406 ms後に終了し、GUI smokeはexit 1となった。一時配布物は所有確認済みのcleanupで削除され、証跡pruneも成功した。したがって標準出力先へのビルド成功は確認済みだが、このホストでの現行GUI起動・表示受け入れは未達。再開には対話可能なWindowsデスクトップで同じ配布smokeを完走させる必要がある。
@@ -63,16 +61,13 @@
 - 2026-12-15 REQ-016 role_contracts_path反映: Node runtimeがGUIで保存可能な`role_contracts_path`を無視して同梱role catalogを固定読込していた。設定fileディレクトリ基準で相対pathを解決し、設定先のENOENT時だけ同梱`configs/role-contracts.json`へfallbackするComposition Adapterを追加。EACCES等の他の失敗はそのまま拒否する。helperの指定path・missing fallback・権限拒否とNode runtimeからSession Storeへの受渡しをtestし、関連19件、application suite 76 files / 494 tests（491成功、3 skipped、0失敗）、通常suite 410 files / 2161 tests（2156成功、5 skipped、0失敗）が成功した。`README.md`と`SPECIFICATION.md`へ相対path、fallback、再起動適用を記載。必須suite後にElectron 45.6.1 win32-x64を標準`dist/electron-windows-x64/Ataraxia-win32-x64`へ上書きし、`Ataraxia.exe` 250,806,784 bytesと`resources/app.asar` 213,365,693 bytesを更新した。更新後の`npm run smoke:electron`は2147483651（0x80000003）、222 msで子stdoutなしのまま終了し、実画面・設定切替は未確認。REQ-016の残る設定項目全体の反映監査と現行GUI受け入れは未完了。
 - 2026-12-15 REQ-016 KoboldCpp leaf監査: `application-config-ui-coverage.test.js`がKoboldCpp leafを網羅的に照合せず、`model-settings-form`の存在だけで全項目をcoveredへ追加することを確認した。GUI/runtime参照を検索し、`paths.install_directory`、`paths.executable`、`startup_parameters`、`release_tag`、`sha256`に専用の編集経路がなく、Electron runtimeのインストール先が`userData/runtime/koboldcpp`へ固定されていることを確認。これらの設定項目がGUI編集・保存・実動作に反映される縦切り実装とleaf別回帰testが残る。既存の弱いcoverage assertionはREQ-016の受け入れ証拠として数えない。
 - 2026-12-15 REQ-016 KoboldCpp設定leaf接続: 失敗するleaf別GUI coverageと設定配列更新testを先に追加し、接続profile画面のない5項目へ専用編集欄を追加した。`startup_parameters`だけ汎用設定setで受け入れ、flag名・予約flag・重複・primitive値を検証し、他のJSON配列は従来どおり専用editorに限定。設定変更後に再起動を予約する。Compositionへ相対・絶対path解決と安全な既存実行ファイル選択を追加し、設定済みpathが欠落する場合だけbuild名へのfallbackを許し、検査permission errorは伝播させる。KoboldCpp install directoryをconfig設定から解決し、検証済みrelease tag/SHA-256をconfigへ保存する。active profileの選択・編集後に`server` fallback値を同期し、既定configの各leafに編集経路があることを明示mapで検査する。日本語・英語labelを検索可能にし、README/仕様へpath基準と適用時期を記述。回帰suiteと通常suite（411 files / 2168 tests、2163成功、5 skipped、失敗0）は成功。更新後Electron GUI smokeは0x80000003で216 ms後に終了し、設定画面からの実操作・保存後の再起動は未確認。配布buildはGUIゲート未達のため更新していない。残りは対話Windows desktopで設定編集・再起動・初期化を含むGUI受け入れ。
-- 2026-12-15 legacy GUI integration再監査: `pwsh -File .\tests\run_tests.ps1 -GuiIntegration`は394成功・3失敗。失敗は旧WPF launcherの再起動試験が廃止済み`mcp_servers`階層を使う、旧launcher異常終了試験が削除済みルート`Ataraxia.exe`を起動しようとする、プリセット名入力のWPF dialog試験が`TimerObserved=True`となる3件。最初の2件は現行Electron UIの不具合を示さず、旧テスト資産の移行・廃止判断が必要。3件目は現行のWPF STA suiteでは再現せず、対話画面での追加調査が必要。Electron GUI smokeも0x80000003で失敗したため、現在変更したGUIの統合受け入れと標準配布物更新は保留。
 - 2026-12-15 LTC-0001 JSON path分類の追補: 既存の分類回帰testを再実行した際、`koboldcpp.paths.model_directory`の拡張子なし値`models`もdirectory参照として抽出されることが判明した。これは同梱資産ではなく、`config.json`の位置を基準に解決するruntime user-data directoryである。期待値と分類説明を更新し、LTC-0001の拡張子なし参照、runtimeで組み立てるpath、旧基盤依存網羅は残す。
 - 2026-12-15 LTC-0001 JSON path分類回帰: `locales/en.json`の`gui_working_directory`文言までdirectory pathと誤認する境界を特定した。`paths`配下の拡張子なしdirectory設定とslashを含む明示directoryだけを抽出し、画面文言は除外する。BOM JSON fixtureに`model_directory: models`と`gui_working_directory: Working directory`を加え、前者のみを検出することを固定。crosswalk/classification suite 15件成功、`npm run test:all`は411 files / 2168 tests（2163成功、5 skipped、失敗0）、`git diff --check`成功。LTC-0001のextensionless path/runtime構築・旧基盤依存の全域監査は未完了。
 - 2026-12-15 GUI受け入れ再試行: 現行作業ツリーで`npm run smoke:electron`を実行したが、Electron childは2147483651（0x80000003）、218 ms、標準出力なしで終了した。smoke runnerのGUID付き合成証跡cleanupは成功。GUIゲートは未通過のため配布buildは実行しない。再開条件は対話可能なWindows desktopでの起動・可視画面確認。
 - 2026-12-15 LTC-0334: turn snapshot復元で、capture時点のProject既定profile ID/snapshotを保存し、復元前にSessionとProject双方のprofileを変更しても当時のProject profileをSessionへ戻すことを専用回帰testで確認した。crosswalkをcoveredへ更新し、優先項目3のpartial一覧から除外した。最終確認は通常suite 411 files / 2168 tests（2163成功、5 skipped、失敗0）、リンクsuite 4 files / 5 tests成功、crosswalk 392件中covered 278・partial 99・retired 15・unreviewed 0。所有マーカー付きGUID一時fixture cleanup成功。
-- 2026-12-15 旧PowerShell/WPF基準suite再検証: 現行ツリーで`pwsh -File .\tests\run_tests.ps1`を再実行し、392件成功・0失敗を確認した。hidden STA WPF interaction testsも画面を表示せず完走した。この結果は過去の370成功・22失敗記録を置き換える現状根拠である。旧suiteの受け入れはローカルWindowsのみであり、remote CI、macOS/Linux、通常権限GUIの受け入れは別途未完了。
 - 2026-12-15 CI現状照合: GitHub Actions一覧で最新の公開runが依然#3（2026-12-10、commit 8645036）であることを確認した。同runではUbuntu/macOS/Windowsの`Run platform-independent contracts`とPowerShell migration laneの全4jobが失敗し、remote annotationsは旧actions v4を示す。現行local HEAD 28469ca6およびworkflowのv7 action参照とは異なるため、現行作業のCI受け入れ根拠にしない。現行workflowを公開remoteで再実行する操作は未実施。
 - 2026-12-15 Electron Node suite再検証: `npm run test:electron-node`を現行作業ツリーで実行し、411 files / 2168 tests（2163成功、5 skipped、失敗0）を確認した。suite終了後、証跡prunerがGUID付き一時証跡を所有規則に従ってcleanupした。これはElectron同梱Node runtimeでのsuite根拠であり、Electron GUI smokeは別に0x80000003で起動前終了しているためGUI表示受け入れの代用にはしない。
 - 2026-12-15 LTC-0001変更パス選択修正: `npm run smoke:command`の初回実行で、PowerShell側のsuiteへ割当済みの`scripts/Initialize-KoboldCpp.ps1`がNode変更選択器では未分類となる実障害を再現した。test-firstで任意root配下の拡張子付き非Node source ruleと、全136 PowerShell sourceが旧suiteに割当済みかつNode選択結果を持たないことを追加し、`tests-node/test-suites.json`で`scripts/**/*.ps1`を明示分類した。focused suite 21件成功後、再実行した`npm run smoke:command`はpassとなり、差分に応じたNode suite 1077 tests（1074成功、3 skipped、失敗0）を実行した。Node CLI、session lock、Executor process、legacy project migration smokeも成功し、各GUID証跡・合成領域のcleanupを確認。通常suiteとElectron Node suiteは各411 files / 2169 tests（2164成功、5 skipped、失敗0）。loopbackを使うsmokeは権限分離規則に従い未実行。
-- 2026-12-15 優先項目5の実行境界監査: npm manifest、Electron bootstrap、製品JavaScript、Windows migration reference workflowを照合した。通常起動は`electron .`から`src/electron/bootstrap.js`へ入り、現行製品JavaScriptにPowerShell/WPFの実行参照はない。`pwsh`で旧suiteとWindows PowerShell 5.1互換suiteを起動する参照はWindows専用migration reference laneに限られ、過去の契約との比較に使われている。関連するpackage entrypoint/runtime boundary test 17件成功。これは製品runtimeの境界を示す証拠であり、`scripts/`配下の旧実装やWPF XAMLを機能別に削除可能と判定したものではない。CI lane、旧suiteのcase、現行Node/Electron置換先の突合と削除可否のレビューは残る。
 - 2026-12-15 LTC-0145 GUI取消経路の受け入れgate: 既存smokeは関連会話検索が完了した後にdialogを閉じており、処理中のclose操作からRenderer・IPC・Embedding transportの取消までを検証していなかった。test-firstでgateを追加し、合成Embedding通信が開始した後にdialog closeボタンを押し、transportのAbortSignalが実際にabortされたことを必須化した。関連smoke/report/parser test 71件、通常suite 411 files / 2170 tests（2165成功、5 skipped、失敗0）、昇格実行のリンク専用suite 4 files / 5 tests成功。`npm run smoke:electron`は2147483651（0x80000003）、219 ms、子stdoutなしで失敗し、追加操作は未確認。GUI gate未達のため標準`dist/`への配布buildは実行していない。LTC-0145はpartialを維持し、対話可能Windows desktopでのsmoke成功を再開条件とする。
 - 2026-12-15 LTC-0145 packaged GUI再試行: GitHub DNS制限でruntime ZIP取得に失敗した後、既存のElectron 45.6.1 ZIP cacheを指定し、一時GUID配布物の作成は成功した。packaged GUI childも2147483651（0x80000003）で終了し、追加のcancel gateを含む表示操作は未実行。テストrunnerは一時配布物・証跡を所有確認後に削除し、`dist/`には標準の`electron-windows-x64`だけが残ることを確認した。現GUI環境では受け入れ不能のため標準配布先を更新していない。
 
@@ -163,7 +158,6 @@ LTC-0001の製品・配布スクリプトについて、`fs` import・require・
 ### 2026-12-15 旧スクリプト構文と表示文言の監査
 
 - LTC-0026: 残存するPowerShell資産のUTF-8 BOM欠落2件を修正した。旧suiteの構文検査をscripts・tests・toolsの下位ディレクトリまで拡張し、Node通常suiteでも追跡対象と未追跡のスクリプトのBOMを検査する。159ファイルの構文解析は失敗0、旧suiteは392件成功。LTC-0026をcoveredへ更新した。
-- LTC-0256: 実HTMLの静的ツールチップも英語翻訳照合の対象に追加した。HTML実体参照を復号して照合する。旧WPFの中立ラベル・ツールチップ86キーを現行翻訳経路で解決し、書式引数を保持することも検査した。各ラベル・選択値の現行画面への結線対応は未完成のためpartialを維持する。
 - 通常suiteは2,334件（2,329成功、5スキップ、失敗0）、リンク専用5件成功。台帳はcovered 325・partial 52・retired 15・unreviewed 0。現行Electronの製品コード変更はなく、配布物の再作成は不要。
 
 ### 2026-12-15 明示成果物と範囲付き制約
@@ -195,7 +189,6 @@ LTC-0001の製品・配布スクリプトについて、`fs` import・require・
 
 ### 2026-12-16 設定タブの翻訳結線
 
-- LTC-0256の現行8設定タブに翻訳キーを割り当てた。英語GUIスモークで各表示名・選択状態・対応ページの可視性を確認する。旧WPFの全ラベル・選択値と現行画面の対応は未完了のためpartialを維持する。
 - 通常suite 440ファイル・2,408件（2,403成功、5スキップ、失敗0）、リンク専用5件成功。Windows x64 / Electron 45.6.1のsource GUI 414チェックと配布版smokeが成功し、標準配布先を更新した。
 
 ### 2026-12-16 読取専用文書レビューの実モデル評価準備
@@ -283,7 +276,6 @@ LTC-0001の製品・配布スクリプトについて、`fs` import・require・
 - 12B適用ケースを診断付きで再実行し、Verifier拒否2回の各々に`request-criterion-1`と`invalid-evidence`、`VERIFIER_CRITERION_EVIDENCE_MISSING`を保存した。拒否後にworkflowが停止したこと、測定artifactの判定とロール履歴が一致すること、KoboldCpp停止・所有GUID作業域削除も確認した。Verifier拒否証拠 `runtime/koboldcpp/measurements/intent-measurements-review-improvement-benchmark-8cfe39c9-2026-12-16T00-06-17.401Z-dccc6356-f9c6-4a78-95f2-93c2408d0520.json`。`role-execution-application`とworkflowの合成テストで、required criteriaのID・説明入力、拒否後の再試行本文、修正後の成功条件、本文なしの検証拒否診断を照合した。次は実モデルが同じIDを再拒否する原因を、合成応答の再現と実行記録で調べ、Verifier入力契約・再試行回数・回復経路のどれを修正するか判断する。LTC-0342・0343はpartialのままとする。
 - 実モデル適用ケースの記録に`ARTIFACT_CHANGE_COUNT_INVALID`があっても件数不足と重複パスを区別できなかったため、Domain検証で別コード化し、拒否診断には期待数・実数または重複数だけを渡すよう修正した。パス、応答本文、フィードバック本文は記録しない。回帰テストはDomain・Role診断で確認済み。`npm run test:all` は450ファイル・2,519件（2,514成功、5スキップ、失敗0）、`npm run test:all:links` は5/5成功。Windows x64 / Electron 45.6.1の標準配布先を上書き更新した。実モデル再測定は未実施のため、LTC-0343はpartialのまま。再開時は承認されたloopback限定の実行環境で `review-to-apply` を再測定し、拒否診断と全工程の結果を照合する。
 
-### 2026-12-16 旧WPF操作要素の移行対応監査
 
 - LTC-0352の旧XAMLにある名前付き操作要素84件を棚卸しした。現行画面の表示先候補71件、未照合13件を `tests-node/fixtures/legacy-wpf-named-controls.json` に記録した。候補は表示先の存在を示す。旧操作との同等性、名前スコープ、保存・取消の結果は引き続き照合する。
 - LTC-0353のWPF生成27関数を `tests-node/fixtures/legacy-wpf-control-migration.json` に対応付けた。現行の担当とテスト名、Application・画面契約・GUI smoke契約の証拠種別を記録する。実操作の同等性が未確認のため両IDはpartialを維持する。
@@ -317,7 +309,6 @@ LTC-0001の製品・配布スクリプトについて、`fs` import・require・
 
 ### 2026-12-16 旧会話末尾操作の移行
 
-- 旧WPFの `ScrollToLatest` に対応する独立操作を追加した。会話末尾が画面外にあるときだけ共有SVGアイコンを表示し、クリックで末尾へ移動する。動きの抑制設定と画面切替にも従う。
 - 旧名前付き要素84件の表示先候補は72件、未照合は12件。LTC-0352は他の操作の同等性監査が残るためpartialを維持する。
 - 通常suiteは445ファイル・2,440件（2,435成功、5スキップ、失敗0）、リンク専用5件成功。Windows x64 / Electron 45.6.1のソース版と標準配布版のGUI smokeが各414チェック成功。合成履歴で末尾操作の表示、クリック、移動後の非表示を確認し、標準distを上書き更新した。
 
@@ -348,7 +339,6 @@ LTC-0001の製品・配布スクリプトについて、`fs` import・require・
 
 ### 2026-12-16 共通メニュー描画と旧操作の照合
 
-- LTC-0268で会話メニューだけ異なる面・余白・操作状態を使用していたため、プロジェクト・セッションメニューと共有するCSS規則へ統合した。旧WPFの一覧・ツリー全経路の同等性照合は継続する。
 - LTC-0352のメディア選択を現行の画像・音声別ファイル選択へ対応付け、取消と選択セッションの世代照合を確認した。旧開閉ボタン2件の所有テンプレートをXAMLから確認した。個別ツリー開閉の同等性は未確認として残す。表示先候補76件、未照合8件。
 - 英語GUI検証で選択の途中状態を読んでいた競合を再現し、履歴の読込完了と現行の行を待って所有関係を検査する。通常suiteは446ファイル・2,460件（2,455成功、5スキップ、失敗0）、リンク専用5件成功。Windows x64 / Electron 45.6.1のソース版・標準配布版GUI smokeは各414チェック成功し、標準distを更新した。
 
@@ -476,7 +466,6 @@ LTC-0001の製品・配布スクリプトについて、`fs` import・require・
 ### 2026-12-16 LTC-0268 モーダルのツールチップと選択肢
 
 - モーダルの背後に隠れる共通ツールチップを、対象のダイアログまたは開いているメニューに配置して最上位レイヤーで表示するよう修正した。閉じる際は共有領域へ戻す。実GUIでモーダル内の表示と非表示を確認した。
-- 回答改訂の選択肢を共通コントロール経由で生成し、実 GUI の選択操作で共有クラスを確認した。旧WPFの一覧・ツリーを含む描画契約全体の照合が残るためLTC-0268は部分対応を維持する。
 - 通常suite 2,525件（2,520成功、5スキップ、失敗0）、リンク専用5件成功。Windows x64 / Electron 45.6.1のソース版・配布版GUI smoke各416チェック成功。標準distを更新した。
 
 - 追加の実GUI確認で、モーダル内のラジオ選択、分岐表示のGrid・選択状態・SVG、プロンプト版の選択肢、プロジェクトメニューの共有描画を検証した。配布版の再実行は Windows x64 / Electron 45.6.1、416チェック成功、終了コード0。
@@ -797,7 +786,6 @@ LTC-0001の製品・配布スクリプトについて、`fs` import・require・
 - Windows x64で通常Node suite 2,612成功・5スキップ、リンク専用5成功、Electron Node suite 2,612成功・5スキップを確認した。台帳のOS別選択と失敗・欠測の契約を単体検証した。
 - [公開実行 #7](https://github.com/z0w1non/Ataraxia/actions/runs/49224674832)は旧コミットの失敗である。現行差分のCI実行とmacOS/Linuxの結果は未確認。公開承認後に全matrix成果物を取得して照合する。
 
-### 2026-12-17 旧WPFアダプターの削除境界
 
 - 動的生成関数の台帳に含まれなかった8アダプターについて、機能別の現行担当・検証先・削除条件・復旧方法を補足した。起動スクリプトの参照と全アダプターの分類漏れをテストする。
 - 現役の旧GUI起動・検査参照が残るため削除は保留する。各機能の全操作と旧suiteの依存を照合し、削除前の復旧点と回帰確認を用意してから個別に判断する。代表テストの存在だけでは置換完了としない。
@@ -1783,7 +1771,6 @@ Windows上でCIの統合スモーク18経路を合成データとloopbackで実�
 - 2026-12-15検証ゲート: 通常suite 404 files / 2095 tests（2090成功、5 skipped、0失敗）、リンクsuite 4 files / 5 tests成功、Electron GUI smoke 395 checks成功・失敗0・表示操作27/27。依存変更後に標準出力先へElectron 45.6.1配布物を再作成した。パッケージ取得はGitHub DNS失敗のため、同版ローカルruntime ZIPを一時GUID付きcacheで使い、cacheは所有確認後に削除した。配布版起動はF:親階層ACLの制約により受け入れ未確認。
 - 2026-12-15追加実装/LTC-0194・LTC-0203: Electron会話の最新完了依頼再生成にtransactional rollbackを実装し、保存済み添付・参照hashを引き継ぐ。失敗・不完全結果時はworkspace snapshotと会話・旧候補を復元する。会話時刻をlocaleと端末timezoneで表示し、`<time datetime>`とUTC保存値を維持する回帰テストを追加した。移行台帳のテスト参照と差分suite割当も更新。通常suiteは2026-12-15 03:17 JSTに406 files / 2119 tests（2114成功、5 skipped、0失敗）、リンク専用suiteは4 files / 5 testsで通過。Session切替契約の既存検査を、再生成時に現在の入力下書きを保持する条件へ更新した。GUI smokeは同日03:17 JSTにElectronがWindow生成前の2147483651（0x80000003）で216 ms後に終了し、実画面の再生成round-tripと時刻表示は未確認。したがってLTC-0194とLTC-0203はpartialを維持する。必須GUI gate未通過のため配布物は更新していない。再開条件は対話可能なWindowsデスクトップで同じGUI smokeを完走し、再生成の回答履歴・失敗時復元と時刻表示を実画面で確認すること。
 - 2026-12-15 LTC-0203表示範囲補完: 仕様にあるロール結果個別の保存時刻がRendererで欠落していたため、展開したロール結果の`timestamp`も端末timezoneに変換し、元ISO値を`<time datetime>`に保持するよう修正した。追加テストは実装前に失敗し、修正後に会話Renderer 17件が成功。全Node通常suiteは406 files / 2120 tests（2115成功、5 skipped、0失敗）。GUI smokeはElectronがWindow生成前に2147483651（0x80000003）で220 ms後に終了し、時刻の画面表示と再生成操作は未確認。配布物は未更新であり、LTC-0203はpartialを維持する。
-- 2026-12-15 旧PowerShell/WPF suite監査: `pwsh -File .\tests\run_tests.ps1`は370成功・22失敗で終了した。失敗には廃止済み`configs/koboldcpp-settings.json`、旧GUI資産・起動マニフェスト、`Start-AtaraxiaGui.ps1`のUTF-8 BOM、旧設定階層・role contract・README言語構成に対する期待が含まれる。これはNode通常suiteの合格で代替せず、優先項目5で各失敗を現行仕様と照合し、維持するWPF機能の修正と移行済み経路のretire分類を分けて解消する。現時点では旧suiteを受け入れ済みとしない。
 
 - 2026-12-15 LTC-0093更新: commitが返した実変更パスと検証済みplanのbefore/after存在状態からファイル操作を導出し、Workflow履歴を通じてVerifierへ渡す。Verifierは依頼されたcreate/modify/deleteと一致する場合だけoperation evidenceを記録し、不一致・欠落ではverifiedをfalseにする。削除済みパスは現存成果物の検査対象から除外する。Application、Domain、Workflowの回帰テストを追加。意味基準とVerifier evidenceの1:1対応は未実装なのでpartialを維持する。
 - 2026-12-15 LTC-0093検証: 通常suite 405 files / 2099 tests（2094成功、5 skipped、0失敗）、リンク専用suite 4 files / 5 tests成功。プロジェクトアコーディオンの枠線なし契約テストも6件成功。Electron GUI起動の受け入れは本変更では再実行しておらず、前記環境制約による未確認状態を維持する。
@@ -1796,9 +1783,7 @@ Windows上でCIの統合スモーク18経路を合成データとloopbackで実�
 - 2026-12-15 LTC-0177/0186継続: English locale GUI smokeで文字サイズの英語label・GUI操作・API読戻し・復元を確認する契約をLTC-0177へ追加。LTC-0186では9個の数値欄を実HTML number inputとしてstepDown/stepUpし、最小・最大境界、1step移動、元値復元を記録して全欄成功をsmoke gateへ加えた。台帳にtest参照と未実行理由を追記し、partialを維持する。通常suiteは405 files / 2105 tests（2100成功、5 skipped、0失敗）、リンクsuiteは4 files / 5 tests成功。Electron GUI smokeは2147483651（0x80000003）、227 msでchild stdoutなしのまま起動直後に終了した。実コントロール操作未確認につき配布物は更新していない。再開条件は対話可能なWindowsデスクトップでsmokeを完走し、locale表示・保存・step境界を確認すること。
 - 2026-12-15 LTC-0140継続: セッション検索欄のtooltip文字列がja locale正本と異なり、English localeでも日本語表示になる不整合を実HTML翻訳テストで再現した。HTMLを`locales/ja.json`の`gui_search_syntax`全文へ合わせ、英語GUI smokeで共有Tooltip本文に英語文があり日本語が残らないことをgateへ追加した。HTML中の山括弧はentity化し、検索構文を維持した。関連するTooltip・localization契約テストとcrosswalk参照を更新。通常suiteは405 files / 2105 tests（2100成功、5 skipped、0失敗）、リンクsuiteは4 files / 5 tests成功。`npm run smoke:electron`は2147483651（0x80000003）、220 msでchild stdoutなしのまま終了し実画面Tooltipは未確認。LTC-0140はpartialを維持し、対話可能なWindowsデスクトップでja/en Tooltip切替を確認するまで配布物を更新しない。
 - 2026-12-14 17:38 UTC プロジェクト既定プロフィール表示: プロジェクト行から外したプロフィールdialogを、DOM追加前から`hidden`にし、プロジェクト操作メニュー経由で開くときだけ解除、closeイベントで再設定する。回帰テストを先に失敗させ、実装後に`project-context-menu-dialog` 12件成功。`npm run test:all`は405 files / 2105 tests（2100成功、5 skipped、0失敗）。`npm run smoke:electron`は2147483651（0x80000003）、216 msで子stdoutなしのまま終了し、GUI表示は未確認。GUI受け入れ未達のため配布ビルドは作成していない。再開条件は対話可能なWindowsデスクトップで同じ操作経路を実行し、初期非表示・メニューからの表示・閉じた後の非表示を確認すること。
-- 2026-12-14 17:52 UTC 優先項目3/LTC-0193: 旧WPF版にあったユーザー依頼編集をElectronへ復元した。右クリック／キーボードコンテキストメニューからモーダルを開き、表示時本文との一致、`user_query`種別、非空・制御文字検証、Session実行lockを確認して保存する。Domain・Store・Application・信頼済みIPC・Preload bridgeを追加し、会話項目だけを書き換えて回答候補・Reporter回答・後続履歴を保持する。通常suite 405 files / 2109 tests（2104成功、5 skipped、0失敗）。編集・保存・元本文復元・Reporter履歴不変を操作する実GUI smokeも追加したが、`npm run smoke:electron`は2147483651（0x80000003）、227 msで子stdoutなしのまま終了し、実画面のround-tripは未確認。`legacy-test-crosswalk.json`へ操作・永続化・IPC・GUI smoke契約を割り当てたが、対話可能Windows GUIでの受け入れが残るためLTC-0193はpartialを維持する。GUI smoke未通過につき配布ビルドは作成していない。再開条件は対話可能なWindowsデスクトップで通常GUI smokeを完走し、変更後本文と復元後本文、回答履歴が一致すること。
 
-- 優先項目1: 最新の通常suiteは410 files / 2161 tests（2156成功、5 skipped、0失敗）。crosswalkは392件中covered 277、partial 100、retired 15、unreviewed 0。PowerShell/WPF所有分類、相対JavaScript依存、HTML/CSS参照、JSON `*_path`分類を回帰testで確認した。JSONの他形式、旧基盤・実行時依存の監査は残る。
 - 優先項目2: ソースGUI smoke 395 checks成功と過去の標準配布起動成功は履歴証跡。今回のソースsmokeは2147483651（0x80000003）、222 ms、子stdoutなしで失敗し、現行標準配布物の表示・操作は未確認。対話可能なWindowsデスクトップで通常ユーザー起動と主要画面経路を再確認する。
 - 検証ゲート: `npm run test:all` 410 files / 2161 tests（2156成功、5 skipped、0失敗）とElectron 45.6.1 win32-x64標準配布更新は成功。今回のGUI smokeは失敗のため優先項目2を実施中に保つ。
 - 追加調査: `node tests-node/run-electron-runtime-smoke.js --diagnostic-no-sandbox --diagnostic-disable-gpu`はElectron 45.6.1 / Node 24.23.0 / Windows x64で成功し、primary・secondary・別configの3プロセス、可視window、二重起動時の既存window活性化、終了、GUID一時領域cleanupを確認した。したがってsingle-instance実装の共通経路はruntime上で動く一方、配布版だけの失敗原因は未特定。GitHub Actions履歴は`gh` CLIが環境に存在せず、Web参照でも対象workflowのrun履歴を取得できなかったため、remote CI受け入れは未確認。
@@ -1893,7 +1878,6 @@ Windows上でCIの統合スモーク18経路を合成データとloopbackで実�
 ### 2026-12-19 資料棚卸しと12B評価
 
 - DOC-001のGit追跡・未追跡資料53件を分類した。更新時刻、ハッシュ、参照元、同一内容の候補を記録し、見出しと責務を照合した。動的参照と意味的重複は機械判定の対象外とする。
-- 有効要求と仕様節の対応、見出し参照を検査した。JSON契約カタログから会話・セッションの操作説明を仕様書へ移し、旧WPF設定画面の記述を現行仕様から除いた。
 - 12B移行ケースの測定 `runtime/koboldcpp/measurements/intent-measurements-complex-workflow-benchmark-8cfe39c9-2026-12-19T02-10-11.667Z-28adc8e8-5a00-4f54-9b9c-3a4f54403ff9.json` は生提案・正規化・実行列が一致し全ロール完走した。成果物の既存データ・依存関係の具体性と最終回答の受け入れは不合格。所有プロセス停止と合成領域清掃を確認した。実モデル保留評価は未実施。
 
 ### 2026-12-19 会話アイコンの背景と配布確認
@@ -1972,7 +1956,6 @@ Windows上でCIの統合スモーク18経路を合成データとloopbackで実�
 | DEV-003 2. Windows通常権限GUI受け入れ | 実施中 | 2026-12-19の標準配布版・ソース版GUI smokeは各417検査成功。個別操作記録も照合した。過去にsafeStorage、runtime、専用native pickerの選択と取消を確認した。最新配布版の対話セッション非昇格トークンとユーザーによる独立起動、実モデル接続は未確認。 |
 | DEV-004 3. 移行差分・実環境依存経路 | 実施中 | crosswalkの部分対応ケースに対するApplication・Domain・Platform・GUI契約の追加確認を継続する。REQ-016の設定読込、KoboldCpp設定編集、全設定初期化の保存・再起動後表示をWindows GUI smokeで確認した。その他の実環境依存経路は個別に検証する。 |
 | DEV-005 4. Core信頼性評価 | 実施中 | 開発の機械ヒント150/150、合成保留は9/12一致。12B移行開発ケースは全ロール完走1/1、強化後の成果物・回答受け入れ0/1。独立した意味上の品質確認と実モデル保留評価は未実施。 |
-| DEV-006 5. OS別CIと旧基盤整理 | 実施中 | PowerShell/WPFの追跡ソースと参照CIを撤去し、Windows検証補助をC#へ移行。Windows通常3,160成功・5スキップ、リンク5成功、非表示Electronとネイティブ選択・確認成功。現行差分のmacOS/Linuxとremote CI、部分対応の実モデル評価が残る。 |
 | DEV-007 6. RAGの段階的な開発 | 実施中 | 索引管理GUI、階層別設定、会話のバックグラウンド計算、意味検索必須設定を実装。旧開発13件の実測と改訂集合の読取レビューを記録。改訂集合の実埋め込み評価と独立評価は未達。 |
 | DEV-008 7. UI設計ガイドラインと継続監査 | 実施中 | ガイドライン、監査記録、CSS宣言と描画証拠の検査を追加。設定操作の両言語証拠を再検査した。画面別25組の全状態の確認が残る。 |
 | DEV-009 8. 資料の全面整理 | 完了 | DOC-001〜DOC-006の資料棚卸し、責務・仕様・履歴の整理と回帰検査を実施した。各項目の証拠を下記に記録する。 |
@@ -2101,7 +2084,6 @@ Windows Node 22・Electron Node 24の通常suite各2,870成功・5スキップ�
 - `MIG-07`、`MIG-08`～`MIG-19`、テストsuite catalog、GUI操作台帳、CI実行履歴を突合する。
 - 旧PowerShell `Test-Case` 392件とMarkdown関連assertionを一件ずつ、移行済み・一部対応・廃止理由付き対象外に分類する。着手時の392件はcovered 272、partial 105、retired 15、unreviewed 0だった。現在の集計は冒頭の進捗表を参照する。
 - 記録の不一致や参照切れは移行台帳の現行状態を確認して修正し、未照合を完了扱いにしない。
-- partialの担当項目は、残る作業に応じて割り当てた。優先項目1はsuite catalog対応監査、2はGUI操作と表示受け入れ、3は製品契約・データ・Application機能差、4は実モデル・Core信頼性評価、5は旧PowerShell/WPF契約の整理を担当する。
 
 | 担当する優先項目 | 部分対応ID |
 |---|---|
@@ -2343,7 +2325,6 @@ GoalはDOC-001からDOC-006までの全体成果に対応させる。各項目�
 
 - [棚卸し](DOCUMENT_INVENTORY.json)の全件について、見出し、資料の冒頭、正本への参照、状態と記録時点を照合した。指示資料、利用案内、索引、要求、仕様、設計方針、設定・監査記録をそれぞれの責務に分類した。棚卸し自身と生成物・利用者データは対象外とした。
 - [要求](REQUIREMENTS.md)の状態・優先度・受け入れ条件は変更せず、[仕様](SPECIFICATION.md)の対応表から有効な要求の動作へ到達できるようにした。JSONの形式と検証規則は[JSON構造カタログ](JSON_CONTRACTS.md)に集約し、仕様書から参照する。
-- [設計方針](DESIGN_PRINCIPLES.md)とUIの実務指針は役割を分け、旧WPFと現行Electronの検証範囲を区別した。設計方針の規則と安定IDは保持した。
 - 統合計画と移行台帳を現在状態の確認先とし、Core、GUI、対話フロントエンドの日時別記録を履歴へ分離した。個別作業記録、障害記録、知見、調査、第三者通知は元の証拠と適用範囲を保持した。同番号の改善IDは出典資料を併記して追跡する。
 - 相対リンク、見出し、表、要求対応、ID、履歴の区分を資料契約で検査した。実行環境限定の証拠はローカルパスとして識別し、Git取得時に存在するリンクとして扱わない。動的参照と意味的重複は機械集計だけでは判定できないため、本文の責務と参照先を併せて確認した。
 

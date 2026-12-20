@@ -253,6 +253,29 @@ function normalizeSectionEnvelope(value, headings, knownHeadings = headings) {
   return { ...value, artifact_sections: sections };
 }
 
+export function coreGenerationConfig(config) {
+  if (config.override !== undefined && (config.override === null || typeof config.override !== 'object' || Array.isArray(config.override))) {
+    throw new TypeError('Role execution model parameters must be an object.');
+  }
+  const contextSize = config.override?.context_size;
+  if (contextSize !== undefined && (!Number.isSafeInteger(contextSize) || contextSize < 1)) {
+    throw new RangeError('Role context size must be a positive integer.');
+  }
+  const supportsSeed = (config.protocol ?? 'koboldcpp') === 'koboldcpp'
+    || (config.protocol === 'openai-chat-completions' && config.token_count_request_format === 'llama-cpp');
+  const seed = config.override?.seed;
+  if (supportsSeed && seed !== undefined && (!Number.isSafeInteger(seed) || seed < -1 || seed > 2_147_483_647)) {
+    throw new RangeError('Core seed is outside the supported range.');
+  }
+  const maxTokens = Number.isSafeInteger(contextSize) && contextSize > 0
+    ? Math.max(1, Math.min(1024, Math.floor(contextSize / 4))) : 1024;
+  return { ...config, override: {
+    ...(contextSize === undefined ? {} : { context_size: contextSize }),
+    max_tokens: maxTokens, temperature: 0.1, top_p: 1, presence_penalty: 0, frequency_penalty: 0,
+    ...(supportsSeed && seed !== undefined ? { seed } : {}),
+  } };
+}
+
 function completionRequest(config, role, messages, responseFormat, attempt) {
   const protocol = typeof config.protocol === 'string' ? config.protocol : 'koboldcpp';
   const request = { messages, stream: false, response_format: responseFormat };
@@ -333,11 +356,15 @@ async function splitTextByTokenCount(text, config, countTokens) {
   return { left, right: text.slice(splitIndex), totalTokens };
 }
 
-export function createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion, countTokens, monotonicNow, validateOutput = () => {} } = {}) {
+export function createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion, countTokens, monotonicNow,
+  validateOutput = () => {}, resolveCoreGenerationConfig = (config) => config, onCoreParameterResolution = () => {} } = {}) {
   if (typeof resolveSystemPrompt !== 'function') throw new TypeError('Role execution requires resolveSystemPrompt.');
   if (typeof sendCompletion !== 'function') throw new TypeError('Role execution requires sendCompletion.');
   if (countTokens !== undefined && typeof countTokens !== 'function') throw new TypeError('Role execution countTokens must be a function.');
   if (typeof validateOutput !== 'function') throw new TypeError('Role execution validateOutput must be a function.');
+  if (typeof resolveCoreGenerationConfig !== 'function' || typeof onCoreParameterResolution !== 'function') {
+    throw new TypeError('Core parameter resolution ports must be functions.');
+  }
 
   let executeRole;
   async function fitMessages({ messages, role, config, availableRoles, budget, input, contextCompressionDepth, compactInput, countTokenPort = countTokens }) {
@@ -440,6 +467,17 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     requireRole(role);
     if (config === null || typeof config !== 'object' || Array.isArray(config)) {
       throw new TypeError('Role execution configuration must be an object.');
+    }
+    if (role.id === 'core') {
+      const configured = config.override ?? {};
+      const originalConfig = config;
+      config = resolveCoreGenerationConfig(config);
+      const numericKeys = ['context_size', 'max_tokens', 'max_completion_tokens', 'temperature', 'top_p',
+        'presence_penalty', 'frequency_penalty', 'repetition_penalty', 'top_k', 'seed'];
+      const numericValues = (values) => Object.fromEntries(numericKeys
+        .filter((key) => Number.isFinite(values?.[key])).map((key) => [key, values[key]]));
+      onCoreParameterResolution({ reason: config === originalConfig ? 'configured_parameters' : 'core_structured_response', configured: numericValues(configured),
+        stop_configured: Object.hasOwn(configured, 'stop'), effective: numericValues(config.override) });
     }
     if (!Array.isArray(availableRoles)) throw new TypeError('Available workflow roles must be an array.');
     if (!Array.isArray(workspaceMedia)) throw new TypeError('Workspace media must be an array.');

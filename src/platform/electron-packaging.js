@@ -28,7 +28,7 @@ export function shouldIgnoreElectronPackagePath(root, candidate, pathApi = creat
   const first = segments[0].toLowerCase();
   if (excludedRoots.has(first) || first === 'dist' || first === 'out') return true;
   if (excludedFiles.has(portableRelative.toLowerCase())) return true;
-  if (first === 'node_modules' && segments[1] === '.bin') return true;
+  if (first === 'node_modules' && ['.bin', '.cache'].includes(segments[1])) return true;
   if (first === 'docs') return portableRelative !== 'docs' && !/^docs\/THIRD_PARTY_NOTICES\.md$/iu.test(portableRelative);
   return ['.gitignore', '.gitattributes', '.npmrc', 'agents.md', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml']
     .includes(portableRelative.toLowerCase());

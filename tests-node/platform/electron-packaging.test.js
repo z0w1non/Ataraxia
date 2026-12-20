@@ -2,10 +2,58 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { createElectronPackagingOptions, getElectronPackagedAsarPath } from '../../src/platform/electron-packaging.js';
 import { assertDesktopPackageTarget } from '../../src/application/desktop-package-target.js';
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { assertWindowsGuiExecutable } from '../../src/platform/windows-gui-executable.js';
+import { createApplicationIconAssets } from '../../scripts/generate-application-icon.js';
+
+test('配布物は依存キャッシュの検証複製を除外し実行依存を維持する', () => {
+  const root = path.resolve('ataraxia-root');
+  const options = createElectronPackagingOptions({ root, outputDirectory: path.join(root, 'dist', 'bundle'),
+    platform: 'win32', arch: 'x64' });
+  for (const candidate of ['node_modules/.cache/ataraxia-validation/example.js',
+    '/node_modules/.cache/ataraxia-validation/example.js']) {
+    assert.equal(options.ignore(candidate.startsWith('/') ? candidate : path.join(root, candidate)), true);
+  }
+  assert.equal(options.ignore(path.join(root, 'node_modules', 'example', 'index.js')), false);
+});
+
+test('配布アイコンは暗い背景でも識別できる明るい下地と複数サイズを持つ', async () => {
+  const { png, ico, sizes } = createApplicationIconAssets();
+  assert.deepEqual(sizes, [16, 24, 32, 48, 64, 128, 256]);
+  assert.deepEqual(ico.subarray(0, 4), Buffer.from([0, 0, 1, 0]));
+  assert.equal(ico.readUInt16LE(4), sizes.length);
+  for (const [index, size] of sizes.entries()) {
+    const entry = 6 + index * 16;
+    assert.equal(ico[entry], size === 256 ? 0 : size);
+    const offset = ico.readUInt32LE(entry + 12);
+    const length = ico.readUInt32LE(entry + 8);
+    assert.equal(ico.readUInt32BE(offset + 16), size);
+    assert.equal(ico.readUInt32BE(offset + 20), size);
+    assert.ok(length > 32 && offset + length <= ico.length);
+  }
+  assert.deepEqual(await readFile('assets/branding/ataraxia-app-icon.png'), png);
+  assert.deepEqual(await readFile('assets/branding/ataraxia-app-icon.ico'), ico);
+  const compressed = [];
+  for (let offset = 8; offset < png.length;) {
+    const length = png.readUInt32BE(offset);
+    if (png.toString('ascii', offset + 4, offset + 8) === 'IDAT') {
+      compressed.push(png.subarray(offset + 8, offset + 8 + length));
+    }
+    offset += length + 12;
+  }
+  const pixels = inflateSync(Buffer.concat(compressed));
+  const pixel = (x, y) => [...pixels.subarray(y * 1025 + 1 + x * 4, y * 1025 + 5 + x * 4)];
+  assert.equal(pixel(0, 0)[3], 0, '角は透明にする');
+  const background = pixel(128, 24);
+  const foreground = pixel(128, 55);
+  assert.equal(background[3], 255);
+  assert.equal(foreground[3], 255);
+  assert.ok(background.slice(0, 3).every((value, index) => value - foreground[index] >= 150),
+    '明るい下地と字形の明度差を保つ');
+});
 
 test('Windows distribution accepts only a valid GUI subsystem executable', () => {
   function image(subsystem, magic = 0x20b) {

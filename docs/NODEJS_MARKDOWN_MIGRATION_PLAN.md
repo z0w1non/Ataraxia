@@ -16,13 +16,9 @@ Electron Rendererの`project-ui.js`は依頼・回答の本文を`textContent`�
 - `src/electron/markdown-renderer.js`はDOM node APIからblock/inline、SVG、MathMLと代替テキストを生成する。危険HTMLとURLは実行可能要素にせず、tableは明示的なDOMとして描画する。連続した箇条書きは種類ごとの`ul`/`ol`へまとめ、各`li`が親リストを持つことをDOM testとsource/package GUI smokeの必須gateで確認する。Mermaidは図種別の描画契約を分け、flowchartのrect/diamond/round形状・接続矢印、sequenceの参加者・lifeline・実線/破線message、classのmember・relationship operator/labelをSVGへ描画する。Chromium実DOM probeとGUI受入れ条件は各要素の個数を照合する。空のclass member slotは実メンバーとしてDOMへ出さず、受入れ件数へ混入させない。
 - 依頼・回答・応答候補・Role結果へ共有Rendererを接続し、引用操作が装飾後の本文を使うようにした。会話翻訳は保存済み原文を使うことをGUI smokeで検査する。
 - 実GUI smokeは引用、翻訳の原文・結果・会話不変、復帰点表示、Markdown実DOM gateが成功した。Markdown gateは見出し、意味リストと親子関係、table、task list、flowchart・sequence・class diagramのSVG、fraction・matrixのMathMLと代替説明、script/link不在、危険入力の不活性、Store前後の完全一致を確認する。2026-12-11のWindows source GUI smokeは105,807 msでPASS、x64配布smokeは108,987 ms（child GUI 100,607 ms、385 checks）でPASS。旧PowerShell parserの11件のASTを固定fixture化し、Node suiteで構造比較する回帰testを追加した。fixture追加後はNode 22.15.0 suite 1,691/1,691成功（17,893 ms／20,000 ms）、Electron同梱Node 24.23.0 suite 1,691/1,691成功（363 files・10 batches、15,679 ms／40,000 ms）。旧PowerShell assertion全件の期待値を重複snapshot化することはせず、境界条件をNode testsで別途検証する。macOS/Linux実GUIとremote CI反復は未確認。
-- 2026-12-12の旧WPF control test照合で、`matrix`・`bmatrix`・`pmatrix`のそれぞれの区切り文字、2行2列のセル契約をNode側のDomain/Renderer testsに追加した。この確認中、MathML `mtable`の各行に`mtd`を生成せず、セル内容の`mrow`を直接追加していた不正構造を発見した。回帰testを先に失敗させ、各セルを`mtd`で包む修正を行った。GUI smokeのChromium実DOM gateにも3環境のfixture、table/row/cell数、区切り文字を追加し、matrix表示が欠ければ失敗するようにした。関連テスト45/45、Node 22 suite 1,705/1,705、Electron同梱Node 24 suite 1,705/1,705、Windows source GUI smoke 98,667 ms、Windows x64配布smoke 105,994 ms（386 checks）で成功。証跡・一時packageはrunnerで回収した。OS別の実GUI、remote CI、旧PowerShell test全assertionとの機械的な全数照合は引き続き未確認。
-- 同日、旧WPF testが数式ごとに選択可能な原式説明を求める一方、Chromium GUI gateは`math`と`figcaption`の件数だけを見ていて両者の対応を検査していない差を補った。Node Renderer testは各`math[aria-label]`と同じfigureの`figcaption.markdown-math-source`が一致することを確認し、GUI probeは4数式それぞれの一致を実Chromium DOMで必須にした。関連Renderer/GUI gate 45/45、Node 22 suite 1,705/1,705（6,828 ms／20,000 ms）、Electron同梱Node 24 suite 1,705/1,705（364 files・10 batches、11,910 ms／40,000 ms）、source GUI smoke 98,598 ms／110,000 ms、Windows x64配布smoke 105,982 ms・386 checks／150,000 msで成功。原式captionは選択可能なテキストとして維持し、math accessible nameとの一致、startup failure記録、操作・layout・配布notice各gateも通過した。証跡と所有一時packageは回収済み。
-- 同日、Mermaid図の説明文を旧WPFのselectable description契約と照合し、無ラベルflowchart辺を`---->`とする誤表記、および空メンバーのないclassへ余分な`:`を表示する表記を発見した。説明文からSVG accessible nameへ同一文が渡ること、3図すべてでノード/参加者/辺・メンバーと方向が保持されること、説明文が正しく選択可能なcaptionに残ることをNodeテストとGUI gateへ追加し、辺表記と空class名を修正した。関連テスト45/45、Node 22 suite 1,705/1,705（6,673 ms／20,000 ms）、Electron同梱Node 24 suite 1,705/1,705（364 files・10 batches、11,969 ms／40,000 ms）、source GUI 98,790 ms、Windows x64配布smoke 105,958 ms（386 checks）で成功。`tests-node/evidence/`とGUID所有一時data・packageは回収済み。全旧WPF assertionとの機械的照合、macOS/Linux実GUI、remote CIは未確認。
 
 ### 旧PowerShell parser testのassertion照合
 
-`tests/run_tests.ps1`の`Markdown display parser preserves block structure and treats links and HTML as inert text`（2339行付近）にある各受入assertionを、実行対象のNode testへ対応付けた。以下はこの一つのparser testの照合結果であり、他の旧PowerShell/WPF test suite全体の移行完了を意味しない。
 
 | 旧assertion範囲 | Nodeで反復するtest | 照合結果 |
 |---|---|---|
@@ -50,11 +46,9 @@ Electron Rendererの`project-ui.js`は依頼・回答の本文を`textContent`�
 - Domain parserはMarkdown文字列から表示モデルへ変換し、DOM、Electron、Filesystemに依存しない。
 - Renderer Adapterは表示モデルとDOM/SVG/MathMLの境界を担当し、Markdownを`innerHTML`、`DOMParser`、script可能な外部rendererへ渡さない。
 - `project-ui.js`は会話entryをAdapterへ渡し、選択・引用・操作を維持する。Compositionと保存形式は変更しない。
-- PowerShell parserとWPF Adapterは新Rendererと並存する間の比較資料とし、既存PowerShell参照テストは移行完了を宣言するまでは保持する。
 
 ## 完了・削除条件
 
-旧仕様で列挙された構文と拒否条件がNode testsで確認され、Electronの実DOM操作・選択・accessibility状態がsourceおよび配布smokeで合格した後に本縦切りを受け入れる。WPF版資産の削除はMIG-19の旧基盤撤去受入れまで行わない。2026-12-11追記：図種別ごとの描画へ置換し、空member slotの件数誤算もGUI実行で検出・修正した。11件の旧parser AST fixtureを固定してNodeだけで構造比較する回帰testを追加し、fixture追加後のNode 22/Electron同梱Node 24 suiteは各1,691/1,691成功。Windows source GUI smokeは105,807 msでPASS、配布GUI smokeはchild 100,607 ms・lane 108,987 msでPASS、385 checks、Markdown gate true。途中の実行では受入れ件数不一致、snapshot検査失敗、timeoutを検出し修正・再実行した。旧PowerShell assertion全件の期待値をsnapshot化する差分比較は対象外とし、限定構文・明示境界test・固定AST fixtureを受入れ根拠とする。macOS/Linux実GUI、remote CI反復は未確認。実モデル品質や任意Markdown/Mermaid互換性は完了条件に含めず、限定構文以外は安全なcode block fallbackとする。
 
 2026-12-12追記：旧PowerShellのコードフェンス抽出契約と照合し、Node Domain testに既定の最大入力1,048,576文字、64ブロック、clipboard 262,144文字の各上限ちょうど／超過、CR単独改行、空白入力、未対応tilde fenceを追加した。対象test 4/4成功。通常Node suiteはsandbox内の初回実行でhardlinkがEPERMとなった4件を除き1,730/1,734成功したため、許可済みのGUID所有一時hardlink条件で再実行し1,734/1,734成功（Node 22、6,730 ms／20,000 ms）。Electron同梱Node 24 suiteも365 files・10 batches、1,734/1,734成功（11,299 ms／40,000 ms）。evidence pruneは264 msと249 msで成功し、`tests-node/evidence/`を残さなかった。旧PowerShell assertion全件の機械的照合、macOS/Linux実GUI、remote CIは引き続き未確認。
 
@@ -73,4 +67,3 @@ Electron Rendererの`project-ui.js`は依頼・回答の本文を`textContent`�
 | 複数fenceの順序・言語名除去、unclosed/plain text、入力・block数・clipboard長上限 | [`markdown-code-copy.test.js`](../tests-node/domain/markdown-code-copy.test.js) と trusted IPC test |
 | 回答上のコピー操作到達性・表示文言・実clipboard結果 | Renderer delegated-button operation inventory、IPC trust test、source/package GUI smokeのコードコピー操作gate |
 
-この対応確認では列挙した2つの旧test case内の振る舞いを移行先へ対応付けた。`tests/run_tests.ps1`全体、他featureからのMarkdown利用、旧WPFと任意入力の全出力機械比較を完了扱いにはしない。macOS/Linuxの実GUIとremote CIも別途未確認である。

@@ -24,6 +24,19 @@ export async function inspectSessionManagement(projectName) {
   const sessionButton = () => [...row.querySelectorAll('[data-session-select]')]
     .find((button) => button.dataset.sessionId === sessionId);
   await waitFor(sessionButton);
+  const recentButton = document.querySelector('[data-recent-session-select]');
+  if (recentButton) {
+  const recentRow = recentButton.closest('li');
+  const recentTrigger = recentRow.querySelector('[data-session-actions-trigger]');
+  const recentQuickCreate = recentRow.querySelector('.session-quick-create');
+  recentButton.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+  const recentMenu = recentRow.querySelector('[data-session-actions]');
+  const recentMenuVerified = recentMenu?.matches(':popover-open') && Boolean(recentMenu.querySelector('[data-rename-session]'))
+    && Boolean(recentMenu.querySelector('[data-session-side-chat]')) && Boolean(recentQuickCreate)
+    && recentQuickCreate.getBoundingClientRect().right <= recentTrigger.getBoundingClientRect().left + 1;
+  if (recentMenu?.matches(':popover-open')) recentMenu.hidePopover();
+  if (!recentMenuVerified) throw new Error('Recent session actions do not match project session actions.');
+  }
   const openAction = async (selector) => {
     await waitFor(sessionButton);
     const trigger = [...row.querySelectorAll('[data-session-actions-trigger]')]
@@ -148,6 +161,18 @@ export async function inspectSessionManagement(projectName) {
   await waitFor(async () => !tagsDialog.open && JSON.stringify((await stored())?.tags) === JSON.stringify(['smoke', 'Review'])
     && row.textContent.includes('smoke') && row.textContent.includes('Review'), 'save tags');
   const tagsSaved = row.textContent.includes('smoke') && row.textContent.includes('Review');
+  const layoutMenu = await getMenu();
+  const deleteControl = layoutMenu.querySelector('[data-delete-session]');
+  const referenceControl = layoutMenu.querySelector('[data-session-side-chat]');
+  const rowLayout = (element) => {
+    if (!element) return null;
+    const style = getComputedStyle(element);
+    const icon = getComputedStyle(element, '::before');
+    return [style.display, style.alignItems, style.justifyContent, style.paddingInlineStart, style.paddingInlineEnd,
+      style.minHeight, style.borderTopWidth, style.columnGap, icon.width, icon.height, icon.marginInlineEnd].join('|');
+  };
+  const deleteLayoutAligned = Boolean(deleteControl && referenceControl && rowLayout(deleteControl) === rowLayout(referenceControl));
+  if (!deleteLayoutAligned) throw new Error('Session delete menu layout differs from the shared menu row.');
   await openAction('[data-delete-session]');
   const deleteDialog = document.querySelector('#session-delete-dialog');
   const deleteCancelFocused = deleteDialog.open && document.activeElement === document.querySelector('#session-delete-cancel');
@@ -169,7 +194,7 @@ export async function inspectSessionManagement(projectName) {
   }
   return { renameOpened, renameInvalidRejected, renameCancelled, renameSaved, longLabel, statusSaved, prioritySaved, pinnedSaved, unreadSaved,
     classificationRestored, tagsCancelled, tagsInvalidRejected, tagsSaved,
-    deleteCancelFocused, deleteCancelled, deleted };
+    deleteLayoutAligned, deleteCancelFocused, deleteCancelled, deleted };
 }
 
 export async function inspectSessionSummaryRoundTrip(projectName, sessionId) {

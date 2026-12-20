@@ -8,15 +8,15 @@ const lifecycle = await readFile(new URL('../../src/electron/gui-smoke-koboldcpp
 
 test('Electron KoboldCpp start and stop controls expose cancellation while startup readiness is pending', () => {
   const startAction = projectUi.slice(projectUi.indexOf('async function startKoboldCppFromUi()'),
-    projectUi.indexOf("koboldcppStart.addEventListener('click'"));
-  assert.match(startAction, /koboldcppStop\.disabled\s*=\s*false/u,
-    '起動操作はawaitより先に停止操作を有効にしてください');
-  assert.match(startAction, /status\.state\s*===\s*'stopped'[\s\S]{0,300}koboldcppStart\.disabled\s*=\s*false/u,
-    '起動途中の停止結果で操作状態を停止へ戻してください');
+    projectUi.indexOf("koboldcppToggle.addEventListener('click'"));
+  assert.match(startAction, /setKoboldCppProcessStatus\('starting'[\s\S]{0,150}await window\.ataraxia\.models\.startKoboldCpp/u);
+  assert.match(projectUi, /\['connected', 'starting', 'stop_unconfirmed'\]\.includes\(state\)/u,
+    '起動中は同じボタンで停止できるようにしてください');
+  assert.match(projectUi, /\+\+koboldcppActionRevision;[\s\S]{0,300}await window\.ataraxia\.models\.stopKoboldCpp/u,
+    '停止は保留中の起動結果を無効にしてください');
   assert.match(startAction, /applyKoboldCppProcessStatus\(await window\.ataraxia\.models\.getKoboldCppStatus\(\)\)/u,
     '起動失敗時にはMainの実状態を照会してstop buttonを誤って残さないでください');
-  assert.match(projectUi, /const starting\s*=\s*status\.state\s*===\s*'starting'[\s\S]{0,1200}koboldcppStop\.disabled\s*=\s*!\(running\s*\|\|\s*starting\)/u,
-    'status照会も起動中に停止操作を利用可能にしてください');
+  assert.match(projectUi, /koboldcppToggle\.disabled = state === 'stopping'/u);
 });
 
 test('the visible Windows Electron smoke cancels a pending startup through the stop button', () => {

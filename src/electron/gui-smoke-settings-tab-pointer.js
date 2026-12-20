@@ -4,6 +4,18 @@ export function assessSettingsTabPointerSamples(samples) {
     && samples.hover.background !== samples.pressed.background);
 }
 
+export async function waitForSettingsTabPointerState(read, predicate, { timeoutMs = 3000, intervalMs = 25 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let state;
+  do {
+    state = await read();
+    if (predicate(state)) return state;
+    if (Date.now() >= deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  } while (true);
+  return state;
+}
+
 async function readTabPointerState({ prepare, originalPage }) {
   const tabs = [...document.querySelectorAll('#settings-navigation [role="tab"]')];
   const original = tabs.find((tab) => tab.dataset.settingsPage === originalPage)
@@ -37,22 +49,19 @@ export async function restoreSettingsTabPointer({ release, settle, restore }) {
 export async function inspectSettingsTabPointer(webContents) {
   const read = (args) => webContents.executeJavaScript(`(${readTabPointerState.toString()})(${JSON.stringify(args)})`, true);
   const move = (x, y) => webContents.sendInputEvent({ type: 'mouseMove', x, y });
-  const wait = () => new Promise((resolve) => setTimeout(resolve, 270));
+  const waitFor = (predicate) => waitForSettingsTabPointerState(() => read({ originalPage }), predicate);
   const target = await read({ prepare: true });
   const originalPage = target.originalPage;
   let down = false;
   let normal, hover, pressed;
   try {
     move(target.awayX, target.awayY);
-    await wait();
-    normal = await read({ originalPage });
+    normal = await waitFor((state) => state.hit && !state.hovered && !state.active);
     move(target.x, target.y);
-    await wait();
-    hover = await read({ originalPage });
+    hover = await waitFor((state) => state.hit && state.hovered && state.background !== normal.background);
     webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, x: target.x, y: target.y });
     down = true;
-    await wait();
-    pressed = await read({ originalPage });
+    pressed = await waitFor((state) => state.hit && state.active && state.background !== hover.background);
   } finally {
     await restoreSettingsTabPointer({
       release: () => {

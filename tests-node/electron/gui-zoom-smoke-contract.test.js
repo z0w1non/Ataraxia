@@ -44,8 +44,9 @@ test('GUI smoke measures responsive regions and composer at 200 percent zoom', a
   ]);
   const main = entry + '\n' + zoom;
   assert.match(main, /mainWindow\.webContents\.setZoomFactor\(2\)/u);
-  assert.match(main, /setZoomFactor\(2\);\s*await mainWindow\.webContents\.executeJavaScript\(['"]new Promise\(resolve => requestAnimationFrame\(\(\) => requestAnimationFrame\(resolve\)\)\)['"]\);/u,
-    'zoom後にChromiumのlayout/reflowを2 frame待ってからDOM実測する必要があります');
+  assert.match(main, /setZoomFactor\(2\);\s*await waitForZoom\(2\);/u,
+    '拡大率が実際に反映されてからDOMを実測してください');
+  assert.match(main, /window\.devicePixelRatio[\s\S]{0,400}getBoundingClientRect/u);
   assert.match(main, /const sessionSearch = document\.querySelector\('#project-session-search'\)[\s\S]{0,220}sessionSearch\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u,
     'ズーム監査前に検索絞り込みを解除して通常Session一覧を描画してください');
   assert.match(main, /zoomEvaluation\.layoutMode\s*===\s*'stacked'/u);
@@ -64,8 +65,8 @@ test('GUI smoke measures responsive regions and composer at 200 percent zoom', a
     'セッションDOMが未展開なら合成smokeプロジェクトの保存済みsessionから行を展開してください');
   assert.match(main, /projectSessionInventory = await Promise\.all/u,
     'DOMにSessionがない場合も保存済み一覧との不整合をevidenceへ記録してください');
-  assert.match(main, /sessionActionsTrigger\?\.click\(\);\s*await new Promise\(resolve => requestAnimationFrame\(\(\) => requestAnimationFrame\(resolve\)\)\);[\s\S]{0,300}exportTrigger\?\.dispatchEvent\(new PointerEvent\('pointerenter', \{ bubbles: false \}\)\);\s*await new Promise\(resolve => requestAnimationFrame\(\(\) => requestAnimationFrame\(resolve\)\)\)/u,
-    'Popoverとpointerenter起動のsubmenuが開くまでframeを待ってから実測してください');
+  assert.match(main, /sessionActionsTrigger\?\.click\(\);\s*await waitFor\(\(\) => sessionActions\.matches\(':popover-open'\)\);[\s\S]{0,300}exportTrigger\?\.dispatchEvent\(new PointerEvent\('pointerenter', \{ bubbles: false \}\)\);\s*await waitFor\(\(\) => closedExportMenu\.matches\(':popover-open'\)\)/u,
+    'Popoverとpointerenter起動のsubmenuが開いてから実測してください');
   assert.match(main, /sessionMenuDiagnostics: \{ selectedId: zoomSessionSelect\?\.dataset\.sessionId/u,
     '選択行と各PopoverのDOM/open状態をGUI失敗evidenceに含めてください');
   assert.match(main, /zoomEvaluation\.document\.scrollWidth\s*<=\s*zoomEvaluation\.document\.clientWidth/u);

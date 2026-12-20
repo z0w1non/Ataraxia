@@ -58,7 +58,9 @@ function element(tagName = 'div') {
 async function createRendererHarness() {
   const source = await readFile(rendererPath, 'utf8');
   const refreshFunction = source.match(/async function refreshSessions\(projectName, list[\s\S]*?\) \{[\s\S]*?\n\}/u)?.[0];
+  const createRowFunction = source.match(/function createSessionRow\(projectName, session, list[\s\S]*?\n\}/u)?.[0];
   assert.ok(refreshFunction, '実RendererのProject Session一覧更新関数を読み取れること');
+  assert.ok(createRowFunction, '実RendererのSession行生成関数を読み取れること');
   const pending = [];
   const list = element();
   const sandbox = {
@@ -72,6 +74,8 @@ async function createRendererHarness() {
     createUiControlElement: (documentRef, tagName) => { const control = documentRef.createElement(tagName); control.classList.add(`ui-${tagName}`); return control; },
     list,
     selectedSession: null,
+    localeData: { targetLocale: {} },
+    resolveUiTranslationKeys: (_, keys) => keys,
     translate: (value) => value,
     formatUi: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
     selectSession() {},
@@ -83,7 +87,7 @@ async function createRendererHarness() {
     getSessionBranchTree,
     sessionListRefreshRevisions: new WeakMap(),
   };
-  vm.runInNewContext(`${refreshFunction}\nglobalThis.refreshSessions = refreshSessions;`, sandbox);
+  vm.runInNewContext(`${createRowFunction}\n${refreshFunction}\nglobalThis.refreshSessions = refreshSessions;`, sandbox);
   return { refresh: sandbox.refreshSessions, pending, list, archivedList: list.projectRow.archivedList };
 }
 
@@ -247,8 +251,9 @@ test('頻繁なSession選択は常時表示し、状態と優先度は閉じたP
   await refresh;
 
   const row = harness.list.children[0];
-  assert.equal(row.children.length, 3, '一覧行にはSession選択、操作アイコン、レイアウト外のPopoverだけを持つ');
-  const [selectButton, actionsTrigger, actions] = row.children;
+  assert.equal(row.children.length, 4, '一覧行にはSession選択、新規作成、操作アイコン、Popoverを持つ');
+  const [selectButton, createButton, actionsTrigger, actions] = row.children;
+  assert.equal(createButton.dataset.icon, 'new-session');
   assert.equal(selectButton.dataset.sessionSelect, 'session-1');
   assert.equal(actionsTrigger.dataset.sessionActionsTrigger, 'session-1');
   assert.equal(actionsTrigger.getAttribute('popovertarget'), actions.id);
@@ -269,7 +274,7 @@ test('Session行の右クリックは親Projectへ伝播せず、同じ操作Pop
   await refresh;
 
   const row = harness.list.children[0];
-  const [ , trigger, actions] = row.children;
+  const [, , trigger, actions] = row.children;
   let prevented = false;
   let stopped = false;
   row.listeners.get('contextmenu')({

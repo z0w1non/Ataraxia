@@ -58,7 +58,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
   }
 
   const runSessionWorkflow = async function runSessionWorkflow({ projectName, sessionId, request, config = {}, referenceAttachments,
-    mediaAttachments, resume = false, maxSteps, continueReporter = false, onPromptInspectionEvent, signal } = {}, executionLockHeld = false) {
+    mediaAttachments, resume = false, maxSteps, continueReporter = false, onPromptInspectionEvent, onWorkflowProgress, signal } = {}, executionLockHeld = false) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()) {
       throw new TypeError('Session workflow requires a project and session identity.');
@@ -69,6 +69,9 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
     if (typeof continueReporter !== 'boolean') throw new TypeError('Reporter continuation flag must be boolean.');
     if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
       throw new TypeError('Prompt inspection observer must be a function.');
+    }
+    if (onWorkflowProgress !== undefined && typeof onWorkflowProgress !== 'function') {
+      throw new TypeError('Workflow progress observer must be a function.');
     }
     const key = `${projectName.toLowerCase()}\0${sessionId}`;
     if (activeSessions.has(key)) {
@@ -159,6 +162,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         ...(resume ? { resume: true } : {}),
         ...(continueReporter ? { continueReporter: true } : {}),
         ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
+        ...(onWorkflowProgress ? { onWorkflowProgress } : {}),
         conversationMessages,
         ...(signal ? { signal } : {}),
         ...(maxSteps === undefined ? {} : { maxSteps }),

@@ -51,12 +51,13 @@ test('opening copies draft and expanded edits update the original without submit
   assert.equal(ui.expandButton.hidden, false);
 });
 
-test('dialog close retains synchronized draft and hidden/disabled drafts cannot open it', async () => {
+test('dialog close retains synchronized draft and hidden/disabled drafts cannot open it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const ui = fixture('one\ntwo');
   ui.expandButton.dispatch('click');
   ui.editor.value = 'kept\ntext'; ui.editor.dispatch('input');
   ui.closeButton.dispatch('click');
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  t.mock.timers.tick(60);
   assert.equal(ui.dialog.open, false);
   assert.equal(ui.draft.value, 'kept\ntext');
   assert.equal(ui.focused, ui.expandButton, 'close returns keyboard focus to the control that opened the editor');

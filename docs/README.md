@@ -22,7 +22,6 @@
 | [`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md) | アーキテクチャ再設計の設計記録と段階的な移行状況。本文中で廃止とされた旧項目は履歴として扱う。 |
 | [`NODEJS_MIGRATION_TRACEABILITY.md`](NODEJS_MIGRATION_TRACEABILITY.md) | Node.js/Electron移行における機能・テスト・GUI操作の対応と移行証拠を追跡する台帳。 |
 | [`NODEJS_MIGRATION_HISTORY.md`](NODEJS_MIGRATION_HISTORY.md) | 移行台帳から分離した日付付きの実施証拠。 |
-| [`LEGACY_WPF_GUIDE.md`](LEGACY_WPF_GUIDE.md) | 旧PowerShell/WPF版の導入・操作・設計案内の履歴。 |
 | [`NODEJS_MARKDOWN_MIGRATION_PLAN.md`](NODEJS_MARKDOWN_MIGRATION_PLAN.md) | 会話Markdown表示の移行方針と実施履歴。 |
 
 移行の現在地を調べる際は、移行台帳と関連する実装・検証記録を確認する。日付付きの進捗は記録時点の事実であり、現在の完了状態を単独では保証しない。
@@ -55,6 +54,7 @@
 |---|---|
 | [`LOCAL_AGENT_FRONTEND_RESEARCH.md`](LOCAL_AGENT_FRONTEND_RESEARCH.md) | ローカルエージェント対話フロントエンドの調査・適合判断・計画。 |
 | [`LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md`](LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md) | SillyTavern以外の製品調査と機能導入候補の記録。 |
+| [`LOCAL_AGENT_RUNTIME_RESEARCH.md`](LOCAL_AGENT_RUNTIME_RESEARCH.md) | ローカルエージェント実行基盤の比較と追加機能の改善候補。 |
 | [`LOCAL_AGENT_FRONTEND_HISTORY.md`](LOCAL_AGENT_FRONTEND_HISTORY.md) | 両調査の詳細な判断・実施証拠。現在の残作業は統合開発計画で管理する。 |
 | [`CORE_COMPLEX_QUERY_PLAN.md`](CORE_COMPLEX_QUERY_PLAN.md) | 複雑な依頼に対するCoreの測定方法と履歴。 |
 | [`CORE_RELIABILITY_PLAN.md`](CORE_RELIABILITY_PLAN.md) | Coreの評価条件と測定結果の履歴。 |

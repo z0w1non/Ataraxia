@@ -18,6 +18,28 @@ function element(tagName = 'DIV') {
     matches(selector) { return selector === ':popover-open' && this.open === true; } };
 }
 
+test('ダイアログの初期フォーカスでは表示せず、再フォーカスとホバーでは表示する', () => {
+  const layer = element(), dialog = element(), button = element('BUTTON'), listeners = new Map();
+  const document = { body: element(), querySelector: () => layer, querySelectorAll: () => [],
+    createElement: (tag) => element(tag.toUpperCase()), addEventListener: (name, handler) => listeners.set(name, handler) };
+  button.setAttribute('data-tooltip', '閉じる');
+  button.setAttribute('autofocus', '');
+  button.hasAttribute = (name) => button.getAttribute(name) !== null;
+  button.closest = (selector) => selector.startsWith('[data-tooltip]') ? button : dialog;
+  initializeTooltipLayer(document, { innerWidth: 800, innerHeight: 600, addEventListener() {} });
+  const tooltip = layer.children[0];
+  listeners.get('focusin')({ target: button });
+  assert.equal(tooltip.hidden, true);
+  listeners.get('focusout')({ target: button });
+  listeners.get('focusin')({ target: button });
+  assert.equal(tooltip.hidden, false);
+  listeners.get('close')({ target: dialog });
+  listeners.get('focusin')({ target: button });
+  assert.equal(tooltip.hidden, true);
+  listeners.get('pointerover')({ target: button, clientX: 200, clientY: 100 });
+  assert.equal(tooltip.hidden, false);
+});
+
 test('ツールチップはモーダルとポップオーバーの閉鎖時に共有層と元の説明参照へ戻る', () => {
   const layer = element(), modal = element(), popover = element();
   const listeners = new Map();

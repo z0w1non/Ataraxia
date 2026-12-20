@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const read = (name) => readFile(new URL('../../' + name, import.meta.url), 'utf8');
+
+test('設定の選択肢は実装値を使い、ラベルと入力を共有領域にまとめる', async () => {
+  const html = await read('src/electron/index.html');
+  for (const [id, value] of [['config-api-type', 'koboldcpp'], ['config-user-output-language', 'Japanese']]) {
+    const field = html.match(new RegExp('<div class="ui-field">\\s*<label for="' + id + '"[\\s\\S]*?<\\/div>', 'u'))?.[0];
+    assert.ok(field, id);
+    assert.match(field, new RegExp('<select[^>]*id="' + id + '"[\\s\\S]*?value="' + value + '"', 'u'));
+  }
+  assert.match(html, /id="config-user-output-language"[\s\S]*?value="English"/u);
+  const css = await read('src/electron/styles.css');
+  assert.match(css, /\.ui-field\s*\{[^}]*display:\s*grid;[^}]*gap:/su);
+  assert.match(css, /#expanded-composer-dialog > \.ui-field\s*\{[^}]*min-height:\s*0/u);
+  assert.ok(css.includes('.ui-field:has(> [hidden]):not(:has(> :not([hidden]))) { display: none; }'));
+  const principles = await read('docs/DESIGN_PRINCIPLES.md');
+  assert.match(principles, /POL-018[\s\S]*?外側余白は原則0/u);
+});
+
+test('KoboldCppの起動操作と状態を同じ領域に配置し背景とビルド操作にアイコンを付ける', async () => {
+  const html = await read('src/electron/index.html');
+  const group = html.match(/<div class="koboldcpp-process-controls"[\s\S]*?<\/div>/u)?.[0] ?? '';
+  for (const id of ['koboldcpp-toggle', 'koboldcpp-process-status']) assert.ok(group.includes('id="' + id + '"'), id);
+  assert.doesNotMatch(group, /id="koboldcpp-(start|stop)"/u);
+  for (const id of ['koboldcpp-install', 'koboldcpp-toggle', 'koboldcpp-open-logs']) {
+    const tag = html.match(new RegExp('<button[^>]*id="' + id + '"[^>]*>', 'u'))?.[0] ?? '';
+    assert.match(tag, /data-icon="[^"]+"/u);
+    assert.match(tag, /aria-label="[^"]+"/u);
+  }
+  assert.match(html, /<button[^>]*id="koboldcpp-build-detect"[^>]*>候補を調べる<\/button>/u);
+  assert.match(html, /id="gui-background-import"[^>]*data-icon="landscape"/u);
+  assert.match(await read('assets/ui-icons/landscape.svg'), /<svg/u);
+});

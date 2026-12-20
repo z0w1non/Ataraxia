@@ -57,9 +57,13 @@ test('会話幅の実コントロールは25%から100%を5%刻みで選択で�
 test('会話本文はテーマの主文字色で読み、本文幅に72chの標準上限を適用する', async () => {
   const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
   assert.match(css, /#conversation-entries\s*\{[^}]*color:\s*var\(--primary-text/u);
-  assert.match(css, /#conversation-entries li\s*\{[^}]*box-sizing:\s*border-box/u);
-  assert.match(css, /li\[data-entry-kind="user_query"\]\s*\{[^}]*max-width:\s*min\(88%, var\(--conversation-panel-width, 100%\), var\(--conversation-panel-max-width, 72ch\)\)/u);
-  assert.match(css, /#conversation-entries li\s*\{[^}]*max-width:\s*min\(var\(--conversation-panel-width, 100%\), var\(--conversation-panel-max-width, 72ch\)\)/u);
+  assert.match(css, /#conversation-entries > li\s*\{[^}]*box-sizing:\s*border-box/u);
+  assert.match(css, /#conversation-entries\s*\{[^}]*width:\s*100%/u);
+  assert.match(css, /li\[data-entry-kind="user_query"\]\s*\{[^}]*max-width:\s*min\(75%, var\(--conversation-panel-width, 100%\), var\(--conversation-panel-max-width, 72ch\)\)/u);
+  const answer = css.match(/#conversation-entries > li\[data-entry-kind="assistant_report"\]\s*\{([^}]*)\}/u)?.[1] ?? '';
+  assert.match(answer, /width:\s*100%/u);
+  assert.match(answer, /background:\s*transparent/u);
+  assert.match(answer, /border:\s*(?:0|none)/u);
   assert.match(css, /#conversation-entries p\s*\{[^}]*color:\s*var\(--primary-text/u);
   assert.match(css, /#conversation-entries small\s*\{[^}]*color:\s*var\(--secondary-text/u);
   assert.match(css, /--font-size-body:\s*14px/u);

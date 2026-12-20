@@ -77,9 +77,9 @@ function maskNonCode(source) {
   return result;
 }
 
-export function hasActiveLegacyTestDeclaration(source, title) {
+export function hasActiveLegacyTestDeclaration(source, title, maskedCode) {
   if (typeof source !== 'string' || typeof title !== 'string' || !title) return false;
-  const code = maskNonCode(source);
+  const code = maskedCode ?? maskNonCode(source);
   const escapedTitle = title.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const declaration = new RegExp(`^test\\(\\s*(['"])${escapedTitle}\\1\\s*,\\s*`, 'u');
   for (const match of code.matchAll(/^[\t ]*test\(/gmu)) {
@@ -104,13 +104,23 @@ export function readLegacyCases(source) {
   return cases;
 }
 
-export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRoot) {
+export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRoot, { readSource = (file) => readFile(file, 'utf8') } = {}) {
   if (!Array.isArray(cases) || !crosswalk || crosswalk.schema_version !== 1 || !Array.isArray(crosswalk.cases)) {
     throw new TypeError('Legacy test crosswalk is malformed.');
   }
   if (cases.length !== crosswalk.cases.length) throw new TypeError('Legacy test crosswalk does not cover the current source inventory.');
   const counts = { total: cases.length, unreviewed: 0, partial: 0, covered: 0, retired: 0 };
   const resolvedRoot = path.resolve(repositoryRoot);
+  const sources = new Map();
+  const declarations = new Map();
+  const sourceAt = (file) => {
+    if (!sources.has(file)) sources.set(file, Promise.resolve().then(() => readSource(file)));
+    return sources.get(file);
+  };
+  const declarationsAt = (file) => {
+    if (!declarations.has(file)) declarations.set(file, sourceAt(file).then((source) => ({ source, code: maskNonCode(source) })));
+    return declarations.get(file);
+  };
   for (let index = 0; index < cases.length; index += 1) {
     const actual = cases[index];
     const entry = crosswalk.cases[index];
@@ -149,8 +159,8 @@ export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRo
       if (!absolutePath.startsWith(`${resolvedRoot}${path.sep}`)) {
         throw new TypeError(`${expectedId} target test path escapes the repository.`);
       }
-      const testSource = await readFile(absolutePath, 'utf8');
-      if (!hasActiveLegacyTestDeclaration(testSource, reference.title)) {
+      const { source: testSource, code } = await declarationsAt(absolutePath);
+      if (!hasActiveLegacyTestDeclaration(testSource, reference.title, code)) {
         throw new TypeError(`${expectedId} target test declaration is absent or disabled: ${reference.title}`);
       }
     }
@@ -166,7 +176,7 @@ export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRo
         throw new TypeError(`${expectedId} smoke reference escapes the repository.`);
       }
       const [packageText, smokeSource] = await Promise.all([
-        readFile(path.join(resolvedRoot, 'package.json'), 'utf8'), readFile(absolutePath, 'utf8'),
+        sourceAt(path.join(resolvedRoot, 'package.json')), sourceAt(absolutePath),
       ]);
       const packageJson = JSON.parse(packageText);
       if (!isRegisteredLegacySmokeRoute(packageJson.scripts, command[1], reference.path) || !smokeSource.includes(reference.gate)) {

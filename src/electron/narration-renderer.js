@@ -1,7 +1,8 @@
 const defaultVoicesTimeoutMs = 2000;
 
 export function createChromiumNarrationAdapter({ synthesis = globalThis.speechSynthesis,
-  Utterance = globalThis.SpeechSynthesisUtterance, voicesTimeoutMs = defaultVoicesTimeoutMs } = {}) {
+  Utterance = globalThis.SpeechSynthesisUtterance, voicesTimeoutMs = defaultVoicesTimeoutMs,
+  onStateChange = () => {} } = {}) {
   if (!synthesis || typeof synthesis.speak !== 'function' || typeof synthesis.cancel !== 'function' || typeof Utterance !== 'function') {
     throw new Error('この環境では読み上げを利用できません。');
   }
@@ -10,6 +11,8 @@ export function createChromiumNarrationAdapter({ synthesis = globalThis.speechSy
   }
   let generation = 0;
   let cancelVoiceWait;
+  let state = 'idle';
+  const setState = (next) => { if (state !== next) { state = next; onStateChange(next); } };
 
   function getVoices() {
     try {
@@ -47,22 +50,32 @@ export function createChromiumNarrationAdapter({ synthesis = globalThis.speechSy
     async speak(text) {
       if (typeof text !== 'string' || !text.trim()) throw new TypeError('読み上げる文章がありません。');
       const requestGeneration = ++generation;
+      setState('starting');
       cancelVoiceWait?.();
       synthesis.cancel();
-      if (typeof synthesis.getVoices === 'function') {
-        if (getVoices().length === 0) {
+      try {
+        if (typeof synthesis.getVoices === 'function' && getVoices().length === 0) {
           const voicesAvailable = await waitForVoices();
           if (!voicesAvailable || requestGeneration !== generation) return false;
         }
+        if (requestGeneration !== generation) return false;
+        const utterance = new Utterance(text);
+        const finish = () => { if (requestGeneration === generation) setState('idle'); };
+        utterance.onend = finish;
+        utterance.onerror = finish;
+        setState('speaking');
+        synthesis.speak(utterance);
+        return true;
+      } catch (error) {
+        if (requestGeneration === generation) setState('idle');
+        throw error;
       }
-      if (requestGeneration !== generation) return false;
-      synthesis.speak(new Utterance(text));
-      return true;
     },
     stop() {
       generation += 1;
       cancelVoiceWait?.();
       synthesis.cancel();
+      setState('idle');
     },
   });
 }

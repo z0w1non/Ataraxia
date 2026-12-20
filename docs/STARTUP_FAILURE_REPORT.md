@@ -7,7 +7,6 @@
 ## 原因と修正
 
 1. 進捗状態のView Portは `progress_running` というキーを要求していたが、GUIのコントロールマップには `progress` として登録されていた。初期化中の状態更新で「WPF GUI value target is not mapped: progress_running」が発生する。マップのキーを契約に合わせた。
-2. キーボードショートカットのイベントはWPF Adapterに実装されていたが、ApplicationのView Portが許可するイベント種別に `shortcut` がなかった。登録時にパラメーター検証例外となるため、View Port契約へ追加した。
 
 ## 再発防止
 
@@ -31,7 +30,6 @@ GUI統合テストは画面を表示するため実行していない。全テ�
 
 2026-12-06に、ランチャーの起動失敗時に出ていたWindowsエラーダイアログを撤去した。終了コード、Launcher/PowerShellのPID、PowerShellパス、標準出力・標準エラー、ランチャー例外をUTF-8ログへ記録し、`%LOCALAPPDATA%\Ataraxia\logs` が書込不可なら `%TEMP%\Ataraxia\logs` へ退避する。GUI側のログ書込がランチャー指定パスで失敗した場合も、LOCALAPPDATAとTEMPのログ先を順に試す。
 
-現行Electron配布版では `Ataraxia.exe --collect-diagnostics` がMain GUI moduleを読み込まず、直近14日間の `ataraxia-startup.jsonl` と許可済み旧GUIログを `diagnostics-manifest.json` とともにZIPへまとめ、Explorerで出力を表示する。ソース作業環境では `npm run diagnostics:collect` も使える。設定ファイル、プロジェクトデータ、その他のログは含めない。ZIPは自動送信せず、利用者が内容を確認してから修正依頼に添付できる。旧PowerShell/WPF版の回収には `scripts/Collect-AtaraxiaDiagnostics.ps1` を使う。
 
 ## 追加検証
 

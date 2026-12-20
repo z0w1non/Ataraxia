@@ -23,10 +23,13 @@ export async function inspectTemporaryChat(projectName, sessionId) {
           const temporaryCloseDeadline = Date.now() + 3000;
           while (Date.now() < temporaryCloseDeadline && temporaryDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
           const temporaryBoundaryAfter = await window.ataraxiaGuiSmoke.getTemporaryChatBoundary(sessionId);
-          const sideButton = document.querySelector('#side-chat-open');
-          const sideButtonEnabled = !sideButton.disabled;
-          const sideDetails = document.querySelector('#side-chat-details');
-          if (!sideDetails.open) sideDetails.querySelector(':scope > summary')?.click();
+          const sideButton = [...document.querySelectorAll('[data-session-side-chat]')]
+            .find((button) => button.dataset.sessionSideChat === sessionId);
+          const sideRow = sideButton?.closest('li');
+          const sideTrigger = sideRow?.querySelector('[data-session-actions-trigger]');
+          if (!sideTrigger || !sideButton) throw new Error('Side chat session menu is unavailable.');
+          if (!sideButton.closest('[popover]')?.matches(':popover-open')) sideTrigger.click();
+          const sideButtonEnabled = !sideButton.disabled && sideButton.getClientRects().length > 0;
           sideButton.click();
           const sideOpenDeadline = Date.now() + 3000;
           while (Date.now() < sideOpenDeadline && !temporaryDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));

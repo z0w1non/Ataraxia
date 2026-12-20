@@ -78,7 +78,7 @@ test('追加操作の検査は非表示スモークに接続され、実操作�
   assert.equal((source.match(/inspectGuiSupplementalOperations\.toString\(\)/gu) ?? []).length, 3);
   assert.match(source, /if \(!Object\.values\(supplementalOperationsAudit\)\.every\(Boolean\)\)/u);
   for (const selector of ['#skip-navigation-link', '#recent-sessions-details > summary', '#emoji-picker-open',
-    '#workspace-reference-pick', '#workspace-image-pick', '#workspace-audio-pick', '#personal-memory-insert']) {
+    '#conversation-attachment-pick', '#personal-memory-insert']) {
     assert.ok(probe.includes(`click('${selector}')`), selector);
   }
   assert.match(probe, /finally\s*\{[\s\S]*data-remove-reference-path[\s\S]*data-remove-workspace-media-path/u);
@@ -99,7 +99,7 @@ test('操作監査は表示版と非表示版で共有し未検証の現行要�
     controls: [controls[0]] }), false);
   assert.equal(assessGuiOperationCoverage({ controlCount: 0, unverifiedCurrentControlCount: 0 }), false);
   assert.equal(assessGuiOperationCoverage(null), false);
-  assert.equal((source.match(/installGuiSmokeOperationAudit\.toString\(\)/gu) ?? []).length, 2);
+  assert.equal((source.match(/installGuiSmokeOperationAudit\.toString\(\)/gu) ?? []).length, 3);
 });
 
 test('配色検査は両テーマ・両画面・入力と文字と選択指標を共通検証する', () => {

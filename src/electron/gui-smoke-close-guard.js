@@ -23,8 +23,9 @@ export async function verifyElectronCloseGuard({ BrowserWindow, timeoutMs = 5000
     removeGuard = installWindowCloseGuard(window.webContents, { confirmDiscard: () => { confirmationCount++; return discard; } });
     await waitForWindowEvent(window.webContents, 'will-prevent-unload', () => window.close(), timeoutMs);
     const cancelled = !window.isDestroyed() && confirmationCount === 1;
-    // Electronが拒否したclose要求を処理し終えてから次の要求を送る。
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // 拒否後もRendererが応答することを確認してから次のclose要求を送る。
+    const readyState = await window.webContents.executeJavaScript('document.readyState', true);
+    if (readyState !== 'complete') throw new Error('Close guard renderer did not remain ready.');
     discard = true;
     try { await waitForWindowEvent(window, 'closed', () => window.close(), timeoutMs); }
     catch (error) { throw new Error(`Close guard discard failed (confirmations=${confirmationCount}, destroyed=${window.isDestroyed()}): ${error.message}`); }

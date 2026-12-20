@@ -228,6 +228,11 @@ try {
     throw new Error(`Packaged Electron GUI smoke timed out after ${guiResult.timeoutMs} ms.`);
   }
   if (guiResult.signal || guiResult.code !== 0) {
+    const switchDiagnostics = (guiResult.stdout + '\n' + guiResult.stderr).split(/\r?\n/u)
+      .filter((line) => line.includes('GUI smoke session switch diagnostics:')
+        || line.includes('GUI locale stage:') || line.includes('English locale stages:')
+        || line.includes('Electron English locale smoke exceeded'));
+    if (switchDiagnostics.length) process.stderr.write(switchDiagnostics.join('\n') + '\n');
     const failedChecks = summarizeGuiSmokeFailure(guiResult.stderr);
     if (failedChecks) process.stderr.write(`${failedChecks}\n`);
     if (failedStages.length > 0) process.stderr.write(`Packaged GUI stage trace:\n${failedStages.join('\n')}\n`);

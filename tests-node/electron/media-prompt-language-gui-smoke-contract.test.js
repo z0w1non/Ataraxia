@@ -10,10 +10,10 @@ test('メディア補助入力は実GUIからcaption・transcription adapterま�
     'caption指示をGUIから設定してください');
   assert.match(flow, /#media-caption-prompt[\s\S]*?dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u,
     'caption指示の実inputイベントを通してください');
-  assert.match(flow, /#media-transcription-language[\s\S]*?value = 'ja'/u,
+  assert.match(flow, /#media-transcription-language-search[\s\S]*?option\.dataset\.languageValue === 'ja'/u,
     '文字起こし言語をGUIから設定してください');
-  assert.match(flow, /#media-transcription-language[\s\S]*?dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/u,
-    '文字起こし言語の実changeイベントを通してください');
+  assert.match(flow, /transcriptionSearch\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)[\s\S]*?japaneseChoice\.click\(\)/u,
+    '文字起こし言語の検索と選択を実操作してください');
   assert.match(flow, /media-tool-result[\s\S]*?smoke編集[\s\S]*?dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)[\s\S]*?media-tool-insert/u,
     '編集可能な結果を利用者が編集してから挿入する操作を検証してください');
   assert.match(source, /mediaCaptionPromptForwarded/u, 'Applicationへ届いたcaption指示を合否へ含めてください');

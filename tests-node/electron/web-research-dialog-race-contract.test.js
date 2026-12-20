@@ -84,7 +84,7 @@ async function createWebResearchHarness() {
     currentWebResults: [],
     currentWebPage: undefined,
     selectedSession: { id: 'synthetic-session' },
-    webSearchOpen: control(), webSearchForm: searchForm, webSearchQuery: query,
+    webSearchOpen: control(), webSearchSettingsOpen: control(), webSearchForm: searchForm, webSearchQuery: query,
     webSearchResults: results, webSearchDialog: dialog, webPagePreview: pagePreview,
     webResearchStatus: status, webPageRead: pageRead, webResultsInsert: resultsInsert,
     webPageInsert: pageInsert,

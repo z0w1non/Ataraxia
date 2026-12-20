@@ -14,7 +14,7 @@ test('モデル完了診断は本文を除外し終了理由と長さだけを�
 });
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createRoleExecutionApplication } from '../../src/application/role-execution-application.js';
+import { createRoleExecutionApplication, coreGenerationConfig } from '../../src/application/role-execution-application.js';
 import { getConversationContextMessages } from '../../src/domain/conversation-context.js';
 import { assertReporterEvidence, createReporterEvidenceFallback } from '../../src/domain/reporter-evidence.js';
 import { createCompletionHttpAdapter } from '../../src/platform/completion-http-adapter.js';
@@ -100,6 +100,61 @@ function dependencies(sendCompletion, options = {}) {
     ...options,
   };
 }
+
+test('Coreだけが専用の生成設定を使い保存済み設定を変更しない', async () => {
+  const sent = [];
+  const stop = new Error('synthetic transport stop');
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    sent.push(request); throw stop;
+  }, { countTokens: async () => 10, resolveCoreGenerationConfig: coreGenerationConfig }));
+  const config = { protocol: 'koboldcpp', override: { context_size: 4096, max_tokens: 32,
+    temperature: 1.5, top_p: 0.2, stop: ['{'], presence_penalty: 1, seed: 8 } };
+  const original = structuredClone(config);
+  for (const id of ['core', 'test_role']) {
+    await assert.rejects(execute({ role: role({ id }), input: { goal: 'x' }, config }), (error) => error === stop);
+  }
+  assert.equal(sent[0].temperature, 0.1);
+  assert.equal(sent[0].top_p, 1);
+  assert.equal(sent[0].max_tokens, 1024);
+  assert.equal(Object.hasOwn(sent[0], 'stop'), false);
+  assert.equal(sent[0].presence_penalty, 0);
+  assert.equal(sent[0].frequency_penalty, 0);
+  assert.equal(sent[0].seed, 8);
+  assert.equal(sent[1].temperature, 1.5);
+  assert.deepEqual(sent[1].stop, ['{']);
+  assert.deepEqual(config, original);
+});
+
+test('Coreの実効設定診断は値の区別を示し停止文字列を記録しない', async () => {
+  const diagnostics = [];
+  const stop = new Error('synthetic transport stop');
+  const execute = createRoleExecutionApplication({ ...dependencies(async () => { throw stop; }, { countTokens: async () => 10 }),
+    resolveCoreGenerationConfig: coreGenerationConfig,
+    onCoreParameterResolution: (event) => diagnostics.push(event) });
+  await assert.rejects(execute({ role: role({ id: 'core' }), input: { goal: 'x' },
+    config: { protocol: 'openai-chat-completions', override: { context_size: 1024, stop: ['private'], seed: 7 } } }),
+  (error) => error === stop);
+  assert.equal(diagnostics[0].effective.max_tokens, 256);
+  assert.equal(Object.hasOwn(diagnostics[0].effective, 'seed'), false);
+  assert.equal(JSON.stringify(diagnostics).includes('private'), false);
+});
+
+test('既定のCoreはユーザーの生成設定を維持する', async () => {
+  let request;
+  const stop = new Error('synthetic transport stop');
+  const diagnostics = [];
+  const execute = createRoleExecutionApplication({ ...dependencies(async (_config, value) => {
+    request = value; throw stop;
+  }, { countTokens: async () => 10 }), onCoreParameterResolution: (event) => diagnostics.push(event) });
+  await assert.rejects(execute({ role: role({ id: 'core' }), input: { goal: 'x' },
+    config: { protocol: 'koboldcpp', override: { context_size: 4096, max_tokens: 32, temperature: 1.5, stop: ['private'] } } }),
+  (error) => error === stop);
+  assert.equal(request.temperature, 1.5);
+  assert.equal(request.max_tokens, 32);
+  assert.deepEqual(request.stop, ['private']);
+  assert.equal(diagnostics[0].reason, 'configured_parameters');
+  assert.equal(JSON.stringify(diagnostics).includes('private'), false);
+});
 
 test('Executorには明示評価対象の原表記をチェックリストとして渡す', async () => {
   let request;

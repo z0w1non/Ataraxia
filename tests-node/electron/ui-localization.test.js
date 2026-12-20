@@ -1,9 +1,57 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createLocaleTextTranslator, createLocalizedTemplateTag, localizeStaticDocument } from '../../src/electron/ui-localization.js';
+import { createLocaleTextTranslator, createLocalizedTemplateTag, localizeStaticDocument, formatUiTranslation } from '../../src/electron/ui-localization.js';
+import { conversationExportTranslations } from '../../src/electron/gui-smoke-conversation-export.js';
+import { conversationCheckTranslations } from '../../src/electron/gui-smoke-conversation-checks.js';
+
+test('画面の翻訳呼び出しは英語辞書で解決でき、書式引数を維持する', async () => {
+  const read = (file) => readFile(new URL('../../' + file, import.meta.url), 'utf8');
+  const parse = async (file) => JSON.parse((await read(file)).replace(/^\uFEFF/u, ''));
+  const translate = createLocaleTextTranslator(await parse('locales/ja.json'), await parse('locales/en.json'),
+    await parse('locales/electron-ui-static-en.json'));
+  const directory = new URL('../../src/electron/', import.meta.url);
+  const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
+  const placeholders = (text) => [...text.matchAll(/\{\d+\}/gu)].map(([value]) => value).sort();
+  let count = 0;
+  for (const file of await readdir(directory)) {
+    if (!file.endsWith('.js')) continue;
+    const source = await read('src/electron/' + file);
+    for (const [, literal] of source.matchAll(/\btranslate\('([^'\n]+)'\)/gu)) {
+      if (!japanese.test(literal)) continue;
+      count++;
+      const rendered = translate(literal);
+      assert.notEqual(rendered, literal, '未解決の翻訳: ' + file + ' / ' + literal);
+      assert.deepEqual(placeholders(rendered), placeholders(literal), '書式引数: ' + file + ' / ' + literal);
+    }
+  }
+  assert.ok(count > 0);
+});
+
+test('翻訳キーの書式引数を検証して表示する', () => {
+  assert.equal(formatUiTranslation({ saved: '{1} / {0} / {1}' }, 'saved', 'A', 'B'), 'B / A / B');
+  assert.throws(() => formatUiTranslation({}, 'saved'), /Missing UI translation/u);
+  assert.throws(() => formatUiTranslation({ saved: '{1}' }, 'saved', 'A'), /Missing UI argument/u);
+});
+
+test('会話の書き出し検査は両言語の実キーと書式引数を使用する', async () => {
+  for (const language of ['ja', 'en']) {
+    const source = await readFile(new URL(`../../locales/${language}.json`, import.meta.url), 'utf8');
+    const locale = JSON.parse(source.replace(/^\uFEFF/u, ''));
+    const [cancelled, copy, saved, labels] = conversationExportTranslations(locale);
+    const checks = conversationCheckTranslations(locale);
+    assert.equal(checks.gui_regenerate_latest_request, locale.gui_regenerate_latest_request);
+    assert.deepEqual([...checks.gui_model_comparison_saved.matchAll(/\{\d+\}/gu)].map(([value]) => value), ['{0}', '{1}']);
+    assert.throws(() => conversationCheckTranslations({ ...locale, gui_answer_snapshot_restored: '' }), /Missing UI translation/u);
+    assert.equal(cancelled, locale.gui_file_save_cancelled);
+    for (const template of [copy, saved]) assert.deepEqual([...template.matchAll(/\{\d+\}/gu)].map(([value]) => value), ['{0}', '{1}']);
+    assert.equal(Object.keys(labels).length, 6);
+    assert.ok(formatUiTranslation(locale, 'gui_conversation_export_file_status', 'Session', 'file.json').includes('file.json'));
+    assert.throws(() => conversationExportTranslations({ ...locale, gui_export_format_csv: '' }), /Missing UI translation/u);
+  }
+});
 
 test('静的HTMLの日本語UI文言と属性は英語表示で解決できる', async () => {
   const read = async (file) => (await readFile(new URL('../../' + file, import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
@@ -71,8 +119,10 @@ test('テーマ選択の実HTMLは英語表示でも選択IDと三つのラベ�
     createTreeWalker: () => ({ nextNode: () => options[index++] ?? null }) };
   localizeStaticDocument(document, 'en', parse(ja), parse(en), parse(literals));
   assert.equal(document.documentElement.lang, 'en');
-  assert.deepEqual(options.map(({ value, data }) => [value, data]),
-    [['system', 'Use system setting'], ['light', 'Light'], ['dark', 'Dark']]);
+  const english = parse(en);
+  assert.deepEqual(options.map(({ value, data }) => [value, data]), [
+    ['system', english.gui_theme_option_system], ['light', english.gui_theme_option_light], ['dark', english.gui_theme_option_dark],
+  ]);
   const main = await read('src/electron/main.js');
   assert.match(main, /Theme options did not retain their values and English labels/u,
     '英語GUI smokeでも実際の選択肢を検査する');
@@ -174,6 +224,20 @@ test('静的Renderer文言とアクセシブルな名前を選択localeに合わ
 
 test('実際のja/en localeファイルから設定画面のラベルを解決する', async () => {
   const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+test('GUI翻訳キーの両言語と書式引数が一致する', async () => {
+  const dictionaries = await Promise.all(['ja', 'en'].map(async (language) =>
+    JSON.parse((await readFile(path.join(repositoryRoot, 'locales', language + '.json'), 'utf8')).replace(/^\uFEFF/u, ''))));
+  const [ja, en] = dictionaries;
+  const keys = new Set(dictionaries.flatMap((locale) => Object.keys(locale).filter((key) => key.startsWith('gui_'))));
+  const argumentsIn = (text) => [...text.matchAll(/\{\d+\}/gu)].map(([argument]) => argument).sort();
+  for (const key of keys) {
+    assert.equal(typeof ja[key], 'string', key);
+    assert.equal(typeof en[key], 'string', key);
+    assert.equal(Boolean(ja[key].trim()), Boolean(en[key].trim()), key);
+    assert.deepEqual(argumentsIn(ja[key]), argumentsIn(en[key]), key);
+  }
+});
   const loadLocale = async (name) => {
     let source = await readFile(path.join(repositoryRoot, 'locales', `${name}.json`), 'utf8');
     if (source.charCodeAt(0) === 0xfeff) source = source.slice(1);
@@ -318,7 +382,8 @@ test('会話ファイル保存の成功・取消・失敗を選択localeで通�
   assert.equal(translate('ファイルへの保存をキャンセルしました。'), 'File save was cancelled.');
   assert.equal(formatUi`「${'New session'}」の会話をファイルに保存できませんでした。`,
     'Could not save the conversation “New session” to a file.');
-  assert.match(source, /result\.status === 'saved'[\s\S]{0,150}\?\s*formatUi`「\$\{session\.title\}」の会話を\$\{result\.fileName\}に保存しました。`[\s\S]{0,100}:\s*translate\('ファイルへの保存をキャンセルしました。'\)/u);
+  assert.equal(formatUiTranslation(parseJson(enSource), 'gui_file_save_cancelled'), 'File save was cancelled.');
+  assert.match(source, /result\.status === 'saved'[\s\S]{0,150}\?\s*formatUiTranslation\(localeData\.targetLocale, 'gui_conversation_export_file_status', session\.title, result\.fileName\)[\s\S]{0,100}:\s*formatUiTranslation\(localeData\.targetLocale, 'gui_file_save_cancelled'\)/u);
 });
 
 test('MCP確認dialogのUIラベルとresource URI見出しを翻訳し、server由来値は保持する', async () => {

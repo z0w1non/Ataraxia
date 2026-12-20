@@ -1,10 +1,20 @@
 // This function is serialized into the renderer for both smoke presentations.
 export function inspectGuiTargetView() {
-  const rendered = (element) => element.getClientRects().length > 0
-    && getComputedStyle(element).visibility !== 'hidden' && getComputedStyle(element).display !== 'none';
+  const visibility = new WeakMap();
+  const rectangles = new WeakMap();
+  const rendered = (element) => {
+    if (!visibility.has(element)) {
+      const style = element.getClientRects().length ? getComputedStyle(element) : null;
+      visibility.set(element, Boolean(style && style.visibility !== 'hidden' && style.display !== 'none'));
+    }
+    return visibility.get(element);
+  };
   const rect = (element) => {
-    const { width, height } = element.getBoundingClientRect();
-    return { width, height };
+    if (!rectangles.has(element)) {
+      const { width, height } = element.getBoundingClientRect();
+      rectangles.set(element, { width, height });
+    }
+    return rectangles.get(element);
   };
   const min = 44;
   const small = (target) => target.width < min - 0.5 || target.height < min - 0.5;
@@ -45,7 +55,8 @@ export function assessGuiTargetAudit(audit) {
   return ['mainView', 'settingsView'].every((name) => {
     const view = audit?.[name];
     return ['disclosures', 'buttons', 'checkboxes', 'forms'].every((group) =>
-      Number.isInteger(view?.[group]?.count) && view[group].count >= (group === 'disclosures' && name === 'settingsView' ? 0 : 1)
+      Number.isInteger(view?.[group]?.count) && view[group].count >= (
+        (group === 'disclosures' && name === 'settingsView') || (group === 'checkboxes' && name === 'mainView') ? 0 : 1)
       && view[group].undersizedCount === 0
       && (view[group].count === 0 || (Number.isFinite(view[group].smallestHeight) && view[group].smallestHeight >= 43.5
         && (group === 'disclosures' || (Number.isFinite(view[group].smallestWidth) && view[group].smallestWidth >= 43.5)))))

@@ -2,9 +2,13 @@
 
 ![Ataraxiaのキーヴィジュアル](assets/branding/ataraxia-greek-key-visual.png)
 
-[資料案内](docs/README.md) | [旧WPF版の案内](docs/LEGACY_WPF_GUIDE.md)
+[資料案内](docs/README.md)
 
 # Ataraxia
+
+生成済みの回答は本文を優先して表示します。実行したロールの結果は回答下の「ワークフローの詳細」から確認できます。
+
+設定の「Coreワークフローを有効にする」をオフにすると、新しい依頼は報告者が会話文脈を使って直接回答します。作業ロールやコマンド実行は開始しません。
 
 セッションメニューからSillyTavernのV1/V2/V3キャラクターカードをJSONまたはPNGで作業プロフィールへ取り込めます。対応する人格・シナリオ・プロンプト・例示対話は保存前に確認・編集でき、挨拶、作者メタデータ、PNG画像などは作業指示に混入しません。ChatGPT公式データ書き出しZIPはディスクへ展開せず、含まれる`conversations.json`から会話を選んで取り込めます。Open WebUI Skill JSONは`SKILL.md`の指示だけを作業プロファイルへ取り込み、補助ファイルや権限・ツールは移しません。Lorebookはカード埋め込み形式と独立World Info JSONの両方をプロジェクトメニューから知識メモとして取り込み、内容を確認・編集してから保存できます。Open WebUIのPrompt JSONはプロジェクト用クイックリクエストとして、Workspace Model JSONとLM Studioの`.preset.json`は互換性のある生成パラメーターのローカルpresetとして、確認・編集後に取り込めます。system prompt、接続先、model load設定、toolsは移しません。
 
@@ -100,10 +104,9 @@ Reviewerの所見を受けたImproverが修正案を返す場合、Improverの�
 ## 必要な環境
 
 - 製品のElectron GUIとstandalone CLI: ソースcheckoutにはNode.js 22以降とnpmが必要です。継続CIではNode.js 22.x/24.xをWindows/macOS/Linuxで反復します。依存関係を `npm ci` で準備した開発checkoutから `npm start` でGUIを起動します。Windowsではinstall後にElectron runtimeのAppContainer読取権を設定し、Windows smokeは所有する一時領域にも実行時ACLを付けてChromium sandboxを有効にしたまま起動します
-- 旧PowerShell/WPF実装は撤去済みです。移行時の検証状況は移行台帳を参照してください
 - ローカルのGGUFモデルを使うKoboldCpp
 
-Node.js/Electron経路のモデル設定には、配置済みGGUF・音声認識・Embeddingモデル一覧の手動更新と選択、KoboldCpp公式最新版の取得・検証・配置があります。GUI起動時にKoboldCpp実行ファイルがなければ公式最新版を検証して配置し、設定済みモデルで起動します。既に導入済みの場合もGUI起動時に起動します。モデル自体は自動取得しません。起動はモデルのロード完了をローカルAPIで確認し、失敗・終了状態を `%LOCALAPPDATA%/Ataraxia/logs` 相当のアプリログへ記録します。Executorのworkspace差分とcommand allowlist検査はRole生成の再試行境界に含め、拒否理由を修正要求へ返してから、承認された候補だけをcommit直前に再検証します。実KoboldCppを使う起動検証、Windows以外の実行、配布物の動作は未確認です。Windows上の合成Process Tree smokeでは、timeout時に許可コマンドの親子プロセスをともに終了することを確認します。PowerShell/WPF経路を含む残機能・検証状況・撤去条件は[移行台帳](docs/NODEJS_MIGRATION_TRACEABILITY.md)と[再設計計画](docs/ARCHITECTURE_REDESIGN.md)に記録しています。
+Node.js/Electron経路のモデル設定には、配置済みGGUF・音声認識・Embeddingモデル一覧の手動更新と選択、KoboldCpp公式最新版の取得・検証・配置があります。GUI起動時にKoboldCpp実行ファイルがなければ公式最新版を検証して配置し、設定済みモデルで起動します。既に導入済みの場合もGUI起動時に起動します。既定モデルは明示的なセットアップ操作で取得できます。起動はモデルのロード完了をローカルAPIで確認し、失敗・終了状態を `%LOCALAPPDATA%/Ataraxia/logs` 相当のアプリログへ記録します。Executorのworkspace差分とcommand allowlist検査はRole生成の再試行境界に含め、拒否理由を修正要求へ返してから、承認された候補だけをcommit直前に再検証します。実KoboldCppを使う起動検証、Windows以外の実行、配布物の動作は未確認です。Windows上の合成Process Tree smokeでは、timeout時に許可コマンドの親子プロセスをともに終了することを確認します。PowerShell/WPF経路を含む残機能・検証状況・撤去条件は[移行台帳](docs/NODEJS_MIGRATION_TRACEABILITY.md)と[再設計計画](docs/ARCHITECTURE_REDESIGN.md)に記録しています。
 
 ユーザーデータ、起動失敗ログ、Workflowログ、診断bundleの保存先とProcess Runner／Process Treeの作業directory・終了tool pathは共有Node Path Adapterで解決し、Windows/macOS/Linuxごとのpath規則を同じAdapterから使います。
 
@@ -126,13 +129,13 @@ Msty Prompt Libraryのprompt folderから`system.md`をプロジェクトの再�
 
 入力欄の絵文字ボタンから顔・動作・状態・自然・食べ物・道具のカテゴリを開き、選んだ絵文字をキャレット位置へ挿入できます。選択範囲がある場合はその範囲を置き換え、送信は行いません。
 
-GUIでは入力欄の「ファイルを添付」から現在の作業対象内にある画像・音声、UTF-8テキスト文書、ePUB文書、テキスト層を持つPDFを選び、送信前に一覧から外せます。文書添付はサイズ・パス・コンテキスト予算を検査し、信頼されない参考資料として出典パスとSHA-256を付けてロールへ渡します。ePUBは目次の読み順にXHTML本文を抽出し、章内パスを出典に示します。PDFはApache-2.0のPdfPig 0.1.16をNuGetグローバルキャッシュから読み、ページごとにテキストを抽出してページ番号を出典に示します。PdfPigが標準キャッシュにない場合は、`ATARAXIA_PDF_PARSER_DIRECTORY`に外部の`net6.0`アセンブリ格納先を指定できます。画像だけのスキャンPDFはOCRを行わず、添付時に理由を示して拒否します。選択内容はターンと会話履歴に保存され、再生成時にも再利用します。PNG/JPEG添付は会話内に最大4件まで縮小プレビューし、会話を再読み込みした際も作業対象内の同じ添付を再検証します。音声・文書・未対応画像形式は従来どおりパス名で表示します。タスクJSONの `request_media_paths` と `request_reference_paths` による直接指定も可能です。メディア選択の空配列はメディアを送らない指定で、フィールドを省略した既存タスクでは従来どおりサイズ制限内の作業対象メディアを収集します。
+GUIでは入力欄の＋ボタンから文書・画像・音声をまとめて選び、作業対象外の選択ファイルは作業対象内の添付フォルダーへコピーします。UTF-8テキスト文書、ePUB文書、テキスト層を持つPDFを選び、送信前に一覧から外せます。文書添付はサイズ・パス・コンテキスト予算を検査し、信頼されない参考資料として出典パスとSHA-256を付けてロールへ渡します。ePUBは目次の読み順にXHTML本文を抽出し、章内パスを出典に示します。PDFはApache-2.0のPdfPig 0.1.16をNuGetグローバルキャッシュから読み、ページごとにテキストを抽出してページ番号を出典に示します。PdfPigが標準キャッシュにない場合は、`ATARAXIA_PDF_PARSER_DIRECTORY`に外部の`net6.0`アセンブリ格納先を指定できます。画像だけのスキャンPDFはOCRを行わず、添付時に理由を示して拒否します。選択内容はターンと会話履歴に保存され、再生成時にも再利用します。PNG/JPEG添付は会話内に最大4件まで縮小プレビューし、会話を再読み込みした際も作業対象内の同じ添付を再検証します。音声・文書・未対応画像形式は従来どおりパス名で表示します。タスクJSONの `request_media_paths` と `request_reference_paths` による直接指定も可能です。メディア選択の空配列はメディアを送らない指定で、フィールドを省略した既存タスクでは従来どおりサイズ制限内の作業対象メディアを収集します。
 
-画像・音声を通常会話へ添付した場合は、各Workflow roleのモデル要求へマルチモーダルpayloadとして渡します。実行時にWorkspace内のファイルを再検証し、選択中モデル接続が必要な入力能力を持たない場合は送信前に失敗します。添付は最大16件、1件262,144 byte、合計524,288 byteまでです。
+画像・音声を通常会話へ添付した場合は、各Workflow roleのモデル要求へマルチモーダルpayloadとして渡します。実行時にWorkspace内のファイルを再検証し、選択中モデル接続が必要な入力能力を持たない場合は送信前に失敗します。添付は最大16件、メディアは1件10 MiB、合計20 MiBまでです。直接入力できない媒体は画像説明または音声文字起こしを試みます。処理できない場合は添付を保持し、対応モデルの選択または削除を案内します。
 
-設定したKoboldCpp実行ファイルが見つからない場合、GUIは別の初期化スクリプトをバックグラウンドで起動します。KoboldCppだけをダウンロードします。モデルのダウンロードは行いません。取得済み実行ファイルがある場合はGUI起動時にサーバーを起動し、実行ファイルの取得後も自動で起動します。手動の取得は設定画面のモデル接続から実行できます。
+設定したKoboldCpp実行ファイルが見つからない場合、GUIは別の初期化スクリプトをバックグラウンドで起動します。KoboldCppを取得します。既定モデルは下記のセットアップ操作で取得できます。取得済み実行ファイルがある場合はGUI起動時にサーバーを起動し、実行ファイルの取得後も自動で起動します。手動の取得は設定画面のモデル接続から実行できます。
 
-モデルは利用者が選び、`models/` 以下へ配置して `paths.model_file` に設定します。Ataraxiaはモデルをダウンロード・推奨しません。モデル設定では任意の音声文字起こしモデル（`.bin`または`.gguf`）と埋め込みモデル（`.gguf`）も選べます。補助モデルは主モデルと同じ配置先に限定し、主モデルdirectory変更時に既存ファイルの有無を検査してから設定します。選択したモデルはモデル配置先内の相対パスで保存し、KoboldCpp起動時に`--transcribemodel`と`--embeddingsmodel`として渡します。空欄なら対応機能は無効です。埋め込みを接続プロファイルで使うには、`embedding_model_id`へロード済みモデルIDを設定します。Ataraxiaはモデルをダウンロード・推奨しません。設定画面では生成parameterの数値欄と停止文字列を個別に編集でき、入力値域はDomainで共有する検証規則に従います。主要モデル群向けの生成プリセットはGitで管理されます。利用者による変更、選択、追加プリセットは `%LOCALAPPDATA%\Ataraxia\model-parameter-presets.json` に保存され、すべてのプロジェクトとモデルで共有されます。セッションメニューから個別の生成プリセットも選べます。選択値はセッション内にsnapshot保存され、共有設定や他セッションには影響しません。`@default`で共有プリセットへ戻せます。モデルファイルと同名のJSONは読み込みません。
+モデルは利用者が選び、`models/` 以下へ配置して `paths.model_file` に設定します。任意のモデルを選択できます。モデル設定では任意の音声文字起こしモデル（`.bin`または`.gguf`）と埋め込みモデル（`.gguf`）も選べます。補助モデルは主モデルと同じ配置先に限定し、主モデルdirectory変更時に既存ファイルの有無を検査してから設定します。選択したモデルはモデル配置先内の相対パスで保存し、KoboldCpp起動時に`--transcribemodel`と`--embeddingsmodel`として渡します。空欄なら対応機能は無効です。埋め込みを接続プロファイルで使うには、`embedding_model_id`へロード済みモデルIDを設定します。設定画面では生成parameterの数値欄と停止文字列を個別に編集でき、入力値域はDomainで共有する検証規則に従います。主要モデル群向けの生成プリセットはGitで管理されます。利用者による変更、選択、追加プリセットは `%LOCALAPPDATA%\Ataraxia\model-parameter-presets.json` に保存され、すべてのプロジェクトとモデルで共有されます。セッションメニューから個別の生成プリセットも選べます。選択値はセッション内にsnapshot保存され、共有設定や他セッションには影響しません。`@default`で共有プリセットへ戻せます。モデルファイルと同名のJSONは読み込みません。
 
 ## GUI
 
@@ -175,7 +178,6 @@ npm run workflow:diagnose
 
 Electronの起動、実行、ワークフロー、起動失敗の診断記録は `%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl` に統合されます。`npm run workflow:diagnose` はこのファイルを読みます。診断ログZIPも同ファイルだけを収録します。
 
-Electron版の起動失敗・未処理例外はダイアログを表示せず診断ログへ記録します。Windowsでは `%LOCALAPPDATA%\Ataraxia\logs\ataraxia-startup.jsonl`、macOS/LinuxではElectronのuserData配下です。配布版は `Ataraxia.exe --collect-diagnostics` で起動ログを含むZIPを作成してExplorerに表示できます。ソース作業環境では `npm run diagnostics:collect` を使えます。回収内容に設定・プロジェクトデータは含まず、自動送信もしません。共有前にZIPの内容を確認してください。旧PowerShell/WPFの記述と移行状況は[移行台帳](docs/NODEJS_MIGRATION_TRACEABILITY.md)を参照してください。
 
 ## アーキテクチャと開発
 
@@ -310,3 +312,8 @@ AtaraxiaのJSONとJSONLによる会話の書き出しと取込では、既存の
 会話の自動検索は保存後にバックグラウンドで索引を更新します。索引はセッション直下の `conversation-reference-index.json` に保存され、セッションのRAG設定から状態確認と再計算ができます。対象範囲と安全境界は [仕様書](docs/SPECIFICATION.md) を参照してください。
 
 セッションのRAG設定では資料索引の再構築とキーワード検索の根拠確認もできます。合成資料の検索評価は `npm run evaluate:rag` で実行できます。
+
+
+### 既定モデルのセットアップ
+
+ソースツリーで `npm run setup:models` を実行すると取得対象と容量を表示します。取得する場合は `npm run setup:models -- --download` を実行してください。Windowsの既定保存先は `%LOCALAPPDATA%\Ataraxia\models` です。別の設定先を使う場合は `--directory <絶対パス>` を指定します。既存の設定は変更しません。既存ファイルはSHA-256が一致する場合だけ再利用します。

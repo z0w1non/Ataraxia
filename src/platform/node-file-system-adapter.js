@@ -149,6 +149,12 @@ export function createNodeFileSystemAdapter({
       await mkdirDirectory(directoryPath, { recursive: false });
     },
 
+    async removeDirectory(directoryPath) {
+      const info = await inspectDirectory(directoryPath);
+      if (!info.isDirectory() || info.isSymbolicLink()) throw new TypeError('Directory must be a real directory.');
+      await rmdir(directoryPath);
+    },
+
     async ensureDirectory(directoryPath) {
       await mkdirDirectory(directoryPath, { recursive: true });
     },

@@ -1,7 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { assessSettingsTabLayout, assessSettingsLayoutVariants, settingsRectanglesOverlap, shouldRunFullSettingsLayoutAudit, inspectUnthrottledSettingsLayoutVariants, assessHiddenEnglishSettingsLayout } from '../../src/electron/gui-smoke-settings-tab-layout.js';
+import { assessSettingsTabLayout, assessSettingsLayoutVariants, settingsRectanglesOverlap, shouldRunFullSettingsLayoutAudit, inspectUnthrottledSettingsLayoutVariants, assessHiddenEnglishSettingsLayout, inspectSettingsThemeLayouts } from '../../src/electron/gui-smoke-settings-tab-layout.js';
+
+test('テーマ配置検査は描画フレーム待ちをせず実レイアウトを確定して元に戻す', async () => {
+  const previous = globalThis.document;
+  const width = globalThis.innerWidth;
+  const height = globalThis.innerHeight;
+  const samples = [];
+  const root = { dataset: { theme: 'system' }, getBoundingClientRect() { samples.push(this.dataset.theme); } };
+  globalThis.document = { documentElement: root };
+  globalThis.innerWidth = 1000;
+  globalThis.innerHeight = 800;
+  try {
+    const variants = await inspectSettingsThemeLayouts(async () => {
+      assert.equal(samples.at(-1), root.dataset.theme);
+      return { restored: true };
+    }, () => false, 1);
+    assert.deepEqual(variants.map(({ theme }) => theme), ['light', 'dark']);
+    assert.deepEqual(samples, ['light', 'dark', 'system']);
+    assert.equal(root.dataset.theme, 'system');
+  } finally {
+    globalThis.document = previous;
+    globalThis.innerWidth = width;
+    globalThis.innerHeight = height;
+  }
+});
 
 const pages = ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
 const sample = () => ({ restored: true, pages: pages.map((id) => ({ id, selected: true,

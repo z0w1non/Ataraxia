@@ -23,7 +23,16 @@ export async function inspectMessageTranslation(projectName, sessionId, requestT
               && document.activeElement === document.querySelector('#message-translation-cancel');
             const expectedSourceText = entriesBeforeTranslation.entries[entryIndex]?.body ?? '';
             const shownSourceText = document.querySelector('#message-translation-source').textContent;
-            setValue('#message-translation-language', language);
+            const languageInput = document.querySelector('#message-translation-language');
+            languageInput.focus();
+            setValue('#message-translation-language', 'Unsupported language');
+            const invalidRejected = !languageInput.checkValidity();
+            setValue('#message-translation-language', '');
+            const option = [...document.querySelectorAll('#message-translation-languages [data-language-value]')]
+              .find((item) => item.dataset.languageValue === language);
+            if (!option) throw new Error('Translation language is unavailable.');
+            option.click();
+            if (!invalidRejected || !languageInput.checkValidity()) throw new Error('Language selection validation failed.');
             document.querySelector('#message-translation-submit').click();
             const resultDeadline = Date.now() + 5000;
             while (Date.now() < resultDeadline && document.querySelector('#message-translation-result').hidden) {

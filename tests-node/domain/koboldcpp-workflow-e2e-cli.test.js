@@ -5,6 +5,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
+import { parseLoopbackPort } from '../support/live-workflow-options.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const runner = path.join(root, 'tests-node', 'run-koboldcpp-workflow-e2e.js');
@@ -34,8 +35,17 @@ test('real-model Workflow E2E help is available without model configuration or s
   assert.match(result.stdout, /ATARAXIA_KOBOLDCPP_PORT/u);
 });
 
-test('実モデルE2Eの不正な固定ポートはモデル確認や通信前に拒否する', () => {
+test('固定ポートの境界値と不正な表記を実プロセスなしで検証する', () => {
+  assert.equal(parseLoopbackPort(undefined), undefined);
+  assert.equal(parseLoopbackPort('1'), 1);
+  assert.equal(parseLoopbackPort('65535'), 65535);
   for (const port of ['', '0', '65536', '5001x', '1e3']) {
+    assert.throws(() => parseLoopbackPort(port), { code: 'SMOKE_PORT_INVALID' });
+  }
+});
+
+test('実モデルE2Eの不正な固定ポートはモデル確認や通信前に拒否する', () => {
+  for (const port of ['0', '5001x']) {
     const result = spawnSync(process.execPath, [runner, '--case', 'review-to-apply',
       '--benchmark-file', 'review-improvement-benchmark.json'], { cwd: root, encoding: 'utf8', timeout: 5_000,
       env: { ...process.env, ATARAXIA_KOBOLDCPP_PORT: port, ATARAXIA_KOBOLDCPP_EXECUTABLE: '' } });

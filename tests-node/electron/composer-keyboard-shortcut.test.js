@@ -27,13 +27,16 @@ test('only plain Ctrl+Enter submits the primary composer, and expanded text is c
   assert.equal(ui.request.value, 'expanded request');
   assert.equal(ui.form.submits, 1);
 
-  for (const modifiers of [{}, { ctrlKey: true, shiftKey: true }, { ctrlKey: true, altKey: true },
+  const plain = key(ui.request);
+  assert.equal(handleComposerKeyboardShortcut(plain, ui), true);
+  assert.equal(plain.prevented, true);
+  for (const modifiers of [{ shiftKey: true }, { ctrlKey: true, shiftKey: true }, { ctrlKey: true, altKey: true },
     { ctrlKey: true, metaKey: true }, { ctrlKey: true, isComposing: true }]) {
     const untouched = key(ui.request, modifiers);
     assert.equal(handleComposerKeyboardShortcut(untouched, ui), false);
     assert.equal(untouched.prevented, false);
   }
-  assert.equal(ui.form.submits, 1);
+  assert.equal(ui.form.submits, 2);
 });
 
 test('the Electron document keydown route delegates to the tested composer adapter', async () => {

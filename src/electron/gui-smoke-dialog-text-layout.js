@@ -60,6 +60,9 @@ export async function inspectDialogScrollTextLayout(dialog, inspect) {
 
 // スクロール領域の外に隠れた部分を除いて、描画される文字と操作欄を比較する。
 export function inspectDialogTextLayout(dialog) {
+  const header = dialog.querySelector?.('.ui-dialog-header');
+  const stickyHeader = header && getComputedStyle(header).position === 'sticky'
+    ? header.getBoundingClientRect() : null;
   const clip = (rect, parent) => {
     const result = { left: Math.max(0, rect.left), right: Math.min(innerWidth, rect.right),
       top: Math.max(0, rect.top), bottom: Math.min(innerHeight, rect.bottom) };
@@ -78,6 +81,20 @@ export function inspectDialogTextLayout(dialog) {
     }
     return result;
   };
+  const visibleRects = (rect, parent) => {
+    const clipped = clip(rect, parent);
+    if (clipped.right <= clipped.left || clipped.bottom <= clipped.top) return [];
+    if (!stickyHeader || parent?.closest?.('.ui-dialog-header')
+        || clipped.left >= stickyHeader.right || clipped.right <= stickyHeader.left
+        || clipped.top >= stickyHeader.bottom || clipped.bottom <= stickyHeader.top) return [clipped];
+    const intersection = { left: Math.max(clipped.left, stickyHeader.left), right: Math.min(clipped.right, stickyHeader.right),
+      top: Math.max(clipped.top, stickyHeader.top), bottom: Math.min(clipped.bottom, stickyHeader.bottom) };
+    return [
+      { ...clipped, bottom: intersection.top }, { ...clipped, top: intersection.bottom },
+      { left: clipped.left, right: intersection.left, top: intersection.top, bottom: intersection.bottom },
+      { left: intersection.right, right: clipped.right, top: intersection.top, bottom: intersection.bottom },
+    ].filter((part) => part.right > part.left && part.bottom > part.top);
+  };
   const intersects = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
     && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
   const texts = [];
@@ -87,12 +104,11 @@ export function inspectDialogTextLayout(dialog) {
     const value = node.textContent;
     const parent = node.parentElement;
     if (!value.trim() || !parent?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-        || parent.closest('svg, [aria-hidden="true"], script, style, select, textarea')) continue;
+        || parent.closest('svg, [aria-hidden="true"], [role="tooltip"], script, style, select, textarea')) continue;
     const range = document.createRange();
     range.setStart(node, value.length - value.trimStart().length);
     range.setEnd(node, value.trimEnd().length);
-    const rects = [...range.getClientRects()].map((rect) => clip(rect, parent))
-      .filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
+    const rects = [...range.getClientRects()].flatMap((rect) => visibleRects(rect, parent));
     if (rects.length) texts.push({ parent, rects, owner: parent.id || parent.tagName.toLowerCase() });
   }
   const overlaps = [];
@@ -106,10 +122,10 @@ export function inspectDialogTextLayout(dialog) {
   }
   for (const control of dialog.querySelectorAll('button, input, select, textarea, [role="button"]')) {
     if (!control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
-    const rect = clip(control.getBoundingClientRect(), control.parentElement);
+    const rects = visibleRects(control.getBoundingClientRect(), control.parentElement);
     for (const text of texts) {
       if (control.contains(text.parent) || text.parent.closest('label')?.contains(control)) continue;
-      if (text.rects.some((textRect) => intersects(rect, textRect))) {
+      if (text.rects.some((textRect) => rects.some((rect) => intersects(rect, textRect)))) {
         controlOverlaps.push([control.id || control.tagName.toLowerCase(), text.owner]);
       }
     }

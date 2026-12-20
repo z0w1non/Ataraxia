@@ -19,7 +19,7 @@ test('KoboldCpp status has an accessible colored indicator for connection and li
     '未接続はPowerShell版と同じ赤色にしてください');
   assert.match(renderer, /function setKoboldCppProcessStatus\([\s\S]{0,350}koboldcppConnectionIndicator\.dataset\.state\s*=\s*state/u,
     '接続状態と表示文を一つの関数で更新してください');
-  assert.match(renderer, /setKoboldCppProcessStatus\('connected'/u,
+  assert.match(renderer, /setKoboldCppProcessStatus\(running \? 'connected'/u,
     'readinessを通過した起動状態は接続中として表示してください');
   assert.match(renderer, /setKoboldCppProcessStatus\('disconnected'/u,
     '停止状態は未接続として表示してください');

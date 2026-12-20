@@ -46,6 +46,34 @@ test('統合テストの所有一時領域は変更ファイルの検出対象�
 });
 import * as suiteSelection from './node-test-suite-selection.js';
 
+test('反復する変更監査は検証済みカタログの独立したスナップショットを使う', () => {
+  const catalog = { schema_version: 1, suites: [
+    { id: 'all', roots: ['.'] },
+    { id: 'domain', roots: ['domain'], source_tests: [{ path: 'src/domain/a.js', tests: ['domain/a.test.js'] }] },
+  ] };
+  const selector = suiteSelection.createNodeTestSuiteSelector(catalog);
+  const options = { repositoryRoot: process.cwd(), changedPaths: ['src/domain/a.js'] };
+  assert.deepEqual(selector.suitesForChanges(options), suiteSelection.selectNodeTestSuitesForChangedPaths({ catalog, ...options }));
+  assert.deepEqual(selector.owners('domain/a.test.js'), ['domain']);
+  catalog.suites[1].roots[0] = 'changed';
+  catalog.suites[1].source_tests[0].path = 'src/domain/b.js';
+  assert.deepEqual(selector.suitesForChanges(options), ['domain']);
+  assert.deepEqual(selector.owners('domain/a.test.js'), ['domain']);
+  assert.throws(() => suiteSelection.createNodeTestSuiteSelector({}), TypeError);
+});
+
+test('未知の変更は全件へ広げ、危険なパスや壊れた対応表は拒否する', () => {
+  const catalog = { schema_version: 1, suites: [
+    { id: 'all', roots: ['.'] }, { id: 'domain', roots: ['domain'], source_test_roots: [{ source: 'src/domain', tests: 'domain' }] },
+  ] };
+  const options = { catalog, repositoryRoot: process.cwd(), testFiles: ['domain/rule.test.js'] };
+  const selected = suiteSelection.selectNodeTestsForChanges({ ...options, changedPaths: ['src/new-unknown.js'] });
+  assert.equal(selected.fallback, true);
+  assert.deepEqual(selected.files, ['domain/rule.test.js']);
+  assert.throws(() => suiteSelection.selectNodeTestsForChanges({ ...options, changedPaths: ['src/new-unknown.js', '../outside.js'] }), /Unsafe/);
+  assert.throws(() => suiteSelection.selectNodeTestsForChanges({ ...options, catalog: {}, changedPaths: ['src/new-unknown.js'] }));
+});
+
 test('Windowsの引数長を抑えるためテストは作業ディレクトリからの相対パスで起動する', () => {
   assert.deepEqual(suiteSelection.buildNodeTestArguments(['electron/example.test.js', 'domain/example.test.js'], 'link case'),
     ['--test', '--test-reporter=tap', '--test-name-pattern=link case', 'tests-node/electron/example.test.js', 'tests-node/domain/example.test.js']);
@@ -158,15 +186,17 @@ test('Node test catalog classifies every real test file exactly once', async () 
     readFile(path.join(testRoot, 'test-suites.json'), 'utf8').then(JSON.parse),
     discoverNodeTestFiles(testRoot),
   ]);
-  const selected = realCatalog.suites.filter((suite) => suite.id !== 'all')
-    .flatMap((suite) => selectNodeTestFiles({ catalog: realCatalog, testFiles: realFiles, suiteId: suite.id }));
+  const filesBySuite = new Map(realCatalog.suites.filter((suite) => suite.id !== 'all').map((suite) => [
+    suite.id, new Set(selectNodeTestFiles({ catalog: realCatalog, testFiles: realFiles, suiteId: suite.id })),
+  ]));
+  const selected = [...filesBySuite.values()].flatMap((files) => [...files]);
   assert.deepEqual([...selected].sort(), [...realFiles].sort());
   assert.equal(new Set(selected).size, realFiles.length);
   for (const suite of realCatalog.suites.filter((entry) => entry.id !== 'all')) {
     for (const mapping of suite.source_tests ?? []) {
       for (const file of mapping.tests) {
         assert.ok(realFiles.includes(file), `${mapping.path} maps to a missing test file: ${file}`);
-        assert.ok(selectNodeTestFiles({ catalog: realCatalog, testFiles: realFiles, suiteId: suite.id }).includes(file),
+        assert.ok(filesBySuite.get(suite.id).has(file),
           `${mapping.path} maps to a test file outside ${suite.id}`);
       }
     }
@@ -189,7 +219,7 @@ test('Node test catalog classifies every real test file exactly once', async () 
         assert.ok(realFiles.includes(derivedTest) || explicitSourcePaths.has(sourcePath),
           `${sourcePath} has no focused test mapping`);
         if (realFiles.includes(derivedTest)) {
-          assert.ok(selectNodeTestFiles({ catalog: realCatalog, testFiles: realFiles, suiteId: suite.id }).includes(derivedTest),
+          assert.ok(filesBySuite.get(suite.id).has(derivedTest),
             `${sourcePath} maps to a test outside ${suite.id}`);
         }
       }
@@ -447,14 +477,16 @@ test('rejects missing or multiply-owned tests and unsafe catalog paths', () => {
 
 test('GUI 実行入口は非表示スモークと全GUI suiteを接続し変更時に検査を選ぶ', async () => {
   const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const [runner, hidden, realCatalog] = await Promise.all([
+  const [runner, orchestration, hidden, realCatalog] = await Promise.all([
     readFile(path.join(repositoryRoot, 'tests-node/run-ui-tests.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'tests-node/test-infrastructure/gui-test-runner.js'), 'utf8'),
     readFile(path.join(repositoryRoot, 'tests-node/run-electron-hidden-ui-smoke.js'), 'utf8'),
     readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8').then(JSON.parse),
   ]);
   const testFiles = await discoverNodeTestFiles(path.join(repositoryRoot, 'tests-node'));
   assert.match(runner, /id\.startsWith\('gui-'\)/u);
-  assert.match(runner, /run-electron-hidden-ui-smoke\.js/u);
+  assert.match(runner, /runGuiTestCommands/u);
+  assert.match(orchestration, /run-electron-hidden-ui-smoke\.js/u);
   assert.match(hidden, /conversationBranch/iu);
   for (const source of ['tests-node/run-ui-tests.js', 'tests-node/run-electron-hidden-ui-smoke.js']) {
     assert.ok(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles, repositoryRoot,

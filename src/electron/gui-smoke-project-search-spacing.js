@@ -57,8 +57,9 @@ export async function inspectProjectSearchSpacing(mainWindow) {
         await new Promise(resolve => requestAnimationFrame(resolve));
         const row = list.querySelector(':scope > li:not([hidden]) > .project-row');
         const field = input.closest('.search-input').getBoundingClientRect();
+        const toast = document.querySelector('#operation-toast-container');
         return { gap: row ? row.getBoundingClientRect().top - field.bottom : null,
-          statusAfterRow: Boolean(row && status.getBoundingClientRect().top >= row.getBoundingClientRect().bottom) };
+          statusInToast: Boolean(status.hidden && !toast.hidden && toast.textContent.includes(status.textContent)) };
       } finally {
         input.value = '';
         input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -67,7 +68,7 @@ export async function inspectProjectSearchSpacing(mainWindow) {
     })()`, true);
     if (!matchingProjectSearchSpacing || matchingProjectSearchSpacing.gap === null
         || matchingProjectSearchSpacing.gap < 0 || matchingProjectSearchSpacing.gap > 1
-        || !matchingProjectSearchSpacing.statusAfterRow) {
+        || !matchingProjectSearchSpacing.statusInToast) {
       throw new Error('Matching project search spacing failed: ' + JSON.stringify(matchingProjectSearchSpacing));
     }
     result.matchingProjectSearchSpacing = matchingProjectSearchSpacing;
@@ -86,12 +87,18 @@ export async function inspectProjectSearchSpacing(mainWindow) {
         input.dispatchEvent(new Event('input', { bubbles: true }));
         await waitFor(() => status.textContent && list.getAttribute('aria-busy') === 'false' && getComputedStyle(list).display === 'none');
         const field = input.closest('.search-input').getBoundingClientRect();
-        const message = status.getBoundingClientRect();
+        const toast = document.querySelector('#operation-toast-container');
+        const message = toast.getBoundingClientRect();
         const recent = document.querySelector('#recent-sessions-details');
-        return { listDisplay: getComputedStyle(list).display, statusVisible: Boolean(status.textContent),
-          panelTrailingGap: section.getBoundingClientRect().bottom - message.bottom,
+        const lastVisible = [...section.children].filter((element) => element.getBoundingClientRect().height > 0).at(-1) ?? region;
+        return { listDisplay: getComputedStyle(list).display,
+          statusVisible: Boolean(status.textContent && status.hidden && !toast.hidden && toast.textContent.includes(status.textContent)),
+          toastInViewport: message.width > 0 && message.height > 0 && message.top >= 0 && message.right <= innerWidth,
+          statusHeight: status.getBoundingClientRect().height,
+          panelTrailingGap: section.getBoundingClientRect().bottom - lastVisible.getBoundingClientRect().bottom,
           trailingLimit: parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.5 + 2,
-          statusGap: message.top - field.bottom, trailingGap: region.getBoundingClientRect().bottom - message.bottom,
+          statusGap: region.getBoundingClientRect().bottom - field.bottom,
+          trailingGap: region.getBoundingClientRect().bottom - field.bottom,
           recentHidden: getComputedStyle(recent).display === 'none',
           recentHasMatches: Boolean(recent.querySelector('#recent-session-list > li:not([hidden])')) };
       } finally {
@@ -101,8 +108,8 @@ export async function inspectProjectSearchSpacing(mainWindow) {
       }
     })()`, true);
     if (emptyProjectSearchSpacing.listDisplay !== 'none' || !emptyProjectSearchSpacing.statusVisible
+        || !emptyProjectSearchSpacing.toastInViewport || emptyProjectSearchSpacing.statusHeight !== 0
         || emptyProjectSearchSpacing.statusGap < 0 || emptyProjectSearchSpacing.statusGap > 4
-        || Math.abs(emptyProjectSearchSpacing.trailingGap) > 1
         || emptyProjectSearchSpacing.panelTrailingGap > emptyProjectSearchSpacing.trailingLimit
         || emptyProjectSearchSpacing.recentHasMatches || !emptyProjectSearchSpacing.recentHidden) {
       throw new Error('Empty project search spacing failed: ' + JSON.stringify(emptyProjectSearchSpacing));

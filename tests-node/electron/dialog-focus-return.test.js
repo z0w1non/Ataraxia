@@ -11,32 +11,35 @@ function control() {
     ownerDocument: { activeElement: null } };
 }
 
-test('dialog close resolves and focuses the intended connected control after native focus restoration', async () => {
+test('dialog close resolves and focuses the intended connected control after native focus restoration', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const dialog = control();
   const opener = control();
   const composer = control();
   let target = opener;
   connectDialogFocusReturn(dialog, () => target);
   dialog.dispatch('close');
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  t.mock.timers.tick(60);
   assert.equal(opener.ownerDocument.activeElement, opener);
   target = composer;
   dialog.dispatch('close');
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  t.mock.timers.tick(60);
   assert.equal(composer.ownerDocument.activeElement, composer);
 });
 
-test('dialog focus return does not focus a disconnected or disabled target', async () => {
+test('dialog focus return does not focus a disconnected or disabled target', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const dialog = control();
   const unavailable = control();
   unavailable.disabled = true;
   connectDialogFocusReturn(dialog, () => unavailable);
   dialog.dispatch('close');
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  t.mock.timers.tick(60);
   assert.equal(unavailable.ownerDocument.activeElement, null);
 });
 
-test('dialog focus return resolves the target after asynchronous close work changes its enabled state', async () => {
+test('dialog focus return resolves the target after asynchronous close work changes its enabled state', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const dialog = control();
   const opener = control();
   const fallback = control();
@@ -45,11 +48,12 @@ test('dialog focus return resolves the target after asynchronous close work chan
   connectDialogFocusReturn(dialog, () => opener.disabled ? fallback : opener);
   dialog.dispatch('close');
   opener.disabled = true;
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  t.mock.timers.tick(60);
   assert.equal(dialog.ownerDocument.activeElement, fallback);
 });
 
-test('dialog close does not steal focus if the user moves to another control before restoration completes', async () => {
+test('dialog close does not steal focus if the user moves to another control before restoration completes', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const focusHandlers = new Set();
   const inputHandlers = new Set();
   const document = { activeElement: null, body: {}, addEventListener(name, handler) {
@@ -78,12 +82,13 @@ test('dialog close does not steal focus if the user moves to another control bef
   document.activeElement = userFocus;
   for (const handler of focusHandlers) handler({ target: userFocus });
   for (const handler of inputHandlers) handler({ target: userFocus });
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  t.mock.timers.tick(60);
   assert.equal(document.activeElement, userFocus);
   assert.notEqual(document.activeElement, destination);
 });
 
-test('dialog close restores its target when native focus restoration lands on another control without user input', async () => {
+test('dialog close restores its target when native focus restoration lands on another control without user input', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const focusHandlers = new Set();
   const inputHandlers = new Set();
   const document = { activeElement: null, body: {}, addEventListener(name, handler) {
@@ -103,11 +108,12 @@ test('dialog close restores its target when native focus restoration lands on an
   dialog.open = false;
   document.activeElement = unexpectedInput;
   for (const handler of focusHandlers) handler({ target: unexpectedInput });
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  t.mock.timers.tick(60);
   assert.equal(document.activeElement, destination);
 });
 
-test('dialog close retries focus when the native dialog restores focus after the first deferred attempt', async () => {
+test('dialog close retries focus when the native dialog restores focus after the first deferred attempt', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const document = { activeElement: null, addEventListener() {}, removeEventListener() {} };
   const dialog = control(); dialog.ownerDocument = document;
   const opener = control(); opener.ownerDocument = document;
@@ -115,12 +121,14 @@ test('dialog close retries focus when the native dialog restores focus after the
   connectDialogFocusReturn(dialog, () => target);
   dialog.dispatch('close');
   setTimeout(() => { document.activeElement = opener; }, 75);
-  await new Promise((resolve) => setTimeout(resolve, 125));
+  t.mock.timers.tick(75);
+  t.mock.timers.tick(50);
   assert.equal(document.activeElement, target,
     '遅れて届いたnative focus復元後にも利用者操作がなければ起点へ復帰してください');
 });
 
-test('dialog close restores focus again when native focus restoration is delayed beyond 350ms', async () => {
+test('dialog close restores focus again when native focus restoration is delayed beyond 350ms', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const document = { activeElement: null, addEventListener() {}, removeEventListener() {} };
   const dialog = control(); dialog.ownerDocument = document;
   const opener = control(); opener.ownerDocument = document;
@@ -128,12 +136,14 @@ test('dialog close restores focus again when native focus restoration is delayed
   connectDialogFocusReturn(dialog, () => target);
   dialog.dispatch('close');
   setTimeout(() => { document.activeElement = opener; }, 650);
-  await new Promise((resolve) => setTimeout(resolve, 800));
+  t.mock.timers.tick(650);
+  t.mock.timers.tick(150);
   assert.equal(document.activeElement, target,
     'native focus復帰が遅れても、利用者操作がなければ安定した画面起点へ戻してください');
 });
 
-test('後から閉じたdialogのfocus復帰が先行dialogの遅延再試行に上書きされない', async () => {
+test('後から閉じたdialogのfocus復帰が先行dialogの遅延再試行に上書きされない', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const document = { activeElement: null, dialogs: [], addEventListener() {}, removeEventListener() {},
     querySelectorAll() { return this.dialogs.filter((dialog) => dialog.open); } };
   const firstDialog = control(); firstDialog.ownerDocument = document; firstDialog.open = false;
@@ -150,12 +160,14 @@ test('後から閉じたdialogのfocus復帰が先行dialogの遅延再試行に
     secondDialog.open = false;
     document.activeElement = firstTarget;
   }, 120);
-  await new Promise((resolve) => setTimeout(resolve, 450));
+  t.mock.timers.tick(120);
+  t.mock.timers.tick(330);
   assert.equal(document.activeElement, secondTarget,
     '新しいdialogの復帰先を、前のdialogに残ったtimerが取り戻してはいけません');
 });
 
-test('dialog close ignores a trailing pointer event from the dialog control that just closed it', async () => {
+test('dialog close ignores a trailing pointer event from the dialog control that just closed it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const handlers = new Map();
   const document = { activeElement: null, addEventListener(name, handler) { handlers.set(name, handler); },
     removeEventListener() {} };
@@ -166,7 +178,7 @@ test('dialog close ignores a trailing pointer event from the dialog control that
   connectDialogFocusReturn(dialog, () => opener);
   dialog.dispatch('close');
   handlers.get('pointerdown')({ target: closeButton });
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  t.mock.timers.tick(60);
   assert.equal(document.activeElement, opener,
     'close操作自身の遅延pointer eventでfocus復帰を抑止しないでください');
 });

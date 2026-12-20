@@ -11,8 +11,8 @@
     "reference_max_embedding_chunks": 1024,
     "reference_min_similarity": 0.15,
     "reference_semantic_required": false,
-    "max_media_bytes": 262144,
-    "max_total_media_bytes": 524288,
+    "max_media_bytes": 10485760,
+    "max_total_media_bytes": 20971520,
     "media_extensions": [".png", ".jpg", ".jpeg", ".webp", ".wav", ".mp3", ".flac"],
     "ignored_directories": [".git", ".svn"]
   },

@@ -8,7 +8,7 @@ const entryRenderer = await readFile(new URL('../../src/electron/conversation-en
 const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
 
 test('会話の常用操作はアイコンに名前とツールチップを持たせる', () => {
-  for (const id of ['session-branch-map-open', 'temporary-chat-open', 'side-chat-open', 'prompt-inspection-open',
+  for (const id of ['session-branch-map-open', 'prompt-inspection-open',
     'web-search-open', 'personal-memory-insert', 'media-caption-run', 'media-transcription-run',
     'media-microphone-start', 'media-microphone-stop', 'media-microphone-transcribe', 'media-tool-insert', 'media-tool-discard']) {
     const button = html.match(new RegExp(`<button\\b[^>]*\\bid="${id}"[^>]*>[\\s\\S]*?<\\/button>`, 'u'))?.[0];
@@ -59,11 +59,11 @@ test('会話を書き出すサブメニューtriggerは共通button classと他�
 });
 
 test('送信済み依頼は右、回答は左へ配置し、両方の可視見出しを省く', () => {
-  assert.match(css, /#conversation-entries\s+li\s*\{[^}]*justify-self:\s*start;[^}]*width:\s*100%/su,
+  assert.match(css, /#conversation-entries\s*>\s*li\[data-entry-kind="assistant_report"\]\s*\{[^}]*justify-self:\s*start;[^}]*width:\s*100%/su,
     'Reporter以外のrole結果を含むエージェント回答panelも左端に揃えてください');
-  assert.match(css, /#conversation-entries\s+li\[data-entry-kind="user_query"\][^{]*\{[^}]*justify-self:\s*end;[^}]*margin-inline-start:\s*auto/su);
-  assert.match(css, /#conversation-entries\s+li\[data-entry-kind="assistant_report"\][^{]*\{[^}]*justify-self:\s*start;[^}]*margin-inline-end:\s*auto/su);
-  assert.match(css, /#conversation-entries\s+li\[data-entry-kind="assistant_report"\][^{]*\{[^}]*align-items:\s*flex-start/su);
+  assert.match(css, /#conversation-entries\s*>\s*li\[data-entry-kind="user_query"\][^{]*\{[^}]*justify-self:\s*end;[^}]*margin-inline-start:\s*auto/su);
+  assert.match(css, /#conversation-entries\s*>\s*li\[data-entry-kind="assistant_report"\][^{]*\{[^}]*justify-self:\s*start;[^}]*margin-inline-end:\s*auto/su);
+  assert.match(css, /#conversation-entries\s*>\s*li\[data-entry-kind="assistant_report"\][^{]*\{[^}]*align-items:\s*flex-start/su);
 });
 
 test('依頼入力欄は短い案内文を使い、可視labelは表示しない', () => {

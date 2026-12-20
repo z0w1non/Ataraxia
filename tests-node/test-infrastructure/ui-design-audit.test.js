@@ -3,6 +3,18 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { evaluateUiDesignAudit, evaluateUiSurfaceAudit, inspectUiStyleContracts, UI_DESIGN_RULES, UI_AUDIT_SURFACES, UI_RULE_OBSERVATIONS, computeUiSourceFingerprint, parseUiAuditArguments } from '../../scripts/audit-ui-design.js';
 
+test('ホバーとフォーカスで配置を変えるCSS宣言を検出する', () => {
+  const check = (css) => inspectUiStyleContracts(css).find((item) => item.rule === 'stable-state-layout').passed;
+  assert.equal(check('.row:hover { background: red; }'), true);
+  assert.equal(check('.row:hover { padding: 8px; }'), false);
+  assert.equal(check('.row:focus-within { width: 200px; }'), false);
+  assert.equal(check('.row:hover { border-width: 0; }'), true);
+  assert.equal(check('.row:hover { border-width: 2px; }'), false);
+  assert.equal(check('.skip-navigation-link:not(:focus-visible) { width: 1px; }'), true);
+  assert.equal(check('.skip-navigation-link:not(:focus-visible), .row:focus-visible { width: 1px; }'), false);
+  assert.equal(check('/* .row:hover { width: 200px; } */'), true);
+});
+
 test('UI監査の描画証拠指定は単一の明示パスだけを受け付ける', () => {
   assert.deepEqual(parseUiAuditArguments([]), {});
   assert.deepEqual(parseUiAuditArguments(['--render-evidence', 'evidence.json']), { renderEvidence: 'evidence.json' });

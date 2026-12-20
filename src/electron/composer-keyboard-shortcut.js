@@ -6,15 +6,14 @@ export function handleComposerKeyboardShortcut(event, { conversationRequest, exp
   const isPrimaryComposer = target === conversationRequest;
   const isExpandedComposer = target === expandedEditor;
   if (!isPrimaryComposer && !isExpandedComposer) return false;
-  if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return false;
-
-  if (event.key === 'Enter') {
+  if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.metaKey) {
     if (typeof form?.requestSubmit !== 'function') throw new TypeError('Composer form must support requestSubmit.');
     event.preventDefault();
     if (isExpandedComposer) conversationRequest.value = target.value;
     form.requestSubmit();
     return true;
   }
+  if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return false;
 
   const format = resolveMarkdownShortcut(event);
   if (!format) return false;

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createConversationApplication } from '../../src/application/conversation-application.js';
 import { createConversationWorkflowApplication } from '../../src/application/conversation-workflow-application.js';
 import { appendAssistantReport, createRequestConversation, setConversationRequestStatus } from '../../src/domain/conversation-model.js';
-import { getConversationDisplayPage, projectConversationRoleHistory, renderConversationEntries } from '../../src/electron/conversation-entry-renderer.js';
+import { appendPendingWorkflowDetails, getConversationDisplayPage, projectConversationRoleHistory, renderConversationEntries, setConversationNarrationState } from '../../src/electron/conversation-entry-renderer.js';
 import { createUiControlElement } from '../../src/electron/ui-control-catalog.js';
 import { inspectConversationExchange } from '../../src/electron/gui-smoke-conversation-checks.js';
 
@@ -41,6 +41,25 @@ function formatUi(strings, ...values) {
   return strings.reduce((result, part, index) => result + part + (values[index] ?? ''), '');
 }
 
+test('生成中のワークフローは展開して実行状態を表示する', () => {
+  const document = { createElement: (tag) => new FakeElement(tag) };
+  const list = new FakeElement('ol');
+  appendPendingWorkflowDetails(document, list, (text) => text, createUiControlElement);
+  const details = list.children[0].children[0];
+  assert.equal(details.open, true);
+  assert.equal(details.children[1].attributes.get('role'), 'status');
+});
+
+test('読み上げボタンは同じ要素で停止と開始を切り替える', () => {
+  const button = new FakeElement('button');
+  setConversationNarrationState(button, true, (text) => text);
+  assert.equal(button.dataset.icon, 'stop');
+  assert.equal(button.attributes.get('aria-pressed'), 'true');
+  setConversationNarrationState(button, false, (text) => text);
+  assert.equal(button.dataset.icon, 'volume');
+  assert.equal(button.attributes.get('aria-pressed'), 'false');
+});
+
 test('キーボード操作可能な会話項目には種別と順番を含む名前を付ける', () => {
   const view = createView({ entries: [
     { kind: 'user_query', body: '質問', response_candidates: [] },
@@ -50,13 +69,27 @@ test('キーボード操作可能な会話項目には種別と順番を含む�
   assert.ok(view.children.every((item) => item.tabIndex === 0));
 });
 
+test('文脈への包含状態を目のアイコンと支援技術向けの状態で示す', () => {
+  const view = createView({ entries: [
+    { kind: 'user_query', body: '依頼', included_in_context: true },
+    { kind: 'assistant_report', body: '回答', included_in_context: false },
+  ] });
+  const findVisibility = (element) => element.dataset.setContextVisibilityIndex !== undefined ? element
+    : element.children.map(findVisibility).find(Boolean);
+  const buttons = view.children.map(findVisibility);
+  assert.deepEqual(buttons.map((button) => button.dataset.icon), ['eye', 'eye-off']);
+  assert.deepEqual(buttons.map((button) => button.attributes.get('aria-pressed')), ['true', 'false']);
+  assert.deepEqual(buttons.map((button) => button.attributes.get('aria-label')),
+    ['エージェント文脈から除外', 'エージェント文脈に含める']);
+});
+
 test('組み込みロールの見出しは対応するSVGアイコンを表示し未知のロールは表示しない', async () => {
   const contracts = JSON.parse(await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8'));
   const roles = contracts.generic_agent.roles.map(({ id }) => id);
   const view = createView({ entries: [{ kind: 'assistant_report', body: '回答', workflow_result: {
     state: { history: [...roles, 'custom_role'].map((role) => ({ status: 'complete', role, result: { role_text: role } })) },
   } }] });
-  const summaries = view.children[0].children.filter((element) => element.tagName === 'DETAILS')
+  const summaries = view.children[0].children.find((element) => element.tagName === 'DETAILS').children.filter((element) => element.tagName === 'DETAILS')
     .map((details) => details.children[0]);
   assert.deepEqual(summaries.map((summary) => summary.dataset.roleIcon ?? null), [...roles, null]);
   for (const role of roles) {
@@ -87,9 +120,67 @@ function createView(conversation, listElement = new FakeElement('ol'), displaySe
     autoScroll: displaySettings.autoScroll ?? false,
     reduceMotion: displaySettings.reduceMotion ?? true,
     visibleCount: displaySettings.visibleCount,
+    displayOptions: displaySettings.displayOptions,
   });
   return listElement;
 }
+
+test('報告者の最終回答はワークフロー詳細へ重複して表示しない', () => {
+  const projected = projectConversationRoleHistory({ state: { history: [
+    { status: 'complete', role: 'reporter', result: { role_text: '報告要約', response_text: '最終回答' } },
+  ] } });
+  assert.equal(projected[0].body, '報告要約');
+});
+
+test('最終回答と同じ報告および空白だけの詳細は表示しない', () => {
+  const projected = projectConversationRoleHistory({ state: { history: [
+    { status: 'complete', role: 'reporter', result: { role_text: '  最終回答  ', response_text: '最終回答' } },
+    { status: 'complete', role: 'reviewer', result: { role_text: '   ' } },
+    { status: 'complete', role: 'reporter', result: { role_text: '検証の根拠', response_text: '最終回答' } },
+  ] } });
+  assert.deepEqual(projected.map((entry) => entry.body), ['検証の根拠']);
+});
+
+test('表示設定で日時とワークフロー詳細を非表示にしても回答と日時の配置領域を維持する', () => {
+  const view = createView({ entries: [{ kind: 'assistant_report', body: '回答', timestamp: '2026-12-13T00:00:00Z',
+    workflow_result: { state: { history: [{ role: 'core', status: 'complete', result: { role_text: '計画' } }] } } }] },
+  undefined, { displayOptions: { showWorkflow: false, showAnswerTime: false } });
+  assert.match(view.children[0].textContent, /回答/u);
+  assert.equal(view.children[0].children.some((child) => child.tagName === 'DETAILS'), false);
+  const time = view.children[0].children.find((child) => child.tagName === 'TIME');
+  assert.equal(time?.classNames.has('conversation-time-disabled'), true);
+});
+
+test('依頼パネルへ回答候補本文を表示せず回答側に操作を配置する', () => {
+  const view = createView({ entries: [
+    { entry_id: 'q1', kind: 'user_query', body: '依頼本文', turn_status: 'completed', active_candidate_id: 'a',
+      response_candidates: [{ id: 'a', response_text: '回答本文' }, { id: 'b', response_text: '別の回答' }] },
+    { entry_id: 'r1', parent_entry_id: 'q1', kind: 'assistant_report', body: '回答本文' },
+  ] });
+  assert.doesNotMatch(view.children[0].textContent, /回答本文|別の回答/u);
+  assert.match(view.children[1].textContent, /回答本文/u);
+  assert.ok(view.children[1].children.some((child) => child.className === 'conversation-candidate'));
+});
+
+test('完了した回答を先に表示し、ワークフロー全体は初期状態で折りたたむ', () => {
+  const view = createView({ entries: [{ kind: 'assistant_report', body: 'こんにちは', workflow_result: {
+    state: { phase: 'Complete', history: [
+      { status: 'complete', role: 'core', result: { role_text: '計画' } },
+      { status: 'complete', role: 'reporter', result: { role_text: '報告', response_text: 'こんにちは' } },
+    ] },
+  } }, { kind: 'assistant_report', body: '直接の回答' }] });
+  const [report, plain] = view.children;
+  const answerIndex = report.children.findIndex((child) => child.dataset.quotePrimaryBody === 'true');
+  const workflowIndex = report.children.findIndex((child) => child.tagName === 'DETAILS');
+  assert.ok(workflowIndex >= 0 && answerIndex > workflowIndex);
+  const workflow = report.children[workflowIndex];
+  assert.equal(workflow.open, false);
+  assert.equal(workflow.children[0].textContent, 'ワークフローの詳細');
+  const roles = workflow.children.filter((child) => child.tagName === 'DETAILS');
+  assert.deepEqual(roles.map((role) => role.open), [false, false]);
+  assert.deepEqual(roles.map((role) => role.children[0].textContent), ['core', 'reporter']);
+  assert.equal(plain.children.some((child) => child.tagName === 'DETAILS'), false);
+});
 
 test('取り込んだ過去の回答候補はsnapshotなしで選択でき、通常の回答には操作を追加しない', () => {
   const view = createView({ entries: [
@@ -135,14 +226,15 @@ test('会話の表示範囲を前へ広げても操作は元のentry indexを参
   const initial = createView(conversation, undefined, { visibleCount: 40 });
   assert.equal(initial.children.length, 40);
   assert.equal(initial.children[0].dataset.entryIndex, '65');
-  assert.equal(initial.children[0].children.find((child) => child.dataset.branchEntryIndex)?.dataset.branchEntryIndex, '65');
+  assert.equal(initial.children[0].children.flatMap((child) => [child, ...child.children])
+    .find((child) => child.dataset.branchEntryIndex)?.dataset.branchEntryIndex, '65');
   const expanded = createView(conversation, undefined, { visibleCount: 60 });
   assert.equal(expanded.children.length, 60);
   assert.equal(expanded.children[0].dataset.entryIndex, '45');
   assert.equal(expanded.children.at(-1).dataset.entryIndex, '104');
 });
 
-test('複数の回答では最後のロール結果だけを展開し、過去の回答は閉じる', () => {
+test('最新と過去の回答はどちらもワークフローを閉じて表示する', () => {
   const report = (label) => ({ kind: 'assistant_report', body: label, workflow_result: { state: { history: [
     { status: 'complete', role: 'researcher', result: { role_text: label + ' research' } },
     { status: 'complete', role: 'reporter', result: { role_text: label + ' report', response_text: label } },
@@ -155,8 +247,11 @@ test('複数の回答では最後のロール結果だけを展開し、過去�
   assert.equal(view.children[1].children.some((child) => child.tagName === 'STRONG'), false,
     '回答パネルには可視の回答ラベルを表示しない');
   assert.equal(view.children[1].attributes.get('aria-label'), '回答 2');
-  assert.deepEqual(view.children[1].children.filter((child) => child.tagName === 'DETAILS').map((child) => child.open), [false, false]);
-  assert.deepEqual(view.children[3].children.filter((child) => child.tagName === 'DETAILS').map((child) => child.open), [false, true]);
+  for (const report of [view.children[1], view.children[3]]) {
+    const workflow = report.children.find((child) => child.tagName === 'DETAILS');
+    assert.equal(workflow.open, false);
+    assert.deepEqual(workflow.children.filter((child) => child.tagName === 'DETAILS').map((child) => child.open), [false, false]);
+  }
 });
 
 test('会話の表示ページは空・全件・不正な件数を扱う', () => {
@@ -174,8 +269,8 @@ test('ロール履歴は旧形式の見出しとCoreの役割名へフォール�
     { status: 'complete', role: 'reviewer', phase: 'Old', report: { heading: '旧レビュー', body: '確認' } },
     { status: 'running', role: 'reporter', result: { role_text: '未完了' } },
   ] } });
-  assert.deepEqual(projected.map(({ heading, body, expanded }) => ({ heading, body, expanded })), [
-    { heading: '計画担当', body: '計画', expanded: false }, { heading: '旧レビュー', body: '確認', expanded: true },
+  assert.deepEqual(projected.map(({ heading, body }) => ({ heading, body })), [
+    { heading: '計画担当', body: '計画' }, { heading: '旧レビュー', body: '確認' },
   ]);
 });
 
@@ -188,12 +283,12 @@ test('履歴の各依頼にローカライズされた分岐アイコンをentry
   const view = createView(conversation, new FakeElement('ol'), {
     translate: (text) => text === 'この依頼から分岐' ? 'Branch from this request' : text,
   });
-  const branchButtons = view.children.flatMap((entry) => entry.children)
+  const branchButtons = view.children.flatMap((entry) => entry.children.flatMap((child) => [child, ...child.children]))
     .filter((element) => element.dataset.branchEntryIndex !== undefined);
   assert.equal(branchButtons.length, 2, '履歴内のユーザー依頼ごとに分岐操作を表示する');
   assert.deepEqual(branchButtons.map((button) => button.dataset.branchEntryIndex), ['0', '2'],
     '分岐操作は会話entryの正確なindexを保持する');
-  assert.ok(branchButtons.every((button) => button.dataset.icon === 'new-session'
+  assert.ok(branchButtons.every((button) => button.dataset.icon === 'branch'
     && button.textContent === ''
     && button.attributes.get('aria-label') === 'Branch from this request'
     && button.dataset.tooltip === 'Branch from this request'),
@@ -236,7 +331,7 @@ test('展開したロール結果は個別のUTC保存時刻を端末timezoneで
     timestamp: '2026-12-04T11:00:00Z', workflow_result: { state: { history: [{ phase: 'research', role: 'Researcher',
       status: 'complete', timestamp: roleTimestamp, result: { role_text: '根拠' } }] } } }] };
   const view = createView(conversation, new FakeElement('ol'), { locale: 'en-GB', timeZone: 'Asia/Tokyo' });
-  const roleDetails = view.children[0].children.find((child) => child.tagName === 'DETAILS');
+  const roleDetails = view.children[0].children.find((child) => child.tagName === 'DETAILS').children.find((child) => child.tagName === 'DETAILS');
   const roleTime = roleDetails?.children.find((child) => child.tagName === 'TIME');
   assert.ok(roleTime, 'ロール結果の保存時刻を表示する');
   assert.equal(roleTime.dateTime, roleTimestamp);
@@ -257,7 +352,7 @@ test('会話コンテキストメニューは最新完了依頼の回答snapshot
   assert.ok(menu.includes("regenerate.closest('[data-conversation-entry-context-menu=\"true\"]')?.remove()"),
     '再生成を選択したら重なったままのコンテキストメニューを閉じる');
   assert.ok(/regeneration \? \{ entryIndex: regeneration\.entryIndex, requestId: regeneration\.requestId,[\s\S]{0,180}expectedBody: regeneration\.expectedBody/u.test(projectUiSource), '再生成識別子をworkflow IPCに渡す');
-  assert.ok(projectUiSource.includes('if (!regeneration && conversationRequest.value === body)')
+  assert.ok(projectUiSource.includes('if (!regeneration && !queuedItem && !continueReporter && conversationRequest.value === body)')
     && projectUiSource.includes('draft: conversationRequest.value'), '再生成は既存の未送信Composer下書きを消さない');
   assert.ok(/\.conversation-entry-context-menu button\[data-icon="refresh"\]::before\s*\{[^}]*refresh\.svg/u.test(conversationStyleSource), '再生成メニューに共有SVGを使う');
   const rollbackPort = electronMainSource.slice(electronMainSource.indexOf('restoreRegeneratedExecution:'), electronMainSource.indexOf('onSnapshotWarning:', electronMainSource.indexOf('restoreRegeneratedExecution:')));
@@ -341,15 +436,16 @@ test('バックエンド生成回答とReporterを含む各role結果を会話DO
   assert.equal(request.children.find((child) => child.dataset.quotePrimaryBody)?.textContent, '回答を作成してください');
   assert.equal(report.children.find((child) => child.dataset.quotePrimaryBody)?.textContent, generatedAnswer,
     '生成されたresponse_textを回答の表示本文へ反映してください');
-  const candidateRow = request.children.find((child) => child.classNames.has('conversation-candidate'));
-  assert.ok(candidateRow?.textContent.includes(generatedAnswer), '生成回答を選択可能な候補として依頼項目にも表示してください');
-  const roleDetails = report.children.filter((child) => child.tagName === 'DETAILS');
+  const candidateRow = report.children.find((child) => child.classNames.has('conversation-candidate'));
+  assert.ok(candidateRow && !candidateRow.textContent.includes(generatedAnswer), '選択中の回答本文は重複表示しないでください');
+  assert.equal(request.children.some((child) => child.classNames.has('conversation-candidate')), false);
+  const roleDetails = report.children.find((child) => child.tagName === 'DETAILS').children.filter((child) => child.tagName === 'DETAILS');
   assert.deepEqual(roleDetails.map((details) => details.children[0].textContent),
     ['根拠を調査しています', '変更を確認しています', '回答をまとめています'], '完了したrole結果を段階名で実行順に並べてください');
   assert.deepEqual(roleDetails.map((details) => details.children[1].textContent),
-    ['根拠を調査しました。', '内容を検証しました。', `最終結果をまとめました。\n\n${generatedAnswer}`],
+    ['根拠を調査しました。', '内容を検証しました。', '最終結果をまとめました。'],
     '各roleのrole_textを対応する展開項目に描画してください');
-  assert.deepEqual(roleDetails.map((details) => details.open), [false, false, true], '最後のロール結果を展開してください');
+  assert.deepEqual(roleDetails.map((details) => details.open), [false, false, false], 'ロール結果は初期状態で閉じてください');
   assert.deepEqual(roleDetails.map((details) => details.children[1].dataset.tokenCountBody),
     roleDetails.map((details) => details.children[1].textContent), '表示したロール本文をトークン計測へ渡してください');
 });
@@ -380,8 +476,8 @@ test('候補ごとの生成時間は選択中の回答候補だけに表示し�
     active_candidate_id: second, response_candidates: [
       { id: first, response_text: '先の回答', generation_metadata: { elapsed_ms: 11 } },
       { id: second, response_text: '現在の回答', generation_metadata: { elapsed_ms: 22 } },
-    ] }] };
-  const renderDurations = (value) => createView(value).children[0].children
+    ] }, { entry_id: 'answer', parent_entry_id: 'request', kind: 'assistant_report', body: '回答' }] };
+  const renderDurations = (value) => createView(value).children[1].children
     .filter((child) => child.classNames.has('conversation-candidate'))
     .map((row) => row.children.find((child) => child.tagName === 'SMALL')?.textContent ?? '');
   const selectedSecond = renderDurations(conversation);
@@ -397,13 +493,13 @@ test('会話の候補操作と読み上げは意味に対応したアイコン�
   const view = createView({ entries: [
     { entry_id: 'q', kind: 'user_query', body: '質問', turn_status: 'completed', active_candidate_id: 'a',
       response_candidates: [{ id: 'a', response_text: '回答', manifest: 'base', snapshot_revision: 1, is_favorite: true }] },
-    { entry_id: 'r', kind: 'assistant_report', body: '回答' },
+    { entry_id: 'r', parent_entry_id: 'q', kind: 'assistant_report', body: '回答' },
   ] });
   const descendants = (element) => [element, ...element.children.flatMap(descendants)];
   const buttons = descendants(view).filter((element) => element.tagName === 'BUTTON');
   for (const [key, icon] of [['favoriteCandidateId', 'star-filled'], ['selectCandidateId', 'checkbox-checked'],
     ['previewArtifactsCandidateId', 'dialog-file'], ['followUpCandidateId', 'dialog-question'],
-    ['compareModelsRequestId', 'compare-text'], ['narrateEntryIndex', 'volume'], ['stopNarration', 'stop']]) {
+    ['compareModelsRequestId', 'compare-text'], ['narrateEntryIndex', 'volume']]) {
     const button = buttons.find((item) => Object.hasOwn(item.dataset, key));
     assert.ok(button, key);
     assert.equal(button.dataset.icon, icon, key);
@@ -515,12 +611,11 @@ test('Composerはprofile対応形式だけを選択し、選択したメディ�
     readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8'),
     readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8'),
   ]);
-  assert.match(html, /id="workspace-image-pick"/u);
-  assert.match(html, /id="workspace-audio-pick"/u);
-  assert.match(source, /activeModelInputMediaTypes.includes\(kind\)/u);
+  assert.match(html, /id="conversation-attachment-pick"[^>]*data-icon="add"/u);
+  assert.match(source, /activeModelInputMediaTypes\.includes\(file.kind\)/u);
   assert.ok(source.includes('mediaPaths: selectedWorkspaceMediaAttachments.map'));
   assert.ok(source.includes('submittedMediaPaths.length ? submittedMediaPaths'));
-  assert.match(source, /selectedWorkspaceMediaAttachments.push\(\{ path: media.path, mime_type: media.mime_type, byte_length: media.byte_length \}\)/u,
+  assert.match(source, /const attachment = \{ path: file.path, mime_type: file.media.mime_type, byte_length: file.media.byte_length \}/u,
     'Rendererには選択パスと型情報だけを保持してください');
 });
 
@@ -537,11 +632,10 @@ test('Rendererの会話表示関数は元の履歴と表示件数をentry render
 test('送信済みユーザークエリパネルは右寄せ、エージェントの各回答パネルは左寄せにする', async () => {
   const styles = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
   const list = styles.match(/#conversation-entries\s*\{([^}]*)\}/u)?.[1] ?? '';
-  assert.doesNotMatch(list, /margin-inline:\s*auto| max-width:\s*72ch/u,
-    '会話一覧はパネル全幅を使い、各メッセージの幅だけを制限する');
-  const entryPanel = styles.match(/#conversation-entries li\s*\{([^}]*)\}/u)?.[1] ?? '';
-  const userPanel = styles.match(/#conversation-entries li\[data-entry-kind="user_query"\]\s*\{([^}]*)\}/u)?.[1] ?? '';
-  const assistantReport = styles.match(/#conversation-entries li\[data-entry-kind="assistant_report"\]\s*\{([^}]*)\}/u)?.[1] ?? '';
+  assert.match(list, /width:\s*100%/u, '会話一覧はパネル全幅を使う');
+  const entryPanel = styles.match(/#conversation-entries > li\s*\{([^}]*)\}/u)?.[1] ?? '';
+  const userPanel = styles.match(/#conversation-entries > li\[data-entry-kind="user_query"\]\s*\{([^}]*)\}/u)?.[1] ?? '';
+  const assistantReport = styles.match(/#conversation-entries > li\[data-entry-kind="assistant_report"\]\s*\{([^}]*)\}/u)?.[1] ?? '';
   assert.match(entryPanel, /justify-self:\s*start;/u,
     'Reporter以外のエージェント回答パネルも左端へ配置してください');
   assert.match(userPanel, /justify-self:\s*end;/u,

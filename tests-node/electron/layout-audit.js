@@ -446,13 +446,14 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     if (!sample.name?.endsWith('-settings') && sample.name === 'zoom-main-max-conversation-text') {
       const typography = sample.conversationTypography;
       if (!typography || ![typography.fontSizePx, typography.widthPercent, typography.maxWidthPx,
-        typography.containerWidthPx, typography.renderedWidthPx].every(Number.isFinite)
+        typography.containerWidthPx, typography.renderedWidthPx, typography.requestWidthPx].every(Number.isFinite)
           || typography.fontSizePx <= 0 || typography.widthPercent < 25 || typography.widthPercent > 100
           || typography.maxWidthPx <= 0 || typography.containerWidthPx <= 0 || typography.renderedWidthPx <= 0
           || !/^\d+(?:\.\d+)?ch$/u.test(typography.maxWidthCssValue ?? '')
           || Math.abs(Number.parseFloat(typography.maxWidthCssValue) - 72 * typography.widthPercent / 100) > 0.01
-          || typography.renderedWidthPx > typography.maxWidthPx + 1
-          || typography.renderedWidthPx > typography.containerWidthPx * typography.widthPercent / 100 + 1) {
+          || Math.abs(typography.renderedWidthPx - typography.containerWidthPx) > 2
+          || typography.requestWidthPx <= 0 || typography.requestWidthPx > typography.maxWidthPx + 1
+          || typography.requestWidthPx > typography.containerWidthPx * Math.min(0.75, typography.widthPercent / 100) + 1) {
         failures.push(`${prefix} conversation text width exceeds its measured 72ch and user width limits or is missing measurements.`);
       }
     }
@@ -613,8 +614,8 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     const orderGroups = isSettings
       ? [['settingsSearch', 'activeSettingsContent']]
       : (sample.layoutMode === 'split'
-        ? [['projectTitle', 'projectList'], ['conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit']]
-        : [['projectTitle', 'projectList'], ['conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit']]);
+        ? [['projectTitle', 'projectList'], ['conversationPanel', 'conversationEntries', 'composer', 'submit', 'composerTools']]
+        : [['projectTitle', 'projectList'], ['conversationPanel', 'conversationEntries', 'composer', 'submit', 'composerTools']]);
     for (const group of orderGroups) {
       const presentInOrder = group.every((selector) => Number.isFinite(sample.elements?.[selector]?.top));
       if (presentInOrder) {
@@ -674,8 +675,8 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     }
     const composerTools = sample.elements?.composerTools;
     if (composerTools && composer && Number.isFinite(composerTools.top) && Number.isFinite(composer.top)
-        && composerTools.bottom > composer.top) {
-      failures.push(`${prefix} composerTools overlaps or follows the composer.`);
+        && (composerTools.top < composer.bottom || (submit && composerTools.top < submit.bottom))) {
+      failures.push(`${prefix} composerTools overlaps or precedes the composer or submit action.`);
     }
   }
 
@@ -689,8 +690,9 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     if (Math.abs(collapsed.height - expanded.height) > 1) {
       failures.push(`${width}-session-actions popover changes the sessionRow height.`);
     }
-    if (!Array.isArray(collapsed.interactive) || collapsed.interactive.length !== 2) {
-      failures.push(`${width}-collapsed layout sessionRow must show only selection and its action disclosure.`);
+    if (!Array.isArray(collapsed.interactive) || collapsed.interactive.map((control) => control.role).join(',')
+        !== 'session-selection,session-quick-create,session-actions-trigger') {
+      failures.push(`${width}-collapsed layout sessionRow must include selection, creation, and action disclosure.`);
     }
     if (!Array.isArray(collapsed.interactive) || !Array.isArray(expanded.interactive)
         || expanded.interactive.length !== collapsed.interactive.length) {

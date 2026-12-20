@@ -63,6 +63,16 @@ function setup(executeRole, options = {}) {
   return { run, saves, getData: () => structuredClone(data) };
 }
 
+test('セッション実行はロールの進捗通知を実行基盤へ渡す', async () => {
+  const { run } = setup(async ({ role }) => role.id === 'reporter'
+    ? { result: '回答', role_text: '報告', response_text: 'こんにちは' }
+    : { result: '調査', role_text: '調査' });
+  const events = [];
+  await run({ projectName: 'Research', sessionId: 'session-a', request: 'こんにちは',
+    config: { core_workflow_enabled: false }, onWorkflowProgress: (event) => events.push(event) });
+  assert.deepEqual(events.map(({ role, status }) => [role, status]), [['reporter', 'running'], ['reporter', 'complete']]);
+});
+
 test('loads and persists task/state through the Session store across a full Core-to-Reporter run', async () => {
   const observed = [];
   const { run, saves, getData } = setup(async ({ role, onPromptInspectionEvent }) => {

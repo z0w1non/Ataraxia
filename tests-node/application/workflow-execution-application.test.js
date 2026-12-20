@@ -13,6 +13,42 @@ function outputSchema(properties = {}) {
     additionalProperties: false };
 }
 
+test('実行中の通知はロール開始と保存済みの結果を順番に伝える', async () => {
+  const events = [];
+  const { app, stateSaves } = setup(async ({ role }) => role.id === 'reporter'
+    ? { result: '回答', role_text: '報告', response_text: 'こんにちは' }
+    : { result: '調査', role_text: '調査' });
+  await app({ sessionId: 'session-a', task: fixture(), state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: 'こんにちは', config: { core_workflow_enabled: false },
+    onWorkflowProgress(event) {
+      events.push(event);
+      if (event.status === 'complete') assert.equal(stateSaves.at(-1).history.at(-1).status, 'complete');
+    } });
+  assert.deepEqual(events.map(({ role, status }) => [role, status]), [['reporter', 'running'], ['reporter', 'complete']]);
+  assert.equal(events[1].body, '報告');
+});
+
+test('Core無効時は依頼を報告者へ直接渡し、次の依頼でCoreへ戻せる', async () => {
+  const calls = [];
+  const { app } = setup(async ({ role, input }) => {
+    calls.push([role.id, input.goal]);
+    if (role.id === 'reporter') return { result: '挨拶', role_text: '回答', response_text: 'こんにちは！' };
+    if (role.id === 'core') return { result: 'plan', role_text: 'plan', workflow: {
+      roles: [{ role: 'researcher', display_name: '調査' }],
+    } };
+    return { result: '調査', role_text: '調査' };
+  });
+  const base = { sessionId: 'session-a', task: fixture(), state: { cycle: 0, phase: 'Core', history: [], results: {} },
+    request: 'こんにちは', config: { core_workflow_enabled: false } };
+  const direct = await app(base);
+  assert.equal(direct.response_text, 'こんにちは！');
+  assert.deepEqual(calls, [['reporter', 'こんにちは']]);
+  calls.length = 0;
+  const enabled = await app({ ...base, task: direct.task, state: direct.state, request: '調査', config: { core_workflow_enabled: true } });
+  assert.equal(enabled.complete, true);
+  assert.deepEqual(calls.map(([role]) => role), ['core', 'researcher', 'reporter']);
+});
+
 test('Reporter receives only completed reference evidence and rejects invented citations before saving', async () => {
   const [reference] = identifyWorkspaceReferences([{ path: 'docs/guide.md', line_start: 1, line_end: 2,
     source_sha256: hash('source'), content_sha256: hash('excerpt') }], hash);

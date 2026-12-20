@@ -108,6 +108,10 @@ export async function inspectModelPresetManagement() {
     return false;
   };
   const presetDeleteFocusReturned = await waitForPresetDeleteFocus();
+  if (!presetDeleteFocusReturned) console.error('Preset focus diagnostic: ' + JSON.stringify({
+    active: document.activeElement?.id, selectDisabled: presetSelect.disabled,
+    selectVisible: presetSelect.getClientRects().length > 0, dialogOpen: presetDeleteDialog.open,
+  }));
   const renamedPreset = afterPresetDelete.presets.find((preset) => preset.name === 'Synthetic parameter preset renamed');
   presetSelect.value = renamedPreset?.id ?? '';
   presetSelect.dispatchEvent(new Event('change', { bubbles: true }));

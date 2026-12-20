@@ -34,6 +34,12 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   });
 
   assert.equal(exposedName, 'ataraxia');
+  const progress = [];
+  const unsubscribeProgress = bridge.conversation.onWorkflowProgress((event) => progress.push(event));
+  listeners.get('ataraxia:conversation:workflow-progress')({}, { operationId: 'operation', status: 'running' });
+  assert.deepEqual(progress, [{ operationId: 'operation', status: 'running' }]);
+  unsubscribeProgress();
+  assert.equal(listeners.has('ataraxia:conversation:workflow-progress'), false);
   assert.deepEqual(await bridge.projects.list(), []);
   assert.deepEqual(await bridge.projects.create('Research'), 'Research');
   assert.deepEqual(await bridge.projects.rename('Research', 'Renamed'), {
@@ -150,6 +156,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   await bridge.models.selectKoboldCppModelFile('transcription');
   await bridge.models.listKoboldCppModelFiles('main');
   await bridge.models.selectInstalledKoboldCppModelFile('main', 'C:\\models\\model.gguf');
+  await bridge.media.pickAttachments('Research', 'session-a');
+  await bridge.media.processAttachment('image', { path: 'images/sample.png' });
   await bridge.media.pickWorkspaceFile('Research', 'session-a', 'image');
   await bridge.media.captionImage({ path: 'images/sample.png' }, 'describe');
   await bridge.media.transcribeAudio({ path: 'audio/sample.wav' }, 'ja');
@@ -329,6 +337,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:models:select-koboldcpp-model-file', 'transcription'],
     ['ataraxia:models:list-koboldcpp-model-files', 'main'],
     ['ataraxia:models:select-installed-koboldcpp-model-file', 'main', 'C:\\models\\model.gguf'],
+    ['ataraxia:conversation:pick-attachments', 'Research', 'session-a'],
+    ['ataraxia:media:process-attachment', 'image', { path: 'images/sample.png' }],
     ['ataraxia:media:pick-workspace-file', 'Research', 'session-a', 'image'],
     ['ataraxia:media:caption-image', { path: 'images/sample.png' }, 'describe'],
     ['ataraxia:media:transcribe-audio', { path: 'audio/sample.wav' }, 'ja'],
@@ -427,9 +437,9 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     'readResource', 'discoverPrompts', 'getPrompt', 'callTool', 'cancelToolCall']);
   assert.deepEqual(Object.keys(bridge.openApi), ['listServers', 'updateServers', 'discover', 'run', 'setCredential', 'getCredentialStatus', 'deleteCredential']);
   assert.deepEqual(Object.keys(bridge.webResearch), ['getSettings', 'updateSettings', 'search', 'readPage']);
-  assert.deepEqual(Object.keys(bridge.media), ['pickWorkspaceFile', 'captionImage', 'transcribeAudio']);
+  assert.deepEqual(Object.keys(bridge.media), ['pickAttachments', 'processAttachment', 'pickWorkspaceFile', 'captionImage', 'transcribeAudio']);
   assert.deepEqual(Object.keys(bridge.sessions), ['list', 'getSummary', 'saveSummary', 'generateSummary', 'cancelSummary', 'restorePreviousSummary', 'getBranchNavigation', 'search', 'recent', 'create', 'rename', 'delete', 'branch', 'setTags', 'setStatus', 'setPriority', 'setPinned', 'setArchived', 'setUnread', 'listCheckpoints', 'createCheckpoint', 'restoreCheckpoint', 'deleteCheckpoint', 'getSnapshotStorage', 'cleanupSnapshotOrphans', 'getCommandApprovals', 'updateCommandApprovals']);
-  assert.deepEqual(Object.keys(bridge.conversation), ['get', 'countBodyTokens', 'searchRelated', 'cancelRelatedSearch', 'canContinueReporter', 'exportToClipboard', 'copyCodeBlocks', 'saveToFile', 'importIntoProject', 'completeImport', 'cancelImport', 'addRequest', 'setCandidateFavorite', 'setEntryVisibility', 'setUserQuery', 'selectCandidate', 'listWorkspaceArtifacts', 'readWorkspaceArtifact', 'compareModels', 'cancelModelComparison', 'translateMessage', 'cancelTranslation', 'runWorkflow', 'stopWorkflow', 'previewRefinement', 'acceptRefinement', 'cancelRefinement']);
+  assert.deepEqual(Object.keys(bridge.conversation), ['onWorkflowProgress', 'get', 'countBodyTokens', 'searchRelated', 'cancelRelatedSearch', 'canContinueReporter', 'exportToClipboard', 'copyCodeBlocks', 'saveToFile', 'importIntoProject', 'completeImport', 'cancelImport', 'addRequest', 'setCandidateFavorite', 'setEntryVisibility', 'setUserQuery', 'selectCandidate', 'listWorkspaceArtifacts', 'readWorkspaceArtifact', 'compareModels', 'cancelModelComparison', 'translateMessage', 'cancelTranslation', 'runWorkflow', 'stopWorkflow', 'previewRefinement', 'acceptRefinement', 'cancelRefinement']);
   assert.deepEqual(Object.keys(bridge.workspaceReferences), ['pick']);
   assert.deepEqual(Object.keys(bridge.temporaryChat), ['turn', 'cancel']);
   assert.deepEqual(Object.keys(bridge.commands), ['getPolicy', 'updatePolicy']);

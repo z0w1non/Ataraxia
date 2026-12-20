@@ -74,8 +74,8 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     }
     const workspaceRoot = await resolve({ projectName, sessionId, task });
     return workspaceMediaFilePort.readSelected({ workspaceRoot, paths: selectedPaths,
-      maxFileBytes: workspaceSettings.max_media_bytes ?? 262_144,
-      maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 524_288 });
+      maxFileBytes: workspaceSettings.max_media_bytes ?? 10_485_760,
+      maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 20_971_520 });
   }
 
   async function prepareLegacyRoleMedia({ projectName, sessionId, task } = {}) {
@@ -84,8 +84,8 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     }
     const workspaceRoot = await resolve({ projectName, sessionId, task });
     return workspaceMediaFilePort.discoverLegacy({ workspaceRoot,
-      maxFileBytes: workspaceSettings.max_media_bytes ?? 262_144,
-      maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 524_288,
+      maxFileBytes: workspaceSettings.max_media_bytes ?? 10_485_760,
+      maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 20_971_520,
       mediaExtensions: workspaceSettings.media_extensions,
       ignoredDirectories: workspaceSettings.ignored_directories ?? ['.git', '.svn'] });
   }

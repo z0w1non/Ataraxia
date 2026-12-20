@@ -227,12 +227,12 @@ test('Session選択buttonは選択背景上で読めるテーマ前景色を使�
 });
 
 test('最近Session一覧も選択状態をテーマ色で示し補助文字のコントラストを維持する', () => {
-  const selected = declarations('#recent-session-list button[aria-pressed="true"]');
+  const selected = declarations('#recent-session-list > li > button.ui-button[data-recent-session-select][aria-pressed="true"]');
   assert.match(selected, /background:\s*var\(--accent-icon-hover/u);
   assert.match(selected, /color:\s*var\(--accent-text/u);
-  assert.match(declarations('#recent-session-list button[aria-pressed="true"]:active'),
+  assert.match(declarations('#recent-session-list > li > button.ui-button[data-recent-session-select][aria-pressed="true"]:active'),
     /background:\s*var\(--accent-pressed/u);
-  assert.match(declarations('#recent-session-list button[aria-pressed="true"] small'), /color:\s*inherit/u);
+  assert.match(declarations('#recent-session-list > li > button.ui-button[data-recent-session-select][aria-pressed="true"] small'), /color:\s*inherit/u);
 });
 
 test('選択中Session行の押下状態はテーマの押下色を使い、無効状態は共有規則が優先される', () => {
@@ -366,4 +366,9 @@ test('radioの各テーマ描画状態は隣接するsurface/panelから3対1以
       }
     }
   }
+});
+test('セッションの新規作成とメニューは共通の表示切替規則を使う', async () => {
+  const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.session-row > :is\(\.session-quick-create, \.session-actions-trigger\)\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;[^}]*transition:/u);
+  assert.match(css, /\.session-row:is\(:hover, :focus-within, :has\(> \[aria-expanded="true"\]\)\) > :is\(\.session-quick-create, \.session-actions-trigger\)/u);
 });

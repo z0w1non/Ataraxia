@@ -19,7 +19,8 @@ export function summarizeGuiSmokeFailure(stderr) {
   const failedChecks = lines.find((line) => line.includes('GUI smoke failed checks:'));
   if (failedChecks) {
     const details = lines.filter((line) => line.startsWith('GUI smoke settings search:')
-      || line.startsWith('GUI smoke model settings:'));
+      || line.startsWith('GUI smoke model settings:') || line.startsWith('Settings search diagnostic:')
+      || line.startsWith('Model settings diagnostic:'));
     return [failedChecks.slice(failedChecks.indexOf('GUI smoke failed checks:'), 1200),
       ...details.map((line) => line.slice(0, 4000))].join('\n');
   }
@@ -123,6 +124,12 @@ export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr =
         }
         return undefined;
       };
+      for (const [key, label] of [['settingsSearch', 'Settings search'], ['modelSettings', 'Model settings']]) {
+        const value = findNamedObject(JSON.parse(checkFailureLine), key);
+        if (!value) continue;
+        const flags = Object.fromEntries(Object.entries(value).filter(([, item]) => typeof item === 'boolean'));
+        sections.push(label + ' diagnostic: ' + JSON.stringify(flags));
+      }
       const dialogFocus = findNamedObject(JSON.parse(checkFailureLine), 'focusDiagnostics');
       if (dialogFocus) sections.push(`Dialog focus diagnostic: ${JSON.stringify(dialogFocus).slice(0, 2400)}`);
       const snapshot = findNamedObject(JSON.parse(checkFailureLine), 'sessionSnapshotManagement');

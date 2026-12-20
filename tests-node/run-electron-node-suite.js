@@ -1,10 +1,14 @@
-import { lstat, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
+import { execFileSync } from 'node:child_process';
+import { selectNodeTestsForChanges } from './node-test-suite-selection.js';
+import { discoverModuleSources, findDependentTestsWithCache, createDependencySelectionCache } from './test-infrastructure/changed-module-dependencies.js';
+import { selectElectronNodeTests, parseElectronNodeSelectionArguments } from './test-infrastructure/electron-node-test-selection.js';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
 import { summarizeTapFailures } from './tap-failure-summary.js';
 import { createNodeTestExecutionEnvironment } from './node-test-execution-partitions.js';
@@ -68,7 +72,29 @@ function parseTapSummary(output) {
   return summary;
 }
 
-const tests = (await discoverTests(testsRoot)).sort();
+const selectionArgs = parseElectronNodeSelectionArguments(process.argv.slice(2));
+const selectionStarted = performance.now();
+const allTests = (await discoverTests(testsRoot)).sort();
+let tests = allTests;
+if (selectionArgs.mode !== 'all') {
+  try {
+    const changedPaths = selectionArgs.mode === 'paths' ? selectionArgs.paths : [
+      ...execFileSync('git', ['diff', '--name-only', 'HEAD'], { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u),
+      ...execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u),
+    ].filter(Boolean);
+    const inventory = allTests.map((file) => path.relative(testsRoot, path.resolve(repositoryRoot, file)).split(path.sep).join('/'));
+    const catalog = JSON.parse(await readFile(path.join(testsRoot, 'test-suites.json'), 'utf8'));
+    const selection = selectNodeTestsForChanges({ catalog, repositoryRoot, changedPaths, testFiles: inventory });
+    const sources = selection.fallback || !selection.files.length ? null : await discoverModuleSources(repositoryRoot);
+    const dependent = sources ? (await findDependentTestsWithCache({ sources, changedPaths,
+      cache: createDependencySelectionCache(repositoryRoot) })).files : [];
+    const selected = selectElectronNodeTests({ files: inventory, selection, dependent });
+    const selectedSet = new Set(selected);
+    tests = allTests.filter((file) => selectedSet.has(path.relative(testsRoot, path.resolve(repositoryRoot, file)).split(path.sep).join('/')));
+  } catch { /* 選択を確定できない場合は全件を実行する。 */ }
+  process.stdout.write('ELECTRON_NODE_SELECTION:' + JSON.stringify({ selected: tests.length, total: allTests.length,
+    selection_ms: Math.round(performance.now() - selectionStarted) }) + '\n');
+}
 if (tests.length === 0) throw new Error('Electron test discovery found no Node test files.');
 const startedAt = performance.now();
 const startedIso = new Date().toISOString();

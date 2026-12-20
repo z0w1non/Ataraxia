@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createGuiSmokeWebSearchFetch } from '../../src/electron/gui-smoke-web-research.js';
+
+test('合成Web検索は次の要求まで古い応答を保留して解放する', async () => {
+  const fetch = createGuiSmokeWebSearchFetch();
+  let delivered = false;
+  const old = fetch('https://search.example.test/?q=Synthetic%20delayed%20GUI%20query').then((response) => {
+    delivered = true;
+    return response;
+  });
+  await Promise.resolve();
+  assert.equal(delivered, false);
+  const current = await fetch('https://search.example.test/?q=Synthetic%20GUI%20query');
+  assert.match(await (await old).text(), /遅延した古い検索結果/u);
+  assert.match(await current.text(), /合成Web記事/u);
+});
 
 test('Web検索GUI smokeは実際のARIA statusを読み取り、存在しないstatus IDを参照しない', async () => {
   const [main, html, styles] = await Promise.all([
@@ -14,7 +29,7 @@ test('Web検索GUI smokeは実際のARIA statusを読み取り、存在しない
   assert.match(main, /inspectWebResearch\.toString\(\)/u);
   assert.match(webSmoke, /#web-research-status/u);
   assert.doesNotMatch(webSmoke, /#web-search-status|#web-page-status/u);
-  assert.match(webSmoke, /const open = document\.querySelector\('#web-search-open'\); open\.click\(\);\s*const dialog = document\.querySelector\('#web-search-dialog'\);\s*const dialogOpenDeadline[\s\S]*?while \(Date\.now\(\) < dialogOpenDeadline && !dialog\.open\)/u,
+  assert.match(webSmoke, /const open = document\.querySelector\('#web-search-open'\); open\.click\(\);[\s\S]*?const waitForSearchReady[\s\S]*?dialog\.open && !document\.querySelector\('#web-search-query'\)\?\.disabled[\s\S]*?await waitForSearchReady\(\)/u,
     '設定の非同期読込が終わり検索dialogが開いてから入力・送信してください');
   assert.match(webSmoke, /Synthetic delayed GUI query[\s\S]*?searchButton\.click\(\)[\s\S]*?web-search-close[\s\S]*?retryEnabledAfterCancel\s*=\s*!searchButton\.disabled[\s\S]*?staleSearchResultSuppressed/u,
     '可視smokeで検索中に閉じて再表示し、再試行と古い応答破棄を確認してください');

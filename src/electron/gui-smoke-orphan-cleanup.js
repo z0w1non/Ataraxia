@@ -53,16 +53,13 @@ export async function inspectOrphanCleanup(projectName, sessionId, expectedBytes
       const storage = await window.ataraxia.sessions.getSnapshotStorage(projectName, sessionId);
       return storage.orphan_blob_count === 1 && storage.orphan_blob_bytes === expectedBytes;
     }, 'cancel keeps the orphan blob and returns focus');
-    for (let attempt = 0; attempt < 5 && !confirmation.open; attempt += 1) {
-      const currentCleanupButton = dialog.querySelector('#session-snapshot-cleanup');
-      if (!currentCleanupButton || currentCleanupButton.disabled) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        continue;
-      }
-      currentCleanupButton.focus();
-      currentCleanupButton.click();
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    const currentCleanupButton = await waitFor(() => {
+      const button = dialog.querySelector('#session-snapshot-cleanup');
+      return button?.isConnected && !button.disabled ? button : null;
+    }, 'cleanup button ready after cancellation');
+    currentCleanupButton.focus();
+    currentCleanupButton.click();
+    await waitFor(() => confirmation.open, 'cleanup confirmation reopened');
     if (!confirmation.open) {
       console.log('GUI smoke orphan cleanup reopen diagnosis: ' + JSON.stringify({ connected: cleanupButton.isConnected,
         disabled: cleanupButton.disabled, dialogOpen: dialog.open, activeId: document.activeElement?.id ?? '' }));

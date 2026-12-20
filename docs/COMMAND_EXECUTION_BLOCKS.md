@@ -53,6 +53,21 @@
 | 再実行結果 | 属性Fakeを使う対象テストは成功。全テストは332件成功、0件失敗。実ファイルシステム上のJunction作成・拒否動作は未検証 |
 | 証拠 | `tests/run_tests.ps1` の `Workspace artifact preview reads exact content from the completed session snapshot`、`scripts/SessionStore.ps1` の `Get-AtaraxiaSessionSnapshotBlobPath`、2026-12-05の通常テスト実行結果 |
 
+### CMD-BLOCK-0003: 非表示Electronの起動失敗と昇格再実行の拒否
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-19 |
+| コマンド | `npm run test:ui` |
+| 目的・対象 | GUI受け入れ。合成の所有マーカー付き一時領域で非表示Electronを起動 |
+| 観測結果 | GUI単体6 suite成功。非表示Electronはstartupで2147483651を返した。原因は未確定 |
+| 追加診断 | Windows Applicationイベントログの限定読取はOSの権限エラーで失敗した。クラッシュ記録の有無は未確認 |
+| 自動レビュー | 同じコマンドの昇格再実行を拒否。通常権限の失敗直後に実行主体を変える操作はAGENTS.mdの制限に該当するとの判断 |
+| 影響範囲 | GUI受け入れ全体は未確認。昇格実行は行われていない |
+| 再開条件 | ユーザーが拒否理由を確認し、許可される検証方法と実行環境を明示する。拒否を回避する経路変更は行わない |
+| 追加経緯 | ユーザーが権限昇格を明示的に許可した後、既存の実行許可機構へ再申請した。申請が許可され、Windows x64の `npm run test:ui` は成功した。拒否時の操作は実行していない |
+| 再実行結果 | GUI単体と非表示Electronの全検証が成功。設定・プロジェクト・会話・メディアの機能別検証も成功した。設定の初回機能別検証は検索の初期状態不足で失敗し、全件と同じ初期状態に合わせて再検証した |
+
 ## 新しい記録のひな型
 
 ### CMD-BLOCK-NNNN: 簡潔な事象名

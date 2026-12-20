@@ -674,7 +674,6 @@ Ctrl+Nの画面遷移を確認し、設定画面から未送信下書きを持�
 
 2026-12-09追記：高ズームdialog auditはviewport幅・高さだけで過去のdialog open履歴を抽出でき、DPI条件次第では200% probeと同一操作の測定sampleであることを識別できない経路があった。先行追加したrunner契約testは旧経路で失敗。各dialogを200%で開く直前の観測件数を基準に、同一ID・狭い実viewport・実rect/control/scrollを持つ新規sampleのみをprobe結果へ束ね、runnerはその集合だけを配置監査へ渡すよう変更。対象契約・構文検査成功、全Node suite 1,124件成功・失敗0・skip 0。変更後GUI smokeはWindow生成前のruntime異常終了で、実矩形は未取得。
 
-2026-12-09 遷移・旧WPF設計継承レビュー：WPFの画面構造を確認し、Project/Sessionナビゲーションと主作業領域を同時に見せる関係はElectronでも維持され、狭幅時は領域を縦積みに変える設計であることを照合した。設定はWPFの3タブからElectronの検索可能な開示リストへ変わっており、段階的開示と検索で一覧の長さを扱う別設計として、表示先へ迷わず到達できるかを評価した。切替ボタン経由ではpanelのhidden/ARIAだけを変え、focusが非表示先へ移らない問題を確認。修正前に遷移契約testが失敗することを確認し、設定へ移ると検索入力、会話へ戻ると入力可能なら依頼欄、Workflow実行中など入力不可ならSession検索へfocusするよう変更した。回帰test 5件成功、全Node suite 1,125件成功・失敗0・skip 0。今回の可視Electron smokeは4秒未満でWindow生成前に`2147483651 (0x80000003)`となり、変更後の実画面遷移・DOM矩形は未取得。最新の画面結果を回収できていないため、領域比・実描画・英語表示・実操作の受入れは保留し、ヘッドレスtestをその代替とは扱わない。
 
 同レビューで、先行修正を実GUIの操作経路で検査するsmokeが「設定/会話切替後のactiveElement」を合否化していない不足も確認。既存のARIA/visibility遷移smokeは実DOM操作だがfocus保証にはならず、修正前に失敗する契約testを追加した。smokeは切替buttonを実clickし、2 frame後の`document.activeElement`を設定検索欄・有効な会話Composer（無効時はSession検索欄）と照合する。各遷移の期待ID/実ID/一致値を診断JSONへ渡し、不一致ならGUI smoke全体を失敗させる。切替関数のヘッドレス動作枝は通常時2/2、Composer無効時1/1を確認し、GUI smoke要約にも一致値を渡す。Node suiteは1,126/1,126成功、PowerShell suiteは392/392成功、失敗0件。対象JavaScript構文検査と`git diff --check`も成功。更新後GUI smokeはWindow生成前`2147483651 (0x80000003)`で終了し、実focus値・矩形値は0件回収。終了後Node/Electronプロセスは残らない。
 
@@ -698,7 +697,6 @@ CSS契約testは、customizable popup・SVG矢印・option寸法/状態・200ms�
 
 ### 2026-12-09 設定Disclosureのhover遷移
 
-WPF TabItemのhover feedbackをElectronへ移した設定Disclosureでは、hover背景・文字色が即時切替だった。既存の完成hover色は維持し、summaryの背景色・前景色へ200ms ease transitionを加え、OSの`prefers-reduced-motion: reduce`では0msへ戻す。テストは変更前に失敗し、適用後のDisclosure/スタイル対象18件は18/18成功。全Node suite 1,127/1,127、PowerShell suite 392/392（hidden STA含む）。`npm run smoke:electron`はWindow生成前0x80000003（GUI Window 0/1）のため、summaryの実描画・画面遷移確認は未実施。
 
 ### 2026-12-09 テキスト入力のhover/focus識別
 
@@ -769,7 +767,6 @@ Session一覧の各行で、頻繁なSession選択に加えて状態・優先度
 
 失敗再現で上記条件を確認し、修正後は関連契約73/73、Node全件1,142/1,142、PowerShell/hidden STA 392/392、Electron GUI smoke 1/1成功。実Window上の日本語/英語locale、キーボード、Session検索、通常・最小・200%配置、開いたDialogの矩形・操作領域まで一連のsmokeを完走した。GUI smoke中の`layoutSamples`/Dialog個別実測値は診断JSONの後処理で削除されるため、レポートの分母は実行シナリオ1/1とし、個別コントロール件数への拡大解釈はしない。
 
-WPF版の`AtaraxiaWindow.xaml`（`../scripts/presentation/AtaraxiaWindow.xaml`）は固定の初期/最小Window寸法と設定Tabを持つ。Electron版は画素配置の一致を目標にせず、領域分割、共有palette・状態表現、標準操作意味とkeyboard/accessibility、頻出/稀少機能の情報階層という4観点を引き継ぎ、viewport幅に応じた左右分割/縦積み、検索可能な設定、閉じたDisclosureへ再構成した。今回の実画面ゲートでこの4観点は4/4確認。ヒューリスティック確認はユーザー参加型テストではないため、参加者を使った学習性・作業時間の比較評価は未実施0/1と記録する。
 
 ### 2026-12-09 実操作到達範囲・Tab再現性
 

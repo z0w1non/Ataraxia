@@ -1,14 +1,55 @@
+// ウィンドウとRendererの両方が要求した表示領域へ到達するまで待つ。
+export async function waitForGuiSmokeViewport(window, { width, height, timeoutMs = 5000,
+  yieldControl = () => new Promise((resolve) => setTimeout(resolve, 20)) } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  let stable = 0;
+  do {
+    const bounds = window.getBounds();
+    const [contentWidth, contentHeight] = window.getContentSize();
+    const zoom = window.webContents.getZoomFactor();
+    const viewport = await window.webContents.executeJavaScript('({ width: innerWidth, height: innerHeight })', true);
+    last = { bounds, contentWidth, contentHeight, zoom, viewport };
+    const roundingTolerance = Math.max(2, zoom);
+    const matches = (width === undefined || Math.abs(bounds.width - width) <= 2)
+      && (height === undefined || Math.abs(bounds.height - height) <= 2)
+      && Math.abs(viewport.width * zoom - contentWidth) <= roundingTolerance
+      && Math.abs(viewport.height * zoom - contentHeight) <= roundingTolerance;
+    stable = matches ? stable + 1 : 0;
+    if (stable >= 2) return last;
+    if (Date.now() < deadline) await yieldControl();
+  } while (Date.now() < deadline);
+  throw new Error('GUI viewport did not settle: ' + JSON.stringify(last));
+}
+
 export async function inspectZoomLayout(mainWindow) {
   const previousZoom = mainWindow.webContents.getZoomFactor();
+  const contents = mainWindow.webContents;
+  const previousDpr = await contents.executeJavaScript('window.devicePixelRatio', true);
+  const waitForZoom = (zoom) => contents.executeJavaScript(`(async () => {
+    const expected = ${previousDpr * zoom / previousZoom};
+    const deadline = Date.now() + 5000;
+    while (Math.abs(window.devicePixelRatio - expected) > 0.02 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    if (Math.abs(window.devicePixelRatio - expected) > 0.02) throw new Error('Zoom did not reach the requested scale.');
+    document.documentElement.getBoundingClientRect();
+    return true;
+  })()`, true);
   try {
     mainWindow.webContents.setZoomFactor(2);
-    await mainWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    await waitForZoom(2);
     const zoomEvaluation = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const waitFor = async (predicate) => {
+        const deadline = Date.now() + 5000;
+        while (!predicate() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+        if (!predicate()) throw new Error('Zoom layout control did not reach its expected state.');
+      };
       const sessionSearch = document.querySelector('#project-session-search');
       if (sessionSearch?.value) {
         sessionSearch.value = '';
         sessionSearch.dispatchEvent(new Event('input', { bubbles: true }));
-        await new Promise(resolve => setTimeout(resolve, 100));
+        await waitFor(() => !sessionSearch.value && !document.querySelector('#project-session-search-status')?.textContent);
       }
       const rect = (element) => {
         if (!element) return null;
@@ -64,7 +105,7 @@ export async function inspectZoomLayout(mainWindow) {
           if (!sessions.some((session) => session.archived !== true)) continue;
           const disclosure = project.querySelector('[data-project-accordion]');
           if (disclosure?.getAttribute('aria-expanded') === 'false') disclosure.click();
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          await waitFor(() => project.querySelector('.project-sessions:not(.archived-session-browser) [data-session-select]'));
           availableSessionSelect = project.querySelector('.project-sessions:not(.archived-session-browser) [data-session-select]');
           if (availableSessionSelect) break;
         }
@@ -75,7 +116,7 @@ export async function inspectZoomLayout(mainWindow) {
         const disclosure = owningProject?.querySelector('[data-project-accordion]');
         if (disclosure?.getAttribute('aria-expanded') === 'false') disclosure.click();
         zoomSessionSelect.click();
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await waitFor(() => zoomSessionSelect.getAttribute('aria-pressed') === 'true');
       }
       const targetSessionRow = zoomSessionSelect?.closest('li');
       let exportMenuElement = targetSessionRow?.querySelector('.session-export-menu:popover-open');
@@ -86,11 +127,11 @@ export async function inspectZoomLayout(mainWindow) {
         const exportTrigger = sessionActions?.querySelector('[data-session-submenu-trigger="export"]');
         if (sessionActions && !sessionActions.matches(':popover-open')) {
           sessionActionsTrigger?.click();
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          await waitFor(() => sessionActions.matches(':popover-open'));
         }
         if (closedExportMenu && !closedExportMenu.matches(':popover-open')) {
           exportTrigger?.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          await waitFor(() => closedExportMenu.matches(':popover-open'));
         }
         exportMenuElement = closedExportMenu?.matches(':popover-open') ? closedExportMenu : null;
       }
@@ -107,7 +148,6 @@ export async function inspectZoomLayout(mainWindow) {
       const sessionRow = sessionRowElement ? { ...rect(sessionRowElement), controls: sessionControls } : null;
       if (sessionRow) {
         const sidebarElement = document.querySelector('#project-sidebar');
-        const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const scrollportRect = () => {
           const bounds = sidebarElement.getBoundingClientRect();
           const left = bounds.left + sidebarElement.clientLeft;
@@ -125,13 +165,13 @@ export async function inspectZoomLayout(mainWindow) {
           const port = scrollportRect();
           const desiredScrollTop = sidebarElement.scrollTop + controlBounds.top - port.top;
           sidebarElement.scrollTop = Math.min(maxScrollTop, Math.max(0, desiredScrollTop));
-          await frame();
+          sidebarElement.getBoundingClientRect();
           const measured = target.getBoundingClientRect();
           sessionRow.reachability.push({ controlIndex, scrollTop: sidebarElement.scrollTop, maxScrollTop,
             scrollport: scrollportRect(), control: { left: measured.left, right: measured.right, top: measured.top, bottom: measured.bottom } });
         }
         sidebarElement.scrollTop = originalScrollTop;
-        await frame();
+        sidebarElement.getBoundingClientRect();
       }
       const primary = rect(document.querySelector('#conversation-panel'));
       const request = rect(document.querySelector('#conversation-request'));
@@ -176,6 +216,6 @@ export async function inspectZoomLayout(mainWindow) {
     return zoomEvaluation;
   } finally {
     mainWindow.webContents.setZoomFactor(previousZoom);
-    await mainWindow.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    await waitForZoom(previousZoom);
   }
 }

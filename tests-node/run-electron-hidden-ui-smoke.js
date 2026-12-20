@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { performance } from 'node:perf_hooks';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
@@ -13,9 +14,13 @@ import { assessSettingsLayoutVariants, assessHiddenEnglishSettingsLayout } from 
 import { assessProjectDuplicateRejection } from '../src/electron/gui-smoke-project-accordion.js';
 import { assessEmojiPickerOperations } from '../src/electron/gui-smoke-keyboard-shortcuts.js';
 import { buildElectronSmokeArguments } from './electron-smoke-diagnostics.js';
+import { parseFocusedGuiFeature, assessFocusedGuiResult } from '../src/electron/gui-smoke-feature-plan.js';
 import { createChatGptSmokeZip } from './fixtures/stored-zip.js';
+import { extractGuiPerformance, extractGuiDetailPerformance, systemBusyFraction } from './test-infrastructure/test-performance-observation.js';
+import { performanceContext, readSystemCpuTimes, savePerformanceRecord } from './test-infrastructure/test-performance-store.js';
 
 const require = createRequire(import.meta.url);
+const feature = parseFocusedGuiFeature(process.argv.slice(2));
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temporaryRoot = await realpath(tmpdir());
 const id = randomUUID().replaceAll('-', '');
@@ -23,6 +28,12 @@ const root = path.join(temporaryRoot, `ataraxia-electron-smoke-${id}`);
 const marker = path.join(root, '.ataraxia-test-owner');
 let stopped = true;
 let created = false;
+const observationStarted = performance.now();
+const observationDate = new Date().toISOString();
+const systemBefore = readSystemCpuTimes();
+let observationStatus = 'failed';
+let guiStages = [];
+let guiDetails = [];
 
 async function verifyTree(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -59,8 +70,8 @@ try {
   let errors = '';
   stopped = false;
   const completion = await createSmokeChildRunner()(require('electron'), buildElectronSmokeArguments(['--enable-logging=stderr', repo,
-    '--ataraxia-gui-smoke', id, '--ataraxia-hidden-ui-smoke']), {
-    cwd: repo, timeoutMs: 240_000, label: 'Hidden UI smoke', stdio: 'pipe',
+    '--ataraxia-gui-smoke', id, '--ataraxia-hidden-ui-smoke', ...(feature ? [`--ataraxia-hidden-feature=${feature}`] : [])]), {
+    cwd: repo, timeoutMs: 390_000, label: 'Hidden UI smoke', stdio: 'pipe',
     env: { ...process.env, ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
     onSpawn: (child) => {
       child.stdout.setEncoding('utf8').on('data', (chunk) => { output = (output + chunk).slice(-4 * 1024 * 1024); });
@@ -68,12 +79,28 @@ try {
     },
   });
   stopped = true;
+  guiStages = extractGuiPerformance(output);
+  guiDetails = extractGuiDetailPerformance(output);
+  if (completion.timedOut) observationStatus = 'timeout';
+  if (feature) {
+    const line = output.split(/\r?\n/u).find((item) => item.startsWith('ATARAXIA_FOCUSED_GUI_RESULT:'));
+    if (completion.code !== 0 || !line
+        || !assessFocusedGuiResult(feature, JSON.parse(line.slice('ATARAXIA_FOCUSED_GUI_RESULT:'.length)))) {
+      throw new Error(`機能別GUI検証に失敗しました (${feature}, ${completion.code}): ${output.slice(-4096)}\n${errors}`);
+    }
+    console.log(line);
+  } else {
   const line = output.split(/\r?\n/u).find((item) => item.startsWith('ATARAXIA_HIDDEN_UI_RESULT:'));
   if (completion.code !== 0 || !line) {
     const stage = output.split(/\r?\n/u).filter((item) => item.startsWith('ATARAXIA_HIDDEN_UI_STAGE:')).at(-1) ?? 'startup';
     throw new Error(`Hidden UI smoke failed (${completion.code}, stage=${stage}): ${output.slice(-4096)}\n${errors}`);
   }
   const result = JSON.parse(line.slice('ATARAXIA_HIDDEN_UI_RESULT:'.length));
+  if (result.focusAudit?.initiallyFocused !== false || result.focusAudit?.focusCount !== 0) {
+    throw new Error('非表示GUIのフォーカス監査に失敗しました。');
+  }
+  if (result.conversationExchange?.workflowDisclosure?.passed !== true) throw new Error('Hidden conversation workflow disclosure failed: '
+    + JSON.stringify(result.conversationExchange?.workflowDisclosure));
   if (!result.dialogAccessibilityAudit?.passed || result.dialogAccessibilityAudit.dialogCount < 1
       || result.dialogAccessibilityAudit.confirmationCount < 1) throw new Error('Hidden dialog accessibility audit is missing.');
   if (!result.commandPolicy?.passed) throw new Error('Hidden command policy failed: ' + JSON.stringify(result.commandPolicy));
@@ -155,7 +182,7 @@ try {
       || !result.sessionSnapshot.restoreEntriesMatch || !result.sessionSnapshot.restoredAndRendered
       || !result.sessionSnapshot.deleteConfirmationShown || !result.sessionSnapshot.deletedAndRendered
       || !result.sessionSnapshot.sessionSnapshotCleanup?.disabledMatchesStorage || !result.sessionSnapshot.dialogClosed
-      || !result.sessionManagement.deleteCancelFocused || !result.sessionManagement.deleteCancelled || !result.sessionManagement.deleted
+      || !result.sessionManagement.deleteLayoutAligned || !result.sessionManagement.deleteCancelFocused || !result.sessionManagement.deleteCancelled || !result.sessionManagement.deleted
       || !result.sessionArchive?.activeListHasNoArchivedSession || !result.sessionArchive.archiveSectionShowsSession || !result.sessionArchive.restored
       || !result.conversationExchange?.requestRendered || !result.conversationExchange.answerRendered
       || !result.conversationExchange.requestTextLeftAligned
@@ -204,12 +231,23 @@ try {
     },
   });
   stopped = true;
+  if (english.timedOut) observationStatus = 'timeout';
   const englishLine = englishOutput.split(/\r?\n/u).find((line) => line.startsWith('GUI_HIDDEN_LOCALE_ZOOM_RESULT:'));
   if (english.code !== 0 || !englishLine || !assessHiddenEnglishSettingsLayout(JSON.parse(englishLine.slice('GUI_HIDDEN_LOCALE_ZOOM_RESULT:'.length)))) {
     throw new Error(`Hidden English settings layout failed (${english.code}): ${englishOutput.slice(-4096)}\n${englishErrors}`);
   }
   console.log(JSON.stringify({ ...summary, englishSettingsLayoutPassed: true }));
+  }
+  observationStatus = guiStages.length ? 'passed' : 'incomplete';
 } finally {
+  await savePerformanceRecord(repo, {
+    schema_version: 1, recorded_at: observationDate,
+    context: performanceContext('gui-hidden:' + (feature ?? 'all'), 'electron-hidden'),
+    status: observationStatus, elapsed_ms: Math.round(performance.now() - observationStarted),
+    system_busy_fraction: systemBusyFraction(systemBefore, readSystemCpuTimes()),
+    files: guiStages.map(({ stage, elapsed_ms }) => ({ file: 'gui/' + stage, elapsed_ms, passed: observationStatus === 'passed' })),
+    stages: guiStages, details: guiDetails,
+  });
   if (created && stopped) {
     const info = await lstat(root);
     const owner = await lstat(marker);

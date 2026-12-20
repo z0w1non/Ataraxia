@@ -4,6 +4,20 @@ import { readFile } from 'node:fs/promises';
 import { appendElectronSmokeOutput, buildElectronRuntimeSmokeArguments, buildElectronSmokeArguments, formatElectronSmokeFailure,
   summarizeGuiSmokeFailure } from '../electron-smoke-diagnostics.js';
 
+test('配布GUI失敗時は設定検索とモデル設定の失敗項目を残す', () => {
+  const startupLog = JSON.stringify({ event: 'gui-smoke-check-failed', details: {
+    failedChecks: { settingsSearchWorks: false, modelSettingsSaved: false },
+    settingsSearch: { available: true, cleared: false },
+    modelSettings: { saved: false, profileSwitched: true, status: 'synthetic private value' },
+  } });
+  const output = formatElectronSmokeFailure({ code: 1, startupLog });
+  assert.match(output, /Settings search diagnostic:.*cleared/u);
+  assert.match(output, /Model settings diagnostic:.*saved/u);
+  const summaries = output.split('\n').filter((line) => /^(?:Settings search|Model settings) diagnostic:/u.test(line));
+  assert.doesNotMatch(summaries.join(' '), /synthetic private value/u);
+  assert.match(summarizeGuiSmokeFailure(output), /Model settings diagnostic:.*saved/u);
+});
+
 test('runtime diagnostics keep secure defaults and apply only explicitly requested switches', () => {
   assert.deepEqual(buildElectronRuntimeSmokeArguments('app'), ['--enable-logging=stderr', 'app']);
   assert.deepEqual(buildElectronRuntimeSmokeArguments('app', { disableGpu: true, noSandbox: true, jitless: true }),

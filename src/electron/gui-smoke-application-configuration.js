@@ -4,7 +4,7 @@ export async function inspectApplicationConfiguration() {
     ['application', 'config-resources-root', 'SyntheticSettingsResources'],
     ['application', 'config-resources-user', 'SyntheticSettingsUser'],
     ['application', 'config-interface-language', 'toggle-language'],
-    ['application', 'config-user-output-language', 'Synthetic language'],
+    ['application', 'config-user-output-language', 'toggle-language'],
     ['generation', 'config-json-retry-limit', 'increment'],
     ['generation', 'config-context-enabled', 'toggle'],
     ['generation', 'config-context-trigger', 'increment'],
@@ -31,6 +31,15 @@ export async function inspectApplicationConfiguration() {
     : control.getAttribute('data-config-format') === 'json' ? JSON.parse(control.value)
     : control.type === 'number' ? Number(control.value) : control.value;
   const writeControl = (control, value) => {
+    if (['config-interface-language', 'config-user-output-language'].includes(control.id)) {
+      const input = document.getElementById(control.id + '-search');
+      const option = [...control.options].find((item) => item.value === value);
+      if (!input || !option) throw new Error('Synthetic language choice is unavailable.');
+      input.value = option.textContent.trim();
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
     if (control.type === 'checkbox') control.checked = value;
     else if (control.getAttribute('data-config-format') === 'json') control.value = JSON.stringify(value, null, 2);
     else control.value = String(value);
@@ -42,6 +51,7 @@ export async function inspectApplicationConfiguration() {
   let resetCancelledUnchanged = false;
   let apiTypeRejected = false;
   try {
+    const initialConfiguration = await window.ataraxia.configuration.get();
     for (const [tab, id, change] of fields) {
       document.querySelector('#settings-tab-' + tab)?.click();
       const control = document.getElementById(id);
@@ -53,9 +63,12 @@ export async function inspectApplicationConfiguration() {
       for (const disclosure of disclosures) {
         if (!disclosure.open) { disclosure.querySelector(':scope > summary').click(); opened.add(disclosure); }
       }
-      if (!control.getClientRects().length || control.disabled) throw new Error('Synthetic settings control is unavailable: ' + id);
+      const visibleControl = change === 'toggle-language' ? document.getElementById(id + '-search') : control;
+      if (!visibleControl?.getClientRects().length || visibleControl.disabled || control.disabled) {
+        throw new Error('Synthetic settings control is unavailable: ' + id);
+      }
       const path = control.dataset.configPath;
-      const original = readPath(await window.ataraxia.configuration.get(), path);
+      const original = readPath(initialConfiguration, path);
       const candidate = change === 'toggle' ? !original
         : change === 'toggle-language' ? (original === 'Japanese' ? 'English' : 'Japanese')
         : change === 'toggle-format' ? (original === 'json' ? 'markdown' : 'json')
@@ -72,7 +85,7 @@ export async function inspectApplicationConfiguration() {
         saved = true;
       } finally {
         if (control.disabled) await waitFor(() => !control.disabled);
-        const current = readPath(await window.ataraxia.configuration.get(), path);
+        const current = saved ? candidate : readPath(await window.ataraxia.configuration.get(), path);
         if (!equal(current, original) || !equal(controlValue(control), original)) {
           writeControl(control, original);
           await waitFor(async () => !control.disabled && equal(readPath(await window.ataraxia.configuration.get(), path), original));

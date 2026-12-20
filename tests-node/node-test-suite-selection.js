@@ -127,8 +127,19 @@ function changedPathRelativeToRoot(root, candidate) {
   return relative.split(path.sep).join('/');
 }
 
+class UnmappedTestChangeError extends TypeError {}
+
 export function getNodeTestSuiteOwners({ catalog, testFile } = {}) {
   return suiteOwners(validateCatalog(catalog).filter((suite) => suite.id !== 'all'), testFile);
+}
+
+// 一覧を反復監査するときだけ検証済みの独立した対応表を共有する。
+export function createNodeTestSuiteSelector(catalog) {
+  const suites = validateCatalog(catalog).filter((suite) => suite.id !== 'all');
+  return Object.freeze({
+    owners: (testFile) => suiteOwners(suites, testFile),
+    suitesForChanges: (options) => selectSuitesForChanges(suites, options),
+  });
 }
 
 export function selectNodeTestFiles({ catalog, testFiles, suiteId = 'all' } = {}) {
@@ -157,6 +168,10 @@ export function selectNodeTestFiles({ catalog, testFiles, suiteId = 'all' } = {}
 
 export function selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot, changedPaths } = {}) {
   const suites = validateCatalog(catalog).filter((suite) => suite.id !== 'all');
+  return selectSuitesForChanges(suites, { repositoryRoot, changedPaths });
+}
+
+function selectSuitesForChanges(suites, { repositoryRoot, changedPaths } = {}) {
   const root = path.resolve(repositoryRoot);
   const selected = new Set();
   for (const candidate of changedPaths ?? []) {
@@ -176,7 +191,7 @@ export function selectNodeTestSuitesForChangedPaths({ catalog, repositoryRoot, c
       if ((suite.sourceRoots ?? []).some((source) => relative === source || relative.startsWith(`${source}/`)
           || source.startsWith(`${relative}/`))) { selected.add(suite.id); matched = true; }
     }
-    if (!matched) throw new TypeError(`No suite maps changed path: ${candidate}`);
+    if (!matched) throw new UnmappedTestChangeError(`No suite maps changed path: ${candidate}`);
   }
   return [...selected].sort();
 }
@@ -197,7 +212,7 @@ export function selectNodeTestFilesForChangedPaths({ catalog, testFiles, reposit
       if (inventory.has(testRelative)) selectedFiles.add(testRelative);
       else {
         const owners = suites.filter((suite) => matchesSuite(testRelative, suite));
-        if (owners.length === 0) throw new TypeError(`Deleted test file has no owning suite: ${testRelative}`);
+        if (owners.length === 0) throw new UnmappedTestChangeError(`Deleted test file has no owning suite: ${testRelative}`);
         if (owners.length > 1) throw new TypeError(`Deleted test file belongs to multiple suites: ${testRelative}`);
         broadSuites.add(owners[0].id);
       }
@@ -215,7 +230,7 @@ export function selectNodeTestFilesForChangedPaths({ catalog, testFiles, reposit
             broadTestRoots.set(`${suite.id}\u0000${testRoot}`, { suite, testRoot });
           }
           else if (!suites.some((owner) => owner.sourceTests.some((entry) => entry.path === relative))) {
-            throw new TypeError(`No test file maps source path: ${candidate}`);
+            throw new UnmappedTestChangeError(`No test file maps source path: ${candidate}`);
           }
           matched = true;
         }
@@ -232,7 +247,7 @@ export function selectNodeTestFilesForChangedPaths({ catalog, testFiles, reposit
       if (suite.sourceRoots.some((source) => relative === source || relative.startsWith(`${source}/`)
           || source.startsWith(`${relative}/`))) { broadSuites.add(suite.id); matched = true; }
     }
-    if (!matched) throw new TypeError(`No suite maps changed path: ${candidate}`);
+    if (!matched) throw new UnmappedTestChangeError(`No suite maps changed path: ${candidate}`);
   }
   for (const suite of suites) if (broadSuites.has(suite.id)) {
     for (const file of inventory) if (matchesSuite(file, suite)) selectedFiles.add(file);
@@ -241,6 +256,19 @@ export function selectNodeTestFilesForChangedPaths({ catalog, testFiles, reposit
     for (const file of inventory) if (matchesRoot(file, testRoot) && matchesSuite(file, suite)) selectedFiles.add(file);
   }
   return [...selectedFiles].sort();
+}
+
+export function selectNodeTestsForChanges(options) {
+  const { repositoryRoot, changedPaths, catalog, testFiles } = options;
+  for (const candidate of changedPaths) changedPathRelativeToRoot(path.resolve(repositoryRoot), candidate);
+  try {
+    const suites = selectNodeTestSuitesForChangedPaths(options);
+    const files = selectNodeTestFilesForChangedPaths(options);
+    return { suites, files, fallback: false };
+  } catch (error) {
+    if (!(error instanceof UnmappedTestChangeError)) throw error;
+    return { suites: ['all'], files: selectNodeTestFiles({ catalog, testFiles, suiteId: 'all' }), fallback: true };
+  }
 }
 
 export function parseNodeTestSuiteArguments(args = []) {

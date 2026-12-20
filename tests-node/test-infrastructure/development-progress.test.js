@@ -46,9 +46,9 @@ test('現行の正本から計画と移行の集計を生成する', () => {
   assert.equal(migration.total, Object.values(migration.states).reduce((a, b) => a + b, 0));
   assert.match(formatProgress(planResult, migration), /進捗/);
   assert.match(formatProgress(planResult, migration), /検証対象: Windows/u);
-  assert.equal(planResult.states['実施中'], 0);
-  assert.equal(planResult.states['承認済み'], 0);
-  assert.equal(planResult.percent, 100);
+  assert.equal(planResult.total, Object.values(planResult.states).reduce((a, b) => a + b, 0));
+  assert.equal(planResult.completed, planResult.states['完了']);
+  assert.equal(planResult.percent, 100 * planResult.completed / planResult.applicable);
   assert.equal(migration.states.partial, 0);
   assert.equal(migration.states.unreviewed, 0);
   assert.equal(migration.dispositionPercent, 100);

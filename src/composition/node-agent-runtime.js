@@ -62,7 +62,7 @@ function resolveConfiguredPath(pathApi, configurationRoot, configured, fallbackN
 export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, configurationPath,
   applicationConfig, fileSystem, paths, logger, workflowLogger = logger, platform = process.platform,
   sendCompletion = createCompletionHttpAdapter(), tokenizeWithSdk, countTokens: countTokensAdapter,
-  getMaxWorkflowRoles: getMaxWorkflowRolesAdapter,
+  getMaxWorkflowRoles: getMaxWorkflowRolesAdapter, resolveCoreGenerationConfig,
   now = () => new Date(), monotonicNow = () => performance.now(), createId = randomUUID } = {}) {
   if (typeof userDataRoot !== 'string' || !userDataRoot || typeof repositoryRoot !== 'string' || !repositoryRoot
       || typeof configurationPath !== 'string' || !configurationPath
@@ -207,7 +207,11 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   const sdkTokenizer = tokenizeWithSdk ?? createLmStudioSdkTokenizerAdapter({ pathApi });
   const countTokens = countTokensAdapter ?? createLocalModelTokenCountAdapter({ tokenizeWithSdk: sdkTokenizer });
   if (typeof countTokens !== 'function') throw new TypeError('Node agent runtime token counter must be a function.');
-  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion, countTokens, monotonicNow });
+  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion, countTokens, monotonicNow,
+    resolveCoreGenerationConfig,
+    onCoreParameterResolution: (details) => {
+      try { Promise.resolve(workflowLogger.write('core-parameter-resolution', details)).catch(() => {}); } catch {}
+    } });
   const workspaceSettingsPath = resolveConfiguredPath(pathApi, configurationRoot, applicationConfig.agent_harness_path, 'agent-harness.json');
   const harnessSettings = await readOrFallback(fileSystem, workspaceSettingsPath,
     pathApi.join(repositoryRoot, 'configs', 'agent-harness.json'));
@@ -306,7 +310,9 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     now: monotonicNow,
     conversationApplication,
     acquireSessionExecutionLock,
-    executeWorkflow: (input, lockHeld) => (lockHeld ? workflowApplication.withExecutionLockHeld : workflowApplication)({ ...input, config: getCompletionConfig() }),
+    executeWorkflow: (input, lockHeld) => (lockHeld ? workflowApplication.withExecutionLockHeld : workflowApplication)({
+      ...input, config: { ...getCompletionConfig(), core_workflow_enabled: applicationConfig.core_workflow_enabled !== false },
+    }),
     canContinueReporter: workflowApplication.canContinueReporter,
     captureBaseSnapshot: ({ projectName, sessionId, request, requestIndex }) => snapshotStore.saveTurnSnapshot({
       sessionPath: resolveSessionPath(projectName, sessionId), stage: 'base', queryBody: request, queryEntryIndex: requestIndex,

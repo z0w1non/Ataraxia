@@ -43,14 +43,20 @@ window.__ataraxiaGuiSmokeMarkInspected = (selector, assertionId, passed) => {
   return true;
 };
 window.__ataraxiaGuiSmokeOperationCoverage = () => {
+  // 同じ監査内では画面状態を変更しないため、可視性と祖先判定を共有する。
+  const snapshots = new Map();
   for (const element of elements) {
-    if (!element.isConnected) continue;
+    const connected = element.isConnected;
+    const hidden = Boolean(element.hidden || element.closest('[hidden]'));
+    const closedDialog = Boolean(element.closest('dialog:not([open])'));
+    const collapsed = element.tagName.toLowerCase() !== 'summary' && Boolean(element.closest('details:not([open])'));
+    const cssVisible = connected && element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
     const state = element.disabled ? 'disabled'
-      : element.hidden || element.closest('[hidden]') ? 'hidden-attribute'
-      : element.closest('dialog:not([open])') ? 'closed-dialog'
-        : element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')
-          ? 'collapsed-disclosure'
-          : !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ? 'css-hidden' : 'visible';
+      : hidden ? 'hidden-attribute' : closedDialog ? 'closed-dialog'
+        : collapsed ? 'collapsed-disclosure' : !cssVisible ? 'css-hidden' : 'visible';
+    snapshots.set(element, { hidden, state: connected ? state : 'detached',
+      visible: Boolean(cssVisible && !closedDialog && !collapsed) });
+    if (!connected) continue;
     if (state === 'visible') continue;
     const assertion = 'gui-smoke-' + state;
     const assertions = inspected.get(element) ?? new Set();
@@ -68,14 +74,8 @@ window.__ataraxiaGuiSmokeOperationCoverage = () => {
     inspections: [...(inspected.get(element) ?? [])].sort(),
     disabled: Boolean(element.disabled),
     readOnly: Boolean(element.readOnly),
-    hidden: Boolean(element.hidden || element.closest('[hidden]')),
-    operationState: !element.isConnected ? 'detached'
-      : element.disabled ? 'disabled'
-        : element.hidden || element.closest('[hidden]') ? 'hidden-attribute'
-          : element.closest('dialog:not([open])') ? 'closed-dialog'
-            : element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')
-              ? 'collapsed-disclosure'
-              : !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ? 'css-hidden' : 'visible',
+    hidden: snapshots.get(element).hidden,
+    operationState: snapshots.get(element).state,
     operationContext: element.closest('dialog[id], form[id], details[id], [data-view][id]')?.id ?? null,
     operationPath: (() => {
       const path = [];
@@ -86,10 +86,7 @@ window.__ataraxiaGuiSmokeOperationCoverage = () => {
       }
       return path;
     })(),
-    visible: element.isConnected
-      && element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-      && !element.closest('dialog:not([open])')
-      && !(element.tagName.toLowerCase() !== 'summary' && element.closest('details:not([open])')),
+    visible: snapshots.get(element).visible,
   }));
   const detachedControls = controls.filter((control) => control.operationState === 'detached');
   const currentControls = controls.filter((control) => control.operationState !== 'detached');

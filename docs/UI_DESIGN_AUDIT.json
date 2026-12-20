@@ -1,12 +1,12 @@
 {
-  "reviewed": "2026-12-18",
-  "next_review": "2027-01-18",
-  "source_fingerprint": "af086a39ccf40592e274f9293a50ddb52dbb08f7a36add3443cd8ad73091a85e",
+  "reviewed": "2026-12-20",
+  "next_review": "2027-01-20",
+  "source_fingerprint": "1ea745b3913c52d980cf38914f147841c3df6c1ad8b0dc62b2fbab2d974f84ea",
   "checks": [
     {
       "rule": "layout",
       "status": "未確認",
-      "evidence": "2026-12-18 Windows x64 ソース版GUIスモーク416検査成功。通常・最小幅・拡大表示の代表画面を検査。",
+      "evidence": "2026-12-20 Windows x64ソース版で代表画面、設定8タブの日英・両テーマ・両拡大率、代表ダイアログとメニューを再測定。共有ホバーは5領域で測定し、矩形変化なし。ダイアログ53件、メニュー66件を巡回。runtime/ui-audit/ui-render-95f8caf3-80fe-4ad6-80b6-790f669ce7e7.json。",
       "reason": "代表画面の配置検査は成功した。全画面の狭幅と拡大表示は未監査。",
       "next_action": "設定・会話・プロジェクトの広幅と狭幅で重なりと折り返しを確認する。"
     },
@@ -34,7 +34,7 @@
     {
       "rule": "interaction",
       "status": "未確認",
-      "evidence": "2026-12-18 Windows非表示GUIスモーク成功。設定検索42配置・30ラベル経路、設定保存、プロジェクト削除・名前変更、会話分岐を確認。設定初期化と保存失敗は両言語の表示スモーク証拠 runtime/ui-audit/ui-render-f168b878-750b-4db4-b3af-2b22aca740cb.json を再検査。",
+      "evidence": "2026-12-20 Windows x64ソース版GUI検査成功。設定初期化と保存失敗は日英で再検査。全操作の状態別評価は継続。runtime/ui-audit/ui-render-95f8caf3-80fe-4ad6-80b6-790f669ce7e7.json。",
       "reason": "非表示GUIの代表操作は成功した。全操作と表示スモークの対応は再監査が必要。",
       "next_action": "設定保存・取消とプロジェクト操作を操作契約に沿って再検証する。"
     }
@@ -44,7 +44,7 @@
       "screen": "projects",
       "rule": "layout",
       "status": "未確認",
-      "evidence": "2026-12-18 Windows x64で64文字のプロジェクト名とセッション名を実操作で保存し、省略表示と全名ツールチップ、操作アイコンとの非重複を確認。名前変更ダイアログの横はみ出しを修正。runtime/ui-audit/ui-render-f168b878-750b-4db4-b3af-2b22aca740cb.json。",
+      "evidence": "2026-12-20 長いプロジェクト名・セッション名と代表幅の配置をWindows x64で再測定。 runtime/ui-audit/ui-render-88a8b98f-c7a6-4140-b65d-d54e9e447efe.json。",
       "reason": "64文字のプロジェクト名とセッション名の代表経路を確認した。全幅・拡大率と動的表示の組合せは未確認。",
       "next_action": "幅と拡大率を変え、長いセッション名と動的表示の到達性を確認する。"
     },
@@ -84,7 +84,7 @@
       "screen": "conversation",
       "rule": "layout",
       "status": "未確認",
-      "evidence": "2026-12-18 Windows x64の代表配置15測定で通常幅・最小幅・200%拡大を再検査。runtime/ui-audit/ui-render-f168b878-750b-4db4-b3af-2b22aca740cb.json。",
+      "evidence": "2026-12-20 通常幅、最小幅、200%拡大と境界幅の代表配置をWindows x64で再測定。 runtime/ui-audit/ui-render-88a8b98f-c7a6-4140-b65d-d54e9e447efe.json。",
       "reason": "長文・コード・添付の狭幅表示が未確認。",
       "next_action": "長い回答と添付を狭幅・拡大で確認する。"
     },
@@ -124,7 +124,7 @@
       "screen": "settings",
       "rule": "layout",
       "status": "未確認",
-      "evidence": "2026-12-18 Windows x64で設定8タブを日本語・英語、ライト・ダーク、100%・200%で測定。許可規則入力欄の固定最小高さによる欠けを修正。runtime/ui-audit/ui-render-90455093-3d68-4b7a-a191-cdc822676a64.json。",
+      "evidence": "2026-12-20 8タブを日本語・英語、ライト・ダーク、100%・200%で再測定。到達性と重なりを検査。 runtime/ui-audit/ui-render-88a8b98f-c7a6-4140-b65d-d54e9e447efe.json。",
       "reason": "設定の代表幅と拡大状態を確認した。全幅と長い動的内容の組合せは未確認。",
       "next_action": "設定以外の画面の幅・テーマと長い動的表示を追加検査する。"
     },
@@ -156,7 +156,7 @@
       "screen": "settings",
       "rule": "interaction",
       "status": "未確認",
-      "evidence": "2026-12-18 Windows x64の日本語・英語GUIスモークで設定保存失敗後の旧値復帰、タブ再表示、IPC読戻し、永続設定不変を合成設定で検査。初期化取消・再読込も代表検査。",
+      "evidence": "2026-12-20 設定初期化と保存失敗の代表操作を日英で再検査。 runtime/ui-audit/ui-render-88a8b98f-c7a6-4140-b65d-d54e9e447efe.json。",
       "reason": "全設定の失敗・取消経路の照合が未完了。",
       "next_action": "各設定群で保存失敗と取消後の値を照合する。"
     },
@@ -164,7 +164,7 @@
       "screen": "dialogs",
       "rule": "layout",
       "status": "未確認",
-      "evidence": "拡大時のダイアログ到達性を代表検査。",
+      "evidence": "2026-12-20 代表ダイアログの通常幅・最小幅・200%拡大と文字のスクロールを再測定。 runtime/ui-audit/ui-render-88a8b98f-c7a6-4140-b65d-d54e9e447efe.json。",
       "reason": "全ダイアログの狭幅配置が未確認。",
       "next_action": "各ダイアログを最小幅と拡大表示で確認する。"
     },
@@ -204,7 +204,7 @@
       "screen": "menus",
       "rule": "layout",
       "status": "未確認",
-      "evidence": "行操作メニューを代表検査。",
+      "evidence": "2026-12-20 代表コンテキストメニューを100%・200%で再測定。 runtime/ui-audit/ui-render-88a8b98f-c7a6-4140-b65d-d54e9e447efe.json。",
       "reason": "画面端と狭幅でのサブメニュー配置が未確認。",
       "next_action": "各階層を画面端と拡大表示で確認する。"
     },
@@ -241,5 +241,5 @@
       "next_action": "各メニュー項目の保存・取消・失敗を照合する。"
     }
   ],
-  "review_scope": "2026-12-19 プロジェクト・セッションのメニュー配置を表示・非表示で共有検査。Windows表示スモーク417件と全配置監査の代表測定を再取得。全25組の適合は未確認。証拠 runtime/ui-audit/ui-render-4907a773-c15c-41fd-bb59-ecc2dd62e150.json"
+  "review_scope": "2026-12-20 Windows x64の現行ソースで日英表示スモーク、設定の両テーマ・両拡大率、代表配置・ダイアログ・メニュー、プロジェクトとセッション行のホバー矩形を再検査。実支援技術および全画面の全状態は未確認。既存の画面別記録は各記載日の証拠であり、25組の適合判定は保留。現行の代表測定は runtime/ui-audit/ui-render-bca49db8-66a7-4646-b72a-71c166740b2b.json"
 }

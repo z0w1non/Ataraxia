@@ -1,4 +1,5 @@
 import { isNarrationSmokeAccepted } from '../../src/electron/gui-smoke-conversation-checks.js';
+import { assessSharedHoverLayouts } from '../../src/electron/gui-smoke-shared-hover.js';
 
 function measurement(value) {
   if (!value) return null;
@@ -420,6 +421,7 @@ export function createGuiSmokeSummary(result) {
     sessionHoverPreview: result.sessionHoverPreviewPassed === true
       && passesBooleanDetails(result.sessionHoverPreviewDetails),
     projectSessionRowHover: result.projectSessionRowHoverPassed === true,
+    sharedHoverLayouts: assessSharedHoverLayouts(result.sharedHoverLayouts),
     conversationQuoteInsertion: result.conversationQuotePassed === true
       && passesBooleanDetails(result.conversationQuoteDetails),
     conversationMarkdownRendering: result.conversationMarkdownRendering === true,

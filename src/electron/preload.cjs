@@ -73,6 +73,11 @@ contextBridge.exposeInMainWorld(
       ),
     }),
     conversation: Object.freeze({
+      onWorkflowProgress: (callback) => {
+        const listener = (_event, progress) => callback(progress);
+        ipcRenderer.on('ataraxia:conversation:workflow-progress', listener);
+        return () => ipcRenderer.removeListener('ataraxia:conversation:workflow-progress', listener);
+      },
       get: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:conversation:get', projectName, sessionId),
       countBodyTokens: (input) => ipcRenderer.invoke('ataraxia:conversation:count-body-tokens', input),
       searchRelated: (operationId, projectName, sessionId, query) => ipcRenderer.invoke(
@@ -245,6 +250,8 @@ contextBridge.exposeInMainWorld(
       readPage: (url) => ipcRenderer.invoke('ataraxia:web:read-page', url),
     }),
     media: Object.freeze({
+      pickAttachments: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:conversation:pick-attachments', projectName, sessionId),
+      processAttachment: (kind, media) => ipcRenderer.invoke('ataraxia:media:process-attachment', kind, media),
       pickWorkspaceFile: (projectName, sessionId, kind) => ipcRenderer.invoke(
         'ataraxia:media:pick-workspace-file', projectName, sessionId, kind,
       ),

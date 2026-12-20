@@ -1,3 +1,19 @@
+export function resolveUiTranslationKeys(locale, keys) {
+  return keys.map((key) => {
+    const value = locale?.[key];
+    if (typeof value !== 'string' || !value.trim()) throw new TypeError(`Missing UI translation: ${key}`);
+    return value;
+  });
+}
+
+export function formatUiTranslation(locale, key, ...arguments_) {
+  const [template] = resolveUiTranslationKeys(locale, [key]);
+  return template.replace(/\{(\d+)\}/gu, (_, index) => {
+    if (arguments_[Number(index)] === undefined) throw new TypeError(`Missing UI argument: ${key} / ${index}`);
+    return String(arguments_[Number(index)]);
+  });
+}
+
 export function createLocaleTextTranslator(sourceLocale, targetLocale, literalTranslations = {}) {
   if (!sourceLocale || typeof sourceLocale !== 'object' || Array.isArray(sourceLocale)
       || !targetLocale || typeof targetLocale !== 'object' || Array.isArray(targetLocale)) {

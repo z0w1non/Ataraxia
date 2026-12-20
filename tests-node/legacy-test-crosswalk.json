@@ -620,7 +620,7 @@
       "test_refs": [
         {
           "path": "tests-node/platform/default-project-neutrality.test.js",
-          "title": "default project is Ataraxia and the product specification keeps project data domain-neutral"
+          "title": "既定プロジェクト名は製品名と独立し仕様は分野に依存しない"
         }
       ]
     },
@@ -4177,7 +4177,7 @@
       "test_refs": [
         {
           "path": "tests-node/electron/conversation-mode-hierarchy.test.js",
-          "title": "常用の一時チャットは直接、補助的なサイドチャットは閉じたDisclosureから開く"
+          "title": "一時チャットは最近のセッションの下、サイドチャットは対象セッションのメニューから開く"
         },
         {
           "path": "tests-node/electron/project-ipc.test.js",
@@ -4549,14 +4549,14 @@
         },
         {
           "path": "tests-node/electron/conversation-rendering.test.js",
-          "title": "複数の回答では最後のロール結果だけを展開し、過去の回答は閉じる"
+          "title": "最新と過去の回答はどちらもワークフローを閉じて表示する"
         }
       ],
       "smoke_refs": [
         {
           "command": "npm run smoke:electron",
           "path": "src/electron/main.js",
-          "gate": "conversationLatestRoleOnlyExpanded"
+          "gate": "conversationWorkflowCollapsed"
         }
       ]
     },
@@ -6958,7 +6958,7 @@
       "test_refs": [
         {
           "path": "tests-node/electron/conversation-rendering.test.js",
-          "title": "複数の回答では最後のロール結果だけを展開し、過去の回答は閉じる"
+          "title": "最新と過去の回答はどちらもワークフローを閉じて表示する"
         },
         {
           "path": "tests-node/electron/config-path.test.js",
@@ -6985,16 +6985,8 @@
           "title": "creates a complete session through a hidden staging directory"
         },
         {
-          "path": "tests-node/test-infrastructure/legacy-named-control-evidence.test.js",
-          "title": "保存した旧GUI証拠は指紋と再計算結果が一致するときだけ受け付ける"
-        },
-        {
           "path": "tests-node/electron/session-branch-map-renderer.test.js",
           "title": "分岐マップの親は選択と独立して子だけを折りたたみ、再展開できる"
-        },
-        {
-          "path": "tests-node/test-infrastructure/legacy-wpf-control-migration.test.js",
-          "title": "旧設定・タスク入力の置換先と振る舞いの検証根拠を区別する"
         },
         {
           "path": "tests-node/electron/mcp-server-selection-status-race.test.js",
@@ -7010,15 +7002,11 @@
         },
         {
           "path": "tests-node/electron/conversation-rendering.test.js",
-          "title": "複数の回答では最後のロール結果だけを展開し、過去の回答は閉じる"
+          "title": "最新と過去の回答はどちらもワークフローを閉じて表示する"
         },
         {
           "path": "tests-node/presentation/conversation-latest-action.test.js",
           "title": "会話末尾への操作は履歴が画面外にあるときだけ表示し末尾へ移動する"
-        },
-        {
-          "path": "tests-node/test-infrastructure/legacy-wpf-control-migration.test.js",
-          "title": "旧GUI名前付き操作の移行先と未対応理由を記録する"
         },
         {
           "path": "tests-node/platform/node-runtime-legacy-boundary.test.js",
@@ -7029,7 +7017,7 @@
           "title": "静的GUI操作要素は個別Renderer、native disclosure、または所有formのsubmitへ接続される"
         }
       ],
-      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 旧XAMLの84件を現行GUIの操作イベント68件、表示確認1件、対応する振る舞いの確認7件、置換・テンプレート要素8件に分類した。設定パスは起動引数、タスク選択は管理セッション、作業領域はセッション内に対応付けた。順番待ち編集・削除は実際の保存、取消時の内容保持、フォーカス復帰、削除を個別の結果で照合する。現行Windows表示版で68操作・1表示・7振る舞いを確認した。表示先候補の操作イベントは旧操作との意味的同等性を証明しない。旧名前スコープごとの操作結果と置換8件の同等性照合を継続する。"
+      "gap": "旧GUI移行専用の検証をユーザー指示により廃止した。"
     },
     {
       "id": "LTC-0353",
@@ -7040,10 +7028,6 @@
         {
           "path": "tests-node/electron/dynamic-model-controls.test.js",
           "title": "動的な数値・スライダー・シード操作は共有クラスと入力状態を維持する"
-        },
-        {
-          "path": "tests-node/test-infrastructure/legacy-wpf-control-migration.test.js",
-          "title": "旧GUIの対応台帳は現行の所有モジュールとテストを指す"
         },
         {
           "path": "tests-node/electron/ui-control-catalog.test.js",
@@ -7058,7 +7042,7 @@
           "title": "GUIの数値欄は不正入力を拒否し停止文字列を含めて往復する"
         }
       ],
-      "gap": "2026-12-19 ユーザー指示により残作業を廃止。以下は廃止時点の未達記録。 旧WPF動的生成27件を現行担当とApplication・Presentation・GUI smoke契約テストへ対応付けた。モデル数値欄の空欄・範囲・刻み幅拒否と有効値への復帰を単体・表示版・非表示版で確認した。旧STAテストも成功した。実画面操作の同等性を全件確認するまで部分対応を維持する。"
+      "gap": "旧GUI移行専用の検証をユーザー指示により廃止した。"
     },
     {
       "id": "LTC-0354",

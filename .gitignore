@@ -6,6 +6,7 @@ runtime/*
 models/*
 !models/.gitkeep
 node_modules/
+node_modules/.cache/ataraxia/
 node-compile-cache/
 .npm/
 npm-debug.log*

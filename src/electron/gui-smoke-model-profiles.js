@@ -30,6 +30,11 @@ export async function inspectModelProfileManagement() {
     };
   };
   const manager = document.querySelector('#model-profile-manager');
+  const settingsPanel = document.querySelector('#settings-panel');
+  if (settingsPanel.hidden) document.querySelector('#settings-view-toggle')?.click();
+  document.querySelector('#settings-tab-model-connection')?.click();
+  const modelSettingsDetails = document.querySelector('#model-settings-details');
+  if (modelSettingsDetails && !modelSettingsDetails.open) modelSettingsDetails.open = true;
   const editorForm = document.querySelector('#model-profile-editor-form');
   const managerSelect = document.querySelector('#model-profile-manage-select');
   const profileName = document.querySelector('#model-profile-name');
@@ -57,7 +62,13 @@ export async function inspectModelProfileManagement() {
   const initialOptionCount = managerSelect.options.length;
   const initialProfiles = (await window.ataraxia.models.getSettings()).connection_profiles;
   if (!manager.open) manager.querySelector(':scope > summary')?.click();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  const managerDeadline = Date.now() + 3000;
+  while (Date.now() < managerDeadline && (!manager.open || !manager.checkVisibility())) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  if (!manager.open || !manager.checkVisibility()) throw new Error('Model profile manager did not open: '
+    + JSON.stringify({ open: manager.open, settingsHidden: settingsPanel.hidden,
+      selected: document.querySelector('#settings-tab-model-connection')?.getAttribute('aria-selected') }));
   const profileEndpointFieldIds = ['model-profile-generate-path', 'model-profile-token-path',
     'model-profile-embedding-id', 'model-profile-embedding-path'];
   const editorFormRect = editorForm.getBoundingClientRect();

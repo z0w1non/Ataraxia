@@ -15,6 +15,7 @@ function deferred() {
 function element() {
   return {
     children: [], dataset: {}, attributes: {}, listeners: {}, classList: { add() {} }, hidden: false, textContent: '',
+    style: { setProperty() {}, removeProperty() {} },
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = [...children]; },
     setAttribute(name, value) { this.attributes[name] = value; },
@@ -27,7 +28,9 @@ async function createRendererHarness(selectedSession = null) {
   assert.match(source, /let recentSessionRefreshRevision\s*=\s*0/u,
     '最近Session一覧の要求世代をRenderer内で追跡すること');
   const refreshFunction = source.match(/async function refreshRecentSessions\(\) \{[\s\S]*?\n\}/u)?.[0];
+  const createRowFunction = source.match(/function createSessionRow\(projectName, session, list[\s\S]*?\n\}/u)?.[0];
   assert.ok(refreshFunction, '実Rendererの最近Session更新関数を読み取れること');
+  assert.ok(createRowFunction, '共有Session行生成関数を読み取れること');
   const pending = [];
   const recentSessionList = element();
   const recentSessionDetails = element();
@@ -41,13 +44,31 @@ async function createRendererHarness(selectedSession = null) {
     createUiControlElement: (documentRef, tagName) => { const control = documentRef.createElement(tagName); control.classList.add(`ui-${tagName}`); return control; },
     recentSessionList, recentSessionDetails, recentSessionStatus,
     selectedSession,
+    localeData: { targetLocale: {} },
+    resolveUiTranslationKeys: (_, keys) => keys,
+    getProjectRows: () => [],
+    setSessionWorkflowIndicator() {},
+    isSessionWorkflowActive: () => false,
     recentSessionRefreshRevision: 0,
     translate: (value) => value,
     formatUi: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
     selectSession(projectName, session) { selected.push({ projectName, session }); },
+    getProjectRows: () => [],
+    createSessionRow(projectName, session, _list, options) {
+      assert.equal(options.recent, true);
+      const row = element();
+      const button = element();
+      button.dataset = { projectName, recentSessionSelect: session.id };
+      button.setAttribute('aria-pressed', String(selectedSession?.projectName === projectName && selectedSession?.id === session.id));
+      button.append({ textContent: session.title }, { textContent: [session.pinned ? '固定済み' : '', session.unread ? '未読' : '', projectName].filter(Boolean).join(' · ') });
+      button.setAttribute('aria-label', [session.pinned ? '固定済み' : '', session.unread ? '未読' : '', session.title].filter(Boolean).join(' '));
+      button.addEventListener('click', () => selected.push({ projectName, session }));
+      row.append(button);
+      return row;
+    },
     applyProjectSessionFilter() {},
   };
-  vm.runInNewContext(`${refreshFunction}\nglobalThis.refreshRecentSessions = refreshRecentSessions;`, sandbox);
+  vm.runInNewContext(`${createRowFunction}\n${refreshFunction}\nglobalThis.refreshRecentSessions = refreshRecentSessions;`, sandbox);
   return { refresh: sandbox.refreshRecentSessions, pending, recentSessionList, recentSessionDetails, recentSessionStatus, selected };
 }
 
@@ -102,8 +123,9 @@ test('最近Session一覧は分類順・状態名・5件の未固定既読上限
     'Project名とSession IDが両方一致する最近項目だけが選択中として公開されること');
   assert.deepEqual(buttons.map((button) => button.children[1].textContent), [
     '固定済み · 未読 · Alpha', '固定済み · Alpha', '未読 · Beta',
-    'Gamma', 'Gamma', 'Gamma', 'Gamma', 'Gamma',
+    ...Array.from({ length: 5 }, () => 'Gamma'),
   ]);
+  assert.ok(buttons.every((button) => button.children[2].hidden), '最近一覧の重複する補助ラベルを表示しない');
   assert.ok(buttons[0].attributes['aria-label'].includes('固定済み')
     && buttons[0].attributes['aria-label'].includes('未読'));
   assert.ok(buttons[1].attributes['aria-label'].includes('固定済み')
