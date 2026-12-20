@@ -260,7 +260,11 @@ export function selectNodeTestFilesForChangedPaths({ catalog, testFiles, reposit
 
 export function selectNodeTestsForChanges(options) {
   const { repositoryRoot, changedPaths, catalog, testFiles } = options;
-  for (const candidate of changedPaths) changedPathRelativeToRoot(path.resolve(repositoryRoot), candidate);
+  const relativePaths = changedPaths.map((candidate) => changedPathRelativeToRoot(path.resolve(repositoryRoot), candidate));
+  if (options.isPresent && relativePaths.some((file) => /^(?:src|scripts|tests-node|tests\/data|configs|locales|assets|data\/default-user)(?:\/|$)|^package(?:-lock)?\.json$/u.test(file)
+      && !options.isPresent(file))) {
+    return { suites: ['all'], files: selectNodeTestFiles({ catalog, testFiles, suiteId: 'all' }), fallback: true };
+  }
   try {
     const suites = selectNodeTestSuitesForChangedPaths(options);
     const files = selectNodeTestFilesForChangedPaths(options);

@@ -19,8 +19,19 @@ export function summarizeTapFailures(output, { maximumFailures = 8, maximumNameL
     }
     failures.push({ number: Number(match[2]), name: match[3], location });
   }
-  const cases = failures.filter((failure) => !/\.test\.(?:js|cjs|mjs)$/iu.test(failure.name));
-  const selected = cases.length > 0 ? cases : failures;
+  const isFile = (failure) => /\.test\.(?:js|cjs|mjs)$/iu.test(failure.name);
+  const normalizePath = (value) => value.replaceAll('\\', '/').replace(/\/+/gu, '/').replace(/:\d+(?::\d+)?$/u, '');
+  const cases = failures.filter((failure) => !isFile(failure));
+  // 同じファイルの子ケースがある場合だけ、重複するファイル失敗を省く。
+  const selected = failures.filter((failure) => {
+    if (!isFile(failure)) return true;
+    const file = normalizePath(failure.name);
+    return !cases.some((entry) => {
+      if (!entry.location) return false;
+      const location = normalizePath(entry.location);
+      return location === file || location.endsWith('/' + file);
+    });
+  });
   const unique = [...new Map(selected.map((failure) => [`${failure.name}\n${failure.location}`, failure])).values()];
   const linesOut = unique.slice(0, maximumFailures).map(({ number, name, location }) => {
     const label = name.length > maximumNameLength ? `${name.slice(0, maximumNameLength - 1)}…` : name;

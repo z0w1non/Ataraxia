@@ -155,6 +155,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['scripts/summarize-development-test-output.js', 'test-infrastructure/development-test-output-summary', '開発用要約CLIは標準入力から結果を返し不完全な入力を拒否する'],
     ['scripts/setup-default-models.js', 'application/default-model-setup', '既定モデルの取得は選択済み設定を変更せず各ファイルを検証付きで依頼する'],
     ['src/platform/default-model-download.js', 'platform/default-model-download', 'モデル取得は検証後だけ確定し一時領域を片付ける'],
     ['scripts/report-test-performance.js', 'test-infrastructure/test-performance-observation', '継続報告は失敗を数え、条件別に分け、観測不足を明示する'],

@@ -66,18 +66,64 @@ export function formatProgress(plan, migration) {
   ].join('\n');
 }
 
+export function parseProgressArguments(args) {
+  if (!Array.isArray(args)) throw new TypeError('進捗引数が不正です。');
+  const options = { json: false };
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === '--json' && !options.json) options.json = true;
+    else if (arg === '--next' && options.limit === undefined && !options.ids) {
+      const value = args[++index];
+      if (!/^[1-9]\d?$/u.test(value ?? '') || Number(value) > 50) throw new TypeError('--next は1〜50を指定してください。');
+      options.limit = Number(value);
+    } else if (arg === '--item' && options.limit === undefined) {
+      const id = args[++index];
+      if (!/^DEV-\d{3}$/u.test(id ?? '') || options.ids?.includes(id)) throw new TypeError('--item のIDが不正または重複しています。');
+      (options.ids ??= []).push(id);
+    } else throw new TypeError('未対応または重複した進捗引数です。');
+  }
+  return options;
+}
+
+export function selectPlanWork(plan, { limit, ids } = {}) {
+  if (limit !== undefined && ids !== undefined) throw new TypeError('進捗の選択方法が競合しています。');
+  if (limit !== undefined) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new TypeError('件数は1〜50を指定してください。');
+    return plan.items.filter(({ state }) => ['承認済み', '実施中', '検証済み'].includes(state)).slice(0, limit);
+  }
+  if (ids !== undefined) {
+    if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) throw new TypeError('ID指定が不正です。');
+    return ids.map((id) => {
+      const item = plan.items.find((entry) => entry.id === id);
+      if (!item) throw new TypeError('未知の計画IDです。');
+      return item;
+    });
+  }
+  return plan.items;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+  const options = parseProgressArguments(process.argv.slice(2));
   const root = fileURLToPath(new URL('../', import.meta.url));
   const plan = parsePlanProgress(readFileSync(resolve(root, 'docs/DEVELOPMENT_PLAN.md'), 'utf8'));
   const migration = summarizeMigration(JSON.parse(readFileSync(resolve(root, 'tests-node/legacy-test-crosswalk.json'), 'utf8')).cases);
   const measuredAt = new Date().toISOString();
   const unresolved = plan.items.filter((item) => !['完了', '対象外'].includes(item.state));
-  const report = process.argv.includes('--json')
-    ? JSON.stringify({ measuredAt, validationScope: ['Windows'], plan, migration }, null, 2)
+  const filtered = options.limit !== undefined || options.ids !== undefined;
+  const selected = selectPlanWork(plan, options);
+  const { items: _items, ...planTotals } = plan;
+  const report = options.json
+    ? JSON.stringify({ measuredAt, validationScope: ['Windows'], plan: filtered ? planTotals : plan, migration,
+      ...(filtered ? { selected } : {}) }, null, 2)
     : [
       '算定時点（UTC）: ' + measuredAt,
       formatProgress(plan, migration),
-      ...unresolved.map((item) => item.id + ' ' + item.state + ' — ' + item.evidence),
+      ...(filtered ? selected : unresolved).map((item) => item.id + ' ' + item.state + ' — ' + item.evidence),
     ].join('\n');
   process.stdout.write(report + '\n');
+  } catch (error) {
+    process.stderr.write(error.message + '\n');
+    process.exitCode = 2;
+  }
 }

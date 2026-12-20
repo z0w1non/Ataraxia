@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,14 +48,15 @@ const changedPaths = parsedArguments.changedPaths.length ? parsedArguments.chang
     ...execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u),
   ].filter(Boolean) : [];
 const changeSelection = changedPaths.length
-  ? selectNodeTestsForChanges({ catalog: suiteCatalog, testFiles, repositoryRoot, changedPaths }) : null;
+  ? selectNodeTestsForChanges({ catalog: suiteCatalog, testFiles, repositoryRoot, changedPaths,
+    isPresent: (relative) => existsSync(path.join(repositoryRoot, relative)) }) : null;
 const suiteIds = changeSelection?.suites ?? (parsedArguments.suiteId === 'all' ? ['all'] : [parsedArguments.suiteId]);
 const mappedTestFiles = sharedSelection ?? changeSelection?.files
   ?? [...new Set(suiteIds.flatMap((id) => selectNodeTestFiles({ catalog: suiteCatalog, testFiles, suiteId: id })))].sort();
 const changedDependencies = changedPaths.map((file) => path.relative(repositoryRoot, path.resolve(repositoryRoot, file))
   .split(path.sep).join('/')).filter((file) => /^(?:src|scripts|tests-node|tests\/data|configs|locales|assets|data\/default-user)\/.+\.[a-z\d]+$/iu.test(file));
 const dependencyStartedAt = performance.now();
-const dependencyResult = changedDependencies.length
+const dependencyResult = changedDependencies.length && !changeSelection?.fallback
   ? await findDependentTestsWithCache({ sources: await discoverModuleSources(repositoryRoot),
     changedPaths: changedDependencies, cache: createDependencySelectionCache(repositoryRoot) })
   : { files: [], cacheHit: false };
@@ -79,7 +81,7 @@ const partitionSelection = selectNodeTestsForExecutionPartition({ partition: par
   testFiles: suiteSelectedTestFiles });
 const selectedTestFiles = partitionSelection.files;
 const incremental = !parsedArguments.suiteExplicit && !crosswalkAudit && changedPaths.length > 0
-  && parsedArguments.executionPartition === 'regular' && !partitionSelection.namePattern;
+  && !changeSelection?.fallback && parsedArguments.executionPartition === 'regular' && !partitionSelection.namePattern;
 const resultStore = incremental ? createIncrementalResultStore(repositoryRoot) : null;
 const candidates = incremental ? await prepareIncrementalTests({ root: repositoryRoot, files: selectedTestFiles }) : [];
 const savedResults = candidates.length ? await resultStore.read() : {};

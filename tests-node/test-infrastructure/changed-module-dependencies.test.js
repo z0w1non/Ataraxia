@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { discoverModuleSources, findDependentTests, describeTestSelection, dependencyCacheKey, findDependentTestsWithCache,
+import { discoverModuleSources, findDependentTests, describeTestSelection, dependencyCacheKey, findDependentTestsWithCache, findUnboundedRuntimeImports,
   assessTestSelection } from './changed-module-dependencies.js';
 import { discoverNodeTestFiles } from '../node-test-suite-selection.js';
 

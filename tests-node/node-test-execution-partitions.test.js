@@ -78,7 +78,8 @@ test('開発手順は通常suiteとリンク操作suiteを別々の権限で実�
     readFile(path.join(repositoryRoot, 'tests-node', 'EVIDENCE_RETENTION.md'), 'utf8'),
   ]);
   assert.match(instructions, /npm run test:all[\s\S]{0,100}npm run test:all:links/u);
-  assert.match(instructions, /後者だけ `require_escalated`/u);
+  assert.match(instructions, /通常suiteは通常権限/u);
+  assert.match(instructions, /リンク専用suiteだけ[^。]*`require_escalated`/u);
   assert.match(policy, /GUID付きtest fixture内にhardlink/u);
   assert.match(policy, /npm run test:all:links/u);
   assert.match(policy, /通常suite全体を昇格しない/u);

@@ -32,3 +32,17 @@ test('caps TAP failure names, row count, and rejects invalid output limits', () 
   assert.deepEqual(summarizeTapFailures('TAP version 13\n1..0'), { count: 0, lines: [] });
   assert.throws(() => summarizeTapFailures(output, { maximumFailures: 0 }), TypeError);
 });
+
+test('別ファイルの失敗は他のケース失敗があっても保持する', () => {
+  const output = [
+    '    not ok 1 - rejects invalid input',
+    "      location: '/repo/tests-node/a/sample.test.js:12:3'",
+    'not ok 1 - tests-node/a/sample.test.js',
+    'not ok 2 - tests-node/b/sample.test.js',
+    "  location: '/repo/tests-node/b/sample.test.js:1:1'",
+  ].join('\n');
+  const summary = summarizeTapFailures(output);
+  assert.equal(summary.count, 2);
+  assert.match(summary.lines[0], /rejects invalid input/u);
+  assert.match(summary.lines[1], /tests-node\/b\/sample\.test\.js/u);
+});

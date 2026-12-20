@@ -15,12 +15,13 @@ const cases = [
   { id: 'gui-feature', path: 'src/electron/gui-smoke-feature-plan.js', expected: ['electron/gui-smoke-evidence-contract.test.js'] },
   { id: 'shared-renderer', path: 'src/electron/project-ui.js', expected: ['electron/project-session-row-contract.test.js', 'electron/html-operation-routing-inventory.test.js'] },
   { id: 'media', path: 'src/electron/gui-smoke-media.js', expected: ['electron/gui-smoke-media.test.js'] },
-  { id: 'deleted-module', path: 'src/electron/gui-smoke-feature-plan.js', deleted: true, expected: ['electron/gui-smoke-evidence-contract.test.js'] },
+  { id: 'deleted-module', path: 'src/electron/gui-smoke-feature-plan.js', deleted: true, fallback: true, expected: testFiles },
   { id: 'unmapped', path: 'src/unmapped-example.js', expected: testFiles, fallback: true },
 ];
 const results = cases.map(({ id, path: changedPath, expected, deleted, fallback }) => {
   const started = performance.now();
-  const mapped = selectNodeTestsForChanges({ catalog, testFiles, repositoryRoot: root, changedPaths: [changedPath] });
+  const mapped = selectNodeTestsForChanges({ catalog, testFiles, repositoryRoot: root, changedPaths: [changedPath],
+    isPresent: (file) => !deleted || file !== changedPath });
   const currentSources = deleted ? new Map(sources) : sources;
   if (deleted) currentSources.delete(changedPath);
   const dependent = findDependentTests({ sources: currentSources, changedPaths: [changedPath] });

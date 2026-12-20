@@ -5,6 +5,153 @@ import path from 'node:path';
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
 
+function verificationContractIssues(guide, scripts) {
+  const stages = guide.split(/\r?\n/u).filter((line) => /^\| (通常検証|GUI検証|配布ビルド|配布スモーク) \|/u.test(line));
+  const expected = [['通常検証', 'test:all'], ['GUI検証', 'test:ui'],
+    ['配布ビルド', 'package:desktop'], ['配布スモーク', 'smoke:packaged-electron']];
+  const issues = [];
+  for (const [index, [stage, command]] of expected.entries()) {
+    const cells = stages[index]?.split('|').map((cell) => cell.trim());
+    if (cells?.[1] !== stage || !cells[2]?.includes('npm run ' + command) || typeof scripts[command] !== 'string') {
+      issues.push(stage);
+    }
+  }
+  if (!stages[2]?.includes('必須テスト成功後')) issues.push('配布前の検証');
+  if (!stages[3]?.includes('独立した') || !stages[3]?.includes('一時')) issues.push('配布物の識別');
+  const permissions = guide.split(/\r?\n/u).filter((line) => line.startsWith('- '));
+  if (!permissions.some((line) => ['通常suite', 'リンク専用', 'require_escalated'].every((word) => line.includes(word)))) {
+    issues.push('リンク権限');
+  }
+  if (!permissions.some((line) => ['loopback', '外部通信', '拒否'].every((word) => line.includes(word)))) issues.push('通信権限');
+  if (!permissions.some((line) => ['GUI', '対話', '許可'].every((word) => line.includes(word)))) issues.push('GUI権限');
+  return issues;
+}
+
+test('配布検証の段階と権限境界を条件別に案内する', async () => {
+  const [agents, verification, resume, pkg] = await Promise.all([
+    read('AGENTS.md'),
+    read('.agents/skills/ataraxia-verify/references/verification.md'),
+    read('.agents/skills/ataraxia-resume/references/resume-checks.md'),
+    read('package.json'),
+  ]);
+  const stages = verification.split(/\r?\n/u).filter((line) => /^\| (通常検証|GUI検証|配布ビルド|配布スモーク) \|/u.test(line));
+  assert.deepEqual(stages.map((line) => line.split('|')[1].trim()), ['通常検証', 'GUI検証', '配布ビルド', '配布スモーク']);
+  const scripts = JSON.parse(pkg).scripts;
+  assert.deepEqual(verificationContractIssues(verification, scripts), []);
+  for (const [index, command] of ['test:all', 'test:ui', 'package:desktop', 'smoke:packaged-electron'].entries()) {
+    assert.ok(stages[index].includes('npm run ' + command) && typeof scripts[command] === 'string', command);
+  }
+  assert.match(verification, /必須テスト成功後/u);
+  assert.match(verification, /独立した.*一時/u);
+  for (const boundary of ['require_escalated', 'loopback', '対話', '拒否']) assert.ok(verification.includes(boundary), boundary);
+  for (const boundary of ['依存', '終了コード', '環境', '再実行']) assert.ok(resume.includes(boundary), boundary);
+  assert.match(agents, /ataraxia-gui[\s\S]*ataraxia-docs[\s\S]*複合例/u);
+});
+
+test('検証指示の欠落と順序の誤りを検出する', async () => {
+  const guide = await read('.agents/skills/ataraxia-verify/references/verification.md');
+  const scripts = JSON.parse(await read('package.json')).scripts;
+  // 旧契約の検証入口確認を同じ変異へ適用し、検出範囲を比較する。
+  const legacyAccepts = (text) => ['test:all', 'test:all:links', 'test:ui', 'package:desktop'].every((command) =>
+    text.split(/\r?\n/u).some((line) => line.includes('npm run ' + command) && !line.includes('npm run ' + command + ':')));
+  let legacyDetected = 0;
+  for (const [before, after, issue] of [
+    ['npm run test:ui', 'npm run missing', 'GUI検証'],
+    ['必須テスト成功後', '任意の時点', '配布前の検証'],
+    ['独立した一時配布物', '標準配布物', '配布物の識別'],
+    ['require_escalated', '権限指定なし', 'リンク権限'],
+    ['外部通信の許可', '通信の許可', '通信権限'],
+    ['対話デスクトップと該当操作の許可', 'デスクトップ', 'GUI権限'],
+  ]) {
+    assert.ok(guide.includes(before), before);
+    const mutated = guide.replace(before, after);
+    if (!legacyAccepts(mutated)) legacyDetected++;
+    assert.ok(verificationContractIssues(mutated, scripts).includes(issue), issue);
+  }
+  const lines = guide.split(/\r?\n/u);
+  const a = lines.findIndex((line) => line.startsWith('| GUI検証 |'));
+  const b = lines.findIndex((line) => line.startsWith('| 配布ビルド |'));
+  [lines[a], lines[b]] = [lines[b], lines[a]];
+  assert.ok(verificationContractIssues(lines.join('\n'), scripts).includes('GUI検証'));
+  assert.equal(legacyDetected, 1);
+});
+
+test('失敗診断と清掃の参照は条件と所有境界を保持する', async () => {
+  const [skill, diagnostics] = await Promise.all([
+    read('.agents/skills/ataraxia-verify/SKILL.md'),
+    read('.agents/skills/ataraxia-verify/references/safety-diagnostics.md'),
+  ]);
+  const route = skill.split(/\r?\n/u).find((line) => line.includes('references/safety-diagnostics.md'));
+  assert.ok(route?.includes('loopback') && route.includes('清掃'));
+  for (const terms of [['bind', 'worker', '終了コード'], ['GUID', '所有マーカー', '再解析', '既存データ']]) {
+    assert.ok(terms.every((term) => diagnostics.includes(term)), terms.join(','));
+  }
+});
+
+test('プロジェクト専用スキルは適用条件と共通指示への導線を持つ', async () => {
+  const agents = await read('AGENTS.md');
+  const names = ['ataraxia-gui', 'ataraxia-verify', 'ataraxia-docs', 'ataraxia-resume'];
+  for (const name of names) {
+    const location = `.agents/skills/${name}/SKILL.md`;
+    const skill = await read(location);
+    assert.ok(agents.includes(location), name + ' の適用条件を共通指示から参照する');
+    const header = skill.match(new RegExp('^---\\r?\\nname: ' + name + '\\r?\\ndescription: ([^\\r\\n]+)\\r?\\n---', 'u'));
+    assert.ok(header, name + ' のスキル定義が不正です');
+    assert.ok(header[1].length <= 1024 && !/[<>]/u.test(header[1]) && !header[1].startsWith('[TODO:'));
+    assert.ok(name.length < 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(name));
+    assert.doesNotMatch(skill, /^\s*\[TODO:.*\]\s*$/mu);
+    assert.match(skill, /適用条件/u);
+    assert.match(skill, /適用しない/u);
+    for (const [, target] of skill.matchAll(/\[[^\]]+\]\((references\/[\w-]+\.md)\)/gu)) {
+      const reference = await read(`.agents/skills/${name}/${target}`);
+      assert.ok(reference.trim().length > 0, name + ' の参照資料が空です');
+    }
+  }
+  for (const boundary of ['docs/REQUIREMENTS.md', 'docs/DESIGN_PRINCIPLES.md',
+    'docs/DEVELOPMENT_PLAN.md', 'require_escalated', 'npm run test:all:links']) {
+    assert.ok(agents.includes(boundary), boundary + ' は共通指示に保持する');
+  }
+});
+
+test('検証スキルは作業条件ごとの参照と実在する検証入口を案内する', async () => {
+  const skill = await read('.agents/skills/ataraxia-verify/SKILL.md');
+  const packageJson = JSON.parse(await read('package.json'));
+  const routes = [
+    ['verification.md', ['通常', 'GUI'], ['test:all', 'test:all:links', 'test:ui', 'package:desktop']],
+    ['role-contracts.md', ['ロール', 'プロンプト'], []],
+    ['core-evaluation.md', ['実モデル評価'], []],
+  ];
+  for (const [reference, conditions, commands] of routes) {
+    const route = skill.split(/\r?\n/u).find((line) => line.includes('references/' + reference));
+    assert.ok(route && conditions.every((condition) => route.includes(condition)), reference + ' の適用条件を案内する');
+    const body = await read('.agents/skills/ataraxia-verify/references/' + reference);
+    assert.ok(body.trim().length > 0);
+    for (const command of commands) {
+      assert.ok(body.split(/\r?\n/u).some((line) => line.includes('npm run ' + command) &&
+        !line.includes('npm run ' + command + ':')), command + ' の検証入口を案内する');
+      assert.equal(typeof packageJson.scripts[command], 'string', command + ' は実在する');
+    }
+  }
+  const [role, evaluation] = await Promise.all([
+    read('.agents/skills/ataraxia-verify/references/role-contracts.md'),
+    read('.agents/skills/ataraxia-verify/references/core-evaluation.md'),
+  ]);
+  for (const boundary of ['system_prompt', 'workflow.roles', 'result']) assert.ok(role.includes(boundary));
+  for (const evidence of ['seed', 'IntentMatrix', 'Verifier', 'Reporter']) assert.ok(evaluation.includes(evidence));
+});
+
+test('再開とGUIの参照は実際の検証境界を案内する', async () => {
+  const [resume, gui] = await Promise.all([
+    read('.agents/skills/ataraxia-resume/references/resume-checks.md'),
+    read('.agents/skills/ataraxia-gui/references/gui-rules.md'),
+  ]);
+  assert.match(resume, /scripts\/development-progress\.js/u);
+  assert.match(resume, /指紋/u);
+  assert.match(resume, /表外の作業記録/u);
+  assert.match(gui, /CSS Grid/u);
+  assert.doesNotMatch(gui, /DockPanel|StackPanel/u);
+});
+
 test('現行仕様の実モデル評価は撤去済みPowerShell入口を案内しない', async () => {
   const specification = await read('docs/SPECIFICATION.md');
   assert.equal(specification.includes('tests/run_koboldcpp_workflow_e2e.ps1 -CommandExecutionTask'), false);

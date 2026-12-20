@@ -1,6 +1,39 @@
 import { assessRowHoverEvidence, equalRowHoverRectangles } from '../../src/electron/gui-smoke-row-hover.js';
-import { assessSharedHoverLayouts } from '../../src/electron/gui-smoke-shared-hover.js';
+import { assessSharedHoverLayouts, summarizeHoverAuditTiming, planHoverStateChange, assessHoverObservationEquivalence } from '../../src/electron/gui-smoke-shared-hover.js';
 import { waitForGuiSmokeViewport } from '../../src/electron/gui-smoke-zoom-layout.js';
+
+test('隣接する操作の共有祖先はホバー状態を維持し分岐だけを更新する', () => {
+  assert.deepEqual(planHoverStateChange([1, 3, 5], [2, 3, 5]), { release: [1], apply: [2] });
+  assert.deepEqual(planHoverStateChange([1, 3, 5], [2, 4, 5]), { release: [1, 3], apply: [4, 2] });
+  assert.deepEqual(planHoverStateChange([], [1, 3, 5]), { release: [], apply: [5, 3, 1] });
+  assert.deepEqual(planHoverStateChange([1, 3, 5], []), { release: [1, 3, 5], apply: [] });
+  assert.deepEqual(planHoverStateChange([1, 3], [1, 3]), { release: [], apply: [] });
+  assert.throws(() => planHoverStateChange([1, 1], []));
+});
+
+test('全操作で疑似状態の集合を維持し解除後に残さない', () => {
+  const chains = [[1, 4, 8], [2, 4, 8], [3, 5, 8], [6, 5, 8], [4, 8]];
+  const active = new Set();
+  let previous = [];
+  let commands = 0;
+  for (const next of [...chains, []]) {
+    const { release, apply } = planHoverStateChange(previous, next);
+    for (const id of release) assert.equal(active.delete(id), true);
+    for (const id of apply) { assert.equal(active.has(id), false); active.add(id); }
+    commands += release.length + apply.length;
+    assert.deepEqual([...active].sort(), [...next].sort());
+    previous = next;
+  }
+  assert.ok(commands < chains.reduce((sum, chain) => sum + chain.length * 2, 0));
+});
+
+test('直接観測と描画待機の検出結果を照合し欠測を拒否する', () => {
+  const observation = { measured: 2, changed: [{ controlIndex: 1 }], restored: true };
+  assert.equal(assessHoverObservationEquivalence(observation, observation, 1), true);
+  assert.equal(assessHoverObservationEquivalence(observation, { ...observation, changed: [] }, 1), false);
+  assert.equal(assessHoverObservationEquivalence(observation, observation, 0), false);
+  assert.equal(assessHoverObservationEquivalence(undefined, undefined, 0), false);
+});
 
 test('GUI表示領域は要求サイズとRendererの拡大率が一致するまで待つ', async () => {
   let reads = 0;
@@ -1360,4 +1393,14 @@ test('絵文字操作検査は欠落した選択結果を拒否する', () => {
   result.selections[49].caretRestored = false;
   assert.equal(assessEmojiPickerOperations(result), false);
   assert.equal(typeof inspectEmojiPickerOperations, 'function');
+});
+
+test('ホバー監査は段階別時間と欠測を集約する', () => {
+  const samples = [
+    { measured: 2, timing: { total_ms: 20, renderer_ms: 12, debugger_ms: 5, observation_ms: 8 } },
+    { measured: 3, timing: { total_ms: 30, renderer_ms: 16, debugger_ms: 9, observation_ms: 10 } },
+  ];
+  assert.deepEqual(summarizeHoverAuditTiming(samples), { samples: 2, missing: 0,
+    total_ms: 50, renderer_ms: 28, debugger_ms: 14, observation_ms: 18 });
+  assert.equal(summarizeHoverAuditTiming([{}]).missing, 1);
 });

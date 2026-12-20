@@ -2,6 +2,41 @@ import { equalRowHoverRectangles } from './gui-smoke-row-hover.js';
 
 const requiredViews = ['projects', 'conversation', 'settings', 'dialogs', 'menus'];
 
+// 対象からルートへの経路を比較し、共有祖先の疑似状態を維持する。
+export function planHoverStateChange(previous, next) {
+  const valid = (chain) => Array.isArray(chain) && chain.every((index) => Number.isSafeInteger(index) && index >= 0)
+    && new Set(chain).size === chain.length;
+  if (!valid(previous) || !valid(next)) throw new TypeError('ホバー経路が不正です。');
+  let shared = 0;
+  while (shared < previous.length && shared < next.length
+      && previous[previous.length - 1 - shared] === next[next.length - 1 - shared]) shared++;
+  return { release: previous.slice(0, previous.length - shared),
+    apply: next.slice(0, next.length - shared).reverse() };
+}
+
+export function assessHoverObservationEquivalence(direct, framed, expectedChanges) {
+  return Number.isSafeInteger(expectedChanges) && expectedChanges >= 0
+    && Number.isSafeInteger(direct?.measured) && direct.measured > 0 && direct.measured === framed?.measured
+    && direct.restored === true && framed.restored === true
+    && Array.isArray(direct.changed) && Array.isArray(framed.changed)
+    && direct.changed.length === expectedChanges && JSON.stringify(direct.changed) === JSON.stringify(framed.changed);
+}
+
+export function summarizeHoverAuditTiming(measurements) {
+  const keys = ['total_ms', 'renderer_ms', 'debugger_ms', 'observation_ms'];
+  const result = { samples: 0, missing: 0, ...Object.fromEntries(keys.map((key) => [key, 0])) };
+  for (const measurement of measurements) {
+    const timing = measurement?.timing;
+    if (!timing || keys.some((key) => !Number.isSafeInteger(timing[key]) || timing[key] < 0)) {
+      result.missing++;
+      continue;
+    }
+    result.samples++;
+    for (const key of keys) result[key] += timing[key];
+  }
+  return result;
+}
+
 export function assessSharedHoverLayouts(views) {
   return requiredViews.every((view) => Number.isSafeInteger(views?.[view]?.measured)
     && views[view].measured > 0 && Array.isArray(views[view].changed)
@@ -9,15 +44,24 @@ export function assessSharedHoverLayouts(views) {
 }
 
 // 合成画面の共有コントロールに Chromium の疑似状態を適用し、周囲の矩形を比較する。
-async function inspectView(webContents, selector) {
+async function inspectView(webContents, selector, { waitForFrames = false } = {}) {
   const debuggerPort = webContents.debugger;
   if (debuggerPort.isAttached()) throw new Error('Hover audit requires an unattached debugger.');
-  const evaluate = (source) => webContents.executeJavaScript(source, true);
+  const started = performance.now();
+  let rendererMs = 0;
+  let debuggerMs = 0;
+  let observationMs = 0;
+  const timed = async (operation, record) => {
+    const begin = performance.now();
+    try { return await operation(); } finally { record(performance.now() - begin); }
+  };
+  const evaluate = (source) => timed(() => webContents.executeJavaScript(source, true), (ms) => { rendererMs += ms; });
+  const send = (method, params) => timed(() => debuggerPort.sendCommand(method, params), (ms) => { debuggerMs += ms; });
   debuggerPort.attach('1.3');
   try {
     await evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    await debuggerPort.sendCommand('DOM.enable');
-    await debuggerPort.sendCommand('CSS.enable');
+    await send('DOM.enable');
+    await send('CSS.enable');
     const targets = await evaluate(`(() => {
       const scope = document.querySelector(${JSON.stringify(selector)});
       if (!scope) throw new Error('Hover audit scope missing.');
@@ -45,7 +89,7 @@ async function inspectView(webContents, selector) {
       window.__ataraxiaSharedHoverAudit = { nodes, rect, baseline: nodes.map(rect), focus: document.activeElement };
       return chains;
     })()`);
-    const { root } = await debuggerPort.sendCommand('DOM.getDocument', { depth: -1 });
+    const { root } = await send('DOM.getDocument', { depth: -1 });
     const byIndex = new Map();
     const visit = (node) => {
       const attributes = node.attributes ?? [];
@@ -56,18 +100,29 @@ async function inspectView(webContents, selector) {
     visit(root);
     const baseline = await evaluate('window.__ataraxiaSharedHoverAudit.baseline');
     const changed = [];
-    for (const chain of targets) {
-      const applied = [];
-      try {
-        for (const index of chain) {
+    const active = new Map();
+    let previous = [];
+    try {
+      for (const chain of targets) {
+        const update = planHoverStateChange(previous, chain);
+        for (const index of update.release) {
+          const nodeId = active.get(index);
+          if (!nodeId) throw new Error('Hover audit active node missing.');
+          await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+          active.delete(index);
+        }
+        for (const index of update.apply) {
           const nodeId = byIndex.get(index);
           if (!nodeId) throw new Error('Hover audit node missing.');
-          await debuggerPort.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
-          applied.push(nodeId);
+          // 呼び出し失敗時も解除を試みられるよう、送信前に記録する。
+          active.set(index, nodeId);
+          await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
         }
-        const observation = await evaluate(`(async () => {
-          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        previous = chain;
+        const observation = await timed(() => evaluate(`(async () => {
+          ${waitForFrames ? 'await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));' : ''}
           const audit = window.__ataraxiaSharedHoverAudit;
+          // 矩形の読み取りで疑似状態のスタイルと配置を同期的に確定する。
           const initial = audit.nodes.map(audit.rect);
           const layoutTransitions = audit.nodes.flatMap((node) => node.getAnimations())
             .filter((animation) => animation.playState === 'running' && typeof animation.transitionProperty === 'string'
@@ -80,15 +135,18 @@ async function inspectView(webContents, selector) {
             ]);
           } finally { clearTimeout(timeout); }
           return { initial, settled: audit.nodes.map(audit.rect) };
-        })()`);
+        })()`), (ms) => { observationMs += ms; });
         if (!equalRowHoverRectangles(baseline, observation.initial) || !equalRowHoverRectangles(baseline, observation.settled)) {
           changed.push({ controlIndex: chain[0] });
         }
-      } finally {
-        for (const nodeId of applied.reverse()) {
-          await debuggerPort.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
-        }
       }
+    } finally {
+      const errors = [];
+      for (const nodeId of [...active.values()].reverse()) {
+        try { await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] }); }
+        catch (error) { errors.push(error); }
+      }
+      if (errors.length) throw new AggregateError(errors, 'Hover audit state could not be cleared.');
     }
     const restored = await evaluate(`(async () => {
       const audit = window.__ataraxiaSharedHoverAudit;
@@ -107,6 +165,8 @@ async function inspectView(webContents, selector) {
     })()`);
     const rectanglesRestored = equalRowHoverRectangles(restored.baseline, restored.rectangles);
     return { measured: targets.length, changed, focusUnchanged: restored.focusUnchanged, rectanglesRestored,
+      timing: { total_ms: Math.round(performance.now() - started), renderer_ms: Math.round(rendererMs),
+        debugger_ms: Math.round(debuggerMs), observation_ms: Math.round(observationMs) },
       restored: restored.focusUnchanged && rectanglesRestored };
   } finally {
     await evaluate(`(() => {
@@ -117,7 +177,48 @@ async function inspectView(webContents, selector) {
   }
 }
 
+async function verifyHoverObservationOnSyntheticControls(webContents) {
+  const evaluate = (source) => webContents.executeJavaScript(source, true);
+  // 合成要素だけに適用し、製品のCSPと共有スタイルは変更しない。
+  const cssKey = await webContents.insertCSS(`
+    #ataraxia-hover-probe{position:fixed!important;left:-10000px!important;top:0!important;width:200px!important;height:140px!important;}
+    #ataraxia-hover-probe button{display:block!important;box-sizing:border-box!important;width:60px!important;height:20px!important;}
+    #ataraxia-hover-probe .static button:hover,#ataraxia-hover-probe .animated button:hover{width:120px!important;}
+    #ataraxia-hover-probe .animated button{transition:width 120ms linear!important;}`);
+  let created = false;
+  try {
+    await evaluate(`(() => {
+    if (document.getElementById('ataraxia-hover-probe')) throw new Error('Hover probe already exists.');
+    const root = document.createElement('div');
+    root.id = 'ataraxia-hover-probe';
+    for (const kind of ['static', 'animated', 'unchanged']) {
+      const scope = document.createElement('div');
+      scope.className = kind;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = kind;
+      scope.append(button);
+      root.append(scope);
+    }
+    document.body.append(root);
+  })()`);
+    created = true;
+    for (const [kind, expected] of [['static', 1], ['animated', 1], ['unchanged', 0]]) {
+      const selector = '#ataraxia-hover-probe .' + kind;
+      const direct = await inspectView(webContents, selector);
+      const framed = await inspectView(webContents, selector, { waitForFrames: true });
+      if (!assessHoverObservationEquivalence(direct, framed, expected)) {
+        throw new Error('Hover observation comparison failed: ' + JSON.stringify({ kind, direct, framed }));
+      }
+    }
+  } finally {
+    try { if (created) await evaluate("document.getElementById('ataraxia-hover-probe')?.remove()"); }
+    finally { await webContents.removeInsertedCSS(cssKey); }
+  }
+}
+
 export async function inspectSharedHoverLayouts(webContents) {
+  await verifyHoverObservationOnSyntheticControls(webContents);
   const click = (selector) => webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)})?.click()`, true);
   const waitFor = async (expression) => {
     const deadline = Date.now() + 5000;
@@ -147,7 +248,8 @@ export async function inspectSharedHoverLayouts(webContents) {
       if (original) await click('#' + original.id);
     }
     views.settings = { measured: measurements.reduce((sum, item) => sum + item.measured, 0),
-      changed: measurements.flatMap((item) => item.changed), restored: measurements.every((item) => item.restored) };
+      changed: measurements.flatMap((item) => item.changed), restored: measurements.every((item) => item.restored),
+      timing: summarizeHoverAuditTiming(measurements) };
   } finally { await click('#settings-close'); }
   const dialogs = await webContents.executeJavaScript("[...document.querySelectorAll('dialog')].map((dialog) => dialog.id)", true);
   const dialogMeasurements = [];
@@ -174,7 +276,7 @@ export async function inspectSharedHoverLayouts(webContents) {
   }
   views.dialogs = { measured: dialogMeasurements.reduce((sum, item) => sum + item.measured, 0),
     changed: dialogMeasurements.flatMap((item) => item.changed), restored: dialogMeasurements.every((item) => item.restored),
-    visited: dialogs.length };
+    timing: summarizeHoverAuditTiming(dialogMeasurements), visited: dialogs.length };
   const popovers = await webContents.executeJavaScript(`(() => {
     const elements = [...document.querySelectorAll('[popover]')];
     if (elements.some((element) => element.matches(':popover-open'))) throw new Error('Hover audit requires closed popovers.');
@@ -194,6 +296,7 @@ export async function inspectSharedHoverLayouts(webContents) {
   }
   views.menus = { measured: menuMeasurements.reduce((sum, item) => sum + item.measured, 0),
     changed: menuMeasurements.flatMap((item) => item.changed), restored: menuMeasurements.every((item) => item.restored),
+    timing: summarizeHoverAuditTiming(menuMeasurements),
     restorationFailures: menuMeasurements.flatMap((item, index) => item.restored ? []
       : [{ index, focusUnchanged: item.focusUnchanged, rectanglesRestored: item.rectanglesRestored }]),
     visited: popovers };

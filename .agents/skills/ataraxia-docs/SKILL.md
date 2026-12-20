@@ -1,0 +1,21 @@
+---
+name: ataraxia-docs
+description: Ataraxiaの要求、仕様、設計、計画、履歴などの資料を整理・更新するときに使う。
+---
+
+# Ataraxiaの資料管理
+
+## 適用条件
+
+資料の作成、変更、参照整理を行う場合に使う。資料に書かれた機能を実装するだけの場合は必要な正本を直接参照する。
+
+## 作業
+
+1. `docs/README.md` で資料の責務を確認し、必要な節だけ読む。
+2. 要求は `docs/REQUIREMENTS.md`、動作は `docs/SPECIFICATION.md`、方針は `docs/DESIGN_PRINCIPLES.md` を正本とする。要求・方針の変更にはユーザーの明示指示を要する。
+3. 未完了計画は `docs/DEVELOPMENT_PLAN.md` に集約する。履歴の日時・証拠・安定IDを保持する。
+4. 表記と参照は [資料の確認事項](references/document-rules.md) を使って確認する。
+
+## 適用しない場面
+
+資料への言及だけで要求変更の許可があったとは扱わない。

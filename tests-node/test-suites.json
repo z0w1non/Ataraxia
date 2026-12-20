@@ -772,6 +772,8 @@
         "node-test-execution-partitions.test.js",
         "legacy-test-crosswalk.test.js",
         "test-infrastructure/development-progress.test.js",
+        "test-infrastructure/development-test-output-summary.test.js",
+        "test-infrastructure/development-work-measurement.test.js",
         "test-infrastructure/test-time-regression.test.js",
         "test-infrastructure/test-performance-observation.test.js",
         "test-infrastructure/electron-node-test-selection.test.js",
@@ -853,6 +855,14 @@
         ".github/workflows/node-platform-tests.yml"
       ],
       "source_tests": [
+        {
+          "path": "scripts/development-work-measurement.js",
+          "tests": ["test-infrastructure/development-work-measurement.test.js"]
+        },
+        {
+          "path": "scripts/summarize-development-test-output.js",
+          "tests": ["test-infrastructure/development-test-output-summary.test.js"]
+        },
           {
             "path": "tests-node/test-infrastructure/electron-node-test-selection.js",
             "tests": ["test-infrastructure/electron-node-test-selection.test.js"]

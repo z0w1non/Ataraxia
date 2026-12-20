@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
+import { extractSharedHoverTiming, extractSharedHoverCounts, systemBusyFraction } from './test-infrastructure/test-performance-observation.js';
+import { performanceContext, readSystemCpuTimes, savePerformanceRecord } from './test-infrastructure/test-performance-store.js';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -21,6 +23,9 @@ import { assessHiddenEnglishSettingsLayout } from '../src/electron/gui-smoke-set
 const require = createRequire(import.meta.url);
 const nodePaths = createNodePathAdapter().pathApi;
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const observationStarted = performance.now();
+const observationDate = new Date().toISOString();
+const systemBefore = readSystemCpuTimes();
 const sandboxOverride = process.argv.includes('--diagnostic-no-sandbox');
 const gpuOverride = process.argv.includes('--diagnostic-disable-gpu');
 const smokeAppRoot = selectSmokeElectronAppRoot({ configuredRoot: process.env.ATARAXIA_SMOKE_APP_ROOT,
@@ -1081,4 +1086,15 @@ if (failure) {
   console.error(failure);
   process.exitCode = 1;
 }
+
+await savePerformanceRecord(repositoryRoot, {
+  schema_version: 1, recorded_at: observationDate,
+  context: performanceContext('gui-visible:all', process.env.ATARAXIA_PACKAGED_SMOKE === '1'
+    ? 'electron-visible-packaged' : 'electron-visible-source'),
+  checkout_ui_sha256: uiSourceFingerprintStart,
+  status: failure || result?.result !== 'pass' ? 'failed' : 'passed',
+  elapsed_ms: Math.round(performance.now() - observationStarted),
+  system_busy_fraction: systemBusyFraction(systemBefore, readSystemCpuTimes()),
+  files: [], details: extractSharedHoverTiming(result), shared_hover_counts: extractSharedHoverCounts(result),
+});
 

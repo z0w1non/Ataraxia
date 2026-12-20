@@ -57,6 +57,33 @@ export function extractGuiPerformance(output) {
   return [];
 }
 
+export function extractSharedHoverCounts(data) {
+  if (!data?.sharedHoverLayouts || typeof data.sharedHoverLayouts !== 'object') return null;
+  const counts = {};
+  for (const view of ['projects', 'conversation', 'settings', 'dialogs', 'menus']) {
+    const entry = data.sharedHoverLayouts[view];
+    if (!Number.isSafeInteger(entry?.measured) || entry.measured < 0 || !Array.isArray(entry.changed)
+        || typeof entry.restored !== 'boolean') continue;
+    counts[view] = { measured: entry.measured, changed: entry.changed.length, restored: entry.restored,
+      visited: Number.isSafeInteger(entry.visited) && entry.visited >= 0 ? entry.visited : null };
+  }
+  return Object.keys(counts).length ? counts : null;
+}
+
+export function extractSharedHoverTiming(data) {
+    const hover = [];
+    for (const view of ['projects', 'conversation', 'settings', 'dialogs', 'menus']) {
+      const timing = data?.sharedHoverLayouts?.[view]?.timing;
+      if (!timing) continue;
+      for (const [field, stage] of [['total_ms', 'total'], ['renderer_ms', 'renderer'],
+        ['debugger_ms', 'debugger'], ['observation_ms', 'observation']]) {
+        if (validDuration(timing[field])) hover.push({ parent: 'shared-hover', stage: view + '-' + stage,
+          elapsed_ms: timing[field], cpu_us: null, rss_bytes: null });
+      }
+    }
+    return hover;
+}
+
 export function extractGuiDetailPerformance(output) {
   for (const line of output.split(/\r?\n/u)) {
     const resultPrefix = 'ATARAXIA_HIDDEN_UI_RESULT:';
@@ -66,10 +93,11 @@ export function extractGuiDetailPerformance(output) {
       const data = JSON.parse(line.slice(line.startsWith(resultPrefix) ? resultPrefix.length : failurePrefix.length));
       const details = Array.isArray(data) ? data : data.detailTimings;
       if (!Array.isArray(details)) continue;
-      return details.filter((entry) => /^[a-z][a-z-]{0,40}$/u.test(entry?.parent ?? '')
+      const standard = details.filter((entry) => /^[a-z][a-z-]{0,40}$/u.test(entry?.parent ?? '')
         && /^[a-z][a-z-]{0,40}$/u.test(entry?.stage ?? '') && validDuration(entry.elapsed_ms))
         .map(({ parent, stage, elapsed_ms, cpu_us, rss_bytes }) => ({ parent, stage, elapsed_ms,
           cpu_us: validDuration(cpu_us) ? cpu_us : null, rss_bytes: validDuration(rss_bytes) ? rss_bytes : null }));
+      return [...standard, ...extractSharedHoverTiming(data)];
     } catch { /* 不完全な記録は欠測として扱う。 */ }
   }
   return [];

@@ -9,6 +9,10 @@ test('資料の責務と正本を分類し、未分類を完了扱いにしな�
   assert.equal(classifyDocument('docs/REQUIREMENTS.md').canonical, 'docs/REQUIREMENTS.md');
   assert.equal(classifyDocument('docs/new-unknown.md'), null);
   assert.equal(classifyDocument('docs/UI_DESIGN_AUDIT.json').machineReadable, true);
+  assert.deepEqual(classifyDocument('.agents/skills/ataraxia-gui/references/gui-rules.md'), {
+    responsibility: 'スキル参照', canonical: '.agents/skills/ataraxia-gui/SKILL.md', machineReadable: false,
+  });
+  assert.equal(classifyDocument('.agents/skills/ataraxia-gui/SKILL.md').responsibility, 'スキル指示');
 });
 
 test('相対リンクと明示パスの参照を正規化し、重複資料を抽出する', () => {

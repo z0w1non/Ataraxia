@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parsePlanProgress, summarizeMigration, formatProgress } from '../../scripts/development-progress.js';
+import { parsePlanProgress, summarizeMigration, formatProgress, selectPlanWork, parseProgressArguments } from '../../scripts/development-progress.js';
 
 const plan = (rows) => `### 現在の進捗
 | 優先項目 | 状態 | 現在の根拠・次の作業 |
@@ -10,6 +10,21 @@ ${rows}
 
 次の節
 `;
+
+test('再開時の絞り込みは計画順を保ち保留と完了を自動選択しない', () => {
+  const result = parsePlanProgress(plan('| DEV-003 保留 | 保留 | 再開条件 |\n| DEV-002 作業 | 実施中 | 根拠 |\n| DEV-001 完了 | 完了 | 根拠 |\n| DEV-004 次 | 承認済み | 根拠 |'));
+  assert.deepEqual(selectPlanWork(result, { limit: 1 }).map((item) => item.id), ['DEV-002']);
+  assert.deepEqual(selectPlanWork(result, { ids: ['DEV-003', 'DEV-001'] }).map((item) => item.id), ['DEV-003', 'DEV-001']);
+  assert.throws(() => selectPlanWork(result, { ids: ['DEV-999'] }));
+  assert.throws(() => selectPlanWork(result, { limit: 0 }));
+});
+
+test('進捗引数は限定表示とJSONを組み合わせ未知・重複・競合を拒否する', () => {
+  assert.deepEqual(parseProgressArguments(['--json', '--next', '3']), { json: true, limit: 3 });
+  assert.deepEqual(parseProgressArguments(['--item', 'DEV-123', '--item', 'DEV-124']), { json: false, ids: ['DEV-123', 'DEV-124'] });
+  for (const args of [['--next'], ['--next', '0'], ['--next', '51'], ['--item', 'DEV-123', '--next', '2'],
+    ['--item', 'DEV-123', '--item', 'DEV-123'], ['--unknown']]) assert.throws(() => parseProgressArguments(args));
+});
 
 test('統合計画は完了・保留・対象外を区別し対象外を分母から除く', () => {
   const result = parsePlanProgress(plan('| DEV-001 完了作業 | 完了 | 検証済み |\n| DEV-002 継続作業 | 保留 | 再開条件 |\n| DEV-003 対象外作業 | 対象外 | 理由 |'));

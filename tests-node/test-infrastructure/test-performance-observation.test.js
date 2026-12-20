@@ -7,7 +7,7 @@ import path from 'node:path';
 import { writePerformanceRecord, readPerformanceRecords } from './test-performance-store.js';
 import performanceReporter, { createSlowCaseIdentifier } from './node-test-performance-reporter.js';
 import { summarizeTapFailures } from '../tap-failure-summary.js';
-import { summarizeDurations, systemBusyFraction, assessPerformanceHistory, summarizeCaseEvents, extractGuiPerformance, extractGuiDetailPerformance, buildPerformanceReport, createTestPhaseRecorder } from './test-performance-observation.js';
+import { summarizeDurations, systemBusyFraction, assessPerformanceHistory, summarizeCaseEvents, extractGuiPerformance, extractGuiDetailPerformance, extractSharedHoverTiming, extractSharedHoverCounts, buildPerformanceReport, createTestPhaseRecorder } from './test-performance-observation.js';
 
 test('GUI詳細記録は成功と失敗の両方から許可された数値と段階だけを抽出する', () => {
   const details = [{ parent: 'conversation', stage: 'paging', elapsed_ms: 12, cpu_us: 3, rss_bytes: 99, text: '秘密' },
@@ -225,4 +225,31 @@ test('遅いケース上位の識別子と順序は全件識別時と一致す�
   const expected = [...cases].sort((a, b) => b.details.duration_ms - a.details.duration_ms).slice(0, 20)
     .map(({ name }) => createHash('sha256').update(name).digest('hex').slice(0, 16));
   assert.deepEqual(result.slow_cases.map(({ case_id }) => case_id), expected);
+});
+
+test('ホバー監査の段階時間を既存のGUI詳細記録へ収め欠測を除外する', () => {
+  const result = { detailTimings: [], sharedHoverLayouts: {
+    projects: { timing: { total_ms: 20, renderer_ms: 12, debugger_ms: 4, observation_ms: 8 } },
+    dialogs: { timing: { total_ms: -1 } }, ignored: { timing: { total_ms: 100 } },
+  } };
+  const details = extractGuiDetailPerformance('ATARAXIA_HIDDEN_UI_RESULT:' + JSON.stringify(result));
+  assert.deepEqual(details.map(({ parent, stage, elapsed_ms }) => [parent, stage, elapsed_ms]), [
+    ['shared-hover', 'projects-total', 20], ['shared-hover', 'projects-renderer', 12],
+    ['shared-hover', 'projects-debugger', 4], ['shared-hover', 'projects-observation', 8],
+  ]);
+  const separate = extractSharedHoverTiming(result);
+  assert.deepEqual(separate, details);
+});
+
+test('ホバー対象数は欠測とゼロを区別し表示名を保存しない', () => {
+  const counts = extractSharedHoverCounts({ sharedHoverLayouts: {
+    projects: { measured: 5, changed: [], restored: true },
+    dialogs: { measured: 0, visited: 0, changed: [], restored: true },
+    menus: { measured: 7, visited: 3, changed: [{ controlIndex: 2 }], restored: false },
+    settings: { measured: -1 }, ignored: { measured: 99 },
+  } });
+  assert.deepEqual(counts, { projects: { measured: 5, changed: 0, restored: true, visited: null },
+    dialogs: { measured: 0, changed: 0, restored: true, visited: 0 },
+    menus: { measured: 7, changed: 1, restored: false, visited: 3 } });
+  assert.equal(extractSharedHoverCounts(null), null);
 });

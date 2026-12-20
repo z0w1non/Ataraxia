@@ -21,18 +21,23 @@ const canonicalGroups = [
     'docs/GUI_HEADLESS_VALIDATION_PLAN.md', 'docs/MCP_STDIO_PLAN.md', 'docs/MODEL_PARAMETER_PRESETS_PLAN.md',
     'docs/NODEJS_MARKDOWN_MIGRATION_PLAN.md'], 'docs/DEVELOPMENT_PLAN.md'],
   ['移行台帳', ['docs/NODEJS_MIGRATION_TRACEABILITY.md'], null],
-  ['検証契約', ['docs/GUI_OPERATION_VERIFICATION.md', 'docs/UI_AUDIT_REVIEW_GUIDE.md'], null],
+  ['検証契約', ['docs/GUI_OPERATION_VERIFICATION.md', 'docs/UI_AUDIT_REVIEW_GUIDE.md', 'docs/UI_OPERATION_CONTRACTS.json'], null],
   ['監査記録', ['docs/UI_DESIGN_AUDIT.json'], null],
   ['開発知見', ['docs/ENGINEERING_KNOWLEDGE.md'], null],
   ['課題記録', ['docs/ISSUES.md', 'docs/COMMAND_EXECUTION_BLOCKS.md', 'docs/STARTUP_FAILURE_REPORT.md'], null],
   ['設計資料', ['docs/ARCHITECTURE_REDESIGN.md', 'docs/GUI_CONTROL_HIERARCHY.md'], null],
-  ['調査資料', ['docs/LOCAL_AGENT_FRONTEND_RESEARCH.md', 'docs/LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md',
+  ['調査資料', ['docs/LOCAL_AGENT_FRONTEND_RESEARCH.md', 'docs/LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md', 'docs/LOCAL_AGENT_RUNTIME_RESEARCH.md',
     'docs/RAG_RETRIEVAL_REVIEW.md', 'tests/data/core-review-candidates/replacement-review-notes-2026-12.md'], null],
   ['権利表示', ['docs/THIRD_PARTY_NOTICES.md'], null],
   ['実行設定', ['.github/workflows/node-platform-tests.yml', '.github/workflows/ui-design-audit.yml'], null],
 ];
 
 export function classifyDocument(file) {
+  const skill = /^\.agents\/skills\/(ataraxia-(?:gui|verify|docs|resume))\/(SKILL\.md|references\/[\w-]+\.md)$/u.exec(file);
+  if (skill) {
+    const canonical = `.agents/skills/${skill[1]}/SKILL.md`;
+    return { responsibility: skill[2] === 'SKILL.md' ? 'スキル指示' : 'スキル参照', canonical, machineReadable: false };
+  }
   const group = canonicalGroups.find(([, files]) => files.includes(file));
   if (group) return { responsibility: group[0], canonical: group[2] ?? file, machineReadable: !file.endsWith('.md') };
   if (/^docs\/tasks\/\d{4}-\d{2}-\d{2}-.+\.md$/u.test(file)) {
@@ -51,7 +56,7 @@ export function collectDocumentReferences(source, content) {
     const target = match[1].split('#')[0];
     if (target && !/^(?:[a-z]+:|\/)/iu.test(target)) add(path.posix.join(path.posix.dirname(source), target));
   }
-  for (const match of content.matchAll(/`((?:docs|tests|tests-node|scripts|src|\.github)\/[\w./-]+\.(?:md|json|ya?ml))`/gu)) add(match[1]);
+  for (const match of content.matchAll(/`((?:docs|tests|tests-node|scripts|src|\.github|\.agents)\/[\w./-]+\.(?:md|json|ya?ml))`/gu)) add(match[1]);
   return [...references].sort();
 }
 

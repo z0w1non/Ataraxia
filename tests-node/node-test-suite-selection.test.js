@@ -74,6 +74,20 @@ test('未知の変更は全件へ広げ、危険なパスや壊れた対応表�
   assert.throws(() => suiteSelection.selectNodeTestsForChanges({ ...options, catalog: {}, changedPaths: ['src/new-unknown.js'] }));
 });
 
+test('変更元の削除は対応表があっても全件へ戻し危険なパスは先に拒否する', () => {
+  const catalog = { schema_version: 1, suites: [
+    { id: 'all', roots: ['.'] }, { id: 'domain', roots: ['domain'], source_test_roots: [{ source: 'src/domain', tests: 'domain' }] },
+  ] };
+  const options = { catalog, repositoryRoot: process.cwd(), testFiles: ['domain/rule.test.js'] };
+  const selected = suiteSelection.selectNodeTestsForChanges({ ...options, changedPaths: ['src/domain/rule.js'], isPresent: () => false });
+  assert.equal(selected.fallback, true);
+  assert.deepEqual(selected.files, options.testFiles);
+  let checked = false;
+  assert.throws(() => suiteSelection.selectNodeTestsForChanges({ ...options, changedPaths: ['../outside.js'],
+    isPresent: () => { checked = true; return false; } }), /Unsafe/);
+  assert.equal(checked, false);
+});
+
 test('Windowsの引数長を抑えるためテストは作業ディレクトリからの相対パスで起動する', () => {
   assert.deepEqual(suiteSelection.buildNodeTestArguments(['electron/example.test.js', 'domain/example.test.js'], 'link case'),
     ['--test', '--test-reporter=tap', '--test-name-pattern=link case', 'tests-node/electron/example.test.js', 'tests-node/domain/example.test.js']);
