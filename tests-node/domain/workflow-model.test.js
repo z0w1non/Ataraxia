@@ -1,10 +1,81 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { replayWorkflowDecisions } from '../../src/domain/workflow-decision-replay.js';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+test('合成記録の再生は遷移と再計画を照合し欠測や改変を成功にしない', () => {
+  const workflow = { terminal_state: 'Complete', waiting_state: 'AwaitUser', replan_state: 'ReplanCore',
+    max_core_replans_per_query: 1, stages: [
+      { id: 'Core', role: 'core', default_next: 'Verify', allowed_next_stages: ['Verify'] },
+      { id: 'Verify', role: 'verifier', default_next: 'Report', allowed_next_stages: ['Report'] },
+      { id: 'Report', role: 'reporter' },
+    ] };
+  const steps = [
+    { stage_id: 'Core', status: 'complete', result: {}, expected_phase: 'Verify', expected_replan: false },
+    { stage_id: 'Verify', status: 'complete', result: { verified: false, replan_requested: true,
+      findings: ['不足'], evidence: ['観測'] }, expected_phase: 'Core', expected_replan: true },
+  ];
+  const initialState = { phase: 'Core', cycle: 0, history: [], results: {} };
+  const input = { schema_version: 1, max_workflow_roles: 4, workflow, initialState, steps };
+  const result = replayWorkflowDecisions(input);
+  assert.equal(result.matched, true);
+  assert.equal(result.status, 'incomplete');
+  assert.equal(result.final_phase, 'Core');
+  assert.deepEqual(initialState.history, []);
+  const tampered = structuredClone(input); tampered.steps[1].expected_phase = 'Report';
+  assert.equal(replayWorkflowDecisions(tampered).matched, false);
+  const missing = structuredClone(input); delete missing.steps[0].result;
+  assert.equal(replayWorkflowDecisions(missing).status, 'missing_evidence');
+  const unsafe = structuredClone(input); unsafe.workflow.stages[0].id = 'secret/path';
+  assert.equal(replayWorkflowDecisions(unsafe).status, 'missing_evidence');
+  const reordered = structuredClone(input); reordered.steps.reverse();
+  assert.equal(replayWorkflowDecisions(reordered).status, 'mismatch');
+  const cli = fileURLToPath(new URL('../../scripts/replay-workflow-decisions.js', import.meta.url));
+  const run = (value) => spawnSync(process.execPath, [cli, '--stdin'], {
+    input: JSON.stringify(value), encoding: 'utf8', timeout: 10000,
+  });
+  const matched = run(input);
+  assert.equal(matched.status, 2, matched.stderr);
+  assert.equal(JSON.parse(matched.stdout).status, 'incomplete');
+  assert.equal(JSON.parse(matched.stdout).verified, false);
+  assert.equal(run(tampered).status, 1);
+});
+
+test('合成記録は終了・失敗後の追加操作を拒否する', () => {
+  const workflow = { terminal_state: 'Complete', waiting_state: 'AwaitUser', replan_state: 'ReplanCore',
+    stages: [{ id: 'Report', role: 'reporter' }] };
+  const initialState = { phase: 'Report', cycle: 0, history: [], results: {} };
+  const step = { stage_id: 'Report', status: 'complete', result: {}, expected_phase: 'Complete', expected_replan: false };
+  const input = { schema_version: 1, max_workflow_roles: 1, workflow, initialState, steps: [step] };
+  assert.equal(replayWorkflowDecisions(input).status, 'complete');
+  assert.equal(replayWorkflowDecisions({ ...input, steps: [step, step] }).matched, false);
+  const failure = { ...step, status: 'failed', expected_phase: 'Report' };
+  assert.equal(replayWorkflowDecisions({ ...input, steps: [failure] }).status, 'failed');
+  assert.equal(replayWorkflowDecisions({ ...input, steps: [failure, step] }).matched, false);
+});
+
+test('合成記録のCore判断は実行時と同じ計画生成規則で再生する', () => {
+  const task = taskFixture();
+  const input = { schema_version: 1, max_workflow_roles: 4, task,
+    initialState: { phase: 'Core', cycle: 0, history: [], results: {} },
+    steps: [
+      { stage_id: 'Core', status: 'complete', core_request_id: 'a'.repeat(32),
+        result: { workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } },
+        expected_phase: 'Q1_Role01', expected_replan: false },
+      { stage_id: 'Q1_Role01', status: 'complete', result: {}, expected_phase: 'Q1_Report', expected_replan: false },
+      { stage_id: 'Q1_Report', status: 'complete', result: {}, expected_phase: 'Complete', expected_replan: false },
+    ] };
+  assert.equal(replayWorkflowDecisions(input).status, 'complete');
+  const invalid = structuredClone(input); delete invalid.steps[0].core_request_id;
+  assert.equal(replayWorkflowDecisions(invalid).matched, false);
+});
 import {
   getWorkflowStage,
   installDesignedWorkflow,
   nextWorkflowState,
   resolveWorkflowTransition,
+  shouldReplanAfterVerification,
 } from '../../src/domain/workflow-model.js';
 
 function taskFixture() {
@@ -186,7 +257,8 @@ test('resolves declared dynamic and conditional transitions without inventing a 
 });
 
 test('records results by stage ID, increments configured cycles, and ends after Reporter', () => {
-  const workflow = { terminal_state: 'Complete', waiting_state: 'AwaitUser', replan_state: 'ReplanCore' };
+  const workflow = { terminal_state: 'Complete', waiting_state: 'AwaitUser', replan_state: 'ReplanCore',
+    stages: [{ id: 'Q1_Report', role: 'reporter' }] };
   const state = { cycle: 2, phase: 'Q1_Role01', results: {}, history: [] };
   const firstStage = { id: 'Q1_Role01', role: 'improver', increment_cycle: true, default_next: 'Q1_Report', transitions: [{ next: 'Q1_Report' }] };
   const updated = nextWorkflowState(state, workflow, firstStage, { result: 'worked' });
@@ -198,4 +270,41 @@ test('records results by stage ID, increments configured cycles, and ends after 
   ] }, 'Q1_Report');
   assert.equal(reporterStage.role, 'reporter');
   assert.equal(nextWorkflowState(updated, workflow, reporterStage, { response_text: 'Done' }).phase, 'Complete');
+});
+
+test('静的遷移と既定遷移も許可先と定義済み段階に限定する', () => {
+  const workflow = { terminal_state: 'Complete', waiting_state: 'AwaitUser', replan_state: 'ReplanCore',
+    stages: [{ id: 'Review', role: 'reviewer' }] };
+  const stage = { id: 'Work', allowed_next_stages: ['Review', 'AwaitUser', 'Complete'] };
+  assert.equal(resolveWorkflowTransition(workflow, { ...stage, transitions: [{ next: 'Review' }] }, {}), 'Review');
+  assert.equal(resolveWorkflowTransition(workflow, { ...stage, default_next: 'AwaitUser' }, {}), 'AwaitUser');
+  assert.throws(() => resolveWorkflowTransition(workflow, { ...stage, transitions: [{ next: 'Complete' }],
+    allowed_next_stages: ['Review'] }, {}), /unmatched/i);
+  assert.throws(() => resolveWorkflowTransition(workflow, { id: 'Work', default_next: 'Missing' }, {}), /unknown stage/i);
+  assert.throws(() => resolveWorkflowTransition(workflow, { ...stage,
+    transitions: [{ field: 'ok', equals: true, next: 'Missing' }] }, { ok: true }), /unmatched/i);
+});
+
+test('条件遷移は欠落値や型の異なる値を一致とみなさない', () => {
+  const workflow = { terminal_state: 'Complete', waiting_state: 'AwaitUser', stages: [] };
+  const stage = { id: 'Review', allowed_next_stages: ['Complete', 'AwaitUser'], transitions: [
+    { field: 'approved', equals: true, next: 'Complete' },
+  ], default_next: 'AwaitUser' };
+  assert.equal(resolveWorkflowTransition(workflow, stage, { approved: true }), 'Complete');
+  assert.equal(resolveWorkflowTransition(workflow, stage, { approved: 'true' }), 'AwaitUser');
+  assert.equal(resolveWorkflowTransition(workflow, stage, {}), 'AwaitUser');
+});
+
+test('再計画は明示された新しい所見と残予算がある場合に限る', () => {
+  const workflow = { max_core_replans_per_query: 2 };
+  const result = { verified: false, replan_requested: true, findings: ['不足'], evidence: ['観測結果'] };
+  const state = { core_replans_this_query: 1, core_replan_history_start: 0,
+    history: [{ replan_trigger: true, result }] };
+  assert.equal(shouldReplanAfterVerification(state, workflow, result), false);
+  assert.equal(shouldReplanAfterVerification({ ...state, core_replan_history_start: 1 }, workflow, result), true);
+  assert.equal(shouldReplanAfterVerification({ ...state, core_replans_this_query: 2 }, workflow,
+    { ...result, findings: ['別の不足'] }), false);
+  assert.equal(shouldReplanAfterVerification({ history: [] }, workflow, { ...result, replan_requested: false }), false);
+  assert.equal(shouldReplanAfterVerification({ history: [] }, workflow, { ...result, findings: [] }), false);
+  assert.equal(shouldReplanAfterVerification({ history: [] }, workflow, { ...result, evidence: [] }), false);
 });

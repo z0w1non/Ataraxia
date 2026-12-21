@@ -99,8 +99,14 @@ function createMemoryProjectDependencies() {
 test('複数のProject Storeは設定の読取から保存まで同じ排他を保持する', async () => {
   const dependencies = createMemoryProjectDependencies();
   let tail = Promise.resolve();
+  let entered, releaseMutation, requestedSecond;
+  const mutationEntered = new Promise((resolve) => { entered = resolve; });
+  const mutationReleased = new Promise((resolve) => { releaseMutation = resolve; });
+  const secondRequested = new Promise((resolve) => { requestedSecond = resolve; });
+  let requests = 0;
   const events = [];
   const acquireProjectMutationLock = async () => {
+    if (++requests === 2) requestedSecond();
     const prior = tail;
     let unlock;
     tail = new Promise((resolve) => { unlock = resolve; });
@@ -110,13 +116,16 @@ test('複数のProject Storeは設定の読取から保存まで同じ排他を�
   };
   const first = createProjectStore({ root: '/data/projects', ...dependencies, acquireProjectMutationLock });
   const second = createProjectStore({ root: '/data/projects', ...dependencies, acquireProjectMutationLock });
-  await Promise.all([
-    first.mutatePromptVersionMetadata('Beta', async (value) => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+  const firstMutation = first.mutatePromptVersionMetadata('Beta', async (value) => {
+      entered();
+      await mutationReleased;
       return { ...value, common_prompt: 'retained' };
-    }),
-    second.setProjectQuickRequests('Beta', []),
-  ]);
+    });
+  await mutationEntered;
+  const secondMutation = second.setProjectQuickRequests('Beta', []);
+  await secondRequested;
+  releaseMutation();
+  await Promise.all([firstMutation, secondMutation]);
   assert.deepEqual(events, ['lock', 'release', 'lock', 'release']);
   assert.equal(dependencies.projectSettings.get('/data/projects/Beta/project.json').common_prompt, 'retained');
   assert.deepEqual(dependencies.projectSettings.get('/data/projects/Beta/project.json').quick_requests, []);

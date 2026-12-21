@@ -5,6 +5,17 @@ import path from 'node:path';
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
 
+test('検証段階の案内は必須コマンドと失敗時の境界を保持する', async () => {
+  const guide = await read('tests-node/EVIDENCE_RETENTION.md');
+  const scripts = JSON.parse(await read('package.json')).scripts;
+  for (const command of ['test:all', 'test:all:links', 'test:ui', 'package:desktop', 'smoke:packaged-electron']) {
+    assert.ok(guide.includes('npm run ' + command) && typeof scripts[command] === 'string', command);
+  }
+  for (const boundary of ['依存を確定できない', '必須の最終検証を省略しない', '実行主体や接続先', '非表示検証で代替しない']) {
+    assert.ok(guide.includes(boundary), boundary);
+  }
+});
+
 function verificationContractIssues(guide, scripts) {
   const stages = guide.split(/\r?\n/u).filter((line) => /^\| (通常検証|GUI検証|配布ビルド|配布スモーク) \|/u.test(line));
   const expected = [['通常検証', 'test:all'], ['GUI検証', 'test:ui'],
@@ -45,7 +56,10 @@ test('配布検証の段階と権限境界を条件別に案内する', async ()
   assert.match(verification, /独立した.*一時/u);
   for (const boundary of ['require_escalated', 'loopback', '対話', '拒否']) assert.ok(verification.includes(boundary), boundary);
   for (const boundary of ['依存', '終了コード', '環境', '再実行']) assert.ok(resume.includes(boundary), boundary);
-  assert.match(agents, /ataraxia-gui[\s\S]*ataraxia-docs[\s\S]*複合例/u);
+  for (const skill of ['ataraxia-gui', 'ataraxia-verify', 'ataraxia-docs', 'ataraxia-resume']) {
+    assert.ok(agents.split(/\r?\n/u).some((line) => line.startsWith('| ') && line.includes('.agents/skills/' + skill + '/SKILL.md')), skill);
+  }
+  assert.ok(agents.includes('共通手順は一度だけ実施する'));
 });
 
 test('検証指示の欠落と順序の誤りを検出する', async () => {

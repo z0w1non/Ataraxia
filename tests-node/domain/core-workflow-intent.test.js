@@ -1,10 +1,11 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { assertCoreWorkflowMatchesRequest, getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
 
 const benchmark = JSON.parse((await readFile(new URL('../../tests/data/core-workflow-benchmark.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
-const roleContracts = JSON.parse((await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+const roleContracts = JSON.parse((await readConfigurationSection('role_contracts')).replace(/^\uFEFF/u, ''));
 const systemRoles = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
 const availableRoles = roleContracts.generic_agent.roles.map(({ id }) => id).filter((id) => !systemRoles.has(id));
 const previousSuiteCases = [

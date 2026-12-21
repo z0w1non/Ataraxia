@@ -7,12 +7,16 @@ test('コードコピー検査は対象回答のボタンを押し、完了通�
   let clicked = false;
   const session = { dataset: { sessionId: 's' }, getAttribute: () => 'true' };
   const report = { textContent: '合成GUIスモークの最終回答' };
-  const button = { closest: () => report, click: () => { clicked = true; } };
+  const button = { disabled: false, closest: () => report, click: () => {
+    clicked = true;
+    button.disabled = true;
+    queueMicrotask(() => { button.disabled = false; });
+  } };
   const row = { dataset: { projectName: 'p' }, querySelectorAll: () => [session] };
   const document = {
     querySelectorAll: (selector) => selector.includes('project-list') ? [row] : [button],
     querySelector: (selector) => selector.includes('assistant_report') ? report
-      : selector === '#conversation-entries' ? report : { textContent: clicked ? 'コードブロックを1件コピー' : '' },
+      : selector === '#conversation-entries' ? report : { textContent: clicked ? 'Copied' : '' },
   };
   const result = await inspectCodeCopy('p', 's', { document });
   assert.equal(clicked, true);

@@ -6,12 +6,37 @@ export function findFailedGuiSmokeChecks(checks) {
   }).map(([name]) => name);
 }
 
+export function createGuiSmokeOperationMeasurements(now = () => performance.now()) {
+  const entries = new Map();
+  return {
+    async measure(stage, operation) {
+      if (!['ipc-handler', 'accessibility-tree', 'page-capture'].includes(stage) || typeof operation !== 'function') {
+        throw new TypeError('GUI操作の測定指定が不正です。');
+      }
+      const started = now();
+      let failed = false;
+      try { return await operation(); }
+      catch (error) { failed = true; throw error; }
+      finally {
+        const entry = entries.get(stage) ?? { stage, count: 0, failed: 0, elapsed_ms: 0 };
+        entry.count++;
+        if (failed) entry.failed++;
+        entry.elapsed_ms += Math.round(now() - started);
+        entries.set(stage, entry);
+      }
+    },
+    snapshot() { return [...entries.values()].map((entry) => ({ ...entry })); },
+  };
+}
+
 const stages = Object.freeze({
-  settings: ['settings-search', 'display-settings', 'configuration', 'settings-drawers', 'settings-navigation',
-    'command-policy', 'model-parameters', 'model-presets', 'model-preset-import', 'model-profiles'],
+  // 検索は画面を開く準備、開示とナビゲーションは全タブ共通の検査として最後に実行する。
+  settings: ['settings-search', 'display-settings', 'configuration', 'model-profiles', 'model-parameters',
+    'model-presets', 'model-preset-import', 'command-policy', 'settings-drawers', 'settings-navigation'],
   project: ['create-project', 'create-session', 'project-accordion', 'project-duplicate', 'project-rename', 'project-delete'],
   conversation: ['create-project', 'create-session', 'conversation-exchange', 'conversation-branch'],
   media: ['create-project', 'create-session', 'media-tools'],
+  knowledge: ['create-project', 'knowledge-notes'],
 });
 
 export function createGuiSmokeMeasurements(sample = () => {

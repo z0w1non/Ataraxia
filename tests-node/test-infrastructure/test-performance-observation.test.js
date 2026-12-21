@@ -4,10 +4,48 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, readdir, rmdir, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { writePerformanceRecord, readPerformanceRecords } from './test-performance-store.js';
+import { writePerformanceRecord, readPerformanceRecords, summarizeResourceObservation } from './test-performance-store.js';
 import performanceReporter, { createSlowCaseIdentifier } from './node-test-performance-reporter.js';
 import { summarizeTapFailures } from '../tap-failure-summary.js';
-import { summarizeDurations, systemBusyFraction, assessPerformanceHistory, summarizeCaseEvents, extractGuiPerformance, extractGuiDetailPerformance, extractSharedHoverTiming, extractSharedHoverCounts, buildPerformanceReport, createTestPhaseRecorder } from './test-performance-observation.js';
+import { summarizeDurations, systemBusyFraction, assessPerformanceHistory, summarizeCaseEvents, extractGuiPerformance, extractGuiDetailPerformance, extractSharedHoverTiming, extractSharedHoverCounts, buildPerformanceReport, createTestPhaseRecorder, extractGuiOperationTimings } from './test-performance-observation.js';
+
+test('GUI操作時間は許可した段階の件数と失敗だけを抽出する', () => {
+  const operationTimings = [{ stage: 'ipc-handler', count: 3, failed: 1, elapsed_ms: 12, text: '秘密' },
+    { stage: 'unknown', count: 1, failed: 0, elapsed_ms: 1 },
+    { stage: 'accessibility-tree', count: 1, failed: 2, elapsed_ms: 1 },
+    { stage: 'page-capture', count: 1, failed: 0, elapsed_ms: 2 }];
+  assert.deepEqual(extractGuiOperationTimings('ATARAXIA_HIDDEN_UI_RESULT:' + JSON.stringify({ operationTimings })),
+    [{ stage: 'ipc-handler', count: 3, failed: 1, elapsed_ms: 12 }, { stage: 'page-capture', count: 1, failed: 0, elapsed_ms: 2 }]);
+  assert.deepEqual(extractGuiOperationTimings('invalid'), []);
+});
+
+test('共有ホバーの同一DOM再観測数は総件数と一致するときだけ記録する', () => {
+  const entry = { measured: 3, changed: [], restored: true, identityCounts: { unique: 2, repeated: 1 } };
+  assert.deepEqual(extractSharedHoverCounts({ sharedHoverLayouts: { projects: entry } }).projects.identity_counts,
+    { unique: 2, repeated: 1 });
+  assert.equal(extractSharedHoverCounts({ sharedHoverLayouts: { projects: { ...entry,
+    identityCounts: { unique: 8, repeated: 1 } } } }).projects.identity_counts, null);
+});
+
+test('共有ホバーの代表候補と見逃しは有効な比較件数だけを記録する', () => {
+  const entry = { measured: 4, changed: [{ controlIndex: 2 }], restored: true,
+    representative: { selected: 2, missed: 1, matched: false } };
+  const read = (representative) => extractSharedHoverCounts({ sharedHoverLayouts: { projects: { ...entry, representative } } }).projects;
+  assert.deepEqual(read(entry.representative).representative, entry.representative);
+  assert.equal(read({ selected: 5, missed: 0, matched: true }).representative, null);
+  assert.equal(read({ selected: 2, missed: 1, matched: true }).representative, null);
+  assert.equal(read({ selected: 2, missed: 2, matched: false }).representative, null);
+});
+
+test('資源観測は親プロセスの差分とシステムの端点を区別し欠測を保持する', () => {
+  const before = { cpu: { user: 10, system: 4 }, io: { read: 2, write: 3 }, rss: 100, free_memory: 900 };
+  const after = { cpu: { user: 30, system: 7 }, io: { read: 4, write: 3 }, rss: 120, free_memory: 800 };
+  assert.deepEqual(summarizeResourceObservation(before, after), { parent_cpu_us: 23, parent_fs_reads: 2,
+    parent_fs_writes: 0, parent_rss_start_bytes: 100, parent_rss_end_bytes: 120,
+    system_free_start_bytes: 900, system_free_end_bytes: 800 });
+  assert.equal(summarizeResourceObservation(before, { ...after, io: null }).parent_fs_reads, null);
+  assert.equal(summarizeResourceObservation(before, { ...after, cpu: { user: 1, system: 0 } }).parent_cpu_us, null);
+});
 
 test('GUI詳細記録は成功と失敗の両方から許可された数値と段階だけを抽出する', () => {
   const details = [{ parent: 'conversation', stage: 'paging', elapsed_ms: 12, cpu_us: 3, rss_bytes: 99, text: '秘密' },
@@ -18,6 +56,16 @@ test('GUI詳細記録は成功と失敗の両方から許可された数値と�
   assert.deepEqual(extractGuiDetailPerformance('ATARAXIA_HIDDEN_UI_DETAILS:{bad'), []);
 });
 import { parseWindowsResourceProfile, summarizeResourceProfiles, resourceProfileFingerprint } from './windows-resource-profile.js';
+import { testEvidenceFingerprint } from './test-performance-observation.js';
+
+test('検証証拠の指紋は入力内容・名前・削除を識別し順序に依存しない', () => {
+  const inputs = [['tests-node/a.test.js', 'one'], ['package.json', 'two']];
+  assert.equal(testEvidenceFingerprint(inputs), testEvidenceFingerprint(inputs.toReversed()));
+  assert.notEqual(testEvidenceFingerprint(inputs), testEvidenceFingerprint(inputs.slice(1)));
+  assert.notEqual(testEvidenceFingerprint(inputs), testEvidenceFingerprint([inputs[0], ['package.json', 'changed']]));
+  assert.notEqual(testEvidenceFingerprint(inputs), testEvidenceFingerprint([inputs[0], ['other.json', 'two']]));
+  assert.throws(() => testEvidenceFingerprint([inputs[0], inputs[0]]), TypeError);
+});
 
 test('資源計測の指紋は静的資産の変更と削除を識別し順序に依存しない', () => {
   const entries = [['configs/a.json', Buffer.from('a')], ['assets/b.svg', Buffer.from('b')]];
@@ -252,4 +300,17 @@ test('ホバー対象数は欠測とゼロを区別し表示名を保存しな�
     dialogs: { measured: 0, changed: 0, restored: true, visited: 0 },
     menus: { measured: 7, changed: 1, restored: false, visited: 3 } });
   assert.equal(extractSharedHoverCounts(null), null);
+});
+
+test('メニュー種別の監査数を保存し不整合や未知の種別を欠測にする', () => {
+  const menus = { measured: 7, visited: 2, changed: [], restored: true,
+    byKind: { 'session-menu': { menus: 1, controls: 4, missing_controls: 0 },
+      'session-export': { menus: 1, controls: 3, missing_controls: 0 } } };
+  const read = () => extractSharedHoverCounts({ sharedHoverLayouts: { menus } }).menus.by_kind;
+  assert.deepEqual(read(), { 'session-menu': { menus: 1, controls: 4 }, 'session-export': { menus: 1, controls: 3 } });
+  menus.byKind['session-export'].controls = 2;
+  assert.equal(read(), null);
+  menus.byKind['session-export'].controls = 3;
+  menus.byKind.private = { menus: 0, controls: 0, missing_controls: 0 };
+  assert.equal(read(), null);
 });

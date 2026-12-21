@@ -437,11 +437,14 @@ test('英語locale画面で表示中の操作要素を実操作し未操作を�
   }
   assert.ok(localeFlow.includes('inspectEmojiPickerOperations.toString()')
     && localeFlow.includes('Faces and emotion|Hands and actions|Symbols and status|Nature|Food and drink|Tools and work')
-    && localeFlow.includes("const localeConversationEntryCount = document.querySelectorAll('#conversation-entries > li').length;")
-    && localeFlow.includes("length === localeConversationEntryCount")
+    && localeFlow.includes('const localeRequestCount =')
+    && localeFlow.includes('length === localeRequestCount')
     && localeFlow.includes('localeEmojiTextInserted') && localeFlow.includes('localeEmojiCaretRestored')
-    && localeFlow.includes('emptyConversationRejected'),
-  'English localeで絵文字選択と空Composer送信拒否を実操作してください');
+    && localeFlow.includes('emptyConversationAllowed')
+    && localeFlow.includes('emptyConversationCompleted')
+    && localeFlow.includes("document.querySelector('#prompt-inspection-open')?.click()")
+    && localeFlow.includes('localeComposer.checkValidity()'),
+  '英語表示で絵文字選択と空の依頼を送信できる状態を確認してください');
   assert.ok(localeFlow.includes("const sideChatSessionSelect = [...document.querySelectorAll('#project-list [data-session-select]')]"),
     'Side chatの開始前に英語Rendererで対象Sessionを実際に選択してください');
   assert.ok(localeFlow.includes('const sideChatSessionId = sideChatSessionSelect?.dataset.sessionId;')

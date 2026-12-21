@@ -1,6 +1,7 @@
 import { validateMcpServerCatalog } from './mcp-server.js';
 import { validateOpenApiServerCatalog } from './openapi.js';
 import { isManagedKoboldCppFlag } from './koboldcpp-launch.js';
+import { validateWorkflowBudgetSettings } from './workflow-request-budget.js';
 
 function record(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 function fail(message) { throw new TypeError(message); }
@@ -22,6 +23,8 @@ function matchesSeedShape(seed, value, prefix = 'settings') {
 }
 
 function validateConfig(value, validateParameters) {
+  try { if (value.workflow_budget !== undefined) validateWorkflowBudgetSettings(value.workflow_budget); }
+  catch { return false; }
   if (value.api_type !== 'koboldcpp' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value.project_name)
       || typeof value.interface_language !== 'string' || !value.interface_language.trim()
       || typeof value.user_output_language !== 'string' || !value.user_output_language.trim()) return false;
@@ -32,10 +35,15 @@ function validateConfig(value, validateParameters) {
       || !record(value.gui) || !['system', 'light', 'dark'].includes(value.gui.theme)
       || !Number.isSafeInteger(value.gui.font_scale) || value.gui.font_scale < 80 || value.gui.font_scale > 140 || value.gui.font_scale % 10 !== 0
       || !Number.isSafeInteger(value.gui.conversation_width) || value.gui.conversation_width < 25 || value.gui.conversation_width > 100 || value.gui.conversation_width % 5 !== 0
+      || (value.gui.roleplay_icon_size !== undefined && (!Number.isSafeInteger(value.gui.roleplay_icon_size)
+        || value.gui.roleplay_icon_size < 24 || value.gui.roleplay_icon_size > 128 || value.gui.roleplay_icon_size % 8 !== 0))
       || typeof value.gui.reduce_motion !== 'boolean' || typeof value.gui.auto_scroll !== 'boolean'
       || typeof value.gui.background_image !== 'string' || !/^(?:[a-f0-9]{64})?$/u.test(value.gui.background_image)
       || !Array.isArray(value.gui.background_folders) || value.gui.background_folders.length > 32
       || !value.gui.background_folders.every((folder) => typeof folder === 'string' && folder.length > 0 && folder.length <= 4096)
+      || !Number.isSafeInteger(value.gui.panel_opacity) || value.gui.panel_opacity < 0 || value.gui.panel_opacity > 100
+      || !Number.isSafeInteger(value.gui.panel_blur) || value.gui.panel_blur < 0 || value.gui.panel_blur > 30
+      || typeof value.gui.panel_blur_disabled !== 'boolean'
       || !record(value.gui) || !Number.isSafeInteger(value.gui.recent_sessions_max)
       || value.gui.recent_sessions_max < 0) return false;
   const compression = value.context_compression;
@@ -61,8 +69,13 @@ function validateKoboldSettings(value, validateParameters) {
       || typeof server.protocol !== 'string' || !server.protocol.trim()
       || !Array.isArray(server.input_media_types)
       || server.input_media_types.some((type) => !['image', 'audio'].includes(type))) return false;
-  if (!record(paths) || ['install_directory', 'model_directory', 'model_file', 'transcription_model_file',
+  if (!record(paths) || ['install_directory', 'model_file', 'transcription_model_file',
     'embedding_model_file', 'executable'].some((name) => typeof paths[name] !== 'string')) return false;
+  for (const key of ['model_directories', 'transcription_model_directories', 'embedding_model_directories']) {
+    if (Object.hasOwn(paths, key) && (!Array.isArray(paths[key]) || paths[key].length > 64
+        || paths[key].some((directory) => typeof directory !== 'string' || !directory.trim())
+        || new Set(paths[key]).size !== paths[key].length)) return false;
+  }
   if (!Array.isArray(startupParameters) || startupParameters.some((item) => !record(item)
       || typeof item.name !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]*$/u.test(item.name)
       || isManagedKoboldCppFlag(item.name)

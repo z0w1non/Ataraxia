@@ -83,3 +83,58 @@ test('discards all generated results when the source candidate changes during pa
     selectedProfileIds: ['local-a', 'local-b'] }), (error) => error.code === 'MODEL_COMPARISON_SOURCE_STALE');
   assert.equal(reads, 2);
 });
+
+test('最終の会話読取り中に取消された比較は保存せず実行枠を解放する', async () => {
+  const controller = new AbortController();
+  const activeSessionRegistry = new Set();
+  let reads = 0, finalized = false, release, reading;
+  const entered = new Promise((resolve) => { reading = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  const app = createModelComparisonApplication({
+    now: () => 0, hashText: hashUtf8Sha256, activeSessionRegistry,
+    getConversation: async () => {
+      if (++reads === 2) { reading(); await gate; }
+      return structuredClone(conversation);
+    },
+    getSettings: async () => ({ connection_profiles: profiles, active_connection_profile_id: 'local-a' }),
+    runProfile: async () => ({ choices: [{ finish_reason: 'stop', message: { content: 'Answer' } }] }),
+  });
+  const pending = app.compare({ projectName: 'Sample', sessionId: 'session-a', entryIndex: 0,
+    requestId: 'request-a', requestText: 'Request', sourceCandidateId: 'candidate-a',
+    selectedProfileIds: ['local-a', 'local-b'], signal: controller.signal }, {
+    finalize: async () => { finalized = true; },
+  });
+  await entered;
+  controller.abort();
+  release();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(finalized, false);
+  assert.equal(activeSessionRegistry.size, 0);
+});
+
+test('会話または設定の読取り中に取消された比較は後続ポートを呼ばない', async () => {
+  for (const stage of ['conversation', 'settings']) {
+    const controller = new AbortController();
+    const calls = [];
+    const registry = new Set();
+    const app = createModelComparisonApplication({
+      now: () => 0, hashText: hashUtf8Sha256, activeSessionRegistry: registry,
+      getConversation: async () => {
+        calls.push('conversation');
+        if (stage === 'conversation') controller.abort();
+        return structuredClone(conversation);
+      },
+      getSettings: async () => {
+        calls.push('settings');
+        if (stage === 'settings') controller.abort();
+        return { connection_profiles: profiles, active_connection_profile_id: 'local-a' };
+      },
+      runProfile: async () => { calls.push('profile'); return {}; },
+    });
+    await assert.rejects(app.compare({ projectName: 'Sample', sessionId: 'session-a', entryIndex: 0,
+      requestId: 'request-a', requestText: 'Request', sourceCandidateId: 'candidate-a',
+      selectedProfileIds: ['local-a', 'local-b'], signal: controller.signal }), { name: 'AbortError' });
+    assert.deepEqual(calls, stage === 'conversation' ? ['conversation'] : ['conversation', 'settings']);
+    assert.equal(registry.size, 0);
+  }
+});

@@ -62,9 +62,10 @@ export function createChromiumMicrophoneAdapter({
     return finalizePromise;
   }
 
-  async function start({ onLimit } = {}) {
+  async function start({ onLimit, onFirstSample } = {}) {
     if (recording || starting || finalizePromise) throw new TypeError('Microphone recording is already active or awaiting retrieval.');
     if (onLimit !== undefined && typeof onLimit !== 'function') throw new TypeError('Maximum-duration callback must be a function.');
+    if (onFirstSample !== undefined && typeof onFirstSample !== 'function') throw new TypeError('First-sample callback must be a function.');
     chunks = []; sampleCount = 0; finalizePromise = undefined; currentOnLimit = onLimit;
     starting = true;
     try {
@@ -80,7 +81,9 @@ export function createChromiumMicrophoneAdapter({
         const available = maximumSamples - sampleCount;
         if (available <= 0) { void stopForLimit(); return; }
         const chunk = new Float32Array(input.subarray(0, available));
+        const firstSample = sampleCount === 0 && chunk.length > 0;
         chunks.push(chunk); sampleCount += chunk.length;
+        if (firstSample) { try { onFirstSample?.(); } catch { /* 通知失敗で録音を停止しない。 */ } }
         if (chunk.length < input.length || sampleCount >= maximumSamples) void stopForLimit();
       };
       source.connect(processor);

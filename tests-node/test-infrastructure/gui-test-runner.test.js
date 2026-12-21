@@ -1,7 +1,86 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runGuiTestCommands, selectGuiSmokeFeatures, orderGuiSuitesForFeedback } from './gui-test-runner.js';
+import { runGuiTestCommands, selectGuiSmokeFeatures, selectGuiChangeImpact, orderGuiSuitesForFeedback, parseGuiTestArguments } from './gui-test-runner.js';
 import { summarizeTestFileTimings } from './node-test-timing-reporter.js';
+
+test('非GUIと確認できた変更だけElectron検証を省略する', () => {
+  assert.equal(selectGuiChangeImpact(['docs/DEVELOPMENT_PLAN.md']).kind, 'none');
+  const sources = new Map([['scripts/development-progress.js', ''], ['src/domain/core-workflow-benchmark.js', '']]);
+  assert.equal(selectGuiChangeImpact(['scripts/development-progress.js', 'src/domain/core-workflow-benchmark.js'], { sources }).kind, 'none');
+  assert.equal(selectGuiChangeImpact(['docs/DEVELOPMENT_PLAN.md', 'src/electron/main.js']).kind, 'unknown');
+  assert.equal(selectGuiChangeImpact(['src/domain/session-summary.js']).kind, 'unknown');
+  assert.equal(selectGuiChangeImpact(['src/domain/core-workflow-benchmark.js'], { deletedPaths: ['src/domain/core-workflow-benchmark.js'] }).kind, 'unknown');
+  assert.equal(selectGuiChangeImpact([]).kind, 'unknown');
+  assert.equal(selectGuiChangeImpact(['../docs/example.md']).kind, 'unknown');
+  const calls = [];
+  assert.equal(runGuiTestCommands(['gui-a'], (args) => { calls.push(args); return { status: 0 }; },
+    { impact: 'none' }), 0);
+  assert.deepEqual(calls, []);
+});
+
+test('非GUI登録済みでもGUIから間接参照されれば省略しない', () => {
+  const sources = new Map([
+    ['src/domain/core-workflow-benchmark.js', 'export const value = 1;'],
+    ['src/application/bridge.js', "import { value } from '../domain/core-workflow-benchmark.js';"],
+    ['src/electron/main.js', "import '../application/bridge.js';"],
+  ]);
+  assert.equal(selectGuiChangeImpact(['src/domain/core-workflow-benchmark.js'], { sources }).kind, 'unknown');
+  sources.delete('src/electron/main.js');
+  assert.equal(selectGuiChangeImpact(['src/domain/core-workflow-benchmark.js'], { sources }).kind, 'unknown');
+  sources.delete('src/application/bridge.js');
+  assert.equal(selectGuiChangeImpact(['src/domain/core-workflow-benchmark.js'], { sources }).kind, 'none');
+});
+
+test('未登録のDomain・開発用資料・単体テストも依存を確認して分類する', () => {
+  const sources = new Map([
+    ['src/domain/new-calculation.js', 'export const value = 1;'],
+    ['src/domain/derived-calculation.js', "import { value } from './new-calculation.js';"],
+    ['scripts/evaluate-new.js', "import '../src/domain/derived-calculation.js';"],
+    ['tests-node/domain/new-calculation.test.js', "import '../../src/domain/new-calculation.js';"],
+  ]);
+  for (const file of ['src/domain/new-calculation.js', 'scripts/evaluate-new.js', 'tests-node/domain/new-calculation.test.js']) {
+    assert.equal(selectGuiChangeImpact([file], { sources }).kind, 'none', file);
+  }
+  sources.set('src/electron/main.js', "import '../domain/derived-calculation.js';");
+  assert.equal(selectGuiChangeImpact(['src/domain/new-calculation.js'], { sources }).kind, 'unknown');
+  sources.set('src/application/dynamic.js', ['export const load = (name) => ', 'import', '(name);'].join(''));
+  assert.equal(selectGuiChangeImpact(['scripts/evaluate-new.js'], { sources }).kind, 'unknown');
+});
+
+test('明示変更パスは作業ツリー全体の変更選択と区別する', () => {
+  assert.deepEqual(parseGuiTestArguments(['--changed-path', 'src/electron/gui-smoke-media.js']),
+    { changed: true, paths: ['src/electron/gui-smoke-media.js'], prioritize: false });
+  assert.deepEqual(parseGuiTestArguments(['--changed', '--prioritize']), { changed: true, paths: [], prioritize: true });
+  assert.deepEqual(parseGuiTestArguments(['--changed', '--changed-path', 'a']), { changed: true, paths: ['a'], prioritize: false });
+  for (const args of [['--changed-path'], ['--unknown']]) {
+    assert.throws(() => parseGuiTestArguments(args));
+  }
+});
+
+test('GUIの通常テストを一括実行しても失敗時は非表示検証を開始しない', () => {
+  const calls = [];
+  const code = runGuiTestCommands(['gui-a', 'gui-b'], (args) => {
+    calls.push(args);
+    return { status: args[0].includes('prune-evidence') ? 0 : 1 };
+  }, { combined: true });
+  assert.equal(code, 1);
+  assert.deepEqual(calls, [['tests-node/run-test-and-prune.js', '--suite', 'gui-combined', '--partition', 'regular', '--defer-prune'],
+    ['tests-node/prune-evidence.js', '--apply']]);
+});
+
+test('監査済み機能の変更では逆依存テストと該当GUIだけを実行する', () => {
+  const calls = [];
+  const paths = ['src/electron/gui-smoke-media.js'];
+  const code = runGuiTestCommands(['gui-a', 'gui-b'], (args) => {
+    calls.push(args);
+    return { status: 0 };
+  }, { combined: true, features: ['media'], changedPaths: paths });
+  assert.equal(code, 0);
+  assert.deepEqual(calls, [
+    ['tests-node/run-test-and-prune.js', '--changed-path', paths[0], '--defer-prune'],
+    ['tests-node/run-electron-hidden-ui-smoke.js', 'media'], ['tests-node/prune-evidence.js', '--apply'],
+  ]);
+});
 
 test('開発時の逐次実行は比較可能な失敗履歴を優先し欠測時は元の順序を保つ', () => {
   const environment = { mode: 'explicit', node: 'v22', platform: 'win32' };
@@ -52,6 +131,17 @@ test('GUI実行の段階と整理の時間を個別に通知する', () => {
   assert.deepEqual(measurements.map(({ stage, elapsed_ms }) => [stage, elapsed_ms]), [
     ['gui-a', 5], ['hidden-ui', 5], ['evidence-prune', 5],
   ]);
+});
+
+test('GUI段階の終了状態と期限切れを本文なしで通知する', () => {
+  const measurements = [];
+  assert.throws(() => runGuiTestCommands(['gui-a'], (args) => args[0].includes('prune-evidence')
+    ? { status: 0 } : { status: null, error: { code: 'ETIMEDOUT', message: 'private' } },
+  { onMeasurement: (entry) => measurements.push(entry) }));
+  assert.equal(measurements[0].outcome, 'timeout');
+  assert.equal(measurements[0].exit_code, null);
+  assert.equal(measurements[1].outcome, 'passed');
+  assert.doesNotMatch(JSON.stringify(measurements), /private/u);
 });
 
 test('ファイル時間はファイル単位の集計だけを使い失敗を保持する', () => {

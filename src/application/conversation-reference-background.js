@@ -89,14 +89,17 @@ export function createConversationReferenceBackground({ getConversation, getSett
     signal.throwIfAborted();
     if (!latest) { status(identity, 'cancelled'); return; }
     if (latestSettings?.reference_enabled === false) { status(identity, 'disabled'); return; }
-    if (await profileIdentity(latestProfile) !== profileHash
+    const latestProfileHash = await profileIdentity(latestProfile);
+    signal.throwIfAborted();
+    if (latestProfileHash !== profileHash
         || buildConversationReferenceSource(latest, hashText).fingerprint !== source.fingerprint) {
       pending.set(keyOf(identity), identity);
       if (force) forced.add(keyOf(identity));
       status(identity, 'queued');
       return;
     }
-    if (!unchanged) await store.write(identity, { version: 1, fingerprint: source.fingerprint, profile_hash: profileHash, chunks });
+    signal.throwIfAborted();
+    if (!unchanged) await store.write(identity, { version: 1, fingerprint: source.fingerprint, profile_hash: profileHash, chunks }, { signal });
     signal.throwIfAborted();
     status(identity, 'complete');
   }
@@ -278,7 +281,7 @@ export function observeConversationReferenceChanges(store, getBackground) {
   if (!store || typeof getBackground !== 'function') throw new TypeError('Conversation observation requires a store and background port.');
   const observed = { ...store };
   const mutations = ['restoreConversation', 'addRequest', 'submitRequest', 'updateTurnStatus', 'updateRequestStatus',
-    'setCandidateFavorite', 'setCandidateSnapshot', 'selectImportedCandidate', 'setEntryVisibility', 'setUserQuery',
+    'setCandidateFavorite', 'setCandidateSnapshot', 'selectImportedCandidate', 'setEntryVisibility', 'setUserQuery', 'setAnswer', 'deleteEntry',
     'addAssistantReport', 'addRefinedCandidate', 'addComparedCandidate'];
   for (const name of ['getConversation', ...mutations]) {
     if (typeof store[name] !== 'function') continue;

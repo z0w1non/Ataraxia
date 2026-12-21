@@ -24,13 +24,13 @@ test('全てのnative dialogは共有surface・枠線・余白・scrimを引き�
   const base = styles.match(/(?:^|\n)dialog\.ui-dialog\s*\{([^}]*)\}/u)?.[1] ?? '';
   assert.match(base, /box-sizing:\s*border-box/u);
   assert.match(base, /padding:\s*var\(--control-dialog-padding\)/u);
-  assert.match(base, /border-radius:\s*0\.75rem/u);
+  assert.match(base, /border-radius:\s*var\(--panel-radius\)/u);
   assert.match(base, /background:\s*var\(--surface/u);
   assert.match(base, /color:\s*var\(--primary-text/u);
   assert.match(base, /font:\s*inherit/u);
   assert.match(styles, /(?:^|\n)dialog\.ui-dialog::backdrop\s*\{[^}]*background:\s*var\(--dialog-backdrop/u,
     '全dialogへ同じ背景scrimを適用してください');
-  assert.equal([...html.matchAll(/<dialog\b/giu)].length, 49,
+  assert.equal([...html.matchAll(/<dialog\b/giu)].length, 50,
     '固定dialogの全件に共通基底が継承される状態を監査してください');
 });
 

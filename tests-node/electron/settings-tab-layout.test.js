@@ -27,7 +27,7 @@ test('テーマ配置検査は描画フレーム待ちをせず実レイアウ�
   }
 });
 
-const pages = ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
+const pages = ['display', 'background', 'roleplay', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
 const sample = () => ({ restored: true, pages: pages.map((id) => ({ id, selected: true,
   textOverlaps: [], controls: [{ id: id + '-control', reachable: true, overlaps: [] }] })) });
 

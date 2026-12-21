@@ -1,4 +1,6 @@
 import { resolveKoboldCppModelFile } from '../domain/koboldcpp-model-file.js';
+import { modelDirectoryKinds, getModelDirectoryKind, validateModelDirectories, isModelInsideDirectory,
+  resolveConfiguredModelPath } from '../domain/koboldcpp-model-directories.js';
 import { validateModelRequestParameters } from '../domain/model-request-parameters.js';
 
 export { validateModelRequestParameters };
@@ -97,7 +99,8 @@ function normalizeProfile(profile) {
 }
 
 export function createModelSettingsApplication({ settings, resolveCompletionConfig, saveSettings, createId, diagnoseProfile, chooseModelFile,
-  inspectModelFile, resolveModelDirectory, listModelFiles, pathApi, pathsEqual, onEmbeddingProfileChanged } = {}) {
+  inspectModelFile, resolveModelDirectory, listModelFiles, chooseModelDirectory, inspectModelDirectory,
+  pathApi, pathsEqual, onEmbeddingProfileChanged } = {}) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)
       || typeof resolveCompletionConfig !== 'function'
       || !pathApi || typeof pathApi.resolve !== 'function' || typeof pathApi.isAbsolute !== 'function'
@@ -146,10 +149,13 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       connection_profiles: visibleProfiles,
       thinking_enabled: current.thinking_enabled,
       request_parameters: state.requestParameters,
-      model_directory: current.paths?.model_directory ?? '',
+      model_directory: (typeof resolveModelDirectory === 'function'
+        ? resolveModelDirectory(structuredClone(current)) : current.paths?.model_directory) ?? '',
       model_file: current.paths?.model_file ?? '',
       transcription_model_file: current.paths?.transcription_model_file ?? '',
       embedding_model_file: current.paths?.embedding_model_file ?? '',
+      ...Object.fromEntries(Object.values(modelDirectoryKinds).filter(({ directories }) => Object.hasOwn(current.paths ?? {}, directories))
+        .map(({ directories }) => [directories, validateModelDirectories(current.paths[directories], pathApi)])),
     });
   }
 
@@ -224,9 +230,24 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
 
   async function applyModelFileSelection(kind, selectedPath) {
     if (typeof inspectModelFile !== 'function') throw new TypeError('KoboldCpp model file inspection port is unavailable.');
+    const contract = getModelDirectoryKind(kind);
+    if (Object.hasOwn(current.paths ?? {}, contract.directories)) {
+      const absolutePath = resolveConfiguredModelPath(selectedPath, current.paths[contract.directories], pathApi);
+      if (!contract.extensions.includes(pathApi.extname(absolutePath).toLowerCase())) throw new TypeError('Unsupported model extension.');
+      const info = await inspectModelFile(absolutePath);
+      if (!info?.regularFile || info.symbolicLink || info.reparsePoint) throw new TypeError('Selected model must be a regular file.');
+      await commit((candidate) => {
+        candidate.paths[contract.file] = absolutePath;
+        return candidate;
+      });
+      return { status: 'selected', kind, modelFile: absolutePath };
+    }
     const configuredDirectory = current.paths?.model_directory;
     const sharedDirectory = typeof resolveModelDirectory === 'function'
       ? resolveModelDirectory(structuredClone(current)) : configuredDirectory;
+    if (typeof resolveModelDirectory === 'function' && (!sharedDirectory || !pathApi.isAbsolute(sharedDirectory))) {
+      throw new TypeError('MODELS_DIRECTORY must be an absolute path.');
+    }
     if (kind !== 'main' && (typeof sharedDirectory !== 'string' || !pathApi.isAbsolute(sharedDirectory))) {
       throw new TypeError('KoboldCpp companion model shared directory cannot be resolved.');
     }
@@ -234,6 +255,9 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       kind, modelDirectory: typeof sharedDirectory === 'string' && pathApi.isAbsolute(sharedDirectory) ? sharedDirectory : undefined,
       pathApi,
     });
+    if (typeof resolveModelDirectory === 'function' && !arePathsEqual(selection.modelDirectory, sharedDirectory)) {
+      throw new TypeError('Selected model must stay inside MODELS_DIRECTORY.');
+    }
     if (kind === 'main') {
       const oldDirectory = sharedDirectory;
       const comparableOld = typeof oldDirectory === 'string' && pathApi.isAbsolute(oldDirectory)
@@ -262,7 +286,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
         throw new TypeError('KoboldCpp paths settings are missing.');
       }
       if (kind === 'main') {
-        candidate.paths.model_directory = selection.modelDirectory;
+        if (typeof resolveModelDirectory !== 'function') candidate.paths.model_directory = selection.modelDirectory;
         candidate.paths.model_file = selection.modelFile;
       } else {
         candidate.paths[selection.settingsField] = selection.modelFile;
@@ -299,9 +323,27 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     const extensions = kind === 'main' || kind === 'embedding' ? ['.gguf']
       : kind === 'transcription' ? ['.bin', '.gguf'] : null;
     if (!extensions) throw new TypeError('KoboldCpp model inventory kind is invalid.');
+    const contract = getModelDirectoryKind(kind);
+    if (Object.hasOwn(current.paths ?? {}, contract.directories)) {
+      const directories = validateModelDirectories(current.paths[contract.directories], pathApi);
+      const results = [];
+      for (const directory of directories) {
+        const entries = await listModelFiles(directory, extensions);
+        if (!Array.isArray(entries) || results.length + entries.length > 4096) throw new RangeError('Model inventory exceeds 4096 files.');
+        for (const entry of entries) {
+          if (!entry || !isModelInsideDirectory(entry.path, directory, pathApi)
+              || !extensions.includes(pathApi.extname(entry.path).toLowerCase())) throw new TypeError('Invalid model inventory entry.');
+          const absolutePath = pathApi.resolve(entry.path);
+          const name = pathApi.relative(directory, absolutePath).split(pathApi.sep).join('/');
+          if (name !== entry.name) throw new TypeError('Invalid model inventory name.');
+          if (!results.some((other) => arePathsEqual(other.path, absolutePath))) results.push({ name, path: absolutePath, directory });
+        }
+      }
+      return results;
+    }
     const directory = typeof resolveModelDirectory === 'function'
       ? resolveModelDirectory(structuredClone(current)) : current.paths?.model_directory;
-    if (typeof directory !== 'string' || !pathApi.isAbsolute(directory)) throw new TypeError('KoboldCpp model directory cannot be resolved.');
+    if (typeof directory !== 'string' || !pathApi.isAbsolute(directory)) throw new TypeError('MODELS_DIRECTORY must be an absolute path.');
     const entries = await listModelFiles(directory, extensions);
     if (!Array.isArray(entries) || entries.length > 4096) throw new TypeError('KoboldCpp model inventory is invalid or exceeds 4096 files.');
     const root = pathApi.resolve(directory);
@@ -319,6 +361,44 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       }
       return { name: entry.name, path: absolutePath };
     });
+  }
+
+  async function addModelDirectory(kind) {
+    const { directories, file } = getModelDirectoryKind(kind);
+    if (typeof chooseModelDirectory !== 'function' || typeof inspectModelDirectory !== 'function') throw new TypeError('Model directory ports are unavailable.');
+    const selected = await chooseModelDirectory(kind);
+    if (selected == null) return { status: 'cancelled' };
+    const [directory] = validateModelDirectories([selected], pathApi);
+    const info = await inspectModelDirectory(directory);
+    if (!info?.directory || info.symbolicLink || info.reparsePoint) throw new TypeError('Selected model directory must be a regular directory.');
+    await commit((candidate) => {
+      const existing = validateModelDirectories(candidate.paths[directories], pathApi);
+      if (existing.some((entry) => arePathsEqual(entry, directory))) throw new TypeError('Duplicate model directory.');
+      if (candidate.paths[file] && !pathApi.isAbsolute(candidate.paths[file])) {
+        candidate.paths[file] = existing.length === 1
+          ? resolveConfiguredModelPath(candidate.paths[file], existing, pathApi) : '';
+      }
+      candidate.paths[directories] = validateModelDirectories([...existing, directory], pathApi);
+      return candidate;
+    });
+    return { status: 'added' };
+  }
+
+  async function removeModelDirectory(kind, requested) {
+    const { directories, file } = getModelDirectoryKind(kind);
+    await commit((candidate) => {
+      const existing = validateModelDirectories(candidate.paths[directories], pathApi);
+      const remaining = existing.filter((entry) => typeof requested !== 'string' || !pathApi.isAbsolute(requested) || !arePathsEqual(entry, requested));
+      if (remaining.length === existing.length) throw new RangeError('Model directory is not configured.');
+      candidate.paths[directories] = remaining;
+      if (candidate.paths[file]) {
+        let selected;
+        try { selected = resolveConfiguredModelPath(candidate.paths[file], existing, pathApi); } catch { selected = null; }
+        if (!selected || !remaining.some((root) => isModelInsideDirectory(selected, root, pathApi))) candidate.paths[file] = '';
+      }
+      return candidate;
+    });
+    return { status: 'removed' };
   }
 
   function updateSettings(input) {
@@ -384,5 +464,6 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
   }
 
   resolveState(current);
-  return Object.freeze({ getSettings, getCompletionConfig, updateSettings, createProfile, updateProfile, deleteProfile, testConnection, selectModelFile, selectInstalledModelFile, listInstalledModelFiles });
+  return Object.freeze({ getSettings, getCompletionConfig, updateSettings, createProfile, updateProfile, deleteProfile, testConnection,
+    selectModelFile, selectInstalledModelFile, listInstalledModelFiles, addModelDirectory, removeModelDirectory });
 }

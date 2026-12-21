@@ -50,3 +50,51 @@ test('summarizes the latest legacy PowerShell runner process without exposing ex
 test('rejects missing or unusable workflow logs', () => {
   assert.throws(() => diagnoseWorkflowLog('not json'), { code: 'WORKFLOW_DIAGNOSIS_NO_EVENTS' });
 });
+
+test('検証の再試行と復旧を分類し、未知のコードや本文を集計に含めない', () => {
+  const events = [
+    { event: 'workflow-run-started' },
+    { event: 'workflow-role-started', role: 'researcher' },
+    { event: 'model_validation_rejected', role: 'researcher', category: 'structured_output_contract', attempt: 0 },
+    { event: 'model_validation_rejected', role: 'researcher', category: 'private text', attempt: 1 },
+    { event: 'model_retry_started', role: 'researcher', attempt: 1 },
+    { event: 'model_retry_started', role: 'researcher', attempt: 2 },
+    { event: 'workflow-role-completed', role: 'researcher' },
+    { event: 'workflow-role-failed', role: 'executor', error_code: 'MODEL_TIMEOUT', message: 'private text' },
+    { event: 'workflow-run-failed', error_code: 'MODEL_TIMEOUT' },
+  ].map((event, index) => ({ ...event, workflow_run_id: 'run', timestamp: new Date(index * 1000).toISOString() }));
+  const result = diagnoseWorkflowLog(events.map((event) => JSON.stringify(event)).join('\n'));
+  assert.deepEqual(result.recovery, {
+    validation_rejections: 2, retry_attempts: 2, recovered_roles: 1, unresolved_roles: 0,
+    failure_categories: { timeout: 1 }, run_failed: true,
+  });
+  assert.doesNotMatch(JSON.stringify(result.recovery), /private text/u);
+});
+
+test('ロール失敗のない実行は全体の失敗を一度だけ分類する', () => {
+  const events = [
+    { event: 'workflow-run-started' },
+    { event: 'model_validation_rejected', role: 'core' },
+    { event: 'workflow-run-failed', error_code: 'REQUEST_ABORTED' },
+  ].map((event) => JSON.stringify({ ...event, workflow_run_id: 'run', timestamp: '2026-12-07T00:00:00Z' })).join('\n');
+  assert.deepEqual(diagnoseWorkflowLog(events).recovery, {
+    validation_rejections: 1, retry_attempts: 0, recovered_roles: 0, unresolved_roles: 1,
+    failure_categories: { cancelled: 1 }, run_failed: true,
+  });
+});
+
+test('段階別時間は欠測と失敗を分け、未知の段階と本文を除外する', () => {
+  const events = [
+    { event: 'workflow-run-started' },
+    { event: 'workflow_stage_timing', stage: 'input_preparation', status: 'passed', elapsed_ms: 12 },
+    { event: 'workflow_stage_timing', stage: 'input_preparation', status: 'failed', elapsed_ms: null },
+    { event: 'workflow_stage_timing', stage: 'total', status: 'cancelled', elapsed_ms: 20 },
+    { event: 'workflow_stage_timing', stage: 'private text', status: 'passed', elapsed_ms: 50 },
+  ].map((event) => JSON.stringify({ ...event, workflow_run_id: 'run', timestamp: '2026-12-07T00:00:00Z' })).join('\n');
+  const timings = diagnoseWorkflowLog(events).timings;
+  assert.deepEqual(timings, {
+    input_preparation: { count: 2, measured_ms: 12, missing: 1, failed: 1, cancelled: 0 },
+    total: { count: 1, measured_ms: 20, missing: 0, failed: 0, cancelled: 1 },
+  });
+  assert.doesNotMatch(JSON.stringify(timings), /private text/u);
+});

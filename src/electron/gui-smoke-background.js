@@ -1,82 +1,141 @@
-// 表示版と非表示版で同じ背景選択・保存・描画経路を検査する。
+// 表示版と非表示版で背景選択・保存・描画を検査する。
 export async function inspectGuiBackground(exerciseSources = false) {
   const find = (id) => document.getElementById(id);
   const wait = async (predicate) => {
     const end = Date.now() + 15000;
-    while (!predicate()) {
-      if (Date.now() > end) throw new Error('Background UI state timed out: ' + String(predicate));
+    while (!(await predicate())) {
+      if (Date.now() > end) throw new Error("Background UI state timed out: " + String(predicate));
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
   };
-  const wasHidden = find('settings-panel').hidden;
-  await wait(() => {
-    if (!find('settings-panel').hidden) return true;
-    find('settings-view-toggle').click();
-    return !find('settings-panel').hidden;
-  });
-  find('settings-tab-display').click();
-  const details = find('display-settings-details');
-  const wasOpen = details.open;
-  if (!wasOpen) details.querySelector(':scope > summary').click();
-  const image = find('gui-background-image');
-  const original = image.value;
-  const change = (value) => {
-    image.value = value;
-    image.dispatchEvent(new Event('change', { bubbles: true }));
+  const wasHidden = find("settings-panel").hidden;
+  if (wasHidden) find("settings-view-toggle").click();
+  const api = window.ataraxia.guiBackground;
+  const previous = await api.get();
+  const backgroundDetails = find("background-settings-details");
+  const backgroundWasOpen = backgroundDetails.open;
+  const openBackground = () => {
+    find("settings-tab-background").click();
+    if (!backgroundDetails.open) backgroundDetails.querySelector(':scope > summary').click();
   };
-  let passed = false;
-  let sourcesPassed = !exerciseSources;
+  const imageButton = (name) => [...find("gui-background-images").querySelectorAll("button")].find((button) => button.textContent.trim() === name);
+  const clickImage = async (name, selected) => {
+    const button = imageButton(name);
+    if (!button) throw new Error("Missing background thumbnail: " + name);
+    button.click();
+    await wait(async () => (await api.get()).selected === selected && imageButton(name)?.getAttribute("aria-pressed") === String(Boolean(selected)));
+  };
+  let passed = false, sourcesPassed = !exerciseSources;
+  openBackground();
   try {
     if (exerciseSources) {
-      const api = window.ataraxia.guiBackground;
-      const previous = await api.get();
-      const importButton = find('gui-background-import');
-      const addFolder = find('gui-background-add-folder');
-      const folder = find('gui-background-folder');
-      const removeFolder = find('gui-background-remove-folder');
-      await wait(() => !importButton.disabled);
-      importButton.click();
-      await wait(() => !importButton.disabled && [...image.options].some((option) => option.textContent === 'synthetic-import.png'));
-      await wait(() => !addFolder.disabled);
-      addFolder.click();
-      await wait(() => !addFolder.disabled && [...image.options].some((option) => option.textContent === 'synthetic-folder.png'));
-      const added = (await api.get()).folders.find((item) => item.name.endsWith('synthetic-background-folder'));
-      if (!added) throw new Error('Synthetic background folder was not saved.');
+      const add = find("gui-background-add-folder");
+      await wait(() => !add.disabled);
+      add.click();
+      await wait(async () => (await api.get()).folders.some((item) => item.name.endsWith("synthetic-background-folder")));
+      const added = (await api.get()).folders.find((item) => item.name.endsWith("synthetic-background-folder"));
       try {
-        change([...image.options].find((option) => option.textContent === 'synthetic-folder.png').value);
-        await wait(() => !image.disabled && document.documentElement.dataset.guiBackground === 'true');
-        const selected = await api.get();
-        if (selected.selected !== image.value) throw new Error('Folder image was not saved.');
+        await wait(() => Boolean(imageButton("synthetic-folder.png")));
+        const image = (await api.get()).images.find((item) => item.name === "synthetic-folder.png");
+        await clickImage(image.name, image.id);
+        await clickImage(image.name, "");
       } finally {
-        folder.value = added.id;
-        folder.dispatchEvent(new Event('change', { bubbles: true }));
-        removeFolder.click();
-        await wait(() => ![...folder.options].some((option) => option.value === added.id));
+        const row = [...find("gui-background-folders").children].find((item) => item.firstElementChild.textContent === added.name);
+        if (!row) throw new Error("Missing background folder row.");
+        row.querySelector("button").click();
+        await wait(async () => !(await api.get()).folders.some((item) => item.id === added.id));
       }
       const after = await api.get();
-      sourcesPassed = after.selected === '' && after.folders.length === previous.folders.length
-        && after.images.some((entry) => entry.name === 'synthetic-import.png')
-        && !after.images.some((entry) => entry.name === 'synthetic-folder.png');
-      if (original) {
-        change(original);
-        await wait(() => !image.disabled && image.value === original);
+      sourcesPassed = after.folders.length === previous.folders.length && !after.images.some((item) => item.name === "synthetic-folder.png");
+    }
+    const sample = (await api.get()).images.find((item) => item.name === "synthetic.png");
+    if (!sample) throw new Error("Synthetic background is missing.");
+    if ((await api.get()).selected !== sample.id) await clickImage(sample.name, sample.id);
+    await wait(() => document.documentElement.dataset.guiBackground === "true");
+    const saved = await api.get();
+    const rendered = getComputedStyle(document.documentElement).backgroundImage.includes('data:image/png');
+    find("settings-tab-display").click();
+    const display = await window.ataraxia.guiTheme.getDisplaySettings();
+    const theme = await window.ataraxia.guiTheme.get();
+    const themeSelect = find('gui-theme-select');
+    const setTheme = async (selection) => {
+      themeSelect.value = selection;
+      themeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(() => !themeSelect.disabled && themeSelect.value === selection
+        && (!['light', 'dark'].includes(selection) || document.documentElement.dataset.theme === selection));
+    };
+    const opacity = find('gui-panel-opacity'), blur = find('gui-panel-blur'), disabled = find('gui-panel-blur-disabled');
+    const reset = find('gui-panel-surface-reset');
+    const setSurface = async (surface) => {
+      opacity.value = String(surface.opacityPercent);
+      blur.value = String(surface.blurPixels);
+      disabled.checked = surface.blurDisabled;
+      opacity.dispatchEvent(new Event('input', { bubbles: true }));
+      opacity.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(async () => {
+        const current = (await window.ataraxia.guiTheme.getDisplaySettings()).panelSurface;
+        return current.opacityPercent === surface.opacityPercent && current.blurPixels === surface.blurPixels
+          && current.blurDisabled === surface.blurDisabled;
+      });
+    };
+    let surfacePassed = false;
+    try {
+      await wait(() => !opacity.disabled && !reset.disabled);
+      await setSurface({ opacityPercent: 45, blurPixels: 12, blurDisabled: false });
+      const panels = ['conversation-panel', 'settings-panel', 'project-sidebar'].map((id) => find(id));
+      let blurred = true;
+      for (const selection of ['light', 'dark']) {
+        await setTheme(selection);
+        blurred &&= panels.every((panel) => {
+          const style = getComputedStyle(panel);
+          return style.backdropFilter === 'blur(12px)' && style.opacity === '1'
+            && /\/\s*0\.45\s*\)$/u.test(style.backgroundColor);
+        });
+      }
+      await setSurface({ opacityPercent: 0, blurPixels: 30, blurDisabled: false });
+      const popup = document.createElement('div');
+      popup.setAttribute('popover', 'manual');
+      popup.textContent = 'Synthetic popup';
+      document.body.append(popup);
+      let popupVisible = false;
+      try {
+        popup.showPopover();
+        const rect = popup.getBoundingClientRect();
+        popupVisible = popup.matches(':popover-open') && rect.width > 0 && rect.height > 0
+          && panels.every((panel) => getComputedStyle(panel).backdropFilter === 'blur(30px)');
+      } finally { popup.remove(); }
+      await setSurface({ opacityPercent: 45, blurPixels: 12, blurDisabled: true });
+      const unblurred = panels.every((panel) => getComputedStyle(panel).backdropFilter === 'none') && blur.disabled;
+      reset.click();
+      await wait(async () => {
+        const current = (await window.ataraxia.guiTheme.getDisplaySettings()).panelSurface;
+        return current.opacityPercent === 80 && current.blurPixels === 0 && !current.blurDisabled;
+      });
+      surfacePassed = blurred && popupVisible && unblurred && !blur.disabled;
+    } finally {
+      try { await setSurface(display.panelSurface); }
+      finally { await setTheme(theme.selection); }
+    }
+    passed = saved.selected === sample.id && rendered && surfacePassed;
+  } finally {
+    openBackground();
+    const current = await api.get();
+    if (current.selected !== previous.selected) {
+      if (current.selected) {
+        const selected = current.images.find((item) => item.id === current.selected);
+        if (selected) await clickImage(selected.name, "");
+      }
+      if (previous.selected) {
+        const original = previous.images.find((item) => item.id === previous.selected);
+        if (original) await clickImage(original.name, original.id);
       }
     }
-    const sample = [...image.options].find((option) => option.textContent === 'synthetic.png');
-    if (!sample) throw new Error('Synthetic background is missing.');
-    change(sample.value);
-    await wait(() => document.documentElement.dataset.guiBackground === 'true');
-    const saved = await window.ataraxia.guiBackground.get();
-    const rendered = getComputedStyle(document.documentElement).backgroundImage.includes('data:image/png');
-    passed = saved.selected === sample.value && rendered;
-  } finally {
-    if (image.value !== original) {
-      change(original);
-      await wait(() => !image.disabled && image.value === original);
-    }
-    if (!wasOpen && details.open) details.querySelector(':scope > summary').click();
-    if (wasHidden) find('settings-close').click();
+    if (backgroundDetails.open !== backgroundWasOpen) backgroundDetails.querySelector(':scope > summary').click();
+    if (wasHidden) find("settings-close").click();
+    else find("settings-tab-display").click();
   }
-  const restored = await window.ataraxia.guiBackground.get();
-  return { passed: passed && sourcesPassed && restored.selected === original && image.value === original };
+  const restored = await api.get();
+  const controlsDisabledWithoutImage = previous.selected !== "" || [find("gui-panel-opacity"), find("gui-panel-blur"),
+    find("gui-panel-blur-disabled"), find("gui-panel-surface-reset")].every((control) => control.disabled);
+  return { passed: passed && sourcesPassed && restored.selected === previous.selected && controlsDisabledWithoutImage };
 }

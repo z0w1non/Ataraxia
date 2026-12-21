@@ -8,7 +8,7 @@ JanとLibreChatが対応し、ローカルMCPサーバーで一般的なstdio tr
 
 ## 境界
 
-- stdioサーバーは、`configs/agent-harness.json`に登録済みの`command_id`と、その`arguments_regex`が許可する引数でのみ起動する。
+- stdioサーバーは、`config.json の agent_harness`に登録済みの`command_id`と、その`arguments_regex`が許可する引数でのみ起動する。
 - MCP設定に任意の実行ファイル名を直接保持しない。stdioの`command_id`はHarnessのIDを参照し、引数配列はHarnessで再検証する。
 - stdio設定には環境変数名だけを最大16個まで指定できる。値はAtaraxia起動時のプロセス環境から明示名で取得し、対象stdio子プロセスだけへ渡す。値は設定ファイルへ保存しない。
 - 既定の起動allowlist以外の環境変数は子へ継承しない。未設定値、起動用予約名、重複名、過大値をプロセス起動前に拒否する。

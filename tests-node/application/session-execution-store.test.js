@@ -43,10 +43,11 @@ function setup(overrides = {}) {
 test('旧セッションはCore実行前に移行され、保存後の再読込でも開始形を維持する', async () => {
   const { store, files } = setup();
   const roleDefinitions = ['core', 'reporter', 'planner'].map((id) => ({ id, display_name: id,
-    system_prompt: `${id}.json`, input_schema: { type: 'object' }, output_schema: { type: 'object' } }));
-  roleDefinitions[0].output_schema.properties = { workflow: { type: 'object', properties: { roles: { type: 'array', items: {
+    purpose: id, system_prompt: `${id}.json`, input_schema: { type: 'object', properties: {} },
+    output_schema: { type: 'object', required: ['result'], properties: { result: { type: 'string' } } } }));
+  roleDefinitions[0].output_schema.properties.workflow = { type: 'object', properties: { roles: { type: 'array', items: {
     type: 'object', properties: { role: { type: 'string' }, display_name: { type: 'string' } },
-  } } } } };
+  } } } };
   const taskPath = '/projects/Research/sessions/session-a/session-a.task.json';
   files.set(taskPath, { name: 'session-a', goal: '', roles: [roleDefinitions[2]], workflow: {
     terminal_state: 'Complete', initial_stage: 'Plan', stages: [{ id: 'Plan', role: 'planner',

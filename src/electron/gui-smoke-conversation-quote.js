@@ -30,6 +30,10 @@ export async function prepareConversationQuote(requestText) {
       selection.removeAllRanges();
       selection.addRange(range);
       const action = source.parentElement.querySelector('button[data-quote-selection="true"]');
+      if (action) {
+        action.__ataraxiaSmokeClicked = false;
+        action.addEventListener('click', () => { action.__ataraxiaSmokeClicked = true; }, { once: true });
+      }
       const deadline = Date.now() + 1000;
       while (action?.hidden && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
       const actionRect = action?.getBoundingClientRect();
@@ -55,6 +59,17 @@ export function clickConversationQuote(requestText) {
   action.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
   action.click();
   return true;
+}
+
+export async function wasConversationQuoteClicked(requestText) {
+  const source = [...document.querySelectorAll('#conversation-entries [data-quote-source-id]')]
+    .find((item) => item.textContent.includes(requestText));
+  const action = source?.parentElement.querySelector('button[data-quote-selection="true"]');
+  const deadline = Date.now() + 1500;
+  while (action && !action.__ataraxiaSmokeClicked && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return action?.__ataraxiaSmokeClicked === true;
 }
 
 export async function finishConversationQuote(projectName, sessionId, target, expected, before, clicked, requestText) {
@@ -96,7 +111,7 @@ export async function runConversationQuoteSmoke(webContents, projectName, sessio
   const expected = createConversationQuoteInsertion({ excerpt: requestText, draftText: target.draftBefore,
     selectionStart: target.composerSelectionStart, selectionLength: target.composerSelectionEnd - target.composerSelectionStart });
   if (sendPointer) await sendPointer(target.rect);
-  const clicked = await execute(clickConversationQuote, requestText);
+  const clicked = await execute(sendPointer ? wasConversationQuoteClicked : clickConversationQuote, requestText);
   const result = await execute(finishConversationQuote, projectName, sessionId, target, expected, before, clicked, requestText);
   if (sendPointer) result.targetHit = target.targetHit === true;
   return { result, passed: Object.values(result).every((value) => value === true) };

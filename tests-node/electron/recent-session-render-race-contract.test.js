@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
+import { connectSessionSelectionMenu } from '../../src/electron/session-selection-menu.js';
 
 const rendererPath = new URL('../../src/electron/project-ui.js', import.meta.url);
 
@@ -29,6 +30,7 @@ async function createRendererHarness(selectedSession = null) {
     '最近Session一覧の要求世代をRenderer内で追跡すること');
   const refreshFunction = source.match(/async function refreshRecentSessions\(\) \{[\s\S]*?\n\}/u)?.[0];
   const createRowFunction = source.match(/function createSessionRow\(projectName, session, list[\s\S]*?\n\}/u)?.[0];
+  const commonPromptButton = source.match(/function createCommonPromptButton\([\s\S]*?\n\}/u)?.[0];
   assert.ok(refreshFunction, '実Rendererの最近Session更新関数を読み取れること');
   assert.ok(createRowFunction, '共有Session行生成関数を読み取れること');
   const pending = [];
@@ -37,6 +39,7 @@ async function createRendererHarness(selectedSession = null) {
   const recentSessionStatus = element();
   const selected = [];
   const sandbox = {
+    connectSessionSelectionMenu,
     window: { ataraxia: { sessions: { recent: () => {
       const request = deferred(); pending.push(request); return request.promise;
     } } } },
@@ -68,7 +71,7 @@ async function createRendererHarness(selectedSession = null) {
     },
     applyProjectSessionFilter() {},
   };
-  vm.runInNewContext(`${createRowFunction}\n${refreshFunction}\nglobalThis.refreshRecentSessions = refreshRecentSessions;`, sandbox);
+  vm.runInNewContext(`${commonPromptButton}\n${createRowFunction}\n${refreshFunction}\nglobalThis.refreshRecentSessions = refreshRecentSessions;`, sandbox);
   return { refresh: sandbox.refreshRecentSessions, pending, recentSessionList, recentSessionDetails, recentSessionStatus, selected };
 }
 
@@ -121,11 +124,13 @@ test('最近Session一覧は分類順・状態名・5件の未固定既読上限
   assert.deepEqual(buttons.map((button) => button.attributes['aria-pressed']),
     ['false', 'false', 'false', 'false', 'true', 'false', 'false', 'false'],
     'Project名とSession IDが両方一致する最近項目だけが選択中として公開されること');
-  assert.deepEqual(buttons.map((button) => button.children[1].textContent), [
-    '固定済み · 未読 · Alpha', '固定済み · Alpha', '未読 · Beta',
+  assert.deepEqual(buttons.map((button) => button.children.find((child) => child.dataset?.sessionState)?.textContent), [
+    '未読 · Alpha', 'Alpha', '未読 · Beta',
     ...Array.from({ length: 5 }, () => 'Gamma'),
   ]);
-  assert.ok(buttons.every((button) => button.children[2].hidden), '最近一覧の重複する補助ラベルを表示しない');
+  assert.equal(buttons[0].children[0].className, 'session-pin-indicator');
+  assert.equal(buttons[1].children[0].className, 'session-pin-indicator');
+  assert.ok(buttons.every((button) => button.children.find((child) => child.dataset?.sessionTags)?.hidden), '最近一覧の重複する補助ラベルを表示しない');
   assert.ok(buttons[0].attributes['aria-label'].includes('固定済み')
     && buttons[0].attributes['aria-label'].includes('未読'));
   assert.ok(buttons[1].attributes['aria-label'].includes('固定済み')

@@ -114,7 +114,7 @@ test('bounds elapsed generation metadata persisted in completed snapshots', () =
 
 test('rejects invalid manifest identity, stage, request, hashes, workspace paths and duplicate paths', () => {
   for (const changes of [
-    { sessionId: '../session' }, { stage: 'unknown' }, { queryBody: '  ' }, { queryEntryIndex: -1 },
+    { sessionId: '../session' }, { stage: 'unknown' }, { queryBody: null }, { queryEntryIndex: -1 },
     { snapshotRevision: 0 }, { capturedAt: 'not-a-date' }, { taskSha256: 'bad' },
     { workspaceFiles: [{ relative_path: '../escape', sha256: 'a'.repeat(64), byte_length: 1 }] },
     { workspaceFiles: [
@@ -122,6 +122,12 @@ test('rejects invalid manifest identity, stage, request, hashes, workspace paths
       { relative_path: 'SAME.TXT', sha256: 'b'.repeat(64), byte_length: 1 },
     ] },
   ]) assert.throws(() => createSessionTurnSnapshotManifest({ ...base(), ...changes }));
+});
+
+test('空の依頼もハッシュで照合できる', () => {
+  const manifest = createSessionTurnSnapshotManifest({ ...base(), queryBody: '' });
+  assert.deepEqual(validateSessionTurnSnapshotManifest(manifest, ''), manifest);
+  assert.throws(() => validateSessionTurnSnapshotManifest(manifest, 'changed'));
 });
 
 test('enforces workspace file count and byte totals before returning a manifest', () => {

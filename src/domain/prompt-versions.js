@@ -44,6 +44,13 @@ function validateComponentSnapshots(components) {
   });
 }
 
+export function validateCommonPrompt(text) {
+  if (typeof text !== 'string' || !validUnicode(text) || utf8ByteLength(text) > 65_536) {
+    throw invalid('Common prompt must be valid Unicode text within 64 KiB.');
+  }
+  return text;
+}
+
 export function validatePromptVersions(versions, scope) {
   if (!['project', 'session'].includes(scope) || !Array.isArray(versions) || versions.length > promptVersionLimit) {
     throw invalid('Prompt version collection or scope is invalid.');

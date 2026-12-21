@@ -17,7 +17,10 @@ export async function inspectSessionBranchNavigation(projectName, currentId, par
       const branchRowHierarchyVerified = Boolean(parentRow && branchRow.parentElement === parentRow.parentElement
         && (parentRow.compareDocumentPosition(branchRow) & Node.DOCUMENT_POSITION_FOLLOWING)
         && Number(branchRow.dataset.sessionBranchDepth) === Number(parentRow.dataset.sessionBranchDepth) + 1
-        && parseFloat(getComputedStyle(branchRow).paddingInlineStart) > parseFloat(getComputedStyle(parentRow).paddingInlineStart));
+        && getComputedStyle(branchButton, '::before').borderInlineStartWidth === '0px'
+        && ['none', 'normal'].includes(getComputedStyle(branchButton, '::before').content)
+        && Math.abs(branchButton.querySelector('[data-session-label]').getBoundingClientRect().left
+          - parentListButton.querySelector('[data-session-label]').getBoundingClientRect().left) <= 1);
       branchButton.click();
       await waitFor(() => [...document.querySelectorAll('#project-list [data-session-select]')]
         .some((button) => button.dataset.sessionId === currentId && button.getAttribute('aria-pressed') === 'true'),
@@ -75,7 +78,7 @@ export async function inspectSessionBranchNavigation(projectName, currentId, par
           .find((item) => item.dataset.sessionId === parentId);
         return button?.getAttribute('aria-pressed') === 'true' ? button : null;
       }, 'parent Session selected');
-      const switchedToParent = parentButton.querySelector('span')?.textContent === branch.sessions.find((item) => item.id === parentId)?.title;
+      const switchedToParent = parentButton.querySelector('[data-session-label]')?.textContent === branch.sessions.find((item) => item.id === parentId)?.title;
   return { passed: Boolean(branch.sessions.length > 1 && branchRowHierarchyVerified && branchDisclosureVerified
     && currentBranchShown && cancelPreservedSelection && explicitSelectionEnabled && switchedToParent),
     familySize: branch.sessions.length, branchRowHierarchyVerified, branchDisclosureVerified, currentBranchShown,

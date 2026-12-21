@@ -1,12 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { discoverNodeTestFiles, selectNodeTestFiles } from './node-test-suite-selection.js';
-import { runGuiTestCommands, selectGuiSmokeFeatures, orderGuiSuitesForFeedback } from './test-infrastructure/gui-test-runner.js';
+import { runGuiTestCommands, selectGuiSmokeFeatures, selectGuiChangeImpact, orderGuiSuitesForFeedback, parseGuiTestArguments } from './test-infrastructure/gui-test-runner.js';
+import { discoverModuleSources } from './test-infrastructure/changed-module-dependencies.js';
 import { performanceContext, readPerformanceRecords } from './test-infrastructure/test-performance-store.js';
+import { createTestUserDataEnvironment } from './test-infrastructure/test-user-data-environment.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const selectionStarted = performance.now();
@@ -19,25 +22,29 @@ const selections = new Map(suites.map(({ id }) => [id,
 process.stdout.write('GUI_CATALOG_TIMING:' + JSON.stringify({
   elapsed_ms: Math.round(performance.now() - selectionStarted), suites: selections.size,
 }) + '\n');
-const args = process.argv.slice(2);
-if (new Set(args).size !== args.length || args.some((arg) => !['--changed', '--prioritize'].includes(arg))) {
-  throw new TypeError('GUI変更選択の引数が不正です。');
-}
+const args = parseGuiTestArguments(process.argv.slice(2));
 let features = null;
-if (args.includes('--changed')) {
+let changedPaths = [];
+let impact = 'unknown';
+if (args.changed) {
   try {
-    const changed = [
+    const changed = args.paths.length ? args.paths.map((file) => path.relative(root, path.resolve(root, file)).split(path.sep).join('/')) : [
       ...execFileSync('git', ['diff', '--name-only', 'HEAD'], { cwd: root, encoding: 'utf8' }).split(/\r?\n/u),
       ...execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).split(/\r?\n/u),
     ].filter(Boolean);
-    const deletedPaths = execFileSync('git', ['diff', '--name-only', '--diff-filter=D', 'HEAD'],
-      { cwd: root, encoding: 'utf8' }).split(/\r?\n/u).filter(Boolean);
+    const deletedPaths = args.paths.length ? changed.filter((file) => !existsSync(path.join(root, file)))
+      : execFileSync('git', ['diff', '--name-only', '--diff-filter=D', 'HEAD'],
+        { cwd: root, encoding: 'utf8' }).split(/\r?\n/u).filter(Boolean);
+    const sources = !deletedPaths.length && changed.some((file) => /^(?:scripts|src\/domain|tests-node\/domain)\/.+\.js$/u.test(file))
+      ? await discoverModuleSources(root) : null;
+    impact = selectGuiChangeImpact(changed, { deletedPaths, sources }).kind;
     features = selectGuiSmokeFeatures(changed, { deletedPaths });
+    if (features) changedPaths = changed;
   } catch { /* 変更を取得できない場合は全GUIを実行する。 */ }
-  process.stdout.write(`GUI_SMOKE_SELECTION:${JSON.stringify({ features: features ?? 'all' })}\n`);
+  process.stdout.write(`GUI_SMOKE_SELECTION:${JSON.stringify({ features: impact === 'none' ? 'none' : features ?? 'all' })}\n`);
 }
 let suiteIds = suites.map(({ id }) => id);
-if (args.includes('--prioritize')) {
+if (args.prioritize) {
   try {
     const { suite, ...environment } = performanceContext('', 'explicit');
     const history = await readPerformanceRecords(path.join(root, 'runtime', 'test-performance'));
@@ -47,9 +54,24 @@ if (args.includes('--prioritize')) {
   }
   process.stdout.write(`GUI_SUITE_ORDER:${JSON.stringify(suiteIds)}\n`);
 }
-process.exitCode = runGuiTestCommands(suiteIds,
+selections.set('gui-combined', [...new Set(suiteIds.flatMap((id) => selections.get(id)))]);
+const isolated = createTestUserDataEnvironment(root);
+try {
+  process.exitCode = runGuiTestCommands(suiteIds,
   (args) => spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit',
-    env: args[0] === 'tests-node/run-test-and-prune.js' ? { ...process.env,
-      ATARAXIA_GUI_SUITE_SELECTION: JSON.stringify({ suiteId: args[2], files: selections.get(args[2]) }) } : process.env,
+    env: args[0] === 'tests-node/run-test-and-prune.js' && args[1] === '--suite' ? { ...isolated.env,
+      ATARAXIA_GUI_SUITE_SELECTION: JSON.stringify({ suiteId: args[2], files: selections.get(args[2]) }),
+      ATARAXIA_GUI_REUSE_PURE: features ? '1' : '0' } : { ...isolated.env },
     ...(args[0] === 'tests-node/prune-evidence.js' ? { timeout: 2500, windowsHide: true } : {}) }),
-  { features, onMeasurement: (entry) => process.stdout.write(`GUI_TEST_TIMING:${JSON.stringify(entry)}\n`) });
+    { features, changedPaths, impact, combined: true, onMeasurement: (entry) => process.stdout.write(`GUI_TEST_TIMING:${JSON.stringify(entry)}\n`) });
+} catch {
+  process.exitCode = 1;
+  process.stderr.write('GUI検証の起動または整理に失敗しました。\n');
+} finally {
+  try { isolated.cleanup(); }
+  catch (error) {
+    process.exitCode = 1;
+    process.stderr.write(`テスト領域を清掃できませんでした ${isolated.root}: ${error.message}\n`);
+  }
+}
+process.stdout.write(`GUI_TEST_RESULT:${JSON.stringify({ exit_code: process.exitCode, selection: impact === 'none' ? 'skipped-non-gui' : features ? 'focused' : 'all' })}\n`);

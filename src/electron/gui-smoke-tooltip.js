@@ -40,3 +40,27 @@ export function inspectKeyboardTooltip() {
     previousFocus?.focus?.();
   }
 }
+
+export function inspectTooltipExclusivity() {
+  const session = document.querySelector('[data-session-preview="true"]');
+  const help = document.querySelector('#project-session-search');
+  const preview = document.querySelector('#session-hover-preview');
+  const tooltip = document.querySelector('#shared-tooltip');
+  if (!session || !help || !preview || !tooltip) return { passed: false };
+  const over = (target) => target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: 80, clientY: 80 }));
+  const out = (target) => target.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: null }));
+  try {
+    over(session);
+    const previewShown = !preview.hidden && tooltip.hidden;
+    over(help);
+    const helpReplacesPreview = preview.hidden && !tooltip.hidden;
+    over(session);
+    const previewReplacesHelp = !preview.hidden && tooltip.hidden;
+    out(help);
+    const staleLeaveIgnored = !preview.hidden;
+    out(session);
+    const closed = preview.hidden && tooltip.hidden;
+    return { previewShown, helpReplacesPreview, previewReplacesHelp, staleLeaveIgnored, closed,
+      passed: previewShown && helpReplacesPreview && previewReplacesHelp && staleLeaveIgnored && closed };
+  } finally { out(session); out(help); }
+}

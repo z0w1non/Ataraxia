@@ -9,7 +9,7 @@ const hashText = (text) => createHash('sha256').update(text, 'utf8').digest('hex
 
 function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_out: false }, runnerError, onUnsupportedReferenceExtensions = () => {},
   onReferenceExtractionFailures = () => {}, onReferenceEmbeddingFallback = () => {}, referenceIndex, getReferenceSettings,
-  getEmbeddingProfile, embedWorkspaceTexts, getConversationEvidence, referenceFile, explicitReferences,
+  getEmbeddingProfile, embedWorkspaceTexts, getConversationEvidence, referenceFile, explicitReferences, monotonicNow,
   proposedFiles = {}, workspaceFiles = [{ path: 'a.txt', content: 'old' }], paths = createNodePathAdapter() } = {}) {
   const calls = [];
   const resolveWorkspace = async (input) => { calls.push(['resolve', input.projectName, input.sessionId]); return '/synthetic/session/workspace'; };
@@ -48,12 +48,25 @@ function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_
     testCommandRegex,
     processRunner: { async run(command, cwd, options) { calls.push(['run', cwd, command, options]);
       if (runnerError) throw runnerError; return structuredClone(runnerResult); } },
-    getEmbeddingProfile, embedWorkspaceTexts, referenceIndex, getReferenceSettings, getConversationEvidence,
+    getEmbeddingProfile, embedWorkspaceTexts, referenceIndex, getReferenceSettings, getConversationEvidence, monotonicNow,
     workspaceSettings: { max_file_bytes: 64, max_total_bytes: 128, reference_max_file_bytes: 1024,
       reference_max_total_bytes: 2048, reference_max_files: 10, ignored_directories: ['.git'] },
     hashText, onUnsupportedReferenceExtensions, onReferenceExtractionFailures, onReferenceEmbeddingFallback,
   }) };
 }
+
+test('参考資料取得時間は成功と失敗を本文なしで通知する', async () => {
+  let tick = 0;
+  const { application } = setup({ monotonicNow: () => ++tick });
+  const events = [];
+  await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
+    stage: { role: 'researcher' }, input: { goal: 'checkpoint' }, onReferenceTiming: (event) => events.push(event) });
+  assert.deepEqual(events, [{ status: 'passed', elapsed_ms: 1 }]);
+  const failure = setup({ monotonicNow: () => ++tick, getReferenceSettings: async () => { throw new Error('秘密'); } });
+  await assert.rejects(failure.application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
+    stage: { role: 'researcher' }, input: { goal: 'checkpoint' }, onReferenceTiming: (event) => events.push(event) }));
+  assert.deepEqual(events[1], { status: 'failed', elapsed_ms: 1 });
+});
 
 test('会話索引の根拠を有効なセッションの役割入力に渡し、障害時も生成を続ける', async () => {
   const seen = [];

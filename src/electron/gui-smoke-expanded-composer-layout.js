@@ -20,6 +20,8 @@ export async function inspectExpandedComposerZoomLayout() {
       dialog: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
         scroll: { clientHeight: dialog.clientHeight, scrollHeight: dialog.scrollHeight, scrollTop: dialog.scrollTop } },
       close: closeRect ? { left: closeRect.left, right: closeRect.right, top: closeRect.top, bottom: closeRect.bottom,
+        compact: closeElement.matches('.icon-button[data-icon="dialog-close"]')
+          && ['transparent', 'rgba(0, 0, 0, 0)'].includes(getComputedStyle(closeElement).backgroundColor),
         reachable: closeRect.width > 0 && closeRect.height > 0
           && closeRect.left >= rect.left && closeRect.right <= rect.right
           && closeRect.top >= Math.max(0, rect.top) && closeRect.bottom <= Math.min(innerHeight, rect.bottom) } : null,

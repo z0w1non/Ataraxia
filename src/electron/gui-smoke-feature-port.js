@@ -6,9 +6,11 @@ import { inspectMediaTools } from './gui-smoke-media.js';
 import { inspectModelParameterMirror } from './gui-smoke-model-parameters.js';
 import { inspectModelPresetManagement, inspectModelPresetImport } from './gui-smoke-model-presets.js';
 import { inspectModelProfileManagement } from './gui-smoke-model-profiles.js';
+import { inspectMissingModelSelection } from './gui-smoke-koboldcpp-lifecycle.js';
 import { inspectProjectAccordion, inspectProjectDuplicateRejection, assessProjectDuplicateRejection,
-  inspectProjectRename, inspectLongProjectLabel, assessLongProjectLabel, inspectProjectDeletion } from './gui-smoke-project-accordion.js';
-import { requireSettingsSearchSmoke, settingsSearchSmokeScript } from './gui-smoke-settings-search.js';
+  inspectProjectRename, inspectLongProjectLabel, assessLongProjectLabel, inspectProjectDeletion,
+  inspectKnowledgeNoteRoundTrip } from './gui-smoke-project-accordion.js';
+import { inspectFocusedSettingsSearch } from './gui-smoke-settings-search.js';
 import { inspectSettingsDrawers, assessSettingsDrawerStates } from './gui-smoke-settings-drawers.js';
 import { inspectGuiSettingsNavigation, assessGuiSettingsNavigation } from './gui-smoke-supplemental-operations.js';
 
@@ -117,7 +119,7 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
             }
             return previous;
           })()`);
-          return { passed: requireSettingsSearchSmoke(await execute(settingsSearchSmokeScript)) };
+          return { passed: await call(inspectFocusedSettingsSearch) };
         }
         case 'display-settings': {
           const result = await call(inspectDisplaySettings);
@@ -148,9 +150,14 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           return { passed: (await call(inspectModelPresetImport)).passed };
         case 'model-profiles':
           await selectTab('model-connection');
+          await call(inspectMissingModelSelection);
           return { passed: (await call(inspectModelProfileManagement)).passed };
         case 'create-project': return call(createSmokeProject);
         case 'create-session': return call(createSmokeSession, projectName);
+        case 'knowledge-notes': {
+          const result = await call(inspectKnowledgeNoteRoundTrip, projectName);
+          return { passed: Object.values(result).length > 0 && Object.values(result).every((value) => value === true) };
+        }
         case 'project-accordion': return { passed: await call(inspectProjectAccordion) === true };
         case 'project-duplicate': return { passed: assessProjectDuplicateRejection(await call(inspectProjectDuplicateRejection, projectName)) };
         case 'project-rename': {

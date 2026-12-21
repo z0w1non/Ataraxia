@@ -148,8 +148,11 @@ test('全件suiteとElectron Nodeの期限は規模に応じて分離しCIにも
   const runner = await readFile(new URL('../run-test-and-prune.js', import.meta.url), 'utf8');
   const electron = await readFile(new URL('../run-electron-node-suite.js', import.meta.url), 'utf8');
   const workflow = await readFile(new URL('../../.github/workflows/node-platform-tests.yml', import.meta.url), 'utf8');
-  assert.match(runner, /FULL_TEST_SUITE_TIMEOUT_MS\s*=\s*120_000/u);
-  assert.match(runner, /suiteIds\.includes\('all'\)\s*\?\s*FULL_TEST_SUITE_TIMEOUT_MS\s*:\s*TEST_SUITE_TIMEOUT_MS/u);
+  const { resolveNodeTestSuiteTimeout } = await import('../node-test-execution-partitions.js');
+  assert.equal(resolveNodeTestSuiteTimeout({ suiteIds: ['all'] }), 120_000);
+  assert.equal(resolveNodeTestSuiteTimeout({ suiteIds: ['domain'] }), 20_000);
+  assert.equal(resolveNodeTestSuiteTimeout({ suiteIds: ['gui-combined'], sandboxGuest: true }), 120_000);
+  assert.match(runner, /resolveNodeTestSuiteTimeout\(/u);
   assert.match(electron, /SUITE_TIMEOUT_MS\s*=\s*120_000/u);
   for (const id of ['regular', 'electron_node']) {
     const step = workflow.split(/\n      - name: /u).find((entry) => new RegExp(`^        id: ${id}$`, 'mu').test(entry));

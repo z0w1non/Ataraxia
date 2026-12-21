@@ -6,6 +6,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { createGuiBackgroundStore } from '../../src/platform/gui-background-store.js';
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+import { readPngMetadata, writePngMetadata } from '../../src/platform/png-metadata.js';
+
+test('PNGメタ情報は画像を保持して更新し、不正なPNGを拒否する', () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  const first = writePngMetadata(png, { kind: 'persona', name: '利用者' });
+  assert.deepEqual(readPngMetadata(first), { kind: 'persona', name: '利用者' });
+  const second = writePngMetadata(first, { kind: 'persona', name: '変更' });
+  assert.deepEqual(readPngMetadata(second), { kind: 'persona', name: '変更' });
+  assert.deepEqual(readPngMetadata(png), null);
+  assert.throws(() => readPngMetadata(png.subarray(0, 20)));
+});
 
 test('背景の識別子は指定OSのパス規則に従う', () => {
   const storeFor = (platform) => createGuiBackgroundStore({
@@ -21,7 +32,7 @@ test('背景の識別子は指定OSのパス規則に従う', () => {
 });
 
 test('背景の取り込みと読み戻しはWindowsとPOSIXのパス境界で動作する', async () => {
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX9kAAAAASUVORK5CYII=', 'base64');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
   for (const [platform, root] of [['win32', 'C:/Backgrounds'], ['linux', '/backgrounds'], ['darwin', '/backgrounds']]) {
     const pathApi = createNodePathAdapter({ platform }).pathApi;
     const directory = pathApi.join(root, 'managed');
@@ -48,7 +59,8 @@ test('背景の取り込みと読み戻しはWindowsとPOSIXのパス境界で�
     const entries = await store.list([]);
     assert.equal(entries.length, 1, platform);
     assert.equal(entries[0].name, 'source.png', platform);
-    assert.equal(await store.readImage(entries[0].id, []), 'data:image/png;base64,' + png.toString('base64'), platform);
+    const url = await store.readImage(entries[0].id, []);
+    assert.equal(readPngMetadata(Buffer.from(url.split(',')[1], 'base64')).name, 'source.png', platform);
     await assert.rejects(store.readImage('unknown', []));
   }
 });
@@ -62,7 +74,7 @@ test('背景の取り込みと追加フォルダを分離し、登録外の画�
     const folder = path.join(root, 'external');
     await fs.mkdir(folder);
     const image = path.join(folder, 'sample.png');
-    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX9kAAAAASUVORK5CYII=', 'base64');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
     await fs.writeFile(image, png);
     const store = createGuiBackgroundStore({ directory: path.join(root, 'managed'), fileSystem: fs,
       platform: process.platform, pathApi: createNodePathAdapter().pathApi });
@@ -72,13 +84,21 @@ test('背景の取り込みと追加フォルダを分離し、登録外の画�
     assert.equal(imported[0].name, 'sample.png');
     const both = await store.list([folder]);
     assert.equal(both.length, 2);
-    assert.equal(await store.readImage(both[1].id, [folder]), `data:image/png;base64,${png.toString('base64')}`);
+    const url = await store.readImage(both[1].id, [folder]);
+    assert.equal(readPngMetadata(Buffer.from(url.split(',')[1], 'base64')).name, 'sample.png');
     await assert.rejects(store.readImage(both[1].id, []));
     await assert.rejects(store.readImage('../private', [folder]));
     const invalid = path.join(folder, 'invalid.png');
     await fs.writeFile(invalid, 'not an image');
     await assert.rejects(store.importFiles([invalid]));
     assert.equal((await store.list([])).length, 1);
+    const migrated = createGuiBackgroundStore({ directory: path.join(root, 'migrated'), fileSystem: fs,
+      platform: process.platform, pathApi: createNodePathAdapter().pathApi });
+    await migrated.migrateLegacy(folder);
+    const legacyId = migrated.folderId(image);
+    assert.ok((await migrated.list([])).some((entry) => entry.id === legacyId && entry.name === 'sample.png'));
+    assert.deepEqual(await fs.readFile(image), png);
+    await migrated.migrateLegacy(folder);
   } finally {
     const actual = await fs.realpath(root);
     const temp = await fs.realpath(os.tmpdir());

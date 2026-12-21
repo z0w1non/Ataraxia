@@ -75,9 +75,9 @@
 ## 実環境とテストの起動条件差
 
 - `tests/run_launcher_smoke.ps1` は `Ataraxia.exe --startup-check-full` を実行する。`scripts/Start-AtaraxiaGui.ps1` はGUI初期化後に成功を出力して終了し、通常起動で続くKoboldCpp取得確認と `$window.ShowDialog()` には進まない。このスモーク成功は通常起動や主画面表示の成功を示さない。
-- 可視GUI統合テストは通常の `Ataraxia.exe -NoSplash -ConfigPath ...` 起動を行う。設定の基礎は `configs/config.defaults.json` とし、`configs/config.json` から言語、GUI表示、JSON再試行など起動時に参照する項目を取り込む。API endpoint、MCP/OpenAPI接続先、ユーザープロジェクトは持ち込まず、KoboldCpp実行ファイルとモデル配置先をテスト用に置き換える。これにより実際のWindows Window、UI Automation、通常起動時の画面初期化を確認しつつ、外部サービスやユーザーデータへの副作用を避ける。
+- 可視GUI統合テストは通常の `Ataraxia.exe -NoSplash -ConfigPath ...` 起動を行う。設定の基礎はルートの `config.json` とし、合成の一時設定を作成する。API endpoint、MCP/OpenAPI接続先、ユーザープロジェクトは持ち込まず、KoboldCpp実行ファイルとモデル配置先をテスト用に置き換える。これにより実際のWindows Window、UI Automation、通常起動時の画面初期化を確認しつつ、外部サービスやユーザーデータへの副作用を避ける。
 - GUI統合は起動後のエラーログも検査する。Windowが一時的に見えただけでは合格にせず、通常初期化の例外ログがあれば失敗する。テスト一時領域はGUID所有マーカー、TEMP直下の実パス、子プロセス終了、再解析ポイントなしを確認してから削除する。
-- この確認は利用者の `configs/config.json` 全項目、実際のKoboldCpp・モデル、既存ユーザーデータを使う起動そのものではない。モデル実行は明示E2Eレーンで別に検証する。今回のテスト結果だけから、利用者環境のクラッシュ原因までは特定できていない。
+- この確認は利用者の設定ファイル全項目、実際のKoboldCpp・モデル、既存ユーザーデータを使う起動そのものではない。モデル実行は明示E2Eレーンで別に検証する。今回のテスト結果だけから、利用者環境のクラッシュ原因までは特定できていない。
 - この実行環境ではユーザーセッションの永続的な `%LOCALAPPDATA%`・`%TEMP%` と実プロセス情報にアクセスできず、ユーザー環境で記録されたクラッシュログとの対応付けは未確認である。
 
 ## 修正内容

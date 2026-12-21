@@ -238,3 +238,30 @@ test('keeps a complete GUI result line larger than the former 1 MiB capture limi
   assert.equal(captured, output);
   assert.ok(captured.includes('"result":"pass"'));
 });
+
+test('大量のGUI失敗ログは原因行と省略数を残し端末出力を制限する', () => {
+  const stdout = 'synthetic progress '.repeat(20000);
+  const stderr = 'noise '.repeat(1000) + '\nElectron GUI smoke failed: target missing\n' + 'tail '.repeat(1000);
+  const output = formatElectronSmokeFailure({ code: 1, stdout, stderr, startupLog: 'log '.repeat(20000) });
+  assert.ok(output.length < 12000);
+  assert.match(output, /Electron GUI smoke failed: target missing/u);
+  assert.match(output, /省略/u);
+});
+import { readCompleteSmokeJson } from '../support/read-complete-smoke-json.js';
+
+test('GUI再起動結果は書込途中のJSONと未作成を期限内だけ再読取する', async () => {
+  let now = 0;
+  const reads = [Object.assign(new Error('missing'), { code: 'ENOENT' }), '', '{"processId":', '{"processId":42}'];
+  const result = await readCompleteSmokeJson('fixture', {
+    read: async () => { const value = reads.shift(); if (value instanceof Error) throw value; return value; },
+    now: () => now, wait: async () => { now += 10; }, timeoutMs: 50,
+  });
+  assert.deepEqual(result, { processId: 42 });
+  await assert.rejects(readCompleteSmokeJson('fixture', {
+    read: async () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); },
+  }), /denied/u);
+  now = 0;
+  await assert.rejects(readCompleteSmokeJson('fixture', {
+    read: async () => '{', now: () => now, wait: async () => { now += 10; }, timeoutMs: 20,
+  }), /期限/u);
+});

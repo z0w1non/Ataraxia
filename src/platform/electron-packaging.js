@@ -2,9 +2,9 @@ import { createNodePathAdapter } from './node-path-adapter.js';
 
 const supportedPlatforms = new Set(['win32', 'darwin', 'linux']);
 const supportedArchitectures = new Set(['x64', 'arm64']);
-const excludedRoots = new Set(['.agents', '.codex', '.github', '.git', 'launcher', 'models', 'projects',
+const excludedRoots = new Set(['.agents', '.codex', '.github', '.git', 'configs', 'launcher', 'models', 'projects',
   'runtime', 'scripts', 'tests', 'tests-node', 'tools']);
-const excludedFiles = new Set(['assets/branding/ataraxia-logo.png', 'configs/koboldcpp-settings.json.tmp',
+const excludedFiles = new Set(['assets/branding/ataraxia-logo.png',
   'src/platform/windows/hiddenconsolelauncher.cs']);
 
 function isInside(root, candidate, pathApi) {
@@ -26,6 +26,7 @@ export function shouldIgnoreElectronPackagePath(root, candidate, pathApi = creat
   const portableRelative = relative.replaceAll('\\', '/');
   const segments = portableRelative.split('/').map((segment) => segment.toLowerCase());
   const first = segments[0].toLowerCase();
+  if (first === 'data' && segments.length > 1 && segments[1] !== 'default-user') return true;
   if (excludedRoots.has(first) || first === 'dist' || first === 'out') return true;
   if (excludedFiles.has(portableRelative.toLowerCase())) return true;
   if (first === 'node_modules' && ['.bin', '.cache'].includes(segments[1])) return true;

@@ -1,7 +1,7 @@
 import { formatConversationTimestamp } from '../presentation/conversation-timestamp.js';
 
 const builtInRoleIcons = new Set(['core', 'planner', 'executor', 'reviewer', 'improver', 'router', 'researcher',
-  'verifier', 'security_reviewer', 'impact_reviewer', 'context_compressor', 'reporter', 'session_namer']);
+  'verifier', 'security_reviewer', 'impact_reviewer', 'context_compressor', 'reporter', 'charactor', 'session_namer']);
 
 export function getConversationDisplayPage(total, visibleCount, pageSize = 20) {
   if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(visibleCount) || visibleCount < 0
@@ -11,8 +11,85 @@ export function getConversationDisplayPage(total, visibleCount, pageSize = 20) {
   return { startIndex, visibleCount: count, hiddenCount: startIndex, nextVisibleCount: Math.min(total, count + pageSize) };
 }
 
-export function projectConversationRoleHistory(workflowResult) {
+function currentWorkflowHistory(workflowResult) {
   const history = Array.isArray(workflowResult?.state?.history) ? workflowResult.state.history : [];
+  if (workflowResult?.task?.workflow?.stages?.[0]?.id === 'DirectReport') return [];
+  const start = workflowResult?.state?.core_replan_history_start;
+  return Number.isSafeInteger(start) && start >= 0 && start <= history.length ? history.slice(start) : history;
+}
+
+// 保存済みの事実だけを表示へ渡し、欠測をゼロや成功に変換しない。
+export function projectWorkflowTimeline(workflowResult) {
+  const state = workflowResult?.state;
+  const workflow = workflowResult?.task?.workflow;
+  const roles = workflowResult?.task?.roles ?? [];
+  const stages = workflow?.stages ?? [];
+  const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const retryLimit = (value) => Number.isSafeInteger(value) && value >= -1 ? value : null;
+  const code = (value) => typeof value === 'string' && /^[a-z\d_-]{1,80}$/iu.test(value) ? value : null;
+  const steps = currentWorkflowHistory(workflowResult).flatMap((entry) => {
+    if (!entry || !['running', 'complete', 'failed', 'cancelled'].includes(entry.status)) return [];
+    const stage = Array.isArray(stages) ? stages.find((item) => item?.id === entry.phase && item.role === entry.role) : undefined;
+    const role = Array.isArray(roles) ? roles.find((item) => item?.id === entry.role) : undefined;
+    const heading = [stage?.display_name, role?.display_name, entry.role, entry.phase]
+      .find((value) => typeof value === 'string' && value.trim()) ?? '';
+    return [{ heading, status: entry.cancelled === true ? 'cancelled' : entry.status, timestamp: entry.timestamp, elapsedMs: count(entry.elapsed_ms),
+      retryCount: count(entry.retry_count), retryLimit: retryLimit(entry.retry_limit), retryReason: code(entry.retry_reason), errorCode: code(entry.error_code) }];
+  });
+  return { steps, waiting: typeof workflow?.waiting_state === 'string' && state?.phase === workflow.waiting_state,
+    replanCount: workflowResult?.task?.workflow?.stages?.[0]?.id === 'DirectReport' ? null : count(state?.core_replans_this_query) };
+}
+
+const workflowStatusLabels = { running: '実行中', complete: '完了', failed: '失敗', cancelled: '取消', waiting: '待機中' };
+
+function appendWorkflowMetrics(document, parent, step, translate) {
+  const duration = step.elapsedMs == null ? translate('未計測') : String(step.elapsedMs) + ' ms';
+  const limit = step.retryLimit === -1 ? '∞' : step.retryLimit ?? '?';
+  const metrics = document.createElement('p');
+  metrics.className = 'conversation-generation-duration';
+  metrics.textContent = duration + (step.retryCount == null ? '' : ` ${step.retryCount} / ${limit}`);
+  parent.append(metrics);
+  const reason = step.retryReason ?? step.errorCode;
+  if (reason != null) {
+    const line = document.createElement('p');
+    line.textContent = translate('理由') + ': ' + reason;
+    parent.append(line);
+  }
+}
+
+function appendWorkflowTimeline(document, parent, timeline, translate, createUiControlElement) {
+  const details = createUiControlElement(document, 'details');
+  details.dataset.workflowTimeline = 'true';
+  const summary = createUiControlElement(document, 'summary');
+  summary.textContent = translate('実行状況');
+  const list = document.createElement('ol');
+  for (const step of timeline.steps) {
+    const item = document.createElement('li');
+    const entry = createUiControlElement(document, 'details');
+    entry.dataset.workflowTimelineStep = step.status;
+    const heading = createUiControlElement(document, 'summary');
+    heading.textContent = step.heading + ' · ' + translate(workflowStatusLabels[step.status]);
+    entry.append(heading);
+    appendWorkflowMetrics(document, entry, step, translate);
+    item.append(entry);
+    list.append(item);
+  }
+  if (timeline.waiting) {
+    const item = document.createElement('li');
+    item.textContent = translate(workflowStatusLabels.waiting);
+    list.append(item);
+  }
+  details.append(summary, list);
+  if (timeline.replanCount !== null) {
+    const count = document.createElement('p');
+    count.textContent = translate('再計画') + ': ' + timeline.replanCount;
+    details.append(count);
+  }
+  parent.append(details);
+}
+
+export function projectConversationRoleHistory(workflowResult) {
+  const history = currentWorkflowHistory(workflowResult);
   const roles = Array.isArray(workflowResult?.task?.roles) ? workflowResult.task.roles : [];
   const stages = Array.isArray(workflowResult?.task?.workflow?.stages) ? workflowResult.task.workflow.stages : [];
   const nonempty = (value) => typeof value === 'string' && value.trim() ? value : undefined;
@@ -26,11 +103,11 @@ export function projectConversationRoleHistory(workflowResult) {
     const heading = (entry.role === 'core' ? nonempty(role?.display_name) : undefined)
       ?? nonempty(stage?.display_name) ?? nonempty(role?.display_name) ?? nonempty(entry.report?.heading)
       ?? nonempty(entry.role) ?? nonempty(entry.phase) ?? '';
-    const response = entry.role === 'reporter' ? nonempty(entry.result?.response_text) : undefined;
+    const response = ['reporter', 'charactor'].includes(entry.role) ? nonempty(entry.result?.response_text) : undefined;
     if (response && roleText.trim() === response.trim()) continue;
     projected.push({ heading, roleIcon: builtInRoleIcons.has(entry.role) ? entry.role : undefined,
       body: roleText,
-      timestamp: entry.timestamp });
+      timestamp: entry.timestamp, elapsedMs: Number.isSafeInteger(entry.elapsed_ms) && entry.elapsed_ms >= 0 ? entry.elapsed_ms : null });
   }
   return projected;
 }
@@ -53,6 +130,16 @@ function setConversationActionIcon(button, icon, label) {
   button.textContent = '';
 }
 
+function appendRoleplayAvatar(document, item, kind, source) {
+  if (!source) return;
+  const image = document.createElement('img');
+  image.className = 'conversation-roleplay-avatar';
+  image.dataset.roleplayAvatar = kind;
+  image.alt = '';
+  image.src = source;
+  item.append(image);
+}
+
 export function setConversationNarrationState(button, active, translate) {
   button.dataset.narrationActive = String(active);
   button.setAttribute('aria-pressed', String(active));
@@ -69,11 +156,42 @@ export function renderPendingWorkflowProgress(document, container, progress, tra
     const summary = createUiControlElement(document, 'summary');
     summary.textContent = step.heading;
     details.append(summary);
-    const body = document.createElement(step.status === 'complete' ? 'pre' : 'p');
-    body.textContent = step.status === 'complete' ? step.body : translate('実行中');
+    const body = document.createElement(step.status === 'complete' || step.preview ? 'pre' : 'p');
+    body.textContent = step.status === 'complete' ? step.body : step.preview || translate(workflowStatusLabels[step.status] ?? '実行中');
     details.append(body);
+    if (step.status !== 'running' || (Number.isSafeInteger(step.retry_count) && step.retry_count > 0)) appendWorkflowMetrics(document, details, {
+      elapsedMs: Number.isSafeInteger(step.elapsed_ms) && step.elapsed_ms >= 0 ? step.elapsed_ms : null,
+      retryCount: Number.isSafeInteger(step.retry_count) && step.retry_count >= 0 ? step.retry_count : null,
+      retryLimit: Number.isSafeInteger(step.retry_limit) && step.retry_limit >= -1 ? step.retry_limit : null,
+      retryReason: step.retry_reason, errorCode: step.error_code,
+    }, translate);
     container.append(details);
   }
+}
+
+export function appendPendingConversationRequest(document, list, request, translate, createConversationQuoteSource) {
+  if (!request.body?.trim() && !request.referencePaths?.length && !request.mediaPaths?.length) return null;
+  const item = document.createElement('li');
+  item.dataset.entryKind = 'user_query';
+  item.dataset.pendingRequest = 'true';
+  item.setAttribute('aria-label', translate('依頼'));
+  item.append(createConversationQuoteSource(request.body, `pending-${request.id ?? 'request'}`, true));
+  for (const [paths, label, prefix] of [
+    [request.referencePaths, '依頼に添付した参考文書', '参考文書'],
+    [request.mediaPaths, '依頼に添付したメディア', 'メディア'],
+  ]) {
+    if (!paths?.length) continue;
+    const files = document.createElement('ul');
+    files.setAttribute('aria-label', translate(label));
+    for (const path of paths) {
+      const file = document.createElement('li');
+      file.textContent = `${translate(prefix)}: ${path}`;
+      files.append(file);
+    }
+    item.append(files);
+  }
+  list.append(item);
+  return item;
 }
 
 export function appendPendingWorkflowDetails(document, list, translate, createUiControlElement, progress = []) {
@@ -83,7 +201,8 @@ export function appendPendingWorkflowDetails(document, list, translate, createUi
   details.classList.add('conversation-workflow-details');
   details.open = true;
   const summary = createUiControlElement(document, 'summary');
-  summary.textContent = translate('ワークフローの詳細');
+  summary.textContent = translate('ワークフローを実行中');
+  summary.classList.add('workflow-running-heading');
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   status.textContent = translate('Workflowを実行しています。依頼欄から順番待ちへ追加できます。');
@@ -98,12 +217,14 @@ export function appendPendingWorkflowDetails(document, list, translate, createUi
 
 function createWorkflowDetails(document, entry, translate, createUiControlElement, createConversationQuoteSource, locale, timeZone, nextId) {
   const roleResults = projectConversationRoleHistory(entry.workflow_result);
-  if (!roleResults.length) return null;
+  const timeline = projectWorkflowTimeline(entry.workflow_result);
+  if (!roleResults.length && !timeline.steps.length && !timeline.waiting) return null;
   const workflow = createUiControlElement(document, 'details');
   workflow.classList.add('conversation-workflow-details');
   workflow.open = entry.workflow_generating === true;
   const heading = createUiControlElement(document, 'summary');
-  heading.textContent = translate('ワークフローの詳細');
+  heading.textContent = translate(entry.workflow_generating ? 'ワークフローを実行中' : 'ワークフローの詳細');
+  if (entry.workflow_generating) heading.classList.add('workflow-running-heading');
   workflow.append(heading);
   for (const roleResult of roleResults) {
     const details = createUiControlElement(document, 'details');
@@ -118,13 +239,16 @@ function createWorkflowDetails(document, entry, translate, createUiControlElemen
       icon.setAttribute('aria-hidden', 'true');
       summary.append(icon);
     }
-    const time = createConversationTimeElement(document, roleResult.timestamp, { locale, timeZone });
+    const time = document.createElement('p');
+    time.className = 'conversation-entry-timestamp';
+    time.textContent = roleResult.elapsedMs === null ? translate('未計測') : `${roleResult.elapsedMs} ms`;
     const body = createConversationQuoteSource(roleResult.body, nextId());
     body.dataset.tokenCountBody = roleResult.body;
     body.dataset.tokenCountSourceKind = 'role_result';
-    details.append(summary, ...(time ? [time] : []), body);
+    details.append(summary, time, body);
     workflow.append(details);
   }
+  if (timeline.steps.length || timeline.waiting) appendWorkflowTimeline(document, workflow, timeline, translate, createUiControlElement);
   return workflow;
 }
 
@@ -134,6 +258,8 @@ export function renderConversationEntries(options) {
     locale = document.defaultView?.navigator?.language, timeZone } = options;
   conversationList.replaceChildren();
   let latestRequestIndex = -1;
+  const latestAnswerIndex = conversation.entries.findLastIndex((entry) => entry.kind === 'assistant_report');
+  const lastMessageIndex = conversation.entries.findLastIndex(entry => entry.kind === 'user_query' || entry.kind === 'assistant_report');
   let quoteSourceIndex = 0;
   for (let index = conversation.entries.length - 1; index >= 0; index -= 1) {
     if (conversation.entries[index].kind === 'user_query') { latestRequestIndex = index; break; }
@@ -142,6 +268,8 @@ export function renderConversationEntries(options) {
     : getConversationDisplayPage(conversation.entries.length, options.visibleCount).startIndex;
   for (let entryIndex = startIndex; entryIndex < conversation.entries.length; entryIndex += 1) {
     const entry = conversation.entries[entryIndex];
+    if (entry.kind === 'user_query' && typeof entry.body === 'string' && !entry.body.trim()
+        && !entry.attachments?.length && !entry.reference_attachments?.length) continue;
     const item = document.createElement('li');
     item.dataset.entryKind = entry.kind;
     item.dataset.entryIndex = String(entryIndex);
@@ -155,6 +283,19 @@ export function renderConversationEntries(options) {
     const entryLabel = entry.kind === 'user_query' ? translate('依頼')
       : entry.kind === 'assistant_report' ? translate('回答') : translate(entry.kind);
     item.setAttribute('aria-label', `${entryLabel} ${entryIndex + 1}`);
+    const answerLayout = entry.kind === 'assistant_report' ? document.createElement('div') : null;
+    const answerContent = answerLayout ? document.createElement('div') : null;
+    if (answerLayout) {
+      answerLayout.className = 'conversation-answer-layout';
+      answerContent.className = 'conversation-answer-content';
+      const avatar = document.createElement('div');
+      avatar.className = 'conversation-answer-avatar';
+      appendRoleplayAvatar(document, avatar, 'character', options.roleplayIcons?.character);
+      answerLayout.append(avatar, answerContent);
+      item.append(answerLayout);
+    }
+    const content = answerContent ?? item;
+    if (entry.kind === 'user_query') appendRoleplayAvatar(document, item, 'persona', options.roleplayIcons?.persona);
     if (entry.kind !== 'user_query' && entry.kind !== 'assistant_report') {
       const kind = document.createElement('strong');
       kind.textContent = entry.kind;
@@ -180,10 +321,10 @@ export function renderConversationEntries(options) {
     if (entry.kind === 'assistant_report' && options.displayOptions?.showWorkflow !== false) {
       const workflow = createWorkflowDetails(document, entry, translate, createUiControlElement,
         createConversationQuoteSource, locale, timeZone, () => `${entryIndex}-${quoteSourceIndex++}`);
-      if (workflow) item.append(workflow);
+      if (workflow) answerLayout.append(workflow);
     }
     if (entry.kind === 'user_query' || entry.kind === 'assistant_report') {
-      item.append(createConversationQuoteSource(entry.body, `${entryIndex}-${quoteSourceIndex++}`, true));
+      content.append(createConversationQuoteSource(entry.body, `${entryIndex}-${quoteSourceIndex++}`, true));
     } else {
       const body = document.createElement('p');
       body.textContent = entry.body;
@@ -234,48 +375,18 @@ export function renderConversationEntries(options) {
       actions.append(branch);
     }
     if (entry.kind === 'assistant_report') {
-      const displayedAnswer = entry.body;
       const requestIndex = conversation.entries.findIndex((candidate) => candidate.kind === 'user_query'
         && typeof entry.parent_entry_id === 'string' && candidate.entry_id === entry.parent_entry_id);
       if (requestIndex >= 0) {
         const entry = conversation.entries[requestIndex];
         const entryIndex = requestIndex;
     if (entry.kind === 'user_query' && Array.isArray(entry.response_candidates)) {
-      for (const candidate of entry.response_candidates) {
-        const candidateRow = document.createElement('div');
-        candidateRow.className = 'conversation-candidate';
+      for (const candidate of entry.response_candidates.filter(item => item.id === entry.active_candidate_id)) {
         const candidateActions = document.createElement('div');
         candidateActions.className = 'conversation-candidate-actions';
+        candidateActions.dataset.mayDisable = 'true';
         candidateActions.setAttribute('role', 'group');
         candidateActions.setAttribute('aria-label', translate('回答候補の操作'));
-        const candidateText = createConversationQuoteSource(candidate.body ?? candidate.response_text ?? '',
-          `${entryIndex}-${quoteSourceIndex++}`);
-        const showCandidateText = candidate.id !== entry.active_candidate_id
-          || (candidate.body ?? candidate.response_text ?? '').trim() !== String(displayedAnswer ?? '').trim();
-        if (candidate.generation_metadata) {
-          const details = candidate.generation_metadata;
-          const metadataParts = [];
-          if (typeof details.profile_name === 'string' && details.profile_name) metadataParts.push(details.profile_name);
-          if (typeof details.model_id === 'string' && details.model_id) metadataParts.push(details.model_id);
-          if (typeof details.protocol === 'string' && details.protocol) metadataParts.push(details.protocol);
-          if (candidate.id === entry.active_candidate_id && Number.isSafeInteger(details.elapsed_ms)
-              && details.elapsed_ms >= 0 && details.elapsed_ms <= 604_800_000) {
-            const duration = document.createElement('small');
-            duration.className = 'conversation-generation-duration';
-            if (options.displayOptions?.showDuration === false) {
-              duration.classList.add('conversation-time-disabled');
-              duration.setAttribute('aria-hidden', 'true');
-            }
-            duration.textContent = `${details.elapsed_ms} ms`;
-            candidateRow.append(duration);
-          }
-          if (showCandidateText) candidateRow.append(candidateText);
-          if (metadataParts.length) {
-            const metadata = document.createElement('small');
-            metadata.textContent = metadataParts.join(' · ');
-            candidateRow.append(metadata);
-          }
-        } else if (showCandidateText) candidateRow.append(candidateText);
         const favorite = createUiControlElement(document, 'button');
         favorite.type = 'button';
         favorite.dataset.favoriteRequestId = entry.entry_id;
@@ -284,22 +395,16 @@ export function renderConversationEntries(options) {
         const favoriteLabel = formatUi`${candidate.is_favorite === true ? translate('お気に入りを解除') : translate('お気に入りに追加')}: 回答候補`;
         setConversationActionIcon(favorite, candidate.is_favorite === true ? 'star-filled' : 'star', favoriteLabel);
         candidateActions.append(favorite);
-        appendCodeCopyAction(candidateActions, candidate.body ?? candidate.response_text ?? '', entryIndex, candidate.id);
+        // 表示中の回答には本文側のコピー操作を使用する。
+        if (candidate.id !== entry.active_candidate_id) {
+          appendCodeCopyAction(candidateActions, candidate.body ?? candidate.response_text ?? '', entryIndex, candidate.id);
+        }
         if (entryIndex === latestRequestIndex && entry.turn_status === 'completed'
             && typeof candidate.manifest === 'string' && candidate.manifest
             && Number.isSafeInteger(candidate.snapshot_revision) && candidate.snapshot_revision > 0) {
-          const selectCandidate = createUiControlElement(document, 'button');
-          selectCandidate.type = 'button';
-          selectCandidate.dataset.selectCandidateRequestId = entry.entry_id;
-          selectCandidate.dataset.selectCandidateId = candidate.id;
-          selectCandidate.dataset.selectCandidateEntryIndex = String(entryIndex);
-          selectCandidate.disabled = entry.active_candidate_id === candidate.id;
-          setConversationActionIcon(selectCandidate, selectCandidate.disabled ? 'checkbox-checked' : 'checkbox-unchecked',
-            selectCandidate.disabled ? translate('選択中の回答') : translate('この回答を選択'));
-          selectCandidate.setAttribute('aria-pressed', String(selectCandidate.disabled));
-          candidateActions.append(selectCandidate);
           const previewArtifacts = createUiControlElement(document, 'button');
           previewArtifacts.type = 'button';
+          previewArtifacts.dataset.mayDisable = 'true';
           previewArtifacts.dataset.previewArtifactsEntryIndex = String(entryIndex);
           previewArtifacts.dataset.previewArtifactsCandidateId = candidate.id;
           setConversationActionIcon(previewArtifacts, 'dialog-file', translate('成果物をプレビュー'));
@@ -309,6 +414,7 @@ export function renderConversationEntries(options) {
             && entry.active_candidate_id === candidate.id) {
           const followUp = createUiControlElement(document, 'button');
           followUp.type = 'button';
+          followUp.dataset.mayDisable = 'true';
           followUp.dataset.followUpEntryIndex = String(entryIndex);
           followUp.dataset.followUpRequestId = entry.entry_id;
           followUp.dataset.followUpCandidateId = candidate.id;
@@ -316,13 +422,13 @@ export function renderConversationEntries(options) {
           candidateActions.append(followUp);
           const refine = createUiControlElement(document, 'button');
           refine.type = 'button';
+          refine.dataset.mayDisable = 'true';
           refine.dataset.refineRequestId = entry.entry_id;
           refine.dataset.refineCandidateId = candidate.id;
           refine.dataset.refineEntryIndex = String(entryIndex);
-          setConversationActionIcon(refine, 'edit-last', translate('最新の選択中回答を改訂'));
+          setConversationActionIcon(refine, 'dialog-input', translate('最新の選択中回答を改訂'));
           candidateActions.append(refine);
         }
-        item.append(candidateRow);
         actions.append(candidateActions);
       }
       if (entryIndex === latestRequestIndex && entry.turn_status === 'completed'
@@ -330,6 +436,7 @@ export function renderConversationEntries(options) {
             && typeof candidate.response_text === 'string' && candidate.response_text.trim())) {
         const compare = createUiControlElement(document, 'button');
         compare.type = 'button';
+        compare.dataset.mayDisable = 'true';
         compare.dataset.compareModelsEntryIndex = String(entryIndex);
         compare.dataset.compareModelsRequestId = entry.entry_id;
         setConversationActionIcon(compare, 'compare-text', translate('ローカルモデルの回答を比較'));
@@ -346,16 +453,76 @@ export function renderConversationEntries(options) {
       setConversationNarrationState(readAloud, options.narratingEntryIndex === entryIndex, translate);
       actions.append(readAloud);
       appendCodeCopyAction(actions, entry.body, entryIndex);
+      const request = conversation.entries[latestRequestIndex];
+      if (entryIndex === latestAnswerIndex && entryIndex === lastMessageIndex) {
+        const regenerate = createUiControlElement(document, 'button');
+        regenerate.type = 'button'; regenerate.dataset.regenerateAnswer = 'true'; regenerate.dataset.mayDisable = 'true';
+        regenerate.disabled = options.workflowActive === true;
+        setConversationActionIcon(regenerate, 'refresh', translate('回答を再生成'));
+        actions.append(regenerate);
+        const candidateOwner = request && (request.entry_id === entry.parent_entry_id
+          || (!entry.parent_entry_id && latestRequestIndex < entryIndex)) ? request : entry.imported ? entry : null;
+        const candidateOwnerIndex = candidateOwner === entry ? entryIndex : latestRequestIndex;
+        const candidates = candidateOwner?.response_candidates ?? [];
+        const selected = candidates.findIndex(candidate => candidate.id === candidateOwner?.active_candidate_id);
+        if (selected >= 0 && candidates.length > 1) {
+          const navigation = document.createElement('div');
+          navigation.className = 'conversation-candidate-navigation';
+          navigation.setAttribute('role', 'group');
+          for (const direction of [-1, 0, 1]) {
+            if (!direction) {
+              const count = document.createElement('span');
+              count.className = 'conversation-candidate-count';
+              count.textContent = `${selected + 1} / ${candidates.length}`;
+              navigation.append(count);
+              continue;
+            }
+            const selectCandidate = createUiControlElement(document, 'button');
+            selectCandidate.type = 'button';
+            const target = candidates[selected + direction];
+            selectCandidate.disabled = !target || options.workflowActive === true;
+            if (target) {
+              selectCandidate.dataset.selectCandidateRequestId = candidateOwner.entry_id;
+              selectCandidate.dataset.selectCandidateId = target.id;
+              selectCandidate.dataset.selectCandidateEntryIndex = String(candidateOwnerIndex);
+            }
+            setConversationActionIcon(selectCandidate, direction < 0 ? 'chevron-left' : 'chevron-right',
+              direction < 0 ? translate('前の回答候補') : translate('次の回答候補'));
+            navigation.append(selectCandidate);
+          }
+          content.append(navigation);
+        }
+      }
     }
-    if (actions.children.length) item.append(actions);
+    if (entry.kind === 'user_query' || entry.kind === 'assistant_report') {
+      for (const [operation, icon, label] of [['edit', 'edit-last', 'メッセージを編集'], ['delete', 'trash', 'メッセージを削除']]) {
+        const button = createUiControlElement(document, 'button');
+        button.type = 'button';
+        button.dataset.conversationEntryAction = operation;
+        button.dataset.conversationEntryIndex = String(entryIndex);
+        setConversationActionIcon(button, icon, translate(label));
+        actions.append(button);
+      }
+    }
+    if (actions.children.length) content.append(actions);
     const showTime = entry.kind === 'user_query' ? options.displayOptions?.showRequestTime !== false
       : entry.kind === 'assistant_report' ? options.displayOptions?.showAnswerTime !== false : true;
     const timestamp = createConversationTimeElement(document, entry.timestamp, { locale, timeZone });
-    if (timestamp && !showTime) {
-      timestamp.classList.add('conversation-time-disabled');
-      timestamp.setAttribute('aria-hidden', 'true');
+    const timeRow = document.createElement('div');
+    timeRow.className = 'conversation-entry-times';
+    if (timestamp && showTime) timeRow.append(timestamp);
+    if (entry.kind === 'assistant_report' && options.displayOptions?.showDuration !== false) {
+      const request = conversation.entries.find((candidate) => candidate.kind === 'user_query'
+        && candidate.entry_id === entry.parent_entry_id);
+      const elapsed = request?.response_candidates?.find((candidate) => candidate.id === request.active_candidate_id)?.generation_metadata?.elapsed_ms;
+      if (Number.isSafeInteger(elapsed) && elapsed >= 0 && elapsed <= 604_800_000) {
+        const duration = document.createElement('small');
+        duration.className = 'conversation-generation-duration';
+        duration.textContent = `${elapsed} ms`;
+        timeRow.append(duration);
+      }
     }
-    if (timestamp) item.append(timestamp);
+    if (timeRow.children.length) content.append(timeRow);
     conversationList.append(item);
   }
   if (autoScroll) conversationList.lastElementChild?.scrollIntoView({ block: 'end', behavior: reduceMotion ? 'instant' : 'smooth' });

@@ -106,7 +106,12 @@ export function createResponseRefinementApplication({ conversationStore, sendCom
     activeSessions.add(key);
     try {
       await assertSource(pending);
+      if (previews.get(id) !== pending || pending.expiresAt <= now()) {
+        if (previews.get(id) === pending) previews.delete(id);
+        throw Object.assign(new Error('Response refinement preview is missing, expired, or cancelled.'), { code: 'REFINEMENT_PREVIEW_INVALID' });
+      }
       const candidateText = validateRefinedResponse(revisedText);
+      pending.saving = true;
       let conversation = await conversationStore.addRefinedCandidate(pending.projectName, pending.sessionId,
         pending.requestId, pending.sourceCandidateId, candidateText, {
           operation: 'response_refinement',
@@ -115,12 +120,13 @@ export function createResponseRefinementApplication({ conversationStore, sendCom
           elapsed_ms: pending.result.elapsed_ms,
           source_candidate_id: pending.sourceCandidateId,
         });
+      previews.delete(id);
       if (captureSnapshot) {
         try {
           const requestIndex = conversation.entries.findIndex((entry) => entry.entry_id === pending.requestId);
           const candidateId = conversation.entries[requestIndex]?.active_candidate_id;
           const snapshot = await captureSnapshot({ projectName: pending.projectName, sessionId: pending.sessionId,
-            entryIndex: pending.entryIndex, responseCandidateId: candidateId });
+            entryIndex: pending.entryIndex, responseCandidateId: candidateId, responseTextOverride: candidateText });
           if (snapshot && typeof candidateId === 'string') {
             conversation = await conversationStore.setCandidateSnapshot(pending.projectName, pending.sessionId,
               pending.requestId, candidateId, snapshot.manifest_name, snapshot.snapshot_revision);
@@ -130,15 +136,16 @@ export function createResponseRefinementApplication({ conversationStore, sendCom
             requestId: pending.requestId, warning });
         }
       }
-      previews.delete(id);
       return conversation;
     } finally {
+      pending.saving = false;
       activeSessions.delete(key);
     }
   }
 
   function cancel(previewResult) {
     if (!previewResult || typeof previewResult.preview_id !== 'string') return false;
+    if (previews.get(previewResult.preview_id)?.saving) return false;
     return previews.delete(previewResult.preview_id);
   }
 

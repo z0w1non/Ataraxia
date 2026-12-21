@@ -1,0 +1,41 @@
+import { randomUUID } from 'node:crypto';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+// テストの子プロセスには専用のホームとアプリデータ領域だけを渡す。
+export function createTestUserDataEnvironment(repositoryRoot, environment = process.env) {
+  const parent = path.join(repositoryRoot, 'runtime', 'test-user-data');
+  mkdirSync(parent, { recursive: true });
+  const realParent = realpathSync(parent);
+  if (realParent !== path.resolve(parent) || lstatSync(parent).isSymbolicLink()) throw new Error('テスト領域がリンクされています。');
+  const root = mkdtempSync(path.join(parent, 'owned-'));
+  const marker = randomUUID();
+  writeFileSync(path.join(root, '.owner'), marker, { flag: 'wx' });
+  const home = path.join(root, 'home');
+  const roaming = path.join(root, 'roaming');
+  const local = path.join(root, 'local');
+  const config = path.join(root, 'config');
+  const data = path.join(root, 'data');
+  const cache = path.join(root, 'cache');
+  const temp = path.join(root, 'temp');
+  for (const directory of [home, roaming, local, config, data, cache, temp]) mkdirSync(directory);
+  const overrides = { HOME: home, USERPROFILE: home, APPDATA: roaming, LOCALAPPDATA: local,
+    XDG_CONFIG_HOME: config, XDG_DATA_HOME: data, XDG_CACHE_HOME: cache, TEMP: temp, TMP: temp, TMPDIR: temp };
+  const env = { ...environment };
+  for (const key of Object.keys(env)) if (Object.keys(overrides).some((name) => name.toUpperCase() === key.toUpperCase())) delete env[key];
+  Object.assign(env, overrides);
+  function verifyTree(directory) {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const child = path.join(directory, entry.name);
+      const info = lstatSync(child);
+      if (info.isSymbolicLink()) throw new Error('テスト領域にリンクが残っています。');
+      if (info.isDirectory()) verifyTree(child);
+    }
+  }
+  return { env, root, cleanup() {
+    if (realpathSync(root) !== root || path.dirname(root) !== realParent
+        || readFileSync(path.join(root, '.owner'), 'utf8') !== marker) throw new Error('テスト領域の所有権を確認できません。');
+    verifyTree(root);
+    rmSync(root, { recursive: true });
+  } };
+}

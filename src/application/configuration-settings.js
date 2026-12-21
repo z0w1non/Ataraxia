@@ -74,7 +74,8 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
       || !defaults || typeof defaults !== 'object' || Array.isArray(defaults) || typeof save !== 'function') {
     throw new TypeError('Configuration settings require object values and a save port.');
   }
-  const schema = collectLeaves(defaults);
+  const dedicatedSections = new Set(['role_contracts', 'agent_harness', 'gui_themes', 'model_parameter_presets']);
+  const schema = collectLeaves(Object.fromEntries(Object.entries(defaults).filter(([key]) => !dedicatedSections.has(key))));
   let current = clone(initial);
   let writes = Promise.resolve();
   function enqueueUpdate(transform, allowUnchanged = false) {
@@ -121,7 +122,9 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
         : typeof expected === 'number' ? Number.isFinite(value) && (hasModelRule || !Number.isInteger(expected) || Number.isSafeInteger(value))
           : typeof expected === typeof value;
       if (!valid || (typeof value === 'number' && value < 0 && !hasModelRule && !(path === 'json_retry_limit' && value === -1))
-          || (['context_compression.trigger_tokens', 'context_compression.target_tokens'].includes(path) && value < 1)) {
+          || (['context_compression.trigger_tokens', 'context_compression.target_tokens',
+            'workflow_budget.max_model_calls', 'workflow_budget.max_generated_tokens', 'workflow_budget.max_elapsed_ms',
+            'workflow_settings.max_workflow_roles'].includes(path) && value < 1)) {
         throw new TypeError(`Configuration value is invalid for: ${path}`);
       }
       if ((path === 'api_type' && value !== 'koboldcpp')
@@ -131,6 +134,7 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
           || (path === 'project_name' && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value))
           || (path === 'resources_user' && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value))
           || (path === 'gui.recent_sessions_max' && value > 100)
+          || (path === 'workflow_settings.max_workflow_roles' && value > 2147483647)
           || (path === 'json_indent' && value > 8)) throw new TypeError(`Configuration value is invalid for: ${path}`);
       const requested = clone(value);
       return update((candidate) => { setPath(candidate, path, requested); return candidate; });

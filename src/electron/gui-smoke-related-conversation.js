@@ -21,9 +21,11 @@ export async function inspectRelatedConversationAndSummary(projectName, sessionI
           document.querySelector('#related-conversation-search-submit')?.click();
           const relatedSearchDeadline = Date.now() + 8000;
           const relatedSearchStatus = document.querySelector('#related-conversation-search-status');
-          while (Date.now() < relatedSearchDeadline && relatedSearchStatus?.textContent === '意味検索中…') {
+          const relatedSearchSubmit = document.querySelector('#related-conversation-search-submit');
+          while (Date.now() < relatedSearchDeadline && relatedSearchSubmit?.disabled) {
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
+          if (!relatedSearchSubmit || relatedSearchSubmit.disabled) throw new Error('Related conversation search did not finish.');
           const relatedSearchRows = [...(document.querySelector('#related-conversation-search-results')?.children ?? [])];
           const relatedSearchAfter = sessionId
             ? await window.ataraxia.conversation.get(projectName, sessionId) : null;

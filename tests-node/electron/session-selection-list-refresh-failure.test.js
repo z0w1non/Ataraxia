@@ -102,6 +102,7 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
       if (document.activeElement !== document.body) document.activeElement.isConnected = false;
       document.activeElement = document.body;
     },
+    refreshConversationRoleplayIcons: async () => {},
     mediaToolResult: control(), mediaToolInsert: control(), mediaToolDiscard: control(), mediaToolStatus: control(),
     selectedSessionStatus: control(),
     commandApprovalStatus: control(),

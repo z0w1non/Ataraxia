@@ -21,12 +21,14 @@ test('composes the shared Session workflow with stored prompts, model preset, wo
       async saveExecutionData(_project, _session, data) { persisted = structuredClone(data); },
     },
     sessionStore: {
+      async getPromptVersionMetadata() { return { common_prompt: 'session common' }; },
       async listSessions() { return [{ id: 'session-a', title: '調査' }]; },
       async getSessionNamingState() { return { title_generated: true }; },
       async setGeneratedSessionTitle() { return true; },
       async getPromptComponents() { return [{ id: 'session-prompt' }]; },
     },
-    projectStore: { async getPromptComponents() { return [{ id: 'project-prompt' }]; } },
+    projectStore: { async getPromptComponents() { return [{ id: 'project-prompt' }]; },
+      async getPromptVersionMetadata() { return { common_prompt: 'project common' }; } },
     sessionModelParameterPresetApplication: { async getSnapshot() { return { id: 'preset-a', name: 'Gentle',
       request_parameters: { context_size: 4096, temperature: 0.2 } }; } },
     agentProfileApplication: { async promptForSession() { return 'profile prompt'; } },
@@ -55,10 +57,13 @@ test('composes the shared Session workflow with stored prompts, model preset, wo
   assert.equal(persisted.state.phase, 'Complete');
   assert.deepEqual(calls[0].config.override, { context_size: 4096, temperature: 0.2 });
   assert.deepEqual(calls[0].config.prompt_components.map(({ id }) => id), ['project-prompt', 'session-prompt']);
+  assert.equal(calls[0].config.project_common_prompt, 'project common');
+  assert.equal(calls[0].config.session_common_prompt, 'session common');
   assert.equal(calls[0].config.agent_profile_prompt, 'profile prompt');
   assert.equal(diagnostics.length, 0, 'explicit workflow logger must isolate workflow events from the application logger');
   assert.equal(workflowDiagnostics[0][0], 'workflow-run-started');
-  assert.equal(workflowDiagnostics.at(-1)[0], 'workflow-run-completed');
+  assert.equal(workflowDiagnostics.filter(([event]) => event !== 'workflow_stage_timing').at(-1)[0], 'workflow-run-completed');
+  assert.equal(workflowDiagnostics.at(-1)[1].stage, 'total');
   assert.deepEqual(lockCalls, [
     ['acquire', { projectName: 'Research', sessionId: 'session-a' }],
     ['release', { projectName: 'Research', sessionId: 'session-a' }],

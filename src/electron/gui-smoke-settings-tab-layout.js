@@ -1,4 +1,4 @@
-const settingsPages = ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
+const settingsPages = ['display', 'background', 'roleplay', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
 
 export function shouldRunFullSettingsLayoutAudit(environment) {
   return environment?.ATARAXIA_FULL_LAYOUT_AUDIT === '1';
@@ -100,7 +100,7 @@ export async function inspectSettingsLayoutVariants(window) {
     return wasHidden;
   })()`, true);
   try {
-    window.setSize(902, 604);
+    window.setSize(1024, 720);
     return await inspectGroupedSettingsVariants({
       getTheme: () => contents.executeJavaScript('document.documentElement.dataset.theme ?? null', true),
       setTheme: (theme) => contents.executeJavaScript(`(() => {

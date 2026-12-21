@@ -1,4 +1,4 @@
-import { validateConversation } from '../domain/conversation-model.js';
+import { findConversationAnswerForRequest, validateConversation } from '../domain/conversation-model.js';
 import { createSessionTurnSnapshotManifest, validateSessionTurnSnapshotManifest } from '../domain/session-snapshot.js';
 
 const defaultMaxFiles = 10_000;
@@ -558,7 +558,7 @@ export function createSessionSnapshotStore({
     if (stage === 'base') {
       queryIndex = queryEntryIndex ?? conversation.entries.length;
       savedQuery = queryBody;
-      if (!Number.isSafeInteger(queryIndex) || queryIndex < 0 || typeof savedQuery !== 'string' || !savedQuery.trim()) {
+      if (!Number.isSafeInteger(queryIndex) || queryIndex < 0 || typeof savedQuery !== 'string') {
         throw new TypeError('A request-base snapshot requires a request body and valid entry index.');
       }
       if (queryIndex < conversation.entries.length) {
@@ -597,7 +597,7 @@ export function createSessionSnapshotStore({
       for (let index = state.history.length - 1; index >= 0; index -= 1) {
         const item = state.history[index];
         const result = item?.result;
-        if (item?.role !== 'reporter' || (item.status && item.status !== 'complete')
+        if (!['reporter', 'charactor'].includes(item?.role) || (item.status && item.status !== 'complete')
             || typeof result?.response_text !== 'string' || !result.response_text.trim()) continue;
         responseText = responseTextOverride ?? result.response_text;
         roleText = typeof result.role_text === 'string' ? result.role_text : '';
@@ -847,6 +847,9 @@ export function createSessionSnapshotStore({
       }
       restoredConversation = structuredClone(currentConversation);
       restoredConversation.entries[queryEntryIndex].active_candidate_id = candidateId;
+      const answer = findConversationAnswerForRequest(restoredConversation.entries, queryEntryIndex);
+      if (!answer) throw Object.assign(new Error('Response candidate has no matching answer.'), { code: 'SNAPSHOT_CANDIDATE_MISMATCH' });
+      answer.body = candidate.response_text;
     }
 
     const oldMetadata = structuredClone(sessionMetadata);
@@ -862,6 +865,8 @@ export function createSessionSnapshotStore({
       knowledge_evidence_query_sha256: manifest.knowledge_evidence_query_sha256,
       knowledge_evidence_snapshot: manifest.knowledge_evidence_snapshot,
     });
+    if (manifest.roleplay_selection) restoredMetadata.roleplay_selection = structuredClone(manifest.roleplay_selection);
+    else delete restoredMetadata.roleplay_selection;
     if (manifest.active_agent_profile_id) {
       restoredMetadata.active_agent_profile_id = manifest.active_agent_profile_id;
       restoredMetadata.agent_profile_snapshot = manifest.agent_profile_snapshot;

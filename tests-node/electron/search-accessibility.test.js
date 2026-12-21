@@ -102,7 +102,6 @@ test('検索結果がないときに空の状態表示や一覧の上余白を�
   assert.match(list, /margin:\s*0\s*;/u);
   const region = styles.match(/\.project-search-results\s*\{([^}]*)\}/u)?.[1] ?? '';
   assert.match(region, /gap:\s*0\s*;/u);
-  assert.doesNotMatch(styles, /#project-list:not\(:empty\)\s*\{/u);
 });
 
 test('セッション検索構文は検索入力欄のhover/focus tooltipで参照できる', async () => {
@@ -126,7 +125,7 @@ test('セッション検索構文は検索入力欄のhover/focus tooltipで参�
   assert.match(html, /<div id="tooltip-layer"/u, '最上位のツールチップレイヤーを用意してください');
   assert.match(styles, /#tooltip-layer\s*\{[^}]*position:\s*fixed;[^}]*z-index:\s*10000/su);
   assert.match(tooltipLayer, /layer\.append\(sharedTooltip\)/u, 'tooltipをスクロール領域の外へ移してください');
-  assert.match(tooltipLayer, /const gap = 10/u, 'tooltipを対象から10 DIP離してください');
+  assert.match(tooltipLayer, /resolveTooltipPlacement/u, '共有の配置判定を使用してください');
   for (const syntax of ['OR', 'tag:', 'project:', 'pinned:', 'archived:', 'case:']) assert.ok(input.includes(syntax), syntax);
   assert.match(tooltipLayer, /\[data-tooltip\]/u, 'data-tooltipを共有tooltip層で処理してください');
 });

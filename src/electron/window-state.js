@@ -1,4 +1,6 @@
 const MIN_TITLE_BAR_WIDTH = 160;
+export const MIN_WINDOW_WIDTH = 1024;
+export const MIN_WINDOW_HEIGHT = 720;
 const TITLE_BAR_HEIGHT = 32;
 const MAX_WINDOW_DIMENSION = 32768;
 
@@ -15,14 +17,14 @@ function getWorkArea(display) {
 
 function getSafeDefault(display, defaultBounds) {
   const area = getWorkArea(display);
-  if (!area) return { bounds: { ...defaultBounds }, minWidth: 900, minHeight: 600 };
+  if (!area) return { bounds: { ...defaultBounds }, minWidth: MIN_WINDOW_WIDTH, minHeight: MIN_WINDOW_HEIGHT };
   const width = Math.max(1, Math.min(defaultBounds.width, area.width));
   const height = Math.max(1, Math.min(defaultBounds.height, area.height));
   return {
     bounds: { x: Math.round(area.x + (area.width - width) / 2),
       y: Math.round(area.y + (area.height - height) / 2), width: Math.round(width), height: Math.round(height) },
-    minWidth: Math.min(900, Math.round(width)),
-    minHeight: Math.min(600, Math.round(height)),
+    minWidth: Math.min(MIN_WINDOW_WIDTH, Math.floor(area.width)),
+    minHeight: Math.min(MIN_WINDOW_HEIGHT, Math.floor(area.height)),
   };
 }
 
@@ -65,7 +67,7 @@ export function resolveWindowState(saved, displays, defaultBounds, primaryDispla
   const primary = (primaryDisplayId === undefined ? undefined
     : validDisplays.find(({ display }) => display.id === primaryDisplayId))
     ?? validDisplays.find(({ display }) => display.isPrimary) ?? validDisplays[0];
-  if (!primary) return { bounds: { ...defaultBounds }, maximized: false, minWidth: 900, minHeight: 600 };
+  if (!primary) return { bounds: { ...defaultBounds }, maximized: false, minWidth: MIN_WINDOW_WIDTH, minHeight: MIN_WINDOW_HEIGHT };
 
   const safeDefault = getSafeDefault(primary.display, defaultBounds);
   const bounds = saved?.schema_version === 1 && isValidBounds(saved.bounds) ? saved.bounds : undefined;
@@ -81,12 +83,12 @@ export function resolveWindowState(saved, displays, defaultBounds, primaryDispla
   if (!target) return { ...safeDefault, maximized: false };
 
   const { area } = target;
-  const minimumWidth = Math.min(900, Math.floor(area.width));
-  const minimumHeight = Math.min(600, Math.floor(area.height));
+  const minimumWidth = Math.min(MIN_WINDOW_WIDTH, Math.floor(area.width));
+  const minimumHeight = Math.min(MIN_WINDOW_HEIGHT, Math.floor(area.height));
   if (bounds.width < minimumWidth || bounds.height < minimumHeight) return { ...safeDefault, maximized: false };
   const fitted = clampToWorkArea(bounds, area);
   return { bounds: fitted, maximized: saved.maximized === true,
-    minWidth: Math.min(900, fitted.width), minHeight: Math.min(600, fitted.height) };
+    minWidth: minimumWidth, minHeight: minimumHeight };
 }
 
 export function createWindowStatePersistence({ window, save, onError = () => {}, schedule = setTimeout, cancel = clearTimeout } = {}) {

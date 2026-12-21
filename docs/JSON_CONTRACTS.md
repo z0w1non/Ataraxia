@@ -9,19 +9,14 @@
 
 | ファイル・場所 | ルート型 | 用途・対応する構造 |
 |---|---|---|
-| `config.defaults.json`、利用者指定 `config.json` | object | 実行設定。下記「実行設定」 |
+| `config.json` | object | 実行設定。下記「実行設定」 |
 
-| `configs/model-parameter-presets.json` | object | Git管理する内蔵モデル系列プリセット。下記「モデルパラメータプリセット」 |
 | `%LOCALAPPDATA%/Ataraxia/model-parameter-presets.json` | object | 利用者が作成・変更するプリセットと選択状態。Git管理外 |
 | `projects/<project>/project.json` | object | プロジェクト共通プロンプト、Core役割連鎖の有効状態、任意の再利用プロンプト部品、既定エージェントプロファイル |
 | `projects/<project>/sessions/<session-id>/session.json` | object | セッション名、作成・更新時刻、任意のタグ・状態・優先度、親セッション・分岐情報、セッション共通プロンプト、再利用プロンプト部品、任意のセッション別生成パラメータプリセットsnapshot。下記「セッション分岐」「モデルパラメータプリセット」 |
 | 利用者データディレクトリの `agent-profiles.json` | object | 再利用可能な作業プロフィールと既定プロフィール |
 | 利用者データディレクトリの `personal-memories.json` | object | 利用者が明示管理する個人・話題別メモリ |
 | `projects/<project>/knowledge-notes.json` | object | プロジェクト内のローカル知識メモ。明示キーワードで依頼へ関連付ける |
-| `configs/agent-harness.json` | object | 作業対象読込制限と外部コマンド許可設定。下記「ハーネス設定」 |
-| `configs/workflow-settings.json` | object | Coreが設計する作業ロール数の上限。下記「ワークフロー設定」 |
-| `configs/gui-dialog-contracts.json` | object | ダイアログ入出力契約。下記「GUIダイアログ契約」 |
-| `configs/gui-themes.json` | object | GUIライト／ダークテーマの色パレット。下記「GUIテーマ色」 |
 | `locales/ja.json`、`locales/en.json` | object | ローカライズキーから文字列への辞書 |
 | `locales/electron-ui-static-en.json` | object | Electron初期HTMLとRendererにあるlocale辞書未収載の固定状態文言を英語へ補う辞書。ja/enの安定キーに一意一致する値は共通辞書を使い、HTML原文を変更せず英語化するための暫定資源。会話本文、ユーザー入力、サーバー由来の値は翻訳しない。辞書にない文言や補間を含む表現の翻訳保証にはならない |
 | `data/<resource-user>/sysprompt/<name>.json` | object | システムプロンプト文書。`name` と `content` を持つ |
@@ -121,7 +116,7 @@ manifestはユーザー依頼本文のSHA-256と配列位置に結び付け、�
 
 ## GUIテーマ色
 
-`configs/gui-themes.json` はテーマ色を提供するソース管理対象の静的データであり、利用者設定の `gui.theme` は選択状態だけを保持する。ルートobjectの全構造は次のとおり。`schema_version` は整数 `1` 固定、`themes` は `light` と `dark` の両方を必須とする。各パレットは次の13キーを過不足なく持ち、色は `#RRGGBB` 形式の6桁16進数とする。未知のキー、欠落、形式不正、未対応schema versionは拒否する。
+`config.json` の `gui_themes` はテーマ色を提供するソース管理対象の静的データであり、利用者設定の `gui.theme` は選択状態だけを保持する。ルートobjectの全構造は次のとおり。`schema_version` は整数 `1` 固定、`themes` は `light` と `dark` の両方を必須とする。各パレットは次の13キーを過不足なく持ち、色は `#RRGGBB` 形式の6桁16進数とする。未知のキー、欠落、形式不正、未対応schema versionは拒否する。
 
 ```json
 {
@@ -156,18 +151,20 @@ GUIは`gui.theme`に`system`、`light`、`dark`を保存できる。`system`で�
 
 ## 実行設定
 
-ルートはobject。`config.defaults.json` の全キーは次のとおり。利用者設定では各キーを必要に応じて省略でき、未知の設定キーも読み込み時には保持する。
+ルートはobject。統合 `config.json` の実行設定キーは次のとおり。利用者設定では各キーを必要に応じて省略でき、未知の設定キーも読み込み時には保持する。
 
 | キー | 型 | 意味・制約 |
 |---|---|---|
 | `api_type` | string | 接続種別。現在は `koboldcpp` |
+| `workflow_settings` | object | ワークフローの制限 |
+| `agent_harness` | object | コマンド許可規則と作業領域の制限 |
+| `role_contracts` | object | ロール契約とスキーマ |
+| `gui_themes` | object | テーマの配色定義 |
+| `model_parameter_presets` | object | 内蔵モデル設定プリセット |
 | `api_server` | string? | 旧形式互換の絶対HTTP(S) URI |
 | `generate_path` | string? | 旧形式互換の生成APIパス |
 | `override` | object? | 旧形式の生成パラメータ。指定時は正の整数 `context_size` と `max_tokens` または `max_completion_tokens` が必要。その他のKoboldCpp要求パラメータも保持する |
 | `koboldcpp` | object | KoboldCppの接続・配置・起動・生成設定。下記「KoboldCpp設定」 |
-| `role_contracts_path` | string | ロール契約ファイルへの絶対パス、または設定ファイルからの相対パス |
-| `workflow_settings_path` | string? | ワークフロー設定ファイルへの絶対パス、または設定ファイルからの相対パス。省略時は `configs/workflow-settings.json` |
-| `agent_harness_path` | string | ハーネス設定ファイルへの絶対パス、または設定ファイルからの相対パス |
 | `project_name` | string | `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` に一致するプロジェクト名 |
 | `resources_root` | string | 追加リソースのルート。空文字列を許可 |
 | `resources_user` | string | システムプロンプト等のリソースユーザー名 |
@@ -212,7 +209,7 @@ query／cookie API key、OAuth2／OpenID Connect、Basic／Digest、複数scheme
 
 ## ワークフロー設定
 
-`configs/workflow-settings.json` はワークフロー生成の制限を保持する。ルートはobjectで、`max_workflow_roles` を1以上の32-bit整数で必須とする。Coreが返す `workflow.roles` は1件以上この設定値以下の作業ロールを配列順に含める。Core出力の各検証時に設定ファイルを再読込し、設定値を超えた出力は不適格として `json_retry_limit` の範囲で再試行する。設定ファイルが欠落・不正な場合は検証を失敗させ、無制限や既定値への暗黙の切り替えは行わない。
+`config.json` の `workflow_settings` はワークフロー生成の制限を保持する。ルートはobjectで、`max_workflow_roles` を1以上の32-bit整数で必須とする。Coreが返す `workflow.roles` は1件以上この設定値以下の作業ロールを配列順に含める。Core出力の各検証時に現在の設定値を参照し、設定値を超えた出力は不適格として `json_retry_limit` の範囲で再試行する。設定ファイルが欠落・不正な場合は検証を失敗させ、無制限や既定値への暗黙の切り替えは行わない。
 
 Core実行前に、`scripts/AgentWorkflow.ps1` は依頼文の明確な表現と認識済みの暗黙意図を機械分類し、`required_workflow_roles` としてCore入力・生成スキーマへ渡す。認識済みの列は順序・ロールID・件数を完全一致に制約し、未認識の依頼は空配列でCoreへ委ねる。分類対象には、間接的な期限付き段取り、具体的な複数領域への変更波及、案内文の解釈齟齬、貸出端末に残るアカウント状態を含む。これらの規則は既知パターンを決定的に処理するものであり、入力の意味理解やロール選択の普遍的正しさを保証しない。各規則は対照入力を含むヘッドレステストで維持し、実モデルの未ヒント評価と、機械制約後の実行を区別して報告する。
 
@@ -225,7 +222,9 @@ Core実行前に、`scripts/AgentWorkflow.ps1` は依頼文の明確な表現と
 {
   "server": { "host": "string", "port": "integer", "generate_path": "string" },
   "paths": {
-    "install_directory": "string", "model_directory": "string",
+    "install_directory": "string",
+    "model_directories": ["string"], "transcription_model_directories": ["string"],
+    "embedding_model_directories": ["string"],
     "model_file": "string", "transcription_model_file": "string?",
     "embedding_model_file": "string?", "executable": "string"
   },
@@ -242,7 +241,7 @@ Core実行前に、`scripts/AgentWorkflow.ps1` は依頼文の明確な表現と
 }
 ```
 
-`server.port` は1から65535、`server.host` はホスト名またはIPアドレス、`generate_path` は絶対パス形式である。`paths.transcription_model_file`と`paths.embedding_model_file`は任意のモデル配置先相対パスで、省略または空欄なら対応するモデルをロードしない。文字起こしモデルは`.bin`または`.gguf`、埋め込みモデルは`.gguf`に限定する。値はモデル配置先から逸脱せず、再解析ポイントを通らず、実ファイルがあることを起動引数生成時に確認する。Ataraxiaが起動するKoboldCppには `--host 127.0.0.1` を必ず渡す。起動用の `server.host` はIPv4ループバックに限定し、追加起動引数からのhost指定は拒否する。
+`server.port` は1から65535、`server.host` はIPv4ループバック、`generate_path` は絶対パス形式である。各探索先配列には絶対パスを保存する。モデルファイルは対応する探索先内の絶対パスとする。旧設定の相対パスは探索先が一つの場合に読み取れる。文字起こしモデルは`.bin`または`.gguf`、生成・埋め込みモデルは`.gguf`に限定する。補助モデルが空欄ならロードしない。Ataraxiaが起動するKoboldCppには `--host 127.0.0.1` を必ず渡し、追加起動引数からのhost指定は拒否する。
 
 全インターフェースへの待受を許す `routermode`、`autoswapmode`、`rpcmode` も追加起動引数として拒否する。KoboldCpp v1.125.1以降では`--transcribemodel`と`--embeddingsmodel`へ渡す。`startup_parameters[]` の `name` は英字で始まる英数字・`_`・`-`、`value` は省略可能なJSONスカラーで、`model`、`host`、`port`、`contextsize`と管理対象モデル引数は予約済み。`request_parameters` は追加のKoboldCppスカラー設定を許可するが、Ataraxiaが編集する既知数値キーは画面側の範囲検証を通す。`stop` は文字列配列。
 
@@ -265,7 +264,7 @@ LM Studioの`checked`付き値は真偽値がtrueの場合だけ取り込み、f
 
 プリセットの選択と生成値は全プロジェクト・全モデルで共通である。モデル選択時の自動切替は行わない。GUIの内蔵・個人プリセットは、Git管理カタログと利用者データを実行時に統合する。
 
-Git管理カタログ `configs/model-parameter-presets.json` の全構造は次のとおり。
+Git管理カタログ `config.json` の `model_parameter_presets` の全構造は次のとおり。
 
 ```json
 {

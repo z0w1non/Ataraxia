@@ -43,7 +43,7 @@ export function resolveBenchmarkFilePath(repositoryRoot, fileName) {
 try {
   const options = parseArguments(process.argv.slice(2));
   const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const contracts = JSON.parse((await readFile(new URL('../configs/role-contracts.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+  const contracts = JSON.parse((await readFile(new URL('../config.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '')).role_contracts;
   const availableRoles = contracts.generic_agent.roles.map(({ id }) => id).filter(isWorkflowWorkRoleId);
   let report;
   if (options.all) report = measureCoreWorkflowCorpus(await loadCoreWorkflowCorpus(), { availableRoles });

@@ -72,7 +72,7 @@ export async function inspectResponseRefinement(projectName, sessionId, messages
       status: document.querySelector('#response-refinement-status')?.textContent }));
   }
   const inactiveCandidateButton = [...document.querySelectorAll('#conversation-entries button[data-select-candidate-id]')]
-    .find((button) => button.getAttribute('aria-pressed') === 'false');
+    .find((button) => !button.disabled);
   const originalCandidateId = inactiveCandidateButton?.dataset.selectCandidateId;
   inactiveCandidateButton?.click();
   const candidateSelectionDeadline = Date.now() + 5000;

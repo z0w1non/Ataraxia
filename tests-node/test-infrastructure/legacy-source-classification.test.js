@@ -126,6 +126,9 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     if (collectChildProcessImports(await readFile(path.join(repositoryRoot, file), 'utf8')).length) found.push(file);
   }
   const owners = [
+    ['scripts/evaluate-validation-stages.js', 'tests-node/test-infrastructure/validation-stage-measurement.test.js', '検証段階の集計は欠測と失敗を除外せず判定不能にする'],
+    ['scripts/evaluate-test-detection.js', 'tests-node/test-infrastructure/test-detection-evaluation.test.js', '選択した実テストは正常実装を受け入れ所有確認の変異を検出する'],
+    ['scripts/run-gui-sandbox.js', 'tests-node/test-infrastructure/gui-sandbox.test.js', '自分が起動したSandboxの識別子だけを受け取る'],
     ['scripts/audit-document-inventory.js', 'tests-node/test-infrastructure/document-inventory.test.js', '資料の責務と正本を分類し、未分類を完了扱いにしない'],
     ['src/platform/background-process-spawn.js', 'tests-node/platform/background-process-spawn.test.js', 'POSIXの起動はWindows専用ランチャーを取得せず標準のプロセス起動を使う'],
     ['src/platform/windows-hidden-console-spawn.js', 'tests-node/platform/windows-hidden-console-spawn.test.js', 'Windowsではコンソール保持用ランチャーへ引数と標準入出力をそのまま渡す'],
@@ -155,6 +158,17 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['scripts/evaluate-workflow-outcomes.js', 'domain/core-workflow-benchmark-cli', '成果採点CLIは固定採点票を使い成功宣言の誤りと欠測を区別する'],
+    ['scripts/audit-test-assertions.js', 'test-infrastructure/test-wait-inventory', '文字列検査の棚卸しは安全性・構造・振る舞いの確認候補を分ける'],
+    ['scripts/audit-test-waits.js', 'test-infrastructure/test-wait-inventory', '待機棚卸しは位置と用途候補を返し、未確定な呼出しも残す'],
+    ['scripts/export-gui-sandbox-performance.js', 'test-infrastructure/gui-sandbox', '性能出力はSandbox外の実行を拒否する'],
+    ['scripts/evaluate-validation-stages.js', 'test-infrastructure/validation-stage-measurement', '検証段階の集計は欠測と失敗を除外せず判定不能にする'],
+    ['scripts/evaluate-test-detection.js', 'test-infrastructure/test-detection-evaluation', '選択した実テストは正常実装を受け入れ所有確認の変異を検出する'],
+    ['scripts/run-gui-sandbox.js', 'test-infrastructure/gui-sandbox', 'Sandbox設定は入力と依存物を読み取り専用にし結果だけを書き込み可能にする'],
+    ['scripts/development-checkpoint.js', 'test-infrastructure/development-checkpoint', '引き継ぎは内容と環境と既存証拠を照合し成功を新規生成しない'],
+    ['scripts/development-work-measurement.js', 'test-infrastructure/development-work-measurement', '測定記録は所有領域へ要約だけを保存し異なる所有マーカーを拒否する'],
+    ['scripts/find-development-context.js', 'test-infrastructure/development-context', '実際の正本で要求・方針・知見・計画・移行の定義を見つける'],
+    ['scripts/evaluate-development-context.js', 'test-infrastructure/development-context', '資料取得の比較は実際の正本と照合し利用量を未計測と報告する'],
     ['scripts/summarize-development-test-output.js', 'test-infrastructure/development-test-output-summary', '開発用要約CLIは標準入力から結果を返し不完全な入力を拒否する'],
     ['scripts/setup-default-models.js', 'application/default-model-setup', '既定モデルの取得は選択済み設定を変更せず各ファイルを検証付きで依頼する'],
     ['src/platform/default-model-download.js', 'platform/default-model-download', 'モデル取得は検証後だけ確定し一時領域を片付ける'],
@@ -178,6 +192,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['scripts/prepare-core-workflow-review.js', 'domain/core-workflow-review-packet', '独立レビュー候補は開発集合と分離され、未承認のまま内容ハッシュを生成できる'],
     ['scripts/measure-security-review-benchmark.js', 'domain/security-review-benchmark-cli', 'セキュリティ採点CLIは欠落ケースと不正JSONを失敗として報告する'],
     ['scripts/package-electron.js', 'platform/electron-packaging', 'the desktop package command checks its release target before filesystem changes and CI marks ephemeral builds'],
+    ['scripts/verify-desktop-package.js', 'platform/electron-packaging', '配布指紋は欠落・差異・空の対象を成功にしない'],
     ['scripts/profile-gui-tests.js', 'test-infrastructure/gui-test-runner', 'GUI実行の段階と整理の時間を個別に通知する'],
     ['scripts/profile-test-resources.js', 'test-infrastructure/test-performance-observation', 'Windows資源計測は固定suiteを所有領域のネイティブ補助から実行して清掃する'],
     ['src/composition/node-agent-runtime.js', 'composition/agent-workflow-runtime', 'composes the shared Session workflow with stored prompts, model preset, workspace and diagnostics'],
@@ -192,6 +207,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/koboldcpp-download-port.js', 'platform/koboldcpp-download-port', 'streams an official release response into a staging writer, hashes it, applies executable mode and atomically installs'],
     ['src/platform/legacy-project-copy.js', 'platform/legacy-project-scanner', 'preserves POSIX filenames containing backslashes during scan and copy'],
     ['src/platform/legacy-project-scanner.js', 'platform/legacy-project-scanner', 'scans legacy project trees without changing them and produces deterministic aggregate hashes'],
+    ['src/platform/migrate-desktop-data.js', 'platform/migrate-desktop-data', '旧保存先を一度だけ移行し、既存データとリンクを保護する'],
     ['src/platform/model-file-system-adapter.js', 'platform/model-file-system-adapter', 'model filesystem adapter lists supported files recursively, sorts paths, and skips symbolic links'],
     ['src/platform/node-file-system-adapter.js', 'platform/node-file-system-adapter', 'session directory deletion is restricted to valid direct children and refuses active markers'],
     ['src/platform/node-project-mutation-lock.js', 'platform/node-project-mutation-lock', 'リンクまたは通常ファイルのProjectルートにはロックを作成しない'],
@@ -486,33 +502,30 @@ test('追跡中HTML/CSSのローカル参照先が存在し、変更suiteが定�
 });
 
 test('追跡中製品JSONのpath項目はローカル参照または設定固有の同梱fallbackへ分類する', async () => {
-  const trackedFiles = auditInventory({ trackedOnly: true, prefixes: ['src', 'configs', 'locales', 'data/default-user'] })
+  const trackedFiles = [...new Set(['config.json', ...auditInventory({ trackedOnly: true, prefixes: ['src', 'configs', 'locales', 'data/default-user'] })])]
     .filter((sourcePath) => sourcePath.toLowerCase().endsWith('.json') && existsSync(path.join(repositoryRoot, sourcePath)));
   const available = new Set(auditInventory({ trackedOnly: true }));
   assert.ok(trackedFiles.length > 0, '製品JSONの参照監査対象が必要です');
   let inspectedReferences = 0;
-  let inspectedExistingFiles = 0;
   for (const sourcePath of trackedFiles) {
     const source = await readFile(path.join(repositoryRoot, sourcePath), 'utf8');
     const references = collectJsonPathReferences(source);
     const existingFileReferences = collectJsonExistingFileReferences(source, sourcePath, available);
     for (const reference of existingFileReferences) {
-      inspectedExistingFiles += 1;
       assert.ok(resolveLocalAssetPath(sourcePath, reference, available),
         `${sourcePath} contains an unresolved JSON file reference: ${reference}`);
     }
-    if (sourcePath === 'configs/config.defaults.json') {
-      assert.deepEqual(references, ['role-contracts.json', 'workflow-settings.json', 'agent-harness.json',
-        'runtime/koboldcpp', 'models', 'runtime/koboldcpp/koboldcpp.exe'],
-        'default config paths, model directory, and executable target are explicitly classified');
+    if (sourcePath === 'config.json') {
+      assert.deepEqual(references, ['runtime/koboldcpp', 'runtime/koboldcpp/koboldcpp.exe'],
+        'default config paths and executable target are explicitly classified');
       const defaults = JSON.parse(source);
-      assert.equal(defaults.koboldcpp.paths.model_directory, 'models',
-        'model directory is a runtime user-data location relative to config.json, not a bundled source asset');
+      assert.equal(Object.hasOwn(defaults.koboldcpp.paths, 'model_directory'), false,
+        'model directory is supplied through MODELS_DIRECTORY');
       assert.equal(path.posix.normalize(defaults.koboldcpp.paths.executable),
         path.posix.join(defaults.koboldcpp.paths.install_directory, 'koboldcpp.exe'),
         'KoboldCpp executable is a runtime-installed target beneath its configured install directory');
-      for (const bundledName of ['role-contracts.json', 'workflow-settings.json', 'agent-harness.json']) {
-        assert.ok(available.has(`configs/${bundledName}`), `${bundledName} must have a bundled fallback`);
+      for (const section of ['role_contracts', 'workflow_settings', 'agent_harness', 'gui_themes', 'model_parameter_presets']) {
+        assert.ok(defaults[section], `${section} must be integrated`);
       }
       inspectedReferences += references.length;
       continue;
@@ -524,5 +537,4 @@ test('追跡中製品JSONのpath項目はローカル参照または設定固有
     }
   }
   assert.ok(inspectedReferences > 0, '明示path項目の参照が検査される必要があります');
-  assert.ok(inspectedExistingFiles > 0, '既存ファイルに解決するJSON file/path項目も検査される必要があります');
 });

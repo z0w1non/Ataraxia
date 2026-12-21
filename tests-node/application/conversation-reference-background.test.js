@@ -290,6 +290,31 @@ test('更新と取消は進行中の古い埋め込みを保存しない', async
   await app.dispose();
 });
 
+test('最終プロファイル照合中の取消は索引を書き込まず再予約もしない', async () => {
+  let profiles = 0, entered, release;
+  const checking = new Promise((resolve) => { entered = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { app, indexes, events } = fixture({
+    hashText: (text) => {
+      if (text.startsWith('["profile-host"') && ++profiles === 2) {
+        entered();
+        return gate.then(() => hashText(text));
+      }
+      return hashText(text);
+    },
+    getEmbeddingProfile: async () => ({ host: 'profile-host', embedding_model_id: 'local' }),
+    embed: async (texts) => texts.map(() => [1, 0]),
+  });
+  app.schedule(identity);
+  await checking;
+  app.cancel(identity);
+  release();
+  await app.whenIdle();
+  assert.equal(indexes.size, 0);
+  assert.equal(events.at(-1).state, 'cancelled');
+  await app.dispose();
+});
+
 test('保存成功後だけ索引更新を通知し、読込時は再開を要求する', async () => {
   const calls = [];
   const store = observeConversationReferenceChanges({
@@ -430,6 +455,30 @@ test('全索引の再計算は取消済みセッションを復活させない',
   app.refreshAll();
   await app.whenIdle();
   assert.equal(indexes.size, 0);
+  await app.dispose();
+});
+
+test('索引の保存準備中に停止した場合は遅延した書込みを確定しない', async () => {
+  let release;
+  let started;
+  const began = new Promise((resolve) => { started = resolve; });
+  let writes = 0;
+  const { app } = fixture({ store: {
+    read: async () => null,
+    write: async (_identity, _index, { signal } = {}) => {
+      started();
+      await new Promise((resolve) => { release = resolve; });
+      signal?.throwIfAborted();
+      writes += 1;
+    },
+  } });
+  app.schedule(identity);
+  await began;
+  const stopped = app.stop(identity);
+  release();
+  await stopped;
+  assert.equal(writes, 0);
+  assert.equal(app.getStatus(identity).state, 'cancelled');
   await app.dispose();
 });
 

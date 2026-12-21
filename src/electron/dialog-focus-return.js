@@ -1,4 +1,6 @@
 const documentDialogCloseRevisions = new WeakMap();
+const dialogFocusRetryDelays = [50, 100, 200, 350, 500, 750];
+export const DIALOG_FOCUS_RELEASE_DELAY_MS = dialogFocusRetryDelays.at(-1) + 250;
 
 export function connectDialogFocusReturn(dialog, resolveTarget) {
   if (typeof dialog?.addEventListener !== 'function' || typeof resolveTarget !== 'function') {
@@ -52,7 +54,7 @@ export function connectDialogFocusReturn(dialog, resolveTarget) {
       if (activeNow !== target) target.focus();
       report(ownerDocument?.activeElement === target ? 'focused' : 'focus-not-active', target);
     };
-    for (const delay of [50, 100, 200, 350, 500, 750]) setTimeout(restoreFocus, delay);
+    for (const delay of dialogFocusRetryDelays) setTimeout(restoreFocus, delay);
   };
   dialog.addEventListener('close', onClose);
   return Object.freeze({ dispose: () => {

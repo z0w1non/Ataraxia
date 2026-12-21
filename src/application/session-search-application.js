@@ -5,6 +5,13 @@ function metadataMatches(projectName, session, filters) {
   if (filters.project !== undefined && projectName.toLowerCase() !== filters.project.toLowerCase()) return false;
   if (filters.pinned !== undefined && session.pinned !== filters.pinned) return false;
   if (filters.archived !== undefined && session.archived !== filters.archived) return false;
+  if (filters.unread !== undefined && session.unread !== filters.unread) return false;
+  if (filters.status !== undefined && session.status !== filters.status) return false;
+  if (filters.updated_after !== undefined || filters.updated_before !== undefined) {
+    const updated = typeof session.updated_at === 'string' ? Date.parse(session.updated_at) : NaN;
+    if (!Number.isFinite(updated) || (filters.updated_after !== undefined && updated < filters.updated_after)
+        || (filters.updated_before !== undefined && updated >= filters.updated_before)) return false;
+  }
   const tags = Array.isArray(session.tags) ? session.tags : [];
   if (filters.tagNone && tags.length !== 0) return false;
   if (filters.tags.length && !filters.tags.every((tag) => tags.some((item) => item.toLowerCase() === tag.toLowerCase()))) return false;

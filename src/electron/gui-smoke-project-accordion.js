@@ -3,6 +3,16 @@ export function inspectProjectAccordion() {
     .find((button) => !button.disabled && button.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
   if (!accordion) throw new Error('No visible Project accordion is available for the operation check.');
   const original = accordion.getAttribute('aria-expanded');
+  const group = accordion.closest('.session-group-spacing');
+  const menu = group?.querySelector('.project-context-menu');
+  if (!group || getComputedStyle(group).backgroundColor !== 'rgba(0, 0, 0, 0)'
+      || parseFloat(getComputedStyle(group).paddingBlockStart) <= 0
+      || !menu?.lastElementChild?.lastElementChild?.matches('[data-delete-project]')) {
+    throw new Error('Project group spacing or delete menu position is invalid: '
+      + JSON.stringify({ found: Boolean(group), background: group && getComputedStyle(group).backgroundColor,
+        padding: group && getComputedStyle(group).paddingBlockStart,
+        deleteLast: Boolean(menu?.lastElementChild?.lastElementChild?.matches('[data-delete-project]')) }));
+  }
   accordion.click();
   if (accordion.getAttribute('aria-expanded') === original) throw new Error('Project accordion did not toggle.');
   accordion.click();
@@ -321,7 +331,7 @@ export async function inspectKnowledgeNoteRoundTrip(projectName) {
     const button = row.querySelector(selector);
     if (!button || button.disabled) throw new Error('Synthetic knowledge action is unavailable.');
     button.click();
-    await waitFor(() => dialog.open, 'open');
+    await waitFor(() => dialog.open, 'open ' + selector);
   };
   const write = (value) => {
     input.value = value;
@@ -469,6 +479,93 @@ export function inspectRecentSessionsDisclosure() {
     return true;
   } finally {
     if (details.open !== original) summary.click();
+  }
+}
+
+export async function inspectSidebarRowStyles() {
+  const details = document.querySelector('#recent-sessions-details');
+  const wasOpen = details?.open;
+  if (!details) throw new Error('Recent sessions disclosure is missing.');
+  details.open = true;
+  let accordion;
+  let restoreAccordion = false;
+  const previous = document.querySelector('[data-session-select][aria-pressed="true"]');
+  const probe = document.createElement('span');
+  probe.hidden = true;
+  document.querySelector('#project-sidebar').append(probe);
+  try {
+    const recent = [...document.querySelectorAll('#recent-session-list [data-recent-session-select]')]
+      .sort((left, right) => Number(right.dataset.sessionId === previous?.dataset.sessionId) - Number(left.dataset.sessionId === previous?.dataset.sessionId))
+      .find((button) => [...document.querySelectorAll('#project-list [data-session-select]')]
+        .some((other) => other.dataset.sessionId === button.dataset.sessionId && other.dataset.projectName === button.dataset.projectName));
+    if (!recent) throw new Error('Matching synthetic session rows are missing.');
+    const project = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+      .find((row) => row.dataset.projectName === recent.dataset.projectName);
+    accordion = project?.querySelector('[data-project-accordion]');
+    if (!accordion) throw new Error('Matching project row is missing.');
+    restoreAccordion = accordion.getAttribute('aria-expanded') === 'false';
+    if (restoreAccordion) accordion.click();
+    const findSession = () => [...project.querySelectorAll('[data-session-select]')]
+      .find((button) => button.dataset.sessionId === recent.dataset.sessionId);
+    const session = findSession();
+    if (!session) throw new Error('Project session row is missing.');
+    session.click();
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline && (findSession()?.getAttribute('aria-pressed') !== 'true'
+        || document.querySelector('#recent-session-list [data-recent-session-select][data-session-id="' + recent.dataset.sessionId + '"]')?.getAttribute('aria-pressed') !== 'true')) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    // 選択色の遷移がある場合だけ、その完了を待つ。
+    const selectedRows = [findSession(), document.querySelector('#recent-session-list [data-recent-session-select][data-session-id="' + recent.dataset.sessionId + '"]')]
+      .map((button) => button?.closest('.sidebar-list-row')).filter(Boolean);
+    for (const row of selectedRows) getComputedStyle(row).backgroundColor;
+    await Promise.all(selectedRows.flatMap((row) => row.getAnimations())
+      .map((animation) => animation.finished.catch(() => {}))); 
+    const recentButton = [...document.querySelectorAll('#recent-session-list [data-recent-session-select]')]
+      .find((button) => button.dataset.sessionId === recent.dataset.sessionId && button.dataset.projectName === recent.dataset.projectName);
+    const buttons = [findSession(), recentButton];
+    const projectRow = accordion.closest('.project-row');
+    const projectLabel = accordion.querySelector('[data-project-label]');
+    if (!projectRow || !projectLabel || buttons.some((button) => !button)) throw new Error('Sidebar row labels are missing.');
+    const projectStyle = getComputedStyle(projectRow);
+    const projectLeft = projectLabel.getBoundingClientRect().left;
+    const evidence = buttons.map((button) => {
+      const row = button.closest('.sidebar-list-row');
+      const label = button.querySelector('[data-session-label]');
+      const style = row && getComputedStyle(row);
+      const buttonStyle = getComputedStyle(button);
+      if (!row || !label || !style) return { missing: true };
+      probe.style.backgroundColor = row.matches(':hover, :focus-within') ? 'var(--accent-pressed)' : 'var(--accent-icon-hover)';
+      const actions = [...row.querySelectorAll(':scope > .session-actions-trigger')];
+      const actionColors = actions.length === 1 && actions.every((action) => {
+        const actionStyle = getComputedStyle(action);
+        const active = action.matches(':hover, :focus-visible, :active, [aria-expanded="true"]');
+        const expectedBackground = active ? (() => {
+          probe.style.backgroundColor = 'var(--accent-pressed)';
+          return getComputedStyle(probe).backgroundColor;
+        })() : 'rgba(0, 0, 0, 0)';
+        return actionStyle.color === style.color && actionStyle.backgroundColor === expectedBackground;
+      });
+      probe.style.backgroundColor = row.matches(':hover, :focus-within') ? 'var(--accent-pressed)' : 'var(--accent-icon-hover)';
+      return {
+        selected: button.getAttribute('aria-pressed') === 'true',
+        rounded: style.borderTopLeftRadius === projectStyle.borderTopLeftRadius && parseFloat(style.borderTopLeftRadius) > 0,
+        fullWidth: Math.abs(row.getBoundingClientRect().width - row.parentElement.getBoundingClientRect().width) <= 1,
+        aligned: Math.abs(label.getBoundingClientRect().left - projectLeft) <= 1 && buttonStyle.textAlign === 'left',
+        transparent: buttonStyle.backgroundColor === 'rgba(0, 0, 0, 0)',
+        selectedColor: style.backgroundColor === getComputedStyle(probe).backgroundColor,
+        actionColors,
+      };
+    });
+    if (evidence.some((entry) => !Object.values(entry).every(Boolean))) {
+      throw new Error('Sidebar row styles failed: ' + JSON.stringify(evidence));
+    }
+    return evidence;
+  } finally {
+    probe.remove();
+    if (previous?.isConnected && previous.getAttribute('aria-pressed') !== 'true') previous.click();
+    if (restoreAccordion) accordion?.click();
+    details.open = wasOpen;
   }
 }
 export async function inspectProjectCreateValidation() {

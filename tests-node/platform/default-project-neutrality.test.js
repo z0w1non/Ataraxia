@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 test('既定プロジェクト名は製品名と独立し仕様は分野に依存しない', async () => {
   const [config, specification] = await Promise.all([
-    readFile(new URL('../../configs/config.defaults.json', import.meta.url), 'utf8').then(JSON.parse),
+    readFile(new URL('../../config.json', import.meta.url), 'utf8').then(JSON.parse),
     readFile(new URL('../../docs/SPECIFICATION.md', import.meta.url), 'utf8'),
   ]);
   assert.equal(config.project_name, 'MyProject');

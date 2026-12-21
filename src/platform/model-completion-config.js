@@ -1,3 +1,5 @@
+import { validateWorkflowBudgetSettings } from '../domain/workflow-request-budget.js';
+
 function validPort(value) {
   return Number.isSafeInteger(value) && value >= 1 && value <= 65_535;
 }
@@ -42,6 +44,8 @@ export function createModelCompletionConfig(applicationConfig = {}, settings = {
   const retryLimit = applicationConfig.json_retry_limit ?? 0;
   if (!Number.isSafeInteger(retryLimit) || retryLimit < -1) throw new RangeError('JSON retry limit is invalid.');
   const parameters = settings.request_parameters;
+  const budget = applicationConfig.workflow_budget === undefined ? undefined
+    : validateWorkflowBudgetSettings(applicationConfig.workflow_budget);
   if (parameters !== undefined && (parameters === null || typeof parameters !== 'object' || Array.isArray(parameters))) {
     throw new TypeError('Model request parameters must be an object.');
   }
@@ -55,8 +59,11 @@ export function createModelCompletionConfig(applicationConfig = {}, settings = {
     token_count_request_format: profile.token_count_request_format ?? 'messages',
     token_count_response_field: profile.token_count_response_field ?? 'value',
     context_compression: structuredClone(applicationConfig.context_compression ?? { enabled: false }),
+    ...(budget?.enabled ? { workflow_budget: { max_model_calls: budget.max_model_calls,
+      max_generated_tokens: budget.max_generated_tokens, max_elapsed_ms: budget.max_elapsed_ms } } : {}),
     thinking_enabled: settings.thinking_enabled === true,
     json_retry_limit: retryLimit,
+    streaming_enabled: applicationConfig.streaming_enabled !== false,
     llm_input_format: applicationConfig.llm_input_format ?? 'json',
     json_pretty: applicationConfig.json_pretty !== false,
     json_indent: Number.isSafeInteger(applicationConfig.json_indent) ? applicationConfig.json_indent : 2,

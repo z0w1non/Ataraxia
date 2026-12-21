@@ -138,7 +138,7 @@ test('Composer、emoji、Session名の配置を共通規則で明示する', asy
   const submit = html.match(/<button\b(?=[^>]*\bid="conversation-submit")[^>]*>([\s\S]*?)<\/button>/u)?.[0] ?? '';
   assert.match(submit, /aria-label="依頼を送信"[^>]*><\/button>/u);
   assert.ok(!/\b実行\b/u.test(submit), 'submitに実行の文字ラベルを付けないでください');
-  assert.ok(/\.project-sessions button\.ui-button\[data-session-select\]\s*\{[^}]*justify-self:\s*stretch;[^}]*width:\s*100%/su.test(css), 'Session名buttonを行方向へ伸長してください');
+  assert.ok(/#project-sidebar \.session-row > :is\([^}]*width:\s*100%/su.test(css), "Session名buttonを行方向へ伸長してください");
   assert.ok(/\.emoji-picker-options button\.ui-button\s*\{[^}]*display:\s*grid;[^}]*padding:\s*0;[^}]*place-items:\s*center/su.test(css), '絵文字を矩形中央に揃えてください');
 });
 

@@ -6,7 +6,7 @@ import { writeEarlyStartupFailure } from '../platform/early-startup-failure-log.
 let paths;
 let pathApi;
 
-function getBootstrapUserDataRoot(resolveUserDataRoot) {
+function getBootstrapUserDataRoot(resolveNodeUserDataRoot) {
   const smokeFlag = process.argv.indexOf('--ataraxia-gui-smoke');
   if (smokeFlag >= 0) {
     const smokeId = process.argv[smokeFlag + 1] ?? '';
@@ -23,24 +23,20 @@ function getBootstrapUserDataRoot(resolveUserDataRoot) {
       } catch {}
     }
   }
-  return resolveUserDataRoot({
-    platform: process.platform,
-    localAppData: process.env.LOCALAPPDATA,
-    fallbackUserData: app.getPath('userData'),
-  });
+  return resolveNodeUserDataRoot({ platform: process.platform, env: process.env, homeDirectory: os.homedir() });
 }
 
 let userDataRoot;
 let logger;
 try {
-  const [{ createDiagnosticLogger }, { resolveUserDataRoot }, { createNodePathAdapter }] = await Promise.all([
+  const [{ createDiagnosticLogger }, { resolveNodeUserDataRoot }, { createNodePathAdapter }] = await Promise.all([
     import('../platform/diagnostic-logger.js'),
-    import('../platform/user-data-path.js'),
+    import('../platform/node-user-data-path.js'),
     import('../platform/node-path-adapter.js'),
   ]);
   paths = createNodePathAdapter();
   pathApi = paths.pathApi;
-  userDataRoot = getBootstrapUserDataRoot(resolveUserDataRoot);
+  userDataRoot = getBootstrapUserDataRoot(resolveNodeUserDataRoot);
   logger = createDiagnosticLogger({ logDirectory: pathApi.join(userDataRoot, 'logs'), pathApi });
   try { logger.write('application-bootstrap-start'); } catch {}
 
@@ -122,8 +118,8 @@ try {
   } catch {}
   if (!logged) {
     let electronUserDataPath;
-    try { electronUserDataPath = app.getPath('userData'); } catch {}
-    writeEarlyStartupFailure({ platform: process.platform, localAppData: process.env.LOCALAPPDATA,
+    try { electronUserDataPath = pathApi ? pathApi.join(app.getPath('appData'), 'Ataraxia') : app.getPath('userData'); } catch {}
+    writeEarlyStartupFailure({ platform: process.platform,
       electronUserDataPath, userDataRoot, error });
   }
   app.exit(1);

@@ -196,7 +196,7 @@ test('設定タブは同じ日本語を持つ別のキーに影響されず、�
     querySelectorAll: (selector) => selector === '[data-i18n]' ? tabs : [] };
   localizeStaticDocument(document, 'en', ja, en);
   assert.deepEqual(tabs.map(({ id, textContent }) => [id, textContent]), [
-    ['display', 'Display settings'], ['application', 'Application'], ['model-connection', 'Model connection'],
+    ['display', 'Display settings'], ['background', 'Background images'], ['roleplay', 'Roleplay'], ['application', 'Application'], ['model-connection', 'Model connection'],
     ['generation', 'Generation settings'], ['mcp', 'MCP server integration'],
     ['command-policy', 'Global command permissions'], ['openapi', 'OpenAPI integration'], ['web-search', 'Web search settings'],
   ]);
@@ -222,10 +222,8 @@ test('静的Renderer文言とアクセシブルな名前を選択localeに合わ
   assert.equal(translate.translate('準備完了'), 'Ready');
 });
 
-test('実際のja/en localeファイルから設定画面のラベルを解決する', async () => {
-  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-
 test('GUI翻訳キーの両言語と書式引数が一致する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const dictionaries = await Promise.all(['ja', 'en'].map(async (language) =>
     JSON.parse((await readFile(path.join(repositoryRoot, 'locales', language + '.json'), 'utf8')).replace(/^\uFEFF/u, ''))));
   const [ja, en] = dictionaries;
@@ -238,6 +236,9 @@ test('GUI翻訳キーの両言語と書式引数が一致する', async () => {
     assert.deepEqual(argumentsIn(ja[key]), argumentsIn(en[key]), key);
   }
 });
+
+test('実際のja/en localeファイルから設定画面のラベルを解決する', async () => {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const loadLocale = async (name) => {
     let source = await readFile(path.join(repositoryRoot, 'locales', `${name}.json`), 'utf8');
     if (source.charCodeAt(0) === 0xfeff) source = source.slice(1);

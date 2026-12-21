@@ -17,7 +17,9 @@ import { matchesSessionTurnSnapshotReference } from '../domain/session-snapshot.
 import { createSessionSnapshotManagementApplication } from '../application/session-snapshot-management.js';
 import { createSessionRecoveryManagementApplication } from '../application/session-recovery-management.js';
 import { createModelSettingsApplication, validateModelRequestParameters } from '../application/model-settings-application.js';
+import { resolveModelsDirectory } from '../platform/models-directory.js';
 import { migrateKoboldCppConfig } from '../application/koboldcpp-config-migration.js';
+import { getRoleContracts } from './role-contract-loader.js';
 import { createModelParameterPresetApplication } from '../application/model-parameter-preset-application.js';
 import { createSessionModelParameterPresetApplication } from '../application/session-model-parameter-preset-application.js';
 import { createAgentProfileApplication } from '../application/agent-profile-application.js';
@@ -47,7 +49,6 @@ import { createNodeBoundedRegexMatcher } from '../platform/node-bounded-regex-ma
 import { createNodeCommandRegexMatcher } from '../platform/node-command-regex-matcher.js';
 import { createNodeSessionExecutionLock } from '../platform/node-session-execution-lock.js';
 import { createNodeProjectMutationLock } from '../platform/node-project-mutation-lock.js';
-import { loadRoleContracts } from './role-contract-loader.js';
 
 async function readOrFallback(fileSystem, selectedPath, fallbackPath) {
   try { return await fileSystem.readJson(selectedPath); }
@@ -79,10 +80,10 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     throw new TypeError('Node agent runtime requires the injected Node path API.');
   }
   const configurationRoot = pathApi.dirname(configurationPath);
+  const defaults = await fileSystem.readJson(pathApi.join(repositoryRoot, 'config.json'));
+  const roleContracts = getRoleContracts({ role_contracts: applicationConfig.role_contracts ?? defaults.role_contracts });
   const projectRoot = pathApi.join(userDataRoot, 'projects');
   let conversationReferenceBackground;
-  const roleContracts = await loadRoleContracts({ fileSystem, pathApi, configurationRoot, repositoryRoot,
-    configuredPath: applicationConfig.role_contracts_path });
   const localeName = resolveInterfaceLocaleName(applicationConfig.interface_language ?? 'Japanese');
   const locale = await fileSystem.readJson(pathApi.join(repositoryRoot, 'locales', `${localeName}.json`));
   const snapshotStore = createSessionSnapshotStore({ fileSystem, paths, now, createId, hashText: hashUtf8Sha256 });
@@ -128,7 +129,12 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     hashText: hashUtf8Sha256, testRegex: createNodeBoundedRegexMatcher(),
   });
 
-  const defaults = await fileSystem.readJson(pathApi.join(repositoryRoot, 'configs', 'config.defaults.json'));
+  const initialModelsDirectory = resolveModelsDirectory({ pathApi });
+  if (initialModelsDirectory) {
+    for (const key of ['model_directories', 'transcription_model_directories', 'embedding_model_directories']) {
+      defaults.koboldcpp.paths[key] = [initialModelsDirectory];
+    }
+  }
   const legacyModelSettingsPath = resolveConfiguredPath(pathApi, configurationRoot,
     applicationConfig.koboldcpp_settings_path, 'koboldcpp-settings.json');
   let legacyModelSettings;
@@ -136,12 +142,14 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     try { legacyModelSettings = await fileSystem.readJson(legacyModelSettingsPath); }
     catch (error) { if (error?.code !== 'ENOENT') throw error; }
   }
+  const oldModelPaths = applicationConfig.koboldcpp?.paths;
+  const missingModelDirectories = oldModelPaths && ['model_directories', 'transcription_model_directories', 'embedding_model_directories'].some((key) => !Object.hasOwn(oldModelPaths, key));
   const configMigration = migrateKoboldCppConfig({ defaults, savedConfiguration: applicationConfig,
     legacySettings: legacyModelSettings });
   for (const key of Object.keys(applicationConfig)) delete applicationConfig[key];
   Object.assign(applicationConfig, configMigration.configuration);
   const persistConfigurationMigration = async () => {
-    if (!configMigration.needsPersist) return;
+    if (!configMigration.needsPersist && !missingModelDirectories) return;
     await fileSystem.ensureDirectory(configurationRoot);
     await fileSystem.writeJsonAtomically(configurationPath, applicationConfig);
     if (configMigration.importedLegacySettings || configMigration.removedLegacyPath) {
@@ -167,7 +175,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
       Object.assign(applicationConfig, updatedConfig);
     },
   });
-  const parameterPresetCatalog = await fileSystem.readJson(pathApi.join(repositoryRoot, 'configs', 'model-parameter-presets.json'));
+  const parameterPresetCatalog = applicationConfig.model_parameter_presets;
   const userPresetPath = pathApi.join(userDataRoot, 'model-parameter-presets.json');
   let userPresetData;
   try { userPresetData = await fileSystem.readJson(userPresetPath); }
@@ -212,9 +220,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     onCoreParameterResolution: (details) => {
       try { Promise.resolve(workflowLogger.write('core-parameter-resolution', details)).catch(() => {}); } catch {}
     } });
-  const workspaceSettingsPath = resolveConfiguredPath(pathApi, configurationRoot, applicationConfig.agent_harness_path, 'agent-harness.json');
-  const harnessSettings = await readOrFallback(fileSystem, workspaceSettingsPath,
-    pathApi.join(repositoryRoot, 'configs', 'agent-harness.json'));
+  const harnessSettings = applicationConfig.agent_harness;
   const commandSettings = validateCommandPolicy(harnessSettings);
   const workspaceResolver = createSessionWorkspaceResolver({ root: projectRoot, fileSystem, paths });
   const workspaceChanges = createWorkspaceChangeAdapter({ fileSystem, paths,
@@ -273,12 +279,8 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     onReferenceExtractionFailures: (event) => logger.write('workspace-reference-extraction-failed', event),
     onReferenceEmbeddingFallback: (event) => logger.write('workspace-reference-embedding-fallback', event),
   });
-  const defaultWorkflowSettingsPath = pathApi.join(repositoryRoot, 'configs', 'workflow-settings.json');
-  const workflowSettingsPath = resolveConfiguredPath(pathApi, configurationRoot,
-    applicationConfig.workflow_settings_path, 'workflow-settings.json');
-  const workflowSettings = await readOrFallback(fileSystem, workflowSettingsPath, defaultWorkflowSettingsPath);
-  const getMaxWorkflowRoles = getMaxWorkflowRolesAdapter ?? (async () =>
-    (await readOrFallback(fileSystem, workflowSettingsPath, defaultWorkflowSettingsPath)).max_workflow_roles);
+  const workflowSettings = applicationConfig.workflow_settings;
+  const getMaxWorkflowRoles = getMaxWorkflowRolesAdapter ?? (async () => applicationConfig.workflow_settings.max_workflow_roles);
   const workflowApplication = createAgentWorkflowRuntime({
     sessionTaskRoleDefinitions: createSessionTaskRoleDefinitions({ roleContracts, locale }),
     sessionExecutionStore, sessionStore, projectStore, conversationApplication, sessionModelParameterPresetApplication, agentProfileApplication,

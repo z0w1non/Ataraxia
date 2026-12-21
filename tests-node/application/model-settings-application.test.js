@@ -2,6 +2,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
+
+test('manages independent model search directories without deleting files or crossing kinds', async () => {
+  const main = path.join(os.tmpdir(), 'synthetic-main');
+  const extra = path.join(os.tmpdir(), 'synthetic-extra');
+  const embedding = path.join(os.tmpdir(), 'synthetic-embedding');
+  const saves = [];
+  const listed = [];
+  const app = createModelSettingsApplication({
+    settings: { ...structuredClone(settings), paths: { model_directories: [main],
+      transcription_model_directories: [], embedding_model_directories: [embedding], model_file: '' } },
+    pathApi: path, createId: () => 'unused', resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
+    chooseModelDirectory: async () => extra,
+    inspectModelDirectory: async () => ({ directory: true }),
+    inspectModelFile: async () => ({ regularFile: true }),
+    listModelFiles: async (directory) => { listed.push(directory); return [{ name: 'model.gguf', path: path.join(directory, 'model.gguf') }]; },
+    saveSettings: async (candidate) => saves.push(candidate),
+  });
+  await app.addModelDirectory('main');
+  assert.deepEqual(app.getSettings().model_directories, [main, extra]);
+  assert.deepEqual(app.getSettings().embedding_model_directories, [embedding]);
+  const inventory = await app.listInstalledModelFiles('main');
+  assert.deepEqual(listed, [main, extra]);
+  await app.selectInstalledModelFile('main', path.join(extra, 'model.gguf'));
+  assert.equal(saves.at(-1).paths.model_file, path.join(extra, 'model.gguf'));
+  await app.removeModelDirectory('main', extra);
+  assert.deepEqual(app.getSettings().model_directories, [main]);
+  assert.equal(app.getSettings().model_file, '');
+  assert.deepEqual(app.getSettings().embedding_model_directories, [embedding]);
+  assert.equal(inventory.length, 2);
+  await assert.rejects(app.removeModelDirectory('embedding', main), /directory/u);
+});
 import { fileURLToPath } from 'node:url';
 import { createModelSettingsApplication } from '../../src/application/model-settings-application.js';
 import { createModelCompletionConfig } from '../../src/platform/model-completion-config.js';
@@ -34,6 +65,20 @@ function makeApp({ initial = settings, save = async () => undefined, onEmbedding
   });
   return { application, saves };
 }
+
+test('探索先追加時に旧相対パスの選択先を維持する', async () => {
+  const first = path.join(os.tmpdir(), 'synthetic-first');
+  const second = path.join(os.tmpdir(), 'synthetic-second');
+  const app = createModelSettingsApplication({
+    settings: { ...structuredClone(settings), paths: { model_directories: [first], model_file: 'main.gguf' } },
+    pathApi: path, createId: () => 'unused', resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
+    chooseModelDirectory: async () => second, inspectModelDirectory: async () => ({ directory: true }),
+    saveSettings: async () => {},
+  });
+  await app.addModelDirectory('main');
+  assert.equal(app.getSettings().model_file, path.join(first, 'main.gguf'));
+  assert.deepEqual(app.getSettings().model_directories, [first, second]);
+});
 
 test('llama.cpp profile is persisted only with its matching tokenizer contract', async () => {
   const { application, saves } = makeApp();
@@ -184,6 +229,25 @@ test('selects a refreshed installed model by path and persists only after file i
   assert.equal(saves[1].paths.embedding_model_file, '');
 });
 
+test('探索先が空でも未検出の補助モデルだけを解除でき、保存後の再読込でも空欄を維持する', async () => {
+  const paths = {
+    model_file: 'main.gguf', transcription_model_directories: [], embedding_model_directories: [],
+    transcription_model_file: 'missing-whisper.bin', embedding_model_file: 'missing-embedding.gguf',
+  };
+  let saved = { ...structuredClone(settings), paths };
+  const open = () => createModelSettingsApplication({
+    settings: structuredClone(saved), pathApi: path, createId: () => 'unused',
+    resolveCompletionConfig: candidate => createModelCompletionConfig({}, candidate),
+    saveSettings: async candidate => { saved = structuredClone(candidate); },
+  });
+  await open().selectInstalledModelFile('transcription', '');
+  assert.deepEqual(saved.paths, { ...paths, transcription_model_file: '' });
+  assert.equal(open().getSettings().transcription_model_file, '');
+  await open().selectInstalledModelFile('embedding', '');
+  assert.deepEqual(saved.paths, { ...paths, transcription_model_file: '', embedding_model_file: '' });
+  assert.equal(open().getSettings().embedding_model_file, '');
+});
+
 test('cancelled, nonregular, linked, and invalid model selections do not save settings', async () => {
   let saves = 0;
   const options = { settings: structuredClone(settings), pathApi: path, createId: () => 'unused',
@@ -261,12 +325,12 @@ test('uses the injected platform path comparison for installed model selection a
   const selectedPath = path.join(modelDirectory.toUpperCase(), 'MODEL.GGUF');
   const result = await app.selectInstalledModelFile('main', selectedPath);
   assert.equal(result.status, 'selected');
-  assert.equal(comparedPaths.length, 2, 'inventory membership and shared-directory identity must use the injected comparison');
-  assert.equal(saved.paths.model_directory.toLowerCase(), path.dirname(selectedPath).toLowerCase());
+  assert.equal(comparedPaths.length, 3, 'inventory membership and shared-directory identity must use the injected comparison');
+  assert.equal(saved.paths.model_directory, modelDirectory, 'selection cannot change the configured directory');
   assert.equal(saved.paths.model_file, 'MODEL.GGUF');
 });
 
-test('refuses moving the main model when configured companion files are absent from the new shared directory', async () => {
+test('refuses selecting a main model outside the shared directory before inspection or saving', async () => {
   let saved = 0;
   const previousDirectory = path.join(os.tmpdir(), 'Ataraxia previous models');
   const nextDirectory = path.join(os.tmpdir(), 'Ataraxia next models');
@@ -277,11 +341,33 @@ test('refuses moving the main model when configured companion files are absent f
     createId: () => 'unused', resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     resolveModelDirectory: (candidate) => path.resolve(candidate.paths.model_directory),
     saveSettings: async () => { saved += 1; }, chooseModelFile: async () => path.join(nextDirectory, 'next.gguf'),
-    inspectModelFile: async (filePath) => ({ regularFile: !filePath.endsWith('whisper.bin'), symbolicLink: false }),
+    inspectModelFile: async () => { throw new Error('unexpected inspection'); },
   });
-  await assert.rejects(app.selectModelFile(), /companion model/u);
+  await assert.rejects(app.selectModelFile(), /MODELS_DIRECTORY/u);
   assert.equal(saved, 0);
   assert.equal(app.getSettings().model_directory, previousDirectory);
+});
+
+test('uses the supplied models directory for inventory and selection despite a stale config directory', async () => {
+  const directory = path.join(os.tmpdir(), 'synthetic-model-root');
+  const model = path.join(directory, 'nested', 'model.gguf');
+  let saved;
+  const app = createModelSettingsApplication({
+    settings: { ...structuredClone(settings), paths: { model_directory: 'old-models', model_file: '' } },
+    pathApi: path, createId: () => 'unused', resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
+    resolveModelDirectory: () => directory,
+    listModelFiles: async (root) => {
+      assert.equal(root, directory);
+      return [{ name: 'nested/model.gguf', path: model }];
+    },
+    inspectModelFile: async () => ({ regularFile: true }),
+    saveSettings: async (candidate) => { saved = candidate; },
+  });
+  assert.equal(app.getSettings().model_directory, directory);
+  assert.deepEqual(await app.listInstalledModelFiles('main'), [{ name: 'nested/model.gguf', path: model }]);
+  await app.selectInstalledModelFile('main', model);
+  assert.equal(saved.paths.model_directory, 'old-models');
+  assert.equal(saved.paths.model_file, 'nested/model.gguf');
 });
 
 test('tests only the selected profile through the injected diagnostic port without saving settings', async () => {

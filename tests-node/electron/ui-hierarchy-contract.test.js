@@ -47,9 +47,9 @@ test('Session検索と設定検索は同じ先頭SVG icon付きGrid入力テン�
 
 test('不要な見出しとProject/Sessionの導入案内を画面から除く', () => {
   const selection = projectUi.match(/async function selectSession\(projectName, session\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
-  assert.doesNotMatch(html, /id="app-title"|id="app-description"/u);
   assert.doesNotMatch(projectUi, /updateProjectGuidance|appDescription/u);
-  assert.match(html, /<h2 id="projects-title">プロジェクト<\/h2>/u);
+  assert.doesNotMatch(html, /<h2 id="projects-title">/u);
+  assert.match(html, /<section aria-label="プロジェクト">/u);
   assert.ok(selection.includes('selectedSession = { projectName, id: session.id, title: session.title }'));
 });
 
@@ -86,8 +86,6 @@ test('textareaと数値入力はフォーカス時に枠線やoutlineを強調�
   assert.match(styles, /textarea\.ui-textarea:focus:not\(:focus-visible\),\s*input\.ui-input\[type="number"\]:focus:not\(:focus-visible\)\s*\{[^}]*outline:\s*0;/su);
   assert.match(styles, /input\.ui-input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="range"\]\):not\(:disabled\):focus:not\(\[type="number"\]\)/u);
   assert.match(styles, /\.search-input:focus-within,\s*textarea\.ui-textarea:focus:not\(:disabled\),\s*input\.ui-input\[type="number"\]:focus:not\(:disabled\)\s*\{[^}]*border-color:\s*var\(--border/u);
-  assert.match(styles, /\.search-input:focus-within,\s*textarea\.ui-textarea:focus:not\(:disabled\),\s*input\.ui-input\[type="number"\]:focus:not\(:disabled\)\s*\{[^}]*border-color:\s*var\(--border/u,
-    '検索バーとテキストエリアに同じ中立フォーカス境界を適用してください');
 });
 
 test('Composerの補助操作はラベルを隠してアクセシブルなSVGアイコンだけを表示する', () => {

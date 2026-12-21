@@ -9,7 +9,8 @@ test('可視GUI smokeは説明文にある検索構文を実入力し対象Sessi
   const tooltipProbe = await readFile(new URL('../../src/electron/gui-smoke-tooltip.js', import.meta.url), 'utf8');
   const resultSummary = await readFile(new URL('../../tests-node/electron/gui-smoke-report.js', import.meta.url), 'utf8');
   const requiredCases = ['phrase', 'or', 'wildcard', 'case-prefix', 'case-mismatch', 'project-filter',
-    'tag-filter', 'combined-filters', 'pinned-filter', 'archived-filter', 'tag-none', 'invalid-filter'];
+    'tag-filter', 'combined-filters', 'pinned-filter', 'archived-filter', 'tag-none', 'invalid-filter',
+    'status-unread-date', 'unread-mismatch'];
   const caseBlock = source.match(/const sessionSearchTestCases\s*=\s*\[([\s\S]*?)\n\s*\];/u)?.[1] ?? '';
   for (const name of requiredCases) assert.ok(caseBlock.includes(`'${name}'`), `可視検索ケースが不足しています: ${name}`);
   assert.match(source, /search\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);

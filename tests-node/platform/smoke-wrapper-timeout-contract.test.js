@@ -1,3 +1,4 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -8,7 +9,7 @@ test('the local smoke wrapper has finite per-lane deadlines and terminates child
     readFile(new URL('../smoke-child-runner.js', import.meta.url), 'utf8'),
   ]);
   assert.match(wrapper, /DEFAULT_SMOKE_TIMEOUT_MS\s*=\s*15_000/u);
-  const harness = JSON.parse(await readFile(new URL('../../configs/agent-harness.json', import.meta.url), 'utf8'));
+  const harness = JSON.parse(await readConfigurationSection('agent_harness'));
   const commandDeadline = Number(/COMMAND_RUNNER_SMOKE_TIMEOUT_MS\s*=\s*([\d_]+)/u.exec(wrapper)?.[1].replaceAll('_', ''));
   const projectDeadline = harness.allowed_commands.find(({ id }) => id === 'run_project_tests').timeout_seconds * 1000;
   assert.ok(commandDeadline > projectDeadline + 1000, '全テストとプロセス終了検査を待つ期限を使う');

@@ -1,3 +1,4 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -20,13 +21,13 @@ function walkSchema(schema, path) {
 }
 
 test('supports every JSON Schema keyword used by the existing role contract catalog', async () => {
-  const source = await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8');
+  const source = await readConfigurationSection('role_contracts');
   const contracts = JSON.parse(source);
   for (const [name, schema] of Object.entries(contracts.schemas)) walkSchema(schema, `schemas.${name}`);
 });
 
 test('role contractの全output schemaは共通resultを要求しCoreはworkflow.rolesだけを宣言する', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
   const roles = contracts.generic_agent?.roles;
   assert.ok(Array.isArray(roles) && roles.length > 0);
   const mappedOutputSchemas = new Set();

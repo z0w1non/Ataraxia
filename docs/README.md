@@ -26,11 +26,22 @@
 
 移行の現在地を調べる際は、移行台帳と関連する実装・検証記録を確認する。日付付きの進捗は記録時点の事実であり、現在の完了状態を単独では保証しない。
 
+## 開発時の資料参照
+
+`node scripts/find-development-context.js --id REQ-014 --id POL-018` は識別子を正本へ解決し、一致行と見出しを表示する。`--file docs/DEVELOPMENT_PLAN.md --query DEV-121` で明示した資料を検索できる。見出し一覧は `--file` だけ、行範囲は `--file docs/DEVELOPMENT_PLAN.md --lines 590:610` を使う。
+
+検索結果には総一致数と省略数を含める。件数は `--limit` で最大50件、行範囲は最大80行とする。長い行は省略表示する。必要な契約・共有利用箇所が見つからない場合は、対象ファイルや検索語を広げて確認する。検索対象は資料とプロジェクト専用スキルに限定し、`projects/` や生成物は読まない。
+
+長い作業の引き継ぎには `node scripts/development-checkpoint.js capture --file <変更元> --file <関連テスト> --item DEV-123 --record <性能記録ID>` を使う。出力JSONを作業記録に保存し、再開時は標準入力から `node scripts/development-checkpoint.js verify` へ渡す。対象ファイル、計画状態、環境、記録の指紋と、指定テストの成功・内容を照合する。終了コード2は再確認が必要な状態を示す。変更元の実行時点の同一性は証明しないため、関連する製品依存や外部状態の変更は別途確認する。
+
+永続記録が必要な場合は `capture` に `--save` を加える。表示されたIDを `verify --saved <ID>` に渡す。所有マーカー付きの `runtime/development-checkpoints/` に新規記録を保存し、既存記録は上書きしない。対象テストの指紋が一致し、全ケース実行・成功・スキップなしの場合だけテスト範囲一致とする。再確認対象は `revalidation_paths` に出力する。
+
 ## GUI設計
 
 | 資料 | 役割 |
 |---|---|
 | [`GUI_CONTROL_HIERARCHY.md`](GUI_CONTROL_HIERARCHY.md) | GUIのDOM親子関係とメニュー・ダイアログの配置関係。 |
+| [`GUI_TERMINOLOGY.md`](GUI_TERMINOLOGY.md) | 画面要素の統一名称、位置、従来の呼称。 |
 | [`UI_DESIGN_GUIDELINES.md`](UI_DESIGN_GUIDELINES.md) | 共有資源を使う際の配置・状態・操作の実務指針。 |
 | [`UI_DESIGN_AUDIT.json`](UI_DESIGN_AUDIT.json) | 画面と規則ごとの監査状態・証拠を機械処理する記録。 |
 | [`UI_AUDIT_REVIEW_GUIDE.md`](UI_AUDIT_REVIEW_GUIDE.md) | 監査証拠の確認順序と判定方法。 |

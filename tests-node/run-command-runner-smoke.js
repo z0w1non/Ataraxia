@@ -1,3 +1,4 @@
+import { readConfigurationSection } from './configuration-fixture.js';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ import { createNodeCommandRegexMatcher } from '../src/platform/node-command-rege
 import { hashUtf8Sha256 } from '../src/platform/node-sha256.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const settings = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'agent-harness.json'), 'utf8'));
+const settings = JSON.parse(await readConfigurationSection('agent_harness'));
 const testCommandRegex = createNodeCommandRegexMatcher();
 const rule = settings.allowed_commands.find((candidate) => candidate.id === 'git_status');
 assert.ok(rule, 'the smoke requires the existing read-only git_status allowlist rule');

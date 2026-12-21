@@ -46,7 +46,7 @@ function control(initial = {}) {
   };
 }
 
-async function createWebResearchHarness() {
+async function createWebResearchHarness({ getSettings = async () => ({ enabled: true }) } = {}) {
   const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
   const extract = (pattern, label) => {
     const handler = source.match(pattern)?.[0];
@@ -90,7 +90,7 @@ async function createWebResearchHarness() {
     webPageInsert: pageInsert,
     conversationRequest: { value: 'draft' },
     window: { ataraxia: { webResearch: {
-      getSettings: async () => ({ enabled: true }),
+      getSettings,
       search: () => searchResult.promise,
       readPage: () => pageResult.promise,
     } } },
@@ -149,4 +149,18 @@ test('ページ読込中にEscapeで閉じて再表示した後は古い本文�
   assert.equal(harness.pagePreview.textContent, '');
   assert.equal(harness.context.currentWebPage, undefined);
   assert.equal(harness.status.textContent, '');
+});
+
+test('再表示後の設定読込は前の画面の遅延応答で上書きしない', async () => {
+  const old = deferred();
+  let calls = 0;
+  const harness = await createWebResearchHarness({ getSettings: () =>
+    ++calls === 1 ? old.promise : Promise.resolve({ enabled: true }) });
+  const first = harness.context.webSearchOpen.listener('click')();
+  harness.closeButton.listener('click')();
+  await harness.context.webSearchOpen.listener('click')();
+  old.resolve({ enabled: false });
+  await first;
+  assert.equal(harness.searchSubmit.disabled, false);
+  assert.equal(harness.context.webSearchQuery.disabled, false);
 });

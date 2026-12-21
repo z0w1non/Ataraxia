@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import os from 'node:os';
 import { buildNodeTestArguments, discoverNodeTestFiles, selectNodeTestFiles } from '../tests-node/node-test-suite-selection.js';
-import { selectNodeTestsForExecutionPartition, createNodeTestExecutionEnvironment } from '../tests-node/node-test-execution-partitions.js';
+import { selectNodeTestsForExecutionPartition, createNodeTestExecutionEnvironment, resolveNodeTestSuiteTimeout } from '../tests-node/node-test-execution-partitions.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const catalog = JSON.parse(await readFile(path.join(root, 'tests-node/test-suites.json'), 'utf8'));
@@ -23,7 +23,10 @@ process.stdout.write(`TEST_PROFILE_CONTEXT:${JSON.stringify({ node: process.vers
   arch: process.arch, suite: suiteId ?? 'gui-all', cpu: os.cpus()[0]?.model ?? null,
   memory_bytes: os.totalmem() })}\n`);
 nodeArgs[1] = `--test-reporter=${pathToFileURL(path.join(root, 'tests-node/test-infrastructure/node-test-timing-reporter.js')).href}`;
-const child = spawnSync(process.execPath, nodeArgs, { cwd: root, stdio: 'inherit', windowsHide: true, timeout: 120000,
+const sandboxGuest = process.env.ATARAXIA_GUI_SANDBOX_GUEST === '1';
+const timeout = resolveNodeTestSuiteTimeout({ suiteIds: ['gui-combined'], sandboxGuest, fileCount: selection.files.length });
+const child = spawnSync(process.execPath, nodeArgs, { cwd: root, stdio: 'inherit', windowsHide: true,
+  timeout: sandboxGuest ? timeout : 120000,
   env: createNodeTestExecutionEnvironment(process.env, 'regular') });
 if (child.error) throw child.error;
 process.exitCode = child.status ?? 1;

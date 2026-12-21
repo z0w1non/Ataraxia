@@ -16,8 +16,9 @@ import { assessEmojiPickerOperations } from '../src/electron/gui-smoke-keyboard-
 import { buildElectronSmokeArguments } from './electron-smoke-diagnostics.js';
 import { parseFocusedGuiFeature, assessFocusedGuiResult } from '../src/electron/gui-smoke-feature-plan.js';
 import { createChatGptSmokeZip } from './fixtures/stored-zip.js';
-import { extractGuiPerformance, extractGuiDetailPerformance, systemBusyFraction } from './test-infrastructure/test-performance-observation.js';
-import { performanceContext, readSystemCpuTimes, savePerformanceRecord } from './test-infrastructure/test-performance-store.js';
+import { extractGuiPerformance, extractGuiDetailPerformance, extractGuiOperationTimings, systemBusyFraction } from './test-infrastructure/test-performance-observation.js';
+import { performanceContext, readSystemCpuTimes, savePerformanceRecord, readResourceSnapshot, summarizeResourceObservation } from './test-infrastructure/test-performance-store.js';
+import { readUiSourceFingerprint } from '../scripts/audit-ui-design.js';
 
 const require = createRequire(import.meta.url);
 const feature = parseFocusedGuiFeature(process.argv.slice(2));
@@ -31,9 +32,12 @@ let created = false;
 const observationStarted = performance.now();
 const observationDate = new Date().toISOString();
 const systemBefore = readSystemCpuTimes();
+const resourcesBefore = readResourceSnapshot();
 let observationStatus = 'failed';
 let guiStages = [];
 let guiDetails = [];
+let guiOperations = [];
+let uiFingerprintStart = null;
 
 async function verifyTree(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -47,6 +51,7 @@ async function verifyTree(directory) {
 }
 
 try {
+  uiFingerprintStart = await readUiSourceFingerprint(repo);
   await mkdir(root);
   await writeFile(marker, id, { flag: 'wx' });
   created = true;
@@ -54,7 +59,12 @@ try {
   await mkdir(userData);
   const chatGptZipPath = path.join(root, 'chatgpt-export.zip');
   await writeFile(chatGptZipPath, createChatGptSmokeZip(), { flag: 'wx' });
-  const config = JSON.parse(await readFile(path.join(repo, 'configs', 'config.defaults.json'), 'utf8'));
+  const config = JSON.parse(await readFile(path.join(repo, 'config.json'), 'utf8'));
+  for (const key of ['model_directories', 'transcription_model_directories', 'embedding_model_directories']) {
+    config.koboldcpp.paths[key] = [path.join(userData, 'models')];
+  }
+  config.koboldcpp.paths.transcription_model_file = 'missing-whisper.bin';
+  config.koboldcpp.paths.embedding_model_file = 'missing-embedding.gguf';
   const defaultProfile = config.koboldcpp.connection_profiles[0];
   defaultProfile.input_media_types = ['image', 'audio'];
   config.koboldcpp.connection_profiles.push({ ...defaultProfile, id: 'smoke-alt',
@@ -81,6 +91,7 @@ try {
   stopped = true;
   guiStages = extractGuiPerformance(output);
   guiDetails = extractGuiDetailPerformance(output);
+  guiOperations = extractGuiOperationTimings(output + '\n' + errors);
   if (completion.timedOut) observationStatus = 'timeout';
   if (feature) {
     const line = output.split(/\r?\n/u).find((item) => item.startsWith('ATARAXIA_FOCUSED_GUI_RESULT:'));
@@ -96,6 +107,10 @@ try {
     throw new Error(`Hidden UI smoke failed (${completion.code}, stage=${stage}): ${output.slice(-4096)}\n${errors}`);
   }
   const result = JSON.parse(line.slice('ATARAXIA_HIDDEN_UI_RESULT:'.length));
+  if (!['ipc-handler', 'accessibility-tree', 'page-capture'].every((stage) =>
+    guiOperations.some((entry) => entry.stage === stage && entry.failed === 0))) {
+    throw new Error('非表示GUIのIPCまたはアクセシビリティ測定が不足しています。');
+  }
   if (result.focusAudit?.initiallyFocused !== false || result.focusAudit?.focusCount !== 0) {
     throw new Error('非表示GUIのフォーカス監査に失敗しました。');
   }
@@ -240,14 +255,27 @@ try {
   }
   observationStatus = guiStages.length ? 'passed' : 'incomplete';
 } finally {
-  await savePerformanceRecord(repo, {
+  let uiFingerprintEnd = null;
+  try { uiFingerprintEnd = await readUiSourceFingerprint(repo); } catch { /* 指紋を取得できなければ未確認とする。 */ }
+  const stable = uiFingerprintStart !== null && uiFingerprintStart === uiFingerprintEnd;
+  if (!stable && observationStatus === 'passed') {
+    observationStatus = 'incomplete';
+    process.exitCode = 1;
+  }
+  const recordId = await savePerformanceRecord(repo, {
     schema_version: 1, recorded_at: observationDate,
     context: performanceContext('gui-hidden:' + (feature ?? 'all'), 'electron-hidden'),
     status: observationStatus, elapsed_ms: Math.round(performance.now() - observationStarted),
     system_busy_fraction: systemBusyFraction(systemBefore, readSystemCpuTimes()),
+    resources: summarizeResourceObservation(resourcesBefore, readResourceSnapshot()),
+    timed_out: observationStatus === 'timeout',
     files: guiStages.map(({ stage, elapsed_ms }) => ({ file: 'gui/' + stage, elapsed_ms, passed: observationStatus === 'passed' })),
-    stages: guiStages, details: guiDetails,
+    stages: guiStages, details: guiDetails, operations: guiOperations, checkout_ui_sha256: uiFingerprintStart, checkout_ui_stable: stable,
   });
+  if (!recordId && observationStatus === 'passed') process.exitCode = 1;
+  process.stdout.write('GUI_HIDDEN_EVIDENCE:' + JSON.stringify({ feature: feature ?? 'all', status: observationStatus,
+    node: process.version, platform: process.platform, arch: process.arch, ui_sha256: uiFingerprintStart,
+    stable, record_id: recordId }) + '\n');
   if (created && stopped) {
     const info = await lstat(root);
     const owner = await lstat(marker);

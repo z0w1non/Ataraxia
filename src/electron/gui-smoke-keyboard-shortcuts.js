@@ -120,8 +120,10 @@ export function inspectEmojiPickerOperations(expectedLabels = '顔・感情|手�
     open.click();
     const categories = [...document.querySelectorAll('#emoji-picker-categories > .emoji-picker-category')];
     const options = [...document.querySelectorAll('#emoji-picker-categories button[data-emoji]')];
+    const optionsHaveNoExtraIcons = options.every((option) => ['::before', '::after'].every((pseudo) =>
+      getComputedStyle(option, pseudo).content === 'none'));
     const initialFocus = document.activeElement?.dataset?.emoji === '😀';
-    const opened = dialog.open && !open.disabled && iconLoaded && categories.length === 6 && initialFocus;
+    const opened = dialog.open && !open.disabled && iconLoaded && categories.length === 6 && initialFocus && optionsHaveNoExtraIcons;
     const labelsMatch = categories.map((group) => group.querySelector('h4')?.textContent).join('|') === expectedLabels;
     const selections = options.map((button, index) => {
       if (index > 0) open.click();

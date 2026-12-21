@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 test('the real core corpus support file selects its dataset contract', async () => {
@@ -242,13 +243,13 @@ test('Node test catalog classifies every real test file exactly once', async () 
   assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog: realCatalog, repositoryRoot,
     changedPaths: ['locales/electron-ui-static-en.json'] }), ['gui-crosscutting', 'gui-foundation']);
   assert.deepEqual(selectNodeTestSuitesForChangedPaths({ catalog: realCatalog, repositoryRoot,
-    changedPaths: ['configs/role-contracts.json'] }), ['application', 'domain', 'platform']);
-  assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
-    changedPaths: ['configs/role-contracts.json'] }), [
-    'application/role-execution-application.test.js', 'domain/core-workflow-intent.test.js',
-    'domain/json-schema-validation.test.js', 'platform/node-runtime-legacy-boundary.test.js',
-    'platform/role-prompt-resolver.test.js',
-  ]);
+    changedPaths: ['config.json'] }), ['application', 'domain', 'gui-foundation', 'platform']);
+  const configurationTests = selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
+    changedPaths: ['config.json'] });
+  for (const file of ['application/role-execution-application.test.js', 'domain/core-workflow-intent.test.js',
+    'domain/json-schema-validation.test.js', 'platform/role-prompt-resolver.test.js']) {
+    assert.ok(configurationTests.includes(file), file);
+  }
   assert.deepEqual(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
     changedPaths: ['data/default-user/sysprompt/executor.json'] }), ['platform/role-prompt-resolver.test.js']);
   assert.ok(selectNodeTestFilesForChangedPaths({ catalog: realCatalog, testFiles: realFiles, repositoryRoot,
@@ -291,11 +292,7 @@ test('Node test catalog classifies every real test file exactly once', async () 
     changedPaths: ['tests-node/test-infrastructure/source-dependency-audit.js'] }),
   ['test-infrastructure/legacy-source-classification.test.js']);
   for (const [source, expectedSuites] of [
-    ['configs/agent-harness.json', ['domain']],
-    ['configs/config.defaults.json', ['application']],
-    ['configs/gui-themes.json', ['domain', 'gui-foundation']],
-    ['configs/model-parameter-presets.json', ['application']],
-    ['configs/workflow-settings.json', ['platform']],
+    ['config.json', ['application', 'domain', 'gui-foundation', 'platform']],
     ['assets/ui-icons/send.svg', ['gui-foundation']],
     ['assets/branding/ataraxia-app-icon.ico', ['platform']],
   ]) {
@@ -413,7 +410,7 @@ test('repositoryのnon-JavaScript入力は利用testへ対応するか明示除�
   const isExcluded = (source) => nonTestRoots.some((root) => source === root || source.startsWith(`${root}/`));
   const candidates = execFileSync('git', ['ls-files', '--', 'assets', 'configs', 'data', 'locales'], {
     cwd: repositoryRoot, encoding: 'utf8',
-  }).split(/\r?\n/u).filter(Boolean);
+  }).split(/\r?\n/u).filter((source) => source && existsSync(path.join(repositoryRoot, source)));
   assert.ok(candidates.length > 0, '監査するnon-JavaScript資産が必要です');
   for (const source of candidates) {
     const suites = selectNodeTestSuitesForChangedPaths({ catalog: realCatalog, repositoryRoot, changedPaths: [source] });

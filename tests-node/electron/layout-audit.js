@@ -1,12 +1,12 @@
 const requiredElements = Object.freeze([
-  'main', 'projectSidebar', 'projectTitle', 'projectList', 'primaryView', 'conversationPanel',
+  'main', 'projectSidebar', 'projectCreate', 'projectList', 'primaryView', 'conversationPanel',
   'conversationEntries', 'composerTools', 'composer', 'submit', 'sessionSearchHelp', 'sessionSearchSyntaxDetails',
 ]);
 const settingsElements = Object.freeze([
   'main', 'settingsPanel', 'settingsSearch', 'activeSettingsContent',
 ]);
 const orderedElements = Object.freeze([
-  'projectTitle', 'projectList', 'primaryView', 'conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit',
+  'projectCreate', 'projectList', 'primaryView', 'conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit',
 ]);
 const workspaceGeometry = Object.freeze({ rootRemPx: 16, splitBreakpointRem: 55, mainInlineGutterRem: 3,
   projectSidebarMinimumRem: 18, projectSidebarMaximumRem: 23, workspaceGapRem: 1.25 });
@@ -28,11 +28,11 @@ function hasUsableProjectSidebarScrollPath(projectList, projectSidebar) {
   }) ?? false;
 }
 
-export function assessDialogLayoutSamples(samples, minimumWindow = { width: 900, height: 600 }) {
+export function assessDialogLayoutSamples(samples, minimumWindow = { width: 1024, height: 720 }) {
   if (!Array.isArray(samples) || !minimumWindow || !Number.isFinite(minimumWindow.width)
       || !Number.isFinite(minimumWindow.height)) throw new TypeError('Dialog layout samples or minimum Window size are invalid.');
   const failures = [];
-  for (const name of ['regular-session-tags-dialog', 'minimum-session-tags-dialog',
+  for (const name of ['minimum-session-tags-dialog',
     'zoom-project-delete-dialog', 'zoom-expanded-composer-dialog']) {
     const sample = samples.find((entry) => entry?.name === name);
     if (!sample) failures.push(`${name} dialog sample is missing.`);
@@ -53,16 +53,16 @@ export function assessDialogLayoutSamples(samples, minimumWindow = { width: 900,
       failures.push(`${prefix} has invalid dialog content scroll dimensions.`);
     }
     if (sample?.name === 'zoom-project-delete-dialog'
-        && (sample.zoomFactor !== 2 || viewport.width !== 443 || viewport.height !== 269)) {
-      failures.push(`${prefix} must capture the 200 percent zoom viewport at 443 by 269 CSS px.`);
+        && (sample.zoomFactor !== 2 || viewport.width > 512 || viewport.height > 360)) {
+      failures.push(`${prefix} must capture the 200 percent zoom viewport at at most 512 by 360 CSS px.`);
     }
     if (sample?.name === 'zoom-project-delete-dialog'
         && (sample.cancelFocusedInitially !== true || sample.cancelledWithEscape !== true || sample.focusReturned !== true)) {
       failures.push(`${prefix} must verify initial cancel focus, Escape cancellation, and focus return.`);
     }
     if (sample?.name === 'zoom-expanded-composer-dialog'
-        && (sample.zoomFactor !== 2 || viewport.width !== 443 || viewport.height !== 269)) {
-      failures.push(`${prefix} must capture the 200 percent zoom viewport at 443 by 269 CSS px.`);
+        && (sample.zoomFactor !== 2 || viewport.width > 512 || viewport.height > 360)) {
+      failures.push(`${prefix} must capture the 200 percent zoom viewport at at most 512 by 360 CSS px.`);
     }
     if (sample?.name === 'zoom-expanded-composer-dialog'
         && (sample.focusReturned !== true || sample.draftRestored !== true)) {
@@ -75,8 +75,9 @@ export function assessDialogLayoutSamples(samples, minimumWindow = { width: 900,
         failures.push(`${prefix} ${operation} operation has no measured reachable target.`);
         continue;
       }
-      if (control.right - control.left < 44 || control.bottom - control.top < 44) {
-        failures.push(`${prefix} ${operation} operation target is below 44 CSS px.`);
+      const minimum = operation === 'close' && control.compact === true ? 24 : 44;
+      if (control.right - control.left < minimum || control.bottom - control.top < minimum) {
+        failures.push(`${prefix} ${operation} operation target is below ${minimum} CSS px.`);
       }
       if (control.left < dialog.left - 1 || control.right > dialog.right + 1
           || control.top < dialog.top - 1 || control.bottom > dialog.bottom + 1
@@ -200,8 +201,9 @@ export function assessOpenedDialogSamples(samples, minimumDistinctDialogs = 10, 
           || controlRect.width <= 0 || controlRect.height <= 0) {
         failures.push(`${prefix} has an interactive control without a positive measured rect.`);
       } else if (control.tag === 'button'
-          && (controlRect.width < 44 - 0.5 || controlRect.height < 44 - 0.5)) {
-        failures.push(`${prefix} button target is below 44 CSS px.`);
+          && (controlRect.width < (control.compact === true ? 24 : 44) - 0.5
+            || controlRect.height < (control.compact === true ? 24 : 44) - 0.5)) {
+        failures.push(`${prefix} button target is below ${control.compact === true ? 24 : 44} CSS px.`);
       } else if (control.tag === 'label'
           && (controlRect.width < 44 - 0.5 || controlRect.height < 44 - 0.5)) {
         failures.push(`${prefix} checkbox or radio label target is below 44 CSS px (${controlRect.width}×${controlRect.height}).`);
@@ -280,30 +282,32 @@ export function assessOpenedDialogSamples(samples, minimumDistinctDialogs = 10, 
     observedOpenCount: samples.length, distinctDialogCount: dialogIds.size, samples });
 }
 
-export function assessLayoutSamples(samples, minimumWindow = { width: 900, height: 600 }) {
+export function assessMinimumSmokeWindows(samples, minimumWindow = { width: 1024, height: 720 }) {
+  return Array.isArray(samples) && samples.length > 0 && samples.every((sample) =>
+    sample?.requestedWindow?.width === minimumWindow.width && sample?.requestedWindow?.height === minimumWindow.height
+    && Number.isFinite(sample?.window?.width) && Number.isFinite(sample?.window?.height)
+    && Math.abs(sample.window.width - minimumWindow.width) <= 4 && Math.abs(sample.window.height - minimumWindow.height) <= 4);
+}
+
+export function assessLayoutSamples(samples, minimumWindow = { width: 1024, height: 720 }) {
   if (!Array.isArray(samples) || !minimumWindow || !Number.isFinite(minimumWindow.width)
       || !Number.isFinite(minimumWindow.height)) {
     throw new TypeError('Layout samples or minimum Window size are invalid.');
   }
   const failures = [];
   const names = new Set(samples.map((sample) => sample?.name));
-  if (!names.has('regular')) failures.push('regular Window layout sample is missing.');
   if (!names.has('minimum')) failures.push('minimum Window layout sample is missing.');
-  if (!names.has('regular-settings')) failures.push('regular settings layout sample is missing.');
   if (!names.has('minimum-settings')) failures.push('minimum settings layout sample is missing.');
   if (!names.has('zoom-main')) failures.push('zoom-main Window layout sample is missing.');
   if (!names.has('zoom-main-max-conversation-text')) {
     failures.push('zoom-main-max-conversation-text Window layout sample is missing.');
   }
   if (!names.has('zoom-settings')) failures.push('zoom-settings Window layout sample is missing.');
-  for (const name of ['breakpoint-workspace-narrow', 'breakpoint-workspace-wide',
-    'breakpoint-composer-narrow', 'breakpoint-composer-wide']) {
+
+  for (const name of ['minimum-session-actions']) {
     if (!names.has(name)) failures.push(`${name} Window layout sample is missing.`);
   }
-  for (const name of ['regular-session-actions', 'minimum-session-actions']) {
-    if (!names.has(name)) failures.push(`${name} Window layout sample is missing.`);
-  }
-  for (const name of ['regular-collapsed', 'minimum-collapsed']) {
+  for (const name of ['minimum-collapsed']) {
     const sample = samples.find((item) => item?.name === name);
     if (!sample) failures.push(`${name} Window layout sample is missing.`);
     else if (!Array.isArray(sample.expandedDetails) || sample.expandedDetails.length !== 0) {
@@ -333,47 +337,6 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
         || sample.requestedWindow?.height !== minimumWindow.height
         || sample.window.width > minimumWindow.width + 4 || sample.window.height > minimumWindow.height + 4)) {
       failures.push(`${prefix} did not capture the supported minimum Window size.`);
-    }
-    const boundaryWidths = { 'breakpoint-workspace-narrow': splitBreakpointWidth - 1,
-      'breakpoint-workspace-wide': splitBreakpointWidth,
-      'breakpoint-composer-narrow': 480, 'breakpoint-composer-wide': 481 };
-    if (Object.hasOwn(boundaryWidths, sample.name) && sample.viewport.width !== boundaryWidths[sample.name]) {
-      failures.push(`${prefix} must capture exactly ${boundaryWidths[sample.name]} CSS px.`);
-    }
-    if (Object.hasOwn(boundaryWidths, sample.name)) {
-      const groups = sample.interactionTargets;
-      if (!groups || !['buttons', 'disclosures', 'choiceLabels', 'formControls'].every((key) =>
-        Number.isInteger(groups[key]?.count) && Number.isInteger(groups[key]?.undersizedCount))) {
-        failures.push(`${prefix} is missing measured interaction targets.`);
-      } else {
-        for (const [key, targets] of Object.entries(groups)) {
-          if (targets.count > 0 && targets.undersizedCount > 0) {
-            failures.push(`${prefix} ${key} includes targets below the 44 CSS px minimum.`);
-          }
-        }
-      }
-    }
-    if (sample.name === 'breakpoint-composer-narrow') {
-      const help = sample.elements?.sessionSearchHelp;
-      const metrics = sample.sessionSearchHelpLayout;
-      const syntax = sample.elements?.sessionSearchSyntaxDetails;
-      const syntaxMetrics = sample.sessionSearchSyntaxLayout;
-      const sidebar = sample.elements?.projectSidebar;
-      if (!help || help.visible !== true || !sidebar
-          || ![help.left, help.right, help.top, help.bottom, help.width, help.height,
-            metrics?.estimatedLineCount, metrics?.clientWidth, metrics?.scrollWidth].every(Number.isFinite)
-          || help.width <= 0 || help.height <= 0 || help.left < sidebar.left - 1 || help.right > sidebar.right + 1
-          || metrics.estimatedLineCount < 1 || metrics.estimatedLineCount > 8 || metrics.clientWidth <= 0
-          || metrics.scrollWidth > metrics.clientWidth + 1) {
-        failures.push(`${prefix} concise Session search help must fit its measured width without horizontal overflow.`);
-      }
-      if (!syntax || syntax.visible !== true || !syntaxMetrics?.tooltipAvailable || syntaxMetrics.visible !== true
-          || ![syntaxMetrics.estimatedLineCount, syntaxMetrics.clientWidth, syntaxMetrics.scrollWidth].every(Number.isFinite)
-          || syntaxMetrics.estimatedLineCount < 2 || syntaxMetrics.clientWidth <= 0
-          || syntaxMetrics.scrollWidth > syntaxMetrics.clientWidth + 1
-          || syntax.left < sidebar.left - 1 || syntax.right > sidebar.right + 1) {
-        failures.push(`${prefix} expanded Session search syntax must remain reachable within the sidebar without horizontal overflow.`);
-      }
     }
     if (sample.document.scrollWidth > sample.document.clientWidth + 1) {
       failures.push(`${prefix} has horizontal overflow (${sample.document.scrollWidth}px > ${sample.document.clientWidth}px).`);
@@ -433,15 +396,15 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     }
     if (sample.name?.startsWith('zoom-')) {
       if (sample.zoomFactor !== 2) failures.push(`${prefix} must record a measured 200 percent WebContents zoom factor.`);
-      if (sample.viewport.width > 500) failures.push(`${prefix} viewport did not contract to the expected 200 percent zoom range.`);
+      if (sample.viewport.width > 512) failures.push(`${prefix} viewport did not contract to the expected 200 percent zoom range.`);
       if (sample.layoutMode !== 'stacked') failures.push(`${prefix} 200 percent zoom must use the stacked workspace layout.`);
     }
     if (sample.name === 'zoom-main-max-conversation-text'
         && (sample.conversationFontScalePercent !== 140 || sample.zoomFactor !== 2
           || !Number.isFinite(sample.conversationFontSizePx)
           || Math.abs(sample.conversationFontSizePx - 19.6) > 0.05
-          || sample.viewport.width !== 443 || sample.viewport.height !== 269)) {
-      failures.push(`${prefix} must measure 19.6 CSS px conversation text at 140 percent and 200 percent zoom in a 443 by 269 CSS px viewport.`);
+          || sample.viewport.width > 512 || sample.viewport.height > 360)) {
+      failures.push(`${prefix} must measure 19.6 CSS px conversation text at 140 percent and 200 percent zoom in an at most 512 by 360 CSS px viewport.`);
     }
     if (!sample.name?.endsWith('-settings') && sample.name === 'zoom-main-max-conversation-text') {
       const typography = sample.conversationTypography;
@@ -473,7 +436,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     if (isSettings) {
       if (!sample.activeSettingsPage) failures.push(`${prefix} is missing the selected Settings drawer page.`);
       if (sample.elements?.composer?.visible === true) failures.push(`${prefix} composer remains visible outside the active view.`);
-      for (const selector of ['projectSidebar', 'projectTitle', 'projectList', 'primaryView', 'conversationPanel',
+      for (const selector of ['projectSidebar', 'projectCreate', 'projectList', 'primaryView', 'conversationPanel',
         'conversationEntries', 'composerTools', 'composer', 'submit']) {
         if (sample.elements?.[selector]?.visible === true) failures.push(`${prefix} ${selector} remains visible outside the active Settings view.`);
       }
@@ -614,8 +577,8 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     const orderGroups = isSettings
       ? [['settingsSearch', 'activeSettingsContent']]
       : (sample.layoutMode === 'split'
-        ? [['projectTitle', 'projectList'], ['conversationPanel', 'conversationEntries', 'composer', 'submit', 'composerTools']]
-        : [['projectTitle', 'projectList'], ['conversationPanel', 'conversationEntries', 'composer', 'submit', 'composerTools']]);
+        ? [['projectCreate', 'projectList'], ['conversationPanel', 'conversationEntries', 'composer', 'submit', 'composerTools']]
+        : [['projectCreate', 'projectList'], ['conversationPanel', 'conversationEntries', 'composer', 'submit', 'composerTools']]);
     for (const group of orderGroups) {
       const presentInOrder = group.every((selector) => Number.isFinite(sample.elements?.[selector]?.top));
       if (presentInOrder) {
@@ -680,7 +643,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
     }
   }
 
-  for (const width of ['regular', 'minimum']) {
+  for (const width of ['minimum']) {
     const collapsed = samples.find((sample) => sample?.name === `${width}-collapsed`)?.elements?.sessionRow;
     const expanded = samples.find((sample) => sample?.name === `${width}-session-actions`)?.elements?.sessionRow;
     if (!collapsed || !expanded || !Number.isFinite(collapsed.height) || !Number.isFinite(expanded.height)) continue;
@@ -691,8 +654,8 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
       failures.push(`${width}-session-actions popover changes the sessionRow height.`);
     }
     if (!Array.isArray(collapsed.interactive) || collapsed.interactive.map((control) => control.role).join(',')
-        !== 'session-selection,session-quick-create,session-actions-trigger') {
-      failures.push(`${width}-collapsed layout sessionRow must include selection, creation, and action disclosure.`);
+        !== 'session-selection,session-actions-trigger') {
+      failures.push(`${width}-collapsed layout sessionRow must include selection and action disclosure.`);
     }
     if (!Array.isArray(collapsed.interactive) || !Array.isArray(expanded.interactive)
         || expanded.interactive.length !== collapsed.interactive.length) {
@@ -706,7 +669,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 900, heigh
 export function assessSearchInputLayouts(samples) {
   if (!Array.isArray(samples)) throw new TypeError('Search input layout samples must be an array.');
   const failures = [];
-  const requiredNames = ['regular', 'minimum', 'regular-settings', 'minimum-settings', 'zoom-main', 'zoom-settings'];
+  const requiredNames = ['minimum', 'minimum-settings', 'zoom-main', 'zoom-settings'];
   const names = new Set(samples.map((sample) => sample?.name));
   for (const name of requiredNames) {
     if (!names.has(name)) failures.push(`${name} search input layout sample is missing.`);

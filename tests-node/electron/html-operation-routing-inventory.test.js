@@ -121,7 +121,17 @@ function isShadowedByBlockDeclaration(source, variable, bindingIndex, listenerIn
         (nonCode) => nonCode.replace(/[^\r\n]/gu, ' '))));
 }
 
+const rendererFormListeners = new Map();
+
 function hasSubmitListenerForForm(formId, sources) {
+  if (sources !== rendererSources) return scanSubmitListenerForForm(formId, sources);
+  if (!rendererFormListeners.has(formId)) {
+    rendererFormListeners.set(formId, scanSubmitListenerForForm(formId, sources));
+  }
+  return rendererFormListeners.get(formId);
+}
+
+function scanSubmitListenerForForm(formId, sources) {
   const bindingPattern = /(?:const|let|var)\s+([\w$]+)\s*=\s*[^;\n]*querySelector\(['"]#([^'"]+)['"]\)/gu;
   return sources.some(({ source }) => {
     if (!source.includes(formId)) return false;
@@ -259,14 +269,18 @@ function hasSharedInputAdapterBinding(controlId, sources) {
   const groupedBindings = {
     'gui-font-scale': ['guiFontScale', 'input', 'change'],
     'gui-conversation-width': ['guiConversationWidth', 'input', 'change'],
+    'gui-roleplay-icon-size': ['guiRoleplayIconSize', 'input', 'change'],
     'gui-reduce-motion': ['guiReduceMotion', 'change'],
     'gui-auto-scroll': ['guiAutoScroll', 'change'],
+    'gui-panel-opacity': ['guiPanelOpacity', 'input', 'change'],
+    'gui-panel-blur': ['guiPanelBlur', 'input', 'change'],
+    'gui-panel-blur-disabled': ['guiPanelBlurDisabled', 'input', 'change'],
   };
   const [variableName, ...events] = groupedBindings[controlId] ?? [];
   if (!variableName) return false;
   const escapedVariable = variableName.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   return sources.some(({ source }) => {
-    const grouped = new RegExp(`for\\s*\\(\\s*const\\s+control\\s+of\\s+\\[[^\\]]*\\b${escapedVariable}\\b[^\\]]*\\]\\)\\s*control\\.addEventListener\\(['"](?:${events.join('|')})['"]`, 'u');
+    const grouped = new RegExp(`for\\s*\\(\\s*const\\s+control\\s+of\\s+\\[[^\\]]*\\b${escapedVariable}\\b[^\\]]*\\]\\)\\s*\\{?\\s*control\\.addEventListener\\(['"](?:${events.join('|')})['"]`, 'u');
     return grouped.test(source);
   });
 }
@@ -305,6 +319,13 @@ function hasActionHandlerUsingInputValue(control, sources) {
 }
 
 function hasRendererOperationConnection(control, sources) {
+  const modelControl = /^koboldcpp-(model-file|transcription-model|embedding-model)-(directory-add|refresh)$/u.exec(control.id);
+  if (modelControl) {
+    return sources.some(({ name, source }) => name === 'project-ui.js'
+      && source.includes("id: '" + modelControl[1] + "'")
+      && source.includes("'#koboldcpp-' + control.id + '-" + modelControl[2] + "'")
+      && source.includes("control." + (modelControl[2] === 'refresh' ? 'refresh' : 'add') + ".addEventListener('click'"));
+  }
   if (control.tag === 'summary') return isNativeDisclosureSummary(html, control.position);
   if (control.tag === 'a' && /\bhref=/iu.test(control.markup)) return true;
   if (control.tag === 'button' && /\btype="submit"/iu.test(control.markup)) {

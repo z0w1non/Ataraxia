@@ -10,6 +10,26 @@ import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { createConversationImportFileReader } from '../../src/platform/conversation-import-file-reader.js';
 import { createWorkspaceMediaFilePort } from '../../src/platform/workspace-media-file-port.js';
 
+test('原子的置換の同期中に取り消された場合は所有一時ファイルだけを清掃する', async () => {
+  const controller = new AbortController();
+  const removed = [];
+  let renamed = false;
+  const adapter = createNodeFileSystemAdapter({
+    pathApi: createNodePathAdapter({ platform: 'linux' }).pathApi,
+    mkdirDirectory: async () => {},
+    inspectDirectory: async (target) => ({ isDirectory: () => target === '/synthetic',
+      isFile: () => target !== '/synthetic', isSymbolicLink: () => false }),
+    openFile: async () => ({ writeFile: async () => {}, sync: async () => controller.abort(), close: async () => {} }),
+    createTemporaryId: () => 'owned',
+    renameFile: async () => { renamed = true; },
+    removeFile: async (target) => { removed.push(target); },
+  });
+  await assert.rejects(adapter.writeBytesAtomically('/synthetic/index.json', Buffer.from('{}'), { signal: controller.signal }),
+    { name: 'AbortError' });
+  assert.equal(renamed, false);
+  assert.deepEqual(removed, ['/synthetic/.index.json.owned.tmp']);
+});
+
 test('新規プロジェクトの補償は直接の実ディレクトリに対する非再帰削除だけを使う', async () => {
   const calls = [];
   let linked = false;

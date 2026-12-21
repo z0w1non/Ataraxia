@@ -92,7 +92,13 @@ export async function inspectMediaTools(smokeName, sessionId) {
   composer.value = composerBefore; composer.dispatchEvent(new Event('input', { bubbles: true }));
   document.querySelector('#media-microphone-start').click();
   const microphoneStarted = await waitFor(() => !document.querySelector('#media-microphone-stop').disabled);
-  await new Promise((resolve) => setTimeout(resolve, 750));
+  const microphoneSamplesReady = microphoneStarted
+    && await waitFor(() => document.querySelector('#media-microphone-stop').dataset.audioReady === 'true');
+  if (!microphoneSamplesReady) {
+    const stop = document.querySelector('#media-microphone-stop');
+    if (!stop.disabled) stop.click();
+    throw new Error('Microphone capture did not produce audio samples.');
+  }
   document.querySelector('#media-microphone-stop').click();
   const recordingReady = await waitFor(() => !document.querySelector('#media-microphone-transcribe').disabled);
   const microphoneNotInserted = composer.value === composerBefore;

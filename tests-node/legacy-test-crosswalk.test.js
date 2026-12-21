@@ -37,6 +37,24 @@ test('移行根拠にはコメント・文字列・明示的に無効なテス�
   assert.equal(hasActiveLegacyTestDeclaration("test('sample-other', () => {});", title), false);
 });
 
+test('宣言索引は単独照合と一致しコメント・無効宣言・引用符を区別する', async () => {
+  const { indexActiveLegacyTestDeclarations, hasActiveLegacyTestDeclaration } = await import('./legacy-test-crosswalk.js');
+  const source = [
+    "// test('comment', () => {});",
+    "const text = `test('string', () => {});`;",
+    "test('skipped', { skip: true }, () => {});",
+    "test('todo', { todo: 'later' }, () => {});",
+    'test("title with \' quote", () => {});',
+    "test( 'active', { skip: !enabled }, () => {});",
+    "test('duplicate', { skip: true }, () => {});",
+    "test('duplicate', () => {});",
+  ].join('\n');
+  const index = indexActiveLegacyTestDeclarations(source);
+  for (const title of ['comment', 'string', 'skipped', 'todo', "title with ' quote", 'active', 'duplicate', 'missing']) {
+    assert.equal(index.has(title), hasActiveLegacyTestDeclaration(source, title), title);
+  }
+});
+
 test('PowerShell legacy cases are all recorded once with explicit audit state', async () => {
   const { readLegacyCases, validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
   const crosswalk = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));

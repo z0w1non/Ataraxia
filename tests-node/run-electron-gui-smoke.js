@@ -1,17 +1,19 @@
+import { readConfigurationSection } from './configuration-fixture.js';
 import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
 import { extractSharedHoverTiming, extractSharedHoverCounts, systemBusyFraction } from './test-infrastructure/test-performance-observation.js';
-import { performanceContext, readSystemCpuTimes, savePerformanceRecord } from './test-infrastructure/test-performance-store.js';
+import { performanceContext, readSystemCpuTimes, savePerformanceRecord, readResourceSnapshot, summarizeResourceObservation } from './test-infrastructure/test-performance-store.js';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { buildWindowsSmokeSupport } from './support/windows-smoke-support.js';
 import { appendElectronSmokeOutput, buildElectronSmokeArguments, formatElectronSmokeFailure } from './electron-smoke-diagnostics.js';
+import { readCompleteSmokeJson } from './support/read-complete-smoke-json.js';
 import { createChatGptSmokeZip } from './fixtures/stored-zip.js';
-import { assessDialogLayoutSamples, assessLayoutSamples, assessOpenedDialogSamples, assessSearchInputLayouts, assessZoomSessionRow } from './electron/layout-audit.js';
+import { assessDialogLayoutSamples, assessLayoutSamples, assessMinimumSmokeWindows, assessOpenedDialogSamples, assessSearchInputLayouts, assessZoomSessionRow } from './electron/layout-audit.js';
 import { createGuiSmokeConsoleSummary, createGuiSmokeSummary } from './electron/gui-smoke-report.js';
 import { selectSmokeElectronAppRoot, selectSmokeElectronExecutable } from '../src/electron/smoke-electron-executable.js';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
@@ -26,6 +28,7 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const observationStarted = performance.now();
 const observationDate = new Date().toISOString();
 const systemBefore = readSystemCpuTimes();
+const resourcesBefore = readResourceSnapshot();
 const sandboxOverride = process.argv.includes('--diagnostic-no-sandbox');
 const gpuOverride = process.argv.includes('--diagnostic-disable-gpu');
 const smokeAppRoot = selectSmokeElectronAppRoot({ configuredRoot: process.env.ATARAXIA_SMOKE_APP_ROOT,
@@ -47,6 +50,7 @@ let configResetRelaunchExited = true;
 const settingsInteractionEvidence = [];
 let configResetMarkerName = 'config-reset-smoke-marker.json';
 let failure;
+let smokeTimedOut = false;
 let result;
 let localeSmokeResult;
 let childExit;
@@ -91,10 +95,15 @@ try {
   const customConfigDirectory = path.join(userDataDirectory, 'custom-config');
   await mkdir(customConfigDirectory, { recursive: false });
   customConfigPath = path.join(customConfigDirectory, 'ataraxia.json');
-  const initialConfig = JSON.parse(await readFile(path.join(smokeAppRoot, 'configs', 'config.defaults.json'), 'utf8'));
+  const initialConfig = JSON.parse(await readFile(path.join(smokeAppRoot, 'config.json'), 'utf8'));
   const chatGptZipPath = path.join(targetDirectory, 'chatgpt-export.zip');
   await writeFile(chatGptZipPath, createChatGptSmokeZip(), { flag: 'wx' });
   const modelSettings = initialConfig.koboldcpp;
+  for (const key of ['model_directories', 'transcription_model_directories', 'embedding_model_directories']) {
+    modelSettings.paths[key] = [path.join(userDataDirectory, 'models')];
+  }
+  modelSettings.paths.transcription_model_file = 'missing-whisper.bin';
+  modelSettings.paths.embedding_model_file = 'missing-embedding.gguf';
   const defaultProfile = modelSettings.connection_profiles[0];
   defaultProfile.input_media_types = ['image', 'audio'];
   modelSettings.connection_profiles.push({
@@ -105,8 +114,6 @@ try {
     port: 5002,
   });
   await writeFile(customConfigPath, `${JSON.stringify(initialConfig, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
-  await writeFile(path.join(customConfigDirectory, 'agent-harness.json'),
-    await readFile(path.join(smokeAppRoot, 'configs', 'agent-harness.json'), 'utf8'), { encoding: 'utf8', flag: 'wx' });
   await writeFile(path.join(userDataDirectory, 'agent-profiles.json'),
     '{\n  "schema_version": 1,\n  "profiles":', { encoding: 'utf8', flag: 'wx' });
   const packagedAppPath = process.env.ATARAXIA_PACKAGED_APP_PATH;
@@ -129,7 +136,7 @@ try {
   const coldConfig = structuredClone(initialConfig);
   coldConfig.koboldcpp.active_connection_profile_id = 'smoke-alt';
   await writeFile(coldConfigPath, JSON.stringify(coldConfig), { encoding: 'utf8', flag: 'wx' });
-  const coldProjectRoot = path.join(targetDirectory, 'projects');
+  const coldProjectRoot = path.join(userDataDirectory, 'projects');
   try { await lstat(coldProjectRoot); throw new Error('Cold-start project root must not exist before launch.'); }
   catch (error) { if (error?.code !== 'ENOENT') throw error; }
   coldRelaunchExited = false;
@@ -142,21 +149,14 @@ try {
   coldStartChild.stdout.setEncoding('utf8').on('data', (chunk) => { coldOutput = (coldOutput + chunk).slice(-32768); });
   coldStartChild.stderr.setEncoding('utf8').on('data', (chunk) => { coldError = (coldError + chunk).slice(-32768); });
   const coldExit = await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => { coldStartChild.kill(); reject(new Error('Cold-start GUI smoke timed out.')); }, 45000);
+    const timeout = setTimeout(() => { smokeTimedOut = true; coldStartChild.kill(); reject(new Error('Cold-start GUI smoke timed out.')); }, 45000);
     coldStartChild.once('error', (error) => { clearTimeout(timeout); reject(error); });
     coldStartChild.once('exit', (code, signal) => { clearTimeout(timeout); resolve({ code, signal }); });
   });
   if (coldExit.code !== 0) throw new Error(`Cold-start GUI smoke failed (${coldExit.code}): ${coldError} ${coldOutput}`);
   const coldResultPath = path.join(targetDirectory, 'cold-start-relaunch-result.json');
   const relaunchDeadline = Date.now() + 45000;
-  while (Date.now() < relaunchDeadline) {
-    try { coldStartResult = JSON.parse(await readFile(coldResultPath, 'utf8')); break; }
-    catch (error) {
-      // writeFile の途中で空または未完の JSON を読む場合がある。
-      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  coldStartResult = await readCompleteSmokeJson(coldResultPath, { timeoutMs: relaunchDeadline - Date.now() });
   if (!Number.isSafeInteger(coldStartResult?.processId) || coldStartResult.processId <= 0
       || coldStartResult.processId === coldStartChild.pid) throw new Error('Cold-start relaunch did not produce a distinct process result.');
   while (Date.now() < relaunchDeadline) {
@@ -170,6 +170,7 @@ try {
   if (!coldRelaunchExited) throw new Error('Cold-start relaunched process exit could not be confirmed.');
   if (!coldStartResult.coldStartSavedModelVerified || !coldStartResult.coldStartNoProjectsVerified
       || !coldStartResult.coldStartStartupParametersVerified
+      || !coldStartResult.coldStartPanelSurfaceVerified
       || !coldStartResult.coldStartWindowReadyVerified || !coldStartResult.coldStartRelaunchVerified
       || !coldStartResult.coldStartSplashVerified || !coldStartResult.coldStartCloseGuardVerified) throw new Error('Cold-start GUI contract failed.');
   try {
@@ -181,7 +182,7 @@ try {
     const resetStem = english ? 'config-reset-english-smoke' : 'config-reset-smoke';
     configResetMarkerName = `${resetStem}-marker.json`;
     const resetConfigPath = path.join(customConfigDirectory, `${resetStem}.json`);
-    const defaults = JSON.parse(await readFile(path.join(smokeAppRoot, 'configs', 'config.defaults.json'), 'utf8'));
+    const defaults = JSON.parse(await readFile(path.join(smokeAppRoot, 'config.json'), 'utf8'));
     const resetConfig = english ? { ...defaults, interface_language: 'English' } : defaults;
     await writeFile(resetConfigPath, JSON.stringify(resetConfig), { encoding: 'utf8', flag: 'wx' });
     configResetRelaunchExited = false;
@@ -193,19 +194,14 @@ try {
     configResetChild.stdout.setEncoding('utf8').on('data', (chunk) => { resetOutput = (resetOutput + chunk).slice(-32768); });
     configResetChild.stderr.setEncoding('utf8').on('data', (chunk) => { resetOutput = (resetOutput + chunk).slice(-32768); });
     const resetExit = await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => { configResetChild.kill(); reject(new Error('Configuration reset GUI smoke timed out.')); }, 45000);
+      const timeout = setTimeout(() => { smokeTimedOut = true; configResetChild.kill(); reject(new Error('Configuration reset GUI smoke timed out.')); }, 45000);
       configResetChild.once('error', (error) => { clearTimeout(timeout); reject(error); });
       configResetChild.once('exit', (code) => { clearTimeout(timeout); resolve(code); });
     });
     if (resetExit !== 0) throw new Error(`Configuration reset GUI smoke failed (${resetExit}): ${resetOutput}`);
     const resetResultPath = path.join(targetDirectory, `${resetStem}-result.json`);
     const resetDeadline = Date.now() + 45000;
-    let resetResult;
-    while (Date.now() < resetDeadline) {
-      try { resetResult = JSON.parse(await readFile(resetResultPath, 'utf8')); break; }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    const resetResult = await readCompleteSmokeJson(resetResultPath, { timeoutMs: resetDeadline - Date.now() });
     if (!Number.isSafeInteger(resetResult?.processId) || resetResult.processId <= 0 || resetResult.processId === configResetChild.pid
         || !['cancelled', 'failureVerified', 'settingsSaveFailureVerified', 'localizedVerified', 'defaultsPersisted', 'defaultsDisplayed', 'coreRestored'].every((key) => resetResult[key] === true)) {
       throw new Error('Configuration reset did not verify defaults in a distinct process.');
@@ -248,6 +244,7 @@ try {
 
   childExit = await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
+      smokeTimedOut = true;
       child.kill();
       reject(new Error(`Electron GUI smoke exceeded ${guiSmokeOverallTimeoutMs / 1000} seconds.\nstdout:\n${childStdout}\nstderr:\n${childStderr}`));
     }, guiSmokeOverallTimeoutMs);
@@ -293,7 +290,7 @@ try {
   localeChild.stdout.setEncoding('utf8').on('data', (chunk) => { hiddenZoomOutput = appendElectronSmokeOutput(hiddenZoomOutput, chunk); });
   localeChild.stderr.setEncoding('utf8').on('data', (chunk) => { hiddenZoomErrors = (hiddenZoomErrors + chunk).slice(-32768); });
   const hiddenZoomExit = await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => { localeChild.kill(); reject(new Error('Hidden English layout smoke timed out.')); }, 150000);
+    const timeout = setTimeout(() => { smokeTimedOut = true; localeChild.kill(); reject(new Error('Hidden English layout smoke timed out.')); }, 150000);
     localeChild.once('error', (error) => { clearTimeout(timeout); reject(error); });
     localeChild.once('exit', (code, signal) => { clearTimeout(timeout); resolve({ code, signal }); });
   });
@@ -321,6 +318,7 @@ try {
   const localeExit = await new Promise((resolve, reject) => {
     let localeTimedOut = false;
     const timeout = setTimeout(() => {
+      smokeTimedOut = true;
       localeTimedOut = true;
       const localeStages = localeStdout.split(/\r?\n/u).filter((line) => line.startsWith('GUI locale stage:')).slice(-12);
       process.stderr.write('English locale stages: ' + (localeStages.join(' | ') || '段階記録なし') + '\n');
@@ -332,7 +330,8 @@ try {
     localeChild.once('exit', (code, signal) => { if (localeTimedOut) return; clearTimeout(timeout); resolve({ code, signal }); });
   });
   if (localeExit.code !== 0 || localeExit.signal) {
-    throw new Error(`Electron English locale smoke failed (exit=${localeExit.code}, signal=${localeExit.signal ?? 'none'}).\n${localeStdout}\n${localeStderr}`);
+    const localeCause = localeStderr.split(/\r?\n/u).find((line) => line.startsWith('Electron English locale smoke failed:'));
+    throw new Error(`Electron English locale smoke failed (exit=${localeExit.code}, signal=${localeExit.signal ?? 'none'}). ${localeCause ?? ''}\n${localeStdout}\n${localeStderr}`);
   }
   const localeLine = localeStdout.split(/\r?\n/u).find((line) => line.startsWith('GUI_LOCALE_SMOKE_RESULT:'));
   if (!localeLine) throw new Error(`Electron English locale smoke returned no result.\n${localeStdout}\n${localeStderr}`);
@@ -357,8 +356,7 @@ try {
   result.englishLocaleSmoke = localeSmokeResult;
   if (process.env.ATARAXIA_KEEP_TEST_EVIDENCE === '1') {
     await mkdir(evidenceDirectory, { recursive: true });
-    for (const name of ['regular-collapsed', 'minimum-collapsed', 'regular-session-actions', 'minimum-session-actions',
-      'regular', 'minimum', 'regular-settings', 'minimum-settings']) {
+    for (const name of ['minimum-collapsed', 'minimum-session-actions', 'minimum', 'minimum-settings']) {
       const previewName = `electron-layout-${ownerId}-${name}.png`;
       const previewPath = path.join(evidenceDirectory, previewName);
       await writeFile(previewPath, await readFile(path.join(targetDirectory, `layout-${name}.png`)), { flag: 'wx' });
@@ -366,8 +364,10 @@ try {
       layoutPreviewPaths.push(previewPath);
     }
   }
+  if (!assessMinimumSmokeWindows(result.layoutSamples)) throw new Error('GUI layout probes must use only the minimum Window size.');
   result.layoutEvaluation = assessLayoutSamples(result.layoutSamples);
   if (!result.layoutEvaluation.valid) {
+    process.stdout.write(`GUI_LAYOUT_FAILURES:${JSON.stringify(result.layoutEvaluation.failures)}\n`);
     const failedLayoutSamples = result.layoutSamples.filter((sample) => result.layoutEvaluation.failures
       .some((failure) => failure.startsWith(`${sample.name} layout`))).map((sample) => ({ name: sample.name,
       viewport: sample.viewport, composer: sample.elements?.composer, composerRules: sample.layoutRules?.composer }));
@@ -473,19 +473,15 @@ try {
   const startupFailureConfigDirectory = path.join(userDataDirectory, 'startup-failure-config-directory');
   await mkdir(startupFailureConfigDirectory, { recursive: false });
   startupFailureDefaultPathUsed = process.platform === 'win32';
-  const startupFailureLocalAppData = path.join(targetDirectory, 'startup-localappdata');
-  if (startupFailureDefaultPathUsed) await mkdir(startupFailureLocalAppData, { recursive: false });
-  startupFailureLogPath = startupFailureDefaultPathUsed
-    ? path.join(startupFailureLocalAppData, 'Ataraxia', 'logs', 'ataraxia-startup.jsonl')
-    : path.join(userDataDirectory, 'logs', 'ataraxia-startup.jsonl');
+  startupFailureLogPath = path.join(userDataDirectory, 'logs', 'ataraxia-startup.jsonl');
   await mkdir(path.dirname(startupFailureLogPath), { recursive: true });
   await writeFile(startupFailureLogPath,
     `${JSON.stringify({ timestamp: new Date().toISOString(), event: 'startup-failure-sentinel' })}\n`,
-    { encoding: 'utf8', flag: 'wx' });
+    { encoding: 'utf8', flag: 'a' });
   const startupLogBeforeFailure = await readFile(startupFailureLogPath, 'utf8');
   const startupFailureArguments = buildElectronSmokeArguments(packagedAppPath
-    ? ['--enable-logging=stderr', ...(startupFailureDefaultPathUsed ? [] : ['--ataraxia-gui-smoke', ownerId])]
-    : ['--enable-logging=stderr', '.', ...(startupFailureDefaultPathUsed ? [] : ['--ataraxia-gui-smoke', ownerId])],
+    ? ['--enable-logging=stderr', '--ataraxia-gui-smoke', ownerId]
+    : ['--enable-logging=stderr', '.', '--ataraxia-gui-smoke', ownerId],
   process.platform, sandboxOverride, gpuOverride);
   startupFailureArguments.push('--config', startupFailureConfigDirectory);
   let startupFailureStdout = '';
@@ -494,16 +490,14 @@ try {
     cwd: smokeAppRoot,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env,
-      ...(startupFailureDefaultPathUsed
-        ? { LOCALAPPDATA: startupFailureLocalAppData, ATARAXIA_STARTUP_FAILURE_DEFAULT_PATH: '1' }
-        : packagedSmokeEnvironment),
+    env: { ...process.env, ...packagedSmokeEnvironment,
       CHROME_LOG_FILE: chromiumLogPath },
   });
   startupFailureChild.stdout.setEncoding('utf8').on('data', (chunk) => { startupFailureStdout = appendElectronSmokeOutput(startupFailureStdout, chunk); });
   startupFailureChild.stderr.setEncoding('utf8').on('data', (chunk) => { startupFailureStderr = (startupFailureStderr + chunk).slice(-32768); });
   const startupFailureExit = await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
+      smokeTimedOut = true;
       startupFailureChild.kill();
       reject(new Error(`Electron startup failure smoke exceeded 30 seconds.\nstdout:\n${startupFailureStdout}\nstderr:\n${startupFailureStderr}`));
     }, 30000);
@@ -1095,6 +1089,8 @@ await savePerformanceRecord(repositoryRoot, {
   status: failure || result?.result !== 'pass' ? 'failed' : 'passed',
   elapsed_ms: Math.round(performance.now() - observationStarted),
   system_busy_fraction: systemBusyFraction(systemBefore, readSystemCpuTimes()),
+  resources: summarizeResourceObservation(resourcesBefore, readResourceSnapshot()),
+  timed_out: smokeTimedOut,
   files: [], details: extractSharedHoverTiming(result), shared_hover_counts: extractSharedHoverCounts(result),
 });
 

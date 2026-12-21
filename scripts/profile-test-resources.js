@@ -29,7 +29,7 @@ const fingerprint = async () => {
       for (const entry of await readdir(path.join(root, relative))) await visit(relative + '/' + entry);
     } else if (info.isFile()) files.push([relative, await readFile(path.join(root, relative))]);
   }
-  for (const entry of ['configs', 'locales', 'assets', 'data/default-user', 'package.json', 'package-lock.json',
+  for (const entry of ['config.json', 'locales', 'assets', 'data/default-user', 'package.json', 'package-lock.json',
     'tests-node/test-suites.json', 'scripts/windows-test-resource-profiler.cs']) await visit(entry);
   return resourceProfileFingerprint(source, files);
 };

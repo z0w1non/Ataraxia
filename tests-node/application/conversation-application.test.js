@@ -2,6 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createConversationApplication } from '../../src/application/conversation-application.js';
 
+test('会話の読取りと保存は同名セッションもプロジェクトとIDの組で配送する', async () => {
+  const calls = [];
+  const view = { schema_version: 1, artifact_type: 'conversation', entries: [] };
+  const application = createConversationApplication({
+    async getConversation(project, session) { calls.push(['read', project, session]); return view; },
+    async addRequest(project, session, body) { calls.push(['write', project, session, body]); return view; },
+    async updateRequestStatus() {}, async setCandidateFavorite() {}, async setCandidateSnapshot() {},
+    async addAssistantReport() {}, async setEntryVisibility() {}, async setUserQuery() {},
+  });
+  await application.getConversation('Alpha', 'same');
+  await application.getConversation('Beta', 'same');
+  await application.addRequest('Alpha', 'other', 'synthetic');
+  await application.addRequest('Beta', 'same', 'synthetic');
+  assert.deepEqual(calls, [
+    ['read', 'Alpha', 'same'], ['read', 'Beta', 'same'],
+    ['write', 'Alpha', 'other', 'synthetic'], ['write', 'Beta', 'same', 'synthetic'],
+  ]);
+});
+
 test('conversation application delegates reads and writes without exposing storage paths', async () => {
   const calls = [];
   const store = {

@@ -1,9 +1,10 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const smoke = await readFile(new URL('../run-executor-process-smoke.js', import.meta.url), 'utf8');
-const contracts = JSON.parse(await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8'));
+const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
 
 test('Executorの所有一時領域はWindowsの一時的な削除競合を再試行する', () => {
   assert.match(smoke, /await rm\(ownedReal, \{ recursive: true, force: false, maxRetries: [1-9]\d*, retryDelay: [1-9]\d* \}\)/u);

@@ -23,6 +23,29 @@ test('配布依存のmainとimport・requireの公開入口を照合する', () 
 });
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 
+test('通常の検証入口はWindows Sandboxを経由せずホストで実行する', async () => {
+  const { scripts } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+  const expected = {
+    'test:ui': 'node tests-node/run-ui-tests.js',
+    'test:ui:changed': 'node tests-node/run-ui-tests.js --changed',
+    'test:profile:gui': 'node scripts/profile-gui-tests.js',
+    'smoke:electron': 'node tests-node/run-smoke-and-prune.js run-electron-gui-smoke.js',
+    'smoke:electron-runtime': 'node tests-node/run-smoke-and-prune.js run-electron-runtime-smoke.js',
+    'smoke:electron:hidden': 'node tests-node/run-smoke-and-prune.js run-electron-hidden-ui-smoke.js',
+    'smoke:electron-safe-storage': 'node tests-node/run-smoke-and-prune.js run-electron-safe-storage-smoke.js',
+    'smoke:packaged-electron': 'node tests-node/run-smoke-and-prune.js run-packaged-electron-smoke.js',
+    'integration:native-picker': 'node tests-node/run-isolated-integration.js run-native-picker-smoke.js',
+    'integration:native-confirmation': 'node tests-node/run-isolated-integration.js run-native-picker-smoke.js --confirmation',
+  };
+  for (const [name, command] of Object.entries(expected)) assert.equal(scripts[name], command, name);
+  assert.ok(!Object.keys(scripts).some((name) => name.endsWith(':wsb')));
+  assert.ok(!Object.values(scripts).some((command) => command.includes('run-gui-sandbox.js')));
+  const profiler = await readFile(new URL('../../scripts/profile-test-resources.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(profiler, /run-gui-sandbox\.js/u);
+  const guiProfiler = await readFile(new URL('../../scripts/profile-gui-tests.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(guiProfiler, /nodeTestConcurrencyArguments/u);
+});
+
 test('Electron package selects the application main process entrypoint', async () => {
   const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
   assert.equal(manifest.main, 'src/electron/bootstrap.js');
@@ -91,7 +114,7 @@ test('ordinary Electron startup acquires the native lock before importing the GU
     '起動診断は単一起動lockの結果とパス状態を記録してください');
   assert.match(bootstrap, /resolveElectronConfigPath\(\{ argv: process\.argv, userDataRoot/u);
   assert.match(main, /fileSystem\.readJson\(applicationConfigPath\)/u);
-  assert.match(main, /migrateKoboldCppConfig\(\{ defaults: jsonRepairTemplateSeeds\.config/u);
+  assert.match(main, /migrateKoboldCppConfig.*defaults: modelConfigDefaults/u);
   assert.match(main, /writeJsonAtomically\(applicationConfigPath,/u);
   assert.doesNotMatch(main, /path\.join\(userDataRoot, 'config\.json'\)/u,
     '外部指定された設定pathの読込・保存をuserData既定pathへ戻さないでください');
@@ -224,10 +247,10 @@ test('test wrappers initialize an ignored evidence directory on a clean CI check
 test('通常Nodeテストsuiteは有限の期限でprocess treeを停止し、timeoutを失敗として記録する', async () => {
   const testRunner = await readFile(new URL('../run-test-and-prune.js', import.meta.url), 'utf8');
   assert.match(testRunner, /createSmokeChildRunner/u);
-  assert.match(testRunner, /TEST_SUITE_TIMEOUT_MS\s*=\s*20_000\s*;/u,
-    '個別suiteの待機上限を20秒にしてください');
+  const { resolveNodeTestSuiteTimeout } = await import('../node-test-execution-partitions.js');
+  assert.equal(resolveNodeTestSuiteTimeout({ suiteIds: ['domain'] }), 20_000);
   assert.match(testRunner, /EVIDENCE_PRUNE_TIMEOUT_MS\s*=\s*2_500\s*;/u);
-  assert.match(testRunner, /FULL_TEST_SUITE_TIMEOUT_MS\s*=\s*120_000/u);
+  assert.equal(resolveNodeTestSuiteTimeout({ suiteIds: ['all'] }), 120_000);
   assert.match(testRunner, /timeoutMs:\s*Math\.max\(1, testSuiteTimeoutMs - Math\.round\(performance\.now\(\) - executionStarted\)\)/u,
     '起動と処理の経過時間を含む有限の期限を使う');
   assert.match(testRunner, /# elapsed_ms:\s*\$\{testElapsedMs \?\? 'unknown'\}/u);
@@ -259,7 +282,7 @@ test('ローカル失敗結果は終了時に整理し、CIだけがrun単位証
   const evidencePruner = await readFile(new URL('../prune-evidence.js', import.meta.url), 'utf8');
   const workflow = await readFile(new URL('../../.github/workflows/node-platform-tests.yml', import.meta.url), 'utf8');
   assert.match(smokeRunner, /const pruneArgs = .*'--apply'/u);
-  assert.match(smokeRunner, /process\.exitCode = result\.code !== 0 \? result\.code/u);
+  assert.match(smokeRunner, /process\.exitCode = process\.exitCode \|\| \(result\.code !== 0 \? result\.code/u);
   assert.match(evidencePruner, /ATARAXIA_KEEP_TEST_EVIDENCE === '1'/u);
   assert.match(workflow, /ATARAXIA_KEEP_TEST_EVIDENCE: '1'/u);
   assert.match(workflow, /upload-artifact@v7/u);

@@ -526,6 +526,7 @@ export function createSessionStore({
             knowledge_evidence_query_sha256: manifest.knowledge_evidence_query_sha256,
             knowledge_evidence_snapshot: manifest.knowledge_evidence_snapshot,
           });
+          if (manifest.roleplay_selection) metadataSeed.roleplay_selection = structuredClone(manifest.roleplay_selection);
           const snapshotProfileId = manifest.active_agent_profile_id || manifest.project_agent_profile_id;
           const snapshotProfile = manifest.active_agent_profile_id
             ? manifest.agent_profile_snapshot : manifest.project_agent_profile_snapshot;
@@ -538,7 +539,7 @@ export function createSessionStore({
         } else {
           for (const key of ['common_prompt', 'project_common_prompt_snapshot', 'prompt_components',
             'project_prompt_components_snapshot', 'knowledge_evidence_query_sha256', 'knowledge_evidence_snapshot',
-            'active_agent_profile_id', 'agent_profile_snapshot', 'active_parameter_preset_id', 'parameter_preset_snapshot', 'rag_settings']) {
+            'active_agent_profile_id', 'agent_profile_snapshot', 'active_parameter_preset_id', 'parameter_preset_snapshot', 'rag_settings', 'roleplay_selection']) {
             if (Object.hasOwn(source.metadata, key)) metadataSeed[key] = structuredClone(source.metadata[key]);
           }
         }
@@ -783,6 +784,19 @@ export function createSessionStore({
     return structuredClone(metadata.rag_settings ?? null);
   }
 
+  async function getSessionRoleplaySelection(projectName, sessionId) {
+    const { metadata } = await resolveSessionMetadata(projectName, sessionId);
+    return structuredClone(metadata.roleplay_selection ?? { persona: '', character: '' });
+  }
+
+  function setSessionRoleplaySelection(projectName, sessionId, selection) {
+    return enqueueIdleSessionMutation(projectName, sessionId, async () => {
+      const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
+      await fileSystem.writeJsonAtomically(metadataPath, { ...metadata, roleplay_selection: structuredClone(selection) });
+      return structuredClone(selection);
+    });
+  }
+
   function setSessionRagSettings(projectName, sessionId, ragSettings) {
     return enqueueIdleSessionMutation(projectName, sessionId, async () => {
       const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
@@ -903,6 +917,7 @@ export function createSessionStore({
     getSessionNamingState, setGeneratedSessionTitle,
     getPromptComponents: getSessionPromptComponents, setPromptComponents: setSessionPromptComponents,
     getPromptComponentRoleIds, getAgentProfileSelection, setAgentProfileSelection, getSessionRagSettings, setSessionRagSettings,
+    getSessionRoleplaySelection, setSessionRoleplaySelection,
     getSessionSummary, setSessionSummary, restorePreviousSessionSummary,
     getPromptVersionMetadata, mutatePromptVersionMetadata, setKnowledgeEvidence, setSessionTags, setSessionStatus, setSessionPriority,
     setSessionPinned, setSessionArchived, setSessionUnread,

@@ -7,7 +7,7 @@ try {
   const [draftPath, ...extra] = process.argv.slice(2);
   if (!draftPath || extra.length) throw new TypeError('候補JSONファイルのパスを1件指定してください。');
   const draft = JSON.parse((await readFile(draftPath, 'utf8')).replace(/^\uFEFF/u, ''));
-  const contracts = JSON.parse((await readFile(new URL('../configs/role-contracts.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+  const contracts = JSON.parse((await readFile(new URL('../config.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '')).role_contracts;
   const availableRoles = contracts.generic_agent.roles.map(({ id }) => id).filter(isWorkflowWorkRoleId);
   const packet = createCoreWorkflowReviewPacket(await loadCoreWorkflowCorpus(), draft, { availableRoles });
   console.log(JSON.stringify(packet, null, 2));

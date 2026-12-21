@@ -205,10 +205,10 @@ export function inspectUiStyleContracts(css) {
       && declares('#conversation-panel button.ui-button.icon-button:not(:hover):not(:active):not(:disabled)', 'color', 'var(--primary-text') },
     { rule: 'settings-search-sticky', passed: declaration('#settings-search-area', 'position') === 'sticky'
       && declaration('#settings-search-area', 'top') === '0' },
-    { rule: 'project-row-hover', passed: declares('.project-row:hover', 'background', 'var(--icon-hover')
+    { rule: 'project-row-hover', passed: declares('.sidebar-list-row:is(:hover, :focus-within)', 'background', 'var(--icon-hover')
       && declares('.project-row .project-accordion-trigger:hover', 'background', 'transparent') },
     { rule: 'project-actions-visibility', passed: declaration('.project-row .project-actions-trigger', 'opacity') === '0'
-      && declaration('.project-row:hover .project-actions-trigger', 'opacity') === '1' },
+      && declaration('.project-row:is(:hover, :focus-within) :is(.project-quick-create-session, .project-actions-trigger)', 'opacity') === '1' },
     { rule: 'input-theme-colors', passed: declares('textarea.ui-textarea', 'background', 'var(--drawer')
       && declares('textarea.ui-textarea', 'color', 'var(--primary-text') },
   ];

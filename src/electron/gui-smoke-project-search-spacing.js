@@ -17,8 +17,9 @@ export async function inspectProjectSearchSpacing(mainWindow) {
       const trigger = firstRow?.querySelector('[data-project-accordion]');
       const measure = () => {
         const rows = firstRow?.getBoundingClientRect();
-        return { gap: rows ? rows.top - search.bottom : null,
-          listInset: rows ? rows.top - list.getBoundingClientRect().top : null };
+        const padding = firstRow ? parseFloat(getComputedStyle(firstRow.parentElement).paddingBlockStart) : 0;
+        return { gap: rows ? rows.top - padding - search.bottom : null, padding,
+          listInset: rows ? rows.top - padding - list.getBoundingClientRect().top : null };
       };
       const initial = measure();
       const expanded = trigger?.getAttribute('aria-expanded') === 'true';
@@ -35,7 +36,7 @@ export async function inspectProjectSearchSpacing(mainWindow) {
     })()`, true);
     if (!projectSearchSpacing.hasProjects || !projectSearchSpacing.statusEmpty || projectSearchSpacing.statusHeight !== 0
         || [projectSearchSpacing, projectSearchSpacing.alternate].some((sample) => !sample
-          || sample.gap === null || sample.gap < 0 || sample.gap > 1 || Math.abs(sample.listInset) > 1)) {
+          || sample.padding <= 0 || sample.gap === null || sample.gap < 0 || sample.gap > 1 || Math.abs(sample.listInset) > 1)) {
       throw new Error('Project search spacing failed: ' + JSON.stringify(projectSearchSpacing));
     }
     result.projectSearchSpacing = projectSearchSpacing;
@@ -58,7 +59,8 @@ export async function inspectProjectSearchSpacing(mainWindow) {
         const row = list.querySelector(':scope > li:not([hidden]) > .project-row');
         const field = input.closest('.search-input').getBoundingClientRect();
         const toast = document.querySelector('#operation-toast-container');
-        return { gap: row ? row.getBoundingClientRect().top - field.bottom : null,
+        const padding = row ? parseFloat(getComputedStyle(row.parentElement).paddingBlockStart) : 0;
+        return { gap: row ? row.getBoundingClientRect().top - padding - field.bottom : null,
           statusInToast: Boolean(status.hidden && !toast.hidden && toast.textContent.includes(status.textContent)) };
       } finally {
         input.value = '';

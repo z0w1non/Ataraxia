@@ -1,6 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connectDialogFocusReturn } from '../../src/electron/dialog-focus-return.js';
+import { connectDialogFocusReturn, DIALOG_FOCUS_RELEASE_DELAY_MS } from '../../src/electron/dialog-focus-return.js';
+
+test('フォーカス参照の保持期限は最後の再試行より後にある', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dialog = control(), target = control();
+  target.ownerDocument = dialog.ownerDocument;
+  let available = false;
+  connectDialogFocusReturn(dialog, () => available ? target : undefined);
+  dialog.dispatch('close');
+  setTimeout(() => { available = true; }, 700);
+  t.mock.timers.tick(750);
+  assert.equal(target.ownerDocument.activeElement, target);
+  assert.ok(DIALOG_FOCUS_RELEASE_DELAY_MS > 750);
+});
 
 function control() {
   return { isConnected: true, disabled: false, handlers: new Map(),

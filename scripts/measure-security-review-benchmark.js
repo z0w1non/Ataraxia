@@ -13,7 +13,7 @@ try {
   }
   const results = JSON.parse(Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/u, ''));
   const dataset = JSON.parse((await readFile(new URL('../tests/data/security-review-benchmark-2026-12.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
-  const contracts = JSON.parse((await readFile(new URL('../configs/role-contracts.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+  const contracts = JSON.parse((await readFile(new URL('../config.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '')).role_contracts;
   const role = contracts.generic_agent.roles.find(({ id }) => id === 'security_reviewer');
   const outputSchema = contracts.schemas[role?.output_schema_ref];
   if (!outputSchema) throw new Error('Security Reviewer output schema is unavailable.');

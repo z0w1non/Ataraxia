@@ -2,6 +2,7 @@ import { lstat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
+import { createTestUserDataEnvironment } from './test-infrastructure/test-user-data-environment.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
@@ -47,9 +48,16 @@ const smokeTimeoutMs = scriptName === 'run-command-runner-smoke.js' ? COMMAND_RU
   : scriptName === 'run-packaged-electron-smoke.js' ? PACKAGED_SMOKE_TIMEOUT_MS
   : scriptName === 'run-electron-hidden-ui-smoke.js' ? 420_000
   : scriptName === 'run-electron-gui-smoke.js' ? GUI_SMOKE_TIMEOUT_MS : DEFAULT_SMOKE_TIMEOUT_MS;
-const result = await run(process.execPath,
-  [path.join(repositoryRoot, 'tests-node', scriptName), ...process.argv.slice(3)],
-  { timeoutMs: smokeTimeoutMs, label: scriptName, cwd: repositoryRoot });
+const testUserData = createTestUserDataEnvironment(repositoryRoot);
+let result;
+try {
+  result = await run(process.execPath,
+    [path.join(repositoryRoot, 'tests-node', scriptName), ...process.argv.slice(3)],
+    { timeoutMs: smokeTimeoutMs, label: scriptName, cwd: repositoryRoot, env: testUserData.env });
+} finally {
+  try { testUserData.cleanup(); }
+  catch (error) { process.exitCode = 1; process.stderr.write(`テスト領域を清掃できませんでした ${testUserData.root}: ${error.message}\n`); }
+}
 process.stdout.write(`SMOKE_LANE_TIMING:${JSON.stringify({ lane: scriptName, elapsed_ms: result.elapsedMs,
   timeout_ms: smokeTimeoutMs, timed_out: result.timedOut })}\n`);
 if (result.timedOut) process.stderr.write(`${scriptName} timed out after ${result.timeoutMs} ms; its process tree was stopped.\n`);
@@ -60,4 +68,4 @@ process.stdout.write(`EVIDENCE_PRUNE_TIMING:${JSON.stringify({ elapsed_ms: prune
   timeout_ms: PRUNE_TIMEOUT_MS, timed_out: pruneResult.timedOut, exit_code: pruneResult.code })}\n`);
 if (pruneResult.code !== 0) process.stderr.write(`Evidence pruning failed with exit code ${pruneResult.code}${pruneResult.timedOut ? ' (timeout)' : ''}.\n`);
 if (result.signal) process.stderr.write(`Smoke child terminated by signal ${result.signal}.\n`);
-process.exitCode = result.code !== 0 ? result.code : pruneResult.code;
+process.exitCode = process.exitCode || (result.code !== 0 ? result.code : pruneResult.code);

@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { resolveElectronConfigPath, resolveElectronInstanceLockPath, resolveElectronConfiguredPath } from '../../src/electron/config-path.js';
 
+test('配布版は利用者データの設定を既定とし、明示パスを優先する', () => {
+  const options = { userDataRoot: 'C:\\Users\\sample\\Ataraxia', executablePath: 'D:\\Apps\\Ataraxia.exe',
+    packaged: true, platform: 'win32', cwd: 'C:\\work' };
+  assert.equal(resolveElectronConfigPath(options), 'C:\\Users\\sample\\Ataraxia\\config.json');
+  assert.equal(resolveElectronConfigPath({ ...options, argv: ['--config', 'other.json'] }), 'C:\\work\\other.json');
+});
+
 test('uses the user-data config as the default and resolves the legacy ConfigPath argument', () => {
   const userDataRoot = 'C:\\Users\\sample\\AppData\\Local\\Ataraxia';
   assert.equal(resolveElectronConfigPath({ argv: ['Ataraxia.exe'], userDataRoot, platform: 'win32', cwd: 'C:\\app' }),

@@ -1,3 +1,4 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -94,7 +95,7 @@ test('入社手順ベンチマークは原文の引用と未定義の判定を�
 });
 
 test('両レビュー依頼は実際のCore分類でレビュアーだけを選ぶ', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
   const roles = contracts.generic_agent.roles.map(({ id }) => id)
     .filter((id) => !['core', 'router', 'context_compressor', 'session_namer', 'reporter'].includes(id));
   for (const name of ['handoff-review-benchmark', 'onboarding-review-benchmark']) {

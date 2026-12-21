@@ -10,7 +10,7 @@ const tooltipLayerSource = await readFile(new URL('../../src/electron/tooltip-la
 const localizationSource = await readFile(new URL('../../src/electron/ui-localization.js', import.meta.url), 'utf8');
 
 test('会話とプロジェクトのコンテキストメニューは共通の面と操作状態の描画規則を使う', () => {
-  const surface = [...styles.matchAll(/([^{}]+)\{[^{}]*border-radius:\s*0\.5rem;[^{}]*box-shadow:[^{}]*\}/gu)]
+  const surface = [...styles.matchAll(/([^{}]+)\{[^{}]*border-radius:\s*var\(--panel-radius\);[^{}]*box-shadow:[^{}]*\}/gu)]
     .find((match) => match[1].includes('.project-context-menu[popover]:popover-open'))?.[1] ?? '';
   assert.match(surface, /\.project-context-menu\[popover\]:popover-open/u);
   assert.match(surface, /\.conversation-entry-context-menu/u);
@@ -30,7 +30,6 @@ test('空のプロジェクト検索状態は一覧との間に余白を確保�
   assert.match(list, /margin:\s*0\s*;/u);
   assert.match(styles, /#project-session-search-status:empty\s*\{[^}]*display:\s*none\s*;/u);
   assert.match(styles, /\.project-search-results\s*\{[^}]*display:\s*grid;[^}]*gap:\s*0\s*;/u);
-  assert.doesNotMatch(styles, /#project-list:not\(:empty\)\s*\{/u);
 });
 
 test('スクロールバーは領域のホバー時だけ丸い棒として表示する', () => {
@@ -51,7 +50,7 @@ test('ヘルプツールチップはスクロール領域の外にある最上�
   assert.match(html, /id="project-session-search"[^>]*data-tooltip=/u);
   assert.ok(/#tooltip-layer\s*\{[^}]*position:\s*fixed/su.test(styles));
   assert.ok(/#tooltip-layer\s*\{[^}]*z-index:\s*\d+/su.test(styles));
-  assert.ok(/initializeTooltipLayer\(document, window\)/u.test(renderer));
+  assert.ok(/initializeTooltipLayer\(document, window, tooltipOwnership\)/u.test(renderer));
 });
 
 test('会話見出しを外し、未選択時は選択後の操作と表示を一つのグループに隠す', () => {
@@ -77,7 +76,7 @@ test('会話見出しを外し、未選択時は選択後の操作と表示を�
 
 test('HTML title属性を使わず、自前のツールチップを遅延なしで表示する', () => {
   assert.doesNotMatch(html, /\btitle\s*=/u);
-  assert.match(html, /data-tooltip="GGUFモデルファイルを選択"/u);
+  assert.match(html, /aria-label="生成モデルの探索ディレクトリを追加"[^>]*>探索ディレクトリを追加/u);
   assert.match(localizationSource, /data-tooltip/u);
   assert.match(tooltipLayerSource, /pointerover/u);
   assert.match(tooltipLayerSource, /sharedTooltipContent\.textContent\s*=\s*content/u);
@@ -85,7 +84,6 @@ test('HTML title属性を使わず、自前のツールチップを遅延なし�
 });
 
 test('検索の余分なラベルを外し、生成設定へCore設定を置き、新規作成行全体を押せるようにする', () => {
-  assert.doesNotMatch(html, /<label[^>]*>セッションを検索<\/label>|語句を入力してセッションを検索します/u);
   const search = html.match(/<input\b(?=[^>]*\bid="project-session-search")[^>]*>/u)?.[0] ?? '';
   assert.match(search, /aria-label="セッションを検索"/u);
   const generation = html.match(/<section id="settings-page-generation"[\s\S]*?<\/section>/u)?.[0] ?? '';
@@ -134,9 +132,9 @@ test('ツールチップはpointerover位置へ固定し、マウスに追従せ
   const windowListeners = new Map();
   const layer = { children: [], append(...nodes) { this.children.push(...nodes); } };
   const trigger = { getAttribute: (name) => name === 'data-tooltip' ? 'syntax help' : name === 'aria-describedby' ? '' : null,
-    setAttribute() {}, removeAttribute() {}, contains: () => false,
+    setAttribute() {}, removeAttribute() {}, contains: () => false, matches: (selector) => selector === ':focus-visible',
     closest: (selector) => selector.includes('[data-tooltip]') ? trigger : null,
-    getBoundingClientRect: () => ({ left: 700, right: 720, top: 180 }) };
+    getBoundingClientRect: () => ({ left: 700, right: 720, top: 180, bottom: 200 }) };
   const tooltipAttributes = new Map();
   const sharedTooltipContent = { textContent: '' };
   const sharedTooltip = { id: 'shared-tooltip', hidden: false, style: {}, children: [],
@@ -154,15 +152,15 @@ test('ツールチップはpointerover位置へ固定し、マウスに追従せ
   documentListeners.get('pointerover')({ target: trigger, clientX: 700, clientY: 180 });
   assert.equal(sharedTooltip.hidden, false);
   assert.equal(sharedTooltip.style.left, '450px', '右側に入らない場合は対象の左側へ退避してください');
-  assert.equal(sharedTooltip.style.top, '190px');
+  assert.equal(sharedTooltip.style.top, '180px');
   windowListeners.get('scroll')();
   assert.equal(sharedTooltip.style.left, '450px', 'スクロール時もマウスの初期位置を保ってください');
   assert.ok(!documentListeners.has('pointermove'), 'マウス移動で位置を更新しないでください');
   documentListeners.get('pointerout')({ target: trigger, relatedTarget: null });
   assert.equal(sharedTooltip.hidden, true);
   documentListeners.get('pointerover')({ target: trigger, clientX: 80, clientY: 80 });
-  assert.equal(sharedTooltip.style.left, '90px');
-  assert.equal(sharedTooltip.style.top, '90px');
+  assert.equal(sharedTooltip.style.left, '450px');
+  assert.equal(sharedTooltip.style.top, '180px');
   assert.equal(sharedTooltipContent.textContent, 'syntax help');
   assert.ok(windowListeners.has('scroll'), 'キーボード起動tooltipの画面内配置を維持してください');
   documentListeners.get('focusin')({ target: trigger });
@@ -172,7 +170,7 @@ test('ツールチップはpointerover位置へ固定し、マウスに追従せ
   assert.equal(sharedTooltip.hidden, true);
   documentListeners.get('pointerover')({ target: trigger, clientX: 80, clientY: 80 });
   documentListeners.get('focusin')({ target: trigger });
-  assert.equal(sharedTooltip.style.left, '90px', 'クリックによるフォーカスでもポインターの初期位置を保つ');
+  assert.equal(sharedTooltip.style.left, '450px', 'クリックによるフォーカスでも対象の外側に配置する');
   documentListeners.get('focusout')({ target: trigger, relatedTarget: null });
   assert.equal(sharedTooltip.hidden, false, 'ポインターが対象上に残る間は説明を維持する');
   documentListeners.get('pointerout')({ target: trigger, relatedTarget: null });
@@ -224,9 +222,9 @@ test('モーダル内のツールチップは最上位レイヤーに表示し�
 });
 
 test('設定、モデルファイル選択、一覧更新の操作は既存SVGを使うアイコンボタンにする', () => {
-  for (const [id, icon] of [['settings-view-toggle', 'settings'], ['koboldcpp-model-file-select', 'dialog-file'],
-    ['koboldcpp-transcription-model-select', 'dialog-file'], ['koboldcpp-embedding-model-select', 'dialog-file'],
-    ['koboldcpp-models-refresh', 'refresh-models'], ['conversation-attachment-pick', 'add'],
+  for (const [id, icon] of [['settings-view-toggle', 'settings'],
+    ['koboldcpp-model-file-refresh', 'refresh-models'], ['koboldcpp-transcription-model-refresh', 'refresh-models'],
+    ['koboldcpp-embedding-model-refresh', 'refresh-models'], ['conversation-attachment-pick', 'add'],
     ['model-parameter-preset-import', 'import'], ['agent-profile-import-sillytavern', 'import'],
     ['agent-profile-import-openwebui', 'import']]) {
     const tag = html.match(new RegExp(`<button\\b(?=[^>]*\\bid="${id}")[^>]*>`, 'u'))?.[0] ?? '';
@@ -234,6 +232,9 @@ test('設定、モデルファイル選択、一覧更新の操作は既存SVG�
     assert.match(tag, new RegExp(`data-icon="${icon}"`, 'u'), `${id}に既存SVGを割り当ててください`);
     assert.match(tag, /aria-label="[^"]+"/u, `${id}にアクセシブルな名前を付けてください`);
     assert.match(tag, /data-tooltip="[^"]+"/u, `${id}の説明を自前ツールチップで示してください`);
+  }
+  for (const id of ['koboldcpp-model-file-directory-add', 'koboldcpp-transcription-model-directory-add', 'koboldcpp-embedding-model-directory-add']) {
+    assert.match(html, new RegExp(`id="${id}"[^>]*data-icon="add-model-directory"[^>]*>探索ディレクトリを追加`, 'u'));
   }
   assert.ok(/\[data-icon="settings"\][^}]*mask/u.test(styles));
   assert.ok(/\[data-icon="dialog-file"\][^}]*mask/u.test(styles));

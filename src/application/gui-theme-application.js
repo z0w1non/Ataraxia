@@ -1,4 +1,5 @@
 import { resolveGuiTheme } from '../domain/gui-theme.js';
+import { normalizeGuiPanelSurface } from '../domain/gui-panel-surface.js';
 
 export function createGuiThemeApplication({ catalog, selection = 'system', isSystemDark, saveSelection, applyNativeThemeSelection = () => {}, onSelectionSaveFailed = () => {},
   displaySettings = {}, saveDisplaySettings } = {}) {
@@ -26,16 +27,19 @@ export function createGuiThemeApplication({ catalog, selection = 'system', isSys
       currentSelection = candidate;
       return resolved;
     },
-    getDisplaySettings() { return { ...currentDisplay }; },
+    getDisplaySettings() { return structuredClone(currentDisplay); },
     async setDisplaySettings(candidate) {
       if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
         throw new TypeError('GUI display settings are invalid.');
       }
-      const next = normalizeDisplaySettings({ ...currentDisplay, ...candidate });
+      const surface = candidate.panelSurface;
+      const next = normalizeDisplaySettings({ ...currentDisplay, ...candidate,
+        panelSurface: surface && typeof surface === 'object' && !Array.isArray(surface)
+          ? { ...currentDisplay.panelSurface, ...surface } : Object.hasOwn(candidate, 'panelSurface') ? surface : currentDisplay.panelSurface });
       const write = displayWrite.then(async () => {
-        await saveDisplaySettings(next);
+        await saveDisplaySettings(structuredClone(next));
         currentDisplay = next;
-        return { ...next };
+        return structuredClone(next);
       });
       displayWrite = write.catch(() => {});
       return write;
@@ -47,14 +51,16 @@ function normalizeDisplaySettings(value) {
   const source = value && typeof value === 'object' ? value : {};
   const scale = Object.hasOwn(source, 'fontScalePercent') ? source.fontScalePercent : 100;
   const width = Object.hasOwn(source, 'conversationWidthPercent') ? source.conversationWidthPercent : 100;
+  const roleplayIconSize = Object.hasOwn(source, 'roleplayIconSize') ? source.roleplayIconSize : 32;
   const reduceMotion = Object.hasOwn(source, 'reduceMotion') ? source.reduceMotion : false;
   const autoScroll = Object.hasOwn(source, 'autoScroll') ? source.autoScroll : true;
   if (!Number.isInteger(scale) || scale < 80 || scale > 140 || scale % 10 !== 0
       || !Number.isInteger(width) || width < 25 || width > 100 || width % 5 !== 0
+      || !Number.isInteger(roleplayIconSize) || roleplayIconSize < 24 || roleplayIconSize > 128 || roleplayIconSize % 8 !== 0
       || typeof reduceMotion !== 'boolean'
       || typeof autoScroll !== 'boolean') {
     throw new TypeError('GUI display settings are invalid.');
   }
-  return { fontScalePercent: scale, conversationWidthPercent: width,
-    reduceMotion, autoScroll };
+  return { fontScalePercent: scale, conversationWidthPercent: width, roleplayIconSize,
+    reduceMotion, autoScroll, panelSurface: normalizeGuiPanelSurface(source.panelSurface) };
 }

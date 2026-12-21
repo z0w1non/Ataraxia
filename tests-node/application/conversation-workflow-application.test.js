@@ -54,6 +54,16 @@ test('records a request, executes the workflow, and persists the Reporter answer
   assert.deepEqual(calls[2][5], { task: { name: 'session-a' }, state: { phase: 'Complete' } });
 });
 
+test('空の依頼でもワークフローを実行して回答を保存する', async () => {
+  const { calls, execute } = setup(async ({ request }) => {
+    assert.equal(request, '');
+    return { response_text: '回答', task: {}, state: {} };
+  });
+  const result = await execute({ projectName: 'Research', sessionId: 'session-a', request: '' });
+  assert.equal(result.response_text, '回答');
+  assert.deepEqual(calls.map(([kind]) => kind), ['request', 'workflow', 'report']);
+});
+
 test('persists bounded monotonic workflow duration only after a completed run', async () => {
   const ticks = [100, 145.6];
   const { calls, execute } = setup(async () => ({
@@ -355,20 +365,29 @@ test('rolls back regeneration when the workflow returns an incomplete result', a
   assert.deepEqual(calls, ['replace', 'capture', 'rollback']);
 });
 
-test('refuses regeneration before replacement when the prior response snapshot is missing', async () => {
+test('snapshotがない再回答は作業ロールを再実行せず直接回答を生成する', async () => {
   let writes = 0;
   const candidate = { id: 'candidate-old', manifest: 'snapshot-completed-20261215-cccccccccccccccccccccccccccccccc.json', snapshot_revision: 1 };
   const conversationApplication = {
     async getConversation() { return { entries: [{ entry_id: 'request-1', kind: 'user_query', body: 'Retry', turn_status: 'completed',
       active_candidate_id: candidate.id, response_candidates: [candidate] }] }; },
-    async addRequest() { writes += 1; }, async addAssistantReport() {}, async updateRequestStatus() { writes += 1; },
+    async addRequest(_project, _session, _body, options) {
+      writes += 1;
+      assert.equal(options.preserveLegacyAnswer, true);
+      return { entries: [{ entry_id: 'request-1' }] };
+    },
+    async addAssistantReport() { return { entries: [] }; }, async updateRequestStatus() { writes += 1; },
   };
   const execute = createConversationWorkflowApplication({ conversationApplication,
-    executeWorkflow: async () => { writes += 1; }, hasRegeneratedCandidateSnapshot: async () => false,
+    now: () => 0, executeWorkflow: async input => {
+      assert.equal(input.answerOnly, true);
+      return { complete: true, response_text: '回答' };
+    }, hasRegeneratedCandidateSnapshot: async () => false,
     restoreRegeneratedExecution: async () => { writes += 1; } });
-  await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: 'Retry',
-    regenerate: { entryIndex: 0, requestId: 'request-1', expectedBody: 'Retry' } }), { code: 'CONVERSATION_REGENERATION_SNAPSHOT_MISSING' });
-  assert.equal(writes, 0);
+  const result = await execute({ projectName: 'Research', sessionId: 'session-a', request: 'Retry',
+    regenerate: { entryIndex: 0, requestId: 'request-1', expectedBody: 'Retry' } });
+  assert.equal(result.response_text, '回答');
+  assert.equal(writes, 1);
 });
 
 test('prevents overlapping requests for the same session while allowing other sessions', async () => {
@@ -465,4 +484,73 @@ test('rejects retry attachment overrides before reading or changing conversation
   await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: 'Original',
     retryRequest: { entryIndex: 0, requestId: 'current', expectedBody: 'Original' }, mediaAttachments: ['other.png'] }),
   { code: 'CONVERSATION_RETRY_INVALID' });
+});
+
+test('ロック待ち中に停止された依頼を保存せず取得したロックを解放する', async () => {
+  const controller = new AbortController();
+  let releaseLock;
+  let lockRequested;
+  const requested = new Promise((resolve) => { lockRequested = resolve; });
+  const { calls, execute } = setup(async () => { throw new Error('実行してはいけない'); }, {
+    acquireSessionExecutionLock: async () => {
+      lockRequested();
+      await new Promise((resolve) => { releaseLock = resolve; });
+      return async () => { calls.push(['unlock']); };
+    },
+  });
+  const operation = execute({ projectName: 'Research', sessionId: 'session-a', request: '依頼', signal: controller.signal });
+  await requested;
+  controller.abort();
+  releaseLock();
+  await assert.rejects(operation, { name: 'AbortError' });
+  assert.deepEqual(calls.map(([kind]) => kind), ['unlock']);
+});
+
+test('再試行の基準照合中に停止された依頼を実行中へ戻さない', async () => {
+  const controller = new AbortController();
+  const calls = [];
+  let finishCheck;
+  let checkStarted;
+  const started = new Promise((resolve) => { checkStarted = resolve; });
+  const execute = createConversationWorkflowApplication({
+    now: () => 0,
+    conversationApplication: {
+      async getConversation() {
+        return { entries: [{ entry_id: 'request-1', kind: 'user_query', body: '依頼', turn_status: 'stopped' }] };
+      },
+      async addRequest() { calls.push('request'); },
+      async addAssistantReport() { calls.push('report'); },
+      async updateRequestStatus(_project, _session, _request, status) { calls.push(status); },
+    },
+    hasBaseSnapshot: async () => true,
+    isAtBaseSnapshot: async () => {
+      checkStarted();
+      return new Promise((resolve) => { finishCheck = resolve; });
+    },
+    executeWorkflow: async () => { calls.push('workflow'); },
+  });
+  const operation = execute({ projectName: 'Research', sessionId: 'session-a', request: '依頼', resume: true, signal: controller.signal });
+  await started;
+  controller.abort();
+  finishCheck(true);
+  await assert.rejects(operation, { name: 'AbortError' });
+  assert.deepEqual(calls, []);
+});
+
+test('実行先が停止後に回答を返しても会話へ確定しない', async () => {
+  const controller = new AbortController();
+  let finishWorkflow;
+  let startedWorkflow;
+  const started = new Promise((resolve) => { startedWorkflow = resolve; });
+  const { calls, execute } = setup(async () => {
+    startedWorkflow();
+    return new Promise((resolve) => { finishWorkflow = resolve; });
+  });
+  const operation = execute({ projectName: 'Research', sessionId: 'session-a', request: '依頼', signal: controller.signal });
+  await started;
+  controller.abort();
+  finishWorkflow({ complete: true, response_text: '遅延回答', task: {}, state: {} });
+  await assert.rejects(operation, { name: 'AbortError' });
+  assert.deepEqual(calls.map(([kind]) => kind), ['request', 'workflow', 'status']);
+  assert.equal(calls.at(-1).at(-1), 'stopped');
 });

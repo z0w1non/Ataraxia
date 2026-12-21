@@ -2,7 +2,73 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { readFile } from 'node:fs/promises';
-import { createGuiSmokeConversationChecks, inspectConversationExchange, inspectReporterContinuation, inspectFollowUpInsertion, inspectPromptInspection } from '../../src/electron/gui-smoke-conversation-checks.js';
+import { createGuiSmokeConversationChecks, inspectConversationExchange, inspectReporterContinuation, inspectFollowUpInsertion, inspectPromptInspection, inspectConversationBranch, inspectModelComparison } from '../../src/electron/gui-smoke-conversation-checks.js';
+
+test('モデル比較は別セッションや描画待ちの画面で操作を開始しない', async () => {
+  for (const selectedId of ['other', 'target']) {
+    let clock = 0;
+    let clicked = false;
+    const button = { dataset: { sessionId: selectedId }, getAttribute: () => 'true', click() { clicked = true; } };
+    const row = { dataset: { projectName: 'Project' }, querySelector: () => null, querySelectorAll: () => [button] };
+    const document = {
+      querySelectorAll: () => [row],
+      querySelector(selector) {
+        if (selector.includes('conversation-entries button')) return { click() { clicked = true; } };
+        if (selector === '#conversation-entries') return { getAttribute: () => 'true' };
+        throw new Error('Unexpected selector: ' + selector);
+      },
+    };
+    await assert.rejects(runInNewContext('(' + inspectModelComparison.toString() + ')("Project", "target", {})',
+      { document, Date: { now: () => (clock += 2000) }, setTimeout: (callback) => callback() }),
+    /Model comparison target is not ready/u);
+    assert.equal(clicked, false);
+  }
+});
+
+test('分岐検査は親と候補を照合し元セッションへの復帰を確認する', async () => {
+  for (const parent of ['original', 'other']) {
+    let branched = false;
+    let selected = 'original';
+    let clock = 0;
+    const calls = [];
+    const original = { dataset: { sessionId: 'original' }, click() { selected = 'original'; calls.push('restore'); } };
+    const child = { dataset: { sessionId: 'child' } };
+    const row = { dataset: { projectName: 'Project' },
+      querySelectorAll: () => branched ? [original, child] : [original],
+      querySelector: () => selected === 'original' ? original : child };
+    const branch = { closest: () => ({ querySelector: () => ({ textContent: 'request' }) }),
+      click() { branched = true; selected = 'child'; calls.push('branch'); } };
+    const document = { querySelectorAll(selector) {
+      if (selector.includes('data-branch-entry-index')) return [branch];
+      if (selector.includes('data-project-name')) return [row];
+      throw new Error('Unexpected selector: ' + selector);
+    } };
+    const window = { ataraxia: {
+      conversation: { async get(project, session) {
+        calls.push(['get', project, session]);
+        return { entries: [{ kind: 'user_query', body: 'request', active_candidate_id: 'candidate' }] };
+      } },
+      sessions: { async list(project) {
+        calls.push(['list', project]);
+        return branched ? [{ id: 'original' }, { id: 'child', parent_session_id: parent }] : [{ id: 'original' }];
+      } },
+      models: { async getSessionParameterPreset(project, session) { calls.push(['preset', project, session]); return 'preset'; } },
+    } };
+    const result = await runInNewContext('(' + inspectConversationBranch.toString() + ')("Project", "original", "request", "Title")',
+      { document, window, Date: { now: () => (clock += 1000) }, setTimeout: (callback) => callback() });
+    assert.equal(result.branchCreated, parent === 'original');
+    assert.equal(result.branchSourceCandidateId, 'candidate');
+    if (parent === 'original') {
+      assert.equal(result.branchSessionId, 'child');
+      assert.equal(result.originalSelectionRestored, true);
+      assert.deepEqual(calls, [['get', 'Project', 'original'], ['list', 'Project'], 'branch',
+        ['list', 'Project'], ['preset', 'Project', 'child'], 'restore']);
+    } else {
+      assert.equal(result.branchSessionId, '');
+      assert.equal(calls.some((call) => Array.isArray(call) && call[0] === 'preset'), false);
+    }
+  }
+});
 
 test('プロンプト検査は送信内容を読み取り専用で表示し閉じた後に破棄する', async () => {
   const dialog = { open: false };

@@ -16,6 +16,26 @@ export async function inspectPromptComponentEditor(projectName, sessionId) {
     const trigger = row?.querySelector(scope === 'project' ? '[data-project-actions-trigger]' : '[data-session-actions-trigger]');
     if (!trigger) throw new Error('Prompt component menu trigger missing: ' + scope);
     if (!row.querySelector('.project-context-menu')?.matches(':popover-open')) trigger.click();
+    const commonTarget = scope === 'project' ? { scope, projectName: target }
+      : { scope, projectName: target.projectName, sessionId: target.sessionId };
+    const commonOriginal = await window.ataraxia.promptVersions.getCommon(commonTarget);
+    const commonButton = row.querySelector('[data-edit-common-prompt="' + scope + '"]');
+    if (!commonButton || commonButton.dataset.promptProject !== commonTarget.projectName
+      || (scope === 'session' && commonButton.dataset.promptSession !== commonTarget.sessionId)) {
+      throw new Error('Common prompt target mismatch: ' + scope);
+    }
+    commonButton.click();
+    const commonDialog = document.querySelector('#common-prompt-dialog');
+    const commonText = document.querySelector('#common-prompt-text');
+    await waitFor(() => commonDialog?.open);
+    if (commonText.value !== commonOriginal) throw new Error('Common prompt readback failed.');
+    commonText.value = 'Synthetic common prompt';
+    document.querySelector('#common-prompt-save').click();
+    await waitFor(() => !commonDialog.open);
+    const savedCommon = await window.ataraxia.promptVersions.getCommon(commonTarget);
+    if (savedCommon !== 'Synthetic common prompt' || commonDialog.returnValue !== 'saved') throw new Error('Common prompt save failed: ' + scope);
+    await window.ataraxia.promptVersions.setCommon({ ...commonTarget, text: commonOriginal });
+    if (!row.querySelector('.project-context-menu')?.matches(':popover-open')) trigger.click();
     const edit = row.querySelector('[data-edit-prompt-components="' + scope + '"]');
     if (!edit) throw new Error('Prompt component menu item missing: ' + scope);
     edit.click();

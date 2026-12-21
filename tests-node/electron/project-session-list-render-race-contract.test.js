@@ -3,9 +3,35 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { resolveSessionSubmenuPosition } from '../../src/electron/session-submenu-position.js';
+import { connectSessionSelectionMenu } from '../../src/electron/session-selection-menu.js';
 import { getSessionBranchTree } from '../../src/domain/session-branch-navigation.js';
+import { DIALOG_FOCUS_RELEASE_DELAY_MS } from '../../src/electron/dialog-focus-return.js';
 
 const rendererPath = new URL('../../src/electron/project-ui.js', import.meta.url);
+
+test('Session分類の保存拒否と障害では選択を戻し操作を再開できる', async () => {
+  const source = await readFile(rendererPath, 'utf8');
+  const saveFunction = source.match(/async function saveSessionClassification\([\s\S]*?\n\}/u)?.[0];
+  assert.ok(saveFunction);
+  const projectStatus = { textContent: '' };
+  const saveClassification = vm.runInNewContext(`(${saveFunction})`, {
+    projectStatus, translate: (value) => value,
+  });
+  for (const [code, expected] of [
+    ['SESSION_ACTIVITY_ACTIVE', 'このセッションは実行中のため変更できません。'],
+    ['STORAGE_FAILED', 'セッション状態を保存できませんでした。'],
+  ]) {
+    const select = { value: 'done', disabled: false };
+    await saveClassification({ select, previous: 'todo', success: 'saved', async save(value) {
+      assert.equal(value, 'done');
+      assert.equal(select.disabled, true);
+      throw Object.assign(new Error('synthetic failure'), { code });
+    } });
+    assert.equal(select.value, 'todo');
+    assert.equal(select.disabled, false);
+    assert.equal(projectStatus.textContent, expected);
+  }
+});
 
 function deferred() {
   let resolve;
@@ -55,18 +81,25 @@ function element(tagName = 'div') {
   };
 }
 
-async function createRendererHarness() {
+async function createRendererHarness({ misroute = false } = {}) {
   const source = await readFile(rendererPath, 'utf8');
   const refreshFunction = source.match(/async function refreshSessions\(projectName, list[\s\S]*?\) \{[\s\S]*?\n\}/u)?.[0];
   const createRowFunction = source.match(/function createSessionRow\(projectName, session, list[\s\S]*?\n\}/u)?.[0];
+  const commonPromptButton = source.match(/function createCommonPromptButton\([\s\S]*?\n\}/u)?.[0];
   assert.ok(refreshFunction, '実RendererのProject Session一覧更新関数を読み取れること');
   assert.ok(createRowFunction, '実RendererのSession行生成関数を読み取れること');
   const pending = [];
+  const selected = [];
+  const saves = [];
+  const classificationRequests = [];
   const list = element();
   const sandbox = {
     innerWidth: 800,
     innerHeight: 600,
-    window: { innerWidth: 800, innerHeight: 600, ataraxia: { sessions: { list: () => {
+    window: { innerWidth: 800, innerHeight: 600, ataraxia: { sessions: {
+      setStatus: async (...args) => { saves.push(['status', ...args]); },
+      setPriority: async (...args) => { saves.push(['priority', ...args]); },
+      list: () => {
       const request = deferred(); pending.push(request); return request.promise;
     } } } },
     document: { createElement: (tagName) => element(tagName),
@@ -78,18 +111,107 @@ async function createRendererHarness() {
     resolveUiTranslationKeys: (_, keys) => keys,
     translate: (value) => value,
     formatUi: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
-    selectSession() {},
-    saveSessionClassification() {},
+    selectSession(projectName, session) { selected.push({ projectName, sessionId: session.id }); },
+    saveSessionClassification(request) { classificationRequests.push(request); },
     applyProjectSessionFilter() {},
     setSessionWorkflowIndicator() {},
     isSessionWorkflowActive() { return false; },
     resolveSessionSubmenuPosition,
+    connectSessionSelectionMenu,
     getSessionBranchTree,
     sessionListRefreshRevisions: new WeakMap(),
   };
-  vm.runInNewContext(`${createRowFunction}\n${refreshFunction}\nglobalThis.refreshSessions = refreshSessions;`, sandbox);
-  return { refresh: sandbox.refreshSessions, pending, list, archivedList: list.projectRow.archivedList };
+  const rowSource = misroute === 'session'
+    ? createRowFunction.replace('selectSession(projectName, session)', "selectSession(projectName, { ...session, id: 'wrong' })")
+    : misroute ? createRowFunction.replace('selectSession(projectName, session)', "selectSession('Wrong', session)") : createRowFunction;
+  vm.runInNewContext(`${commonPromptButton}\n${rowSource}\n${refreshFunction}\nglobalThis.refreshSessions = refreshSessions;`, sandbox);
+  return { refresh: sandbox.refreshSessions, pending, selected, saves, classificationRequests, list, archivedList: list.projectRow.archivedList };
 }
+
+test('各セッションの状態と優先度は所有プロジェクトとIDへ保存される', async () => {
+  for (const project of ['Alpha', 'Beta']) {
+    const harness = await createRendererHarness();
+    const refresh = harness.refresh(project, harness.list);
+    harness.pending[0].resolve(session('same-id', '合成セッション'));
+    await refresh;
+    function visit(node) {
+      if (node.dataset?.sessionStatus || node.dataset?.sessionPriority) node.listeners.get('change')();
+      for (const child of node.children ?? []) visit(child);
+    }
+    visit(harness.list.children[0]);
+    assert.equal(harness.classificationRequests.length, 2);
+    for (const request of harness.classificationRequests) await request.save('high');
+    assert.deepEqual(harness.saves, [['status', project, 'same-id', 'high'], ['priority', project, 'same-id', 'high']]);
+  }
+});
+
+test('長い名前と保管済みセッションは一覧と保管一覧で正しい対象を保持する', async () => {
+  const harness = await createRendererHarness();
+  const refresh = harness.refresh('Alpha', harness.list, { includeArchived: true });
+  const longTitle = '名'.repeat(64);
+  harness.pending[0].resolve([
+    ...session('active', longTitle),
+    { ...session('archived', '保管済み')[0], archived: true },
+  ]);
+  await refresh;
+  const button = harness.list.children[0].children[0];
+  assert.equal(button.children[0].textContent, longTitle);
+  assert.ok(button.getAttribute('aria-label').includes(longTitle));
+  assert.equal(harness.archivedList.children[0].children[0].dataset.sessionId, 'archived');
+  button.listeners.get('click')();
+  assert.deepEqual(harness.selected, [{ projectName: 'Alpha', sessionId: 'active' }]);
+});
+
+test('Session共通メニューの構造は代表で照合し、個別状態と選択先は各行に保持する', async () => {
+  const harness = await createRendererHarness();
+  const refresh = harness.refresh('Alpha', harness.list);
+  harness.pending[0].resolve([
+    ...session('first', '先頭'),
+    { ...session('second', '後続')[0], pinned: true, unread: true, status: 'done', priority: 'high' },
+  ]);
+  await refresh;
+  const rows = harness.list.children;
+  assert.equal(rows.length, 2);
+  const signature = (node) => ({ tag: node.tagName, className: node.className ?? '',
+    keys: Object.keys(node.dataset ?? {}).sort(), group: node.dataset?.sessionMenuGroup ?? null,
+    submenu: node.dataset?.sessionSubmenuTrigger ?? null,
+    children: (node.children ?? []).map(signature) });
+  assert.deepEqual(signature(rows[0].children[2]), signature(rows[1].children[2]));
+  for (const row of rows) row.children[0].listeners.get('click')();
+  assert.deepEqual(harness.selected, [{ projectName: 'Alpha', sessionId: 'first' },
+    { projectName: 'Alpha', sessionId: 'second' }]);
+  assert.equal(rows[0].children[0].getAttribute('aria-label').includes('未読'), false);
+  assert.equal(rows[1].children[0].getAttribute('aria-label').includes('未読'), true);
+});
+
+test('合成セッション誤配送は選択先のプロジェクトとIDの照合で検出する', async () => {
+  for (const misroute of [false, true]) {
+    const harness = await createRendererHarness({ misroute });
+    const refresh = harness.refresh('Alpha', harness.list);
+    harness.pending[0].resolve(session('session-alpha', '合成セッション'));
+    await refresh;
+    harness.list.children[0].children[0].listeners.get('click')();
+    assert.equal(harness.selected.length, 1);
+    const delivered = harness.selected[0];
+    const matches = delivered.projectName === 'Alpha' && delivered.sessionId === 'session-alpha';
+    assert.equal(matches, !misroute);
+  }
+});
+
+test('同じ誤配送変異で代表検査が見逃すID変更を全件側の照合が検出する', async () => {
+  for (const mutation of [false, true, 'session']) {
+    const harness = await createRendererHarness({ misroute: mutation });
+    const refresh = harness.refresh('Alpha', harness.list);
+    harness.pending[0].resolve(session('session-alpha', '合成セッション'));
+    await refresh;
+    harness.list.children[0].children[0].listeners.get('click')();
+    const delivered = harness.selected[0];
+    const representativeDetected = delivered.projectName !== 'Alpha';
+    const fullDetected = representativeDetected || delivered.sessionId !== 'session-alpha';
+    assert.equal(representativeDetected, mutation === true);
+    assert.equal(fullDetected, Boolean(mutation));
+  }
+});
 
 function session(id, title) {
   return [{ id, title, pinned: false, unread: false, tags: [], status: '', priority: '' }];
@@ -174,7 +296,7 @@ test('一覧更新は親子順と深さを行に反映し、アーカイブし�
   await refresh;
   assert.deepEqual(harness.list.children.map((row) => [row.children[0].dataset.sessionId, row.dataset.sessionBranchDepth]),
     [['root', '0'], ['child', '1'], ['orphan', '0']]);
-  assert.equal(harness.list.children[1].style.getPropertyValue('--session-branch-depth'), '1');
+  assert.equal(harness.list.children[1].dataset.sessionBranchDepth, '1');
   assert.deepEqual(harness.archivedList.children.map((row) => row.children[0].dataset.sessionId), ['archived']);
 });
 
@@ -251,9 +373,8 @@ test('頻繁なSession選択は常時表示し、状態と優先度は閉じたP
   await refresh;
 
   const row = harness.list.children[0];
-  assert.equal(row.children.length, 4, '一覧行にはSession選択、新規作成、操作アイコン、Popoverを持つ');
-  const [selectButton, createButton, actionsTrigger, actions] = row.children;
-  assert.equal(createButton.dataset.icon, 'new-session');
+  assert.equal(row.children.length, 3, '一覧行にはSession選択、操作アイコン、Popoverを持つ');
+  const [selectButton, actionsTrigger, actions] = row.children;
   assert.equal(selectButton.dataset.sessionSelect, 'session-1');
   assert.equal(actionsTrigger.dataset.sessionActionsTrigger, 'session-1');
   assert.equal(actionsTrigger.getAttribute('popovertarget'), actions.id);
@@ -274,7 +395,7 @@ test('Session行の右クリックは親Projectへ伝播せず、同じ操作Pop
   await refresh;
 
   const row = harness.list.children[0];
-  const [, , trigger, actions] = row.children;
+  const [, trigger, actions] = row.children;
   let prevented = false;
   let stopped = false;
   row.listeners.get('contextmenu')({
@@ -293,3 +414,110 @@ test('Session行の右クリックは親Projectへ伝播せず、同じ操作Pop
   assert.equal(actions.style.getPropertyValue('visibility'), '');
   assert.equal(trigger.focusCalls, 1, '開いたメニューの操作トリガーへフォーカスする');
 });
+
+{
+const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+const invalidate = source.match(/function invalidateRelatedConversationSearch\(\) \{[\s\S]*?\n\}/u)?.[0];
+const close = source.match(/function closeRelatedConversationSearch\(\) \{[\s\S]*?\n\}/u)?.[0];
+const submit = source.match(/relatedConversationSearchForm\.addEventListener\('submit',\s*(async \(event\) => \{[\s\S]*?\n\})\);/u)?.[1];
+assert.ok(invalidate && close && submit, '実Rendererの取消と検索イベントを読み取れること');
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((accept, decline) => { resolve = accept; reject = decline; });
+  return { promise, resolve, reject };
+}
+
+test('取消済み検索の遅延応答は再開した検索の表示と操作状態を変更しない', async () => {
+  for (const outcome of ['resolve', 'reject']) {
+    const requests = [];
+    const cancellations = [];
+    const status = { textContent: '' };
+    const results = { clears: 0, replaceChildren() { this.clears++; } };
+    const dialog = { open: true, close() { this.open = false; } };
+    const button = { disabled: false };
+    let nextId = 0;
+    const sandbox = {
+      relatedConversationSearchRevision: 0, relatedConversationSearchOperationId: undefined,
+      relatedConversationSearchTarget: { projectName: 'Alpha', sessionId: 'a' },
+      relatedConversationSearchDialog: dialog, relatedConversationSearchSubmit: button,
+      relatedConversationSearchStatus: status, relatedConversationSearchResults: results,
+      relatedConversationSearchQuery: { value: 'query' }, relatedConversationSearchForm: { reportValidity: () => true },
+      crypto: { randomUUID: () => `operation-${++nextId}` }, translate: (value) => value,
+      window: { ataraxia: { conversation: {
+        searchRelated(...args) { const pending = deferred(); requests.push({ args, ...pending }); return pending.promise; },
+        async cancelRelatedSearch(id) { cancellations.push(id); },
+      } } },
+    };
+    vm.runInNewContext(`${invalidate}\n${close}\nglobalThis.closeSearch = closeRelatedConversationSearch;\nglobalThis.submitSearch = ${submit};`, sandbox);
+    const event = { preventDefault() {} };
+    const old = sandbox.submitSearch(event);
+    sandbox.closeSearch();
+    assert.deepEqual(cancellations, ['operation-1']);
+    dialog.open = true;
+    sandbox.relatedConversationSearchTarget = { projectName: 'Beta', sessionId: 'b' };
+    const current = sandbox.submitSearch(event);
+    const currentStatus = status.textContent;
+    const clears = results.clears;
+    if (outcome === 'resolve') requests[0].resolve({ status: 'ok', results: [] });
+    else requests[0].reject(new Error('synthetic failure'));
+    await old;
+    assert.equal(status.textContent, currentStatus);
+    assert.equal(results.clears, clears);
+    assert.equal(button.disabled, true);
+    assert.equal(sandbox.relatedConversationSearchOperationId, 'operation-2');
+    assert.equal(JSON.stringify(requests[1].args), JSON.stringify(['operation-2', 'Beta', 'b', 'query']));
+    requests[1].resolve({ status: 'ok', results: [] });
+    await current;
+    assert.equal(button.disabled, false);
+    assert.equal(sandbox.relatedConversationSearchOperationId, undefined);
+  }
+});
+
+test('閉じた要約生成の遅延応答は別Sessionの編集内容と操作状態を変更しない', async () => {
+  const generate = source.match(/sessionSummaryGenerate\.addEventListener\('click',\s*(async \(\) => \{[\s\S]*?\n\})\);/u)?.[1];
+  const close = source.match(/function closeSessionSummary\(returnValue\) \{[\s\S]*?\n\}/u)?.[0];
+  const onClose = source.match(/sessionSummaryDialog\.addEventListener\('close',\s*(\(\) => \{[\s\S]*?\n\})\);/u)?.[1];
+  assert.ok(generate && close && onClose);
+  for (const outcome of ['resolve', 'reject']) {
+    const pending = deferred();
+    const cancellations = [];
+    const calls = [];
+    const dialog = { open: true, close() { this.open = false; sandbox.onClose(); } };
+    const sandbox = {
+      DIALOG_FOCUS_RELEASE_DELAY_MS, sessionSummaryTarget: { projectName: 'Alpha', sessionId: 'a' }, sessionSummaryRevision: 0,
+      sessionSummaryOperationId: undefined, closingSessionSummaryTarget: undefined,
+      closingSessionSummaryOperationId: undefined, sessionSummaryReturnFocus: undefined,
+      sessionSummaryDialog: dialog, sessionSummaryGenerate: { disabled: false }, sessionSummarySave: { disabled: false },
+      sessionSummaryEditor: { value: 'Alpha draft' }, sessionSummaryStatus: { textContent: '' },
+      crypto: { randomUUID: () => 'operation-a' }, translate: (value) => value, setTimeout() {},
+      window: { ataraxia: { sessions: {
+        generateSummary(...args) { calls.push(args); return pending.promise; },
+        async cancelSummary(id) { cancellations.push(id); },
+      } } },
+    };
+    vm.runInNewContext(`${close}\nglobalThis.onClose = ${onClose};\nglobalThis.generate = ${generate};\nglobalThis.closeSummary = closeSessionSummary;`, sandbox);
+    const old = sandbox.generate();
+    sandbox.closeSummary('cancelled');
+    assert.deepEqual(cancellations, ['operation-a']);
+    assert.equal(JSON.stringify(calls), JSON.stringify([['operation-a', 'Alpha', 'a']]));
+    dialog.open = true;
+    sandbox.sessionSummaryTarget = { projectName: 'Beta', sessionId: 'b' };
+    sandbox.sessionSummaryEditor.value = 'Beta draft';
+    sandbox.sessionSummaryStatus.textContent = 'Beta status';
+    sandbox.sessionSummaryGenerate.disabled = true;
+    sandbox.sessionSummarySave.disabled = true;
+    sandbox.sessionSummaryOperationId = 'operation-b';
+    if (outcome === 'resolve') pending.resolve({ summary: 'Alpha result' });
+    else pending.reject(new Error('synthetic failure'));
+    await old;
+    assert.equal(sandbox.sessionSummaryEditor.value, 'Beta draft');
+    assert.equal(sandbox.sessionSummaryStatus.textContent, 'Beta status');
+    assert.equal(sandbox.sessionSummaryGenerate.disabled, true);
+    assert.equal(sandbox.sessionSummarySave.disabled, true);
+    assert.equal(sandbox.sessionSummaryOperationId, 'operation-b');
+  }
+});
+
+}

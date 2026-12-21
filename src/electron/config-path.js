@@ -7,7 +7,8 @@ function pathApi(platform) {
   return createNodePathAdapter({ platform }).pathApi;
 }
 
-export function resolveElectronConfigPath({ argv = [], userDataRoot, platform = process.platform, cwd = process.cwd() } = {}) {
+export function resolveElectronConfigPath({ argv = [], userDataRoot, executablePath, packaged = false,
+  platform = process.platform, cwd = process.cwd() } = {}) {
   if (!Array.isArray(argv) || typeof userDataRoot !== 'string' || !userDataRoot.trim()
       || typeof cwd !== 'string' || !cwd.trim()) {
     throw new TypeError('Electron config path resolution requires arguments, a user-data root, and a working directory.');

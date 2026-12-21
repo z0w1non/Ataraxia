@@ -1,6 +1,23 @@
 import { summarizeDialogAccessibilityTree } from './accessibility-tree-audit.js';
+import { selectDialogAccessibilityProbes } from './gui-dialog-probe-selection.js';
 
-export async function captureGuiDialogAccessibilityAudit(webContents, { closeConfirmation, settleFrames = true, closeMethod = 'escape' }) {
+// 実ツリーを取得しない項目も、名前の参照先と構造を実DOMで調べる。
+function readDialogProbeRecords() {
+  return [...document.querySelectorAll('dialog')].map((dialog) => {
+    const references = (dialog.getAttribute('aria-labelledby') ?? '').trim().split(/\s+/u).filter(Boolean);
+    const named = Boolean(dialog.getAttribute('aria-label')?.trim()) || (references.length > 0
+      && references.every((id) => document.getElementById(id)?.textContent?.trim()));
+    const controls = [...dialog.querySelectorAll('button, input, select, textarea, a[href], [role]')].map((control) => [
+      control.tagName, control.getAttribute('type') ?? '', control.getAttribute('role') ?? '',
+      control.hasAttribute('disabled'), control.hasAttribute('autofocus'), control.hasAttribute('aria-expanded'),
+    ]);
+    return { id: dialog.id, valid: named, confirmation: dialog.matches('.confirmation-dialog'),
+      signature: JSON.stringify([[...dialog.classList].sort(), dialog.getAttribute('role') ?? '', controls]) };
+  });
+}
+
+export async function captureGuiDialogAccessibilityAudit(webContents, { closeConfirmation, settleFrames = true,
+  closeMethod = 'escape', mode = 'full' }) {
   const debuggerSession = webContents.debugger;
   const wasAttached = debuggerSession.isAttached();
   if (!wasAttached) debuggerSession.attach('1.3');
@@ -12,9 +29,13 @@ export async function captureGuiDialogAccessibilityAudit(webContents, { closeCon
       "[...document.querySelectorAll('dialog')].map((dialog) => dialog.id)", true);
     const expectedConfirmationDialogIds = await webContents.executeJavaScript(
       "[...document.querySelectorAll('dialog.confirmation-dialog')].map((dialog) => dialog.id)", true);
+    const dialogProbeRecords = mode === 'representative'
+      ? await webContents.executeJavaScript('(' + readDialogProbeRecords.toString() + ')()', true) : null;
+    const probeIds = mode === 'representative' ? selectDialogAccessibilityProbes(dialogProbeRecords, mode) : expectedDialogIds;
+    if (mode !== 'representative' && mode !== 'full') throw new TypeError('Invalid dialog accessibility probe mode.');
     const dialogs = [];
     const confirmationDialogs = [];
-    for (const id of expectedDialogIds) {
+    for (const id of probeIds) {
       const hiddenBefore = await webContents.executeJavaScript(`(async () => {
         const dialog = document.getElementById(${JSON.stringify(id)});
         if (!dialog || dialog.open) throw new Error('Dialog AX probe requires a closed, identified dialog: ' + ${JSON.stringify(id)});
@@ -61,7 +82,8 @@ export async function captureGuiDialogAccessibilityAudit(webContents, { closeCon
         })()`, true);
       }
     }
-    return { expectedDialogIds, dialogs, expectedConfirmationDialogIds, confirmationDialogs };
+    return { expectedDialogIds, dialogs, expectedConfirmationDialogIds, confirmationDialogs,
+      ...(dialogProbeRecords ? { dialogProbeMode: mode, dialogProbeRecords } : {}) };
   } finally {
     if (enabled) await debuggerSession.sendCommand('Accessibility.disable').catch(() => {});
     if (!wasAttached && debuggerSession.isAttached()) debuggerSession.detach();
@@ -73,7 +95,17 @@ export function assessGuiDialogAccessibilityAudit(audit, closeMethod = 'escape')
     && new Set(expected).size === expected.length && expected.every((id) => typeof id === 'string' && id.length > 0)
     && actual.length === expected.length && new Set(actual.map(({ id }) => id)).size === actual.length
     && expected.every((id) => actual.some((entry) => entry.id === id));
-  return Boolean(audit?.expectedDialogIds?.length && matches(audit.expectedDialogIds, audit.dialogs)
+  let expectedProbes = audit?.expectedDialogIds;
+  if (audit?.dialogProbeMode === 'representative') {
+    try {
+      if (!matches(audit.expectedDialogIds, audit.dialogProbeRecords)) return false;
+      expectedProbes = selectDialogAccessibilityProbes(audit.dialogProbeRecords);
+      if (!audit.dialogProbeRecords.filter((record) => record.confirmation).every((record) =>
+        audit.expectedConfirmationDialogIds.includes(record.id))
+          || !audit.expectedConfirmationDialogIds.every((id) => expectedProbes.includes(id))) return false;
+    } catch { return false; }
+  } else if (audit?.dialogProbeMode && audit.dialogProbeMode !== 'full') return false;
+  return Boolean(audit?.expectedDialogIds?.length && matches(expectedProbes, audit.dialogs)
     && matches(audit.expectedConfirmationDialogIds, audit.confirmationDialogs)
     && audit.expectedConfirmationDialogIds.length > 0
     && audit.expectedConfirmationDialogIds.every((id) => audit.expectedDialogIds.includes(id))

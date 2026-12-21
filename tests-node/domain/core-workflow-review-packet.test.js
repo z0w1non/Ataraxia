@@ -1,3 +1,4 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCoreWorkflowReviewPacket } from '../support/core-workflow-review-packet.js';
@@ -6,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { loadCoreWorkflowCorpus } from '../support/core-workflow-corpus.js';
 import { isWorkflowWorkRoleId } from '../../src/domain/workflow-model.js';
 
-const contracts = JSON.parse(await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8'));
+const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
 const availableRoles = contracts.generic_agent.roles.map(({ id }) => id).filter(isWorkflowWorkRoleId);
 const createPacket = (corpus, draft) => createCoreWorkflowReviewPacket(corpus, draft, { availableRoles });
 const loadDevelopmentCorpus = async () => (await loadCoreWorkflowCorpus()).map(({ name, benchmark }) => ({

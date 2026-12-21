@@ -22,11 +22,11 @@ const smokeRoutes = {
     sources: ['tests-node/run-node-cli-workflow-loopback-smoke.js'],
   },
   'integration:native-picker': {
-    script: 'node tests-node/run-native-picker-smoke.js',
+    script: 'node tests-node/run-isolated-integration.js run-native-picker-smoke.js',
     sources: ['tests-node/native-picker-probe.js'],
   },
   'integration:native-confirmation': {
-    script: 'node tests-node/run-native-picker-smoke.js --confirmation',
+    script: 'node tests-node/run-isolated-integration.js run-native-picker-smoke.js --confirmation',
     sources: ['tests-node/native-picker-evidence.js'],
   },
 };
@@ -93,6 +93,22 @@ export function hasActiveLegacyTestDeclaration(source, title, maskedCode) {
   return false;
 }
 
+// 同じファイルの宣言は一度だけ走査し、台帳の複数参照で共有する。
+export function indexActiveLegacyTestDeclarations(source) {
+  if (typeof source !== 'string') throw new TypeError('Legacy test source must be text.');
+  const code = maskNonCode(source);
+  const titles = new Set();
+  for (const match of code.matchAll(/^[\t ]*test\(/gmu)) {
+    const start = match.index + match[0].indexOf('test(');
+    const declaration = /^test\(\s*(['"])((?:\\.|(?!\1)[^\r\n])*)\1\s*,\s*/u.exec(source.slice(start));
+    if (!declaration) continue;
+    const options = /^\{([^{}]*)\}/u.exec(source.slice(start + declaration[0].length));
+    if (options && /\b(?:skip|todo)\s*:\s*(?:true\b|['"])/u.test(options[1])) continue;
+    titles.add(declaration[2]);
+  }
+  return titles;
+}
+
 export function readLegacyCases(source) {
   if (typeof source !== 'string') throw new TypeError('Legacy test source must be text.');
   const cases = [];
@@ -118,7 +134,7 @@ export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRo
     return sources.get(file);
   };
   const declarationsAt = (file) => {
-    if (!declarations.has(file)) declarations.set(file, sourceAt(file).then((source) => ({ source, code: maskNonCode(source) })));
+    if (!declarations.has(file)) declarations.set(file, sourceAt(file).then(indexActiveLegacyTestDeclarations));
     return declarations.get(file);
   };
   for (let index = 0; index < cases.length; index += 1) {
@@ -159,8 +175,8 @@ export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRo
       if (!absolutePath.startsWith(`${resolvedRoot}${path.sep}`)) {
         throw new TypeError(`${expectedId} target test path escapes the repository.`);
       }
-      const { source: testSource, code } = await declarationsAt(absolutePath);
-      if (!hasActiveLegacyTestDeclaration(testSource, reference.title, code)) {
+      const titles = await declarationsAt(absolutePath);
+      if (!titles.has(reference.title)) {
         throw new TypeError(`${expectedId} target test declaration is absent or disabled: ${reference.title}`);
       }
     }

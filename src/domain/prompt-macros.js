@@ -1,4 +1,5 @@
 import { utf8ByteLength } from './utf8-byte-length.js';
+import { expandRoleplayTags } from './roleplay.js';
 
 const supportedNames = new Set(['project', 'session', 'request', 'date', 'time']);
 const textLimitBytes = 1_048_576;
@@ -55,13 +56,15 @@ export function getUnsupportedPromptMacros(text) {
   return unsupported;
 }
 
-export function expandPromptMacros(text, context) {
+export function expandPromptMacros(text, context, { commonPrompt = false, roleplay } = {}) {
   validateText(text, 'Prompt macro source text');
   if (!context || typeof context !== 'object' || Array.isArray(context)) throw new TypeError('Prompt macro context must be an object.');
-  const unsupported = getUnsupportedPromptMacros(text);
+  const unsupported = getUnsupportedPromptMacros(commonPrompt ? text.replace(/\{\{(?:user|char)\}\}/gu, ' ') : text);
   if (unsupported.length) throw new TypeError(`Unsupported prompt macro: ${unsupported.join(', ')}`);
-  const expanded = text.replace(/\{\{\s*(project|session|request|date|time)\s*\}\}/giu, (_match, rawName) => {
+  // 名前や依頼本文に含まれるタグを再解釈しないよう、元の本文だけを一度走査する。
+  const expanded = text.replace(/\{\{\s*(project|session|request|date|time|user|char)\s*\}\}/giu, (match, rawName) => {
     const name = rawName.toLowerCase();
+    if (name === 'user' || name === 'char') return expandRoleplayTags(match, roleplay ?? {});
     if (typeof context[name] !== 'string' || !validUnicode(context[name])) {
       throw new TypeError(`Prompt macro context is missing or invalid for '${name}'.`);
     }

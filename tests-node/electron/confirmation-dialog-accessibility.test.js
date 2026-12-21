@@ -26,7 +26,7 @@ test('MCP/OAuth/OpenAPI確認dialogの説明文がdialogのアクセシブルな
 test('すべての静的dialogは同じdialog内の見出しで名前付けされ、説明参照先が解決する', async () => {
   const html = await readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
   const dialogs = [...html.matchAll(/<dialog\b([^>]*)>([\s\S]*?)<\/dialog>/gu)];
-  assert.equal(dialogs.length, 49, '静的dialog全件を対象にしてください');
+  assert.equal(dialogs.length, 50, '静的dialog全件を対象にしてください');
   for (const [, openingTag, content] of dialogs) {
     const id = openingTag.match(/\bid="([^"]+)"/u)?.[1] ?? '(IDなし)';
     const labelledBy = openingTag.match(/\baria-labelledby="([^"]+)"/u)?.[1]?.trim().split(/\s+/u) ?? [];
@@ -39,6 +39,27 @@ test('すべての静的dialogは同じdialog内の見出しで名前付けさ�
     for (const target of describedBy) {
       assert.match(content, new RegExp(`\\bid="${target}"`, 'u'),
         `${id}のaria-describedby=${target}は同じdialog内に実在する説明を参照してください`);
+    }
+  }
+});
+
+test('静的画面の名前・説明・操作対象のID参照は一意に解決する', async () => {
+  const html = await readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
+  const tags = [...html.matchAll(/<[A-Za-z][^>]*>/gu)].map((match) => match[0]);
+  const ids = new Map();
+  for (const tag of tags) {
+    const id = tag.match(/\sid="([^"]+)"/u)?.[1];
+    if (id) ids.set(id, (ids.get(id) ?? 0) + 1);
+  }
+  assert.ok(ids.size > 0);
+  for (const [id, count] of ids) assert.equal(count, 1, `${id}のIDは一意にしてください`);
+  for (const tag of tags) {
+    for (const attribute of ['aria-labelledby', 'aria-describedby', 'aria-controls']) {
+      const references = tag.match(new RegExp(`\\s${attribute}="([^"]+)"`, 'u'))?.[1];
+      if (!references) continue;
+      for (const id of references.trim().split(/\s+/u)) {
+        assert.equal(ids.get(id), 1, `${attribute}の参照先${id}を確認してください`);
+      }
     }
   }
 });

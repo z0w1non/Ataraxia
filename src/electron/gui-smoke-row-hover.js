@@ -1,7 +1,25 @@
+import { waitForGuiSmokeState } from './gui-smoke-state-wait.js';
+
 const requiredProjectFlags = ['baselineHidden', 'hovered', 'rowChanged', 'childTransparent',
   'actionShown', 'actionTransparent', 'hiddenAfterLeave', 'geometryStable'];
-const requiredSessionFlags = ['baselineHidden', 'hovered', 'buttonChanged',
+const requiredSessionFlags = ['baselineHidden', 'hovered', 'rowChanged', 'childTransparent',
   'actionShown', 'actionTransparent', 'hiddenAfterLeave', 'geometryStable'];
+
+// インポート結果の識別子だけを読み、依頼と回答の組を確認する。
+export async function inspectImportedSessionHoverTarget(importedId, readConversation) {
+  const empty = { expectedSessionId: '', requestMatchCount: 0, responseMatchCount: 0, expectedPairCount: 0 };
+  if (typeof importedId !== 'string' || !importedId.trim()) return empty;
+  try {
+    const conversation = await readConversation(importedId);
+    const entries = Array.isArray(conversation?.entries) ? conversation.entries : [];
+    const request = entries.some((entry) => entry?.kind === 'user_query' && entry.body === 'Question from synthetic ChatGPT ZIP');
+    const response = entries.some((entry) => entry?.kind === 'assistant_report' && entry.body === 'Answer from synthetic ChatGPT ZIP');
+    return { expectedSessionId: request && response ? importedId : '', requestMatchCount: Number(request),
+      responseMatchCount: Number(response), expectedPairCount: Number(request && response) };
+  } catch {
+    return { ...empty, readFailed: true };
+  }
+}
 
 export function equalRowHoverRectangles(before, after) {
   return Array.isArray(before) && before.length > 0 && Array.isArray(after) && before.length === after.length
@@ -23,7 +41,7 @@ async function readRowHoverState({ kind, projectName, sessionId, prepare }) {
   const target = kind === 'project' ? project?.querySelector('[data-project-accordion]')
     : [...(project?.querySelectorAll('[data-session-select]') ?? [])]
       .find((element) => element.dataset.sessionId === sessionId);
-  const owner = kind === 'project' ? project?.querySelector('.project-row') : target;
+  const owner = kind === 'project' ? project?.querySelector('.project-row') : target?.closest('.session-row');
   const action = kind === 'project' ? owner?.querySelector('[data-project-actions-trigger]')
     : target?.closest('li')?.querySelector('[data-session-actions-trigger]');
   if (!target || !owner || !action) throw new Error('Row hover target missing: ' + kind);
@@ -51,40 +69,60 @@ async function readRowHoverState({ kind, projectName, sessionId, prepare }) {
     documentFocused: document.hasFocus() };
 }
 
-export async function inspectRowHover(webContents, projectName, sessionId) {
-  const read = (kind, prepare = false) => webContents.executeJavaScript(
+const transparent = (color) => color === 'transparent' || color === 'rgba(0, 0, 0, 0)';
+const hidden = (state) => Boolean(state && !state.hovered && state.actionOpacity === 0 && state.actionPointer === 'none');
+
+export function summarizeRowHoverSamples(kind, { before, during, after } = {}) {
+  return { baselineHidden: hidden(before), hovered: Boolean(during?.hovered && during.hit && during.documentFocused),
+    geometryStable: equalRowHoverRectangles(before?.rectangles, during?.rectangles)
+      && equalRowHoverRectangles(before?.rectangles, after?.rectangles),
+    rowChanged: Boolean(before && during && before.background !== during.background),
+    childTransparent: transparent(during?.childBackground),
+    actionShown: Boolean(during && during.actionOpacity >= 0.99 && during.actionPointer !== 'none'),
+    actionTransparent: transparent(during?.actionBackground), hiddenAfterLeave: hidden(after),
+    focusUnchanged: [before, during, after].every((state) => state?.focusUnchanged === true) };
+}
+
+async function readHoverSample(webContents, kind, projectName, sessionId, prepare = false) {
+  return webContents.executeJavaScript(
     `(${readRowHoverState.toString()})(${JSON.stringify({ kind, projectName, sessionId, prepare })})`, true);
-  const move = (x, y) => webContents.sendInputEvent({ type: 'mouseMove', x, y });
-  const waitFor = async (kind, predicate) => {
-    let state;
-    const deadline = Date.now() + 3000;
-    do {
-      state = await read(kind);
-      if (predicate(state)) return state;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    } while (Date.now() < deadline);
-    return state;
-  };
-  const transparent = (color) => color === 'transparent' || color === 'rgba(0, 0, 0, 0)';
-  const hidden = (state) => !state.hovered && state.actionOpacity === 0 && state.actionPointer === 'none';
-  const evidence = {};
-  for (const kind of ['project', 'session']) {
-    const target = await read(kind, true);
-    move(target.awayX, target.awayY);
-    const before = await waitFor(kind, hidden);
-    move(target.x, target.y);
-    const during = await waitFor(kind, (state) => state.hovered && state.actionOpacity >= 0.99);
-    move(target.awayX, target.awayY);
-    const after = await waitFor(kind, hidden);
-    evidence[kind] = { baselineHidden: hidden(before), hovered: during.hovered && during.hit && during.documentFocused,
-      geometryStable: equalRowHoverRectangles(before.rectangles, during.rectangles)
-        && equalRowHoverRectangles(before.rectangles, after.rectangles),
-      [kind === 'project' ? 'rowChanged' : 'buttonChanged']: before.background !== during.background,
-      ...(kind === 'project' ? { childTransparent: transparent(during.childBackground) } : {}),
-      actionShown: during.actionOpacity >= 0.99 && during.actionPointer !== 'none',
-      actionTransparent: transparent(during.actionBackground), hiddenAfterLeave: hidden(after),
-      focusUnchanged: [target, before, during, after].every((state) => state.focusUnchanged) };
+}
+
+async function waitForHoverSample(webContents, kind, projectName, sessionId, predicate) {
+  const result = await waitForGuiSmokeState(() => readHoverSample(webContents, kind, projectName, sessionId), predicate);
+  if (!result.matched) throw new Error(`行ホバー状態の待機期限を超えました。 ${kind}: ${JSON.stringify(result.state)}`);
+  return result.state;
+}
+
+// プレビューと同じポインター操作でセッション行の前・中・後を採取する。
+export async function captureSessionRowHover(webContents, projectName, sessionId, stage) {
+  if (stage === 'prepare') {
+    const target = await readHoverSample(webContents, 'session', projectName, sessionId, true);
+    webContents.sendInputEvent({ type: 'mouseMove', x: target.awayX, y: target.awayY });
+    return waitForHoverSample(webContents, 'session', projectName, sessionId, hidden);
   }
+  if (stage === 'during') return waitForHoverSample(webContents, 'session', projectName, sessionId,
+    (state) => state.hovered && state.actionOpacity >= 0.99);
+  if (stage === 'after') return waitForHoverSample(webContents, 'session', projectName, sessionId, hidden);
+  throw new TypeError('行ホバーの採取段階が不正です。');
+}
+
+export async function inspectRowHover(webContents, projectName, sessionId, sessionSamples) {
+  if (!sessionSamples?.before || !sessionSamples?.during || !sessionSamples?.after) {
+    throw new TypeError('プレビューと共有したセッション行の標本が必要です。');
+  }
+  const move = (x, y) => webContents.sendInputEvent({ type: 'mouseMove', x, y });
+  const evidence = { session: summarizeRowHoverSamples('session', sessionSamples) };
+  const target = await readHoverSample(webContents, 'project', projectName, sessionId, true);
+  move(target.awayX, target.awayY);
+  const before = await waitForHoverSample(webContents, 'project', projectName, sessionId, hidden);
+  move(target.x, target.y);
+  const during = await waitForHoverSample(webContents, 'project', projectName, sessionId,
+    (state) => state.hovered && state.actionOpacity >= 0.99);
+  move(target.awayX, target.awayY);
+  const after = await waitForHoverSample(webContents, 'project', projectName, sessionId, hidden);
+  evidence.project = summarizeRowHoverSamples('project', { before, during, after });
+  evidence.project.focusUnchanged &&= target.focusUnchanged === true;
   evidence.focusUnchanged = evidence.project.focusUnchanged && evidence.session.focusUnchanged;
   return evidence;
 }

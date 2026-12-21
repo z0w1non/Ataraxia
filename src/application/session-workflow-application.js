@@ -2,7 +2,7 @@ import { createWorkflowExecutionApplication } from './workflow-execution-applica
 import { createTaskCommandApprovals, getTaskApprovedCommandIds } from '../domain/command-policy.js';
 import { createPromptMacroContext } from '../domain/prompt-macros.js';
 import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
-import { enterReporterContinuation } from '../domain/reporter-continuation.js';
+import { enterReporterContinuation, isReporterContinuationCurrent } from '../domain/reporter-continuation.js';
 import { getConversationContextMessages } from '../domain/conversation-context.js';
 import { migrateSessionTaskForCore } from './session-core-migration.js';
 
@@ -36,6 +36,9 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
     throw new TypeError('Session execution lock port must be a function.');
   }
   const activeSessions = activeSessionRegistry;
+  if (workflowDependencies.getCommonPrompts !== undefined && typeof workflowDependencies.getCommonPrompts !== 'function') {
+    throw new TypeError('Session workflow common prompt port is invalid.');
+  }
   if (workflowDependencies.getPromptComponents !== undefined
       && typeof workflowDependencies.getPromptComponents !== 'function') {
     throw new TypeError('Session workflow prompt component port must be a function.');
@@ -87,6 +90,10 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         }
       }
       const current = await sessionExecutionStore.getExecutionData(projectName, sessionId);
+      if (continueReporter && workflowDependencies.getConversation
+          && !isReporterContinuationCurrent(await workflowDependencies.getConversation(projectName, sessionId), current.state, { pendingRequest: request })) {
+        throw Object.assign(new Error('The latest answer no longer matches the workflow.'), { code: 'REPORTER_CONTINUATION_UNAVAILABLE' });
+      }
       const conversationMessages = workflowDependencies.getConversation
         ? getConversationContextMessages(await workflowDependencies.getConversation(projectName, sessionId), current.state)
         : [];
@@ -99,7 +106,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
       let task = sessionTaskRoleDefinitions === undefined ? structuredClone(current.task)
         : migrateSessionTaskForCore(current.task, sessionTaskRoleDefinitions).task;
       let state = structuredClone(current.state);
-      if (!resume && !continueReporter && typeof request === 'string' && request.trim()
+      if (config.core_workflow_enabled !== false && !resume && !continueReporter && typeof request === 'string' && request.trim()
           && workflowDependencies.getSessionNamingState) {
         const namingState = await workflowDependencies.getSessionNamingState(projectName, sessionId);
         if (namingState === null || typeof namingState !== 'object' || Array.isArray(namingState)
@@ -123,6 +130,14 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
       if (typeof sessionTitle !== 'string') throw new TypeError('Session workflow title port returned invalid data.');
       executionConfig.prompt_macro_context = createPromptMacroContext({ project: projectName, session: sessionTitle,
         request, now: workflowDependencies.now() });
+      if (workflowDependencies.getCommonPrompts) {
+        const prompts = await workflowDependencies.getCommonPrompts(projectName, sessionId);
+        if (typeof prompts?.project !== 'string' || typeof prompts?.session !== 'string') {
+          throw new TypeError('Session workflow common prompts are invalid.');
+        }
+        executionConfig.project_common_prompt = prompts.project;
+        executionConfig.session_common_prompt = prompts.session;
+      }
       if (workflowDependencies.getPromptComponents) {
         const promptComponents = await workflowDependencies.getPromptComponents(projectName, sessionId);
         if (!Array.isArray(promptComponents)) throw new TypeError('Session workflow prompt component port returned invalid data.');
@@ -134,6 +149,10 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
           throw new TypeError('Session workflow agent profile prompt port returned invalid data.');
         }
         if (profilePrompt) executionConfig.agent_profile_prompt = profilePrompt;
+      }
+      if (workflowDependencies.getRoleplayPrompt) {
+        const roleplay = await workflowDependencies.getRoleplayPrompt(projectName, sessionId);
+        if (roleplay) executionConfig.roleplay = structuredClone(roleplay);
       }
       async function persist() {
         return sessionExecutionStore.saveExecutionData(projectName, sessionId, {
@@ -215,6 +234,8 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
     try {
       const current = await sessionExecutionStore.getExecutionData(projectName, sessionId);
       enterReporterContinuation(current.task, current.state);
+      if (workflowDependencies.getConversation
+          && !isReporterContinuationCurrent(await workflowDependencies.getConversation(projectName, sessionId), current.state)) return false;
       return true;
     } catch (error) {
       if (error?.code === 'REPORTER_CONTINUATION_UNAVAILABLE') return false;

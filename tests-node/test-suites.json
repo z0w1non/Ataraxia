@@ -25,44 +25,172 @@
       ],
       "source_tests": [
         {
+          "path": "scripts/compare-role-generation-budgets.js",
+          "tests": [
+            "domain/role-generation-budget-evaluation.test.js"
+          ]
+        },
+        {
+          "path": "scripts/evaluate-selection-mutations.js",
+          "tests": [
+            "domain/selection-mutation-evaluation.test.js"
+          ]
+        },
+        {
+          "path": "scripts/evaluate-workspace-partial-change.js",
+          "tests": [
+            "domain/workspace-partial-change-evaluation.test.js"
+          ]
+        },
+        {
+          "path": "scripts/evaluate-workspace-retrieval-lifecycle.js",
+          "tests": [
+            "domain/workspace-retrieval-lifecycle.test.js"
+          ]
+        },
+        {
+          "path": "scripts/evaluate-structured-output.js",
+          "tests": [
+            "domain/structured-output-evaluation.test.js"
+          ]
+        },
+        {
+          "path": "scripts/workflow-impact-trace.js",
+          "tests": [
+            "domain/workflow-impact-trace.test.js"
+          ]
+        },
+        {
+          "path": "scripts/workflow-observation-actions.js",
+          "tests": [
+            "domain/workflow-observation-actions.test.js"
+          ]
+        },
+        {
+          "path": "scripts/workflow-hypothesis-comparison.js",
+          "tests": [
+            "domain/workflow-hypothesis-comparison.test.js"
+          ]
+        },
+        {
+          "path": "scripts/evaluate-workflow-hypotheses.js",
+          "tests": [
+            "domain/workflow-hypothesis-comparison.test.js"
+          ]
+        },
+        {
+          "path": "scripts/workflow-procedure-reuse.js",
+          "tests": [
+            "domain/workflow-procedure-reuse.test.js"
+          ]
+        },
+        {
+          "path": "scripts/evaluate-workflow-procedure-reuse.js",
+          "tests": [
+            "domain/workflow-procedure-reuse.test.js"
+          ]
+        },
+        {
+          "path": "scripts/replay-workflow-decisions.js",
+          "tests": [
+            "domain/workflow-model.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/workflow-decision-replay.js",
+          "tests": [
+            "domain/workflow-model.test.js"
+          ]
+        },
+        {
+          "path": "scripts/evaluate-workflow-outcomes.js",
+          "tests": [
+            "domain/core-workflow-benchmark-cli.test.js"
+          ]
+        },
+        {
+          "path": "scripts/evaluate-workflow-clarification.js",
+          "tests": [
+            "domain/workflow-clarification.test.js"
+          ]
+        },
+        {
+          "path": "tests/data/workflow-outcome-rubrics.json",
+          "tests": [
+            "domain/core-workflow-benchmark-cli.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/workflow-outcome-evaluation.js",
+          "tests": [
+            "domain/core-workflow-benchmark.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/workflow-request-budget.js",
+          "tests": [
+            "domain/core-workflow-benchmark.test.js"
+          ]
+        },
+        {
           "path": "tests-node/support/partial-json-shape.js",
-          "tests": ["domain/partial-json-shape.test.js"]
+          "tests": [
+            "domain/partial-json-shape.test.js"
+          ]
         },
         {
           "path": "src/domain/workspace-retrieval-evaluation.js",
-          "tests": ["domain/workspace-retrieval-evaluation.test.js"]
+          "tests": [
+            "domain/workspace-retrieval-evaluation.test.js"
+          ]
         },
         {
           "path": "src/domain/workspace-hybrid-evaluation.js",
-          "tests": ["domain/workspace-hybrid-evaluation.test.js"]
+          "tests": [
+            "domain/workspace-hybrid-evaluation.test.js"
+          ]
         },
         {
           "path": "scripts/evaluate-workspace-retrieval.js",
-          "tests": ["domain/workspace-retrieval-evaluation.test.js"]
+          "tests": [
+            "domain/workspace-retrieval-evaluation.test.js"
+          ]
         },
         {
           "path": "scripts/evaluate-rag-embeddings.js",
-          "tests": ["domain/rag-embedding-quality-lane.test.js"]
+          "tests": [
+            "domain/rag-embedding-quality-lane.test.js"
+          ]
         },
         {
           "path": "src/domain/conversation-reference-index.js",
-          "tests": ["domain/conversation-reference-index.test.js"]
+          "tests": [
+            "domain/conversation-reference-index.test.js"
+          ]
         },
         {
           "path": "src/domain/workspace-reference-citations.js",
-          "tests": ["domain/workspace-reference-citations.test.js"]
+          "tests": [
+            "domain/workspace-reference-citations.test.js"
+          ]
         },
         {
           "path": "src/domain/verifier-output-schema.js",
-          "tests": ["domain/verification-criteria.test.js"]
+          "tests": [
+            "domain/verification-criteria.test.js"
+          ]
         },
         {
           "path": "tests-node/support/whisper-local-evaluation.js",
-          "tests": ["domain/whisper-local-evaluation.test.js"]
+          "tests": [
+            "domain/whisper-local-evaluation.test.js"
+          ]
         },
         {
           "path": "tests-node/run-whisper-local-evaluation.js",
-          "tests": ["domain/whisper-local-evaluation.test.js"]
+          "tests": [
+            "domain/whisper-local-evaluation.test.js"
+          ]
         },
         {
           "path": "src/domain/tokenizer-request.js",
@@ -71,16 +199,12 @@
           ]
         },
         {
-          "path": "configs/agent-harness.json",
+          "path": "config.json",
           "tests": [
-            "domain/command-policy.test.js"
-          ]
-        },
-        {
-          "path": "configs/role-contracts.json",
-          "tests": [
+            "domain/command-policy.test.js",
             "domain/core-workflow-intent.test.js",
-            "domain/json-schema-validation.test.js"
+            "domain/json-schema-validation.test.js",
+            "domain/gui-theme.test.js"
           ]
         },
         {
@@ -94,12 +218,6 @@
           "tests": [
             "conversation/conversation-model.test.js",
             "domain/conversation-visibility.test.js"
-          ]
-        },
-        {
-          "path": "configs/gui-themes.json",
-          "tests": [
-            "domain/gui-theme.test.js"
           ]
         },
         {
@@ -159,43 +277,63 @@
         },
         {
           "path": "scripts/prepare-core-workflow-review.js",
-          "tests": ["domain/core-workflow-review-packet.test.js"]
+          "tests": [
+            "domain/core-workflow-review-packet.test.js"
+          ]
         },
         {
           "path": "tests-node/support/core-workflow-review-packet.js",
-          "tests": ["domain/core-workflow-review-packet.test.js"]
+          "tests": [
+            "domain/core-workflow-review-packet.test.js"
+          ]
         },
         {
           "path": "tests/data/core-review-candidates/initial-2026-12.json",
-          "tests": ["domain/core-workflow-review-packet.test.js"]
+          "tests": [
+            "domain/core-workflow-review-packet.test.js"
+          ]
         },
         {
           "path": "tests/data/core-review-candidates/revised-2026-12.json",
-          "tests": ["domain/core-workflow-review-packet.test.js"]
+          "tests": [
+            "domain/core-workflow-review-packet.test.js"
+          ]
         },
         {
           "path": "tests/data/core-review-candidates/replacements-2026-12.json",
-          "tests": ["domain/core-workflow-review-packet.test.js"]
+          "tests": [
+            "domain/core-workflow-review-packet.test.js"
+          ]
         },
         {
           "path": "tests/data/core-review-candidates/replacement-review-notes-2026-12.md",
-          "tests": ["domain/core-workflow-review-packet.test.js"]
+          "tests": [
+            "domain/core-workflow-review-packet.test.js"
+          ]
         },
         {
           "path": "tests/data/rag-retrieval/development.json",
-          "tests": ["domain/workspace-retrieval-evaluation.test.js"]
+          "tests": [
+            "domain/workspace-retrieval-evaluation.test.js"
+          ]
         },
         {
           "path": "tests/data/rag-retrieval/holdout.json",
-          "tests": ["domain/workspace-retrieval-evaluation.test.js"]
+          "tests": [
+            "domain/workspace-retrieval-evaluation.test.js"
+          ]
         },
         {
           "path": "tests/data/rag-retrieval/holdout-candidate-2026-12.json",
-          "tests": ["domain/workspace-retrieval-evaluation.test.js"]
+          "tests": [
+            "domain/workspace-retrieval-evaluation.test.js"
+          ]
         },
         {
           "path": "scripts/aggregate-core-measurements.js",
-          "tests": ["domain/core-measurement-aggregation.test.js"]
+          "tests": [
+            "domain/core-measurement-aggregation.test.js"
+          ]
         },
         {
           "path": "tests-node/support/core-workflow-corpus.js",
@@ -206,7 +344,10 @@
         },
         {
           "path": "tests/data/core-reviews/index.json",
-          "tests": ["domain/core-workflow-benchmark-cli.test.js","domain/core-workflow-dataset-contract.test.js"]
+          "tests": [
+            "domain/core-workflow-benchmark-cli.test.js",
+            "domain/core-workflow-dataset-contract.test.js"
+          ]
         },
         {
           "path": "tests-node/support/core-workflow-live-measurement.js",
@@ -231,71 +372,108 @@
         },
         {
           "path": "tests-node/support/command-workflow-scenario.js",
-          "tests": ["domain/command-workflow-scenario.test.js"]
+          "tests": [
+            "domain/command-workflow-scenario.test.js"
+          ]
         },
         {
           "path": "tests-node/support/discount-regression-check.js",
-          "tests": ["domain/command-workflow-scenario.test.js"]
+          "tests": [
+            "domain/command-workflow-scenario.test.js"
+          ]
         },
         {
           "path": "tests-node/run-command-workflow-smoke.js",
-          "tests": ["domain/command-workflow-scenario.test.js"]
+          "tests": [
+            "domain/command-workflow-scenario.test.js"
+          ]
         },
         {
           "path": "tests/data/core-workflow-challenge-2026-12.json",
-          "tests": ["domain/core-workflow-benchmark-cli.test.js","domain/core-workflow-dataset-contract.test.js"]
+          "tests": [
+            "domain/core-workflow-benchmark-cli.test.js",
+            "domain/core-workflow-dataset-contract.test.js"
+          ]
         },
         {
           "path": "tests/data/core-workflow-free-judgment-challenge-2026-12.json",
-          "tests": ["domain/core-workflow-dataset-contract.test.js"]
+          "tests": [
+            "domain/core-workflow-dataset-contract.test.js"
+          ]
         },
         {
           "path": "tests/data/core-workflow-free-judgment-generalization-challenge-2026-12.json",
-          "tests": ["domain/core-workflow-dataset-contract.test.js"]
+          "tests": [
+            "domain/core-workflow-dataset-contract.test.js"
+          ]
         },
         {
           "path": "tests/data/core-workflow-free-multi-intent-challenge-2026-12.json",
-          "tests": ["domain/core-workflow-dataset-contract.test.js"]
+          "tests": [
+            "domain/core-workflow-dataset-contract.test.js"
+          ]
         },
         {
           "path": "tests/data/core-workflow-generalization-challenge-2026-12.json",
-          "tests": ["domain/core-workflow-dataset-contract.test.js"]
+          "tests": [
+            "domain/core-workflow-dataset-contract.test.js"
+          ]
         },
         {
           "path": "tests/data/core-workflow-initial-holdout-2026-12.json",
-          "tests": ["domain/core-workflow-dataset-contract.test.js"]
+          "tests": [
+            "domain/core-workflow-dataset-contract.test.js"
+          ]
         },
         {
           "path": "tests/data/core-workflow-multi-intent-generalization-2026-12.json",
-          "tests": ["domain/core-workflow-dataset-contract.test.js"]
+          "tests": [
+            "domain/core-workflow-dataset-contract.test.js"
+          ]
         },
         {
           "path": "tests/data/legacy-core-intent-matrix.json",
-          "tests": ["domain/legacy-core-intent-matrix-contract.test.js"]
+          "tests": [
+            "domain/legacy-core-intent-matrix-contract.test.js"
+          ]
         },
         {
           "path": "tests/data/read-only-review-benchmark.json",
-          "tests": ["domain/read-only-review-scenario.test.js"]
+          "tests": [
+            "domain/read-only-review-scenario.test.js"
+          ]
         },
         {
           "path": "tests/data/review-improvement-benchmark.json",
-          "tests": ["domain/review-improvement-scenario.test.js"]
+          "tests": [
+            "domain/review-improvement-scenario.test.js"
+          ]
         },
         {
           "path": "tests/data/complex-workflow-benchmark.json",
-          "tests": ["domain/complex-workflow-scenario.test.js"]
+          "tests": [
+            "domain/complex-workflow-scenario.test.js"
+          ]
         },
         {
           "path": "tests-node/support/complex-workflow-scenario.js",
-          "tests": ["domain/complex-workflow-scenario.test.js"]
+          "tests": [
+            "domain/complex-workflow-scenario.test.js"
+          ]
         },
         {
           "path": "tests/data/security-review-benchmark-2026-12.json",
-          "tests": ["domain/core-workflow-dataset-contract.test.js","domain/security-review-benchmark.test.js","domain/security-workflow-scenario.test.js"]
+          "tests": [
+            "domain/core-workflow-dataset-contract.test.js",
+            "domain/security-review-benchmark.test.js",
+            "domain/security-workflow-scenario.test.js"
+          ]
         },
         {
           "path": "scripts/measure-security-review-benchmark.js",
-          "tests": ["domain/security-review-benchmark-cli.test.js"]
+          "tests": [
+            "domain/security-review-benchmark-cli.test.js"
+          ]
         },
         {
           "path": "tests/data/core-workflow-benchmark.json",
@@ -309,7 +487,9 @@
         },
         {
           "path": "tests/data/command-workflow-benchmark.json",
-          "tests": ["domain/command-workflow-scenario.test.js"]
+          "tests": [
+            "domain/command-workflow-scenario.test.js"
+          ]
         },
         {
           "path": "tests/data/security-workflow-live-benchmark.json",
@@ -343,11 +523,21 @@
         },
         {
           "path": "tests-node/support/live-workflow-diagnostic-fault.js",
-          "tests": ["domain/live-workflow-diagnostic-fault.test.js"]
+          "tests": [
+            "domain/live-workflow-diagnostic-fault.test.js"
+          ]
         },
         {
           "path": "tests-node/support/live-workflow-evidence.js",
-          "tests": ["domain/live-workflow-diagnostic-fault.test.js"]
+          "tests": [
+            "domain/live-workflow-diagnostic-fault.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/roleplay.js",
+          "tests": [
+            "domain/roleplay.test.js"
+          ]
         }
       ]
     },
@@ -376,24 +566,49 @@
       ],
       "source_tests": [
         {
+          "path": "src/domain/workflow-evidence-provenance.js",
+          "tests": [
+            "application/workflow-execution-application.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/workflow-decision-replay.js",
+          "tests": [
+            "application/workflow-execution-application.test.js"
+          ]
+        },
+        {
           "path": "src/application/conversation-reference-background.js",
-          "tests": ["application/conversation-reference-background.test.js", "application/workspace-execution-application.test.js"]
+          "tests": [
+            "application/conversation-reference-background.test.js",
+            "application/workspace-execution-application.test.js"
+          ]
         },
         {
           "path": "src/application/rag-settings-application.js",
-          "tests": ["application/rag-settings-application.test.js", "application/workspace-execution-application.test.js"]
+          "tests": [
+            "application/rag-settings-application.test.js",
+            "application/workspace-execution-application.test.js"
+          ]
         },
         {
           "path": "src/application/workspace-index-management.js",
-          "tests": ["application/workspace-index-management.test.js"]
+          "tests": [
+            "application/workspace-index-management.test.js"
+          ]
         },
         {
           "path": "src/application/workspace-reference-index-application.js",
-          "tests": ["application/workspace-reference-index.test.js", "application/workspace-execution-application.test.js"]
+          "tests": [
+            "application/workspace-reference-index.test.js",
+            "application/workspace-execution-application.test.js"
+          ]
         },
         {
           "path": "src/application/gui-background-application.js",
-          "tests": ["application/gui-background-application.test.js"]
+          "tests": [
+            "application/gui-background-application.test.js"
+          ]
         },
         {
           "path": "src/application/request-transaction.js",
@@ -416,20 +631,10 @@
           ]
         },
         {
-          "path": "configs/config.defaults.json",
+          "path": "config.json",
           "tests": [
-            "application/cli-session-integration.test.js"
-          ]
-        },
-        {
-          "path": "configs/role-contracts.json",
-          "tests": [
-            "application/role-execution-application.test.js"
-          ]
-        },
-        {
-          "path": "configs/model-parameter-presets.json",
-          "tests": [
+            "application/cli-session-integration.test.js",
+            "application/role-execution-application.test.js",
             "application/model-parameter-preset-application.test.js"
           ]
         },
@@ -518,6 +723,12 @@
           "tests": [
             "composition/agent-workflow-runtime.test.js"
           ]
+        },
+        {
+          "path": "src/application/roleplay-application.js",
+          "tests": [
+            "application/roleplay-application.test.js"
+          ]
         }
       ]
     },
@@ -550,47 +761,72 @@
       "source_tests": [
         {
           "path": "src/platform/background-process-spawn.js",
-          "tests": ["platform/background-process-spawn.test.js"]
+          "tests": [
+            "platform/background-process-spawn.test.js"
+          ]
         },
         {
           "path": "src/platform/windows-hidden-console-spawn.js",
-          "tests": ["platform/windows-hidden-console-spawn.test.js"]
+          "tests": [
+            "platform/windows-hidden-console-spawn.test.js"
+          ]
         },
         {
           "path": "src/platform/windows-hidden-console-launcher-build.js",
-          "tests": ["platform/windows-hidden-console-spawn.test.js"]
+          "tests": [
+            "platform/windows-hidden-console-spawn.test.js"
+          ]
         },
         {
           "path": "src/platform/workspace-reference-index-store.js",
-          "tests": ["platform/workspace-reference-index-store.test.js"]
+          "tests": [
+            "platform/workspace-reference-index-store.test.js"
+          ]
         },
         {
           "path": "tests-node/run-test-and-prune.js",
-          "tests": ["platform/evidence-root-lifetime.test.js"]
+          "tests": [
+            "platform/evidence-root-lifetime.test.js"
+          ]
         },
         {
           "path": "tests-node/run-smoke-and-prune.js",
-          "tests": ["platform/evidence-root-lifetime.test.js"]
+          "tests": [
+            "platform/evidence-root-lifetime.test.js"
+          ]
         },
         {
           "path": "tests-node/prune-evidence.js",
-          "tests": ["platform/evidence-root-lifetime.test.js"]
+          "tests": [
+            "platform/evidence-root-lifetime.test.js"
+          ]
         },
         {
           "path": "tests-node/evidence-cleanup-races.js",
-          "tests": ["platform/evidence-cleanup-races.test.js"]
+          "tests": [
+            "platform/evidence-cleanup-races.test.js"
+          ]
         },
         {
           "path": "src/platform/gui-background-store.js",
-          "tests": ["platform/gui-background-store.test.js"]
+          "tests": [
+            "platform/gui-background-store.test.js"
+          ]
         },
         {
           "path": "src/platform/background-process-options.js",
-          "tests": ["platform/node-process-runner.test.js", "platform/koboldcpp-process-port.test.js", "platform/mcp-stdio-process-port.test.js", "platform/process-tree-termination.test.js"]
+          "tests": [
+            "platform/node-process-runner.test.js",
+            "platform/koboldcpp-process-port.test.js",
+            "platform/mcp-stdio-process-port.test.js",
+            "platform/process-tree-termination.test.js"
+          ]
         },
         {
           "path": "src/platform/windows-gui-executable.js",
-          "tests": ["platform/electron-packaging.test.js"]
+          "tests": [
+            "platform/electron-packaging.test.js"
+          ]
         },
         {
           "path": "src/platform/node-project-mutation-lock.js",
@@ -606,7 +842,9 @@
         },
         {
           "path": "tests-node/support/live-workflow-session.js",
-          "tests": ["platform/live-workflow-session.test.js"]
+          "tests": [
+            "platform/live-workflow-session.test.js"
+          ]
         },
         {
           "path": "assets/branding/ataraxia-app-icon.png",
@@ -621,9 +859,11 @@
           ]
         },
         {
-          "path": "configs/workflow-settings.json",
+          "path": "config.json",
           "tests": [
-            "platform/executor-process-smoke-contract.test.js"
+            "platform/executor-process-smoke-contract.test.js",
+            "platform/node-runtime-legacy-boundary.test.js",
+            "platform/role-prompt-resolver.test.js"
           ]
         },
         {
@@ -682,13 +922,6 @@
           ]
         },
         {
-          "path": "configs/role-contracts.json",
-          "tests": [
-            "platform/node-runtime-legacy-boundary.test.js",
-            "platform/role-prompt-resolver.test.js"
-          ]
-        },
-        {
           "path": "src/application/desktop-package-target.js",
           "tests": [
             "platform/electron-packaging.test.js"
@@ -723,6 +956,18 @@
           "tests": [
             "platform/diagnostic-collector-cli.test.js",
             "platform/diagnostic-log-directory.test.js"
+          ]
+        },
+        {
+          "path": "src/platform/roleplay-profile-store.js",
+          "tests": [
+            "platform/roleplay-profile-store.test.js"
+          ]
+        },
+        {
+          "path": "src/platform/png-metadata.js",
+          "tests": [
+            "platform/gui-background-store.test.js"
           ]
         }
       ]
@@ -771,16 +1016,24 @@
         "node-test-suite-selection.test.js",
         "node-test-execution-partitions.test.js",
         "legacy-test-crosswalk.test.js",
+        "test-infrastructure/development-context.test.js",
+        "test-infrastructure/development-checkpoint.test.js",
         "test-infrastructure/development-progress.test.js",
         "test-infrastructure/development-test-output-summary.test.js",
         "test-infrastructure/development-work-measurement.test.js",
+        "test-infrastructure/test-source-evidence.test.js",
+        "test-infrastructure/test-detection-evaluation.test.js",
+        "test-infrastructure/test-wait-inventory.test.js",
+        "test-infrastructure/multiline-assertion-inventory.test.js",
+        "test-infrastructure/validation-stage-measurement.test.js",
         "test-infrastructure/test-time-regression.test.js",
         "test-infrastructure/test-performance-observation.test.js",
         "test-infrastructure/electron-node-test-selection.test.js",
         "test-infrastructure/incremental-test-reuse.test.js",
         "test-infrastructure/markup-element-index.test.js",
-          "test-infrastructure/gui-test-runner.test.js",
+        "test-infrastructure/gui-test-runner.test.js",
         "test-infrastructure/gui-suite-selection.test.js",
+        "test-infrastructure/gui-sandbox.test.js",
         "test-infrastructure/gui-feature-selection.test.js",
         "test-infrastructure/crosswalk-execution-audit.test.js",
         "test-infrastructure/ui-design-audit.test.js",
@@ -792,8 +1045,9 @@
         "test-infrastructure/legacy-source-classification.test.js",
         "test-infrastructure/ci-lane-status.test.js",
         "test-infrastructure/process-running.test.js",
-          "test-infrastructure/changed-module-dependencies.test.js",
-          "test-infrastructure/native-picker-evidence.test.js",        "test-infrastructure/documentation-contracts.test.js",
+        "test-infrastructure/changed-module-dependencies.test.js",
+        "test-infrastructure/native-picker-evidence.test.js",
+        "test-infrastructure/documentation-contracts.test.js",
         "test-infrastructure/current-gui-boundary.test.js",
         "test-infrastructure/document-inventory.test.js",
         "tap-failure-summary.test.js",
@@ -817,10 +1071,10 @@
         "tests-node/test-infrastructure/markup-element-index.js",
         "tests-node/test-infrastructure/test-time-regression.js",
         "scripts/compare-test-profiles.js",
-          "tests-node/test-infrastructure/changed-module-dependencies.js",
-          "tests-node/native-picker-evidence.js",
-          "tests-node/native-picker-probe.js",
-          "tests-node/run-native-picker-smoke.js",
+        "tests-node/test-infrastructure/changed-module-dependencies.js",
+        "tests-node/native-picker-evidence.js",
+        "tests-node/native-picker-probe.js",
+        "tests-node/run-native-picker-smoke.js",
         "tests-node/node-test-execution-partitions.js",
         "tests-node/run-test-and-prune.js",
         "tests-node/run-electron-node-suite.js",
@@ -828,6 +1082,8 @@
         "tests-node/tap-failure-summary.js",
         "tests-node/legacy-test-crosswalk.js",
         "scripts/development-progress.js",
+        "scripts/find-development-context.js",
+        "scripts/development-checkpoint.js",
         "tests-node/test-infrastructure/crosswalk-execution-audit.js",
         "tests-node/test-infrastructure/crosswalk-tap-reporter.js",
         "tests-node/legacy-test-crosswalk.json",
@@ -856,117 +1112,227 @@
       ],
       "source_tests": [
         {
+          "path": "scripts/audit-test-assertions.js",
+          "tests": [
+            "test-infrastructure/test-wait-inventory.test.js",
+            "test-infrastructure/multiline-assertion-inventory.test.js"
+          ]
+        },
+        {
+          "path": "scripts/audit-test-waits.js",
+          "tests": [
+            "test-infrastructure/test-wait-inventory.test.js"
+          ]
+        },
+        {
+          "path": "scripts/evaluate-test-detection.js",
+          "tests": [
+            "test-infrastructure/test-detection-evaluation.test.js"
+          ]
+        },
+        {
+          "path": "scripts/evaluate-validation-stages.js",
+          "tests": [
+            "test-infrastructure/validation-stage-measurement.test.js"
+          ]
+        },
+        {
+          "path": "scripts/development-checkpoint.js",
+          "tests": [
+            "test-infrastructure/development-checkpoint.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/test-infrastructure/test-source-evidence.js",
+          "tests": [
+            "test-infrastructure/test-source-evidence.test.js",
+            "test-infrastructure/development-checkpoint.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/fixtures/failure-diagnostics-fixture.js",
+          "tests": [
+            "tap-failure-summary.test.js"
+          ]
+        },
+        {
+          "path": "scripts/find-development-context.js",
+          "tests": [
+            "test-infrastructure/development-context.test.js"
+          ]
+        },
+        {
           "path": "scripts/development-work-measurement.js",
-          "tests": ["test-infrastructure/development-work-measurement.test.js"]
+          "tests": [
+            "test-infrastructure/development-work-measurement.test.js"
+          ]
         },
         {
           "path": "scripts/summarize-development-test-output.js",
-          "tests": ["test-infrastructure/development-test-output-summary.test.js"]
+          "tests": [
+            "test-infrastructure/development-test-output-summary.test.js"
+          ]
         },
-          {
-            "path": "tests-node/test-infrastructure/electron-node-test-selection.js",
-            "tests": ["test-infrastructure/electron-node-test-selection.test.js"]
-          },
-          {
-            "path": "tests-node/test-infrastructure/test-performance-observation.js",
-            "tests": ["test-infrastructure/test-performance-observation.test.js"]
-          },
-          {
-            "path": "tests-node/test-infrastructure/test-performance-store.js",
-            "tests": ["test-infrastructure/test-performance-observation.test.js"]
-          },
-          {
-            "path": "tests-node/test-infrastructure/node-test-performance-reporter.js",
-            "tests": ["test-infrastructure/test-performance-observation.test.js"]
-          },
-          {
-            "path": "tests-node/test-infrastructure/test-time-regression.js",
-            "tests": ["test-infrastructure/test-time-regression.test.js"]
-          },
-          {
-            "path": "tests-node/test-infrastructure/gui-test-runner.js",
-            "tests": ["test-infrastructure/gui-test-runner.test.js", "node-test-suite-selection.test.js"]
-          },
-          {
-            "path": "tests-node/test-infrastructure/node-test-timing-reporter.js",
-            "tests": ["test-infrastructure/gui-test-runner.test.js"]
-          },
-          {
-            "path": "scripts/profile-gui-tests.js",
-            "tests": ["test-infrastructure/gui-test-runner.test.js"]
-          },
-          {
-            "path": "scripts/evaluate-test-selection.js",
-            "tests": ["test-infrastructure/changed-module-dependencies.test.js", "node-test-suite-selection.test.js"]
-          },
+        {
+          "path": "tests-node/test-infrastructure/electron-node-test-selection.js",
+          "tests": [
+            "test-infrastructure/electron-node-test-selection.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/test-infrastructure/test-performance-observation.js",
+          "tests": [
+            "test-infrastructure/test-performance-observation.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/test-infrastructure/test-performance-store.js",
+          "tests": [
+            "test-infrastructure/test-performance-observation.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/test-infrastructure/node-test-performance-reporter.js",
+          "tests": [
+            "test-infrastructure/test-performance-observation.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/test-infrastructure/test-time-regression.js",
+          "tests": [
+            "test-infrastructure/test-time-regression.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/test-infrastructure/gui-test-runner.js",
+          "tests": [
+            "test-infrastructure/gui-test-runner.test.js",
+            "node-test-suite-selection.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/test-infrastructure/node-test-timing-reporter.js",
+          "tests": [
+            "test-infrastructure/gui-test-runner.test.js"
+          ]
+        },
+        {
+          "path": "scripts/profile-gui-tests.js",
+          "tests": [
+            "test-infrastructure/gui-test-runner.test.js"
+          ]
+        },
+        {
+          "path": "scripts/evaluate-test-selection.js",
+          "tests": [
+            "test-infrastructure/changed-module-dependencies.test.js",
+            "node-test-suite-selection.test.js"
+          ]
+        },
         {
           "path": "scripts/audit-ui-design.js",
-          "tests": ["test-infrastructure/ui-design-audit.test.js", "test-infrastructure/ui-audit-comparison.test.js"]
+          "tests": [
+            "test-infrastructure/ui-design-audit.test.js",
+            "test-infrastructure/ui-audit-comparison.test.js"
+          ]
         },
         {
           "path": "scripts/ui-operation-contracts.js",
-          "tests": ["test-infrastructure/ui-operation-contracts.test.js"]
+          "tests": [
+            "test-infrastructure/ui-operation-contracts.test.js"
+          ]
         },
         {
           "path": "scripts/ui-ux-evaluation.js",
-          "tests": ["test-infrastructure/ui-ux-evaluation.test.js"]
+          "tests": [
+            "test-infrastructure/ui-ux-evaluation.test.js"
+          ]
         },
         {
           "path": "docs/UI_OPERATION_CONTRACTS.json",
-          "tests": ["test-infrastructure/ui-operation-contracts.test.js"]
+          "tests": [
+            "test-infrastructure/ui-operation-contracts.test.js"
+          ]
         },
         {
           "path": "scripts/audit-ui-render-evidence.js",
-          "tests": ["test-infrastructure/ui-render-evidence.test.js"]
+          "tests": [
+            "test-infrastructure/ui-render-evidence.test.js"
+          ]
         },
         {
           "path": "scripts/settings-interaction-evidence.js",
-          "tests": ["test-infrastructure/settings-interaction-evidence.test.js"]
+          "tests": [
+            "test-infrastructure/settings-interaction-evidence.test.js"
+          ]
         },
         {
           "path": "docs/UI_DESIGN_AUDIT.json",
-          "tests": ["test-infrastructure/ui-design-audit.test.js"]
+          "tests": [
+            "test-infrastructure/ui-design-audit.test.js"
+          ]
         },
         {
           "path": ".github/workflows/ui-design-audit.yml",
-          "tests": ["test-infrastructure/ui-design-audit.test.js"]
+          "tests": [
+            "test-infrastructure/ui-design-audit.test.js"
+          ]
         },
-          {
-            "path": "tests-node/run-electron-hidden-ui-smoke.js",
-            "tests": ["node-test-suite-selection.test.js"]
-          },
-          {
-            "path": "tests-node/run-ui-tests.js",
-            "tests": ["node-test-suite-selection.test.js"]
-          },
-          {
-            "path": "tests-node/support/windows-smoke-support.js",
-            "tests": ["test-infrastructure/legacy-source-classification.test.js"]
-          },
-          {
-            "path": "tests-node/fixtures/windows/WindowsSmokeSupport.cs",
-          "tests": ["test-infrastructure/legacy-source-classification.test.js", "test-infrastructure/native-picker-evidence.test.js"]
-          },
-          {
-            "path": "tests-node/run-whisper-local-evaluation.js",
-            "tests": ["test-infrastructure/legacy-source-classification.test.js"]
-          },
-          {
-            "path": "tests-node/support/ci-lane-status.js",
-            "tests": ["test-infrastructure/ci-lane-status.test.js"]
-          },
-          {
-            "path": "tests-node/support/process-running.js",
-            "tests": ["test-infrastructure/process-running.test.js"]
-          },
-          {
-            "path": "tests-node/run-ci-lane-status.js",
-            "tests": ["test-infrastructure/ci-lane-status.test.js"]
-          },
-          {
-            "path": "tests-node/run-ci-matrix-verification.js",
-            "tests": ["test-infrastructure/ci-lane-status.test.js"]
-          },
+        {
+          "path": "tests-node/run-electron-hidden-ui-smoke.js",
+          "tests": [
+            "node-test-suite-selection.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/run-ui-tests.js",
+          "tests": [
+            "node-test-suite-selection.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/support/windows-smoke-support.js",
+          "tests": [
+            "test-infrastructure/legacy-source-classification.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/fixtures/windows/WindowsSmokeSupport.cs",
+          "tests": [
+            "test-infrastructure/legacy-source-classification.test.js",
+            "test-infrastructure/native-picker-evidence.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/run-whisper-local-evaluation.js",
+          "tests": [
+            "test-infrastructure/legacy-source-classification.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/support/ci-lane-status.js",
+          "tests": [
+            "test-infrastructure/ci-lane-status.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/support/process-running.js",
+          "tests": [
+            "test-infrastructure/process-running.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/run-ci-lane-status.js",
+          "tests": [
+            "test-infrastructure/ci-lane-status.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/run-ci-matrix-verification.js",
+          "tests": [
+            "test-infrastructure/ci-lane-status.test.js"
+          ]
+        },
         {
           "path": "assets/branding/ataraxia-greek-key-visual.png",
           "tests": [
@@ -981,7 +1347,9 @@
         },
         {
           "path": "tests-node/test-infrastructure/audit-inventory.js",
-          "tests": ["test-infrastructure/legacy-source-classification.test.js"]
+          "tests": [
+            "test-infrastructure/legacy-source-classification.test.js"
+          ]
         },
         {
           "path": "tests-node/test-infrastructure/source-dependency-audit.js",
@@ -1217,6 +1585,7 @@
         "electron/confirmation-dialog-accessibility.test.js",
         "electron/dialog-text-layout.test.js",
         "electron/context-menu-layout.test.js",
+        "electron/context-menu-presentation.test.js",
         "electron/confirmation-dialog-pending-feedback.test.js",
         "electron/conversation-mode-hierarchy.test.js",
         "electron/conversation-presentation-contract.test.js",
@@ -1235,6 +1604,7 @@
         "electron/gui-smoke-web-readiness.test.js",
         "electron/rag-settings-dialog.test.js",
         "electron/gui-smoke-display-settings.test.js",
+        "electron/gui-dialog-probe-selection.test.js",
         "electron/gui-smoke-accessibility.test.js",
         "electron/gui-smoke-target-audit.test.js",
         "electron/gui-smoke-model-parameters.test.js",
@@ -1276,6 +1646,7 @@
         "electron/session-export-localization.test.js",
         "electron/session-pin-icon.test.js",
         "electron/session-row-layout.test.js",
+        "electron/sidebar-settings-presentation.test.js",
         "electron/session-search-input.test.js",
         "electron/session-search-query-gui-smoke-contract.test.js",
         "electron/session-search-results-state.test.js",
@@ -1303,8 +1674,22 @@
       ],
       "source_tests": [
         {
+          "path": "src/electron/control-accessibility.js",
+          "tests": [
+            "electron/ui-polish-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/tooltip-placement.js",
+          "tests": [
+            "electron/tooltip-host-lifecycle.test.js"
+          ]
+        },
+        {
           "path": "tests-node/fixtures/legacy-gui-locale-keys.json",
-          "tests": ["electron/ui-localization.test.js"]
+          "tests": [
+            "electron/ui-localization.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-related-conversation.js",
@@ -1313,7 +1698,7 @@
           ]
         },
         {
-          "path": "configs/gui-themes.json",
+          "path": "config.json",
           "tests": [
             "electron/gui-button-styles.test.js"
           ]
@@ -1370,8 +1755,10 @@
             "electron/confirmation-dialog-accessibility.test.js",
             "electron/shared-destructive-dialog-style-contract.test.js",
             "electron/dialog-layout-audit.test.js",
+            "electron/dialog-layout-contract.test.js",
             "electron/session-action-layout.test.js",
             "electron/session-row-layout.test.js",
+            "electron/sidebar-settings-presentation.test.js",
             "electron/narrow-session-menu-layout.test.js",
             "electron/search-accessibility.test.js",
             "electron/settings-navigation-redesign.test.js"
@@ -1442,64 +1829,93 @@
           "tests": [
             "electron/conversation-reading-layout.test.js",
             "electron/layout-audit.test.js",
-            "electron/session-row-layout.test.js"
+            "electron/session-row-layout.test.js",
+            "electron/sidebar-settings-presentation.test.js"
           ]
         },
         {
           "path": "src/electron/gui-smoke-background.js",
-          "tests": ["electron/gui-smoke-background.test.js"]
+          "tests": [
+            "electron/gui-smoke-background.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-rag-settings.js",
-          "tests": ["electron/rag-settings-dialog.test.js"]
+          "tests": [
+            "electron/rag-settings-dialog.test.js"
+          ]
         },
         {
           "path": "src/electron/rag-settings-dialog.js",
-          "tests": ["electron/rag-settings-dialog.test.js"]
+          "tests": [
+            "electron/rag-settings-dialog.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-display-settings.js",
-          "tests": ["electron/gui-smoke-display-settings.test.js"]
+          "tests": [
+            "electron/gui-smoke-display-settings.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-model-parameters.js",
-          "tests": ["electron/gui-smoke-model-parameters.test.js"]
+          "tests": [
+            "electron/gui-smoke-model-parameters.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-model-presets.js",
-          "tests": ["electron/gui-smoke-model-presets.test.js"]
+          "tests": [
+            "electron/gui-smoke-model-presets.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-model-profiles.js",
-          "tests": ["electron/gui-smoke-model-profiles.test.js"]
+          "tests": [
+            "electron/gui-smoke-model-profiles.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-mcp-resources.js",
-          "tests": ["electron/gui-smoke-mcp-resources.test.js"]
+          "tests": [
+            "electron/gui-smoke-mcp-resources.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-mcp-tools.js",
-          "tests": ["electron/gui-smoke-mcp-tools.test.js"]
+          "tests": [
+            "electron/gui-smoke-mcp-tools.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-mcp-bearer.js",
-          "tests": ["electron/gui-smoke-mcp-bearer.test.js"]
+          "tests": [
+            "electron/gui-smoke-mcp-bearer.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-mcp-oauth.js",
-          "tests": ["electron/gui-smoke-mcp-oauth.test.js"]
+          "tests": [
+            "electron/gui-smoke-mcp-oauth.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-openapi.js",
-          "tests": ["electron/gui-smoke-openapi.test.js"]
+          "tests": [
+            "electron/gui-smoke-openapi.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-web-research.js",
-          "tests": ["electron/gui-smoke-web-research.test.js"]
+          "tests": [
+            "electron/gui-smoke-web-research.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-media.js",
-          "tests": ["electron/gui-smoke-media.test.js"]
+          "tests": [
+            "electron/gui-smoke-media.test.js"
+          ]
         },
         {
           "path": "src/electron/dialog-focus-return.js",
@@ -1563,31 +1979,59 @@
         },
         {
           "path": "src/electron/gui-smoke-settings-tab-layout.js",
-          "tests": ["electron/settings-tab-layout.test.js", "electron/settings-theme-traversal.test.js"]
+          "tests": [
+            "electron/settings-tab-layout.test.js",
+            "electron/settings-theme-traversal.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-workspace-text-layout.js",
-          "tests": ["electron/workspace-text-layout.test.js"]
+          "tests": [
+            "electron/workspace-text-layout.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-dialog-probe-selection.js",
+          "tests": [
+            "electron/gui-dialog-probe-selection.test.js",
+            "electron/gui-smoke-accessibility.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-accessibility.js",
-          "tests": ["electron/gui-smoke-accessibility.test.js"]
+          "tests": [
+            "electron/gui-smoke-accessibility.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-dialog-accessibility.js",
-          "tests": ["electron/gui-smoke-accessibility.test.js"]
+          "tests": [
+            "electron/gui-smoke-accessibility.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-dialog-text-layout.js",
-          "tests": ["electron/dialog-text-layout.test.js"]
+          "tests": [
+            "electron/dialog-text-layout.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-context-menu-layout.js",
-          "tests": ["electron/context-menu-layout.test.js"]
+          "tests": [
+            "electron/context-menu-layout.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/session-selection-menu.js",
+          "tests": [
+            "electron/context-menu-layout.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-target-audit.js",
-          "tests": ["electron/gui-smoke-target-audit.test.js"]
+          "tests": [
+            "electron/gui-smoke-target-audit.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-settings-drawers.js",
@@ -1667,13 +2111,16 @@
       "id": "gui-project-session",
       "description": "Project、Session、履歴、選択、snapshotの操作",
       "roots": [
+        "electron/catalog-save-cancellation.test.js",
+        "electron/prompt-component-save-cancellation.test.js",
+        "electron/media-dialog-operation-race.test.js",
         "electron/session-summary-menu-focus.test.js",
         "electron/follow-up-session-switch-race-contract.test.js",
         "electron/generated-session-title-refresh-gui-contract.test.js",
         "electron/media-session-race-contract.test.js",
         "electron/media-session-selection-gui-smoke-contract.test.js",
         "electron/project-delete-contract.test.js",
-          "electron/project-context-menu-dialog.test.js",
+        "electron/project-context-menu-dialog.test.js",
         "electron/project-accordion-interaction.test.js",
         "electron/project-session-create-list-refresh-failure.test.js",
         "electron/project-session-list-render-race-contract.test.js",
@@ -1699,29 +2146,43 @@
         "electron/session-workflow-indicator.test.js",
         "electron/settings-new-session-cancel-navigation.test.js",
         "electron/workflow-session-switch-contract.test.js",
-        "presentation/snapshot-capacity-status.test.js"
+        "presentation/snapshot-capacity-status.test.js",
+        "electron/roleplay-ipc.test.js",
+        "electron/roleplay-crop.test.js"
       ],
       "source_roots": [],
       "source_tests": [
         {
           "path": "src/electron/gui-smoke-session-snapshot.js",
-          "tests": ["electron/session-action-operation-smoke-contract.test.js"]
+          "tests": [
+            "electron/session-action-operation-smoke-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-orphan-cleanup.js",
-          "tests": ["electron/session-snapshot-management-gui-smoke-contract.test.js"]
+          "tests": [
+            "electron/session-snapshot-management-gui-smoke-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-branch-navigation.js",
-          "tests": ["electron/session-branch-navigation-ui-contract.test.js", "electron/gui-smoke-branch-navigation.test.js"]
+          "tests": [
+            "electron/session-branch-navigation-ui-contract.test.js",
+            "electron/gui-smoke-branch-navigation.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-expanded-composer-layout.js",
-          "tests": ["electron/session-action-operation-smoke-contract.test.js"]
+          "tests": [
+            "electron/session-action-operation-smoke-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/session-branch-map-renderer.js",
-          "tests": ["electron/session-branch-map-renderer.test.js", "electron/session-branch-navigation-ui-contract.test.js"]
+          "tests": [
+            "electron/session-branch-map-renderer.test.js",
+            "electron/session-branch-navigation-ui-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/session-history-loader.js",
@@ -1774,6 +2235,9 @@
         {
           "path": "src/electron/project-ui.js",
           "tests": [
+            "electron/catalog-save-cancellation.test.js",
+            "electron/prompt-component-save-cancellation.test.js",
+            "electron/media-dialog-operation-race.test.js",
             "electron/project-session-create-list-refresh-failure.test.js",
             "electron/project-session-list-render-race-contract.test.js",
             "electron/project-delete-contract.test.js",
@@ -1817,6 +2281,25 @@
           "tests": [
             "electron/session-workflow-indicator.test.js",
             "electron/session-switch-during-workflow-gui-smoke-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/roleplay-ipc.js",
+          "tests": [
+            "electron/roleplay-ipc.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/roleplay-ui.js",
+          "tests": [
+            "electron/roleplay-ipc.test.js",
+            "electron/roleplay-crop.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/roleplay-crop.js",
+          "tests": [
+            "electron/roleplay-crop.test.js"
           ]
         }
       ]
@@ -1990,35 +2473,51 @@
       "source_tests": [
         {
           "path": "src/electron/emoji-picker-dialog.js",
-          "tests": ["electron/emoji-picker-dialog.test.js"]
+          "tests": [
+            "electron/emoji-picker-dialog.test.js"
+          ]
         },
         {
           "path": "src/electron/conversation-latest-action.js",
-          "tests": ["presentation/conversation-latest-action.test.js"]
+          "tests": [
+            "presentation/conversation-latest-action.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-conversation-quote.js",
-          "tests": ["electron/conversation-quote-gui-contract.test.js"]
+          "tests": [
+            "electron/conversation-quote-gui-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/index.html",
-          "tests": ["presentation/conversation-latest-action.test.js"]
+          "tests": [
+            "presentation/conversation-latest-action.test.js"
+          ]
         },
         {
           "path": "src/electron/styles.css",
-          "tests": ["presentation/conversation-latest-action.test.js"]
+          "tests": [
+            "presentation/conversation-latest-action.test.js"
+          ]
         },
         {
           "path": "src/electron/ui-localization.js",
-          "tests": ["presentation/conversation-latest-action.test.js"]
+          "tests": [
+            "presentation/conversation-latest-action.test.js"
+          ]
         },
         {
           "path": "locales/ja.json",
-          "tests": ["presentation/conversation-latest-action.test.js"]
+          "tests": [
+            "presentation/conversation-latest-action.test.js"
+          ]
         },
         {
           "path": "locales/en.json",
-          "tests": ["presentation/conversation-latest-action.test.js"]
+          "tests": [
+            "presentation/conversation-latest-action.test.js"
+          ]
         },
         {
           "path": "src/electron/saved-response-comparison.js",
@@ -2079,11 +2578,15 @@
         },
         {
           "path": "src/electron/gui-smoke-copy.js",
-          "tests": ["electron/gui-smoke-copy.test.js"]
+          "tests": [
+            "electron/gui-smoke-copy.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-command-policy.js",
-          "tests": ["electron/gui-smoke-conversation-checks.test.js"]
+          "tests": [
+            "electron/gui-smoke-conversation-checks.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-conversation-checks.js",
@@ -2134,6 +2637,8 @@
       "description": "設定、theme、進捗、workflowの表示応答",
       "roots": [
         "electron/gui-background-ui.test.js",
+        "electron/gui-background-gallery.test.js",
+        "electron/gui-panel-surface.test.js",
         "electron/gui-smoke-progress-contract.test.js",
         "electron/gui-theme-renderer.test.js",
         "electron/gui-theme-selection.test.js",
@@ -2145,16 +2650,34 @@
       "source_roots": [],
       "source_tests": [
         {
+          "path": "src/platform/electron-background-thumbnail.js",
+          "tests": [
+            "electron/gui-background-gallery.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-panel-surface.js",
+          "tests": [
+            "electron/gui-panel-surface.test.js"
+          ]
+        },
+        {
           "path": "src/electron/gui-background-ipc.js",
-          "tests": ["electron/gui-background-ui.test.js"]
+          "tests": [
+            "electron/gui-background-ui.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-background-picker.js",
-          "tests": ["electron/gui-background-ui.test.js"]
+          "tests": [
+            "electron/gui-background-ui.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-background-ui.js",
-          "tests": ["electron/gui-background-ui.test.js"]
+          "tests": [
+            "electron/gui-background-ui.test.js"
+          ]
         },
         {
           "path": "src/electron/model-parameter-editor-state.js",
@@ -2238,63 +2761,101 @@
       "source_tests": [
         {
           "path": "src/electron/gui-smoke-feature-plan.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-feature-port.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-operation-audit.js",
-          "tests": ["electron/gui-smoke-bound-operations.test.js", "electron/gui-smoke-evidence-contract.test.js"]
+          "tests": [
+            "electron/gui-smoke-bound-operations.test.js",
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-supplemental-operations.js",
-          "tests": ["electron/gui-smoke-bound-operations.test.js"]
+          "tests": [
+            "electron/gui-smoke-bound-operations.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-tooltip.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-row-hover.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-shared-hover.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
         },
-          {
-            "path": "src/electron/gui-smoke-settings-tab-pointer.js",
-            "tests": ["electron/gui-smoke-evidence-contract.test.js"]
-          },
+        {
+          "path": "src/electron/gui-smoke-settings-tab-pointer.js",
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-smoke-state-wait.js",
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
+        },
         {
           "path": "src/electron/gui-smoke-view-transitions.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js", "electron/view-transition-restoration.test.js"]
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js",
+            "electron/view-transition-restoration.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-dialog-accessibility.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-context-visibility.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-message-translation.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-markdown.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-color-contrast.js",
-          "tests": ["electron/gui-smoke-bound-operations.test.js"]
+          "tests": [
+            "electron/gui-smoke-bound-operations.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-temporary-chat.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-application-configuration.js",
@@ -2304,11 +2865,15 @@
         },
         {
           "path": "tests-node/fixtures/windows/WindowsSmokeSupportMain.cs",
-          "tests": ["electron/gui-smoke-report.test.js"]
+          "tests": [
+            "electron/gui-smoke-report.test.js"
+          ]
         },
         {
           "path": "tests-node/electron/windows-standard-user-attestation.js",
-          "tests": ["electron/gui-smoke-report.test.js"]
+          "tests": [
+            "electron/gui-smoke-report.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-viewport.js",
@@ -2324,7 +2889,9 @@
         },
         {
           "path": "src/electron/gui-smoke-focus-audit.js",
-          "tests": ["electron/gui-smoke-focus-audit.test.js"]
+          "tests": [
+            "electron/gui-smoke-focus-audit.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-window-controller.js",

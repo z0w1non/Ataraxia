@@ -27,7 +27,7 @@ function committedFileOperations(plan, filesChanged) {
 
 export function createWorkspaceExecutionApplication({ resolveWorkspace, workspaceChanges, paths, workspaceSettings = {}, commandSettings = {}, processRunner, testCommandRegex,
   hashText, getEmbeddingProfile = async () => null, embedWorkspaceTexts, getKnowledgeEvidence, getConversationEvidence,
-  workspaceMediaFilePort, referenceIndex,
+  workspaceMediaFilePort, referenceIndex, monotonicNow,
   getReferenceSettings = async () => null,
   onUnsupportedReferenceExtensions = () => {}, onReferenceExtractionFailures = () => {}, onReferenceEmbeddingFallback = () => {} } = {}) {
   if (typeof resolveWorkspace !== 'function'
@@ -95,7 +95,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     return structuredClone((commandSettings.allowed_commands ?? []).filter((rule) => approvedIds.has(rule.id)));
   }
 
-  async function prepareRoleInput({ projectName, sessionId, task, stage, input, referenceAttachments } = {}) {
+  async function prepareRoleInput({ projectName, sessionId, task, stage, input, referenceAttachments, onReferenceTiming, signal } = {}) {
     const workspaceRoot = await resolve({ projectName, sessionId, task });
     const workspaceFiles = await workspaceChanges.readWorkspaceFiles(workspaceRoot, {
       maxFileBytes: workspaceSettings.max_file_bytes ?? 8192,
@@ -107,6 +107,13 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     const query = typeof input?.goal === 'string' ? input.goal
       : typeof input?.request === 'string' ? input.request : typeof task?.goal === 'string' ? task.goal : '';
     if (roleId && !internalRoleIds.has(roleId)) {
+      const clock = () => {
+        try { const value = monotonicNow?.(); return Number.isFinite(value) ? value : null; }
+        catch { return null; }
+      };
+      const start = onReferenceTiming ? clock() : null;
+      let status = 'failed';
+      try {
       const referenceSettings = { ...workspaceSettings, ...(await getReferenceSettings(projectName, sessionId) ?? {}) };
       const limits = getWorkspaceReferenceLimits(referenceSettings);
       const references = [];
@@ -228,6 +235,15 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
         } catch {
           // 会話索引の障害で保存済み会話やワークフローを失敗させない。
           onReferenceEmbeddingFallback({ projectName, sessionId });
+        }
+      }
+      status = 'passed';
+      } finally {
+        if (typeof onReferenceTiming === 'function') {
+          const end = clock();
+          try { onReferenceTiming({ status: signal?.aborted ? 'cancelled' : status,
+            elapsed_ms: start === null || end === null || end < start ? null : Math.round(end - start) }); }
+          catch { /* 診断失敗は参考資料取得に影響させない。 */ }
         }
       }
     }

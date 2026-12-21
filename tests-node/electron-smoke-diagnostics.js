@@ -19,7 +19,7 @@ export function summarizeGuiSmokeFailure(stderr) {
   const failedChecks = lines.find((line) => line.includes('GUI smoke failed checks:'));
   if (failedChecks) {
     const details = lines.filter((line) => line.startsWith('GUI smoke settings search:')
-      || line.startsWith('GUI smoke model settings:') || line.startsWith('Settings search diagnostic:')
+      || line.startsWith('GUI smoke model settings:') || line.startsWith('GUI smoke export copy audit:') || line.startsWith('Settings search diagnostic:')
       || line.startsWith('Model settings diagnostic:'));
     return [failedChecks.slice(failedChecks.indexOf('GUI smoke failed checks:'), 1200),
       ...details.map((line) => line.slice(0, 4000))].join('\n');
@@ -73,11 +73,19 @@ export function buildElectronSmokeArguments(argumentsList, platform = process.pl
 export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr = '', startupLog = '', chromiumLog = '' }) {
   const exit = code ?? signal ?? 'unknown';
   const sections = [`Electron GUI smoke exited with ${exit}.`];
+  const causePattern = /^(?:Electron GUI smoke failed:|GUI smoke failed checks:|Error: (?!Electron GUI smoke exited))[^\r\n]*/mu;
+  const cause = stderr.match(causePattern)?.[0] ?? stdout.match(causePattern)?.[0];
+  if (cause) sections.push(cause.slice(0, 1200));
+  const boundedLog = (text, limit = 1800) => {
+    if (text.length <= limit) return text;
+    const head = text.slice(0, 300), tail = text.slice(-(limit - 500));
+    return head + '\n… ' + (text.length - head.length - tail.length) + ' 文字を省略 …\n' + tail;
+  };
   const reporterContinuationDiagnostic = startupLog.split(/\r?\n/u).find((line) => {
     try { return JSON.parse(line)?.event === 'gui-smoke-reporter-continuation-result'; }
     catch { return false; }
   });
-  if (reporterContinuationDiagnostic) sections.push(`Reporter continuation diagnostic: ${reporterContinuationDiagnostic}`);
+  if (reporterContinuationDiagnostic) sections.push(`Reporter continuation diagnostic: ${boundedLog(reporterContinuationDiagnostic)}`);
   for (const [event, label] of [
     ['gui-smoke-conversation-translation-result', 'Conversation translation diagnostic'],
     ['gui-smoke-markdown-dom-result', 'Conversation Markdown DOM diagnostic'],
@@ -86,7 +94,7 @@ export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr =
       try { return JSON.parse(item)?.event === event; }
       catch { return false; }
     });
-    if (line) sections.push(`${label}: ${line}`);
+    if (line) sections.push(`${label}: ${boundedLog(line)}`);
   }
   const checkFailureLine = startupLog.split(/\r?\n/u).find((line) => {
     try { return JSON.parse(line)?.event === 'gui-smoke-check-failed'; }
@@ -229,9 +237,9 @@ export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr =
       if (unnamed.length) sections.push(`Unnamed visible controls: ${unnamed.slice(0, 20).join(', ')}`);
     } catch { /* Retain the raw startup log when the diagnostic cannot be decoded. */ }
   }
-  if (stdout) sections.push(`Child stdout:\n${stdout}`);
-  if (stderr) sections.push(`Child stderr:\n${stderr}`);
-  if (startupLog) sections.push(`Application startup log:\n${startupLog}`);
-  if (chromiumLog) sections.push(`Chromium log:\n${chromiumLog}`);
-  return sections.join('\n');
+  if (stdout) sections.push(`Child stdout:\n${boundedLog(stdout)}`);
+  if (stderr) sections.push(`Child stderr:\n${boundedLog(stderr)}`);
+  if (startupLog) sections.push(`Application startup log:\n${boundedLog(startupLog)}`);
+  if (chromiumLog) sections.push(`Chromium log:\n${boundedLog(chromiumLog)}`);
+  return boundedLog(sections.join('\n'), 11000);
 }

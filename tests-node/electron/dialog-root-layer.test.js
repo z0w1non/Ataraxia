@@ -30,7 +30,7 @@ test('GUI smokeは全dialogの200%実配置を操作後に計測する', async (
   const start = main.indexOf('mainWindow.webContents.setZoomFactor(2);');
   const end = main.indexOf('if (zoomedDialogProbe.viewport.width', start);
   const probe = main.slice(start, end);
-  assert.match(probe, /mainWindow\.setSize\(900, 600\);[\s\S]{0,900}?document\.querySelectorAll\('dialog'\)[\s\S]{0,900}?dialog\.showModal\(\)/u);
+  assert.match(probe, /mainWindow\.setSize\(1024, 720\);[\s\S]{0,900}?document\.querySelectorAll\('dialog'\)[\s\S]{0,900}?dialog\.showModal\(\)/u);
   assert.match(probe, /const hiddenBefore = dialog\.hidden[\s\S]{0,80}?dialog\.hidden = false[\s\S]{0,1300}?dialog\.close\(\)[\s\S]{0,120}?dialog\.hidden = hiddenBefore/u,
     'hiddenなdialogも拡大検証し、終了時にはhidden状態を復元してください');
 });

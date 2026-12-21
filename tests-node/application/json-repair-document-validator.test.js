@@ -12,16 +12,19 @@ import { createJsonRepairSeed } from '../../src/domain/json-repair-seeds.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const templateSeeds = {
-  config: JSON.parse(readFileSync(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8')),
-  kobold_settings: JSON.parse(readFileSync(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8')).koboldcpp,
+  config: JSON.parse(readFileSync(path.join(repositoryRoot, 'config.json'), 'utf8')),
+  kobold_settings: JSON.parse(readFileSync(path.join(repositoryRoot, 'config.json'), 'utf8')).koboldcpp,
 };
 const validator = createJsonRepairDocumentValidator({ templateSeeds, validateParameters: validateModelRequestParameters, pathApi: path });
-const template = async (name) => JSON.parse(await readFile(path.join(repositoryRoot, 'configs', name), 'utf8'));
+const template = async (name) => {
+  const config = JSON.parse(await readFile(path.join(repositoryRoot, 'config.json'), 'utf8'));
+  return name === 'config' ? config : config.agent_harness;
+};
 
 test('validates every explicitly repairable user document kind and rejects malformed nested candidates', async () => {
-  const settings = (await template('config.defaults.json')).koboldcpp;
-  const config = await template('config.defaults.json');
-  const harness = await template('agent-harness.json');
+  const settings = (await template('config')).koboldcpp;
+  const config = await template('config');
+  const harness = await template('harness');
   const sessionPath = 'C:/projects/P/sessions/session-a/session.json';
   const taskPath = 'C:/projects/P/sessions/session-a.task.json';
   const valid = [

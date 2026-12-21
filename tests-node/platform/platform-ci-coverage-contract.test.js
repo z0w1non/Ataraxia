@@ -10,7 +10,7 @@ test('Windows専用コンソール継承検査はWindows CIで実行する', asy
   const [workflow, manifest] = await Promise.all([
     readFile(workflowPath, 'utf8'), readFile(packagePath, 'utf8').then(JSON.parse),
   ]);
-  assert.equal(manifest.scripts['integration:windows-hidden-console'], 'node tests-node/run-windows-hidden-console-smoke.js');
+  assert.equal(manifest.scripts['integration:windows-hidden-console'], 'node tests-node/run-isolated-integration.js run-windows-hidden-console-smoke.js');
   const step = workflow.split(/\n      - name: /u).find((entry) => entry.includes('npm run integration:windows-hidden-console')) ?? '';
   assert.match(step, /runner\.os == 'Windows'/u);
   assert.match(step, /timeout-minutes:\s*2/u);
@@ -20,8 +20,7 @@ test('POSIX端末分離検査はWindows CIの対象外とする', async () => {
   const [workflow, manifest] = await Promise.all([
     readFile(workflowPath, 'utf8'), readFile(packagePath, 'utf8').then(JSON.parse),
   ]);
-  assert.equal(manifest.scripts['integration:posix-background-terminal'], 'node tests-node/run-posix-terminal-smoke.js');
-  assert.equal(manifest.scripts['integration:posix-background-terminal'], 'node tests-node/run-posix-terminal-smoke.js');
+  assert.equal(manifest.scripts['integration:posix-background-terminal'], 'node tests-node/run-isolated-integration.js run-posix-terminal-smoke.js');
   assert.doesNotMatch(workflow, /run: npm run integration:posix-background-terminal/u);
 });
 

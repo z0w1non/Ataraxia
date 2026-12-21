@@ -2,14 +2,17 @@ export function assessLongSessionLabel(evidence) {
   return ['saved', 'fullName', 'accessible', 'contentFits', 'actionSeparated'].every((key) => evidence?.[key] === true);
 }
 
-export async function inspectSessionManagement(projectName) {
+export async function inspectSessionManagement(projectName, waitForState) {
   const waitFor = async (predicate, description = 'session management') => {
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      const value = await predicate();
-      if (value) return value;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    const result = await waitForState(predicate, Boolean, {
+      timeoutMs: 8000, intervalMs: null,
+      subscribe(notify) {
+        const observer = new MutationObserver(notify);
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+        return () => observer.disconnect();
+      },
+    });
+    if (result.matched) return result.state;
     throw new Error('Synthetic session management did not reach the expected state: ' + description);
   };
   const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
@@ -28,12 +31,11 @@ export async function inspectSessionManagement(projectName) {
   if (recentButton) {
   const recentRow = recentButton.closest('li');
   const recentTrigger = recentRow.querySelector('[data-session-actions-trigger]');
-  const recentQuickCreate = recentRow.querySelector('.session-quick-create');
   recentButton.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
   const recentMenu = recentRow.querySelector('[data-session-actions]');
   const recentMenuVerified = recentMenu?.matches(':popover-open') && Boolean(recentMenu.querySelector('[data-rename-session]'))
-    && Boolean(recentMenu.querySelector('[data-session-side-chat]')) && Boolean(recentQuickCreate)
-    && recentQuickCreate.getBoundingClientRect().right <= recentTrigger.getBoundingClientRect().left + 1;
+    && Boolean(recentMenu.querySelector('[data-session-side-chat]')) && Boolean(recentTrigger)
+    && !recentRow.querySelector('.session-quick-create');
   if (recentMenu?.matches(':popover-open')) recentMenu.hidePopover();
   if (!recentMenuVerified) throw new Error('Recent session actions do not match project session actions.');
   }
@@ -113,8 +115,21 @@ export async function inspectSessionManagement(projectName) {
           throw new Error('Synthetic session pin icon is missing: ' + icon);
         }
       }
-      button.click();
-      await waitFor(async () => Boolean((await stored())?.[flag]) === value && !button.isConnected, flag + ' save');
+      if (flag === 'pinned') {
+        const saved = waitForState(async () => Boolean((await stored())?.[flag]) === value && !button.isConnected, Boolean, {
+          intervalMs: null, timeoutMs: 8000,
+          subscribe(notify) {
+            const observer = new MutationObserver(notify);
+            observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+            return () => observer.disconnect();
+          },
+        });
+        button.click();
+        if (!(await saved).matched) throw new Error('Synthetic session pin did not reach the saved state.');
+      } else {
+        button.click();
+        await waitFor(async () => Boolean((await stored())?.[flag]) === value && !button.isConnected, flag + ' save');
+      }
     }
   };
   await setClassification('[data-session-status]', 'status', originalClassification.status === 'in_progress' ? 'todo' : 'in_progress');

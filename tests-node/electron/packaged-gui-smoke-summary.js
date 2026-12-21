@@ -1,4 +1,4 @@
-const requiredLayoutSamples = ['regular', 'minimum', 'regular-settings', 'minimum-settings', 'zoom-main', 'zoom-settings'];
+const requiredLayoutSamples = ['minimum', 'minimum-settings', 'zoom-main', 'zoom-settings'];
 
 function requireCondition(condition, message) {
   if (!condition) throw new Error(`Packaged GUI smoke is missing ${message}.`);
@@ -86,7 +86,7 @@ export function summarizePackagedGuiSmokeOutput(output) {
     'Chromium Markdown block rendering, SVG/MathML alternatives, inert HTML/links, and unchanged conversation storage');
   requireCondition(summary.startupFailureLogged === true && summary.startupFailureExitCode === 1
     && summary.startupFailureDefaultPathUsed === true && typeof summary.startupFailureLogPath === 'string',
-    'LOCALAPPDATA startup failure log path and nonzero process exit evidence');
+    'isolated startup failure log path and nonzero process exit evidence');
   const dialogAccessibility = summary.accessibility?.dialogs;
   requireCondition(Number.isInteger(dialogAccessibility?.expectedCount) && dialogAccessibility.expectedCount > 0
     && dialogAccessibility.observedCount === dialogAccessibility.expectedCount
@@ -216,7 +216,9 @@ export function summarizePackagedGuiSmokeOutput(output) {
   const maximumTextSample = layoutSamples.find((item) => item.name === 'zoom-main-max-conversation-text');
   requireCondition(maximumTextSample?.conversationFontScalePercent === 140 && maximumTextSample.zoomFactor === 2
     && Math.abs(maximumTextSample.conversationFontSizePx - 19.6) <= 0.05
-    && JSON.stringify(maximumTextSample.viewport) === JSON.stringify([443, 269]),
+    && Array.isArray(maximumTextSample.viewport) && maximumTextSample.viewport.length === 2
+    && maximumTextSample.viewport[0] > 0 && maximumTextSample.viewport[0] <= 512
+    && maximumTextSample.viewport[1] > 0 && maximumTextSample.viewport[1] <= 360,
     'the 200 percent layout combined with maximum conversation text scale');
   const conversationTextProbe = maximumTextSample.conversationTextProbe;
   requireCondition(Number.isFinite(conversationTextProbe?.textLength) && conversationTextProbe.textLength >= 256

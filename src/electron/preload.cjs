@@ -3,6 +3,16 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld(
   'ataraxia',
   Object.freeze({
+    roleplay: Object.freeze({
+      list: () => ipcRenderer.invoke('ataraxia:roleplay:list'),
+      save: (profile) => ipcRenderer.invoke('ataraxia:roleplay:save', profile),
+      remove: (kind, id) => ipcRenderer.invoke('ataraxia:roleplay:remove', kind, id),
+      icon: (kind, id) => ipcRenderer.invoke('ataraxia:roleplay:icon', kind, id),
+      iconSource: (kind, id) => ipcRenderer.invoke('ataraxia:roleplay:iconSource', kind, id),
+      chooseIcon: () => ipcRenderer.invoke('ataraxia:roleplay:chooseIcon'),
+      getSession: (project, session) => ipcRenderer.invoke('ataraxia:roleplay:getSession', project, session),
+      setSession: (project, session, selection) => ipcRenderer.invoke('ataraxia:roleplay:setSession', project, session, selection),
+    }),
     projects: Object.freeze({
       list: () => ipcRenderer.invoke('ataraxia:projects:list'),
       create: (name) => ipcRenderer.invoke('ataraxia:projects:create', name),
@@ -111,6 +121,7 @@ contextBridge.exposeInMainWorld(
       setUserQuery: (projectName, sessionId, entryIndex, expectedBody, body) => ipcRenderer.invoke(
         'ataraxia:conversation:set-user-query', projectName, sessionId, entryIndex, expectedBody, body,
       ),
+      changeEntry: (...args) => ipcRenderer.invoke('ataraxia:conversation:change-entry', ...args),
       selectCandidate: (projectName, sessionId, entryIndex, requestId, candidateId) => ipcRenderer.invoke(
         'ataraxia:conversation:select-candidate', projectName, sessionId, entryIndex, requestId, candidateId,
       ),
@@ -184,7 +195,8 @@ contextBridge.exposeInMainWorld(
         ipcRenderer.on('ataraxia:models:koboldcpp-status-changed', listener);
         return () => ipcRenderer.removeListener('ataraxia:models:koboldcpp-status-changed', listener);
       },
-      selectKoboldCppModelFile: (kind = 'main') => ipcRenderer.invoke('ataraxia:models:select-koboldcpp-model-file', kind),
+      addKoboldCppModelDirectory: (kind) => ipcRenderer.invoke('ataraxia:models:add-koboldcpp-model-directory', kind),
+      removeKoboldCppModelDirectory: (kind, directory) => ipcRenderer.invoke('ataraxia:models:remove-koboldcpp-model-directory', kind, directory),
       listKoboldCppModelFiles: (kind = 'main') => ipcRenderer.invoke('ataraxia:models:list-koboldcpp-model-files', kind),
       selectInstalledKoboldCppModelFile: (kind, modelPath) => ipcRenderer.invoke('ataraxia:models:select-installed-koboldcpp-model-file', kind, modelPath),
       getSettings: () => ipcRenderer.invoke('ataraxia:models:get-settings'),
@@ -272,6 +284,7 @@ contextBridge.exposeInMainWorld(
     }),
     guiBackground: Object.freeze({
       get: () => ipcRenderer.invoke('ataraxia:gui-background:get'),
+      getThumbnail: (id) => ipcRenderer.invoke('ataraxia:gui-background:getThumbnail', id),
       importImages: () => ipcRenderer.invoke('ataraxia:gui-background:importImages'),
       addFolder: () => ipcRenderer.invoke('ataraxia:gui-background:addFolder'),
       removeFolder: (id) => ipcRenderer.invoke('ataraxia:gui-background:removeFolder', id),
@@ -281,6 +294,7 @@ contextBridge.exposeInMainWorld(
       get: () => ipcRenderer.invoke('ataraxia:application-config:get'),
       set: (path, value) => ipcRenderer.invoke('ataraxia:application-config:set', path, value),
       reset: () => ipcRenderer.invoke('ataraxia:application-config:reset'),
+      openDataDirectory: () => ipcRenderer.invoke('ataraxia:application-config:open-data-directory'),
     }),
     ui: Object.freeze({
       getLocale: () => ipcRenderer.invoke('ataraxia:ui:get-locale'),
@@ -324,6 +338,8 @@ contextBridge.exposeInMainWorld(
       saveImport: (input) => ipcRenderer.invoke('ataraxia:prompt-components:save-import', input),
     }),
     promptVersions: Object.freeze({
+      getCommon: (input) => ipcRenderer.invoke('ataraxia:common-prompt:get', input),
+      setCommon: (input) => ipcRenderer.invoke('ataraxia:common-prompt:set', input),
       list: (input) => ipcRenderer.invoke('ataraxia:prompt-versions:list', input),
       save: (input) => ipcRenderer.invoke('ataraxia:prompt-versions:save', input),
       restore: (input) => ipcRenderer.invoke('ataraxia:prompt-versions:restore', input),
@@ -403,6 +419,7 @@ if (process.argv.includes('--ataraxia-gui-smoke')) {
       }
     },
     getOpenedDialogs: () => JSON.parse(JSON.stringify(openedDialogObservations)),
+    clearOpenedDialogs: () => { openedDialogObservations.length = 0; },
     recordArtifactPreviewReadFailure: (failure) => {
       if (artifactPreviewReadFailures.length >= 8 || !failure || typeof failure !== 'object') return;
       artifactPreviewReadFailures.push({

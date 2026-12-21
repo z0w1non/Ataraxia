@@ -1,3 +1,4 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -113,7 +114,7 @@ test('結果を必須の文字列として宣言しないロール出力をタ�
 });
 
 test('実際の全ロール契約から必須の結果スキーマを持つタスクを生成する', async () => {
-  const text = await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8');
+  const text = await readConfigurationSection('role_contracts');
   const roleContracts = JSON.parse(text.replace(/^\uFEFF/u, ''));
   const task = createSessionTaskTemplate({ sessionId: 'session-contract', workspaceDirectory: 'workspace', roleContracts, locale: {} });
   assert.deepEqual(task.roles.map((role) => role.id), roleContracts.generic_agent.roles.map((role) => role.id));

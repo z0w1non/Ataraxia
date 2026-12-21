@@ -9,10 +9,9 @@ export function resolveNodeUserDataRoot({ platform, env = {}, homeDirectory } = 
   }
   const paths = createNodePathAdapter({ platform }).pathApi;
   if (platform === 'win32') {
-    const localAppData = typeof env.LOCALAPPDATA === 'string' && env.LOCALAPPDATA.trim()
-      && paths.isAbsolute(env.LOCALAPPDATA)
-      ? env.LOCALAPPDATA : paths.join(homeDirectory, 'AppData', 'Local');
-    return paths.join(localAppData, 'Ataraxia');
+    const appData = typeof env.APPDATA === 'string' && env.APPDATA.trim() && paths.isAbsolute(env.APPDATA)
+      ? env.APPDATA : paths.join(homeDirectory, 'AppData', 'Roaming');
+    return paths.join(appData, 'Ataraxia');
   }
   if (platform === 'darwin') return paths.join(homeDirectory, 'Library', 'Application Support', 'Ataraxia');
   if (platform === 'linux') {

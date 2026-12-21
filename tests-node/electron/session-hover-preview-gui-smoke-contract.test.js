@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { inspectImportedSessionHoverTarget } from '../../src/electron/gui-smoke-row-hover.js';
+
+test('既知のインポートSessionだけを読み取り依頼と回答が揃う場合だけ候補にする', async () => {
+  const reads = [];
+  const read = async (id) => {
+    reads.push(id);
+    return { entries: [
+      { kind: 'user_query', body: 'Question from synthetic ChatGPT ZIP' },
+      { kind: 'assistant_report', body: 'Answer from synthetic ChatGPT ZIP' },
+    ] };
+  };
+  assert.equal((await inspectImportedSessionHoverTarget('imported', read)).expectedSessionId, 'imported');
+  assert.deepEqual(reads, ['imported']);
+  assert.equal((await inspectImportedSessionHoverTarget('', read)).expectedSessionId, '');
+  assert.deepEqual(reads, ['imported']);
+  const incomplete = await inspectImportedSessionHoverTarget('other', async () => ({ entries: [
+    { kind: 'user_query', body: 'Question from synthetic ChatGPT ZIP' },
+  ] }));
+  assert.equal(incomplete.expectedSessionId, '');
+  assert.equal(incomplete.requestMatchCount, 1);
+  assert.equal((await inspectImportedSessionHoverTarget('missing', async () => { throw new Error('synthetic'); })).readFailed, true);
+});
 
 test('Session一覧の各表示経路が遅延会話読込のread-only GUI受入れgateへ接続される', async () => {
   const [html, ui, adapter, main, report, packageParser] = await Promise.all([
@@ -55,8 +77,10 @@ test('Session一覧の各表示経路が遅延会話読込のread-only GUI受入
   assert.ok(main.includes('conversationResult.chatGptZipImportedSessionId')
     && main.includes('Question from synthetic ChatGPT ZIP') && main.includes('Answer from synthetic ChatGPT ZIP'),
   '依頼と回答が存在する独立した合成Sessionをプレビューへ使ってください');
-  assert.match(main, /const candidates = \[\.\.\.document\.querySelectorAll\('#project-list > li\[data-project-name="\$\{smokeName\}"\] \[data-session-select\]'\)\][\s\S]{0,850}hasExpectedRequest[\s\S]{0,250}hasExpectedResponse[\s\S]{0,250}session = button/u,
-    '画面上のSessionから依頼・回答の両方を持つfixtureを選択してください');
+  assert.match(main, /await \(\$\{inspectImportedSessionHoverTarget\.toString\(\)\}\)\(\$\{JSON\.stringify\(conversationResult\.chatGptZipImportedSessionId\)\},\s*\(id\) => window\.ataraxia\.conversation\.get\(/u,
+    '既知のインポートSessionだけを読み取り、依頼と回答の組を確認してください');
+  assert.doesNotMatch(main.slice(hoverTarget, fingerprint), /for\s*\(const button of candidates\)/u,
+    '対象を探すために全Sessionの会話を読み込まないでください');
   assert.ok(main.includes('sessionHoverPreview: sessionHoverPreviewPassed'), 'プレビュー結果をGUI smokeの必須判定へ加えてください');
   assert.match(report, /sessionHoverPreview: result\.sessionHoverPreviewPassed === true/u);
   assert.match(packageParser, /summary\.sessionHoverPreview === true/u);

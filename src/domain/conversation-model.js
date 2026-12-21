@@ -162,8 +162,8 @@ export function createConversationBranch(conversation, entryIndex, branchId, tim
 }
 
 function validateRequest(body, timestamp) {
-  if (typeof body !== 'string' || !body.trim()) {
-    throw new TypeError('Request must not be empty.');
+  if (typeof body !== 'string') {
+    throw new TypeError('Request must be a string.');
   }
   if (requestControlCharacters.test(body)) {
     throw new TypeError('Request contains unsupported control characters.');
@@ -175,6 +175,8 @@ function validateRequest(body, timestamp) {
 
 export function createRequestConversation(conversation, body, timestamp, {
   replaceLatest = false,
+  replaceCandidateId,
+  preserveLegacyAnswer = false,
   createId,
   attachments,
   referenceAttachments,
@@ -203,6 +205,7 @@ export function createRequestConversation(conversation, body, timestamp, {
   }
 
   if (replaceLatest && latestQueryIndex >= 0) {
+    const priorAnswer = entries.slice(latestQueryIndex + 1).findLast(entry => entry.kind === 'assistant_report');
     entries.length = latestQueryIndex + 1;
     entries[latestQueryIndex] = {
       ...entries[latestQueryIndex],
@@ -210,6 +213,29 @@ export function createRequestConversation(conversation, body, timestamp, {
       timestamp,
       turn_status: 'running',
     };
+    if (replaceCandidateId !== undefined) {
+      const request = entries[latestQueryIndex];
+      if (request.active_candidate_id !== replaceCandidateId
+          || !request.response_candidates?.some((candidate) => candidate.id === replaceCandidateId)) {
+        throw new TypeError('The response candidate to replace is no longer selected.');
+      }
+      // 再生成中も既存の候補を保持し、成功した回答を末尾へ追加する。
+    }
+    if (preserveLegacyAnswer && priorAnswer && !entries[latestQueryIndex].response_candidates?.length) {
+      const request = entries[latestQueryIndex];
+      if (priorAnswer.response_candidates?.length) {
+        request.response_candidates = structuredClone(priorAnswer.response_candidates);
+        request.active_candidate_id = request.response_candidates.find(candidate => candidate.id === priorAnswer.active_candidate_id)?.id
+          ?? request.response_candidates.find(candidate => candidate.response_text === priorAnswer.body)?.id
+          ?? request.response_candidates[0].id;
+      } else {
+        if (typeof createId !== 'function') throw new TypeError('A candidate ID provider is required.');
+        const id = String(createId()).replaceAll('-', '').toLowerCase();
+        if (!/^[a-f0-9]{32}$/u.test(id)) throw new TypeError('Response candidate ID provider must return a 128-bit hexadecimal ID.');
+        request.response_candidates = [{ id, response_text: priorAnswer.body, created_at: priorAnswer.timestamp }];
+        request.active_candidate_id = id;
+      }
+    }
   } else {
     if (typeof createId !== 'function') throw new TypeError('A per-call entry ID provider is required.');
     const entryId = validateEntryId(createId(), 'New conversation entry ID');
@@ -286,8 +312,52 @@ export function setConversationUserQuery(conversation, entryIndex, expectedBody,
       code: 'CONVERSATION_ENTRY_CHANGED',
     });
   }
+  if (typeof body !== 'string' || !body.trim()) throw new TypeError('Edited request must not be empty.');
   validateRequest(body, entry.timestamp);
   entry.body = body;
+  return updated;
+}
+
+export function setConversationAnswer(conversation, entryIndex, expectedBody, body) {
+  const updated = validateConversation(conversation);
+  if (!Number.isSafeInteger(entryIndex) || entryIndex < 0 || typeof expectedBody !== 'string'
+      || typeof body !== 'string' || !body.trim() || body.length > 32768 || requestControlCharacters.test(body)) {
+    throw new TypeError('Conversation answer edit is invalid.');
+  }
+  const answer = updated.entries[entryIndex];
+  if (answer?.kind !== 'assistant_report' || answer.body !== expectedBody) {
+    throw Object.assign(new Error('Conversation answer has changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+  }
+  const request = updated.entries.find((entry) => entry.kind === 'user_query' && entry.entry_id === answer.parent_entry_id);
+  const candidate = request?.response_candidates?.find((item) => item.id === request.active_candidate_id);
+  if (candidate && candidate.response_text !== expectedBody) {
+    throw Object.assign(new Error('Selected response candidate has changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+  }
+  answer.body = body;
+  if (candidate) candidate.response_text = body;
+  return updated;
+}
+
+export function deleteConversationEntry(conversation, entryIndex, expectedKind, expectedBody) {
+  const updated = validateConversation(conversation);
+  if (!Number.isSafeInteger(entryIndex) || entryIndex < 0 || !['user_query', 'assistant_report'].includes(expectedKind)
+      || typeof expectedBody !== 'string') throw new TypeError('Conversation deletion is invalid.');
+  const entry = updated.entries[entryIndex];
+  if (entry?.kind !== expectedKind || entry.body !== expectedBody) {
+    throw Object.assign(new Error('Conversation entry has changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+  }
+  if (Number.isSafeInteger(updated.fork_entry_index) && entryIndex <= updated.fork_entry_index) {
+    throw Object.assign(new Error('The branch origin cannot be deleted.'), { code: 'CONVERSATION_BRANCH_ORIGIN' });
+  }
+  if (entry.kind === 'assistant_report' && entry.parent_entry_id) {
+    const request = updated.entries.find((item) => item.kind === 'user_query' && item.entry_id === entry.parent_entry_id);
+    if (request) {
+      delete request.response_candidates;
+      delete request.active_candidate_id;
+      request.turn_status = 'interrupted';
+    }
+  }
+  updated.entries.splice(entryIndex);
   return updated;
 }
 
@@ -323,6 +393,32 @@ export function selectImportedConversationCandidate(conversation, entryIndex, en
   }
   entry.body = candidate.response_text;
   entry.active_candidate_id = candidateId;
+  return updated;
+}
+
+export function findConversationAnswerForRequest(entries, requestIndex) {
+  const request = entries[requestIndex];
+  if (request?.kind !== 'user_query') return undefined;
+  const nextRequest = entries.findIndex((entry, index) => index > requestIndex && entry.kind === 'user_query');
+  return entries.slice(requestIndex + 1, nextRequest < 0 ? undefined : nextRequest)
+    .findLast((entry) => entry.kind === 'assistant_report'
+      && (entry.parent_entry_id === request.entry_id || entry.parent_entry_id === undefined));
+}
+
+export function selectUncapturedConversationCandidate(conversation, entryIndex, requestId, candidateId) {
+  const updated = validateConversation(conversation);
+  const request = updated.entries[entryIndex];
+  if (entryIndex !== updated.entries.findLastIndex(entry => entry.kind === 'user_query')
+      || request?.kind !== 'user_query' || request.entry_id !== requestId || request.turn_status !== 'completed') {
+    throw new Error('Response candidate request is stale.');
+  }
+  const candidate = request.response_candidates?.find(item => item.id === candidateId);
+  const answer = findConversationAnswerForRequest(updated.entries, entryIndex);
+  if (!candidate || candidate.manifest || typeof candidate.response_text !== 'string' || !candidate.response_text.trim() || !answer) {
+    throw new Error('Uncaptured response candidate is invalid.');
+  }
+  request.active_candidate_id = candidateId;
+  answer.body = candidate.response_text;
   return updated;
 }
 
@@ -415,6 +511,8 @@ export function appendRefinedCandidate(conversation, requestId, sourceCandidateI
     generation_metadata: structuredClone(generationMetadata),
   });
   request.active_candidate_id = candidateId;
+  const answer = updated.entries.findLast(entry => entry.kind === 'assistant_report' && entry.parent_entry_id === requestId);
+  if (answer) answer.body = responseText;
   return updated;
 }
 

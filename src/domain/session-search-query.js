@@ -2,6 +2,17 @@ const maxQueryLength = 256;
 const maxWords = 16;
 const maxGroups = 8;
 
+// 日付は UTC の日初、時刻指定は UTC の ISO 形式に限定する。
+function searchTimestamp(value) {
+  if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z)?$/u.test(value)) return null;
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return null;
+  const canonical = new Date(timestamp).toISOString();
+  if (canonical.slice(0, 10) !== value.slice(0, 10)
+      || (value.includes('T') && canonical !== value && canonical !== value.replace(/Z$/u, '.000Z'))) return null;
+  return timestamp;
+}
+
 function invalid() {
   return Object.freeze({ valid: false, caseSensitive: false, filters: Object.freeze({}), groups: Object.freeze([]) });
 }
@@ -69,6 +80,16 @@ export function parseSessionSearchQuery(query) {
       else if (key === 'pinned' || key === 'archived') {
         if (!/^(true|false)$/iu.test(filterValue)) return invalid();
         filters[key] = filterValue.toLowerCase() === 'true';
+      } else if (key === 'unread') {
+        if (!/^(true|false)$/iu.test(filterValue) || filters.unread !== undefined) return invalid();
+        filters.unread = filterValue.toLowerCase() === 'true';
+      } else if (key === 'status') {
+        if (!/^(backlog|todo|in_progress|waiting|done|none)$/u.test(filterValue) || filters.status !== undefined) return invalid();
+        filters.status = filterValue === 'none' ? '' : filterValue;
+      } else if (key === 'updated_after' || key === 'updated_before') {
+        const timestamp = searchTimestamp(filterValue);
+        if (timestamp === null || filters[key] !== undefined) return invalid();
+        filters[key] = timestamp;
       } else return invalid();
       continue;
     }
@@ -83,6 +104,8 @@ export function parseSessionSearchQuery(query) {
     groups.at(-1).push(term);
   }
   if (groups.at(-1).length === 0 && groups.length > 1) return invalid();
+  if (filters.updated_after !== undefined && filters.updated_before !== undefined
+      && filters.updated_after >= filters.updated_before) return invalid();
   const searchGroups = groups.filter((group) => group.length > 0);
   return Object.freeze({
     valid: true,

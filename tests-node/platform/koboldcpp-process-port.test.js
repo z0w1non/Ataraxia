@@ -353,7 +353,7 @@ test('KoboldCpp process adapter escalates termination and verifies child exit', 
   const signals = []; const child = new EventEmitter(); child.pid = 51; child.exitCode = null; child.signalCode = null;
   child.kill = (signal) => { signals.push(signal); if (signal === 'SIGKILL') { child.signalCode = signal; child.emit('exit', null, signal); } };
   const port = createKoboldCppProcessPort({ stopGraceMs: 1, terminateProcessTree: async (target, options) => {
-    assert.deepEqual(options, { graceMs: 1, forceWaitMs: 1 }); target.kill('SIGTERM'); await new Promise((resolve) => setTimeout(resolve, options.graceMs));
+    assert.deepEqual(options, { graceMs: 1, forceWaitMs: 1 }); target.kill('SIGTERM'); await Promise.resolve();
     if (target.exitCode === null && target.signalCode === null) target.kill('SIGKILL');
   } });
   await port.stopProcess({ raw: child });

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connectSessionHoverPreview } from '../../src/electron/session-hover-preview.js';
+import { createTooltipOwnership } from '../../src/electron/tooltip-layer.js';
 
 function node({ dataset = {}, rect = { right: 100, top: 20, bottom: 50 } } = {}) {
   const listeners = new Map();
@@ -82,5 +83,35 @@ test('読込後に高さが増えたプレビューは画面内へ再配置す�
   await new Promise((done) => setImmediate(done));
   assert.equal(tooltip.dataset.state, 'ready');
   assert.equal(tooltip.style.top, '372px');
+  controller.dispose();
+});
+
+test('共有所有権は新しい表示の前に古いツールチップを閉じ、古い非同期応答を無効にする', async () => {
+  const ownership = createTooltipOwnership();
+  const root = node(), tooltip = node();
+  let complete;
+  const controller = connectSessionHoverPreview({ root, tooltip, ownership,
+    loadConversation: () => new Promise((resolve) => { complete = resolve; }),
+    setTimer: (callback) => { callback(); return 1; }, clearTimer() {}, viewport: () => ({ width: 800, height: 600 }) });
+  const target = node({ dataset: { sessionPreview: 'true', sessionId: 'a', projectName: 'Project' } });
+  root.dispatch('pointerover', { target });
+  assert.equal(tooltip.hidden, false);
+  let helpClosed = false;
+  ownership.claim('help', () => { helpClosed = true; });
+  assert.equal(tooltip.hidden, true);
+  complete({ artifact_type: 'conversation', entries: [] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(tooltip.textContent, '');
+  controller.dispose();
+  assert.equal(helpClosed, false);
+});
+
+test('キーボード等によるクリックでもセッションプレビューを閉じる', () => {
+  const { root, tooltip, controller } = fixture(async () => ({ artifact_type: 'conversation', entries: [] }));
+  const target = node({ dataset: { sessionPreview: 'true', sessionId: 'a', projectName: 'Project' } });
+  root.dispatch('pointerover', { target });
+  assert.equal(tooltip.hidden, false);
+  root.dispatch('click', { target });
+  assert.equal(tooltip.hidden, true);
   controller.dispose();
 });

@@ -162,7 +162,7 @@ try {
     ...process.env, ATARAXIA_PACKAGE_OUTPUT_DIRECTORY: packageOutputDirectory,
     ATARAXIA_PACKAGE_OWNER_ID: ownerId,
     ATARAXIA_PACKAGED_SMOKE: '1',
-  }, { timeoutMs: PACKAGING_TIMEOUT_MS, label: 'Electron packaging' });
+  }, { timeoutMs: PACKAGING_TIMEOUT_MS * (process.env.ATARAXIA_GUI_SANDBOX_GUEST === '1' ? 4 : 1), label: 'Electron packaging' });
   packageProcessEnded = true;
   await restorePackageOwnerMarker();
   if (packageResult.timedOut) throw new Error(`Electron packaging timed out after ${packageResult.timeoutMs} ms.`);
@@ -176,6 +176,9 @@ try {
   if (!executableInfo.isFile() || executableInfo.isSymbolicLink()) throw new TypeError('Packaged application executable must be a regular file.');
   const archivePath = getElectronPackagedAsarPath(bundleDirectory, process.platform);
   await lstat(archivePath);
+  assert.deepEqual(extractFile(archivePath, 'config.json'), await readFile(path.join(repositoryRoot, 'config.json')),
+    'Packaged defaults must match the source configuration.');
+  await assert.rejects(lstat(path.join(path.dirname(executablePath), 'config.json')), { code: 'ENOENT' });
   const archiveEntries = listPackage(archivePath, { isPack: false })
     .map((entry) => entry.replaceAll('\\', '/').replace(/^\/+/, ''));
   const runtimeDependencies = JSON.parse(await readFile(path.join(repositoryRoot, 'package.json'), 'utf8')).dependencies;
@@ -230,6 +233,8 @@ try {
   if (guiResult.signal || guiResult.code !== 0) {
     const switchDiagnostics = (guiResult.stdout + '\n' + guiResult.stderr).split(/\r?\n/u)
       .filter((line) => line.includes('GUI smoke session switch diagnostics:')
+        || line.includes('GUI smoke export copy audit:')
+        || line.includes('GUI smoke settings search:') || line.includes('GUI smoke model settings:')
         || line.includes('GUI locale stage:') || line.includes('English locale stages:')
         || line.includes('Electron English locale smoke exceeded'));
     if (switchDiagnostics.length) process.stderr.write(switchDiagnostics.join('\n') + '\n');

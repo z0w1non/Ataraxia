@@ -153,7 +153,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   unsubscribeProcessStatus();
   assert.equal(listeners.has('ataraxia:models:koboldcpp-status-changed'), false);
   await bridge.diagnostics.openLogDirectory();
-  await bridge.models.selectKoboldCppModelFile('transcription');
+  await bridge.models.addKoboldCppModelDirectory('transcription');
+  await bridge.models.removeKoboldCppModelDirectory('embedding', 'C:\\models');
   await bridge.models.listKoboldCppModelFiles('main');
   await bridge.models.selectInstalledKoboldCppModelFile('main', 'C:\\models\\model.gguf');
   await bridge.media.pickAttachments('Research', 'session-a');
@@ -334,7 +335,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:models:stop-koboldcpp'],
     ['ataraxia:models:koboldcpp-status'],
     ['ataraxia:diagnostics:open-log-directory'],
-    ['ataraxia:models:select-koboldcpp-model-file', 'transcription'],
+    ['ataraxia:models:add-koboldcpp-model-directory', 'transcription'],
+    ['ataraxia:models:remove-koboldcpp-model-directory', 'embedding', 'C:\\models'],
     ['ataraxia:models:list-koboldcpp-model-files', 'main'],
     ['ataraxia:models:select-installed-koboldcpp-model-file', 'main', 'C:\\models\\model.gguf'],
     ['ataraxia:conversation:pick-attachments', 'Research', 'session-a'],
@@ -398,7 +400,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:agent-profiles:set-project', 'Research', 'writer'],
     ['ataraxia:agent-profiles:resolve', 'Research', 'session-a'],
   ]);
-  assert.equal(Object.keys(bridge).join(','), 'projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
+  assert.equal(Object.keys(bridge).join(','), 'roleplay,projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
   assert.deepEqual(Object.keys(bridge.ragSettings), ['workspaceIndex', 'get', 'getIndexStatus', 'setProject', 'setSession']);
   await bridge.ragSettings.get('Research', 'session-a');
   await bridge.ragSettings.getIndexStatus('Research', 'session-a', true);
@@ -417,7 +419,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.responseRefinements), ['get', 'set']);
   assert.equal(await bridge.responseRefinements.get('Research'), 'Research');
   assert.equal(await bridge.responseRefinements.set('Research', []), 'Research');
-  assert.deepEqual(Object.keys(bridge.configuration), ['get', 'set', 'reset']);
+  assert.deepEqual(Object.keys(bridge.configuration), ['get', 'set', 'reset', 'openDataDirectory']);
   assert.deepEqual(Object.keys(bridge.diagnostics), ['openLogDirectory']);
   assert.deepEqual(Object.keys(bridge.promptAutocomplete), ['suggest', 'cancel']);
   assert.deepEqual(Object.keys(bridge.followUpSuggestions), ['suggest', 'cancel']);
@@ -431,7 +433,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   unsubscribeRepair();
   assert.equal(listeners.has('ataraxia:json-repair:request'), false);
   assert.deepEqual(Object.keys(bridge.agentProfiles), ['list', 'preview', 'save', 'getSessionSelection', 'previewSillyTavernImport', 'previewOpenWebUiSkillsImport', 'saveImport', 'setDefault', 'setSession', 'setProject', 'resolve']);
-  assert.deepEqual(Object.keys(bridge.models), ['selectKoboldCppBuild', 'installKoboldCpp', 'startKoboldCpp', 'stopKoboldCpp', 'getKoboldCppStatus', 'onKoboldCppStatusChanged', 'selectKoboldCppModelFile', 'listKoboldCppModelFiles', 'selectInstalledKoboldCppModelFile', 'getSettings', 'updateSettings', 'createProfile', 'updateProfile', 'deleteProfile', 'testConnection', 'getParameterPresets', 'getSessionParameterPreset', 'setSessionParameterPreset', 'selectParameterPreset', 'createParameterPreset', 'saveParameterPreset', 'renameParameterPreset', 'deleteParameterPreset', 'previewParameterPresetImport', 'saveParameterPresetImport', 'cancelParameterPresetImport']);
+  assert.deepEqual(Object.keys(bridge.models), ['selectKoboldCppBuild', 'installKoboldCpp', 'startKoboldCpp', 'stopKoboldCpp', 'getKoboldCppStatus', 'onKoboldCppStatusChanged', 'addKoboldCppModelDirectory', 'removeKoboldCppModelDirectory', 'listKoboldCppModelFiles', 'selectInstalledKoboldCppModelFile', 'getSettings', 'updateSettings', 'createProfile', 'updateProfile', 'deleteProfile', 'testConnection', 'getParameterPresets', 'getSessionParameterPreset', 'setSessionParameterPreset', 'selectParameterPreset', 'createParameterPreset', 'saveParameterPreset', 'renameParameterPreset', 'deleteParameterPreset', 'previewParameterPresetImport', 'saveParameterPresetImport', 'cancelParameterPresetImport']);
   assert.deepEqual(Object.keys(bridge.mcpServers), ['list', 'update', 'setCredential', 'getCredentialStatus', 'deleteCredential',
     'beginOAuth', 'completeOAuth', 'cancelOAuth', 'getOAuthStatus', 'disconnectOAuth', 'discoverTools', 'discoverResources',
     'readResource', 'discoverPrompts', 'getPrompt', 'callTool', 'cancelToolCall']);
@@ -439,7 +441,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.webResearch), ['getSettings', 'updateSettings', 'search', 'readPage']);
   assert.deepEqual(Object.keys(bridge.media), ['pickAttachments', 'processAttachment', 'pickWorkspaceFile', 'captionImage', 'transcribeAudio']);
   assert.deepEqual(Object.keys(bridge.sessions), ['list', 'getSummary', 'saveSummary', 'generateSummary', 'cancelSummary', 'restorePreviousSummary', 'getBranchNavigation', 'search', 'recent', 'create', 'rename', 'delete', 'branch', 'setTags', 'setStatus', 'setPriority', 'setPinned', 'setArchived', 'setUnread', 'listCheckpoints', 'createCheckpoint', 'restoreCheckpoint', 'deleteCheckpoint', 'getSnapshotStorage', 'cleanupSnapshotOrphans', 'getCommandApprovals', 'updateCommandApprovals']);
-  assert.deepEqual(Object.keys(bridge.conversation), ['onWorkflowProgress', 'get', 'countBodyTokens', 'searchRelated', 'cancelRelatedSearch', 'canContinueReporter', 'exportToClipboard', 'copyCodeBlocks', 'saveToFile', 'importIntoProject', 'completeImport', 'cancelImport', 'addRequest', 'setCandidateFavorite', 'setEntryVisibility', 'setUserQuery', 'selectCandidate', 'listWorkspaceArtifacts', 'readWorkspaceArtifact', 'compareModels', 'cancelModelComparison', 'translateMessage', 'cancelTranslation', 'runWorkflow', 'stopWorkflow', 'previewRefinement', 'acceptRefinement', 'cancelRefinement']);
+  assert.deepEqual(Object.keys(bridge.conversation), ['onWorkflowProgress', 'get', 'countBodyTokens', 'searchRelated', 'cancelRelatedSearch', 'canContinueReporter', 'exportToClipboard', 'copyCodeBlocks', 'saveToFile', 'importIntoProject', 'completeImport', 'cancelImport', 'addRequest', 'setCandidateFavorite', 'setEntryVisibility', 'setUserQuery', 'changeEntry', 'selectCandidate', 'listWorkspaceArtifacts', 'readWorkspaceArtifact', 'compareModels', 'cancelModelComparison', 'translateMessage', 'cancelTranslation', 'runWorkflow', 'stopWorkflow', 'previewRefinement', 'acceptRefinement', 'cancelRefinement']);
   assert.deepEqual(Object.keys(bridge.workspaceReferences), ['pick']);
   assert.deepEqual(Object.keys(bridge.temporaryChat), ['turn', 'cancel']);
   assert.deepEqual(Object.keys(bridge.commands), ['getPolicy', 'updatePolicy']);
@@ -447,13 +449,16 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     'list', 'create', 'rename', 'delete', 'getSettings',
   ]);
   assert.deepEqual(Object.keys(bridge.guiTheme), ['get', 'set', 'getDisplaySettings', 'setDisplaySettings', 'onSystemChanged']);
-  assert.deepEqual(Object.keys(bridge.guiBackground), ['get', 'importImages', 'addFolder', 'removeFolder', 'selectImage']);
+  assert.deepEqual(Object.keys(bridge.roleplay), ['list', 'save', 'remove', 'icon', 'iconSource', 'chooseIcon', 'getSession', 'setSession']);
+  await bridge.roleplay.getSession('Research', 'session-a');
+  assert.deepEqual(calls.at(-1), ['ataraxia:roleplay:getSession', 'Research', 'session-a']);
+  assert.deepEqual(Object.keys(bridge.guiBackground), ['get', 'getThumbnail', 'importImages', 'addFolder', 'removeFolder', 'selectImage']);
   await bridge.guiBackground.selectImage('image-id');
   assert.deepEqual(calls.at(-1), ['ataraxia:gui-background:selectImage', 'image-id']);
   assert.deepEqual(Object.keys(bridge.ui), ['getLocale', 'copyStatus', 'getCoreWorkflowEnabled', 'setCoreWorkflowEnabled', 'onMenuKeyboardShortcuts']);
   assert.deepEqual(Object.keys(bridge.quickRequests), ['get', 'set', 'previewImport', 'getVariables', 'expand']);
   assert.deepEqual(Object.keys(bridge.promptComponents), ['prepareEdit', 'previewImport', 'saveImport']);
-  assert.deepEqual(Object.keys(bridge.promptVersions), ['list', 'save', 'restore']);
+  assert.deepEqual(Object.keys(bridge.promptVersions), ['getCommon', 'setCommon', 'list', 'save', 'restore']);
   assert.deepEqual(Object.keys(bridge.mstyPrompts), ['previewImport', 'saveImport']);
   assert.deepEqual(Object.keys(bridge.knowledgeNotes), ['prepareEdit', 'previewImport', 'saveImport']);
   assert.deepEqual(Object.keys(bridge.personalMemories), ['preview', 'save', 'search', 'formatInsertion']);

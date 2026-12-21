@@ -73,6 +73,19 @@ test('セッション実行はロールの進捗通知を実行基盤へ渡す',
   assert.deepEqual(events.map(({ role, status }) => [role, status]), [['reporter', 'running'], ['reporter', 'complete']]);
 });
 
+test('Core無効時は未命名セッションでも回答ロールだけを実行する', async () => {
+  const calls = [];
+  const { run } = setup(async ({ role }) => {
+    calls.push(role.id);
+    return { result: '回答', role_text: '回答', response_text: '直接回答' };
+  }, { getSessionNamingState: async () => ({ title_generated: false }),
+    setGeneratedSessionTitle: async () => { throw new Error('命名してはいけない'); } });
+  const result = await run({ projectName: 'Research', sessionId: 'session-a', request: '何か話して',
+    config: { core_workflow_enabled: false } });
+  assert.equal(result.response_text, '直接回答');
+  assert.deepEqual(calls, ['reporter']);
+});
+
 test('loads and persists task/state through the Session store across a full Core-to-Reporter run', async () => {
   const observed = [];
   const { run, saves, getData } = setup(async ({ role, onPromptInspectionEvent }) => {
@@ -281,15 +294,17 @@ test('Reporter continuation reaches Completion once after selected history and e
       timestamp: '2026-01-01T00:00:00Z', response_candidates: [{ response_text: 'Hidden answer sentinel' }] },
     { kind: 'assistant_report', body: 'Hidden answer sentinel', included_in_context: false, timestamp: '2026-01-01T00:00:00Z' },
     { kind: 'user_query', body: 'Included earlier question', included_in_context: true,
-      timestamp: '2026-01-01T00:00:01Z', response_candidates: [{ response_text: priorAnswer }] },
-    { kind: 'assistant_report', body: priorAnswer, included_in_context: true, timestamp: '2026-01-01T00:00:02Z' },
+      timestamp: '2026-01-01T00:00:01Z', response_candidates: [{ response_text: 'Earlier answer' }] },
+    { kind: 'assistant_report', body: 'Earlier answer', included_in_context: true, timestamp: '2026-01-01T00:00:02Z' },
     { kind: 'user_query', body: 'Original request', timestamp: '2026-01-01T00:00:03Z', response_candidates: [] },
   ] };
   const { run } = setup(executeRole, { getConversation: async () => structuredClone(conversation) });
   const config = { api_server: 'http://127.0.0.1:5001', generate_path: '/v1/chat/completions',
     model_id: 'synthetic', user_output_language: 'Japanese', json_retry_limit: 0 };
   await run({ projectName: 'Research', sessionId: 'session-a', request: 'Original request', config });
-  conversation.entries.push({ kind: 'user_query', body: 'Continue the last answer', timestamp: '2026-01-01T00:00:04Z', response_candidates: [] });
+  Object.assign(conversation.entries.at(-1), { entry_id: 'original', turn_status: 'completed' });
+  conversation.entries.push({ kind: 'assistant_report', parent_entry_id: 'original', body: priorAnswer, timestamp: '2026-01-01T00:00:04Z' });
+  conversation.entries.push({ kind: 'user_query', body: 'Continue the last answer', turn_status: 'running', timestamp: '2026-01-01T00:00:05Z', response_candidates: [] });
   const continuation = await run({ projectName: 'Research', sessionId: 'session-a', request: 'Continue the last answer',
     continueReporter: true, config });
 

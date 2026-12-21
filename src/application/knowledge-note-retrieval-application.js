@@ -40,7 +40,7 @@ export function createKnowledgeNoteRetrievalApplication({ getCatalog, getConvers
 
   async function getEvidenceForRole({ projectName, sessionId, request } = {}) {
     if (typeof projectName !== 'string' || !projectName.trim() || typeof sessionId !== 'string' || !sessionId.trim()
-        || typeof request !== 'string' || !request.trim() || request.length > 1_048_576) {
+        || typeof request !== 'string' || request.length > 1_048_576) {
       throw Object.assign(new TypeError('Knowledge note retrieval requires a project, session, and bounded request.'), { code: 'KNOWLEDGE_QUERY_INVALID' });
     }
     const [rawCatalog, conversation, metadata] = await Promise.all([

@@ -71,11 +71,11 @@ test('GUI runtime smokeは選択した外部config pathから設定を読み書�
 test('packaged GUI smokeの全子processはGUID所有の合成user-dataを使う', () => {
   assert.match(guiSmoke, /ATARAXIA_PACKAGED_SMOKE:\s*'1'/u,
     'packaged executableへsmoke用user-data rootの利用を明示してください');
-  assert.equal((guiSmoke.match(/\.\.\.packagedSmokeEnvironment/gu) ?? []).length, 7,
+  assert.equal((guiSmoke.match(/\.\.\.packagedSmokeEnvironment/gu) ?? []).length, 8,
     'cold start、設定初期化、通常GUI、非表示locale zoom、locale、diagnostics、workflow diagnosisへ環境を渡してください');
   assert.match(guiSmoke, /spawn\(electronExecutable, \[\.\.\.electronArguments, '--ataraxia-hidden-ui-smoke', '--ataraxia-hidden-locale-zoom'\][\s\S]{0,250}\.\.\.packagedSmokeEnvironment/u);
   assert.match(guiSmoke, /for \(const english of \[false, true\]\)/u);
   assert.match(guiSmoke, /configResetChild = spawn\(electronExecutable, \[\.\.\.electronArguments\.slice\(0, -2\), english \? '--ataraxia-config-reset-english-smoke' : '--ataraxia-config-reset-smoke', '--config', resetConfigPath\]/u);
-  assert.match(guiSmoke, /LOCALAPPDATA: startupFailureLocalAppData/u,
-    'Windows失敗注入processだけは通常ログ先を合成LOCALAPPDATAへ分離してください');
+  assert.match(guiSmoke, /startupFailureChild = spawn\([\s\S]*?\.\.\.packagedSmokeEnvironment/u,
+    '起動失敗の子processにも配布スモークの隔離設定を渡してください');
 });

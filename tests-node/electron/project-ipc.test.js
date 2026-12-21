@@ -86,7 +86,8 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     async updateProfile(value) { modelSettingsCalls.push(['update-profile', value]); return value; },
     async deleteProfile(value) { modelSettingsCalls.push(['delete-profile', value]); return value; },
     async testConnection(value) { modelSettingsCalls.push(['test-connection', value]); return { success: true }; },
-    async selectModelFile(kind) { modelSettingsCalls.push(['select-model-file', kind]); return { status: 'selected', modelFile: 'sample.gguf' }; },
+    async addModelDirectory(kind) { modelSettingsCalls.push(['add-model-directory', kind]); return { status: 'added' }; },
+    async removeModelDirectory(kind, directory) { modelSettingsCalls.push(['remove-model-directory', kind, directory]); return { status: 'removed' }; },
     async listInstalledModelFiles(kind) { modelSettingsCalls.push(['list-model-files', kind]); return []; },
     async selectInstalledModelFile(kind, filePath) { modelSettingsCalls.push(['select-installed-model-file', kind, filePath]); return { status: 'selected', kind }; },
   };
@@ -900,11 +901,13 @@ test('routes list and create only from the trusted main document', async () => {
   assert.deepEqual(await modelHandlers.get('ataraxia:models:update-profile')(modelEvent(), { id: 'local' }), { id: 'local' });
   assert.equal(await modelHandlers.get('ataraxia:models:delete-profile')(modelEvent(), 'local'), 'local');
   assert.deepEqual(await modelHandlers.get('ataraxia:models:test-connection')(modelEvent(), 'local'), { success: true });
-  assert.deepEqual(await modelHandlers.get('ataraxia:models:select-koboldcpp-model-file')(modelEvent(), 'embedding'), { status: 'selected', modelFile: 'sample.gguf' });
-  await assert.rejects(modelHandlers.get('ataraxia:models:select-koboldcpp-model-file')(modelEvent('https://untrusted.test/')));
+  assert.deepEqual(await modelHandlers.get('ataraxia:models:add-koboldcpp-model-directory')(modelEvent(), 'embedding'), { status: 'added' });
+  assert.deepEqual(await modelHandlers.get('ataraxia:models:remove-koboldcpp-model-directory')(modelEvent(), 'embedding', 'C:/models'), { status: 'removed' });
+  await assert.rejects(modelHandlers.get('ataraxia:models:add-koboldcpp-model-directory')(modelEvent('https://untrusted.test/')));
+  await assert.rejects(modelHandlers.get('ataraxia:models:remove-koboldcpp-model-directory')(modelEvent('https://untrusted.test/')));
   assert.deepEqual(modelSettingsCalls.slice(2), [
     ['create-profile', { name: 'new' }], ['update-profile', { id: 'local' }], ['delete-profile', 'local'],
-    ['test-connection', 'local'], ['select-model-file', 'embedding'],
+    ['test-connection', 'local'], ['add-model-directory', 'embedding'], ['remove-model-directory', 'embedding', 'C:/models'],
   ]);
 
   assert.deepEqual(await handlers.get('ataraxia:projects:list')(event()), ['Sample']);

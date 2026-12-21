@@ -1,4 +1,14 @@
 import test from 'node:test';
+import { resolveTooltipPlacement } from '../../src/electron/tooltip-placement.js';
+
+test('ツールチップは行全体を避け、画面内に収まる位置を選ぶ', () => {
+  const row = { left: 20, right: 300, top: 100, bottom: 135 };
+  const placement = resolveTooltipPlacement(row, { width: 180, height: 40 }, { width: 360, height: 250 });
+  assert.ok(placement && placement.top >= row.bottom);
+  assert.ok(placement.left >= 0 && placement.left + 180 <= 360);
+  assert.equal(resolveTooltipPlacement({ left: 0, top: 0, right: 360, bottom: 250 },
+    { width: 180, height: 40 }, { width: 360, height: 250 }), null);
+});
 import assert from 'node:assert/strict';
 import { initializeTooltipLayer } from '../../src/electron/tooltip-layer.js';
 
@@ -15,8 +25,27 @@ function element(tagName = 'DIV') {
     },
     getBoundingClientRect() { return { left: 100, right: 120, top: 80, width: 40, height: 20 }; },
     showPopover() { this.open = true; }, hidePopover() { this.open = false; },
-    matches(selector) { return selector === ':popover-open' && this.open === true; } };
+    matches(selector) { return (selector === ':popover-open' && this.open === true) || selector === ':focus-visible'; } };
 }
+
+test('クリック後のフォーカスでツールチップが残らず、再ホバーで表示される', () => {
+  const layer = element(), button = element('BUTTON'), listeners = new Map();
+  const document = { body: element(), querySelector: () => layer, querySelectorAll: () => [],
+    createElement: (tag) => element(tag.toUpperCase()), addEventListener: (name, handler) => listeners.set(name, handler) };
+  button.setAttribute('data-tooltip', '起動');
+  button.closest = (selector) => selector.startsWith('[data-tooltip]') ? button : layer;
+  initializeTooltipLayer(document, { innerWidth: 800, innerHeight: 600, addEventListener() {} });
+  const tooltip = layer.children[0], event = { target: button, clientX: 200, clientY: 100 };
+  listeners.get('pointerover')(event);
+  assert.equal(tooltip.hidden, false);
+  listeners.get('pointerdown')(event);
+  listeners.get('focusin')(event);
+  assert.equal(tooltip.hidden, true);
+  listeners.get('pointerout')({ ...event, relatedTarget: null });
+  assert.equal(tooltip.hidden, true);
+  listeners.get('pointerover')(event);
+  assert.equal(tooltip.hidden, false);
+});
 
 test('ダイアログの初期フォーカスでは表示せず、再フォーカスとホバーでは表示する', () => {
   const layer = element(), dialog = element(), button = element('BUTTON'), listeners = new Map();

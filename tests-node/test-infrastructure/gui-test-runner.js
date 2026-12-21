@@ -1,4 +1,22 @@
 import { performance } from 'node:perf_hooks';
+import { buildModuleImporters, findDependentPaths, findUnboundedRuntimeImports } from './changed-module-dependencies.js';
+
+export function parseGuiTestArguments(args = []) {
+  const result = { changed: false, paths: [], prioritize: false };
+  if (!Array.isArray(args)) throw new TypeError('GUI検証の引数が不正です。');
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === '--changed' && !result.changed) result.changed = true;
+    else if (arg === '--prioritize' && !result.prioritize) result.prioritize = true;
+    else if (arg === '--changed-path') {
+      const file = args[++index];
+      if (typeof file !== 'string' || !file || file.startsWith('-')) throw new TypeError('変更パスが不正です。');
+      result.changed = true;
+      result.paths.push(file);
+    } else throw new TypeError('GUI検証の引数が不正です。');
+  }
+  return result;
+}
 
 export function orderGuiSuitesForFeedback(ids, records, environment) {
   if (!Array.isArray(ids)) throw new TypeError('GUI suite一覧が不正です。');
@@ -18,6 +36,39 @@ export function orderGuiSuitesForFeedback(ids, records, environment) {
   return [...ids].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0));
 }
 
+// 判定対象の候補を絞り、実際の逆依存を確認してからGUI省略を決める。
+function isNonGuiCodeCandidate(file) {
+  return typeof file === 'string'
+    && !/(?:^|[-/.])(?:gui|ui|electron|desktop|sandbox)(?:[-/.]|$)/iu.test(file)
+    && (/^src\/domain\/[\w-]+\.js$/u.test(file)
+      || /^tests-node\/domain\/[\w-]+\.test\.js$/u.test(file)
+      || /^scripts\/(?:development|evaluate|measure|aggregate|find-development|replay)-[\w-]+\.js$/u.test(file)
+        && !/(?:^|[-/.])(?:test|validation)(?:[-/.]|$)/iu.test(file));
+}
+
+export function selectGuiChangeImpact(changedPaths, { deletedPaths = [], sources = null } = {}) {
+  if (!Array.isArray(changedPaths) || !changedPaths.length || !Array.isArray(deletedPaths) || deletedPaths.length) {
+    return { kind: 'unknown' };
+  }
+  const isNonGui = (file) => isNonGuiCodeCandidate(file) || typeof file === 'string'
+    && /^(?:docs\/(?:[\w-]+\/)*[\w-]+|tests\/README|README)\.md$/u.test(file);
+  if (!changedPaths.every(isNonGui)) return { kind: 'unknown' };
+  const code = changedPaths.filter(isNonGuiCodeCandidate);
+  if (code.length) {
+    if (!(sources instanceof Map) || code.some((file) => !sources.has(file))
+        || findUnboundedRuntimeImports(sources).some((file) => file.startsWith('src/'))) return { kind: 'unknown' };
+    // Domain同士の連鎖も追い、製品の他の層へ到達した変更は省略しない。
+    const importers = buildModuleImporters({ sources, changedPaths: code });
+    for (const file of code) {
+      const dependents = findDependentPaths({ changedPaths: [file], importers });
+      if ([...dependents].some((dependent) =>
+        (dependent.startsWith('src/') && !(file.startsWith('src/domain/') && isNonGuiCodeCandidate(dependent)))
+        || /^tests-node\/(?:electron\/|.*(?:gui|ui)-)/iu.test(dependent))) return { kind: 'unknown' };
+    }
+  }
+  return { kind: 'none' };
+}
+
 export function selectGuiSmokeFeatures(changedPaths, { deletedPaths = [] } = {}) {
   const rules = {
     'src/electron/model-parameter-fields.js': 'settings',
@@ -34,21 +85,33 @@ export function selectGuiSmokeFeatures(changedPaths, { deletedPaths = [] } = {})
     changedPaths.some((file) => rules[file] === feature));
 }
 
-export function runGuiTestCommands(suiteIds, run, { now = () => performance.now(), onMeasurement = () => {}, features = null } = {}) {
+export function runGuiTestCommands(suiteIds, run, { now = () => performance.now(), onMeasurement = () => {}, features = null, combined = false, changedPaths = [], impact = 'unknown' } = {}) {
+  if (impact === 'none') return 0;
   function measure(stage, args) {
     const start = now();
-    try { return run(args); }
-    finally { onMeasurement({ stage, elapsed_ms: Math.round(now() - start) }); }
+    let result;
+    let thrown;
+    try { result = run(args); return result; }
+    catch (error) { thrown = error; throw error; }
+    finally {
+      const exitCode = Number.isSafeInteger(result?.status) ? result.status : null;
+      const error = thrown ?? result?.error;
+      const outcome = error?.code === 'ETIMEDOUT' ? 'timeout' : error ? 'unavailable'
+        : exitCode === 0 ? 'passed' : exitCode === null ? 'unavailable' : 'failed';
+      onMeasurement({ stage, elapsed_ms: Math.round(now() - start), exit_code: exitCode, outcome });
+    }
   }
   let exitCode = 0;
   try {
+    const focused = Boolean(features?.length && changedPaths.length);
     const commands = [
-      ...suiteIds.map((id) => ['tests-node/run-test-and-prune.js', '--suite', id, '--partition', 'regular', '--defer-prune']),
+      ...(focused ? [['tests-node/run-test-and-prune.js', ...changedPaths.flatMap((file) => ['--changed-path', file]), '--defer-prune']]
+        : (combined && suiteIds.length ? ['gui-combined'] : suiteIds).map((id) => ['tests-node/run-test-and-prune.js', '--suite', id, '--partition', 'regular', '--defer-prune'])),
       ...(features?.length ? features.map((feature) => ['tests-node/run-electron-hidden-ui-smoke.js', feature])
         : [['tests-node/run-electron-hidden-ui-smoke.js']]),
     ];
     for (const args of commands) {
-      const stage = args[0].includes('run-test-and-prune') ? args[2] : 'hidden-ui';
+      const stage = args[0].includes('run-test-and-prune') ? args[1] === '--suite' ? args[2] : 'changed-node' : 'hidden-ui';
       const result = measure(stage, args);
       if (result.error) throw result.error;
       if (result.status !== 0) {

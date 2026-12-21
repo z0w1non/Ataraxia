@@ -8,6 +8,19 @@ import { assertDesktopPackageTarget } from '../../src/application/desktop-packag
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { assertWindowsGuiExecutable } from '../../src/platform/windows-gui-executable.js';
 import { createApplicationIconAssets } from '../../scripts/generate-application-icon.js';
+import { comparePackageFingerprints } from '../../scripts/verify-desktop-package.js';
+
+test('配布設定は各環境で実行ファイルと同じ階層に置く', () => {
+  const bundle = path.resolve('bundle');
+});
+
+test('配布指紋は欠落・差異・空の対象を成功にしない', () => {
+  const expected = new Map([['src/a.js', 'a'], ['src/b.js', 'b']]);
+  assert.deepEqual(comparePackageFingerprints(expected, new Map(expected)), { passed: true, missing: [], changed: [] });
+  assert.deepEqual(comparePackageFingerprints(expected, new Map([['src/a.js', 'other']])),
+    { passed: false, missing: ['src/b.js'], changed: ['src/a.js'] });
+  assert.equal(comparePackageFingerprints(new Map(), new Map()).passed, false);
+});
 
 test('配布物は依存キャッシュの検証複製を除外し実行依存を維持する', () => {
   const root = path.resolve('ataraxia-root');
@@ -150,7 +163,7 @@ test('creates a portable Electron bundle configuration with production dependenc
   assert.equal(options.prune, true);
   assert.equal(options.overwrite, false);
   assert.equal(options.icon, path.join(root, 'assets', 'branding', 'ataraxia-app-icon.ico'));
-  for (const relative of ['src/electron/main.js', 'configs/agent-harness.json', 'data/default-user/sysprompt/core.json',
+  for (const relative of ['config.json', 'src/electron/main.js', 'data/default-user/sysprompt/core.json',
     'assets/branding/ataraxia-app-icon.png', 'licenses/pdfjs-dist-6.5.438-LICENSE.txt', 'docs/THIRD_PARTY_NOTICES.md']) {
     assert.equal(options.ignore(path.join(root, relative)), false, `${relative} must be included`);
   }

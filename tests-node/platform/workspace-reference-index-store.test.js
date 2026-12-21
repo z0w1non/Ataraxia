@@ -19,13 +19,14 @@ test('stores indexes only in the validated session directory and refuses linked 
   const directories = new Set([root, project, sessions, session]);
   const writes = [];
   const data = new Map();
+  const signals = [];
   let linked;
   const fileSystem = {
     inspectPath: async (path) => directories.has(path) ? { isDirectory: true, isSymbolicLink: path === linked }
       : data.has(path) ? { isFile: true, isSymbolicLink: path === linked } : null,
     listDirectories: async () => [{ name: 'Project', isDirectory: true, isSymbolicLink: false }],
     readBytes: async (path) => data.get(path),
-    writeBytesAtomically: async (path, bytes) => { writes.push(path); data.set(path, bytes); },
+    writeBytesAtomically: async (path, bytes, { signal } = {}) => { signals.push(signal); writes.push(path); data.set(path, bytes); },
   };
   const store = createWorkspaceReferenceIndexStore({ root, paths, fileSystem });
   const key = { projectName: 'Project', sessionId: 'session-a' };
@@ -44,6 +45,12 @@ test('stores indexes only in the validated session directory and refuses linked 
   await conversations.write(key, { version: 1 });
   assert.equal(writes[1], paths.resolveSessionFilePath(session, 'conversation-reference-index.json'));
   assert.deepEqual(await conversations.read(key), { version: 1 });
+  const controller = new AbortController();
+  await conversations.write(key, { version: 2 }, { signal: controller.signal });
+  assert.equal(signals[2], controller.signal);
+  controller.abort();
+  await assert.rejects(conversations.write(key, { version: 3 }, { signal: controller.signal }), { name: 'AbortError' });
+  assert.equal(writes.length, 3);
   linked = writes[1];
   await assert.rejects(conversations.write(key, {}), /unsafe/iu);
 });

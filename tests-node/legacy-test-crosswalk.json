@@ -3998,7 +3998,7 @@
         },
         {
           "path": "tests-node/electron/conversation-rendering.test.js",
-          "title": "候補ごとの生成時間は選択中の回答候補だけに表示し、切替時に追従する"
+          "title": "回答の時刻行には選択中候補の生成時間を時刻の後に表示する"
         }
       ]
     },

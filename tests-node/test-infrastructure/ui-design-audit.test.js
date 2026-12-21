@@ -3,6 +3,24 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { evaluateUiDesignAudit, evaluateUiSurfaceAudit, inspectUiStyleContracts, UI_DESIGN_RULES, UI_AUDIT_SURFACES, UI_RULE_OBSERVATIONS, computeUiSourceFingerprint, parseUiAuditArguments } from '../../scripts/audit-ui-design.js';
 
+test('共有CSSの合成変異を代表規則と全規則の両方で検出する', async () => {
+  const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+  const baseline = inspectUiStyleContracts(css);
+  assert.ok(baseline.every((entry) => entry.passed));
+  const mutations = [
+    ['icon-button-border', 'button.ui-button.icon-button { border: 2px solid red; }'],
+    ['settings-search-sticky', '#settings-search-area { position: static; top: 0; }'],
+    ['project-row-hover', '.sidebar-list-row:is(:hover, :focus-within) { background: red; }'],
+    ['project-actions-visibility', '.project-row .project-actions-trigger { opacity: 1; }'],
+    ['stable-state-layout', '.synthetic-row:hover { padding: 8px; }'],
+  ];
+  for (const [rule, declaration] of mutations) {
+    const checks = inspectUiStyleContracts(css + '\n' + declaration);
+    assert.equal(checks.find((entry) => entry.rule === rule)?.passed, false, rule);
+    assert.equal(checks.some((entry) => !entry.passed), true, rule);
+  }
+});
+
 test('ホバーとフォーカスで配置を変えるCSS宣言を検出する', () => {
   const check = (css) => inspectUiStyleContracts(css).find((item) => item.rule === 'stable-state-layout').passed;
   assert.equal(check('.row:hover { background: red; }'), true);
@@ -120,8 +138,8 @@ test('UI監査は共有CSSのアイコン枠と設定検索の固定領域を検
   const css = 'button.ui-button.icon-button { border: 0; padding: 0; } #settings-search-area { position: sticky; top: 0; }'
     + ' #conversation-panel button.ui-button.icon-button:not(:hover):not(:active) { background: transparent; }'
     + ' #conversation-panel button.ui-button.icon-button:not(:hover):not(:active):not(:disabled) { color: var(--primary-text); }'
-    + ' .project-row:hover { background: var(--icon-hover); } .project-row .project-accordion-trigger:hover { background: transparent; }'
-    + ' .project-row .project-actions-trigger { opacity: 0; } .project-row:hover .project-actions-trigger { opacity: 1; }'
+    + ' .sidebar-list-row:is(:hover, :focus-within) { background: var(--icon-hover); } .project-row .project-accordion-trigger:hover { background: transparent; }'
+    + ' .project-row .project-actions-trigger { opacity: 0; } .project-row:is(:hover, :focus-within) :is(.project-quick-create-session, .project-actions-trigger) { opacity: 1; }'
     + ' textarea.ui-textarea { background: var(--drawer); color: var(--primary-text); }';
   assert.deepEqual(inspectUiStyleContracts(css).filter((check) => !check.passed), []);
   assert.deepEqual(inspectUiStyleContracts(css.replace('sticky', 'static'))

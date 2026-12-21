@@ -152,7 +152,7 @@ function normalizeJsonl(records, maximumMessages, createId, now) {
   for (const record of records.slice(1)) {
     if (record === null || typeof record !== 'object' || Array.isArray(record)) throw invalid('CONVERSATION_IMPORT_INVALID', 'Conversation JSONL contains a malformed record.');
     if (entryKinds.has(record.record_type)) sourceEntries.push({ ...record, kind: record.record_type });
-    else if (record.record_type === 'role_result' && record.role === 'reporter'
+    else if (record.record_type === 'role_result' && ['reporter', 'charactor'].includes(record.role)
         && typeof record.result?.response_text === 'string' && record.result.response_text.trim()) {
       const alreadyPresent = sourceEntries.some((entry) => entry.kind === 'assistant_report'
         && entry.body === record.result.response_text && entry.timestamp === record.timestamp);

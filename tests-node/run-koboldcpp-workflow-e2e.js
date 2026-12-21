@@ -168,7 +168,7 @@ async function writeArtifact(outputPath, artifact) {
 }
 
 async function createSettings({ executable, model, port, options, startupParameters }) {
-  const settings = parseJson(await readFile(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8'), 'Application config').koboldcpp;
+  const settings = parseJson(await readFile(path.join(repositoryRoot, 'config.json'), 'utf8'), 'Application config').koboldcpp;
   settings.server.host = '127.0.0.1';
   settings.server.port = port;
   settings.server.model_id = 'ataraxia-live-workflow-e2e';
@@ -260,7 +260,6 @@ async function main() {
   let port;
   let koboldCppVersion = '';
   let settings;
-  let workflowSettingsPath;
   let configPath;
   let applicationConfig;
   try {
@@ -272,22 +271,13 @@ async function main() {
     port = requestedPort ?? await choosePort();
     settings = await createSettings({ executable, model, port, options, startupParameters });
     if (commandScenario) settings = commandScenarioSettings(settings);
-    workflowSettingsPath = path.join(userDataRoot, 'workflow-settings.json');
     configPath = path.join(userDataRoot, 'config.json');
     await mkdir(userDataRoot, { recursive: true });
-    await writeFile(workflowSettingsPath, await readFile(path.join(repositoryRoot, 'configs', 'workflow-settings.json')),
-      { flag: 'wx' });
-    let harnessPath = path.join(repositoryRoot, 'configs', 'agent-harness.json');
-    if (commandScenario) {
-      const harness = parseJson(await readFile(harnessPath, 'utf8'), 'Harness settings');
-      harness.allowed_commands = commandScenario.policy.allowed_commands;
-      harnessPath = path.join(userDataRoot, 'command-scenario-harness.json');
-      await writeFile(harnessPath, `${JSON.stringify(harness, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
-    }
+    const defaults = parseJson(await readFile(path.join(repositoryRoot, 'config.json'), 'utf8'), 'Application config');
+    if (commandScenario) defaults.agent_harness.allowed_commands = commandScenario.policy.allowed_commands;
     applicationConfig = {
-      ...parseJson(await readFile(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8'), 'Application config'),
+      ...defaults,
       api_type: 'koboldcpp', koboldcpp: settings,
-      workflow_settings_path: workflowSettingsPath, agent_harness_path: harnessPath,
       project_name: projectName, resources_user: 'default-user',
       json_retry_limit: options.retryLimit, context_compression: { enabled: false }, llm_input_format: 'json',
       json_pretty: true, json_indent: 2, interface_language: 'Japanese', user_output_language: 'Japanese',
@@ -340,7 +330,9 @@ async function main() {
   let currentCoreCapture;
   let currentPromptAudit;
   let currentCompletionMetadata;
+  let currentCompletionPortCalls;
   const sendCompletion = async (config, request, context) => {
+    if (Number.isSafeInteger(currentCompletionPortCalls)) currentCompletionPortCalls++;
     const name = request.response_format?.json_schema?.name ?? '';
     if (diagnosticSessionId) {
       beforeCompletion = await runtime.sessionExecutionStore.getExecutionData(projectName, diagnosticSessionId);
@@ -414,6 +406,7 @@ async function main() {
       currentCoreCapture = { roles: [] };
       currentPromptAudit = [];
       currentCompletionMetadata = [];
+      currentCompletionPortCalls = 0;
       const started = Date.now();
       let workflow;
       let errorCode;
@@ -528,13 +521,14 @@ async function main() {
         workflowComplete: workflow?.complete === true, responseText, answerValid, elapsedMs,
         validationRejections: validationRejections.slice(rejectionOffset),
         ...(currentPromptAudit.length ? { promptAudit: currentPromptAudit } : {}),
-        completionMetadata: currentCompletionMetadata,
+        completionMetadata: currentCompletionMetadata, completionPortCalls: currentCompletionPortCalls,
         roleResults, workspaceArtifacts, ...(scenarioEvidence ? { scenarioEvidence } : {}),
         ...(errorCode ? { errorCode } : {}), ...(patchFailure ? { patchFailure } : {}) };
       runs.push(run);
       currentCoreCapture = null;
       currentPromptAudit = null;
       currentCompletionMetadata = null;
+      currentCompletionPortCalls = null;
       return run;
     };
     for (const item of selectedCases) {

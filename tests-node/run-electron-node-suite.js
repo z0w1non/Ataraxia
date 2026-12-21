@@ -12,6 +12,7 @@ import { selectElectronNodeTests, parseElectronNodeSelectionArguments } from './
 import { createSmokeChildRunner } from './smoke-child-runner.js';
 import { summarizeTapFailures } from './tap-failure-summary.js';
 import { createNodeTestExecutionEnvironment } from './node-test-execution-partitions.js';
+import { createTestUserDataEnvironment } from './test-infrastructure/test-user-data-environment.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const testsRoot = path.join(repositoryRoot, 'tests-node');
@@ -24,7 +25,12 @@ const PRUNE_TIMEOUT_MS = 2_500;
 const BATCH_SIZE = 40;
 const runChild = createSmokeChildRunner();
 const batchResults = [];
-const electronTestEnvironment = { ...createNodeTestExecutionEnvironment(process.env, 'regular'), ELECTRON_RUN_AS_NODE: '1' };
+const testUserData = createTestUserDataEnvironment(repositoryRoot);
+process.once('exit', () => {
+  try { testUserData.cleanup(); }
+  catch (error) { process.exitCode = 1; process.stderr.write(`テスト領域を清掃できませんでした ${testUserData.root}: ${error.message}\n`); }
+});
+const electronTestEnvironment = { ...createNodeTestExecutionEnvironment(testUserData.env, 'regular'), ELECTRON_RUN_AS_NODE: '1' };
 
 async function runCaptured(executable, args, options) {
   const stdout = [];

@@ -1,3 +1,4 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -46,7 +47,7 @@ test('command policy Domain has no worker runtime dependency and requires an inj
 });
 
 test('default project test command runs the Node suite without a PowerShell dependency', async () => {
-  const configuration = JSON.parse(await readFile(new URL('../../configs/agent-harness.json', import.meta.url), 'utf8'));
+  const configuration = JSON.parse(await readConfigurationSection('agent_harness'));
   const rule = validateCommandPolicy(configuration).allowed_commands.find(({ id }) => id === 'run_project_tests');
   assert.deepEqual(rule, { id: 'run_project_tests', executable: 'node',
     arguments_regex: '^tests-node/run-test-and-prune\\.js$', timeout_seconds: 120 });

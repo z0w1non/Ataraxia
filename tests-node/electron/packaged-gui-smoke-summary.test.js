@@ -228,7 +228,7 @@ test('packaged GUI smoke rejects a missing startup-failure log or nonzero exit r
     { startupFailureLogPath: null },
   ]) {
     assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify({ ...guiSummary, ...mutation })}`),
-      /LOCALAPPDATA startup failure log path and nonzero process exit evidence/u);
+      /isolated startup failure log path and nonzero process exit evidence/u);
   }
 });
 
@@ -429,11 +429,17 @@ test('packaged GUI smoke summary requires latest-query regeneration interaction 
     /latest-query conversation regeneration/u);
 });
 
+test('配布GUI検証は最小サイズを超える拡大表示の証拠を拒否する', () => {
+  const summary = structuredClone(guiSummary);
+  summary.layout.samples.find((sample) => sample.name === 'zoom-main-max-conversation-text').viewport = [600, 400];
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(summary)}`), /200 percent layout/u);
+});
+
 test('packaged GUI smoke summary rejects missing measured region geometry', () => {
   const incomplete = structuredClone(guiSummary);
-  incomplete.layout.samples[0].regions.primaryView = undefined;
+  incomplete.layout.samples.find((sample) => sample.name === 'minimum').regions.primaryView = undefined;
   assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
-    /layout geometry evidence for regular; observed state: \{"hasViewport":true,"hasProjectSidebar":true,"sidebarRequirementMet":true,"hasPrimaryRegion":false,"hasHorizontalOverflow":true\}/u);
+    /layout geometry evidence for minimum; observed state: \{"hasViewport":true,"hasProjectSidebar":true,"sidebarRequirementMet":true,"hasPrimaryRegion":false,"hasHorizontalOverflow":true\}/u);
 });
 
 test('追加で計測されたダイアログがあっても必須ダイアログ証跡を受け入れる', () => {
@@ -447,29 +453,29 @@ test('追加で計測されたダイアログがあっても必須ダイアロ�
 
 test('settings layout evidence requires the settings panel and confirms the Project sidebar is absent', () => {
   const incomplete = structuredClone(guiSummary);
-  const settings = incomplete.layout.samples.find((sample) => sample.name === 'regular-settings');
+  const settings = incomplete.layout.samples.find((sample) => sample.name === 'minimum-settings');
   settings.regions.projectSidebar = undefined;
   assert.doesNotThrow(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`));
   settings.regions.settingsPanel = undefined;
   assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
-    /layout geometry evidence for regular-settings; observed state: \{"hasViewport":true,"hasProjectSidebar":false,"sidebarRequirementMet":true,"hasPrimaryRegion":false,"hasHorizontalOverflow":true\}/u);
+    /layout geometry evidence for minimum-settings; observed state: \{"hasViewport":true,"hasProjectSidebar":false,"sidebarRequirementMet":true,"hasPrimaryRegion":false,"hasHorizontalOverflow":true\}/u);
 });
 
 test('設定画面ではセッション検索を非表示とし、設定検索だけの寸法を検証する', () => {
   const summary = structuredClone(guiSummary);
-  const settingsSample = summary.layout.searchInputs.samples.find((sample) => sample.name === 'regular-settings');
+  const settingsSample = summary.layout.searchInputs.samples.find((sample) => sample.name === 'minimum-settings');
   settingsSample.searchInputs.session = { visible: false };
   assert.doesNotThrow(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(summary)}`));
   settingsSample.searchInputs.session = measuredSearchField(true, 32, 120, 318);
   assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(summary)}`),
-    /shared search input geometry evidence for regular-settings/u);
+    /shared search input geometry evidence for minimum-settings/u);
 });
 
 test('packaged GUI smoke summary names observed samples when a required view sample is absent', () => {
   const incomplete = structuredClone(guiSummary);
-  incomplete.layout.samples = incomplete.layout.samples.filter((sample) => sample.name !== 'regular-settings');
+  incomplete.layout.samples = incomplete.layout.samples.filter((sample) => sample.name !== 'minimum-settings');
   assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
-    /missing layout geometry evidence for regular-settings; observed samples: regular, minimum, minimum-settings, zoom-main, zoom-main-max-conversation-text, zoom-settings/u);
+    /missing layout geometry evidence for minimum-settings; observed samples:/u);
 });
 
 test('packaged GUI smoke summary rejects dialog control evidence with no measured rectangle', () => {

@@ -1,4 +1,36 @@
+import { createHash } from 'node:crypto';
+
+export function testEvidenceFingerprint(inputs) {
+  if (!Array.isArray(inputs) || inputs.some((entry) => !Array.isArray(entry) || entry.length !== 2
+      || typeof entry[0] !== 'string' || !entry[0] || !(typeof entry[1] === 'string' || Buffer.isBuffer(entry[1])))
+      || new Set(inputs.map(([name]) => name)).size !== inputs.length) throw new TypeError('検証入力が不正です。');
+  const hash = createHash('sha256').update('ataraxia-test-evidence-v1\n');
+  for (const [name, contents] of [...inputs].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    const bytes = Buffer.from(contents);
+    hash.update(JSON.stringify([name, bytes.length])).update('\n').update(bytes);
+  }
+  return hash.digest('hex');
+}
+
 const validDuration = (value) => Number.isFinite(value) && value >= 0;
+
+export function extractGuiOperationTimings(output) {
+  const prefixes = ['ATARAXIA_HIDDEN_UI_RESULT:', 'ATARAXIA_HIDDEN_UI_OPERATIONS:'];
+  for (const line of output.split(/\r?\n/u)) {
+    const prefix = prefixes.find((item) => line.startsWith(item));
+    if (!prefix) continue;
+    try {
+      const data = JSON.parse(line.slice(prefix.length));
+      const entries = Array.isArray(data) ? data : data.operationTimings;
+      if (!Array.isArray(entries)) continue;
+      return entries.filter((entry) => ['ipc-handler', 'accessibility-tree', 'page-capture'].includes(entry?.stage)
+        && Number.isSafeInteger(entry.count) && entry.count > 0 && Number.isSafeInteger(entry.failed)
+        && entry.failed >= 0 && entry.failed <= entry.count && Number.isSafeInteger(entry.elapsed_ms)
+        && entry.elapsed_ms >= 0).map(({ stage, count, failed, elapsed_ms }) => ({ stage, count, failed, elapsed_ms }));
+    } catch { /* 不正な測定値は欠測とする。 */ }
+  }
+  return [];
+}
 
 export function createTestPhaseRecorder(now = () => performance.now()) {
   let previous = now();
@@ -57,6 +89,22 @@ export function extractGuiPerformance(output) {
   return [];
 }
 
+const hoverMenuKinds = ['session-menu', 'session-export', 'session-profile', 'session-preset', 'project-menu', 'other'];
+
+function extractHoverMenuKinds(groups, entry) {
+  if (!groups || typeof groups !== 'object' || Array.isArray(groups)) return null;
+  const result = {};
+  let menus = 0, controls = 0;
+  for (const [kind, group] of Object.entries(groups)) {
+    if (!hoverMenuKinds.includes(kind) || !Number.isSafeInteger(group?.menus) || group.menus < 0
+        || !Number.isSafeInteger(group.controls) || group.controls < 0 || group.missing_controls !== 0) return null;
+    menus += group.menus;
+    controls += group.controls;
+    result[kind] = { menus: group.menus, controls: group.controls };
+  }
+  return menus === entry.visited && controls === entry.measured ? result : null;
+}
+
 export function extractSharedHoverCounts(data) {
   if (!data?.sharedHoverLayouts || typeof data.sharedHoverLayouts !== 'object') return null;
   const counts = {};
@@ -65,7 +113,18 @@ export function extractSharedHoverCounts(data) {
     if (!Number.isSafeInteger(entry?.measured) || entry.measured < 0 || !Array.isArray(entry.changed)
         || typeof entry.restored !== 'boolean') continue;
     counts[view] = { measured: entry.measured, changed: entry.changed.length, restored: entry.restored,
-      visited: Number.isSafeInteger(entry.visited) && entry.visited >= 0 ? entry.visited : null };
+      visited: Number.isSafeInteger(entry.visited) && entry.visited >= 0 ? entry.visited : null,
+      ...(view === 'menus' && entry.byKind ? { by_kind: extractHoverMenuKinds(entry.byKind, entry) } : {}),
+      ...(entry.representative ? { representative: Number.isSafeInteger(entry.representative.selected)
+        && entry.representative.selected >= 0 && entry.representative.selected <= entry.measured
+        && Number.isSafeInteger(entry.representative.missed) && entry.representative.missed >= 0
+        && entry.representative.missed <= entry.changed.length
+        && entry.representative.matched === (entry.representative.missed === 0)
+        ? { selected: entry.representative.selected, missed: entry.representative.missed, matched: entry.representative.matched } : null } : {}),
+      ...(entry.identityCounts ? { identity_counts: Number.isSafeInteger(entry.identityCounts.unique)
+        && entry.identityCounts.unique >= 0 && Number.isSafeInteger(entry.identityCounts.repeated)
+        && entry.identityCounts.repeated >= 0 && entry.identityCounts.unique + entry.identityCounts.repeated === entry.measured
+        ? { unique: entry.identityCounts.unique, repeated: entry.identityCounts.repeated } : null } : {}) };
   }
   return Object.keys(counts).length ? counts : null;
 }

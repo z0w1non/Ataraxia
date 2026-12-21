@@ -8,7 +8,7 @@
 
 ## 設計
 
-- 内蔵プリセットはGit管理する `configs/model-parameter-presets.json` に、個人プリセット・選択状態・内蔵値の上書きは `%LOCALAPPDATA%/Ataraxia/model-parameter-presets.json` に保存する。
+- 内蔵プリセットはGit管理する `config.json の model_parameter_presets` に、個人プリセット・選択状態・内蔵値の上書きは `%LOCALAPPDATA%/Ataraxia/model-parameter-presets.json` に保存する。
 - 初回移行時は既存の共有 `request_parameters` と旧形式プリセットを利用者領域へコピーする。元の共有値は有効設定として維持する。
 - 各プリセットは安定ID、表示名、`request_parameters` を持つ。選択中IDとルートの有効 `request_parameters` を常に同期する。内蔵値の編集も個人ファイル上のoverrideとして保存し、内蔵カタログの変更や削除はしない。
 - GUIで作成、値の保存、名前変更、削除、切替を提供する。最後の1件は削除できない。

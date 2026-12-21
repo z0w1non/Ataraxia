@@ -545,6 +545,45 @@ test('generated Session title rejects invalid text without writing metadata', as
   assert.deepEqual(dependencies.files.get(metadataPath), before);
 });
 
+test('Session名の境界と改行を検証し、拒否時は保存済み名を維持する', async () => {
+  const dependencies = createSessionDependencies();
+  const store = createTestStore(dependencies);
+  const created = await store.createSession('Alpha', 'Boundary');
+  const longest = '名'.repeat(64);
+  assert.equal((await store.renameSession('Alpha', created.id, longest)).title, longest);
+  const before = dependencies.calls.length;
+  for (const invalid of ['', '  ', '名'.repeat(65), 'bad\0name', null]) {
+    await assert.rejects(store.renameSession('Alpha', created.id, invalid), { code: 'SESSION_TITLE_INVALID' });
+  }
+  assert.equal(dependencies.calls.length, before);
+  assert.equal((await store.listSessions('Alpha'))[0].title, longest);
+  assert.equal((await store.renameSession('Alpha', created.id, '  一行目\n 二行目  ')).title, '一行目 二行目');
+});
+
+test('同じSession IDでも分類の保存と実行中の拒否をProjectごとに分離する', async () => {
+  const dependencies = createSessionDependencies();
+  await dependencies.fileSystem.ensureDirectory('/data/projects/Beta');
+  const store = createTestStore(dependencies);
+  const alpha = await store.createSession('Alpha', 'Alpha session');
+  const beta = await store.createSession('Beta', 'Beta session');
+  assert.equal(alpha.id, beta.id);
+
+  const guarded = createTestStore(dependencies, { activeSessionRegistry: new Set([`alpha\0${alpha.id}`]) });
+  const alphaPath = `/data/projects/Alpha/sessions/${alpha.id}/session.json`;
+  const betaPath = `/data/projects/Beta/sessions/${beta.id}/session.json`;
+  const alphaBefore = structuredClone(dependencies.files.get(alphaPath));
+  const writesBefore = dependencies.calls.length;
+  await assert.rejects(guarded.setSessionStatus('Alpha', alpha.id, 'done'), { code: 'SESSION_ACTIVITY_ACTIVE' });
+  assert.equal(dependencies.calls.length, writesBefore);
+  await guarded.setSessionStatus('Beta', beta.id, 'in_progress');
+  await guarded.setSessionPriority('Beta', beta.id, 'high');
+  assert.deepEqual(dependencies.files.get(alphaPath), alphaBefore);
+  assert.equal(dependencies.files.get(betaPath).status, 'in_progress');
+  assert.equal(dependencies.files.get(betaPath).priority, 'high');
+  assert.equal((await guarded.listSessions('Alpha'))[0].title, 'Alpha session');
+  assert.equal((await guarded.listSessions('Beta'))[0].priority, 'high');
+});
+
 test('updates Session tags atomically and preserves unrelated metadata', async () => {
   const dependencies = createSessionDependencies();
   const store = createTestStore(dependencies);

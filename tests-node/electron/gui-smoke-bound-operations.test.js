@@ -54,10 +54,11 @@ test('ショートカットの閉じるボタンを操作して閉じること�
 });
 
 test('設定タブと開閉操作は全ページの表示・選択・復元を要求する', () => {
-  const valid = { generationDisclosureOperated: true, resetCancelledWithoutChanges: true, modelConnectionFields: { editedAndRestored: true, saveFormAssociated: true, savedUnchanged: true }, pages: ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']
+  const valid = { searchBackgroundOpaque: true, generationDisclosureOperated: true, resetCancelledWithoutChanges: true, modelConnectionFields: { editedAndRestored: true, saveFormAssociated: true, savedUnchanged: true }, pages: ['display', 'background', 'roleplay', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']
     .map((page) => ({ page, selected: true, exclusive: true, visible: true, disclosure: true })),
   restored: true, closed: true };
   assert.equal(assessGuiSettingsNavigation(valid), true);
+  assert.equal(assessGuiSettingsNavigation({ ...valid, searchBackgroundOpaque: false }), false);
   assert.equal(assessGuiSettingsNavigation({ ...valid, resetCancelledWithoutChanges: false }), false);
   assert.equal(assessGuiSettingsNavigation({ ...valid, generationDisclosureOperated: false }), false);
   assert.equal(assessGuiSettingsNavigation({ ...valid, modelConnectionFields: { ...valid.modelConnectionFields, savedUnchanged: false } }), false);
@@ -113,7 +114,8 @@ test('配色検査は両テーマ・両画面・入力と文字と選択指標�
 test('配色検査は欠落・低コントラスト・復元失敗を拒否する', () => {
   const view = () => ({ controlCount: 2, visibleTextNodeCount: 3, failures: [], textFailures: [],
     indicatorContrast: { count: 1, failures: [] }, conversationIcons: [
-      { id: 'settings-view-toggle', background: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', hovered: false, active: false }
+      { id: 'settings-view-toggle', background: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', hovered: false, active: false },
+      { id: 'conversation-submit', background: 'rgb(208, 208, 208)', backgroundImage: 'none', hovered: false, active: false }
     ] });
   const states = () => ({ normal: { visible: true, foreground: 'rgb(1, 2, 3)', background: 'rgb(4, 5, 6)', opacity: 1 },
     selected: { visible: true, foreground: 'rgb(7, 8, 9)', background: 'rgb(10, 11, 12)', selected: true },

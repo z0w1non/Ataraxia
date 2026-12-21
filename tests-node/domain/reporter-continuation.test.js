@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { enterReporterContinuation } from '../../src/domain/reporter-continuation.js';
+import { enterReporterContinuation, isReporterContinuationCurrent } from '../../src/domain/reporter-continuation.js';
+
+test('続きを生成できるのは最新の完了回答が実行結果と一致するときだけ', () => {
+  const { state } = inputs();
+  const conversation = { entries: [
+    { entry_id: 'q', kind: 'user_query', turn_status: 'completed' },
+    { parent_entry_id: 'q', kind: 'assistant_report', body: '回答済み' },
+  ] };
+  assert.equal(isReporterContinuationCurrent(conversation, state), true);
+  const changed = structuredClone(conversation);
+  changed.entries[1].body = '編集済み';
+  assert.equal(isReporterContinuationCurrent(changed, state), false);
+  changed.entries.pop();
+  assert.equal(isReporterContinuationCurrent(changed, state), false);
+  conversation.entries.push({ kind: 'user_query' });
+  assert.equal(isReporterContinuationCurrent(conversation, state), false);
+});
 
 function inputs() {
   return {

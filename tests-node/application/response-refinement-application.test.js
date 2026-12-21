@@ -153,3 +153,45 @@ test('discards a generated preview if a new turn changes the source while comple
   }), { code: 'REFINEMENT_SOURCE_STALE' });
   assert.deepEqual(calls, []);
 });
+
+test('保存前の再読取り中に取り消した改訂は保存しない', async () => {
+  let reads = 0, saves = 0, entered, release;
+  const reading = new Promise((resolve) => { entered = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { application } = createHarness({ conversationStore: {
+    async getConversation() {
+      if (++reads === 3) { entered(); await gate; }
+      return structuredClone(conversation);
+    },
+    async addRefinedCandidate() { saves++; return conversation; },
+    async setCandidateSnapshot() {},
+  } });
+  const preview = await application.preview({ projectName: 'Demo', sessionId: 'session-a', entryIndex: 0,
+    requestId: conversation.entries[0].entry_id, requestText: 'Question',
+    sourceCandidateId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', sourceResponse: 'Answer', refinementPrompt: 'Concise' });
+  const accepting = application.accept(preview);
+  await reading;
+  assert.equal(application.cancel(preview), true);
+  release();
+  await assert.rejects(accepting, { code: 'REFINEMENT_PREVIEW_INVALID' });
+  assert.equal(saves, 0);
+});
+
+test('保存開始後の取消は成功と報告せず保存を完了する', async () => {
+  let entered, release;
+  const saving = new Promise((resolve) => { entered = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { application } = createHarness({ conversationStore: {
+    async getConversation() { return structuredClone(conversation); },
+    async addRefinedCandidate() { entered(); await gate; return structuredClone(conversation); },
+  }, captureSnapshot: undefined });
+  const preview = await application.preview({ projectName: 'Demo', sessionId: 'session-a', entryIndex: 0,
+    requestId: conversation.entries[0].entry_id, requestText: 'Question',
+    sourceCandidateId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', sourceResponse: 'Answer', refinementPrompt: 'Concise' });
+  const accepting = application.accept(preview);
+  await saving;
+  assert.equal(application.cancel(preview), false);
+  release();
+  await accepting;
+  assert.equal(application.cancel(preview), false);
+});

@@ -127,14 +127,12 @@ test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナ�
     '生成設定をモデル接続と独立したtabpanelにしてください');
   assert.doesNotMatch(html.match(/<section id="settings-page-model-connection"[\s\S]*?<\/section>/u)?.[0] ?? '',
     /id="model-parameter-editor"/u, '生成parameterをモデル接続panelへ混在させないでください');
-  assert.match(html, /id="model-parameter-stop"[^>]*form="model-settings-form"/u,
-    '生成値の保存を共有model settings formへ関連付けてください');
   assert.match(styles, /#settings-navigation/u);
   assert.ok(html.indexOf('id="settings-search-area"') < html.indexOf('data-settings-content="display"'),
     '検索欄はページ切替対象の外で上部に固定してください');
   assert.doesNotMatch(html, /<label for="settings-search">/u, '検索入力へ重複ラベルを付けないでください');
   assert.doesNotMatch(html, /id="app-title"|id="app-description"/u);
-  const tabIcons = ['dialog-text', 'settings', 'side-chat', 'run-task', 'menu', 'checkbox-checked', 'import', 'search'];
+  const tabIcons = ['dialog-text', 'landscape', 'roleplay', 'settings', 'side-chat', 'run-task', 'menu', 'checkbox-checked', 'import', 'search'];
   const tabs = [...html.matchAll(/<button id="settings-tab-[^"]+"[^>]*>/gu)].map(([tag]) => tag);
   assert.equal(tabs.length, tabIcons.length, '設定タブの一覧を維持してください');
   for (const [index, icon] of tabIcons.entries()) assert.match(tabs[index], new RegExp(`data-icon="${icon}"`, 'u'));
@@ -162,8 +160,8 @@ test('設定検索は固定表示を保ち、下の設定内容を隠す不透�
     '固定検索領域の背後に下の設定内容が透けない面を描画する');
   assert.equal(/#settings-search-area\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*\d+/su.test(styles), true,
     '設定をスクロールしても検索領域を上部に固定する');
-  assert.equal(/\.search-input:has\(>\s*input\.ui-input#settings-search\)\s*\{[^}]*background:\s*transparent;/su.test(styles), true,
-    '設定検索入力の外枠だけ背景を透過する');
+  assert.equal(/\.search-input:has\(>\s*input\.ui-input#settings-search\)\s*\{[^}]*background:\s*var\(--drawer,/su.test(styles), true,
+    '設定検索入力の外枠をテーマの不透明色にする');
   assert.equal(/#settings-search-status,\s*#model-settings-status,\s*#application-config-status\s*\{[^}]*background:\s*transparent;/su.test(styles), true,
     '設定の検索・モデル・全設定状態表示を透過する');
 });
@@ -184,7 +182,6 @@ test('新規プロジェクトはアイコン起点の名前入力ダイアロ�
 });
 
 test('Core workflow設定は全体設定に保存し、プロジェクト右クリックメニューに操作を置く', () => {
-  assert.match(html, /id="core-workflow-enabled"/u);
   assert.match(main, /coreWorkflowPreference:\s*\{/u);
   assert.match(projectIpc, /ataraxia:ui:core-workflow:get/u);
   assert.match(projectIpc, /ataraxia:ui:core-workflow:set/u);

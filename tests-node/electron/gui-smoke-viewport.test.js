@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calibrateSmokeViewport } from '../../src/electron/gui-smoke-viewport.js';
+import { calibrateSmokeViewport, calibrateResponsiveSmokeWidth } from '../../src/electron/gui-smoke-viewport.js';
+
+test('応答境界は整数幅とメディアクエリの両方を満たすまで倍率を調整する', async () => {
+  let zoom = 1;
+  const actual = await calibrateResponsiveSmokeWidth({ targetWidth: 480, initialWidth: 960, expectedMatch: true, narrow: true,
+    setZoom: (value) => { zoom = value; }, settle: async () => {},
+    measure: async () => ({ width: Math.round(960.4 / zoom), matches: 960.4 / zoom <= 480 }) });
+  assert.equal(actual.width, 480);
+  assert.equal(actual.matches, true);
+  assert.ok(zoom > 2);
+});
 
 test('calibrates the measured viewport rather than assuming fixed window chrome dimensions', async () => {
   let bounds = { width: 902, height: 604 };

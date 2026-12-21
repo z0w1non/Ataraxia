@@ -34,6 +34,6 @@ test('作業プロフィール取込dialogはnative focus復元完了後にも�
   assert.match(implementation, /agentProfileImportFocusTarget\s*=\s*trigger/u);
   assert.doesNotMatch(implementation, /focusReturnAdapter|connectDialogFocusReturn|\.dispose\(\)/u,
     'dialogのclose eventが配送される前に一時Adapterを破棄しないでください');
-  assert.match(implementation, /setTimeout\(\(\)\s*=>\s*\{\s*if\s*\(agentProfileImportFocusTarget === trigger\)\s*agentProfileImportFocusTarget\s*=\s*undefined;\s*\},\s*150\)/u,
+  assert.match(implementation, /setTimeout\(\(\)\s*=>\s*\{\s*if\s*\(agentProfileImportFocusRevision === focusRevision\)\s*agentProfileImportFocusTarget\s*=\s*undefined;\s*\},\s*DIALOG_FOCUS_RELEASE_DELAY_MS\)/u,
     'native focus復元後に起点参照を消してください');
 });

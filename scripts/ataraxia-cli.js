@@ -48,7 +48,8 @@ export async function runAtaraxiaCli({ args = process.argv.slice(2), env = proce
   }
   const localeName = resolveInterfaceLocaleName(appConfig.interface_language ?? 'Japanese');
   const [roleContracts, locale] = await Promise.all([
-    readFile(path.join(repositoryRoot, 'configs', 'role-contracts.json'), 'utf8').then((text) => parseJson(text, 'Role contracts')),
+    appConfig.role_contracts ?? readFile(path.join(repositoryRoot, 'config.json'), 'utf8')
+      .then((text) => parseJson(text, 'Application defaults').role_contracts),
     readFile(path.join(repositoryRoot, 'locales', `${localeName}.json`), 'utf8').then((text) => parseJson(text, 'Interface locale')),
   ]);
   const fileSystem = createNodeFileSystemAdapter({ platform });

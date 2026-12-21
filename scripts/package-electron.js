@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
 import { createElectronPackagingOptions } from '../src/platform/electron-packaging.js';
@@ -8,6 +8,7 @@ import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
 import { assertWindowsGuiExecutable } from '../src/platform/windows-gui-executable.js';
 import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
+import { formatPackageTimestamp, packageWithLockedOutputFallback } from '../src/platform/electron-package-fallback.js';
 
 const nodePaths = createNodePathAdapter().pathApi;
 const repositoryRoot = nodePaths.resolve(nodePaths.dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,7 +45,50 @@ try {
   } else if (error?.code !== 'ENOENT') throw error;
 }
 
-const packagedDirectories = await packager(options);
+const packagedDirectories = await packageWithLockedOutputFallback({
+  enabled: explicitPersistentOverwrite,
+  packageStandard: async () => {
+    if (explicitPersistentOverwrite) {
+      const standard = nodePaths.join(outputDirectory, `Ataraxia-${process.platform}-${process.arch}`);
+      for (const name of ['projects', 'data', 'runtime', 'config.json']) {
+        try {
+          await lstat(nodePaths.join(standard, name));
+          throw Object.assign(new Error('Existing package may contain user data.'), { code: 'EBUSY', path: standard });
+        } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      }
+    }
+    return packager(options);
+  },
+  packageSeparate: async (error) => {
+    const baseName = `Ataraxia-${process.platform}-${process.arch}`;
+    const standard = nodePaths.join(outputDirectory, baseName);
+    const relative = typeof error.path === 'string' ? nodePaths.relative(standard, error.path) : '..';
+    if (relative === '..' || relative.startsWith(`..${nodePaths.sep}`) || nodePaths.isAbsolute(relative)) throw error;
+    let destination;
+    const now = new Date();
+    for (let offset = 0; offset < 60; offset++) {
+      const candidate = nodePaths.join(outputDirectory, `${baseName}-${formatPackageTimestamp(new Date(now.getTime() + offset * 1000))}`);
+      try { await lstat(candidate); }
+      catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        destination = candidate;
+        break;
+      }
+    }
+    if (!destination) throw new Error('No unused timestamped package directory is available.');
+    const staging = await mkdtemp(nodePaths.join(outputDirectory, '.package-retry-'));
+    process.stderr.write(`Standard package output is busy. Retrying in ${destination} (staging: ${staging}).\n`);
+    try {
+      const [built] = await packager({ ...options, out: staging, overwrite: false });
+      await rename(built, destination);
+      await rmdir(staging);
+      return [destination];
+    } catch (error) {
+      process.stderr.write(`Package retry failed. Inspect staging directory: ${staging}\n`);
+      throw error;
+    }
+  },
+});
 if (process.platform === 'win32') {
   for (const directory of packagedDirectories) {
     assertWindowsGuiExecutable(await readFile(nodePaths.join(directory, 'Ataraxia.exe')));

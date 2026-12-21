@@ -7,7 +7,7 @@ import { validateJsonRepairSettingsDocument } from '../../src/domain/json-repair
 import { validateModelRequestParameters } from '../../src/application/model-settings-application.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const readTemplate = async (name) => JSON.parse(await readFile(path.join(repositoryRoot, 'configs', name), 'utf8'));
+const readTemplate = async () => JSON.parse(await readFile(path.join(repositoryRoot, 'config.json'), 'utf8'));
 
 test('accepts shipped settings templates while rejecting semantically invalid recovered configuration values', async () => {
   const config = await readTemplate('config.defaults.json');

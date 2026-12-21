@@ -1,4 +1,5 @@
-const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
+const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor']);
+export const isFinalAnswerRole = (id) => id === 'reporter' || id === 'charactor';
 
 export function isWorkflowWorkRoleId(id) {
   return typeof id === 'string' && id.length > 0 && !internalRoleIds.has(id);
@@ -23,23 +24,25 @@ export function getWorkflowStage(workflow, stageId) {
 }
 
 // Coreを使わない依頼は既存の報告者契約で回答する。過去の段階は履歴参照のため保持する。
-export function selectDirectReporterStage(task) {
+export function selectDirectReporterStage(task, finalRole = 'reporter') {
+  if (!isFinalAnswerRole(finalRole)) throw invalid('Invalid final answer role.');
   const updated = structuredClone(task);
   const stages = updated.workflow.stages;
-  const reporter = updated.roles.find((role) => role.id === 'reporter');
+  const reporter = updated.roles.find((role) => role.id === finalRole);
   if (!reporter || typeof reporter.display_name !== 'string' || !reporter.display_name.trim()) {
     throw invalid('Direct reporting requires a Reporter role.');
   }
   const existing = stages.find((stage) => stage.id === 'DirectReport');
-  if (existing && existing.role !== 'reporter') throw invalid('Direct report stage identifier is already in use.');
-  const stage = existing ?? { id: 'DirectReport', role: 'reporter', display_name: reporter.display_name,
+  if (existing && !isFinalAnswerRole(existing.role)) throw invalid('Direct report stage identifier is already in use.');
+  const stage = existing?.role === finalRole ? existing : { id: 'DirectReport', role: finalRole, display_name: reporter.display_name,
     allowed_next_stages: [updated.workflow.terminal_state], default_next: updated.workflow.terminal_state,
     transitions: [{ next: updated.workflow.terminal_state }] };
   updated.workflow.stages = [stage, ...stages.filter((item) => item.id !== stage.id)];
   return updated;
 }
 
-function validateDynamicPlan(task, coreResult, maxWorkflowRoles) {
+function validateDynamicPlan(task, coreResult, maxWorkflowRoles, finalRole) {
+  if (!isFinalAnswerRole(finalRole)) throw invalid('Invalid final answer role.');
   if (!Number.isSafeInteger(maxWorkflowRoles) || maxWorkflowRoles < 1) {
     throw invalid('Workflow settings must define a positive maximum role count.');
   }
@@ -58,7 +61,7 @@ function validateDynamicPlan(task, coreResult, maxWorkflowRoles) {
     .map((role) => role.id));
   const coreStages = task.workflow.stages.filter((stage) => stage?.id === 'Core' && stage.role === 'core');
   if (coreStages.length !== 1) throw invalid('Task must define exactly one reserved Core stage.');
-  const reporters = task.roles.filter((role) => role?.id === 'reporter');
+  const reporters = task.roles.filter((role) => role?.id === finalRole);
   if (reporters.length !== 1 || typeof reporters[0].display_name !== 'string'
       || !reporters[0].display_name.trim()) {
     throw invalid('Required Reporter role definition must provide a display_name.');
@@ -117,11 +120,12 @@ export function installDesignedWorkflow(task, coreResult, {
   maxWorkflowRoles,
   state = null,
   createRequestId,
+  finalRole = 'reporter',
 } = {}) {
   if (typeof createRequestId !== 'function') {
     throw new TypeError('A per-call workflow request ID provider is required.');
   }
-  const { roleSpecs, requestNumber, terminalState } = validateDynamicPlan(task, coreResult, maxWorkflowRoles);
+  const { roleSpecs, requestNumber, terminalState } = validateDynamicPlan(task, coreResult, maxWorkflowRoles, finalRole);
   const requestId = createRequestId();
   if (typeof requestId !== 'string' || !/^[0-9a-f]{32}$/.test(requestId)) {
     throw invalid('Workflow request ID provider must return a 128-bit lowercase hexadecimal ID.');
@@ -140,8 +144,8 @@ export function installDesignedWorkflow(task, coreResult, {
   }
   const nextRoleSpecs = [...roleStages, {
     id: reporterId,
-    role: 'reporter',
-    display_name: task.roles.find((role) => role.id === 'reporter').display_name,
+    role: finalRole,
+    display_name: task.roles.find((role) => role.id === finalRole).display_name,
   }];
   const generatedStages = nextRoleSpecs.map((spec, index) => {
     const next = nextRoleSpecs[index + 1]?.id ?? terminalState;
@@ -187,31 +191,54 @@ export function installDesignedWorkflow(task, coreResult, {
   return updatedTask;
 }
 
+function validateTransitionTarget(workflow, stage, target, requireAllowlist = false) {
+  if (typeof target !== 'string' || ((requireAllowlist || Array.isArray(stage?.allowed_next_stages))
+      && (!Array.isArray(stage.allowed_next_stages) || !stage.allowed_next_stages.includes(target)))) {
+    throw new Error(`Workflow transition from '${stage?.id ?? ''}' is unmatched.`);
+  }
+  const special = [workflow.terminal_state, workflow.waiting_state, workflow.replan_state];
+  if (!special.includes(target) && !getWorkflowStage(workflow, target)) {
+    throw new Error(`Workflow transition from '${stage?.id ?? ''}' targets an unknown stage.`);
+  }
+  return target;
+}
+
+// 実行前に宣言済みの遷移先を確認し、不正な定義による副作用を防ぐ。
+export function assertWorkflowStageTransitions(workflow, stage) {
+  if (!stage) throw invalid('Workflow stage is required for transition validation.');
+  const dynamic = typeof stage.dynamic_transition_field === 'string';
+  if (dynamic && (!Array.isArray(stage.allowed_next_stages) || !stage.allowed_next_stages.length)) {
+    throw invalid(`Workflow transition from '${stage.id}' requires allowed targets.`);
+  }
+  const targets = [
+    ...(Array.isArray(stage.allowed_next_stages) ? stage.allowed_next_stages : []),
+    ...(Array.isArray(stage.transitions) ? stage.transitions.map((transition) => transition?.next) : []),
+    ...(Object.hasOwn(stage, 'default_next') ? [stage.default_next] : []),
+  ];
+  for (const target of targets) validateTransitionTarget(workflow, stage, target, dynamic);
+  if (!isFinalAnswerRole(stage.role) && !dynamic && !targets.length) {
+    throw invalid(`Workflow transition from '${stage.id}' is unmatched.`);
+  }
+}
+
 export function resolveWorkflowTransition(workflow, stage, result) {
   if (typeof stage?.dynamic_transition_field === 'string') {
     const target = result?.[stage.dynamic_transition_field];
-    if (typeof target !== 'string' || !Array.isArray(stage.allowed_next_stages)
-        || !stage.allowed_next_stages.includes(target)) {
-      throw new Error(`Workflow transition from '${stage.id}' is unmatched.`);
-    }
-    const special = [workflow.terminal_state, workflow.waiting_state, workflow.replan_state];
-    if (!special.includes(target) && !getWorkflowStage(workflow, target)) {
-      throw new Error(`Workflow transition from '${stage.id}' targets an unknown stage.`);
-    }
-    return target;
+    return validateTransitionTarget(workflow, stage, target, true);
   }
   for (const transition of Array.isArray(stage?.transitions) ? stage.transitions : []) {
     if (!Object.hasOwn(transition, 'field') || !transition.field) {
-      if (typeof transition.next === 'string') return transition.next;
+      if (typeof transition.next === 'string') return validateTransitionTarget(workflow, stage, transition.next);
       continue;
     }
     const actual = result?.[transition.field];
     const expected = transition.equals;
-    if (typeof actual === 'boolean' && typeof expected === 'boolean' ? actual === expected : String(actual) === String(expected)) {
-      return transition.next;
+    if (result && Object.hasOwn(result, transition.field) && Object.hasOwn(transition, 'equals')
+        && actual === expected) {
+      return validateTransitionTarget(workflow, stage, transition.next);
     }
   }
-  if (typeof stage?.default_next === 'string' && stage.default_next) return stage.default_next;
+  if (typeof stage?.default_next === 'string' && stage.default_next) return validateTransitionTarget(workflow, stage, stage.default_next);
   throw new Error(`Workflow transition from '${stage?.id ?? ''}' is unmatched.`);
 }
 
@@ -220,8 +247,25 @@ export function nextWorkflowState(state, workflow, stage, result) {
   updated.results ??= {};
   updated.results[stage.id] = structuredClone(result);
   if (stage.increment_cycle === true) updated.cycle = Number(updated.cycle ?? 0) + 1;
-  updated.phase = stage.role === 'reporter'
+  updated.phase = isFinalAnswerRole(stage.role)
     ? workflow.terminal_state
     : resolveWorkflowTransition(workflow, stage, result);
   return updated;
+}
+
+// 検証所見が新しく、予算内の場合だけ未実行部分の再計画を許す。
+export function shouldReplanAfterVerification(state, workflow, result) {
+  const limit = workflow?.max_core_replans_per_query ?? 0;
+  const count = state?.core_replans_this_query ?? 0;
+  if (!Number.isSafeInteger(limit) || limit < 0 || !Number.isSafeInteger(count) || count < 0 || count >= limit
+      || result?.verified !== false || result.replan_requested !== true || !Array.isArray(result.findings)
+      || !result.findings.some((item) => typeof item === 'string' && item.trim())
+      || !Array.isArray(result.evidence) || !result.evidence.some((item) => typeof item === 'string' && item.trim())) return false;
+  const findings = JSON.stringify(result.findings.map((item) => String(item).trim()).sort());
+  const history = Array.isArray(state?.history) ? state.history : [];
+  const start = Number.isSafeInteger(state?.core_replan_history_start) && state.core_replan_history_start >= 0
+    ? state.core_replan_history_start : 0;
+  return !history.slice(start).some((entry) => entry?.replan_trigger === true
+    && Array.isArray(entry.result?.findings)
+    && JSON.stringify(entry.result.findings.map((item) => String(item).trim()).sort()) === findings);
 }

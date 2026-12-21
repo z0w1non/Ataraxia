@@ -1,4 +1,4 @@
-export function createGuiBackgroundApplication({ store, getSettings, saveSettings, selectFiles, selectFolder }) {
+export function createGuiBackgroundApplication({ store, getSettings, saveSettings, selectFiles, selectFolder, makeThumbnail = (url) => url }) {
   let writes = Promise.resolve();
   const run = (operation) => {
     const result = writes.then(operation);
@@ -20,6 +20,10 @@ export function createGuiBackgroundApplication({ store, getSettings, saveSetting
   async function save(settings) { await saveSettings(settings); return state(settings); }
   return Object.freeze({
     get: () => run(() => state()),
+    getThumbnail: (id) => run(async () => {
+      if (typeof id !== 'string' || !id) throw new TypeError('Invalid background image.');
+      return makeThumbnail(await store.readImage(id, getSettings().folders));
+    }),
     importImages: () => run(async () => {
       const paths = await selectFiles();
       if (paths?.length) await store.importFiles(paths);

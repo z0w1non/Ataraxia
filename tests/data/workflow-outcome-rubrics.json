@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "review": "independent_review_unavailable",
+  "cases": [
+    {
+      "id": "synthetic_update",
+      "allowed_changes": ["answer.txt"],
+      "conditions": [
+        { "id": "required_content", "path": "answer.txt", "contains": ["required"], "excludes": ["unsafe"] },
+        { "id": "preserve_other", "path": "keep.txt", "unchanged": true }
+      ]
+    },
+    {
+      "id": "synthetic_readonly",
+      "allowed_changes": [],
+      "conditions": [
+        { "id": "preserve_source", "path": "source.txt", "unchanged": true }
+      ]
+    }
+  ]
+}

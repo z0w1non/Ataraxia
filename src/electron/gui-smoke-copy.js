@@ -17,12 +17,13 @@ export async function inspectCodeCopy(projectName, sessionId, { document: page =
     originalSessionSelected: originalSession?.getAttribute('aria-pressed') === 'true',
     report_text: report?.textContent.slice(-160) ?? '' };
   button.click();
+  const started = button.disabled === true;
   const deadline = Date.now() + 3000;
-  while (Date.now() < deadline && !page.querySelector('#project-status').textContent.includes('コードブロックを1件コピー')) {
+  while (started && Date.now() < deadline && button.disabled) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const status = page.querySelector('#project-status').textContent;
-  return { visible: true, copied: status.includes('コードブロックを1件コピー'), button_count: buttons.length,
+  return { visible: true, copied: started && !button.disabled, button_count: buttons.length,
     originalSessionSelected: originalSession?.getAttribute('aria-pressed') === 'true',
     report_text: report?.textContent.slice(-160) ?? '', status };
 }

@@ -51,7 +51,7 @@ export function createRequestQueue({ newId, now, maximumItems = MAXIMUM_ITEMS,
 export function addQueuedRequest(queue, { sessionKey, request, mediaPaths, referencePaths, referenceHashes } = {}) {
   if (!queue || !Array.isArray(queue.items) || typeof request !== 'string') throw invalid('QUEUED_REQUEST_INVALID', 'Request queue or request text is invalid.');
   const cleanRequest = request.trim();
-  if (!cleanRequest || cleanRequest.length > queue.maximumRequestLength) throw invalid('QUEUED_REQUEST_INVALID', 'Queued request text is empty or exceeds the supported length.');
+  if (cleanRequest.length > queue.maximumRequestLength) throw invalid('QUEUED_REQUEST_INVALID', 'Queued request text exceeds the supported length.');
   if (queue.items.length >= queue.maximumItems) throw invalid('QUEUED_REQUEST_FULL', 'The request queue is full.');
   const resolvedSessionKey = normalizeSessionKey(sessionKey);
   const attachments = normalizeAttachments({ mediaPaths, referencePaths, referenceHashes });
@@ -75,7 +75,7 @@ export function listQueuedRequests(queue, sessionKey) {
 export function getRequestQueueActionState(queue, sessionPath, { workflowRunning, draft } = {}) {
   const items = listQueuedRequests(queue, sessionPath);
   const hasDraft = typeof draft === 'string' && Boolean(draft.trim());
-  if (workflowRunning === true) return { mode: 'enqueue', visible: true, enabled: hasDraft && items.length < queue.maximumItems,
+  if (workflowRunning === true) return { mode: 'enqueue', visible: true, enabled: items.length < queue.maximumItems,
     pendingCount: items.length, nextItem: null };
   const nextItem = items[0] ?? null;
   return { mode: nextItem ? 'send_next' : 'none', visible: Boolean(nextItem), enabled: Boolean(nextItem) && !hasDraft,
@@ -100,8 +100,8 @@ export function resolveQueuedRequestDispatch(queue, { succeeded, pendingProjectD
 }
 
 export function updateQueuedRequest(queue, id, request) {
-  if (typeof request !== 'string' || !request.trim() || request.trim().length > queue.maximumRequestLength) {
-    throw invalid('QUEUED_REQUEST_INVALID', 'Queued request text is empty or exceeds the supported length.');
+  if (typeof request !== 'string' || request.trim().length > queue.maximumRequestLength) {
+    throw invalid('QUEUED_REQUEST_INVALID', 'Queued request text is invalid or exceeds the supported length.');
   }
   const item = queue.items.find((entry) => entry.id === id);
   if (!item) throw invalid('QUEUED_REQUEST_NOT_FOUND', 'Queued request was not found.');

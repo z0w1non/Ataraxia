@@ -7,9 +7,12 @@ import {
   setConversationTurnStatus,
   setConversationCandidateFavorite,
   selectImportedConversationCandidate,
+  selectUncapturedConversationCandidate,
   setConversationCandidateSnapshot,
   setConversationEntryVisibility,
   setConversationUserQuery,
+  setConversationAnswer,
+  deleteConversationEntry,
   validateConversation,
 } from '../domain/conversation-model.js';
 import { createRequestTransaction } from './request-transaction.js';
@@ -228,6 +231,17 @@ export function createConversationStore({ root, fileSystem, paths, now, createId
     return result;
   }
 
+  function selectUncapturedCandidate(projectName, sessionId, entryIndex, requestId, candidateId) {
+    const result = mutationQueue.then(async () => {
+      const path = await resolveConversationPath(projectName, sessionId);
+      const updated = selectUncapturedConversationCandidate(await readAt(path), entryIndex, requestId, candidateId);
+      await fileSystem.writeJsonAtomically(path, updated);
+      return updated;
+    });
+    mutationQueue = result.catch(() => undefined);
+    return result;
+  }
+
   function setEntryVisibility(projectName, sessionId, entryIndex, expectedKind, expectedBody, includedInContext) {
     const result = mutationQueue.then(async () => {
       const conversationPath = await resolveConversationPath(projectName, sessionId);
@@ -250,6 +264,25 @@ export function createConversationStore({ root, fileSystem, paths, now, createId
     });
     mutationQueue = result.catch(() => undefined);
     return result;
+  }
+
+  function changeConversationEntry(projectName, sessionId, operation, ...args) {
+    const result = mutationQueue.then(async () => {
+      const conversationPath = await resolveConversationPath(projectName, sessionId);
+      const updated = operation(await readAt(conversationPath), ...args);
+      await fileSystem.writeJsonAtomically(conversationPath, updated);
+      return updated;
+    });
+    mutationQueue = result.catch(() => undefined);
+    return result;
+  }
+
+  function setAnswer(projectName, sessionId, ...args) {
+    return changeConversationEntry(projectName, sessionId, setConversationAnswer, ...args);
+  }
+
+  function deleteEntry(projectName, sessionId, ...args) {
+    return changeConversationEntry(projectName, sessionId, deleteConversationEntry, ...args);
   }
 
   function addAssistantReport(projectName, sessionId, requestId, responseText, workflowResult, generationMetadata) {
@@ -298,5 +331,5 @@ export function createConversationStore({ root, fileSystem, paths, now, createId
   }
 
   return Object.freeze({ getConversation, restoreConversation, addRequest, submitRequest, recoverRequestTransaction, updateTurnStatus, updateRequestStatus,
-    setCandidateFavorite, setCandidateSnapshot, selectImportedCandidate, setEntryVisibility, setUserQuery, addAssistantReport, addRefinedCandidate, addComparedCandidate });
+    setCandidateFavorite, setCandidateSnapshot, selectImportedCandidate, selectUncapturedCandidate, setEntryVisibility, setUserQuery, setAnswer, deleteEntry, addAssistantReport, addRefinedCandidate, addComparedCandidate });
 }

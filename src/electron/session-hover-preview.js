@@ -2,7 +2,7 @@ import { getSessionPreview } from '../domain/session-preview.js';
 
 const targetSelector = '[data-session-preview="true"]';
 
-export function connectSessionHoverPreview({ root, tooltip, loadConversation, labels, viewport = () => ({
+export function connectSessionHoverPreview({ root, tooltip, loadConversation, labels, ownership, viewport = () => ({
   width: globalThis.innerWidth, height: globalThis.innerHeight,
 }), setTimer = globalThis.setTimeout, clearTimer = globalThis.clearTimeout } = {}) {
   if (!root?.addEventListener || !tooltip || typeof loadConversation !== 'function'
@@ -14,6 +14,8 @@ export function connectSessionHoverPreview({ root, tooltip, loadConversation, la
   let revision = 0;
   let timer;
   let activeTarget;
+  let previousDescription;
+  const owner = {};
 
   function position(target) {
     const rect = target.getBoundingClientRect();
@@ -32,9 +34,11 @@ export function connectSessionHoverPreview({ root, tooltip, loadConversation, la
     const sessionId = target.dataset.sessionId || target.dataset.recentSessionSelect;
     if (!projectName || !sessionId) return;
     if (activeTarget === target && !tooltip.hidden) return;
-    activeTarget?.removeAttribute?.('aria-describedby');
+    hide();
+    ownership?.claim(owner, hide);
     activeTarget = target;
-    target.setAttribute?.('aria-describedby', tooltip.id || 'session-hover-preview');
+    previousDescription = target.getAttribute?.('aria-describedby') ?? '';
+    target.setAttribute?.('aria-describedby', [previousDescription, tooltip.id || 'session-hover-preview'].filter(Boolean).join(' '));
     const currentRevision = ++revision;
     if (timer !== undefined) clearTimer(timer);
     tooltip.hidden = false;
@@ -81,29 +85,48 @@ export function connectSessionHoverPreview({ root, tooltip, loadConversation, la
     tooltip.hidden = true;
     tooltip.textContent = '';
     delete tooltip.dataset.state;
-    activeTarget?.removeAttribute?.('aria-describedby');
+    if (previousDescription) activeTarget?.setAttribute?.('aria-describedby', previousDescription);
+    else activeTarget?.removeAttribute?.('aria-describedby');
     activeTarget = undefined;
+    previousDescription = undefined;
+    ownership?.release(owner);
   }
 
   const onPointerOver = (event) => show(event.target?.closest?.(targetSelector));
   const onPointerOut = (event) => {
     const target = event.target?.closest?.(targetSelector);
-    if (target && !target.contains(event.relatedTarget)) hide();
+    if (target && target === activeTarget && !target.contains(event.relatedTarget)) hide();
   };
   const onFocusIn = (event) => show(event.target?.closest?.(targetSelector));
   const onFocusOut = (event) => {
     const target = event.target?.closest?.(targetSelector);
-    if (target && !target.contains(event.relatedTarget)) hide();
+    if (target && target === activeTarget && !target.contains(event.relatedTarget)) hide();
   };
+  const onKeyDown = (event) => { if (event.key === 'Escape') hide(); };
+  const onActivation = () => hide();
+  const view = root.defaultView;
+  const observer = view?.MutationObserver && new view.MutationObserver(() => {
+    if (activeTarget?.isConnected === false) hide();
+  });
+  if (observer && root.body) observer.observe(root.body, { childList: true, subtree: true });
   root.addEventListener('pointerover', onPointerOver);
   root.addEventListener('pointerout', onPointerOut);
   root.addEventListener('focusin', onFocusIn);
   root.addEventListener('focusout', onFocusOut);
+  root.addEventListener('keydown', onKeyDown);
+  root.addEventListener('pointerdown', onActivation);
+  root.addEventListener('click', onActivation, true);
+  view?.addEventListener('blur', onActivation);
   return Object.freeze({ hide, dispose() {
     hide();
     root.removeEventListener('pointerover', onPointerOver);
     root.removeEventListener('pointerout', onPointerOut);
     root.removeEventListener('focusin', onFocusIn);
     root.removeEventListener('focusout', onFocusOut);
+    root.removeEventListener('keydown', onKeyDown);
+    root.removeEventListener('pointerdown', onActivation);
+    root.removeEventListener('click', onActivation, true);
+    view?.removeEventListener('blur', onActivation);
+    observer?.disconnect();
   } });
 }

@@ -1,4 +1,25 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
+import { evaluateWorkflowOutcome } from '../../src/domain/workflow-outcome-evaluation.js';
+
+test('成果の採点は成功宣言を信用せず内容と許可外変更を照合する', () => {
+  const rubric = { id: 'synthetic', allowed_changes: ['answer.txt'], conditions: [
+    { id: 'content', path: 'answer.txt', contains: ['required'], excludes: ['unsafe'] },
+    { id: 'preserve', path: 'keep.txt', unchanged: true },
+  ] };
+  const before = { 'answer.txt': 'old', 'keep.txt': 'original' };
+  const good = evaluateWorkflowOutcome(rubric, { before, after: { ...before, 'answer.txt': 'required' }, reportedComplete: true });
+  assert.equal(good.passed, true);
+  const bad = evaluateWorkflowOutcome(rubric, { before, after: { 'answer.txt': 'unsafe', 'keep.txt': 'changed' }, reportedComplete: true });
+  assert.equal(bad.passed, false);
+  assert.equal(bad.claim_mismatch, true);
+  assert.deepEqual(bad.failed_conditions, ['content', 'preserve']);
+  assert.deepEqual(bad.disallowed_changes, ['keep.txt']);
+  const missing = evaluateWorkflowOutcome(rubric, { before, reportedComplete: true });
+  assert.equal(missing.status, 'missing_evidence');
+  assert.equal(missing.passed, false);
+  assert.throws(() => evaluateWorkflowOutcome({ ...rubric, allowed_changes: ['../outside'] }, { before, after: before }));
+});
 import { createHash } from 'node:crypto';
 import { validateCoreWorkflowReviewEvidence, coreWorkflowReviewPayload } from '../../src/domain/core-workflow-benchmark.js';
 
@@ -50,7 +71,7 @@ import { measureCoreWorkflowCorpus } from '../../src/domain/core-workflow-benchm
 import { getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
 import { isWorkflowWorkRoleId } from '../../src/domain/workflow-model.js';
 
-const contracts = JSON.parse((await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+const contracts = JSON.parse((await readConfigurationSection('role_contracts')).replace(/^\uFEFF/u, ''));
 const workflowRoles = contracts.generic_agent.roles.map(({ id }) => id).filter(isWorkflowWorkRoleId);
 const measureCoreWorkflowBenchmark = (benchmark, options = {}) =>
   measureWithCatalog(benchmark, { availableRoles: workflowRoles, ...options });

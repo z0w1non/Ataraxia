@@ -9,6 +9,12 @@ const normalize = (source) => source.replace(/\r\n/gu, '\n');
 // 実行時の外部状態を参照しないことを確認した検査だけを登録する。
 // 内容が変わった場合は再実行し、再監査するまで再利用しない。
 const audited = Object.freeze({
+  'electron/gui-smoke-contrast-waits.test.js': {
+    count: 1, files: {
+      'tests-node/electron/gui-smoke-contrast-waits.test.js': '3541d75dc9dd6f8ed6ef3244ec9f530bb3eced3329d4edc000b730e8b3e5cb1f',
+      'src/electron/gui-smoke-color-contrast.js': '381b683ef3e9d95c5fe2c1bf6f006bb28e0fbc6e35b6dedf37729be62c77ab73',
+    },
+  },
   'domain/conversation-quote.test.js': {
     count: 4, files: {
       'tests-node/domain/conversation-quote.test.js': '46eeab495be99bec64295bf3fd9d90ac3132668856b08e33f2b05e4695ad3e25',
@@ -37,6 +43,10 @@ export function assessReusableTestResult(entry, key, count) {
   return Boolean(entry && entry.key === key && entry.passed === count && entry.exitCode === 0);
 }
 
+export function allowGuiPureReuse({ requested, suiteId, partition, audit }) {
+  return requested === true && /^gui-[a-z0-9-]+$/u.test(suiteId ?? '') && partition === 'regular' && audit === false;
+}
+
 export function createCaseSelection(changedPaths, rules) {
   if (!Array.isArray(changedPaths) || !changedPaths.length
       || changedPaths.some((file) => !Object.hasOwn(rules, file) || !Array.isArray(rules[file]) || !rules[file].length)) return null;
@@ -60,10 +70,17 @@ export async function prepareCaseSelection({ root, files, changedPaths,
   const file = 'test-infrastructure/gui-test-runner.test.js';
   const rules = {
     'tests-node/test-infrastructure/gui-test-runner.js': [
+      '非GUIと確認できた変更だけElectron検証を省略する',
+      '非GUI登録済みでもGUIから間接参照されれば省略しない',
+      '未登録のDomain・開発用資料・単体テストも依存を確認して分類する',
+      '明示変更パスは作業ツリー全体の変更選択と区別する',
+      'GUIの通常テストを一括実行しても失敗時は非表示検証を開始しない',
+      '監査済み機能の変更では逆依存テストと該当GUIだけを実行する',
       '開発時の逐次実行は比較可能な失敗履歴を優先し欠測時は元の順序を保つ',
       'GUI suiteの証跡整理は成功時に一度だけ実行する',
       'GUI suite失敗時も整理し最初の失敗を返す',
       'GUI実行の段階と整理の時間を個別に通知する',
+      'GUI段階の終了状態と期限切れを本文なしで通知する',
       'GUI機能選択は監査済み変更だけを絞り、共有・不明変更を全件へ広げる',
     ],
     'tests-node/test-infrastructure/node-test-timing-reporter.js': [
@@ -74,15 +91,22 @@ export async function prepareCaseSelection({ root, files, changedPaths,
   if (!titles || !files.includes(file)) return null;
   try {
     const testSource = normalize(await readSource(`tests-node/${file}`));
-    if (digest(testSource) !== '8c3869225ef9e1dc60ea8b8c4a831c8ea74cfa82878b50fa0e2bb27451586101') return null;
+    if (digest(testSource) !== '929e55e7e21ef0a72fb51dfb2cfaa8815e8dbb0a8b6b098c4513629a4d3c40a4') return null;
     for (const [source, expected] of [
-      ['tests-node/test-infrastructure/gui-test-runner.js', ['node:perf_hooks']],
+      ['tests-node/test-infrastructure/gui-test-runner.js', ['node:perf_hooks', './changed-module-dependencies.js']],
       ['tests-node/test-infrastructure/node-test-timing-reporter.js', []],
     ]) {
       const text = await readSource(source);
       if (/\b(?:import\s*\(|require\s*\()/u.test(text)) return null;
       const imports = [...text.matchAll(/\b(?:from\s*|import\s*)['"]([^'"]+)['"]/gu)].map((match) => match[1]);
       if (JSON.stringify(imports) !== JSON.stringify(expected)) return null;
+    }
+    // 逆依存の判定を担う補助モジュールが変わった場合は全ケースを再実行する。
+    for (const [source, expected] of [
+      ['tests-node/test-infrastructure/changed-module-dependencies.js', '8fb91b74bfc94cae81d6c41fe3a679c72c9d44e46c84ac9aa1de8a70bcf20131'],
+      ['tests-node/test-infrastructure/source-dependency-audit.js', 'fd854a6f14f8a3b947f76c2b69b4a4e728ddff7aba9a9c2e4cf3ae8f489bd8b0'],
+    ]) {
+      if (digest(normalize(await readSource(source))) !== expected) return null;
     }
     return { file, titles };
   } catch { return null; }

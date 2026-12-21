@@ -71,12 +71,14 @@ export async function inspectSessionSnapshotRoundTrip(projectName, sessionId) {
       const restoreEntriesMatch = JSON.stringify(restoredConversation.entries) === JSON.stringify(checkpointConversation.entries)
         && beforeCancelConversation.entries.length > checkpointConversation.entries.length;
       const renderedEntries = [...document.querySelectorAll('#conversation-entries > li')];
-      const restoreConversationRendered = renderedEntries.length === restoredConversation.entries.length
-        && restoredConversation.entries.every((entry, index) => {
-          const item = renderedEntries[index];
+      const visibleEntries = restoredConversation.entries.map((entry, index) => ({ entry, index })).filter(({ entry }) =>
+        entry.kind !== 'user_query' || entry.body.trim() || entry.attachments?.length || entry.reference_attachments?.length);
+      const restoreConversationRendered = renderedEntries.length === visibleEntries.length
+        && visibleEntries.every(({ entry, index }) => {
+          const item = renderedEntries.find((element) => element.dataset.entryIndex === String(index));
           if (item?.dataset.entryKind !== entry.kind) return false;
           if (entry.kind === 'user_query' || entry.kind === 'assistant_report') {
-            const body = item.querySelector(':scope > .conversation-quote-source > .conversation-markdown-body[data-quote-primary-body="true"]');
+            const body = item.querySelector('.conversation-quote-source > .conversation-markdown-body[data-quote-primary-body="true"]');
             return Boolean(body) && (!entry.body || body.textContent.trim().length > 0);
           }
           return item.querySelector(':scope > p')?.textContent === entry.body;

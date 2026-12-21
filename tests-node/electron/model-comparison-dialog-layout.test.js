@@ -1,12 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 
 const [html, css, renderer] = await Promise.all([
   readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8'),
   readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8'),
   readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8'),
 ]);
+
+test('接続設定の遅延応答は切替後や新しい比較画面を上書きしない', async () => {
+  const requests = [];
+  let opened = 0, cleared = 0;
+  const context = {
+    selectedSession: { projectName: 'A', id: 'one' }, sessionSelectionRevision: 1,
+    currentConversation: { entries: [{ turn_status: 'completed', entry_id: 'q',
+      response_candidates: [{ id: 'a', response_text: 'answer' }], active_candidate_id: 'a' }] },
+    modelComparisonProfiles: { replaceChildren() { cleared++; }, addEventListener() {} },
+    modelComparisonStatus: {}, modelComparisonDialog: { showModal() { opened++; } },
+    modelComparisonCancel: { focus() {} }, updateModelComparisonSelection() {}, translate: (s) => s,
+    window: { ataraxia: { models: { getSettings: () => new Promise((resolve, reject) => requests.push({ resolve, reject })) } } },
+  };
+  const start = renderer.indexOf('async function openModelComparison(');
+  const end = renderer.indexOf('async function cancelModelComparison(', start);
+  runInNewContext('let modelComparisonOpenRevision = 0, pendingModelComparison;'
+    + renderer.slice(start, end) + '; globalThis.open = openModelComparison;', context);
+  const button = { dataset: { compareModelsEntryIndex: '0' } };
+  const old = context.open(button);
+  context.sessionSelectionRevision++;
+  context.selectedSession = { projectName: 'B', id: 'two' };
+  requests[0].resolve({ connection_profiles: [] });
+  await old;
+  assert.equal(opened, 0);
+  const first = context.open(button), second = context.open(button);
+  requests[2].resolve({ connection_profiles: [] });
+  await second;
+  requests[1].reject(new Error('stale'));
+  await first;
+  assert.equal(opened, 1);
+  assert.equal(context.modelComparisonStatus.textContent, '');
+  assert.equal(cleared, 3);
+});
 
 test('狭いdialogでモデル比較checkboxを縮退させず、全幅のlabelで選べる', () => {
   assert.match(html, /id="model-comparison-profiles"/u);

@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSessionSearchApplication } from '../../src/application/session-search-application.js';
+import { measureSyntheticSessionSearch, measureSyntheticSessionList } from '../../scripts/evaluate-session-search-scale.js';
+
+test('合成一覧測定は取得と親子行の件数を照合する', async () => {
+  const result = await measureSyntheticSessionList(100);
+  assert.equal(result.sessions, 100);
+  assert.equal(result.list_reads, 1);
+  assert.equal(result.rows, 100);
+  assert.equal(result.passed, true);
+  assert.ok(result.elapsed_ms >= 0 && result.heap_end_bytes > 0 && result.rss_end_bytes > 0);
+  await assert.rejects(measureSyntheticSessionList(10001));
+});
+
+test('合成セッション測定は件数と読取回数を照合し不正な規模を拒否する', async () => {
+  const result = await measureSyntheticSessionSearch(10);
+  assert.equal(result.sessions, 10);
+  assert.equal(result.conversation_reads, 10);
+  assert.equal(result.matches, 5);
+  assert.equal(result.passed, true);
+  assert.ok(result.elapsed_ms >= 0 && result.heap_end_bytes > 0);
+  await assert.rejects(measureSyntheticSessionSearch(-1));
+  await assert.rejects(measureSyntheticSessionSearch(10001));
+});
 
 function fixture() {
   const reads = [];
@@ -18,6 +40,25 @@ function fixture() {
   });
   return { app, reads };
 }
+
+test('状態・未読・更新日時の条件は本文取得前に照合し、日時欠測を一致にしない', async () => {
+  const sessions = [
+    { id: 'a', title: 'Plan', status: 'in_progress', unread: true, updated_at: '2026-12-06T12:00:00Z' },
+    { id: 'b', title: 'Plan', status: 'done', unread: true, updated_at: '2026-12-06T12:00:00Z' },
+    { id: 'c', title: 'Plan', status: 'in_progress', unread: false, updated_at: '2026-12-06T12:00:00Z' },
+    { id: 'd', title: 'Plan', status: 'in_progress', unread: true, updated_at: '' },
+    { id: 'e', title: 'Plan', status: 'in_progress', unread: true, updated_at: '2026-12-07T00:00:00Z' },
+  ];
+  const app = createSessionSearchApplication({
+    projectApplication: { listProjects: async () => ['Alpha'] },
+    sessionApplication: { listSessions: async () => sessions },
+    conversationApplication: { getConversation: async () => { throw new Error('本文は取得しない'); } },
+  });
+  const results = await app.search('status:in_progress unread:true updated_after:2026-12-06T00:00:00Z updated_before:2026-12-07T00:00:00Z plan');
+  assert.deepEqual(results.map(({ session }) => session.id), ['a']);
+  assert.deepEqual(await app.search('updated_after:invalid'), []);
+  assert.deepEqual(await app.search('unread:maybe'), []);
+});
 
 test('searches session titles before bodies and avoids body reads for title matches', async () => {
   const { app, reads } = fixture();

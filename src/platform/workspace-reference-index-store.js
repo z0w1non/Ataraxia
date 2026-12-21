@@ -39,11 +39,13 @@ function createSessionReferenceIndexStore({ root, paths, fileSystem } = {}, file
     try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
     catch (error) { if (error instanceof SyntaxError || error instanceof TypeError) return null; throw error; }
   }
-  async function write(key, value) {
+  async function write(key, value, { signal } = {}) {
+    signal?.throwIfAborted();
     const { target } = await resolve(key);
+    signal?.throwIfAborted();
     const bytes = Buffer.from(JSON.stringify(value), 'utf8');
     if (bytes.length > maximumIndexBytes) throw new RangeError('Workspace reference index exceeds its size limit.');
-    await fileSystem.writeBytesAtomically(target, bytes);
+    await fileSystem.writeBytesAtomically(target, bytes, { signal });
   }
   return Object.freeze({ read, write });
 }

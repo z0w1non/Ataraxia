@@ -1,3 +1,4 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 
 test('成果物の評価要求は項目名だけで満たしたと判断しない', async () => {
@@ -120,14 +121,14 @@ test('role-contractsの全ロールIDが対応する実プロンプトJSONへ解
   const paths = createNodePathAdapter();
   const pathApi = paths.pathApi;
   const repositoryRoot = pathApi.resolve(pathApi.dirname(fileURLToPath(import.meta.url)), '../..');
-  const contracts = JSON.parse(await readFile(pathApi.join(repositoryRoot, 'configs', 'role-contracts.json'), 'utf8'));
+  const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
   const defaultRoot = pathApi.join(repositoryRoot, 'data', 'default-user', 'sysprompt');
   const resolvePrompt = createRolePromptResolver({ defaultRoot, fileSystem: createNodeFileSystemAdapter({ pathApi }), paths });
   const roles = contracts.generic_agent.roles;
   assert.ok(Array.isArray(roles) && roles.length > 0, '選択可能なrole契約を読み込んでください');
   assert.equal(new Set(roles.map((role) => role.id)).size, roles.length, 'role IDは重複させないでください');
   const corePrompt = await resolvePrompt(roles.find((role) => role.id === 'core'));
-  const systemRoles = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
+  const systemRoles = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor']);
   const responsibilities = { planner: /plan/iu, executor: /implement/iu, reviewer: /review/iu,
     improver: /correct/iu, researcher: /research|investigat/iu, verifier: /verif/iu,
     security_reviewer: /security|privacy/iu, impact_reviewer: /impact/iu };
@@ -226,7 +227,7 @@ test('Executorの実プロンプトは各依頼条件を成果物本文へ引き
   assert.match(prompt, /required_generation_criteria/u);
   assert.match(prompt, /For a requested dependency assessment, name both ends of the dependency and how to verify the link/u);
   assert.match(prompt, /For a requested operational assessment, identify an observable signal and the response to it/u);
-  const contracts = JSON.parse(await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
   const executor = contracts.schemas.agent_executor_input;
   assert.deepEqual(executor.properties.required_generation_criteria.items.required, ['id', 'description']);
 });

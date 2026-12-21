@@ -10,13 +10,21 @@ const settings = {
   request_parameters: { max_tokens: 512, temperature: 0.4 },
 };
 
+test('依頼予算は有効時だけワークフローへ渡す', () => {
+  const budget = { enabled: true, max_model_calls: 8, max_generated_tokens: 4096, max_elapsed_ms: 60000 };
+  assert.deepEqual(createModelCompletionConfig({ ...appConfig, workflow_budget: budget }, settings).workflow_budget,
+    { max_model_calls: 8, max_generated_tokens: 4096, max_elapsed_ms: 60000 });
+  assert.equal(createModelCompletionConfig({ ...appConfig, workflow_budget: { ...budget, enabled: false } }, settings).workflow_budget, undefined);
+  assert.throws(() => createModelCompletionConfig({ ...appConfig, workflow_budget: { ...budget, max_model_calls: 0 } }, settings));
+});
+
 test('resolves the selected completion profile and existing request settings', () => {
   assert.deepEqual(createModelCompletionConfig(appConfig, settings), {
     api_server: 'http://localhost:5002', generate_path: '/v1/chat/completions', protocol: 'koboldcpp',
     model_id: 'model-a', override: { max_tokens: 512, temperature: 0.4 },
     token_count_path: '/api/extra/tokencount', token_count_request_format: 'messages',
     token_count_response_field: 'value', context_compression: { enabled: false }, thinking_enabled: false,
-    json_retry_limit: 3, llm_input_format: 'json', json_pretty: true, json_indent: 2,
+    json_retry_limit: 3, streaming_enabled: true, llm_input_format: 'json', json_pretty: true, json_indent: 2,
     user_output_language: 'Japanese',
     input_media_types: ['image', 'audio'],
   });

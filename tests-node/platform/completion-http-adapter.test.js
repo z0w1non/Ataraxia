@@ -83,9 +83,12 @@ test('aborts an in-flight completion request when its configured timeout expires
     }),
   });
   const pending = send(config(), {});
-  const rejected = assert.rejects(pending, /timed out|abort/i);
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  await rejected;
+  // AbortSignal.timeout はイベントループを維持しないため、失敗期限だけを保持する。
+  let deadline;
+  try {
+    await Promise.race([assert.rejects(pending, /timed out|abort/i),
+      new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error('取消期限を超過しました。')), 1000); })]);
+  } finally { clearTimeout(deadline); }
 });
 
 test('aborts a completion request when the owning UI operation is canceled', async () => {

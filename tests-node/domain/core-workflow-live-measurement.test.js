@@ -19,6 +19,19 @@ const defaults = {
   warmupCount: 1, createdUtc: '2026-12-12T00:00:00.000Z', elapsedMs: 1250,
 };
 
+test('Core実測は完了応答数と独立した生成Port呼出し回数を保持し矛盾を拒否する', () => {
+  const run = { caseId: 'case-a', repetition: 1, rawRoles: [], normalizedRoles: [], executedRoles: [],
+    workflowComplete: false, responseText: '', answerValid: null, elapsedMs: 1, completionPortCalls: 3,
+    completionMetadata: [] };
+  const artifact = createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [run] });
+  assert.equal(artifact.measurements[0].completion_port_calls, 3);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run, completionPortCalls: -1 }] }));
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run, completionPortCalls: 0.5 }] }));
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{
+    ...run, completionPortCalls: 0, completionMetadata: [{}],
+  }] }), /completion port call count/u);
+});
+
 test('セキュリティ計測は条件別採点を保存し改変された採点を拒否する', () => {
   const securityCase = { id: 'security-example', control: 'positive_control', query: 'Review the handler.',
     evidence: 'The handler exposes a private record.', acceptable_risk_levels: ['high'], required_action_types: ['verify'],

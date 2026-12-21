@@ -194,7 +194,7 @@ try {
       child.once('close', () => activeChildren.delete(child));
       capture(child, sessionOutput);
       child.stdout.on('data', () => {
-        if (sessionOutput.stdout.includes('PROJECT_SESSION_STARTED\n')) sessionStartedResolve();
+        if (sessionOutput.stdout.includes('PROJECT_LOCK_CONTENDED\n')) sessionStartedResolve();
       });
     },
   });
@@ -202,9 +202,8 @@ try {
   let sessionResult;
   try {
     await Promise.race([sessionStarted, new Promise((_, reject) => {
-      sessionTimer = setTimeout(() => reject(new Error('Project-gated Session contender did not start.')), 4_000);
+      sessionTimer = setTimeout(() => reject(new Error('Project-gated Session contention was not observed.')), 4_000);
     })]);
-    await new Promise((resolve) => setTimeout(resolve, 150));
     assert.equal(await lstat(lockPath).then(() => true, (error) => error?.code !== 'ENOENT'), false);
     assert.equal(sessionOutput.stdout.includes('PROJECT_SESSION_COMPLETED'), false);
   } finally {
@@ -242,7 +241,7 @@ try {
       child.once('close', () => activeChildren.delete(child));
       capture(child, projectOutput);
       child.stdout.on('data', () => {
-        if (projectOutput.stdout.includes('PROJECT_WRITE_STARTED\n')) projectStartedResolve();
+        if (projectOutput.stdout.includes('PROJECT_LOCK_CONTENDED\n')) projectStartedResolve();
       });
     },
   });
@@ -250,9 +249,8 @@ try {
   let projectResult;
   try {
     await Promise.race([projectStarted, new Promise((_, reject) => {
-      projectTimer = setTimeout(() => reject(new Error('Project contender did not start.')), 4_000);
+      projectTimer = setTimeout(() => reject(new Error('Project contention was not observed.')), 4_000);
     })]);
-    await new Promise((resolve) => setTimeout(resolve, 150));
     assert.equal(projectOutput.stdout.includes('PROJECT_WRITE_COMPLETED'), false);
     await writeFile(projectSettingsPath, JSON.stringify({ common_prompt: 'updated while locked' }));
   } finally {

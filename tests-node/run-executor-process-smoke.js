@@ -1,3 +1,4 @@
+import { readConfigurationSection } from './configuration-fixture.js';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -83,9 +84,9 @@ try {
   await mkdir(workspacePath, { recursive: true });
   await runFixtureCommand('git', ['init', '--quiet'], workspacePath);
 
-  const configuration = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'agent-harness.json'), 'utf8'));
-  const workflowSettings = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'workflow-settings.json'), 'utf8'));
-  const roleContracts = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'role-contracts.json'), 'utf8'));
+  const configuration = JSON.parse(await readConfigurationSection('agent_harness'));
+  const workflowSettings = JSON.parse(await readConfigurationSection('workflow_settings'));
+  const roleContracts = JSON.parse(await readConfigurationSection('role_contracts'));
   const executorOutputSchema = roleContracts.schemas.agent_executor_output;
   assert.ok(executorOutputSchema, 'the process integration smoke requires the production Executor output contract');
   const commandSettings = validateCommandPolicy(configuration);

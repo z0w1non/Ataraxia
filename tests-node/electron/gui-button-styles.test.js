@@ -1,8 +1,18 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const styles = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+
+test('グループとダイアログは共有の見出しと角丸を使う', () => {
+  assert.match(styles, /fieldset\.ui-group > legend\s*\{[^}]*font-weight: 400/u);
+  assert.match(styles, /details\.ui-disclosure\s*\{[^}]*border-radius: var\(--panel-radius\)/u);
+  assert.match(styles, /summary\.ui-disclosure-trigger\s*\{[^}]*border-radius: var\(--control-radius\)/u);
+  assert.match(styles, /\.ui-dialog-header > \[data-icon="dialog-close"\]\s*\{[^}]*margin-inline-start: auto/u);
+  assert.match(styles, /\.project-row:is\(:hover, :focus-within\) :is\(\.project-quick-create-session, \.project-actions-trigger\)/u);
+  assert.doesNotMatch(styles, /#koboldcpp-build-selection legend\s*\{/u);
+});
 const controlClass = Object.freeze({ button: 'ui-button', input: 'ui-input', select: 'ui-select', textarea: 'ui-textarea',
   dialog: 'ui-dialog', fieldset: 'ui-group', details: 'ui-disclosure', summary: 'ui-disclosure-trigger', option: 'ui-option' });
 
@@ -135,7 +145,7 @@ test('select本体と選択肢は共有テーマの通常・hover・選択・無
   assert.match(disabledOption, /background:\s*var\(--panel/u);
   assert.match(disabledOption, /color:\s*var\(--secondary-text/u);
 
-  const themeSource = (await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const themeSource = (await readConfigurationSection('gui_themes')).replace(/^\uFEFF/u, '');
   const { themes } = JSON.parse(themeSource);
   for (const [name, theme] of Object.entries(themes)) {
     for (const [state, foreground, background] of [
@@ -173,7 +183,7 @@ test('テキスト入力と検索欄はhover/focus、textareaはhover時だけ�
   assert.doesNotMatch(styles, /textarea:not\(:disabled\):focus/u,
     'textareaのfocusだけで境界色を変えない');
 
-  const themeSource = (await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const themeSource = (await readConfigurationSection('gui_themes')).replace(/^\uFEFF/u, '');
   const { themes } = JSON.parse(themeSource);
   for (const [name, theme] of Object.entries(themes)) {
     assert.ok(contrastRatio(theme.accent, theme.drawer) >= 3,
@@ -218,31 +228,22 @@ test('無効状態は全コントロールで可読性を保ち、hoverやactive
   assert.doesNotMatch(styles, /textarea:disabled,\s*button:disabled\s*\{[^}]*opacity:\s*0\.55/u);
 });
 
-test('Session選択buttonは選択背景上で読めるテーマ前景色を使う', () => {
-  const selected = declarations('.project-sessions button[aria-pressed="true"]');
+test('Session選択行は共通の選択背景と前景色を使う', () => {
+  const selected = declarations('.sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])');
   assert.match(selected, /background:\s*var\(--accent-icon-hover/u);
   assert.match(selected, /color:\s*var\(--accent-text/u);
-  assert.match(declarations('.project-sessions button[data-session-select][aria-pressed="true"] small'), /color:\s*inherit/u,
-    '選択色を持つ親button上の補助テキストも親の前景色を継承してください');
+  assert.match(declarations('#project-sidebar .sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) small'), /color:\s*inherit/u);
 });
-
-test('最近Session一覧も選択状態をテーマ色で示し補助文字のコントラストを維持する', () => {
-  const selected = declarations('#recent-session-list > li > button.ui-button[data-recent-session-select][aria-pressed="true"]');
+test('最近Session一覧も選択行の共通スタイルを使用する', () => {
+  const selected = declarations('.sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])');
   assert.match(selected, /background:\s*var\(--accent-icon-hover/u);
   assert.match(selected, /color:\s*var\(--accent-text/u);
-  assert.match(declarations('#recent-session-list > li > button.ui-button[data-recent-session-select][aria-pressed="true"]:active'),
-    /background:\s*var\(--accent-pressed/u);
-  assert.match(declarations('#recent-session-list > li > button.ui-button[data-recent-session-select][aria-pressed="true"] small'), /color:\s*inherit/u);
+  assert.match(declarations('#project-sidebar .sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) small'), /color:\s*inherit/u);
 });
-
-test('選択中Session行の押下状態はテーマの押下色を使い、無効状態は共有規則が優先される', () => {
-  const selectedActive = declarations('.project-sessions button[data-session-select][aria-pressed="true"]:active');
-  assert.match(selectedActive, /background:\s*var\(--accent-pressed/u);
-  assert.match(selectedActive, /color:\s*var\(--accent-text/u);
-  assert.match(declarationsContaining('.project-sessions button[aria-pressed="true"]:disabled:hover'),
-    /background:\s*transparent/u);
+test('選択中Session行のホバー色と無効ボタンの共有規則を使う', () => {
+  assert.match(declarations('.sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]):is(:hover, :focus-within)'), /background:\s*var\(--accent-pressed/u);
+  assert.match(declarationsContaining('.project-sessions button[aria-pressed="true"]:disabled:hover'), /background:\s*transparent/u);
 });
-
 test('keyboard focus-visibleは共有accent色の3px輪郭と外側offsetで見分けられる', () => {
   const focus = declarations(':focus-visible');
   assert.match(focus, /outline:\s*3px\s+solid\s+var\(--accent/u);
@@ -257,7 +258,7 @@ test('range入力は標準操作を保ち、共有テーマのtrack・thumbと�
   assert.match(control, /cursor:\s*ew-resize/u);
 
   const track = declarations('input[type="range"]::-webkit-slider-runnable-track');
-  assert.match(track, /background:\s*var\(--panel/u);
+  assert.match(track, /background:\s*transparent/u);
   assert.match(track, /border:\s*1px\s+solid\s+var\(--border/u);
   assert.match(track, /border-radius:\s*999px/u);
   assert.match(track, /height:\s*0\.375rem/u);
@@ -274,11 +275,11 @@ test('range入力は標準操作を保ち、共有テーマのtrack・thumbと�
   assert.match(declarations('input[type="range"]:hover::-webkit-slider-thumb'), /background:\s*var\(--accent-icon-hover/u);
   assert.match(declarations('input[type="range"]:active::-webkit-slider-thumb'), /background:\s*var\(--accent-pressed/u);
   assert.match(declarations('input[type="range"]:disabled::-webkit-slider-thumb'), /background:\s*var\(--panel/u);
-  assert.match(declarations('input[type="range"]:disabled::-webkit-slider-runnable-track'), /background:\s*var\(--panel/u);
+  assert.equal(declarations('input[type="range"]:disabled::-webkit-slider-runnable-track'), '');
 });
 
 test('rangeの境界とthumbはlight/dark各テーマで3対1以上の識別コントラストを保つ', async () => {
-  const source = (await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const source = (await readConfigurationSection('gui_themes')).replace(/^\uFEFF/u, '');
   const { themes } = JSON.parse(source);
   for (const [name, theme] of Object.entries(themes)) {
     assert.ok(contrastRatio(theme.border, theme.panel) >= 3,
@@ -315,7 +316,7 @@ test('checkboxは共有SVG状態描画と高コントラスト時のネイティ
 });
 
 test('checkboxの各テーマ描画状態は隣接するsurface/panelから3対1以上で識別できる', async () => {
-  const source = (await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const source = (await readConfigurationSection('gui_themes')).replace(/^\uFEFF/u, '');
   const { themes } = JSON.parse(source);
   for (const [name, theme] of Object.entries(themes)) {
     for (const [state, foreground, backgrounds] of [
@@ -350,7 +351,7 @@ test('radioは共有SVG状態描画を使いChromium既定の外観と余白に�
 });
 
 test('radioの各テーマ描画状態は隣接するsurface/panelから3対1以上で識別できる', async () => {
-  const source = (await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
+  const source = (await readConfigurationSection('gui_themes')).replace(/^\uFEFF/u, '');
   const { themes } = JSON.parse(source);
   for (const [name, theme] of Object.entries(themes)) {
     for (const [state, foreground, backgrounds] of [
@@ -367,8 +368,8 @@ test('radioの各テーマ描画状態は隣接するsurface/panelから3対1以
     }
   }
 });
-test('セッションの新規作成とメニューは共通の表示切替規則を使う', async () => {
+test('セッション操作メニューは行の表示切替規則を使う', async () => {
   const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /\.session-row > :is\(\.session-quick-create, \.session-actions-trigger\)\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;[^}]*transition:/u);
-  assert.match(css, /\.session-row:is\(:hover, :focus-within, :has\(> \[aria-expanded="true"\]\)\) > :is\(\.session-quick-create, \.session-actions-trigger\)/u);
+  assert.match(css, /\.session-row > \.session-actions-trigger\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;[^}]*transition:/u);
+  assert.match(css, /\.session-row:is\(:hover, :focus-within, :has\(> \[aria-expanded="true"\]\)\) > \.session-actions-trigger/u);
 });

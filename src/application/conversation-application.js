@@ -24,7 +24,7 @@ export function createConversationApplication(conversationStore, { activeSession
     throw new TypeError('Conversation visibility requires a session lock port.');
   }
   const activeSessions = activeSessionRegistry;
-  async function selectImportedCandidate(projectName, sessionId, entryIndex, entryId, expectedBody, candidateId) {
+  async function selectImportedCandidate(projectName, sessionId, entryIndex, entryId, expectedBody, candidateId, uncaptured = false) {
     const key = `${String(projectName).toLowerCase()}\0${sessionId}`;
     if (activeSessions.has(key)) {
       throw Object.assign(new Error('Imported response cannot change during a session workflow.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
@@ -36,6 +36,8 @@ export function createConversationApplication(conversationStore, { activeSession
         release = await acquireSessionExecutionLock({ projectName, sessionId });
         if (typeof release !== 'function') throw new TypeError('Session lock port must return a release function.');
       }
+      if (uncaptured) return toConversationView(await conversationStore.selectUncapturedCandidate(
+        projectName, sessionId, entryIndex, entryId, candidateId));
       return toConversationView(await conversationStore.selectImportedCandidate(
         projectName, sessionId, entryIndex, entryId, expectedBody, candidateId,
       ));
@@ -81,6 +83,24 @@ export function createConversationApplication(conversationStore, { activeSession
       finally { activeSessions.delete(key); }
     }
   }
+  async function changeEntry(operation, projectName, sessionId, ...args) {
+    const key = `${String(projectName).toLowerCase()}\0${sessionId}`;
+    if (activeSessions.has(key)) {
+      throw Object.assign(new Error('Conversation cannot change during a session workflow.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
+    }
+    activeSessions.add(key);
+    let release;
+    try {
+      if (acquireSessionExecutionLock) {
+        release = await acquireSessionExecutionLock({ projectName, sessionId });
+        if (typeof release !== 'function') throw new TypeError('Session lock port must return a release function.');
+      }
+      return toConversationView(await conversationStore[operation](projectName, sessionId, ...args));
+    } finally {
+      try { if (release) await release(); }
+      finally { activeSessions.delete(key); }
+    }
+  }
   return Object.freeze({
     async getConversation(projectName, sessionId) {
       return toConversationView(await conversationStore.getConversation(projectName, sessionId));
@@ -107,7 +127,11 @@ export function createConversationApplication(conversationStore, { activeSession
     },
     setEntryVisibility,
     selectImportedCandidate,
+    selectUncapturedCandidate: (projectName, sessionId, entryIndex, requestId, candidateId) =>
+      selectImportedCandidate(projectName, sessionId, entryIndex, requestId, '', candidateId, true),
     setUserQuery,
+    setAnswer: (...args) => changeEntry('setAnswer', ...args),
+    deleteEntry: (...args) => changeEntry('deleteEntry', ...args),
     async setCandidateFavorite(projectName, sessionId, requestId, candidateId, isFavorite) {
       return toConversationView(await conversationStore.setCandidateFavorite(
         projectName, sessionId, requestId, candidateId, isFavorite,

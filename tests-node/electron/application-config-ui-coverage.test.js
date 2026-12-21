@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const defaults = JSON.parse(readFileSync(path.join(root, 'configs/config.defaults.json'), 'utf8'));
+const defaults = JSON.parse(readFileSync(path.join(root, 'config.json'), 'utf8'));
 const html = readFileSync(path.join(root, 'src/electron/index.html'), 'utf8');
 const preload = readFileSync(path.join(root, 'src/electron/preload.cjs'), 'utf8');
 const main = readFileSync(path.join(root, 'src/electron/main.js'), 'utf8');
@@ -27,8 +27,8 @@ function leafPaths(value, prefix = '', result = []) {
 
 test('初期設定の全項目が意味に沿った設定画面の入力経路へ接続される', () => {
   const covered = new Set([...html.matchAll(/data-config-path="([^"]+)"/gu)].map((match) => match[1]));
-  for (const pathValue of ['gui.theme', 'gui.font_scale', 'gui.conversation_width', 'gui.reduce_motion', 'gui.auto_scroll',
-    'gui.background_image', 'gui.background_folders',
+  for (const pathValue of ['gui.theme', 'gui.font_scale', 'gui.conversation_width', 'gui.roleplay_icon_size', 'gui.reduce_motion', 'gui.auto_scroll',
+    'gui.background_image', 'gui.background_folders', 'gui.panel_opacity', 'gui.panel_blur', 'gui.panel_blur_disabled',
     'integrations.web_search.enabled', 'integrations.web_search.endpoint', 'integrations.web_search.maximum_results', 'integrations.mcp_servers', 'integrations.openapi_servers',
     'core_workflow_enabled']) covered.add(pathValue);
   // KoboldCppは汎用config入力ではなく、検証・保存を備える専用モデル設定フォームで編集する。
@@ -42,9 +42,12 @@ test('初期設定の全項目が意味に沿った設定画面の入力経路�
     'koboldcpp.server.embedding_model_id': 'model-profile-embedding-id', 'koboldcpp.server.embedding_path': 'model-profile-embedding-path',
     'koboldcpp.server.input_media_types': 'model-profile-media-types',
     'koboldcpp.paths.install_directory': 'koboldcpp-install-directory',
-    'koboldcpp.paths.model_directory': 'koboldcpp-model-file-select', 'koboldcpp.paths.model_file': 'koboldcpp-model-file-list',
-    'koboldcpp.paths.transcription_model_file': 'koboldcpp-transcription-model-select',
-    'koboldcpp.paths.embedding_model_file': 'koboldcpp-embedding-model-select',
+    'koboldcpp.paths.model_directories': 'koboldcpp-model-file-directory-add',
+    'koboldcpp.paths.transcription_model_directories': 'koboldcpp-transcription-model-directory-add',
+    'koboldcpp.paths.embedding_model_directories': 'koboldcpp-embedding-model-directory-add',
+    'koboldcpp.paths.model_file': 'koboldcpp-model-file-list',
+    'koboldcpp.paths.transcription_model_file': 'koboldcpp-transcription-model-list',
+    'koboldcpp.paths.embedding_model_file': 'koboldcpp-embedding-model-list',
     'koboldcpp.paths.executable': 'koboldcpp-executable', 'koboldcpp.startup_parameters': 'koboldcpp-startup-parameters',
     'koboldcpp.release_tag': 'koboldcpp-release-tag', 'koboldcpp.sha256': 'koboldcpp-sha256',
     'koboldcpp.thinking_enabled': 'model-thinking-enabled', 'koboldcpp.connection_profiles': 'model-profile-editor-form',
@@ -80,10 +83,13 @@ test('初期設定の全項目が意味に沿った設定画面の入力経路�
     assert.equal(Object.hasOwn(modelFieldControls, leaf), true, `Missing explicit KoboldCpp control mapping: ${leaf}`);
   }
   for (const leaf of leafPaths(defaults)) {
-    if (leaf.startsWith('koboldcpp.')) continue;
+    if (['koboldcpp.', 'role_contracts.', 'agent_harness.', 'gui_themes.', 'model_parameter_presets.']
+      .some((prefix) => leaf.startsWith(prefix))) continue;
     assert.equal(covered.has(leaf), true, `Missing GUI setting: ${leaf}`);
   }
-  assert.deepEqual(Object.keys(defaults.gui).sort(), ['auto_scroll', 'background_folders', 'background_image', 'conversation_width', 'font_scale', 'recent_sessions_max', 'reduce_motion', 'theme', 'show_request_time', 'show_answer_time', 'show_generation_duration', 'time_on_hover', 'show_workflow_details', 'prompt_inspection'].sort());
+  assert.deepEqual(Object.keys(defaults.gui).sort(), ['auto_scroll', 'background_folders', 'background_image', 'panel_opacity', 'panel_blur', 'panel_blur_disabled', 'conversation_width', 'font_scale', 'roleplay_icon_size', 'recent_sessions_max', 'reduce_motion', 'theme', 'show_request_time', 'show_answer_time', 'show_generation_duration', 'time_on_hover', 'show_workflow_details', 'prompt_inspection'].sort());
+  assert.match(html, /id="gui-roleplay-icon-size"[^>]*min="24"[^>]*max="128"[^>]*step="8"/u);
+  assert.match(projectUi, /roleplayIconSize: Number\(guiRoleplayIconSize\.value\)/u);
   assert.deepEqual(Object.keys(defaults.integrations).sort(), ['mcp_servers', 'openapi_servers', 'web_search'].sort());
   for (const legacyKey of ['gui_theme', 'gui_font_scale', 'gui_conversation_width', 'gui_reduce_motion', 'gui_auto_scroll',
     'web_search', 'mcp_servers', 'openapi_servers']) assert.equal(Object.hasOwn(defaults, legacyKey), false, `Legacy config key remains: ${legacyKey}`);
@@ -92,5 +98,5 @@ test('初期設定の全項目が意味に沿った設定画面の入力経路�
   assert.match(html, /id="config-reset-confirm"/u);
   assert.match(preload, /configuration: Object\.freeze/u);
   assert.match(ipc, /configurationSettings\.reset\(\)/u);
-  assert.equal(readFileSync(path.join(root, 'configs/config.defaults.json'), 'utf8').includes('core_workflow_enabled'), true);
+  assert.equal(readFileSync(path.join(root, 'config.json'), 'utf8').includes('core_workflow_enabled'), true);
 });

@@ -21,12 +21,12 @@ test('GUIスモークのobserved配下の測定を再検査する', () => {
     settingsInteractionEvidence: ['ja', 'en'].map((locale) => ({ locale, cancelled: true, failureVerified: true,
       settingsSaveFailureVerified: true, defaultsPersisted: true, defaultsDisplayed: true, coreRestored: true, localizedVerified: true })),
     observed: { settingsTabLayout: { restored: true,
-      pages: ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']
+      pages: ['display', 'background', 'roleplay', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']
         .map((id) => ({ id, selected: true, textOverlaps: [], controls: [{ id: id + '-control', reachable: true, overlaps: [] }] })) },
     layoutSamples: [], dialogLayoutSamples: [] } };
   report.observed.settingsTabLayoutEnglish = report.observed.settingsTabLayout;
   const variants = ['light', 'dark'].flatMap((theme) => [1, 2].map((zoom) => ({ theme, zoom,
-    viewport: { width: 800 / zoom, height: 600 / zoom }, layout: report.observed.settingsTabLayout })));
+    viewport: { width: 1024 / zoom, height: 720 / zoom }, layout: report.observed.settingsTabLayout })));
   assert.throws(() => assessUiRenderEvidence(report, fingerprint), /両テーマ/u);
   report.observed.settingsLayoutVariants = variants;
   report.observed.settingsLayoutVariantsEnglish = variants;

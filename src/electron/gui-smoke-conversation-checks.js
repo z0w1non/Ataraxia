@@ -1,5 +1,55 @@
 import { resolveUiTranslationKeys } from './ui-localization.js';
 
+export function inspectConversationActionUniqueness() {
+  const groups = [...document.querySelectorAll('#conversation-composer-tools, #conversation-entries .conversation-actions')];
+  const duplicates = groups.flatMap((group) => {
+    const icons = [...group.querySelectorAll('button[data-icon]')].map((button) => button.dataset.icon);
+    return icons.filter((icon, index) => icons.indexOf(icon) !== index);
+  });
+  return { passed: groups.length > 1 && duplicates.length === 0, duplicates };
+}
+
+export async function inspectConversationMessageActions(projectName, sessionId, originalSessionId) {
+  const wait = async (predicate) => {
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      if (predicate()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return false;
+  };
+  const select = (id) => document.querySelector(`[data-session-select][data-session-id="${id}"]`)?.click();
+  const row = (index) => document.querySelector(`#conversation-entries li[data-entry-index="${index}"]`);
+  try {
+    select(sessionId);
+    if (!await wait(() => row(0)?.dataset.tokenCountBody === 'Synthetic request one')) return false;
+    row(1)?.querySelector('[data-conversation-entry-action="edit"]')?.click();
+    if (!await wait(() => document.querySelector('.conversation-query-edit-dialog[open]'))) return false;
+    const editor = document.querySelector('.conversation-query-edit-dialog textarea');
+    editor.value = 'Synthetic edited answer';
+    document.querySelector('.conversation-query-edit-actions button')?.click();
+    if (!await wait(() => row(1)?.dataset.tokenCountBody === 'Synthetic edited answer')) return false;
+    row(0)?.querySelector('[data-conversation-entry-action="delete"]')?.click();
+    if (!await wait(() => document.querySelector('dialog.confirmation-dialog[open]'))) return false;
+    const dialog = document.querySelector('dialog.confirmation-dialog[open]');
+    dialog.querySelector('.conversation-query-edit-actions button:last-child')?.click();
+    if (!await wait(() => !row(0))) return false;
+    const stored = await window.ataraxia.conversation.get(projectName, sessionId);
+    if (stored.entries.length !== 0) return false;
+    const input = document.querySelector('#conversation-request');
+    const submit = document.querySelector('#conversation-submit');
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    if (submit.disabled) return false;
+    submit.click();
+    if (!await wait(() => document.querySelector('#conversation-entries [data-entry-kind="assistant_report"]'))) return false;
+    const generated = await window.ataraxia.conversation.get(projectName, sessionId);
+    return generated.entries.some((entry) => entry.kind === 'user_query' && entry.body === '' && entry.turn_status === 'completed')
+      && !document.querySelector('#conversation-entries [data-entry-kind="user_query"]')
+      && generated.entries.some((entry) => entry.kind === 'assistant_report' && entry.body.trim());
+  } finally { select(originalSessionId); }
+}
+
 export async function inspectPromptInspection(expectedRequest) {
   const open = document.querySelector('#prompt-inspection-open');
   const dialog = document.querySelector('#prompt-inspection-dialog');
@@ -141,71 +191,109 @@ export async function inspectConversationBranch(projectName, sessionId, requestT
   while (Date.now() < deadline) {
     branchRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
       .find((row) => row.dataset.projectName === projectName);
-    branchSessionButton = [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
-      .find((button) => !existingIds.has(button.dataset.sessionId) && button.querySelector('span')?.textContent.includes('Branch:'));
-    if (branchSessionButton) {
-      branchSession = (await window.ataraxia.sessions.list(projectName))
-        .find((session) => session.id === branchSessionButton.dataset.sessionId);
-      if (branchSession?.parent_session_id === sessionId
-          && document.querySelector('#project-status')?.textContent === messages.gui_branch_from_request_created) break;
+    const newButtons = [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
+      .filter((button) => !existingIds.has(button.dataset.sessionId));
+    if (newButtons.length) {
+      const sessions = await window.ataraxia.sessions.list(projectName);
+      branchSession = sessions.find((session) => session.parent_session_id === sessionId
+        && newButtons.some((button) => button.dataset.sessionId === session.id));
+      branchSessionButton = newButtons.find((button) => button.dataset.sessionId === branchSession?.id);
+      if (branchSessionButton) break;
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   const branchSessionId = branchSessionButton?.dataset.sessionId ?? '';
-  const branchCreated = Boolean(branchSessionId && branchSession?.parent_session_id === sessionId && branchSourceCandidateId
-    && document.querySelector('#project-status')?.textContent === messages.gui_branch_from_request_created);
+  const branchCreated = Boolean(branchSessionId && branchSession?.parent_session_id === sessionId && branchSourceCandidateId);
   const branchPresetSelection = branchSessionId
     ? await window.ataraxia.models.getSessionParameterPreset(projectName, branchSessionId) : null;
   const originalSessionButton = [...(branchRow?.querySelectorAll('[data-session-select]') ?? [])]
     .find((button) => button.dataset.sessionId === sessionId);
   originalSessionButton?.click();
+  const originalSelected = () => [...document.querySelectorAll('#project-list > li[data-project-name]')]
+    .find((row) => row.dataset.projectName === projectName)
+    ?.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId === sessionId;
   const selectionDeadline = Date.now() + 5000;
-  while (Date.now() < selectionDeadline
-      && document.querySelector('#selected-session')?.textContent !== projectName + ' / ' + sessionTitle) {
+  while (Date.now() < selectionDeadline && !originalSelected()) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  const originalSelectionRestored = document.querySelector('#selected-session')?.textContent === projectName + ' / ' + sessionTitle;
+  const originalSelectionRestored = originalSelected();
   return { branchRow, branchCreated: branchCreated && originalSelectionRestored, branchSessionId,
     branchPresetSelection, branchSourceCandidateId, originalSelectionRestored };
 }
 
-export async function inspectConversationRegeneration(projectName, sessionId, editQueryIndex, messages) {
-  const waitFor = async (predicate, timeout) => {
-    const deadline = Date.now() + timeout;
-    while (Date.now() < deadline) {
-      if (predicate()) return true;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    throw new Error('Conversation regeneration did not reach the expected state.');
-  };
+export async function inspectConversationRegeneration(projectName, sessionId, editQueryIndex, messages, waitForState) {
+  const conversationForm = document.querySelector('#conversation-form');
+  const waitForBusy = async (value, timeoutMs) => (await waitForState(
+    () => conversationForm?.getAttribute('aria-busy') === value, Boolean, {
+      intervalMs: null, timeoutMs,
+      subscribe(notify) {
+        const observer = new MutationObserver(notify);
+        observer.observe(conversationForm, { attributes: true, attributeFilter: ['aria-busy'] });
+        return () => observer.disconnect();
+      },
+    })).matched;
   const regenerationBefore = await window.ataraxia.conversation.get(projectName, sessionId);
   const regenerationEntry = regenerationBefore.entries[editQueryIndex];
   const regenerationLatestQueryIndex = regenerationBefore.entries.findLastIndex((entry) => entry?.kind === 'user_query');
   const regenerationActiveCandidate = regenerationEntry?.response_candidates?.find((candidate) => candidate.id === regenerationEntry.active_candidate_id);
   const priorCandidateIds = regenerationEntry?.response_candidates?.map((candidate) => candidate.id) ?? [];
+  const lastAnswer = [...document.querySelectorAll('#conversation-entries > li[data-entry-kind="assistant_report"]')].at(-1);
+  const detail = lastAnswer?.querySelector('.conversation-workflow-details');
+  const detailStyle = detail && getComputedStyle(detail);
+  const answerControlsValid = Boolean(lastAnswer?.querySelector('[data-regenerate-answer]:not(:disabled)')
+    && (!detailStyle || (detailStyle.backgroundColor === 'rgba(0, 0, 0, 0)' && detailStyle.borderTopWidth === '0px')));
   const latestRequestElement = [...document.querySelectorAll('#conversation-entries li[data-entry-kind="user_query"]')]
     .find((entry) => entry.dataset.entryIndex === String(editQueryIndex));
   latestRequestElement?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 8, clientY: 8 }));
   const regenerateAction = [...(latestRequestElement?.querySelectorAll('[data-conversation-entry-context-menu="true"] button[role="menuitem"]') ?? [])]
     .find((button) => button.textContent === messages.gui_regenerate_latest_request);
   const regenerationMenuShown = regenerateAction?.textContent === messages.gui_regenerate_latest_request;
-  regenerateAction?.click();
-  const conversationForm = document.querySelector('#conversation-form');
-  const regenerationStarted = await waitFor(() => conversationForm?.getAttribute('aria-busy') === 'true', 3000).catch(() => false);
-  const regenerationCompleted = regenerationStarted
-    && await waitFor(() => conversationForm?.getAttribute('aria-busy') === 'false', 15000).catch(() => false);
+  regenerateAction?.closest('[data-conversation-entry-context-menu="true"]')?.remove();
+  const regenerateButton = lastAnswer?.querySelector('[data-regenerate-answer]:not(:disabled)');
+  regenerateButton?.click();
+  const regenerationStarted = await waitForBusy('true', 3000);
+  const regenerationCompleted = regenerationStarted && await waitForBusy('false', 15000);
   const regeneratedConversation = await window.ataraxia.conversation.get(projectName, sessionId);
   const regeneratedEntry = regeneratedConversation.entries[editQueryIndex];
   const regenerationStableRequestId = regeneratedEntry?.entry_id === regenerationEntry?.entry_id;
+  const replacedId = regenerationEntry?.active_candidate_id;
   const regenerationPriorCandidatesPreserved = priorCandidateIds.every((candidateId) =>
     regeneratedEntry?.response_candidates?.some((candidate) => candidate.id === candidateId));
   const regenerationNewCandidateSelected = regeneratedEntry?.response_candidates?.length === priorCandidateIds.length + 1
-    && regeneratedEntry.active_candidate_id !== regenerationEntry?.active_candidate_id;
-  const conversationQueryRegenerationOperation = regenerationMenuShown && regenerationStarted && regenerationCompleted
+    && regeneratedEntry.active_candidate_id !== replacedId
+    && !priorCandidateIds.includes(regeneratedEntry.active_candidate_id);
+  const newCandidateId = regeneratedEntry?.active_candidate_id;
+  const switchCandidate = async (candidateId, position) => {
+    const button = [...document.querySelectorAll('[data-select-candidate-id]')]
+      .find((element) => element.dataset.selectCandidateId === candidateId && !element.disabled);
+    if (!button) return false;
+    button.focus();
+    button.scrollIntoView({ block: 'center' });
+    const bounds = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    if (hit !== button && !button.contains(hit)) return false;
+    button.click();
+    const rendered = await waitForState(() => document.querySelector('.conversation-candidate-count')?.textContent,
+      (text) => text === `${position} / ${priorCandidateIds.length + 1}`, {
+        intervalMs: null, timeoutMs: 15000,
+        subscribe(notify) {
+          const observer = new MutationObserver(notify);
+          observer.observe(document.querySelector('#conversation-entries'), { childList: true, subtree: true, characterData: true });
+          return () => observer.disconnect();
+        },
+      });
+    const saved = await window.ataraxia.conversation.get(projectName, sessionId);
+    return rendered.matched && saved.entries[editQueryIndex]?.active_candidate_id === candidateId;
+  };
+  const priorId = priorCandidateIds.at(-1);
+  const switchedBack = regenerationNewCandidateSelected && priorId && await switchCandidate(priorId, priorCandidateIds.length);
+  const candidateSwitchVerified = Boolean(switchedBack && await switchCandidate(newCandidateId, priorCandidateIds.length + 1));
+  const regenerationControlRestored = Boolean(document.querySelector('#conversation-entries > li[data-entry-kind="assistant_report"]:last-child [data-regenerate-answer]:not(:disabled)'));
+  const conversationQueryRegenerationOperation = answerControlsValid && regenerationControlRestored && regenerationMenuShown && regenerationStarted && regenerationCompleted
     && regenerationStableRequestId && regeneratedEntry?.turn_status === 'completed'
-    && regenerationNewCandidateSelected && regenerationPriorCandidatesPreserved;
+    && regenerationNewCandidateSelected && regenerationPriorCandidatesPreserved && candidateSwitchVerified;
   return { regenerationMenuShown, regenerationStarted, regenerationCompleted, regenerationStableRequestId,
-    regenerationPriorCandidatesPreserved, regenerationNewCandidateSelected, conversationQueryRegenerationOperation,
+    regenerationPriorCandidatesPreserved, regenerationNewCandidateSelected, candidateSwitchVerified, conversationQueryRegenerationOperation,
     regenerationLatestQueryIndex, regenerationActiveCandidate, regenerationEntry };
 }
 
@@ -445,6 +533,9 @@ export function createGuiSmokeConversationChecks(result, {
 }
 
 export async function inspectModelComparison(projectName, sessionId, messages) {
+  const isAnswerRendered = (source) => typeof source === 'string'
+    && document.querySelector('#conversation-entries > li[data-entry-kind="assistant_report"]:last-child [data-quote-primary-body]')?.textContent
+      === window.__ataraxiaGuiSmokeRenderMarkdown(source)?.text;
   const deadline = Date.now() + 10000;
   const projectRow = () => [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((row) => row.dataset.projectName === projectName);
@@ -504,11 +595,18 @@ export async function inspectModelComparison(projectName, sessionId, messages) {
   }
   document.querySelector('#model-comparison-run').click();
   const comparisonFinishedDeadline = Date.now() + 10000;
-  while (Date.now() < comparisonFinishedDeadline
-      && document.querySelector('#project-status').textContent.includes(messages.gui_model_comparison_saved.split('{0}')[0]) === false) {
+  let afterModelComparison;
+  while (Date.now() < comparisonFinishedDeadline) {
+    afterModelComparison = await window.ataraxia.conversation.get(projectName, sessionId);
+    const latest = [...afterModelComparison.entries].reverse().find((entry) => entry.kind === 'user_query');
+    const candidates = latest?.response_candidates?.filter((item) => item.generation_metadata?.operation === 'model_comparison') ?? [];
+    const navigationCount = document.querySelector('.conversation-candidate-count')?.textContent;
+    const active = latest?.response_candidates?.find(item => item.id === latest.active_candidate_id);
+    if (candidates.length === 2 && navigationCount?.endsWith(`/ ${latest.response_candidates.length}`)
+        && isAnswerRendered(active?.response_text)) break;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  const afterModelComparison = await window.ataraxia.conversation.get(projectName, sessionId);
+  afterModelComparison ??= await window.ataraxia.conversation.get(projectName, sessionId);
   const comparedRequest = [...afterModelComparison.entries].reverse().find((entry) => entry.kind === 'user_query');
   const comparedCandidates = comparedRequest?.response_candidates?.filter((item) => item.generation_metadata?.operation === 'model_comparison') ?? [];
   const modelComparisonDetails = { dialogOpened: Boolean(comparisonDialog?.open === false),
@@ -518,14 +616,15 @@ export async function inspectModelComparison(projectName, sessionId, messages) {
     originalCandidateId: originalCandidateId ?? '', profileIds: comparedCandidates.map((item) => item.generation_metadata?.profile_id ?? ''),
     references: comparedCandidates.map((item) => ({ manifest: item.manifest ?? '', revision: item.snapshot_revision,
       metadata: item.generation_metadata?.profile_id ?? '' })),
-    rendered: comparedCandidates.map((item) => document.querySelector('#conversation-entries').textContent.includes(item.response_text)) };
+    rendered: isAnswerRendered(comparedRequest?.response_candidates?.find(item => item.id === comparedRequest.active_candidate_id)?.response_text),
+    navigationCount: document.querySelector('.conversation-candidate-count')?.textContent };
   const modelComparisonCandidatesSaved = modelComparisonDetails.dialogOpened && modelComparisonDetails.selectedTwo
     && modelComparisonDetails.cancelPreservedState
     && modelComparisonDetails.candidateCount === 2
     && modelComparisonDetails.activeCandidateId === modelComparisonDetails.originalCandidateId
     && modelComparisonDetails.references.every((reference) => /^snapshot-completed-\d{8}-[a-f0-9]{32}\.json$/u.test(reference.manifest)
       && Number.isSafeInteger(reference.revision) && Boolean(reference.metadata))
-    && modelComparisonDetails.rendered.every(Boolean);
+    && modelComparisonDetails.rendered && Boolean(modelComparisonDetails.navigationCount);
   const comparisonCandidateToSelect = comparedCandidates[0];
   const openSavedComparison = () => {
     const row = [...document.querySelectorAll('#conversation-entries > li[data-entry-kind="user_query"]')].at(-1);
@@ -544,7 +643,10 @@ export async function inspectModelComparison(projectName, sessionId, messages) {
   const comparisonPreviewed = document.querySelector('#saved-response-alternative').textContent
     === comparisonCandidateToSelect?.response_text;
   document.querySelector('#saved-response-cancel')?.click();
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  const cancelDeadline = Date.now() + 5000;
+  while (savedComparisonDialog?.open && Date.now() < cancelDeadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   const cancelledComparison = await window.ataraxia.conversation.get(projectName, sessionId);
   const comparisonCancelled = !savedComparisonDialog?.open && [...cancelledComparison.entries].reverse()
     .find((entry) => entry.kind === 'user_query')?.active_candidate_id === originalCandidateId;
@@ -558,29 +660,32 @@ export async function inspectModelComparison(projectName, sessionId, messages) {
     && !savedComparisonDialog?.open;
   const comparisonRestoreDeadline = Date.now() + 5000;
   while (Date.now() < comparisonRestoreDeadline
-      && document.querySelector('#project-status').textContent !== messages.gui_answer_snapshot_restored) {
+      && (document.querySelector('#project-status').textContent !== messages.gui_answer_snapshot_restored
+        || !isAnswerRendered(comparisonCandidateToSelect?.response_text))) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const comparisonSelectedConversation = await window.ataraxia.conversation.get(projectName, sessionId);
   const comparisonSelectedRequest = [...comparisonSelectedConversation.entries].reverse().find((entry) => entry.kind === 'user_query');
   const modelComparisonSnapshotSelectedAndRestored = savedResponseComparisonOperation
     && comparisonSelectedRequest?.active_candidate_id === comparisonCandidateToSelect?.id
-    && document.querySelector('#conversation-entries').textContent.includes(comparisonCandidateToSelect?.response_text ?? '');
-  const originalCandidateButton = [...document.querySelectorAll('#conversation-entries button[data-select-candidate-id]')]
-    .find((button) => button.dataset.selectCandidateId === originalCandidateId);
-  originalCandidateButton?.click();
+    && isAnswerRendered(comparisonCandidateToSelect?.response_text);
   const originalRestoreDeadline = Date.now() + 5000;
   let originalReselectedConversation;
   let originalReselectedRequest;
   while (Date.now() < originalRestoreDeadline) {
     originalReselectedConversation = await window.ataraxia.conversation.get(projectName, sessionId);
     originalReselectedRequest = [...originalReselectedConversation.entries].reverse().find((entry) => entry.kind === 'user_query');
-    if (originalReselectedRequest?.active_candidate_id === originalCandidateId
-        && document.querySelector('#conversation-entries').textContent.includes('合成GUIスモークの最終回答')) break;
+    const originalIndex = originalReselectedRequest?.response_candidates?.findIndex(item => item.id === originalCandidateId) ?? -1;
+    const selectedIndex = originalReselectedRequest?.response_candidates?.findIndex(item => item.id === originalReselectedRequest.active_candidate_id) ?? -1;
+    if (selectedIndex === originalIndex && isAnswerRendered(originalReselectedRequest?.response_candidates?.[originalIndex]?.response_text)) break;
+    const targetId = originalReselectedRequest?.response_candidates?.[selectedIndex + Math.sign(originalIndex - selectedIndex)]?.id;
+    const button = [...document.querySelectorAll('#conversation-entries button[data-select-candidate-id]')]
+      .find(item => item.dataset.selectCandidateId === targetId && !item.disabled);
+    if (button && selectedIndex !== originalIndex) button.click();
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const modelComparisonOriginalReselected = originalReselectedRequest?.active_candidate_id === originalCandidateId
-    && document.querySelector('#conversation-entries').textContent.includes('合成GUIスモークの最終回答');
+    && isAnswerRendered(originalReselectedRequest?.response_candidates?.find(item => item.id === originalCandidateId)?.response_text);
   return { modelComparisonCandidatesSaved, modelComparisonCancelPreservedState: comparisonCancelPreservedState,
     modelComparisonSnapshotSelectedAndRestored, modelComparisonOriginalReselected, modelComparisonDetails };
 }

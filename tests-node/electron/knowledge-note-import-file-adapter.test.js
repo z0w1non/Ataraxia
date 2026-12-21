@@ -30,6 +30,18 @@ test('accepts Web Uint8Array file bytes without Node Buffer assumptions', async 
   assert.equal(new TextDecoder().decode(result[0].bytes), 'portable bytes');
 });
 
+test('Windowsの実パスの文字大小を許容し異なる実パスを拒否する', async () => {
+  const windowsPaths = createNodePathAdapter({ platform: 'win32' });
+  const selected = 'C:\\Windows\\TEMP\\Note.md';
+  const makeAdapter = (real) => createKnowledgeNoteImportFileAdapter({ paths: windowsPaths, getMainWindow: () => ({}),
+    dialog: { async showOpenDialog() { return { canceled: false, filePaths: [selected] }; } },
+    fs: { async realpath() { return real; }, async lstat() {
+      return { isSymbolicLink: () => false, isFile: () => true, size: 1 };
+    }, async readFile() { return Buffer.from('x'); } } });
+  assert.equal((await makeAdapter('c:\\Windows\\Temp\\note.md').selectAndRead())[0].name, 'Note.md');
+  await assert.rejects(makeAdapter('C:\\Elsewhere\\Note.md').selectAndRead(), { code: 'KNOWLEDGE_IMPORT_PATH_UNSAFE' });
+});
+
 test('returns cancellation and rejects symbolic links or unsupported file types', async () => {
   const cancelled = createKnowledgeNoteImportFileAdapter({ fs: { realpath() {}, lstat() {}, readFile() {} }, paths, getMainWindow: () => ({}),
     dialog: { async showOpenDialog() { return { canceled: true, filePaths: [] }; } } });

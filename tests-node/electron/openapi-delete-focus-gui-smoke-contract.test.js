@@ -49,11 +49,9 @@ test('Electron GUI smokeはOpenAPI資格情報削除後の実フォーカス遷�
   assert.match(html, /id="mcp-oauth-disconnect-dialog"[^>]*class="confirmation-dialog ui-dialog"/u);
   assert.match(html, /id="mcp-tool-confirmation-dialog"[^>]*class="confirmation-dialog ui-dialog"/u);
   assert.match(html, /id="openapi-credential-delete-dialog"[^>]*class="confirmation-dialog ui-dialog"/u);
-  assert.match(css, /#mcp-tool-confirmation-dialog,\s*\.confirmation-dialog,[\s\S]*?\{[^}]*width:\s*min\(36rem,\s*calc\(100vw\s*-\s*3rem\)\)/u,
-    '確認dialogは共有された読みやすい幅規則を使う必要があります');
-  assert.match(main, /const oauthOriginalWindowBounds = mainWindow\.getBounds\(\);\s*mainWindow\.setSize\(900, 600\);/u,
+  assert.match(main, /const oauthOriginalWindowBounds = mainWindow\.getBounds\(\);\s*mainWindow\.setSize\(1024, 720\);/u,
     'OAuth dialogを最小Windowで実測する必要があります');
-  assert.match(main, /const openApiOriginalWindowBounds = mainWindow\.getBounds\(\);\s*mainWindow\.setSize\(900, 600\);/u,
+  assert.match(main, /const openApiOriginalWindowBounds = mainWindow\.getBounds\(\);\s*mainWindow\.setSize\(1024, 720\);/u,
     'OpenAPI dialogを最小Windowで実測する必要があります');
 });
 

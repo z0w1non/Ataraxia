@@ -54,6 +54,66 @@ function safeFailure(record) {
   };
 }
 
+function failureCategory(code) {
+  if (typeof code !== 'string' || !/^[A-Z0-9_-]{1,64}$/u.test(code)) return 'unknown';
+  if (/CANCEL|ABORT/u.test(code)) return 'cancelled';
+  if (/DENIED|PERMISSION|FORBIDDEN|APPROVAL/u.test(code)) return 'denied';
+  if (/TIMEOUT|TIMED_OUT/u.test(code)) return 'timeout';
+  if (/VALIDATION|SCHEMA|CONTRACT|INVALID/u.test(code)) return 'validation';
+  if (/SAVE|PERSIST|STORAGE|WRITE/u.test(code)) return 'storage';
+  return 'unknown';
+}
+
+// 同じ失敗のロール通知と実行全体の通知を二重に数えない。
+function summarizeRecovery(events) {
+  const pending = new Set();
+  const failureCategories = {};
+  let rejections = 0, retries = 0, recovered = 0, roleFailures = 0;
+  const ordered = [...events].sort(compareTimestamps);
+  const runFailed = ordered.some((record) => record.event === 'workflow-run-failed');
+  for (const record of ordered) {
+    const data = eventData(record);
+    const role = typeof data.role === 'string' && /^[a-z][a-z0-9_]{0,63}$/u.test(data.role) ? data.role : null;
+    if (record.event === 'model_retry_started') {
+      if (Number.isSafeInteger(data.attempt) && data.attempt > 0) retries++;
+    } else if (record.event === 'model_validation_rejected') {
+      rejections++;
+      if (role) pending.add(role);
+    } else if (completedEvents.has(record.event) && role && pending.delete(role)) {
+      recovered++;
+    } else if (record.event === 'workflow-role-failed' || record.event === 'agent_role_invocation_failed') {
+      const category = failureCategory(data.error_code);
+      failureCategories[category] = (failureCategories[category] ?? 0) + 1;
+      roleFailures++;
+    }
+  }
+  if (!roleFailures && runFailed) {
+    const failure = ordered.filter((record) => record.event === 'workflow-run-failed').at(-1);
+    failureCategories[failureCategory(eventData(failure).error_code)] = 1;
+  }
+  return { validation_rejections: rejections, retry_attempts: retries, recovered_roles: recovered, unresolved_roles: pending.size,
+    failure_categories: failureCategories, run_failed: runFailed };
+}
+
+function summarizeTimings(events) {
+  const stages = new Set(['reference_retrieval', 'input_preparation', 'model_request', 'role_execution',
+    'validation', 'persistence', 'workspace_commit', 'total']);
+  const statuses = new Set(['passed', 'failed', 'cancelled', 'paused']);
+  const timings = {};
+  for (const record of events) {
+    if (record.event !== 'workflow_stage_timing') continue;
+    const { stage, status, elapsed_ms: elapsed } = eventData(record);
+    if (!stages.has(stage) || !statuses.has(status)) continue;
+    const entry = timings[stage] ??= { count: 0, measured_ms: 0, missing: 0, failed: 0, cancelled: 0 };
+    entry.count++;
+    if (Number.isSafeInteger(elapsed) && elapsed >= 0) entry.measured_ms += elapsed;
+    else entry.missing++;
+    if (status === 'failed') entry.failed++;
+    if (status === 'cancelled') entry.cancelled++;
+  }
+  return timings;
+}
+
 export function diagnoseWorkflowLog(text, { logPath = '' } = {}) {
   if (typeof text !== 'string') throw new TypeError('Workflow log content must be text.');
   const events = [];
@@ -119,6 +179,8 @@ export function diagnoseWorkflowLog(text, { logPath = '' } = {}) {
     invalid_line_count: invalidLineCount,
     roles_started: rolesStarted,
     roles_completed: rolesCompleted,
+    recovery: summarizeRecovery(selected),
+    timings: summarizeTimings(selected),
     failure,
     summary,
   };

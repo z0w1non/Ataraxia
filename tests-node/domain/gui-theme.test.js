@@ -1,3 +1,4 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -48,7 +49,7 @@ test('focus-visibleの輪郭色はライト・ダーク両テーマの全隣接�
 });
 
 test('checked-in GUI theme catalog satisfies the production palette contract', async () => {
-  const contents = await readFile(new URL('../../configs/gui-themes.json', import.meta.url), 'utf8');
+  const contents = await readConfigurationSection('gui_themes');
   const actualCatalog = JSON.parse(contents.replace(/^\uFEFF/, ''));
   assert.deepEqual(validateGuiThemeCatalog(actualCatalog), actualCatalog);
 });

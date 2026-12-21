@@ -55,8 +55,8 @@ test('診断回収CLIは相対OS環境pathを無視してuser data既定logsか�
   await writeFile(path.join(root, ownerFile), ownerId, { encoding: 'utf8', flag: 'wx' });
   try {
     const env = { ...process.env, HOME: root, USERPROFILE: root,
-      LOCALAPPDATA: 'relative-local-appdata', XDG_CONFIG_HOME: 'relative-xdg-config' };
-    const applicationRoot = process.platform === 'win32' ? path.join(root, 'AppData', 'Local', 'Ataraxia')
+      APPDATA: 'relative-local-appdata', XDG_CONFIG_HOME: 'relative-xdg-config' };
+    const applicationRoot = process.platform === 'win32' ? path.join(root, 'AppData', 'Roaming', 'Ataraxia')
       : process.platform === 'darwin' ? path.join(root, 'Library', 'Application Support', 'Ataraxia')
         : path.join(root, '.config', 'Ataraxia');
     const logs = path.join(applicationRoot, 'logs');

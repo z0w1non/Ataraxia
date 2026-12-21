@@ -19,7 +19,7 @@ test('既定モデルの取得は選択済み設定を変更せず各ファイ�
 });
 
 test('初期設定は取得対象のファイル名を参照する', async () => {
-  const config = JSON.parse(await readFile(new URL('../../configs/config.defaults.json', import.meta.url), 'utf8'));
+  const config = JSON.parse(await readFile(new URL('../../config.json', import.meta.url), 'utf8'));
   const fields = { main: 'model_file', transcription: 'transcription_model_file', embedding: 'embedding_model_file' };
   for (const model of defaultModelCatalog) assert.equal(config.koboldcpp.paths[fields[model.kind]], model.file);
 });

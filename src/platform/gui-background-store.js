@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readPngMetadata, writePngMetadata } from './png-metadata.js';
 
 const maxBytes = 12 * 1024 * 1024;
 const extensions = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
@@ -12,7 +13,7 @@ function imageType(bytes) {
   throw new TypeError('Unsupported background image.');
 }
 
-export function createGuiBackgroundStore({ directory, fileSystem, platform, pathApi }) {
+export function createGuiBackgroundStore({ directory, fileSystem, platform, pathApi, toPng } = {}) {
   if (!['win32', 'darwin', 'linux'].includes(platform)
       || !['resolve', 'join', 'extname', 'basename'].every((name) => typeof pathApi?.[name] === 'function')) {
     throw new TypeError('Background storage requires a platform and path adapter.');
@@ -21,15 +22,32 @@ export function createGuiBackgroundStore({ directory, fileSystem, platform, path
     const resolved = pathApi.resolve(value);
     return digest(platform === 'win32' ? resolved.toLowerCase() : resolved);
   };
-  async function readFile(file) {
+  async function readFile(file, limit = maxBytes) {
     const info = await fileSystem.lstat(file);
-    if (!info.isFile() || info.isSymbolicLink() || info.size > maxBytes) throw new TypeError('Invalid background image file.');
+    if (!info.isFile() || info.isSymbolicLink() || info.size > limit) throw new TypeError('Invalid background image file.');
     const bytes = await fileSystem.readFile(file);
-    if (bytes.length > maxBytes) throw new TypeError('Background image is too large.');
+    if (bytes.length > limit) throw new TypeError('Background image is too large.');
     return { bytes, type: imageType(bytes) };
+  }
+  async function manage(file, id, sourceFolder = '', displayName) {
+    const { bytes } = await readFile(file);
+    let png = bytes;
+    try { writePngMetadata(png, {}); }
+    catch {
+      if (typeof toPng !== 'function') throw new TypeError('A PNG image converter is required.');
+      png = await toPng(bytes);
+    }
+    const name = displayName ?? pathApi.basename(file);
+    const metadata = { kind: 'background', id, name };
+    const target = pathApi.join(directory, id + '--managed--' + sourceFolder + '.png');
+    await fileSystem.mkdir(directory, { recursive: true });
+    try { await fileSystem.writeFile(target, writePngMetadata(png, metadata), { flag: 'wx' }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    return { file: target, name };
   }
   async function catalog(folders) {
     const entries = new Map();
+    const activeFolders = new Set(folders.map(folderId));
     for (const folder of [directory, ...folders]) {
       let children;
       try { children = await fileSystem.readdir(folder, { withFileTypes: true }); }
@@ -37,8 +55,22 @@ export function createGuiBackgroundStore({ directory, fileSystem, platform, path
       for (const child of children.sort((a, b) => a.name.localeCompare(b.name))) {
         if (!child.isFile() || !extensions.has(pathApi.extname(child.name).toLowerCase())) continue;
         const file = pathApi.join(folder, child.name);
-        const name = folder === directory ? child.name.replace(/^[a-f0-9]{64}--/u, '') : child.name;
-        entries.set(folderId(file), { file, name });
+        if (folder === directory) {
+          const managed = /^([a-f0-9]{64})--managed--([a-f0-9]{64}|)\.png$/u.exec(child.name);
+          if (managed) {
+            if (managed[2] && !activeFolders.has(managed[2])) continue;
+            const { bytes } = await readFile(file, 64 * 1024 * 1024);
+            const metadata = readPngMetadata(bytes);
+            if (metadata?.kind !== 'background' || metadata.id !== managed[1] || typeof metadata.name !== 'string') continue;
+            entries.set(managed[1], { file, name: metadata.name });
+          } else entries.set(folderId(file), { file, name: child.name.replace(/^[a-f0-9]{64}--/u, '') });
+        } else {
+          const id = folderId(file);
+          if (!entries.has(id)) {
+            try { entries.set(id, await manage(file, id, folderId(folder))); }
+            catch (error) { if (['ENOENT', 'EACCES', 'EPERM'].includes(error.code) || error instanceof TypeError) continue; throw error; }
+          }
+        }
         if (entries.size >= 1000) return entries;
       }
     }
@@ -46,21 +78,33 @@ export function createGuiBackgroundStore({ directory, fileSystem, platform, path
   }
   return Object.freeze({
     folderId,
+    async migrateLegacy(legacyDirectory) {
+      if (pathApi.resolve(legacyDirectory) === pathApi.resolve(directory)) return;
+      const marker = pathApi.join(directory, '.legacy-imported');
+      try { await fileSystem.lstat(marker); return; }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      let entries;
+      try { entries = await fileSystem.readdir(legacyDirectory, { withFileTypes: true }); }
+      catch (error) { if (error.code === 'ENOENT') return; throw error; }
+      for (const entry of entries) {
+        if (!entry.isFile() || !extensions.has(pathApi.extname(entry.name).toLowerCase())) continue;
+        const file = pathApi.join(legacyDirectory, entry.name);
+        try { await manage(file, folderId(file), '', entry.name.replace(/^[a-f0-9]{64}--/u, '')); }
+        catch (error) { if (error instanceof TypeError || ['ENOENT', 'EACCES', 'EPERM'].includes(error.code)) continue; throw error; }
+      }
+      await fileSystem.mkdir(directory, { recursive: true });
+      try { await fileSystem.writeFile(marker, '1', { flag: 'wx' }); }
+      catch (error) { if (error.code !== 'EEXIST') throw error; }
+    },
     async list(folders) { return [...await catalog(folders)].map(([id, entry]) => ({ id, name: entry.name })); },
     async importFiles(files) {
       const images = await Promise.all(files.map(async (file) => ({ ...await readFile(file), file })));
-      await fileSystem.mkdir(directory, { recursive: true });
-      for (const { bytes, type, file } of images) {
-        const stem = pathApi.basename(file, pathApi.extname(file)).replace(/[<>:"/\\|?*\u0000-\u001f]/gu, '_').slice(0, 80) || 'image';
-        const target = pathApi.join(directory, `${digest(bytes)}--${stem}.${type[0]}`);
-        try { await fileSystem.writeFile(target, bytes, { flag: 'wx' }); }
-        catch (error) { if (error.code !== 'EEXIST') throw error; }
-      }
+      for (const { bytes, file } of images) await manage(file, digest(bytes));
     },
     async readImage(id, folders) {
       const entry = (await catalog(folders)).get(id);
       if (!entry) throw new TypeError('Unknown background image.');
-      const { bytes, type } = await readFile(entry.file);
+      const { bytes, type } = await readFile(entry.file, 64 * 1024 * 1024);
       return `data:${type[1]};base64,${bytes.toString('base64')}`;
     },
   });

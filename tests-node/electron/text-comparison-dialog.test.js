@@ -39,7 +39,8 @@ function setup() {
   return { document, elements, controller };
 }
 
-test('compares edits without changing the draft, then applies only after explicit confirmation', async () => {
+test('compares edits without changing the draft, then applies only after explicit confirmation', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { document, elements } = setup();
   await elements.openButton.emit('click');
   elements.proposalEditor.value = 'after';
@@ -56,7 +57,7 @@ test('compares edits without changing the draft, then applies only after explici
   assert.deepEqual(elements.draft.selection, [5, 5]);
   assert.equal(document.activeElement, elements.draft);
   assert.equal(elements.dialog.open, false);
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  t.mock.timers.tick(750);
   assert.equal(document.activeElement, elements.draft);
 });
 

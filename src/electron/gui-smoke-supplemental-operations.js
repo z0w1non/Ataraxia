@@ -107,7 +107,76 @@ export async function inspectGuiSupplementalOperations(referenceName = 'referenc
 }
 
 // 表示版と非表示版で同じタブ選択・開閉・復元を検証する。
-export async function inspectGuiSettingsNavigation() {
+export async function inspectRoleplayProfiles() {
+  const api = window.ataraxia.roleplay;
+  const name = 'Synthetic roleplay ' + crypto.randomUUID();
+  const wait = async (predicate) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const value = await predicate();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('Roleplay UI state did not settle.');
+  };
+  let owned;
+  try {
+    const group = await wait(() => document.querySelector('[data-roleplay-kind="character"]'));
+    group.querySelector('[data-roleplay-add]').click();
+    let modal = document.querySelector('dialog.roleplay-dialog[open]');
+    if (!modal) throw new Error('Roleplay editor did not open.');
+    modal.querySelector('[data-roleplay-name]').value = name;
+    modal.querySelector('[data-roleplay-description]').value = '{{user}}';
+    modal.querySelector('[data-roleplay-save]').click();
+    owned = await wait(async () => (await api.list()).find((profile) => profile.kind === 'character' && profile.name === name));
+    const canvas = document.createElement('canvas'); canvas.width = 80; canvas.height = 40;
+    canvas.getContext('2d').fillRect(0, 0, 80, 40);
+    const source = canvas.toDataURL('image/png');
+    canvas.width = canvas.height = 40; canvas.getContext('2d').fillRect(0, 0, 40, 40);
+    await api.save({ ...owned, icon: canvas.toDataURL('image/png'), source });
+    const row = await wait(() => document.querySelector('[data-roleplay-id="' + owned.id + '"]'));
+    row.querySelector('button').click();
+    modal = document.querySelector('dialog.roleplay-dialog[open]');
+    modal.querySelector('[data-roleplay-save]').click();
+    const refreshed = await wait(() => {
+      const image = document.querySelector('[data-roleplay-id="' + owned.id + '"] img');
+      return image && !image.hidden && image.getAttribute('src') && image.closest('[data-roleplay-id]');
+    });
+    refreshed.querySelector('button').click();
+    modal = document.querySelector('dialog.roleplay-dialog[open]');
+    modal.querySelector('[data-icon="edit-last"]').click();
+    const crop = await wait(() => [...document.querySelectorAll('dialog.roleplay-dialog[open]')].at(-1) !== modal
+      && [...document.querySelectorAll('dialog.roleplay-dialog[open]')].at(-1));
+    const apply = crop.querySelector('[data-icon="save"]');
+    await wait(() => !apply.disabled);
+      const cropCanvas = crop.querySelector('canvas');
+      if (!cropCanvas || crop.querySelector('input[type="range"]')) throw new Error('Crop overlay is unavailable.');
+      const bounds = cropCanvas.getBoundingClientRect();
+      const pointer = (type, x, y) => cropCanvas.dispatchEvent(new PointerEvent(type, {
+        pointerId: 1, button: 0, clientX: x, clientY: y, bubbles: true,
+      }));
+      pointer('pointerdown', bounds.right, bounds.bottom);
+      pointer('pointermove', bounds.right - bounds.width / 4, bounds.bottom - bounds.height / 4);
+      pointer('pointerup', bounds.right - bounds.width / 4, bounds.bottom - bounds.height / 4);
+    apply.click();
+    await wait(() => !crop.isConnected);
+    modal.querySelector('[data-roleplay-description]').value = '{{char}}';
+    modal.querySelector('[data-roleplay-save]').click();
+    await wait(async () => (await api.list()).find((profile) => profile.id === owned.id && profile.description === '{{char}}'));
+    const updated = await wait(() => document.querySelector('[data-roleplay-id="' + owned.id + '"]'));
+    updated.querySelectorAll('button')[1].click();
+    modal = document.querySelector('dialog.roleplay-dialog[open]');
+    modal.querySelector('.dialog-actions button:last-child').click();
+    await wait(async () => !(await api.list()).some((profile) => profile.id === owned.id));
+    owned = null;
+    return true;
+  } finally {
+    if (owned && (await api.list()).some((profile) => profile.id === owned.id)) await api.remove(owned.kind, owned.id);
+    document.querySelectorAll('dialog.roleplay-dialog[open]').forEach((modal) => modal.close());
+  }
+}
+
+export async function inspectGuiSettingsNavigation(roleplayProbe) {
   const panel = document.querySelector('#settings-panel');
   const toggle = document.querySelector('#settings-view-toggle');
   const close = document.querySelector('#settings-close');
@@ -119,6 +188,8 @@ export async function inspectGuiSettingsNavigation() {
   let modelConnectionFields;
   let resetCancelledWithoutChanges = false;
   let generationDisclosureOperated = false;
+  let roleplayOperated;
+  let searchBackgroundOpaque = false;
   const waitFor = async (predicate, description) => {
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
@@ -129,6 +200,15 @@ export async function inspectGuiSettingsNavigation() {
   };
   try {
     if (wasHidden) toggle.click();
+    const searchArea = document.querySelector('#settings-search-area');
+    const searchBox = searchArea?.querySelector('.search-input');
+    const opaque = (element) => {
+      if (!element) return false;
+      const color = getComputedStyle(element).backgroundColor;
+      return color !== 'transparent' && !/rgba\([^)]*,\s*0(?:\.\d+)?\s*\)/u.test(color)
+        && !/\/\s*0(?:\.\d+)?\s*\)/u.test(color);
+    };
+    searchBackgroundOpaque = opaque(searchArea) && opaque(searchBox) && getComputedStyle(searchArea).position === 'sticky';
     for (const tab of document.querySelectorAll('#settings-tab-list [data-settings-page]')) {
       const page = tab.dataset.settingsPage;
       tab.click();
@@ -136,6 +216,7 @@ export async function inspectGuiSettingsNavigation() {
       const details = content?.querySelector('details');
       const summary = details?.querySelector(':scope > summary');
       let disclosure = false;
+      if (page === 'background') disclosure = Boolean(content?.querySelector('fieldset'));
       if (summary && details) {
         const initial = details.open;
         try {
@@ -151,6 +232,7 @@ export async function inspectGuiSettingsNavigation() {
         exclusive: document.querySelectorAll('#settings-tab-list [aria-selected="true"]').length === 1,
         visible: Boolean(content && !content.hidden && content.checkVisibility({ checkVisibilityCSS: true })),
         disclosure });
+      if (page === 'roleplay' && roleplayProbe) roleplayOperated = await roleplayProbe();
       if (page === 'application') {
         const details = content.querySelector('#application-paths-details');
         const wasOpen = details.open;
@@ -158,12 +240,16 @@ export async function inspectGuiSettingsNavigation() {
         const dialog = document.querySelector('#config-reset-dialog');
         try {
           if (!wasOpen) details.querySelector(':scope > summary').click();
+          const openData = content.querySelector('#data-directory-open');
+          const dataDirectoryOpened = Boolean(openData && openData.checkVisibility())
+            && await window.ataraxia.configuration.openDataDirectory() === '';
+          openData?.click();
           content.querySelector('#config-reset-open').click();
           const openedWithCancelFocused = dialog.open && dialog.matches(':modal')
             && document.activeElement === document.querySelector('#config-reset-cancel');
           document.querySelector('#config-reset-cancel').click();
           const after = await window.ataraxia.configuration.get();
-          resetCancelledWithoutChanges = openedWithCancelFocused && !dialog.open
+          resetCancelledWithoutChanges = dataDirectoryOpened && openedWithCancelFocused && !dialog.open
             && JSON.stringify(before) === JSON.stringify(after);
         } finally {
           if (dialog.open) document.querySelector('#config-reset-cancel').click();
@@ -232,12 +318,13 @@ export async function inspectGuiSettingsNavigation() {
     if (wasHidden && !panel.hidden) close.click();
     focus?.focus();
   }
-  return { pages, modelConnectionFields, resetCancelledWithoutChanges, generationDisclosureOperated, restored: originalTab.getAttribute('aria-selected') === 'true', closed: panel.hidden === wasHidden };
+  return { pages, modelConnectionFields, resetCancelledWithoutChanges, generationDisclosureOperated, searchBackgroundOpaque,
+    ...(roleplayProbe ? { roleplayOperated } : {}), restored: originalTab.getAttribute('aria-selected') === 'true', closed: panel.hidden === wasHidden };
 }
 
 export function assessGuiSettingsNavigation(result) {
-  const expected = ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
-  return result?.restored === true && result.closed === true && result.resetCancelledWithoutChanges === true
+  const expected = ['display', 'background', 'roleplay', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
+  return result?.restored === true && result.closed === true && result.searchBackgroundOpaque === true && result.resetCancelledWithoutChanges === true
     && result.generationDisclosureOperated === true
     && result.modelConnectionFields?.editedAndRestored === true && result.modelConnectionFields.saveFormAssociated === true
     && result.modelConnectionFields.savedUnchanged === true

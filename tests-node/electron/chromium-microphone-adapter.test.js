@@ -48,6 +48,18 @@ test('captures microphone input and returns an in-memory 16 kHz mono PCM WAV wit
   assert.deepEqual(fixture.state(), { stoppedTracks: 1, closed: true, connected: 2 });
 });
 
+test('最初の音声サンプルを一度だけ通知する', async () => {
+  const fixture = fakeEnvironment();
+  let ready = 0;
+  await fixture.adapter.start({ onFirstSample: () => ready++ });
+  fixture.emit([]);
+  assert.equal(ready, 0);
+  fixture.emit([0]);
+  fixture.emit([0, 1]);
+  assert.equal(ready, 1);
+  await fixture.adapter.stop();
+});
+
 test('rejects a second recording and releases media resources after permission or audio setup failure', async () => {
   const denied = fakeEnvironment({ rejectPermission: true });
   await assert.rejects(denied.adapter.start());

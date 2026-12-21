@@ -1,3 +1,4 @@
+import { readConfigurationSection } from './configuration-fixture.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -12,6 +13,9 @@ import { createNodeAgentRuntime } from '../src/composition/node-agent-runtime.js
 import { createNodeFileSystemAdapter } from '../src/platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { createDiagnosticLogger } from '../src/platform/diagnostic-logger.js';
+import { createSessionSnapshotStore } from '../src/application/session-snapshot-store.js';
+import { createResponseCandidateSelectionApplication } from '../src/application/response-candidate-selection-application.js';
+import { hashUtf8Sha256 } from '../src/platform/node-sha256.js';
 import { makeSyntheticEpub } from './fixtures/synthetic-epub.js';
 import { makeSyntheticPdf } from './fixtures/synthetic-pdf.js';
 
@@ -254,21 +258,18 @@ try {
   port = address.port;
 
   const configPath = path.join(ownedRoot, 'config.json');
-  const workflowSettingsPath = path.join(ownedRoot, 'workflow-settings.json');
-  const config = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'config.defaults.json'), 'utf8'));
+  const config = JSON.parse(await readFile(path.join(repositoryRoot, 'config.json'), 'utf8'));
   config.project_name = `CliWorkflow${ownerId.slice(0, 8)}`;
-  config.workflow_settings_path = workflowSettingsPath;
   config.json_retry_limit = 0;
   config.context_compression.enabled = false;
   const settings = config.koboldcpp;
-  const workflowSettings = JSON.parse(await readFile(path.join(repositoryRoot, 'configs', 'workflow-settings.json'), 'utf8'));
   const profile = { ...settings.connection_profiles[0], id: 'cli-workflow-loopback', name: 'Synthetic CLI loopback',
     host: '127.0.0.1', port, generate_path: '/v1/chat/completions', protocol: 'koboldcpp', model_id: 'synthetic-cli-workflow' };
   settings.connection_profiles = [profile];
   settings.active_connection_profile_id = profile.id;
   await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
-  await writeFile(workflowSettingsPath, `${JSON.stringify(workflowSettings, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
-  const environment = { ...process.env, HOME: homeDirectory, LOCALAPPDATA: localAppData, XDG_CONFIG_HOME: xdgConfigHome };
+  const environment = { ...process.env, HOME: homeDirectory, USERPROFILE: homeDirectory, APPDATA: localAppData,
+    LOCALAPPDATA: localAppData, XDG_CONFIG_HOME: xdgConfigHome };
   const projectName = config.project_name;
   testUserDataRoot = process.platform === 'win32' ? path.join(localAppData, 'Ataraxia')
     : process.platform === 'darwin' ? path.join(homeDirectory, 'Library', 'Application Support', 'Ataraxia')
@@ -453,6 +454,31 @@ try {
   results.attachmentRequestsChecked = actualAttachmentRoles;
   results.explicitAttachmentWorkflow = { markdown: true, epub: true, pdf: true,
     requestContextVerified: true, reporterOutputPersisted: true };
+  stage = 'connected-regeneration';
+  const originalRequest = attachmentConversation.entries.findLast(entry => entry.kind === 'user_query');
+  const originalCandidate = originalRequest.active_candidate_id;
+  const requestIndex = attachmentConversation.entries.indexOf(originalRequest);
+  const regenerated = await attachmentRuntime.conversationWorkflowApplication({ projectName: attachmentProjectName,
+    sessionId: attachmentSession.id, request: attachmentRequest, config: attachmentRuntime.getCompletionConfig(),
+    regenerate: { entryIndex: requestIndex, requestId: originalRequest.entry_id, expectedBody: attachmentRequest } });
+  const regeneratedRequest = regenerated.conversation.entries[requestIndex];
+  assert.equal(regenerated.complete, true);
+  assert.equal(regeneratedRequest.entry_id, originalRequest.entry_id);
+  assert.equal(regeneratedRequest.response_candidates.length, originalRequest.response_candidates.length + 1);
+  assert.notEqual(regeneratedRequest.active_candidate_id, originalCandidate);
+  const snapshotStore = createSessionSnapshotStore({ fileSystem: createNodeFileSystemAdapter({ platform: process.platform }),
+    paths: createNodePathAdapter({ platform: process.platform }), now: () => new Date(), createId: randomUUID, hashText: hashUtf8Sha256 });
+  const selection = createResponseCandidateSelectionApplication({
+    getConversation: attachmentRuntime.conversationApplication.getConversation,
+    resolveSessionPath: () => attachmentWorkspace.slice(0, -'workspace'.length - 1),
+    restoreTurnSnapshot: snapshotStore.restoreTurnSnapshot,
+    selectUncapturedCandidate: attachmentRuntime.conversationApplication.selectUncapturedCandidate,
+  });
+  await selection.select({ projectName: attachmentProjectName, sessionId: attachmentSession.id,
+    entryIndex: requestIndex, requestId: originalRequest.entry_id, candidateId: originalCandidate });
+  const selected = await attachmentRuntime.conversationApplication.getConversation(attachmentProjectName, attachmentSession.id);
+  assert.equal(selected.entries[requestIndex].active_candidate_id, originalCandidate);
+  results.connectedRegeneration = { generated: true, switched: true };
   await attachmentRuntime.dispose();
   attachmentRuntime = undefined;
   stage = 'checkpoint';

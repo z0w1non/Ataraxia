@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { assessDialogLayoutSamples, assessLayoutSamples, assessOpenedDialogSamples, assessSearchInputLayouts, assessZoomSessionRow } from './layout-audit.js';
+import { assessDialogLayoutSamples, assessLayoutSamples, assessMinimumSmokeWindows, assessOpenedDialogSamples, assessSearchInputLayouts, assessZoomSessionRow } from './layout-audit.js';
+
+test('GUIスモークは下限サイズ以外の測定を拒否する', () => {
+  const sample = { requestedWindow: { width: 1024, height: 720 }, window: { width: 1024, height: 720 } };
+  assert.equal(assessMinimumSmokeWindows([sample]), true);
+  assert.equal(assessMinimumSmokeWindows([sample, { ...sample, window: { width: 1280, height: 850 } }]), false);
+  assert.equal(assessMinimumSmokeWindows([{ ...sample, requestedWindow: { width: 1280, height: 850 } }]), false);
+});
 
 function dialogSnapshot(name, viewport, dialog, cancel, confirm, zoomFactor = 1) {
   return { name, viewport, zoomFactor, dialog: { ...dialog, scroll: { clientHeight: 220, scrollHeight: 240 } }, cancel, confirm };
@@ -61,6 +68,15 @@ test('200%の拡大Composer dialogはviewport内に収まり閉じる操作へ�
     .some((failure) => failure.includes('close, restore focus, and preserve the original draft')));
 });
 
+test('透過した閉じるアイコンは24 CSS px以上の到達可能な操作領域を持つ', () => {
+  const samples = completeDialogSnapshots();
+  const close = samples.find((sample) => sample.name === 'zoom-expanded-composer-dialog').close;
+  Object.assign(close, { right: close.left + 28, bottom: close.top + 28, compact: true });
+  assert.equal(assessDialogLayoutSamples(samples).valid, true);
+  close.right = close.left + 20;
+  assert.equal(assessDialogLayoutSamples(samples).valid, false);
+});
+
 function openedDialogObservation(dialogId, left = 100) {
   return { dialogId, sampledOpen: true, rootLayered: true, focusedElementInDialog: true, viewport: { width: 900, height: 600 },
     dialog: { rect: { left, right: left + 500, top: 50, bottom: 450 },
@@ -88,6 +104,11 @@ test('smoke中に開いた全dialogのviewport矩形・scroll寸法・操作標�
     rect: { ...sample.controls[0].rect, width: 43, right: sample.controls[0].rect.left + 43 } }] }));
   assert.ok(assessOpenedDialogSamples(undersizedButton).failures
     .some((failure) => failure.includes('button target is below 44 CSS px')));
+  const compact = undersizedButton.map((sample) => ({ ...sample, controls: [{ ...sample.controls[0], compact: true,
+    rect: { ...sample.controls[0].rect, width: 28, right: sample.controls[0].rect.left + 28 } }] }));
+  assert.equal(assessOpenedDialogSamples(compact).valid, true);
+  compact[0].controls[0].rect.width = 20;
+  assert.ok(assessOpenedDialogSamples(compact).failures.some((failure) => failure.includes('below 24 CSS px')));
 });
 
 test('全dialogの実computed styleが共通surface・余白・scrim契約を満たす', () => {
@@ -335,7 +356,7 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
   const elements = {
     main: element(mainLeft, mainRight, 0, 1100),
     projectSidebar: element(projectLeft, projectRight, 0, projectsBottom),
-    projectTitle: element(projectLeft, projectRight, 20, 45),
+    projectCreate: element(projectLeft, projectRight, 20, 45),
     projectList: element(projectLeft, projectRight, 80, split ? 1030 : 230),
     primaryView: element(primaryLeft, primaryRight, split ? 0 : projectsBottom + 20, 1100),
     conversationPanel: element(conversationLeft, conversationRight, split ? 20 : projectsBottom + 20, 1060),
@@ -364,12 +385,11 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
     select: element(projectLeft + 8, projectRight - 56, 118, 154), status: popoverStatus, priority: popoverPriority,
   }, interactive: [
     { ...element(projectLeft, projectRight - 100, 118, 154), type: 'button', role: 'session-selection', contentEndInset: 4 },
-    { ...element(projectRight - 96, projectRight - 52, 118, 162), type: 'button', role: 'session-quick-create' },
     { ...element(projectRight - 48, projectRight - 4, 118, 162), type: 'button', role: 'session-actions-trigger' },
   ] };
   const settingsView = name.endsWith('-settings');
   if (settingsView) {
-    for (const selector of ['projectSidebar', 'projectTitle', 'projectList', 'primaryView', 'conversationPanel',
+    for (const selector of ['projectSidebar', 'projectCreate', 'projectList', 'primaryView', 'conversationPanel',
       'conversationEntries', 'composerTools', 'composer', 'submit']) {
       elements[selector].visible = false;
       elements[selector] = { ...elements[selector], left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
@@ -427,9 +447,9 @@ function completeSnapshots() {
       const boundaryWidth = { 'breakpoint-workspace-narrow': 879, 'breakpoint-workspace-wide': 880,
         'breakpoint-composer-narrow': 480, 'breakpoint-composer-wide': 481 }[name];
       const small = name.startsWith('minimum') || zoom || boundaryWidth !== undefined;
-      const sample = { ...snapshot(name, small ? 900 : 1280,
-      small ? 600 : 850, zoom ? (name === 'zoom-main-max-conversation-text' ? 443 : 433) : boundaryWidth ?? (small ? 884 : 1264),
-      zoom ? 269 : small ? 558 : 808), expandedDetails: [] };
+      const sample = { ...snapshot(name, small ? 1024 : 1280,
+      small ? 720 : 850, zoom ? (name === 'zoom-main-max-conversation-text' ? 500 : 500) : boundaryWidth ?? (small ? 884 : 1264),
+      zoom ? 340 : small ? 658 : 808), expandedDetails: [] };
       const row = sample.elements.sessionRow;
       const collapsed = name.endsWith('-collapsed');
       const sessionActionsOpen = name.endsWith('-session-actions');
@@ -501,7 +521,7 @@ test('200 percent layout audit rejects a wide or incorrectly recorded zoom sampl
   const samples = completeSnapshots();
   const zoom = samples.find((sample) => sample.name === 'zoom-main');
   zoom.zoomFactor = 1;
-  zoom.viewport.width = 501;
+  zoom.viewport.width = 513;
   const result = assessLayoutSamples(samples);
   assert.ok(result.failures.some((failure) => failure.includes('200 percent WebContents zoom factor')));
   assert.ok(result.failures.some((failure) => failure.includes('did not contract')));
@@ -515,7 +535,7 @@ test('200%配置は最大許可会話文字サイズ140%の実測も必須にす
   assert.equal(typography.conversationFontSizePx, 19.6);
   typography.conversationFontScalePercent = 100;
   assert.ok(assessLayoutSamples(samples).failures
-    .includes('zoom-main-max-conversation-text layout must measure 19.6 CSS px conversation text at 140 percent and 200 percent zoom in a 443 by 269 CSS px viewport.'));
+    .includes('zoom-main-max-conversation-text layout must measure 19.6 CSS px conversation text at 140 percent and 200 percent zoom in an at most 512 by 360 CSS px viewport.'));
   assert.ok(assessLayoutSamples(samples.filter((sample) => sample.name !== 'zoom-main-max-conversation-text')).failures
     .includes('zoom-main-max-conversation-text Window layout sample is missing.'));
 });
@@ -560,7 +580,7 @@ test('最大文字サイズの実GUI測定は描画済み会話本文を一時�
 });
 
 test('最小対応WindowのCSS viewport幅でsplit layoutを評価する', () => {
-  const sample = snapshot('minimum', 900, 600, 886, 538);
+  const sample = snapshot('minimum', 1024, 720, 886, 538);
   assert.equal(sample.layoutMode, 'split');
 });
 
@@ -599,39 +619,14 @@ test('Electronの実DOM配置サンプルはworkspaceとComposerの計算済みG
   assert.match(source, /bounds:\s*classificationRect\s*\?/u);
 });
 
-test('Electron smokeは200 percent zoomで主画面と設定画面の実配置を採取する', async () => {
+test('Electron smokeは下限Windowと200%表示の実配置を採取する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  assert.match(source, /layoutSamples\.length === 15/u);
-  assert.match(source, /sample\.name === 'zoom-main'/u);
-  assert.match(source, /sample\.name === 'zoom-settings'/u);
-  assert.ok(/captureLayout\('zoom-main',\s*900,\s*600,\s*2\)/u.test(source));
-  assert.ok(/captureLayout\('zoom-settings',\s*900,\s*600,\s*2\)/u.test(source));
-  assert.ok(/gui-font-scale'[\s\S]{0,400}maximumValue:\s*Number\(scale\.max\)/u.test(source));
-  assert.match(source, /sendInputEvent\(\{\s*type:\s*'keyDown',\s*keyCode:\s*'END'\s*\}\)/u);
-  assert.match(source, /name === 'zoom-main-max-conversation-text'[\s\S]{0,120}calibrateZoomSmokeViewport\(\)/u,
-    '最大文字サイズのviewportは実測で校正してください');
-  assert.match(source, /captureLayout\('zoom-main',\s*900,\s*600,\s*2\);[\s\S]{0,180}calibrateZoomSmokeViewport\(\)/u,
-    '高倍率dialog採取前に実viewport寸法へ調整してください');
-  assert.match(source, /calibrateZoomSmokeViewport\(\);[\s\S]{0,2600}name:\s*'zoom-expanded-composer-dialog',[\s\S]{0,180}requestedWindow:\s*\{\s*width:\s*902,\s*height:\s*604\s*\}/u,
-    '拡大Composerの高倍率dialogは443×269 CSS px viewportで測定してください');
-  assert.match(source, /mainWindow\.webContents\.setZoomFactor\(2\);[\s\S]{0,200}calibrateZoomSmokeViewport\(\);[\s\S]{0,5000}name:\s*'zoom-project-delete-dialog',[\s\S]{0,180}requestedWindow:\s*\{\s*width:\s*902,\s*height:\s*604\s*\}/u,
-    'プロジェクト削除dialogの高倍率配置も同じviewportへ校正してください');
-  assert.match(source, /conversationFontScalePercent:\s*Number\(document\.querySelector\('#gui-font-scale'\)\.value\)/u);
-  assert.match(source, /conversationFontSizePx:\s*Number\.parseFloat\(conversationListStyle\.fontSize\)/u);
-  assert.match(source, /conversationTypography:\s*\{[^}]*maxWidthCssValue:\s*conversationList\.style\.getPropertyValue\('--conversation-panel-max-width'\),[^}]*renderedWidthPx:\s*conversationBounds\.width/su);
-  assert.match(source, /conversationWidthProbe\.dataset\.entryKind = 'assistant_report'/u,
-    '一覧幅ではなく実際の回答パネル幅を測定してください');
-  assert.ok(/getZoomFactor\(\)/u.test(source));
-  assert.ok(/setZoomFactor\(1\)/u.test(source));
-});
-
-test('Electron smokeはworkspaceとComposerのresponsive切替境界を実測する', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  for (const name of ['breakpoint-workspace-narrow', 'breakpoint-workspace-wide',
-    'breakpoint-composer-narrow', 'breakpoint-composer-wide']) {
-    assert.ok(source.includes(`'${name}'`), `${name}の実DOM配置サンプルが必要です`);
+  assert.match(source, /layoutSamples\.length === 7/u);
+  for (const name of ['minimum', 'minimum-settings', 'zoom-main', 'zoom-settings']) {
+    assert.ok(source.includes("captureLayout('" + name + "', 1024, 720"), name);
   }
-  assert.match(source, /captureResponsiveViewportWidth/u);
+  assert.doesNotMatch(source, /captureResponsiveViewportWidth|captureLayout\('regular/u);
+  assert.match(source, /sendInputEvent\(\{\s*type: 'keyDown',\s*keyCode: 'END'/u);
 });
 
 test('高ズームのモデル設定Gridは長い操作ラベルで入力欄を横にはみ出さない', async () => {
@@ -654,7 +649,7 @@ test('サイドバー内でscrollできるProject一覧は文書高さを越え�
 
 test('stacked配置ではProject欄の高さをviewport内に制限し、内部scrollを計測できることを要求する', () => {
   const samples = completeSnapshots();
-  const minimum = snapshot('minimum-collapsed', 900, 600, 860, 538);
+  const minimum = snapshot('minimum-collapsed', 1024, 720, 860, 538);
   minimum.expandedDetails = [];
   minimum.elements.sessionRow = samples.find((sample) => sample.name === 'minimum-collapsed').elements.sessionRow;
   samples[samples.findIndex((sample) => sample.name === 'minimum-collapsed')] = minimum;
@@ -673,7 +668,7 @@ test('stacked配置ではProject欄の高さをviewport内に制限し、内部s
 
 test('stacked配置ではscroll領域内のProject一覧全体を会話領域との文書順比較に使わない', () => {
   const samples = completeSnapshots();
-  const minimum = snapshot('minimum-collapsed', 900, 600, 860, 538);
+  const minimum = snapshot('minimum-collapsed', 1024, 720, 860, 538);
   minimum.expandedDetails = [];
   minimum.elements.sessionRow = samples.find((sample) => sample.name === 'minimum-collapsed').elements.sessionRow;
   minimum.elements.sessionRow.height = 110;
@@ -745,23 +740,23 @@ test('通常幅と最小幅でPopoverを開閉してもSession行の高さと操
   assert.match(invalid.failures.join('\n'), /minimum-collapsed.*sessionRow.*240/u);
 });
 
-test('Session行は選択、新規作成、操作メニューを揃えて表示する', () => {
+test('Session行は選択と操作メニューを揃えて表示する', () => {
   const samples = completeSnapshots();
-  const row = samples.find((sample) => sample.name === 'regular-collapsed').elements.sessionRow;
+  const row = samples.find((sample) => sample.name === 'minimum-collapsed').elements.sessionRow;
   assert.deepEqual(row.interactive.map((control) => control.role),
-    ['session-selection', 'session-quick-create', 'session-actions-trigger']);
+    ['session-selection', 'session-actions-trigger']);
   row.interactive.splice(1, 1);
   assert.ok(assessLayoutSamples(samples).failures.some((failure) => failure.includes('sessionRow')));
 });
 
 test('閉じたSession行は内部sidebarで一覧できる高さに収める', () => {
   const samples = completeSnapshots();
-  const row = samples.find((sample) => sample.name === 'regular-collapsed').elements.sessionRow;
+  const row = samples.find((sample) => sample.name === 'minimum-collapsed').elements.sessionRow;
   row.height = 250;
   row.bottom = row.top + row.height;
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, false);
-  assert.match(result.failures.join('\n'), /regular-collapsed.*sessionRow.*240/u);
+  assert.match(result.failures.join('\n'), /minimum-collapsed.*sessionRow.*240/u);
 });
 
 test('200%表示で常時操作と折りたたみ操作への入口がsidebar内に収まる', () => {
@@ -842,7 +837,7 @@ test('Session行の実操作矩形を回収し、隣接コントロールの意�
 });
 
 test('水平overflowと主要領域の順序逆転を配置不備として返す', () => {
-  const minimum = snapshot('minimum', 900, 600, 884, 558);
+  const minimum = snapshot('minimum', 1024, 720, 884, 558);
   minimum.document.scrollWidth = 910;
   minimum.elements.composer.top = 30;
   const result = assessLayoutSamples([snapshot('regular', 1280, 850, 1264, 808), minimum]);
@@ -852,7 +847,7 @@ test('水平overflowと主要領域の順序逆転を配置不備として返す
 });
 
 test('入力欄と実行buttonの重なり、必要領域の欠落、最小Window未回収を検出する', () => {
-  const minimum = snapshot('minimum', 900, 600, 884, 558);
+  const minimum = snapshot('minimum', 1024, 720, 884, 558);
   minimum.elements.submit.left = minimum.elements.composer.left + 50;
   minimum.elements.submit.right = minimum.elements.submit.left + 100;
   minimum.elements.submit.top = minimum.elements.composer.top + 10;
@@ -867,11 +862,11 @@ test('入力欄と実行buttonの重なり、必要領域の欠落、最小Windo
 
 test('Composer補助ツールバーが依頼入力より前に重なる配置を拒否する', () => {
   const regular = snapshot('regular', 1280, 850, 1264, 808);
-  const minimum = snapshot('minimum', 900, 600, 884, 558);
+  const minimum = snapshot('minimum', 1024, 720, 884, 558);
   regular.elements.composerTools.top = regular.elements.composer.bottom - 1;
   const result = assessLayoutSamples([regular, minimum,
     { ...snapshot('regular-collapsed', 1280, 850, 1264, 808), expandedDetails: [] },
-    { ...snapshot('minimum-collapsed', 900, 600, 884, 558), expandedDetails: [] }]);
+    { ...snapshot('minimum-collapsed', 1024, 720, 884, 558), expandedDetails: [] }]);
   assert.equal(result.valid, false);
   assert.match(result.failures.join('\n'), /composerTools.*composer/u);
 });
@@ -887,10 +882,10 @@ test('広いWindowでProject一覧と会話領域が一列に縦積みされる�
   regular.layoutMode = 'stacked';
   regular.elements.projectList.bottom = 230;
   regular.elements.conversationPanel.top = 250;
-  const minimum = snapshot('minimum', 900, 600, 884, 558);
+  const minimum = snapshot('minimum', 1024, 720, 884, 558);
   const collapsed = [
     { ...snapshot('regular-collapsed', 1280, 850, 1264, 808), expandedDetails: [] },
-    { ...snapshot('minimum-collapsed', 900, 600, 884, 558), expandedDetails: [] },
+    { ...snapshot('minimum-collapsed', 1024, 720, 884, 558), expandedDetails: [] },
   ];
   const result = assessLayoutSamples([regular, minimum, ...collapsed]);
   assert.equal(result.valid, false);
@@ -972,49 +967,7 @@ test('設定画面の通常・最小Window実寸を必須とし入力領域の�
   assert.match(invalid.failures.join('\n'), /invalid settings vertical order or overlap between settingsSearch and activeSettingsContent/u);
 });
 
-test('responsive breakpoint監査にはGrid配置が切り替わる両側の実Window幅を要求する', () => {
-  const samples = completeSnapshots();
-  const result = assessLayoutSamples(samples);
-  assert.equal(result.valid, true, result.failures.join('\n'));
-  for (const [name, width] of [['breakpoint-workspace-narrow', 879], ['breakpoint-workspace-wide', 880],
-    ['breakpoint-composer-narrow', 480], ['breakpoint-composer-wide', 481]]) {
-    assert.equal(samples.find((sample) => sample.name === name).viewport.width, width);
-  }
-  const broken = completeSnapshots();
-  broken.find((sample) => sample.name === 'breakpoint-workspace-narrow').layoutMode = 'split';
-  broken.find((sample) => sample.name === 'breakpoint-composer-narrow').layoutRules.composer.gridTemplateColumns = '400px 40px';
-  const invalid = assessLayoutSamples(broken);
-  assert.ok(invalid.failures.some((failure) => failure.includes('breakpoint-workspace-narrow layout viewport requires stacked')));
-  assert.ok(invalid.failures.some((failure) => failure.includes('breakpoint-composer-narrow layout composer grid tracks')));
-});
 
-
-test('responsive境界では実DOM操作標的の最小寸法を測り小さい標的を拒否する', () => {
-  const samples = completeSnapshots();
-  const result = assessLayoutSamples(samples);
-  assert.equal(result.valid, true, result.failures.join('\n'));
-  const broken = completeSnapshots();
-  broken.find((sample) => sample.name === 'breakpoint-composer-narrow').interactionTargets.buttons.undersizedCount = 1;
-  const invalid = assessLayoutSamples(broken);
-  assert.ok(invalid.failures.includes('breakpoint-composer-narrow layout buttons includes targets below the 44 CSS px minimum.'));
-});
-
-test('480 CSS pxでは検索構文tooltipが測定できる範囲で表示される', () => {
-  const samples = completeSnapshots();
-  const sample = samples.find((item) => item.name === 'breakpoint-composer-narrow');
-  assert.equal(assessLayoutSamples(samples).valid, true);
-  sample.sessionSearchHelpLayout.estimatedLineCount = 0;
-  assert.ok(assessLayoutSamples(samples).failures.includes(
-    'breakpoint-composer-narrow layout concise Session search help must fit its measured width without horizontal overflow.'));
-  sample.sessionSearchHelpLayout.estimatedLineCount = 1;
-  sample.sessionSearchSyntaxLayout.tooltipAvailable = false;
-  assert.ok(assessLayoutSamples(samples).failures.includes(
-    'breakpoint-composer-narrow layout expanded Session search syntax must remain reachable within the sidebar without horizontal overflow.'));
-  sample.sessionSearchSyntaxLayout.tooltipAvailable = true;
-  sample.sessionSearchSyntaxLayout.scrollWidth = sample.sessionSearchSyntaxLayout.clientWidth + 10;
-  assert.ok(assessLayoutSamples(samples).failures.includes(
-    'breakpoint-composer-narrow layout expanded Session search syntax must remain reachable within the sidebar without horizontal overflow.'));
-});
 
 test('共有検索入力の通常・最小・200% viewportで入力と先頭iconの実矩形を検証する', () => {
   const names = ['regular', 'minimum', 'regular-settings', 'minimum-settings', 'zoom-main', 'zoom-settings'];

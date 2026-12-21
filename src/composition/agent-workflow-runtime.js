@@ -3,7 +3,7 @@ import { createSessionWorkflowApplication } from '../application/session-workflo
 const noopLogger = Object.freeze({ write() {} });
 
 export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionTaskRoleDefinitions, sessionStore, projectStore, conversationApplication,
-  sessionModelParameterPresetApplication, agentProfileApplication, executeRole, maxWorkflowRoles, getMaxWorkflowRoles,
+  sessionModelParameterPresetApplication, agentProfileApplication, roleplayApplication, executeRole, maxWorkflowRoles, getMaxWorkflowRoles,
   createRequestId, createWorkflowRunId, now = () => new Date(), monotonicNow, countTokens, validateModelParameters,
   commandSettings, hashText, workspaceExecution = {}, logger = noopLogger, workflowLogger = logger, activeSessionRegistry, acquireSessionExecutionLock,
   onAgentProfilePrompt = () => undefined } = {}) {
@@ -48,6 +48,13 @@ export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionTaskR
       ...await projectStore.getPromptComponents(projectName),
       ...await sessionStore.getPromptComponents(projectName, sessionId),
     ],
+    ...(typeof projectStore.getPromptVersionMetadata === 'function' && typeof sessionStore.getPromptVersionMetadata === 'function' ? {
+      getCommonPrompts: async (projectName, sessionId) => {
+        const [project, session] = await Promise.all([projectStore.getPromptVersionMetadata(projectName),
+          sessionStore.getPromptVersionMetadata(projectName, sessionId)]);
+        return { project: session.project_common_prompt_snapshot ?? project.common_prompt ?? '', session: session.common_prompt ?? '' };
+      },
+    } : {}),
     ...(agentProfileApplication ? {
       getAgentProfilePrompt: async (projectName, sessionId) => {
         const prompt = await agentProfileApplication.promptForSession(projectName, sessionId);
@@ -55,6 +62,7 @@ export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionTaskR
         return prompt;
       },
     } : {}),
+    ...(roleplayApplication ? { getRoleplayPrompt: (...args) => roleplayApplication.promptForSession(...args) } : {}),
     executeRole,
     maxWorkflowRoles,
     ...(getMaxWorkflowRoles ? { getMaxWorkflowRoles } : {}),

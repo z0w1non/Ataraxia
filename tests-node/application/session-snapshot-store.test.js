@@ -360,11 +360,17 @@ test('persists base and completed manifests with verified task, state, and works
     }];
     candidateConversation.entries[0].active_candidate_id = 'older-candidate';
     await adapter.writeJsonAtomically(conversationPath, candidateConversation);
+    await assert.rejects(store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'completed',
+      candidateId: completed.manifest.response_candidate_id }), { code: 'SNAPSHOT_CANDIDATE_MISMATCH' });
+    candidateConversation.entries.push({ kind: 'assistant_report', body: 'older answer',
+      timestamp: '2026-12-06T10:02:00.000Z', entry_id: '00000000-0000-4000-8000-000000000002' });
+    await adapter.writeJsonAtomically(conversationPath, candidateConversation);
     const restoredCompleted = await store.restoreTurnSnapshot({
       sessionPath, queryEntryIndex: 0, stage: 'completed', candidateId: completed.manifest.response_candidate_id,
     });
     assert.equal(restoredCompleted.snapshot_stage, 'completed');
     assert.equal((await adapter.readJson(conversationPath)).entries[0].active_candidate_id, completed.manifest.response_candidate_id);
+    assert.equal((await adapter.readJson(conversationPath)).entries[1].body, completed.manifest.response_text);
     const selectedCompleted = await store.getTurnSnapshot({
       sessionPath, queryEntryIndex: 0, stage: 'completed', candidateId: completed.manifest.response_candidate_id,
     });
@@ -395,6 +401,7 @@ test('persists base and completed manifests with verified task, state, and works
     const selectedCheckpoint = await store.getTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'checkpoint', checkpointName: 'Before release' });
     const restoredCheckpointConversation = structuredClone(candidateConversation);
     restoredCheckpointConversation.entries[0].active_candidate_id = completed.manifest.response_candidate_id;
+    restoredCheckpointConversation.entries[1].body = completed.manifest.response_text;
     assert.deepEqual(selectedCheckpoint.conversation, restoredCheckpointConversation);
     await adapter.writeJsonAtomically(conversationPath, conversation);
     await store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'checkpoint', checkpointName: 'Before release' });

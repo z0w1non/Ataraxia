@@ -32,15 +32,13 @@ test('Electron GUI smokeは配布実行可能ファイルの起動失敗を合�
     '配布版smokeの提出JSONへ実際に確認したlog pathを転送してください');
 });
 
-test('起動失敗smokeはLOCALAPPDATAの通常ログ先へ実際に記録する', () => {
+test('起動失敗smokeは隔離した利用者データのログへ実際に記録する', () => {
   assert.match(runner, /let startupFailureDefaultPathUsed = false;/u,
     'startup pathの証跡はGUI smokeの証拠生成scopeから参照できる変数として保持してください');
   assert.doesNotMatch(runner, /startupFailureUsesDefaultPath/u,
     'ブロック内変数を後続の証拠生成から参照しないでください');
-  assert.match(runner, /startupFailureLocalAppData/u,
-    '既定user-data経路を実行ごとの隔離LOCALAPPDATAへ向けてください');
-  assert.match(runner, /startupFailureLogPath/u,
-    '専用user-data overrideでなく%LOCALAPPDATA%配下の実ログを読んでください');
-  assert.match(runner, /ATARAXIA_STARTUP_FAILURE_DEFAULT_PATH/u,
-    '通常起動user-data経路を選んだことを子processへ明示してください');
+  assert.match(runner, /startupFailureLogPath = path\.join\(userDataDirectory, 'logs'/u,
+    '失敗時のログも合成領域から読み取ってください');
+  assert.match(runner, /startupFailureArguments = [\s\S]*?'--ataraxia-gui-smoke', ownerId/u,
+    '起動失敗の子processにも所有マーカー付きの隔離領域を指定してください');
 });

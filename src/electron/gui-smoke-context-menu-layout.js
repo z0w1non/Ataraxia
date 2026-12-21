@@ -1,13 +1,16 @@
-const caseIds = ['project-start', 'project-end', 'session-start', 'session-end'];
+const caseIds = ['project', 'session'].flatMap((kind) =>
+  ['top-left', 'top-right', 'bottom-left', 'bottom-right'].map((corner) => `${kind}-${corner}`));
 const submenuIds = ['export', 'agent-profile', 'model-parameter-preset'];
 
 export function assessContextMenuLayout(result) {
   const matches = (entries, ids, anchored) => Array.isArray(entries) && entries.length === ids.length
     && ids.every((id) => entries.filter((entry) => entry.id === id && entry.opened === true
-      && entry.contained === true && Number.isInteger(entry.textLayout?.textCount) && entry.textLayout.textCount > 0
+      && entry.contained === true && (anchored || entry.cornerAligned === true)
+      && Number.isInteger(entry.textLayout?.textCount) && entry.textLayout.textCount > 0
       && Array.isArray(entry.textLayout.overlaps) && entry.textLayout.overlaps.length === 0
       && Array.isArray(entry.textLayout.controlOverlaps) && entry.textLayout.controlOverlaps.length === 0
-      && (!anchored || entry.anchored === true)).length === 1);
+      && (id === 'export' || !anchored || entry.selectionGuard === true)
+      && (!anchored || (entry.anchored === true && entry.closed === true && entry.ready === true))).length === 1);
   return result?.restored === true && matches(result.cases, caseIds, false) && matches(result.submenus, submenuIds, true);
 }
 
@@ -33,11 +36,14 @@ export async function inspectContextMenuLayout(inspectText) {
   const scrolls = [...document.querySelectorAll('*')].filter((element) => element === document.scrollingElement
     || element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth)
     .map((element) => ({ element, top: element.scrollTop, left: element.scrollLeft }));
-  // 非表示Windowでは描画フレームが停止し得るため、DOMのレイアウト確定も利用する。
-  const frame = () => new Promise((resolve) => {
-    const timer = setTimeout(() => { document.documentElement.getBoundingClientRect(); resolve(); }, 120);
-    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
-  });
+  // 非表示Windowでも成立したDOM状態を即時に使い、未成立時だけ再読取する。
+  const waitFor = async (condition, label) => {
+    const deadline = performance.now() + 3000;
+    while (!condition()) {
+      if (performance.now() >= deadline) throw new Error('Menu layout state timed out: ' + label);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
   const contained = (rect) => rect.width > 0 && rect.height > 0 && rect.left >= -1 && rect.top >= -1
     && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1;
   const cases = [];
@@ -46,39 +52,69 @@ export async function inspectContextMenuLayout(inspectText) {
     for (const [kind, trigger] of [['project', projectTrigger], ['session', sessionTrigger]]) {
       const target = kind === 'project' ? trigger.closest('[data-project-row]') : trigger.parentElement;
       const menu = document.getElementById(trigger.getAttribute('popovertarget'));
-      for (const [edge, x, y] of [['start', 1, 1], ['end', innerWidth - 1, innerHeight - 1]]) {
+      for (const [edge, x, y] of [['top-left', 1, 1], ['top-right', innerWidth - 1, 1],
+        ['bottom-left', 1, innerHeight - 1], ['bottom-right', innerWidth - 1, innerHeight - 1]]) {
         target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
-        await frame();
+        await waitFor(() => menu.matches(':popover-open') && menu.getBoundingClientRect().width > 0
+          && (kind !== 'session' || (trigger.getAttribute('aria-expanded') === 'true' && Boolean(menu.style.left))), kind + '-' + edge);
         const opened = menu.matches(':popover-open');
-        cases.push({ id: `${kind}-${edge}`, opened, contained: opened && contained(menu.getBoundingClientRect()),
+        const rect = opened ? menu.getBoundingClientRect() : null;
+        const horizontalGap = rect && (edge.endsWith('left') ? rect.left : innerWidth - rect.right);
+        const verticalGap = rect && (edge.startsWith('top') ? rect.top : innerHeight - rect.bottom);
+        const cornerAligned = Boolean(rect && Math.abs(horizontalGap - 8) <= 3 && Math.abs(verticalGap - 8) <= 3);
+        cases.push({ id: `${kind}-${edge}`, opened, cornerAligned,
+          ...(!cornerAligned ? { horizontalGap, verticalGap } : {}), contained: opened && contained(rect),
           textLayout: opened ? inspectText(menu) : null });
-        if (kind === 'session' && edge === 'end' && opened) {
+        if (kind === 'session' && edge === 'bottom-right' && opened) {
           for (const item of menu.querySelectorAll('[data-session-submenu-trigger]')) {
+            const selectionMenu = [...menu.querySelectorAll('[data-session-submenu]')]
+              .find((candidate) => candidate.dataset.sessionSubmenu === item.dataset.sessionSubmenuTrigger);
+            const select = selectionMenu?.querySelector('select');
+            const save = selectionMenu?.querySelector('button');
+            const selectionGuard = item.dataset.sessionSubmenuTrigger === 'export' || Boolean(select && save
+              && (select.options.length === 0 ? save.disabled : !save.disabled && Boolean(select.value)));
             item.scrollIntoView({ block: 'nearest', behavior: 'instant' });
             item.dispatchEvent(new PointerEvent('pointerenter'));
-            await frame();
             const popup = [...document.querySelectorAll('[data-session-submenu]')]
               .find((candidate) => candidate.dataset.sessionSubmenu === item.dataset.sessionSubmenuTrigger
                 && candidate.matches(':popover-open'));
+            await waitFor(() => popup?.matches(':popover-open') && item.getAttribute('aria-expanded') === 'true'
+              && popup.getBoundingClientRect().width > 0, item.dataset.sessionSubmenuTrigger);
+            const ready = () => item.dataset.sessionSubmenuTrigger === 'export'
+              ? Boolean(popup.querySelector('[data-export-action="copy"]:not(:disabled)')
+                && popup.querySelector('[data-export-action="save"]:not(:disabled)'))
+              : Boolean(popup.querySelector('select option') && popup.querySelector('button:not(:disabled)'));
+            await waitFor(ready, item.dataset.sessionSubmenuTrigger + '-ready');
+            const isAnchored = () => {
+              const anchor = item.getBoundingClientRect(), rect = popup.getBoundingClientRect();
+              const sideFits = anchor.right + 8 + rect.width <= innerWidth - 8 || anchor.left - 8 - rect.width >= 8;
+              return !sideFits || Math.abs(rect.left - anchor.right - 8) <= 2 || Math.abs(anchor.left - rect.right - 8) <= 2;
+            };
+            await waitFor(isAnchored, item.dataset.sessionSubmenuTrigger + '-anchored');
             const anchor = item.getBoundingClientRect();
             const rect = popup?.getBoundingClientRect();
             const sideFits = rect && (anchor.right + 8 + rect.width <= innerWidth - 8 || anchor.left - 8 - rect.width >= 8);
             const anchored = Boolean(rect && (!sideFits || Math.abs(rect.left - anchor.right - 8) <= 2
               || Math.abs(anchor.left - rect.right - 8) <= 2));
-            submenus.push({ id: item.dataset.sessionSubmenuTrigger, opened: Boolean(popup),
-              contained: Boolean(rect && contained(rect)), anchored, textLayout: popup ? inspectText(popup) : null });
+            const textLayout = popup ? inspectText(popup) : null;
             popup?.hidePopover();
+            await waitFor(() => !popup?.matches(':popover-open') && item.getAttribute('aria-expanded') === 'false',
+              item.dataset.sessionSubmenuTrigger + '-closed');
+            submenus.push({ id: item.dataset.sessionSubmenuTrigger, opened: Boolean(popup), closed: true, ready: true,
+              contained: Boolean(rect && contained(rect)), anchored, selectionGuard, textLayout });
           }
         }
         if (menu.matches(':popover-open')) menu.hidePopover();
-        await frame();
+        await waitFor(() => !menu.matches(':popover-open') && (kind !== 'session'
+          || (trigger.getAttribute('aria-expanded') === 'false' && !menu.style.left)), kind + '-closed');
       }
     }
   } finally {
     for (const menu of document.querySelectorAll('.project-context-menu:popover-open')) menu.hidePopover();
     focused?.focus({ preventScroll: true });
     for (const { element, top, left } of scrolls) element.scrollTo({ top, left, behavior: 'instant' });
-    await frame();
+    await waitFor(() => document.activeElement === focused && scrolls.every(({ element, top, left }) =>
+      Math.abs(element.scrollTop - top) <= 1 && Math.abs(element.scrollLeft - left) <= 1), 'restore');
   }
   return { cases, submenus, restored: document.activeElement === focused
     && scrolls.every(({ element, top, left }) => Math.abs(element.scrollTop - top) <= 1 && Math.abs(element.scrollLeft - left) <= 1) };

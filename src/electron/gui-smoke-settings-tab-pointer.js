@@ -1,19 +1,13 @@
+import { waitForGuiSmokeState } from './gui-smoke-state-wait.js';
+
 export function assessSettingsTabPointerSamples(samples) {
   return Boolean(samples?.restored === true && samples.normal?.background && samples.hover?.hovered === true
     && samples.pressed?.active === true && samples.normal.background !== samples.hover.background
     && samples.hover.background !== samples.pressed.background);
 }
-
 export async function waitForSettingsTabPointerState(read, predicate, { timeoutMs = 3000, intervalMs = 25 } = {}) {
-  const deadline = Date.now() + timeoutMs;
-  let state;
-  do {
-    state = await read();
-    if (predicate(state)) return state;
-    if (Date.now() >= deadline) break;
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
-  } while (true);
-  return state;
+  const result = await waitForGuiSmokeState(read, predicate, { timeoutMs, intervalMs: Math.max(1, intervalMs) });
+  return result.state;
 }
 
 async function readTabPointerState({ prepare, originalPage }) {
@@ -45,28 +39,42 @@ export async function restoreSettingsTabPointer({ release, settle, restore }) {
   await settle();
 }
 
+// OS のフォーカスに依存せず Chromium に入力を配送する。
+export function createSettingsPointerInput(debuggerPort) {
+  if (typeof debuggerPort?.sendCommand !== 'function') throw new TypeError('Chromium 入力ポートが必要です。');
+  return (action, x, y) => {
+    const type = { move: 'mouseMoved', down: 'mousePressed', up: 'mouseReleased' }[action];
+    if (!type || !Number.isFinite(x) || !Number.isFinite(y)) throw new TypeError('ポインター入力が不正です。');
+    return debuggerPort.sendCommand('Input.dispatchMouseEvent', { type, x, y, buttons: action === 'down' ? 1 : 0,
+      ...(action === 'move' ? {} : { button: 'left', clickCount: 1 }) });
+  };
+}
+
 // Chromium入力で測る。OSの物理ポインター操作の証拠には使わない。
 export async function inspectSettingsTabPointer(webContents) {
   const read = (args) => webContents.executeJavaScript(`(${readTabPointerState.toString()})(${JSON.stringify(args)})`, true);
-  const move = (x, y) => webContents.sendInputEvent({ type: 'mouseMove', x, y });
+  const debuggerPort = webContents.debugger;
+  if (debuggerPort.isAttached()) throw new Error('Settings pointer requires an unattached debugger.');
+  const send = createSettingsPointerInput(debuggerPort);
   const waitFor = (predicate) => waitForSettingsTabPointerState(() => read({ originalPage }), predicate);
   const target = await read({ prepare: true });
   const originalPage = target.originalPage;
   let down = false;
   let normal, hover, pressed;
+  debuggerPort.attach('1.3');
   try {
-    move(target.awayX, target.awayY);
+    await send('move', target.awayX, target.awayY);
     normal = await waitFor((state) => state.hit && !state.hovered && !state.active);
-    move(target.x, target.y);
+    await send('move', target.x, target.y);
     hover = await waitFor((state) => state.hit && state.hovered && state.background !== normal.background);
-    webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, x: target.x, y: target.y });
     down = true;
+    await send('down', target.x, target.y);
     pressed = await waitFor((state) => state.hit && state.active && state.background !== hover.background);
   } finally {
-    await restoreSettingsTabPointer({
-      release: () => {
-        if (down) webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, x: target.x, y: target.y });
-        move(target.awayX, target.awayY);
+    try { await restoreSettingsTabPointer({
+      release: async () => {
+        if (down) await send('up', target.x, target.y);
+        await send('move', target.awayX, target.awayY);
       },
       settle: () => webContents.executeJavaScript(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`, true),
       restore: () => webContents.executeJavaScript(`(() => {
@@ -74,7 +82,7 @@ export async function inspectSettingsTabPointer(webContents) {
           .find((item) => item.dataset.settingsPage === ${JSON.stringify(originalPage)});
         tab?.click();
       })()`, true),
-    });
+    }); } finally { debuggerPort.detach(); }
   }
   const restored = await read({ originalPage });
   return { normal, hover: { ...hover, hovered: hover.hovered && hover.hit },
@@ -154,4 +162,3 @@ export async function inspectSettingsTabPointerThemes(webContents) {
     selectTheme: (theme) => manage('theme', null, theme), inspect: () => inspectSettingsTabPointer(webContents),
     restore: (original) => manage('restore', original) });
 }
-

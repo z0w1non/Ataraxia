@@ -5,6 +5,18 @@ import { assessWorkspaceTextLayout, assessWorkspaceTextSamples } from '../../src
 import { assessLongProjectLabel, createGuiSmokeProjectName } from '../../src/electron/gui-smoke-project-accordion.js';
 import { assessLongSessionLabel } from '../../src/electron/gui-smoke-session-management.js';
 
+test('表示・非表示のSession操作は共通実行器を使い個別結果を検証する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const calls = [...main.matchAll(/\$\{inspectSessionManagement\.toString\(\)\}/gu)];
+  assert.equal(calls.length, 2, '表示と非表示で同じSession操作を実行する');
+  for (const key of ['renameInvalidRejected', 'renameCancelled', 'renameSaved', 'tagsCancelled',
+    'tagsInvalidRejected', 'tagsSaved', 'statusSaved', 'prioritySaved', 'pinnedSaved', 'unreadSaved', 'classificationRestored']) {
+    assert.ok(main.includes(`result.sessionManagement.${key}`), `${key}の個別結果を保持する`);
+  }
+  assert.ok(main.includes('assessLongSessionLabel(sessionManagementProbe.longLabel)'));
+  assert.ok(main.includes('assessLongSessionLabel(result.sessionManagement.longLabel)'));
+});
+
 test('長いセッション名は保存後も行内に収まり操作アイコンと重ならない', () => {
   const evidence = { saved: true, fullName: true, accessible: true, contentFits: true, actionSeparated: true };
   assert.equal(assessLongSessionLabel(evidence), true);

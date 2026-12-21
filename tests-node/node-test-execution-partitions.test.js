@@ -1,4 +1,11 @@
 import test from 'node:test';
+import { resolveNodeTestSuiteTimeout } from './node-test-execution-partitions.js';
+
+test('Sandbox内のGUI suiteには仮想環境用の有限期限を使う', () => {
+  assert.equal(resolveNodeTestSuiteTimeout({ suiteIds: ['gui-combined'], sandboxGuest: true }), 120_000);
+  assert.equal(resolveNodeTestSuiteTimeout({ suiteIds: ['gui-combined'], sandboxGuest: false }), 20_000);
+  assert.equal(resolveNodeTestSuiteTimeout({ suiteIds: ['all'], sandboxGuest: false }), 120_000);
+});
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -58,7 +65,8 @@ test('子テスト環境は継承されたリンク許可を通常partitionへ�
 test('Electron Node suiteは継承環境を通常partitionに固定して子テストを起動する', async () => {
   const root = path.dirname(fileURLToPath(import.meta.url));
   const runner = await readFile(path.join(root, 'run-electron-node-suite.js'), 'utf8');
-  assert.match(runner, /createNodeTestExecutionEnvironment\(process\.env, 'regular'\)/u);
+  assert.match(runner, /createTestUserDataEnvironment\(repositoryRoot\)/u);
+  assert.match(runner, /createNodeTestExecutionEnvironment\(testUserData\.env, 'regular'\)/u);
   assert.equal([...runner.matchAll(/env: electronTestEnvironment/gu)].length, 2,
     'runtime確認と全batchに同じ制限を適用する');
 });

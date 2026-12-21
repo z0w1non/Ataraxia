@@ -1,3 +1,5 @@
+import { modelDirectoryKinds, resolveConfiguredModelPath } from './koboldcpp-model-directories.js';
+
 export const isManagedKoboldCppFlag = name => ['model', 'host', 'port', 'contextsize', 'transcribemodel', 'whispermodel', 'embeddingsmodel',
   'routermode', 'autoswapmode', 'rpcmode'].includes(name.toLowerCase());
 
@@ -25,17 +27,26 @@ export function createKoboldCppLaunchPlan({ settings, executablePath, modelDirec
   if (!settings?.server || !Number.isSafeInteger(settings.server.port) || settings.server.port < 1 || settings.server.port > 65535) throw new TypeError('KoboldCpp loopback server port is invalid.');
   if (settings.server.host !== undefined && settings.server.host !== '127.0.0.1') throw new TypeError('KoboldCpp server must bind to IPv4 loopback.');
   if (typeof executablePath !== 'string' || !pathApi.isAbsolute(executablePath)) throw new TypeError('KoboldCpp executable path must be absolute.');
-  if (typeof modelDirectory !== 'string' || !pathApi.isAbsolute(modelDirectory)) throw new TypeError('KoboldCpp model directory must be absolute.');
-  const modelPath = resolveModelFile(modelDirectory, settings.paths?.model_file, ['.gguf'], 'Main', pathApi);
+  const resolveFile = (kind, field, extensions) => {
+    const directoryField = modelDirectoryKinds[kind].directories;
+    if (Object.hasOwn(settings.paths ?? {}, directoryField)) {
+      const file = resolveConfiguredModelPath(settings.paths[field], settings.paths[directoryField], pathApi);
+      if (!extensions.includes(pathApi.extname(file).toLowerCase())) throw new TypeError('Model file extension is unsupported.');
+      return file;
+    }
+    if (typeof modelDirectory !== 'string' || !pathApi.isAbsolute(modelDirectory)) throw new TypeError('KoboldCpp model directory must be absolute.');
+    return resolveModelFile(modelDirectory, settings.paths?.[field], extensions, field, pathApi);
+  };
+  const modelPath = resolveFile('main', 'model_file', ['.gguf']);
   const context = settings.request_parameters?.context_size;
   if (!Number.isSafeInteger(context) || context < 1) throw new TypeError('KoboldCpp context size must be a positive integer.');
   const args = ['--model', modelPath, '--port', String(settings.server.port), '--contextsize', String(context)];
-  for (const [field, flag, extensions] of [
-    ['transcription_model_file', '--transcribemodel', ['.bin', '.gguf']],
-    ['embedding_model_file', '--embeddingsmodel', ['.gguf']],
+  for (const [kind, field, flag, extensions] of [
+    ['transcription', 'transcription_model_file', '--transcribemodel', ['.bin', '.gguf']],
+    ['embedding', 'embedding_model_file', '--embeddingsmodel', ['.gguf']],
   ]) {
     const name = settings.paths?.[field];
-    if (name) args.push(flag, resolveModelFile(modelDirectory, name, extensions, field, pathApi));
+    if (name) args.push(flag, resolveFile(kind, field, extensions));
   }
   if (!Array.isArray(settings.startup_parameters)) throw new TypeError('KoboldCpp startup parameters must be an array.');
   let jinjaConfigured = false;

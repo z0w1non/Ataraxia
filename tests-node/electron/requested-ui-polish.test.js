@@ -44,6 +44,7 @@ test('表示設定の範囲入力とモデル選択行に領域と余白を定�
     read('../../src/electron/index.html'), read('../../src/electron/styles.css'),
   ]);
   assert.match(html, /class="display-setting-control"/u);
+  assert.match(html, /class="model-settings-group|class="settings-group ui-group model-settings-group"/u);
   assert.match(html, /class="select-file-control"/u);
   assert.match(css, /\.display-setting-control\s*\{[^}]*display:\s*grid[^}]*gap:/u);
   assert.match(css, /\.select-file-control\s*\{[^}]*display:\s*grid[^}]*gap:/u);

@@ -12,11 +12,11 @@ test('Session行は名称とアイコンを横並びにし、Popover内の状態
   assert.match(row, /gap:\s*0;/u);
   assert.match(row, /padding:\s*0;/u);
   assert.match(styles, /\.project-sessions ul\s*\{[^}]*display:\s*flex/su);
-  assert.match(styles, /#project-list\s+\.project-sessions\s*>\s*ul\s*>\s*li\s*>\s*\[data-session-select\][\s\S]{0,120}grid-column:\s*1\s*;/su);
+  assert.match(styles, /#project-sidebar \.session-row > :is\([^}]*grid-column:\s*1;/su);
   assert.match(styles, /\.session-actions-trigger\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/su);
-  assert.match(styles, /\.project-sessions button\.ui-button\[data-session-select\]:hover\s*\{[^}]*background:\s*var\(--icon-hover/u);
-  assert.match(styles, /\.project-sessions button\.ui-button\[data-session-select\]\[aria-pressed="true"\]:hover\s*\{[^}]*background:\s*var\(--accent-pressed/u);
-  assert.match(styles, /button\.ui-button\[data-session-select\]\s*>\s*span,[\s\S]{0,160}background:\s*transparent/su);
+  assert.match(styles, /\.sidebar-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/u);
+  assert.match(styles, /\.sidebar-list-row:has\([^}]*:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--accent-pressed/u);
+  assert.match(styles, /\.session-row > :is\([^}]*> :is\(span, small\)\s*\{[^}]*background:\s*transparent/su);
   assert.match(styles, /\.session-management-menu\[popover\][\s\S]{0,1000}position:\s*fixed/su);
 });
 
@@ -43,5 +43,13 @@ test('展開後のプロジェクト名とセッション名の間に罫線を�
 
 test('共有tooltipは通常buttonより丸みを強くして吹き出しとして識別する', () => {
   assert.match(styles, /\.help-tooltip-content\s*\{[^}]*border-radius:\s*1rem/su);
-  assert.match(styles, /input,[\s\S]{0,80}button,[\s\S]{0,100}border-radius:\s*0\.4rem/su);
+  assert.match(styles, /input,[\s\S]{0,80}button,[\s\S]{0,100}border-radius:\s*var\(--control-radius\)/su);
+});
+
+test('同種のコントロールとパネルは共通の角丸を参照する', () => {
+  assert.match(styles, /--panel-radius:\s*0\.75rem/u);
+  assert.match(styles, /fieldset\.ui-group\s*\{[^}]*border-radius:\s*var\(--panel-radius\)/su);
+  assert.match(styles, /\.search-input\s*\{[^}]*border-radius:\s*var\(--control-radius\)/su);
+  assert.match(styles, /\.conversation-workflow-details\s*\{[^}]*border-radius:\s*var\(--panel-radius\)/su);
+  assert.match(styles, /button\.ui-button\s*\{[^}]*border-radius:\s*var\(--control-radius\)/su);
 });

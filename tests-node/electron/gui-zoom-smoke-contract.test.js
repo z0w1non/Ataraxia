@@ -25,6 +25,8 @@ test('英語の高倍率配置は非表示で実測し表示スモークの結�
     readFile(path.join(repositoryRoot, 'src/electron/main.js'), 'utf8'),
     readFile(path.join(repositoryRoot, 'tests-node/run-electron-gui-smoke.js'), 'utf8'),
   ]);
+  assert.match(main, /const priorDialogOpenSamples[\s\S]*?clearOpenedDialogs\(\)[\s\S]*?const originalDialogProbeBounds/u,
+    '拡大表示前に観測を退避して記録領域を空けてください');
   assert.match(main, /--ataraxia-hidden-locale-zoom/u);
   assert.match(main, /GUI_HIDDEN_LOCALE_ZOOM_RESULT:/u);
   assert.match(main, /mainWindow\.once\('ready-to-show', async/u,
@@ -110,7 +112,7 @@ test('全dialogの200%配置auditは高ズーム中に開いた同一dialogの�
     '各dialogを開く直前の観測位置を保存してください');
   assert.match(main, /const observedSamples = window\.ataraxiaGuiSmoke\?\.getOpenedDialogs\(\)\.slice\(observationStart\) \?\? \[\]/u,
     'showModal後に追加された実DOM観測だけをdialogへ結び付けてください');
-  assert.match(main, /observedSamples\.filter\(\(sample\) => sample\.dialogId === dialog\.id\s*&& sample\.viewport\?\.width <= 480 && sample\.viewport\?\.height <= 300/u,
+  assert.match(main, /observedSamples\.filter\(\(sample\) => sample\.dialogId === dialog\.id\s*&& sample\.viewport\?\.width <= 512 && sample\.viewport\?\.height <= 360/u,
     '同じdialog IDを200%の狭いviewport実測で観測したことを要求してください');
   assert.match(main, /samples\.push\(\.\.\.dialogSamples\)/u,
     'dialog単位で結び付けたsampleを高ズームprobe結果へ集約してください');
@@ -129,7 +131,7 @@ test('最大会話文字サイズのzoom監査は設定close操作で会話画�
   assert.match(transition, /document\.querySelector\('#settings-close'\)\?\.click\(\)/u,
     'Settings viewへ移動するbuttonを再クリックせず専用のclose controlで会話表示へ戻してください');
   const cleanupStart = main.indexOf('} finally {', end);
-  const cleanupEnd = main.indexOf('await captureResponsiveViewportWidth', cleanupStart);
+  const cleanupEnd = main.indexOf('mainWindow.webContents.setZoomFactor(1)', cleanupStart);
   const cleanup = main.slice(cleanupStart, cleanupEnd);
   assert.match(cleanup, /document\.querySelector\('#settings-close'\)\?\.click\(\)/u,
     '測定後の設定復元でもsettings toggleを会話へ戻るbuttonとして誤用しないでください');

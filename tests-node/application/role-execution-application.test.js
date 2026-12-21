@@ -1,3 +1,4 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import { summarizeModelCompletion } from '../../src/application/role-execution-application.js';
 
@@ -24,7 +25,29 @@ import { createVerifierOutputSchema } from '../../src/domain/verifier-output-sch
 import { createExecutorOutputSchema } from '../../src/domain/executor-output-schema.js';
 import { getRequiredArtifactContract, normalizeRequiredArtifactChanges } from '../../src/domain/workspace-artifact-contract.js';
 
-const roleContracts = JSON.parse((await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+const roleContracts = JSON.parse((await readConfigurationSection('role_contracts')).replace(/^\uFEFF/u, ''));
+
+test('ストリーミングの不正な接頭辞を再試行し有効な回答だけを確定する', async () => {
+  const definition = role({ id: 'reporter' });
+  definition.output_schema.required.push('response_text');
+  definition.output_schema.properties.response_text = { type: 'string', minLength: 1 };
+  let calls = 0;
+  const previews = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request, { onText }) => {
+    assert.equal(request.stream, true);
+    calls++;
+    if (calls === 1) onText('{"response_text":42');
+    const content = '{"response_text":"回答","result":"ok","role_text":"報告"}';
+    onText('{"response_text":"回答');
+    onText(content);
+    return { choices: [{ finish_reason: 'stop', message: { content } }] };
+  }));
+  const result = await execute({ role: definition, input: { goal: '質問' },
+    config: { streaming_enabled: true, json_retry_limit: 1 }, onStreamText: text => previews.push(text) });
+  assert.equal(calls, 2);
+  assert.equal(result.response_text, '回答');
+  assert.deepEqual(previews, ['回答']);
+});
 
 test('Executorは評価項目を入力に保持しシステム指示に重複列挙しない', async () => {
   let request;
@@ -91,6 +114,28 @@ function role(overrides = {}) {
     ...overrides,
   };
 }
+
+test('ロール契約の不正な入出力スキーマは生成要求より前に拒否する', async () => {
+  let calls = 0;
+  const execute = createRoleExecutionApplication(dependencies(async () => { calls++; return {}; }));
+  for (const definition of [
+    role({ input_schema: { type: 'string' } }),
+    role({ output_schema: { type: 'object', properties: { result: { type: 'number' } }, required: ['result'] } }),
+    role({ output_schema: { type: 'object', properties: { result: { type: 'string' } }, required: [] } }),
+  ]) {
+    await assert.rejects(execute({ role: definition, input: { goal: '合成依頼' } }), /role definition/u);
+  }
+  assert.equal(calls, 0);
+});
+
+test('独自ロールの必須入力が不足した場合は生成要求を送らない', async () => {
+  let calls = 0;
+  const execute = createRoleExecutionApplication(dependencies(async () => { calls++; return {}; }));
+  const custom = role({ id: 'custom_analysis', input_schema: { type: 'object',
+    properties: { evidence: { type: 'string' } }, required: ['evidence'], additionalProperties: false } });
+  await assert.rejects(execute({ role: custom, input: {} }));
+  assert.equal(calls, 0);
+});
 
 function dependencies(sendCompletion, options = {}) {
   return {
@@ -190,7 +235,7 @@ test('Verifierの構造化根拠をモデル要求から標準の検証結果へ
   const criteria = [{ id: 'request-criterion-1', description: 'Check the file.' }];
   const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
     assert.deepEqual(request.response_format.json_schema.schema.properties.evidence.required, ['request-criterion-1']);
-    return { choices: [{ message: { content: JSON.stringify({ verified: true, findings: [],
+    return { choices: [{ message: { content: JSON.stringify({ verified: true, replan_requested: false, findings: [],
       evidence: { 'request-criterion-1': 'The file contains the requested heading.' },
       result: 'Checked.', role_text: 'Checked.' }) } }] };
   }));
@@ -202,18 +247,24 @@ test('Verifierの構造化根拠をモデル要求から標準の検証結果へ
 
 test('Executorの評価項目不足は不足した原表記と箇条書き制約を再試行へ渡す', async () => {
   const requests = [];
+  const retries = [];
+  const timings = [];
   let validations = 0;
   const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
     requests.push(request);
     return { choices: [{ message: { content: JSON.stringify({ result: 'ok', role_text: '完了' }) } }] };
   }));
   await execute({ role: role({ id: 'executor' }), input: { goal: '資料を作成する。' },
-    config: { json_retry_limit: 1, user_output_language: 'Japanese' }, validateResult: () => {
+    config: { json_retry_limit: 1, user_output_language: 'Japanese' }, onModelRetry: (event) => retries.push(event),
+    onModelTiming: (event) => timings.push(event), validateResult: () => {
       if (++validations === 1) throw Object.assign(new Error('不足'), {
         code: 'ARTIFACT_EVALUATION_ITEMS_MISSING', missingEvaluationItems: ['依存関係', '運用影響'],
       });
     } });
   assert.equal(requests.length, 2);
+  assert.deepEqual(retries, [{ attempt: 1 }]);
+  assert.equal(timings.length, 2);
+  assert.ok(timings.every((event) => event.status === 'passed' && (event.elapsed_ms === null || Number.isFinite(event.elapsed_ms))));
   const feedback = requests[1].messages.at(-1).content;
   assert.match(feedback, /Missing items: 依存関係 \/ 運用影響/u);
   assert.match(feedback, /One bullet may contain several separate clauses/u);
@@ -1118,7 +1169,7 @@ test('projects criterion IDs and descriptions through the real verifier contract
   let request;
   const execute = createRoleExecutionApplication(dependencies(async (_config, value) => {
     request = value;
-    return { choices: [{ message: { content: JSON.stringify({ verified: true, findings: [],
+    return { choices: [{ message: { content: JSON.stringify({ verified: true, replan_requested: false, findings: [],
       evidence: ['[plan-criterion-1] observed result'], result: 'checked', role_text: 'checked' }) } }] };
   }));
   const inputSchema = roleContracts.schemas[definition.input_schema_ref];
@@ -1637,15 +1688,46 @@ test('expands runtime macros in role prompt, shared prompt, profile, and selecte
   await execute({ role: role(), availableRoles: [role()], input: { goal: 'Inspect' }, config: {
     prompt_macro_context: { project: 'Project A', session: 'Session B', request: 'Request C', date: '2026-12-04', time: '09:00:00 +09:00' },
     agent_common_prompt: 'Date {{date}} / {{TIME}}.', agent_profile_prompt: 'For {{project}}',
+    project_common_prompt: 'Project rules {{project}}', session_common_prompt: 'Session rules {{session}}',
     prompt_components: [{ id: 'rules', name: 'Rules', content: '{{request}} in {{session}}', order: 0, enabled: true, roles: [] }],
   } });
   assert.match(sent.messages[0].content, /Role for Project A\/Session B\/Request C/u);
   assert.match(sent.messages[0].content, /Date 2026-12-04 \/ 09:00:00 \+09:00\./u);
   assert.match(sent.messages[0].content, /For Project A/u);
+  assert.match(sent.messages[0].content, /Project rules Project A/u);
+  assert.match(sent.messages[0].content, /Session rules Session B/u);
   assert.match(sent.messages[0].content, /Request C in Session B/u);
 });
 
-test('rejects unsupported prompt macros before contacting Completion', async () => {
+test('直接回答は移行した共通プロンプトの選択名だけを一度展開し、未選択タグを保持する', async () => {
+  const prompts = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    prompts.push(request.messages[0].content);
+    return { choices: [{ message: { content: JSON.stringify({
+      result: 'ok', role_text: '回答しました。', response_text: 'テスト回答です。',
+    }) } }] };
+  }));
+  const config = {
+    project_common_prompt: '{{char}} と {{user}} / {{char}}',
+    session_common_prompt: '{{request}} / {{user}}',
+    prompt_macro_context: { request: '{{char}}' },
+  };
+  for (const roleplay of [undefined, { persona: { name: '葵' } },
+    { persona: { name: '葵' }, character: { name: '花{{user}}' } }]) {
+    const id = roleplay?.character ? 'charactor' : 'reporter';
+    const definition = role({ id });
+    definition.output_schema.properties.response_text = { type: 'string' };
+    await execute({ role: definition, input: { goal: 'テスト' }, config: { ...config, roleplay } });
+  }
+  assert.ok(prompts[0].includes('{{char}} と {{user}} / {{char}}\n\n{{char}} / {{user}}'));
+  assert.ok(prompts[1].includes('{{char}} と 葵 / {{char}}\n\n{{char}} / 葵'));
+  assert.ok(prompts[2].includes('花{{user}} と 葵 / 花{{user}}\n\n{{char}} / 葵'));
+  await assert.rejects(execute({ role: role(), input: { goal: 'テスト' },
+    config: { project_common_prompt: '{{user}} {{unknown}}' } }), /unsupported prompt macro/i);
+  assert.equal(prompts.length, 3);
+});
+
+test('未対応のマクロは回答生成前に拒否する', async () => {
   let calls = 0;
   const execute = createRoleExecutionApplication(dependencies(async () => {
     calls += 1;
@@ -1932,7 +2014,7 @@ test('recursively splits context when the compressor request itself exceeds the 
   const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
     activeCompletions += 1;
     maximumActiveCompletions = Math.max(maximumActiveCompletions, activeCompletions);
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    await Promise.resolve();
     sent.push(request);
     if (request.messages[0].content.includes('context_compressor')) {
       const context = JSON.parse(request.messages[1].content).context;

@@ -10,6 +10,27 @@ const dark = { app_background: '#171717', surface: '#242424', panel: '#303030', 
   icon: '#D0D0D0', icon_hover: '#323232', accent_icon_hover: '#C4C4C4', accent_pressed: '#AAAAAA' };
 const catalog = { schema_version: 1, themes: { light, dark } };
 
+test('背景面の変更は検証して保存し、失敗時は確定値を保持する', async () => {
+  let fail = false;
+  const writes = [];
+  const app = createGuiThemeApplication({ catalog, isSystemDark: () => false, saveSelection: async () => {},
+    saveDisplaySettings: async (settings) => { if (fail) throw new Error('disk full'); writes.push(settings); } });
+  const surface = { opacityPercent: 45, blurPixels: 12, blurDisabled: false };
+  await app.setDisplaySettings({ panelSurface: surface });
+  assert.deepEqual(app.getDisplaySettings().panelSurface, surface);
+  await assert.rejects(app.setDisplaySettings({ panelSurface: { opacityPercent: 101 } }), /invalid/i);
+  fail = true;
+  await assert.rejects(app.setDisplaySettings({ panelSurface: { ...surface, blurPixels: 5 } }), /disk full/u);
+  assert.deepEqual(app.getDisplaySettings().panelSurface, surface);
+  assert.equal(writes.length, 1);
+  const persisted = writes[0].panelSurface;
+  const restarted = createGuiThemeApplication({ catalog, isSystemDark: () => false, saveSelection: async () => {},
+    displaySettings: { panelSurface: persisted }, saveDisplaySettings: async () => {} });
+  assert.deepEqual(restarted.getDisplaySettings().panelSurface, surface);
+  restarted.getDisplaySettings().panelSurface.opacityPercent = 99;
+  assert.equal(restarted.getDisplaySettings().panelSurface.opacityPercent, 45);
+});
+
 test('テーマ保存失敗は診断へ渡し、確定済みテーマとOS設定を変更しない', async () => {
   const failures = [];
   const native = [];
@@ -82,12 +103,24 @@ test('reduced-motion and auto-scroll updates preserve unrelated display preferen
     displaySettings: { fontScalePercent: 130, conversationWidthPercent: 65, reduceMotion: false, autoScroll: true },
     saveDisplaySettings: async (settings) => writes.push(structuredClone(settings)) });
   const reduced = await app.setDisplaySettings({ reduceMotion: true });
-  assert.deepEqual(reduced, { fontScalePercent: 130, conversationWidthPercent: 65, reduceMotion: true, autoScroll: true });
+  assert.deepEqual(reduced, { fontScalePercent: 130, conversationWidthPercent: 65, roleplayIconSize: 32, reduceMotion: true, autoScroll: true,
+    panelSurface: { opacityPercent: 80, blurPixels: 0, blurDisabled: false } });
   const noScroll = await app.setDisplaySettings({ autoScroll: false });
-  assert.deepEqual(noScroll, { fontScalePercent: 130, conversationWidthPercent: 65, reduceMotion: true, autoScroll: false });
+  assert.deepEqual(noScroll, { fontScalePercent: 130, conversationWidthPercent: 65, roleplayIconSize: 32, reduceMotion: true, autoScroll: false,
+    panelSurface: { opacityPercent: 80, blurPixels: 0, blurDisabled: false } });
   for (const candidate of [{ reduceMotion: 'true' }, { autoScroll: null }]) {
     await assert.rejects(app.setDisplaySettings(candidate), /invalid/i);
     assert.deepEqual(app.getDisplaySettings(), noScroll);
   }
   assert.equal(writes.length, 2, '無効なbooleanは保存しない');
+});
+
+test('ペルソナとキャラクターの共通アイコンサイズを保存し範囲外を拒否する', async () => {
+  let saved;
+  const app = createGuiThemeApplication({ catalog, isSystemDark: () => false, saveSelection: async () => {},
+    saveDisplaySettings: async (settings) => { saved = settings; } });
+  await app.setDisplaySettings({ roleplayIconSize: 64 });
+  assert.equal(saved.roleplayIconSize, 64);
+  for (const size of [0, 31, 136, null]) await assert.rejects(app.setDisplaySettings({ roleplayIconSize: size }), /invalid/i);
+  assert.equal(app.getDisplaySettings().roleplayIconSize, 64);
 });

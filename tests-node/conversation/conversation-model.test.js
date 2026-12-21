@@ -8,9 +8,12 @@ import {
   appendComparedCandidate,
   setConversationCandidateFavorite,
   selectImportedConversationCandidate,
+  selectUncapturedConversationCandidate,
   setConversationCandidateSnapshot,
   setConversationTurnStatus,
   setConversationUserQuery,
+  setConversationAnswer,
+  deleteConversationEntry,
   createConversationBranch,
   validateConversation,
 } from '../../src/domain/conversation-model.js';
@@ -18,6 +21,33 @@ import {
 const entryId = '11111111-1111-4111-8111-111111111111';
 const queryId = '22222222-2222-4222-8222-222222222222';
 const thirdId = '33333333-3333-4333-8333-333333333333';
+
+test('回答編集は選択中候補と本文を同期し、古い本文と空文字を拒否する', () => {
+  const conversation = { artifact_type: 'conversation', entries: [
+    { entry_id: entryId, kind: 'user_query', body: '依頼', timestamp: '2026-12-06T00:00:00Z',
+      active_candidate_id: 'first', response_candidates: [{ id: 'first', response_text: '回答' }] },
+    { entry_id: queryId, parent_entry_id: entryId, kind: 'assistant_report', body: '回答', timestamp: '2026-12-06T00:01:00Z' },
+  ] };
+  const updated = setConversationAnswer(conversation, 1, '回答', '修正');
+  assert.equal(updated.entries[1].body, '修正');
+  assert.equal(updated.entries[0].response_candidates[0].response_text, '修正');
+  assert.equal(conversation.entries[1].body, '回答');
+  assert.throws(() => setConversationAnswer(conversation, 1, '古い', '修正'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+  assert.throws(() => setConversationAnswer(conversation, 1, '回答', '  '));
+});
+
+test('会話削除は対象と以降を削除し、変更済み対象と分岐起点の削除を拒否する', () => {
+  const conversation = { artifact_type: 'conversation', entries: [
+    { entry_id: entryId, kind: 'user_query', body: '依頼', timestamp: '2026-12-06T00:00:00Z' },
+    { entry_id: queryId, parent_entry_id: entryId, kind: 'assistant_report', body: '回答', timestamp: '2026-12-06T00:01:00Z' },
+    { entry_id: thirdId, kind: 'user_query', body: '次', timestamp: '2026-12-06T00:02:00Z' },
+  ] };
+  assert.equal(deleteConversationEntry(conversation, 1, 'assistant_report', '回答').entries.length, 1);
+  assert.equal(conversation.entries.length, 3);
+  assert.throws(() => deleteConversationEntry(conversation, 1, 'assistant_report', '古い'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+  const branch = createConversationBranch(conversation, 2, 'branch-1', '2026-12-06T00:03:00Z');
+  assert.throws(() => deleteConversationEntry(branch, 2, 'user_query', '次'));
+});
 
 test('取り込んだ回答候補は本文と選択IDだけを変更し、不正な選択を拒否する', () => {
   const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
@@ -341,10 +371,69 @@ test('replaces the latest request and discards only its descendants', () => {
 });
 
 test('rejects invalid requests before returning a changed conversation', () => {
-  assert.throws(() => createRequestConversation(null, ' \n ', '2026-12-06T00:00:00Z'), /empty/i);
+  assert.throws(() => createRequestConversation(null, null, '2026-12-06T00:00:00Z'), /string/i);
   assert.throws(() => createRequestConversation(null, 'bad\u0001input', '2026-12-06T00:00:00Z'), /control/i);
   assert.throws(() => createRequestConversation(null, 'valid', 'not a timestamp'), /timestamp/i);
 });
+
+test('空の依頼は回答生成用の識別子を持ち、本文を空のまま保存する', () => {
+  const conversation = createRequestConversation(null, '', '2026-12-06T00:00:00Z', { createId: () => entryId });
+  assert.equal(conversation.entries[0].body, '');
+  assert.equal(conversation.entries[0].turn_status, 'running');
+});
+
+test('再生成では選択中を含むすべての回答候補を保持する', () => {
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
+    { entry_id: entryId, kind: 'user_query', body: '依頼', timestamp: '2026-12-06T00:00:00Z',
+      response_candidates: [{ id: 'other' }, { id: 'selected' }], active_candidate_id: 'selected' },
+    { entry_id: queryId, kind: 'assistant_report', body: '回答', timestamp: '2026-12-06T00:00:00Z', parent_entry_id: entryId },
+  ] };
+  const updated = createRequestConversation(conversation, '依頼', '2026-12-06T00:01:00Z',
+    { replaceLatest: true, replaceCandidateId: 'selected' });
+  assert.deepEqual(updated.entries[0].response_candidates, [{ id: 'other' }, { id: 'selected' }]);
+  assert.equal(updated.entries[0].active_candidate_id, 'selected');
+  assert.equal(conversation.entries[0].active_candidate_id, 'selected');
+});
+
+test('旧回答の再生成では既存候補を移し、snapshotのない候補を安全に切り替える', () => {
+  const timestamp = '2026-12-06T00:00:00Z';
+  const conversation = { artifact_type: 'conversation', entries: [
+    { entry_id: entryId, kind: 'user_query', body: '依頼', timestamp, turn_status: 'completed' },
+    { entry_id: queryId, kind: 'assistant_report', parent_entry_id: entryId, body: '二番', timestamp,
+      response_candidates: [{ id: 'one', response_text: '一番' }, { id: 'two', response_text: '二番' }], active_candidate_id: 'two' },
+  ] };
+  const running = createRequestConversation(conversation, '依頼', timestamp, { replaceLatest: true, preserveLegacyAnswer: true });
+  assert.deepEqual(running.entries[0].response_candidates, conversation.entries[1].response_candidates);
+  assert.equal(running.entries[0].active_candidate_id, 'two');
+  const selected = selectUncapturedConversationCandidate(conversationWithCandidates(conversation), 0, entryId, 'one');
+  assert.equal(selected.entries[1].body, '一番');
+  assert.equal(selected.entries[0].active_candidate_id, 'one');
+  assert.throws(() => selectUncapturedConversationCandidate(conversationWithCandidates(conversation), 0, entryId, 'missing'));
+});
+
+test('親IDのない旧回答も依頼の範囲内で候補を切り替える', () => {
+  const timestamp = '2026-12-06T00:00:00Z';
+  const conversation = { artifact_type: 'conversation', entries: [
+    { entry_id: entryId, kind: 'user_query', body: '依頼', timestamp, turn_status: 'completed',
+      response_candidates: [{ id: 'one', response_text: '一番' }, { id: 'two', response_text: '二番' }], active_candidate_id: 'two' },
+    { entry_id: queryId, kind: 'assistant_report', body: '二番', timestamp },
+  ] };
+  const selected = selectUncapturedConversationCandidate(conversation, 0, entryId, 'one');
+  assert.equal(selected.entries[0].active_candidate_id, 'one');
+  assert.equal(selected.entries[1].body, '一番');
+  assert.equal(conversation.entries[1].body, '二番');
+  const mismatched = structuredClone(conversation);
+  mismatched.entries.unshift({ entry_id: 'other', kind: 'user_query', body: '別の依頼', timestamp });
+  mismatched.entries[2].parent_entry_id = 'other';
+  assert.throws(() => selectUncapturedConversationCandidate(mismatched, 1, entryId, 'one'));
+});
+
+function conversationWithCandidates(conversation) {
+  const copy = structuredClone(conversation);
+  copy.entries[0].response_candidates = copy.entries[1].response_candidates;
+  copy.entries[0].active_candidate_id = copy.entries[1].active_candidate_id;
+  return copy;
+}
 
 test('updates only a user query and enforces the expected prior state', () => {
   const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [

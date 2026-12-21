@@ -97,7 +97,7 @@ export function createSessionTurnSnapshotManifest(input) {
   } = input;
   if (typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)) throw invalid('Session ID is invalid.');
   if (!['base', 'completed', 'checkpoint'].includes(stage)) throw invalid('Snapshot stage is invalid.');
-  if (typeof queryBody !== 'string' || !queryBody.trim()) throw invalid('Snapshot request text is required.');
+  if (typeof queryBody !== 'string') throw invalid('Snapshot request must be a string.');
   if (!Number.isSafeInteger(queryEntryIndex) || queryEntryIndex < 0) throw invalid('Snapshot request entry index is invalid.');
   if (!Number.isSafeInteger(snapshotRevision) || snapshotRevision < 1) throw invalid('Snapshot revision must be positive.');
   const captureDate = capturedAt instanceof Date ? capturedAt : new Date(capturedAt);
@@ -155,6 +155,7 @@ export function createSessionTurnSnapshotManifest(input) {
     project_prompt_components: normalizedComponents(projectComponents, 'Project prompt components'),
     session_prompt_components: normalizedComponents(session.prompt_components, 'Session prompt components'),
     ...(Object.hasOwn(session, 'rag_settings') ? { session_rag_settings: cloneJson(session.rag_settings, 'Session RAG settings', null) } : {}),
+    ...(Object.hasOwn(session, 'roleplay_selection') ? { roleplay_selection: cloneJson(session.roleplay_selection, 'Roleplay selection', null) } : {}),
     active_agent_profile_id: session.active_agent_profile_id ?? null,
     agent_profile_snapshot: cloneJson(session.agent_profile_snapshot, 'Session agent profile', null),
     active_parameter_preset_id: session.active_parameter_preset_id ?? null,
@@ -194,6 +195,7 @@ export function validateSessionTurnSnapshotManifest(manifest, queryBody, { hashT
         project_common_prompt_snapshot: manifest.project_common_prompt,
         prompt_components: manifest.session_prompt_components,
         ...(Object.hasOwn(manifest, 'session_rag_settings') ? { rag_settings: manifest.session_rag_settings } : {}),
+        ...(Object.hasOwn(manifest, 'roleplay_selection') ? { roleplay_selection: manifest.roleplay_selection } : {}),
         project_prompt_components_snapshot: manifest.project_prompt_components,
         active_agent_profile_id: manifest.active_agent_profile_id,
         agent_profile_snapshot: manifest.agent_profile_snapshot,

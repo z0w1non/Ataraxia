@@ -6,6 +6,27 @@ import path from 'node:path';
 const owner = 'ataraxia-test-performance-v1';
 const recordName = /^run-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/u;
 
+// 観測できない値は欠測とし、プロセスの累積値とシステム全体の値を分ける。
+export function readResourceSnapshot() {
+  const read = (fn) => { try { return fn(); } catch { return null; } };
+  const usage = read(() => process.resourceUsage());
+  return { cpu: read(() => process.cpuUsage()),
+    io: usage ? { read: usage.fsRead, write: usage.fsWrite } : null,
+    rss: read(() => process.memoryUsage().rss), free_memory: read(() => os.freemem()) };
+}
+
+export function summarizeResourceObservation(before, after) {
+  const value = (number) => Number.isSafeInteger(number) && number >= 0 ? number : null;
+  const delta = (a, b) => value(a) !== null && value(b) !== null && b >= a ? b - a : null;
+  const user = delta(before?.cpu?.user, after?.cpu?.user);
+  const system = delta(before?.cpu?.system, after?.cpu?.system);
+  return { parent_cpu_us: user === null || system === null ? null : user + system,
+    parent_fs_reads: delta(before?.io?.read, after?.io?.read),
+    parent_fs_writes: delta(before?.io?.write, after?.io?.write),
+    parent_rss_start_bytes: value(before?.rss), parent_rss_end_bytes: value(after?.rss),
+    system_free_start_bytes: value(before?.free_memory), system_free_end_bytes: value(after?.free_memory) };
+}
+
 export function readSystemCpuTimes() {
   try {
     const cpus = os.cpus();
@@ -15,11 +36,12 @@ export function readSystemCpuTimes() {
   } catch { return null; }
 }
 
-export function performanceContext(suite, mode) {
+export function performanceContext(suite, mode, environment = process.env) {
   return { suite, mode, node: process.version, platform: process.platform, arch: process.arch,
+    execution_environment: environment.ATARAXIA_GUI_SANDBOX_GUEST === '1' ? 'windows-sandbox' : 'host',
     cpu_model: os.cpus()[0]?.model ?? null, logical_cpus: os.cpus().length, memory_bytes: os.totalmem(),
-    cache_state: ['cold', 'warm'].includes(process.env.ATARAXIA_TEST_CACHE_STATE)
-      ? process.env.ATARAXIA_TEST_CACHE_STATE : 'unknown' };
+    cache_state: ['cold', 'warm'].includes(environment.ATARAXIA_TEST_CACHE_STATE)
+      ? environment.ATARAXIA_TEST_CACHE_STATE : 'unknown' };
 }
 
 async function realDirectory(directory) {

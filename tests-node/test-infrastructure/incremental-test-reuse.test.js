@@ -6,6 +6,20 @@ import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
+test('GUIの純粋な構造検査は対象と依存の内容が一致する場合だけ候補になる', async () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const file = 'electron/gui-smoke-contrast-waits.test.js';
+  const options = { root, files: [file], environment: 'test' };
+  const candidates = await prepareIncrementalTests(options);
+  assert.equal(candidates[0]?.count, 1);
+  const saved = { [file]: { key: candidates[0].key, passed: 1, exitCode: 0 } };
+  assert.equal(selectReusableTests([file], candidates, saved).passed, 1);
+  const readSource = async (name) => (await readFile(path.join(root, name), 'utf8'))
+    + (name === 'src/electron/gui-smoke-color-contrast.js' ? '\n// changed' : '');
+  assert.deepEqual(await prepareIncrementalTests({ ...options, readSource }), []);
+  assert.equal(selectReusableTests([file], candidates, { [file]: { ...saved[file], exitCode: 1 } }).passed, 0);
+});
+
 test('純粋な引用変換は内容一致時だけ再利用候補になり依存変更で失効する', async () => {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const file = 'domain/conversation-quote.test.js';
@@ -63,7 +77,12 @@ test('GUI実行補助の変更だけを監査済みケースに対応付け、�
   const selection = await prepareCaseSelection({ root, files,
     changedPaths: ['tests-node/test-infrastructure/gui-test-runner.js'] });
   assert.equal(selection.file, files[0]);
-  assert.equal(selection.titles.length, 5);
+  assert.equal(selection.titles.length, 12);
+  for (const dependency of ['changed-module-dependencies.js', 'source-dependency-audit.js']) {
+    assert.equal(await prepareCaseSelection({ root, files, changedPaths: ['tests-node/test-infrastructure/gui-test-runner.js'],
+      readSource: async (file) => (await readFile(path.join(root, file), 'utf8'))
+        + (file.endsWith(`/${dependency}`) ? '\n// changed' : '') }), null);
+  }
   assert.equal(await prepareCaseSelection({ root, files, changedPaths: ['unknown.js'] }), null);
 });
 

@@ -2,8 +2,69 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { discoverModuleSources, findDependentTests, describeTestSelection, dependencyCacheKey, findDependentTestsWithCache, findUnboundedRuntimeImports,
-  assessTestSelection } from './changed-module-dependencies.js';
+import { readFile } from 'node:fs/promises';
+
+test('監査済みの文字列fixtureは全件復帰を起こし変更時だけ再監査する', async () => {
+  const file = 'tests-node/test-infrastructure/legacy-source-classification.test.js';
+  const source = await readFile(new URL('./legacy-source-classification.test.js', import.meta.url), 'utf8');
+  assert.deepEqual(findUnboundedRuntimeImports(new Map([[file, source]])), []);
+  assert.deepEqual(findUnboundedRuntimeImports(new Map([[file, source + '\\n']])), [file]);
+});
+
+test('関連変更の一括選択は局所テストを合併し共有変更を含むと全件を維持する', () => {
+  const sources = new Map([
+    ['src/a.js', 'export const a = 1;'],
+    ['src/b.js', 'export const b = 2;'],
+    ['tests-node/a.test.js', "import { a } from '../src/a.js';"],
+    ['tests-node/b.test.js', "import { b } from '../src/b.js';"],
+  ]);
+  const first = findDependentTests({ sources, changedPaths: ['src/a.js'] });
+  const second = findDependentTests({ sources, changedPaths: ['src/b.js'] });
+  const grouped = findDependentTests({ sources, changedPaths: ['src/a.js', 'src/b.js'] });
+  assert.deepEqual(grouped, [...new Set([...first, ...second])].sort());
+  const all = ['a.test.js', 'b.test.js', 'other.test.js'];
+  const selection = { suites: ['domain'], files: grouped, fallback: false };
+  assert.deepEqual(widenForSharedChangedDependencies(selection, all, ['src/electron/styles.css']).files, all);
+});
+
+test('共有変更は全件へ戻し局所変更は選択を維持する', () => {
+  const sources = new Map([
+    ['src/shared.js', 'export const value = 1;'],
+    ['src/a.js', "import { value } from './shared.js';"],
+    ['src/b.js', "import { value } from './shared.js';"],
+    ['src/local.js', 'export const local = 1;'],
+  ]);
+  const shared = findSharedChangedDependencies({ sources, changedPaths: ['src/shared.js', 'src/local.js'] });
+  assert.deepEqual(shared, ['src/shared.js']);
+  const selection = { suites: ['domain'], files: ['a.test.js'], fallback: false };
+  assert.equal(widenForSharedChangedDependencies(selection, ['a.test.js', 'b.test.js'], []), selection);
+  assert.deepEqual(widenForSharedChangedDependencies(selection, ['a.test.js', 'b.test.js'], shared),
+    { suites: ['all'], files: ['a.test.js', 'b.test.js'], fallback: true });
+  assert.deepEqual(findSharedChangedDependencies({ sources, changedPaths: ['locales/ja.json', 'src/electron/styles.css', 'src/electron/project-ipc.js'] }),
+    ['locales/ja.json', 'src/electron/project-ipc.js', 'src/electron/styles.css']);
+});
+
+test('実行時に解決する未確定の製品依存は全件検証の理由として報告する', () => {
+  const sources = new Map([
+    ['src/domain/loader.js', ['const module = await ', 'import', '(modulePath);'].join('')],
+    ['src/domain/fixed.js', "await import('./fixed-dependency.js');"],
+    ['tests-node/example.test.js', "await import('./fixed.js');"],
+  ]);
+  assert.deepEqual(findUnboundedRuntimeImports(sources), ['src/domain/loader.js']);
+  const selection = { suites: ['domain'], files: ['a.test.js'], fallback: false };
+  assert.deepEqual(widenForUnboundedRuntimeImports(selection, ['a.test.js', 'b.test.js'], ['src/domain/loader.js']),
+    { suites: ['all'], files: ['a.test.js', 'b.test.js'], fallback: true });
+  assert.equal(widenForUnboundedRuntimeImports(selection, ['a.test.js'], []), selection);
+  sources.set('src/domain/loader.js', "await import('./fixed.js');");
+  assert.deepEqual(findUnboundedRuntimeImports(sources), []);
+  sources.set('tests-node/example.test.js', ['await ', 'import', '(modulePath);'].join(''));
+  assert.deepEqual(findUnboundedRuntimeImports(sources), ['tests-node/example.test.js']);
+  sources.clear();
+  sources.set('src/platform/lmstudio-sdk-tokenizer-adapter.js', ['create', 'Require', '(runtimePath);'].join(''));
+  assert.deepEqual(findUnboundedRuntimeImports(sources), ['src/platform/lmstudio-sdk-tokenizer-adapter.js']);
+});
+import { buildModuleImporters, discoverModuleSources, findDependentTests, describeTestSelection, dependencyCacheKey, findDependentTestsWithCache, findUnboundedRuntimeImports, widenForUnboundedRuntimeImports,
+  assessTestSelection, findSharedChangedDependencies, widenForSharedChangedDependencies } from './changed-module-dependencies.js';
 import { discoverNodeTestFiles } from '../node-test-suite-selection.js';
 
 test('明示対応と逆依存の選択理由を重複なく保持する', () => {
@@ -221,41 +282,53 @@ test('Electron画面のdocument.baseURIを使うロールアイコンの変更�
 test('実リポジトリの共有fixtureとDomain依存を複数suiteにわたり検出する', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const sources = await discoverModuleSources(root);
+  // 同じソース集合に対する逆依存表を一度だけ構築する。
+  // ソース外の参照先も含め、検査する変更パスを一度だけ登録する。
+  const externalPaths = [
+    'locales/ja.json',
+    'locales/en.json',
+    'assets/ui-icons/chevron-right.svg',
+    'assets/role-icons/executor.svg',
+    'config.json',
+    'data/default-user/sysprompt/executor.json',
+    'tests-node/fixtures/legacy-powershell-test-inventory.json',
+  ];
+  const importers = buildModuleImporters({ sources, changedPaths: externalPaths });
   for (const locale of ['locales/ja.json', 'locales/en.json']) {
-    const localeTests = findDependentTests({ sources, changedPaths: [locale] });
+    const localeTests = findDependentTests({ sources, importers, changedPaths: [locale] });
     assert.ok(localeTests.includes('application/cli-session-integration.test.js'), locale);
     assert.ok(localeTests.includes('platform/node-cli-smoke-contract.test.js'), locale);
   }
-  const fixtureTests = findDependentTests({ sources, changedPaths: ['tests-node/fixtures/stored-zip.js'] });
+  const fixtureTests = findDependentTests({ sources, importers, changedPaths: ['tests-node/fixtures/stored-zip.js'] });
   assert.ok(fixtureTests.includes('platform/conversation-import-file-reader.test.js'));
   assert.ok(fixtureTests.includes('electron/conversation-import-file-adapter.test.js'));
-  const domainTests = findDependentTests({ sources, changedPaths: ['src/domain/verification-criteria.js'] });
+  const domainTests = findDependentTests({ sources, importers, changedPaths: ['src/domain/verification-criteria.js'] });
   assert.ok(domainTests.includes('application/workspace-execution-application.test.js'));
   assert.ok(domainTests.includes('domain/verification-criteria.test.js'));
-  const dynamicDomainTests = findDependentTests({ sources, changedPaths: ['src/domain/mcp-server.js'] });
+  const dynamicDomainTests = findDependentTests({ sources, importers, changedPaths: ['src/domain/mcp-server.js'] });
   assert.ok(dynamicDomainTests.includes('domain/ip-address.test.js'));
   assert.ok(dynamicDomainTests.includes('domain/platform-byte-api-boundary.test.js'));
-  const projectTests = findDependentTests({ sources, changedPaths: ['src/application/project-store.js'] });
-  const sessionTests = findDependentTests({ sources, changedPaths: ['src/application/session-store.js'] });
+  const projectTests = findDependentTests({ sources, importers, changedPaths: ['src/application/project-store.js'] });
+  const sessionTests = findDependentTests({ sources, importers, changedPaths: ['src/application/session-store.js'] });
   assert.ok(projectTests.includes('projects/project-store.test.js'));
   assert.ok(sessionTests.includes('projects/session-store.test.js'));
-  const styleTests = findDependentTests({ sources, changedPaths: ['src/electron/styles.css'] });
-  const iconTests = findDependentTests({ sources, changedPaths: ['assets/ui-icons/chevron-right.svg'] });
-  const roleIconTests = findDependentTests({ sources, changedPaths: ['assets/role-icons/executor.svg'] });
+  const styleTests = findDependentTests({ sources, importers, changedPaths: ['src/electron/styles.css'] });
+  const iconTests = findDependentTests({ sources, importers, changedPaths: ['assets/ui-icons/chevron-right.svg'] });
+  const roleIconTests = findDependentTests({ sources, importers, changedPaths: ['assets/role-icons/executor.svg'] });
   assert.ok(roleIconTests.includes('electron/gui-smoke-evidence-contract.test.js'), '画面基準のロールアイコン変更をGUI契約へ伝播する');
   assert.match(sources.get('src/electron/main.js'), /loadFile\(mainDocumentPath\)/u);
   assert.match(sources.get('src/electron/main.js'), /mainDocumentPath = nodePaths\.join\(currentDirectory, 'index\.html'\)/u);
-  const htmlTests = findDependentTests({ sources, changedPaths: ['src/electron/index.html'] });
-  const splitPathTests = findDependentTests({ sources, changedPaths: ['src/electron/main.js'] });
+  const htmlTests = findDependentTests({ sources, importers, changedPaths: ['src/electron/index.html'] });
+  const splitPathTests = findDependentTests({ sources, importers, changedPaths: ['src/electron/main.js'] });
   assert.ok(splitPathTests.includes('domain/json-repair-document.test.js'), '分割された固定パスの実テストを選択する');
-  const catalogTests = findDependentTests({ sources, changedPaths: ['configs/role-contracts.json'] });
+  const catalogTests = findDependentTests({ sources, importers, changedPaths: ['config.json'] });
   assert.ok(catalogTests.includes('platform/node-runtime-legacy-boundary.test.js'), 'ルートURLの実テストを選択する');
-  const defaultConfigTests = findDependentTests({ sources, changedPaths: ['configs/config.defaults.json'] });
+  const defaultConfigTests = findDependentTests({ sources, importers, changedPaths: ['config.json'] });
   assert.ok(defaultConfigTests.includes('domain/json-repair-document.test.js'), '可変名で既定設定を読む実テストを選択する');
   assert.ok(defaultConfigTests.includes('application/json-repair-document-validator.test.js'), '検証側の実テストも選択する');
-  const promptTests = findDependentTests({ sources, changedPaths: ['data/default-user/sysprompt/executor.json'] });
+  const promptTests = findDependentTests({ sources, importers, changedPaths: ['data/default-user/sysprompt/executor.json'] });
   assert.ok(promptTests.includes('platform/node-runtime-legacy-boundary.test.js'), '列挙したプロンプトの実テストを選択する');
-  const legacyTests = findDependentTests({ sources, changedPaths: ['tests-node/fixtures/legacy-powershell-test-inventory.json'] });
+  const legacyTests = findDependentTests({ sources, importers, changedPaths: ['tests-node/fixtures/legacy-powershell-test-inventory.json'] });
   assert.ok(legacyTests.includes('legacy-test-crosswalk.test.js'), '履歴台帳の変更を選択する');
   assert.ok(styleTests.includes('electron/conversation-reading-layout.test.js'));
   assert.ok(iconTests.includes('electron/conversation-reading-layout.test.js'));

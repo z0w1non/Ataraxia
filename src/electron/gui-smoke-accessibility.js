@@ -1,4 +1,5 @@
 import { summarizeAccessibilityTree, summarizeNavigationLandmarks } from './accessibility-tree-audit.js';
+import { assessGuiDialogAccessibilityAudit } from './gui-smoke-dialog-accessibility.js';
 
 export async function captureGuiAccessibilityAudit(webContents) {
   const session = webContents.debugger;
@@ -23,4 +24,11 @@ export function assessGuiAccessibilityAudit(audit) {
       && Array.isArray(view.unnamed) && view.unnamed.length === 0
       && view.navigationLandmarks?.count === 1 && view.navigationLandmarks.unnamedCount === 0;
   });
+}
+
+export function assessGuiAccessibleNames(dom, chromium) {
+  return ['mainView', 'settingsView', 'mountedDom'].every((name) =>
+    Array.isArray(dom?.[name]?.unnamed) && dom[name].unnamed.length === 0)
+    && dom.viewRestored === true && assessGuiAccessibilityAudit(chromium)
+    && assessGuiDialogAccessibilityAudit(chromium);
 }

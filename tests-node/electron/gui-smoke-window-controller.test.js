@@ -173,7 +173,7 @@ test('文字サイズの実測前にWindowを復元する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const keyboardResult = main.indexOf('if (!maximumConversationTextReached)');
   const restore = main.indexOf('guiSmokeWindowController?.prepareForDisplay()', keyboardResult);
-  const firstResponsiveMeasure = main.indexOf("await captureResponsiveViewportWidth('breakpoint-workspace-narrow'", keyboardResult);
+  const firstResponsiveMeasure = main.indexOf("mainWindow.webContents.setZoomFactor(1)", keyboardResult);
   assert.ok(keyboardResult >= 0 && restore > keyboardResult && firstResponsiveMeasure > restore,
     '入力後の実Windowレイアウト計測を最小化状態で続けず、計測前に復元してください');
 });

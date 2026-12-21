@@ -8,7 +8,39 @@ const [html, styles] = await Promise.all([
   readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8'),
 ]);
 const domain = await readFile(new URL('../../src/domain/request-queue.js', import.meta.url), 'utf8');
+test('順番待ちパネルは見出しと背景と枠線を表示しない', () => {
+  const panel = html.match(/<section id="request-queue-panel"[\s\S]*?<\/section>/u)?.[0] ?? '';
+  assert.doesNotMatch(panel, /<h[1-6]\b/u);
+  const style = styles.match(/#request-queue-panel\s*\{([^}]*)\}/u)?.[1] ?? '';
+  assert.match(style, /background:\s*transparent/u);
+  assert.match(style, /border:\s*none/u);
+});
 function includesPattern(text, pattern, message) { assert.ok(pattern.test(text), message); }
+
+test('順番待ちは入力欄の上に表示する', () => {
+  const form = html.slice(html.indexOf('<form id="conversation-form"'), html.indexOf('</form>', html.indexOf('<form id="conversation-form"')));
+  const queue = form.indexOf('id="request-queue-panel"');
+  const composer = form.indexOf('id="conversation-composer-row"');
+  assert.ok(queue >= 0 && composer > queue);
+});
+
+test('回答上の再生成と候補切替を実GUIで検証する', async () => {
+  const smoke = await readFile(new URL('../../src/electron/gui-smoke-conversation-checks.js', import.meta.url), 'utf8');
+  const flow = smoke.slice(smoke.indexOf('export async function inspectConversationRegeneration'), smoke.indexOf('export async function inspectConversationQueryEdit'));
+  assert.match(flow, /\[data-regenerate-answer\][\s\S]{0,250}\.click\(\)/u);
+  assert.match(flow, /\[data-select-candidate-id\][\s\S]{0,1200}\.click\(\)/u);
+  assert.match(flow, /candidateSwitchVerified/u);
+});
+
+test('回答候補の操作は回答の操作行より手前に表示する', () => {
+  assert.match(styles, /\.conversation-candidate-navigation\s*\{[^}]*z-index:\s*[1-9]/u);
+});
+
+test('再生成は未送信の入力や順番待ちの検証に妨げられない', () => {
+  assert.ok(/if \(!regeneration && !continueReporter && !queuedItem && !conversationForm\.reportValidity\(\)\) return;/u.test(renderer));
+  assert.ok(/const queuedAction = !regeneration && !continueReporter/u.test(renderer));
+});
+
 
 test('Composer queue UI exposes per-session add, edit, remove, and FIFO dispatch operations', () => {
   includesPattern(renderer, /createRequestQueueApplication/u, 'Renderer must compose the request queue application.');

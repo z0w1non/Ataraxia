@@ -8,6 +8,17 @@ const view = () => ({ disclosures: { count: 1, undersizedCount: 0, smallestHeigh
   checkboxes: { count: 1, missingLabelCount: 0, undersizedCount: 0, smallestWidth: 44, smallestHeight: 44 },
   forms: { count: 1, undersizedCount: 0, smallestWidth: 44, smallestHeight: 44 } });
 
+test('透過アイコンの最小寸法と通常ボタンの寸法を区別する', () => {
+  const audit = { mainView: view(), settingsView: view() };
+  Object.assign(audit.mainView.buttons, { compactCount: 1, smallestWidth: 28, smallestHeight: 28 });
+  assert.equal(assessGuiTargetAudit(audit), true);
+  audit.mainView.buttons.smallestWidth = 20;
+  assert.equal(assessGuiTargetAudit(audit), false);
+  audit.mainView.buttons.smallestWidth = 28;
+  audit.mainView.buttons.compactCount = 0;
+  assert.equal(assessGuiTargetAudit(audit), false);
+});
+
 test('主画面にチェックボックスがない場合も設定画面の検査は必須とする', () => {
   const audit = { mainView: view(), settingsView: view() };
   audit.mainView.checkboxes = { count: 0, missingLabelCount: 0, undersizedCount: 0, smallestWidth: 0, smallestHeight: 0 };

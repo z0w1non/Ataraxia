@@ -16,7 +16,7 @@ export function migrateSessionTaskForCore(task, roleDefinitions) {
   if (existingCore && existingCore.role !== 'core') throw new TypeError('The reserved Core stage belongs to another role.');
   const updated = structuredClone(task);
   let changed = false;
-  for (const id of ['core', 'reporter']) {
+  for (const id of ['core', 'reporter', ...(definitions.has('charactor') ? ['charactor'] : [])]) {
     const matches = updated.roles.filter((role) => role?.id === id);
     if (matches.length > 1) throw new TypeError(`Duplicate system role: ${id}`);
     if (!matches.length) { updated.roles.push(structuredClone(definitions.get(id))); changed = true; }

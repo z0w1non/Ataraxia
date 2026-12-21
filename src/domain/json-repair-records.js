@@ -101,6 +101,7 @@ export function validateJsonRepairRecord(kind, value, { expectedSessionId, expec
   if (kind === 'model_parameter_presets') return validPresets(value, validateParameters);
   if (kind === 'project') return value.schema_version === 1 && value.artifact_type === 'project'
     && (!Object.hasOwn(value, 'common_prompt') || typeof value.common_prompt === 'string')
-    && (!Object.hasOwn(value, 'core_workflow_enabled') || typeof value.core_workflow_enabled === 'boolean');
+    && (!Object.hasOwn(value, 'core_workflow_enabled') || typeof value.core_workflow_enabled === 'boolean')
+    && (!Object.hasOwn(value, 'streaming_enabled') || typeof value.streaming_enabled === 'boolean');
   return false;
 }

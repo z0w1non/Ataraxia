@@ -13,17 +13,20 @@ export async function inspectConversationExport(projectName, sessionId, sessionT
     throw new Error('Export status translation arguments are missing.');
   }
   const status = (template, second) => template.replace(/\{([01])\}/gu, (_, index) => index === '0' ? sessionTitle : second);
-  const projectRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
-    .find((row) => row.dataset.projectName === projectName);
-  const sessionRow = [...(projectRow?.querySelectorAll('[data-session-select]') ?? [])]
-    .find((button) => button.dataset.sessionId === sessionId)?.closest('li');
+  const findSessionRow = () => {
+    const projectRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+      .find((row) => row.dataset.projectName === projectName);
+    return [...(projectRow?.querySelectorAll('[data-session-select]') ?? [])]
+      .find((button) => button.dataset.sessionId === sessionId)?.closest('li');
+  };
+  const sessionRow = findSessionRow();
   if (!sessionRow) throw new Error('Export session row is missing.');
   const exportFormats = ['json', 'jsonl', 'training_jsonl', 'text', 'markdown', 'csv']
     .map((format) => [format, formatLabels?.['gui_export_format_' + format]]);
   if (exportFormats.some(([, label]) => typeof label !== 'string' || !label)) throw new Error('Export format translation is missing.');
   const conversationExportFormatResults = [];
   for (const [format, label] of exportFormats) {
-    const exportButton = sessionRow?.querySelector('[data-export-session-id="' + CSS.escape(sessionId) + '"][data-export-format="' + format + '"][data-export-action="copy"]');
+    const exportButton = findSessionRow()?.querySelector('[data-export-session-id="' + CSS.escape(sessionId) + '"][data-export-format="' + format + '"][data-export-action="copy"]');
     const expectedCopyStatus = status(copyTemplate, label);
     exportButton?.click();
     const exportDeadline = Date.now() + 5000;
@@ -41,7 +44,7 @@ export async function inspectConversationExport(projectName, sessionId, sessionT
   ];
   const conversationExportSaveResults = [];
   for (const [format, extension] of exportSaveFormats) {
-    const saveButton = sessionRow?.querySelector('[data-export-session-id="' + CSS.escape(sessionId) + '"][data-export-format="' + format + '"][data-export-action="save"]');
+    const saveButton = findSessionRow()?.querySelector('[data-export-session-id="' + CSS.escape(sessionId) + '"][data-export-format="' + format + '"][data-export-action="save"]');
     const saveButtonReadyDeadline = Date.now() + 3000;
     while (Date.now() < saveButtonReadyDeadline && saveButton?.disabled) {
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -59,7 +62,7 @@ export async function inspectConversationExport(projectName, sessionId, sessionT
         && Boolean(saveButton) && !saveButton.disabled });
   }
   const conversationExportFileSaved = conversationExportSaveResults.some((item) => item.format === 'json' && item.saved);
-  const saveCancelButton = sessionRow?.querySelector('[data-export-session-id="' + CSS.escape(sessionId) + '"][data-export-format="markdown"][data-export-action="save"]');
+  const saveCancelButton = findSessionRow()?.querySelector('[data-export-session-id="' + CSS.escape(sessionId) + '"][data-export-format="markdown"][data-export-action="save"]');
   const cancelButtonReadyDeadline = Date.now() + 3000;
   while (Date.now() < cancelButtonReadyDeadline && saveCancelButton?.disabled) {
     await new Promise((resolve) => setTimeout(resolve, 20));

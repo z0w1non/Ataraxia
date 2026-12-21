@@ -224,7 +224,8 @@ export function createNodeFileSystemAdapter({
       }
     },
 
-    async writeBytesAtomically(filePath, value) {
+    async writeBytesAtomically(filePath, value, { signal } = {}) {
+      signal?.throwIfAborted();
       const bytes = Buffer.from(value);
       const parentPath = path.dirname(filePath);
       await mkdirDirectory(parentPath, { recursive: true });
@@ -236,6 +237,8 @@ export function createNodeFileSystemAdapter({
       let temporaryCreated = false;
       try {
         await writeAndSyncTemporaryFile(temporaryPath, bytes, {}, () => { temporaryCreated = true; });
+        // 置換開始前の取消では既存ファイルを保持する。rename開始後は確定結果を待つ。
+        signal?.throwIfAborted();
         await renameFile(temporaryPath, filePath);
       } catch (error) {
         if (temporaryCreated) { try { await removeFile(temporaryPath); } catch { /* Preserve the original failure. */ } }

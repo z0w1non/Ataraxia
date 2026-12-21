@@ -4,6 +4,18 @@ import path from 'node:path';
 const surfaces = new Set(['projects', 'conversation', 'settings', 'dialogs', 'menus']);
 const text = (value) => typeof value === 'string' && value.trim().length > 0;
 
+// 共有証拠の参照は重複の候補に留め、画面固有の結果や副作用を統合しない。
+export function findUiOperationOverlapCandidates(contracts) {
+  const tasks = new Map(), smoke = new Map();
+  for (const item of contracts) {
+    const key = `${item.surface}:${item.task.normalize('NFKC').replace(/\s+/gu, ' ').trim()}`;
+    tasks.set(key, [...(tasks.get(key) ?? []), item.id]);
+    for (const name of new Set(item.smoke)) smoke.set(name, [...(smoke.get(name) ?? []), item.id]);
+  }
+  return { same_tasks: [...tasks.values()].filter((ids) => ids.length > 1),
+    shared_smoke: [...smoke].filter(([, ids]) => ids.length > 1).map(([key, ids]) => ({ key, ids })) };
+}
+
 export async function readUiOperationContractAudit(root) {
   const contracts = JSON.parse(await readFile(path.join(root, 'docs/UI_OPERATION_CONTRACTS.json'), 'utf8'));
   const testFiles = new Set();
@@ -39,6 +51,7 @@ export function assessUiOperationContracts(contracts, { testFiles, smokeKeys }) 
     }
     counts[item.surface] = (counts[item.surface] ?? 0) + 1;
   }
-  return { operationCount: ids.size, surfaces: counts, scope: '静的な対応付け。実行成功は別途確認する。' };
+  return { operationCount: ids.size, surfaces: counts, overlap_candidates: findUiOperationOverlapCandidates(contracts),
+    scope: '静的な対応付け。実行成功は別途確認する。' };
 }
 

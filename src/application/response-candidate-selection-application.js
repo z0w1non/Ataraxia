@@ -3,7 +3,7 @@ const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
 const manifestPattern = /^snapshot-completed-\d{8}-[a-f0-9]{32}\.json$/u;
 
 export function createResponseCandidateSelectionApplication({ getConversation, resolveSessionPath,
-  restoreTurnSnapshot, selectImportedCandidate, isSessionBusy = () => false } = {}) {
+  restoreTurnSnapshot, selectImportedCandidate, selectUncapturedCandidate, isSessionBusy = () => false } = {}) {
   if (typeof getConversation !== 'function' || typeof resolveSessionPath !== 'function'
       || typeof restoreTurnSnapshot !== 'function' || typeof isSessionBusy !== 'function') {
     throw new TypeError('Response candidate selection requires conversation, path, snapshot and activity ports.');
@@ -43,6 +43,10 @@ export function createResponseCandidateSelectionApplication({ getConversation, r
       const matches = source.response_candidates?.filter((candidate) => candidate.id === candidateId) ?? [];
       if (matches.length !== 1) throw Object.assign(new RangeError('The response candidate does not exist.'), { code: 'RESPONSE_CANDIDATE_NOT_FOUND' });
       const candidate = matches[0];
+      if (!candidate.manifest && typeof selectUncapturedCandidate === 'function') {
+        await selectUncapturedCandidate(projectName, sessionId, entryIndex, requestId, candidateId);
+        return { status: 'selected', candidateId, snapshot_stage: null };
+      }
       if (typeof candidate.manifest !== 'string' || !manifestPattern.test(candidate.manifest)
           || !Number.isSafeInteger(candidate.snapshot_revision) || candidate.snapshot_revision < 1) {
         throw Object.assign(new Error('The response candidate has no verified completed snapshot.'), { code: 'RESPONSE_CANDIDATE_SNAPSHOT_MISSING' });

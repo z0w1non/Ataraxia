@@ -1,10 +1,12 @@
+import { MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT } from './window-state.js';
+
 export function resolveGuiSmokePresentation(argv = []) {
   if (!Array.isArray(argv) || !argv.includes('--ataraxia-gui-smoke')) return 'normal';
   return argv.includes('--ataraxia-hidden-ui-smoke') ? 'hidden-smoke' : 'visible-smoke';
 }
 
 export function createMainWindowOptions(preloadPath, { guiSmoke = false, bounds,
-  minWidth = 900, minHeight = 600 } = {}) {
+  minWidth = MIN_WINDOW_WIDTH, minHeight = MIN_WINDOW_HEIGHT } = {}) {
   const windowBounds = bounds ?? { width: 1280, height: 850 };
   return {
     ...(Number.isFinite(windowBounds.x) ? { x: windowBounds.x } : {}),
@@ -24,3 +26,4 @@ export function createMainWindowOptions(preloadPath, { guiSmoke = false, bounds,
     },
   };
 }
+

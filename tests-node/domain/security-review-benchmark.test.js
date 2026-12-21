@@ -1,10 +1,11 @@
+import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { assessSecurityReviewCase, measureSecurityReviewBenchmark } from '../../src/domain/security-review-benchmark.js';
 
 const dataset = JSON.parse((await readFile(new URL('../../tests/data/security-review-benchmark-2026-12.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
-const contracts = JSON.parse((await readFile(new URL('../../configs/role-contracts.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+const contracts = JSON.parse((await readConfigurationSection('role_contracts')).replace(/^\uFEFF/u, ''));
 const securityRole = contracts.generic_agent.roles.find(({ id }) => id === 'security_reviewer');
 const outputSchema = contracts.schemas[securityRole.output_schema_ref];
 const review = (overrides = {}) => ({ risk_level: 'high',

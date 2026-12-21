@@ -3,7 +3,7 @@ function fail(code, message) { throw Object.assign(new Error(message), { code })
 export function createKnowledgeNoteImportFileAdapter({ fs, dialog, getMainWindow, paths, smokeFiles } = {}) {
   if (typeof fs?.realpath !== 'function' || typeof fs?.lstat !== 'function' || typeof fs?.readFile !== 'function'
       || typeof paths?.pathApi?.extname !== 'function' || typeof paths?.pathApi?.resolve !== 'function'
-      || typeof paths?.pathApi?.basename !== 'function'
+      || typeof paths?.pathApi?.basename !== 'function' || typeof paths?.pathsEqual !== 'function'
       || typeof getMainWindow !== 'function' || (smokeFiles === undefined && typeof dialog?.showOpenDialog !== 'function')) {
     throw new TypeError('Knowledge note import file adapter dependencies are incomplete.');
   }
@@ -30,7 +30,7 @@ export function createKnowledgeNoteImportFileAdapter({ fs, dialog, getMainWindow
         const extension = pathApi.extname(fullPath).toLowerCase();
         if (!['.md', '.txt', '.pdf', '.zip', '.json', '.png'].includes(extension)) fail('KNOWLEDGE_IMPORT_FORMAT_UNSUPPORTED', 'Markdown、テキスト、PDF、Knowledge ZIP、World Info JSON、またはSillyTavern PNGカードを選択してください。');
         const info = await fs.lstat(fullPath);
-        if (info.isSymbolicLink() || !info.isFile() || pathApi.resolve(await fs.realpath(fullPath)) !== fullPath) {
+        if (info.isSymbolicLink() || !info.isFile() || !paths.pathsEqual(await fs.realpath(fullPath), fullPath)) {
           fail('KNOWLEDGE_IMPORT_PATH_UNSAFE', '通常ファイル以外は取り込めません。');
         }
         const maximumFileBytes = extension === '.zip' ? 16_777_216 : extension === '.json' || extension === '.pdf' ? 4_194_304 : extension === '.png' ? 67_108_864 : 16_384;

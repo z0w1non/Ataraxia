@@ -1,4 +1,22 @@
-export function initializeTooltipLayer(document, window) {
+import { resolveTooltipPlacement } from './tooltip-placement.js';
+
+export function createTooltipOwnership() {
+  let current;
+  return Object.freeze({
+    claim(owner, dismiss) {
+      if (current?.owner !== owner) {
+        const previous = current;
+        current = undefined;
+        previous?.dismiss();
+      }
+      current = { owner, dismiss };
+    },
+    release(owner) { if (current?.owner === owner) current = undefined; },
+  });
+}
+
+export function initializeTooltipLayer(document, window, ownership = createTooltipOwnership()) {
+  const owner = {};
   const layer = document.querySelector('#tooltip-layer');
   if (!layer) throw new TypeError('The global tooltip layer is missing.');
 
@@ -18,6 +36,8 @@ export function initializeTooltipLayer(document, window) {
   let activePointerPoint;
   let pointerTarget;
   let focusedTarget;
+  let pointerActivatedTarget;
+  let dismissedTarget;
   let tooltipHost = layer;
   let displayGeneration = 0;
   const describedBy = new WeakMap();
@@ -36,31 +56,19 @@ export function initializeTooltipLayer(document, window) {
 
   function position(target, tooltip) {
     if (!target || !tooltip) return;
-    const targetBounds = target.getBoundingClientRect();
+    const row = target.closest?.('.project-row, .session-row');
+    const exclusion = row?.getBoundingClientRect ? row : target;
+    const targetBounds = exclusion.getBoundingClientRect();
     const tooltipBounds = tooltip.getBoundingClientRect();
-    const gap = 10;
-    const right = targetBounds.right + gap;
-    const left = targetBounds.left - tooltipBounds.width - gap;
-    const placeRight = right + tooltipBounds.width <= window.innerWidth - 8;
-    const x = placeRight
-      ? Math.max(20, right)
-      : Math.min(Math.max(20, left), Math.max(20, window.innerWidth - tooltipBounds.width - 20));
-    const y = Math.min(Math.max(20, targetBounds.top), Math.max(20, window.innerHeight - tooltipBounds.height - 8));
-    tooltip.style.left = `${x}px`;
-    tooltip.style.top = `${y}px`;
+    const placement = resolveTooltipPlacement(targetBounds, tooltipBounds, { width: window.innerWidth, height: window.innerHeight });
+    tooltip.style.visibility = placement ? 'visible' : 'hidden';
+    if (!placement) return;
+    tooltip.style.left = `${placement.left}px`;
+    tooltip.style.top = `${placement.top}px`;
   }
 
   function positionAtPoint(x, y, tooltip) {
-    if (!tooltip || !Number.isFinite(x) || !Number.isFinite(y)) return;
-    const tooltipBounds = tooltip.getBoundingClientRect();
-    const gap = 10;
-    const placeRight = x + gap + tooltipBounds.width <= window.innerWidth - 8;
-    const left = placeRight
-      ? Math.max(20, x + gap)
-      : Math.min(Math.max(20, x - tooltipBounds.width - gap), Math.max(20, window.innerWidth - tooltipBounds.width - 20));
-    const top = Math.min(Math.max(20, y + gap), Math.max(20, window.innerHeight - tooltipBounds.height - 8));
-    tooltip.style.left = `${left}px`;
-    tooltip.style.top = `${top}px`;
+    position(activeTarget, tooltip);
   }
 
   function hide(target) {
@@ -84,6 +92,7 @@ export function initializeTooltipLayer(document, window) {
     activeTarget = undefined;
     activeTooltip = undefined;
     activePointerPoint = undefined;
+    ownership.release(owner);
   }
 
   function openTooltip(generation, retries = 0) {
@@ -105,7 +114,7 @@ export function initializeTooltipLayer(document, window) {
   }
 
   function show(target, point) {
-    if (!target) return;
+    if (!target || target.disabled || target.isConnected === false || target === dismissedTarget) return;
     if (target.tagName === 'TEXTAREA' && String(target.value ?? '').length > 0) {
       hide();
       return;
@@ -117,6 +126,7 @@ export function initializeTooltipLayer(document, window) {
       return;
     }
     hide();
+    ownership.claim(owner, () => hide());
     const host = target.closest?.('dialog[open], [popover]:popover-open') ?? layer;
     if (host !== layer) {
       host.append(sharedTooltip);
@@ -138,7 +148,7 @@ export function initializeTooltipLayer(document, window) {
 
   const resolveTarget = (event) => event.target?.closest?.('[data-tooltip], [title]');
   const showFocused = () => {
-    if (!focusedTarget) return hide();
+    if (!focusedTarget || focusedTarget === dismissedTarget) return hide();
     show(focusedTarget);
     if (activeTarget === focusedTarget) {
       activePointerPoint = undefined;
@@ -147,13 +157,21 @@ export function initializeTooltipLayer(document, window) {
   };
   const onPointerOver = (event) => {
     pointerTarget = resolveTarget(event);
+    if (pointerTarget && pointerTarget === dismissedTarget) {
+      if (pointerTarget.contains?.(event.relatedTarget)) return;
+      dismissedTarget = undefined;
+    }
     if (pointerTarget) show(pointerTarget, { x: event.clientX, y: event.clientY });
   };
   const onPointerOut = (event) => {
     const target = resolveTarget(event);
     if (!target || target.contains?.(event.relatedTarget)) return;
+    if (dismissedTarget === target) dismissedTarget = undefined;
     if (pointerTarget === target) pointerTarget = undefined;
-    if (activeTarget === target) showFocused();
+    if (activeTarget === target) {
+      if (focusedTarget && focusedTarget !== pointerActivatedTarget) showFocused();
+      else hide();
+    }
   };
   const onFocusIn = (event) => {
     focusedTarget = resolveTarget(event);
@@ -170,6 +188,8 @@ export function initializeTooltipLayer(document, window) {
   const onFocusOut = (event) => {
     const target = resolveTarget(event);
     if (!target || target.contains?.(event.relatedTarget)) return;
+    if (dismissedTarget === target) dismissedTarget = undefined;
+    if (pointerActivatedTarget === target) pointerActivatedTarget = undefined;
     if (focusedTarget === target) focusedTarget = undefined;
     if (activeTarget === target && pointerTarget !== target) {
       hide(target);
@@ -178,6 +198,18 @@ export function initializeTooltipLayer(document, window) {
   };
   document.addEventListener('pointerover', onPointerOver);
   document.addEventListener('pointerout', onPointerOut);
+  const dismissOnActivation = (event) => {
+    const target = resolveTarget(event);
+    if (!target) return;
+    dismissedTarget = target;
+    if (pointerTarget === target) pointerTarget = undefined;
+    hide();
+  };
+  document.addEventListener('pointerdown', (event) => {
+    pointerActivatedTarget = resolveTarget(event);
+    dismissOnActivation(event);
+  }, true);
+  document.addEventListener('click', dismissOnActivation, true);
   document.addEventListener('focusin', onFocusIn);
   document.addEventListener('focusout', onFocusOut);
   document.addEventListener('close', (event) => {
@@ -199,15 +231,25 @@ export function initializeTooltipLayer(document, window) {
   };
   window.addEventListener('resize', repositionActiveTooltip);
   window.addEventListener('scroll', repositionActiveTooltip, true);
+  window.addEventListener('blur', () => { focusedTarget = pointerTarget = pointerActivatedTarget = undefined; hide(); });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && activeTarget) { dismissedTarget = activeTarget; hide(); }
+  });
 
   const MutationObserver = window.MutationObserver;
   if (MutationObserver && document.body) {
     const observer = new MutationObserver((records) => {
+      if (activeTarget?.isConnected === false) hide();
       for (const record of records) {
         if (record.attributeName === 'title' && record.target.hasAttribute('title')) migrateNativeTitle(record.target);
+        if (record.attributeName === 'disabled' && record.target === activeTarget && activeTarget.disabled) hide();
+        if (record.attributeName === 'data-tooltip' && record.target === activeTarget && activeTooltip === sharedTooltip) {
+          sharedTooltipContent.textContent = activeTarget.getAttribute('data-tooltip') ?? '';
+          if (!sharedTooltipContent.textContent) hide();
+        }
       }
     });
-    observer.observe(document.body, { attributes: true, attributeFilter: ['title'], subtree: true });
+    observer.observe(document.body, { attributes: true, attributeFilter: ['title', 'disabled', 'data-tooltip'], childList: true, subtree: true });
   }
 
   hide();

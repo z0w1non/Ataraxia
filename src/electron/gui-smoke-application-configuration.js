@@ -6,6 +6,10 @@ export async function inspectApplicationConfiguration() {
     ['application', 'config-interface-language', 'toggle-language'],
     ['application', 'config-user-output-language', 'toggle-language'],
     ['generation', 'config-json-retry-limit', 'increment'],
+    ['generation', 'config-workflow-budget-enabled', 'toggle'],
+    ['generation', 'config-workflow-budget-calls', 'increment'],
+    ['generation', 'config-workflow-budget-tokens', 'increment'],
+    ['generation', 'config-workflow-budget-time', 'increment'],
     ['generation', 'config-context-enabled', 'toggle'],
     ['generation', 'config-context-trigger', 'increment'],
     ['generation', 'config-context-target', 'increment'],
@@ -13,9 +17,7 @@ export async function inspectApplicationConfiguration() {
     ['generation', 'config-llm-input-format', 'toggle-format'],
     ['generation', 'config-json-pretty', 'toggle'],
     ['generation', 'config-json-indent', 'toggle-indent'],
-    ['generation', 'config-workflow-role-contracts-path', 'append-synthetic'],
-    ['generation', 'config-workflow-settings-path', 'append-synthetic'],
-    ['command-policy', 'config-agent-harness-path', 'append-synthetic'],
+    ['generation', 'config-workflow-max-roles', 'increment'],
   ];
   const waitFor = async (predicate) => {
     const deadline = Date.now() + 8000;

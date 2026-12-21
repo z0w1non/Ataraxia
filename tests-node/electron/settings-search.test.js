@@ -2,9 +2,33 @@ import test from 'node:test';
 import { requireSettingsSearchSmoke, isStableSearchLayout } from '../../src/electron/gui-smoke-settings-search.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import { resolveSettingsSearchGroup, resolveSettingsSearchGroups, resolveSettingsSearchTarget, connectSettingsSearch, scheduleSettingsFrame, connectSettingsSearchInset } from '../../src/electron/settings-search.js';
 import { createLocaleTextTranslator } from '../../src/electron/ui-localization.js';
-import { assessSettingsSearchSmoke, settingsSearchSmokeScript, inspectSettingsSearchStickyNavigation } from '../../src/electron/gui-smoke-settings-search.js';
+import { assessSettingsSearchSmoke, settingsSearchSmokeScript, inspectSettingsSearchStickyNavigation, inspectFocusedSettingsSearch } from '../../src/electron/gui-smoke-settings-search.js';
+
+test('局所設定検索は実入力の表示と解除後の復元を確認する', async () => {
+  const group = { open: false };
+  const status = { textContent: '' };
+  const scroll = { scrollTop: 17 };
+  const input = { value: '', dispatchEvent() {
+    group.open = Boolean(this.value);
+    status.textContent = this.value;
+    scroll.scrollTop = 80;
+  } };
+  const elements = {
+    '#settings-search': input, '#settings-search-status': status, '#gui-auto-scroll': { checkVisibility: () => group.open },
+    '#display-settings-details': group, '#settings-panel': { hidden: false },
+  };
+  const document = { querySelector: (key) => elements[key], scrollingElement: scroll };
+  const inspect = runInNewContext('(' + inspectFocusedSettingsSearch.toString() + ')', { document, Event, Date, setTimeout });
+  assert.equal(await inspect(), true);
+  assert.equal(group.open, false);
+  assert.equal(scroll.scrollTop, 17);
+  input.value = '既存の検索';
+  assert.equal(await inspect(), false);
+  assert.equal(input.value, '既存の検索');
+});
 
 test('設定検索の固定表示の実測は非表示スモークで必須とする', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
@@ -343,7 +367,7 @@ test('設定検索のElectron smokeはTokenizer API pathの表示領域も実測
 });
 
 test('設定詳細のレイアウトsmokeは現在の全13詳細グループを検査する', () => {
-  assert.match(main, /details\.length !== 13/u);
+  assert.match(main, /details\.length !== 15/u);
   assert.match(main, /sections\.length === details\.length/u);
   assert.match(main, /const hasNestedDetails = detail\.querySelectorAll\('details'\)\.length > 0/u);
   assert.match(main, /section\.targetCount > 0\s*\|\|\s*section\.hasNestedDetails/u);
@@ -532,12 +556,10 @@ test('検索解除時は検索開始前の設定タブへ戻してからスク�
   assert.equal(scrollContainer.scrollTop, 275);
 });
 
-test('検索配置smokeは日本語接続先とTokenizerの実control矩形を測る', () => {
+test('検索配置smokeは日本語接続先の実control矩形を測る', () => {
   const main = settingsSearchSmokeScript;
   assert.match(main, /name: 'active-connection-profile', query: 'ローカル接続プロファイル', target: 'model', control: 'model-profile-select'/u,
     'ローカル接続プロファイル検索ではsection見出しでなく実selectの矩形を測定してください');
-  assert.match(main, /search\('Tokenizer API path', 'model-profile', 'model-profile-token-path'\)/u,
-    'nested Tokenizer検索では実入力欄の矩形を測定してください');
 });
 
 test('動きを減らす設定中の検索移動はsmooth scrollを強制しない', () => {

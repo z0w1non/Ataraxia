@@ -175,6 +175,11 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
         || (run.errorCode !== undefined && (typeof run.errorCode !== 'string' || !/^[A-Z0-9_-]{1,64}$/u.test(run.errorCode)))) {
       throw new TypeError(`Core live measurement result or validation rejection is invalid: ${run.caseId}/${run.repetition}`);
     }
+    if (run.completionPortCalls !== undefined && (!Number.isSafeInteger(run.completionPortCalls)
+        || run.completionPortCalls < 0 || (Array.isArray(run.completionMetadata)
+          && run.completionPortCalls < run.completionMetadata.length))) {
+      throw new TypeError('Invalid completion port call count.');
+    }
     if (run.completionMetadata !== undefined && (!Array.isArray(run.completionMetadata)
         || run.completionMetadata.length > 256 || run.completionMetadata.some(item => !item
           || typeof item !== 'object' || Array.isArray(item)
@@ -265,6 +270,7 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
       ...(run.validationRejections === undefined ? {} : { validation_rejections: structuredClone(run.validationRejections) }),
       ...(run.promptAudit === undefined ? {} : { prompt_audit: structuredClone(run.promptAudit) }),
       ...(run.completionMetadata === undefined ? {} : { completion_metadata: structuredClone(run.completionMetadata) }),
+      ...(run.completionPortCalls === undefined ? {} : { completion_port_calls: run.completionPortCalls }),
       verification: (run.roleResults ?? []).filter((entry) => entry?.role === 'verifier'),
       workspace_artifacts: structuredClone(run.workspaceArtifacts ?? []),
       ...(run.scenarioEvidence ? { scenario_evidence: structuredClone(run.scenarioEvidence) } : {}),

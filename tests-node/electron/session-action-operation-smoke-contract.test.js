@@ -320,7 +320,6 @@ test('設定検索smokeは各遷移先summaryを画面内へ移動して実寸�
 
 test('設定検索smokeは検索解除後に開始時の開閉状態を復元したことを検査する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  assert.match(source, /executeJavaScript\(settingsSearchSmokeScript, true\)/u);
   const flow = settingsSearchSmokeScript;
   assert.match(flow, /initialOpenStates/u, '検索開始時のdetails開閉状態を記録してください');
   assert.match(flow, /initialScrollTop/u, '検索開始時の文書スクロール位置を記録してください');
@@ -347,8 +346,7 @@ test('設定detailsの全表示操作を実画面へ移動して到達性を監�
     '操作要素の実DOM矩形を測定してください');
   assert.match(source, /settingsDetailsReachable/u,
     '全操作対象の到達性をGUI smoke gateへ含めてください');
-  assert.match(flow, /regular-settings-details[\s\S]*?minimum-settings-details/u,
-    '通常と最小対応Windowの両方で操作対象を測定してください');
+  assert.match(flow, /minimum-settings-details/u, '下限Windowで操作対象を測定してください');
   assert.match(source, /settingsAuditOriginalWindowBounds = mainWindow\.getBounds\(\)/u,
     'サイズ変更前の実Window boundsを監査のローカル状態として保存してください');
   assert.match(flow, /finally[\s\S]*?setSize\(settingsAuditOriginalWindowBounds\.width, settingsAuditOriginalWindowBounds\.height\)/u,

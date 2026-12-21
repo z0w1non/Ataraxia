@@ -41,3 +41,11 @@ export function createNodeTestExecutionEnvironment(environment, partition) {
 }
 
 export const NODE_TEST_LINK_OPERATION_CASES = linkOperationTests;
+export function resolveNodeTestSuiteTimeout({ suiteIds, sandboxGuest = false, fileCount = 0 }) {
+  if (sandboxGuest) {
+    if (!Number.isSafeInteger(fileCount) || fileCount < 0) throw new TypeError('テスト件数が不正です。');
+    // Windows Sandboxでは210ファイル中115件に120秒を要した。起動変動を含め2秒/件を上限に見積もる。
+    return Math.min(1_200_000, Math.max(120_000, fileCount * 2000));
+  }
+  return suiteIds.includes('all') ? 120_000 : 20_000;
+}

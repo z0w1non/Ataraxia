@@ -1,7 +1,62 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { collectRelativeModuleSpecifiers, collectRelativeFileUrlReferences, collectHtmlAssetReferences, collectCssAssetReferences, resolveLocalAssetPath, resolveLocalModulePath } from './source-dependency-audit.js';
+import { collectRelativeModuleSpecifiers, collectRelativeFileUrlReferences, collectHtmlAssetReferences, collectCssAssetReferences, resolveLocalAssetPath, resolveLocalModulePath, findNonLiteralModuleLoads, findRuntimeLoaderBoundaries } from './source-dependency-audit.js';
+
+// 外部パッケージ専用ローダーと固定のワーカー本文を監査した内容。
+// 内容が変われば監査をやり直すまで全件へ戻す。
+const auditedRuntimeBoundaries = new Map([
+  ['scripts/ensure-electron-windows-sandbox-access.js', 'b7651115b799261397abf6b3eee311fbbb91f602101814021920587952914390'],
+  ['src/platform/lmstudio-sdk-tokenizer-adapter.js', '8bffd68f0526296bb6d1f67077c1bb61a9c0526e769497a168e807e09e868195'],
+  ['src/platform/node-command-regex-matcher.js', '9a74e27c045113f13ed92898f160157b7d4193a823cc36a7851da12874974af0'],
+  ['tests-node/electron/project-bridge.test.js', 'ba7fbc4b8bdb5c8201d904c772b410d025a073f44a65a82cc916e024be1c805b'],
+  ['tests-node/test-infrastructure/legacy-source-classification.test.js', '7a24503ede929d45f9ecd7c2d971220e276cf642559baf64a37165e340d30d61'],
+  ['tests-node/run-electron-gui-smoke.js', 'eb02b31bf0aef310f831fd26b839bd3ff2f971d6856a7931dee21b02d56425d1'],
+  ['tests-node/run-electron-hidden-ui-smoke.js', '07405770e44c3c6424931a693aa3550838afafce09cfc8e0c8d2460d0b76dae8'],
+  ['tests-node/run-electron-node-suite.js', '142a4bb52bb5a06ac78ec0f270672112e95496eb9264c5059f61c05bb7bd4014'],
+  ['tests-node/run-electron-runtime-smoke.js', 'c2285596e763a0789c5aff2796b921e79d5be4ecf212f514f75d58d9fbc0e263'],
+  ['tests-node/run-electron-safe-storage-smoke.js', '96534e89a42d5463f311e78720f7edaf5e1dd29228fa4757663d48133b465096'],
+  ['tests-node/run-native-picker-smoke.js', '8625dcbeb34cbe87b5bf443af90c577878f77a4c2f7f8ba0d23b189fe12581fa'],
+]);
+
+// 通常テストと補助モジュールの未確定ローダーは、逆依存を限定できない。
+export function findUnboundedRuntimeImports(sources) {
+  return [...sources].filter(([file, source]) => /^(?:src|scripts|tests-node)\/[^\r\n]*\.(?:js|mjs|cjs)$/u.test(file)
+    && (findNonLiteralModuleLoads(source).length || findRuntimeLoaderBoundaries(source).length)
+    && auditedRuntimeBoundaries.get(file) !== createHash('sha256').update(source.replace(/\r\n/gu, '\n')).digest('hex'))
+    .map(([file]) => file).sort();
+}
+
+export function widenForUnboundedRuntimeImports(selection, testFiles, unboundedImports) {
+  return unboundedImports.length ? { suites: ['all'], files: [...testFiles], fallback: true } : selection;
+}
+
+// 共有資源と複数の製品モジュールから直接参照される変更は全件へ広げる。
+export function findSharedChangedDependencies({ sources, changedPaths }) {
+  const changed = new Set(changedPaths);
+  const shared = new Set(changedPaths.filter((file) => /^locales\//u.test(file)
+    || /^src\/.+\.css$/u.test(file) || /^src\/.+-ipc\.js$/u.test(file)));
+  const modules = [...changed].filter((file) => file.startsWith('src/') && file.endsWith('.js') && !shared.has(file));
+  if (!modules.length) return [...shared].sort();
+  const available = new Set([...sources.keys(), ...changed]);
+  const importers = new Map(modules.map((file) => [file, new Set()]));
+  for (const [file, source] of sources) {
+    if (!file.startsWith('src/') || !/\.(?:js|mjs|cjs)$/u.test(file)) continue;
+    for (const specifier of collectRelativeModuleSpecifiers(source)) {
+      const target = resolveLocalModulePath(file, specifier, available);
+      const consumers = importers.get(target);
+      if (consumers && file !== target) {
+        consumers.add(file);
+        if (consumers.size > 1) shared.add(target);
+      }
+    }
+  }
+  return [...shared].sort();
+}
+
+export function widenForSharedChangedDependencies(selection, testFiles, shared) {
+  return shared.length ? { suites: ['all'], files: [...testFiles], fallback: true } : selection;
+}
 
 export function describeTestSelection(mappedTests, dependentTests) {
   const mapped = new Set(mappedTests);
@@ -165,8 +220,8 @@ function collectRepositoryRootReferences(file, source, available) {
   return references;
 }
 
-// 相対 import と import.meta.url 基準のファイル参照を逆向きにたどる。
-export function findDependentTests({ sources, changedPaths }) {
+// 相対 import と import.meta.url 基準のファイル参照を逆依存表にまとめる。
+export function buildModuleImporters({ sources, changedPaths = [] }) {
   const available = new Set([...sources.keys(), ...changedPaths]);
   const importers = new Map();
   for (const [file, source] of sources) {
@@ -185,6 +240,10 @@ export function findDependentTests({ sources, changedPaths }) {
       importers.get(dependency).add(file);
     }
   }
+  return importers;
+}
+
+export function findDependentPaths({ sources, changedPaths, importers = buildModuleImporters({ sources, changedPaths }) }) {
   const visited = new Set(changedPaths);
   const pending = [...visited];
   while (pending.length) {
@@ -192,7 +251,11 @@ export function findDependentTests({ sources, changedPaths }) {
       if (!visited.has(importer)) { visited.add(importer); pending.push(importer); }
     }
   }
-  return [...visited].filter((file) => file.startsWith('tests-node/') && file.endsWith('.test.js'))
+  return visited;
+}
+
+export function findDependentTests(options) {
+  return [...findDependentPaths(options)].filter((file) => file.startsWith('tests-node/') && file.endsWith('.test.js'))
     .map((file) => file.slice('tests-node/'.length)).sort();
 }
 

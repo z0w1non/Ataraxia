@@ -50,6 +50,7 @@ const addConversationRequestChannel = 'ataraxia:conversation:add-request';
 const favoriteConversationCandidateChannel = 'ataraxia:conversation:set-candidate-favorite';
 const setConversationEntryVisibilityChannel = 'ataraxia:conversation:set-entry-visibility';
 const setConversationUserQueryChannel = 'ataraxia:conversation:set-user-query';
+const changeConversationEntryChannel = 'ataraxia:conversation:change-entry';
 const selectConversationCandidateChannel = 'ataraxia:conversation:select-candidate';
 const listWorkspaceArtifactsChannel = 'ataraxia:conversation:workspace-artifacts';
 const readWorkspaceArtifactChannel = 'ataraxia:conversation:read-workspace-artifact';
@@ -95,6 +96,7 @@ const getGuiDisplayChannel = 'ataraxia:gui-display:get';
 const setGuiDisplayChannel = 'ataraxia:gui-display:set';
 const getApplicationConfigChannel = 'ataraxia:application-config:get';
 const setApplicationConfigChannel = 'ataraxia:application-config:set';
+const openDataDirectoryChannel = 'ataraxia:application-config:open-data-directory';
 const resetApplicationConfigChannel = 'ataraxia:application-config:reset';
 const getQuickRequestsChannel = 'ataraxia:quick-requests:get';
 const getResponseRefinementsChannel = 'ataraxia:response-refinements:get';
@@ -112,6 +114,8 @@ const savePromptPresetImportChannel = 'ataraxia:prompt-components:save-import';
 const listPromptVersionsChannel = 'ataraxia:prompt-versions:list';
 const savePromptVersionChannel = 'ataraxia:prompt-versions:save';
 const restorePromptVersionChannel = 'ataraxia:prompt-versions:restore';
+const getCommonPromptChannel = 'ataraxia:common-prompt:get';
+const setCommonPromptChannel = 'ataraxia:common-prompt:set';
 const previewMstyImportChannel = 'ataraxia:msty-prompts:preview-import';
 const saveMstyImportChannel = 'ataraxia:msty-prompts:save-import';
 const prepareKnowledgeNoteEditChannel = 'ataraxia:knowledge-notes:prepare-edit';
@@ -165,7 +169,8 @@ const processAttachmentMediaChannel = 'ataraxia:media:process-attachment';
 const transcribeAudioChannel = 'ataraxia:media:transcribe-audio';
 const selectKoboldCppBuildChannel = 'ataraxia:models:select-koboldcpp-build';
 const installKoboldCppChannel = 'ataraxia:models:install-koboldcpp';
-const selectKoboldCppModelFileChannel = 'ataraxia:models:select-koboldcpp-model-file';
+const addKoboldCppModelDirectoryChannel = 'ataraxia:models:add-koboldcpp-model-directory';
+const removeKoboldCppModelDirectoryChannel = 'ataraxia:models:remove-koboldcpp-model-directory';
 const listKoboldCppModelFilesChannel = 'ataraxia:models:list-koboldcpp-model-files';
 const selectInstalledKoboldCppModelFileChannel = 'ataraxia:models:select-installed-koboldcpp-model-file';
 const koboldCppProcessStartChannel = 'ataraxia:models:start-koboldcpp';
@@ -173,7 +178,7 @@ const koboldCppProcessStopChannel = 'ataraxia:models:stop-koboldcpp';
 const koboldCppProcessStatusChannel = 'ataraxia:models:koboldcpp-status';
 const openLogDirectoryChannel = 'ataraxia:diagnostics:open-log-directory';
 
-export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, getMainWindow }) {
+export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, openDataDirectory, getMainWindow }) {
   if (typeof ipcMain?.handle !== 'function' || typeof ipcMain?.removeHandler !== 'function'
       || typeof coreWorkflowPreference?.get !== 'function' || typeof coreWorkflowPreference?.set !== 'function'
       || typeof application?.listProjects !== 'function'
@@ -282,6 +287,11 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     }
     clipboard.writeText(text);
     return { status: 'copied' };
+  });
+  ipcMain.handle(openDataDirectoryChannel, async (event) => {
+    assertTrustedSender(event);
+    if (typeof openDataDirectory !== 'function') throw new Error('Data directory is unavailable.');
+    return openDataDirectory();
   });
   ipcMain.handle(openLogDirectoryChannel, async (event) => {
     assertTrustedSender(event);
@@ -909,6 +919,12 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     assertTrustedSender(event);
     return conversationApplication.setUserQuery(projectName, sessionId, entryIndex, expectedBody, body);
   });
+  ipcMain.handle(changeConversationEntryChannel, async (event, projectName, sessionId, operation, entryIndex, kind, expectedBody, body) => {
+    assertTrustedSender(event);
+    if (operation === 'delete') return conversationApplication.deleteEntry(projectName, sessionId, entryIndex, kind, expectedBody);
+    if (operation === 'answer' && kind === 'assistant_report') return conversationApplication.setAnswer(projectName, sessionId, entryIndex, expectedBody, body);
+    throw new TypeError('Invalid conversation operation.');
+  });
   ipcMain.handle(selectConversationCandidateChannel, async (event, projectName, sessionId, entryIndex, requestId, candidateId) => {
     assertTrustedSender(event);
     return responseCandidateSelectionApplication.select({ projectName, sessionId, entryIndex, requestId, candidateId });
@@ -1059,9 +1075,13 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     assertTrustedSender(event);
     return modelSettingsApplication.testConnection(profileId);
   });
-  ipcMain.handle(selectKoboldCppModelFileChannel, async (event, kind) => {
+  ipcMain.handle(addKoboldCppModelDirectoryChannel, async (event, kind) => {
     assertTrustedSender(event);
-    return modelSettingsApplication.selectModelFile(kind);
+    return modelSettingsApplication.addModelDirectory(kind);
+  });
+  ipcMain.handle(removeKoboldCppModelDirectoryChannel, async (event, kind, directory) => {
+    assertTrustedSender(event);
+    return modelSettingsApplication.removeModelDirectory(kind, directory);
   });
   ipcMain.handle(listKoboldCppModelFilesChannel, async (event, kind) => {
     assertTrustedSender(event);
@@ -1132,7 +1152,9 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     });
     ipcMain.handle(setApplicationConfigChannel, async (event, path, value) => {
       assertTrustedSender(event);
-      if (['gui.background_image', 'gui.background_folders'].includes(path)) throw new TypeError('Use the background controls.');
+      if (['gui.background_image', 'gui.background_folders', 'gui.panel_opacity', 'gui.panel_blur', 'gui.panel_blur_disabled'].includes(path)) {
+        throw new TypeError('Use the background controls.');
+      }
       const result = await configurationSettings.set(path, value);
       if (typeof path === 'string' && path.startsWith('koboldcpp.')) setImmediate(restartApplication);
       return result;
@@ -1185,6 +1207,14 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
   ipcMain.handle(savePromptPresetImportChannel, async (event, input) => {
     assertTrustedSender(event);
     return promptComponentImportApplication.saveReviewed(input);
+  });
+  ipcMain.handle(getCommonPromptChannel, async (event, input) => {
+    assertTrustedSender(event);
+    return promptVersionApplication.getCommon(input);
+  });
+  ipcMain.handle(setCommonPromptChannel, async (event, input) => {
+    assertTrustedSender(event);
+    return promptVersionApplication.setCommon(input);
   });
   ipcMain.handle(listPromptVersionsChannel, async (event, input) => {
     assertTrustedSender(event);
@@ -1322,6 +1352,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
   }
 
   return () => {
+    ipcMain.removeHandler(openDataDirectoryChannel);
     ipcMain.removeHandler(openLogDirectoryChannel);
     for (const controller of activeModelComparisons.values()) controller.abort(new DOMException('Application window closed.', 'AbortError'));
     activeModelComparisons.clear();
@@ -1441,6 +1472,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(favoriteConversationCandidateChannel);
     ipcMain.removeHandler(setConversationEntryVisibilityChannel);
     ipcMain.removeHandler(setConversationUserQueryChannel);
+    ipcMain.removeHandler(changeConversationEntryChannel);
     ipcMain.removeHandler(selectConversationCandidateChannel);
     ipcMain.removeHandler(listWorkspaceArtifactsChannel);
     ipcMain.removeHandler(readWorkspaceArtifactChannel);
@@ -1475,7 +1507,8 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(updateModelProfileChannel);
     ipcMain.removeHandler(deleteModelProfileChannel);
     ipcMain.removeHandler(testModelConnectionChannel);
-    ipcMain.removeHandler(selectKoboldCppModelFileChannel);
+    ipcMain.removeHandler(addKoboldCppModelDirectoryChannel);
+    ipcMain.removeHandler(removeKoboldCppModelDirectoryChannel);
     ipcMain.removeHandler(listKoboldCppModelFilesChannel);
     ipcMain.removeHandler(selectInstalledKoboldCppModelFileChannel);
     ipcMain.removeHandler(getModelParameterPresetsChannel);
@@ -1494,6 +1527,8 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(previewPromptPresetImportChannel);
     ipcMain.removeHandler(preparePromptComponentEditChannel);
     ipcMain.removeHandler(savePromptPresetImportChannel);
+    ipcMain.removeHandler(getCommonPromptChannel);
+    ipcMain.removeHandler(setCommonPromptChannel);
     ipcMain.removeHandler(listPromptVersionsChannel);
     ipcMain.removeHandler(savePromptVersionChannel);
     ipcMain.removeHandler(restorePromptVersionChannel);

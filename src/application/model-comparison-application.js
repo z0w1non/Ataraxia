@@ -37,6 +37,7 @@ export function createModelComparisonApplication({ getConversation, getSettings,
     try {
       signal?.throwIfAborted();
       const conversation = await getConversation(projectName, sessionId);
+      signal?.throwIfAborted();
       const source = conversation?.entries?.[entryIndex];
       const candidate = source?.response_candidates?.find((item) => item.id === sourceCandidateId);
       if (!candidate || !isCurrentRefinementSource(conversation, entryIndex, requestId, requestText,
@@ -46,6 +47,7 @@ export function createModelComparisonApplication({ getConversation, getSettings,
         });
       }
       const settings = await getSettings();
+      signal?.throwIfAborted();
       const availableProfiles = settings?.connection_profiles;
       if (!Array.isArray(availableProfiles)) throw new TypeError('Model settings contain no connection profiles.');
       const selectedProfiles = selectedProfileIds.map((id) => {
@@ -72,6 +74,7 @@ export function createModelComparisonApplication({ getConversation, getSettings,
       }));
       signal?.throwIfAborted();
       const latest = await getConversation(projectName, sessionId);
+      signal?.throwIfAborted();
       const latestSource = latest?.entries?.[entryIndex];
       const latestCandidate = latestSource?.response_candidates?.find((item) => item.id === sourceCandidateId);
       if (!latestCandidate || !isCurrentRefinementSource(latest, entryIndex, requestId, requestText,

@@ -17,7 +17,7 @@ test('keeps queued requests isolated by session and returns immutable FIFO snaps
 
 test('validates queued text and workspace-relative attachment hash snapshots before mutation', () => {
   const queue = createRequestQueue({ newId: () => 'q-1', now: () => new Date() });
-  assert.throws(() => addQueuedRequest(queue, { sessionKey: 'p\0s', request: '  ' }), { code: 'QUEUED_REQUEST_INVALID' });
+  assert.throws(() => addQueuedRequest(queue, { sessionKey: 'p\0s', request: null }), { code: 'QUEUED_REQUEST_INVALID' });
   assert.throws(() => addQueuedRequest(queue, { sessionKey: 'p\0s', request: 'x', referencePaths: ['../secret.txt'] }), { code: 'QUEUED_REQUEST_ATTACHMENT_INVALID' });
   assert.throws(() => addQueuedRequest(queue, { sessionKey: 'p\0s', request: 'x', referencePaths: ['notes/a.txt'], referenceHashes: {} }), { code: 'QUEUED_REQUEST_ATTACHMENT_INVALID' });
   assert.throws(() => addQueuedRequest(queue, { sessionKey: 'p\0s', request: 'x', referencePaths: ['notes/a.txt'],
@@ -25,6 +25,13 @@ test('validates queued text and workspace-relative attachment hash snapshots bef
   assert.throws(() => addQueuedRequest(queue, { sessionKey: 'p\0s', request: 'x', mediaPaths: ['images\\cover.png'] }), { code: 'QUEUED_REQUEST_ATTACHMENT_INVALID' });
   assert.throws(() => addQueuedRequest(queue, { sessionKey: 'p\0s', request: 'x', referencePaths: ['notes\\plan.txt'], referenceHashes: { 'notes\\plan.txt': 'a'.repeat(64) } }), { code: 'QUEUED_REQUEST_ATTACHMENT_INVALID' });
   assert.equal(queue.items.length, 0);
+});
+
+test('空の依頼を順番待ちに追加し、完了後に取り出せる', () => {
+  const queue = createRequestQueue({ newId: () => 'q-1', now: () => new Date() });
+  assert.equal(getRequestQueueActionState(queue, 'p\0s', { workflowRunning: true, draft: '' }).enabled, true);
+  const item = addQueuedRequest(queue, { sessionKey: 'p\0s', request: '' });
+  assert.equal(resolveQueuedRequestDispatch(queue, { succeeded: true, completedSessionKey: 'p\0s', selectedSessionKey: 'p\0s' }).item.id, item.id);
 });
 
 test('requires an explicit eligible completed workflow before dispatching the FIFO request', () => {

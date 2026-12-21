@@ -60,6 +60,39 @@ export function isStableSearchLayout(previous, current) {
     && previous.height === current.height && previous.width === current.width && previous.viewport === current.viewport);
 }
 
+// 設定機能の局所検証では検索の代表操作だけを準備確認に使う。
+// 検索実装の変更と全件GUI検証では従来の全経路を実行する。
+export async function inspectFocusedSettingsSearch() {
+  const input = document.querySelector('#settings-search');
+  const status = document.querySelector('#settings-search-status');
+  const target = document.querySelector('#gui-auto-scroll');
+  const group = document.querySelector('#display-settings-details');
+  const panel = document.querySelector('#settings-panel');
+  const scroll = document.scrollingElement;
+  if (!input || !status || !target || !group || !panel || !scroll || input.value || panel.hidden) return false;
+  const initialOpen = group.open;
+  const initialScroll = scroll.scrollTop;
+  const deadline = Date.now() + 5000;
+  let found = false;
+  try {
+    input.value = 'auto-scroll';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    while (Date.now() < deadline) {
+      if (group.open && target.checkVisibility() && status.textContent) { found = true; break; }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  } finally {
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const restoreDeadline = Date.now() + 5000;
+    while ((status.textContent || group.open !== initialOpen) && Date.now() < restoreDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    scroll.scrollTop = initialScroll;
+  }
+  return found && !status.textContent && group.open === initialOpen;
+}
+
 export const settingsSearchSmokeScript = `(async () => {
       const isStableSearchLayout = (${isStableSearchLayout.toString()});
       const input = document.querySelector('#settings-search');
@@ -70,13 +103,14 @@ export const settingsSearchSmokeScript = `(async () => {
       const scrollContainer = document.scrollingElement;
       const initialScrollTop = scrollContainer?.scrollTop ?? 0;
       const groups = {
+        background: document.querySelector('#background-settings-details'),
         general: document.querySelector('#display-settings-details'), model: document.querySelector('#model-settings-details'),
         generation: document.querySelector('#model-generation-settings-details'),
         tools: document.querySelector('#mcp-settings-details'), command: document.querySelector('#command-policy-details'),
         openapi: document.querySelector('#openapi-settings-details'), 'web-search': document.querySelector('#web-search-settings-details'),
         'model-profile': document.querySelector('#model-profile-manager'),
       };
-      const settingsSearchGroupTabs = { general: 'display', application: 'application', model: 'model-connection',
+      const settingsSearchGroupTabs = { background: 'background', general: 'display', application: 'application', model: 'model-connection',
         generation: 'generation', tools: 'mcp', command: 'command-policy', openapi: 'openapi',
         'web-search': 'web-search', 'model-profile': 'model-connection' };
       if (!input || !status || Object.values(groups).some((group) => !group)) return { available: false, settingsViewVisible };

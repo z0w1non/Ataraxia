@@ -7,6 +7,7 @@ export function getConversationContextMessages(conversation, state) {
   const includedAnswers = new Set();
   const excludedReports = new Set();
   const includedReports = new Set();
+  const unselectedCandidates = new Set();
   for (const entry of entries) {
     if (entry?.kind === 'assistant_report' && typeof entry.body === 'string' && entry.body.trim()) {
       if (Object.hasOwn(entry, 'included_in_context') && typeof entry.included_in_context !== 'boolean') {
@@ -20,6 +21,7 @@ export function getConversationContextMessages(conversation, state) {
     }
     for (const candidate of entry.response_candidates) {
       if (typeof candidate?.response_text !== 'string' || !candidate.response_text.trim()) continue;
+      if (candidate.id !== entry.active_candidate_id) unselectedCandidates.add(candidate.response_text);
       (entry.included_in_context === false ? excludedAnswers : includedAnswers).add(candidate.response_text);
     }
   }
@@ -37,8 +39,9 @@ export function getConversationContextMessages(conversation, state) {
       role: entry.kind === 'user_query' ? 'user' : 'assistant', content: entry.body });
   });
   for (const entry of state?.history ?? []) {
-    const response = entry?.role === 'reporter' ? entry.result?.response_text : undefined;
+    const response = ['reporter', 'charactor'].includes(entry?.role) ? entry.result?.response_text : undefined;
     if (typeof response !== 'string' || !response.trim()
+        || (unselectedCandidates.has(response) && !includedReports.has(response))
         || (excludedAnswers.has(response) && !includedAnswers.has(response))
         || (excludedReports.has(response) && !includedReports.has(response))) continue;
     if (turns.some((turn) => turn.role === 'assistant' && turn.content === response)) continue;

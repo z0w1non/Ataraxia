@@ -24,13 +24,16 @@ test('会話幅は一覧を縮めず各パネルの幅制限として適用す�
   const outputs = new Map([
     ['#gui-font-scale-value', { value: '' }],
     ['#gui-conversation-width-value', { value: '' }],
+    ['#gui-roleplay-icon-size-value', { value: '' }],
+    ['#gui-panel-opacity-value', { value: '' }], ['#gui-panel-blur-value', { value: '' }],
   ]);
   const properties = new Map();
   const conversationList = { style: { setProperty: (key, value) => properties.set(key, value) } };
   const document = { documentElement: { dataset: {} }, querySelector: (selector) => outputs.get(selector) };
   const sandbox = { getConversationReadingLayout, guiDisplaySettings: {
-    fontScalePercent: 120, conversationWidthPercent: 75, reduceMotion: false,
-  }, conversationList, document };
+    fontScalePercent: 120, conversationWidthPercent: 75, roleplayIconSize: 64, reduceMotion: false,
+    panelSurface: { opacityPercent: 80, blurPixels: 0, blurDisabled: false },
+  }, conversationList, document, applyGuiPanelSurface: () => {}, syncGuiPanelControls: () => {} };
   vm.runInNewContext(`${functionSource}\nglobalThis.apply = applyGuiDisplaySettings;`, sandbox);
   sandbox.apply();
 
@@ -40,6 +43,8 @@ test('会話幅は一覧を縮めず各パネルの幅制限として適用す�
   assert.equal(conversationList.style.marginInline, undefined);
   assert.equal(properties.get('--conversation-panel-width'), '75%');
   assert.equal(properties.get('--conversation-panel-max-width'), '54ch');
+  assert.equal(properties.get('--roleplay-icon-size'), '64px');
+  assert.equal(outputs.get('#gui-roleplay-icon-size-value').value, '64 px');
   assert.equal(outputs.get('#gui-font-scale-value').value, '120%');
   assert.equal(outputs.get('#gui-conversation-width-value').value, '75%');
 });

@@ -1,4 +1,4 @@
-import { restorePromptVersion, savePromptVersion, validatePromptVersions } from '../domain/prompt-versions.js';
+import { restorePromptVersion, savePromptVersion, validateCommonPrompt, validatePromptVersions } from '../domain/prompt-versions.js';
 
 function validateTarget(input) {
   if (!input || !['project', 'session'].includes(input.scope)
@@ -25,6 +25,21 @@ export function createPromptVersionApplication({ loadTarget, mutateTarget, now }
   }
 
   return Object.freeze({
+    async getCommon(input) {
+      const target = validateTarget(input);
+      const metadata = await loadTarget(target.scope, target.projectName, target.sessionId);
+      if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) throw new TypeError('Prompt target is invalid.');
+      return validateCommonPrompt(metadata.common_prompt ?? '');
+    },
+    async setCommon(input) {
+      const target = validateTarget(input);
+      const text = validateCommonPrompt(input.text);
+      await mutateTarget(target.scope, target.projectName, target.sessionId, (metadata) => {
+        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) throw new TypeError('Prompt target is invalid.');
+        return { ...metadata, common_prompt: text };
+      });
+      return text;
+    },
     async list(input) {
       const { versions } = await load(input);
       return structuredClone(versions);

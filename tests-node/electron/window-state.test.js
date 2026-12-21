@@ -18,7 +18,7 @@ test('Electronの主画面IDを使い、副画面が先に列挙されても既�
 test('有効な位置と大きさを保持し、最大化状態も復元する', () => {
   const saved = state({ x: 120, y: 80, width: 1100, height: 760 }, true);
   assert.deepEqual(resolveWindowState(saved, [primary], defaults), {
-    bounds: saved.bounds, maximized: true, minWidth: 900, minHeight: 600,
+    bounds: saved.bounds, maximized: true, minWidth: 1024, minHeight: 720,
   });
 });
 
