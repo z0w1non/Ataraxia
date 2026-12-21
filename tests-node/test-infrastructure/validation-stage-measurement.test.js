@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeValidationTrials, parseValidationResult, assessBaselineNoise } from '../../scripts/evaluate-validation-stages.js';
+import { summarizeValidationTrials, parseValidationResult, assessBaselineNoise, summarizeSelectionEvidence, classifyValidationExecution } from '../../scripts/evaluate-validation-stages.js';
 import { assessValidationTimingEvidence } from '../../scripts/evaluate-validation-stages.js';
 import { compareValidationFailureEvidence } from '../../scripts/evaluate-validation-stages.js';
 import { summarizeMutationStageTimings } from '../../scripts/evaluate-validation-stages.js';
@@ -42,7 +42,7 @@ test('全件と選択の失敗名を順序に依存せず照合し、欠落や�
 test('混雑・欠測・大きな時間変動では短縮効果の判定を保留する', () => {
   const result = { exit_code: 0, timed_out: false, output_truncated: false, tests: 2, pass: 2, fail: 0, skipped: 0, test_file_count: 1 };
   const trials = ['full', 'selected'].flatMap((mode) => [1, 2, 3].map((round) => ({
-    mode, round, elapsed_ms: round * 1000, baseline_busy_fraction: 0.1, system_busy_fraction: 0.4, result,
+    mode, round, elapsed_ms: round * 1000, baseline_busy_fraction: 0.1, post_busy_fraction: 0.1, system_busy_fraction: 0.4, result,
   })));
   assert.equal(assessValidationTimingEvidence(trials).status, 'hold');
   const stable = trials.map((trial) => ({ ...trial, elapsed_ms: 1000 + trial.round }));
@@ -58,6 +58,41 @@ test('事前負荷の欠測と混雑は比較の注意状態として残す', ()
   assert.equal(assessBaselineNoise([{ baseline_busy_fraction: 0.9 }]).status, 'high');
   assert.equal(assessBaselineNoise([{ baseline_busy_fraction: null }]).status, 'unavailable');
   assert.equal(assessBaselineNoise([{ baseline_busy_fraction: 0.2 }]).status, 'observed');
+});
+
+test('全件復帰と絞り込みを区別し、欠測や反復不一致を削減と認めない', () => {
+  const trials = [1, 2, 3].map((round) => ({ mode: 'selected', round,
+    selection: { selected: 594, full_fallback: true, shared_changes: 1, unbounded_runtime_imports: 0 } }));
+  assert.equal(summarizeSelectionEvidence(trials).status, 'full-fallback');
+  const narrowed = trials.map((trial) => ({ ...trial, selection: { ...trial.selection, selected: 20, full_fallback: false } }));
+  assert.equal(summarizeSelectionEvidence(narrowed).status, 'selected');
+  assert.equal(summarizeSelectionEvidence(narrowed.map((trial, i) => i ? trial : { ...trial, selection: null })).status, 'incomplete');
+  assert.equal(summarizeSelectionEvidence(narrowed.map((trial, i) => i ? trial : { ...trial,
+    selection: { ...trial.selection, selected: 21 } })).status, 'incomplete');
+});
+
+test('比較の失敗理由は終了状態と報告欠落を区別し出力本文を含めない', () => {
+  assert.equal(classifyValidationExecution({ status: 1, stdout: 'private output' }).status, 'failed');
+  assert.equal(classifyValidationExecution({ status: null, error: { code: 'ETIMEDOUT' } }).status, 'timeout');
+  assert.equal(classifyValidationExecution({ status: null, signal: 'SIGTERM' }).status, 'interrupted');
+  assert.equal(classifyValidationExecution({ status: 0, stdout: 'missing' }).status, 'missing-report');
+  assert.deepEqual(classifyValidationExecution({ status: 1, stdout: 'private output' }), { status: 'failed', exit_code: 1 });
+});
+
+test('実行前後の負荷変動と欠測を保留し、実行中の負荷を外部負荷と断定しない', () => {
+  const result = { exit_code: 0, timed_out: false, output_truncated: false, tests: 2, pass: 2, fail: 0, skipped: 0, test_file_count: 1 };
+  const trials = ['full', 'selected'].flatMap((mode) => [1, 2, 3].map((round) => ({
+    mode, round, elapsed_ms: mode === 'full' ? 2000 : 1000, baseline_busy_fraction: 0.1,
+    post_busy_fraction: 0.15, system_busy_fraction: 0.4, result,
+  })));
+  const evidence = assessValidationTimingEvidence(trials);
+  assert.equal(evidence.status, 'observed');
+  assert.equal(evidence.external_load_attribution, 'unavailable');
+  assert.equal(evidence.paired_change_ms.p50, -1000);
+  for (const patch of [{ post_busy_fraction: null }, { post_busy_fraction: 0.7 }, { baseline_busy_fraction: 0.9 },
+    { system_busy_fraction: 0.95 }]) {
+    assert.equal(assessValidationTimingEvidence(trials.map((trial, index) => index ? trial : { ...trial, ...patch })).status, 'hold');
+  }
 });
 
 test('検証段階の集計は欠測と失敗を除外せず判定不能にする', () => {

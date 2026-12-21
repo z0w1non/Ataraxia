@@ -132,6 +132,24 @@ test('予算不明の実行中段階は再開時に自動再実行しない', as
     config: { workflow_budget: { max_model_calls: 2 } } }), { code: 'WORKFLOW_BUDGET_RECONCILIATION_REQUIRED' });
 });
 
+test('Executorの生成量が予約を超えた場合は検証と変更確定を開始しない', async () => {
+  const effects = [];
+  const { app } = setup(async ({ role, modelBudget }) => {
+    const request = modelBudget.prepare({ max_tokens: 4 });
+    modelBudget.finish(request, { usage: { completion_tokens: role.id === 'executor' ? 5 : 1 } });
+    if (role.id === 'core') return { result: '計画', role_text: '計画',
+      workflow: { roles: [{ role: 'executor', display_name: '実行' }] } };
+    return { result: '変更案', role_text: '変更案' };
+  }, {
+    validateStageResult: async () => { effects.push('validate'); },
+    commitStageResult: async () => { effects.push('commit'); return { files_changed: [], commands_run: [] }; },
+  });
+  await assert.rejects(app({ sessionId: 'session-a', task: fixture(), request: '変更を実行',
+    config: { workflow_budget: { max_model_calls: 5, max_generated_tokens: 20 } } }),
+  { code: 'WORKFLOW_BUDGET_EXHAUSTED' });
+  assert.deepEqual(effects, []);
+});
+
 function outputSchema(properties = {}) {
   return { type: 'object', required: ['result', 'role_text', ...Object.keys(properties)],
     properties: { result: { type: 'string' }, role_text: { type: 'string', minLength: 1 }, ...properties },
@@ -285,6 +303,49 @@ test('待機への遷移は結果を保存して停止し後続ロールを実�
   assert.deepEqual(commitCalls, []);
 });
 
+test('明示した不足情報を保存し一致する回答だけで未実行段階を再開する', async () => {
+  const task = fixture(), request = '調査してください';
+  const calls = [];
+  const { app, stateSaves } = setup(async ({ role, input }) => {
+    calls.push(role.id);
+    assert.deepEqual(input.clarification_answers, [{ id: 'target', value: '合成対象' }]);
+    if (role.id === 'core') return { result: '計画', role_text: '計画',
+      workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
+    if (role.id === 'reporter') return { result: '完了', role_text: '報告', response_text: '合成回答' };
+    return { result: '調査', role_text: '調査' };
+  });
+  const paused = await app({ sessionId: 'session-a', task, request,
+    clarification: { request_id: 'question-1', questions: [{ id: 'target', question: '対象は何ですか' }] } });
+  assert.equal(paused.pause_reason, 'waiting');
+  assert.equal(paused.state.phase, task.workflow.waiting_state);
+  assert.deepEqual(stateSaves.at(-1).clarification.questions, [{ id: 'target', question: '対象は何ですか' }]);
+  assert.deepEqual(calls, []);
+  await assert.rejects(app({ sessionId: 'session-a', task: paused.task, state: paused.state, request, resume: true,
+    clarificationResponse: { request_id: 'stale', answers: [{ id: 'target', value: '合成対象' }] } }),
+  { code: 'WORKFLOW_CLARIFICATION_REJECTED' });
+  assert.deepEqual(calls, []);
+  const completed = await app({ sessionId: 'session-a', task: paused.task, state: paused.state, request, resume: true,
+    clarificationResponse: { request_id: 'question-1', answers: [{ id: 'target', value: '合成対象' }] } });
+  assert.equal(completed.complete, true);
+  assert.deepEqual(calls, ['core', 'researcher', 'reporter']);
+});
+
+test('確認待ちは回答なしで実行せず取消後も再開しない', async () => {
+  const task = fixture(), request = '調査してください', calls = [];
+  const { app } = setup(async ({ role }) => { calls.push(role.id); return {}; });
+  const paused = await app({ sessionId: 'session-a', task, request,
+    clarification: { request_id: 'question-1', questions: [{ id: 'target', question: '対象は何ですか' }] } });
+  const waiting = await app({ sessionId: 'session-a', task: paused.task, state: paused.state, request, resume: true });
+  assert.equal(waiting.pause_reason, 'waiting');
+  const cancelled = await app({ sessionId: 'session-a', task: waiting.task, state: waiting.state, request, resume: true,
+    clarificationResponse: { request_id: 'question-1', cancelled: true } });
+  assert.equal(cancelled.pause_reason, 'clarification_cancelled');
+  await assert.rejects(app({ sessionId: 'session-a', task: cancelled.task, state: cancelled.state, request, resume: true,
+    clarificationResponse: { request_id: 'question-1', answers: [{ id: 'target', value: '対象' }] } }),
+  { code: 'WORKFLOW_CLARIFICATION_REJECTED' });
+  assert.deepEqual(calls, []);
+});
+
 test('新しい検証所見で未実行部分を再計画し確定済み変更を繰り返さない', async () => {
   const task = fixture();
   task.roles.push({ id: 'verifier', display_name: '検証', purpose: 'Verify',
@@ -322,6 +383,68 @@ test('新しい検証所見で未実行部分を再計画し確定済み変更�
   assert.equal(replay.matched, true);
   assert.equal(replay.status, 'complete');
   assert.equal(replay.steps.filter(({ replan }) => replan).length, 1);
+});
+
+test('再計画を保存して再開しても古い証拠を別の所見として再計画しない', async () => {
+  const task = fixture();
+  task.roles.push({ id: 'verifier', display_name: '検証', purpose: 'Verify',
+    input_schema: { type: 'object', properties: {} }, output_schema: outputSchema() });
+  const calls = [];
+  let cores = 0, verifies = 0;
+  const { app, commitCalls } = setup(async ({ role, input }) => {
+    calls.push(role.id);
+    if (role.id === 'core') return { result: '計画', role_text: '計画', workflow: { roles:
+      (++cores === 1 ? ['executor', 'verifier'] : ['verifier']).map((id) => ({ role: id, display_name: id })) } };
+    if (role.id === 'executor') return { result: '変更', role_text: '変更', file_changes: [], commands: [] };
+    if (role.id === 'verifier') return { result: '検証', role_text: '検証', verified: false,
+      replan_requested: true, findings: [++verifies === 1 ? '不足' : '別の説明'], evidence: ['同じ検査結果'] };
+    assert.match(JSON.stringify(input.results), /"verified":false/u);
+    return { result: '報告', role_text: '報告', response_text: '確認結果' };
+  });
+  const request = 'ファイルを修正して検証してください。';
+  const paused = await app({ sessionId: 'session-a', task, request, maxSteps: 3 });
+  assert.equal(paused.complete, false);
+  assert.equal(paused.state.phase, 'Core');
+  assert.equal(paused.state.core_replans_this_query, 1);
+  const result = await app({ sessionId: 'session-a', task: paused.task, state: paused.state, request, resume: true });
+  assert.equal(result.state.core_replans_this_query, 1);
+  assert.deepEqual(calls, ['core', 'executor', 'verifier', 'core', 'verifier', 'reporter']);
+  assert.equal(commitCalls.length, 1);
+});
+
+test('再計画の保存失敗後は最後の保存状態から再開し変更を重複確定しない', async () => {
+  const task = fixture();
+  task.roles.push({ id: 'verifier', display_name: '検証', purpose: 'Verify',
+    input_schema: { type: 'object', properties: {} }, output_schema: outputSchema() });
+  const request = 'ファイルを修正して検証してください。';
+  let persisted, cores = 0, commits = 0;
+  const calls = [];
+  const executeRole = async ({ role }) => {
+    calls.push(role.id);
+    if (role.id === 'core') return { result: '計画', role_text: '計画', workflow: { roles:
+      (++cores === 1 ? ['executor', 'verifier'] : ['verifier']).map((id) => ({ role: id, display_name: id })) } };
+    if (role.id === 'executor') return { result: '変更', role_text: '変更', file_changes: [], commands: [] };
+    if (role.id === 'verifier') return { result: '検証', role_text: '検証', verified: cores > 1,
+      replan_requested: cores === 1, findings: cores === 1 ? ['不足'] : [], evidence: ['検査結果'] };
+    return { result: '報告', role_text: '報告', response_text: '確認結果' };
+  };
+  const commitStageResult = async () => { commits++; return { files_changed: [], commands_run: [] }; };
+  const first = setup(executeRole, {
+    commitStageResult,
+    saveState: async (state) => {
+      if (state.core_replans_this_query === 1 && state.phase === 'Core') throw new Error('保存失敗');
+      persisted = structuredClone(state);
+    },
+  });
+  await assert.rejects(first.app({ sessionId: 'session-a', task, request }), /保存失敗/u);
+  assert.deepEqual(calls, ['core', 'executor', 'verifier']);
+  assert.ok(persisted.history.some((entry) => entry.role === 'executor' && entry.status === 'complete'));
+  const resumed = setup(executeRole, { commitStageResult });
+  const result = await resumed.app({ sessionId: 'session-a', task: first.taskSaves.at(-1),
+    state: persisted, request, resume: true });
+  assert.equal(result.complete, true);
+  assert.equal(commits, 1);
+  assert.deepEqual(calls, ['core', 'executor', 'verifier', 'verifier', 'core', 'verifier', 'reporter']);
 });
 
 test('再計画が変更実行を要求しても変更アダプターを呼ばない', async () => {

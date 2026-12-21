@@ -49,7 +49,7 @@ function element(tagName = 'div') {
     return selector === '[data-archived-session-list]' ? archivedList : null;
   } };
   return {
-    tagName: tagName.toUpperCase(), open: false, classList: { add() {} },
+    tagName: tagName.toUpperCase(), open: false, isConnected: true, classList: { add() {} },
     children: [], dataset: {}, attributes: {}, listeners, style: {
       set position(value) { styleValues.set('position', value); },
       set positionArea(value) { styleValues.set('position-area', value); },
@@ -125,8 +125,40 @@ async function createRendererHarness({ misroute = false } = {}) {
     ? createRowFunction.replace('selectSession(projectName, session)', "selectSession(projectName, { ...session, id: 'wrong' })")
     : misroute ? createRowFunction.replace('selectSession(projectName, session)', "selectSession('Wrong', session)") : createRowFunction;
   vm.runInNewContext(`${commonPromptButton}\n${rowSource}\n${refreshFunction}\nglobalThis.refreshSessions = refreshSessions;`, sandbox);
-  return { refresh: sandbox.refreshSessions, pending, selected, saves, classificationRequests, list, archivedList: list.projectRow.archivedList };
+  return { refresh: sandbox.refreshSessions, pending, selected, saves, classificationRequests, list, sandbox, archivedList: list.projectRow.archivedList };
 }
+
+test('一覧を外した後の取得完了は検索更新や行描画を起こさない', async () => {
+  const harness = await createRendererHarness();
+  let filters = 0;
+  harness.sandbox.applyProjectSessionFilter = () => { filters += 1; };
+  harness.list.isConnected = true;
+  const refresh = harness.refresh('Alpha', harness.list);
+  harness.list.isConnected = false;
+  harness.pending[0].resolve(session('old', '古いSession'));
+  await refresh;
+  assert.equal(filters, 0);
+  assert.equal(harness.list.children.length, 0);
+});
+
+test('一覧を外した後の取得失敗は現在の画面へ伝播しない', async () => {
+  const harness = await createRendererHarness();
+  const refresh = harness.refresh('Alpha', harness.list);
+  harness.list.isConnected = false;
+  harness.pending[0].reject(new Error('synthetic failure'));
+  await refresh;
+});
+
+test('取得中に選択が変わっても同じIDの別プロジェクトを選択表示しない', async () => {
+  const harness = await createRendererHarness();
+  harness.sandbox.selectedSession = { projectName: 'Alpha', id: 'same' };
+  const refresh = harness.refresh('Alpha', harness.list);
+  harness.sandbox.selectedSession = { projectName: 'Beta', id: 'same' };
+  harness.pending[0].resolve(session('same', '合成Session'));
+  await refresh;
+  assert.equal(harness.list.children[0].children[0].getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(harness.selected, []);
+});
 
 test('各セッションの状態と優先度は所有プロジェクトとIDへ保存される', async () => {
   for (const project of ['Alpha', 'Beta']) {

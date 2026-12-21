@@ -265,7 +265,15 @@ export function shouldReplanAfterVerification(state, workflow, result) {
   const history = Array.isArray(state?.history) ? state.history : [];
   const start = Number.isSafeInteger(state?.core_replan_history_start) && state.core_replan_history_start >= 0
     ? state.core_replan_history_start : 0;
-  return !history.slice(start).some((entry) => entry?.replan_trigger === true
+  const previous = history.slice(start).filter((entry) => entry?.replan_trigger === true);
+  if (previous.some((entry) => !Array.isArray(entry.result?.evidence)
+      || !entry.result.evidence.some((item) => typeof item === 'string' && item.trim()))) return false;
+  const normalizeEvidence = (item) => item.normalize('NFKC').trim().replace(/\s+/gu, ' ');
+  const observed = new Set(previous.flatMap((entry) => entry.result.evidence
+    .filter((item) => typeof item === 'string' && item.trim()).map(normalizeEvidence)));
+  if (previous.length && !result.evidence.some((item) => typeof item === 'string' && item.trim()
+      && !observed.has(normalizeEvidence(item)))) return false;
+  return !previous.some((entry) => entry?.replan_trigger === true
     && Array.isArray(entry.result?.findings)
     && JSON.stringify(entry.result.findings.map((item) => String(item).trim()).sort()) === findings);
 }

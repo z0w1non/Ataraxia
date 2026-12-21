@@ -99,12 +99,13 @@
       <nav id="project-sidebar" aria-label="プロジェクトとセッション">
       <section aria-label="プロジェクト">
         <button id="project-create-open" class="icon-button project-create-icon ui-button" data-icon="new-project" type="button">新しいプロジェクト</button>
+        <button id="first-use-guide-open" class="button-with-icon ui-button" data-icon="dialog-text" type="button" data-i18n="gui_first_use_open">利用案内</button>
         <div class="project-search-results">
         <div class="search-input project-session-search-input">
           <span class="search-input-icon" aria-hidden="true"></span>
           <input id="project-session-search" type="search" maxlength="256" autocomplete="off" aria-label="セッションを検索" aria-keyshortcuts="Control+K" placeholder="セッション名・本文を検索" data-tooltip='複数の語はすべて一致します。ORで候補を分け、引用符と末尾の*が使えます。tag:、project:、pinned:、archived:、case:、status:、unread:、updated_after:、updated_before: を指定できます。日付は UTC の YYYY-MM-DD です。' class="ui-input"/>
         </div>
-        <ul id="project-list" aria-label="プロジェクト一覧" aria-busy="false"></ul>
+        <ul id="project-list" aria-label="プロジェクト一覧" aria-busy="false" tabindex="-1"></ul>
         <p id="project-session-search-status" role="status" aria-live="polite"></p>
         </div>
         <details id="recent-sessions-details" open class="ui-disclosure">
@@ -122,6 +123,23 @@
             <button id="settings-view-toggle" class="icon-button icon-button-standard-tone ui-button" data-icon="settings" type="button" aria-label="設定を開く" data-tooltip="設定を開く (Ctrl+,)" aria-keyshortcuts="Control+," aria-expanded="false" aria-controls="settings-panel"></button>
           </div>
         </header>
+        <section id="first-use-guide-panel" class="first-use-guide ui-group" aria-labelledby="first-use-guide-title" hidden>
+          <h2 id="first-use-guide-title" tabindex="-1" data-i18n="gui_first_use_open">利用案内</h2>
+          <p data-i18n="gui_first_use_intro">既存の設定を確認して、初回の依頼まで進めます。</p>
+          <ol>
+            <li><span data-i18n="gui_first_use_model">モデル接続を設定・確認する</span>
+              <div class="first-use-guide-actions"><button id="first-use-guide-model" class="ui-button" type="button" data-i18n="gui_first_use_settings">モデル接続設定を開く</button>
+              <button id="first-use-guide-check" class="ui-button" type="button" data-i18n="gui_first_use_check">接続を確認する</button></div>
+              <p id="first-use-guide-status" role="status" aria-live="polite"></p></li>
+            <li><span data-i18n="gui_first_use_project">プロジェクトを選ぶか作成し、セッションを開く</span>
+              <p id="first-use-guide-project-status"></p>
+              <div class="first-use-guide-actions"><button id="first-use-guide-project" class="ui-button" type="button" data-i18n="gui_first_use_project_open">プロジェクト一覧へ</button></div></li>
+            <li><span data-i18n="gui_first_use_request">依頼欄に入力する</span>
+              <p id="first-use-guide-request-status"></p>
+              <div class="first-use-guide-actions"><button id="first-use-guide-request" class="ui-button" type="button" data-i18n="gui_first_use_request_open">依頼欄へ移動</button></div></li>
+          </ol>
+          <button id="first-use-guide-close" class="ui-button" type="button" data-i18n="gui_first_use_close">利用案内を閉じる</button>
+        </section>
         <div id="conversation-session-controls" role="group" aria-label="セッション操作" hidden>
         <p id="workflow-status" role="status" aria-live="polite" aria-atomic="true"></p>
         <div class="conversation-header-actions">
@@ -142,8 +160,7 @@
         <button id="conversation-load-earlier" class="ui-button" type="button" hidden>以前の会話を読み込む</button>
         <ol id="conversation-entries" aria-label="会話履歴" aria-busy="false"></ol>
         <form id="conversation-form" novalidate>
-          <section id="request-queue-panel" hidden aria-labelledby="request-queue-title">
-            <h3 id="request-queue-title">順番待ち</h3>
+          <section id="request-queue-panel" hidden aria-label="順番待ちの依頼">
             <p id="request-queue-status" role="status" aria-live="polite"></p>
             <ol id="request-queue-list" aria-label="順番待ちの依頼"></ol>
           </section>
@@ -686,6 +703,21 @@
           <p id="settings-search-status" data-persistent-status="true" role="status" aria-live="polite"></p>
           <p id="model-settings-status" role="status" aria-live="polite"></p>
           <p id="application-config-status" role="status" aria-live="polite"></p>
+          <dialog id="settings-change-review" class="ui-dialog" aria-labelledby="settings-review-title" aria-describedby="settings-review-scope">
+            <h2 id="settings-review-title" data-i18n="gui_review_title">設定の変更を確認</h2>
+            <p data-settings-review="label"></p>
+            <dl class="settings-review-values">
+              <dt data-i18n="gui_review_current">現在値</dt><dd data-settings-review="current"></dd>
+              <dt data-i18n="gui_review_next">変更後</dt><dd data-settings-review="next"></dd>
+              <dt data-i18n="gui_review_default">初期値</dt><dd data-settings-review="default"></dd>
+            </dl>
+            <p id="settings-review-scope" data-settings-review="scope"></p>
+            <div class="dialog-actions">
+              <button type="button" class="ui-button" data-settings-review="reset" data-i18n="gui_review_reset">初期値を選ぶ</button>
+              <button type="button" class="ui-button" data-settings-review="cancel" data-i18n="gui_review_cancel" autofocus>キャンセル</button>
+              <button type="button" class="ui-button" data-settings-review="save" data-i18n="gui_review_save">保存する</button>
+            </div>
+          </dialog>
         </div>
       <section id="settings-page-display" role="tabpanel" aria-labelledby="settings-tab-display" data-settings-content="display">
         <details id="display-settings-details" open class="ui-disclosure">

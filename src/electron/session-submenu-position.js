@@ -14,3 +14,10 @@ export function resolveContextMenuPosition(point, popupRect, viewport, { margin 
     top: Math.max(margin, Math.min(point.y, viewport.height - popupRect.height - margin)),
   };
 }
+
+export function resolveAnchoredContextMenuPosition(anchor, popupRect, viewport, { margin = 8 } = {}) {
+  const below = anchor.bottom;
+  const above = anchor.top - popupRect.height;
+  const y = below + popupRect.height <= viewport.height - margin ? below : above >= margin ? above : below;
+  return resolveContextMenuPosition({ x: anchor.left, y }, popupRect, viewport, { margin });
+}

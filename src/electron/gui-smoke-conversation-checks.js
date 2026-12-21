@@ -9,15 +9,9 @@ export function inspectConversationActionUniqueness() {
   return { passed: groups.length > 1 && duplicates.length === 0, duplicates };
 }
 
-export async function inspectConversationMessageActions(projectName, sessionId, originalSessionId) {
-  const wait = async (predicate) => {
-    const deadline = Date.now() + 15000;
-    while (Date.now() < deadline) {
-      if (predicate()) return true;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return false;
-  };
+export async function inspectConversationMessageActions(projectName, sessionId, originalSessionId, waitForDom) {
+  const wait = (predicate) => waitForDom(predicate, { timeoutMs: 15000, characterData: false,
+    attributeFilter: ['open', 'class', 'data-token-count-body', 'data-entry-index', 'data-entry-kind'] });
   const select = (id) => document.querySelector(`[data-session-select][data-session-id="${id}"]`)?.click();
   const row = (index) => document.querySelector(`#conversation-entries li[data-entry-index="${index}"]`);
   try {
@@ -50,23 +44,16 @@ export async function inspectConversationMessageActions(projectName, sessionId, 
   } finally { select(originalSessionId); }
 }
 
-export async function inspectPromptInspection(expectedRequest) {
+export async function inspectPromptInspection(expectedRequest, waitForDom) {
   const open = document.querySelector('#prompt-inspection-open');
   const dialog = document.querySelector('#prompt-inspection-dialog');
   const output = document.querySelector('#prompt-inspection-output');
   const close = document.querySelector('#prompt-inspection-close');
   const toggle = document.querySelector('#prompt-inspection-enabled');
-  if (!open || !dialog || !output || !close || !toggle || !expectedRequest) {
+  if (!open || !dialog || !output || !close || !toggle || !expectedRequest || typeof waitForDom !== 'function') {
     throw new Error('Prompt inspection controls are unavailable.');
   }
-  const wait = async (predicate) => {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      if (predicate()) return true;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return false;
-  };
+  const wait = (predicate) => waitForDom(predicate, { timeoutMs: 5000, characterData: false });
   const inspectionEnabled = toggle.checked;
   open.click();
   const opened = await wait(() => dialog.open);
@@ -297,16 +284,9 @@ export async function inspectConversationRegeneration(projectName, sessionId, ed
     regenerationLatestQueryIndex, regenerationActiveCandidate, regenerationEntry };
 }
 
-export async function inspectConversationQueryEdit(projectName, sessionId) {
-  const waitFor = async (predicate) => {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      const result = predicate();
-      if (result) return result;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return false;
-  };
+export async function inspectConversationQueryEdit(projectName, sessionId, waitForDom) {
+  const waitFor = (predicate) => waitForDom(predicate, { timeoutMs: 5000, characterData: false,
+    attributeFilter: ['open', 'class'] });
   const editQueryBefore = await window.ataraxia.conversation.get(projectName, sessionId);
   const editQueryIndex = editQueryBefore.entries.findLastIndex((entry) => {
     const candidate = entry?.response_candidates?.find((item) => item.id === entry.active_candidate_id);

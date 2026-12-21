@@ -37,10 +37,8 @@ test('rejects malformed workflow history, task approvals, project settings, and 
     { validateParameters: validateModelRequestParameters }), false);
 });
 
-test('Electron routes record repairs through the structured validator', async () => {
+test('修復レコードは構造化検証と引数検証を共有する', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-  const main = await readFile(path.join(root, 'src/electron/main.js'), 'utf8');
   const application = await readFile(path.join(root, 'src/application/json-repair-document-validator.js'), 'utf8');
-  assert.match(main, /import \{ createJsonRepairDocumentValidator \} from '\.\.\/application\/json-repair-document-validator\.js';/u);
   assert.match(application, /validateJsonRepairRecord\(kind, value, recordIdentity, \{ validateParameters \}\)/u);
 });

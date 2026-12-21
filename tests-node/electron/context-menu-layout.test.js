@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { assessContextMenuLayout, assessContextMenuLayoutSamples } from '../../src/electron/gui-smoke-context-menu-layout.js';
 import { connectSessionSelectionMenu } from '../../src/electron/session-selection-menu.js';
@@ -42,6 +43,16 @@ test('選択保存中の重複操作を拒否し失敗後に再試行できる',
 
 const cornerCases = ['project-top-left', 'project-top-right', 'project-bottom-left', 'project-bottom-right',
   'session-top-left', 'session-top-right', 'session-bottom-left', 'session-bottom-right'];
+
+test('メニュー配置の倍率切替は描画時間の固定待機を使わず表示領域の成立を確認する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf('async function collectContextMenuLayoutSamples(');
+  const end = main.indexOf('function inspectSmokeConversationExportEvidence(', start);
+  assert.ok(start >= 0 && end > start);
+  const section = main.slice(start, end);
+  assert.match(section, /await waitForGuiSmokeViewport\(mainWindow/u);
+  assert.doesNotMatch(section, /setTimeout|requestAnimationFrame/u);
+});
 
 test('メニュー配置は両端と全サブメニューの表示を要求する', () => {
   const textLayout = { textCount: 1, overlaps: [], controlOverlaps: [] };

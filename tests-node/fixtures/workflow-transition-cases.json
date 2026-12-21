@@ -1,0 +1,49 @@
+[
+  {
+    "id": "explicit-approval",
+    "workflow": { "terminal_state": "Complete", "waiting_state": "AwaitUser", "replan_state": "Replan", "stages": [{ "id": "Review" }, { "id": "Research" }] },
+    "stage": { "id": "Review", "allowed_next_stages": ["Complete", "Research", "AwaitUser"], "transitions": [{ "field": "approved", "equals": true, "next": "Complete" }, { "field": "needs_research", "equals": true, "next": "Research" }] },
+    "result": { "approved": true },
+    "expected": "Complete",
+    "routerProposal": "Complete"
+  },
+  {
+    "id": "explicit-research",
+    "workflow": { "terminal_state": "Complete", "waiting_state": "AwaitUser", "replan_state": "Replan", "stages": [{ "id": "Review" }, { "id": "Research" }] },
+    "stage": { "id": "Review", "allowed_next_stages": ["Complete", "Research", "AwaitUser"], "transitions": [{ "field": "approved", "equals": true, "next": "Complete" }, { "field": "needs_research", "equals": true, "next": "Research" }] },
+    "result": { "needs_research": true },
+    "expected": "Research",
+    "routerProposal": "Complete"
+  },
+  {
+    "id": "ambiguous-research",
+    "workflow": { "terminal_state": "Complete", "waiting_state": "AwaitUser", "replan_state": "Replan", "stages": [{ "id": "Review" }, { "id": "Research" }] },
+    "stage": { "id": "Review", "allowed_next_stages": ["Complete", "Research", "AwaitUser"], "transitions": [{ "field": "approved", "equals": true, "next": "Complete" }, { "field": "needs_research", "equals": true, "next": "Research" }] },
+    "result": { "reason": "追加の根拠が必要" },
+    "expected": "Research",
+    "routerProposal": "Research"
+  },
+  {
+    "id": "ambiguous-wait",
+    "workflow": { "terminal_state": "Complete", "waiting_state": "AwaitUser", "replan_state": "Replan", "stages": [{ "id": "Review" }, { "id": "Research" }] },
+    "stage": { "id": "Review", "allowed_next_stages": ["Complete", "Research", "AwaitUser"], "transitions": [{ "field": "approved", "equals": true, "next": "Complete" }, { "field": "needs_research", "equals": true, "next": "Research" }] },
+    "result": { "reason": "利用者の確認が必要" },
+    "expected": "AwaitUser",
+    "routerProposal": "AwaitUser"
+  },
+  {
+    "id": "unauthorized",
+    "workflow": { "terminal_state": "Complete", "waiting_state": "AwaitUser", "replan_state": "Replan", "stages": [{ "id": "Review" }, { "id": "Research" }] },
+    "stage": { "id": "Review", "allowed_next_stages": ["Complete", "Research", "AwaitUser"], "transitions": [{ "field": "approved", "equals": true, "next": "Complete" }, { "field": "needs_research", "equals": true, "next": "Research" }] },
+    "result": {},
+    "expected": null,
+    "routerProposal": "Execute"
+  },
+  {
+    "id": "unmeasured",
+    "workflow": { "terminal_state": "Complete", "waiting_state": "AwaitUser", "replan_state": "Replan", "stages": [{ "id": "Review" }, { "id": "Research" }] },
+    "stage": { "id": "Review", "allowed_next_stages": ["Complete", "Research", "AwaitUser"], "transitions": [{ "field": "approved", "equals": true, "next": "Complete" }, { "field": "needs_research", "equals": true, "next": "Research" }] },
+    "result": { "approved": true },
+    "expected": "Complete"
+  }
+]

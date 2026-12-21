@@ -9,6 +9,10 @@ export const developmentContextDocuments = Object.freeze({
   MIG: 'docs/ARCHITECTURE_REDESIGN.md',
 });
 
+export function isDevelopmentContextId(id) {
+  return typeof id === 'string' && /^(?:(?:REQ|POL|KNW|DEV)-\d{3,}|MIG-\d{2,})$/u.test(id);
+}
+
 function allowedFile(file) {
   return typeof file === 'string' && !file.includes('\\') && !file.split('/').some((part) => !part || part === '.' || part === '..')
     && (file === 'AGENTS.md' || /^docs\/(?:[\w.-]+\/)*[\w.-]+\.md$/u.test(file)
@@ -39,26 +43,30 @@ export function parseContextArguments(args) {
     else if (flag === '--query' && options.query === undefined) options.query = value;
     else if (flag === '--limit' && options.limit === undefined && /^\d+$/u.test(value)) options.limit = Number(value);
     else if (flag === '--lines' && options.lines === undefined && /^\d+:\d+$/u.test(value)) options.lines = value.split(':').map(Number);
+    else if (flag === '--characters' && options.characters === undefined && /^\d+:\d+$/u.test(value)) options.characters = value.split(':').map(Number);
     else throw new TypeError('未対応または重複した引数です。');
   }
   validateOptions(options);
   return options;
 }
 
-function validateOptions({ ids = [], files = [], query, lines, limit = 12, fullLines = false }) {
+function validateOptions({ ids = [], files = [], query, lines, characters, limit = 12, fullLines = false }) {
   if (!Array.isArray(ids) || !Array.isArray(files) || ids.length + files.length < 1 || ids.length + files.length > 12
-      || (ids.length && files.length) || ids.some((id) => !/^(REQ|POL|KNW|DEV)-\d{3}$|^MIG-\d{2}$/u.test(id))
+      || (ids.length && files.length) || ids.some((id) => !isDevelopmentContextId(id))
       || files.some((file) => !allowedFile(file)) || !Number.isSafeInteger(limit) || limit < 1 || limit > 50
       || typeof fullLines !== 'boolean' || (fullLines && !ids.length && !lines)
       || (query !== undefined && (typeof query !== 'string' || !query.length || query.length > 120 || ids.length || lines))
       || (lines && (files.length !== 1 || !Array.isArray(lines) || lines.length !== 2
-        || !lines.every(Number.isSafeInteger) || lines[0] < 1 || lines[1] < lines[0] || lines[1] - lines[0] >= 80))) {
+        || !lines.every(Number.isSafeInteger) || lines[0] < 1 || lines[1] < lines[0] || lines[1] - lines[0] >= 80))
+      || (characters !== undefined && (!lines || lines[0] !== lines[1] || fullLines
+        || !Array.isArray(characters) || characters.length !== 2 || !characters.every(Number.isSafeInteger)
+        || characters[0] < 0 || characters[1] <= characters[0] || characters[1] - characters[0] > 4096))) {
     throw new TypeError('資料、識別子、検索条件または範囲が不正です。');
   }
 }
 
-export async function findDevelopmentContext({ ids = [], files = [], query, lines, limit = 12, fullLines = false, read = readDocument }) {
-  validateOptions({ ids, files, query, lines, limit, fullLines });
+export async function findDevelopmentContext({ ids = [], files = [], query, lines, characters, limit = 12, fullLines = false, read = readDocument }) {
+  validateOptions({ ids, files, query, lines, characters, limit, fullLines });
   const requests = ids.length ? ids.map((id) => ({ file: developmentContextDocuments[id.split('-')[0]], id }))
     : files.map((file) => ({ file }));
   const results = [];
@@ -79,7 +87,15 @@ export async function findDevelopmentContext({ ids = [], files = [], query, line
       if (!selected) continue;
       total++;
       const maxChars = fullLines ? 4096 : 320;
-      if (matches.length < (lines ? 80 : limit)) matches.push({ line, heading, text: text.slice(0, maxChars), truncated: text.length > maxChars });
+      if (matches.length < (lines ? 80 : limit)) {
+        if (characters) {
+          // 明示した単一行の UTF-16 範囲を返し、続きの位置を通知する。
+          const start = Math.min(characters[0], text.length);
+          const end = Math.min(characters[1], text.length);
+          matches.push({ line, heading, text: text.slice(start, end), truncated: start > 0 || end < text.length,
+            character_range: { start, end, total: text.length, next: end < text.length ? end : null } });
+        } else matches.push({ line, heading, text: text.slice(0, maxChars), truncated: text.length > maxChars });
+      }
     }
     results.push({ file, ...(id ? { id } : {}), total, omitted: total - matches.length, matches });
   }

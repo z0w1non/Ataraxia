@@ -23,6 +23,7 @@ import { normalizeReadOnlyReviewReport, normalizeReviewImprovementReport } from 
 import { normalizeIncompleteReporter } from '../domain/incomplete-reporter.js';
 import { isModelRejectionCategory } from '../domain/model-rejection-category.js';
 import { getWorkflowEvidenceProvenance, withWorkflowEvidenceProvenance } from '../domain/workflow-evidence-provenance.js';
+import { createPendingWorkflowClarification, resolvePendingWorkflowClarification } from './workflow-clarification-application.js';
 
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor']);
@@ -134,6 +135,7 @@ function initialState(previousState, workflow, continueReporter = false, resume 
   base.core_replans_this_query = 0;
   base.core_replan_history_start = base.history.length;
   base.context_summary = null;
+  delete base.clarification;
   delete base.workflow_budget_usage;
   delete base.workflow_budget_pending;
   return base;
@@ -163,6 +165,8 @@ function getPhaseInput(task, state, phase, roleId, workspaceMedia = []) {
     cycle: state.cycle,
     phase,
     phase_data: phaseData,
+    ...(state.clarification?.status === 'answered'
+      ? { clarification_answers: structuredClone(state.clarification.answers) } : {}),
     ...(roleId === 'verifier' ? { required_verification_criteria: getVerificationCriteria(state.history, task) } : {}),
     ...(roleId === 'executor' ? {
       required_generation_criteria: getVerificationCriteria(state.history, task),
@@ -226,7 +230,8 @@ export function createWorkflowExecutionApplication(dependencies) {
   const activeSessions = new Set();
 
   return async function executeWorkflow({ projectName = '', sessionId, task, state: priorState, request, config = {}, referenceAttachments,
-    mediaAttachments, conversationMessages = [], workflowRunId, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}) {
+    mediaAttachments, conversationMessages = [], workflowRunId, continueReporter = false, resume = false,
+    clarification, clarificationResponse, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}) {
     if (typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)) throw new TypeError('Workflow session ID is invalid.');
     if (task === null || typeof task !== 'object' || Array.isArray(task)
         || !Array.isArray(task.roles) || !task.workflow || !Array.isArray(task.workflow.stages)) {
@@ -242,6 +247,12 @@ export function createWorkflowExecutionApplication(dependencies) {
     }
     if (typeof continueReporter !== 'boolean') throw new TypeError('Reporter continuation flag must be boolean.');
     if (typeof resume !== 'boolean') throw new TypeError('Workflow resume flag must be boolean.');
+    if (clarification !== undefined && (resume || continueReporter)
+        || clarificationResponse !== undefined && (!resume || continueReporter)) {
+      throw Object.assign(new Error('Workflow clarification is not valid for this operation.'), {
+        code: 'WORKFLOW_CLARIFICATION_REJECTED',
+      });
+    }
     if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('Workflow signal must be an AbortSignal.');
     signal?.throwIfAborted();
     if (onPromptInspectionEvent !== undefined && typeof onPromptInspectionEvent !== 'function') {
@@ -359,7 +370,25 @@ export function createWorkflowExecutionApplication(dependencies) {
           currentTask.workflow.stages = [core, ...currentTask.workflow.stages.filter((stage) => stage.id !== core.id)];
         }
       }
-      let currentState = initialState(priorState, currentTask.workflow, continueReporter, resume);
+      let resumeState = priorState;
+      if (resume && priorState?.phase === currentTask.workflow.waiting_state && priorState?.clarification) {
+        resumeState = resolvePendingWorkflowClarification(priorState, currentTask.workflow, clarificationResponse);
+        // 通常の再開検査には保存済みの未実行段階を渡す。
+        if (resumeState.phase === currentTask.workflow.waiting_state) {
+          resumeState = { ...resumeState, phase: resumeState.clarification.resume_phase };
+        }
+      } else if (clarificationResponse !== undefined) {
+        throw Object.assign(new Error('No matching workflow clarification is waiting.'), {
+          code: 'WORKFLOW_CLARIFICATION_REJECTED',
+        });
+      }
+      let currentState = initialState(resumeState, currentTask.workflow, continueReporter, resume);
+      if (clarification !== undefined) {
+        currentState = createPendingWorkflowClarification(clarification, currentState, currentTask.workflow);
+      } else if (resume && priorState?.phase === currentTask.workflow.waiting_state
+          && ['waiting', 'cancelled'].includes(currentState.clarification?.status)) {
+        currentState.phase = currentTask.workflow.waiting_state;
+      }
       if (continueReporter) {
         writeDiagnostic(dependencies.writeDiagnostic, 'reporter_continuation_started', workflowRunId,
           { phase: currentState.phase, cycle: currentState.cycle });
@@ -367,6 +396,12 @@ export function createWorkflowExecutionApplication(dependencies) {
       let stepsCompletedThisCall = 0;
       await timedSaveTask(structuredClone(currentTask), saveContext);
       await timedSaveState(structuredClone(currentState), saveContext);
+
+      if (currentState.phase === currentTask.workflow.waiting_state && currentState.clarification) {
+        runStatus = 'paused';
+        return { task: currentTask, state: currentState, complete: false, steps_completed: 0,
+          pause_reason: currentState.clarification.status === 'cancelled' ? 'clarification_cancelled' : 'waiting' };
+      }
 
       for (let step = 0; step < stepLimit; step += 1) {
         signal?.throwIfAborted();

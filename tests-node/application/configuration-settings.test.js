@@ -176,3 +176,14 @@ test('最近のセッション表示数は画面と同じ0から100の整数だ�
   }
   assert.equal(writes, 2);
 });
+
+test('設定確認用の初期値は許可された項目だけを複製して返す', () => {
+  const defaults = { gui: { recent_sessions_max: 10 }, koboldcpp: { startup_parameters: [] }, agent_harness: { secret: 'hidden' } };
+  const settings = createConfigurationSettings({ initial: defaults, defaults, save: async () => {} });
+  assert.equal(settings.getDefault('gui.recent_sessions_max'), 10);
+  const parameters = settings.getDefault('koboldcpp.startup_parameters');
+  parameters.push({ name: 'synthetic' });
+  assert.deepEqual(settings.getDefault('koboldcpp.startup_parameters'), []);
+  assert.throws(() => settings.getDefault('agent_harness.secret'));
+  assert.throws(() => settings.getDefault('__proto__'));
+});

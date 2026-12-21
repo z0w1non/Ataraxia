@@ -43,10 +43,8 @@ test('validates KoboldCpp endpoint, startup arguments, and numeric parameter inv
   assert.equal(validateSettings({ ...settings, connection_profiles: [] }), false);
 });
 
-test('Electron composition routes configuration repair candidates through the strict validator', async () => {
-  const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+test('修復文書の設定候補は引数検証を共有する', async () => {
   const application = await readFile(path.join(repositoryRoot, 'src', 'application', 'json-repair-document-validator.js'), 'utf8');
-  assert.match(main, /import \{ createJsonRepairDocumentValidator \} from '\.\.\/application\/json-repair-document-validator\.js';/u);
   assert.match(application, /validateJsonRepairSettingsDocument\(kind, value, seed, \{ validateParameters \}\)/u);
 });
 

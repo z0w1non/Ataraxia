@@ -1,11 +1,13 @@
-export async function inspectOrphanCleanup(projectName, sessionId, expectedBytes) {
+export async function inspectOrphanCleanup(projectName, sessionId, expectedBytes, waitForState, openSessionAction) {
     const waitFor = async (predicate, description, timeout = 8000) => {
-      const deadline = Date.now() + timeout;
-      while (Date.now() < deadline) {
-        const result = await predicate();
-        if (result) return result;
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
+      const result = await waitForState(predicate, Boolean, { timeoutMs: timeout, intervalMs: 100,
+        subscribe(notify) {
+          const observer = new MutationObserver(notify);
+          observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
+            attributeFilter: ['open', 'disabled', 'aria-pressed', 'hidden', 'data-session-id'] });
+          return () => observer.disconnect();
+        } });
+      if (result.matched) return result.state;
     throw new Error('GUI smoke did not reach orphan cleanup state: ' + description + ' ' + JSON.stringify({
       dialogOpen: document.querySelector('#session-snapshot-dialog')?.open,
       cleanupDisabled: document.querySelector('#session-snapshot-cleanup')?.disabled,
@@ -15,12 +17,7 @@ export async function inspectOrphanCleanup(projectName, sessionId, expectedBytes
     };
     const select = '[data-session-select="' + sessionId + '"]';
     const rowButton = await waitFor(() => document.querySelector('#project-list ' + select), 'orphan cleanup Session row');
-    const actions = rowButton.closest('li')?.querySelector('[data-session-actions]');
-    if (!actions) throw new Error('Orphan cleanup Session actions disclosure is missing.');
-    if (!actions.matches(':popover-open')) rowButton.closest('li')?.querySelector('[data-session-actions-trigger]')?.click();
-    const openButton = rowButton.closest('li')?.querySelector('[data-manage-session-snapshots="' + sessionId + '"]');
-    if (!openButton) throw new Error('Orphan cleanup management action is missing.');
-    openButton.click();
+    openSessionAction(rowButton, '[data-manage-session-snapshots="' + sessionId + '"]').click();
     const dialog = document.querySelector('#session-snapshot-dialog');
     const cleanupButton = document.querySelector('#session-snapshot-cleanup');
     const confirmation = document.querySelector('#session-snapshot-confirm-dialog');

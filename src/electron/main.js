@@ -1,5 +1,5 @@
 import { installGuiSmokeOperationAudit, assessGuiOperationCoverage } from './gui-smoke-operation-audit.js';
-import { inspectGuiSupplementalOperations, inspectPromptInspectionToggle, inspectGuiSettingsNavigation, assessGuiSettingsNavigation, inspectRoleplayProfiles } from './gui-smoke-supplemental-operations.js';
+import { inspectGuiSupplementalOperations, inspectFirstUseGuide, inspectPromptInspectionToggle, inspectGuiSettingsNavigation, assessGuiSettingsNavigation, inspectRoleplayProfiles } from './gui-smoke-supplemental-operations.js';
 import { inspectKoboldCppProcessLifecycle, inspectMissingModelSelection } from './gui-smoke-koboldcpp-lifecycle.js';
 import { inspectApplicationConfiguration, inspectRecentSessionLimit } from './gui-smoke-application-configuration.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
@@ -37,7 +37,7 @@ import { inspectSidebarRowStyles } from './gui-smoke-project-accordion.js';
 import { inspectProjectAccordion, inspectProjectRename, inspectLongProjectLabel, assessLongProjectLabel, createGuiSmokeProjectName, inspectProjectDeletion, inspectProjectDuplicateRejection, assessProjectDuplicateRejection, inspectSessionArchiveVisibility, inspectSessionArchiveRoundTrip, inspectKnowledgeNoteRoundTrip, inspectQuickRequestRoundTrip, inspectRecreatedProjectControls, inspectRecentSessionsDisclosure, inspectProjectCreateValidation } from './gui-smoke-project-accordion.js';
 import { inspectKeyboardShortcutsDialog, inspectModalTooltip } from './gui-smoke-keyboard-shortcuts.js';
 import { inspectExpandedComposerZoomLayout } from './gui-smoke-expanded-composer-layout.js';
-import { inspectSessionManagement, inspectSessionSummaryRoundTrip, assessLongSessionLabel } from './gui-smoke-session-management.js';
+import { inspectSessionManagement, inspectSessionSummaryRoundTrip, assessLongSessionLabel, openGuiSmokeSessionAction } from './gui-smoke-session-management.js';
 import { inspectSessionSnapshotRoundTrip } from './gui-smoke-session-snapshot.js';
 import { inspectOrphanCleanup } from './gui-smoke-orphan-cleanup.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -66,7 +66,7 @@ import { createWorkspaceArtifactPreviewApplication } from '../application/worksp
 import { createConversationApplication } from '../application/conversation-application.js';
 import { createMessageTokenCountApplication } from '../application/message-token-count-application.js';
 import { runConversationQuoteSmoke } from './gui-smoke-conversation-quote.js';
-import { waitForGuiSmokeState } from './gui-smoke-state-wait.js';
+import { waitForGuiSmokeState, waitForGuiDomState } from './gui-smoke-state-wait.js';
 import { inspectRagSettings, runRagSettingsSmoke } from './gui-smoke-rag-settings.js';
 import { inspectTemporaryChat } from './gui-smoke-temporary-chat.js';
 import { matchesSessionTurnSnapshotReference } from '../domain/session-snapshot.js';
@@ -117,6 +117,7 @@ import { inspectSessionBranchNavigation } from './gui-smoke-branch-navigation.js
 import { assessConversationMarkdown, conversationMarkdownProbeText, inspectConversationMarkdown } from './gui-smoke-markdown.js';
 import { inspectGuiColorContrast, assessGuiColorContrast, inspectGuiControlStateSamples, summarizeGuiColorContrast } from './gui-smoke-color-contrast.js';
 import { inspectCodeCopy, inspectStatusCopy } from './gui-smoke-copy.js';
+import { countBodyTokensFromContextMenu } from './gui-smoke-message-token-count.js';
 import { resolveInterfaceLocaleName } from '../domain/interface-language.js';
 import { createPromptAutocompleteApplication } from '../application/prompt-autocomplete-application.js';
 import { createFollowUpSuggestionsApplication } from '../application/follow-up-suggestions-application.js';
@@ -328,10 +329,7 @@ async function collectContextMenuLayoutSamples(mainWindow) {
     for (const zoom of [1, 2]) {
       mainWindow.webContents.setZoomFactor(zoom);
       if (zoom === 2) mainWindow.setSize(1024, 720);
-      await mainWindow.webContents.executeJavaScript(`new Promise(resolve => {
-        const timer = setTimeout(() => { document.documentElement.getBoundingClientRect(); resolve(); }, 120);
-        requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
-      })`, true);
+      await waitForGuiSmokeViewport(mainWindow, zoom === 2 ? { width: 1024, height: 720 } : {});
       const layout = await mainWindow.webContents.executeJavaScript(`(${inspectContextMenuLayout.toString()})(${inspectDialogTextLayout.toString()})`, true);
       samples.push({ zoom, ...layout });
     }
@@ -861,7 +859,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     })()`, true);
     reportGuiSmokeStage('画面初期化');
     const projectDuplicateResult = await mainWindow.webContents.executeJavaScript(
-      `(${inspectProjectDuplicateRejection.toString()})(${JSON.stringify(smokeName)})`, true);
+      `(${inspectProjectDuplicateRejection.toString()})(${JSON.stringify(smokeName)}, ${waitForGuiSmokeState.toString()})`, true);
     if (!assessProjectDuplicateRejection(projectDuplicateResult)) {
       throw new Error('Duplicate project rejection failed: ' + JSON.stringify(projectDuplicateResult));
     }
@@ -2403,7 +2401,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     })()`, true);
     guiSmokeArtifactPreviewTargetSessionId = sessionResult.sessionId;
     const sessionManagementProbe = await mainWindow.webContents.executeJavaScript(
-      `(${inspectSessionManagement.toString()})(${JSON.stringify(smokeName)}, ${waitForGuiSmokeState.toString()})`, true);
+      `(${inspectSessionManagement.toString()})(${JSON.stringify(smokeName)}, ${waitForGuiSmokeState.toString()}, ${openGuiSmokeSessionAction.toString()})`, true);
     const projectCollisionProbe = await mainWindow.webContents.executeJavaScript(
       `(${inspectProjectDeletion.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(smokeName + '-Collision')})`, true);
     if (!sessionManagementProbe.renameInvalidRejected || !assessLongSessionLabel(sessionManagementProbe.longLabel)
@@ -3574,7 +3572,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         const exchange = (${inspectConversationExchange.toString()})('Synthetic GUI conversation request', '合成GUIスモークの最終回答');
         if (requestEntry && reportEntry && input.value === '' && exchange.requestRendered && exchange.answerRendered
             && exchange.requestAligned && exchange.requestTextLeftAligned && exchange.answerAligned && exchange.ordered) {
-          const promptInspectionResult = await (${inspectPromptInspection.toString()})("Synthetic GUI conversation request");
+          const promptInspectionResult = await (${inspectPromptInspection.toString()})("Synthetic GUI conversation request", ${waitForGuiDomState.toString()});
           promptInspectionOperation = promptInspectionEnabledForRun && promptInspectionResult.passed;
           const conversationFocusDeadline = Date.now() + 5000;
           while (Date.now() < conversationFocusDeadline && document.activeElement !== input) {
@@ -3586,22 +3584,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             inputDisabled: input.disabled, inputConnected: input.isConnected, documentHasFocus: document.hasFocus() };
           const messageTokenCountOriginalStatus = document.querySelector('#project-status').textContent;
           const conversationEntryCountBeforeTokenCount = document.querySelectorAll('#conversation-entries > li').length;
-          const countBodyTokensFromContextMenu = async (target, expectedKind) => {
-            if (!target) return { available: false, expectedKind };
-            target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 8, clientY: 8 }));
-            const owner = target.closest('li[data-entry-kind]');
-            const action = owner?.querySelector('[data-count-conversation-body-tokens="true"]');
-            const actionHasExpectedKind = action?.dataset.tokenCountSourceKind === expectedKind;
-            action?.click();
-            const resultShown = await waitFor(() => /単独メッセージ:|Standalone message:/u.test(
-              document.querySelector('#project-status').textContent));
-            return { available: Boolean(action), actionHasExpectedKind, resultShown,
-              result: document.querySelector('#project-status').textContent };
-          };
-          const userMessageTokenCount = await countBodyTokensFromContextMenu(requestEntry, 'user_query');
+          const countBodyTokensFromContextMenu = ${countBodyTokensFromContextMenu.toString()};
+          const waitForDom = ${waitForGuiDomState.toString()};
+          const userMessageTokenCount = await countBodyTokensFromContextMenu(requestEntry, 'user_query', { waitForDom });
           const roleResultBody = reportEntry.querySelector('[data-token-count-source-kind="role_result"]');
-          const roleResultTokenCount = await countBodyTokensFromContextMenu(roleResultBody, 'role_result');
-          const finalAnswerTokenCount = await countBodyTokensFromContextMenu(reportEntry, 'final_answer');
+          const roleResultTokenCount = await countBodyTokensFromContextMenu(roleResultBody, 'role_result', { waitForDom });
+          const finalAnswerTokenCount = await countBodyTokensFromContextMenu(reportEntry, 'final_answer', { waitForDom });
           const messageTokenCountNoConversationChange = document.querySelectorAll('#conversation-entries > li').length
             === conversationEntryCountBeforeTokenCount;
           const messageTokenCountOperation = [userMessageTokenCount, roleResultTokenCount, finalAnswerTokenCount]
@@ -3936,7 +3924,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
           const { editQueryIndex, editQueryOriginalBody, editQueryReportsBefore, editQuerySaved, editQueryRestored } =
-            await (${inspectConversationQueryEdit.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)});
+            await (${inspectConversationQueryEdit.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${waitForGuiDomState.toString()});
           const { regenerationMenuShown, regenerationStarted, regenerationCompleted, regenerationStableRequestId,
             regenerationPriorCandidatesPreserved, regenerationNewCandidateSelected, conversationQueryRegenerationOperation,
             regenerationLatestQueryIndex, regenerationActiveCandidate, regenerationEntry } =
@@ -4451,7 +4439,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     if (!conversationQuotePassed) throw new Error('Conversation quote acceptance failed.');
     const ragSettingsResult = await runRagSettingsSmoke(mainWindow.webContents, smokeName, sessionResult.sessionId);
     const supplementalOperationsAudit = await mainWindow.webContents.executeJavaScript(
-      `(${inspectGuiSupplementalOperations.toString()})(undefined, undefined, ${inspectPromptInspectionToggle.toString()})`, true);
+      `(${inspectGuiSupplementalOperations.toString()})(undefined, undefined, ${inspectPromptInspectionToggle.toString()}, ${waitForGuiDomState.toString()})`, true);
+    const firstUseGuideAudit = await mainWindow.webContents.executeJavaScript(`(${inspectFirstUseGuide.toString()})()`, true);
+    if (!firstUseGuideAudit.passed) throw new Error('First-use guide smoke failed.');
     if (!Object.values(supplementalOperationsAudit).every(Boolean)) {
       throw new Error('Supplemental operations smoke failed: ' + JSON.stringify(supplementalOperationsAudit));
     }
@@ -4510,14 +4500,14 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     reportGuiSmokeStage('会話分岐マップ完了');
     reportGuiSmokeStage('復帰点作成・復元');
     let sessionSnapshotManagementResult = await mainWindow.webContents.executeJavaScript(
-      `(${inspectSessionSnapshotRoundTrip.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)})`, true).catch((error) => {
+      `(${inspectSessionSnapshotRoundTrip.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${waitForGuiSmokeState.toString()}, ${openGuiSmokeSessionAction.toString()})`, true).catch((error) => {
       logger.write('gui-smoke-session-snapshot-failed', { message: String(error?.message ?? 'unknown').slice(0, 300) });
       throw error;
     });
     const syntheticOrphanFixture = await createSyntheticOrphanBlob({ projectName: smokeName, sessionId: sessionResult.sessionId });
     reportGuiSmokeStage('未参照blob確認・削除');
     const orphanCleanupResult = await mainWindow.webContents.executeJavaScript(
-      `(${inspectOrphanCleanup.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(syntheticOrphanFixture.orphan_blob_bytes)})`, true).catch((error) => {
+      `(${inspectOrphanCleanup.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(syntheticOrphanFixture.orphan_blob_bytes)}, ${waitForGuiSmokeState.toString()}, ${openGuiSmokeSessionAction.toString()})`, true).catch((error) => {
       logger.write('gui-smoke-orphan-cleanup-failed', { message: String(error?.message ?? 'unknown').slice(0, 300) });
       throw error;
     });
@@ -4691,7 +4681,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       && conversationResult.conversationExportCancelPreserved;
     const codeCopyWritesBefore = clipboardPort.readWrites().length;
     const codeCopyUiResult = await mainWindow.webContents.executeJavaScript(
-      `(${inspectCodeCopy.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)})`, true);
+      `(${inspectCodeCopy.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, { waitForDom: ${waitForGuiDomState.toString()} })`, true);
     reportGuiSmokeStage('コードコピー');
     conversationResult.codeCopyButtonVisible = codeCopyUiResult.visible;
     conversationResult.codeCopyDetails = codeCopyUiResult;
@@ -4700,7 +4690,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       && clipboardPort.readWrites().at(-1) === 'const answer = 42;';
     conversationResult.codeBlocksCopied = conversationResult.codeCopyButtonVisible && codeCopyUiResult.copied
       && conversationResult.codeCopyClipboardMatches;
-    const statusCopyUi = await mainWindow.webContents.executeJavaScript(`(${inspectStatusCopy.toString()})()`, true);
+    const statusCopyUi = await mainWindow.webContents.executeJavaScript(`(${inspectStatusCopy.toString()})({ waitForDom: ${waitForGuiDomState.toString()} })`, true);
     conversationResult.statusCopyPassed = Boolean(statusCopyUi) && clipboardPort.readText() === statusCopyUi;
     const sessionsBeforeRename = await sessionApplication.listSessions(smokeName);
     const branchSession = sessionsBeforeRename.find((session) => session.id === conversationResult.branchSessionId);
@@ -5626,7 +5616,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const { disclosures: mainViewDisclosureTargets, buttons: mainViewButtonTargets,
         checkboxes: mainViewCheckboxLabelTargets, forms: mainViewFormControlTargets } = inspectTargets();
       const transitions = await (${inspectGuiViewTransitions.toString()})(async () => {
-        const drawers = await (${inspectSettingsDrawers.toString()})((${assessSettingsDrawerStates.toString()}));
+        const drawers = await (${inspectSettingsDrawers.toString()})((${assessSettingsDrawerStates.toString()}), ${waitForGuiDomState.toString()});
         return { ...drawers, settingsView: inspect(true), targets: inspectTargets() };
       });
       const { settingsView, targets: settingsTargets, settingsDrawerStates, settingsDrawersOperated } = transitions.settingsInspection;
@@ -7539,7 +7529,10 @@ async function runGuiConfigResetSmoke() {
         control.value = '17';
         control.dispatchEvent(new Event('change', { bubbles: true }));
         const deadline = Date.now() + 5000;
-        while (control.disabled && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+        while (control.disabled && Date.now() < deadline) {
+          document.querySelector('#settings-change-review[open] [data-settings-review="save"]')?.click();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
         return !control.disabled && Number(control.value) === 17
           && (await window.ataraxia.configuration.get()).json_retry_limit === 17;
       })()`, true);
@@ -7550,22 +7543,34 @@ async function runGuiConfigResetSmoke() {
         tab.click();
         const control = document.querySelector('#config-json-retry-limit');
         const status = document.querySelector('#application-config-status');
+        const expectedError = ${JSON.stringify(english ? 'Could not save the setting.' : '設定を保存できませんでした。')};
         status.textContent = '';
-        control.value = '18';
-        control.dispatchEvent(new Event('change', { bubbles: true }));
-        const deadline = Date.now() + 5000;
-        while (Date.now() < deadline && (control.disabled || !status.textContent.trim()))
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        const failed = !control.disabled && Number(control.value) === 17
-          && status.textContent === ${JSON.stringify(english ? 'Could not save the setting.' : '設定を保存できませんでした。')};
+        const review = new MutationObserver(() => {
+          document.querySelector('#settings-change-review[open] [data-settings-review="save"]')?.click();
+        });
+        review.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['open'] });
+        try {
+          control.value = '18';
+          control.dispatchEvent(new Event('change', { bubbles: true }));
+          await (${waitForGuiDomState.toString()})(() => !control.disabled && status.textContent === expectedError,
+            { timeoutMs: 5000, attributeFilter: ['disabled', 'open'] });
+        } finally {
+          review.disconnect();
+        }
+        const statusMatched = status.textContent === expectedError;
+        const failed = !control.disabled && Number(control.value) === 17 && statusMatched;
         document.querySelector('#settings-tab-application').click();
         tab.click();
         const saved = await window.ataraxia.configuration.get();
-        return failed && Number(control.value) === 17 && saved.json_retry_limit === 17;
+        return { verified: failed && Number(control.value) === 17 && saved.json_retry_limit === 17,
+          statusMatched, enabled: !control.disabled, displayedExpected: Number(control.value) === 17,
+          savedExpected: saved.json_retry_limit === 17 };
       })()`, true);
       const afterSaveFailure = JSON.parse(await fsPromises.readFile(applicationConfigPath, 'utf8'));
-      if (syntheticConfigSaveFailure || !settingsSaveFailureVerified || JSON.stringify(afterSaveFailure) !== JSON.stringify(afterCancel)) {
-        throw new Error('Failed settings save did not preserve the displayed and persisted configuration.');
+      if (syntheticConfigSaveFailure || !settingsSaveFailureVerified.verified || JSON.stringify(afterSaveFailure) !== JSON.stringify(afterCancel)) {
+        throw new Error('Failed settings save did not preserve the displayed and persisted configuration. '
+          + JSON.stringify({ failureInjected: !syntheticConfigSaveFailure, ...settingsSaveFailureVerified,
+            fileUnchanged: JSON.stringify(afterSaveFailure) === JSON.stringify(afterCancel) }));
       }
       syntheticConfigResetFailure = true;
       const failureVerified = await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -7587,7 +7592,8 @@ async function runGuiConfigResetSmoke() {
       if (!failureVerified || JSON.stringify(afterFailure) !== JSON.stringify(afterCancel)) {
         throw new Error('Failed reset did not preserve configuration or show an actionable dialog error.');
       }
-      await fsPromises.writeFile(markerPath, JSON.stringify({ processId: process.pid, failureVerified, settingsSaveFailureVerified, localizedVerified: failureVerified }), { flag: 'wx' });
+      await fsPromises.writeFile(markerPath, JSON.stringify({ processId: process.pid, failureVerified,
+        settingsSaveFailureVerified: settingsSaveFailureVerified.verified, localizedVerified: failureVerified }), { flag: 'wx' });
       await mainWindow.webContents.executeJavaScript(`(() => {
         document.querySelector('#config-reset-open').click();
         if (!document.querySelector('#config-reset-dialog').open) throw new Error('Reset confirmation did not open.');
@@ -7640,11 +7646,18 @@ async function runGuiColdStartSmoke() {
         && document.querySelector('#selected-session').textContent === 'セッションを選択していません。'
         && !document.querySelector('#secondary-view').hidden && document.querySelector('#settings-panel').hidden;
       const initialModelShown = select.value === 'smoke-alt' && select.selectedOptions[0]?.textContent.includes('合成スモーク用接続');
-      document.querySelector('#settings-view-toggle').click();
-      document.querySelector('#settings-tab-model-connection').click();
+      const guide = document.querySelector('#first-use-guide-panel');
+      const guideInitiallyShown = !guide.hidden && document.querySelector('#first-use-guide-request').disabled
+        && document.querySelector('#first-use-guide-status').dataset.connection === 'unknown';
+      document.querySelector('#first-use-guide-close').click();
+      const guideClosed = guide.hidden;
+      document.querySelector('#first-use-guide-open').click();
+      const guideReopened = !guide.hidden && document.activeElement?.id === 'first-use-guide-title';
+      document.querySelector('#first-use-guide-model').click();
       const modelPageShown = !document.querySelector('#settings-panel').hidden
         && !document.querySelector('#settings-page-model-connection').hidden
         && document.querySelector('#secondary-view').hidden && select.value === 'smoke-alt';
+      const coldStartGuideVerified = guideInitiallyShown && guideClosed && guideReopened && modelPageShown;
       const parameters = document.querySelector('#koboldcpp-startup-parameters');
       const configured = await window.ataraxia.configuration.get();
       const surface = await window.ataraxia.guiTheme.getDisplaySettings();
@@ -7663,15 +7676,16 @@ async function runGuiColdStartSmoke() {
       const coldStartStartupParametersVerified = JSON.stringify(displayedParameters) === JSON.stringify(configured.koboldcpp.startup_parameters)
         && displayedParameters.some((entry) => entry.name === 'synthetic-restart-check' && entry.value === 1);
       document.querySelector('#settings-close').click();
+      document.querySelector('#first-use-guide-close').click();
       const returned = !document.querySelector('#secondary-view').hidden && document.querySelector('#settings-panel').hidden
         && document.querySelector('#project-list').children.length === 0;
       return { coldStartSavedModelVerified: settings.active_connection_profile_id === 'smoke-alt'
           && settings.connection_profiles.some((profile) => profile.id === 'smoke-alt' && profile.port === 5002)
           && initialModelShown && modelPageShown,
-        coldStartNoProjectsVerified: projects.length === 0 && emptyView && returned, coldStartStartupParametersVerified,
+        coldStartNoProjectsVerified: projects.length === 0 && emptyView && returned, coldStartStartupParametersVerified, coldStartGuideVerified,
         coldStartPanelSurfaceVerified };
     })()`, true);
-    if (!coldStartCloseGuardVerified || !coldStartSplashVerified || !coldStartWindowReadyVerified || !result.coldStartSavedModelVerified || !result.coldStartNoProjectsVerified) throw new Error('Cold-start GUI contract failed: ' + JSON.stringify(result));
+    if (!coldStartCloseGuardVerified || !coldStartSplashVerified || !coldStartWindowReadyVerified || !result.coldStartSavedModelVerified || !result.coldStartNoProjectsVerified || !result.coldStartGuideVerified) throw new Error('Cold-start GUI contract failed: ' + JSON.stringify(result));
     const smokeRoot = getGuiSmokeDirectory();
     const markerPath = nodePaths.join(smokeRoot, 'cold-start-relaunch-marker.json');
     const configIdentity = createHash('sha256').update(applicationConfigPath).digest('hex');
@@ -7690,6 +7704,16 @@ async function runGuiColdStartSmoke() {
         setTimeout(() => {
           parameters.value = JSON.stringify(updated, null, 2);
           parameters.dispatchEvent(new Event('change', { bubbles: true }));
+          const dialog = document.querySelector('#settings-change-review');
+          const observer = new MutationObserver(() => {
+            if (!dialog.open) return;
+            observer.disconnect();
+            if (dialog.querySelector('[data-settings-review="next"]').textContent !== '•••') {
+              throw new Error('Startup parameters were not masked.');
+            }
+            dialog.querySelector('[data-settings-review="save"]').click();
+          });
+          observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
         }, 0);
       })()`, true);
       setTimeout(() => { console.error('KoboldCpp settings did not restart the application.'); app.exit(1); }, 20000).unref();
@@ -8656,7 +8680,8 @@ async function runGuiLocaleSmoke() {
       const continuationAvailable = continuationProject && selectedForContinuation?.dataset.sessionId
         ? await window.ataraxia.conversation.canContinueReporter(continuationProject, selectedForContinuation.dataset.sessionId) : false;
       const englishSupplementalOperations = await (${inspectGuiSupplementalOperations.toString()})(
-        'reference-locale-smoke.md', continuationAvailable === true, ${inspectPromptInspectionToggle.toString()});
+        'reference-locale-smoke.md', continuationAvailable === true, ${inspectPromptInspectionToggle.toString()}, ${waitForGuiDomState.toString()});
+      const englishFirstUseGuide = await (${inspectFirstUseGuide.toString()})();
       const accessibleNames = { session: refreshedSessionSelect?.getAttribute('aria-label'), sessionStatus: currentSessionStatus,
         workflow: workflowAccessibleName,
         sessionActions: sessionActionsAccessibleName, archivedSessions: archivedSessionsAccessibleName };
@@ -9031,7 +9056,7 @@ async function runGuiLocaleSmoke() {
         && agentProfileImportedStatus === 'Imported 1 work profiles. They will not apply until selected in a session.'
         && agentProfileImported && Object.values(englishProjectProfileMenuOperations).every(Boolean)
         && Object.values(englishSessionProfileMenuOperations).every(Boolean) && Object.values(englishRagSettings).every(Boolean)
-        && englishSettingsNavigationPassed && localeConfigurationOperations.passed && Object.values(englishSupplementalOperations).every(Boolean)
+        && englishSettingsNavigationPassed && englishFirstUseGuide.passed && localeConfigurationOperations.passed && Object.values(englishSupplementalOperations).every(Boolean)
         && englishSessionFlagsPassed && archivedSessionsDialogClosed && duplicateProfileErrorStatus
           === expectedUiText['gui_a_profile_with_this_id_already_exists_remove_the_duplicate_entry_the_catalog_was_not_changed']
         && duplicateProfileKeptDialogOpen && duplicateProfileRemovedWithoutChanges
@@ -11298,7 +11323,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           }
         })()`, true);
         hiddenMeasurements.checkpoint('settings-drawers');
-        result.settingsDrawers = await mainWindow.webContents.executeJavaScript(`(${inspectSettingsDrawers.toString()})((${assessSettingsDrawerStates.toString()}))`, true);
+        result.settingsDrawers = await mainWindow.webContents.executeJavaScript(`(${inspectSettingsDrawers.toString()})((${assessSettingsDrawerStates.toString()}), ${waitForGuiDomState.toString()})`, true);
         hiddenMeasurements.checkpoint('display-settings');
         result.displaySettings = await mainWindow.webContents.executeJavaScript(`(${inspectDisplaySettings.toString()})()`, true);
         result.commandPolicy = await mainWindow.webContents.executeJavaScript(`(${inspectCommandPolicy.toString()})()`, true);
@@ -11396,7 +11421,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         })()`, true);
         Object.assign(result, projectLayoutAndAccordion);
         result.projectDuplicateRejected = await mainWindow.webContents.executeJavaScript(
-          `(${inspectProjectDuplicateRejection.toString()})('HiddenSmoke')`, true);
+          `(${inspectProjectDuplicateRejection.toString()})('HiddenSmoke', ${waitForGuiSmokeState.toString()})`, true);
         hiddenMeasurements.mark('conversation');
         hiddenMeasurements.checkpoint('conversation-exchange');
         result.conversationExchange = await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -11475,7 +11500,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           const restored = workflow?.open === false && role?.open === false;
           const workflowDisclosure = { passed: answerVisible && initiallyClosed && workflowOpened && roleOpened && restored,
             answerVisible, initiallyClosed, workflowOpened, roleOpened, restored };
-          const promptInspection = await (${inspectPromptInspection.toString()})(requestText);
+          const promptInspection = await (${inspectPromptInspection.toString()})(requestText, ${waitForGuiDomState.toString()});
           if (!promptInspection.passed) throw new Error('Hidden prompt inspection failed: ' + JSON.stringify(promptInspection.details));
           return { ...inspect(requestText, answerText), persisted, draftCleared: input.value === '',
             composerPassed: true, comparisonPassed: true, promptInspection, sessionId, workflowDisclosure };
@@ -11498,7 +11523,9 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         result.recentSessionsDisclosure = await mainWindow.webContents.executeJavaScript(
           `(${inspectRecentSessionsDisclosure.toString()})()`, true);
         result.supplementalOperations = await mainWindow.webContents.executeJavaScript(
-          `(${inspectGuiSupplementalOperations.toString()})(undefined, undefined, ${inspectPromptInspectionToggle.toString()})`, true);
+          `(${inspectGuiSupplementalOperations.toString()})(undefined, undefined, ${inspectPromptInspectionToggle.toString()}, ${waitForGuiDomState.toString()})`, true);
+        result.firstUseGuide = await mainWindow.webContents.executeJavaScript(`(${inspectFirstUseGuide.toString()})()`, true);
+        if (!result.firstUseGuide.passed) throw new Error('Hidden first-use guide smoke failed.');
         result.settingsNavigation = await mainWindow.webContents.executeJavaScript(
           `(${inspectGuiSettingsNavigation.toString()})()`, true);
         if (!assessGuiSettingsNavigation(result.settingsNavigation)) {
@@ -11533,7 +11560,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
             ],
           });
           result.conversationMessageActions = await mainWindow.webContents.executeJavaScript(
-            `(${inspectConversationMessageActions.toString()})(${JSON.stringify('HiddenSmoke')}, ${JSON.stringify(hiddenPagingSession.id)}, ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
+            `(${inspectConversationMessageActions.toString()})(${JSON.stringify('HiddenSmoke')}, ${JSON.stringify(hiddenPagingSession.id)}, ${JSON.stringify(result.conversationExchange.sessionId)}, ${waitForGuiDomState.toString()})`, true);
           if (!result.conversationMessageActions) throw new Error('Hidden conversation message actions failed.');
         } finally {
           await sessionApplication.deleteSession('HiddenSmoke', hiddenPagingSession.id);
@@ -11581,8 +11608,8 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         result.ragSettings = await runRagSettingsSmoke(mainWindow.webContents, 'HiddenSmoke', result.conversationExchange.sessionId);
         const hiddenCopyWritesBefore = clipboardPort.readWrites().length;
         const hiddenCodeCopy = await mainWindow.webContents.executeJavaScript(
-          `(${inspectCodeCopy.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
-        const hiddenStatusCopy = await mainWindow.webContents.executeJavaScript(`(${inspectStatusCopy.toString()})()`, true);
+          `(${inspectCodeCopy.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, { waitForDom: ${waitForGuiDomState.toString()} })`, true);
+        const hiddenStatusCopy = await mainWindow.webContents.executeJavaScript(`(${inspectStatusCopy.toString()})({ waitForDom: ${waitForGuiDomState.toString()} })`, true);
         result.conversationCopy = { ...hiddenCodeCopy,
           clipboardMatches: clipboardPort.readWrites().length >= hiddenCopyWritesBefore + 2
             && clipboardPort.readWrites().at(-2) === 'const answer = 42;',
@@ -11650,7 +11677,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         }
         hiddenMeasurements.checkpoint('conversation-edit-and-branch');
         result.queryEdit = await mainWindow.webContents.executeJavaScript(`(async () => {
-          const result = await (${inspectConversationQueryEdit.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)});
+          const result = await (${inspectConversationQueryEdit.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${waitForGuiDomState.toString()});
           const { editQueryIndex, editQueryOriginalBody, editQueryReportsBefore, editQuerySaved, editQueryRestored } = result;
           const reports = editQueryRestored.conversation.entries.filter((entry) => entry.kind === 'assistant_report').map((entry) => entry.body);
           return { index: editQueryIndex, saved: editQuerySaved.saved === true && editQuerySaved.initialized === true,
@@ -11673,10 +11700,10 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         result.recentSessionLimit = await mainWindow.webContents.executeJavaScript(
           `(${inspectRecentSessionLimit.toString()})()`, true);
         result.sessionSnapshot = await mainWindow.webContents.executeJavaScript(
-          `(${inspectSessionSnapshotRoundTrip.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
+          `(${inspectSessionSnapshotRoundTrip.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${waitForGuiSmokeState.toString()}, ${openGuiSmokeSessionAction.toString()})`, true);
         const hiddenOrphanFixture = await createSyntheticOrphanBlob({ projectName: 'HiddenSmoke', sessionId: result.conversationExchange.sessionId });
         const hiddenOrphanCleanup = await mainWindow.webContents.executeJavaScript(
-          `(${inspectOrphanCleanup.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${JSON.stringify(hiddenOrphanFixture.orphan_blob_bytes)})`, true);
+          `(${inspectOrphanCleanup.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${JSON.stringify(hiddenOrphanFixture.orphan_blob_bytes)}, ${waitForGuiSmokeState.toString()}, ${openGuiSmokeSessionAction.toString()})`, true);
         result.orphanCleanup = { ...hiddenOrphanCleanup, blobFileAbsent: await isSyntheticOrphanBlobAbsent() };
         result.sessionArchive = await mainWindow.webContents.executeJavaScript(
           `(${inspectSessionArchiveRoundTrip.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, (${inspectSessionArchiveVisibility.toString()}))`, true);
@@ -11688,7 +11715,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         result.sessionSummary = await mainWindow.webContents.executeJavaScript(
           `(${inspectSessionSummaryRoundTrip.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
         result.sessionManagement = await mainWindow.webContents.executeJavaScript(
-          `(${inspectSessionManagement.toString()})('HiddenSmoke', ${waitForGuiSmokeState.toString()})`, true);
+          `(${inspectSessionManagement.toString()})('HiddenSmoke', ${waitForGuiSmokeState.toString()}, ${openGuiSmokeSessionAction.toString()})`, true);
         result.knowledgeNotes = await mainWindow.webContents.executeJavaScript(
           `(${inspectKnowledgeNoteRoundTrip.toString()})('HiddenSmoke')`, true);
         result.quickRequests = await mainWindow.webContents.executeJavaScript(
@@ -11808,6 +11835,12 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           ['commandPolicy-18', () => !result.commandPolicy?.passed],
           ['configurationOperations-19', () => !result.configurationOperations?.passed],
           ['configurationOperations-20', () => !result.configurationOperations.persisted],
+          ['settingsReset-cancel', () => !result.configurationOperations?.resetCancelledUnchanged],
+          ['settingsReview-values', () => !result.configurationOperations?.reviewValues],
+          ['settingsReview-default', () => !result.configurationOperations?.reviewDefaultSelected],
+          ['settingsReview-cancel', () => !result.configurationOperations?.reviewCancelPreserved],
+          ['settingsReview-scope', () => !result.configurationOperations?.reviewScopeShown],
+          ['settingsReview-save', () => !result.configurationOperations?.reviewSaved],
           ['projectDuplicateRejected-21', () => !assessProjectDuplicateRejection(result.projectDuplicateRejected)],
           ['modelParameterMirror-22', () => !result.modelParameterMirror?.passed],
           ['modelParameterMirror-23', () => !result.modelParameterMirror.restored],
@@ -11909,6 +11942,17 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           ['conversationExchange-119', () => !result.conversationExchange.draftCleared],
           ['conversationExchange-120', () => !result.conversationExchange.composerPassed],
           ['conversationExchange-121', () => !result.conversationExchange.comparisonPassed],
+          ['conversationExport', () => !result.conversationExport?.passed],
+          ['relatedConversation', () => !result.relatedConversation?.passed],
+          ['orphanCleanup-enabled', () => !result.orphanCleanup?.enabledWithOrphans],
+          ['orphanCleanup-confirmation', () => !result.orphanCleanup?.orphanCleanupConfirmationShown],
+          ['orphanCleanup-cancel', () => !result.orphanCleanup?.orphanCleanupCancelPreserved],
+          ['orphanCleanup-confirmed', () => !result.orphanCleanup?.orphanCleanupConfirmed],
+          ['orphanCleanup-readback', () => !result.orphanCleanup?.orphanCleanupReadback],
+          ['orphanCleanup-dialog', () => !result.orphanCleanup?.dialogClosed],
+          ['orphanCleanup-file', () => !result.orphanCleanup?.blobFileAbsent],
+          ['orphanCleanup-count', () => result.orphanCleanup?.removedBlobCount !== 1],
+          ['orphanCleanup-bytes', () => result.orphanCleanup?.removedBlobBytes !== hiddenOrphanFixture.orphan_blob_bytes],
           ['shortcutsDialog-122', () => !result.shortcutsDialog],
           ['projectAccordion-123', () => !result.projectAccordion],
           ['recreatedProjectControls-124', () => result.recreatedProjectControls !== true],

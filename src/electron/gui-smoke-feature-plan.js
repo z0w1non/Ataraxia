@@ -114,7 +114,14 @@ export async function runFocusedGuiSmoke(feature, { perform, close, now = () => 
       let evidence;
       try { evidence = await perform(stage, context); }
       catch (error) { throw new Error(`GUI検証の実行に失敗しました: ${stage}`, { cause: error }); }
-      if (evidence?.passed !== true) throw new Error(`GUI検証に失敗しました: ${stage}`);
+      if (evidence?.passed !== true) {
+        const allowed = new Set(['configurationOperations', 'configurationException', 'configurationWaitTimeout',
+          'configurationControlUnavailable', 'configurationReviewMismatch', 'persisted', 'reviewValues', 'reviewDefaultSelected',
+          'reviewCancelPreserved', 'reviewScopeShown', 'reviewSaved', 'resetCancelledUnchanged', 'apiTypeRejected']);
+        const checks = Array.isArray(evidence?.failedChecks) ? evidence.failedChecks.filter((key) => allowed.has(key)
+          || typeof key === 'string' && /^configurationWaitPhase-(?:review-open|review-cancel|field-save-\d{1,2}|field-restore-\d{1,2}|invalid-identifier-\d{1,2}|invalid-indent|reset|api|parameters)$/u.test(key)) : [];
+        throw new Error(`GUI検証に失敗しました: ${stage}${checks.length ? ' (' + checks.join(', ') + ')' : ''}`);
+      }
       if (stage === 'create-project') {
         if (!evidence.projectName) throw new Error('create-project: プロジェクト名がありません。');
         context.projectName = evidence.projectName;

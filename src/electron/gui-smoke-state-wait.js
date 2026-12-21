@@ -54,3 +54,43 @@ export function waitForGuiSmokeState(read, predicate, {
     }
   });
 }
+// DOMの変更通知で同期的な表示条件を確認する。期限到達時は未達を返す。
+export function waitForGuiDomState(predicate, { root = globalThis.document?.documentElement,
+  Observer = globalThis.MutationObserver, timeoutMs = 5000, attributeFilter, characterData = true } = {}) {
+  if (typeof predicate !== 'function' || !root || typeof Observer !== 'function'
+      || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2 ** 31 - 1
+      || typeof characterData !== 'boolean'
+      || attributeFilter !== undefined && (!Array.isArray(attributeFilter) || !attributeFilter.length
+        || attributeFilter.some((name) => typeof name !== 'string' || !name))) {
+    throw new TypeError('GUIのDOM状態待機の引数が不正です。');
+  }
+  return new Promise((resolve, reject) => {
+    let observer, deadline, finished = false;
+    const finish = (matched, error) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(deadline);
+      observer?.disconnect();
+      if (error) reject(error);
+      else resolve(matched);
+    };
+    const check = () => {
+      try {
+        const state = predicate();
+        if (state && typeof state.then === 'function') {
+          Promise.resolve(state).catch(() => {});
+          throw new TypeError('GUIのDOM状態条件は同期的に評価してください。');
+        }
+        if (state) finish(true);
+      }
+      catch (error) { finish(false, error); }
+    };
+    try {
+      observer = new Observer(check);
+      deadline = setTimeout(() => finish(false), timeoutMs);
+      observer.observe(root, { subtree: true, childList: true, attributes: true, characterData,
+        ...(attributeFilter ? { attributeFilter } : {}) });
+      check();
+    } catch (error) { finish(false, error); }
+  });
+}

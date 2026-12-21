@@ -19,13 +19,14 @@ export async function inspectApplicationConfiguration() {
     ['generation', 'config-json-indent', 'toggle-indent'],
     ['generation', 'config-workflow-max-roles', 'increment'],
   ];
+  let waitPhase = 'initial';
   const waitFor = async (predicate) => {
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
       if (await predicate()) return;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    throw new Error('Synthetic settings operation did not complete.');
+    throw new Error('Synthetic settings operation did not complete. [' + waitPhase + ']');
   };
   const readPath = (config, path) => path.split('.').reduce((value, key) => value?.[key], config);
   const equal = (left, right) => JSON.stringify(left) === JSON.stringify(right);
@@ -52,8 +53,40 @@ export async function inspectApplicationConfiguration() {
   const opened = new Set();
   let resetCancelledUnchanged = false;
   let apiTypeRejected = false;
+  let reviewValues = false, reviewDefaultSelected = false, reviewCancelPreserved = false, reviewScopeShown = false;
   try {
     const initialConfiguration = await window.ataraxia.configuration.get();
+    const reviewDialog = document.querySelector('#settings-change-review');
+    const reviewControl = document.querySelector('#config-project-name');
+    const reviewOriginal = initialConfiguration.project_name;
+    const reviewDefault = await window.ataraxia.configuration.getDefault('project_name');
+    window.__ataraxiaGuiSmokeManualSettingsReview = true;
+    try {
+      document.querySelector('#settings-tab-application')?.click();
+      writeControl(reviewControl, 'SyntheticReviewProject');
+      waitPhase = 'review-open';
+      await waitFor(() => reviewDialog.open);
+      reviewValues = reviewDialog.querySelector('[data-settings-review="current"]').textContent === reviewOriginal
+        && reviewDialog.querySelector('[data-settings-review="next"]').textContent === 'SyntheticReviewProject'
+        && reviewDialog.querySelector('[data-settings-review="default"]').textContent === reviewDefault;
+      reviewScopeShown = Boolean(reviewDialog.querySelector('[data-settings-review="scope"]').textContent.trim());
+      if (!reviewValues || !reviewScopeShown) {
+        throw new Error('設定確認の値が一致しません。');
+      }
+      reviewDialog.querySelector('[data-settings-review="reset"]').click();
+      reviewDefaultSelected = reviewDialog.querySelector('[data-settings-review="next"]').textContent === reviewDefault;
+      if (!reviewDefaultSelected) {
+        throw new Error('初期値の選択が反映されません。');
+      }
+      reviewDialog.querySelector('[data-settings-review="cancel"]').click();
+      waitPhase = 'review-cancel';
+      await waitFor(() => !reviewControl.disabled && reviewControl.value === reviewOriginal);
+      reviewCancelPreserved = equal(await window.ataraxia.configuration.get(), initialConfiguration);
+      if (!reviewCancelPreserved) throw new Error('取消後に設定が変わりました。');
+    } finally {
+      if (reviewDialog.open) reviewDialog.querySelector('[data-settings-review="cancel"]').click();
+      window.__ataraxiaGuiSmokeManualSettingsReview = false;
+    }
     for (const [tab, id, change] of fields) {
       document.querySelector('#settings-tab-' + tab)?.click();
       const control = document.getElementById(id);
@@ -82,6 +115,7 @@ export async function inspectApplicationConfiguration() {
       let restored = false;
       let rejected = null;
       try {
+        waitPhase = 'field-save-' + fields.findIndex((field) => field[1] === id);
         writeControl(control, candidate);
         await waitFor(async () => !control.disabled && equal(readPath(await window.ataraxia.configuration.get(), path), candidate));
         saved = true;
@@ -89,12 +123,14 @@ export async function inspectApplicationConfiguration() {
         if (control.disabled) await waitFor(() => !control.disabled);
         const current = saved ? candidate : readPath(await window.ataraxia.configuration.get(), path);
         if (!equal(current, original) || !equal(controlValue(control), original)) {
+          waitPhase = 'field-restore-' + fields.findIndex((field) => field[1] === id);
           writeControl(control, original);
           await waitFor(async () => !control.disabled && equal(readPath(await window.ataraxia.configuration.get(), path), original));
         }
         restored = equal(controlValue(control), original);
       }
       if (id === 'config-project-name' || id === 'config-resources-user') {
+        waitPhase = 'invalid-identifier-' + fields.findIndex((field) => field[1] === id);
         const beforeInvalid = await window.ataraxia.configuration.get();
         control.value = '../synthetic';
         control.dispatchEvent(new Event('change', { bubbles: true }));
@@ -104,6 +140,7 @@ export async function inspectApplicationConfiguration() {
         rejected = invalidIdentifierRejected;
       }
       if (id === 'config-json-indent') {
+        waitPhase = 'invalid-indent';
         const beforeInvalid = await window.ataraxia.configuration.get();
         try {
           writeControl(control, 9);
@@ -134,6 +171,7 @@ export async function inspectApplicationConfiguration() {
       opened.add(resetDisclosure);
     }
     const beforeReset = await window.ataraxia.configuration.get();
+    waitPhase = 'reset';
     resetOpen.click();
     const resetOpened = resetDialog.open && document.activeElement === resetCancel;
     try {
@@ -148,6 +186,7 @@ export async function inspectApplicationConfiguration() {
     if (!apiType || !apiType.getClientRects().length) throw new Error('API方式の設定がありません。');
     const beforeApiType = await window.ataraxia.configuration.get();
     try {
+      waitPhase = 'api';
       writeControl(apiType, 'invalid-synthetic-api');
       await waitFor(() => !apiType.disabled && apiType.value === beforeApiType.api_type);
       apiTypeRejected = equal(await window.ataraxia.configuration.get(), beforeApiType);
@@ -170,6 +209,7 @@ export async function inspectApplicationConfiguration() {
     const beforeInvalid = await window.ataraxia.configuration.get();
     const originalParameters = beforeInvalid.koboldcpp.startup_parameters;
     const rejectText = async (text) => {
+      waitPhase = 'parameters';
       parameters.value = text;
       parameters.dispatchEvent(new Event('change', { bubbles: true }));
       await waitFor(() => !parameters.disabled && parameters.value === JSON.stringify(originalParameters, null, 2)
@@ -184,7 +224,11 @@ export async function inspectApplicationConfiguration() {
     for (const disclosure of opened) if (disclosure.open) disclosure.querySelector(':scope > summary').click();
     document.querySelector('#settings-tab-display')?.click();
   }
-  return { fields: results, resetCancelledUnchanged, apiTypeRejected, passed: resetCancelledUnchanged && apiTypeRejected && results.length === fields.length + 1
+  const reviewSaved = results.some((result) => result.id === 'config-project-name' && result.saved && result.restored);
+  return { fields: results, resetCancelledUnchanged, apiTypeRejected, reviewValues, reviewDefaultSelected,
+    reviewCancelPreserved, reviewScopeShown, reviewSaved,
+    passed: reviewValues && reviewDefaultSelected && reviewCancelPreserved && reviewScopeShown && reviewSaved
+    && resetCancelledUnchanged && apiTypeRejected && results.length === fields.length + 1
     && results.every((result) => (result.saved || result.rejectionOnly) && result.restored && result.rejected !== false) };
 }
 

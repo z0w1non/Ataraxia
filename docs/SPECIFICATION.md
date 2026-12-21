@@ -218,6 +218,8 @@ Composerの未送信下書きはProject・SessionごとにRendererメモリー�
 
 設定画面の検索入力はページをスクロールしても上部に固定表示する。固定領域には設定画面と同じ不透明な背景面を描画し、スクロール中の設定内容が検索入力の背後に見えたり重なって見えたりしないようにする。
 
+共通設定欄の変更時は、現在値、変更後の値、初期値、適用時点を確認する。保存を選んだ場合だけ既存の設定保存経路へ渡す。取消時と保存失敗時は保存済みの値へ表示を戻す。初期値を選んでも保存するまでは変更しない。KoboldCppの起動引数は確認画面で内容を伏せる。全設定の初期化は専用の確認操作を使用する。
+
 Coreのロール結果表示名はCoreのロール定義から得る。Core以外の各ロール表示名はワークフローに保持する。全ロールの出力スキーマは共通で `result:string` とGUI用の空でない `role_text:string` を必須とする。`role_text` が欠落、空文字、空白だけ、または文字列以外の場合、スキーマ不一致として `json_retry_limit` の回数まで検証内容を添えてモデルへ再生成を依頼する。上限までに有効な応答を得られない場合はロールを失敗させ、無効な結果を状態へ確定したり後続ロールへ渡したりしない。報告者出力スキーマはこれらに加えて `response_text:string` を必須とする。通常のロール結果表示には構造化出力全体や未パースのモデル応答を使わない。JSON解析・スキーマ検証の再試行を使い切った場合に限り、最後に返されたモデル応答をエラー表示へ含め、GUIのステータス欄で全文をコピーできるようにする。診断ログにはこの応答本文を記録しない。
 
 モデル応答の完了診断には、応答文字数、`finish_reason`、APIが提供する場合のprompt/completion token数を記録する。これらは切断・上限到達の調査用メタデータであり、応答本文や推論内容は記録しない。メタデータの欠落はモデル応答の処理を失敗させない。
@@ -409,6 +411,8 @@ Electron GUIは主画面の準備中に同梱画像のスプラッシュを表�
 | `npm run cli -- run <session-id> <request> [--steps <1..9999>] [--continue-reporter] [--capture-prompt-inspection] [--project <name>] [--config <path>]` | Node Workflowを新しい依頼で実行する。`--steps`を指定するとWorkflow Applicationの設定上限内で実行段階数を制限し、task/stateを保存する。`--continue-reporter`は完了済み最終Reporterだけを再実行し、保存済み依頼と先行結果を維持する。`--capture-prompt-inspection`はサイズ・秘密情報検査付きイベントをJSON結果へ追加する。 |
 | `npm run cli -- resume <session-id> [--steps <1..9999>] [--capture-prompt-inspection] [--project <name>] [--config <path>]` | 保存済み依頼と非完了Workflow stateから再開する。 |
 | `npm run cli -- step <session-id> [--capture-prompt-inspection] [--project <name>] [--config <path>]` | Workflowを1段階だけ開始または再開する。 |
+
+CLIの `run` は `--clarification <JSON>` で明示的な事前確認を指定できる。JSONには `request_id` と、`id`・`question` を持つ `questions` を指定する。質問は実行前に保存され、結果の `clarification` に返る。回答は `resume --clarification-response <JSON>` で同じ `request_id` と `id`・`value` を持つ `answers` を渡す。取消は `cancelled: true` を指定する。部分回答では待機を続け、再開時には全回答を渡す。回答は操作許可を付与しない。CLI引数はOSから参照可能なため秘密情報を含めない。
 | `npm ci` | Electron依存関係を配置し、WindowsではElectron runtimeの`dist`へ`S-1-15-2-1`と`S-1-15-2-2`の読み取り・実行権を継承付きで設定する。 |
 | `npm run smoke:electron-runtime` / `npm run smoke:electron` | 最小Windowと製品GUIの可視smoke。Windowsではsmokeが所有する一時領域にAppContainer ACLを設定し、Chromium sandboxを有効にして起動する。 |
 | `npm run package:desktop` | 現段階で利用者へ提供するWindows x64 Electron bundleを`dist/electron-windows-x64/`へ生成する。bundle内に`Ataraxia.exe`を含み、Windowsではsandbox用AppContainerグループに読み取り・実行権を設定する。標準出力の更新が使用中のため`EBUSY`で失敗した場合は、フォルダ名の末尾に`yyyyMMddhh_mmss`を付けた未使用の出力先へ再試行する。ほかのOS・architectureは拒否する。 |
@@ -563,6 +567,14 @@ Electron GUIのスクロールバーは共有CSSで描画する。縦横とも�
 
 #### Electron 共通コントロールカタログ
 
+現行の要素生成は [ui-control-catalog.js](../src/electron/ui-control-catalog.js) を参照する。次表は [DEV-260](DEVELOPMENT_PLAN.md#dev-259dev-265-現行の外観と操作を維持するreact移行) での対応例で、React部品名と引数は仮称。移行した行は実装へのリンクと実際の使用例に置き換える。部品の選択と検証は [UI設計ガイドライン](UI_DESIGN_GUIDELINES.md#共通部品の選択と保守) に従う。
+
+| 種類と用途 | 現行の使用例 | React移行時の対応例 |
+|---|---|---|
+| アイコンボタンで通知をコピーする | `button#operation-toast-copy` | `<IconButton icon="copy" label={copyLabel} disabled={!canCopy} onClick={copy} />`。翻訳済みの名前を必須とする。 |
+| ツールチップで設定のショートカットを補足する | `#settings-view-toggle[data-tooltip]` | `IconButton` に `tooltip={settingsHint}` を渡す。表示は共通の `Tooltip` が担い、操作名はボタンに残す。 |
+| 確認ダイアログでセッション削除を確認する | `dialog#session-delete-dialog` | `ConfirmationDialog` に見出し、説明、確定と取消の処理を渡す。削除は確定時だけ実行する。 |
+
 Electron/Chromium GUIは標準HTML要素の意味、キーボード操作、フォーカス、フォーム送信、アクセシビリティを維持し、その表示はAtaraxiaの共通コントロールクラスとCSSで定義する。コントロールの既定外観は要素と名前付きクラスの組で指定する。`button.ui-button`、`input.ui-input`、`select.ui-select`、`textarea.ui-textarea`、`dialog.ui-dialog`、`fieldset.ui-group`を共通カタログの基本要素とし、アイコン、主操作、破壊的操作、チェック、ラジオ、範囲入力、開閉部品など意味のある差は専用クラスまたは要素属性で表す。状態表示は`span.ui-status-indicator`など状態専用要素を使い、色だけで意味を表さず、文字またはアクセシビリティ情報も提供する。
 
 パネル、グループ、ダイアログ、ワークフロー詳細の角丸は `--panel-radius` を共有する。ボタン、検索入力の外枠、通常入力、選択欄、サイドバー行は `--control-radius` を共有する。画面固有の配置で角丸を上書きしない。円形の状態表示、スライダー、ツールチップなど形状に意味がある要素は専用の共有規則を使う。
@@ -650,6 +662,8 @@ Ataraxia のソースコードは MIT ライセンスである。任意の外部
 ### 開発要求の適用手順
 
 以下は要求に対する実装・検証時の手順を定める。具体的な手段は変更範囲と測定結果に応じて選ぶ。
+
+表示基盤の移行では、[要求と機能仕様の対応](#要求と機能仕様の対応)から対象の操作を特定する。同一の合成入力で移行前後の表示、選択、フォーカス、保存結果、拒否時の状態を比較する。環境ごとに利用可能な操作と検証結果を区別し、未確認の操作は完了の根拠に含めない。操作契約や画面構成が変わる場合は、対応する仕様、操作台帳、テストを同じ変更で更新する。
 
 | 要求 | 適用手順 |
 |---|---|
@@ -1012,6 +1026,8 @@ GUI、CLI、共有実行基盤のProject Storeは、プロジェクト設定の�
 アーカイブ済みセッションは通常のプロジェクト配下のセッション一覧と最近一覧から除外する。プロジェクト操作メニューから専用ダイアログを明示的に開いたときだけ、該当プロジェクトのアーカイブ済みセッションを参照できる。ダイアログ内からセッションを開き、セッション操作から復元できる。アーカイブと復元では会話・タスク・成果物を削除せず、更新時刻を活動日時として変更しない。 セッションは`unread`をJSON booleanとして保存できる。メニューから手動で未読・既読を切り替え、未読行は印とアクセシブル名で識別する。最近一覧ではピン留め群の中および通常群の中で未読を先に並べ、通常の未読セッションは件数上限の対象外とする。開いたセッションは既読へ戻す。未読状態の変更・既読化では`updated_at`と最終依頼時刻を変更しない。旧データで省略された値は`false`として扱い、不正型は一覧から拒否する。
 
 ## GUIの表示と検証
+
+プロジェクトがない初回起動では、会話領域に利用案内を表示する。モデル接続設定への移動、明示操作による既存の接続プロファイルの確認、プロジェクトとセッションの選択、依頼欄への移動を順に案内する。接続確認の失敗時は設定や下書きを変更しない。案内は閉じて通常操作を続けられ、サイドバーから再表示できる。接続設定変更後は確認結果を未確認へ戻す。依頼は自動送信しない。
 
 ### Electron画面の設定・メニュー
 

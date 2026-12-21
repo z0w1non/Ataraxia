@@ -2,8 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { indexActiveLegacyTestDeclarations } from '../legacy-test-crosswalk.js';
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
+
+test('重要境界の対応表は実行可能な検査名を参照する', async () => {
+  const doc = await read('docs/TEST_BOUNDARY_COVERAGE.md');
+  const rows = [...doc.matchAll(/^\| ([^|]+) \| `([^`]+\.test\.js)` \| `([^`]+)` \|$/gmu)];
+  for (const boundary of ['正常', 'パス逸脱', 'コマンド拒否', '不正応答', '保存失敗', '取消', 'GUI・CLI共通']) {
+    assert.ok(rows.some(([, label]) => label.startsWith(boundary)), boundary);
+  }
+  const indexes = new Map();
+  for (const [, label, file, title] of rows) {
+    assert.match(file, /^tests-node\/(?:application|domain|electron|platform|projects)\//u);
+    if (!indexes.has(file)) indexes.set(file, indexActiveLegacyTestDeclarations(await read(file)));
+    assert.ok(indexes.get(file).has(title), `${label} ${file} ${title}`);
+  }
+});
 
 test('検証段階の案内は必須コマンドと失敗時の境界を保持する', async () => {
   const guide = await read('tests-node/EVIDENCE_RETENTION.md');

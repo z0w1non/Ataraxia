@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { cpus } from 'node:os';
 import { lstat, mkdir, realpath, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -7,6 +8,48 @@ const metricNames = ['elapsed_ms', 'tool_calls', 'output_bytes', 'retries', 'mea
 const usageSources = new Set(['goal_tokens', 'account_quota']);
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const isLabel = (value) => typeof value === 'string' && /^[a-z\d][a-z\d._:-]{0,119}$/iu.test(value);
+
+// プロセス名や入力本文を収集せず、OS全体のCPU累積値だけを取得する。
+export function captureSystemLoadSnapshot(cpusToRead = cpus()) {
+  if (!Array.isArray(cpusToRead) || !cpusToRead.length) return null;
+  let idle = 0, total = 0;
+  for (const cpu of cpusToRead) {
+    const times = cpu?.times;
+    if (!times || !Number.isSafeInteger(times.idle) || times.idle < 0
+        || Object.values(times).some((value) => !Number.isSafeInteger(value) || value < 0)) return null;
+    idle += times.idle;
+    total += Object.values(times).reduce((sum, value) => sum + value, 0);
+  }
+  return Number.isSafeInteger(idle) && Number.isSafeInteger(total) && idle <= total
+    ? { cpu_count: cpusToRead.length, idle, total } : null;
+}
+
+export function summarizeSystemLoadSnapshots(snapshots) {
+  const samples = ['before_start', 'work_start', 'work_end', 'after_end'].map((key) => snapshots?.[key]);
+  const valid = (sample) => sample && Number.isSafeInteger(sample.cpu_count) && sample.cpu_count > 0
+    && Number.isSafeInteger(sample.idle) && sample.idle >= 0 && Number.isSafeInteger(sample.total) && sample.total >= sample.idle;
+  if (samples.some((sample) => !valid(sample) || sample.cpu_count !== samples[0]?.cpu_count)) return null;
+  const fractions = [];
+  for (let index = 1; index < samples.length; index++) {
+    const total = samples[index].total - samples[index - 1].total;
+    const idle = samples[index].idle - samples[index - 1].idle;
+    if (total <= 0 || idle < 0 || idle > total) return null;
+    fractions.push((total - idle) / total);
+  }
+  return { before: fractions[0], during: fractions[1], after: fractions[2] };
+}
+
+// 公式応答の共有Codex枠から比較に必要な数値だけを取り出す。
+export function extractCodexQuotaSnapshot(response) {
+  if (!response || typeof response !== 'object') return null;
+  const limits = Object.hasOwn(response, 'rateLimitsByLimitId')
+    ? response.rateLimitsByLimitId?.codex : response.rateLimits;
+  const primary = limits?.primary;
+  if (limits?.limitId !== 'codex' || !primary || !isNumber(primary.usedPercent) || primary.usedPercent > 100
+      || !Number.isSafeInteger(primary.windowDurationMins) || primary.windowDurationMins <= 0
+      || !Number.isSafeInteger(primary.resetsAt) || primary.resetsAt <= 0) return null;
+  return { used_percent: primary.usedPercent, window_minutes: primary.windowDurationMins, resets_at: primary.resetsAt };
+}
 
 // 利用枠はアカウント共有の期間集計として扱い、個別作業への帰属は行わない。
 export function measureAccountQuotaChange(before, after) {
@@ -21,13 +64,17 @@ export function measureAccountQuotaChange(before, after) {
 }
 
 // 作業側が観測した数値イベントだけを受け付ける。本文やコマンドは記録しない。
-export function summarizeDevelopmentWorkEvents({ case_id, conditions, events }) {
+export function summarizeDevelopmentWorkEvents({ case_id, conditions, events, system_load_snapshots }) {
   if (!isLabel(case_id) || !isLabel(conditions) || !Array.isArray(events) || events.length < 2) {
     throw new TypeError('作業イベントの識別子または件数が不正です。');
   }
+  const measuredLoad = system_load_snapshots === undefined ? undefined : summarizeSystemLoadSnapshots(system_load_snapshots);
+  if (measuredLoad === null) throw new TypeError('全体負荷の累積観測が不足または不正です。');
   const fields = {
     start: ['type', 'at_ms', 'goal', 'quota'], finish: ['type', 'at_ms', 'goal', 'quota'],
     tool: ['type', 'at_ms', 'output_bytes'], retry: ['type', 'at_ms'], check: ['type', 'at_ms', 'id', 'passed'],
+    'model-usage': ['type', 'at_ms', 'id', 'input_tokens', 'generated_tokens'],
+    load: ['type', 'at_ms', 'phase', 'busy_fraction'],
   };
   const ownFields = (value, allowed) => value && typeof value === 'object' && !Array.isArray(value)
     && Object.keys(value).every((key) => allowed.includes(key));
@@ -39,6 +86,11 @@ export function summarizeDevelopmentWorkEvents({ case_id, conditions, events }) 
     && integer(quota.window_minutes) && quota.window_minutes > 0 && integer(quota.resets_at) && quota.resets_at > 0;
   let previous = -1, tools = 0, bytes = 0, bytesKnown = true, retries = 0;
   const checks = new Map(), attempts = new Map();
+  const modelCalls = new Set();
+  const load = {};
+  const loadPhases = ['before', 'during', 'after'];
+  let lastLoadPhase = -1;
+  const modelTokens = { measured_input_tokens: 0, measured_generated_tokens: 0 };
   for (const [index, event] of events.entries()) {
     if (!event || !Object.hasOwn(fields, event.type) || !ownFields(event, fields[event.type])
         || !integer(event.at_ms) || event.at_ms < previous
@@ -50,6 +102,26 @@ export function summarizeDevelopmentWorkEvents({ case_id, conditions, events }) 
       tools++;
       if (event.output_bytes == null) bytesKnown = false;
       else bytes += event.output_bytes;
+    } else if (event.type === 'model-usage') {
+      if (!isLabel(event.id) || modelCalls.has(event.id)
+          || [event.input_tokens, event.generated_tokens].some((value) => value != null && !integer(value))) {
+        throw new TypeError('モデル使用量の識別子または値が不正です。');
+      }
+      modelCalls.add(event.id);
+      for (const [metric, field] of [['measured_input_tokens', 'input_tokens'], ['measured_generated_tokens', 'generated_tokens']]) {
+        if (event[field] == null) modelTokens[metric] = null;
+        else if (modelTokens[metric] !== null) {
+          modelTokens[metric] += event[field];
+          if (!integer(modelTokens[metric])) throw new TypeError('モデル使用量の合計が上限を超えています。');
+        }
+      }
+    } else if (event.type === 'load') {
+      const phase = loadPhases.indexOf(event.phase);
+      if (phase <= lastLoadPhase || !isNumber(event.busy_fraction) || event.busy_fraction > 1) {
+        throw new TypeError('負荷観測の段階または値が不正です。');
+      }
+      lastLoadPhase = phase;
+      load[event.phase] = event.busy_fraction;
     } else if (event.type === 'retry') retries++;
     else if (event.type === 'check') {
       if (!isLabel(event.id) || typeof event.passed !== 'boolean') throw new TypeError('検証イベントが不正です。');
@@ -58,10 +130,13 @@ export function summarizeDevelopmentWorkEvents({ case_id, conditions, events }) 
     }
   }
   const start = events[0], finish = events.at(-1);
+  if (measuredLoad && Object.keys(load).length) throw new TypeError('負荷の観測方法を混在できません。');
   const usage = start.goal && finish.goal && start.goal.scope === finish.goal.scope && finish.goal.tokens >= start.goal.tokens
     ? { source: 'goal_tokens', value: finish.goal.tokens - start.goal.tokens } : null;
   return { record: { case_id, conditions, checks: Object.fromEntries(checks),
-    metrics: { elapsed_ms: finish.at_ms - start.at_ms, tool_calls: tools, output_bytes: bytesKnown ? bytes : null, retries },
+    ...(measuredLoad ? { load: measuredLoad } : Object.keys(load).length ? { load } : {}),
+    metrics: { elapsed_ms: finish.at_ms - start.at_ms, tool_calls: tools, output_bytes: bytesKnown ? bytes : null, retries,
+      ...(modelCalls.size ? modelTokens : {}) },
     usage }, quota: measureAccountQuotaChange(start.quota, finish.quota), check_attempts: Object.fromEntries(attempts) };
 }
 
@@ -110,6 +185,11 @@ function indexRecords(records) {
     }
     if (!record.metrics || metricNames.some((key) => record.metrics[key] != null && !isNumber(record.metrics[key]))) {
       throw new TypeError('測定値が不正です。');
+    }
+    if (record.load !== undefined && (!record.load || typeof record.load !== 'object' || Array.isArray(record.load)
+        || Object.keys(record.load).some((key) => !['before', 'during', 'after'].includes(key)
+          || (record.load[key] != null && (!isNumber(record.load[key]) || record.load[key] > 1))))) {
+      throw new TypeError('負荷観測が不正です。');
     }
     if (record.usage != null && (!usageSources.has(record.usage.source) || !isNumber(record.usage.value)
         || (record.usage.source === 'account_quota' && record.usage.value > 100))) {
@@ -194,8 +274,66 @@ export function compareDevelopmentWorkTrials({ baseline_trials, candidate_trials
   return { status: 'comparable', cases };
 }
 
+// 全体負荷には測定自身の処理も含まれ、外部処理への帰属はできない。
+function assessWorkloadTiming(records) {
+  const result = (status, reason) => ({ status, reason, scope: 'whole-system-including-work', external_attribution: 'unavailable' });
+  if (!records.length || records.some((record) => ['before', 'during', 'after']
+    .some((phase) => record.load?.[phase] == null))) return result('hold', 'missing_load');
+  const values = records.flatMap((record) => Object.values(record.load));
+  if (values.some((value) => value > 0.85)) return result('hold', 'high_load');
+  const ambient = records.flatMap((record) => [record.load.before, record.load.after]);
+  if (Math.max(...ambient) - Math.min(...ambient) > 0.25) return result('hold', 'variable_load');
+  return result('observed', null);
+}
+
+// 現在取得できる公式値は共有範囲のため、個別のCodex節約の承認には使わない。
+export function assessCodexEfficiencyAcceptance({ baseline_trials, candidate_trials }) {
+  if (!Array.isArray(baseline_trials) || !Array.isArray(candidate_trials)) {
+    throw new TypeError('反復測定は試行の配列にしてください。');
+  }
+  const before = baseline_trials.map(indexRecords);
+  const after = candidate_trials.map(indexRecords);
+  const required = ['task-completion', 'detection', 'safety'];
+  if (after.some((trial) => [...trial.values()].some((record) => Object.values(record.checks).some((passed) => !passed)))) {
+    return { status: 'rejected', reasons: ['候補の品質検証に失敗しています。'] };
+  }
+  const reasons = [];
+  if ([...before, ...after].some((trial) => !trial.size || [...trial.values()].some((record) =>
+    required.some((check) => !Object.hasOwn(record.checks, check))))) {
+    reasons.push('完遂・検出・安全性の検証が不足しています。');
+  }
+  const comparison = compareDevelopmentWorkTrials({ baseline_trials, candidate_trials });
+  const timing_evidence = assessWorkloadTiming([...before, ...after].flatMap((trial) => [...trial.values()]));
+  if (comparison.status !== 'comparable') reasons.push('同条件の成功した反復比較が不足しています。');
+  if (comparison.status === 'comparable' && comparison.cases.some(({ metrics }) => !metrics.elapsed_ms)) {
+    reasons.push('実行時間の測定が不足しています。');
+  }
+  if (timing_evidence.status !== 'observed') reasons.push('共有環境の負荷が欠測・高値・変動のため時間差の解釈を保留します。');
+  // 分布が重なる場合は負荷ノイズと区別できないため、改善・悪化を断定しない。
+  const performance = comparison.cases.map(({ case_id, metrics }) => ({ case_id,
+    ...Object.fromEntries(['elapsed_ms', 'tool_calls', 'output_bytes', 'retries'].map((key) => {
+      const value = metrics[key];
+      const status = key === 'elapsed_ms' && timing_evidence.status !== 'observed' ? 'uninterpretable'
+        : !value ? 'unavailable' : value.candidate.min > value.baseline.max ? 'higher'
+        : value.candidate.max < value.baseline.min ? 'lower' : 'overlap';
+      return [key, status];
+    })) }));
+  if (performance.some((item) => item.elapsed_ms === 'higher')) {
+    reasons.push('時間分布が悪化しています。外部負荷の影響は別途確認が必要です。');
+  }
+  if (performance.some((item) => item.retries === 'higher')) reasons.push('再試行数の分布が悪化しています。');
+  if (performance.some((item) => item.retries === 'unavailable')) reasons.push('再試行数の測定が不足しています。');
+  reasons.push('利用量を個別作業へ帰属できません。');
+  return { status: 'hold', reasons, comparison, performance, timing_evidence };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
+    if (process.argv.length === 3 && process.argv[2] === '--cpu-snapshot') {
+      const snapshot = captureSystemLoadSnapshot();
+      process.stdout.write(JSON.stringify(snapshot) + '\n');
+      if (!snapshot) process.exitCode = 2;
+    } else {
     let input = '';
     for await (const chunk of process.stdin) {
       input += chunk.toString('utf8');
@@ -203,15 +341,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     }
     const data = JSON.parse(input);
     const args = process.argv.slice(2);
-    if (args.length > 1 || (args.length && !['--events', '--record'].includes(args[0]))) {
-      throw new TypeError('指定できる引数は --events または --record です。');
+    if (args.length > 1 || (args.length && !['--events', '--record', '--acceptance', '--load-snapshots'].includes(args[0]))) {
+      throw new TypeError('指定できる引数は --events、--record、--acceptance、--load-snapshots、--cpu-snapshot です。');
     }
-    const result = args[0] === '--record' ? await saveDevelopmentWorkReport(fileURLToPath(new URL('../', import.meta.url)), data)
+    const result = args[0] === '--load-snapshots' ? summarizeSystemLoadSnapshots(data)
+      : args[0] === '--record' ? await saveDevelopmentWorkReport(fileURLToPath(new URL('../', import.meta.url)), data)
       : args[0] === '--events' ? summarizeDevelopmentWorkEvents(data)
+      : args[0] === '--acceptance' ? assessCodexEfficiencyAcceptance(data)
       : Object.hasOwn(data, 'baseline_trials') || Object.hasOwn(data, 'candidate_trials')
         ? compareDevelopmentWorkTrials(data) : compareDevelopmentWorkRecords(data);
     process.stdout.write(JSON.stringify(result) + '\n');
-    process.exitCode = args.length || result.status === 'comparable' ? 0 : 2;
+    process.exitCode = args[0] === '--acceptance' || (args[0] === '--load-snapshots' && !result) ? 2
+      : args.length || result.status === 'comparable' ? 0 : 2;
+    }
   } catch (error) {
     process.stderr.write(error.message + '\n');
     process.exitCode = 2;

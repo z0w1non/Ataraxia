@@ -19,7 +19,7 @@ export function parsePlanProgress(markdown) {
   const rows = table.slice(2);
   if (!rows.length) throw new Error('計画の作業単位がありません。');
   for (const row of rows) {
-    const match = row.match(/^\|\s*(DEV-\d{3})\s+([^|]+)\|\s*([^|]+)\|\s*([^|]+)\|\s*$/);
+    const match = row.match(/^\|\s*(DEV-\d{3,})\s+([^|]+)\|\s*([^|]+)\|\s*([^|]+)\|\s*$/);
     if (!match) throw new Error('計画行の形式または根拠が不正です。');
     const [, id, title, rawState, evidence] = match;
     const state = rawState.trim();
@@ -78,7 +78,7 @@ export function parseProgressArguments(args) {
       options.limit = Number(value);
     } else if (arg === '--item' && options.limit === undefined) {
       const id = args[++index];
-      if (!/^DEV-\d{3}$/u.test(id ?? '') || options.ids?.includes(id)) throw new TypeError('--item のIDが不正または重複しています。');
+      if (!/^DEV-\d{3,}$/u.test(id ?? '') || options.ids?.includes(id)) throw new TypeError('--item のIDが不正または重複しています。');
       (options.ids ??= []).push(id);
     } else throw new TypeError('未対応または重複した進捗引数です。');
   }

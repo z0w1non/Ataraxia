@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessCrosswalkExecution, recordTestExecution } from './crosswalk-execution-audit.js';
+import { assessCrosswalkExecution, recordTestExecution, mergeCrosswalkExecutionRecords } from './crosswalk-execution-audit.js';
+
+test('分割した台帳証拠はすべて集約し重複と欠測を成功にしない', () => {
+  const key = JSON.stringify(['tests-node/a.test.js', 'one']);
+  const lines = [JSON.stringify([[key, 'passed']]), JSON.stringify([[key, 'passed']])];
+  assert.equal(mergeCrosswalkExecutionRecords(lines).get(key), 'ambiguous');
+  assert.throws(() => mergeCrosswalkExecutionRecords([]), /missing/u);
+});
 
 test('台帳実行監査はファイルとタイトルを組み合わせて成功・skip・未観測を区別する', () => {
   const records = new Map();

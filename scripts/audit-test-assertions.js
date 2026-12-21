@@ -1,10 +1,31 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // ソース文字列を保持することの多い識別子を候補抽出に使う。型や重複は別途確認する。
 const sourceIdentifier = /\b(?:source|sources|html|css|markup|script|contents|stylesheet|rendererSource|mainSource|moduleSource|main|renderer|styles|ui|flow|probe)\b/iu;
+
+// 同一関数の断片検査を候補として列挙し、実行条件は別途確認する。
+export function inventoryRepeatedFlowFragments(file, source) {
+  const groups = new Map();
+  for (const block of source.split(/\n(?=test\()/u)) {
+    const targets = [...block.matchAll(/const flow = (\w+)\.toString\(\)/gu)];
+    if (targets.length !== 1) continue;
+    const target = targets[0][1];
+    const offset = source.indexOf(block);
+    for (const loop of block.matchAll(/for \(const fragment of \[([\s\S]*?)\]\)\s*(?:\{\s*)?assert\.ok\(flow\.includes\(fragment\)/gu)) {
+      const line = source.slice(0, offset + loop.index).split('\n').length;
+      for (const literal of loop[1].matchAll(/'[^'\\\n]*'|"[^"\\\n]*"/gu)) {
+        const key = JSON.stringify([target, literal[0]]);
+        const group = groups.get(key) ?? { file, target, literal: literal[0], lines: [] };
+        if (!group.lines.includes(line)) group.lines.push(line);
+        groups.set(key, group);
+      }
+    }
+  }
+  return [...groups.values()].filter(({ lines }) => lines.length > 1);
+}
 
 // 行単位の候補を列挙する。削除の可否は実行経路と検出対象を確認して判断する。
 export function inventorySourceAssertions(file, source) {
@@ -73,26 +94,74 @@ export function groupSameFileAssertionCandidates(entries) {
 
 async function scan(directory) {
   const entries = await readdir(path.join(root, directory), { withFileTypes: true });
-  const result = { single: [], multiline: [] };
+  const result = { single: [], multiline: [], repeatedFlow: [] };
   for (const entry of entries) {
     const file = directory + '/' + entry.name;
     if (entry.isDirectory()) {
       const nested = await scan(file);
-      result.single.push(...nested.single); result.multiline.push(...nested.multiline);
+      result.single.push(...nested.single); result.multiline.push(...nested.multiline); result.repeatedFlow.push(...nested.repeatedFlow);
     }
     else if (entry.isFile() && file.endsWith('.test.js')) {
       const source = await readFile(path.join(root, file), 'utf8');
       result.single.push(...inventorySourceAssertions(file, source));
       result.multiline.push(...inventoryMultilineSourceAssertions(file, source));
+      result.repeatedFlow.push(...inventoryRepeatedFlowFragments(file, source));
     }
   }
   return result;
 }
 
+// 指定したテストだけを行順に確認する。表記一致は候補として返す。
+export async function reviewAssertionFile(file, { offset = 0, limit = 40, read } = {}) {
+  if (typeof file !== 'string' || !/^tests-node\/(?:[\w-]+\/)*[\w.-]+\.test\.js$/u.test(file)
+      || file.split('/').some((part) => part === '.' || part === '..')
+      || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+    throw new TypeError('テストのパスまたは取得範囲が不正です。');
+  }
+  let source;
+  if (read) source = await read(file);
+  else {
+    const target = await realpath(path.join(root, file));
+    if (path.relative(path.resolve(root, file), target) !== '') throw new Error('テストの実パスが対象外です。');
+    const info = await stat(target);
+    if (!info.isFile() || info.size > 2 * 1024 * 1024) throw new Error('テストの読取上限を超えています。');
+    source = await readFile(target, 'utf8');
+  }
+  if (typeof source !== 'string') throw new TypeError('テストを読み取れません。');
+  const single = inventorySourceAssertions(file, source);
+  const multiline = inventoryMultilineSourceAssertions(file, source);
+  const entries = [...single, ...multiline].sort((a, b) => a.line - b.line);
+  const groups = groupSameFileAssertionCandidates(entries);
+  const page = entries.slice(offset, offset + limit).map(({ line, kind, assertion, complete = true }) => ({
+    line, kind, complete, assertion: assertion.slice(0, 1024), truncated: assertion.length > 1024,
+  }));
+  const next = offset + page.length;
+  return { file, total: entries.length, next_offset: next < entries.length ? next : null, entries: page,
+    same_file_groups: groups.slice(0, 200), omitted_groups: Math.max(0, groups.length - 200) };
+}
+
+function parseAuditArguments(args) {
+  const options = {};
+  for (let index = 0; index < args.length; index++) {
+    const flag = args[index];
+    if (flag === '--details' && !options.details) { options.details = true; continue; }
+    const key = { '--file': 'file', '--offset': 'offset', '--limit': 'limit' }[flag];
+    const value = args[++index];
+    if (!key || Object.hasOwn(options, key) || !value || (key !== 'file' && !/^\d+$/u.test(value))) {
+      throw new TypeError('引数は --details または --file と --offset、--limit です。');
+    }
+    options[key] = key === 'file' ? value : Number(value);
+  }
+  if (!options.file && (options.offset !== undefined || options.limit !== undefined)) throw new TypeError('範囲指定には --file が必要です。');
+  return options;
+}
+
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
-  const args = process.argv.slice(2);
-  if (args.some((arg) => arg !== '--details')) throw new TypeError('指定できる引数は --details です。');
-  const { single: entries, multiline } = await scan('tests-node');
+  const options = parseAuditArguments(process.argv.slice(2));
+  if (options.file) {
+    process.stdout.write(JSON.stringify(await reviewAssertionFile(options.file, options)) + '\n');
+  } else {
+  const { single: entries, multiline, repeatedFlow } = await scan('tests-node');
   const counts = {};
   const groups = new Map();
   for (const entry of entries) {
@@ -111,7 +180,9 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   process.stdout.write(JSON.stringify({ candidates: entries.length, counts, duplicate_groups: duplicates.length,
     multiline: { candidates: multiline.length, counts: multilineCounts, incomplete: multiline.filter((entry) => !entry.complete).length,
       duplicate_groups: multilineGroups.length }, same_file_duplicate_groups: sameFileGroups.length,
-    review_required: true, ...(args.includes('--details') ? { duplicate_locations: duplicates.slice(0, 50),
+    repeated_flow_candidates: repeatedFlow.length,
+    review_required: true, ...(options.details ? { repeated_flow_locations: repeatedFlow.slice(0, 50), duplicate_locations: duplicates.slice(0, 50),
       multiline_duplicate_locations: multilineGroups.slice(0, 50), same_file_duplicate_locations: sameFileGroups.slice(0, 50),
       multiline_locations: multiline.slice(0, 50).map(({ file, line, kind, complete }) => ({ file, line, kind, complete })) } : {}) }) + '\n');
+  }
 }

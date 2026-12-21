@@ -15,6 +15,17 @@ test('識別子を正本へ解決し一致行と見出しを限定して返す',
   assert.equal(result[1].matches[0].heading, '### POL-001 配置');
 });
 
+test('拡張桁の識別子を取得と証拠照合で完全一致させる', async () => {
+  const document = '| DEV-1000 | 計画 |\n| DEV-10000 | 別 |';
+  const migration = '### MIG-100 移行';
+  const results = await findDevelopmentContext({ ids: ['DEV-1000', 'MIG-100'],
+    fullLines: true, read: async (file) => file.includes('REDESIGN') ? migration : document });
+  assert.deepEqual(results.map(({ total }) => total), [1, 1]);
+  const documents = new Map([['docs/DEVELOPMENT_PLAN.md', document], ['docs/ARCHITECTURE_REDESIGN.md', migration]]);
+  assert.equal(compareContextEvidence(documents, ['DEV-1000', 'MIG-100'], results).complete, true);
+  await assert.rejects(findDevelopmentContext({ ids: ['DEV-01'], read: async () => document }));
+});
+
 test('明示した資料の検索と行範囲は上限を設け危険なパスを拒否する', async () => {
   const read = async () => '# 見出し\n対象一\n対象二\n対象三';
   const [result] = await findDevelopmentContext({ files: ['docs/example.md'], query: '対象', limit: 2, read });
@@ -52,6 +63,24 @@ test('指定した識別子の長い条件は明示操作で取得し上限超�
   assert.throws(() => parseContextArguments(['--id', 'DEV-123', '--full-lines', '--full-lines']));
 });
 
+test('長い計画行の指定範囲だけを取得し続きと欠落を明示する', async () => {
+  const options = parseContextArguments(['--file', 'docs/example.md', '--lines', '2:2', '--characters', '3:7']);
+  const [result] = await findDevelopmentContext({ ...options, read: async () => '# 見出し\nabcdefghij' });
+  assert.deepEqual(result.matches[0].character_range, { start: 3, end: 7, total: 10, next: 7 });
+  assert.equal(result.matches[0].text, 'defg');
+  assert.equal(result.matches[0].truncated, true);
+  const [last] = await findDevelopmentContext({ ...options, characters: [7, 30], read: async () => '# 見出し\nabcdefghij' });
+  assert.deepEqual(last.matches[0].character_range, { start: 7, end: 10, total: 10, next: null });
+  assert.equal(last.matches[0].text, 'hij');
+  for (const args of [
+    ['--id', 'DEV-120', '--characters', '0:3'],
+    ['--file', 'docs/example.md', '--lines', '2:3', '--characters', '0:3'],
+    ['--file', 'docs/example.md', '--lines', '2:2', '--characters', '3:3'],
+    ['--file', 'docs/example.md', '--lines', '2:2', '--characters', '0:4097'],
+    ['--file', '../projects/private.md', '--lines', '2:2', '--characters', '0:3'],
+  ]) assert.throws(() => parseContextArguments(args));
+});
+
 test('資料取得の比較は欠落・切り詰め・誤った行を成功扱いしない', () => {
   const documents = new Map([['docs/DEVELOPMENT_PLAN.md', '# 計画\n| DEV-123 | 条件 |\n| DEV-1234 | 別 |']]);
   const result = { id: 'DEV-123', file: 'docs/DEVELOPMENT_PLAN.md', total: 1, omitted: 0,
@@ -79,6 +108,13 @@ test('資料取得の比較は実際の正本と照合し利用量を未計測�
   assert.ok(report.samples[0].baseline_bytes > report.samples[0].selection_bytes);
   assert.equal(report.codex_usage, 'unavailable');
   assert.equal(report.task_completion, 'unmeasured');
+});
+
+test('短い資料取得の測定はミリ秒未満の差を保持する', async () => {
+  let time = 0;
+  const report = await evaluateDevelopmentContext(['REQ-014'], 1, { now: () => (time += 0.1234) });
+  assert.equal(report.samples[0].baseline_ms, 0.123);
+  assert.equal(report.samples[0].selection_ms, 0.123);
 });
 
 test('同じ資料の複数識別子は一回の取得内容を共有し呼出しを越えて再利用しない', async () => {

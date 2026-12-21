@@ -1,7 +1,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { developmentContextDocuments, findDevelopmentContext } from './find-development-context.js';
+import { developmentContextDocuments, findDevelopmentContext, isDevelopmentContextId } from './find-development-context.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export function compareContextEvidence(documents, ids, results) {
   if (!(documents instanceof Map) || !Array.isArray(ids) || !ids.length
       || new Set(ids).size !== ids.length || !Array.isArray(results)
-      || ids.some((id) => typeof id !== 'string' || !/^(?:(?:REQ|POL|KNW|DEV)-\d{3}|MIG-\d{2})$/u.test(id))) {
+      || ids.some((id) => !isDevelopmentContextId(id))) {
     throw new TypeError('比較対象の識別子または資料が不正です。');
   }
   const cases = ids.map((id) => {
@@ -29,8 +29,14 @@ export function compareContextEvidence(documents, ids, results) {
   return { complete: results.length === ids.length && cases.every((entry) => entry.complete), cases };
 }
 
-export async function evaluateDevelopmentContext(ids, rounds = 3) {
+export async function evaluateDevelopmentContext(ids, rounds = 3, { now = () => performance.now() } = {}) {
   if (!Number.isSafeInteger(rounds) || rounds < 1 || rounds > 5) throw new TypeError('反復数が不正です。');
+  if (typeof now !== 'function') throw new TypeError('測定時計が不正です。');
+  const elapsed = (start) => {
+    const duration = now() - start;
+    if (!Number.isFinite(duration) || duration < 0) throw new Error('測定時計が単調ではありません。');
+    return Number(duration.toFixed(3));
+  };
   // 識別子の検証と読取範囲の制限は既存の取得器に委ねる。
   await findDevelopmentContext({ ids, fullLines: true, limit: 50 });
   const files = [...new Set(ids.map((id) => developmentContextDocuments[id.split('-')[0]]))];
@@ -38,7 +44,7 @@ export async function evaluateDevelopmentContext(ids, rounds = 3) {
   for (let round = 0; round < rounds; round++) {
     let documents, selected, baselineMs, selectionMs;
     const baseline = async () => {
-      const start = performance.now();
+      const start = now();
       documents = new Map();
       for (const file of files) {
         const target = await realpath(path.join(root, file));
@@ -47,17 +53,17 @@ export async function evaluateDevelopmentContext(ids, rounds = 3) {
         if (!info.isFile() || info.size > 2 * 1024 * 1024) throw new Error('比較資料が読取上限を超えています。');
         documents.set(file, await readFile(target, 'utf8'));
       }
-      baselineMs = performance.now() - start;
+      baselineMs = elapsed(start);
     };
     const selection = async () => {
-      const start = performance.now();
+      const start = now();
       selected = await findDevelopmentContext({ ids, fullLines: true, limit: 50 });
-      selectionMs = performance.now() - start;
+      selectionMs = elapsed(start);
     };
     if (round % 2 === 0) { await baseline(); await selection(); }
     else { await selection(); await baseline(); }
     const evidence = compareContextEvidence(documents, ids, selected);
-    samples.push({ baseline_ms: Math.round(baselineMs), selection_ms: Math.round(selectionMs),
+    samples.push({ baseline_ms: baselineMs, selection_ms: selectionMs,
       baseline_bytes: [...documents.values()].reduce((sum, text) => sum + Buffer.byteLength(text), 0),
       selection_bytes: Buffer.byteLength(selected.map((entry) => JSON.stringify(entry) + '\n').join('')),
       evidence });

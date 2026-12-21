@@ -21,6 +21,7 @@ export function createWorkspaceIndexManagement({ getTask, resolveWorkspace, read
     if (settings?.reference_enabled === false) return null;
     const limits = getWorkspaceReferenceLimits(settings ?? {});
     const task = await getTask(projectName, sessionId);
+    signal?.throwIfAborted();
     const root = await resolveWorkspace({ projectName, sessionId, task });
     signal?.throwIfAborted();
     const sources = await readFiles(root, { maxFileBytes: limits.maximumFileBytes, maxTotalBytes: limits.maximumTotalBytes,
@@ -48,7 +49,9 @@ export function createWorkspaceIndexManagement({ getTask, resolveWorkspace, read
       if (!prepared) throw new Error('Workspace reference search is disabled.');
       await index.rebuild(prepared.request, { signal: controller.signal });
       controller.signal.throwIfAborted();
-      return await index.getStatus(prepared.request);
+      const status = await index.getStatus(prepared.request);
+      controller.signal.throwIfAborted();
+      return status;
     } finally { if (active.get(key)?.controller === controller) active.delete(key); finish(); }
   }
   function cancel(identity) {

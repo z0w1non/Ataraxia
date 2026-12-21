@@ -59,6 +59,7 @@ export function createWorkspaceReferenceIndexApplication({ store, hashText, onBu
     signal?.throwIfAborted();
     const key = { projectName, sessionId };
     const previous = await store.read(key);
+    signal?.throwIfAborted();
     const compatible = previous?.version === version && previous.workspace_id === workspaceId
       && previous.maximum_chunk_characters === maximumChunkCharacters && Array.isArray(previous.files);
     const oldFiles = new Map(compatible ? previous.files.map((entry) => [entry?.path, entry]) : []);
@@ -78,7 +79,7 @@ export function createWorkspaceReferenceIndexApplication({ store, hashText, onBu
     }
     const next = { version, workspace_id: workspaceId, maximum_chunk_characters: maximumChunkCharacters, files: entries };
     signal?.throwIfAborted();
-    if (force || !compatible || JSON.stringify(previous) !== JSON.stringify(next)) await store.write(key, next);
+    if (force || !compatible || JSON.stringify(previous) !== JSON.stringify(next)) await store.write(key, next, { signal });
     signal?.throwIfAborted();
     return chunks;
   }

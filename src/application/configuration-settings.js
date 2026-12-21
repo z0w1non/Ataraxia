@@ -96,6 +96,10 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
   function update(transform) { return enqueueUpdate(transform); }
   return Object.freeze({
     get() { return clone(typeof readCurrent === 'function' ? readCurrent() : current); },
+    getDefault(path) {
+      if (typeof path !== 'string' || !schema.has(path)) throw new TypeError('Configuration path is unsupported.');
+      return clone(schema.get(path));
+    },
     update,
     async renameProjectReference(oldName, newName) {
       if (![oldName, newName].every((name) => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(name))) {

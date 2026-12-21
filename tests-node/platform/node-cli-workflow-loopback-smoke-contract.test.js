@@ -28,8 +28,11 @@ test('Node CLI Workflow loopback smoke is isolated, bounded, and repeated in pla
   assert.match(smoke, /requestRetained/u, 'failure fixture must prove the retryable request remains saved');
   assert.match(smoke, /explicitAttachmentWorkflow/u, 'loopback smoke must execute explicit attachments through the composed Node runtime');
   assert.match(smoke, /config\.json/u, 'loopback runtime fixture must use the integrated configuration');
-  assert.match(smoke, /workflowSettingsPath/u, 'loopback smoke must own and clean the workflow settings file used by the runtime');
-  assert.match(smoke, /workflowSettingsReloaded/u, 'loopback smoke must change and reload the role limit in one live runtime');
+  assert.match(smoke, /getMaxWorkflowRoles:\s*async\s*\(\)\s*=>\s*maxWorkflowRoles/u,
+    'loopback smoke must inject the role limit into the live runtime');
+  assert.match(smoke, /maxWorkflowRoles\s*=\s*1[\s\S]*maxWorkflowRoles\s*=\s*2/u,
+    'loopback smoke must change the role limit before retrying');
+  assert.match(smoke, /workflowSettingsReloaded/u, 'loopback smoke must summarize the role-limit retry');
   assert.match(smoke, /roleLimitApiRequests/u, 'loopback smoke must prove rejection and retry at the changed role limit');
   assert.match(smoke, /attachmentRequestsChecked/u, 'loopback smoke must inspect actual Researcher and Reporter HTTP requests');
   assert.match(smoke, /OPS\/guide\.xhtml/u, 'loopback smoke must audit ePUB section provenance');

@@ -35,6 +35,15 @@ test('統合計画は完了・保留・対象外を区別し対象外を分母�
   assert.equal(result.states['保留'], 1);
 });
 
+test('拡張桁の計画IDを集計と項目指定で保持する', () => {
+  const result = parsePlanProgress(plan('| DEV-1000 作業 | 実施中 | 根拠 |\n| DEV-10000 別 | 完了 | 証拠 |'));
+  const options = parseProgressArguments(['--item', 'DEV-10000']);
+  assert.equal(result.completed, 1);
+  assert.equal(selectPlanWork(result, options)[0].id, 'DEV-10000');
+  assert.throws(() => parseProgressArguments(['--item', 'DEV-01']));
+  assert.throws(() => parsePlanProgress(plan('| DEV-1000 A | 完了 | 証拠 |\n| DEV-1000 B | 実施中 | 根拠 |')));
+});
+
 test('計画の重複・未知状態・根拠なしを拒否し空の分母を百分率にしない', () => {
   for (const rows of [
     '| DEV-001 A | 完了 | 根拠 |\n| DEV-001 B | 実施中 | 根拠 |',

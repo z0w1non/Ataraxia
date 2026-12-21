@@ -13,65 +13,60 @@ import { inspectProjectAccordion, inspectProjectDuplicateRejection, assessProjec
 import { inspectFocusedSettingsSearch } from './gui-smoke-settings-search.js';
 import { inspectSettingsDrawers, assessSettingsDrawerStates } from './gui-smoke-settings-drawers.js';
 import { inspectGuiSettingsNavigation, assessGuiSettingsNavigation } from './gui-smoke-supplemental-operations.js';
+import { waitForGuiDomState, waitForGuiSmokeState } from './gui-smoke-state-wait.js';
+import { installGuiSmokeOperationAudit } from './gui-smoke-operation-audit.js';
 
-async function waitForSmokeWindow() {
-  const deadline = Date.now() + 15000;
-  while (Date.now() < deadline) {
-    if (window.ataraxia && document.querySelector('#settings-view-toggle')
-        && document.querySelector('#project-create-open')) return true;
-    await new Promise((resolve) => setTimeout(resolve, 25));
+async function waitForSmokeWindow(waitForDom) {
+  if (!await waitForDom(() => window.ataraxia && document.querySelector('#settings-view-toggle')
+      && document.querySelector('#project-create-open'), { timeoutMs: 15000, characterData: false })) {
+    throw new Error('GUI検証の画面が準備できませんでした。');
   }
-  throw new Error('GUI検証の画面が準備できませんでした。');
+  return true;
 }
 
-async function createSmokeProject() {
+async function createSmokeProject(waitForState) {
   const projectName = 'HiddenSmoke';
-  const deadline = Date.now() + 8000;
   document.querySelector('#project-create-open').click();
   const input = document.querySelector('#project-name');
   input.value = projectName;
   input.dispatchEvent(new Event('input', { bubbles: true }));
   document.querySelector('#project-create-button').click();
-  while (Date.now() < deadline) {
+  const result = await waitForState(async () => {
     const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
       .find((item) => item.dataset.projectName === projectName);
-    if (row && (await window.ataraxia.projects.list()).includes(projectName)) return { passed: true, projectName };
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+    return row && (await window.ataraxia.projects.list()).includes(projectName);
+  }, Boolean, { timeoutMs: 8000 });
+  if (result.matched) return { passed: true, projectName };
   throw new Error('合成プロジェクトを作成できませんでした。');
 }
 
-async function createSmokeSession(projectName) {
-  const deadline = Date.now() + 8000;
+async function createSmokeSession(projectName, waitForState) {
   const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((item) => item.dataset.projectName === projectName);
   if (!row) throw new Error('合成プロジェクトがありません。');
   const accordion = row.querySelector('[data-project-accordion]');
   if (accordion.getAttribute('aria-expanded') !== 'true') accordion.click();
   row.querySelector('[data-create-session]').click();
-  while (Date.now() < deadline) {
+  const result = await waitForState(async () => {
     const currentRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
       .find((item) => item.dataset.projectName === projectName);
     const selected = currentRow?.querySelector('[data-session-select][aria-pressed="true"]');
     const sessionId = selected?.dataset.sessionId;
-    if (sessionId && !document.querySelector('#conversation-request').disabled
-        && (await window.ataraxia.sessions.list(projectName)).some((session) => session.id === sessionId)) {
-      return { passed: true, sessionId };
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+    return sessionId && !document.querySelector('#conversation-request').disabled
+      && (await window.ataraxia.sessions.list(projectName)).some((session) => session.id === sessionId) ? sessionId : null;
+  }, Boolean, { timeoutMs: 8000 });
+  if (result.matched) return { passed: true, sessionId: result.state };
   throw new Error('合成セッションを選択できませんでした。');
 }
 
-async function submitSmokeConversation(projectName, sessionId, inspect) {
+async function submitSmokeConversation(projectName, sessionId, inspect, waitForState) {
   const request = 'Synthetic GUI conversation request';
   const answer = '合成GUIスモークの最終回答';
   const input = document.querySelector('#conversation-request');
   input.value = request;
   input.dispatchEvent(new Event('input', { bubbles: true }));
   document.querySelector('#conversation-submit').click();
-  const deadline = Date.now() + 20000;
-  while (Date.now() < deadline) {
+  const result = await waitForState(async () => {
     const view = inspect(request, answer);
     if (view.requestRendered && view.answerRendered && view.requestAligned && view.requestTextLeftAligned
         && view.answerAligned && view.ordered && input.value === '') {
@@ -80,9 +75,9 @@ async function submitSmokeConversation(projectName, sessionId, inspect) {
         && entry.response_candidates?.some((candidate) => candidate.response_text?.includes(answer)));
       return { passed };
     }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  return { passed: false };
+    return null;
+  }, Boolean, { timeoutMs: 20000 });
+  return result.matched ? result.state : { passed: false };
 }
 
 export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvidence }) {
@@ -93,18 +88,17 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
   let settingsOpened = false;
   let previousMotion;
   let ready = false;
+  let reviewInstalled = false;
   return {
     async perform(stage, { projectName, sessionId }) {
-      if (!ready) { await call(waitForSmokeWindow); ready = true; }
+      if (!ready) { await call(waitForSmokeWindow, waitForGuiDomState); ready = true; }
       switch (stage) {
         case 'settings-search': {
           await execute(`(async () => {
             document.querySelector('#settings-view-toggle').click();
-            const deadline = Date.now() + 8000;
-            while (document.querySelector('#settings-panel').hidden) {
-              if (Date.now() > deadline) throw new Error('設定画面が開きませんでした。');
-              await new Promise((resolve) => setTimeout(resolve, 25));
-            }
+            const wait = (${waitForGuiDomState.toString()});
+            if (!await wait(() => !document.querySelector('#settings-panel').hidden, { timeoutMs: 8000, characterData: false }))
+              throw new Error('設定画面が開きませんでした。');
             document.querySelector('#settings-tab-display').click();
           })()`);
           settingsOpened = true;
@@ -112,11 +106,9 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
             const motion = document.querySelector('#gui-reduce-motion');
             const previous = motion.checked;
             if (!previous) motion.click();
-            const deadline = Date.now() + 5000;
-            while (document.documentElement.dataset.reduceMotion !== 'true') {
-              if (Date.now() > deadline) throw new Error('動きを減らす設定が反映されませんでした。');
-              await new Promise((resolve) => setTimeout(resolve, 25));
-            }
+            const wait = (${waitForGuiDomState.toString()});
+            if (!await wait(() => document.documentElement.dataset.reduceMotion === 'true', { characterData: false }))
+              throw new Error('動きを減らす設定が反映されませんでした。');
             return previous;
           })()`);
           return { passed: await call(inspectFocusedSettingsSearch) };
@@ -126,11 +118,31 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           return { passed: result.changedAndRendered && result.restoredAndRendered };
         }
         case 'configuration': {
-          const result = await call(inspectApplicationConfiguration);
-          return { passed: result.passed && await verifyConfiguration(window) };
+          if (!reviewInstalled) {
+            await call(installGuiSmokeOperationAudit, { reviewOnly: true });
+            reviewInstalled = true;
+          }
+          let result;
+          try { result = await call(inspectApplicationConfiguration); }
+          catch (error) {
+            const message = typeof error?.message === 'string' ? error.message : '';
+            const reason = message.includes('Synthetic settings operation did not complete.') ? 'configurationWaitTimeout'
+              : message.includes('Synthetic settings control is unavailable:') ? 'configurationControlUnavailable'
+              : message.includes('設定確認の値が一致しません。') ? 'configurationReviewMismatch' : null;
+            const phase = message.match(/\[(review-open|review-cancel|field-save-\d{1,2}|field-restore-\d{1,2}|invalid-identifier-\d{1,2}|invalid-indent|reset|api|parameters)\]/u)?.[1];
+            return { passed: false, failedChecks: ['configurationException', ...(reason ? [reason] : []),
+              ...(phase ? ['configurationWaitPhase-' + phase] : [])] };
+          }
+          const persisted = await verifyConfiguration(window);
+          const checks = { configurationOperations: result.passed, persisted,
+            reviewValues: result.reviewValues, reviewDefaultSelected: result.reviewDefaultSelected,
+            reviewCancelPreserved: result.reviewCancelPreserved, reviewScopeShown: result.reviewScopeShown,
+            reviewSaved: result.reviewSaved, resetCancelledUnchanged: result.resetCancelledUnchanged,
+            apiTypeRejected: result.apiTypeRejected };
+          return { passed: result.passed && persisted, failedChecks: Object.keys(checks).filter((key) => checks[key] !== true) };
         }
         case 'settings-drawers': {
-          const result = await call(inspectSettingsDrawers, assessSettingsDrawerStates);
+          const result = await call(inspectSettingsDrawers, assessSettingsDrawerStates, waitForGuiDomState);
           return { passed: result.settingsDrawersOperated };
         }
         case 'settings-navigation': return { passed: assessGuiSettingsNavigation(await call(inspectGuiSettingsNavigation)) };
@@ -152,14 +164,14 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           await selectTab('model-connection');
           await call(inspectMissingModelSelection);
           return { passed: (await call(inspectModelProfileManagement)).passed };
-        case 'create-project': return call(createSmokeProject);
-        case 'create-session': return call(createSmokeSession, projectName);
+        case 'create-project': return call(createSmokeProject, waitForGuiSmokeState);
+        case 'create-session': return call(createSmokeSession, projectName, waitForGuiSmokeState);
         case 'knowledge-notes': {
           const result = await call(inspectKnowledgeNoteRoundTrip, projectName);
           return { passed: Object.values(result).length > 0 && Object.values(result).every((value) => value === true) };
         }
         case 'project-accordion': return { passed: await call(inspectProjectAccordion) === true };
-        case 'project-duplicate': return { passed: assessProjectDuplicateRejection(await call(inspectProjectDuplicateRejection, projectName)) };
+        case 'project-duplicate': return { passed: assessProjectDuplicateRejection(await call(inspectProjectDuplicateRejection, projectName, waitForGuiSmokeState)) };
         case 'project-rename': {
           const result = await call(inspectProjectRename, projectName, 'HiddenSmokeRenamed'.padEnd(64, 'W'), inspectLongProjectLabel);
           return { passed: result.renameCancelled && result.selectionRetained && result.restored && assessLongProjectLabel(result.labelLayout) };
@@ -169,7 +181,7 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           return { passed: ['renameCollisionRejected', 'cancelFocused', 'cancelPreserved', 'deleted', 'selectionRetained']
             .every((key) => result[key] === true) };
         }
-        case 'conversation-exchange': return call(submitSmokeConversation, projectName, sessionId, inspectConversationExchange);
+        case 'conversation-exchange': return call(submitSmokeConversation, projectName, sessionId, inspectConversationExchange, waitForGuiSmokeState);
         case 'conversation-branch': {
           const sessionTitle = await execute(`window.ataraxia.sessions.list(${JSON.stringify(projectName)})
             .then((sessions) => sessions.find((session) => session.id === ${JSON.stringify(sessionId)})?.title)`);
@@ -190,6 +202,10 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
       }
     },
     async close() {
+      if (reviewInstalled) await execute(`(() => {
+        window.__ataraxiaGuiSmokeReviewObserver?.disconnect();
+        delete window.__ataraxiaGuiSmokeReviewObserver;
+      })()`);
       if (previousMotion !== undefined) await execute(`(() => {
         const motion = document.querySelector('#gui-reduce-motion');
         if (motion.checked !== ${JSON.stringify(previousMotion)}) motion.click();

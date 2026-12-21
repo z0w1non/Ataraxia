@@ -63,6 +63,31 @@ function setup(executeRole, options = {}) {
   return { run, saves, getData: () => structuredClone(data) };
 }
 
+test('セッション保存を通じて確認待ちを復元し回答を次のロールへ渡す', async () => {
+  const calls = [];
+  const { run, getData } = setup(async ({ role, input }) => {
+    calls.push(role.id);
+    assert.deepEqual(input.clarification_answers, [{ id: 'target', value: '合成対象' }]);
+    if (role.id === 'core') return { result: 'plan', role_text: '計画',
+      workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
+    if (role.id === 'reporter') return { result: 'done', role_text: '報告', response_text: '合成回答' };
+    return { result: '調査', role_text: '調査', findings: [] };
+  });
+  const base = { projectName: 'Research', sessionId: 'session-a', request: '調査してください' };
+  const paused = await run({ ...base, clarification: {
+    request_id: 'question-1', questions: [{ id: 'target', question: '対象は何ですか' }],
+  } });
+  assert.equal(paused.pause_reason, 'waiting');
+  assert.equal(getData().state.clarification.status, 'waiting');
+  assert.deepEqual(calls, []);
+  const completed = await run({ ...base, resume: true, clarificationResponse: {
+    request_id: 'question-1', answers: [{ id: 'target', value: '合成対象' }],
+  } });
+  assert.equal(completed.complete, true);
+  assert.equal(getData().state.clarification.status, 'answered');
+  assert.deepEqual(calls, ['core', 'researcher', 'reporter']);
+});
+
 test('セッション実行はロールの進捗通知を実行基盤へ渡す', async () => {
   const { run } = setup(async ({ role }) => role.id === 'reporter'
     ? { result: '回答', role_text: '報告', response_text: 'こんにちは' }

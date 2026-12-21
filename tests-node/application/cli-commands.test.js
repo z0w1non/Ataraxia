@@ -2,6 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCliCommand, runCliCommand } from '../../src/cli/commands.js';
 
+test('確認質問と回答は対応するCLI操作だけで渡し待機質問を返す', async () => {
+  const clarification = { request_id: 'q-1', questions: [{ id: 'target', question: '対象は何ですか' }] };
+  const response = { request_id: 'q-1', answers: [{ id: 'target', value: '合成対象' }] };
+  const runArgs = ['run', 'session-a', '調査', '--clarification', JSON.stringify(clarification)];
+  const resumeArgs = ['resume', 'session-a', '--clarification-response', JSON.stringify(response)];
+  assert.deepEqual(parseCliCommand(runArgs).clarification, clarification);
+  assert.deepEqual(parseCliCommand(resumeArgs).clarificationResponse, response);
+  assert.throws(() => parseCliCommand(['run', 'session-a', '調査', '--clarification-response', '{}']), { code: 'CLI_OPTION_UNKNOWN' });
+  assert.throws(() => parseCliCommand(['resume', 'session-a', '--clarification-response', '{']), { code: 'CLI_CLARIFICATION_INVALID' });
+  let forwarded, output;
+  await runCliCommand({ args: resumeArgs, defaultProjectName: 'Research',
+    executionStore: { getExecutionData: async () => ({ task: { goal: '調査' }, state: { history: [] } }) },
+    workflowApplication: async (input) => {
+      forwarded = input;
+      return { complete: false, state: { phase: 'AwaitUser', clarification: { status: 'waiting', ...clarification } } };
+    }, writeOutput: (value) => { output = JSON.parse(value); } });
+  assert.deepEqual(forwarded.clarificationResponse, response);
+  assert.deepEqual(output.clarification, clarification);
+});
+
 test('Node CLI parses a multiword session title and explicit project/config options', () => {
   assert.deepEqual(parseCliCommand(['new', 'Review', 'migration plan', '--project', 'Research', '--config', 'custom.json']), {
     command: 'new', title: 'Review migration plan', projectName: 'Research', configPath: 'custom.json',

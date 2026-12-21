@@ -388,9 +388,15 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       const compressorRole = availableRoles.find((candidate) => candidate?.id === compressorId);
       if (!compressorRole) throw new TypeError(`Configured context compressor role '${compressorId}' is unavailable.`);
       const message = messages.at(-1);
-      if (!message || typeof message.content !== 'string' || !message.content.trim()) {
+      const messageText = Array.isArray(message?.content)
+        ? (message.content[0]?.type === 'text' ? message.content[0].text : undefined) : message?.content;
+      if (typeof messageText !== 'string' || !messageText.trim()) {
         throw new TypeError('Role context compression requires a textual user message.');
       }
+      const replaceMessageText = (text) => {
+        if (Array.isArray(message.content)) message.content = [{ type: 'text', text }, ...message.content.slice(1)];
+        else message.content = text;
+      };
       if (role.id === compressorId) {
         if (!Number.isSafeInteger(contextCompressionDepth) || contextCompressionDepth >= 12
             || typeof input?.context !== 'string' || !input.context.trim()) {
@@ -418,11 +424,11 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         const mergedTokens = validateTokenCount(await countTokenPort(structuredClone(config), mergedContext));
         if (mergedTokens >= split.totalTokens) throw new RangeError('Recursive context compression did not reduce the token count.');
         const mergedInput = roleInput(role, { ...structuredClone(input), context: mergedContext }, config);
-        message.content = userContent(mergedInput, config);
+        replaceMessageText(userContent(mergedInput, config));
         contextCompressionDepth += 1;
         continue;
       }
-      const sourceContent = typeof message.content === 'string' ? message.content : JSON.stringify(message.content);
+      const sourceContent = messageText;
       const sourceTokens = validateTokenCount(await countTokenPort(structuredClone(config), sourceContent));
       const targetTokens = Math.max(64, sourceTokens - (requiredTokens - budget.contextSize) - 128);
       const compressedResult = await executeRole({
@@ -446,10 +452,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       if (typeof compressed !== 'string' || !compressed.trim()) throw new TypeError('Context compressor returned empty text.');
       const compressedTokens = validateTokenCount(await countTokenPort(structuredClone(config), compressed));
       if (compressedTokens >= sourceTokens) throw new RangeError('Context compression did not reduce the token count.');
-      if (Array.isArray(message.content)) {
-        const retainedMediaParts = message.content.slice(1);
-        message.content = [{ type: 'text', text: compressed }, ...retainedMediaParts];
-      } else message.content = compressed;
+      replaceMessageText(compressed);
       attempt += 1;
     }
     throw new RangeError('Role context compression exhausted.');

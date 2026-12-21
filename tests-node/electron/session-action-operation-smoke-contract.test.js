@@ -3,7 +3,23 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { settingsSearchSmokeScript } from '../../src/electron/gui-smoke-settings-search.js';
-import { inspectSessionSnapshotRoundTrip } from '../../src/electron/gui-smoke-session-snapshot.js';
+import { openGuiSmokeSessionAction } from '../../src/electron/gui-smoke-session-management.js';
+
+test('共有Session操作は対象行だけを開き開いているメニューを再操作しない', () => {
+  let open = false, clicks = 0;
+  const action = { disabled: false };
+  const menu = { matches: () => open, querySelector: (selector) => selector === '[data-action]' ? action : null };
+  const row = { querySelector: (selector) => selector === '[data-session-actions]' ? menu
+    : selector === '[data-session-actions-trigger]' ? { click() { clicks++; open = true; } } : null };
+  const button = { closest: () => row };
+  assert.equal(openGuiSmokeSessionAction(button, '[data-action]'), action);
+  assert.equal(openGuiSmokeSessionAction(button, '[data-action]'), action);
+  assert.equal(clicks, 1);
+  assert.throws(() => openGuiSmokeSessionAction(button, '[missing]'));
+  assert.throws(() => openGuiSmokeSessionAction(null, '[data-action]'));
+  action.disabled = true;
+  assert.throws(() => openGuiSmokeSessionAction(button, '[data-action]'));
+});
 
 test('要約読込の古い応答は別プロジェクトの対象や閉じた画面を変更しない', async () => {
   const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
@@ -76,17 +92,6 @@ test('非表示Session操作は状態・優先度・固定・未読を保存先�
   assert.match(flow, /data-session-status/u);
   assert.match(flow, /data-session-priority/u);
   assert.match(flow, /data-session-flag/u);
-});
-
-test('非表示GUIは復帰点の作成・復元取消・復元・削除を保存状態と照合する', async () => {
-  assert.equal(typeof inspectSessionSnapshotRoundTrip, 'function');
-  const flow = await readFile(new URL('../../src/electron/gui-smoke-session-snapshot.js', import.meta.url), 'utf8');
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  for (const field of ['createdAndRendered', 'restoreCancelPreservedConversation', 'restoredAndRendered', 'deletedAndRendered']) {
-    assert.ok(flow.includes(field) && main.includes(`sessionSnapshot.${field}`), field);
-  }
-  assert.ok((main.match(/inspectSessionSnapshotRoundTrip\.toString\(\)/gu) ?? []).length >= 2);
-  assert.ok(flow.includes('listCheckpoints') && flow.includes('conversation.get'));
 });
 
 test('非表示Session操作はタグの取消・拒否・保存を実操作して結果を検査する', async () => {
@@ -296,9 +301,7 @@ test('設定smokeはコマンド・モデル・MCP・接続profile・OpenAPIのs
     'OpenAPI設定をsummaryの実操作で開いてください');
 });
 
-test('設定検索smokeは各遷移先summaryを画面内へ移動して実寸を検査する', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  assert.match(source, /executeJavaScript\(settingsSearchSmokeScript, true\)/u);
+test('設定検索smokeは各遷移先summaryを画面内へ移動して実寸を検査する', () => {
   const flow = settingsSearchSmokeScript;
   assert.match(flow, /settingsSearchPlacements/u,
     '設定検索で選んだSection summaryの実測値を採取してください');

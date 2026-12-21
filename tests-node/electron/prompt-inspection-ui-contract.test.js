@@ -14,7 +14,13 @@ test('プロンプト確認を閉じても有効化設定を変更せず一時�
     '#prompt-inspection-output': output, '#prompt-inspection-close': close, '#prompt-inspection-enabled': toggle };
   globalThis.document = { querySelector: (selector) => controls[selector] };
   try {
-    assert.equal((await inspectPromptInspection('synthetic')).passed, true);
+    let waits = 0;
+    assert.equal((await inspectPromptInspection('synthetic', async (predicate, options) => {
+      waits++;
+      assert.equal(options.characterData, false);
+      return Boolean(predicate());
+    })).passed, true);
+    assert.equal(waits, 2);
     assert.equal(toggle.checked, true);
   } finally { globalThis.document = previous; }
 });

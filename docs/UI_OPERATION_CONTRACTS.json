@@ -1,18 +1,20 @@
 [
   {
-    "id": "UIOP-001", "surface": "settings", "smokeMode": "hidden", "task": "設定を初期化して取消・保存する",
-    "steps": ["初期化確認を開く", "取消と確定をそれぞれ行う"],
-    "expected": ["取消では値を保持し、確定では既定値を表示する"],
-    "effects": ["取消時に保存せず、確定時に既定値を永続化する"],
+    "id": "UIOP-001", "surface": "settings", "smokeMode": "hidden", "task": "設定初期化を取り消す",
+    "steps": ["初期化確認を開く", "取消を行う"],
+    "expected": ["取消では値を保持する"],
+    "effects": ["取消時に保存しない"],
     "tests": ["electron/application-config-ui-coverage.test.js"],
-    "smoke": ["configurationOperations"]
+    "smoke": ["configurationOperations"],
+    "smokeChecks": ["configurationOperations.resetCancelledUnchanged"]
   },
   {
     "id": "UIOP-002", "surface": "settings", "smokeMode": "hidden", "task": "設定を検索して移動する",
     "steps": ["検索語を入力する", "結果へ移動する", "検索を解除する"],
     "expected": ["対象項目へ移動し、解除後に開閉状態を戻す"],
     "effects": ["設定値を変更しない"],
-    "tests": ["electron/settings-search.test.js"], "smoke": ["settingsSearch"]
+    "tests": ["electron/settings-search.test.js"], "smoke": ["settingsSearch"],
+    "smokeChecks": ["settingsSearch"]
   },
   {
     "id": "UIOP-003", "surface": "settings", "smokeMode": "hidden", "task": "画面テーマと配置を確認する",
@@ -20,55 +22,418 @@
     "expected": ["選択と表示が一致し、配置が到達可能である"],
     "effects": ["保存成功と失敗時の復元を確認する"],
     "tests": ["electron/settings-theme-traversal.test.js", "electron/settings-tab-layout.test.js"],
-    "smoke": ["settingsLayoutVariants", "displaySettings"]
+    "smoke": ["settingsLayoutVariants","displaySettings"],
+    "smokeChecks": ["settingsLayoutVariants","displaySettings.changedAndRendered","displaySettings.restoredAndRendered"]
   },
   {
     "id": "UIOP-004", "surface": "projects", "smokeMode": "hidden", "task": "プロジェクトを複製する",
     "steps": ["複製を選ぶ", "重複名を入力する"],
     "expected": ["重複を拒否して対象を維持する"],
     "effects": ["拒否時に別プロジェクトを作成しない"],
-    "tests": ["electron/project-ipc.test.js"], "smoke": ["projectDuplicateRejected"]
+    "tests": ["electron/project-ipc.test.js"], "smoke": ["projectDuplicateRejected"],
+    "smokeChecks": ["projectDuplicateRejected"]
   },
   {
     "id": "UIOP-005", "surface": "projects", "smokeMode": "visible", "task": "プロジェクトを削除する",
     "steps": ["削除確認を開く", "取消と確定をそれぞれ行う"],
     "expected": ["対象と結果を表示し、取消時は一覧を維持する"],
     "effects": ["確定時のみ対象を削除する"],
-    "tests": ["electron/project-delete-contract.test.js"], "smoke": ["projectDeleteCancelPreservedProjectAndSession", "projectDeletedOnlyTarget"]
+    "tests": ["electron/project-delete-contract.test.js"], "smoke": ["projectDeleteCancelPreservedProjectAndSession","projectDeletedOnlyTarget"],
+    "smokeChecks": ["projectDeleteCancelPreservedProjectAndSession","projectDeletedOnlyTarget"]
   },
   {
     "id": "UIOP-006", "surface": "conversation", "smokeMode": "visible", "task": "セッションを切り替える",
     "steps": ["別セッションを選ぶ", "履歴読込を待つ"],
     "expected": ["旧履歴を消し、選択対象の履歴と入力状態を表示する"],
     "effects": ["旧セッションへ送信しない"],
-    "tests": ["electron/session-selection-list-refresh-failure.test.js"], "smoke": ["sessionSwitchDuringWorkflow"]
+    "tests": ["electron/session-selection-list-refresh-failure.test.js"], "smoke": ["sessionSwitchDuringWorkflow"],
+    "smokeChecks": ["sessionSwitchDuringWorkflow"]
   },
   {
     "id": "UIOP-007", "surface": "conversation", "smokeMode": "hidden", "task": "依頼と回答を確認する",
     "steps": ["依頼を送信する", "回答を表示する"],
     "expected": ["依頼と回答を順序どおり表示する"],
     "effects": ["対象セッションに保存し、送信済み下書きを消す"],
-    "tests": ["electron/conversation-presentation-contract.test.js"], "smoke": ["conversationExchange"]
+    "tests": ["electron/conversation-presentation-contract.test.js"], "smoke": ["conversationExchange"],
+    "smokeChecks": ["conversationExchange.requestRendered","conversationExchange.answerRendered","conversationExchange.ordered","conversationExchange.persisted","conversationExchange.draftCleared"]
   },
   {
     "id": "UIOP-008", "surface": "conversation", "smokeMode": "visible", "task": "実行中の依頼を順番待ちに追加する",
     "steps": ["依頼を追加する", "先行処理の完了を待つ"],
     "expected": ["順番待ちを表示し、条件を満たしたとき次を実行する"],
     "effects": ["新しい下書きと別セッションを保護する"],
-    "tests": ["electron/request-queue-ui-contract.test.js"], "smoke": ["requestQueueAutoDispatch"]
+    "tests": ["electron/request-queue-ui-contract.test.js"], "smoke": ["requestQueueAutoDispatch"],
+    "smokeChecks": ["requestQueueAutoDispatch"]
   },
   {
     "id": "UIOP-009", "surface": "dialogs", "smokeMode": "hidden", "task": "確認ダイアログを取り消す",
     "steps": ["確認を開く", "Escapeで閉じる"],
     "expected": ["取消に初期フォーカスを置き、起点へ戻す"],
     "effects": ["確定操作を実行しない"],
-    "tests": ["electron/confirmation-dialog-accessibility.test.js"], "smoke": ["dialogAccessibilityAudit"]
+    "tests": ["electron/confirmation-dialog-accessibility.test.js"], "smoke": ["dialogAccessibilityAudit"],
+    "smokeChecks": ["dialogAccessibilityAudit"]
   },
   {
     "id": "UIOP-010", "surface": "menus", "smokeMode": "hidden", "task": "行のメニューを操作する",
     "steps": ["対象行のメニューを開く", "閉じて元の行へ戻る"],
     "expected": ["対象行に対応したメニューと復帰先を示す"],
     "effects": ["閉じるだけではデータを変更しない"],
-    "tests": ["electron/conversation-presentation-contract.test.js"], "smoke": ["contextMenuLayouts"]
+    "tests": ["electron/conversation-presentation-contract.test.js"], "smoke": ["contextMenuLayouts"],
+    "smokeChecks": ["contextMenuLayouts"]
+  },
+  {
+    "id": "UIOP-011", "surface": "menus", "smokeMode": "hidden", "task": "セッション名を変更する",
+    "steps": ["対象行から名前変更を開く", "空白を拒否する", "取消後に名前を保存する"],
+    "expected": ["長い名前も行と読み上げ名に表示する"],
+    "effects": ["取消時は元の名前を保持し、保存後は同じセッションの名前を読み戻す"],
+    "tests": ["electron/session-action-operation-smoke-contract.test.js"], "smoke": ["sessionManagement"],
+    "smokeChecks": ["sessionManagement.renameOpened", "sessionManagement.renameInvalidRejected", "sessionManagement.renameCancelled", "sessionManagement.renameSaved"]
+  },
+  {
+    "id": "UIOP-012", "surface": "menus", "smokeMode": "hidden", "task": "セッションの分類を変更する",
+    "steps": ["状態と優先度を変更する", "固定と未読を切り替える", "元の分類へ戻す"],
+    "expected": ["各項目の保存値を読み戻し、元の値に復元する"],
+    "effects": ["対象セッションの状態・優先度・固定・未読を個別に保存する"],
+    "tests": ["electron/session-classification-localization.test.js", "electron/session-action-operation-smoke-contract.test.js"],
+    "smoke": ["sessionManagement"],
+    "smokeChecks": ["sessionManagement.statusSaved", "sessionManagement.prioritySaved", "sessionManagement.pinnedSaved", "sessionManagement.unreadSaved", "sessionManagement.classificationRestored"]
+  },
+  {
+    "id": "UIOP-013", "surface": "menus", "smokeMode": "hidden", "task": "セッションのタグを編集する",
+    "steps": ["編集を開いて取消する", "上限超過を拒否する", "重複を含むタグを保存する"],
+    "expected": ["取消と拒否では元のタグを保持し、保存値を読み戻す"],
+    "effects": ["正規化されたタグだけを対象セッションに保存する"],
+    "tests": ["electron/session-tag-localization.test.js", "electron/session-action-operation-smoke-contract.test.js"],
+    "smoke": ["sessionManagement"],
+    "smokeChecks": ["sessionManagement.tagsCancelled", "sessionManagement.tagsInvalidRejected", "sessionManagement.tagsSaved"]
+  },
+  {
+    "id": "UIOP-014", "surface": "menus", "smokeMode": "hidden", "task": "セッションを削除する",
+    "steps": ["対象の削除確認を開く", "取消後に再度開いて確定する"],
+    "expected": ["取消へ初期フォーカスを置き、削除後に対象が一覧から消える"],
+    "effects": ["取消時は保持し、確定時は対象セッションだけを削除する"],
+    "tests": ["electron/session-action-operation-smoke-contract.test.js", "electron/confirmation-dialog-accessibility.test.js"],
+    "smoke": ["sessionManagement"],
+    "smokeChecks": ["sessionManagement.deleteCancelFocused", "sessionManagement.deleteCancelled", "sessionManagement.deleted"]
+  },
+  {
+    "id": "UIOP-015", "surface": "settings", "smokeMode": "hidden", "task": "設定の変更を確認して保存または取消する",
+    "steps": ["設定欄を変更する", "現在値と初期値を確認する", "初期値を選んで取り消す", "変更を保存する"],
+    "expected": ["適用時点を表示し、取消後は元の値へ戻る"],
+    "effects": ["保存を選んだ場合だけ設定を保存し、読み戻す"],
+    "tests": ["electron/settings-change-review.test.js", "electron/application-config-ui-coverage.test.js"],
+    "smoke": ["configurationOperations"],
+    "smokeChecks": ["configurationOperations.reviewValues", "configurationOperations.reviewDefaultSelected", "configurationOperations.reviewCancelPreserved", "configurationOperations.reviewScopeShown", "configurationOperations.reviewSaved"]
+  },
+  {
+    "id": "UIOP-016", "surface": "menus", "smokeMode": "hidden", "task": "セッション要約を確認して保存または復元する",
+    "steps": ["要約を編集して取り消す", "ローカル生成候補を確認する", "明示保存して前版へ復元する"],
+    "expected": ["生成直後は未保存で、復元後は前版を読み戻せる"],
+    "effects": ["取消では既存要約を保持し、保存と復元は対象セッションだけへ反映する"],
+    "tests": ["electron/session-summary-gui-smoke-contract.test.js", "electron/session-action-operation-smoke-contract.test.js"],
+    "smoke": ["sessionSummary"],
+    "smokeChecks": ["sessionSummary.cancelPreserved", "sessionSummary.generatedUnsaved", "sessionSummary.saved", "sessionSummary.restored"]
+  },
+  {
+    "id": "UIOP-017", "surface": "menus", "smokeMode": "hidden", "task": "セッションの復帰点を作成して復元または削除する",
+    "steps": ["復帰点を作成する", "復元確認を取り消して再度開く", "復元して内容を確認し復帰点を削除する"],
+    "expected": ["復元後の会話と状態を読み戻し、削除後の一覧を確認する"],
+    "effects": ["取消時は会話を保持し、確定した復元と削除だけを反映する"],
+    "tests": ["electron/session-snapshot-management-gui-smoke-contract.test.js", "electron/session-action-operation-smoke-contract.test.js"],
+    "smoke": ["sessionSnapshot"],
+    "smokeChecks": ["sessionSnapshot.createdAndRendered", "sessionSnapshot.restoreConfirmationShown", "sessionSnapshot.restoreCancelPreservedConversation", "sessionSnapshot.restoreConfirmationReopened", "sessionSnapshot.restoreDialogClosed", "sessionSnapshot.restoreStatusMatches", "sessionSnapshot.restoreEntriesMatch", "sessionSnapshot.restoredAndRendered", "sessionSnapshot.deleteConfirmationShown", "sessionSnapshot.deletedAndRendered", "sessionSnapshot.dialogClosed"]
+  },
+  {
+    "id": "UIOP-018", "surface": "menus", "smokeMode": "hidden", "task": "セッションをアーカイブから復元する",
+    "steps": ["対象をアーカイブする", "別一覧で検索する", "復元して一覧へ戻る"],
+    "expected": ["現役一覧とアーカイブ一覧の所属を確認し、復元後の分類を保持する"],
+    "effects": ["対象セッションのアーカイブ状態だけを変更する"],
+    "tests": ["electron/session-action-operation-smoke-contract.test.js"],
+    "smoke": ["sessionArchive"],
+    "smokeChecks": ["sessionArchive.activeListHasNoArchivedSession", "sessionArchive.archiveSectionShowsSession", "sessionArchive.restored", "sessionArchive.archivedSessionSearchable", "sessionArchive.classificationPreserved", "sessionArchive.archiveDialogClosed"]
+  },
+  {
+    "id": "UIOP-019",
+    "surface": "projects",
+    "smokeMode": "hidden",
+    "task": "知識メモを編集する",
+    "steps": ["編集候補を確認する","取消後に保存する"],
+    "expected": ["操作結果を対象プロジェクトの知識メモと照合する"],
+    "effects": ["取消では保存内容を保持し、明示保存で編集を反映する"],
+    "tests": ["electron/knowledge-note-import-ui-contract.test.js"],
+    "smoke": ["knowledgeNotes"],
+    "smokeChecks": ["knowledgeNotes.knowledgeEditPreviewShown","knowledgeNotes.cancelPreserved","knowledgeNotes.edited","knowledgeNotes.knowledgeNoteSavedInUi"]
+  },
+  {
+    "id": "UIOP-020",
+    "surface": "projects",
+    "smokeMode": "hidden",
+    "task": "知識メモの取込を確認する",
+    "steps": ["不正な取込を拒否する","有効な候補を取り込む"],
+    "expected": ["操作結果を対象プロジェクトの知識メモと照合する"],
+    "effects": ["確認した候補を対象プロジェクトへ保存する"],
+    "tests": ["electron/knowledge-note-import-ui-contract.test.js"],
+    "smoke": ["knowledgeNotes"],
+    "smokeChecks": ["knowledgeNotes.invalidRejected","knowledgeNotes.imported"]
+  },
+  {
+    "id": "UIOP-021",
+    "surface": "projects",
+    "smokeMode": "hidden",
+    "task": "世界情報を取り込む",
+    "steps": ["世界情報の候補を確認する","保存結果を読み戻す"],
+    "expected": ["操作結果を対象プロジェクトの知識メモと照合する"],
+    "effects": ["確認した候補を対象プロジェクトへ保存する"],
+    "tests": ["electron/knowledge-note-import-ui-contract.test.js"],
+    "smoke": ["knowledgeNotes"],
+    "smokeChecks": ["knowledgeNotes.knowledgeWorldInfoPreviewShown","knowledgeNotes.knowledgeWorldInfoPersisted"]
+  },
+  {
+    "id": "UIOP-022",
+    "surface": "projects",
+    "smokeMode": "hidden",
+    "task": "JSONキャラクターカードを取り込む",
+    "steps": ["候補を確認して取り消す","再度取り込んで保存する"],
+    "expected": ["操作結果を対象プロジェクトの知識メモと照合する"],
+    "effects": ["取消では保存せず、確認後に対象へ保存する"],
+    "tests": ["electron/knowledge-note-import-ui-contract.test.js"],
+    "smoke": ["knowledgeNotes"],
+    "smokeChecks": ["knowledgeNotes.knowledgeCharacterCardJsonPreviewShown","knowledgeNotes.knowledgeCharacterCardJsonCancelPreserved","knowledgeNotes.knowledgeCharacterCardJsonPersisted"]
+  },
+  {
+    "id": "UIOP-023",
+    "surface": "projects",
+    "smokeMode": "hidden",
+    "task": "PDFの知識メモを取り込む",
+    "steps": ["ページを含む候補を確認する","保存結果を読み戻す"],
+    "expected": ["操作結果を対象プロジェクトの知識メモと照合する"],
+    "effects": ["確認した候補を対象プロジェクトへ保存する"],
+    "tests": ["electron/knowledge-note-import-ui-contract.test.js"],
+    "smoke": ["knowledgeNotes"],
+    "smokeChecks": ["knowledgeNotes.knowledgePdfPreviewShown","knowledgeNotes.knowledgePdfPersisted"]
+  },
+  {
+    "id": "UIOP-024",
+    "surface": "projects",
+    "smokeMode": "hidden",
+    "task": "キャラクターブックを取り込む",
+    "steps": ["取込候補を確認する","保存結果を読み戻す"],
+    "expected": ["操作結果を対象プロジェクトの知識メモと照合する"],
+    "effects": ["確認した候補を対象プロジェクトへ保存する"],
+    "tests": ["electron/knowledge-note-import-ui-contract.test.js"],
+    "smoke": ["knowledgeNotes"],
+    "smokeChecks": ["knowledgeNotes.knowledgeCharacterBookPreviewShown","knowledgeNotes.knowledgeCharacterBookPersisted"]
+  },
+  {
+    "id": "UIOP-025",
+    "surface": "projects",
+    "smokeMode": "hidden",
+    "task": "不正なプロジェクト作成を拒否する",
+    "steps": ["不正な名前を入力する","拒否後に閉じる"],
+    "expected": ["不正な名前では作成されず、入力ダイアログを閉じられる"],
+    "effects": ["拒否時はプロジェクト一覧を変更しない"],
+    "tests": ["electron/project-create-focus-smoke-contract.test.js"],
+    "smoke": ["projectCreateValidation"],
+    "smokeChecks": ["projectCreateValidation.invalidProjectCreateRejected","projectCreateValidation.projectCreateDialogClosed"]
+  },
+  {
+    "id": "UIOP-026",
+    "surface": "projects",
+    "smokeMode": "hidden",
+    "task": "プロジェクト名を変更して元へ戻す",
+    "steps": ["名前変更を取り消す","名前を変更して復元する"],
+    "expected": ["変更取消後も選択対象を維持し、変更後に元の名前へ戻る"],
+    "effects": ["対象プロジェクトの名前だけを更新する"],
+    "tests": ["electron/gui-smoke-evidence-contract.test.js"],
+    "smoke": ["projectRename"],
+    "smokeChecks": ["projectRename.restored","projectRename.renameCancelled","projectRename.selectionRetained"]
+  },
+  {
+    "id": "UIOP-027",
+    "surface": "conversation",
+    "smokeMode": "hidden",
+    "task": "会話を分岐する",
+    "steps": ["対象の発言から分岐する","分岐の作成を確認する"],
+    "expected": ["指定した発言から分岐が作成される"],
+    "effects": ["元の会話を保持して別セッションを作成する"],
+    "tests": ["electron/session-branch-navigation-ui-contract.test.js"],
+    "smoke": ["conversationBranch"],
+    "smokeChecks": ["conversationBranch.branchCreated"]
+  },
+  {
+    "id": "UIOP-028",
+    "surface": "conversation",
+    "smokeMode": "hidden",
+    "task": "依頼を編集して復元する",
+    "steps": ["依頼を編集して保存する","元の依頼へ復元する"],
+    "expected": ["保存した依頼と復元した依頼を確認し、既存回答を保持する"],
+    "effects": ["対象の依頼だけを編集し復元する"],
+    "tests": ["electron/gui-smoke-evidence-contract.test.js"],
+    "smoke": ["queryEdit"],
+    "smokeChecks": ["queryEdit.saved","queryEdit.restored","queryEdit.reportsUnchanged"]
+  },
+  {
+    "id": "UIOP-029",
+    "surface": "conversation",
+    "smokeMode": "hidden",
+    "task": "回答を再生成する",
+    "steps": ["対象の回答を再生成する","保存済み復帰点と候補を照合する"],
+    "expected": ["復帰点と候補の識別子を照合して再生成結果を確認する"],
+    "effects": ["作業ロールを再実行せず回答候補を更新する"],
+    "tests": ["electron/gui-smoke-evidence-contract.test.js"],
+    "smoke": ["regeneration"],
+    "smokeChecks": ["regeneration.conversationQueryRegenerationOperation"]
+  },
+  {
+    "id": "UIOP-030",
+    "surface": "projects",
+    "smokeMode": "hidden",
+    "task": "定型依頼を取り込む",
+    "steps": ["取込候補を確認して取り消す","再度確認して保存する"],
+    "expected": ["取込取消後は元の定型依頼を保持し、保存結果を読み戻す"],
+    "effects": ["確認した定型依頼だけを対象へ保存する"],
+    "tests": ["electron/project-session-row-contract.test.js"],
+    "smoke": ["quickRequests"],
+    "smokeChecks": ["quickRequests.importPreviewShown","quickRequests.importPreviewCancelled","quickRequests.quickRequestPersisted"]
+  },
+  {
+    "id": "UIOP-031",
+    "surface": "settings",
+    "smokeMode": "hidden",
+    "task": "モデル設定プリセットを管理する",
+    "steps": ["個人プリセットを作成・保存・改名する","削除を取り消して再度削除する"],
+    "expected": ["削除後の既定選択と設定値を確認する"],
+    "effects": ["個人プリセットだけを更新し削除する"],
+    "tests": ["electron/gui-smoke-model-presets.test.js"],
+    "smoke": ["modelPresetManagement"],
+    "smokeChecks": ["modelPresetManagement.passed"]
+  },
+  {
+    "id": "UIOP-032",
+    "surface": "settings",
+    "smokeMode": "hidden",
+    "task": "モデル設定プリセットを取り込む",
+    "steps": ["取込ダイアログを開いて取り消す","個人プリセットを取り込む"],
+    "expected": ["取消のフォーカスと取込結果を確認する"],
+    "effects": ["確定したプリセットだけを追加する"],
+    "tests": ["electron/gui-smoke-model-presets.test.js"],
+    "smoke": ["modelPresetImport"],
+    "smokeChecks": ["modelPresetImport.passed"]
+  },
+  {
+    "id": "UIOP-033",
+    "surface": "settings",
+    "smokeMode": "hidden",
+    "task": "モデル接続プロフィールを管理する",
+    "steps": ["作成・編集して接続を確認する","削除を取り消して再度削除する"],
+    "expected": ["選択・接続先・媒体設定の読み戻しと削除結果を確認する"],
+    "effects": ["対象プロフィールの保存と削除を反映する"],
+    "tests": ["electron/gui-smoke-model-profiles.test.js"],
+    "smoke": ["modelProfileManagement"],
+    "smokeChecks": ["modelProfileManagement.passed"]
+  },
+  {
+    "id": "UIOP-034",
+    "surface": "conversation",
+    "smokeMode": "hidden",
+    "task": "孤立データの削除を確認する",
+    "steps": ["削除確認を取り消す", "削除を確定して読み戻す"],
+    "expected": ["取消時は保持し、確定後は対象ファイルの消失と削除量を確認する"],
+    "effects": ["未参照の合成データだけを削除する"],
+    "tests": ["electron/session-snapshot-management-gui-smoke-contract.test.js"],
+    "smoke": ["orphanCleanup"],
+    "smokeChecks": ["orphanCleanup.enabledWithOrphans","orphanCleanup.orphanCleanupConfirmationShown","orphanCleanup.orphanCleanupCancelPreserved","orphanCleanup.orphanCleanupConfirmed","orphanCleanup.orphanCleanupReadback","orphanCleanup.dialogClosed","orphanCleanup.blobFileAbsent"]
+  },
+  {
+    "id": "UIOP-035",
+    "surface": "conversation",
+    "smokeMode": "hidden",
+    "task": "会話を書き出す",
+    "steps": ["各形式で保存する", "保存を取り消す"],
+    "expected": ["保存内容が対象会話と一致し、取消時は既存ファイルを保持する"],
+    "effects": ["指定した合成ファイルだけを更新する"],
+    "tests": ["electron/conversation-export-cancel-gui-smoke-contract.test.js","electron/conversation-export-file-formats-gui-smoke-contract.test.js"],
+    "smoke": ["conversationExport"],
+    "smokeChecks": ["conversationExport.passed"]
+  },
+  {
+    "id": "UIOP-036",
+    "surface": "conversation",
+    "smokeMode": "hidden",
+    "task": "関連会話を検索する",
+    "steps": ["関連会話を検索する", "検索を取り消して画面を閉じる"],
+    "expected": ["検索結果と取消を確認し、元の会話を保持する"],
+    "effects": ["検索と表示だけを行う"],
+    "tests": ["electron/related-conversation-search-gui-smoke-contract.test.js"],
+    "smoke": ["relatedConversation"],
+    "smokeChecks": ["relatedConversation.passed"]
+  },
+  {
+    "id": "UIOP-037",
+    "surface": "settings",
+    "smokeMode": "hidden",
+    "task": "コマンド許可規則を編集する",
+    "steps": ["規則を読み込む", "不正な規則を拒否して有効な規則を保存する"],
+    "expected": ["拒否時の状態保持と保存後の読戻しを確認する"],
+    "effects": ["確認した許可規則だけを更新する"],
+    "tests": ["electron/command-approval-loading-state.test.js","electron/command-approval-selection-race.test.js"],
+    "smoke": ["commandPolicy"],
+    "smokeChecks": ["commandPolicy.passed"]
+  },
+  {
+    "id": "UIOP-038",
+    "surface": "settings",
+    "smokeMode": "hidden",
+    "task": "MCPツールの実行を承認する",
+    "steps": ["承認画面を開く", "拒否と承認の結果を確認する"],
+    "expected": ["承認条件と結果の保存状態を確認する"],
+    "effects": ["合成ツールの承認状態だけを更新する"],
+    "tests": ["electron/gui-smoke-mcp-tools.test.js","electron/mcp-tool-retry-clears-stale-result-gui-smoke-contract.test.js"],
+    "smoke": ["mcpToolApproval"],
+    "smokeChecks": ["mcpToolApproval.passed"]
+  },
+  {
+    "id": "UIOP-039",
+    "surface": "conversation",
+    "smokeMode": "hidden",
+    "task": "Web調査の結果を確認する",
+    "steps": ["調査を開いて検索する", "閉じた後の再操作を確認する"],
+    "expected": ["結果と保存状態を確認し、閉じた検索を再試行できる"],
+    "effects": ["合成検索結果を対象の会話へ明示的に追加する"],
+    "tests": ["electron/web-research-gui-smoke-contract.test.js","electron/web-research-dialog-race-contract.test.js"],
+    "smoke": ["webResearch"],
+    "smokeChecks": ["webResearch.passed"]
+  },
+  {
+    "id": "UIOP-040",
+    "surface": "conversation",
+    "smokeMode": "hidden",
+    "task": "追加依頼の候補を入力する",
+    "steps": ["候補を表示する", "選択した候補を依頼入力へ挿入する"],
+    "expected": ["入力だけが変わり、会話は送信されない"],
+    "effects": ["編集中の依頼入力を更新する"],
+    "tests": ["electron/gui-smoke-conversation-checks.test.js"],
+    "smoke": ["followUpInsertion"],
+    "smokeChecks": ["followUpInsertion.passed"]
+  },
+  {
+    "id": "UIOP-041",
+    "surface": "conversation",
+    "smokeMode": "hidden",
+    "task": "回答の続きを依頼する",
+    "steps": ["続きの依頼を入力へ挿入する", "依頼を実行する"],
+    "expected": ["元の回答との関係と保存結果を確認する"],
+    "effects": ["選択した会話へ続きの依頼を記録する"],
+    "tests": ["electron/gui-smoke-conversation-checks.test.js","electron/follow-up-session-switch-race-contract.test.js"],
+    "smoke": ["reporterContinuation"],
+    "smokeChecks": ["reporterContinuation.passed"]
+  },
+  {
+    "id": "UIOP-042", "surface": "settings", "smokeMode": "visible", "task": "設定初期化を確定して再起動する",
+    "steps": ["初期化を確定する", "再起動後に既定値を読み戻す"],
+    "expected": ["取消と保存失敗を確認し、確定後は既定値を表示・永続化する"],
+    "effects": ["合成設定を初期化し、専用プロセスを再起動する"],
+    "tests": ["electron/application-config-ui-coverage.test.js"],
+    "smoke": ["configResetVerified"], "smokeChecks": ["configResetVerified"]
   }
 ]

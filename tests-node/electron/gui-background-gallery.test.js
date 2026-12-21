@@ -38,6 +38,62 @@ test('背景画像一覧は選択と解除を切り替え探索ディレクト�
   assert.equal(folders.children.length, 0);
 });
 
+test('旧一覧の遅延サムネイルと監視通知は新しい一覧へ反映しない', async () => {
+  for (const releaseBeforeReopen of [true, false]) {
+  class Element {
+    children = []; listeners = {}; dataset = {}; style = { setProperty() {}, removeProperty() {} };
+    append(...items) { this.children.push(...items); }
+    replaceChildren(...items) { this.children = items; }
+    addEventListener(name, handler) { this.listeners[name] = handler; }
+    setAttribute() {}
+    click() { this.listeners.click?.(); }
+  }
+  const observers = [];
+  class Observer {
+    removed = [];
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe() {}
+    unobserve(target) { this.removed.push(target); }
+    disconnect() {}
+  }
+  const nodes = new Map(['images', 'folders', 'status', 'add-folder'].map((name) => ['#gui-background-' + name, new Element()]));
+  const document = { querySelector: (selector) => nodes.get(selector), createElement: () => new Element(),
+    documentElement: new Element(), defaultView: { IntersectionObserver: Observer }, dispatchEvent() {} };
+  const image = { id: 'a', name: 'a.png' };
+  const state = (images) => ({ images, folders: [], selected: '', dataUrl: '' });
+  const thumbnails = [];
+  const api = { get: async () => state([image]), getThumbnail: (id) => new Promise((resolve) => thumbnails.push({ id, resolve })),
+    addFolder: async () => state([]) };
+  await connectGuiBackground({ document, api, translate: (value) => value });
+  const images = nodes.get('#gui-background-images');
+  const oldRow = images.children[0];
+  observers[0].callback([{ isIntersecting: true, target: oldRow }]);
+  nodes.get('#gui-background-add-folder').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  if (releaseBeforeReopen) {
+    thumbnails[0].resolve('data:image/png;base64,YQ==');
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  api.addFolder = async () => state([image]);
+  nodes.get('#gui-background-add-folder').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  observers[0].callback([{ isIntersecting: true, target: oldRow }]);
+  assert.deepEqual(observers[0].removed, [oldRow]);
+  assert.deepEqual(observers.at(-1).removed, []);
+  observers.at(-1).callback([{ isIntersecting: true, target: images.children[0] }]);
+  await new Promise((resolve) => setImmediate(resolve));
+  if (!releaseBeforeReopen) {
+    assert.deepEqual(thumbnails.map(({ id }) => id), ['a']);
+    thumbnails[0].resolve('data:image/png;base64,YQ==');
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(thumbnails.map(({ id }) => id), ['a', 'a']);
+  thumbnails[1].resolve('data:image/png;base64,Yg==');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(images.children[0].children[0].children[0].src, 'data:image/png;base64,Yg==');
+  }
+});
+
 test('背景サムネイルは縦横比を維持し未対応形式を元画像へ戻す', async () => {
   const { createElectronBackgroundThumbnail } = await import('../../src/platform/electron-background-thumbnail.js');
   let dimensions;

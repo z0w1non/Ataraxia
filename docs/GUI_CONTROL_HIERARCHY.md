@@ -4,6 +4,8 @@
 
 ## 基本原則
 
+利用案内は `conversation-panel` 内の `first-use-guide-panel` に置く。再表示ボタンは `project-sidebar` に置き、既存のモデル設定、プロジェクト一覧、依頼欄へ移動する。
+
 - 生成画面と設定画面は `primary-view` の子として常設し、表示切替時にDOMの親子関係を変更しない。
 - 生成画面では `secondary-view` を表示し、その中で左側のプロジェクト・セッション領域と右側の会話領域を表示する。設定画面では `secondary-view` を隠して `settings-panel` だけを表示する。
 - 設定タブを切り替えると、同じ `settings-panel` 内で選択した `tabpanel` だけを表示する。タブ切替のために設定項目を別の親へ移動しない。

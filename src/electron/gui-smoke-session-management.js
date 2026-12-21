@@ -2,7 +2,20 @@ export function assessLongSessionLabel(evidence) {
   return ['saved', 'fullName', 'accessible', 'contentFits', 'actionSeparated'].every((key) => evidence?.[key] === true);
 }
 
-export async function inspectSessionManagement(projectName, waitForState) {
+// 選択したSession行のメニューだけを開き、指定操作を返す。
+export function openGuiSmokeSessionAction(sessionButton, selector) {
+  const row = sessionButton?.closest('li');
+  const menu = row?.querySelector('[data-session-actions]');
+  const trigger = row?.querySelector('[data-session-actions-trigger]');
+  if (!menu || !trigger) throw new Error('Synthetic Session actions disclosure is missing.');
+  if (!menu.matches(':popover-open')) trigger.click();
+  if (!menu.matches(':popover-open')) throw new Error('Synthetic Session actions did not open.');
+  const action = menu.querySelector(selector);
+  if (!action || action.disabled) throw new Error('Synthetic Session action is unavailable: ' + selector);
+  return action;
+}
+
+export async function inspectSessionManagement(projectName, waitForState, openSessionAction) {
   const waitFor = async (predicate, description = 'session management') => {
     const result = await waitForState(predicate, Boolean, {
       timeoutMs: 8000, intervalMs: null,
@@ -40,15 +53,7 @@ export async function inspectSessionManagement(projectName, waitForState) {
   if (!recentMenuVerified) throw new Error('Recent session actions do not match project session actions.');
   }
   const openAction = async (selector) => {
-    await waitFor(sessionButton);
-    const trigger = [...row.querySelectorAll('[data-session-actions-trigger]')]
-      .find((item) => item.dataset.sessionActionsTrigger === sessionId);
-    const menu = [...row.querySelectorAll('[data-session-actions]')]
-      .find((item) => item.dataset.sessionActions === sessionId);
-    if (!menu?.matches(':popover-open')) trigger?.click();
-    const action = menu?.querySelector(selector);
-    if (!action) throw new Error('Synthetic session action is missing.');
-    action.click();
+    openSessionAction(await waitFor(sessionButton), selector).click();
   };
   const stored = async () => (await window.ataraxia.sessions.list(projectName)).find((session) => session.id === sessionId);
   await openAction('[data-rename-session]');

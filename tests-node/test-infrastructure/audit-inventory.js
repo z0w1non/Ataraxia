@@ -8,3 +8,12 @@ export function createAuditInventory(readFiles) {
       || prefixes.some((prefix) => file === prefix || file.startsWith(prefix + '/')));
   };
 }
+
+// 読取失敗も含め、一つの監査時点の結果だけを共有する。
+export function createAuditSourceReader(readSource) {
+  const sources = new Map();
+  return (file) => {
+    if (!sources.has(file)) sources.set(file, Promise.resolve().then(() => readSource(file)));
+    return sources.get(file);
+  };
+}

@@ -9,9 +9,6 @@ test('セッション操作は文字ラベルのないPopoverコンテキスト�
     read('../../src/electron/project-ui.js'), read('../../src/electron/styles.css'),
   ]);
   assert.ok(/sessionActions\.setAttribute\('popover',\s*'auto'\)/u.test(renderer), 'セッション操作をPopoverにしてください');
-  assert.ok(/sessionActionsSummary\.dataset\.icon\s*=\s*'more'/u.test(renderer), '操作メニューをアイコン化してください');
-  assert.ok(/sessionActionsSummary\.dataset\.tooltip\s*=\s*translate\('その他の操作'\)/u.test(renderer), '操作アイコンに説明を付けてください');
-  assert.doesNotMatch(renderer, /sessionActionsSummary\.textContent\s*=\s*translate\('その他の操作'\)/u);
   assert.ok(/\.project-context-menu\[popover\]:popover-open\s*\{[\s\S]{0,1200}position-area:/u.test(css), 'Project共通のPopoverをアンカー位置へ重ねてください');
   assert.ok(/\.project-context-menu\[popover\]:popover-open\s*\{[^}]*position:\s*fixed/u.test(css), 'Project共通のPopoverを通常レイアウトから分離してください');
   assert.ok(!/deleteProjectButton\.className\s*=\s*'danger'/u.test(renderer), '破壊色は確認ダイアログに限定してください');

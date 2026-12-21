@@ -3,6 +3,22 @@ import { fileURLToPath } from 'node:url';
 
 function referenceKey(file, title) { return JSON.stringify([file, title]); }
 
+export function mergeCrosswalkExecutionRecords(lines) {
+  if (!Array.isArray(lines) || !lines.length) throw new Error('Crosswalk execution records are missing.');
+  const records = new Map();
+  for (const line of lines) {
+    const entries = JSON.parse(line);
+    if (!Array.isArray(entries)) throw new TypeError('Invalid crosswalk execution records.');
+    for (const [key, status] of entries) {
+      if (typeof key !== 'string' || !['passed', 'failed', 'skipped', 'ambiguous'].includes(status)) {
+        throw new TypeError('Invalid crosswalk execution record.');
+      }
+      records.set(key, records.has(key) ? 'ambiguous' : status);
+    }
+  }
+  return records;
+}
+
 export function recordTestExecution(records, event, repositoryRoot) {
   if (!(records instanceof Map) || !['test:pass', 'test:fail'].includes(event?.type)) return;
   const data = event.data;

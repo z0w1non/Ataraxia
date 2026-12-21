@@ -35,6 +35,15 @@ export function findDisallowedFixedTestWaits(file, source) {
   });
 }
 
+// 直接待機の候補を示す。ループ内の状態確認間隔かどうかは呼び出し元で確認する。
+export function inventoryDirectDelays(file, source) {
+  const pattern = /^\s*await\s+new\s+Promise\(\s*\(?\s*([\w$]+)\s*\)?\s*=>\s*setTimeout\(\s*\1\s*,\s*(\d+|[\w$]+)\s*\)\s*\)/u;
+  return source.split(/\r?\n/u).flatMap((line, index) => {
+    const match = line.match(pattern);
+    return match ? [{ file, line: index + 1, duration: match[2] }] : [];
+  });
+}
+
 async function scan(directory, inventory = inventoryWaitReferences, include = () => true) {
   const entries = await readdir(path.join(root, directory), { withFileTypes: true });
   const found = [];
@@ -56,9 +65,14 @@ export async function checkFixedTestWaits() {
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const args = process.argv.slice(2);
-  if (args.some((arg) => !['--details', '--check-fixed'].includes(arg))) throw new Error('指定できる引数は --details と --check-fixed です。');
+  if (args.some((arg) => !['--details', '--check-fixed', '--review-delays'].includes(arg))) throw new Error('指定できる引数は --details、--check-fixed、--review-delays です。');
   const checkFixed = args.includes('--check-fixed');
-  if (checkFixed) {
+  if (args.includes('--review-delays')) {
+    const include = (file) => /^(?:tests-node\/|src\/electron\/(?:gui-smoke-|main\.js$))/u.test(file);
+    const entries = [...await scan('src/electron', inventoryDirectDelays, include),
+      ...await scan('tests-node', inventoryDirectDelays, include)];
+    process.stdout.write(JSON.stringify({ review_required: true, entries }) + '\n');
+  } else if (checkFixed) {
     const entries = await checkFixedTestWaits();
     process.stdout.write(JSON.stringify({ violations: entries }) + '\n');
     if (entries.length) process.exitCode = 1;

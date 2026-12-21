@@ -9,6 +9,7 @@ import { summarizeTapFailures } from '../tests-node/tap-failure-summary.js';
 import { readSystemCpuTimes, readResourceSnapshot, summarizeResourceObservation } from '../tests-node/test-infrastructure/test-performance-store.js';
 import { systemBusyFraction } from '../tests-node/test-infrastructure/test-performance-observation.js';
 import { compareValidationFailureEvidence, summarizeMutationStageTimings } from './evaluate-validation-stages.js';
+import { rewriteRelativeModuleReferences } from './test-module-reference-rewrite.js';
 
 const root = new URL('../', import.meta.url);
 const cases = [
@@ -37,6 +38,10 @@ const cases = [
         "requestId = resumedRequest.entry.entry_id;", '再試行の基準照合中に停止された依頼を実行中へ戻さない'],
       ['late-workflow-result', "signal?.throwIfAborted();\n      } catch (error) {\n        workflowExecutionError = error;",
         "} catch (error) {\n        workflowExecutionError = error;", '実行先が停止後に回答を返しても会話へ確定しない'],
+      ['snapshot-before-cancel', "signal?.throwIfAborted();\n      if (!captureBaseSnapshot) return;",
+        "if (!captureBaseSnapshot) return;", '依頼の保存準備中の停止は基準取得と依頼確定を抑止する'],
+      ['snapshot-after-cancel', "signal?.throwIfAborted();\n    }\n    async function submit",
+        "}\n    async function submit", '依頼の保存準備中の停止は基準取得と依頼確定を抑止する'],
     ] },
   { module: 'src/application/conversation-application.js', test: 'tests-node/application/conversation-application.test.js',
     optIn: true, expectFullFallback: true, mutations: [
@@ -48,6 +53,15 @@ const cases = [
   { module: 'src/application/conversation-reference-background.js', test: 'tests-node/application/conversation-reference-background.test.js',
     optIn: true, expectFullFallback: true, mutations: [
       ['index-write-cancel', 'chunks }, { signal });', 'chunks });', '索引の保存準備中に停止した場合は遅延した書込みを確定しない'],
+    ] },
+  { module: 'src/electron/gui-background-ui.js', test: 'tests-node/electron/gui-background-gallery.test.js',
+    optIn: true, expectFullFallback: true, mutations: [
+      ['thumbnail-stale-cache', 'if (version === generation && validImage(url) && url.length < 262144)',
+        'if (validImage(url) && url.length < 262144)', '旧一覧の遅延サムネイルと監視通知は新しい一覧へ反映しない'],
+      ['thumbnail-serial', 'const request = thumbnailRequest.then(', 'const request = Promise.resolve().then(',
+        '旧一覧の遅延サムネイルと監視通知は新しい一覧へ反映しない'],
+      ['thumbnail-observer', 'if (version !== generation) return;', 'if (false) return;',
+        '旧一覧の遅延サムネイルと監視通知は新しい一覧へ反映しない'],
     ] },
 ];
 
@@ -197,12 +211,9 @@ function compareStages(item, mutation, round) {
 }
 function run(moduleSource, testSource, testUrl, moduleUrl, expectedFailure = null) {
   // 実テストの相対参照を元の場所へ解決し、対象実装だけをメモリ内で差し替える。
-  const resolvedModuleSource = moduleSource.replace(/from (['"])(\.[^'"]+)\1/gu,
-    (_, quote, specifier) => `from ${JSON.stringify(new URL(specifier, moduleUrl).href)}`);
-  const rewritten = testSource.replace(/from (['"])(\.[^'"]+)\1/gu, (_, quote, specifier) => {
-    const resolved = new URL(specifier, testUrl).href;
-    return `from ${JSON.stringify(resolved === moduleUrl ? dataUrl(resolvedModuleSource) : resolved)}`;
-  }).replaceAll('import.meta.url', JSON.stringify(testUrl));
+  const resolvedModuleSource = rewriteRelativeModuleReferences(moduleSource, moduleUrl);
+  const rewritten = rewriteRelativeModuleReferences(testSource, testUrl, moduleUrl, dataUrl(resolvedModuleSource))
+    .replaceAll('import.meta.url', JSON.stringify(testUrl));
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   // Windowsのコマンドライン長制限を避け、書き換えたテストは標準入力で渡す。

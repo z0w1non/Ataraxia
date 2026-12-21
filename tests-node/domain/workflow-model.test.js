@@ -308,3 +308,24 @@ test('再計画は明示された新しい所見と残予算がある場合に�
   assert.equal(shouldReplanAfterVerification({ history: [] }, workflow, { ...result, findings: [] }), false);
   assert.equal(shouldReplanAfterVerification({ history: [] }, workflow, { ...result, evidence: [] }), false);
 });
+
+test('再計画済みの証拠を言い換えた所見では再計画せず、新しい証拠と所見を必要とする', () => {
+  const workflow = { max_core_replans_per_query: 3 };
+  const previous = { verified: false, replan_requested: true, findings: ['不足'], evidence: ['検査A失敗'] };
+  const state = { core_replans_this_query: 1, core_replan_history_start: 0,
+    history: [{ replan_trigger: true, result: previous }] };
+  assert.equal(shouldReplanAfterVerification(state, workflow, {
+    ...previous, findings: ['別の説明'], evidence: [' 検査A失敗 '],
+  }), false);
+  assert.equal(shouldReplanAfterVerification(state, workflow, {
+    ...previous, findings: ['別の説明'], evidence: ['検査A失敗', '検査B失敗'],
+  }), true);
+  assert.equal(shouldReplanAfterVerification(state, workflow, {
+    ...previous, evidence: ['検査B失敗'],
+  }), false);
+  const missingHistoryEvidence = { ...state, history: [{ replan_trigger: true, result: { findings: ['不足'] } }] };
+  assert.equal(shouldReplanAfterVerification(missingHistoryEvidence, workflow, {
+    ...previous, findings: ['別の説明'], evidence: ['検査B失敗'],
+  }), false);
+  assert.equal(shouldReplanAfterVerification({ ...missingHistoryEvidence, core_replan_history_start: 1 }, workflow, previous), true);
+});

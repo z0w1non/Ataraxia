@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { connectSettingsChangeReview, createSettingsChangeReview, formatSettingsReviewValue } from '../../src/electron/settings-change-review.js';
+
+test('設定の適用時点と初期値を変更単位で区別する', () => {
+  const immediate = createSettingsChangeReview('gui.show_request_time', false, true, false);
+  assert.equal(immediate.scope, 'immediate');
+  assert.equal(immediate.current, false);
+  assert.equal(immediate.next, true);
+  assert.equal(immediate.defaultValue, false);
+  for (const path of ['interface_language', 'koboldcpp.paths.executable']) {
+    assert.equal(createSettingsChangeReview(path, 'a', 'b', 'c').scope, 'restart');
+  }
+  assert.equal(createSettingsChangeReview('json_indent', 2, 2, 0).changed, false);
+  assert.equal(createSettingsChangeReview('json_indent', 2, 3, undefined).hasDefault, false);
+});
+
+test('起動引数の内容は確認表示に露出させない', () => {
+  const review = createSettingsChangeReview('koboldcpp.startup_parameters', [], [{ name: 'token', value: 'secret' }], []);
+  assert.equal(review.sensitive, true);
+  assert.equal(formatSettingsReviewValue(review.next, { sensitive: true }), '•••');
+});
+
+test('確認の取消は保存せず、初期値選択は保存したときだけ返す', async () => {
+  class Control extends EventTarget { textContent = ''; disabled = false; }
+  class Dialog extends EventTarget {
+    controls = Object.fromEntries(['label', 'current', 'next', 'default', 'scope', 'reset', 'cancel', 'save'].map((key) => [key, new Control()]));
+    querySelector(selector) { return this.controls[selector.match(/"([^"]+)"/u)[1]]; }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.dispatchEvent(new Event('close')); }
+  }
+  const dialog = new Dialog();
+  const review = connectSettingsChangeReview({ dialog, getDefault: async () => 1, translateKey: (key) => key });
+  const click = (key) => dialog.controls[key].dispatchEvent(new Event('click'));
+  const waitOpen = async () => { for (let i = 0; i < 10 && !dialog.open; i++) await Promise.resolve(); assert.equal(dialog.open, true); };
+  const cancelled = review('json_indent', 2, 3, '字下げ');
+  await waitOpen();
+  assert.equal(dialog.controls.current.textContent, '2');
+  click('reset');
+  assert.equal(dialog.controls.next.textContent, '1');
+  click('cancel');
+  assert.equal((await cancelled).accepted, false);
+  const saved = review('json_indent', 2, 3);
+  await waitOpen();
+  click('reset');
+  click('save');
+  const result = await saved;
+  assert.equal(result.accepted, true);
+  assert.equal(result.value, 1);
+});

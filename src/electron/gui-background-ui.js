@@ -8,6 +8,7 @@ export async function connectGuiBackground({ document, api, translate }) {
   let current;
   let generation = 0;
   let observer;
+  let thumbnailRequest = Promise.resolve();
   const validImage = (value) => /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/u.test(value);
   const element = (tag, className) => {
     const node = document.createElement(tag);
@@ -76,8 +77,11 @@ export async function connectGuiBackground({ document, api, translate }) {
         try {
           let url = thumbnailCache.get(id);
           if (!url) {
-            url = await api.getThumbnail(id);
-            if (validImage(url) && url.length < 262144) {
+            // 一覧が切り替わってもデコード要求は逐次実行し、古い要求を再利用しない。
+            const request = thumbnailRequest.then(() => version === generation ? api.getThumbnail(id) : null);
+            thumbnailRequest = request.catch(() => {});
+            url = await request;
+            if (version === generation && validImage(url) && url.length < 262144) {
               if (thumbnailCache.size >= 128) thumbnailCache.delete(thumbnailCache.keys().next().value);
               thumbnailCache.set(id, url);
             }
@@ -90,13 +94,15 @@ export async function connectGuiBackground({ document, api, translate }) {
     const Observer = document.defaultView?.IntersectionObserver;
     if (Observer) {
       const indices = new Map(thumbnails.map((node, index) => [node, index]));
-      observer = new Observer((entries) => {
+      const currentObserver = new Observer((entries) => {
+        if (version !== generation) return;
         for (const entry of entries) if (entry.isIntersecting) {
-          observer.unobserve(entry.target);
+          currentObserver.unobserve(entry.target);
           pending.push(indices.get(entry.target));
         }
         void load();
       }, { rootMargin: '150px' });
+      observer = currentObserver;
       thumbnails.forEach((node) => observer.observe(node));
     } else {
       pending.push(...state.images.map((_, index) => index));

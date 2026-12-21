@@ -3,12 +3,32 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
+import { createModuleSpecifierReader } from './changed-module-dependencies.js';
+
+test('逆依存の解析結果は同じ内容だけ共有し変更後は再解析する', () => {
+  let parses = 0;
+  const read = createModuleSpecifierReader((source) => { parses += 1; return [source]; });
+  assert.deepEqual(read('first'), ['first']);
+  assert.deepEqual(read('first'), ['first']);
+  assert.deepEqual(read('second'), ['second']);
+  assert.equal(parses, 2);
+});
 
 test('監査済みの文字列fixtureは全件復帰を起こし変更時だけ再監査する', async () => {
   const file = 'tests-node/test-infrastructure/legacy-source-classification.test.js';
   const source = await readFile(new URL('./legacy-source-classification.test.js', import.meta.url), 'utf8');
   assert.deepEqual(findUnboundedRuntimeImports(new Map([[file, source]])), []);
   assert.deepEqual(findUnboundedRuntimeImports(new Map([[file, source + '\\n']])), [file]);
+});
+
+test('監査した固定ローダーと文字列fixtureも変更時は再監査する', async () => {
+  for (const file of ['electron/project-bridge.test.js', 'run-electron-gui-smoke.js',
+    'run-electron-hidden-ui-smoke.js', 'test-infrastructure/test-detection-evaluation.test.js']) {
+    const source = await readFile(new URL('../' + file, import.meta.url), 'utf8');
+    const path = 'tests-node/' + file;
+    assert.deepEqual(findUnboundedRuntimeImports(new Map([[path, source]])), []);
+    assert.deepEqual(findUnboundedRuntimeImports(new Map([[path, source + '\\n']])), [path]);
+  }
 });
 
 test('関連変更の一括選択は局所テストを合併し共有変更を含むと全件を維持する', () => {
@@ -320,7 +340,10 @@ test('実リポジトリの共有fixtureとDomain依存を複数suiteにわた�
   assert.match(sources.get('src/electron/main.js'), /mainDocumentPath = nodePaths\.join\(currentDirectory, 'index\.html'\)/u);
   const htmlTests = findDependentTests({ sources, importers, changedPaths: ['src/electron/index.html'] });
   const splitPathTests = findDependentTests({ sources, importers, changedPaths: ['src/electron/main.js'] });
-  assert.ok(splitPathTests.includes('domain/json-repair-document.test.js'), '分割された固定パスの実テストを選択する');
+  assert.ok(splitPathTests.includes('application/json-repair-document-validator.test.js'), 'Composition rootの実検査を選択する');
+  const validatorTests = findDependentTests({ sources, importers, changedPaths: ['src/application/json-repair-document-validator.js'] });
+  assert.ok(validatorTests.includes('domain/json-repair-document.test.js')
+    && validatorTests.includes('domain/json-repair-records.test.js'), '修復検証器を使う各実検査を選択する');
   const catalogTests = findDependentTests({ sources, importers, changedPaths: ['config.json'] });
   assert.ok(catalogTests.includes('platform/node-runtime-legacy-boundary.test.js'), 'ルートURLの実テストを選択する');
   const defaultConfigTests = findDependentTests({ sources, importers, changedPaths: ['config.json'] });

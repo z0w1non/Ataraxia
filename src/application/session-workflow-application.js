@@ -61,7 +61,8 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
   }
 
   const runSessionWorkflow = async function runSessionWorkflow({ projectName, sessionId, request, config = {}, referenceAttachments,
-    mediaAttachments, resume = false, maxSteps, continueReporter = false, onPromptInspectionEvent, onWorkflowProgress, signal } = {}, executionLockHeld = false) {
+    mediaAttachments, resume = false, maxSteps, continueReporter = false, clarification, clarificationResponse,
+    onPromptInspectionEvent, onWorkflowProgress, signal } = {}, executionLockHeld = false) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()) {
       throw new TypeError('Session workflow requires a project and session identity.');
@@ -106,7 +107,8 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
       let task = sessionTaskRoleDefinitions === undefined ? structuredClone(current.task)
         : migrateSessionTaskForCore(current.task, sessionTaskRoleDefinitions).task;
       let state = structuredClone(current.state);
-      if (config.core_workflow_enabled !== false && !resume && !continueReporter && typeof request === 'string' && request.trim()
+      if (config.core_workflow_enabled !== false && !resume && !continueReporter && clarification === undefined
+          && typeof request === 'string' && request.trim()
           && workflowDependencies.getSessionNamingState) {
         const namingState = await workflowDependencies.getSessionNamingState(projectName, sessionId);
         if (namingState === null || typeof namingState !== 'object' || Array.isArray(namingState)
@@ -179,6 +181,8 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         request,
         config: executionConfig,
         ...(resume ? { resume: true } : {}),
+        ...(clarification === undefined ? {} : { clarification: structuredClone(clarification) }),
+        ...(clarificationResponse === undefined ? {} : { clarificationResponse: structuredClone(clarificationResponse) }),
         ...(continueReporter ? { continueReporter: true } : {}),
         ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
         ...(onWorkflowProgress ? { onWorkflowProgress } : {}),

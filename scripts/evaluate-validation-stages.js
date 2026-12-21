@@ -13,6 +13,41 @@ export function parseValidationResult(output) {
   try { return JSON.parse(lines[0].slice('NODE_SUITE_RESULT:'.length)); } catch { return null; }
 }
 
+export function classifyValidationExecution(child) {
+  const exit_code = Number.isInteger(child?.status) ? child.status : null;
+  const status = child?.error?.code === 'ETIMEDOUT' ? 'timeout'
+    : child?.error?.code === 'ENOBUFS' ? 'output-limit'
+      : child?.error ? 'spawn-failed'
+        : child?.signal ? 'interrupted'
+          : exit_code !== 0 ? 'failed'
+            : !parseValidationResult(child.stdout) ? 'missing-report' : 'completed';
+  return { status, exit_code };
+}
+
+export function summarizeSelectionEvidence(trials) {
+  if (!Array.isArray(trials)) return { status: 'incomplete' };
+  const selected = trials.filter((trial) => trial.mode === 'selected');
+  if (selected.length !== 3 || [1, 2, 3].some((round) => selected.filter((trial) => trial.round === round).length !== 1)) {
+    return { status: 'incomplete' };
+  }
+  const fields = ['selected', 'shared_changes', 'unbounded_runtime_imports'];
+  if (selected.some(({ selection }) => typeof selection?.full_fallback !== 'boolean'
+      || fields.some((field) => !Number.isSafeInteger(selection[field]) || selection[field] < 0)
+      || selection.selected < 1)) return { status: 'incomplete' };
+  const signatures = selected.map(({ selection }) => JSON.stringify(
+    [selection.full_fallback, ...fields.map((field) => selection[field])]));
+  if (new Set(signatures).size !== 1) return { status: 'incomplete' };
+  const selection = selected[0].selection;
+  return { status: selection.full_fallback ? 'full-fallback' : 'selected', files: selection.selected,
+    shared_changes: selection.shared_changes, unbounded_runtime_imports: selection.unbounded_runtime_imports };
+}
+
+function parseSelectionEvidence(output) {
+  const lines = String(output).split(/\r?\n/u).filter((line) => line.startsWith('NODE_SELECTION_TIMING:'));
+  if (lines.length !== 1) return null;
+  try { return JSON.parse(lines[0].slice('NODE_SELECTION_TIMING:'.length)); } catch { return null; }
+}
+
 export function summarizeValidationTrials(trials, { definitionsStable = true } = {}) {
   const valid = (trial) => Number.isFinite(trial?.elapsed_ms) && trial.elapsed_ms >= 0
     && trial.result?.exit_code === 0 && trial.result.timed_out === false && trial.result.output_truncated === false
@@ -93,6 +128,13 @@ export function assessValidationTimingEvidence(trials, { definitionsStable = tru
       || trials.some(({ system_busy_fraction: busy }) => !Number.isFinite(busy) || busy < 0 || busy > 0.85)) {
     return hold('システム負荷が欠測または高い状態です。測定自身の負荷も含みます。');
   }
+  const ambient = trials.flatMap((trial) => [trial.baseline_busy_fraction, trial.post_busy_fraction]);
+  if (ambient.some((value) => !Number.isFinite(value) || value < 0 || value > 0.85)) {
+    return hold('実行前後の負荷が欠測または高い状態です。');
+  }
+  if (Math.max(...ambient) - Math.min(...ambient) > 0.25) {
+    return hold('実行前後の負荷が変動しています。');
+  }
   for (const mode of ['full', 'selected']) {
     const times = trials.filter((trial) => trial.mode === mode).map((trial) => trial.elapsed_ms).sort((a, b) => a - b);
     const median = times[1];
@@ -101,7 +143,13 @@ export function assessValidationTimingEvidence(trials, { definitionsStable = tru
       return hold('反復時間のばらつきが大きい状態です。');
     }
   }
-  return { status: 'observed', full: summary.full, selected: summary.selected, scope_equivalent: null };
+  const paired = [1, 2, 3].map((round) => {
+    const time = (mode) => trials.find((trial) => trial.mode === mode && trial.round === round).elapsed_ms;
+    return time('selected') - time('full');
+  }).sort((a, b) => a - b);
+  return { status: 'observed', full: summary.full, selected: summary.selected,
+    paired_change_ms: { count: paired.length, min: paired[0], p50: paired[1], max: paired[2] },
+    external_load_attribution: 'unavailable', scope_equivalent: null };
 }
 
 // 検出件数だけでなく失敗したテストの識別を照合する。省略された診断は証拠にしない。
@@ -128,8 +176,13 @@ async function measure(root, mode, round, changedPath) {
   const child = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8', timeout: 180_000,
     maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   const after = cpuSample(), elapsed_ms = Math.round(performance.now() - started);
-  const result = child.error || child.signal || child.status !== 0 ? null : parseValidationResult(child.stdout);
-  return { mode, round, elapsed_ms, baseline_busy_fraction, system_busy_fraction: busyFraction(before, after), result };
+  await delay(250);
+  const post_busy_fraction = busyFraction(after, cpuSample());
+  const execution = classifyValidationExecution(child);
+  const result = execution.status === 'completed' ? parseValidationResult(child.stdout) : null;
+  return { mode, round, elapsed_ms, baseline_busy_fraction, post_busy_fraction,
+    system_busy_fraction: busyFraction(before, after), result, execution,
+    selection: mode === 'selected' ? parseSelectionEvidence(child.stdout) : null };
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
@@ -150,6 +203,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const definitionsStable = before === await fingerprint();
   const summary = summarizeValidationTrials(trials, { definitionsStable });
   process.stdout.write(`${JSON.stringify({ summary, trials, baseline_noise: assessBaselineNoise(trials),
+    selection_evidence: summarizeSelectionEvidence(trials),
     timing_evidence: assessValidationTimingEvidence(trials, { definitionsStable }),
     definitions_stable: definitionsStable, usage: null })}\n`);
   if (summary.status !== 'observed') process.exitCode = 1;

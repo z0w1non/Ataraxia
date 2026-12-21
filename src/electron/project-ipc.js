@@ -95,6 +95,7 @@ const setGuiThemeChannel = 'ataraxia:gui-theme:set';
 const getGuiDisplayChannel = 'ataraxia:gui-display:get';
 const setGuiDisplayChannel = 'ataraxia:gui-display:set';
 const getApplicationConfigChannel = 'ataraxia:application-config:get';
+const getApplicationConfigDefaultChannel = 'ataraxia:application-config:get-default';
 const setApplicationConfigChannel = 'ataraxia:application-config:set';
 const openDataDirectoryChannel = 'ataraxia:application-config:open-data-directory';
 const resetApplicationConfigChannel = 'ataraxia:application-config:reset';
@@ -1150,6 +1151,9 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.handle(getApplicationConfigChannel, async (event) => {
       assertTrustedSender(event); return configurationSettings.get();
     });
+    ipcMain.handle(getApplicationConfigDefaultChannel, async (event, path) => {
+      assertTrustedSender(event); return configurationSettings.getDefault(path);
+    });
     ipcMain.handle(setApplicationConfigChannel, async (event, path, value) => {
       assertTrustedSender(event);
       if (['gui.background_image', 'gui.background_folders', 'gui.panel_opacity', 'gui.panel_blur', 'gui.panel_blur_disabled'].includes(path)) {
@@ -1575,6 +1579,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(getGuiDisplayChannel);
     ipcMain.removeHandler(setGuiDisplayChannel);
       ipcMain.removeHandler(getApplicationConfigChannel);
+    ipcMain.removeHandler(getApplicationConfigDefaultChannel);
       ipcMain.removeHandler(setApplicationConfigChannel);
       ipcMain.removeHandler(resetApplicationConfigChannel);
     ipcMain.removeHandler(getQuickRequestsChannel);

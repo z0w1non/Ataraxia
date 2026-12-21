@@ -419,7 +419,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.responseRefinements), ['get', 'set']);
   assert.equal(await bridge.responseRefinements.get('Research'), 'Research');
   assert.equal(await bridge.responseRefinements.set('Research', []), 'Research');
-  assert.deepEqual(Object.keys(bridge.configuration), ['get', 'set', 'reset', 'openDataDirectory']);
+  assert.deepEqual(Object.keys(bridge.configuration), ['get', 'getDefault', 'set', 'reset', 'openDataDirectory']);
   assert.deepEqual(Object.keys(bridge.diagnostics), ['openLogDirectory']);
   assert.deepEqual(Object.keys(bridge.promptAutocomplete), ['suggest', 'cancel']);
   assert.deepEqual(Object.keys(bridge.followUpSuggestions), ['suggest', 'cancel']);

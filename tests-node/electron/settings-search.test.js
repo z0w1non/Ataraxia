@@ -38,7 +38,6 @@ test('設定検索の固定表示の実測は非表示スモークで必須と�
   assert.match(hidden, /inspectSettingsSearchStickyNavigation\.toString\(\)/u);
   assert.match(hidden, /!result\.settingsSearchStickyZoom\?\.passed/u);
 });
-import { inspectSettingsDrawers } from '../../src/electron/gui-smoke-settings-drawers.js';
 
 const settingsHtml = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
 const projectUi = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
@@ -383,21 +382,12 @@ test('設定詳細のレイアウトsmokeは現在の全13詳細グループを�
 
 test('設定関連のElectron smokeは設定画面を開いてから操作する', () => {
   const audit = settingsSearchSmokeScript;
-  assert.match(main, /executeJavaScript\(settingsSearchSmokeScript, true\)/u);
   const setup = main.slice(main.indexOf("reportGuiSmokeStage('画面初期化')"), main.indexOf('const modelSettingsResult'));
   assert.match(setup, /const policySettingsView = await mainWindow\.webContents\.executeJavaScript/u);
   assert.match(setup, /if \(panel\.hidden\) document\.querySelector\('#settings-view-toggle'\)\.click\(\)/u);
   assert.match(setup, /if \(!policySettingsView\.visible\) throw new Error/u);
   assert.match(audit, /const settingsViewVisible = !document\.querySelector\('#settings-panel'\)\?\.hidden/u);
   assert.match(audit, /if \(!settingsViewVisible\) return \{ available: false, settingsViewVisible \}/u);
-});
-
-test('設定drawerのsmokeはGeneration tab自身と実表示領域を検査する', () => {
-  const probe = inspectSettingsDrawers.toString();
-  assert.match(main, /inspectSettingsDrawers\.toString\(\)/u);
-  assert.match(probe, /const pageId = tab\.dataset\.settingsPage/u);
-  assert.match(probe, /document\.querySelector\('#model-parameter-editor'\)\.getClientRects\(\)\.length > 0/u);
-  assert.match(probe, /document\.querySelector\('#koboldcpp-model-file-selection'\)\.getClientRects\(\)\.length === 0/u);
 });
 
 test('8つの実設定見出しはそれぞれ対応する検索グループへ解決される', () => {

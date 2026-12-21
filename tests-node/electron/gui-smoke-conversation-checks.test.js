@@ -81,8 +81,8 @@ test('プロンプト検査は送信内容を読み取り専用で表示し閉�
     '#prompt-inspection-close': { click() { dialog.open = false; output.value = '';
       controls['#prompt-inspection-open'].hidden = true; } },
   };
-  const result = await runInNewContext('(' + inspectPromptInspection.toString() + ')("Synthetic request")',
-    { document: { querySelector: (selector) => controls[selector] }, Date, setTimeout });
+  const result = await runInNewContext('(' + inspectPromptInspection.toString() + ')("Synthetic request", waitForDom)',
+    { document: { querySelector: (selector) => controls[selector] }, waitForDom: async (predicate) => Boolean(predicate()) });
   assert.equal(result.passed, true);
   assert.equal(result.details.discarded, true);
   assert.equal(output.value, '');
@@ -135,11 +135,7 @@ test('回答継続の共有検査は入力欄がない場合に操作しない',
 });
 
 test('復帰点の表示版と非表示版は同じ保存・取消・描画検査を使う', async () => {
-  const [main, probe] = await Promise.all([
-    readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8'),
-    readFile(new URL('../../src/electron/gui-smoke-session-snapshot.js', import.meta.url), 'utf8'),
-  ]);
-  assert.ok((main.match(/inspectSessionSnapshotRoundTrip\.toString\(\)/gu) ?? []).length >= 2);
+  const probe = await readFile(new URL('../../src/electron/gui-smoke-session-snapshot.js', import.meta.url), 'utf8');
   for (const field of ['createdAndRendered', 'restoreConfirmationShown', 'restoreCancelPreservedConversation',
     'restoreConfirmationReopened', 'restoreDialogClosed', 'restoreStatusMatches', 'restoreEntriesMatch',
     'restoredAndRendered', 'deleteConfirmationShown', 'deletedAndRendered', 'disabledMatchesStorage', 'dialogClosed']) {

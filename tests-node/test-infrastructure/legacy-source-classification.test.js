@@ -11,7 +11,22 @@ import { collectCssAssetReferences, collectHtmlAssetReferences, collectRelativeM
   resolveLocalModulePath, findRuntimeLoaderBoundaries, collectRuntimeGlobalBoundaries, collectChildProcessImports, collectFileSystemImports,
   collectNetworkBoundaries, collectElectronShellBoundaries } from './source-dependency-audit.js';
 import { collectExternalModuleSpecifiers, packageNameForSpecifier, findRuntimeRequireCalls } from './source-dependency-audit.js';
-import { createAuditInventory } from './audit-inventory.js';
+import { createAuditInventory, createAuditSourceReader } from './audit-inventory.js';
+
+test('静的監査のソースは同じ監査内で共有し次の監査では読み直す', async () => {
+  let reads = 0;
+  let source = 'first';
+  const read = async () => { reads += 1; return source; };
+  const snapshot = createAuditSourceReader(read);
+  assert.equal(await snapshot('file'), 'first');
+  source = 'second';
+  assert.equal(await snapshot('file'), 'first');
+  assert.equal(reads, 1);
+  assert.equal(await createAuditSourceReader(read)('file'), 'second');
+  assert.equal(reads, 2);
+  const failing = createAuditSourceReader(async () => { throw new Error('読取失敗'); });
+  await assert.rejects(failing('file'), /読取失敗/u);
+});
 
 test('静的監査の一覧は追跡状態とディレクトリ境界を保ち一度だけ取得する', () => {
   const calls = [];
@@ -33,6 +48,7 @@ test('実行環境境界は角括弧による固定プロパティ参照も検�
 });
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const readAuditSource = createAuditSourceReader((file) => readFile(file, 'utf8'));
 const auditInventory = createAuditInventory((includeUntracked) =>
   execFileSync('git', ['ls-files', ...(includeUntracked ? ['--cached', '--others', '--exclude-standard'] : [])],
     { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter(Boolean));
@@ -50,13 +66,13 @@ test('配布依存の監査は静的・動的importとrequireのパッケージ�
 
 test('製品の直接パッケージ依存は配布用依存とロックに登録されている', async () => {
   const [manifest, lock] = await Promise.all(['package.json', 'package-lock.json']
-    .map((file) => readFile(path.join(repositoryRoot, file), 'utf8').then(JSON.parse)));
+    .map((file) => readAuditSource(path.join(repositoryRoot, file)).then(JSON.parse)));
   assert.deepEqual(lock.packages[''].dependencies, manifest.dependencies);
   const files = auditInventory({ prefixes: ['src'] })
     .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const failures = [];
   for (const file of files) {
-    const source = await readFile(path.join(repositoryRoot, file), 'utf8');
+    const source = await readAuditSource(path.join(repositoryRoot, file));
     for (const specifier of collectExternalModuleSpecifiers(source)) {
       const name = packageNameForSpecifier(specifier);
       if (!name || name === 'electron') continue;
@@ -75,7 +91,7 @@ test('ElectronのOS起動境界は検証先を持ち、追加時に再監査す�
     .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
-    const source = await readFile(path.join(repositoryRoot, file), 'utf8');
+    const source = await readAuditSource(path.join(repositoryRoot, file));
     for (const boundary of collectElectronShellBoundaries(source)) found.push(`${file}:${boundary}`);
   }
   const owners = [
@@ -90,7 +106,7 @@ test('ElectronのOS起動境界は検証先を持ち、追加時に再監査す�
   ];
   assert.deepEqual(found.sort(), owners.map(([boundary]) => boundary).sort());
   for (const [boundary, file, title] of owners) {
-    assert.ok((await readFile(path.join(repositoryRoot, file), 'utf8')).includes(title), boundary);
+    assert.ok((await readAuditSource(path.join(repositoryRoot, file))).includes(title), boundary);
   }
 });
 
@@ -123,7 +139,7 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
-    if (collectChildProcessImports(await readFile(path.join(repositoryRoot, file), 'utf8')).length) found.push(file);
+    if (collectChildProcessImports(await readAuditSource(path.join(repositoryRoot, file))).length) found.push(file);
   }
   const owners = [
     ['scripts/evaluate-validation-stages.js', 'tests-node/test-infrastructure/validation-stage-measurement.test.js', '検証段階の集計は欠測と失敗を除外せず判定不能にする'],
@@ -153,7 +169,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
-    if (collectFileSystemImports(await readFile(path.join(repositoryRoot, file), 'utf8')).length) found.push(file);
+    if (collectFileSystemImports(await readAuditSource(path.join(repositoryRoot, file))).length) found.push(file);
   }
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
@@ -224,7 +240,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
     .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const found = [];
   for (const file of files) {
-    const boundaries = collectNetworkBoundaries(await readFile(path.join(repositoryRoot, file), 'utf8'));
+    const boundaries = collectNetworkBoundaries(await readAuditSource(path.join(repositoryRoot, file)));
     if (boundaries.length) found.push([file, boundaries]);
   }
   assert.deepEqual(found.filter(([file]) => /^src\/(?:domain|application)\//u.test(file)), [],
@@ -335,7 +351,7 @@ test('製品の実行時requireとresolveの参照先を監査する', async () 
     .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const calls = [];
   for (const file of files) {
-    const source = await readFile(path.join(repositoryRoot, file), 'utf8');
+    const source = await readAuditSource(path.join(repositoryRoot, file));
     for (const call of findRuntimeRequireCalls(source)) calls.push([file, call.operation, call.argument, call.literal]);
   }
   assert.deepEqual(calls.sort(), [
@@ -355,7 +371,7 @@ test('DomainとApplicationのruntime-global依存を検出し、現行sourceで�
     .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const violations = [];
   for (const file of files) {
-    const source = await readFile(path.join(repositoryRoot, file), 'utf8');
+    const source = await readAuditSource(path.join(repositoryRoot, file));
     for (const boundary of [...collectRuntimeGlobalBoundaries(source),
       ...collectFileSystemImports(source).map((kind) => 'filesystem:' + kind),
       ...collectChildProcessImports(source).map((kind) => 'child_process:' + kind)]) {
@@ -370,7 +386,7 @@ test('製品と補助スクリプトの動的依存境界を明示的に分類�
     .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
   const boundaries = [];
   for (const file of files) {
-    const source = await readFile(path.join(repositoryRoot, file), 'utf8');
+    const source = await readAuditSource(path.join(repositoryRoot, file));
     for (const boundary of findRuntimeLoaderBoundaries(source)) boundaries.push(`${file}:${boundary}`);
   }
   assert.deepEqual(boundaries.sort(), [
@@ -451,7 +467,7 @@ test('全srcモジュールの静的依存が実在し、Nodeテストから到�
   const sourceSet = new Set(sources);
   const dependencyGraph = new Map();
   for (const sourcePath of sources) {
-    const contents = await readFile(path.join(repositoryRoot, sourcePath), 'utf8');
+    const contents = await readAuditSource(path.join(repositoryRoot, sourcePath));
     if (sourcePath.startsWith('src/') || sourcePath.startsWith('scripts/')) {
       assert.deepEqual(findNonLiteralModuleLoads(contents), [], `${sourcePath} must keep module references statically auditable`);
     }
@@ -487,7 +503,7 @@ test('追跡中HTML/CSSのローカル参照先が存在し、変更suiteが定�
   const catalog = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node/test-suites.json'), 'utf8'));
   assert.ok(markupFiles.length > 0, 'HTML/CSS資産の参照監査対象が必要です');
   for (const sourcePath of markupFiles) {
-    const source = await readFile(path.join(repositoryRoot, sourcePath), 'utf8');
+    const source = await readAuditSource(path.join(repositoryRoot, sourcePath));
     const references = sourcePath.toLowerCase().endsWith('.html')
       ? collectHtmlAssetReferences(source) : collectCssAssetReferences(source);
     for (const reference of references) {
@@ -508,7 +524,7 @@ test('追跡中製品JSONのpath項目はローカル参照または設定固有
   assert.ok(trackedFiles.length > 0, '製品JSONの参照監査対象が必要です');
   let inspectedReferences = 0;
   for (const sourcePath of trackedFiles) {
-    const source = await readFile(path.join(repositoryRoot, sourcePath), 'utf8');
+    const source = await readAuditSource(path.join(repositoryRoot, sourcePath));
     const references = collectJsonPathReferences(source);
     const existingFileReferences = collectJsonExistingFileReferences(source, sourcePath, available);
     for (const reference of existingFileReferences) {

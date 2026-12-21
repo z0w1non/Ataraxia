@@ -103,7 +103,7 @@ export async function prepareCaseSelection({ root, files, changedPaths,
     }
     // 逆依存の判定を担う補助モジュールが変わった場合は全ケースを再実行する。
     for (const [source, expected] of [
-      ['tests-node/test-infrastructure/changed-module-dependencies.js', '8fb91b74bfc94cae81d6c41fe3a679c72c9d44e46c84ac9aa1de8a70bcf20131'],
+      ['tests-node/test-infrastructure/changed-module-dependencies.js', 'eb70a52ac0e0c2dcb4d26c643a4e8bf289985ece26ce064536012328292e9fcf'],
       ['tests-node/test-infrastructure/source-dependency-audit.js', 'fd854a6f14f8a3b947f76c2b69b4a4e728ddff7aba9a9c2e4cf3ae8f489bd8b0'],
     ]) {
       if (digest(normalize(await readSource(source))) !== expected) return null;

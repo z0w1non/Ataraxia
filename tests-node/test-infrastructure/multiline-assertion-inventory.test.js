@@ -1,6 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inventorySourceAssertions, inventoryMultilineSourceAssertions, groupMultilineAssertionCandidates, groupSameFileAssertionCandidates } from '../../scripts/audit-test-assertions.js';
+import { inventoryRepeatedFlowFragments } from '../../scripts/audit-test-assertions.js';
+import { reviewAssertionFile } from '../../scripts/audit-test-assertions.js';
+
+test('指定テストの文字列検査を行順に分割し省略数と重複候補を返す', async () => {
+  const file = 'tests-node/electron/example.test.js';
+  const source = ['assert.match(main, /one/u);', 'assert.match(main, /two/u);',
+    'assert.match(main, /one/u);'].join(String.fromCharCode(10));
+  const first = await reviewAssertionFile(file, { limit: 2, read: async () => source });
+  assert.equal(first.total, 3);
+  assert.equal(first.next_offset, 2);
+  assert.deepEqual(first.same_file_groups[0].map((entry) => entry.line), [1, 3]);
+  const last = await reviewAssertionFile(file, { offset: 2, limit: 2, read: async () => source });
+  assert.equal(last.entries[0].line, 3);
+  assert.equal(last.next_offset, null);
+  for (const invalid of ['../projects/private.test.js', 'tests-node/../private.test.js', 'src/private.test.js']) {
+    await assert.rejects(reviewAssertionFile(invalid, { read: async () => source }));
+  }
+  await assert.rejects(reviewAssertionFile(file, { limit: 201, read: async () => source }));
+});
+
+test('同じ関数文字列を検査する重複断片を候補として列挙する', () => {
+  const source = [
+    "test('a', () => { const flow = inspectA.toString(); for (const fragment of ['same', 'first']) assert.ok(flow.includes(fragment)); });",
+    "test('b', () => { const flow = inspectA.toString(); for (const fragment of ['same']) assert.ok(flow.includes(fragment)); });",
+    "test('c', () => { const flow = inspectB.toString(); for (const fragment of ['same']) assert.ok(flow.includes(fragment)); });",
+  ].join('\n');
+  assert.deepEqual(inventoryRepeatedFlowFragments('a.test.js', source), [
+    { file: 'a.test.js', target: 'inspectA', literal: "'same'", lines: [1, 2] },
+  ]);
+});
 
 test('複数行の文字列検査を候補として抽出し未閉鎖を確定しない', () => {
   const source = [

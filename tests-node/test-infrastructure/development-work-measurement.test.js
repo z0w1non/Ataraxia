@@ -5,7 +5,35 @@ import { readFile, realpath, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createOwnedWorkspace, removeOwnedWorkspace } from '../support/owned-workflow-workspace.js';
-import { compareDevelopmentWorkRecords, compareDevelopmentWorkTrials, measureAccountQuotaChange, summarizeDevelopmentWorkEvents, saveDevelopmentWorkReport } from '../../scripts/development-work-measurement.js';
+import { assessCodexEfficiencyAcceptance, compareDevelopmentWorkRecords, compareDevelopmentWorkTrials, extractCodexQuotaSnapshot, measureAccountQuotaChange, summarizeDevelopmentWorkEvents, saveDevelopmentWorkReport } from '../../scripts/development-work-measurement.js';
+import { captureSystemLoadSnapshot, summarizeSystemLoadSnapshots } from '../../scripts/development-work-measurement.js';
+
+test('CPU累積値の差分から前・中・後の全体負荷を算出し不正な観測を拒否する', () => {
+  const sample = captureSystemLoadSnapshot([{ times: { user: 20, nice: 0, sys: 10, idle: 70, irq: 0 } }]);
+  assert.deepEqual(sample, { cpu_count: 1, idle: 70, total: 100 });
+  const snapshots = { before_start: sample, work_start: { cpu_count: 1, idle: 150, total: 200 },
+    work_end: { cpu_count: 1, idle: 200, total: 300 }, after_end: { cpu_count: 1, idle: 280, total: 400 } };
+  assert.deepEqual(summarizeSystemLoadSnapshots(snapshots), { before: 0.2, during: 0.5, after: 0.2 });
+  const events = [{ type: 'start', at_ms: 0 }, { type: 'finish', at_ms: 10 }];
+  const report = summarizeDevelopmentWorkEvents({ case_id: 'local', conditions: 'win', events, system_load_snapshots: snapshots });
+  assert.deepEqual(report.record.load, { before: 0.2, during: 0.5, after: 0.2 });
+  assert.throws(() => summarizeDevelopmentWorkEvents({ case_id: 'local', conditions: 'win', events,
+    system_load_snapshots: { ...snapshots, after_end: null } }));
+  assert.equal(summarizeSystemLoadSnapshots({ ...snapshots, work_end: { cpu_count: 2, idle: 200, total: 300 } }), null);
+  assert.equal(summarizeSystemLoadSnapshots({ ...snapshots, work_end: { cpu_count: 1, idle: 100, total: 300 } }), null);
+  assert.equal(summarizeSystemLoadSnapshots({ ...snapshots, after_end: null }), null);
+});
+
+test('公式利用枠から共有枠の数値だけを抽出し不明な枠を欠測にする', () => {
+  const codex = { limitId: 'codex', primary: { usedPercent: 11, windowDurationMins: 10080, resetsAt: 1798322302 }, accountId: 'private' };
+  const expected = { used_percent: 11, window_minutes: 10080, resets_at: 1798322302 };
+  assert.deepEqual(extractCodexQuotaSnapshot({ rateLimitsByLimitId: { codex }, rateLimits: codex }), expected);
+  assert.deepEqual(extractCodexQuotaSnapshot({ rateLimits: codex }), expected);
+  assert.equal(extractCodexQuotaSnapshot({ rateLimitsByLimitId: {}, rateLimits: codex }), null);
+  assert.equal(extractCodexQuotaSnapshot({ rateLimits: { ...codex, limitId: 'other' } }), null);
+  assert.equal(extractCodexQuotaSnapshot({ rateLimits: { ...codex, primary: { ...codex.primary, usedPercent: 101 } } }), null);
+  assert.equal(extractCodexQuotaSnapshot(null), null);
+});
 
 test('測定記録は所有領域へ要約だけを保存し異なる所有マーカーを拒否する', async () => {
   const workspace = await createOwnedWorkspace(await realpath(os.tmpdir()), randomUUID().replaceAll('-', ''));
@@ -47,6 +75,24 @@ test('欠測・異なるGoal・機密本文・時刻逆転を安全に扱う', (
   assert.throws(() => summarize([start, { type: 'tool', at_ms: 11, body: 'secret' }, finish]));
   assert.throws(() => summarize([start, { type: 'retry', at_ms: 9 }, finish]));
   assert.throws(() => summarize([start]));
+});
+
+test('モデル呼出しの実測量は重複を拒否し、欠測した項目を部分合計にしない', () => {
+  const summarize = (models) => summarizeDevelopmentWorkEvents({ case_id: 'local', conditions: 'win', events: [
+    { type: 'start', at_ms: 0 }, ...models, { type: 'finish', at_ms: 10 },
+  ] });
+  const first = { type: 'model-usage', at_ms: 1, id: 'call-1', input_tokens: 100, generated_tokens: 20 };
+  const second = { type: 'model-usage', at_ms: 2, id: 'call-2', input_tokens: 50, generated_tokens: null };
+  const report = summarize([first, second]);
+  assert.equal(report.record.metrics.measured_input_tokens, 150);
+  assert.equal(report.record.metrics.measured_generated_tokens, null);
+  assert.throws(() => summarize([first, { ...second, id: first.id }]));
+  assert.throws(() => summarize([{ ...first, input_tokens: -1 }]));
+  assert.throws(() => summarize([{ ...first, body: 'secret' }]));
+  assert.throws(() => summarize([{ ...first, input_tokens: Number.MAX_SAFE_INTEGER }, second]));
+  assert.equal(summarize([first, second, { ...first, at_ms: 3, id: 'call-3' }])
+    .record.metrics.measured_generated_tokens, null);
+  assert.equal(summarize([{ ...first, input_tokens: 0, generated_tokens: 0 }]).record.metrics.measured_generated_tokens, 0);
 });
 
 test('共有利用枠の差分は同一期間だけを百分率ポイントで示し、作業へ帰属させない', () => {
@@ -130,4 +176,62 @@ test('反復不足・条件差・検証失敗を比較可能にしない', () =>
   changed[2] = [record({ checks: { regular: false, links: true } })];
   assert.equal(compareDevelopmentWorkTrials({ baseline_trials: trials(), candidate_trials: changed }).status, 'incomparable');
   assert.throws(() => compareDevelopmentWorkTrials({ baseline_trials: [[record(), record()]], candidate_trials: trials() }));
+});
+
+test('Codex利用量の受け入れは品質の欠落・失敗・共有利用量を区別する', () => {
+  const trials = (checks, value) => Array.from({ length: 3 }, () =>
+    [record({ checks, usage: { source: 'goal_tokens', value } })]);
+  const checks = { 'task-completion': true, detection: true, safety: true };
+  const baseline_trials = trials(checks, 200);
+  const candidate_trials = trials(checks, 100);
+  const report = assessCodexEfficiencyAcceptance({ baseline_trials, candidate_trials });
+  assert.equal(report.status, 'hold');
+  assert.ok(report.reasons.includes('利用量を個別作業へ帰属できません。'));
+  assert.equal(assessCodexEfficiencyAcceptance({ baseline_trials,
+    candidate_trials: trials({ ...checks, safety: false }, 100) }).status, 'rejected');
+  assert.equal(assessCodexEfficiencyAcceptance({ baseline_trials,
+    candidate_trials: trials({ 'task-completion': true }, 100) }).status, 'hold');
+  assert.equal(assessCodexEfficiencyAcceptance({ baseline_trials: baseline_trials.slice(1), candidate_trials }).status, 'hold');
+});
+
+test('利用量の採否では時間分布と再試行の悪化・欠測を個別に示す', () => {
+  const checks = { 'task-completion': true, detection: true, safety: true };
+  const trials = (values) => values.map((metrics) => [record({ checks, metrics,
+    load: { before: 0.2, during: 0.3, after: 0.2 } })]);
+  const report = assessCodexEfficiencyAcceptance({
+    baseline_trials: trials([{ elapsed_ms: 100, retries: 0 }, { elapsed_ms: 110, retries: 0 }, { elapsed_ms: 120, retries: 0 }]),
+    candidate_trials: trials([{ elapsed_ms: 150, retries: 1 }, { elapsed_ms: 160, retries: 1 }, { elapsed_ms: 170, retries: 1 }]),
+  });
+  assert.equal(report.status, 'hold');
+  assert.equal(report.performance[0].elapsed_ms, 'higher');
+  assert.equal(report.performance[0].retries, 'higher');
+  assert.equal(report.performance[0].tool_calls, 'unavailable');
+  assert.ok(report.reasons.includes('再試行数の分布が悪化しています。'));
+});
+
+test('共有環境の欠測・高負荷・変動では時間の改善や悪化を断定しない', () => {
+  const checks = { 'task-completion': true, detection: true, safety: true };
+  const trials = (elapsed_ms, load) => Array.from({ length: 3 }, () => [record({ checks, load,
+    metrics: { elapsed_ms, retries: 0 } })]);
+  const baseline_trials = trials(100, { before: 0.2, during: 0.3, after: 0.2 });
+  for (const load of [undefined, { before: 0.9, during: 0.9, after: 0.9 },
+    { before: 0.1, during: 0.5, after: 0.5 }]) {
+    const report = assessCodexEfficiencyAcceptance({ baseline_trials, candidate_trials: trials(50, load) });
+    assert.equal(report.timing_evidence.status, 'hold');
+    assert.equal(report.performance[0].elapsed_ms, 'uninterpretable');
+  }
+  assert.throws(() => compareDevelopmentWorkRecords({ baseline: baseline_trials[0],
+    candidate: trials(50, { before: -1 })[0] }));
+});
+
+test('負荷イベントは順序を検査し共有環境の観測値だけを保存する', () => {
+  const events = [{ type: 'start', at_ms: 0 },
+    { type: 'load', at_ms: 1, phase: 'before', busy_fraction: 0.2 },
+    { type: 'load', at_ms: 2, phase: 'during', busy_fraction: 0.3 },
+    { type: 'load', at_ms: 3, phase: 'after', busy_fraction: 0.2 },
+    { type: 'finish', at_ms: 4 }];
+  const summarize = (value) => summarizeDevelopmentWorkEvents({ case_id: 'local', conditions: 'win', events: value });
+  assert.deepEqual(summarize(events).record.load, { before: 0.2, during: 0.3, after: 0.2 });
+  assert.throws(() => summarize([events[0], events[2], events[1], events[4]]));
+  assert.throws(() => summarize([events[0], { ...events[1], busy_fraction: 1.1 }, events[4]]));
 });

@@ -572,6 +572,20 @@
           ]
         },
         {
+          "path": "src/domain/workflow-clarification.js",
+          "tests": [
+            "application/workflow-execution-application.test.js",
+            "application/session-workflow-application.test.js"
+          ]
+        },
+        {
+          "path": "src/application/workflow-clarification-application.js",
+          "tests": [
+            "application/workflow-execution-application.test.js",
+            "application/session-workflow-application.test.js"
+          ]
+        },
+        {
           "path": "src/domain/workflow-decision-replay.js",
           "tests": [
             "application/workflow-execution-application.test.js"
@@ -1017,6 +1031,7 @@
         "node-test-execution-partitions.test.js",
         "legacy-test-crosswalk.test.js",
         "test-infrastructure/development-context.test.js",
+        "test-infrastructure/backend-comparison-evidence.test.js",
         "test-infrastructure/development-checkpoint.test.js",
         "test-infrastructure/development-progress.test.js",
         "test-infrastructure/development-test-output-summary.test.js",
@@ -1111,6 +1126,18 @@
         ".github/workflows/node-platform-tests.yml"
       ],
       "source_tests": [
+        {
+          "path": "scripts/backend-comparison-evidence.js",
+          "tests": [
+            "test-infrastructure/backend-comparison-evidence.test.js"
+          ]
+        },
+        {
+          "path": "scripts/assess-backend-comparison.js",
+          "tests": [
+            "test-infrastructure/backend-comparison-evidence.test.js"
+          ]
+        },
         {
           "path": "scripts/audit-test-assertions.js",
           "tests": [
@@ -1578,6 +1605,7 @@
       "id": "gui-foundation",
       "description": "GUIレイアウト、操作要素、アクセシビリティ、検索、ローカライズ",
       "roots": [
+        "electron/settings-change-review.test.js",
         "electron/application-config-ui-coverage.test.js",
         "electron/accessibility-tree-audit.test.js",
         "electron/accessible-control-name-gui-smoke-contract.test.js",
@@ -1673,6 +1701,10 @@
         "assets/ui-icons"
       ],
       "source_tests": [
+        {
+          "path": "src/electron/settings-change-review.js",
+          "tests": ["electron/settings-change-review.test.js"]
+        },
         {
           "path": "src/electron/control-accessibility.js",
           "tests": [
@@ -2467,6 +2499,7 @@
         "electron/expanded-composer.test.js",
         "electron/gui-smoke-conversation-checks.test.js",
         "electron/gui-smoke-copy.test.js",
+        "electron/gui-smoke-message-token-count.test.js",
         "electron/markdown-renderer.test.js"
       ],
       "source_roots": [],
@@ -2583,6 +2616,12 @@
           ]
         },
         {
+          "path": "src/electron/gui-smoke-message-token-count.js",
+          "tests": [
+            "electron/gui-smoke-message-token-count.test.js"
+          ]
+        },
+        {
           "path": "src/electron/gui-smoke-command-policy.js",
           "tests": [
             "electron/gui-smoke-conversation-checks.test.js"
@@ -2636,6 +2675,7 @@
       "id": "gui-workflow-feedback",
       "description": "設定、theme、進捗、workflowの表示応答",
       "roots": [
+        "electron/first-use-guide.test.js",
         "electron/gui-background-ui.test.js",
         "electron/gui-background-gallery.test.js",
         "electron/gui-panel-surface.test.js",
@@ -2649,6 +2689,10 @@
       ],
       "source_roots": [],
       "source_tests": [
+        {
+          "path": "src/electron/first-use-guide.js",
+          "tests": ["electron/first-use-guide.test.js"]
+        },
         {
           "path": "src/platform/electron-background-thumbnail.js",
           "tests": [

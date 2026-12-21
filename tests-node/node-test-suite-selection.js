@@ -7,6 +7,34 @@ export function buildNodeTestArguments(files, namePattern) {
     ...files.map((file) => `tests-node/${file}`)];
 }
 
+// Windowsのプロセス引数上限に余裕を持たせ、直列実行できる単位へ分ける。
+export function splitNodeTestBatches(batches, { executable, namePattern, reporter,
+  maxCommandCharacters = 30000 } = {}) {
+  if (typeof executable !== 'string' || !executable || !Number.isSafeInteger(maxCommandCharacters)
+      || maxCommandCharacters < 1 || !Array.isArray(batches)) throw new TypeError('Invalid command length options.');
+  const argumentLength = (value) => /[\s"]/u.test(value) || !value ? value.length * 2 + 2 : value.length;
+  const output = [];
+  for (const { files, pattern } of batches) {
+    const args = buildNodeTestArguments([], pattern ?? namePattern);
+    if (reporter) args[1] = '--test-reporter=' + reporter;
+    const baseLength = [executable, ...args].reduce((sum, arg) => sum + argumentLength(arg) + 1, 0);
+    let current = [], length = baseLength;
+    for (const file of files) {
+      const size = argumentLength('tests-node/' + file) + 1;
+      if (baseLength + size > maxCommandCharacters) throw new RangeError('Test command length exceeds the limit.');
+      if (current.length && length + size > maxCommandCharacters) {
+        output.push({ files: current, pattern });
+        current = [];
+        length = baseLength;
+      }
+      current.push(file);
+      length += size;
+    }
+    if (current.length) output.push({ files: current, pattern });
+  }
+  return output;
+}
+
 const suiteIdPattern = /^[a-z][a-z0-9-]{0,63}$/u;
 
 function validateCatalog(catalog) {

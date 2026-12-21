@@ -1019,6 +1019,7 @@ try {
     result.startupFailureLogged = startupFailureLogged;
     result.coldStartSavedModelVerified = coldStartResult?.coldStartSavedModelVerified === true;
     result.configResetVerified = configResetRelaunchExited;
+    if (!result.configResetVerified) throw new Error('設定初期化後の再起動を確認できませんでした。');
     result.coldStartNoProjectsVerified = coldStartResult?.coldStartNoProjectsVerified === true;
     result.coldStartWindowReadyVerified = coldStartResult?.coldStartWindowReadyVerified === true;
     result.coldStartRelaunchVerified = coldStartResult?.coldStartRelaunchVerified === true && coldRelaunchExited;

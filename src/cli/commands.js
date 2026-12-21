@@ -3,16 +3,31 @@ const conversationExportFormats = new Set(['json', 'jsonl', 'training_jsonl', 't
 
 function invalid(code, message) { return Object.assign(new TypeError(message), { code }); }
 
-function parseOptions(args, start, { allowSteps = false, allowContinueReporter = false, allowPromptInspection = false } = {}) {
+function parseOptions(args, start, { allowSteps = false, allowContinueReporter = false, allowPromptInspection = false,
+  clarificationOption } = {}) {
   let projectName;
   let configPath;
   let maxSteps;
   let continueReporter = false;
   let capturePromptInspection = false;
+  let clarificationData;
   const words = [];
   const seen = new Set();
   for (let index = start; index < args.length; index += 1) {
     const argument = args[index];
+    if (clarificationOption && argument === clarificationOption) {
+      if (seen.has(argument)) throw invalid('CLI_OPTION_DUPLICATE', 'Clarification option may be specified once.');
+      seen.add(argument);
+      const value = args[++index];
+      if (!value || value.startsWith('--')) throw invalid('CLI_OPTION_VALUE_REQUIRED', 'Clarification option requires JSON.');
+      if (value.length > 65536) throw invalid('CLI_CLARIFICATION_INVALID', 'Clarification JSON exceeds the limit.');
+      try { clarificationData = JSON.parse(value); }
+      catch { throw invalid('CLI_CLARIFICATION_INVALID', 'Clarification JSON is invalid.'); }
+      if (!clarificationData || typeof clarificationData !== 'object' || Array.isArray(clarificationData)) {
+        throw invalid('CLI_CLARIFICATION_INVALID', 'Clarification JSON must be an object.');
+      }
+      continue;
+    }
     if (argument === '--continue-reporter') {
       if (!allowContinueReporter) throw invalid('CLI_OPTION_INVALID', '--continue-reporter is available only for run.');
       if (continueReporter) throw invalid('CLI_OPTION_DUPLICATE', '--continue-reporter may be specified once.');
@@ -41,7 +56,7 @@ function parseOptions(args, start, { allowSteps = false, allowContinueReporter =
     if (argument.startsWith('--')) throw invalid('CLI_OPTION_UNKNOWN', `Unknown CLI option: ${argument}`);
     words.push(argument);
   }
-  return { projectName, configPath, maxSteps, continueReporter, capturePromptInspection, words };
+  return { projectName, configPath, maxSteps, continueReporter, capturePromptInspection, clarificationData, words };
 }
 
 function parseCheckpointCommand(commandName, args) {
@@ -151,7 +166,11 @@ export function parseCliCommand(args) {
   const sessionId = args[1];
   if (!sessionIdPattern.test(sessionId ?? '')) throw invalid('CLI_SESSION_ID_INVALID', 'A valid session ID is required.');
   const options = parseOptions(args, 2, { allowSteps: commandName !== 'step', allowContinueReporter: commandName === 'run',
-    allowPromptInspection: true, allowWorkflowDebugLog: true });
+    allowPromptInspection: true, allowWorkflowDebugLog: true,
+    clarificationOption: commandName === 'run' ? '--clarification' : commandName === 'resume' ? '--clarification-response' : undefined });
+  if (options.continueReporter && options.clarificationData !== undefined) {
+    throw invalid('CLI_OPTION_INVALID', 'Clarification cannot be combined with reporter continuation.');
+  }
   const request = options.words.join(' ').trim();
   if (commandName === 'run' && !request) throw invalid('CLI_REQUEST_REQUIRED', 'A request is required for run.');
   if (commandName !== 'run' && request) throw invalid('CLI_ARGUMENT_UNKNOWN', `${commandName} does not accept a request argument.`);
@@ -161,6 +180,8 @@ export function parseCliCommand(args) {
     ...(options.configPath ? { configPath: options.configPath } : {}),
     ...(options.continueReporter ? { continueReporter: true } : {}),
     ...(options.capturePromptInspection ? { capturePromptInspection: true } : {}),
+    ...(options.clarificationData === undefined ? {} : commandName === 'run'
+      ? { clarification: options.clarificationData } : { clarificationResponse: options.clarificationData }),
     ...(commandName === 'step' ? { maxSteps: 1 } : options.maxSteps !== undefined ? { maxSteps: options.maxSteps } : {}) });
 }
 
@@ -247,13 +268,19 @@ export async function runCliCommand({ args, defaultProjectName, sessionApplicati
   const result = await workflowApplication({ projectName, sessionId: command.sessionId, request,
     config: getCompletionConfig(), ...(resume ? { resume: true } : {}),
     ...(signal ? { signal } : {}),
+    ...(command.clarification === undefined ? {} : { clarification: command.clarification }),
+    ...(command.clarificationResponse === undefined ? {} : { clarificationResponse: command.clarificationResponse }),
     ...(command.continueReporter ? { continueReporter: true } : {}),
     ...(command.capturePromptInspection ? { capturePromptInspection: true } : {}),
     ...(command.maxSteps === undefined ? {} : { maxSteps: command.maxSteps }) });
   const output = { project: projectName, session_id: command.sessionId,
     complete: result.complete === true, steps_completed: result.steps_completed ?? 0,
     ...(result.prompt_inspection ? { prompt_inspection: result.prompt_inspection } : {}),
-    ...(result.complete === true ? { response_text: result.response_text } : { next_phase: result.state.phase }) };
+    ...(result.pause_reason ? { pause_reason: result.pause_reason } : {}),
+    ...(result.complete === true ? { response_text: result.response_text } : { next_phase: result.state.phase }),
+    ...(result.state?.clarification?.status === 'waiting' ? { clarification: {
+      request_id: result.state.clarification.request_id, questions: result.state.clarification.questions,
+    } } : {}) };
   writeOutput(`${JSON.stringify(output)}\n`);
   return output;
 }

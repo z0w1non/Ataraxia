@@ -89,6 +89,16 @@ export function summarizeHoverAuditTiming(measurements) {
   return result;
 }
 
+export function planHoverPopoverVisit({ kind, parentIndex, triggerKind }) {
+  const triggers = { 'session-export': 'export', 'session-profile': 'agent-profile',
+    'session-preset': 'model-parameter-preset' };
+  if (!Object.hasOwn(triggers, kind)) return { parentIndex: null, triggerKind: null };
+  if (!Number.isSafeInteger(parentIndex) || parentIndex < 0 || triggerKind !== triggers[kind]) {
+    throw new TypeError('サブメニューの親または操作が不正です。');
+  }
+  return { parentIndex, triggerKind };
+}
+
 // 個別の名前や表示文言を含めず、操作種別ごとの監査量を記録する。
 export function summarizeHoverPopoverMeasurements(measurements) {
   const kinds = ['session-menu', 'session-export', 'session-profile', 'session-preset', 'project-menu', 'other'];
@@ -428,16 +438,58 @@ export async function inspectSharedHoverLayouts(webContents) {
         : submenu === 'export' ? 'session-export' : submenu === 'agent-profile' ? 'session-profile'
         : submenu === 'model-parameter-preset' ? 'session-preset'
         : element.matches('.project-context-menu:not(.context-submenu)') ? 'project-menu' : 'other';
-      return { kind };
+      const parent = element.parentElement?.closest('.session-management-menu');
+      const parentIndex = parent ? elements.indexOf(parent) : null;
+      return { kind, parentIndex, triggerKind: submenu ?? null, dialogId: element.closest('dialog')?.id || null };
     });
   })()`, true);
   const menuMeasurements = [];
   try {
     for (let index = 0; index < popovers.length; index++) {
       const selector = '[data-ataraxia-popover-audit="' + index + '"]';
-      await webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)}).showPopover()`, true);
-      try { menuMeasurements.push({ ...await inspectView(webContents, selector), kind: popovers[index].kind }); }
-      finally { await webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)})?.hidePopover()`, true); }
+      const visit = planHoverPopoverVisit(popovers[index]);
+      const parent = visit.parentIndex === null ? null : '[data-ataraxia-popover-audit="' + visit.parentIndex + '"]';
+      const dialogId = popovers[index].dialogId;
+      try {
+        if (dialogId) {
+          await webContents.executeJavaScript(`(() => {
+            const dialog = document.getElementById(${JSON.stringify(dialogId)});
+            if (!dialog || dialog.open) throw new Error('監査用ダイアログの状態が不正です。');
+            dialog.showModal();
+          })()`, true);
+        }
+        if (parent) {
+          await webContents.executeJavaScript(`(() => {
+            const parent = document.querySelector(${JSON.stringify(parent)});
+            const trigger = parent?.querySelector('[data-session-submenu-trigger="${visit.triggerKind}"]');
+            if (!parent || !trigger) throw new Error('サブメニューの親または操作が見つかりません。');
+            parent.showPopover();
+            trigger.dispatchEvent(new PointerEvent('pointerenter'));
+          })()`, true);
+        } else {
+          await webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)}).showPopover()`, true);
+        }
+        await waitFor(`document.querySelector(${JSON.stringify(selector)})?.matches(':popover-open')`);
+        if (parent) {
+          // 選択メニューの非同期読み込みが完了し、操作が表示されてから測定する。
+          await waitFor(`(() => {
+            const menu = document.querySelector(${JSON.stringify(selector)});
+            return menu?.matches(':popover-open') && [...menu.querySelectorAll('button, input, select, textarea, summary, [role="tab"], [role="menuitem"]')]
+              .some((element) => { const rect = element.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== 'hidden' && !element.closest('[hidden]'); });
+          })()`);
+        }
+        const measurement = await inspectView(webContents, selector);
+        if (parent && measurement.measured === 0) throw new Error('サブメニューの操作を検証できません。 ' + popovers[index].kind);
+        menuMeasurements.push({ ...measurement, kind: popovers[index].kind });
+      } finally {
+        await webContents.executeJavaScript(`(() => {
+          const menu = document.querySelector(${JSON.stringify(selector)});
+          if (menu?.matches(':popover-open')) menu.hidePopover();
+          ${parent ? `const parent = document.querySelector(${JSON.stringify(parent)}); if (parent?.matches(':popover-open')) parent.hidePopover();` : ''}
+          ${dialogId ? `const dialog = document.getElementById(${JSON.stringify(dialogId)}); if (dialog?.open) dialog.close();` : ''}
+        })()`, true);
+      }
     }
   } finally {
     await webContents.executeJavaScript("[...document.querySelectorAll('[data-ataraxia-popover-audit]')].forEach((element) => element.removeAttribute('data-ataraxia-popover-audit'))", true);

@@ -374,22 +374,22 @@ try {
   const attachmentProjectName = `Attachment${ownerId.slice(0, 8)}`;
   await mkdir(testUserDataRoot, { recursive: true });
   const runtimeLogger = createDiagnosticLogger({ logDirectory: path.join(testUserDataRoot, 'logs') });
+  let maxWorkflowRoles = 1;
   attachmentRuntime = await createNodeAgentRuntime({ userDataRoot: testUserDataRoot, repositoryRoot,
     configurationPath: configPath, applicationConfig: config,
     fileSystem: createNodeFileSystemAdapter({ platform: process.platform }),
     paths: createNodePathAdapter({ platform: process.platform }), logger: runtimeLogger,
-    workflowLogger: runtimeLogger, platform: process.platform });
+    workflowLogger: runtimeLogger, platform: process.platform, getMaxWorkflowRoles: async () => maxWorkflowRoles });
   stage = 'workflow-settings-reload';
   const roleLimitProjectName = `RoleLimit${ownerId.slice(0, 8)}`;
   await attachmentRuntime.projectStore.createProject(roleLimitProjectName);
   const roleLimitSession = await attachmentRuntime.sessionApplication.createSession(roleLimitProjectName,
     'Workflow setting reload');
-  await writeFile(workflowSettingsPath, `${JSON.stringify({ max_workflow_roles: 1 })}\n`, 'utf8');
   await assert.rejects(attachmentRuntime.conversationWorkflowApplication({ projectName: roleLimitProjectName,
     sessionId: roleLimitSession.id, request: roleLimitRequest, config: attachmentRuntime.getCompletionConfig() }));
   assert.deepEqual(roleLimitApiRequests.map(({ role_id }) => role_id), ['session_namer', 'core'],
     'the one-role maximum must reject Core’s two-role proposal before invoking work roles');
-  await writeFile(workflowSettingsPath, `${JSON.stringify({ max_workflow_roles: 2 })}\n`, 'utf8');
+  maxWorkflowRoles = 2;
   const reloadedWorkflow = await attachmentRuntime.conversationWorkflowApplication({ projectName: roleLimitProjectName,
     sessionId: roleLimitSession.id, request: roleLimitRequest, resume: true,
     config: attachmentRuntime.getCompletionConfig() });
@@ -401,7 +401,7 @@ try {
   assert.equal(reloadedConversation.entries.at(-1).body, reloadedWorkflow.response_text);
   results.workflowSettingsReloaded = { rejectedAtMaximumOne: true, resumedAtMaximumTwo: true,
     actualRoles: roleLimitApiRequests.map(({ role_id }) => role_id), reporterPersisted: true };
-  await writeFile(workflowSettingsPath, `${JSON.stringify(workflowSettings, null, 2)}\n`, 'utf8');
+  maxWorkflowRoles = config.workflow_settings.max_workflow_roles;
   stage = 'explicit-attachments';
   await attachmentRuntime.projectStore.createProject(attachmentProjectName);
   const attachmentSession = await attachmentRuntime.sessionApplication.createSession(attachmentProjectName,
@@ -458,6 +458,7 @@ try {
   const originalRequest = attachmentConversation.entries.findLast(entry => entry.kind === 'user_query');
   const originalCandidate = originalRequest.active_candidate_id;
   const requestIndex = attachmentConversation.entries.indexOf(originalRequest);
+  const callsBeforeRegeneration = attachmentApiRequests.length;
   const regenerated = await attachmentRuntime.conversationWorkflowApplication({ projectName: attachmentProjectName,
     sessionId: attachmentSession.id, request: attachmentRequest, config: attachmentRuntime.getCompletionConfig(),
     regenerate: { entryIndex: requestIndex, requestId: originalRequest.entry_id, expectedBody: attachmentRequest } });
@@ -466,6 +467,8 @@ try {
   assert.equal(regeneratedRequest.entry_id, originalRequest.entry_id);
   assert.equal(regeneratedRequest.response_candidates.length, originalRequest.response_candidates.length + 1);
   assert.notEqual(regeneratedRequest.active_candidate_id, originalCandidate);
+  assert.deepEqual(attachmentApiRequests.slice(callsBeforeRegeneration).map(({ role_id }) => role_id)
+    .filter(role => role !== 'token_count'), ['reporter']);
   const snapshotStore = createSessionSnapshotStore({ fileSystem: createNodeFileSystemAdapter({ platform: process.platform }),
     paths: createNodePathAdapter({ platform: process.platform }), now: () => new Date(), createId: randomUUID, hashText: hashUtf8Sha256 });
   const selection = createResponseCandidateSelectionApplication({
@@ -478,6 +481,22 @@ try {
     entryIndex: requestIndex, requestId: originalRequest.entry_id, candidateId: originalCandidate });
   const selected = await attachmentRuntime.conversationApplication.getConversation(attachmentProjectName, attachmentSession.id);
   assert.equal(selected.entries[requestIndex].active_candidate_id, originalCandidate);
+  await selection.select({ projectName: attachmentProjectName, sessionId: attachmentSession.id,
+    entryIndex: requestIndex, requestId: originalRequest.entry_id, candidateId: regeneratedRequest.active_candidate_id });
+  const selectedAgain = await attachmentRuntime.conversationApplication.getConversation(attachmentProjectName, attachmentSession.id);
+  assert.equal(selectedAgain.entries[requestIndex].active_candidate_id, regeneratedRequest.active_candidate_id);
+  const legacyConversation = structuredClone(selectedAgain);
+  for (const entry of legacyConversation.entries) {
+    delete entry.entry_id; delete entry.parent_entry_id; delete entry.turn_status;
+    delete entry.response_candidates; delete entry.active_candidate_id;
+  }
+  await writeFile(path.join(path.dirname(attachmentWorkspace), 'conversation.json'), JSON.stringify(legacyConversation), 'utf8');
+  const legacyResult = await attachmentRuntime.conversationWorkflowApplication({ projectName: attachmentProjectName,
+    sessionId: attachmentSession.id, request: attachmentRequest, config: attachmentRuntime.getCompletionConfig(),
+    regenerate: { entryIndex: requestIndex, requestId: null, expectedBody: attachmentRequest } });
+  assert.equal(legacyResult.complete, true);
+  assert.equal(typeof legacyResult.conversation.entries[requestIndex].entry_id, 'string');
+  assert.equal(legacyResult.conversation.entries[requestIndex].response_candidates.length, 2);
   results.connectedRegeneration = { generated: true, switched: true };
   await attachmentRuntime.dispose();
   attachmentRuntime = undefined;
@@ -523,7 +542,7 @@ try {
   assert.deepEqual(requests.filter((item) => item.role_id !== 'token_count').map((item) => item.role_id),
     ['session_namer', 'core', 'researcher', 'reporter', 'session_namer', 'core', 'researcher', 'reporter',
       'session_namer', 'core', 'executor', 'verifier', 'session_namer', 'core', 'core', 'planner',
-      'security_reviewer', 'reporter', 'session_namer', 'core', 'researcher', 'reporter']);
+      'security_reviewer', 'reporter', 'session_namer', 'core', 'researcher', 'reporter', 'reporter', 'reporter']);
   assert.equal(requests.every((item) => item.peer_is_loopback && !item.authorization_header_present), true);
   assert.equal(serverFailure, undefined);
   assert.equal(activeChildren.size, 0);

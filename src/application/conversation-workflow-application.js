@@ -25,7 +25,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
   const activeSessions = activeSessionRegistry;
   const projectsBeingMutated = new Set();
   const runConversationWorkflow = async function runConversationWorkflow({ projectName, sessionId, request, config = {}, regenerate, retryRequest,
-    referenceAttachments, referenceAttachmentHashes, mediaAttachments, continueReporter = false, resume = false, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}) {
+    referenceAttachments, referenceAttachmentHashes, mediaAttachments, continueReporter = false, resume = false,
+    clarification, clarificationResponse, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()
         || typeof request !== 'string') {
@@ -69,7 +70,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
     }
     if (regenerate !== undefined && (!regenerate || typeof regenerate !== 'object' || Array.isArray(regenerate)
         || !Number.isSafeInteger(regenerate.entryIndex) || regenerate.entryIndex < 0
-        || typeof regenerate.requestId !== 'string' || !regenerate.requestId
+        || !(regenerate.requestId === null || (typeof regenerate.requestId === 'string' && regenerate.requestId))
         || typeof regenerate.expectedBody !== 'string' || regenerate.expectedBody !== request
         || resume || continueReporter)) {
       throw Object.assign(new TypeError('Conversation regeneration identity is invalid.'), { code: 'CONVERSATION_REGENERATION_INVALID' });
@@ -106,6 +107,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
     let answerOnly = false;
     let releaseSessionExecutionLock;
     async function captureBase(identity) {
+      signal?.throwIfAborted();
       if (!captureBaseSnapshot) return;
       try {
         await captureBaseSnapshot({ projectName, sessionId, request: executionRequest, ...identity });
@@ -114,6 +116,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
         onSnapshotWarning({ projectName, sessionId, ...identity, warning });
         throw warning;
       }
+      signal?.throwIfAborted();
     }
     async function submit(body, options) {
       signal?.throwIfAborted();
@@ -141,7 +144,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
         const latestQueryIndex = entries.findLastIndex((entry) => entry?.kind === 'user_query');
         const prior = entries[regenerate.entryIndex];
         if (latestQueryIndex !== regenerate.entryIndex || prior?.kind !== 'user_query'
-            || prior.entry_id !== regenerate.requestId || prior.body !== regenerate.expectedBody
+            || (regenerate.requestId === null ? prior.entry_id !== undefined : prior.entry_id !== regenerate.requestId)
+            || prior.body !== regenerate.expectedBody
             || (prior.turn_status !== 'completed' && !(prior.turn_status === undefined
               && entries.slice(regenerate.entryIndex + 1).some(entry => entry.kind === 'assistant_report'
                 && (entry.parent_entry_id === prior.entry_id || !entry.parent_entry_id))))) {
@@ -156,8 +160,9 @@ export function createConversationWorkflowApplication({ conversationApplication,
             requestIndex: regenerate.entryIndex, candidateId: previousCandidateId,
             manifestName: previousCandidate.manifest, snapshotRevision: previousCandidate.snapshot_revision });
         }
-        // 復元可能な履歴がない回答は直接回答だけを生成し、作業ロールを再実行しない。
-        answerOnly = !previousSnapshotAvailable;
+        // 回答候補の再生成では作業ロールや外部操作を再実行しない。
+        // スナップショットは候補の切替と失敗時の復元に引き続き使用する。
+        answerOnly = true;
         requestIndex = regenerate.entryIndex;
         executionRequest = prior.body;
         if (mediaAttachments === undefined && Array.isArray(prior.attachments)) {
@@ -171,8 +176,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
             ? { referenceAttachmentHashes: structuredClone(prior.reference_attachment_hashes) } : {}),
         };
         started = await submit(executionRequest, replacementOptions);
-        requestId = prior.entry_id;
-        if (started.entries?.[requestIndex]?.entry_id !== requestId) {
+        requestId = started.entries?.[requestIndex]?.entry_id;
+        if (typeof requestId !== 'string' || (prior.entry_id !== undefined && requestId !== prior.entry_id)) {
           throw new TypeError('Regenerated conversation request did not preserve its stable identity.');
         }
       } else if (resume && !continueReporter) {
@@ -248,6 +253,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
           ...(signal ? { signal } : {}),
           ...(mediaAttachments === undefined ? {} : { mediaAttachments: structuredClone(mediaAttachments) }),
           ...(resume && !restartFromBase ? { resume: true } : {}), ...(maxSteps === undefined ? {} : { maxSteps }),
+          ...(clarification === undefined ? {} : { clarification: structuredClone(clarification) }),
+          ...(clarificationResponse === undefined ? {} : { clarificationResponse: structuredClone(clarificationResponse) }),
           ...(continueReporter ? { continueReporter: true } : {}),
           ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
           ...(onWorkflowProgress ? { onWorkflowProgress } : {}),
@@ -268,7 +275,9 @@ export function createConversationWorkflowApplication({ conversationApplication,
         if (typeof conversationApplication.getConversation !== 'function') {
           throw new TypeError('Incomplete conversation workflow requires conversation reading.');
         }
-        return { ...result, conversation: await conversationApplication.getConversation(projectName, sessionId) };
+        const conversation = await conversationApplication.getConversation(projectName, sessionId);
+        signal?.throwIfAborted();
+        return { ...result, conversation };
       }
       const elapsed = Math.round(now() - workflowStartedAt);
       const generationMetadata = { elapsed_ms: Number.isFinite(elapsed) ? Math.max(0, Math.min(604_800_000, elapsed)) : 0 };
@@ -282,9 +291,10 @@ export function createConversationWorkflowApplication({ conversationApplication,
         try {
           const requestEntry = conversation.entries.find((entry) => entry.entry_id === requestId);
           const candidateId = requestEntry?.active_candidate_id;
-          const snapshot = await captureCompletedSnapshot({ projectName, sessionId, request: executionRequest, requestId,
-            requestIndex, responseCandidateId: candidateId, generationMetadata });
-          if (snapshot && typeof candidateId === 'string') {
+          // 回答確定後の停止では、任意の復帰点を新たに関連付けない。
+          const snapshot = signal?.aborted ? null : await captureCompletedSnapshot({ projectName, sessionId,
+            request: executionRequest, requestId, requestIndex, responseCandidateId: candidateId, generationMetadata });
+          if (snapshot && !signal?.aborted && typeof candidateId === 'string') {
             conversation = await conversationApplication.setCandidateSnapshot(projectName, sessionId, requestId,
               candidateId, snapshot.manifest_name, snapshot.snapshot_revision);
             snapshotSaved = true;
@@ -308,7 +318,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
       } else if (requestId && !reportSaved) {
         try {
           await conversationApplication.updateRequestStatus(projectName, sessionId, requestId,
-            signal?.aborted && workflowExecutionError && !terminationUnconfirmed ? 'stopped' : 'failed', { expectedStatus: 'running' });
+            signal?.aborted && (workflowExecutionError || error === signal.reason) && !terminationUnconfirmed ? 'stopped' : 'failed', { expectedStatus: 'running' });
         } catch (statusError) {
           recoveryErrors.push(statusError);
         }

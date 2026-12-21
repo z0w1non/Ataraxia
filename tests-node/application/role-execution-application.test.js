@@ -1980,6 +1980,41 @@ test('再試行の予算超過時はJSONの空白だけを圧縮し再計数す�
   assert.equal(split(sent[1].messages.at(-1).content)[1], split(counts[1].at(-1).content)[1]);
 });
 
+test('画像付き入力の圧縮では画像を保持し本文だけを再計数する', async () => {
+  const sent = [];
+  const counted = [];
+  const roles = [role(), compressorRole()];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    sent.push(structuredClone(request));
+    const compressed = request.messages[0].content.includes('context_compressor');
+    return { choices: [{ message: { content: JSON.stringify(compressed
+      ? { result: 'compressed', role_text: '圧縮', compressed_context: '短い要約' }
+      : { result: 'ok', role_text: '完了' }) } }] };
+  }, {
+    countTokens: async (_config, value) => {
+      counted.push(structuredClone(value));
+      if (Array.isArray(value)) {
+        const system = value[0].content;
+        const last = value.at(-1).content;
+        const body = Array.isArray(last) ? last[0].text : last;
+        return system.includes('context_compressor') ? 30 : body.includes('長い入力') ? 150 : 40;
+      }
+      return value.includes('長い入力') ? 100 : 5;
+    },
+  }));
+  const media = { path: 'images/a.png', mime_type: 'image/png', data_base64: 'iVBORw0KGgoAAAAA', byte_length: 12 };
+  const result = await execute({ role: roles[0], availableRoles: roles, input: { goal: '長い入力' },
+    workspaceMedia: [media], config: { input_media_types: ['image'], json_retry_limit: 0,
+      override: { context_size: 100, max_tokens: 10 }, context_compression: { enabled: true, role: 'context_compressor' } } });
+  assert.equal(result.role_text, '完了');
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[1].messages.at(-1).content, [
+    { type: 'text', text: '短い要約' },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgoAAAAA' } },
+  ]);
+  assert.ok(counted.filter((value) => typeof value === 'string').every((value) => !value.includes('data:image/')));
+});
+
 test('compresses oversized role input with the configured role and recounts before sending it', async () => {
   const counterValues = [150, 150, 100, 70, 20, 50];
   const counted = [];

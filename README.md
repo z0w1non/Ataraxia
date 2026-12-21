@@ -323,3 +323,7 @@ AtaraxiaのJSONとJSONLによる会話の書き出しと取込では、既存の
 ### 既定モデルのセットアップ
 
 ソースツリーで `npm run setup:models` を実行すると取得対象と容量を表示します。取得する場合は `npm run setup:models -- --download` を実行してください。保存先は `MODELS_DIRECTORY` です。別の保存先を使う場合は `--directory <絶対パス>` を指定します。GUI起動時も同じ環境変数に絶対パスを設定してください。既存の設定は変更しません。既存ファイルはSHA-256が一致する場合だけ再利用します。
+
+### CLIの確認待機
+
+`run` の `--clarification <JSON>` で事前質問を保存できます。回答は `resume` の `--clarification-response <JSON>` で渡します。形式と取消方法は [仕様書](docs/SPECIFICATION.md) を参照してください。CLI引数に秘密情報を含めないでください。

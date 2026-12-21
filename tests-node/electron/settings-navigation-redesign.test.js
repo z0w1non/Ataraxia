@@ -41,9 +41,15 @@ test('設定タブの描画反映を待ってから排他表示を検査する',
       return pages.find((page) => selector === '[data-settings-content="' + page.id.slice(5) + '"]');
     },
   };
-  const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates)', {
-    document, assessSettingsDrawerStates, setTimeout, clearTimeout,
-    requestAnimationFrame: (callback) => setImmediate(() => { frame += 1; callback(); }), cancelAnimationFrame: clearImmediate,
+  const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates, waitForDom)', {
+    document, assessSettingsDrawerStates,
+    waitForDom: async (predicate) => {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (predicate()) return true;
+        frame += 1;
+      }
+      return false;
+    },
   });
   assert.equal(result.settingsDrawersOperated, true);
 });
@@ -83,7 +89,9 @@ test('画面遷移検査は設定の排他表示とフォーカス復帰を確�
 });
 
 test('設定タブ検査は各ページの選択と検索欄を確認して表示設定へ戻す', async () => {
-  for (const hideSearch of [false, true]) {
+  for (const { hideSearch, brokenGeneration, brokenModel, leakedModel } of [
+    {}, { hideSearch: true }, { brokenGeneration: true }, { brokenModel: true }, { leakedModel: true },
+  ]) {
     const ids = ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
     let active = 'display';
     const tabs = ids.map((id) => ({
@@ -100,18 +108,41 @@ test('設定タブ検査は各ページの選択と検索欄を確認して表�
       querySelector: (selector) => {
         if (selector === '#settings-tab-display') return tabs[0];
         if (selector === '#settings-search') return { getClientRects: () => rects(!hideSearch || active !== 'mcp') };
-        if (selector === '#model-parameter-editor') return { getClientRects: () => rects(active === 'generation') };
-        if (selector === '#koboldcpp-model-file-selection') return { getClientRects: () => rects(active === 'model-connection') };
+        if (selector === '#model-parameter-editor') return { getClientRects: () => rects(active === 'generation' && !brokenGeneration) };
+        if (selector === '#koboldcpp-model-file-selection') return { getClientRects: () => rects(
+          active === 'model-connection' && !brokenModel || active === 'generation' && leakedModel) };
         const id = selector.match(/data-settings-content="([^"]+)"/u)?.[1];
         return pages.find((page) => page.id === 'settings-page-' + id);
       },
     };
-    const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates)', {
-      document, assessSettingsDrawerStates, setTimeout, clearTimeout, requestAnimationFrame: setImmediate, cancelAnimationFrame: clearImmediate,
+    const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates, waitForDom)', {
+      document, assessSettingsDrawerStates, waitForDom: async (predicate) => predicate(),
     });
     assert.equal(result.settingsDrawerStates.length, ids.length);
-    assert.equal(result.settingsDrawersOperated, !hideSearch);
+    assert.equal(result.settingsDrawersOperated, !(hideSearch || brokenGeneration || brokenModel || leakedModel));
     assert.equal(active, 'display');
+  }
+});
+
+test('設定タブの待機期限超過と例外でも表示設定へ戻す', async () => {
+  for (const failure of ['timeout', 'error']) {
+    let restored = false;
+    const tab = { id: 'tab', dataset: { settingsPage: 'display' }, click() {}, getAttribute: () => 'true' };
+    const page = { id: 'page', getAttribute: () => 'tab', getClientRects: () => ({ length: 1 }) };
+    const document = {
+      querySelectorAll: (selector) => selector === '[data-settings-content]' ? [page] : [tab],
+      querySelector: (selector) => selector === '#settings-tab-display' ? { click: () => { restored = true; } } : page,
+    };
+    // 実際の検査と同じ DOM を隔離したコンテキストで使用する。
+    const run = () => runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assess, wait)', {
+      document, assess: assessSettingsDrawerStates, wait: async () => {
+        if (failure === 'error') throw new Error('待機失敗');
+        return false;
+      },
+    });
+    if (failure === 'error') await assert.rejects(run, /待機失敗/u);
+    else assert.equal((await run()).settingsDrawerStates[0].pageVisible, false);
+    assert.equal(restored, true);
   }
 });
 

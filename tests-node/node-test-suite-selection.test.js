@@ -1,5 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { splitNodeTestBatches } from './node-test-suite-selection.js';
+
+test('Windowsの引数長を超えるsuiteは順序と名前条件を保って分割する', () => {
+  const files = ['a'.repeat(30) + '.test.js', 'b'.repeat(30) + '.test.js', 'c'.repeat(30) + '.test.js'];
+  const batches = splitNodeTestBatches([{ files, pattern: null }, { files: ['last.test.js'], pattern: 'selected' }],
+    { executable: 'node.exe', maxCommandCharacters: 100 });
+  assert.deepEqual(batches.flatMap((batch) => batch.files), [...files, 'last.test.js']);
+  assert.equal(batches.at(-1).pattern, 'selected');
+  assert.ok(batches.length > 2);
+  assert.throws(() => splitNodeTestBatches([{ files: ['x'.repeat(120)], pattern: null }],
+    { executable: 'node.exe', maxCommandCharacters: 100 }), /length/u);
+});
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 

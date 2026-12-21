@@ -6,6 +6,18 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+test('復帰点と孤立データの待機はDOM通知と非同期読取を共有する', async () => {
+  for (const name of ['gui-smoke-session-snapshot.js', 'gui-smoke-orphan-cleanup.js']) {
+    const source = await readFile(path.join(root, 'src/electron', name), 'utf8');
+    assert.match(source, /await waitForState\(predicate, Boolean/u);
+    assert.match(source, /MutationObserver/u);
+    assert.doesNotMatch(source, /setTimeout\(resolve, 20\)/u);
+  }
+  const main = await readFile(path.join(root, 'src/electron/main.js'), 'utf8');
+  assert.equal((main.match(/inspectSessionSnapshotRoundTrip\.toString\(\)[^\n]*waitForGuiSmokeState\.toString\(\)/gu) ?? []).length, 2);
+  assert.equal((main.match(/inspectOrphanCleanup\.toString\(\)[^\n]*waitForGuiSmokeState\.toString\(\)/gu) ?? []).length, 2);
+});
+
 test('孤立blobの削除確認は表示版と非表示版で共有し実ファイルも確認する', async () => {
   const main = await readFile(path.join(root, 'src/electron/main.js'), 'utf8');
   assert.ok((main.match(/inspectOrphanCleanup\.toString\(\)/gu) ?? []).length >= 2);
@@ -29,7 +41,7 @@ test('GUI smokeは選択中の合成Sessionで復帰点作成・取消・復元�
   for (const operation of ['data-manage-session-snapshots', '#session-snapshot-create', 'listCheckpoints(projectName, sessionId)',
     'getSnapshotStorage(projectName, sessionId)', 'session-snapshot-cleanup-zero-orphans-disabled',
     'data-snapshot-action="restore"', 'data-snapshot-action="delete"', '#session-snapshot-confirm-action',
-    'conversation-markdown-body', 'checkpointConversation.entries']) assert.ok(probe.includes(operation), operation);
+    'conversation-markdown-body', 'checkpointConversation.entries', 'conversation.get']) assert.ok(probe.includes(operation), operation);
   assert.match(main, /createSyntheticOrphanBlob/u);
   assert.match(main, /sessionSnapshotManagementResult\.orphanCleanupConfirmed[\s\S]{0,160}sessionSnapshotManagementResult\.orphanCleanupReadback/u);
   const cleanup = await readFile(path.join(root, 'src/electron/gui-smoke-orphan-cleanup.js'), 'utf8');

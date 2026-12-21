@@ -6,12 +6,12 @@ import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
-import { buildNodeTestArguments, discoverNodeTestFiles, getNodeTestSuiteOwners, parseNodeTestArguments, selectNodeTestFiles, selectNodeTestsForChanges } from './node-test-suite-selection.js';
-import { discoverModuleSources, findDependentTestsWithCache, createDependencySelectionCache, describeTestSelection, findUnboundedRuntimeImports, widenForUnboundedRuntimeImports, findSharedChangedDependencies, widenForSharedChangedDependencies } from './test-infrastructure/changed-module-dependencies.js';
+import { buildNodeTestArguments, splitNodeTestBatches, discoverNodeTestFiles, getNodeTestSuiteOwners, parseNodeTestArguments, selectNodeTestFiles, selectNodeTestsForChanges } from './node-test-suite-selection.js';
+import { discoverModuleSources, findDependentTestsWithCache, createDependencySelectionCache, createModuleSpecifierReader, describeTestSelection, findUnboundedRuntimeImports, widenForUnboundedRuntimeImports, findSharedChangedDependencies, widenForSharedChangedDependencies } from './test-infrastructure/changed-module-dependencies.js';
 import { summarizeTapFailures, combineFailureDiagnostics } from './tap-failure-summary.js';
 import { createNodeTestExecutionEnvironment, selectNodeTestsForExecutionPartition, resolveNodeTestSuiteTimeout } from './node-test-execution-partitions.js';
 import { createTestUserDataEnvironment } from './test-infrastructure/test-user-data-environment.js';
-import { assessCrosswalkExecution } from './test-infrastructure/crosswalk-execution-audit.js';
+import { assessCrosswalkExecution, mergeCrosswalkExecutionRecords } from './test-infrastructure/crosswalk-execution-audit.js';
 import { NODE_TEST_LINK_OPERATION_CASES } from './node-test-execution-partitions.js';
 import { prepareIncrementalTests, createIncrementalResultStore, selectReusableTests,
   successfulIncrementalEntries, prepareCaseSelection, buildIncrementalTestBatches, allowGuiPureReuse } from './test-infrastructure/incremental-test-reuse.js';
@@ -60,15 +60,16 @@ const changedDependencies = changedPaths.map((file) => path.relative(repositoryR
   .split(path.sep).join('/')).filter((file) => /^(?:src|scripts|tests-node|tests\/data|configs|locales|assets|data\/default-user)\/.+\.[a-z\d]+$/iu.test(file));
 const dependencyStartedAt = performance.now();
 const sources = changedDependencies.length && !changeSelection?.fallback ? await discoverModuleSources(repositoryRoot) : null;
+const moduleSpecifiers = createModuleSpecifierReader();
 const unboundedImports = sources ? findUnboundedRuntimeImports(sources) : [];
-const sharedChanges = sources ? findSharedChangedDependencies({ sources, changedPaths: changedDependencies }) : [];
+const sharedChanges = sources ? findSharedChangedDependencies({ sources, changedPaths: changedDependencies, moduleSpecifiers }) : [];
 changeSelection = widenForUnboundedRuntimeImports(changeSelection, testFiles, unboundedImports);
 changeSelection = widenForSharedChangedDependencies(changeSelection, testFiles, sharedChanges);
 const suiteIds = changeSelection?.suites ?? (parsedArguments.suiteId === 'all' ? ['all'] : [parsedArguments.suiteId]);
 const mappedTestFiles = sharedSelection ?? changeSelection?.files
   ?? [...new Set(suiteIds.flatMap((id) => selectNodeTestFiles({ catalog: suiteCatalog, testFiles, suiteId: id })))].sort();
 const dependencyResult = changedDependencies.length && !changeSelection?.fallback
-  ? await findDependentTestsWithCache({ sources,
+  ? await findDependentTestsWithCache({ sources, moduleSpecifiers,
     changedPaths: changedDependencies, cache: createDependencySelectionCache(repositoryRoot) })
   : { files: [], cacheHit: false };
 const dependentTests = dependencyResult.files;
@@ -108,7 +109,10 @@ const savedResults = candidates.length ? await resultStore.read() : {};
 const reuse = selectReusableTests(selectedTestFiles, candidates, savedResults);
 const caseSelection = incremental ? await prepareCaseSelection({ root: repositoryRoot,
   files: reuse.files, changedPaths }) : null;
-const batches = buildIncrementalTestBatches(reuse.files, caseSelection).filter(({ files }) => files.length);
+const reporter = crosswalkAudit ? './tests-node/test-infrastructure/crosswalk-tap-reporter.js'
+  : './tests-node/test-infrastructure/node-test-performance-reporter.js';
+const batches = splitNodeTestBatches(buildIncrementalTestBatches(reuse.files, caseSelection),
+  { executable: process.execPath, namePattern: partitionSelection.namePattern, reporter });
 phases.mark('selection');
 if (reuseEnabled) process.stdout.write(`NODE_RESULT_REUSE:${JSON.stringify({
   reused_files: reuse.reused.length, reused_tests: reuse.passed, audited_files: candidates.length,
@@ -193,8 +197,7 @@ try {
   let result = { code: 0, signal: null, timedOut: false };
   for (const batch of batches) {
     const testArguments = buildNodeTestArguments(batch.files, batch.pattern ?? partitionSelection.namePattern);
-    if (crosswalkAudit) testArguments[1] = '--test-reporter=./tests-node/test-infrastructure/crosswalk-tap-reporter.js';
-    else testArguments[1] = '--test-reporter=./tests-node/test-infrastructure/node-test-performance-reporter.js';
+    testArguments[1] = '--test-reporter=' + reporter;
     result = await runChild(process.execPath, testArguments, {
       cwd: repositoryRoot, label: `Node.js ${suiteId} suite`,
       timeoutMs: Math.max(1, testSuiteTimeoutMs - Math.round(performance.now() - executionStarted)),
@@ -241,12 +244,13 @@ const stdout = Buffer.concat(stdoutChunks);
 const stderr = Buffer.concat(stderrChunks);
 const stdoutText = stdout.toString('utf8');
 if (crosswalkAudit) {
-  const line = stdoutText.split(/\r?\n/u).find((entry) => entry.startsWith('CROSSWALK_EXECUTION_RECORDS:'));
-  if (!line) {
+  const lines = stdoutText.split(/\r?\n/u).filter((entry) => entry.startsWith('CROSSWALK_EXECUTION_RECORDS:'))
+    .map((entry) => entry.slice('CROSSWALK_EXECUTION_RECORDS:'.length));
+  if (lines.length !== batches.length) {
     testExitCode = 1;
     process.stderr.write('Crosswalk execution records are missing.\n');
   } else {
-    const records = new Map(JSON.parse(line.slice('CROSSWALK_EXECUTION_RECORDS:'.length)));
+    const records = mergeCrosswalkExecutionRecords(lines);
     const crosswalk = JSON.parse(await readFile(path.join(repositoryRoot, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
     const cases = crosswalk.cases.map((entry) => ({ ...entry, test_refs: (entry.test_refs ?? []).filter((reference) =>
       parsedArguments.executionPartition !== 'links' || NODE_TEST_LINK_OPERATION_CASES.some((link) =>

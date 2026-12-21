@@ -1,5 +1,15 @@
 // Shared smoke operation instrumentation.
-export function installGuiSmokeOperationAudit() {
+export function installGuiSmokeOperationAudit({ reviewOnly = false } = {}) {
+// GUI検証では保存ボタンを操作する。取消の照合中は呼び出し側が自動操作を停止する。
+if (typeof MutationObserver !== 'undefined') {
+  const settingsReviewObserver = new MutationObserver(() => {
+    const dialog = document.querySelector('#settings-change-review[open]');
+    if (dialog && !window.__ataraxiaGuiSmokeManualSettingsReview) dialog.querySelector('[data-settings-review="save"]')?.click();
+  });
+  settingsReviewObserver.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['open'] });
+  if (reviewOnly) window.__ataraxiaGuiSmokeReviewObserver = settingsReviewObserver;
+}
+if (reviewOnly) return;
 const selector = 'button, input, select, textarea, summary, a, [role="button"], [role="tab"], [role="option"], [role="treeitem"]';
 const events = ['click', 'focusin', 'input', 'change'];
 const operationEvents = new Set(['click', 'input', 'change']);

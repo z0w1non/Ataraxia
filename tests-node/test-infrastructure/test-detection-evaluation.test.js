@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { rewriteRelativeModuleReferences } from '../../scripts/test-module-reference-rewrite.js';
+
+test('変異評価の静的参照とリテラル動的参照を元の場所から解決する', () => {
+  const source = "import { x } from './target.js'; const y = import('../other.js'); const z = import(name);";
+  const rewritten = rewriteRelativeModuleReferences(source, 'file:///repo/tests/example.js',
+    'file:///repo/tests/target.js', 'data:text/javascript,export%20const%20x%3D1');
+  assert.equal(rewritten, 'import { x } from "data:text/javascript,export%20const%20x%3D1"; '
+    + 'const y = import("file:///repo/other.js"); const z = import(name);');
+});
 
 test('変異一覧は通常検証に含めない高コスト評価も実行せず列挙する', () => {
   const script = fileURLToPath(new URL('../../scripts/evaluate-test-detection.js', import.meta.url));
@@ -9,9 +18,15 @@ test('変異一覧は通常検証に含めない高コスト評価も実行せ�
   assert.ok(list.some((entry) => entry.id === 'search-unread' && entry.opt_in === true));
   assert.ok(list.some((entry) => entry.id === 'retry-cancel' && entry.opt_in === true));
   assert.ok(list.some((entry) => entry.id === 'late-workflow-result' && entry.opt_in === true));
+  for (const id of ['snapshot-before-cancel', 'snapshot-after-cancel']) {
+    assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true));
+  }
   assert.ok(list.some((entry) => entry.id === 'conversation-read-route' && entry.opt_in === true));
   assert.ok(list.some((entry) => entry.id === 'conversation-write-route' && entry.opt_in === true));
   assert.ok(list.some((entry) => entry.id === 'index-write-cancel' && entry.opt_in === true));
+  for (const id of ['thumbnail-stale-cache', 'thumbnail-serial', 'thumbnail-observer']) {
+    assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true));
+  }
   assert.ok(list.some((entry) => entry.id === 'ownership' && entry.opt_in === false));
 });
 

@@ -120,13 +120,8 @@ export function readLegacyCases(source) {
   return cases;
 }
 
-export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRoot, { readSource = (file) => readFile(file, 'utf8') } = {}) {
-  if (!Array.isArray(cases) || !crosswalk || crosswalk.schema_version !== 1 || !Array.isArray(crosswalk.cases)) {
-    throw new TypeError('Legacy test crosswalk is malformed.');
-  }
-  if (cases.length !== crosswalk.cases.length) throw new TypeError('Legacy test crosswalk does not cover the current source inventory.');
-  const counts = { total: cases.length, unreviewed: 0, partial: 0, covered: 0, retired: 0 };
-  const resolvedRoot = path.resolve(repositoryRoot);
+// 一つの監査時点に限り、読取結果と宣言索引を共有する。
+export function createLegacySourceSnapshot(readSource = (file) => readFile(file, 'utf8')) {
   const sources = new Map();
   const declarations = new Map();
   const sourceAt = (file) => {
@@ -137,6 +132,18 @@ export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRo
     if (!declarations.has(file)) declarations.set(file, sourceAt(file).then(indexActiveLegacyTestDeclarations));
     return declarations.get(file);
   };
+  return Object.freeze({ sourceAt, declarationsAt });
+}
+
+export async function validateLegacyTestCrosswalk(cases, crosswalk, repositoryRoot,
+  { readSource, sourceSnapshot = createLegacySourceSnapshot(readSource) } = {}) {
+  if (!Array.isArray(cases) || !crosswalk || crosswalk.schema_version !== 1 || !Array.isArray(crosswalk.cases)) {
+    throw new TypeError('Legacy test crosswalk is malformed.');
+  }
+  if (cases.length !== crosswalk.cases.length) throw new TypeError('Legacy test crosswalk does not cover the current source inventory.');
+  const counts = { total: cases.length, unreviewed: 0, partial: 0, covered: 0, retired: 0 };
+  const resolvedRoot = path.resolve(repositoryRoot);
+  const { sourceAt, declarationsAt } = sourceSnapshot;
   for (let index = 0; index < cases.length; index += 1) {
     const actual = cases[index];
     const entry = crosswalk.cases[index];

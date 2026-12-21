@@ -292,6 +292,7 @@ contextBridge.exposeInMainWorld(
     }),
     configuration: Object.freeze({
       get: () => ipcRenderer.invoke('ataraxia:application-config:get'),
+      getDefault: (path) => ipcRenderer.invoke('ataraxia:application-config:get-default', path),
       set: (path, value) => ipcRenderer.invoke('ataraxia:application-config:set', path, value),
       reset: () => ipcRenderer.invoke('ataraxia:application-config:reset'),
       openDataDirectory: () => ipcRenderer.invoke('ataraxia:application-config:open-data-directory'),

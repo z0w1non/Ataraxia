@@ -3,6 +3,8 @@ import { convertNarrationText } from '../domain/narration.js';
 import { connectGuiThemeSelection } from './gui-theme-selection.js';
 import { applyGuiPanelSurface } from './gui-panel-surface.js';
 import { connectGuiBackground } from './gui-background-ui.js';
+import { connectFirstUseGuide } from './first-use-guide.js';
+import { connectSettingsChangeReview } from './settings-change-review.js';
 import { connectRoleplayUi } from './roleplay-ui.js';
 import { createUiControlElement } from './ui-control-catalog.js';
 import { openRagSettingsDialog } from './rag-settings-dialog.js';
@@ -42,7 +44,7 @@ import { connectTextComparisonDialog } from './text-comparison-dialog.js';
 import { connectSessionHoverPreview } from './session-hover-preview.js';
 import { connectProjectAccordion } from './project-accordion.js';
 import { connectSessionSelectionMenu } from './session-selection-menu.js';
-import { resolveSessionSubmenuPosition, resolveContextMenuPosition } from './session-submenu-position.js';
+import { resolveSessionSubmenuPosition, resolveContextMenuPosition, resolveAnchoredContextMenuPosition } from './session-submenu-position.js';
 import { appendPendingConversationRequest, appendPendingWorkflowDetails, getConversationDisplayPage, renderConversationEntries, renderPendingWorkflowProgress, setConversationNarrationState } from './conversation-entry-renderer.js';
 import { connectConversationLatestAction } from './conversation-latest-action.js';
 import { createModelParameterFields } from './model-parameter-fields.js';
@@ -918,6 +920,11 @@ const commandPolicyJson = document.querySelector('#command-policy-json');
 const commandPolicySave = document.querySelector('#command-policy-save');
 const commandPolicyStatus = document.querySelector('#command-policy-status');
 let selectedSession;
+let firstUseGuide;
+let guideProjectCount;
+function syncFirstUseGuide() {
+  if (guideProjectCount !== undefined) firstUseGuide?.update({ projectCount: guideProjectCount, hasSession: Boolean(selectedSession) });
+}
 let sessionSelectionRevision = 0;
 let commandApprovalRefreshRevision = 0;
 let commandApprovalTarget;
@@ -1302,6 +1309,11 @@ roleplayCoreWorkflowEnabled.addEventListener('change', updateCoreWorkflow);
 
 const applicationConfigControls = [...document.querySelectorAll('[data-config-path]')];
 const applicationConfigStatus = document.querySelector('#application-config-status');
+const reviewApplicationConfigChange = connectSettingsChangeReview({
+  dialog: document.querySelector('#settings-change-review'),
+  getDefault: (path) => window.ataraxia.configuration.getDefault(path),
+  translateKey: (key) => formatUiTranslation(localeData.targetLocale, key),
+});
 function setApplicationConfigControlValue(control, value) {
   if (control.type === 'checkbox') control.checked = value === true;
   else if (control.dataset.configFormat === 'json') control.value = JSON.stringify(value ?? [], null, 2);
@@ -1329,7 +1341,15 @@ for (const control of applicationConfigControls) control.addEventListener('chang
   const path = control.dataset.configPath;
   control.disabled = true;
   try {
-    applicationConfig = await window.ataraxia.configuration.set(path, getApplicationConfigControlValue(control));
+    const current = path.split('.').reduce((value, key) => value?.[key], applicationConfig);
+    const label = control.labels?.[0]?.textContent.trim();
+    const review = await reviewApplicationConfigChange(path, current, getApplicationConfigControlValue(control), label);
+    if (!review.accepted) {
+      setApplicationConfigControlValue(control, current);
+      return;
+    }
+    applicationConfig = await window.ataraxia.configuration.set(path, review.value);
+    setApplicationConfigControlValue(control, path.split('.').reduce((value, key) => value?.[key], applicationConfig));
     applicationConfigStatus.textContent = path === 'interface_language' || path.startsWith('koboldcpp.')
       ? translate('保存しました。設定は再起動後に反映されます。') : '';
     for (const peer of applicationConfigControls.filter((item) => item !== control && item.dataset.configPath === path)) {
@@ -1435,6 +1455,7 @@ projectDeleteConfirm.addEventListener('click', async () => {
       sessionSelectionRevision += 1;
       clearPromptInspection();
       selectedSession = undefined;
+      syncFirstUseGuide();
       sessionHistoryLoader.cancel();
       conversationSessionControls.hidden = true;
       if (sessionBranchMapOpen) sessionBranchMapOpen.hidden = true;
@@ -1563,6 +1584,7 @@ sessionDeleteConfirm.addEventListener('click', async () => {
       sessionSelectionRevision += 1;
       clearPromptInspection();
       selectedSession = undefined;
+      syncFirstUseGuide();
       sessionHistoryLoader.cancel();
       conversationSessionControls.hidden = true;
       conversationRequest.value = '';
@@ -2944,7 +2966,7 @@ conversationList.addEventListener('click', async (event) => {
       return;
     }
     if (isSessionWorkflowActive(selectedSession.projectName, selectedSession.id)) return;
-    pendingConversationRegeneration = { entryIndex: requestIndex, requestId: request.entry_id, expectedBody: request.body,
+    pendingConversationRegeneration = { entryIndex: requestIndex, requestId: request.entry_id ?? null, expectedBody: request.body,
       draft: conversationRequest.value, session: { projectName: selectedSession.projectName, id: selectedSession.id } };
     conversationRequest.value = request.body;
     conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
@@ -3328,7 +3350,7 @@ function openConversationEntryContextMenu(event, item) {
       regenerate.addEventListener('click', () => {
         if (!isSelectedSession(selectedSession) || isSessionWorkflowActive(selectedSession.projectName, selectedSession.id)) return;
         regenerate.closest('[data-conversation-entry-context-menu="true"]')?.remove();
-        pendingConversationRegeneration = { entryIndex: index, requestId: entry.entry_id,
+        pendingConversationRegeneration = { entryIndex: index, requestId: entry.entry_id ?? null,
           expectedBody: entry.body, draft: conversationRequest.value,
           session: { projectName: selectedSession.projectName, id: selectedSession.id } };
         conversationRequest.value = entry.body;
@@ -3794,6 +3816,7 @@ async function selectSession(projectName, session) {
       submittedBody === conversationRequest.value ? '' : conversationRequest.value);
   }
   selectedSession = { projectName, id: session.id, title: session.title };
+  syncFirstUseGuide();
   void refreshConversationRoleplayIcons(projectName, session.id);
   selectedSessionStatus.textContent = formatUi`${projectName} / ${session.title}`;
   conversationSessionControls.hidden = false;
@@ -4413,6 +4436,7 @@ function profileOption(profile) {
 
 function renderModelSettings(settings, preferredManagerId = modelProfileManageSelect.value) {
     modelSettingsSnapshot = settings;
+    firstUseGuide?.invalidateConnection();
     renderModelDirectories(settings);
     renderModelSelectionStatuses(settings);
     modelProfileSelect.replaceChildren(...settings.connection_profiles.map(profileOption));
@@ -4499,7 +4523,7 @@ async function selectInstalledKoboldCppModel(kind, selector) {
   try {
     await window.ataraxia.models.selectInstalledKoboldCppModelFile(kind, selector.value);
     const settings = await window.ataraxia.models.getSettings();
-    modelSettingsSnapshot = settings; renderModelDirectories(settings); renderModelSelectionStatuses(settings);
+    modelSettingsSnapshot = settings; firstUseGuide?.invalidateConnection(); renderModelDirectories(settings); renderModelSelectionStatuses(settings);
     await refreshKoboldCppModelInventory(settings);
     modelSettingsStatus.textContent = translate('KoboldCppモデルを保存しました。');
   } catch {
@@ -4522,7 +4546,7 @@ async function changeModelDirectory(control, directory, button) {
       : await window.ataraxia.models.removeKoboldCppModelDirectory(control.kind, directory);
     if (result.status === 'cancelled') return;
     const settings = await window.ataraxia.models.getSettings();
-    modelSettingsSnapshot = settings; renderModelDirectories(settings); renderModelSelectionStatuses(settings);
+    modelSettingsSnapshot = settings; firstUseGuide?.invalidateConnection(); renderModelDirectories(settings); renderModelSelectionStatuses(settings);
     await refreshKoboldCppModelInventory(settings, control.kind);
     modelSettingsStatus.textContent = translate('探索ディレクトリを保存しました。');
   } catch {
@@ -4758,6 +4782,7 @@ modelSettingsForm.addEventListener('submit', async (event) => {
       request_parameters: connectionOnly ? modelSettingsSnapshot.request_parameters : readModelParameterValues(),
     });
     modelSettingsSnapshot = settings;
+    firstUseGuide?.invalidateConnection();
     modelProfileSelect.value = settings.active_connection_profile_id;
     modelThinkingEnabled.checked = settings.thinking_enabled;
     modelRequestParameters.value = JSON.stringify(settings.request_parameters, null, 2);
@@ -4873,10 +4898,10 @@ async function refreshSessions(projectName, list, { includeArchived = false } = 
   try {
     sessions = await window.ataraxia.sessions.list(projectName);
   } catch (error) {
-    if (sessionListRefreshRevisions.get(list) !== refreshRevision) return;
+    if (!list.isConnected || sessionListRefreshRevisions.get(list) !== refreshRevision) return;
     throw error;
   }
-  if (sessionListRefreshRevisions.get(list) !== refreshRevision) return;
+  if (!list.isConnected || sessionListRefreshRevisions.get(list) !== refreshRevision) return;
   const projectRow = list.closest('[data-project-row]');
   const archivedSessionsDialog = document.getElementById(`archived-sessions-dialog-${projectName}`);
   const archivedList = archivedSessionsDialog?.querySelector('[data-archived-session-list]');
@@ -6182,8 +6207,26 @@ async function renderProjects(names, refreshRevision) {
       projectActionsMenu.style.removeProperty('position-area');
       projectActionsMenu.style.removeProperty('margin');
     });
+    const positionProjectActions = () => {
+      const anchor = projectActionsTrigger.getBoundingClientRect();
+      projectActionsMenu.style.position = 'fixed';
+      projectActionsMenu.style.setProperty('position-area', 'none');
+      projectActionsMenu.style.margin = '0';
+      const position = resolveAnchoredContextMenuPosition(anchor, projectActionsMenu.getBoundingClientRect(),
+        { width: innerWidth, height: innerHeight });
+      projectActionsMenu.style.left = `${Math.round(position.left)}px`;
+      projectActionsMenu.style.top = `${Math.round(position.top)}px`;
+    };
     projectActionsMenu.addEventListener('toggle', (event) => {
       projectActionsTrigger.setAttribute('aria-expanded', String(event.newState === 'open'));
+      if (event.newState === 'open' && !projectActionsMenu.style.position) {
+        positionProjectActions();
+        window.addEventListener('resize', positionProjectActions);
+        window.addEventListener('scroll', positionProjectActions, true);
+      } else if (event.newState === 'closed') {
+        window.removeEventListener('resize', positionProjectActions);
+        window.removeEventListener('scroll', positionProjectActions, true);
+      }
     });
     const deleteProjectButton = createUiControlElement(document, 'button');
     deleteProjectButton.type = 'button';
@@ -6528,6 +6571,8 @@ async function refreshProjects() {
     if (refreshRevision !== projectListRefreshRevision) return false;
     await renderProjects(names, refreshRevision);
     if (refreshRevision !== projectListRefreshRevision) return false;
+    guideProjectCount = names.length;
+    syncFirstUseGuide();
     projectStatus.textContent = '';
     return true;
   } catch {
@@ -7150,6 +7195,20 @@ const roleplayUi = connectRoleplayUi({ document, api: window.ataraxia.roleplay, 
     if (selectedSession?.projectName === project && selectedSession?.id === session) void refreshConversationRoleplayIcons(project, session);
   } });
 await connectGuiBackground({ document, api: window.ataraxia.guiBackground, translate });
+firstUseGuide = connectFirstUseGuide({ document, message: (key) => formatUiTranslation(localeData.targetLocale, key),
+  openModel: () => { setPrimaryView('settings'); selectSettingsPage('model-connection', true); },
+  openProject: (exists) => {
+    if (exists) document.querySelector('#project-list').focus();
+    else projectCreateOpen.click();
+  },
+  focusRequest: () => conversationRequest.focus(),
+  testConnection: async () => {
+    const profileId = modelSettingsSnapshot?.active_connection_profile_id;
+    if (!profileId) return false;
+    await window.ataraxia.models.testConnection(profileId);
+    return modelSettingsSnapshot?.active_connection_profile_id === profileId;
+  },
+});
 await refreshProjects();
 await loadCommandPolicy();
 await loadModelSettings();

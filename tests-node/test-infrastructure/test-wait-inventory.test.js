@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inventoryWaitReferences, findDisallowedFixedTestWaits, checkFixedTestWaits } from '../../scripts/audit-test-waits.js';
+import { inventoryWaitReferences, inventoryDirectDelays, findDisallowedFixedTestWaits, checkFixedTestWaits } from '../../scripts/audit-test-waits.js';
 import { inventorySourceAssertions } from '../../scripts/audit-test-assertions.js';
 
 test('待機棚卸しは位置と用途候補を返し、未確定な呼出しも残す', () => {
@@ -23,6 +23,20 @@ test('待機棚卸しは位置と用途候補を返し、未確定な呼出し�
 
 test('通常テストとGUIスモークに固定待機APIや同期待機を追加しない', async () => {
   assert.deepEqual(await checkFixedTestWaits(), []);
+});
+
+test('直接遅延の棚卸しは待機時間と位置を示し、失敗期限を除外する', () => {
+  const source = [
+    '// await new Promise(resolve => setTimeout(resolve, 10));',
+    'await new Promise((resolve) => setTimeout(resolve, 40));',
+    'await new Promise(resolve => setTimeout(resolve, staleRecoveryWaitMs));',
+    'const deadline = setTimeout(reject, 5000);',
+    'await new Promise((resolve, reject) => setTimeout(reject, 5000));',
+  ].join('\n');
+  assert.deepEqual(inventoryDirectDelays('tests-node/example.js', source), [
+    { file: 'tests-node/example.js', line: 2, duration: '40' },
+    { file: 'tests-node/example.js', line: 3, duration: 'staleRecoveryWaitMs' },
+  ]);
 });
 
 test('固定待機の混入検査は実行文を検出し説明文字列と失敗期限を除外する', () => {

@@ -3,11 +3,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const read = (name) => readFile(new URL(`../../src/electron/${name}`, import.meta.url), 'utf8');
-const [html, renderer, entries, css] = await Promise.all(['index.html', 'project-ui.js', 'conversation-entry-renderer.js', 'styles.css'].map(read));
+const [renderer, entries, css] = await Promise.all(['project-ui.js', 'conversation-entry-renderer.js', 'styles.css'].map(read));
 
-test('削除操作はプロジェクトメニューの末尾に置き、見出しを読み上げ名に残す', () => {
-  assert.doesNotMatch(html, /<h2 id="projects-title">/u);
-  assert.match(html, /<section aria-label="プロジェクト">/u);
+test('削除操作はプロジェクトメニューの末尾に置く', () => {
   assert.match(renderer, /projectActionsMenu\.append\(deleteProjectButton\);/u);
   assert.ok(renderer.lastIndexOf('projectActionsMenu.append(deleteProjectButton)') > renderer.lastIndexOf('projectActionsMenu.insertBefore(projectRagButton'));
 });

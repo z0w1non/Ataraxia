@@ -120,10 +120,13 @@ test('セッション削除は進行中の検索を中止してから索引を�
 test('索引への保存中に中止しても停止は保存完了を待ち検索結果を返さない', async () => {
   let release;
   let started;
+  let committed = 0;
   const writing = new Promise((resolve) => { started = resolve; });
   const write = new Promise((resolve) => { release = resolve; });
   const index = createWorkspaceReferenceIndexApplication({ hashText,
-    store: { read: async () => null, write: async () => { started(); await write; } } });
+    store: { read: async () => null, write: async (_key, _value, { signal } = {}) => {
+      started(); await write; signal?.throwIfAborted(); committed++;
+    } } });
   const management = createWorkspaceIndexManagement({ hashText, index,
     getTask: async () => ({}), resolveWorkspace: async () => '/safe', getSettings: async () => ({}),
     readFiles: async () => ({ files: [] }) });
@@ -137,4 +140,32 @@ test('索引への保存中に中止しても停止は保存完了を待ち検�
   assert.equal(stopped, false);
   release();
   await Promise.all([stopping, rejected]);
+  assert.equal(committed, 0);
+});
+
+test('再構築の各読込中に停止したら後続処理と遅延した状態返却を抑止する', async () => {
+  for (const stage of ['task', 'workspace', 'status']) {
+    const calls = [];
+    let notify, release;
+    const reached = new Promise((resolve) => { notify = resolve; });
+    const wait = () => { notify(); return new Promise((resolve) => { release = resolve; }); };
+    const port = (name, value) => async () => {
+      calls.push(name);
+      if (name === stage) await wait();
+      return value;
+    };
+    const management = createWorkspaceIndexManagement({ hashText,
+      getSettings: port('settings', {}), getTask: port('task', {}), resolveWorkspace: port('workspace', '/safe'),
+      readFiles: port('files', { files: [] }), index: { rebuild: port('rebuild'),
+        getStatus: port('status', { state: 'ready' }), getChunks: port('chunks', []) } });
+    const identity = { projectName: 'P', sessionId: 'session-a' };
+    const operation = management.rebuild(identity);
+    const rejected = assert.rejects(operation, { name: 'AbortError' });
+    await reached;
+    const stopping = management.stop(identity);
+    release();
+    await Promise.all([stopping, rejected]);
+    const order = ['settings', 'task', 'workspace', 'files', 'rebuild', 'status'];
+    assert.deepEqual(calls, order.slice(0, order.indexOf(stage) + 1));
+  }
 });

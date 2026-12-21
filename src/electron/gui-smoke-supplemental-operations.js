@@ -1,4 +1,42 @@
+import { waitForGuiDomState } from './gui-smoke-state-wait.js';
+
 // 設定の保存と復元を確認してから次の操作へ進む。
+export async function inspectFirstUseGuide() {
+  const find = (name) => document.querySelector('#first-use-guide-' + name);
+  const panel = find('panel');
+  const focus = document.activeElement;
+  const waitForConnection = () => new Promise((resolve, reject) => {
+    const status = find('status');
+    const observer = new MutationObserver(() => {
+      if (status.dataset.connection === 'checking') return;
+      observer.disconnect(); clearTimeout(timer);
+      resolve(status.dataset.connection === 'connected');
+    });
+    const timer = setTimeout(() => { observer.disconnect(); reject(new Error('Guide connection timed out.')); }, 5000);
+    observer.observe(status, { attributes: true, childList: true, subtree: true, characterData: true });
+    find('check').click();
+  });
+  try {
+    find('open').click();
+    const opened = !panel.hidden && document.activeElement === find('title');
+    const connected = await waitForConnection();
+    find('project').click();
+    const projectFocused = document.activeElement === document.querySelector('#project-list');
+    find('model').click();
+    const modelOpened = !document.querySelector('#settings-page-model-connection').hidden;
+    document.querySelector('#settings-close').click();
+    if (find('request').disabled) throw new Error('Guide requires a selected session.');
+    find('request').click();
+    const requestFocused = document.activeElement === document.querySelector('#conversation-request');
+    find('close').click();
+    return { passed: opened && connected && projectFocused && modelOpened && requestFocused && panel.hidden };
+  } finally {
+    if (!document.querySelector('#settings-panel').hidden) document.querySelector('#settings-close').click();
+    if (!panel.hidden) find('close').click();
+    if (focus?.isConnected) focus.focus();
+  }
+}
+
 export async function inspectPromptInspectionToggle(control = document.querySelector('#prompt-inspection-enabled')) {
   if (!control || control.disabled) throw new Error('Prompt inspection setting is unavailable.');
   const initial = control.checked;
@@ -26,18 +64,15 @@ export async function inspectPromptInspectionToggle(control = document.querySele
 
 // Runs inside the renderer with synthetic smoke data only.
 export async function inspectGuiSupplementalOperations(referenceName = 'reference-smoke.md', expectedContinuationAvailable = true,
-  inspectToggle = inspectPromptInspectionToggle) {
+  inspectToggle = inspectPromptInspectionToggle, waitForDom = waitForGuiDomState) {
   const find = (selector) => {
     const element = document.querySelector(selector);
     if (!element) throw new Error('Missing smoke control: ' + selector);
     return element;
   };
   const waitFor = async (predicate, name) => {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      if (predicate()) return;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    if (await waitForDom(predicate, { timeoutMs: 5000,
+      attributeFilter: ['disabled', 'open', 'hidden', 'aria-disabled'] })) return;
     throw new Error('Supplemental smoke timed out: ' + name);
   };
   const input = find('#conversation-request');

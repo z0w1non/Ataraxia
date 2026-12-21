@@ -1,12 +1,14 @@
-export async function inspectSessionSnapshotRoundTrip(projectName, sessionId) {
+export async function inspectSessionSnapshotRoundTrip(projectName, sessionId, waitForState, openSessionAction) {
       if (!sessionId) throw new Error('Selected synthetic session for snapshot management is missing.');
       const waitFor = async (predicate, description, timeout = 8000) => {
-        const deadline = Date.now() + timeout;
-        while (Date.now() < deadline) {
-          const result = await predicate();
-          if (result) return result;
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
+        const result = await waitForState(predicate, Boolean, { timeoutMs: timeout, intervalMs: 100,
+          subscribe(notify) {
+            const observer = new MutationObserver(notify);
+            observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
+              attributeFilter: ['open', 'disabled', 'aria-pressed', 'hidden', 'data-session-id'] });
+            return () => observer.disconnect();
+          } });
+        if (result.matched) return result.state;
         throw new Error('GUI smoke did not reach snapshot state: ' + description);
       };
       const select = '[data-session-select="' + sessionId + '"]';
@@ -14,13 +16,8 @@ export async function inspectSessionSnapshotRoundTrip(projectName, sessionId) {
         const button = document.querySelector('#project-list ' + select);
         return button?.getAttribute('aria-pressed') === 'true' ? button : null;
       }, 'active Session row');
-      const sessionRow = sessionButton.closest('li');
-      const actions = sessionRow?.querySelector('[data-session-actions]');
-      if (!actions) throw new Error('Imported session actions disclosure is missing.');
-      if (!actions.matches(':popover-open')) sessionRow.querySelector('[data-session-actions-trigger]')?.click();
-      const openButton = sessionRow.querySelector('[data-manage-session-snapshots="' + sessionId + '"]');
-      if (!openButton) throw new Error('Checkpoint management action is missing from the Session menu.');
-      openButton.click();
+      const snapshotAction = '[data-manage-session-snapshots="' + sessionId + '"]';
+      openSessionAction(sessionButton, snapshotAction).click();
       const dialog = document.querySelector('#session-snapshot-dialog');
       await waitFor(() => dialog?.open && document.querySelector('#session-snapshot-storage')?.textContent, 'checkpoint dialog and storage');
       const name = 'GUI smoke checkpoint';
@@ -86,15 +83,7 @@ export async function inspectSessionSnapshotRoundTrip(projectName, sessionId) {
       const restoredAndRendered = restoreConfirmationReopened && restoreDialogClosed
         && restoreEntriesMatch && restoreConversationRendered && !dialog.open;
       const restoredSessionButton = await waitFor(() => document.querySelector('#project-list ' + select), 'restored Session row');
-      const restoredActions = restoredSessionButton.closest('li')?.querySelector('[data-session-actions]');
-      if (!restoredActions) throw new Error('Restored Session actions disclosure is missing.');
-      if (!restoredActions.matches(':popover-open')) {
-        restoredSessionButton.closest('li').querySelector('[data-session-actions-trigger]')?.click();
-      }
-      const restoredOpenButton = restoredSessionButton.closest('li')
-        ?.querySelector('[data-manage-session-snapshots="' + sessionId + '"]');
-      if (!restoredOpenButton) throw new Error('Checkpoint management action is missing after restore.');
-      restoredOpenButton.click();
+      openSessionAction(restoredSessionButton, snapshotAction).click();
       await waitFor(() => dialog.open && [...dialog.querySelectorAll('#session-snapshot-list li')]
         .some((item) => item.querySelector('strong')?.textContent === name), 'snapshot dialog reopened after restore');
       const checkpointItemAfterRestore = await waitFor(() => [...dialog.querySelectorAll('#session-snapshot-list li')]

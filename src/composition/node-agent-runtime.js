@@ -313,7 +313,8 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     conversationApplication,
     acquireSessionExecutionLock,
     executeWorkflow: (input, lockHeld) => (lockHeld ? workflowApplication.withExecutionLockHeld : workflowApplication)({
-      ...input, config: { ...getCompletionConfig(), core_workflow_enabled: applicationConfig.core_workflow_enabled !== false },
+      ...input, config: { ...getCompletionConfig(),
+        core_workflow_enabled: input.answerOnly ? false : applicationConfig.core_workflow_enabled !== false },
     }),
     canContinueReporter: workflowApplication.canContinueReporter,
     captureBaseSnapshot: ({ projectName, sessionId, request, requestIndex }) => snapshotStore.saveTurnSnapshot({

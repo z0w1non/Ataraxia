@@ -54,6 +54,17 @@ test('records a request, executes the workflow, and persists the Reporter answer
   assert.deepEqual(calls[2][5], { task: { name: 'session-a' }, state: { phase: 'Complete' } });
 });
 
+test('確認待ちの質問と回答を会話実行へ渡し未完了時は回答を保存しない', async () => {
+  const clarification = { request_id: 'question-1', questions: [{ id: 'target', question: '対象は何ですか' }] };
+  const { execute, calls } = setup(async (input) => {
+    assert.deepEqual(input.clarification, clarification);
+    return { complete: false, pause_reason: 'waiting', state: { phase: 'AwaitUser', clarification }, task: {} };
+  });
+  const result = await execute({ projectName: 'Research', sessionId: 'session-a', request: '質問', clarification });
+  assert.equal(result.pause_reason, 'waiting');
+  assert.equal(calls.some(([kind]) => kind === 'report'), false);
+});
+
 test('空の依頼でもワークフローを実行して回答を保存する', async () => {
   const { calls, execute } = setup(async ({ request }) => {
     assert.equal(request, '');
@@ -344,6 +355,34 @@ test('rejects stale, nonlatest, incomplete, or nontransactional regeneration bef
   assert.equal(writes, 0);
 });
 
+test('識別子のない旧依頼だけを再生成し既存識別子の省略を拒否する', async () => {
+  const calls = [];
+  const original = { entries: [
+    { entry_id: 'request-1', kind: 'user_query', body: 'Retry', turn_status: 'completed' },
+    { kind: 'assistant_report', body: '前の回答' },
+  ] };
+  const execute = createConversationWorkflowApplication({
+    conversationApplication: {
+      async getConversation() { return structuredClone(original); },
+      async addRequest() { calls.push('replace'); return { entries: [{ entry_id: 'legacy-new-id' }] }; },
+      async addAssistantReport() { calls.push('report'); return { entries: [] }; },
+      async updateRequestStatus() { calls.push('status'); },
+    },
+    executeWorkflow: async (input) => { calls.push('workflow'); assert.equal(input.answerOnly, true);
+      return { complete: true, response_text: '回答' }; },
+    hasRegeneratedCandidateSnapshot: async () => false,
+    restoreRegeneratedExecution: async () => { calls.push('rollback'); },
+  });
+  const request = { projectName: 'Research', sessionId: 'session-a', request: 'Retry',
+    regenerate: { entryIndex: 0, requestId: null, expectedBody: 'Retry' } };
+  await assert.rejects(execute(request));
+  assert.deepEqual(calls, []);
+  delete original.entries[0].entry_id;
+  const result = await execute(request);
+  assert.equal(result.response_text, '回答');
+  assert.deepEqual(calls, ['replace', 'workflow', 'report']);
+});
+
 test('rolls back regeneration when the workflow returns an incomplete result', async () => {
   const calls = [];
   const candidate = { id: 'candidate-old', manifest: 'snapshot-completed-20261215-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.json', snapshot_revision: 1 };
@@ -506,6 +545,25 @@ test('ロック待ち中に停止された依頼を保存せず取得したロ�
   assert.deepEqual(calls.map(([kind]) => kind), ['unlock']);
 });
 
+test('未完了結果の会話読込中に停止した場合は古い結果を返さず停止状態を保存する', async () => {
+  const controller = new AbortController();
+  let readStarted, finishRead;
+  const reading = new Promise((resolve) => { readStarted = resolve; });
+  const statuses = [];
+  const execute = createConversationWorkflowApplication({ conversationApplication: {
+    addRequest: async () => ({ entries: [{ entry_id: 'request-1' }] }),
+    getConversation: async () => { readStarted(); return new Promise((resolve) => { finishRead = resolve; }); },
+    updateRequestStatus: async (_project, _session, _id, status) => { statuses.push(status); },
+    addAssistantReport: async () => { throw new Error('unexpected report'); },
+  }, executeWorkflow: async () => ({ complete: false, pause_reason: 'waiting' }) });
+  const operation = execute({ projectName: 'Research', sessionId: 'session-a', request: '依頼', signal: controller.signal });
+  await reading;
+  controller.abort();
+  finishRead({ entries: [] });
+  await assert.rejects(operation, { name: 'AbortError' });
+  assert.deepEqual(statuses, ['stopped']);
+});
+
 test('再試行の基準照合中に停止された依頼を実行中へ戻さない', async () => {
   const controller = new AbortController();
   const calls = [];
@@ -553,4 +611,69 @@ test('実行先が停止後に回答を返しても会話へ確定しない', as
   await assert.rejects(operation, { name: 'AbortError' });
   assert.deepEqual(calls.map(([kind]) => kind), ['request', 'workflow', 'status']);
   assert.equal(calls.at(-1).at(-1), 'stopped');
+});
+
+test('依頼の保存準備中の停止は基準取得と依頼確定を抑止する', async () => {
+  for (const stopDuring of ['prepare', 'snapshot']) {
+    const controller = new AbortController();
+    const calls = [];
+    let release;
+    let notify;
+    const reached = new Promise((resolve) => { notify = resolve; });
+    const wait = () => { notify(); return new Promise((resolve) => { release = resolve; }); };
+    const execute = createConversationWorkflowApplication({
+      conversationApplication: {
+        async addRequest() { throw new Error('unexpected fallback'); },
+        async addAssistantReport() { throw new Error('unexpected report'); },
+        async updateRequestStatus() { throw new Error('unexpected status'); },
+        async submitRequest(_project, _session, _body, _options, beforeCommit) {
+          if (stopDuring === 'prepare') await wait();
+          await beforeCommit({ requestId: 'request-1', requestIndex: 0 });
+          calls.push('commit');
+          return { entries: [{ entry_id: 'request-1' }] };
+        },
+      },
+      captureBaseSnapshot: async () => {
+        calls.push('snapshot');
+        if (stopDuring === 'snapshot') await wait();
+      },
+      executeWorkflow: async () => { calls.push('workflow'); },
+    });
+    const operation = execute({ projectName: 'Research', sessionId: 'session-a', request: '依頼', signal: controller.signal });
+    await reached;
+    controller.abort();
+    release();
+    await assert.rejects(operation, { name: 'AbortError' });
+    assert.deepEqual(calls, stopDuring === 'prepare' ? [] : ['snapshot']);
+  }
+});
+
+test('回答確定後の停止は遅延した復帰点を関連付けず確定済み回答を保持する', async () => {
+  for (const stopDuring of ['report', 'snapshot']) {
+    const controller = new AbortController();
+    const calls = [];
+    let release, notify;
+    const reached = new Promise((resolve) => { notify = resolve; });
+    const wait = () => { notify(); return new Promise((resolve) => { release = resolve; }); };
+    const conversation = { entries: [{ entry_id: 'request-1', active_candidate_id: 'candidate-1', turn_status: 'completed' }] };
+    const execute = createConversationWorkflowApplication({ conversationApplication: {
+      async addRequest() { return { entries: [{ entry_id: 'request-1' }] }; },
+      async addAssistantReport() { calls.push('report'); if (stopDuring === 'report') await wait(); return conversation; },
+      async setCandidateSnapshot() { calls.push('associate'); return conversation; },
+      async updateRequestStatus() { calls.push('status'); },
+    }, executeWorkflow: async () => ({ complete: true, response_text: '回答', task: {}, state: {} }),
+    captureCompletedSnapshot: async () => {
+      calls.push('snapshot');
+      if (stopDuring === 'snapshot') await wait();
+      return { manifest_name: 'snapshot.json', snapshot_revision: 1 };
+    } });
+    const operation = execute({ projectName: 'Research', sessionId: 'session-a', request: '依頼', signal: controller.signal });
+    await reached;
+    controller.abort();
+    release();
+    const result = await operation;
+    assert.equal(result.conversation, conversation);
+    assert.equal(result.snapshot_saved, false);
+    assert.deepEqual(calls, stopDuring === 'report' ? ['report'] : ['report', 'snapshot']);
+  }
 });

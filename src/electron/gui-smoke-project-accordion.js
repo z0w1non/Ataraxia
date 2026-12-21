@@ -20,7 +20,7 @@ export function inspectProjectAccordion() {
   return true;
 }
 
-export async function inspectProjectDuplicateRejection(projectName) {
+export async function inspectProjectDuplicateRejection(projectName, waitForState) {
   const before = await window.ataraxia.projects.list();
   if (!before.includes(projectName)) throw new Error('Synthetic project is missing.');
   const dialog = document.querySelector('#project-create-dialog');
@@ -30,14 +30,17 @@ export async function inspectProjectDuplicateRejection(projectName) {
   input.value = projectName;
   input.dispatchEvent(new Event('input', { bubbles: true }));
   submit.click();
-  const deadline = Date.now() + 8000;
-  let rejected = false;
-  while (Date.now() < deadline) {
-    rejected = dialog.open && !input.disabled && !submit.disabled
-      && document.querySelector('#project-create-status').textContent.includes('作成できませんでした');
-    if (rejected) break;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  const status = document.querySelector('#project-create-status');
+  const result = await waitForState(() => dialog.open && !input.disabled && !submit.disabled
+    && Boolean(status.textContent.trim()), Boolean, {
+    timeoutMs: 8000, intervalMs: null,
+    subscribe(notify) {
+      const observer = new MutationObserver(notify);
+      observer.observe(dialog, { attributes: true, childList: true, subtree: true, characterData: true });
+      return () => observer.disconnect();
+    },
+  });
+  const rejected = result.matched;
   const inputRetained = input.value === projectName;
   const after = await window.ataraxia.projects.list();
   const projectsUnchanged = JSON.stringify([...before].sort()) === JSON.stringify([...after].sort());

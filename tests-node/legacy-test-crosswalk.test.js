@@ -4,9 +4,26 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { discoverNodeTestFiles, createNodeTestSuiteSelector } from './node-test-suite-selection.js';
+import { createLegacySourceSnapshot, validateLegacyTestCrosswalk as validateCrosswalk } from './legacy-test-crosswalk.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readInventory = async () => JSON.parse(await readFile(path.join(root, 'tests-node/fixtures/legacy-powershell-test-inventory.json'), 'utf8'));
+const sourceSnapshot = createLegacySourceSnapshot();
+const validateCurrentCrosswalk = (cases, crosswalk) => validateCrosswalk(cases, crosswalk, root, { sourceSnapshot });
+
+test('台帳のソース索引は同じ監査内で共有し新しい監査では変更を読み直す', async () => {
+  const { createLegacySourceSnapshot } = await import('./legacy-test-crosswalk.js');
+  let reads = 0;
+  let source = "test('first', () => {});";
+  const readSource = async () => { reads += 1; return source; };
+  const snapshot = createLegacySourceSnapshot(readSource);
+  assert.equal((await snapshot.declarationsAt('example')).has('first'), true);
+  source = "test('second', () => {});";
+  assert.equal((await snapshot.declarationsAt('example')).has('first'), true);
+  assert.equal(reads, 1);
+  assert.equal((await createLegacySourceSnapshot(readSource).declarationsAt('example')).has('second'), true);
+  assert.equal(reads, 2);
+});
 
 test('台帳は同じ検証内で同一ソースを一度だけ読み無効宣言を拒否する', async () => {
   const { validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
@@ -56,11 +73,10 @@ test('宣言索引は単独照合と一致しコメント・無効宣言・引�
 });
 
 test('PowerShell legacy cases are all recorded once with explicit audit state', async () => {
-  const { readLegacyCases, validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
   const crosswalk = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
   const cases = await readInventory();
   assert.equal(cases.length, 392);
-  assert.deepEqual(await validateLegacyTestCrosswalk(cases, crosswalk, root), {
+  assert.deepEqual(await validateCurrentCrosswalk(cases, crosswalk), {
     total: 392, unreviewed: 0, partial: 0, covered: 365, retired: 27,
   });
 });
@@ -145,37 +161,34 @@ test('PowerShell/WPF専用のテスト起動・表示機構は移行理由を付
 });
 
 test('legacy case source changes cannot silently drift the crosswalk', async () => {
-  const { readLegacyCases, validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
   const cases = await readInventory();
   const crosswalk = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
   crosswalk.cases[0].source_line += 1;
-  await assert.rejects(validateLegacyTestCrosswalk(cases, crosswalk, root), /stale/u);
+  await assert.rejects(validateCurrentCrosswalk(cases, crosswalk), /stale/u);
 });
 
 test('partial and retired legacy cases require explicit reasons', async () => {
-  const { readLegacyCases, validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
   const cases = await readInventory();
   const baseline = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
   const partial = structuredClone(baseline);
   partial.cases[1].audit_state = 'partial';
   partial.cases[1].gap = 'one explicit missing behavior';
-  assert.deepEqual(await validateLegacyTestCrosswalk(cases, partial, root), {
+  assert.deepEqual(await validateCurrentCrosswalk(cases, partial), {
     total: 392, unreviewed: 0, partial: 1, covered: 364, retired: 27,
   });
   delete partial.cases[1].gap;
-  await assert.rejects(validateLegacyTestCrosswalk(cases, partial, root), /gap or retirement reason/u);
+  await assert.rejects(validateCurrentCrosswalk(cases, partial), /gap or retirement reason/u);
 
   const retired = structuredClone(baseline);
   retired.cases[1].audit_state = 'retired';
   retired.cases[1].gap = 'user-facing behavior was intentionally removed';
   delete retired.cases[1].test_refs;
-  assert.deepEqual(await validateLegacyTestCrosswalk(cases, retired, root), {
+  assert.deepEqual(await validateCurrentCrosswalk(cases, retired), {
     total: 392, unreviewed: 0, partial: 0, covered: 364, retired: 28,
   });
 });
 
 test('covered GUI cases require an existing explicit integration smoke gate', async () => {
-  const { readLegacyCases, validateLegacyTestCrosswalk } = await import('./legacy-test-crosswalk.js');
   const cases = await readInventory();
   const crosswalk = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
   const entry = crosswalk.cases[8];
@@ -188,14 +201,14 @@ test('covered GUI cases require an existing explicit integration smoke gate', as
     command: 'npm run smoke:electron', path: 'src/electron/main.js',
     gate: 'workspaceAudioTranscriptShownAndExplicitlyInserted',
   }];
-  assert.deepEqual(await validateLegacyTestCrosswalk(cases, crosswalk, root), {
+  assert.deepEqual(await validateCurrentCrosswalk(cases, crosswalk), {
     total: 392, unreviewed: 0, partial: 0, covered: 365, retired: 27,
   });
   entry.smoke_refs[0].command = 'npm run smoke:audio-transcription-loopback';
-  await assert.rejects(validateLegacyTestCrosswalk(cases, crosswalk, root), /smoke.*gate/u);
+  await assert.rejects(validateCurrentCrosswalk(cases, crosswalk), /smoke.*gate/u);
   entry.smoke_refs[0].command = 'npm run smoke:electron';
   entry.smoke_refs[0].gate = 'missing-gui-smoke-gate';
-  await assert.rejects(validateLegacyTestCrosswalk(cases, crosswalk, root), /smoke.*gate/u);
+  await assert.rejects(validateCurrentCrosswalk(cases, crosswalk), /smoke.*gate/u);
 });
 
 test('移行台帳のGUIスモークは実際の起動入口と報告経路へ接続される', async () => {
