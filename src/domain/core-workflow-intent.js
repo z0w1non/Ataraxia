@@ -1,7 +1,16 @@
 const singleRoleIds = new Set(['researcher', 'planner', 'impact_reviewer', 'reviewer', 'security_reviewer', 'verifier', 'executor', 'improver']);
 
+// ロールプレイの台詞や物語内の行為を実ファイルの編集許可に使わない。
+export function explicitlyRequestsRoleplayFiles(goal) {
+  if (typeof goal !== 'string') return false;
+  const text = stripNegativeActions(goal).replace(/「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"|\x60[^\x60]*\x60/gu, ' ');
+  return /(?:実際の|作業対象の|ワークスペースの|指定した|この)?(?:ファイル|ソースコード|コード|文書)(?:を|の[^。\n]{0,20}を)(?:作成|編集|修正|変更|更新|削除|実装)(?:して|してください|してほしい|するように)/u.test(text)
+    || /^\s*(?:please\s+)?(?:create|edit|modify|update|delete|fix|write|implement)\s+(?:(?:the|this|a|an|existing|workspace)\s+)*(?:files?\b|source\b|code\b|document\b)/iu.test(text);
+}
+
 function stripNegativeActions(goal) {
   let text = goal
+    .replace(/「[^」]*(?:してください|してほしい|しないで|するな)[^」]*」|『[^』]*(?:してください|してほしい|しないで|するな)[^』]*』|“[^”]*”|"[^"]*"/gu, ' ')
     .replace(/\b(?:do\s+not|don['’]t|cannot|can['’]t|must\s+not|should\s+not|never)\s+(?:please\s+)?(?:create|write|draft|edit|modify|change|update|fix|implement|build|make|delete|remove|move|rename|refactor|run|execute|install|publish|deploy|patch|revise|correct|repair|upgrade|improve|review|audit|inspect|critique|assess|evaluate|examine|verify|validate|test|check|analy[sz]e|search|scan|confirm)\b[^,;.!?。！？\r\n]*[,;.!?。！？]?/giu, ' ')
     .replace(/\bwithout\s+(?:creating|writing|editing|modifying|changing|updating|fixing|implementing|building|deleting|removing|moving|renaming|refactoring|running|executing|patching|revising|correcting|repairing)\b(?:\s+(?:the|this|that|it|file|files|source|code|document|anything))*/giu, ' ')
     .replace(/(?:変更|編集|修正|更新|作成|記述|削除|移動|追加|実装|実行|公開|改修|レビュー|監査|点検|調査|検査|確認|検証|評価|分析|批評)(?:せず(?:に)?|してい(?:ない|ません)|しない(?:で|と)?|しません(?:か)?|しないでください)|(?:手を加え|触れ)(?:ず|ないで)(?:に)?/gu, ' ');

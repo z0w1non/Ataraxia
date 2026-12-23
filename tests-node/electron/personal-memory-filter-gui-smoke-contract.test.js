@@ -23,4 +23,13 @@ test('個人メモリGUI smokeは種類・分類pathを絞り込み、0件時に
   assert.ok(resultSelect, '個人メモリの候補selectが存在してください');
   assert.doesNotMatch(resultSelect, /\srequired(?:\s|>|$)/u,
     '候補0件でも検索フォームを再送信できるよう、挿入候補を検索formのrequired検証へ結び付けないでください');
+  const wait = flow.slice(flow.indexOf('while (Date.now() < memoryEmptyFilterDeadline'), flow.indexOf('const personalMemoryEmptyFilterRejected'));
+  assert.ok(wait.includes('一致する個人メモリがありません。'), '検索中の一時的な空一覧を検索完了と見なさないでください');
+});
+
+test('入力源の解除は狭幅200%で実キーから確認し表示状態を復元する', () => {
+  const probe = source.slice(source.indexOf('const draftSourceLayoutBounds'), source.indexOf('const sessionManagementProbe'));
+  assert.ok(probe.includes('setZoomFactor(2)') && probe.includes('setSize(1024, 720)'));
+  assert.ok(probe.includes("sendInputEvent({ type: 'keyDown', keyCode: 'ENTER' })"));
+  assert.ok(probe.includes('finally') && probe.includes('setZoomFactor(draftSourceLayoutZoom)'));
 });

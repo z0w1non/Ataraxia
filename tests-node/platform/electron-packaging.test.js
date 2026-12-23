@@ -31,6 +31,9 @@ test('配布物は依存キャッシュの検証複製を除外し実行依存�
     assert.equal(options.ignore(candidate.startsWith('/') ? candidate : path.join(root, candidate)), true);
   }
   assert.equal(options.ignore(path.join(root, 'node_modules', 'example', 'index.js')), false);
+  for (const name of ['canvas', 'canvas-win32-x64-msvc']) {
+    assert.equal(options.ignore(path.join(root, 'node_modules', '@napi-rs', name, 'index.js')), true);
+  }
 });
 
 test('配布アイコンは暗い背景でも識別できる明るい下地と複数サイズを持つ', async () => {

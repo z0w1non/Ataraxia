@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createProcessTreeTerminator } from '../../src/platform/process-tree-termination.js';
+import { createProcessTreeTerminator, waitForClose } from '../../src/platform/process-tree-termination.js';
 
 function childFixture({ pid = 42 } = {}) {
   const child = new EventEmitter();
@@ -9,6 +9,21 @@ function childFixture({ pid = 42 } = {}) {
   child.kill = (signal) => { child.kills.push(signal); child.signalCode = signal ?? 'SIGTERM'; queueMicrotask(() => child.emit('close', null, signal)); return true; };
   return child;
 }
+
+test('終了待機は終了通知で期限を解除し期限切れでは購読を解除する', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const child = childFixture();
+  const closed = waitForClose(child, 2000);
+  child.emit('close', 0, null);
+  assert.equal(await closed, true);
+  assert.equal(child.listenerCount('close'), 0);
+  const timedOut = waitForClose(child, 2000);
+  t.mock.timers.tick(2000);
+  assert.equal(await timedOut, false);
+  assert.equal(child.listenerCount('close'), 0);
+  child.exitCode = 0;
+  assert.equal(await waitForClose(child, 2000), true);
+});
 
 test('terminates the detached POSIX process group and waits for its close', async () => {
   const child = childFixture();

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { projectMenuGroups } from '../../src/electron/react-project-menu.js';
 
 const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
 const renderer = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
@@ -10,8 +11,9 @@ const fileAdapter = await readFile(new URL('../../src/electron/knowledge-note-im
 const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 
 test('Projectから知識メモ編集・各対応形式の取込を開き、review保存と取消を操作可能にする', () => {
-  assert.match(renderer, /dataset\.editKnowledgeNotes/u);
-  assert.match(renderer, /dataset\.importKnowledgeNotes/u);
+  const actions = projectMenuGroups(String).flat();
+  assert.ok(actions.some((a) => 'data-edit-knowledge-notes' in a.attributes));
+  assert.ok(actions.some((a) => 'data-import-knowledge-notes' in a.attributes));
   assert.match(renderer, /openKnowledgeNoteCatalog\(name, editKnowledgeNotesButton, false\)/u);
   assert.match(renderer, /openKnowledgeNoteCatalog\(name, importKnowledgeNotesButton, true\)/u);
   assert.match(renderer, /knowledgeNoteImportDialog\.showModal\(\)/u);
@@ -20,7 +22,7 @@ test('Projectから知識メモ編集・各対応形式の取込を開き、revi
   assert.match(renderer, /\$\{preview\.source_format\}からの候補/u);
   assert.match(renderer, /preview\.source_pages\?\.length/u);
   assert.match(renderer, /PDFページ: \$\{preview\.source_pages\.join\('、'\)\}/u);
-  assert.match(renderer, /知識メモを取り込む/u);
+  assert.ok(actions.some((a) => a.label === '知識メモを取り込む'));
   assert.match(fileAdapter, /extensions: \['md', 'txt', 'pdf', 'zip', 'json', 'png'\]/u);
   assert.match(renderer, /knowledgeNoteImportCancel\.addEventListener\('click', cancel\)/u);
   assert.match(renderer, /knowledgeNoteImportForm\.addEventListener\('submit', submit\)/u);

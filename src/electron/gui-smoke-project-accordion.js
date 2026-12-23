@@ -84,14 +84,14 @@ export async function inspectLongProjectLabel(name) {
 }
 
 export async function inspectProjectRename(projectName, newName, inspectLabel) {
-  const waitFor = async (predicate) => {
+  const waitFor = async (predicate, stage) => {
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
       const value = await predicate();
       if (value) return value;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    throw new Error('Synthetic project rename did not reach the expected state.');
+    throw new Error('Synthetic project rename did not reach the expected state: ' + stage);
   };
   const getRow = (name) => [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((row) => row.dataset.projectName === name);
@@ -105,32 +105,63 @@ export async function inspectProjectRename(projectName, newName, inspectLabel) {
       first.click();
     }
     return null;
-  });
+  }, 'selection');
   const openRename = async (name) => {
-    const row = await waitFor(() => getRow(name));
+    const row = await waitFor(() => getRow(name), 'row');
     row.querySelector('[data-project-actions-trigger]').click();
     const button = row.querySelector('[data-rename-project]');
     const dialog = document.getElementById(button.dataset.renameDialogId);
     button.click();
-    await waitFor(() => dialog.open);
+    await waitFor(() => dialog.open, 'dialog');
     return dialog;
   };
   const rename = async (name, target) => {
+    await waitFor(() => window.__ataraxiaGuiSmokeProjectIdle?.(name) === true, 'project workflow finished');
     const dialog = await openRename(name);
     const input = dialog.querySelector('[data-rename-input]');
     input.value = target;
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    dialog.querySelector('button[type="submit"]').click();
-    await waitFor(async () => !dialog.open && (await window.ataraxia.projects.list()).includes(target) && getRow(target));
+    const submit = dialog.querySelector('button[type="submit"]');
+    const error = dialog.querySelector('[role="alert"]');
+    try {
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        submit.click();
+        const outcome = await waitFor(async () => {
+          if (dialog.open && !submit.disabled && error?.textContent) return 'failed';
+          if (!dialog.open && (await window.ataraxia.projects.list()).includes(target) && getRow(target)) return 'saved';
+          return null;
+        }, 'save');
+        if (outcome === 'saved') return;
+        const names = await window.ataraxia.projects.list();
+        const code = error?.dataset.failureCode;
+        const operation = error?.dataset.failureOperation;
+        // 合成対象が未変更と確認できた場合だけ、一時的なWindows共有違反を再試行する。
+        if (!(attempt < 3 && dialog.open && input.value === target && error?.dataset.failureCategory === 'filesystem-access'
+            && ['EPERM', 'EBUSY'].includes(code) && operation === 'rename'
+            && names.includes(name) && !names.includes(target))) break;
+      }
+      throw new Error('Synthetic rename did not complete.');
+    } catch {
+      const names = await window.ataraxia.projects.list();
+      throw new Error('Synthetic project rename failed: ' + JSON.stringify({ dialogOpen: dialog.open,
+        sourceStored: names.includes(name), targetStored: names.includes(target), targetRendered: Boolean(getRow(target)),
+        sourceLength: name.length, targetLength: target.length,
+        maxPathLength: dialog.querySelector('[role="alert"]')?.dataset.failureMaxPathLength ?? 'unknown',
+        errorVisible: Boolean(dialog.querySelector('[role="alert"]')?.textContent),
+        category: dialog.querySelector('[role="alert"]')?.dataset.failureCategory ?? 'unknown',
+        code: dialog.querySelector('[role="alert"]')?.dataset.failureCode ?? 'none',
+        operation: dialog.querySelector('[role="alert"]')?.dataset.failureOperation ?? 'none',
+        connected: dialog.isConnected }));
+    }
   };
   const dialog = await openRename(projectName);
   dialog.querySelector('button[type="button"]').click();
-  await waitFor(() => !dialog.open);
+  await waitFor(() => !dialog.open, 'cancel');
   const renameCancelled = (await window.ataraxia.projects.list()).includes(projectName);
   await rename(projectName, newName);
   const labelLayout = await inspectLabel(newName);
   const selectionRetained = Boolean(await waitFor(() => getRow(newName)
-    ?.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId === selectedId));
+    ?.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId === selectedId, 'retained'));
   await rename(newName, projectName);
   const restored = (await window.ataraxia.projects.list()).includes(projectName) && !getRow(newName);
   return { renameCancelled, selectionRetained, restored, labelLayout };
@@ -291,12 +322,12 @@ export async function inspectSessionArchiveRoundTrip(projectName, sessionId, ins
   const searchStatus = document.querySelector('#project-session-search-status');
   search.value = before.title;
   search.dispatchEvent(new Event('input', { bubbles: true }));
-  await waitFor(() => searchStatus?.textContent && searchStatus.textContent !== '検索中…'
+  await waitFor(() => searchStatus?.textContent && document.querySelector('#project-list')?.getAttribute('aria-busy') !== 'true'
     && !row.hidden && archivedButton && !archivedButton.closest('li').hidden);
   const archivedSessionSearchable = true;
   search.value = originalSearch;
   search.dispatchEvent(new Event('input', { bubbles: true }));
-  await waitFor(() => searchStatus?.textContent !== '検索中…');
+  await waitFor(() => document.querySelector('#project-list')?.getAttribute('aria-busy') !== 'true');
   openAction(list);
   await waitFor(async () => (await session())?.archived === false);
   const restored = await session();
@@ -310,7 +341,7 @@ export async function inspectSessionArchiveRoundTrip(projectName, sessionId, ins
     archivedSessionSearchable, classificationPreserved, restored: true, archiveDialogClosed: !dialog.open };
 }
 
-export async function inspectKnowledgeNoteRoundTrip(projectName) {
+export async function inspectKnowledgeNoteRoundTrip(projectName, messages) {
   const waitFor = async (predicate, description) => {
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
@@ -371,7 +402,7 @@ export async function inspectKnowledgeNoteRoundTrip(projectName) {
   write(JSON.stringify(preview));
   await closeWith(save);
   const knowledgeNoteSavedInUi = Boolean(await waitFor(() => !dialog.open
-    && document.querySelector('#project-status').textContent.includes('知識メモを保存しました'), 'save status'));
+    && document.querySelector('#project-status').textContent === messages['知識メモを保存しました（{0}件追加）。'].replace('{0}', '1'), 'save status'));
   await waitFor(async () => !dialog.open && (await catalog()).notes.some((entry) => entry.id === note.id
     && entry.content === note.content), 'import save');
   const knowledgeNotePersisted = true;

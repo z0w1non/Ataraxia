@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { executeWindowShortcut } from '../../src/application/window-shortcut-application.js';
+import { formatUiTranslation, localeData } from './renderer-test-localization.js';
 
 const rendererUrl = new URL('../../src/electron/project-ui.js', import.meta.url);
 
@@ -28,7 +29,7 @@ async function createHarness({ selectionFailure = false, creationFailure = false
         return { warnings: [] };
       } catch { return { warnings: ['Could not load the session list.'] }; }
     },
-    projectStatus: { textContent: '' },
+    projectStatus: { textContent: '' }, formatUiTranslation, localeData,
     translate: (value) => ({
       'セッションを作成しました。': 'Session created.',
       'セッションを作成できませんでした。プロジェクトと保存先を確認してください。': 'Session creation failed.',

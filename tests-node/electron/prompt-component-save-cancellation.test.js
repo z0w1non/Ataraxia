@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { formatUiTranslation, localeData } from './renderer-test-localization.js';
 
 class Control {
   constructor() { this.listeners = new Map(); this.disabled = false; this.open = false; this.value = ''; }
@@ -28,7 +29,7 @@ async function startSave() {
     'promptComponentImportDialog', 'promptComponentImportForm', 'promptComponentImportCancel', 'promptComponentImportSave', 'projectStatus'];
   const controls = Object.fromEntries(names.map((name) => [name, new Control()]));
   const pending = [];
-  const context = { ...controls, document: { querySelector: () => new Control() }, translate: (value) => value,
+  const context = { ...controls, document: { querySelector: () => new Control() }, translate: (value) => value, formatUiTranslation, localeData,
     formatUi: (parts, ...values) => String.raw({ raw: parts }, ...values),
     window: { ataraxia: { promptComponents: { saveImport: () => new Promise((resolve, reject) => { pending.push({ resolve, reject }); }) } } } };
   runInNewContext(body + '; globalThis.review = reviewPromptComponents;', context);
@@ -75,8 +76,8 @@ test('プロンプト履歴の保存中は閉鎖を待ち失敗後に再操作�
     'promptVersionClose', 'promptVersionForm', 'projectStatus'];
   const controls = Object.fromEntries(names.map((name) => [name, new Control()]));
   let rejectSave, resolveRestore;
-  const context = { ...controls, translate: (value) => value, formatUi: (parts, ...values) => String.raw({ raw: parts }, ...values),
-    createUiControlElement: () => new Control(), document: {},
+  const context = { ...controls, translate: (value) => value, formatUiTranslation, localeData, formatUi: (parts, ...values) => String.raw({ raw: parts }, ...values),
+    reactOptions: { update(select, rows) { select.options = rows; } },
     window: { ataraxia: { promptVersions: { list: async () => [], save: () => new Promise((_, reject) => { rejectSave = reject; }),
       restore: () => new Promise((resolve) => { resolveRestore = resolve; }) } } } };
   runInNewContext(body + '; globalThis.open = openPromptVersionManager;', context);

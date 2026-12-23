@@ -1,8 +1,9 @@
-import { createUiControlElement } from './ui-control-catalog.js';
+import { createReactOptionsRenderer } from './react-options-renderer.js';
 import { connectDialogFocusReturn } from './dialog-focus-return.js';
 import { createExternalDataPresentation } from './external-data-presentation.js';
 
-export async function initializeOpenApiUi(document, bridge, translate = (value) => value) {
+export async function initializeOpenApiUi(document, bridge, translate = (value) => value, reactRuntime) {
+  const options = createReactOptionsRenderer(reactRuntime);
   const externalData = createExternalDataPresentation(translate);
   const form = document.querySelector('#openapi-settings-form');
   const settingsInput = document.querySelector('#openapi-settings-json');
@@ -51,14 +52,11 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
 
   function renderServers(preferred = serverSelect.value) {
     settingsInput.value = JSON.stringify(servers, null, 2);
-    serverSelect.replaceChildren();
-    for (const server of servers) {
-      const option = createUiControlElement(document, 'option'); option.value = server.id;
-      option.textContent = `${server.name}${server.enabled ? '' : translate('（無効）')}`; option.disabled = !server.enabled; serverSelect.append(option);
-    }
+    options.update(serverSelect, servers.map((server) => ({ value: server.id,
+      label: `${server.name}${server.enabled ? '' : translate('（無効）')}`, disabled: !server.enabled })));
     if (servers.some((server) => server.id === preferred && server.enabled)) serverSelect.value = preferred;
     discoverButton.disabled = !selectedServer();
-    operations = []; operationSelect.replaceChildren(); operationSelect.disabled = true; runButton.disabled = true;
+    operations = []; options.update(operationSelect, []); operationSelect.disabled = true; runButton.disabled = true;
     schemaDisplay.textContent = ''; resultDisplay.textContent = ''; resultInsert.disabled = true; resultText = '';
     void refreshCredentialStatus();
   }
@@ -114,10 +112,8 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
     discoverButton.disabled = true; operationStatus.textContent = translate('OpenAPI仕様を取得しています。');
     try {
       const result = await bridge.openApi.discover(server.id); operations = result.operations;
-      operationSelect.replaceChildren(...operations.map((operation) => {
-        const option = createUiControlElement(document, 'option'); option.value = operation.operationId;
-        option.textContent = `${operation.method} ${operation.path} — ${operation.title}`; return option;
-      }));
+      options.update(operationSelect, operations.map((operation) => ({ value: operation.operationId,
+        label: `${operation.method} ${operation.path} — ${operation.title}` })));
       operationSelect.disabled = operations.length === 0; runButton.disabled = operations.length === 0;
       operationStatus.textContent = operations.length ? translate('{count} 件の操作を読み込みました。').replace('{count}', String(operations.length)) : translate('利用可能な操作がありません。');
       renderOperation();
@@ -152,4 +148,5 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
     composer.dispatchEvent(new Event('input', { bubbles: true })); composer.focus();
     operationStatus.textContent = translate('未検証のOpenAPI応答を入力欄へ追加しました。');
   });
+  return () => options.disposeAll();
 }

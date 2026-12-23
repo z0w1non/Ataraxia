@@ -1,3 +1,4 @@
+import { createModelParameterTestGrid } from '../test-infrastructure/model-parameter-test-grid.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createModelParameterFields } from '../../src/electron/model-parameter-fields.js';
@@ -21,13 +22,14 @@ class Element {
 }
 
 test('動的な数値・スライダー・シード操作は共有クラスと入力状態を維持する', () => {
-  const document = { createElement: (name) => new Element(name) };
-  const grid = new Element('div'), stopInput = new Element('textarea');
+  const stopInput = new Element('textarea');
   stopInput.id = 'stop';
   const messages = Object.fromEntries(Object.keys(MODEL_REQUEST_PARAMETER_RULES).flatMap((name) => [
     ['gui_param_' + name, name], ['gui_param_help_' + name, name + ' help'],
   ]).concat([['gui_param_stop', 'Stop'], ['gui_param_seed_auto', 'Automatic']]));
-  const fields = createModelParameterFields({ document, grid, stopInput, messages, translate: (value) => value });
+  const grid = createModelParameterTestGrid(Element, String, messages);
+  const stopLabel = new Element('label');
+  const fields = createModelParameterFields({ grid, stopInput, stopLabel, messages, translate: String });
   fields.render({ temperature: 0.5, seed: 42, stop: ['END'], vendor_flag: true });
   for (const [name, { input, slider }] of fields.controls) {
     assert.ok(input.classes.has('ui-input'), name);
@@ -49,6 +51,6 @@ test('動的な数値・スライダー・シード操作は共有クラスと�
   assert.equal(fields.read().temperature, 0.6);
   assert.equal(fields.read().seed, -1);
   assert.equal(fields.read().vendor_flag, true);
-  assert.equal(stopInput.previous.htmlFor, 'stop');
-  assert.ok(stopInput.previous.classes.has('ui-label'));
+  assert.equal(stopLabel.htmlFor, 'stop');
+  assert.equal(stopLabel.textContent, 'Stop');
 });

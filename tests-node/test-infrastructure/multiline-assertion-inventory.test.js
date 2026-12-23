@@ -1,8 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inventorySourceAssertions, inventoryMultilineSourceAssertions, groupMultilineAssertionCandidates, groupSameFileAssertionCandidates } from '../../scripts/audit-test-assertions.js';
+import { partitionAssertionCandidateScopes } from '../../scripts/audit-test-assertions.js';
 import { inventoryRepeatedFlowFragments } from '../../scripts/audit-test-assertions.js';
 import { reviewAssertionFile } from '../../scripts/audit-test-assertions.js';
+import { groupEquivalentAssertionForms } from '../../scripts/audit-test-assertions.js';
+
+test('同一テスト内の異なる文字列検査表記を候補にし正規表現の意味を広げない', () => {
+  const source = [
+    "test('一', () => {",
+    "  assert.ok(main.includes('dialog'));",
+    '  assert.match(main, /dialog/u);',
+    "  assert.equal(main.includes('dialog'), false);",
+    '  assert.doesNotMatch(main, /dialog/u);',
+    '  assert.match(main, /dialog/i);',
+    '  assert.match(main, /^dialog/u);',
+    '});',
+    "test('二', () => {",
+    '  assert.match(main, /dialog/u);',
+    '});',
+  ].join(String.fromCharCode(10));
+  const groups = groupEquivalentAssertionForms(source);
+  assert.deepEqual(groups.map(({ literal, expected, lines }) => ({ literal, expected, lines })), [
+    { literal: 'dialog', expected: true, lines: [2, 3] },
+    { literal: 'dialog', expected: false, lines: [4, 5] },
+  ]);
+});
+
+test('文字列検査の確認結果に所属テストを付け、閉じたテストを引き継がない', async () => {
+  const source = [
+    "test('最初', () => {",
+    '  assert.match(main, /one/u);',
+    '});',
+    'assert.match(main, /outside/u);',
+    "test('次', async () => {",
+    '  assert.match(main, /two/u);',
+    '});',
+  ].join('\n');
+  const result = await reviewAssertionFile('tests-node/example.test.js', { read: async () => source });
+  assert.deepEqual(result.entries.map(({ test_name }) => test_name), ['最初', null, '次']);
+});
 
 test('指定テストの文字列検査を行順に分割し省略数と重複候補を返す', async () => {
   const file = 'tests-node/electron/example.test.js';
@@ -80,4 +117,13 @@ test('同じファイル内の表記一致だけを重複候補とし別ファ�
     { file: 'a', line: 6, assertion: 'assert.match(main, /two/u);' },
   ];
   assert.deepEqual(groupSameFileAssertionCandidates(entries), [[{ file: 'a', line: 1 }, { file: 'a', line: 4 }]]);
+});
+
+test('同名テストでも宣言位置を区別し所属不明は別に残す', () => {
+  const source = ["test('same', () => {", '  assert.match(main, /x/u);', '  assert.match(main, /x/u);', '});',
+    "test('same', () => {", '  assert.match(main, /x/u);', '});'].join('\n');
+  const groups = [[{ file: 'a', line: 2 }, { file: 'a', line: 3 }],
+    [{ file: 'a', line: 2 }, { file: 'a', line: 6 }], [{ file: 'a', line: 2 }, { file: 'a', line: 7 }]];
+  assert.deepEqual(partitionAssertionCandidateScopes(groups, new Map([['a', source]])),
+    { same_test: 1, cross_test: 1, unknown: 1 });
 });

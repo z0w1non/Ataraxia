@@ -1,3 +1,4 @@
+import { projectMenuGroups } from '../../src/electron/react-project-menu.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -163,7 +164,7 @@ test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナ�
     '検索欄はページ切替対象の外で上部に固定してください');
   assert.doesNotMatch(html, /<label for="settings-search">/u, '検索入力へ重複ラベルを付けないでください');
   assert.doesNotMatch(html, /id="app-title"|id="app-description"/u);
-  const tabIcons = ['dialog-text', 'landscape', 'roleplay', 'settings', 'side-chat', 'run-task', 'menu', 'checkbox-checked', 'import', 'search'];
+  const tabIcons = ['dialog-text', 'landscape', 'roleplay', 'dialog-text', 'settings', 'side-chat', 'run-task', 'menu', 'checkbox-checked', 'import', 'search'];
   const tabs = [...html.matchAll(/<button id="settings-tab-[^"]+"[^>]*>/gu)].map(([tag]) => tag);
   assert.equal(tabs.length, tabIcons.length, '設定タブの一覧を維持してください');
   for (const [index, icon] of tabIcons.entries()) assert.match(tabs[index], new RegExp(`data-icon="${icon}"`, 'u'));
@@ -216,9 +217,8 @@ test('Core workflow設定は全体設定に保存し、プロジェクト右ク�
   assert.match(main, /coreWorkflowPreference:\s*\{/u);
   assert.match(projectIpc, /ataraxia:ui:core-workflow:get/u);
   assert.match(projectIpc, /ataraxia:ui:core-workflow:set/u);
+  assert.deepEqual(projectMenuGroups(String)[0].map((a) => a.id), ['rename', 'create']);
   assert.match(ui, /item\.addEventListener\('contextmenu'/u);
-  assert.match(ui, /projectActionsMenu\.append\(createSessionButton\)/u);
-  assert.match(ui, /projectActionsMenu\.append\(renameButton\)/u);
   assert.doesNotMatch(ui, /setCoreWorkflowEnabled\(name,/u);
 });
 

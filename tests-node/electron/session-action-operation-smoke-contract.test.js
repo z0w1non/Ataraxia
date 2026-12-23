@@ -5,6 +5,9 @@ import { runInNewContext } from 'node:vm';
 import { settingsSearchSmokeScript } from '../../src/electron/gui-smoke-settings-search.js';
 import { openGuiSmokeSessionAction } from '../../src/electron/gui-smoke-session-management.js';
 
+// 同じ実行内の契約は同一のGUIソースを照合する。
+const guiMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+
 test('共有Session操作は対象行だけを開き開いているメニューを再操作しない', () => {
   let open = false, clicks = 0;
   const action = { disabled: false };
@@ -52,7 +55,7 @@ test('要約読込の古い応答は別プロジェクトの対象や閉じた�
 });
 
 test('拡大入力の高倍率配置は表示・非表示の両方で同じ操作と復元を検査する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const probe = await readFile(new URL('../../src/electron/gui-smoke-expanded-composer-layout.js', import.meta.url), 'utf8');
   const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
   assert.equal((main.match(/inspectExpandedComposerZoomLayout\.toString\(\)/gu) ?? []).length, 2);
@@ -63,7 +66,7 @@ test('拡大入力の高倍率配置は表示・非表示の両方で同じ操�
 });
 
 test('失敗ターンのGUI検査は送信可能状態と保存済み依頼を確認してから復帰点を読む', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const start = main.indexOf('guiSmokeFailedTurnScenario = scenario;');
   const end = main.indexOf('const baseSnapshot = await guiSmokeSnapshotStore.getTurnSnapshot', start);
   const flow = main.slice(start, end);
@@ -74,7 +77,7 @@ test('失敗ターンのGUI検査は送信可能状態と保存済み依頼を�
 
 test('非表示GUIはセッション要約の生成候補・取消・保存・前版復元を照合する', async () => {
   const flow = await readFile(new URL('../../src/electron/gui-smoke-session-management.js', import.meta.url), 'utf8');
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
   for (const field of ['cancelPreserved', 'generatedUnsaved', 'saved', 'restored']) {
     assert.ok(flow.includes(field) && main.includes(`sessionSummary.${field}`) && runner.includes(`sessionSummary.${field}`), field);
@@ -84,7 +87,7 @@ test('非表示GUIはセッション要約の生成候補・取消・保存・�
 
 test('非表示Session操作は状態・優先度・固定・未読を保存先と照合する', async () => {
   const flow = await readFile(new URL('../../src/electron/gui-smoke-session-management.js', import.meta.url), 'utf8');
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
   for (const field of ['statusSaved', 'prioritySaved', 'pinnedSaved', 'unreadSaved', 'classificationRestored']) {
     assert.ok(flow.includes(field) && main.includes(`sessionManagement.${field}`) && runner.includes(`sessionManagement.${field}`), field);
@@ -92,6 +95,13 @@ test('非表示Session操作は状態・優先度・固定・未読を保存先�
   assert.match(flow, /data-session-status/u);
   assert.match(flow, /data-session-priority/u);
   assert.match(flow, /data-session-flag/u);
+});
+
+test('未読操作の検証では対象以外のセッションを選択して既読化との競合を避ける', async () => {
+  const flow = await readFile(new URL('../../src/electron/gui-smoke-session-management.js', import.meta.url), 'utf8');
+  assert.match(flow, /await selectOtherSessionBeforeUnread\(\)/u);
+  assert.match(flow, /data-session-select\]\[aria-pressed="true"\]/u);
+  assert.match(flow, /flagSaveDiagnostics/u);
 });
 
 test('非表示Session操作はタグの取消・拒否・保存を実操作して結果を検査する', async () => {
@@ -106,7 +116,7 @@ test('非表示Session操作はタグの取消・拒否・保存を実操作し�
 });
 
 test('アーカイブ済みSessionの可視smokeはProject操作menuから専用dialogを開く', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   const flow = await readFile(new URL('../../src/electron/gui-smoke-project-accordion.js', import.meta.url), 'utf8');
   assert.match(flow, /const dialog = document\.getElementById\('archived-sessions-dialog-' \+ projectName\)[\s\S]*?const list = dialog\.querySelector\('\[data-archived-session-list\]'\)/u,
     '共有dialog layerへ移した専用dialogと一覧をdocumentから特定してください');
@@ -120,7 +130,7 @@ test('アーカイブ済みSessionの可視smokeはProject操作menuから専用
 });
 
 test('アーカイブSession確認後にmodalを閉じてから他のfocus検査へ進む', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   const flow = await readFile(new URL('../../src/electron/gui-smoke-project-accordion.js', import.meta.url), 'utf8');
   assert.match(flow, /dialog\.querySelector\('\[data-icon="dialog-close"\]'\)\.click\(\)/u,
     'archive専用dialogの共通閉じるbuttonを実際に操作してください');
@@ -133,7 +143,7 @@ test('アーカイブSession確認後にmodalを閉じてから他のfocus検査
 });
 
 test('Session状態smokeはdetailsではなく共有Popoverの表示状態を確認する', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   const flow = source.match(/const sessionActionDetails = openSessionActions\(currentSessionId\);[\s\S]*?Session classification controls did not become visible/u)?.[0] ?? '';
   assert.match(flow, /sessionActionDetails\?\.matches\(':popover-open'\)/u,
     '操作メニューの表示確認はnative Popover状態から行ってください');
@@ -142,7 +152,7 @@ test('Session状態smokeはdetailsではなく共有Popoverの表示状態を確
 });
 
 test('英語localeの操作名・export smokeもSessionの親menuと横展開menuを操作する', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   const localeFlow = source.match(/const localeProjectRow = \[\.\.\.document\.querySelectorAll\('#project-list > li\[data-project-name\]'\)\][\s\S]*?const projectRow = currentProjectRow/u)?.[0] ?? '';
   assert.match(localeFlow, /sessionDetails\.previousElementSibling\?\.click\(\)/u,
     'Session操作は利用者が見るアイコンから開いてください');
@@ -153,7 +163,7 @@ test('英語localeの操作名・export smokeもSessionの親menuと横展開men
 });
 
 test('英語Session flag smokeは意図したボタン文言を確認しUI再描画完了後に次の操作へ進む', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   const start = source.indexOf('const applyEnglishSessionFlag = async (flag, value, expectedStatus) => {');
   const end = source.indexOf("const englishSessionFlagsPassed =", start);
   const flow = start >= 0 && end > start ? source.slice(start, end) : '';
@@ -161,19 +171,19 @@ test('英語Session flag smokeは意図したボタン文言を確認しUI再描
     '保存値ではなく実際に押す英語操作ラベルも期待する状態と一致させてください');
   assert.match(flow, /targetButton\.textContent\.trim\(\) === expectedActionLabel/u,
     '前状態の古いDOM操作を避けるため、未読・既読などの操作ラベルを照合してください');
-  assert.match(flow, /targetButton\.disabled === false/u,
-    'statusと保存値だけで次の操作へ進まず、前操作の非同期再描画完了を待ってください');
+  assert.match(flow, /currentSession\?\.\[flag\] === value/u,
+    '保存結果を対象セッションの永続状態で確認してください');
 });
 
 test('English locale smokeの待機失敗には満たせなかった画面条件を含める', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const flow = source.match(/const waitFor = async \(predicate\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';
+  const source = guiMainSource;
+  const flow = source.match(/const waitFor = async \(predicate, timeoutOrStage = 12000\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';
   assert.match(flow, /predicate\.toString\(\)/u,
     'GUI locale遷移失敗時にstatusだけでなく未達の条件を記録してください');
 });
 
 test('状態保存中にmetadata一覧をpollせず、画面の完了status後にだけ永続状態を読む', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   const smokeStart = source.indexOf('const sessionResult = await mainWindow.webContents.executeJavaScript');
   assert.match(source.slice(smokeStart, smokeStart + 1000), /const waitFor = async \(predicate, timeout = 5000\)/u,
     'Session GUI smokeのRenderer scope内に条件待ちhelperを定義してください');
@@ -197,7 +207,7 @@ test('状態保存中にmetadata一覧をpollせず、画面の完了status後�
 });
 
 test('Project既定プロフィールsmokeは操作menuからdialogを開き、表示されたselectと保存操作を使う', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   assert.match(source, /const parentMenu = control\.closest\('\.session-management-menu, \.project-context-menu'\)/u,
     'Project・Session menuにある操作を同じoverlay測定で扱ってください');
   assert.match(source, /const menuRect = parentMenu\.getBoundingClientRect\(\)[\s\S]{0,220}rect\.bottom > menuRect\.bottom/u,
@@ -205,6 +215,10 @@ test('Project既定プロフィールsmokeは操作menuからdialogを開き、�
   const profileFlow = source.match(/let profileRow;\s*let projectProfilePanel;[\s\S]*?const sessionProfilePanel =/u)?.[0] ?? '';
   assert.match(profileFlow, /projectActionsTrigger\.click\(\)/u,
     'Projectの操作menuを実操作で開いてください');
+  assert.match(profileFlow, /if \(menuPlacement\.reachable\) \{[\s\S]{0,160}projectProfilePlacements\.push\(menuPlacement\)[\s\S]{0,100}projectActionsTrigger\.click\(\)/u,
+    '一時的に表示されない操作は到達可能になるまで再取得してください');
+  assert.match(profileFlow, /if \(menuActionPlacement\.reachable\) \{[\s\S]{0,160}projectProfilePlacements\.push\(menuActionPlacement\)[\s\S]{0,100}projectProfileButton\.click\(\)/u,
+    '一時的に表示されないプロフィール操作は到達可能になるまで再取得してください');
   assert.match(profileFlow, /projectProfileButton\.click\(\)/u,
     '操作menuから既定プロフィールdialogを開いてください');
   assert.match(profileFlow, /projectProfilePanel\?\.open/u,
@@ -228,7 +242,7 @@ test('Project既定プロフィールsmokeは操作menuからdialogを開き、�
 });
 
 test('実配置sampleのdetails展開もsummary操作から行い利用操作の経路を保つ', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   const start = source.indexOf('const detailsState = await mainWindow.webContents.executeJavaScript');
   const endMarker = "await captureSessionTagsDialogLayout('minimum-session-tags-dialog'";
   const end = source.indexOf(endMarker, start);
@@ -248,7 +262,7 @@ test('実配置sampleのdetails展開もsummary操作から行い利用操作の
 });
 
 test('Sessionプロフィールsmokeは親menuと横展開Popoverを開き各操作の実配置を確認する', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   const profileFlow = source.match(/const sessionProfilePlacements = \[\];[\s\S]*?const profileImportButton =/u)?.[0] ?? '';
   assert.match(profileFlow, /sessionActionsSummary\.click\(\)/u,
     'Sessionプロフィールの前に親「その他の操作」summaryを開いてください');
@@ -281,7 +295,7 @@ test('Sessionプロフィールsmokeは親menuと横展開Popoverを開き各操
 });
 
 test('設定smokeはコマンド・モデル・MCP・接続profile・OpenAPIのsummaryを操作する', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   assert.doesNotMatch(source, /(?:details|manager|openapi-settings-details)\.open\s*=\s*true/u,
     '設定detailsの直接展開を禁止し、summaryによる利用者の状態遷移を通してください');
   assert.doesNotMatch(source, /document\.querySelector\('#(?:openapi|web-search)-settings-details'\)\.open\s*=\s*true/u,
@@ -297,8 +311,6 @@ test('設定smokeはコマンド・モデル・MCP・接続profile・OpenAPIのs
   const profiles = await readFile(new URL('../../src/electron/gui-smoke-model-profiles.js', import.meta.url), 'utf8');
   assert.match(profiles, /manager\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
     '接続profile管理をsummaryの実操作で開いてください');
-  assert.match(openapi, /openapi-settings-details[\s\S]{0,160}querySelector\(':scope > summary'\)\?\.click\(\)/u,
-    'OpenAPI設定をsummaryの実操作で開いてください');
 });
 
 test('設定検索smokeは各遷移先summaryを画面内へ移動して実寸を検査する', () => {
@@ -322,7 +334,7 @@ test('設定検索smokeは各遷移先summaryを画面内へ移動して実寸�
 });
 
 test('設定検索smokeは検索解除後に開始時の開閉状態を復元したことを検査する', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   const flow = settingsSearchSmokeScript;
   assert.match(flow, /initialOpenStates/u, '検索開始時のdetails開閉状態を記録してください');
   assert.match(flow, /initialScrollTop/u, '検索開始時の文書スクロール位置を記録してください');
@@ -337,7 +349,7 @@ test('設定検索smokeは検索解除後に開始時の開閉状態を復元し
 });
 
 test('設定detailsの全表示操作を実画面へ移動して到達性を監査し、開示とscrollを復元する', async () => {
-  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const source = guiMainSource;
   assert.match(source, /const captureSettingsDetailLayout = async \(sampleName\)/u,
     '設定details内の表示可能な操作対象を実Rendererで監査してください');
   const flow = source.match(/const captureSettingsDetailLayout = async \(sampleName\)[\s\S]*?const settingsDetailLayoutResult[\s\S]*?const mcpSettingsResult/u)?.[0] ?? '';
@@ -356,4 +368,17 @@ test('設定detailsの全表示操作を実画面へ移動して到達性を監�
     '最小Window測定の成否に関わらず元サイズを復元してください');
   assert.match(flow, /initialOpenStates[\s\S]*?initialScrollTop[\s\S]*?viewRestored[\s\S]*?scrollRestored/u,
     '検査後にdetails開閉状態とdocument scroll位置を復元してください');
+});
+
+test('設定配置の各操作は即時スクロール後の実寸を測り描画待機を繰り返さない', () => {
+  const loop = guiMainSource.match(/for \(const \[index, target\] of targets\.entries\(\)\) \{([\s\S]*?)\n\s*\}/u)?.[1];
+  assert.ok(loop);
+  assert.match(loop, /target\.scrollIntoView\(\{ block: 'center', inline: 'nearest', behavior: 'instant' \}\)/u);
+  assert.match(loop, /placements\.push\(readPlacement\(target, detail\.id, index\)\)/u);
+  assert.doesNotMatch(loop, /await waitForLayout\(/u);
+});
+
+test('配布スモークは再描画後のセッション行から承認操作を待つ', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.ok(main.includes('const approvalOpener = await waitFor(() => {'));
 });

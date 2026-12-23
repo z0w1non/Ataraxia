@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
+// 同じ実行内の契約は同一のGUIソースを照合する。
+const guiMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+
 test('実Electron入力でのTab順・focus-visibleと到達矩形をGUI smokeの受入れ条件にする', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   assert.ok(/sendInputEvent\(\{\s*type:\s*'keyDown',\s*keyCode:\s*'TAB'/u.test(main),
     'KeyboardEventの手動dispatchでなくElectronから実キー入力を送ってください');
   assert.ok(/nativeKeyboardFocusResult/u.test(main), 'Tab移動の実Window結果をGUI smokeへ接続してください');
@@ -18,7 +21,7 @@ test('実Electron入力でのTab順・focus-visibleと到達矩形をGUI smoke�
 });
 
  test('実入力列の各focusin状態を同一renderer turnで記録する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   assert.ok(/focusHistory/u.test(main), '逐次 executeJavaScript の介入を避け、focusinごとの実表示状態を同期記録してください');
   assert.ok(main.includes('if (nativeTabBack) nativeTabBack.events = nativeFocusSequence.events;')
     && main.includes('secondId: nativeTabSecond?.id ?? null'),
@@ -26,7 +29,7 @@ test('実Electron入力でのTab順・focus-visibleと到達矩形をGUI smoke�
 });
 
 test('skip navigationをElectronの実Enter入力で操作し、主作業領域へfocusを移す', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   assert.ok(/skipNavigationResult/u.test(main), 'skip linkの実操作結果を測定してください');
   assert.ok(/sendInputEvent\(\{\s*type:\s*'keyDown',\s*keyCode:\s*'ENTER'/u.test(main),
     'DOM clickやKeyboardEventでなくElectronからEnterを入力してください');
@@ -39,7 +42,7 @@ test('skip navigationをElectronの実Enter入力で操作し、主作業領域�
 });
 
 test('実Tabのリンクfocusを確認してからのみEnterを送る', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const start = main.indexOf("mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'TAB' });");
   const end = main.indexOf("const skipNavigationResult =", start);
   const sequence = main.slice(start, end);
@@ -52,7 +55,7 @@ test('実Tabのリンクfocusを確認してからのみEnterを送る', async (
 });
 
 test('Tab入力前のElectronウィンドウfocusinを最初のTab移動として誤認しない', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const start = main.indexOf('const onFocus = (event) => {', main.indexOf('const capture = { previousFocus'));
   const end = main.indexOf('window.__ataraxiaSkipNavigationCapture', start);
   const capture = main.slice(start, end);

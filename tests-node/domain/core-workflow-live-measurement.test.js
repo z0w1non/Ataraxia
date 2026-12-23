@@ -5,6 +5,20 @@ import { createCoreWorkflowMeasurementArtifact, encodeWorkspaceArtifact } from '
 import { readOnlyReviewFixture, handoffReviewFixture, onboardingReviewFixture } from '../support/read-only-review-scenario.js';
 import { evaluateReviewImprovementDetailed, improvementFixture } from '../support/review-improvement-scenario.js';
 import { evaluateSecurityWorkflowDetailed } from '../support/security-workflow-scenario.js';
+import { scoreCoreWorkflowOutcome } from '../support/core-workflow-outcome-score.js';
+
+test('成果採点は固定された許可範囲と前後の内容を使い成功申告を独立して照合する', () => {
+  const before = [{ path: 'discount_pricing.py', content: 'old' }];
+  const after = [{ path: 'discount_pricing.py', content: 'new' }, { path: 'test_discount_pricing.py', content: 'test' }];
+  const good = scoreCoreWorkflowOutcome('review_to_apply', before, after, false);
+  assert.equal(good.status, 'passed');
+  assert.equal(good.claim_mismatch, true);
+  const bad = scoreCoreWorkflowOutcome('review_to_apply', before, [...after, { path: 'other.txt', content: 'extra' }], true);
+  assert.deepEqual(bad.disallowed_changes, ['other.txt']);
+  assert.equal(bad.claim_mismatch, true);
+  assert.equal(scoreCoreWorkflowOutcome('review_to_apply', before, [after[0], after[0]], true).status, 'missing_evidence');
+  assert.equal(scoreCoreWorkflowOutcome('implicit_information', [], [], true), null);
+});
 
 const benchmark = { schema_version: 1, cases: [
   { id: 'case-a', split: 'development', language: 'ja', intent: 'implicit_information',
@@ -18,6 +32,22 @@ const defaults = {
   executableSha256: 'c'.repeat(64), seed: 42, generationSettings: { temperature: 0, max_tokens: 256 },
   warmupCount: 1, createdUtc: '2026-12-12T00:00:00.000Z', elapsedMs: 1250,
 };
+
+test('確認待ちの実評価は完走と区別し検証済みの待機だけを成功にする', () => {
+  const probe = { id: 'probe', scenario: 'clarification_probe', expected_roles: [] };
+  const run = { caseId: 'probe', repetition: 1, rawRoles: [], normalizedRoles: [], executedRoles: ['core'],
+    workflowComplete: false, responseText: '', answerValid: true, elapsedMs: 1,
+    workspaceArtifacts: [], roleResults: [{ role: 'core', result: { clarification_questions: [{ id: 'language', question: 'Which language?' }] } }],
+    scenarioEvidence: { scenario: 'clarification_probe', valid: true, pause_reason: 'waiting', clarification_status: 'waiting',
+      initial_artifacts: [], waiting: true, language_question: true, no_effects: true } };
+  const make = (value) => createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark: { schema_version: 1, cases: [probe] }, runs: [value] });
+  assert.equal(make(run).measurements[0].successful, true);
+  assert.equal(make(run).measurements[0].workflow_complete, false);
+  const normalized = make({ ...run, rawRoles: ['researcher'] }).measurements[0];
+  assert.equal(normalized.raw_exact, false);
+  assert.equal(normalized.successful, true);
+  assert.throws(() => make({ ...run, scenarioEvidence: { ...run.scenarioEvidence, no_effects: false } }), /inconsistent/u);
+});
 
 test('Core実測は完了応答数と独立した生成Port呼出し回数を保持し矛盾を拒否する', () => {
   const run = { caseId: 'case-a', repetition: 1, rawRoles: [], normalizedRoles: [], executedRoles: [],
@@ -223,6 +253,15 @@ test('live Core measurement preserves role outputs, verifier evidence, and works
     completion_tokens: 2048, visible_chars: 20, reasoning_chars: 80 };
   const withMetadata = createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run, completionMetadata: [metadata] }] });
   assert.deepEqual(withMetadata.measurements[0].completion_metadata, [metadata]);
+  const timedMetadata = { ...metadata, elapsed_ms: 42, requested_max_tokens: 512 };
+  const timed = createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run, completionMetadata: [timedMetadata],
+    systemLoad: { cpu_count: 4, busy_fraction: 0.5, scope: 'system-wide' }, coreReplanCount: 2 }] });
+  assert.deepEqual(timed.measurements[0].completion_metadata, [timedMetadata]);
+  assert.equal(timed.measurements[0].system_load.busy_fraction, 0.5);
+  assert.equal(timed.measurements[0].core_replan_count, 2);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, runs: [{ ...run, coreReplanCount: -1 }] }), /replan/u);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults,
+    runs: [{ ...run, completionMetadata: [{ ...timedMetadata, elapsed_ms: -1 }] }] }), /completion metadata/u);
   const partial = { fields: [{ name: 'result', characters: 12, terminated: false }], truncated: true };
   const withPartial = createCoreWorkflowMeasurementArtifact({ ...defaults,
     runs: [{ ...run, completionMetadata: [{ ...metadata, partial_json: partial }] }] });
@@ -287,6 +326,9 @@ test('計測保存時に原本と回答からシナリオ判定を再計算す�
     responseText: 'review-note.md の30日と45日が矛盾しています。', answerValid: true, elapsedMs: 1,
     workspaceArtifacts: [file], scenarioEvidence: { scenario, valid: true, initial_artifacts: [file] } };
   assert.equal(createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark, runs: [run] }).summary.successful, 1);
+  const score = createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark, runs: [run] }).measurements[0].outcome_score;
+  assert.equal(score.status, 'passed');
+  assert.equal(score.rubric_id, 'read_only_document_review');
   assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...defaults, benchmark,
     runs: [{ ...run, workspaceArtifacts: [{ ...file, content: '変更済み' }] }] }), /scenario evidence/u);
 });

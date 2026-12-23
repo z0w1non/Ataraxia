@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getElectronPackagedAsarPath } from '../src/platform/electron-packaging.js';
 import { createProcessTreeTerminator } from '../src/platform/process-tree-termination.js';
-import { summarizeGuiSmokeFailure } from './electron-smoke-diagnostics.js';
+import { summarizeGuiSmokeFailure, summarizePackagedGuiFailure } from './electron-smoke-diagnostics.js';
 import { summarizePackagedGuiSmokeOutput } from './electron/packaged-gui-smoke-summary.js';
 import { extractWindowsStandardUserToken } from './electron/windows-standard-user-attestation.js';
 
@@ -231,6 +231,7 @@ try {
     throw new Error(`Packaged Electron GUI smoke timed out after ${guiResult.timeoutMs} ms.`);
   }
   if (guiResult.signal || guiResult.code !== 0) {
+    process.stderr.write('PACKAGED_GUI_FAILURE:' + JSON.stringify(summarizePackagedGuiFailure(guiResult)) + '\n');
     const switchDiagnostics = (guiResult.stdout + '\n' + guiResult.stderr).split(/\r?\n/u)
       .filter((line) => line.includes('GUI smoke session switch diagnostics:')
         || line.includes('GUI smoke export copy audit:')

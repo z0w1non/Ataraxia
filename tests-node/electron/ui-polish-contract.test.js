@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { projectMenuGroups } from '../../src/electron/react-project-menu.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { initializeTooltipLayer } from '../../src/electron/tooltip-layer.js';
@@ -244,15 +245,16 @@ test('設定、モデルファイル選択、一覧更新の操作は既存SVG�
 });
 
 test('既存SVGに対応するプロジェクト操作へアイコンを適用する', () => {
-  assert.match(renderer, /renameButton\.dataset\.icon\s*=\s*'rename-project'/u);
-  assert.match(renderer, /createSessionButton\.dataset\.icon\s*=\s*'new-session'/u);
-  assert.match(renderer, /deleteProjectButton\.dataset\.icon\s*=\s*'trash'/u);
+  const actions = projectMenuGroups(String).flat();
+  for (const [id, icon] of [['rename', 'rename-project'], ['create', 'new-session'], ['delete', 'trash']]) {
+    assert.equal(actions.find((action) => action.id === id)?.icon, icon);
+  }
   for (const icon of ['rename-project', 'new-session', 'trash']) {
     assert.match(styles, new RegExp(`button\\[data-icon="${icon}"\\]::before[^}]*${icon}\\.svg`, 'u'));
   }
 });
 
-test('メディア操作とコードコピーに用途の合う既存SVGを使う', () => {
+test('メディア操作とコードコピーに用途の合う既存SVGを使う', async () => {
   for (const [id, icon] of [['media-caption-run', 'image-caption'], ['media-transcription-run', 'audio-transcribe'],
     ['media-microphone-start', 'microphone'], ['media-microphone-stop', 'stop'], ['media-microphone-transcribe', 'audio-transcribe']]) {
     const tag = html.match(new RegExp(`<button\\b(?=[^>]*\\bid="${id}")[^>]*>`, 'u'))?.[0] ?? '';
@@ -261,7 +263,8 @@ test('メディア操作とコードコピーに用途の合う既存SVGを使�
     assert.match(tag, /aria-label="[^"]+"/u);
     assert.match(tag, /data-tooltip="[^"]+"/u);
   }
-  assert.match(renderer, /button\.dataset\.icon\s*=\s*'copy'/u);
+  const model = await readFile(new URL('../../src/electron/conversation-action-model.js', import.meta.url), 'utf8');
+  assert.ok(model.includes("add('copy',") && model.includes('copyCodeBlocks'));
   for (const icon of ['copy', 'image-caption', 'audio-transcribe', 'microphone', 'stop']) {
     assert.ok(styles.includes(`ui-icons/${icon}.svg`), `${icon} SVGを利用してください`);
   }

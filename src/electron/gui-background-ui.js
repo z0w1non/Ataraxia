@@ -1,4 +1,6 @@
-export async function connectGuiBackground({ document, api, translate }) {
+import { createReactList } from './react-list.js';
+
+export async function connectGuiBackground({ document, api, translate, reactRuntime }) {
   const images = document.querySelector('#gui-background-images');
   const folders = document.querySelector('#gui-background-folders');
   const status = document.querySelector('#gui-background-status');
@@ -10,55 +12,29 @@ export async function connectGuiBackground({ document, api, translate }) {
   let observer;
   let thumbnailRequest = Promise.resolve();
   const validImage = (value) => /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/u.test(value);
-  const element = (tag, className) => {
-    const node = document.createElement(tag);
-    node.className = className;
-    return node;
-  };
+  const imageView = createReactList(images, reactRuntime);
+  const folderView = createReactList(folders, reactRuntime);
   function render(state) {
     current = state;
     const version = ++generation;
     observer?.disconnect();
     const ids = new Set(state.images.map((item) => item.id));
     for (const id of thumbnailCache.keys()) if (!ids.has(id)) thumbnailCache.delete(id);
-    images.replaceChildren(...state.images.map((item) => {
-      const row = element('li', 'background-image-item');
-      const button = element('button', 'background-image-choice');
-      button.type = 'button';
-      button.setAttribute('aria-pressed', String(state.selected === item.id));
-      button.setAttribute('aria-label', item.name);
-      button.dataset.tooltip = item.name;
-      const image = element('img', 'background-image-thumbnail');
-      image.alt = '';
-      const name = element('span', 'background-image-name');
-      name.textContent = item.name;
-      button.append(image, name);
-      button.addEventListener('click', () => {
+    imageView.updateElements([reactRuntime.createElement(reactRuntime.BackgroundImages, {
+      images: state.images, selected: state.selected, onSelect: (item, button) => {
         const restoreFocus = document.activeElement === button;
         void run(() => api.selectImage(current.selected === item.id ? '' : item.id), () => {
           if (restoreFocus) images.children[current.images.findIndex((image) => image.id === item.id)]?.children[0]?.focus();
         });
-      });
-      row.append(button);
-      return row;
-    }));
-    folders.replaceChildren(...state.folders.map((item) => {
-      const row = element('li', 'model-directory-row');
-      const path = element('span', 'model-directory-path');
-      path.textContent = item.name;
-      const remove = element('button', 'icon-button ui-button');
-      remove.type = 'button';
-      remove.dataset.icon = 'remove-directory-reference';
-      const label = translate('背景画像の探索ディレクトリを登録解除') + ': ' + item.name;
-      remove.setAttribute('aria-label', label);
-      remove.setAttribute('data-tooltip', label);
-      remove.addEventListener('click', () => {
+      },
+    })]);
+    folderView.updateElements([reactRuntime.createElement(reactRuntime.BackgroundFolders, {
+      folders: state.folders, label: (item) => translate('背景画像の探索ディレクトリを登録解除') + ': ' + item.name,
+      onRemove: (item, remove) => {
         const restoreFocus = document.activeElement === remove;
         void run(() => api.removeFolder(item.id), () => { if (restoreFocus) addFolder.focus(); });
-      });
-      row.append(path, remove);
-      return row;
-    }));
+      },
+    })]);
     const valid = validImage(state.dataUrl);
     document.documentElement.dataset.guiBackground = String(valid);
     if (valid) document.documentElement.style.setProperty('--gui-background-image', 'url("' + state.dataUrl + '")');
@@ -128,4 +104,5 @@ export async function connectGuiBackground({ document, api, translate }) {
   }
   addFolder.addEventListener('click', () => { void run(() => api.addFolder()); });
   await run(() => api.get());
+  return () => { ++generation; observer?.disconnect(); imageView.dispose(); folderView.dispose(); };
 }

@@ -52,6 +52,7 @@ export function createNodePathAdapter({ platform = process.platform } = {}) {
   };
   return Object.freeze({
     pathApi: Object.freeze({
+      toNamespacedPath: (value) => pathApi.toNamespacedPath(value),
       resolve: (...segments) => pathApi.resolve(...segments),
       normalize: (value) => pathApi.normalize(value),
       isAbsolute: (value) => pathApi.isAbsolute(value),

@@ -33,7 +33,9 @@ export function createProjectApplication(projectStore, { hashText, renameProject
             code: 'PROJECT_RENAME_COMPENSATION_FAILED',
           });
         }
-        throw error;
+        throw Object.assign(new Error('PROJECT_REFERENCE_UPDATE_FAILED: ' + error.message, { cause: error }), {
+          code: 'PROJECT_REFERENCE_UPDATE_FAILED',
+        });
       }
       return { previousName: renamed.previousName, name: renamed.name };
     },

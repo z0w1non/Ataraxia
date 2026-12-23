@@ -8,7 +8,8 @@ test('セッション操作は文字ラベルのないPopoverコンテキスト�
   const [renderer, css] = await Promise.all([
     read('../../src/electron/project-ui.js'), read('../../src/electron/styles.css'),
   ]);
-  assert.ok(/sessionActions\.setAttribute\('popover',\s*'auto'\)/u.test(renderer), 'セッション操作をPopoverにしてください');
+  const menu = await read('../../src/electron/react-session-menu.js');
+  assert.match(menu, /popover: 'auto'[\s\S]*?className: 'project-context-menu session-management-menu'/u);
   assert.ok(/\.project-context-menu\[popover\]:popover-open\s*\{[\s\S]{0,1200}position-area:/u.test(css), 'Project共通のPopoverをアンカー位置へ重ねてください');
   assert.ok(/\.project-context-menu\[popover\]:popover-open\s*\{[^}]*position:\s*fixed/u.test(css), 'Project共通のPopoverを通常レイアウトから分離してください');
   assert.ok(!/deleteProjectButton\.className\s*=\s*'danger'/u.test(renderer), '破壊色は確認ダイアログに限定してください');
@@ -51,7 +52,7 @@ test('表示設定の範囲入力とモデル選択行に領域と余白を定�
 
 test('選択Session表示にプロジェクト名を含め、プロジェクト既定プロフィールを説明する', async () => {
   const renderer = await read('../../src/electron/project-ui.js');
-  assert.match(renderer, /selectedSessionStatus\.textContent\s*=\s*formatUi`\$\{projectName\} \/ \$\{session\.title\}`/u);
-  assert.match(renderer, /projectProfileDescription\.textContent\s*=\s*translate\('[^']+'\)/u);
-  assert.match(renderer, /projectProfileDialog\.append\(projectProfileTitle,\s*projectProfileDescription/u);
+  assert.match(renderer, /selectedSessionView\.update\(formatUi`\$\{projectName\} \/ \$\{session\.title\}`\)/u);
+  assert.match(renderer, /description: translate\('これはプロンプトに追加する作業上の指示/u);
+  assert.match(renderer, /renderReactElements\(projectProfileDialog, \[reactRuntime\.createElement\(reactRuntime\.ProjectProfileFields/u);
 });

@@ -37,6 +37,7 @@ const stages = Object.freeze({
   conversation: ['create-project', 'create-session', 'conversation-exchange', 'conversation-branch'],
   media: ['create-project', 'create-session', 'media-tools'],
   knowledge: ['create-project', 'knowledge-notes'],
+  mcp: ['mcp-tools'],
 });
 
 export function createGuiSmokeMeasurements(sample = () => {

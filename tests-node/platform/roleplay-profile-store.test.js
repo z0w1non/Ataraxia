@@ -18,6 +18,7 @@ test('ペルソナとキャラクターをPNGに保存し更新・削除でき�
   };
   let n = 0;
   const store = createRoleplayProfileStore({ directory: '/data', fileSystem: fs, pathApi: path,
+    writeBytesAtomically: async (file, bytes) => { await fs.writeFile(file + '.temporary', bytes, { flag: 'wx' }); await fs.rename(file + '.temporary', file); },
     createId: () => '123e4567-e89b-12d3-a456-' + String(++n).padStart(12, '0') });
   const profile = await store.save({ kind: 'character', name: '花', description: '{{user}}の友人' });
   assert.equal(profile.has_icon, false);

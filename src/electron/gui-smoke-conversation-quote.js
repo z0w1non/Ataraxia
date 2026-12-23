@@ -1,6 +1,7 @@
 import { createConversationQuoteInsertion } from '../domain/conversation-quote.js';
+import { waitForGuiDomState, waitForGuiSmokeState } from './gui-smoke-state-wait.js';
 
-export async function prepareConversationQuote(requestText) {
+export async function prepareConversationQuote(requestText, waitForDom) {
       const source = [...document.querySelectorAll('#conversation-entries [data-quote-source-id]')]
         .find((item) => item.textContent.includes(requestText));
       const walker = source && document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
@@ -34,8 +35,7 @@ export async function prepareConversationQuote(requestText) {
         action.__ataraxiaSmokeClicked = false;
         action.addEventListener('click', () => { action.__ataraxiaSmokeClicked = true; }, { once: true });
       }
-      const deadline = Date.now() + 1000;
-      while (action?.hidden && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+      if (action?.hidden) await waitForDom(() => !action.hidden, { timeoutMs: 1000 });
       const actionRect = action?.getBoundingClientRect();
       const actionCenter = actionRect ? { x: Math.round(actionRect.left + actionRect.width / 2),
         y: Math.round(actionRect.top + actionRect.height / 2) } : null;
@@ -61,18 +61,22 @@ export function clickConversationQuote(requestText) {
   return true;
 }
 
-export async function wasConversationQuoteClicked(requestText) {
+export async function wasConversationQuoteClicked(requestText, waitForState) {
   const source = [...document.querySelectorAll('#conversation-entries [data-quote-source-id]')]
     .find((item) => item.textContent.includes(requestText));
   const action = source?.parentElement.querySelector('button[data-quote-selection="true"]');
-  const deadline = Date.now() + 1500;
-  while (action && !action.__ataraxiaSmokeClicked && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  return action?.__ataraxiaSmokeClicked === true;
+  if (!action) return false;
+  const result = await waitForState(() => action.__ataraxiaSmokeClicked === true, Boolean, {
+    timeoutMs: 1500, intervalMs: null,
+    subscribe(notify) {
+      action.addEventListener('click', notify);
+      return () => action.removeEventListener('click', notify);
+    },
+  });
+  return result.matched;
 }
 
-export async function finishConversationQuote(projectName, sessionId, target, expected, before, clicked, requestText) {
+export async function finishConversationQuote(projectName, sessionId, target, expected, before, clicked, requestText, quoteErrorMessage) {
   const composer = document.querySelector('#conversation-request');
   const quoteTextMatchesExpectedResult = composer.value === expected.text;
   const caretMatchesExpectedResult = composer.selectionStart === expected.caret_index
@@ -82,6 +86,7 @@ export async function finishConversationQuote(projectName, sessionId, target, ex
   const after = await window.ataraxia.conversation.get(projectName, sessionId);
   const conversationUnchanged = JSON.stringify(after) === JSON.stringify(before);
   const draftAfter = composer.value;
+  const statusMessage = document.querySelector('#project-status').textContent;
   const mismatch = quoteTextMatchesExpectedResult ? undefined : { actual: draftAfter, expected: expected.text,
     actualCaret: composer.selectionStart, expectedCaret: expected.caret_index };
   composer.value = target.originalComposerDraft;
@@ -89,19 +94,16 @@ export async function finishConversationQuote(projectName, sessionId, target, ex
   composer.focus();
   return { quoteClickDispatched: clicked === true, quoteTextMatchesExpectedResult, caretMatchesExpectedResult,
     conversationUnchanged, draftRestored: composer.value === target.originalComposerDraft,
-    quoteContentVisible: draftAfter.includes('> ' + requestText), quoteErrorNotShown: ![
-      '選択箇所を引用できません。1500文字以内の会話本文を選択してください。',
-      'Could not quote the selection. Select up to 1,500 characters from a conversation message.',
-    ].includes(document.querySelector('#project-status').textContent),
+    quoteContentVisible: draftAfter.includes('> ' + requestText), quoteErrorNotShown: statusMessage !== quoteErrorMessage,
     quoteActionDismissed: !action, selectionMovedToComposer: document.activeElement === composer,
     ...(mismatch ? { mismatch } : {}) };
 }
 
-export async function runConversationQuoteSmoke(webContents, projectName, sessionId, sendPointer) {
+export async function runConversationQuoteSmoke(webContents, projectName, sessionId, sendPointer, quoteErrorMessage) {
   const requestText = 'Synthetic GUI conversation request';
   const execute = (fn, ...args) => webContents.executeJavaScript(
-    `(${fn.toString()})(${args.map((arg) => JSON.stringify(arg)).join(',')})`, true);
-  const target = await execute(prepareConversationQuote, requestText);
+    `(${fn.toString()})(${args.map((arg) => typeof arg === 'function' ? '(' + arg.toString() + ')' : JSON.stringify(arg)).join(',')})`, true);
+  const target = await execute(prepareConversationQuote, requestText, waitForGuiDomState);
   console.log('GUI smoke Conversation quote target: ' + JSON.stringify(target));
   if (!target?.targetFound || !target.actionAvailable || !target.rect) {
     throw new Error('Conversation quote target or action is unavailable: ' + JSON.stringify(target));
@@ -111,8 +113,9 @@ export async function runConversationQuoteSmoke(webContents, projectName, sessio
   const expected = createConversationQuoteInsertion({ excerpt: requestText, draftText: target.draftBefore,
     selectionStart: target.composerSelectionStart, selectionLength: target.composerSelectionEnd - target.composerSelectionStart });
   if (sendPointer) await sendPointer(target.rect);
-  const clicked = await execute(sendPointer ? wasConversationQuoteClicked : clickConversationQuote, requestText);
-  const result = await execute(finishConversationQuote, projectName, sessionId, target, expected, before, clicked, requestText);
+  const clicked = sendPointer ? await execute(wasConversationQuoteClicked, requestText, waitForGuiSmokeState)
+    : await execute(clickConversationQuote, requestText);
+  const result = await execute(finishConversationQuote, projectName, sessionId, target, expected, before, clicked, requestText, quoteErrorMessage);
   if (sendPointer) result.targetHit = target.targetHit === true;
   return { result, passed: Object.values(result).every((value) => value === true) };
 }

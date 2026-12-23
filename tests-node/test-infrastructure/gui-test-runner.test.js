@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runGuiTestCommands, selectGuiSmokeFeatures, selectGuiChangeImpact, orderGuiSuitesForFeedback, parseGuiTestArguments } from './gui-test-runner.js';
+import { UNCONFIRMED_PROCESS_EXIT_CODE } from '../owned-smoke-environment.js';
+
+test('子プロセスの終了未確認時は後続検証と証跡削除を開始しない', () => {
+  const calls = [];
+  const status = runGuiTestCommands(['gui-a'], (args) => {
+    calls.push(args);
+    return { status: UNCONFIRMED_PROCESS_EXIT_CODE };
+  });
+  assert.equal(status, UNCONFIRMED_PROCESS_EXIT_CODE);
+  assert.equal(calls.length, 1);
+});
 import { summarizeTestFileTimings } from './node-test-timing-reporter.js';
 
 test('非GUIと確認できた変更だけElectron検証を省略する', () => {
@@ -133,15 +144,49 @@ test('GUI実行の段階と整理の時間を個別に通知する', () => {
   ]);
 });
 
-test('GUI段階の終了状態と期限切れを本文なしで通知する', () => {
+test('GUI段階の期限切れでは終了未確認として整理を行わない', () => {
   const measurements = [];
-  assert.throws(() => runGuiTestCommands(['gui-a'], (args) => args[0].includes('prune-evidence')
+  assert.equal(runGuiTestCommands(['gui-a'], (args) => args[0].includes('prune-evidence')
     ? { status: 0 } : { status: null, error: { code: 'ETIMEDOUT', message: 'private' } },
-  { onMeasurement: (entry) => measurements.push(entry) }));
+  { onMeasurement: (entry) => measurements.push(entry) }), 125);
   assert.equal(measurements[0].outcome, 'timeout');
   assert.equal(measurements[0].exit_code, null);
-  assert.equal(measurements[1].outcome, 'passed');
+  assert.equal(measurements.length, 1);
   assert.doesNotMatch(JSON.stringify(measurements), /private/u);
+});
+
+test('GUI段階のシグナル終了と終了未確認例外では整理を行わない', () => {
+  for (const result of [{ status: null, signal: 'SIGTERM' },
+    Object.assign(new Error('未確認'), { code: 'PROCESS_TREE_TERMINATION_UNCONFIRMED' })]) {
+    let calls = 0;
+    const code = runGuiTestCommands(['gui-a'], () => {
+      calls++;
+      if (result instanceof Error) throw result;
+      return result;
+    });
+    assert.equal(code, 125);
+    assert.equal(calls, 1);
+  }
+});
+
+test('GUI検証と整理がともに失敗しても最初の失敗と整理の失敗を保持する', () => {
+  const first = new Error('first');
+  const cleanup = new Error('cleanup');
+  const measurements = [];
+  assert.throws(() => runGuiTestCommands(['gui-a'], (args) => {
+    if (args[0].includes('prune-evidence')) throw cleanup;
+    throw first;
+  }, { onMeasurement: (entry) => measurements.push(entry) }), (error) =>
+    error instanceof AggregateError && error.errors[0] === first && error.errors[1] === cleanup);
+  assert.deepEqual(measurements.map(({ outcome }) => outcome), ['unavailable', 'unavailable']);
+  assert.equal(runGuiTestCommands(['gui-a'], (args) => {
+    if (args[0].includes('prune-evidence')) throw cleanup;
+    return { status: 7 };
+  }), 7);
+  assert.throws(() => runGuiTestCommands(['gui-a'], (args) => {
+    if (args[0].includes('prune-evidence')) throw cleanup;
+    return { status: 0 };
+  }), (error) => error === cleanup);
 });
 
 test('ファイル時間はファイル単位の集計だけを使い失敗を保持する', () => {
@@ -157,6 +202,9 @@ test('GUI機能選択は監査済み変更だけを絞り、共有・不明変�
   assert.deepEqual(selectGuiSmokeFeatures(['src/electron/gui-smoke-display-settings.js']), ['settings']);
   assert.deepEqual(selectGuiSmokeFeatures(['src/electron/gui-smoke-media.js',
     'src/electron/gui-smoke-command-policy.js']), ['settings', 'media']);
+  assert.deepEqual(selectGuiSmokeFeatures(['src/electron/gui-smoke-mcp-tools.js',
+    'src/electron/gui-smoke-media.js']), ['media', 'mcp']);
+  assert.equal(selectGuiSmokeFeatures(['src/electron/gui-smoke-mcp-tools.js', 'src/electron/mcp-ui.js']), null);
   assert.equal(selectGuiSmokeFeatures(['src/electron/main.js']), null);
   assert.equal(selectGuiSmokeFeatures(['src/electron/gui-smoke-conversation-checks.js']), null);
   assert.equal(selectGuiSmokeFeatures(['src/electron/gui-smoke-project-accordion.js']), null);

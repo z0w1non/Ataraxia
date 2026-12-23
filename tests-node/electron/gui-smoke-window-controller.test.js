@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { createGuiSmokeWindowController } from '../../src/electron/gui-smoke-window-controller.js';
 import { readFile } from 'node:fs/promises';
 
+// 同じ実行内の契約は同一のGUIソースを照合する。
+const guiMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+
 test('実入力前は復元してfocusし、猶予後に自動最小化する', () => {
   const calls = [];
   const timers = [];
@@ -53,7 +56,7 @@ test('複合GUI操作ではfocusを保てる可視時間を呼び出し単位で
 });
 
 test('GUI smokeの全入力区間は長い実操作中にWindowを自動最小化しない', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   assert.doesNotMatch(main, /prepareForInput\(\{\s*minimizeAfterMs:\s*(?:[1-9]\d{0,4}|30_000)\s*\}\)/u,
     '長いGUI操作を含む区間に30秒以下の自動最小化猶予を設定しないでください');
   assert.match(main, /prepareForInput\(\{ minimizeAfterMs: 180_000 \}\)/u,
@@ -101,7 +104,7 @@ test('通常起動ではウィンドウ状態を変更しない', () => {
 });
 
 test('GUI smokeは初期可視状態を記録してから自動操作区間だけ最小化する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const reportStart = main.indexOf('function reportGuiSmokeStage(stage)');
   const reportEnd = main.indexOf('\n}', reportStart);
   const report = main.slice(reportStart, reportEnd);
@@ -118,7 +121,7 @@ test('GUI smokeは初期可視状態を記録してから自動操作区間だ�
     'GUI smoke stageに実際の最小化状態を記録してください');
   assert.match(main, /guiSmokeWindowController\?\.prepareForInput\(\);\s*mainWindow\.webContents\.sendInputEvent\(/u,
     '実入力列の直前にウィンドウを復元してフォーカスしてください');
-  assert.equal((main.match(/guiSmokeWindowController\?\.prepareForInput\(\);/gu) ?? []).length, 10,
+  assert.equal((main.match(/guiSmokeWindowController\?\.prepareForInput\(\);/gu) ?? []).length, 12,
     '手動最小化・GUIフォーカス喪失後の実入力列と共有ホバー検査に復元処理を対応させてください');
   assert.match(main, /guiSmokeWindowController\?\.prepareForInput\(\);\s*const sharedHoverLayouts = await inspectSharedHoverLayouts/u);
   const conversationInput = main.indexOf('guiSmokeWindowController?.prepareForInput();', initialVisibility);
@@ -130,7 +133,7 @@ test('GUI smokeは初期可視状態を記録してから自動操作区間だ�
 });
 
 test('GUI smokeはダイアログ・focus検証を始める前に実Windowを入力可能状態にする', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const runStart = main.indexOf('async function runGuiSmoke(');
   const runBodyStart = main.indexOf('try {', runStart);
   const firstRendererOperation = main.indexOf('await mainWindow.webContents.executeJavaScript', runBodyStart);
@@ -140,7 +143,7 @@ test('GUI smokeはダイアログ・focus検証を始める前に実Windowを入
 });
 
 test('会話分岐マップの実表示状態・focus検証前に手動最小化を解除する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const stage = main.indexOf("reportGuiSmokeStage('会話操作');");
   const branch = main.indexOf('const sessionBranchNavigationResult =', stage);
   assert.ok(stage >= 0 && branch > stage);
@@ -150,7 +153,7 @@ test('会話分岐マップの実表示状態・focus検証前に手動最小化
 });
 
 test('長時間の復帰点smokeは開始前に個別stageを出す', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const branch = main.indexOf("reportGuiSmokeStage('会話分岐マップ完了');");
   const snapshotStage = main.indexOf("reportGuiSmokeStage('復帰点作成・復元');", branch);
   const snapshotOperation = main.indexOf('let sessionSnapshotManagementResult = await mainWindow.webContents.executeJavaScript', branch);
@@ -170,7 +173,7 @@ test('長時間の復帰点smokeは開始前に個別stageを出す', async () =
 });
 
 test('文字サイズの実測前にWindowを復元する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const keyboardResult = main.indexOf('if (!maximumConversationTextReached)');
   const restore = main.indexOf('guiSmokeWindowController?.prepareForDisplay()', keyboardResult);
   const firstResponsiveMeasure = main.indexOf("mainWindow.webContents.setZoomFactor(1)", keyboardResult);
@@ -179,7 +182,7 @@ test('文字サイズの実測前にWindowを復元する', async () => {
 });
 
 test('高倍率dialog表示の実測前にWindowを復元する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const probe = main.indexOf("logger.write('gui-smoke-project-renamed'");
   const restore = main.indexOf('guiSmokeWindowController?.prepareForDisplay()', probe);
   const zoomProbe = main.indexOf('mainWindow.webContents.setZoomFactor(2);', probe);
@@ -188,7 +191,7 @@ test('高倍率dialog表示の実測前にWindowを復元する', async () => {
 });
 
 test('Project削除dialogの200%実測前にWindowを復元する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const projectDelete = main.indexOf('const projectDeleteUiResult =');
   const restore = main.indexOf('guiSmokeWindowController?.prepareForDisplay()', projectDelete);
   const zoomLayout = main.indexOf('const zoomProjectDeleteLayout =', projectDelete);

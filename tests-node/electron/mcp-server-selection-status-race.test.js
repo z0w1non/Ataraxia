@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { initializeMcpSettingsUi } from '../../src/electron/mcp-ui.js';
+import { reactRendererStub } from '../support/react-renderer-stub.js';
 
 const sourceUrl = new URL('../../src/electron/mcp-ui.js', import.meta.url);
 
@@ -117,7 +118,7 @@ async function createCredentialUiHarness() {
     getOAuthStatus: async () => ({ connected: false }),
     setCredential: (id, token) => { writes.push([id, token]); return pending.promise; },
     deleteCredential: (id) => { writes.push([id]); return pending.promise; },
-  } });
+  } }, undefined, reactRendererStub);
   const get = (id) => document.querySelector('#' + id);
   const select = get('mcp-server-select');
   select.value = 'alpha';

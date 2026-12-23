@@ -105,8 +105,8 @@ export function summarizePackagedGuiSmokeOutput(output) {
       && sample.initialFocusIsCancel === true && sample.escapeCloses === true),
   'complete confirmation keyboard accessibility evidence');
   requireCondition(summary.englishLocale?.passed === true && summary.englishLocale.language === 'en'
-    && summary.englishLocale.operationCoverage?.allVisibleEnabledControlsOperated === true
-    && summary.englishLocale.operationCoverage?.unoperatedVisibleEnabledControlCount === 0
+    && summary.englishLocale.operationCoverage?.allVisibleEnabledControlsVerified === true
+    && summary.englishLocale.operationCoverage?.unverifiedVisibleEnabledControlCount === 0
     && summary.englishLocale.sessionSearch?.noMatch === true
     && summary.englishLocale.sessionSearch?.busyWhilePending === true
     && summary.englishLocale.sessionSearch?.idleAfterCompletion === true

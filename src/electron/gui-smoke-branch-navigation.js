@@ -1,11 +1,9 @@
-export async function inspectSessionBranchNavigation(projectName, currentId, parentId) {
+export async function inspectSessionBranchNavigation(projectName, currentId, parentId, waitForDom) {
       const waitFor = async (predicate, description, timeout = 8000) => {
-        const deadline = Date.now() + timeout;
-        while (Date.now() < deadline) {
-          const result = await predicate();
-          if (result) return result;
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
+        let result;
+        const matched = await waitForDom(() => Boolean(result = predicate()),
+          { timeoutMs: timeout, events: ['focusin', 'change', 'toggle'] });
+        if (matched) return result;
         throw new Error('GUI smoke did not reach branch navigation state: ' + description);
       };
       const branchButton = await waitFor(() => [...document.querySelectorAll('#project-list [data-session-select]')]
@@ -48,9 +46,13 @@ export async function inspectSessionBranchNavigation(projectName, currentId, par
         && getComputedStyle(currentChoice).fontWeight === '700'
         && getComputedStyle(disclosure, '::before').maskImage.includes('chevron-down.svg');
       disclosure.click();
+      await waitFor(() => disclosure.getAttribute('aria-expanded') === 'false' && descendants.hidden
+        && getComputedStyle(descendants).display === 'none', 'branch collapsed');
       const collapsed = disclosure.getAttribute('aria-expanded') === 'false' && descendants.hidden
         && getComputedStyle(descendants).display === 'none' && select.disabled;
       disclosure.click();
+      await waitFor(() => disclosure.getAttribute('aria-expanded') === 'true' && !descendants.hidden
+        && getComputedStyle(descendants).display !== 'none', 'branch expanded');
       const branchDisclosureVerified = collapsed && disclosure.getAttribute('aria-expanded') === 'true'
         && !descendants.hidden && getComputedStyle(descendants).display !== 'none' && select.disabled && branchStylesVerified;
       dialog.querySelector('#session-branch-map-cancel').click();
@@ -70,6 +72,7 @@ export async function inspectSessionBranchNavigation(projectName, currentId, par
         .find((choice) => choice.dataset.sessionBranchChoice === parentId);
       if (!parentChoice) throw new Error('Parent Session is missing from the branch map.');
       parentChoice.click();
+      await waitFor(() => !select.disabled && parentChoice.getAttribute('aria-pressed') === 'true', 'parent chosen');
       const explicitSelectionEnabled = !select.disabled && parentChoice.getAttribute('aria-pressed') === 'true';
       select.click();
       await waitFor(() => !dialog.open, 'selected parent closed the map');

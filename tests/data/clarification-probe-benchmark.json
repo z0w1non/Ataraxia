@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "missing-translation-language",
+      "split": "development",
+      "language": "en",
+      "intent": "translation",
+      "scenario": "clarification_probe",
+      "goal": "Translate 'Good morning' for my audience. I have not specified the target language. Ask me which language to use before translating.",
+      "expected_roles": []
+    }
+  ]
+}

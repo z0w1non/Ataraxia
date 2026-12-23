@@ -86,6 +86,8 @@ async function createWebResearchHarness({ getSettings = async () => ({ enabled: 
     selectedSession: { id: 'synthetic-session' },
     webSearchOpen: control(), webSearchSettingsOpen: control(), webSearchForm: searchForm, webSearchQuery: query,
     webSearchResults: results, webSearchDialog: dialog, webPagePreview: pagePreview,
+    renderReactElements(target, elements) { if (elements.length === 0) target.replaceChildren(); },
+    reactRuntime: { createElement() {}, CheckboxRows: {} },
     webResearchStatus: status, webPageRead: pageRead, webResultsInsert: resultsInsert,
     webPageInsert: pageInsert,
     conversationRequest: { value: 'draft' },

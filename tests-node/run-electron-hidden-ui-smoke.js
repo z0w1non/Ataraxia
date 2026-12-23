@@ -3,11 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { getGuiSmokeDirectoryName, isOwnedCompactSmokeTemporaryRoot } from '../src/platform/gui-smoke-directory.js';
 import { performance } from 'node:perf_hooks';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
+import { UNCONFIRMED_PROCESS_EXIT_CODE } from './owned-smoke-environment.js';
 import { assessSettingsSearchSmoke } from '../src/electron/gui-smoke-settings-search.js';
 import { assessContextMenuLayoutSamples } from '../src/electron/gui-smoke-context-menu-layout.js';
 import { assessSettingsLayoutVariants, assessHiddenEnglishSettingsLayout } from '../src/electron/gui-smoke-settings-tab-layout.js';
@@ -25,7 +27,9 @@ const feature = parseFocusedGuiFeature(process.argv.slice(2));
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temporaryRoot = await realpath(tmpdir());
 const id = randomUUID().replaceAll('-', '');
-const root = path.join(temporaryRoot, `ataraxia-electron-smoke-${id}`);
+const shortDirectory = isOwnedCompactSmokeTemporaryRoot(temporaryRoot);
+const directoryName = getGuiSmokeDirectoryName(id, { compact: true, ownedTemporaryRoot: shortDirectory });
+const root = path.join(temporaryRoot, directoryName);
 const marker = path.join(root, '.ataraxia-test-owner');
 let stopped = true;
 let created = false;
@@ -82,7 +86,7 @@ try {
   const completion = await createSmokeChildRunner()(require('electron'), buildElectronSmokeArguments(['--enable-logging=stderr', repo,
     '--ataraxia-gui-smoke', id, '--ataraxia-hidden-ui-smoke', ...(feature ? [`--ataraxia-hidden-feature=${feature}`] : [])]), {
     cwd: repo, timeoutMs: 390_000, label: 'Hidden UI smoke', stdio: 'pipe',
-    env: { ...process.env, ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
+    env: { ...process.env, ATARAXIA_SMOKE_COMPACT_ROOT: '1', ATARAXIA_SMOKE_SHORT_DIRECTORY: shortDirectory ? '1' : '0', ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
     onSpawn: (child) => {
       child.stdout.setEncoding('utf8').on('data', (chunk) => { output = (output + chunk).slice(-4 * 1024 * 1024); });
       child.stderr.setEncoding('utf8').on('data', (chunk) => { errors = (errors + chunk).slice(-4096); });
@@ -239,7 +243,7 @@ try {
   const english = await createSmokeChildRunner()(require('electron'), buildElectronSmokeArguments(['--enable-logging=stderr', repo,
     '--ataraxia-gui-smoke', id, '--ataraxia-hidden-ui-smoke', '--ataraxia-hidden-locale-zoom']), {
     cwd: repo, timeoutMs: 150_000, label: 'Hidden English settings layout', stdio: 'pipe',
-    env: { ...process.env, ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
+    env: { ...process.env, ATARAXIA_SMOKE_COMPACT_ROOT: '1', ATARAXIA_SMOKE_SHORT_DIRECTORY: shortDirectory ? '1' : '0', ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
     onSpawn: (child) => {
       child.stdout.setEncoding('utf8').on('data', (chunk) => { englishOutput = (englishOutput + chunk).slice(-4 * 1024 * 1024); });
       child.stderr.setEncoding('utf8').on('data', (chunk) => { englishErrors = (englishErrors + chunk).slice(-4096); });
@@ -254,6 +258,10 @@ try {
   console.log(JSON.stringify({ ...summary, englishSettingsLayoutPassed: true }));
   }
   observationStatus = guiStages.length ? 'passed' : 'incomplete';
+} catch (error) {
+  if (error?.code !== 'PROCESS_TREE_TERMINATION_UNCONFIRMED') throw error;
+  process.exitCode = UNCONFIRMED_PROCESS_EXIT_CODE;
+  process.stderr.write(`GUI子プロセスの終了が未確認です。テスト領域を保持します ${root}\n`);
 } finally {
   let uiFingerprintEnd = null;
   try { uiFingerprintEnd = await readUiSourceFingerprint(repo); } catch { /* 指紋を取得できなければ未確認とする。 */ }

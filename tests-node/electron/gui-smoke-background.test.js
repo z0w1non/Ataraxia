@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspectGuiBackground } from '../../src/electron/gui-smoke-background.js';
+import { createGuiObservedWait, waitForGuiSmokeState } from '../../src/electron/gui-smoke-state-wait.js';
 
 test('背景の共有スモークは選択と復元を行い、設定画面を元の状態へ戻す', async (t) => {
   let selected = '';
@@ -32,7 +33,6 @@ test('背景の共有スモークは選択と復元を行い、設定画面を�
   const document = { getElementById: (id) => elements[id], documentElement: { dataset: {} }, body: { append() {} },
     createElement: () => ({ setAttribute() {}, showPopover() {}, matches: () => true,
       getBoundingClientRect: () => ({ width: 10, height: 10 }), remove() {} }) };
-  t.mock.method(globalThis, 'setTimeout', (callback) => { callback(); });
   const previous = { document: globalThis.document, window: globalThis.window, getComputedStyle: globalThis.getComputedStyle };
   Object.assign(globalThis, { document, window: { ataraxia: { guiBackground: { get: async () => ({ selected, images: [{ id: 'sample', name: 'synthetic.png' }], folders: [] }) },
     guiTheme: { get: async () => ({ selection }), getDisplaySettings: async () => ({ panelSurface: surface }) } } },
@@ -40,7 +40,8 @@ test('背景の共有スモークは選択と復元を行い、設定画面を�
       backgroundColor: `color(srgb 0 0 0 / ${surface.opacityPercent / 100})`,
       backdropFilter: !surface.blurDisabled && surface.blurPixels ? `blur(${surface.blurPixels}px)` : 'none' }) });
   t.after(() => Object.assign(globalThis, previous));
-  assert.deepEqual(await inspectGuiBackground(), { passed: true });
+  assert.deepEqual(await inspectGuiBackground(false, createGuiObservedWait(waitForGuiSmokeState,
+    { root: null, Observer: null })), { passed: true });
   assert.equal(selected, '');
   assert.equal(panel.hidden, true);
   assert.equal(details.open, false);

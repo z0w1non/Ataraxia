@@ -1,69 +1,32 @@
-import { MODEL_REQUEST_PARAMETER_RULES, validateModelRequestParameters } from '../domain/model-request-parameters.js';
-import { createUiControlElement } from './ui-control-catalog.js';
+import { validateModelRequestParameters } from '../domain/model-request-parameters.js';
+import { MODEL_PARAMETER_FIELDS } from './model-parameter-definition.js';
 
-const fields = Object.freeze([
-  ['context_size', 'context_size', 256], ['max_tokens', 'max_tokens', 1],
-  ['temperature', 'temperature', 0.1], ['top_p', 'top_p', 0.05], ['top_k', 'top_k', 10],
-  ['presence_penalty', 'presence_penalty', 0.2], ['frequency_penalty', 'frequency_penalty', 0.2],
-  ['repetition_penalty', 'repetition_penalty', 0.1], ['seed', 'seed', null],
-]);
-
-export function createModelParameterFields({ document, grid, stopInput, translate, messages }) {
-  if (!document || !grid || !stopInput || typeof translate !== 'function' || !messages) {
-    throw new TypeError('Model parameter fields require a document, field containers and translator.');
+export function createModelParameterFields({ grid, stopInput, stopLabel, translate, messages }) {
+  if (!grid || !stopInput || !stopLabel || typeof translate !== 'function' || !messages) {
+    throw new TypeError('Model parameter fields require rendered controls and translator.');
   }
   const controls = new Map();
   let preservedParameters = {};
-  for (const [name, labelKey, sliderStep] of fields) {
-    const rule = MODEL_REQUEST_PARAMETER_RULES[name];
-    const wrapper = document.createElement('div');
-    wrapper.className = 'ui-field model-parameter-field';
-    const label = createUiControlElement(document, 'label');
-    const input = createUiControlElement(document, 'input');
-    const id = `model-parameter-${name}`;
-    label.htmlFor = id;
-    label.textContent = translate(messages[`gui_param_${labelKey}`]);
-    input.id = id;
-    input.name = name;
-    input.setAttribute('form', 'model-settings-form');
-    input.type = 'number';
-    input.min = String(rule.min);
-    input.max = String(rule.max);
-    input.step = String(rule.step);
-    input.required = true;
-    input.setAttribute('aria-label', translate(messages[`gui_param_${labelKey}`]));
-    input.setAttribute('data-tooltip', translate(messages[`gui_param_help_${labelKey}`]));
-    wrapper.append(label, input);
-    if (sliderStep !== null) {
-      const slider = createUiControlElement(document, 'input');
-      slider.id = `${id}-range`;
-      slider.type = 'range'; slider.min = String(rule.min); slider.max = String(rule.max);
-      slider.step = String(sliderStep); slider.setAttribute('aria-label', translate(messages[`gui_param_${labelKey}`]));
+  for (const [name, sliderStep] of MODEL_PARAMETER_FIELDS) {
+    const input = grid.querySelector('#model-parameter-' + name);
+    const slider = sliderStep === null ? null : grid.querySelector('#model-parameter-' + name + '-range');
+    if (!input || (sliderStep !== null && !slider)) throw new Error('Model parameter control is missing: ' + name);
+    if (slider) {
       slider.addEventListener('input', () => { input.value = slider.value; input.dispatchEvent(new Event('input', { bubbles: true })); });
       input.addEventListener('input', () => { slider.value = input.value; });
-      wrapper.append(slider);
-      controls.set(name, { input, slider });
-    } else {
-      const automaticButton = createUiControlElement(document, 'button');
-      automaticButton.id = 'model-parameter-seed-auto';
-      automaticButton.type = 'button';
-      automaticButton.classList.add('button-with-icon');
-      automaticButton.dataset.icon = 'dice';
-      automaticButton.textContent = translate(messages.gui_param_seed_auto);
-      automaticButton.addEventListener('click', () => {
-        input.value = '-1';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-      wrapper.append(automaticButton);
-      controls.set(name, { input });
     }
-    grid.append(wrapper);
+    controls.set(name, { input, ...(slider ? { slider } : {}) });
   }
-  const stopLabel = createUiControlElement(document, 'label');
+  const automaticButton = grid.querySelector('#model-parameter-seed-auto');
+  if (!automaticButton) throw new Error('Model parameter seed control is missing.');
+  automaticButton.addEventListener('click', () => {
+    const input = controls.get('seed').input;
+    input.value = '-1';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   stopLabel.htmlFor = stopInput.id;
   stopLabel.textContent = translate(messages.gui_param_stop);
   stopInput.setAttribute('aria-label', translate(messages.gui_param_stop));
-  stopInput.before(stopLabel);
   function render(parameters = {}) {
     preservedParameters = { ...parameters };
     for (const [name, entry] of controls) {

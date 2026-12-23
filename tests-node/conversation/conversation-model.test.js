@@ -468,3 +468,24 @@ test('edits a user query only when the saved body still matches and preserves th
   assert.throws(() => setConversationUserQuery(conversation, 0, 'Original request', ' \n '), /empty/i);
   assert.throws(() => setConversationUserQuery(conversation, 0, 'Original request', 'bad\u0001text'), /control/i);
 });
+
+test('復旧理由は許可された分類だけ保存し再実行時に消去する', () => {
+  const conversation = { artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'request',
+    timestamp: '2026-01-01T00:00:00Z', turn_status: 'running' }] };
+  const failed = setConversationTurnStatus(conversation, 0, 'failed', { expectedStatus: 'running', recoveryReason: 'validation' });
+  assert.equal(failed.entries[0].recovery_reason, 'validation');
+  assert.equal(setConversationTurnStatus(failed, 0, 'running').entries[0].recovery_reason, undefined);
+  assert.throws(() => setConversationTurnStatus(conversation, 0, 'failed', { recoveryReason: 'private error text' }), /reason/i);
+});
+
+test('復旧記録は制限された形式だけ保存し再実行時に消去する', () => {
+  const conversation = { artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'request',
+    timestamp: '2026-01-01T00:00:00Z', turn_status: 'running' }] };
+  const evidence = { operations: [{ path: 'a.md', action: 'modify' }], omitted: 0, verification: 'unconfirmed' };
+  const failed = setConversationTurnStatus(conversation, 0, 'failed', { recoveryEvidence: evidence });
+  assert.deepEqual(failed.entries[0].recovery_evidence, evidence);
+  assert.equal(setConversationTurnStatus(failed, 0, 'running').entries[0].recovery_evidence, undefined);
+  assert.throws(() => setConversationTurnStatus(conversation, 0, 'failed', {
+    recoveryEvidence: { ...evidence, operations: [{ path: '../private', action: 'modify' }] },
+  }), /evidence/u);
+});

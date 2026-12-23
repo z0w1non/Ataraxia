@@ -1,4 +1,5 @@
 import { buildWorkspaceArtifactPreviewItems, decodeWorkspaceArtifactPreviewContent } from '../domain/workspace-artifact-preview.js';
+import { validateProjectName } from './project-store.js';
 
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
 const candidateIdPattern = /^[a-f0-9]{32}$/u;
@@ -17,7 +18,10 @@ function validateInput({ projectName, sessionId, queryEntryIndex, candidateId })
   }
 }
 
-export function createWorkspaceArtifactPreviewApplication({ resolveSessionPath, getTurnSnapshot, readArtifactBytes, pathApi, hashBytes } = {}) {
+const canOpen = name => /\.(?:txt|md|json|log|pdf|png|jpe?g|gif|bmp|webp|wav|mp3|mp4|webm|csv|docx|xlsx|pptx)$/iu.test(name);
+
+export function createWorkspaceArtifactPreviewApplication({ resolveSessionPath, getTurnSnapshot, readArtifactBytes, pathApi, hashBytes,
+  accessFile, getConversation } = {}) {
   if (typeof resolveSessionPath !== 'function' || typeof getTurnSnapshot !== 'function'
       || typeof readArtifactBytes !== 'function' || typeof pathApi?.basename !== 'function') {
     throw new TypeError('Workspace artifact preview requires session path, snapshot, and byte reader ports.');
@@ -26,6 +30,7 @@ export function createWorkspaceArtifactPreviewApplication({ resolveSessionPath, 
 
   async function loadSelection(input) {
     validateInput(input ?? {});
+    validateProjectName(input.projectName);
     const sessionPath = await resolveSessionPath(input.projectName, input.sessionId);
     if (typeof sessionPath !== 'string' || !sessionPath) throw invalid('Workspace artifact session was not found.', 'SESSION_NOT_FOUND');
     const [baseSnapshot, completedSnapshot] = await Promise.all([
@@ -37,13 +42,27 @@ export function createWorkspaceArtifactPreviewApplication({ resolveSessionPath, 
       throw Object.assign(new Error('Workspace artifact snapshot is unavailable for the selected response.'), { code: 'SNAPSHOT_NOT_FOUND' });
     }
     const items = buildWorkspaceArtifactPreviewItems(baseSnapshot, completedSnapshot, { pathApi });
+    if (completedSnapshot.manifest.session_id !== input.sessionId || completedSnapshot.manifest.query_entry_index !== input.queryEntryIndex) {
+      throw invalid('Snapshot selection mismatch.');
+    }
     return { sessionPath, baseSnapshot, completedSnapshot, items };
   }
 
   return Object.freeze({
     async list(input) {
       const { items } = await loadSelection(input);
-      return items;
+      return accessFile ? items.map(item => ({ ...item, canOpen: canOpen(item.relative_path) })) : items;
+    },
+    async access(input) {
+      if (!['open', 'reveal'].includes(input?.action)) throw invalid('Invalid file action.');
+      const { sessionPath, items } = await loadSelection(input);
+      const item = items.find(file => file.relative_path === input.relativePath);
+      if (!item || (input.action === 'open' && !canOpen(item.relative_path))) throw invalid('Unavailable workspace file.');
+      const { entries } = await getConversation(input.projectName, input.sessionId);
+      const index = entries.findLastIndex(entry => entry.kind === 'user_query');
+      if (index !== input.queryEntryIndex || entries[index].turn_status !== 'completed'
+          || entries[index].active_candidate_id !== input.candidateId) throw invalid('Stale workspace selection.');
+      return accessFile(sessionPath, item, input.action);
     },
     async read(input) {
       const { completedSnapshot, items } = await loadSelection(input);

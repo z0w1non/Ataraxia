@@ -24,6 +24,7 @@ async function runStaleSave(outcome) {
   const sandbox = {
     selectedSession,
     commandApprovalTarget: { projectName: 'Project A', sessionId: 'session-a' },
+    commandApprovalRecovery: undefined,
     commandApprovalRefreshRevision: 8,
     sessionSelectionRevision: 3,
     commandApprovalForm: {},

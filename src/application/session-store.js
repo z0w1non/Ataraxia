@@ -789,6 +789,25 @@ export function createSessionStore({
     return structuredClone(metadata.roleplay_selection ?? { persona: '', character: '' });
   }
 
+  async function getSessionStructuredState(projectName, sessionId) {
+    const { metadata } = await resolveSessionMetadata(projectName, sessionId);
+    return structuredClone(metadata.structured_state ?? null);
+  }
+
+  function mutateSessionStructuredState(projectName, sessionId, mutate, { workflow = false } = {}) {
+    if (typeof mutate !== 'function') throw new TypeError('Structured state mutation must be a function.');
+    const operation = async () => {
+      const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
+      const result = mutate(structuredClone(metadata.structured_state ?? null), metadata.structured_state_receipt);
+      if (!result?.state || typeof result.state !== 'object') throw new TypeError('Invalid structured state mutation.');
+      const updated = { ...metadata, structured_state: structuredClone(result.state) };
+      if (result.receipt !== undefined) updated.structured_state_receipt = result.receipt;
+      await fileSystem.writeJsonAtomically(metadataPath, updated);
+      return structuredClone(result.state);
+    };
+    return workflow ? enqueueMetadataMutation(operation) : enqueueIdleSessionMutation(projectName, sessionId, operation);
+  }
+
   function setSessionRoleplaySelection(projectName, sessionId, selection) {
     return enqueueIdleSessionMutation(projectName, sessionId, async () => {
       const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
@@ -917,7 +936,7 @@ export function createSessionStore({
     getSessionNamingState, setGeneratedSessionTitle,
     getPromptComponents: getSessionPromptComponents, setPromptComponents: setSessionPromptComponents,
     getPromptComponentRoleIds, getAgentProfileSelection, setAgentProfileSelection, getSessionRagSettings, setSessionRagSettings,
-    getSessionRoleplaySelection, setSessionRoleplaySelection,
+    getSessionRoleplaySelection, setSessionRoleplaySelection, getSessionStructuredState, mutateSessionStructuredState,
     getSessionSummary, setSessionSummary, restorePreviousSessionSummary,
     getPromptVersionMetadata, mutatePromptVersionMetadata, setKnowledgeEvidence, setSessionTags, setSessionStatus, setSessionPriority,
     setSessionPinned, setSessionArchived, setSessionUnread,

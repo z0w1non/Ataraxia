@@ -6,6 +6,26 @@ import { hashBytesSha256 } from '../../src/platform/node-sha256.js';
 import { createWorkspaceArtifactPreviewApplication } from '../../src/application/workspace-artifact-preview-application.js';
 
 const hash = (text) => createHash('sha256').update(text).digest('hex');
+test('変更一覧にある現行ファイルだけを明示操作で開く', async () => {
+  const candidateId = 'b'.repeat(32);
+  const calls = [];
+  const app = createWorkspaceArtifactPreviewApplication({
+    pathApi: path.posix, hashBytes: hashBytesSha256, resolveSessionPath: () => '/session',
+    readArtifactBytes: async () => assert.fail(),
+    getTurnSnapshot: async ({ stage }) => snapshot(stage, stage === 'base' ? [] :
+      [{ path: 'dir/result.md', text: 'ok' }, { path: 'run.cmd', text: 'x' }], candidateId),
+    accessFile: async (...args) => calls.push(args),
+    getConversation: async () => ({ entries: [{ kind: 'user_query', turn_status: 'completed', active_candidate_id: candidateId }] }),
+  });
+  const input = { projectName: 'Project', sessionId: 'session-1', queryEntryIndex: 0, candidateId };
+  for (const [relativePath, action] of [['../result.md','open'], ['other.txt','reveal'], ['run.cmd','open'], ['dir/result.md','run']]) {
+    await assert.rejects(app.access({ ...input, relativePath, action }));
+  }
+  assert.equal(calls.length, 0);
+  for (const action of ['reveal', 'open']) await app.access({ ...input, relativePath: 'dir/result.md', action });
+  assert.deepEqual(calls.map(([session, item, action]) => [session, item.sha256, action]),
+    [['/session', hash('ok'), 'reveal'], ['/session', hash('ok'), 'open']]);
+});
 function snapshot(stage, files, candidateId = '') {
   return { manifest: { snapshot_stage: stage, session_id: 'session-1', query_entry_index: 0,
     query_sha256: 'a'.repeat(64), response_candidate_id: candidateId,

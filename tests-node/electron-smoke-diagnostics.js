@@ -7,6 +7,42 @@ export function appendElectronSmokeOutput(current, chunk) {
   return (current + chunk).slice(0, maximumCapturedSmokeOutput);
 }
 
+// 配布スモークの失敗分類には既知の段階と検査識別子だけを残す。
+export function summarizePackagedGuiFailure({ code, signal, stdout = '', stderr = '' }) {
+  if (typeof stdout !== 'string' || typeof stderr !== 'string') throw new TypeError('GUI診断の出力が不正です。');
+  const stages = new Set(['画面初期化', 'コマンド規則', 'KoboldCppモデル選択', 'KoboldCpp合成インストール',
+    'KoboldCpp合成起動', 'KoboldCpp合成停止', 'KoboldCpp起動中の取消', 'モデル設定', 'セッション操作',
+    'OpenAPI実操作', 'Web検索実操作', '会話操作', '会話分岐マップ完了', '復帰点作成・復元',
+    '未参照blob確認・削除', 'Session復帰点管理', '最近一覧・選択', 'コードコピー', '画面切替',
+    'Project名称変更', 'キーボード操作', 'Project削除', 'MCP resourceを表示', 'MCP promptを表示',
+    'renderer ready', 'session search completed', 'MCP resource and prompt interactions completed',
+    'navigation and dialog checks completed']);
+  const lines = (stdout + '\n' + stderr).split(/\r?\n/u);
+  let lastKnownStage = null;
+  for (const line of lines) {
+    const stage = line.match(/^GUI (?:smoke|locale) stage: (.*?)(?: \(minimized=(?:true|false)\))?$/u)?.[1];
+    if (stages.has(stage)) lastKnownStage = stage;
+  }
+  const checks = lines.find((line) => /GUI smoke failed (?:required )?checks: /u.test(line))
+    ?.match(/GUI smoke failed (?:required )?checks: ([A-Za-z][A-Za-z0-9]*(?:, [A-Za-z][A-Za-z0-9]*)*)/u)?.[1];
+  const knownChecks = new Set(['modelSettingsSaved', 'modelParameterPresetDeleteFocusReturned',
+    'koboldcppProcessStartedVisible', 'koboldcppProcessStoppedVisible', 'processStartedVisible',
+    'processStoppedVisible', 'processStartupStopEnabled', 'processStartupStoppedVisible',
+    'processUnexpectedExitVisible', 'processStartupFailureVisible', 'mcpResourcePrompt',
+    'mcpToolApproval', 'openApiCredentialDeleteFocusReturned', 'openApiCredentialDeleteDialogLayoutValid',
+    'conversationMarkdownRendering', 'sessionHoverPreviewPassed', 'conversationQuotePassed']);
+  const reportedChecks = checks ? [...new Set(checks.split(', '))].slice(0, 80) : [];
+  const failedChecks = reportedChecks.filter((name) => knownChecks.has(name));
+  const joined = lines.join('\n');
+  const category = reportedChecks.length ? 'required-checks' : /timed out|exceeded|期限/u.test(joined) ? 'timeout'
+    : /startup|before creating|準備前/u.test(joined) ? 'startup'
+      : /focus|フォーカス/u.test(joined) ? 'focus' : 'unknown';
+  return { exit_code: Number.isSafeInteger(code) ? code : null,
+    signal: typeof signal === 'string' && /^SIG[A-Z0-9]{1,12}$/u.test(signal) ? signal : null,
+    category, failed_checks: failedChecks, unknown_check_count: reportedChecks.length - failedChecks.length,
+    last_known_stage: lastKnownStage };
+}
+
 export function summarizeGuiSmokeFailure(stderr) {
   if (typeof stderr !== 'string') throw new TypeError('Electron GUI smoke diagnostics must be text.');
   const lines = stderr.split(/\r?\n/u);

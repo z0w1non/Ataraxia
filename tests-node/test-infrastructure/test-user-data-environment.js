@@ -1,24 +1,50 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 // テストの子プロセスには専用のホームとアプリデータ領域だけを渡す。
-export function createTestUserDataEnvironment(repositoryRoot, environment = process.env) {
-  const parent = path.join(repositoryRoot, 'runtime', 'test-user-data');
-  mkdirSync(parent, { recursive: true });
+export function createTestUserDataEnvironment(repositoryRoot, environment = process.env, { compact = false } = {}) {
+  const repository = path.resolve(repositoryRoot);
+  if (realpathSync(repository) !== repository) throw new Error('テスト領域の基点がリンクされています。');
+  let parent = repository;
+  // 各階層を確認してから作成し、既存リンクの先に書き込まない。
+  for (const name of ['runtime', compact ? 'g' : 'test-user-data']) {
+    parent = path.join(parent, name);
+    let info;
+    try { info = lstatSync(parent); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      try { mkdirSync(parent); }
+      catch (creationError) { if (creationError.code !== 'EEXIST') throw creationError; }
+      info = lstatSync(parent);
+    }
+    if (!info.isDirectory() || info.isSymbolicLink() || realpathSync(parent) !== parent) {
+      throw new Error('テスト領域がリンクされています。');
+    }
+  }
   const realParent = realpathSync(parent);
   if (realParent !== path.resolve(parent) || lstatSync(parent).isSymbolicLink()) throw new Error('テスト領域がリンクされています。');
-  const root = mkdtempSync(path.join(parent, 'owned-'));
-  const marker = randomUUID();
-  writeFileSync(path.join(root, '.owner'), marker, { flag: 'wx' });
+  const marker = compact ? randomUUID().replaceAll('-', '') : randomUUID();
+  const rootName = (compact ? 'o-' : 'owned-') + marker;
+  const root = path.join(realParent, rootName);
+  const markerPath = path.join(root, '.owner');
+  mkdirSync(root);
+  try { writeFileSync(markerPath, marker, { flag: 'wx' }); }
+  catch (error) { throw new Error('所有マーカーを作成できませんでした。残存領域 ' + root, { cause: error }); }
   const home = path.join(root, 'home');
   const roaming = path.join(root, 'roaming');
   const local = path.join(root, 'local');
   const config = path.join(root, 'config');
   const data = path.join(root, 'data');
   const cache = path.join(root, 'cache');
-  const temp = path.join(root, 'temp');
-  for (const directory of [home, roaming, local, config, data, cache, temp]) mkdirSync(directory);
+  const temp = path.join(root, compact ? 't' : 'temp');
+  try {
+    for (const directory of [home, roaming, local, config, data, cache, temp]) mkdirSync(directory);
+  } catch (error) {
+    try { cleanup(); }
+    catch (cleanupError) { throw new AggregateError([error, cleanupError], 'テスト領域の作成と清掃に失敗しました。'); }
+    throw error;
+  }
   const overrides = { HOME: home, USERPROFILE: home, APPDATA: roaming, LOCALAPPDATA: local,
     XDG_CONFIG_HOME: config, XDG_DATA_HOME: data, XDG_CACHE_HOME: cache, TEMP: temp, TMP: temp, TMPDIR: temp };
   const env = { ...environment };
@@ -32,10 +58,12 @@ export function createTestUserDataEnvironment(repositoryRoot, environment = proc
       if (info.isDirectory()) verifyTree(child);
     }
   }
-  return { env, root, cleanup() {
-    if (realpathSync(root) !== root || path.dirname(root) !== realParent
-        || readFileSync(path.join(root, '.owner'), 'utf8') !== marker) throw new Error('テスト領域の所有権を確認できません。');
+  function cleanup() {
+    if (path.basename(root) !== rootName || realpathSync(root) !== root || path.dirname(root) !== realParent
+        || !lstatSync(markerPath).isFile() || lstatSync(markerPath).isSymbolicLink()
+        || readFileSync(markerPath, 'utf8') !== marker) throw new Error('テスト領域の所有権を確認できません。');
     verifyTree(root);
     rmSync(root, { recursive: true });
-  } };
+  }
+  return { env, root, cleanup };
 }

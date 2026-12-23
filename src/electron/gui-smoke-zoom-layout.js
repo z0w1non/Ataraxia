@@ -1,3 +1,30 @@
+import { waitForGuiDomState } from './gui-smoke-state-wait.js';
+
+// 拡大率の変化はDOM属性を伴わないため、表示領域と解像度の通知を購読する。
+export async function waitForGuiSmokeZoomScale(expected, { view = globalThis.window, timeoutMs = 5000 } = {}) {
+  if (!Number.isFinite(expected) || expected <= 0 || !view || typeof view.addEventListener !== 'function'
+      || typeof view.removeEventListener !== 'function' || typeof view.matchMedia !== 'function'
+      || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2 ** 31 - 1) {
+    throw new TypeError('Zoom observation is invalid.');
+  }
+  return new Promise((resolve, reject) => {
+    const media = view.matchMedia(`(resolution: ${expected}dppx)`);
+    let deadline;
+    const cleanup = () => {
+      clearTimeout(deadline);
+      view.removeEventListener('resize', check);
+      media.removeEventListener('change', check);
+    };
+    const check = () => {
+      if (Math.abs(view.devicePixelRatio - expected) <= 0.02) { cleanup(); resolve(true); }
+    };
+    view.addEventListener('resize', check);
+    media.addEventListener('change', check);
+    deadline = setTimeout(() => { cleanup(); reject(new Error('Zoom did not reach the requested scale.')); }, timeoutMs);
+    check();
+  });
+}
+
 // ウィンドウとRendererの両方が要求した表示領域へ到達するまで待つ。
 export async function waitForGuiSmokeViewport(window, { width, height, timeoutMs = 5000,
   yieldControl = () => new Promise((resolve) => setTimeout(resolve, 20)) } = {}) {
@@ -26,24 +53,18 @@ export async function inspectZoomLayout(mainWindow) {
   const previousZoom = mainWindow.webContents.getZoomFactor();
   const contents = mainWindow.webContents;
   const previousDpr = await contents.executeJavaScript('window.devicePixelRatio', true);
-  const waitForZoom = (zoom) => contents.executeJavaScript(`(async () => {
-    const expected = ${previousDpr * zoom / previousZoom};
-    const deadline = Date.now() + 5000;
-    while (Math.abs(window.devicePixelRatio - expected) > 0.02 && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    if (Math.abs(window.devicePixelRatio - expected) > 0.02) throw new Error('Zoom did not reach the requested scale.');
-    document.documentElement.getBoundingClientRect();
-    return true;
-  })()`, true);
+  const waitForZoom = async (zoom) => {
+    await contents.executeJavaScript(`(${waitForGuiSmokeZoomScale.toString()})(${previousDpr * zoom / previousZoom})`, true);
+    await contents.executeJavaScript('document.documentElement.getBoundingClientRect(); true', true);
+  };
   try {
     mainWindow.webContents.setZoomFactor(2);
     await waitForZoom(2);
     const zoomEvaluation = await mainWindow.webContents.executeJavaScript(`(async () => {
       const waitFor = async (predicate) => {
-        const deadline = Date.now() + 5000;
-        while (!predicate() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
-        if (!predicate()) throw new Error('Zoom layout control did not reach its expected state.');
+        if (!await (${waitForGuiDomState.toString()})(predicate, { timeoutMs: 5000, events: ['toggle', 'focusin'] })) {
+          throw new Error('Zoom layout control did not reach its expected state.');
+        }
       };
       const sessionSearch = document.querySelector('#project-session-search');
       if (sessionSearch?.value) {

@@ -24,6 +24,6 @@ test('Session export format choices follow the selected locale without changing 
   }
   assert.deepEqual(resolveUiTranslationKeys(parseJson(enText), formats.map((format) => 'gui_export_format_' + format)),
     ['JSON', 'JSONL (Ataraxia)', 'Training JSONL', 'Text', 'Markdown', 'CSV']);
-  assert.match(source, /for \(const format of \['json', 'jsonl', 'training_jsonl', 'text', 'markdown', 'csv'\]\)/u);
+  assert.match(source, /\['json', 'jsonl', 'training_jsonl', 'text', 'markdown', 'csv'\]\.flatMap/u);
   assert.match(source, /resolveUiTranslationKeys\(localeData\.targetLocale, \['gui_export_format_' \+ format\]\)/u);
 });

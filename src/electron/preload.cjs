@@ -3,6 +3,12 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld(
   'ataraxia',
   Object.freeze({
+    structuredState: Object.freeze({
+      catalog: () => ipcRenderer.invoke('ataraxia:structured-state:catalog'),
+      get: (project, session) => ipcRenderer.invoke('ataraxia:structured-state:get', project, session),
+      saveCatalog: (candidate, expected) => ipcRenderer.invoke('ataraxia:structured-state:saveCatalog', candidate, expected),
+      configure: (project, session, ids, changes, revision) => ipcRenderer.invoke('ataraxia:structured-state:configure', project, session, ids, changes, revision),
+    }),
     roleplay: Object.freeze({
       list: () => ipcRenderer.invoke('ataraxia:roleplay:list'),
       save: (profile) => ipcRenderer.invoke('ataraxia:roleplay:save', profile),
@@ -78,8 +84,8 @@ contextBridge.exposeInMainWorld(
       getCommandApprovals: (projectName, sessionId) => ipcRenderer.invoke(
         'ataraxia:sessions:get-command-approvals', projectName, sessionId,
       ),
-      updateCommandApprovals: (projectName, sessionId, commandIds) => ipcRenderer.invoke(
-        'ataraxia:sessions:update-command-approvals', projectName, sessionId, commandIds,
+      updateCommandApprovals: (projectName, sessionId, commandIds, recovery) => ipcRenderer.invoke(
+        'ataraxia:sessions:update-command-approvals', projectName, sessionId, commandIds, ...(recovery === undefined ? [] : [recovery]),
       ),
     }),
     conversation: Object.freeze({
@@ -96,6 +102,9 @@ contextBridge.exposeInMainWorld(
       cancelRelatedSearch: (operationId) => ipcRenderer.invoke('ataraxia:conversation:cancel-search-related', operationId),
       canContinueReporter: (projectName, sessionId) => ipcRenderer.invoke(
         'ataraxia:conversation:can-continue-reporter', projectName, sessionId,
+      ),
+      getRecoveryAvailability: (projectName, sessionId, requestId, requestIndex) => ipcRenderer.invoke(
+        'ataraxia:conversation:recovery-availability', projectName, sessionId, requestId, requestIndex,
       ),
       exportToClipboard: (projectName, sessionId, format) => ipcRenderer.invoke(
         'ataraxia:conversation:export-to-clipboard', projectName, sessionId, format,
@@ -127,6 +136,9 @@ contextBridge.exposeInMainWorld(
       ),
       listWorkspaceArtifacts: (projectName, sessionId, entryIndex, candidateId) => ipcRenderer.invoke(
         'ataraxia:conversation:workspace-artifacts', projectName, sessionId, entryIndex, candidateId,
+      ),
+      accessWorkspaceArtifact: (projectName, sessionId, index, candidateId, relativePath, action) => ipcRenderer.invoke(
+        'ataraxia:conversation:access-workspace-artifact', projectName, sessionId, index, candidateId, relativePath, action,
       ),
       readWorkspaceArtifact: (projectName, sessionId, entryIndex, candidateId, relativePath) => ipcRenderer.invoke(
         'ataraxia:conversation:read-workspace-artifact', projectName, sessionId, entryIndex, candidateId, relativePath,
@@ -161,6 +173,10 @@ contextBridge.exposeInMainWorld(
             referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection)
           : ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
             referenceAttachments, referenceAttachmentHashes),
+      respondToClarification: (projectName, sessionId, request, response, operationId) => ipcRenderer.invoke(
+        'ataraxia:conversation:run-workflow', projectName, sessionId, request,
+        undefined, undefined, false, false, undefined, undefined, operationId, undefined, response,
+      ),
       stopWorkflow: (operationId) => ipcRenderer.invoke('ataraxia:conversation:stop-workflow', operationId),
       previewRefinement: (input) => ipcRenderer.invoke('ataraxia:conversation:refinement-preview', input),
       acceptRefinement: (preview, revisedText) => ipcRenderer.invoke(

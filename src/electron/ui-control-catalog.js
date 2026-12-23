@@ -1,22 +1,18 @@
-const CONTROL_CLASSES = Object.freeze({
-  button: 'ui-button',
-  input: 'ui-input',
-  select: 'ui-select',
-  textarea: 'ui-textarea',
-  option: 'ui-option',
-  label: 'ui-label',
-  dialog: 'ui-dialog',
-  fieldset: 'ui-group',
-  details: 'ui-disclosure',
-  summary: 'ui-disclosure-trigger',
-});
-
-export function createUiControlElement(documentRef, tagName) {
-  const className = CONTROL_CLASSES[tagName];
-  if (!className || typeof documentRef?.createElement !== 'function') {
-    throw new TypeError('A supported HTML control element and document are required.');
+// モーダルの開閉に使うネイティブdialogの共通クラスを設定する。
+export function createUiDialog(documentRef) {
+  if (typeof documentRef?.createElement !== 'function') {
+    throw new TypeError('ダイアログの生成にはdocumentが必要です。');
   }
-  const element = documentRef.createElement(tagName);
-  element.classList.add(className);
-  return element;
+  const dialog = documentRef.createElement('dialog');
+  dialog.classList.add('ui-dialog');
+  return dialog;
+}
+
+export function createUiMenuItem(documentRef, label) {
+  const button = documentRef.createElement('button');
+  button.type = 'button';
+  button.className = 'ui-button';
+  button.setAttribute('role', 'menuitem');
+  button.textContent = label;
+  return button;
 }

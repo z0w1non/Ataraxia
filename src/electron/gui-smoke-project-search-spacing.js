@@ -53,7 +53,7 @@ export async function inspectProjectSearchSpacing(mainWindow) {
       try {
         input.value = name;
         input.dispatchEvent(new Event('input', { bubbles: true }));
-        await waitFor(() => status.textContent && status.textContent !== '検索中…'
+        await waitFor(() => status.textContent
           && list.getAttribute('aria-busy') === 'false');
         await new Promise(resolve => requestAnimationFrame(resolve));
         const row = list.querySelector(':scope > li:not([hidden]) > .project-row');

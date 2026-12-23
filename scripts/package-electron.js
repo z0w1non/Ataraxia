@@ -9,6 +9,7 @@ import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows
 import { assertWindowsGuiExecutable } from '../src/platform/windows-gui-executable.js';
 import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
 import { formatPackageTimestamp, packageWithLockedOutputFallback } from '../src/platform/electron-package-fallback.js';
+import { buildReactRuntime } from './build-react-runtime.js';
 
 const nodePaths = createNodePathAdapter().pathApi;
 const repositoryRoot = nodePaths.resolve(nodePaths.dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,6 +26,7 @@ const ownerId = process.env.ATARAXIA_PACKAGE_OWNER_ID;
 if (ownerId !== undefined && !/^[a-f0-9]{32}$/u.test(ownerId)) throw new TypeError('Package owner identifier is invalid.');
 assertDesktopPackageTarget({ platform: process.platform, architecture: process.arch,
   temporarySmoke: process.env.ATARAXIA_PACKAGED_SMOKE === '1' && ownerId !== undefined });
+await buildReactRuntime();
 const ownerMarkerPath = nodePaths.join(outputDirectory, '.ataraxia-package-smoke-owner');
 const explicitPersistentOverwrite = options.overwrite && process.env.ATARAXIA_PACKAGED_SMOKE !== '1'
   && !process.env.ATARAXIA_PACKAGE_OUTPUT_DIRECTORY;

@@ -6,6 +6,7 @@ import { performance } from 'node:perf_hooks';
 import { extractSharedHoverTiming, extractSharedHoverCounts, systemBusyFraction } from './test-infrastructure/test-performance-observation.js';
 import { performanceContext, readSystemCpuTimes, savePerformanceRecord, readResourceSnapshot, summarizeResourceObservation } from './test-infrastructure/test-performance-store.js';
 import { tmpdir } from 'node:os';
+import { getGuiSmokeDirectoryName, isOwnedCompactSmokeTemporaryRoot } from '../src/platform/gui-smoke-directory.js';
 import path from 'node:path';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +37,9 @@ const smokeAppRoot = selectSmokeElectronAppRoot({ configuredRoot: process.env.AT
 const uiSourceFingerprintStart = await readUiSourceFingerprint(repositoryRoot);
 const temporaryRoot = await realpath(tmpdir());
 const ownerId = randomUUID().replaceAll('-', '');
-const targetDirectory = path.join(temporaryRoot, `ataraxia-electron-smoke-${ownerId}`);
+const shortDirectory = isOwnedCompactSmokeTemporaryRoot(temporaryRoot);
+const directoryName = getGuiSmokeDirectoryName(ownerId, { compact: true, ownedTemporaryRoot: shortDirectory });
+const targetDirectory = path.join(temporaryRoot, directoryName);
 const ownerMarkerPath = path.join(targetDirectory, '.ataraxia-test-owner');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
 let child;
@@ -117,7 +120,8 @@ try {
   await writeFile(path.join(userDataDirectory, 'agent-profiles.json'),
     '{\n  "schema_version": 1,\n  "profiles":', { encoding: 'utf8', flag: 'wx' });
   const packagedAppPath = process.env.ATARAXIA_PACKAGED_APP_PATH;
-  const packagedSmokeEnvironment = packagedAppPath ? { ATARAXIA_PACKAGED_SMOKE: '1' } : {};
+  const packagedSmokeEnvironment = { ATARAXIA_SMOKE_COMPACT_ROOT: '1', ATARAXIA_SMOKE_SHORT_DIRECTORY: shortDirectory ? '1' : '0',
+    ...(packagedAppPath ? { ATARAXIA_PACKAGED_SMOKE: '1' } : {}) };
   const developmentRuntime = packagedAppPath ? undefined : require('electron');
   electronExecutable = selectSmokeElectronExecutable({ packagedAppPath,
     configuredPath: process.env.ATARAXIA_ELECTRON_BINARY, developmentRuntime, pathApi: nodePaths });
@@ -168,6 +172,27 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   if (!coldRelaunchExited) throw new Error('Cold-start relaunched process exit could not be confirmed.');
+  const structuredRestartResult = await readCompleteSmokeJson(
+    path.join(targetDirectory, 'structured-state-restart-result.json'),
+    { timeoutMs: Math.max(1, relaunchDeadline - Date.now()) },
+  );
+  if (structuredRestartResult.structuredStateRestartVerified !== true
+      || !Number.isSafeInteger(structuredRestartResult.processId)
+      || structuredRestartResult.processId === coldStartResult.processId
+      || structuredRestartResult.processId === coldStartChild.pid) {
+    throw new Error('Structured state restart contract failed.');
+  }
+  let structuredRestartExited = false;
+  while (Date.now() < relaunchDeadline) {
+    try { process.kill(structuredRestartResult.processId, 0); }
+    catch (error) {
+      if (error.code === 'ESRCH') { structuredRestartExited = true; break; }
+      if (error.code !== 'EPERM') throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (!structuredRestartExited) throw new Error('Structured state restart process exit could not be confirmed.');
+  coldStartResult.structuredStateRestartVerified = true;
   if (!coldStartResult.coldStartSavedModelVerified || !coldStartResult.coldStartNoProjectsVerified
       || !coldStartResult.coldStartStartupParametersVerified
       || !coldStartResult.coldStartPanelSurfaceVerified
@@ -267,6 +292,11 @@ try {
   }
   const resultLine = childStdout.split(/\r?\n/).find((line) => line.includes('"result":"pass"'));
   if (!resultLine) throw new Error(`Electron did not return a GUI smoke result.\n${childStdout}\n${childStderr}`);
+  if (process.env.ATARAXIA_MEASURE_PANEL_RENDERING === '1') {
+    const panelMeasurementLine = childStdout.split(/\r?\n/u).find((line) => line.startsWith('GUI_PANEL_FRAME_MEASUREMENT:'));
+    if (!panelMeasurementLine) throw new Error('描画計測の結果がありません。');
+    console.log(panelMeasurementLine);
+  }
   result = JSON.parse(resultLine);
   const configPath = customConfigPath;
   let smokeConfig;
@@ -564,7 +594,7 @@ try {
       && (!localeChild || localeChild.exitCode !== null || localeChild.signalCode !== null)
       && (!startupFailureChild || startupFailureChild.exitCode !== null || startupFailureChild.signalCode !== null);
     if (!childExited || actualTempRoot !== temporaryRoot || relative !== path.basename(targetDirectory)
-        || path.basename(actualTarget) !== `ataraxia-electron-smoke-${ownerId}`
+        || path.basename(actualTarget) !== directoryName || (shortDirectory && !isOwnedCompactSmokeTemporaryRoot(actualTempRoot))
         || markerId !== ownerId || !directoryInfo.isDirectory() || directoryInfo.isSymbolicLink()) {
       throw new Error(`Cleanup ownership or process-exit check failed; retained: ${targetDirectory}`);
     }
@@ -597,8 +627,8 @@ try {
     if (sourceCoverage?.unverifiedCurrentControlCount !== 0) {
       const ids = sourceGaps.map((control) => control.id ?? control.key ?? control.tag);
       failure = new Error(`GUI smoke has unverified source controls: ${ids.join(', ') || 'coverage summary mismatch'}.`);
-    } else if (result.englishLocaleSmoke?.operationCoverage?.unoperatedVisibleEnabledControlCount !== 0) {
-      failure = new Error('GUI smoke has unoperated visible controls in the English locale.');
+    } else if (result.englishLocaleSmoke?.operationCoverage?.unverifiedVisibleEnabledControlCount !== 0) {
+      failure = new Error('GUI smoke has unverified visible controls in the English locale.');
     } else if ((crossLocaleCoverage?.unverifiedInteractiveStableControlCount
         ?? crossLocaleCoverage?.unoperatedInteractiveStableControlCount) !== 0
       || (crossLocaleCoverage?.unverifiedUnkeyedControlCount
@@ -851,6 +881,7 @@ try {
       personalMemoryInsertedWithoutSending: result.personalMemoryInsertedWithoutSending,
       personalMemoryCatalogPersisted: result.personalMemoryCatalogPersisted,
       agentProfileCatalogSaved: result.agentProfileCatalogSaved,
+      structuredStateAccepted: result.structuredStateAccepted,
       agentProfileCancelPreservedCatalog: result.agentProfileCancelPreservedCatalog,
       projectProfileControlsReachable: result.projectProfileControlsReachable,
       projectProfileLayoutValid: result.projectProfileLayoutValid,
@@ -1025,6 +1056,7 @@ try {
     result.coldStartRelaunchVerified = coldStartResult?.coldStartRelaunchVerified === true && coldRelaunchExited;
     result.coldStartSplashVerified = coldStartResult?.coldStartSplashVerified === true;
     result.coldStartCloseGuardVerified = coldStartResult?.coldStartCloseGuardVerified === true;
+    result.structuredStateRestartVerified = coldStartResult?.structuredStateRestartVerified === true;
     result.startupFailureExitCode = startupFailureExitCode;
     result.startupFailureDefaultPathUsed = startupFailureDefaultPathUsed;
     result.startupFailureLogPath = startupFailureLogPath;

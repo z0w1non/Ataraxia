@@ -112,7 +112,8 @@ test('GUI smokeは選択SessionをProject名 / Session名の形式で確認す�
 });
 
 test('動きを減らす設定時は新しい回答への自動追従も瞬間移動へ切り替える', () => {
-  assert.match(conversationEntryRenderer, /autoScroll\)\s*conversationList\.lastElementChild\?\.scrollIntoView\(\{\s*block:\s*'end',\s*behavior:\s*reduceMotion\s*\?\s*'instant'\s*:\s*'smooth'/u);
+  assert.match(conversationEntryRenderer, /options\.autoScroll\)\s*options\.listElement\.lastElementChild\?\.scrollIntoView/u);
+  assert.match(projectUi, /behavior: guiDisplaySettings\.reduceMotion \? 'instant' : 'smooth'/u);
   assert.match(styles, /html\[data-reduce-motion="true"\]\s+\*,\s*html\[data-reduce-motion="true"\]\s+\*::before,\s*html\[data-reduce-motion="true"\]\s+\*::after\s*\{[^}]*scroll-behavior:\s*auto\s*!important/su);
   assert.match(styles, /transition-duration:\s*0s\s*!important/u,
     '動きを減らす設定では1フレーム未満の遷移も作らず、状態色を瞬時に反映してください');

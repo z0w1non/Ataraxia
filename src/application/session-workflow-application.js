@@ -5,6 +5,8 @@ import { applySessionModelParameterPreset } from '../domain/session-model-parame
 import { enterReporterContinuation, isReporterContinuationCurrent } from '../domain/reporter-continuation.js';
 import { getConversationContextMessages } from '../domain/conversation-context.js';
 import { migrateSessionTaskForCore } from './session-core-migration.js';
+import { createWorkflowRequestBudget } from '../domain/workflow-request-budget.js';
+import { summarizeWorkflowRecoveryEvidence } from '../domain/workflow-recovery-evidence.js';
 
 export function createSessionWorkflowApplication({ sessionExecutionStore, sessionTaskRoleDefinitions, activeSessionRegistry = new Set(), ...workflowDependencies } = {}) {
   if (typeof sessionExecutionStore?.getExecutionData !== 'function'
@@ -107,6 +109,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
       let task = sessionTaskRoleDefinitions === undefined ? structuredClone(current.task)
         : migrateSessionTaskForCore(current.task, sessionTaskRoleDefinitions).task;
       let state = structuredClone(current.state);
+      let namingBudget;
       if (config.core_workflow_enabled !== false && !resume && !continueReporter && clarification === undefined
           && typeof request === 'string' && request.trim()
           && workflowDependencies.getSessionNamingState) {
@@ -117,9 +120,11 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         }
         const namer = task.roles.find((role) => role.id === 'session_namer');
         if (!namingState.title_generated && namer) {
+          namingBudget = createWorkflowRequestBudget(executionConfig.workflow_budget, workflowDependencies.monotonicNow);
           const named = await workflowDependencies.executeRole({ role: structuredClone(namer),
             availableRoles: structuredClone(task.roles), input: { first_prompt: request },
-            config: structuredClone(executionConfig), ...(signal ? { signal } : {}) });
+            config: structuredClone(executionConfig), ...(namingBudget ? { modelBudget: namingBudget } : {}),
+            ...(signal ? { signal } : {}) });
           signal?.throwIfAborted();
           const saved = await workflowDependencies.setGeneratedSessionTitle(projectName, sessionId, named?.title);
           if (saved !== true) throw Object.assign(new Error('Generated Session title could not be committed.'), {
@@ -156,6 +161,10 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         const roleplay = await workflowDependencies.getRoleplayPrompt(projectName, sessionId);
         if (roleplay) executionConfig.roleplay = structuredClone(roleplay);
       }
+      if (workflowDependencies.getStructuredState) {
+        const snapshot = await workflowDependencies.getStructuredState(projectName, sessionId);
+        if (snapshot?.definitions?.length) executionConfig.structured_state = structuredClone(snapshot);
+      }
       async function persist() {
         return sessionExecutionStore.saveExecutionData(projectName, sessionId, {
           task: structuredClone(task),
@@ -171,15 +180,19 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         saveState: async (updatedState) => {
           state = structuredClone(updatedState);
           await persist();
+          savedDuringExecution = true;
         },
       });
-      return await execute({
+      const historyStart = resume ? (state.core_replan_history_start ?? 0) : (state.history?.length ?? 0);
+      let savedDuringExecution = false;
+      try { return await execute({
         projectName,
         sessionId,
         task,
         state,
         request,
         config: executionConfig,
+        ...(namingBudget ? { initialBudgetUsage: namingBudget.snapshot() } : {}),
         ...(resume ? { resume: true } : {}),
         ...(clarification === undefined ? {} : { clarification: structuredClone(clarification) }),
         ...(clarificationResponse === undefined ? {} : { clarificationResponse: structuredClone(clarificationResponse) }),
@@ -192,7 +205,16 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         ...(workflowDependencies.createWorkflowRunId ? { workflowRunId: workflowDependencies.createWorkflowRunId() } : {}),
         ...(referenceAttachments === undefined ? {} : { referenceAttachments: structuredClone(referenceAttachments) }),
         ...(mediaAttachments === undefined ? {} : { mediaAttachments: structuredClone(mediaAttachments) }),
-      });
+      }); } catch (error) {
+        if (savedDuringExecution && error instanceof Error && Object.isExtensible(error)) {
+          const evidence = summarizeWorkflowRecoveryEvidence(state.history?.slice(historyStart));
+          const approvalId = error.code === 'COMMAND_NOT_APPROVED' ? error.commandApprovalRequired : null;
+          error.recoveryEvidence = evidence && typeof approvalId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(approvalId)
+            ? { ...evidence, approval_command_id: approvalId,
+              ...(error.changeReview ? { change_review: structuredClone(error.changeReview) } : {}) } : evidence;
+        }
+        throw error;
+      }
     } finally {
       try {
         if (releaseSessionExecutionLock) await releaseSessionExecutionLock();

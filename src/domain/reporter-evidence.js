@@ -102,9 +102,12 @@ function assertVerifiedCommandResult(response, current, task) {
   const numbers = (text) => [...new Set(text.match(/(?<![\p{N}_])\d+(?:[.,]\d+)?(?![\p{N}_])/gu) ?? [])];
   const evidence = [...(Array.isArray(verifier.result.findings) ? verifier.result.findings : []),
     ...(Array.isArray(verifier.result.evidence) ? verifier.result.evidence : [])].filter((value) => typeof value === 'string').join(' ');
-  const verified = numbers(taskText(task)).filter((number) => numbers(evidence).includes(number));
-  if (verified.length > 0 && verified.length <= 5 && verified.some((number) => !numbers(response).includes(number))) {
-    reject('REPORTER_VERIFIED_RESULT_MISSING', 'Include the verified numeric results from the task and verifier evidence in the final answer.');
+  const requestedAnswer = taskText(task).match(/(?:最終回答(?:は|に|で|を)|\b(?:in (?:the|your) final (?:answer|response)|final (?:answer|response) (?:must|should|to)))[^。！？\r\n.!?]*/iu)?.[0];
+  const verified = numbers(requestedAnswer ?? taskText(task)).filter((number) => numbers(evidence).includes(number));
+  const missing = verified.filter((number) => !numbers(response).includes(number));
+  if (verified.length > 0 && verified.length <= 5 && missing.length) {
+    throw Object.assign(new Error('Include the verified numeric results from the task and verifier evidence in the final answer.'),
+      { code: 'REPORTER_VERIFIED_RESULT_MISSING', missingVerifiedNumbers: missing });
   }
 }
 

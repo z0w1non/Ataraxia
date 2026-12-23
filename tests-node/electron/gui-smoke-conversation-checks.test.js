@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { inspectCommandPolicy } from '../../src/electron/gui-smoke-command-policy.js';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { readFile } from 'node:fs/promises';
@@ -214,6 +215,8 @@ test('ZIPインポート検査は保存内容と元セッション復帰の失�
   assert.match(zip, /sourceFormatMatches/u);
   assert.match(zip, /messagesMatch/u);
   assert.match(zip, /originalRestored/u);
+  assert.match(zip, /\.map\(\(button\) => button\.dataset\.sessionId\)/u);
+  assert.doesNotMatch(zip, /filter\(\(title\) => title !==/u);
 });
 
 test('会話表示検査は依頼と回答の内容および表示領域を要求する', () => {
@@ -317,4 +320,45 @@ test('Main GUI acceptance checks include the shared conversation feature gate', 
     'Main GUI smokeが翻訳・一時チャット・読み上げ結果を必須checksへ加えてください');
   assert.match(main, /createGuiSmokeConversationChecks[\s\S]{0,220}translationRequestObserved:\s*guiSmokeTranslationRequestObserved/u);
   assert.match(main, /temporaryChatContextObserved:\s*guiSmokeTemporaryChatContextObserved/u);
+});
+
+test('許可規則の表示検査は保存結果を待ち、不正入力後も元の規則を復元する', async () => {
+  const original = [{ id: 'git_status', timeout_seconds: 10 }];
+  let stored = structuredClone(original);
+  let notifications = 0;
+  const input = { value: JSON.stringify(original), dispatchEvent() {} };
+  const status = { textContent: '' };
+  const save = { disabled: false, click() {
+    this.disabled = true;
+    queueMicrotask(() => {
+      try {
+        stored = JSON.parse(input.value);
+        status.textContent = '保存成功';
+      } catch {
+        status.textContent = '保存失敗';
+      }
+      this.disabled = false;
+    });
+  } };
+  const elements = {
+    '#settings-panel': { hidden: false },
+    '#settings-tab-command-policy': { click() {} },
+    '#command-policy-details': { open: true },
+    '#command-policy-json': input,
+    '#command-policy-save': save,
+    '#command-policy-status': status,
+  };
+  const waitForDom = async (predicate) => {
+    notifications++;
+    await Promise.resolve();
+    return Boolean(predicate());
+  };
+  const result = await runInNewContext('(' + inspectCommandPolicy.toString() + ')(waitForDom)', {
+    waitForDom, document: { querySelector: (selector) => elements[selector] },
+    window: { ataraxia: { commands: { getPolicy: async () => structuredClone(stored) } } },
+    structuredClone, Event: class {}, JSON,
+  });
+  assert.equal(result.passed, true);
+  assert.equal(notifications, 5);
+  assert.deepEqual(stored, original);
 });

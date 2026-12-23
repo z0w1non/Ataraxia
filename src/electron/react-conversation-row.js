@@ -1,0 +1,51 @@
+import { createElement as element } from 'react';
+import { ConversationActions } from './react-conversation-actions.js';
+import { CandidateNavigationControls } from './react-conversation-navigation.js';
+import { WorkflowDetailsContents } from './react-conversation-workflow.js';
+import { ConversationQuote } from './react-conversation-quote.js';
+
+function Avatar({ source, kind }) {
+  return source ? element('img', { className: 'conversation-roleplay-avatar', 'data-roleplay-avatar': kind, alt: '', src: source }) : null;
+}
+
+function Quote({ quote, mountQuote, translate }) {
+  return element(ConversationQuote, { quote, mountQuote, label: translate('選択箇所を引用') });
+}
+
+export function ConversationRow({ model, translate, mountQuote }) {
+  const { index, kind, label, avatar, workflow, quote, actions, navigation, timestamp, duration, attachments } = model;
+  const message = kind === 'user_query' || kind === 'assistant_report';
+  const content = [
+    quote ? element(Quote, { key: 'quote', quote, mountQuote, translate }) : element('p', { key: 'body' }, model.body),
+    navigation ? element('div', { key: 'navigation', className: 'conversation-candidate-navigation', role: 'group' },
+      element(CandidateNavigationControls, { ...navigation, translate })) : null,
+    actions.length ? element('div', { key: 'actions', className: 'conversation-actions' }, element(ConversationActions, { actions, translate })) : null,
+    timestamp || duration != null ? element('div', { key: 'time', className: 'conversation-entry-times' },
+      timestamp ? element('time', { className: 'conversation-entry-timestamp', dateTime: timestamp.value }, timestamp.text) : null,
+      duration != null ? element('small', { className: 'conversation-generation-duration' }, duration + ' ms') : null) : null,
+  ];
+  return element('li', { 'data-list-key': String(index), 'data-entry-kind': kind, 'data-entry-index': String(index),
+    'aria-label': label, tabIndex: 0, ...(message ? { 'data-token-count-body': model.body,
+      'data-token-count-source-kind': kind === 'user_query' ? 'user_query' : 'final_answer' } : {}) },
+    kind === 'assistant_report' ? element('div', { className: 'conversation-answer-layout' },
+      element('div', { className: 'conversation-answer-avatar' }, element(Avatar, { source: avatar, kind: 'character' })),
+      workflow ? element('details', { className: 'ui-disclosure conversation-workflow-details', open: workflow.generating },
+        element(WorkflowDetailsContents, { ...workflow, translate,
+          mountQuote })) : null,
+      element('div', { className: 'conversation-answer-content' }, content))
+      : [
+        kind === 'user_query' ? element(Avatar, { key: 'avatar', source: avatar, kind: 'persona' }) : element('strong', { key: 'kind' }, kind),
+        ...content.slice(0, 1),
+        ...attachments.map((group) => element('ul', { key: group.label, 'aria-label': group.label },
+          group.items.map((text, index) => element('li', { key: index }, text)))),
+        ...content.slice(1),
+      ]);
+}
+
+export function PendingConversationRequestContents({ model, mountQuote, translate }) {
+  return [
+    element(Quote, { key: 'quote', quote: { body: model.body, id: model.id, primary: true }, mountQuote, translate }),
+    ...model.attachments.map((group) => element('ul', { key: group.label, 'aria-label': group.label },
+      group.items.map((text, index) => element('li', { key: index }, text)))),
+  ];
+}

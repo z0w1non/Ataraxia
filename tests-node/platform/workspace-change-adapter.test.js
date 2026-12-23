@@ -106,6 +106,17 @@ test('validates every file change before applying and verifies base hashes', asy
   assert.equal(files.get(path.join(root, 'a.txt')).toString(), 'before');
 });
 
+test('変更確認後に外部更新された場合は全操作を拒否して既存内容を保持する', async () => {
+  const { root, adapter, files, writes, jsonFiles } = setup({ 'a.txt': 'before', 'b.txt': 'original' });
+  const plan = await adapter.prepareChanges(root, [replace('a.txt', 'before', 'after'), replace('b.txt', 'original', 'changed')]);
+  files.set(path.join(root, 'b.txt'), Buffer.from('external update'));
+  await assert.rejects(adapter.commitChanges(root, plan), { code: 'WORKSPACE_CHANGED_AFTER_VALIDATION' });
+  assert.deepEqual(writes, []);
+  assert.equal(jsonFiles.size, 0);
+  assert.equal(files.get(path.join(root, 'a.txt')).toString(), 'before');
+  assert.equal(files.get(path.join(root, 'b.txt')).toString(), 'external update');
+});
+
 test('rejects traversal, reserved names, symlink parents, and duplicate portable paths before writes', async () => {
   const { root, adapter, links, writes } = setup();
   links.add(path.join(root, 'linked'));

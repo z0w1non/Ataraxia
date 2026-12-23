@@ -1,11 +1,8 @@
-export async function inspectCommandPolicy() {
+export async function inspectCommandPolicy(waitForDom) {
   const waitFor = async (predicate, description) => {
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      if (await predicate()) return;
-      await new Promise((resolve) => setTimeout(resolve, 25));
+    if (!await waitForDom(predicate, { timeoutMs: 8000 })) {
+      throw new Error('Command policy did not reach: ' + description);
     }
-    throw new Error('Command policy did not reach: ' + description);
   };
   const panel = document.querySelector('#settings-panel');
   if (panel.hidden) document.querySelector('#settings-view-toggle').click();
@@ -34,9 +31,10 @@ export async function inspectCommandPolicy() {
   let invalidRejected = false;
   let restored = false;
   try {
+    const initialStatus = status.textContent;
     write(JSON.stringify(candidate, null, 2));
-    await waitFor(async () => !save.disabled && equal(await read(), candidate), 'save');
-    changed = true;
+    await waitFor(() => !save.disabled && status.textContent !== initialStatus, 'save');
+    changed = equal(await read(), candidate);
     const previousStatus = status.textContent;
     write('{invalid');
     await waitFor(() => !save.disabled && status.textContent !== previousStatus && Boolean(status.textContent), 'invalid JSON rejection');
@@ -44,7 +42,7 @@ export async function inspectCommandPolicy() {
   } finally {
     await waitFor(() => !save.disabled, 'save ready for restoration');
     write(JSON.stringify(original, null, 2));
-    await waitFor(async () => !save.disabled && equal(await read(), original), 'restore');
+    await waitFor(() => !save.disabled, 'restore');
     restored = equal(await read(), original);
   }
   return { loaded: true, saved: changed, invalidRejected, restored, ruleCount: original.length,

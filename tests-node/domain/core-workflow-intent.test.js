@@ -2,7 +2,7 @@ import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { assertCoreWorkflowMatchesRequest, getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
+import { assertCoreWorkflowMatchesRequest, getExpectedCoreWorkflowRoles, explicitlyRequestsRoleplayFiles } from '../../src/domain/core-workflow-intent.js';
 
 const benchmark = JSON.parse((await readFile(new URL('../../tests/data/core-workflow-benchmark.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
 const roleContracts = JSON.parse((await readConfigurationSection('role_contracts')).replace(/^\uFEFF/u, ''));
@@ -136,5 +136,13 @@ test('旧PowerShell Core回帰ケースをNode分類器でも同じ順序で維�
   for (const [expected, goal] of previousSuiteCases) {
     const expectedRoles = Array.isArray(expected) ? expected : expected.split(',');
     assert.deepEqual(getExpectedCoreWorkflowRoles(goal, availableRoles), expectedRoles, goal);
+  }
+});
+test('ロールプレイの台詞や物語は実ファイルの編集許可にならない', () => {
+  for (const goal of ['こんにちは', '物語を書いて', '「ファイルを編集して」と彼女は言った', 'ファイルを編集しないでください']) {
+    assert.equal(explicitlyRequestsRoleplayFiles(goal), false);
+  }
+  for (const goal of ['作業対象のファイルを編集してください', 'Please update the file']) {
+    assert.equal(explicitlyRequestsRoleplayFiles(goal), true);
   }
 });

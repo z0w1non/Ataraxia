@@ -2,43 +2,14 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { assessContextMenuLayout, assessContextMenuLayoutSamples } from '../../src/electron/gui-smoke-context-menu-layout.js';
-import { connectSessionSelectionMenu } from '../../src/electron/session-selection-menu.js';
+import { canSaveSessionSelection } from '../../src/electron/session-selection-menu.js';
 
-test('選択メニューは読込成功と有効な選択を確認してから保存し失敗時は再読込できる', async () => {
-  const details = new EventTarget(), select = new EventTarget(), saveButton = new EventTarget();
-  select.options = []; select.value = '';
-  select.replaceChildren = () => { select.options = []; select.value = ''; };
-  let resolveLoad, loads = 0, saves = 0, failures = 0;
-  const load = () => { loads++; return new Promise((resolve, reject) => { resolveLoad = { resolve, reject }; }); };
-  connectSessionSelectionMenu({ details, select, saveButton, load, save: async () => { saves++; },
-    onLoadError: () => { failures++; } });
-  const toggle = () => { const event = new Event('toggle'); event.newState = 'open'; details.dispatchEvent(event); };
-  const settle = () => new Promise((resolve) => setImmediate(resolve));
-  assert.equal(saveButton.disabled, true);
-  toggle(); toggle(); assert.equal(loads, 1);
-  resolveLoad.reject(new Error('load failed')); await settle();
-  assert.equal(failures, 1); assert.equal(saveButton.disabled, true);
-  saveButton.dispatchEvent(new Event('click')); await settle(); assert.equal(saves, 0);
-  toggle(); select.options = [{ value: 'valid' }]; select.value = 'valid'; resolveLoad.resolve(); await settle();
-  assert.equal(saveButton.disabled, false);
-  select.value = 'invalid'; select.dispatchEvent(new Event('change')); assert.equal(saveButton.disabled, true);
-  select.value = 'valid'; select.dispatchEvent(new Event('change')); saveButton.dispatchEvent(new Event('click'));
-  await settle(); assert.equal(saves, 1); assert.equal(saveButton.disabled, false);
-});
-
-test('選択保存中の重複操作を拒否し失敗後に再試行できる', async () => {
-  const details = new EventTarget(), select = new EventTarget(), saveButton = new EventTarget();
-  select.options = [{ value: 'chosen' }]; select.value = 'chosen';
-  let rejectSave, calls = 0, errors = 0;
-  connectSessionSelectionMenu({ details, select, saveButton, load: async () => {},
-    save: () => { calls++; return new Promise((_, reject) => { rejectSave = reject; }); },
-    onSaveError: () => { errors++; } });
-  const open = new Event('toggle'); open.newState = 'open'; details.dispatchEvent(open);
-  await new Promise((resolve) => setImmediate(resolve));
-  saveButton.dispatchEvent(new Event('click')); saveButton.dispatchEvent(new Event('click'));
-  assert.equal(calls, 1); assert.equal(saveButton.disabled, true);
-  rejectSave(new Error('save failed')); await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(errors, 1); assert.equal(saveButton.disabled, false);
+test('選択メニューは読込済みの有効な候補だけを保存できる', () => {
+  const options = [{ value: 'valid' }, { value: 'disabled', disabled: true }];
+  const allowed = (overrides = {}) => canSaveSessionSelection({ options, value: 'valid', loaded: true, busy: false, ...overrides });
+  assert.equal(allowed(), true);
+  for (const overrides of [{ loaded: false }, { busy: true }, { value: '' }, { value: 'missing' },
+    { value: 'disabled' }, { options: null }]) assert.equal(allowed(overrides), false);
 });
 
 const cornerCases = ['project-top-left', 'project-top-right', 'project-bottom-left', 'project-bottom-right',

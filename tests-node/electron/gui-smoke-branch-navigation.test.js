@@ -8,6 +8,18 @@ test('分岐一覧の描画を待ってから操作を検査する', async (t) =
   const button = { dataset: { sessionId: 'child' }, closest() { throw new Error('row reached'); } };
   globalThis.document = { querySelectorAll: () => rendered ? [button] : [] };
   t.after(() => { globalThis.document = previous; });
-  setTimeout(() => { rendered = true; }, 10);
-  await assert.rejects(inspectSessionBranchNavigation('synthetic', 'child', 'parent'), /row reached/u);
+  const wait = async (predicate, options) => {
+    assert.equal(options.timeoutMs, 8000);
+    assert.equal(predicate(), false);
+    await Promise.resolve();
+    rendered = true;
+    assert.equal(predicate(), true);
+    return true;
+  };
+  await assert.rejects(inspectSessionBranchNavigation('synthetic', 'child', 'parent', wait), /row reached/u);
+});
+
+test('分岐一覧が期限内に現れなければ状態名を報告する', async () => {
+  await assert.rejects(inspectSessionBranchNavigation('synthetic', 'child', 'parent', async () => false),
+    /branch Session rendered in project list/u);
 });

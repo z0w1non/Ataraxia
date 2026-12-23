@@ -25,8 +25,6 @@ const literalMessages = [
   '取り込むプリセットがありませんでした。選択中のプリセットと生成設定は変更していません。',
   '接続しましたが、設定したModel IDは一覧にありません。',
   '接続を確認できませんでした。ローカルAPI、Tokenizer、Embeddingの設定と起動状態を確認してください。',
-  '接続profileを追加しました。選択欄から有効化できます。',
-  '接続profileを保存しました。',
   '確認中に保存先が変更されました。もう一度ファイルを選択してください。',
   'JSONまたはプロンプト内容を確認してください。設定は保存されていません。',
   '確認中にプロジェクト設定が変更されました。取込をやり直してください。',
@@ -64,6 +62,11 @@ test('Rendererの動的status・説明をlocaleで描画し、書式付き表示
     assert.ok(renderer.includes(`translate('${message}')`), `Renderer status must call translate(): ${message}`);
     assert.notEqual(translate(message), message, `English copy is missing: ${message}`);
   }
+  for (const key of ['gui_connection_profile_added_you_can_enable_it_from_the_selection_list', 'gui_connection_profile_saved',
+    'gui_kobold_install_simulated', 'gui_kobold_build_selected']) {
+    assert.ok(renderer.includes(`formatUiTranslation(localeData.targetLocale, '${key}'`), `Renderer status must use ${key}`);
+    assert.ok(parseLocale(japaneseText)[key] && parseLocale(englishText)[key], `Missing localized status: ${key}`);
+  }
   for (const message of formattedMessages) {
     assert.notEqual(translate(message), message, `English formatted copy is missing: ${message}`);
   }
@@ -71,7 +74,6 @@ test('Rendererの動的status・説明をlocaleで描画し、書式付き表示
     'formatUi`保存先: プロジェクト「${target}」`',
     'formatUi`保存先: セッション「${target.sessionTitle}」`',
     'formatUi`コードブロックを${result.block_count}件コピーしました。`',
-    'formatUi`合成リリースの資産選択・検証・配置経路を確認しました。実ファイルは取得していません（${installation.assetName}）。`',
     'formatUi`${installation.releaseTag} の ${installation.assetName} をSHA-256検証後に配置しました（${installation.sha256}）。`',
     'formatUi`モデルプリセット ${outcome.imported_count} 件を取り込みました。選択中のプリセットと生成設定は変更していません。`',
     'formatUi`未対応・無効項目: ${preview.ignored_entries.map',

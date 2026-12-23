@@ -1,6 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createWorkspaceFileOpener } from '../../src/electron/workspace-file-opener.js';
+import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+
+test('実ファイルのハッシュ不一致・親リンク・範囲外ではシェルを呼ばない', async () => {
+  const calls = [];
+  let link = false;
+  const access = createWorkspaceFileOpener({ projectRoot: '/projects', paths: createNodePathAdapter({ platform: 'linux' }),
+    shell: { showItemInFolder: file => calls.push(file), openPath: file => { calls.push(file); return ''; } },
+    fileSystem: { inspectPath: async path => ({ isDirectory: !path.endsWith('.md'), isFile: path.endsWith('.md'),
+      size: 3, isSymbolicLink: link && path.endsWith('workspace') }), hashFile: async () => 'abc' } });
+  const item = { relative_path: 'result.md', byte_length: 3, sha256: 'abc' };
+  await assert.rejects(access('/projects/a', { ...item, sha256: 'wrong' }, 'open'));
+  await assert.rejects(access('/projects/a', { ...item, relative_path: '../result.md' }, 'open'));
+  link = true;
+  await assert.rejects(access('/projects/a', item, 'reveal'));
+  assert.deepEqual(calls, []);
+  link = false;
+  for (const action of ['open', 'reveal']) await access('/projects/a', item, action);
+  assert.deepEqual(calls, Array(2).fill('/projects/a/workspace/result.md'));
+});
 
 const root = new URL('../../', import.meta.url);
 const [renderer, html, locale] = await Promise.all([

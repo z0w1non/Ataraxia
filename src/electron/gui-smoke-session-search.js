@@ -41,8 +41,7 @@ export async function inspectSessionSearchSyntax(projectName, sessionId) {
         && searchLists.every((list) => list?.getAttribute('aria-busy') === 'true'));
       const searchDeadline = Date.now() + 5000;
       while (Date.now() < searchDeadline
-          && (document.querySelector('#project-session-search-status').textContent === '検索中…'
-            || searchLists.some((list) => list?.getAttribute('aria-busy') === 'true'))) {
+          && searchLists.some((list) => list?.getAttribute('aria-busy') === 'true')) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       const notBusyAfterCompletion = searchLists.length === 2

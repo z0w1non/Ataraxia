@@ -45,7 +45,7 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
   const row = { dataset: { projectName: 'Project' }, querySelector: () => selectedSessionList };
   const control = () => {
     const attributes = new Map();
-    return { disabled: false, value: '', textContent: '', children: [], isConnected: true,
+    return { disabled: false, dataset: {}, value: '', textContent: '', children: [], isConnected: true,
       dispatchEvent() {}, focus() { document.activeElement = this; },
       setAttribute(name, value) { attributes.set(name, value); },
       getAttribute(name) { return attributes.get(name) ?? null; },
@@ -58,6 +58,8 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
     sessionSelectionRevision: 0,
     commandApprovalRefreshRevision: 0,
     commandApprovalTarget: undefined,
+    commandApprovalOptions: {},
+    renderReactElements() {},
     activeWorkflowSubmittedBodies: new Map(),
     sessionKey: (session) => JSON.stringify([session.projectName, session.id]),
     clearPromptInspection() {},
@@ -113,7 +115,7 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
     updatePromptAutocompleteAvailability() {},
     mediaToolsFieldset: control(), mediaCaptionRun: control(), mediaTranscriptionRun: control(),
     workspaceReferenceFieldset: control(), conversationSubmit: control(), webSearchOpen: control(),
-    sideChatOpen, personalMemoryInsertButton: control(), commandApprovalList: control(), commandApprovalSave: control(),
+    sideChatOpen, personalMemoryInsertButton: control(), personalMemoryInsertDialog: { open: false }, commandApprovalList: control(), commandApprovalSave: control(),
     window: { ataraxia: { conversation: { get: async () => {
       loadedConversation = true;
       return conversationLoad();
@@ -124,6 +126,7 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
     translate: (value) => value,
     formatUi: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
   };
+  sandbox.selectedSessionView = { update: (text) => { sandbox.selectedSessionStatus.textContent = text; } };
   sandbox.sessionHistoryLoader = createSessionHistoryLoader({
     render: (conversation) => sandbox.renderConversation(conversation),
     setLoading: (loading) => { sandbox.conversationSubmit.disabled = loading; },
@@ -153,8 +156,8 @@ test('Session切替直後に旧会話を消し、履歴読込中は送信を無�
 
 test('サイドチャットは選択状態に依存せず対象セッションの会話を読み込む', async () => {
   const source = await readFile(rendererUrl, 'utf8');
-  assert.match(source, /conversation\.get\(projectName, session\.id\)[\s\S]{0,150}openTemporaryChat\('side'/u);
-  assert.match(source, /conversationGroup\.append\(sessionSideChatButton/u);
+  assert.match(source, /openTemporaryChat\('side', createTemporaryChatStateFromConversation\(await window\.ataraxia\.conversation\.get\(projectName, session\.id\)\), trigger\)/u);
+  assert.match(source, /conversation: \[action\('side-chat', 'side-chat'/u);
   assert.doesNotMatch(source, /sideChatOpen\.disabled/u);
 });
 test('Sidebar Session一覧の再取得失敗でも選択Sessionの会話を表示する', async () => {

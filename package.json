@@ -11,7 +11,16 @@
   "main": "src/electron/bootstrap.js",
   "description": "Ataraxia desktop application",
   "scripts": {
-    "postinstall": "install-electron && node scripts/ensure-electron-windows-sandbox-access.js",
+    "build:local-web": "node scripts/build-local-web.js",
+    "preweb:serve": "npm run build:local-web",
+    "web:serve": "node scripts/serve-local-web.js",
+    "preintegration:local-web": "npm run build:local-web",
+    "integration:local-web": "node tests-node/run-local-web-smoke.js",
+    "postinstall": "install-electron && node scripts/ensure-electron-windows-sandbox-access.js && node scripts/build-react-runtime.js",
+    "prestart": "node scripts/build-react-runtime.js",
+    "pretest:ui": "node scripts/build-react-runtime.js",
+    "presmoke:electron": "node scripts/build-react-runtime.js",
+    "presmoke:electron:hidden": "node scripts/build-react-runtime.js",
     "progress:development": "node scripts/development-progress.js",
     "setup:models": "node scripts/setup-default-models.js",
     "test": "node tests-node/run-test-and-prune.js",
@@ -58,6 +67,7 @@
     "smoke:model-comparison-loopback": "node tests-node/run-smoke-and-prune.js run-model-comparison-loopback-smoke.js",
     "package:desktop": "node scripts/package-electron.js",
     "diagnostics:collect": "node scripts/collect-diagnostics.js",
+    "workflow:preflight": "node scripts/check-workflow-preflight.js",
     "workflow:diagnose": "node scripts/diagnose-workflow.js",
     "benchmark:core": "node scripts/measure-core-workflow-benchmark.js",
     "integration:koboldcpp-workflow-e2e": "node tests-node/run-isolated-integration.js run-koboldcpp-workflow-e2e.js",
@@ -72,11 +82,14 @@
   "devDependencies": {
     "@electron/asar": "4.3.4",
     "@electron/packager": "20.3.1",
-    "electron": "45.6.1"
+    "electron": "45.6.1",
+    "rolldown": "1.5.1"
   },
   "dependencies": {
     "fast-xml-parser": "5.12.1",
     "pdfjs-dist": "6.5.438",
-    "proper-lockfile": "4.1.2"
+    "proper-lockfile": "4.1.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

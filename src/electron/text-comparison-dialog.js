@@ -1,32 +1,23 @@
 import { compareTextRevisions } from '../domain/text-comparison.js';
 import { connectDialogFocusReturn } from './dialog-focus-return.js';
+import { createReactList } from './react-list.js';
 
 export function connectTextComparisonDialog({ document, draft, openButton, dialog, proposalEditor, compareButton,
-  applyButton, closeButton, status, originalResult, proposedResult, translate = (value) => value } = {}) {
+  applyButton, closeButton, status, originalResult, proposedResult, translate = (value) => value, reactRuntime } = {}) {
   if (!document?.createElement || !draft || typeof draft.value !== 'string' || !openButton || !dialog || !proposalEditor
       || !compareButton || !applyButton || !closeButton || !status || !originalResult || !proposedResult
       || typeof translate !== 'function') throw new TypeError('Text comparison dialog dependencies are incomplete.');
   let originalText = '';
   let compared = false;
+  const columns = new Map();
   connectDialogFocusReturn(dialog, () => dialog.returnValue === 'applied' ? draft : openButton);
 
   const clearRows = () => {
-    originalResult.replaceChildren();
-    proposedResult.replaceChildren();
+    for (const view of columns.values()) view.updateElements([]);
   };
   const renderColumn = (target, rows, side) => {
-    const list = document.createElement('ol');
-    list.className = 'text-comparison-list';
-    for (const row of rows) {
-      const item = document.createElement('li');
-      item.dataset.kind = row.kind;
-      const value = side === 'original' ? row.original : row.proposed;
-      const prefix = row.kind === 'removed' && side === 'original' ? '− '
-        : row.kind === 'added' && side === 'proposed' ? '+ ' : '';
-      item.textContent = `${prefix}${value}`;
-      list.append(item);
-    }
-    target.replaceChildren(list);
+    if (!columns.has(target)) columns.set(target, createReactList(target, reactRuntime));
+    columns.get(target).updateElements([reactRuntime.createElement(reactRuntime.TextComparisonColumn, { rows, side })]);
   };
   const invalidate = () => {
     compared = false;
@@ -71,5 +62,5 @@ export function connectTextComparisonDialog({ document, draft, openButton, dialo
     originalText = '';
     proposalEditor.value = '';
   });
-  return Object.freeze({ invalidate });
+  return Object.freeze({ invalidate, dispose() { for (const view of columns.values()) view.dispose(); columns.clear(); } });
 }

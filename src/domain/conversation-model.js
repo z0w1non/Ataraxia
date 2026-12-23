@@ -1,7 +1,10 @@
+import { validateWorkflowRecoveryEvidence } from './workflow-recovery-evidence.js';
+
 const entryKindPattern = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const branchIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const turnStatuses = new Set(['running', 'completed', 'failed', 'stopped', 'interrupted']);
+const recoveryReasons = new Set(['execution', 'validation', 'permission', 'termination', 'preparation', 'cancelled']);
 const requestControlCharacters = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
 const maxElapsedMs = 604_800_000;
 const maxGenerationMetadataText = 512;
@@ -65,6 +68,15 @@ export function validateConversation(conversation) {
     }
     if (Object.hasOwn(entry, 'included_in_context') && typeof entry.included_in_context !== 'boolean') {
       throw Object.assign(new TypeError('Conversation context visibility must be boolean.'), { code: 'CONVERSATION_INVALID' });
+    }
+    if (Object.hasOwn(entry, 'recovery_reason') && (entry.kind !== 'user_query'
+        || !['failed', 'stopped', 'interrupted'].includes(entry.turn_status) || !recoveryReasons.has(entry.recovery_reason))) {
+      throw new TypeError('Conversation recovery reason is invalid.');
+    }
+    if (Object.hasOwn(entry, 'recovery_evidence') && (entry.kind !== 'user_query'
+        || !['failed', 'stopped', 'interrupted'].includes(entry.turn_status)
+        || !validateWorkflowRecoveryEvidence(entry.recovery_evidence))) {
+      throw new TypeError('Conversation recovery evidence is invalid.');
     }
     if (Object.hasOwn(entry, 'parent_entry_id')) {
       validateEntryId(entry.parent_entry_id, 'Conversation parent entry ID');
@@ -260,26 +272,35 @@ export function createRequestConversation(conversation, body, timestamp, {
   return updated;
 }
 
-export function setConversationTurnStatus(conversation, entryIndex, status, { expectedStatus = '' } = {}) {
+export function setConversationTurnStatus(conversation, entryIndex, status, { expectedStatus = '', recoveryReason, recoveryEvidence } = {}) {
   const updated = validateConversation(conversation);
   if (!Number.isInteger(entryIndex) || entryIndex < 0 || entryIndex >= updated.entries.length
       || updated.entries[entryIndex].kind !== 'user_query') {
     throw new RangeError('Selected conversation entry is not a user query.');
   }
   if (!turnStatuses.has(status)) throw new TypeError('Conversation turn status is invalid.');
+  if (recoveryReason !== undefined && (!['failed', 'stopped', 'interrupted'].includes(status) || !recoveryReasons.has(recoveryReason))) {
+    throw new TypeError('Conversation recovery reason is invalid.');
+  }
+  if (recoveryEvidence !== undefined && (!['failed', 'stopped', 'interrupted'].includes(status)
+      || !validateWorkflowRecoveryEvidence(recoveryEvidence))) throw new TypeError('Conversation recovery evidence is invalid.');
   const currentStatus = updated.entries[entryIndex].turn_status ?? '';
   if (expectedStatus && currentStatus !== expectedStatus) {
     throw new Error(`Conversation turn status changed from the expected '${expectedStatus}'.`);
   }
   updated.entries[entryIndex].turn_status = status;
+  delete updated.entries[entryIndex].recovery_reason;
+  delete updated.entries[entryIndex].recovery_evidence;
+  if (recoveryReason !== undefined) updated.entries[entryIndex].recovery_reason = recoveryReason;
+  if (recoveryEvidence !== undefined) updated.entries[entryIndex].recovery_evidence = structuredClone(recoveryEvidence);
   return updated;
 }
 
-export function setConversationRequestStatus(conversation, requestId, status, { expectedStatus = '' } = {}) {
+export function setConversationRequestStatus(conversation, requestId, status, options = {}) {
   const updated = validateConversation(conversation);
   const index = updated.entries.findIndex((entry) => entry.entry_id === requestId && entry.kind === 'user_query');
   if (index < 0) throw new RangeError('Selected conversation request does not exist.');
-  return setConversationTurnStatus(updated, index, status, { expectedStatus });
+  return setConversationTurnStatus(updated, index, status, options);
 }
 
 export function setConversationEntryVisibility(conversation, entryIndex, expectedKind, expectedBody, includedInContext) {
@@ -470,6 +491,8 @@ export function appendAssistantReport(conversation, requestId, responseText, wor
   }];
   request.active_candidate_id = candidateId;
   request.turn_status = 'completed';
+  delete request.recovery_reason;
+  delete request.recovery_evidence;
   return updated;
 }
 

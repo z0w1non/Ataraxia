@@ -42,7 +42,7 @@ test('Session branch mapは安全なRenderer APIから表示し、取消後の�
   const [html, renderer, branchRenderer, main] = await Promise.all([
     readFile(path.join(root, 'src/electron/index.html'), 'utf8'),
     readFile(path.join(root, 'src/electron/project-ui.js'), 'utf8'),
-    readFile(path.join(root, 'src/electron/session-branch-map-renderer.js'), 'utf8'),
+    readFile(path.join(root, 'src/electron/react-session-branch-map.js'), 'utf8'),
     readFile(path.join(root, 'src/electron/main.js'), 'utf8'),
   ]);
   assert.match(html, /id="session-branch-map-open"[^>]*hidden/u);
@@ -54,7 +54,8 @@ test('Session branch mapは安全なRenderer APIから表示し、取消後の�
   assert.match(renderer, /sessionBranchMapCancel\.addEventListener\('click', \(\) => closeSessionBranchMap\('cancelled'\)\)/u);
   assert.match(renderer, /function closeSessionBranchMap\(reason\)[\s\S]*?sessionBranchMapDialog\.close\(reason\)[\s\S]*?trigger\.focus\(\)/u);
   assert.match(renderer, /if \(!sessionBranchMapDialog\.open && pendingSessionBranchMap\)/u);
-  assert.match(renderer, /renderSessionBranchMapList\(\{ document, list: sessionBranchMapList/u);
+  assert.match(renderer, /renderReactElements\(sessionBranchMapList, \[reactRuntime\.createSessionBranchMap/u);
+  assert.match(renderer, /pendingSessionBranchMap\.selectedSessionId = id/u);
   assert.match(branchRenderer, /aria-current/u);
   assert.match(branchRenderer, /aria-expanded/u);
   assert.match(renderer, /await selectSession\(pending\.projectName, target\)/u);

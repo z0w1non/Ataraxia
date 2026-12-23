@@ -95,6 +95,8 @@ test('ElectronのOS起動境界は検証先を持ち、追加時に再監査す�
     for (const boundary of collectElectronShellBoundaries(source)) found.push(`${file}:${boundary}`);
   }
   const owners = [
+    ...['openPath', 'showItemInFolder'].map(method => ['src/electron/workspace-file-opener.js:' + method,
+      'tests-node/electron/workspace-artifact-preview-ui-contract.test.js', '実ファイルのハッシュ不一致・親リンク・範囲外ではシェルを呼ばない']),
     ['src/electron/diagnostics-mode.js:showItemInFolder', 'tests-node/electron/package-entrypoint.test.js',
       'packaged diagnostics command creates and reveals the ZIP without importing the main GUI'],
     ['src/electron/main.js:openExternal', 'tests-node/application/mcp-oauth-transaction-application.test.js',
@@ -142,6 +144,7 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     if (collectChildProcessImports(await readAuditSource(path.join(repositoryRoot, file))).length) found.push(file);
   }
   const owners = [
+    ['scripts/measure-progress-output.js', 'tests-node/test-infrastructure/development-progress.test.js', '進捗照会の比較は同じ状態・根拠末尾・依存判定を要求する'],
     ['scripts/evaluate-validation-stages.js', 'tests-node/test-infrastructure/validation-stage-measurement.test.js', '検証段階の集計は欠測と失敗を除外せず判定不能にする'],
     ['scripts/evaluate-test-detection.js', 'tests-node/test-infrastructure/test-detection-evaluation.test.js', '選択した実テストは正常実装を受け入れ所有確認の変異を検出する'],
     ['scripts/run-gui-sandbox.js', 'tests-node/test-infrastructure/gui-sandbox.test.js', '自分が起動したSandboxの識別子だけを受け取る'],
@@ -174,6 +177,13 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['scripts/build-local-web.js', 'application/local-web-read-runtime', 'WebビルドはローカルのReact資産を生成先へ出力する'],
+    ['scripts/serve-local-web.js', 'application/local-web-read-runtime', '閲覧起動引数はポートと絶対データパスだけを受け付ける'],
+    ['src/composition/local-web-read-runtime.js', 'application/local-web-read-runtime', '閲覧専用の実ストアは合成会話を読み取り元を変更しない'],
+    ['src/composition/local-web-request-runtime.js', 'application/local-web-request-runtime', 'Web実行は既存の会話経路に接続し不明なセッションを拒否する'],
+    ['scripts/build-react-runtime.js', 'electron/react-runtime-build', 'React配布用ビルドは本番定義を使い失敗時もバンドルを閉じる'],
+    ['scripts/backend-artifact-fingerprint.js', 'test-infrastructure/backend-artifact-fingerprint', '分割されたGGUFとPEを全バイトで指紋化し形式違いを拒否する'],
+    ['scripts/compare-core-live-measurements.js', 'test-infrastructure/core-live-comparison', 'Core比較は同じ条件の対を比較し採用を自動許可しない'],
     ['scripts/evaluate-workflow-outcomes.js', 'domain/core-workflow-benchmark-cli', '成果採点CLIは固定採点票を使い成功宣言の誤りと欠測を区別する'],
     ['scripts/audit-test-assertions.js', 'test-infrastructure/test-wait-inventory', '文字列検査の棚卸しは安全性・構造・振る舞いの確認候補を分ける'],
     ['scripts/audit-test-waits.js', 'test-infrastructure/test-wait-inventory', '待機棚卸しは位置と用途候補を返し、未確定な呼出しも残す'],
@@ -210,6 +220,8 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['scripts/package-electron.js', 'platform/electron-packaging', 'the desktop package command checks its release target before filesystem changes and CI marks ephemeral builds'],
     ['scripts/verify-desktop-package.js', 'platform/electron-packaging', '配布指紋は欠落・差異・空の対象を成功にしない'],
     ['scripts/profile-gui-tests.js', 'test-infrastructure/gui-test-runner', 'GUI実行の段階と整理の時間を個別に通知する'],
+    ['scripts/check-hypothesis-source-cost.js', 'domain/hypothesis-source-cost', '仮説比較の取得費用と結論差を同じ資料で記録する'],
+    ['scripts/check-observed-source-actions.js', 'domain/observed-source-actions', '観測結果で追加読取を選び書込みは承認へ戻す'],
     ['scripts/profile-test-resources.js', 'test-infrastructure/test-performance-observation', 'Windows資源計測は固定suiteを所有領域のネイティブ補助から実行して清掃する'],
     ['src/composition/node-agent-runtime.js', 'composition/agent-workflow-runtime', 'composes the shared Session workflow with stored prompts, model preset, workspace and diagnostics'],
     ['src/electron/bootstrap.js', 'electron/bootstrap-runtime', 'records an uncaught Main exception without installing a handler that suppresses Node termination'],
@@ -220,6 +232,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/diagnostic-bundle.js', 'platform/diagnostic-bundle', '統合JSONLだけをSHA-256一覧付きZIPへ回収する'],
     ['src/platform/diagnostic-logger.js', 'platform/diagnostic-logger', 'every diagnostic event uses the unified JSONL filename'],
     ['src/platform/early-startup-failure-log.js', 'platform/early-startup-failure-log', 'writes bounded bootstrap failure details beneath the Windows local application data root'],
+    ['src/platform/gui-smoke-directory.js', 'platform/gui-smoke-directory', '短縮領域は外側の所有マーカーと実パスを照合する'],
     ['src/platform/koboldcpp-download-port.js', 'platform/koboldcpp-download-port', 'streams an official release response into a staging writer, hashes it, applies executable mode and atomically installs'],
     ['src/platform/legacy-project-copy.js', 'platform/legacy-project-scanner', 'preserves POSIX filenames containing backslashes during scan and copy'],
     ['src/platform/legacy-project-scanner.js', 'platform/legacy-project-scanner', 'scans legacy project trees without changing them and produces deterministic aggregate hashes'],
@@ -227,6 +240,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/model-file-system-adapter.js', 'platform/model-file-system-adapter', 'model filesystem adapter lists supported files recursively, sorts paths, and skips symbolic links'],
     ['src/platform/node-file-system-adapter.js', 'platform/node-file-system-adapter', 'session directory deletion is restricted to valid direct children and refuses active markers'],
     ['src/platform/node-project-mutation-lock.js', 'platform/node-project-mutation-lock', 'リンクまたは通常ファイルのProjectルートにはロックを作成しない'],
+    ['src/platform/node-workflow-preflight-adapter.js', 'platform/node-workflow-preflight-adapter', '実行前の容量は指定領域の利用可能ブロックから判定する'],
   ];
   assert.deepEqual(found.sort(), owners.map(([file]) => file).sort(), '新しいI/O境界は責務と検証先を分類する');
   for (const [file, testFile, title] of owners) {
@@ -254,6 +268,9 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
     ['koboldcpp-release-http-port', ['fetch'], 'reads only the fixed official latest-release endpoint with bounded unauthenticated JSON semantics'],
     ['local-model-diagnostic-adapter', ['fetch'], 'rejects remote hosts and invalid or excessive diagnostic responses'],
     ['local-model-token-count-adapter', ['fetch'], 'counts message prompts with the configured local tokenizer contract'],
+    ['local-web-server', ['http'], 'ローカルWeb待受は不正なポートを起動前に拒否する', 'local-web-read-api'],
+    ['local-web-entry', ['fetch'], 'Web閲覧は同一オリジンの読取APIだけを使用する', 'local-web-read-api'],
+    ['local-web-request-panel', ['fetch'], 'Web依頼操作は同一オリジンの固定APIだけを使用する', 'local-web-read-api'],
     ['mcp-http-fetch-port', ['fetch'], 'rejects invalid sessions, notification IDs, request size, and a pre-aborted operation before fetch'],
     ['mcp-oauth-fetch-port', ['fetch'], 'rejects redirect, oversized response and non-HTTPS external endpoint'],
     ['mcp-oauth-loopback-listener', ['http'], 'rejects unsupported bind addresses and aborts a pending wait when stopped'],
@@ -262,10 +279,11 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
     ['workspace-embedding-port', ['fetch'], 'rejects remote profile, invalid vectors, and overlong input without fallback'],
   ];
   assert.deepEqual(found.sort(([left], [right]) => left.localeCompare(right)),
-    owners.map(([name, boundaries]) => [`src/platform/${name}.js`, boundaries])
+    owners.map(([name, boundaries]) => [name.startsWith('local-web-') && ['local-web-entry', 'local-web-request-panel'].includes(name)
+      ? `src/web/${name}.js` : `src/platform/${name}.js`, boundaries])
       .sort(([left], [right]) => left.localeCompare(right)), '新しい通信境界は検証先を分類する');
-  for (const [name, , title] of owners) {
-    const source = await readFile(path.join(repositoryRoot, `tests-node/platform/${name}.test.js`), 'utf8');
+  for (const [name, , title, testName = name] of owners) {
+    const source = await readFile(path.join(repositoryRoot, `tests-node/platform/${testName}.test.js`), 'utf8');
     assert.ok(source.includes(title), `${name} の検証先が必要です`);
   }
 });

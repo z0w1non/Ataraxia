@@ -321,6 +321,24 @@ test('persists bounded knowledge evidence while a workflow owns the session and 
   }), { code: 'KNOWLEDGE_EVIDENCE_INVALID' });
 });
 
+test('構造化状態は手動編集を実行中に拒否し、実行所有の提案と受領記録を一括保存する', async () => {
+  const dependencies = createSessionDependencies();
+  const active = new Set();
+  const store = createTestStore(dependencies, { activeSessionRegistry: active });
+  const session = await store.createSession('Alpha', 'Structured state');
+  active.add(`alpha\0${session.id}`);
+  const state = { schema_version: 1, revision: 1, selected_ids: ['progress'], values: { progress: 42 } };
+  await assert.rejects(store.mutateSessionStructuredState('Alpha', session.id, () => ({ state })),
+    { code: 'SESSION_ACTIVITY_ACTIVE' });
+  await store.mutateSessionStructuredState('Alpha', session.id, () => ({ state, receipt: 'run-1' }), { workflow: true });
+  assert.deepEqual(await store.getSessionStructuredState('Alpha', session.id), state);
+  const saved = dependencies.files.get(`/data/projects/Alpha/sessions/${session.id}/session.json`);
+  assert.equal(saved.structured_state_receipt, 'run-1');
+  await assert.rejects(store.mutateSessionStructuredState('Alpha', session.id, () => { throw new Error('invalid'); },
+    { workflow: true }));
+  assert.deepEqual(await store.getSessionStructuredState('Alpha', session.id), state);
+});
+
 test('Session model parameter preset selection stores an immutable snapshot and inherits on default', async () => {
   const dependencies = createSessionDependencies();
   const store = createTestStore(dependencies);

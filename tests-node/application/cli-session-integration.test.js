@@ -116,7 +116,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
         const value = roleId === 'session_namer'
           ? { result: 'named', role_text: 'セッション名', title: '依頼の調査結果' }
           : roleId === 'core'
-          ? { result: 'plan', role_text: '調査を選択', workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } }
+          ? { result: 'plan', role_text: '調査を選択', clarification_questions: [], workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } }
           : roleId === 'reporter'
             ? { result: 'summary', role_text: '調査を報告', response_text: '実行結果' }
             : { result: 'findings', role_text: '調査結果', findings: ['確認'], workspace_sources: [], open_questions: [] };

@@ -76,6 +76,8 @@ GUIのメニューやポップアップはAtaraxia共通の描画テンプレー
 
 GUIから実行完了後に工程・ロール別の入力、実際のCompletion要求と生成条件、Tokenizer要求とその実測トークン数を読取専用で検査できます。検証拒否は段階と再試行番号だけを記録し、拒否feedback本文を捕捉しません。4 MiBの捕捉上限で欠落したイベント数も表示します。検査内容はセッションへ保存せず、実行中だけ一時出力ファイルで受け渡します。
 
+会話入力欄の「入力容量」で下書きの量と概算、添付量、直近ロールの実測値と文脈圧縮を確認できます。下書きの概算は予算判定には使いません。
+
 画像・音声を添付する場合は、選択中のローカル接続プロファイルに対応能力を`image,audio`形式で明示してください。未宣言の種類はモデル要求を送る前に拒否されます。
 
 会話入力欄の「workspace音声を文字起こし」から現在のSession workspace内のWAV、MP3、FLACを選び、ローカルKoboldCppのWhisper対応モデルで文字起こしできます。マイク録音はChromiumのaudio-only許可を使い、最大60秒の16 kHz mono WAVをメモリ内で作成します。どちらも結果を編集・破棄でき、明示操作で依頼欄の選択位置へ挿入します。自動送信やブラウザー音声認識は行いません。音声ファイルは最大10 MiBで、KoboldCppの`/v1/audio/transcriptions`へloopback送信します。
@@ -145,6 +147,8 @@ GUIでは入力欄の＋ボタンから文書・画像・音声をまとめて�
 
 ## GUI
 
+設定の「構造化状態」で共有定義を管理できます。セッションごとに定義を選択し、値を明示編集できます。ワークフローは選択中の状態への検証済み更新を保存します。
+
 背景画像タブでは探索ディレクトリを追加し、一覧のサムネイルで背景を切り替えられます。選択中の画像を再度クリックすると背景を解除します。詳細は[仕様書](docs/SPECIFICATION.md)を参照してください。
 
 Electronは起動時に生成画面を表示し、左側でプロジェクトとセッション、右側で会話を扱います。生成画面の「設定を開く」ボタンから設定画面へ移動するとプロジェクト欄と会話欄を隠し、画面右上の閉じるアイコンで生成画面へ戻ります。設定画面では表示、モデル接続、生成、MCP、コマンド許可規則、OpenAPI、Web検索を同列のナビゲーションから切り替えます。設定検索と全体のCoreワークフロー設定は画面上部に残ります。ウィンドウのHelpメニューからキーボードショートカットをモーダルで確認できます。新規プロジェクトは作成アイコンから名前を入力して作成し、名前変更や新しいSessionなどの操作はプロジェクトの右クリックメニューから選びます。
@@ -187,6 +191,8 @@ Electronの起動、実行、ワークフロー、起動失敗の診断記録は
 
 ## アーキテクチャと開発
 
+Viteの開発サーバーはWindowsの合成画面比較で更新時間の短縮条件を満たさず、現行方式を維持します。Reactは段階的に導入し、選択中セッション名とプロジェクト・セッション一覧を描画します。描画環境はrolldownでローカルビルドし、Electron配布版は同梱資産を読み込みます。開発サーバーや外部接続は不要です。既存の設定・会話履歴の保存形式は維持します。
+
 実装・レビューで共通に使う設計方針は[設計原則と実装方針](docs/DESIGN_PRINCIPLES.md)に集約しています。製品要求は[要求一覧](docs/REQUIREMENTS.md)、観測可能な現在の機能仕様は[技術仕様書](docs/SPECIFICATION.md)を参照してください。
 
 Electron/Node.js側のヘッドレスsuiteは `npm test` でGit上の変更pathに影響するtest fileだけをstandalone Nodeで実行し、全件確認は通常権限の`npm run test:all`と、hardlink／symlink操作を含む5ケースだけの`npm run test:all:links`に分けます。Windowsでは後者だけ昇格実行権限を要求します。`npm run test:node-suite -- gui-foundation`のように`tests-node/test-suites.json`で定めた責務単位を選択できます。GUI suiteは基盤、プロジェクト・セッション、連携、会話、Workflow表示、横断契約、Electron runtimeに分かれます。全test fileのsuite割当漏れ・重複と、Domain/Application/Platformのmodule対応およびGUI source mappingはsuite catalog testで検査します。`npm run test:electron-node`でElectron同梱Node runtimeでも全test fileを反復します。実プロセス・loopback・Electron画面を使う`npm run smoke:*`は単体suiteと分離しています。現在の利用者向けbundleはWindows x64の`Ataraxia.exe`だけで、`npm run package:desktop`はWindows x64以外のtargetを拒否し、`dist/electron-windows-x64/Ataraxia-win32-x64/Ataraxia.exe`へ生成します。macOS/Linux用bundleは全機能移行後に用意し、CIのmacOS/Linux packaged smokeは一時生成・起動・削除する検証物です。実際のbundle起動とGUI操作を含む継続smokeは `npm run smoke:packaged-electron` です。`tests-node/evidence/`はcheckoutに保持せず、ローカル実行後に一時出力と空ディレクトリを削除します。pushとpull requestで反復するCI suiteとrunごとのArtifactを、継続動作を確認する根拠として提出します。Artifactは14日間保存し、CI runが未実行のOSは継続確認済みと扱いません。単発実行を継続保証とは扱いません。KoboldCppプロセス境界の明示統合確認は `npm run smoke:koboldcpp-process` です。これは合成Node子プロセスを使い、KoboldCpp本体の動作を保証しません。
@@ -216,6 +222,14 @@ Application層はNode組込みmoduleや`Buffer`を直接参照せず、暗号has
 ElectronのAgent profile／Knowledge／Msty file import Adapterは、filesystemからのbinary読込にWeb標準`Uint8Array`と`TextDecoder`を使います。Conversation exportは`TextEncoder`でUTF-8 bytesを作り、filesystem portへ`Uint8Array`を渡します。Node `Buffer`の具象型に依存せず、実際のbyte長照合と不正UTF-8拒否を維持します。
 
 マイク診断のWAV base64はWeb `atob`と`DataView`で検証し、base64の正規padding bitとRIFF/PCM headerを確認します。
+
+### ローカルWeb閲覧
+
+`npm run web:serve` で同じPCから閲覧できます。表示されたURLをブラウザで開いてください。URLには起動ごとの認証情報が含まれるため、共有しないでください。終了は Ctrl+C です。閲覧は読み取り専用です。
+
+専用の合成データでの確認には `npm run integration:local-web` を使用します。Windows EdgeとElectronを順に起動して照合します。
+
+依頼実行を利用するときは `npm run web:serve -- --enable-requests` で明示的に有効化します。設定済みの数値ループバックのモデル接続を使用します。Webからのファイル変更とコマンド実行は許可されません。再接続できない場合は会話を確認してから接続記録を解除してください。
 
 ## エージェントの処理と表示
 
@@ -272,6 +286,8 @@ Security Reviewerは提示された実装証拠から所見を構成します。
 
 ### 実モデルによるCore選択の評価状況
 
+実モデルの比較では `--cases id,id` で合成ケースを順次選択できます。基準方式と変更方式の測定JSONは `node scripts/compare-core-live-measurements.js <基準> <変更>` で比較できます。Gemma-4のセキュリティレビュー1例では基準が3/3成功、変更方式が0/3成功だったため、既定方式を維持しています。CPU負荷や評価範囲の違いにより時間差の一般化はできません。
+
 現行Coreの機械ヒントを含む自由判断開発集合16件では、KoboldCpp上のGemma 4 E4B Q8 seed42、Huihui Gemma 4 12B Q4 seed42・123がそれぞれ16/16のロール列一致でした。このうち実行時にヒントなしだったのは英日各1件で、残る14件は機械ヒント付きです。別の自由複合意図開発集合8件ではE4B seed42が8/8一致しましたが、全件機械ヒント付きです。これらはCoreの選択列だけを測る限定された開発集合の結果で、最終回答の全工程品質、一般的な成功率、独立評価による保証を示しません。artifact・実行条件・限界は[Core信頼性検証計画](docs/CORE_RELIABILITY_PLAN.md)を参照してください。
 
 完全無ヒントの情報要求開発集合8件（英日各4件）では、Gemma 4 E4B Q8とHuihui Gemma 4 12B Q4がそれぞれ2 seedで8/8一致しました。別のGemma 4 12B Q4 variantは0/8であり、モデルによる差が見られます。この集合は `researcher` 単独の選択だけを測るため、ほかのロールや最終回答の正確さを保証しません。
@@ -327,3 +343,7 @@ AtaraxiaのJSONとJSONLによる会話の書き出しと取込では、既存の
 ### CLIの確認待機
 
 `run` の `--clarification <JSON>` で事前質問を保存できます。回答は `resume` の `--clarification-response <JSON>` で渡します。形式と取消方法は [仕様書](docs/SPECIFICATION.md) を参照してください。CLI引数に秘密情報を含めないでください。
+
+生成予算を有効にした依頼は、再開時にも開始時の上限を使用します。上限が変更された場合や保存済み使用量を照合できない場合は再開を拒否します。
+
+Coreが必須情報を質問した場合、GUIでは入力画面を表示します。CLIでは待機結果のIDを使って回答できます。

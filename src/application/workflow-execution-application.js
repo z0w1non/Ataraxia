@@ -4,10 +4,11 @@ import {
   getWorkflowStage,
   installDesignedWorkflow,
   nextWorkflowState,
+  resolveWorkflowTransition,
   selectDirectReporterStage,
   shouldReplanAfterVerification,
 } from '../domain/workflow-model.js';
-import { assertCoreWorkflowMatchesRequest, getExpectedCoreWorkflowRoles } from '../domain/core-workflow-intent.js';
+import { assertCoreWorkflowMatchesRequest, getExpectedCoreWorkflowRoles, explicitlyRequestsRoleplayFiles } from '../domain/core-workflow-intent.js';
 import { assertRoleDefinition } from '../domain/role-contract.js';
 import { createExecutorOutputSchema } from '../domain/executor-output-schema.js';
 import { createVerifierOutputSchema } from '../domain/verifier-output-schema.js';
@@ -21,12 +22,22 @@ import { assertReporterEvidence, resolveReporterLanguage, createReporterEvidence
 import { addWorkspaceCitationCatalog, getWorkspaceCitationCatalog, resolveWorkspaceCitations } from '../domain/workspace-reference-citations.js';
 import { normalizeReadOnlyReviewReport, normalizeReviewImprovementReport } from '../domain/read-only-review-report.js';
 import { normalizeIncompleteReporter } from '../domain/incomplete-reporter.js';
+import { createStructuredStateReportSchema, readStructuredStateProposal } from '../domain/structured-state-workflow.js';
 import { isModelRejectionCategory } from '../domain/model-rejection-category.js';
 import { getWorkflowEvidenceProvenance, withWorkflowEvidenceProvenance } from '../domain/workflow-evidence-provenance.js';
 import { createPendingWorkflowClarification, resolvePendingWorkflowClarification } from './workflow-clarification-application.js';
+import { MAX_WORKFLOW_CLARIFICATION_QUESTIONS } from '../domain/workflow-clarification.js';
 
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor']);
+
+function sameWorkflowBudgetLimits(saved, current) {
+  const keys = ['max_model_calls', 'max_generated_tokens', 'max_elapsed_ms'];
+  return saved && current && typeof saved === 'object' && typeof current === 'object'
+    && Object.keys(saved).every((key) => keys.includes(key))
+    && Object.keys(current).every((key) => keys.includes(key))
+    && keys.every((key) => saved[key] === current[key]);
+}
 
 function validateDependencies({ executeRole, saveTask, saveState, maxWorkflowRoles, getMaxWorkflowRoles, createRequestId, now }) {
   if (typeof executeRole !== 'function') throw new TypeError('Workflow execution requires an executeRole port.');
@@ -40,7 +51,8 @@ function validateDependencies({ executeRole, saveTask, saveState, maxWorkflowRol
   if (typeof now !== 'function') throw new TypeError('Workflow execution requires a clock.');
 }
 
-async function compressAccumulatedContext({ config, task, state, roles, executeRole, countTokens, saveState, saveContext, signal }) {
+async function compressAccumulatedContext({ config, task, state, roles, executeRole, countTokens, hashText,
+  resolveSystemPrompt, saveState, saveContext, signal }) {
   const settings = config.context_compression;
   if (settings?.enabled !== true) return;
   const triggerTokens = settings.trigger_tokens;
@@ -59,25 +71,43 @@ async function compressAccumulatedContext({ config, task, state, roles, executeR
   if (count <= triggerTokens) return;
   const role = roles.find((candidate) => candidate.id === compressorId);
   if (!role) throw new TypeError(`Configured context compressor role '${compressorId}' is unavailable.`);
+  const evidenceProvenance = getWorkflowEvidenceProvenance(state.history, state.results, state.core_replan_history_start);
+  const input = {
+    goal: task.goal,
+    context: withWorkflowEvidenceProvenance(task.context, evidenceProvenance),
+    constraints: Array.isArray(task.constraints) ? structuredClone(task.constraints) : [],
+    latest_stage: state.history.filter((entry) => entry.status !== 'running' && entry.status !== 'failed').at(-1)?.phase ?? '',
+    results: structuredClone(state.results),
+    target_tokens: targetTokens,
+    user_output_language: config.user_output_language ?? 'Japanese',
+    internal_language: 'English',
+  };
+  // ロールのプロンプトは実行時に外部の定義から解決される。
+  const prompt = typeof hashText === 'function' && typeof resolveSystemPrompt === 'function'
+    ? await resolveSystemPrompt(structuredClone(role)) : null;
+  signal?.throwIfAborted();
+  let fingerprint = typeof prompt === 'string' && prompt.trim()
+    ? hashText(JSON.stringify({ version: 2, cycle: state.cycle, role, roles, input, config, prompt })) : null;
+  if (typeof prompt === 'string' && prompt.trim()
+      && (typeof fingerprint !== 'string' || !/^[a-f0-9]{64}$/u.test(fingerprint))) {
+    throw new TypeError('Context compression fingerprint is invalid.');
+  }
+  const saved = state.context_summary;
+  if (fingerprint && saved?.source_fingerprint === fingerprint
+      && typeof saved.compressed_context === 'string' && saved.compressed_context.trim()) {
+    const savedTokens = await countTokens(structuredClone(config), saved.compressed_context);
+    signal?.throwIfAborted();
+    if (Number.isSafeInteger(savedTokens) && savedTokens > 0 && savedTokens <= targetTokens) return;
+  }
   if (config.workflow_budget) {
     state.workflow_budget_pending = true;
     await saveState(structuredClone(state), saveContext);
   }
   let result;
-  const evidenceProvenance = getWorkflowEvidenceProvenance(state.history, state.results);
   try {
     result = await executeRole({
     role: structuredClone(role), availableRoles: structuredClone(roles),
-    input: {
-      goal: task.goal,
-      context: withWorkflowEvidenceProvenance(task.context, evidenceProvenance),
-      constraints: Array.isArray(task.constraints) ? structuredClone(task.constraints) : [],
-      latest_stage: state.history.filter((entry) => entry.status !== 'running' && entry.status !== 'failed').at(-1)?.phase ?? '',
-      results: structuredClone(state.results),
-      target_tokens: targetTokens,
-      user_output_language: config.user_output_language ?? 'Japanese',
-      internal_language: 'English',
-    },
+    input,
     config: structuredClone(config),
     ...(signal ? { signal } : {}),
     });
@@ -95,8 +125,22 @@ async function compressAccumulatedContext({ config, task, state, roles, executeR
       code: 'WORKFLOW_CONTEXT_SUMMARY_INVALID',
     });
   }
+  const summaryTokens = await countTokens(structuredClone(config), result.compressed_context);
+  signal?.throwIfAborted();
+  if (!Number.isSafeInteger(summaryTokens) || summaryTokens < 1 || summaryTokens > targetTokens) {
+    throw Object.assign(new Error('Context compression returned a summary outside the token target.'), {
+      code: 'WORKFLOW_CONTEXT_SUMMARY_INVALID',
+    });
+  }
+  if (fingerprint) {
+    try {
+      if (await resolveSystemPrompt(structuredClone(role)) !== prompt) fingerprint = null;
+    } catch { fingerprint = null; }
+    signal?.throwIfAborted();
+  }
   // 出典はモデルの記述から受け取らず、圧縮対象の構造から記録する。
-  state.context_summary = { ...structuredClone(result), source_stages: Object.keys(state.results), source_cycle: state.cycle,
+  state.context_summary = { ...structuredClone(result), source_fingerprint: fingerprint,
+    source_stages: Object.keys(state.results), source_cycle: state.cycle,
     evidence_provenance: evidenceProvenance };
   await saveState(structuredClone(state), saveContext);
 }
@@ -138,6 +182,7 @@ function initialState(previousState, workflow, continueReporter = false, resume 
   delete base.clarification;
   delete base.workflow_budget_usage;
   delete base.workflow_budget_pending;
+  delete base.workflow_budget_limits;
   return base;
 }
 
@@ -160,7 +205,8 @@ function getPhaseInput(task, state, phase, roleId, workspaceMedia = []) {
   return {
     goal: task.goal,
     context: state.history.some((entry) => entry?.status === 'complete') || Object.keys(state.results).length
-      ? withWorkflowEvidenceProvenance(task.context, getWorkflowEvidenceProvenance(state.history, state.results)) : task.context ?? '',
+      ? withWorkflowEvidenceProvenance(task.context, getWorkflowEvidenceProvenance(state.history, state.results,
+        state.core_replan_history_start)) : task.context ?? '',
     constraints: Array.isArray(task.constraints) ? structuredClone(task.constraints) : [],
     cycle: state.cycle,
     phase,
@@ -185,7 +231,7 @@ function getPhaseInput(task, state, phase, roleId, workspaceMedia = []) {
     workspace_media: structuredClone(workspaceMedia),
     available_next_stages: [],
     allowed_commands: [],
-    context_summary: state.context_summary ?? null,
+    context_summary: state.context_summary ? (({ source_fingerprint, ...summary }) => summary)(state.context_summary) : null,
     ...(phase === 'Core' ? {
       available_roles: task.roles
         .filter((role) => !internalRoleIds.has(role.id))
@@ -231,7 +277,7 @@ export function createWorkflowExecutionApplication(dependencies) {
 
   return async function executeWorkflow({ projectName = '', sessionId, task, state: priorState, request, config = {}, referenceAttachments,
     mediaAttachments, conversationMessages = [], workflowRunId, continueReporter = false, resume = false,
-    clarification, clarificationResponse, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}) {
+    clarification, clarificationResponse, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal, initialBudgetUsage } = {}) {
     if (typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)) throw new TypeError('Workflow session ID is invalid.');
     if (task === null || typeof task !== 'object' || Array.isArray(task)
         || !Array.isArray(task.roles) || !task.workflow || !Array.isArray(task.workflow.stages)) {
@@ -277,14 +323,23 @@ export function createWorkflowExecutionApplication(dependencies) {
       throw new RangeError(`Workflow maxSteps must be an integer from 1 to ${effectiveMaxWorkflowRoles + 2}.`);
     }
     if (config === null || typeof config !== 'object' || Array.isArray(config)) throw new TypeError('Workflow configuration must be an object.');
-    if (resume && config.workflow_budget !== undefined && (!priorState?.workflow_budget_usage || priorState?.workflow_budget_pending === true
+    const budgetLimits = config.workflow_budget === undefined ? undefined : structuredClone(config.workflow_budget);
+    const hasSavedBudget = priorState?.workflow_budget_usage !== undefined || priorState?.workflow_budget_limits !== undefined
+      || priorState?.workflow_budget_pending === true;
+    if (resume && (budgetLimits !== undefined || hasSavedBudget)
+        && (!priorState?.workflow_budget_usage || !sameWorkflowBudgetLimits(priorState?.workflow_budget_limits, budgetLimits)
+        || (budgetLimits?.max_elapsed_ms !== undefined && priorState.workflow_budget_usage.elapsed_ms === undefined)
+        || priorState?.workflow_budget_pending === true
         || (Array.isArray(priorState.history) && priorState.history.at(-1)?.status === 'running'))) {
-      throw Object.assign(new Error('An interrupted model request requires budget reconciliation.'), {
+      throw Object.assign(new Error('Workflow budget limits or usage require reconciliation before resuming.'), {
         code: 'WORKFLOW_BUDGET_RECONCILIATION_REQUIRED',
       });
     }
-    const modelBudget = createWorkflowRequestBudget(config.workflow_budget, monotonicNow,
-      resume ? priorState?.workflow_budget_usage : undefined);
+    if (initialBudgetUsage !== undefined && (resume || continueReporter || budgetLimits === undefined)) {
+      throw new TypeError('Initial workflow budget usage is invalid.');
+    }
+    const modelBudget = createWorkflowRequestBudget(budgetLimits, monotonicNow,
+      resume ? priorState?.workflow_budget_usage : initialBudgetUsage);
     const sessionKey = `${projectName.toLowerCase()}\0${sessionId}`;
     if (activeSessions.has(sessionKey)) throw Object.assign(new Error('A workflow is already running for this session.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
     activeSessions.add(sessionKey);
@@ -305,8 +360,21 @@ export function createWorkflowExecutionApplication(dependencies) {
         });
       }
     };
+    const recordBudget = (state) => {
+      if (state && typeof state === 'object') {
+        if (modelBudget) {
+          state.workflow_budget_usage = modelBudget.snapshot();
+          state.workflow_budget_limits = structuredClone(budgetLimits);
+        } else {
+          delete state.workflow_budget_usage;
+          delete state.workflow_budget_limits;
+          delete state.workflow_budget_pending;
+        }
+      }
+      return state;
+    };
     const timedSaveState = (...args) => {
-      if (modelBudget && args[0] && typeof args[0] === 'object') args[0].workflow_budget_usage = modelBudget.snapshot();
+      recordBudget(args[0]);
       return measure('persistence', () => saveState(...args));
     };
     const timedSaveTask = (...args) => measure('persistence', () => saveTask(...args));
@@ -399,7 +467,7 @@ export function createWorkflowExecutionApplication(dependencies) {
 
       if (currentState.phase === currentTask.workflow.waiting_state && currentState.clarification) {
         runStatus = 'paused';
-        return { task: currentTask, state: currentState, complete: false, steps_completed: 0,
+        return { task: currentTask, state: recordBudget(currentState), complete: false, steps_completed: 0,
           pause_reason: currentState.clarification.status === 'cancelled' ? 'clarification_cancelled' : 'waiting' };
       }
 
@@ -411,6 +479,9 @@ export function createWorkflowExecutionApplication(dependencies) {
         const stage = getWorkflowStage(currentTask.workflow, currentState.phase);
         if (!stage) throw new Error(`Workflow stage '${currentState.phase}' is not defined.`);
         assertWorkflowStageTransitions(currentTask.workflow, stage);
+        if (stage.role === 'executor' && config.roleplay?.character && !explicitlyRequestsRoleplayFiles(currentTask.goal)) {
+          throw Object.assign(new Error('Roleplay requires an explicit workspace file request.'), { code: 'ROLEPLAY_WORKSPACE_WRITE_NOT_REQUESTED' });
+        }
         if (stage.role === 'executor'
             && (typeof dependencies.validateStageResult !== 'function' || typeof commitStageResult !== 'function')) {
           throw Object.assign(new Error('Executor stage requires workspace validation and change adapters.'), {
@@ -436,6 +507,7 @@ export function createWorkflowExecutionApplication(dependencies) {
             roles: currentTask.roles, executeRole: timedExecuteRole,
             countTokens: inspectTokens ? (countConfig, value) => inspectTokens(countConfig, value,
               { phase: stage.id, role: stage.role }) : undefined,
+            hashText: dependencies.hashText, resolveSystemPrompt: dependencies.resolveSystemPrompt,
             saveState: timedSaveState, saveContext, signal });
           signal?.throwIfAborted();
           // 直接回答には以前の作業結果を混ぜず、会話履歴は別の入力経路で渡す。
@@ -478,10 +550,19 @@ export function createWorkflowExecutionApplication(dependencies) {
             if (missing.length) throw Object.assign(new Error(`Provide exactly one evidence entry beginning with [ID] for each required criterion. Correct missing, duplicate or unknown IDs: ${missing.join(', ')}.`), {
               code: 'VERIFIER_CRITERION_EVIDENCE_MISSING', criterionIds: missing,
             });
+            if (candidate.evidence?.some((entry) => typeof entry === 'string' && entry.includes('[[artifact-quote]]'))
+                && typeof dependencies.validateVerifierResult === 'function') {
+              await dependencies.validateVerifierResult({ projectName, sessionId, task: structuredClone(currentTask),
+                stage: structuredClone(stage), state: structuredClone(currentState), input: structuredClone(input),
+                result: structuredClone(candidate), language: resolveReporterLanguage(currentTask, config.user_output_language ?? 'Japanese') });
+            }
           } : undefined;
           const reporterLanguage = isFinalAnswerRole(stage.role)
             ? resolveReporterLanguage(currentTask, config.user_output_language ?? 'Japanese') : undefined;
           const validateReporterOutput = isFinalAnswerRole(stage.role) ? (candidate) => {
+            if (config.structured_state?.definitions?.length) {
+              readStructuredStateProposal(config.structured_state, candidate.structured_state_changes, workflowRunId);
+            }
             const bounded = normalizeIncompleteReporter(candidate, currentTask, roleState, reporterLanguage);
             let report = bounded === candidate
               ? normalizeReviewImprovementReport(normalizeReadOnlyReviewReport(bounded, currentTask, roleState, input.workspace_files, reporterLanguage),
@@ -494,12 +575,23 @@ export function createWorkflowExecutionApplication(dependencies) {
             return validation?.normalizedResult ? validation : report === candidate ? validation : { normalizedResult: report };
           } : undefined;
           signal?.throwIfAborted();
-          let result = await timedExecuteRole({ role: structuredClone(role), availableRoles: structuredClone(currentTask.roles), input,
+          const executionRole = structuredClone(role);
+          if (input.clarification_answers) {
+            executionRole.input_schema.properties.clarification_answers = { type: 'array', items: {
+              type: 'object', additionalProperties: false, required: ['id', 'value'],
+              properties: { id: { type: 'string' }, value: { type: 'string' } },
+            } };
+          }
+          let result = await timedExecuteRole({ role: executionRole, availableRoles: structuredClone(currentTask.roles), input,
             conversationMessages: structuredClone(conversationMessages),
             config: structuredClone(reporterLanguage ? { ...config, user_output_language: reporterLanguage } : config),
             ...(signal ? { signal } : {}),
             ...(continueReporter ? { trailingUserMessage: request } : {}),
             phase: stage.id, ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
+            ...(onWorkflowProgress ? { onContextUsage: (usage) => onWorkflowProgress({
+              phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
+              status: 'running', context_usage: { ...usage, reference_count: referenceAttachments?.paths?.length ?? 0 },
+            }) } : {}),
             ...(onWorkflowProgress ? { onStreamText: (text) => onWorkflowProgress({
               phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
               status: 'running', preview: text,
@@ -548,7 +640,13 @@ export function createWorkflowExecutionApplication(dependencies) {
                     ? { criterion_ids: criterionIds.slice(0, 32) } : {}) });
               }
             },
-            ...(validateExecutorOutput || validateVerifierOutput || validateReporterOutput
+            ...(stage.role === 'core' && config.roleplay?.character && !explicitlyRequestsRoleplayFiles(currentTask.goal)
+              ? { validateResult: async candidate => {
+                if (candidate?.workflow?.roles?.some(item => item.role === 'executor')) {
+                  throw Object.assign(new Error('Do not select executor for roleplay without an explicit file request. Select a non-writing role.'),
+                    { code: 'ROLEPLAY_WORKSPACE_WRITE_NOT_REQUESTED' });
+                }
+              } } : validateExecutorOutput || validateVerifierOutput || validateReporterOutput
               ? { validateResult: validateExecutorOutput ?? validateVerifierOutput ?? validateReporterOutput } : {}),
             ...(isFinalAnswerRole(stage.role) ? { createFallbackResult: () => createReporterEvidenceFallback(roleState, reporterLanguage) } : {}),
             ...(stage.role === 'executor' ? { outputSchema: createExecutorOutputSchema(role.output_schema, allowedCommands,
@@ -557,8 +655,23 @@ export function createWorkflowExecutionApplication(dependencies) {
               getVerificationCriteria(currentState.history, currentTask)) } : {}),
             ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, effectiveMaxWorkflowRoles,
               input.required_workflow_roles) } : {}),
+            ...(isFinalAnswerRole(stage.role) && config.structured_state?.definitions?.length
+              ? { outputSchema: createStructuredStateReportSchema(role.output_schema, config.structured_state) } : {}),
             ...(preparedMediaForRequest.length ? { workspaceMedia: structuredClone(preparedMediaForRequest) } : {}) });
           signal?.throwIfAborted();
+          let pendingCoreClarification;
+          if (stage.role === 'core' && result?.clarification_questions !== undefined
+              && !(Array.isArray(result.clarification_questions) && result.clarification_questions.length === 0)) {
+            if (currentState.clarification?.status === 'answered'
+                || !Array.isArray(result.clarification_questions) || result.clarification_questions.length > MAX_WORKFLOW_CLARIFICATION_QUESTIONS) {
+              throw Object.assign(new Error('Repeated or invalid workflow clarification.'), {
+                code: 'WORKFLOW_CLARIFICATION_REJECTED',
+              });
+            }
+            pendingCoreClarification = createPendingWorkflowClarification({
+              request_id: 'q-' + createRequestId(), questions: result.clarification_questions,
+            }, { ...currentState, phase: stage.id }, currentTask.workflow);
+          }
           if (stage.role === 'verifier' && typeof dependencies.validateVerifierResult === 'function') {
             const originallyVerified = result?.verified === true;
             result = await measure('validation', () => dependencies.validateVerifierResult({ projectName, sessionId,
@@ -568,7 +681,7 @@ export function createWorkflowExecutionApplication(dependencies) {
             if (originallyVerified && result?.verified === false) result = { ...result, replan_requested: false };
           }
           let stageCommit = { files_changed: [], file_operations: [], commands_run: [] };
-          if (stage.role === 'core') {
+          if (stage.role === 'core' && !pendingCoreClarification) {
             const isReplan = currentState.core_replans_this_query > 0;
             if (!isReplan) assertCoreWorkflowMatchesRequest(currentTask.goal, result,
               currentTask.roles.filter((candidate) => !internalRoleIds.has(candidate.id)).map((candidate) => candidate.id));
@@ -602,10 +715,13 @@ export function createWorkflowExecutionApplication(dependencies) {
                 next_stage: nextStage?.default_next ?? '' });
           }
           if (stage.role === 'executor') {
+            // 結果が指定した遷移先を変更確定より先に検査する。
+            resolveWorkflowTransition(currentTask.workflow, stage, result);
             const validation = await measure('validation', () => dependencies.validateStageResult({ projectName, sessionId,
               task: structuredClone(currentTask), stage: structuredClone(stage), result: structuredClone(result),
               state: structuredClone(currentState) }));
             signal?.throwIfAborted();
+            if (validation?.changeReview) entry.change_review = structuredClone(validation.changeReview);
             entry.effect_state = 'pending';
             await timedSaveState(structuredClone(currentState), saveContext);
             signal?.throwIfAborted();
@@ -624,7 +740,12 @@ export function createWorkflowExecutionApplication(dependencies) {
           entry.file_operations = structuredClone(stageCommit.file_operations ?? []);
           entry.commands_run = structuredClone(stageCommit.commands_run);
           const completedStage = getWorkflowStage(currentTask.workflow, stage.id);
-          currentState = nextWorkflowState(currentState, currentTask.workflow, completedStage, result);
+          if (pendingCoreClarification) {
+            currentState = pendingCoreClarification;
+            currentState.results[stage.id] = structuredClone(result);
+          } else {
+            currentState = nextWorkflowState(currentState, currentTask.workflow, completedStage, result);
+          }
           if (stage.role === 'verifier' && shouldReplanAfterVerification(currentState, currentTask.workflow, result)
               && currentState.core_replans_this_query < boundedReplans
               && getWorkflowStage(currentTask.workflow, 'Core')?.role === 'core') {
@@ -645,6 +766,11 @@ export function createWorkflowExecutionApplication(dependencies) {
           entry.status = 'failed';
           if (signal?.aborted) entry.cancelled = true;
           entry.error_code = errorCode(error);
+          if (stage.role === 'executor' && error?.code === 'COMMAND_NOT_APPROVED'
+              && typeof error.commandApprovalRequired === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(error.commandApprovalRequired)) {
+            entry.approval_command_id = error.commandApprovalRequired;
+            if (error.changeReview) entry.change_review = structuredClone(error.changeReview);
+          }
           entry.elapsed_ms = elapsedSince(monotonicNow, stageStart);
           onWorkflowProgress?.({ phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
             status: entry.cancelled ? 'cancelled' : 'failed', elapsed_ms: entry.elapsed_ms, retry_count: entry.retry_count, retry_limit: entry.retry_limit,
@@ -661,7 +787,7 @@ export function createWorkflowExecutionApplication(dependencies) {
         const pauseReason = currentState.phase === currentTask.workflow.waiting_state ? 'waiting'
           : currentState.phase === currentTask.workflow.replan_state ? 'replan' : undefined;
         runStatus = 'paused';
-        return { task: currentTask, state: currentState, complete: false, steps_completed: stepsCompletedThisCall,
+        return { task: currentTask, state: recordBudget(currentState), complete: false, steps_completed: stepsCompletedThisCall,
           ...(pauseReason ? { pause_reason: pauseReason } : {}) };
       }
       const currentHistory = currentState.history.slice(currentState.core_replan_history_start ?? 0);
@@ -672,8 +798,11 @@ export function createWorkflowExecutionApplication(dependencies) {
       writeDiagnostic(dependencies.writeDiagnostic, 'workflow-run-completed', workflowRunId,
         { final_phase: currentState.phase });
       runStatus = 'passed';
-      return { task: currentTask, state: currentState, complete: true, steps_completed: stepsCompletedThisCall,
-        response_text: reporter.result.response_text };
+      return { task: currentTask, state: recordBudget(currentState), complete: true, steps_completed: stepsCompletedThisCall,
+        response_text: reporter.result.response_text,
+        ...(config.structured_state?.definitions?.length && reporter.result.structured_state_changes !== undefined
+          ? { structured_state_proposal: readStructuredStateProposal(config.structured_state,
+            reporter.result.structured_state_changes, workflowRunId) } : {}) };
     } catch (error) {
       writeDiagnostic(dependencies.writeDiagnostic, 'workflow-run-failed', workflowRunId,
         { error_code: errorCode(error) });
@@ -691,6 +820,14 @@ function coreOutputSchema(source, maximum, requiredRoles = []) {
   const schema = structuredClone(source);
   const roles = schema?.properties?.workflow?.properties?.roles;
   if (!roles || roles.type !== 'array') throw new TypeError('Core output schema must define workflow.roles as an array.');
+  schema.required = [...new Set([...(schema.required ?? []), 'clarification_questions'])];
+  schema.properties.clarification_questions = { type: 'array', minItems: 0, maxItems: MAX_WORKFLOW_CLARIFICATION_QUESTIONS,
+    description: 'Required user questions when essential information is missing. Use an empty array when no clarification is needed.', items: {
+    type: 'object', additionalProperties: false, required: ['id', 'question'], properties: {
+      id: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$' },
+      question: { type: 'string', minLength: 1, maxLength: 4096 },
+    },
+  } };
   if (!Array.isArray(requiredRoles) || requiredRoles.some((role) => typeof role !== 'string' || !role.trim())
       || new Set(requiredRoles).size !== requiredRoles.length) {
     throw new TypeError('Core required workflow roles must be unique nonempty IDs.');
@@ -704,5 +841,7 @@ function coreOutputSchema(source, maximum, requiredRoles = []) {
     roleSchema.enum = [...requiredRoles];
     if (requiredRoles.length <= maximum) roles.minItems = requiredRoles.length;
   }
+  // 質問中は役割をまだ選択できない。通常計画はインストール時に必須役割を検査する。
+  roles.minItems = 0;
   return schema;
 }

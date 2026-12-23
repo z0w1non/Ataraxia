@@ -1,43 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { renderSessionBranchMapList } from '../../src/electron/session-branch-map-renderer.js';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { SessionBranchMap } from '../../src/electron/react-session-branch-map.js';
 
-class Element {
-  constructor(tag) {
-    this.tag = tag;
-    this.children = [];
-    this.dataset = {};
-    this.attributes = {};
-    this.listeners = {};
-    this.classList = { add: (...names) => { this.classes = [...(this.classes ?? []), ...names]; } };
-  }
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children = children; }
-  setAttribute(name, value) { this.attributes[name] = value; }
-  addEventListener(name, listener) { this.listeners[name] = listener; }
-  click() { this.listeners.click?.(); }
-}
-
-test('分岐マップの親は選択と独立して子だけを折りたたみ、再展開できる', () => {
-  const document = { createElement: (tag) => new Element(tag) };
-  const list = new Element('ul');
-  renderSessionBranchMapList({ document, list, navigation: { current_id: 'child', sessions: [
+test('分岐マップは親子関係と現在の選択、独立した開閉操作を表示する', () => {
+  const html = renderToStaticMarkup(createElement('ul', null, createElement(SessionBranchMap, {
+    navigation: { current_id: 'child', sessions: [
     { id: 'parent', title: '親' }, { id: 'child', title: '子', parent_session_id: 'parent', is_current: true },
-  ] }, branchLabel: '会話の分岐', currentLabel: (title) => `現在: ${title}` });
-  const [row, children] = list.children[0].children;
-  const [toggle, parent] = row.children;
-  assert.equal(toggle.attributes['aria-expanded'], 'true');
-  assert.equal(toggle.attributes['aria-controls'], children.id);
-  assert.equal(parent.dataset.sessionBranchChoice, 'parent');
-  assert.equal(children.children[0].children[0].children[0].attributes['aria-current'], 'true');
-  toggle.click();
-  assert.equal(toggle.attributes['aria-expanded'], 'false');
-  assert.equal(children.hidden, true);
-  assert.equal(parent.attributes['aria-pressed'], 'false');
-  toggle.click();
-  assert.equal(toggle.attributes['aria-expanded'], 'true');
-  assert.equal(children.hidden, false);
+    ] }, branchLabel: '会話の分岐', currentLabel: (title) => `現在: ${title}`,
+  })));
+  assert.match(html, /aria-expanded="true" aria-controls="session-branch-children-1"/u);
+  assert.match(html, /id="session-branch-children-1"/u);
+  assert.match(html, /data-session-branch-choice="parent"/u);
+  assert.match(html, /data-session-branch-choice="child"[^>]*aria-pressed="true"[^>]*aria-current="true"[^>]*aria-label="現在: 子"/u);
 });
 
 test('分岐の開閉ボタンは縮小表示でも操作対象を44px以上に保つ', async () => {

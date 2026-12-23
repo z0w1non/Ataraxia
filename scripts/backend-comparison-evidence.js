@@ -1,3 +1,5 @@
+import { compareBackendArtifactFingerprints } from './backend-artifact-fingerprint.js';
+
 const backends = ['koboldcpp', 'llama_cpp'];
 const phases = ['cold', 'warm'];
 const metrics = ['elapsed_ms', 'startup_ms', 'ready_ms', 'first_token_ms', 'tokens_per_second', 'ram_peak_bytes', 'vram_peak_bytes'];
@@ -38,6 +40,8 @@ export function assessBackendComparison(input) {
       || new Set(plan.cases.map(({ sha256 }) => sha256)).size !== plan.cases.length
       || !['development', 'held_out'].every((split) => plan.cases.some((item) => item.split === split))
       || !Array.isArray(trials)) return inconclusive('invalid_plan');
+  const fingerprints = compareBackendArtifactFingerprints(plan, input.artifact_fingerprints);
+  if (fingerprints.status !== 'matched') return inconclusive(`artifact_fingerprint_${fingerprints.status}`);
   const count = (value) => Number.isSafeInteger(value) && value >= 0;
   for (const backend of backends) {
     if (operationsRequired.some((name) => {

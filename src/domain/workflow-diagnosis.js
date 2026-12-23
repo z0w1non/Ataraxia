@@ -95,15 +95,16 @@ function summarizeRecovery(events) {
     failure_categories: failureCategories, run_failed: runFailed };
 }
 
+const timingStages = new Set(['reference_retrieval', 'input_preparation', 'model_request', 'role_execution',
+  'validation', 'persistence', 'workspace_commit', 'total']);
+const timingStatuses = new Set(['passed', 'failed', 'cancelled', 'paused']);
+
 function summarizeTimings(events) {
-  const stages = new Set(['reference_retrieval', 'input_preparation', 'model_request', 'role_execution',
-    'validation', 'persistence', 'workspace_commit', 'total']);
-  const statuses = new Set(['passed', 'failed', 'cancelled', 'paused']);
   const timings = {};
   for (const record of events) {
     if (record.event !== 'workflow_stage_timing') continue;
     const { stage, status, elapsed_ms: elapsed } = eventData(record);
-    if (!stages.has(stage) || !statuses.has(status)) continue;
+    if (!timingStages.has(stage) || !timingStatuses.has(status)) continue;
     const entry = timings[stage] ??= { count: 0, measured_ms: 0, missing: 0, failed: 0, cancelled: 0 };
     entry.count++;
     if (Number.isSafeInteger(elapsed) && elapsed >= 0) entry.measured_ms += elapsed;
@@ -112,6 +113,48 @@ function summarizeTimings(events) {
     if (status === 'cancelled') entry.cancelled++;
   }
   return timings;
+}
+
+// 各段階は包含関係を持つため、段階間の合算は行わない。
+function summarizeTimingQuality(events) {
+  const samples = new Map();
+  let totalRecords = 0;
+  let measuredTotal = false;
+  for (const event of events) {
+    if (event.event !== 'workflow_stage_timing') continue;
+    const { stage, status, elapsed_ms: elapsed } = eventData(event);
+    if (!timingStages.has(stage) || !timingStatuses.has(status)) continue;
+    const sample = samples.get(stage) ?? { values: [], missing: 0, statuses: {} };
+    const statusSample = sample.statuses[status] ??= { values: [], missing: 0 };
+    const measured = Number.isSafeInteger(elapsed) && elapsed >= 0;
+    if (measured) {
+      sample.values.push(elapsed);
+      statusSample.values.push(elapsed);
+    } else {
+      sample.missing++;
+      statusSample.missing++;
+    }
+    samples.set(stage, sample);
+    if (stage === 'total') { totalRecords++; measuredTotal = measured; }
+  }
+  const summarize = ({ values, missing }) => {
+    values.sort((a, b) => a - b);
+    const percentile = (fraction) => values.length ? values[Math.ceil(values.length * fraction) - 1] : null;
+    return { measured: values.length, missing, p50_ms: percentile(0.5), p95_ms: percentile(0.95) };
+  };
+  const distributions = {};
+  const byStatus = {};
+  for (const [stage, sample] of samples) {
+    distributions[stage] = summarize(sample);
+    byStatus[stage] = Object.fromEntries(Object.entries(sample.statuses).map(([status, values]) => [status, summarize(values)]));
+  }
+  return { total_records: totalRecords, total_status: totalRecords > 1 ? 'duplicate'
+    : totalRecords === 0 || !measuredTotal ? 'missing' : 'measured', distributions, by_status: byStatus };
+}
+
+export function summarizeWorkflowStageTimings(events) {
+  if (!Array.isArray(events)) throw new TypeError('Workflow timing events must be an array.');
+  return { timings: summarizeTimings(events), timing_quality: summarizeTimingQuality(events) };
 }
 
 export function diagnoseWorkflowLog(text, { logPath = '' } = {}) {
@@ -181,6 +224,7 @@ export function diagnoseWorkflowLog(text, { logPath = '' } = {}) {
     roles_completed: rolesCompleted,
     recovery: summarizeRecovery(selected),
     timings: summarizeTimings(selected),
+    timing_quality: summarizeTimingQuality(selected),
     failure,
     summary,
   };

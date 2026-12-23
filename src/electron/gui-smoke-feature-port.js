@@ -3,6 +3,7 @@ import { inspectCommandPolicy } from './gui-smoke-command-policy.js';
 import { inspectConversationBranch, inspectConversationExchange } from './gui-smoke-conversation-checks.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
 import { inspectMediaTools } from './gui-smoke-media.js';
+import { inspectMcpToolApproval } from './gui-smoke-mcp-tools.js';
 import { inspectModelParameterMirror } from './gui-smoke-model-parameters.js';
 import { inspectModelPresetManagement, inspectModelPresetImport } from './gui-smoke-model-presets.js';
 import { inspectModelProfileManagement } from './gui-smoke-model-profiles.js';
@@ -13,7 +14,7 @@ import { inspectProjectAccordion, inspectProjectDuplicateRejection, assessProjec
 import { inspectFocusedSettingsSearch } from './gui-smoke-settings-search.js';
 import { inspectSettingsDrawers, assessSettingsDrawerStates } from './gui-smoke-settings-drawers.js';
 import { inspectGuiSettingsNavigation, assessGuiSettingsNavigation } from './gui-smoke-supplemental-operations.js';
-import { waitForGuiDomState, waitForGuiSmokeState } from './gui-smoke-state-wait.js';
+import { createGuiObservedWait, waitForGuiDomState, waitForGuiSmokeState } from './gui-smoke-state-wait.js';
 import { installGuiSmokeOperationAudit } from './gui-smoke-operation-audit.js';
 
 async function waitForSmokeWindow(waitForDom) {
@@ -80,7 +81,8 @@ async function submitSmokeConversation(projectName, sessionId, inspect, waitForS
   return result.matched ? result.state : { passed: false };
 }
 
-export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvidence }) {
+export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvidence, conversationMessages, mcpToolMessages,
+  guiSmokeLiteralMessages, profileMessages, mediaStatusTranslations }) {
   const execute = (script) => window.webContents.executeJavaScript(script, true);
   const call = (fn, ...args) => execute(`(${fn.toString()})(${args.map((arg) =>
     typeof arg === 'function' ? `(${arg.toString()})` : JSON.stringify(arg)).join(',')})`);
@@ -123,7 +125,10 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
             reviewInstalled = true;
           }
           let result;
-          try { result = await call(inspectApplicationConfiguration); }
+          try {
+            result = await execute(`(${inspectApplicationConfiguration.toString()})(
+              (${createGuiObservedWait.toString()})((${waitForGuiSmokeState.toString()})))`);
+          }
           catch (error) {
             const message = typeof error?.message === 'string' ? error.message : '';
             const reason = message.includes('Synthetic settings operation did not complete.') ? 'configurationWaitTimeout'
@@ -148,7 +153,7 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
         case 'settings-navigation': return { passed: assessGuiSettingsNavigation(await call(inspectGuiSettingsNavigation)) };
         case 'command-policy':
           await selectTab('command-policy');
-          return { passed: (await call(inspectCommandPolicy)).passed };
+          return { passed: (await call(inspectCommandPolicy, waitForGuiDomState)).passed };
         case 'model-parameters': {
           await selectTab('generation');
           const result = await call(inspectModelParameterMirror);
@@ -159,11 +164,11 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           return { passed: (await call(inspectModelPresetManagement)).passed };
         case 'model-preset-import':
           await selectTab('generation');
-          return { passed: (await call(inspectModelPresetImport)).passed };
+          return { passed: (await call(inspectModelPresetImport, guiSmokeLiteralMessages)).passed };
         case 'model-profiles':
           await selectTab('model-connection');
-          await call(inspectMissingModelSelection);
-          return { passed: (await call(inspectModelProfileManagement)).passed };
+          await call(inspectMissingModelSelection, waitForGuiDomState);
+          return { passed: (await call(inspectModelProfileManagement, waitForGuiDomState, profileMessages)).passed };
         case 'create-project': return call(createSmokeProject, waitForGuiSmokeState);
         case 'create-session': return call(createSmokeSession, projectName, waitForGuiSmokeState);
         case 'knowledge-notes': {
@@ -185,11 +190,17 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
         case 'conversation-branch': {
           const sessionTitle = await execute(`window.ataraxia.sessions.list(${JSON.stringify(projectName)})
             .then((sessions) => sessions.find((session) => session.id === ${JSON.stringify(sessionId)})?.title)`);
-          const result = await call(inspectConversationBranch, projectName, sessionId, 'Synthetic GUI conversation request', sessionTitle);
+          const result = await execute(`(async () => {
+            const result = await (${inspectConversationBranch.toString()})(${JSON.stringify(projectName)},
+              ${JSON.stringify(sessionId)}, 'Synthetic GUI conversation request', ${JSON.stringify(sessionTitle)},
+              ${JSON.stringify(conversationMessages)});
+            return { branchCreated: result.branchCreated, originalSelectionRestored: result.originalSelectionRestored,
+              branchSessionId: result.branchSessionId };
+          })()`);
           return { passed: result.branchCreated && result.originalSelectionRestored && Boolean(result.branchSessionId) };
         }
         case 'media-tools': {
-          const result = await call(inspectMediaTools, projectName, sessionId);
+          const result = await call(inspectMediaTools, projectName, sessionId, mediaStatusTranslations);
           const evidence = getMediaEvidence();
           const checks = ['active', 'imageShown', 'captionEditable', 'imageWasNotInserted', 'imageInserted', 'imageDidNotSend',
             'audioShown', 'audioWasNotInserted', 'audioInserted', 'audioDidNotSend', 'microphoneStarted', 'recordingReady',
@@ -197,6 +208,11 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
             'microphoneTranscriptDidNotSend', 'mediaResultDiscarded'];
           return { passed: checks.every((key) => result[key] === true) && evidence.captionPromptForwarded
             && evidence.transcriptionLanguageForwarded && evidence.chromiumWaveValidated };
+        }
+        case 'mcp-tools': {
+          settingsOpened = true;
+          const result = await call(inspectMcpToolApproval, waitForGuiDomState, mcpToolMessages);
+          return { passed: result.passed === true };
         }
         default: throw new Error(`不明なGUI検証段階です: ${stage}`);
       }

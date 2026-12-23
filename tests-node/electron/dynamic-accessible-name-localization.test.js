@@ -40,9 +40,9 @@ test('dynamic Project and conversation accessible names use the selected locale'
   for (const sourceText of contracts) {
     assert.equal(typeof english[sourceText], 'string', `English accessible-name translation is missing: ${sourceText}`);
   }
-  assert.match(source, /sessionActionsSummary\.setAttribute\('aria-label',\s*formatUi`\$\{session\.title\}のその他の操作`\)/u,
+  assert.match(source, /accessible: formatUi`\$\{session\.title\}のその他の操作`/u,
     'セッション操作summaryのaccessible nameには対象セッション名を含めてください');
-  assert.match(source, /archivedSessionList\.setAttribute\('aria-label',\s*formatUi`\$\{name\}のアーカイブ済みセッション一覧`\)/u,
+  assert.match(source, /accessible: formatUi`\$\{name\}のアーカイブ済みセッション一覧`/u,
     'アーカイブdialog内一覧のアクセシブル名にプロジェクト名を含めてください');
   for (const line of source.split(/\r?\n/u).filter((item) => item.includes("setAttribute('aria-label'"))) {
     if (/[ぁ-んァ-ン一-龯]/u.test(line)) {

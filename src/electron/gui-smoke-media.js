@@ -1,4 +1,13 @@
-export async function inspectMediaTools(smokeName, sessionId) {
+import { resolveUiTranslationKeys } from './ui-localization.js';
+
+export function createGuiSmokeMediaStatusTranslations(locale, translations) {
+  const keys = ['{0} の結果を確認・編集してから挿入できます。会話には送信していません。',
+    '文字起こし結果を確認・編集してから依頼へ挿入できます。会話には送信していません。'];
+  const [result, transcript] = locale === 'ja' ? keys : resolveUiTranslationKeys(translations, keys);
+  return { result, transcript };
+}
+
+export async function inspectMediaTools(smokeName, sessionId, mediaStatusTranslations) {
 
   const waitFor = async (predicate, timeout = 6000) => {
     const deadline = Date.now() + timeout;
@@ -38,8 +47,9 @@ export async function inspectMediaTools(smokeName, sessionId) {
     const result = document.querySelector('#media-tool-result');
     const insert = document.querySelector('#media-tool-insert');
     const status = document.querySelector('#media-tool-status').textContent;
+    const [prefix, suffix] = mediaStatusTranslations.result.split('{0}');
     return result.value === '合成画像caption' && !result.readOnly && !insert.disabled
-      && (status.includes('確認・編集') || status.includes('review') || status.includes('Review'));
+      && status.startsWith(prefix) && status.endsWith(suffix) && status.length > prefix.length + suffix.length;
   });
   if (!imageShown) console.log('GUI smoke media caption did not reach editable result: ' + JSON.stringify({
     selectedSessionId: document.querySelector(`#project-list > li[data-project-name="${CSS.escape(smokeName)}"] [aria-pressed="true"]`)
@@ -105,7 +115,7 @@ export async function inspectMediaTools(smokeName, sessionId) {
   document.querySelector('#media-microphone-transcribe').click();
   const microphoneTranscriptShown = await waitFor(() => {
     const status = document.querySelector('#media-tool-status').textContent;
-    return status.includes('文字起こし結果を確認') || status.includes('Review and edit the transcript');
+    return status === mediaStatusTranslations.transcript;
   });
   const microphoneTranscriptNotInserted = composer.value === composerBefore;
   document.querySelector('#media-tool-insert').click();

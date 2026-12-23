@@ -1,4 +1,18 @@
 import test from 'node:test';
+
+test('入力容量は下書きと直近の計測を分け、セッション切替と設定変更で混在しない', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = (file) => readFile(new URL('../../' + file, import.meta.url), 'utf8');
+  const [ui, html, workflow] = await Promise.all([read('src/electron/project-ui.js'),
+    read('src/electron/index.html'), read('src/application/workflow-execution-application.js')]);
+  assert.match(html, /id="conversation-input-usage-output"/u);
+  assert.match(ui, /lastInputUsageBySession\.get\(sessionKey\(selectedSession\)\)/u);
+  assert.match(ui, /lastInputUsageBySession\.clear\(\)/u);
+  assert.match(ui, /usage\.status === 'measured'/u);
+  assert.match(workflow, /context_usage: \{ \.\.\.usage, reference_count:/u);
+  assert.match(await read('src/electron/styles.css'), /#conversation-input-usage\s*>\s*summary\s*\{[^}]*min-height:\s*44px/u);
+  assert.match(await read('src/electron/main.js'), /inputUsageDisclosureOperated/u);
+});
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { inspectPromptInspection } from '../../src/electron/gui-smoke-conversation-checks.js';
@@ -45,6 +59,7 @@ test('Prompt Inspection is an explicit one-run option with a temporary read-only
   const smokeRole = smoke.match(/function createGuiSmokeRole\(\) \{[\s\S]*?\n\}/u)?.[0];
   assert.ok(smokeRole, 'GUI smoke role adapter exists');
   assert.match(smokeRole, /onPromptInspectionEvent/u);
+  assert.match(smokeRole, /onContextUsage\?\.\(/u, '合成ロールは未計測の入力容量を通知する');
   assert.match(smokeRole, /event_kind: 'role_input'/u);
   assert.match(smokeRole, /event_kind: 'completion_request'/u);
   assert.match(smoke, /__ataraxiaGuiSmokeSetChecked\('#prompt-inspection-enabled', true\);[\s\S]{0,180}submit\.click\(\)/u,
@@ -53,6 +68,8 @@ test('Prompt Inspection is an explicit one-run option with a temporary read-only
   assert.match(smoke, /promptInspectionEnabledForRun && promptInspectionResult\.passed/u);
   assert.match(smoke, /inspectionToggle\.click\(\)[\s\S]{0,300}submit\.click\(\)/u);
   assert.match(smoke, /if \(!promptInspection\.passed\) throw/u);
+  assert.match(smoke, /inputUsageDisclosureOperated[\s\S]*?__ataraxiaGuiSmokeOperationCoverage\?\./u,
+    '表示版の操作監査前に入力容量の開閉を確認する');
   assert.match(smoke, /promptInspectionOperation:\s*conversationResult\.promptInspectionOperation === true/u,
     'Prompt InspectionをWindows GUI smokeの必須gateへ集計してください');
 });

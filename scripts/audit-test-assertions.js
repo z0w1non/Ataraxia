@@ -92,20 +92,94 @@ export function groupSameFileAssertionCandidates(entries) {
   return [...groups.values()].filter((locations) => locations.length > 1);
 }
 
+// 単純な includes とリテラル正規表現の表記差を候補にする。変数の状態は別途照合する。
+export function groupEquivalentAssertionForms(source) {
+  const groups = new Map();
+  let scope = null;
+  const includes = /^assert\.(ok|equal|strictEqual)\(\s*(!?)(\w+)\.includes\(\s*(['"])([A-Za-z0-9_-]+)\4\s*\)\s*(?:,\s*(true|false))?\s*(?:,\s*(?:'[^'\\]*'|"[^"\\]*"))?\s*\);$/u;
+  const match = /^assert\.(match|doesNotMatch)\(\s*(\w+)\s*,\s*\/([A-Za-z0-9_-]+)\/u?\s*(?:,\s*(?:'[^'\\]*'|"[^"\\]*"))?\s*\);$/u;
+  for (const [index, raw] of source.split(/\r?\n/u).entries()) {
+    const line = raw.trim();
+    if (/^\}/u.test(raw)) scope = null;
+    if (/^test\(/u.test(raw)) scope = index;
+    if (scope === null) continue;
+    let subject, literal, expected, form;
+    const inc = line.match(includes);
+    const regex = line.match(match);
+    if (inc) {
+      if (inc[1] === 'ok' ? inc[6] !== undefined : inc[6] === undefined || inc[2]) continue;
+      [, form, , subject, , literal] = inc;
+      expected = inc[1] === 'ok' ? !inc[2] : inc[6] === 'true';
+      form += inc[2] ? ':negated' : '';
+    } else if (regex) {
+      [, form, subject, literal] = regex;
+      expected = form === 'match';
+    } else continue;
+    if (!sourceIdentifier.test(subject)) continue;
+    const key = JSON.stringify([scope, subject, literal, expected]);
+    const group = groups.get(key) ?? { subject, literal, expected, lines: [], forms: new Set() };
+    group.lines.push(index + 1);
+    group.forms.add(form);
+    groups.set(key, group);
+  }
+  return [...groups.values()].filter(({ forms }) => forms.size > 1)
+    .map(({ forms, ...group }) => ({ ...group, forms: [...forms] }));
+}
+
+// 最上位の単純な test 宣言だけに所属名を付ける。判別できない場合は空にする。
+export function assertionTestNames(source) {
+  let current = null;
+  return source.split(/\r?\n/u).map((line) => {
+    if (/^\}/u.test(line)) current = null;
+    const declaration = line.match(/^test\(\s*(['"])([^'"]+)\1\s*,/u);
+    if (declaration) current = declaration[2];
+    else if (/^test\(/u.test(line)) current = null;
+    return current;
+  });
+}
+
+// 同じ表記でも別テストの入力や状態は異なるため、宣言位置で候補を分ける。
+export function partitionAssertionCandidateScopes(groups, sources) {
+  const scopes = new Map();
+  for (const [file, source] of sources) {
+    let current = null;
+    scopes.set(file, source.split(/\r?\n/u).map((line, index) => {
+      if (/^\}/u.test(line)) current = null;
+      if (/^test\(\s*(['"])([^'"]+)\1\s*,/u.test(line)) current = index + 1;
+      else if (/^test\(/u.test(line)) current = null;
+      return current;
+    }));
+  }
+  const counts = { same_test: 0, cross_test: 0, unknown: 0 };
+  for (const group of groups) {
+    const locations = group.map(({ file, line }) => scopes.get(file)?.[line - 1] ?? null);
+    const kind = locations.some((line) => line === null) ? 'unknown'
+      : new Set(locations).size === 1 && new Set(group.map(({ file }) => file)).size === 1 ? 'same_test' : 'cross_test';
+    counts[kind]++;
+  }
+  return counts;
+}
+
 async function scan(directory) {
   const entries = await readdir(path.join(root, directory), { withFileTypes: true });
-  const result = { single: [], multiline: [], repeatedFlow: [] };
+  const result = { single: [], multiline: [], repeatedFlow: [], equivalentForms: [], sources: new Map() };
   for (const entry of entries) {
     const file = directory + '/' + entry.name;
     if (entry.isDirectory()) {
       const nested = await scan(file);
       result.single.push(...nested.single); result.multiline.push(...nested.multiline); result.repeatedFlow.push(...nested.repeatedFlow);
+      result.equivalentForms.push(...nested.equivalentForms);
+      for (const [name, source] of nested.sources) result.sources.set(name, source);
     }
     else if (entry.isFile() && file.endsWith('.test.js')) {
       const source = await readFile(path.join(root, file), 'utf8');
-      result.single.push(...inventorySourceAssertions(file, source));
-      result.multiline.push(...inventoryMultilineSourceAssertions(file, source));
+      const single = inventorySourceAssertions(file, source);
+      const multiline = inventoryMultilineSourceAssertions(file, source);
+      result.single.push(...single);
+      result.multiline.push(...multiline);
+      if (groupSameFileAssertionCandidates([...single, ...multiline]).length) result.sources.set(file, source);
       result.repeatedFlow.push(...inventoryRepeatedFlowFragments(file, source));
+      result.equivalentForms.push(...groupEquivalentAssertionForms(source).map((group) => ({ file, ...group })));
     }
   }
   return result;
@@ -132,11 +206,15 @@ export async function reviewAssertionFile(file, { offset = 0, limit = 40, read }
   const multiline = inventoryMultilineSourceAssertions(file, source);
   const entries = [...single, ...multiline].sort((a, b) => a.line - b.line);
   const groups = groupSameFileAssertionCandidates(entries);
+  const testNames = assertionTestNames(source);
   const page = entries.slice(offset, offset + limit).map(({ line, kind, assertion, complete = true }) => ({
-    line, kind, complete, assertion: assertion.slice(0, 1024), truncated: assertion.length > 1024,
+    line, kind, complete, test_name: testNames[line - 1] ?? null,
+    assertion: assertion.slice(0, 1024), truncated: assertion.length > 1024,
   }));
   const next = offset + page.length;
   return { file, total: entries.length, next_offset: next < entries.length ? next : null, entries: page,
+    equivalent_form_groups: groupEquivalentAssertionForms(source),
+    same_file_scope_counts: partitionAssertionCandidateScopes(groups, new Map([[file, source]])),
     same_file_groups: groups.slice(0, 200), omitted_groups: Math.max(0, groups.length - 200) };
 }
 
@@ -161,7 +239,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   if (options.file) {
     process.stdout.write(JSON.stringify(await reviewAssertionFile(options.file, options)) + '\n');
   } else {
-  const { single: entries, multiline, repeatedFlow } = await scan('tests-node');
+    const { single: entries, multiline, repeatedFlow, equivalentForms, sources } = await scan('tests-node');
   const counts = {};
   const groups = new Map();
   for (const entry of entries) {
@@ -180,8 +258,10 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   process.stdout.write(JSON.stringify({ candidates: entries.length, counts, duplicate_groups: duplicates.length,
     multiline: { candidates: multiline.length, counts: multilineCounts, incomplete: multiline.filter((entry) => !entry.complete).length,
       duplicate_groups: multilineGroups.length }, same_file_duplicate_groups: sameFileGroups.length,
-    repeated_flow_candidates: repeatedFlow.length,
-    review_required: true, ...(options.details ? { repeated_flow_locations: repeatedFlow.slice(0, 50), duplicate_locations: duplicates.slice(0, 50),
+    repeated_flow_candidates: repeatedFlow.length, equivalent_form_candidates: equivalentForms.length,
+    same_file_scope_counts: partitionAssertionCandidateScopes(sameFileGroups, sources),
+    review_required: true, ...(options.details ? { equivalent_form_locations: equivalentForms.slice(0, 50),
+      repeated_flow_locations: repeatedFlow.slice(0, 50), duplicate_locations: duplicates.slice(0, 50),
       multiline_duplicate_locations: multilineGroups.slice(0, 50), same_file_duplicate_locations: sameFileGroups.slice(0, 50),
       multiline_locations: multiline.slice(0, 50).map(({ file, line, kind, complete }) => ({ file, line, kind, complete })) } : {}) }) + '\n');
   }

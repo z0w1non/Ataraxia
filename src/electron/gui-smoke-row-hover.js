@@ -35,7 +35,7 @@ export function assessRowHoverEvidence(evidence) {
 }
 
 // Chromium の入力イベントを受けた実際の DOM と描画状態を読み取る。
-async function readRowHoverState({ kind, projectName, sessionId, prepare }) {
+export async function readRowHoverState({ kind, projectName, sessionId, prepare }) {
   const project = [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((element) => element.dataset.projectName === projectName);
   const target = kind === 'project' ? project?.querySelector('[data-project-accordion]')
@@ -48,8 +48,30 @@ async function readRowHoverState({ kind, projectName, sessionId, prepare }) {
   if (prepare) {
     if (project.contains(document.activeElement)) document.activeElement.blur();
     window.__ataraxiaRowHoverFocus = document.activeElement;
-    target.scrollIntoView({ block: 'center', inline: 'nearest' });
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const ready = () => {
+      const bounds = target.getBoundingClientRect();
+      if (!(bounds.width > 0 && bounds.height > 0 && bounds.left >= 0 && bounds.top >= 0
+          && bounds.right <= innerWidth && bounds.bottom <= innerHeight)) return false;
+      const hit = document.elementFromPoint(Math.round(bounds.left + bounds.width / 2),
+        Math.round(bounds.top + bounds.height / 2));
+      return hit === target || target.contains(hit);
+    };
+    // 既に操作可能な行ではスクロールと描画待機を省く。
+    if (!ready()) {
+      target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      await new Promise((resolve, reject) => {
+        let frame;
+        const deadline = setTimeout(() => {
+          cancelAnimationFrame(frame);
+          reject(new Error('行ホバー対象の表示待機が期限を超えました。'));
+        }, 3000);
+        const check = () => {
+          if (ready()) { clearTimeout(deadline); resolve(); }
+          else frame = requestAnimationFrame(check);
+        };
+        frame = requestAnimationFrame(check);
+      });
+    }
   }
   const rect = target.getBoundingClientRect();
   const x = Math.round(rect.left + rect.width / 2);
@@ -71,6 +93,48 @@ async function readRowHoverState({ kind, projectName, sessionId, prepare }) {
 
 const transparent = (color) => color === 'transparent' || color === 'rgba(0, 0, 0, 0)';
 const hidden = (state) => Boolean(state && !state.hovered && state.actionOpacity === 0 && state.actionPointer === 'none');
+
+export function assessSelectedRowEvidence(evidence) {
+  const valid = (row) => row?.selected === true && typeof row.background === 'string' && !transparent(row.background)
+    && transparent(row.childBackground) && row.owner && row.action
+    && ['left', 'right', 'top', 'bottom'].every((key) => Number.isFinite(row.owner[key]) && Number.isFinite(row.action[key]))
+    && row.owner.right > row.owner.left && row.owner.bottom > row.owner.top
+    && row.action.left >= row.owner.left - 1 && row.action.right <= row.owner.right + 1
+    && row.action.right >= row.owner.right - 12 && row.action.right > row.action.left
+    && row.action.top >= row.owner.top - 1 && row.action.bottom <= row.owner.bottom + 1
+    && row.action.bottom > row.action.top;
+  return Boolean(valid(evidence?.project) && valid(evidence?.recent));
+}
+
+export function assessSelectedRecentHover(row) {
+  return assessSelectedRowEvidence({ project: row, recent: row }) && row.hovered === true && row.actionHit === true;
+}
+
+// 選択済みの共有行について、操作領域を含む実際の背景と矩形を取得する。
+export function readSelectedRowEvidence(projectName, sessionId) {
+  const project = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+    .find((row) => row.dataset.projectName === projectName);
+  const selected = [...(project?.querySelectorAll('[data-session-select]') ?? [])]
+    .find((button) => button.dataset.sessionId === sessionId);
+  const recent = [...document.querySelectorAll('#recent-session-list [data-recent-session-select]')]
+    .find((button) => button.dataset.recentSessionSelect === sessionId && button.dataset.projectName === projectName);
+  const read = (button) => {
+    const owner = button?.closest('.session-row');
+    const action = owner?.querySelector('[data-session-actions-trigger]');
+    if (!owner || !action || !button) return null;
+    const rect = (element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return { left, right, top, bottom };
+    };
+    const actionRect = rect(action);
+    const point = { x: Math.round((actionRect.left + actionRect.right) / 2), y: Math.round((actionRect.top + actionRect.bottom) / 2) };
+    const hit = document.elementFromPoint(point.x, point.y);
+    return { selected: button.getAttribute('aria-pressed') === 'true', background: getComputedStyle(owner).backgroundColor,
+      childBackground: getComputedStyle(button).backgroundColor, owner: rect(owner), action: actionRect,
+      hovered: owner.matches(':hover'), actionHit: hit === action || action.contains(hit), point };
+  };
+  return { project: read(selected), recent: read(recent) };
+}
 
 export function summarizeRowHoverSamples(kind, { before, during, after } = {}) {
   return { baselineHidden: hidden(before), hovered: Boolean(during?.hovered && during.hit && during.documentFocused),

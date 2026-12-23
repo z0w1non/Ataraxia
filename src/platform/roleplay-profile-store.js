@@ -3,7 +3,8 @@ import { readPngMetadata, writePngMetadata } from './png-metadata.js';
 
 const emptyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 
-export function createRoleplayProfileStore({ directory, fileSystem, pathApi, createId }) {
+export function createRoleplayProfileStore({ directory, fileSystem, writeBytesAtomically, pathApi, createId }) {
+  if (typeof writeBytesAtomically !== 'function') throw new TypeError('Atomic profile writer is required.');
   const folder = (kind) => {
     if (!['persona', 'character'].includes(kind)) throw new TypeError('Invalid profile kind.');
     return pathApi.join(directory, kind === 'persona' ? 'personas' : 'characters');
@@ -54,17 +55,11 @@ export function createRoleplayProfileStore({ directory, fileSystem, pathApi, cre
       const source = target + '.source.png';
       if (sourcePng) {
         const validated = writePngMetadata(sourcePng, profile);
-        const temporarySource = source + '.' + createId() + '.tmp';
-        await fileSystem.writeFile(temporarySource, validated, { flag: 'wx' });
-        try { await fileSystem.rename(temporarySource, source); }
-        finally { await fileSystem.unlink(temporarySource).catch((error) => { if (error.code !== 'ENOENT') throw error; }); }
+        await writeBytesAtomically(source, validated);
       }
       if (!existing) await fileSystem.writeFile(target, bytes, { flag: 'wx' });
       else {
-        const temporary = target + '.' + createId() + '.tmp';
-        await fileSystem.writeFile(temporary, bytes, { flag: 'wx' });
-        try { await fileSystem.rename(temporary, target); }
-        finally { await fileSystem.unlink(temporary).catch((error) => { if (error.code !== 'ENOENT') throw error; }); }
+        await writeBytesAtomically(target, bytes);
       }
       if (iconPng !== undefined && !sourcePng) await fileSystem.unlink(source).catch((error) => { if (error.code !== 'ENOENT') throw error; });
       return profile;

@@ -1,7 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createGuiSmokeConsoleSummary, createGuiSmokeSummary } from './gui-smoke-report.js';
 import { assessWindowsStandardUserToken, extractWindowsStandardUserToken } from './windows-standard-user-attestation.js';
+
+const englishUi = JSON.parse(readFileSync(new URL('../../locales/en.json', import.meta.url), 'utf8').replace(/^\uFEFF/u, ''));
+const staticEnglishUi = JSON.parse(readFileSync(new URL('../../locales/electron-ui-static-en.json', import.meta.url), 'utf8').replace(/^\uFEFF/u, ''));
+const localeExpected = { ...englishUi, sessionFlagStatuses: [
+  'セッションを固定しました。', 'セッションの固定を解除しました。', 'セッションを未読にしました。',
+  'セッションを既読にしました。', 'セッションをアーカイブしました。', 'セッションを復元しました。',
+].map((key) => staticEnglishUi[key]) };
+
+test('GUI英語集計は変更された翻訳期待値に追従し欠測を拒否する', () => {
+  const summarize = (expected) => createGuiSmokeSummary({ englishLocaleSmoke: {
+    classificationSaveStatus: 'Changed translation',
+    localeExpected: expected,
+  } }).englishLocale.sessionClassification.statusSaved;
+  assert.equal(summarize({ gui_session_state_saved: 'Changed translation' }), true);
+  assert.equal(summarize({ gui_session_state_saved: 'Previous translation' }), false);
+  assert.equal(summarize({}), false);
+});
 
 test('共有ホバー監査の欠落画面は成功報告に含めない', () => {
   assert.equal(createGuiSmokeSummary({ sharedHoverLayouts: {} }).sharedHoverLayouts, false);
@@ -670,10 +688,12 @@ test('GUI smoke summary reports computed contrast samples without UI text conten
 
 test('GUI smoke summary retains English Session classification outcomes without exposing Session text', () => {
   const summary = createGuiSmokeSummary({ result: 'pass', englishLocaleSmoke: { passed: true, language: 'en', noMatch: true,
+    localeExpected,
     operationCoverage: { controlCount: 2, historicalElementReferenceCount: 3, detachedControlCount: 1,
       unverifiedCurrentControlCount: 0, operatedControlCount: 2, unoperatedControlCount: 0,
       visibleEnabledControlCount: 2, operatedVisibleEnabledControlCount: 2,
       unoperatedVisibleEnabledControlCount: 0, hiddenOrDetachedControlCount: 0,
+      unverifiedVisibleEnabledControlCount: 0, allVisibleEnabledControlsVerified: true,
       inspectedControlCount: 0, inspectedControlIds: [],
       allVisibleEnabledControlsOperated: true,
       controls: [
@@ -710,6 +730,7 @@ test('GUI smoke summary retains English Session classification outcomes without 
     mcpPromptBrowser: { opened: true, dialogLabelsEnglish: true, listed: true, externalLabelPreserved: true,
       schemaReadOnly: true, read: true, previewReadOnly: true, initialFocusClose: true, closeReturnedFocus: true },
     agentProfileImportedStatus: 'Imported 1 work profiles. They will not apply until selected in a session.',
+    agentProfileImportedExpected: 'Imported 1 work profiles. They will not apply until selected in a session.',
     agentProfileImported: true,
     englishProjectProfileMenuOperations: { labelsLocalized: true, selectionSaved: true,
       selectionPersisted: true, restoredThroughMenu: true, restored: true },
@@ -723,6 +744,7 @@ test('GUI smoke summary retains English Session classification outcomes without 
       unverifiedCurrentControlCount: 0, operatedControlCount: 2, unoperatedControlCount: 0,
       visibleEnabledControlCount: 2, operatedVisibleEnabledControlCount: 2,
       unoperatedVisibleEnabledControlCount: 0, hiddenOrDetachedControlCount: 0,
+      unverifiedVisibleEnabledControlCount: 0, allVisibleEnabledControlsVerified: true,
       inspectedControlCount: 0, inspectedControlIds: [],
       allVisibleEnabledControlsOperated: true,
       unoperatedControls: [],

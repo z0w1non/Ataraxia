@@ -6,13 +6,14 @@ import { inspectDisplaySettings } from '../../src/electron/gui-smoke-display-set
 test('表示設定の変更と復元は実コントロールのイベントを経由し保存値と描画値を照合する', async () => {
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
-  const state = { fontScalePercent: 100, conversationWidthPercent: 100, reduceMotion: false, autoScroll: true };
+  const state = { fontScalePercent: 100, conversationWidthPercent: 100, roleplayIconSize: 32, reduceMotion: false, autoScroll: true };
   const properties = new Map();
   const list = { style: { fontSize: '14px', getPropertyValue: (key) => properties.get(key) } };
   const controls = new Map();
   const events = [];
   for (const [id, key, checkbox] of [
     ['gui-font-scale', 'fontScalePercent', false], ['gui-conversation-width', 'conversationWidthPercent', false],
+    ['gui-roleplay-icon-size', 'roleplayIconSize', false],
     ['gui-reduce-motion', 'reduceMotion', true], ['gui-auto-scroll', 'autoScroll', true],
   ]) {
     const control = { value: String(state[key]), checked: state[key], dispatchEvent(event) {
@@ -22,11 +23,14 @@ test('表示設定の変更と復元は実コントロールのイベントを�
       list.style.fontSize = `${Math.round(state.fontScalePercent * 0.14 * 10) / 10}px`;
       properties.set('--conversation-panel-width', `${state.conversationWidthPercent}%`);
       properties.set('--conversation-panel-max-width', `${72 * state.conversationWidthPercent / 100}ch`);
+      properties.set('--roleplay-icon-size', `${state.roleplayIconSize}px`);
+      controls.get('#gui-roleplay-icon-size-value').value = `${state.roleplayIconSize} px`;
       globalThis.document.documentElement.dataset.reduceMotion = String(state.reduceMotion);
     } };
     controls.set(`#${id}`, control);
   }
   controls.set('#conversation-entries', list);
+  controls.set('#gui-roleplay-icon-size-value', { value: '32 px' });
   controls.set('#settings-panel', { hidden: false });
   controls.set('#settings-tab-display', { click() {} });
   try {
@@ -35,7 +39,8 @@ test('表示設定の変更と復元は実コントロールのイベントを�
     const result = await inspectDisplaySettings();
     assert.equal(result.changedAndRendered, true);
     assert.equal(result.restoredAndRendered, true);
-    assert.deepEqual(state, { fontScalePercent: 100, conversationWidthPercent: 100, reduceMotion: false, autoScroll: true });
+    assert.deepEqual(state, { fontScalePercent: 100, conversationWidthPercent: 100, roleplayIconSize: 32, reduceMotion: false, autoScroll: true });
+    assert.ok(events.some(([id, type]) => id === 'gui-roleplay-icon-size' && type === 'change'));
     assert.ok(events.some(([id, type]) => id === 'gui-conversation-width' && type === 'change'));
   } finally {
     globalThis.document = originalDocument;

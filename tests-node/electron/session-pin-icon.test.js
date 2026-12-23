@@ -11,5 +11,5 @@ test('セッション固定操作は固定状態に応じた専用SVGを使用�
     assert.match(svg, /<svg[^>]*viewBox=/u);
     assert.ok(css.includes(`button[data-icon="${icon}"]::before { mask-image: url("../../assets/ui-icons/${icon}.svg")`));
   }
-  assert.match(ui, /flagButton\.textContent = label/u, 'メニューでは操作名も確認できる');
+  assert.match(ui, /translate\(label\), \{ 'data-session-flag': flag/u, 'メニューでは操作名も確認できる');
 });

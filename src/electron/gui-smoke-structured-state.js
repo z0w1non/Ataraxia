@@ -1,0 +1,82 @@
+export async function inspectStructuredStateSmoke(project, session) {
+  const wait = async (predicate) => {
+    const deadline = Date.now() + 5000;
+    do {
+      const value = predicate();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } while (Date.now() < deadline);
+    throw new Error('Structured state GUI condition timed out.');
+  };
+  const api = window.ataraxia.structuredState;
+  const original = await api.catalog();
+  const definitions = [
+    { id: 'progress', name: '作業進捗', description: '合成検証', schema: { type: 'integer', minimum: 0, maximum: 100 }, initial_value: 0 },
+    { id: 'affinity', name: '関係', description: '合成検証', schema: { type: 'string', maxLength: 20 }, initial_value: 'neutral' },
+  ];
+  const toggle = document.querySelector('#settings-view-toggle');
+  const projects = [];
+  let saved;
+  let character;
+  try {
+    if (document.querySelector('#settings-panel').hidden) toggle.click();
+    document.querySelector('#settings-tab-structured-state').click();
+    document.querySelector('#structured-state-manage').click();
+    const catalogDialog = await wait(() => document.querySelector('[data-structured-state-dialog="catalog"][open]'));
+    catalogDialog.querySelector('textarea').value = JSON.stringify({ schema_version: 1, definitions });
+    catalogDialog.querySelector('.dialog-actions button:last-child').click();
+    await wait(() => !catalogDialog.isConnected);
+    saved = await api.catalog();
+    const catalogSaved = saved.definitions.length === 2;
+    document.querySelector('#settings-close').click();
+    const row = [...document.querySelectorAll('#project-list [data-session-select]')]
+      .find((node) => node.dataset.sessionId === session)?.closest('li');
+    row.querySelector('[data-session-actions-trigger]').click();
+    const action = await wait(() => row.querySelector('[data-session-structured-state]'));
+    action.click();
+    const sessionDialog = await wait(() => document.querySelector('[data-structured-state-dialog="session"][open]'));
+    const check = sessionDialog.querySelector('[data-structured-state-id="affinity"]');
+    check.click();
+    sessionDialog.querySelector('textarea').value = JSON.stringify({ affinity: 'friendly' });
+    sessionDialog.querySelector('.dialog-actions button:last-child').click();
+    await wait(() => !sessionDialog.isConnected);
+    const selected = await api.get(project, session);
+    const guiSaved = selected.state.selected_ids.includes('affinity') && selected.state.values.affinity === 'friendly';
+    await api.configure(project, session, [], {}, selected.state.revision);
+    const suffix = String(Date.now()).slice(-8);
+    const names = ['StateA' + suffix, 'StateB' + suffix];
+    for (const name of names) { await window.ataraxia.projects.create(name); projects.push(name); }
+    const first = await window.ataraxia.sessions.create(names[0], '進捗');
+    const second = await window.ataraxia.sessions.create(names[0], '別セッション');
+    const third = await window.ataraxia.sessions.create(names[1], 'ロールプレイ');
+    await api.configure(names[0], first.id, ['progress'], {}, 0);
+    await api.configure(names[0], second.id, ['progress', 'affinity'], { affinity: 'friendly' }, 0);
+    await api.configure(names[1], third.id, ['affinity'], {}, 0);
+    character = await window.ataraxia.roleplay.save({ kind: 'character', name: '合成キャラクター',
+      description: '合成検証' });
+    await window.ataraxia.roleplay.setSession(names[1], third.id, { character: character.id });
+    const firstState = await api.get(names[0], first.id);
+    let rejected = false;
+    try { await api.configure(names[0], first.id, ['progress'], { progress: 101 }, firstState.state.revision); }
+    catch { rejected = true; }
+    const afterReject = await api.get(names[0], first.id);
+    const workflow = await window.ataraxia.conversation.runWorkflow(names[0], first.id, '合成進捗を更新');
+    const after = await api.get(names[0], first.id);
+    const nextWorkflow = await window.ataraxia.conversation.runWorkflow(names[0], first.id, '次の合成進捗を更新');
+    const roleplay = await window.ataraxia.conversation.runWorkflow(names[1], third.id, '合成関係を更新');
+    const next = await api.get(names[0], first.id);
+    const other = await api.get(names[0], second.id);
+    const cross = await api.get(names[1], third.id);
+    return { catalogSaved, guiSaved, rejectedUnchanged: rejected && JSON.stringify(afterReject.state) === JSON.stringify(firstState.state),
+      workflowApplied: workflow.structured_state_update === 'applied' && after.state.values.progress === 42,
+      nextExecutionObserved: nextWorkflow.structured_state_update === 'applied' && next.state.values.progress === 43,
+      roleplayApplied: roleplay.structured_state_update === 'applied' && cross.state.values.affinity === 'friendly',
+      isolated: other.state.values.progress === 0 && other.state.values.affinity === 'friendly'
+        && !Object.hasOwn(cross.state.values, 'progress') };
+  } finally {
+    for (const name of projects) await window.ataraxia.projects.delete(name);
+    if (character) await window.ataraxia.roleplay.remove(character.kind, character.id);
+    if (saved) await api.saveCatalog(original, saved);
+    if (!document.querySelector('#settings-panel').hidden) document.querySelector('#settings-close').click();
+  }
+}

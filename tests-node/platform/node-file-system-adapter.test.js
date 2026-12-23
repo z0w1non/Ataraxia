@@ -6,6 +6,59 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, readdir, rm, writeFile } fro
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { createNodeFileSystemAdapter } from '../../src/platform/node-file-system-adapter.js';
+import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
+import { fileURLToPath } from 'node:url';
+
+test('Windowsの長いプロジェクト改名は両方のパスを名前空間形式にする', async () => {
+  const root = 'C:\\synthetic\\' + 'a'.repeat(250);
+  const source = path.win32.join(root, 'old');
+  const target = path.win32.join(root, 'new');
+  const calls = [];
+  const adapter = createNodeFileSystemAdapter({ platform: 'win32', pathApi: path.win32,
+    inspectDirectory: async (file) => {
+      if (file === target) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { isDirectory: () => true, isSymbolicLink: () => false };
+    },
+    readDirectory: async () => [],
+    renameDirectory: async (...paths) => calls.push(paths),
+  });
+  await adapter.renameProjectDirectory(root, source, target);
+  assert.deepEqual(calls, [[path.win32.toNamespacedPath(source), path.win32.toNamespacedPath(target)]]);
+});
+
+test('合成GUI領域の長いプロジェクトパスを改名できる', async () => {
+  const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const isolated = createTestUserDataEnvironment(repository);
+  try {
+    const projectRoot = path.join(isolated.root, 'temp', `ataraxia-electron-smoke-${randomUUID().replaceAll('-', '')}`, 'user-data', 'projects');
+    const source = path.join(projectRoot, 'Smoke-12345678');
+    const target = path.join(projectRoot, 'Smoke-12345678-Renamed'.padEnd(64, 'W'));
+    const session = path.join(source, 'sessions', 'session-12345678901234567890123456789012', 'workspace');
+    await mkdir(session, { recursive: true });
+    await writeFile(path.join(session, 'synthetic.txt'), 'synthetic', { flag: 'wx' });
+    await createNodeFileSystemAdapter().renameProjectDirectory(projectRoot, source, target);
+    assert.equal(await readFile(path.join(target, 'sessions', 'session-12345678901234567890123456789012', 'workspace', 'synthetic.txt'), 'utf8'), 'synthetic');
+  } finally { isolated.cleanup(); }
+});
+
+test('Windowsの一時的な置換拒否後もバイト書込みを安全に完了する', async () => {
+  let attempts = 0;
+  const adapter = createNodeFileSystemAdapter({
+    platform: 'win32', pathApi: path.win32,
+    mkdirDirectory: async () => {},
+    inspectDirectory: async (file) => {
+      if (file.endsWith('target.png')) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { isDirectory: () => true, isSymbolicLink: () => false };
+    },
+    openFile: async () => ({ writeFile: async () => {}, sync: async () => {}, close: async () => {} }),
+    renameFile: async () => {
+      if (++attempts < 3) throw Object.assign(new Error('busy'), { code: 'EPERM' });
+    },
+    removeFile: async () => { throw new Error('successful replacement must not remove files'); },
+  });
+  await adapter.writeBytesAtomically('C:\\synthetic\\target.png', Buffer.from('synthetic'));
+  assert.equal(attempts, 3);
+});
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { createConversationImportFileReader } from '../../src/platform/conversation-import-file-reader.js';
 import { createWorkspaceMediaFilePort } from '../../src/platform/workspace-media-file-port.js';
@@ -363,6 +416,132 @@ test('project rename requires a quiescent source and an unused direct-child dest
   await adapter.renameProjectDirectory(root, source, target);
   assert.deepEqual(calls, [[source, target]]);
 });
+
+test('Windowsのプロジェクト名変更は一時的な共有違反だけを再試行する', async () => {
+  const root = path.resolve('synthetic', 'projects');
+  const source = path.join(root, 'Alpha');
+  const target = path.join(root, 'Beta');
+  for (const [platform, code, expectedAttempts] of [['win32', 'EPERM', 2], ['win32', 'EBUSY', 2],
+    ['win32', 'EACCES', 1], ['linux', 'EPERM', 1]]) {
+    let attempts = 0;
+    const adapter = createNodeFileSystemAdapter({ platform, pathApi: path.win32,
+      inspectDirectory: async (location) => {
+        if (location === target) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+        return { isDirectory: () => true, isSymbolicLink: () => false };
+      },
+      readDirectory: async () => [],
+      renameDirectory: async (from, to) => {
+        assert.deepEqual([from, to], [source, target]);
+        if (++attempts === 1) throw Object.assign(new Error('sharing violation'), { code });
+      },
+    });
+    if (expectedAttempts === 2) await adapter.renameProjectDirectory(root, source, target);
+    else await assert.rejects(adapter.renameProjectDirectory(root, source, target), { code });
+    assert.equal(attempts, expectedAttempts);
+  }
+});
+
+test('Windowsの短い親パスは子がない場合に通常形式で改名する', async () => {
+  const root = path.resolve('synthetic', 'projects');
+  const source = path.join(root, 'Alpha');
+  const target = path.join(root, 'Beta');
+  const calls = [];
+  const adapter = createNodeFileSystemAdapter({ platform: 'win32', pathApi: path.win32,
+    inspectDirectory: async (location) => {
+      if (location === target) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { isDirectory: () => true, isSymbolicLink: () => false };
+    }, readDirectory: async () => [], renameDirectory: async (...args) => calls.push(args) });
+  await adapter.renameProjectDirectory(root, source, target);
+  assert.deepEqual(calls, [[source, target]]);
+});
+
+test('Windowsの改名先に長い子パスがある場合は名前空間形式を使う', async () => {
+  const root = path.win32.resolve('synthetic', 'projects');
+  const source = path.win32.join(root, 'Alpha');
+  const target = path.win32.join(root, 'Beta');
+  const name = 'x'.repeat(230);
+  const calls = [];
+  const adapter = createNodeFileSystemAdapter({ platform: 'win32', pathApi: path.win32,
+    inspectDirectory: async (location) => {
+      if (location === target) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { isDirectory: () => location !== path.win32.join(source, name), isSymbolicLink: () => false, isFile: () => true };
+    }, readDirectory: async () => [{ name }], renameDirectory: async (...args) => calls.push(args) });
+  await adapter.renameProjectDirectory(root, source, target);
+  assert.deepEqual(calls, [[path.win32.toNamespacedPath(source), path.win32.toNamespacedPath(target)]]);
+});
+
+test('Windowsの短い名前への改名でも移動元の子パスが長ければ名前空間形式を使う', async () => {
+  const root = path.win32.resolve('synthetic', 'projects');
+  const source = path.win32.join(root, 'W'.repeat(64));
+  const target = path.win32.join(root, 'Short');
+  const name = 'x'.repeat(248 - target.length - 10);
+  const calls = [];
+  const adapter = createNodeFileSystemAdapter({ platform: 'win32', pathApi: path.win32,
+    inspectDirectory: async (location) => {
+      if (location === target) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { isDirectory: () => location !== path.win32.join(source, name), isSymbolicLink: () => false, isFile: () => true };
+    }, readDirectory: async () => [{ name }], renameDirectory: async (...args) => calls.push(args) });
+  assert.ok(target.length + 1 + name.length < 248);
+  assert.ok(source.length + 1 + name.length >= 248);
+  await adapter.renameProjectDirectory(root, source, target);
+  assert.deepEqual(calls, [[path.win32.toNamespacedPath(source), path.win32.toNamespacedPath(target)]]);
+});
+
+test('Windowsの名前空間形式で共有違反なら短い親パスの通常形式を再検証する', async () => {
+  const root = path.win32.resolve('synthetic', 'projects');
+  const source = path.win32.join(root, 'Alpha'), target = path.win32.join(root, 'Beta');
+  const name = 'x'.repeat(230);
+  const calls = [];
+  const adapter = createNodeFileSystemAdapter({ platform: 'win32', pathApi: path.win32,
+    inspectDirectory: async (location) => {
+      if (location === target) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { isDirectory: () => location !== path.win32.join(source, name), isSymbolicLink: () => false, isFile: () => true };
+    }, readDirectory: async () => [{ name }], renameDirectory: async (...args) => {
+      calls.push(args);
+      if (args[0].startsWith('\\\\?\\')) throw Object.assign(new Error('sharing'), { code: 'EPERM' });
+    } });
+  await adapter.renameProjectDirectory(root, source, target);
+  assert.deepEqual(calls, [[path.win32.toNamespacedPath(source), path.win32.toNamespacedPath(target)], [source, target]]);
+});
+
+test('改名失敗は対象パスの最大長だけを診断へ添える', async () => {
+  const root = path.win32.resolve('synthetic', 'projects');
+  const source = path.win32.join(root, 'Alpha');
+  const target = path.win32.join(root, 'Beta');
+  const adapter = createNodeFileSystemAdapter({ platform: 'win32', pathApi: path.win32,
+    inspectDirectory: async (location) => {
+      if (location === target) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { isDirectory: () => location !== path.win32.join(source, 'file.txt'), isSymbolicLink: () => false, isFile: () => true };
+    }, readDirectory: async () => [{ name: 'file.txt' }],
+    renameDirectory: async () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); } });
+  await assert.rejects(adapter.renameProjectDirectory(root, source, target), (error) =>
+    error.code === 'EACCES' && error.message.includes(`max=${path.win32.join(target, 'file.txt').length}`));
+});
+
+test('Windowsのプロジェクト名変更は事前走査の一時的な共有違反も再検証する', async () => {
+  const root = path.resolve('synthetic', 'projects');
+  const source = path.join(root, 'Alpha');
+  const target = path.join(root, 'Beta');
+  let scans = 0;
+  let renames = 0;
+  const adapter = createNodeFileSystemAdapter({ platform: 'win32', pathApi: path.win32,
+    inspectDirectory: async (location) => {
+      if (location === target) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { isDirectory: () => true, isSymbolicLink: () => false };
+    },
+    readDirectory: async () => {
+      if (++scans === 1) throw Object.assign(new Error('sharing violation'), { code: 'EPERM' });
+      return [];
+    },
+    renameDirectory: async (from, to) => {
+      assert.deepEqual([from, to], [source, target]); renames++;
+    },
+  });
+  await adapter.renameProjectDirectory(root, source, target);
+  assert.equal(scans, 2);
+  assert.equal(renames, 1);
+});
+
 
 test('reads UTF-8 BOM JSON and reports malformed JSON with a stable code', async () => {
   let contents = Buffer.from('\uFEFF{"core_workflow_enabled":true}', 'utf8');
@@ -732,24 +911,29 @@ test('renames a real project directory with settings and nested sessions intact'
   const tempRoot = await realpath(tmpdir());
   const directory = await mkdtemp(path.join(tempRoot, `ataraxia-project-rename-${ownerId}-`));
   const ownerMarker = path.join(directory, '.ataraxia-test-owner');
-  const source = path.join(directory, 'OldProject');
-  const target = path.join(directory, 'NewProject');
-  const sessionFile = path.join(source, 'sessions', 'session-example', 'session.json');
+  const projectRoot = path.join(directory, 'synthetic-user-data', 'projects');
+  const source = path.join(projectRoot, 'OldProject');
+  const target = path.join(projectRoot, 'NewProject'.padEnd(64, 'W'));
+  const sessionId = 'session-example-0123456789abcdef0123456789abcdef';
+  const sessionFile = path.join(source, 'sessions', sessionId, 'workspace', 'session.json');
+  const longRelativePath = path.join('sessions', sessionId, 'workspace', 'x'.repeat(90) + '.txt');
   try {
     await writeFile(ownerMarker, ownerId, { encoding: 'utf8', flag: 'wx' });
     await mkdir(path.dirname(sessionFile), { recursive: true });
     await writeFile(path.join(source, 'project.json'), '{"project_prompt":"keep"}', 'utf8');
     await writeFile(sessionFile, '{"artifact_type":"session","id":"session-example"}', 'utf8');
+    await writeFile(path.join(source, longRelativePath), 'synthetic long path', 'utf8');
     const adapter = createNodeFileSystemAdapter();
 
-    await adapter.renameDirectory(source, target);
+    await adapter.renameProjectDirectory(projectRoot, source, target);
+    assert.equal(await readFile(path.join(target, longRelativePath), 'utf8'), 'synthetic long path');
 
     assert.equal(await lstat(source).then(() => true, () => false), false);
     assert.deepEqual(await adapter.readJson(path.join(target, 'project.json')), { project_prompt: 'keep' });
-    assert.deepEqual(await adapter.readJson(path.join(target, 'sessions', 'session-example', 'session.json')),
+    assert.deepEqual(await adapter.readJson(path.join(target, 'sessions', sessionId, 'workspace', 'session.json')),
       { artifact_type: 'session', id: 'session-example' });
-    for (const candidate of [directory, target, path.join(target, 'sessions'), path.join(target, 'sessions', 'session-example'),
-      path.join(target, 'project.json'), path.join(target, 'sessions', 'session-example', 'session.json')]) {
+    for (const candidate of [directory, target, path.join(target, 'sessions'), path.join(target, 'sessions', sessionId),
+      path.join(target, 'project.json'), path.join(target, 'sessions', sessionId, 'workspace', 'session.json')]) {
       assert.equal((await lstat(candidate)).isSymbolicLink(), false);
     }
   } finally {

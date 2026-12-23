@@ -29,6 +29,11 @@ test('合成評価は通常調査の検査数と予算内の未確認を記録�
   assert.ok(result.budgeted_checks <= result.baseline_checks);
   assert.ok(result.truncated_cases > 0);
   assert.equal(result.incorrect_conclusions, 0);
+  assert.equal(result.baseline_incorrect_conclusions, 0);
+  assert.equal(result.paired.equal + result.paired.changed, result.case_count);
+  assert.ok(result.paired.changed > 0);
+  assert.ok(result.timing.baseline_ms >= 0 && result.timing.budgeted_ms >= 0);
+  assert.equal(result.measured_model_tokens, null);
 });
 
 test('予算超過と矛盾する観測から結論を確定しない', () => {
@@ -40,4 +45,14 @@ test('予算超過と矛盾する観測から結論を確定しない', () => {
   assert.equal(limited.truncated, true);
   assert.equal(limited.hypotheses[0].status, 'unconfirmed');
   assert.equal(limited.hypotheses[1].status, 'unconfirmed');
+});
+
+test('比較時間は両方式を測定し時計の欠測をゼロにしない', () => {
+  let tick = 0;
+  assert.deepEqual(evaluateHypothesisComparisonCases({ now: () => ++tick }).timing,
+    { baseline_ms: 4, budgeted_ms: 4 });
+  assert.deepEqual(evaluateHypothesisComparisonCases({ now: () => null }).timing,
+    { baseline_ms: null, budgeted_ms: null });
+  assert.deepEqual(evaluateHypothesisComparisonCases({ now: () => --tick }).timing,
+    { baseline_ms: null, budgeted_ms: null });
 });

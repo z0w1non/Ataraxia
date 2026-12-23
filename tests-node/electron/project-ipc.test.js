@@ -1376,3 +1376,12 @@ test('プロジェクト名変更は移動元と移動先の排他が取れな�
     assert.deepEqual(calls, []);
   }
 });
+
+test('確認回答は信頼済みIPCから再開として渡す', async () => {
+  const { handlers, event, workflowCalls } = setup();
+  const response = { request_id: 'q-1', answers: [{ id: 'target', value: '合成対象' }] };
+  await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', '依頼',
+    undefined, undefined, false, false, undefined, undefined, undefined, undefined, response);
+  assert.deepEqual(workflowCalls.at(-1), { projectName: 'Sample', sessionId: 'session-a', request: '依頼',
+    resume: true, clarificationResponse: response });
+});

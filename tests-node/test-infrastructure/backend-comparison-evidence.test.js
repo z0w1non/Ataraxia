@@ -40,7 +40,10 @@ function fixture() {
       server_sha256: plan.servers[backend].sha256, model_sha256: plan.model_sha256,
       resource_effect: '追加サービスなし',
     }]))]));
-  return { plan, trials, operations, features };
+  const artifact_fingerprints = { model: { format: 'gguf', bytes: 100, sha256: plan.model_sha256 },
+    koboldcpp: { format: 'pe', bytes: 200, sha256: plan.servers.koboldcpp.sha256 },
+    llama_cpp: { format: 'pe', bytes: 300, sha256: plan.servers.llama_cpp.sha256 } };
+  return { plan, trials, operations, features, artifact_fingerprints };
 }
 
 test('同条件の逐次反復を比較し採用判断は人の確認へ渡す', () => {
@@ -61,6 +64,8 @@ test('欠測・条件不一致・順序違反・外部負荷では比較を保�
     ({ trials }) => { trials[0].external_load = 0.9; },
     ({ trials }) => { delete trials[0].metrics.vram_peak_bytes; },
     ({ trials }) => { trials[0].server_sha256 = hash('d'); },
+    (input) => { delete input.artifact_fingerprints; },
+    ({ artifact_fingerprints }) => { artifact_fingerprints.model.sha256 = hash('f'); },
     ({ plan }) => { plan.cases[1].id = plan.cases[0].id; },
     ({ plan }) => { plan.cases[1].sha256 = plan.cases[0].sha256; },
   ]) {

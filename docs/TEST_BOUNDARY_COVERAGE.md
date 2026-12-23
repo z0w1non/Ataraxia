@@ -52,3 +52,55 @@ DEV-177 の照合では、同じ式でも入力状態や実行対象が異なる
 | 同じ失敗文言 | 振る舞い | 画面横溢れと行数、遅延応答と生成前取消、分岐元の保持と失敗後の清掃は異なる入力と副作用を検査するため保持する。 |
 | 共有ホバーと操作接続 | 安全性 | 要素の存在とイベント接続、コメント・文字列・同名変数による誤接続は異なる誤判定を検査するため保持する。 |
 | JSON修復のComposition root | 構造 | Application側の契約検査に生成・注入を残す。文書とレコードの各検査は検証器内部への引継ぎを確認し、同じimport照合を除いた。 |
+| 拡張入力欄の高さ | 構造 | 操作結果への高さ判定の接続を検査する式が同じ識別子の存在も確認するため、単独の存在検査を除いた。CSSの境界値と実際の伸縮・取消は保持する。 |
+
+## スモークの副作用台帳
+
+公開コマンドの主な実行境界を示す。合成ファイルは所有領域に限定し、終了後に所有確認して清掃する。loopbackは待受けと接続を `127.0.0.1` に限定する。外部サービスへの接続は許可しない。拒否先を示す試験用URLは接続許可を意味しない。子プロセスは各検証が作成したものに限定する。
+
+| コマンド | 主な副作用 | 実行条件 |
+|---|---|---|
+| `smoke:electron-safe-storage` | 合成ファイル・子プロセス・Electron・OS資格情報 | OS暗号化機能と合成資格情報を使用する。 |
+| `smoke:command` | 合成ファイル・子プロセス | 許可された合成コマンドと子プロセスの終了を確認する。 |
+| `smoke:node-cli` | 合成ファイル・子プロセス | 専用プロジェクトとCLIを使用する。 |
+| `smoke:session-lock` | 合成ファイル・子プロセス | 専用ロックと所有プロセスを使用する。 |
+| `smoke:node-cli-workflow-loopback` | 合成ファイル・子プロセス・loopback | 合成応答の待受けだけを許可する。 |
+| `smoke:executor-process` | 合成ファイル・子プロセス | 検証が起動した合成プロセスだけを対象にする。 |
+| `smoke:workspace-embedding-loopback` | 合成ファイル・loopback | 合成埋め込み応答に限定する。 |
+| `smoke:legacy-project-migration` | 合成ファイル・子プロセス | 合成旧形式の領域だけを移行する。 |
+| `smoke:mcp-stdio` | 合成ファイル・子プロセス | 合成MCPプロセスと標準入出力を使用する。 |
+| `smoke:mcp-http-loopback` | 合成ファイル・loopback | 合成MCP待受けに限定する。 |
+| `smoke:mcp-oauth-loopback` | 合成ファイル・loopback | OAuthコールバックを合成待受けに限定する。 |
+| `smoke:web-research-loopback` | 合成ファイル・loopback | 合成検索応答と外部宛先の拒否を確認する。 |
+| `smoke:audio-transcription-loopback` | 合成ファイル・loopback | 合成音声と応答を使用し、外部への転送を拒否する。 |
+| `smoke:prompt-autocomplete-loopback` | 合成ファイル・loopback | 合成補完応答を使用する。 |
+| `smoke:electron-runtime` | 合成ファイル・子プロセス・Electron | 専用領域でElectronを起動する。 |
+| `smoke:electron` | 合成ファイル・子プロセス・Electron・実表示 | 対話デスクトップの許可条件を確認する。 |
+| `smoke:electron:hidden` | 合成ファイル・子プロセス・Electron | 非表示の専用領域で検証する。 |
+| `smoke:packaged-electron` | 合成ファイル・子プロセス・Electron・実表示 | 所有確認付き一時配布物を使用する。 |
+| `smoke:koboldcpp-completion-loopback` | 合成ファイル・loopback | 合成補完サーバーを使用する。 |
+| `smoke:model-comparison-loopback` | 合成ファイル・loopback | 合成モデル応答を使用する。 |
+| `smoke:koboldcpp-process` | 合成ファイル・子プロセス・loopback | 合成プロセスを起動し、所有プロセスだけを終了する。 |
+
+## 実行器の副作用と隔離
+
+以下はコマンドの起動境界の分類である。通常テスト内の依存先や動的呼び出しまで無副作用と保証するものではない。実通信、実プロセス、実表示は専用実行の対象とし、許可条件を実行前に確認する。
+
+| コマンド | 副作用の境界 | 実行条件と清掃 |
+|---|---|---|
+| `test:all` | 子プロセス、合成ファイル | 通常権限。隔離したホームとアプリデータを使用し、所有マーカーを確認して終了時に清掃する。 |
+| `test:all:links` | 実リンク、合成ファイル | 所有領域内だけにリンクを作る。専用実行で必要な権限を確保し、リンク先を保持して清掃する。 |
+| `test:ui`、`test:ui:changed` | 子プロセス、非表示Electron、合成データ | 共有の隔離領域を使う。影響不明時は全GUIを実行し、終了時に所有領域を清掃する。 |
+| `smoke:electron`、`smoke:electron:hidden`、`smoke:packaged-electron` | Electron、表示または非表示、配布物 | 表示操作は対話環境の許可を確認する。専用の合成データと一時配布物を清掃する。 |
+| `smoke:electron-runtime`、`smoke:electron-safe-storage` | Electron、OSの保存機能 | 実行環境固有の起動・保存境界を確認する。合成資格情報だけを使用し、所有領域を清掃する。 |
+| `smoke:command`、`smoke:node-cli`、`smoke:session-lock`、`smoke:executor-process`、`smoke:mcp-stdio` | 子プロセス、合成ファイル、排他 | 許可された合成プロセスだけを起動する。異常終了時も所有範囲とプロセス終了を確認して清掃する。 |
+| `smoke:legacy-project-migration` | 合成ファイルの移行・保存 | 合成移行元と専用保存先を使い、既存の利用者データを移行対象にしない。 |
+| `smoke:node-cli-workflow-loopback`、`smoke:workspace-embedding-loopback`、`smoke:mcp-http-loopback`、`smoke:mcp-oauth-loopback` | loopback通信、子プロセス | 待受先・接続先を確認し、許可されたloopbackだけを使用する。リスナーを閉じて所有領域を清掃する。 |
+| `smoke:web-research-loopback`、`smoke:audio-transcription-loopback`、`smoke:prompt-autocomplete-loopback`、`smoke:model-comparison-loopback`、`smoke:koboldcpp-completion-loopback` | 合成HTTP応答、loopback通信 | 接続先と待受先を検査する。外部サービスへの接続は許可に含めず、終了時にリスナーを閉じる。 |
+| `smoke:koboldcpp-process`、`integration:koboldcpp-local-model`、`integration:koboldcpp-workflow-e2e` | プロセス、loopback、実モデルを使う経路 | 合成実行と実モデル実行を区別する。実モデル・外部資源の許可と対象を確認し、所有プロセス・領域だけを清掃する。 |
+| `integration:native-picker`、`integration:native-confirmation` | ネイティブUI、子プロセス | 対話操作の許可を確認する。隔離環境を子へ渡し、終了時に所有領域を清掃する。 |
+| `integration:windows-hidden-console`、`integration:posix-background-terminal` | OSの端末・子プロセス | 対応OSで専用実行する。生成したプロセスの終了と所有領域の清掃を確認する。 |
+| `integration:whisper-local` | OS音声合成、ローカル音声認識、プロセス | 合成音声を使い、実行対象と接続先を確認する。外部送信は別途許可を要する。 |
+| `integration:local-web` | Windows Edge・Electron、IPv4ループバック、合成ファイル | 所有マーカー付き領域だけを使用し、127.0.0.1限定の待受と認証拒否を確認する。ブラウザを順に実行し、終了確認後に所有領域を清掃する。 |
+
+隔離領域の共通処理は `tests-node/test-infrastructure/test-user-data-environment.js`、実行入口は `tests-node/run-test-and-prune.js`、`tests-node/run-ui-tests.js`、`tests-node/run-smoke-and-prune.js`、`tests-node/run-isolated-integration.js` にある。所有マーカー不一致やリンクがある場合は削除を拒否する。失敗時の清掃失敗も終了コードへ反映する。コマンド分類の照合は実通信や実表示の成功を証明しない。

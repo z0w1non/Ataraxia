@@ -50,7 +50,10 @@ test('Electron package selects the application main process entrypoint', async (
   const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
   assert.equal(manifest.main, 'src/electron/bootstrap.js');
   assert.equal(manifest.license, 'MIT');
-  assert.equal(manifest.scripts.postinstall, 'install-electron && node scripts/ensure-electron-windows-sandbox-access.js');
+  assert.equal(manifest.scripts.postinstall, 'install-electron && node scripts/ensure-electron-windows-sandbox-access.js && node scripts/build-react-runtime.js');
+  for (const hook of ['prestart', 'pretest:ui', 'presmoke:electron', 'presmoke:electron:hidden']) {
+    assert.equal(manifest.scripts[hook], 'node scripts/build-react-runtime.js');
+  }
   assert.equal(manifest.scripts.test, 'node tests-node/run-test-and-prune.js');
   assert.equal(manifest.scripts['evidence:prune'], 'node tests-node/prune-evidence.js');
   assert.equal(manifest.scripts['evidence:prune:apply'], 'node tests-node/prune-evidence.js --apply');

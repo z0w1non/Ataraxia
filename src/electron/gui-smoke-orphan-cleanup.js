@@ -1,4 +1,12 @@
-export async function inspectOrphanCleanup(projectName, sessionId, expectedBytes, waitForState, openSessionAction) {
+export async function inspectOrphanCleanup(projectName, sessionId, expectedBytes, waitForState, openSessionAction, messages) {
+    const format = (key, values) => messages[key].replace(/\{(\d+)\}/gu, (_, index) => String(values[Number(index)]));
+    const storageText = (storage) => format('復帰点 {0} 件、Snapshot {1} 件。合計 {2} bytes / {3} blobs、参照中 {4} bytes / {5} blobs、未参照 {6} bytes / {7} blobs。', [
+      storage.checkpoint_count, storage.snapshot_count, ...['total_blob_bytes', 'blob_count', 'referenced_blob_bytes',
+        'referenced_blob_count', 'orphan_blob_bytes', 'orphan_blob_count'].map((key) => Number(storage[key]).toLocaleString()),
+    ]);
+    const session = (await window.ataraxia.sessions.list(projectName)).find((item) => item.id === sessionId);
+    if (!session) throw new Error('Synthetic session is missing.');
+    const confirmationText = format('セッション「{0}」から、どのsnapshotも参照していない{1}個のblob（{2} bytes）を削除します。この操作は取り消せません。', [session.title, 1, expectedBytes]);
     const waitFor = async (predicate, description, timeout = 8000) => {
       const result = await waitForState(predicate, Boolean, { timeoutMs: timeout, intervalMs: 100,
         subscribe(notify) {
@@ -27,7 +35,7 @@ export async function inspectOrphanCleanup(projectName, sessionId, expectedBytes
       const displayed = dialog.querySelector('#session-snapshot-storage')?.textContent ?? '';
       return storage.orphan_blob_count === 1 && storage.orphan_blob_bytes === expectedBytes
         && !cleanupButton.disabled
-        && displayed.includes('未参照 ' + expectedBytes.toLocaleString() + ' bytes / 1 blobs。');
+        && displayed === storageText(storage);
     }, 'one hash-verified orphan enabled for cleanup');
     const enabledWithOrphans = !cleanupButton.disabled;
     cleanupButton.click();
@@ -40,9 +48,8 @@ export async function inspectOrphanCleanup(projectName, sessionId, expectedBytes
     const cleanupCancel = document.querySelector('#session-snapshot-confirm-cancel');
     const cleanupAction = document.querySelector('#session-snapshot-confirm-action');
     const orphanCleanupConfirmationShown = confirmation.open
-      && document.querySelector('#session-snapshot-confirm-message').textContent.includes('1個のblob')
-      && document.querySelector('#session-snapshot-confirm-message').textContent.includes(expectedBytes + ' bytes')
-      && cleanupAction.textContent === '未参照blobを削除する'
+      && document.querySelector('#session-snapshot-confirm-message').textContent === confirmationText
+      && cleanupAction.textContent === messages['未参照blobを削除する']
       && document.activeElement === cleanupCancel;
     cleanupCancel.click();
     const orphanCleanupCancelPreserved = await waitFor(async () => {
@@ -63,8 +70,8 @@ export async function inspectOrphanCleanup(projectName, sessionId, expectedBytes
       throw new Error('Orphan cleanup click did not reopen confirmation.');
     }
     const orphanCleanupConfirmed = confirmation.open
-      && document.querySelector('#session-snapshot-confirm-message').textContent.includes('1個のblob')
-      && cleanupAction.textContent === '未参照blobを削除する';
+      && document.querySelector('#session-snapshot-confirm-message').textContent === confirmationText
+      && cleanupAction.textContent === messages['未参照blobを削除する'];
     cleanupAction.click();
     let afterCleanup;
     try { afterCleanup = await waitFor(async () => {
@@ -72,8 +79,8 @@ export async function inspectOrphanCleanup(projectName, sessionId, expectedBytes
       const displayed = dialog.querySelector('#session-snapshot-storage')?.textContent ?? '';
       const status = document.querySelector('#session-snapshot-status')?.textContent ?? '';
       return !confirmation.open && storage.orphan_blob_count === 0 && storage.orphan_blob_bytes === 0
-        && displayed.includes('未参照 0 bytes / 0 blobs。')
-        && status.includes('未参照データを1個（' + expectedBytes.toLocaleString() + ' bytes）削除しました。')
+        && displayed === storageText(storage)
+        && status === format('未参照データを{0}個（{1} bytes）削除しました。', [1, expectedBytes])
         ? { storage, status } : null;
     }, 'confirmed orphan removal and capacity readback'); }
     catch (error) {

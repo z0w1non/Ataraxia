@@ -1,4 +1,4 @@
-import { decideWorkflowClarification } from '../domain/workflow-clarification.js';
+import { decideWorkflowClarification, MAX_WORKFLOW_CLARIFICATION_QUESTIONS } from '../domain/workflow-clarification.js';
 
 const rejected = () => Object.assign(new Error('Workflow clarification is invalid or no longer current.'), {
   code: 'WORKFLOW_CLARIFICATION_REJECTED',
@@ -7,7 +7,7 @@ const rejected = () => Object.assign(new Error('Workflow clarification is invali
 // 明示された事前質問だけを保存し、回答を操作権限として扱わない。
 export function createPendingWorkflowClarification(input, state, workflow) {
   if (!input || typeof input !== 'object' || Array.isArray(input)
-      || !Array.isArray(input.questions) || !input.questions.length || input.questions.length > 64
+      || !Array.isArray(input.questions) || !input.questions.length || input.questions.length > MAX_WORKFLOW_CLARIFICATION_QUESTIONS
       || input.questions.some((q) => !q || typeof q.question !== 'string' || !q.question.trim() || q.question.length > 4096)
       || !workflow.stages.some((stage) => stage.id === state.phase)) throw rejected();
   const facts = input.questions.map(({ id }) => ({ id, resolved: false }));
@@ -26,7 +26,8 @@ export function resolvePendingWorkflowClarification(state, workflow, response) {
   if (!pending || pending.status !== 'waiting' || state.phase !== workflow.waiting_state
       || !workflow.stages.some((stage) => stage.id === pending.resume_phase)
       || pending.history_length !== state.history?.length || !Array.isArray(pending.questions)
-      || !pending.questions.length || pending.questions.some((q) => !q || typeof q.question !== 'string'
+      || !pending.questions.length || pending.questions.length > MAX_WORKFLOW_CLARIFICATION_QUESTIONS
+      || pending.questions.some((q) => !q || typeof q.question !== 'string'
         || !q.question.trim() || q.question.length > 4096)) throw rejected();
   const ids = pending.questions.map(({ id }) => id);
   let decision;

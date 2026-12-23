@@ -15,10 +15,10 @@ export function openGuiSmokeSessionAction(sessionButton, selector) {
   return action;
 }
 
-export async function inspectSessionManagement(projectName, waitForState, openSessionAction) {
+export async function inspectSessionManagement(projectName, waitForState, openSessionAction, messages) {
   const waitFor = async (predicate, description = 'session management') => {
     const result = await waitForState(predicate, Boolean, {
-      timeoutMs: 8000, intervalMs: null,
+      timeoutMs: 8000, intervalMs: 250,
       subscribe(notify) {
         const observer = new MutationObserver(notify);
         observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
@@ -28,8 +28,9 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
     if (result.matched) return result.state;
     throw new Error('Synthetic session management did not reach the expected state: ' + description);
   };
-  const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+  const currentProjectRow = () => [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((item) => item.dataset.projectName === projectName);
+  const row = currentProjectRow();
   if (!row) throw new Error('Synthetic project is missing.');
   const previousId = row.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId;
   const existing = new Set((await window.ataraxia.sessions.list(projectName)).map((session) => session.id));
@@ -37,7 +38,7 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
   const created = await waitFor(async () => (await window.ataraxia.sessions.list(projectName))
     .find((session) => !existing.has(session.id)));
   const sessionId = created.id;
-  const sessionButton = () => [...row.querySelectorAll('[data-session-select]')]
+  const sessionButton = () => [...(currentProjectRow()?.querySelectorAll('[data-session-select]') ?? [])]
     .find((button) => button.dataset.sessionId === sessionId);
   await waitFor(sessionButton);
   const recentButton = document.querySelector('[data-recent-session-select]');
@@ -66,7 +67,7 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
   await waitFor(() => document.querySelector('#session-rename-error')?.textContent
     && !document.querySelector('#session-rename-save').disabled);
   const renameInvalidRejected = renameDialog.open && (await stored())?.title === created.title
-    && document.querySelector('#session-rename-error').textContent.includes('1～64文字');
+    && document.querySelector('#session-rename-error').textContent === messages['セッション名は1～64文字で入力してください。'];
   renameInput.value = 'Synthetic cancelled rename';
   renameInput.dispatchEvent(new Event('input', { bubbles: true }));
   document.querySelector('#session-rename-cancel').click();
@@ -95,9 +96,9 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
   const originalClassification = await stored();
   const getMenu = async () => {
     await waitFor(sessionButton, 'classification session row');
-    const trigger = [...row.querySelectorAll('[data-session-actions-trigger]')]
+    const trigger = [...(currentProjectRow()?.querySelectorAll('[data-session-actions-trigger]') ?? [])]
       .find((item) => item.dataset.sessionActionsTrigger === sessionId);
-    const menu = [...row.querySelectorAll('[data-session-actions]')]
+    const menu = [...(currentProjectRow()?.querySelectorAll('[data-session-actions]') ?? [])]
       .find((item) => item.dataset.sessionActions === sessionId);
     if (!menu?.matches(':popover-open')) trigger?.click();
     if (!menu?.matches(':popover-open')) throw new Error('Synthetic session menu did not open.');
@@ -109,10 +110,33 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
     select.dispatchEvent(new Event('change', { bubbles: true }));
     await waitFor(async () => !select.disabled && ((await stored())?.[field] ?? '') === value, field + ' save');
   };
+  const currentFlagButton = (flag) => [...(currentProjectRow()?.querySelectorAll('[data-session-flag]') ?? [])]
+    .find((button) => button.dataset.sessionFlag === flag && button.dataset.sessionId === sessionId);
+  const selectOtherSessionBeforeUnread = async () => {
+    const selected = () => currentProjectRow()?.querySelector('[data-session-select][aria-pressed="true"]');
+    if (selected()?.dataset.sessionId !== sessionId) return;
+    let otherId = previousId && previousId !== sessionId ? previousId
+      : (await window.ataraxia.sessions.list(projectName)).find((entry) => entry.id !== sessionId && !entry.archived)?.id;
+    if (!otherId) {
+      const known = new Set((await window.ataraxia.sessions.list(projectName)).map((entry) => entry.id));
+      currentProjectRow().querySelector('[data-create-session]').click();
+      otherId = (await waitFor(async () => (await window.ataraxia.sessions.list(projectName))
+        .find((entry) => !known.has(entry.id)), 'create alternate session')).id;
+    }
+    const other = await waitFor(() => [...(currentProjectRow()?.querySelectorAll('[data-session-select]') ?? [])]
+      .find((entry) => entry.dataset.sessionId === otherId), 'alternate session row');
+    other.click();
+    await waitFor(() => selected()?.dataset.sessionId === otherId, 'select alternate session');
+  };
   const setFlag = async (flag, value) => {
     const current = Boolean((await stored())?.[flag]);
     if (current !== value) {
-      const button = (await getMenu()).querySelector('[data-session-flag="' + flag + '"]');
+      await getMenu();
+      const button = await waitFor(() => {
+        const current = currentFlagButton(flag);
+        return current?.isConnected && !current.disabled && current.closest('[data-session-actions]')?.matches(':popover-open') ? current : null;
+      }, flag + ' action ready');
+      const previousLabel = button.textContent;
       if (flag === 'pinned') {
         const icon = value ? 'pin' : 'unpin';
         const mask = getComputedStyle(button, '::before').maskImage;
@@ -121,8 +145,9 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
         }
       }
       if (flag === 'pinned') {
-        const saved = waitForState(async () => Boolean((await stored())?.[flag]) === value && !button.isConnected, Boolean, {
-          intervalMs: null, timeoutMs: 8000,
+        const saved = waitForState(async () => Boolean((await stored())?.[flag]) === value
+          && button.dataset.icon === (value ? 'unpin' : 'pin'), Boolean, {
+          intervalMs: 250, timeoutMs: 8000,
           subscribe(notify) {
             const observer = new MutationObserver(notify);
             observer.observe(document.body, { childList: true, subtree: true, attributes: true });
@@ -133,7 +158,16 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
         if (!(await saved).matched) throw new Error('Synthetic session pin did not reach the saved state.');
       } else {
         button.click();
-        await waitFor(async () => Boolean((await stored())?.[flag]) === value && !button.isConnected, flag + ' save');
+        try {
+          await waitFor(async () => Boolean((await stored())?.[flag]) === value
+            && Boolean(currentFlagButton(flag)) && !currentFlagButton(flag).disabled
+            && currentFlagButton(flag)?.textContent !== previousLabel, flag + ' save');
+        } catch (error) {
+          const flagSaveDiagnostics = { flag, expected: value, persisted: Boolean((await stored())?.[flag]),
+            actionPresent: Boolean(currentFlagButton(flag)), labelChanged: currentFlagButton(flag)?.textContent !== previousLabel,
+            targetSelected: currentProjectRow()?.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId === sessionId };
+          throw new Error(error.message + ': ' + JSON.stringify(flagSaveDiagnostics), { cause: error });
+        }
       }
     }
   };
@@ -143,6 +177,7 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
   const prioritySaved = true;
   await setFlag('pinned', !Boolean(originalClassification.pinned));
   const pinnedSaved = true;
+  await selectOtherSessionBeforeUnread();
   await setFlag('unread', !Boolean(originalClassification.unread));
   const unreadSaved = true;
   await setFlag('unread', Boolean(originalClassification.unread));

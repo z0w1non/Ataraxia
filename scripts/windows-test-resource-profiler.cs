@@ -17,6 +17,8 @@ public static class WindowsTestResourceProfiler
                 case "regular": command = "tests-node/run-test-and-prune.js --suite all --partition regular"; break;
                 case "links": command = "tests-node/run-test-and-prune.js --suite all --partition links"; break;
                 case "ui": command = "tests-node/run-ui-tests.js"; break;
+                case "media": command = "tests-node/run-ui-tests.js --changed-path src/electron/gui-smoke-media.js"; break;
+                case "conversation": command = "tests-node/run-electron-hidden-ui-smoke.js conversation"; break;
                 default: throw new ArgumentException("Unknown suite");
             }
             Console.WriteLine("RESOURCE_PROFILE:" + Run(args[0], command, args[2]));

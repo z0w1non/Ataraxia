@@ -34,6 +34,8 @@
 
 長い行の一部分は `--file docs/DEVELOPMENT_PLAN.md --lines 197:197 --characters 400:600` のように取得する。文字位置は UTF-16 の0始まりで、末尾位置を含まない。単一行で最大4,096文字を取得し、全長と続きの位置を返す。
 
+一致行が上限を超える場合は、同じ識別子または検索条件で `continuation.offset` を `--offset` に、`continuation.document_sha256` を `--document-sha256` に指定して続きを取得する。資料が変わった場合は先頭から取得し直す。継続時は資料または識別子を一つに限定する。
+
 文字列検査の確認には `node scripts/audit-test-assertions.js --file tests-node/electron/gui-smoke-evidence-contract.test.js --offset 0 --limit 40` を使う。行順の候補、表記一致群、省略群数を返す。続きは `next_offset` を指定する。候補の一致だけでは重複と確定しない。
 
 長い作業の引き継ぎには `node scripts/development-checkpoint.js capture --file <変更元> --file <関連テスト> --item DEV-123 --record <性能記録ID>` を使う。出力JSONを作業記録に保存し、再開時は標準入力から `node scripts/development-checkpoint.js verify` へ渡す。対象ファイル、計画状態、環境、記録の指紋と、指定テストの成功・内容を照合する。終了コード2は再確認が必要な状態を示す。変更元の実行時点の同一性は証明しないため、関連する製品依存や外部状態の変更は別途確認する。

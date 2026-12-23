@@ -1,4 +1,4 @@
-export async function inspectConversationContextVisibility(projectName, sessionId, requestText, answerText) {
+export async function inspectConversationContextVisibility(projectName, sessionId, requestText, answerText, waitForDom) {
   const entries = [...document.querySelectorAll('#conversation-entries li[data-entry-kind]')];
   const requestEntry = entries.find((entry) => entry.dataset.entryKind === 'user_query' && entry.textContent.includes(requestText));
   const reportEntry = entries.find((entry) => entry.dataset.entryKind === 'assistant_report' && entry.textContent.includes(answerText));
@@ -29,14 +29,12 @@ export async function inspectConversationContextVisibility(projectName, sessionI
               return false;
             }
             currentButton.click();
-            const until = Date.now() + 5000;
             let updatedButton;
-            while (Date.now() < until) {
+            await waitForDom(() => {
               updatedButton = document.querySelector('#conversation-entries li[data-entry-index="' + index + '"] button[data-set-context-visibility-index]:not([role="menuitem"])');
-              if (updatedButton?.getAttribute('aria-pressed') === String(included)
-                  && document.activeElement === updatedButton) break;
-              await new Promise((resolve) => setTimeout(resolve, 20));
-            }
+              return updatedButton?.getAttribute('aria-pressed') === String(included)
+                && document.activeElement === updatedButton;
+            }, { timeoutMs: 5000, events: ['focusin'] });
             const stored = await window.ataraxia.conversation.get(projectName, sessionId);
             steps.push({ index, included, pressed: updatedButton?.getAttribute('aria-pressed'),
               stored: stored.entries[Number(index)]?.included_in_context, originalCount, storedCount: stored.entries.length,

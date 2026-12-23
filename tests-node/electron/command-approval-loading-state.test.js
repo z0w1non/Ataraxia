@@ -20,7 +20,7 @@ function createHarness() {
   const pending = [];
   const legend = { tagName: 'legend' };
   const commandApprovalList = {
-    disabled: false, children: [legend, { id: 'stale-command' }], attributes: new Map(),
+    disabled: false, dataset: {}, children: [legend, { id: 'stale-command' }], attributes: new Map(),
     querySelector: () => legend,
     querySelectorAll: () => [],
     replaceChildren(...children) { this.children = children; },
@@ -36,6 +36,12 @@ function createHarness() {
     commandApprovalTarget: undefined,
     selectedSession: { projectName: 'Project', id: 'session' },
     commandApprovalSection: { hidden: false }, commandApprovalList, commandApprovalSave, commandApprovalStatus,
+    commandApprovalOptions: {}, reactRuntime: { CheckboxRows: {}, createElement: (_type, props) => props },
+    renderReactElements(_target, elements) {
+      commandApprovalList.children = [legend, ...(elements[0]?.rows ?? []).map((row) => ({
+        children: [{ checked: row.checked, value: row.id }, { textContent: row.description }],
+      }))];
+    },
     isSessionWorkflowActive: () => false,
     translate: (text) => text,
     formatUi: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),

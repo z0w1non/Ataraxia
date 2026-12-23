@@ -17,12 +17,15 @@
 | `graceful-fs` | 4.2.12 | BlueOak-1.0.0 | `proper-lockfile`のファイルシステム操作（推移依存） | [`graceful-fs`ライセンス](../licenses/graceful-fs-4.2.12-LICENSE.txt) |
 | `retry` | 0.12.0 | MIT | `proper-lockfile`の内部再試行処理（推移依存） | [`retry`ライセンス](../licenses/retry-0.12.0-LICENSE.txt) |
 | `signal-exit` | 3.0.7 | ISC | 正常終了時のSession lock解放（推移依存） | [`signal-exit`ライセンス](../licenses/signal-exit-3.0.7-LICENSE.txt) |
+| `react` | 19.3.1 | MIT | Electron画面の描画 | [`react`ライセンス](../licenses/react-19.3.1-LICENSE.txt) |
+| `react-dom` | 19.3.1 | MIT | ReactのDOM描画 | [`react-dom`ライセンス](../licenses/react-dom-19.3.1-LICENSE.txt) |
+| `scheduler` | 0.28.0 | MIT | React DOMの描画スケジューリング（推移依存） | [`scheduler`ライセンス](../licenses/scheduler-0.28.0-LICENSE.txt) |
 
 ## 任意依存関係
 
 | パッケージ | 固定版 | ライセンス | 用途 | 配置条件 |
 |---|---:|---|---|---|
-| `@napi-rs/canvas` | 1.2.1 | MIT | PDF.jsの任意Canvas処理 | `.npmrc`で任意依存を省くため標準構成には含めない。使用する場合は該当platform packageの通知も必要 |
+| `@napi-rs/canvas` | 1.2.1 | MIT | PDF.jsの任意Canvas処理 | 描画用の任意依存。配布時は除外する。使用する場合は該当platform packageの通知も必要 |
 
 ## 配布ビルド依存
 
@@ -30,6 +33,7 @@
 |---|---:|---|---|---|
 | `@electron/packager` | 20.3.1 | BSD-2-Clause | 各OS向けElectronアプリbundleの生成。製品の実行時依存へは含めない | [`@electron/packager`ライセンス](../licenses/electron-packager-20.3.1-LICENSE.txt) |
 | `@electron/asar` | 4.3.4 | MIT | bundle内ASARの生成・内容検査。開発時のみ使用 | [`@electron/asar`ライセンス](../licenses/electron-asar-4.3.4-LICENSE.txt) |
+| `rolldown` | 1.5.1 | MIT | React描画環境のローカルビルド。開発時のみ使用 | npmパッケージのライセンス本文 |
 
 ## Electron・Chromium・Node.js
 
@@ -43,7 +47,7 @@ Electron PackagerはNode.js 22.12以上を要求し、Windows、macOS、Linux向
 
 `pdfjs-dist`はMozilla PDF.jsのNode配布物で、プロジェクトのMITライセンス表記は変更しない。Apache-2.0の著作権表示とライセンス本文を保持する。npm公開情報もApache-2.0と示している（[pdfjs-dist](https://www.npmjs.com/package/pdfjs-dist)）。
 
-PDF.jsの任意依存`@napi-rs/canvas`はPDF描画用で、抽出処理では不要である。`.npmrc`でnpmの任意依存を省き、OS別native canvas binaryを開発・配布環境へ入れない。ロックファイルには上流依存情報が記録されるが、通常の`npm install`／`npm ci`では配置しない。抽出テストは任意依存なしのWindows環境で成功している。
+PDF.jsの任意依存`@napi-rs/canvas`はPDF描画用で、抽出処理では不要である。Reactビルドに必要なrolldownのOS別依存を取得するため、npmは任意依存を配置する。CanvasとそのOS別パッケージは配布から除外する。利用する場合は通知と配布条件を再確認する。
 
 EPUBのXML解析には純JavaScriptの`fast-xml-parser`を用いる。`processEntities:false`とし、DTD／ENTITY宣言を拒否したうえでXML標準の組込み文字参照だけを復号する。ZIP展開とCRC検査にはNode.js標準ライブラリを使い、native moduleを追加しない。
 

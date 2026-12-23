@@ -63,6 +63,19 @@ function setup(executeRole, options = {}) {
   return { run, saves, getData: () => structuredClone(data) };
 }
 
+test('実行失敗には保存済みの復旧記録だけを付ける', async () => {
+  const { run } = setup(async ({ role }) => {
+    if (role.id === 'core') return { result: 'plan', role_text: '計画',
+      workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
+    throw new Error('PRIVATE');
+  });
+  await assert.rejects(run({ projectName: 'Research', sessionId: 'session-a', request: '調査してください' }), (error) => {
+    assert.deepEqual(error.recoveryEvidence, { operations: [], omitted: 0, verification: 'unconfirmed' });
+    assert.equal(JSON.stringify(error.recoveryEvidence).includes('PRIVATE'), false);
+    return true;
+  });
+});
+
 test('セッション保存を通じて確認待ちを復元し回答を次のロールへ渡す', async () => {
   const calls = [];
   const { run, getData } = setup(async ({ role, input }) => {
@@ -251,6 +264,63 @@ test('names a pending Session from its first request before building prompt macr
   assert.deepEqual(calls.map((call) => call.role), ['core', 'researcher', 'reporter']);
 });
 
+test('題名生成と再試行を依頼予算に含め、上限後のCore要求を拒否する', async () => {
+  const requests = [];
+  let savedTitle = false;
+  const { run } = setup(async ({ role, modelBudget }) => {
+    const request = modelBudget.prepare({ max_tokens: 4 });
+    requests.push(role.id);
+    modelBudget.finish(request, { usage: { completion_tokens: 2 } });
+    if (role.id === 'session_namer') return { result: 'named', role_text: '命名', title: '合成題名' };
+    throw new Error('Core must not reach the model');
+  }, { getSessionNamingState: async () => ({ title_generated: false }),
+    setGeneratedSessionTitle: async () => { savedTitle = true; return true; } });
+  await assert.rejects(run({ projectName: 'Research', sessionId: 'session-a', request: '調査',
+    config: { workflow_budget: { max_model_calls: 1, max_generated_tokens: 10 } } }),
+  { code: 'WORKFLOW_BUDGET_EXHAUSTED' });
+  assert.equal(savedTitle, true);
+  assert.deepEqual(requests, ['session_namer']);
+});
+
+test('実ロール実行器の題名再試行も後続段階の予算を消費する', async () => {
+  let requests = 0;
+  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt: async () => '合成指示',
+    sendCompletion: async () => {
+      requests++;
+      return { usage: { completion_tokens: 2 }, choices: [{ message: { content: requests === 1 ? 'invalid json'
+        : JSON.stringify({ result: 'named', role_text: '命名', title: '合成題名' }) } }] };
+    } });
+  const { run } = setup(executeRole, { getSessionNamingState: async () => ({ title_generated: false }),
+    setGeneratedSessionTitle: async () => true });
+  await assert.rejects(run({ projectName: 'Research', sessionId: 'session-a', request: '調査', config: {
+    api_server: 'http://127.0.0.1:5001', generate_path: '/v1/chat/completions', model_id: 'synthetic',
+    json_retry_limit: 1, workflow_budget: { max_model_calls: 2, max_generated_tokens: 100 },
+  } }), { code: 'WORKFLOW_BUDGET_EXHAUSTED' });
+  assert.equal(requests, 2);
+});
+
+test('題名の使用量を保存して段階再開後も依頼全体の予算を維持する', async () => {
+  const calls = [];
+  const { run, getData } = setup(async ({ role, modelBudget }) => {
+    const request = modelBudget.prepare({ max_tokens: 4 });
+    calls.push(role.id);
+    modelBudget.finish(request, { usage: { completion_tokens: 2 } });
+    if (role.id === 'session_namer') return { result: 'named', role_text: '命名', title: '合成題名' };
+    if (role.id === 'core') return { result: 'plan', role_text: '計画',
+      workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
+    return { result: 'done', role_text: '完了', response_text: '合成回答' };
+  }, { getSessionNamingState: async () => ({ title_generated: false }), setGeneratedSessionTitle: async () => true });
+  const input = { projectName: 'Research', sessionId: 'session-a', request: '調査',
+    config: { workflow_budget: { max_model_calls: 4, max_generated_tokens: 10 } } };
+  const paused = await run({ ...input, maxSteps: 1 });
+  assert.equal(paused.state.workflow_budget_usage.model_calls, 2);
+  assert.equal(getData().state.workflow_budget_usage.charged_generated_tokens, 4);
+  const completed = await run({ ...input, resume: true });
+  assert.equal(completed.state.workflow_budget_usage.model_calls, 4);
+  assert.equal(completed.state.workflow_budget_usage.charged_generated_tokens, 8);
+  assert.deepEqual(calls, ['session_namer', 'core', 'researcher', 'reporter']);
+});
+
 test('persists a bounded Session step and resumes without rerunning completed roles', async () => {
   const calls = [];
   const { run, getData } = setup(async ({ role }) => {
@@ -310,7 +380,7 @@ test('Reporter continuation reaches Completion once after selected history and e
           ? { result: 'first', role_text: 'reported', response_text: 'Prior answer: 42.' }
           : { result: 'continued', role_text: 'continued', response_text: 'Continued answer: 42.' };
       } else value = { result: 'research', role_text: 'researched', findings: ['The requested value is 42.'] };
-      return { choices: [{ message: { content: JSON.stringify(value) } }] };
+      return { choices: [{ message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], ...value } : value) } }] };
     },
   });
   const priorAnswer = 'Prior answer: 42.';
@@ -375,7 +445,7 @@ test('expands workflow macro values into real Completion messages without callin
         ? { result: 'plan', role_text: 'planned', workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } }
         : roleId === 'reporter' ? { result: 'summary', role_text: 'reported', response_text: '完了' }
           : { result: 'research', role_text: 'researched', findings: ['The change was reviewed.'] };
-      return { choices: [{ message: { content: JSON.stringify(value) } }] };
+      return { choices: [{ message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], ...value } : value) } }] };
     },
   });
   const component = { id: 'research-macro', name: 'Research', content: 'Use {{date}} for {{request}}.', order: 0, enabled: true, roles: ['researcher'] };

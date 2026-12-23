@@ -23,7 +23,6 @@ export function createSmokeChildRunner({ spawnProcess = spawn, platform = proces
       const startedAt = now();
       const child = spawnProcess(executable, args, { cwd, env, shell: false, windowsHide: true,
         detached: platform !== 'win32', stdio });
-      onSpawn?.(child);
       let settled = false;
       let timedOut = false;
       const finish = (callback, value) => {
@@ -39,14 +38,27 @@ export function createSmokeChildRunner({ spawnProcess = spawn, platform = proces
           finish(resolve, { code: 124, signal: child.signalCode, timedOut: true, timeoutMs,
             elapsedMs: Math.max(0, Math.round(now() - startedAt)), label, child });
         } catch (error) {
-          finish(reject, new AggregateError([error], `${label} timed out after ${timeoutMs} ms and process termination was not confirmed.`));
+          finish(reject, Object.assign(new AggregateError([error],
+            `${label} timed out after ${timeoutMs} ms and process termination was not confirmed.`),
+          { code: 'PROCESS_TREE_TERMINATION_UNCONFIRMED' }));
         }
       }, timeoutMs);
-      child.once('error', (error) => finish(reject, error));
+      child.once('error', (error) => { if (!timedOut) finish(reject, error); });
       child.once('close', (code, signal) => {
         if (!timedOut) finish(resolve, { code: code ?? 1, signal, timedOut: false,
           elapsedMs: Math.max(0, Math.round(now() - startedAt)), label, child });
       });
+      try { onSpawn?.(child); }
+      catch (error) {
+        timedOut = true;
+        clearTimer(timer);
+        Promise.resolve().then(() => terminateProcessTree(child)).then(
+          () => finish(reject, error),
+          (terminationError) => finish(reject, Object.assign(
+            new AggregateError([error, terminationError], `${label} process termination was not confirmed.`),
+            { code: 'PROCESS_TREE_TERMINATION_UNCONFIRMED' })),
+        );
+      }
     });
   };
 }

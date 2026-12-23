@@ -12,7 +12,7 @@ const audited = Object.freeze({
   'electron/gui-smoke-contrast-waits.test.js': {
     count: 1, files: {
       'tests-node/electron/gui-smoke-contrast-waits.test.js': '3541d75dc9dd6f8ed6ef3244ec9f530bb3eced3329d4edc000b730e8b3e5cb1f',
-      'src/electron/gui-smoke-color-contrast.js': '381b683ef3e9d95c5fe2c1bf6f006bb28e0fbc6e35b6dedf37729be62c77ab73',
+      'src/electron/gui-smoke-color-contrast.js': 'c3c1d736fe3e4e35b6ada1bd0a0b45396d3280a456cc2938d148199691286536',
     },
   },
   'domain/conversation-quote.test.js': {
@@ -70,6 +70,7 @@ export async function prepareCaseSelection({ root, files, changedPaths,
   const file = 'test-infrastructure/gui-test-runner.test.js';
   const rules = {
     'tests-node/test-infrastructure/gui-test-runner.js': [
+      '子プロセスの終了未確認時は後続検証と証跡削除を開始しない',
       '非GUIと確認できた変更だけElectron検証を省略する',
       '非GUI登録済みでもGUIから間接参照されれば省略しない',
       '未登録のDomain・開発用資料・単体テストも依存を確認して分類する',
@@ -80,7 +81,9 @@ export async function prepareCaseSelection({ root, files, changedPaths,
       'GUI suiteの証跡整理は成功時に一度だけ実行する',
       'GUI suite失敗時も整理し最初の失敗を返す',
       'GUI実行の段階と整理の時間を個別に通知する',
-      'GUI段階の終了状態と期限切れを本文なしで通知する',
+      'GUI段階の期限切れでは終了未確認として整理を行わない',
+      'GUI段階のシグナル終了と終了未確認例外では整理を行わない',
+      'GUI検証と整理がともに失敗しても最初の失敗と整理の失敗を保持する',
       'GUI機能選択は監査済み変更だけを絞り、共有・不明変更を全件へ広げる',
     ],
     'tests-node/test-infrastructure/node-test-timing-reporter.js': [
@@ -91,9 +94,10 @@ export async function prepareCaseSelection({ root, files, changedPaths,
   if (!titles || !files.includes(file)) return null;
   try {
     const testSource = normalize(await readSource(`tests-node/${file}`));
-    if (digest(testSource) !== '929e55e7e21ef0a72fb51dfb2cfaa8815e8dbb0a8b6b098c4513629a4d3c40a4') return null;
+    if (digest(testSource) !== '3cb5cc2d287e9b30457b2921df98249e8eff7fbd6ebbf307841e0ae2a318e704') return null;
     for (const [source, expected] of [
-      ['tests-node/test-infrastructure/gui-test-runner.js', ['node:perf_hooks', './changed-module-dependencies.js']],
+      ['tests-node/test-infrastructure/gui-test-runner.js', ['node:perf_hooks', '../owned-smoke-environment.js', './changed-module-dependencies.js']],
+      ['tests-node/owned-smoke-environment.js', []],
       ['tests-node/test-infrastructure/node-test-timing-reporter.js', []],
     ]) {
       const text = await readSource(source);
@@ -101,9 +105,10 @@ export async function prepareCaseSelection({ root, files, changedPaths,
       const imports = [...text.matchAll(/\b(?:from\s*|import\s*)['"]([^'"]+)['"]/gu)].map((match) => match[1]);
       if (JSON.stringify(imports) !== JSON.stringify(expected)) return null;
     }
-    // 逆依存の判定を担う補助モジュールが変わった場合は全ケースを再実行する。
+    // 動的参照の監査ハッシュ更新だけを再照合した。選択規則の変更時は全ケースを再実行する。
     for (const [source, expected] of [
-      ['tests-node/test-infrastructure/changed-module-dependencies.js', 'eb70a52ac0e0c2dcb4d26c643a4e8bf289985ece26ce064536012328292e9fcf'],
+      ['tests-node/owned-smoke-environment.js', '0bc1d21e371718f167d10b20e060a3495bcadc90d326b7a56669ba63ba17384c'],
+      ['tests-node/test-infrastructure/changed-module-dependencies.js', 'f6499bc74c14d28982300104c3e85dfa12b454bb47c681a94b364836dfb95ad1'],
       ['tests-node/test-infrastructure/source-dependency-audit.js', 'fd854a6f14f8a3b947f76c2b69b4a4e728ddff7aba9a9c2e4cf3ae8f489bd8b0'],
     ]) {
       if (digest(normalize(await readSource(source))) !== expected) return null;

@@ -286,6 +286,7 @@ test('Node test catalog classifies every real test file exactly once', async () 
   for (const [source, expected] of [
     ['scripts/diagnose-workflow.js', ['electron/package-entrypoint.test.js']],
     ['scripts/measure-core-workflow-benchmark.js', ['domain/core-workflow-benchmark-cli.test.js']],
+    ['scripts/core-workflow-benchmark-arguments.js', ['domain/core-workflow-benchmark-arguments.test.js', 'domain/core-workflow-benchmark-cli.test.js']],
     ['tests-node/support/core-workflow-live-measurement.js', ['domain/command-workflow-scenario.test.js', 'domain/core-workflow-live-measurement.test.js', 'domain/security-workflow-scenario.test.js']],
     ['tests-node/support/implicit-information-answer-contract.js', ['domain/implicit-information-answer-contract.test.js']],
     ['tests-node/support/live-workflow-options.js', ['domain/live-workflow-options.test.js']],

@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { createNodeFileSystemAdapter } from '../../src/platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { createWorkspaceChangeAdapter } from '../../src/platform/workspace-change-adapter.js';
+import { evaluateWorkflowOutcome } from '../../src/domain/workflow-outcome-evaluation.js';
+import { createWorkflowPreflight } from '../../src/application/workflow-preflight-application.js';
 
 const hash = (text) => createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
 
@@ -16,6 +18,20 @@ async function assertNoReparseEntries(directory) {
     if (entry.isSymbolicLink() || (await lstat(entryPath)).isSymbolicLink()) throw new Error(`Refused cleanup of reparse point: ${entryPath}`);
     if (entry.isDirectory()) await assertNoReparseEntries(entryPath);
   }
+}
+
+async function snapshotSyntheticWorkspace(directory, relative = '') {
+  const snapshot = {};
+  for (const entry of await readdir(path.join(directory, relative), { withFileTypes: true })) {
+    const name = relative ? `${relative}/${entry.name}` : entry.name;
+    const absolute = path.join(directory, name);
+    const info = await lstat(absolute);
+    if (info.isSymbolicLink()) throw new Error('Synthetic snapshot contains a reparse point.');
+    if (info.isDirectory()) Object.assign(snapshot, await snapshotSyntheticWorkspace(directory, name));
+    else if (info.isFile()) snapshot[name] = await readFile(absolute, 'utf8');
+    else throw new Error('Synthetic snapshot contains an unsupported entry.');
+  }
+  return snapshot;
 }
 
 test('applies validated create, modify, and delete changes in an owned synthetic workspace', async () => {
@@ -29,8 +45,21 @@ test('applies validated create, modify, and delete changes in an owned synthetic
     await writeFile(ownerMarker, ownerId, { encoding: 'utf8', flag: 'wx' });
     await mkdir(workspace);
     await writeFile(original, 'old', 'utf8');
+    const preserved = path.join(workspace, 'keep.txt');
+    await writeFile(preserved, 'original', 'utf8');
+    const before = await snapshotSyntheticWorkspace(workspace);
+    const fileSystem = createNodeFileSystemAdapter();
+    const preflight = createWorkflowPreflight({ observe: async ({ kind }) => {
+      if (kind !== 'capacity') return 'unknown';
+      return await fileSystem.getAvailableDiskBytes(workspace) >= 1n ? 'available' : 'unavailable';
+    } });
+    const readiness = await preflight([{ id: 'disk', kind: 'capacity', required: true },
+      { id: 'connection', kind: 'connection', required: true }]);
+    assert.equal(readiness.status, 'unconfirmed');
+    assert.deepEqual(readiness.unconfirmed, ['connection']);
+    assert.deepEqual(readiness.missing, []);
     const adapter = createWorkspaceChangeAdapter({
-      fileSystem: createNodeFileSystemAdapter(), paths: createNodePathAdapter(),
+      fileSystem, paths: createNodePathAdapter(),
     });
     const changes = await adapter.prepareChanges(workspace, [
       { path: 'note.txt', action: 'modify', base_hash: hash('old'), operations: [{ op: 'replace', count: 0, lines: ['new'] }] },
@@ -40,6 +69,22 @@ test('applies validated create, modify, and delete changes in an owned synthetic
     assert.deepEqual(committed.files_changed, ['note.txt', 'nested/create.txt']);
     assert.equal(await readFile(original, 'utf8'), 'new');
     assert.equal(await readFile(path.join(workspace, 'nested', 'create.txt'), 'utf8'), 'created');
+
+    const rubric = { id: 'synthetic_update', allowed_changes: ['note.txt', 'nested/create.txt'], conditions: [
+      { id: 'updated', path: 'note.txt', before_exists: true, changed: true, contains: ['new'] },
+      { id: 'created', path: 'nested/create.txt', before_exists: false, changed: true, contains: ['created'] },
+      { id: 'preserved', path: 'keep.txt', unchanged: true },
+    ] };
+    const snapshot = () => snapshotSyntheticWorkspace(workspace);
+    assert.equal(evaluateWorkflowOutcome(rubric, { before, after: await snapshot(), reportedComplete: true }).passed, true);
+    const unexpected = await adapter.prepareChanges(workspace, [{ path: 'keep.txt', action: 'modify',
+      base_hash: hash('original'), operations: [{ op: 'replace', count: 0, lines: ['changed'] }] },
+    { path: 'extra.txt', action: 'create', base_hash: hash(''), operations: [{ op: 'replace', count: 0, lines: ['extra'] }] }]);
+    await adapter.commitChanges(workspace, unexpected);
+    const rejected = evaluateWorkflowOutcome(rubric, { before, after: await snapshot(), reportedComplete: true });
+    assert.equal(rejected.claim_mismatch, true);
+    assert.deepEqual(rejected.disallowed_changes, ['extra.txt', 'keep.txt']);
+    assert.deepEqual(rejected.failed_conditions, ['preserved']);
 
     const deletePlan = await adapter.prepareChanges(workspace, [
       { path: 'note.txt', action: 'delete', base_hash: hash('new'), operations: [] },

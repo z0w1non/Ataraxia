@@ -4,6 +4,46 @@ import { fileURLToPath } from 'node:url';
 const tapResultPattern = /^\s*(not ok) (\d+) - (.+)$/u;
 const tapLocationPattern = /^\s+location:\s*['"]?(.+?)['"]?\s*$/u;
 
+// 各バッチの最終集計が揃い、件数が整合するときだけ合計する。
+export function summarizeTapTotals(output, expectedBatches) {
+  if (typeof output !== 'string' || !Number.isSafeInteger(expectedBatches) || expectedBatches < 0) return null;
+  const groups = [];
+  let current;
+  for (const line of output.split(/\r?\n/u)) {
+    const match = line.match(/^# (tests|pass|fail|skipped|todo) (\d+)$/u);
+    if (!match) continue;
+    const [, key, raw] = match;
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value)) return null;
+    if (key === 'tests') { current = {}; groups.push(current); }
+    if (!current || Object.hasOwn(current, key)) return null;
+    current[key] = value;
+  }
+  if (groups.length !== expectedBatches) return null;
+  const totals = { tests: 0, pass: 0, fail: 0, skipped: 0 };
+  for (const group of groups) {
+    if (Object.keys(totals).some((key) => !Object.hasOwn(group, key))) return null;
+    const accounted = group.pass + group.fail + group.skipped;
+    if (!Number.isSafeInteger(accounted) || (group.tests !== accounted && group.tests !== accounted + (group.todo ?? 0))) return null;
+    for (const key of Object.keys(totals)) {
+      totals[key] += group[key];
+      if (!Number.isSafeInteger(totals[key])) return null;
+    }
+  }
+  return totals;
+}
+
+// 失敗で後続を起動しなかった場合も、実行済みの失敗件数は診断に残す。
+export function summarizeTapExecution(output, { plannedBatches, executedBatches, exitCode } = {}) {
+  if (plannedBatches === 0 && executedBatches === 0 && exitCode === 0) return summarizeTapTotals(output, 0);
+  if (!Number.isSafeInteger(plannedBatches) || !Number.isSafeInteger(executedBatches)
+      || executedBatches < 1 || executedBatches > plannedBatches) return null;
+  const totals = summarizeTapTotals(output, executedBatches);
+  if (!totals) return null;
+  if (executedBatches < plannedBatches && (!Number.isSafeInteger(exitCode) || exitCode <= 0 || totals.fail < 1)) return null;
+  return totals;
+}
+
 const failureCategories = new Map([
   ['ERR_ASSERTION', 'assertion'], ['ERR_MODULE_NOT_FOUND', 'module-resolution'],
   ['MODULE_NOT_FOUND', 'module-resolution'], ['ERR_PACKAGE_PATH_NOT_EXPORTED', 'module-resolution'],

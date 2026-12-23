@@ -6,9 +6,37 @@ import { assessGuiColorContrast } from '../../src/electron/gui-smoke-color-contr
 import { assessGuiOperationCoverage } from '../../src/electron/gui-smoke-operation-audit.js';
 import { inspectGuiSupplementalOperations, inspectGuiSettingsNavigation, assessGuiSettingsNavigation } from '../../src/electron/gui-smoke-supplemental-operations.js';
 import { inspectKeyboardShortcutsDialog } from '../../src/electron/gui-smoke-keyboard-shortcuts.js';
+import { createGuiObservedWait, waitForGuiSmokeState } from '../../src/electron/gui-smoke-state-wait.js';
+
+test('GUI非同期状態はDOM通知で再読取し購読を解除する', async () => {
+  const root = new EventTarget();
+  let notify, disconnected = false, ready = false;
+  class Observer {
+    constructor(callback) { notify = callback; }
+    observe() {}
+    disconnect() { disconnected = true; }
+  }
+  const wait = createGuiObservedWait(waitForGuiSmokeState, { root, Observer });
+  const pending = wait(async () => ready);
+  ready = true;
+  notify();
+  await pending;
+  assert.equal(disconnected, true);
+});
 
 const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 const contrastSource = await readFile(new URL('../../src/electron/gui-smoke-color-contrast.js', import.meta.url), 'utf8').catch(() => '');
+
+test('保存済み実行タイムラインは実キーで開閉して元のフォーカスを復元する', () => {
+  assert.match(source, /workflowTimelineKeyboardOpened/u);
+  assert.match(source, /workflowTimelineKeyboardClosed/u);
+  assert.match(source, /while \(!timeline\.open && Date\.now\(\) < deadline\)/u);
+  assert.match(source, /while \(state\.timeline\.open && Date\.now\(\) < deadline\)/u);
+  assert.match(source, /workflowTimelineKeyboard[\s\S]{0,1800}sendInputEvent/u);
+  assert.match(source, /inspectWaitingTimeline\.toString\(\)/u);
+  assert.match(source, /inspectTimeline\(true\)/u);
+  assert.match(source, /inspectTimeline\(false\)/u);
+});
 
 test('名前変更後の再生成されたプロジェクト操作を配布GUIの監査前に検査する', () => {
   const operation = source.indexOf('inspectRecreatedProjectControls.toString()');
@@ -34,7 +62,7 @@ test('英語GUIは共有追加操作を英語の参考文書名で検査する',
 });
 
 test('セッション承認はメニューから開き保存後に閉じる', () => {
-  const open = source.indexOf("approvalOpener?.click()");
+  const open = source.indexOf("approvalOpener.click()");
   const save = source.indexOf("document.querySelector('#command-approval-save').click()", open);
   const close = source.indexOf("document.querySelector('#command-approval-close').click()", save);
   assert.ok(open >= 0 && save > open && close > save);
@@ -54,7 +82,7 @@ test('ショートカットの閉じるボタンを操作して閉じること�
 });
 
 test('設定タブと開閉操作は全ページの表示・選択・復元を要求する', () => {
-  const valid = { searchBackgroundOpaque: true, generationDisclosureOperated: true, resetCancelledWithoutChanges: true, modelConnectionFields: { editedAndRestored: true, saveFormAssociated: true, savedUnchanged: true }, pages: ['display', 'background', 'roleplay', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']
+  const valid = { searchBackgroundOpaque: true, generationDisclosureOperated: true, resetCancelledWithoutChanges: true, modelConnectionFields: { editedAndRestored: true, saveFormAssociated: true, savedUnchanged: true }, pages: ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']
     .map((page) => ({ page, selected: true, exclusive: true, visible: true, disclosure: true })),
   restored: true, closed: true };
   assert.equal(assessGuiSettingsNavigation(valid), true);
@@ -155,13 +183,27 @@ test('Composer寸法検査は入力を復元し、表示版と非表示版で同
     getBoundingClientRect() { return { height: Math.min(6, 2 + this.value.split('\n').length - 1) }; },
     get clientHeight() { return 6; }, get scrollHeight() { return this.value.split('\n').length; } };
   const trigger = { get hidden() { return !input.value.includes('\n'); } };
-  const documentRef = { querySelector: (selector) => selector === '#conversation-request' ? input : trigger };
-  const result = inspectComposerSizing(documentRef, () => ({ maxHeight: '6px' }));
+  const documentRef = { documentElement: {}, querySelector: (selector) => selector === '#conversation-request' ? input : trigger };
+  const style = { fontSize: '1px', minHeight: '3px', maxHeight: '10px', fieldSizing: 'content', overflowY: 'auto' };
+  const result = inspectComposerSizing(documentRef, () => style);
   assert.equal(result.composerBoundedHeight, true);
   assert.equal(result.expansionHiddenForSingleLine, true);
   assert.equal(input.value, 'original');
   assert.equal(globalThis.Event, originalEvent);
   assert.equal((source.match(/inspectComposerSizing\.toString\(\)/gu) ?? []).length, 2);
+});
+
+test('Composerの表示寸法検査は自動サイズ・最小最大寸法・縦スクロールの退行を検出する', () => {
+  const input = { value: 'original', dispatchEvent() {},
+    getBoundingClientRect() { return { height: Math.min(10, 3 + this.value.split('\n').length - 1) }; },
+    get clientHeight() { return 10; }, get scrollHeight() { return this.value.split('\n').length; } };
+  const documentRef = { documentElement: {}, querySelector: (selector) => selector === '#conversation-request' ? input : {} };
+  const valid = { fontSize: '1px', minHeight: '3px', maxHeight: '10px', fieldSizing: 'content', overflowY: 'auto' };
+  assert.equal(inspectComposerSizing(documentRef, () => valid).composerBoundedHeight, true);
+  for (const change of [{ fieldSizing: 'fixed' }, { minHeight: '2px' }, { maxHeight: '11px' }, { overflowY: 'hidden' }]) {
+    assert.equal(inspectComposerSizing(documentRef, () => ({ ...valid, ...change })).composerBoundedHeight, false);
+    assert.equal(input.value, 'original');
+  }
 });
 
 test('会話smokeはpreset付きの対象依頼から分岐し、更新後も同じSession行の実行状態を待つ', () => {
@@ -183,4 +225,15 @@ test('閉じる操作後のfocus確認はBrowser dialogのclose処理完了を�
   assert.match(inspectExpandedComposer.toString(), /while \(Date\.now\(\) < deadline && \(dialog\.open \|\| document\.activeElement !== expandButton\)\)/u);
   assert.ok(/autocompleteAcceptDeadline[\s\S]{0,360}document\.activeElement\s*!==\s*input/u.test(source));
   assert.ok(/conversationFocusDeadline[\s\S]{0,180}document\.activeElement\s*!==\s*input/u.test(source));
+});
+
+test('補完スモークは取消と古い候補の拒否後に固定時間を待たず操作結果を確認する', () => {
+  const flow = source.match(/const autocompleteButton =[\s\S]*?const promptAutocompleteDetails =/u)?.[0];
+  assert.ok(flow);
+  assert.doesNotMatch(flow, /await new Promise\(\(resolve\) => setTimeout\(resolve, 20\)\);\s*autocompleteButton\.click/u);
+  assert.match(flow, /waitForAutocompleteDom\([\s\S]*?autocompleteDialog\.open/u);
+  assert.match(flow, /\$\{waitForGuiDomState\.toString\(\)\}/u);
+  assert.match(flow, /autocompleteCancelPreservedDraft/u);
+  assert.match(flow, /autocompleteStaleRejected/u);
+  assert.match(flow, /autocompleteAccepted/u);
 });

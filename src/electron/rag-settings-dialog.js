@@ -1,18 +1,7 @@
-import { createUiControlElement } from './ui-control-catalog.js';
+import { createUiDialog } from './ui-control-catalog.js';
 
-const fields = [
-  ['reference_max_file_bytes', '資料ごとの最大バイト数', 1024, 4194304, 1],
-  ['reference_max_total_bytes', '資料全体の最大バイト数', 1024, 16777216, 1],
-  ['reference_max_files', '最大資料数', 1, 2048, 1],
-  ['reference_max_results', 'RAGの最大検索結果数', 1, 32, 1],
-  ['reference_max_context_bytes', '最大コンテキストバイト数', 1, 262144, 1],
-  ['reference_chunk_characters', '抜粋の最大文字数', 128, 8192, 1],
-  ['reference_max_embedding_chunks', '意味検索の最大抜粋数', 1, 4096, 1],
-  ['reference_min_similarity', '意味検索の最小類似度', 0, 1, 'any'],
-];
-
-export async function openRagSettingsDialog({ projectName, sessionId, focusTarget, dialogLayer, translate, notify }) {
-  const dialog = createUiControlElement(document, 'dialog');
+export async function openRagSettingsDialog({ projectName, sessionId, focusTarget, dialogLayer, translate, notify, reactRuntime }) {
+  const dialog = createUiDialog(document);
   dialog.classList.add('project-agent-profile-dialog', 'rag-settings-dialog');
   const title = document.createElement('h2');
   title.id = `rag-settings-${window.crypto.randomUUID()}`;
@@ -22,33 +11,22 @@ export async function openRagSettingsDialog({ projectName, sessionId, focusTarge
   description.textContent = translate('未指定の項目は上位の設定を継承します。明示的に添付した資料は常に利用できます。');
   const form = document.createElement('div');
   form.className = 'rag-settings-fields';
-  const enabledLabel = createUiControlElement(document, 'label');
-  enabledLabel.textContent = translate('自動検索');
-  const enabled = createUiControlElement(document, 'select');
-  for (const [value, label] of [['', '上位設定を継承'], ['true', '有効'], ['false', '無効']]) {
-    const option = document.createElement('option');
-    option.value = value; option.textContent = translate(label); enabled.append(option);
-  }
-  enabledLabel.append(enabled); form.append(enabledLabel);
-  const semanticLabel = createUiControlElement(document, 'label');
-  semanticLabel.textContent = translate('意味検索を必須にする');
-  const semantic = createUiControlElement(document, 'select');
-  semantic.dataset.ragSetting = 'reference_semantic_required';
-  semantic.setAttribute('aria-label', translate('意味検索を必須にする'));
-  for (const [value, label] of [['', '上位設定を継承'], ['true', '有効'], ['false', '無効']]) {
-    const option = document.createElement('option');
-    option.value = value; option.textContent = translate(label); semantic.append(option);
-  }
-  semanticLabel.append(semantic); form.append(semanticLabel);
-  const inputs = new Map();
-  for (const [key, label, min, max, step] of fields) {
-    const wrapper = createUiControlElement(document, 'label');
-    wrapper.textContent = translate(label);
-    const input = createUiControlElement(document, 'input');
-    input.type = 'number'; input.min = String(min); input.max = String(max); input.step = String(step);
-    input.dataset.ragSetting = key;
-    wrapper.append(input); form.append(wrapper); inputs.set(key, input);
-  }
+  const fieldsHost = document.createElement('div');
+  fieldsHost.className = 'rag-settings-field-host';
+  form.append(fieldsHost);
+  const fieldsRoot = reactRuntime.createRoot(fieldsHost);
+  reactRuntime.flushSync(() => fieldsRoot.render(reactRuntime.createElement(reactRuntime.RagSettingsFields, { translate })));
+  const controlRoots = [];
+  const mountControls = (host, kind) => {
+    const root = reactRuntime.createRoot(host);
+    controlRoots.push(root);
+    reactRuntime.flushSync(() => root.render(reactRuntime.createElement(reactRuntime.RagDialogControls, { kind, translate })));
+    return host;
+  };
+  const enabled = fieldsHost.querySelector('[data-rag-enabled]');
+  const semantic = fieldsHost.querySelector('[data-rag-setting="reference_semantic_required"]');
+  const inputs = new Map(reactRuntime.ragFields.map(([key]) => [key, fieldsHost.querySelector('[data-rag-setting="' + key + '"]')]));
+  let resultsRoot;
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   let indexTimer;
@@ -57,18 +35,13 @@ export async function openRagSettingsDialog({ projectName, sessionId, focusTarge
     const workspaceStatus = document.createElement('p');
     workspaceStatus.setAttribute('role', 'status');
     workspaceStatus.dataset.workspaceIndexStatus = '';
-    const rebuild = createUiControlElement(document, 'button');
-    rebuild.type = 'button'; rebuild.textContent = translate('資料索引を再構築');
-    rebuild.dataset.workspaceIndexRebuild = '';
-    const stop = createUiControlElement(document, 'button');
-    stop.type = 'button'; stop.textContent = translate('再構築を中止'); stop.disabled = true;
-    const query = createUiControlElement(document, 'input');
-    query.type = 'search'; query.maxLength = 4096;
-    query.dataset.workspaceIndexQuery = '';
-    query.placeholder = translate('資料の検索語を入力'); query.setAttribute('aria-label', translate('資料の検索語を入力'));
-    const search = createUiControlElement(document, 'button');
-    search.type = 'button'; search.textContent = translate('検索根拠を確認');
-    search.dataset.workspaceIndexSearch = '';
+    const controls = document.createElement('div');
+    controls.className = 'rag-settings-field-host';
+    mountControls(controls, 'workspace');
+    const rebuild = controls.querySelector('[data-workspace-index-rebuild]');
+    const stop = controls.querySelector('[data-workspace-index-stop]');
+    const query = controls.querySelector('[data-workspace-index-query]');
+    const search = controls.querySelector('[data-workspace-index-search]');
     const results = document.createElement('ul');
     results.dataset.workspaceIndexResults = '';
     results.setAttribute('aria-label', translate('検索根拠'));
@@ -111,19 +84,14 @@ export async function openRagSettingsDialog({ projectName, sessionId, focusTarge
       try {
         const items = await window.ataraxia.ragSettings.workspaceIndex.search({ ...identity, query: query.value });
         if (!dialog.isConnected) return;
-        results.replaceChildren();
-        for (const item of items) {
-          const row = document.createElement('li');
-          row.textContent = `${item.path}:${item.line_start}–${item.line_end} · ${item.source_sha256}\n${item.content}`;
-          results.append(row);
-        }
-        if (!items.length) {
-          const row = document.createElement('li'); row.textContent = translate('一致する資料はありません。'); results.append(row);
-        }
+        if (!resultsRoot) resultsRoot = reactRuntime.createRoot(results);
+        reactRuntime.flushSync(() => resultsRoot.render(reactRuntime.createElement(reactRuntime.RagSearchResults, {
+          items, emptyText: translate('一致する資料はありません。'),
+        })));
       } catch { if (dialog.isConnected) workspaceStatus.textContent = translate('資料の検索根拠を確認できませんでした。'); }
       finally { if (dialog.isConnected) search.disabled = false; }
     });
-    form.append(workspaceStatus, rebuild, stop, query, search, results);
+    form.append(workspaceStatus, controls, results);
     dialog.addEventListener('close', () => {
       if (rebuilding) void window.ataraxia.ragSettings.workspaceIndex.cancel(identity).catch(() => {});
     }, { once: true });
@@ -131,9 +99,10 @@ export async function openRagSettingsDialog({ projectName, sessionId, focusTarge
     const indexStatus = document.createElement('p');
     indexStatus.setAttribute('role', 'status');
     indexStatus.dataset.conversationIndexStatus = '';
-    const retry = createUiControlElement(document, 'button');
-    retry.type = 'button'; retry.textContent = translate('会話索引を再計算');
-    retry.dataset.conversationIndexRetry = '';
+    const indexControls = document.createElement('div');
+    indexControls.className = 'rag-settings-field-host';
+    mountControls(indexControls, 'index');
+    const retry = indexControls.querySelector('[data-conversation-index-retry]');
     const labels = { queued: '会話索引は待機中です。', running: '会話索引を計算中です。',
       complete: '会話索引は準備できています。', failed: '会話索引の計算に失敗しました。',
       disabled: '会話の自動検索は無効です。', cancelled: '会話索引の計算は停止しました。' };
@@ -149,23 +118,22 @@ export async function openRagSettingsDialog({ projectName, sessionId, focusTarge
       }
     };
     retry.addEventListener('click', () => { clearTimeout(indexTimer); retry.disabled = true; void refresh(true); });
-    form.append(indexStatus, retry);
+    form.append(indexStatus, indexControls);
     queueMicrotask(() => void refresh());
   }
   const actions = document.createElement('div');
   actions.className = 'project-agent-profile-actions';
-  const save = createUiControlElement(document, 'button');
-  save.type = 'button'; save.textContent = translate('保存'); save.disabled = true;
-  const reset = createUiControlElement(document, 'button');
-  reset.type = 'button'; reset.textContent = translate('すべて継承'); reset.disabled = true;
-  const cancel = createUiControlElement(document, 'button');
-  cancel.type = 'button'; cancel.textContent = translate('キャンセル');
-  actions.append(save, reset, cancel);
+  mountControls(actions, 'dialog');
+  const save = actions.querySelector('[data-rag-save]');
+  const reset = actions.querySelector('[data-rag-reset]');
+  const cancel = actions.querySelector('[data-rag-cancel]');
   dialog.append(title, description, form, status, actions);
   dialogLayer.append(dialog);
   cancel.addEventListener('click', () => dialog.close('cancelled'));
   dialog.addEventListener('close', () => {
-    clearTimeout(indexTimer); dialog.remove(); if (focusTarget?.isConnected) focusTarget.focus();
+    clearTimeout(indexTimer); resultsRoot?.unmount(); fieldsRoot.unmount();
+    for (const root of controlRoots) root.unmount();
+    dialog.remove(); if (focusTarget?.isConnected) focusTarget.focus();
   }, { once: true });
   dialog.showModal();
   try {

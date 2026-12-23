@@ -26,7 +26,8 @@ export function inspectGuiTargetView() {
   const compactIcon = (element) => Boolean(element.matches?.('.icon-button, .project-actions-trigger, .session-actions-trigger')
     && ['transparent', 'rgba(0, 0, 0, 0)'].includes(styleOf(element).backgroundColor));
   const candidates = [...document.querySelectorAll('summary, button[aria-expanded], [role="button"][aria-expanded]')];
-  const disclosures = candidates.filter(rendered).map((element) => ({ ...rect(element), compact: compactIcon(element) }));
+  const disclosures = candidates.filter(rendered).map((element) => ({ ...rect(element),
+    compact: compactIcon(element) || element.matches?.('.conversation-workflow-details summary.ui-disclosure-trigger') }));
   const buttons = [...document.querySelectorAll('button')].filter(rendered).map((element) => ({
     id: element.id || null, className: element.className, label: element.textContent.trim().slice(0, 80),
     parent: element.parentElement?.className, ...rect(element),

@@ -113,6 +113,12 @@ export function extractSharedHoverCounts(data) {
     if (!Number.isSafeInteger(entry?.measured) || entry.measured < 0 || !Array.isArray(entry.changed)
         || typeof entry.restored !== 'boolean') continue;
     counts[view] = { measured: entry.measured, changed: entry.changed.length, restored: entry.restored,
+      ...(entry.reuseEvaluation ? { reuse_evaluation: (() => {
+        const { total, selected, repeated, mismatched } = entry.reuseEvaluation;
+        return [total, selected, repeated, mismatched].every((value) => Number.isSafeInteger(value) && value >= 0)
+          && total === entry.measured && selected + repeated === total && mismatched <= repeated
+          ? { total, selected, repeated, mismatched } : null;
+      })() } : {}),
       visited: Number.isSafeInteger(entry.visited) && entry.visited >= 0 ? entry.visited : null,
       ...(view === 'menus' && entry.byKind ? { by_kind: extractHoverMenuKinds(entry.byKind, entry) } : {}),
       ...(entry.representative ? { representative: Number.isSafeInteger(entry.representative.selected)

@@ -112,6 +112,8 @@ window.__ataraxiaGuiSmokeOperationCoverage = () => {
       && control.events.some((event) => operationEvents.has(event))).length,
     unoperatedVisibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled
       && !control.events.some((event) => operationEvents.has(event))).length,
+    unverifiedVisibleEnabledControlCount: currentControls.filter((control) => control.visible && !control.disabled
+      && !control.events.some((event) => operationEvents.has(event)) && !control.inspections.length).length,
     inspectedControlCount: currentControls.filter((control) => control.inspections.length > 0).length,
     inspectedControlIds: currentControls.filter((control) => control.inspections.length > 0 && control.id).map((control) => control.id).sort(),
     hiddenOrDetachedControlCount: currentControls.filter((control) => !control.visible).length,

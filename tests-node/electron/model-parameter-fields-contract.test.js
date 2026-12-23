@@ -1,3 +1,5 @@
+import { MODEL_PARAMETER_FIELDS } from '../../src/electron/model-parameter-definition.js';
+import { createModelParameterTestGrid } from '../test-infrastructure/model-parameter-test-grid.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -9,12 +11,12 @@ const read = (file) => readFile(new URL(file, root), 'utf8');
 
 test('model settings expose accessible individual numeric fields and a separate stop list', async () => {
   const html = await read('src/electron/index.html');
-  const moduleSource = await read('src/electron/model-parameter-fields.js');
+  const moduleSource = await read('src/electron/react-model-parameter-inputs.js');
   assert.match(html, /id="model-parameter-grid"/u);
   assert.match(html, /id="model-parameter-stop"/u);
   assert.match(html, /id="settings-page-generation"[^>]*data-settings-content="generation"/u);
   assert.match(html, /id="model-parameter-stop"[^>]*form="model-settings-form"/u);
-  assert.match(moduleSource, /input\.setAttribute\('form', 'model-settings-form'\)/u,
+  assert.match(moduleSource, /form: 'model-settings-form'/u,
     '動的な数値入力も共有設定formへ所属させてください');
   assert.match(html, /id="model-request-parameters"[^>]*hidden[^>]*readonly/u);
   assert.doesNotMatch(html, /生成パラメータのJSONオブジェクト/u);
@@ -22,17 +24,17 @@ test('model settings expose accessible individual numeric fields and a separate 
 
 test('numeric field metadata covers supported bounds and the project UI reads the structured fields', async () => {
   const [moduleSource, ui, css] = await Promise.all([
-    read('src/electron/model-parameter-fields.js'), read('src/electron/project-ui.js'), read('src/electron/styles.css'),
+    read('src/electron/react-model-parameter-inputs.js'), read('src/electron/project-ui.js'), read('src/electron/styles.css'),
   ]);
   for (const field of ['context_size', 'max_tokens', 'temperature', 'top_p', 'top_k',
     'presence_penalty', 'frequency_penalty', 'repetition_penalty', 'seed']) {
-    assert.ok(moduleSource.includes(field), `missing field metadata: ${field}`);
+    assert.ok(MODEL_PARAMETER_FIELDS.some(([name]) => name === field), `missing field metadata: ${field}`);
   }
   assert.match(ui, /createModelParameterFields/u);
   assert.match(ui, /modelParameterFields\.read\(\)/u);
   assert.match(moduleSource, /model-parameter-seed-auto/u);
   assert.match(moduleSource, /gui_param_seed_auto/u);
-  assert.match(moduleSource, /automaticButton\.dataset\.icon\s*=\s*'dice'/u);
+  assert.match(moduleSource, /icon: 'dice'/u);
   assert.match(css, /model-parameter-grid/u);
   assert.match(css, /model-parameter-stop/u);
   const main = await read('src/electron/main.js');
@@ -58,17 +60,15 @@ test('GUIの数値欄は不正入力を拒否し停止文字列を含めて往�
     before() {}
     dispatchEvent(event) { this.listeners.get(event.type)?.(event); return true; }
   }
-  const document = { createElement: (tagName) => new Element(tagName) };
-  const grid = new Element('div');
   const stopInput = new Element('textarea');
   stopInput.id = 'model-parameter-stop';
-  const fields = createModelParameterFields({
-    document, grid, stopInput, translate: (key) => key, messages: Object.fromEntries(
+  const messages = Object.fromEntries(
       Object.keys(MODEL_REQUEST_PARAMETER_RULES).flatMap((name) => [
         [`gui_param_${name}`, name], [`gui_param_help_${name}`, `${name} help`],
       ]).concat([['gui_param_stop', 'stop'], ['gui_param_seed_auto', 'automatic']]),
-    ),
-  });
+    );
+  const grid = createModelParameterTestGrid(Element, String, messages);
+  const fields = createModelParameterFields({ grid, stopInput, stopLabel: new Element('label'), translate: String, messages });
   const values = {
     context_size: 12288, max_tokens: 2048, temperature: 0.73, top_p: 0.85, top_k: 40,
     presence_penalty: -0.25, frequency_penalty: 0.35, repetition_penalty: 1.15,

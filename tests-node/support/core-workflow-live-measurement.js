@@ -7,6 +7,8 @@ import { evaluateCommandWorkflow, trustedCommandScenario } from './command-workf
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { isPartialJsonShape, isEvaluationRepairShape } from './partial-json-shape.js';
+import { scoreCoreWorkflowOutcome } from './core-workflow-outcome-score.js';
+import { assessClarificationProbe } from './live-workflow-evidence.js';
 
 const sha256Pattern = /^[a-f0-9]{64}$/u;
 const validationStages = new Set(['model_response', 'output_schema', 'role_summary', 'researcher_findings',
@@ -175,6 +177,9 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
         || (run.errorCode !== undefined && (typeof run.errorCode !== 'string' || !/^[A-Z0-9_-]{1,64}$/u.test(run.errorCode)))) {
       throw new TypeError(`Core live measurement result or validation rejection is invalid: ${run.caseId}/${run.repetition}`);
     }
+    if (run.coreReplanCount !== undefined && (!Number.isSafeInteger(run.coreReplanCount) || run.coreReplanCount < 0)) {
+      throw new TypeError('Core replan count is invalid.');
+    }
     if (run.completionPortCalls !== undefined && (!Number.isSafeInteger(run.completionPortCalls)
         || run.completionPortCalls < 0 || (Array.isArray(run.completionMetadata)
           && run.completionPortCalls < run.completionMetadata.length))) {
@@ -183,7 +188,9 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
     if (run.completionMetadata !== undefined && (!Array.isArray(run.completionMetadata)
         || run.completionMetadata.length > 256 || run.completionMetadata.some(item => !item
           || typeof item !== 'object' || Array.isArray(item)
-          || Object.keys(item).some(key => !['attempt_role', 'finish_reason', 'prompt_tokens', 'completion_tokens', 'visible_chars', 'reasoning_chars', 'partial_json', 'evaluation_repair_shape'].includes(key))
+          || Object.keys(item).some(key => !['attempt_role', 'finish_reason', 'prompt_tokens', 'completion_tokens', 'visible_chars', 'reasoning_chars', 'partial_json', 'evaluation_repair_shape', 'elapsed_ms', 'requested_max_tokens'].includes(key))
+          || ['elapsed_ms', 'requested_max_tokens'].some(key => item[key] !== undefined && item[key] !== null
+            && (!Number.isSafeInteger(item[key]) || item[key] < 0))
           || (item.partial_json !== undefined && (item.finish_reason !== 'length' || !isPartialJsonShape(item.partial_json)))
           || (item.evaluation_repair_shape !== undefined && !isEvaluationRepairShape(item.evaluation_repair_shape))
           || typeof item.attempt_role !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/u.test(item.attempt_role)
@@ -217,7 +224,14 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
       const securityEvaluation = item.scenario === 'security_review' ? evaluateSecurityWorkflowDetailed(evidence) : null;
       const complexEvaluation = ['complex_migration', 'complex_data_import'].includes(item.scenario)
         ? evaluateComplexWorkflow(evidence) : null;
-      const evaluate = item.scenario === 'read_only_document_review' ? evaluateReadOnlyReview
+      const clarificationEvaluation = item.scenario === 'clarification_probe' ? assessClarificationProbe({
+        workflow: { complete: run.workflowComplete, pause_reason: run.scenarioEvidence.pause_reason,
+          state: { clarification: { status: run.scenarioEvidence.clarification_status,
+            questions: run.roleResults?.find((entry) => entry.role === 'core')?.result?.clarification_questions } } },
+        before: run.scenarioEvidence.initial_artifacts, after: run.workspaceArtifacts, executedRoles,
+      }) : null;
+      const evaluate = item.scenario === 'clarification_probe' ? () => clarificationEvaluation.valid
+        : item.scenario === 'read_only_document_review' ? evaluateReadOnlyReview
         : item.scenario === 'handoff_document_review' ? evaluateHandoffReview
           : item.scenario === 'onboarding_document_review' ? evaluateOnboardingReview
             : item.scenario === 'implicit_information' ? (input) => evaluateImplicitWorkflow({ ...input, scenario: 'arithmetic' })
@@ -227,6 +241,10 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
             : item.scenario === 'command_execution' ? evaluateCommandWorkflow : null;
       if (!evaluate || (reviewEvaluation?.valid ?? evaluate(evidence)) !== run.scenarioEvidence.valid) {
         throw new TypeError(`Core live measurement scenario evidence failed independent verification: ${run.caseId}`);
+      }
+      if (clarificationEvaluation && ['waiting', 'language_question', 'no_effects'].some(
+        (key) => clarificationEvaluation[key] !== run.scenarioEvidence[key])) {
+        throw new TypeError(`Core live measurement clarification evidence is inconsistent: ${run.caseId}`);
       }
       if (complexEvaluation && !isDeepStrictEqual(complexEvaluation.failure_reasons, run.scenarioEvidence.failure_reasons)) {
         throw new TypeError(`Core live measurement complex scenario failure reasons are inconsistent: ${run.caseId}`);
@@ -255,7 +273,15 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
       && run.roleResults.every((entry, index) => entry?.role === executedRoles[index]
         && entry.result !== null && typeof entry.result === 'object' && !Array.isArray(entry.result));
     const workflowComplete = run.workflowComplete && reporterEvidence && roleResultEvidence;
-    const successful = rawExact && normalizedExact && executedExact && workflowComplete
+    const outcomeScore = scoreCoreWorkflowOutcome(item.scenario, run.scenarioEvidence?.initial_artifacts,
+      run.workspaceArtifacts, run.workflowComplete);
+    const clarificationPassed = item.scenario === 'clarification_probe' && !run.workflowComplete
+      && roleResultEvidence && executedRoles.length === 1 && executedRoles[0] === 'core'
+      && run.scenarioEvidence?.scenario === 'clarification_probe' && run.scenarioEvidence.valid === true
+      && run.scenarioEvidence.waiting === true && run.scenarioEvidence.language_question === true
+      && run.scenarioEvidence.no_effects === true;
+    const successful = (rawExact || clarificationPassed) && normalizedExact && executedExact && (workflowComplete || clarificationPassed)
+      && (outcomeScore === null || outcomeScore.passed)
       && run.answerValid !== false && run.errorCode === undefined;
     return {
       id: item.id, repetition: run.repetition, split: item.split ?? 'unspecified',
@@ -271,9 +297,12 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
       ...(run.promptAudit === undefined ? {} : { prompt_audit: structuredClone(run.promptAudit) }),
       ...(run.completionMetadata === undefined ? {} : { completion_metadata: structuredClone(run.completionMetadata) }),
       ...(run.completionPortCalls === undefined ? {} : { completion_port_calls: run.completionPortCalls }),
+      ...(run.systemLoad === undefined ? {} : { system_load: structuredClone(run.systemLoad) }),
+      ...(run.coreReplanCount === undefined ? {} : { core_replan_count: run.coreReplanCount }),
       verification: (run.roleResults ?? []).filter((entry) => entry?.role === 'verifier'),
       workspace_artifacts: structuredClone(run.workspaceArtifacts ?? []),
       ...(run.scenarioEvidence ? { scenario_evidence: structuredClone(run.scenarioEvidence) } : {}),
+      ...(outcomeScore ? { outcome_score: outcomeScore } : {}),
       workflow_reported_complete: run.workflowComplete, workflow_complete: workflowComplete,
       reporter_evidence: reporterEvidence, response_text: run.responseText,
       answer_valid: run.answerValid, elapsed_ms: run.elapsedMs,

@@ -1,3 +1,6 @@
+// Core、保存状態、GUIで扱える確認質問の上限。
+export const MAX_WORKFLOW_CLARIFICATION_QUESTIONS = 8;
+
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const id = (value) => typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(value);
 const uniqueIds = (values) => Array.isArray(values) && values.length <= 64

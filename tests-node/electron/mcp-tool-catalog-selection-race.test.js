@@ -27,6 +27,7 @@ async function createToolCatalogHarness() {
   const result = { textContent: '' };
   const status = { textContent: '' };
   const sandbox = {
+    options: { update(select, rows) { select.children = rows; } },
     discover: { addEventListener(name, callback) { listeners[name] = callback; } },
     select,
     toolSelect,
@@ -67,7 +68,7 @@ test('Server選択を変えたら既存のtools/list結果を表示から外す'
   const changeHandlers = [...source.matchAll(/select\.addEventListener\('change',\s*\(\)\s*=>\s*\{([\s\S]*?)\}\);/gu)]
     .map((match) => match[1]);
   assert.ok(changeHandlers.some((handler) => /advertisedTools\s*=\s*\[\]/u.test(handler)
-    && /toolSelect\.replaceChildren\(\)/u.test(handler) && /result\.textContent\s*=\s*translate\(''\)/u.test(handler)),
+    && /options\.update\(toolSelect,\s*\[\]\)/u.test(handler) && /result\.textContent\s*=\s*translate\(''\)/u.test(handler)),
     'Server変更時に旧tools一覧と結果表示を破棄してください');
   assert.ok(changeHandlers.some((handler) => /toolDiscoveryRevision\s*\+=\s*1/u.test(handler)),
     '実行中tools/list要求もServer切替で無効化してください');

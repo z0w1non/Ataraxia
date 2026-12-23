@@ -236,10 +236,29 @@ export async function inspectConversationRegeneration(projectName, sessionId, ed
     .find((button) => button.textContent === messages.gui_regenerate_latest_request);
   const regenerationMenuShown = regenerateAction?.textContent === messages.gui_regenerate_latest_request;
   regenerateAction?.closest('[data-conversation-entry-context-menu="true"]')?.remove();
+  let liveCore = false;
+  let replacedDuringStream = false;
+  const progressObserver = new MutationObserver(() => {
+    const preview = document.querySelector('[data-stream-preview]');
+    if (!lastAnswer.checkVisibility() && preview?.checkVisibility()
+        && preview.querySelector('.conversation-answer-layout .conversation-answer-content [data-stream-answer]')?.textContent === '合成GUIスモークの最終') {
+      replacedDuringStream = true;
+    }
+    const step = document.querySelector('.conversation-pending-workflow [data-workflow-timeline-step="running"][data-role="core"]');
+    const heading = step?.querySelector('summary');
+    if (!lastAnswer.checkVisibility() && heading?.checkVisibility() && heading.textContent.includes(' · ')
+        && parseFloat(getComputedStyle(step.closest('[data-workflow-timeline]')).marginInlineStart) > 0) liveCore = true;
+  });
+  progressObserver.observe(document.querySelector('#conversation-entries'), { subtree: true, childList: true, attributes: true });
   const regenerateButton = lastAnswer?.querySelector('[data-regenerate-answer]:not(:disabled)');
   regenerateButton?.click();
   const regenerationStarted = await waitForBusy('true', 3000);
   const regenerationCompleted = regenerationStarted && await waitForBusy('false', 15000);
+  progressObserver.disconnect();
+  if (regenerationCompleted && (!replacedDuringStream || document.querySelector('[data-stream-preview]'))) {
+    throw new Error('再生成の途中表示または確定後の除去に失敗しました。');
+  }
+  if (regenerationCompleted && !liveCore) throw new Error('再生成中にCoreの実行状況と階層を確認できません。');
   const regeneratedConversation = await window.ataraxia.conversation.get(projectName, sessionId);
   const regeneratedEntry = regeneratedConversation.entries[editQueryIndex];
   const regenerationStableRequestId = regeneratedEntry?.entry_id === regenerationEntry?.entry_id;
@@ -398,13 +417,18 @@ export function inspectComposerSizing(documentRef = document, getStyle = getComp
     const expansionHiddenForSingleLine = expandButton.hidden;
     const multilineHeight = measure(Array(4).fill('line').join(String.fromCharCode(10)));
     const boundedHeight = measure(Array(30).fill('line').join(String.fromCharCode(10)));
-    const maxComposerHeight = Number.parseFloat(getStyle(input).maxHeight);
+    const style = getStyle(input);
+    const rootFontSize = Number.parseFloat(getStyle(documentRef.documentElement).fontSize);
+    const maxComposerHeight = Number.parseFloat(style.maxHeight);
+    const composerStylesMatch = rootFontSize > 0 && style.fieldSizing === 'content' && style.overflowY === 'auto'
+      && Math.abs(Number.parseFloat(style.minHeight) - 3 * rootFontSize) < 0.1
+      && Math.abs(maxComposerHeight - 10 * rootFontSize) < 0.1;
     const restoredHeight = measure('');
-    const composerBoundedHeight = singleLineHeight.height > 0 && multilineHeight.height > singleLineHeight.height
+    const composerBoundedHeight = composerStylesMatch && singleLineHeight.height > 0 && multilineHeight.height > singleLineHeight.height
       && boundedHeight.height >= multilineHeight.height && boundedHeight.height <= maxComposerHeight + 1
       && boundedHeight.scrollHeight > boundedHeight.clientHeight
       && Math.abs(restoredHeight.height - singleLineHeight.height) <= 1;
-    return { expansionHiddenForSingleLine, composerBoundedHeight, singleLineHeight, multilineHeight,
+    return { expansionHiddenForSingleLine, composerBoundedHeight, composerStylesMatch, singleLineHeight, multilineHeight,
       boundedHeight, maxComposerHeight, restoredHeight };
   } finally {
     measure(originalDraft);
@@ -668,6 +692,40 @@ export async function inspectModelComparison(projectName, sessionId, messages) {
     && isAnswerRendered(originalReselectedRequest?.response_candidates?.find(item => item.id === originalCandidateId)?.response_text);
   return { modelComparisonCandidatesSaved, modelComparisonCancelPreservedState: comparisonCancelPreservedState,
     modelComparisonSnapshotSelectedAndRestored, modelComparisonOriginalReselected, modelComparisonDetails };
+}
+
+export async function inspectWaitingTimeline(originalSessionId, fixtureSessionId, expectedWaiting) {
+  const find = (id) => [...document.querySelectorAll('[data-session-select]')].find((button) => button.dataset.sessionId === id);
+  const wait = async (predicate) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (predicate()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return false;
+  };
+  const inspect = () => {
+    const workflow = document.querySelector('#conversation-entries .conversation-workflow-details');
+    const timeline = workflow?.querySelector('[data-workflow-timeline]');
+    if (!timeline) return false;
+    workflow.open = true;
+    timeline.open = true;
+    const waiting = [...timeline.querySelectorAll('li')].some((item) => !item.querySelector('details') && Boolean(item.textContent.trim()));
+    const valid = waiting === expectedWaiting && Boolean(timeline.querySelector('[data-workflow-timeline-step="complete"]'))
+      && Boolean(timeline.querySelector('p'));
+    timeline.open = false;
+    workflow.open = false;
+    return valid;
+  };
+  try {
+    find(originalSessionId)?.click();
+    if (!await wait(() => find(originalSessionId)?.getAttribute('aria-pressed') === 'true' && find(fixtureSessionId))) return false;
+    find(fixtureSessionId).click();
+    if (!await wait(() => find(fixtureSessionId)?.getAttribute('aria-pressed') === 'true'
+      && document.querySelector('#conversation-entries')?.getAttribute('aria-busy') === 'false'
+      && document.querySelector('#conversation-entries [data-workflow-timeline]'))) return false;
+    return inspect();
+  } finally { find(originalSessionId)?.click(); }
 }
 
 export async function inspectConversationPaging(originalSessionId, pagingSessionId) {

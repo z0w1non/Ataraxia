@@ -6,6 +6,23 @@ import { createWorkspaceIndexManagement } from '../../src/application/workspace-
 import { observeReferenceIndexLifetime } from '../../src/application/conversation-reference-background.js';
 
 const hashText = (text) => createHash('sha256').update(text).digest('hex');
+
+test('名前変更中は新しい索引読取を開始せず終了後に再開できる', async () => {
+  let reads = 0;
+  const management = createWorkspaceIndexManagement({ hashText,
+    index: { getStatus: async () => ({}), rebuild: async () => {}, getChunks: async () => [] },
+    getTask: async () => ({}), resolveWorkspace: async () => '/safe', getSettings: async () => ({}),
+    readFiles: async () => { reads++; return { files: [] }; } });
+  const identity = { projectName: 'P', sessionId: 'session-a' };
+  await management.withProjectSuspended('p', async () => {
+    await assert.rejects(management.getStatus(identity), { code: 'PROJECT_BUSY' });
+    await assert.rejects(management.rebuild(identity), { code: 'PROJECT_BUSY' });
+    await assert.rejects(management.search({ ...identity, query: 'a' }), { code: 'PROJECT_BUSY' });
+    assert.equal(reads, 0);
+  });
+  await management.getStatus(identity);
+  assert.equal(reads, 1);
+});
 test('索引管理は許可済み作業対象を照合し、再構築と検索根拠を返す', async () => {
   let stored = null;
   let content = 'database recovery';

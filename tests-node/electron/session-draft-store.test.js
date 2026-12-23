@@ -35,3 +35,31 @@ test('Session削除時はそのSessionの未送信下書きだけ破棄する', 
   assert.equal(drafts.get('Research', 'session-a'), '');
   assert.equal(drafts.get('Research', 'session-b'), 'keep');
 });
+
+test('挿入した入力源は同じ下書きだけで解除でき、編集した範囲は保持する', () => {
+  const store = createSessionDraftStore();
+  store.set('A', 's', 'abc');
+  store.recordSource('A', 's', 'abc', 'abc\nMEM', 'memory', 3, 7);
+  const [source] = store.sources('A', 's');
+  assert.equal(source.kind, 'memory');
+  assert.deepEqual(store.sources('B', 's'), []);
+  store.set('A', 's', 'Xabc\nMEM');
+  assert.equal(store.removeSource('A', 's', source.id, 'Xabc\nMEM'), 'Xabc');
+  assert.deepEqual(store.sources('A', 's'), []);
+  store.recordSource('A', 's', 'Xabc', 'Xabc\nWEB', 'web', 4, 8);
+  const [web] = store.sources('A', 's');
+  store.set('A', 's', 'Xabc\nEDIT');
+  assert.deepEqual(store.sources('A', 's'), []);
+  assert.equal(store.removeSource('A', 's', web.id, 'Xabc\nEDIT'), null);
+});
+
+test('入力源の削除と下書き削除は他のセッションへ影響しない', () => {
+  const store = createSessionDraftStore();
+  store.recordSource('A', 's', '', 'one', 'memory', 0, 3);
+  store.recordSource('A', 't', '', 'two', 'web', 0, 3);
+  store.deleteSession('A', 's');
+  assert.deepEqual(store.sources('A', 's'), []);
+  assert.equal(store.sources('A', 't').length, 1);
+  store.deleteProject('A');
+  assert.deepEqual(store.sources('A', 't'), []);
+});

@@ -14,6 +14,6 @@ test('依頼補助操作は入力欄の後に置き、メディア処理は共�
 
 test('プロジェクトの新規セッション操作と省略記号は同じ操作領域に置く', async () => {
   const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
-  assert.match(source, /projectQuickCreateSession[\s\S]*?actions\.append\(projectQuickCreateSession, projectActionsTrigger/u);
+  assert.match(source, /projectRow\.querySelector\('\[data-project-quick-create-session\]'\)/u);
   assert.match(source, /projectQuickCreateSession\.addEventListener\('click'/u);
 });

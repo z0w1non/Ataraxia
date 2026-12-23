@@ -3,9 +3,9 @@ import { createSessionWorkflowApplication } from '../application/session-workflo
 const noopLogger = Object.freeze({ write() {} });
 
 export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionTaskRoleDefinitions, sessionStore, projectStore, conversationApplication,
-  sessionModelParameterPresetApplication, agentProfileApplication, roleplayApplication, executeRole, maxWorkflowRoles, getMaxWorkflowRoles,
+  sessionModelParameterPresetApplication, agentProfileApplication, roleplayApplication, structuredStateApplication, executeRole, maxWorkflowRoles, getMaxWorkflowRoles,
   createRequestId, createWorkflowRunId, now = () => new Date(), monotonicNow, countTokens, validateModelParameters,
-  commandSettings, hashText, workspaceExecution = {}, logger = noopLogger, workflowLogger = logger, activeSessionRegistry, acquireSessionExecutionLock,
+  commandSettings, hashText, resolveSystemPrompt, workspaceExecution = {}, logger = noopLogger, workflowLogger = logger, activeSessionRegistry, acquireSessionExecutionLock,
   onAgentProfilePrompt = () => undefined } = {}) {
   if (typeof sessionStore?.listSessions !== 'function'
       || typeof sessionStore?.getPromptComponents !== 'function'
@@ -63,6 +63,7 @@ export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionTaskR
       },
     } : {}),
     ...(roleplayApplication ? { getRoleplayPrompt: (...args) => roleplayApplication.promptForSession(...args) } : {}),
+    ...(structuredStateApplication ? { getStructuredState: (...args) => structuredStateApplication.forWorkflow(...args) } : {}),
     executeRole,
     maxWorkflowRoles,
     ...(getMaxWorkflowRoles ? { getMaxWorkflowRoles } : {}),
@@ -74,6 +75,7 @@ export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionTaskR
     ...(countTokens ? { countTokens } : {}),
     commandSettings,
     hashText,
+    resolveSystemPrompt,
     ...workspaceExecution,
   });
 }

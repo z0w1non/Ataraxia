@@ -82,8 +82,20 @@ test('smoke child does not report timeout success when the process tree survives
     setTimer: timers.setTimer, clearTimer: timers.clearTimer });
   const pending = run('node', ['hung-smoke.js'], { timeoutMs: 10, label: 'synthetic smoke' });
   await timers.calls[0][1].callback();
-  await assert.rejects(pending, /not confirmed/u);
+  await assert.rejects(pending, (error) => error.code === 'PROCESS_TREE_TERMINATION_UNCONFIRMED'
+    && /not confirmed/u.test(error.message));
   assert.deepEqual(timers.calls.map(([kind]) => kind), ['set', 'clear']);
+});
+
+test('出力監視の開始失敗でも起動済みプロセスの終了確認を行う', async () => {
+  const child = createChild();
+  const timers = createTimerPort();
+  let terminated = false;
+  const run = createSmokeChildRunner({ spawnProcess: () => child,
+    terminateProcessTree: async () => { terminated = true; }, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  await assert.rejects(run('node', [], { timeoutMs: 10, label: 'synthetic',
+    onSpawn() { throw new Error('observer failed'); } }), /observer failed/u);
+  assert.equal(terminated, true);
 });
 
 test('smoke child receives an explicit isolated environment without mutating the runner environment', async () => {

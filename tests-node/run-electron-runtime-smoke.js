@@ -7,6 +7,7 @@ import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:f
 import { fileURLToPath } from 'node:url';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
 import { appendElectronSmokeOutput, buildElectronRuntimeSmokeArguments } from './electron-smoke-diagnostics.js';
+import { waitForElectronRuntimeReady } from './support/wait-for-electron-runtime-ready.js';
 
 const require = createRequire(import.meta.url);
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -117,27 +118,13 @@ const { app, BrowserWindow } = require('electron');
     return { processHandle, exited };
   }
   function waitForWindow(role, launch) {
-    return new Promise((resolve, reject) => {
-      const started = Date.now();
-      let settled = false;
-      const inspect = () => {
-        const ready = stdout.split(/\r?\n/u).some((line) => {
-          try { const record = JSON.parse(line); return record?.runtimeSmoke === 'ready' && record.role === role; } catch { return false; }
-        });
-        if (ready) { settled = true; return resolve(); }
-        if (Date.now() - started > 12000) { settled = true; return reject(new Error(`Electron ${role} did not create a window within 12 seconds.`)); }
-        setTimeout(inspect, 50);
-      };
-      launch.exited.then((exit) => {
-        if (settled) return;
-        if (role === 'primary') primaryExit = exit;
-        else if (role === 'independent') independentExit = exit;
-        else if (role === 'secondary') secondaryExit = exit;
-        settled = true;
-        reject(new Error(`Electron ${role} exited before creating its window (code=${exit.code ?? 'null'}, signal=${exit.signal ?? 'null'}).`));
-      }, reject);
-      inspect();
-    });
+    // 終了時の拒否も消費し、呼出し側で終了結果を引き続き参照できるようにする。
+    void launch.exited.catch(() => {});
+    return waitForElectronRuntimeReady(launch.processHandle, role, { onEarlyExit(exit) {
+      if (role === 'primary') primaryExit = exit;
+      else if (role === 'independent') independentExit = exit;
+      else if (role === 'secondary') secondaryExit = exit;
+    } });
   }
   const primary = launchElectron(configPathA, 'primary', '--config');
   primaryChild = primary.processHandle;

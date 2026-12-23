@@ -442,6 +442,20 @@ dialog.ui-dialog:not(#expanded-composer-dialog) {
   width: min(36rem, calc(100vw - 3rem));
 }
 
+.workflow-clarification-form,
+.workflow-clarification-form > label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.workflow-clarification-form > textarea,
+.workflow-clarification-form > label > textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4rem;
+  font: inherit;
+}
+
 main {
   box-sizing: border-box;
   margin-inline: auto;
@@ -459,6 +473,7 @@ header { display: flex; justify-content: flex-end; }
   min-width: 0;
   width: 100%;
 }
+.react-control-host { display: contents; }
 
 #settings-panel {
   align-items: start;
@@ -757,6 +772,11 @@ header { display: flex; justify-content: flex-end; }
   padding: 0.55rem 0.7rem;
   text-align: left;
   width: 100%;
+}
+.conversation-entry-context-menu > [role="status"] {
+  margin: 0;
+  padding: 0.4rem 0.7rem;
+  overflow-wrap: anywhere;
 }
 .conversation-entry-context-menu > button:hover,
 .project-context-menu[popover] > button:hover,
@@ -1994,6 +2014,7 @@ button.ui-button.danger:active {
 .project-agent-profile-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
 .rag-settings-dialog { max-height: calc(100vh - 2rem); overflow: auto; }
 .rag-settings-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: 0.5rem; }
+.rag-settings-field-host { display: contents; }
 
 .project-rename-dialog form {
   display: flex;
@@ -2489,8 +2510,50 @@ html[data-reduce-motion="true"] *::after {
 
 .conversation-candidate-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
 
+.conversation-answer-layout > .conversation-workflow-details {
+  padding: 0;
+}
+.conversation-workflow-details > p,
+.conversation-workflow-details > section,
 .conversation-workflow-details > .ui-disclosure {
+  margin-block: 0;
+}
+.conversation-pending-workflow .conversation-workflow-details { padding: 0; }
+.conversation-pending-workflow, .conversation-pending-workflow *,
+.conversation-stream-preview, .conversation-stream-preview * {
+  background-color: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.conversation-answer-layout > .conversation-workflow-details > summary.ui-disclosure-trigger {
+  padding-inline-start: 0;
+}
+.conversation-workflow-details summary.ui-disclosure-trigger {
+  min-height: 24px;
+  line-height: 1.4;
+  padding-block: 0;
+}
+.conversation-workflow-details .role-heading-icon { max-height: 1.2em; }
+#workspace-artifact-preview-list > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-block: 0.5rem;
+}
+#workspace-artifact-preview-list > li > span:first-child {
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+
+.conversation-workflow-details > :is(.ui-disclosure, section, p),
+.conversation-pending-workflow-roles,
+.conversation-workflow-details details > :not(summary) {
   margin-inline-start: 1rem;
+}
+
+.conversation-workflow-details [data-workflow-timeline-step="running"] > summary {
+  font-weight: bold;
 }
 
 /* ロール見出しのSVGはテーマの前景色で描画する。 */
@@ -3377,9 +3440,9 @@ li[data-entry-kind="user_query"] > .conversation-roleplay-avatar { left: calc(10
 .conversation-answer-layout:has(.conversation-roleplay-avatar) {
   grid-template-columns: var(--roleplay-icon-size, 32px) minmax(0, 1fr); column-gap: 0.4rem;
 }
-.conversation-answer-layout > .conversation-workflow-details { grid-area: 1 / 2; }
-.conversation-answer-avatar { grid-area: 2 / 1; align-self: start; }
-.conversation-answer-content { grid-area: 2 / 2; min-width: 0; width: 100%; }
+.conversation-answer-layout > .conversation-workflow-details { grid-area: 2 / 2; }
+.conversation-answer-avatar { grid-area: 1 / 1; align-self: start; }
+.conversation-answer-content { grid-area: 1 / 2; min-width: 0; width: 100%; }
 .conversation-answer-content { position: relative; }
 .conversation-candidate-navigation {
   position: absolute; inset-inline-end: 0; inset-block-end: 0; z-index: 2;
@@ -3459,5 +3522,17 @@ dialog.ui-dialog .dialog-actions {
 .conversation-stream-preview {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  padding-block: 0.5rem;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: 0;
+}
+#conversation-input-usage > summary {
+  min-height: 44px;
+  line-height: 44px;
+}
+
+#conversation-input-usage output {
+  display: block;
+  overflow-wrap: anywhere;
 }

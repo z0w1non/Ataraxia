@@ -25,11 +25,16 @@ function expectedPath(temporaryRoot, ownerId) {
   return path.join(temporaryRoot, `ataraxia-koboldcpp-workflow-${ownerId}`);
 }
 
-export async function createOwnedWorkspace(temporaryRoot, ownerId) {
+export async function createOwnedWorkspace(temporaryRoot, ownerId, { makeDirectory = mkdir, writeMarker = writeFile } = {}) {
   const root = expectedPath(temporaryRoot, ownerId);
-  await mkdir(root, { recursive: false });
+  await makeDirectory(root, { recursive: false });
   const ownerPath = path.join(root, markerName);
-  await writeFile(ownerPath, `${ownerId}\n`, { encoding: 'utf8', flag: 'wx' });
+  try {
+    await writeMarker(ownerPath, `${ownerId}\n`, { encoding: 'utf8', flag: 'wx' });
+  } catch (cause) {
+    throw Object.assign(new Error(`所有マーカーを作成できませんでした。未確認の領域を保持します: ${root}`, { cause }),
+      { code: 'WORKSPACE_OWNER_CREATION_FAILED' });
+  }
   const actualPath = await realpath(root);
   if (path.relative(root, actualPath) !== '') throw failure('WORKSPACE_PATH_UNSAFE', 'Owned workspace path changed.');
   return { path: actualPath, ownerPath, ownerId, temporaryRoot };

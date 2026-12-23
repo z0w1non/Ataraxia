@@ -1,3 +1,4 @@
+import { projectMenuGroups } from '../../src/electron/react-project-menu.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -5,6 +6,11 @@ import { runInNewContext } from 'node:vm';
 import { inspectProjectAccordion, inspectSessionArchiveVisibility } from '../../src/electron/gui-smoke-project-accordion.js';
 import * as projectSmoke from '../../src/electron/gui-smoke-project-accordion.js';
 import { assessProjectLabelLayout } from '../../src/electron/gui-smoke-project-search-spacing.js';
+
+// 同じ実行内の契約は同一のGUIソースを照合する。
+const guiMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+const sessionRowSource = await readFile(new URL('../../src/electron/react-session-row.js', import.meta.url), 'utf8');
+const projectMenuSource = await readFile(new URL('../../src/electron/react-project-menu.js', import.meta.url), 'utf8');
 
 test('長いプロジェクト名の配置監査は操作ボタンとの重なりを拒否する', () => {
   const sample = { labelContained: true, actionContained: true, textReadable: true, actionUnobstructed: true, restored: true };
@@ -14,7 +20,7 @@ test('長いプロジェクト名の配置監査は操作ボタンとの重な�
 });
 
 test('キーボード操作の共通検査を表示・非表示で実行する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
   assert.ok((main.match(/inspectKeyboardCommands\.toString\(\)/gu) ?? []).length >= 2);
   for (const field of ['settingsOpened', 'conversationOpened', 'searchFocused', 'requestFocused', 'boldApplied', 'inlineApplied', 'ctrlEnterSubmitted']) {
@@ -31,7 +37,7 @@ test('キーボード操作検査は実行経路を持ち失敗時に拒否す�
 });
 
 test('空のプロジェクト名の検査を表示・非表示の両方で共有し結果を必須にする', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
   assert.ok((main.match(/inspectProjectCreateValidation\.toString\(\)/gu) ?? []).length >= 2);
   for (const field of ['invalidProjectCreateRejected', 'projectCreateDialogClosed']) {
@@ -76,7 +82,7 @@ test('最近のセッションの開閉検査は元の状態を復元する', ()
 });
 
 test('名前変更後の再生成操作を表示・非表示の両方で検査する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
   assert.equal(typeof projectSmoke.inspectRecreatedProjectControls, 'function');
   assert.ok((main.match(/inspectRecreatedProjectControls\.toString\(\)/gu) ?? []).length >= 2);
@@ -85,7 +91,7 @@ test('名前変更後の再生成操作を表示・非表示の両方で検査�
 });
 
 test('クイックリクエストの取込取消と保存を表示・非表示で共有する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
   assert.equal(typeof projectSmoke.inspectQuickRequestRoundTrip, 'function');
   assert.ok((main.match(/inspectQuickRequestRoundTrip\.toString\(\)/gu) ?? []).length >= 2);
@@ -96,7 +102,7 @@ test('クイックリクエストの取込取消と保存を表示・非表示�
 });
 
 test('非表示Project操作は知識メモの取消・不正入力拒否・取込保存を照合する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const runner = await readFile(new URL('../run-electron-hidden-ui-smoke.js', import.meta.url), 'utf8');
   for (const field of ['cancelPreserved', 'invalidRejected', 'imported', 'edited']) {
     assert.ok(projectSmoke.inspectKnowledgeNoteRoundTrip && main.includes(`knowledgeNotes.${field}`)
@@ -105,7 +111,7 @@ test('非表示Project操作は知識メモの取消・不正入力拒否・取�
 });
 
 test('アーカイブ往復は表示・非表示で同じ検査を使う', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   assert.equal(typeof projectSmoke.inspectSessionArchiveRoundTrip, 'function');
   assert.ok((main.match(/inspectSessionArchiveRoundTrip\.toString\(\)/gu) ?? []).length >= 2);
 });
@@ -142,7 +148,8 @@ test('アーカイブ往復検査は一覧移動、検索復元、分類保持�
       const status = { textContent: '' };
       const search = { value: 'original', dispatchEvent() { status.textContent = '検索結果'; } };
       globalThis.document = { querySelectorAll: () => [row], getElementById: () => dialog,
-        querySelector: (selector) => selector === '#project-session-search' ? search : status };
+        querySelector: (selector) => selector === '#project-session-search' ? search
+          : selector === '#project-list' ? { getAttribute: () => 'false' } : status };
       globalThis.window = { ataraxia: { sessions: { list: async () => [{ ...session }] } } };
       const result = await projectSmoke.inspectSessionArchiveRoundTrip('Synthetic', session.id, inspectSessionArchiveVisibility);
       assert.deepEqual(result, { activeListHasNoArchivedSession: true, archiveSectionShowsSession: true,
@@ -211,12 +218,12 @@ const has = (source, pattern, message) => assert.ok(pattern.test(source), messag
 
 test('セッション一覧は非アーカイブの親子順と深さを行へ反映する', () => {
   assert.match(renderer, /getSessionBranchTree\(sessions\.filter\(\(session\) => !session\.archived\)\)/u);
-  assert.match(renderer, /item\.dataset\.sessionBranchDepth = String\(session\.branch_depth\)/u);
+  assert.match(sessionRowSource, /'data-session-branch-depth': session\.branch_depth/u);
   assert.doesNotMatch(styles, /\.session-row[^{}]*::before\s*\{[^}]*border-(?:inline|block)-/su);
 });
 
 test('実GUIは分岐行の親子順と表示上の深さを検証する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const smoke = await readFile(new URL('../../src/electron/gui-smoke-branch-navigation.js', import.meta.url), 'utf8');
   assert.match(smoke, /branchRowHierarchyVerified/u);
   assert.match(main, /&& sessionBranchNavigationResult\.branchRowHierarchyVerified/u);
@@ -247,7 +254,7 @@ test('プロジェクト行全体はホバー時も枠線を描画しない', ()
 });
 
 test('実画面でプロジェクト行のホバー中の外周を検査する', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   assert.match(main, /projectButtonHoverBorderless/u);
   assert.match(main, /!projectButtonHoverBorderless/u);
 });
@@ -360,19 +367,12 @@ test('プロジェクトボタン全体と行は全状態で枠線を描画せ�
 });
 
 test('プロジェクトとセッションの動的行ボタンは共通ui-buttonを保つ', () => {
-  for (const [control, className] of [
-    ['projectAccordion', 'project-accordion-trigger'],
-    ['projectActionsTrigger', 'icon-button project-actions-trigger'],
-    ['sessionActionsSummary', 'icon-button session-actions-trigger'],
-  ]) {
-    assert.ok(renderer.includes(`${control}.classList.add('${className.split(' ').join("', '")}')`),
-      `${control}は共通ui-buttonを残して表示専用classを追加してください`);
-    assert.ok(!new RegExp(`${control}\\.className\\s*=`).test(renderer),
-      `${control}のclassName代入でcreateUiControlElementのui-buttonを消さないでください`);
-  }
-  assert.match(renderer, /button\.replaceChildren\(\.\.\.\(pin \? \[pin\] : \[\]\),\s*title,\s*stateLabel,\s*tags,\s*workflowStatus\)/u,
+  const header = projectMenuSource;
+  assert.match(header, /className: 'ui-button project-accordion-trigger'/u);
+  assert.match(header, /className: 'ui-button icon-button project-actions-trigger'/u);
+  assert.match(sessionRowSource, /element\(UiButton,[\s\S]*?'data-session-label':[\s\S]*?'data-session-state':[\s\S]*?'data-session-tags':[\s\S]*?'data-session-workflow-status':/u,
     'セッション選択button内に名称と補助情報をまとめてください');
-  assert.match(renderer, /projectRow\.append\(projectAccordion,\s*actions\)/u,
+  assert.match(projectMenuSource, /element\('div', \{ key: 'actions', className: 'project-actions' \}/u,
     'プロジェクト行の直下に全幅アコーディオンbuttonと操作群を置いてください');
 });
 
@@ -430,37 +430,34 @@ test('プロジェクトとセッション一覧の縦余白を詰めつつ文�
 
 test('アーカイブ済みセッションは通常一覧の外に置き、プロジェクト操作からだけ参照する', async () => {
   const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
-  const renderProjects = ui.match(/async function renderProjects\(names, refreshRevision\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
+  const renderProjects = (ui.match(/async function renderProjects\(names, refreshRevision\) \{[\s\S]*?\n\}/u)?.[0] ?? '')
+    + (ui.match(/function populateProjectRow\(name, item, refreshRevision\) \{[\s\S]*?\n\}/u)?.[0] ?? '');
   has(ui, /const archivedSessionsDialog = document\.getElementById\(`archived-sessions-dialog-\$\{projectName\}`\)[\s\S]{0,140}const archivedList = archivedSessionsDialog\?\.querySelector\('\[data-archived-session-list\]'\)/u,
     '共有dialog layerへ移したアーカイブ一覧をProject IDから解決する');
   has(ui, /const showArchived = includeArchived \|\| archivedSessionsDialog\?\.open === true/u,
     'アーカイブ一覧は明示参照または表示中のdialogからだけ描画する');
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const archiveProbe = inspectSessionArchiveVisibility.toString();
   has(main, /inspectSessionArchiveVisibility\.toString\(\)/u, '共有アーカイブ検査を使用する');
   has(archiveProbe, /row\.querySelectorAll\(':scope > \.project-sessions > ul \[data-session-select\]'\)/u,
     'アーカイブ専用dialog内の一覧を通常Session一覧と誤認しないでください');
-  has(ui, /const targetList = session\.archived \? \(showArchived \? archivedList : null\) : list;\s*targetList\?\.append\(item\)/u,
+  has(ui, /renderReactElements\(list, orderedSessions\.filter\(\(session\) => !session\.archived\)\.map\(row\)\);\s*renderReactElements\(archivedList, orderedSessions\.filter\(\(session\) => session\.archived\)\.map\(row\)\)/u,
     'アーカイブ状態に応じて描画先を明示的に分ける');
   has(ui, /item\.dataset\.projectRow\s*=\s*''/u, '描画先を所属プロジェクトに結び付ける');
   has(renderProjects, /sessionsSection\.append\(sessionList\)/u,
     'Project配下の通常セッション領域には通常一覧だけを置く');
-  has(renderProjects, /projectActionsMenu\.insertBefore\(projectProfileButton,\s*archivedSessionsButton\)/u,
-    '既定プロフィール操作をProjectコンテキストメニュー上部へ置く');
+  assert.ok(projectMenuGroups(String).flat().some((action) => action.id === 'profile'));
   assert.doesNotMatch(renderProjects, /sessionsSection\.append\(sessionList,\s*projectProfileDetails\)/u,
     'Project panel内にプロフィール操作を常設しない');
-  has(renderProjects, /archivedSessionList\.dataset\.archivedSessionList\s*=\s*''/u,
+  has(projectMenuSource, /'data-archived-session-list': ''/u,
     'アーカイブ参照先を別の識別可能な一覧にする');
-  has(renderProjects, /archivedSessionsContent\.append\(archivedSessionList\)/u,
+  has(projectMenuSource, /className: 'project-sessions archived-session-browser'/u,
     'アーカイブ一覧を専用dialogのスクロール領域へ置く');
-  assert.ok(renderProjects.indexOf("const archivedSessionList = document.createElement('ul')")
-    < renderProjects.indexOf('archivedSessionsContent.append(archivedSessionList)'), 'アーカイブ一覧を表示前に生成する');
-  has(renderProjects, /archivedSessionsDialog\.append\(archivedSessionsHeader,\s*archivedSessionsContent\)/u,
+  has(renderProjects, /renderReactElements\(archivedSessionsDialog, \[reactRuntime\.createElement\(reactRuntime\.ProjectArchiveFields/u,
     'アーカイブ済み一覧は専用dialogへ移す');
   assert.doesNotMatch(renderProjects, /const archivedSessions = createUiControlElement\(document,\s*'details'\)/u,
     'アーカイブ一覧を折りたたみコントロールとして保持しない');
-  has(renderProjects, /projectActionsMenu\.append\([\s\S]{0,600}archivedSessionsButton/u,
-    'プロジェクト操作menuからアーカイブ一覧を開けるようにする');
+  assert.ok(projectMenuGroups(String).flat().some((action) => action.id === 'archived'));
   has(renderProjects, /archivedSessionsButton\.addEventListener\('click',[\s\S]{0,320}refreshSessions\(name,\s*sessionList,\s*\{\s*includeArchived:\s*true\s*\}\)[\s\S]{0,240}archivedSessionsDialog\.showModal\(\)/u,
     '利用者が明示的に選択したときだけアーカイブ一覧を表示する');
   assert.ok(!renderProjects.includes('sessionsSection.append(sessionList, archivedSessions'),

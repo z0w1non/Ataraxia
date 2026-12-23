@@ -24,17 +24,18 @@ test('関連会話検索と要約は表示・非表示で同じ操作を検証�
 });
 
 test('related conversation search is wired as a read-only session action with an explicit smoke readback gate', async () => {
-  const [html, ui, main, smoke, report, packageParser] = await Promise.all([
+  const [html, ui, main, smoke, report, packageParser, resultsRenderer] = await Promise.all([
     readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8'),
     readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8'),
     readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8'),
     readFile(new URL('../../src/electron/gui-smoke-related-conversation.js', import.meta.url), 'utf8'),
     readFile(new URL('./gui-smoke-report.js', import.meta.url), 'utf8'),
     readFile(new URL('./packaged-gui-smoke-summary.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/electron/react-conversation-results.js', import.meta.url), 'utf8'),
   ]);
   assert.ok(html.includes('id="related-conversation-search-dialog"'), 'search result dialog is missing');
   assert.ok(html.includes('依頼や会話履歴には追加・保存されません'), 'read only behavior notice is missing');
-  assert.ok(ui.includes('relatedConversationSearchButton.dataset.relatedConversationSearch = session.id'), 'session action is missing');
+  assert.ok(ui.includes("'data-related-conversation-search': session.id"), 'session action is missing');
   assert.ok(ui.includes('window.ataraxia.conversation.searchRelated'), 'trusted IPC call is missing');
   assert.ok(ui.includes('window.ataraxia.conversation.cancelRelatedSearch(operationId)'), 'closing the dialog must cancel active search');
   assert.ok(ui.includes("relatedConversationSearchDialog.addEventListener('close'"), 'all dialog close paths must cancel active search');
@@ -42,7 +43,8 @@ test('related conversation search is wired as a read-only session action with an
     '明示的な閉じる操作は再表示前に同期的に検索を無効化する');
   assert.match(ui, /relatedConversationSearchDialog\.addEventListener\('close', \(\) => \{\s*if \(relatedConversationSearchDialog\.open\) return/u,
     '前回の遅延closeイベントは再表示した検索を破棄しない');
-  assert.ok(ui.includes('body.textContent = entry.body'), 'result body is not rendered as text');
+  assert.ok(ui.includes('reactRuntime.createRelatedResultRows') && resultsRenderer.includes("element('p', null, entry.body)"),
+    'result body is not rendered as text');
   assert.ok(main.includes('relatedConversationSearchPassed'), 'GUI operation readback gate is missing');
   assert.ok(main.includes('cancel related conversation smoke')
     && main.includes('relatedConversationSearchCancellationPassed'),

@@ -40,6 +40,38 @@ function setup(overrides = {}) {
   return { store: createSessionExecutionStore({ root, fileSystem, paths }), files, fileSystem, paths, pathBasenames };
 }
 
+test('確認待ちと回答はセッション保存を往復し未回答時にロールを起動しない', async () => {
+  const { store, files } = setup();
+  const taskPath = '/projects/Research/sessions/session-a/session-a.task.json';
+  const reporter = { id: 'reporter', display_name: '報告', purpose: 'Report',
+    input_schema: { type: 'object', properties: {} }, output_schema: { type: 'object',
+      required: ['result', 'role_text', 'response_text'], properties: {
+        result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' },
+      } } };
+  files.set(taskPath, { name: 'session-a', goal: '', request_media_paths: [], roles: [reporter], workflow: {
+    terminal_state: 'Complete', waiting_state: 'AwaitUser', replan_state: 'ReplanCore',
+    stages: [{ id: 'DirectReport', role: 'reporter', default_next: 'Complete', transitions: [{ next: 'Complete' }] }],
+  } });
+  const calls = [];
+  const run = createSessionWorkflowApplication({ sessionExecutionStore: store, maxWorkflowRoles: 4,
+    createRequestId: () => 'b'.repeat(32), now: () => new Date(), executeRole: async ({ role, input }) => {
+      calls.push(role.id);
+      assert.deepEqual(input.clarification_answers, [{ id: 'target', value: '合成対象' }]);
+      return { result: 'done', role_text: '報告', response_text: '合成回答' };
+    } });
+  const base = { projectName: 'Research', sessionId: 'session-a', request: '回答してください',
+    config: { core_workflow_enabled: false } };
+  await run({ ...base, clarification: { request_id: 'question-1', questions: [{ id: 'target', question: '対象は何ですか' }] } });
+  assert.equal((await store.getExecutionData('Research', 'session-a')).state.clarification.status, 'waiting');
+  assert.deepEqual(calls, []);
+  const result = await run({ ...base, resume: true, clarificationResponse: {
+    request_id: 'question-1', answers: [{ id: 'target', value: '合成対象' }],
+  } });
+  assert.equal(result.complete, true);
+  assert.equal((await store.getExecutionData('Research', 'session-a')).state.clarification.status, 'answered');
+  assert.deepEqual(calls, ['reporter']);
+});
+
 test('旧セッションはCore実行前に移行され、保存後の再読込でも開始形を維持する', async () => {
   const { store, files } = setup();
   const roleDefinitions = ['core', 'reporter', 'planner'].map((id) => ({ id, display_name: id,

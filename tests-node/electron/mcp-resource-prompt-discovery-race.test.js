@@ -28,6 +28,7 @@ async function createDiscoveryHarness(kind) {
   const listeners = {};
   const select = control({ value: 'alpha' });
   const sandbox = {
+    options: { update(select, rows) { select.children = rows; } },
     select,
     servers: [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }],
     translate: (value) => value,
@@ -53,6 +54,7 @@ async function createDiscoveryHarness(kind) {
     resourceOperationServerId: '',
     resourceDialog: control({ open: true }),
     resourceFields: control(),
+    resourceFieldsView: undefined,
     resourceSelect: control(),
     resourceDiscover: control(),
     resourceRead: control(),

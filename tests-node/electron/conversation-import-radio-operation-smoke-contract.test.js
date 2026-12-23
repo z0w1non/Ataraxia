@@ -37,7 +37,7 @@ test('会話取込smokeはradioのchecked値を直書きせず実コントロー
 
 test('アーカイブ済み会話の取込結果は通常一覧buttonではなく保存sessionから確認する', async () => {
   const source = await readImportSmokeSources();
-  const start = source.indexOf('const importedSessionDeadline = Date.now() + 5000;');
+  const start = source.indexOf('const importedSessionResult = await waitForState(');
   const end = source.indexOf('const sillyTavernJsonlImportButton', start);
   assert.ok(start >= 0 && end > start, 'Open WebUIの取込直後に保存Sessionを確認してください');
   const flow = source.slice(start, end);

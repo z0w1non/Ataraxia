@@ -2,6 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
+test('テーマ保存待ちは現在の言語定義を使用する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const contrast = await readFile(new URL('../../src/electron/gui-smoke-color-contrast.js', import.meta.url), 'utf8');
+  assert.match(contrast, /textContent === themeSavedMessage/u);
+  assert.match(main, /JSON\.stringify\(uiMessages\.gui_theme_saved\)/u);
+  assert.match(main, /JSON\.stringify\(interfaceLocale\.gui_theme_saved\)/u);
+});
+
 test('表示スモークは両テーマの設定タブのホバーと押下を検証する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   assert.match(main, /await inspectSettingsTabPointerThemes\(mainWindow\.webContents\)/u);

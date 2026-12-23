@@ -19,6 +19,22 @@ export function createConversationReferenceBackground({ getConversation, getSett
   const pending = new Map();
   const forced = new Set();
   const states = new Map();
+  const suspendedProjects = new Map();
+  const suspendedSessions = new Map();
+  const readers = new Set();
+  function withConversationRead(identity, operation) {
+    if (suspendedProjects.has(identity.projectName.toLowerCase()) || suspendedSessions.has(keyOf(identity))) {
+      return Promise.reject(Object.assign(new Error('Project or session is being changed.'), { code: 'PROJECT_BUSY' }));
+    }
+    const entry = { identity };
+    const done = Promise.resolve().then(operation);
+    entry.done = done;
+    readers.add(entry);
+    return done.finally(() => readers.delete(entry));
+  }
+  async function drainReaders(predicate) {
+    await Promise.allSettled([...readers].filter((entry) => predicate(entry.identity)).map((entry) => entry.done));
+  }
   let active = null;
   let worker = null;
   let disposed = false;
@@ -128,7 +144,7 @@ export function createConversationReferenceBackground({ getConversation, getSett
   }
   function schedule(identity, { force = false } = {}) {
     if (!validIdentity(identity)) throw new TypeError('Invalid conversation index identity.');
-    if (disposed) return;
+    if (disposed || suspendedProjects.has(identity.projectName.toLowerCase()) || suspendedSessions.has(keyOf(identity))) return;
     const key = keyOf(identity);
     if (force || (active?.key === key && active.force)) forced.add(key);
     if (active?.key === key) active.controller.abort();
@@ -176,6 +192,29 @@ export function createConversationReferenceBackground({ getConversation, getSett
     const done = active?.identity.projectName.toLowerCase() === String(projectName).toLowerCase() ? active.done : null;
     cancelProject(projectName);
     if (done) await done;
+  }
+  async function withProjectSuspended(projectName, operation) {
+    const key = projectName.toLowerCase();
+    suspendedProjects.set(key, (suspendedProjects.get(key) ?? 0) + 1);
+    try {
+      await stopProject(projectName);
+      await drainReaders((identity) => identity.projectName.toLowerCase() === key);
+      return await operation();
+    } finally {
+      const count = suspendedProjects.get(key) - 1;
+      if (count) suspendedProjects.set(key, count);
+      else suspendedProjects.delete(key);
+    }
+  }
+  async function withSessionSuspended(identity, operation) {
+    const key = keyOf(identity);
+    suspendedSessions.set(key, (suspendedSessions.get(key) ?? 0) + 1);
+    try { await stop(identity); await drainReaders((reader) => keyOf(reader) === key); return await operation(); }
+    finally {
+      const count = suspendedSessions.get(key) - 1;
+      if (count) suspendedSessions.set(key, count);
+      else suspendedSessions.delete(key);
+    }
   }
   async function getEvidence({ projectName, sessionId, query } = {}) {
     const identity = { projectName, sessionId };
@@ -252,7 +291,7 @@ export function createConversationReferenceBackground({ getConversation, getSett
     active?.controller.abort();
     await whenIdle();
   }
-  return Object.freeze({ schedule, ensure, refreshAll, cancel, cancelProject, stop, stopProject, getEvidence, whenIdle, dispose,
+  return Object.freeze({ schedule, ensure, refreshAll, cancel, cancelProject, stop, stopProject, withProjectSuspended, withSessionSuspended, withConversationRead, getEvidence, whenIdle, dispose,
     getStatus: (identity) => validIdentity(identity) ? states.get(keyOf(identity)) ?? null : null });
 }
 
@@ -265,9 +304,25 @@ export function observeReferenceIndexLifetime(store, getBackground, getWorkspace
       const workspace = getWorkspaceIndex();
       if (name === 'deleteSession') {
         const identity = { projectName: args[0], sessionId: args[1] };
+        if (background?.withSessionSuspended) {
+          return background.withSessionSuspended(identity, async () => {
+            if (workspace?.withSessionSuspended) return workspace.withSessionSuspended(identity, () => store[name](...args));
+            await workspace?.stop(identity);
+            return store[name](...args);
+          });
+        }
         await workspace?.stop(identity);
         await background?.stop(identity);
       } else {
+        if (background?.withProjectSuspended) {
+          return background.withProjectSuspended(args[0], async () => {
+            if (workspace?.withProjectSuspended) {
+              return workspace.withProjectSuspended(args[0], () => store[name](...args));
+            }
+            await workspace?.stopProject(args[0]);
+            return store[name](...args);
+          });
+        }
         await workspace?.stopProject(args[0]);
         await background?.stopProject(args[0]);
       }
@@ -286,8 +341,10 @@ export function observeConversationReferenceChanges(store, getBackground) {
   for (const name of ['getConversation', ...mutations]) {
     if (typeof store[name] !== 'function') continue;
     observed[name] = async (projectName, sessionId, ...args) => {
-      const result = await store[name](projectName, sessionId, ...args);
       const background = getBackground();
+      const read = () => store[name](projectName, sessionId, ...args);
+      const result = name === 'getConversation' && background?.withConversationRead
+        ? await background.withConversationRead({ projectName, sessionId }, read) : await read();
       if (name === 'getConversation') background?.ensure({ projectName, sessionId });
       else background?.schedule({ projectName, sessionId });
       return result;

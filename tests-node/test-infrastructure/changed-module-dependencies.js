@@ -16,19 +16,24 @@ export function createModuleSpecifierReader(parse = collectRelativeModuleSpecifi
 // 内容が変われば監査をやり直すまで全件へ戻す。
 const auditedRuntimeBoundaries = new Map([
   // bridgeは固定のelectron応答を返すVM内の偽require、評価テストの動的importは文字列fixture。
-  ['tests-node/electron/project-bridge.test.js', 'e1f7ffb37448b8df326fd7f8fb509d54064f2f6759b1465da9d3aaf8b77d3db9'],
-  ['tests-node/test-infrastructure/test-detection-evaluation.test.js', '709e8b460e78f92eb847b0f95f29013a5cfb8a5943c2ae69b68007cf130bffcd'],
+  ['tests-node/electron/project-bridge.test.js', '7527a0bbea0c10076dc0787670bf07901aef3bd1851286b199524445b52c6768'],
+  ['tests-node/test-infrastructure/test-detection-evaluation.test.js', '07010ab4f1e884d551f36a2b5e19512d9a673cd6f40e577e23d67a77443f8eff'],
   // 表示・非表示スモークのcreateRequireは固定のelectronだけを読み込む。
-  ['tests-node/run-electron-gui-smoke.js', '71f548f050dec318e499b5c478824701edd8097dd2e4294b385382a9fa31b011'],
-  ['tests-node/run-electron-hidden-ui-smoke.js', 'ac4b27c8e2083cec0c9a337e00203a5fec86e16a9410f798d9c8d9c1145b4aea'],
+  ['tests-node/run-electron-gui-smoke.js', '7fdbefd50518d7f7cb018094d2ddd194f9673f1ea9b2786f614e459b94bd96e5'],
+  ['tests-node/run-electron-hidden-ui-smoke.js', '9bbbde0fcd493f89c3c4796d0e62fca3f72bf86351b70ac0cdc1121fb116106f'],
   ['scripts/ensure-electron-windows-sandbox-access.js', 'b7651115b799261397abf6b3eee311fbbb91f602101814021920587952914390'],
   ['src/platform/lmstudio-sdk-tokenizer-adapter.js', '8bffd68f0526296bb6d1f67077c1bb61a9c0526e769497a168e807e09e868195'],
   ['src/platform/node-command-regex-matcher.js', '9a74e27c045113f13ed92898f160157b7d4193a823cc36a7851da12874974af0'],
-  ['tests-node/test-infrastructure/legacy-source-classification.test.js', 'aa83367bb7ba2aa82b14bcc81d796bf7e8610074d26ce2115cd729350aead134'],
+  ['tests-node/test-infrastructure/legacy-source-classification.test.js', '51dc19a67689204a784ecd95fb586d8fa7a8698049a49b016f79a693b31da363'],
   ['tests-node/run-electron-node-suite.js', '142a4bb52bb5a06ac78ec0f270672112e95496eb9264c5059f61c05bb7bd4014'],
-  ['tests-node/run-electron-runtime-smoke.js', 'c2285596e763a0789c5aff2796b921e79d5be4ecf212f514f75d58d9fbc0e263'],
+  ['tests-node/run-electron-runtime-smoke.js', 'e7abeff9eb07db88c9f17212360e2485c34dda44d129b5038446d31dd7bb0f33'],
   ['tests-node/run-electron-safe-storage-smoke.js', '96534e89a42d5463f311e78720f7edaf5e1dd29228fa4757663d48133b465096'],
   ['tests-node/run-native-picker-smoke.js', '8625dcbeb34cbe87b5bf443af90c577878f77a4c2f7f8ba0d23b189fe12581fa'],
+  // 比較器は所有マーカーを検証した試験領域のアプリと固定パッケージだけを起動する。
+  ['tests-node/react-migration-electron.cjs', '722dc6a02387021ad5d919a37a4caca874a59af844e47a3a04fa115576954230'],
+  ['tests-node/run-react-migration-comparison.js', '82dbcb67ec392058377271b92a92007fe60b6ea635aec43a3533675523b0d9ca'],
+  ['tests-node/run-vite-trial.js', 'd54c25d23db29f27b49a08d4ed15ec27eee466f93687811fc2083bac28f88788'],
+  ['tests-node/vite-trial-electron.cjs', 'ce02a963ca015b23e4928e6b1c73a9ea9d742dbc3f596e8c75f770fd9628b197'],
 ]);
 
 // 通常テストと補助モジュールの未確定ローダーは、逆依存を限定できない。

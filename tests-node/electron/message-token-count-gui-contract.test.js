@@ -5,14 +5,14 @@ import { readFile } from 'node:fs/promises';
 const read = (relative) => readFile(new URL(relative, import.meta.url), 'utf8');
 
 test('conversation body menu sends the exact selected body and distinguishes user, final answer and role result', async () => {
-  const [entryRenderer, renderer] = await Promise.all([
-    read('../../src/electron/conversation-entry-renderer.js'), read('../../src/electron/project-ui.js'),
+  const [entryRenderer, renderer, workflow] = await Promise.all([
+    read('../../src/electron/react-conversation-row.js'), read('../../src/electron/project-ui.js'), read('../../src/electron/react-conversation-workflow.js'),
   ]);
-  assert.match(entryRenderer, /item\.dataset\.tokenCountBody\s*=\s*entry\.body/u);
-  assert.match(entryRenderer, /entry\.kind\s*===\s*'user_query'\s*\?\s*'user_query'\s*:\s*'final_answer'/u);
-  assert.match(entryRenderer, /body\.dataset\.tokenCountBody\s*=\s*roleResult\.body/u);
-  assert.match(entryRenderer, /body\.dataset\.tokenCountSourceKind\s*=\s*'role_result'/u);
-  assert.match(renderer, /countConversationBodyTokens\(count,\s*tokenBody,\s*sourceKind\)/u);
+  assert.match(entryRenderer, /'data-token-count-body': model\.body/u);
+  assert.match(entryRenderer, /kind === 'user_query' \? 'user_query' : 'final_answer'/u);
+  assert.match(workflow, /'data-token-count-body': role\.body/u);
+  assert.match(workflow, /'data-token-count-source-kind': 'role_result'/u);
+  assert.match(renderer, /countConversationBodyTokens\(button,\s*tokenBody,\s*sourceKind\)/u);
   assert.match(renderer, /countBodyTokens\(\{\s*text,\s*sourceKind\s*\}\)/u);
 });
 

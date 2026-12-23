@@ -45,7 +45,8 @@ test('プロジェクト改名は既定設定を更新し、失敗時は元の�
   };
   const app = createProjectApplication(store, { hashText: hashUtf8Sha256,
     renameProjectReference: async (from, to) => { calls.push(['reference', from, to]); throw new Error('save failed'); } });
-  await assert.rejects(app.renameProject('Alpha', 'Beta'), /save failed/u);
+  await assert.rejects(app.renameProject('Alpha', 'Beta'), (error) =>
+    error.code === 'PROJECT_REFERENCE_UPDATE_FAILED' && error.cause?.message === 'save failed');
   assert.deepEqual(calls, [['rename', 'Alpha', 'Beta'], ['reference', 'Alpha', 'Beta'], ['rename', 'Beta', 'Alpha']]);
 });
 

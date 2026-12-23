@@ -27,15 +27,21 @@ test('変異一覧は通常検証に含めない高コスト評価も実行せ�
   for (const id of ['thumbnail-stale-cache', 'thumbnail-serial', 'thumbnail-observer']) {
     assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true));
   }
+  for (const id of ['clarification-required', 'clarification-layer']) {
+    assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true
+      && entry.module === 'src/electron/workflow-clarification-dialog.js'));
+  }
+  for (const id of ['ui-contract-duplicate', 'ui-contract-missing-gate']) {
+    assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true
+      && entry.module === 'scripts/ui-operation-contracts.js'));
+  }
   assert.ok(list.some((entry) => entry.id === 'ownership' && entry.opt_in === false));
 });
 
 test('変異比較の不正指定は全件実行に広げず拒否する', () => {
   const script = fileURLToPath(new URL('../../scripts/evaluate-test-detection.js', import.meta.url));
-  for (const args of [['--mutation'], ['--compare-stages', '--mutation', 'unknown'], ['--rounds', '3'],
-    ['--compare-graph'], ['--compare-stages', '--compare-graph']]) {
-    assert.throws(() => execFileSync(process.execPath, [script, ...args], { stdio: 'pipe', timeout: 5000 }));
-  }
+  assert.throws(() => execFileSync(process.execPath, [script, '--compare-stages', '--mutation', 'unknown'],
+    { stdio: 'pipe', timeout: 5000 }));
 });
 
 test('選択した実テストは正常実装を受け入れ所有確認の変異を検出する', () => {

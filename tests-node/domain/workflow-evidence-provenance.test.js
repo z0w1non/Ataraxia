@@ -22,3 +22,19 @@ test('長い履歴の出典一覧は欠落を明示し入力上限を抑える',
   assert.deepEqual(sources.at(-1), { kind: 'unknown', source: 'omitted_sources' });
 });
 
+test('前の依頼の推測と外部資料を現在の依頼の根拠から区別する', () => {
+  const history = [
+    { phase: 'Previous', status: 'complete', workspace_reference_evidence: [{ reference_id: 'a'.repeat(64) }] },
+    { phase: 'Current', status: 'complete', workspace_reference_evidence: [{ reference_id: 'b'.repeat(64) }] },
+  ];
+  assert.deepEqual(getWorkflowEvidenceProvenance(history, { Previous: {}, Current: {}, Unknown: {} }, 1), [
+    { kind: 'user_instruction', source: 'current_request' },
+    { kind: 'historical_model_inference', source: 'Previous' },
+    { kind: 'historical_external_reference', source: 'a'.repeat(64) },
+    { kind: 'model_inference', source: 'Current' },
+    { kind: 'external_reference', source: 'b'.repeat(64) },
+    { kind: 'unknown', source: 'Unknown' },
+  ]);
+  assert.throws(() => getWorkflowEvidenceProvenance(history, {}, 3), /history/u);
+});
+

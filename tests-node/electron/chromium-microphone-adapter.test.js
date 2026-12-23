@@ -3,15 +3,19 @@ import assert from 'node:assert/strict';
 import { createChromiumMicrophoneAdapter } from '../../src/electron/chromium-microphone-adapter.js';
 
 function fakeEnvironment({ sampleRate = 48_000, rejectPermission = false, setupFailure = false,
-  captureTimeout = false, deferredPermission = false } = {}) {
+  captureTimeout = false, deferredPermission = false, suspended = false, resumeFailure = false } = {}) {
   let stoppedTracks = 0; let closed = false; let connected = 0;
   let timeoutCallback;
   let resolvePermission;
   let permissionRequests = 0;
+  let resumes = 0;
   const processor = { connect() { connected += 1; }, disconnect() {} };
   const source = { connect() { connected += 1; }, disconnect() {} };
   const context = { sampleRate, destination: {}, createMediaStreamSource: () => source,
-    createScriptProcessor: () => processor, close: async () => { closed = true; } };
+    createScriptProcessor: () => processor, close: async () => { closed = true; },
+    ...(suspended ? { state: 'suspended', async resume() {
+      resumes++; if (resumeFailure) throw new Error('resume failed'); this.state = 'running';
+    } } : {}) };
   const stream = { getTracks: () => [{ stop() { stoppedTracks += 1; } }] };
   const permission = deferredPermission ? new Promise((resolve) => { resolvePermission = resolve; }) : undefined;
   const adapter = createChromiumMicrophoneAdapter({
@@ -27,8 +31,19 @@ function fakeEnvironment({ sampleRate = 48_000, rejectPermission = false, setupF
   return { adapter, emit: callback, expire: () => timeoutCallback?.(),
     grantPermission: () => resolvePermission?.(stream),
     state: () => ({ stoppedTracks, closed, connected,
-      ...(deferredPermission ? { permissionRequests } : {}) }) };
+      ...(deferredPermission ? { permissionRequests } : {}), ...(suspended ? { resumes } : {}) }) };
 }
+
+test('停止中のAudioContextを再開してから録音し再開失敗時は資源を解放する', async () => {
+  const active = fakeEnvironment({ suspended: true });
+  await active.adapter.start();
+  assert.equal(active.state().resumes, 1);
+  active.emit([0.25, 0.5, 0.25]);
+  await active.adapter.stop();
+  const failed = fakeEnvironment({ suspended: true, resumeFailure: true });
+  await assert.rejects(failed.adapter.start(), /resume failed/u);
+  assert.deepEqual(failed.state(), { stoppedTracks: 1, closed: true, connected: 0, resumes: 1 });
+});
 
 test('captures microphone input and returns an in-memory 16 kHz mono PCM WAV with cleaned tracks', async () => {
   const fixture = fakeEnvironment();

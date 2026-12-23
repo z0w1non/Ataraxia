@@ -191,7 +191,15 @@
             <ul id="workspace-media-attachment-list" aria-label="選択中の会話メディア"></ul>
             <p id="workspace-media-attachment-status" role="status" aria-live="polite"></p>
           </fieldset>
+          <fieldset id="draft-input-sources" hidden class="ui-group">
+            <legend>下書きに挿入した入力源</legend>
+            <ul id="draft-input-source-list" aria-label="下書きに挿入した入力源"></ul>
+          </fieldset>
           <p id="conversation-attachment-status" role="status" aria-live="polite"></p>
+          <details id="conversation-input-usage" class="ui-disclosure">
+            <summary>入力容量</summary>
+            <output id="conversation-input-usage-output"></output>
+          </details>
           <div class="ui-field">
             <label for="quick-request-picker" hidden class="ui-label">クイックリクエストを選択</label>
           <select id="quick-request-picker" hidden aria-label="クイックリクエストを選択" class="ui-select"></select></div>
@@ -685,6 +693,7 @@
           <button id="settings-tab-display" data-i18n="gui_settings_tab_display" role="tab" aria-selected="true" aria-controls="settings-page-display" data-settings-page="display" data-icon="dialog-text" class="ui-button">表示設定</button>
           <button id="settings-tab-background" data-i18n="gui_settings_tab_background" role="tab" aria-selected="false" aria-controls="settings-page-background" data-settings-page="background" data-icon="landscape" tabindex="-1" class="ui-button">背景画像</button>
           <button id="settings-tab-roleplay" data-i18n="gui_settings_tab_roleplay" role="tab" aria-selected="false" aria-controls="settings-page-roleplay" data-settings-page="roleplay" data-icon="roleplay" tabindex="-1" class="ui-button">ロールプレイ</button>
+          <button id="settings-tab-structured-state" data-i18n="gui_settings_tab_structured_state" role="tab" aria-selected="false" aria-controls="settings-page-structured-state" data-settings-page="structured-state" data-icon="dialog-text" tabindex="-1" class="ui-button">構造化状態</button>
           <button id="settings-tab-application" data-i18n="gui_settings_tab_application" role="tab" aria-selected="false" aria-controls="settings-page-application" data-settings-page="application" data-icon="settings" tabindex="-1" class="ui-button">アプリケーション</button>
           <button id="settings-tab-model-connection" data-i18n="gui_settings_tab_model_connection" role="tab" aria-selected="false" aria-controls="settings-page-model-connection" data-settings-page="model-connection" data-icon="side-chat" tabindex="-1" class="ui-button">モデル接続</button>
           <button id="settings-tab-generation" data-i18n="gui_settings_tab_generation" role="tab" aria-selected="false" aria-controls="settings-page-generation" data-settings-page="generation" data-icon="run-task" tabindex="-1" class="ui-button">生成設定</button>
@@ -777,6 +786,12 @@
           <button data-icon="dialog-text" id="agent-profile-manage-open" type="button" class="ui-button">作業プロフィールを管理</button>
           <button id="agent-profile-import-sillytavern" class="icon-button ui-button" data-icon="import" type="button" aria-label="SillyTavernキャラクターカードを取り込む" data-tooltip="SillyTavernキャラクターカードを取り込む"></button>
           <button id="agent-profile-import-openwebui" class="icon-button ui-button" data-icon="import" type="button" aria-label="Open WebUI Skillsを取り込む" data-tooltip="Open WebUI Skillsを取り込む"></button>
+        </details>
+      </section>
+      <section id="settings-page-structured-state" role="tabpanel" aria-labelledby="settings-tab-structured-state" data-settings-content="structured-state" hidden>
+        <details id="structured-state-settings-details" open class="ui-disclosure">
+          <summary class="ui-disclosure-trigger">構造化状態の定義</summary>
+          <button id="structured-state-manage" type="button" class="ui-button">構造化状態の定義を管理</button>
         </details>
       </section>
       <section id="settings-page-roleplay" role="tabpanel" aria-labelledby="settings-tab-roleplay" data-settings-content="roleplay" hidden>
@@ -1042,6 +1057,7 @@
           <div id="model-parameter-editor">
             <div id="model-parameter-grid" class="model-parameter-grid"></div>
             <div class="model-parameter-stop">
+              <label id="model-parameter-stop-label" for="model-parameter-stop" class="ui-label">停止文字列</label>
               <textarea id="model-parameter-stop" form="model-settings-form" rows="3" maxlength="8192" spellcheck="false" class="ui-textarea"></textarea>
             </div>
           </div>
@@ -1277,7 +1293,7 @@
           </div>
           <p id="command-approval-status" role="status" aria-live="polite"></p>
           <form id="command-approval-form">
-            <fieldset id="command-approval-list" class="ui-group"><legend>実行を許可するコマンド</legend></fieldset>
+            <fieldset id="command-approval-list" class="ui-group"><legend>実行を許可するコマンド</legend><div id="command-approval-options"></div></fieldset>
             <button data-icon="save" id="command-approval-save" type="submit" class="ui-button">承認を保存</button>
           </form>
         </section>

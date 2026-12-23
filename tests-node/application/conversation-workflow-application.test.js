@@ -39,6 +39,86 @@ function setup(runWorkflow, lifecycle = {}) {
   };
 }
 
+test('復旧の事前確認は最新依頼と基準一致を照合し副作用を起こさない', async () => {
+  const entry = { kind: 'user_query', entry_id: 'r', body: 'private', turn_status: 'failed' };
+  let exists = true, matches = true;
+  const execute = createConversationWorkflowApplication({ now: () => 0,
+    conversationApplication: { addRequest() {}, updateRequestStatus() { throw Error('write'); }, addAssistantReport() {},
+      getConversation: async () => ({ entries: [entry] }) },
+    executeWorkflow: async () => { throw Error('execute'); },
+    hasBaseSnapshot: async () => exists, isAtBaseSnapshot: async () => matches });
+  const identity = { projectName: 'P', sessionId: 'S', requestId: 'r', requestIndex: 0 };
+  assert.deepEqual(await execute.getRecoveryAvailability(identity), { reason: 'ready', canRetry: true });
+  matches = false;
+  assert.deepEqual(await execute.getRecoveryAvailability(identity), { reason: 'workspace_changed', canRetry: false });
+  exists = false;
+  assert.deepEqual(await execute.getRecoveryAvailability(identity), { reason: 'snapshot_missing', canRetry: false });
+  assert.deepEqual(await execute.getRecoveryAvailability({ ...identity, requestId: 'old' }), { reason: 'stale', canRetry: false });
+  entry.recovery_reason = 'termination';
+  assert.deepEqual(await execute.getRecoveryAvailability(identity), { reason: 'termination_unconfirmed', canRetry: false, failureCategory: 'termination' });
+  await assert.rejects(execute({ projectName: 'P', sessionId: 'S', request: 'private',
+    retryRequest: { requestIndex: 0, entryIndex: 0, requestId: 'r', expectedBody: 'private' } }), /termination/iu);
+});
+
+test('復旧画面の承認は期限・依頼・作業基準を照合し、失効時に保存しない', async () => {
+  let time = 1000, matches = true, saves = 0;
+  const evidence = { operations: [], omitted: 0, verification: 'unconfirmed', approval_command_id: 'git_status',
+    change_review: { files: [], commandIds: ['git_status'] }, review_expires_at: 2000 };
+  const entry = { kind: 'user_query', entry_id: 'r', turn_status: 'failed', recovery_evidence: evidence };
+  const execute = createConversationWorkflowApplication({ now: () => 0, wallNow: () => time,
+    conversationApplication: { addRequest() {}, updateRequestStatus() {}, addAssistantReport() {},
+      getConversation: async () => ({ entries: [entry] }) }, executeWorkflow: async () => {},
+    hasBaseSnapshot: async () => true, isAtBaseSnapshot: async () => matches,
+    updateCommandApprovals: async () => { saves++; return { approved_ids: ['git_status'] }; } });
+  const input = { projectName: 'P', sessionId: 'S', commandIds: ['git_status'], recovery: { requestId: 'r', requestIndex: 0 } };
+  time = 2000;
+  await assert.rejects(execute.updateCommandApprovals(input), /COMMAND_REVIEW_EXPIRED/u);
+  time = 1000; matches = false;
+  await assert.rejects(execute.updateCommandApprovals(input), /COMMAND_REVIEW_STALE/u);
+  matches = true;
+  await assert.rejects(execute.updateCommandApprovals({ ...input, recovery: { requestId: 'other', requestIndex: 0 } }), /COMMAND_REVIEW_STALE/u);
+  assert.equal(saves, 0);
+  assert.deepEqual(await execute.updateCommandApprovals(input), { approved_ids: ['git_status'] });
+  assert.equal(saves, 1);
+});
+
+test('失敗理由には例外本文を保存せず分類だけを渡す', async () => {
+  let options;
+  const execute = createConversationWorkflowApplication({ now: () => 0,
+    conversationApplication: { addRequest: async () => ({ entries: [{ entry_id: 'r' }] }), addAssistantReport() {},
+      updateRequestStatus: async (_p, _s, _r, _status, value) => { options = value; } },
+    executeWorkflow: async () => { throw Object.assign(new Error('PRIVATE'), { code: 'ROLE_VALIDATION_FAILED' }); } });
+  await assert.rejects(execute({ projectName: 'P', sessionId: 'S', request: 'private' }));
+  assert.deepEqual(options, { expectedStatus: 'running', recoveryReason: 'validation' });
+});
+
+test('失敗時は検証済み形式の確定記録だけを復旧状態へ渡す', async () => {
+  let options;
+  const evidence = { operations: [{ path: 'a.md', action: 'create' }], omitted: 0, verification: 'unconfirmed' };
+  const execute = createConversationWorkflowApplication({
+    conversationApplication: { addRequest: async () => ({ entries: [{ entry_id: 'r' }] }), addAssistantReport() {},
+      updateRequestStatus: async (_p, _s, _r, _status, value) => { options = value; } },
+    executeWorkflow: async () => { throw Object.assign(new Error('PRIVATE'), { recoveryEvidence: evidence }); },
+  });
+  await assert.rejects(execute({ projectName: 'P', sessionId: 'S', request: 'private' }));
+  assert.deepEqual(options.recoveryEvidence, evidence);
+  assert.equal(JSON.stringify(options).includes('PRIVATE'), false);
+});
+
+test('復旧の変更確認期限は失敗記録時に設定し入力を変更しない', async () => {
+  let options;
+  const evidence = { operations: [], omitted: 0, verification: 'unconfirmed', approval_command_id: 'git_status',
+    change_review: { files: [], commandIds: ['git_status'] }, review_expires_at: 999999999 };
+  const execute = createConversationWorkflowApplication({ wallNow: () => 1000,
+    conversationApplication: { addRequest: async () => ({ entries: [{ entry_id: 'r' }] }), addAssistantReport() {},
+      updateRequestStatus: async (_p, _s, _r, _status, value) => { options = value; } },
+    executeWorkflow: async () => { throw Object.assign(new Error('PRIVATE'), { recoveryEvidence: evidence }); },
+  });
+  await assert.rejects(execute({ projectName: 'P', sessionId: 'S', request: 'private' }));
+  assert.equal(options.recoveryEvidence.review_expires_at, 901000);
+  assert.equal(evidence.review_expires_at, 999999999);
+});
+
 test('records a request, executes the workflow, and persists the Reporter answer in order', async () => {
   const { calls, execute } = setup(async () => ({
     response_text: '回答',
@@ -54,6 +134,23 @@ test('records a request, executes the workflow, and persists the Reporter answer
   assert.deepEqual(calls[2][5], { task: { name: 'session-a' }, state: { phase: 'Complete' } });
 });
 
+test('状態提案は回答保存後だけ適用し競合時も回答を保持する', async () => {
+  const applied = [];
+  const proposal = { run_id: 'run-1', changes: { progress: 20 } };
+  const { execute, calls } = setup(async () => ({ response_text: '回答', task: {}, state: {},
+    structured_state_proposal: proposal }), {
+    async applyStructuredState(project, session, value) {
+      assert.equal(calls.at(-1)[0], 'report');
+      applied.push([project, session, value]);
+      throw Object.assign(new Error('conflict'), { code: 'STRUCTURED_STATE_STALE' });
+    },
+  });
+  const result = await execute({ projectName: 'P', sessionId: 'S', request: '進捗' });
+  assert.equal(result.structured_state_update, 'conflict');
+  assert.equal(result.structured_state_proposal, undefined);
+  assert.deepEqual(applied, [['P', 'S', proposal]]);
+});
+
 test('確認待ちの質問と回答を会話実行へ渡し未完了時は回答を保存しない', async () => {
   const clarification = { request_id: 'question-1', questions: [{ id: 'target', question: '対象は何ですか' }] };
   const { execute, calls } = setup(async (input) => {
@@ -63,6 +160,31 @@ test('確認待ちの質問と回答を会話実行へ渡し未完了時は回�
   const result = await execute({ projectName: 'Research', sessionId: 'session-a', request: '質問', clarification });
   assert.equal(result.pause_reason, 'waiting');
   assert.equal(calls.some(([kind]) => kind === 'report'), false);
+});
+
+test('確認回答は現在の実行中の依頼だけに対応し取消は停止として保存する', async () => {
+  const calls = [];
+  const entry = { entry_id: 'request-1', kind: 'user_query', body: '依頼', turn_status: 'running' };
+  const conversationApplication = {
+    addRequest: async () => { throw new Error('unexpected request'); },
+    addAssistantReport: async () => { throw new Error('unexpected report'); },
+    getConversation: async () => ({ entries: [entry] }),
+    updateRequestStatus: async (...args) => { calls.push(args); entry.turn_status = args[3]; },
+  };
+  const execute = createConversationWorkflowApplication({ conversationApplication, executeWorkflow: async (input) => {
+    calls.push(input.clarificationResponse);
+    return { complete: false, pause_reason: 'clarification_cancelled', state: {} };
+  } });
+  const response = { request_id: 'q-1', cancelled: true };
+  await assert.rejects(execute({ projectName: 'P', sessionId: 'S', request: '別の依頼', resume: true,
+    clarificationResponse: response }), { code: 'CONVERSATION_CLARIFICATION_IDENTITY_MISMATCH' });
+  assert.deepEqual(calls, []);
+  const result = await execute({ projectName: 'P', sessionId: 'S', request: '依頼', resume: true,
+    clarificationResponse: response });
+  assert.equal(result.pause_reason, 'clarification_cancelled');
+  assert.equal(calls[1][3], 'stopped');
+  await assert.rejects(execute({ projectName: 'P', sessionId: 'S', request: '依頼', resume: true,
+    clarificationResponse: response }), { code: 'CONVERSATION_CLARIFICATION_IDENTITY_MISMATCH' });
 });
 
 test('空の依頼でもワークフローを実行して回答を保存する', async () => {
@@ -312,7 +434,7 @@ test('regenerates only the latest completed query with its saved attachments and
   };
   const workflowError = new Error('workflow failed');
   const execute = createConversationWorkflowApplication({ conversationApplication,
-    executeWorkflow: async () => { calls.push(['workflow']); throw workflowError; },
+    executeWorkflow: async input => { calls.push(['workflow', input]); throw workflowError; },
     captureBaseSnapshot: async () => { calls.push(['capture-base']); },
     hasRegeneratedCandidateSnapshot: async (input) => input.candidateId === previousCandidate.id
       && input.manifestName === previousCandidate.manifest && input.snapshotRevision === previousCandidate.snapshot_revision,
@@ -325,6 +447,9 @@ test('regenerates only the latest completed query with its saved attachments and
   assert.deepEqual(calls[1][2].attachments, ['media/photo.png']);
   assert.deepEqual(calls[1][2].referenceAttachments, ['docs/brief.md']);
   assert.deepEqual(calls[1][2].referenceAttachmentHashes, { 'docs/brief.md': 'a'.repeat(64) });
+  assert.notEqual(calls[3][1].answerOnly, true);
+  assert.deepEqual(calls[3][1].referenceAttachments, { paths: ['docs/brief.md'],
+    expectedSourceHashes: { 'docs/brief.md': 'a'.repeat(64) } });
   assert.equal(calls[4][1].previousConversation.entries[0].active_candidate_id, previousCandidate.id);
   assert.equal(calls[4][1].previousConversation.entries[1].body, '前の回答');
 });

@@ -8,6 +8,7 @@ runtime/*
 models/*
 !models/.gitkeep
 node_modules/
+assets/generated/react-runtime.js
 node_modules/.cache/ataraxia/
 node-compile-cache/
 .npm/

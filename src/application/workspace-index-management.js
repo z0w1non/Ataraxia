@@ -10,8 +10,16 @@ export function createWorkspaceIndexManagement({ getTask, resolveWorkspace, read
     .some((port) => typeof port !== 'function')) throw new TypeError('Workspace index management requires validated ports.');
   const active = new Map();
   const searches = new Set();
+  const suspendedProjects = new Map();
+  const suspendedSessions = new Map();
   function validate(identity) {
     if (!validIdentity(identity)) throw new TypeError('A valid project and session are required.');
+  }
+  function assertAvailable(identity) {
+    validate(identity);
+    if (suspendedProjects.has(identity.projectName.toLowerCase()) || suspendedSessions.has(keyOf(identity))) {
+      throw Object.assign(new Error('Project is being changed.'), { code: 'PROJECT_BUSY' });
+    }
   }
   async function prepare(identity, signal) {
     validate(identity);
@@ -31,13 +39,23 @@ export function createWorkspaceIndexManagement({ getTask, resolveWorkspace, read
       maximumChunkCharacters: limits.maximumChunkCharacters }, limits };
   }
   async function getStatus(identity) {
-    validate(identity);
+    assertAvailable(identity);
     if (active.has(keyOf(identity))) return { state: 'building', files: 0, chunks: 0 };
-    const prepared = await prepare(identity);
-    return prepared ? index.getStatus(prepared.request) : { state: 'disabled', files: 0, chunks: 0 };
+    const controller = new AbortController();
+    let finish;
+    const done = new Promise((resolve) => { finish = resolve; });
+    const entry = { controller, done, key: keyOf(identity), projectName: identity.projectName };
+    searches.add(entry);
+    try {
+      const prepared = await prepare(identity, controller.signal);
+      controller.signal.throwIfAborted();
+      const result = prepared ? await index.getStatus(prepared.request) : { state: 'disabled', files: 0, chunks: 0 };
+      controller.signal.throwIfAborted();
+      return result;
+    } finally { searches.delete(entry); finish(); }
   }
   async function rebuild(identity) {
-    validate(identity);
+    assertAvailable(identity);
     const key = keyOf(identity);
     if (active.has(key)) throw new Error('Workspace index is already building.');
     const controller = new AbortController();
@@ -78,8 +96,30 @@ export function createWorkspaceIndexManagement({ getTask, resolveWorkspace, read
     for (const entry of entries) entry.controller.abort();
     await Promise.all(entries.map((entry) => entry.done));
   }
+  async function withProjectSuspended(projectName, operation) {
+    const key = projectName.toLowerCase();
+    suspendedProjects.set(key, (suspendedProjects.get(key) ?? 0) + 1);
+    try {
+      await stopProject(projectName);
+      return await operation();
+    } finally {
+      const count = suspendedProjects.get(key) - 1;
+      if (count) suspendedProjects.set(key, count);
+      else suspendedProjects.delete(key);
+    }
+  }
+  async function withSessionSuspended(identity, operation) {
+    const key = keyOf(identity);
+    suspendedSessions.set(key, (suspendedSessions.get(key) ?? 0) + 1);
+    try { await stop(identity); return await operation(); }
+    finally {
+      const count = suspendedSessions.get(key) - 1;
+      if (count) suspendedSessions.set(key, count);
+      else suspendedSessions.delete(key);
+    }
+  }
   async function search(identity) {
-    validate(identity);
+    assertAvailable(identity);
     if (typeof identity.query !== 'string' || !identity.query.trim() || identity.query.length > 4096) {
       throw new TypeError('A bounded search query is required.');
     }
@@ -103,5 +143,5 @@ export function createWorkspaceIndexManagement({ getTask, resolveWorkspace, read
     for (const { controller } of entries) controller.abort();
     await Promise.all(entries.map((entry) => entry.done));
   }
-  return Object.freeze({ getStatus, rebuild, cancel, cancelProject, stop, stopProject, search, dispose });
+  return Object.freeze({ getStatus, rebuild, cancel, cancelProject, stop, stopProject, withProjectSuspended, withSessionSuspended, search, dispose });
 }

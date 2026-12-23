@@ -18,6 +18,8 @@ test('Session lock smoke repeats process-abandonment recovery in the platform CI
   assert.match(runner, /\.kill\('SIGKILL'\)/u);
   assert.match(runner, /stale_lock_recovered_after_lease:\s*true/u);
   assert.match(runner, /stale_recovery_test_lease_ms:\s*staleLease\.stale/u);
+  assert.match(runner, /const staleLease = \{ stale: 2_000, update: 1_000 \}/u,
+    'the smoke should use the shortest supported real lease');
   assert.match(runner, /mtimeMs[\s\S]{0,220}staleLease\.stale/u,
     'stale recovery must wait relative to the lock owner’s last heartbeat, not the time the child was killed');
   assert.match(runner, /child_processes_exited/u);

@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { assessUiOperationContracts, readUiOperationContractAudit, findUiOperationOverlapCandidates, collectUiSmokeGateChecks, findUnmappedUiSmokeGateCandidates } from '../../scripts/ui-operation-contracts.js';
 
+// 正本とGUIソースは同じテスト実行内で共有し、全体監査は専用検査で行う。
+const uiContractsSource = await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8');
+const guiMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+
 const contract = () => ({ id: 'UIOP-001', surface: 'settings', task: '設定を保存する',
   steps: ['入力する', '保存する'], expected: ['保存値を表示する'], effects: ['設定を永続化する'],
   tests: ['electron/settings-tab-layout.test.js'], smoke: ['settingsLayoutVariants'], smokeMode: 'hidden' });
@@ -72,12 +76,12 @@ test('現行のUI操作契約は実在するテストとスモーク結果へ対
 });
 
 test('同じセッションスモーク内でも保存と取消の異なる操作を個別に追跡する', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(uiContractsSource);
   const ids = ['UIOP-011', 'UIOP-012', 'UIOP-013', 'UIOP-014'];
   const operations = ids.map((id) => contracts.find((item) => item.id === id));
   assert.ok(operations.every((item) => item?.smoke.includes('sessionManagement')));
   assert.equal(new Set(operations.map((item) => item.effects.join(' '))).size, ids.length);
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const checks = collectUiSmokeGateChecks(main);
   for (const item of operations) {
     assert.ok(item.smokeChecks?.length, item.id);
@@ -104,17 +108,16 @@ test('個別判定・集約判定・表示検証の判定を区別して収集�
 });
 
 test('主要操作は個別または集約の実行時判定へ対応する', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(uiContractsSource);
   for (const item of contracts.filter(({ id }) => /^UIOP-00[1-9]$|^UIOP-010$/u.test(id))) {
     assert.ok(item.smokeChecks?.length, item.id);
   }
-  await readUiOperationContractAudit(process.cwd());
 });
 
 test('設定変更確認は値・取消・初期値・保存の個別判定を持つ', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(uiContractsSource);
   const item = contracts.find((entry) => entry.id === 'UIOP-015');
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const checks = collectUiSmokeGateChecks(main);
   assert.deepEqual(item?.smokeChecks, ['configurationOperations.reviewValues', 'configurationOperations.reviewDefaultSelected',
     'configurationOperations.reviewCancelPreserved', 'configurationOperations.reviewScopeShown', 'configurationOperations.reviewSaved']);
@@ -122,18 +125,17 @@ test('設定変更確認は値・取消・初期値・保存の個別判定を�
 });
 
 test('要約操作は候補未保存・取消・保存・前版復元を個別に追跡する', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(uiContractsSource);
   const item = contracts.find((entry) => entry.id === 'UIOP-016');
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const checks = collectUiSmokeGateChecks(main);
   assert.deepEqual(item?.smokeChecks, ['sessionSummary.cancelPreserved', 'sessionSummary.generatedUnsaved',
     'sessionSummary.saved', 'sessionSummary.restored']);
   assert.ok(item.smokeChecks.every((key) => checks.has(key)));
-  await readUiOperationContractAudit(process.cwd());
 });
 
 test('復帰点とアーカイブの復元は異なる保存結果を追跡する', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(uiContractsSource);
   const snapshot = contracts.find(({ id }) => id === 'UIOP-017');
   const archive = contracts.find(({ id }) => id === 'UIOP-018');
   assert.ok(snapshot?.smokeChecks.includes('sessionSnapshot.restoreCancelPreservedConversation'));
@@ -141,11 +143,10 @@ test('復帰点とアーカイブの復元は異なる保存結果を追跡す�
   assert.ok(snapshot.smokeChecks.includes('sessionSnapshot.deletedAndRendered'));
   assert.ok(archive?.smokeChecks.includes('sessionArchive.classificationPreserved'));
   assert.ok(archive.smokeChecks.includes('sessionArchive.archivedSessionSearchable'));
-  await readUiOperationContractAudit(process.cwd());
 });
 
 test('知識メモの編集と形式別取込は固有の確認結果を追跡する', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(uiContractsSource);
   const expected = {
     'UIOP-019': ['knowledgeEditPreviewShown', 'cancelPreserved', 'edited', 'knowledgeNoteSavedInUi'],
     'UIOP-020': ['invalidRejected', 'imported'],
@@ -157,11 +158,10 @@ test('知識メモの編集と形式別取込は固有の確認結果を追跡�
   for (const [id, fields] of Object.entries(expected)) {
     assert.deepEqual(contracts.find((item) => item.id === id)?.smokeChecks, fields.map((field) => 'knowledgeNotes.' + field));
   }
-  await readUiOperationContractAudit(process.cwd());
 });
 
 test('プロジェクトと会話の操作は取消・復元・保存を個別に追跡する', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(uiContractsSource);
   const expected = {
     'UIOP-025': ['projectCreateValidation.invalidProjectCreateRejected', 'projectCreateValidation.projectCreateDialogClosed'],
     'UIOP-026': ['projectRename.restored', 'projectRename.renameCancelled', 'projectRename.selectionRetained'],
@@ -171,21 +171,19 @@ test('プロジェクトと会話の操作は取消・復元・保存を個別�
     'UIOP-030': ['quickRequests.importPreviewShown', 'quickRequests.importPreviewCancelled', 'quickRequests.quickRequestPersisted'],
   };
   for (const [id, checks] of Object.entries(expected)) assert.deepEqual(contracts.find((item) => item.id === id)?.smokeChecks, checks);
-  await readUiOperationContractAudit(process.cwd());
 });
 
 test('モデル設定のプリセット・取込・接続プロフィールを別々に追跡する', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(uiContractsSource);
   const expected = { 'UIOP-031': 'modelPresetManagement.passed', 'UIOP-032': 'modelPresetImport.passed',
     'UIOP-033': 'modelProfileManagement.passed' };
   for (const [id, check] of Object.entries(expected)) {
     assert.deepEqual(contracts.find((item) => item.id === id)?.smokeChecks, [check]);
   }
-  await readUiOperationContractAudit(process.cwd());
 });
 
 test('非表示の会話操作と孤立データ清掃は失敗時に検証を失敗させる', async () => {
-  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const main = guiMainSource;
   const start = main.indexOf('const failedHiddenChecks = findFailedGuiSmokeChecks([');
   const end = main.indexOf('if (failedHiddenChecks.length)', start);
   assert.ok(start >= 0 && end > start);
@@ -199,27 +197,24 @@ test('非表示の会話操作と孤立データ清掃は失敗時に検証を�
 });
 
 test('コマンド許可・MCP承認・Web調査は固有の実行判定へ対応する', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(uiContractsSource);
   const expected = { 'UIOP-037': 'commandPolicy.passed', 'UIOP-038': 'mcpToolApproval.passed', 'UIOP-039': 'webResearch.passed' };
   for (const [id, check] of Object.entries(expected)) {
     assert.deepEqual(contracts.find((entry) => entry.id === id)?.smokeChecks, [check]);
   }
-  await readUiOperationContractAudit(process.cwd());
 });
 
 test('追加依頼と回答継続は独立した操作結果を追跡する', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(uiContractsSource);
   for (const [id, check] of [['UIOP-040', 'followUpInsertion.passed'], ['UIOP-041', 'reporterContinuation.passed']]) {
     assert.deepEqual(contracts.find((entry) => entry.id === id)?.smokeChecks, [check]);
   }
-  await readUiOperationContractAudit(process.cwd());
 });
 
 test('設定初期化の取消と確定はそれぞれの実行経路へ対応する', async () => {
-  const contracts = JSON.parse(await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8'));
+  const contracts = JSON.parse(uiContractsSource);
   assert.deepEqual(contracts.find((entry) => entry.id === 'UIOP-001')?.smokeChecks, ['configurationOperations.resetCancelledUnchanged']);
   const reset = contracts.find((entry) => entry.id === 'UIOP-042');
   assert.equal(reset?.smokeMode, 'visible');
   assert.deepEqual(reset?.smokeChecks, ['configResetVerified']);
-  await readUiOperationContractAudit(process.cwd());
 });

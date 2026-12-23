@@ -11,7 +11,36 @@ test('引用の選択と挿入は非表示でも検証し、実ポインター�
   assert.ok(runner.includes('conversationQuote?.passed'));
 });
 import assert from 'node:assert/strict';
+import { wasConversationQuoteClicked } from '../../src/electron/gui-smoke-conversation-quote.js';
+import { waitForGuiSmokeState } from '../../src/electron/gui-smoke-state-wait.js';
+
+test('引用操作の完了はクリック通知で確認し購読を解除する', async (t) => {
+  const previous = globalThis.document;
+  t.after(() => { if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  const action = new EventTarget();
+  const source = { textContent: 'synthetic', parentElement: { querySelector: () => action } };
+  globalThis.document = { querySelectorAll: () => [source] };
+  let subscribed = 0, removed = 0;
+  const wait = (read, predicate, options) => {
+    assert.equal(options.intervalMs, null);
+    return waitForGuiSmokeState(read, predicate, { ...options, subscribe(notify) {
+      subscribed++;
+      const close = options.subscribe(notify);
+      return () => { removed++; close(); };
+    } });
+  };
+  const pending = wasConversationQuoteClicked('synthetic', wait);
+  queueMicrotask(() => { action.__ataraxiaSmokeClicked = true; action.dispatchEvent(new Event('click')); });
+  assert.equal(await pending, true);
+  assert.equal(subscribed, 1);
+  assert.equal(removed, 1);
+});
 import { readFile } from 'node:fs/promises';
+
+test('引用検証は画面言語のエラー文を参照する', async () => {
+  const smoke = await readFile(new URL('../../src/electron/gui-smoke-conversation-quote.js', import.meta.url), 'utf8');
+  assert.match(smoke, /statusMessage !== quoteErrorMessage/u);
+});
 
 const [renderer, main, runner, summary, english] = await Promise.all([
   readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8'),
@@ -21,18 +50,20 @@ const [renderer, main, runner, summary, english] = await Promise.all([
   readFile(new URL('../../locales/electron-ui-static-en.json', import.meta.url), 'utf8'),
 ]);
 
-test('conversation selection quote is bounded to one message and changes only the composer draft', () => {
+test('conversation selection quote is bounded to one message and changes only the composer draft', async () => {
+  const quote = await readFile(new URL('../../src/electron/react-conversation-quote.js', import.meta.url), 'utf8');
   assert.match(renderer, /createConversationQuoteInsertion\(\{\s*excerpt,[\s\S]{0,300}?draftText:\s*pending\?\.action\s*===\s*quoteButton\s*\?\s*pending\.draftText\s*:\s*conversationRequest\.value/u);
   assert.match(renderer, /source\.contains\(selectedNode\)/u);
-  assert.match(renderer, /action\.addEventListener\('mousedown',[\s\S]{0,600}?pendingConversationQuoteSelection\s*=\s*\{\s*sourceId:\s*body\.dataset\.quoteSourceId,\s*excerpt:\s*selection\.toString\(\),\s*action,\s*\.\.\.resolveConversationQuoteSelection\(savedComposerQuoteSelection, conversationRequest\.value,/u,
+  assert.match(renderer, /const onMouseDown = \(event\) => \{[\s\S]{0,600}?pendingConversationQuoteSelection\s*=\s*\{\s*sourceId:\s*body\.dataset\.quoteSourceId,\s*excerpt:\s*selection\.toString\(\),\s*action,\s*\.\.\.resolveConversationQuoteSelection\(savedComposerQuoteSelection, conversationRequest\.value,/u,
     'Chromiumがmousedownでselectionを解除する前に会話本文とComposer選択範囲を捕捉してください');
+  assert.match(renderer, /action\.addEventListener\('mousedown', onMouseDown\)/u);
   assert.match(renderer, /savedComposerQuoteSelection\s*=\s*\{\s*draftText:\s*conversationRequest\.value,[\s\S]{0,200}?selectionLength:\s*conversationRequest\.selectionEnd\s*-\s*conversationRequest\.selectionStart/u);
   assert.match(renderer, /conversationRequest\.dispatchEvent\(new Event\('input'/u);
   assert.match(renderer, /conversationRequest\.setSelectionRange\(insertion\.caret_index/u);
   assert.match(renderer, /quoteButton\.hidden\s*=\s*true;\s*quoteButton\.disabled\s*=\s*true;\s*selection\?\.removeAllRanges\(\)/u,
     '引用成功後は選択と引用操作を即座に解除すること');
   assert.match(renderer, /data-quote-source-id/u);
-  assert.match(renderer, /action\.id\s*=\s*`conversation-quote-\$\{sourceId\}`/u,
+  assert.match(quote, /id: 'conversation-quote-' \+ quote\.id/u,
     '動的な引用操作にも言語間operation ledgerで照合可能な一意安定IDを割り当ててください');
 });
 
@@ -52,9 +83,9 @@ test('visible GUI smoke clicks quote action and reads composer and stored conver
   assert.match(shared, /hitTag: hit\?\.tagName\?\.toLowerCase\(\) \?\? null/u,
     '物理入力の座標ずれは画面要素の安全な分類で診断してください');
   assert.match(main, /conversationQuotePassed,\s*conversationQuoteDetails:\s*conversationQuoteResult/u);
-  assert.match(shared, /quoteErrorNotShown:[\s\S]{0,300}?Could not quote the selection\. Select up to 1,500 characters/u);
-  assert.equal(JSON.parse(english)['選択箇所を引用できません。1500文字以内の会話本文を選択してください。'],
-    'Could not quote the selection. Select up to 1,500 characters from a conversation message.');
+  assert.match(shared, /quoteErrorNotShown: statusMessage !== quoteErrorMessage/u);
+  assert.match(main, /resolveUiTranslationKeys\(interfaceLiteralTranslations, \[quoteErrorKey\]\)/u);
+  assert.ok(JSON.parse(english)['選択箇所を引用できません。1500文字以内の会話本文を選択してください。']?.trim());
   assert.match(runner, /summary\.conversationQuoteInsertion\s*!==\s*true/u);
   assert.match(summary, /conversationQuoteInsertion:\s*result\.conversationQuotePassed\s*===\s*true/u);
 });

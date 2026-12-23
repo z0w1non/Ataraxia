@@ -33,6 +33,6 @@ test('一時チャットは最近のセッションの下、サイドチャッ�
   assert.ok(html.indexOf('id="temporary-chat-open"') < html.indexOf('id="conversation-panel"'));
   assert.match(html, /id="temporary-chat-open"[^>]*>一時チャットを開く/u);
   assert.doesNotMatch(html, /id="side-chat-open"/u);
-  assert.match(renderer, /conversationGroup\.append\(sessionSideChatButton/u);
-  assert.match(renderer, /conversation\.get\(projectName, session\.id\)[\s\S]{0,150}openTemporaryChat\('side'/u);
+  assert.match(renderer, /conversation: \[action\('side-chat', 'side-chat'/u);
+  assert.match(renderer, /openTemporaryChat\('side', createTemporaryChatStateFromConversation\(await window\.ataraxia\.conversation\.get\(projectName, session\.id\)\), trigger\)/u);
 });

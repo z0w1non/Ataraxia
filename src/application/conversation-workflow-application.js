@@ -1,8 +1,20 @@
+import { validateWorkflowRecoveryEvidence } from '../domain/workflow-recovery-evidence.js';
+
+function classifyRecoveryReason(error, { stopped, executionFailed, terminationUnconfirmed }) {
+  if (terminationUnconfirmed) return 'termination';
+  if (stopped) return 'cancelled';
+  if (!executionFailed) return 'preparation';
+  const code = typeof error?.code === 'string' ? error.code : '';
+  if (/(?:PERMISSION|FORBIDDEN|UNAUTHORIZED|DENIED)/u.test(code)) return 'permission';
+  if (/(?:VALIDATION|INVALID|CONTRACT)/u.test(code)) return 'validation';
+  return 'execution';
+}
+
 export function createConversationWorkflowApplication({ conversationApplication, executeWorkflow, getCommandApprovals, updateCommandApprovals,
-  canContinueReporter,
+  canContinueReporter, applyStructuredState,
   captureBaseSnapshot, hasBaseSnapshot, isAtBaseSnapshot, captureCompletedSnapshot, restoreFailedExecution, restoreRegeneratedExecution,
   hasRegeneratedCandidateSnapshot, onSnapshotWarning = () => undefined, acquireSessionExecutionLock,
-  activeSessionRegistry = new Set(), now } = {}) {
+  activeSessionRegistry = new Set(), now, wallNow = Date.now } = {}) {
   if (typeof conversationApplication?.addRequest !== 'function'
       || typeof conversationApplication?.updateRequestStatus !== 'function'
       || typeof conversationApplication?.addAssistantReport !== 'function') {
@@ -10,6 +22,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
   }
   if (typeof executeWorkflow !== 'function') throw new TypeError('Conversation workflow requires a workflow runner.');
   if (typeof now !== 'function') throw new TypeError('Conversation workflow requires a monotonic clock.');
+  if (typeof wallNow !== 'function') throw new TypeError('Conversation workflow requires a wall clock.');
+  if (applyStructuredState !== undefined && typeof applyStructuredState !== 'function') throw new TypeError('Structured state update hook must be a function.');
   if (canContinueReporter !== undefined && typeof canContinueReporter !== 'function') throw new TypeError('Reporter continuation check must be a function.');
   if (captureBaseSnapshot !== undefined && typeof captureBaseSnapshot !== 'function') throw new TypeError('Base snapshot hook must be a function.');
   if (hasBaseSnapshot !== undefined && typeof hasBaseSnapshot !== 'function') throw new TypeError('Base snapshot check must be a function.');
@@ -38,6 +52,12 @@ export function createConversationWorkflowApplication({ conversationApplication,
       throw Object.assign(new TypeError('Conversation media attachment paths are invalid.'), { code: 'WORKSPACE_MEDIA_PATHS_INVALID' });
     }
     if (typeof resume !== 'boolean') throw new TypeError('Conversation resume flag must be boolean.');
+    if (clarificationResponse !== undefined && (!resume || continueReporter || regenerate !== undefined
+        || retryRequest !== undefined || referenceAttachments !== undefined || referenceAttachmentHashes !== undefined
+        || mediaAttachments !== undefined || !clarificationResponse || typeof clarificationResponse !== 'object'
+        || Array.isArray(clarificationResponse))) {
+      throw Object.assign(new TypeError('Conversation clarification response is invalid.'), { code: 'CONVERSATION_CLARIFICATION_INVALID' });
+    }
     if (retryRequest !== undefined) {
       if (!retryRequest || typeof retryRequest !== 'object' || Array.isArray(retryRequest)
           || !Number.isSafeInteger(retryRequest.entryIndex) || retryRequest.entryIndex < 0
@@ -160,14 +180,13 @@ export function createConversationWorkflowApplication({ conversationApplication,
             requestIndex: regenerate.entryIndex, candidateId: previousCandidateId,
             manifestName: previousCandidate.manifest, snapshotRevision: previousCandidate.snapshot_revision });
         }
-        // 回答候補の再生成では作業ロールや外部操作を再実行しない。
-        // スナップショットは候補の切替と失敗時の復元に引き続き使用する。
-        answerOnly = true;
+        // 失敗時に作業状態を戻せない旧候補だけ直接回答に限定する。
+        answerOnly = !previousSnapshotAvailable;
         requestIndex = regenerate.entryIndex;
         executionRequest = prior.body;
-        if (mediaAttachments === undefined && Array.isArray(prior.attachments)) {
-          mediaAttachments = structuredClone(prior.attachments);
-        }
+        mediaAttachments = structuredClone(prior.attachments);
+        referenceAttachments = structuredClone(prior.reference_attachments);
+        referenceAttachmentHashes = structuredClone(prior.reference_attachment_hashes);
         const replacementOptions = { replaceLatest: true, preserveLegacyAnswer: true,
           ...(previousCandidateId ? { replaceCandidateId: previousCandidateId } : {}),
           ...(Array.isArray(prior.attachments) ? { attachments: structuredClone(prior.attachments) } : {}),
@@ -199,6 +218,18 @@ export function createConversationWorkflowApplication({ conversationApplication,
             || entries.findLastIndex((entry) => entry?.kind === 'user_query') !== retryRequest.entryIndex)) {
           throw Object.assign(new Error('The conversation retry identity is no longer current.'), {
             code: 'CONVERSATION_RETRY_IDENTITY_MISMATCH',
+          });
+        }
+        if (resumedRequest?.entry.recovery_reason === 'termination') {
+          throw Object.assign(new Error('Process termination is unconfirmed; retry is unavailable.'), {
+            code: 'PROCESS_TERMINATION_UNCONFIRMED',
+          });
+        }
+        if (clarificationResponse !== undefined && (!resumedRequest || resumedRequest.entry.turn_status !== 'running'
+            || resumedRequest.entry.body !== request
+            || entries.findLastIndex((entry) => entry?.kind === 'user_query') !== resumedRequest.index)) {
+          throw Object.assign(new Error('The conversation clarification is no longer current.'), {
+            code: 'CONVERSATION_CLARIFICATION_IDENTITY_MISMATCH',
           });
         }
       }
@@ -275,6 +306,9 @@ export function createConversationWorkflowApplication({ conversationApplication,
         if (typeof conversationApplication.getConversation !== 'function') {
           throw new TypeError('Incomplete conversation workflow requires conversation reading.');
         }
+        if (result.pause_reason === 'clarification_cancelled' && requestId) {
+          await conversationApplication.updateRequestStatus(projectName, sessionId, requestId, 'stopped', { expectedStatus: 'running' });
+        }
         const conversation = await conversationApplication.getConversation(projectName, sessionId);
         signal?.throwIfAborted();
         return { ...result, conversation };
@@ -286,6 +320,16 @@ export function createConversationWorkflowApplication({ conversationApplication,
         { task: result.task, state: result.state }, generationMetadata,
       );
       reportSaved = true;
+      let structuredStateUpdate;
+      if (result.structured_state_proposal && applyStructuredState && !regenerate && !continueReporter && !signal?.aborted) {
+        try {
+          await applyStructuredState(projectName, sessionId, result.structured_state_proposal);
+          structuredStateUpdate = 'applied';
+        } catch (error) {
+          structuredStateUpdate = error?.code === 'STRUCTURED_STATE_STALE' ? 'conflict' : 'rejected';
+        }
+      }
+      delete result.structured_state_proposal;
       let snapshotSaved;
       if (captureCompletedSnapshot) {
         try {
@@ -305,6 +349,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
         }
       }
       return { ...result, conversation,
+        ...(structuredStateUpdate ? { structured_state_update: structuredStateUpdate } : {}),
         ...(snapshotSaved === undefined ? {} : { snapshot_saved: snapshotSaved }) };
     } catch (error) {
       const recoveryErrors = [];
@@ -317,8 +362,18 @@ export function createConversationWorkflowApplication({ conversationApplication,
         } catch (recoveryError) { recoveryErrors.push(recoveryError); }
       } else if (requestId && !reportSaved) {
         try {
+          const stopped = Boolean(signal?.aborted && (workflowExecutionError || error === signal.reason) && !terminationUnconfirmed);
+          const evidence = validateWorkflowRecoveryEvidence(error?.recoveryEvidence) ? structuredClone(error.recoveryEvidence) : undefined;
+          if (evidence?.change_review) {
+            const time = wallNow();
+            if (Number.isSafeInteger(time) && time > 0 && time <= 8_640_000_000_000_000 - 15 * 60 * 1000) {
+              evidence.review_expires_at = time + 15 * 60 * 1000;
+            } else delete evidence.review_expires_at;
+          }
           await conversationApplication.updateRequestStatus(projectName, sessionId, requestId,
-            signal?.aborted && (workflowExecutionError || error === signal.reason) && !terminationUnconfirmed ? 'stopped' : 'failed', { expectedStatus: 'running' });
+            stopped ? 'stopped' : 'failed', { expectedStatus: 'running', recoveryReason: classifyRecoveryReason(error, {
+              stopped, executionFailed: Boolean(workflowExecutionError), terminationUnconfirmed,
+            }), ...(evidence ? { recoveryEvidence: evidence } : {}) });
         } catch (statusError) {
           recoveryErrors.push(statusError);
         }
@@ -337,9 +392,54 @@ export function createConversationWorkflowApplication({ conversationApplication,
     }
   };
   if (typeof getCommandApprovals === 'function') runConversationWorkflow.getCommandApprovals = getCommandApprovals;
-  if (typeof updateCommandApprovals === 'function') runConversationWorkflow.updateCommandApprovals = updateCommandApprovals;
+  if (typeof updateCommandApprovals === 'function') runConversationWorkflow.updateCommandApprovals = async (input = {}) => {
+    const { recovery, ...approval } = input;
+    if (recovery !== undefined) {
+      const availability = await runConversationWorkflow.getRecoveryAvailability({ projectName: approval.projectName,
+        sessionId: approval.sessionId, requestId: recovery?.requestId, requestIndex: recovery?.requestIndex });
+      const evidence = availability.evidence;
+      if (!availability.canRetry || !evidence?.change_review || !Array.isArray(approval.commandIds)
+          || !approval.commandIds.includes(evidence.approval_command_id) || !Number.isSafeInteger(evidence.review_expires_at)) {
+        throw Object.assign(new Error('COMMAND_REVIEW_STALE'), { code: 'COMMAND_REVIEW_STALE' });
+      }
+      const time = wallNow();
+      if (!Number.isSafeInteger(time) || time >= evidence.review_expires_at) {
+        throw Object.assign(new Error('COMMAND_REVIEW_EXPIRED'), { code: 'COMMAND_REVIEW_EXPIRED' });
+      }
+    }
+    return updateCommandApprovals(approval);
+  };
   runConversationWorkflow.isSessionRunning = ({ projectName, sessionId } = {}) =>
     activeSessions.has(`${String(projectName).toLowerCase()}\0${sessionId}`);
+  runConversationWorkflow.getRecoveryAvailability = async ({ projectName, sessionId, requestId, requestIndex } = {}) => {
+    let failureCategory;
+    let returnEvidence;
+    const result = (reason) => ({ reason, canRetry: reason === 'ready', ...(failureCategory ? { failureCategory } : {}),
+      ...(returnEvidence ? { evidence: returnEvidence } : {}) });
+    if (typeof projectName !== 'string' || !projectName.trim() || typeof sessionId !== 'string' || !sessionId.trim()
+        || typeof requestId !== 'string' || !requestId || !Number.isSafeInteger(requestIndex) || requestIndex < 0) return result('stale');
+    const key = `${projectName.toLowerCase()}\0${sessionId}`;
+    if (activeSessions.has(key) || projectsBeingMutated.has(projectName.toLowerCase())) return result('busy');
+    if (!conversationApplication.getConversation || !hasBaseSnapshot || !isAtBaseSnapshot) return result('unavailable');
+    try {
+      const entries = (await conversationApplication.getConversation(projectName, sessionId))?.entries;
+      const latest = Array.isArray(entries) ? entries.findLastIndex((entry) => entry?.kind === 'user_query') : -1;
+      const entry = entries?.[requestIndex];
+      if (latest !== requestIndex || entry?.entry_id !== requestId || !['failed', 'stopped', 'interrupted'].includes(entry.turn_status)) return result('stale');
+      if (['execution', 'validation', 'permission', 'termination', 'preparation', 'cancelled'].includes(entry.recovery_reason)) {
+        failureCategory = entry.recovery_reason;
+      }
+      if (validateWorkflowRecoveryEvidence(entry.recovery_evidence)) {
+        returnEvidence = structuredClone(entry.recovery_evidence);
+      }
+      if (failureCategory === 'termination') return result('termination_unconfirmed');
+      const identity = { projectName, sessionId, requestId, requestIndex };
+      if (!await hasBaseSnapshot(identity)) return result('snapshot_missing');
+      if (!await isAtBaseSnapshot(identity)) return result('workspace_changed');
+      if (activeSessions.has(key) || projectsBeingMutated.has(projectName.toLowerCase())) return result('busy');
+      return result('ready');
+    } catch { return result('unavailable'); }
+  };
   runConversationWorkflow.canContinueReporter = async ({ projectName, sessionId } = {}) => {
     if (typeof canContinueReporter !== 'function' || typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()

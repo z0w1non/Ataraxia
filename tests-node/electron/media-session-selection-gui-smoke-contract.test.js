@@ -62,7 +62,7 @@ test('GUI smokeはmedia操作より前に対象Sessionの選択状態を待つ',
 test('GUI smokeは画像結果の値と挿入操作が同時に有効になるまで待つ', async () => {
   const source = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
   const mediaSmoke = await readFile(path.join(repositoryRoot, 'src', 'electron', 'gui-smoke-media.js'), 'utf8');
-  assert.match(mediaSmoke, /const imageShown = await waitFor\(\(\) => \{[\s\S]*?media-tool-result[\s\S]*?media-tool-insert[\s\S]*?\.disabled[\s\S]*?確認・編集/u,
+  assert.match(mediaSmoke, /const imageShown = await waitFor\(\(\) => \{[\s\S]*?media-tool-result[\s\S]*?media-tool-insert[\s\S]*?\.disabled[\s\S]*?status\.startsWith\(prefix\)[\s\S]*?status\.endsWith\(suffix\)/u,
     '画像caption値だけでなく編集状態と明示挿入buttonの有効化を待ってください');
   assert.match(mediaSmoke, /const audioShown = await waitFor\(\(\) => \{[\s\S]*?media-tool-result[\s\S]*?media-tool-insert[\s\S]*?\.disabled/u,
     '音声結果も値表示と挿入操作の有効化が揃ってから評価してください');

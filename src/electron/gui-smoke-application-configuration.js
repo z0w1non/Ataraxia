@@ -1,4 +1,4 @@
-export async function inspectApplicationConfiguration() {
+export async function inspectApplicationConfiguration(waitForState) {
   const fields = [
     ['application', 'config-project-name', 'SyntheticSettingsProject'],
     ['application', 'config-resources-root', 'SyntheticSettingsResources'],
@@ -20,14 +20,9 @@ export async function inspectApplicationConfiguration() {
     ['generation', 'config-workflow-max-roles', 'increment'],
   ];
   let waitPhase = 'initial';
-  const waitFor = async (predicate) => {
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      if (await predicate()) return;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error('Synthetic settings operation did not complete. [' + waitPhase + ']');
-  };
+  const waitFor = (predicate) => waitForState(predicate, {
+    message: 'Synthetic settings operation did not complete. [' + waitPhase + ']',
+  });
   const readPath = (config, path) => path.split('.').reduce((value, key) => value?.[key], config);
   const equal = (left, right) => JSON.stringify(left) === JSON.stringify(right);
   const controlValue = (control) => control.type === 'checkbox' ? control.checked
@@ -232,15 +227,10 @@ export async function inspectApplicationConfiguration() {
     && results.every((result) => (result.saved || result.rejectionOnly) && result.restored && result.rejected !== false) };
 }
 
-export async function inspectRecentSessionLimit() {
-  const waitFor = async (predicate) => {
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      if (await predicate()) return;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error('Recent session display did not reach the expected state.');
-  };
+export async function inspectRecentSessionLimit(waitForState) {
+  const waitFor = (predicate) => waitForState(predicate, {
+    message: 'Recent session display did not reach the expected state.',
+  });
   const toggle = document.querySelector('#settings-view-toggle');
   const close = document.querySelector('#settings-close');
   const input = document.querySelector('#gui-recent-sessions-max');

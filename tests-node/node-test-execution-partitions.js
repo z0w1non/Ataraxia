@@ -9,6 +9,10 @@ const linkOperationTests = Object.freeze([
     title: 'model inventory skips a real directory symlink or junction without traversing it' }),
   Object.freeze({ file: 'platform/node-file-system-adapter.test.js',
     title: 'copies snapshot blobs atomically with a byte ceiling and removes partial files on failure' }),
+  Object.freeze({ file: 'platform/node-user-data-path.test.js',
+    title: 'test user data cleanup rejects a real directory link without deleting its target' }),
+  Object.freeze({ file: 'platform/node-user-data-path.test.js',
+    title: 'テスト領域の作成はリンク先にディレクトリを作らない' }),
 ]);
 
 function escapeRegex(value) { return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'); }

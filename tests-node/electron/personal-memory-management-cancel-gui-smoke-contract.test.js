@@ -31,7 +31,7 @@ test('個人メモリ管理の取消は実button click後にcatalog・dialog・f
   const start = projectUi.indexOf('async function openPersonalMemoryManagement(trigger, returnFocus = trigger)');
   const end = projectUi.indexOf('\nasync function openAgentProfileManagement()', start);
   const implementation = projectUi.slice(start, end);
-  assert.match(projectUi, /openPersonalMemoryManagement\(managePersonalMemoriesButton,\s*sessionActionsSummary\)/u,
+  assert.match(projectUi, /\(button, trigger\) => openPersonalMemoryManagement\(button, trigger\)/u,
     '閉じるSession操作Popover内の項目ではなく、常時表示されるmenu起点をfocus復帰先にしてください');
   assert.match(implementation, /trigger\.disabled = false;\s*if \(returnFocus\.isConnected && !returnFocus\.disabled\) returnFocus\.focus\(\)/u,
     'dialog終了時に起点を再有効化してから有効なfocus復帰先へ戻してください');

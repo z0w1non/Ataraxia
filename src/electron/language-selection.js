@@ -1,3 +1,5 @@
+import { createReactList } from './react-list.js';
+
 // モデルへ渡す言語名は表示言語から独立させる。
 const languages = Object.freeze([
   ['en', 'English'], ['ja', 'Japanese'], ['zh', 'Chinese'], ['ko', 'Korean'],
@@ -15,8 +17,8 @@ export function resolveLanguageChoice(label, choices) {
 }
 
 // 表示名で検索し、候補の選択だけを入力欄へ反映する共有リスト。
-function connectChoiceList(input, list, choices) {
-  const document = input.ownerDocument;
+function connectChoiceList(input, list, choices, reactRuntime) {
+  const view = createReactList(list, reactRuntime);
   list.className = 'searchable-choice-list';
   list.setAttribute('role', 'listbox');
   input.setAttribute('role', 'combobox');
@@ -24,6 +26,11 @@ function connectChoiceList(input, list, choices) {
   input.setAttribute('aria-controls', list.id);
   let active = -1;
   let visible = [];
+  const render = () => view.updateElements(visible.map((choice, index) => reactRuntime.createElement('button', {
+    key: choice.value, type: 'button', id: `${list.id}-option-${index}`, tabIndex: -1,
+    'data-language-value': choice.value, role: 'option', 'aria-selected': String(index === active),
+    onPointerDown: (event) => event.preventDefault(), onClick: () => choose(choice),
+  }, choice.label)));
   const close = () => {
     list.hidden = true;
     input.setAttribute('aria-expanded', 'false');
@@ -32,8 +39,8 @@ function connectChoiceList(input, list, choices) {
   };
   const highlight = (index) => {
     active = index;
-    visible.forEach((option, position) => option.setAttribute('aria-selected', String(position === index)));
-    if (visible[index]) input.setAttribute('aria-activedescendant', visible[index].id);
+    render();
+    if (visible[index]) input.setAttribute('aria-activedescendant', `${list.id}-option-${index}`);
   };
   const choose = (choice) => {
     input.value = choice.label;
@@ -45,23 +52,10 @@ function connectChoiceList(input, list, choices) {
     if (input.disabled) return;
     const query = input.value.trim().toLocaleLowerCase();
     const search = choices.some((choice) => choice.label === input.value) ? '' : query;
-    visible = [];
-    list.replaceChildren(...choices.filter((choice) => choice.label.toLocaleLowerCase().includes(search)
-      || choice.value.toLocaleLowerCase().includes(search)).map((choice, index) => {
-      const option = document.createElement('button');
-      option.type = 'button';
-      option.id = `${list.id}-option-${index}`;
-      option.dataset.languageValue = choice.value;
-      option.textContent = choice.label;
-      option.tabIndex = -1;
-      option.setAttribute('role', 'option');
-      option.setAttribute('aria-selected', 'false');
-      option.addEventListener('pointerdown', (event) => event.preventDefault());
-      option.addEventListener('click', () => choose(choice));
-      visible.push(option);
-      return option;
-    }));
+    visible = choices.filter((choice) => choice.label.toLocaleLowerCase().includes(search)
+      || choice.value.toLocaleLowerCase().includes(search));
     active = -1;
+    render();
     input.removeAttribute?.('aria-activedescendant');
     list.hidden = visible.length === 0;
     input.setAttribute('aria-expanded', String(!list.hidden));
@@ -78,17 +72,16 @@ function connectChoiceList(input, list, choices) {
         : (active + (event.key === 'ArrowDown' ? 1 : -1) + visible.length) % visible.length);
     } else if (event.key === 'Enter' && !list.hidden && active >= 0) {
       event.preventDefault();
-      visible[active].click();
+      choose(visible[active]);
     }
   });
   close();
-  return { close };
+  return { close, dispose: () => view.dispose() };
 }
 
-export function initializeLanguageSelection(input, list, locale) {
+export function initializeLanguageSelection(input, list, locale, reactRuntime) {
   const choices = getLanguageChoices(locale);
-  const document = input.ownerDocument;
-  connectChoiceList(input, list, choices);
+  const choiceList = connectChoiceList(input, list, choices, reactRuntime);
   const select = (value) => { input.value = choices.find((choice) => choice.value === value)?.label ?? ''; };
   const read = () => resolveLanguageChoice(input.value, choices);
   const validate = () => {
@@ -98,11 +91,11 @@ export function initializeLanguageSelection(input, list, locale) {
   };
   input.addEventListener('input', validate);
   select('English');
-  return Object.freeze({ select, read, validate });
+  return Object.freeze({ select, read, validate, dispose: choiceList.dispose });
 }
 
 // 設定の保存値は元のselectに保持し、表示と検索には現在の言語の名称を使う。
-export function connectSearchableLanguageSelect(select, errorText) {
+export function connectSearchableLanguageSelect(select, errorText, reactRuntime) {
   const document = select.ownerDocument;
   const input = document.createElement('input');
   const list = document.createElement('div');
@@ -112,7 +105,7 @@ export function connectSearchableLanguageSelect(select, errorText) {
   input.autocomplete = 'off';
   input.required = true;
   const labels = [...select.options].map((option) => ({ value: option.value, label: option.textContent.trim() }));
-  const choices = connectChoiceList(input, list, labels);
+  const choices = connectChoiceList(input, list, labels, reactRuntime);
   const label = document.querySelector(`label[for="${select.id}"]`);
   if (label) {
     if (label.textContent?.trim()) select.setAttribute('aria-label', label.textContent.trim());
@@ -144,5 +137,5 @@ export function connectSearchableLanguageSelect(select, errorText) {
   const observer = new MutationObserver(sync);
   observer.observe(select, { attributes: true, attributeFilter: ['disabled'] });
   sync();
-  return Object.freeze({ sync });
+  return Object.freeze({ sync, dispose() { observer.disconnect(); choices.dispose(); } });
 }

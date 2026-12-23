@@ -1,6 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { summarizePackagedGuiFailure } from '../electron-smoke-diagnostics.js';
+
+test('配布GUI失敗は検査名と既知段階を記録し任意の本文を除外する', () => {
+  const result = summarizePackagedGuiFailure({
+    code: 1, signal: null,
+    stdout: 'GUI smoke stage: MCP resourceを表示 (minimized=true)\nGUI smoke stage: private synthetic text\n',
+    stderr: 'Error: GUI smoke failed required checks: modelSettingsSaved, mcpResourcePrompt\nprivate synthetic text',
+  });
+  assert.equal(result.category, 'required-checks');
+  assert.deepEqual(result.failed_checks, ['modelSettingsSaved', 'mcpResourcePrompt']);
+  assert.equal(result.last_known_stage, 'MCP resourceを表示');
+  assert.doesNotMatch(JSON.stringify(result), /private synthetic text/u);
+});
+
+test('配布GUI失敗の不明な出力を診断本文に転記しない', () => {
+  const result = summarizePackagedGuiFailure({ code: 2147483651, signal: null,
+    stdout: 'private input', stderr: 'private secret' });
+  assert.equal(result.category, 'unknown');
+  assert.deepEqual(result.failed_checks, []);
+  assert.equal(result.last_known_stage, null);
+  assert.doesNotMatch(JSON.stringify(result), /private/u);
+  const injected = summarizePackagedGuiFailure({ code: 1,
+    stderr: 'GUI smoke failed required checks: privateSecret, modelSettingsSaved' });
+  assert.deepEqual(injected.failed_checks, ['modelSettingsSaved']);
+  assert.equal(injected.unknown_check_count, 1);
+  assert.doesNotMatch(JSON.stringify(injected), /privateSecret/u);
+});
 import { appendElectronSmokeOutput, buildElectronRuntimeSmokeArguments, buildElectronSmokeArguments, formatElectronSmokeFailure,
   summarizeGuiSmokeFailure } from '../electron-smoke-diagnostics.js';
 
@@ -249,11 +276,60 @@ test('大量のGUI失敗ログは原因行と省略数を残し端末出力を�
 });
 import { readCompleteSmokeJson } from '../support/read-complete-smoke-json.js';
 
+test('GUI証跡の変更通知で再読取し周期待機を省く', async () => {
+  let notify;
+  let reads = 0;
+  let closed = false;
+  const result = await readCompleteSmokeJson('fixture', {
+    subscribe: (_file, callback) => { notify = callback; return () => { closed = true; }; },
+    read: async () => {
+      reads++;
+      if (reads === 1) {
+        queueMicrotask(() => notify());
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      }
+      return '{"processId":42}';
+    },
+    timeoutMs: 1000,
+  });
+  assert.deepEqual(result, { processId: 42 });
+  assert.equal(reads, 2);
+  assert.equal(closed, true);
+});
+
+test('GUI証跡の読取失敗でも変更通知の購読を解除する', async () => {
+  let closed = false;
+  await assert.rejects(readCompleteSmokeJson('fixture', {
+    subscribe: () => () => { closed = true; },
+    read: async () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); },
+  }), /denied/u);
+  assert.equal(closed, true);
+});
+
+test('GUI証跡の待機開始後の通知で再読取する', async () => {
+  let notify;
+  let reads = 0;
+  const result = await readCompleteSmokeJson('fixture', {
+    subscribe: (_file, callback) => { notify = callback; return () => {}; },
+    read: async () => {
+      if (++reads === 1) {
+        setImmediate(() => notify());
+        return '{';
+      }
+      return '{"ready":true}';
+    },
+    timeoutMs: 5000,
+  });
+  assert.deepEqual(result, { ready: true });
+  assert.equal(reads, 2);
+});
+
 test('GUI再起動結果は書込途中のJSONと未作成を期限内だけ再読取する', async () => {
   let now = 0;
   const reads = [Object.assign(new Error('missing'), { code: 'ENOENT' }), '', '{"processId":', '{"processId":42}'];
   const result = await readCompleteSmokeJson('fixture', {
     read: async () => { const value = reads.shift(); if (value instanceof Error) throw value; return value; },
+    subscribe: () => () => {},
     now: () => now, wait: async () => { now += 10; }, timeoutMs: 50,
   });
   assert.deepEqual(result, { processId: 42 });
@@ -262,6 +338,6 @@ test('GUI再起動結果は書込途中のJSONと未作成を期限内だけ再�
   }), /denied/u);
   now = 0;
   await assert.rejects(readCompleteSmokeJson('fixture', {
-    read: async () => '{', now: () => now, wait: async () => { now += 10; }, timeoutMs: 20,
+    read: async () => '{', subscribe: () => () => {}, now: () => now, wait: async () => { now += 10; }, timeoutMs: 20,
   }), /期限/u);
 });

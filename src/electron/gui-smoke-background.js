@@ -1,13 +1,8 @@
 // 表示版と非表示版で背景選択・保存・描画を検査する。
-export async function inspectGuiBackground(exerciseSources = false) {
+export async function inspectGuiBackground(exerciseSources = false, waitForState, measureFrames) {
   const find = (id) => document.getElementById(id);
-  const wait = async (predicate) => {
-    const end = Date.now() + 15000;
-    while (!(await predicate())) {
-      if (Date.now() > end) throw new Error("Background UI state timed out: " + String(predicate));
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-  };
+  const wait = (predicate) => waitForState(predicate, { timeoutMs: 15000,
+    message: "Background UI state timed out: " + String(predicate) });
   const wasHidden = find("settings-panel").hidden;
   if (wasHidden) find("settings-view-toggle").click();
   const api = window.ataraxia.guiBackground;
@@ -25,7 +20,7 @@ export async function inspectGuiBackground(exerciseSources = false) {
     button.click();
     await wait(async () => (await api.get()).selected === selected && imageButton(name)?.getAttribute("aria-pressed") === String(Boolean(selected)));
   };
-  let passed = false, sourcesPassed = !exerciseSources;
+  let passed = false, sourcesPassed = !exerciseSources, frameMeasurements;
   openBackground();
   try {
     if (exerciseSources) {
@@ -92,6 +87,18 @@ export async function inspectGuiBackground(exerciseSources = false) {
             && /\/\s*0\.45\s*\)$/u.test(style.backgroundColor);
         });
       }
+      if (measureFrames) {
+        frameMeasurements = [];
+        for (const order of [[false, true], [true, false], [false, true]]) {
+          const pair = {};
+          for (const blurDisabled of order) {
+            await setSurface({ opacityPercent: 45, blurPixels: 12, blurDisabled });
+            pair[blurDisabled ? 'unblurred' : 'blurred'] = await measureFrames({ count: 24 });
+          }
+          frameMeasurements.push(pair);
+        }
+        await setSurface({ opacityPercent: 45, blurPixels: 12, blurDisabled: false });
+      }
       await setSurface({ opacityPercent: 0, blurPixels: 30, blurDisabled: false });
       const popup = document.createElement('div');
       popup.setAttribute('popover', 'manual');
@@ -137,5 +144,6 @@ export async function inspectGuiBackground(exerciseSources = false) {
   const restored = await api.get();
   const controlsDisabledWithoutImage = previous.selected !== "" || [find("gui-panel-opacity"), find("gui-panel-blur"),
     find("gui-panel-blur-disabled"), find("gui-panel-surface-reset")].every((control) => control.disabled);
-  return { passed: passed && sourcesPassed && restored.selected === previous.selected && controlsDisabledWithoutImage };
+  return { passed: passed && sourcesPassed && restored.selected === previous.selected && controlsDisabledWithoutImage,
+    ...(frameMeasurements ? { frameMeasurements } : {}) };
 }

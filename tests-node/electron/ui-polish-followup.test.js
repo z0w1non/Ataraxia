@@ -7,6 +7,7 @@ const css = await readFile(new URL('../../src/electron/styles.css', import.meta.
 const js = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
 const tooltip = await readFile(new URL('../../src/electron/tooltip-layer.js', import.meta.url), 'utf8');
 const accordion = await readFile(new URL('../../src/electron/project-accordion.js', import.meta.url), 'utf8');
+const menu = await readFile(new URL('../../src/electron/react-session-menu.js', import.meta.url), 'utf8');
 const submenuPosition = await readFile(new URL('../../src/electron/session-submenu-position.js', import.meta.url), 'utf8');
 const has = (source, pattern) => assert.ok(pattern.test(source), `契約が見つかりません: ${pattern}`);
 
@@ -41,8 +42,7 @@ test('選択中Sessionの文字色と面色は選択状態で同時に指定す�
 });
 
 test('Project行は枠線なし、内側のProjectボタンとSessionボタンは全幅', () => {
-  assert.ok(js.includes("projectAccordion.dataset.projectAccordion = ''"));
-  assert.ok(js.includes('projectRow.append(projectAccordion, actions)'));
+  assert.ok(js.includes("projectRow.querySelector('[data-project-accordion]')"));
   assert.ok(js.includes('connectProjectAccordion(projectAccordion, sessionsSection, true)'));
   assert.ok(accordion.includes("trigger.addEventListener('click'"));
   assert.ok(accordion.includes('panel.hidden = !expanded'));
@@ -84,16 +84,19 @@ test('SettingsとProject欄は共有面色トークン、設定グループは�
 test('コマンド承認は各Sessionメニューから対象SessionのDialogとして開く', () => {
   assert.ok(html.indexOf('id="command-approval-section"') > html.indexOf('id="settings-panel"') + html.slice(html.indexOf('id="settings-panel"')).indexOf('</div>\n      </div>\n      </div>'));
   has(html, /<dialog id="command-approval-dialog"/u);
-  has(js, /sessionCommandApprovalsButton[\s\S]*?sessionActions\.append\(/u);
-  has(js, /commandApprovalTarget\s*=\s*\{\s*projectName,\s*sessionId:\s*session\.id/u);
+  has(js, /action\('approvals', 'checkbox-checked'/u);
+  has(js, /const target = \{ projectName, sessionId: session\.id \}/u);
+  has(js, /action\('approvals', 'checkbox-checked'[\s\S]{0,250}openCommandApprovals\(\{ \.\.\.session, projectName \}, trigger\)/u);
+  has(js, /async function openCommandApprovals\([\s\S]{0,600}refreshCommandApprovals\(undefined, session\)/u);
+  has(js, /commandApprovalTarget = session \? \{ projectName: session\.projectName, sessionId: session\.id \}/u);
   has(js, /updateCommandApprovals\(session\.projectName, session\.sessionId/u);
 });
 
 test('Sessionサブメニューはhover/focusで開き、クリックなしで表示する', () => {
-  has(js, /trigger\.addEventListener\('pointerenter'/u);
-  has(js, /trigger\.addEventListener\('focus'/u);
+  has(menu, /control\.addEventListener\('pointerenter', open\)/u);
+  has(menu, /onFocus: open/u);
   assert.ok(!js.includes("trigger.setAttribute('popovertarget', submenuId)"));
-  assert.ok(js.includes('resolveSessionSubmenuPosition(trigger.getBoundingClientRect(), popover.getBoundingClientRect()'));
+  assert.ok(menu.includes('positionPopup(popup.current, button.current.getBoundingClientRect())'));
   assert.ok(submenuPosition.includes('anchorRect.right + gap + popupRect.width'));
   has(css, /\.context-submenu\[popover\]:popover-open\s*\{[^}]*position:\s*fixed;[^}]*position-area:\s*none/su);
 });

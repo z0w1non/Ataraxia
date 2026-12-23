@@ -203,9 +203,31 @@ function validateTransitionTarget(workflow, stage, target, requireAllowlist = fa
   return target;
 }
 
+function assertTransitionDefinitionShape(stage) {
+  const validField = (value) => typeof value === 'string' && value.length > 0 && value.trim() === value;
+  const reject = () => { throw invalid(`Workflow transition from '${stage?.id ?? ''}' has an invalid definition.`); };
+  if (!stage || typeof stage !== 'object') reject();
+  if (Object.hasOwn(stage, 'dynamic_transition_field') && !validField(stage.dynamic_transition_field)) reject();
+  if (Object.hasOwn(stage, 'transitions')) {
+    if (!Array.isArray(stage.transitions)) reject();
+    for (const transition of stage.transitions) {
+      if (!transition || typeof transition !== 'object' || Array.isArray(transition)
+          || typeof transition.next !== 'string' || !transition.next) reject();
+      const conditional = Object.hasOwn(transition, 'field');
+      if (conditional !== Object.hasOwn(transition, 'equals')) reject();
+      if (conditional) {
+        const expected = transition.equals;
+        if (!validField(transition.field) || !(expected === null || typeof expected === 'string'
+            || typeof expected === 'boolean' || (typeof expected === 'number' && Number.isFinite(expected)))) reject();
+      }
+    }
+  }
+}
+
 // 実行前に宣言済みの遷移先を確認し、不正な定義による副作用を防ぐ。
 export function assertWorkflowStageTransitions(workflow, stage) {
   if (!stage) throw invalid('Workflow stage is required for transition validation.');
+  assertTransitionDefinitionShape(stage);
   const dynamic = typeof stage.dynamic_transition_field === 'string';
   if (dynamic && (!Array.isArray(stage.allowed_next_stages) || !stage.allowed_next_stages.length)) {
     throw invalid(`Workflow transition from '${stage.id}' requires allowed targets.`);
@@ -222,6 +244,7 @@ export function assertWorkflowStageTransitions(workflow, stage) {
 }
 
 export function resolveWorkflowTransition(workflow, stage, result) {
+  assertTransitionDefinitionShape(stage);
   if (typeof stage?.dynamic_transition_field === 'string') {
     const target = result?.[stage.dynamic_transition_field];
     return validateTransitionTarget(workflow, stage, target, true);

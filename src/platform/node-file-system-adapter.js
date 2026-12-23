@@ -30,14 +30,14 @@ export function createNodeFileSystemAdapter({
   }
   if (typeof path.sep !== 'string' || path.sep.length === 0) throw new TypeError('Node file system adapter requires a path API separator.');
 
-  async function replaceJsonFile(temporaryPath, filePath) {
+  async function replaceFileWithRetry(temporaryPath, filePath) {
     for (let attempt = 0; ; attempt += 1) {
       try {
         await renameFile(temporaryPath, filePath);
         return;
       } catch (error) {
-        if (platform !== 'win32' || error?.code !== 'EPERM' || attempt >= 3) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
+        if (platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error?.code) || attempt >= 5) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 40 * 2 ** attempt));
       }
     }
   }
@@ -78,12 +78,14 @@ export function createNodeFileSystemAdapter({
       });
     }
     const activeMarkers = new Set(['.ataraxia-run.lock', 'request-transaction.json', 'run-changes.json']);
+    let maximumRelativeLength = 0;
     async function inspectTree(currentPath) {
       for (const entry of await readDirectory(currentPath, { withFileTypes: true })) {
         if (activeMarkers.has(entry.name)) {
           throw Object.assign(new Error('Project contains an active or unrecovered session operation.'), { code: 'PROJECT_BUSY' });
         }
         const entryPath = path.join(currentPath, entry.name);
+        maximumRelativeLength = Math.max(maximumRelativeLength, path.relative(directory, entryPath).length);
         const info = await inspectDirectory(entryPath);
         if (info.isSymbolicLink()) {
           throw Object.assign(new Error('Project operation refuses reparse points.'), { code: 'UNSAFE_DIRECTORY' });
@@ -95,6 +97,7 @@ export function createNodeFileSystemAdapter({
       }
     }
     await inspectTree(directory);
+    return maximumRelativeLength;
   }
 
   return Object.freeze({
@@ -239,7 +242,7 @@ export function createNodeFileSystemAdapter({
         await writeAndSyncTemporaryFile(temporaryPath, bytes, {}, () => { temporaryCreated = true; });
         // 置換開始前の取消では既存ファイルを保持する。rename開始後は確定結果を待つ。
         signal?.throwIfAborted();
-        await renameFile(temporaryPath, filePath);
+        await replaceFileWithRetry(temporaryPath, filePath);
       } catch (error) {
         if (temporaryCreated) { try { await removeFile(temporaryPath); } catch { /* Preserve the original failure. */ } }
         throw error;
@@ -288,12 +291,38 @@ export function createNodeFileSystemAdapter({
     async renameProjectDirectory(rootPath, sourcePath, targetPath) {
       const source = resolveDirectProjectChild(rootPath, sourcePath);
       const target = resolveDirectProjectChild(rootPath, targetPath);
-      await assertProjectQuiescent(source.root, source.directory);
-      try {
-        await inspectDirectory(target.directory);
-        throw Object.assign(new Error('Project target already exists.'), { code: 'PROJECT_EXISTS' });
-      } catch (error) { if (error?.code !== 'ENOENT') throw error; }
-      await renameDirectory(source.directory, target.directory);
+      let useShortPathFallback = false;
+      let switchToShortPath = false;
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          const maximumRelativeLength = await assertProjectQuiescent(source.root, source.directory);
+          try {
+            await inspectDirectory(target.directory);
+            throw Object.assign(new Error('Project target already exists.'), { code: 'PROJECT_EXISTS' });
+          } catch (error) { if (error?.code !== 'ENOENT') throw error; }
+          // 移動元と移動先の両方で子孫を含む長さを確認する。
+          const needsNamespace = platform === 'win32' && !useShortPathFallback
+            && Math.max(source.directory.length, target.directory.length) + (maximumRelativeLength ? 1 + maximumRelativeLength : 0) >= 248;
+          const from = needsNamespace ? path.toNamespacedPath(source.directory) : source.directory;
+          const to = needsNamespace ? path.toNamespacedPath(target.directory) : target.directory;
+          try { await renameDirectory(from, to); }
+          catch (error) {
+            if (needsNamespace && !useShortPathFallback && ['EPERM', 'EBUSY'].includes(error?.code)
+                && Math.max(source.directory.length, target.directory.length) < 248) switchToShortPath = true;
+            const maximum = target.directory.length + (maximumRelativeLength ? 1 + maximumRelativeLength : 0);
+            throw Object.assign(new Error(`${error.message} PROJECT_RENAME_PATH_LENGTHS max=${maximum}`, { cause: error }), { code: error.code });
+          }
+          return;
+        } catch (error) {
+          if (switchToShortPath) {
+            switchToShortPath = false;
+            useShortPathFallback = true;
+            continue;
+          }
+          if (platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error?.code) || attempt >= 5) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** attempt));
+        }
+      }
     },
 
     async removeProjectDirectory(rootPath, directoryPath) {
@@ -492,7 +521,7 @@ export function createNodeFileSystemAdapter({
       try {
         await writeAndSyncTemporaryFile(temporaryPath, `${JSON.stringify(value, null, 2)}\n`,
           { encoding: 'utf8' }, () => { temporaryCreated = true; });
-        await replaceJsonFile(temporaryPath, filePath);
+        await replaceFileWithRetry(temporaryPath, filePath);
       } catch (error) {
         if (temporaryCreated) {
           try { await removeFile(temporaryPath); } catch { /* Keep the original failure. */ }

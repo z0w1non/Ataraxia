@@ -92,3 +92,24 @@ POL-018とPOL-020に従い、同じ行やグループでは頻繁な操作を読
 | 依頼入力の補助操作 | ファイル添付、メディア処理、Web検索、個人メモリの順に入力源をまとめる | 添付の取消とキーボード移動を確認する |
 | セッション行 | 選択、新規作成、その他の操作の順に主要操作を置く | 狭い幅と右クリックで操作対象を維持する |
 | 確認ダイアログ | キャンセルと実行を分離し、キャンセルへ初期フォーカスを置く | Escapeと危険な実行操作の区別を確認する |
+
+
+## React移行の画面と操作の照合
+
+DEV-265の移行先と主な回帰試験を以下に示す。ファイル名は src/electron/ と tests-node/electron/ を基準とする。保存・権限・非同期処理は既存のApplicationとAdapterへ接続する。
+
+| 画面と操作 | 描画の担当 | 主な回帰試験 |
+|---|---|---|
+| プロジェクト一覧、作成、操作メニュー、名称変更、既定設定、アーカイブ | react-project-menu.js | react-project-menu.test.js、project-context-menu-dialog.test.js |
+| セッション一覧、最近のセッション、固定・未読、分類、詳細メニュー | react-session-row.js、react-session-menu.js | react-session-row.test.js、react-session-menu.test.js、session-action-operation-smoke-contract.test.js |
+| 会話表示、引用、編集、削除、分岐、関連会話 | react-conversation-row.js、react-conversation-quote.js、react-conversation-dialogs.js、react-session-branch-map.js、react-conversation-results.js | react-conversation-row.test.js、react-conversation-quote.test.js、react-conversation-dialogs.test.js |
+| 会話のコピー、再生成、比較、確認、移動 | react-conversation-actions.js、react-conversation-navigation.js、react-text-renderer.js、react-text-comparison.js、react-workflow-clarification.js | react-conversation-actions.test.js、react-conversation-navigation.test.js、react-text-renderer.test.js、react-workflow-progress.test.js |
+| 入力、候補、添付、再生成、順番待ち、実行中の操作 | react-composer.js、react-composer-choices.js、react-attachment-list.js、react-conversation-workflow.js | react-composer-choices.test.js、react-attachment-list.test.js、react-conversation-workflow.test.js |
+| 設定、モデル入力、探索ディレクトリ、選択肢 | react-settings-controls.js、react-model-parameter-inputs.js、react-model-directories.js、react-options-renderer.js | react-settings-controls.test.js、react-model-parameter-inputs.test.js、react-model-directories.test.js、react-options-renderer.test.js |
+| MCP・OpenAPIの操作一覧、資源入力 | react-operation-lists.js、react-mcp-resource-fields.js | react-operation-lists.test.js、react-mcp-resource-fields.test.js |
+| RAG設定、検索、索引 | react-rag-settings.js | react-rag-settings.test.js |
+| ロールプレイの一覧、編集、選択、背景画像 | react-roleplay-profiles.js、react-background-gallery.js | react-roleplay-profiles.test.js、react-background-gallery.test.js |
+| クイックリクエストの変数、チェック一覧、実行状況 | react-quick-request-variables.js、react-checkbox-rows.js、react-workflow-progress.js | react-quick-request-variables.test.js、react-checkbox-rows.test.js、react-workflow-progress.test.js |
+| 共通ボタン、ツールチップ、ダイアログ | react-ui-components.js、react-initial-controls.js | react-ui-components.test.js、ui-control-catalog.test.js |
+
+ネイティブのdialogはモーダル表示とフォーカス管理に、言語選択の入力欄は既存selectとの値同期に使う。Markdownの安全な描画、キャンバス、描画先の要素はブラウザーとの接続を維持する。汎用の操作要素生成器は撤去し、ネイティブダイアログの生成だけをui-control-catalog.jsに残す。実表示と配布の主要操作はWindowsのGUIスモークで照合する。

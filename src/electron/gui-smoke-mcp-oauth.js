@@ -1,8 +1,18 @@
 import { createHash } from 'node:crypto';
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { resolveUiTranslationKeys } from './ui-localization.js';
 
-export async function inspectMcpOAuthControls(action) {
+export function createMcpOAuthSmokeMessages(locale, translations) {
+  const keys = ['OAuth認証をキャンセルしました。資格情報は保存されていません。',
+    'OAuth接続済みです。tokenは暗号化して保存されます。', 'OAuth接続済みです。認可scope: {scopes}',
+    'OAuth接続を解除し、remote tokenと暗号化資格情報を削除しました。'];
+  const [cancelled, connected, connectedWithScopes, disconnected] = locale === 'ja'
+    ? keys : resolveUiTranslationKeys(translations, keys);
+  return { cancelled, connected, connectedWithScopes, disconnected };
+}
+
+export async function inspectMcpOAuthControls(action, messages) {
   const select = document.querySelector('#mcp-server-select');
   const client = document.querySelector('#mcp-oauth-client-id');
   const scopes = document.querySelector('#mcp-oauth-scopes');
@@ -34,13 +44,14 @@ export async function inspectMcpOAuthControls(action) {
     const enabled = await wait(() => !cancel.disabled);
     if (!enabled) return { passed: false };
     cancel.click();
-    const message = await wait(() => status.textContent === 'OAuth認証をキャンセルしました。資格情報は保存されていません。');
+    const message = await wait(() => status.textContent === messages.cancelled);
     const clientIdNotPersisted = JSON.parse(json.value).find((server) => server.id === 'smoke_http')?.oauth_client_id === '';
     return { passed: message && clientIdNotPersisted, cancelEnabledDuringAuthorization: enabled,
       cancellationMessagePreserved: message, clientIdNotPersisted };
   }
   if (action === 'connected') {
-    const connected = await wait(() => status.textContent.includes('OAuth接続済みです'));
+    const connected = await wait(() => status.textContent === messages.connected
+      || status.textContent === messages.connectedWithScopes.replace('{scopes}', 'read'));
     const clientIdPersistedInSettings = JSON.parse(json.value).find((server) => server.id === 'smoke_http')?.oauth_client_id === 'smoke-public-client';
     return { passed: connected && clientIdPersistedInSettings, connected, clientIdPersistedInSettings };
   }
@@ -55,14 +66,15 @@ export async function inspectMcpOAuthControls(action) {
     const dialogShown = dialog.open && document.activeElement === dismiss
       && dialog.getAttribute('aria-describedby') === 'mcp-oauth-disconnect-description mcp-oauth-disconnect-status';
     dismiss.click();
-    const cancelledPreservedConnected = !dialog.open && status.textContent.includes('OAuth接続済みです');
+    const cancelledPreservedConnected = !dialog.open && (status.textContent === messages.connected
+      || status.textContent === messages.connectedWithScopes.replace('{scopes}', 'read'));
     remove.focus();
     remove.click();
     if (dialog.open) confirm.click();
     const escape = new Event('cancel', { cancelable: true });
     dialog.dispatchEvent(escape);
     const busyEscapeBlocked = dialog.open && dismiss.disabled && escape.defaultPrevented;
-    const disconnected = await wait(() => !dialog.open && status.textContent.includes('remote token'));
+    const disconnected = await wait(() => !dialog.open && status.textContent === messages.disconnected);
     const focusReturned = await wait(() => document.activeElement === select && !select.disabled);
     const clientIdCleared = JSON.parse(json.value).find((server) => server.id === 'smoke_http')?.oauth_client_id === '';
     return { passed: dialogShown && cancelledPreservedConnected && busyEscapeBlocked && disconnected && focusReturned && clientIdCleared,
@@ -71,9 +83,9 @@ export async function inspectMcpOAuthControls(action) {
   return { passed: false };
 }
 
-export async function inspectMcpOAuthConnection(window, userDataRoot, state) {
+export async function inspectMcpOAuthConnection(window, userDataRoot, state, messages) {
   const run = (action) => window.webContents.executeJavaScript(
-    `(${inspectMcpOAuthControls.toString()})(${JSON.stringify(action)})`, true);
+    `(${inspectMcpOAuthControls.toString()})(${JSON.stringify(action)}, ${JSON.stringify(messages)})`, true);
   const identity = createHash('sha256').update('oauth\nsmoke_http\nhttps://mcp.example.test/mcp\nsmoke-public-client').digest('hex');
   const file = path.join(userDataRoot, 'credentials', identity + '.json');
   const absent = async () => {
@@ -112,9 +124,9 @@ export async function inspectMcpOAuthConnection(window, userDataRoot, state) {
     cancelled, connected, encrypted, authorizationPageOpened, callbackObserved };
 }
 
-export async function inspectMcpOAuthDisconnect(window, userDataRoot) {
+export async function inspectMcpOAuthDisconnect(window, userDataRoot, messages) {
   const result = await window.webContents.executeJavaScript(
-    `(${inspectMcpOAuthControls.toString()})("disconnect")`, true);
+    `(${inspectMcpOAuthControls.toString()})("disconnect", ${JSON.stringify(messages)})`, true);
   const identity = createHash('sha256').update('oauth\nsmoke_http\nhttps://mcp.example.test/mcp\nsmoke-public-client').digest('hex');
   let deleted = false;
   try { await access(path.join(userDataRoot, 'credentials', identity + '.json')); }

@@ -8,7 +8,7 @@ import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 
 // 実ファイルを使わず、実際の変更アダプターで部分差分と全置換を比較する。
-function createMemoryWorkspace(initial) {
+export function createMemoryWorkspace(initial) {
   const root = path.resolve('synthetic-partial-change-root');
   const files = new Map(Object.entries(initial).map(([name, value]) => [path.join(root, name), Buffer.from(value)]));
   const journals = new Map();

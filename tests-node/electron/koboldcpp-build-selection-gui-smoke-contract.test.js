@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+const parseEmbeddedFlow = (flow) => new Function(`return (async () => {${flow.replace(/\$\{JSON\.stringify\([^}]+\)\}/gu, '""')}})`);
 
 test('KoboldCppビルド選択UI smokeは明示4状態を操作して候補表示を確認する', () => {
   const flow = source.match(/const buildDetect = document\.querySelector\('#koboldcpp-build-detect'\)[\s\S]*?(?=const installButton)/u)?.[0] ?? '';
@@ -14,11 +15,13 @@ test('KoboldCppビルド選択UI smokeは明示4状態を操作して候補表�
   assert.match(flow, /koboldcppBuildSelectionsPassed/u, '全候補状態をGUI smokeの合否へ伝播してください');
   assert.match(flow, /const detectBuildSelection = async \(requested, expected\) => \{\s*window\.__ataraxiaGuiSmokeSetValue\(buildRequest, requested\);\s*buildDetect\.click\(\)/u,
     'KoboldCppのビルド選択は実UIへchangeを通知してから判定してください');
-  assert.doesNotThrow(() => new Function(`return (async () => {${flow}})`),
+  assert.doesNotThrow(() => parseEmbeddedFlow(flow),
     'Electronへ渡す埋め込みJavaScript自体が構文解析できる必要があります');
   const installFlow = source.match(/const installButton = document\.querySelector\('#koboldcpp-install'\)[\s\S]*?(?=const \{ processStartedVisible)/u)?.[0] ?? '';
-  assert.match(installFlow, /const expectedAsset = '（' \+ assetName \+ '）'/u,
-    '日本語GUIが表示する全角括弧付き資産名をそのまま照合してください');
+  assert.match(installFlow, /const expectedAsset = assetName/u);
+  assert.match(installFlow, /JSON\.stringify\(uiMessages\.gui_kobold_install_simulated\)/u);
+  assert.match(installFlow, /buildStatus\.textContent === expectedStatus/u,
+    '翻訳定義と資産名から構成した通知全体を照合してください');
   for (const [requested, asset] of [['cuda', 'koboldcpp.exe'], ['nocuda', 'koboldcpp-nocuda.exe'], ['oldpc', 'koboldcpp-oldpc.exe']]) {
     assert.match(installFlow, new RegExp(`installBuildSelection\\('${requested}',\\s*'${asset}'\\)`, 'u'),
       `${requested}を実際のインストール候補へ接続してください`);
@@ -30,7 +33,7 @@ test('KoboldCppビルド選択UI smokeは明示4状態を操作して候補表�
     'インストール候補のビルド選択も実UIへchangeを通知してください');
   assert.match(installFlow, /installSelectionDiagnostics\[requested\]\s*=\s*\{\s*passed,\s*buttonEnabled:\s*!installButton\.disabled,\s*simulatedStatus:[\s\S]*?expectedAssetShown:[\s\S]*?statusKind,\s*reportedAsset\s*\}/u,
     '選択失敗時に個人情報を含めず状態分類と資産名を記録してください');
-  assert.doesNotThrow(() => new Function(`return (async () => {${installFlow}})`),
+  assert.doesNotThrow(() => parseEmbeddedFlow(installFlow),
     'インストール候補の埋め込みJavaScriptも構文解析できる必要があります');
 });
 

@@ -6,8 +6,39 @@ import os from 'node:os';
 import path from 'node:path';
 import { writePerformanceRecord, readPerformanceRecords, summarizeResourceObservation } from './test-performance-store.js';
 import performanceReporter, { createSlowCaseIdentifier } from './node-test-performance-reporter.js';
-import { summarizeTapFailures } from '../tap-failure-summary.js';
+import { summarizeTapFailures, summarizeTapTotals, summarizeTapExecution } from '../tap-failure-summary.js';
 import { summarizeDurations, systemBusyFraction, assessPerformanceHistory, summarizeCaseEvents, extractGuiPerformance, extractGuiDetailPerformance, extractSharedHoverTiming, extractSharedHoverCounts, buildPerformanceReport, createTestPhaseRecorder, extractGuiOperationTimings } from './test-performance-observation.js';
+
+test('ホバー再利用の集計は整合した件数だけを保存する', () => {
+  const entry = { measured: 5, changed: [], restored: true,
+    reuseEvaluation: { total: 5, selected: 3, repeated: 2, mismatched: 1, signature: '非保存' } };
+  const read = (reuseEvaluation) => extractSharedHoverCounts({ sharedHoverLayouts: { settings: { ...entry, reuseEvaluation } } }).settings;
+  assert.deepEqual(read(entry.reuseEvaluation).reuse_evaluation, { total: 5, selected: 3, repeated: 2, mismatched: 1 });
+  assert.equal(read({ total: 5, selected: 4, repeated: 2, mismatched: 0 }).reuse_evaluation, null);
+  assert.equal(read({ total: 5, selected: 3, repeated: 2, mismatched: 3 }).reuse_evaluation, null);
+});
+
+test('TAP集計は欠測・重複・不整合を成功件数にしない', () => {
+  const summary = '# tests 3\n# pass 2\n# fail 0\n# skipped 1\n# todo 0\n';
+  assert.deepEqual(summarizeTapTotals(summary, 1), { tests: 3, pass: 2, fail: 0, skipped: 1 });
+  assert.deepEqual(summarizeTapTotals(summary + summary, 2), { tests: 6, pass: 4, fail: 0, skipped: 2 });
+  for (const output of [summary.replace('# fail 0\n', ''), summary + '# pass 2\n',
+    summary.replace('# tests 3', '# tests 4'), summary.replace('# pass 2', '# pass 9007199254740992')]) {
+    assert.equal(summarizeTapTotals(output, 1), null);
+  }
+  assert.equal(summarizeTapTotals(summary, 2), null);
+});
+
+test('失敗で後続バッチを停止した場合だけ実行済み集計を保持する', () => {
+  const failure = '# tests 3\n# pass 1\n# fail 2\n# skipped 0\n';
+  const success = '# tests 3\n# pass 3\n# fail 0\n# skipped 0\n';
+  const options = { plannedBatches: 2, executedBatches: 1, exitCode: 1 };
+  assert.deepEqual(summarizeTapExecution(failure, options), { tests: 3, pass: 1, fail: 2, skipped: 0 });
+  assert.equal(summarizeTapExecution(success, options), null);
+  assert.equal(summarizeTapExecution(failure, { ...options, exitCode: 0 }), null);
+  assert.equal(summarizeTapExecution(failure, { ...options, executedBatches: 0 }), null);
+  assert.equal(summarizeTapExecution(failure, { ...options, executedBatches: 2 }), null);
+});
 
 test('GUI操作時間は許可した段階の件数と失敗だけを抽出する', () => {
   const operationTimings = [{ stage: 'ipc-handler', count: 3, failed: 1, elapsed_ms: 12, text: '秘密' },
@@ -55,8 +86,21 @@ test('GUI詳細記録は成功と失敗の両方から許可された数値と�
   assert.deepEqual(extractGuiDetailPerformance('ATARAXIA_HIDDEN_UI_DETAILS:' + JSON.stringify(details)), expected);
   assert.deepEqual(extractGuiDetailPerformance('ATARAXIA_HIDDEN_UI_DETAILS:{bad'), []);
 });
-import { parseWindowsResourceProfile, summarizeResourceProfiles, resourceProfileFingerprint } from './windows-resource-profile.js';
+import { parseWindowsResourceProfile, summarizeResourceProfiles, resourceProfileFingerprint, createResourceProfileContext } from './windows-resource-profile.js';
 import { testEvidenceFingerprint } from './test-performance-observation.js';
+
+test('事前実行はOSキャッシュの温度を保証しない', () => {
+  assert.deepEqual(createResourceProfileContext({ suite: 'regular', cache_state: 'unknown' }), {
+    suite: 'regular', cache_state: 'unknown', observation_phase: 'after-warmup', cache_state_source: 'unverified',
+  });
+  assert.equal(createResourceProfileContext({ cache_state: 'cold' }).cache_state, 'unknown');
+  assert.equal(createResourceProfileContext({ cache_state: 'warm' }).cache_state_source, 'declared');
+  assert.deepEqual(createResourceProfileContext({ suite: 'regular', cache_state: 'cold' }, 'first'), {
+    suite: 'regular', cache_state: 'cold', observation_phase: 'first', cache_state_source: 'declared',
+  });
+  assert.equal(createResourceProfileContext({ cache_state: 'unknown' }, 'first').cache_state_source, 'unverified');
+  assert.throws(() => createResourceProfileContext({}, 'unknown'), TypeError);
+});
 
 test('検証証拠の指紋は入力内容・名前・削除を識別し順序に依存しない', () => {
   const inputs = [['tests-node/a.test.js', 'one'], ['package.json', 'two']];
@@ -84,6 +128,14 @@ test('Windows資源計測は固定suiteを所有領域のネイティブ補助�
   assert.match(source, /info\.isSymbolicLink\(\) \|\| info\.nlink !== 1/u);
 });
 
+test('Windows資源計測は会話差分を専用の固定対象として選択できる', async () => {
+  const script = await readFile(new URL('../../scripts/profile-test-resources.js', import.meta.url), 'utf8');
+  const native = await readFile(new URL('../../scripts/windows-test-resource-profiler.cs', import.meta.url), 'utf8');
+  assert.match(script, /\['regular', 'links', 'ui', 'media', 'conversation'\]/u);
+  assert.match(native, /case "conversation": command = "tests-node\/run-electron-hidden-ui-smoke\.js conversation"/u);
+  assert.match(script, /GUI_HIDDEN_EVIDENCE:/u);
+});
+
 const context = { suite: 'all:regular', node: 'v22', platform: 'win32', mode: 'full', cache_state: 'warm' };
 const run = (elapsed, busy = 0.3, overrides = {}) => ({
   schema_version: 1, context, status: 'passed', elapsed_ms: elapsed,
@@ -99,6 +151,8 @@ test('Windows資源記録は欠測と不正値を拒否し計測範囲を保持�
   assert.equal(parseWindowsResourceProfile('RESOURCE_PROFILE:' + JSON.stringify({ ...sample, cpu_us: null })), null);
   assert.equal(summarizeResourceProfiles([sample, { ...sample, exit_code: 1 }]).count, 1);
   assert.equal(summarizeResourceProfiles([sample]).metrics.read_bytes.p50, 10);
+  assert.equal(summarizeResourceProfiles([sample, { ...sample, read_bytes: 20 }]).metrics.read_bytes.min, 10);
+  assert.equal(summarizeResourceProfiles([]).metrics.read_bytes.min, null);
 });
 
 test('実行段階の時間は重複せず未実行の段階を加算しない', () => {

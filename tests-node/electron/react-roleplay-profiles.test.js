@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { RoleplayProfilePanel, RoleplaySelectionOptions, RoleplayEditorFields, RoleplayDialogHeader, RoleplayDialogActions } from '../../src/electron/react-roleplay-profiles.js';
+
+test('ロールプレイ一覧は種別ごとの追加・編集・削除を表示する', () => {
+  const calls = [];
+  const props = { profiles: [{ id: 'p1', kind: 'persona', name: '名前' }], translate: String,
+    onAdd: (...args) => calls.push(args), onEdit: (...args) => calls.push(args), onRemove: (...args) => calls.push(args) };
+  const sections = RoleplayProfilePanel(props);
+  assert.equal(sections.length, 2);
+  const html = renderToStaticMarkup(createElement(RoleplayProfilePanel, props));
+  assert.match(html, /data-roleplay-kind="persona"/);
+  assert.match(html, /data-roleplay-id="p1"/);
+  assert.match(html, /data-icon="add"/);
+});
+
+test('選択肢は未選択を含み変更された識別子を通知する', () => {
+  const calls = [];
+  const props = { kind: 'persona', profiles: [{ id: 'p1', kind: 'persona', name: '名前' }],
+    selected: 'p1', translate: String, onSelect: (...args) => calls.push(args) };
+  const rows = RoleplaySelectionOptions(props);
+  assert.equal(rows.length, 2);
+  const radio = rows[1].props.children[0];
+  assert.equal(radio.props.defaultChecked, true);
+  radio.props.onChange({ currentTarget: { checked: true, value: 'p1' } });
+  assert.deepEqual(calls, [['persona', 'p1']]);
+});
+
+test('編集欄は既存値と入力制限、保存操作を表示する', () => {
+  const html = renderToStaticMarkup(createElement('form', null, createElement(RoleplayEditorFields, {
+    profile: { name: '名前', description: '説明', has_icon: true }, translate: String,
+    onChoose() {}, onCrop() {}, onClear() {}, onCancel() {},
+  })));
+  assert.match(html, /maxlength="200"/i);
+  assert.match(html, /maxlength="32768"/i);
+  assert.match(html, /data-roleplay-save=""/);
+  assert.match(html, /data-roleplay-name=""/);
+});
+
+test('確認操作は見出しと操作名を関連付ける', () => {
+  const header = renderToStaticMarkup(createElement(RoleplayDialogHeader, {
+    id: 'title', title: '確認', closeLabel: '閉じる', onClose() {},
+  }));
+  const actions = renderToStaticMarkup(createElement(RoleplayDialogActions, {
+    actions: [{ id: 'confirm', label: '保存', icon: 'save', disabled: true, onClick() {} }],
+  }));
+  assert.match(header, /<h3 id="title">確認<\/h3>/);
+  assert.match(actions, /data-roleplay-action="confirm"/);
+  assert.match(actions, /disabled=""/);
+});

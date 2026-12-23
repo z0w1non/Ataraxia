@@ -80,7 +80,8 @@ function isShadowedByFunctionParameter(source, variable, listenerIndex) {
   return false;
 }
 
-function getEnclosingBlockStarts(source, end) {
+// 小さな合成入力で索引の結果を照合するための逐次走査。
+function scanEnclosingBlockStarts(source, end) {
   const stack = [];
   let quote = null;
   let escaped = false;
@@ -112,6 +113,69 @@ function getEnclosingBlockStarts(source, end) {
   return stack;
 }
 
+function buildEnclosingBlockIndex(source) {
+  const blocks = [];
+  const stack = [];
+  let quote = null, escaped = false, lineComment = false, blockComment = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index], next = source[index + 1];
+    if (lineComment) {
+      if (character === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (character === '*' && next === '/') { blockComment = false; index += 1; }
+      continue;
+    }
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (character === '\\') escaped = true;
+      else if (character === quote) quote = null;
+      continue;
+    }
+    if (character === '/' && next === '/') { lineComment = true; index += 1; continue; }
+    if (character === '/' && next === '*') { blockComment = true; index += 1; continue; }
+    if (character === "'" || character === '"' || character === '`') { quote = character; continue; }
+    if (character === '{') {
+      const block = { start: index, end: Infinity, parent: stack.at(-1) ?? null };
+      blocks.push(block);
+      stack.push(block);
+    } else if (character === '}' && stack.length) stack.pop().end = index;
+  }
+  return (end) => {
+    let low = 0, high = blocks.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (blocks[middle].start < end) low = middle + 1;
+      else high = middle;
+    }
+    let block = blocks[low - 1] ?? null;
+    while (block && block.end < end) block = block.parent;
+    const result = [];
+    while (block) { result.push(block.start); block = block.parent; }
+    return result.reverse();
+  };
+}
+
+const enclosingBlockIndexes = new Map();
+function getEnclosingBlockStarts(source, end) {
+  if (!enclosingBlockIndexes.has(source)) enclosingBlockIndexes.set(source, buildEnclosingBlockIndex(source));
+  return enclosingBlockIndexes.get(source)(end);
+}
+
+test('ブロック索引は文字列とコメントを除外し境界ごとの内包関係を保つ', () => {
+  for (const source of [
+    'function f() { const x = { value: "}" }; }',
+    '{ /* } */ { // {\n value: `}` } }',
+    '{ "escaped \\\" }"; { unfinished',
+  ]) {
+    const lookup = buildEnclosingBlockIndex(source);
+    for (let end = 0; end <= source.length; end++) {
+      assert.deepEqual(lookup(end), scanEnclosingBlockStarts(source, end));
+    }
+  }
+});
+
 function isShadowedByBlockDeclaration(source, variable, bindingIndex, listenerIndex) {
   const escapedVariable = variable.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const declaration = new RegExp(`\\b(?:const|let|var)\\s+${escapedVariable}\\b`, 'u');
@@ -120,6 +184,7 @@ function isShadowedByBlockDeclaration(source, variable, bindingIndex, listenerIn
       .replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/gu,
         (nonCode) => nonCode.replace(/[^\r\n]/gu, ' '))));
 }
+
 
 const rendererFormListeners = new Map();
 
@@ -514,22 +579,11 @@ test('動的buttonの委譲操作は生成時data属性と実際の親click sele
     sources: [{ source: fixture[0].source.replace('data-choose-entry-id', 'data-other-entry-id') }] }), false,
   '生成時data属性と一致しないselectorを操作経路と誤認しないでください');
 
-  const delegated = [
-    ['translateButton', 'translateEntryIndex', 'conversationList'],
-    ['branch', 'branchEntryIndex', 'conversationList'],
-    ['favorite', 'favoriteRequestId', 'conversationList'],
-    ['selectCandidate', 'selectCandidateRequestId', 'conversationList'],
-    ['followUp', 'followUpEntryIndex', 'conversationList'],
-    ['refine', 'refineRequestId', 'conversationList'],
-    ['compare', 'compareModelsEntryIndex', 'conversationList'],
-    ['readAloud', 'narrateEntryIndex', 'conversationList'],
-    ['button', 'copyCodeBlocks', 'conversationList'],
-    ['remove', 'removeReferencePath', 'workspaceReferenceList'],
-  ];
-  for (const [variable, dataProperty, owner] of delegated) {
-    assert.equal(hasDelegatedButtonRoute({ variable, dataProperty, owner, sources: delegatedSources }), true,
-      `${variable}の生成属性・${owner}の委譲selectorを確認してください`);
-  }
+  // Reactの会話操作は実描画の属性と委譲先を部品テストで照合する。
+  const projectUi = rendererSources.find(({ name }) => name === 'project-ui.js').source;
+  assert.match(projectUi, /conversationList\.addEventListener\('click'/u);
+  assert.match(projectUi, /reactRuntime\.ConversationRow/u);
+
 });
 
 test('動的buttonは挿入前にbuttonまたはsubmitの型を明示する', () => {

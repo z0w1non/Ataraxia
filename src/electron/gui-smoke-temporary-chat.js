@@ -1,4 +1,5 @@
-export async function inspectTemporaryChat(projectName, sessionId) {
+export async function inspectTemporaryChat(projectName, sessionId, messages) {
+  if (!messages?.sideChat) throw new Error('Side chat title expectation is missing.');
   const selectedConversationBeforeTemporaryChat = await window.ataraxia.conversation.get(projectName, sessionId);
   const setValue = (selector, value) => {
     const input = document.querySelector(selector);
@@ -34,7 +35,7 @@ export async function inspectTemporaryChat(projectName, sessionId) {
           const sideOpenDeadline = Date.now() + 3000;
           while (Date.now() < sideOpenDeadline && !temporaryDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
           const sideChatSeeded = temporaryDialog.open
-            && document.querySelector('#temporary-chat-title').textContent === 'サイドチャット'
+            && document.querySelector('#temporary-chat-title').textContent === messages.sideChat
             && document.querySelector('#temporary-chat-messages').textContent.includes('Synthetic GUI conversation request')
             && document.querySelector('#temporary-chat-messages').textContent.includes('合成GUIスモークの最終回答');
           setValue('#temporary-chat-request', 'Side chat follow-up');

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
+import { formatUiTranslation, localeData } from './renderer-test-localization.js';
 
 const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
 const handler = source.match(/quickRequestPicker\.addEventListener\('change', async \(\) => \{[\s\S]*?\n\}\);/u)?.[0];
@@ -102,7 +103,7 @@ function createMstyImportHarness({ failSave = false } = {}) {
     catalog: { prompt_components: [], quick_requests: [imported], response_refinements: [] },
     imported: { prompt_components: [], quick_requests: [imported], response_refinements: [] }, ignored_files: [] };
   const sandbox = {
-    quickRequestCatalogs: cached,
+    quickRequestCatalogs: cached, formatUiTranslation, localeData,
     trigger: { disabled: false, focus() {} },
     mstyImportDialog: dialog,
     mstyImportJson: { value: '', focus() {} },

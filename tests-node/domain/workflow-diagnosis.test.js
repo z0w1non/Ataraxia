@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diagnoseWorkflowLog } from '../../src/domain/workflow-diagnosis.js';
+import { diagnoseWorkflowLog, summarizeWorkflowStageTimings } from '../../src/domain/workflow-diagnosis.js';
+
+test('実評価の段階別時間は既知の項目だけを集計し欠測を保持する', () => {
+  const result = summarizeWorkflowStageTimings([
+    { event: 'workflow_stage_timing', data: { stage: 'model_request', status: 'passed', elapsed_ms: 20, private: 'secret' } },
+    { event: 'workflow_stage_timing', data: { stage: 'total', status: 'failed', elapsed_ms: null } },
+    { event: 'workflow_stage_timing', data: { stage: 'private', status: 'passed', elapsed_ms: 10 } },
+  ]);
+  assert.equal(result.timings.model_request.measured_ms, 20);
+  assert.equal(result.timing_quality.total_status, 'missing');
+  assert.doesNotMatch(JSON.stringify(result), /secret|private/u);
+});
 
 test('summarizes only the latest Node workflow run and omits request or error message text', () => {
   const records = [
@@ -97,4 +108,35 @@ test('段階別時間は欠測と失敗を分け、未知の段階と本文を�
     total: { count: 1, measured_ms: 20, missing: 0, failed: 0, cancelled: 1 },
   });
   assert.doesNotMatch(JSON.stringify(timings), /private text/u);
+});
+
+test('時間分布は測定値だけを使い全体時間の欠落と重複を区別する', () => {
+  const serialize = (events) => events.map((event) => JSON.stringify({ ...event, workflow_run_id: 'run',
+    timestamp: '2026-12-07T00:00:00Z' })).join('\n');
+  const events = [{ event: 'workflow-run-started' }, ...[30, 10, null, 20].map((elapsed_ms) => ({
+    event: 'workflow_stage_timing', stage: 'model_request', status: 'passed', elapsed_ms, private_text: 'secret',
+  }))];
+  const quality = diagnoseWorkflowLog(serialize(events)).timing_quality;
+  assert.deepEqual(quality, { total_records: 0, total_status: 'missing',
+    distributions: { model_request: { measured: 3, missing: 1, p50_ms: 20, p95_ms: 30 } },
+    by_status: { model_request: { passed: { measured: 3, missing: 1, p50_ms: 20, p95_ms: 30 } } } });
+  events.push(...[40, 41].map((elapsed_ms) => ({ event: 'workflow_stage_timing', stage: 'total', status: 'passed', elapsed_ms })));
+  const duplicate = diagnoseWorkflowLog(serialize(events)).timing_quality;
+  assert.equal(duplicate.total_status, 'duplicate');
+  assert.equal(duplicate.total_records, 2);
+  assert.doesNotMatch(JSON.stringify(duplicate), /secret/u);
+});
+
+test('時間分布は成功・失敗・取消・停止を混ぜずに比較できる', () => {
+  const events = [
+    { event: 'workflow-run-started' },
+    ...[['passed', 10], ['passed', 20], ['failed', 1000], ['cancelled', null], ['paused', 5]]
+      .map(([status, elapsed_ms]) => ({ event: 'workflow_stage_timing', stage: 'model_request', status, elapsed_ms })),
+  ].map((event) => JSON.stringify({ ...event, workflow_run_id: 'run', timestamp: '2026-12-07T00:00:00Z' })).join('\n');
+  assert.deepEqual(diagnoseWorkflowLog(events).timing_quality.by_status.model_request, {
+    passed: { measured: 2, missing: 0, p50_ms: 10, p95_ms: 20 },
+    failed: { measured: 1, missing: 0, p50_ms: 1000, p95_ms: 1000 },
+    cancelled: { measured: 0, missing: 1, p50_ms: null, p95_ms: null },
+    paused: { measured: 1, missing: 0, p50_ms: 5, p95_ms: 5 },
+  });
 });

@@ -13,7 +13,7 @@ description: Ataraxiaの要求、仕様、設計、計画、履歴などの資�
 
 1. `docs/README.md` で資料の責務を確認し、必要な節だけ読む。
 2. 要求は `docs/REQUIREMENTS.md`、動作は `docs/SPECIFICATION.md`、方針は `docs/DESIGN_PRINCIPLES.md` を正本とする。要求・方針の変更にはユーザーの明示指示を要する。
-3. 未完了計画は `docs/DEVELOPMENT_PLAN.md` に集約する。履歴の日時・証拠・安定IDを保持する。
+3. 未完了計画は `docs/DEVELOPMENT_PLAN.md` に集約する。[開発計画への追加と優先順位](../../../AGENTS.md#開発計画への追加と優先順位) に従い、関連する既存項目と選択結果を確認する。履歴の日時・証拠・安定IDを保持する。
 4. 表記と参照は [資料の確認事項](references/document-rules.md) を使って確認する。
 
 ## 適用しない場面

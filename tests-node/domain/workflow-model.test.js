@@ -72,6 +72,7 @@ test('合成記録のCore判断は実行時と同じ計画生成規則で再生�
 });
 import {
   getWorkflowStage,
+  assertWorkflowStageTransitions,
   installDesignedWorkflow,
   nextWorkflowState,
   resolveWorkflowTransition,
@@ -292,6 +293,27 @@ test('条件遷移は欠落値や型の異なる値を一致とみなさない',
   ], default_next: 'AwaitUser' };
   assert.equal(resolveWorkflowTransition(workflow, stage, { approved: true }), 'Complete');
   assert.equal(resolveWorkflowTransition(workflow, stage, { approved: 'true' }), 'AwaitUser');
+  assert.equal(resolveWorkflowTransition(workflow, stage, {}), 'AwaitUser');
+});
+
+test('不正な遷移定義を無条件遷移として扱わない', () => {
+  const workflow = { terminal_state: 'Complete', waiting_state: 'AwaitUser', stages: [] };
+  for (const definition of [
+    { transitions: [{ field: '', equals: true, next: 'Complete' }] },
+    { transitions: [{ field: 'approved', next: 'Complete' }] },
+    { transitions: [{ equals: true, next: 'Complete' }] },
+    { transitions: [null] },
+    { transitions: 'Complete', default_next: 'Complete' },
+    { dynamic_transition_field: '', allowed_next_stages: ['Complete'] },
+    { dynamic_transition_field: null, default_next: 'Complete' },
+  ]) {
+    const stage = { id: 'Review', ...definition };
+    assert.throws(() => assertWorkflowStageTransitions(workflow, stage), /transition/i);
+    assert.throws(() => resolveWorkflowTransition(workflow, stage, {}), /transition/i);
+  }
+  const stage = { id: 'Review', transitions: [{ field: 'approved', equals: null, next: 'Complete' }], default_next: 'AwaitUser' };
+  assert.doesNotThrow(() => assertWorkflowStageTransitions(workflow, stage));
+  assert.equal(resolveWorkflowTransition(workflow, stage, { approved: null }), 'Complete');
   assert.equal(resolveWorkflowTransition(workflow, stage, {}), 'AwaitUser');
 });
 

@@ -21,17 +21,15 @@ test('Session行は名称とアイコンを横並びにし、Popover内の状態
 });
 
 test('右クリックとその他の操作ボタンは同じセッションPopoverを開く', async () => {
-  const renderer = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
-  assert.match(renderer, /item\.addEventListener\('contextmenu',[\s\S]{0,300}event\.preventDefault\(\)[\s\S]{0,160}event\.stopPropagation\(\)[\s\S]{0,500}sessionActions\.showPopover\(\)/u);
-  assert.match(renderer, /sessionActionsSummary\.setAttribute\('popovertarget',\s*sessionActions\.id\)/u);
-  assert.match(renderer, /sessionActions\.addEventListener\('toggle',[\s\S]{0,140}sessionActionsSummary\.setAttribute\('aria-expanded'/u);
-  assert.match(renderer, /sessionActionsAnchorRect\s*=\s*\{ left: event\.clientX,[\s\S]{0,180}sessionActions\.showPopover\(\)/u);
-  assert.match(renderer, /const positionSessionActions\s*=\s*\(anchorRect\)\s*=>\s*\{[\s\S]{0,300}resolveSessionSubmenuPosition\(anchorRect,\s*sessionActions\.getBoundingClientRect\(\)/u,
-    'Sessionメニューを画面境界に収める共有配置関数を使ってください');
-  assert.match(renderer, /sessionActions\.addEventListener\('toggle',[\s\S]{0,900}positionSessionActions\(sessionActionsAnchorRect\s*\?\?\s*sessionActionsSummary\.getBoundingClientRect\(\)\)/u,
-    'ボタン操作で開くSessionメニューを起点とviewportに合わせて配置してください');
-  assert.ok(renderer.includes('dataset.renameSession'), 'セッション名変更操作をメニューへ復元してください');
-  assert.ok(renderer.includes('dataset.deleteSession'), 'セッション削除操作をメニューへ復元してください');
+  const [row, menu, ui] = await Promise.all(['react-session-row.js', 'react-session-menu.js', 'project-ui.js'].map((file) =>
+    readFile(new URL('../../src/electron/' + file, import.meta.url), 'utf8')));
+  assert.match(row, /onContextMenu:[\s\S]*?event\.preventDefault\(\); event\.stopPropagation\(\); controller\.current\?\.openAt\(event\.clientX, event\.clientY\)/u);
+  assert.match(menu, /popoverTarget: popupId/u);
+  assert.match(menu, /openAt\(x, y\)[\s\S]*?positionPopup\(target, anchor\.current\);[\s\S]*?target\.showPopover\(\)/u);
+  assert.match(menu, /resolveSessionSubmenuPosition\(anchor, popup\.getBoundingClientRect\(\)/u);
+  assert.match(menu, /positionPopup\(target, anchor\.current \?\? trigger\.current\.getBoundingClientRect\(\)\)/u);
+  assert.match(ui, /action\('rename', 'rename-session'/u);
+  assert.match(ui, /action\('delete', 'trash'/u);
   assert.match(styles, /button-with-icon\[data-icon="rename-session"\]::before\s*\{[^}]*rename-session\.svg/u);
   assert.match(styles, /button-with-icon\[data-icon="trash"\]::before\s*\{[^}]*trash\.svg/u);
 });

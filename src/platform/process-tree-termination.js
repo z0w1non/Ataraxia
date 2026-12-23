@@ -3,7 +3,7 @@ import process from 'node:process';
 import { createNodePathAdapter } from './node-path-adapter.js';
 import { createBackgroundProcessOptions } from './background-process-options.js';
 
-function waitForClose(child, timeoutMs) {
+export function waitForClose(child, timeoutMs) {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
   return new Promise((resolve) => {
     let settled = false;

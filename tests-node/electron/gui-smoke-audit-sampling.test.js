@@ -25,3 +25,21 @@ test('操作監査は各要素の可視性を一度だけ読み無効状態と�
     assert.equal(visible.operationState, 'visible');
   } finally { Object.assign(globalThis, previous); }
 });
+
+test('表示中の操作は実操作か明示的な検査で確認し未確認を残さない', () => {
+  const previous = { document: globalThis.document, window: globalThis.window };
+  const control = { id: 'row', tagName: 'BUTTON', isConnected: true, disabled: false, hidden: false,
+    readOnly: false, parentElement: null, classList: [], getAttribute: () => null,
+    getAttributeNames: () => [], closest: () => null, matches: () => false, checkVisibility: () => true };
+  try {
+    globalThis.document = { querySelectorAll: () => [control], addEventListener() {} };
+    globalThis.window = {};
+    installGuiSmokeOperationAudit();
+    assert.equal(window.__ataraxiaGuiSmokeOperationCoverage().unverifiedVisibleEnabledControlCount, 1);
+    assert.throws(() => window.__ataraxiaGuiSmokeMarkInspected(control, 'row-identity', false));
+    window.__ataraxiaGuiSmokeMarkInspected(control, 'row-identity', true);
+    const coverage = window.__ataraxiaGuiSmokeOperationCoverage();
+    assert.equal(coverage.unoperatedVisibleEnabledControlCount, 1);
+    assert.equal(coverage.unverifiedVisibleEnabledControlCount, 0);
+  } finally { Object.assign(globalThis, previous); }
+});

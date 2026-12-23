@@ -1,3 +1,7 @@
+import { projectConversationActions } from '../../src/electron/conversation-action-model.js';
+import { ConversationActions } from '../../src/electron/react-conversation-actions.js';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -29,33 +33,23 @@ test('最近のセッション一覧をプロジェクト一覧の後に置く',
 });
 
 test('会話項目の文脈・翻訳・分岐操作をアクセシブルなアイコンbuttonにする', () => {
-  const visibility = entryRenderer.slice(entryRenderer.indexOf('const visibility = createUiControlElement'), entryRenderer.indexOf('item.append(visibility)', entryRenderer.indexOf('const visibility = createUiControlElement')));
-  const translation = entryRenderer.slice(entryRenderer.indexOf('const translateButton = createUiControlElement'), entryRenderer.indexOf('item.append(translateButton)', entryRenderer.indexOf('const translateButton = createUiControlElement')));
-  const branch = entryRenderer.slice(entryRenderer.indexOf('const branch = createUiControlElement'), entryRenderer.indexOf('item.append(branch)', entryRenderer.indexOf('const branch = createUiControlElement')));
-  for (const [name, source] of [['文脈切替', visibility], ['翻訳', translation], ['分岐', branch]]) {
-    assert.ok(source, `${name}操作を維持してください`);
-    assert.match(source, /classList\.add\('icon-button'\)/u, `${name}操作をicon-buttonにしてください`);
-    assert.match(source, /dataset\.icon\s*=/u, `${name}操作へ既存SVG iconを割り当ててください`);
-    assert.match(source, /setAttribute\('aria-label'/u, `${name}操作のアクセシブルな名前を保ってください`);
-    assert.match(source, /textContent\s*=\s*''/u, `${name}操作の可視文字ラベルを外してください`);
+  const actions = projectConversationActions({ entry: { kind: 'user_query', body: '依頼' }, index: 0,
+    entries: [], translate: String });
+  const html = renderToStaticMarkup(createElement(ConversationActions, { actions, translate: String }));
+  for (const icon of ['eye', 'dialog-text', 'branch']) {
+    const button = html.match(new RegExp('<button[^>]*data-icon="' + icon + '"[^>]*>', 'u'))?.[0] ?? '';
+    assert.match(button, /class="ui-button icon-button"/u);
+    assert.match(button, /aria-label="[^"]+"/u);
+    assert.match(button, /data-tooltip="[^"]+"/u);
   }
-  assert.match(visibility, /setAttribute\('aria-pressed'/u, '文脈への包含状態を公開してください');
-  assert.match(translation, /dataset\.icon\s*=\s*'dialog-text'/u, '翻訳操作には意味の合うテキスト系SVGを使ってください');
-  assert.match(translation, /dataset\.tooltip/u, '翻訳操作の補足をツールチップで示してください');
-  assert.match(branch, /dataset\.tooltip/u, '分岐操作の補足をツールチップで示してください');
+  assert.match(html, /aria-pressed="true"/u);
 });
-
-test('会話を書き出すサブメニューtriggerは共通button classと他のmenu項目と同じ色を使う', () => {
-  const start = renderer.indexOf('const createSessionSubmenu =');
-  const end = renderer.indexOf('const { trigger: exportMenuTrigger', start);
-  const factory = renderer.slice(start, end);
-  assert.match(factory, /trigger\.classList\.add\('session-submenu-trigger'\)/u);
-  assert.doesNotMatch(factory, /trigger\.className\s*=/u, '共通ui-button classを上書きしないでください');
+test('会話を書き出すサブメニューtriggerは共通button classと他のmenu項目と同じ色を使う', async () => {
+  const menu = await readFile(new URL('../../src/electron/react-session-menu.js', import.meta.url), 'utf8');
+  assert.match(menu, /element\(UiButton, \{ ref: button, className: 'ui-button session-submenu-trigger'/u);
   assert.ok(css.includes('.project-context-menu[popover] > button,'));
-  assert.match(css, /\.project-context-menu\[popover\] > button,[\s\S]{0,300}color:\s*var\(--primary-text/u,
-    'コンテキストメニューのbuttonは同じ既定前景色を使ってください');
-  assert.match(css, /\.session-submenu-trigger\[aria-expanded="true"\]:hover\s*\{[^}]*background:\s*var\(--icon-hover/u,
-    '展開中も同列menu項目と同じhover面色を維持してください');
+  assert.match(css, /\.project-context-menu\[popover\] > button,[\s\S]{0,300}color:\s*var\(--primary-text/u);
+  assert.match(css, /\.session-submenu-trigger\[aria-expanded="true"\]:hover\s*\{[^}]*background:\s*var\(--icon-hover/u);
 });
 
 test('送信済み依頼は右、回答は左へ配置し、両方の可視見出しを省く', () => {

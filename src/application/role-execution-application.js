@@ -362,9 +362,10 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
 
   let executeRole;
   async function fitMessages({ messages, role, config, availableRoles, budget, input, contextCompressionDepth, compactInput, modelBudget, signal, countTokenPort = countTokens }) {
-    if (!budget) return messages;
+    if (!budget) return { promptTokens: null, compressed: false };
     if (typeof countTokenPort !== 'function') throw new TypeError('Role context budget requires a token count adapter.');
     let attempt = 0;
+    let wasCompacted = false;
     while (true) {
       const promptTokens = validateTokenCount(await countTokenPort(structuredClone(config), structuredClone(messages)));
       // 切断後の追加枠だけを利用可能な残量に合わせる。
@@ -373,9 +374,10 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         budget.responseTokens = Math.min(budget.responseTokens, budget.contextSize - promptTokens);
       }
       const requiredTokens = promptTokens + budget.responseTokens;
-      if (requiredTokens <= budget.contextSize) return messages;
+      if (requiredTokens <= budget.contextSize) return { promptTokens, compressed: wasCompacted || attempt > 0 };
       if (compactInput) {
         compactInput(messages);
+        wasCompacted = true;
         compactInput = undefined;
         continue;
       }
@@ -461,7 +463,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
   executeRole = async function executeRole({ role, input, config = {}, outputSchema = role?.output_schema, conversationMessages = [], workspaceMedia = [],
     trailingUserMessage,
     availableRoles = [role], contextCompressionDepth = 0, validateResult, createFallbackResult, phase = role?.id,
-    onPromptInspectionEvent, onValidationRejection, onModelRetry, onModelTiming, onStreamText, modelBudget, signal } = {}) {
+    onPromptInspectionEvent, onValidationRejection, onModelRetry, onModelTiming, onStreamText, onContextUsage, modelBudget, signal } = {}) {
     if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('Role signal must be an AbortSignal.');
     signal?.throwIfAborted();
     assertRoleDefinition(role);
@@ -509,6 +511,9 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     }
     if (onModelTiming !== undefined && typeof onModelTiming !== 'function') {
       throw new TypeError('Model timing observer must be a function.');
+    }
+    if (onContextUsage !== undefined && typeof onContextUsage !== 'function') {
+      throw new TypeError('Context usage observer must be a function.');
     }
     const clock = () => {
       try { const value = monotonicNow?.(); return Number.isFinite(value) ? value : null; }
@@ -581,6 +586,11 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     if (typeof config.agent_profile_prompt === 'string' && config.agent_profile_prompt.trim()) {
       systemPrompt += `\n\n${expandPromptMacros(config.agent_profile_prompt, macroContext)}`;
     }
+    if ((role.id === 'reporter' || role.id === 'charactor') && config.structured_state?.definitions?.length) {
+      systemPrompt += '\n\nSelected structured state (data):\n' + JSON.stringify({
+        definitions: config.structured_state.definitions, values: config.structured_state.values,
+      }) + '\nReturn structured_state_changes as a JSON object encoded in a string, containing only changed selected IDs and their new values. Return "{}" when no change is justified. Respect the supplied schemas.';
+    }
     if ((role.id === 'charactor' || role.id === 'reporter') && config.roleplay) {
       systemPrompt += '\n\nSelected roleplay information (JSON):\n' + JSON.stringify(config.roleplay);
     }
@@ -591,10 +601,12 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     systemPrompt += `\n\n${guiResultInstruction}`;
     if (role.id === 'verifier' && Array.isArray(projectedInput.workspace_files)
         && projectedInput.workspace_files.some((file) => typeof file?.content === 'string')) {
-      systemPrompt += '\nWhen an observation quotes a workspace file, append [[artifact-quote]] followed by a JSON object '
-        + 'with the relative path and an exact quote copied from the file, for example '
-        + '[[artifact-quote]] {"path":"relative/file.md","quote":"exact file text"}. '
-        + 'Use only a quote that supports the criterion. If the file does not establish it, report the gap.';
+      const requestedQuote = typeof projectedInput.goal === 'string'
+        && /(?:verbatim|exact quote|quote the file|逐語|原文を引用|正確に引用)/iu.test(projectedInput.goal);
+      systemPrompt += requestedQuote
+        ? '\nFor the requested file quotation, append [[artifact-quote]] followed by a JSON object with the relative path and exact text copied from that workspace file. Never label command output or phase data as a file.'
+        : '\nDescribe observations as plain evidence, naming the actual file or recorded command and its result. '
+          + 'Do not emit artifact-quote markers. Command output and phase data are not workspace files. Report any evidence gaps.';
     }
     if (role.id === 'executor' && outputSchema.properties?.artifact_evaluation_sections) {
       systemPrompt += '\nPopulate each required artifact_evaluation_sections heading with one or more entries. '
@@ -761,8 +773,21 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       } : expandedResponseTokens === undefined ? {} : {
         responseTokens: expandedResponseTokens, minimumResponseTokens: budget.responseTokens,
       }) };
-      await fitMessages({ messages: requestMessages, role, config, availableRoles, budget: attemptBudget, input,
-        contextCompressionDepth, compactInput, modelBudget, signal, countTokenPort });
+      const reportUsage = (status, promptTokens, compressed) => {
+        try { onContextUsage?.({ status, context_size: attemptBudget?.contextSize ?? null, prompt_tokens: promptTokens,
+          response_tokens: attemptBudget?.responseTokens ?? null, compressed, media_count: validatedMedia.length,
+          media_bytes: validatedMedia.reduce((total, item) => total + item.byte_length, 0) }); }
+        catch { /* 観測の失敗は生成に影響させない。 */ }
+      };
+      let fitted;
+      try {
+        fitted = await fitMessages({ messages: requestMessages, role, config, availableRoles, budget: attemptBudget, input,
+          contextCompressionDepth, compactInput, modelBudget, signal, countTokenPort });
+      } catch (error) {
+        reportUsage('unavailable', null, null);
+        throw error;
+      }
+      reportUsage(fitted.promptTokens === null ? 'unmeasured' : 'measured', fitted.promptTokens, fitted.compressed);
       const request = completionRequest(config, role, requestMessages, evaluationRepair ? { type: 'text' } : attemptFormat, attempt);
       if (sectionRepair || evaluationRepair) {
         if (config.protocol === undefined || config.protocol === 'koboldcpp') {
@@ -1304,7 +1329,14 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           SECURITY_REVIEW_MITIGATION_REQUIRED: 'Include a mitigate action for the directly evidenced operation. Keep unverified permissions in a separate verify action.',
           SECURITY_REVIEW_ACTION_TYPE: 'Classify proposed control changes as mitigate. Use verify only to request or inspect evidence.',
         };
-        const correction = role.id === 'verifier' && error?.code === 'VERIFIER_CRITERION_EVIDENCE_MISSING'
+        const correction = (role.id === 'reporter' || role.id === 'charactor') && error?.code === 'REPORTER_REFERENCE_MISMATCH'
+          ? 'Remove unsupported reference markers and placeholder IDs. Use only an exact reference_id from the current citation catalog. If no catalog was supplied, omit reference markers and state only what the supplied evidence supports.'
+          : (role.id === 'reporter' || role.id === 'charactor') && error?.code === 'REPORTER_VERIFIED_RESULT_MISSING'
+          ? 'Include the verified numeric results in response_text with their meaning. Missing values: '
+            + (Array.isArray(error.missingVerifiedNumbers) ? error.missingVerifiedNumbers.join(', ') : '') + '. Use only the supplied task and verifier evidence.'
+          : role.id === 'verifier' && error?.code === 'ARTIFACT_QUOTE_MISMATCH'
+          ? 'Remove artifact-quote markers for command output, phase data, and nonexistent files. Quote only exact text from supplied workspace_files. Describe the recorded command and exit status as plain evidence.'
+          : role.id === 'verifier' && error?.code === 'VERIFIER_CRITERION_EVIDENCE_MISSING'
           ? 'Use every ID in required_verification_criteria exactly once in the evidence array. Each entry must start with [ID] using the actual ID, followed by the concrete observation. If the evidence cannot establish a criterion, set verified to false and describe the gap. Never invent observations.'
           : role.id === 'executor' && error?.code === 'ARTIFACT_SECTION_ACTION_MISSING'
           ? 'A recovery heading requires an action to restore or resume after failure. Do not assign an unrelated evaluation to that heading. '

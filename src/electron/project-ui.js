@@ -1,14 +1,18 @@
+import { matchesPersonalMemoryTarget } from './personal-memory-insertion.js';
 import { applyGuiTheme } from './gui-theme-renderer.js';
 import { convertNarrationText } from '../domain/narration.js';
+import { estimateDraftTokens } from '../domain/draft-token-estimate.js';
 import { connectGuiThemeSelection } from './gui-theme-selection.js';
 import { applyGuiPanelSurface } from './gui-panel-surface.js';
 import { connectGuiBackground } from './gui-background-ui.js';
 import { connectFirstUseGuide } from './first-use-guide.js';
 import { connectSettingsChangeReview } from './settings-change-review.js';
 import { connectRoleplayUi } from './roleplay-ui.js';
-import { createUiControlElement } from './ui-control-catalog.js';
+import { createStructuredStateUi } from './structured-state-ui.js';
+import { createUiDialog, createUiMenuItem } from './ui-control-catalog.js';
 import { openRagSettingsDialog } from './rag-settings-dialog.js';
 import { getSessionBranchTree } from '../domain/session-branch-navigation.js';
+import { projectWorkspaceChangeReview } from '../domain/workspace-change-review.js';
 import { getConversationReadingLayout } from './conversation-layout.js';
 import { createChromiumNarrationAdapter } from './narration-renderer.js';
 import { connectSearchableLanguageSelect, initializeLanguageSelection } from './language-selection.js';
@@ -22,13 +26,12 @@ import { connectSessionSearchInput } from './session-search-input.js';
 import { connectExpandedComposer } from './expanded-composer.js';
 import { createConversationQuoteInsertion, resolveConversationQuoteSelection } from '../domain/conversation-quote.js';
 import { connectDialogFocusReturn, DIALOG_FOCUS_RELEASE_DELAY_MS } from './dialog-focus-return.js';
+import { collectWorkflowClarification } from './workflow-clarification-dialog.js';
 import { inspectDialogTextLayout } from './gui-smoke-dialog-text-layout.js';
 import { createSessionHistoryLoader } from './session-history-loader.js';
-import { renderSessionBranchMapList } from './session-branch-map-renderer.js';
 import { setSessionWorkflowIndicator } from './session-workflow-indicator.js';
 import { completePromptAutocompleteReview } from '../domain/prompt-autocomplete.js';
 import { formatSnapshotCapacityFailure, formatSnapshotManagementFailure } from '../presentation/snapshot-capacity-status.js';
-import { extractMarkdownCodeBlocks } from '../domain/markdown-code-copy.js';
 import { resolveWindowShortcut, shouldSuppressWindowShortcut } from '../domain/keyboard-shortcuts.js';
 import { executeWindowShortcut } from '../application/window-shortcut-application.js';
 import { handleComposerKeyboardShortcut } from './composer-keyboard-shortcut.js';
@@ -43,9 +46,8 @@ import { createRequestQueueApplication } from '../application/request-queue-appl
 import { connectTextComparisonDialog } from './text-comparison-dialog.js';
 import { connectSessionHoverPreview } from './session-hover-preview.js';
 import { connectProjectAccordion } from './project-accordion.js';
-import { connectSessionSelectionMenu } from './session-selection-menu.js';
-import { resolveSessionSubmenuPosition, resolveContextMenuPosition, resolveAnchoredContextMenuPosition } from './session-submenu-position.js';
-import { appendPendingConversationRequest, appendPendingWorkflowDetails, getConversationDisplayPage, renderConversationEntries, renderPendingWorkflowProgress, setConversationNarrationState } from './conversation-entry-renderer.js';
+import { resolveContextMenuPosition, resolveAnchoredContextMenuPosition } from './session-submenu-position.js';
+import { projectPendingConversationRequest, getConversationDisplayPage, renderConversationEntries, setConversationNarrationState } from './conversation-entry-renderer.js';
 import { connectConversationLatestAction } from './conversation-latest-action.js';
 import { createModelParameterFields } from './model-parameter-fields.js';
 import { createModelParameterEditorState } from './model-parameter-editor-state.js';
@@ -53,8 +55,70 @@ import { renderMarkdown } from './markdown-renderer.js';
 import { createTooltipOwnership, initializeTooltipLayer } from './tooltip-layer.js';
 import { initializeControlAccessibility } from './control-accessibility.js';
 import { initializeOperationToast } from './operation-toast.js';
+import { createReactTextRenderer } from './react-text-renderer.js';
+import { createReactList, isProjectRefreshRoot } from './react-list.js';
+import { createReactOptionsRenderer } from './react-options-renderer.js';
+import { markRendererUiReady } from './renderer-ui-ready.js';
+import { loadReactRuntime } from './react-runtime-loader.js';
+
+const reactRuntime = await loadReactRuntime();
+const reactOptions = createReactOptionsRenderer(reactRuntime);
+window.addEventListener('pagehide', () => reactOptions.disposeAll(), { once: true });
+const reactListViews = new Map();
+const retiredProjectDialogs = new WeakSet();
+function renderReactElements(list, elements) {
+  if (!reactListViews.has(list)) reactListViews.set(list, createReactList(list, reactRuntime));
+  reactListViews.get(list).updateElements(elements);
+}
+function disposeReactLists(contains = () => true) {
+  const selected = [...reactListViews].filter(([list]) => contains(list)).reverse();
+  for (const [list, view] of selected) {
+    view.dispose();
+    reactListViews.delete(list);
+  }
+}
+function removeReactDialog(dialog) {
+  disposeReactLists((root) => dialog.contains(root));
+  dialog.remove();
+}
+window.addEventListener('pagehide', () => disposeReactLists(), { once: true });
 
 if (window.ataraxiaGuiSmoke) {
+  window.__ataraxiaGuiSmokeProjectIdle = (name) => [...activeWorkflowOperations.keys()]
+    .every((key) => JSON.parse(key)[0] !== name);
+  window.__ataraxiaGuiSmokeInspectWorkflowClarification = async () => {
+    const previous = document.activeElement;
+    const opener = document.querySelector('#settings-view-toggle');
+    if (!opener) throw new Error('Clarification smoke focus target is missing.');
+    opener.focus();
+    try {
+      const pending = { request_id: 'smoke-question', questions: [
+        { id: 'target', question: '対象は何ですか。' }, { id: 'scope', question: '範囲はどこですか。' },
+      ] };
+      const answer = collectWorkflowClarification(pending, { document, translate, reactRuntime });
+      const dialog = document.querySelector('dialog[aria-labelledby="workflow-clarification-title"]');
+      if (!dialog) throw new Error('Clarification dialog did not open.');
+      const inputs = [...dialog.querySelectorAll('textarea')];
+      const opened = dialog.open && inputs.length === 2 && document.activeElement === inputs[0];
+      const questionsVisible = [...dialog.querySelectorAll('label')].map((label) => label.textContent)
+        .every((label, index) => label.includes(pending.questions[index].question));
+      inputs[0].value = '対象A';
+      dialog.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }));
+      const incompleteStayedOpen = dialog.open && document.activeElement === inputs[1];
+      inputs[1].value = '範囲B';
+      dialog.querySelector('button[type="submit"]').click();
+      const response = await answer;
+      const submitted = response.request_id === pending.request_id && response.answers?.length === 2
+        && response.answers[0].value === '対象A' && response.answers[1].value === '範囲B';
+      const focusRestored = document.activeElement === opener;
+      const cancelled = collectWorkflowClarification(pending, { document, translate, reactRuntime });
+      document.querySelector('dialog[aria-labelledby="workflow-clarification-title"] button[type="button"]').click();
+      const cancellation = await cancelled;
+      return { opened, questionsVisible, incompleteStayedOpen, submitted, focusRestored,
+        cancelled: cancellation.request_id === pending.request_id && cancellation.cancelled === true
+          && !document.querySelector('dialog[aria-labelledby="workflow-clarification-title"]') };
+    } finally { previous?.focus?.({ preventScroll: true }); }
+  };
   window.__ataraxiaGuiSmokeRenderMarkdown = (source) => {
     const container = document.createElement('div');
     renderMarkdown(document, container, source);
@@ -173,12 +237,22 @@ const localeData = await window.ataraxia.ui.getLocale();
 const localizedUi = localizeStaticDocument(document, localeData.language, localeData.sourceLocale, localeData.targetLocale,
   localeData.literalTranslations);
 const translate = localizedUi.translate;
+const disposeReactControls = reactRuntime.mountInitialControls(document);
+const disposeSettingsPages = reactRuntime.mountSettingsPages(document);
+window.addEventListener('pagehide', disposeSettingsPages, { once: true });
+const disposeComposer = reactRuntime.mountComposer(document);
+window.addEventListener('pagehide', disposeComposer, { once: true });
+window.addEventListener('pagehide', disposeReactControls, { once: true });
 const tooltipOwnership = createTooltipOwnership();
 initializeTooltipLayer(document, window, tooltipOwnership);
 initializeControlAccessibility(document, window, localeData.language);
-const modelParameterFields = createModelParameterFields({ document,
-  grid: document.querySelector('#model-parameter-grid'),
-  stopInput: document.querySelector('#model-parameter-stop'), translate, messages: localeData.sourceLocale });
+const modelParameterGrid = document.querySelector('#model-parameter-grid');
+renderReactElements(modelParameterGrid, [reactRuntime.createElement(reactRuntime.ModelParameterInputs, {
+  translate, messages: localeData.sourceLocale,
+})]);
+const modelParameterFields = createModelParameterFields({ grid: modelParameterGrid,
+  stopInput: document.querySelector('#model-parameter-stop'), stopLabel: document.querySelector('#model-parameter-stop-label'),
+  translate, messages: localeData.sourceLocale });
 const formatUi = createLocalizedTemplateTag(translate);
 const sessionDraftStore = createSessionDraftStore();
 const requestQueueApplication = createRequestQueueApplication({
@@ -352,6 +426,7 @@ const quickRequestVariableFields = document.querySelector('#quick-request-variab
 const quickRequestVariablesCancel = document.querySelector('#quick-request-variables-cancel');
 const conversationImportChoiceDialog = document.querySelector('#conversation-import-choice-dialog');
 const conversationImportChoiceForm = document.querySelector('#conversation-import-choice-form');
+let conversationImportChoiceRevision = 0;
 const conversationImportChoiceOptions = document.querySelector('#conversation-import-choice-options');
 const conversationImportChoiceStatus = document.querySelector('#conversation-import-choice-status');
 const conversationImportChoiceCancel = document.querySelector('#conversation-import-choice-cancel');
@@ -504,6 +579,9 @@ const modelProfileDeleteStatus = document.querySelector('#model-profile-delete-s
 const modelProfileDeleteCancel = document.querySelector('#model-profile-delete-cancel');
 const modelProfileDeleteConfirm = document.querySelector('#model-profile-delete-confirm');
 const selectedSessionStatus = document.querySelector('#selected-session');
+const selectedSessionView = createReactTextRenderer(selectedSessionStatus, reactRuntime);
+selectedSessionView.update(selectedSessionStatus.textContent);
+window.addEventListener('pagehide', () => selectedSessionView.dispose(), { once: true });
 const conversationSessionControls = document.querySelector('#conversation-session-controls');
 const sessionBranchMapOpen = document.querySelector('#session-branch-map-open');
 const sessionBranchMapDialog = document.querySelector('#session-branch-map-dialog');
@@ -539,37 +617,22 @@ const emojiPickerDialog = document.querySelector('#emoji-picker-dialog');
 const emojiPickerCategories = document.querySelector('#emoji-picker-categories');
 const emojiPickerClose = document.querySelector('#emoji-picker-close');
 const emojiCategoryLabels = localeData.targetLocale;
-for (const category of getEmojiCategories()) {
-  const group = document.createElement('section');
-  group.className = 'emoji-picker-category';
-  const heading = document.createElement('h4');
-  heading.textContent = emojiCategoryLabels[category.label_key] ?? category.label_key;
-  const options = document.createElement('div');
-  options.className = 'emoji-picker-options';
-  for (const emoji of category.emojis) {
-    const option = createUiControlElement(document, 'button');
-    option.type = 'button';
-    option.dataset.emoji = emoji;
-    option.textContent = emoji;
-    option.setAttribute('aria-label', emoji);
-    option.addEventListener('click', () => {
-      try {
-        const insertion = insertCatalogEmoji(conversationRequest.value, emoji,
-          conversationRequest.selectionStart, conversationRequest.selectionEnd - conversationRequest.selectionStart);
-        conversationRequest.value = insertion.text;
-        conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
-        emojiPickerDialog.close('inserted');
-        conversationRequest.focus();
-        conversationRequest.setSelectionRange(insertion.selection_start, insertion.selection_start + insertion.selection_length);
-      } catch {
-        projectStatus.textContent = translate('絵文字を依頼欄へ挿入できませんでした。');
-      }
-    });
-    options.append(option);
-  }
-  group.append(heading, options);
-  emojiPickerCategories.append(group);
-}
+renderReactElements(emojiPickerCategories, [reactRuntime.createElement(reactRuntime.EmojiCategories, {
+  categories: getEmojiCategories(), labels: emojiCategoryLabels,
+  onSelect(emoji) {
+    try {
+      const insertion = insertCatalogEmoji(conversationRequest.value, emoji,
+        conversationRequest.selectionStart, conversationRequest.selectionEnd - conversationRequest.selectionStart);
+      conversationRequest.value = insertion.text;
+      conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
+      emojiPickerDialog.close('inserted');
+      conversationRequest.focus();
+      conversationRequest.setSelectionRange(insertion.selection_start, insertion.selection_start + insertion.selection_length);
+    } catch {
+      projectStatus.textContent = translate('絵文字を依頼欄へ挿入できませんでした。');
+    }
+  },
+})]);
 connectEmojiPickerDialog({ openButton: emojiPickerOpen, dialog: emojiPickerDialog, closeButton: emojiPickerClose,
   composer: conversationRequest, firstOption: () => emojiPickerCategories.querySelector('button[data-emoji]') });
 const promptAutocompleteButton = document.querySelector('#prompt-autocomplete');
@@ -590,12 +653,13 @@ const expandedComposerController = connectExpandedComposer({
 });
 const textComparisonButton = document.querySelector('#compare-text-revision');
 const textComparisonDialog = document.querySelector('#text-comparison-dialog');
-connectTextComparisonDialog({ document, draft: conversationRequest, openButton: textComparisonButton,
+const textComparisonController = connectTextComparisonDialog({ document, draft: conversationRequest, openButton: textComparisonButton,
   dialog: textComparisonDialog, proposalEditor: document.querySelector('#text-comparison-proposal'),
   compareButton: document.querySelector('#text-comparison-run'), applyButton: document.querySelector('#text-comparison-apply'),
   closeButton: document.querySelector('#text-comparison-close'), status: document.querySelector('#text-comparison-status'),
   originalResult: document.querySelector('#text-comparison-original-result'),
-  proposedResult: document.querySelector('#text-comparison-proposed-result'), translate });
+  proposedResult: document.querySelector('#text-comparison-proposed-result'), translate, reactRuntime });
+window.addEventListener('pagehide', () => textComparisonController.dispose(), { once: true });
 const conversationSubmit = document.querySelector('#conversation-submit');
 const sessionHistoryLoader = createSessionHistoryLoader({
   render: (conversation) => renderConversation(conversation),
@@ -633,6 +697,8 @@ mediaToolsDialog.addEventListener('close', () => {
   if (!mediaToolsDialog.open) invalidateWorkspaceMediaOperation();
   if (!mediaToolsOpen.disabled && mediaToolsOpen.isConnected) mediaToolsOpen.focus();
 });
+const draftInputSourceFieldset = document.querySelector('#draft-input-sources');
+const draftInputSourceList = document.querySelector('#draft-input-source-list');
 const workspaceReferenceFieldset = document.querySelector('#workspace-reference-tools');
 const conversationAttachmentPick = document.querySelector('#conversation-attachment-pick');
 const conversationAttachmentStatus = document.querySelector('#conversation-attachment-status');
@@ -646,7 +712,7 @@ const mediaTranscriptionLanguage = document.querySelector('#media-transcription-
 const languageSelectControllers = new Map(
   [mediaTranscriptionLanguage, document.querySelector('#config-interface-language'),
     document.querySelector('#config-user-output-language')].map((select) => [select,
-    connectSearchableLanguageSelect(select, translate('一覧から言語を選択してください。'))]),
+    connectSearchableLanguageSelect(select, translate('一覧から言語を選択してください。'), reactRuntime)]),
 );
 const mediaCaptionRun = document.querySelector('#media-caption-run');
 const mediaTranscriptionRun = document.querySelector('#media-transcription-run');
@@ -696,7 +762,7 @@ function openRelatedConversationSearch(projectName, session, focusTarget) {
   relatedConversationSearchTarget = { projectName, sessionId: session.id, focusTarget };
   relatedConversationSearchQuery.value = '';
   relatedConversationSearchStatus.textContent = '';
-  relatedConversationSearchResults.replaceChildren();
+  renderReactElements(relatedConversationSearchResults, []);
   relatedConversationSearchDialog.showModal();
   relatedConversationSearchQuery.focus();
 }
@@ -839,7 +905,7 @@ relatedConversationSearchForm.addEventListener('submit', async (event) => {
   relatedConversationSearchOperationId = operationId;
   relatedConversationSearchSubmit.disabled = true;
   relatedConversationSearchStatus.textContent = translate('意味検索中…');
-  relatedConversationSearchResults.replaceChildren();
+  renderReactElements(relatedConversationSearchResults, []);
   try {
     const result = await window.ataraxia.conversation.searchRelated(operationId, target.projectName, target.sessionId, query);
     if (!relatedConversationSearchDialog.open || revision !== relatedConversationSearchRevision) return;
@@ -851,17 +917,11 @@ relatedConversationSearchForm.addEventListener('submit', async (event) => {
       relatedConversationSearchStatus.textContent = translate('関連する会話は見つかりませんでした。');
       return;
     }
-    for (const entry of result.results) {
-      const item = document.createElement('li');
-      const time = document.createElement('small');
+    renderReactElements(relatedConversationSearchResults, reactRuntime.createRelatedResultRows(result.results, (entry) => {
       const parsed = Date.parse(entry.timestamp);
-      time.textContent = formatUi`${Number.isFinite(parsed) ? new Date(parsed).toLocaleString() : translate('日時不明')} · ${(entry.similarity * 100).toFixed(0)}%`;
-      const body = document.createElement('p');
-      body.textContent = entry.body;
-      item.append(time, body);
-      relatedConversationSearchResults.append(item);
-    }
-    relatedConversationSearchStatus.textContent = formatUi`関連する会話 ${result.results.length} 件。結果は依頼や会話履歴に追加・保存されません。`;
+      return formatUi`${Number.isFinite(parsed) ? new Date(parsed).toLocaleString() : translate('日時不明')} · ${(entry.similarity * 100).toFixed(0)}%`;
+    }));
+    relatedConversationSearchStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_related_conversation_results', result.results.length);
   } catch {
     if (relatedConversationSearchDialog.open && revision === relatedConversationSearchRevision) {
       relatedConversationSearchStatus.textContent = translate('関連する会話を検索できませんでした。ローカルEmbedding接続を確認してください。');
@@ -899,7 +959,11 @@ const messageTranslationDialog = document.querySelector('#message-translation-di
 const messageTranslationLanguage = document.querySelector('#message-translation-language');
 messageTranslationLanguage.dataset.selectionError = translate('一覧から言語を選択してください。');
 const messageTranslationLanguages = initializeLanguageSelection(messageTranslationLanguage,
-  document.querySelector('#message-translation-languages'), localeData.language);
+  document.querySelector('#message-translation-languages'), localeData.language, reactRuntime);
+window.addEventListener('pagehide', () => {
+  for (const controller of languageSelectControllers.values()) controller.dispose();
+  messageTranslationLanguages.dispose();
+}, { once: true });
 const messageTranslationSource = document.querySelector('#message-translation-source');
 const messageTranslationResult = document.querySelector('#message-translation-result');
 const messageTranslationText = document.querySelector('#message-translation-text');
@@ -913,8 +977,12 @@ const commandApprovalSection = document.querySelector('#command-approval-section
 const commandApprovalDialog = document.querySelector('#command-approval-dialog');
 const commandApprovalForm = document.querySelector('#command-approval-form');
 const commandApprovalList = document.querySelector('#command-approval-list');
+const commandApprovalOptions = document.querySelector('#command-approval-options');
 const commandApprovalSave = document.querySelector('#command-approval-save');
 const commandApprovalStatus = document.querySelector('#command-approval-status');
+let commandApprovalFocusTarget;
+let commandApprovalRecovery;
+connectDialogFocusReturn(commandApprovalDialog, () => commandApprovalFocusTarget);
 const commandPolicyForm = document.querySelector('#command-policy-form');
 const commandPolicyJson = document.querySelector('#command-policy-json');
 const commandPolicySave = document.querySelector('#command-policy-save');
@@ -930,11 +998,37 @@ let commandApprovalRefreshRevision = 0;
 let commandApprovalTarget;
 const activeWorkflowSessionKeys = new Set();
 const activeWorkflowOperations = new Map();
+const lastInputUsageBySession = new Map();
 const activeWorkflowSubmittedBodies = new Map();
+function renderReactWorkflowProgress(item, progress) {
+  const roles = item.querySelector('.conversation-pending-workflow-roles');
+  const expanded = roles ? [...roles.children].map((child) => child.open) : [];
+  const open = item.querySelector('details')?.open ?? true;
+  renderReactElements(item, [reactRuntime.createElement(reactRuntime.PendingWorkflowFields, { progress, expanded, translate, open })]);
+}
+function appendReactPendingWorkflow(progress = []) {
+  const item = document.createElement('li');
+  item.className = 'conversation-pending-workflow';
+  renderReactWorkflowProgress(item, progress);
+  conversationList.append(item);
+}
+function removePendingWorkflow() {
+  const item = conversationList.querySelector('.conversation-pending-workflow');
+  if (!item) return;
+  disposeReactLists((root) => item.contains(root));
+  item.remove();
+}
 window.ataraxia.conversation.onWorkflowProgress((progress) => {
   const match = [...activeWorkflowOperations.entries()].find(([, operation]) => operation.id === progress.operationId);
   if (!match || !['running', 'complete', 'failed', 'cancelled'].includes(progress.status)) return;
   const [key, operation] = match;
+  if (progress.context_usage) {
+    lastInputUsageBySession.delete(key);
+    lastInputUsageBySession.set(key, { ...progress.context_usage, role: progress.role });
+    if (lastInputUsageBySession.size > 64) lastInputUsageBySession.delete(lastInputUsageBySession.keys().next().value);
+    if (selectedSession && key === sessionKey(selectedSession)) renderInputUsage();
+    return;
+  }
   if (progress.phase === 'DirectReport') operation.direct = true;
   const previous = operation.progress.at(-1);
   if (previous?.status === 'running' && previous.phase === progress.phase) {
@@ -943,15 +1037,32 @@ window.ataraxia.conversation.onWorkflowProgress((progress) => {
     operation.progress.push(progress);
   }
   if (selectedSession && key === sessionKey(selectedSession)) {
-    renderStreamPreview(progress);
-    if (operation.direct) conversationList.querySelector('.conversation-pending-workflow')?.remove();
-    const roles = conversationList.querySelector('.conversation-pending-workflow-roles');
-    if (roles) renderPendingWorkflowProgress(document, roles, operation.progress, translate, createUiControlElement);
+    renderStreamPreview(progress, operation);
+    if (operation.direct) removePendingWorkflow();
+    const item = conversationList.querySelector('.conversation-pending-workflow');
+    if (item) renderReactWorkflowProgress(item, operation.progress);
   }
 });
-function renderStreamPreview(progress) {
+let streamPreviewView;
+function disposeStreamPreview() {
+  streamPreviewView?.dispose();
+  streamPreviewView = undefined;
+}
+window.addEventListener('pagehide', disposeStreamPreview, { once: true });
+function renderStreamPreview(progress, operation) {
   let preview = conversationList.querySelector('[data-stream-preview]');
-  if (progress?.status !== 'running' || !['reporter', 'charactor'].includes(progress.role) || !progress.preview) {
+  const replacing = operation?.presentationPending && operation.replaceAfter !== undefined;
+  const answer = ['reporter', 'charactor'].includes(progress?.role);
+  const text = answer && progress.status === 'running' ? progress.preview : '';
+  if (answer && progress.status === 'complete' && preview) return;
+  if (replacing) {
+    const old = [...conversationList.querySelectorAll(':scope > [data-entry-kind="assistant_report"]')].at(-1);
+    if (old && Number(old.dataset.entryIndex) > operation.replaceAfter) {
+      old.hidden = true;
+      old.dataset.replacedAnswer = 'true';
+    }
+  } else if (!text && !operation?.presentationPending) {
+    disposeStreamPreview();
     preview?.remove();
     return;
   }
@@ -960,9 +1071,35 @@ function renderStreamPreview(progress) {
     preview.dataset.streamPreview = 'true';
     preview.className = 'conversation-stream-preview';
     preview.setAttribute('aria-label', translate('回答'));
-    conversationList.append(preview);
+    const layout = document.createElement('div');
+    layout.className = 'conversation-answer-layout';
+    const avatar = document.createElement('div');
+    avatar.className = 'conversation-answer-avatar';
+    if (conversationRoleplayIcons.character) {
+      const image = document.createElement('img');
+      image.className = 'conversation-roleplay-avatar';
+      image.alt = '';
+      image.src = conversationRoleplayIcons.character;
+      avatar.append(image);
+    }
+    const content = document.createElement('div');
+    content.className = 'conversation-answer-content';
+    const body = document.createElement('div');
+    body.className = 'conversation-markdown-body';
+    body.dataset.streamAnswer = 'true';
+    content.append(body);
+    layout.append(avatar, content);
+    preview.append(layout);
+    const pending = conversationList.querySelector('.conversation-pending-workflow');
+    if (pending) conversationList.insertBefore(preview, pending);
+    else conversationList.append(preview);
+    // 途中出力も確定回答と同じMarkdown描画を使う。
+    streamPreviewView = {
+      update: text => renderMarkdown(document, body, text),
+      dispose: () => body.replaceChildren(),
+    };
   }
-  preview.textContent = progress.preview;
+  streamPreviewView.update(text || translate(replacing ? '回答を再生成中…' : '回答を生成中…'));
 }
 function sessionKey(sessionOrProject, sessionId) {
   const projectName = typeof sessionOrProject === 'string' ? sessionOrProject : sessionOrProject?.projectName;
@@ -991,7 +1128,7 @@ function updateRequestQueuePresentation({ status } = {}) {
   conversationStop.disabled = !operation || operation.stopping;
   if (!session) {
     requestQueuePanel.hidden = true;
-    requestQueueList.replaceChildren();
+    renderReactElements(requestQueueList, []);
     return;
   }
   const workflowRunning = isSessionWorkflowActive(session.projectName, session.id);
@@ -999,24 +1136,15 @@ function updateRequestQueuePresentation({ status } = {}) {
   const action = requestQueueApplication.actionState({ projectName: session.projectName, sessionId: session.id,
     workflowRunning, draft: conversationRequest.value });
   requestQueuePanel.hidden = !workflowRunning && items.length === 0;
-  requestQueueList.replaceChildren();
-  for (const [index, queued] of items.entries()) {
-    const row = document.createElement('li');
-    row.className = 'request-queue-entry';
-    row.dataset.queuedRequestId = queued.id;
-    const summary = document.createElement('span');
-    summary.textContent = formatUi`${index + 1}. ${queued.request || translate('空の依頼')}`;
-    const edit = createUiControlElement(document, 'button');
-    edit.type = 'button'; edit.dataset.requestQueueAction = 'edit'; edit.dataset.queuedRequestId = queued.id;
-    edit.textContent = translate('順番待ちを編集');
-    edit.setAttribute('aria-label', formatUi`順番待ちの依頼を編集: ${queued.request.slice(0, 80)}`);
-    const remove = createUiControlElement(document, 'button');
-    remove.type = 'button'; remove.dataset.requestQueueAction = 'remove'; remove.dataset.queuedRequestId = queued.id;
-    remove.textContent = translate('順番待ちから削除');
-    remove.setAttribute('aria-label', formatUi`順番待ちの依頼を削除: ${queued.request.slice(0, 80)}`);
-    row.append(summary, edit, remove);
-    requestQueueList.append(row);
-  }
+  renderReactElements(requestQueueList, [reactRuntime.createElement(reactRuntime.RequestQueueRows, {
+    rows: items.map((queued, index) => ({
+      id: queued.id,
+      summary: formatUi`${index + 1}. ${queued.request || translate('空の依頼')}`,
+      editLabel: formatUi`順番待ちの依頼を編集: ${queued.request.slice(0, 80)}`,
+      removeLabel: formatUi`順番待ちの依頼を削除: ${queued.request.slice(0, 80)}`,
+    })),
+    editText: translate('順番待ちを編集'), removeText: translate('順番待ちから削除'),
+  })]);
   conversationSubmit.disabled = sessionHistoryLoader.isLoading() || (workflowRunning && !action.enabled);
   const submitAction = workflowRunning ? '順番待ちに追加'
     : !conversationRequest.value.trim() && action.enabled ? '次の順番待ちを実行' : '依頼を送信';
@@ -1105,18 +1233,6 @@ async function openCommonPromptEditor(target, trigger) {
     });
   } catch { projectStatus.textContent = translate('共通プロンプトを読み込めませんでした。'); }
   finally { trigger.disabled = false; if (trigger.isConnected) trigger.focus(); }
-}
-
-function createCommonPromptButton(target) {
-  const button = createUiControlElement(document, 'button');
-  button.type = 'button';
-  button.dataset.icon = 'dialog-text';
-  button.dataset.editCommonPrompt = target.scope;
-  button.dataset.promptProject = target.projectName;
-  if (target.scope === 'session') button.dataset.promptSession = target.sessionId;
-  button.textContent = translate('共通プロンプトを編集');
-  button.addEventListener('click', () => { void openCommonPromptEditor(target, button); });
-  return button;
 }
 
 promptInspectionOpen.addEventListener('click', () => {
@@ -1232,6 +1348,10 @@ let pendingSessionManagement;
 
 function setPrimaryView(view) {
   const settingsVisible = view === 'settings';
+  if (!settingsVisible && !settingsPanel.hidden) {
+    lastInputUsageBySession.clear();
+    renderInputUsage();
+  }
   document.querySelector('#app-workspace').classList.toggle('settings-open', settingsVisible);
   settingsPanel.hidden = !settingsVisible;
   secondaryView.hidden = settingsVisible;
@@ -1246,14 +1366,12 @@ function setPrimaryView(view) {
   else projectSessionSearch.focus();
 }
 
+const settingsControls = reactRuntime.mountSettingsControls(document);
+window.addEventListener('pagehide', () => settingsControls.dispose(), { once: true });
 const settingsTabs = [...document.querySelectorAll('#settings-navigation [role="tab"]')];
 const settingsPages = [...document.querySelectorAll('[data-settings-content]')];
 function selectSettingsPage(pageId, focus = false) {
-  for (const tab of settingsTabs) {
-    const selected = tab.dataset.settingsPage === pageId;
-    tab.setAttribute('aria-selected', String(selected));
-    tab.tabIndex = selected ? 0 : -1;
-  }
+  settingsControls.selectPage(pageId);
   for (const page of settingsPages) page.hidden = page.dataset.settingsContent !== pageId;
   if (focus) settingsTabs.find((tab) => tab.dataset.settingsPage === pageId)?.focus();
 }
@@ -1475,7 +1593,7 @@ projectDeleteConfirm.addEventListener('click', async () => {
       setMediaToolsDisabled(true);
       workspaceReferenceFieldset.disabled = true;
       commandApprovalSave.disabled = true;
-      selectedSessionStatus.textContent = translate('セッションが選択されていません。');
+      selectedSessionView.update(translate('セッションが選択されていません。'));
       renderConversation({ entries: [] });
       renderWorkspaceReferenceAttachments();
       workspaceReferenceStatus.textContent = '';
@@ -1547,7 +1665,7 @@ sessionRenameForm.addEventListener('submit', async (event) => {
     const renamed = await window.ataraxia.sessions.rename(projectName, session.id, sessionRenameInput.value);
     if (selectedSession?.projectName === projectName && selectedSession.id === session.id) {
       selectedSession.title = renamed.title;
-      selectedSessionStatus.textContent = formatUi`${projectName} / ${renamed.title}`;
+      selectedSessionView.update(formatUi`${projectName} / ${renamed.title}`);
     }
     sessionRenameDialog.close('renamed');
     await Promise.all([refreshSessions(projectName, list), refreshRecentSessions()]);
@@ -1590,7 +1708,7 @@ sessionDeleteConfirm.addEventListener('click', async () => {
       conversationRequest.value = '';
       conversationRequest.disabled = true;
       conversationSubmit.disabled = true;
-      selectedSessionStatus.textContent = translate('セッションが選択されていません。');
+      selectedSessionView.update(translate('セッションが選択されていません。'));
       renderConversation({ entries: [] });
       updatePromptAutocompleteAvailability();
       expandedComposerController.updateVisibility();
@@ -1656,6 +1774,7 @@ async function requestPromptAutocomplete() {
 
 conversationRequest.addEventListener('input', () => {
   if (selectedSession) sessionDraftStore.set(selectedSession.projectName, selectedSession.id, conversationRequest.value);
+  renderDraftInputSources();
   if (promptAutocompleteOperationId) cancelPromptAutocomplete();
   if (promptAutocompleteReviewDraft !== undefined && conversationRequest.value !== promptAutocompleteReviewDraft) {
     promptAutocompleteReviewDraft = undefined;
@@ -1742,25 +1861,14 @@ jsonRepairDialog.addEventListener('cancel', (event) => {
 });
 window.ataraxia.jsonRepair.onCompleted((result) => {
   document.querySelector('#json-repair-status').textContent =
-    translate('JSONを修復しました。修復前のファイルはバックアップとして保存されています。');
+    formatUiTranslation(localeData.targetLocale, 'gui_json_repair_success');
 });
 
 function chooseConversationImport(choices) {
-  conversationImportChoiceOptions.replaceChildren();
   conversationImportChoiceStatus.textContent = '';
-  choices.forEach((choice, index) => {
-    const label = createUiControlElement(document, 'label');
-    const radio = createUiControlElement(document, 'input');
-    radio.type = 'radio';
-    radio.name = 'conversation-import-choice';
-    radio.value = choice.id;
-    radio.dataset.conversationImportChoice = '';
-    radio.checked = index === 0;
-    const text = document.createElement('span');
-    text.textContent = choice.title || translate('無題の会話');
-    label.append(radio, text);
-    conversationImportChoiceOptions.append(label);
-  });
+  renderReactElements(conversationImportChoiceOptions, [reactRuntime.createElement(reactRuntime.ConversationImportChoices, {
+    key: ++conversationImportChoiceRevision, choices, translate,
+  })]);
   conversationImportChoiceDialog.showModal();
   return new Promise((resolve) => {
     const finish = (value) => {
@@ -1788,6 +1896,7 @@ function chooseConversationImport(choices) {
 }
 let currentConversation = { entries: [] };
 let conversationPageSession = '';
+let conversationRenderRevision = 0;
 let conversationVisibleCount = 40;
 let pendingConversationRegeneration;
 let conversationRoleplayIcons = {};
@@ -1837,8 +1946,10 @@ let temporaryChatReturnFocusTarget;
 connectDialogFocusReturn(temporaryChatDialog, () => temporaryChatReturnFocusTarget);
 let quickRequestCatalogs = new Map();
 let pendingQuickRequest;
+let quickRequestVariableRevision = 0;
 let pendingResponseRefinement;
 let personalMemorySearchRevision = 0;
+let personalMemoryInsertTarget;
 
 async function openPromptVersionManager(scope, target, trigger) {
   const request = { scope, ...(scope === 'project' ? { projectName: target } : target) };
@@ -1849,13 +1960,10 @@ async function openPromptVersionManager(scope, target, trigger) {
       ? formatUi`保存先: プロジェクト「${target}」`
       : formatUi`保存先: セッション「${target.sessionTitle}」`;
     promptVersionStatus.textContent = versions.length === 0 ? translate('履歴はありません。現在の内容に版名を付けて保存できます。') : '';
-    promptVersionSelect.replaceChildren();
-    for (const version of versions) {
-      const option = createUiControlElement(document, 'option');
-      option.value = version.name;
-      option.textContent = formatUi`${version.name}  [${version.created_at}]`;
-      promptVersionSelect.append(option);
-    }
+    const renderVersions = () => reactOptions.update(promptVersionSelect, versions.map((version) => ({
+      value: version.name, label: formatUi`${version.name}  [${version.created_at}]`,
+    })));
+    renderVersions();
     promptVersionName.value = '';
     promptVersionConfirmOverwrite.checked = false;
     promptVersionRestore.disabled = true;
@@ -1896,9 +2004,10 @@ async function openPromptVersionManager(scope, target, trigger) {
         setOperationPending(true);
         try {
           const saved = await window.ataraxia.promptVersions.save({ ...request, name });
-          const option = createUiControlElement(document, 'option'); option.value = saved.name;
-          option.textContent = formatUi`${saved.name}  [${saved.created_at}]`;
-          promptVersionSelect.append(option); promptVersionSelect.value = saved.name;
+          const existing = versions.findIndex((version) => version.name === saved.name);
+          if (existing < 0) versions.push(saved);
+          else versions[existing] = saved;
+          renderVersions(); promptVersionSelect.value = saved.name;
           promptVersionName.value = ''; promptVersionConfirmOverwrite.checked = false; updateRestoreState();
           promptVersionStatus.textContent = formatUi`「${saved.name}」を履歴に保存しました。`;
         } catch (error) {
@@ -2101,23 +2210,11 @@ async function applyProjectSessionFilter(query = projectSessionSearch.value, rev
   }
 }
 
-function createConversationQuoteSource(text, sourceId, primaryBody = false) {
-  const wrapper = document.createElement('div');
-  wrapper.className = 'conversation-quote-source';
-  const body = document.createElement('div');
-  body.className = 'conversation-markdown-body';
-  body.dataset.quoteSourceId = sourceId;
-  if (primaryBody) body.dataset.quotePrimaryBody = 'true';
+function connectConversationQuoteSource(wrapper, text, sourceId) {
+  const body = wrapper.querySelector('[data-quote-source-id]');
+  const action = wrapper.querySelector('[data-quote-selection]');
   renderMarkdown(document, body, text);
-  const action = createUiControlElement(document, 'button');
-  action.type = 'button';
-  action.id = `conversation-quote-${sourceId}`;
-  action.dataset.action = 'conversation-quote';
-  action.dataset.quoteSelection = 'true';
-  action.hidden = true;
-  action.disabled = true;
-  action.textContent = translate('選択箇所を引用');
-  action.addEventListener('mousedown', (event) => {
+  const onMouseDown = (event) => {
     event.preventDefault();
     const selection = window.getSelection();
     const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
@@ -2127,12 +2224,28 @@ function createConversationQuoteSource(text, sourceId, primaryBody = false) {
         ...resolveConversationQuoteSelection(savedComposerQuoteSelection, conversationRequest.value,
           conversationRequest.selectionStart, conversationRequest.selectionEnd) };
     }
-  });
-  wrapper.append(body, action);
-  return wrapper;
+  };
+  action.addEventListener('mousedown', onMouseDown);
+  return () => action.removeEventListener('mousedown', onMouseDown);
+}
+
+function appendReactPendingConversationRequest(request) {
+  const model = projectPendingConversationRequest(request, translate);
+  if (!model) return null;
+  const item = document.createElement('li');
+  item.dataset.entryKind = 'user_query';
+  item.dataset.pendingRequest = 'true';
+  item.setAttribute('aria-label', model.label);
+  renderReactElements(item, [reactRuntime.createElement(reactRuntime.PendingConversationRequestContents, {
+    model, translate, mountQuote: connectConversationQuoteSource,
+  })]);
+  conversationList.append(item);
+  return item;
 }
 
 function renderConversation(conversation, scrollToLatest = guiDisplaySettings.autoScroll) {
+  closeConversationMenus();
+  disposeReactLists((root) => conversationList.contains(root) && root.matches('.conversation-pending-workflow, [data-pending-request]'));
   if (activeNarration && activeNarration.session !== (selectedSession && sessionKey(selectedSession))) {
     narrationAdapter?.stop();
   }
@@ -2147,8 +2260,17 @@ function renderConversation(conversation, scrollToLatest = guiDisplaySettings.au
   conversationList.dataset.timeOnHover = String(applicationConfig.gui?.time_on_hover !== false);
   void refreshReporterContinuationAvailability();
   renderConversationEntries({
-    documentRef: document, listElement: conversationList, conversation, translate, formatUi, createUiControlElement,
-    createConversationQuoteSource, appendCodeCopyAction, visibleCount: page.visibleCount, autoScroll: scrollToLatest,
+    documentRef: document, listElement: conversationList, conversation, translate, formatUi,
+    renderRows(rows) {
+      disposeStreamPreview();
+      for (const child of [...conversationList.children]) if (!child.hasAttribute('data-list-key')) child.remove();
+      const revision = ++conversationRenderRevision;
+      renderReactElements(conversationList, rows.map((model) => reactRuntime.createElement(reactRuntime.ConversationRow, {
+        key: revision + ':' + model.index, model, translate,
+        mountQuote: connectConversationQuoteSource,
+      })));
+    },
+    visibleCount: page.visibleCount, autoScroll: false,
     narratingEntryIndex: activeNarration && activeNarration.session === (selectedSession && sessionKey(selectedSession)) ? activeNarration.index : undefined,
     reduceMotion: guiDisplaySettings.reduceMotion,
     roleplayIcons: conversationRoleplayIcons,
@@ -2161,18 +2283,102 @@ function renderConversation(conversation, scrollToLatest = guiDisplaySettings.au
       timeOnHover: applicationConfig.gui?.time_on_hover,
     },
   });
+  void renderChangedFileLinks(conversation);
+  if (scrollToLatest) conversationList.lastElementChild?.scrollIntoView({
+    block: 'end', behavior: guiDisplaySettings.reduceMotion ? 'instant' : 'smooth',
+  });
   const pendingOperation = selectedSession && activeWorkflowOperations.get(sessionKey(selectedSession));
   if (pendingOperation?.presentationPending && pendingOperation.request
       && !conversation.entries.slice(pendingOperation.request.baseEntryCount)
         .some((entry) => entry.kind === 'user_query' && entry.body === pendingOperation.request.body)) {
-    appendPendingConversationRequest(document, conversationList, pendingOperation.request, translate, createConversationQuoteSource);
+    appendReactPendingConversationRequest(pendingOperation.request);
   }
   if (applicationConfig.gui?.show_workflow_details !== false && pendingOperation?.presentationPending && !pendingOperation.direct) {
-    appendPendingWorkflowDetails(document, conversationList, translate, createUiControlElement,
-      activeWorkflowOperations.get(sessionKey(selectedSession)).progress);
+    appendReactPendingWorkflow(activeWorkflowOperations.get(sessionKey(selectedSession)).progress);
   }
-  if (pendingOperation?.presentationPending) renderStreamPreview(pendingOperation.progress.at(-1));
+  if (pendingOperation?.presentationPending) renderStreamPreview(pendingOperation.progress.at(-1), pendingOperation);
   conversationLatestAction.refresh();
+}
+
+async function renderChangedFileLinks(conversation) {
+  const session = selectedSession && { ...selectedSession };
+  const index = conversation.entries.findLastIndex(entry => entry.kind === 'user_query');
+  const request = conversation.entries[index];
+  const candidate = request?.response_candidates?.find(item => item.id === request.active_candidate_id);
+  const report = [...conversationList.querySelectorAll(':scope > [data-entry-kind="assistant_report"]')].at(-1);
+  const content = report?.querySelector('.conversation-answer-content');
+  if (!session || !content || request?.turn_status !== 'completed' || !candidate?.manifest) return;
+  try {
+    const files = await window.ataraxia.conversation.listWorkspaceArtifacts(session.projectName, session.id, index, candidate.id);
+    if (!content.isConnected || !isSelectedSession(session) || !files.length) return;
+    const list = document.createElement('ul');
+    list.className = 'conversation-changed-files';
+    list.setAttribute('aria-label', translate('変更ファイルを表示'));
+    for (const file of files) {
+      const row = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = '#';
+      link.textContent = file.relative_path;
+      const preview = async () => {
+        if (!file.previewable) return;
+        pendingWorkspaceArtifactPreview = { session, entryIndex: index, candidateId: candidate.id };
+        workspaceArtifactPreviewFocusTarget = link;
+        renderReactElements(workspaceArtifactPreviewList, []);
+        workspaceArtifactPreviewContent.hidden = true;
+        workspaceArtifactPreviewStatus.textContent = '';
+        workspaceArtifactPreviewDialog.showModal();
+        try {
+          const result = await window.ataraxia.conversation.readWorkspaceArtifact(session.projectName, session.id, index, candidate.id, file.relative_path);
+          workspaceArtifactPreviewPath.textContent = result.relative_path + ' — SHA-256 ' + result.sha256;
+          workspaceArtifactPreviewText.textContent = result.content;
+          workspaceArtifactPreviewContent.hidden = false;
+        } catch { workspaceArtifactPreviewStatus.textContent = translate('成果物を読み込めませんでした。snapshotと対象ファイルを確認してください。'); }
+      };
+      const showMenu = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        closeConversationMenus();
+        const menu = document.createElement('div');
+        menu.dataset.conversationEntryContextMenu = 'true';
+        menu.className = 'conversation-entry-context-menu';
+        menu.setAttribute('role', 'menu');
+        const add = (label, action, disabled = false) => {
+          const button = createUiMenuItem(document, translate(label));
+          button.disabled = disabled;
+          button.addEventListener('click', () => { removeConversationMenu(menu); void action(); });
+          menu.append(button);
+        };
+        const access = async action => {
+          try { await window.ataraxia.conversation.accessWorkspaceArtifact(session.projectName, session.id, index, candidate.id, file.relative_path, action); }
+          catch { workflowStatus.textContent = translate('開けませんでした。ファイルの変更・削除やアプリの関連付けを確認してください。'); }
+        };
+        add('変更ファイルを表示', () => {
+          pendingWorkspaceArtifactPreview = { session, entryIndex: index, candidateId: candidate.id };
+          workspaceArtifactPreviewFocusTarget = link;
+          renderReactElements(workspaceArtifactPreviewList, reactRuntime.createArtifactRows(files, {
+            openLabel: translate('成果物を読み取り専用で開く'),
+            revealLabel: translate('エクスプローラーで表示'), launchLabel: translate('既定のアプリで開く'),
+            unavailableLabel: () => translate('対応していないファイル形式です。'),
+          }));
+          workspaceArtifactPreviewContent.hidden = true;
+          workspaceArtifactPreviewStatus.textContent = '';
+          workspaceArtifactPreviewDialog.showModal();
+        });
+        add('成果物を読み取り専用で開く', preview, !file.previewable);
+        add('エクスプローラーで表示', () => access('reveal'));
+        add('既定のアプリで開く', () => access('open'), !file.canOpen);
+        menu.addEventListener('keydown', e => { if (e.key === 'Escape') { removeConversationMenu(menu); link.focus(); e.stopPropagation(); } });
+        row.append(menu);
+        menu.style.position = 'static';
+        menu.querySelector('button:not(:disabled)')?.focus();
+      };
+      link.addEventListener('click', event => { event.preventDefault(); void preview(); });
+      link.addEventListener('contextmenu', showMenu);
+      link.addEventListener('keydown', event => { if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) showMenu(event); });
+      row.append(link); list.append(row);
+    }
+    content.append(list);
+  } catch { /* 保存済み成果物がない回答にはリンクを表示しない。 */ }
 }
 
 conversationLoadEarlier.addEventListener('click', () => {
@@ -2232,22 +2438,20 @@ async function requestFollowUpSuggestions(button) {
     }
     pendingFollowUp = { session, entryIndex, requestId, candidateId, origin: button };
     selectedFollowUpText = undefined;
-    followUpOptions.replaceChildren();
+    renderReactElements(followUpOptions, []);
     followUpStatus.textContent = '';
     followUpInsert.disabled = true;
-    for (const text of result.suggestions) {
-      const option = createUiControlElement(document, 'button');
-      option.type = 'button';
-      option.textContent = text;
-      option.setAttribute('aria-pressed', 'false');
-      option.addEventListener('click', () => {
-        selectedFollowUpText = text;
-        for (const item of followUpOptions.querySelectorAll('button')) item.setAttribute('aria-pressed', String(item === option));
-        followUpInsert.disabled = false;
-        followUpInsert.focus();
-      });
-      followUpOptions.append(option);
-    }
+    const renderChoices = (selectedIndex = -1) => {
+      renderReactElements(followUpOptions, [reactRuntime.createElement(reactRuntime.FollowUpChoices, {
+        suggestions: result.suggestions, selectedIndex, onSelect(index, text) {
+          selectedFollowUpText = text;
+          renderChoices(index);
+          followUpInsert.disabled = false;
+          followUpInsert.focus();
+        },
+      })]);
+    };
+    renderChoices();
     followUpDialog.showModal();
     followUpOptions.querySelector('button')?.focus();
   } catch {
@@ -2264,7 +2468,7 @@ async function cancelFollowUpSuggestionsForSessionChange() {
   selectedFollowUpText = undefined;
   if (followUpDialog.open) followUpDialog.close('session-changed');
   else {
-    followUpOptions.replaceChildren();
+    renderReactElements(followUpOptions, []);
     followUpInsert.disabled = true;
   }
   if (projectStatus.textContent === translate('選択中のローカルモデルで追加候補を作成しています。')) {
@@ -2302,7 +2506,7 @@ followUpDialog.addEventListener('close', () => {
   const origin = pendingFollowUp?.origin;
   pendingFollowUp = undefined;
   selectedFollowUpText = undefined;
-  followUpOptions.replaceChildren();
+  renderReactElements(followUpOptions, []);
   followUpInsert.disabled = true;
   if (origin?.isConnected) origin.focus();
 });
@@ -2311,76 +2515,26 @@ window.addEventListener('beforeunload', () => {
   if (followUpDialog.open) followUpDialog.close('cancel');
 });
 
-function appendCodeCopyAction(container, text, entryIndex, candidateId = '') {
-  try {
-    if (extractMarkdownCodeBlocks(text).length === 0) return;
-  } catch { return; }
-  const button = createUiControlElement(document, 'button');
-  button.type = 'button';
-  button.dataset.icon = 'copy';
-  button.classList.add('icon-button');
-  button.dataset.copyCodeBlocks = 'true';
-  button.dataset.copyCodeEntryIndex = String(entryIndex);
-  if (candidateId) button.dataset.copyCodeCandidateId = candidateId;
-  const label = translate('回答の完全なコードブロックをコピー');
-  button.setAttribute('aria-label', label);
-  button.dataset.tooltip = label;
-  container.append(button);
-}
-
 function createQuickRequestManager(projectName, openButton, returnFocus) {
-  const dialog = createUiControlElement(document, 'dialog');
+  const dialog = createUiDialog(document);
   dialogLayer.append(dialog);
   dialog.classList.add('quick-request-manager');
   dialog.id = `quick-request-manager-${projectName}`;
   const titleId = `quick-request-manager-title-${projectName}`;
   dialog.setAttribute('aria-labelledby', titleId);
-  const heading = document.createElement('h2');
-  heading.id = titleId;
-  heading.textContent = translate('クイックリクエストを管理');
-  const form = document.createElement('form');
-  const catalogLabel = createUiControlElement(document, 'label');
-  const catalogInput = createUiControlElement(document, 'textarea');
-  catalogInput.dataset.quickRequestCatalog = '';
-  catalogInput.required = true;
-  catalogInput.maxLength = 1_048_576;
-  catalogInput.rows = 6;
-  catalogInput.spellcheck = false;
-  catalogLabel.textContent = translate('保存するテンプレートのJSON配列');
-  catalogLabel.append(catalogInput);
-  const save = createUiControlElement(document, 'button');
-  save.type = 'submit';
-  save.textContent = translate('クイックリクエストを保存');
-  const status = document.createElement('p');
-  status.setAttribute('role', 'status');
-  status.setAttribute('aria-live', 'polite');
-  form.append(catalogLabel, save, status);
-
-  const importLabel = createUiControlElement(document, 'label');
-  const importInput = createUiControlElement(document, 'textarea');
-  importInput.dataset.quickRequestImport = '';
-  importInput.maxLength = 4_194_304;
-  importInput.rows = 4;
-  importInput.spellcheck = false;
-  importLabel.textContent = translate('Open WebUI Prompt JSONを取り込む');
-  importLabel.append(importInput);
-  const importActions = document.createElement('div');
-  importActions.className = 'quick-request-actions';
-  const preview = createUiControlElement(document, 'button');
-  preview.type = 'button';
-  preview.textContent = translate('取込内容を統合して確認');
-  const cancelPreview = createUiControlElement(document, 'button');
-  cancelPreview.type = 'button';
-  cancelPreview.textContent = translate('取込プレビューを取消');
-  importActions.append(preview, cancelPreview);
-  const closeButton = createUiControlElement(document, 'button');
-  closeButton.type = 'button';
-  closeButton.textContent = translate('閉じる');
-  const dialogActions = document.createElement('div');
-  dialogActions.className = 'quick-request-actions';
-  dialogActions.append(closeButton);
-  dialog.append(heading, form, importLabel, importActions, dialogActions);
-
+  renderReactElements(dialog, [reactRuntime.createElement(reactRuntime.QuickRequestFields, {
+    titleId, title: translate('クイックリクエストを管理'), catalogLabel: translate('保存するテンプレートのJSON配列'),
+    save: translate('クイックリクエストを保存'), importLabel: translate('Open WebUI Prompt JSONを取り込む'),
+    preview: translate('取込内容を統合して確認'), cancelPreview: translate('取込プレビューを取消'), close: translate('閉じる'),
+  })]);
+  const form = dialog.querySelector('form');
+  const catalogInput = dialog.querySelector('[data-quick-request-catalog]');
+  const importInput = dialog.querySelector('[data-quick-request-import]');
+  const save = form.querySelector('[type=submit]');
+  const status = dialog.querySelector('[role=status]');
+  const preview = dialog.querySelector('[data-quick-request-action=preview]');
+  const cancelPreview = dialog.querySelector('[data-quick-request-action=cancel-preview]');
+  const closeButton = dialog.querySelector('[data-quick-request-action=close]');
   const restoreSavedCatalog = () => {
     catalogInput.value = JSON.stringify(quickRequestCatalogs.get(projectName) ?? [], null, 2);
     importInput.value = '';
@@ -2457,38 +2611,9 @@ function localQuickRequestContext() {
 }
 
 function clearQuickRequestVariableForm() {
-  quickRequestVariableFields.replaceChildren();
-  for (const field of pendingQuickRequest?.fields ?? []) {
-    const label = createUiControlElement(document, 'label');
-    const control = field.type === 'textarea' ? createUiControlElement(document, 'textarea')
-      : field.type === 'select' ? createUiControlElement(document, 'select') : createUiControlElement(document, 'input');
-    if (control.tagName === 'INPUT') control.type = field.type;
-    control.dataset.variableName = field.name;
-    control.required = field.required;
-    if (field.placeholder && control.tagName !== 'SELECT') control.placeholder = field.placeholder;
-    if (field.type === 'select') {
-      const empty = createUiControlElement(document, 'option');
-      empty.value = '';
-      empty.textContent = translate('選択してください');
-      control.append(empty);
-      for (const value of field.options) {
-        const option = createUiControlElement(document, 'option');
-        option.value = value;
-        option.textContent = value;
-        control.append(option);
-      }
-    } else if (field.type === 'checkbox') {
-      control.checked = field.default === true;
-    } else {
-      if (field.minimum !== null) control.min = String(field.minimum);
-      if (field.maximum !== null) control.max = String(field.maximum);
-      if (field.step !== null) control.step = String(field.step);
-      if (field.default !== '' && field.default !== null) control.value = String(field.default);
-    }
-    label.textContent = field.label;
-    label.append(control);
-    quickRequestVariableFields.append(label);
-  }
+  renderReactElements(quickRequestVariableFields, [reactRuntime.createElement(reactRuntime.QuickRequestVariableFields, {
+    key: ++quickRequestVariableRevision, fields: pendingQuickRequest?.fields ?? [], translate,
+  })]);
 }
 
 async function insertQuickRequest(template, values, expectedSelectionRevision = sessionSelectionRevision, expectedSelection = selectedSession) {
@@ -2510,17 +2635,8 @@ conversationRequest.addEventListener('keydown', (event) => {
   const templates = quickRequestCatalogs.get(selectedSession.projectName) ?? [];
   if (templates.length === 0) return;
   event.preventDefault();
-  quickRequestPicker.replaceChildren();
-  const placeholder = createUiControlElement(document, 'option');
-  placeholder.value = '';
-  placeholder.textContent = translate('クイックリクエストを選択');
-  quickRequestPicker.append(placeholder);
-  for (const template of templates) {
-    const option = createUiControlElement(document, 'option');
-    option.value = template.id;
-    option.textContent = template.name;
-    quickRequestPicker.append(option);
-  }
+  reactOptions.update(quickRequestPicker, [{ value: '', label: translate('クイックリクエストを選択') },
+    ...templates.map((template) => ({ value: template.id, label: template.name }))]);
   quickRequestPicker.hidden = false;
   quickRequestPicker.value = '';
   quickRequestPicker.focus();
@@ -2587,16 +2703,14 @@ quickRequestVariablesForm.addEventListener('submit', async (event) => {
   }
 });
 
-function createRefinementTemplateOption(label, value) {
-  const option = createUiControlElement(document, 'option');
-  option.textContent = label;
-  option.value = value;
-  return option;
+function renderRefinementTemplateOptions() {
+  reactOptions.update(responseRefinementTemplate, [{ value: '', label: translate('独自の指示') },
+    ...refinementTemplates.map((template) => ({ value: template.id, label: template.name }))]);
 }
 
 function resetResponseRefinementDialog() {
   refinementTemplates = [];
-  responseRefinementTemplate.replaceChildren(createRefinementTemplateOption(translate('独自の指示'), ''));
+  renderRefinementTemplateOptions();
   responseRefinementInstruction.value = '';
   responseRefinementText.value = '';
   responseRefinementPreview.hidden = true;
@@ -2617,7 +2731,7 @@ async function loadResponseRefinementTemplates(pending) {
     const templates = await window.ataraxia.responseRefinements.get(pending.source.projectName);
     if (pendingResponseRefinement !== pending) return;
     refinementTemplates = templates;
-    for (const template of templates) responseRefinementTemplate.append(createRefinementTemplateOption(template.name, template.id));
+    renderRefinementTemplateOptions();
   } catch {
     if (pendingResponseRefinement === pending) responseRefinementStatus.textContent = translate('改訂テンプレートを読み込めませんでした。');
   }
@@ -2694,22 +2808,16 @@ async function openModelComparison(button) {
   const entry = currentConversation.entries[entryIndex];
   const candidate = entry?.response_candidates?.find((item) => item.id === entry.active_candidate_id);
   if (!selectedSession || entry?.turn_status !== 'completed' || !candidate?.response_text?.trim()) return;
-  modelComparisonProfiles.replaceChildren();
+  renderReactElements(modelComparisonProfiles, []);
   modelComparisonStatus.textContent = '';
   try {
     const settings = await window.ataraxia.models.getSettings();
     if (!isCurrent()) return;
-    for (const profile of settings.connection_profiles ?? []) {
-      const label = createUiControlElement(document, 'label');
-      const checkbox = createUiControlElement(document, 'input');
-      checkbox.type = 'checkbox';
-      checkbox.value = profile.id;
-      checkbox.dataset.modelComparisonProfileId = profile.id;
-      const text = document.createElement('span');
-      text.textContent = formatUi`${profile.name} · ${profile.protocol} · ${profile.host}:${profile.port}${profile.model_id ? ` · ${profile.model_id}` : ''}`;
-      label.append(checkbox, text);
-      modelComparisonProfiles.append(label);
-    }
+    const rows = (settings.connection_profiles ?? []).map((profile) => ({
+      id: profile.id, attributes: { 'data-model-comparison-profile-id': profile.id },
+      description: formatUi`${profile.name} · ${profile.protocol} · ${profile.host}:${profile.port}${profile.model_id ? ` · ${profile.model_id}` : ''}`,
+    }));
+    renderReactElements(modelComparisonProfiles, [reactRuntime.createElement(reactRuntime.CheckboxRows, { rows })]);
     modelComparisonProfiles.addEventListener('change', updateModelComparisonSelection);
     pendingModelComparison = { projectName: selection.projectName, sessionId: selection.id,
       entryIndex, requestId: entry.entry_id, requestText: entry.body, sourceCandidateId: candidate.id, origin: button };
@@ -2874,6 +2982,25 @@ async function readWorkspaceArtifact(button) {
 }
 
 workspaceArtifactPreviewList.addEventListener('click', async (event) => {
+  const control = event.target.closest('button[data-workspace-action]');
+  const pending = pendingWorkspaceArtifactPreview;
+  if (control && pending && isSelectedSession(pending.session)) {
+    control.disabled = true;
+    const status = message => {
+      if (pendingWorkspaceArtifactPreview === pending && workspaceArtifactPreviewDialog.open) {
+        workspaceArtifactPreviewStatus.textContent = message;
+      }
+    };
+    status('');
+    try {
+      const action = await window.ataraxia.conversation.accessWorkspaceArtifact(pending.session.projectName,
+        pending.session.id, pending.entryIndex, pending.candidateId, control.dataset.file, control.dataset.workspaceAction);
+      status(formatUiTranslation(localeData.targetLocale, action === 'open' ? 'gui_workspace_file_opened' : 'gui_workspace_file_revealed'));
+    } catch {
+      status(translate('開けませんでした。ファイルの変更・削除やアプリの関連付けを確認してください。'));
+    } finally { control.disabled = false; }
+    return;
+  }
   const button = event.target.closest('button[data-read-workspace-artifact-path]');
   if (button) await readWorkspaceArtifact(button);
 });
@@ -2888,12 +3015,9 @@ function openSavedResponseComparison(index, returnFocus) {
   const comparison = getSavedResponseComparison(currentConversation, index);
   if (!selectedSession || !comparison) return;
   pendingSavedResponseComparison = { comparison, session: { ...selectedSession }, returnFocus };
-  savedResponseChoice.replaceChildren(...comparison.alternatives.map((candidate, index) => {
-    const option = createUiControlElement(document, 'option');
-    option.value = candidate.id;
-    option.textContent = [String(index + 1), candidate.text.replace(/\s+/gu, ' ').slice(0, 80)].join(' · ');
-    return option;
-  }));
+  reactOptions.update(savedResponseChoice, comparison.alternatives.map((candidate, index) => ({
+    value: candidate.id, label: [String(index + 1), candidate.text.replace(/\s+/gu, ' ').slice(0, 80)].join(' · '),
+  })));
   document.querySelector('#saved-response-active').textContent = comparison.active.text;
   savedResponseStatus.textContent = '';
   const update = () => {
@@ -2903,7 +3027,7 @@ function openSavedResponseComparison(index, returnFocus) {
   };
   savedResponseChoice.onchange = update;
   update();
-  document.querySelectorAll('[data-conversation-entry-context-menu="true"]').forEach((menu) => menu.remove());
+  closeConversationMenus();
   savedResponseDialog.showModal();
   document.querySelector('#saved-response-cancel').focus();
 }
@@ -3073,7 +3197,7 @@ conversationList.addEventListener('click', async (event) => {
     previewArtifactsButton.disabled = true;
     pendingWorkspaceArtifactPreview = { session, entryIndex, candidateId };
     workspaceArtifactPreviewFocusTarget = previewArtifactsButton;
-    workspaceArtifactPreviewList.replaceChildren();
+    renderReactElements(workspaceArtifactPreviewList, []);
     workspaceArtifactPreviewContent.hidden = true;
     workspaceArtifactPreviewText.textContent = '';
     workspaceArtifactPreviewStatus.textContent = '';
@@ -3082,25 +3206,11 @@ conversationList.addEventListener('click', async (event) => {
         session.projectName, session.id, entryIndex, candidateId);
       if (selectedSession?.projectName !== session.projectName || selectedSession.id !== session.id
           || currentConversation?.entries?.[entryIndex]?.response_candidates?.every((candidate) => candidate.id !== candidateId)) return;
-      for (const item of items) {
-        const row = document.createElement('li');
-        const name = document.createElement('span');
-        name.textContent = item.relative_path;
-        row.append(name);
-        if (item.previewable) {
-          const open = createUiControlElement(document, 'button');
-          open.type = 'button';
-          open.dataset.readWorkspaceArtifactPath = item.relative_path;
-          open.textContent = translate('成果物を読み取り専用で開く');
-          row.append(open);
-        } else {
-          const unavailable = document.createElement('span');
-          unavailable.textContent = translate(item.unavailable_reason === 'too_large'
-            ? 'サイズ上限を超えています。' : '対応していないファイル形式です。');
-          row.append(unavailable);
-        }
-        workspaceArtifactPreviewList.append(row);
-      }
+      renderReactElements(workspaceArtifactPreviewList, reactRuntime.createArtifactRows(items, {
+        openLabel: translate('成果物を読み取り専用で開く'),
+        revealLabel: translate('エクスプローラーで表示'), launchLabel: translate('既定のアプリで開く'),
+        unavailableLabel: (reason) => translate(reason === 'too_large' ? 'サイズ上限を超えています。' : '対応していないファイル形式です。'),
+      }));
       if (items.length === 0) workspaceArtifactPreviewStatus.textContent = translate('プレビュー可能なテキスト成果物がありません。');
       workspaceArtifactPreviewDialog.showModal();
     } catch {
@@ -3149,7 +3259,7 @@ conversationList.addEventListener('click', async (event) => {
   if (selectionButton && selectedSession) {
     const session = { ...selectedSession };
     const entryIndex = Number(selectionButton.dataset.selectCandidateEntryIndex);
-    selectionButton.closest('[data-conversation-entry-context-menu="true"]')?.remove();
+    removeConversationMenu(selectionButton.closest('[data-conversation-entry-context-menu="true"]'));
     selectionButton.disabled = true;
     try {
       await selectConversationCandidate(session, entryIndex, selectionButton.dataset.selectCandidateRequestId,
@@ -3268,154 +3378,173 @@ conversationList.addEventListener('click', async (event) => {
   }
 });
 
+function removeConversationMenu(menu) {
+  if (!menu) return;
+  disposeReactLists((root) => root === menu);
+  menu.remove();
+}
+function closeConversationMenus() {
+  document.querySelectorAll('[data-conversation-entry-context-menu="true"]').forEach(removeConversationMenu);
+}
+
 function openConversationEntryContextMenu(event, item) {
   const entryKind = item?.dataset.entryKind;
   if (!item || !['user_query', 'assistant_report'].includes(entryKind)) return false;
   event.preventDefault();
-  document.querySelectorAll('[data-conversation-entry-context-menu="true"]').forEach((menu) => menu.remove());
+  closeConversationMenus();
   const index = Number(item.dataset.entryIndex);
-  const toggle = item.querySelector(`button[data-set-context-visibility-index="${index}"]`);
+  const toggle = item.querySelector('button[data-set-context-visibility-index="' + index + '"]');
   if (!toggle) return false;
   const menu = document.createElement('div');
   menu.dataset.conversationEntryContextMenu = 'true';
   menu.className = 'conversation-entry-context-menu';
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', translate('会話項目の操作'));
+  const actions = [];
+  let recoveryCheck;
+  let recoverySession;
+  const add = (id, label, attributes = {}, run, icon, disabled = false) =>
+    actions.push({ id, label, attributes, run, icon, disabled });
   const entry = currentConversation?.entries?.[index];
   if (selectedSession && getSavedResponseComparison(currentConversation, index)) {
-    const compare = createUiControlElement(document, 'button');
-    compare.type = 'button';
-    compare.setAttribute('role', 'menuitem');
-    compare.dataset.icon = 'dialog-text';
-    compare.dataset.compareSavedResponses = 'true';
-    compare.textContent = translate('保存済み回答を比較');
-    compare.addEventListener('click', () => openSavedResponseComparison(index, item));
-    menu.append(compare);
+    add('compare', translate('保存済み回答を比較'), { 'data-compare-saved-responses': 'true' },
+      () => openSavedResponseComparison(index, item), 'dialog-text');
   }
   if (entryKind === 'assistant_report' && entry?.imported === true && Array.isArray(entry.response_candidates)) {
     for (const [candidateIndex, candidate] of entry.response_candidates.entries()) {
       if (typeof candidate.response_text !== 'string' || !candidate.response_text.trim()) continue;
-      const choice = createUiControlElement(document, 'button');
-      choice.type = 'button';
-      choice.setAttribute('role', 'menuitem');
-      choice.dataset.selectCandidateRequestId = entry.entry_id;
-      choice.dataset.selectCandidateId = candidate.id;
-      choice.dataset.selectCandidateEntryIndex = String(index);
-      choice.disabled = candidate.id === entry.active_candidate_id;
-      choice.setAttribute('aria-pressed', String(choice.disabled));
+      const selected = candidate.id === entry.active_candidate_id;
       const preview = candidate.response_text.replace(/\s+/gu, ' ').trim().slice(0, 80);
-      choice.textContent = (choice.disabled ? translate('選択中の回答') : translate('この回答を選択'))
-        + ' ' + (candidateIndex + 1) + ' · ' + preview;
-      menu.append(choice);
+      const label = translate(selected ? '選択中の回答' : 'この回答を選択') + ' ' + (candidateIndex + 1) + ' · ' + preview;
+      add('candidate-' + candidate.id, label, { 'data-select-candidate-request-id': entry.entry_id,
+        'data-select-candidate-id': candidate.id, 'data-select-candidate-entry-index': String(index),
+        'aria-pressed': String(selected) }, undefined, undefined, selected);
     }
   }
   if (entryKind === 'user_query' && !currentConversation?.import_metadata && selectedSession) {
-    const editQuery = createUiControlElement(document, 'button');
-    editQuery.type = 'button';
-    editQuery.setAttribute('role', 'menuitem');
-    editQuery.dataset.icon = 'edit-last';
-    editQuery.dataset.editConversationQuery = 'true';
-    editQuery.textContent = translate('ユーザークエリを編集');
-    editQuery.addEventListener('click', () => openConversationUserQueryEditor(item, index, item.dataset.tokenCountBody ?? '', editQuery));
-    menu.append(editQuery);
-    const entry = currentConversation.entries[index];
+    add('edit', translate('ユーザークエリを編集'), { 'data-edit-conversation-query': 'true' },
+      (button) => openConversationUserQueryEditor(item, index, item.dataset.tokenCountBody ?? '', button), 'edit-last');
     const latestQueryIndex = currentConversation.entries.findLastIndex((candidate) => candidate?.kind === 'user_query');
     if (index === latestQueryIndex && ['failed', 'stopped', 'interrupted'].includes(entry.turn_status)) {
-      const retry = createUiControlElement(document, 'button');
-      retry.type = 'button';
-      retry.setAttribute('role', 'menuitem');
-      retry.dataset.icon = 'refresh';
-      retry.dataset.retryConversationQuery = 'true';
-      retry.textContent = translate('最新の依頼を再試行');
-      retry.addEventListener('click', () => {
+      recoverySession = { ...selectedSession };
+      recoveryCheck = () => window.ataraxia.conversation.getRecoveryAvailability(
+        recoverySession.projectName, recoverySession.id, entry.entry_id, index);
+      add('retry', translate('最新の依頼を再試行'), { 'data-retry-conversation-query': 'true' }, (button) => {
         if (!isSelectedSession(selectedSession) || isSessionWorkflowActive(selectedSession.projectName, selectedSession.id)) return;
-        retry.closest('[data-conversation-entry-context-menu="true"]')?.remove();
+        removeConversationMenu(button.closest('[data-conversation-entry-context-menu="true"]'));
         pendingConversationRetry = { entryIndex: index, requestId: entry.entry_id, expectedBody: entry.body,
           draft: conversationRequest.value, session: { projectName: selectedSession.projectName, id: selectedSession.id } };
         conversationRequest.value = entry.body;
         conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
         conversationForm.requestSubmit();
-      });
-      menu.append(retry);
+      }, 'refresh', true);
     }
     const lastEntry = currentConversation.entries.at(-1);
     if (index === latestQueryIndex && lastEntry?.kind === 'assistant_report'
         && (lastEntry.parent_entry_id === entry.entry_id || !lastEntry.parent_entry_id)
         && (entry.turn_status === 'completed' || entry.turn_status === undefined)) {
-      const regenerate = createUiControlElement(document, 'button');
-      regenerate.type = 'button';
-      regenerate.setAttribute('role', 'menuitem');
-      regenerate.dataset.icon = 'refresh';
-      regenerate.textContent = formatUiTranslation(localeData.targetLocale, 'gui_regenerate_latest_request');
-      regenerate.addEventListener('click', () => {
+      add('regenerate', formatUiTranslation(localeData.targetLocale, 'gui_regenerate_latest_request'), {}, (button) => {
         if (!isSelectedSession(selectedSession) || isSessionWorkflowActive(selectedSession.projectName, selectedSession.id)) return;
-        regenerate.closest('[data-conversation-entry-context-menu="true"]')?.remove();
+        removeConversationMenu(button.closest('[data-conversation-entry-context-menu="true"]'));
         pendingConversationRegeneration = { entryIndex: index, requestId: entry.entry_id ?? null,
           expectedBody: entry.body, draft: conversationRequest.value,
           session: { projectName: selectedSession.projectName, id: selectedSession.id } };
         conversationRequest.value = entry.body;
         conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
         conversationForm.requestSubmit();
-      });
-      menu.append(regenerate);
+      }, 'refresh');
     }
   }
-  const action = createUiControlElement(document, 'button');
-  action.type = 'button';
-  action.setAttribute('role', 'menuitem');
-  for (const [name, value] of Object.entries(toggle.dataset)) action.dataset[name] = value;
-  action.setAttribute('aria-pressed', toggle.getAttribute('aria-pressed'));
-  action.textContent = toggle.textContent;
-  menu.append(action);
+  add('visibility', toggle.textContent, { ...reactRuntime.datasetAttributes(toggle.dataset),
+    'aria-pressed': toggle.getAttribute('aria-pressed') });
   const tokenSource = event.target.closest('[data-token-count-body]') ?? item;
   const tokenBody = tokenSource.dataset.tokenCountBody;
   const sourceKind = tokenSource.dataset.tokenCountSourceKind;
   if (typeof tokenBody === 'string' && typeof sourceKind === 'string') {
-    const count = createUiControlElement(document, 'button');
-    count.type = 'button';
-    count.setAttribute('role', 'menuitem');
-    count.dataset.countConversationBodyTokens = 'true';
-    count.dataset.tokenCountSourceKind = sourceKind;
-    count.textContent = translate('本文のトークン数を計測');
-    count.addEventListener('click', () => { void countConversationBodyTokens(count, tokenBody, sourceKind); });
-    menu.append(count);
+    add('count', translate('本文のトークン数を計測'), { 'data-count-conversation-body-tokens': 'true',
+      'data-token-count-source-kind': sourceKind }, (button) => { void countConversationBodyTokens(button, tokenBody, sourceKind); });
   }
+  const renderMenu = (status) => renderReactElements(menu, [reactRuntime.createElement(reactRuntime.ConversationMenuItems, { actions, status })]);
+  renderMenu(recoveryCheck ? translate('復旧条件を確認しています。') : undefined);
   item.append(menu);
+  if (recoveryCheck) {
+    void recoveryCheck().then((availability) => {
+      if (!menu.isConnected) return;
+      const labels = { ready: '基準状態が一致しています。再試行できます。', busy: '実行中のため再試行できません。',
+        stale: '依頼が変更されたため再試行できません。', snapshot_missing: '基準状態がないため再試行できません。依頼を編集できます。',
+        workspace_changed: '作業状態が変わったため再試行できません。依頼を編集できます。',
+        termination_unconfirmed: 'プロセス終了を確認できないため再試行できません。', unavailable: '復旧条件を確認できませんでした。' };
+      const reasons = { execution: '実行処理の失敗', validation: '検証の失敗', permission: '権限の拒否',
+        termination: 'プロセス終了の未確認', preparation: '準備または保存の失敗', cancelled: '実行の停止' };
+      const retry = actions.find((action) => action.id === 'retry');
+      if (retry) retry.disabled = availability?.canRetry !== true;
+      const reason = reasons[availability?.failureCategory];
+      const evidence = availability?.evidence;
+      const pendingReview = projectWorkspaceChangeReview(evidence?.change_review);
+      if (pendingReview) {
+        add('change-review', translate('変更確認'), { 'data-open-change-review': 'true' }, () => {
+          if (!isSelectedSession(recoverySession)) return;
+          removeConversationMenu(menu);
+          openPendingWorkspaceChangeReview(pendingReview, toggle, evidence.review_expires_at);
+        }, 'dialog-text');
+      }
+      if (evidence?.approval_command_id) {
+        add('command-approvals', translate('このセッションのコマンド承認'), { 'data-open-command-approvals': 'true' }, () => {
+          if (!isSelectedSession(recoverySession)) return;
+          removeConversationMenu(menu);
+          void openCommandApprovals(recoverySession, toggle, evidence.approval_command_id, { requestId: entry.entry_id, requestIndex: index });
+        }, 'checkbox-checked');
+      }
+      const evidenceText = evidence ? [
+        translate('実行中の確定変更の記録') + ' ' + (evidence.operations.length + evidence.omitted),
+        translate(evidence.verification === 'verified' ? '記録上の検証完了' : '検証は未確認'),
+        ...(evidence.approval_command_id ? [translate('コマンド承認が必要です。') + ' ' + evidence.approval_command_id] : []),
+        translate('現在の作業状態は別途確認してください。'),
+      ].join(' / ') : '';
+      renderMenu((reason ? translate(reason) + ' / ' : '') + translate(labels[availability?.reason] ?? labels.unavailable)
+        + (evidenceText ? ' / ' + evidenceText : ''));
+    }, () => { if (menu.isConnected) renderMenu(translate('復旧条件を確認できませんでした。')); });
+  }
   const itemRect = item.getBoundingClientRect();
   const x = Number.isFinite(event.clientX) && event.clientX > 0 ? event.clientX - itemRect.left : 12;
   const y = Number.isFinite(event.clientY) && event.clientY > 0 ? event.clientY - itemRect.top : 12;
-  menu.style.left = `${Math.max(0, Math.min(x, Math.max(0, item.clientWidth - menu.offsetWidth)))}px`;
-  menu.style.top = `${Math.max(0, Math.min(y, Math.max(0, item.clientHeight - menu.offsetHeight)))}px`;
-  action.focus();
+  menu.style.left = Math.max(0, Math.min(x, Math.max(0, item.clientWidth - menu.offsetWidth))) + 'px';
+  menu.style.top = Math.max(0, Math.min(y, Math.max(0, item.clientHeight - menu.offsetHeight))) + 'px';
+  menu.querySelector('[data-set-context-visibility-index]')?.focus();
   return true;
+}
+
+function openPendingWorkspaceChangeReview(review, returnFocus, expiresAt) {
+  const dialog = createUiDialog(document);
+  dialog.classList.add('confirmation-dialog', 'pending-workspace-change-review');
+  const titleId = 'pending-change-review-' + window.crypto.randomUUID();
+  dialog.setAttribute('aria-labelledby', titleId);
+  renderReactElements(dialog, [reactRuntime.createElement(reactRuntime.PendingWorkspaceChangeReview, {
+    review, titleId, translate, expiresAt, locale: localeData.language, close: () => dialog.close(),
+  })]);
+  const close = dialog.querySelector('button');
+  dialogLayer.append(dialog);
+  dialog.addEventListener('close', () => { removeReactDialog(dialog); returnFocus?.focus(); }, { once: true });
+  dialog.showModal();
+  close.focus();
 }
 
 function confirmConversationDeletion() {
   return new Promise((resolve) => {
-    const dialog = createUiControlElement(document, 'dialog');
+    const dialog = createUiDialog(document);
     dialog.classList.add('confirmation-dialog');
-    const title = document.createElement('h2');
-    title.id = `conversation-delete-${window.crypto.randomUUID()}`;
-    title.textContent = translate('会話を削除');
-    dialog.setAttribute('aria-labelledby', title.id);
-    const warning = document.createElement('p');
-    warning.textContent = translate('このメッセージ以降の会話がすべて削除されます。削除しますか？');
-    const actions = document.createElement('div');
-    actions.className = 'conversation-query-edit-actions';
-    const cancel = createUiControlElement(document, 'button');
-    cancel.type = 'button';
-    cancel.dataset.icon = 'dialog-close';
-    cancel.textContent = translate('キャンセル');
-    const remove = createUiControlElement(document, 'button');
-    remove.type = 'button';
-    remove.dataset.icon = 'trash';
-    remove.textContent = translate('削除する');
+    const titleId = 'conversation-delete-' + window.crypto.randomUUID();
+    dialog.setAttribute('aria-labelledby', titleId);
+    renderReactElements(dialog, [reactRuntime.createElement(reactRuntime.ConversationDeleteFields, {
+      titleId, title: translate('会話を削除'), warning: translate('このメッセージ以降の会話がすべて削除されます。削除しますか？'),
+      cancel: translate('キャンセル'), remove: translate('削除する'),
+    })]);
+    const cancel = dialog.querySelector('[data-icon=dialog-close]');
+    const remove = dialog.querySelector('[data-icon=trash]');
     cancel.addEventListener('click', () => dialog.close('cancel'));
     remove.addEventListener('click', () => dialog.close('delete'));
-    actions.append(cancel, remove);
-    dialog.append(title, warning, actions);
     dialogLayer.append(dialog);
-    dialog.addEventListener('close', () => { const confirmed = dialog.returnValue === 'delete'; dialog.remove(); resolve(confirmed); }, { once: true });
+    dialog.addEventListener('close', () => { const confirmed = dialog.returnValue === 'delete'; removeReactDialog(dialog); resolve(confirmed); }, { once: true });
     dialog.showModal();
     cancel.focus();
   });
@@ -3426,39 +3555,25 @@ function openConversationUserQueryEditor(item, entryIndex, expectedBody, returnF
   if (!session || !Number.isSafeInteger(entryIndex) || !currentConversation
       || currentConversation.entries?.[entryIndex]?.kind !== kind
       || currentConversation.entries[entryIndex].body !== expectedBody) return;
-  document.querySelectorAll('.conversation-query-edit-dialog').forEach((dialog) => dialog.remove());
-  document.querySelectorAll('[data-conversation-entry-context-menu="true"]').forEach((menu) => menu.remove());
-  const dialog = createUiControlElement(document, 'dialog');
+  document.querySelectorAll('.conversation-query-edit-dialog').forEach(removeReactDialog);
+  closeConversationMenus();
+  const dialog = createUiDialog(document);
   dialog.classList.add('conversation-query-edit-dialog');
-  const title = document.createElement('h2');
-  title.id = `conversation-query-edit-title-${window.crypto.randomUUID()}`;
-  title.textContent = translate(kind === 'user_query' ? 'ユーザークエリを編集' : '回答を編集');
-  dialog.setAttribute('aria-labelledby', title.id);
-  const description = document.createElement('p');
-  description.textContent = translate('修正した内容を保存します。既存の回答履歴は変更されません。');
-  const editor = createUiControlElement(document, 'textarea');
-  editor.value = expectedBody;
-  editor.rows = 8;
-  editor.setAttribute('aria-label', title.textContent);
-  const status = document.createElement('p');
-  status.setAttribute('role', 'status');
-  status.setAttribute('aria-live', 'polite');
-  const actions = document.createElement('div');
-  actions.className = 'conversation-query-edit-actions';
-  const save = createUiControlElement(document, 'button');
-  save.type = 'button';
-  save.dataset.icon = 'save';
-  save.textContent = translate('変更を保存');
-  const cancel = createUiControlElement(document, 'button');
-  cancel.type = 'button';
-  cancel.dataset.icon = 'dialog-close';
-  cancel.textContent = translate('キャンセル');
-  actions.append(save, cancel);
-  dialog.append(title, description, editor, status, actions);
+  const titleId = 'conversation-query-edit-title-' + window.crypto.randomUUID();
+  const title = translate(kind === 'user_query' ? 'ユーザークエリを編集' : '回答を編集');
+  dialog.setAttribute('aria-labelledby', titleId);
+  renderReactElements(dialog, [reactRuntime.createElement(reactRuntime.ConversationEditFields, {
+    titleId, title, description: translate('修正した内容を保存します。既存の回答履歴は変更されません。'),
+    body: expectedBody, save: translate('変更を保存'), cancel: translate('キャンセル'),
+  })]);
+  const editor = dialog.querySelector('textarea');
+  const status = dialog.querySelector('[role=status]');
+  const save = dialog.querySelector('[data-icon=save]');
+  const cancel = dialog.querySelector('[data-icon=dialog-close]');
   dialogLayer.append(dialog);
   const selectionRevision = sessionSelectionRevision;
   dialog.addEventListener('close', () => {
-    dialog.remove();
+    removeReactDialog(dialog);
     const refreshedItem = conversationList.querySelector(`li[data-entry-index="${entryIndex}"]`);
     const focusTarget = returnFocus?.isConnected ? returnFocus : item.isConnected ? item : refreshedItem;
     focusTarget?.focus();
@@ -3506,7 +3621,7 @@ async function countConversationBodyTokens(button, text, sourceKind) {
   button.disabled = true;
   const menu = button.closest('[data-conversation-entry-context-menu="true"]');
   const menuOwner = menu?.parentElement;
-  menu?.remove();
+  removeConversationMenu(menu);
   menuOwner?.focus();
   const session = selectedSession ? { id: selectedSession.id, projectName: selectedSession.projectName } : undefined;
   const selectionRevision = sessionSelectionRevision;
@@ -3543,7 +3658,7 @@ conversationList.addEventListener('keydown', (event) => {
     const menu = event.target.closest('[data-conversation-entry-context-menu="true"]');
     if (menu) {
       const item = menu.parentElement;
-      menu.remove();
+      removeConversationMenu(menu);
       item?.focus();
       event.preventDefault();
     }
@@ -3552,7 +3667,7 @@ conversationList.addEventListener('keydown', (event) => {
 
 document.addEventListener('click', (event) => {
   if (event.target.closest('[data-conversation-entry-context-menu="true"]')) return;
-  document.querySelectorAll('[data-conversation-entry-context-menu="true"]').forEach((menu) => menu.remove());
+  closeConversationMenus();
 });
 
 document.addEventListener('selectionchange', () => {
@@ -3638,15 +3753,7 @@ async function closeMessageTranslation() {
 }
 
 function renderTemporaryChatMessages(state) {
-  temporaryChatMessages.replaceChildren();
-  for (const message of state.messages) {
-    const item = document.createElement('li');
-    item.dataset.entryKind = message.role === 'user' ? 'user_query' : 'assistant_report';
-    const body = document.createElement('p');
-    body.textContent = message.content;
-    item.append(body);
-    temporaryChatMessages.append(item);
-  }
+  renderReactElements(temporaryChatMessages, reactRuntime.createTemporaryMessageRows(state.messages));
 }
 
 function openTemporaryChat(mode, state = createTemporaryChatState(), returnFocusTarget = document.activeElement) {
@@ -3680,7 +3787,7 @@ async function closeTemporaryChat() {
   temporaryChatRequest.value = '';
   temporaryChatRequest.disabled = false;
   temporaryChatSend.disabled = false;
-  temporaryChatMessages.replaceChildren();
+  renderReactElements(temporaryChatMessages, []);
   temporaryChatStatus.textContent = '';
   if (pending?.operationId) {
     try { await window.ataraxia.temporaryChat.cancel(pending.operationId); } catch { /* volatile dialog already closed */ }
@@ -3758,6 +3865,11 @@ async function selectSession(projectName, session) {
   const focusOriginKind = focusOrigin?.matches?.('[data-recent-session-select]') ? 'recent'
     : focusOrigin?.matches?.('[data-session-select]') ? 'project' : null;
   const selectionRevision = ++sessionSelectionRevision;
+  if (personalMemoryInsertDialog.open) {
+    personalMemorySearchRevision += 1;
+    personalMemoryInsertTarget = undefined;
+    personalMemoryInsertDialog.close('cancelled');
+  }
   const historyToken = sessionHistoryLoader.begin();
   commandApprovalTarget = { projectName, sessionId: session.id };
   commandApprovalRefreshRevision += 1;
@@ -3818,7 +3930,7 @@ async function selectSession(projectName, session) {
   selectedSession = { projectName, id: session.id, title: session.title };
   syncFirstUseGuide();
   void refreshConversationRoleplayIcons(projectName, session.id);
-  selectedSessionStatus.textContent = formatUi`${projectName} / ${session.title}`;
+  selectedSessionView.update(formatUi`${projectName} / ${session.title}`);
   conversationSessionControls.hidden = false;
   showCommandApprovalLoading();
   const sessionIsRunning = isSessionWorkflowActive(projectName, session.id);
@@ -3907,8 +4019,14 @@ async function refreshSessionBranchMapAvailability(projectName, sessionId, selec
 }
 
 function renderSessionBranchMap(navigation) {
-  renderSessionBranchMapList({ document, list: sessionBranchMapList, navigation,
-    branchLabel: translate('会話の分岐'), currentLabel: (title) => formatUi`現在のセッション: ${title}` });
+  renderReactElements(sessionBranchMapList, [reactRuntime.createSessionBranchMap({ key: navigation.current_id, navigation,
+    branchLabel: translate('会話の分岐'), currentLabel: (title) => formatUi`現在のセッション: ${title}`,
+    onChoice(id) {
+      if (!pendingSessionBranchMap) return;
+      pendingSessionBranchMap.selectedSessionId = id;
+      sessionBranchMapSelect.disabled = id === pendingSessionBranchMap.currentSessionId;
+    },
+  })]);
   sessionBranchMapSelect.disabled = true;
 }
 
@@ -3935,22 +4053,11 @@ if (sessionBranchMapOpen) sessionBranchMapOpen.addEventListener('click', async (
   }
 });
 
-sessionBranchMapList.addEventListener('click', (event) => {
-  const choice = event.target.closest('button[data-session-branch-choice]');
-  if (!choice || !pendingSessionBranchMap) return;
-  pendingSessionBranchMap.selectedSessionId = choice.dataset.sessionBranchChoice;
-  for (const button of sessionBranchMapList.querySelectorAll('[data-session-branch-choice]')) {
-    const selected = button === choice;
-    button.setAttribute('aria-pressed', String(selected));
-  }
-  sessionBranchMapSelect.disabled = pendingSessionBranchMap.selectedSessionId === pendingSessionBranchMap.currentSessionId;
-});
-
 function closeSessionBranchMap(reason) {
   const trigger = pendingSessionBranchMap?.trigger;
   if (sessionBranchMapDialog.open) sessionBranchMapDialog.close(reason);
   pendingSessionBranchMap = undefined;
-  sessionBranchMapList.replaceChildren();
+  renderReactElements(sessionBranchMapList, []);
   if (trigger?.isConnected && !trigger.disabled && !trigger.hidden) trigger.focus();
 }
 sessionBranchMapCancel.addEventListener('click', () => closeSessionBranchMap('cancelled'));
@@ -3990,7 +4097,7 @@ async function createProjectSession(projectName, trigger) {
     }
     try {
       const selection = await selectSession(projectName, created);
-      projectStatus.textContent = [translate('セッションを作成しました。'), ...(selection?.warnings ?? [])].join(' ');
+      projectStatus.textContent = [formatUiTranslation(localeData.targetLocale, 'gui_session_create_completed'), ...(selection?.warnings ?? [])].join(' ');
     } catch {
       projectStatus.textContent = translate('セッションは作成されましたが、選択を完了できませんでした。');
     }
@@ -4043,43 +4150,79 @@ document.addEventListener('keydown', (event) => {
   void runWindowShortcut(action);
 });
 
-function renderWorkspaceReferenceAttachments() {
-  workspaceReferenceList.replaceChildren();
-  workspaceReferenceFieldset.hidden = selectedReferenceAttachments.length === 0;
-  for (const attachment of selectedReferenceAttachments) {
-    const item = document.createElement('li');
-    const name = document.createElement('span');
-    name.textContent = attachment.path;
-    const remove = createUiControlElement(document, 'button');
-    remove.type = 'button';
-    remove.dataset.removeReferencePath = attachment.path;
-    remove.classList.add('icon-button');
-    remove.dataset.icon = 'trash';
-    remove.setAttribute('aria-label', formatUi`参考文書を外す: ${attachment.path}`);
-    remove.dataset.tooltip = formatUi`参考文書を外す: ${attachment.path}`;
-    item.append(name, remove);
-    workspaceReferenceList.append(item);
+function renderInputUsage() {
+  const output = document.querySelector('#conversation-input-usage-output');
+  if (!output) return;
+  if (!selectedSession) { output.textContent = ''; delete output.dataset.usageStatus; delete output.dataset.usageRole; return; }
+  const draftBytes = new TextEncoder().encode(conversationRequest.value).byteLength;
+  const mediaBytes = selectedWorkspaceMediaAttachments.reduce((total, item) => total + (item.byte_length ?? 0), 0);
+  const draft = [translate('下書き') + ' ' + draftBytes + ' ' + translate('UTF-8バイト'),
+    translate('下書き概算トークン') + ' ' + estimateDraftTokens(conversationRequest.value),
+    translate('参考文書') + ' ' + selectedReferenceAttachments.length,
+    translate('メディア') + ' ' + selectedWorkspaceMediaAttachments.length + ' (' + mediaBytes + ' B)'];
+  const usage = lastInputUsageBySession.get(sessionKey(selectedSession));
+  output.dataset.usageStatus = usage?.status ?? 'unmeasured';
+  if (usage) output.dataset.usageRole = usage.role;
+  else delete output.dataset.usageRole;
+  if (!usage) draft.push(translate('ロール入力は未計測'));
+  else {
+    const measured = usage.status === 'measured'
+      ? translate('実測') + ' ' + usage.prompt_tokens + ' / ' + usage.context_size
+      : translate(usage.status === 'unavailable' ? '計測失敗' : '未計測');
+    draft.push(translate('直近のロール入力') + ' ' + usage.role + ' · ' + measured);
+    if (usage.response_tokens !== null) draft.push(translate('応答予約') + ' ' + usage.response_tokens);
+    draft.push(translate('文脈圧縮') + ' ' + (usage.compressed === null ? translate('未計測')
+      : translate(usage.compressed ? 'あり' : 'なし')));
+    draft.push(translate('送信時の参考文書') + ' ' + usage.reference_count + ' · '
+      + translate('メディア') + ' ' + usage.media_count + ' (' + usage.media_bytes + ' B)');
   }
+  output.textContent = draft.join(' / ');
+}
+
+function renderDraftInputSources() {
+  renderInputUsage();
+  const sources = selectedSession ? sessionDraftStore.sources(selectedSession.projectName, selectedSession.id) : [];
+  draftInputSourceFieldset.hidden = sources.length === 0;
+  if (!sources.length && !draftInputSourceList.children.length) return;
+  renderReactElements(draftInputSourceList, reactRuntime.createDraftInputSourceRows(sources, {
+    labels: { memory: translate('個人メモリ'), web: translate('Web参考情報'), media: translate('メディア処理結果') },
+    removeLabel: (label) => formatUi`入力源を外す: ${label}`,
+  }));
+}
+
+function recordDraftInputSource(kind, previous, start, insertion) {
+  if (!selectedSession) return;
+  sessionDraftStore.recordSource(selectedSession.projectName, selectedSession.id, previous,
+    conversationRequest.value, kind, start, start + insertion.length);
+  conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+draftInputSourceList.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-remove-draft-source]');
+  if (!button || !selectedSession) return;
+  const next = sessionDraftStore.removeSource(selectedSession.projectName, selectedSession.id,
+    button.dataset.removeDraftSource, conversationRequest.value);
+  if (next === null) { renderDraftInputSources(); return; }
+  conversationRequest.value = next;
+  conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
+  conversationRequest.focus();
+});
+
+function renderWorkspaceReferenceAttachments() {
+  renderInputUsage();
+  workspaceReferenceFieldset.hidden = selectedReferenceAttachments.length === 0;
+  renderReactElements(workspaceReferenceList, reactRuntime.createAttachmentListRows(selectedReferenceAttachments, {
+    kind: 'reference', formatLabel: (path) => formatUi`参考文書を外す: ${path}`,
+  }));
   void refreshReporterContinuationAvailability();
 }
 
 function renderWorkspaceMediaAttachments() {
-  workspaceMediaAttachmentList.replaceChildren();
+  renderInputUsage();
   workspaceMediaAttachmentsFieldset.hidden = selectedWorkspaceMediaAttachments.length === 0;
-  for (const attachment of selectedWorkspaceMediaAttachments) {
-    const item = document.createElement('li');
-    const name = document.createElement('span');
-    name.textContent = attachment.path;
-    const remove = createUiControlElement(document, 'button');
-    remove.type = 'button';
-    remove.dataset.removeWorkspaceMediaPath = attachment.path;
-    remove.classList.add('icon-button');
-    remove.dataset.icon = 'trash';
-    remove.setAttribute('aria-label', formatUi`メディアを外す: ${attachment.path}`);
-    remove.dataset.tooltip = formatUi`メディアを外す: ${attachment.path}`;
-    item.append(name, remove);
-    workspaceMediaAttachmentList.append(item);
-  }
+  renderReactElements(workspaceMediaAttachmentList, reactRuntime.createAttachmentListRows(selectedWorkspaceMediaAttachments, {
+    kind: 'media', formatLabel: (path) => formatUi`メディアを外す: ${path}`,
+  }));
   void refreshReporterContinuationAvailability();
 }
 
@@ -4163,6 +4306,31 @@ workspaceReferenceList.addEventListener('click', (event) => {
   workspaceReferenceStatus.textContent = translate('参考文書を外しました。');
 });
 
+async function openCommandApprovals(session, focusTarget, requestedId, recovery) {
+  if (!session || commandApprovalDialog.open) return;
+  commandApprovalFocusTarget = focusTarget;
+  commandApprovalRecovery = recovery;
+  commandApprovalDialog.showModal();
+  await refreshCommandApprovals(undefined, session);
+  if (commandApprovalDialog.open && requestedId) {
+    const refreshRevision = commandApprovalRefreshRevision;
+    const focusRequested = () => {
+      if (!commandApprovalDialog.open || commandApprovalTarget?.projectName !== session.projectName
+          || commandApprovalTarget?.sessionId !== session.id) return false;
+      const control = [...commandApprovalList.querySelectorAll('[data-command-approval]')]
+        .find((item) => item.value === requestedId && item.dataset.commandApprovalRevision === String(refreshRevision));
+      if (!control || commandApprovalList.disabled) return false;
+      control.focus();
+      return true;
+    };
+    if (!focusRequested()) {
+      const observer = new MutationObserver(() => { if (focusRequested()) observer.disconnect(); });
+      observer.observe(commandApprovalList, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+      commandApprovalDialog.addEventListener('close', () => observer.disconnect(), { once: true });
+    }
+  }
+}
+
 async function refreshCommandApprovals(expectedSelectionRevision = sessionSelectionRevision, targetSession = selectedSession) {
   const session = targetSession;
   commandApprovalTarget = session ? { projectName: session.projectName, sessionId: session.id } : undefined;
@@ -4171,9 +4339,7 @@ async function refreshCommandApprovals(expectedSelectionRevision = sessionSelect
     commandApprovalSave.disabled = true;
     commandApprovalList.setAttribute('aria-busy', 'false');
     commandApprovalStatus.textContent = '';
-    const legend = commandApprovalList.querySelector('legend');
-    if (legend) commandApprovalList.replaceChildren(legend);
-    else commandApprovalList.replaceChildren();
+    renderReactElements(commandApprovalOptions, []);
     return;
   }
   const refreshRevision = ++commandApprovalRefreshRevision;
@@ -4185,20 +4351,12 @@ async function refreshCommandApprovals(expectedSelectionRevision = sessionSelect
   try {
     const current = await window.ataraxia.sessions.getCommandApprovals(session.projectName, session.id);
     if (!isCurrentRequest()) return;
-    const legend = commandApprovalList.querySelector('legend');
-    commandApprovalList.replaceChildren(legend);
-    for (const command of current.commands) {
-      const label = createUiControlElement(document, 'label');
-      const checkbox = createUiControlElement(document, 'input');
-      checkbox.type = 'checkbox';
-      checkbox.value = command.id;
-      checkbox.dataset.commandApproval = '';
-      checkbox.checked = current.approved_ids.includes(command.id);
-      const detail = document.createElement('span');
-      detail.textContent = formatUi`${command.id} · ${command.executable} · ${command.arguments_regex}`;
-      label.append(checkbox, detail);
-      commandApprovalList.append(label);
-    }
+    const rows = current.commands.map((command) => ({
+      id: command.id, attributes: { 'data-command-approval': '', 'data-command-approval-revision': String(refreshRevision) }, checked: current.approved_ids.includes(command.id),
+      description: formatUi`${command.id} · ${command.executable} · ${command.arguments_regex}`,
+    }));
+    commandApprovalList.dataset.approvalRevision = String(refreshRevision);
+    renderReactElements(commandApprovalOptions, [reactRuntime.createElement(reactRuntime.CheckboxRows, { key: refreshRevision, rows })]);
     commandApprovalStatus.textContent = current.approval_stale
       ? translate('コマンド許可規則が変わったため、承認を選び直して保存してください。')
       : current.commands.length ? translate('選択したコマンドだけをこのセッションで実行できます。') : translate('現在、許可されたコマンドはありません。');
@@ -4217,13 +4375,12 @@ async function refreshCommandApprovals(expectedSelectionRevision = sessionSelect
 }
 
 function showCommandApprovalLoading() {
+  delete commandApprovalList.dataset.approvalRevision;
   commandApprovalList.disabled = true;
   commandApprovalSave.disabled = true;
   commandApprovalList.setAttribute('aria-busy', 'true');
   commandApprovalStatus.textContent = translate('コマンド承認を読み込んでいます。');
-  const legend = commandApprovalList.querySelector('legend');
-  if (legend) commandApprovalList.replaceChildren(legend);
-  else commandApprovalList.replaceChildren();
+  renderReactElements(commandApprovalOptions, []);
 }
 
 async function loadCommandPolicy() {
@@ -4273,7 +4430,7 @@ koboldcppBuildDetect.addEventListener('click', async () => {
     const selection = await window.ataraxia.models.selectKoboldCppBuild(koboldcppBuildRequest.value);
     const names = selection.video_controller_names.join('、') || '名称を取得できませんでした';
     const detection = selection.detection_succeeded ? '検出成功' : '情報取得に失敗したため既定fallback';
-    koboldcppBuildStatus.textContent = formatUi`${selection.build}を選択候補にしました（${detection}。${names}）。取得や起動は行っていません。`;
+    koboldcppBuildStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_kobold_build_selected', selection.build, detection, names);
   } catch {
     koboldcppBuildStatus.textContent = translate('ビルド選択を確認できませんでした。選択値を確認してください。');
   } finally { koboldcppBuildDetect.disabled = false; }
@@ -4286,10 +4443,10 @@ koboldcppInstall.addEventListener('click', async () => {
   try {
     const installation = await window.ataraxia.models.installKoboldCpp(koboldcppBuildRequest.value);
     koboldcppBuildStatus.textContent = installation.simulated
-      ? formatUi`合成リリースの資産選択・検証・配置経路を確認しました。実ファイルは取得していません（${installation.assetName}）。`
+      ? formatUiTranslation(localeData.targetLocale, 'gui_kobold_install_simulated', installation.assetName)
       : formatUi`${installation.releaseTag} の ${installation.assetName} をSHA-256検証後に配置しました（${installation.sha256}）。`;
   } catch {
-    koboldcppBuildStatus.textContent = translate('KoboldCppを取得・検証できませんでした。接続、対応OS/CPU、公式リリース資産を確認してください。');
+    koboldcppBuildStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_kobold_install_failed');
   } finally {
     koboldcppInstall.disabled = false;
     koboldcppBuildDetect.disabled = false;
@@ -4411,7 +4568,7 @@ koboldcppOpenLogs.addEventListener('click', async () => {
   try {
     const error = await window.ataraxia.diagnostics.openLogDirectory();
     if (error) throw new Error('LOG_DIRECTORY_OPEN_FAILED');
-    koboldcppLogsStatus.textContent = translate('Ataraxiaログフォルダを開きました。');
+    koboldcppLogsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_log_folder_opened');
   } catch {
     koboldcppLogsStatus.textContent = translate('Ataraxiaログフォルダを開けませんでした。');
   } finally {
@@ -4428,10 +4585,7 @@ void (async () => {
 })().catch(() => { /* 設定読込失敗時は外部プロセスを起動しない。 */ });
 
 function profileOption(profile) {
-      const option = createUiControlElement(document, 'option');
-      option.value = profile.id;
-      option.textContent = formatUi`${profile.name} · ${profile.protocol} · ${profile.host}:${profile.port}`;
-      return option;
+  return { value: profile.id, label: formatUi`${profile.name} · ${profile.protocol} · ${profile.host}:${profile.port}` };
 }
 
 function renderModelSettings(settings, preferredManagerId = modelProfileManageSelect.value) {
@@ -4439,7 +4593,7 @@ function renderModelSettings(settings, preferredManagerId = modelProfileManageSe
     firstUseGuide?.invalidateConnection();
     renderModelDirectories(settings);
     renderModelSelectionStatuses(settings);
-    modelProfileSelect.replaceChildren(...settings.connection_profiles.map(profileOption));
+    reactOptions.update(modelProfileSelect, settings.connection_profiles.map(profileOption));
     modelProfileSelect.value = settings.active_connection_profile_id;
     modelThinkingEnabled.checked = settings.thinking_enabled;
     modelParameterFields.render(settings.request_parameters);
@@ -4447,11 +4601,8 @@ function renderModelSettings(settings, preferredManagerId = modelProfileManageSe
     modelParameterEditor.finishLoad(modelParameterFields.read(),
       modelParameterPresetCatalog.presets.find((preset) => preset.id === modelParameterPresetCatalog.active_preset_id));
     modelRequestParameters.value = JSON.stringify(settings.request_parameters, null, 2);
-    const placeholder = createUiControlElement(document, 'option');
-    placeholder.value = '';
-    placeholder.textContent = translate('profileを選択');
-    modelProfileManageSelect.replaceChildren(placeholder,
-      ...settings.connection_profiles.map(profileOption));
+    reactOptions.update(modelProfileManageSelect, [{ value: '', label: translate('profileを選択') },
+      ...settings.connection_profiles.map(profileOption)]);
     const profileId = settings.connection_profiles.some((profile) => profile.id === preferredManagerId)
       ? preferredManagerId : settings.active_connection_profile_id;
     modelProfileManageSelect.value = profileId;
@@ -4462,17 +4613,11 @@ function renderModelSettings(settings, preferredManagerId = modelProfileManageSe
 
 function renderModelDirectories(settings) {
   for (const control of modelControls) {
-    control.list.replaceChildren();
-    for (const directory of settings[control.directories] ?? []) {
-      const row = document.createElement('li'); row.className = 'model-directory-row';
-      const path = document.createElement('span'); path.className = 'model-directory-path'; path.textContent = directory;
-      const remove = createUiControlElement(document, 'button'); remove.type = 'button';
-      remove.className = 'icon-button ui-button'; remove.dataset.icon = 'remove-directory-reference';
-      const label = translate('探索ディレクトリを除外') + ': ' + directory;
-      remove.setAttribute('aria-label', label); remove.dataset.tooltip = label;
-      remove.addEventListener('click', () => changeModelDirectory(control, directory, remove));
-      row.append(path, remove); control.list.append(row);
-    }
+    renderReactElements(control.list, [reactRuntime.createElement(reactRuntime.ModelDirectoryRows, {
+      directories: settings[control.directories] ?? [],
+      label: (directory) => translate('探索ディレクトリを除外') + ': ' + directory,
+      onRemove: (directory, button) => { void changeModelDirectory(control, directory, button); },
+    })]);
   }
 }
 
@@ -4486,27 +4631,22 @@ async function refreshKoboldCppModelInventory(settings = modelSettingsSnapshot, 
     try {
       const inventory = await window.ataraxia.models.listKoboldCppModelFiles(kind);
       if (modelInventoryRefreshSequence.get(kind) !== sequence) return;
-      const placeholder = createUiControlElement(document, 'option'); placeholder.value = '';
-      placeholder.textContent = kind === 'main' ? translate('生成モデルを選択') : kind === 'transcription' ? translate('音声認識モデルなし') : translate('Embeddingモデルなし');
-      selector.replaceChildren(placeholder);
-      for (const model of inventory) {
-        const option = createUiControlElement(document, 'option'); option.value = model.path;
-        option.textContent = inventory.some((entry) => entry.name === model.name && entry.path !== model.path) ? model.path : model.name;
-        option.dataset.modelName = model.name; selector.append(option);
+      const rows = [{ value: '', label: kind === 'main' ? translate('生成モデルを選択')
+        : kind === 'transcription' ? translate('音声認識モデルなし') : translate('Embeddingモデルなし') },
+      ...inventory.map((model) => ({ value: model.path, modelName: model.name,
+        label: inventory.some((entry) => entry.name === model.name && entry.path !== model.path) ? model.path : model.name }))];
+      const selected = inventory.find((model) => model.path === settings[field] || model.name === settings[field]);
+      if (!selected && settings[field] && kind !== 'main') {
+        rows.push({ value: settings[field], label: translate('設定済み（一覧に未検出）'), disabled: true });
       }
-      const selected = [...selector.options].find((option) => option.value && (option.value === settings[field] || option.dataset.modelName === settings[field]));
-      selector.value = selected?.value ?? '';
+      reactOptions.update(selector, rows);
+      selector.value = selected?.path ?? '';
       if (!selected && settings[field]) {
         const status = { main: koboldCppModelFileCurrent, transcription: koboldCppTranscriptionModelCurrent, embedding: koboldCppEmbeddingModelCurrent }[kind];
         status.textContent = translate('設定済み（一覧に未検出）') + ': ' + settings[field];
         // 「モデルなし」を選んだときに change が発生するよう、未検出の保存値を区別する。
         if (kind !== 'main') {
-          const missing = createUiControlElement(document, 'option');
-          missing.value = settings[field];
-          missing.textContent = translate('設定済み（一覧に未検出）');
-          missing.disabled = true;
-          selector.append(missing);
-          missing.selected = true;
+          selector.value = settings[field];
         }
       }
     } catch {
@@ -4570,12 +4710,8 @@ function updateModelParameterPresetActions(catalog = modelParameterPresetCatalog
 function renderModelParameterPresets(catalog = modelParameterPresetCatalog) {
   const previousSelection = modelParameterPresetSelect.value;
   const activeChanged = catalog.active_preset_id !== renderedModelParameterPresetActiveId;
-  modelParameterPresetSelect.replaceChildren();
-  for (const preset of catalog.presets) {
-    const option = createUiControlElement(document, 'option'); option.value = preset.id;
-    option.textContent = formatUi`${preset.name}${preset.origin === 'user' ? translate('（個人）') : translate('（内蔵）')}`;
-    modelParameterPresetSelect.append(option);
-  }
+  reactOptions.update(modelParameterPresetSelect, catalog.presets.map((preset) => ({ value: preset.id,
+    label: formatUi`${preset.name}${preset.origin === 'user' ? translate('（個人）') : translate('（内蔵）')}` })));
   modelParameterPresetSelect.value = !activeChanged && catalog.presets.some((preset) => preset.id === previousSelection)
     ? previousSelection : catalog.active_preset_id;
   renderedModelParameterPresetActiveId = catalog.active_preset_id;
@@ -4591,7 +4727,7 @@ modelParameterPresetApply.addEventListener('click', async () => {
     modelParameterPresetCatalog = await window.ataraxia.models.selectParameterPreset(modelParameterPresetSelect.value);
     const settings = await window.ataraxia.models.getSettings();
     renderModelSettings(settings); renderModelParameterPresets(modelParameterPresetCatalog);
-    modelSettingsStatus.textContent = translate('共有プリセットを選択しました。次の生成から適用されます。');
+    modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_model_preset_applied');
   } catch { modelSettingsStatus.textContent = translate('プリセットを適用できませんでした。現在のプリセット一覧を再読み込みしてください。'); }
   finally { modelParameterPresetApply.disabled = false; renderModelParameterPresets(); }
 });
@@ -4604,7 +4740,7 @@ modelParameterPresetCreate.addEventListener('click', async () => {
     modelParameterPresetName.value = '';
     renderModelSettings(await window.ataraxia.models.getSettings());
     renderModelParameterPresets(modelParameterPresetCatalog);
-    modelSettingsStatus.textContent = translate('個人プリセットを保存して選択しました。');
+    modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_personal_preset_created');
   } catch { modelSettingsStatus.textContent = translate('個人プリセットを保存できませんでした。名前と生成パラメータを確認してください。'); }
   finally { modelParameterPresetCreate.disabled = false; }
 });
@@ -4618,7 +4754,7 @@ modelParameterPresetSave.addEventListener('click', async () => {
       presetId, values);
     modelParameterEditor.saved(values, readModelParameterValues());
     renderModelParameterPresets(modelParameterPresetCatalog);
-    modelSettingsStatus.textContent = translate('個人プリセットを更新しました。');
+    modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_personal_preset_updated');
   } catch {
     modelParameterEditor.failSave();
     modelSettingsStatus.textContent = translate('個人プリセットを更新できませんでした。生成パラメータを確認してください。');
@@ -4633,7 +4769,7 @@ modelParameterPresetRename.addEventListener('click', async () => {
     modelParameterPresetCatalog = await window.ataraxia.models.renameParameterPreset(selected.id, modelParameterPresetName.value);
     modelParameterPresetName.value = '';
     renderModelParameterPresets(modelParameterPresetCatalog);
-    modelSettingsStatus.textContent = translate('個人プリセット名を変更しました。');
+    modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_personal_preset_renamed');
   } catch { modelSettingsStatus.textContent = translate('個人プリセット名を変更できませんでした。名前を確認してください。'); }
   finally { renderModelParameterPresets(); }
 });
@@ -4668,7 +4804,7 @@ modelParameterPresetDeleteConfirm.addEventListener('click', async () => {
     renderModelParameterPresets(modelParameterPresetCatalog);
     restoreModelParameterPresetSelectionFocus = true;
     modelParameterPresetDeleteDialog.close();
-    modelSettingsStatus.textContent = translate('個人プリセットを削除しました。');
+    modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_personal_preset_deleted');
   } catch { modelParameterPresetDeleteStatus.textContent = translate('個人プリセットを削除できませんでした。'); }
   finally {
     modelParameterPresetDeleteConfirm.disabled = false;
@@ -4683,7 +4819,7 @@ modelParameterPresetImport.addEventListener('click', async () => {
     if (current.active_connection_profile_id !== modelProfileSelect.value
         || current.thinking_enabled !== modelThinkingEnabled.checked
         || JSON.stringify(current.request_parameters) !== JSON.stringify(displayedParameters)) {
-      modelSettingsStatus.textContent = translate('未保存のモデル設定があります。モデル設定を保存してからプリセットを取り込んでください。');
+      modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_model_import_unsaved');
       return;
     }
     const preview = await window.ataraxia.models.previewParameterPresetImport();
@@ -4786,7 +4922,7 @@ modelSettingsForm.addEventListener('submit', async (event) => {
     modelProfileSelect.value = settings.active_connection_profile_id;
     modelThinkingEnabled.checked = settings.thinking_enabled;
     modelRequestParameters.value = JSON.stringify(settings.request_parameters, null, 2);
-    modelSettingsStatus.textContent = translate('モデル設定を保存しました。次の生成から適用されます。');
+    modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_model_settings_saved');
   } catch {
     modelSettingsStatus.textContent = translate('モデル設定を保存できませんでした。接続プロファイル、思考モード、生成パラメータを確認してください。');
   } finally {
@@ -4850,8 +4986,8 @@ modelProfileEditorForm.addEventListener('submit', async (event) => {
     const profile = creating ? settings.connection_profiles.at(-1) : modelProfileManageSelect.value;
     renderModelSettings(settings, typeof profile === 'string' ? profile : profile.id);
     modelProfileStatus.textContent = creating
-      ? translate('接続profileを追加しました。選択欄から有効化できます。')
-      : translate('接続profileを保存しました。');
+      ? formatUiTranslation(localeData.targetLocale, 'gui_connection_profile_added_you_can_enable_it_from_the_selection_list')
+      : formatUiTranslation(localeData.targetLocale, 'gui_connection_profile_saved');
   } catch {
     modelProfileStatus.textContent = translate('接続profileを保存できませんでした。Loopback host、API path、Tokenizer契約、メディア能力を確認してください。');
   } finally {
@@ -4906,528 +5042,141 @@ async function refreshSessions(projectName, list, { includeArchived = false } = 
   const archivedSessionsDialog = document.getElementById(`archived-sessions-dialog-${projectName}`);
   const archivedList = archivedSessionsDialog?.querySelector('[data-archived-session-list]');
   const showArchived = includeArchived || archivedSessionsDialog?.open === true;
-  list.replaceChildren();
-  archivedList?.replaceChildren();
   const orderedSessions = [...getSessionBranchTree(sessions.filter((session) => !session.archived)),
     ...(showArchived ? getSessionBranchTree(sessions.filter((session) => session.archived)) : [])];
-  for (const session of orderedSessions) {
-    const item = createSessionRow(projectName, session, list);
-    const targetList = session.archived ? (showArchived ? archivedList : null) : list;
-    targetList?.append(item);
-  }
+  const row = (session) => createSessionRow(projectName, session, list);
+  renderReactElements(list, orderedSessions.filter((session) => !session.archived).map(row));
+  renderReactElements(archivedList, orderedSessions.filter((session) => session.archived).map(row));
   applyProjectSessionFilter();
   return sessions;
 }
 
 function createSessionRow(projectName, session, list, { recent = false } = {}) {
-    const rowSuffix = recent ? '-recent' : '';
-    const item = document.createElement('li');
-    item.classList.add('session-row', 'sidebar-list-row');
-    item.dataset.sessionBranchDepth = String(session.branch_depth);
-    const button = createUiControlElement(document, 'button');
-    button.type = 'button';
-    button.dataset.sessionId = session.id;
-    if (recent) button.dataset.recentSessionSelect = session.id;
-    else button.dataset.sessionSelect = session.id;
-    button.dataset.sessionPreview = 'true';
-    button.dataset.projectName = projectName;
-    const title = document.createElement('span');
-    title.dataset.sessionLabel = '';
-    title.textContent = session.title;
-    const workflowStatus = document.createElement('small');
-    workflowStatus.id = `session-workflow-status-${session.id}${rowSuffix}`;
-    workflowStatus.dataset.sessionWorkflowStatus = session.id;
-    workflowStatus.className = 'session-workflow-status';
-    const stateLabel = document.createElement('small');
-    stateLabel.dataset.sessionState = session.id;
-    stateLabel.textContent = [session.unread ? translate('未読') : '', recent ? projectName : ''].filter(Boolean).join(' · ');
-    stateLabel.hidden = !stateLabel.textContent;
-    const tags = document.createElement('small');
-    tags.dataset.sessionTags = session.id;
-    tags.textContent = recent ? projectName : (session.tags ?? []).length ? formatUi`タグ: ${session.tags.join(' · ')}` : translate('タグなし');
-    tags.hidden = recent;
-    let pin;
-    if (session.pinned) {
-      pin = document.createElement('span');
-      pin.className = 'session-pin-indicator';
-      pin.setAttribute('aria-hidden', 'true');
-    }
-    button.replaceChildren(...(pin ? [pin] : []), title, stateLabel, tags, workflowStatus);
-    setSessionWorkflowIndicator(button, workflowStatus, {
-      running: isSessionWorkflowActive(projectName, session.id), statusText: translate('実行中'),
-    });
-    button.setAttribute('aria-label', [session.pinned ? translate('固定済み、') : '', session.unread ? translate('未読、') : '',
-      session.title, recent ? projectName : '', session.tags?.length ? formatUi`タグ: ${session.tags.join(', ')}` : ''].filter(Boolean).join(' '));
-    button.setAttribute('aria-pressed', String(selectedSession?.projectName === projectName
-      && selectedSession.id === session.id));
-    button.addEventListener('click', () => selectSession(projectName, session));
-    const statusLabel = createUiControlElement(document, 'label');
-    statusLabel.className = 'session-classification-control';
-    statusLabel.dataset.icon = 'dialog-info';
-    const statusCaption = document.createElement('span');
-    statusCaption.textContent = translate('状態');
-    const statusSelect = createUiControlElement(document, 'select');
-    statusSelect.dataset.sessionStatus = session.id;
-    statusSelect.setAttribute('aria-label', formatUi`${session.title}の状態`);
-    const statusLabels = resolveUiTranslationKeys(localeData.targetLocale, ['gui_option_not_set', 'gui_session_status_backlog',
-      'gui_session_status_todo', 'gui_session_status_in_progress', 'gui_session_status_waiting', 'gui_session_status_done']);
-    for (const [index, value] of ['', 'backlog', 'todo', 'in_progress', 'waiting', 'done'].entries()) {
-      const label = statusLabels[index];
-      const option = createUiControlElement(document, 'option');
-      option.value = value;
-      option.textContent = label;
-      statusSelect.append(option);
-    }
-    statusSelect.value = session.status ?? '';
-    statusSelect.addEventListener('change', () => saveSessionClassification({
-      select: statusSelect, previous: session.status ?? '',
-      save: (value) => window.ataraxia.sessions.setStatus(projectName, session.id, value),
-      success: 'セッション状態を保存しました。',
-    }));
-    statusLabel.append(statusCaption, statusSelect);
-    const priorityLabel = createUiControlElement(document, 'label');
-    priorityLabel.className = 'session-classification-control';
-    priorityLabel.dataset.icon = 'dialog-warning';
-    const priorityCaption = document.createElement('span');
-    priorityCaption.textContent = translate('優先度');
-    const prioritySelect = createUiControlElement(document, 'select');
-    prioritySelect.dataset.sessionPriority = session.id;
-    prioritySelect.setAttribute('aria-label', formatUi`${session.title}の優先度`);
-    const priorityLabels = resolveUiTranslationKeys(localeData.targetLocale, ['gui_option_not_set', 'gui_session_priority_urgent',
-      'gui_session_priority_high', 'gui_session_priority_medium', 'gui_session_priority_low']);
-    for (const [index, value] of ['', 'urgent', 'high', 'medium', 'low'].entries()) {
-      const label = priorityLabels[index];
-      const option = createUiControlElement(document, 'option');
-      option.value = value;
-      option.textContent = label;
-      prioritySelect.append(option);
-    }
-    prioritySelect.value = session.priority ?? '';
-    prioritySelect.addEventListener('change', () => saveSessionClassification({
-      select: prioritySelect, previous: session.priority ?? '',
-      save: (value) => window.ataraxia.sessions.setPriority(projectName, session.id, value),
-      success: 'セッション優先度を保存しました。',
-    }));
-    priorityLabel.append(priorityCaption, prioritySelect);
-    const createSessionSubmenu = (kind, label) => {
-      const submenuId = `session-submenu-${kind}-${session.id.replace(/[^A-Za-z0-9_-]/gu, '-')}${rowSuffix}`;
-      const trigger = createUiControlElement(document, 'button');
-      trigger.type = 'button';
-      trigger.classList.add('session-submenu-trigger');
-      trigger.dataset.sessionSubmenuTrigger = kind;
-      trigger.dataset.icon = kind === 'export' ? 'save-as' : 'settings';
-      trigger.textContent = label;
-      trigger.setAttribute('aria-haspopup', 'true');
-      trigger.setAttribute('aria-expanded', 'false');
-      const popover = document.createElement('div');
-      const kindClass = kind === 'agent-profile' ? 'session-agent-profile'
-        : kind === 'model-parameter-preset' ? 'session-model-parameter-preset' : 'session-export-menu';
-      popover.className = `project-context-menu context-submenu session-submenu ${kindClass}`;
-      popover.id = submenuId;
-      popover.setAttribute('popover', 'auto');
-      popover.setAttribute('role', 'group');
-      popover.setAttribute('aria-label', formatUi`${session.title}: ${label}`);
-      popover.dataset.sessionSubmenu = kind;
-      const items = document.createElement('div');
-      items.className = 'context-submenu-items';
-      popover.append(items);
-      popover.addEventListener('toggle', (event) => {
-        trigger.setAttribute('aria-expanded', String(event.newState === 'open'));
-      });
-      let closeTimer;
-      const openSubmenu = () => {
-        clearTimeout(closeTimer);
-        const previousVisibility = popover.style.visibility;
-        popover.style.visibility = 'hidden';
-        if (!popover.matches(':popover-open')) popover.showPopover();
-        const position = resolveSessionSubmenuPosition(trigger.getBoundingClientRect(), popover.getBoundingClientRect(), {
-          width: window.innerWidth, height: window.innerHeight,
-        });
-        popover.style.left = `${Math.round(position.left)}px`;
-        popover.style.top = `${Math.round(position.top)}px`;
-        popover.dataset.positionSide = position.side;
-        popover.style.visibility = previousVisibility;
-      };
-      const repositionSubmenu = () => {
-        if (popover.matches(':popover-open')) openSubmenu();
-      };
-      popover.addEventListener('toggle', (event) => {
-        if (event.newState === 'open') {
-          window.addEventListener('resize', repositionSubmenu);
-          window.addEventListener('scroll', repositionSubmenu, true);
-        } else {
-          window.removeEventListener('resize', repositionSubmenu);
-          window.removeEventListener('scroll', repositionSubmenu, true);
-        }
-      });
-      const scheduleClose = () => {
-        clearTimeout(closeTimer);
-        closeTimer = setTimeout(() => {
-          if (!trigger.matches(':hover, :focus-within') && !popover.matches(':hover, :focus-within')) popover.hidePopover();
-        }, 120);
-      };
-      trigger.addEventListener('pointerenter', openSubmenu);
-      trigger.addEventListener('focus', openSubmenu);
-      trigger.addEventListener('pointerleave', scheduleClose);
-      trigger.addEventListener('blur', scheduleClose);
-      popover.addEventListener('pointerenter', openSubmenu);
-      popover.addEventListener('pointerleave', scheduleClose);
-      return { trigger, popover, items };
-    };
-    const { trigger: exportMenuTrigger, popover: exportMenu, items: exportActions } = createSessionSubmenu('export', translate('会話を書き出す'));
-    for (const format of ['json', 'jsonl', 'training_jsonl', 'text', 'markdown', 'csv']) {
-      const [label] = resolveUiTranslationKeys(localeData.targetLocale, ['gui_export_format_' + format]);
-      const exportButton = createUiControlElement(document, 'button');
-      exportButton.type = 'button';
-      exportButton.classList.add('button-with-icon');
-      exportButton.dataset.icon = 'copy';
-      exportButton.dataset.exportFormat = format;
-      exportButton.dataset.exportAction = 'copy';
-      exportButton.dataset.projectName = projectName;
-      exportButton.dataset.exportSessionId = session.id;
-      exportButton.textContent = label;
-      exportButton.addEventListener('click', async () => {
-        exportButton.disabled = true;
-        try {
-          await window.ataraxia.conversation.exportToClipboard(projectName, session.id, format);
-          projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_conversation_export_copy_status', session.title, label);
-        } catch {
-          projectStatus.textContent = formatUi`「${session.title}」の会話をコピーできませんでした。`;
-        } finally {
-          exportButton.disabled = false;
-        }
-      });
-      exportActions.append(exportButton);
-      const saveButton = createUiControlElement(document, 'button');
-      saveButton.type = 'button';
-      saveButton.classList.add('button-with-icon');
-      saveButton.dataset.icon = 'save-as';
-      saveButton.dataset.exportFormat = format;
-      saveButton.dataset.exportAction = 'save';
-      saveButton.dataset.projectName = projectName;
-      saveButton.dataset.exportSessionId = session.id;
-      saveButton.textContent = formatUi`${label}をファイルに保存`;
-      saveButton.addEventListener('click', async () => {
-        saveButton.disabled = true;
-        try {
-          const result = await window.ataraxia.conversation.saveToFile(projectName, session.id, format);
-          projectStatus.textContent = result.status === 'saved'
-            ? formatUiTranslation(localeData.targetLocale, 'gui_conversation_export_file_status', session.title, result.fileName)
-            : formatUiTranslation(localeData.targetLocale, 'gui_file_save_cancelled');
-        } catch {
-          projectStatus.textContent = formatUi`「${session.title}」の会話をファイルに保存できませんでした。`;
-        } finally {
-          saveButton.disabled = false;
-        }
-      });
-      exportActions.append(saveButton);
-    }
-    const importPromptsButton = createUiControlElement(document, 'button');
-    importPromptsButton.type = 'button';
-    importPromptsButton.dataset.icon = 'import';
-    importPromptsButton.dataset.importPromptPreset = '';
-    importPromptsButton.dataset.sessionId = session.id;
-    importPromptsButton.textContent = translate('プロンプトを取り込む');
-    importPromptsButton.setAttribute('aria-label', formatUi`${session.title}にプロンプトを取り込む`);
-    importPromptsButton.addEventListener('click', () => openPromptComponentImport('session', {
-      projectName, sessionId: session.id,
-    }, importPromptsButton));
-    const editPromptsButton = createUiControlElement(document, 'button');
-    editPromptsButton.type = 'button';
-    editPromptsButton.dataset.icon = 'edit-last';
-    editPromptsButton.dataset.editPromptComponents = 'session';
-    editPromptsButton.textContent = translate('プロンプト部品を編集');
-    editPromptsButton.addEventListener('click', () => openPromptComponentEditor('session', {
-      projectName, sessionId: session.id,
-    }, editPromptsButton));
-    const promptVersionsButton = createUiControlElement(document, 'button');
-    promptVersionsButton.type = 'button';
-    promptVersionsButton.dataset.icon = 'side-chat';
-    promptVersionsButton.dataset.icon = 'side-chat';
-    promptVersionsButton.dataset.promptVersions = 'session';
-    promptVersionsButton.dataset.promptVersionSessionId = session.id;
-    promptVersionsButton.textContent = translate('共通プロンプトの履歴');
-    promptVersionsButton.setAttribute('aria-label', formatUi`${session.title}の共通プロンプト履歴を管理する`);
-    promptVersionsButton.addEventListener('click', () => openPromptVersionManager('session', {
-      projectName, sessionId: session.id, sessionTitle: session.title,
-    }, promptVersionsButton));
-    const managePersonalMemoriesButton = createUiControlElement(document, 'button');
-    managePersonalMemoriesButton.type = 'button';
-    managePersonalMemoriesButton.dataset.icon = 'project-prompt-button';
-    managePersonalMemoriesButton.dataset.icon = 'project-prompt-button';
-    managePersonalMemoriesButton.dataset.managePersonalMemories = '';
-    managePersonalMemoriesButton.textContent = translate('個人メモリを管理');
-    managePersonalMemoriesButton.setAttribute('aria-label', formatUi`${session.title}から個人メモリを管理する`);
-    managePersonalMemoriesButton.addEventListener('click', () => openPersonalMemoryManagement(managePersonalMemoriesButton, sessionActionsSummary));
-    const { trigger: agentProfileTrigger, popover: agentProfileDetails, items: agentProfileItems } = createSessionSubmenu('agent-profile', translate('作業プロフィールを選択'));
-    const agentProfileSelect = createUiControlElement(document, 'select');
-    agentProfileSelect.setAttribute('aria-label', formatUi`${session.title}の作業プロフィール`);
-    const agentProfileStatus = document.createElement('span');
-    agentProfileStatus.setAttribute('role', 'status');
-    const agentProfileSave = createUiControlElement(document, 'button');
-    agentProfileSave.type = 'button';
-    agentProfileSave.dataset.icon = 'save';
-    agentProfileSave.textContent = translate('選択を保存');
-    connectSessionSelectionMenu({ details: agentProfileDetails, select: agentProfileSelect, saveButton: agentProfileSave,
-      load: async () => {
-        const [catalog, selection] = await Promise.all([
-          window.ataraxia.agentProfiles.list(),
-          window.ataraxia.agentProfiles.getSessionSelection(projectName, session.id),
-        ]);
-        const inherited = createUiControlElement(document, 'option'); inherited.value = '@inherit'; inherited.textContent = translate('プロジェクト／利用者の既定に従う');
-        const none = createUiControlElement(document, 'option'); none.value = '@none'; none.textContent = translate('プロフィールを適用しない');
-        agentProfileSelect.append(inherited, none);
-        for (const profile of catalog.profiles) {
-          const option = createUiControlElement(document, 'option'); option.value = profile.id; option.textContent = profile.name;
-          agentProfileSelect.append(option);
-        }
-        agentProfileSelect.value = Object.hasOwn(selection, 'active_agent_profile_id')
-          ? (selection.active_agent_profile_id || '@none') : '@inherit';
-        if (!agentProfileSelect.value) agentProfileSelect.value = '@inherit';
-        agentProfileStatus.textContent = catalog.profiles.length ? '' : translate('カタログにプロフィールがありません。先に管理画面で追加してください。');
-      },
-      save: async (value) => {
-        const id = value === '@none' ? '' : value;
-        await window.ataraxia.agentProfiles.setSession(projectName, session.id, id);
-      },
-      onSaved: () => { agentProfileStatus.textContent = translate('このセッションの作業プロフィール選択を保存しました。'); },
-      onLoadError: () => { agentProfileStatus.textContent = translate('プロフィールを読み込めませんでした。'); },
-      onSaveError: () => { agentProfileStatus.textContent = translate('選択を保存できませんでした。プロフィールの存在を確認してください。'); },
-    });
-    agentProfileItems.append(agentProfileSelect, agentProfileSave, agentProfileStatus);
-    const { trigger: parameterPresetTrigger, popover: parameterPresetDetails, items: parameterPresetItems } = createSessionSubmenu('model-parameter-preset', translate('モデルパラメータを選択'));
-    const parameterPresetSelect = createUiControlElement(document, 'select');
-    parameterPresetSelect.setAttribute('aria-label', formatUi`${session.title}のモデルパラメータプリセット`);
-    const parameterPresetStatus = document.createElement('span');
-    parameterPresetStatus.setAttribute('role', 'status');
-    const parameterPresetSave = createUiControlElement(document, 'button');
-    parameterPresetSave.type = 'button';
-    parameterPresetSave.dataset.icon = 'save';
-    parameterPresetSave.textContent = translate('選択を保存');
-    connectSessionSelectionMenu({ details: parameterPresetDetails, select: parameterPresetSelect, saveButton: parameterPresetSave,
-      load: async () => {
-        const selection = await window.ataraxia.models.getSessionParameterPreset(projectName, session.id);
-        for (const preset of selection.presets) {
-          const option = createUiControlElement(document, 'option'); option.value = preset.id;
-          option.textContent = formatUi`${preset.name}${preset.origin === 'session-snapshot' ? translate('（保存済みsnapshot）') : ''}`;
-          parameterPresetSelect.append(option);
-        }
-        parameterPresetSelect.value = selection.selected_id;
-        parameterPresetStatus.textContent = '';
-      },
-      save: (value) => window.ataraxia.models.setSessionParameterPreset(projectName, session.id, value),
-      onSaved: () => { parameterPresetStatus.textContent = translate('このセッションのモデルパラメータ選択を保存しました。'); },
-      onLoadError: () => { parameterPresetStatus.textContent = translate('プリセットを読み込めませんでした。'); },
-      onSaveError: () => { parameterPresetStatus.textContent = translate('選択を保存できませんでした。セッションの状態を確認してください。'); },
-    });
-    parameterPresetItems.append(parameterPresetSelect, parameterPresetSave, parameterPresetStatus);
-    const editTagsButton = createUiControlElement(document, 'button');
-    editTagsButton.type = 'button';
-    editTagsButton.dataset.icon = 'edit-last';
-    editTagsButton.dataset.editSessionTags = session.id;
-    editTagsButton.textContent = translate('タグを編集');
-    editTagsButton.addEventListener('click', () => openSessionTags(projectName, session, editTagsButton, list));
-    const manageSnapshotsButton = createUiControlElement(document, 'button');
-    manageSnapshotsButton.type = 'button';
-    manageSnapshotsButton.dataset.icon = 'save-as';
-    manageSnapshotsButton.dataset.manageSessionSnapshots = session.id;
-    manageSnapshotsButton.textContent = translate('復帰点を管理');
-    manageSnapshotsButton.addEventListener('click', () => openSessionSnapshotManagement(projectName, session, manageSnapshotsButton));
-    const relatedConversationSearchButton = createUiControlElement(document, 'button');
-    relatedConversationSearchButton.type = 'button';
-    relatedConversationSearchButton.dataset.icon = 'search';
-    relatedConversationSearchButton.dataset.relatedConversationSearch = session.id;
-    relatedConversationSearchButton.textContent = translate('関連する会話を意味検索');
-    relatedConversationSearchButton.setAttribute('aria-label', formatUi`${session.title}の関連する会話を意味検索`);
-    relatedConversationSearchButton.addEventListener('click', () =>
-      openRelatedConversationSearch(projectName, session, relatedConversationSearchButton));
-    const editSummaryButton = createUiControlElement(document, 'button');
-    editSummaryButton.type = 'button';
-    editSummaryButton.dataset.icon = 'edit-last';
-    editSummaryButton.dataset.editSessionSummary = session.id;
-    editSummaryButton.textContent = translate('会話要約を編集');
-    editSummaryButton.addEventListener('click', () => openSessionSummary(projectName, session, sessionActionsSummary));
-    const restoreSummaryButton = createUiControlElement(document, 'button');
-    restoreSummaryButton.type = 'button';
-    restoreSummaryButton.dataset.icon = 'continue-response';
-    restoreSummaryButton.dataset.restoreSessionSummary = session.id;
-    restoreSummaryButton.textContent = translate('直前の要約に戻す');
-    restoreSummaryButton.addEventListener('click', () => restorePreviousSessionSummary(projectName, session, restoreSummaryButton));
-    const sessionFlags = document.createElement('div');
-    sessionFlags.className = 'session-flag-actions';
-    for (const [flag, value, label] of [
-      ['pinned', !session.pinned, translate(session.pinned ? '固定を解除' : 'セッションを固定')],
-      ['unread', !session.unread, translate(session.unread ? '既読にする' : '未読にする')],
-      ['archived', !session.archived, translate(session.archived ? 'アーカイブから復元' : 'アーカイブ')],
-    ]) {
-      const flagButton = createUiControlElement(document, 'button');
-      flagButton.type = 'button';
-      flagButton.dataset.sessionFlag = flag;
-      flagButton.dataset.icon = flag === 'pinned' ? (value ? 'pin' : 'unpin')
-        : flag === 'unread' ? 'dialog-info' : 'folder-open';
-      flagButton.dataset.sessionId = session.id;
-      flagButton.textContent = label;
-      flagButton.addEventListener('click', async () => {
-        flagButton.disabled = true;
-        try {
-          const save = flag === 'pinned' ? window.ataraxia.sessions.setPinned
-            : flag === 'archived' ? window.ataraxia.sessions.setArchived : window.ataraxia.sessions.setUnread;
-          await save(projectName, session.id, value);
-          projectStatus.textContent = flag === 'archived' ? (value ? translate('セッションをアーカイブしました。') : translate('セッションを復元しました。'))
-            : flag === 'pinned' ? (value ? translate('セッションを固定しました。') : translate('セッションの固定を解除しました。'))
-              : (value ? translate('セッションを未読にしました。') : translate('セッションを既読にしました。'));
-          await Promise.all([refreshSessions(projectName, list), refreshRecentSessions()]);
-        } catch {
-          projectStatus.textContent = translate('セッション状態を保存できませんでした。');
-        } finally { flagButton.disabled = false; }
-      });
-      sessionFlags.append(flagButton);
-    }
-    const sessionActions = document.createElement('div');
-    sessionActions.className = 'project-context-menu session-management-menu';
-    sessionActions.id = `session-actions-${session.id}${rowSuffix}`;
-    sessionActions.setAttribute('popover', 'auto');
-    sessionActions.dataset.sessionActions = session.id;
-    sessionActions.setAttribute('role', 'group');
-    sessionActions.setAttribute('aria-label', formatUi`${session.title}のその他の操作`);
-    const sessionActionsSummary = createUiControlElement(document, 'button');
-    sessionActionsSummary.type = 'button';
-    sessionActionsSummary.classList.add('icon-button', 'session-actions-trigger');
-    sessionActionsSummary.dataset.sessionActionsTrigger = session.id;
-    sessionActionsSummary.dataset.icon = 'more';
-    sessionActionsSummary.dataset.tooltip = translate('その他の操作');
-    sessionActionsSummary.setAttribute('aria-label', formatUi`${session.title}のその他の操作`);
-    sessionActionsSummary.setAttribute('aria-haspopup', 'true');
-    sessionActionsSummary.setAttribute('aria-expanded', 'false');
-    sessionActionsSummary.setAttribute('popovertarget', sessionActions.id);
-    let sessionActionsAnchorRect;
-    const positionSessionActions = (anchorRect) => {
-      sessionActions.style.position = 'fixed';
-      sessionActions.style.setProperty('position-area', 'none');
-      sessionActions.style.visibility = 'hidden';
-      const position = resolveSessionSubmenuPosition(anchorRect, sessionActions.getBoundingClientRect(), {
-        width: window.innerWidth, height: window.innerHeight,
-      });
-      sessionActions.style.left = `${Math.round(position.left)}px`;
-      sessionActions.style.top = `${Math.round(position.top)}px`;
-      sessionActions.dataset.positionSide = position.side;
-      sessionActions.style.visibility = '';
-    };
-    sessionActions.addEventListener('toggle', (event) => {
-      sessionActionsSummary.setAttribute('aria-expanded', String(event.newState === 'open'));
-      if (event.newState === 'open') {
-        // 開いたpopoverの寸法を取得して配置を確定する。描画フレームの発生に依存させない。
-        if (sessionActions.matches(':popover-open')) {
-          positionSessionActions(sessionActionsAnchorRect ?? sessionActionsSummary.getBoundingClientRect());
-        }
-      } else {
-        sessionActions.style.removeProperty('left');
-        sessionActions.style.removeProperty('top');
-        sessionActions.style.removeProperty('position-area');
-        sessionActions.style.removeProperty('position');
-        sessionActions.style.removeProperty('visibility');
-        sessionActions.removeAttribute('data-position-side');
-        sessionActionsAnchorRect = undefined;
-      }
-    });
-    item.addEventListener('contextmenu', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (sessionActions.matches(':popover-open')) return;
-
-      sessionActionsAnchorRect = { left: event.clientX, right: event.clientX,
-        top: event.clientY, bottom: event.clientY };
-      positionSessionActions(sessionActionsAnchorRect);
-      sessionActions.showPopover();
-      sessionActionsSummary.focus();
-    });
-    const sessionActionControls = document.createElement('div');
-    sessionActionControls.className = 'session-management-controls';
-    const createSessionMenuGroup = (name) => {
-      const group = document.createElement('div');
-      group.className = 'session-menu-group';
-      group.dataset.sessionMenuGroup = name;
-      group.setAttribute('role', 'group');
-      return group;
-    };
-    const identityGroup = createSessionMenuGroup('identity');
-    const conversationGroup = createSessionMenuGroup('conversation');
-    const checkpointGroup = createSessionMenuGroup('checkpoints');
-    const promptGroup = createSessionMenuGroup('prompts');
-    const configurationGroup = createSessionMenuGroup('configuration');
-    const destructiveGroup = createSessionMenuGroup('danger');
-    const renameSessionButton = createUiControlElement(document, 'button');
-    renameSessionButton.type = 'button';
-    renameSessionButton.classList.add('button-with-icon');
-    renameSessionButton.dataset.icon = 'rename-session';
-    renameSessionButton.dataset.renameSession = '';
-    renameSessionButton.textContent = translate('名前変更');
-    renameSessionButton.addEventListener('click', () => openSessionRename(projectName, session, sessionActionsSummary, list));
-    const deleteSessionButton = createUiControlElement(document, 'button');
-    deleteSessionButton.type = 'button';
-    deleteSessionButton.dataset.icon = 'trash';
-    deleteSessionButton.dataset.deleteSession = '';
-    deleteSessionButton.textContent = translate('セッションを削除する');
-    deleteSessionButton.addEventListener('click', () => openSessionDelete(projectName, session, sessionActionsSummary, list));
-    identityGroup.append(renameSessionButton, statusLabel, priorityLabel, sessionFlags);
-    const sessionSideChatButton = createUiControlElement(document, 'button');
-    sessionSideChatButton.type = 'button';
-    sessionSideChatButton.dataset.icon = 'side-chat';
-    sessionSideChatButton.dataset.sessionSideChat = session.id;
-    sessionSideChatButton.textContent = translate('サイドチャットを開く');
-    sessionSideChatButton.addEventListener('click', async () => {
-      try {
-        const conversation = await window.ataraxia.conversation.get(projectName, session.id);
-        openTemporaryChat('side', createTemporaryChatStateFromConversation(conversation), sessionActionsSummary);
-      } catch { projectStatus.textContent = translate('サイドチャットの初期文脈を準備できませんでした。'); }
-    });
-    conversationGroup.append(sessionSideChatButton, relatedConversationSearchButton, editSummaryButton, restoreSummaryButton, editTagsButton, exportMenuTrigger);
-    checkpointGroup.append(manageSnapshotsButton);
-    promptGroup.append(createCommonPromptButton({ scope: 'session', projectName, sessionId: session.id }),
-      editPromptsButton, importPromptsButton, promptVersionsButton);
-    const roleplayButton = createUiControlElement(document, 'button');
-    roleplayButton.type = 'button';
-    roleplayButton.dataset.icon = 'dialog-text';
-    roleplayButton.textContent = translate('ロールプレイ設定');
-    roleplayButton.addEventListener('click', () => { void roleplayUi.select(projectName, session.id).catch(() => {
-      projectStatus.textContent = translate('操作を完了できませんでした。');
-    }); });
-    configurationGroup.append(managePersonalMemoriesButton, agentProfileTrigger, parameterPresetTrigger, roleplayButton);
-    destructiveGroup.append(deleteSessionButton);
-    sessionActionControls.append(identityGroup, conversationGroup, checkpointGroup, promptGroup, configurationGroup, destructiveGroup);
-    const sessionCommandApprovalsButton = createUiControlElement(document, 'button');
-    sessionCommandApprovalsButton.type = 'button';
-    sessionCommandApprovalsButton.dataset.icon = 'checkbox-checked';
-    sessionCommandApprovalsButton.dataset.sessionCommandApprovals = '';
-    sessionCommandApprovalsButton.textContent = translate('このセッションのコマンド承認');
-    sessionCommandApprovalsButton.addEventListener('click', async () => {
-      commandApprovalTarget = { projectName, sessionId: session.id };
-      commandApprovalDialog.showModal();
-      await refreshCommandApprovals(undefined, { ...session, projectName });
-    });
-    configurationGroup.append(sessionCommandApprovalsButton);
-    const sessionRagButton = createUiControlElement(document, 'button');
-    sessionRagButton.type = 'button'; sessionRagButton.dataset.icon = 'search';
-    sessionRagButton.dataset.sessionRagSettings = '';
-    sessionRagButton.textContent = translate('RAG設定');
-    sessionRagButton.addEventListener('click', () => {
-      void openRagSettingsDialog({ projectName, sessionId: session.id, focusTarget: sessionActionsSummary,
-        dialogLayer, translate, notify: (message) => { projectStatus.textContent = message; } });
-    });
-    configurationGroup.append(sessionRagButton);
-    sessionActions.append(sessionActionControls, agentProfileDetails, parameterPresetDetails, exportMenu);
-    sessionActions.addEventListener('click', (event) => {
-      const button = event.target.closest('button');
-      if (button?.matches('[data-session-submenu-trigger]')) return;
-      if (button && sessionActions.matches(':popover-open')) sessionActions.hidePopover();
-    });
-    sessionActions.addEventListener('change', (event) => {
-      if (event.target.matches('select') && !event.target.closest('.session-submenu')
-          && sessionActions.matches(':popover-open')) sessionActions.hidePopover();
-    });
-    item.append(button, sessionActionsSummary, sessionActions);
-    return item;
+  return reactRuntime.createReactSessionRow({ key: JSON.stringify([projectName, session.id]), projectName, session, recent,
+    selected: selectedSession?.projectName === projectName && selectedSession.id === session.id,
+    running: isSessionWorkflowActive(projectName, session.id),
+    labels: { unread: translate('未読'), running: translate('実行中'),
+      tags: recent ? projectName : (session.tags ?? []).length ? formatUi`タグ: ${session.tags.join(' · ')}` : translate('タグなし'),
+      accessible: [session.pinned ? translate('固定済み、') : '', session.unread ? translate('未読、') : '',
+        session.title, recent ? projectName : '', session.tags?.length ? formatUi`タグ: ${session.tags.join(', ')}` : ''].filter(Boolean).join(' ') },
+    onSelect: () => selectSession(projectName, session),
+    menu: createSessionMenuBindings(projectName, session, list),
+  });
 }
+
+function createSessionMenuBindings(projectName, session, list) {
+  const action = (id, icon, label, attributes, run, extra = {}) => ({ id, icon, label, attributes, run, ...extra });
+  const target = { projectName, sessionId: session.id };
+  const classification = (id, label, icon, keys, values, value, save, success) => ({ type: 'classification', id,
+    sessionId: session.id, label: translate(label), icon, accessible: id === 'status'
+      ? formatUi`${session.title}の状態` : formatUi`${session.title}の優先度`,
+    value: value ?? '', options: resolveUiTranslationKeys(localeData.targetLocale, keys).map((text, index) => ({ value: values[index], label: text })),
+    change: (select) => saveSessionClassification({ select, previous: value ?? '', save, success }),
+  });
+  const flags = [
+    ['pinned', !session.pinned, session.pinned ? '固定を解除' : 'セッションを固定'],
+    ['unread', !session.unread, session.unread ? '既読にする' : '未読にする'],
+    ['archived', !session.archived, session.archived ? 'アーカイブから復元' : 'アーカイブ'],
+  ].map(([flag, value, label]) => action(flag, flag === 'pinned' ? (value ? 'pin' : 'unpin') : flag === 'unread' ? 'dialog-info' : 'folder-open',
+    translate(label), { 'data-session-flag': flag, 'data-session-id': session.id }, async () => {
+      try {
+        const save = flag === 'pinned' ? window.ataraxia.sessions.setPinned
+          : flag === 'archived' ? window.ataraxia.sessions.setArchived : window.ataraxia.sessions.setUnread;
+        await save(projectName, session.id, value);
+        projectStatus.textContent = flag === 'archived' ? translate(value ? 'セッションをアーカイブしました。' : 'セッションを復元しました。')
+          : flag === 'pinned' ? translate(value ? 'セッションを固定しました。' : 'セッションの固定を解除しました。')
+            : translate(value ? 'セッションを未読にしました。' : 'セッションを既読にしました。');
+        await Promise.all([refreshSessions(projectName, list), refreshRecentSessions()]);
+      } catch { projectStatus.textContent = translate('セッション状態を保存できませんでした。'); }
+    }, { busy: true }));
+  const exportActions = ['json', 'jsonl', 'training_jsonl', 'text', 'markdown', 'csv'].flatMap((format) => {
+    const [label] = resolveUiTranslationKeys(localeData.targetLocale, ['gui_export_format_' + format]);
+    const attributes = { 'data-export-format': format, 'data-project-name': projectName, 'data-export-session-id': session.id };
+    return [action('copy-' + format, 'copy', label, { ...attributes, 'data-export-action': 'copy' }, async () => {
+      try {
+        await window.ataraxia.conversation.exportToClipboard(projectName, session.id, format);
+        projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_conversation_export_copy_status', session.title, label);
+      } catch { projectStatus.textContent = formatUi`「${session.title}」の会話をコピーできませんでした。`; }
+    }, { busy: true, className: 'ui-button button-with-icon' }),
+    action('save-' + format, 'save-as', formatUi`${label}をファイルに保存`, { ...attributes, 'data-export-action': 'save' }, async () => {
+      try {
+        const result = await window.ataraxia.conversation.saveToFile(projectName, session.id, format);
+        projectStatus.textContent = result.status === 'saved'
+          ? formatUiTranslation(localeData.targetLocale, 'gui_conversation_export_file_status', session.title, result.fileName)
+          : formatUiTranslation(localeData.targetLocale, 'gui_file_save_cancelled');
+      } catch { projectStatus.textContent = formatUi`「${session.title}」の会話をファイルに保存できませんでした。`; }
+    }, { busy: true, className: 'ui-button button-with-icon' })];
+  });
+  const agent = { type: 'submenu', id: 'agent-profile', label: translate('作業プロフィールを選択'),
+    accessible: formatUi`${session.title}の作業プロフィール`, saveLabel: translate('選択を保存'),
+    async load() {
+      const [catalog, selection] = await Promise.all([window.ataraxia.agentProfiles.list(),
+        window.ataraxia.agentProfiles.getSessionSelection(projectName, session.id)]);
+      const options = [{ value: '@inherit', label: translate('プロジェクト／利用者の既定に従う') },
+        { value: '@none', label: translate('プロフィールを適用しない') },
+        ...catalog.profiles.map((profile) => ({ value: profile.id, label: profile.name }))];
+      const selected = Object.hasOwn(selection, 'active_agent_profile_id') ? selection.active_agent_profile_id || '@none' : '@inherit';
+      return { options, value: options.some((option) => option.value === selected) ? selected : '@inherit',
+        status: catalog.profiles.length ? '' : translate('カタログにプロフィールがありません。先に管理画面で追加してください。') };
+    }, save: (value) => window.ataraxia.agentProfiles.setSession(projectName, session.id, value === '@none' ? '' : value),
+    saved: translate('このセッションの作業プロフィール選択を保存しました。'), loadError: translate('プロフィールを読み込めませんでした。'),
+    saveError: translate('選択を保存できませんでした。プロフィールの存在を確認してください。') };
+  const preset = { type: 'submenu', id: 'model-parameter-preset', label: translate('モデルパラメータを選択'),
+    accessible: formatUi`${session.title}のモデルパラメータプリセット`, saveLabel: translate('選択を保存'),
+    async load() {
+      const selection = await window.ataraxia.models.getSessionParameterPreset(projectName, session.id);
+      return { value: selection.selected_id, options: selection.presets.map((item) => ({ value: item.id,
+        label: formatUi`${item.name}${item.origin === 'session-snapshot' ? translate('（保存済みsnapshot）') : ''}` })) };
+    }, save: (value) => window.ataraxia.models.setSessionParameterPreset(projectName, session.id, value),
+    saved: translate('このセッションのモデルパラメータ選択を保存しました。'), loadError: translate('プリセットを読み込めませんでした。'),
+    saveError: translate('選択を保存できませんでした。セッションの状態を確認してください。') };
+  return { moreLabel: translate('その他の操作'), accessible: formatUi`${session.title}のその他の操作`, groups: {
+    identity: [action('rename', 'rename-session', translate('名前変更'), { 'data-rename-session': '' },
+      (_button, trigger) => openSessionRename(projectName, session, trigger, list), { className: 'ui-button button-with-icon' }),
+    classification('status', '状態', 'dialog-info', ['gui_option_not_set', 'gui_session_status_backlog', 'gui_session_status_todo',
+      'gui_session_status_in_progress', 'gui_session_status_waiting', 'gui_session_status_done'], ['', 'backlog', 'todo', 'in_progress', 'waiting', 'done'],
+    session.status, (value) => window.ataraxia.sessions.setStatus(projectName, session.id, value), 'セッション状態を保存しました。'),
+    classification('priority', '優先度', 'dialog-warning', ['gui_option_not_set', 'gui_session_priority_urgent', 'gui_session_priority_high',
+      'gui_session_priority_medium', 'gui_session_priority_low'], ['', 'urgent', 'high', 'medium', 'low'], session.priority,
+    (value) => window.ataraxia.sessions.setPriority(projectName, session.id, value), 'セッション優先度を保存しました。'), ...flags],
+    conversation: [action('side-chat', 'side-chat', translate('サイドチャットを開く'), { 'data-session-side-chat': session.id }, async (_button, trigger) => {
+      try { openTemporaryChat('side', createTemporaryChatStateFromConversation(await window.ataraxia.conversation.get(projectName, session.id)), trigger); }
+      catch { projectStatus.textContent = translate('サイドチャットの初期文脈を準備できませんでした。'); }
+    }), action('related', 'search', translate('関連する会話を意味検索'), { 'data-related-conversation-search': session.id },
+      (button) => openRelatedConversationSearch(projectName, session, button), { accessible: formatUi`${session.title}の関連する会話を意味検索` }),
+    action('summary', 'edit-last', translate('会話要約を編集'), { 'data-edit-session-summary': session.id },
+      (_button, trigger) => openSessionSummary(projectName, session, trigger)),
+    action('restore', 'continue-response', translate('直前の要約に戻す'), { 'data-restore-session-summary': session.id },
+      (button) => restorePreviousSessionSummary(projectName, session, button)),
+    action('tags', 'edit-last', translate('タグを編集'), { 'data-edit-session-tags': session.id }, (button) => openSessionTags(projectName, session, button, list)),
+    { type: 'submenu', id: 'export', label: translate('会話を書き出す'), accessible: formatUi`${session.title}: ${translate('会話を書き出す')}`, actions: exportActions }],
+    checkpoints: [action('snapshots', 'save-as', translate('復帰点を管理'), { 'data-manage-session-snapshots': session.id },
+      (button) => openSessionSnapshotManagement(projectName, session, button))],
+    prompts: [action('common-prompt', 'dialog-text', translate('共通プロンプトを編集'), { 'data-edit-common-prompt': 'session',
+      'data-prompt-project': projectName, 'data-prompt-session': session.id }, (button) => openCommonPromptEditor({ scope: 'session', ...target }, button)),
+    action('edit-prompts', 'edit-last', translate('プロンプト部品を編集'), { 'data-edit-prompt-components': 'session' },
+      (button) => openPromptComponentEditor('session', target, button)),
+    action('import-prompts', 'import', translate('プロンプトを取り込む'), { 'data-import-prompt-preset': '', 'data-session-id': session.id },
+      (button) => openPromptComponentImport('session', target, button), { accessible: formatUi`${session.title}にプロンプトを取り込む` }),
+    action('versions', 'side-chat', translate('共通プロンプトの履歴'), { 'data-prompt-versions': 'session', 'data-prompt-version-session-id': session.id },
+      (button) => openPromptVersionManager('session', { ...target, sessionTitle: session.title }, button),
+      { accessible: formatUi`${session.title}の共通プロンプト履歴を管理する` })],
+    configuration: [action('memories', 'project-prompt-button', translate('個人メモリを管理'), { 'data-manage-personal-memories': '' },
+      (button, trigger) => openPersonalMemoryManagement(button, trigger), { accessible: formatUi`${session.title}から個人メモリを管理する` }),
+    agent, preset, action('roleplay', 'dialog-text', translate('ロールプレイ設定'), {}, async () => {
+      try { await roleplayUi.select(projectName, session.id); } catch { projectStatus.textContent = translate('操作を完了できませんでした。'); }
+    }), action('structured-state', 'dialog-text', translate('構造化状態'), { 'data-session-structured-state': '' }, async (button) => {
+      try { await structuredStateUi.session(projectName, session.id, button); }
+      catch { projectStatus.textContent = translate('操作を完了できませんでした。'); }
+    }), action('approvals', 'checkbox-checked', translate('このセッションのコマンド承認'), { 'data-session-command-approvals': '' },
+      (_button, trigger) => openCommandApprovals({ ...session, projectName }, trigger)), action('rag', 'search', translate('RAG設定'), { 'data-session-rag-settings': '' }, (_button, trigger) => openRagSettingsDialog({
+      ...target, focusTarget: trigger, dialogLayer, translate, reactRuntime, notify: (message) => { projectStatus.textContent = message; },
+    }))],
+    danger: [action('delete', 'trash', translate('セッションを削除する'), { 'data-delete-session': '' },
+      (_button, trigger) => openSessionDelete(projectName, session, trigger, list))],
+  } };
+}
+
 
 async function refreshSessionPresentation(projectName, sessionId) {
   const row = getProjectRows().find((item) => item.dataset.projectName === projectName);
@@ -5438,7 +5187,7 @@ async function refreshSessionPresentation(projectName, sessionId) {
       const refreshedSession = sessions?.find((session) => session.id === sessionId);
       if (refreshedSession && selectedSession?.projectName === projectName && selectedSession.id === sessionId) {
         selectedSession = { ...selectedSession, title: refreshedSession.title };
-        selectedSessionStatus.textContent = formatUi`${projectName} / ${refreshedSession.title}`;
+        selectedSessionView.update(formatUi`${projectName} / ${refreshedSession.title}`);
       }
     } catch { /* Keep the existing session presentation if the list cannot refresh. */ }
   }
@@ -5451,18 +5200,17 @@ async function refreshRecentSessions() {
     const sessions = await window.ataraxia.sessions.recent();
     if (refreshRevision !== recentSessionRefreshRevision) return;
     if (!recentSessionList || !recentSessionDetails || !recentSessionStatus) return;
-    recentSessionList.replaceChildren();
-    for (const entry of sessions) {
-      const projectList = getProjectRows().find((row) => row.dataset.projectName === entry.projectName)
-        ?.querySelector('.project-sessions > ul') ?? document.createElement('ul');
-      recentSessionList.append(createSessionRow(entry.projectName, entry.session, projectList, { recent: true }));
-    }
+    renderReactElements(recentSessionList, sessions.map((entry) => {
+        const projectList = getProjectRows().find((row) => row.dataset.projectName === entry.projectName)
+          ?.querySelector('.project-sessions > ul') ?? document.createElement('ul');
+        return createSessionRow(entry.projectName, entry.session, projectList, { recent: true });
+    }));
     recentSessionDetails.hidden = sessions.length === 0;
     recentSessionStatus.textContent = '';
     applyProjectSessionFilter();
   } catch {
     if (refreshRevision !== recentSessionRefreshRevision) return;
-    recentSessionList?.replaceChildren();
+    renderReactElements(recentSessionList, []);
     if (recentSessionDetails) recentSessionDetails.hidden = false;
     if (recentSessionStatus) recentSessionStatus.textContent = translate('最近のセッション一覧を読み込めませんでした。');
   }
@@ -5526,34 +5274,20 @@ async function refreshSessionSnapshotManagement() {
       window.ataraxia.sessions.getSnapshotStorage(pending.projectName, pending.session.id),
     ]);
     if (pendingSessionSnapshotManagement !== pending) return;
-    sessionSnapshotList.replaceChildren();
-    for (const checkpoint of checkpoints) {
-      const item = document.createElement('li');
-      const detail = document.createElement('div');
-      const name = document.createElement('strong');
-      name.textContent = checkpoint.checkpoint_name;
-      const captured = document.createElement('small');
-      captured.textContent = new Date(checkpoint.captured_at).toLocaleString();
-      detail.append(name, captured);
-      const actions = document.createElement('div');
-      actions.className = 'session-snapshot-item-actions';
-      for (const [operation, label] of [['restore', '復元'], ['delete', '削除']]) {
-        const action = createUiControlElement(document, 'button');
-        action.type = 'button';
-        action.dataset.snapshotAction = operation;
-        action.textContent = translate(label);
-        action.setAttribute('aria-label', formatUi`${label}: ${checkpoint.checkpoint_name}`);
-        action.addEventListener('click', () => openSessionSnapshotConfirmation(operation, checkpoint, action));
-        actions.append(action);
-      }
-      item.append(detail, actions);
-      sessionSnapshotList.append(item);
-    }
-    if (checkpoints.length === 0) {
-      const empty = document.createElement('li');
-      empty.textContent = translate('このセッションに復帰点はありません。');
-      sessionSnapshotList.append(empty);
-    }
+    renderReactElements(sessionSnapshotList, [reactRuntime.createElement(reactRuntime.SnapshotRows, {
+      rows: checkpoints.map((checkpoint) => ({
+        id: checkpoint.checkpoint_name, name: checkpoint.checkpoint_name,
+        captured: new Date(checkpoint.captured_at).toLocaleString(),
+        actions: [['restore', '復元'], ['delete', '削除']].map(([operation, label]) => ({
+          operation, text: translate(label), label: formatUi`${label}: ${checkpoint.checkpoint_name}`,
+        })),
+      })),
+      emptyText: translate('このセッションに復帰点はありません。'),
+      onAction: (operation, name, trigger) => {
+        const checkpoint = checkpoints.find((item) => item.checkpoint_name === name);
+        if (checkpoint) openSessionSnapshotConfirmation(operation, checkpoint, trigger);
+      },
+    })]);
     const number = (value) => Number(value).toLocaleString();
     sessionSnapshotStorage.textContent = formatUi`復帰点 ${storage.checkpoint_count} 件、Snapshot ${storage.snapshot_count} 件。合計 ${number(storage.total_blob_bytes)} bytes / ${number(storage.blob_count)} blobs、参照中 ${number(storage.referenced_blob_bytes)} bytes / ${number(storage.referenced_blob_count)} blobs、未参照 ${number(storage.orphan_blob_bytes)} bytes / ${number(storage.orphan_blob_count)} blobs。`;
     sessionSnapshotCleanup.disabled = storage.orphan_blob_count < 1;
@@ -5586,8 +5320,9 @@ function openSessionSnapshotConfirmation(operation, checkpoint, trigger) {
     : operation === 'restore'
       ? formatUi`セッション「${session.title}」の会話、作業状態、作業ファイルを復帰点「${checkpoint.checkpoint_name}」の保存時点へ置き換えます。`
       : formatUi`セッション「${session.title}」から復帰点「${checkpoint.checkpoint_name}」を削除します。この操作は取り消せません。ほかの復帰点が共有するデータは保持します。`;
-  sessionSnapshotConfirmAction.textContent = translate(operation === 'restore' ? 'この復帰点を復元する'
-    : operation === 'delete' ? 'この復帰点を削除する' : '未参照blobを削除する');
+  sessionSnapshotConfirmAction.textContent = operation === 'restore' || operation === 'delete'
+    ? formatUiTranslation(localeData.targetLocale, operation === 'restore' ? 'gui_restore_this_checkpoint' : 'gui_delete_this_checkpoint')
+    : translate('未参照blobを削除する');
   sessionSnapshotConfirmStatus.textContent = '';
   pendingSessionSnapshotConfirmation = { operation, checkpoint, trigger };
   sessionSnapshotConfirmDialog.showModal();
@@ -5626,7 +5361,7 @@ sessionSnapshotDialog.addEventListener('cancel', (event) => { event.preventDefau
 sessionSnapshotDialog.addEventListener('close', () => {
   const trigger = pendingSessionSnapshotManagement?.trigger;
   pendingSessionSnapshotManagement = undefined;
-  sessionSnapshotList.replaceChildren();
+  renderReactElements(sessionSnapshotList, []);
   if (trigger?.isConnected && !trigger.disabled) trigger.focus();
 });
 sessionSnapshotConfirmCancel.addEventListener('click', () => sessionSnapshotConfirmDialog.close('cancelled'));
@@ -5649,7 +5384,7 @@ sessionSnapshotConfirmAction.addEventListener('click', async () => {
       sessionSnapshotDialog.close('restored');
       if (active) await selectSession(target.projectName, target.session);
       else await Promise.all([refreshSessions(target.projectName, target.list), refreshRecentSessions()]);
-      projectStatus.textContent = formatUi`復帰点「${pending.checkpoint.checkpoint_name}」を復元しました。`;
+      projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_checkpoint_restored', pending.checkpoint.checkpoint_name);
     } else if (pending.operation === 'delete') {
       const result = await window.ataraxia.sessions.deleteCheckpoint(target.projectName, target.session.id, pending.checkpoint.checkpoint_name);
       sessionSnapshotConfirmDialog.close('deleted');
@@ -5728,7 +5463,7 @@ async function reviewPromptComponents(scope, target, trigger, preview, editing) 
         if (saving) return;
         if (promptComponentImportDialog.open) promptComponentImportDialog.close('cancelled');
         projectStatus.textContent = editing ? translate('プロンプト部品の変更をキャンセルしました。設定は変更されていません。')
-          : translate('プロンプトの取込をキャンセルしました。設定は変更されていません。');
+          : formatUiTranslation(localeData.targetLocale, 'gui_prompt_import_cancelled');
         finish();
       };
       const cancelEvent = (event) => { event.preventDefault(); cancel(); };
@@ -5743,7 +5478,7 @@ async function reviewPromptComponents(scope, target, trigger, preview, editing) 
           const saved = await window.ataraxia.promptComponents.saveImport({
             scope, target, catalogFingerprint: preview.catalog_fingerprint, components,
           });
-          projectStatus.textContent = formatUi`プロンプトコンポーネント ${saved.component_count} 件を保存しました。`;
+          projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_prompt_component_import_saved', saved.component_count);
           promptComponentImportDialog.close('saved');
           finish();
         } catch (error) {
@@ -5788,7 +5523,7 @@ async function openMstyPromptImport(projectName, trigger) {
       };
       const cancel = () => {
         if (mstyImportDialog.open) mstyImportDialog.close('cancelled');
-        projectStatus.textContent = translate('Msty取込をキャンセルしました。設定は変更されていません。'); finish();
+        projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_msty_import_cancelled'); finish();
       };
       const cancelEvent = (event) => { event.preventDefault(); cancel(); };
       const submit = async (event) => {
@@ -5797,7 +5532,8 @@ async function openMstyPromptImport(projectName, trigger) {
           const catalog = JSON.parse(mstyImportJson.value);
           const saved = await window.ataraxia.mstyPrompts.saveImport({ projectName, fingerprint: preview.fingerprint, catalog });
           quickRequestCatalogs.set(projectName, saved.quick_requests);
-          projectStatus.textContent = formatUi`Msty取込を保存しました（prompt ${saved.prompt_component_count}件、quick request ${saved.quick_request_count}件、回答改訂 ${saved.response_refinement_count}件）。`;
+          projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_msty_import_saved',
+            saved.prompt_component_count, saved.quick_request_count, saved.response_refinement_count);
           mstyImportDialog.close('saved'); finish();
         } catch (error) {
           mstyImportStatus.textContent = error?.code === 'MSTY_PROMPT_CATALOG_STALE'
@@ -6044,38 +5780,52 @@ agentProfileImportSillyTavernButton.addEventListener('click', () => openAgentPro
 agentProfileImportOpenWebUiButton.addEventListener('click', () => openAgentProfileImport('openwebui', agentProfileImportOpenWebUiButton));
 
 async function searchPersonalMemoryCandidates() {
+  const target = personalMemoryInsertTarget;
+  const isCurrent = () => target === personalMemoryInsertTarget
+    && matchesPersonalMemoryTarget(target, selectedSession, sessionSelectionRevision, personalMemoryInsertDialog.open);
+  if (!isCurrent()) return;
   const revision = ++personalMemorySearchRevision;
   personalMemoryInsertConfirm.disabled = true;
   try {
     const result = await window.ataraxia.personalMemories.search({ query: personalMemorySearchQuery.value,
       path: personalMemorySearchPath.value, type: personalMemorySearchType.value });
-    if (revision !== personalMemorySearchRevision || !personalMemoryInsertDialog.open) return;
-    personalMemoryResultSelect.replaceChildren();
-    for (const entry of result.entries) {
-      const option = createUiControlElement(document, 'option');
-      option.value = entry.id;
-      option.textContent = formatUi`${entry.type}${entry.path ? ` / ${entry.path}` : ''} · ${entry.text.slice(0, 120)}`;
-      personalMemoryResultSelect.append(option);
-    }
+    if (revision !== personalMemorySearchRevision || !isCurrent()) return;
+    reactOptions.update(personalMemoryResultSelect, result.entries.map((entry) => ({ value: entry.id,
+      label: formatUi`${entry.type}${entry.path ? ` / ${entry.path}` : ''} · ${entry.text.slice(0, 120)}` })));
     personalMemoryInsertStatus.textContent = result.status === 'empty' ? translate('一致する個人メモリがありません。') : formatUi`${result.entries.length}件見つかりました。`;
     personalMemoryInsertConfirm.disabled = result.status !== 'ready';
     if (result.entries.length === 1) personalMemoryResultSelect.selectedIndex = 0;
   } catch {
-    if (revision !== personalMemorySearchRevision || !personalMemoryInsertDialog.open) return;
-    personalMemoryResultSelect.replaceChildren();
+    if (revision !== personalMemorySearchRevision || !isCurrent()) return;
+    reactOptions.update(personalMemoryResultSelect, []);
     personalMemoryInsertStatus.textContent = translate('検索条件を確認してください。');
   }
 }
 
 personalMemoryInsertButton.addEventListener('click', async () => {
   if (!selectedSession) return;
+  personalMemoryInsertTarget = { projectName: selectedSession.projectName, sessionId: selectedSession.id, selectionRevision: sessionSelectionRevision };
   personalMemorySearchQuery.value = '';
   personalMemorySearchPath.value = '';
   personalMemorySearchType.value = '';
   personalMemoryInsertDialog.showModal();
   await searchPersonalMemoryCandidates();
-  personalMemorySearchQuery.focus();
+  if (matchesPersonalMemoryTarget(personalMemoryInsertTarget, selectedSession, sessionSelectionRevision, personalMemoryInsertDialog.open)) personalMemorySearchQuery.focus();
 });
+for (const input of [personalMemorySearchQuery, personalMemorySearchPath, personalMemorySearchType]) {
+  input.addEventListener('input', () => {
+    personalMemorySearchRevision += 1;
+    personalMemoryInsertConfirm.disabled = true;
+    reactOptions.update(personalMemoryResultSelect, []);
+    personalMemoryInsertStatus.textContent = '';
+  });
+}
+
+personalMemoryResultSelect.addEventListener('change', () => {
+  personalMemorySearchRevision += 1;
+  personalMemoryInsertConfirm.disabled = !personalMemoryResultSelect.value;
+});
+
 personalMemoryInsertForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   await searchPersonalMemoryCandidates();
@@ -6090,10 +5840,16 @@ personalMemoryInsertDialog.addEventListener('cancel', (event) => {
 });
 personalMemoryInsertConfirm.addEventListener('click', async () => {
   const chosenId = personalMemoryResultSelect.value;
-  if (!chosenId) return;
+  const target = personalMemoryInsertTarget;
+  const revision = personalMemorySearchRevision;
+  const isCurrent = () => target === personalMemoryInsertTarget && revision === personalMemorySearchRevision
+    && personalMemoryResultSelect.value === chosenId
+    && matchesPersonalMemoryTarget(target, selectedSession, sessionSelectionRevision, personalMemoryInsertDialog.open);
+  if (!chosenId || !isCurrent() || personalMemoryInsertConfirm.disabled) return;
   personalMemoryInsertConfirm.disabled = true;
   try {
     const item = await window.ataraxia.personalMemories.formatInsertion(chosenId);
+    if (!isCurrent()) return;
     if (!item) { personalMemoryInsertStatus.textContent = translate('選択したメモリは削除されています。もう一度検索してください。'); return; }
     const start = conversationRequest.selectionStart ?? conversationRequest.value.length;
     const end = conversationRequest.selectionEnd ?? start;
@@ -6102,81 +5858,80 @@ personalMemoryInsertConfirm.addEventListener('click', async () => {
     if (conversationRequest.value.length - (end - start) + insertion.length > 32_768) {
       personalMemoryInsertStatus.textContent = translate('挿入後の依頼が文字数上限を超えるため挿入できません。'); return;
     }
+    const previousDraft = conversationRequest.value;
     conversationRequest.setRangeText(insertion, start, end, 'end');
+    recordDraftInputSource('memory', previousDraft, start, insertion);
     personalMemoryInsertDialog.close('inserted');
     conversationRequest.focus();
     projectStatus.textContent = formatUi`${item.type}${item.path ? ` / ${item.path}` : ''}の出典ラベル付き個人メモリを依頼の下書きへ挿入しました。送信はしていません。`;
-  } catch { personalMemoryInsertStatus.textContent = translate('個人メモリを挿入できませんでした。下書きは変更されていません。'); }
-  finally { personalMemoryInsertConfirm.disabled = personalMemoryResultSelect.options.length === 0; }
+  } catch {
+    if (isCurrent()) personalMemoryInsertStatus.textContent = translate('個人メモリを挿入できませんでした。下書きは変更されていません。');
+  } finally {
+    if (isCurrent()) personalMemoryInsertConfirm.disabled = personalMemoryResultSelect.options.length === 0;
+  }
 });
 
 async function renderProjects(names, refreshRevision) {
+  disposeReactLists((list) => isProjectRefreshRoot(list, projectList, dialogLayer));
   for (const dialog of dialogLayer.querySelectorAll('.project-rename-dialog, .archived-session-dialog, .quick-request-manager, .project-agent-profile-dialog')) {
     if (!dialog.open) dialog.remove();
+    else if (!retiredProjectDialogs.has(dialog)) {
+      retiredProjectDialogs.add(dialog);
+      dialog.addEventListener('close', () => {
+        queueMicrotask(() => {
+          retiredProjectDialogs.delete(dialog);
+          if (dialog.open) return;
+          disposeReactLists((list) => dialog.contains(list));
+          dialog.remove();
+        });
+      }, { once: true });
+    }
   }
-  projectList.replaceChildren();
-  for (const name of names) {
-    const item = document.createElement('li');
+  renderReactElements(projectList, names.map((name) => reactRuntime.createElement('li', {
+    key: refreshRevision + ':' + name, 'data-list-key': name,
+  })));
+  for (const item of projectList.children) populateProjectRow(item.dataset.listKey, item, refreshRevision);
+  if (refreshRevision !== projectListRefreshRevision) return;
+  applyProjectSessionFilter();
+  await refreshRecentSessions();
+}
+
+function populateProjectRow(name, item, refreshRevision) {
     item.classList.add('session-group-spacing');
     item.dataset.projectName = name;
     item.dataset.projectRow = '';
-    const title = document.createElement('span');
-    title.dataset.projectLabel = '';
-    title.textContent = name;
-    const projectAccordion = createUiControlElement(document, 'button');
-    projectAccordion.type = 'button';
-    projectAccordion.classList.add('project-accordion-trigger');
-    projectAccordion.dataset.projectAccordion = '';
-    projectAccordion.dataset.tooltip = name;
-    projectAccordion.setAttribute('aria-expanded', 'true');
-    projectAccordion.setAttribute('aria-controls', `project-sessions-${name}`);
-    projectAccordion.append(title);
-    const renameButton = createUiControlElement(document, 'button');
-    renameButton.type = 'button';
-    renameButton.dataset.icon = 'rename-project';
-    renameButton.dataset.renameProject = '';
-    renameButton.textContent = translate('名前変更');
-    const renameDialog = createUiControlElement(document, 'dialog');
+    const projectRow = document.createElement('div');
+    projectRow.className = 'project-row sidebar-list-row';
+    renderReactElements(projectRow, [reactRuntime.createElement(reactRuntime.ProjectRowHeader, {
+      name, moreLabel: translate('プロジェクトの操作'), createLabel: translate('新しいセッション'),
+      createAccessible: formatUi`${name}に新しいセッションを作成`,
+      accessible: formatUi`${name}のプロジェクト操作`,
+    })]);
+    const projectActionsMenu = projectRow.querySelector('.project-context-menu');
+    renderReactElements(projectActionsMenu, [reactRuntime.createElement(reactRuntime.ProjectMenuItems, {
+      groups: reactRuntime.projectMenuGroups(translate, name),
+    })]);
+    const projectMenuAction = (id) => projectActionsMenu.querySelector(`[data-project-menu-action="${id}"]`);
+    const projectAccordion = projectRow.querySelector('[data-project-accordion]');
+    const renameButton = projectMenuAction('rename');
+    const renameDialog = createUiDialog(document);
     dialogLayer.append(renameDialog);
     renameDialog.classList.add('project-rename-dialog');
     renameDialog.id = `project-rename-dialog-${name}-${window.crypto.randomUUID()}`;
     renameButton.dataset.renameDialogId = renameDialog.id;
-    const renameTitle = document.createElement('h2');
-    renameTitle.id = `project-rename-title-${name}`;
-    renameTitle.textContent = translate('プロジェクト名を変更');
-    renameDialog.setAttribute('aria-labelledby', renameTitle.id);
-    const renameError = document.createElement('p');
-    renameError.className = 'dialog-error';
-    renameError.setAttribute('role', 'alert');
-    renameError.id = `project-rename-error-${name}`;
-    renameDialog.setAttribute('aria-describedby', renameError.id);
-    const renameForm = document.createElement('form');
-    const renameLabel = createUiControlElement(document, 'label');
-    const renameInput = createUiControlElement(document, 'input');
-    renameInput.dataset.renameInput = '';
-    renameInput.required = true;
-    renameInput.maxLength = 64;
-    renameInput.pattern = '[A-Za-z0-9][A-Za-z0-9_\\-]{0,63}';
-    renameLabel.textContent = formatUi`${name}の新しい名前`;
-    renameLabel.append(renameInput);
-    const renameSubmit = createUiControlElement(document, 'button');
-    renameSubmit.type = 'submit';
-    renameSubmit.textContent = translate('変更する');
-    const renameCancel = createUiControlElement(document, 'button');
-    renameCancel.type = 'button';
-    renameCancel.textContent = translate('キャンセル');
-    renameForm.append(renameLabel, renameError, renameSubmit, renameCancel);
-    renameDialog.append(renameTitle, renameForm);
-    const actions = document.createElement('div');
-    actions.className = 'project-actions';
-    const projectRow = document.createElement('div');
-    projectRow.className = 'project-row sidebar-list-row';
-    const projectActionsMenu = document.createElement('div');
-    projectActionsMenu.className = 'project-context-menu';
-    projectActionsMenu.id = `project-actions-${name}`;
-    projectActionsMenu.setAttribute('popover', 'auto');
-    projectActionsMenu.setAttribute('role', 'group');
-    projectActionsMenu.setAttribute('aria-label', formatUi`${name}のプロジェクト操作`);
+    const renameTitleId = 'project-rename-title-' + name;
+    const renameErrorId = 'project-rename-error-' + name;
+    renameDialog.setAttribute('aria-labelledby', renameTitleId);
+    renameDialog.setAttribute('aria-describedby', renameErrorId);
+    renderReactElements(renameDialog, [reactRuntime.createElement(reactRuntime.ProjectRenameFields, {
+      titleId: renameTitleId, errorId: renameErrorId, title: translate('プロジェクト名を変更'),
+      label: formatUi`${name}の新しい名前`, submit: translate('変更する'), cancel: translate('キャンセル'),
+    })]);
+    const renameError = renameDialog.querySelector('[role=alert]');
+    const renameForm = renameDialog.querySelector('form');
+    const renameInput = renameDialog.querySelector('[data-rename-input]');
+    const renameSubmit = renameForm.querySelector('[type=submit]');
+    const renameCancel = renameForm.querySelector('[type=button]');
     renameButton.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -6190,16 +5945,7 @@ async function renderProjects(names, refreshRevision) {
         renameInput.select();
       }, 0);
     });
-    const projectActionsTrigger = createUiControlElement(document, 'button');
-    projectActionsTrigger.type = 'button';
-    projectActionsTrigger.classList.add('icon-button', 'project-actions-trigger');
-    projectActionsTrigger.dataset.icon = 'more';
-    projectActionsTrigger.dataset.projectActionsTrigger = '';
-    projectActionsTrigger.dataset.tooltip = translate('プロジェクトの操作');
-    projectActionsTrigger.setAttribute('aria-label', formatUi`${name}のプロジェクト操作`);
-    projectActionsTrigger.setAttribute('aria-haspopup', 'true');
-    projectActionsTrigger.setAttribute('aria-expanded', 'false');
-    projectActionsTrigger.setAttribute('popovertarget', projectActionsMenu.id);
+    const projectActionsTrigger = projectRow.querySelector('[data-project-actions-trigger]');
     projectActionsTrigger.addEventListener('click', () => {
       projectActionsMenu.style.position = '';
       projectActionsMenu.style.left = '';
@@ -6228,46 +5974,21 @@ async function renderProjects(names, refreshRevision) {
         window.removeEventListener('scroll', positionProjectActions, true);
       }
     });
-    const deleteProjectButton = createUiControlElement(document, 'button');
-    deleteProjectButton.type = 'button';
-    deleteProjectButton.dataset.icon = 'trash';
-    deleteProjectButton.dataset.deleteProject = '';
-    deleteProjectButton.textContent = translate('プロジェクトを削除する');
+    const deleteProjectButton = projectMenuAction('delete');
     deleteProjectButton.addEventListener('click', () => openProjectDeleteConfirmation(name, projectActionsTrigger));
-    projectActionsMenu.append(renameButton);
-    const archivedSessionsButton = createUiControlElement(document, 'button');
-    archivedSessionsButton.type = 'button';
-    archivedSessionsButton.dataset.icon = 'folder-open';
-    archivedSessionsButton.dataset.viewArchivedSessions = '';
-    archivedSessionsButton.textContent = translate('アーカイブ済みセッション');
-    const archivedSessionsDialog = createUiControlElement(document, 'dialog');
+    const archivedSessionsButton = projectMenuAction('archived');
+    const archivedSessionsDialog = createUiDialog(document);
     dialogLayer.append(archivedSessionsDialog);
     archivedSessionsDialog.classList.add('archived-session-dialog');
     archivedSessionsDialog.id = `archived-sessions-dialog-${name}`;
-    const archivedSessionsTitle = document.createElement('h2');
-    archivedSessionsTitle.id = `archived-sessions-title-${name}`;
-    archivedSessionsTitle.textContent = translate('アーカイブ済みセッション');
-    archivedSessionsDialog.setAttribute('aria-labelledby', archivedSessionsTitle.id);
-    const archivedSessionsHeader = document.createElement('div');
-    archivedSessionsHeader.className = 'ui-dialog-header';
-    const archivedSessionsClose = createUiControlElement(document, 'button');
-    archivedSessionsClose.type = 'button';
-    archivedSessionsClose.classList.add('icon-button');
-    archivedSessionsClose.dataset.icon = 'dialog-close';
-    archivedSessionsClose.dataset.tooltip = translate('閉じる');
-    archivedSessionsClose.setAttribute('aria-label', translate('閉じる'));
+    const archivedTitleId = 'archived-sessions-title-' + name;
+    archivedSessionsDialog.setAttribute('aria-labelledby', archivedTitleId);
+    renderReactElements(archivedSessionsDialog, [reactRuntime.createElement(reactRuntime.ProjectArchiveFields, {
+      titleId: archivedTitleId, title: translate('アーカイブ済みセッション'), close: translate('閉じる'),
+      accessible: formatUi`${name}のアーカイブ済みセッション一覧`,
+    })]);
+    const archivedSessionsClose = archivedSessionsDialog.querySelector('button');
     archivedSessionsClose.addEventListener('click', () => archivedSessionsDialog.close('cancel'));
-    archivedSessionsHeader.append(archivedSessionsClose, archivedSessionsTitle);
-    const archivedSessionsContent = document.createElement('div');
-    archivedSessionsContent.className = 'project-sessions archived-session-browser';
-    const archivedSessionList = document.createElement('ul');
-    archivedSessionList.dataset.archivedSessionList = '';
-    archivedSessionList.setAttribute('aria-label', formatUi`${name}のアーカイブ済みセッション一覧`);
-    archivedSessionList.setAttribute('aria-live', 'polite');
-    archivedSessionList.setAttribute('aria-relevant', 'additions removals');
-    archivedSessionList.tabIndex = -1;
-    archivedSessionsContent.append(archivedSessionList);
-    archivedSessionsDialog.append(archivedSessionsHeader, archivedSessionsContent);
     archivedSessionsDialog.addEventListener('close', () => {
       if (archivedSessionsButton.isConnected) archivedSessionsButton.focus();
     });
@@ -6286,112 +6007,46 @@ async function renderProjects(names, refreshRevision) {
       if (!actionButton) return;
       closeProjectContextMenu(projectActionsMenu);
     });
-    const projectQuickCreateSession = createUiControlElement(document, 'button');
-    projectQuickCreateSession.type = 'button';
-    projectQuickCreateSession.classList.add('icon-button', 'project-quick-create-session');
-    projectQuickCreateSession.dataset.icon = 'new-session';
-    projectQuickCreateSession.dataset.tooltip = translate('新しいセッション');
-    projectQuickCreateSession.setAttribute('aria-label', formatUi`${name}に新しいセッションを作成`);
+    const projectQuickCreateSession = projectRow.querySelector('[data-project-quick-create-session]');
     projectQuickCreateSession.addEventListener('click', () => createProjectSession(name, projectQuickCreateSession));
-    actions.append(projectQuickCreateSession, projectActionsTrigger, projectActionsMenu);
-    projectRow.append(projectAccordion, actions);
     const sessionsSection = document.createElement('div');
     sessionsSection.className = 'project-sessions';
     sessionsSection.id = `project-sessions-${name}`;
     connectProjectAccordion(projectAccordion, sessionsSection, true);
-    const createSessionButton = createUiControlElement(document, 'button');
-    createSessionButton.type = 'button';
-    createSessionButton.dataset.icon = 'new-session';
-    createSessionButton.dataset.createSession = '';
-    createSessionButton.textContent = translate('新しいセッション');
-    projectActionsMenu.append(createSessionButton);
-    const importConversationButton = createUiControlElement(document, 'button');
-    importConversationButton.type = 'button';
-    importConversationButton.dataset.icon = 'import';
-    importConversationButton.dataset.importConversation = '';
-    importConversationButton.textContent = translate('会話をインポート');
-    const importPromptPresetsButton = createUiControlElement(document, 'button');
-    importPromptPresetsButton.type = 'button';
-    importPromptPresetsButton.dataset.icon = 'import';
-    importPromptPresetsButton.dataset.importPromptPreset = '';
-    importPromptPresetsButton.textContent = translate('プロンプトを取り込む');
+    const createSessionButton = projectMenuAction('create');
+    const importConversationButton = projectMenuAction('import');
+    const importPromptPresetsButton = projectMenuAction('import-prompt');
     importPromptPresetsButton.addEventListener('click', () => openPromptComponentImport('project', name, importPromptPresetsButton));
-    const editPromptComponentsButton = createUiControlElement(document, 'button');
-    editPromptComponentsButton.type = 'button';
-    editPromptComponentsButton.dataset.icon = 'edit-last';
-    editPromptComponentsButton.dataset.editPromptComponents = 'project';
-    editPromptComponentsButton.textContent = translate('プロンプト部品を編集');
+    const editPromptComponentsButton = projectMenuAction('edit-prompt');
     editPromptComponentsButton.addEventListener('click', () => openPromptComponentEditor('project', name, editPromptComponentsButton));
-    const promptVersionsButton = createUiControlElement(document, 'button');
-    promptVersionsButton.type = 'button';
-    promptVersionsButton.dataset.icon = 'side-chat';
-    promptVersionsButton.dataset.promptVersions = 'project';
-    promptVersionsButton.textContent = translate('共通プロンプトの履歴');
+    const promptVersionsButton = projectMenuAction('versions');
     promptVersionsButton.addEventListener('click', () => openPromptVersionManager('project', name, promptVersionsButton));
-    const importMstyButton = createUiControlElement(document, 'button');
-    importMstyButton.type = 'button';
-    importMstyButton.dataset.icon = 'import';
-    importMstyButton.dataset.importMstyPrompts = '';
-    importMstyButton.textContent = translate('Msty Prompt Libraryを取り込む');
+    const importMstyButton = projectMenuAction('msty');
     importMstyButton.addEventListener('click', () => openMstyPromptImport(name, importMstyButton));
-    const editKnowledgeNotesButton = createUiControlElement(document, 'button');
-    editKnowledgeNotesButton.type = 'button';
-    editKnowledgeNotesButton.dataset.icon = 'dialog-text';
-    editKnowledgeNotesButton.dataset.editKnowledgeNotes = '';
-    editKnowledgeNotesButton.textContent = translate('知識メモを編集');
+    const editKnowledgeNotesButton = projectMenuAction('knowledge');
     editKnowledgeNotesButton.addEventListener('click', () => openKnowledgeNoteCatalog(name, editKnowledgeNotesButton, false));
-    const importKnowledgeNotesButton = createUiControlElement(document, 'button');
-    importKnowledgeNotesButton.type = 'button';
-    importKnowledgeNotesButton.dataset.icon = 'import';
-    importKnowledgeNotesButton.dataset.importKnowledgeNotes = '';
-    importKnowledgeNotesButton.textContent = translate('知識メモを取り込む');
+    const importKnowledgeNotesButton = projectMenuAction('import-knowledge');
     importKnowledgeNotesButton.addEventListener('click', () => openKnowledgeNoteCatalog(name, importKnowledgeNotesButton, true));
-    const quickRequestManageButton = createUiControlElement(document, 'button');
-    const refinementManageButton = createUiControlElement(document, 'button');
-    refinementManageButton.type = 'button';
-    refinementManageButton.dataset.icon = 'edit-last';
-    refinementManageButton.dataset.refinementManage = '';
-    refinementManageButton.textContent = translate('改訂テンプレートを管理');
+    const quickRequestManageButton = projectMenuAction('quick');
+    const refinementManageButton = projectMenuAction('refinement');
     refinementManageButton.addEventListener('click', () => { void openRefinementManager(name, projectActionsTrigger); });
-    quickRequestManageButton.type = 'button';
-    quickRequestManageButton.dataset.icon = 'session-prompt-button';
-    quickRequestManageButton.dataset.quickRequestManage = '';
-    quickRequestManageButton.textContent = translate('クイックリクエストを管理');
     const quickRequestManager = createQuickRequestManager(name, quickRequestManageButton, projectActionsTrigger);
-    const projectProfileButton = createUiControlElement(document, 'button');
-    projectProfileButton.type = 'button';
-    projectProfileButton.dataset.icon = 'settings';
-    projectProfileButton.dataset.projectAgentProfile = '';
-    projectProfileButton.textContent = translate('プロジェクト既定の作業プロフィール');
-    const projectProfileDialog = createUiControlElement(document, 'dialog');
+    const projectProfileButton = projectMenuAction('profile');
+    const projectProfileDialog = createUiDialog(document);
     projectProfileDialog.classList.add('project-agent-profile-dialog');
     projectProfileDialog.hidden = true;
     projectProfileDialog.id = `project-agent-profile-${name}-${window.crypto.randomUUID()}`;
-    const projectProfileTitle = document.createElement('h2');
-    projectProfileTitle.id = `project-agent-profile-title-${name}-${window.crypto.randomUUID()}`;
-    projectProfileTitle.textContent = translate('プロジェクト内の既定作業プロフィール');
-    projectProfileDialog.setAttribute('aria-labelledby', projectProfileTitle.id);
-    const projectProfileDescription = document.createElement('p');
-    projectProfileDescription.textContent = translate('これはプロンプトに追加する作業上の指示（プロフィール名・説明・指示本文）です。プロフィール管理で追加・取り込み済みのものが候補に並び、未登録なら「利用者の既定に従う」のみ表示されます。Sessionごとの指定があればそちらを優先します。');
-    const projectProfileLabel = createUiControlElement(document, 'label');
-    projectProfileLabel.textContent = translate('プロジェクト既定の作業プロフィール');
-    const projectProfileSelect = createUiControlElement(document, 'select');
-    projectProfileSelect.setAttribute('aria-label', formatUi`${name}の既定作業プロフィール`);
-    projectProfileLabel.append(projectProfileSelect);
-    const projectProfileStatus = document.createElement('p');
-    projectProfileStatus.setAttribute('role', 'status');
-    projectProfileStatus.setAttribute('aria-live', 'polite');
-    const projectProfileSave = createUiControlElement(document, 'button');
-    projectProfileSave.dataset.projectProfileSave = '';
-    projectProfileSave.type = 'button'; projectProfileSave.textContent = translate('既定を保存');
-    projectProfileSave.disabled = true;
-    const projectProfileCancel = createUiControlElement(document, 'button');
-    projectProfileCancel.type = 'button'; projectProfileCancel.textContent = translate('キャンセル');
-    const projectProfileActions = document.createElement('div');
-    projectProfileActions.className = 'project-agent-profile-actions';
-    projectProfileActions.append(projectProfileSave, projectProfileCancel);
-    projectProfileDialog.append(projectProfileTitle, projectProfileDescription, projectProfileLabel,
-      projectProfileStatus, projectProfileActions);
+    const projectProfileTitleId = 'project-agent-profile-title-' + name + '-' + window.crypto.randomUUID();
+    projectProfileDialog.setAttribute('aria-labelledby', projectProfileTitleId);
+    renderReactElements(projectProfileDialog, [reactRuntime.createElement(reactRuntime.ProjectProfileFields, {
+      titleId: projectProfileTitleId, title: translate('プロジェクト内の既定作業プロフィール'),
+      description: translate('これはプロンプトに追加する作業上の指示（プロフィール名・説明・指示本文）です。プロフィール管理で追加・取り込み済みのものが候補に並び、未登録なら「利用者の既定に従う」のみ表示されます。Sessionごとの指定があればそちらを優先します。'), label: translate('プロジェクト既定の作業プロフィール'),
+      accessible: formatUi`${name}の既定作業プロフィール`, save: translate('既定を保存'), cancel: translate('キャンセル'),
+    })]);
+    const projectProfileSelect = projectProfileDialog.querySelector('select');
+    const projectProfileStatus = projectProfileDialog.querySelector('[role=status]');
+    const projectProfileSave = projectProfileDialog.querySelector('[data-project-profile-save]');
+    const projectProfileCancel = projectProfileDialog.querySelector('button[type=button]:not([data-project-profile-save])');
     dialogLayer.append(projectProfileDialog);
     projectProfileButton.addEventListener('click', (event) => {
       event.preventDefault();
@@ -6411,11 +6066,10 @@ async function renderProjects(names, refreshRevision) {
     });
     void Promise.all([window.ataraxia.agentProfiles.list(), window.ataraxia.projects.getSettings(name)]).then(([catalog, settings]) => {
       if (refreshRevision !== projectListRefreshRevision) return;
-      const useUserDefault = createUiControlElement(document, 'option'); useUserDefault.value = '@default'; useUserDefault.textContent = translate('利用者の既定に従う');
-      projectProfileSelect.append(useUserDefault);
-      for (const profile of catalog.profiles) {
-        const option = createUiControlElement(document, 'option'); option.value = profile.id; option.textContent = profile.name; projectProfileSelect.append(option);
-      }
+      const options = [{ id: '@default', name: translate('利用者の既定に従う') }, ...catalog.profiles];
+      renderReactElements(projectProfileSelect, options.map((option) => reactRuntime.createElement('option', {
+        key: option.id, value: option.id, className: 'ui-option',
+      }, option.name)));
       projectProfileSelect.value = settings.default_agent_profile_id || '@default';
       projectProfileSave.addEventListener('click', async () => {
         projectProfileSave.disabled = true;
@@ -6434,35 +6088,14 @@ async function renderProjects(names, refreshRevision) {
     });
     const sessionList = document.createElement('ul');
     sessionList.setAttribute('aria-label', formatUi`${name}のセッション一覧`);
-    const projectCommonPromptButton = createCommonPromptButton({ scope: 'project', projectName: name });
-    projectActionsMenu.append(archivedSessionsButton, importConversationButton, projectCommonPromptButton, editPromptComponentsButton, importPromptPresetsButton, promptVersionsButton,
-      importMstyButton, editKnowledgeNotesButton, importKnowledgeNotesButton, quickRequestManageButton, refinementManageButton);
-    projectActionsMenu.insertBefore(projectProfileButton, archivedSessionsButton);
-    const projectRagButton = createUiControlElement(document, 'button');
-    projectRagButton.type = 'button'; projectRagButton.dataset.icon = 'search';
-    projectRagButton.dataset.projectRagSettings = '';
-    projectRagButton.textContent = translate('RAG設定');
+    const projectCommonPromptButton = projectMenuAction('common');
+    projectCommonPromptButton.addEventListener('click', () => { void openCommonPromptEditor({ scope: 'project', projectName: name }, projectCommonPromptButton); });
+    const projectRagButton = projectMenuAction('rag');
     projectRagButton.addEventListener('click', () => {
       closeProjectContextMenu(projectActionsMenu);
-      void openRagSettingsDialog({ projectName: name, focusTarget: projectActionsTrigger, dialogLayer, translate,
+      void openRagSettingsDialog({ projectName: name, focusTarget: projectActionsTrigger, dialogLayer, translate, reactRuntime,
         notify: (message) => { projectStatus.textContent = message; } });
     });
-    projectActionsMenu.insertBefore(projectRagButton, archivedSessionsButton);
-    projectActionsMenu.append(deleteProjectButton);
-    const projectMenuGroups = [
-      [renameButton, createSessionButton],
-      [archivedSessionsButton, importConversationButton],
-      [projectCommonPromptButton, editPromptComponentsButton, importPromptPresetsButton, promptVersionsButton],
-      [projectProfileButton, projectRagButton, importMstyButton, editKnowledgeNotesButton, importKnowledgeNotesButton, quickRequestManageButton, refinementManageButton],
-      [deleteProjectButton],
-    ];
-    projectActionsMenu.replaceChildren(...projectMenuGroups.map((buttons) => {
-      const group = document.createElement('div');
-      group.className = 'session-menu-group';
-      group.setAttribute('role', 'group');
-      group.append(...buttons);
-      return group;
-    }));
     sessionsSection.append(sessionList);
     item.append(projectRow, sessionsSection);
     item.addEventListener('contextmenu', (event) => {
@@ -6480,7 +6113,6 @@ async function renderProjects(names, refreshRevision) {
       projectActionsMenu.style.visibility = '';
       projectActionsTrigger.focus();
     });
-    projectList.append(item);
 
     createSessionButton.addEventListener('click', () => createProjectSession(name, createSessionButton));
     importConversationButton.addEventListener('click', async () => {
@@ -6541,11 +6173,23 @@ async function renderProjects(names, refreshRevision) {
         const refreshed = await refreshProjects();
         const selection = reload ? await reload : undefined;
         if (refreshed && !selection?.warnings?.length) {
-          projectStatus.textContent = translate('プロジェクト名を変更しました。');
+          projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_project_rename_completed');
         }
         if (refreshed) getProjectRows().find((row) => row.dataset.projectName === renamed.name)
           ?.querySelector('[data-project-actions-trigger]')?.focus();
       } catch (error) {
+        if (window.ataraxiaGuiSmoke) {
+          const detail = String(error?.message ?? '');
+          renameError.dataset.failureStage = detail.includes('PROJECT_REFERENCE_UPDATE_FAILED') ? 'reference-update' : 'project-directory-or-other';
+          renameError.dataset.failureCategory = /Project has an active workflow/u.test(detail) ? 'active-workflow'
+            : /Project contains an active or unrecovered session operation/u.test(detail) ? 'active-marker'
+              : /EPERM|EBUSY|EACCES/u.test(detail) ? 'filesystem-access'
+                : /already exists/u.test(detail) ? 'target-exists'
+                  : /PROJECT_RENAME_COMPENSATION_FAILED/u.test(detail) ? 'compensation' : 'other';
+          renameError.dataset.failureCode = detail.match(/\b(?:EPERM|EBUSY|EACCES|ENOENT)\b/u)?.[0] ?? 'none';
+          renameError.dataset.failureOperation = detail.match(/\b(rename|open|unlink|lstat|scandir|mkdir)\b/u)?.[0] ?? 'none';
+          renameError.dataset.failureMaxPathLength = detail.match(/PROJECT_RENAME_PATH_LENGTHS max=(\d+)/u)?.[1] ?? 'unknown';
+        }
         const message = String(error?.message).includes('PROJECT_RENAME_COMPENSATION_FAILED')
           ? translate('設定の保存とプロジェクト名の復元に失敗しました。プロジェクトの保存先を確認してください。')
           : committed ? translate('プロジェクト一覧を読み込めませんでした。')
@@ -6558,10 +6202,6 @@ async function renderProjects(names, refreshRevision) {
       }
     });
 
-  }
-  if (refreshRevision !== projectListRefreshRevision) return;
-  applyProjectSessionFilter();
-  await refreshRecentSessions();
 }
 
 async function refreshProjects() {
@@ -6638,6 +6278,8 @@ conversationForm.addEventListener('submit', async (event) => {
   activeWorkflowSessionKeys.add(sessionKey(submittedSession));
   const workflowOperation = { id: crypto.randomUUID(), stopping: false, progress: [], direct: !coreWorkflowEnabled.checked };
   activeWorkflowOperations.set(sessionKey(submittedSession), workflowOperation);
+  lastInputUsageBySession.delete(sessionKey(submittedSession));
+  renderInputUsage();
   updateSessionWorkflowIndicator(submittedSession.projectName, submittedSession.id);
   conversationForm.setAttribute('aria-busy', 'true');
   conversationRequest.disabled = false;
@@ -6668,17 +6310,19 @@ conversationForm.addEventListener('submit', async (event) => {
     : { paths: selectedReferenceAttachments.map((item) => item.path),
       hashes: Object.fromEntries(selectedReferenceAttachments.map((item) => [item.path, item.sha256])) };
   workflowOperation.presentationPending = true;
+  if (regeneration && !retry) workflowOperation.replaceAfter = regeneration.entryIndex;
   if (!regeneration && !retry && !continueReporter) {
     workflowOperation.request = { id: workflowOperation.id, body, baseEntryCount: currentConversation?.entries?.length ?? 0,
       referencePaths: submittedReferenceAttachments.paths, mediaPaths: submittedMediaPaths };
   }
   if (isSelectedSession(submittedSession)) {
     if (workflowOperation.request) {
-      appendPendingConversationRequest(document, conversationList, workflowOperation.request, translate, createConversationQuoteSource);
+      appendReactPendingConversationRequest(workflowOperation.request);
     }
     if (applicationConfig.gui?.show_workflow_details !== false && !workflowOperation.direct) {
-      appendPendingWorkflowDetails(document, conversationList, translate, createUiControlElement);
+      appendReactPendingWorkflow();
     }
+    renderStreamPreview(undefined, workflowOperation);
   }
   let workflowSucceeded = false;
   emojiPickerOpen.disabled = true;
@@ -6700,7 +6344,7 @@ conversationForm.addEventListener('submit', async (event) => {
     workflowOperation.started = true;
     const referencePaths = submittedReferenceAttachments.paths;
     const referenceHashes = submittedReferenceAttachments.hashes;
-    const result = await window.ataraxia.conversation.runWorkflow(
+    let result = await window.ataraxia.conversation.runWorkflow(
       submittedSession.projectName, submittedSession.id, body,
       referencePaths.length ? referencePaths : undefined,
       referencePaths.length ? referenceHashes : undefined,
@@ -6712,7 +6356,16 @@ conversationForm.addEventListener('submit', async (event) => {
       workflowOperation.id,
       retry ? { entryIndex: retry.entryIndex, requestId: retry.requestId, expectedBody: retry.expectedBody } : undefined,
     );
-    workflowSucceeded = true;
+    while (result.pause_reason === 'waiting' && result.state?.clarification?.status === 'waiting') {
+      const pending = result.state.clarification;
+      const response = isSelectedSession(submittedSession) && !workflowOperation.stopping
+        ? await collectWorkflowClarification(pending, { document, translate, reactRuntime })
+        : { request_id: pending.request_id, cancelled: true };
+      result = await window.ataraxia.conversation.respondToClarification(
+        submittedSession.projectName, submittedSession.id, body, response, workflowOperation.id,
+      );
+    }
+    workflowSucceeded = result.complete !== false;
     workflowOperation.presentationPending = false;
     if (capturePromptInspection && isSelectedSession(submittedSession)
         && Array.isArray(result.prompt_inspection?.events) && result.prompt_inspection.events.length > 0
@@ -6722,10 +6375,16 @@ conversationForm.addEventListener('submit', async (event) => {
       promptInspectionOpen.hidden = false;
       promptInspectionOpen.disabled = false;
     }
-    if (queuedItemId) requestQueueApplication.dequeueAfterSuccessfulRun({ succeeded: true,
+    if (workflowSucceeded && queuedItemId) requestQueueApplication.dequeueAfterSuccessfulRun({ succeeded: true,
       projectName: submittedSession.projectName, sessionId: submittedSession.id, id: queuedItemId });
     if (isSelectedSession(submittedSession)) renderConversation(result.conversation);
     await refreshSessionPresentation(submittedSession.projectName, submittedSession.id);
+    if (!workflowSucceeded) {
+      if (isSelectedSession(submittedSession)) workflowStatus.textContent = translate(
+        result.pause_reason === 'clarification_cancelled' ? '確認を取り消しました。' : 'Workflowは確認待ちです。',
+      );
+      return;
+    }
     if (isSelectedSession(submittedSession)) {
       if (retry && conversationRequest.value === body) {
         conversationRequest.value = '';
@@ -6748,6 +6407,7 @@ conversationForm.addEventListener('submit', async (event) => {
     }
     if (isSelectedSession(submittedSession)) workflowStatus.textContent = translate('Workflowが完了しました。');
   } catch (error) {
+    workflowOperation.presentationPending = false;
     if (isSelectedSession(submittedSession)) {
       if (!regeneration && !conversationRequest.value.trim()) {
         conversationRequest.value = continueReporter ? '' : body;
@@ -6774,8 +6434,18 @@ conversationForm.addEventListener('submit', async (event) => {
     }
   } finally {
     if (isSelectedSession(submittedSession)) {
-      conversationList.querySelector('.conversation-pending-workflow')?.remove();
-      conversationList.querySelector('[data-pending-request]')?.remove();
+      removePendingWorkflow();
+      renderStreamPreview(undefined);
+      const replaced = conversationList.querySelector('[data-replaced-answer]');
+      if (replaced) {
+        replaced.hidden = false;
+        delete replaced.dataset.replacedAnswer;
+      }
+      const pendingRequest = conversationList.querySelector('[data-pending-request]');
+      if (pendingRequest) {
+        disposeReactLists((root) => root === pendingRequest);
+        pendingRequest.remove();
+      }
     }
     activeWorkflowSessionKeys.delete(sessionKey(submittedSession));
     activeWorkflowOperations.delete(sessionKey(submittedSession));
@@ -6830,11 +6500,15 @@ commandApprovalForm.addEventListener('submit', async (event) => {
   try {
     const commandIds = [...commandApprovalList.querySelectorAll('[data-command-approval]:checked')]
       .map((checkbox) => checkbox.value);
-    await window.ataraxia.sessions.updateCommandApprovals(session.projectName, session.sessionId, commandIds);
+    await window.ataraxia.sessions.updateCommandApprovals(session.projectName, session.sessionId, commandIds,
+      ...(commandApprovalRecovery ? [commandApprovalRecovery] : []));
     if (!isCurrentSelection()) return;
-    commandApprovalStatus.textContent = translate('このセッションのコマンド承認を保存しました。');
-  } catch {
-    if (isCurrentSelection()) commandApprovalStatus.textContent = translate('コマンド承認を保存できませんでした。Workflow実行中でないことを確認してください。');
+    commandApprovalStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_session_command_approvals_saved');
+  } catch (error) {
+    if (isCurrentSelection()) commandApprovalStatus.textContent = String(error?.message).includes('COMMAND_REVIEW_EXPIRED')
+      || String(error?.message).includes('COMMAND_REVIEW_STALE')
+      ? translate('変更確認が失効したか作業状態が変わりました。依頼を再試行してください。')
+      : translate('コマンド承認を保存できませんでした。Workflow実行中でないことを確認してください。');
   } finally {
     if (isCurrentSelection()) {
       const disabled = isSessionWorkflowActive(session.projectName, session.sessionId);
@@ -6844,8 +6518,8 @@ commandApprovalForm.addEventListener('submit', async (event) => {
   }
 });
 document.querySelector('#command-approval-close').addEventListener('click', () => commandApprovalDialog.close('cancelled'));
-commandApprovalDialog.addEventListener('cancel', () => { commandApprovalTarget = undefined; });
-commandApprovalDialog.addEventListener('close', () => { commandApprovalTarget = undefined; });
+commandApprovalDialog.addEventListener('cancel', () => { commandApprovalTarget = undefined; commandApprovalRecovery = undefined; });
+commandApprovalDialog.addEventListener('close', () => { commandApprovalTarget = undefined; commandApprovalRecovery = undefined; });
 
 commandPolicyForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -7027,7 +6701,9 @@ mediaToolInsert.addEventListener('click', () => {
   if (conversationRequest.value.length - (end - start) + insertion.length > 32_768) {
     mediaToolStatus.textContent = translate('挿入後の依頼が32,768文字を超えるため、下書きは変更していません。'); return;
   }
+  const previousDraft = conversationRequest.value;
   conversationRequest.setRangeText(insertion, start, end, 'end');
+  recordDraftInputSource('media', previousDraft, start, insertion);
   conversationRequest.focus();
   mediaToolStatus.textContent = translate('確認済みの結果を依頼の下書きへ挿入しました。送信はしていません。');
 });
@@ -7067,7 +6743,9 @@ function insertWebContext(text) {
   if (conversationRequest.value.length - (end - start) + insertion.length > 32_768) {
     webResearchStatus.textContent = translate('挿入後の依頼が文字数上限を超えるため、下書きは変更していません。'); return;
   }
+  const previousDraft = conversationRequest.value;
   conversationRequest.setRangeText(insertion, start, end, 'end');
+  recordDraftInputSource('web', previousDraft, start, insertion);
   webResearchRequestRevision += 1;
   webSearchDialog.close('inserted');
   conversationRequest.focus();
@@ -7106,7 +6784,7 @@ webSearchOpen.addEventListener('click', async () => {
   invalidateWebResearchOperation();
   const revision = webResearchRequestRevision;
   webSearchQuery.value = conversationRequest.value.trim().slice(0, 512);
-  currentWebResults = []; currentWebPage = undefined; webSearchResults.replaceChildren();
+  currentWebResults = []; currentWebPage = undefined; renderReactElements(webSearchResults, []);
   webPagePreview.textContent = ''; webResearchStatus.textContent = '';
   webSearchSettingsOpen.hidden = true;
   webSearchQuery.disabled = true;
@@ -7134,19 +6812,15 @@ webSearchForm.addEventListener('submit', async (event) => {
   const revision = ++webResearchRequestRevision;
   const button = document.querySelector('#web-search-submit'); button.disabled = true;
   webResearchStatus.textContent = translate('検索中です。'); currentWebResults = []; currentWebPage = undefined;
-  webSearchResults.replaceChildren(); webPagePreview.textContent = ''; updateWebActions();
+  renderReactElements(webSearchResults, []); webPagePreview.textContent = ''; updateWebActions();
   try {
     const results = await window.ataraxia.webResearch.search(webSearchQuery.value);
     if (revision !== webResearchRequestRevision || !webSearchDialog.open) return;
     currentWebResults = results;
-    for (const result of results) {
-      const label = createUiControlElement(document, 'label');
-      const checkbox = createUiControlElement(document, 'input'); checkbox.type = 'checkbox'; checkbox.value = result.id;
-      checkbox.addEventListener('change', updateWebActions);
-      const description = document.createElement('span');
-      description.textContent = formatUi`${result.title} — ${result.url}${result.published_date ? ` (${result.published_date})` : ''}${result.snippet ? `\n${result.snippet}` : ''}`;
-      label.append(checkbox, description); webSearchResults.append(label);
-    }
+    const rows = results.map((result) => ({
+      id: result.id, description: formatUi`${result.title} — ${result.url}${result.published_date ? ` (${result.published_date})` : ''}${result.snippet ? `\n${result.snippet}` : ''}`,
+    }));
+    renderReactElements(webSearchResults, [reactRuntime.createElement(reactRuntime.CheckboxRows, { rows, onChange: updateWebActions })]);
     webResearchStatus.textContent = results.length ? formatUi`${results.length}件の未検証検索結果を取得しました。` : translate('検索結果がありません。');
   } catch {
     if (revision === webResearchRequestRevision && webSearchDialog.open) webResearchStatus.textContent = translate('検索できませんでした。設定したSearXNG endpointと接続を確認してください。');
@@ -7189,12 +6863,18 @@ document.querySelector('#web-search-close').addEventListener('click', () => {
 });
 
 await loadGuiTheme();
-const roleplayUi = connectRoleplayUi({ document, api: window.ataraxia.roleplay, translate,
+const structuredStateUi = createStructuredStateUi({ document, api: window.ataraxia.structuredState, translate });
+document.querySelector('#structured-state-manage').addEventListener('click', (event) => {
+  void structuredStateUi.manage(event.currentTarget).catch(() => { projectStatus.textContent = translate('操作を完了できませんでした。'); });
+});
+const roleplayUi = connectRoleplayUi({ document, api: window.ataraxia.roleplay, translate, reactRuntime,
   onProfilesChanged: () => { if (selectedSession) void refreshConversationRoleplayIcons(selectedSession.projectName, selectedSession.id); },
   onSelectionChanged: (project, session) => {
     if (selectedSession?.projectName === project && selectedSession?.id === session) void refreshConversationRoleplayIcons(project, session);
   } });
-await connectGuiBackground({ document, api: window.ataraxia.guiBackground, translate });
+window.addEventListener('pagehide', () => roleplayUi.dispose(), { once: true });
+const disposeGuiBackground = await connectGuiBackground({ document, api: window.ataraxia.guiBackground, translate, reactRuntime });
+window.addEventListener('pagehide', disposeGuiBackground, { once: true });
 firstUseGuide = connectFirstUseGuide({ document, message: (key) => formatUiTranslation(localeData.targetLocale, key),
   openModel: () => { setPrimaryView('settings'); selectSettingsPage('model-connection', true); },
   openProject: (exists) => {
@@ -7212,5 +6892,7 @@ firstUseGuide = connectFirstUseGuide({ document, message: (key) => formatUiTrans
 await refreshProjects();
 await loadCommandPolicy();
 await loadModelSettings();
-await initializeMcpSettingsUi(document, window.ataraxia, localizedUi.translate);
-await initializeOpenApiUi(document, window.ataraxia, localizedUi.translate);
+const disposeMcpUi = await initializeMcpSettingsUi(document, window.ataraxia, localizedUi.translate, reactRuntime);
+const disposeOpenApiUi = await initializeOpenApiUi(document, window.ataraxia, localizedUi.translate, reactRuntime);
+window.addEventListener('pagehide', () => { disposeMcpUi(); disposeOpenApiUi(); }, { once: true });
+markRendererUiReady();

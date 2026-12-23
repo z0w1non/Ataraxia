@@ -33,6 +33,7 @@ const setSessionUnreadChannel = 'ataraxia:sessions:set-unread';
 const getConversationChannel = 'ataraxia:conversation:get';
 const countConversationBodyTokensChannel = 'ataraxia:conversation:count-body-tokens';
 const canContinueReporterChannel = 'ataraxia:conversation:can-continue-reporter';
+const recoveryAvailabilityChannel = 'ataraxia:conversation:recovery-availability';
 const listSessionCheckpointsChannel = 'ataraxia:sessions:checkpoints:list';
 const createSessionCheckpointChannel = 'ataraxia:sessions:checkpoints:create';
 const restoreSessionCheckpointChannel = 'ataraxia:sessions:checkpoints:restore';
@@ -54,6 +55,7 @@ const changeConversationEntryChannel = 'ataraxia:conversation:change-entry';
 const selectConversationCandidateChannel = 'ataraxia:conversation:select-candidate';
 const listWorkspaceArtifactsChannel = 'ataraxia:conversation:workspace-artifacts';
 const readWorkspaceArtifactChannel = 'ataraxia:conversation:read-workspace-artifact';
+const accessWorkspaceArtifactChannel = 'ataraxia:conversation:access-workspace-artifact';
 const compareConversationModelsChannel = 'ataraxia:conversation:compare-models';
 const cancelConversationModelComparisonChannel = 'ataraxia:conversation:cancel-model-comparison';
 const translateConversationMessageChannel = 'ataraxia:conversation:translate-message';
@@ -179,7 +181,7 @@ const koboldCppProcessStopChannel = 'ataraxia:models:stop-koboldcpp';
 const koboldCppProcessStatusChannel = 'ataraxia:models:koboldcpp-status';
 const openLogDirectoryChannel = 'ataraxia:diagnostics:open-log-directory';
 
-export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, openDataDirectory, getMainWindow }) {
+export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, structuredStateApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, openDataDirectory, getMainWindow }) {
   if (typeof ipcMain?.handle !== 'function' || typeof ipcMain?.removeHandler !== 'function'
       || typeof coreWorkflowPreference?.get !== 'function' || typeof coreWorkflowPreference?.set !== 'function'
       || typeof application?.listProjects !== 'function'
@@ -741,6 +743,10 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     assertTrustedSender(event);
     return conversationWorkflowApplication.canContinueReporter({ projectName, sessionId });
   });
+  ipcMain.handle(recoveryAvailabilityChannel, async (event, projectName, sessionId, requestId, requestIndex) => {
+    assertTrustedSender(event);
+    return conversationWorkflowApplication.getRecoveryAvailability({ projectName, sessionId, requestId, requestIndex });
+  });
   ipcMain.handle(listSessionCheckpointsChannel, async (event, projectName, sessionId) => {
     assertTrustedSender(event);
     return sessionSnapshotManagementApplication.list({ projectName, sessionId });
@@ -934,6 +940,10 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     assertTrustedSender(event);
     return workspaceArtifactPreviewApplication.list({ projectName, sessionId, queryEntryIndex: entryIndex, candidateId });
   });
+  ipcMain.handle(accessWorkspaceArtifactChannel, async (event, projectName, sessionId, queryEntryIndex, candidateId, relativePath, action) => {
+    assertTrustedSender(event);
+    return workspaceArtifactPreviewApplication.access({ projectName, sessionId, queryEntryIndex, candidateId, relativePath, action });
+  });
   ipcMain.handle(readWorkspaceArtifactChannel, async (event, projectName, sessionId, entryIndex, candidateId, relativePath) => {
     assertTrustedSender(event);
     return workspaceArtifactPreviewApplication.read({ projectName, sessionId, queryEntryIndex: entryIndex, candidateId, relativePath });
@@ -969,7 +979,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     return responseRefinementApplication.cancel(preview);
   });
   ipcMain.handle(runConversationWorkflowChannel, async (event, projectName, sessionId, request, referenceAttachments,
-    referenceAttachmentHashes, continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest) => {
+    referenceAttachmentHashes, continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest, clarificationResponse) => {
     assertTrustedSender(event);
     if (typeof capturePromptInspection !== 'boolean') {
       throw Object.assign(new TypeError('Prompt Inspection flag must be boolean.'), { code: 'PROMPT_INSPECTION_FLAG_INVALID' });
@@ -986,6 +996,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       const result = await conversationWorkflowApplication({ projectName, sessionId, request,
       ...(controller ? { signal: controller.signal } : {}),
         ...(retryRequest === undefined ? {} : { retryRequest }),
+      ...(clarificationResponse === undefined ? {} : { resume: true, clarificationResponse }),
       ...(referenceAttachments === undefined ? {} : { referenceAttachments }),
       ...(referenceAttachmentHashes === undefined ? {} : { referenceAttachmentHashes }),
       ...(mediaAttachments === undefined ? {} : { mediaAttachments }),
@@ -1040,9 +1051,9 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     assertTrustedSender(event);
     return conversationWorkflowApplication.getCommandApprovals({ projectName, sessionId });
   });
-  ipcMain.handle(updateCommandApprovalsChannel, async (event, projectName, sessionId, commandIds) => {
+  ipcMain.handle(updateCommandApprovalsChannel, async (event, projectName, sessionId, commandIds, recovery) => {
     assertTrustedSender(event);
-    return conversationWorkflowApplication.updateCommandApprovals({ projectName, sessionId, commandIds });
+    return conversationWorkflowApplication.updateCommandApprovals({ projectName, sessionId, commandIds, ...(recovery === undefined ? {} : { recovery }) });
   });
   ipcMain.handle(getCommandPolicyChannel, async (event) => {
     assertTrustedSender(event);
@@ -1312,6 +1323,14 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       assertTrustedSender(event); return ragSettingsApplication.setSession(projectName, sessionId, settings);
     });
   }
+  if (structuredStateApplication) {
+    ipcMain.handle('ataraxia:structured-state:catalog', async (event, ...args) => { assertTrustedSender(event); return structuredStateApplication.catalog(...args); });
+    ipcMain.handle('ataraxia:structured-state:get', async (event, ...args) => { assertTrustedSender(event); return structuredStateApplication.get(...args); });
+    ipcMain.handle('ataraxia:structured-state:saveCatalog', async (event, ...args) => { assertTrustedSender(event); return structuredStateApplication.saveCatalog(...args); });
+    ipcMain.handle('ataraxia:structured-state:select', async (event, ...args) => { assertTrustedSender(event); return structuredStateApplication.select(...args); });
+    ipcMain.handle('ataraxia:structured-state:edit', async (event, ...args) => { assertTrustedSender(event); return structuredStateApplication.edit(...args); });
+    ipcMain.handle('ataraxia:structured-state:configure', async (event, ...args) => { assertTrustedSender(event); return structuredStateApplication.configure(...args); });
+  }
   if (agentProfileApplication) {
     for (const method of ['list', 'prepareManagement', 'saveReviewed', 'setDefault', 'setSession', 'getSessionSelection', 'setProject', 'resolve']) {
       if (typeof agentProfileApplication[method] !== 'function') throw new TypeError(`Agent profile IPC requires ${method}.`);
@@ -1459,6 +1478,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(getConversationChannel);
     ipcMain.removeHandler(countConversationBodyTokensChannel);
     ipcMain.removeHandler(canContinueReporterChannel);
+    ipcMain.removeHandler(recoveryAvailabilityChannel);
     ipcMain.removeHandler(listSessionCheckpointsChannel);
     ipcMain.removeHandler(createSessionCheckpointChannel);
     ipcMain.removeHandler(restoreSessionCheckpointChannel);
@@ -1480,6 +1500,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(selectConversationCandidateChannel);
     ipcMain.removeHandler(listWorkspaceArtifactsChannel);
     ipcMain.removeHandler(readWorkspaceArtifactChannel);
+    ipcMain.removeHandler(accessWorkspaceArtifactChannel);
     ipcMain.removeHandler(compareConversationModelsChannel);
     ipcMain.removeHandler(cancelConversationModelComparisonChannel);
     ipcMain.removeHandler(translateConversationMessageChannel);
@@ -1559,6 +1580,9 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       for (const channel of ['ataraxia:rag-settings:get', 'ataraxia:rag-settings:set-project', 'ataraxia:rag-settings:set-session']) {
         ipcMain.removeHandler(channel);
       }
+    }
+    if (structuredStateApplication) {
+      for (const method of ['catalog', 'get', 'saveCatalog', 'select', 'edit', 'configure']) ipcMain.removeHandler(`ataraxia:structured-state:${method}`);
     }
     if (agentProfileApplication) {
       ipcMain.removeHandler(listAgentProfilesChannel);

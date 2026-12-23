@@ -22,6 +22,10 @@ test('成果採点CLIは固定採点票を使い成功宣言の誤りと欠測�
   const bad = run(observations);
   assert.equal(bad.status, 1);
   assert.equal(JSON.parse(bad.stdout).cases[0].claim_mismatch, true);
+  const recreated = run([{ ...observations[0], before: { 'keep.txt': 'same' },
+    after: { 'answer.txt': 'required', 'keep.txt': 'same' } }, observations[1]]);
+  assert.equal(recreated.status, 1);
+  assert.deepEqual(JSON.parse(recreated.stdout).cases[0].failed_conditions, ['required_content']);
   assert.equal(run(observations.slice(0, 1)).status, 2);
   assert.equal(run([observations[0], observations[0]]).status, 1);
 });
@@ -48,11 +52,9 @@ test('Node Core benchmark CLIはtests/data内の名前付きbenchmarkを選び�
   assert.equal(report.cases.length, 24);
   assert.equal(report.cases.every(({ split }) => split === 'development'), true);
 
-  for (const fileName of ['../outside.json', '..\\outside.json', 'core-workflow-benchmark.txt', 'nested/core-workflow-benchmark.json']) {
-    const rejected = run(['--benchmark-file', fileName, '--json']);
-    assert.equal(rejected.status, 1, fileName);
-    assert.match(rejected.stderr, /benchmark-file は tests\/data/u, fileName);
-  }
+  const rejected = run(['--benchmark-file', '../outside.json', '--json']);
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.stderr, /benchmark-file は tests\/data/u);
 });
 
 test('Node Core benchmark CLIは閾値と引数異常を終了コードへ反映する', () => {

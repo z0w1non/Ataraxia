@@ -1,4 +1,5 @@
-export async function inspectSessionSnapshotRoundTrip(projectName, sessionId, waitForState, openSessionAction) {
+export async function inspectSessionSnapshotRoundTrip(projectName, sessionId, waitForState, openSessionAction, messages) {
+      const { targetLocale } = await window.ataraxia.ui.getLocale();
       if (!sessionId) throw new Error('Selected synthetic session for snapshot management is missing.');
       const waitFor = async (predicate, description, timeout = 8000) => {
         const result = await waitForState(predicate, Boolean, { timeoutMs: timeout, intervalMs: 100,
@@ -21,6 +22,7 @@ export async function inspectSessionSnapshotRoundTrip(projectName, sessionId, wa
       const dialog = document.querySelector('#session-snapshot-dialog');
       await waitFor(() => dialog?.open && document.querySelector('#session-snapshot-storage')?.textContent, 'checkpoint dialog and storage');
       const name = 'GUI smoke checkpoint';
+      const restoredStatus = targetLocale.gui_checkpoint_restored.replace('{0}', name);
       const nameInput = document.querySelector('#session-snapshot-name');
       nameInput.value = name;
       nameInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -55,15 +57,15 @@ export async function inspectSessionSnapshotRoundTrip(projectName, sessionId, wa
       await waitFor(() => confirmation.open, 'checkpoint restore confirmation reopened');
       const restoreConfirmationReopened = confirmation.open
         && document.querySelector('#session-snapshot-confirm-message').textContent.includes(name)
-        && document.querySelector('#session-snapshot-confirm-action').textContent === 'この復帰点を復元する';
+        && document.querySelector('#session-snapshot-confirm-action').textContent === targetLocale.gui_restore_this_checkpoint;
       document.querySelector('#session-snapshot-confirm-action').click();
       const restoreDialogClosed = await waitFor(() => !confirmation.open, 'confirmed checkpoint restore dialog close');
       await waitFor(() => !dialog.open && dialog.querySelector('#session-snapshot-list').childElementCount === 0,
         'snapshot dialog close cleanup after restore');
       await waitFor(() => (document.querySelector('#project-status')?.textContent ?? '')
-        .includes('復帰点「' + name + '」を復元しました。'), 'checkpoint restore status update');
+        .includes(restoredStatus), 'checkpoint restore status update');
       const restoreStatusMatches = (document.querySelector('#project-status')?.textContent ?? '')
-        .includes('復帰点「' + name + '」を復元しました。');
+        .includes(restoredStatus);
       const restoredConversation = await window.ataraxia.conversation.get(projectName, sessionId);
       const restoreEntriesMatch = JSON.stringify(restoredConversation.entries) === JSON.stringify(checkpointConversation.entries)
         && beforeCancelConversation.entries.length > checkpointConversation.entries.length;
@@ -91,7 +93,7 @@ export async function inspectSessionSnapshotRoundTrip(projectName, sessionId, wa
       checkpointItemAfterRestore.querySelector('[data-snapshot-action="delete"]').click();
       const deleteConfirmationShown = confirmation.open
         && document.querySelector('#session-snapshot-confirm-message').textContent.includes(name)
-        && document.querySelector('#session-snapshot-confirm-action').textContent === 'この復帰点を削除する';
+        && document.querySelector('#session-snapshot-confirm-action').textContent === targetLocale.gui_delete_this_checkpoint;
       document.querySelector('#session-snapshot-confirm-action').click();
       const removed = await waitFor(async () => {
         const values = await window.ataraxia.sessions.listCheckpoints(projectName, sessionId);
@@ -104,8 +106,13 @@ export async function inspectSessionSnapshotRoundTrip(projectName, sessionId, wa
         const storage = await window.ataraxia.sessions.getSnapshotStorage(projectName, sessionId);
         const displayed = dialog.querySelector('#session-snapshot-storage')?.textContent ?? '';
         const disabledMatchesStorage = cleanupButton.disabled === (storage.orphan_blob_count < 1)
-          && displayed.includes('未参照 ' + Number(storage.orphan_blob_bytes).toLocaleString()
-            + ' bytes / ' + Number(storage.orphan_blob_count).toLocaleString() + ' blobs。');
+          && displayed === messages['復帰点 {0} 件、Snapshot {1} 件。合計 {2} bytes / {3} blobs、参照中 {4} bytes / {5} blobs、未参照 {6} bytes / {7} blobs。']
+            .replace(/\{(\d+)\}/gu, (_, index) => {
+              const values = [storage.checkpoint_count, storage.snapshot_count, ...['total_blob_bytes', 'blob_count',
+                'referenced_blob_bytes', 'referenced_blob_count', 'orphan_blob_bytes', 'orphan_blob_count']
+                .map((key) => Number(storage[key]).toLocaleString())];
+              return String(values[Number(index)]);
+            });
         return disabledMatchesStorage ? { orphanBlobCount: storage.orphan_blob_count,
           disabled: cleanupButton.disabled, disabledMatchesStorage } : null;
       }, 'cleanup disabled state matches current orphan storage');

@@ -82,3 +82,11 @@ test('snapshotの削除とcleanup結果は容量を再読込した後にstatus�
   assert.ok(/await refreshSessionSnapshotManagement\(\);\s*sessionSnapshotStatus\.textContent = formatUi`未参照データ/u.test(ui),
     '孤立blob cleanupの成功statusを一覧更新に消されない順序で表示してください');
 });
+
+test('セッション操作スモークは更新後の行から現在のボタンを照合する', async () => {
+  const source = await readFile(path.join(root, 'src/electron/gui-smoke-session-management.js'), 'utf8');
+  assert.match(source, /currentFlagButton\(flag\)\?\.textContent/u);
+  assert.match(source, /const currentProjectRow = \(\) => \[\.\.\.document\.querySelectorAll/u,
+    '保存後に再描画されたProject行から操作対象を再取得してください');
+  assert.match(source, /const currentFlagButton = \(flag\) => \[\.\.\.\(currentProjectRow\(\)/u);
+});

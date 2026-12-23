@@ -72,6 +72,8 @@ export function createChromiumMicrophoneAdapter({
       stream = await mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
       context = audioContextFactory();
       if (!Number.isFinite(context.sampleRate) || context.sampleRate < TARGET_RATE) throw new TypeError('Microphone sample rate is unsupported.');
+      if (context.state === 'suspended') await context.resume();
+      if (context.state && context.state !== 'running') throw new TypeError('Microphone audio context is unavailable.');
       source = context.createMediaStreamSource(stream);
       processor = context.createScriptProcessor(4096, 1, 1);
       processor.onaudioprocess = (event) => {

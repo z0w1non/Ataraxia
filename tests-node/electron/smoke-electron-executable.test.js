@@ -40,10 +40,8 @@ test('最小runtime smokeはAppContainer向けに許可した合成App rootを�
   assert.match(runtimeSmoke, /const independent = launchElectron\(configPathB, 'independent', '-ConfigPath'\)/u);
   assert.match(runtimeSmoke, /const secondary = launchElectron\(configPathA, 'secondary', '--config'\)/u);
   assert.match(runtimeSmoke, /const primary = launchElectron\(configPathA, 'primary', '--config'\)/u);
-  assert.match(runtimeSmoke, /launch\.exited\.then\(\(exit\) =>/u,
-    '起動直後の終了コードとsignalを回収して診断証拠へ含めてください');
-  assert.match(runtimeSmoke, /exited before creating its window \(code=\$\{exit\.code/u,
-    '起動失敗時にElectronの終了コードを表示してください');
+  assert.match(runtimeSmoke, /waitForElectronRuntimeReady\(launch\.processHandle, role, \{ onEarlyExit/u,
+    '準備待機の早期終了を診断証拠へ接続してください。');
 });
 
 test('runtime smokeは実表示を維持しながら初期Windowでforegroundを奪わない', () => {

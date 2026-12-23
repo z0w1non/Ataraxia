@@ -7,6 +7,32 @@ import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 const testCommandRegex = (pattern, input) => new RegExp(pattern).test(input);
 const hashText = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
+test('未承認コマンドは検証できた識別子だけを通知し変更を開始しない', async () => {
+  const { application, calls } = setup();
+  await assert.rejects(application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task: {},
+    result: { file_changes: [], commands: [{ command_id: 'git_status', arguments: ['status'] }] } }),
+  (error) => error.code === 'COMMAND_NOT_APPROVED' && error.commandApprovalRequired === 'git_status');
+  await assert.rejects(application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task: {},
+    result: { file_changes: [], commands: [{ command_id: 'git_status', arguments: ['secret'] }] } }),
+  (error) => error.code === 'COMMAND_NOT_APPROVED' && !error.commandApprovalRequired);
+  assert.equal(calls.some(([kind]) => ['commit', 'run'].includes(kind)), false);
+});
+
+test('未承認の予定操作は検証済みの変更概要だけを通知し副作用を起こさない', async () => {
+  const { application, calls } = setup({ proposedFiles: { 'a.txt': 'PRIVATE proposed content' } });
+  await assert.rejects(application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task: {},
+    result: { file_changes: [{ path: 'a.txt', action: 'modify' }], commands: [{ command_id: 'git_status', arguments: ['status'] }] } }),
+  (error) => {
+    assert.equal(error.code, 'COMMAND_NOT_APPROVED');
+    assert.deepEqual(error.changeReview.commandIds, ['git_status']);
+    assert.equal(error.changeReview.files[0].path, 'a.txt');
+    assert.equal(error.changeReview.files[0].action, 'modify');
+    assert.doesNotMatch(JSON.stringify(error.changeReview), /PRIVATE|"arguments"|"stdout"/u);
+    return true;
+  });
+  assert.deepEqual(calls.map(([kind]) => kind), ['resolve', 'prepare']);
+});
+
 function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_out: false }, runnerError, onUnsupportedReferenceExtensions = () => {},
   onReferenceExtractionFailures = () => {}, onReferenceEmbeddingFallback = () => {}, referenceIndex, getReferenceSettings,
   getEmbeddingProfile, embedWorkspaceTexts, getConversationEvidence, referenceFile, explicitReferences, monotonicNow,
@@ -32,10 +58,12 @@ function setup({ runnerResult = { command_id: 'git_status', exit_code: 0, timed_
         content: 'Attach this selected document.', already_in_workspace_snapshot: false, matched_terms: [],
         retrieval_mode: 'explicit_attachment', is_explicit_attachment: true }];
     },
-    async prepareChanges(root, changes) { calls.push(['prepare', root, changes]); return changes.map((change) => ({
-      relativePath: change.path, beforeExists: change.action !== 'create', afterExists: change.action !== 'delete',
-      afterBytes: change.action === 'delete' ? null : Buffer.from(proposedFiles[change.path] ?? '', 'utf8'),
-    })); },
+    async prepareChanges(root, changes) { calls.push(['prepare', root, changes]); return changes.map((change) => {
+      const beforeBytes = Buffer.from(change.action === 'create' ? '' : 'old');
+      const afterBytes = change.action === 'delete' ? null : Buffer.from(proposedFiles[change.path] ?? '', 'utf8');
+      return { relativePath: change.path, beforeExists: change.action !== 'create', afterExists: change.action !== 'delete',
+        beforeBytes, afterBytes, beforeHash: hashText(beforeBytes.toString()), afterHash: afterBytes ? hashText(afterBytes.toString()) : '' };
+    }); },
     async commitChanges(root, plan, options) { calls.push(['commit', root, plan, options]); return { files_changed: ['a.txt'] }; },
     async finalizeChanges(root) { calls.push(['finalize', root]); },
     async recoverChanges(root) { calls.push(['recover', root]); },
@@ -210,6 +238,9 @@ test('rejects an Executor plan with missing requested headings before commit and
   const accepted = setup({ proposedFiles: { 'brief.md': '# Scope\nText.\n# Risks\nRisk.\n# Recovery\nRollback.' } });
   const validation = await accepted.application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task, result: proposal });
   assert.equal(validation.plan[0].relativePath, 'brief.md');
+  assert.equal(validation.changeReview.files[0].action, 'create');
+  assert.equal(validation.changeReview.files[0].path, 'brief.md');
+  assert.deepEqual(validation.changeReview.commandIds, []);
   assert.equal(accepted.calls.some(([kind]) => kind === 'commit'), false, '検証はcommit前に完了します');
 });
 
@@ -698,5 +729,5 @@ test('検証証拠の明示引用を実作業領域と照合してから成功�
     result: { verified: true, findings: [], evidence: ['[request-criterion-1] reviewed [[artifact-quote]] '
       + JSON.stringify({ path: 'brief.md', quote })] } });
   assert.equal((await verify('Actual passage')).verified, true);
-  assert.equal((await verify('Invented passage')).verified, false);
+  await assert.rejects(verify('Invented passage'), { code: 'ARTIFACT_QUOTE_MISMATCH' });
 });

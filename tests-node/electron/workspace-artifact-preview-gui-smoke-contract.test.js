@@ -22,7 +22,8 @@ test('repeated GUI smoke changes a synthetic workspace file only after its base 
 });
 
 test('GUI smoke uses the visible Renderer to list and read preview artifacts, then checks inert text and focus return', () => {
-  assert.match(source, /data-preview-artifacts-entry-index/u, 'GUI smokeからプレビュー操作を開始してください');
+  assert.match(source, /conversation-changed-files a/u, '変更ファイルのリンクから開始してください');
+  assert.match(source, /dispatchEvent\(new MouseEvent\('contextmenu'/u, '右クリックから開始してください');
   assert.match(source, /workspace-artifact-preview-dialog/u, 'プレビューダイアログを開いてください');
   assert.match(source, /data-read-workspace-artifact-path/u, '各成果物の明示読込操作を使ってください');
   assert.match(source, /SHA-256/u, '本文表示のhashを検査してください');

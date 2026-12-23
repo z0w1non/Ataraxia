@@ -6,6 +6,12 @@ export function resolveUiTranslationKeys(locale, keys) {
   });
 }
 
+export function resolveUiLiteralTranslations(language, translations, keys) {
+  if (!['ja', 'en'].includes(language)) throw new TypeError('Unsupported UI language.');
+  const values = language === 'ja' ? keys : resolveUiTranslationKeys(translations, keys);
+  return Object.fromEntries(keys.map((key, index) => [key, values[index]]));
+}
+
 export function formatUiTranslation(locale, key, ...arguments_) {
   const [template] = resolveUiTranslationKeys(locale, [key]);
   return template.replace(/\{(\d+)\}/gu, (_, index) => {

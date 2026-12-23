@@ -13,6 +13,19 @@ const input = { files: ['src/domain/a.js', 'tests-node/domain/a.test.js'], items
   planEvidence: { 'DEV-123': 'a'.repeat(64) },
   read: async () => 'original' };
 
+test('拡張桁の計画IDを引き継ぎ、短いIDとの変更を独立して検出する', async () => {
+  const source = '| DEV-1000 | 実施中 | 条件A |\n| DEV-100 | 完了 | 条件B |';
+  const evidence = extractDevelopmentPlanEvidence(source);
+  assert.ok(evidence['DEV-1000']);
+  assert.ok(evidence['DEV-100']);
+  const options = { ...input, items: ['DEV-1000'], planStates: { 'DEV-1000': '実施中' }, planEvidence: evidence };
+  const checkpoint = await createDevelopmentCheckpoint({ ...options, recordId: record.id });
+  assert.equal((await assessDevelopmentCheckpoint(checkpoint, options)).status, 'unchanged');
+  const changed = extractDevelopmentPlanEvidence(source.replace('条件A', '条件C'));
+  assert.deepEqual((await assessDevelopmentCheckpoint(checkpoint, { ...options, planEvidence: changed })).changed_items, ['DEV-1000']);
+  assert.equal(evidence['DEV-100'], changed['DEV-100']);
+});
+
 test('同じ計画状態でも受け入れ条件や依存の変更を引き継ぎ時に検出する', async () => {
   const original = '| DEV-123 | 実施中 |\n| DEV-123 | 検出能力を維持する |\n| DEV-123 | DEV-122 |';
   const changed = original.replace('検出能力を維持する', '検出能力を確認する');

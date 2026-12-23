@@ -1,9 +1,11 @@
 import { createLocalizedTemplateTag } from './ui-localization.js';
 import { createExternalDataPresentation } from './external-data-presentation.js';
 import { connectDialogFocusReturn } from './dialog-focus-return.js';
-import { createUiControlElement } from './ui-control-catalog.js';
+import { createReactOptionsRenderer } from './react-options-renderer.js';
+import { createReactList } from './react-list.js';
 
-export function initializeMcpSettingsUi(document, bridge, translate = (value) => value) {
+export function initializeMcpSettingsUi(document, bridge, translate = (value) => value, reactRuntime) {
+  const options = createReactOptionsRenderer(reactRuntime);
   const formatUi = createLocalizedTemplateTag(translate);
   const externalData = createExternalDataPresentation(translate);
   const form = document.querySelector('#mcp-settings-form');
@@ -88,14 +90,9 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
 
   function renderServers() {
     const selectedServerId = select.value;
-    select.replaceChildren();
-    for (const server of servers) {
-      const option = createUiControlElement(document, 'option');
-      option.value = server.id;
-      option.textContent = `${server.name}${server.enabled ? '' : translate('（無効）')}`;
-      option.disabled = !server.enabled || !['stdio', 'streamable-http'].includes(server.transport);
-      select.append(option);
-    }
+    options.update(select, servers.map((server) => ({ value: server.id,
+      label: `${server.name}${server.enabled ? '' : translate('（無効）')}`,
+      disabled: !server.enabled || !['stdio', 'streamable-http'].includes(server.transport) })));
     if (servers.some((server) => server.id === selectedServerId && server.enabled
         && ['stdio', 'streamable-http'].includes(server.transport))) select.value = selectedServerId;
     discover.disabled = !servers.some((server) => server.id === select.value && server.enabled
@@ -163,7 +160,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     toolDiscoveryRevision += 1;
     advertisedTools = [];
     advertisedToolsServerId = '';
-    toolSelect.replaceChildren();
+    options.update(toolSelect, []);
     toolSelect.disabled = true;
     toolReview.disabled = true;
     result.textContent = translate('');
@@ -311,7 +308,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     const refreshRevision = ++toolDiscoveryRevision;
     const serverId = select.value;
     discover.disabled = true;
-    toolSelect.replaceChildren();
+    options.update(toolSelect, []);
     toolSelect.disabled = true;
     toolReview.disabled = true;
     advertisedTools = [];
@@ -323,13 +320,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
       advertisedTools = tools;
       advertisedToolsServerId = serverId;
       result.textContent = JSON.stringify(tools, null, 2);
-      toolSelect.replaceChildren();
-      for (const tool of tools) {
-        const option = createUiControlElement(document, 'option');
-        option.value = tool.name;
-        option.textContent = `${tool.title} (${tool.name})`;
-        toolSelect.append(option);
-      }
+      options.update(toolSelect, tools.map((tool) => ({ value: tool.name, label: `${tool.title} (${tool.name})` })));
       toolSelect.disabled = tools.length === 0;
       toolReview.disabled = tools.length === 0;
       status.textContent = translate('{count}件のMCPツールを取得しました。').replace('{count}', String(tools.length));
@@ -402,23 +393,13 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     if (/[{}]/u.test(uri) || uri.length > 2048) return null;
     return { ...item.value, uri };
   }
+  let resourceFieldsView;
   function renderResourceSelection() {
-    resourceFields.replaceChildren();
     const item = resourceEntries[Number(resourceSelect.value)];
-    if (item?.template) {
-      for (const name of item.value.variables) {
-        const label = createUiControlElement(document, 'label');
-        label.textContent = name;
-        const input = createUiControlElement(document, 'input');
-        input.maxLength = 512;
-        input.dataset.templateVariable = name;
-        input.autocomplete = 'off';
-        label.htmlFor = `mcp-resource-variable-${name}`;
-        input.id = label.htmlFor;
-        input.addEventListener('input', updateResourceSelection);
-        resourceFields.append(label, input);
-      }
-    }
+    if (!resourceFieldsView) resourceFieldsView = createReactList(resourceFields, reactRuntime);
+    resourceFieldsView.updateElements([reactRuntime.createElement(reactRuntime.McpResourceFields, {
+      names: item?.template ? item.value.variables : [], onInput: updateResourceSelection,
+    })]);
     updateResourceSelection();
   }
   function updateResourceSelection() {
@@ -430,11 +411,11 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     cancelResourceOperation();
     resourceEntries = [];
     discoveredServerId = '';
-    resourceSelect.replaceChildren();
+    options.update(resourceSelect, []);
     resourceSelect.disabled = true;
     resourceDiscover.disabled = false;
     resourceRead.disabled = true;
-    resourceFields.replaceChildren();
+    resourceFieldsView?.updateElements([]);
     resourceUri.textContent = translate('');
     resourceStatus.textContent = translate('');
     clearResourceResult();
@@ -445,8 +426,8 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     cancelResourceOperation();
     clearResourceResult();
     resourceEntries = [];
-    resourceSelect.replaceChildren();
-    resourceFields.replaceChildren();
+    options.update(resourceSelect, []);
+    resourceFieldsView?.updateElements([]);
     resourceSelect.disabled = true;
     resourceDiscover.disabled = true;
     resourceRead.disabled = true;
@@ -463,12 +444,8 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
         ...catalog.resources.map((value) => ({ template: false, value })),
         ...catalog.templates.map((value) => ({ template: true, value })),
       ];
-      resourceEntries.forEach((item, index) => {
-        const option = createUiControlElement(document, 'option');
-        option.value = String(index);
-        option.textContent = item.template ? `${item.value.title}（template）` : item.value.title;
-        resourceSelect.append(option);
-      });
+      options.update(resourceSelect, resourceEntries.map((item, index) => ({ value: String(index),
+        label: item.template ? `${item.value.title}（template）` : item.value.title })));
       resourceSelect.disabled = resourceEntries.length === 0;
       resourceStatus.textContent = translate('{count}件のresourceを取得しました。').replace('{count}', String(resourceEntries.length));
       renderResourceSelection();
@@ -542,9 +519,9 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
       cancelResourceOperation();
       discoveredServerId = '';
       resourceEntries = [];
-      resourceSelect.replaceChildren();
+      options.update(resourceSelect, []);
       resourceSelect.disabled = true;
-      resourceFields.replaceChildren();
+      resourceFieldsView?.updateElements([]);
       resourceUri.textContent = translate('');
       resourceStatus.textContent = translate('サーバーが変わったため、一覧を取得し直してください。');
       resourceDiscover.disabled = false;
@@ -564,13 +541,13 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     promptGet.disabled = !prompt || promptServerId !== select.value || Boolean(promptOperationId);
   }
   promptOpen.addEventListener('click', () => {
-    cancelPromptOperation(); promptEntries = []; promptServerId = ''; promptSelect.replaceChildren(); promptSelect.disabled = true;
+    cancelPromptOperation(); promptEntries = []; promptServerId = ''; options.update(promptSelect, []); promptSelect.disabled = true;
     promptDiscover.disabled = false;
     promptSchema.textContent = translate(''); promptArguments.value = '{}'; promptStatus.textContent = translate(''); clearPromptResult();
     promptDialog.showModal(); promptClose.focus();
   });
   promptDiscover.addEventListener('click', async () => {
-    cancelPromptOperation(); clearPromptResult(); promptEntries = []; promptSelect.replaceChildren(); promptSelect.disabled = true;
+    cancelPromptOperation(); clearPromptResult(); promptEntries = []; options.update(promptSelect, []); promptSelect.disabled = true;
     const operationId = crypto.randomUUID(); promptOperationId = operationId; const serverId = select.value;
     promptOperationServerId = serverId;
     promptDiscover.disabled = true; promptStatus.textContent = translate('MCP prompts/listを取得しています。');
@@ -578,7 +555,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
       const entries = await bridge.mcpServers.discoverPrompts(operationId, serverId);
       if (promptOperationId !== operationId || !promptDialog.open || select.value !== serverId) return;
       promptEntries = entries; promptServerId = serverId;
-      entries.forEach((entry, index) => { const option = createUiControlElement(document, 'option'); option.value = String(index); option.textContent = `${entry.title} (${entry.name})`; promptSelect.append(option); });
+      options.update(promptSelect, entries.map((entry, index) => ({ value: String(index), label: `${entry.title} (${entry.name})` })));
       promptSelect.disabled = entries.length === 0; promptStatus.textContent = translate('{count}件のpromptを取得しました。').replace('{count}', String(entries.length)); renderPromptSelection();
     } catch {
       if (promptOperationId === operationId && select.value === serverId) {
@@ -626,7 +603,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   select.addEventListener('change', () => {
     if (promptDialog.open && ((promptOperationServerId && promptOperationServerId !== select.value)
         || (promptServerId && promptServerId !== select.value))) {
-      cancelPromptOperation(); promptServerId = ''; promptEntries = []; promptSelect.replaceChildren(); promptSelect.disabled = true;
+      cancelPromptOperation(); promptServerId = ''; promptEntries = []; options.update(promptSelect, []); promptSelect.disabled = true;
       promptDiscover.disabled = false;
       promptSchema.textContent = translate(''); promptStatus.textContent = translate('サーバーが変わったため、一覧を取得し直してください。'); clearPromptResult();
     }
@@ -673,5 +650,8 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     status.textContent = translate('MCP設定を読み込めませんでした。');
     save.disabled = true;
     discover.disabled = true;
+  }).then(() => () => {
+    resourceFieldsView?.dispose();
+    options.disposeAll();
   });
 }

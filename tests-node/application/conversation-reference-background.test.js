@@ -341,6 +341,58 @@ test('削除とプロジェクト名変更は索引処理の停止を待つ', as
   assert.deepEqual(calls, ['stop', 'delete-session', 'stop-project', 'delete-project', 'stop-project', 'rename-project']);
 });
 
+test('名前変更中の読込通知は停止済みの索引を再開しない', async () => {
+  const { app } = fixture();
+  let enter;
+  let release;
+  const entered = new Promise((resolve) => { enter = resolve; });
+  const hold = new Promise((resolve) => { release = resolve; });
+  const store = observeReferenceIndexLifetime({ renameProject: async () => { enter(); await hold; throw new Error('rename failed'); } }, () => app);
+  const changes = observeConversationReferenceChanges({ getConversation: async () => ({ entries: [] }) }, () => app);
+  const rename = store.renameProject('p', 'q');
+  await entered;
+  await assert.rejects(changes.getConversation('p', 'session-a'), { code: 'PROJECT_BUSY' });
+  assert.equal(app.getStatus(identity), null);
+  release();
+  await assert.rejects(rename, /rename failed/u);
+  await changes.getConversation('p', 'session-a');
+  await app.whenIdle();
+  assert.equal(app.getStatus(identity)?.state, 'complete');
+  await app.dispose();
+});
+
+test('セッション削除中の読込通知は索引を再開しない', async () => {
+  const { app } = fixture();
+  let enter, release;
+  const entered = new Promise((resolve) => { enter = resolve; });
+  const hold = new Promise((resolve) => { release = resolve; });
+  const store = observeReferenceIndexLifetime({ deleteSession: async () => { enter(); await hold; } }, () => app);
+  const changes = observeConversationReferenceChanges({ getConversation: async () => ({ entries: [] }) }, () => app);
+  const deletion = store.deleteSession('p', 'session-a');
+  await entered;
+  await assert.rejects(changes.getConversation('p', 'session-a'), { code: 'PROJECT_BUSY' });
+  assert.equal(app.getStatus(identity)?.state, 'cancelled');
+  release(); await deletion;
+  await app.dispose();
+});
+
+test('削除は進行中の会話読込を待ち削除中の新規読込を拒否する', async () => {
+  const { app } = fixture();
+  let releaseRead, beginRead, beginDelete, releaseDelete;
+  const started = new Promise((resolve) => { beginRead = resolve; });
+  const reading = new Promise((resolve) => { releaseRead = resolve; });
+  const deleting = new Promise((resolve) => { beginDelete = resolve; });
+  const hold = new Promise((resolve) => { releaseDelete = resolve; });
+  const changes = observeConversationReferenceChanges({ getConversation: async () => { beginRead(); await reading; return {}; } }, () => app);
+  const store = observeReferenceIndexLifetime({ deleteSession: async () => { beginDelete(); await hold; } }, () => app);
+  const read = changes.getConversation('p', 'session-a');
+  await started;
+  const deletion = store.deleteSession('p', 'session-a');
+  releaseRead(); await read; await deleting;
+  await assert.rejects(changes.getConversation('p', 'session-a'), { code: 'PROJECT_BUSY' });
+  releaseDelete(); await deletion; await app.dispose();
+});
+
 test('再起動時は永続索引を再利用し、変更した本文だけを再計算する', async () => {
   const batches = [];
   const { app, conversations, indexes } = fixture({

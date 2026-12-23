@@ -1,4 +1,4 @@
-import { getTaskApprovedCommandIds, resolveAllowedCommand } from '../domain/command-policy.js';
+import { getTaskApprovedCommandIds, resolveAllowedCommand, resolveAllowlistedCommand } from '../domain/command-policy.js';
 import { addWorkspaceReferenceContext, findWorkspaceReferenceChunks, findWorkspaceReferenceChunksHybrid, getWorkspaceReferenceLimits } from '../domain/workspace-reference-retrieval.js';
 import { identifyWorkspaceReferences } from '../domain/workspace-reference-citations.js';
 import { addKnowledgeEvidenceToRoleInput } from '../domain/knowledge-notes.js';
@@ -7,6 +7,7 @@ import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 import { getVerificationCriteria, checkVerificationEvidence } from '../domain/verification-criteria.js';
 import { normalizeArtifactVerifierSummary } from '../domain/artifact-verifier-summary.js';
 import { getCurrentWorkspaceChanges, normalizeWorkspaceEvidencePath as normalizedPath } from '../domain/workspace-change-evidence.js';
+import { createWorkspaceChangeReview } from '../domain/workspace-change-review.js';
 import { assertRequiredArtifactChanges, assertRequiredArtifactContract, getRequiredArtifactContract,
   createRequiredArtifactEvidence, normalizeRequiredArtifactChanges, mentionsExactArtifactPath, checkArtifactQuoteEvidence } from '../domain/workspace-artifact-contract.js';
 
@@ -258,8 +259,23 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     if (normalizedResult.commands.length > 64) throw Object.assign(new RangeError('An Executor stage may run at most 64 commands.'), { code: 'COMMAND_BATCH_LIMIT' });
     assertRequiredArtifactChanges(task, normalizedResult.file_changes);
     const resolvedCommands = [];
-    for (const command of normalizedResult.commands) resolvedCommands.push(await resolveAllowedCommand(commandSettings, task,
-      structuredClone(command), testCommandRegex, hashText));
+    let approvalRequired;
+    for (const command of normalizedResult.commands) {
+      try {
+        resolvedCommands.push(await resolveAllowedCommand(commandSettings, task, structuredClone(command), testCommandRegex, hashText));
+      } catch (error) {
+        if (error?.code === 'COMMAND_NOT_APPROVED') {
+          try {
+            const candidate = await resolveAllowlistedCommand(commandSettings, structuredClone(command), testCommandRegex);
+            error.commandApprovalRequired = candidate.id;
+            resolvedCommands.push(candidate);
+            approvalRequired ??= error;
+            continue;
+          } catch { /* 未検証の引数は承認候補として表示しない。 */ }
+        }
+        throw error;
+      }
+    }
     const workspaceRoot = await resolve({ projectName, sessionId, task });
     const plan = await workspaceChanges.prepareChanges(workspaceRoot, structuredClone(normalizedResult.file_changes));
     const artifactContract = getRequiredArtifactContract(task);
@@ -282,7 +298,12 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
       });
       assertRequiredArtifactContract(task, artifacts);
     }
-    return Object.freeze({ workspaceRoot, plan, commands: structuredClone(result.commands), normalizedResult });
+    const changeReview = createWorkspaceChangeReview(plan, resolvedCommands);
+    if (approvalRequired) {
+      approvalRequired.changeReview = changeReview;
+      throw approvalRequired;
+    }
+    return Object.freeze({ workspaceRoot, plan, commands: structuredClone(result.commands), normalizedResult, changeReview });
   }
 
   async function validateVerifierResult({ projectName, sessionId, task, state, result, language = 'Japanese' } = {}) {
@@ -352,6 +373,8 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
         .map(({ criterionId, evidence: item }) => `[${criterionId}] ${item}`));
       return normalizeArtifactVerifierSummary({ ...structuredClone(result), evidence }, task, language);
     } catch (error) {
+      // 引用不一致はロールの再試行へ返し、偽の引用を確定しない。
+      if (error?.code === 'ARTIFACT_QUOTE_MISMATCH') throw error;
       findings.push(typeof error?.message === 'string' ? error.message : 'Local artifact verification could not be completed.');
       return normalizeArtifactVerifierSummary({ ...structuredClone(result), verified: false, findings, evidence }, task, language);
     }

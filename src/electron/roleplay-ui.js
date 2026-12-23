@@ -1,40 +1,33 @@
 import { squareCropRect, moveSquareCrop, resizeSquareCrop } from './roleplay-crop.js';
+import { createReactList } from './react-list.js';
 
-export function connectRoleplayUi({ document, api, translate, onSelectionChanged = () => {}, onProfilesChanged = () => {} }) {
+export function connectRoleplayUi({ document, api, translate, reactRuntime, onSelectionChanged = () => {}, onProfilesChanged = () => {} }) {
   const make = (tag, text, className = '') => {
     const element = document.createElement(tag);
     if (text) element.textContent = translate(text);
     if (className) element.className = className;
     return element;
   };
-  const button = (text, icon, action) => {
-    const element = make('button', text, 'ui-button button-with-icon');
-    element.type = 'button';
-    element.dataset.icon = icon;
-    element.addEventListener('click', action);
-    return element;
+  const mountPart = (modal, host, component, props) => {
+    const view = createReactList(host, reactRuntime);
+    view.updateElements([reactRuntime.createElement(component, props)]);
+    modal.addEventListener('close', () => view.dispose(), { once: true });
+    return view;
   };
   const dialog = (title) => {
     const element = make('dialog', '', 'ui-dialog roleplay-dialog');
     const header = make('div', '', 'ui-dialog-header');
-    const heading = make('h3', title);
     const id = 'roleplay-dialog-' + (++dialogId);
-    heading.id = id;
     element.setAttribute('aria-labelledby', id);
-    header.append(heading, button('閉じる', 'dialog-close', () => element.close('cancel')));
+    mountPart(element, header, reactRuntime.RoleplayDialogHeader, {
+      id, title: translate(title), closeLabel: translate('閉じる'), onClose: () => element.close('cancel'),
+    });
     element.append(header);
     document.querySelector('#dialog-layer').append(element);
     element.addEventListener('close', () => element.remove(), { once: true });
     return element;
   };
   let dialogId = 0;
-  const field = (form, label, element) => {
-    const row = make('div', '', 'ui-field');
-    const caption = make('label', label, 'ui-label');
-    caption.append(element);
-    row.append(caption);
-    form.append(row);
-  };
   const statusFor = (parent) => {
     const status = make('p');
     status.setAttribute('role', 'status');
@@ -107,22 +100,29 @@ export function connectRoleplayUi({ document, api, translate, onSelectionChanged
         } else rect = moveSquareCrop(rect, delta[0] * step, delta[1] * step, image.naturalWidth, image.naturalHeight);
         draw();
       });
-      const confirm = button('切り抜きを適用', 'save', () => {
+      const apply = () => {
         if (!rect) return;
         const { x, y, size } = rect;
         const output = make('canvas'); output.width = output.height = Math.min(512, size);
         output.getContext('2d').drawImage(image, x, y, size, size, 0, 0, output.width, output.height);
         const result = output.toDataURL('image/png'); resolve(result); modal.close('saved');
-      });
-      confirm.disabled = true;
+      };
       const actions = make('div', '', 'dialog-actions');
-      actions.append(button('キャンセル', 'dialog-close', () => modal.close('cancel')), confirm); modal.append(actions);
+      const cropActions = [
+        { id: 'cancel', label: translate('キャンセル'), icon: 'dialog-close', onClick: () => modal.close('cancel') },
+        { id: 'confirm', label: translate('切り抜きを適用'), icon: 'save', disabled: true, onClick: apply },
+      ];
+      const actionsView = mountPart(modal, actions, reactRuntime.RoleplayDialogActions, { actions: cropActions });
+      modal.append(actions);
       image.onload = () => {
         const ratio = Math.min(1, 480 / Math.max(image.naturalWidth, image.naturalHeight));
         canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
         canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
         rect = squareCropRect(image.naturalWidth, image.naturalHeight);
-        draw(); confirm.disabled = false;
+        draw();
+        if (modal.open) actionsView.updateElements([reactRuntime.createElement(reactRuntime.RoleplayDialogActions, {
+          actions: cropActions.map((action) => action.id === 'confirm' ? { ...action, disabled: false } : action),
+        })]);
       };
       image.onerror = () => { reject(new Error('Invalid image.')); modal.close('error'); };
       modal.addEventListener('close', () => resolve(null), { once: true });
@@ -132,40 +132,32 @@ export function connectRoleplayUi({ document, api, translate, onSelectionChanged
   function edit(kind, profile, refresh) {
     const modal = dialog(kind === 'persona' ? 'ペルソナを編集' : 'キャラクターを編集');
     const form = make('form');
-    const name = make('input', '', 'ui-input');
-    name.dataset.roleplayName = '';
-    name.required = true; name.maxLength = 200; name.value = profile?.name ?? '';
-    const description = make('textarea', '', 'ui-textarea');
-    description.dataset.roleplayDescription = '';
-    description.maxLength = 32768; description.rows = 8; description.value = profile?.description ?? '';
-    description.placeholder = '{{user}} / {{char}}';
-    field(form, '名前', name);
-    field(form, '説明', description);
-    const preview = make('img', '', 'roleplay-icon-preview');
-    preview.alt = '';
-    preview.hidden = !profile?.has_icon;
-    if (profile?.has_icon) void api.icon(kind, profile.id).then((url) => { preview.src = url; }).catch(() => {});
     let icon;
     let iconSource;
-    const status = statusFor(form);
-    const actions = make('div', '', 'dialog-actions');
     const applyCrop = async (source) => {
       if (!source) return;
       const cropped = await cropIcon(source);
       if (cropped) { icon = cropped; iconSource = source; preview.src = cropped; preview.hidden = false; }
     };
-    actions.append(button('アイコンを選択', 'import', async () => {
-      try { await applyCrop(await api.chooseIcon()); }
-      catch { failed(status); }
-    }), button('アイコンを再クロップ', 'edit-last', async () => {
-      try { if (!preview.hidden) await applyCrop(iconSource ?? (profile ? await api.iconSource(kind, profile.id) : preview.src)); }
-      catch { failed(status); }
-    }), button('アイコンを解除', 'remove-directory-reference', () => { icon = null; iconSource = undefined; preview.hidden = true; }),
-    button('キャンセル', 'dialog-close', () => modal.close('cancel')));
-    const save = make('button', '保存', 'ui-button button-with-icon');
-    save.dataset.roleplaySave = '';
-    save.type = 'submit'; save.dataset.icon = 'save'; actions.append(save);
-    form.append(preview, actions); modal.append(form);
+    const view = createReactList(form, reactRuntime);
+    view.updateElements([reactRuntime.createElement(reactRuntime.RoleplayEditorFields, {
+      profile, translate,
+      onChoose: async () => { try { await applyCrop(await api.chooseIcon()); } catch { failed(status); } },
+      onCrop: async () => {
+        try { if (!preview.hidden) await applyCrop(iconSource ?? (profile ? await api.iconSource(kind, profile.id) : preview.src)); }
+        catch { failed(status); }
+      },
+      onClear: () => { icon = null; iconSource = undefined; preview.hidden = true; },
+      onCancel: () => modal.close('cancel'),
+    })]);
+    const name = form.querySelector('[data-roleplay-name]');
+    const description = form.querySelector('[data-roleplay-description]');
+    const preview = form.querySelector('.roleplay-icon-preview');
+    const status = form.querySelector('[data-roleplay-status]');
+    const save = form.querySelector('[data-roleplay-save]');
+    if (profile?.has_icon) void api.icon(kind, profile.id).then((url) => { preview.src = url; }).catch(() => {});
+    modal.addEventListener('close', () => view.dispose(), { once: true });
+    modal.append(form);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (!form.reportValidity()) return;
@@ -183,64 +175,52 @@ export function connectRoleplayUi({ document, api, translate, onSelectionChanged
     modal.append(make('p', 'このプロフィールを削除しますか。'));
     const status = statusFor(modal);
     const actions = make('div', '', 'dialog-actions');
-    actions.append(button('キャンセル', 'dialog-close', () => modal.close('cancel')),
-      button('削除', 'trash', async () => {
+    mountPart(modal, actions, reactRuntime.RoleplayDialogActions, { actions: [
+      { id: 'cancel', label: translate('キャンセル'), icon: 'dialog-close', onClick: () => modal.close('cancel') },
+      { id: 'remove', label: translate('削除'), icon: 'trash', onClick: async () => {
         try { await api.remove(profile.kind, profile.id); modal.close('removed'); await refresh(); onProfilesChanged(); }
         catch { failed(status); }
-      }));
+      } },
+    ] });
     modal.append(actions); modal.showModal();
   }
   const panel = document.querySelector('#roleplay-profiles');
+  const panelView = panel ? createReactList(panel, reactRuntime) : null;
+  const loadIcon = (kind, id) => api.icon(kind, id);
   async function refresh() {
     const profiles = await api.list();
-    panel.replaceChildren();
-    for (const kind of ['persona', 'character']) {
-      const section = make('fieldset', '', 'settings-group ui-group');
-      section.dataset.roleplayKind = kind;
-      section.append(make('legend', kind === 'persona' ? 'ペルソナ' : 'キャラクター'));
-      const add = button('追加', 'add', () => edit(kind, null, refresh));
-      add.dataset.roleplayAdd = '';
-      section.append(add);
-      for (const profile of profiles.filter((item) => item.kind === kind)) {
-        const row = make('div', '', 'roleplay-profile-row');
-        row.dataset.roleplayId = profile.id;
-        row.append(profileImage(profile), make('span', profile.name), button('編集', 'edit-last', () => edit(kind, profile, refresh)),
-          button('削除', 'trash', () => remove(profile, refresh)));
-        section.append(row);
-      }
-      panel.append(section);
-    }
-  }
-  function profileImage(profile) {
-    const image = make('img', '', 'roleplay-profile-icon'); image.alt = '';
-    if (profile?.has_icon) void api.icon(profile.kind, profile.id).then((url) => { image.src = url; }).catch(() => {});
-    else image.hidden = true;
-    return image;
+    panelView.updateElements([reactRuntime.createElement(reactRuntime.RoleplayProfilePanel, {
+      profiles, translate, loadIcon, onAdd: (kind) => edit(kind, null, refresh),
+      onEdit: (profile) => edit(profile.kind, profile, refresh), onRemove: (profile) => remove(profile, refresh),
+    })]);
   }
   async function select(project, session) {
     const [{ selection }, profiles] = await Promise.all([api.getSession(project, session), api.list()]);
     const modal = dialog('セッションのロールプレイ設定');
     const form = make('form');
     const selects = {};
+    const views = [];
+    modal.addEventListener('close', () => { for (const view of views) view.dispose(); }, { once: true });
     for (const kind of ['persona', 'character']) {
       const group = make('fieldset', '', 'roleplay-selection');
       group.append(make('legend', kind === 'persona' ? 'ペルソナ' : 'キャラクター'));
       const list = make('div', '', 'roleplay-selection-list');
-      for (const profile of [null, ...profiles.filter((item) => item.kind === kind)]) {
-        const label = make('label', '', 'roleplay-selection-option');
-        const radio = make('input', '', 'ui-input'); radio.type = 'radio'; radio.name = 'roleplay-' + kind;
-        radio.value = profile?.id ?? ''; radio.checked = radio.value === (selection[kind] ?? '');
-        label.append(radio, ...(profile ? [profileImage(profile)] : []), make('span', profile?.name ?? '未選択'));
-        radio.addEventListener('change', () => { if (radio.checked) selects[kind] = radio.value; });
-        list.append(label);
-      }
+      const view = createReactList(list, reactRuntime);
+      views.push(view);
+      view.updateElements([reactRuntime.createElement(reactRuntime.RoleplaySelectionOptions, {
+        kind, profiles: profiles.filter((item) => item.kind === kind), selected: selection[kind] ?? '', translate, loadIcon,
+        onSelect: (selectedKind, value) => { selects[selectedKind] = value; },
+      })]);
       selects[kind] = selection[kind] ?? ''; group.append(list); form.append(group);
     }
     const status = statusFor(form);
     const actions = make('div', '', 'dialog-actions');
-    actions.append(button('キャンセル', 'dialog-close', () => modal.close('cancel')));
-    const save = make('button', '保存', 'ui-button button-with-icon'); save.type = 'submit'; save.dataset.icon = 'save';
-    actions.append(save); form.append(actions); modal.append(form);
+    mountPart(modal, actions, reactRuntime.RoleplayDialogActions, { actions: [
+      { id: 'cancel', label: translate('キャンセル'), icon: 'dialog-close', onClick: () => modal.close('cancel') },
+      { id: 'save', label: translate('保存'), icon: 'save', type: 'submit' },
+    ] });
+    const save = actions.querySelector('[data-roleplay-action="save"]');
+    form.append(actions); modal.append(form);
     form.addEventListener('submit', async (event) => {
       event.preventDefault(); save.disabled = true;
       try { await api.setSession(project, session, { persona: selects.persona, character: selects.character }); modal.close('saved'); onSelectionChanged(project, session); }
@@ -248,11 +228,11 @@ export function connectRoleplayUi({ document, api, translate, onSelectionChanged
     });
     modal.showModal();
   }
-  if (panel) void refresh().catch(() => { panel.textContent = translate('操作を完了できませんでした。'); });
+  if (panel) void refresh().catch(() => { panelView.updateElements([translate('操作を完了できませんでした。')]); });
   async function conversationIcons(project, session) {
     const { profiles } = await api.getSession(project, session);
     return Object.fromEntries(await Promise.all(['persona', 'character'].map(async (kind) => [kind,
       profiles[kind]?.has_icon ? await api.icon(kind, profiles[kind].id) : ''])));
   }
-  return { select, conversationIcons };
+  return { select, conversationIcons, dispose: () => panelView?.dispose() };
 }

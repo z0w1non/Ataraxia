@@ -1,0 +1,85 @@
+const states = new Set(['承認済み', '実施中', '検証済み']);
+const validId = (id) => typeof id === 'string' && /^DEV-\d{3,}$/u.test(id);
+const text = (value) => typeof value === 'string' && Boolean(value.trim());
+
+// 選択条件は統合計画に置き、進捗表を状態と根拠の正本にする。
+export function parseWorkSelectionRules(markdown) {
+  const blocks = [...markdown.matchAll(/<!-- development-work-selection -->\s*```json\s*([\s\S]*?)\s*```/gu)];
+  if (blocks.length !== 1) throw new Error('作業選択条件の定義が一意に存在しません。');
+  return JSON.parse(blocks[0][1]);
+}
+
+function validate(items, rules) {
+  if (!Array.isArray(items) || !rules || typeof rules !== 'object' || Array.isArray(rules)) throw new TypeError('作業選択条件が不正です。');
+  const byId = new Map(items.map((item) => [item.id, item]));
+  if (byId.size !== items.length || items.some((item) => !validId(item.id))) throw new Error('計画IDが不正または重複しています。');
+  for (const item of items) {
+    if (!['完了', '対象外'].includes(item.state) && !Object.hasOwn(rules, item.id)) throw new Error('選択条件がありません: ' + item.id);
+  }
+  for (const [id, rule] of Object.entries(rules)) {
+    if (!byId.has(id) || !rule || !Number.isSafeInteger(rule.priority) || rule.priority < 0
+        || typeof rule.parallel !== 'boolean' || !Array.isArray(rule.requires)
+        || !Array.isArray(rule.resources) || rule.resources.some((value) => !text(value))
+        || !['remaining', 'environment', 'resume', 'scope'].every((key) => text(rule[key]))) {
+      throw new Error('選択条件が不正です: ' + id);
+    }
+    const seen = new Set();
+    for (const requirement of rule.requires) {
+      if (!requirement || !byId.has(requirement.id) || seen.has(requirement.id)
+          || (requirement.complete === true) === text(requirement.evidence)) throw new Error('先行条件が不正です: ' + id);
+      seen.add(requirement.id);
+    }
+  }
+  const visiting = new Set(), visited = new Set();
+  function visit(id) {
+    if (visiting.has(id)) throw new Error('先行条件が循環しています: ' + id);
+    if (visited.has(id)) return;
+    visiting.add(id);
+    for (const dependency of rules[id]?.requires ?? []) visit(dependency.id);
+    visiting.delete(id);
+    visited.add(id);
+  }
+  for (const id of Object.keys(rules)) visit(id);
+  return byId;
+}
+
+function explain(id, byId, rules, running) {
+  const item = byId.get(id), rule = rules[id];
+  if (!item) throw new Error('未知の計画IDです: ' + id);
+  const reasons = [];
+  if (!states.has(item.state)) reasons.push('状態: ' + item.state);
+  for (const requirement of rule?.requires ?? []) {
+    const prior = byId.get(requirement.id);
+    const satisfied = requirement.complete === true ? prior.state === '完了'
+      : prior.state !== '対象外' && prior.evidence.includes(requirement.evidence);
+    if (!satisfied) reasons.push('先行条件: ' + requirement.id + (requirement.complete ? ' の完了' : ' の成果 ' + requirement.evidence));
+  }
+  for (const active of running) {
+    if (active === id) { reasons.push('実行中: ' + active); continue; }
+    const other = rules[active];
+    if (!rule?.parallel || !other?.parallel || rule.resources.some((resource) => other.resources.includes(resource))) {
+      reasons.push('作業範囲が競合: ' + active);
+    }
+  }
+  return { id, available: reasons.length === 0 && Boolean(rule), reasons, ...(rule ?? {}) };
+}
+
+function validateRunning(running, byId) {
+  if (!Array.isArray(running) || new Set(running).size !== running.length
+      || running.some((id) => !byId.has(id))) throw new Error('実行中IDが不正です。');
+}
+
+export function explainWork(items, rules, id, { running = [] } = {}) {
+  const byId = validate(items, rules);
+  validateRunning(running, byId);
+  return explain(id, byId, rules, running);
+}
+
+export function selectAvailableWork(items, rules, limit, { running = [] } = {}) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new TypeError('件数は1〜50を指定してください。');
+  const byId = validate(items, rules);
+  validateRunning(running, byId);
+  return items.filter((item) => explain(item.id, byId, rules, running).available)
+    .sort((a, b) => rules[a.id].priority - rules[b.id].priority || items.indexOf(a) - items.indexOf(b))
+    .slice(0, limit);
+}

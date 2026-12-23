@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
-import { resolveSessionSubmenuPosition } from '../../src/electron/session-submenu-position.js';
-import { connectSessionSelectionMenu } from '../../src/electron/session-selection-menu.js';
 import { getSessionBranchTree } from '../../src/domain/session-branch-navigation.js';
 import { DIALOG_FOCUS_RELEASE_DELAY_MS } from '../../src/electron/dialog-focus-return.js';
 
@@ -85,7 +83,7 @@ async function createRendererHarness({ misroute = false } = {}) {
   const source = await readFile(rendererPath, 'utf8');
   const refreshFunction = source.match(/async function refreshSessions\(projectName, list[\s\S]*?\) \{[\s\S]*?\n\}/u)?.[0];
   const createRowFunction = source.match(/function createSessionRow\(projectName, session, list[\s\S]*?\n\}/u)?.[0];
-  const commonPromptButton = source.match(/function createCommonPromptButton\([\s\S]*?\n\}/u)?.[0];
+  const menuFunction = source.match(/function createSessionMenuBindings\([\s\S]*?\n\}/u)?.[0];
   assert.ok(refreshFunction, '実RendererのProject Session一覧更新関数を読み取れること');
   assert.ok(createRowFunction, '実RendererのSession行生成関数を読み取れること');
   const pending = [];
@@ -116,15 +114,62 @@ async function createRendererHarness({ misroute = false } = {}) {
     applyProjectSessionFilter() {},
     setSessionWorkflowIndicator() {},
     isSessionWorkflowActive() { return false; },
-    resolveSessionSubmenuPosition,
-    connectSessionSelectionMenu,
     getSessionBranchTree,
+    renderReactList(target, rows) {
+      const children = rows.map(({ populate }) => { const row = element('li'); populate(row); return row; });
+      target.replaceChildren(...children);
+    },
+    reactRuntime: { createReactSessionRow: (props) => props },
+    renderReactElements(target, rows) {
+      target.replaceChildren(...rows.map((props) => {
+        const row = element('li');
+        row.classList.add('session-row', 'sidebar-list-row');
+        row.dataset.sessionBranchDepth = String(props.session.branch_depth);
+        const button = element('button');
+        button.dataset.sessionId = props.session.id;
+        button.dataset[props.recent ? 'recentSessionSelect' : 'sessionSelect'] = props.session.id;
+        button.dataset.projectName = props.projectName;
+        button.setAttribute('aria-pressed', String(props.selected));
+        button.setAttribute('aria-label', props.labels.accessible);
+        button.addEventListener('click', props.onSelect);
+        if (props.session.pinned) button.append({ className: 'session-pin-indicator' });
+        button.append({ dataset: { sessionLabel: '' }, textContent: props.session.title },
+          { dataset: { sessionState: props.session.id }, textContent: [props.session.unread ? props.labels.unread : '', props.recent ? props.projectName : ''].filter(Boolean).join(' · ') },
+          { dataset: { sessionTags: props.session.id }, textContent: props.labels.tags, hidden: props.recent });
+        row.append(button);
+        row.menu = props.menu;
+        row.renderKey = props.key;
+        const trigger = element('button');
+        trigger.dataset.sessionActionsTrigger = props.session.id;
+        const popup = element();
+        const controls = element();
+        for (const [name, items] of Object.entries(props.menu.groups)) {
+          const group = element();
+          group.dataset.sessionMenuGroup = name;
+          for (const item of items) {
+            const control = element(item.type === 'classification' ? 'label' : 'button');
+            if (item.type === 'classification') {
+              control.className = 'session-classification-control';
+              const select = element('select');
+              select.dataset[item.id === 'status' ? 'sessionStatus' : 'sessionPriority'] = item.sessionId;
+              select.listeners.set('change', () => item.change(select));
+              control.append(select);
+            } else if (item.type === 'submenu') control.dataset.sessionSubmenuTrigger = item.id;
+            group.append(control);
+          }
+          controls.append(group);
+        }
+        popup.append(controls);
+        row.append(trigger, popup);
+        return row;
+      }));
+    },
     sessionListRefreshRevisions: new WeakMap(),
   };
   const rowSource = misroute === 'session'
     ? createRowFunction.replace('selectSession(projectName, session)', "selectSession(projectName, { ...session, id: 'wrong' })")
     : misroute ? createRowFunction.replace('selectSession(projectName, session)', "selectSession('Wrong', session)") : createRowFunction;
-  vm.runInNewContext(`${commonPromptButton}\n${rowSource}\n${refreshFunction}\nglobalThis.refreshSessions = refreshSessions;`, sandbox);
+  vm.runInNewContext(`let sessionRowRenderRevision = 0;\n${rowSource}\n${menuFunction}\n${refreshFunction}\nglobalThis.refreshSessions = refreshSessions;`, sandbox);
   return { refresh: sandbox.refreshSessions, pending, selected, saves, classificationRequests, list, sandbox, archivedList: list.projectRow.archivedList };
 }
 
@@ -335,16 +380,15 @@ test('一覧更新は親子順と深さを行に反映し、アーカイブし�
 test('Project行は遅いプロフィール・Quick Request・Session取得を待たずに一覧へ表示する', async () => {
   const source = await readFile(rendererPath, 'utf8');
   const renderProjects = source.match(/async function renderProjects\(names, refreshRevision\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
-  const clear = renderProjects.indexOf('projectList.replaceChildren()');
-  const loop = renderProjects.indexOf('for (const name of names)');
-  const mount = renderProjects.indexOf('projectList.append(item)');
-  const sessionsLoad = renderProjects.indexOf('void refreshSessions(name, sessionList)');
-  assert.ok(clear >= 0 && clear < loop, '更新開始時に古い一覧を外してからProject行を作る');
-  assert.ok(mount > loop && mount < sessionsLoad,
+  const row = source.match(/function populateProjectRow\(name, item, refreshRevision\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
+  assert.match(renderProjects, /disposeReactLists\([\s\S]*?renderReactElements\(projectList, names\.map/u,
+    '古い一覧を破棄してからProject行を描画する');
+  assert.match(renderProjects, /for \(const item of projectList\.children\) populateProjectRow\(item\.dataset\.listKey, item, refreshRevision\)/u);
+  assert.match(row, /void refreshSessions\(name, sessionList\)/u,
     'Session一覧取得を待たずProject名と行を一覧へ追加する');
-  assert.match(renderProjects, /void Promise\.all\(\[window\.ataraxia\.agentProfiles\.list\(\)/u,
+  assert.match(row, /void Promise\.all\(\[window\.ataraxia\.agentProfiles\.list\(\)/u,
     'プロフィール設定の取得をProject行の表示前にawaitしない');
-  assert.match(renderProjects, /void quickRequestManager\.loaded/u,
+  assert.match(row, /void quickRequestManager\.loaded/u,
     'Quick Requestの読込完了をProject行の表示条件にしない');
 });
 
@@ -398,53 +442,43 @@ test('古いProject Session一覧取得の失敗を最新DOMへ反映しない',
   assert.equal(harness.list.children[0].children[0].dataset.sessionId, 'new');
 });
 
-test('頻繁なSession選択は常時表示し、状態と優先度は閉じたPopoverにまとめる', async () => {
+test('頻繁なSession選択と分類操作は各セッションの対象を保持する', async () => {
   const harness = await createRendererHarness();
   const refresh = harness.refresh('Project', harness.list);
   harness.pending[0].resolve(session('session-1', '対象Session'));
   await refresh;
-
   const row = harness.list.children[0];
-  assert.equal(row.children.length, 3, '一覧行にはSession選択、操作アイコン、Popoverを持つ');
-  const [selectButton, actionsTrigger, actions] = row.children;
-  assert.equal(selectButton.dataset.sessionSelect, 'session-1');
-  assert.equal(actionsTrigger.dataset.sessionActionsTrigger, 'session-1');
-  assert.equal(actionsTrigger.getAttribute('popovertarget'), actions.id);
-  assert.equal(actions.getAttribute('popover'), 'auto');
-  const controls = actions.children[0];
-  const identityGroup = controls.children.find((child) => child.dataset.sessionMenuGroup === 'identity');
-  const classificationLabels = identityGroup.children.filter((child) =>
-    child.className === 'session-classification-control');
-  assert.equal(classificationLabels.length, 2, '状態と優先度の両方を操作内で利用できる');
-  assert.equal(classificationLabels[0].children.find((child) => child.dataset.sessionStatus)?.dataset.sessionStatus, 'session-1');
-  assert.equal(classificationLabels[1].children.find((child) => child.dataset.sessionPriority)?.dataset.sessionPriority, 'session-1');
+  assert.equal(row.children[0].dataset.sessionSelect, 'session-1');
+  const { groups } = row.menu;
+  assert.deepEqual(Object.keys(groups), ['identity', 'conversation', 'checkpoints', 'prompts', 'configuration', 'danger']);
+  assert.deepEqual(Array.from(groups.identity).filter((item) => item.type === 'classification').map((item) => [item.id, item.sessionId]),
+    [['status', 'session-1'], ['priority', 'session-1']]);
+  assert.deepEqual(Array.from(groups.configuration).filter((item) => item.type === 'submenu').map((item) => item.id),
+    ['agent-profile', 'model-parameter-preset']);
 });
 
-test('Session行の右クリックは親Projectへ伝播せず、同じ操作Popoverを画面内に開く', async () => {
+test('同じセッションの再取得は行の識別子を維持し別プロジェクトと区別する', async () => {
   const harness = await createRendererHarness();
-  const refresh = harness.refresh('Project', harness.list);
-  harness.pending[0].resolve(session('session-context', '操作対象'));
-  await refresh;
+  const first = harness.refresh('Alpha', harness.list);
+  harness.pending[0].resolve(session('same', '最初'));
+  await first;
+  const key = harness.list.children[0].renderKey;
+  const second = harness.refresh('Alpha', harness.list);
+  harness.pending[1].resolve(session('same', '更新'));
+  await second;
+  assert.equal(harness.list.children[0].renderKey, key);
+  const other = harness.refresh('Beta', harness.list);
+  harness.pending[2].resolve(session('same', '別'));
+  await other;
+  assert.notEqual(harness.list.children[0].renderKey, key);
+});
 
-  const row = harness.list.children[0];
-  const [, trigger, actions] = row.children;
-  let prevented = false;
-  let stopped = false;
-  row.listeners.get('contextmenu')({
-    clientX: 790,
-    clientY: 590,
-    preventDefault() { prevented = true; },
-    stopPropagation() { stopped = true; },
-  });
-
-  assert.equal(prevented, true, 'ブラウザーとProjectの右クリックメニューを抑止する');
-  assert.equal(stopped, true, '右クリックが親Project操作へ伝播しない');
-  assert.equal(actions.showPopoverCalls, 1, '右クリックからSessionの共有Popoverを開く');
-  assert.equal(actions.style.getPropertyValue('position-area'), 'none');
-  assert.equal(actions.style.getPropertyValue('left'), '542px', '右端で画面内へ戻す');
-  assert.equal(actions.style.getPropertyValue('top'), '412px', '下端で画面内へ戻す');
-  assert.equal(actions.style.getPropertyValue('visibility'), '');
-  assert.equal(trigger.focusCalls, 1, '開いたメニューの操作トリガーへフォーカスする');
+test('Session行の右クリックは親Projectへ伝播せず、共有Popoverを開く', async () => {
+  const [row, menu] = await Promise.all(['react-session-row.js', 'react-session-menu.js'].map((file) =>
+    readFile(new URL('../../src/electron/' + file, import.meta.url), 'utf8')));
+  assert.match(row, /onContextMenu: [\s\S]*?event\.preventDefault\(\); event\.stopPropagation\(\); controller\.current\?\.openAt\(event\.clientX, event\.clientY\)/u);
+  assert.match(menu, /openAt\(x, y\)[\s\S]*?positionPopup\(target, anchor\.current\);[\s\S]*?target\.showPopover\(\)/u);
+  assert.match(menu, /popoverTarget: popupId/u);
 });
 
 {
@@ -475,6 +509,7 @@ test('取消済み検索の遅延応答は再開した検索の表示と操作�
       relatedConversationSearchTarget: { projectName: 'Alpha', sessionId: 'a' },
       relatedConversationSearchDialog: dialog, relatedConversationSearchSubmit: button,
       relatedConversationSearchStatus: status, relatedConversationSearchResults: results,
+      renderReactElements: (list, rows) => { assert.equal(list, results); assert.equal(rows.length, 0); list.replaceChildren(); },
       relatedConversationSearchQuery: { value: 'query' }, relatedConversationSearchForm: { reportValidity: () => true },
       crypto: { randomUUID: () => `operation-${++nextId}` }, translate: (value) => value,
       window: { ataraxia: { conversation: {

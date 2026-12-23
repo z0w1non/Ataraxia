@@ -1,4 +1,10 @@
-export async function inspectModelProfileManagement() {
+export async function inspectModelProfileManagement(waitForDom, messages) {
+  const { targetLocale } = await window.ataraxia.ui.getLocale();
+  const waitUntil = (predicate, deadline) => {
+    const timeoutMs = deadline - Date.now();
+    return timeoutMs > 0 ? waitForDom(predicate, { timeoutMs, events: ['toggle', 'focusin', 'input', 'change'] })
+      : Promise.resolve(Boolean(predicate()));
+  };
   const setValue = (selector, value) => {
     const control = typeof selector === 'string' ? document.querySelector(selector) : selector;
     if (!control || control.disabled || control.readOnly) throw new Error('Unavailable profile control: ' + selector);
@@ -63,9 +69,7 @@ export async function inspectModelProfileManagement() {
   const initialProfiles = (await window.ataraxia.models.getSettings()).connection_profiles;
   if (!manager.open) manager.querySelector(':scope > summary')?.click();
   const managerDeadline = Date.now() + 3000;
-  while (Date.now() < managerDeadline && (!manager.open || !manager.checkVisibility())) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+  await waitUntil(() => manager.open && manager.checkVisibility(), managerDeadline);
   if (!manager.open || !manager.checkVisibility()) throw new Error('Model profile manager did not open: '
     + JSON.stringify({ open: manager.open, settingsHidden: settingsPanel.hidden,
       selected: document.querySelector('#settings-tab-model-connection')?.getAttribute('aria-selected') }));
@@ -125,10 +129,7 @@ export async function inspectModelProfileManagement() {
   setChecked('#model-profile-media-types input[value="image"]', true);
   profileSave.click();
   let crudDeadline = Date.now() + 5000;
-  while (Date.now() < crudDeadline
-      && profileStatus.textContent !== '接続profileを追加しました。選択欄から有効化できます。') {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => profileStatus.textContent === targetLocale.gui_connection_profile_added_you_can_enable_it_from_the_selection_list, crudDeadline);
   const profileId = managerSelect.value;
   const alternateProfile = (await window.ataraxia.models.getSettings()).connection_profiles
     .find((profile) => profile.id !== profileId);
@@ -140,7 +141,7 @@ export async function inspectModelProfileManagement() {
   const profileSelectionRoundTrip = alternateProfileSelected && createdProfileReselected;
   const profileCreated = managerSelect.options.length === initialOptionCount + 1 && Boolean(profileId)
     && mediaAudio.checked && mediaImage.checked && editorForm.checkValidity()
-    && profileStatus.textContent === '接続profileを追加しました。選択欄から有効化できます。';
+    && profileStatus.textContent === targetLocale.gui_connection_profile_added_you_can_enable_it_from_the_selection_list;
   const createdProfile = (await window.ataraxia.models.getSettings()).connection_profiles
     .find((profile) => profile.id === profileId);
   const modelProfileMediaTypesRoundTrip = createdProfile?.input_media_types?.includes('audio')
@@ -157,19 +158,16 @@ export async function inspectModelProfileManagement() {
   setValue('#model-profile-token-field', 'count');
   profileSave.click();
   crudDeadline = Date.now() + 5000;
-  while (Date.now() < crudDeadline && profileStatus.textContent !== '接続profileを保存しました。') {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  const profileEdited = profileStatus.textContent === '接続profileを保存しました。'
+  await waitUntil(() => profileStatus.textContent === targetLocale.gui_connection_profile_saved, crudDeadline);
+  const profileEdited = profileStatus.textContent === targetLocale.gui_connection_profile_saved
     && managerSelect.selectedOptions[0].textContent.includes('Synthetic profile edited');
   const profileEditStatus = profileStatus.textContent;
   profileTestConnection.click();
   crudDeadline = Date.now() + 3000;
-  while (Date.now() < crudDeadline && !profileStatus.textContent.startsWith('「Synthetic profile edited」接続成功：')) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  const connectionTestPassed = profileStatus.textContent.includes('モデル1件')
-    && profileStatus.textContent.includes('Tokenizer 7 tokens');
+  const expectedConnection = messages.connection.replace('{0}', 'Synthetic profile edited')
+    .replace('{1}', '1').replace('{2}', '7').replace('{3}', '');
+  await waitUntil(() => profileStatus.textContent.startsWith(expectedConnection), crudDeadline);
+  const connectionTestPassed = profileStatus.textContent.startsWith(expectedConnection);
   const profileDeleteEnabled = !profileDelete.disabled;
   profileDelete.click();
   const profileDeleteDialogOpened = deleteDialog.open;
@@ -185,14 +183,9 @@ export async function inspectModelProfileManagement() {
   const deleteEscapeEvent = new Event('cancel', { cancelable: true });
   deleteDialog.dispatchEvent(deleteEscapeEvent);
   const deleteBusyEscapeBlocked = deleteDialog.open && deleteCancel.disabled
-    && deleteStatus.textContent === '接続profileを削除しています。' && deleteEscapeEvent.defaultPrevented;
+    && deleteStatus.textContent === messages.deleting && deleteEscapeEvent.defaultPrevented;
   crudDeadline = Date.now() + 5000;
-  while (Date.now() < crudDeadline && deleteDialog.open) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  while (Date.now() < crudDeadline && managerSelect.options.length !== initialOptionCount) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => !deleteDialog.open && managerSelect.options.length === initialOptionCount, crudDeadline);
   const remainingProfiles = (await window.ataraxia.models.getSettings()).connection_profiles;
   const profileDeleted = !deleteDialog.open && managerSelect.options.length === initialOptionCount
     && [...managerSelect.options].every((option) => option.value !== profileId)

@@ -22,8 +22,9 @@ test('監査済みの文字列fixtureは全件復帰を起こし変更時だけ�
 });
 
 test('監査した固定ローダーと文字列fixtureも変更時は再監査する', async () => {
-  for (const file of ['electron/project-bridge.test.js', 'run-electron-gui-smoke.js',
-    'run-electron-hidden-ui-smoke.js', 'test-infrastructure/test-detection-evaluation.test.js']) {
+  for (const file of ['electron/project-bridge.test.js', 'run-electron-runtime-smoke.js', 'run-electron-gui-smoke.js',
+    'run-electron-hidden-ui-smoke.js', 'test-infrastructure/test-detection-evaluation.test.js',
+    'react-migration-electron.cjs', 'run-react-migration-comparison.js', 'run-vite-trial.js', 'vite-trial-electron.cjs']) {
     const source = await readFile(new URL('../' + file, import.meta.url), 'utf8');
     const path = 'tests-node/' + file;
     assert.deepEqual(findUnboundedRuntimeImports(new Map([[path, source]])), []);

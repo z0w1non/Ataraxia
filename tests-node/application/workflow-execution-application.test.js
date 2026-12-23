@@ -9,6 +9,13 @@ import { identifyWorkspaceReferences } from '../../src/domain/workspace-referenc
 import { hashUtf8Sha256 as hash } from '../../src/platform/node-sha256.js';
 import { createWorkflowRequestBudget } from '../../src/domain/workflow-request-budget.js';
 import { replayWorkflowDecisions } from '../../src/domain/workflow-decision-replay.js';
+import { diagnoseWorkflowLog } from '../../src/domain/workflow-diagnosis.js';
+import { createDiagnosticLogger } from '../../src/platform/diagnostic-logger.js';
+
+function serializeRoleFixture(result) {
+  return JSON.stringify(result.workflow ? { clarification_questions: [], ...result } : result);
+}
+
 test('合成実行履歴を再生して実行時のCore生成と最終遷移を照合する', async () => {
   const task = fixture();
   const initialState = { cycle: 0, phase: 'Core', history: [], results: {} };
@@ -94,6 +101,41 @@ test('依頼予算は再試行を含む呼出しと生成量を制限し欠測�
   assert.throws(() => resumed.prepare({}), { code: 'WORKFLOW_BUDGET_EXHAUSTED' });
 });
 
+test('生成予算は応答時の要求変更や二重上限で予約量を増やさない', () => {
+  const budget = createWorkflowRequestBudget({ max_generated_tokens: 10 });
+  assert.throws(() => budget.prepare({ max_tokens: 3, max_completion_tokens: 20 }),
+    { code: 'WORKFLOW_BUDGET_EXHAUSTED' });
+  assert.equal(budget.snapshot().model_calls, 0);
+  const request = budget.prepare({ max_tokens: 3 });
+  request.max_tokens = 100;
+  assert.throws(() => budget.finish(request, { usage: { completion_tokens: 4 } }),
+    { code: 'WORKFLOW_BUDGET_EXHAUSTED' });
+  assert.equal(budget.snapshot().charged_generated_tokens, 3);
+  assert.equal(budget.prepare({ max_tokens: 20 }).max_tokens, 7);
+});
+
+test('予算設定の呼出し元による変更は実行中の上限を変えない', () => {
+  const limits = { max_model_calls: 1 };
+  const budget = createWorkflowRequestBudget(limits);
+  limits.max_model_calls = 20;
+  const request = budget.prepare({});
+  budget.finish(request);
+  assert.throws(() => budget.prepare({}), { code: 'WORKFLOW_BUDGET_EXHAUSTED' });
+});
+
+test('経過時間予算の欠測や時計の逆行で再開・消費を許可しない', () => {
+  const limits = { max_elapsed_ms: 100 };
+  const saved = { model_calls: 1, charged_generated_tokens: 0, missing_usage: 0 };
+  assert.throws(() => createWorkflowRequestBudget(limits, () => 0, saved), /persisted/u);
+  let time = 10;
+  const budget = createWorkflowRequestBudget(limits, () => time, { ...saved, elapsed_ms: 30 });
+  time = 30;
+  assert.equal(budget.snapshot().elapsed_ms, 50);
+  time = 25;
+  assert.throws(() => budget.prepare({}), { code: 'WORKFLOW_BUDGET_EXHAUSTED' });
+  assert.throws(() => budget.snapshot(), { code: 'WORKFLOW_BUDGET_EXHAUSTED' });
+});
+
 test('モデル再試行にも同じ依頼予算を適用する', async () => {
   let calls = 0;
   const executeRole = createRoleExecutionApplication({ resolveSystemPrompt: async () => 'Report',
@@ -130,6 +172,38 @@ test('予算不明の実行中段階は再開時に自動再実行しない', as
   await assert.rejects(app({ sessionId: 'session-a', task: fixture(),
     state: { ...state, history: [], workflow_budget_pending: true }, resume: true, request: '調査',
     config: { workflow_budget: { max_model_calls: 2 } } }), { code: 'WORKFLOW_BUDGET_RECONCILIATION_REQUIRED' });
+  const limits = { max_elapsed_ms: 100 };
+  await assert.rejects(app({ sessionId: 'session-a', task: fixture(),
+    state: { ...state, history: [], workflow_budget_limits: limits }, resume: true, request: '調査',
+    config: { workflow_budget: limits } }), { code: 'WORKFLOW_BUDGET_RECONCILIATION_REQUIRED' });
+});
+
+test('再開時に依頼予算を削除または拡大しても保存済みの上限を回避できない', async () => {
+  let calls = 0;
+  const { app, stateSaves } = setup(async ({ role }) => {
+    calls++;
+    if (role.id === 'core') return { result: '計画', role_text: '計画',
+      workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
+    return { result: '調査', role_text: '調査' };
+  });
+  const config = { workflow_budget: { max_model_calls: 2 } };
+  const request = '調査してください';
+  const paused = await app({ sessionId: 'session-a', task: fixture(), request, config, maxSteps: 1 });
+  assert.equal(calls, 1);
+  assert.deepEqual(paused.state.workflow_budget_limits, config.workflow_budget);
+  assert.deepEqual(stateSaves.at(-1).workflow_budget_limits, paused.state.workflow_budget_limits);
+  for (const changed of [{}, { workflow_budget: { max_model_calls: 20 } }]) {
+    await assert.rejects(app({ sessionId: 'session-a', task: paused.task, state: paused.state,
+      request, resume: true, config: changed, maxSteps: 1 }), { code: 'WORKFLOW_BUDGET_RECONCILIATION_REQUIRED' });
+  }
+  assert.equal(calls, 1);
+  await app({ sessionId: 'session-a', task: paused.task, state: paused.state,
+    request, resume: true, config, maxSteps: 1 });
+  assert.equal(calls, 2);
+  const next = await app({ sessionId: 'session-a', task: paused.task, state: paused.state,
+    request: '別の依頼', maxSteps: 1 });
+  assert.equal(next.state.workflow_budget_limits, undefined);
+  assert.equal(next.state.workflow_budget_usage, undefined);
 });
 
 test('Executorの生成量が予約を超えた場合は検証と変更確定を開始しない', async () => {
@@ -156,6 +230,36 @@ function outputSchema(properties = {}) {
     additionalProperties: false };
 }
 
+test('選択中の状態だけを最終ロールへ渡し検証済み提案を返す', async () => {
+  const snapshot = { project: 'p', session: 'session-a', revision: 2, definitions: [{
+    id: 'progress', name: '進捗', description: '', schema: { type: 'integer', minimum: 0, maximum: 100 }, initial_value: 0,
+  }], values: { progress: 20 } };
+  const { app } = setup(async ({ role, outputSchema }) => {
+    assert.equal(Boolean(outputSchema?.properties?.structured_state_changes), role.id === 'reporter');
+    return { result: '回答', role_text: '回答', response_text: '進捗を更新しました。',
+      structured_state_changes: '{"progress":30}' };
+  });
+  const result = await app({ sessionId: 'session-a', task: fixture(), request: '進捗', workflowRunId: 'run-1',
+    config: { core_workflow_enabled: false, structured_state: snapshot } });
+  assert.equal(result.structured_state_proposal.changes.progress, 30);
+  assert.equal(result.structured_state_proposal.run_id, 'run-1');
+});
+
+test('ロールプレイの最終ロールでも選択中の状態提案を検証する', async () => {
+  const task = fixture();
+  task.roles.push({ ...structuredClone(task.roles.find((role) => role.id === 'reporter')), id: 'charactor' });
+  const snapshot = { project: 'p', session: 'session-a', revision: 1, definitions: [{
+    id: 'affinity', name: '関係', description: '', schema: { type: 'string', maxLength: 20 }, initial_value: 'neutral',
+  }], values: { affinity: 'neutral' } };
+  const { app } = setup(async ({ role, outputSchema }) => {
+    assert.equal(Boolean(outputSchema?.properties?.structured_state_changes), role.id === 'charactor');
+    return { result: '回答', role_text: '回答', response_text: 'こんにちは', structured_state_changes: '{"affinity":"friendly"}' };
+  });
+  const result = await app({ sessionId: 'session-a', task, request: '挨拶', workflowRunId: 'run-2',
+    config: { core_workflow_enabled: false, roleplay: { character: { name: '葵' } }, structured_state: snapshot } });
+  assert.equal(result.structured_state_proposal.changes.affinity, 'friendly');
+});
+
 test('キャラクター選択時もCoreを実行し最後にキャラクターが回答する', async () => {
   const task = fixture();
   task.roles.push({ ...structuredClone(task.roles.find(role => role.id === 'reporter')), id: 'charactor', display_name: 'キャラクター' });
@@ -171,6 +275,25 @@ test('キャラクター選択時もCoreを実行し最後にキャラクター�
     config: { core_workflow_enabled: true, roleplay: { character: { name: '葵' } } } });
   assert.equal(result.complete, true);
   assert.deepEqual(calls, ['core', 'researcher', 'charactor']);
+});
+
+test('ロールプレイで明示的なファイル依頼がなければExecutorを含むCore案を拒否する', async () => {
+  const task = fixture();
+  task.roles.push({ ...structuredClone(task.roles.find(role => role.id === 'reporter')), id: 'charactor' });
+  const { app, commitCalls } = setup(async ({ role, validateResult }) => {
+    if (role.id === 'core') {
+      await assert.rejects(validateResult({ workflow: { roles: [{ role: 'executor' }] } }),
+        { code: 'ROLEPLAY_WORKSPACE_WRITE_NOT_REQUESTED' });
+      await validateResult({ workflow: { roles: [{ role: 'researcher' }] } });
+      return { result: '計画', role_text: '計画', workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
+    }
+    if (role.id === 'charactor') return { result: '回答', role_text: '報告', response_text: 'こんにちは' };
+    return { result: '調査', role_text: '調査' };
+  });
+  const result = await app({ sessionId: 'session-a', task, request: '「ファイルを作成してください」と話す場面を描いて',
+    config: { core_workflow_enabled: true, roleplay: { character: { name: '葵' } } } });
+  assert.equal(result.complete, true);
+  assert.deepEqual(commitCalls, []);
 });
 
 test('実行中の通知はロール開始と保存済みの結果を順番に伝える', async () => {
@@ -284,6 +407,53 @@ test('不正な次段階を持つ実行段階はモデルと変更アダプタ�
   assert.deepEqual(commitCalls, []);
 });
 
+test('空の条件名による遷移はモデルと変更確定の前に拒否する', async () => {
+  const task = fixture();
+  task.goal = '依頼';
+  task.workflow.stages.push({ id: 'Work', role: 'executor', allowed_next_stages: ['Complete'],
+    transitions: [{ field: '', equals: true, next: 'Complete' }] });
+  const calls = [];
+  const { app, commitCalls } = setup(async ({ role }) => { calls.push(role.id); return {}; });
+  await assert.rejects(app({ sessionId: 'session-a', task, request: '依頼', resume: true,
+    state: { cycle: 0, phase: 'Work', history: [], results: {} } }), /transition/i);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(commitCalls, []);
+});
+
+test('実行結果の動的遷移が許可外なら変更を確定しない', async () => {
+  for (const next_stage of ['Forbidden', undefined, 1]) {
+    const task = fixture();
+    task.goal = '依頼';
+    task.workflow.stages.push({ id: 'Work', role: 'executor', dynamic_transition_field: 'next_stage',
+      allowed_next_stages: ['Complete'] });
+    const effects = [];
+    const { app } = setup(async () => ({ result: '変更案', role_text: '変更案', next_stage }), {
+      validateStageResult: async () => { effects.push('validate'); },
+      commitStageResult: async () => { effects.push('commit'); return { files_changed: [], commands_run: [] }; },
+    });
+    await assert.rejects(app({ sessionId: 'session-a', task, request: '依頼', resume: true,
+      state: { cycle: 0, phase: 'Work', history: [], results: {} } }), /transition/i);
+    assert.deepEqual(effects, []);
+  }
+});
+
+test('許可された動的遷移では変更を一度確定して待機状態を保存する', async () => {
+  const task = fixture();
+  task.goal = '依頼';
+  task.workflow.stages.push({ id: 'Work', role: 'executor', dynamic_transition_field: 'next_stage',
+    allowed_next_stages: ['AwaitUser'] });
+  const effects = [];
+  const { app, stateSaves } = setup(async () => ({ result: '変更案', role_text: '変更案', next_stage: 'AwaitUser' }), {
+    validateStageResult: async () => { effects.push('validate'); },
+    commitStageResult: async () => { effects.push('commit'); return { files_changed: [], commands_run: [] }; },
+  });
+  const result = await app({ sessionId: 'session-a', task, request: '依頼', resume: true,
+    state: { cycle: 0, phase: 'Work', history: [], results: {} } });
+  assert.deepEqual(effects, ['validate', 'commit']);
+  assert.equal(result.state.phase, 'AwaitUser');
+  assert.equal(stateSaves.at(-1).phase, 'AwaitUser');
+});
+
 test('待機への遷移は結果を保存して停止し後続ロールを実行しない', async () => {
   const task = fixture();
   task.goal = '依頼';
@@ -344,6 +514,95 @@ test('確認待ちは回答なしで実行せず取消後も再開しない', as
     clarificationResponse: { request_id: 'question-1', answers: [{ id: 'target', value: '対象' }] } }),
   { code: 'WORKFLOW_CLARIFICATION_REJECTED' });
   assert.deepEqual(calls, []);
+});
+
+test('表示できない件数の確認質問は保存前に拒否し上限件数は待機できる', async () => {
+  const calls = [];
+  const { app, stateSaves } = setup(async ({ role }) => { calls.push(role.id); return {}; });
+  const questions = Array.from({ length: 9 }, (_, index) => ({ id: 'q' + index, question: '確認' + index }));
+  await assert.rejects(app({ sessionId: 'session-a', task: fixture(), request: '調査',
+    clarification: { request_id: 'question-1', questions } }), { code: 'WORKFLOW_CLARIFICATION_REJECTED' });
+  assert.equal(stateSaves.some((state) => state.clarification?.status === 'waiting'), false);
+  assert.deepEqual(calls, []);
+  const paused = await app({ sessionId: 'session-a', task: fixture(), request: '調査',
+    clarification: { request_id: 'question-2', questions: questions.slice(0, 8) } });
+  assert.equal(paused.pause_reason, 'waiting');
+  assert.equal(paused.state.clarification.questions.length, 8);
+  assert.deepEqual(calls, []);
+});
+
+test('Coreが必要情報を質問した場合は計画を確定せず回答後にCoreを再実行する', async () => {
+  const task = fixture(), request = '調査してください', calls = [];
+  const { app, commitCalls } = setup(async ({ role, input, outputSchema }) => {
+    calls.push(role.id);
+    if (role.id === 'core') {
+      assert.equal(outputSchema.properties.clarification_questions.type, 'array');
+      assert.equal(outputSchema.properties.clarification_questions.maxItems, 8);
+      assert.ok(outputSchema.required.includes('clarification_questions'));
+      assert.equal(outputSchema.properties.clarification_questions.minItems, 0);
+    }
+    if (role.id === 'core' && !input.clarification_answers) {
+      return { result: '不足', role_text: '確認が必要', workflow: { roles: [] },
+        clarification_questions: [{ id: 'target', question: '対象は何ですか' }] };
+    }
+    if (role.id === 'core') {
+      assert.deepEqual(input.clarification_answers, [{ id: 'target', value: '合成対象' }]);
+      return { result: '計画', role_text: '計画', clarification_questions: [], workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
+    }
+    return role.id === 'reporter' ? { result: '完了', role_text: '報告', response_text: '合成回答' }
+      : { result: '調査', role_text: '調査' };
+  });
+  const paused = await app({ sessionId: 'session-a', task, request });
+  assert.equal(paused.pause_reason, 'waiting');
+  assert.equal(paused.state.phase, task.workflow.waiting_state);
+  assert.deepEqual(paused.state.clarification.questions, [{ id: 'target', question: '対象は何ですか' }]);
+  assert.deepEqual(calls, ['core']);
+  assert.deepEqual(commitCalls, []);
+  const result = await app({ sessionId: 'session-a', task: paused.task, state: paused.state, request, resume: true,
+    clarificationResponse: { request_id: paused.state.clarification.request_id, answers: [{ id: 'target', value: '合成対象' }] } });
+  assert.equal(result.complete, true);
+  assert.deepEqual(calls, ['core', 'core', 'researcher', 'reporter']);
+});
+
+test('Coreの実ロール契約を通して確認質問と回答をモデル要求へ渡す', async () => {
+  const task = fixture();
+  const sent = [];
+  const executeCore = createRoleExecutionApplication({
+    resolveSystemPrompt: async () => '必要な情報を確認する。',
+    monotonicNow: () => 0,
+    sendCompletion: async (_config, request) => {
+      sent.push(request);
+      const result = sent.length === 1
+        ? { result: '確認', role_text: '確認します。', workflow: { roles: [] },
+          clarification_questions: [{ id: 'target', question: '対象は何ですか。' }] }
+        : { result: '計画', role_text: '調査します。', clarification_questions: [],
+          workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
+      return { choices: [{ finish_reason: 'stop', message: { content: serializeRoleFixture(result) } }] };
+    },
+  });
+  const { app } = setup(async (args) => args.role.id === 'core' ? executeCore(args)
+    : args.role.id === 'reporter' ? { result: '報告', role_text: '報告', response_text: '完了' }
+      : { result: '調査', role_text: '調査' });
+  const first = await app({ sessionId: 'session-a', task, request: '調査してください' });
+  assert.equal(first.pause_reason, 'waiting');
+  const last = await app({ sessionId: 'session-a', task: first.task, state: first.state, request: '調査してください',
+    resume: true, clarificationResponse: { request_id: first.state.clarification.request_id,
+      answers: [{ id: 'target', value: '合成対象' }] } });
+  assert.equal(last.complete, true);
+  assert.match(JSON.stringify(sent[1].messages), /合成対象/u);
+});
+
+test('新しい依頼では前の確認回答を引き継がず新たな質問を許す', async () => {
+  const { app } = setup(async ({ role, input }) => {
+    assert.equal(input.clarification_answers, undefined);
+    return { result: '確認', role_text: '確認', workflow: { roles: [] },
+      clarification_questions: [{ id: 'target', question: '対象は何ですか。' }] };
+  });
+  const state = { cycle: 0, phase: 'Complete', history: [], results: {},
+    clarification: { status: 'answered', answers: [{ id: 'old', value: '以前の回答' }] } };
+  const result = await app({ sessionId: 'session-a', task: fixture(), state, request: '新しい依頼' });
+  assert.equal(result.pause_reason, 'waiting');
+  assert.equal(result.state.clarification.questions[0].id, 'target');
 });
 
 test('新しい検証所見で未実行部分を再計画し確定済み変更を繰り返さない', async () => {
@@ -566,6 +825,49 @@ test('実行時間は段階と結果だけを記録し、取消・未計測を�
   await assert.rejects(stopped.app({ sessionId: 'session-a', task: fixture(), request: '依頼',
     workflowRunId: 'run', signal: controller.signal }));
   assert.equal(cancelled.find(({ event, data }) => event === 'workflow_stage_timing' && data.stage === 'total').data.status, 'cancelled');
+  const log = events.map(({ event, data }) => JSON.stringify({ ...data, event, timestamp: '2026-12-22T00:00:00Z' })).join('\n');
+  const quality = diagnoseWorkflowLog(log).timing_quality;
+  assert.equal(quality.total_status, 'measured');
+  assert.equal(quality.by_status.total.passed.measured, 1);
+  assert.doesNotMatch(log, /秘密の依頼/u);
+  const failedLog = failed.map(({ event, data }) => JSON.stringify({ ...data, event, timestamp: '2026-12-22T00:00:00Z' })).join('\n');
+  assert.equal(diagnoseWorkflowLog(failedLog).timing_quality.by_status.total.failed.missing, 1);
+});
+
+test('実ロール実行と単調時計の時間を診断へ引き継ぐ', async () => {
+  const lines = [], requests = [];
+  const logger = createDiagnosticLogger({ logDirectory: 'synthetic-logs', makeDirectory() {},
+    appendFile(_path, line) { lines.push(line); } });
+  const executeRole = createRoleExecutionApplication({
+    resolveSystemPrompt: async (role) => role.id,
+    monotonicNow: () => performance.now(),
+    sendCompletion: async (_config, request) => {
+      const role = request.messages[0].content.split('\n')[0];
+      requests.push(role);
+      const result = role === 'core'
+        ? { result: '計画', role_text: '計画', workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } }
+        : role === 'reporter' ? { result: '報告', role_text: '報告', response_text: '回答' }
+          : { result: '調査', role_text: '調査', findings: ['合成資料に記載された具体的な結果'] };
+      return { choices: [{ finish_reason: 'stop', message: { content: serializeRoleFixture(result) } }] };
+    },
+  });
+  const { app } = setup(executeRole, { monotonicNow: () => performance.now(),
+    writeDiagnostic: logger.write });
+  const task = fixture();
+  const researcher = task.roles.find((role) => role.id === 'researcher');
+  researcher.output_schema.properties.findings = { type: 'array', items: { type: 'string' } };
+  researcher.output_schema.required.push('findings');
+  const result = await app({ sessionId: 'session-a', task, request: '非公開の依頼', workflowRunId: 'clock-run' });
+  assert.equal(result.complete, true);
+  assert.deepEqual(requests, ['core', 'researcher', 'reporter']);
+  const events = lines.map((line) => JSON.parse(line));
+  const timings = events.filter((event) => event.event === 'workflow_stage_timing');
+  assert.equal(timings.filter((event) => event.stage === 'model_request' && event.status === 'passed').length, 3);
+  assert.ok(timings.every((event) => Number.isSafeInteger(event.elapsed_ms) && event.elapsed_ms >= 0));
+  const quality = diagnoseWorkflowLog(lines.join('')).timing_quality;
+  assert.equal(quality.total_status, 'measured');
+  assert.equal(quality.by_status.model_request.passed.measured, 3);
+  assert.doesNotMatch(JSON.stringify(events), /非公開の依頼/u);
 });
 
 test('独自ロールは共通契約を通じて選択され実行される', async () => {
@@ -874,7 +1176,7 @@ test('実ロール検証を通してレビュー所見と未適用の改善案�
           : prompt.includes('Prompt improver') ? { result: 'planned', role_text: '計画',
             changes: ['割引額の式を修正する。', '回帰テストを追加する。'], next_plan: '修正後に検証する。' }
             : { result: 'summary', role_text: '報告', response_text: '割引額の式を先に修正し、回帰テストを追加する計画です。未適用です。' };
-      return { choices: [{ message: { content: JSON.stringify(result) } }] };
+      return { choices: [{ message: { content: serializeRoleFixture(result) } }] };
     } });
   const { app, stateSaves, commitCalls } = setup(executeRole, { prepareRoleInput: async ({ input }) => ({ ...input,
     workspace_files: [{ path: 'discount-pricing.py', content_available: true, content: 'return subtotal_cents - discount_percent' }] }) });
@@ -923,7 +1225,7 @@ test('Reporterの再試行上限後は同じ実行のVerifier証拠だけを保�
       else if (prompt.includes('Prompt verifier')) result = { result: 'checked', role_text: 'checked', verified: true,
         evidence: ['[request-criterion-1] report.md contains the Scope heading.', '[request-criterion-2] The heading was inspected.'] };
       else { reporterCalls++; result = { result: 'All criteria met.', role_text: 'All criteria met.', response_text: 'All requirements have been satisfied.' }; }
-      return { choices: [{ message: { content: JSON.stringify(result) } }] };
+      return { choices: [{ message: { content: serializeRoleFixture(result) } }] };
     } });
   const { app, stateSaves } = setup(executeRole);
   const result = await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} },
@@ -945,7 +1247,7 @@ test('読み取り専用レビューのReporterは実際に渡した資料名と
         { role: 'reviewer', display_name: 'Review' }] } } : prompt.includes('Prompt reviewer')
         ? { result: 'reviewed', role_text: 'reviewed', approved: true, findings: ['The completion condition is undefined.'] }
         : { result: 'reported', role_text: 'reported', response_text: 'An invented example.\n\nA speculative explanation.' };
-      return { choices: [{ message: { content: JSON.stringify(result) } }] };
+      return { choices: [{ message: { content: serializeRoleFixture(result) } }] };
     } });
   const { app, stateSaves } = setup(executeRole, { prepareRoleInput: async ({ input }) => ({ ...input,
     workspace_files: [{ path: 'checklist.md', content_available: true, content: 'Wait until it clears.' }] }) });
@@ -973,7 +1275,7 @@ test('Verifierが否定した成果物をReporterの完了主張として保存�
           '[request-criterion-3] The response was checked for precision.',
         ] }
         : { result: 'Done', role_text: 'Done', response_text: 'The work is done.' };
-      return { choices: [{ message: { content: JSON.stringify(result) } }] };
+      return { choices: [{ message: { content: serializeRoleFixture(result) } }] };
     } });
   const { app, stateSaves } = setup(executeRole, { validateVerifierResult: async ({ result }) => ({ ...result,
     verified: false, findings: ['The required artifact is missing.'] }) });
@@ -1260,7 +1562,7 @@ test('restricts Executor generation schema to the exact task-approved command id
     sendCompletion: async (_config, request) => {
       requests.push(structuredClone(request));
       if (request.response_format.json_schema.name === 'core_response') return { choices: [{ message: { content: JSON.stringify({
-        result: 'plan', role_text: '計画', workflow: { roles: [{ role: 'executor', display_name: '実行' }] },
+        clarification_questions: [], result: 'plan', role_text: '計画', workflow: { roles: [{ role: 'executor', display_name: '実行' }] },
       }) } }] };
       if (request.response_format.json_schema.name === 'executor_response') {
         const priorExecutorCalls = requests.filter((entry) => entry.response_format.json_schema.name === 'executor_response').length;
@@ -1339,10 +1641,10 @@ test('Core schema fixes exact roles for clear queries without mutating the share
 
   const rolesSchema = (request) => request.schema.properties.workflow.properties.roles;
   assert.deepEqual(requests.map(({ required }) => required), [['planner', 'security_reviewer'], ['researcher']]);
-  assert.equal(rolesSchema(requests[0]).minItems, 2);
+  assert.equal(rolesSchema(requests[0]).minItems, 0);
   assert.equal(rolesSchema(requests[0]).maxItems, 2);
   assert.deepEqual(rolesSchema(requests[0]).items.properties.role.enum, ['planner', 'security_reviewer']);
-  assert.equal(rolesSchema(requests[1]).minItems, 1);
+  assert.equal(rolesSchema(requests[1]).minItems, 0);
   assert.equal(rolesSchema(requests[1]).maxItems, 1);
   assert.deepEqual(rolesSchema(requests[1]).items.properties.role.enum, ['researcher']);
   assert.deepEqual(task.roles.find(({ id }) => id === 'core').output_schema, sharedCoreSchema);
@@ -1521,12 +1823,58 @@ test('compresses accumulated role results at the configured threshold and persis
   assert.equal(calls[1].input.context_summary.compressed_context, 'retained facts');
   assert.equal(result.state.context_summary.compressed_context, 'retained facts');
   assert.ok(stateSaves.some((state) => state.context_summary?.compressed_context === 'retained facts'));
-  assert.deepEqual(inspectionEvents.map((event) => event.event_kind), Array(3).fill(['tokenizer_request', 'tokenizer_result']).flat());
+  assert.deepEqual(inspectionEvents.map((event) => event.event_kind), Array(6).fill(['tokenizer_request', 'tokenizer_result']).flat());
   assert.equal(inspectionEvents[0].phase, 'Core');
   assert.equal(inspectionEvents[0].role, 'core');
   assert.equal(inspectionEvents[1].token_count, 12);
   assert.ok(inspectionEvents.filter((event) => event.event_kind === 'tokenizer_result')
     .every((event) => event.phase && ['core', 'researcher', 'reporter'].includes(event.role) && event.token_count === 12));
+});
+
+test('同じ根拠で失敗から再開すると圧縮を再実行せず、根拠変更時は再圧縮する', async () => {
+  let compressions = 0;
+  let systemPrompt = 'original prompt';
+  let changeDuringCompression = false;
+  const { app, taskSaves, stateSaves } = setup(async ({ role, input }) => {
+    if (role.id === 'context_compressor') {
+      compressions++;
+      if (changeDuringCompression) systemPrompt = 'changed during compression';
+      return { result: 'compressed', role_text: '圧縮', compressed_context: 'retained facts' };
+    }
+    assert.equal(Object.hasOwn(input.context_summary, 'source_fingerprint'), false);
+    throw new Error('synthetic role failure');
+  }, { hashText: hash, resolveSystemPrompt: async () => systemPrompt,
+    countTokens: async (_config, text) => text === 'retained facts' ? 2 : text === 'invalid summary' ? 100 : 20 });
+  const task = fixture();
+  const config = { context_compression: { enabled: true, trigger_tokens: 10, target_tokens: 64 } };
+  const request = '再開検証';
+  await assert.rejects(app({ sessionId: 'session-a', task, request, config,
+    state: { cycle: 0, phase: 'Core', history: [], results: { previous: { result: 'original' } } } }), /synthetic role failure/u);
+  const saved = structuredClone(stateSaves.at(-1));
+  assert.match(saved.context_summary.source_fingerprint, /^[a-f0-9]{64}$/u);
+  const savedTask = taskSaves.at(-1) ?? task;
+  assert.equal(compressions, 1);
+  await assert.rejects(app({ sessionId: 'session-a', task: savedTask, state: saved, request, config, resume: true }), /synthetic role failure/u);
+  assert.equal(compressions, 1);
+  const changed = structuredClone(saved);
+  changed.results.previous.result = 'changed';
+  await assert.rejects(app({ sessionId: 'session-a', task: savedTask, state: changed, request, config, resume: true }), /synthetic role failure/u);
+  assert.equal(compressions, 2);
+  await assert.rejects(app({ sessionId: 'session-a', task: savedTask, state: saved, request,
+    config: { ...config, user_output_language: 'English' }, resume: true }), /synthetic role failure/u);
+  assert.equal(compressions, 3);
+  const invalid = structuredClone(saved);
+  invalid.context_summary.compressed_context = 'invalid summary';
+  await assert.rejects(app({ sessionId: 'session-a', task: savedTask, state: invalid, request, config, resume: true }), /synthetic role failure/u);
+  assert.equal(compressions, 4);
+  systemPrompt = 'changed prompt';
+  await assert.rejects(app({ sessionId: 'session-a', task: savedTask, state: saved, request, config, resume: true }), /synthetic role failure/u);
+  assert.equal(compressions, 5);
+  systemPrompt = 'another prompt';
+  changeDuringCompression = true;
+  await assert.rejects(app({ sessionId: 'session-a', task: savedTask, state: saved, request, config, resume: true }), /synthetic role failure/u);
+  assert.equal(stateSaves.at(-1).context_summary.source_fingerprint, null);
+  assert.equal(compressions, 6);
 });
 
 test('projects the latest Executor effects together with the persisted compressed context into the next role', async () => {
@@ -1543,6 +1891,7 @@ test('projects the latest Executor effects together with the persisted compresse
     return { result: 'research', role_text: '調査完了' };
   }, {
     countTokens: async (_config, serializedResults) => {
+      if (serializedResults === 'retained effect context') return 3;
       if (!compressionTriggered && serializedResults.includes('executor effect-marker')) {
         compressionTriggered = true;
         return 20;
@@ -1609,6 +1958,17 @@ test('圧縮結果の出典を段階に引き継ぎ、新しい依頼では古�
     cycle: 0, history: [], results: {}, context_summary: { compressed_context: '古い要約' },
   }, config: { context_compression: { enabled: false } } });
   assert.equal(calls[0].input.context_summary, null);
+  calls.length = 0;
+  await app({ sessionId: 'session-a', task: fixture(), request: '別の依頼', state: {
+    cycle: 0, history: [{ phase: 'Previous', role: 'researcher', status: 'complete' }],
+    results: { Previous: { result: '以前の推測' } },
+  }, config: { context_compression: { enabled: true, trigger_tokens: 10, target_tokens: 64, role: 'context_compressor' } } });
+  const nextCore = calls.find((call) => call.role === 'core').input;
+  assert.deepEqual(nextCore.context_summary.evidence_provenance, [
+    { kind: 'user_instruction', source: 'current_request' },
+    { kind: 'historical_model_inference', source: 'Previous' },
+  ]);
+  assert.match(nextCore.context, /historical_model_inference/u);
 });
 
 test('空の圧縮結果を保存せず後続ロールを起動しない', async () => {
@@ -1621,6 +1981,21 @@ test('空の圧縮結果を保存せず後続ロールを起動しない', async
     context_compression: { enabled: true, trigger_tokens: 10, target_tokens: 64, role: 'context_compressor' },
   } }), { code: 'WORKFLOW_CONTEXT_SUMMARY_INVALID' });
   assert.deepEqual(calls, ['context_compressor']);
+});
+
+test('圧縮結果が目標を超えるか計測不能なら保存と後続ロールを開始しない', async () => {
+  for (const summaryCount of [65, -1, null, Number.MAX_SAFE_INTEGER + 1]) {
+    const calls = [];
+    const { app, stateSaves } = setup(async ({ role }) => {
+      calls.push(role.id);
+      return { result: '圧縮', role_text: '圧縮', compressed_context: 'summary-marker' };
+    }, { countTokens: async (_config, value) => value === 'summary-marker' ? summaryCount : 20 });
+    await assert.rejects(app({ sessionId: 'session-a', task: fixture(), request: '調査', config: {
+      context_compression: { enabled: true, trigger_tokens: 10, target_tokens: 64, role: 'context_compressor' },
+    } }), { code: 'WORKFLOW_CONTEXT_SUMMARY_INVALID' });
+    assert.deepEqual(calls, ['context_compressor']);
+    assert.ok(stateSaves.every((state) => !state.context_summary));
+  }
 });
 
 test('fails before invoking a workflow role when enabled accumulated-context counting is unavailable', async () => {
@@ -1756,7 +2131,7 @@ test('retries a safety-rejected Executor response within Role execution and comm
     sendCompletion: async (_config, request) => {
       requests.push(structuredClone(request));
       const prompt = request.messages[0].content;
-      if (prompt.includes('Prompt core')) return { choices: [{ message: { content: JSON.stringify({ result: 'plan', role_text: '役割選択',
+      if (prompt.includes('Prompt core')) return { choices: [{ message: { content: JSON.stringify({ clarification_questions: [], result: 'plan', role_text: '役割選択',
         workflow: { roles: [{ role: 'executor', display_name: '実行' }] } }) } }] };
       if (prompt.includes('Prompt executor')) {
         const previousRetry = requests.filter((item) => item.messages[0].content.includes('Prompt executor')).length;
@@ -1803,7 +2178,7 @@ test('stops after Executor safety retries are exhausted without committing the r
     sendCompletion: async (_config, request) => {
       requests.push(structuredClone(request));
       if (request.messages[0].content.includes('Prompt core')) return { choices: [{ message: { content: JSON.stringify({
-        result: 'plan', role_text: '役割選択', workflow: { roles: [{ role: 'executor', display_name: '実行' }] },
+        clarification_questions: [], result: 'plan', role_text: '役割選択', workflow: { roles: [{ role: 'executor', display_name: '実行' }] },
       }) } }] };
       return { choices: [{ message: { content: JSON.stringify({ result: 'rejected', role_text: '拒否案',
         file_changes: [{ path: '../outside.txt' }], commands: [] }) } }] };

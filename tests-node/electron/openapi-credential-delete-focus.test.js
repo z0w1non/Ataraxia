@@ -1,21 +1,90 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+import { initializeOpenApiUi } from '../../src/electron/openapi-ui.js';
+import { reactRendererStub } from '../support/react-renderer-stub.js';
 
-const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+async function createCredentialDialogFixture() {
+  const document = new EventTarget();
+  const controls = new Map();
+  document.activeElement = null;
+  document.querySelector = (selector) => {
+    if (!controls.has(selector)) controls.set(selector, createControl());
+    return controls.get(selector);
+  };
+  function createControl() {
+    return Object.assign(new EventTarget(), {
+      ownerDocument: document, value: '', disabled: false, open: false, isConnected: true,
+      classList: { add() {} }, append() {}, replaceChildren() {},
+      focus() { document.activeElement = this; },
+      showModal() { this.open = true; },
+      close() { this.open = false; this.dispatchEvent(new Event('close')); },
+      click() { if (!this.disabled) this.dispatchEvent(new Event('click')); },
+    });
+  }
+  document.createElement = createControl;
+  const get = (name) => document.querySelector('#openapi-' + name);
+  get('credential-scheme').value = 'apiKey';
+  let stored = true;
+  let failure = false;
+  const deletions = [];
+  const bridge = { openApi: {
+    async listServers() { return [{ id: 'local', name: 'Local', enabled: true }]; },
+    async getCredentialStatus() { return { stored }; },
+    async deleteCredential(server, scheme) {
+      deletions.push([server, scheme]);
+      if (failure) throw new Error('synthetic failure');
+      stored = false;
+    },
+  } };
+  await initializeOpenApiUi(document, bridge, undefined, reactRendererStub);
+  await nextTurn();
+  // select の初期選択を簡易 DOM に反映する。
+  get('server-select').value = 'local';
+  get('credential-scheme').dispatchEvent(new Event('change'));
+  await nextTurn();
+  return { document, get, deletions, failDeletion() { failure = true; } };
+}
 
-test('OpenAPI資格情報を削除した後は無効化される起点ボタンではなく有効な認証スキーム欄へフォーカスする', async () => {
-  const source = await readFile(path.join(repositoryRoot, 'src', 'electron', 'openapi-ui.js'), 'utf8');
-  const deleteHandler = source.match(/deleteConfirm\.addEventListener\('click',[\s\S]*?\n  \}\);/u)?.[0];
-  assert.ok(deleteHandler, '資格情報削除の操作ハンドラーが必要です');
-  const openHandler = source.match(/credentialDelete\.addEventListener\('click',[\s\S]*?\n  \}\);/u)?.[0];
-  assert.ok(openHandler, '資格情報削除dialogを開く操作ハンドラーが必要です');
-  assert.match(openHandler, /deleteDialog\.showModal\(\);\s*deleteCancel\.focus\(\);/u,
-    '破壊的操作dialogでは表示直後にキャンセルへフォーカスする必要があります');
-  assert.ok(deleteHandler.indexOf('deleteDialog.close()') < deleteHandler.indexOf('await refreshCredentialStatus()'),
-    'ダイアログを閉じてから削除後の状態を再取得する必要があります');
-  assert.match(deleteHandler, /await refreshCredentialStatus\(\);\s*if \(deleted\) schemeInput\.focus\(\);/u,
-    '削除成功後の状態更新後に有効な認証スキーム入力へフォーカスを移す必要があります');
+test('資格情報削除の取消は起点へ戻り、削除を実行しない', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { document, get, deletions } = await createCredentialDialogFixture();
+  const opener = get('credential-delete');
+  opener.focus();
+  opener.click();
+  assert.equal(get('credential-delete-dialog').open, true);
+  assert.equal(document.activeElement, get('credential-delete-cancel'));
+  get('credential-delete-cancel').click();
+  t.mock.timers.tick(750);
+  assert.equal(document.activeElement, opener);
+  assert.deepEqual(deletions, []);
+});
+
+test('資格情報削除成功後は無効になった起点から認証スキーム欄へ移る', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { document, get, deletions } = await createCredentialDialogFixture();
+  const opener = get('credential-delete');
+  opener.focus();
+  opener.click();
+  get('credential-delete-confirm').click();
+  await nextTurn();
+  assert.deepEqual(deletions, [['local', 'apiKey']]);
+  assert.equal(get('credential-delete-dialog').open, false);
+  assert.equal(opener.disabled, true);
+  assert.equal(document.activeElement, get('credential-scheme'));
+  t.mock.timers.tick(750);
+  assert.equal(document.activeElement, get('credential-scheme'));
+});
+
+test('削除失敗時はダイアログを維持し再操作を許す', async () => {
+  const { document, get, failDeletion } = await createCredentialDialogFixture();
+  failDeletion();
+  get('credential-delete').click();
+  get('credential-delete-confirm').click();
+  await nextTurn();
+  assert.equal(get('credential-delete-dialog').open, true);
+  assert.equal(get('credential-delete-confirm').disabled, false);
+  assert.equal(get('credential-delete-cancel').disabled, false);
+  assert.equal(document.activeElement, get('credential-delete-cancel'));
+  assert.match(get('credential-delete-status').textContent, /削除できません/u);
 });

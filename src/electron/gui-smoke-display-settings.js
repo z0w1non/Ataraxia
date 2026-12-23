@@ -9,12 +9,13 @@ export async function inspectDisplaySettings(expected) {
   if (details && !details.open) details.querySelector(':scope > summary')?.click();
   const api = window.ataraxia.guiTheme;
   const original = await api.getDisplaySettings();
-  const keys = ['fontScalePercent', 'conversationWidthPercent', 'reduceMotion', 'autoScroll'];
-  const controls = ['gui-font-scale', 'gui-conversation-width', 'gui-reduce-motion', 'gui-auto-scroll'].map(find);
+  const keys = ['fontScalePercent', 'conversationWidthPercent', 'roleplayIconSize', 'reduceMotion', 'autoScroll'];
+  const controls = ['gui-font-scale', 'gui-conversation-width', 'gui-roleplay-icon-size', 'gui-reduce-motion', 'gui-auto-scroll'].map(find);
+  const numeric = (key) => key === 'fontScalePercent' || key === 'conversationWidthPercent' || key === 'roleplayIconSize';
   const apply = async (values) => {
     for (let index = 0; index < controls.length; index++) {
       const control = controls[index];
-      if (index < 2) control.value = String(values[keys[index]]);
+      if (numeric(keys[index])) control.value = String(values[keys[index]]);
       else control.checked = values[keys[index]];
       control.dispatchEvent(new Event('input', { bubbles: true }));
       control.dispatchEvent(new Event('change', { bubbles: true }));
@@ -29,16 +30,19 @@ export async function inspectDisplaySettings(expected) {
     const stored = await api.getDisplaySettings();
     const list = find('conversation-entries');
     return keys.every((key) => stored[key] === values[key])
-      && controls.every((control, index) => index < 2 ? Number(control.value) === values[keys[index]] : control.checked === values[keys[index]])
+      && controls.every((control, index) => numeric(keys[index]) ? Number(control.value) === values[keys[index]] : control.checked === values[keys[index]])
       && list.style.fontSize === `${Math.round(values.fontScalePercent * 0.14 * 10) / 10}px`
       && list.style.getPropertyValue('--conversation-panel-width') === `${values.conversationWidthPercent}%`
       && list.style.getPropertyValue('--conversation-panel-max-width') === `${72 * values.conversationWidthPercent / 100}ch`
+      && list.style.getPropertyValue('--roleplay-icon-size') === `${values.roleplayIconSize}px`
+      && find('gui-roleplay-icon-size-value').value === `${values.roleplayIconSize} px`
       && document.documentElement.dataset.reduceMotion === String(values.reduceMotion);
   };
   try {
     if (expected) return { appliedAndRendered: await apply(expected) };
     const changed = { fontScalePercent: original.fontScalePercent === 120 ? 130 : 120,
       conversationWidthPercent: original.conversationWidthPercent === 75 ? 85 : 75,
+      roleplayIconSize: original.roleplayIconSize === 48 ? 32 : 48,
       reduceMotion: !original.reduceMotion, autoScroll: !original.autoScroll };
     let changedAndRendered;
     let restoredAndRendered;

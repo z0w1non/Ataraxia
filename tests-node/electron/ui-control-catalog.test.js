@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
-const sourceFiles = ['project-ui.js', 'mcp-ui.js', 'openapi-ui.js', 'model-parameter-fields.js'];
+const sourceFiles = ['project-ui.js', 'mcp-ui.js', 'openapi-ui.js', 'react-model-parameter-inputs.js'];
 const sources = await Promise.all(sourceFiles.map((name) => readFile(new URL(`../../src/electron/${name}`, import.meta.url), 'utf8')));
 
 test('HTML操作要素は要素型に対応するAtaraxiaコントロールクラスを持つ', () => {
@@ -22,12 +22,21 @@ test('HTML操作要素は要素型に対応するAtaraxiaコントロールク�
     '接続状態は色と意味を共有するstatus要素として表してください');
 });
 
-test('動的に作るHTML操作要素は共有コントロール生成Adapterを経由する', () => {
-  for (const source of sources) {
+test('動的な操作はReact描画とネイティブダイアログの境界を使う', () => {
+  for (const [index, source] of sources.entries()) {
     assert.doesNotMatch(source, /\bnew\s+Option\s*\(/u, '選択肢も共有コントロール生成Adapterを経由してください');
     assert.doesNotMatch(source, /document\.createElement\('(button|input|select|textarea|dialog|fieldset)'\)/u,
       '操作要素を直接生成せず、共通クラスを設定するAdapterを使ってください');
-    assert.match(source, /createUiControlElement/u,
+    if (sourceFiles[index] === 'react-model-parameter-inputs.js') {
+      for (const token of ['UiButton', 'ui-button', 'ui-input', 'ui-label']) assert.ok(source.includes(token), token);
+      continue;
+    }
+    if (['mcp-ui.js', 'openapi-ui.js'].includes(sourceFiles[index])) {
+      assert.match(source, /createReactOptionsRenderer/u, '選択肢は共通のReact描画を使う');
+      assert.doesNotMatch(source, /createUiControlElement/u);
+      continue;
+    }
+    assert.match(source, /createUiDialog/u,
       '動的コントロールを生成するモジュールは共有Adapterを使ってください');
   }
 });
@@ -66,14 +75,11 @@ test('チェックボックス、ラジオ、範囲入力はテキスト入力�
   assert.doesNotMatch(css, /button\.ui-button,\s*input\.ui-input,\s*select\.ui-select,\s*textarea\.ui-textarea\s*\{[^}]*min-height:\s*var\(--control-height\)/u);
 });
 
-test('共有コントロールAdapterは要素の意味を維持し、適切なクラスを付ける', async () => {
-  const { createUiControlElement } = await import('../../src/electron/ui-control-catalog.js');
-  for (const [tagName, expectedClass] of [['button', 'ui-button'], ['input', 'ui-input'], ['select', 'ui-select'],
-    ['textarea', 'ui-textarea'], ['dialog', 'ui-dialog'], ['fieldset', 'ui-group']]) {
-    const element = { tagName: tagName.toUpperCase(), classList: { values: [], add(value) { this.values.push(value); } } };
-    const documentRef = { createElement(name) { assert.equal(name, tagName); return element; } };
-    assert.equal(createUiControlElement(documentRef, tagName), element);
-    assert.ok(element.classList.values.includes(expectedClass));
-  }
-  assert.throws(() => createUiControlElement({ createElement() { throw new Error('must not create'); } }, 'script'), /unsupported|control|element/iu);
+test('ダイアログAdapterはネイティブのdialogに共通クラスを付ける', async () => {
+  const { createUiDialog } = await import('../../src/electron/ui-control-catalog.js');
+  const element = { classList: { values: [], add(value) { this.values.push(value); } } };
+  const documentRef = { createElement(name) { assert.equal(name, 'dialog'); return element; } };
+  assert.equal(createUiDialog(documentRef), element);
+  assert.deepEqual(element.classList.values, ['ui-dialog']);
+  assert.throws(() => createUiDialog(null), TypeError);
 });

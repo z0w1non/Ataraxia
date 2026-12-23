@@ -1,4 +1,5 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -44,13 +45,16 @@ export function parseContextArguments(args) {
     else if (flag === '--limit' && options.limit === undefined && /^\d+$/u.test(value)) options.limit = Number(value);
     else if (flag === '--lines' && options.lines === undefined && /^\d+:\d+$/u.test(value)) options.lines = value.split(':').map(Number);
     else if (flag === '--characters' && options.characters === undefined && /^\d+:\d+$/u.test(value)) options.characters = value.split(':').map(Number);
+    else if (flag === '--expected-sha256' && options.expectedSha256 === undefined && /^[a-f0-9]{64}$/u.test(value)) options.expectedSha256 = value;
+    else if (flag === '--offset' && options.offset === undefined && /^\d+$/u.test(value)) options.offset = Number(value);
+    else if (flag === '--document-sha256' && options.documentSha256 === undefined && /^[a-f0-9]{64}$/u.test(value)) options.documentSha256 = value;
     else throw new TypeError('未対応または重複した引数です。');
   }
   validateOptions(options);
   return options;
 }
 
-function validateOptions({ ids = [], files = [], query, lines, characters, limit = 12, fullLines = false }) {
+function validateOptions({ ids = [], files = [], query, lines, characters, expectedSha256, offset, documentSha256, limit = 12, fullLines = false }) {
   if (!Array.isArray(ids) || !Array.isArray(files) || ids.length + files.length < 1 || ids.length + files.length > 12
       || (ids.length && files.length) || ids.some((id) => !isDevelopmentContextId(id))
       || files.some((file) => !allowedFile(file)) || !Number.isSafeInteger(limit) || limit < 1 || limit > 50
@@ -63,10 +67,18 @@ function validateOptions({ ids = [], files = [], query, lines, characters, limit
         || characters[0] < 0 || characters[1] <= characters[0] || characters[1] - characters[0] > 4096))) {
     throw new TypeError('資料、識別子、検索条件または範囲が不正です。');
   }
+  if (expectedSha256 !== undefined && (!characters || typeof expectedSha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(expectedSha256))) {
+    throw new TypeError('指紋は単一行の文字範囲とともに指定してください。');
+  }
+  if ((offset !== undefined || documentSha256 !== undefined) && (lines || ids.length + files.length !== 1
+      || (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0))
+      || typeof documentSha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(documentSha256))) {
+    throw new TypeError('一致行の継続には単一資料と資料の指紋を指定してください。');
+  }
 }
 
-export async function findDevelopmentContext({ ids = [], files = [], query, lines, characters, limit = 12, fullLines = false, read = readDocument }) {
-  validateOptions({ ids, files, query, lines, characters, limit, fullLines });
+export async function findDevelopmentContext({ ids = [], files = [], query, lines, characters, expectedSha256, offset, documentSha256, limit = 12, fullLines = false, read = readDocument }) {
+  validateOptions({ ids, files, query, lines, characters, expectedSha256, offset, documentSha256, limit, fullLines });
   const requests = ids.length ? ids.map((id) => ({ file: developmentContextDocuments[id.split('-')[0]], id }))
     : files.map((file) => ({ file }));
   const results = [];
@@ -75,6 +87,10 @@ export async function findDevelopmentContext({ ids = [], files = [], query, line
     if (!documents.has(file)) documents.set(file, await read(file));
     const content = documents.get(file);
     if (typeof content !== 'string') throw new Error('資料を読み取れません。');
+    const hashDocument = () => createHash('sha256').update(content, 'utf8').digest('hex');
+    if (documentSha256 !== undefined && hashDocument() !== documentSha256) {
+      throw new Error('資料の指紋が変化しました。先頭から取得し直してください。');
+    }
     const matches = [];
     let heading = null;
     let total = 0;
@@ -86,18 +102,27 @@ export async function findDevelopmentContext({ ids = [], files = [], query, line
         : pattern ? pattern.test(text) : query ? text.toLocaleLowerCase().includes(query.toLocaleLowerCase()) : /^#{1,6} /u.test(text);
       if (!selected) continue;
       total++;
+      if (total <= (offset ?? 0)) continue;
+      const lineSha256 = () => createHash('sha256').update(text, 'utf8').digest('hex');
+      if (expectedSha256 && lineSha256() !== expectedSha256) throw new Error('指定行の指紋が変化しました。先頭から取得し直してください。');
       const maxChars = fullLines ? 4096 : 320;
       if (matches.length < (lines ? 80 : limit)) {
         if (characters) {
           // 明示した単一行の UTF-16 範囲を返し、続きの位置を通知する。
           const start = Math.min(characters[0], text.length);
           const end = Math.min(characters[1], text.length);
-          matches.push({ line, heading, text: text.slice(start, end), truncated: start > 0 || end < text.length,
+          matches.push({ line, heading, text: text.slice(start, end), truncated: start > 0 || end < text.length, line_sha256: lineSha256(),
             character_range: { start, end, total: text.length, next: end < text.length ? end : null } });
-        } else matches.push({ line, heading, text: text.slice(0, maxChars), truncated: text.length > maxChars });
+        } else matches.push({ line, heading, text: text.slice(0, maxChars), truncated: text.length > maxChars,
+          ...(text.length > maxChars ? { line_sha256: lineSha256(),
+            character_range: { start: 0, end: maxChars, total: text.length, next: maxChars } } : {}) });
       }
     }
-    results.push({ file, ...(id ? { id } : {}), total, omitted: total - matches.length, matches });
+    if (expectedSha256 && !total) throw new Error('指定行の指紋を確認できません。先頭から取得し直してください。');
+    if ((offset ?? 0) > 0 && offset >= total) throw new RangeError('一致行の継続位置が範囲外です。');
+    const next = (offset ?? 0) + matches.length;
+    results.push({ file, ...(id ? { id } : {}), total, omitted: total - matches.length, matches,
+      ...(!lines && next < total ? { continuation: { offset: next, document_sha256: hashDocument() } } : {}) });
   }
   return results;
 }

@@ -14,7 +14,7 @@ test('一時チャットとサイドチャットは起動元を記録し、dialo
   assert.match(implementation, /temporaryChatDialog\.close\(\);[\s\S]*?returnFocusTarget\?\.isConnected[\s\S]*?returnFocusTarget\.focus\(\)/u,
     'dialogを閉じた同期経路で接続中の起動元へfocusを戻してください');
   assert.match(projectUi, /openTemporaryChat\('temporary',\s*createTemporaryChatState\(\),\s*temporaryChatOpen\)/u);
-  assert.match(projectUi, /openTemporaryChat\('side',[\s\S]*?sessionActionsSummary\)/u);
+  assert.match(projectUi, /openTemporaryChat\('side',[\s\S]*?trigger\)/u);
 });
 
 test('一時チャットdialogはnative focus復元後まで起動元を保持する', () => {

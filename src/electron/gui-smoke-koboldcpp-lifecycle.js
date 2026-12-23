@@ -1,4 +1,23 @@
-export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () => {}) {
+import { resolveUiTranslationKeys } from './ui-localization.js';
+
+export function createKoboldSmokeMessages(locale, translations) {
+  const keys = {
+    code: '終了コード', memory: 'モデルの読み込みに必要なメモリが不足しています。',
+    dependency: 'KoboldCppの起動に必要なDLLが見つかりません。',
+    timeout: 'KoboldCppが準備完了を通知するまでの待機時間を超えました。',
+    access: 'KoboldCppがメモリアクセス違反で終了しました。', instruction: 'KoboldCppが不正なCPU命令で終了しました。',
+    output: '標準出力と標準エラー出力あり', unknown: '起動失敗の原因を特定できませんでした。実行ファイル、モデル、起動設定を確認してください。',
+    stage: 'モデル読み込み段階',
+  };
+  const values = locale === 'ja' ? Object.values(keys) : resolveUiTranslationKeys(translations, Object.values(keys));
+  return Object.fromEntries(Object.keys(keys).map((key, index) => [key, values[index]]));
+}
+
+export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () => {}, waitForDom, messages) {
+  const waitUntil = (predicate, deadline) => {
+    const timeoutMs = deadline - Date.now();
+    return timeoutMs > 0 ? waitForDom(predicate, { timeoutMs }) : Promise.resolve(Boolean(predicate()));
+  };
   const notification = document.querySelector('#project-status');
   const processStatus = document.querySelector('#koboldcpp-process-status');
   const processIndicator = document.querySelector('#koboldcpp-connection-indicator');
@@ -13,13 +32,11 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
   if (!processStop.disabled) {
     processStop.click();
     const deadline = Date.now() + 3000;
-    while (Date.now() < deadline && (processIndicator.dataset.state !== 'disconnected' || processStart.disabled)) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    await waitUntil(() => processIndicator.dataset.state === 'disconnected' && !processStart.disabled, deadline);
   }
   processStart.click();
   const processStartDeadline = Date.now() + 3000;
-  while (Date.now() < processStartDeadline && processIndicator.dataset.state !== 'connected') await new Promise((resolve) => setTimeout(resolve, 25));
+  await waitUntil(() => processIndicator.dataset.state === 'connected', processStartDeadline);
   const processStartedVisible = processStatus.textContent.includes('PID 4242') && processIndicator.dataset.state === 'connected' && !processStop.disabled;
   const snapshot = () => ({ text: processStatus.textContent, state: processIndicator.dataset.state,
     icon: toggle.dataset.icon, disabled: toggle.disabled });
@@ -27,90 +44,72 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
   reportGuiSmokeStage('KoboldCpp合成起動');
   processStop.click();
   const processStopDeadline = Date.now() + 3000;
-  while (Date.now() < processStopDeadline && processIndicator.dataset.state !== 'disconnected') await new Promise((resolve) => setTimeout(resolve, 25));
+  await waitUntil(() => processIndicator.dataset.state === 'disconnected', processStopDeadline);
   const processStoppedVisible = processIndicator.dataset.state === 'disconnected' && !processStart.disabled;
   diagnostics.stopped = snapshot();
   reportGuiSmokeStage('KoboldCpp合成停止');
   processStart.click();
   const processStartupDeadline = Date.now() + 3000;
-  while (Date.now() < processStartupDeadline
-      && (processIndicator.dataset.state !== 'starting' || processStop.disabled)) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => processIndicator.dataset.state === 'starting' && !processStop.disabled, processStartupDeadline);
   const processStartupStopEnabled = processIndicator.dataset.state === 'starting'
     && processStart.disabled && !processStop.disabled;
   diagnostics.starting = snapshot();
   processStop.click();
   const processStartupStopDeadline = Date.now() + 3000;
-  while (Date.now() < processStartupStopDeadline
-      && (processIndicator.dataset.state !== 'disconnected' || processStart.disabled || !processStop.disabled)) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => processIndicator.dataset.state === 'disconnected' && !processStart.disabled && processStop.disabled,
+    processStartupStopDeadline);
   const processStartupStoppedVisible = processIndicator.dataset.state === 'disconnected'
     && !processStart.disabled && processStop.disabled;
   reportGuiSmokeStage('KoboldCpp起動中の取消');
   processStart.click();
   const unexpectedExitDeadline = Date.now() + 3000;
   let sawConnectedBeforeExit = false;
-  while (Date.now() < unexpectedExitDeadline) {
+  await waitUntil(() => {
     if (processIndicator.dataset.state === 'connected') sawConnectedBeforeExit = true;
-    if (sawConnectedBeforeExit && processIndicator.dataset.state === 'disconnected') break;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+    return sawConnectedBeforeExit && processIndicator.dataset.state === 'disconnected';
+  }, unexpectedExitDeadline);
   const processUnexpectedExitVisible = sawConnectedBeforeExit && processIndicator.dataset.state === 'disconnected'
     && !processStart.disabled && processStop.disabled;
   diagnostics.unexpectedExit = snapshot();
   processStart.click();
   const failureDeadline = Date.now() + 3000;
-  while (Date.now() < failureDeadline && !notification.textContent.includes('終了コード: 17')) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => notification.textContent.includes(messages.code + ': 17'), failureDeadline);
   const memoryFailureVisible = processIndicator.dataset.state === 'disconnected'
-    && !processStart.disabled && processStop.disabled && notification.textContent.includes('終了コード: 17')
-    && notification.textContent.includes('メモリが不足');
+    && !processStart.disabled && processStop.disabled && notification.textContent.includes(messages.code + ': 17')
+    && notification.textContent.includes(messages.memory);
   processStart.click();
   const dependencyDeadline = Date.now() + 3000;
-  while (Date.now() < dependencyDeadline && !notification.textContent.includes('終了コード: 3221225781')) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => notification.textContent.includes(messages.code + ': 3221225781'), dependencyDeadline);
   const processDependencyFailureVisible = processIndicator.dataset.state === 'disconnected'
-    && !processStart.disabled && processStop.disabled && notification.textContent.includes('必要なDLLが見つかりません')
-    && notification.textContent.includes('終了コード: 3221225781');
+    && !processStart.disabled && processStop.disabled && notification.textContent.includes(messages.dependency)
+    && notification.textContent.includes(messages.code + ': 3221225781');
   processStart.click();
   const timeoutDeadline = Date.now() + 3000;
-  while (Date.now() < timeoutDeadline && !notification.textContent.includes('待機時間を超えました')) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => notification.textContent.includes(messages.timeout), timeoutDeadline);
   const processTimeoutFailureVisible = processIndicator.dataset.state === 'disconnected'
-    && !processStart.disabled && processStop.disabled && notification.textContent.includes('待機時間を超えました');
+    && !processStart.disabled && processStop.disabled && notification.textContent.includes(messages.timeout);
   const crashFailuresVisible = [];
-  for (const [message, code] of [['メモリアクセス違反', 3221225477], ['不正なCPU命令', 3221225501]]) {
+  for (const [message, code] of [[messages.access, 3221225477], [messages.instruction, 3221225501]]) {
     processStart.click();
     const deadline = Date.now() + 3000;
-    while (Date.now() < deadline && !notification.textContent.includes('終了コード: ' + code)) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    await waitUntil(() => notification.textContent.includes(messages.code + ': ' + code), deadline);
     crashFailuresVisible.push(processIndicator.dataset.state === 'disconnected' && !processStart.disabled
       && processStop.disabled && notification.textContent.includes(message)
-      && notification.textContent.includes('終了コード: ' + code));
+      && notification.textContent.includes(messages.code + ': ' + code));
   }
   processStart.click();
   const signalDeadline = Date.now() + 3000;
-  while (Date.now() < signalDeadline && !notification.textContent.includes('SIGSEGV')) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => notification.textContent.includes('SIGSEGV'), signalDeadline);
   const signalFailureVisible = processIndicator.dataset.state === 'disconnected' && !processStart.disabled
     && processStop.disabled && notification.textContent.includes('SIGSEGV')
-    && notification.textContent.includes('標準出力と標準エラー出力あり');
+    && notification.textContent.includes(messages.output);
   processStart.click();
   const unknownDeadline = Date.now() + 3000;
-  while (Date.now() < unknownDeadline && !notification.textContent.includes('0xC1234567')) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => notification.textContent.includes('0xC1234567'), unknownDeadline);
   const unknownFailureVisible = processIndicator.dataset.state === 'disconnected' && !processStart.disabled
     && processStop.disabled && notification.textContent.includes('0xC1234567')
-    && notification.textContent.includes('原因を特定できませんでした')
-    && notification.textContent.includes('モデル読み込み');
+    && notification.textContent.includes(messages.unknown)
+    && notification.textContent.includes(messages.stage);
   const processStartupFailureVisible = memoryFailureVisible && processDependencyFailureVisible && processTimeoutFailureVisible
     && crashFailuresVisible.every(Boolean) && signalFailureVisible && unknownFailureVisible;
   diagnostics.final = snapshot();
@@ -119,12 +118,11 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
   return { processStartedVisible, processStoppedVisible, processStartupStopEnabled, processStartupStoppedVisible, processUnexpectedExitVisible, processStartupFailureVisible };
 }
 
-export async function inspectMissingModelSelection() {
+export async function inspectMissingModelSelection(waitForDom) {
   const transcriptionList = document.querySelector('#koboldcpp-transcription-model-list');
   const embeddingList = document.querySelector('#koboldcpp-embedding-model-list');
-  const until = Date.now() + 5000;
-  while ([transcriptionList, embeddingList].some(list => list.disabled || list.options.length < 2)
-      && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 25));
+  await waitForDom(() => [transcriptionList, embeddingList].every(list => !list.disabled && list.options.length >= 2),
+    { timeoutMs: 5000, events: ['input', 'change'] });
   const clearMissingModel = async (list, field, missing, statusId) => {
     const status = document.getElementById(statusId);
     const none = [...list.options].find(option => !option.disabled && option.value === '');
@@ -133,8 +131,7 @@ export async function inspectMissingModelSelection() {
         || list.selectedIndex === none.index) throw new Error('Cannot select none for ' + field);
     list.selectedIndex = none.index;
     list.dispatchEvent(new Event('change', { bubbles: true }));
-    const deadline = Date.now() + 5000;
-    while (list.disabled && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+    await waitForDom(() => !list.disabled, { timeoutMs: 5000, events: ['input', 'change'] });
     const after = await window.ataraxia.models.getSettings();
     if (list.disabled || list.value !== '' || list.selectedIndex < 0 || status.textContent.includes(missing)
         || after[field] !== '' || ['model_file', 'transcription_model_file', 'embedding_model_file']

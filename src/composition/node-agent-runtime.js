@@ -24,6 +24,8 @@ import { createModelParameterPresetApplication } from '../application/model-para
 import { createSessionModelParameterPresetApplication } from '../application/session-model-parameter-preset-application.js';
 import { createAgentProfileApplication } from '../application/agent-profile-application.js';
 import { createAgentProfileStore } from '../application/agent-profile-store.js';
+import { createStructuredStateApplication } from '../application/structured-state-application.js';
+import { createStructuredStateStore } from '../application/structured-state-store.js';
 import { validateCommandPolicy } from '../domain/command-policy.js';
 import { resolveInterfaceLocaleName } from '../domain/interface-language.js';
 import { createAgentWorkflowRuntime } from './agent-workflow-runtime.js';
@@ -49,6 +51,7 @@ import { createNodeBoundedRegexMatcher } from '../platform/node-bounded-regex-ma
 import { createNodeCommandRegexMatcher } from '../platform/node-command-regex-matcher.js';
 import { createNodeSessionExecutionLock } from '../platform/node-session-execution-lock.js';
 import { createNodeProjectMutationLock } from '../platform/node-project-mutation-lock.js';
+import { checkLocalWebModel, createLocalWebExecutionGuard } from '../application/local-web-execution-guard.js';
 
 async function readOrFallback(fileSystem, selectedPath, fallbackPath) {
   try { return await fileSystem.readJson(selectedPath); }
@@ -64,7 +67,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   applicationConfig, fileSystem, paths, logger, workflowLogger = logger, platform = process.platform,
   sendCompletion = createCompletionHttpAdapter(), tokenizeWithSdk, countTokens: countTokensAdapter,
   getMaxWorkflowRoles: getMaxWorkflowRolesAdapter, resolveCoreGenerationConfig,
-  now = () => new Date(), monotonicNow = () => performance.now(), createId = randomUUID } = {}) {
+  now = () => new Date(), monotonicNow = () => performance.now(), createId = randomUUID, restrictedLocalWeb = false } = {}) {
   if (typeof userDataRoot !== 'string' || !userDataRoot || typeof repositoryRoot !== 'string' || !repositoryRoot
       || typeof configurationPath !== 'string' || !configurationPath
       || !applicationConfig || typeof applicationConfig !== 'object' || Array.isArray(applicationConfig)
@@ -149,6 +152,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   for (const key of Object.keys(applicationConfig)) delete applicationConfig[key];
   Object.assign(applicationConfig, configMigration.configuration);
   const persistConfigurationMigration = async () => {
+    if (restrictedLocalWeb) return;
     if (!configMigration.needsPersist && !missingModelDirectories) return;
     await fileSystem.ensureDirectory(configurationRoot);
     await fileSystem.writeJsonAtomically(configurationPath, applicationConfig);
@@ -200,6 +204,12 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     sessionStore, modelParameterPresetApplication, validateParameters: validateModelRequestParameters,
   });
   const profileStore = createAgentProfileStore({ filePath: pathApi.join(userDataRoot, 'agent-profiles.json'), fileSystem });
+  const structuredStore = createStructuredStateStore({ filePath: pathApi.join(userDataRoot, 'structured-states.json'), fileSystem });
+  const structuredStateApplication = createStructuredStateApplication({
+    loadCatalog: () => structuredStore.load(), saveCatalog: (value) => structuredStore.save(value),
+    getSession: (...args) => sessionStore.getSessionStructuredState(...args),
+    mutateSession: (...args) => sessionStore.mutateSessionStructuredState(...args),
+  });
   const agentProfileApplication = createAgentProfileApplication({
     loadCatalog: () => profileStore.load(), saveCatalog: (catalog) => profileStore.save(catalog),
     getSessionSelection: (...args) => sessionStore.getAgentProfileSelection(...args),
@@ -213,9 +223,14 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     repositoryRoot, userDataRoot, pathApi, fileSystem, paths });
   const ownsSdkTokenizer = !tokenizeWithSdk;
   const sdkTokenizer = tokenizeWithSdk ?? createLmStudioSdkTokenizerAdapter({ pathApi });
-  const countTokens = countTokensAdapter ?? createLocalModelTokenCountAdapter({ tokenizeWithSdk: sdkTokenizer });
+  const countTokensPort = countTokensAdapter ?? createLocalModelTokenCountAdapter({ tokenizeWithSdk: sdkTokenizer });
+  const countTokens = restrictedLocalWeb ? (config, ...args) => {
+    checkLocalWebModel(config);
+    return countTokensPort(config, ...args);
+  } : countTokensPort;
   if (typeof countTokens !== 'function') throw new TypeError('Node agent runtime token counter must be a function.');
-  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion, countTokens, monotonicNow,
+  const executeRole = createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion: restrictedLocalWeb
+    ? (config, ...args) => { checkLocalWebModel(config); return sendCompletion(config, ...args); } : sendCompletion, countTokens, monotonicNow,
     resolveCoreGenerationConfig,
     onCoreParameterResolution: (details) => {
       try { Promise.resolve(workflowLogger.write('core-parameter-resolution', details)).catch(() => {}); } catch {}
@@ -239,6 +254,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
       await conversationReferenceBackground.stop({ projectName: name, sessionId: id });
     } });
   const getEmbeddingProfile = async () => {
+    if (restrictedLocalWeb) return null;
     const settings = modelSettingsApplication.getSettings();
     const profile = settings.connection_profiles.find((item) => item.id === settings.active_connection_profile_id);
     return profile?.embedding_model_id ? profile : null;
@@ -259,6 +275,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     resolveWorkspace: workspaceResolver, readFiles: workspaceChanges.readWorkspaceReferenceFiles,
     getSettings: async (name, id) => ({ ...harnessSettings.workspace, ...(await ragSettingsApplication.get(name, id)).effective }) });
   const workspaceExecution = createWorkspaceExecutionApplication({
+    monotonicNow,
     getReferenceSettings: async (name, id) => (await ragSettingsApplication.get(name, id)).effective,
     referenceIndex,
     workspaceMediaFilePort: createWorkspaceMediaFilePort({ paths,
@@ -279,17 +296,22 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     onReferenceExtractionFailures: (event) => logger.write('workspace-reference-extraction-failed', event),
     onReferenceEmbeddingFallback: (event) => logger.write('workspace-reference-embedding-fallback', event),
   });
+  const webGuard = restrictedLocalWeb ? createLocalWebExecutionGuard(workspaceExecution) : null;
   const workflowSettings = applicationConfig.workflow_settings;
   const getMaxWorkflowRoles = getMaxWorkflowRolesAdapter ?? (async () => applicationConfig.workflow_settings.max_workflow_roles);
   const workflowApplication = createAgentWorkflowRuntime({
+    resolveSystemPrompt,
     sessionTaskRoleDefinitions: createSessionTaskRoleDefinitions({ roleContracts, locale }),
     sessionExecutionStore, sessionStore, projectStore, conversationApplication, sessionModelParameterPresetApplication, agentProfileApplication,
+    structuredStateApplication,
     activeSessionRegistry, acquireSessionExecutionLock,
     validateModelParameters: validateModelRequestParameters, executeRole, maxWorkflowRoles: workflowSettings.max_workflow_roles,
     getMaxWorkflowRoles,
     createRequestId: () => randomBytes(16).toString('hex'), createWorkflowRunId: () => randomBytes(16).toString('hex'),
     hashText: hashUtf8Sha256,
-    now, monotonicNow, countTokens, commandSettings, workspaceExecution, logger, workflowLogger,
+    now, monotonicNow, countTokens, commandSettings, workspaceExecution: webGuard ? { ...workspaceExecution,
+      validateStageResult: webGuard.validateStageResult, commitStageResult: webGuard.commitStageResult,
+      getAllowedCommands: () => [] } : workspaceExecution, logger, workflowLogger,
   });
   const sessionRecoveryApplication = createSessionRecoveryManagementApplication({
     recoverRequestTransaction: (...args) => conversationStore.recoverRequestTransaction(...args),
@@ -309,6 +331,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   });
   const getCompletionConfig = () => modelSettingsApplication.getCompletionConfig();
   const conversationWorkflowApplication = createConversationWorkflowApplication({
+    applyStructuredState: (...args) => structuredStateApplication.applyWorkflow(...args),
     now: monotonicNow,
     conversationApplication,
     acquireSessionExecutionLock,
@@ -317,7 +340,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
         core_workflow_enabled: input.answerOnly ? false : applicationConfig.core_workflow_enabled !== false },
     }),
     canContinueReporter: workflowApplication.canContinueReporter,
-    captureBaseSnapshot: ({ projectName, sessionId, request, requestIndex }) => snapshotStore.saveTurnSnapshot({
+    captureBaseSnapshot: restrictedLocalWeb ? undefined : ({ projectName, sessionId, request, requestIndex }) => snapshotStore.saveTurnSnapshot({
       sessionPath: resolveSessionPath(projectName, sessionId), stage: 'base', queryBody: request, queryEntryIndex: requestIndex,
     }),
     hasBaseSnapshot: async ({ projectName, sessionId, requestIndex }) => Boolean(await snapshotStore.getTurnSnapshot({
@@ -326,7 +349,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     isAtBaseSnapshot: ({ projectName, sessionId, requestIndex }) => snapshotStore.isAtBaseSnapshot({
       sessionPath: resolveSessionPath(projectName, sessionId), queryEntryIndex: requestIndex,
     }),
-    captureCompletedSnapshot: ({ projectName, sessionId, requestIndex, responseCandidateId }) => snapshotStore.saveTurnSnapshot({
+    captureCompletedSnapshot: restrictedLocalWeb ? undefined : ({ projectName, sessionId, requestIndex, responseCandidateId }) => snapshotStore.saveTurnSnapshot({
       sessionPath: resolveSessionPath(projectName, sessionId), stage: 'completed', queryEntryIndex: requestIndex,
       responseCandidateId,
     }),

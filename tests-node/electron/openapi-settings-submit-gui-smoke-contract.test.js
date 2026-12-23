@@ -16,6 +16,11 @@ test('OpenAPI設定の可視smokeは実保存buttonを操作して最終status�
     && operation.includes('settingsRequiredFieldRejected')
     && operation.includes('statusBeforeEmptySubmit'),
   'required項目の空送信を実buttonから拒否し、保存statusを保持する状態も確認してください');
-  assert.ok(operation.includes("settingsStatus.textContent.includes('設定を保存しました')"),
+  const validation = operation.slice(operation.indexOf("setValue('#openapi-settings-json', '')"),
+    operation.indexOf("setValue('#openapi-settings-json', JSON.stringify"));
+  assert.match(validation, /addEventListener\('invalid'/u, 'ブラウザーの必須入力検証を観測してください');
+  assert.match(validation, /addEventListener\('submit'/u, '拒否時に送信が発生しないことを確認してください');
+  assert.doesNotMatch(validation, /setTimeout/u, '同期検証に固定待機を使わないでください');
+  assert.ok(operation.includes("settingsStatus.textContent === messages['OpenAPI設定を保存しました。']"),
     '操作後の利用者向け保存statusを確認してください');
 });

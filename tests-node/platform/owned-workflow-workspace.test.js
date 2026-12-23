@@ -13,6 +13,19 @@ test('再解析ポイントと不正な所有識別子を拒否する', async ()
   await assert.rejects(createOwnedWorkspace(await realpath(os.tmpdir()), '../outside'), { code: 'WORKSPACE_PATH_UNSAFE' });
 });
 
+test('所有マーカーの作成失敗は残存先を報告し未確認の領域を削除しない', async () => {
+  const root = await realpath(os.tmpdir());
+  const id = 'a'.repeat(32);
+  const expected = path.join(root, 'ataraxia-koboldcpp-workflow-' + id);
+  const calls = [];
+  await assert.rejects(createOwnedWorkspace(root, id, {
+    makeDirectory: async (target) => { calls.push(target); },
+    writeMarker: async () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); },
+  }), (error) => error.code === 'WORKSPACE_OWNER_CREATION_FAILED'
+    && error.message.includes(expected) && error.cause?.code === 'EACCES');
+  assert.deepEqual(calls, [expected]);
+});
+
 test('成功と失敗の後に所有確認済みの合成作業領域だけを削除する', async () => {
   const temporaryRoot = await realpath(os.tmpdir());
   for (const outcome of ['success', 'failure']) {
@@ -37,6 +50,32 @@ test('所有マーカーが異なる場合と別のルートを指定した場�
   } finally {
     await writeFile(workspace.ownerPath, `${workspace.ownerId}\n`);
     await removeOwnedWorkspace(workspace, true);
+  }
+});
+
+test('複数の合成領域が交互に操作されても別所有者の領域を削除しない', async () => {
+  const root = await realpath(os.tmpdir());
+  const first = await createOwnedWorkspace(root, randomUUID().replaceAll('-', ''));
+  let second;
+  try {
+    second = await createOwnedWorkspace(root, randomUUID().replaceAll('-', ''));
+    await writeFile(path.join(first.path, 'first.txt'), 'first', { flag: 'wx' });
+    await writeFile(path.join(second.path, 'second.txt'), 'second', { flag: 'wx' });
+    await assert.rejects(createOwnedWorkspace(root, first.ownerId), { code: 'EEXIST' });
+    await assert.rejects(removeOwnedWorkspace({ ...first, ownerId: second.ownerId }, true),
+      { code: 'WORKSPACE_PATH_UNSAFE' });
+    await assert.rejects(removeOwnedWorkspace({ ...first, ownerPath: second.ownerPath }, true),
+      { code: 'WORKSPACE_PATH_UNSAFE' });
+    assert.equal(await removeOwnedWorkspace(first, false), false);
+    assert.equal(await readFile(path.join(first.path, 'first.txt'), 'utf8'), 'first');
+    assert.equal(await removeOwnedWorkspace(first, true), true);
+    assert.equal(await readFile(path.join(second.path, 'second.txt'), 'utf8'), 'second');
+  } finally {
+    try {
+      if (await lstat(first.path).catch(() => null)) await removeOwnedWorkspace(first, true);
+    } finally {
+      if (second && await lstat(second.path).catch(() => null)) await removeOwnedWorkspace(second, true);
+    }
   }
 });
 

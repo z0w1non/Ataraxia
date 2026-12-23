@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { discoverModuleSources, findDependentTests, findUnboundedRuntimeImports } from '../tests-node/test-infrastructure/changed-module-dependencies.js';
@@ -10,6 +11,7 @@ import { readSystemCpuTimes, readResourceSnapshot, summarizeResourceObservation 
 import { systemBusyFraction } from '../tests-node/test-infrastructure/test-performance-observation.js';
 import { compareValidationFailureEvidence, summarizeMutationStageTimings } from './evaluate-validation-stages.js';
 import { rewriteRelativeModuleReferences } from './test-module-reference-rewrite.js';
+import { parseTestDetectionArguments } from './test-detection-arguments.js';
 
 const root = new URL('../', import.meta.url);
 const cases = [
@@ -63,6 +65,19 @@ const cases = [
       ['thumbnail-observer', 'if (version !== generation) return;', 'if (false) return;',
         '旧一覧の遅延サムネイルと監視通知は新しい一覧へ反映しない'],
     ] },
+  { module: 'src/electron/workflow-clarification-dialog.js', test: 'tests-node/electron/workflow-clarification-dialog.test.js',
+    optIn: true, mutations: [
+      ['clarification-required', 'if (empty) { empty.input.focus(); return; }',
+        'if (false && empty) { empty.input.focus(); return; }', '空回答では閉じず複数の質問への回答をそろえてから返す'],
+      ['clarification-layer', 'dialogLayer.append(dialog);', 'page.body.append(dialog);', '確認ダイアログは共有ダイアログ層に配置する'],
+    ] },
+  { module: 'scripts/ui-operation-contracts.js', test: 'tests-node/test-infrastructure/ui-operation-contracts.test.js',
+    optIn: true, expectFullFallback: true, mutations: [
+      ['ui-contract-duplicate', 'ids.has(item.id)', 'false',
+        'UI操作契約は参照欠落と重複を拒否し静的対応だけを報告する'],
+      ['ui-contract-missing-gate', '!smokeChecks.has(key)', 'false',
+        '操作契約の判定は実行時の拒否条件に接続されている必要がある'],
+    ] },
 ];
 
 const dataUrl = (value) => `data:text/javascript;base64,${Buffer.from(value).toString('base64')}`;
@@ -73,26 +88,8 @@ if (args.length === 1 && args[0] === '--list-mutations') {
     ({ id, module: item.module, opt_in: Boolean(item.optIn) })))) + '\n');
   process.exit(0);
 }
-let compare = false, compareGraph = false, selectedMutation, rounds = 1;
-for (let index = 0; index < args.length; index++) {
-  const flag = args[index];
-  if (flag === '--compare-stages' && !compare) compare = true;
-  else if (flag === '--compare-graph' && !compareGraph) compareGraph = true;
-  else if (flag === '--mutation' && selectedMutation === undefined) {
-    selectedMutation = args[++index];
-    if (!selectedMutation || selectedMutation.startsWith('--')) throw new TypeError('変異IDが必要です。');
-  }
-  else if (flag === '--rounds' && rounds === 1) {
-    const value = args[++index];
-    if (value !== '3') throw new TypeError('反復数には3を指定してください。');
-    rounds = 3;
-  } else throw new TypeError('評価引数が不正です。');
-}
-if ((!compare && (selectedMutation !== undefined || rounds !== 1 || compareGraph))
-    || (compareGraph && !selectedMutation)
-    || (selectedMutation !== undefined && !cases.some((item) => item.mutations.some(([id]) => id === selectedMutation)))) {
-  throw new TypeError('比較対象の変異が不正です。');
-}
+const { compare, compareGraph, selectedMutation, rounds } = parseTestDetectionArguments(args,
+  cases.flatMap((item) => item.mutations.map(([id]) => id)));
 
 const activeCases = cases.filter((item) => selectedMutation
   ? item.mutations.some(([id]) => id === selectedMutation) : !item.optIn)
@@ -153,14 +150,16 @@ function compareStages(item, mutation, round) {
   const [id, original, replacement, expectedFailure] = mutation;
   const target = new URL(item.module, root).href;
   // フックはこの評価用の子プロセスとその子だけに適用する。
+  const source = readFileSync(new URL(target), 'utf8');
+  const changed = source.replace(original, replacement);
+  if (source === changed) throw new Error('Mutation target missing');
+  const replacementUrl = dataUrl(rewriteRelativeModuleReferences(changed, target));
+  // 解決先だけを差し替え、CommonJSの読み込み方式には介入しない。
   const preload = dataUrl(`import { registerHooks } from 'node:module';
-    registerHooks({ load(url, context, nextLoad) {
-      const loaded = nextLoad(url, context);
-      if (url !== ${JSON.stringify(target)}) return loaded;
-      const source = Buffer.from(loaded.source).toString('utf8');
-      const changed = source.replace(${JSON.stringify(original)}, ${JSON.stringify(replacement)});
-      if (source === changed) throw new Error('Mutation target missing');
-      return { ...loaded, source: changed };
+    registerHooks({ resolve(specifier, context, nextResolve) {
+      const resolved = nextResolve(specifier, context);
+      return resolved.url === ${JSON.stringify(target)}
+        ? { url: ${JSON.stringify(replacementUrl)}, shortCircuit: true } : resolved;
     } });`);
   const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${preload}`.trim() };
   delete env.NODE_TEST_CONTEXT;
@@ -196,7 +195,8 @@ function compareStages(item, mutation, round) {
       && failures?.lines?.some((line) => line.includes(expectedFailure)) === true;
     const selectionValid = mode === 'full' || mode === 'graph' && Boolean(graph) || (typeof selection?.full_fallback === 'boolean'
       && selection.full_fallback === Boolean(item.expectFullFallback));
-    return { mode, elapsed_ms, ...resources, output_bytes: Buffer.byteLength(child.stdout ?? '') + Buffer.byteLength(child.stderr ?? ''),
+    return { mode, elapsed_ms, ...resources, diagnostics: read('NODE_SUITE_DIAGNOSTICS:')?.diagnostics ?? null,
+      output_bytes: Buffer.byteLength(child.stdout ?? '') + Buffer.byteLength(child.stderr ?? ''),
       detected, selection_valid: selectionValid, full_fallback: selection?.full_fallback ?? null,
       tests: result?.tests ?? null, failed: result?.fail ?? null,
       failure_lines: Array.isArray(failures?.lines) ? failures.lines.slice(0, 8) : null,

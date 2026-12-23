@@ -1,4 +1,5 @@
 export async function inspectModelPresetManagement() {
+  const { targetLocale } = await window.ataraxia.ui.getLocale();
   const status = document.querySelector('#model-settings-status');
   const waitForStatus = async (expected) => {
     const deadline = Date.now() + 5000;
@@ -49,7 +50,7 @@ export async function inspectModelPresetManagement() {
   presetSelect.value = alternativeBuiltin?.id ?? '';
   presetSelect.dispatchEvent(new Event('change', { bubbles: true }));
   presetApply.click();
-  await waitForStatus('共有プリセットを選択しました。次の生成から適用されます。');
+  await waitForStatus(targetLocale.gui_model_preset_applied);
   const afterApply = await window.ataraxia.models.getParameterPresets();
   const appliedPreset = afterApply.presets.find((preset) => preset.id === afterApply.active_preset_id);
   const appliedSettings = await window.ataraxia.models.getSettings();
@@ -59,30 +60,30 @@ export async function inspectModelPresetManagement() {
   editedAfterPreset.max_tokens = 768;
   setValue('#model-parameter-max_tokens', '768');
   save.click();
-  await waitForStatus('モデル設定を保存しました。次の生成から適用されます。');
+  await waitForStatus(targetLocale.gui_model_settings_saved);
   setValue('#model-parameter-preset-name', 'Synthetic parameter preset');
   presetCreate.click();
-  await waitForStatus('個人プリセットを保存して選択しました。');
-  const personalPresetCreated = status.textContent === '個人プリセットを保存して選択しました。'
+  await waitForStatus(targetLocale.gui_personal_preset_created);
+  const personalPresetCreated = status.textContent === targetLocale.gui_personal_preset_created
     && presetSelect.selectedOptions[0]?.textContent.includes('Synthetic parameter preset')
     && presetSave?.disabled === true;
   const presetTemperature = Number(document.querySelector('#model-parameter-temperature').value) === 0.84 ? 0.85 : 0.84;
   setValue('#model-parameter-temperature', String(presetTemperature));
   const personalPresetDirtyEnabled = !presetSave.disabled;
   presetSave.click();
-  await waitForStatus('個人プリセットを更新しました。');
+  await waitForStatus(targetLocale.gui_personal_preset_updated);
   const personalPresetSaved = personalPresetDirtyEnabled && presetSave.disabled
-    && status.textContent === '個人プリセットを更新しました。'
+    && status.textContent === targetLocale.gui_personal_preset_updated
     && (await window.ataraxia.models.getParameterPresets()).presets
       .some((preset) => preset.id === presetSelect.value && preset.request_parameters.temperature === presetTemperature);
   setValue('#model-parameter-preset-name', 'Synthetic parameter preset renamed');
   presetRename.click();
-  await waitForStatus('個人プリセット名を変更しました。');
-  const personalPresetRenamed = status.textContent === '個人プリセット名を変更しました。'
+  await waitForStatus(targetLocale.gui_personal_preset_renamed);
+  const personalPresetRenamed = status.textContent === targetLocale.gui_personal_preset_renamed
     && presetSelect.selectedOptions[0]?.textContent.includes('Synthetic parameter preset renamed');
   setValue('#model-parameter-preset-name', 'Temporary preset');
   presetCreate.click();
-  await waitForStatus('個人プリセットを保存して選択しました。');
+  await waitForStatus(targetLocale.gui_personal_preset_created);
   presetDelete.click();
   const presetDeleteDialogOpened = presetDeleteDialog.open
     && presetDeleteMessage.textContent.includes('Temporary preset');
@@ -93,9 +94,9 @@ export async function inspectModelPresetManagement() {
     && (await window.ataraxia.models.getParameterPresets()).presets.some((preset) => preset.name === 'Temporary preset');
   presetDelete.click();
   presetDeleteConfirm.click();
-  await waitForStatus('個人プリセットを削除しました。');
+  await waitForStatus(targetLocale.gui_personal_preset_deleted);
   const afterPresetDelete = await window.ataraxia.models.getParameterPresets();
-  const presetDeleted = status.textContent === '個人プリセットを削除しました。'
+  const presetDeleted = status.textContent === targetLocale.gui_personal_preset_deleted
     && !afterPresetDelete.presets.some((preset) => preset.name === 'Temporary preset')
     && afterPresetDelete.active_preset_id !== ''
     && afterPresetDelete.presets.some((preset) => preset.id === afterPresetDelete.active_preset_id && preset.origin === 'builtin');
@@ -116,7 +117,7 @@ export async function inspectModelPresetManagement() {
   presetSelect.value = renamedPreset?.id ?? '';
   presetSelect.dispatchEvent(new Event('change', { bubbles: true }));
   presetApply.click();
-  await waitForStatus('共有プリセットを選択しました。次の生成から適用されます。');
+  await waitForStatus(targetLocale.gui_model_preset_applied);
   const presetDeleteFallbackApplied = Boolean(renamedPreset)
     && (await window.ataraxia.models.getParameterPresets()).active_preset_id === renamedPreset.id;
 
@@ -132,7 +133,7 @@ export async function inspectModelPresetManagement() {
     presetDeleteFocusReturned, presetDeleteFallbackApplied };
 }
 
-export async function inspectModelPresetImport() {
+export async function inspectModelPresetImport(messages) {
   const find = (id) => document.getElementById(id);
   const button = find('model-parameter-preset-import');
   const dialog = find('model-parameter-preset-import-dialog');
@@ -170,7 +171,7 @@ export async function inspectModelPresetImport() {
   review.value = JSON.stringify(reviewed, null, 2);
   review.dispatchEvent(new Event('input', { bubbles: true }));
   confirm.click();
-  await waitFor(() => status.textContent.includes('モデルプリセット 1 件を取り込みました。'), 'save');
+  await waitFor(() => status.textContent === messages['モデルプリセット {0} 件を取り込みました。選択中のプリセットと生成設定は変更していません。'].replace('{0}', '1'), 'save');
   const after = await window.ataraxia.models.getParameterPresets();
   const settingsAfter = await window.ataraxia.models.getSettings();
   const personalPresetImported = after.active_preset_id === before.active_preset_id

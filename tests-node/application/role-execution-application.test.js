@@ -24,8 +24,21 @@ import { createPromptInspectionCapture, formatPromptInspection } from '../../src
 import { createVerifierOutputSchema } from '../../src/domain/verifier-output-schema.js';
 import { createExecutorOutputSchema } from '../../src/domain/executor-output-schema.js';
 import { getRequiredArtifactContract, normalizeRequiredArtifactChanges } from '../../src/domain/workspace-artifact-contract.js';
+import { resolveWorkspaceCitations } from '../../src/domain/workspace-reference-citations.js';
 
 const roleContracts = JSON.parse((await readConfigurationSection('role_contracts')).replace(/^\uFEFF/u, ''));
+
+test('Reporterへ圧縮要約と実行側の出典分類を渡す', async () => {
+  const summary = { compressed_context: '合成要約', evidence_provenance: [{ kind: 'external_reference', source: 'a'.repeat(64) }] };
+  let request;
+  const stop = new Error('synthetic transport stop');
+  const execute = createRoleExecutionApplication(dependencies(async (_config, value) => { request = value; throw stop; }));
+  const reporter = role({ id: 'reporter', input_schema: roleContracts.schemas.agent_reporter_input,
+    output_schema: roleContracts.schemas.agent_reporter_output });
+  await assert.rejects(execute({ role: reporter, input: { goal: '合成依頼', constraints: [], phase: 'Report',
+    latest_stage: 'Research', results: {}, context_summary: summary }, config: {} }), stop);
+  assert.deepEqual(JSON.parse(request.messages.find((entry) => entry.role === 'user').content).context_summary, summary);
+});
 
 test('ストリーミングの不正な接頭辞を再試行し有効な回答だけを確定する', async () => {
   const definition = role({ id: 'reporter' });
@@ -71,10 +84,39 @@ test('Verifierには実ファイルとの照合が可能な引用形式を案内
   const inputSchema = role().input_schema;
   const verifier = role({ id: 'verifier', input_schema: { ...inputSchema,
     properties: { ...inputSchema.properties, workspace_files: { type: 'array', items: { type: 'object' } } } } });
-  await assert.rejects(execute({ role: verifier, input: { goal: 'Check the file',
+  await assert.rejects(execute({ role: verifier, input: { goal: 'Check the file and provide an exact quote',
     workspace_files: [{ path: 'brief.md', content: 'Confirmed', content_available: true }] }, phase: 'Verify', config: {} }), stop);
   assert.match(request.messages[0].content, /\[\[artifact-quote\]\]/u);
-  assert.match(request.messages[0].content, /exact.*file/iu);
+  assert.match(request.messages[0].content, /exact text copied from that workspace file/u);
+  assert.match(request.messages[0].content, /Never label command output or phase data as a file/u);
+});
+
+test('Verifierは通常の確認でコマンド記録をファイル引用に変換しない', async () => {
+  let request;
+  const stop = new Error('synthetic transport stop');
+  const execute = createRoleExecutionApplication(dependencies(async (_config, value) => { request = value; throw stop; }));
+  const base = role();
+  const verifier = role({ id: 'verifier', input_schema: { ...base.input_schema, properties: {
+    ...base.input_schema.properties, workspace_files: { type: 'array', items: { type: 'object' } },
+  } } });
+  await assert.rejects(execute({ role: verifier, input: { goal: 'Check the file and test result',
+    workspace_files: [{ path: 'brief.md', content: 'Confirmed', content_available: true }] }, config: {} }), stop);
+  assert.match(request.messages[0].content, /Do not emit artifact-quote markers/u);
+  assert.match(request.messages[0].content, /recorded command and its result/u);
+});
+
+test('Verifierは存在しない段階データの引用を再試行で除く', async () => {
+  const requests = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    return { choices: [{ message: { content: JSON.stringify({ result: '確認', role_text: '確認しました。' }) } }] };
+  }));
+  const result = await execute({ role: role({ id: 'verifier' }), input: { goal: '確認' }, config: { json_retry_limit: 1 },
+    validateResult: () => {
+      if (requests.length === 1) throw Object.assign(new Error('引用不一致'), { code: 'ARTIFACT_QUOTE_MISMATCH' });
+    } });
+  assert.equal(result.result, '確認');
+  assert.match(JSON.stringify(requests[1].messages), /Remove artifact-quote markers for command output/u);
 });
 
 function valueForSchema(schema) {
@@ -145,6 +187,35 @@ function dependencies(sendCompletion, options = {}) {
     ...options,
   };
 }
+
+test('入力容量の観測は既存の計測を使い本文を含めない', async () => {
+  const usage = [];
+  let counts = 0;
+  const stop = new Error('synthetic stop');
+  const execute = createRoleExecutionApplication(dependencies(async () => { throw stop; }, {
+    countTokens: async () => { counts++; return 12; },
+  }));
+  await assert.rejects(execute({ role: role(), input: { goal: 'PRIVATE' },
+    config: { override: { context_size: 4096, max_tokens: 512 } },
+    onContextUsage: (value) => usage.push(value) }), (error) => error === stop);
+  assert.equal(counts, 1);
+  assert.deepEqual(usage, [{ status: 'measured', context_size: 4096, prompt_tokens: 12,
+    response_tokens: 512, compressed: false, media_count: 0, media_bytes: 0 }]);
+  assert.doesNotMatch(JSON.stringify(usage), /PRIVATE/u);
+});
+
+test('入力容量の計測失敗と未設定を実測ゼロとして扱わない', async () => {
+  const usage = [];
+  const failure = new Error('count failed');
+  const execute = createRoleExecutionApplication(dependencies(async () => { throw Error('transport'); }, {
+    countTokens: async () => { throw failure; },
+  }));
+  await assert.rejects(execute({ role: role(), input: { goal: 'x' },
+    config: { override: { context_size: 4096, max_tokens: 512 } },
+    onContextUsage: (value) => usage.push(value) }), (error) => error === failure);
+  assert.equal(usage[0].status, 'unavailable');
+  assert.equal(usage[0].prompt_tokens, null);
+});
 
 test('Coreだけが専用の生成設定を使い保存済み設定を変更しない', async () => {
   const sent = [];
@@ -979,6 +1050,23 @@ test('prompt inspection matches the final HTTP bodies on each completion and tok
   for (const event of [...completions, ...tokenizers]) assert.ok(displayed.includes(JSON.stringify(event, null, 2)));
 });
 
+test('Reporterは出典のない参照を除く指示で再試行する', async () => {
+  const requests = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    requests.push(request);
+    const response_text = requests.length === 1 ? '説明 [ref:invalid]' : '根拠を限定した説明です。';
+    return { choices: [{ message: { content: JSON.stringify({ result: '結果', role_text: '報告', response_text }) } }] };
+  }));
+  const reporter = role({ id: 'reporter', output_schema: { type: 'object', required: ['result', 'role_text', 'response_text'],
+    properties: { result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' } } } });
+  const result = await execute({ role: reporter, input: { goal: '説明' }, config: { json_retry_limit: 1 },
+    validateResult: (candidate) => ({ normalizedResult: { ...candidate,
+      response_text: resolveWorkspaceCitations(candidate.response_text, []) } }) });
+  assert.equal(requests.length, 2);
+  assert.equal(result.response_text, '根拠を限定した説明です。');
+  assert.match(JSON.stringify(requests[1].messages), /Remove unsupported reference markers/u);
+});
+
 test('Reporterは検証済み数値を省いた回答を再試行する', async () => {
   const requests = [], events = [];
   const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
@@ -1563,15 +1651,17 @@ test('出力切断時だけ再試行の応答枠を増やしコンテキスト�
 
 test('初回でも整形空白で予算を超える入力を内容を保って圧縮する', async () => {
   let sent;
+  const usage = [];
   const execute = createRoleExecutionApplication({ ...dependencies(async (_config, request) => {
     sent = request;
     return { choices: [{ message: { content: '{"result":"ok","role_text":"確認しました"}' } }] };
   }), countTokens: async (_config, messages) => messages.at(-1).content.includes('\n  ') ? 7000 : 4000 });
-  await execute({ role: role(), input: { goal: '重要な内容' }, config: {
+  await execute({ role: role(), input: { goal: '重要な内容' }, onContextUsage: (value) => usage.push(value), config: {
     override: { context_size: 8192, max_tokens: 2048 },
   } });
   assert.equal(JSON.parse(sent.messages.at(-1).content).goal, '重要な内容');
   assert.doesNotMatch(sent.messages.at(-1).content, /\n  /u);
+  assert.equal(usage[0].compressed, true);
 });
 
 test('長さ制限以外の再試行とセキュリティ監査の応答枠は増やさない', async () => {

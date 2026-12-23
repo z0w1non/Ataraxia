@@ -3,9 +3,16 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createLocaleTextTranslator, createLocalizedTemplateTag, localizeStaticDocument, formatUiTranslation } from '../../src/electron/ui-localization.js';
+import { createLocaleTextTranslator, createLocalizedTemplateTag, localizeStaticDocument, formatUiTranslation, resolveUiLiteralTranslations } from '../../src/electron/ui-localization.js';
 import { conversationExportTranslations } from '../../src/electron/gui-smoke-conversation-export.js';
 import { conversationCheckTranslations } from '../../src/electron/gui-smoke-conversation-checks.js';
+
+test('GUI検査の表示文言は言語辞書を参照し欠落時は拒否する', () => {
+  assert.deepEqual(resolveUiLiteralTranslations('ja', {}, ['保存']), { 保存: '保存' });
+  assert.deepEqual(resolveUiLiteralTranslations('en', { 保存: 'Saved' }, ['保存']), { 保存: 'Saved' });
+  assert.throws(() => resolveUiLiteralTranslations('en', {}, ['保存']));
+  assert.throws(() => resolveUiLiteralTranslations('unknown', {}, ['保存']));
+});
 
 test('画面の翻訳呼び出しは英語辞書で解決でき、書式引数を維持する', async () => {
   const read = (file) => readFile(new URL('../../' + file, import.meta.url), 'utf8');
@@ -34,6 +41,73 @@ test('翻訳キーの書式引数を検証して表示する', () => {
   assert.equal(formatUiTranslation({ saved: '{1} / {0} / {1}' }, 'saved', 'A', 'B'), 'B / A / B');
   assert.throws(() => formatUiTranslation({}, 'saved'), /Missing UI translation/u);
   assert.throws(() => formatUiTranslation({ saved: '{1}' }, 'saved', 'A'), /Missing UI argument/u);
+});
+
+test('プロジェクトとセッションの操作通知は画面とGUI検査で翻訳キーを共有する', async () => {
+  const read = (file) => readFile(new URL('../../' + file, import.meta.url), 'utf8');
+  const dictionaries = await Promise.all(['ja', 'en'].map(async (language) =>
+    JSON.parse((await read('locales/' + language + '.json')).replace(/^\uFEFF/u, ''))));
+  const [ui, smoke] = await Promise.all([read('src/electron/project-ui.js'), read('src/electron/main.js')]);
+  const keys = ['gui_project_rename_completed', 'gui_session_create_completed', 'gui_prompt_component_import_saved',
+    'gui_prompt_import_cancelled', 'gui_msty_import_cancelled', 'gui_msty_import_saved',
+    'gui_workspace_file_opened', 'gui_workspace_file_revealed'];
+  for (const key of keys) {
+    assert.ok(ui.includes(key) && smoke.includes(key), key);
+    const placeholders = dictionaries.map((dictionary) => {
+      assert.ok(formatUiTranslation(dictionary, key, 'A', 'B', 'C'));
+      return [...dictionary[key].matchAll(/\{\d+\}/gu)].map(([value]) => value).sort();
+    });
+    assert.deepEqual(placeholders[0], placeholders[1], key);
+  }
+});
+
+test('セッション承認保存の画面とGUI検査は同じ翻訳キーを使用する', async () => {
+  const read = (file) => readFile(new URL('../../' + file, import.meta.url), 'utf8');
+  const key = 'gui_session_command_approvals_saved';
+  for (const language of ['ja', 'en']) {
+    const dictionary = JSON.parse((await read(`locales/${language}.json`)).replace(/^\uFEFF/u, ''));
+    assert.ok(formatUiTranslation(dictionary, key));
+  }
+  assert.match(await read('src/electron/project-ui.js'), /formatUiTranslation\(localeData\.targetLocale, 'gui_session_command_approvals_saved'\)/u);
+  assert.match(await read('src/electron/main.js'), /targetLocale\.gui_session_command_approvals_saved/u);
+});
+
+test('復帰点の確認操作とGUI検査は翻訳キーと復元名を共有する', async () => {
+  const read = (file) => readFile(new URL('../../' + file, import.meta.url), 'utf8');
+  const keys = ['gui_restore_this_checkpoint', 'gui_delete_this_checkpoint', 'gui_checkpoint_restored'];
+  for (const language of ['ja', 'en']) {
+    const dictionary = JSON.parse((await read(`locales/${language}.json`)).replace(/^\uFEFF/u, ''));
+    assert.ok(formatUiTranslation(dictionary, keys[0]));
+    assert.ok(formatUiTranslation(dictionary, keys[1]));
+    assert.ok(formatUiTranslation(dictionary, keys[2], 'Synthetic checkpoint').includes('Synthetic checkpoint'));
+  }
+  const [ui, smoke] = await Promise.all([read('src/electron/project-ui.js'), read('src/electron/gui-smoke-session-snapshot.js')]);
+  for (const key of keys) { assert.ok(ui.includes(key)); assert.ok(smoke.includes(key)); }
+});
+
+test('モデル設定とプリセットのGUI検査は画面と同じ翻訳キーを使用する', async () => {
+  const read = (file) => readFile(new URL('../../' + file, import.meta.url), 'utf8');
+  const keys = ['gui_model_preset_applied', 'gui_model_settings_saved', 'gui_personal_preset_created',
+    'gui_personal_preset_updated', 'gui_personal_preset_renamed', 'gui_personal_preset_deleted',
+    'gui_connection_profile_added_you_can_enable_it_from_the_selection_list', 'gui_connection_profile_saved'];
+  const [ui, presets, profiles] = await Promise.all([read('src/electron/project-ui.js'),
+    read('src/electron/gui-smoke-model-presets.js'), read('src/electron/gui-smoke-model-profiles.js')]);
+  for (const language of ['ja', 'en']) {
+    const dictionary = JSON.parse((await read(`locales/${language}.json`)).replace(/^\uFEFF/u, ''));
+    for (const key of keys) assert.ok(formatUiTranslation(dictionary, key));
+  }
+  for (const key of keys) { assert.ok(ui.includes(key)); assert.ok((presets + profiles).includes(key)); }
+});
+
+test('関連会話検索の件数通知は翻訳キーと件数を画面・GUI検査で共有する', async () => {
+  const read = (file) => readFile(new URL('../../' + file, import.meta.url), 'utf8');
+  const key = 'gui_related_conversation_results';
+  for (const language of ['ja', 'en']) {
+    const dictionary = JSON.parse((await read(`locales/${language}.json`)).replace(/^\uFEFF/u, ''));
+    assert.ok(formatUiTranslation(dictionary, key, 2).includes('2'));
+  }
+  assert.ok((await read('src/electron/project-ui.js')).includes(key));
+  assert.ok((await read('src/electron/gui-smoke-related-conversation.js')).includes(key));
 });
 
 test('会話の書き出し検査は両言語の実キーと書式引数を使用する', async () => {
@@ -196,7 +270,7 @@ test('設定タブは同じ日本語を持つ別のキーに影響されず、�
     querySelectorAll: (selector) => selector === '[data-i18n]' ? tabs : [] };
   localizeStaticDocument(document, 'en', ja, en);
   assert.deepEqual(tabs.map(({ id, textContent }) => [id, textContent]), [
-    ['display', 'Display settings'], ['background', 'Background images'], ['roleplay', 'Roleplay'], ['application', 'Application'], ['model-connection', 'Model connection'],
+    ['display', 'Display settings'], ['background', 'Background images'], ['roleplay', 'Roleplay'], ['structured-state', 'Structured state'], ['application', 'Application'], ['model-connection', 'Model connection'],
     ['generation', 'Generation settings'], ['mcp', 'MCP server integration'],
     ['command-policy', 'Global command permissions'], ['openapi', 'OpenAPI integration'], ['web-search', 'Web search settings'],
   ]);
@@ -362,9 +436,9 @@ test('Session flagの操作名と保存結果を状態ごとに選択localeで�
   const statuses = ['セッションを固定しました。', 'セッションの固定を解除しました。',
     'セッションを未読にしました。', 'セッションを既読にしました。', 'セッションをアーカイブしました。', 'セッションを復元しました。'];
   for (const value of [...labels, ...statuses]) assert.notEqual(translate(value), value, `Session flag UI translation is missing: ${value}`);
-  assert.match(source, /\['pinned',[^\n]*translate\(session\.pinned \? '固定を解除' : 'セッションを固定'\)\]/u);
-  assert.match(source, /flag === 'pinned' \? \(value \? translate\('セッションを固定しました。'\) : translate\('セッションの固定を解除しました。'\)\)/u);
-  assert.match(source, /value \? translate\('セッションを未読にしました。'\) : translate\('セッションを既読にしました。'\)/u);
+  assert.match(source, /\['pinned', !session\.pinned, session\.pinned \? '固定を解除' : 'セッションを固定'\]/u);
+  assert.match(source, /flag === 'pinned' \? translate\(value \? 'セッションを固定しました。' : 'セッションの固定を解除しました。'\)/u);
+  assert.match(source, /translate\(value \? 'セッションを未読にしました。' : 'セッションを既読にしました。'\)/u);
 });
 
 test('会話ファイル保存の成功・取消・失敗を選択localeで通知する', async () => {
@@ -417,7 +491,7 @@ test('Rendererの製品UI文字列は辞書で英語化し、外部データ出�
   const fallback = parseJson(fallbackSource);
   const translate = createLocaleTextTranslator(parseJson(jaSource), parseJson(enSource), fallback);
   for (const [name, source] of [['Project', projectSource], ['MCP', mcpSource], ['OpenAPI', openApiSource]]) {
-    if (name !== 'Project') assert.match(source, /initialize\w+\(document, bridge, translate = \(value\) => value\)/u, `${name} accepts a UI translator`);
+    if (name !== 'Project') assert.match(source, /initialize\w+\(document, bridge, translate = \(value\) => value, reactRuntime\)/u, `${name} accepts a UI translator`);
     for (const line of source.split(/\r?\n/u).filter((item) => /(?:Status|status)\.textContent\s*=/.test(item))) {
       if (/['"][ぁ-んァ-ン一-龯]/u.test(line)) {
         assert.match(line, /translate\(/u, `${name} product status literals must be translated: ${line.trim()}`);
@@ -454,7 +528,7 @@ test('Rendererの製品UI文字列は辞書で英語化し、外部データ出�
     'JSONを修復しました。修復前のファイルはバックアップとして保存されています。', '設定済み（一覧に未検出）: {0}', '{0}モデルを選択しています。']) {
     assert.notEqual(translate(literal), literal, `Primary conversation UI translation is missing for: ${literal}`);
   }
-  assert.match(projectSource, /jsonRepair\.onCompleted\([\s\S]{0,350}document\.querySelector\('#json-repair-status'\)\.textContent\s*=\s*translate\('JSONを修復しました。修復前のファイルはバックアップとして保存されています。'\)/u);
+  assert.match(projectSource, /jsonRepair\.onCompleted\([\s\S]{0,350}document\.querySelector\('#json-repair-status'\)\.textContent\s*=\s*formatUiTranslation\(localeData\.targetLocale, 'gui_json_repair_success'\)/u);
   assert.doesNotMatch(projectSource.match(/jsonRepair\.onCompleted\([\s\S]{0,450}?\n\}\);/u)?.[0] ?? '', /result\.backup_path/u,
     'Repair completion status should not expose a full local filesystem path.');
   for (const literal of ['{0}件の参考文書を選択しました。', '起動中（PID {0}）', '選択中: {0}', 'タグ: {0}',

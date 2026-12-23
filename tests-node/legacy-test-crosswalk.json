@@ -5271,8 +5271,8 @@
       "audit_state": "covered",
       "test_refs": [
         {
-          "path": "tests-node/electron/expanded-composer.test.js",
-          "title": "composer grows with content within bounds and the GUI smoke verifies growth and shrinkage"
+          "path": "tests-node/electron/gui-smoke-bound-operations.test.js",
+          "title": "Composerの表示寸法検査は自動サイズ・最小最大寸法・縦スクロールの退行を検出する"
         }
       ],
       "smoke_refs": [
@@ -6986,7 +6986,7 @@
         },
         {
           "path": "tests-node/electron/session-branch-map-renderer.test.js",
-          "title": "分岐マップの親は選択と独立して子だけを折りたたみ、再展開できる"
+          "title": "分岐マップは親子関係と現在の選択、独立した開閉操作を表示する"
         },
         {
           "path": "tests-node/electron/mcp-server-selection-status-race.test.js",
@@ -7031,7 +7031,7 @@
         },
         {
           "path": "tests-node/electron/ui-control-catalog.test.js",
-          "title": "動的に作るHTML操作要素は共有コントロール生成Adapterを経由する"
+          "title": "動的な操作はReact描画とネイティブダイアログの境界を使う"
         },
         {
           "path": "tests-node/platform/node-runtime-legacy-boundary.test.js",

@@ -2,6 +2,62 @@ import { equalRowHoverRectangles } from './gui-smoke-row-hover.js';
 
 const requiredViews = ['projects', 'conversation', 'settings', 'dialogs', 'menus'];
 
+// 信頼された監査条件をレンダラー内で待ち、状態確認ごとのIPCを省く。
+export function createHoverStateWaitSource(expression, timeoutMs = 5000) {
+  if (typeof expression !== 'string' || !expression.trim() || expression.length > 4096
+      || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
+    throw new TypeError('ホバー状態の待機条件または期限が不正です。');
+  }
+  return `new Promise((resolve, reject) => {
+    const predicate = () => (${expression});
+    let frame;
+    const cleanup = () => { clearTimeout(timer); if (frame !== undefined) cancelAnimationFrame(frame); };
+    const timer = setTimeout(() => { cleanup(); reject(new Error('Hover audit view did not open.')); }, ${timeoutMs});
+    const check = () => {
+      try {
+        if (predicate()) { cleanup(); resolve(true); }
+        else frame = requestAnimationFrame(check);
+      } catch (error) { cleanup(); reject(error); }
+    };
+    check();
+  })`;
+}
+
+// CDPの文書順とレンダラー側の対象順を照合してから識別子を使用する。
+export function mapHoverDebuggerNodes(indices, nodeIds) {
+  if (!Array.isArray(indices) || !Array.isArray(nodeIds) || indices.length !== nodeIds.length
+      || indices.some((index) => !Number.isSafeInteger(index) || index < 0)
+      || nodeIds.some((id) => !Number.isSafeInteger(id) || id < 1)
+      || new Set(indices).size !== indices.length || new Set(nodeIds).size !== nodeIds.length) {
+    throw new TypeError('ホバー監査の文書識別子が不正です。');
+  }
+  return new Map(indices.map((index, position) => [index, nodeIds[position]]));
+}
+
+// 全件観測から再利用候補の検出差を評価する。実際の監査は省略しない。
+export function assessRepeatedHoverObservations(observations) {
+  if (!Array.isArray(observations)) throw new TypeError('ホバー観測が不正です。');
+  const seen = new Map();
+  let selected = 0, repeated = 0, mismatched = 0;
+  for (const observation of observations) {
+    if (!Number.isSafeInteger(observation?.identity) || observation.identity < 0
+        || typeof observation.signature !== 'string' || !observation.signature
+        || typeof observation.changed !== 'boolean'
+        || (observation.exception !== undefined && typeof observation.exception !== 'boolean')) {
+      throw new TypeError('ホバー観測が不正です。');
+    }
+    const key = JSON.stringify([observation.identity, observation.signature]);
+    if (!observation.exception && seen.has(key)) {
+      repeated++;
+      if (seen.get(key) !== observation.changed) mismatched++;
+    } else {
+      selected++;
+      if (!observation.exception) seen.set(key, observation.changed);
+    }
+  }
+  return { total: observations.length, selected, repeated, mismatched };
+}
+
 // 同じ構造の先頭を代表とし、明示された例外は必ず個別に残す。
 export function selectHoverRepresentatives(targets) {
   if (!Array.isArray(targets)) throw new TypeError('ホバー対象が不正です。');
@@ -183,17 +239,13 @@ async function inspectView(webContents, selector, { waitForFrames = false, repre
         if (!identity.ids.has(control)) identity.ids.set(control, identity.next++);
         return identity.ids.get(control);
       }) : [];
-      return { chains, identities, descriptors };
+      const nodeOrder = [...nodes].sort((a, b) => a === b ? 0 :
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1).map((node) => nodes.indexOf(node));
+      return { chains, identities, descriptors, nodeOrder };
     })()`);
-    const { root } = await send('DOM.getDocument', { depth: -1 });
-    const byIndex = new Map();
-    const visit = (node) => {
-      const attributes = node.attributes ?? [];
-      const index = attributes.indexOf('data-ataraxia-hover-audit');
-      if (index >= 0) byIndex.set(Number(attributes[index + 1]), node.nodeId);
-      for (const child of node.children ?? []) visit(child);
-    };
-    visit(root);
+    const { root } = await send('DOM.getDocument', { depth: 0 });
+    const { nodeIds } = await send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[data-ataraxia-hover-audit]' });
+    const byIndex = mapHoverDebuggerNodes(targets.nodeOrder, nodeIds);
     const baseline = await evaluate('window.__ataraxiaSharedHoverAudit.baseline');
     const representatives = selectHoverRepresentatives(targets.descriptors);
     const selected = new Set(representatives);
@@ -267,7 +319,11 @@ async function inspectView(webContents, selector, { waitForFrames = false, repre
     })()`);
     const rectanglesRestored = equalRowHoverRectangles(restored.baseline, restored.rectangles);
     const comparison = compareHoverRepresentativeDetection(representatives, changed);
-    return { measured: representativeOnly ? representatives.length : targets.chains.length, identities: targets.identities, changed, focusUnchanged: restored.focusUnchanged, rectanglesRestored,
+    const changedIndices = new Set(changed.map(({ controlIndex }) => controlIndex));
+    const observations = representativeOnly ? [] : targets.identities.map((identity, index) => ({ identity,
+      signature: targets.descriptors[index].signature, exception: targets.descriptors[index].exception,
+      changed: changedIndices.has(targets.descriptors[index].nodeIndex) }));
+    return { measured: representativeOnly ? representatives.length : targets.chains.length, identities: targets.identities, observations, changed, focusUnchanged: restored.focusUnchanged, rectanglesRestored,
       representative: { selected: representatives.length, matched: comparison.matched, missed: comparison.missed.length },
       timing: { total_ms: Math.round(performance.now() - started), renderer_ms: Math.round(rendererMs),
         debugger_ms: Math.round(debuggerMs), observation_ms: Math.round(observationMs) },
@@ -321,6 +377,24 @@ async function verifyHoverObservationOnSyntheticControls(webContents) {
     document.body.append(root);
   })()`);
     created = true;
+    // 同一要素でも外部のCSS変更で検出結果が変わる場合を確認する。
+    await evaluate(`(() => {
+      if (window.__ataraxiaHoverIdentities) throw new Error('Hover identity audit already active.');
+      window.__ataraxiaHoverIdentities = { ids: new WeakMap(), next: 0 };
+    })()`);
+    try {
+      const selector = '#ataraxia-hover-probe .unchanged';
+      const baseline = await inspectView(webContents, selector);
+      const mutation = await webContents.insertCSS('#ataraxia-hover-probe .unchanged button:hover{width:120px!important;}');
+      try {
+        const changed = await inspectView(webContents, selector);
+        const comparison = assessRepeatedHoverObservations([...baseline.observations, ...changed.observations]);
+        if (!baseline.restored || !changed.restored || baseline.changed.length !== 0 || changed.changed.length !== 1
+          || comparison.total !== 2 || comparison.repeated !== 1 || comparison.mismatched !== 1) {
+          throw new Error('Hover reuse mutation comparison failed: ' + JSON.stringify(comparison));
+        }
+      } finally { await webContents.removeInsertedCSS(mutation); }
+    } finally { await evaluate('delete window.__ataraxiaHoverIdentities'); }
     for (const [kind, expected] of [['static', 1], ['animated', 1], ['unchanged', 0]]) {
       const selector = '#ataraxia-hover-probe .' + kind;
       const direct = await inspectView(webContents, selector);
@@ -367,14 +441,7 @@ export async function inspectSharedHoverLayouts(webContents) {
   })()`, true);
   try {
   const click = (selector) => webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)})?.click()`, true);
-  const waitFor = async (expression) => {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      if (await webContents.executeJavaScript(expression, true)) return;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error('Hover audit view did not open: ' + expression);
-  };
+  const waitFor = (expression) => webContents.executeJavaScript(createHoverStateWaitSource(expression), true);
   const views = {};
   views.projects = await inspectView(webContents, '#project-sidebar');
   views.conversation = await inspectView(webContents, '#conversation-panel');
@@ -395,6 +462,7 @@ export async function inspectSharedHoverLayouts(webContents) {
       if (original) await click('#' + original.id);
     }
     views.settings = { measured: measurements.reduce((sum, item) => sum + item.measured, 0),
+      observations: measurements.flatMap((item) => item.observations),
       identities: measurements.flatMap((item) => item.identities),
       changed: measurements.flatMap((item) => item.changed), restored: measurements.every((item) => item.restored),
     timing: summarizeHoverAuditTiming(measurements), representative: summarizeHoverRepresentatives(measurements) };
@@ -423,6 +491,7 @@ export async function inspectSharedHoverLayouts(webContents) {
     }
   }
   views.dialogs = { measured: dialogMeasurements.reduce((sum, item) => sum + item.measured, 0),
+    observations: dialogMeasurements.flatMap((item) => item.observations),
     identities: dialogMeasurements.flatMap((item) => item.identities),
     changed: dialogMeasurements.flatMap((item) => item.changed), restored: dialogMeasurements.every((item) => item.restored),
     timing: summarizeHoverAuditTiming(dialogMeasurements), representative: summarizeHoverRepresentatives(dialogMeasurements), visited: dialogs.length };
@@ -495,6 +564,7 @@ export async function inspectSharedHoverLayouts(webContents) {
     await webContents.executeJavaScript("[...document.querySelectorAll('[data-ataraxia-popover-audit]')].forEach((element) => element.removeAttribute('data-ataraxia-popover-audit'))", true);
   }
   views.menus = { measured: menuMeasurements.reduce((sum, item) => sum + item.measured, 0),
+    observations: menuMeasurements.flatMap((item) => item.observations),
     identities: menuMeasurements.flatMap((item) => item.identities),
     changed: menuMeasurements.flatMap((item) => item.changed), restored: menuMeasurements.every((item) => item.restored),
     timing: summarizeHoverAuditTiming(menuMeasurements), representative: summarizeHoverRepresentatives(menuMeasurements),
@@ -503,6 +573,8 @@ export async function inspectSharedHoverLayouts(webContents) {
     byKind: summarizeHoverPopoverMeasurements(menuMeasurements), visited: popovers.length };
   const identities = summarizeHoverIdentities(Object.fromEntries(requiredViews.map((view) => [view, views[view].identities])));
   for (const view of requiredViews) {
+    views[view].reuseEvaluation = assessRepeatedHoverObservations(views[view].observations);
+    delete views[view].observations;
     delete views[view].identities;
     views[view].identityCounts = identities[view];
   }

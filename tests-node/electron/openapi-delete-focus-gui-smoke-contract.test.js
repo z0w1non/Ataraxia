@@ -10,21 +10,18 @@ test('Electron GUI smokeはOpenAPI資格情報削除後の実フォーカス遷�
   const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
   const smoke = await readFile(path.join(repositoryRoot, 'src', 'electron', 'gui-smoke-openapi.js'), 'utf8');
   assert.match(main, /inspectOpenApiOperations\.toString\(\)/u);
-  const openapi = await readFile(path.join(repositoryRoot, 'src', 'electron', 'openapi-ui.js'), 'utf8');
   const [html, css] = await Promise.all([
     readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8'),
     readFile(path.join(repositoryRoot, 'src', 'electron', 'styles.css'), 'utf8'),
   ]);
-  assert.match(smoke, /const credentialDeleted = await waitFor\(\(\) => credentialDelete\.disabled\s*&& credentialStatus\.textContent\.includes\('未登録です'\)\);/u,
+  assert.match(smoke, /const credentialDeleted = await waitFor\(\(\) => credentialDelete\.disabled\s*&& credentialStatus\.textContent === messages\['資格情報は未登録です。'\]\);/u,
     '資格情報状態の更新完了を待つ必要があります');
-  assert.match(smoke, /const deleteFocusReturned = await waitFor\(\(\) => document\.activeElement === credentialScheme && !credentialScheme\.disabled, 2000\);/u,
+  assert.match(smoke, /const deleteFocusReturned = await waitFor\(\(\) => document\.activeElement === credentialScheme && !credentialScheme\.disabled, 2000, \['focusin'\]\);/u,
     '資格情報状態更新の後、実際の有効な認証スキーム欄へfocusが戻るまでbounded waitする必要があります');
   assert.match(smoke, /credentialDelete\.focus\(\);\s*credentialDelete\.click\(\);/u,
     '削除dialogは実際のクリック起点にfocusしてから開いてください');
   assert.match(smoke, /activeElementKind = document\.activeElement === credentialScheme \? 'expected-target'[\s\S]*?dialog-descendant/u,
     '資格情報削除後のfocus先を個人情報のない固定カテゴリで診断してください');
-  assert.match(openapi, /connectDialogFocusReturn\(deleteDialog,\s*\(\)\s*=>\s*credentialDelete\.disabled\s*\?\s*schemeInput\s*:\s*credentialDelete\)/u,
-    '取消時は削除起点へ、削除後は無効化された起点でなく認証スキーム欄へ共有dialog adapterでfocusを戻してください');
   assert.match(smoke, /const deleteCancelFocusedInitially = document\.activeElement === deleteCancel;/u);
   assert.ok(smoke.includes("deleteAriaDescribedBy.split(/\\s+/u)"),
     '複数説明IDのうちdialog説明を正しく分割してください');

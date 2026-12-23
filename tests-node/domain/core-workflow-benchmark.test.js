@@ -20,6 +20,21 @@ test('成果の採点は成功宣言を信用せず内容と許可外変更を�
   assert.equal(missing.passed, false);
   assert.throws(() => evaluateWorkflowOutcome({ ...rubric, allowed_changes: ['../outside'] }, { before, after: before }));
 });
+
+test('成果の更新・新規作成・無変更を前後の実体から区別する', () => {
+  const rubric = { id: 'changes', allowed_changes: ['existing.txt', 'new.txt'], conditions: [
+    { id: 'update', path: 'existing.txt', before_exists: true, changed: true, contains: ['new'] },
+    { id: 'create', path: 'new.txt', before_exists: false, exists: true, changed: true },
+  ] };
+  const before = { 'existing.txt': 'old' };
+  assert.equal(evaluateWorkflowOutcome(rubric, { before, after: { 'existing.txt': 'new', 'new.txt': 'created' } }).passed, true);
+  const missing = evaluateWorkflowOutcome(rubric, { before: {}, after: { 'existing.txt': 'new', 'new.txt': 'created' } });
+  assert.deepEqual(missing.failed_conditions, ['update']);
+  const existing = evaluateWorkflowOutcome(rubric, { before: { ...before, 'new.txt': 'created' },
+    after: { 'existing.txt': 'new', 'new.txt': 'created' } });
+  assert.deepEqual(existing.failed_conditions, ['create']);
+  assert.throws(() => evaluateWorkflowOutcome({ ...rubric, conditions: [{ id: 'bad', path: 'x', changed: 'yes' }] }, { before, after: before }));
+});
 import { createHash } from 'node:crypto';
 import { validateCoreWorkflowReviewEvidence, coreWorkflowReviewPayload } from '../../src/domain/core-workflow-benchmark.js';
 

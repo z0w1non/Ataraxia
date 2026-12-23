@@ -72,8 +72,8 @@ const guiSummary = {
       id: `confirmation-${index}`, initialFocusIsCancel: true, escapeCloses: true })) },
   },
   englishLocale: { passed: true, language: 'en', elapsedMs: 1234,
-    operationCoverage: { allVisibleEnabledControlsOperated: true,
-      unoperatedVisibleEnabledControlCount: 0 },
+    operationCoverage: { allVisibleEnabledControlsOperated: true, allVisibleEnabledControlsVerified: true,
+      unoperatedVisibleEnabledControlCount: 0, unverifiedVisibleEnabledControlCount: 0 },
     sessionSearch: { noMatch: true, busyWhilePending: true, idleAfterCompletion: true, clearSettled: true },
     sessionClassification: { statusSaved: true, prioritySaved: true },
     sessionTags: { validationRejected: true, saved: true, validationKeptDialogOpen: true },
@@ -420,6 +420,15 @@ test('packaged GUI smoke summary requires Project and Session profile menu save 
     assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
       /English locale profile operations/u);
   }
+});
+
+test('packaged GUI smoke requires every visible control to be operated or verified', () => {
+  const inspected = structuredClone(guiSummary);
+  inspected.englishLocale.operationCoverage.allVisibleEnabledControlsOperated = false;
+  inspected.englishLocale.operationCoverage.unoperatedVisibleEnabledControlCount = 2;
+  assert.doesNotThrow(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(inspected)}`));
+  inspected.englishLocale.operationCoverage.unverifiedVisibleEnabledControlCount = 1;
+  assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(inspected)}`), /English locale profile operations/u);
 });
 
 test('packaged GUI smoke summary requires latest-query regeneration interaction readback', () => {

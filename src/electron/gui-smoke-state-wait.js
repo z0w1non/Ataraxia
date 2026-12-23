@@ -54,27 +54,60 @@ export function waitForGuiSmokeState(read, predicate, {
     }
   });
 }
+
+// DOM通知で再評価し、通知されない保存状態も低頻度で再取得する。
+export function createGuiObservedWait(waitForState, { root = globalThis.document?.documentElement,
+  Observer = globalThis.MutationObserver } = {}) {
+  return async (predicate, { timeoutMs = 8000, message = 'GUI状態待機の期限を超えました。' } = {}) => {
+    const subscribe = root && typeof Observer === 'function' ? (notify) => {
+      const observer = new Observer(notify);
+      const events = ['input', 'change', 'toggle', 'focusin'];
+      const subscribed = [];
+      const close = () => {
+        observer.disconnect();
+        for (const event of subscribed) root.removeEventListener?.(event, notify, true);
+      };
+      try {
+        observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+        for (const event of events) {
+          if (!root.addEventListener) break;
+          root.addEventListener(event, notify, true);
+          subscribed.push(event);
+        }
+      } catch (error) { close(); throw error; }
+      return close;
+    } : undefined;
+    const result = await waitForState(predicate, Boolean, { timeoutMs, intervalMs: 250, subscribe });
+    if (!result.matched) throw new Error(message);
+  };
+}
 // DOMの変更通知で同期的な表示条件を確認する。期限到達時は未達を返す。
 export function waitForGuiDomState(predicate, { root = globalThis.document?.documentElement,
-  Observer = globalThis.MutationObserver, timeoutMs = 5000, attributeFilter, characterData = true } = {}) {
+  Observer = globalThis.MutationObserver, timeoutMs = 5000, attributeFilter, characterData = true, events = [] } = {}) {
   if (typeof predicate !== 'function' || !root || typeof Observer !== 'function'
       || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2 ** 31 - 1
       || typeof characterData !== 'boolean'
+      || !Array.isArray(events) || events.some((event) => typeof event !== 'string' || !event)
+      || new Set(events).size !== events.length || events.length && (typeof root.addEventListener !== 'function'
+        || typeof root.removeEventListener !== 'function')
       || attributeFilter !== undefined && (!Array.isArray(attributeFilter) || !attributeFilter.length
         || attributeFilter.some((name) => typeof name !== 'string' || !name))) {
     throw new TypeError('GUIのDOM状態待機の引数が不正です。');
   }
   return new Promise((resolve, reject) => {
     let observer, deadline, finished = false;
+    const subscribed = [];
     const finish = (matched, error) => {
       if (finished) return;
       finished = true;
       clearTimeout(deadline);
       observer?.disconnect();
+      for (const event of subscribed) root.removeEventListener(event, check, { capture: true });
       if (error) reject(error);
       else resolve(matched);
     };
     const check = () => {
+      if (finished) return;
       try {
         const state = predicate();
         if (state && typeof state.then === 'function') {
@@ -90,6 +123,10 @@ export function waitForGuiDomState(predicate, { root = globalThis.document?.docu
       deadline = setTimeout(() => finish(false), timeoutMs);
       observer.observe(root, { subtree: true, childList: true, attributes: true, characterData,
         ...(attributeFilter ? { attributeFilter } : {}) });
+      for (const event of events) {
+        root.addEventListener(event, check, { capture: true });
+        subscribed.push(event);
+      }
       check();
     } catch (error) { finish(false, error); }
   });

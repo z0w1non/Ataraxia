@@ -26,6 +26,7 @@ export async function inspectRelatedConversationAndSummary(projectName, sessionI
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
           if (!relatedSearchSubmit || relatedSearchSubmit.disabled) throw new Error('Related conversation search did not finish.');
+          const { targetLocale } = await window.ataraxia.ui.getLocale();
           const relatedSearchRows = [...(document.querySelector('#related-conversation-search-results')?.children ?? [])];
           const relatedSearchAfter = sessionId
             ? await window.ataraxia.conversation.get(projectName, sessionId) : null;
@@ -42,7 +43,7 @@ export async function inspectRelatedConversationAndSummary(projectName, sessionI
           const relatedConversationSearchPassed = relatedSearchOpen && relatedSearchRows.length === 2
             && relatedSearchRows[0].textContent.includes('Synthetic LibreChat question')
             && relatedSearchRows[1].textContent.includes('Synthetic LibreChat selected answer')
-            && relatedSearchStatus?.textContent === '関連する会話 2 件。結果は依頼や会話履歴に追加・保存されません。'
+            && relatedSearchStatus?.textContent === targetLocale.gui_related_conversation_results.replace('{0}', '2')
             && JSON.stringify(relatedSearchAfter) === JSON.stringify(relatedConversationSearchBefore)
             && document.querySelector('#conversation-request').value === composerBeforeRelatedSearch;
           document.querySelector('#related-conversation-search-close')?.click();

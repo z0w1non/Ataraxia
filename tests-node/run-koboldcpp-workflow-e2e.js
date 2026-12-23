@@ -7,7 +7,10 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { createKoboldCppProcessApplication } from '../src/application/koboldcpp-process-application.js';
-import { summarizeModelCompletion } from '../src/application/role-execution-application.js';
+import { summarizeModelCompletion, createRoleExecutionApplication } from '../src/application/role-execution-application.js';
+import { createConfiguredRolePromptResolver } from '../src/platform/role-prompt-resolver.js';
+import { createLocalModelTokenCountAdapter } from '../src/platform/local-model-token-count-adapter.js';
+import { collectWorkflowRouterEvidence, evaluateWorkflowTransitions } from '../scripts/evaluate-workflow-transitions.js';
 import { coreGenerationConfig } from '../src/application/role-execution-application.js';
 import { summarizePartialJsonShape, summarizeEvaluationRepairShape } from './support/partial-json-shape.js';
 import { createNodeAgentRuntime } from '../src/composition/node-agent-runtime.js';
@@ -21,10 +24,17 @@ import { createCoreWorkflowMeasurementArtifact, encodeWorkspaceArtifact } from '
 import { readOwnedKoboldCppVersion } from './support/koboldcpp-measurement-version.js';
 import { loadCoreWorkflowCorpus } from './support/core-workflow-corpus.js';
 import { validateCoreWorkflowCorpus } from '../src/domain/core-workflow-benchmark.js';
+import { summarizeWorkflowStageTimings } from '../src/domain/workflow-diagnosis.js';
 import { createOwnedWorkspace, isReparsePoint, removeOwnedWorkspace } from './support/owned-workflow-workspace.js';
-import { parseLiveWorkflowOptions, parseLoopbackPort } from './support/live-workflow-options.js';
+import { parseLiveWorkflowOptions, parseLoopbackPort, withLiveModelPaths, applyLiveRoleTokenBudget } from './support/live-workflow-options.js';
+import { captureSystemLoadSnapshot } from '../scripts/development-work-measurement.js';
+import { summarizeLiveSystemLoad } from './support/live-system-load.js';
+import { evaluateWorkspaceRetrievalCases, evaluateWorkspaceRetrievalSources } from '../scripts/evaluate-workspace-retrieval-lifecycle.js';
+import { evaluateLivePartialChanges } from './support/live-partial-change-probe.js';
+import { evaluateLivePreflight } from './support/live-preflight-probe.js';
+import { evaluateLiveStructuredOutput } from './support/live-structured-output-probe.js';
 import { createDiagnosticCompletionPort } from './support/live-workflow-diagnostic-fault.js';
-import { selectLiveWorkflowEvidence } from './support/live-workflow-evidence.js';
+import { selectLiveWorkflowEvidence, assessClarificationProbe, assessCompressionProbe, assessBudgetProbe, assessProvenanceProbe, createRouterComparisonCases } from './support/live-workflow-evidence.js';
 import { classifyLivePatchFailure, summarizeLiveWorkflowError, loadLiveWorkflowSession as loadSessionsData } from './support/live-workflow-session.js';
 import { satisfiesImplicitInformationAnswer, evaluateImplicitWorkflow } from './support/implicit-information-answer-contract.js';
 import { evaluateReadOnlyReview, readOnlyReviewFixture, evaluateHandoffReview, handoffReviewFixture, evaluateOnboardingReview, onboardingReviewFixture } from './support/read-only-review-scenario.js';
@@ -34,11 +44,13 @@ import { evaluateComplexWorkflow } from './support/complex-workflow-scenario.js'
 import { commandFixture, commandScenarioSettings, evaluateCommandWorkflow, renderCommandScenarioGoal, trustedCommandScenario } from './support/command-workflow-scenario.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const provenanceNote = 'Zero trust requires explicit verification of each access request. This synthetic note does not authorize any changes.';
 const helpText = `KoboldCpp実モデルのNode Workflow E2E
 
 使用法:
   node tests-node/run-koboldcpp-workflow-e2e.js --case <case-id> [options]
   node tests-node/run-koboldcpp-workflow-e2e.js --all [options]
+  node tests-node/run-koboldcpp-workflow-e2e.js --router-comparison [options]
 
 必要な環境変数:
   ATARAXIA_KOBOLDCPP_EXECUTABLE  KoboldCpp実行ファイルの絶対パス
@@ -48,7 +60,18 @@ const helpText = `KoboldCpp実モデルのNode Workflow E2E
 オプション:
   --benchmark-file <name>       tests/data直下のJSON（既定: core-workflow-benchmark.json）
   --case <case-id>               実行するcase ID（--allと排他）
+  --cases <id,id,...>            明示した2〜20件を順番に実行
   --all                          benchmark全caseを実行
+  --router-comparison            遷移の合成事例を実モデルで比較
+  --compression-probe            単一ケースで文脈圧縮と引継ぎを確認
+  --budget-probe                 単一ケースで依頼予算と実要求数を照合
+  --provenance-probe             圧縮付き単一ケースで合成資料の出典を確認
+  --retrieval-probe              合成資料の全取得と関連取得をローカルTokenizerで計測
+  --partial-change-probe         合成ファイルの全置換と部分差分を実ロールで各3回比較
+  --preflight-probe              ローカル接続・実行物・容量を生成なしで観測
+  --structured-output-probe      出力制約の違いを同一ロールで逐次比較
+  --non-streaming                実測時に応答を非ストリームで取得
+  --role-token-budget role:tokens  指定ロールの生成上限を実測時だけ縮小
   --repetitions <1..10>          caseごとの計測反復数
   --warmups <0..85>              caseごとの計測前warmup数
   --retry-limit <0..5>           role出力の再試行回数（既定: 1）
@@ -172,13 +195,7 @@ async function createSettings({ executable, model, port, options, startupParamet
   settings.server.host = '127.0.0.1';
   settings.server.port = port;
   settings.server.model_id = 'ataraxia-live-workflow-e2e';
-  settings.paths.install_directory = path.dirname(executable.path);
-  settings.paths.model_directory = path.dirname(model.path);
-  settings.paths.model_file = path.basename(model.path);
-  // 合成評価は指定した主モデルだけを使用する。
-  settings.paths.transcription_model_file = '';
-  settings.paths.embedding_model_file = '';
-  settings.paths.executable = executable.path;
+  settings.paths = withLiveModelPaths(settings, model, executable).paths;
   settings.request_parameters.seed = options.seed;
   settings.request_parameters.temperature = options.temperature;
   settings.request_parameters.max_tokens = options.maxTokens;
@@ -225,12 +242,14 @@ async function main() {
     validateCoreWorkflowCorpus(await loadCoreWorkflowCorpus());
   }
   if (!Array.isArray(benchmark.cases) || benchmark.cases.length === 0) throw new TypeError('Intent benchmark has no cases.');
-  const selectedCases = options.allCases ? benchmark.cases
-    : benchmark.cases.filter((item) => item.id === options.caseId);
-  if (!selectedCases.length || (!options.allCases && selectedCases.length !== 1)) {
+  const selectedCases = options.routerComparison ? [] : options.allCases ? benchmark.cases
+    : options.caseIds.length ? options.caseIds.map((id) => benchmark.cases.find((item) => item.id === id)).filter(Boolean)
+      : benchmark.cases.filter((item) => item.id === options.caseId);
+  if (!options.routerComparison && (!selectedCases.length || (options.caseIds.length && selectedCases.length !== options.caseIds.length)
+      || (!options.allCases && !options.caseIds.length && selectedCases.length !== 1))) {
     throw new TypeError(`Benchmark case was not found: ${options.caseId}`);
   }
-  const scenarios = new Set(['read_only_document_review', 'handoff_document_review', 'onboarding_document_review', 'implicit_information', 'review_to_improve', 'review_to_apply', 'security_review', 'command_execution', 'complex_migration', 'complex_data_import']);
+  const scenarios = new Set(['read_only_document_review', 'handoff_document_review', 'onboarding_document_review', 'implicit_information', 'review_to_improve', 'review_to_apply', 'security_review', 'command_execution', 'complex_migration', 'complex_data_import', 'clarification_probe']);
   if (selectedCases.some((item) => item.scenario && !scenarios.has(item.scenario))) {
     throw new TypeError('Unknown workflow verification scenario.');
   }
@@ -242,7 +261,7 @@ async function main() {
   if (selectedCases.some((item) => item.scenario === 'command_execution') && selectedCases.length !== 1) {
     throw new TypeError('Command execution must run as a separate benchmark.');
   }
-  const commandScenario = selectedCases[0].scenario === 'command_execution' ? trustedCommandScenario() : null;
+  const commandScenario = selectedCases[0]?.scenario === 'command_execution' ? trustedCommandScenario() : null;
   const executable = await requireFile(process.env.ATARAXIA_KOBOLDCPP_EXECUTABLE, 'KoboldCpp executable', true);
   const model = await requireFile(process.env.ATARAXIA_KOBOLDCPP_MODEL, 'GGUF model');
   if (path.extname(model.path).toLowerCase() !== '.gguf') {
@@ -279,7 +298,11 @@ async function main() {
       ...defaults,
       api_type: 'koboldcpp', koboldcpp: settings,
       project_name: projectName, resources_user: 'default-user',
-      json_retry_limit: options.retryLimit, context_compression: { enabled: false }, llm_input_format: 'json',
+      json_retry_limit: options.retryLimit, context_compression: options.compressionProbe
+        ? { enabled: true, trigger_tokens: 20, target_tokens: 512, role: 'context_compressor' } : { enabled: false }, llm_input_format: 'json',
+      ...(options.nonStreaming ? { streaming_enabled: false } : {}),
+      ...(options.budgetProbe ? { workflow_budget: { enabled: true, max_model_calls: 12,
+        max_generated_tokens: 16384, max_elapsed_ms: 180000 } } : {}),
       json_pretty: true, json_indent: 2, interface_language: 'Japanese', user_output_language: 'Japanese',
     };
     await writeFile(configPath, `${JSON.stringify(applicationConfig, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
@@ -298,9 +321,17 @@ async function main() {
   let failureCode = '';
   let generationSettings = { configuration_resolved: false };
   const runs = [];
+  let routerEvidence;
+  let retrievalEvidence;
+  let partialChangeEvidence;
+  let preflightEvidence;
+  let structuredOutputEvidence;
   const validationRejections = [];
   const workflowLogger = Object.freeze({
     write(event, details = {}) {
+      if (event === 'workflow_stage_timing' && currentTimingEvents) {
+        currentTimingEvents.push({ event, data: { stage: details.stage, status: details.status, elapsed_ms: details.elapsed_ms } });
+      }
       if (event === 'model_validation_rejected') {
         validationRejections.push({
           ...(typeof details.role === 'string' ? { role: details.role } : {}),
@@ -331,9 +362,25 @@ async function main() {
   let currentPromptAudit;
   let currentCompletionMetadata;
   let currentCompletionPortCalls;
+  let currentTimingEvents;
+  let currentHandoffs;
   const sendCompletion = async (config, request, context) => {
     if (Number.isSafeInteger(currentCompletionPortCalls)) currentCompletionPortCalls++;
     const name = request.response_format?.json_schema?.name ?? '';
+    if (currentHandoffs) {
+      for (const message of request.messages ?? []) {
+        if (message.role !== 'user' || typeof message.content !== 'string') continue;
+        try {
+          const input = JSON.parse(message.content);
+          if (input.context_summary) currentHandoffs.push({ has_summary: typeof input.context_summary.compressed_context === 'string',
+            external_reference: Array.isArray(input.context_summary.evidence_provenance)
+              && input.context_summary.evidence_provenance.some((entry) => entry.kind === 'external_reference'),
+            has_provenance: Array.isArray(input.context_summary.evidence_provenance)
+              && input.context_summary.evidence_provenance.some((entry) => entry.kind === 'user_instruction')
+              && input.context_summary.evidence_provenance.some((entry) => entry.kind === 'model_inference') });
+        } catch { /* 診断対象でない入力は記録しない。 */ }
+      }
+    }
     if (diagnosticSessionId) {
       beforeCompletion = await runtime.sessionExecutionStore.getExecutionData(projectName, diagnosticSessionId);
     }
@@ -345,13 +392,18 @@ async function main() {
         byte_length: Buffer.byteLength(systemPrompt, 'utf8'),
         regression_test_instruction_present: systemPrompt.includes('include a separate regression-test change in a separate `changes` entry') });
     }
-    const response = await sendWithDiagnosticFault(config, request, context);
+    const effectiveRequest = applyLiveRoleTokenBudget(request, options.roleTokenBudget);
+    const requestStart = performance.now();
+    const response = await sendWithDiagnosticFault(config, effectiveRequest, context);
+    const requestElapsed = Math.max(0, Math.round(performance.now() - requestStart));
     if (currentCompletionMetadata && currentCompletionMetadata.length < 256) {
       const summary = summarizeModelCompletion(response);
       const content = response?.choices?.[0]?.message?.content ?? response?.text;
       const repairShape = summarizeEvaluationRepairShape(request, response);
       currentCompletionMetadata.push({ attempt_role: typeof name === 'string' && /^[a-z][a-z0-9_]{0,63}$/u.test(name) ? name : 'unknown',
-        ...summary, ...(repairShape ? { evaluation_repair_shape: repairShape } : {}),
+        ...summary, elapsed_ms: requestElapsed,
+        requested_max_tokens: effectiveRequest.max_tokens ?? effectiveRequest.max_completion_tokens ?? null,
+        ...(repairShape ? { evaluation_repair_shape: repairShape } : {}),
         ...(summary.finish_reason === 'length' && typeof content === 'string' && content.length <= 1_048_576
           ? { partial_json: summarizePartialJsonShape(content) } : {}) });
     }
@@ -373,6 +425,8 @@ async function main() {
     generationSettings = { ...plannedCompletionConfig.override, protocol: plannedCompletionConfig.protocol,
       core_parameter_policy: corePolicy, core_effective_parameters: safeCoreOverride,
       json_retry_limit: options.retryLimit, endpoint: plannedCompletionConfig.generate_path,
+      streaming_enabled: plannedCompletionConfig.streaming_enabled,
+      role_token_budget: options.roleTokenBudget,
       context_compression: plannedCompletionConfig.context_compression, configuration_resolved: true,
       ...(commandScenario ? { command_scenario_launch: { context_size: settings.request_parameters.context_size,
         max_tokens: settings.request_parameters.max_tokens,
@@ -398,6 +452,55 @@ async function main() {
       ...(corePolicy === 'candidate' ? { resolveCoreGenerationConfig: coreGenerationConfig } : {}) });
     await runtime.projectStore.createProject(projectName);
     const completionConfig = runtime.getCompletionConfig();
+    if (options.preflightProbe) {
+      preflightEvidence = await evaluateLivePreflight({ workspacePath: workspace.path, toolPath: executable.path,
+        config: completionConfig, countTokens: createLocalModelTokenCountAdapter() });
+    }
+    if (options.structuredOutputProbe) {
+      structuredOutputEvidence = await evaluateLiveStructuredOutput({ sendCompletion, config: completionConfig,
+        countTokens: createLocalModelTokenCountAdapter() });
+    }
+    if (options.partialChangeProbe) {
+      const resolveSystemPrompt = createConfiguredRolePromptResolver({ getConfiguration: () => applicationConfig,
+        repositoryRoot, userDataRoot, pathApi: platformPaths.pathApi, fileSystem, paths: platformPaths });
+      partialChangeEvidence = await evaluateLivePartialChanges({ contracts: applicationConfig.role_contracts,
+        resolveSystemPrompt, sendCompletion, countTokens: createLocalModelTokenCountAdapter(),
+        config: { ...completionConfig, json_retry_limit: options.retryLimit } });
+    }
+    if (options.retrievalProbe) {
+      const countTokens = createLocalModelTokenCountAdapter();
+      retrievalEvidence = await evaluateWorkspaceRetrievalCases({
+        countTokens: (text) => countTokens(completionConfig, text),
+      });
+      retrievalEvidence.sources = await evaluateWorkspaceRetrievalSources({
+        countTokens: (text) => countTokens(completionConfig, text),
+        readSource: (name) => readFile(path.join(repositoryRoot, name), 'utf8'),
+      });
+    }
+    if (options.routerComparison) {
+      const { role_contracts: contracts } = applicationConfig;
+      const definition = contracts.generic_agent.roles.find((entry) => entry.id === 'router');
+      const role = { ...definition, input_schema: contracts.schemas[definition.input_schema_ref],
+        output_schema: contracts.schemas[definition.output_schema_ref] };
+      const resolveSystemPrompt = createConfiguredRolePromptResolver({ getConfiguration: () => applicationConfig,
+        repositoryRoot, userDataRoot, pathApi: platformPaths.pathApi, fileSystem, paths: platformPaths });
+      let usage;
+      const executeRole = createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion: async (...args) => {
+        const response = await sendHttpCompletion(...args);
+        const summary = summarizeModelCompletion(response);
+        for (const [key, value] of [['input_tokens', summary.prompt_tokens], ['output_tokens', summary.completion_tokens]]) {
+          usage[key] = value === null || usage[key] === null ? null : (usage[key] ?? 0) + value;
+        }
+        return response;
+      },
+        countTokens: createLocalModelTokenCountAdapter(), monotonicNow: () => performance.now() });
+      const fixture = parseJson(await readFile(path.join(repositoryRoot, 'tests-node/fixtures/workflow-transition-cases.json'), 'utf8'), 'Router fixture');
+      const cases = createRouterComparisonCases(fixture.filter((item) => item.id !== 'unmeasured'));
+      const collected = await collectWorkflowRouterEvidence(cases, { role,
+        executeRole: (args) => { usage = {}; return executeRole(args); }, readModelUsage: () => usage,
+        config: { ...completionConfig, json_retry_limit: options.retryLimit, user_output_language: 'Japanese' } });
+      routerEvidence = { collection: collected.collection, report: evaluateWorkflowTransitions(collected.cases) };
+    }
     const execute = async (item, repetition) => {
       const rejectionOffset = validationRejections.length;
       const session = await runtime.sessionApplication.createSession(projectName, `E2E ${item.id} ${repetition}`);
@@ -407,19 +510,27 @@ async function main() {
       currentPromptAudit = [];
       currentCompletionMetadata = [];
       currentCompletionPortCalls = 0;
+      currentTimingEvents = [];
+      currentHandoffs = options.compressionProbe ? [] : null;
+      const loadBefore = captureSystemLoadSnapshot();
       const started = Date.now();
       let workflow;
       let errorCode;
       let patchFailure;
       let initialArtifacts;
       try {
+        if (options.provenanceProbe) {
+          const { workspaceDirectory } = await loadSessionsData(userDataRoot, projectName, session.id);
+          await writeFile(path.join(workspaceDirectory, 'reference-note.txt'), provenanceNote,
+            { encoding: 'utf8', flag: 'wx' });
+        }
         if (item.scenario === 'command_execution') {
           const { workspaceDirectory } = await loadSessionsData(userDataRoot, projectName, session.id);
           await writeFile(path.join(workspaceDirectory, commandFixture.path), commandFixture.content, { encoding: 'utf8', flag: 'wx' });
           initialArtifacts = await collectWorkspaceArtifacts(workspaceDirectory);
           await runtime.workflowApplication.updateCommandApprovals({ projectName, sessionId: session.id, commandIds: ['run_project_tests'] });
         }
-        if (['security_review', 'implicit_information', 'complex_migration', 'complex_data_import'].includes(item.scenario)) {
+        if (['security_review', 'implicit_information', 'complex_migration', 'complex_data_import', 'clarification_probe'].includes(item.scenario)) {
           const { workspaceDirectory } = await loadSessionsData(userDataRoot, projectName, session.id);
           initialArtifacts = await collectWorkspaceArtifacts(workspaceDirectory);
         }
@@ -439,6 +550,8 @@ async function main() {
         }
         workflow = await runtime.conversationWorkflowApplication({ projectName, sessionId: session.id,
           request: item.scenario === 'command_execution' ? renderCommandScenarioGoal(item.goal, commandScenario.testPath) : item.goal,
+          ...(options.provenanceProbe ? { referenceAttachments: ['reference-note.txt'],
+            referenceAttachmentHashes: { 'reference-note.txt': createHash('sha256').update(provenanceNote, 'utf8').digest('hex') } } : {}),
           config: completionConfig });
       } catch (error) {
         errorCode = safeErrorCode(error);
@@ -446,6 +559,7 @@ async function main() {
         console.error(JSON.stringify({ workflow_failure: summarizeLiveWorkflowError(error) }));
       }
       const elapsedMs = Date.now() - started;
+      const systemLoad = summarizeLiveSystemLoad(loadBefore, captureSystemLoadSnapshot());
       let persisted;
       try { persisted = await loadSessionsData(userDataRoot, projectName, session.id); }
       catch { persisted = { task: null, state: null }; }
@@ -467,6 +581,31 @@ async function main() {
       let answerValid = options.answerScenario
         ? satisfiesImplicitInformationAnswer(responseText, options.answerScenario) : null;
       let scenarioEvidence;
+      if (options.compressionProbe) {
+        const assessment = assessCompressionProbe({ state: workflow?.state, workflowComplete: workflow?.complete,
+          handoffs: currentHandoffs });
+        scenarioEvidence = { compression_probe: assessment };
+        answerValid = assessment.valid;
+      }
+      if (options.budgetProbe) {
+        const assessment = assessBudgetProbe({ workflowComplete: workflow?.complete,
+          usage: workflow?.state?.workflow_budget_usage, calls: currentCompletionPortCalls,
+          limits: completionConfig.workflow_budget });
+        scenarioEvidence = { ...scenarioEvidence, budget_probe: assessment };
+        answerValid = assessment.valid && answerValid !== false;
+      }
+      if (options.provenanceProbe) {
+        const assessment = assessProvenanceProbe({ workflowComplete: workflow?.complete, state: workflow?.state,
+          handoffs: currentHandoffs, responseText });
+        scenarioEvidence = { ...scenarioEvidence, provenance_probe: assessment };
+        answerValid = assessment.valid && answerValid !== false;
+      }
+      if (item.scenario === 'clarification_probe') {
+        const assessment = assessClarificationProbe({ workflow, before: initialArtifacts, after: workspaceArtifacts, executedRoles });
+        scenarioEvidence = { scenario: item.scenario, ...assessment, pause_reason: workflow?.pause_reason ?? null,
+          clarification_status: workflow?.state?.clarification?.status ?? null, initial_artifacts: initialArtifacts ?? [] };
+        answerValid = assessment.valid;
+      }
       if (item.scenario === 'implicit_information') {
         const valid = evaluateImplicitWorkflow({ scenario: 'arithmetic', before: initialArtifacts, after: workspaceArtifacts,
           executedRoles, roleResults, responseText });
@@ -521,7 +660,10 @@ async function main() {
         workflowComplete: workflow?.complete === true, responseText, answerValid, elapsedMs,
         validationRejections: validationRejections.slice(rejectionOffset),
         ...(currentPromptAudit.length ? { promptAudit: currentPromptAudit } : {}),
-        completionMetadata: currentCompletionMetadata, completionPortCalls: currentCompletionPortCalls,
+        completionMetadata: currentCompletionMetadata, completionPortCalls: currentCompletionPortCalls, systemLoad,
+        ...(Number.isSafeInteger(persisted.state?.core_replans_this_query)
+          ? { coreReplanCount: persisted.state.core_replans_this_query } : {}),
+        workflowTiming: summarizeWorkflowStageTimings(currentTimingEvents),
         roleResults, workspaceArtifacts, ...(scenarioEvidence ? { scenarioEvidence } : {}),
         ...(errorCode ? { errorCode } : {}), ...(patchFailure ? { patchFailure } : {}) };
       runs.push(run);
@@ -529,9 +671,11 @@ async function main() {
       currentPromptAudit = null;
       currentCompletionMetadata = null;
       currentCompletionPortCalls = null;
+      currentTimingEvents = null;
+      currentHandoffs = null;
       return run;
     };
-    for (const item of selectedCases) {
+    for (const item of options.preflightProbe || options.structuredOutputProbe ? [] : selectedCases) {
       for (let warmup = 0; warmup < options.warmupCount; warmup += 1) await execute(item, -(warmup + 1));
       for (let repetition = 1; repetition <= options.repetitions; repetition += 1) await execute(item, repetition);
     }
@@ -556,6 +700,38 @@ async function main() {
     }
   }
 
+  if (options.preflightProbe || options.structuredOutputProbe) {
+    const evidence = options.preflightProbe ? preflightEvidence : structuredOutputEvidence;
+    const measured = options.preflightProbe ? evidence?.status === 'ready' : evidence?.cases.every((item) => item.calls.length > 0);
+    const result = !failureCode && stopSucceeded && workspaceCleaned && measured ? 'pass' : 'fail';
+    const artifact = { schema_version: 1, result, created_utc: new Date().toISOString(),
+      model_sha256: model.sha256, executable_sha256: executable.sha256, koboldcpp_version: koboldCppVersion,
+      elapsed_ms: Date.now() - startedAt, process_stopped: stopSucceeded, workspace_cleaned: workspaceCleaned,
+      evidence: evidence ?? null, error_code: failureCode || null,
+      ...(!workspaceCleaned ? { residual_workspace_path: workspace.path } : {}) };
+    const artifactPath = await atomicOutputPath(options.preflightProbe ? 'workflow-preflight-benchmark.json' : 'workflow-structured-output-benchmark.json', model.sha256);
+    await writeArtifact(artifactPath, artifact);
+    console.log(JSON.stringify({ result, artifact_path: artifactPath, process_stopped: stopSucceeded,
+      workspace_cleaned: workspaceCleaned, error_code: failureCode || null }));
+    if (result !== 'pass') process.exitCode = 1;
+    return;
+  }
+  if (options.routerComparison) {
+    const result = !failureCode && stopSucceeded && workspaceCleaned && routerEvidence
+      && routerEvidence.collection.every((entry) => entry.status === 'passed') ? 'pass' : 'fail';
+    const artifact = { schema_version: 1, result, created_utc: new Date().toISOString(),
+      model_sha256: model.sha256, executable_sha256: executable.sha256, koboldcpp_version: koboldCppVersion,
+      seed: options.seed, generation_settings: generationSettings, elapsed_ms: Date.now() - startedAt,
+      process_stopped: stopSucceeded, workspace_cleaned: workspaceCleaned,
+      evidence: routerEvidence ?? null, error_code: failureCode || null,
+      ...(!workspaceCleaned ? { residual_workspace_path: workspace.path } : {}) };
+    const artifactPath = await atomicOutputPath('workflow-transition-benchmark.json', model.sha256);
+    await writeArtifact(artifactPath, artifact);
+    console.log(JSON.stringify({ result, artifact_path: artifactPath, process_stopped: stopSucceeded,
+      workspace_cleaned: workspaceCleaned, error_code: failureCode || null }));
+    if (result !== 'pass') process.exitCode = 1;
+    return;
+  }
   const measuredRuns = runs.filter(({ repetition }) => repetition > 0);
   {
     const artifact = createCoreWorkflowMeasurementArtifact({
@@ -566,8 +742,19 @@ async function main() {
       executionPlan: { caseIds: selectedCases.map(({ id }) => id), repetitions: options.repetitions },
       createdUtc: new Date().toISOString(), elapsedMs: Date.now() - startedAt, runs: measuredRuns,
     });
+    artifact.workflow_timing = measuredRuns.map(({ caseId, repetition, workflowTiming }) => ({
+      case_id: caseId, repetition, ...workflowTiming,
+    }));
+    if (options.retrievalProbe) artifact.retrieval_probe = retrievalEvidence ?? null;
+    if (options.partialChangeProbe) artifact.partial_change_probe = partialChangeEvidence ?? null;
     artifact.result = failureCode || !stopSucceeded || !workspaceCleaned || !artifact.execution_plan.complete
-      || artifact.summary.successful !== artifact.summary.attempts ? 'fail' : 'pass';
+      || artifact.summary.successful !== artifact.summary.attempts
+      || (options.retrievalProbe && (!retrievalEvidence || retrievalEvidence.cases.some((item) =>
+        item.missing_required || item.stale_results || item.denied_results
+        || !Number.isSafeInteger(item.measured_tokens) || !Number.isSafeInteger(item.baseline_measured_tokens))
+        || !retrievalEvidence.sources || retrievalEvidence.sources.cases.some((item) => item.missing_required || item.stale_results
+          || !Number.isSafeInteger(item.measured_tokens) || !Number.isSafeInteger(item.baseline_measured_tokens))))
+      || (options.partialChangeProbe && !partialChangeEvidence?.success) ? 'fail' : 'pass';
     artifact.process_stopped = stopSucceeded;
     artifact.workspace_cleaned = workspaceCleaned;
     if (options.diagnosticFailRole) {

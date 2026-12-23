@@ -17,6 +17,6 @@ test('profile削除中はcancelとEscapeを抑止し、実GUI smokeで状態を�
   assert.ok(/modelProfileDeleteStatus\.textContent = translate\('接続profileを削除しています。'\)/u.test(projectUi));
   assert.ok(/modelProfileDeleteStatus\.textContent = translate\('接続profileを削除できませんでした。最後のprofileは削除できません。'\)/u.test(projectUi));
   assert.ok(!/catch \{\s*modelProfileDeleteDialog\.close\('failed'\)/u.test(projectUi));
-  assert.ok(/const deleteBusyEscapeBlocked = deleteDialog\.open && deleteCancel\.disabled\s*&& deleteStatus\.textContent === '接続profileを削除しています。'\s*&& deleteEscapeEvent\.defaultPrevented;/u.test(profiles));
+  assert.ok(/const deleteBusyEscapeBlocked = deleteDialog\.open && deleteCancel\.disabled\s*&& deleteStatus\.textContent === messages\.deleting\s*&& deleteEscapeEvent\.defaultPrevented;/u.test(profiles));
   assert.ok(/modelProfileDeleteBusyEscapeBlocked: modelSettingsResult\.deleteBusyEscapeBlocked/u.test(main));
 });

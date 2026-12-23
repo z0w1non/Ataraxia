@@ -388,6 +388,10 @@ function summarizeSettingsDetailLayout(value) {
 
 export function createGuiSmokeSummary(result) {
   if (!result || typeof result !== 'object') throw new TypeError('GUI smoke result is required.');
+  const localeExpected = result.englishLocaleSmoke?.localeExpected ?? {};
+  const localeMatches = (value, key) => typeof localeExpected[key] === 'string' && value === localeExpected[key];
+  const localeFlagMatches = (value, index) => typeof localeExpected.sessionFlagStatuses?.[index] === 'string'
+    && value === localeExpected.sessionFlagStatuses[index];
   const narrationFields = new Set(['narrationVoiceAvailable', 'narrationUnavailableShown', 'narrationStarted', 'narrationStopped']);
   const checks = Object.entries(result).filter(([name, value]) => typeof value === 'boolean' && !narrationFields.has(name));
   const narrationEvidencePresent = ['narrationActionsRendered', 'narrationVoiceCount', 'narrationVoiceAvailable',
@@ -639,6 +643,7 @@ export function createGuiSmokeSummary(result) {
     sessionSwitchDuringWorkflow: result.sessionSwitchDuringWorkflow ?? false,
     workflowStopRestoresBaseline: result.workflowStopRestoresBaseline === true,
     failedTurnRecoveryVerified: result.failedTurnRecoveryVerified === true,
+    commandApprovalRecoveryVerified: result.commandApprovalRecoveryVerified === true,
     mediaSessionSwitchRaceSafe: result.mediaSessionSwitchRaceSafe ?? false,
     followUpSessionSwitchRaceSafe: result.followUpSessionSwitchRaceSafe ?? false,
     layout: {
@@ -730,6 +735,10 @@ export function createGuiSmokeSummary(result) {
         visibleEnabledControlCount: result.englishLocaleSmoke.operationCoverage.visibleEnabledControlCount ?? 0,
         operatedVisibleEnabledControlCount: result.englishLocaleSmoke.operationCoverage.operatedVisibleEnabledControlCount ?? 0,
         unoperatedVisibleEnabledControlCount: result.englishLocaleSmoke.operationCoverage.unoperatedVisibleEnabledControlCount ?? 0,
+        unverifiedVisibleEnabledControlCount: result.englishLocaleSmoke.operationCoverage.unverifiedVisibleEnabledControlCount
+          ?? result.englishLocaleSmoke.operationCoverage.unoperatedVisibleEnabledControlCount ?? 0,
+        allVisibleEnabledControlsVerified: result.englishLocaleSmoke.operationCoverage.visibleEnabledControlCount > 0
+          && result.englishLocaleSmoke.operationCoverage.unverifiedVisibleEnabledControlCount === 0,
         hiddenOrDetachedControlCount: result.englishLocaleSmoke.operationCoverage.hiddenOrDetachedControlCount ?? 0,
         inspectedControlCount: result.englishLocaleSmoke.operationCoverage.inspectedControlCount ?? 0,
         inspectedControlIds: result.englishLocaleSmoke.operationCoverage.inspectedControlIds ?? [],
@@ -756,34 +765,33 @@ export function createGuiSmokeSummary(result) {
         clearSettled: result.englishLocaleSmoke?.sessionSearch?.clearSettled === true,
       },
       sessionClassification: {
-        statusSaved: result.englishLocaleSmoke?.classificationSaveStatus === 'Session state saved.',
-        prioritySaved: result.englishLocaleSmoke?.prioritySaveStatus === 'Session priority saved.',
+        statusSaved: localeMatches(result.englishLocaleSmoke?.classificationSaveStatus, 'gui_session_state_saved'),
+        prioritySaved: localeMatches(result.englishLocaleSmoke?.prioritySaveStatus, 'gui_session_priority_saved_text'),
       },
       sessionTags: {
-        validationRejected: result.englishLocaleSmoke?.tagValidationStatus
-          === 'Could not save the tags. Check the number of tags, character limits, and input format.',
-        saved: result.englishLocaleSmoke?.tagSaveStatus === 'Session tags saved.',
+        validationRejected: localeMatches(result.englishLocaleSmoke?.tagValidationStatus, 'gui_could_not_save_the_tags_check_the_number_of_tags_character_limits_and_input_format'),
+        saved: localeMatches(result.englishLocaleSmoke?.tagSaveStatus, 'gui_session_tags_saved'),
         validationKeptDialogOpen: result.englishLocaleSmoke?.tagValidationKeptDialogOpen === true,
       },
       sessionSummary: {
         editOpened: result.englishLocaleSmoke?.sessionSummary?.editOpened === true,
-        titleEnglish: result.englishLocaleSmoke?.sessionSummary?.title === 'Session summary',
+        titleEnglish: localeMatches(result.englishLocaleSmoke?.sessionSummary?.title, 'gui_session_summary_title'),
         cancelled: result.englishLocaleSmoke?.sessionSummary?.cancelled === true,
         restoreNoPrevious: result.englishLocaleSmoke?.sessionSummary?.restoreNoPrevious === true,
       },
       sessionFlags: {
         pinned: result.englishLocaleSmoke?.englishSessionFlagOperations?.some((operation) => operation.flag === 'pinned'
-          && operation.value === true && operation.status === 'Session pinned.' && operation.persisted === true) === true,
+          && operation.value === true && localeFlagMatches(operation.status, 0) && operation.persisted === true) === true,
         unpinned: result.englishLocaleSmoke?.englishSessionFlagOperations?.some((operation) => operation.flag === 'pinned'
-          && operation.value === false && operation.status === 'Session unpinned.' && operation.persisted === true) === true,
+          && operation.value === false && localeFlagMatches(operation.status, 1) && operation.persisted === true) === true,
         markedUnread: result.englishLocaleSmoke?.englishSessionFlagOperations?.some((operation) => operation.flag === 'unread'
-          && operation.value === true && operation.status === 'Session marked as unread.' && operation.persisted === true) === true,
+          && operation.value === true && localeFlagMatches(operation.status, 2) && operation.persisted === true) === true,
         markedRead: result.englishLocaleSmoke?.englishSessionFlagOperations?.some((operation) => operation.flag === 'unread'
-          && operation.value === false && operation.status === 'Session marked as read.' && operation.persisted === true) === true,
+          && operation.value === false && localeFlagMatches(operation.status, 3) && operation.persisted === true) === true,
         archived: result.englishLocaleSmoke?.englishSessionFlagOperations?.some((operation) => operation.flag === 'archived'
-          && operation.value === true && operation.status === 'Session archived.' && operation.persisted === true) === true,
+          && operation.value === true && localeFlagMatches(operation.status, 4) && operation.persisted === true) === true,
         restored: result.englishLocaleSmoke?.englishSessionFlagOperations?.some((operation) => operation.flag === 'archived'
-          && operation.value === false && operation.status === 'Session restored.' && operation.persisted === true) === true,
+          && operation.value === false && localeFlagMatches(operation.status, 5) && operation.persisted === true) === true,
       },
       mcpResourceBrowser: {
         opened: result.englishLocaleSmoke?.mcpResourceBrowser?.opened === true,
@@ -808,22 +816,21 @@ export function createGuiSmokeSummary(result) {
         closeReturnedFocus: result.englishLocaleSmoke?.mcpPromptBrowser?.closeReturnedFocus === true,
       },
       connectionProfile: {
-        added: result.englishLocaleSmoke?.connectionProfileAddStatus
-          === 'Connection profile added. You can enable it from the selection list.'
+        added: localeMatches(result.englishLocaleSmoke?.connectionProfileAddStatus, 'gui_connection_profile_added_you_can_enable_it_from_the_selection_list')
           && result.englishLocaleSmoke?.connectionProfileAdded === true,
-        saved: result.englishLocaleSmoke?.connectionProfileSaveStatus === 'Connection profile saved.'
+        saved: localeMatches(result.englishLocaleSmoke?.connectionProfileSaveStatus, 'gui_connection_profile_saved')
           && result.englishLocaleSmoke?.connectionProfileSaved === true,
-        validationRejected: result.englishLocaleSmoke?.connectionProfileErrorStatus
-          === 'Could not save the connection profile. Check the loopback host, API path, tokenizer contract, and media capabilities.',
+        validationRejected: localeMatches(result.englishLocaleSmoke?.connectionProfileErrorStatus, 'gui_could_not_save_the_connection_profile_check_the_loopback_host_api_path_tokenizer_contract_and_media_capabilities'),
         persistedUnchanged: result.englishLocaleSmoke?.connectionProfilePersistedHost === '127.0.0.3'
           && result.englishLocaleSmoke?.connectionProfileInputPreserved === true,
       },
       agentProfileImport: {
         imported: result.englishLocaleSmoke?.agentProfileImportedStatus
-          === 'Imported 1 work profiles. They will not apply until selected in a session.'
+          === result.englishLocaleSmoke?.agentProfileImportedExpected
+          && typeof result.englishLocaleSmoke?.agentProfileImportedExpected === 'string'
+          && result.englishLocaleSmoke.agentProfileImportedExpected.length > 0
           && result.englishLocaleSmoke?.agentProfileImported === true,
-        duplicateRejected: result.englishLocaleSmoke?.duplicateProfileErrorStatus
-          === 'A profile with this ID already exists. Remove the duplicate entry. The catalog was not changed.',
+        duplicateRejected: localeMatches(result.englishLocaleSmoke?.duplicateProfileErrorStatus, 'gui_a_profile_with_this_id_already_exists_remove_the_duplicate_entry_the_catalog_was_not_changed'),
         duplicateKeptDialogOpen: result.englishLocaleSmoke?.duplicateProfileKeptDialogOpen === true,
         duplicateRemovedWithoutChanges: result.englishLocaleSmoke?.duplicateProfileRemovedWithoutChanges === true,
       },

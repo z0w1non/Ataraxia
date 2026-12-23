@@ -2,6 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { connectGuiBackground } from '../../src/electron/gui-background-ui.js';
+import { createElement } from 'react';
+import { BackgroundImages, BackgroundFolders } from '../../src/electron/react-background-gallery.js';
+
+function backgroundRuntime(document) {
+  function materialize(element) {
+    if (Array.isArray(element)) return element.map(materialize);
+    if (typeof element === 'string' || element == null) return element;
+    if (typeof element.type === 'function') return materialize(element.type(element.props));
+    const node = document.createElement(element.type);
+    for (const [name, value] of Object.entries(element.props)) {
+      if (name === 'children') continue;
+      if (name === 'onClick') node.addEventListener('click', () => value({ currentTarget: node }));
+      else if (name === 'className') node.className = value;
+      else if (name.startsWith('data-')) node.dataset[name.slice(5)] = value;
+      else node.setAttribute(name, value);
+    }
+    const children = materialize(element.props.children);
+    if (Array.isArray(children)) node.append(...children.filter(Boolean));
+    else if (children) node.append(children);
+    return node;
+  }
+  return { createElement, BackgroundImages, BackgroundFolders, flushSync: (callback) => callback(),
+    createRoot(target) { return { render(elements) { target.replaceChildren(...elements.flatMap(materialize)); },
+      unmount() { target.replaceChildren(); } }; } };
+}
 
 test('背景フォルダ追加は操作の接続前に実行できない', async () => {
   const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
@@ -25,7 +50,7 @@ test('背景画像一覧は選択と解除を切り替え探索ディレクト�
   const api = { get: async () => state, getThumbnail: async () => 'data:image/png;base64,YQ==',
     selectImage: async (id) => { calls.push(id); state = { ...state, selected: id }; return state; },
     removeFolder: async (id) => { calls.push(id); state = { ...state, folders: [] }; return state; } };
-  await connectGuiBackground({ document, api, translate: (text) => text });
+  await connectGuiBackground({ document, api, translate: (text) => text, reactRuntime: backgroundRuntime(document) });
   const images = nodes.get('#gui-background-images');
   const folders = nodes.get('#gui-background-folders');
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -64,7 +89,7 @@ test('旧一覧の遅延サムネイルと監視通知は新しい一覧へ反�
   const thumbnails = [];
   const api = { get: async () => state([image]), getThumbnail: (id) => new Promise((resolve) => thumbnails.push({ id, resolve })),
     addFolder: async () => state([]) };
-  await connectGuiBackground({ document, api, translate: (value) => value });
+  await connectGuiBackground({ document, api, translate: (value) => value, reactRuntime: backgroundRuntime(document) });
   const images = nodes.get('#gui-background-images');
   const oldRow = images.children[0];
   observers[0].callback([{ isIntersecting: true, target: oldRow }]);

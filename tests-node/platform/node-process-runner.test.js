@@ -103,12 +103,18 @@ test('親が先に終了しても子ツリーの停止確認を待つ', async ()
   await assert.rejects(running, { code: 'PROCESS_TERMINATION_UNCONFIRMED' });
 });
 
-test('terminates a command after its configured timeout and reports the timeout', async () => {
+test('設定期限までは停止せず期限に達したコマンドを停止してタイムアウトを報告する', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
   const child = childFixture();
   const terminated = [];
   const runner = createNodeProcessRunner({ spawnProcess: () => child, platform: 'linux',
     terminateProcessTree: async (target) => { terminated.push(target); child.emit('close', null, 'SIGTERM'); } });
-  const result = await runner.run({ id: 'slow', executable: 'tool', arguments: [], timeout_seconds: 1 }, '/workspace');
+  const running = runner.run({ id: 'slow', executable: 'tool', arguments: [], timeout_seconds: 1 }, '/workspace');
+  context.mock.timers.tick(999);
+  await Promise.resolve();
+  assert.deepEqual(terminated, []);
+  context.mock.timers.tick(1);
+  const result = await running;
   assert.deepEqual(terminated, [child]);
   assert.equal(result.timed_out, true);
   assert.equal(result.exit_code, null);

@@ -17,6 +17,8 @@ test('接続設定の遅延応答は切替後や新しい比較画面を上書�
     currentConversation: { entries: [{ turn_status: 'completed', entry_id: 'q',
       response_candidates: [{ id: 'a', response_text: 'answer' }], active_candidate_id: 'a' }] },
     modelComparisonProfiles: { replaceChildren() { cleared++; }, addEventListener() {} },
+    renderReactElements(target, elements) { if (elements.length === 0) target.replaceChildren(); },
+    reactRuntime: { createElement() {}, CheckboxRows: {} },
     modelComparisonStatus: {}, modelComparisonDialog: { showModal() { opened++; } },
     modelComparisonCancel: { focus() {} }, updateModelComparisonSelection() {}, translate: (s) => s,
     window: { ataraxia: { models: { getSettings: () => new Promise((resolve, reject) => requests.push({ resolve, reject })) } } },
@@ -44,7 +46,7 @@ test('接続設定の遅延応答は切替後や新しい比較画面を上書�
 
 test('狭いdialogでモデル比較checkboxを縮退させず、全幅のlabelで選べる', () => {
   assert.match(html, /id="model-comparison-profiles"/u);
-  assert.match(renderer, /checkbox\.type = 'checkbox'[\s\S]{0,500}?label\.append\(checkbox, text\)/u);
+  assert.match(renderer, /renderReactElements\(modelComparisonProfiles,[\s\S]{0,150}CheckboxRows/u);
   const profileRule = css.match(/#model-comparison-profiles label\s*\{([^}]+)\}/u)?.[1] ?? '';
   assert.match(profileRule, /display:\s*grid/u);
   assert.match(profileRule, /grid-template-columns:\s*[^;]*minmax\(0,\s*1fr\)/u);

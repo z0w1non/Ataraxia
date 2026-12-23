@@ -3,6 +3,43 @@ import assert from 'node:assert/strict';
 import { findDevelopmentContext, parseContextArguments } from '../../scripts/find-development-context.js';
 import { compareContextEvidence, evaluateDevelopmentContext } from '../../scripts/evaluate-development-context.js';
 
+test('一致行の続きを資料の指紋を照合して取得し変更後の継続を拒否する', async () => {
+  const read = async () => '# 計画\nDEV-123 一\nDEV-123 二\nDEV-123 三';
+  const [first] = await findDevelopmentContext({ ids: ['DEV-123'], limit: 2, read });
+  assert.deepEqual(first.matches.map(({ line }) => line), [2, 3]);
+  assert.equal(first.continuation.offset, 2);
+  assert.match(first.continuation.document_sha256, /^[a-f0-9]{64}$/u);
+  const options = parseContextArguments(['--id', 'DEV-123', '--limit', '2', '--offset', '2',
+    '--document-sha256', first.continuation.document_sha256]);
+  const [last] = await findDevelopmentContext({ ...options, read });
+  assert.deepEqual(last.matches.map(({ line }) => line), [4]);
+  assert.equal(last.continuation, undefined);
+  await assert.rejects(findDevelopmentContext({ ...options, read: async () => (await read()) + '変更' }), /指紋/u);
+  await assert.rejects(findDevelopmentContext({ ...options, offset: 3, read }), /範囲外/u);
+  await assert.rejects(findDevelopmentContext({ ...options, offset: null, read }), /継続/u);
+  assert.throws(() => parseContextArguments(['--id', 'DEV-123', '--offset', '2']));
+  assert.throws(() => parseContextArguments(['--id', 'DEV-123', '--id', 'DEV-124', '--offset', '2',
+    '--document-sha256', first.continuation.document_sha256]));
+});
+
+test('長文の続きは同じ行の指紋を照合し変更・欠落を拒否する', async () => {
+  const file = 'docs/example.md';
+  const line = '| DEV-123 | ' + '条件'.repeat(3000);
+  const read = async () => '# 見出し\n' + line;
+  const [first] = await findDevelopmentContext({ ids: ['DEV-123'], fullLines: true, read });
+  const match = first.matches[0];
+  assert.equal(match.character_range.next, 4096);
+  assert.match(match.line_sha256, /^[a-f0-9]{64}$/u);
+  const options = { files: [file], lines: [2, 2], characters: [4096, 8192], expectedSha256: match.line_sha256 };
+  const [last] = await findDevelopmentContext({ ...options, read });
+  assert.equal(match.text + last.matches[0].text, line);
+  await assert.rejects(findDevelopmentContext({ ...options, read: async () => '# 見出し\n' + line + '変更' }), /指紋/u);
+  await assert.rejects(findDevelopmentContext({ ...options, read: async () => '# 見出し' }), /指紋/u);
+  assert.deepEqual(parseContextArguments(['--file', file, '--lines', '2:2', '--characters', '4096:8192',
+    '--expected-sha256', match.line_sha256]).expectedSha256, match.line_sha256);
+  assert.throws(() => parseContextArguments(['--id', 'DEV-123', '--expected-sha256', match.line_sha256]));
+});
+
 test('識別子を正本へ解決し一致行と見出しを限定して返す', async () => {
   const contents = new Map([
     ['docs/REQUIREMENTS.md', '# 要求\n| REQ-001 | 内容 |\n| REQ-0010 | 別 |'],
@@ -53,6 +90,8 @@ test('指定した識別子の長い条件は明示操作で取得し上限超�
   const read = async () => line;
   const [short] = await findDevelopmentContext({ ids: ['DEV-123'], read });
   assert.equal(short.matches[0].truncated, true);
+  assert.equal(short.matches[0].character_range.next, 320);
+  assert.match(short.matches[0].line_sha256, /^[a-f0-9]{64}$/u);
   const options = parseContextArguments(['--id', 'DEV-123', '--full-lines']);
   const [full] = await findDevelopmentContext({ ...options, read });
   assert.equal(full.matches[0].text, line);

@@ -33,7 +33,7 @@ test('可視GUI smokeは説明文にある検索構文を実入力し対象Sessi
   assert.match(main, /inspectSessionSearchTooltip\.toString\(\)/u);
   assert.match(tooltipProbe, /trigger\.dispatchEvent\(new PointerEvent\('pointerover'[\s\S]{0,700}shared-tooltip/u,
     '削除済みのヘルプDisclosureではなく、検索入力から共有tooltipを表示してください');
-  assert.match(main, /searchSyntaxTooltipText[\s\S]{0,260}Multiple terms must all match\./u,
+  assert.match(main, /searchSyntaxTooltipText[\s\S]{0,260}localizedSmokeText\.searchSyntax/u,
     '英語locale smokeで検索構文Tooltipの翻訳本文を実際に検査してください');
   assert.match(tooltipProbe, /text\s*===\s*locale\.targetLocale\.gui_search_syntax/u,
     '英語の構文説明は全文をlocale正本と照合してください');

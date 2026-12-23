@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { UNCONFIRMED_PROCESS_EXIT_CODE } from '../owned-smoke-environment.js';
 import { buildModuleImporters, findDependentPaths, findUnboundedRuntimeImports } from './changed-module-dependencies.js';
 
 export function parseGuiTestArguments(args = []) {
@@ -74,14 +75,16 @@ export function selectGuiSmokeFeatures(changedPaths, { deletedPaths = [] } = {})
     'src/electron/model-parameter-fields.js': 'settings',
     'src/electron/gui-smoke-display-settings.js': 'settings',
     'src/electron/gui-smoke-command-policy.js': 'settings',
+    'src/electron/gui-smoke-settings-drawers.js': 'settings',
     'src/electron/gui-smoke-model-parameters.js': 'settings',
     'src/electron/gui-smoke-model-presets.js': 'settings',
     'src/electron/gui-smoke-model-profiles.js': 'settings',
     'src/electron/gui-smoke-media.js': 'media',
+    'src/electron/gui-smoke-mcp-tools.js': 'mcp',
   };
   if (!Array.isArray(deletedPaths) || deletedPaths.length || !Array.isArray(changedPaths) || !changedPaths.length
       || changedPaths.some((file) => !Object.hasOwn(rules, file))) return null;
-  return ['settings', 'project', 'conversation', 'media'].filter((feature) =>
+  return ['settings', 'project', 'conversation', 'media', 'mcp'].filter((feature) =>
     changedPaths.some((file) => rules[file] === feature));
 }
 
@@ -101,7 +104,7 @@ export function runGuiTestCommands(suiteIds, run, { now = () => performance.now(
       onMeasurement({ stage, elapsed_ms: Math.round(now() - start), exit_code: exitCode, outcome });
     }
   }
-  let exitCode = 0;
+  let exitCode = 0, primaryError;
   try {
     const focused = Boolean(features?.length && changedPaths.length);
     const commands = [
@@ -113,16 +116,31 @@ export function runGuiTestCommands(suiteIds, run, { now = () => performance.now(
     for (const args of commands) {
       const stage = args[0].includes('run-test-and-prune') ? args[1] === '--suite' ? args[2] : 'changed-node' : 'hidden-ui';
       const result = measure(stage, args);
+      // 強制終了された子や期限切れの子は子孫の終了を確認できない。
+      if (result.signal || result.error?.code === 'ETIMEDOUT') {
+        exitCode = UNCONFIRMED_PROCESS_EXIT_CODE;
+        break;
+      }
       if (result.error) throw result.error;
       if (result.status !== 0) {
         exitCode = result.status ?? 1;
         break;
       }
     }
+  } catch (error) {
+    primaryError = error;
+    if (error?.code === 'PROCESS_TREE_TERMINATION_UNCONFIRMED') exitCode = UNCONFIRMED_PROCESS_EXIT_CODE;
   } finally {
-    const cleanup = measure('evidence-prune', ['tests-node/prune-evidence.js', '--apply']);
-    if (cleanup.error) throw cleanup.error;
-    if (exitCode === 0 && cleanup.status !== 0) exitCode = cleanup.status ?? 1;
+    if (exitCode !== UNCONFIRMED_PROCESS_EXIT_CODE) try {
+      const cleanup = measure('evidence-prune', ['tests-node/prune-evidence.js', '--apply']);
+      if (cleanup.error) throw cleanup.error;
+      if (exitCode === 0 && cleanup.status !== 0) exitCode = cleanup.status ?? 1;
+    } catch (cleanupError) {
+      if (primaryError) throw new AggregateError([primaryError, cleanupError], 'GUI検証と証跡整理が失敗しました。');
+      if (exitCode === 0) throw cleanupError;
+    }
   }
+  if (exitCode === UNCONFIRMED_PROCESS_EXIT_CODE) return exitCode;
+  if (primaryError) throw primaryError;
   return exitCode;
 }

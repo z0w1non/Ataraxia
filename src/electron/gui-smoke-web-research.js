@@ -25,7 +25,7 @@ export function createGuiSmokeWebSearchFetch() {
   };
 }
 
-export async function inspectWebResearch() {
+export async function inspectWebResearch(messages) {
   const setValue = (selector, value) => {
     const control = document.querySelector(selector);
     if (!control || control.disabled || control.readOnly) throw new Error('Unavailable web research control: ' + selector);
@@ -57,7 +57,7 @@ export async function inspectWebResearch() {
   setValue('#web-search-endpoint', 'https://search.example.test');
   setValue('#web-search-maximum-results', '5');
   document.querySelector('#web-search-settings-save').click();
-  const settingsSaved = await waitFor(() => document.querySelector('#web-search-settings-status').textContent.includes('保存しました'));
+  const settingsSaved = await waitFor(() => document.querySelector('#web-search-settings-status').textContent === messages['Web検索設定を保存しました。']);
   if (!settingsPanel.hidden) document.querySelector('#settings-close').click();
   if (!document.querySelector('#conversation-composer-tools #web-search-open')?.checkVisibility({ checkVisibilityCSS: true })) throw new Error('Web search control is hidden.');
   const composer = document.querySelector('#conversation-request');
@@ -76,7 +76,7 @@ export async function inspectWebResearch() {
   setValue('#web-search-query', 'Synthetic delayed GUI query');
   searchButton.click();
   const delayedSearchStarted = await waitFor(() => searchButton.disabled
-    && document.querySelector('#web-research-status').textContent.includes('検索中'));
+    && document.querySelector('#web-research-status').textContent === messages['検索中です。']);
   document.querySelector('#web-search-close').click();
   open.click();
   const retryDialogOpen = await waitFor(() => dialog.open);
@@ -99,7 +99,8 @@ export async function inspectWebResearch() {
   const pageShown = await waitFor(() => document.querySelector('#web-page-preview').textContent.includes('合成ページ本文'));
   const noAutomaticInsertion = composer.value === composerBefore;
   document.querySelector('#web-page-insert').click();
-  const pageInserted = composer.value.includes('合成ページ本文') && composer.value.includes('未検証');
+  const pageInserted = composer.value.includes('合成ページ本文')
+    && document.querySelector('#project-status').textContent === messages['未検証のWeb参考情報を依頼の下書きへ挿入しました。送信はしていません。'];
   const pageInsertDidNotSend = conversationBefore === (document.querySelector('#conversation-entries')?.textContent ?? '');
   composer.value = composerBefore; composer.dispatchEvent(new Event('input', { bubbles: true }));
   open.click();
@@ -109,7 +110,8 @@ export async function inspectWebResearch() {
   await waitFor(() => document.querySelectorAll('#web-search-results input[type=checkbox]').length === 1);
   document.querySelector('#web-search-results input[type=checkbox]')?.click();
   document.querySelector('#web-results-insert').click();
-  const referenceInserted = composer.value.includes('合成Web記事') && composer.value.includes('未検証');
+  const referenceInserted = composer.value.includes('合成Web記事')
+    && document.querySelector('#project-status').textContent === messages['未検証のWeb参考情報を依頼の下書きへ挿入しました。送信はしていません。'];
   const referenceInsertDidNotSend = conversationBefore === (document.querySelector('#conversation-entries')?.textContent ?? '');
   const finalDraft = composer.value;
   composer.value = composerBefore; composer.dispatchEvent(new Event('input', { bubbles: true }));

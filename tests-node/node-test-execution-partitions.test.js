@@ -18,18 +18,19 @@ const files = [
   'application/session-snapshot-store.test.js',
   'platform/model-file-system-adapter.test.js',
   'platform/node-file-system-adapter.test.js',
+  'platform/node-user-data-path.test.js',
   'application/ordinary.test.js',
 ];
 
 test('通常partitionからリンク操作ケースだけを除外し、専用partitionへ限定する', () => {
   const regular = selectNodeTestsForExecutionPartition({ partition: 'regular', testFiles: files });
   const links = selectNodeTestsForExecutionPartition({ partition: 'links', testFiles: files });
-  assert.deepEqual(links.files, files.slice(0, 4));
+  assert.deepEqual(links.files, files.slice(0, 5));
   assert.equal(regular.namePattern, null);
   assert.match(links.namePattern, /\)\$$/u);
 });
 
-test('専用partitionは実ファイルシステムでリンクを作る5ケースだけを指定する', () => {
+test('専用partitionは実ファイルシステムでリンクを作る6ケースだけを指定する', () => {
   const { namePattern } = selectNodeTestsForExecutionPartition({ partition: 'links', testFiles: files });
   const matched = [
     'Node CLI runs a persisted Session through the shared Role, Workflow and Workspace Applications',
@@ -37,6 +38,7 @@ test('専用partitionは実ファイルシステムでリンクを作る5ケー�
     'restores a legacy absolute Windows workspace path from a verified snapshot as a portable relative path',
     'model inventory skips a real directory symlink or junction without traversing it',
     'copies snapshot blobs atomically with a byte ceiling and removes partial files on failure',
+    'test user data cleanup rejects a real directory link without deleting its target',
   ];
   for (const title of matched) assert.equal(new RegExp(namePattern, 'u').test(title), true, title);
   assert.equal(new RegExp(namePattern, 'u').test('ordinary deterministic test'), false);
@@ -86,8 +88,8 @@ test('開発手順は通常suiteとリンク操作suiteを別々の権限で実�
     readFile(path.join(repositoryRoot, 'tests-node', 'EVIDENCE_RETENTION.md'), 'utf8'),
   ]);
   assert.match(instructions, /npm run test:all[\s\S]{0,100}npm run test:all:links/u);
-  assert.match(instructions, /通常suiteは通常権限/u);
-  assert.match(instructions, /リンク専用suiteだけ[^。]*`require_escalated`/u);
+  assert.match(instructions, /通常suiteは(?:通常権限|昇格せず)/u);
+  assert.match(instructions, /リンク専用(?:suite)?だけ[^。]*`require_escalated`/u);
   assert.match(policy, /GUID付きtest fixture内にhardlink/u);
   assert.match(policy, /npm run test:all:links/u);
   assert.match(policy, /通常suite全体を昇格しない/u);

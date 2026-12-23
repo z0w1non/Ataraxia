@@ -365,8 +365,8 @@ test('設定検索のElectron smokeはTokenizer API pathの表示領域も実測
   assert.match(main, /ambiguousSearchKeepsFocus/u, '曖昧検索では暗黙のfocus移動を拒否してください');
 });
 
-test('設定詳細のレイアウトsmokeは現在の全13詳細グループを検査する', () => {
-  assert.match(main, /details\.length !== 15/u);
+test('設定詳細のレイアウトsmokeは現在の全16詳細グループを検査する', () => {
+  assert.match(main, /details\.length !== 16/u);
   assert.match(main, /sections\.length === details\.length/u);
   assert.match(main, /const hasNestedDetails = detail\.querySelectorAll\('details'\)\.length > 0/u);
   assert.match(main, /section\.targetCount > 0\s*\|\|\s*section\.hasNestedDetails/u);

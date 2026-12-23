@@ -1,4 +1,4 @@
-export async function inspectGuiColorContrast(inspectStates) {
+export async function inspectGuiColorContrast(inspectStates, themeSavedMessage) {
   const flushLayout = () => document.documentElement.getBoundingClientRect();
   const settleThemeTransitions = async () => {
     flushLayout();
@@ -175,7 +175,7 @@ export async function inspectGuiColorContrast(inspectStates) {
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
       if (!themeSelect.disabled && themeSelect.value === theme
-          && document.querySelector('#project-status').textContent.includes('保存しました')) return true;
+          && document.querySelector('#project-status').textContent === themeSavedMessage) return true;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     return false;

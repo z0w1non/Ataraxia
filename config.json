@@ -2384,6 +2384,16 @@
           "results": {
             "type": "object"
           },
+          "context_summary": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "user_output_language": {
             "type": "string"
           },

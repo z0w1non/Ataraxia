@@ -145,7 +145,7 @@ try {
   assert.equal(snapshotWrites, 1);
   assert.equal(await lstat(lockPath).then(() => false, (error) => error?.code === 'ENOENT'), true);
 
-  const staleLease = { stale: 2_500, update: 1_000 };
+  const staleLease = { stale: 2_000, update: 1_000 };
   const abandonedOutput = { stdout: '', stderr: '' };
   let abandonedAcquiredResolve;
   const abandonedAcquired = new Promise((resolve) => { abandonedAcquiredResolve = resolve; });

@@ -156,6 +156,10 @@ test('role-contractsの全ロールIDが対応する実プロンプトJSONへ解
       .find((value) => typeof value === 'string' && value.trim())?.trim();
     assert.ok(expected, `${role.id}のprompt fileに読み込み可能な本文を用意してください`);
     assert.equal(await resolvePrompt(role), expected, `${role.id}のIDからsystem_prompt本文まで解決してください`);
+    if (role.id === 'reporter') {
+      assert.doesNotMatch(expected, /\[ref:<reference_id>\]/u);
+      assert.match(expected, /Without a citation catalog, do not emit reference markers/u);
+    }
     if (role.id === 'core') {
       assert.match(expected, /System-managed roles such as `core`, `router`, `context_compressor`, and `session_namer` are not work roles/u);
       assert.match(expected, /Do not include the reporting role; the script appends it/u);

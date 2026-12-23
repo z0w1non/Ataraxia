@@ -20,7 +20,7 @@ const sortedEnvironment = (environment) => JSON.stringify(Object.entries(environ
 function validateScope(files, items) {
   if (!Array.isArray(files) || !files.length || files.length > 50 || files.some((file) => !allowed(file))
       || new Set(files).size !== files.length || !Array.isArray(items) || !items.length || items.length > 50
-      || items.some((id) => typeof id !== 'string' || !/^DEV-\d{3}$/u.test(id)) || new Set(items).size !== items.length) {
+      || items.some((id) => typeof id !== 'string' || !/^DEV-\d{3,}$/u.test(id)) || new Set(items).size !== items.length) {
     throw new TypeError('引き継ぎの対象または計画IDが不正です。');
   }
 }
@@ -36,7 +36,7 @@ export function extractDevelopmentPlanEvidence(source) {
   if (typeof source !== 'string') throw new TypeError('計画の本文が必要です。');
   const linesById = new Map();
   for (const line of source.split(/\r?\n/u)) {
-    for (const id of new Set(line.match(/(?<![A-Za-z0-9-])DEV-\d{3}(?![A-Za-z0-9-])/gu) ?? [])) {
+    for (const id of new Set(line.match(/(?<![A-Za-z0-9-])DEV-\d{3,}(?![A-Za-z0-9-])/gu) ?? [])) {
       const lines = linesById.get(id) ?? [];
       lines.push(line);
       linesById.set(id, lines);

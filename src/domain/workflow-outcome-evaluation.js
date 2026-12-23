@@ -12,8 +12,11 @@ export function evaluateWorkflowOutcome(rubric, evidence = {}) {
       || rubric.conditions.some((condition) => !record(condition) || !validId(condition.id) || !validPath(condition.path)
         || !strings(condition.contains) || !strings(condition.excludes)
         || (condition.exists !== undefined && typeof condition.exists !== 'boolean')
+        || (condition.before_exists !== undefined && typeof condition.before_exists !== 'boolean')
+        || (condition.changed !== undefined && typeof condition.changed !== 'boolean')
         || (condition.unchanged !== undefined && typeof condition.unchanged !== 'boolean')
-        || !(condition.contains?.length || condition.excludes?.length || condition.exists !== undefined || condition.unchanged === true))
+        || !(condition.contains?.length || condition.excludes?.length || condition.exists !== undefined
+          || condition.before_exists !== undefined || condition.changed !== undefined || condition.unchanged === true))
       || new Set(rubric.conditions.map(({ id }) => id)).size !== rubric.conditions.length) {
     throw new TypeError('Invalid workflow outcome rubric.');
   }
@@ -30,8 +33,12 @@ export function evaluateWorkflowOutcome(rubric, evidence = {}) {
   const disallowed = changed.filter((path) => !rubric.allowed_changes.includes(path)).sort();
   const failed = rubric.conditions.filter((condition) => {
     const exists = has(after, condition.path);
+    const existed = has(before, condition.path);
     const content = exists ? after[condition.path] : '';
+    const changed = existed !== exists || (existed && before[condition.path] !== content);
     return (condition.exists !== undefined && condition.exists !== exists)
+      || (condition.before_exists !== undefined && condition.before_exists !== existed)
+      || (condition.changed !== undefined && condition.changed !== changed)
       || (condition.unchanged === true && (!has(before, condition.path) || !exists || before[condition.path] !== content))
       || ((condition.contains?.length || condition.excludes?.length) && !exists)
       || condition.contains?.some((text) => !content.includes(text))

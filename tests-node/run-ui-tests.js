@@ -10,6 +10,7 @@ import { runGuiTestCommands, selectGuiSmokeFeatures, selectGuiChangeImpact, orde
 import { discoverModuleSources } from './test-infrastructure/changed-module-dependencies.js';
 import { performanceContext, readPerformanceRecords } from './test-infrastructure/test-performance-store.js';
 import { createTestUserDataEnvironment } from './test-infrastructure/test-user-data-environment.js';
+import { UNCONFIRMED_PROCESS_EXIT_CODE } from './owned-smoke-environment.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const selectionStarted = performance.now();
@@ -55,7 +56,7 @@ if (args.prioritize) {
   process.stdout.write(`GUI_SUITE_ORDER:${JSON.stringify(suiteIds)}\n`);
 }
 selections.set('gui-combined', [...new Set(suiteIds.flatMap((id) => selections.get(id)))]);
-const isolated = createTestUserDataEnvironment(root);
+const isolated = createTestUserDataEnvironment(root, process.env, { compact: true });
 try {
   process.exitCode = runGuiTestCommands(suiteIds,
   (args) => spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit',
@@ -68,10 +69,14 @@ try {
   process.exitCode = 1;
   process.stderr.write('GUI検証の起動または整理に失敗しました。\n');
 } finally {
-  try { isolated.cleanup(); }
-  catch (error) {
-    process.exitCode = 1;
-    process.stderr.write(`テスト領域を清掃できませんでした ${isolated.root}: ${error.message}\n`);
+  if (process.exitCode === UNCONFIRMED_PROCESS_EXIT_CODE) {
+    process.stderr.write(`GUI子プロセスの終了が未確認です。テスト領域を保持します ${isolated.root}\n`);
+  } else {
+    try { isolated.cleanup(); }
+    catch (error) {
+      process.exitCode = 1;
+      process.stderr.write(`テスト領域を清掃できませんでした ${isolated.root}: ${error.message}\n`);
+    }
   }
 }
 process.stdout.write(`GUI_TEST_RESULT:${JSON.stringify({ exit_code: process.exitCode, selection: impact === 'none' ? 'skipped-non-gui' : features ? 'focused' : 'all' })}\n`);

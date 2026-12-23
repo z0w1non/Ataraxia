@@ -6,6 +6,21 @@ import { indexActiveLegacyTestDeclarations } from '../legacy-test-crosswalk.js';
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
 
+test('スモークの副作用台帳は公開コマンドを重複なく分類する', async () => {
+  const doc = await read('docs/TEST_BOUNDARY_COVERAGE.md');
+  const packageText = await read('package.json');
+  const section = doc.replace(/\r\n/gu, '\n').split('## スモークの副作用台帳\n')[1]?.split('\n## ')[0];
+  assert.ok(section);
+  const rows = [...section.matchAll(/^\| `(smoke:[^`]+)` \| ([^|]+) \| ([^|]+) \|$/gmu)];
+  const expected = Object.keys(JSON.parse(packageText).scripts).filter((name) => name.startsWith('smoke:')).sort();
+  assert.deepEqual(rows.map(([, name]) => name).sort(), expected);
+  const effects = new Set(['合成ファイル', '子プロセス', 'loopback', 'Electron', '実表示', 'OS資格情報']);
+  for (const [, name, classification, condition] of rows) {
+    assert.ok(classification.trim().split('・').every((effect) => effects.has(effect)), name);
+    assert.ok(condition.trim().length > 0, name);
+  }
+});
+
 test('重要境界の対応表は実行可能な検査名を参照する', async () => {
   const doc = await read('docs/TEST_BOUNDARY_COVERAGE.md');
   const rows = [...doc.matchAll(/^\| ([^|]+) \| `([^`]+\.test\.js)` \| `([^`]+)` \|$/gmu)];
@@ -32,10 +47,14 @@ test('検証段階の案内は必須コマンドと失敗時の境界を保持�
 });
 
 function verificationContractIssues(guide, scripts) {
-  const stages = guide.split(/\r?\n/u).filter((line) => /^\| (通常検証|GUI検証|配布ビルド|配布スモーク) \|/u.test(line));
-  const expected = [['通常検証', 'test:all'], ['GUI検証', 'test:ui'],
+  const stages = guide.split(/\r?\n/u).filter((line) => /^\| (全体|GUI検証|配布ビルド|配布スモーク) \|/u.test(line));
+  const expected = [['全体', 'test:all'], ['GUI検証', 'test:ui'],
     ['配布ビルド', 'package:desktop'], ['配布スモーク', 'smoke:packaged-electron']];
   const issues = [];
+  for (const [stage, condition] of [['軽量', '資料契約'], ['局所', '関連テスト'], ['機能', '利用側'], ['全体', '影響不明']]) {
+    const row = guide.split(/\r?\n/u).find((line) => line.startsWith('| ' + stage + ' |'));
+    if (!row?.includes(condition)) issues.push(stage);
+  }
   for (const [index, [stage, command]] of expected.entries()) {
     const cells = stages[index]?.split('|').map((cell) => cell.trim());
     if (cells?.[1] !== stage || !cells[2]?.includes('npm run ' + command) || typeof scripts[command] !== 'string') {
@@ -60,8 +79,8 @@ test('配布検証の段階と権限境界を条件別に案内する', async ()
     read('.agents/skills/ataraxia-resume/references/resume-checks.md'),
     read('package.json'),
   ]);
-  const stages = verification.split(/\r?\n/u).filter((line) => /^\| (通常検証|GUI検証|配布ビルド|配布スモーク) \|/u.test(line));
-  assert.deepEqual(stages.map((line) => line.split('|')[1].trim()), ['通常検証', 'GUI検証', '配布ビルド', '配布スモーク']);
+  const stages = verification.split(/\r?\n/u).filter((line) => /^\| (全体|GUI検証|配布ビルド|配布スモーク) \|/u.test(line));
+  assert.deepEqual(stages.map((line) => line.split('|')[1].trim()), ['全体', 'GUI検証', '配布ビルド', '配布スモーク']);
   const scripts = JSON.parse(pkg).scripts;
   assert.deepEqual(verificationContractIssues(verification, scripts), []);
   for (const [index, command] of ['test:all', 'test:ui', 'package:desktop', 'smoke:packaged-electron'].entries()) {
@@ -74,7 +93,6 @@ test('配布検証の段階と権限境界を条件別に案内する', async ()
   for (const skill of ['ataraxia-gui', 'ataraxia-verify', 'ataraxia-docs', 'ataraxia-resume']) {
     assert.ok(agents.split(/\r?\n/u).some((line) => line.startsWith('| ') && line.includes('.agents/skills/' + skill + '/SKILL.md')), skill);
   }
-  assert.ok(agents.includes('共通手順は一度だけ実施する'));
 });
 
 test('検証指示の欠落と順序の誤りを検出する', async () => {
@@ -85,6 +103,10 @@ test('検証指示の欠落と順序の誤りを検出する', async () => {
     text.split(/\r?\n/u).some((line) => line.includes('npm run ' + command) && !line.includes('npm run ' + command + ':')));
   let legacyDetected = 0;
   for (const [before, after, issue] of [
+    ['| 軽量 |', '| 欠落 |', '軽量'],
+    ['| 局所 |', '| 欠落 |', '局所'],
+    ['| 機能 |', '| 欠落 |', '機能'],
+    ['影響不明', '省略', '全体'],
     ['npm run test:ui', 'npm run missing', 'GUI検証'],
     ['必須テスト成功後', '任意の時点', '配布前の検証'],
     ['独立した一時配布物', '標準配布物', '配布物の識別'],
@@ -167,6 +189,47 @@ test('検証スキルは作業条件ごとの参照と実在する検証入口�
   ]);
   for (const boundary of ['system_prompt', 'workflow.roles', 'result']) assert.ok(role.includes(boundary));
   for (const evidence of ['seed', 'IntentMatrix', 'Verifier', 'Reporter']) assert.ok(evaluation.includes(evidence));
+});
+
+test('運用手順の共通指示へのリンクは実在する節を参照する', async () => {
+  const agents = await read('AGENTS.md');
+  const headings = new Set([...agents.matchAll(/^## (.+)$/gmu)].map(([, title]) => title.trim()));
+  const targets = await Promise.all([
+    'docs/SPECIFICATION.md', '.agents/skills/ataraxia-verify/references/verification.md',
+    '.agents/skills/ataraxia-resume/SKILL.md', '.agents/skills/ataraxia-resume/references/resume-checks.md',
+    '.agents/skills/ataraxia-gui/SKILL.md', '.agents/skills/ataraxia-docs/references/document-rules.md',
+    '.agents/skills/ataraxia-docs/SKILL.md',
+  ].map(async (file) => {
+    const links = [...(await read(file)).matchAll(/\]\(((?:\.\.\/)+AGENTS\.md)#([^)]+)\)/gu)];
+    assert.ok(links.length, file);
+    for (const [, relative, anchor] of links) {
+      assert.equal(path.posix.join(path.posix.dirname(file), relative), 'AGENTS.md', file);
+      assert.ok(headings.has(anchor), file + ' の参照先 ' + anchor);
+    }
+    return new Set(links.map(([, , anchor]) => anchor));
+  }));
+  for (const [a, b] of [[0, 1], [0, 4], [2, 3], [5, 6]]) assert.ok([...targets[a]].some(id => targets[b].has(id)));
+});
+
+test('採番台帳は現行の管理資料と履歴上の割当を含む', async () => {
+  const rows = [...(await read('AGENTS.md')).matchAll(/^\| [^|]+ \| `([A-Z]+)-(N+)` \| [^|]+ \| `([A-Z]+)-(\d+)` \|$/gmu)];
+  const ledger = new Map();
+  for (const [, prefix, width, actual, digits] of rows) {
+    assert.equal(actual, prefix);
+    assert.equal(digits, String(Number(digits)).padStart(width.length, '0'));
+    assert.ok(!ledger.has(prefix));
+    ledger.set(prefix, Number(digits));
+  }
+  const sources = ['REQUIREMENTS', 'DESIGN_PRINCIPLES', 'ENGINEERING_KNOWLEDGE',
+    'ARCHITECTURE_REDESIGN', 'LOCAL_AGENT_RUNTIME_RESEARCH', 'DEVELOPMENT_PLAN'];
+  for (const name of sources) {
+    const doc = await read('docs/' + name + '.md');
+    for (const [, prefix, digits] of doc.matchAll(/^(?:#+ |\| )(REQ|POL|KNW|MIG|IMP|DEV)-(\d+)/gmu)) {
+      assert.ok(ledger.get(prefix) >= Number(digits), name + ' ' + prefix + '-' + digits);
+    }
+  }
+  // 削除された知見の番号も予約したままにする。
+  assert.ok(ledger.get('KNW') >= 78);
 });
 
 test('再開とGUIの参照は実際の検証境界を案内する', async () => {
@@ -415,8 +478,7 @@ test('設計方針はアイコンと文字ラベルの使い分けを定義す�
   assert.match(design, /破壊的操作/u);
   assert.match(design, /AutomationProperties/u);
   assert.match(design, /assets\/ui-icons\//u);
-  assert.match(instructions, /会話パネルの操作は可能な限りアイコン単独を優先/u);
-  assert.match(instructions, /共通ツールチップとアクセシブルな名前/u);
+  assert.match(instructions, /\bPOL-012\b/u);
 });
 
 test('会話アイコンの通常背景は設計方針とGUI指針で透過に統一する', async () => {
@@ -435,8 +497,7 @@ test('設計方針はGUI操作の最終状態までヘッドレスで検証す�
   assert.match(design, /### POL-013 GUI変更は操作から結果まで検証する/u);
   assert.match(design, /最終状態まで検証/u);
   assert.match(design, /未検証経路を記録/u);
-  assert.match(instructions, /単体テストはヘッドレスで実行する/u);
-  assert.match(instructions, /実DOMイベントを操作し/u);
+  assert.match(instructions, /\bPOL-013\b/u);
   assert.match(validation, /presentation/u);
   assert.match(validation, /未解決の検証漏れ/u);
 });
@@ -448,7 +509,7 @@ test('GUI不具合方針は検出漏れを共通部品のテストまで閉じ�
   assert.match(design, /POL-014 GUI不具合は検出漏れまで閉じる/u);
   assert.match(design, /同じ操作経路/u);
   assert.match(design, /共有コントロール/u);
-  assert.match(instructions, /POL-014に従い/u);
+  assert.match(instructions, /\bPOL-014\b/u);
   assert.match(validation, /既知の未検証項目は受け入れを停止する/u);
 });
 

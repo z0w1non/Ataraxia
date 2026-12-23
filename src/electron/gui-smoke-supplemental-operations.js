@@ -145,6 +145,7 @@ export async function inspectGuiSupplementalOperations(referenceName = 'referenc
 export async function inspectRoleplayProfiles() {
   const api = window.ataraxia.roleplay;
   const name = 'Synthetic roleplay ' + crypto.randomUUID();
+  let stage = 'settings-list';
   const wait = async (predicate) => {
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
@@ -152,7 +153,7 @@ export async function inspectRoleplayProfiles() {
       if (value) return value;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    throw new Error('Roleplay UI state did not settle.');
+    throw new Error('Roleplay UI state did not settle: ' + stage);
   };
   let owned;
   try {
@@ -163,16 +164,19 @@ export async function inspectRoleplayProfiles() {
     modal.querySelector('[data-roleplay-name]').value = name;
     modal.querySelector('[data-roleplay-description]').value = '{{user}}';
     modal.querySelector('[data-roleplay-save]').click();
+    stage = 'profile-save';
     owned = await wait(async () => (await api.list()).find((profile) => profile.kind === 'character' && profile.name === name));
     const canvas = document.createElement('canvas'); canvas.width = 80; canvas.height = 40;
     canvas.getContext('2d').fillRect(0, 0, 80, 40);
     const source = canvas.toDataURL('image/png');
     canvas.width = canvas.height = 40; canvas.getContext('2d').fillRect(0, 0, 40, 40);
     await api.save({ ...owned, icon: canvas.toDataURL('image/png'), source });
+    stage = 'profile-row';
     const row = await wait(() => document.querySelector('[data-roleplay-id="' + owned.id + '"]'));
     row.querySelector('button').click();
     modal = document.querySelector('dialog.roleplay-dialog[open]');
     modal.querySelector('[data-roleplay-save]').click();
+    stage = 'profile-icon';
     const refreshed = await wait(() => {
       const image = document.querySelector('[data-roleplay-id="' + owned.id + '"] img');
       return image && !image.hidden && image.getAttribute('src') && image.closest('[data-roleplay-id]');
@@ -180,9 +184,11 @@ export async function inspectRoleplayProfiles() {
     refreshed.querySelector('button').click();
     modal = document.querySelector('dialog.roleplay-dialog[open]');
     modal.querySelector('[data-icon="edit-last"]').click();
+    stage = 'crop-open';
     const crop = await wait(() => [...document.querySelectorAll('dialog.roleplay-dialog[open]')].at(-1) !== modal
       && [...document.querySelectorAll('dialog.roleplay-dialog[open]')].at(-1));
     const apply = crop.querySelector('[data-icon="save"]');
+    stage = 'crop-ready';
     await wait(() => !apply.disabled);
       const cropCanvas = crop.querySelector('canvas');
       if (!cropCanvas || crop.querySelector('input[type="range"]')) throw new Error('Crop overlay is unavailable.');
@@ -194,14 +200,17 @@ export async function inspectRoleplayProfiles() {
       pointer('pointermove', bounds.right - bounds.width / 4, bounds.bottom - bounds.height / 4);
       pointer('pointerup', bounds.right - bounds.width / 4, bounds.bottom - bounds.height / 4);
     apply.click();
+    stage = 'crop-close';
     await wait(() => !crop.isConnected);
     modal.querySelector('[data-roleplay-description]').value = '{{char}}';
     modal.querySelector('[data-roleplay-save]').click();
+    stage = 'profile-update';
     await wait(async () => (await api.list()).find((profile) => profile.id === owned.id && profile.description === '{{char}}'));
     const updated = await wait(() => document.querySelector('[data-roleplay-id="' + owned.id + '"]'));
     updated.querySelectorAll('button')[1].click();
     modal = document.querySelector('dialog.roleplay-dialog[open]');
     modal.querySelector('.dialog-actions button:last-child').click();
+    stage = 'profile-remove';
     await wait(async () => !(await api.list()).some((profile) => profile.id === owned.id));
     owned = null;
     return true;
@@ -358,7 +367,7 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
 }
 
 export function assessGuiSettingsNavigation(result) {
-  const expected = ['display', 'background', 'roleplay', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
+  const expected = ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
   return result?.restored === true && result.closed === true && result.searchBackgroundOpaque === true && result.resetCancelledWithoutChanges === true
     && result.generationDisclosureOperated === true
     && result.modelConnectionFields?.editedAndRestored === true && result.modelConnectionFields.saveFormAssociated === true

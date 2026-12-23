@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
-import { connectSessionSelectionMenu } from '../../src/electron/session-selection-menu.js';
 
 const rendererPath = new URL('../../src/electron/project-ui.js', import.meta.url);
 
@@ -30,7 +29,6 @@ async function createRendererHarness(selectedSession = null) {
     '最近Session一覧の要求世代をRenderer内で追跡すること');
   const refreshFunction = source.match(/async function refreshRecentSessions\(\) \{[\s\S]*?\n\}/u)?.[0];
   const createRowFunction = source.match(/function createSessionRow\(projectName, session, list[\s\S]*?\n\}/u)?.[0];
-  const commonPromptButton = source.match(/function createCommonPromptButton\([\s\S]*?\n\}/u)?.[0];
   assert.ok(refreshFunction, '実Rendererの最近Session更新関数を読み取れること');
   assert.ok(createRowFunction, '共有Session行生成関数を読み取れること');
   const pending = [];
@@ -39,7 +37,7 @@ async function createRendererHarness(selectedSession = null) {
   const recentSessionStatus = element();
   const selected = [];
   const sandbox = {
-    connectSessionSelectionMenu,
+    createSessionMenuBindings: () => ({}),
     window: { ataraxia: { sessions: { recent: () => {
       const request = deferred(); pending.push(request); return request.promise;
     } } } },
@@ -57,21 +55,35 @@ async function createRendererHarness(selectedSession = null) {
     formatUi: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
     selectSession(projectName, session) { selected.push({ projectName, session }); },
     getProjectRows: () => [],
-    createSessionRow(projectName, session, _list, options) {
-      assert.equal(options.recent, true);
-      const row = element();
-      const button = element();
-      button.dataset = { projectName, recentSessionSelect: session.id };
-      button.setAttribute('aria-pressed', String(selectedSession?.projectName === projectName && selectedSession?.id === session.id));
-      button.append({ textContent: session.title }, { textContent: [session.pinned ? '固定済み' : '', session.unread ? '未読' : '', projectName].filter(Boolean).join(' · ') });
-      button.setAttribute('aria-label', [session.pinned ? '固定済み' : '', session.unread ? '未読' : '', session.title].filter(Boolean).join(' '));
-      button.addEventListener('click', () => selected.push({ projectName, session }));
-      row.append(button);
-      return row;
+    reactRuntime: { createReactSessionRow: (props) => props },
+    renderReactElements(target, rows) {
+      target.replaceChildren(...rows.map((props) => {
+        assert.equal(props.recent, true);
+        const row = element();
+        const button = element();
+        button.dataset = { projectName: props.projectName, recentSessionSelect: props.session.id };
+        button.setAttribute('aria-pressed', String(props.selected));
+        if (props.session.pinned) button.append({ className: 'session-pin-indicator' });
+        button.append({ dataset: { sessionLabel: '' }, textContent: props.session.title },
+          { dataset: { sessionState: props.session.id }, textContent: [props.session.unread ? props.labels.unread : '', props.projectName].filter(Boolean).join(' · ') },
+          { dataset: { sessionTags: props.session.id }, textContent: props.labels.tags, hidden: true });
+        button.setAttribute('aria-label', props.labels.accessible);
+        button.addEventListener('click', props.onSelect);
+        row.append(button);
+        return row;
+      }));
+    },
+    renderReactList(target, rows) {
+      const children = rows.map(({ populate }) => {
+        const row = element();
+        populate(row);
+        return row;
+      });
+      target.replaceChildren(...children);
     },
     applyProjectSessionFilter() {},
   };
-  vm.runInNewContext(`${commonPromptButton}\n${createRowFunction}\n${refreshFunction}\nglobalThis.refreshRecentSessions = refreshRecentSessions;`, sandbox);
+  vm.runInNewContext(`let sessionRowRenderRevision = 0;\n${createRowFunction}\n${refreshFunction}\nglobalThis.refreshRecentSessions = refreshRecentSessions;`, sandbox);
   return { refresh: sandbox.refreshRecentSessions, pending, recentSessionList, recentSessionDetails, recentSessionStatus, selected };
 }
 

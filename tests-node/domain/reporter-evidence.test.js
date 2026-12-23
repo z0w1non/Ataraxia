@@ -40,11 +40,21 @@ test('Reporterは確認済みの数値を要求し、依頼にある通貨単位
   ] }, { role: 'verifier', result: { verified: true, findings: ['200 cents at 10% yields 180 cents.'], evidence: [] } }] };
   const task = { goal: '小計200セントに10%割引を適用すると180セントになることを確認する。', context: '', constraints: [] };
   assert.throws(() => assertReporterEvidence(answer('pricing.js を修正しました。'), state, 'Japanese', task),
-    { code: 'REPORTER_VERIFIED_RESULT_MISSING' });
+    (error) => error.code === 'REPORTER_VERIFIED_RESULT_MISSING'
+      && ['200', '10', '180'].every((number) => error.missingVerifiedNumbers.includes(number)));
   const result = assertReporterEvidence(answer('200 センターの10%割引後は180 センターです。'), state, 'Japanese', task);
   assert.match(result.normalizedResult.response_text, /200\s*セント.*180\s*セント/u);
   const unrelated = assertReporterEvidence(answer('駅のセンターに到着しました。'), { history: [] }, 'Japanese', { goal: '駅を説明する。' });
   assert.equal(unrelated, true);
+});
+
+test('最終回答の数値検査は修正前の値や修正手順の数値を要求しない', () => {
+  const state = { history: [{ role: 'executor', commands_run: [{ command: 'node test.js', exit_code: 0, timed_out: false }] },
+    { role: 'verifier', result: { verified: true, evidence: ['Initial 1, corrected to 100. 200 yields 180.'] } }] };
+  const task = { goal: '誤った値1を100に修正してください。最終回答は200の割引後が180になることを示してください。' };
+  assert.doesNotThrow(() => assertReporterEvidence(answer('200の割引後は180です。'), state, 'Japanese', task));
+  assert.throws(() => assertReporterEvidence(answer('200の割引後を確認しました。'), state, 'Japanese', task),
+    (error) => error.code === 'REPORTER_VERIFIED_RESULT_MISSING' && error.missingVerifiedNumbers.includes('180'));
 });
 
 test('Reporterは明示された未実行の説明を要求し、実行していないテストの成功主張を拒否する', () => {

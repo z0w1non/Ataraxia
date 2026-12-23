@@ -1,4 +1,19 @@
-export async function inspectMcpToolApproval() {
+import { resolveUiTranslationKeys } from './ui-localization.js';
+
+export function createMcpToolSmokeMessages(locale, translations) {
+  const keys = ['MCP設定を保存しました。', '{count}件のMCPツールを取得しました。',
+    'MCPツールの結果を受け取りました。結果は未検証データです。',
+    'MCPツールを実行できませんでした。サーバー設定とログを確認してください。'];
+  const [saved, loaded, received, failed] = locale === 'ja' ? keys : resolveUiTranslationKeys(translations, keys);
+  return { saved, loaded, received, failed };
+}
+
+export async function inspectMcpToolApproval(waitForDom, messages) {
+  const waitUntil = (predicate, deadline) => {
+    const timeoutMs = deadline - Date.now();
+    return timeoutMs > 0 ? waitForDom(predicate, { timeoutMs, events: ['toggle', 'focusin', 'input', 'change'] })
+      : Promise.resolve(Boolean(predicate()));
+  };
   const setValue = (selector, value) => {
     const control = document.querySelector(selector);
     if (!control || control.disabled || control.readOnly) throw new Error('Unavailable MCP control: ' + selector);
@@ -9,10 +24,8 @@ export async function inspectMcpToolApproval() {
   if (settingsPanel.hidden) document.querySelector('#settings-view-toggle').click();
   document.querySelector('#settings-tab-mcp')?.click();
   const settingsDeadline = Date.now() + 3000;
-  while (Date.now() < settingsDeadline && (settingsPanel.hidden
-      || document.querySelector('#settings-tab-mcp')?.getAttribute('aria-selected') !== 'true')) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+  await waitUntil(() => !settingsPanel.hidden
+    && document.querySelector('#settings-tab-mcp')?.getAttribute('aria-selected') === 'true', settingsDeadline);
   if (settingsPanel.hidden || document.querySelector('#settings-tab-mcp')?.getAttribute('aria-selected') !== 'true') {
     throw new Error('MCP settings tab did not open.');
   }
@@ -25,7 +38,7 @@ export async function inspectMcpToolApproval() {
   const status = document.querySelector('#mcp-settings-status');
   const result = document.querySelector('#mcp-tools-result');
   const deadline = Date.now() + 8000;
-  while (Date.now() < deadline && (!json?.value || save.disabled)) await new Promise((resolve) => setTimeout(resolve, 25));
+  await waitUntil(() => Boolean(json?.value) && !save.disabled, deadline);
   if (!details || !form || !json || !save || !select || !discover || !result || save.disabled) return { loaded: false, saved: false, discovered: false };
   if (!details.open) details.querySelector(':scope > summary')?.click();
   setValue('#mcp-settings-json', JSON.stringify([
@@ -35,12 +48,12 @@ export async function inspectMcpToolApproval() {
       endpoint: 'https://mcp.example.test/mcp' },
   ], null, 2));
   save.click();
-  while (Date.now() < deadline && status.textContent !== 'MCP設定を保存しました。') await new Promise((resolve) => setTimeout(resolve, 25));
-  const saved = status.textContent === 'MCP設定を保存しました。' && select.value === 'smoke_mcp';
+  await waitUntil(() => status.textContent === messages.saved, deadline);
+  const saved = status.textContent === messages.saved && select.value === 'smoke_mcp';
   if (!saved) return { loaded: true, saved, discovered: false, status: status.textContent };
   discover.click();
-  while (Date.now() < deadline && !result.textContent) await new Promise((resolve) => setTimeout(resolve, 25));
-  const discovered = result.textContent.includes('smoke_echo') && status.textContent === '1件のMCPツールを取得しました。';
+  await waitUntil(() => Boolean(result.textContent), deadline);
+  const discovered = result.textContent.includes('smoke_echo') && status.textContent === messages.loaded.replace('{count}', '1');
   const toolRendered = result.textContent.includes('合成ツール');
   const callForm = document.querySelector('#mcp-tool-call-form');
   const args = document.querySelector('#mcp-tool-arguments');
@@ -77,18 +90,18 @@ export async function inspectMcpToolApproval() {
     && dialog.getAttribute('aria-describedby') === 'mcp-tool-confirmation-summary mcp-tool-confirmation-arguments-label';
   cancel.click();
   const cancelDeadline = Date.now() + 3000;
-  while (dialog.open && Date.now() < cancelDeadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  await waitUntil(() => !dialog.open, cancelDeadline);
   const cancellationPreventedCall = !dialog.open && !callResult.textContent;
   review.click();
   if (dialog.open) accept.click();
-  while (Date.now() < deadline && !callResult.textContent) await new Promise((resolve) => setTimeout(resolve, 25));
+  await waitUntil(() => Boolean(callResult.textContent), deadline);
   const callSucceeded = cancellationPreventedCall && callResult.textContent.includes('合成ツール結果: approved synthetic input')
-    && callStatus.textContent.includes('未検証データ');
+    && callStatus.textContent === messages.received;
   setValue('#mcp-tool-arguments', JSON.stringify({ text: 'synthetic transport failure' }));
   review.click();
   if (dialog.open) accept.click();
-  while (Date.now() < deadline && !callStatus.textContent.includes('実行できませんでした')) await new Promise((resolve) => setTimeout(resolve, 25));
-  const mcpToolRetryClearedOldResult = callStatus.textContent.includes('実行できませんでした')
+  await waitUntil(() => callStatus.textContent === messages.failed, deadline);
+  const mcpToolRetryClearedOldResult = callStatus.textContent === messages.failed
     && callResult.textContent === '';
   select.value = 'smoke_http';
   const httpOptionEnabled = !select.selectedOptions[0]?.disabled;
@@ -96,7 +109,7 @@ export async function inspectMcpToolApproval() {
   const mcpServerSwitchClearedCallResult = callSucceeded && callResult.textContent === ''
     && callStatus.textContent === '' && result.textContent === '' && toolSelect.disabled;
   discover.click();
-  while (Date.now() < deadline && status.textContent !== '1件のMCPツールを取得しました。') await new Promise((resolve) => setTimeout(resolve, 25));
+  await waitUntil(() => status.textContent === messages.loaded.replace('{count}', '1'), deadline);
   const httpToolListed = httpOptionEnabled && result.textContent.includes('smoke_echo');
   return { passed: saved && discovered && toolRendered && approvalShown && toolDialogLayoutValid
     && cancellationPreventedCall && callSucceeded && httpOptionEnabled && mcpToolRetryClearedOldResult

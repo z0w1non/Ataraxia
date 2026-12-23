@@ -1,6 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connectTextComparisonDialog } from '../../src/electron/text-comparison-dialog.js';
+import { TextComparisonColumn } from '../../src/electron/react-text-comparison.js';
+
+const reactRuntime = {
+  createElement(type, props, children) { return { type, props, children }; },
+  TextComparisonColumn,
+  flushSync(callback) { callback(); },
+  createRoot(target) {
+    const document = target.ownerDocument;
+    function materialize(element) {
+      if (element.type === TextComparisonColumn) return materialize(TextComparisonColumn(element.props));
+      const node = document.createElement(element.type);
+      node.className = element.props?.className;
+      node.dataset.kind = element.props?.['data-kind'];
+      const children = element.children ?? element.props?.children;
+      if (Array.isArray(children)) node.replaceChildren(...children.map(materialize));
+      else node.textContent = children ?? '';
+      return node;
+    }
+    return { render(elements) { target.replaceChildren(...elements.map(materialize)); }, unmount() { target.replaceChildren(); } };
+  },
+};
 
 class FakeElement {
   constructor(document) {
@@ -35,7 +56,7 @@ function setup() {
     'closeButton', 'status', 'originalResult', 'proposedResult'].map((name) => [name, new FakeElement(document)]));
   elements.draft.value = 'before';
   elements.applyButton.disabled = true;
-  const controller = connectTextComparisonDialog({ document, ...elements });
+  const controller = connectTextComparisonDialog({ document, ...elements, reactRuntime });
   return { document, elements, controller };
 }
 

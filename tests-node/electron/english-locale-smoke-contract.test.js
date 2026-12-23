@@ -6,6 +6,17 @@ import { fileURLToPath } from 'node:url';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+test('英語GUIはセッション名の拒否・取消・保存・復元を実操作で確認する', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src/electron/main.js'), 'utf8');
+  const flow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'), main.indexOf('async function start()'));
+  for (const operation of ['renameRejected', 'renameCancelled', 'renameSaved', 'renameRestored']) {
+    assert.ok(flow.includes(operation), operation);
+  }
+  assert.ok(flow.includes('Object.values(englishSessionRename).every(Boolean)'));
+  assert.ok(flow.includes("'セッション名は1～64文字で入力してください。'"));
+  assert.ok(flow.includes("openGuiSmokeSessionAction.toString()") && flow.includes('#session-rename-cancel'));
+});
+
 test('英語GUI検査の表示比較は静的翻訳の英文を直接保持しない', async () => {
   const [main, staticTranslations, englishTranslations] = await Promise.all([
     readFile(path.join(repositoryRoot, 'src/electron/main.js'), 'utf8'),
@@ -18,8 +29,11 @@ test('英語GUI検査の表示比較は静的翻訳の英文を直接保持し�
   const flow = main.slice(start, main.indexOf('async function start()', start));
   const literals = new Set([...Object.values(translations), ...Object.values(english)]
     .filter((value) => typeof value === 'string'));
-  const comparisons = [...flow.matchAll(/(?:===|!==|\.includes\() '([^'\r\n]+)'/gu)]
-    .map((match) => match[1]).filter((value) => literals.has(value));
+  const comparisonPattern = /(?:===|!==|\.includes\(\s*|\.startsWith\(\s*|\.endsWith\(\s*)\s*(['"])([^'"\r\n]+)\1/gu;
+  const comparisons = [...flow.matchAll(comparisonPattern)]
+    .map((match) => match[2]).filter((value) => literals.has(value));
+  assert.deepEqual([...('text === "Session tags saved."'.matchAll(comparisonPattern))].map((match) => match[2]),
+    ['Session tags saved.']);
   assert.deepEqual([...new Set(comparisons)], []);
   assert.match(flow, /result\.settingsTabLayout = await mainWindow\.webContents\.executeJavaScript\(`\(async \(\) => \{\s*const expectedUiText = \$\{JSON\.stringify\(expectedUiText\)\}/u,
     '別のRenderer評価にも翻訳期待値を渡してください');
@@ -35,6 +49,26 @@ test('英語スモークの表示期待値は翻訳キーから取得する', as
   assert.doesNotMatch(locale, /=== 'Session tags saved\.'/u);
 });
 
+test('復帰点とプロジェクト削除の警告は翻訳定義全体と照合する', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src/electron/main.js'), 'utf8');
+  const flow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
+  for (const phrase of ["includes('workspace state')", "includes('cannot be undone')",
+    "includes('cannot be recovered')"]) assert.ok(!flow.includes(phrase), phrase);
+  for (const phrase of ["'Loaded 1 resources.'", "'Loaded 1 prompts.'", "'Unverified external data'",
+    "'Imported 1 work profiles.", "'Multiple terms must all match.'", "'Saved the conversation “'"]) {
+    assert.ok(!flow.includes(phrase), phrase);
+  }
+  for (const key of ['checkpointRestoreMessage', 'checkpointDeleteMessage', 'projectDeleteDescription']) {
+    assert.ok(flow.includes(key), key);
+  }
+});
+
+test('英語GUIの結果集計も翻訳期待値を使用する', async () => {
+  const report = await readFile(path.join(repositoryRoot, 'tests-node/electron/gui-smoke-report.js'), 'utf8');
+  assert.match(report, /localeExpected/u);
+  assert.doesNotMatch(report, /=== 'Session pinned\.'|=== 'Session state saved\.'|=== 'Connection profile saved\.'/u);
+});
+
 test('英語スモークは Main のファイル読取 API で翻訳を読み込む', async () => {
   const main = await readFile(path.join(repositoryRoot, 'src/electron/main.js'), 'utf8');
   const start = main.indexOf('async function runGuiLocaleSmoke()');
@@ -46,7 +80,7 @@ test('英語スモークは Main のファイル読取 API で翻訳を読み込
 
 test('英語GUIでも設定の保存・復元と拒否を共有操作で確認する', async () => {
   const main = await readFile(path.join(repositoryRoot, 'src/electron/main.js'), 'utf8');
-  assert.ok(main.includes('localeConfigurationOperations = await (${inspectApplicationConfiguration.toString()})();'));
+  assert.ok(main.includes('localeConfigurationOperations = await (${inspectApplicationConfiguration.toString()})(${guiObservedWaitExpression});'));
   assert.match(main, /&& localeConfigurationOperations\.passed/u);
   const localeScript = main.slice(main.indexOf('const reportLocaleSmokeStage'), main.indexOf('result.openApiEnglishWarning ='));
   for (const name of ['localeSettingsPanel', 'localeSettingsToggle']) {
@@ -109,8 +143,8 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
     'Core workflowのglobal settingからARIA名を取得してください');
   assert.match(main, /const refreshedSessionActionsTrigger\s*=\s*refreshedSessionSelect\?\.parentElement\.querySelector\('\[data-session-actions-trigger\]'\)/u);
   assert.match(main, /sessionActionsAccessibleName\s*=\s*refreshedSessionActionsTrigger\?\.getAttribute\('aria-label'\)/u);
-  assert.match(main, /accessibleNames\.sessionActions\s*===\s*'More actions for '\s*\+\s*currentSessionTitle/u);
-  assert.match(main, /accessibleNames\.archivedSessions\s*===\s*projectName\s*\+\s*' archived sessions'/u);
+  assert.match(main, /accessibleNames\.sessionActions\s*===\s*localizedSmokeText\.moreActions\.replace\('\{0\}', currentSessionTitle\)/u);
+  assert.match(main, /accessibleNames\.archivedSessions\s*===\s*localizedSmokeText\.archivedSessions\.replace\('\{0\}', projectName\)/u);
   assert.ok(main.includes("!/[ぁ-んァ-ン一-龯]/u.test(accessibleNames.session)"));
   assert.match(main, /classificationChoices\.status/u);
   assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(statusControl, 'in_progress'\)/u,
@@ -124,8 +158,8 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
     '英語locale画面でタグ検証エラーと保存成功の最終statusを確認してください');
   assert.ok(main.includes('tagValidationStatus, tagValidationKeptDialogOpen, tagSaveStatus'),
     'タグの英語status両方をlocale smoke結果へ残してください');
-  assert.ok(main.includes("let currentSessionSelect = [...document.querySelectorAll('[data-session-select]')]")
-    && main.includes('element.dataset.sessionId === sessionSelect.dataset.sessionId'),
+  assert.ok(main.includes("let currentSessionSelect = await waitFor(() => [...document.querySelectorAll('#project-list [data-session-select]')]")
+    && main.includes('element.dataset.sessionId === localeSessionId'),
     'タグ保存によるSession行の再描画後は同じSession IDの現行DOMを取り直してください');
   assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(priorityControl, 'high'\)/u,
     '英語locale画面で優先度selectを操作してください');
@@ -146,7 +180,7 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
     && main.includes('agentProfileImportButton.click();')
     && main.includes("document.querySelector('#agent-profile-import-dialog')"),
   'English smokeで作業profileの取込dialogを表示してください');
-  assert.match(main, /Imported 1 work profiles\. They will not apply until selected in a session\./u,
+  assert.match(main, /agentProfileImportedStatus === localizedSmokeText\.profileImport/u,
     '作業profile初回取込の書式付き成功statusをEnglish画面で確認してください');
   assert.match(main, /GUI locale card \$\{randomUUID\(\)\.slice\(0, 8\)\}/u,
     '反復実行でも既存catalogに衝突しない固有の合成profileを使ってください');
@@ -168,7 +202,7 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
   assert.match(main, /'gui_export_format_json', 'gui_export_format_jsonl', 'gui_export_format_training_jsonl'/u);
   assert.match(main, /const fileSaveButton = exportMenu\?\.querySelector\('\[data-export-action="save"\]\[data-export-format="json"\]'\)/u,
     '英語localeの可視smokeでもSession行から保存操作を実行してください');
-  assert.ok(/expectedFileSaveStatus\s*=\s*'Saved the conversation/u.test(main)
+  assert.ok(/expectedFileSaveStatus\s*=\s*localizedSmokeText\.exportStatus/u.test(main)
     && /conversationFileSaveStatus\s*===\s*expectedFileSaveStatus/u.test(main),
     '保存後の英語statusまで画面上で確認してください');
   assert.ok(/fileSaveCancelButton\?\.click\(\)/u.test(main)
@@ -181,11 +215,11 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
     'locale smoke結果へファイル保存statusを記録してください');
   assert.match(projectUi, /function getProjectRows\(\)\s*\{\s*return \[\.\.\.projectList\.children\]/u);
   assert.match(projectUi, /for \(const projectRow of getProjectRows\(\)\)/u);
-  assert.match(projectUi, /flag === 'pinned' \? \(value \? translate\('セッションを固定しました。'\)/u);
+  assert.match(projectUi, /flag === 'pinned' \? translate\(value \? 'セッションを固定しました。'/u);
   assert.ok(main.includes('const englishSessionFlagOperations = []')
-    && main.includes("'Session pinned.'") && main.includes("'Session unpinned.'")
-    && main.includes("'Session marked as unread.'") && main.includes("'Session marked as read.'")
-    && main.includes("'Session archived.'") && main.includes("'Session restored.'"),
+    && main.includes("'electron-ui-static-en.json'")
+    && ['pinned', 'unpinned', 'unread', 'read', 'archived', 'restored'].every((_, index) =>
+      main.includes('sessionFlagStatuses[' + index + ']')),
   'English localeで6種類のSession flag遷移を実操作し、最終statusを確認してください');
   assert.ok(main.includes("const localeResourceDialog = document.querySelector('#mcp-resource-dialog');")
     && main.includes("localeResourceDiscoverButton?.click();")
@@ -193,7 +227,7 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
     && main.includes("localeResourceCancelButton?.click();"),
   'English localeでresource dialogを開き、一覧・読取・取消を実操作してください');
   assert.ok(main.includes("expectedUiText['gui_browse_mcp_resource']") && main.includes("expectedUiText['gui_resource_loaded_review_its_contents']")
-    && main.includes("'Resource URI: ataraxia://smoke/guide'")
+    && main.includes("localizedSmokeText.resourceUri.replace('{0}', 'ataraxia://smoke/guide')")
     && main.includes("'合成ガイド'")
     && main.includes('localeResourceOpenButton?.focus();')
     && main.includes('localeResourceInitialFocusCancel'),
@@ -214,8 +248,8 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
 test('英語locale smokeの各画面待機は個別の期限を持つ', async () => {
   const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
   const start = main.indexOf('async function runGuiLocaleSmoke()');
-  const waitFor = main.slice(start).match(/const waitFor = async \(predicate\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';
-  assert.match(waitFor, /const deadline = Date\.now\(\) \+ 12000/u,
+  const waitFor = main.slice(start).match(/const waitFor = async \(predicate, timeoutOrStage = 12000\) => \{[\s\S]*?\n\s*\};/u)?.[0] ?? '';
+  assert.match(waitFor, /await observedWait\(/u,
     'MCP resource/promptなど前の操作時間を後続画面の待機期限に累積させないでください');
 });
 
@@ -329,7 +363,7 @@ test('英語localeのProjectとSessionメニューからプロフィール選択
     '英語localeのSessionプロフィール操作をGUI smoke証跡へ含めてください');
   assert.match(localeFlow, /data-session-submenu-trigger="agent-profile"/u,
     'Session操作menuからプロフィールsubmenuを開いてください');
-  assert.match(localeFlow, /let englishProfileSubmenuWasShown = false[\s\S]{0,500}englishProfileSubmenuWasShown \|\|= englishProfileSubmenu\?\.matches\(':popover-open'\) === true/u,
+  assert.match(localeFlow, /let englishProfileSubmenuWasShown = false[\s\S]{0,1000}englishProfileSubmenuWasShown \|\|= englishProfileSubmenu\?\.matches\(':popover-open'\) === true/u,
     '保存後のpopover自動閉鎖に依存せず、操作中にsubmenuが表示されたことを記録してください');
   assert.match(localeFlow, /const englishProfileMenuStatus = englishProfileSubmenu\?\.querySelector\('\[role="status"\]'\)[\s\S]{0,300}englishProfileMenuStatus\?\.textContent[\s\S]{0,120}expectedUiText\['gui_working_profile_selection_saved_for_this_session'\]/u,
     'Session作業プロフィールの保存結果は、実際に状態文を出すsubmenu内のstatus要素で確認してください');
@@ -341,6 +375,14 @@ test('英語localeのProjectとSessionメニューからプロフィール選択
     'synthetic Sessionのプロフィール選択を継承状態へ戻してください');
   assert.match(localeFlow, /Object\.values\(englishProjectProfileMenuOperations\)\.every\(Boolean\)[\s\S]{0,120}Object\.values\(englishSessionProfileMenuOperations\)\.every\(Boolean\)/u,
     '英語locale smoke全体の受け入れ条件へSessionプロフィール経路を加えてください');
+});
+
+test('表示とセッション操作の保存通知は翻訳定義を参照する', async () => {
+  const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
+  for (const key of ['gui_display_settings_saved', 'gui_session_state_saved',
+    'gui_session_priority_saved_text', 'gui_compare_text_ready']) {
+    assert.ok(main.includes('${JSON.stringify(uiMessages.' + key + ')}'), key);
+  }
 });
 
 test('英語localeの表示設定を実操作し保存後に読み戻して初期値へ戻す', async () => {
@@ -422,7 +464,7 @@ test('英語locale画面で表示中の操作要素を実操作し未操作を�
   assert.match(localeFlow, /inspectModalTooltip\.toString\(\)/u, '共有検査でショートカットをモーダル表示してください');
   assert.match(localeFlow, /inspectSessionSearchTooltip\.toString\(\)/u,
     '検索構文のtooltipを共有のpointer操作検査で表示してください');
-  assert.match(localeFlow, /searchSyntaxTooltipText[\s\S]{0,260}Multiple terms must all match\.[\s\S]{0,180}!\/\[ぁ-んァ-ン一-龯\]/u,
+  assert.match(localeFlow, /searchSyntaxTooltipText[\s\S]{0,260}localizedSmokeText\.searchSyntax[\s\S]{0,180}!\/\[ぁ-んァ-ン一-龯\]/u,
     'English locale画面のTooltip本文が翻訳され日本語を残さないことを確認してください');
   for (const sectionId of ['web-search-open', 'media-tools-open']) {
     assert.ok(localeFlow.includes(`document.querySelector('#${sectionId}')`), `${sectionId}を英語画面で確認してください`);
@@ -456,8 +498,8 @@ test('英語locale画面で表示中の操作要素を実操作し未操作を�
   assert.ok(localeFlow.includes("sideChatRow?.querySelector('[data-session-actions-trigger]')?.click()")
     && localeFlow.includes('sideChatOpenButton?.click()'),
   '保存済み会話の読込が完了しサイドチャットが有効になるまで待ってください');
-  assert.match(localeFlow, /unoperatedVisibleEnabledControlCount\s*===\s*0/u,
-    '英語locale rendererの表示・有効要素に未操作を残さないでください');
+  assert.match(localeFlow, /unverifiedVisibleEnabledControlCount\s*===\s*0/u,
+    '英語locale rendererの表示・有効要素に操作または状態確認を残してください');
   assert.ok(localeFlow.includes('failedChecks: [...new Set(failedChecks)]')
     && localeFlow.includes('unoperatedVisibleEnabledIds:'),
   '英語locale GUI失敗時は合成値の詳細を省き、失敗条件と操作漏れだけを診断出力してください');

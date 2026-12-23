@@ -6,10 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRunningProcess } from './support/process-running.js';
+import { waitForChildOutputMarker } from './support/wait-for-child-output.js';
 import { createKoboldCppProcessApplication } from '../src/application/koboldcpp-process-application.js';
 import { createRoleExecutionApplication } from '../src/application/role-execution-application.js';
 import { createCompletionHttpAdapter } from '../src/platform/completion-http-adapter.js';
 import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-port.js';
+import { waitForClose } from '../src/platform/process-tree-termination.js';
 import { createPlatformBackgroundSpawn } from '../src/platform/background-process-spawn.js';
 import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
 
@@ -18,7 +20,6 @@ const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
 const logs = [];
 const fixtureServerSource = `const {spawn}=require('node:child_process');
 const http=require('node:http');
-if(process.argv[2]==='unready') process.stdout.write('Loading model synthetic-private-path.gguf\\n');
 const descendant=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});
 const completionRequests=[];
 const server=http.createServer(async(req,res)=>{
@@ -46,7 +47,9 @@ const server=http.createServer(async(req,res)=>{
   res.writeHead(200,{'content-type':'application/json; charset=utf-8'});
   res.end(JSON.stringify({choices:[{message:{content}}]}));
 });
-server.listen(Number(process.argv[1]),'127.0.0.1')`;
+server.listen(Number(process.argv[1]),'127.0.0.1',()=>{
+  if(process.argv[2]==='unready') process.stdout.write('Loading model synthetic-private-path.gguf\\nSYNTHETIC_LISTENER_READY\\n');
+})`;
 const probe = createHttpServer();
 async function choosePort() {
   const server = createHttpServer();
@@ -224,6 +227,7 @@ try {
 
   const failurePort = await choosePort();
   const timeoutLogs = [];
+  let failureListenerReady;
   const timeoutApplication = createKoboldCppProcessApplication({
     pathApi: path,
     getInstallation: async () => ({ executablePath: process.execPath }),
@@ -233,20 +237,17 @@ try {
     startProcess: async () => {
       failureChild = await processPort.startProcess({ executablePath: process.execPath,
         args: ['-e', fixtureServerSource, String(failurePort), 'unready'], cwd: repositoryRoot });
+      failureListenerReady = waitForChildOutputMarker(failureChild.raw, 'SYNTHETIC_LISTENER_READY', 3000)
+        .then(() => null, (error) => error);
       return failureChild;
     },
     waitUntilReady: async (options) => {
-      const treeDeadline = Date.now() + 3000;
-      let treeResponse;
-      while (!treeResponse && Date.now() < treeDeadline) {
-        try {
-          const candidate = await fetchLoopback(`http://127.0.0.1:${failurePort}/api/v1/process-tree`, {
-            method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(1000),
-          });
-          if (candidate.ok) treeResponse = candidate;
-        } catch { await new Promise((resolve) => setTimeout(resolve, 40)); }
-      }
-      assert.ok(treeResponse, 'the failure fixture must bind before its readiness failure is exercised');
+      const listenerError = await failureListenerReady;
+      if (listenerError) throw listenerError;
+      const treeResponse = await fetchLoopback(`http://127.0.0.1:${failurePort}/api/v1/process-tree`, {
+        method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(1000),
+      });
+      assert.ok(treeResponse.ok, 'the failure fixture must bind before its readiness failure is exercised');
       failureDescendantPid = (await treeResponse.json()).descendant_pid;
       assert.equal(Number.isSafeInteger(failureDescendantPid) && failureDescendantPid > 0, true);
       const readinessStartedAt = Date.now();
@@ -290,14 +291,14 @@ try {
     try { await createKoboldCppProcessPort().stopProcess(child); } catch (error) { failure ??= error; }
     if (child.raw.exitCode === null && child.raw.signalCode === null) {
       child.raw.kill('SIGKILL');
-      await Promise.race([new Promise((resolve) => child.raw.once('exit', resolve)), new Promise((resolve) => setTimeout(resolve, 2000))]);
+      if (!await waitForClose(child.raw, 2000)) failure ??= new Error('Synthetic process did not close after termination.');
     }
   }
   if (failureChild && failureChild.raw.exitCode === null && failureChild.raw.signalCode === null) {
     try { await createKoboldCppProcessPort().stopProcess(failureChild); } catch (error) { failure ??= error; }
     if (failureChild.raw.exitCode === null && failureChild.raw.signalCode === null) {
       failureChild.raw.kill('SIGKILL');
-      await Promise.race([new Promise((resolve) => failureChild.raw.once('exit', resolve)), new Promise((resolve) => setTimeout(resolve, 2000))]);
+      if (!await waitForClose(failureChild.raw, 2000)) failure ??= new Error('Failed synthetic process did not close after termination.');
     }
   }
   if (Number.isSafeInteger(descendantPid) && isProcessRunning(descendantPid)) {

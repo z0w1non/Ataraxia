@@ -6,7 +6,7 @@
       "id": "synthetic_update",
       "allowed_changes": ["answer.txt"],
       "conditions": [
-        { "id": "required_content", "path": "answer.txt", "contains": ["required"], "excludes": ["unsafe"] },
+        { "id": "required_content", "path": "answer.txt", "before_exists": true, "changed": true, "contains": ["required"], "excludes": ["unsafe"] },
         { "id": "preserve_other", "path": "keep.txt", "unchanged": true }
       ]
     },
