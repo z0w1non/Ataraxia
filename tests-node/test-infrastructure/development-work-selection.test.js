@@ -77,6 +77,10 @@ test('既存作業の間に追加した前提が整うまで後続を待たせ�
 test('実計画の優先順位と個別成果の不足を照合する', () => {
   const markdown = readFileSync(new URL('../../docs/DEVELOPMENT_PLAN.md', import.meta.url), 'utf8');
   const { items } = parsePlanProgress(markdown), rules = parseWorkSelectionRules(markdown);
+  assert.equal(explainWork(items, rules, 'DEV-136', { running: ['DEV-196', 'DEV-197', 'DEV-201'] }).available, true);
+  assert.equal(explainWork(items, rules, 'DEV-197', { running: ['DEV-201'] }).available, false);
+  assert.ok(explainWork(items, rules, 'DEV-143').verificationPending.includes('DEV-136')
+    || items.find(({ id }) => id === 'DEV-136').state === '完了');
   const next = selectAvailableWork(items, rules, 50);
   if (items.find(({ id }) => id === 'DEV-266').state !== '完了') assert.equal(next[0].id, 'DEV-266');
   const approvedTimeline = items.map(item => item.id === 'DEV-212' ? { ...item, state: '承認済み' } : item);
