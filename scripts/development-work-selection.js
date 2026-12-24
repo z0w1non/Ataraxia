@@ -1,8 +1,10 @@
 const states = new Set(['承認済み', '実施中', '検証済み']);
 const validId = (id) => typeof id === 'string' && /^DEV-\d{3,}$/u.test(id);
 const text = (value) => typeof value === 'string' && Boolean(value.trim());
+const changeScopes = new Set(['テスト基盤', '開発検証', '会話', 'ワークフロー', '計画選択']);
+const isChangeScope = (resource) => resource.startsWith('file:') || changeScopes.has(resource);
 
-// 未分割のテスト基盤は関連ファイルと保守的に競合させる。
+// 同じ変更範囲は統合時の照合対象にする。実行資源の共有は排他のまま扱う。
 function resourcesOverlap(left, right) {
   const testFile = (value) => /^file:(?:scripts\/(?:test-|audit-test-|trace-test-)|tests-node\/test-infrastructure\/)/u.test(value);
   return left === right || (left === 'テスト基盤' && testFile(right)) || (right === 'テスト基盤' && testFile(left));
@@ -30,6 +32,11 @@ function validate(items, rules) {
       throw new Error('選択条件が不正です: ' + id);
     }
     const seen = new Set();
+    if (rule.verificationResources !== undefined && (!Array.isArray(rule.verificationResources)
+        || rule.verificationResources.some((resource) => !text(resource) || isChangeScope(resource)))) {
+      throw new Error('検証資源が不正です: ' + id);
+    }
+    if (rule.serialReason !== undefined && !text(rule.serialReason)) throw new Error('直列化理由が不正です: ' + id);
     if (rule.verificationAfter !== undefined && (!Array.isArray(rule.verificationAfter)
         || new Set(rule.verificationAfter).size !== rule.verificationAfter.length
         || rule.verificationAfter.some((dependency) => dependency === id || !byId.has(dependency)))) {
@@ -54,10 +61,11 @@ function validate(items, rules) {
   return byId;
 }
 
-function explain(id, byId, rules, running) {
+function explain(id, byId, rules, running, verifying = []) {
   const item = byId.get(id), rule = rules[id];
   if (!item) throw new Error('未知の計画IDです: ' + id);
   const reasons = [];
+  const integrationRisks = [];
   if (!states.has(item.state)) reasons.push('状態: ' + item.state);
   for (const requirement of rule?.requires ?? []) {
     const prior = byId.get(requirement.id);
@@ -69,12 +77,24 @@ function explain(id, byId, rules, running) {
     if (active === id) { reasons.push('実行中: ' + active); continue; }
     const other = rules[active];
     const shared = rule?.resources.filter((resource) => other?.resources.some((candidate) => resourcesOverlap(resource, candidate))) ?? [];
-    if (!rule?.parallel || !other?.parallel || shared.length) {
-      reasons.push('作業範囲が競合: ' + active + (shared.length ? ' (' + shared.join('、') + ')' : ''));
-    }
+    const scopes = shared.filter(isChangeScope);
+    const exclusive = shared.filter((resource) => !isChangeScope(resource));
+    if (scopes.length) integrationRisks.push({ with: active, resources: scopes });
+    if (exclusive.length) reasons.push('実行資源が競合: ' + active + ' (' + exclusive.join('、') + ')');
+    if (rule?.serialReason || other?.serialReason) reasons.push('直列化: ' + active + ' (' + (rule?.serialReason ?? other.serialReason) + ')');
   }
   const verificationPending = (rule?.verificationAfter ?? []).filter((dependency) => byId.get(dependency).state !== '完了');
-  return { id, available: reasons.length === 0 && Boolean(rule), reasons, ...(rule ?? {}), verificationPending };
+  const verificationConflicts = [];
+  const requested = rule?.verificationResources ?? rule?.resources.filter((resource) => !isChangeScope(resource)) ?? [];
+  for (const active of new Set([...running, ...verifying])) {
+    if (active === id) continue;
+    const other = rules[active];
+    const held = other?.resources.filter((resource) => !isChangeScope(resource)) ?? [];
+    const occupied = verifying.includes(active) ? [...held, ...(other?.verificationResources ?? [])] : held;
+    const shared = requested.filter((resource) => occupied.includes(resource));
+    if (shared.length) verificationConflicts.push({ with: active, resources: shared });
+  }
+  return { id, available: reasons.length === 0 && Boolean(rule), reasons, ...(rule ?? {}), integrationRisks, verificationPending, verificationConflicts };
 }
 
 function validateRunning(running, byId) {
@@ -82,17 +102,19 @@ function validateRunning(running, byId) {
       || running.some((id) => !byId.has(id))) throw new Error('実行中IDが不正です。');
 }
 
-export function explainWork(items, rules, id, { running = [] } = {}) {
+export function explainWork(items, rules, id, { running = [], verifying = [] } = {}) {
   const byId = validate(items, rules);
   validateRunning(running, byId);
-  return explain(id, byId, rules, running);
+  validateRunning(verifying, byId);
+  return explain(id, byId, rules, running, verifying);
 }
 
-export function selectAvailableWork(items, rules, limit, { running = [] } = {}) {
+export function selectAvailableWork(items, rules, limit, { running = [], verifying = [] } = {}) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new TypeError('件数は1〜50を指定してください。');
   const byId = validate(items, rules);
   validateRunning(running, byId);
-  return items.filter((item) => explain(item.id, byId, rules, running).available)
+  validateRunning(verifying, byId);
+  return items.filter((item) => explain(item.id, byId, rules, running, verifying).available)
     .sort((a, b) => rules[a.id].priority - rules[b.id].priority || items.indexOf(a) - items.indexOf(b))
     .slice(0, limit);
 }

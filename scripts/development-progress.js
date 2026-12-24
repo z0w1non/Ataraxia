@@ -82,6 +82,10 @@ export function parseProgressArguments(args) {
       const id = args[++index];
       if (!/^DEV-\d{3,}$/u.test(id ?? '') || options.running?.includes(id)) throw new TypeError('--running のIDが不正または重複しています。');
       (options.running ??= []).push(id);
+    } else if (arg === '--verifying') {
+      const id = args[++index];
+      if (!/^DEV-\d{3,}$/u.test(id ?? '') || options.verifying?.includes(id)) throw new TypeError('--verifying のIDが不正または重複しています。');
+      (options.verifying ??= []).push(id);
     } else if (arg === '--item' && options.limit === undefined) {
       const id = args[++index];
       if (!/^DEV-\d{3,}$/u.test(id ?? '') || options.ids?.includes(id)) throw new TypeError('--item のIDが不正または重複しています。');
@@ -89,6 +93,7 @@ export function parseProgressArguments(args) {
     } else throw new TypeError('未対応または重複した進捗引数です。');
   }
   if (options.running && options.limit === undefined && !options.ids) throw new TypeError('--running には --next または --item が必要です。');
+  if (options.verifying && options.limit === undefined && !options.ids) throw new TypeError('--verifying には --next または --item が必要です。');
   if (options.brief && options.limit === undefined && !options.ids) throw new TypeError('--brief には --next または --item が必要です。');
   return options;
 }
@@ -100,11 +105,11 @@ export function briefPlanItem(item, limit = 400) {
   return { ...item, evidence: characters.slice(-limit).join(''), evidence_truncated: characters.length > limit };
 }
 
-export function selectPlanWork(plan, { limit, ids, rules, running = [] } = {}) {
+export function selectPlanWork(plan, { limit, ids, rules, running = [], verifying = [] } = {}) {
   if (limit !== undefined && ids !== undefined) throw new TypeError('進捗の選択方法が競合しています。');
   if (limit !== undefined) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new TypeError('件数は1〜50を指定してください。');
-    return selectAvailableWork(plan.items, rules, limit, { running });
+    return selectAvailableWork(plan.items, rules, limit, { running, verifying });
   }
   if (ids !== undefined) {
     if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) throw new TypeError('ID指定が不正です。');
@@ -129,7 +134,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const unresolved = plan.items.filter((item) => !['完了', '対象外'].includes(item.state));
   const filtered = options.limit !== undefined || options.ids !== undefined;
   const selected = selectPlanWork(plan, { ...options, rules });
-  const explanations = (filtered ? selected : []).map(({ id }) => explainWork(plan.items, rules, id, { running: options.running }));
+  const explanations = (filtered ? selected : []).map(({ id }) => explainWork(plan.items, rules, id, { running: options.running, verifying: options.verifying }));
   const displayed = options.brief ? selected.map((item) => briefPlanItem(item)) : selected;
   const { items: _items, ...planTotals } = plan;
   const report = options.json
@@ -140,10 +145,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       formatProgress(plan, migration),
       ...(filtered ? displayed : unresolved).map((item) => {
         const explanation = explanations.find((entry) => entry.id === item.id);
+        const risks = explanation?.integrationRisks.map(({ with: other, resources }) => other + ' ' + resources.join('、')).join(' / ');
+        const conflicts = explanation?.verificationConflicts.map(({ with: other, resources }) => other + ' ' + resources.join('、')).join(' / ');
+        const riskText = (risks ? ' — 統合時に照合 ' + risks : '') + (conflicts ? ' — 検証待ち ' + conflicts : '');
         if (options.limit !== undefined) return item.id + ' ' + item.title + ' — 優先度 '
-          + explanation.priority + ' — 着手可能 — ' + explanation.remaining;
+          + explanation.priority + ' — 着手可能 — ' + explanation.remaining + riskText;
         return item.id + ' ' + item.state + ' — '
           + (explanation ? (explanation.reasons.join('、') || '着手可能') + ' — '
+            + (risks ? '統合時に照合 ' + risks + ' — ' : '')
+            + (conflicts ? '検証待ち ' + conflicts + ' — ' : '')
             + (explanation.verificationPending.length ? '全体検証待ち ' + explanation.verificationPending.join('、') + ' — ' : '')
             + (explanation.resume ? '再開条件 ' + explanation.resume + ' — ' : '') : '')
           + (item.evidence_truncated ? '［先行する根拠を省略］' : '') + item.evidence;

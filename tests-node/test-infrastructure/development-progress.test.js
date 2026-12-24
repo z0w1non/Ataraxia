@@ -28,6 +28,10 @@ test('進捗引数は限定表示とJSONを組み合わせ未知・重複・競�
   assert.deepEqual(parseProgressArguments(['--item', 'DEV-123', '--item', 'DEV-124']), { json: false, ids: ['DEV-123', 'DEV-124'] });
   assert.deepEqual(parseProgressArguments(['--next', '2', '--running', 'DEV-120']),
     { json: false, limit: 2, running: ['DEV-120'] });
+  assert.deepEqual(parseProgressArguments(['--item', 'DEV-123', '--verifying', 'DEV-120']),
+    { json: false, ids: ['DEV-123'], verifying: ['DEV-120'] });
+  assert.throws(() => parseProgressArguments(['--verifying', 'DEV-120']));
+  assert.throws(() => parseProgressArguments(['--next', '1', '--verifying', 'DEV-120', '--verifying', 'DEV-120']));
   for (const args of [['--next'], ['--next', '0'], ['--next', '51'], ['--item', 'DEV-123', '--next', '2'],
     ['--item', 'DEV-123', '--item', 'DEV-123'], ['--running', 'DEV-120'], ['--unknown']]) assert.throws(() => parseProgressArguments(args));
 });

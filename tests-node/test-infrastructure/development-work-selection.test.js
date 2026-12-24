@@ -33,9 +33,35 @@ test('未知ID・循環・重複条件・欠落した選択規則は選択を拒
 test('実行中作業と共有範囲が競合する場合は独立作業を選ぶ', () => {
   const items = [item('DEV-001', '実施中'), item('DEV-002'), item('DEV-003'), item('DEV-004')];
   const rules = { 'DEV-001': { ...rule(1), resources: ['GUI'] }, 'DEV-002': { ...rule(1), resources: ['GUI'] },
-    'DEV-003': rule(2), 'DEV-004': rule(1, [], false) };
+    'DEV-003': rule(2), 'DEV-004': { ...rule(1, [], false), serialReason: '同一の管理プロセス' } };
   assert.deepEqual(selectAvailableWork(items, rules, 3, { running: ['DEV-001'] }).map((x) => x.id), ['DEV-003']);
   assert.match(explainWork(items, rules, 'DEV-002', { running: ['DEV-001'] }).reasons[0], /競合/u);
+});
+
+test('同じファイルを別 worktree で変更し統合時に意図を照合する', () => {
+  const items = [item('DEV-001', '実施中'), item('DEV-002')];
+  const rules = {
+    'DEV-001': { ...rule(1, [], false), resources: ['file:scripts/shared.js', 'テスト基盤'] },
+    'DEV-002': { ...rule(1, [], false), resources: ['file:scripts/shared.js', 'テスト基盤'] },
+  };
+  const result = explainWork(items, rules, 'DEV-002', { running: ['DEV-001'] });
+  assert.equal(result.available, true);
+  assert.deepEqual(result.integrationRisks, [{ with: 'DEV-001', resources: ['file:scripts/shared.js', 'テスト基盤'] }]);
+  rules['DEV-002'].resources.push('Windows GUI');
+  rules['DEV-001'].resources.push('Windows GUI');
+  assert.equal(explainWork(items, rules, 'DEV-002', { running: ['DEV-001'] }).available, false);
+});
+
+test('実装は並行し、同じ検証資源を使う実行だけを待つ', () => {
+  const items = [item('DEV-001', '実施中'), item('DEV-002')];
+  const rules = {
+    'DEV-001': { ...rule(1), resources: ['file:scripts/shared.js'], verificationResources: ['Windows GUI'] },
+    'DEV-002': { ...rule(1), resources: ['file:scripts/shared.js'], verificationResources: ['Windows GUI'] },
+  };
+  const result = explainWork(items, rules, 'DEV-002', { running: ['DEV-001'], verifying: ['DEV-001'] });
+  assert.equal(result.available, true);
+  assert.deepEqual(result.verificationConflicts, [{ with: 'DEV-001', resources: ['Windows GUI'] }]);
+  assert.deepEqual(explainWork(items, rules, 'DEV-002').verificationConflicts, []);
 });
 
 test('別ファイルの変更を許し、同一ファイルと排他検証資源を識別する', () => {
@@ -48,12 +74,13 @@ test('別ファイルの変更を許し、同一ファイルと排他検証資�
   const independent = explainWork(items, rules, 'DEV-002', { running: ['DEV-001'] });
   assert.equal(independent.available, true);
   assert.deepEqual(independent.verificationPending, ['DEV-001']);
-  assert.match(explainWork(items, rules, 'DEV-003', { running: ['DEV-001'] }).reasons[0],
-    /file:scripts\/test-a\.js、Windows GUI/u);
+  const conflict = explainWork(items, rules, 'DEV-003', { running: ['DEV-001'] });
+  assert.match(conflict.reasons[0], /Windows GUI/u);
+  assert.deepEqual(conflict.integrationRisks, [{ with: 'DEV-001', resources: ['file:scripts/test-a.js'] }]);
   items[0].state = '完了';
   assert.deepEqual(explainWork(items, rules, 'DEV-002').verificationPending, []);
   rules['DEV-001'].resources = ['テスト基盤'];
-  assert.equal(explainWork(items, rules, 'DEV-003', { running: ['DEV-001'] }).available, false);
+  assert.equal(explainWork(items, rules, 'DEV-003', { running: ['DEV-001'] }).available, true);
   rules['DEV-002'].verificationAfter = ['DEV-999'];
   assert.throws(() => explainWork(items, rules, 'DEV-002'), /検証の先行条件/u);
 });
@@ -78,7 +105,9 @@ test('実計画の優先順位と個別成果の不足を照合する', () => {
   const markdown = readFileSync(new URL('../../docs/DEVELOPMENT_PLAN.md', import.meta.url), 'utf8');
   const { items } = parsePlanProgress(markdown), rules = parseWorkSelectionRules(markdown);
   assert.equal(explainWork(items, rules, 'DEV-136', { running: ['DEV-196', 'DEV-197', 'DEV-201'] }).available, true);
-  assert.equal(explainWork(items, rules, 'DEV-197', { running: ['DEV-201'] }).available, false);
+  const parallel = explainWork(items, rules, 'DEV-197', { running: ['DEV-201'], verifying: ['DEV-201'] });
+  assert.equal(parallel.available, true);
+  assert.deepEqual(parallel.verificationConflicts, [{ with: 'DEV-201', resources: ['非表示Electron', '測定'] }]);
   assert.ok(explainWork(items, rules, 'DEV-143').verificationPending.includes('DEV-136')
     || items.find(({ id }) => id === 'DEV-136').state === '完了');
   const next = selectAvailableWork(items, rules, 50);
