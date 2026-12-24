@@ -11,5 +11,6 @@ export function selectVisualTestExecution(name, policy, now = new Date()) {
   }
   if (!policy.enabled) return 'host';
   const weekday = now.getDay() >= 1 && now.getDay() <= 5;
-  return weekday && now.getHours() >= 9 && now.getHours() < 19 ? 'host' : 'sandbox';
+  const hour = now.getHours();
+  return !weekday || (hour >= 7 && hour < 9) || hour >= 19 ? 'sandbox' : 'host';
 }

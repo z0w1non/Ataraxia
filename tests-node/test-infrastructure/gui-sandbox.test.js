@@ -10,15 +10,22 @@ import { performanceContext } from './test-performance-store.js';
 import { isTransientSandboxReadError } from './gui-sandbox.js';
 import { selectVisualTestExecution, visualTestNames } from '../../scripts/visual-test-policy.js';
 
-test('可視テストは平日9時以上19時未満だけホストで実行する', () => {
+test('可視テストは平日7時以上9時未満と19時以降、土日は終日Sandboxで実行する', () => {
   const select = (day, hour, minute = 0) => selectVisualTestExecution('smoke:electron',
     { enabled: true }, new Date(2026, 11, day, hour, minute));
+  assert.equal(select(25, 0), 'host');
+  assert.equal(select(25, 6, 59), 'host');
+  assert.equal(select(25, 7), 'sandbox');
   assert.equal(select(25, 8, 59), 'sandbox');
   assert.equal(select(25, 9), 'host');
   assert.equal(select(25, 18, 59), 'host');
   assert.equal(select(25, 19), 'sandbox');
+  assert.equal(select(25, 23, 59), 'sandbox');
+  assert.equal(select(26, 0), 'sandbox');
   assert.equal(select(26, 12), 'sandbox');
   assert.equal(select(27, 12), 'sandbox');
+  assert.equal(select(27, 23, 59), 'sandbox');
+  assert.equal(select(28, 0), 'host');
   assert.equal(select(28, 12), 'host');
 });
 
