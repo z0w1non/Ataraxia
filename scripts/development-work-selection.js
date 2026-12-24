@@ -2,6 +2,12 @@ const states = new Set(['承認済み', '実施中', '検証済み']);
 const validId = (id) => typeof id === 'string' && /^DEV-\d{3,}$/u.test(id);
 const text = (value) => typeof value === 'string' && Boolean(value.trim());
 
+// 未分割のテスト基盤は関連ファイルと保守的に競合させる。
+function resourcesOverlap(left, right) {
+  const testFile = (value) => /^file:(?:scripts\/(?:test-|audit-test-|trace-test-)|tests-node\/test-infrastructure\/)/u.test(value);
+  return left === right || (left === 'テスト基盤' && testFile(right)) || (right === 'テスト基盤' && testFile(left));
+}
+
 // 選択条件は統合計画に置き、進捗表を状態と根拠の正本にする。
 export function parseWorkSelectionRules(markdown) {
   const blocks = [...markdown.matchAll(/<!-- development-work-selection -->\s*```json\s*([\s\S]*?)\s*```/gu)];
@@ -24,6 +30,11 @@ function validate(items, rules) {
       throw new Error('選択条件が不正です: ' + id);
     }
     const seen = new Set();
+    if (rule.verificationAfter !== undefined && (!Array.isArray(rule.verificationAfter)
+        || new Set(rule.verificationAfter).size !== rule.verificationAfter.length
+        || rule.verificationAfter.some((dependency) => dependency === id || !byId.has(dependency)))) {
+      throw new Error('検証の先行条件が不正です: ' + id);
+    }
     for (const requirement of rule.requires) {
       if (!requirement || !byId.has(requirement.id) || seen.has(requirement.id)
           || (requirement.complete === true) === text(requirement.evidence)) throw new Error('先行条件が不正です: ' + id);
@@ -57,11 +68,13 @@ function explain(id, byId, rules, running) {
   for (const active of running) {
     if (active === id) { reasons.push('実行中: ' + active); continue; }
     const other = rules[active];
-    if (!rule?.parallel || !other?.parallel || rule.resources.some((resource) => other.resources.includes(resource))) {
-      reasons.push('作業範囲が競合: ' + active);
+    const shared = rule?.resources.filter((resource) => other?.resources.some((candidate) => resourcesOverlap(resource, candidate))) ?? [];
+    if (!rule?.parallel || !other?.parallel || shared.length) {
+      reasons.push('作業範囲が競合: ' + active + (shared.length ? ' (' + shared.join('、') + ')' : ''));
     }
   }
-  return { id, available: reasons.length === 0 && Boolean(rule), reasons, ...(rule ?? {}) };
+  const verificationPending = (rule?.verificationAfter ?? []).filter((dependency) => byId.get(dependency).state !== '完了');
+  return { id, available: reasons.length === 0 && Boolean(rule), reasons, ...(rule ?? {}), verificationPending };
 }
 
 function validateRunning(running, byId) {

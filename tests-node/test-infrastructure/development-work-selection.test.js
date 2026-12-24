@@ -38,6 +38,26 @@ test('実行中作業と共有範囲が競合する場合は独立作業を選�
   assert.match(explainWork(items, rules, 'DEV-002', { running: ['DEV-001'] }).reasons[0], /競合/u);
 });
 
+test('別ファイルの変更を許し、同一ファイルと排他検証資源を識別する', () => {
+  const items = [item('DEV-001', '実施中'), item('DEV-002'), item('DEV-003')];
+  const rules = {
+    'DEV-001': { ...rule(1), resources: ['file:scripts/test-a.js', 'Windows GUI'] },
+    'DEV-002': { ...rule(1), resources: ['file:scripts/b.js'], verificationAfter: ['DEV-001'] },
+    'DEV-003': { ...rule(1), resources: ['file:scripts/test-a.js', 'Windows GUI'] },
+  };
+  const independent = explainWork(items, rules, 'DEV-002', { running: ['DEV-001'] });
+  assert.equal(independent.available, true);
+  assert.deepEqual(independent.verificationPending, ['DEV-001']);
+  assert.match(explainWork(items, rules, 'DEV-003', { running: ['DEV-001'] }).reasons[0],
+    /file:scripts\/test-a\.js、Windows GUI/u);
+  items[0].state = '完了';
+  assert.deepEqual(explainWork(items, rules, 'DEV-002').verificationPending, []);
+  rules['DEV-001'].resources = ['テスト基盤'];
+  assert.equal(explainWork(items, rules, 'DEV-003', { running: ['DEV-001'] }).available, false);
+  rules['DEV-002'].verificationAfter = ['DEV-999'];
+  assert.throws(() => explainWork(items, rules, 'DEV-002'), /検証の先行条件/u);
+});
+
 test('既存作業の間に追加した前提が整うまで後続を待たせ、独立作業の順序を保つ', () => {
   const items = [item('DEV-001'), item('DEV-005'), item('DEV-002'), item('DEV-003'), item('DEV-004')];
   const rules = {

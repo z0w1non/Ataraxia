@@ -144,6 +144,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
           + explanation.priority + ' — 着手可能 — ' + explanation.remaining;
         return item.id + ' ' + item.state + ' — '
           + (explanation ? (explanation.reasons.join('、') || '着手可能') + ' — '
+            + (explanation.verificationPending.length ? '全体検証待ち ' + explanation.verificationPending.join('、') + ' — ' : '')
             + (explanation.resume ? '再開条件 ' + explanation.resume + ' — ' : '') : '')
           + (item.evidence_truncated ? '［先行する根拠を省略］' : '') + item.evidence;
       }),

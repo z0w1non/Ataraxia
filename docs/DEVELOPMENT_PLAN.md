@@ -59,6 +59,9 @@ REQ-008〜010、POL-004、POL-011に沿い、進捗表の状態と証拠を維�
 
 未完了項目の優先度と先行成果を記録する。数値が小さいほど優先する。完了・対象外は進捗表を参照し、選択しない。成果の照合には進捗表の検証記録を使う。記録の更新時は成果の有効性を再確認する。実行は自動化しない。共有資源が競合する場合は独立作業を選ぶ。
 
+変更対象は `file:` に続けてリポジトリ相対パスを指定する。同じファイルへの変更は直列化する。GUI、測定などの排他資源は既存の共通名を使う。広い分類名しか分からない項目は、対象を確認するまで保守的に扱う。
+全体回帰など他作業の変更を含む検証は `verificationAfter` に完了を待つ項目を指定する。実装の着手判定とは分け、指定項目の完了後に実施する。個別検証も同じファイルを変更する作業とは調整する。
+
 <!-- development-work-selection -->
 ```json
 {
@@ -71,12 +74,12 @@ REQ-008〜010、POL-004、POL-011に沿い、進捗表の状態と証拠を維�
   "DEV-132": {"priority":9,"requires":[{"id":"DEV-120","complete":true}],"parallel":true,"resources":["測定"],"remaining":"DEV-132 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"文脈再利用の評価"},
   "DEV-134": {"priority":9,"requires":[{"id":"DEV-120","complete":true}],"parallel":true,"resources":["測定"],"remaining":"DEV-134 の進捗表と受け入れ条件を照合する","environment":"Windows・許可済み評価環境","resume":"利用可能なモデル・推論設定と合成課題の比較環境が提供される","scope":"モデルと推論設定の評価"},
   "DEV-135": {"priority":9,"requires":[{"id":"DEV-120","complete":true}],"parallel":true,"resources":["測定"],"remaining":"DEV-135 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"利用量改善の受け入れ"},
-  "DEV-136": {"priority":9,"requires":[],"parallel":true,"resources":["テスト基盤"],"remaining":"待機候補の実行経路・観測条件を照合し、状態通知へ移行可能な箇所と実時間仕様を区別する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"待機箇所の棚卸し"},
+  "DEV-136": {"priority":9,"requires":[],"parallel":true,"resources":["file:scripts/test-wait-contexts.js","file:tests-node/test-infrastructure/direct-wait-review.json","file:tests-node/test-infrastructure/gui-wait-review.json","file:tests-node/test-infrastructure/process-wait-review.json"],"remaining":"待機候補の実行経路・観測条件を照合し、状態通知へ移行可能な箇所と実時間仕様を区別する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"待機候補の文脈と分類台帳。監査全体の実行は監査変更と調整する"},
   "DEV-138": {"priority":9,"requires":[{"id":"DEV-137","complete":true}],"parallel":false,"resources":["テスト基盤"],"remaining":"DEV-138 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"GUI描画と遷移"},
   "DEV-139": {"priority":9,"requires":[{"id":"DEV-137","complete":true}],"parallel":false,"resources":["テスト基盤"],"remaining":"DEV-139 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"GUI操作と保存"},
   "DEV-140": {"priority":1,"requires":[{"id":"DEV-137","complete":true}],"parallel":true,"resources":["テスト基盤"],"remaining":"DEV-140 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"プロセスと通信"},
   "DEV-141": {"priority":9,"requires":[{"id":"DEV-136","complete":true}],"parallel":true,"resources":["テスト基盤"],"remaining":"DEV-141 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"単体テストの時間"},
-  "DEV-143": {"priority":9,"requires":[{"id":"DEV-138","complete":true},{"id":"DEV-139","complete":true},{"id":"DEV-140","complete":true},{"id":"DEV-141","complete":true},{"id":"DEV-142","complete":true}],"parallel":true,"resources":["テスト基盤"],"remaining":"DEV-143 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"全体の回帰と監査"},
+  "DEV-143": {"priority":9,"requires":[{"id":"DEV-138","complete":true},{"id":"DEV-139","complete":true},{"id":"DEV-140","complete":true},{"id":"DEV-141","complete":true},{"id":"DEV-142","complete":true}],"parallel":true,"resources":["file:scripts/audit-test-waits.js","file:scripts/trace-test-waits.js","file:scripts/test-wait-trace-core.js","file:scripts/test-wait-trace-preload.js","file:tests-node/test-infrastructure/test-wait-inventory.test.js","file:tests-node/test-infrastructure/wait-trace.test.js","Windows GUI","測定"],"remaining":"DEV-143 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"待機監査・追跡器と回帰検証。全体回帰と性能比較は DEV-136 完了後に実施","verificationAfter":["DEV-136"]},
   "DEV-144": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-144 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に再開","scope":"セッション行の背景範囲"},
   "DEV-145": {"priority":90,"requires":[],"parallel":true,"resources":["モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"比較用の別バックエンドと実測の許可・環境が揃い、優先作業後に再開する。","scope":"バックエンド比較条件"},
   "DEV-146": {"priority":90,"requires":[{"id":"DEV-145","complete":true}],"parallel":true,"resources":["モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"比較用の別バックエンドと実測の許可・環境が揃い、優先作業後に再開する。","scope":"Windows起動と運用"},
