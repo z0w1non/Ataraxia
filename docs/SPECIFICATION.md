@@ -1116,7 +1116,9 @@ AtaraxiaのJSONとJSONLによる会話の書き出しと取込では、既存の
 
 非表示検証はOSウィンドウの可視性、フォーカス、ネイティブメニューやダイアログの操作を保証しない。これらを含む従来の `npm run smoke:electron` と `npm run smoke:packaged-electron` は明示実行の表示スモークとして維持する。表示スモークの未実施や失敗を非表示検証の成功で置き換えない。
 
-通常のnpm検証入口とGUI計測はホストで実行し、Windows Sandboxの利用可否を判定しない。WSB用の起動・結果回収・清掃資産は性能差の調査用として保持し、通常運用とCIからは呼び出さない。保存資産の明示実行は `node scripts/run-gui-sandbox.js test:ui` などで行う。利用できない場合は失敗する。
+通常の非表示npm検証入口とGUI計測はホストで実行する。可視テストの方針は `scripts/visual-test-policy.json` の `enabled` で独立して切り替える。有効時はホストのローカル時刻で月曜から金曜の9時以上19時未満のみホストで実行し、それ以外はWindows Sandboxで実行する。祝日は曜日どおりに扱う。無効時は可視テストもホストで実行する。
+
+対象は `smoke:electron`、`smoke:electron-runtime`、`smoke:packaged-electron`、`integration:native-picker`、`integration:native-confirmation`。Sandboxを利用できない場合は失敗し、ホストへ自動切替しない。非表示テストと通常suiteの実行先はこの設定で変更しない。WSBの明示実行は `node scripts/run-gui-sandbox.js test:ui` などで行える。
 
 保存資産による実行では、ソースと依存物を読み取り専用で共有し、ネットワークとクリップボード共有を無効にする。非表示検証は `System`、可視検証は接続画面を最小化した `ExistingLogin` を使用する。結果を回収し、起動した識別子のSandboxだけを停止する。
 

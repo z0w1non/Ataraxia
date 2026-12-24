@@ -23,19 +23,19 @@ test('配布依存のmainとimport・requireの公開入口を照合する', () 
 });
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 
-test('通常の検証入口はWindows Sandboxを経由せずホストで実行する', async () => {
+test('可視検証は独立方針を経由し他の検証は既存入口を使う', async () => {
   const { scripts } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
   const expected = {
     'test:ui': 'node tests-node/run-ui-tests.js',
     'test:ui:changed': 'node tests-node/run-ui-tests.js --changed',
     'test:profile:gui': 'node scripts/profile-gui-tests.js',
-    'smoke:electron': 'node tests-node/run-smoke-and-prune.js run-electron-gui-smoke.js',
-    'smoke:electron-runtime': 'node tests-node/run-smoke-and-prune.js run-electron-runtime-smoke.js',
+    'smoke:electron': 'node scripts/run-visual-test.js smoke:electron',
+    'smoke:electron-runtime': 'node scripts/run-visual-test.js smoke:electron-runtime',
     'smoke:electron:hidden': 'node tests-node/run-smoke-and-prune.js run-electron-hidden-ui-smoke.js',
     'smoke:electron-safe-storage': 'node tests-node/run-smoke-and-prune.js run-electron-safe-storage-smoke.js',
-    'smoke:packaged-electron': 'node tests-node/run-smoke-and-prune.js run-packaged-electron-smoke.js',
-    'integration:native-picker': 'node tests-node/run-isolated-integration.js run-native-picker-smoke.js',
-    'integration:native-confirmation': 'node tests-node/run-isolated-integration.js run-native-picker-smoke.js --confirmation',
+    'smoke:packaged-electron': 'node scripts/run-visual-test.js smoke:packaged-electron',
+    'integration:native-picker': 'node scripts/run-visual-test.js integration:native-picker',
+    'integration:native-confirmation': 'node scripts/run-visual-test.js integration:native-confirmation',
   };
   for (const [name, command] of Object.entries(expected)) assert.equal(scripts[name], command, name);
   assert.ok(!Object.keys(scripts).some((name) => name.endsWith(':wsb')));
@@ -61,9 +61,9 @@ test('Electron package selects the application main process entrypoint', async (
   assert.equal(manifest.scripts['package:desktop'], 'node scripts/package-electron.js');
   assert.equal(manifest.scripts['diagnostics:collect'], 'node scripts/collect-diagnostics.js');
   assert.equal(manifest.scripts['workflow:diagnose'], 'node scripts/diagnose-workflow.js');
-  assert.equal(manifest.scripts['smoke:packaged-electron'], 'node tests-node/run-smoke-and-prune.js run-packaged-electron-smoke.js');
+  assert.equal(manifest.scripts['smoke:packaged-electron'], 'node scripts/run-visual-test.js smoke:packaged-electron');
   for (const [name, command] of Object.entries(manifest.scripts).filter(([name]) => name.startsWith('smoke:'))) {
-    assert.match(command, /^node tests-node\/run-smoke-and-prune\.js run-[\w-]+\.js$/u, `${name} must prune generated evidence unless CI retains it`);
+    assert.match(command, /^(?:node tests-node\/run-smoke-and-prune\.js run-[\w-]+\.js|node scripts\/run-visual-test\.js [\w:-]+)$/u, `${name} must use a managed smoke runner`);
   }
 });
 

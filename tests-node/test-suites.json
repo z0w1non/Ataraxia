@@ -1232,6 +1232,26 @@
       ],
       "source_tests": [
         {
+          "path": "scripts/run-visual-test.js",
+          "tests": ["test-infrastructure/gui-sandbox.test.js"]
+        },
+        {
+          "path": "scripts/visual-test-policy.js",
+          "tests": ["test-infrastructure/gui-sandbox.test.js"]
+        },
+        {
+          "path": "scripts/visual-test-policy.json",
+          "tests": ["test-infrastructure/gui-sandbox.test.js"]
+        },
+        {
+          "path": "scripts/gui-sandbox-bootstrap.ps1",
+          "tests": ["test-infrastructure/gui-sandbox.test.js"]
+        },
+        {
+          "path": "tests-node/test-infrastructure/gui-sandbox.js",
+          "tests": ["test-infrastructure/gui-sandbox.test.js"]
+        },
+        {
           "path": "scripts/backend-artifact-fingerprint.js",
           "tests": [
             "test-infrastructure/backend-artifact-fingerprint.test.js"
